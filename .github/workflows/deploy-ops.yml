@@ -43,7 +43,7 @@ env:
 jobs:
   ops:
     name: ${{ inputs.operation }} (${{ inputs.environment }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     # Only a rollback changes what runs, so only it records a deployment; the other operations
     # must not look like a deploy to anything that reads the deployment history.

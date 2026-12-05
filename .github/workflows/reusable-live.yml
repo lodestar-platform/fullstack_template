@@ -10,7 +10,7 @@ jobs:
   # On a pull request the job is advisory (continue-on-error); on main, tags and manual runs a failure fails the run.
   live:
     name: Live suites (full stack)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     permissions:
