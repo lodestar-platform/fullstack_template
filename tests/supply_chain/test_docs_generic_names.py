@@ -52,8 +52,39 @@ def banned_lines(text: str, banned: set[str]) -> list[int]:
     ]
 
 
+def repository_from_url(url: str) -> str:
+    """The lower-case `owner/name` of a GitHub remote URL (HTTPS or SSH), or '' for any other."""
+    match = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url.strip())
+    return match.group(1).lower() if match else ""
+
+
+def own_repository() -> str:
+    """This repository's `owner/name`: CI's GITHUB_REPOSITORY, else the `origin` remote, else ''."""
+    if os.environ.get("GITHUB_REPOSITORY"):
+        return os.environ["GITHUB_REPOSITORY"].lower()
+    run = subprocess.run(
+        ["git", "remote", "get-url", "origin"],  # noqa: S607
+        cwd=ROOT, capture_output=True, check=False,
+    )  # fmt: skip
+    return repository_from_url(os.fsdecode(run.stdout))
+
+
+def without_own_path(text: str, own: str) -> str:
+    """`text` without this repository's own `owner/name`.
+
+    Its address (the README's badges) names it, wherever it lives, and an adopter's copy carries
+    its own. Every other use of a banned word is still found.
+    """
+    return re.sub(re.escape(own), "", text, flags=re.IGNORECASE) if own else text
+
+
 def test_no_owner_project_names_in_tracked_files() -> None:
-    bad = [f"{rel}:{n}" for rel, text in tracked_text() for n in banned_lines(text, BANNED)]
+    own = own_repository()
+    bad = [
+        f"{rel}:{n}"
+        for rel, text in tracked_text()
+        for n in banned_lines(without_own_path(text, own), BANNED)
+    ]
     assert not bad, f"owner project name found at: {bad}"
 
 
@@ -70,3 +101,28 @@ def test_matcher_flags_a_synthetic_word() -> None:
     synthetic = {hashlib.sha256(b"examplebanned").hexdigest()}
     assert banned_lines("ok\nsome ExampleBanned here\n", synthetic) == [2]
     assert banned_lines("nothing here\n", synthetic) == []
+
+
+def test_only_the_repository_own_path_is_skipped() -> None:
+    synthetic = {hashlib.sha256(b"examplebanned").hexdigest()}
+    text = (
+        "[![CI](https://github.com/ExampleBanned-org/shop/actions/workflows/ci.yml/badge.svg)]\n"
+        "prose naming examplebanned\n"
+        "https://github.com/examplebanned-org/other\n"
+    )
+    assert banned_lines(without_own_path(text, "examplebanned-org/shop"), synthetic) == [2, 3]
+    assert banned_lines(without_own_path(text, ""), synthetic) == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("git@github.com:Acme/my.shop_x-1.git", "acme/my.shop_x-1"),
+        ("https://github.com/acme/shop.git\n", "acme/shop"),
+        ("https://github.com/acme/shop", "acme/shop"),
+        ("https://gitlab.com/acme/shop.git", ""),
+        ("", ""),
+    ],
+)
+def test_the_repository_is_read_from_its_remote_url(url: str, expected: str) -> None:
+    assert repository_from_url(url) == expected
