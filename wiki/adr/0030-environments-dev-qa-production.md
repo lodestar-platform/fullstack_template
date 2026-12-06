@@ -17,7 +17,7 @@ pure overhead.
 
 The deploy chain keeps all three, on by default. `deploy-dev`, then `deploy-qa` (after dev), then `deploy-production`
 (on a `v*` tag only, after dev and after qa succeeded or was skipped, behind the `production` environment's required
-reviewer). The repository variable `DEPLOY_ENVS` can drop qa; it gates nothing else. Everything is skipped unless
+reviewer). The repository variable `DEPLOY_ENVS` selects which of qa and production also deploy (dev always deploys when enabled). Everything is skipped unless
 `DEPLOY_ENABLED` is `true`, so a fresh fork stays green.
 
 ## Consequences

@@ -119,6 +119,53 @@ def test_qa_can_be_dropped_by_deploy_envs() -> None:
     assert "!cancelled()" in cond
 
 
+def test_qa_and_production_both_honour_deploy_envs() -> None:
+    jobs = _jobs()
+    assert "contains(format(',{0},', vars.DEPLOY_ENVS), ',qa,')" in _if(jobs["deploy-qa"])
+    cond = _if(jobs["deploy-production"])
+    assert (
+        "(vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',production,'))"
+        in cond
+    )
+
+
+def test_the_deploy_notice_reads_its_inputs_from_env_not_from_run() -> None:
+    (step,) = _jobs()["deploy-notice"]["steps"]
+    assert step["env"]["DEPLOY_ENVS"] == "${{ vars.DEPLOY_ENVS }}"
+    assert step["env"]["REF_TYPE"] == "${{ github.ref_type }}"
+    assert "${{" not in step["run"]
+
+
+def test_the_deploy_notice_says_production_is_skipped_by_deploy_envs(tmp_path: Path) -> None:
+    (step,) = _jobs()["deploy-notice"]["steps"]
+    cases = (
+        ("tag", "false", "dev,qa", True),
+        ("tag", "false", "dev,production", False),
+        ("tag", "false", "", False),
+        ("tag", "true", "dev", False),
+        ("branch", "false", "dev", False),
+    )
+    for i, (ref_type, prerelease, envs, said) in enumerate(cases):
+        summary = tmp_path / f"s{i}"
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "DEPLOY_ENABLED": "true",
+            "HAVE_DIGESTS": "true",
+            "PRERELEASE": prerelease,
+            "VERSION": "1.2.3",
+            "DEPLOY_ENVS": envs,
+            "REF_TYPE": ref_type,
+        }
+        done = subprocess.run(
+            [BASH, "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
+        )
+        line = f"Production skipped: DEPLOY_ENVS ({envs}) does not include production"
+        assert done.returncode == 0
+        assert (f"::notice::{line}" in done.stdout) is said, (ref_type, prerelease, envs)
+        assert (f"- {line}" in summary.read_text()) is said
+
+
 def test_production_runs_only_on_v_tags_that_are_immutable() -> None:
     cond = _if(_jobs()["deploy-production"])
     for part in (
@@ -137,6 +184,7 @@ def _production_runs(tag: str, prerelease: str) -> bool:
     """Evaluate deploy-production's `if` for a green tag push with every other guard met."""
     expr = _if(_jobs()["deploy-production"]).removeprefix("${{").removesuffix("}}")
     expr = expr.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or ")
+    expr = re.sub(r"contains\(format\([^)]*\), ',production,'\)", "True", expr)
     expr = re.sub(r"needs\.deploy-(\w+)\.result", r"needs_\1", expr)
     expr = re.sub(r"startsWith\(([\w.]+), '([^']*)'\)", r"\1.startswith('\2')", expr)
     names = {
@@ -144,7 +192,7 @@ def _production_runs(tag: str, prerelease: str) -> bool:
         "inputs": SimpleNamespace(
             digests='{"BACKEND_IMAGE_DIGEST": "x"}', immutable="true", prerelease=prerelease
         ),
-        "vars": SimpleNamespace(DEPLOY_ENABLED="true"),
+        "vars": SimpleNamespace(DEPLOY_ENABLED="true", DEPLOY_ENVS=""),
         "needs_dev": "success",
         "needs_qa": "success",
     }

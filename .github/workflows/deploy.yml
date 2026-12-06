@@ -12,8 +12,9 @@ name: Deploy
 # TRUSTED_PROXY_CIDRS) may be environment secrets instead: each is read as secrets.X || vars.X, so a public
 # repository's logs need not show them (wiki/platform-setup.md). Optional settings, empty by default:
 # EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP, SECRET_STORE_NAME (scripts/ci/deploy-settings-lib.sh).
-# Repository variables: DEPLOY_ENABLED, DEPLOY_ENVS (comma list without spaces, e.g. dev,qa,production;
-# unset means all), SERVICE_NAME (the Helm release name, default is the chart name), HELM_TIMEOUT (default 5m).
+# Repository variables: DEPLOY_ENABLED, DEPLOY_ENVS (comma list without spaces, e.g. qa,production: dev
+# always deploys when enabled, this selects which of qa and production also deploy; unset means both),
+# SERVICE_NAME (the Helm release name, default is the chart name), HELM_TIMEOUT (default 5m).
 on:
   workflow_call:
     inputs:
@@ -105,6 +106,8 @@ jobs:
       - name: Say whether the deploys run
         env:
           DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          DEPLOY_ENVS: ${{ vars.DEPLOY_ENVS }}
+          REF_TYPE: ${{ github.ref_type }}
           HAVE_DIGESTS: ${{ inputs.digests != '' }}
           PRERELEASE: ${{ inputs.prerelease }}
           VERSION: ${{ inputs.version }}
@@ -117,6 +120,11 @@ jobs:
             echo "- Deploys are enabled for this run." >> "$GITHUB_STEP_SUMMARY"
             if [[ "${PRERELEASE}" == "true" ]]; then
               msg="Production skipped: ${VERSION} is a pre-release (never deployed to production)"
+              echo "::notice::${msg}"
+              echo "- ${msg}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [[ "${REF_TYPE}" == "tag" && "${PRERELEASE}" != "true" && -n "${DEPLOY_ENVS}" && ",${DEPLOY_ENVS}," != *,production,* ]]; then
+              msg="Production skipped: DEPLOY_ENVS (${DEPLOY_ENVS}) does not include production"
               echo "::notice::${msg}"
               echo "- ${msg}" >> "$GITHUB_STEP_SUMMARY"
             fi
@@ -274,7 +282,7 @@ jobs:
   deploy-production:
     name: Deploy production
     needs: [helm-checks, deploy-dev, deploy-qa]
-    if: ${{ !cancelled() && github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.immutable == 'true' && inputs.prerelease == 'false' && needs.deploy-dev.result == 'success' && (needs.deploy-qa.result == 'success' || needs.deploy-qa.result == 'skipped') }}
+    if: ${{ !cancelled() && github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.immutable == 'true' && inputs.prerelease == 'false' && needs.deploy-dev.result == 'success' && (needs.deploy-qa.result == 'success' || needs.deploy-qa.result == 'skipped') && (vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',production,')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The deployment record GitHub keeps per run links the environment variable DEPLOY_URL.
