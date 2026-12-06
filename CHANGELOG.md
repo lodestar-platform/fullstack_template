@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.4.0] — 2026-12-06
+
 ### Changed
 
 - **The in-cluster PostgreSQL's data volume in `dev` and `qa` is on `standard-rwo`** (GKE's balanced persistent disk, an SSD) for the database's latency; the backup volume stays on the default class. The chart's own default is unchanged ([GKE setup, 13.5](./wiki/gke-cluster-setup.md#135-the-databases-storage-classes)).
