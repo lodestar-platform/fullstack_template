@@ -102,6 +102,11 @@ migration_job_events() {
   local ns="$1" job="$2" job_events pods pod
   echo "migration job $job conditions:"
   kubectl -n "$ns" get job "$job" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>&1 || true
+  # A cluster bootstrapped before the deployer's Role listed events: one line, no forbidden errors.
+  if [[ "$(kubectl auth can-i list events -n "$ns" 2>/dev/null)" != yes ]]; then
+    echo "events: not readable by the deployer (its Role needs list on events: re-run scripts/k8s-bootstrap.sh)"
+    return 0
+  fi
   echo "migration job $job events:"
   job_events="$(kubectl -n "$ns" get events --field-selector "involvedObject.name=${job},involvedObject.kind=Job" 2>&1)" || true
   echo "$job_events"

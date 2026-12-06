@@ -73,6 +73,8 @@ DEPLOY_CHECKS = {
         ("apps", "replicasets"): {"get", "list", "watch"},
         # migration-job-lib.sh prints the migration Job's logs on a failed deploy.
         ("", "pods/log"): {"get"},
+        # migration-job-lib.sh prints a failed migration Job's events and its Pods' (list only).
+        ("", "events"): {"list"},
         # deploy-env.sh's smoke test and deploy-verify.sh's health checks port-forward.
         ("", "pods/portforward"): {"create"},
     },

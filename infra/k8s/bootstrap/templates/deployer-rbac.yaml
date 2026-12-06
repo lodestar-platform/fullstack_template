@@ -75,6 +75,10 @@ rules:
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get]
+  # migration-job-lib.sh prints a failed migration Job's events and its Pods' (read-only).
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list]
   # The smoke test and deploy-verify.sh's health checks reach the Pods over a port-forward.
   - apiGroups: [""]
     resources: [pods/portforward]
