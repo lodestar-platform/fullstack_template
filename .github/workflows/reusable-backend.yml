@@ -8,7 +8,7 @@ permissions: {}
 jobs:
   lint:
     name: Lint and types
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -35,7 +35,7 @@ jobs:
 
   unit:
     name: Unit (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     continue-on-error: ${{ matrix.python-version == '3.14' }}
     permissions:
@@ -98,7 +98,7 @@ jobs:
 
   integration:
     name: Integration
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -167,7 +167,7 @@ jobs:
 
   e2e:
     name: End to end
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read

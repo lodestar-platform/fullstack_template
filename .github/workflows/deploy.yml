@@ -97,7 +97,7 @@ jobs:
   deploy-notice:
     name: Deploy status
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -129,7 +129,7 @@ jobs:
     name: Deploy dev
     needs: [helm-checks]
     if: github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # The deployment record GitHub keeps per run links the environment variable DEPLOY_URL.
     environment:
@@ -202,7 +202,7 @@ jobs:
     name: Deploy qa
     needs: [helm-checks, deploy-dev]
     if: ${{ !cancelled() && github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true' && needs.deploy-dev.result == 'success' && (vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',qa,')) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # The deployment record GitHub keeps per run links the environment variable DEPLOY_URL.
     environment:
@@ -275,7 +275,7 @@ jobs:
     name: Deploy production
     needs: [helm-checks, deploy-dev, deploy-qa]
     if: ${{ !cancelled() && github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.immutable == 'true' && inputs.prerelease == 'false' && needs.deploy-dev.result == 'success' && (needs.deploy-qa.result == 'success' || needs.deploy-qa.result == 'skipped') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # The deployment record GitHub keeps per run links the environment variable DEPLOY_URL.
     environment:

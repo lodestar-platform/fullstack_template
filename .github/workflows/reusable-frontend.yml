@@ -14,7 +14,7 @@ jobs:
   eslint:
     name: ESLint
     if: inputs.frontend-changed
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -31,7 +31,7 @@ jobs:
   prettier:
     name: Prettier
     if: inputs.frontend-changed
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -47,7 +47,7 @@ jobs:
   type-check:
     name: Type check
     if: inputs.frontend-changed
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -63,7 +63,7 @@ jobs:
   # Needs both toolchains: the backend dumps the schema, the frontend regenerates the types.
   openapi-drift:
     name: OpenAPI drift
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -85,7 +85,7 @@ jobs:
     name: Build
     if: inputs.frontend-changed
     needs: [eslint, prettier, type-check]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -104,7 +104,7 @@ jobs:
     name: Unit tests
     if: inputs.frontend-changed
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -129,7 +129,7 @@ jobs:
     name: Integration tests and coverage
     if: inputs.frontend-changed
     needs: unit
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -157,7 +157,7 @@ jobs:
     name: Playwright config
     if: inputs.frontend-changed
     needs: integration
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -176,7 +176,7 @@ jobs:
     name: Accessibility (axe)
     if: inputs.frontend-changed
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -218,7 +218,7 @@ jobs:
     name: Lighthouse CI (advisory)
     if: inputs.frontend-changed
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     continue-on-error: true
     permissions:

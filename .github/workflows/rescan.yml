@@ -21,7 +21,7 @@ concurrency:
 jobs:
   collect:
     name: Find the digests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read # the scripts, and the release assets
@@ -59,7 +59,7 @@ jobs:
     name: Grype (${{ matrix.id }} ${{ matrix.short }})
     needs: collect
     if: ${{ needs.collect.outputs.count != '0' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read # the scanner pin, the grype config and the install script
@@ -110,7 +110,7 @@ jobs:
     name: Open or update the issues
     needs: [collect, scan]
     if: ${{ !cancelled() && needs.collect.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read # the report script
