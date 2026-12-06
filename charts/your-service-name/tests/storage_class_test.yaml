@@ -1,0 +1,30 @@
+suite: the database data volume is on an SSD class in the GKE environments, the backup volume is not
+release:
+  name: svc
+  namespace: app
+templates:
+  - postgresql-statefulset.yaml
+  - pg-backup-cronjob.yaml
+tests:
+  - it: the chart default names the cluster-neutral class on the data claim, not an SSD class
+    asserts:
+      - equal: {path: 'spec.volumeClaimTemplates[0].spec.storageClassName', value: standard}
+        template: postgresql-statefulset.yaml
+  - it: the dev values put the data claim on standard-rwo and leave the backup claim on the default
+    values:
+      - ../values.dev.yaml
+    asserts:
+      - equal: {path: 'spec.volumeClaimTemplates[0].spec.storageClassName', value: standard-rwo}
+        template: postgresql-statefulset.yaml
+      - equal: {path: spec.storageClassName, value: standard}
+        template: pg-backup-cronjob.yaml
+        documentSelector: {path: kind, value: PersistentVolumeClaim}
+  - it: the qa values put the data claim on standard-rwo and leave the backup claim on the default
+    values:
+      - ../values.qa.yaml
+    asserts:
+      - equal: {path: 'spec.volumeClaimTemplates[0].spec.storageClassName', value: standard-rwo}
+        template: postgresql-statefulset.yaml
+      - equal: {path: spec.storageClassName, value: standard}
+        template: pg-backup-cronjob.yaml
+        documentSelector: {path: kind, value: PersistentVolumeClaim}

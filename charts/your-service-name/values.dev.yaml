@@ -44,6 +44,10 @@ edge:
 
 postgresql:
   enabled: true
+  # The data volume is on GKE's balanced persistent disk (SSD) for the database's latency; the
+  # backup volume keeps the chart's default class. The chart default stays cloud-neutral.
+  storage:
+    className: standard-rwo
 
 # The app Secret, and with the in-cluster PostgreSQL the database's password, from the External
 # Secrets Operator: a SecretStore of this name in each of the environment's namespaces, which reads
