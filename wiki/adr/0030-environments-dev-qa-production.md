@@ -17,7 +17,7 @@ pure overhead.
 
 The deploy chain keeps all three, on by default. `deploy-dev`, then `deploy-qa` (after dev), then `deploy-production`
 (on a `v*` tag only, after dev and after qa succeeded or was skipped, behind the `production` environment's required
-reviewer). The repository variable `DEPLOY_ENVS` selects which of qa and production also deploy (dev always deploys when enabled). Everything is skipped unless
+reviewer). The repository variable `DEPLOY_ENVS` can drop qa; it gates nothing else. Everything is skipped unless
 `DEPLOY_ENABLED` is `true`, so a fresh fork stays green.
 
 ## Consequences
@@ -34,3 +34,10 @@ reviewer). The repository variable `DEPLOY_ENVS` selects which of qa and product
 
 - [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)
 - [CI/CD: deploy chain](../ci-cd.md#deploy-chain)
+
+## Amended 2026-12-06
+
+- **`DEPLOY_ENVS` also selects production.** It selects which of qa and production deploy after dev; unset still means both,
+  and dev always deploys when deploys are enabled. Before, production ignored it, so a repository that deploys only dev
+  (`DEPLOY_ENVS=dev`) still had a production deploy queued on every release tag, waiting for a reviewer to reject it.
+  The variable can only skip deploys, never add one, so the reviewer gate on production is unchanged.
