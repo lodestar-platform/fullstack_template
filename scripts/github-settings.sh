@@ -6,6 +6,7 @@
 #   --dry-run    (default) print every call it would make, with method, path and JSON payload.
 #   --diff       with --dry-run, also do the GET reads, so the output shows create, update and delete.
 #   --apply      perform the calls. Run it after the first push (wiki/github-repository-settings.md).
+#                It refuses a repository whose variable SETTINGS_AS_CODE is true (settings managed as code elsewhere).
 #   --vars-file  an env file kept OUTSIDE the repo, one NAME=value per line. Variables are set only from
 #                it, and only the names it contains. Secrets are never set; the script prints the list.
 #   --print-allowlist  print the Actions allow-list patterns, one per line, and exit (no API call, no --repo).
@@ -190,6 +191,19 @@ backup() { # path [body]
 
 # --- pre-flight: everything that can be checked before the first change ---
 preflight() {
+  # A repository whose settings are managed as code elsewhere carries SETTINGS_AS_CODE=true; a read that fails stops --apply.
+  if reads; then
+    local managed
+    managed="$(get "/repos/$REPO/actions/variables/SETTINGS_AS_CODE")"
+    managed="$(jq -r '.value // empty' <<<"${managed:-null}")"
+    if [[ "${managed,,}" == true ]]; then
+      if [[ "$MODE" == apply ]]; then
+        echo "error: $REPO has SETTINGS_AS_CODE=true: its settings are managed as code elsewhere, so this script will not apply them. A dry run (the default) still shows what it would set." >&2
+        exit 3
+      fi
+      note "NOTE: $REPO has SETTINGS_AS_CODE=true; --apply would refuse"
+    fi
+  fi
   [[ "$MODE" != apply || -n "${VARS[RELEASE_APP_ID]:-}" ]] || die "RELEASE_APP_ID is missing from the vars-file; refusing to apply the v* tag ruleset"
   if [[ "$MODE" == apply ]]; then
     BACKUP_DIR="${BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/github-settings-backups/${REPO//\//-}/$(date -u +%Y%m%dT%H%M%SZ)}"

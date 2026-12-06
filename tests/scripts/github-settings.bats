@@ -617,3 +617,49 @@ ENVF
   [ "$status" -ne 0 ]
   [[ "$output" == *"unknown environment variable ENV_production_GKE_CLUSTR"* ]]
 }
+
+@test "--apply refuses a repository with SETTINGS_AS_CODE=true, before any write" {
+  echo '{"name":"SETTINGS_AS_CODE","value":"true"}' > "$STUB_DIR/_repos_o_r_actions_variables_SETTINGS_AS_CODE"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"SETTINGS_AS_CODE=true"* ]]
+  [ "$(mutating)" -eq 0 ]
+}
+
+@test "--apply refuses SETTINGS_AS_CODE=TRUE too" {
+  echo '{"name":"SETTINGS_AS_CODE","value":"TRUE"}' > "$STUB_DIR/_repos_o_r_actions_variables_SETTINGS_AS_CODE"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"SETTINGS_AS_CODE=true"* ]]
+  [ "$(mutating)" -eq 0 ]
+}
+
+@test "--apply goes on when SETTINGS_AS_CODE is not set (404)" {
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 0 ]
+  [ "$(count 'actions/variables/SETTINGS_AS_CODE')" -ge 1 ]
+  [ "$(mutating)" -gt 0 ]
+}
+
+@test "--apply fails closed when the SETTINGS_AS_CODE read fails" {
+  echo 'GET /repos/o/r/actions/variables/SETTINGS_AS_CODE' > "$STUB_DIR/FAIL"
+  echo 'gh: Forbidden (HTTP 403)' > "$STUB_DIR/FAIL_MSG"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"SETTINGS_AS_CODE"* ]]
+  [ "$(mutating)" -eq 0 ]
+}
+
+@test "--dry-run --diff notes SETTINGS_AS_CODE=true and carries on" {
+  echo '{"name":"SETTINGS_AS_CODE","value":"true"}' > "$STUB_DIR/_repos_o_r_actions_variables_SETTINGS_AS_CODE"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --diff
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NOTE: o/r has SETTINGS_AS_CODE=true; --apply would refuse"* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/rulesets"* ]]
+}
+
+@test "a plain dry run never reads SETTINGS_AS_CODE" {
+  run "$SCRIPT" --repo o/r --vars-file "$VARS"
+  [ "$status" -eq 0 ]
+  [ "$(count 'SETTINGS_AS_CODE')" -eq 0 ]
+}
