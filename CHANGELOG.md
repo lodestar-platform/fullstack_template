@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.5.0] — 2026-12-06
+
 ### Fixed
 
 - **Production deploys honour `DEPLOY_ENVS`**: a release tag no longer deploys to production when `DEPLOY_ENVS` leaves production out. Before, only qa honoured it.
