@@ -110,6 +110,8 @@ REVIEWER_USER_ID=...
 
 The accepted names are the `REPO_VARS` and `ENV_VARS` lists at the top of the script, kept in step with [Platform Setup's table](./platform-setup.md#variables-and-secrets) by a test. Environment names carry the prefix `ENV_dev_`, `ENV_qa_`, `ENV_production_` or `ENV_release_`. `RELEASE_APP_ID` and `REVIEWER_USER_ID` must be numbers. The script resolves the reviewer to a login and prints it; without `REVIEWER_USER_ID` it uses the owner, and stops if the owner is an organisation.
 
+The script is how you set up your own copy. A repository whose settings are managed as code elsewhere sets the Actions repository variable `SETTINGS_AS_CODE=true`; the script then refuses `--apply` (exit 3, before any change, and also when it cannot read the variable), while dry runs still work. With `--diff` a dry run prints a `NOTE:` line.
+
 ### What to expect
 
 - **Before any change**, `--apply` validates the vars-file, checks that `RELEASE_APP_ID` is set, checks that the app behind `CI OK` is the pinned one, resolves the reviewer and checks for self-hosted runners.
