@@ -9,6 +9,14 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The in-cluster PostgreSQL's data volume in `dev` and `qa` is on `standard-rwo`** (GKE's balanced persistent disk, an SSD) for the database's latency; the backup volume stays on the default class. The chart's own default is unchanged ([GKE setup, 13.5](./wiki/gke-cluster-setup.md#135-the-databases-storage-classes)).
+
+### Upgrading
+
+- **Recreate the database's StatefulSet and data claim in each `dev` and `qa` environment that already runs the in-cluster PostgreSQL.** The next deploy fails until you do, because a volume claim template cannot change in place: follow [GKE setup, 13.5](./wiki/gke-cluster-setup.md#135-the-databases-storage-classes), and back up first or accept losing that environment's data. Production with an external database is unaffected.
+
 ### Security
 
 - **dompurify 3.5.0 in the docs site's lockfile clears a transitive Dependabot alert (GHSA-hrxw-jjj6-2g2j, High).** dompurify reaches the published docs site through mermaid, and no container image. The 7-day release-age policy is unchanged. **Nothing to do when adopting:** the lockfile carries it.

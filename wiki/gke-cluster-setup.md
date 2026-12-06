@@ -1255,6 +1255,18 @@ The `read` waits for you to paste the token, and shows nothing.
 
 Then list the secret in the values of each environment: `global.imagePullSecrets: [registry-credentials]`. The production values already do; `values.dev.yaml` and `values.qa.yaml` don't, so add it there. The token never goes on a command line or into Git.
 
+### 13.5 The database's storage classes
+
+In `dev` and `qa`, the in-cluster PostgreSQL's data volume is on `standard-rwo` (GKE's balanced persistent disk, the SSD class), set as `postgresql.storage.className` in `values.dev.yaml` and `values.qa.yaml`, for the database's latency. The backup volume stays on the cluster's default class (`standard`, a hard disk), which is cheaper for the larger, rarely read volume. The chart's own default names no GKE class, so other clusters keep working.
+
+**Changing the data volume's class on an existing environment.** A StatefulSet's volume claim template cannot change in place, so a new class needs the StatefulSet and its claim recreated:
+
+1. Take a backup, or accept losing the data of this environment.
+2. `kubectl delete statefulset <name> --cascade=orphan -n <namespace>`.
+3. Delete the old claim: `kubectl delete pvc postgresql-data-<name>-0 -n <namespace>` (the PostgreSQL Pod must be gone first: `kubectl delete pod <name>-0 -n <namespace>`).
+4. Redeploy, so the chart recreates the StatefulSet and a new claim on the new class.
+5. Restore the backup if you took one.
+
 ## 14. The app's secrets: External Secrets with Secret Manager
 
 > **Do now** for 14.1 to 14.5, after the bootstrap of 13.2. **Managed as code** for the IAM bindings of 14.2: you can do them by hand, or leave them to your infrastructure-as-code repository. **After the first push:** the check of 14.6.
