@@ -196,7 +196,8 @@ deployer:
 
 **What the deployer may do:** create, change and delete exactly the kinds the chart renders in that
 namespace, plus the Secrets Helm keeps its release history in; and read Pods and ReplicaSets, read Pod
-logs and port-forward, which the deploy's wait, verify and smoke steps use. It can't `exec` into a
+logs and port-forward, which the deploy's wait, verify and smoke steps use; and, in the app namespace only,
+list events, for a failed migration Job's report. It can't `exec` into a
 Pod: the verify step asks each Pod's health route over a port-forward. A test derives the kind list
 from the chart, so a kind added to the chart fails it until the Role covers the kind.
 

@@ -53,6 +53,16 @@ case "$args" in
   *"get job -l"*)
     inst="$(sed -n 's/.*app.kubernetes.io\/instance=\([^, ]*\).*/\1/p' <<<"$args")"
     awk -F'|' -v i="$inst" '$1==i {print $2"|"$3}' <<<"${STUB_LEFTOVER-}" ;;
+  *"auth can-i list events -n "*)
+    echo "${STUB_CAN_I-yes}"; [[ "${STUB_CAN_I-yes}" == yes ]] ;;
+  *"get job "*"status.conditions[*]"*) echo "Failed=True DeadlineExceeded: Job was active longer than specified deadline" ;;
+  *"get events"*"involvedObject.name=rel-migrate-r1,"*)
+    echo "Normal SuccessfulCreate Created pod: rel-migrate-r1-abcde"
+    echo "Warning DeadlineExceeded Job was active longer than specified deadline" ;;
+  *"get events"*"involvedObject.name=rel-migrate-r1-abcde,"*)
+    echo "Warning Failed Failed to pull image: unexpected status 401 Unauthorized" ;;
+  *"get events"*) ;;
+  *"get pods -l job-name="*) ;;
   *"get job "*"jsonpath"*)
     name="$(sed -n 's/.* get job \([^ ]*\) .*/\1/p' <<<"$args")"
     row="$(awk -F'|' -v n="$name" '$1==n' <<<"${STUB_JOBS-}")"
@@ -212,4 +222,31 @@ STUB
   STUB_KUBECTL_FAIL=1 run migration_job_report_newest ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"kubectl"* ]]
+}
+
+@test "the failure report includes the Job's conditions and the events of the Job and of its Pods, even when the Pods are gone" {
+  STUB_NEWEST=$'rel|rel-migrate-r1||1|True' run migration_job_report_newest ns rel
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Failed=True DeadlineExceeded"* ]]
+  [[ "$output" == *"Created pod: rel-migrate-r1-abcde"* ]]
+  [[ "$output" == *"Failed to pull image: unexpected status 401"* ]]
+  grep -q -- "get events --field-selector involvedObject.name=rel-migrate-r1,involvedObject.kind=Job" "$STUB_LOG"
+  grep -q -- "get events --field-selector involvedObject.name=rel-migrate-r1-abcde,involvedObject.kind=Pod" "$STUB_LOG"
+}
+
+@test "the manifest Job's report includes its events too" {
+  STUB_JOBS=$'rel-migrate-r1||1|True' run migration_job_report ns rel
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Failed to pull image: unexpected status 401"* ]]
+}
+
+@test "without the right to list events the report says so in one line, queries no events and still prints the conditions" {
+  STUB_CAN_I=no STUB_NEWEST=$'rel|rel-migrate-r1||1|True' run migration_job_report_newest ns rel
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Failed=True DeadlineExceeded"* ]]
+  [ "$(grep -c "events: not readable by the deployer (its Role needs list on events: re-run scripts/k8s-bootstrap.sh)" <<<"$output")" -eq 1 ]
+  [[ "$output" != *orbidden* ]]
+  grep -q "auth can-i list events -n ns" "$STUB_LOG"
+  run grep -q "get events" "$STUB_LOG"
+  [ "$status" -ne 0 ]
 }
