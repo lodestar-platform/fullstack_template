@@ -34,3 +34,10 @@ reviewer). The repository variable `DEPLOY_ENVS` can drop qa; it gates nothing e
 
 - [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml)
 - [CI/CD: deploy chain](../ci-cd.md#deploy-chain)
+
+## Amended 2026-12-06
+
+- **`DEPLOY_ENVS` also selects production.** It selects which of qa and production deploy after dev; unset still means both,
+  and dev always deploys when deploys are enabled. Before, production ignored it, so a repository that deploys only dev
+  (`DEPLOY_ENVS=dev`) still had a production deploy queued on every release tag, waiting for a reviewer to reject it.
+  The variable can only skip deploys, never add one, so the reviewer gate on production is unchanged.

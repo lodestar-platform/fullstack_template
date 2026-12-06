@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **Production deploys honour `DEPLOY_ENVS`**: a release tag no longer deploys to production when `DEPLOY_ENVS` leaves production out. Before, only qa honoured it.
+
 ### Changed
 
 - **`scripts/github-settings.sh --apply` refuses a repository whose Actions variable `SETTINGS_AS_CODE` is `true`** (settings managed as code elsewhere), and when it cannot read that variable. Dry runs still work. **Nothing to do when adopting:** the variable is unset in a new copy ([repository settings](./wiki/github-repository-settings.md)).

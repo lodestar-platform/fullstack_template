@@ -41,7 +41,7 @@ flowchart LR
 - `release.yml` builds each image, scans it with a blocking Grype gate, then signs it and attests its provenance
   and SBOMs. The digests flow to the deploys.
 - `deploy.yml` deploys dev, then qa, by digest, once `DEPLOY_ENABLED` is `true`; until then it skips with a notice,
-  so a fresh copy stays green. `DEPLOY_ENVS` can leave qa out.
+  so a fresh copy stays green. `DEPLOY_ENVS` selects which of qa and production also deploy.
 - `release-please.yml` updates the release pull request from the titles merged since the last release.
 - `docs-site.yml` publishes this site when its inputs changed.
 
