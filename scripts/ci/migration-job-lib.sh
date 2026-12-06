@@ -18,6 +18,8 @@
 #   migration_job_report NAMESPACE RELEASE            status line and logs of the manifest's Job; always returns 0
 #   migration_job_report_newest NAMESPACE RELEASE     the same for the NEWEST Job of the release (after a failed deploy was rolled back)
 #   migration_job_purge_failed NAMESPACE RELEASE      delete Failed migration Jobs of THIS release (first install)
+#   migration_job_events NAMESPACE JOB                the Job's conditions and the events of the Job and of each Pod
+#                                                     it created (events outlast the Pods); both reports print it
 # MIGRATION_POLL_SLEEP (3) is the seconds between polls in migration_job_wait.
 
 migration_job_name() {
@@ -91,6 +93,24 @@ migration_job_report() {
   kubectl -n "$1" get job "$name" -o wide 2>&1 || true
   echo "migration job logs (last 50 lines per Pod):"
   migration_job_logs "$1" "$2" 50
+  migration_job_events "$1" "$name"
+}
+
+# The Pods are found by the Job's "Created pod: <name>" events, so a Pod already removed (the Job's deadline
+# or backoff deletes them) still has its events (an image pull error, a failed probe) printed.
+migration_job_events() {
+  local ns="$1" job="$2" job_events pods pod
+  echo "migration job $job conditions:"
+  kubectl -n "$ns" get job "$job" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>&1 || true
+  echo "migration job $job events:"
+  job_events="$(kubectl -n "$ns" get events --field-selector "involvedObject.name=${job},involvedObject.kind=Job" 2>&1)" || true
+  echo "$job_events"
+  pods="$({ grep -o 'Created pod: [^ ]*' <<<"$job_events" | cut -d' ' -f3
+    kubectl -n "$ns" get pods -l "job-name=$job" -o 'jsonpath={range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null; } | sort -u)" || true
+  for pod in $pods; do
+    echo "events of Pod $pod:"
+    kubectl -n "$ns" get events --field-selector "involvedObject.name=${pod},involvedObject.kind=Pod" 2>&1 || true
+  done
 }
 
 # For the report after a FAILED deploy only. `--rollback-on-failure` has already acted, so the release
@@ -110,6 +130,7 @@ migration_job_report_newest() {
   kubectl -n "$ns" get job "$name" -o wide 2>&1 || true
   echo "migration job logs (last 50 lines per Pod):"
   kubectl -n "$ns" logs -l "job-name=$name" --tail 50 --all-containers=true --ignore-errors=true 2>&1 || true
+  migration_job_events "$ns" "$name"
 }
 
 # A failed FIRST install is uninstalled, so the retry is revision 1 again and renders the same Job name;

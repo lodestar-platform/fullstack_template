@@ -53,6 +53,14 @@ case "$args" in
   *"get job -l"*)
     inst="$(sed -n 's/.*app.kubernetes.io\/instance=\([^, ]*\).*/\1/p' <<<"$args")"
     awk -F'|' -v i="$inst" '$1==i {print $2"|"$3}' <<<"${STUB_LEFTOVER-}" ;;
+  *"get job "*"status.conditions[*]"*) echo "Failed=True DeadlineExceeded: Job was active longer than specified deadline" ;;
+  *"get events"*"involvedObject.name=rel-migrate-r1,"*)
+    echo "Normal SuccessfulCreate Created pod: rel-migrate-r1-abcde"
+    echo "Warning DeadlineExceeded Job was active longer than specified deadline" ;;
+  *"get events"*"involvedObject.name=rel-migrate-r1-abcde,"*)
+    echo "Warning Failed Failed to pull image: unexpected status 401 Unauthorized" ;;
+  *"get events"*) ;;
+  *"get pods -l job-name="*) ;;
   *"get job "*"jsonpath"*)
     name="$(sed -n 's/.* get job \([^ ]*\) .*/\1/p' <<<"$args")"
     row="$(awk -F'|' -v n="$name" '$1==n' <<<"${STUB_JOBS-}")"
@@ -212,4 +220,20 @@ STUB
   STUB_KUBECTL_FAIL=1 run migration_job_report_newest ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"kubectl"* ]]
+}
+
+@test "the failure report includes the Job's conditions and the events of the Job and of its Pods, even when the Pods are gone" {
+  STUB_NEWEST=$'rel|rel-migrate-r1||1|True' run migration_job_report_newest ns rel
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Failed=True DeadlineExceeded"* ]]
+  [[ "$output" == *"Created pod: rel-migrate-r1-abcde"* ]]
+  [[ "$output" == *"Failed to pull image: unexpected status 401"* ]]
+  grep -q -- "get events --field-selector involvedObject.name=rel-migrate-r1,involvedObject.kind=Job" "$STUB_LOG"
+  grep -q -- "get events --field-selector involvedObject.name=rel-migrate-r1-abcde,involvedObject.kind=Pod" "$STUB_LOG"
+}
+
+@test "the manifest Job's report includes its events too" {
+  STUB_JOBS=$'rel-migrate-r1||1|True' run migration_job_report ns rel
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Failed to pull image: unexpected status 401"* ]]
 }

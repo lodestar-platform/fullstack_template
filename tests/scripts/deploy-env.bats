@@ -31,6 +31,8 @@ case "$1" in
          c="${e%%=*}" i="${e#*=}"
          printf -- '---\nkind: Deployment\nmetadata:\n  name: svc-%s\n  labels:\n    app.kubernetes.io/name: '"${STUB_NAME-svc-chart}"'\n    app.kubernetes.io/instance: %s\n    app.kubernetes.io/component: %s\nspec:\n  template:\n    spec:\n      containers:\n        - name: %s\n          image: ghcr.io/o/r/%s%s\n' "$c" "$rel" "$c" "$c" "$i" "$ref"
        done
+       # STUB_PULL_SECRETS: the release's Pods carry a pull secret (global.imagePullSecrets).
+       [[ -z "${STUB_PULL_SECRETS-}" ]] || printf -- '---\nkind: Job\nspec:\n  template:\n    spec:\n      imagePullSecrets:\n        - name: registry-credentials\n'
        # STUB_TRUST_CF: a ConfigMap whose TRUST_CF_CONNECTING_IP is that value, as the committed values render it.
        [[ -z "${STUB_TRUST_CF-}" ]] || printf -- '---\nkind: ConfigMap\nmetadata:\n  name: svc-config\ndata:\n  TRUST_CF_CONNECTING_IP: "%s"\n' "$STUB_TRUST_CF"
        # STUB_EXTRA_NAME: one more Deployment of this release under another app.kubernetes.io/name.
@@ -51,7 +53,19 @@ case "$*" in
   *logs*) echo "migration log" ;;
 esac
 STUB
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$B/curl"
+  # curl: GHCR's anonymous token endpoint answers a token; a manifest HEAD answers the HTTP status of
+  # STUB_PULL ("<image id>=<status>" entries, 200 by default); any other call (the health wait) succeeds.
+  cat > "$B/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "curl $*" >> "$LOG"
+case "$*" in
+  *"https://ghcr.io/token?scope=repository:"*) echo '{"token":"anon"}' ;;
+  *"https://ghcr.io/v2/"*/manifests/*)
+    code=200
+    for e in ${STUB_PULL-}; do [[ "$*" != *"/${e%%=*}/manifests/"* ]] || code="${e#*=}"; done
+    printf '%s' "$code" ;;
+esac
+STUB
   cat > "$BATS_TEST_TMPDIR/matrix.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "matrix $*" >> "$LOG"
@@ -103,6 +117,54 @@ STUB
   [ "$(jq -r .images.backend.digest "$WORK_DIR/image-values.json")" = "$D" ]
   [ "$(jq -r .images.backend.registry "$WORK_DIR/image-values.json")" = "ghcr.io" ]
   [ "$(jq -r .images.backend.repository "$WORK_DIR/image-values.json")" = "o/r/backend" ]
+}
+
+@test "the image-pull preflight: every image the release runs answers 200 anonymously from GHCR" {
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  for i in backend frontend; do
+    grep -q "^curl .*https://ghcr.io/token?scope=repository:o/r/${i}:pull" "$LOG"
+    grep "^curl .*https://ghcr.io/v2/o/r/${i}/manifests/${D}" "$LOG" | grep -q -- "application/vnd.oci.image.index.v1+json"
+  done
+  [[ "$output" == *"pullable: ghcr.io/o/r/backend@${D}"* ]]
+}
+
+@test "the image-pull preflight fails fast on 401, 403 and 404, naming the image and the status, before any cluster call" {
+  for code in 401 403 404; do
+    : > "$LOG"
+    STUB_PULL="frontend=$code" run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"ghcr.io/o/r/frontend@${D}"* ]]
+    [[ "$output" == *"HTTP ${code}"* ]]
+    run grep -Eq "^(helm (history|upgrade|rollback)|kubectl)" "$LOG"
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "the image-pull preflight runs before the first helm or kubectl cluster call" {
+  STUB_HISTORY="" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  last_pull="$(grep -n "^curl .*/manifests/" "$LOG" | tail -1 | cut -d: -f1)"
+  first_cluster="$(grep -En "^(helm (history|upgrade|get)|kubectl)" "$LOG" | head -1 | cut -d: -f1)"
+  [ -n "$last_pull" ]
+  [ -n "$first_cluster" ]
+  [ "$last_pull" -lt "$first_cluster" ]
+}
+
+@test "the image-pull preflight only warns when the release pulls with a pull secret (a private package)" {
+  STUB_PULL_SECRETS=1 STUB_PULL="backend=401" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"::warning::"*"ghcr.io/o/r/backend@${D}"*"HTTP 401"* ]]
+  grep -q "helm upgrade --install" "$LOG"
+}
+
+@test "the image-pull preflight skips an image outside GHCR" {
+  MATRIX_CMD="$BATS_TEST_TMPDIR/matrix-other.sh"
+  sed 's#ghcr.io/o/r/#registry.example/o/r/#' "$BATS_TEST_TMPDIR/matrix.sh" > "$MATRIX_CMD" && chmod +x "$MATRIX_CMD"
+  STUB_PULL="backend=404" run bash "$SCRIPT"
+  [[ "$output" == *"not on ghcr.io"* ]]
+  run grep -q "/manifests/" "$LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "a verify failure rolls back to the recorded deployed revision" {

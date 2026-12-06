@@ -3,6 +3,7 @@
 #
 # 1. image values from the manifest plus the release digests (every digest must be sha256:<64 hex>); a
 #    render first tells which images run, and only an image the release does not render may lack one
+#    then every image the release runs must pull anonymously from GHCR, before any cluster call (1d)
 # 2. record the last `deployed` Helm revision (none on a first install)
 # 3. helm upgrade --install --rollback-on-failure --server-side=true --force-conflicts --wait
 #    --wait-for-jobs (the deploy takes ownership of every field it sets, server-side, so a hand edit
@@ -171,7 +172,7 @@ app_name="$(awk -v rel="$RELEASE" '/^[[:space:]]*app\.kubernetes\.io\/name:/ { n
   /^[[:space:]]*app\.kubernetes\.io\/instance:/ && n != "" && $2 == rel { print n } { n = "" }' <<<"$manifest" | tr -d '"' | sort -u)"
 [[ -n "$app_name" && "$app_name" != *$'\n'* ]] || fail "cannot tell the app.kubernetes.io/name of ${RELEASE} from its render"
 renders() { grep -qE "^[[:space:]]*app\.kubernetes\.io/component: \"?${1}\"?[[:space:]]*$" <<<"$manifest"; }
-components=()
+components=() pulled=()
 for id in ${DEPLOY_IMAGES//,/ }; do
   var="$(digest_var "$id")"
   dg="$(jq -r --arg k "$var" '.[$k] // ""' <<<"$DIGESTS")"
@@ -182,6 +183,7 @@ for id in ${DEPLOY_IMAGES//,/ }; do
   [[ "$dg" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$var must be sha256:<64 hex>; refusing to deploy $id by tag"
   jq --arg id "$id" --arg dg "$dg" '.images[$id].digest = $dg' "$VALUES" > "$VALUES.tmp" && mv "$VALUES.tmp" "$VALUES"
   export "$var=$dg"
+  if used "$id" || renders "$id"; then pulled+=("$id"); fi
   if renders "$id"; then
     components+=("$id")
   else
@@ -198,6 +200,29 @@ if [[ -n "${DEPLOY_RENDER_ONLY:-}" ]]; then
   echo "Rendered ${RELEASE} for ${DEPLOY_ENV} into ${DEPLOY_RENDER_ONLY}; nothing deployed"
   exit 0
 fi
+
+# 1d. Image-pull preflight, before any cluster call: each image the release runs, by its digest, must be
+# pullable the way the cluster pulls it, so a missing or private image fails here in seconds, naming the
+# image and the HTTP status, instead of after the migration Job's deadline. The template builds its images
+# into GHCR, and a cluster pulls a public package there anonymously, so the check is GHCR's anonymous
+# pull: a token from ghcr.io/token, then a HEAD of the manifest. An image on another registry (the kind
+# test's loopback one) is not checked. With global.imagePullSecrets in the render, the cluster pulls with
+# credentials this job does not hold (a private package, wiki/gke-cluster-setup.md), so a failed anonymous
+# pull is a warning only.
+pull_mode=fail
+grep -qE '^[[:space:]]*imagePullSecrets:' <<<"$manifest" && pull_mode=warn
+for id in "${pulled[@]}"; do
+  read -r reg repo dg < <(jq -r --arg id "$id" '.images[$id] | "\(.registry) \(.repository) \(.digest)"' "$VALUES")
+  if [[ "$reg" != ghcr.io ]]; then echo "${reg}/${repo}: not on ghcr.io, its pull is not checked"; continue; fi
+  token="$(curl -sS --retry 2 --max-time 10 "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r '.token // empty' 2>/dev/null)" || token=""
+  code="$(curl -sS -o /dev/null -w '%{http_code}' -I --retry 2 --max-time 10 -H "Authorization: Bearer ${token}" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+    "https://ghcr.io/v2/${repo}/manifests/${dg}")" || true
+  if [[ "$code" == 200 ]]; then echo "pullable: ${reg}/${repo}@${dg}"; continue; fi
+  msg="cannot pull ${reg}/${repo}@${dg} anonymously: HTTP ${code:-000}"
+  [[ "$pull_mode" == fail ]] || { echo "::warning::${msg} (the release pulls with imagePullSecrets, so it may still pull)"; continue; }
+  fail "${msg}; nothing deployed"
+done
 
 # 2. the revision to return to
 history="$(helm history "$RELEASE" -n "$NAMESPACE" -o json 2>/dev/null || echo '[]')"
