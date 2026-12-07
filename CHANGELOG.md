@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Security
+
+- `minimatch` 11.0.9 → 11.0.10 in `frontend/pnpm-lock.yaml`, a lockfile-only change (Dependabot alert, low severity). It reaches the frontend's dev tooling through `typescript-eslint` and `@lhci/cli`. 11.0.10 is the newest release at least 7 days old (`minimumReleaseAge`).
+
 ## [4.5.2] — 2026-12-07
 
 ### Changed
