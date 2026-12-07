@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.5.1] — 2026-12-07
+
 ### Changed
 
 - **A deploy checks that every image can be pulled before it touches the cluster**: `scripts/ci/deploy-env.sh` asks GHCR, anonymously, for each rendered image's manifest by digest. If one is missing, the deploy stops with "nothing deployed". A render that sets `imagePullSecrets` only gets a warning, and images outside GHCR are not checked.
