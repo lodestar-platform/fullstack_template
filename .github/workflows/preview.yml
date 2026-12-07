@@ -49,7 +49,7 @@ jobs:
       && contains(github.event.pull_request.labels.*.name, 'preview')
       && (github.event.action != 'labeled' || github.event.label.name == 'preview')
       && github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -82,7 +82,7 @@ jobs:
       && contains(github.event.pull_request.labels.*.name, 'preview')
       && (github.event.action != 'labeled' || github.event.label.name == 'preview')
       && github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # One deploy or cleanup of a pull request at a time, on the job, not the workflow: a group keeps
     # one pending run and cancels the older one, so at the workflow level a run whose jobs all skip
@@ -169,7 +169,7 @@ jobs:
       && contains(github.event.pull_request.labels.*.name, 'preview')
       && (github.event.action != 'labeled' || github.event.label.name == 'preview')
       && github.actor == 'dependabot[bot]'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -185,7 +185,7 @@ jobs:
       && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
       && ((github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'preview'))
       || (github.event.action == 'unlabeled' && github.event.label.name == 'preview'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     # The deploy's group (above): a cleanup waits for a running deploy, never overlaps it.
     concurrency:
@@ -232,7 +232,7 @@ jobs:
   open-prs:
     name: Open pull requests
     if: vars.PREVIEWS_ENABLED == 'true' && github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -254,7 +254,7 @@ jobs:
     name: Sweep the previews
     needs: [open-prs]
     if: vars.PREVIEWS_ENABLED == 'true' && github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # One sweep at a time (a daily run that skips nothing: nothing else shares this group).
     concurrency:
