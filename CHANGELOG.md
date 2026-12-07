@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.5.2] — 2026-12-07
+
 ### Changed
 
 - Runbooks: secret rotation, teardown, manual CI actions, a make-target reference, and the bootstrap `--values` form on every page
