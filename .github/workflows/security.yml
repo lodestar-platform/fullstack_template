@@ -25,7 +25,7 @@ jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
     if: vars.CODE_SECURITY != 'off'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -51,7 +51,7 @@ jobs:
   dependency-review:
     name: Dependency review
     if: github.event_name == 'pull_request' && vars.CODE_SECURITY != 'off'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -81,7 +81,7 @@ jobs:
   code-security-off:
     name: Code security checks skipped
     if: vars.CODE_SECURITY == 'off'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -93,7 +93,7 @@ jobs:
   # Blocking. The pinned CLI, not the gitleaks action (which needs a licence for organisations).
   gitleaks:
     name: Secret scan (gitleaks)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -123,7 +123,7 @@ jobs:
   # and its JSON is converted to a minimal SARIF here.
   pip-audit:
     name: pip-audit (advisory)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -200,7 +200,7 @@ jobs:
   # <dir>/<name>.sarif). A SKIPPED wrapper verdict is a warning; a non-zero wrapper exit is the tool error.
   advisory:
     name: ${{ matrix.id }} (advisory)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read

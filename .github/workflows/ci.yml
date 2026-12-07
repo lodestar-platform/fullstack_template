@@ -28,7 +28,7 @@ jobs:
   changes:
     name: Changed paths
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -156,7 +156,7 @@ jobs:
   repo:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: Shell, secrets and security tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -203,7 +203,7 @@ jobs:
   hadolint:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: Dockerfile lint (hadolint)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -235,7 +235,7 @@ jobs:
   api-compat:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: API compatibility (oasdiff)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -257,7 +257,7 @@ jobs:
   workflows:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: Workflow hardening
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -297,7 +297,7 @@ jobs:
   adopted:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: Adopted copy
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -434,7 +434,7 @@ jobs:
     name: Plan the image checks
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.images == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -525,7 +525,7 @@ jobs:
     name: CI OK
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     needs: [changes, chart, backend, frontend, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

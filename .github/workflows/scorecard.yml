@@ -24,7 +24,7 @@ jobs:
   analysis:
     name: Scorecard analysis
     if: vars.SCORECARD_ENABLED != 'false' && (github.event_name == 'schedule' || github.event.repository.visibility == 'public')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read # the action reads the repository files

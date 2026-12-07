@@ -19,7 +19,7 @@ permissions: {}
 jobs:
   kind:
     name: Kind (${{ matrix.leg }}, ${{ matrix.group }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # The longest group is the floor's migration lifecycle (about 15 minutes on a workstation, after
     # the shared setup of about 6): 60 leaves more than twice that for a slower runner and its cold
     # tool, image and environment installs. The other groups run about 15 minutes in all.
