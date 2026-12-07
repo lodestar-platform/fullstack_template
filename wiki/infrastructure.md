@@ -169,14 +169,24 @@ the deployer needs no cluster-scoped rights and no RBAC rights at all.
 - the app's own Role and RoleBinding (its ServiceAccount reads ConfigMaps), rendered from the chart's
   `templates/rbac.yaml` with `helm template --show-only`, so their rules have one source.
 
-**Pull request previews** (optional, off by default; [CI/CD](./ci-cd.md#pull-request-previews)) are the environment `preview`, rendered only when you ask for it (`scripts/k8s-bootstrap.sh preview`, on the dev cluster): one namespace `<release>-preview` for every preview release, its database namespace, a quota sized for three previews (`quotaReleases`), a quota and LimitRange in its database namespace too, for exactly three databases (`dbQuota`, `dbLimitRange`: empty, so not rendered, in every other environment), a deployer of its own, and the ServiceAccount the releases share (`sharedServiceAccount`; the chart there runs with `serviceAccount.create: false`). Its app namespace's `tier` is `preview-app` (`appTier`, equal to the chart's `namespaces.appTier`; a test keeps them equal), so the other environments' databases, which admit `app-ns`, never admit a preview's Pods. After the apply, `scripts/k8s-bootstrap.sh preview --create-secrets` (the one mode that contacts the cluster, through your kubectl) creates the database Secrets the chart's `values.preview.yaml` names, with one random password the previews share, never printed or committed; a re-run keeps them ([Pull request previews](./ci-cd.md#pull-request-previews)).
+**Pull request previews** (optional, off by default; [CI/CD](./ci-cd.md#pull-request-previews)) are the environment `preview`, rendered only when you ask for it (`scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml`, on the dev cluster): one namespace `<release>-preview` for every preview release, its database namespace, a quota sized for three previews (`quotaReleases`), a quota and LimitRange in its database namespace too, for exactly three databases (`dbQuota`, `dbLimitRange`: empty, so not rendered, in every other environment), a deployer of its own, and the ServiceAccount the releases share (`sharedServiceAccount`; the chart there runs with `serviceAccount.create: false`). Its app namespace's `tier` is `preview-app` (`appTier`, equal to the chart's `namespaces.appTier`; a test keeps them equal), so the other environments' databases, which admit `app-ns`, never admit a preview's Pods. After the apply, `scripts/k8s-bootstrap.sh preview --create-secrets` (the one mode that contacts the cluster, through your kubectl) creates the database Secrets the chart's `values.preview.yaml` names, with one random password the previews share, never printed or committed; a re-run keeps them ([Pull request previews](./ci-cd.md#pull-request-previews)).
 
 **Render and apply it,** per environment (`dev`, `qa`, `production`, `preview`, or `local` for a local cluster):
 
 ```bash
-scripts/k8s-bootstrap.sh dev > bootstrap-dev.yaml      # prints YAML; never contacts a cluster
-kubectl apply -f bootstrap-dev.yaml                    # as a cluster admin
+cd <your-clone>
+scripts/k8s-bootstrap.sh dev --values ~/platform-config/bootstrap-values-dev.yaml > bootstrap-dev.yaml
+kubectl diff -f bootstrap-dev.yaml
+kubectl apply -f bootstrap-dev.yaml
 ```
+
+The render prints YAML and never contacts a cluster; `kubectl diff` and `kubectl apply` run as a cluster admin
+(add `--context <context>` or `--kubeconfig "${KUBECONFIG_FILE}"` to name the cluster). **Always pass `--values`
+with a file that sets `deployer.name`** to your deployer's identity: without it the bootstrap binds the committed
+placeholder (`your-deployer-<env>`) and the real deployer gets no rights. `kubectl diff` exits 1 when it finds a
+difference, which is the expected answer on a first apply. The file lives outside the clone, so no project ID
+reaches Git; [GKE Cluster Setup, 13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)
+shows how to write it. A local cluster (`local`) binds a throwaway name and needs no values file.
 
 `--release NAME` sets the release (`SERVICE_NAME` in CI; default `your-service-name`), `--namespace`
 the app namespace, and `--db` / `--no-db` overrides whether the database namespace is created.
@@ -659,7 +669,7 @@ namespace with `monitoring.gmp.objectNamespaceLabel` (default `exported_namespac
 report says GMP relabels kube-state-metrics so, **verify it against your GMP** by reading the labels
 of `kube_pod_status_phase`). The prometheus-operator flavour is unchanged: one `PrometheusRule`,
 selecting on `namespace`. The deployer Role holds `podmonitorings` and `rules`. Every alert links its section of the runbook (`runbook_url`, from `monitoring.runbookUrl`; [Alerts](./operations-runbook.md#alerts)). **With `gmp`, after a chart upgrade that changes the cluster
-alerts (and after setting `monitoring.runbookUrl`), re-apply `scripts/k8s-bootstrap.sh <env>`**: the
+alerts (and after setting `monitoring.runbookUrl`), re-apply `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml`**: the
 deploy never renders `ClusterRules`, so until then the cluster keeps the old ones and the only symptom is
 an alert that never fires. Which rules need which series, in both flavours:
 

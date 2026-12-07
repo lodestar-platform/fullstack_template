@@ -154,8 +154,9 @@ creates and how to set the deployer is in
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
 
 ```bash
-./scripts/k8s-bootstrap.sh dev | kubectl apply -f -
-./scripts/k8s-bootstrap.sh production --release my-service   # print only
+./scripts/k8s-bootstrap.sh dev --values ~/platform-config/bootstrap-values-dev.yaml | kubectl diff -f -
+./scripts/k8s-bootstrap.sh dev --values ~/platform-config/bootstrap-values-dev.yaml | kubectl apply -f -
+./scripts/k8s-bootstrap.sh production --release my-service --values ~/platform-config/bootstrap-values-production.yaml
 ```
 
 ### `migrate-to-bootstrap.sh`

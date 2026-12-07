@@ -456,7 +456,8 @@ After building and pushing the images, deploy with the Helm chart. Namespaces ar
 ./scripts/e2e.sh --env <environment>                 # helm upgrade --install then verify
 
 # Or the raw calls: the admin bootstrap once (the namespaces; wiki/infrastructure.md), then Helm:
-scripts/k8s-bootstrap.sh <environment> | kubectl apply -f -
+scripts/k8s-bootstrap.sh <environment> --values ~/platform-config/bootstrap-values-<environment>.yaml | kubectl diff -f -
+scripts/k8s-bootstrap.sh <environment> --values ~/platform-config/bootstrap-values-<environment>.yaml | kubectl apply -f -
 helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
   -f charts/your-service-name/values.<environment>.yaml \
   -n your-service-name-<environment>

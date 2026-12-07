@@ -1,0 +1,104 @@
+# Teardown
+
+How to remove what the template put in place, smallest first: one preview, one environment, a local cluster, the cloud cluster. For each step, what is lost.
+
+> **Owner-only, destructive.** Every step here deletes workloads, volumes or credentials, and most cannot be undone. Take a backup first ([Operations runbook, PostgreSQL Backup](./operations-runbook.md#postgresql-backup), [Disaster Recovery](./disaster-recovery.md)), check the kubectl context before each command (`kubectl config current-context`), and never run a step against a cluster you did not mean to touch. Deleting a namespace deletes everything in it, with no confirmation.
+
+Run the commands from your clone (`cd <your-clone>`). Add `--context <context>` or `--kubeconfig "${KUBECONFIG_FILE}"` to name the cluster explicitly.
+
+## Delete a preview by hand
+
+A preview is the Helm release `<SERVICE_NAME>-pr-<N>` in the namespace `<SERVICE_NAME>-preview` ([Pull request previews](./ci-cd.md#pull-request-previews)). The normal way is to close the pull request or remove its `preview` label, and the daily sweep catches the rest. By hand, as the preview deployer or the admin, with the dev cluster as the current context:
+
+```bash
+cd <your-clone>
+helm list -n <SERVICE_NAME>-preview
+SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr <N>
+```
+
+`--pr <N>` uninstalls the release, then deletes what Helm keeps: its migration Jobs and its PostgreSQL volume (the claim in `<SERVICE_NAME>-preview-db`). **That volume's data is lost.** The script refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`. It takes `HELM_TIMEOUT` (default `5m`) and `DB_SUFFIX` (default `db`) from the environment.
+
+To remove every preview whose pull request is not open, or that is older than `PREVIEW_TTL_DAYS` (default 7), give it the open pull request numbers. **An empty list means no pull request is open, so every preview goes:**
+
+```bash
+SERVICE_NAME=<SERVICE_NAME> OPEN_PRS="<N> <M>" PREVIEW_TTL_DAYS=7 scripts/ci/preview-cleanup.sh --sweep
+```
+
+To turn previews off for good, follow the order in [Pull request previews, Turn them off](./ci-cd.md#pull-request-previews); the admin then deletes the preview bootstrap as in the next section.
+
+## Delete an environment (dev, qa, production)
+
+Four things make an environment: the Helm release, the volumes, the namespaces with their quota and deployer RBAC (the admin bootstrap), and the credentials. Remove them in this order, and stop after any step you do not need.
+
+**1. Switch the pipeline off for it,** so the next release does not recreate it: remove the environment from the repository variable `DEPLOY_ENVS` (`dev` always deploys while `DEPLOY_ENABLED` is `true`; [Platform setup](./platform-setup.md#switching-deploys-off)).
+
+**2. Uninstall the release.** `make k8s-delete` and the script ask you to confirm; `helm uninstall` does not.
+
+```bash
+cd <your-clone>
+make k8s-delete HELM_ENV=<env>
+./scripts/k8s-env.sh delete --env <env>
+helm uninstall your-service-name -n your-service-name-<environment>
+```
+
+What this removes: the Deployments, Services, HPA, Ingress or routes, ConfigMaps and the chart's own Secret. **What is lost:** the chart's backup volume (`your-service-name-pg-backup-pvc`) goes with the release, and with it the dumps on it; copy them out first. What stays: the PostgreSQL data volume (a StatefulSet's claim), the kept migration Jobs, and the namespaces, which the bootstrap owns.
+
+**3. The database volume.** The in-cluster PostgreSQL's data is on a claim in `your-service-name-<environment>-db` that outlives the release. **Deleting it destroys the database.** Production uses an external database, so there is nothing here: Cloud SQL has its own deletion protection and its own backups ([Disaster Recovery](./disaster-recovery.md)).
+
+```bash
+kubectl -n your-service-name-<environment>-db get pvc
+kubectl -n your-service-name-<environment>-db delete pvc -l app.kubernetes.io/instance=your-service-name
+```
+
+**4. The namespaces, quota and deployer RBAC.** Deleting the bootstrap's objects deletes both namespaces and **everything left in them**: the volumes, the Secrets (an `ExternalSecret`'s copy included), the kept Jobs. Render the same bootstrap you applied ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) and delete it, as the cluster admin:
+
+```bash
+scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml | kubectl delete -f - --dry-run=server
+scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml | kubectl delete -f -
+```
+
+Pass the same `--release` you applied it with when it is not the default.
+
+**5. The credentials.** Deleting the namespace removes the in-cluster Secrets, not their sources:
+
+- the store's secrets (Secret Manager or OpenBao): [GKE Cluster Setup, Teardown](./gke-cluster-setup.md#teardown) lists the Secret Manager ones;
+- the deployer's identity: its service account and binding ([GKE Cluster Setup, 12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment)), or the cluster-side credential behind `KUBECONFIG_B64`;
+- the GitHub environment's secrets and variables, and the environment itself:
+
+```bash
+gh secret list --env <env> -R <owner>/<repo>
+gh secret delete KUBECONFIG_B64 --env <env> -R <owner>/<repo>
+gh variable list --env <env> -R <owner>/<repo>
+gh variable delete <NAME> --env <env> -R <owner>/<repo>
+gh api --method DELETE repos/<owner>/<repo>/environments/<env>
+```
+
+The repository's settings script recreates the environments it manages the next time it runs with `--apply` ([GitHub repository settings](./github-repository-settings.md)); take the environment out of its vars-file first if you want it gone for good.
+
+## The local clusters
+
+None of these touches a cloud cluster, but check the context before the `make k8s-delete` form: it uses your current kubectl context.
+
+```bash
+make kind-down
+make compose-down
+make compose-down-v
+minikube stop
+minikube delete
+make k8s-delete HELM_ENV=local
+```
+
+| Command | What it removes | Lost |
+|---|---|---|
+| `make kind-down` | the kind cluster `fst` and `.local/kind` | everything in the cluster, its registry and its volumes |
+| `make compose-down` | the Compose containers | nothing: volumes are kept |
+| `make compose-down-v` | the containers and their volumes | the local database |
+| `minikube stop` | nothing: it stops the cluster | nothing |
+| `minikube delete` | the whole minikube cluster | everything in it |
+| `make k8s-delete HELM_ENV=local` | the release only; the namespaces stay | the release's objects and the chart's backup volume |
+
+Details: [Local development on minikube, Clean up](./local-development-minikube.md#step-13-clean-up), [Infrastructure, Local cluster (kind)](./infrastructure.md#local-cluster-kind) and [Make targets](./make-targets.md).
+
+## The GKE cluster
+
+The cluster, its network, the identity pool, the deployer service accounts and the secrets, in the order that avoids dangling load balancers: [GKE Cluster Setup, Teardown](./gke-cluster-setup.md#teardown). Run its steps in that order and read its warnings first; deleting the project is the shorter route when it holds nothing else. The Cloudflare side (the tunnel, its token, the Access applications) is separate: [Cloudflare Setup](./cloudflare-setup.md).

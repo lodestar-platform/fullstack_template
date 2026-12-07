@@ -417,7 +417,7 @@ docker compose up -d
 | Issue | Solution |
 |-------|----------|
 | Cluster access fails | Verify the environment's variables (`DEPLOY_MODE`, `GKE_CLUSTER`, ...) and secret `KUBECONFIG_B64`; run `deploy-ops` with the operation `check` |
-| Namespace doesn't exist | An admin applies the bootstrap, never a hand-made namespace: `scripts/k8s-bootstrap.sh <env> \| kubectl apply -f -` ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) |
+| Namespace doesn't exist | An admin applies the bootstrap, never a hand-made namespace: `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl apply -f -` ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) |
 | Image not in registry | Ensure the `build` job of `reusable-build.yml` (in the `release.yml` run) succeeded |
 | Migration job fails | Check migration job logs |
 

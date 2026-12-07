@@ -16,6 +16,7 @@ GitHub Actions workflows: what runs when, what blocks a merge, how an image is b
 - [Live drift](#live-drift)
 - [AI pull request review](#ai-pull-request-review)
 - [Documentation site](#documentation-site)
+- [Manual actions](#manual-actions)
 - [The adopted copy](#the-adopted-copy)
 - [Caches](#caches)
 - [Where each tool is pinned](#where-each-tool-is-pinned)
@@ -208,10 +209,10 @@ So a malicious same-repository pull request **can**, through the preview deploye
 
 **Kubeconfig mode.** With `DEPLOY_MODE=kubeconfig`, the `preview` environment's `KUBECONFIG_B64` is a long-lived preview-deployer credential that any write-access pull request's job can copy out: persistent access, still bounded by the RBAC above, until you rotate it. Use `gke` mode (short-lived Workload Identity tokens, minted per job) for previews.
 
-**Turn them off** in this order, because `PREVIEWS_ENABLED` gates the cleanup and the sweep too, so turning it off first strands the previews that exist: remove the `preview` label from every open pull request that has it (each runs `cleanup`); set `PREVIEW_TTL_DAYS` to `0` and let the next daily `sweep` remove what is left; check that `helm list -n <SERVICE_NAME>-preview` (as the admin) lists nothing; then set `PREVIEWS_ENABLED` to anything but `true`. The admin can then delete the bootstrap's objects (`scripts/k8s-bootstrap.sh preview | kubectl delete -f -`). The cleanup jobs keep the variable's gate rather than running whenever the environment exists: off by default means a pull request reaches no cluster credential at all.
+**Turn them off** in this order, because `PREVIEWS_ENABLED` gates the cleanup and the sweep too, so turning it off first strands the previews that exist: remove the `preview` label from every open pull request that has it (each runs `cleanup`); set `PREVIEW_TTL_DAYS` to `0` and let the next daily `sweep` remove what is left; check that `helm list -n <SERVICE_NAME>-preview` (as the admin) lists nothing; then set `PREVIEWS_ENABLED` to anything but `true`. The admin can then delete the bootstrap's objects (`scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml | kubectl delete -f -`). The cleanup jobs keep the variable's gate rather than running whenever the environment exists: off by default means a pull request reaches no cluster credential at all.
 
 **Turn them on** (once, as the owner):
-1. Bootstrap the preview namespaces on the dev cluster: `scripts/k8s-bootstrap.sh preview | kubectl apply -f -` (set `deployer.name` in [`infra/k8s/bootstrap/values.preview.yaml`](../infra/k8s/bootstrap/values.preview.yaml) first; [the bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step)), then `scripts/k8s-bootstrap.sh preview --create-secrets` as the same admin: the database Secrets, with a random password that is never printed or committed (a re-run keeps them; it creates both or neither, so run it after the apply, once both namespaces exist). Then set the internal Gateway (`edge.gateway.parentRefs`) and the two other values of the chart's `values.preview.yaml` (`edge.gateway.gke.enabled` and `edge.extraPeers`); [GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews) gives the Gateway and the three values. The deploy's placeholder guard refuses the placeholder Gateway, and the hostnames come from the script; [`tests/backend/test_chart_preview_deploy.py`](../tests/backend/test_chart_preview_deploy.py) checks that the guard names nothing else.
+1. Bootstrap the preview namespaces on the dev cluster: `scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml | kubectl diff -f -`, then the same render piped to `kubectl apply -f -` (the values file sets `deployer.name` to the preview deployer; [the bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step)), then `scripts/k8s-bootstrap.sh preview --create-secrets` as the same admin: the database Secrets, with a random password that is never printed or committed (a re-run keeps them; it creates both or neither, so run it after the apply, once both namespaces exist). Then set the internal Gateway (`edge.gateway.parentRefs`) and the two other values of the chart's `values.preview.yaml` (`edge.gateway.gke.enabled` and `edge.extraPeers`); [GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews) gives the Gateway and the three values. The deploy's placeholder guard refuses the placeholder Gateway, and the hostnames come from the script; [`tests/backend/test_chart_preview_deploy.py`](../tests/backend/test_chart_preview_deploy.py) checks that the guard names nothing else.
 2. A deployer service account for `preview`, as for the other environments ([GKE §12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment), with `env=preview`), and a **second Workload Identity provider** in the same pool for it: the first one admits only `deploy.yml` and `deploy-ops.yml` on `main` and tags ([GKE §12.2](./gke-cluster-setup.md#122-the-identity-pool-and-the-github-provider)). Its condition, with the same owner and repository ids: `assertion.repository_owner_id=='<OWNER_ID>' && assertion.repository_id=='<REPO_ID>' && assertion.environment=='preview' && assertion.job_workflow_ref.matches('^<owner>/<repo>/\\.github/workflows/preview\\.yml@refs/(pull/[0-9]+/merge|heads/main)$')`. [GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews) gives the commands.
 3. The GitHub environment `preview`, with no branch restriction (a pull request's ref must reach it), its cluster variables pointing at the second provider and the preview deployer ([Platform setup](./platform-setup.md#variables-and-secrets)), and, for public hostnames, `PREVIEW_DOMAIN` and the two Access secrets.
 4. For public hostnames: a wildcard DNS record and tunnel route for `*.<PREVIEW_DOMAIN>` to the internal preview Gateway ([GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews)), a wildcard Access application for it with your `owner` policy, and an Access service token allowed by a Service Auth policy on that application only ([Cloudflare §9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token)).
@@ -283,6 +284,70 @@ Optional, off by default, and advisory: [`pr-agent.yml`](../.github/workflows/pr
 - **Checks.** On a pull request that changes the site's inputs, and on every push to `main`, `v*` tag and manual run, the `docs-site` job of `ci.yml` (behind `CI OK`) builds the site strictly and runs axe over every built page in both themes, failing on a serious or critical violation. It installs with `pnpm install --frozen-lockfile`, uses no cache, and downloads the Playwright Chromium through `scripts/ci/retry.sh` for the build-time diagrams and the scan. Its `guards` job runs the site's configuration tests (`tests/docs_site/` and the version rule of `tests/test_adr_index.py`), which the `backend` job's path filter would leave out of a docs-only pull request; it is one short job on the backend setup (with that setup's uv cache, as every backend job has; it never runs in the Pages deploy), where adding `docs-site/` to that filter would run the whole backend, frontend and `live` chain.
 - **Deploy.** [`docs-site.yml`](../.github/workflows/docs-site.yml) runs on a push to `main` that changes the site's inputs, and never on a pull request or in a fork. Its `deploy` job is the only one with `pages: write` and `id-token: write`, in the `github-pages` environment; the hardening lint knows it by name. When Pages is not enabled, or builds from a branch, the run ends green with a notice; [`scripts/github-settings.sh`](../scripts/github-settings.sh) turns Pages on with Source: GitHub Actions, and leaves a branch-built site as it is. The build takes its URL and base path from the Pages API's `html_url`, so a custom domain needs no change here; an address that is not a plain `https://` URL is ignored, with a warning. Turning Pages on, the first deploy, a custom domain and what each notice means: [GitHub Pages setup](./github-pages-setup.md).
 - **Pinned actions.** `actions/upload-pages-artifact` is a composite action that pins its own `actions/upload-artifact`, which can differ from the version the other workflows pin; that inner pin moves only with a new upload-pages-artifact release.
+
+## Manual actions
+
+What a person starts or approves by hand. You need `gh` logged in with write access to the repository; give `-R <owner>/<repo>` outside a clone.
+
+### Start a workflow
+
+Every workflow below has a `workflow_dispatch` trigger. Run it on `main`; each job keeps the gates it has on a schedule (for example `DRIFT_ENABLED` for [`drift.yml`](#live-drift), and `docs-site.yml` skips when Pages is off).
+
+```bash
+cd <your-clone>
+gh workflow run ci.yml --ref main
+gh workflow run security.yml --ref main
+gh workflow run pins-drift.yml --ref main
+gh workflow run rescan.yml --ref main
+gh workflow run drift.yml --ref main
+gh workflow run docs-site.yml --ref main
+gh workflow run dast.yml --ref main -f image=ghcr.io/<owner>/<repo>/backend@sha256:<64 hex>
+```
+
+Only [`dast.yml`](../.github/workflows/dast.yml) takes an input: `image`, the backend image by digest (the index digest the release records in `image-digests.env`). [`deploy-ops.yml`](../.github/workflows/deploy-ops.yml) takes four, `environment` (`dev`, `qa` or `production`), `operation` (`rollback`, `history`, `cleanup` or `check`), `revision` and `confirm`:
+
+```bash
+gh workflow run deploy-ops.yml --ref main -f environment=<env> -f operation=history
+gh workflow run deploy-ops.yml --ref main -f environment=<env> -f operation=rollback -f revision=<N> -f confirm=ROLLBACK
+```
+
+Leave `revision` out to roll back to the previous one. Run one operation at a time ([One operation at a time](#one-operation-at-a-time)). Follow a run:
+
+```bash
+gh run list --workflow deploy-ops.yml --limit 3
+gh run watch <run-id> --exit-status
+```
+
+### Approve a deployment
+
+A job that names a GitHub environment with required reviewers waits until a reviewer approves it. The reviewers are set per environment (**Settings → Environments → the environment → Required reviewers**; [GitHub repository settings](./github-repository-settings.md#what-the-script-sets) lists what the settings script sets). Only a user listed there (or a member of a listed team) can approve, and the template's `production` allows the one owner to approve their own deploy. Reviewers need a public repository or a plan that offers them ([Platform setup](./platform-setup.md#what-a-private-repository-needs)); without reviewers nothing waits.
+
+| Workflow | Waits at | Approve when |
+|---|---|---|
+| [`deploy.yml`](../.github/workflows/deploy.yml) (called by `release.yml`) | `production`, on a `v*` tag, after dev and qa | the release run's dev and qa deploys are green |
+| [`deploy-ops.yml`](../.github/workflows/deploy-ops.yml) | the environment you chose (`production` waits, as the others do when you add reviewers) | you started it yourself, with `ROLLBACK` typed for a rollback |
+| [`preview.yml`](../.github/workflows/preview.yml) | `preview`, only when you added reviewers to it | the pull request is from this repository and you read its chart and scripts first: the job runs the pull request's own code ([The trust boundary](#pull-request-previews)) |
+
+To approve: open the run (**Actions → the run**, or `gh run view <run-id> --web`), choose **Review deployments**, tick the environment, optionally comment, and choose **Approve and deploy** (or **Reject**). Then watch it:
+
+```bash
+gh run watch <run-id> --exit-status
+```
+
+### The release's manual steps
+
+The flow, with its reasons, is in [Releasing](./releasing.md#creating-a-release). What a person does:
+
+1. **One time:** create the release GitHub App, store its private key as the `release` environment secret and set `RELEASE_APP_ID`: [The release GitHub App](./github-repository-settings.md#the-release-github-app). Without it the release workflow is a green run that does nothing.
+2. **Each release:** merge the release pull request when `CI OK` is green ([Merge it](./releasing.md#3-merge-it)), approve `production` as above, then publish the draft release and check it ([Publish](./releasing.md#5-publish)).
+3. **Cut the changelog by hand,** only when there is no release App. On the release pull request's branch, with the version the pull request proposes:
+
+```bash
+cd <your-clone>
+python3 scripts/release/cut_changelog.py --version <X.Y.Z> --date <YYYY-MM-DD> CHANGELOG.md
+```
+
+   It renames `## [Unreleased]` to the dated version and opens a fresh `## [Unreleased]`; commit the file in a pull request of its own ([Releasing](./releasing.md#2-the-release-pull-request)). It exits 3 when that version is already cut and 2 when it refuses (nothing under `[Unreleased]`, say). The workflow runs [`scripts/release/cut-release-pr.sh`](../scripts/release/cut-release-pr.sh) for you; the script takes no arguments, only the environment (`GH_TOKEN` of the release App, `GH_REPO`, `RELEASE_PR` as JSON with a `headBranchName`, and an optional `CUT_DATE`), and commits through the contents API, so it is for CI.
 
 ## The adopted copy
 

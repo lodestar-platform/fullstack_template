@@ -525,8 +525,10 @@ then name the store in each `values.<env>.yaml`. The other sources are in [Secur
 ### 3. Deploy to Production
 
 ```bash
-# Once, as a cluster admin: the namespaces, quota and deployer RBAC (wiki/infrastructure.md)
-scripts/k8s-bootstrap.sh production | kubectl apply -f -
+# Once, as a cluster admin: the namespaces, quota and deployer RBAC (wiki/infrastructure.md).
+# The values file keeps your deployer's name outside the clone (GKE Cluster Setup, section 13.2).
+scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl diff -f -
+scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl apply -f -
 # Deploy with Helm by digest. values.production.yaml holds placeholder digests, which the guard refuses;
 # with waf.enabled, also pass --set images.waf.digest=sha256:<waf digest>.
 helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
