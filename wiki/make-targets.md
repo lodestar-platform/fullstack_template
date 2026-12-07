@@ -159,7 +159,8 @@ These wrap [`infra/security/local/devsec.sh`](../infra/security/local/README.md)
 | `make security-report-origin MODE=tsv` | raw rows for the triage loop |
 | `make security-scan-search PATTERN=<regexp>` | grep a pattern across the JSON outputs |
 | `make security-clean` | remove the local scan output and the stray `scan.env` (never source, `.env.local` or images) |
-| `make security-publish` | **does not work today**: the target calls `devsec.sh publish`, a subcommand the runner does not have (it answers `unknown subcommand: publish`). Nothing pushes an SBOM, a signature or an attestation from a laptop: that happens only in the release workflow, on `main` and `v*` tags ([Image operations](./ci-cd.md#image-operations), [Conventions](../CONVENTIONS.md#5-image-level-ops-run-on-main-and-release-tags-only)). Treat the target as unavailable |
+
+Nothing pushes an SBOM, a signature or an attestation from a laptop: that happens only in the release workflow, on `main` and `v*` tags ([Image operations](./ci-cd.md#image-operations), [Conventions](../CONVENTIONS.md#5-image-level-ops-run-on-main-and-release-tags-only)). Treat the target as unavailable
 
 ## Setup
 

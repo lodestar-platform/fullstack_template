@@ -22,7 +22,6 @@
     security-sbom security-vuln security-license security-malware security-iac security-k8s security-dast security-vex security-audit \
     security-sbom-quality security-sbom-validate \
     security-report security-report-sbom security-report-vuln security-report-osv security-report-vex security-report-license security-report-origin security-scan-search \
-    security-publish \
     security-clean
 
 # -------------------------------------------------------------------
@@ -180,7 +179,6 @@ help::
 	@echo "  security-<step>          sbom | vuln | license | malware | iac | k8s | dast | vex | audit"
 	@echo "  security-sbom-quality    Score SBOM quality + NTIA compliance (sbomqs, report-only)"
 	@echo "  security-sbom-validate   Validate the SBOM schema (CycloneDX sbom-utility, report-only)"
-	@echo "  security-publish         Push the SBOM to the registry (protected refs)"
 	@echo "  security-clean           Remove local security artifacts"
 	@echo ""
 	@echo "Reporting (read-only views over output/security JSON — no scanner, wraps report.sh):"
@@ -825,9 +823,6 @@ security-report-origin:
 security-scan-search:
 	@bash $(REPORT) search "$(PATTERN)"
 
-# --- Publish / clean ---
-security-publish:
-	$(SEC) publish
-
+# --- Clean ---
 security-clean:
 	$(SEC) clean
