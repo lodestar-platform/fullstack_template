@@ -15,6 +15,7 @@ Kubernetes operational procedures for deploying, scaling, debugging, and maintai
 - [Backup & Recovery](#backup--recovery)
 - [Alerts](#alerts)
 - [Incident Response](#incident-response)
+- [Rotate secrets](#rotate-secrets)
 - [Maintenance](#maintenance)
 - [Reference Commands](#reference-commands)
 
@@ -66,6 +67,35 @@ kubectl -n your-service-name-<environment> rollout status deployment/your-servic
 kubectl -n your-service-name-<environment> get pods
 kubectl -n your-service-name-<environment>-db get pods        # Postgres
 ```
+
+The same by `make`, from your clone ([Make targets](./make-targets.md) lists every target and its variables). `make deploy` is the full deploy-and-verify path (`scripts/e2e.sh` above, with the same gate); `make k8s-apply` only installs the chart and waits for the services, as `scripts/k8s-env.sh apply`. Both run as your kubectl's current context, so check it first:
+
+```bash
+cd <your-clone>
+kubectl config current-context
+```
+
+Then run one of these.
+
+Deploy and verify:
+
+```bash
+make deploy HELM_ENV=<env>
+```
+
+Install and wait only:
+
+```bash
+make k8s-apply HELM_ENV=<env>
+```
+
+Install with an extra values file:
+
+```bash
+make k8s-apply HELM_ENV=<env> HELM_VALUES=values.secret.yaml
+```
+
+For a cluster you reach through a named context, pass it to the script instead (`./scripts/k8s-env.sh apply --env <env>` honours the current context; switch with `kubectl config use-context <context>`). The Secret the app reads and the local TLS certificate have their own targets, `make secrets HELM_ENV=<env>` (reads `./.env`, never prints a value; [Rotate secrets](#rotate-secrets)) and `make certs HELM_ENV=<env>` (self-signed TLS through cert-manager, for a local cluster; [Local development on minikube](./local-development-minikube.md)).
 
 ### Deployment with CI/CD
 
@@ -137,6 +167,13 @@ kubectl -n your-service-name-<environment> delete job <failed-migration-job-name
 ```
 
 A Pod that stays unready with `reason: schema_behind` or `schema_missing` is waiting for that Job.
+
+**Undo a bad migration.** Owner-only. The migration runner only upgrades (it never downgrades, [Database operations](./database.md#migration-runner)), and the template has no supported in-cluster downgrade command: `alembic downgrade -1` is the developer's tool for a local database ([Database](./database.md#alembic-migrations)). In a cluster, use one of two paths:
+
+- **A forward fix.** Write a new migration that reverses the bad one and deploy it the normal way ([Standard Deployment](#standard-deployment)). Expand/contract keeps the older code working meanwhile ([Database operations](./database.md#database-operations)).
+- **Restore the database** from the backup taken before the deploy, and roll the release back to the revision whose code expects that schema ([Rolling Back a Deployment](#rolling-back-a-deployment)). The backup and restore procedures are [PostgreSQL Backup](#postgresql-backup) and [Disaster Recovery](./disaster-recovery.md).
+
+Take a backup before any deploy that migrates. Either path can lose data: a migration that dropped a column or table has already deleted what was in it, and a restore returns the database to the time of the backup.
 
 ---
 
@@ -890,6 +927,97 @@ kubectl -n your-service-name-<environment> exec <backend-pod> -- \
 
 ---
 
+## Rotate secrets
+
+Owner-only: each step changes a credential the service or the pipeline uses, so do one at a time and check before you revoke the old value. Never put a value on a command line you keep in shell history: read it without echo (`IFS= read -rs value`) or from a file with `0600` permissions, and `unset` it after.
+
+### The application Secret
+
+The backend and the migration Job read `DB_USER`, `DB_PASSWORD` and `STATS_PASS` from one Secret, with one source per environment ([Security, Secret sources](./security.md#secret-sources)). Replace the value at its source, then make the Pods read it: a running Pod reads the Secret's files when it starts.
+
+**External Secrets (dev, qa, production).** Add a new version of the secret in the store ([GKE Cluster Setup, 14.4](./gke-cluster-setup.md#144-create-the-secrets) has the commands for Secret Manager). **To change `db-password`, change the database first**, then the store: the same section orders the steps, because nothing in the chart runs `ALTER ROLE`. Then sync now rather than within the refresh interval, wait for the time to change, and roll the Pods:
+
+```bash
+kubectl -n your-service-name-<environment> get externalsecrets -o jsonpath='{.items[*].status.refreshTime}'
+kubectl -n your-service-name-<environment> annotate externalsecrets --all force-sync="$(date +%s)" --overwrite
+kubectl -n your-service-name-<environment> get externalsecrets -o jsonpath='{.items[*].status.refreshTime}'
+kubectl -n your-service-name-<environment> rollout restart deployment -l app.kubernetes.io/component=backend
+kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-backend
+```
+
+The two `refreshTime` values must differ. With the in-cluster PostgreSQL, run the same `get` and `annotate` in `your-service-name-<environment>-db`, where the database's own ExternalSecret lives.
+
+**A Secret you manage** (a preview's, a sealed one, or the one from `.env`). Update it, then roll the Pods. `make secrets` creates or updates the Secret from `./.env` and prints keys only, with values masked ([Make targets](./make-targets.md#k8s-helpers-and-the-operational-scripts)); for another Secret name or file use the script:
+
+Run one of these to update it:
+
+By make:
+
+```bash
+cd <your-clone>
+make secrets HELM_ENV=<env>
+```
+
+By the script:
+
+```bash
+cd <your-clone>
+./scripts/secrets.sh update --env <env> --secret <secret-name> -f <env-file>
+```
+
+Then check the keys and roll the Pods:
+
+```bash
+./scripts/secrets.sh show --env <env> --secret <secret-name>
+kubectl -n your-service-name-<environment> rollout restart deployment -l app.kubernetes.io/component=backend
+```
+
+A Sealed Secret is re-sealed with `kubeseal` and applied ([Security, Sealed Secrets](./security.md#sealed-secrets)); then roll the Pods the same way. The previews' shared database Secrets are made once by `scripts/k8s-bootstrap.sh preview --create-secrets` and kept on a re-run ([CI/CD](./ci-cd.md#pull-request-previews)).
+
+**The chart's own Secret (local and kind).** Change the value in your gitignored `values.secret.yaml`, then `make k8s-apply HELM_ENV=local HELM_VALUES=values.secret.yaml` and the `rollout restart` above.
+
+### Deploy tokens and `KUBECONFIG_B64`
+
+With the default `DEPLOY_MODE=gke` there is no stored token: each job gets a short-lived Google token through Workload Identity Federation as the environment's deployer service account, which has no key to rotate ([Platform setup](./platform-setup.md#variables-and-secrets)). To cut a deployer off, remove its binding ([GKE Cluster Setup, 12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment)).
+
+With `DEPLOY_MODE=kubeconfig`, `KUBECONFIG_B64` is a long-lived credential, per environment (`dev`, `qa`, `production`, `preview`). Rotate it in this order, so the old one still works until the new one is proven:
+
+1. Create a new credential for the same deployer identity on the cluster (a new ServiceAccount token, client certificate or your platform's equivalent) and write a kubeconfig that holds it, with a user that can act only in that environment's namespaces ([Platform setup, Kubeconfig mode](./platform-setup.md#kubeconfig-mode)). Keep the file outside the clone, mode `0600`.
+2. Set the environment secret from it:
+
+```bash
+base64 < "${NEW_KUBECONFIG}" | tr -d '\n' | gh secret set KUBECONFIG_B64 --env <env> -R <owner>/<repo>
+```
+
+3. Prove a login and the deployer's rights, read-only, and watch it:
+
+```bash
+gh workflow run deploy-ops.yml --ref main -R <owner>/<repo> -f environment=<env> -f operation=check
+gh run list --workflow deploy-ops.yml -R <owner>/<repo> --limit 1
+gh run watch <run-id> -R <owner>/<repo> --exit-status
+```
+
+4. Revoke the old credential on the cluster (delete the old token's Secret or ServiceAccount token, or revoke the old certificate), then delete the new kubeconfig file from disk. A real deploy then uses the new one ([Deploy chain](./ci-cd.md#deploy-chain)).
+
+The other credentials of the pipeline have their own pages: the Cloudflare tunnel token ([Cloudflare Setup, 8.3, rotating the token](./cloudflare-setup.md#83-run-the-connector-in-the-cluster)), the previews' Access service token (`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`; [Cloudflare Setup, 9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token)) and the image pull secret of a private GHCR package ([GKE Cluster Setup, 13.4](./gke-cluster-setup.md#134-an-image-pull-secret-for-private-ghcr-images)).
+
+### Signing keys
+
+The images are signed **keyless** (Sigstore, an identity from the workflow's OIDC token): there is no signing key to keep or rotate, and the admission policy trusts an identity, not a key ([Admission control](./admission-control.md), [Security, Verifying an image](./security.md#verifying-an-image)). The one private key in the pipeline is the release GitHub App's, in the `release` environment secret `RELEASE_APP_PRIVATE_KEY`. To rotate it:
+
+1. In the App's settings (**Settings → Developer settings → GitHub Apps → the App → Private keys**), generate a new private key and download the file.
+2. Set the secret from the file, then remove the file:
+
+```bash
+gh secret set RELEASE_APP_PRIVATE_KEY --env release -R <owner>/<repo> < "${NEW_KEY_FILE}"
+rm "${NEW_KEY_FILE}"
+```
+
+3. Check it: the next push to `main` runs `release-please.yml` with the new key, or re-run its latest run (`gh run list --workflow release-please.yml -R <owner>/<repo> --limit 1`, then `gh run rerun <run-id> -R <owner>/<repo>`). A green run that updates the release pull request proves the key.
+4. Delete the old key in the App's settings.
+
+---
+
 ## Maintenance
 
 ### Planned Maintenance
@@ -925,6 +1053,30 @@ kubectl -n your-service-name-<environment> get certificate
 # Check cert-manager logs
 kubectl -n cert-manager logs -l app=cert-manager
 ```
+
+To renew a certificate now (a failing renewal whose issuer you have fixed, or a certificate you want re-issued), use [cmctl](https://cert-manager.io/docs/reference/cmctl/). It keeps the current Secret, so the endpoint keeps serving, and skips cert-manager's backoff after failed issuances; never delete the Secret, which removes the serving certificate before a new one exists:
+
+Run one of these:
+
+One certificate:
+
+```bash
+cmctl renew -n your-service-name-<environment> <certificate-name>
+```
+
+Every certificate in the namespace:
+
+```bash
+cmctl renew -n your-service-name-<environment> --all
+```
+
+Then check:
+
+```bash
+kubectl -n your-service-name-<environment> get certificate
+```
+
+`cmctl` takes `--context <context>` and `--kubeconfig <file>` like kubectl. The `READY` column returns to `True` once the new certificate is issued; if it doesn't, read the CertificateRequest and Order ([CertificateExpiringSoon](#certificateexpiringsoon)).
 
 ### Dependency Updates
 

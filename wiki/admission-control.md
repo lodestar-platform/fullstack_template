@@ -30,6 +30,20 @@ kubectl run unsigned-check --image=ghcr.io/<owner>/<repo>/backend:unsigned --dry
 
 Admitted means the policy is not working; do not rely on it.
 
+## Check an image by hand
+
+Before you trust an image, or when the admission gate denies one, verify its signature with cosign 3 or newer. Use the digest from the release's `image-digests.env`. The certificate identity (the reusable build workflow at the release's ref) has one home, [Security, Verifying an image](./security.md#verifying-an-image); copy it from there into `CERT_IDENTITY`. Capitals in `<Owner>/<Repo>` matter: the certificate keeps the repository's spelling.
+
+```bash
+CERT_IDENTITY="<certificate identity from Verifying an image>"
+cosign verify ghcr.io/<owner>/<repo>/backend@sha256:<digest> \
+  --certificate-identity "${CERT_IDENTITY}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository <Owner>/<Repo>
+```
+
+The provenance and SBOM attestations, and why the repository claim must be checked, are in the same section.
+
 ## What is enforced
 
 For every image matching `ghcr.io/<owner>/<repo>/*`, written in the canonical form (lowercase,

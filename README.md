@@ -130,8 +130,10 @@ step by step, in [Local Deployment (minikube)](wiki/local-development-minikube.m
 # The release workflow builds, signs and pushes the images (ghcr.io/<owner>/<repo>/backend, …/frontend, …/waf)
 # and deploys them by digest with scripts/ci/deploy-env.sh (wiki/ci-cd.md#deploy-chain). By hand:
 # Production needs an auth mode first: wiki/getting-started.md#production-needs-an-auth-mode
-# Once per environment, as a cluster admin: the namespaces, quota and deployer RBAC (wiki/infrastructure.md)
-scripts/k8s-bootstrap.sh production | kubectl apply -f -
+# Once per environment, as a cluster admin: the namespaces, quota and deployer RBAC (wiki/infrastructure.md).
+# The values file keeps your deployer's name outside the clone: wiki/gke-cluster-setup.md#132
+scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl diff -f -
+scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl apply -f -
 # Production refuses an image without a digest (the release's image-digests.env has them)
 helm upgrade --install your-service-name ./charts/your-service-name --server-side=true --force-conflicts \
   -f ./charts/your-service-name/values.production.yaml \

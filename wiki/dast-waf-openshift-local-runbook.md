@@ -54,7 +54,8 @@ Use the chart's env values so namespace/image/secret resolve from one source
 (see `wiki/local-development-minikube.md` for the `make`/script equivalents):
 
 ```bash
-scripts/k8s-bootstrap.sh qa --release your-service-name | kubectl apply -f -   # the namespaces (admin, once)
+scripts/k8s-bootstrap.sh qa --release your-service-name --values ~/platform-config/bootstrap-values-qa.yaml | kubectl diff -f -   # the namespaces (admin, once)
+scripts/k8s-bootstrap.sh qa --release your-service-name --values ~/platform-config/bootstrap-values-qa.yaml | kubectl apply -f -
 helm install your-service-name ./charts/your-service-name \
   --namespace your-service-name-qa \
   -f charts/your-service-name/values.qa.yaml

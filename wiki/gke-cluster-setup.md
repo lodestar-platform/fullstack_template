@@ -1170,7 +1170,7 @@ Also set `SERVICE_NAME` (repository variable) to your service's name. It decides
 ```bash
 mkdir -p ~/platform-config
 for env in dev qa production; do
-  printf 'deployer:\n  name: gh-deployer-%s@%s.iam.gserviceaccount.com\n' "${env}" "${PROJECT_ID}" > ~/platform-config/bootstrap-${env}.yaml
+  printf 'deployer:\n  name: gh-deployer-%s@%s.iam.gserviceaccount.com\n' "${env}" "${PROJECT_ID}" > ~/platform-config/bootstrap-values-${env}.yaml
 done
 ```
 
@@ -1179,7 +1179,7 @@ Then, as a cluster admin, render each environment. The command only renders:
 ```bash
 SERVICE_NAME="your-service-name"
 for env in dev qa production; do
-  scripts/k8s-bootstrap.sh "${env}" --release "${SERVICE_NAME}" --values "${HOME}/platform-config/bootstrap-${env}.yaml" > "${HOME}/platform-config/rendered-${env}.yaml"
+  scripts/k8s-bootstrap.sh "${env}" --release "${SERVICE_NAME}" --values "${HOME}/platform-config/bootstrap-values-${env}.yaml" > "${HOME}/platform-config/rendered-${env}.yaml"
 done
 ```
 

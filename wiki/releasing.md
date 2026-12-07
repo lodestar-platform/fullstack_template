@@ -181,7 +181,8 @@ docker push <registry>/your-service-name-backend:1.2.3-prod-abc1234
 docker push <registry>/your-service-name-frontend:1.2.3-prod-abc1234
 
 # Deploy to production (Helm; production uses an external DB). The namespaces come from the admin
-# bootstrap, applied once (scripts/k8s-bootstrap.sh production; wiki/infrastructure.md).
+# bootstrap, applied once (scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml;
+# wiki/infrastructure.md).
 # An auth mode must be set first: wiki/getting-started.md#production-needs-an-auth-mode
 helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
   -f charts/your-service-name/values.production.yaml \
