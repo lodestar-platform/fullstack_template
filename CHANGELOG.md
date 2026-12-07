@@ -13,6 +13,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - Runbooks: secret rotation, teardown, manual CI actions, a make-target reference, and the bootstrap `--values` form on every page
 
+### Fixed
+
+- The `security-publish` make target is gone. It called the `devsec.sh publish` subcommand, removed in an earlier release, and failed with `unknown subcommand: publish`; the release workflow publishes the SBOM.
+
 ## [4.5.1] — 2026-12-07
 
 ### Changed
