@@ -568,8 +568,8 @@ postgresql:
   # The server image (StatefulSet).
   image:
     repository: postgres
-    tag: 16-alpine
-    digest: "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+    tag: 19-alpine
+    digest: "sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
   # The Secret (in the database namespace) holding the server's password, and its key. Required
   # when the app Secret comes from secrets.existingSecret, because secrets.dbPassword is empty
   # then; when set it feeds the StatefulSet and the backup jobs in every mode, and the chart then
@@ -583,8 +583,8 @@ postgresql:
   # the app images are not the only ones pinned (C-L7).
   clientImage:
     repository: postgres
-    tag: 16-alpine
-    digest: "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+    tag: 19-alpine
+    digest: "sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
   # className "" leaves storageClassName out, so the cluster's default class is used (for a
   # cluster with no class named standard). Immutable on an existing PVC.
   storage:
