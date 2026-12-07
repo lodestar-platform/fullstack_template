@@ -293,21 +293,61 @@ What a person starts or approves by hand. You need `gh` logged in with write acc
 
 Every workflow below has a `workflow_dispatch` trigger. Run it on `main`; each job keeps the gates it has on a schedule (for example `DRIFT_ENABLED` for [`drift.yml`](#live-drift), and `docs-site.yml` skips when Pages is off).
 
+Run the one you need, from your clone (`cd <your-clone>`):
+
+CI:
+
 ```bash
-cd <your-clone>
 gh workflow run ci.yml --ref main
+```
+
+Security:
+
+```bash
 gh workflow run security.yml --ref main
+```
+
+Pins drift:
+
+```bash
 gh workflow run pins-drift.yml --ref main
+```
+
+Re-scan:
+
+```bash
 gh workflow run rescan.yml --ref main
+```
+
+Live drift:
+
+```bash
 gh workflow run drift.yml --ref main
+```
+
+Documentation site:
+
+```bash
 gh workflow run docs-site.yml --ref main
+```
+
+DAST, on one backend image:
+
+```bash
 gh workflow run dast.yml --ref main -f image=ghcr.io/<owner>/<repo>/backend@sha256:<64 hex>
 ```
 
 Only [`dast.yml`](../.github/workflows/dast.yml) takes an input: `image`, the backend image by digest (the index digest the release records in `image-digests.env`). [`deploy-ops.yml`](../.github/workflows/deploy-ops.yml) takes four, `environment` (`dev`, `qa` or `production`), `operation` (`rollback`, `history`, `cleanup` or `check`), `revision` and `confirm`:
 
+Run one of these. The history:
+
 ```bash
 gh workflow run deploy-ops.yml --ref main -f environment=<env> -f operation=history
+```
+
+A rollback:
+
+```bash
 gh workflow run deploy-ops.yml --ref main -f environment=<env> -f operation=rollback -f revision=<N> -f confirm=ROLLBACK
 ```
 

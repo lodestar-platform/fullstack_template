@@ -34,10 +34,25 @@ Four things make an environment: the Helm release, the volumes, the namespaces w
 
 **2. Uninstall the release.** `make k8s-delete` and the script ask you to confirm; `helm uninstall` does not.
 
+Run one of these.
+
+By make:
+
 ```bash
 cd <your-clone>
 make k8s-delete HELM_ENV=<env>
+```
+
+By the script:
+
+```bash
+cd <your-clone>
 ./scripts/k8s-env.sh delete --env <env>
+```
+
+By Helm:
+
+```bash
 helm uninstall your-service-name -n your-service-name-<environment>
 ```
 
@@ -45,9 +60,11 @@ What this removes: the Deployments, Services, HPA, Ingress or routes, ConfigMaps
 
 **3. The database volume.** The in-cluster PostgreSQL's data is on a claim in `your-service-name-<environment>-db` that outlives the release. **Deleting it destroys the database.** Production uses an external database, so there is nothing here: Cloud SQL has its own deletion protection and its own backups ([Disaster Recovery](./disaster-recovery.md)).
 
+List the claims, then delete the database's by the name from the list:
+
 ```bash
 kubectl -n your-service-name-<environment>-db get pvc
-kubectl -n your-service-name-<environment>-db delete pvc -l app.kubernetes.io/instance=your-service-name
+kubectl -n your-service-name-<environment>-db delete pvc <claim-name>
 ```
 
 **4. The namespaces, quota and deployer RBAC.** Deleting the bootstrap's objects deletes both namespaces and **everything left in them**: the volumes, the Secrets (an `ExternalSecret`'s copy included), the kept Jobs. Render the same bootstrap you applied ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) and delete it, as the cluster admin:
@@ -79,12 +96,39 @@ The repository's settings script recreates the environments it manages the next 
 
 None of these touches a cloud cluster, but check the context before the `make k8s-delete` form: it uses your current kubectl context.
 
+Run one of these. The kind cluster:
+
 ```bash
 make kind-down
+```
+
+The Compose stack, keeping its volumes:
+
+```bash
 make compose-down
+```
+
+The Compose stack and its volumes:
+
+```bash
 make compose-down-v
+```
+
+Minikube, stopped and kept:
+
+```bash
 minikube stop
+```
+
+Minikube, removed:
+
+```bash
 minikube delete
+```
+
+Only the release, on whichever cluster is current:
+
+```bash
 make k8s-delete HELM_ENV=local
 ```
 

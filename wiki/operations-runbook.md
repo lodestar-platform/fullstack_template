@@ -73,8 +73,25 @@ The same by `make`, from your clone ([Make targets](./make-targets.md) lists eve
 ```bash
 cd <your-clone>
 kubectl config current-context
+```
+
+Then run one of these.
+
+Deploy and verify:
+
+```bash
 make deploy HELM_ENV=<env>
+```
+
+Install and wait only:
+
+```bash
 make k8s-apply HELM_ENV=<env>
+```
+
+Install with an extra values file:
+
+```bash
 make k8s-apply HELM_ENV=<env> HELM_VALUES=values.secret.yaml
 ```
 
@@ -151,29 +168,12 @@ kubectl -n your-service-name-<environment> delete job <failed-migration-job-name
 
 A Pod that stays unready with `reason: schema_behind` or `schema_missing` is waiting for that Job.
 
-**Roll back one migration in the cluster.** Owner-only, and a last resort: a downgrade can **drop columns or tables and the data in them**, and the runner never downgrades by itself ([Database operations](./database.md#migration-runner)). Prefer a forward fix (a new migration). Before you start, take a backup (`make db-backup HELM_ENV=<env>`, or the [manual backup](#postgresql-backup)) and roll the release back to the revision whose code expects the older schema ([Rolling Back a Deployment](#rolling-back-a-deployment)), or the new code will hit a schema it does not know.
+**Undo a bad migration.** Owner-only. The migration runner only upgrades (it never downgrades, [Database operations](./database.md#migration-runner)), and the template has no supported in-cluster downgrade command: `alembic downgrade -1` is the developer's tool for a local database ([Database](./database.md#alembic-migrations)). In a cluster, use one of two paths:
 
-A bare `alembic downgrade -1` is not enough in a Pod: the `alembic` command reads the fallback URL of `alembic.ini` (a SQLite file), not the cluster's database. The Python below builds the configuration the way `run_migrations.py` does (its own settings, URL and TLS arguments) and then downgrades one revision. It runs in the backend Pod, which has the database settings and the `/app/alembic.ini` the image ships:
+- **A forward fix.** Write a new migration that reverses the bad one and deploy it the normal way ([Standard Deployment](#standard-deployment)). Expand/contract keeps the older code working meanwhile ([Database operations](./database.md#database-operations)).
+- **Restore the database** from the backup taken before the deploy, and roll the release back to the revision whose code expects that schema ([Rolling Back a Deployment](#rolling-back-a-deployment)). The backup and restore procedures are [PostgreSQL Backup](#postgresql-backup) and [Disaster Recovery](./disaster-recovery.md).
 
-```bash
-kubectl -n your-service-name-<environment> exec deployment/your-service-name-backend -c backend -- /app/.venv/bin/python -c "
-from alembic import command
-from alembic.config import Config
-from your_service_name.backend.db import run_migrations as m, schema
-from your_service_name.backend.settings import Settings
-s = Settings.for_migration()
-u = m._database_url(s)
-c = Config(m._ALEMBIC_CFG_PATH_STR)
-c.set_main_option('script_location', str(schema.MIGRATIONS_DIR))
-c.set_main_option('sqlalchemy.url', u.replace('%', '%%'))
-c.attributes['connect_args'] = m._connect_args(u, s)
-command.current(c, verbose=True)
-command.downgrade(c, '-1')
-command.current(c, verbose=True)
-"
-```
-
-The two `current` lines print the revision before and after. Then check the Pods become ready (`rollout status`, above). The next deploy of the newer code migrates forward again.
+Take a backup before any deploy that migrates. Either path can lose data: a migration that dropped a column or table has already deleted what was in it, and a restore returns the database to the time of the backup.
 
 ---
 
@@ -949,10 +949,25 @@ The two `refreshTime` values must differ. With the in-cluster PostgreSQL, run th
 
 **A Secret you manage** (a preview's, a sealed one, or the one from `.env`). Update it, then roll the Pods. `make secrets` creates or updates the Secret from `./.env` and prints keys only, with values masked ([Make targets](./make-targets.md#k8s-helpers-and-the-operational-scripts)); for another Secret name or file use the script:
 
+Run one of these to update it:
+
+By make:
+
 ```bash
 cd <your-clone>
 make secrets HELM_ENV=<env>
+```
+
+By the script:
+
+```bash
+cd <your-clone>
 ./scripts/secrets.sh update --env <env> --secret <secret-name> -f <env-file>
+```
+
+Then check the keys and roll the Pods:
+
+```bash
 ./scripts/secrets.sh show --env <env> --secret <secret-name>
 kubectl -n your-service-name-<environment> rollout restart deployment -l app.kubernetes.io/component=backend
 ```
@@ -1041,9 +1056,23 @@ kubectl -n cert-manager logs -l app=cert-manager
 
 To renew a certificate now (a failing renewal whose issuer you have fixed, or a certificate you want re-issued), use [cmctl](https://cert-manager.io/docs/reference/cmctl/). It keeps the current Secret, so the endpoint keeps serving, and skips cert-manager's backoff after failed issuances; never delete the Secret, which removes the serving certificate before a new one exists:
 
+Run one of these:
+
+One certificate:
+
 ```bash
 cmctl renew -n your-service-name-<environment> <certificate-name>
+```
+
+Every certificate in the namespace:
+
+```bash
 cmctl renew -n your-service-name-<environment> --all
+```
+
+Then check:
+
+```bash
 kubectl -n your-service-name-<environment> get certificate
 ```
 
