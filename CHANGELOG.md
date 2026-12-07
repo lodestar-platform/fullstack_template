@@ -9,6 +9,16 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **A deploy checks that every image can be pulled before it touches the cluster**: `scripts/ci/deploy-env.sh` asks GHCR, anonymously, for each rendered image's manifest by digest. If one is missing, the deploy stops with "nothing deployed". A render that sets `imagePullSecrets` only gets a warning, and images outside GHCR are not checked.
+- **A failed migration Job's report shows why it failed**: the Job's conditions, the Job's events and the events of its Pods, in the deploy log.
+- **The deployer's Role in each app namespace may list `events`** (read-only), for that report.
+
+### Upgrading
+
+- **Re-run the bootstrap for each environment** (`scripts/k8s-bootstrap.sh <env> --values <your values file> | kubectl apply -f -`, after a `kubectl diff -f -` of the same render), so the deployer's Role gains `list` on `events`. Until then the report prints one line saying events aren't readable; deploys work either way.
+
 ## [4.5.0] — 2026-12-06
 
 ### Fixed
