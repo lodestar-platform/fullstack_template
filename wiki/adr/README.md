@@ -21,7 +21,7 @@ The threat model, which several of these decisions serve, is in [Threat model](.
 | [0003](./0003-platform-iac-outside-the-template.md) | Platform infrastructure-as-code lives outside the template | Accepted | No IaC in the template; platform and service edge code live in your own IaC repository. |
 | [0004](./0004-one-uvicorn-process-per-pod.md) | One Uvicorn process per Pod, no Gunicorn | Accepted | One process per Pod through one launcher; Kubernetes supervises, the HPA scales. |
 | [0005](./0005-client-ip-from-trusted-proxies.md) | The client IP comes from one resolver that trusts listed proxies only | Accepted | Forwarding headers count only from `TRUSTED_PROXY_CIDRS`; one resolver, no Uvicorn proxy headers. |
-| [0006](./0006-migrations-as-a-release-job.md) | Migrations run in a Job that is a plain release resource | Accepted | Not a Helm hook; Helm waits for it and readiness waits for the schema. |
+| [0006](./0006-migrations-as-a-release-job.md) | Migrations run in a Job that is a plain release resource | Accepted | Not a Helm hook; Helm waits for it and readiness waits for the schema (amended 2026-12-08). |
 | [0007](./0007-stdout-logging-no-collector.md) | Logs go to stdout, and the chart ships no log collector | Accepted | JSON to stdout; no file logs, no DaemonSet; the platform collects. |
 | [0008](./0008-edge-modes.md) | Three edge modes, with Gateway API as the default | Accepted | `gateway` (default), `tunnel`, and `ingress` as a legacy opt-in. |
 | [0009](./0009-retire-nginx-one-routes-list.md) | Retire the nginx tier; one routes list feeds every edge | Accepted | Next.js serves its own assets behind a CDN; one `edge.routes` list. |

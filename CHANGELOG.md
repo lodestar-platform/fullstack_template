@@ -13,6 +13,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - `migration.jobName` (`revision`, the default, or `checksum`) and `migration.ttlSecondsAfterFinished` (default `86400`, `null` omits it) for GitOps tools. Argo CD renders with `helm template`, where `.Release.Revision` is always 1, so every release named its migration Job `…-migrate-r1` and an upgrade collided with the previous Job's immutable spec. `checksum` names it `<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>`, so a release that changes anything the Job runs gets a new Job. The TTL would delete the finished Job and self-heal would recreate it daily, so a GitOps deploy sets `jobName: checksum` with `ttlSecondsAfterFinished: null`. The defaults and the default name are unchanged; MigrationJobFailed matches both forms. See `wiki/database.md`.
 
+### Changed
+
+- Admission control guide: run Kyverno's admission controller highly available (two or more replicas, a PodDisruptionBudget, spread across nodes), because the example policies fail closed; ADR-0006 amended for the checksum Job name
+
 ### Security
 
 - `minimatch` 11.0.9 → 11.0.10 in `frontend/pnpm-lock.yaml`, a lockfile-only change (Dependabot alert, low severity). It reaches the frontend's dev tooling through `typescript-eslint` and `@lhci/cli`. 11.0.10 is the newest release at least 7 days old (`minimumReleaseAge`).
