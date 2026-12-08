@@ -11,7 +11,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Added
 
-- `migration.jobName` (`revision`, the default, or `image`) names the migration Job per release revision or, with `image`, `<fullname>-migrate-i<8 hex of the backend image reference's sha256>`. Argo CD and other GitOps tools render with `helm template`, where `.Release.Revision` is always 1, so every release named its Job `…-migrate-r1` and an upgrade collided with the previous Job's immutable spec. The default name is unchanged; MigrationJobFailed matches both forms; any other value fails the render. See `wiki/database.md`.
+- `migration.jobName` (`revision`, the default, or `checksum`) and `migration.ttlSecondsAfterFinished` (default `86400`, `null` omits it) for GitOps tools. Argo CD renders with `helm template`, where `.Release.Revision` is always 1, so every release named its migration Job `…-migrate-r1` and an upgrade collided with the previous Job's immutable spec. `checksum` names it `<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>`, so a release that changes anything the Job runs gets a new Job. The TTL would delete the finished Job and self-heal would recreate it daily, so a GitOps deploy sets `jobName: checksum` with `ttlSecondsAfterFinished: null`. The defaults and the default name are unchanged; MigrationJobFailed matches both forms. See `wiki/database.md`.
 
 ### Security
 

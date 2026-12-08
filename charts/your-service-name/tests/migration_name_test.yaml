@@ -1,4 +1,4 @@
-suite: the migration Job's name, per release revision or per backend image
+suite: the migration Job's name (per release revision or per spec checksum) and its TTL
 release:
   name: svc
   namespace: app
@@ -6,7 +6,6 @@ release:
 templates:
   - migration-job.yaml
   - prometheusrule.yaml
-  - validate-values.yaml
   - NOTES.txt
 tests:
   - it: the default is the revision form
@@ -14,48 +13,79 @@ tests:
     asserts:
       - equal: {path: metadata.name, value: svc-your-service-name-migrate-r1}
 
-  - it: image - the name is migrate-i plus 8 hex characters of the backend image reference
+  - it: checksum - the name is migrate-c plus 8 hex characters
     template: migration-job.yaml
-    set: {migration: {jobName: image}}
+    set: {migration: {jobName: checksum}}
     asserts:
-      - matchRegex: {path: metadata.name, pattern: '^svc-your-service-name-migrate-i[0-9a-f]{8}$'}
+      - matchRegex: {path: metadata.name, pattern: '^svc-your-service-name-migrate-c[0-9a-f]{8}$'}
 
-  - it: image - the revision does not change the name
+  - it: checksum - the revision does not appear in the name (the same values keep the name, see the pytest)
     template: migration-job.yaml
-    set: {migration: {jobName: image}}
+    set: {migration: {jobName: checksum}}
     release: {revision: 7, upgrade: true}
     asserts:
-      - equal: {path: metadata.name, value: svc-your-service-name-migrate-id7cc598b}
+      - matchRegex: {path: metadata.name, pattern: '^svc-your-service-name-migrate-c[0-9a-f]{8}$'}
 
-  - it: image - two backend digests give two names
+  - it: checksum - another backend digest gives another name
     template: migration-job.yaml
     set:
-      migration: {jobName: image}
+      migration: {jobName: checksum}
       images: {backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}}
     asserts:
-      - matchRegex: {path: metadata.name, pattern: '^svc-your-service-name-migrate-i[0-9a-f]{8}$'}
-      - notEqual: {path: metadata.name, value: svc-your-service-name-migrate-id7cc598b}
+      - matchRegex: {path: metadata.name, pattern: '^svc-your-service-name-migrate-c[0-9a-f]{8}$'}
+      - notMatchRegex: {path: metadata.name, pattern: 'migrate-cf0f289da$'}
 
-  - it: image - the other digest gives another name
+  - it: checksum - another backend digest gives yet another name
     template: migration-job.yaml
     set:
-      migration: {jobName: image}
+      migration: {jobName: checksum}
       images: {backend: {digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222"}}
     asserts:
-      - notEqual: {path: metadata.name, value: svc-your-service-name-migrate-id7cc598b}
+      - notMatchRegex: {path: metadata.name, pattern: 'migrate-cf0f289da$'}
 
-  - it: image - a long release name is cut so the name stays within 62 characters
+  - it: checksum - a change to resources.migration alone gives another name
     template: migration-job.yaml
-    set: {migration: {jobName: image}, fullnameOverride: abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcdefghij}
+    set:
+      migration: {jobName: checksum}
+      resources: {migration: {requests: {cpu: 300m, memory: 512Mi}}}
     asserts:
-      - matchRegex: {path: metadata.name, pattern: '^abcdefghij-abcdefghij-abcdefghij-abcdefghij-migrate-i[0-9a-f]{8}$'}
+      - notMatchRegex: {path: metadata.name, pattern: 'migrate-cf0f289da$'}
 
-  - it: any other value fails the render and names the key and the allowed values
-    template: validate-values.yaml
-    set: {migration: {jobName: sha}}
+  - it: checksum - a long release name is cut so the name stays within 62 characters
+    template: migration-job.yaml
+    set: {migration: {jobName: checksum}, fullnameOverride: abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcdefghij}
     asserts:
-      - failedTemplate:
-          errorPattern: 'migration\.jobName is "sha".*"revision".*"image"'
+      - matchRegex: {path: metadata.name, pattern: '^abcdefghij-abcdefghij-abcdefghij-abcdefghij-migrate-c[0-9a-f]{8}$'}
+
+  - it: the TTL is 86400 by default
+    template: migration-job.yaml
+    asserts:
+      - equal: {path: spec.ttlSecondsAfterFinished, value: 86400}
+
+  - it: the TTL can be set
+    template: migration-job.yaml
+    set: {migration: {ttlSecondsAfterFinished: 600}}
+    asserts:
+      - equal: {path: spec.ttlSecondsAfterFinished, value: 600}
+
+  - it: a null TTL omits the field
+    template: migration-job.yaml
+    set: {migration: {ttlSecondsAfterFinished: null}}
+    asserts:
+      - isNull: {path: spec.ttlSecondsAfterFinished}
+      - equal: {path: spec.backoffLimit, value: 3}
+
+  - it: any other jobName fails the render (the schema's enum)
+    template: migration-job.yaml
+    set: {migration: {jobName: image}}
+    asserts:
+      - failedTemplate: {}
+
+  - it: a negative TTL fails the render
+    template: migration-job.yaml
+    set: {migration: {ttlSecondsAfterFinished: -1}}
+    asserts:
+      - failedTemplate: {}
 
   - it: the alert matches both name forms
     template: prometheusrule.yaml
@@ -63,10 +93,10 @@ tests:
     asserts:
       - matchRegex:
           path: 'spec.groups[2].rules[2].expr'
-          pattern: 'job_name=~"svc-your-service-name-migrate-\(r\[0-9\]\+\|i\[0-9a-f\]\{8\}\)"'
+          pattern: 'job_name=~"svc-your-service-name-migrate-\(r\[0-9\]\+\|c\[0-9a-f\]\{8\}\)"'
 
-  - it: NOTES.txt names the Job in the image form
+  - it: NOTES.txt names the Job in the checksum form
     template: NOTES.txt
-    set: {migration: {jobName: image}}
+    set: {migration: {jobName: checksum}}
     asserts:
-      - matchRegexRaw: {pattern: 'get job svc-your-service-name-migrate-i[0-9a-f]{8} '}
+      - matchRegexRaw: {pattern: 'get job svc-your-service-name-migrate-c[0-9a-f]{8} '}

@@ -553,25 +553,25 @@ projected:
    The migration Job's name (a Job's spec is immutable, so each release needs its own). The release
    fullname is cut to 44 characters so the suffix keeps the name within 63. migration.jobName:
    - revision (default): "<fullname>-migrate-r<.Release.Revision>". Helm CLI deploys count revisions.
-   - image: "<fullname>-migrate-i<first 8 hex of sha256 of the backend image reference>". A GitOps
-     tool that renders with `helm template` always sees revision 1, so the name follows the image
-     the Job runs: a new release has a new digest and so a new Job, a re-sync keeps its name.
+   - checksum: "<fullname>-migrate-c<first 8 hex of sha256 of the Job's rendered spec>". A GitOps
+     tool that renders with `helm template` always sees revision 1, so the name follows everything
+     the Job runs (image, env, volumes, labels, resources): a release that changes any of it gets a
+     new Job, one that changes none keeps the name.
    Used by the Job, by NOTES.txt and (its prefix) by MigrationJobFailed, so they cannot disagree.
 */}}
 {{- define "chart.migrationJobName" -}}
-{{- if eq (toString .Values.migration.jobName) "image" -}}
-{{- $ref := include "chart.image" (dict "image" .Values.images.backend) -}}
-{{- printf "%si%s" (include "chart.migrationJobPrefix" .) (sha256sum $ref | trunc 8) -}}
+{{- if eq (toString .Values.migration.jobName) "checksum" -}}
+{{- printf "%sc%s" (include "chart.migrationJobPrefix" .) (include "chart.migrationJobSpec" . | sha256sum | trunc 8) -}}
 {{- else -}}
 {{- printf "%sr%d" (include "chart.migrationJobPrefix" .) (.Release.Revision | int) -}}
 {{- end -}}
 {{- end -}}
-{{/* The migration Job's name without the "r<revision>" or "i<image hash>" suffix. */}}
+{{/* The migration Job's name without the "r<revision>" or "c<spec checksum>" suffix. */}}
 {{- define "chart.migrationJobPrefix" -}}
 {{- printf "%s-migrate-" (include "chart.fullname" . | trunc 44 | trimSuffix "-") -}}
 {{- end -}}
 {{/* The suffix pattern of both forms; MigrationJobFailed selects the name with it. */}}
-{{- define "chart.migrationJobSuffixRegex" -}}(r[0-9]+|i[0-9a-f]{8}){{- end -}}
+{{- define "chart.migrationJobSuffixRegex" -}}(r[0-9]+|c[0-9a-f]{8}){{- end -}}
 
 {{/*
    The backup CronJobs' names: "<fullname>-pg-backup" and "<fullname>-pg-backup-verify". A CronJob name
