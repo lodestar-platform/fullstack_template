@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. This replaces an earlier plan for a Helm hook (see Alternatives).
+Accepted. This replaces an earlier plan for a Helm hook (see Alternatives). Amended on 2026-12-08 (a checksum Job name).
 
 ## Date
 
@@ -53,3 +53,12 @@ expand/contract, and squawk lints their SQL in CI.
 - [Database: the migration Job](../database.md#the-migration-job),
   [expand/contract policy](../database.md#expandcontract-policy),
   [readiness and liveness](../database.md#readiness-and-liveness)
+
+## Amended 2026-12-08
+
+- **A checksum Job name for GitOps tools.** GitOps tools such as Argo CD render with
+  `helm template`, where `.Release.Revision` is always 1, so every release named the Job `-migrate-r1` and an
+  upgrade met the previous Job's immutable spec. The chart now has `migration.jobName: checksum`, which names the
+  Job from a hash of its rendered spec, and `migration.ttlSecondsAfterFinished`, where `null` omits the TTL. The
+  default stays the per-revision name, and the decision above stands. See
+  [Database: the migration Job](../database.md#the-migration-job).
