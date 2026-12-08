@@ -38,7 +38,7 @@ metadata:
   annotations:
     # Keep the Job when a rollback or upgrade removes this revision from the release (Helm skips
     # deleting resources with this policy), so a failed migration's logs survive the automatic
-    # rollback. ttlSecondsAfterFinished still removes it after 24 hours.
+    # rollback. migration.ttlSecondsAfterFinished (24 hours by default) still removes it.
     "helm.sh/resource-policy": keep
 spec:
   {{ include "chart.migrationJobSpec" . }}
