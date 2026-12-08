@@ -78,6 +78,42 @@ The policies use Kyverno's `ImageValidatingPolicy` and `ValidatingPolicy`, not t
 `ClusterPolicy` `verifyImages` rule. GitHub stores the provenance as a Sigstore bundle attached to
 the image, and `ImageValidatingPolicy` is the Kyverno type that reads bundles in 1.20.
 
+## Run the admission controller highly available
+
+The example policies match Pod `CREATE` and `UPDATE` with `failurePolicy: Fail`
+(`deploy/policies/kyverno-verify-images.yaml` and `kyverno-deny-image-aliases.yaml`). So while no
+Kyverno admission Pod is ready, the API server refuses every Pod create and every Pod update in a
+matched namespace, including a label patch that an operator makes.
+
+A lab drain showed what that costs. Draining a node evicted the only admission replica. A database
+operator (CloudNativePG) promoted the new primary in seconds, but its patch adding the `primary` role
+label was refused until a new Kyverno Pod was ready, about 70 s later, plus the operator's retry
+backoff. The read-write Service had no endpoint in that time, so the app answered 503 for about 100 s.
+With two replicas spread across nodes and a PodDisruptionBudget, the same drain gave a 9 s window, and
+the label landed 0.1 s after the promotion.
+
+Run at least two admission replicas, a PodDisruptionBudget with `minAvailable: 1`, and spread across
+nodes. Use preferred anti-affinity, so a drain on a two-worker cluster still schedules. With Kyverno
+chart 3.10.0 the Helm values are:
+
+```yaml
+admissionController:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  antiAffinity:
+    enabled: true
+```
+
+Kyverno's [high availability guide](https://kyverno.io/docs/high-availability/) gives three as the
+minimum supported replica count for a highly available admission controller; use that where the cluster
+has the nodes for it. The background, cleanup and reports controllers are not in the request path of an
+admission, so one replica each is enough for this purpose; more replicas only add availability.
+
+A narrower match would also avoid the problem: sending only image-changing `UPDATE`s to Kyverno with
+`matchConditions`. That changes a security control, so it is not done here.
+
 ## Tests
 
 `kyverno test deploy/policies --require-tests` runs offline in the `repo` CI job.
