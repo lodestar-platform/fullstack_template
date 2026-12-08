@@ -221,8 +221,27 @@ serving meanwhile. `scripts/ci/deploy-env.sh` passes `--wait-for-jobs`, so a fai
 release and the existing rollback runs. Operating it: [operations runbook](./operations-runbook.md#database-migrations).
 
 Every other intent of a hook design holds: the app never migrates at startup, the schema leads the code
-(new Pods stay unready until it matches), and a failed migration fails the release. The name carries `.Release.Revision`, which `helm template` always renders as `1`: the supported path is
-`helm upgrade`, and a tool that applies rendered manifests would find the previous Job's immutable spec in its way.
+(new Pods stay unready until it matches), and a failed migration fails the release. The default name carries `.Release.Revision`, which `helm template` always renders as `1`: it fits `helm upgrade`
+(the deploy scripts), but a GitOps tool would find the previous Job's immutable spec in its way (see below).
+
+**Deploying with Argo CD or another GitOps tool.** Argo CD renders the chart with `helm template`, so the revision
+is always 1 and every release would name its Job `<fullname>-migrate-r1`: the second sync fails on the immutable
+spec and the new migration never runs. Set two values in the Application's Helm values:
+
+```yaml
+migration:
+  jobName: checksum
+  ttlSecondsAfterFinished: null
+```
+
+`checksum` names the Job `<fullname>-migrate-c<8 hex>`, the first 8 hex characters of the SHA-256 of the Job's
+rendered `spec:` (image, env, volumes, labels, resources and the rest). A release that changes any of them, even a
+`resources.migration` value or a chart version, gets a new Job; a re-sync of the same release renders the same name.
+The name is at most 62 characters, and MigrationJobFailed matches both forms. `ttlSecondsAfterFinished: null`
+omits the TTL: otherwise Kubernetes deletes the finished Job after 24 hours, Argo CD sees it missing and self-heal
+recreates it, so the migration re-runs every day. The finished Job stays, Synced and Healthy, until the next release
+renders a new name and Argo CD prunes it. With the Helm CLI keep the defaults (`revision`, 86400):
+`helm.sh/resource-policy: keep` stops Helm from removing old Jobs, so the TTL is what cleans them up.
 
 **The Job's database settings.** The Job never reads the app ConfigMap. Its init and migrate containers get an
 explicit env list: `DB_HOST`, `DB_PORT`, `DB_NAME` and, when `config` sets them, `ENV`, `DB_SSLMODE`,

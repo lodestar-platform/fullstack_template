@@ -74,8 +74,41 @@ def test_the_job_is_not_a_helm_hook(env: str) -> None:
 def test_the_job_name_carries_the_release_revision() -> None:
     """A Job spec is immutable, so each revision needs its own Job."""
     assert _job()["metadata"]["name"] == f"{FULLNAME}-migrate-r1"
-    template = (CHART / "templates" / "migration-job.yaml").read_text(encoding="utf-8")
-    assert ".Release.Revision" in template
+    helpers = (CHART / "templates" / "_helpers.tpl").read_text(encoding="utf-8")
+    assert ".Release.Revision" in helpers
+
+
+def test_the_checksum_form_name_follows_what_the_job_runs_not_the_revision() -> None:
+    """migration.jobName=checksum: the spec, not the GitOps revision 1, tells releases apart."""
+    mode = ("--set", "migration.jobName=checksum")
+    first = _job("dev", *mode)["metadata"]["name"]
+    again = _job("dev", *mode, "--is-upgrade")["metadata"]["name"]
+    digest = _job("dev", *mode, "--set", "images.backend.digest=sha256:" + "1" * 64)
+    resources = _job("dev", *mode, "--set", "resources.migration.requests.cpu=300m")
+    assert re.fullmatch(rf"{FULLNAME}-migrate-c[0-9a-f]{{8}}", first)
+    assert first == again
+    assert digest["metadata"]["name"] != first
+    assert resources["metadata"]["name"] != first
+    long = _job("dev", *mode, release="r" * 50)["metadata"]["name"]
+    assert len(long) <= 62  # noqa: PLR2004
+
+
+def test_the_ttl_can_be_turned_off_for_gitops() -> None:
+    assert _job()["spec"]["ttlSecondsAfterFinished"] == 86400  # noqa: PLR2004
+    off = _job("dev", "--set", "migration.ttlSecondsAfterFinished=null")
+    assert "ttlSecondsAfterFinished" not in off["spec"]
+
+
+def test_an_unknown_job_name_mode_fails_the_render() -> None:
+    helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
+    result = subprocess.run(
+        [helm, "template", RELEASE, str(CHART), "--set", "migration.jobName=image"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "migration/jobName" in result.stderr
 
 
 def test_the_job_is_cleaned_up_and_bounded() -> None:

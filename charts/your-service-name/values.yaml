@@ -111,6 +111,25 @@ backend:
     #       ports: [{protocol: TCP, port: 6379}]
     extraEgress: []
 
+# The migration Job (templates/migration-job.yaml).
+migration:
+  # How the Job is named; a Job's spec is immutable, so every release needs a new name.
+  #   revision (default): <fullname>-migrate-r<release revision>. Right for `helm upgrade`, where
+  #     Helm counts revisions (scripts/ci/deploy-env.sh, kind-deploy and drift use it).
+  #   checksum: <fullname>-migrate-c<8 hex of sha256 of the Job's rendered spec>. Choose it when a
+  #     GitOps tool (Argo CD, Flux) renders the chart with `helm template`: there .Release.Revision
+  #     is always 1, so "revision" names every release's Job the same and an upgrade collides with
+  #     the previous Job. The spec holds the image, env, volumes, labels and resources, so a
+  #     release that changes any of them gets a new Job; a re-sync of the same one keeps it.
+  jobName: revision
+  # Seconds a finished Job is kept before Kubernetes deletes it; null omits the field (kept).
+  # With a GitOps tool use `jobName: checksum` with `ttlSecondsAfterFinished: null`: otherwise the
+  # tool sees the deleted Job as missing and self-heal recreates it, so the migration re-runs every
+  # day. The finished Job then stays, Synced, until the next release renders a new name and the
+  # tool prunes it. With the Helm CLI keep `revision` and the TTL: `helm.sh/resource-policy: keep`
+  # stops Helm from removing old Jobs, so the TTL is what cleans them up.
+  ttlSecondsAfterFinished: 86400
+
 # ---- Opt-in features (all off by default; nothing renders until enabled) ------------------
 observability:
   tracing:

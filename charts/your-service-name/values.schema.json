@@ -152,6 +152,15 @@
       }
     },
 
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jobName": { "type": "string", "enum": ["revision", "checksum"], "description": "How the migration Job is named: revision (default, <fullname>-migrate-r<release revision>) or checksum (<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>, for GitOps tools that render with helm template, where the revision is always 1)." },
+        "ttlSecondsAfterFinished": { "type": ["integer", "null"], "minimum": 0, "description": "Seconds a finished migration Job is kept; null omits the field. GitOps: null, with jobName checksum." }
+      }
+    },
+
     "resources": {
       "type": "object",
       "additionalProperties": false,
