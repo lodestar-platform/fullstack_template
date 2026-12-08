@@ -152,6 +152,14 @@
       }
     },
 
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jobName": { "type": "string", "description": "How the migration Job is named: \"revision\" (default, <fullname>-migrate-r<release revision>) or \"image\" (<fullname>-migrate-i<8 hex of the backend image reference's sha256>, for GitOps tools that render with helm template, where the revision is always 1). Any other value is refused by templates/validate-values.yaml (not by an enum here, so its message names the key and both values)." }
+      }
+    },
+
     "resources": {
       "type": "object",
       "additionalProperties": false,

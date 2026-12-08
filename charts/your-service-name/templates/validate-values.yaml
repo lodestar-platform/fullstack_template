@@ -16,6 +16,10 @@
 {{- if and (not .Values.postgresql.enabled) .Values.externalDatabase.enabled (not .Values.cloudSqlProxy.enabled) (eq (toString .Values.externalDatabase.egressCIDR) "") }}
 {{- fail (printf "%s: externalDatabase is selected (postgresql.enabled=false) but externalDatabase.egressCIDR is empty. Set it to the managed DB's VPC subnet (e.g. your RDS CIDR) in values.production.yaml so the egress allow to its port (config.DB_PORT) renders; empty => default-deny egress strands the DB." (include "chart.fullname" .)) }}
 {{- end }}
+{{- /* migration.jobName names the migration Job per release revision or per backend image. */}}
+{{- if not (has (toString .Values.migration.jobName) (list "revision" "image")) }}
+{{- fail (printf "%s: migration.jobName is %q. Allowed values: \"revision\" (the default) or \"image\"." (include "chart.fullname" .) (toString .Values.migration.jobName)) }}
+{{- end }}
 {{- /*
   The backend turns its production checks on only when config.ENV is production (or prod).
   A production release that does not layer values.production.yaml keeps the dev default ENV

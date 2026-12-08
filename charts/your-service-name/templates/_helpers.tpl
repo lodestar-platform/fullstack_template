@@ -550,17 +550,28 @@ projected:
 {{- end -}}
 
 {{/*
-   The migration Job's name: one per release revision (a Job's spec is immutable). The release
-   fullname is cut to 44 characters so "-migrate-r<revision>" keeps the name within 63. Used by
-   the Job, by NOTES.txt and (its prefix) by MigrationJobFailed, so they cannot disagree.
+   The migration Job's name (a Job's spec is immutable, so each release needs its own). The release
+   fullname is cut to 44 characters so the suffix keeps the name within 63. migration.jobName:
+   - revision (default): "<fullname>-migrate-r<.Release.Revision>". Helm CLI deploys count revisions.
+   - image: "<fullname>-migrate-i<first 8 hex of sha256 of the backend image reference>". A GitOps
+     tool that renders with `helm template` always sees revision 1, so the name follows the image
+     the Job runs: a new release has a new digest and so a new Job, a re-sync keeps its name.
+   Used by the Job, by NOTES.txt and (its prefix) by MigrationJobFailed, so they cannot disagree.
 */}}
 {{- define "chart.migrationJobName" -}}
-{{- printf "%s%d" (include "chart.migrationJobPrefix" .) (.Release.Revision | int) -}}
+{{- if eq (toString .Values.migration.jobName) "image" -}}
+{{- $ref := include "chart.image" (dict "image" .Values.images.backend) -}}
+{{- printf "%si%s" (include "chart.migrationJobPrefix" .) (sha256sum $ref | trunc 8) -}}
+{{- else -}}
+{{- printf "%sr%d" (include "chart.migrationJobPrefix" .) (.Release.Revision | int) -}}
 {{- end -}}
-{{/* The migration Job's name without the revision; MigrationJobFailed selects it. */}}
+{{- end -}}
+{{/* The migration Job's name without the "r<revision>" or "i<image hash>" suffix. */}}
 {{- define "chart.migrationJobPrefix" -}}
-{{- printf "%s-migrate-r" (include "chart.fullname" . | trunc 44 | trimSuffix "-") -}}
+{{- printf "%s-migrate-" (include "chart.fullname" . | trunc 44 | trimSuffix "-") -}}
 {{- end -}}
+{{/* The suffix pattern of both forms; MigrationJobFailed selects the name with it. */}}
+{{- define "chart.migrationJobSuffixRegex" -}}(r[0-9]+|i[0-9a-f]{8}){{- end -}}
 
 {{/*
    The backup CronJobs' names: "<fullname>-pg-backup" and "<fullname>-pg-backup-verify". A CronJob name
@@ -733,7 +744,7 @@ projected:
     - alert: MigrationJobFailed
       # A failed migration blocks its revision's rollout; the old version keeps serving (not a page).
       expr: |
-        kube_job_failed{{ "{" }}{{ $kns }}="{{ .Release.Namespace }}", job_name=~"{{ include "chart.migrationJobPrefix" . }}[0-9]+"} == 1
+        kube_job_failed{{ "{" }}{{ $kns }}="{{ .Release.Namespace }}", job_name=~"{{ include "chart.migrationJobPrefix" . }}{{ include "chart.migrationJobSuffixRegex" . }}"} == 1
       for: 5m
       labels:
         severity: warning

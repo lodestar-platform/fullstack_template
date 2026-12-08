@@ -111,6 +111,18 @@ backend:
     #       ports: [{protocol: TCP, port: 6379}]
     extraEgress: []
 
+# The migration Job (templates/migration-job.yaml).
+migration:
+  # How the Job is named; a Job's spec is immutable, so every release needs a new name.
+  #   revision (default): <fullname>-migrate-r<release revision>. Right for `helm upgrade`, where
+  #     Helm counts revisions (scripts/ci/deploy-env.sh, kind-deploy and drift use it).
+  #   image: <fullname>-migrate-i<8 hex of sha256 of the backend image reference>. Choose it when a
+  #     GitOps tool (Argo CD, Flux) renders the chart with `helm template`: there .Release.Revision
+  #     is always 1, so "revision" names every release's Job the same and an upgrade collides with
+  #     the previous Job. A new release has a new backend digest, so a new Job; a re-sync of the
+  #     same release keeps the name.
+  jobName: revision
+
 # ---- Opt-in features (all off by default; nothing renders until enabled) ------------------
 observability:
   tracing:

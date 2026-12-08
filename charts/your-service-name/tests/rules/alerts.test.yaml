@@ -21,6 +21,11 @@ tests:
         values: '1x10'
       - series: 'kube_job_failed{namespace="app", exported_namespace="app", job_name="svc-your-service-name-seed-r3"}'
         values: '1x10'
+      # the image-named form (migration.jobName: image) fires too; a non-hex or a short hash does not
+      - series: 'kube_job_failed{namespace="app", exported_namespace="app", job_name="svc-your-service-name-migrate-id7cc598b"}'
+        values: '1x10'
+      - series: 'kube_job_failed{namespace="app", exported_namespace="app", job_name="svc-your-service-name-migrate-id7cc59"}'
+        values: '1x10'
       - series: 'kube_job_failed{namespace="other", exported_namespace="other", job_name="svc-your-service-name-migrate-r4"}'
         values: '1x10'
     alert_rule_test:
@@ -34,6 +39,11 @@ tests:
             exp_annotations:
               summary: "Migration job svc-your-service-name-migrate-r3 failed"
               description: "Migration job svc-your-service-name-migrate-r3 has failed: that revision's rollout is blocked and the previous version keeps serving."
+              runbook_url: "https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md#migrationjobfailed"
+          - exp_labels: {severity: warning, namespace: app, exported_namespace: app, job_name: svc-your-service-name-migrate-id7cc598b}
+            exp_annotations:
+              summary: "Migration job svc-your-service-name-migrate-id7cc598b failed"
+              description: "Migration job svc-your-service-name-migrate-id7cc598b has failed: that revision's rollout is blocked and the previous version keeps serving."
               runbook_url: "https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md#migrationjobfailed"
 
   - name: a failed restore-check Job fires BackupVerifyFailed, not BackupJobFailed

@@ -1,0 +1,72 @@
+suite: the migration Job's name, per release revision or per backend image
+release:
+  name: svc
+  namespace: app
+  revision: 1
+templates:
+  - migration-job.yaml
+  - prometheusrule.yaml
+  - validate-values.yaml
+  - NOTES.txt
+tests:
+  - it: the default is the revision form
+    template: migration-job.yaml
+    asserts:
+      - equal: {path: metadata.name, value: svc-your-service-name-migrate-r1}
+
+  - it: image - the name is migrate-i plus 8 hex characters of the backend image reference
+    template: migration-job.yaml
+    set: {migration: {jobName: image}}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: '^svc-your-service-name-migrate-i[0-9a-f]{8}$'}
+
+  - it: image - the revision does not change the name
+    template: migration-job.yaml
+    set: {migration: {jobName: image}}
+    release: {revision: 7, upgrade: true}
+    asserts:
+      - equal: {path: metadata.name, value: svc-your-service-name-migrate-id7cc598b}
+
+  - it: image - two backend digests give two names
+    template: migration-job.yaml
+    set:
+      migration: {jobName: image}
+      images: {backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: '^svc-your-service-name-migrate-i[0-9a-f]{8}$'}
+      - notEqual: {path: metadata.name, value: svc-your-service-name-migrate-id7cc598b}
+
+  - it: image - the other digest gives another name
+    template: migration-job.yaml
+    set:
+      migration: {jobName: image}
+      images: {backend: {digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222"}}
+    asserts:
+      - notEqual: {path: metadata.name, value: svc-your-service-name-migrate-id7cc598b}
+
+  - it: image - a long release name is cut so the name stays within 62 characters
+    template: migration-job.yaml
+    set: {migration: {jobName: image}, fullnameOverride: abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcdefghij}
+    asserts:
+      - matchRegex: {path: metadata.name, pattern: '^abcdefghij-abcdefghij-abcdefghij-abcdefghij-migrate-i[0-9a-f]{8}$'}
+
+  - it: any other value fails the render and names the key and the allowed values
+    template: validate-values.yaml
+    set: {migration: {jobName: sha}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'migration\.jobName is "sha".*"revision".*"image"'
+
+  - it: the alert matches both name forms
+    template: prometheusrule.yaml
+    set: {monitoring: {prometheusRule: true}}
+    asserts:
+      - matchRegex:
+          path: 'spec.groups[2].rules[2].expr'
+          pattern: 'job_name=~"svc-your-service-name-migrate-\(r\[0-9\]\+\|i\[0-9a-f\]\{8\}\)"'
+
+  - it: NOTES.txt names the Job in the image form
+    template: NOTES.txt
+    set: {migration: {jobName: image}}
+    asserts:
+      - matchRegexRaw: {pattern: 'get job svc-your-service-name-migrate-i[0-9a-f]{8} '}

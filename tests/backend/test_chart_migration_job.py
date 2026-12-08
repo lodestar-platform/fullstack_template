@@ -78,6 +78,36 @@ def test_the_job_name_carries_the_release_revision() -> None:
     assert ".Release.Revision" in template
 
 
+def test_the_image_form_name_follows_the_backend_image_not_the_revision() -> None:
+    """migration.jobName=image: the image, not the GitOps revision 1, tells releases apart."""
+    first = _job("dev", "--set", "migration.jobName=image")["metadata"]["name"]
+    again = _job("dev", "--set", "migration.jobName=image", "--is-upgrade")["metadata"]["name"]
+    other = _job(
+        "dev",
+        "--set",
+        "migration.jobName=image",
+        "--set",
+        "images.backend.digest=sha256:" + "1" * 64,
+    )["metadata"]["name"]
+    assert re.fullmatch(rf"{FULLNAME}-migrate-i[0-9a-f]{{8}}", first)
+    assert first == again
+    assert other != first
+    long = _job("dev", "--set", "migration.jobName=image", release="r" * 50)["metadata"]["name"]
+    assert len(long) <= 62  # noqa: PLR2004
+
+
+def test_an_unknown_job_name_mode_fails_the_render() -> None:
+    helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
+    result = subprocess.run(
+        [helm, "template", RELEASE, str(CHART), "--set", "migration.jobName=sha"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert 'migration.jobName is "sha"' in result.stderr
+
+
 def test_the_job_is_cleaned_up_and_bounded() -> None:
     spec = _job()["spec"]
     assert spec["ttlSecondsAfterFinished"] == 86400  # noqa: PLR2004

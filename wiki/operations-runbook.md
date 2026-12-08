@@ -732,7 +732,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ### MigrationJobFailed
 
-- **Means:** this release's migration Job (`<fullname>-migrate-r<revision>`) has failed (held 5 minutes).
+- **Means:** this release's migration Job (`<fullname>-migrate-r<revision>`, or `<fullname>-migrate-i<8 hex>` with `migration.jobName: image`) has failed (held 5 minutes).
 - **Impact:** that revision's rollout is blocked; the previous version keeps serving, so it is not a page.
   The failed Job is kept for 24 hours, so the alert stays until it is deleted or expires.
 - **First checks:** `kubectl -n <ns> describe job <migration-job-name>` and its logs.

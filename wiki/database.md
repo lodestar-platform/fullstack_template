@@ -221,8 +221,16 @@ serving meanwhile. `scripts/ci/deploy-env.sh` passes `--wait-for-jobs`, so a fai
 release and the existing rollback runs. Operating it: [operations runbook](./operations-runbook.md#database-migrations).
 
 Every other intent of a hook design holds: the app never migrates at startup, the schema leads the code
-(new Pods stay unready until it matches), and a failed migration fails the release. The name carries `.Release.Revision`, which `helm template` always renders as `1`: the supported path is
-`helm upgrade`, and a tool that applies rendered manifests would find the previous Job's immutable spec in its way.
+(new Pods stay unready until it matches), and a failed migration fails the release. The default name carries `.Release.Revision`, which `helm template` always renders as `1`: it fits `helm upgrade`
+(the deploy scripts), but a GitOps tool would find the previous Job's immutable spec in its way (see below).
+
+**Deploying with Argo CD or another GitOps tool.** Argo CD renders the chart with `helm template`, so the revision
+is always 1 and every release would name its Job `<fullname>-migrate-r1`: the second sync fails on the immutable
+spec and the new migration never runs. Set `migration.jobName: image` in the Application's Helm values. The Job is
+then named `<fullname>-migrate-i<8 hex>`, the first 8 hex characters of the SHA-256 of the backend image reference
+(the exact string the Job's container runs, `images.backend`). A new release has a new backend digest and so a new
+Job; a re-sync of the same release renders the same name and changes nothing. The name is at most 62 characters,
+and MigrationJobFailed matches both forms. Any value other than `revision` (the default) or `image` fails the render.
 
 **The Job's database settings.** The Job never reads the app ConfigMap. Its init and migrate containers get an
 explicit env list: `DB_HOST`, `DB_PORT`, `DB_NAME` and, when `config` sets them, `ENV`, `DB_SSLMODE`,

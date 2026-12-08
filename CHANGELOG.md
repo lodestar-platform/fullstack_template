@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- `migration.jobName` (`revision`, the default, or `image`) names the migration Job per release revision or, with `image`, `<fullname>-migrate-i<8 hex of the backend image reference's sha256>`. Argo CD and other GitOps tools render with `helm template`, where `.Release.Revision` is always 1, so every release named its Job `…-migrate-r1` and an upgrade collided with the previous Job's immutable spec. The default name is unchanged; MigrationJobFailed matches both forms; any other value fails the render. See `wiki/database.md`.
+
 ### Security
 
 - `minimatch` 11.0.9 → 11.0.10 in `frontend/pnpm-lock.yaml`, a lockfile-only change (Dependabot alert, low severity). It reaches the frontend's dev tooling through `typescript-eslint` and `@lhci/cli`. 11.0.10 is the newest release at least 7 days old (`minimumReleaseAge`).
