@@ -108,8 +108,9 @@ admissionController:
 
 Kyverno's [high availability guide](https://kyverno.io/docs/high-availability/) gives three as the
 minimum supported replica count for a highly available admission controller; use that where the cluster
-has the nodes for it. The background, cleanup and reports controllers are not in the request path of an
-admission, so one replica each is enough for this purpose; more replicas only add availability.
+has the nodes for it. The background, cleanup and reports controllers are not in a Pod's admission path
+(their webhooks cover only Kyverno's own resources), so one replica each is enough for this purpose; more
+replicas only add availability.
 
 A narrower match would also avoid the problem: sending only image-changing `UPDATE`s to Kyverno with
 `matchConditions`. That changes a security control, so it is not done here.
