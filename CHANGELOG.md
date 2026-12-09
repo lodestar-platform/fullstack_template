@@ -15,6 +15,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- The readiness log now names the database error's class (`database_unreachable: OperationalError`), so an operator can tell a timeout from refused credentials or a DNS failure. The message is never logged (a driver's message can carry the host, database or user), and the 503 body is unchanged.
+
 - The frontend closed idle connections after Node's default 5 s, so a gateway that keeps idle upstream connections for 60 s (Cilium's Gateway API Envoy) could reuse one just closed and return a 503 (about 1 request in 4500 at rest). `Dockerfile.frontend` now sets `KEEP_ALIVE_TIMEOUT=75000` (milliseconds, read by Next's standalone server; above the 60 s gateway idle timeout, as `BACKEND_KEEPALIVE_TIMEOUT` is for the backend), which covers the image, `docker compose` and the chart. A test pins the value and its unit. Verified on Node 26.13.1: `headersTimeout` does not cut an idle keep-alive connection short, so no change was needed there (`wiki/environment-variables.md`).
 
 ### Changed
