@@ -47,9 +47,17 @@ _REASONS: Final[dict[schema.SchemaState, ReadinessReason]] = {
 _VERSION_TABLE: Final[str] = "alembic_version"
 
 
-def _degraded_response(reason: ReadinessReason) -> JSONResponse:
-    """Readiness payload for when the service is not ready (HTTP 503), with the reason."""
-    logger.warning("Readiness check failed (%s); reporting not-ready (503).", reason)
+def _degraded_response(reason: ReadinessReason, detail: str | None = None) -> JSONResponse:
+    """Readiness payload for when the service is not ready (HTTP 503), with the reason.
+
+    ``detail`` (an exception's class name, never its message) goes to the log only.
+    """
+    if detail is None:
+        logger.warning("Readiness check failed (%s); reporting not-ready (503).", reason)
+    else:
+        logger.warning(
+            "Readiness check failed (%s: %s); reporting not-ready (503).", reason, detail
+        )
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content=ReadinessStatus(status="degraded", reason=reason).model_dump(),
@@ -91,8 +99,8 @@ async def health_check() -> JSONResponse:
 
     try:
         state = await _schema_state(revisions)
-    except Exception:  # noqa: BLE001 — intentional: any DB error means not ready.
-        return _degraded_response("database_unreachable")
+    except Exception as exc:  # noqa: BLE001 — intentional: any DB error means not ready.
+        return _degraded_response("database_unreachable", type(exc).__name__)
 
     reason = _REASONS.get(state)
     if reason is not None:
