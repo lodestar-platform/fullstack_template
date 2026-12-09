@@ -13,6 +13,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - `migration.jobName` (`revision`, the default, or `checksum`) and `migration.ttlSecondsAfterFinished` (default `86400`, `null` omits it) for GitOps tools. Argo CD renders with `helm template`, where `.Release.Revision` is always 1, so every release named its migration Job `…-migrate-r1` and an upgrade collided with the previous Job's immutable spec. `checksum` names it `<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>`, so a release that changes anything the Job runs gets a new Job. The TTL would delete the finished Job and self-heal would recreate it daily, so a GitOps deploy sets `jobName: checksum` with `ttlSecondsAfterFinished: null`. The defaults and the default name are unchanged; MigrationJobFailed matches both forms. See `wiki/database.md`.
 
+### Fixed
+
+- The frontend closed idle connections after Node's default 5 s, so a gateway that keeps idle upstream connections for 60 s (Cilium's Gateway API Envoy) could reuse one just closed and return a 503 (about 1 request in 4500 at rest). `Dockerfile.frontend` now sets `KEEP_ALIVE_TIMEOUT=75000` (milliseconds, read by Next's standalone server; above the 60 s gateway idle timeout, as `BACKEND_KEEPALIVE_TIMEOUT` is for the backend), which covers the image, `docker compose` and the chart. A test pins the value and its unit. Verified on Node 26.13.1: `headersTimeout` does not cut an idle keep-alive connection short, so no change was needed there (`wiki/environment-variables.md`).
+- A test now pins `checksum/config` on every workload that reads the chart's ConfigMap, and that it changes when a `config` value changes (the annotation was already rendered on the frontend and backend Deployments).
+
 ### Changed
 
 - Admission control guide: run Kyverno's admission controller highly available (two or more replicas, a PodDisruptionBudget, spread across nodes), because the example policies fail closed; ADR-0006 amended for the checksum Job name
