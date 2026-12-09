@@ -13,6 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent.parent
 DOCKERFILE = (ROOT / "Dockerfile.frontend").read_text(encoding="utf-8")
 EXPECTED_MS = 620_000
+GATEWAY_IDLE_MS = 60_000  # a gateway that keeps idle upstream connections for 60 s
 
 
 def _keepalive_ms() -> int:
@@ -22,7 +23,7 @@ def _keepalive_ms() -> int:
 
 
 def test_the_frontend_image_keeps_idle_connections_for_620_seconds() -> None:
-    """620000 is milliseconds (620 s, above Google's fixed 600 s, as BACKEND_KEEPALIVE_TIMEOUT is in seconds)."""
+    """620000 ms = 620 s, above Google's fixed 600 s; BACKEND_KEEPALIVE_TIMEOUT is in seconds."""
     assert _keepalive_ms() == EXPECTED_MS
 
 
@@ -37,7 +38,7 @@ def test_compose_and_the_chart_do_not_override_it_with_seconds() -> None:
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     for text in (values, compose):
         for found in re.findall(r"KEEP_ALIVE_TIMEOUT\"?:\s*\"?(\d+)", text):
-            assert int(found) >= 60_000
+            assert int(found) >= GATEWAY_IDLE_MS
 
 
 def test_the_frontend_keep_alive_is_above_googles_fixed_600_seconds() -> None:
