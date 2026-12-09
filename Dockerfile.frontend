@@ -149,12 +149,13 @@ LABEL org.opencontainers.image.title="Your Service Name — Frontend" \
 ENV HOSTNAME=0.0.0.0
 
 # KEEP_ALIVE_TIMEOUT: milliseconds (Next's standalone server.js reads it) an idle connection
-# stays open. Node's default is 5 s, so a gateway that keeps idle upstream connections for 60 s
-# reuses one just closed and returns a 503. Keep it above the gateway's idle timeout (the
-# backend's BACKEND_KEEPALIVE_TIMEOUT is 75 s for the same reason).
+# stays open. Node's default is 5 s, so a proxy that keeps idle upstream connections longer
+# reuses one just closed and returns a 503. Keep it above every proxy's idle timeout toward the
+# server: Envoy 60 s, ingress-nginx 60 s, Google's load balancer 600 s (fixed; Google recommends
+# 620 s). The backend's BACKEND_KEEPALIVE_TIMEOUT is 620 s for the same reason.
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
-    KEEP_ALIVE_TIMEOUT=75000
+    KEEP_ALIVE_TIMEOUT=620000
 
 WORKDIR /app
 

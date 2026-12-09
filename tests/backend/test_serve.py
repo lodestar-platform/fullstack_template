@@ -31,7 +31,7 @@ def test_the_defaults_are_the_safe_baseline() -> None:
         "proxy_headers": False,
         "server_header": False,
         "access_log": False,
-        "timeout_keep_alive": 75,
+        "timeout_keep_alive": 620,
         "timeout_graceful_shutdown": 30,
     }
 
@@ -56,6 +56,11 @@ def test_every_value_is_configurable() -> None:
     assert options["port"] == 9001  # noqa: PLR2004
     assert options["timeout_graceful_shutdown"] == 45  # noqa: PLR2004
     assert options["timeout_keep_alive"] == 120  # noqa: PLR2004
+
+
+def test_the_default_keep_alive_is_above_googles_fixed_600_seconds() -> None:
+    """Google's load balancer keeps backend connections for 600 s; the server must outlast it."""
+    assert serve.build_options({})["timeout_keep_alive"] == 620  # noqa: PLR2004
 
 
 def test_an_empty_value_means_the_default() -> None:

@@ -537,8 +537,10 @@ waf:
   #     - SecRule REQUEST_FILENAME "@streq /api/v1/uploads" "ctl:requestBodyAccess=Off"
   extraDirectives: []
   # Seconds Envoy keeps an idle upstream connection to the backend before closing it. It MUST stay
-  # below the backend's keep-alive (BACKEND_KEEPALIVE_TIMEOUT, 75 s in the launcher,
+  # below the backend's keep-alive (BACKEND_KEEPALIVE_TIMEOUT, 620 s in the launcher,
   # backend/serve.py), or Envoy can reuse a connection Uvicorn just closed and return a 502.
+  # The rule: a server's keep-alive outlasts every proxy's idle timeout toward it: Envoy 60 s,
+  # ingress-nginx 60 s, Google's load balancer 600 s (fixed; Google recommends 620 s).
   # Envoy's own default is one hour, which is why it is set explicitly. A test compares the two.
   # The same rule holds for any proxy in front of the backend: an ingress controller's upstream
   # keep-alive (ingress-nginx's `upstream-keepalive-timeout`, default 60 s) must stay below the

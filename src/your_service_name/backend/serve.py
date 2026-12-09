@@ -14,9 +14,10 @@ Configuration (environment; defaults are the safe baseline):
   when ``ENV`` is production). Uvicorn then runs the app in a child process, so the child starts
   the metrics server (``reloading_app`` is the app factory) and this process does not.
 - ``BACKEND_GRACEFUL_TIMEOUT``: seconds to drain in-flight requests after SIGTERM (``30``).
-- ``BACKEND_KEEPALIVE_TIMEOUT``: seconds an idle connection stays open (``75``). Keep it above the
-  gateway's upstream idle timeout (``waf.upstreamIdleTimeoutSeconds`` in the chart), or the proxy
-  can reuse a connection Uvicorn just closed and return a 502.
+- ``BACKEND_KEEPALIVE_TIMEOUT``: seconds an idle connection stays open (``620``). Keep it above
+  every proxy's idle timeout toward the server, or the proxy can reuse a connection Uvicorn just
+  closed and return a 502: Envoy 60 s (``waf.upstreamIdleTimeoutSeconds``), ingress-nginx 60 s,
+  Google's load balancer 600 s (fixed; Google recommends 620 s).
 - ``API_VERSION``: only for the banner's URLs, read like the app reads it (environment over
   ``.env``, stripped). The app validates all its settings when Uvicorn imports it; the launcher
   does not build ``Settings`` twice.
@@ -125,7 +126,7 @@ def _build_options(environ: Mapping[str, str]) -> dict[str, Any]:
         "proxy_headers": False,
         "server_header": False,
         "access_log": False,
-        "timeout_keep_alive": _positive_int(environ, "BACKEND_KEEPALIVE_TIMEOUT", 75),
+        "timeout_keep_alive": _positive_int(environ, "BACKEND_KEEPALIVE_TIMEOUT", 620),
         "timeout_graceful_shutdown": _positive_int(environ, "BACKEND_GRACEFUL_TIMEOUT", 30),
     }
 
