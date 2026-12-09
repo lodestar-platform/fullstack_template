@@ -171,6 +171,7 @@ believes when it resolves the client IP; the model is in [Client IP](security.md
 | `FRONTEND_HOST` | `127.0.0.1` | Frontend bind host |
 | `FRONTEND_PORT` | `3000` | Frontend bind port |
 | `FRONTEND_BIND` | — | Override bind address (set to `0.0.0.0` in containers) |
+| `KEEP_ALIVE_TIMEOUT` | `75000` | Read by Next's standalone `server.js`, in **milliseconds** (not seconds, unlike `BACKEND_KEEPALIVE_TIMEOUT`); set in `Dockerfile.frontend`, so the image, `docker compose` and the chart all get it. How long an idle connection stays open. Keep it longer than the gateway's upstream idle timeout (60 s in the chart's Envoy, `waf.upstreamIdleTimeoutSeconds`; Cilium's Gateway API Envoy too), or the gateway can reuse a connection just closed and return a 503. Node's default is 5 s. Node's `headersTimeout` (60 s) does not cut an idle keep-alive connection short: it was tested with Node 26.13.1, where a second request on a connection idle for 65 s was served on the same connection. |
 | `FRONTEND_REACT_SERVER` | `./frontend/.next/standalone/server.js` | Next.js standalone server path |
 | `FRONTEND_ROOT` | `./frontend` (local) / `/app/frontend` (container) | Frontend build root directory |
 | `NEXT_PUBLIC_API_URL` | `/api/v1` | API base URL (exposed to browser; same-origin, proxied by the Next.js server) |
