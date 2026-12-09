@@ -486,7 +486,7 @@ versions you run.
   which appends the remote address and leaves the application to apply its own trusted list (this
   resolver). [ConfigMap reference](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/configmap/).
   Its `upstream-keepalive-timeout` (default 60 s) must also stay below the backend keep-alive
-  (`BACKEND_KEEPALIVE_TIMEOUT`, 75 s): raising it past that causes intermittent 502s.
+  (`BACKEND_KEEPALIVE_TIMEOUT`, 620 s): raising it past that causes intermittent 502s.
 - **Envoy (the WAF).** Without `use_remote_address` (the chart's setting) Envoy runs in a transparent
   mode and does not modify `X-Forwarded-For`. It trusts a downstream `X-Forwarded-Proto` only when
   `xff_num_trusted_hops` is non-zero; at zero it overwrites the header with `http` or `https` from its

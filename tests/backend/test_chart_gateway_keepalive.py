@@ -46,6 +46,16 @@ def test_the_gateway_idle_timeout_is_shorter_than_the_backend_keep_alive(env: st
     assert _gateway_idle(env) < _backend_keepalive()
 
 
+@pytest.mark.parametrize("env", [None, "dev", "qa", "production", "local"])
+def test_the_backend_keep_alive_is_above_googles_fixed_600_seconds(env: str | None) -> None:
+    """Google's load balancer may send straight to the backend Service; it reuses for 600 s."""
+    config = {
+        **_load("values.yaml")["config"],
+        **(_load(f"values.{env}.yaml").get("config", {}) if env else {}),
+    }
+    assert int(config.get("BACKEND_KEEPALIVE_TIMEOUT", _backend_keepalive())) > 600  # noqa: PLR2004
+
+
 @pytest.mark.parametrize("env", ["dev", "qa", "production", "local"])
 def test_no_environment_sets_a_keep_alive_below_the_gateway_timeout(env: str) -> None:
     """A BACKEND_KEEPALIVE_TIMEOUT in any values file still has to clear the gateway's."""
