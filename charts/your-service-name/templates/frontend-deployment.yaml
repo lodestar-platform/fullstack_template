@@ -129,6 +129,7 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: frontend
+          matchLabelKeys: [pod-template-hash]
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
