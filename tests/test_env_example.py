@@ -9,8 +9,12 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / ".env.example"
 
 # Names deliberately not in .env.example, with the reason. The GITHUB_* names and DEPLOY_ENV in the
-# CI/CD table are set by GitHub Actions and the deploy job, never by a developer.
-ALLOWED_PREFIXES = {"GITHUB_": "set by GitHub Actions", "DEPLOY_ENV": "set by the deploy job"}
+# CI/CD table are set by GitHub Actions and the deploy job, HOST_IP by the chart; never by a developer.
+ALLOWED_PREFIXES = {
+    "GITHUB_": "set by GitHub Actions",
+    "DEPLOY_ENV": "set by the deploy job",
+    "HOST_IP": "set by the chart from the downward API",
+}
 
 
 def _names(text: str) -> set[str]:
