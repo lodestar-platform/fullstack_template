@@ -296,7 +296,8 @@ tests:
   - it: the backend and the migration take no secret from the environment, only the mounted files
     templates: [backend-deployment.yaml, migration-job.yaml]
     asserts:
-      - notExists: {path: 'spec.template.spec.containers[0].env[?(@.valueFrom)]'}
+      - notExists: {path: 'spec.template.spec.containers[0].env[?(@.valueFrom.secretKeyRef)]'}
+      - notExists: {path: 'spec.template.spec.containers[0].env[?(@.valueFrom.configMapKeyRef)]'}
       - notExists: {path: 'spec.template.spec.containers[0].env[?(@.name=="DATABASE_URL")]'}
       - notExists: {path: 'spec.template.spec.containers[0].envFrom[?(@.secretRef)]'}
       - contains:

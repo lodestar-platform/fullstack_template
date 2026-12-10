@@ -86,6 +86,13 @@ canary "core kind" $'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c}\ndata:
 canary "CRD" $'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: r}\nspec: {unknownField: 1}'
 canary "missing schema" $'apiVersion: example.test/v1\nkind: Widget\nmetadata: {name: w}'
 
+# A floor on the default render's resource count: a render that produced nothing validates clean.
+# When the default render gains or loses objects on purpose, set the floor to the new count:
+#   helm template your-service-name charts/your-service-name | grep -c '^kind:'
+DEFAULT_RENDER_FLOOR=27
+helm template "$RELEASE" "$CHART" | "$ROOT/scripts/ci/render-floor.sh" "$DEFAULT_RENDER_FLOOR" "the default render" \
+  || die "the default render is below its resource floor"
+
 monitors=(--set monitoring.serviceMonitor=true --set monitoring.prometheusRule=true)
 # The secret sources are exclusive: the ExternalSecret replaces the preview's existingSecret, and the
 # in-cluster database takes its password from a named Secret here (the environments' own renders

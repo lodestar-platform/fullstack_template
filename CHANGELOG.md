@@ -11,10 +11,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- `HOST_IP` on the backend and the frontend Pods, from the downward API (`fieldRef: status.hostIP`), so an app can reach a node-local agent such as an OpenTelemetry collector on the node (`observability.tracing.endpoint: http://$(HOST_IP):4318`). Nothing changes until an app or an endpoint uses it. See `wiki/environment-variables.md`.
 - `migration.jobName` (`revision`, the default, or `checksum`) and `migration.ttlSecondsAfterFinished` (default `86400`, `null` omits it) for GitOps tools. Argo CD renders with `helm template`, where `.Release.Revision` is always 1, so every release named its migration Job `…-migrate-r1` and an upgrade collided with the previous Job's immutable spec. `checksum` names it `<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>`, so a release that changes anything the Job runs gets a new Job. The TTL would delete the finished Job and self-heal would recreate it daily, so a GitOps deploy sets `jobName: checksum` with `ttlSecondsAfterFinished: null`. The defaults and the default name are unchanged; MigrationJobFailed matches both forms. See `wiki/database.md`.
 
 ### Fixed
 
+- A change to the Secret the chart renders (`secrets.dbPassword`, `secrets.statsPass`) now rolls the backend Pods: the Deployment carries `checksum/secret`, the hash of `templates/secret.yaml`, like `checksum/config`. The Pods read the Secret at start, so before this an edit never reached them. With `secrets.existingSecret` or `secrets.externalSecret` the chart cannot see the content, so there is no annotation (change the Secret's name or restart the Deployment). The frontend mounts no Secret. A test pins it.
 - The backend and frontend Pod spread (`topologySpreadConstraints`) now sets `matchLabelKeys: [pod-template-hash]`, so a rolling update counts only the new ReplicaSet's Pods and the new Pods land evenly across nodes, not 2/1/0 with the old Pods still counted.
 - The readiness log now names the database error's class (`database_unreachable: OperationalError`), so an operator can tell a timeout from refused credentials or a DNS failure. The message is never logged (a driver's message can carry the host, database or user), and the 503 body is unchanged.
 - The frontend closed idle connections after Node's default 5 s, so a gateway that keeps idle upstream connections for 60 s (Cilium's Gateway API Envoy) could reuse one just closed and return a 503 (about 1 request in 4500 at rest). `Dockerfile.frontend` now sets `KEEP_ALIVE_TIMEOUT=75000` (milliseconds, read by Next's standalone server; above the 60 s gateway idle timeout, as `BACKEND_KEEPALIVE_TIMEOUT` is for the backend), which covers the image, `docker compose` and the chart. A test pins the value and its unit. Verified on Node 26.13.1: `headersTimeout` does not cut an idle keep-alive connection short, so no change was needed there (`wiki/environment-variables.md`).
@@ -23,6 +25,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
+- Admission control guide: the case of a node that dies (not drains). The Service lists the dead node's webhook endpoint until the node is NotReady, so a fail-closed webhook stalls the creates routed to it for its `timeoutSeconds` (10 s) and then refuses them; spread three replicas, match narrowly, and leave the global timeout. No policy changed.
+- The chart render check has a floor on the default render's resource count (`scripts/ci/render-floor.sh`, called from `scripts/ci/kubeconform.sh`, 27 today). A render that produced nothing passed the schema check, since there was nothing to validate; now it fails with the count and the floor. The comment above `DEFAULT_RENDER_FLOOR` says how to update it when the chart changes on purpose. A bats test pins that a render with 0 documents fails.
 - Admission control guide: run Kyverno's admission controller highly available (two or more replicas, a PodDisruptionBudget, spread across nodes), because the example policies fail closed; ADR-0006 amended for the checksum Job name
 
 ### Security

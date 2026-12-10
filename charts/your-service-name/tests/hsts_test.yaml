@@ -4,6 +4,7 @@ release:
   namespace: app
 templates:
   - backend-deployment.yaml
+  - secret.yaml
   - configmap.yaml
   - validate-values.yaml
 tests:

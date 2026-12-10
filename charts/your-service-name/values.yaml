@@ -138,6 +138,9 @@ observability:
     # egress with backend.networkPolicy.extraEgress (port 4318). The collector's auth headers are a
     # secret: put OTEL_EXPORTER_OTLP_HEADERS ("name=value,...") in the app Secret
     # (secrets.existingSecret), never here.
+    # Both Pods get HOST_IP (the node's IP, downward API status.hostIP), defined before the
+    # tracing variables, so a node-local collector works as the endpoint:
+    # endpoint: http://$(HOST_IP):4318 (Kubernetes expands $(HOST_IP) in the Pod).
     enabled: false
     endpoint: ""
     sampleRatio: 1

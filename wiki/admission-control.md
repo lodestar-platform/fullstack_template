@@ -115,6 +115,18 @@ replicas only add availability.
 A narrower match would also avoid the problem: sending only image-changing `UPDATE`s to Kyverno with
 `matchConditions`. That changes a security control, so it is not done here.
 
+A node that dies, rather than drains, behaves differently. The Service still lists the dead node's
+admission Pod until the node is marked NotReady (about 50 s in a lab test that cut a node's power), so
+a webhook call that picks that endpoint waits the webhook's `timeoutSeconds` (10 s) and, with
+`failurePolicy: Fail`, the request is then refused. In the lab, with three Kyverno replicas and one dead, the
+API server still saw it: a Pod create in the matched namespace failed after exactly 10 s
+(`failing closed ... context deadline exceeded`), and so did a Longhorn webhook's. The cost ends
+at NotReady. Three replicas spread across nodes keep the other calls served; they do not remove
+the calls that land on the dead endpoint. A narrower match (a policy that matches only the
+application's namespaces) limits which creates are slowed. Do not cut Kyverno's global
+`--webhookTimeout` to shorten the wait: it also applies to the image-verification calls, which fail
+closed and do registry lookups. No policy or `failurePolicy` changes for this.
+
 ## Tests
 
 `kyverno test deploy/policies --require-tests` runs offline in the `repo` CI job.

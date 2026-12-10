@@ -34,6 +34,12 @@ spec:
       annotations:
         # Rolling update on ConfigMap change (Helm recomputes the hash).
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- /* The app Secret is mounted as files, which the kubelet refreshes but the app reads at start.
+               Only a Secret the chart renders (secret.yaml) can be hashed: with existingSecret or
+               externalSecret it renders nothing, so there is no annotation. */}}
+        {{- with include (print $.Template.BasePath "/secret.yaml") . | trim }}
+        checksum/secret: {{ . | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "chart.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
@@ -68,6 +74,12 @@ spec:
           # DB_HOST/DB_PORT/DB_NAME (ConfigMap) and DB_USER/DB_PASSWORD (files). A SECRETS_DIR that is
           # not mounted stops the backend instead of falling back to local SQLite.
           env:
+            # The node's IP (downward API), so the app can reach a node-local agent, for example an
+            # OpenTelemetry collector DaemonSet on hostPort (http://$(HOST_IP):4318).
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
             - name: SECRETS_DIR
               value: {{ include "chart.appSecretsDir" . }}
             {{- include "chart.dbCaEnv" . | nindent 12 }}

@@ -71,6 +71,12 @@ spec:
             - name: CSP_REPORTING_ENABLED
               value: "true"
             {{- end }}
+            # The node's IP (downward API), so the app can reach a node-local agent, for example an
+            # OpenTelemetry collector DaemonSet on hostPort (http://$(HOST_IP):4318).
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
           ports:
             - name: http
               containerPort: {{ include "chart.frontendPort" . }}
