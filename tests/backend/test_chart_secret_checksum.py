@@ -45,7 +45,9 @@ def test_the_checksum_changes_when_a_secret_value_changes() -> None:
 
 def test_no_checksum_when_the_chart_cannot_see_the_secret() -> None:
     external_db = ("--set", "postgresql.existingSecret=pg")
-    assert "checksum/secret" not in _backend("--set", "secrets.existingSecret=elsewhere", *external_db)
+    assert "checksum/secret" not in _backend(
+        "--set", "secrets.existingSecret=elsewhere", *external_db
+    )
     assert "checksum/secret" not in _backend("--set", "secrets.externalSecret.enabled=true")
 
 
