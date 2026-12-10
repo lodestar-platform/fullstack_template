@@ -1,4 +1,4 @@
-"""A chart-rendered Secret change must roll the Pods that mount it (checksum/secret on the backend)."""
+"""A chart-rendered Secret change must roll the Pods that mount it (checksum/secret, backend)."""
 
 import os
 import subprocess
