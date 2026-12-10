@@ -123,7 +123,7 @@ API server still saw it: a Pod create in the matched namespace failed after exac
 (`failing closed ... context deadline exceeded`), and so did a Longhorn webhook's. The cost ends
 at NotReady. Three replicas spread across nodes keep the other calls served; they do not remove
 the calls that land on the dead endpoint. A narrower match (a policy that matches only the
-application's namespaces) limits which creates are slowed, and do not cut Kyverno's global
+application's namespaces) limits which creates are slowed. Do not cut Kyverno's global
 `--webhookTimeout` to shorten the wait: it also applies to the image-verification calls, which fail
 closed and do registry lookups. No policy or `failurePolicy` changes for this.
 
