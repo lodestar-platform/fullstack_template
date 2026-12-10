@@ -24,6 +24,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
+- The chart render check has a floor on the default render's resource count (`scripts/ci/render-floor.sh`, called from `scripts/ci/kubeconform.sh`, 27 today). A render that produced nothing passed the schema check, since there was nothing to validate; now it fails with the count and the floor. The comment above `DEFAULT_RENDER_FLOOR` says how to update it when the chart changes on purpose. A bats test pins that a render with 0 documents fails.
 - Admission control guide: run Kyverno's admission controller highly available (two or more replicas, a PodDisruptionBudget, spread across nodes), because the example policies fail closed; ADR-0006 amended for the checksum Job name
 
 ### Security
