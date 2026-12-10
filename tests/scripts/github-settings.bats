@@ -346,7 +346,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -eq 0 ]
   rules() { # env: the bodies sent right after a POST to that environment's policies
-    grep -A1 "^gh api -X POST .*/environments/$1/deployment-branch-policies" "$LOG" | grep '^BODY' | sort
+    grep -A1 "^gh api -X POST .*/environments/$1/deployment-branch-policies" "$LOG" | grep '^BODY' | LC_ALL=C sort
   }
   [ "$(rules release)" = 'BODY {"name":"main","type":"branch"}' ]
   [ "$(rules github-pages)" = 'BODY {"name":"main","type":"branch"}' ]
