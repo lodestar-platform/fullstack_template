@@ -34,6 +34,12 @@ spec:
       annotations:
         # Rolling update on ConfigMap change (Helm recomputes the hash).
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- /* The app Secret is mounted as files, which the kubelet refreshes but the app reads at start.
+               Only a Secret the chart renders (secret.yaml) can be hashed: with existingSecret or
+               externalSecret it renders nothing, so there is no annotation. */}}
+        {{- with include (print $.Template.BasePath "/secret.yaml") . | trim }}
+        checksum/secret: {{ . | sha256sum }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "chart.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
