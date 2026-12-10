@@ -132,5 +132,6 @@ class TestConsistency:
         assert match, "the backend container has no env: block; the pattern is stale"
         names = set(re.findall(r"- name: ([A-Z][A-Z0-9_]*)", match.group(1)))
         assert "SECRETS_DIR" in names
-        # SECRETS_DIR says where settings come from; it is documented beside the table, not in it.
-        assert names - {"SECRETS_DIR"} <= set(Settings.model_fields)
+        # SECRETS_DIR says where settings come from, and HOST_IP is the node's IP (downward API); both
+        # are documented beside the table, not in it.
+        assert names - {"SECRETS_DIR", "HOST_IP"} <= set(Settings.model_fields)
