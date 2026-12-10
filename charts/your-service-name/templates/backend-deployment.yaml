@@ -74,6 +74,12 @@ spec:
           # DB_HOST/DB_PORT/DB_NAME (ConfigMap) and DB_USER/DB_PASSWORD (files). A SECRETS_DIR that is
           # not mounted stops the backend instead of falling back to local SQLite.
           env:
+            # The node's IP (downward API), so the app can reach a node-local agent, for example an
+            # OpenTelemetry collector DaemonSet on hostPort (http://$(HOST_IP):4318).
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
             - name: SECRETS_DIR
               value: {{ include "chart.appSecretsDir" . }}
             {{- include "chart.dbCaEnv" . | nindent 12 }}
