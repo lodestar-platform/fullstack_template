@@ -11,6 +11,7 @@ templates:
   - validate-values.yaml
   - services.yaml
   - backend-deployment.yaml
+  - secret.yaml
   - configmap.yaml
   - network-policy.yaml
 tests:
