@@ -187,11 +187,16 @@ write_lock() { # sha256 of the kind artifact the lock records
   tools bash "$PROJ/scripts/tools.sh" --dry-run install helm4 kubeconform
   [ "$status" -eq 0 ]
   [[ "$output" == *"mise install --locked helm4 aqua:yannh/kubeconform"$'\n'* ]]
-  # Only the install lines count: other lines hold temp paths, whose random names may spell a tool.
-  local line
+  # Only the install lines count, and path words in them (a temp dir's random name may spell a tool) are dropped.
+  local line word words
   while IFS= read -r line; do
     [[ "$line" != "  -> "* ]] && continue
-    [[ "$line" != *" yq"* && "$line" != *" node"* && "$line" != *" kind"* ]]
+    read -ra words <<< "$line"
+    line=""
+    for word in "${words[@]}"; do
+      [[ "$word" == /* || "$word" == *=/* ]] || line+=" $word"
+    done
+    [[ "$line" != *yq* && "$line" != *node* && "$line" != *kind* ]]
   done <<< "$output"
 }
 
