@@ -178,11 +178,21 @@ write_lock() { # sha256 of the kind artifact the lock records
 }
 
 @test "naming two mise tools installs only those two" {
+  # The project sits under a directory named with the words checked below: paths in the output must not count.
+  mkdir -p "$BATS_TEST_TMPDIR/yq-node-kind"
+  cp -r "$PROJ" "$BATS_TEST_TMPDIR/yq-node-kind/proj"
+  PROJ="$BATS_TEST_TMPDIR/yq-node-kind/proj"
+  TOOLS="$PROJ/.tools"
   : > "$PROJ/tools/pins.tsv"
   tools bash "$PROJ/scripts/tools.sh" --dry-run install helm4 kubeconform
   [ "$status" -eq 0 ]
   [[ "$output" == *"mise install --locked helm4 aqua:yannh/kubeconform"$'\n'* ]]
-  [[ "$output" != *"yq"* && "$output" != *"node"* && "$output" != *"kind"* ]]
+  # Only the install lines count: other lines hold temp paths, whose random names may spell a tool.
+  local line
+  while IFS= read -r line; do
+    [[ "$line" != "  -> "* ]] && continue
+    [[ "$line" != *" yq"* && "$line" != *" node"* && "$line" != *" kind"* ]]
+  done <<< "$output"
 }
 
 INSTALL_DIR='mise/data/installs/aqua-kubernetes-sigs-kind/0.33.0'
