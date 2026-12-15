@@ -12,6 +12,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 - [Docker Compose Issues](#docker-compose-issues)
 - [Database Issues](#database-issues)
 - [CI/CD Issues](#cicd-issues)
+- [Local security tools](#local-security-tools)
 - [General Tips](#general-tips)
 
 ---
@@ -443,6 +444,18 @@ helm template your-service-name charts/your-service-name -f charts/your-service-
 # Test kubectl access
 kubectl --context=<context> get namespaces
 ```
+
+---
+
+## Local security tools
+
+### `make security-tools` cannot write its install directory
+
+**Symptom**: `make security-tools` fails with `install: /usr/local/bin: chmod failed … Operation not permitted`, or with `cannot write to … — unset TOOLS_DEST …`.
+
+**Cause**: an older template installed into `/usr/local/bin`, or `TOOLS_DEST` points at a directory you cannot write to.
+
+**Solution**: `unset TOOLS_DEST` and run `make security-tools`, no sudo. It installs into the repo's `.tools/bin`. Copies an older run left in `/usr/local/bin` are harmless, because `.tools/bin` comes first on PATH; remove them only if you want them gone.
 
 ---
 

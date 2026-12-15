@@ -116,7 +116,7 @@ Every pin carries its `# renovate:` line directly above it (a test fails on one 
 
 Usage: `tools-install.sh <tool> <version> [dest]`
 - `tool` ∈ `syft | grype | grant | cosign | trivy | osv-scanner`
-- `version` = release tag (leading `v` accepted); `dest` default `/usr/local/bin`.
+- `version` = release tag (leading `v` accepted); `dest` default `/usr/local/bin` (needs root); scanner scripts pass `"$TOOLS_DEST"`, which defaults to the repo's `.tools/bin`.
 
 It downloads the asset + `checksums.txt` to files (never pipes into a shell),
 verifies `grep "  <asset>$" checksums.txt | sha256sum -c -`, extracts, and
@@ -125,12 +125,16 @@ verifies `grep "  <asset>$" checksums.txt | sha256sum -c -`, extracts, and
 How a scanner script calls it:
 
 ```bash
+# default: the repo's .tools/bin (no sudo), the same directory devsec.sh uses
+TOOLS_DEST="${TOOLS_DEST:-$(cd "${SEC_DIR}/../.." && pwd)/.tools/bin}"
 osv_version="$(cfg '.tools.osv-scanner')"
 [[ -n "$osv_version" ]] || die "no pinned OSV-Scanner version (add .tools.osv-scanner to ${CONFIG_FILE##*/})"
 if ! command -v "$OSV_BIN" >/dev/null 2>&1; then
   warn "osv-scanner missing — installing ${osv_version} via tools-install.sh"
-  run bash "$TOOLS_INSTALLER" osv-scanner "$osv_version" /usr/local/bin \
+  run bash "$TOOLS_INSTALLER" osv-scanner "$osv_version" "$TOOLS_DEST" \
     || warn "osv-scanner install failed — the scan degrades to SKIPPED if the tool is still absent"
+  # Put the install dir on PATH (if absent) so the presence check below finds the tool.
+  [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
 fi
 # still absent (and not --dry-run)? degrade honestly:
 if [[ "$DRY_RUN" != "true" ]] && ! command -v "$OSV_BIN" >/dev/null 2>&1; then
