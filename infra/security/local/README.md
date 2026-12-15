@@ -48,7 +48,8 @@ infra/security/local/
 | `grant`  | license scan               | `devsec.sh tools` (pinned, checksum-verified) |
 | `sbomqs` | SBOM quality + NTIA scoring | `devsec.sh tools` (pinned, checksum-verified) |
 | `sbom-utility` | SBOM schema validation | `devsec.sh tools` (pinned, checksum-verified) |
-| `jq`, `yq`, `git`, `bash` | parsing / git derivation | you (developer-managed, check-only) |
+| `jq`, `yq` | parsing | `devsec.sh tools` (the repo's pins, via `scripts/tools.sh`) |
+| `git`, `bash` | git derivation | you (developer-managed, check-only) |
 | `python3` | source-level typosquat scan — `scan-malware-heuristic.sh` (direct-dep enumeration, JSON) | you (developer-managed, check-only) |
 
 Check / provision the tooling any time:
@@ -57,9 +58,14 @@ Check / provision the tooling any time:
 ./devsec.sh tools
 ```
 
-`jq`/`yq`/`docker`/`git`/`python3` are only *checked* (reported if missing);
+`docker`/`git`/`python3` are only *checked* (reported if missing);
 `syft`/`grype`/`grant` — and the report-only `sbomqs` / `sbom-utility` SBOM-analysis
 tools — are installed at their pinned versions when absent, never via `curl | bash`.
+`yq` and `jq` are installed from the repo's pins (`scripts/tools.sh`). Everything goes
+into the repo's `.tools/bin`, so no sudo is needed; set `TOOLS_DEST=<dir>` to install
+syft, grype and grant elsewhere (a directory you can write to; the command stops before
+installing when it is not writable). The advisory kubescape and osv-scanner installs use
+the same directory.
 (`cosign` sign/attest is **Roadmap** — see
 [`wiki/supply-chain-security.md`](../../../wiki/supply-chain-security.md) — so it is
 not provisioned here.)

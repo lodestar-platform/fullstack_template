@@ -123,12 +123,16 @@ _subst() {
 # ---------------------------------------------------------------------------
 if [[ "$DELIVERY" == binary ]]; then
   cat > "$work/install.block" <<'BLK'
+# default: the repo's .tools/bin (no sudo), the same directory devsec.sh uses
+TOOLS_DEST="${TOOLS_DEST:-$(cd "${SEC_DIR}/../.." && pwd)/.tools/bin}"
 @@PINVAR@@="$(cfg '@@PINKEY@@')"
 [[ -n "$@@PINVAR@@" ]] || die "no pinned @@TOOL@@ version (add @@PINKEY@@ to ${CONFIG_FILE##*/})"
 if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   warn "@@TOOL@@ missing — installing ${@@PINVAR@@} via tools-install.sh"
-  run bash "$TOOLS_INSTALLER" @@TOOL@@ "$@@PINVAR@@" /usr/local/bin \
+  run bash "$TOOLS_INSTALLER" @@TOOL@@ "$@@PINVAR@@" "$TOOLS_DEST" \
     || warn "@@TOOL@@ install failed — the scan degrades to SKIPPED if the tool is still absent"
+  # Put the install dir on PATH (if absent) so the presence check below finds the tool.
+  [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
 fi
 if [[ "$DRY_RUN" != "true" ]] && ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   _skipped_scan "$OUT_DIR" "@@TOOL@@" "@@TOOL@@ ${@@PINVAR@@} unavailable (not present and install failed)"
@@ -150,6 +154,8 @@ if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   warn "@@TOOL@@ missing — installing ${@@PINVAR@@} via pip"
   run pip install --no-cache-dir --disable-pip-version-check "@@TOOL@@==${@@PINVAR@@}" \
     || warn "@@TOOL@@ install failed — the scan degrades to SKIPPED if the tool is still absent"
+  # Put the install dir on PATH (if absent) so the presence check below finds the tool.
+  [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
 fi
 if [[ "$DRY_RUN" != "true" ]] && ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   _skipped_scan "$OUT_DIR" "@@TOOL@@" "@@TOOL@@ ${@@PINVAR@@} unavailable (not present and install failed)"

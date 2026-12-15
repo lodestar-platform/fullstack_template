@@ -66,6 +66,9 @@ echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
 ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
 OSV_BIN="${OSV_BIN:-osv-scanner}"                        # overridable: the test seam
 TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"
+# TOOLS_DEST — where a missing tool is installed: the repo's .tools/bin by default (no
+# sudo), the same directory devsec.sh uses; set TOOLS_DEST to install elsewhere.
+TOOLS_DEST="${TOOLS_DEST:-$(cd "${SEC_DIR}/../.." && pwd)/.tools/bin}"
 
 lib_banner "scan-osv" "Source-level SCA + malicious (OSV-Scanner)"
 
@@ -78,12 +81,14 @@ osv_version="$(cfg '.tools.osv-scanner')"
 [[ -n "$osv_version" ]] || die "no pinned OSV-Scanner version (add .tools.osv-scanner to ${CONFIG_FILE##*/})"
 if ! command -v "$OSV_BIN" >/dev/null 2>&1; then
   warn "osv-scanner missing — installing ${osv_version} via tools-install.sh"
-  # Install is best-effort, never a gate: a laptop with no sudo for /usr/local/bin, or
+  # Install is best-effort, never a gate: a laptop where TOOLS_DEST is not writable, or
   # a CI image that did not pre-seed the tool, must not hard-die an advisory scan. Catch
   # the failure so it cannot trip the ERR trap; the presence check below then degrades to
   # an honest SKIPPED verdict instead of a false clean or a crash.
-  run bash "$TOOLS_INSTALLER" osv-scanner "$osv_version" /usr/local/bin \
+  run bash "$TOOLS_INSTALLER" osv-scanner "$osv_version" "$TOOLS_DEST" \
     || warn "osv-scanner install failed — the scan degrades to SKIPPED if the tool is still absent"
+  # Put the install dir on PATH (if absent) so the presence check below finds the tool.
+  [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
 fi
 # A real run must have the tool now. If it is still absent, degrade to SKIPPED (advisory:
 # never gate, never falsely report clean) rather than dying at need_cmd.

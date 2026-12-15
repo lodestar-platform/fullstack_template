@@ -85,6 +85,9 @@ KUBESCAPE_EXCLUDE=(--exclude-path node_modules --exclude-path .git)
 KUBESCAPE_EXCEPTIONS="${KUBESCAPE_EXCEPTIONS-${SCRIPT_DIR}/kubescape-exceptions.json}"
 if [[ -n "$KUBESCAPE_EXCEPTIONS" ]]; then ks_exceptions=(--exceptions "$KUBESCAPE_EXCEPTIONS"); else ks_exceptions=(); fi
 TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"
+# TOOLS_DEST — where a missing tool is installed: the repo's .tools/bin by default (no
+# sudo), the same directory devsec.sh uses; set TOOLS_DEST to install elsewhere.
+TOOLS_DEST="${TOOLS_DEST:-$(cd "${SEC_DIR}/../.." && pwd)/.tools/bin}"
 
 lib_banner "scan-k8s" "Kubernetes workload/posture scan (Kubescape)"
 
@@ -98,7 +101,7 @@ need_cmd jq
 ks_version="$(cfg '.tools.kubescape')"
 [[ -n "$ks_version" ]] || die "no pinned Kubescape version (add .tools.kubescape to ${CONFIG_FILE##*/})"
 if ! command -v "$KUBESCAPE_BIN" >/dev/null 2>&1; then
-  # Install is best-effort, never a gate: a laptop with no sudo for /usr/local/bin, or
+  # Install is best-effort, never a gate: a laptop where TOOLS_DEST is not writable, or
   # a CI image that did not pre-seed the tool, must not hard-die an advisory scan. Catch
   # the failure so it cannot trip the ERR trap; the presence check below then degrades to
   # an honest SKIPPED verdict instead of a false clean or a crash.
@@ -109,8 +112,10 @@ if ! command -v "$KUBESCAPE_BIN" >/dev/null 2>&1; then
   # present; with none, skip the attempt and let the presence check degrade to SKIPPED.
   if command -v curl >/dev/null 2>&1; then
     warn "kubescape missing — installing ${ks_version} via tools-install.sh"
-    run bash "$TOOLS_INSTALLER" kubescape "$ks_version" /usr/local/bin \
+    run bash "$TOOLS_INSTALLER" kubescape "$ks_version" "$TOOLS_DEST" \
       || warn "kubescape install failed — the scan degrades to SKIPPED if the tool is still absent"
+    # Put the install dir on PATH (if absent) so the presence check below finds the tool.
+    [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
   else
     warn "kubescape missing — cannot install ${ks_version} (no curl to fetch the release) — the scan degrades to SKIPPED"
   fi
