@@ -13,6 +13,8 @@
 
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/scan-k8s.sh"
+  # Isolation: the scanner puts TOOLS_DEST on PATH; never the ambient repo .tools/bin.
+  export TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
   # Preserve the real PATH (it carries yq, which the script's cfg() reads the pin
   # from) and just prepend the stub dir, so the stubs resolve first but yq/jq
   # are still found.
@@ -226,4 +228,27 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" != *"excepted by"* ]]
   jq -e 'has("excepted_results") | not' "$SEC_OUTPUT_DIR/k8s/report.json"
+}
+
+@test "a missing kubescape is installed into TOOLS_DEST, which defaults to the repo's .tools/bin" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  mkdir -p "$BATS_TEST_TMPDIR/rec"
+  cat > "$BATS_TEST_TMPDIR/rec/tools-install.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/install.log"
+exit 1
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/rec/tools-install.sh"
+  export KUBESCAPE_BIN="$BATS_TEST_TMPDIR/rec/kubescape-absent"
+  export TOOLS_INSTALLER="$BATS_TEST_TMPDIR/rec/tools-install.sh"
+  # explicit TOOLS_DEST: the recorded destination is exactly it
+  TOOLS_DEST="$BATS_TEST_TMPDIR/dest" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/install.log")" == "kubescape "*" $BATS_TEST_TMPDIR/dest" ]]
+  # default: the repo's .tools/bin, computed from the script's own location
+  : > "$BATS_TEST_TMPDIR/install.log"
+  run env -u TOOLS_DEST bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/install.log")" == "kubescape "*" $(cd "$BATS_TEST_DIRNAME/../../../.." && pwd)/.tools/bin" ]]
 }

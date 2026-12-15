@@ -231,24 +231,46 @@ _bootstrap() {
 
 # ---------- tool provisioning ---------------------------------------
 # The scan steps need a fixed set of tools. cmd_tools reports which are present
-# and installs the missing ones through the repo's pinned, SHA-256-verifying
-# tools-install.sh — NEVER curl|bash. docker/git/jq/yq are checked only
-# (developer-managed, not provisioned here); syft/grype/grant are the ones we
-# install. Versions are pinned, never floating, so a local run matches what CI
-# installs. (Image signing/attestation via cosign runs only in CI, in reusable-build.yml,
-# so cosign is not provisioned here.)
+# and installs the missing ones, never curl|bash: syft/grype/grant through the
+# repo's pinned, SHA-256-verifying tools-install.sh, yq/jq through
+# scripts/tools.sh (the repo's mise pins). docker/git are checked only
+# (developer-managed, not provisioned here). Everything lands in the repo's
+# .tools/bin, so no root is needed. Versions are pinned, never floating, so a
+# local run matches what CI installs. (Image signing/attestation via cosign runs
+# only in CI, in reusable-build.yml, so cosign is not provisioned here.)
 
-# REQUIRED_TOOLS — every tool the local security steps need, in check order.
-REQUIRED_TOOLS=(syft grype grant jq yq docker git)
+# _DEVSEC_REPO_ROOT — absolute path to the repository root: three directory
+# levels above infra/security/local (…/infra/security/local -> up three -> root),
+# so scan.env can be written to a stable place regardless of the caller's cwd.
+_DEVSEC_REPO_ROOT="$(dirname "$(dirname "$(dirname "$_DEVSEC_LOCAL_DIR")")")"
 
-# TOOLS_DEST — default directory tools-install.sh installs into.
-TOOLS_DEST="${TOOLS_DEST:-/usr/local/bin}"
+# REQUIRED_TOOLS — every tool the local security steps need, in check order. The
+# repo-pinned tools come first: _tool_version reads the other pins with yq.
+REQUIRED_TOOLS=(yq jq syft grype grant docker git)
+
+# DEVSEC_TOOLS_BIN — the repo's tool directory: the one `make tools` fills and the
+# Makefile puts first on PATH. Overridable only so a test can point it at a temp
+# directory (the same reason as TOOLS_INSTALLER).
+DEVSEC_TOOLS_BIN="${DEVSEC_TOOLS_BIN:-$_DEVSEC_REPO_ROOT/.tools/bin}"
+
+# TOOLS_DEST — directory tools-install.sh installs into; defaults to the repo's
+# .tools/bin, so no sudo is needed. Setting it is an explicit opt-in to install
+# elsewhere: the directory must be writable by you. Exported so scan-k8s.sh and
+# scan-osv.sh, run from here, install into the same place.
+TOOLS_DEST="${TOOLS_DEST:-$DEVSEC_TOOLS_BIN}"
+[[ "$TOOLS_DEST" == /* ]] || TOOLS_DEST="$PWD/$TOOLS_DEST"   # a relative PATH entry would resolve against the cwd at lookup time
+export TOOLS_DEST
 
 # TOOLS_INSTALLER — path to the pinned, checksum-verifying installer. Defaults
 # to the co-located infra/security/tools-install.sh (the brief's
 # "$SCRIPT_DIR/../tools-install.sh" form); overridable so a test can point it at
 # a stub recorder instead of the real downloader.
 TOOLS_INSTALLER="${TOOLS_INSTALLER:-$_DEVSEC_LOCAL_DIR/../tools-install.sh}"
+
+# DEVSEC_REPO_TOOLS — the repo's mise-pin installer (scripts/tools.sh), used for
+# yq and jq. Overridable so a test can point it at a stub recorder instead of
+# the real downloader.
+DEVSEC_REPO_TOOLS="${DEVSEC_REPO_TOOLS:-$_DEVSEC_REPO_ROOT/scripts/tools.sh}"
 
 # LOCAL_TOOL_VERSIONS — fallback pins, never floating. The single source of
 # truth is infra/security/config.yaml (`.tools.<tool>`, the SAME flat key the CI
@@ -266,12 +288,31 @@ declare -A LOCAL_TOOL_VERSIONS=(
 )
 
 # _tool_is_installable TOOL — true for the subset of REQUIRED_TOOLS we provision
-# via tools-install.sh (the rest are checked only).
+# via tools-install.sh (syft, grype, grant). yq and jq come through scripts/tools.sh
+# (_tool_is_repo_pinned); docker and git are checked only.
 _tool_is_installable() {
   case "$1" in
     syft|grype|grant) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# _tool_is_repo_pinned TOOL — true for the tools installed from the repo's mise pins.
+_tool_is_repo_pinned() {
+  case "$1" in
+    yq|jq) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# _tools_dest_writable DIR — 0 when DIR is a writable directory, or does not exist
+# and its nearest existing ancestor is a writable directory; 1 otherwise.
+_tools_dest_writable() {
+  local d="$1"
+  while [[ ! -e "$d" ]]; do
+    d="$(dirname "$d")"
+  done
+  [[ -d "$d" && -w "$d" && -x "$d" ]]
 }
 
 # _tool_version TOOL — print the pinned version for TOOL: config.yaml wins (the
@@ -301,7 +342,18 @@ _tool_version() {
 # missing after the pass (so `all`/scan steps can fail fast).
 cmd_tools() {
   lib_banner "tools" "Check / provision local security tooling"
-  local tool version missing=()
+  local tool version missing=() need_dest_check=false
+  for tool in "${REQUIRED_TOOLS[@]}"; do
+    _tool_is_installable "$tool" && ! command -v "$tool" >/dev/null 2>&1 && need_dest_check=true
+  done
+  if [[ "$need_dest_check" == "true" ]] && ! _tools_dest_writable "$TOOLS_DEST"; then
+    local msg="cannot write to ${TOOLS_DEST} — unset TOOLS_DEST to install into the repo's .tools/bin (no sudo needed), or set it to a directory you can write to"
+    if [[ "$DRY_RUN" == "true" ]]; then
+      warn "dry-run: ${msg}"
+    else
+      die "$msg"
+    fi
+  fi
   for tool in "${REQUIRED_TOOLS[@]}"; do
     if command -v "$tool" >/dev/null 2>&1; then
       log "present  ${tool} -> $(command -v "$tool")"
@@ -309,18 +361,28 @@ cmd_tools() {
       version="$(_tool_version "$tool")"
       warn "missing  ${tool} — installing ${version} via tools-install.sh"
       run bash "$TOOLS_INSTALLER" "$tool" "$version" "$TOOLS_DEST"
+    elif _tool_is_repo_pinned "$tool"; then
+      warn "missing  ${tool} — installing the repo's pinned version via scripts/tools.sh"
+      run bash "$DEVSEC_REPO_TOOLS" install "$tool"
     else
       missing+=("$tool")
       warn "missing  ${tool} — install it manually (not provisioned here)"
     fi
   done
-  if (( ${#missing[@]} > 0 )); then
-    # In a dry run nothing is installed, so a still-missing check-only tool is
-    # expected there — report it, do not gate on it.
-    if [[ "$DRY_RUN" == "true" ]]; then
+  # In a dry run nothing is installed, so a still-missing tool is expected there —
+  # report it, do not gate on it.
+  if [[ "$DRY_RUN" == "true" ]]; then
+    if (( ${#missing[@]} > 0 )); then
       warn "dry-run: ${missing[*]} would remain to install (nothing was installed)"
-      return 0
     fi
+    return 0
+  fi
+  # Verify after installing: an installer may report success without placing the tool.
+  missing=()
+  for tool in "${REQUIRED_TOOLS[@]}"; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+  done
+  if (( ${#missing[@]} > 0 )); then
     die "required tool(s) still missing: $(_join "${missing[@]}")"
   fi
   success "all required tools present"
@@ -332,11 +394,6 @@ cmd_tools() {
 # single source .github/container-images.yml and emit scan.env so the scanner steps
 # (sbom/vuln/...) resolve them by the <ID>_IMAGE / <ID>_IMAGE_DOCKER keys that
 # config.yaml's image.services declares. The eight CI scripts stay untouched.
-
-# _DEVSEC_REPO_ROOT — absolute path to the repository root: three directory
-# levels above infra/security/local (…/infra/security/local -> up three -> root),
-# so scan.env can be written to a stable place regardless of the caller's cwd.
-_DEVSEC_REPO_ROOT="$(dirname "$(dirname "$(dirname "$_DEVSEC_LOCAL_DIR")")")"
 
 # CONTAINER_IMAGES_YML — the single source of image build coordinates
 # (id -> dockerfile/context). Overridable so tests point it at a fixture instead
@@ -1281,5 +1338,12 @@ main() {
 # Source-safe: only dispatch when executed directly, so bats can `source` this
 # file to unit-test derive_ci_env without triggering the dispatcher.
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  # Executed (never at source time): see the same tools whether make or you run this.
+  # Order after this: TOOLS_DEST, DEVSEC_TOOLS_BIN, the rest. Each only if absent.
+  for _d in "$DEVSEC_TOOLS_BIN" "$TOOLS_DEST"; do
+    [[ ":$PATH:" == *":$_d:"* ]] || PATH="$_d:$PATH"
+  done
+  unset _d
+  export PATH
   main "$@"
 fi

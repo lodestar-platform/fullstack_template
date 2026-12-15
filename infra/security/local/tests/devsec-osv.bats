@@ -11,6 +11,8 @@
 
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/scan-osv.sh"
+  # Isolation: the scanner puts TOOLS_DEST on PATH; never the ambient repo .tools/bin.
+  export TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
   # Preserve the real PATH (it carries yq, which the script's cfg() reads the pin
   # from) and just prepend the stub dir, so the stub resolves first but yq/python3/jq
   # are still found.
@@ -126,4 +128,27 @@ EOF
   [ "$(yq -r '.version' "$SEC_OUTPUT_DIR/osv/osv.sarif")" = "2.1.0" ]
   [[ "$output" == *"SKIPPED"* ]]                                 # the coverage gap is visible
   [[ "$output" != *"ERROR @"* ]]                                 # did not hard-die via trap_err
+}
+
+@test "a missing osv-scanner is installed into TOOLS_DEST, which defaults to the repo's .tools/bin" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  mkdir -p "$BATS_TEST_TMPDIR/rec"
+  cat > "$BATS_TEST_TMPDIR/rec/tools-install.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/install.log"
+exit 1
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/rec/tools-install.sh"
+  export OSV_BIN="$BATS_TEST_TMPDIR/rec/osv-scanner-absent"
+  export TOOLS_INSTALLER="$BATS_TEST_TMPDIR/rec/tools-install.sh"
+  # explicit TOOLS_DEST: the recorded destination is exactly it
+  TOOLS_DEST="$BATS_TEST_TMPDIR/dest" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/install.log")" == "osv-scanner "*" $BATS_TEST_TMPDIR/dest" ]]
+  # default: the repo's .tools/bin, computed from the script's own location
+  : > "$BATS_TEST_TMPDIR/install.log"
+  run env -u TOOLS_DEST bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/install.log")" == "osv-scanner "*" $(cd "$BATS_TEST_DIRNAME/../../../.." && pwd)/.tools/bin" ]]
 }

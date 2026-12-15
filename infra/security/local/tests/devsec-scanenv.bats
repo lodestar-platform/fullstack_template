@@ -23,6 +23,8 @@ setup() {
   # Absolute path, no "..", so devsec.sh's own dirname(dirname(BASH_SOURCE[0]))
   # helper-resolution lands in infra/security/ (not in tests/).
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/devsec.sh"
+  # Isolation: the executed devsec.sh puts these dirs first on PATH; never the ambient repo .tools/bin.
+  export DEVSEC_TOOLS_BIN="$BATS_TEST_TMPDIR/repo-tools-bin" TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
 }
 
 # _setup_docker — put a stub `docker` on PATH (prepended, so the real yq/jq/...

@@ -13,6 +13,8 @@ setup() {
   # script's own `dirname(dirname(BASH_SOURCE[0]))` helper-resolution lands in
   # infra/security/ (a literal ".." in the path would make it land in tests/).
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/devsec.sh"
+  # Isolation: the executed devsec.sh puts these dirs first on PATH; never the ambient repo .tools/bin.
+  export DEVSEC_TOOLS_BIN="$BATS_TEST_TMPDIR/repo-tools-bin" TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
 }
 
 # _setup_git [SHA SHORT REF REMOTE] — put a stub `git` on PATH returning the
