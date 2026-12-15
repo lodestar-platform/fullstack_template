@@ -139,6 +139,25 @@ run_script() { run bash "$SCRIPT" "$REPORT" "$CONFIG" "backend (linux-amd64)"; }
   [ "$status" -ne 0 ]
 }
 
+@test "grype-findings keeps every value on one line, so a report cannot start a workflow command" {
+  config high true
+  report "$(match CVE-1 High $'pk\rg' $'1.0\n::warning::injected' fixed 1.1)"
+  run bash "$SCRIPT" "$REPORT" "$CONFIG" $'ti\n::warning::title'
+  [ "$status" -eq 0 ]
+  [[ "$output" != ::* && "$output" != *$'\n::'* ]]
+  [[ "$output" == *"| CVE-1 | High | pk g | 1.0 ::warning::injected | 1.1 |"* ]]
+  [[ "$output" == *"### Grype: ti ::warning::title"* ]]
+}
+
+@test "grype-findings treats a report without matches as empty" {
+  config high true
+  echo '{}' > "$REPORT"
+  run_script
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"- total: 0"* ]]
+  [[ "$output" == *"only-fixed: true): none" ]]
+}
+
 @test "the Findings summary step runs grype-findings and tees it to the step summary" {
   run yq -r '.jobs.grype.steps[] | select(.name == "Findings summary") | .run' "$ROOT/.github/workflows/reusable-build.yml"
   [ "$status" -eq 0 ]
