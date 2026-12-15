@@ -244,8 +244,9 @@ _bootstrap() {
 # so scan.env can be written to a stable place regardless of the caller's cwd.
 _DEVSEC_REPO_ROOT="$(dirname "$(dirname "$(dirname "$_DEVSEC_LOCAL_DIR")")")"
 
-# REQUIRED_TOOLS — every tool the local security steps need, in check order.
-REQUIRED_TOOLS=(syft grype grant jq yq docker git)
+# REQUIRED_TOOLS — every tool the local security steps need, in check order. The
+# repo-pinned tools come first: _tool_version reads the other pins with yq.
+REQUIRED_TOOLS=(yq jq syft grype grant docker git)
 
 # DEVSEC_TOOLS_BIN — the repo's tool directory: the one `make tools` fills and the
 # Makefile puts first on PATH. Overridable only so a test can point it at a temp
@@ -257,6 +258,7 @@ DEVSEC_TOOLS_BIN="${DEVSEC_TOOLS_BIN:-$_DEVSEC_REPO_ROOT/.tools/bin}"
 # elsewhere: the directory must be writable by you. Exported so scan-k8s.sh and
 # scan-osv.sh, run from here, install into the same place.
 TOOLS_DEST="${TOOLS_DEST:-$DEVSEC_TOOLS_BIN}"
+[[ "$TOOLS_DEST" == /* ]] || TOOLS_DEST="$PWD/$TOOLS_DEST"   # a relative PATH entry would resolve against the cwd at lookup time
 export TOOLS_DEST
 
 # TOOLS_INSTALLER — path to the pinned, checksum-verifying installer. Defaults

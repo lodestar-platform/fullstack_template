@@ -209,3 +209,27 @@ EOF
   [ "$status" -ne 0 ]
   [[ "$output" == *"required tool(s) still missing: grype"* ]]
 }
+
+@test "cmd_tools installs a missing yq before a missing grype, so grype's pin comes from config.yaml" {
+  _setup_tools syft grant cosign jq docker git
+  # Sentinel yq: only this test uses it, so the LOCAL_TOOL_VERSIONS fallback cannot pass by accident.
+  cat > "$BATS_TEST_TMPDIR/bin/repo-tools.sh" <<'EOF'
+#!/usr/bin/env bash
+printf 'tools.sh %s\n' "$*" >> "$BATS_TEST_TMPDIR/install.log"
+mkdir -p "$DEVSEC_TOOLS_BIN"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" v9.9.9-config\n' > "$DEVSEC_TOOLS_BIN/$2"
+chmod +x "$DEVSEC_TOOLS_BIN/$2"
+EOF
+  run bash "$SCRIPT" tools
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$BATS_TEST_TMPDIR/install.log")" = "tools.sh install yq" ]
+  [ "$(sed -n 2p "$BATS_TEST_TMPDIR/install.log")" = "tools-install.sh grype v9.9.9-config $BATS_TEST_TMPDIR/dest" ]
+}
+
+@test "a relative TOOLS_DEST is made absolute from the current directory" {
+  _setup_tools syft grant cosign jq yq docker git
+  cd "$BATS_TEST_TMPDIR"
+  TOOLS_DEST=rel/dest run bash "$SCRIPT" tools
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/install.log")" = "tools-install.sh grype ${CFG_GRYPE} $BATS_TEST_TMPDIR/rel/dest" ]
+}

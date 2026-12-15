@@ -69,6 +69,7 @@ TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"
 # TOOLS_DEST — where a missing tool is installed: the repo's .tools/bin by default (no
 # sudo), the same directory devsec.sh uses; set TOOLS_DEST to install elsewhere.
 TOOLS_DEST="${TOOLS_DEST:-$(cd "${SEC_DIR}/../.." && pwd)/.tools/bin}"
+[[ "$TOOLS_DEST" == /* ]] || TOOLS_DEST="$PWD/$TOOLS_DEST"   # a relative PATH entry would resolve against the cwd at lookup time
 
 lib_banner "scan-osv" "Source-level SCA + malicious (OSV-Scanner)"
 
