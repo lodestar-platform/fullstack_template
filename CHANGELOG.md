@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.6.0] — 2026-12-16
+
 ### Added
 
 - **`make renovate-validate` and `make renovate-dry-run`.** They run Renovate's own validator, and a read-only, lookup-only Renovate run against the working tree, in the official Renovate image pinned by digest, and print what Renovate would propose. CI runs both, for the Dockerfiles, whenever `renovate.json5` changes.
