@@ -38,6 +38,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
+    "@eslint/compat": "^2.1.1",
     "@hookform/resolvers": "^7.0.7",
     "@lhci/cli": "0.16.1",
     "@next/eslint-plugin-next": "^16.4.6",

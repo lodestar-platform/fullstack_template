@@ -38,3 +38,11 @@ overrides:
   postcss: ^8.5.32
   # openapi-typescript's peer range predates TypeScript 6: it gets the project's TypeScript.
   openapi-typescript>typescript: 'catalog:'
+
+# ESLint 10 is not in these plugins' peer range yet; they run through @eslint/compat (see eslint.config.mjs).
+# frontend/eslint.config.test.ts fails once a plugin supports ESLint 10: remove its entry here then.
+peerDependencyRules:
+  allowedVersions:
+    eslint-plugin-react>eslint: '10'
+    eslint-plugin-jsx-a11y>eslint: '10'
+    eslint-plugin-import>eslint: '10'

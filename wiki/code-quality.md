@@ -95,7 +95,9 @@ search path, so a bare `mypy` checks the configured files.
 
 ### ESLint
 
-**Purpose**: JavaScript/TypeScript linter (v9 flat config)
+**Purpose**: JavaScript/TypeScript linter (v10 flat config)
+
+ESLint 10 removed the deprecated rule-context methods (`context.getFilename()`, `getSourceCode()`, ...). `eslint-plugin-react`, `eslint-plugin-jsx-a11y` and `eslint-plugin-import` still call them and do not list ESLint 10 in their peer range, so `eslint.config.mjs` wraps those three with `fixupPluginRules` from `@eslint/compat` (ESLint's own shim), and `pnpm-workspace.yaml` allows their peer range (`peerDependencyRules`). When a plugin's peer range includes ESLint 10, `eslint.config.test.ts` fails until you remove its wrap and its `peerDependencyRules` entry; Renovate says so in those plugins' pull requests.
 
 | Command | Description |
 |---------|-------------|
@@ -148,7 +150,7 @@ search path, so a bare `mypy` checks the configured files.
 
 | File | Purpose |
 |------|---------|
-| `eslint.config.mjs` | ESLint 9 flat config |
+| `eslint.config.mjs` | ESLint 10 flat config |
 | `prettier.config.cjs` | Prettier formatting rules |
 | `tsconfig.json` | TypeScript compiler options |
 | `styles/globals.css` | Tailwind CSS import and `@theme` tokens |

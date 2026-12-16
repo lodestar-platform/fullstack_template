@@ -460,6 +460,14 @@
       "extractVersion": "^jq-(?<version>\\d+\\.\\d+(?:\\.\\d+)?)$"
     },
     {
+      // These three plugins run through @eslint/compat's fixupPluginRules until their peer range includes ESLint 10.
+      "description": "ESLint plugins behind the compat shim: say when to remove it",
+      "matchPackageNames": ["eslint-plugin-react", "eslint-plugin-jsx-a11y", "eslint-plugin-import"],
+      "prBodyNotes": [
+        "If this release adds ESLint 10 to its peer range, remove its `fixupPluginRules` wrap in `frontend/eslint.config.mjs` and its `peerDependencyRules` entry in `frontend/pnpm-workspace.yaml`; `frontend/eslint.config.test.ts` fails until you do."
+      ]
+    },
+    {
       // Last, so it overrides the per-dependency-type types that config:recommended's presets set.
       "description": "Every update's pull request title is fix(deps)",
       "matchPackageNames": ["*"],
