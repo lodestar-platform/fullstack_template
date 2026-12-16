@@ -40,6 +40,7 @@ checkout() {
 }
 
 @test "validate runs the pinned image with the validator" {
+  [ -n "$IMAGE" ]
   run bash "$SCRIPT" validate
   [ "$status" -eq 0 ]
   grep -Fxq "$IMAGE" "$ARGS"
@@ -107,6 +108,12 @@ checkout() {
   STUB_LOG="$FIX/lookup-failure.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
   [ "$status" -eq 0 ]
   grep -E 'libbar +- +LOOKUP FAILED +- +- +-$' <<<"$output"
+}
+
+@test "an empty string cell is a dash too" {
+  STUB_LOG="$FIX/empty-string.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  grep -E 'libbaz +- +LOOKUP FAILED +- +- +-$' <<<"$output"
 }
 
 @test "strict fails when nothing was looked up, and says so" {

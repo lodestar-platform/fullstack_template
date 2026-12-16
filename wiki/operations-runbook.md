@@ -1022,7 +1022,7 @@ rm "${NEW_KEY_FILE}"
 
 ### Check what Renovate would propose
 
-`scripts/renovate-local.sh` runs the official Renovate image, pinned by digest, against your working tree. It is read-only: the repository is mounted `:ro`, Renovate runs with `platform=local` and `dryRun=lookup`, and nothing is pushed, no branch is created and no GitHub API write is made. It needs Docker.
+`scripts/renovate-local.sh` runs the official Renovate image, pinned by digest, against your working tree. It is read-only: the repository is mounted `:ro`, Renovate runs with `platform=local` and `dryRun=lookup`, and nothing is pushed, no branch is created and no GitHub API write is made. It needs Docker, and jq for `dry-run` (`scripts/tools.sh install jq`).
 
 ```bash
 make renovate-validate                                    # Renovate's own validator on renovate.json5
