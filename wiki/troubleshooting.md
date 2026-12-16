@@ -476,7 +476,7 @@ kubectl --context=<context> get namespaces
 
 **Cause**: without `RENOVATE_GITHUB_COM_TOKEN`, GitHub allows 60 requests an hour per IP and a whole-repository run uses them up. GitHub tag and release lookups then return nothing, silently.
 
-**Solution**: set a read-only token (`read -rs RENOVATE_GITHUB_COM_TOKEN && export RENOVATE_GITHUB_COM_TOKEN`) and run again; the script passes it by name and never prints it. Which token, and how: [Check what Renovate would propose](./operations-runbook.md#check-what-renovate-would-propose).
+**Solution**: set a read-only GitHub token and run again; the script passes it by name and never prints it. Which token, and how: [Check what Renovate would propose](./operations-runbook.md#check-what-renovate-would-propose).
 
 ### `make renovate-dry-run`: strict: no dependency was looked up
 

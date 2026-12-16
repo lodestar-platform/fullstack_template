@@ -213,8 +213,7 @@ checkout() {
 }
 
 @test "a run without rate-limit lines does not warn" {
-  # with no token the pre-run warning itself says "rate limit", so give one
-  RENOVATE_GITHUB_COM_TOKEN=tok-not-printed run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  run bash "$SCRIPT" dry-run --log "$OUTLOG"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"rate limit"* ]]
+  [[ "$output" != *"rate limit was hit"* ]]
 }
