@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
+
 ## [4.6.0] — 2026-12-16
 
 ### Added

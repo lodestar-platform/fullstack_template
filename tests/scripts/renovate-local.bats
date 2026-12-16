@@ -79,10 +79,11 @@ checkout() {
   run ! grep -q tok-should-not-leak "$OUTLOG"
 }
 
-@test "without a token one rate limit hint goes to stderr" {
+@test "without a token one skip hint goes to stderr" {
   run --separate-stderr bash "$SCRIPT" dry-run --log "$OUTLOG"
   [ "$status" -eq 0 ]
-  [ "$(grep -c 'rate limit' <<<"$stderr")" -eq 1 ]
+  [ "$(grep -c 'is not set' <<<"$stderr")" -eq 1 ]
+  [[ "$stderr" == *"Renovate skips GitHub tag and release lookups without one"* ]]
   [[ "$stderr" == *RENOVATE_GITHUB_COM_TOKEN* ]]
   run ! grep -Fxq RENOVATE_GITHUB_COM_TOKEN "$ARGS"
 }
@@ -198,4 +199,42 @@ checkout() {
   run bash "$SCRIPT" frobnicate
   [ "$status" -eq 2 ]
   [[ "$output" == *Usage:* ]]
+}
+
+@test "a rate-limited run warns that the results are incomplete" {
+  STUB_LOG="$FIX/rate-limit.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"GitHub refused requests as rate-limited"*"so the results are incomplete"* ]]
+}
+
+@test "strict fails when the rate limit was hit" {
+  STUB_LOG="$FIX/rate-limit.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"strict: GitHub refused requests as rate-limited, so the lookups are incomplete; set RENOVATE_GITHUB_COM_TOKEN"* ]]
+}
+
+@test "a run without rate-limit lines does not warn" {
+  run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"results are incomplete"* ]]
+}
+
+@test "a run without a token says how many dependencies were not looked up" {
+  STUB_LOG="$FIX/token-required.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 dependencies were not looked up"* ]]
+  [[ "$output" == *"export RENOVATE_GITHUB_COM_TOKEN and run again"* ]]
+}
+
+@test "strict fails when dependencies need a GitHub token" {
+  STUB_LOG="$FIX/token-required.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"strict: 2 dependencies were not looked up without a GitHub token; set RENOVATE_GITHUB_COM_TOKEN"* ]]
+}
+
+@test "one skipped dependency reads in the singular" {
+  STUB_LOG="$FIX/token-required-one.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1 dependency was not looked up"* ]]
+  [[ "$output" != *"1 dependencies"* ]]
 }

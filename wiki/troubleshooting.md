@@ -472,11 +472,11 @@ kubectl --context=<context> get namespaces
 
 ### `make renovate-dry-run`: GitHub lookups fail without a token
 
-**Symptom**: `LOOKUP FAILED` rows for a dependency hosted on GitHub, or a rate-limit message in the log, mostly with `STRICT=1`.
+**Symptom**: the warning `<n> dependencies were not looked up`, `LOOKUP FAILED` for `python`, or fewer updates than expected. With `STRICT=1` the run fails with `strict: <n> dependencies were not looked up without a GitHub token`.
 
-**Cause**: without `RENOVATE_GITHUB_COM_TOKEN`, GitHub lookups are unauthenticated and share a small rate limit.
+**Cause**: without `RENOVATE_GITHUB_COM_TOKEN`, Renovate skips every GitHub tag and release lookup, and a lookup through GitHub's GraphQL API (`python`) fails, because that API allows no unauthenticated requests.
 
-**Solution**: `export RENOVATE_GITHUB_COM_TOKEN=<read-only token>` and run again; the script passes it by name and never prints it. See [Check what Renovate would propose](./operations-runbook.md#check-what-renovate-would-propose).
+**Solution**: set a read-only GitHub token and run again; the script passes it by name and never prints it. Which token, and how: [Check what Renovate would propose](./operations-runbook.md#check-what-renovate-would-propose).
 
 ### `make renovate-dry-run`: strict: no dependency was looked up
 

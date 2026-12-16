@@ -1029,10 +1029,19 @@ make renovate-validate                                    # Renovate's own valid
 make renovate-dry-run                                     # what Renovate would propose for the whole repository
 make renovate-dry-run INCLUDE='Dockerfile.*'              # only the files matching the globs (several, space separated)
 make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1     # exit 1 on a lookup failure or an invalid config, as CI does
-export RENOVATE_GITHUB_COM_TOKEN=<read-only token>        # optional: avoids the GitHub rate limit
+read -rs RENOVATE_GITHUB_COM_TOKEN && export RENOVATE_GITHUB_COM_TOKEN  # recommended: without it Renovate skips GitHub tag and release lookups
 ```
 
-The token is passed to the container by name and never printed, logged or written to a file. Without it the script warns once that GitHub lookups may hit the unauthenticated rate limit, so `STRICT=1` can fail on a dependency hosted on GitHub; the Dockerfiles have none today, and the CI job passes its read-only token.
+The token is passed to the container by name and never printed, logged or written to a file. Use one. Without a token, Renovate skips every GitHub tag and release lookup (a run on this repository skipped 211 dependencies and showed 144 updates instead of 188). Lookups that call GitHub's GraphQL API, such as `python`, fail, because that API allows no unauthenticated requests. The script prints how many were skipped, and `STRICT=1` fails.
+
+The token is a fine-grained personal access token with **Repository access: Public repositories (read-only)** and no permissions. It only lets Renovate call GitHub's API, and grants nothing beyond reading public repositories. Any existing read-only token also works. Set it without putting it in your shell history:
+
+```bash
+read -rs RENOVATE_GITHUB_COM_TOKEN && export RENOVATE_GITHUB_COM_TOKEN
+make renovate-dry-run
+```
+
+Or, from a file you keep outside the repository: `export RENOVATE_GITHUB_COM_TOKEN="$(cat "$HOME/<path to the token file>")"`. CI passes the job's own read-only token, so CI is not affected.
 
 The summary has one row per proposed update (file, dependency, current and proposed version, type, branch) and one `LOOKUP FAILED` row per dependency Renovate could not look up. WAITS reads `release age` for an update that Renovate would hold until the release is old enough (`minimumReleaseAge`). The last line counts dependencies, updates and lookup failures, and names the log: `output/renovate/dry-run.jsonl` (ignored by Git; `--log FILE` on the script changes it).
 

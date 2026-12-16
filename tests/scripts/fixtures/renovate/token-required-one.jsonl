@@ -1,0 +1,2 @@
+{"level":40,"msg":"GitHub token is required for some dependencies","time":"2026-12-16T10:00:01.000Z","hostname":"abc123","pid":7}
+{"level":20,"msg":"packageFiles with updates","time":"2026-12-16T10:00:05.000Z","hostname":"abc123","pid":7,"config":{"github-actions":[{"packageFile":".github/workflows/ci.yml","deps":[{"depName":"actions/checkout","currentValue":"v4","datasource":"github-tags","skipReason":"github-token-required","updates":[]},{"depName":"libfoo","currentValue":"1.0","updates":[{"newVersion":"1.1","updateType":"minor","branchName":"renovate/libfoo-1.x"}]}]}]}}
