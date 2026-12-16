@@ -58,13 +58,14 @@ flowchart TB
 Each Dockerfile declares its distroless runtime base once (`runtime-base`, by digest), and its runtime stage
 starts from it and first copies the `debian-fixes` stage over it: [Debian fixes the base has not shipped
 yet](#debian-fixes-the-base-has-not-shipped-yet).
+Each base names a tag beside its digest (the distroless bases `:latest`, the variant their digest is from): Renovate looks the tag up to propose a newer digest, and with a digest alone it cannot.
 
 ---
 
 ## Dockerfile.backend
 
 ```dockerfile
-FROM gcr.io/distroless/python3-debian13@sha256:<digest> AS runtime-base   # declared once, by digest
+FROM gcr.io/distroless/python3-debian13:latest@sha256:<digest> AS runtime-base   # declared once, by digest
 
 FROM debian:13-slim@sha256:<digest> AS debian-fixes   # Debian fixes the base has not shipped yet
 ARG DEBIAN_FIXES="..."
@@ -125,7 +126,7 @@ absence of `RUN`.
 
 ```dockerfile
 # Every base image is pinned by digest in the real file (shortened here).
-FROM gcr.io/distroless/nodejs26-debian13@sha256:... AS runtime-base   # declared once
+FROM gcr.io/distroless/nodejs26-debian13:latest@sha256:... AS runtime-base   # declared once
 FROM debian:13-slim@sha256:... AS debian-fixes                       # as in Dockerfile.backend
 
 FROM node:26-trixie-slim@sha256:... AS builder

@@ -16,6 +16,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **Renovate refreshes the distroless base images.** `Dockerfile.backend` and `Dockerfile.frontend` named their runtime base by digest alone, so Renovate had no tag to look up (its dashboard showed `Updates: undefined`) and never proposed a newer base, with its Debian fixes. They now name `:latest` beside the digest, the variant the digest is from; the digest still decides what is built.
 - A change to the Secret the chart renders (`secrets.dbPassword`, `secrets.statsPass`) now rolls the backend Pods: the Deployment carries `checksum/secret`, the hash of `templates/secret.yaml`, like `checksum/config`. The Pods read the Secret at start, so before this an edit never reached them. With `secrets.existingSecret` or `secrets.externalSecret` the chart cannot see the content, so there is no annotation (change the Secret's name or restart the Deployment). The frontend mounts no Secret. A test pins it.
 - The backend and frontend Pod spread (`topologySpreadConstraints`) now sets `matchLabelKeys: [pod-template-hash]`, so a rolling update counts only the new ReplicaSet's Pods and the new Pods land evenly across nodes, not 2/1/0 with the old Pods still counted.
 - The readiness log now names the database error's class (`database_unreachable: OperationalError`), so an operator can tell a timeout from refused credentials or a DNS failure. The message is never logged (a driver's message can carry the host, database or user), and the 503 body is unchanged.

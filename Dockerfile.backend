@@ -9,7 +9,10 @@
 # its passwd and group files from this stage, and the final stage starts from it, so the digest below
 # is the only copy. The builder is Debian 13 too, so the venv's interpreter link
 # (/usr/bin/python3.13) is the same Debian interpreter in both stages.
-FROM gcr.io/distroless/python3-debian13@sha256:60faad2efce94a847f32e2adbcaefeb2e4fd3e3a78075a3abb600904a5e010e9 AS runtime-base
+# The `latest` tag beside the digest is what Renovate looks up to propose a newer digest (with a
+# digest alone it has nothing to compare); it is the variant this digest is from, and USER below
+# sets the runtime user.
+FROM gcr.io/distroless/python3-debian13:latest@sha256:60faad2efce94a847f32e2adbcaefeb2e4fd3e3a78075a3abb600904a5e010e9 AS runtime-base
 
 #################################
 # Debian fixes the runtime base has not shipped yet
