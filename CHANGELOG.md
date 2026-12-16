@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **`make renovate-dry-run` says when GitHub's rate limit made its results incomplete.** Without a token, GitHub tag and release lookups returned nothing without a warning, so a whole-repository run showed fewer updates and still passed `STRICT=1`. It now warns, and `STRICT=1` fails. The runbook says which token to use.
+
 ## [4.6.0] — 2026-12-16
 
 ### Added

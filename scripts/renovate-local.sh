@@ -164,19 +164,25 @@ COUNTS="$DEPS
   | [\$deps | length, ([\$deps[].updates[]?] | length), ([\$deps[].updates[]? | select(.pendingChecks == true)] | length),
      (\$failed | length), ([\$lines[] | select((.level // 0) >= 50 or .msg == \"Repository has invalid config\")] | length),
      ([\$lines[] | select(.msg == \"packageFiles with updates\")] | length),
-     ([\$lines[] | select(.msg == \"Repository has invalid config\")] | length)]
+     ([\$lines[] | select(.msg == \"Repository has invalid config\")] | length),
+     ([\$lines[] | select(((.msg // \"\") | startswith(\"Rate limit exceeded for \")) or .msg == \"GitHub failure: rate limit\"
+        or ((.err.message? // \"\") | type == \"string\" and (. == \"rate-limit-exceeded\" or contains(\"rate limit exceeded\"))))] | length)]
   | @tsv"
 
 ROWS_OUT="$("$JQ" -rRn "$ROWS" < "$LOG_FILE")"
 COUNT_OUT="$("$JQ" -rRn "$COUNTS" < "$LOG_FILE")" || die "could not read the Renovate log $LOG_FILE"
-read -r N_DEPS N_UPD N_WAIT N_FAIL N_BAD N_PKG N_INVALID <<<"$COUNT_OUT"
-[[ -n "${N_INVALID:-}" ]] || die "could not read the Renovate log $LOG_FILE (empty counts)"
+read -r N_DEPS N_UPD N_WAIT N_FAIL N_BAD N_PKG N_INVALID N_RATE <<<"$COUNT_OUT"
+[[ -n "${N_RATE:-}" ]] || die "could not read the Renovate log $LOG_FILE (empty counts)"
 
 if [[ -n "$ROWS_OUT" ]]; then
   { printf 'FILE\tDEPENDENCY\tCURRENT\tPROPOSED\tTYPE\tBRANCH\tWAITS\n%s\n' "$ROWS_OUT"; } | { column -t -s $'\t' 2>/dev/null || cat; }
 fi
 printf '%s dependencies, %s updates (%s waiting for the release age), %s lookup failures; log: %s\n' \
   "$N_DEPS" "$N_UPD" "$N_WAIT" "$N_FAIL" "$LOG_FILE"
+
+if (( N_RATE > 0 )); then
+  log_warn "GitHub's rate limit was hit: the results are incomplete (GitHub tag and release lookups return nothing, without a warning); export RENOVATE_GITHUB_COM_TOKEN and run again (wiki/operations-runbook.md, \"Check what Renovate would propose\")"
+fi
 
 if (( N_INVALID > 0 )); then
   log_err "Renovate refused renovate.json5 (invalid config); run: make renovate-validate"
@@ -189,6 +195,10 @@ fi
 if [[ "$STRICT" == "true" ]]; then
   if (( N_DEPS == 0 || N_PKG == 0 )); then
     log_err "strict: no dependency was looked up (check --include)"
+    exit 1
+  fi
+  if (( N_RATE > 0 )); then
+    log_err "strict: GitHub's rate limit was hit, so the lookups are incomplete; set RENOVATE_GITHUB_COM_TOKEN"
     exit 1
   fi
   if (( N_FAIL > 0 || N_BAD > 0 )); then

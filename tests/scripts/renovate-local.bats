@@ -199,3 +199,22 @@ checkout() {
   [ "$status" -eq 2 ]
   [[ "$output" == *Usage:* ]]
 }
+
+@test "a rate-limited run warns that the results are incomplete" {
+  STUB_LOG="$FIX/rate-limit.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"GitHub's rate limit was hit: the results are incomplete"* ]]
+}
+
+@test "strict fails when the rate limit was hit" {
+  STUB_LOG="$FIX/rate-limit.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"strict: GitHub's rate limit was hit, so the lookups are incomplete; set RENOVATE_GITHUB_COM_TOKEN"* ]]
+}
+
+@test "a run without rate-limit lines does not warn" {
+  # with no token the pre-run warning itself says "rate limit", so give one
+  RENOVATE_GITHUB_COM_TOKEN=tok-not-printed run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"rate limit"* ]]
+}
