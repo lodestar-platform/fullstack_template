@@ -1,6 +1,8 @@
 // eslint.config.mjs
 import { defineConfig } from 'eslint/config';
 
+import { fixupPluginRules } from '@eslint/compat';
+
 import nextPlugin from '@next/eslint-plugin-next';
 import reactPlugin from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
@@ -11,15 +13,22 @@ import jsdoc from 'eslint-plugin-jsdoc';
 import testingLibrary from 'eslint-plugin-testing-library';
 import vitest from '@vitest/eslint-plugin';
 
+// ESLint 10 removed the deprecated rule-context methods (`context.getFilename()`, `getSourceCode()`, ...) that these
+// three plugins still call, so they run through ESLint's own shim. Remove a wrap (and its peerDependencyRules entry
+// in pnpm-workspace.yaml) when that plugin's peer range includes ESLint 10: eslint.config.test.ts detects it.
+const react = fixupPluginRules(reactPlugin);
+const a11y = fixupPluginRules(a11yPlugin);
+const importPlugin = fixupPluginRules(pluginImport);
+
 // ---- 1) Non-typed TS block: parse TS with ts parser, no project ----
 const nonTypedTsBlock = {
   files: ['**/*.{ts,tsx}'],
   plugins: {
     '@typescript-eslint': tseslint.plugin,
-    react: reactPlugin,
+    react,
     'react-hooks': reactHooks,
-    'jsx-a11y': a11yPlugin,
-    import: pluginImport,
+    'jsx-a11y': a11y,
+    import: importPlugin,
     '@next/next': nextPlugin,
   },
   languageOptions: {

@@ -11,6 +11,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
@@ -69,5 +70,61 @@ describe('eslint.config.d.mts', () => {
     );
 
     expect(names.sort()).toEqual(Object.keys(configModule).sort());
+  });
+});
+
+describe('plugins that lag behind the installed ESLint major', () => {
+  const require = createRequire(`${process.cwd()}/package.json`);
+  const readJson = (name: string) =>
+    JSON.parse(readFileSync(require.resolve(`${name}/package.json`), 'utf8')) as {
+      version: string;
+      peerDependencies?: Record<string, string>;
+    };
+  const major = Number(readJson('eslint').version.split('.')[0]);
+
+  /** True when one `||` alternative of the range is `^N`, `N`, `N.x`, `>=M` with M <= N, or `*`, for the major N. */
+  const supports = (range: string, n: number) =>
+    range
+      .split('||')
+      .map((alt) => alt.trim())
+      .some((alt) => {
+        if (alt === '*') return true;
+        const atLeast = /^>=\s*(\d+)/.exec(alt);
+        if (atLeast) return Number(atLeast[1]) <= n;
+        return new RegExp(`^\\^?${n}(\\.|$)`).test(alt);
+      });
+
+  const plugins = [
+    { name: 'eslint-plugin-react', importName: 'reactPlugin' },
+    { name: 'eslint-plugin-jsx-a11y', importName: 'a11yPlugin' },
+    { name: 'eslint-plugin-import', importName: 'pluginImport' },
+  ];
+  const source = readFileSync('eslint.config.mjs', 'utf8');
+  const workspace = readFileSync('pnpm-workspace.yaml', 'utf8');
+  const isWrapped = (importName: string) => source.includes(`fixupPluginRules(${importName})`);
+  const supported = (name: string) =>
+    supports(readJson(name).peerDependencies?.['eslint'] ?? '', major);
+
+  it('the support helper reads peer ranges', () => {
+    expect(supports('^3 || ^4 || ^9.7', 9)).toBe(true);
+    expect(supports('^3 || ^4 || ^9.7', 10)).toBe(false);
+    expect(supports('^8.0.0 || ^9.0.0 || ^10.0.0', 10)).toBe(true);
+    expect(supports('>=9.0.0', 10)).toBe(true);
+    expect(supports('>=11', 10)).toBe(false);
+    expect(supports('*', 10)).toBe(true);
+  });
+
+  it('the plugins without ESLint 10 in their peer range are wrapped with fixupPluginRules', () => {
+    const lagging = plugins.filter((p) => !supported(p.name));
+    for (const p of lagging) expect(isWrapped(p.importName), p.name).toBe(true);
+
+    const allowed = [...workspace.matchAll(/^ {4}([\w-]+)>eslint:/gm)].map((m) => m[1]);
+    expect(allowed.sort()).toEqual(lagging.map((p) => p.name).sort());
+  });
+
+  it('a plugin whose peer range includes the installed ESLint major is not wrapped', () => {
+    for (const p of plugins.filter((q) => supported(q.name))) {
+      expect(isWrapped(p.importName), p.name).toBe(false);
+    }
   });
 });
