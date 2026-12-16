@@ -1,0 +1,13 @@
+{
+  "base_url": "http://127.0.0.1:9",
+  "prefix": "/api/v1",
+  "passed": 4, "failed": 2,
+  "checks": [
+    {"name": "health (live)", "status": "200", "result": "PASS", "detail": "status 200"},
+    {"name": "healthz (always ok)", "status": "200", "result": "PASS", "detail": "status 200"},
+    {"name": "echo roundtrip", "status": "200", "result": "FAIL", "detail": "expected 201, got 200; {}"},
+    {"name": "echo history", "status": "200", "result": "PASS", "detail": "status 200"},
+    {"name": "items list", "status": "200", "result": "PASS", "detail": "status 200"},
+    {"name": "item create", "status": "200", "result": "FAIL", "detail": "expected 201, got 200; {}"}
+  ]
+}

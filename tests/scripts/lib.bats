@@ -1,0 +1,263 @@
+#!/usr/bin/env bats
+# -----------------------------------------------------------------------------
+# lib.bats — scripts/_lib.sh sourced directly: logging (streams, colour, timestamps), die, the ERR reporter,
+# banners, pre-flight checks, run/run_sh and confirm, the .env loader, masking, the Helm namespace helpers and
+# lib_wait. Each case runs in its own bash with the library sourced; nothing here reaches a tool but stubs.
+# -----------------------------------------------------------------------------
+
+# shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
+bats_require_minimum_version 1.5.0
+
+load lib/stubs
+
+setup() {
+  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  LIB="$ROOT/scripts/_lib.sh"
+  export LIB
+  stubs_init
+  stub_id_nonroot
+  export NO_COLOR=1 LIB_TS=0
+  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
+}
+
+# lib CODE... — run bash code with the library sourced.
+lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB" "$@"; }
+
+@test "sourcing twice is idempotent and sourcing defines nothing on stdout" {
+  run lib 'source "$LIB"; source "$LIB"; echo ok'
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok" ]
+}
+
+@test "the paths resolve from the library's own location, and LIB_SERVICES_YAML / LIB_CHART_DIR can be overridden" {
+  run lib 'echo "$LIB_DIR|$LIB_REPO_ROOT|$LIB_SERVICES_YAML|$LIB_CHART_DIR"'
+  [ "$output" = "$ROOT/scripts|$ROOT|$ROOT/scripts/services.yaml|$ROOT/charts/your-service-name" ]
+  LIB_SERVICES_YAML=/x/s.yaml LIB_CHART_DIR=/x/c run lib 'echo "$LIB_SERVICES_YAML|$LIB_CHART_DIR"'
+  [ "$output" = "/x/s.yaml|/x/c" ]
+}
+
+@test "log_step, log_info, log_meta and log_ok print their glyph on stdout" {
+  run --separate-stderr lib 'log_step a; log_info b; log_meta c; log_ok d'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'▶  a\nℹ  b\n▸  c\n✅ d' ]
+  [ -z "$stderr" ]
+}
+
+@test "log_warn and log_err print on stderr only" {
+  run --separate-stderr lib 'log_warn w; log_err e'
+  [ -z "$output" ]
+  [ "$stderr" = $'⚠  w\n❌ e' ]
+}
+
+@test "NO_COLOR, a pipe or a dumb terminal gives no escape codes" {
+  run lib 'log_ok x'
+  [[ "$output" != *$'\033'* ]]
+  NO_COLOR='' TERM=xterm run lib 'log_ok x'
+  [[ "$output" != *$'\033'* ]]
+}
+
+@test "LIB_TS=1 puts HH:MM:SS before the glyph and LIB_TS=0 does not" {
+  LIB_TS=1 run lib 'log_info x'
+  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}\ ℹ\ \ x$ ]]
+  LIB_TS=0 run lib 'log_info x'
+  [ "$output" = "ℹ  x" ]
+}
+
+@test "die logs on stderr and exits 1, or with LIB_EXIT" {
+  run --separate-stderr lib 'die boom'
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "❌ boom" ]
+  LIB_EXIT=7 run lib 'die boom'
+  [ "$status" -eq 7 ]
+}
+
+@test "lib_err_trap reports script, line, exit code and command, with defaults for missing fields" {
+  run lib 'lib_err_trap s 12 "false x" 3'
+  [ "$output" = "❌ failed at s:12 (exit 3): false x" ]
+  run lib 'lib_err_trap'
+  [ "$output" = "❌ failed at <script>:? (exit 0): <unknown>" ]
+}
+
+@test "lib_now is a UTC ISO-8601 stamp and lib_clock is HH:MM:SS" {
+  run lib 'lib_now'
+  [[ "$output" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+  run lib 'lib_clock'
+  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}$ ]]
+}
+
+@test "lib_banner frames a title with a 60-wide bar; a subtitle adds a line and the time" {
+  bar="$(printf '━%.0s' $(seq 1 60))"
+  run lib 'lib_banner T'
+  [ "$output" = $'┏━ T '"$bar"$'\n┗'"$bar" ]
+  run lib 'lib_banner T sub'
+  [ "${lines[0]}" = "┏━ T $bar" ]
+  [ "${lines[1]}" = "┃ sub" ]
+  [[ "${lines[2]}" =~ ^┗${bar}\ [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+}
+
+@test "lib_sep pads the label to the banner width" {
+  run lib 'lib_sep abc'
+  [ "$output" = "━━━ abc $(printf '━%.0s' $(seq 1 53))" ]
+}
+
+@test "need_cmd passes for present commands and names every missing one" {
+  run lib 'need_cmd bash sed'
+  [ "$status" -eq 0 ]
+  run lib 'need_cmd bash fx-no-such-a fx-no-such-b'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
+}
+
+@test "require_kube needs kubectl and a reachable cluster" {
+  stub kubectl 'exit 0'
+  run lib 'require_kube'
+  [ "$status" -eq 0 ]
+  stub_called "kubectl cluster-info"
+  stub kubectl 'exit 1'
+  run lib 'require_kube'
+  [ "$status" -eq 1 ]
+  [[ "$output" == "❌ no reachable Kubernetes cluster (kubectl cluster-info failed). Are credentials/context set?" ]]
+  run env PATH="/usr/bin:/bin" bash -c 'source "$1"; require_kube' _ "$LIB"
+  [ "$output" = "❌ missing required command(s): kubectl" ]
+}
+
+@test "assert_non_root passes for a user and refuses root" {
+  run lib 'assert_non_root'
+  [ "$status" -eq 0 ]
+  STUB_UID=0 run lib 'assert_non_root'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ refusing to run as root (drop privileges or use a user account)" ]
+}
+
+@test "run executes the command, and under DRY_RUN=true prints it and executes nothing" {
+  run lib 'run printf "%s|" a b'
+  [ "$output" = "a|b|" ]
+  DRY_RUN=true run lib 'run touch "$1"' "$BATS_TEST_TMPDIR/t"
+  [[ "$output" == "⇢ touch "* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/t" ]
+}
+
+@test "run passes a failing command's status through" {
+  run lib 'run false'
+  [ "$status" -eq 1 ]
+}
+
+@test "run_sh runs a shell snippet, and under DRY_RUN=true prints it" {
+  run lib 'run_sh "echo a; echo b"'
+  [ "$output" = $'a\nb' ]
+  DRY_RUN=true run lib 'run_sh "echo a; echo b"'
+  [ "$output" = "⇢ echo a; echo b" ]
+}
+
+@test "confirm: dry-run returns 0 after saying so, LIB_ASSUME_YES returns 0 silently" {
+  DRY_RUN=true run lib 'confirm "go?"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "⇢ (dry-run) would confirm: go?" ]
+  LIB_ASSUME_YES=true run lib 'confirm "go?"'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "confirm reads the answer from stderr: y and yes (any case) pass, anything else aborts with 1" {
+  run bash -c 'exec 2< <(echo YES); source "$1"; confirm "go?"' _ "$LIB"
+  [ "$status" -eq 0 ]
+  run bash -c 'exec 2< <(echo n); source "$1"; confirm "go?" 2>&1' _ "$LIB"
+  [ "$status" -eq 1 ]
+  run bash -c 'exec 2< <(echo); source "$1"; confirm "go?"' _ "$LIB"
+  [ "$status" -eq 1 ]
+}
+
+@test "load_env_file: KEY=VALUE, export, quotes, CRLF, comments, blank lines; values are never executed" {
+  printf '# c\n\nA=1\nexport B="two words"\nC='"'"'q'"'"'\r\nD=has#hash\nE=$(touch %s/pwned)\nF=\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/e"
+  run lib 'declare -A ENVV; load_env_file "$1"; for k in A B C D E F; do printf "%s=[%s]\n" "$k" "${ENVV[$k]-unset}"; done' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "A=[1]" ]
+  [ "${lines[1]}" = "B=[two words]" ]
+  [ "${lines[2]}" = "C=[q]" ]
+  [ "${lines[3]}" = "D=[has#hash]" ]
+  [ "${lines[4]}" = "E=[\$(touch $BATS_TEST_TMPDIR/pwned)]" ]
+  [ "${lines[5]}" = "F=[]" ]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+}
+
+@test "load_env_file warns on malformed lines and invalid keys, keeps going, and fills a named array" {
+  printf 'nope\n1BAD=x\nOK=y\n' > "$BATS_TEST_TMPDIR/e"
+  run --separate-stderr lib 'declare -A MINE; load_env_file "$1" MINE; echo "${MINE[OK]} ${#MINE[@]}"' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  [ "$output" = "y 1" ]
+  [[ "$stderr" == *"⚠  skipping malformed line $BATS_TEST_TMPDIR/e:1"* ]]
+  [[ "$stderr" == *"⚠  skipping invalid key $BATS_TEST_TMPDIR/e:2: 1BAD"* ]]
+}
+
+@test "load_env_file on a missing file exits 1" {
+  run lib 'declare -A ENVV; load_env_file /fx/none'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ env file not found: /fx/none" ]
+}
+
+@test "env_get returns the value, or nothing for an unset key" {
+  run lib 'declare -A ENVV=([K]=v); echo "[$(env_get K)][$(env_get X)]"'
+  [ "$output" = "[v][]" ]
+}
+
+@test "require_env_keys names the missing keys, but treats its second argument as the array name and skips it (latent quirk, no T2 id yet)" {
+  run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
+  [ "$status" -eq 0 ]
+  run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ env file is missing required key(s): Z" ]
+}
+
+@test "mask keeps two characters of a value longer than four, and hides short and empty ones" {
+  run lib 'mask hunter2'
+  [ "$output" = "hu****" ]
+  run lib 'mask abcd'
+  [ "$output" = "****" ]
+  run lib 'mask ""'
+  [ "$output" = "****" ]
+}
+
+@test "mask_conn hides the password of a URL and leaves other strings alone" {
+  run lib 'mask_conn "postgresql://u:p@h:5432/db"'
+  [ "$output" = "postgresql://u:****@h:5432/db" ]
+  run lib 'mask_conn "no url here"'
+  [ "$output" = "no url here" ]
+}
+
+@test "lib_helm_ns builds the app and db namespaces from HELM_RELEASE and the env" {
+  run lib 'lib_helm_ns app dev; lib_helm_ns db dev'
+  [ "$output" = $'your-service-name-dev\nyour-service-name-dev-db' ]
+  HELM_RELEASE=acme run lib 'lib_helm_ns app qa; lib_helm_ns db qa'
+  [ "$output" = $'acme-qa\nacme-qa-db' ]
+}
+
+@test "lib_helm_ns rejects a missing environment and an unknown role" {
+  run lib 'lib_helm_ns app'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ lib_helm_ns: environment required (call: lib_helm_ns app|db <env>)" ]
+  run lib 'lib_helm_ns web dev'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ lib_helm_ns: role must be 'app' or 'db', got 'web'" ]
+}
+
+@test "lib_helm_values_file returns the chart's per-env file and exits 1 for a missing env or file" {
+  run lib 'lib_helm_values_file dev'
+  [ "$output" = "$ROOT/charts/your-service-name/values.dev.yaml" ]
+  run lib 'lib_helm_values_file'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ lib_helm_values_file: environment required" ]
+  run lib 'lib_helm_values_file nosuch'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ values file not found: $ROOT/charts/your-service-name/values.nosuch.yaml (env 'nosuch')" ]
+}
+
+@test "lib_wait returns 0 as soon as the check passes, and 1 after the last try" {
+  run lib 'lib_wait "thing" 3 0 true'
+  [ "$status" -eq 0 ]
+  [ "$output" = "✅ thing (after 1 check(s))" ]
+  run lib 'n=0; ok() { n=$((n+1)); [ "$n" -ge 2 ]; }; lib_wait "thing" 3 0 ok'
+  [ "$output" = "✅ thing (after 2 check(s))" ]
+  run lib 'lib_wait "thing" 2 0 false'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ thing — gave up after 0s" ]
+}

@@ -1,0 +1,2 @@
+== helm template bootstrap <root>/infra/k8s/bootstrap -f <root>/infra/k8s/bootstrap/values.dev.yaml --set-string release=fx-svc --set-string namespace=fx-svc-dev
+== helm template fx-svc <root>/charts/your-service-name -f <root>/charts/your-service-name/values.dev.yaml -n fx-svc-dev --set rbac.create=true --show-only templates/rbac.yaml
