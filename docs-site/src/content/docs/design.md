@@ -63,7 +63,8 @@ replace it on purpose.
   [one hostname per environment](../../../../wiki/adr/0042-one-hostname-per-environment.md).
 
 **The supply chain and the release**
-- [Debian fixes over the base](../../../../wiki/adr/0014-debian-fixes-over-the-base.md), [uv for Python](../../../../wiki/adr/0015-uv-for-python.md),
+- [Debian fixes over the base](../../../../wiki/adr/0014-debian-fixes-over-the-base.md), [kept current from packages.debian.org](../../../../wiki/adr/0047-debian-fixes-through-packages-debian-org.md),
+  [uv for Python](../../../../wiki/adr/0015-uv-for-python.md),
   [mise for the developer toolchain](../../../../wiki/adr/0043-mise-for-the-developer-toolchain.md),
   [prek for the git hooks](../../../../wiki/adr/0044-prek-for-git-hooks.md),
   [pnpm for the frontend and the docs site](../../../../wiki/adr/0045-pnpm.md),

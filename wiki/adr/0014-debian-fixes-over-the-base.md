@@ -30,6 +30,7 @@ package's own files.
 - Bad: the image differs from its published base; the maintainer owns the entries until the base catches up.
 - Bad: the package's maintainer scripts never run, and a package that would replace a symlink, change a file type,
   a directory's mode or a conffile, or drop a file is refused, so not every fix can be laid over.
+- Good: kept current by Renovate since [ADR-0047](0047-debian-fixes-through-packages-debian-org.md).
 
 ## Alternatives considered
 

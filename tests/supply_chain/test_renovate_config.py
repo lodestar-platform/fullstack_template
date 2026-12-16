@@ -667,3 +667,97 @@ def test_no_package_name_match_spells_a_mise_backend_prefix() -> None:
     for rule in renovate()["packageRules"]:
         for name in rule.get("matchPackageNames", []):
             assert not re.match(r"(aqua|github|core):", name), (rule.get("description"), name)
+
+
+# Debian fixes: the Dockerfiles' DEBIAN_FIXES pins are read from packages.debian.org.
+DOCKERFILES = ("Dockerfile.backend", "Dockerfile.frontend", "Dockerfile.waf")
+CODENAMES = {"12": "bookworm", "13": "trixie", "14": "forky"}
+
+
+def _debian_manager() -> dict[str, Any]:
+    return next(m for m in renovate()["customManagers"] if m.get("depTypeTemplate") == "debian-fix")
+
+
+def test_every_debian_fixes_pin_is_seen_by_the_debian_manager() -> None:
+    manager = _debian_manager()
+    outer, inner = (_compile(s) for s in manager["matchStrings"])
+    assert manager["matchStringsStrategy"] == "recursive"
+    for rel in DOCKERFILES:
+        assert any(re.search(p.strip("/"), rel) for p in manager["managerFilePatterns"]), rel
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        arg = re.search(r'^ARG DEBIAN_FIXES="([^"]*)"$', text, re.MULTILINE)
+        assert arg, rel
+        expected = [tuple(entry.split("=", 1)) for entry in arg.group(1).split()]
+        found = [
+            (m.group("depName"), m.group("currentValue"))
+            for block in outer.finditer(text)
+            for m in inner.finditer(block.group(0))
+        ]
+        assert found == expected, rel  # an empty list (the usual state) passes
+    # A fixed sample: an epoch and a `~` in the version.
+    sample = 'ARG DEBIAN_FIXES="libc6=2.41-12+deb13u6 foo=1:2.3-4 libssl3t64=3.5.10-1~deb13u1"'
+    assert [
+        (m.group("depName"), m.group("currentValue"))
+        for block in outer.finditer(sample)
+        for m in inner.finditer(block.group(0))
+    ] == [
+        ("libc6", "2.41-12+deb13u6"),
+        ("foo", "1:2.3-4"),
+        ("libssl3t64", "3.5.10-1~deb13u1"),
+    ]
+
+
+def test_the_debian_datasource_reads_the_suite_of_the_base_images() -> None:
+    majors: set[str] = set()
+    codenames: set[str] = set()
+    for rel in DOCKERFILES:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for line in re.findall(r"^FROM .*$", text, re.MULTILINE):
+            majors.update(re.findall(r"debian(\d+)", line))
+            majors.update(re.findall(r"debian:(\d+)-slim", line))
+            codenames.update(re.findall(r"-(bookworm|trixie|forky)-", line))
+    assert len(majors) == 1, majors
+    codename = CODENAMES[majors.pop()]
+    url = renovate()["customDatasources"]["debian-packages"]["defaultRegistryUrlTemplate"]
+    assert f"/{codename}/amd64/" in url
+    assert codenames <= {codename}
+
+
+def test_the_debian_transform_keeps_the_whole_version() -> None:
+    template = renovate()["customDatasources"]["debian-packages"]["transformTemplates"][0]
+    found = re.fullmatch(
+        r".*\$replace\(\$replace\(version, /(.+?)/, \"\"\), /(.+?)/, \"\"\).*", template
+    )
+    assert found, template
+    first, second = found.groups()
+    # JSONata regexes are JavaScript's; for these two, Python's `re` reads them the same way.
+    one, two = re.compile(first), re.compile(second)
+
+    def version(text: str) -> str:
+        return two.sub("", one.sub("", text))
+
+    assert version("<h1>Package: libc6 (2.41-12+deb13u6)") == "2.41-12+deb13u6"
+    assert version("<h1>Package: foo (1:2.3-4) [security]") == "1:2.3-4"
+
+
+def test_debian_fixes_open_at_once_as_one_security_pull_request() -> None:
+    rules = renovate()["packageRules"]
+    (rule,) = (r for r in rules if r.get("matchDepTypes") == ["debian-fix"])
+    assert (
+        rule["description"] == "Debian security fixes in the images: at once, as one pull request"
+    )
+    assert rule["groupName"] == "Debian security fixes in the images"
+    assert rule["schedule"] == ["at any time"]
+    assert rule["minimumReleaseAge"] is None
+    assert rule["addLabels"] == ["security"]
+    assert len(rule["prBodyNotes"]) == 1
+    weekly = next(i for i, r in enumerate(rules) if r["description"].startswith("Weekly group"))
+    assert rules.index(rule) > weekly
+    assert _debian_manager()["depTypeTemplate"] == "debian-fix"
+
+
+def test_the_debian_datasource_is_named_in_one_place_only() -> None:
+    cfg = renovate()
+    assert json.dumps(cfg).count("custom.debian-packages") == 1
+    assert _debian_manager()["datasourceTemplate"] == "custom.debian-packages"
+    assert not [r for r in cfg["packageRules"] if "matchDepTypes" in r and "matchDatasources" in r]

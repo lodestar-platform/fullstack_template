@@ -153,10 +153,11 @@ DEPS='[inputs | fromjson? | select(type == "object")] as $lines
   | [$deps[] | select([.warnings[]?.message | startswith("Failed to look up")] | any)] as $failed'
 
 ROWS="$DEPS
-  | (\$deps[] | . as \$d | (.updates[]? | [\$d.file, \$d.depName, (\$d.currentValue // \$d.currentDigest // \"-\"),
+  | (\$deps[] | . as \$d | (.updates[]? | [\$d.file, \$d.depName, ((\$d.currentValue | select(. != null and . != \"\")) // \$d.currentDigest // \"-\"),
         (.newVersion // (\"digest \" + (.newDigest // \"-\" | ltrimstr(\"sha256:\") | .[0:12]))), (.updateType // \"-\"),
         ((.branchName // \"-\") | ltrimstr(\"renovate/\")), (if .pendingChecks == true then \"release age\" else \"-\" end)])),
     (\$failed[] | [.file, .depName, (.currentValue // \"-\"), \"LOOKUP FAILED\", \"-\", \"-\", \"-\"])
+  | map(if . == null or . == \"\" then \"-\" else . end)
   | @tsv"
 
 COUNTS="$DEPS

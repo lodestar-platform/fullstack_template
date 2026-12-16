@@ -486,6 +486,14 @@ kubectl --context=<context> get namespaces
 
 **Solution**: check the globs (`INCLUDE='Dockerfile.*'`, no leading `./`), `git add` new files, and run again.
 
+### Renovate shows "Failed to look up custom.debian-packages"
+
+**Symptom**: the Dependency Dashboard or `make renovate-dry-run` shows `Failed to look up custom.debian-packages package <name>`, and the `Renovate config` job is red.
+
+**Cause**: Debian renamed or removed the package, or packages.debian.org changed its page layout, so the datasource's transform finds no version.
+
+**Solution**: open `https://packages.debian.org/trixie/amd64/<package>` and check that the heading reads `Package: <name> (<version>)`. A renamed or removed package: change or drop the entry in `DEBIAN_FIXES`. A layout change: fix the transform in `renovate.json5` (`customDatasources.debian-packages`). Then run `make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1`.
+
 ### Renovate config job fails
 
 **Symptom**: the `Renovate config` job in CI is red.
