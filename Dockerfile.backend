@@ -9,7 +9,10 @@
 # its passwd and group files from this stage, and the final stage starts from it, so the digest below
 # is the only copy. The builder is Debian 13 too, so the venv's interpreter link
 # (/usr/bin/python3.13) is the same Debian interpreter in both stages.
-FROM gcr.io/distroless/python3-debian13@sha256:60faad2efce94a847f32e2adbcaefeb2e4fd3e3a78075a3abb600904a5e010e9 AS runtime-base
+# The `latest` tag beside the digest is what Renovate looks up to propose a newer digest (with a
+# digest alone it has nothing to compare); it is the variant this digest is from, and USER below
+# sets the runtime user.
+FROM gcr.io/distroless/python3-debian13:latest@sha256:60faad2efce94a847f32e2adbcaefeb2e4fd3e3a78075a3abb600904a5e010e9 AS runtime-base
 
 #################################
 # Debian fixes the runtime base has not shipped yet
@@ -18,12 +21,12 @@ FROM gcr.io/distroless/python3-debian13@sha256:60faad2efce94a847f32e2adbcaefeb2e
 # base; the build refuses an entry the base already has (scripts/docker/debian-fixes.sh). Empty is the
 # usual state; when to add or remove one: wiki/containerization.md#debian-fixes-the-base-has-not-shipped-yet.
 FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS debian-fixes
-# glibc: CVE-2026-19499 and CVE-2026-5435 (High), fixed in 2.41-12+deb13u5.
+# glibc: CVE-2026-19499, CVE-2026-5435, CVE-2026-136270 and CVE-2026-84243 (High), fixed in 2.41-12+deb13u6.
 # MIT Kerberos: CVE-2026-112314, CVE-2026-112320, CVE-2026-112321, CVE-2026-112322, CVE-2026-112323 and
 # CVE-2026-119079 (High), fixed in 1.21.3-5+deb13u2 (its four libraries, which depend on each other's version).
 # OpenSSL: CVE-2026-107493, CVE-2026-107494, CVE-2026-107496, CVE-2026-121482, CVE-2026-124709, CVE-2026-84786,
 # CVE-2026-88823, CVE-2026-95691 and CVE-2026-95692 (High) in libssl3t64, fixed in 3.5.10-1~deb13u1.
-ARG DEBIAN_FIXES="libc6=2.41-12+deb13u5 libc-bin=2.41-12+deb13u5 libkrb5-3=1.21.3-5+deb13u2 libgssapi-krb5-2=1.21.3-5+deb13u2 libk5crypto3=1.21.3-5+deb13u2 libkrb5support0=1.21.3-5+deb13u2 libssl3t64=3.5.10-1~deb13u1"
+ARG DEBIAN_FIXES="libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 libkrb5-3=1.21.3-5+deb13u2 libgssapi-krb5-2=1.21.3-5+deb13u2 libk5crypto3=1.21.3-5+deb13u2 libkrb5support0=1.21.3-5+deb13u2 libssl3t64=3.5.10-1~deb13u1"
 COPY --from=runtime-base / /base-root/
 COPY scripts/docker/debian-fixes.sh /usr/local/bin/debian-fixes
 RUN debian-fixes /base-root /out

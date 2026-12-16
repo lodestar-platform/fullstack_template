@@ -1,0 +1,24 @@
+suite: HOST_IP, the node's IP from the downward API, so an app can reach a node-local agent
+templates:
+  - backend-deployment.yaml
+  - frontend-deployment.yaml
+  - configmap.yaml
+  - secret.yaml
+tests:
+  - it: the backend gets HOST_IP from status.hostIP
+    template: backend-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HOST_IP
+            valueFrom: {fieldRef: {fieldPath: status.hostIP}}
+
+  - it: the frontend gets HOST_IP from status.hostIP
+    template: frontend-deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: HOST_IP
+            valueFrom: {fieldRef: {fieldPath: status.hostIP}}

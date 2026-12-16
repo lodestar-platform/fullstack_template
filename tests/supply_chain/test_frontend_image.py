@@ -98,7 +98,8 @@ def test_the_image_pnpm_is_the_pinned_release_with_the_locked_checksum() -> None
 def test_the_runtime_is_the_pinned_nodejs_major_pinned_by_digest() -> None:
     major = _pinned_node_version().split(".")[0]
     assert re.fullmatch(
-        rf"gcr\.io/distroless/nodejs{major}-debian\d+@sha256:[0-9a-f]{{64}}", _stage("runtime-base")
+        rf"gcr\.io/distroless/nodejs{major}-debian\d+:latest@sha256:[0-9a-f]{{64}}",
+        _stage("runtime-base"),
     )
     assert _stage("runtime") == "runtime-base"
     assert len(re.findall(r"^FROM gcr\.io/distroless/", DOCKERFILE, re.MULTILINE)) == 1

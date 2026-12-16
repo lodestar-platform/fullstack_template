@@ -21,7 +21,10 @@ ARG PNPM_SHA256_ARM64=22b23da8b00d12c2fdfc41b5533b65b467c7b178d93fdfe9128c491585
 # glibc. The Next.js standalone bundle ships its own prod node_modules; the runtime
 # needs only the bundled `node` to exec server.js. The Debian fixes stage reads its
 # dpkg records, and the final stage starts from it, so the digest below is the only copy.
-FROM gcr.io/distroless/nodejs26-debian13@sha256:80631bd2f0e7ef192138a7409013b47d92fd11b8ff3bb35f5c0a65be3ecaea4c AS runtime-base
+# The `latest` tag beside the digest is what Renovate looks up to propose a newer digest (with a
+# digest alone it has nothing to compare); it is the variant this digest is from, and USER below
+# sets the runtime user.
+FROM gcr.io/distroless/nodejs26-debian13:latest@sha256:80631bd2f0e7ef192138a7409013b47d92fd11b8ff3bb35f5c0a65be3ecaea4c AS runtime-base
 
 #################################
 # Debian fixes the runtime base has not shipped yet
@@ -30,10 +33,10 @@ FROM gcr.io/distroless/nodejs26-debian13@sha256:80631bd2f0e7ef192138a7409013b47d
 # base; the build refuses an entry the base already has (scripts/docker/debian-fixes.sh). Empty is the
 # usual state; when to add or remove one: wiki/containerization.md#debian-fixes-the-base-has-not-shipped-yet.
 FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS debian-fixes
-# glibc: CVE-2026-19499 and CVE-2026-5435 (High), fixed in 2.41-12+deb13u5.
+# glibc: CVE-2026-19499, CVE-2026-5435, CVE-2026-136270 and CVE-2026-84243 (High), fixed in 2.41-12+deb13u6.
 # OpenSSL: CVE-2026-107493, CVE-2026-107494, CVE-2026-107496, CVE-2026-121482, CVE-2026-124709, CVE-2026-84786,
 # CVE-2026-88823, CVE-2026-95691 and CVE-2026-95692 (High) in libssl3t64, fixed in 3.5.10-1~deb13u1.
-ARG DEBIAN_FIXES="libc6=2.41-12+deb13u5 libssl3t64=3.5.10-1~deb13u1"
+ARG DEBIAN_FIXES="libc6=2.41-12+deb13u6 libssl3t64=3.5.10-1~deb13u1"
 COPY --from=runtime-base / /base-root/
 COPY scripts/docker/debian-fixes.sh /usr/local/bin/debian-fixes
 RUN debian-fixes /base-root /out
@@ -149,12 +152,13 @@ LABEL org.opencontainers.image.title="Your Service Name — Frontend" \
 ENV HOSTNAME=0.0.0.0
 
 # KEEP_ALIVE_TIMEOUT: milliseconds (Next's standalone server.js reads it) an idle connection
-# stays open. Node's default is 5 s, so a gateway that keeps idle upstream connections for 60 s
-# reuses one just closed and returns a 503. Keep it above the gateway's idle timeout (the
-# backend's BACKEND_KEEPALIVE_TIMEOUT is 75 s for the same reason).
+# stays open. Node's default is 5 s, so a proxy that keeps idle upstream connections longer
+# reuses one just closed and returns a 503. Keep it above every proxy's idle timeout toward the
+# server: Envoy 60 s, ingress-nginx 60 s, Google's load balancer 600 s (fixed; Google recommends
+# 620 s). The backend's BACKEND_KEEPALIVE_TIMEOUT is 620 s for the same reason.
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
-    KEEP_ALIVE_TIMEOUT=75000
+    KEEP_ALIVE_TIMEOUT=620000
 
 WORKDIR /app
 

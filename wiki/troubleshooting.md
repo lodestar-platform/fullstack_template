@@ -12,6 +12,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 - [Docker Compose Issues](#docker-compose-issues)
 - [Database Issues](#database-issues)
 - [CI/CD Issues](#cicd-issues)
+- [Local security tools](#local-security-tools)
 - [General Tips](#general-tips)
 
 ---
@@ -408,6 +409,19 @@ docker compose up -d
   [Debian fixes the base has not shipped yet](./containerization.md#debian-fixes-the-base-has-not-shipped-yet)
 - If false positive, add to Grype ignore list in `infra/security/grype.yaml`
 
+### Release Fails at "Scan the SBOM (blocking gate)"
+
+**Symptom**: the Release (or main) run fails at "Images / Grype (...) / Scan the SBOM (blocking gate)" with `Vulnerabilities detected >= high`
+
+**Cause**: a High or Critical advisory with a fix available, in a package of the image.
+
+**Fix**:
+1. Read the "Findings summary" step, or the run's Summary page, for the advisory, the package and the fixed version.
+2. If the package comes from Debian and the distroless base has not shipped the fix yet, bump or add the entry in the Dockerfile's `ARG DEBIAN_FIXES`, following [Debian fixes the base has not shipped yet](./containerization.md#debian-fixes-the-base-has-not-shipped-yet).
+3. If it is an application dependency, bump the dependency.
+4. If the finding does not apply, write a VEX statement, following [the release's OpenVEX](./vulnerability-management.md#the-releases-openvex).
+5. Verify locally: `make security-tools security-build security-sbom security-vuln`.
+
 ### Deploy Job Fails
 
 **Symptom**: a `deploy-<env>` job of `deploy.yml` fails
@@ -430,6 +444,18 @@ helm template your-service-name charts/your-service-name -f charts/your-service-
 # Test kubectl access
 kubectl --context=<context> get namespaces
 ```
+
+---
+
+## Local security tools
+
+### `make security-tools` cannot write its install directory
+
+**Symptom**: `make security-tools` fails with `install: /usr/local/bin: chmod failed … Operation not permitted`, or with `cannot write to … — unset TOOLS_DEST …`.
+
+**Cause**: an older template installed into `/usr/local/bin`, or `TOOLS_DEST` points at a directory you cannot write to.
+
+**Solution**: `unset TOOLS_DEST` and run `make security-tools`, no sudo. It installs into the repo's `.tools/bin`. Copies an older run left in `/usr/local/bin` are harmless, because `.tools/bin` comes first on PATH; remove them only if you want them gone.
 
 ---
 

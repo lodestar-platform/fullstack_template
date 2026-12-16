@@ -178,11 +178,26 @@ write_lock() { # sha256 of the kind artifact the lock records
 }
 
 @test "naming two mise tools installs only those two" {
-  : > "$PROJ/tools/pins.tsv"
-  tools bash "$PROJ/scripts/tools.sh" --dry-run install helm4 kubeconform
+  # The project sits under a directory named with the words checked below: paths in the output must not count.
+  # The moved paths reach only the one call (a prefix), so no test-wide variable is reassigned.
+  local proj="$BATS_TEST_TMPDIR/yq-node-kind/proj"
+  mkdir -p "$BATS_TEST_TMPDIR/yq-node-kind"
+  cp -r "$PROJ" "$proj"
+  : > "$proj/tools/pins.tsv"
+  PROJ="$proj" TOOLS="$proj/.tools" tools bash "$proj/scripts/tools.sh" --dry-run install helm4 kubeconform
   [ "$status" -eq 0 ]
   [[ "$output" == *"mise install --locked helm4 aqua:yannh/kubeconform"$'\n'* ]]
-  [[ "$output" != *"yq"* && "$output" != *"node"* && "$output" != *"kind"* ]]
+  # Only the install lines count, and path words in them (a temp dir's random name may spell a tool) are dropped.
+  local line word words
+  while IFS= read -r line; do
+    [[ "$line" != "  -> "* ]] && continue
+    read -ra words <<< "$line"
+    line=""
+    for word in "${words[@]}"; do
+      [[ "$word" == /* || "$word" == *=/* ]] || line+=" $word"
+    done
+    [[ "$line" != *yq* && "$line" != *node* && "$line" != *kind* ]]
+  done <<< "$output"
 }
 
 INSTALL_DIR='mise/data/installs/aqua-kubernetes-sigs-kind/0.33.0'

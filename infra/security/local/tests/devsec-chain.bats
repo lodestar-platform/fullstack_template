@@ -18,6 +18,8 @@
 setup() {
   # $BATS_TEST_DIRNAME is this file's dir (.../tests); devsec.sh is its parent.
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/devsec.sh"
+  # Isolation: the executed devsec.sh puts these dirs first on PATH; never the ambient repo .tools/bin.
+  export DEVSEC_TOOLS_BIN="$BATS_TEST_TMPDIR/repo-tools-bin" TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
   # CI runners carry tools (yq, curl, docker) in /usr/bin that dev machines may not.
   CORE_PATH="${DEVSEC_TEST_CORE_PATH:-/usr/bin:/bin}"
 }

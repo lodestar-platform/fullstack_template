@@ -5,6 +5,7 @@ release:
 templates:
   - gke-policies.yaml
   - backend-deployment.yaml
+  - secret.yaml
   - frontend-deployment.yaml
   - configmap.yaml
 tests:
