@@ -21,8 +21,8 @@
 #   -h, --help
 #
 # Environment
-#   RENOVATE_GITHUB_COM_TOKEN   passed to the container by name when set (never printed): GitHub lookups
-#                               then avoid the unauthenticated rate limit
+#   RENOVATE_GITHUB_COM_TOKEN   passed to the container by name when set (never printed): GitHub tag and
+#                               release lookups then run (without it Renovate skips them, and the run says how many)
 #   RENOVATE_IMAGE              overrides the pinned image, to try a newer Renovate
 #
 # Exit codes
@@ -129,7 +129,7 @@ fi
 if [[ -n "${RENOVATE_GITHUB_COM_TOKEN:-}" ]]; then
   DOCKER_ARGS+=(-e RENOVATE_GITHUB_COM_TOKEN)
 else
-  log_warn "RENOVATE_GITHUB_COM_TOKEN is not set: GitHub lookups may hit the unauthenticated rate limit (export a read-only token to avoid it)"
+  log_warn "RENOVATE_GITHUB_COM_TOKEN is not set: Renovate skips GitHub tag and release lookups without one, so the results will be incomplete (export a read-only token)"
 fi
 # The dry run never probes a cloud metadata server and never uses a host's cloud credentials (for example, a self-hosted runner on GCP).
 DOCKER_ARGS+=(-e METADATA_SERVER_DETECTION=none)
@@ -166,13 +166,14 @@ COUNTS="$DEPS
      ([\$lines[] | select(.msg == \"packageFiles with updates\")] | length),
      ([\$lines[] | select(.msg == \"Repository has invalid config\")] | length),
      ([\$lines[] | select(((.msg // \"\") | startswith(\"Rate limit exceeded for \")) or .msg == \"GitHub failure: rate limit\"
-        or ((.err.message? // \"\") | type == \"string\" and (. == \"rate-limit-exceeded\" or contains(\"rate limit exceeded\"))))] | length)]
+        or ((.err.message? // \"\") | type == \"string\" and (. == \"rate-limit-exceeded\" or contains(\"rate limit exceeded\"))))] | length),
+     ([\$deps[] | select(.skipReason == \"github-token-required\")] | length)]
   | @tsv"
 
 ROWS_OUT="$("$JQ" -rRn "$ROWS" < "$LOG_FILE")"
 COUNT_OUT="$("$JQ" -rRn "$COUNTS" < "$LOG_FILE")" || die "could not read the Renovate log $LOG_FILE"
-read -r N_DEPS N_UPD N_WAIT N_FAIL N_BAD N_PKG N_INVALID N_RATE <<<"$COUNT_OUT"
-[[ -n "${N_RATE:-}" ]] || die "could not read the Renovate log $LOG_FILE (empty counts)"
+read -r N_DEPS N_UPD N_WAIT N_FAIL N_BAD N_PKG N_INVALID N_RATE N_TOKEN <<<"$COUNT_OUT"
+[[ -n "${N_TOKEN:-}" ]] || die "could not read the Renovate log $LOG_FILE (empty counts)"
 
 if [[ -n "$ROWS_OUT" ]]; then
   { printf 'FILE\tDEPENDENCY\tCURRENT\tPROPOSED\tTYPE\tBRANCH\tWAITS\n%s\n' "$ROWS_OUT"; } | { column -t -s $'\t' 2>/dev/null || cat; }
@@ -180,8 +181,11 @@ fi
 printf '%s dependencies, %s updates (%s waiting for the release age), %s lookup failures; log: %s\n' \
   "$N_DEPS" "$N_UPD" "$N_WAIT" "$N_FAIL" "$LOG_FILE"
 
+if (( N_TOKEN > 0 )); then
+  log_warn "$N_TOKEN dependencies were not looked up: Renovate needs a GitHub token for GitHub tags and releases, so the results are incomplete; export RENOVATE_GITHUB_COM_TOKEN and run again (wiki/operations-runbook.md, \"Check what Renovate would propose\")"
+fi
 if (( N_RATE > 0 )); then
-  log_warn "GitHub's rate limit was hit: the results are incomplete (GitHub tag and release lookups return nothing, without a warning); export RENOVATE_GITHUB_COM_TOKEN and run again (wiki/operations-runbook.md, \"Check what Renovate would propose\")"
+  log_warn "GitHub refused requests as rate-limited (without a token, GitHub's GraphQL API allows none), so the results are incomplete; export RENOVATE_GITHUB_COM_TOKEN, or with a token wait for the hourly reset, and run again"
 fi
 
 if (( N_INVALID > 0 )); then
@@ -197,8 +201,12 @@ if [[ "$STRICT" == "true" ]]; then
     log_err "strict: no dependency was looked up (check --include)"
     exit 1
   fi
+  if (( N_TOKEN > 0 )); then
+    log_err "strict: $N_TOKEN dependencies were not looked up without a GitHub token; set RENOVATE_GITHUB_COM_TOKEN"
+    exit 1
+  fi
   if (( N_RATE > 0 )); then
-    log_err "strict: GitHub's rate limit was hit, so the lookups are incomplete; set RENOVATE_GITHUB_COM_TOKEN"
+    log_err "strict: GitHub refused requests as rate-limited, so the lookups are incomplete; set RENOVATE_GITHUB_COM_TOKEN"
     exit 1
   fi
   if (( N_FAIL > 0 || N_BAD > 0 )); then

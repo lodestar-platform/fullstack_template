@@ -1029,12 +1029,12 @@ make renovate-validate                                    # Renovate's own valid
 make renovate-dry-run                                     # what Renovate would propose for the whole repository
 make renovate-dry-run INCLUDE='Dockerfile.*'              # only the files matching the globs (several, space separated)
 make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1     # exit 1 on a lookup failure or an invalid config, as CI does
-read -rs RENOVATE_GITHUB_COM_TOKEN && export RENOVATE_GITHUB_COM_TOKEN  # recommended for a whole-repository run: lifts the GitHub rate limit
+read -rs RENOVATE_GITHUB_COM_TOKEN && export RENOVATE_GITHUB_COM_TOKEN  # recommended: without it Renovate skips GitHub tag and release lookups
 ```
 
-The token is passed to the container by name and never printed, logged or written to a file. Use one for a whole-repository run. Without a token, GitHub allows 60 API requests an hour per IP, a whole-repository run uses them up, and GitHub tag and release lookups then return nothing without a warning (a run on this repository showed 144 updates instead of 188). The script warns when the log shows the rate limit, and `STRICT=1` fails on it.
+The token is passed to the container by name and never printed, logged or written to a file. Use one. Without a token, Renovate skips every GitHub tag and release lookup (a run on this repository skipped 211 dependencies and showed 144 updates instead of 188). Lookups that call GitHub's GraphQL API, such as `python`, fail, because that API allows no unauthenticated requests. The script prints how many were skipped, and `STRICT=1` fails.
 
-The token is a fine-grained personal access token with **Repository access: Public repositories (read-only)** and no permissions. It only lifts the rate limit, to 5,000 requests an hour, and grants no access to anything. Any existing read-only token also works. Set it without putting it in your shell history:
+The token is a fine-grained personal access token with **Repository access: Public repositories (read-only)** and no permissions. It only lets Renovate call GitHub's API, and grants nothing beyond reading public repositories. Any existing read-only token also works. Set it without putting it in your shell history:
 
 ```bash
 read -rs RENOVATE_GITHUB_COM_TOKEN && export RENOVATE_GITHUB_COM_TOKEN
