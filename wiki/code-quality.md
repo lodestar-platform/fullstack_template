@@ -135,6 +135,8 @@ ESLint 10 removed the deprecated rule-context methods (`context.getFilename()`, 
 - `exactOptionalPropertyTypes: true` — Distinguish `undefined` from missing
 - `noUncheckedIndexedAccess: true` — Index access returns `T | undefined`
 
+**TypeScript stays on 6.x for now.** TypeScript 7 is the native compiler and ships without the JavaScript compiler API that typescript-eslint (its peer range stops below 6.1) and openapi-typescript (it writes `lib/api/types.gen.d.ts`) call. Renovate therefore puts a TypeScript major on the dependency dashboard for approval instead of opening a pull request (`renovate.json5`), and typescript-eslint's update pull requests carry a note saying when to approve it.
+
 ---
 
 ## Configuration

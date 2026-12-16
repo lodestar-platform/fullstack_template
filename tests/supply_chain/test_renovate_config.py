@@ -410,6 +410,20 @@ def test_renovate_titles_are_always_fix_deps_conventional_commits() -> None:
     assert _title_pattern().match(title)
 
 
+def test_typescript_majors_wait_for_dashboard_approval_with_a_note_on_typescript_eslint() -> None:
+    """TypeScript 7 lacks the JavaScript API that typescript-eslint and openapi-typescript call."""
+    rules = {r["description"]: r for r in renovate()["packageRules"]}
+    hold = rules["TypeScript majors wait for approval on the dependency dashboard"]
+    assert hold["matchManagers"] == ["npm"]
+    assert hold["matchPackageNames"] == ["typescript"]
+    assert hold["matchUpdateTypes"] == ["major"]
+    assert hold["dependencyDashboardApproval"] is True
+    note = rules["typescript-eslint: say when the TypeScript major can be approved"]
+    assert note["matchPackageNames"] == ["typescript-eslint"]
+    assert "dependency dashboard" in note["prBodyNotes"][0]
+    assert "make openapi-drift-check" in note["prBodyNotes"][0]
+
+
 def test_every_pnpm_lockfile_gets_dependabot_security_updates() -> None:
     """Without an entry, a security pull request for that lockfile misses the `fix(deps)` title.
     Dependabot's `npm` ecosystem reads pnpm-lock.yaml too."""
