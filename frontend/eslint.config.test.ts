@@ -82,12 +82,17 @@ describe('plugins that lag behind the installed ESLint major', () => {
     };
   const major = Number(readJson('eslint').version.split('.')[0]);
 
-  /** True when one `||` alternative of the range is `^N`, `N`, `>=N...` or `N.x` for the major. */
+  /** True when one `||` alternative of the range is `^N`, `N`, `N.x`, `>=M` with M <= N, or `*`, for the major N. */
   const supports = (range: string, n: number) =>
     range
       .split('||')
       .map((alt) => alt.trim())
-      .some((alt) => new RegExp(`^(\\^|>=)?${n}(\\.|$)`).test(alt));
+      .some((alt) => {
+        if (alt === '*') return true;
+        const atLeast = /^>=\s*(\d+)/.exec(alt);
+        if (atLeast) return Number(atLeast[1]) <= n;
+        return new RegExp(`^\\^?${n}(\\.|$)`).test(alt);
+      });
 
   const plugins = [
     { name: 'eslint-plugin-react', importName: 'reactPlugin' },
@@ -104,6 +109,9 @@ describe('plugins that lag behind the installed ESLint major', () => {
     expect(supports('^3 || ^4 || ^9.7', 9)).toBe(true);
     expect(supports('^3 || ^4 || ^9.7', 10)).toBe(false);
     expect(supports('^8.0.0 || ^9.0.0 || ^10.0.0', 10)).toBe(true);
+    expect(supports('>=9.0.0', 10)).toBe(true);
+    expect(supports('>=11', 10)).toBe(false);
+    expect(supports('*', 10)).toBe(true);
   });
 
   it('the plugins without ESLint 10 in their peer range are wrapped with fixupPluginRules', () => {
