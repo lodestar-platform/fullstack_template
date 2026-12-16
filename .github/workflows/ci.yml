@@ -39,6 +39,7 @@ jobs:
       images: ${{ steps.filter.outputs.images }}
       kind: ${{ steps.filter.outputs.kind }}
       docs: ${{ steps.filter.outputs.docs }}
+      renovate: ${{ steps.filter.outputs.renovate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +52,7 @@ jobs:
         run: |
           # Everything runs on main, on tags and on a manual run; only pull requests are filtered.
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            printf '%s\n' backend=true frontend=true pins=true images=true kind=true docs=true >> "$GITHUB_OUTPUT"
+            printf '%s\n' backend=true frontend=true pins=true images=true kind=true docs=true renovate=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git fetch --no-tags --depth=1 origin "$BASE_SHA" "$HEAD_SHA"
@@ -91,6 +92,12 @@ jobs:
           else
             echo "docs=false" >> "$GITHUB_OUTPUT"
           fi
+          # The Renovate config and the script and test that check it.
+          if grep -Eq '^(renovate\.json5|scripts/renovate-local\.sh|tests/scripts/renovate-local\.bats)$' <<<"$changed"; then
+            echo "renovate=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "renovate=false" >> "$GITHUB_OUTPUT"
+          fi
 
   backend:
     needs: changes
@@ -119,6 +126,26 @@ jobs:
     uses: ./.github/workflows/reusable-pins.yml
     with:
       base-sha: ${{ github.event.pull_request.base.sha }}
+
+  # Renovate's own validator on renovate.json5, then a read-only lookup of the Dockerfiles' dependencies (scripts/renovate-local.sh).
+  renovate:
+    name: Renovate config
+    needs: changes
+    if: needs.changes.outputs.renovate == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate renovate.json5
+        run: bash scripts/ci/retry.sh 2 30 600 bash scripts/renovate-local.sh validate
+      - name: Look up the Dockerfiles' dependencies
+        env:
+          RENOVATE_GITHUB_COM_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/retry.sh 2 30 900 bash scripts/renovate-local.sh dry-run --include 'Dockerfile.*' --strict
 
   # Always runs (no paths gate): lints and renders the chart for every values file.
   chart:
@@ -524,7 +551,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    needs: [changes, chart, backend, frontend, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site]
+    needs: [changes, chart, backend, frontend, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site, renovate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -546,7 +573,7 @@ jobs:
             | select(
                 if $k == "live" and $ev == "pull_request" then false
                 elif ($k == "image-plan" or $k == "images" or $k == "kind") then ($r != "success" and $r != "skipped")
-                elif ($k == "backend" or $k == "frontend" or $k == "pins" or $k == "docs-site") and $ev == "pull_request" then ($r != "success" and $r != "skipped")
+                elif ($k == "backend" or $k == "frontend" or $k == "pins" or $k == "docs-site" or $k == "renovate") and $ev == "pull_request" then ($r != "success" and $r != "skipped")
                 else $r != "success" end)
             | "\($k)=\($r)"' <<<"$NEEDS")"
           if [[ -n "$bad" ]]; then

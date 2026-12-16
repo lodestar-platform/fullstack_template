@@ -1020,6 +1020,26 @@ rm "${NEW_KEY_FILE}"
 
 ## Maintenance
 
+### Check what Renovate would propose
+
+`scripts/renovate-local.sh` runs the official Renovate image, pinned by digest, against your working tree. It is read-only: the repository is mounted `:ro`, Renovate runs with `platform=local` and `dryRun=lookup`, and nothing is pushed, no branch is created and no GitHub API write is made. It needs Docker.
+
+```bash
+make renovate-validate                                    # Renovate's own validator on renovate.json5
+make renovate-dry-run                                     # what Renovate would propose for the whole repository
+make renovate-dry-run INCLUDE='Dockerfile.*'              # only the files matching the globs (several, space separated)
+make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1     # exit 1 on a lookup failure or an invalid config, as CI does
+export RENOVATE_GITHUB_COM_TOKEN=<read-only token>        # optional: avoids the GitHub rate limit
+```
+
+The token is passed to the container by name and never printed, logged or written to a file. Without it the script warns once that GitHub lookups may hit the unauthenticated rate limit, so `STRICT=1` can fail on a dependency hosted on GitHub; the Dockerfiles have none today, and the CI job passes its read-only token.
+
+The summary has one row per proposed update (file, dependency, current and proposed version, type, branch) and one `LOOKUP FAILED` row per dependency Renovate could not look up. WAITS reads `release age` for an update that Renovate would hold until the release is old enough (`minimumReleaseAge`). The last line counts dependencies, updates and lookup failures, and names the log: `output/renovate/dry-run.jsonl` (ignored by Git; `--log FILE` on the script changes it).
+
+Two limits. A hold that needs a click on the Dependency Dashboard (dashboard approval) is not visible in lookup mode. And the local platform lists files with `git ls-files`, so a new file is seen only once you `git add` it.
+
+To try a newer Renovate, set `RENOVATE_IMAGE=<image reference>` for one run; the pinned default is the line in the script that Renovate itself keeps current.
+
 ### Planned Maintenance
 
 **Before maintenance**:

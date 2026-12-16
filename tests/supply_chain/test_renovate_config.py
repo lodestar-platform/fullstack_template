@@ -130,6 +130,25 @@ def test_the_image_digest_pattern_sees_the_dast_image() -> None:
     assert match.group("currentDigest").startswith("sha256:")
 
 
+def test_the_renovate_image_of_the_local_script_is_seen_by_the_image_digest_manager() -> None:
+    manager = next(
+        m
+        for m in renovate()["customManagers"]
+        if m.get("description") == "Inline image digests in values files and config.yaml"
+    )
+    rel = "scripts/renovate-local.sh"
+    assert any(re.search(p.strip("/"), rel) for p in manager["managerFilePatterns"])
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    matches = list(_compile(manager["matchStrings"][0]).finditer(text))
+    assert len(matches) == 1
+    assert matches[0].group("depName") == "ghcr.io/renovatebot/renovate"
+    assert matches[0].group("currentValue") == "45.24.1"
+    assert (
+        matches[0].group("currentDigest")
+        == "sha256:e7c8403548eb8ca00d2612014a21ef0bf661dd1742bbc0aedf7ddc7c17a1142b"
+    )
+
+
 def test_dependabot_does_security_updates_only() -> None:
     text = DEPENDABOT.read_text(encoding="utf-8")
     assert "Renovate" in text.split("version:", 1)[0], (
