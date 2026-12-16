@@ -26,12 +26,12 @@ as it is.
 
 ## Consequences
 
-- Good: a fix Debian publishes reaches a pull request the same day, and the image builds and the Grype gate check it.
+- Good: a fix reaches a pull request as soon as packages.debian.org lists it and Renovate next runs, and the image builds and the Grype gate check it.
 - Bad: the datasource scrapes HTML. A layout change or a removed package fails loudly: the strict dry run and the
   Dependency Dashboard name the package.
 - Bad: only the amd64 page is read. arm64 builds are optional; a per-architecture binNMU version would show as a
   failed arm64 build.
-- Good: the switch to the built-in `deb` datasource is a two-place edit, and a test guards it.
+- Good: the switch to the built-in `deb` datasource is a small, documented edit (remove the datasource, change the manager's `datasourceTemplate`, add one packageRule with the registry URLs, adjust three tests), and the rule stays as it is: [the runbook section](../operations-runbook.md#switching-the-debian-fixes-to-renovates-built-in-deb-datasource).
 
 ## Alternatives considered
 

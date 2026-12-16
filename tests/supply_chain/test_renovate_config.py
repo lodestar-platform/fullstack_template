@@ -671,19 +671,17 @@ def test_no_package_name_match_spells_a_mise_backend_prefix() -> None:
 
 # Debian fixes: the Dockerfiles' DEBIAN_FIXES pins are read from packages.debian.org.
 DOCKERFILES = ("Dockerfile.backend", "Dockerfile.frontend", "Dockerfile.waf")
-DEBIAN_MANAGER = "Debian package pins in the Dockerfiles' DEBIAN_FIXES (packages.debian.org)"
 CODENAMES = {"12": "bookworm", "13": "trixie", "14": "forky"}
 
 
 def _debian_manager() -> dict[str, Any]:
-    return next(m for m in renovate()["customManagers"] if m.get("description") == DEBIAN_MANAGER)
+    return next(m for m in renovate()["customManagers"] if m.get("depTypeTemplate") == "debian-fix")
 
 
 def test_every_debian_fixes_pin_is_seen_by_the_debian_manager() -> None:
     manager = _debian_manager()
     outer, inner = (_compile(s) for s in manager["matchStrings"])
     assert manager["matchStringsStrategy"] == "recursive"
-    seen = 0
     for rel in DOCKERFILES:
         assert any(re.search(p.strip("/"), rel) for p in manager["managerFilePatterns"]), rel
         text = (ROOT / rel).read_text(encoding="utf-8")
@@ -695,9 +693,18 @@ def test_every_debian_fixes_pin_is_seen_by_the_debian_manager() -> None:
             for block in outer.finditer(text)
             for m in inner.finditer(block.group(0))
         ]
-        assert found == expected, rel
-        seen += len(found)
-    assert seen > 0
+        assert found == expected, rel  # an empty list (the usual state) passes
+    # A fixed sample: an epoch and a `~` in the version.
+    sample = 'ARG DEBIAN_FIXES="libc6=2.41-12+deb13u6 foo=1:2.3-4 libssl3t64=3.5.10-1~deb13u1"'
+    assert [
+        (m.group("depName"), m.group("currentValue"))
+        for block in outer.finditer(sample)
+        for m in inner.finditer(block.group(0))
+    ] == [
+        ("libc6", "2.41-12+deb13u6"),
+        ("foo", "1:2.3-4"),
+        ("libssl3t64", "3.5.10-1~deb13u1"),
+    ]
 
 
 def test_the_debian_datasource_reads_the_suite_of_the_base_images() -> None:

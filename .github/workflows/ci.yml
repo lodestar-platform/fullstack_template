@@ -133,7 +133,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.renovate == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -144,11 +144,11 @@ jobs:
         run: |
           scripts/tools.sh install jq
       - name: Validate renovate.json5
-        run: PATH="$PWD/.tools/bin:$PATH" bash scripts/ci/retry.sh 2 30 600 bash scripts/renovate-local.sh validate
+        run: PATH="$PWD/.tools/bin:$PATH" bash scripts/ci/retry.sh 2 30 300 bash scripts/renovate-local.sh validate
       - name: Look up the Dockerfiles' dependencies
         env:
           RENOVATE_GITHUB_COM_TOKEN: ${{ github.token }}
-        run: PATH="$PWD/.tools/bin:$PATH" bash scripts/ci/retry.sh 2 30 900 bash scripts/renovate-local.sh dry-run --include 'Dockerfile.*' --strict
+        run: PATH="$PWD/.tools/bin:$PATH" bash scripts/ci/retry.sh 2 30 300 bash scripts/renovate-local.sh dry-run --include 'Dockerfile.*' --strict
 
   # Always runs (no paths gate): lints and renders the chart for every values file.
   chart:

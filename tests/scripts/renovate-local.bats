@@ -116,6 +116,12 @@ checkout() {
   grep -E 'libbaz +- +LOOKUP FAILED +- +- +-$' <<<"$output"
 }
 
+@test "an update row with an empty current value shows the digest" {
+  STUB_LOG="$FIX/empty-value-digest.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  grep -E 'libdig +sha256:1{64} +digest abcdef012345 +digest' <<<"$output"
+}
+
 @test "strict fails when nothing was looked up, and says so" {
   STUB_LOG="$FIX/no-deps.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
   [ "$status" -eq 1 ]

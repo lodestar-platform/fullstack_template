@@ -1044,10 +1044,10 @@ To try a newer Renovate, set `RENOVATE_IMAGE=<image reference>` for one run; the
 
 ### A Renovate "Debian security fixes in the images" pull request
 
-Renovate opens it as soon as Debian publishes a newer version of a pin in a Dockerfile's `DEBIAN_FIXES` ([ADR-0047](adr/0047-debian-fixes-through-packages-debian-org.md)). It carries the `security` label and moves every pin that changed, in all three Dockerfiles.
+Renovate opens it as soon as Debian publishes a newer version of a pin in a Dockerfile's `DEBIAN_FIXES` ([ADR-0047](adr/0047-debian-fixes-through-packages-debian-org.md)). It carries the `security` label and moves every pin that changed, in every Dockerfile that pins it.
 
 1. Read the changed lines: each version is the one APT installs from Debian trixie, the security suite included.
-2. Wait for the CI jobs that build and scan the images: `images` (builds each image into the local daemon, where `scripts/docker/debian-fixes.sh` fetches and lays over the pins) and the vulnerability scan. Grype on `main` is the gate for the result.
+2. Wait for the CI jobs that build the images: `images` and `kind` (the build runs `scripts/docker/debian-fixes.sh`, which fetches and lays over the pins). The pull request runs no vulnerability scan: the Release workflow's Grype gate on `main` checks the result. To scan locally first, build and run the `security-*` make targets (`make security-build`, then `make security-vuln`).
 3. Merge when they are green.
 4. If the build fails with `the base already ships <package> ...`, the distroless base caught up: delete that entry from `DEBIAN_FIXES` in the pull request instead (see [Containerization: Debian fixes](containerization.md#debian-fixes-the-base-has-not-shipped-yet)).
 
@@ -1055,12 +1055,31 @@ Renovate opens it as soon as Debian publishes a newer version of a pin in a Dock
 
 When: a Renovate release contains renovatebot/renovate#35865 (the `deb` datasource reads `Packages.xz`) and the hosted app runs it. The edit, in `renovate.json5`:
 
-1. Remove `customDatasources.debian-packages`.
-2. Set the Debian manager's `datasourceTemplate` to `deb`.
-3. Add one packageRule `{matchDepTypes: ["debian-fix"], registryUrls: [trixie, trixie-updates, trixie-security]}`, the three URLs written out in the form `https://deb.debian.org/debian?suite=trixie&components=main&binaryArch=amd64` (and `trixie-updates`, and `trixie-security` on `https://security.debian.org/debian-security`).
-4. In `tests/supply_chain/test_renovate_config.py`, replace the transform test with a registryUrls test, and the one-place guard with the same guard for `deb`.
+1. Remove `customDatasources.debian-packages` (the comment above it too).
+2. In the Debian manager, set `"datasourceTemplate": "deb"` and change its description's "(packages.debian.org)" to "(Debian archive)".
+3. Add this packageRule, after the "Debian security fixes in the images" rule:
 
-Check it: `RENOVATE_IMAGE=<the release with the fix> make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1` on a throwaway copy with a pin lowered. The `deb` datasource merges the suites (`registryStrategy` `merge`). Then give ADR-0047 a `Superseded by` line.
+```json5
+{
+  "description": "Debian archive suites for the Debian fixes",
+  "matchDepTypes": ["debian-fix"],
+  "registryUrls": [
+    "https://deb.debian.org/debian?suite=trixie&components=main&binaryArch=amd64",
+    "https://deb.debian.org/debian?suite=trixie-updates&components=main&binaryArch=amd64",
+    "https://deb.debian.org/debian-security?suite=trixie-security&components=main&binaryArch=amd64"
+  ]
+}
+```
+
+In `tests/supply_chain/test_renovate_config.py`:
+
+1. `test_the_debian_datasource_reads_the_suite_of_the_base_images`: read the codename from the `suite=` of those registryUrls (every URL's suite starts with the base images' codename), not from `customDatasources`.
+2. Remove `test_the_debian_transform_keeps_the_whole_version` (no transform any more).
+3. `test_the_debian_datasource_is_named_in_one_place_only`: exactly one customManager has `datasourceTemplate` `deb`, and exactly one packageRule has `registryUrls` for `debian-fix` (a plain string count cannot work: `deb` is also the `versioningTemplate`).
+
+Also update the troubleshooting entry "Renovate shows "Failed to look up custom.debian-packages"" and the "Kept current by Renovate" bullet in [Containerization](containerization.md#debian-fixes-the-base-has-not-shipped-yet), and give [ADR-0047](adr/0047-debian-fixes-through-packages-debian-org.md) a `Superseded by` line.
+
+Check it: `RENOVATE_IMAGE=<release with renovatebot/renovate#35865> make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1`, on a throwaway copy with one pin lowered and committed. It must propose the current version. The `deb` datasource merges the suites (`registryStrategy` `merge`).
 
 ### Planned Maintenance
 
