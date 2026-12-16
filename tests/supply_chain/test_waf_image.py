@@ -100,6 +100,8 @@ def test_renovate_tracks_the_coraza_version() -> None:
     config = json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE))
     hits = []
     for manager in config["customManagers"]:
+        if manager.get("depTypeTemplate") == "debian-fix":
+            continue  # the Debian pins are tested in tests/supply_chain/test_renovate_config.py
         if not any(
             re.search(p.strip("/"), "Dockerfile.waf") for p in manager["managerFilePatterns"]
         ):
