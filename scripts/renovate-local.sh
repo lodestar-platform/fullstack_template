@@ -133,6 +133,7 @@ else
 fi
 DOCKER_ARGS+=(-e RENOVATE_PLATFORM=local -e RENOVATE_DRY_RUN=lookup -e RENOVATE_ONBOARDING=false -e LOG_FORMAT=json -e LOG_LEVEL=debug)
 if [[ ${#INCLUDES[@]} -gt 0 ]]; then
+  # shellcheck disable=SC2016  # $ARGS is jq's, not the shell's
   DOCKER_ARGS+=(-e "RENOVATE_INCLUDE_PATHS=$("$JQ" -cn '$ARGS.positional' --args "${INCLUDES[@]}")")
 fi
 
@@ -143,6 +144,7 @@ docker "${DOCKER_ARGS[@]}" "$RENOVATE_IMAGE" renovate > "$LOG_FILE" || rc=$?
 
 # Every dependency of every "packageFiles with updates" line, with its file; the log is read line by line so
 # a stray non-JSON line (docker noise) is skipped.
+# shellcheck disable=SC2016  # jq programs: the $variables are jq's
 DEPS='[inputs | fromjson? | select(type == "object")] as $lines
   | [$lines[] | select(.msg == "packageFiles with updates") | (.config // {}) | to_entries[].value[]
      | .packageFile as $f | .deps[] | . + {file: $f}] as $deps

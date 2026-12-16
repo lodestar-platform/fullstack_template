@@ -140,6 +140,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the pinned jq
+        run: |
+          scripts/tools.sh install jq
+          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       - name: Validate renovate.json5
         run: bash scripts/ci/retry.sh 2 30 600 bash scripts/renovate-local.sh validate
       - name: Look up the Dockerfiles' dependencies

@@ -339,12 +339,13 @@ def test_main_tags_and_dispatch_force_every_output(tmp_path: Path, event: str) -
         "images": "true",
         "kind": "true",
         "docs": "true",
+        "renovate": "true",
     }
 
 
 def test_filter_outputs_match_the_declared_outputs() -> None:
     declared = set(workflow("ci.yml")["jobs"]["changes"]["outputs"])
-    assert declared == {"backend", "frontend", "pins", "images", "kind", "docs"}
+    assert declared == {"backend", "frontend", "pins", "images", "kind", "docs", "renovate"}
 
 
 def test_integration_job_uploads_its_report_only_on_failure() -> None:

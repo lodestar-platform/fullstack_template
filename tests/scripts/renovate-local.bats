@@ -90,22 +90,19 @@ checkout() {
 }
 
 @test "strict fails on a lookup failure and names it" {
-  export STUB_LOG="$FIX/lookup-failure.jsonl"
-  run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
+  STUB_LOG="$FIX/lookup-failure.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
   [ "$status" -eq 1 ]
   [[ "$output" == *libfoo* ]]
   [[ "$output" == *"LOOKUP FAILED"* ]]
 }
 
 @test "strict fails on an invalid config" {
-  export STUB_LOG="$FIX/invalid-config.jsonl"
-  run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
+  STUB_LOG="$FIX/invalid-config.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
   [ "$status" -eq 1 ]
 }
 
 @test "without strict a lookup failure still exits 0" {
-  export STUB_LOG="$FIX/lookup-failure.jsonl"
-  run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  STUB_LOG="$FIX/lookup-failure.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
   [ "$status" -eq 0 ]
   [[ "$output" == *"LOOKUP FAILED"* ]]
 }
