@@ -181,8 +181,10 @@ fi
 printf '%s dependencies, %s updates (%s waiting for the release age), %s lookup failures; log: %s\n' \
   "$N_DEPS" "$N_UPD" "$N_WAIT" "$N_FAIL" "$LOG_FILE"
 
+DEPS_WORD="$N_TOKEN dependencies were"
+(( N_TOKEN != 1 )) || DEPS_WORD="1 dependency was"
 if (( N_TOKEN > 0 )); then
-  log_warn "$N_TOKEN dependencies were not looked up: Renovate needs a GitHub token for GitHub tags and releases, so the results are incomplete; export RENOVATE_GITHUB_COM_TOKEN and run again (wiki/operations-runbook.md, \"Check what Renovate would propose\")"
+  log_warn "$DEPS_WORD not looked up: Renovate needs a GitHub token for GitHub tags and releases, so the results are incomplete; export RENOVATE_GITHUB_COM_TOKEN and run again (wiki/operations-runbook.md, \"Check what Renovate would propose\")"
 fi
 if (( N_RATE > 0 )); then
   log_warn "GitHub refused requests as rate-limited (without a token, GitHub's GraphQL API allows none), so the results are incomplete; export RENOVATE_GITHUB_COM_TOKEN, or with a token wait for the hourly reset, and run again"
@@ -202,7 +204,7 @@ if [[ "$STRICT" == "true" ]]; then
     exit 1
   fi
   if (( N_TOKEN > 0 )); then
-    log_err "strict: $N_TOKEN dependencies were not looked up without a GitHub token; set RENOVATE_GITHUB_COM_TOKEN"
+    log_err "strict: $DEPS_WORD not looked up without a GitHub token; set RENOVATE_GITHUB_COM_TOKEN"
     exit 1
   fi
   if (( N_RATE > 0 )); then

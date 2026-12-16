@@ -223,10 +223,18 @@ checkout() {
   STUB_LOG="$FIX/token-required.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
   [ "$status" -eq 0 ]
   [[ "$output" == *"2 dependencies were not looked up"* ]]
+  [[ "$output" == *"export RENOVATE_GITHUB_COM_TOKEN and run again"* ]]
 }
 
 @test "strict fails when dependencies need a GitHub token" {
   STUB_LOG="$FIX/token-required.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
   [ "$status" -eq 1 ]
   [[ "$output" == *"strict: 2 dependencies were not looked up without a GitHub token; set RENOVATE_GITHUB_COM_TOKEN"* ]]
+}
+
+@test "one skipped dependency reads in the singular" {
+  STUB_LOG="$FIX/token-required-one.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1 dependency was not looked up"* ]]
+  [[ "$output" != *"1 dependencies"* ]]
 }
