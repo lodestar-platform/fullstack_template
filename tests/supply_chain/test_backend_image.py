@@ -130,7 +130,7 @@ def _stage_text(name: str) -> str:
 def test_the_runtime_base_is_declared_once_as_distroless_python_by_digest() -> None:
     froms = {n: i for i, n in _froms()}
     assert re.fullmatch(
-        r"gcr\.io/distroless/python3-debian13@sha256:[0-9a-f]{64}", froms["runtime-base"]
+        r"gcr\.io/distroless/python3-debian13:latest@sha256:[0-9a-f]{64}", froms["runtime-base"]
     )
     assert DOCKERFILE.count("distroless/python3-debian13") == 1
     assert froms["runtime"] == "runtime-base"
@@ -142,7 +142,7 @@ def test_the_builder_is_debian_13_and_the_runtime_names_the_same_major() -> None
     froms = {n: i for i, n in _froms()}
     builder = re.fullmatch(r"debian:(\d+)-slim@sha256:[0-9a-f]{64}", froms["py-builder"])
     assert builder, "the builder must be debian:<major>-slim pinned by digest"
-    runtime = re.search(r"python3-debian(\d+)@", froms["runtime-base"])
+    runtime = re.search(r"python3-debian(\d+):latest@", froms["runtime-base"])
     assert runtime
     assert builder.group(1) == runtime.group(1) == "13"
 
