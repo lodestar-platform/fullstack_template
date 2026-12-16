@@ -11,6 +11,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- **`make renovate-validate` and `make renovate-dry-run`.** They run Renovate's own validator, and a read-only, lookup-only Renovate run against the working tree, in the official Renovate image pinned by digest, and print what Renovate would propose. CI runs both, for the Dockerfiles, whenever `renovate.json5` changes.
 - `HOST_IP` on the backend and the frontend Pods, from the downward API (`fieldRef: status.hostIP`), so an app can reach a node-local agent such as an OpenTelemetry collector on the node (`observability.tracing.endpoint: http://$(HOST_IP):4318`). Nothing changes until an app or an endpoint uses it. See `wiki/environment-variables.md`.
 - `migration.jobName` (`revision`, the default, or `checksum`) and `migration.ttlSecondsAfterFinished` (default `86400`, `null` omits it) for GitOps tools. Argo CD renders with `helm template`, where `.Release.Revision` is always 1, so every release named its migration Job `…-migrate-r1` and an upgrade collided with the previous Job's immutable spec. `checksum` names it `<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>`, so a release that changes anything the Job runs gets a new Job. The TTL would delete the finished Job and self-heal would recreate it daily, so a GitOps deploy sets `jobName: checksum` with `ttlSecondsAfterFinished: null`. The defaults and the default name are unchanged; MigrationJobFailed matches both forms. See `wiki/database.md`.
 

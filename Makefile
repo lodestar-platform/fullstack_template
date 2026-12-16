@@ -3,7 +3,7 @@
     export-requirements check-requirements-sync \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
     openapi-gen openapi-drift-check env-docs env-docs-check \
-    shellcheck docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
+    shellcheck renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
     check-all check-all-dry precommit chart-unittest kubeconform rules-test crd-schemas crd-schemas-check \
     test test-unit test-integration test-e2e test-contract test-live test-file test-file-function test-fast \
     test-coverage test-coverage-xml test-cov-html test-coverage-rep test-coverage-file \
@@ -77,6 +77,8 @@ help::
 	@echo "  ruff-lint                Run Ruff linter"
 	@echo "  mypy-check               Run MyPy static type checker"
 	@echo "  shellcheck               Lint all tracked shell scripts (*.sh + *.bats) with ShellCheck"
+	@echo "  renovate-validate        Validate renovate.json5 with Renovate's own validator (pinned container)"
+	@echo "  renovate-dry-run         Show what Renovate would propose, read-only (INCLUDE='glob …', STRICT=1)"
 	@echo "  docs-links               Check every file link and #anchor in the docs, offline (pinned lychee, lychee.toml)"
 	@echo "  docs-shell-lint          Check the setup guides paste safely into zsh and bash (no comments, no echo, braced vars)"
 	@echo "  image-checks             Build the images (throwaway tags) and run the CI structure checks (IDS=...)"
@@ -298,6 +300,13 @@ shellcheck:
 	  echo "shellchecking $${#SH[@]} *.sh and $${#BATS[@]} *.bats (default level; .bats parsed as bash)"; \
 	  if (( $${#SH[@]} > 0 ));   then $(SHELLCHECK) "$${SH[@]}";   fi; \
 	  if (( $${#BATS[@]} > 0 )); then $(SHELLCHECK) -s bash "$${BATS[@]}"; fi'
+
+# Renovate's own validator and a read-only, lookup-only Renovate run, in the pinned container (scripts/renovate-local.sh).
+renovate-validate:
+	@bash scripts/renovate-local.sh validate
+
+renovate-dry-run:
+	@bash scripts/renovate-local.sh dry-run $(foreach g,$(INCLUDE),--include '$(g)') $(if $(STRICT),--strict)
 
 # Every file link and in-repo #anchor in the tracked Markdown, offline (the repo job in ci.yml runs this target).
 docs-links:

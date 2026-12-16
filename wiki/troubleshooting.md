@@ -13,6 +13,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 - [Database Issues](#database-issues)
 - [CI/CD Issues](#cicd-issues)
 - [Local security tools](#local-security-tools)
+- [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [General Tips](#general-tips)
 
 ---
@@ -456,6 +457,42 @@ kubectl --context=<context> get namespaces
 **Cause**: an older template installed into `/usr/local/bin`, or `TOOLS_DEST` points at a directory you cannot write to.
 
 **Solution**: `unset TOOLS_DEST` and run `make security-tools`, no sudo. It installs into the repo's `.tools/bin`. Copies an older run left in `/usr/local/bin` are harmless, because `.tools/bin` comes first on PATH; remove them only if you want them gone.
+
+---
+
+## Dependency updates (Renovate)
+
+### `make renovate-dry-run`: docker is needed
+
+**Symptom**: `docker is needed to run Renovate`, or `docker could not run the Renovate image (pull or daemon error)`.
+
+**Cause**: Docker is not installed or its daemon is not running (exit 3), or the image could not be pulled (offline, or `ghcr.io` unreachable).
+
+**Solution**: install Docker or start its daemon (`docker info` must work), check that `ghcr.io` is reachable, and run the target again.
+
+### `make renovate-dry-run`: GitHub lookups fail without a token
+
+**Symptom**: `LOOKUP FAILED` rows for a dependency hosted on GitHub, or a rate-limit message in the log, mostly with `STRICT=1`.
+
+**Cause**: without `RENOVATE_GITHUB_COM_TOKEN`, GitHub lookups are unauthenticated and share a small rate limit.
+
+**Solution**: `export RENOVATE_GITHUB_COM_TOKEN=<read-only token>` and run again; the script passes it by name and never prints it. See [Check what Renovate would propose](./operations-runbook.md#check-what-renovate-would-propose).
+
+### `make renovate-dry-run`: strict: no dependency was looked up
+
+**Symptom**: `strict: no dependency was looked up (check --include)`, and `0 dependencies` in the summary.
+
+**Cause**: no file matched the `INCLUDE` globs, or none holds a dependency Renovate manages. The local platform lists only files known to Git, so a new file counts once you `git add` it.
+
+**Solution**: check the globs (`INCLUDE='Dockerfile.*'`, no leading `./`), `git add` new files, and run again.
+
+### Renovate config job fails
+
+**Symptom**: the `Renovate config` job in CI is red.
+
+**Cause**: `renovate.json5` is invalid (the first step), or a lookup failed or the log holds an error (the second step, `--strict`).
+
+**Solution**: run `make renovate-validate` and `make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1` locally. The summary names the dependency behind each `LOOKUP FAILED` row; the log is `output/renovate/dry-run.jsonl`. A failure that clears on a re-run was a registry outage; the job already retries once.
 
 ---
 

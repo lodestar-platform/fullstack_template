@@ -55,6 +55,8 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `make check-all-dry` | the same, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |
 | `make precommit` | every git hook on all files, with the pinned prek | [Code quality](./code-quality.md) |
 | `make shellcheck` | ShellCheck on every tracked `*.sh` and `*.bats` | [Code quality](./code-quality.md) |
+| `make renovate-validate` | Renovate's own validator on `renovate.json5`, in the pinned container | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
+| `make renovate-dry-run` | what Renovate would propose, read-only and lookup-only (`INCLUDE='glob …'`, `STRICT=1`) | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make docs-links` | every file link and anchor in the Markdown, offline | [Developer guide](./developer-guide.md#code-quality) |
 | `make docs-shell-lint` | the setup guides' shell blocks paste safely into zsh and bash | [Developer guide](./developer-guide.md#code-quality) |
 | `make image-checks IDS="backend frontend"` | build the images with throwaway tags and run CI's structure checks (`IDS` limits it) | [Containerization](./containerization.md) |

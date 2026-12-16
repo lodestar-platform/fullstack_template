@@ -130,6 +130,27 @@ def test_the_image_digest_pattern_sees_the_dast_image() -> None:
     assert match.group("currentDigest").startswith("sha256:")
 
 
+def test_the_renovate_image_of_the_local_script_is_seen_by_the_image_digest_manager() -> None:
+    manager = next(
+        m
+        for m in renovate()["customManagers"]
+        if m.get("description") == "Inline image digests in values files and config.yaml"
+    )
+    rel = "scripts/renovate-local.sh"
+    assert any(re.search(p.strip("/"), rel) for p in manager["managerFilePatterns"])
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    matches = list(_compile(manager["matchStrings"][0]).finditer(text))
+    assert len(matches) == 1
+    match = matches[0]
+    assert match.group("depName") == "ghcr.io/renovatebot/renovate"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", match.group("currentValue"))
+    assert re.fullmatch(r"sha256:[a-f0-9]{64}", match.group("currentDigest"))
+    # The pin is the script's one RENOVATE_IMAGE_DEFAULT line, which Renovate rewrites on a bump.
+    line = re.search(r'^RENOVATE_IMAGE_DEFAULT="(.*)"$', text, re.MULTILINE)
+    assert line
+    assert line.group(1) == match.group(0)
+
+
 def test_dependabot_does_security_updates_only() -> None:
     text = DEPENDABOT.read_text(encoding="utf-8")
     assert "Renovate" in text.split("version:", 1)[0], (
