@@ -59,6 +59,7 @@ golden() {
 @test "golden: smoke-test.sh --format json (the report file)" {
   stub curl 'printf "{}\n200"'
   run bash "$ROOT/scripts/smoke-test.sh" --base-url http://127.0.0.1:9 --format json --out "$BATS_TEST_TMPDIR/r.json"
+  [ "$status" -eq 1 ] # today: the two stubbed checks that expect 201 fail
   [ -f "$BATS_TEST_TMPDIR/r.json" ]
   output="$(cat "$BATS_TEST_TMPDIR/r.json")"
   golden smoke-test-json.txt
@@ -67,6 +68,7 @@ golden() {
 @test "golden: smoke-test.sh --format junit (the report file)" {
   stub curl 'printf "{}\n200"'
   run bash "$ROOT/scripts/smoke-test.sh" --base-url http://127.0.0.1:9 --format junit --out "$BATS_TEST_TMPDIR/r.xml"
+  [ "$status" -eq 1 ] # today: the two stubbed checks that expect 201 fail
   [ -f "$BATS_TEST_TMPDIR/r.xml" ]
   output="$(cat "$BATS_TEST_TMPDIR/r.xml")"
   golden smoke-test-junit.txt
@@ -86,7 +88,7 @@ golden() {
 # k8s-bootstrap.sh prints what helm renders; here helm is a recorder, so the golden is the argument list
 # the script builds, in order, with the checkout path replaced.
 bootstrap_golden() {
-  command -v yq >/dev/null || skip "the pinned yq is not on PATH"
+  command -v yq >/dev/null || { echo "yq not found: run make tools (scripts/tools.sh install yq)" >&2; return 1; }
   stub helm 'echo "== helm $*"'
   run --separate-stderr bash "$ROOT/scripts/k8s-bootstrap.sh" "$@"
   [ "$status" -eq 0 ]

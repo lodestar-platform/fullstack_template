@@ -53,7 +53,8 @@ esac'
 }
 
 @test "without kubectl on PATH it stops with the missing-command message" {
-  run env PATH="/usr/bin:/bin" bash "$SCRIPT" --dry-run
+  stubs_path_without kubectl
+  run bash "$SCRIPT" --dry-run
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
@@ -137,7 +138,9 @@ esac'
 }
 
 @test "live: a tunnel that never opens is a warning after the probe, not an error" {
-  # 127.0.0.1:1 accepts nothing; the probe gives up after 20 tries of 0.25 s.
+  # Loopback port 1 is acceptable: nothing listens there, so the probe's connect is refused at once. The probe's
+  # 20 tries of "sleep 0.25" run against the stub sleep, so the case takes no real time.
+  stub_nosleep
   run bash "$SCRIPT" -n ns1 --only backend --port backend=1
   [ "$status" -eq 0 ]
   [[ "$output" == *"⚠  [backend] tunnel on 127.0.0.1:1 not accepting connections yet"* ]]

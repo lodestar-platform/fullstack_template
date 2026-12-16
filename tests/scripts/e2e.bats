@@ -78,7 +78,8 @@ esac'
 }
 
 @test "a missing tool stops with the missing-command message" {
-  run env PATH="/usr/bin:/bin" bash "$SCRIPT" render --env dev
+  stubs_path_without kubectl helm yq
+  run bash "$SCRIPT" render --env dev
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ missing required command(s): kubectl helm yq"* ]]
 }
@@ -217,9 +218,10 @@ esac'
 @test "bug: the availability query cannot see a Deployment with zero available replicas (fixed in T2e1)" {
   # kubectl's jsonpath compares a missing availableReplicas with nothing, so a Deployment with none
   # available is not listed and the check passes. The stub answers empty, as the real query does then.
+  # The query text is the main assertion: it changes when T2e1 changes the check.
   run bash "$SCRIPT" verify --env dev
-  [ "$status" -eq 0 ]
   stub_called '?(@.status.availableReplicas < @.spec.replicas)'
+  [ "$status" -eq 0 ]
   [[ "$output" == *"deployments available"*"PASS"*"all deployments have their replicas Available"* ]]
 }
 

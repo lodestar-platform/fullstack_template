@@ -117,7 +117,8 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   run lib 'require_kube'
   [ "$status" -eq 1 ]
   [[ "$output" == "❌ no reachable Kubernetes cluster (kubectl cluster-info failed). Are credentials/context set?" ]]
-  run env PATH="/usr/bin:/bin" bash -c 'source "$1"; require_kube' _ "$LIB"
+  stubs_path_without kubectl
+  run bash -c 'source "$1"; require_kube' _ "$LIB"
   [ "$output" = "❌ missing required command(s): kubectl" ]
 }
 

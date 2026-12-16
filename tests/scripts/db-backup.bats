@@ -47,7 +47,8 @@ esac'
 }
 
 @test "without kubectl on PATH it stops with the missing-command message" {
-  run env PATH="/usr/bin:/bin" bash "$SCRIPT" --env dev --dry-run
+  stubs_path_without kubectl
+  run bash "$SCRIPT" --env dev --dry-run
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
@@ -118,17 +119,12 @@ esac'
   stub_called "ls -1t /data/*.sql.gz /data/*.dump"
 }
 
-@test "--no-cleanup keeps the Job and the fetch pod" {
+@test "bug: --no-cleanup keeps the Job and the fetch pod but exits 1 after a successful backup (fixed in T2e4)" {
   run bash "$SCRIPT" -n fx-db --dest "$DEST" --no-cleanup
+  [ "$status" -eq 1 ]
   [ -f "$DEST/db-1.sql.gz" ]
   [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
-}
-
-@test "bug: --no-cleanup exits 1 after a successful backup (fixed in T2e4)" {
-  run bash "$SCRIPT" -n fx-db --dest "$DEST" --no-cleanup
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
 }
 
 @test "a Job that does not complete exits 1, keeps the evidence and deletes nothing" {

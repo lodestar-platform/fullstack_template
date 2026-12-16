@@ -102,7 +102,8 @@ esac'
 }
 
 @test "without kubectl on PATH it stops with the missing-command message" {
-  run env PATH="/usr/bin:/bin" bash "$SCRIPT" -n ns1 --dry-run
+  stubs_path_without kubectl
+  run bash "$SCRIPT" -n ns1 --dry-run
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
