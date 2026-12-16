@@ -468,6 +468,25 @@
       ]
     },
     {
+      // TypeScript 7 is the native compiler and ships without the JavaScript compiler API that typescript-eslint
+      // and openapi-typescript (it writes frontend/lib/api/types.gen.d.ts) call, so its major pull request could
+      // not go green. A TypeScript major waits on the dependency dashboard: approve it there once typescript-eslint's
+      // peer range includes it.
+      "description": "TypeScript majors wait for approval on the dependency dashboard",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "typescript-eslint: say when the TypeScript major can be approved",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript-eslint"],
+      "prBodyNotes": [
+        "If this release adds the next TypeScript major to its `typescript` peer range, approve that major on the dependency dashboard. Its pull request must also pass `make openapi-drift-check`: openapi-typescript generates `frontend/lib/api/types.gen.d.ts` through TypeScript's JavaScript API."
+      ]
+    },
+    {
       // Last, so it overrides the per-dependency-type types that config:recommended's presets set.
       "description": "Every update's pull request title is fix(deps)",
       "matchPackageNames": ["*"],

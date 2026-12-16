@@ -82,7 +82,7 @@ describe('plugins that lag behind the installed ESLint major', () => {
     };
   const major = Number(readJson('eslint').version.split('.')[0]);
 
-  /** True when one `||` alternative of the range is `^N`, `N`, `N.x`, `>=M` with M <= N, or `*`, for the major N. */
+  /** True when one `||` alternative of the range is `^N`, `N`, `N.x`, `>=M` (with any `<X…` upper bound) admitting the major N, or `*`. */
   const supports = (range: string, n: number) =>
     range
       .split('||')
@@ -90,7 +90,15 @@ describe('plugins that lag behind the installed ESLint major', () => {
       .some((alt) => {
         if (alt === '*') return true;
         const atLeast = /^>=\s*(\d+)/.exec(alt);
-        if (atLeast) return Number(atLeast[1]) <= n;
+        if (atLeast) {
+          // An upper bound `<X.Y.Z` admits major X only when Y or Z is above 0 (`<6.1.0` admits 6.0.x, `<10` admits no 10).
+          const below = /<\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(alt);
+          const underCap =
+            !below ||
+            n < Number(below[1]) ||
+            (n === Number(below[1]) && Number(below[2] ?? 0) + Number(below[3] ?? 0) > 0);
+          return Number(atLeast[1]) <= n && underCap;
+        }
         return new RegExp(`^\\^?${n}(\\.|$)`).test(alt);
       });
 
@@ -112,6 +120,9 @@ describe('plugins that lag behind the installed ESLint major', () => {
     expect(supports('>=9.0.0', 10)).toBe(true);
     expect(supports('>=11', 10)).toBe(false);
     expect(supports('*', 10)).toBe(true);
+    expect(supports('>=4.8.4 <6.1.0', 6)).toBe(true);
+    expect(supports('>=4.8.4 <6.1.0', 7)).toBe(false);
+    expect(supports('>=8 <10', 10)).toBe(false);
   });
 
   it('the plugins without ESLint 10 in their peer range are wrapped with fixupPluginRules', () => {
