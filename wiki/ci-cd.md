@@ -134,6 +134,7 @@ flowchart LR
 - The repository variable `BUILD_ARM64` turns arm64 on (`true`). Unset, as in a fresh fork, only `linux/amd64` builds and the `plan` summary says arm64 was skipped and why; the flow is the same code path with one platform, and the index then holds one manifest.
 - Pull requests build and check `linux/amd64` only, whatever the variable says (the `images` job). arm64 is checked natively on the release path, on `main` and `v*` tags.
 - The per-platform artifacts are `platform-<id>.<platform>` (digests), `sbom-<id>.<platform>` and `grype-<id>.<platform>`; the SARIF category is `grype-<id>-<platform>`. The release assets carry one SBOM per image and platform, and the OpenVEX document merges the platforms' findings per image, pinned by the index digest.
+- Where the gate's findings show: the blocking table is in the job log of the `Findings summary` step, the step after "Scan the SBOM (blocking gate)", and on the run's Summary page (`scripts/ci/grype-findings.sh`, read against the thresholds in `infra/security/grype.yaml`). The full reports are in the `grype-<id>.<slug>` artifact, `vuln-by-package.txt` first: `gh run download <run-id> --name grype-<id>.<slug>`.
 - The weekly re-scan reads the index digest, lists the platforms of the index and runs Grype on each (`scripts/ci/rescan-scan.sh`), merging the matches into one findings file per image, so a finding that exists only on arm64 opens an issue too. See [Containerization](./containerization.md) and [Releasing](./releasing.md).
 
 ## Deploy chain

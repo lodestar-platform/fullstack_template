@@ -304,16 +304,8 @@ jobs:
       - name: Findings summary
         if: always()
         run: |
-          report="${SEC_OUTPUT_DIR}/grype/${IMAGE_ID}.image.vuln.grype.json"
-          {
-            echo "### Grype: ${IMAGE_ID} (${SLUG})"
-            if [[ -f "${report}" ]]; then
-              jq -r '[.matches[].vulnerability.severity] | group_by(.) | map("- \(.[0]): \(length)") | .[]' "${report}"
-              echo "- total: $(jq '.matches | length' "${report}")"
-            else
-              echo "- no report produced"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          bash scripts/ci/grype-findings.sh "${SEC_OUTPUT_DIR}/grype/${IMAGE_ID}.image.vuln.grype.json" infra/security/grype.yaml "${IMAGE_ID} (${SLUG})" | tee -a "$GITHUB_STEP_SUMMARY"
       # Code scanning may be unavailable (private or fork without it): the upload must not turn the run red.
       - name: Upload SARIF to code scanning
         id: sarif
