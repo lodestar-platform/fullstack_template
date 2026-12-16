@@ -1042,6 +1042,26 @@ Two limits. A hold that needs a click on the Dependency Dashboard (dashboard app
 
 To try a newer Renovate, set `RENOVATE_IMAGE=<image reference>` for one run; the pinned default is the line in the script that Renovate itself keeps current.
 
+### A Renovate "Debian security fixes in the images" pull request
+
+Renovate opens it as soon as Debian publishes a newer version of a pin in a Dockerfile's `DEBIAN_FIXES` ([ADR-0047](adr/0047-debian-fixes-through-packages-debian-org.md)). It carries the `security` label and moves every pin that changed, in all three Dockerfiles.
+
+1. Read the changed lines: each version is the one APT installs from Debian trixie, the security suite included.
+2. Wait for the CI jobs that build and scan the images: `images` (builds each image into the local daemon, where `scripts/docker/debian-fixes.sh` fetches and lays over the pins) and the vulnerability scan. Grype on `main` is the gate for the result.
+3. Merge when they are green.
+4. If the build fails with `the base already ships <package> ...`, the distroless base caught up: delete that entry from `DEBIAN_FIXES` in the pull request instead (see [Containerization: Debian fixes](containerization.md#debian-fixes-the-base-has-not-shipped-yet)).
+
+### Switching the Debian fixes to Renovate's built-in deb datasource
+
+When: a Renovate release contains renovatebot/renovate#35865 (the `deb` datasource reads `Packages.xz`) and the hosted app runs it. The edit, in `renovate.json5`:
+
+1. Remove `customDatasources.debian-packages`.
+2. Set the Debian manager's `datasourceTemplate` to `deb`.
+3. Add one packageRule `{matchDepTypes: ["debian-fix"], registryUrls: [trixie, trixie-updates, trixie-security]}`, the three URLs written out in the form `https://deb.debian.org/debian?suite=trixie&components=main&binaryArch=amd64` (and `trixie-updates`, and `trixie-security` on `https://security.debian.org/debian-security`).
+4. In `tests/supply_chain/test_renovate_config.py`, replace the transform test with a registryUrls test, and the one-place guard with the same guard for `deb`.
+
+Check it: `RENOVATE_IMAGE=<the release with the fix> make renovate-dry-run INCLUDE='Dockerfile.*' STRICT=1` on a throwaway copy with a pin lowered. The `deb` datasource merges the suites (`registryStrategy` `merge`). Then give ADR-0047 a `Superseded by` line.
+
 ### Planned Maintenance
 
 **Before maintenance**:

@@ -36,6 +36,8 @@ FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c5
 # glibc: CVE-2026-19499, CVE-2026-5435, CVE-2026-136270 and CVE-2026-84243 (High), fixed in 2.41-12+deb13u6.
 # OpenSSL: CVE-2026-107493, CVE-2026-107494, CVE-2026-107496, CVE-2026-121482, CVE-2026-124709, CVE-2026-84786,
 # CVE-2026-88823, CVE-2026-95691 and CVE-2026-95692 (High) in libssl3t64, fixed in 3.5.10-1~deb13u1.
+# Renovate proposes newer versions of these pins (renovate.json5, "Debian package pins..."): one
+# package=version per entry, the version exactly as Debian publishes it.
 ARG DEBIAN_FIXES="libc6=2.41-12+deb13u6 libssl3t64=3.5.10-1~deb13u1"
 COPY --from=runtime-base / /base-root/
 COPY scripts/docker/debian-fixes.sh /usr/local/bin/debian-fixes

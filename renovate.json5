@@ -36,7 +36,29 @@
   // here so it cannot be dropped silently; tests/supply_chain/test_devcontainer.py checks it.
   "devcontainer": { "enabled": true },
 
+  // Renovate's `deb` datasource reads only Packages.gz, while Debian's security suites publish only Packages.xz
+  // (renovatebot/renovate#44330), so it cannot see a security fix. packages.debian.org shows APT's candidate version,
+  // security updates included. Replace this with the `deb` datasource and the trixie and trixie-security registry URLs
+  // once renovatebot/renovate#35865 reaches the hosted app (wiki/operations-runbook.md has the exact edit).
+  "customDatasources": {
+    "debian-packages": {
+      "defaultRegistryUrlTemplate": "https://packages.debian.org/trixie/amd64/{{packageName}}",
+      "format": "plain",
+      "transformTemplates": ["{\"releases\": [releases[$contains(version, /^<h1>Package: /)].{\"version\": $replace($replace(version, /^<h1>Package: [^ ]+ \\(/, \"\"), /\\).*$/, \"\")}]}"]
+    }
+  },
+
   "customManagers": [
+    {
+      "description": "Debian package pins in the Dockerfiles' DEBIAN_FIXES (packages.debian.org)",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile\\.[a-z]+$/"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": ["ARG DEBIAN_FIXES=\"[^\"]*\"", "(?<depName>[a-z0-9][a-z0-9+.-]*)=(?<currentValue>[0-9][^\\s\"]*)"],
+      "datasourceTemplate": "custom.debian-packages",
+      "versioningTemplate": "deb",
+      "depTypeTemplate": "debian-fix"
+    },
     {
       // The tools that Renovate's mise manager cannot read in mise.toml: Helm's aqua recipe is an `http` package, and
       // helm3 and helm4 are aliases of one backend (each has its own version, so its own line). Renovate replaces the
@@ -264,6 +286,16 @@
       "matchUpdateTypes": ["major"],
       "groupName": null,
       "addLabels": ["major"]
+    },
+    {
+      // The page has no release date, and these are security fixes: no wait (minimumReleaseAge null).
+      "description": "Debian security fixes in the images: at once, as one pull request",
+      "matchDepTypes": ["debian-fix"],
+      "groupName": "Debian security fixes in the images",
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null,
+      "addLabels": ["security"],
+      "prBodyNotes": ["Each version is the one APT installs from Debian trixie, the security suite included. The image builds and the Grype gate on main check the result. When the distroless base ships the same or a newer version, drop the pin instead."]
     },
     {
       // Lock file maintenance has no release timestamp, and minimumReleaseAge defaults to

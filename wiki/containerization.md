@@ -271,6 +271,12 @@ only the fixed version, while a scanner that reports layer by layer may still li
   several packages a base ships (glibc builds `libc6` and `libc-bin`): every package the report names needs
   its own entry. Build the image and scan it to see the finding clear (`make help` lists the local
   `security-*` targets).
+- **Kept current by Renovate.** Every `package=version` in `DEBIAN_FIXES` is a Renovate dependency, read from
+  packages.debian.org (APT's candidate version for trixie, the security suite included). When Debian publishes
+  a newer version, Renovate opens one `security` pull request at once, with no release-age wait
+  ([ADR-0047](adr/0047-debian-fixes-through-packages-debian-org.md)). The image builds and the Grype gate check it;
+  see [the runbook](operations-runbook.md#a-renovate-debian-security-fixes-in-the-images-pull-request). A pin is
+  dropped, never bumped, when the distroless base ships the same or a newer version.
 - **Removing a fix.** The build refuses an entry the base already has, at that version or newer (`the base
   already ships libc6 2.41-12+deb13u5 (not older than 2.41-12+deb13u5): remove 'libc6=2.41-12+deb13u5' from
   DEBIAN_FIXES`). When Renovate moves a base digest past a fix, the image build of its pull request fails
