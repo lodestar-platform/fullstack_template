@@ -21,7 +21,9 @@ ARG PNPM_SHA256_ARM64=22b23da8b00d12c2fdfc41b5533b65b467c7b178d93fdfe9128c491585
 # glibc. The Next.js standalone bundle ships its own prod node_modules; the runtime
 # needs only the bundled `node` to exec server.js. The Debian fixes stage reads its
 # dpkg records, and the final stage starts from it, so the digest below is the only copy.
-# The `latest` tag beside the digest is what Renovate looks up to propose a newer digest (with a digest alone it has nothing to compare); it is the variant this digest is from, and USER below sets the runtime user.
+# The `latest` tag beside the digest is what Renovate looks up to propose a newer digest (with a
+# digest alone it has nothing to compare); it is the variant this digest is from, and USER below
+# sets the runtime user.
 FROM gcr.io/distroless/nodejs26-debian13:latest@sha256:80631bd2f0e7ef192138a7409013b47d92fd11b8ff3bb35f5c0a65be3ecaea4c AS runtime-base
 
 #################################
