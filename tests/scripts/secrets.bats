@@ -85,7 +85,7 @@ esac'
   for v in fxuser fx-pass-1234 fx-token-5678; do [[ "$output" != *"$v"* ]]; done
 }
 
-@test "update --dry-run: --key and --from merge, and the file's value beats the --key (the code comment says the opposite; no T2 id yet)" {
+@test "update --dry-run: --key and --from merge, and the file's value beats the --key (the code comment says the opposite) (bug: fixed in T2j)" {
   run bash "$SCRIPT" update -n ns1 -f "$ENVF" --key TOKEN=ab --key EXTRA=fx-extra --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"keys=4"* ]]

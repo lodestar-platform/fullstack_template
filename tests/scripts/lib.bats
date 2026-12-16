@@ -200,7 +200,7 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ "$output" = "[v][]" ]
 }
 
-@test "require_env_keys names the missing keys, but treats its second argument as the array name and skips it (latent quirk, no T2 id yet)" {
+@test "require_env_keys names the missing keys, but treats its second argument as the array name and skips it (bug: fixed in T4b1)" {
   run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
   [ "$status" -eq 0 ]
   run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
