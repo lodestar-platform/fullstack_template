@@ -478,6 +478,14 @@ kubectl --context=<context> get namespaces
 
 **Solution**: `export RENOVATE_GITHUB_COM_TOKEN=<read-only token>` and run again; the script passes it by name and never prints it. See [Check what Renovate would propose](./operations-runbook.md#check-what-renovate-would-propose).
 
+### `make renovate-dry-run`: strict: no dependency was looked up
+
+**Symptom**: `strict: no dependency was looked up (check --include)`, and `0 dependencies` in the summary.
+
+**Cause**: no file matched the `INCLUDE` globs, or none holds a dependency Renovate manages. The local platform lists only files known to Git, so a new file counts once you `git add` it.
+
+**Solution**: check the globs (`INCLUDE='Dockerfile.*'`, no leading `./`), `git add` new files, and run again.
+
 ### Renovate config job fails
 
 **Symptom**: the `Renovate config` job in CI is red.

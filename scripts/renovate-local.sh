@@ -131,6 +131,8 @@ if [[ -n "${RENOVATE_GITHUB_COM_TOKEN:-}" ]]; then
 else
   log_warn "RENOVATE_GITHUB_COM_TOKEN is not set: GitHub lookups may hit the unauthenticated rate limit (export a read-only token to avoid it)"
 fi
+# The dry run never probes a cloud metadata server and never uses a host's cloud credentials (for example, a self-hosted runner on GCP).
+DOCKER_ARGS+=(-e METADATA_SERVER_DETECTION=none)
 DOCKER_ARGS+=(-e RENOVATE_PLATFORM=local -e RENOVATE_DRY_RUN=lookup -e RENOVATE_ONBOARDING=false -e LOG_FORMAT=json -e LOG_LEVEL=debug)
 if [[ ${#INCLUDES[@]} -gt 0 ]]; then
   # shellcheck disable=SC2016  # $ARGS is jq's, not the shell's
@@ -147,23 +149,27 @@ docker "${DOCKER_ARGS[@]}" "$RENOVATE_IMAGE" renovate > "$LOG_FILE" || rc=$?
 # shellcheck disable=SC2016  # jq programs: the $variables are jq's
 DEPS='[inputs | fromjson? | select(type == "object")] as $lines
   | [$lines[] | select(.msg == "packageFiles with updates") | (.config // {}) | to_entries[].value[]
-     | .packageFile as $f | .deps[] | . + {file: $f}] as $deps
+     | .packageFile as $f | .deps[]? | . + {file: $f}] as $deps
   | [$deps[] | select([.warnings[]?.message | startswith("Failed to look up")] | any)] as $failed'
 
 ROWS="$DEPS
-  | (\$deps[] | . as \$d | (.updates[]? | [\$d.file, \$d.depName, (\$d.currentValue // \$d.currentDigest // \"\"),
-        (.newVersion // (\"digest \" + (.newDigest // \"\" | ltrimstr(\"sha256:\") | .[0:12]))), .updateType,
-        ((.branchName // \"\") | ltrimstr(\"renovate/\")), (if .pendingChecks == true then \"release age\" else \"\" end)])),
-    (\$failed[] | [.file, .depName, (.currentValue // \"\"), \"LOOKUP FAILED\", \"\", \"\", \"\"])
+  | (\$deps[] | . as \$d | (.updates[]? | [\$d.file, \$d.depName, (\$d.currentValue // \$d.currentDigest // \"-\"),
+        (.newVersion // (\"digest \" + (.newDigest // \"-\" | ltrimstr(\"sha256:\") | .[0:12]))), (.updateType // \"-\"),
+        ((.branchName // \"-\") | ltrimstr(\"renovate/\")), (if .pendingChecks == true then \"release age\" else \"-\" end)])),
+    (\$failed[] | [.file, .depName, (.currentValue // \"-\"), \"LOOKUP FAILED\", \"-\", \"-\", \"-\"])
   | @tsv"
 
 COUNTS="$DEPS
   | [\$deps | length, ([\$deps[].updates[]?] | length), ([\$deps[].updates[]? | select(.pendingChecks == true)] | length),
-     (\$failed | length), ([\$lines[] | select((.level // 0) >= 50 or .msg == \"Repository has invalid config\")] | length)]
+     (\$failed | length), ([\$lines[] | select((.level // 0) >= 50 or .msg == \"Repository has invalid config\")] | length),
+     ([\$lines[] | select(.msg == \"packageFiles with updates\")] | length),
+     ([\$lines[] | select(.msg == \"Repository has invalid config\")] | length)]
   | @tsv"
 
 ROWS_OUT="$("$JQ" -rRn "$ROWS" < "$LOG_FILE")"
-read -r N_DEPS N_UPD N_WAIT N_FAIL N_BAD < <("$JQ" -rRn "$COUNTS" < "$LOG_FILE")
+COUNT_OUT="$("$JQ" -rRn "$COUNTS" < "$LOG_FILE")" || die "could not read the Renovate log $LOG_FILE"
+read -r N_DEPS N_UPD N_WAIT N_FAIL N_BAD N_PKG N_INVALID <<<"$COUNT_OUT"
+[[ -n "${N_INVALID:-}" ]] || die "could not read the Renovate log $LOG_FILE (empty counts)"
 
 if [[ -n "$ROWS_OUT" ]]; then
   { printf 'FILE\tDEPENDENCY\tCURRENT\tPROPOSED\tTYPE\tBRANCH\tWAITS\n%s\n' "$ROWS_OUT"; } | { column -t -s $'\t' 2>/dev/null || cat; }
@@ -171,11 +177,21 @@ fi
 printf '%s dependencies, %s updates (%s waiting for the release age), %s lookup failures; log: %s\n' \
   "$N_DEPS" "$N_UPD" "$N_WAIT" "$N_FAIL" "$LOG_FILE"
 
+if (( N_INVALID > 0 )); then
+  log_err "Renovate refused renovate.json5 (invalid config); run: make renovate-validate"
+  exit 1
+fi
 if [[ "$rc" -ne 0 ]]; then
   log_err "Renovate exited with status $rc; see $LOG_FILE"
   exit 1
 fi
-if [[ "$STRICT" == "true" ]] && (( N_FAIL > 0 || N_BAD > 0 )); then
-  log_err "strict: $N_FAIL lookup failure(s), $N_BAD error or invalid-config line(s) in the log"
-  exit 1
+if [[ "$STRICT" == "true" ]]; then
+  if (( N_DEPS == 0 || N_PKG == 0 )); then
+    log_err "strict: no dependency was looked up (check --include)"
+    exit 1
+  fi
+  if (( N_FAIL > 0 || N_BAD > 0 )); then
+    log_err "strict: $N_FAIL lookup failure(s), $N_BAD error or invalid-config line(s) in the log"
+    exit 1
+  fi
 fi

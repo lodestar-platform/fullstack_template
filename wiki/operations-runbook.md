@@ -1036,6 +1036,8 @@ The token is passed to the container by name and never printed, logged or writte
 
 The summary has one row per proposed update (file, dependency, current and proposed version, type, branch) and one `LOOKUP FAILED` row per dependency Renovate could not look up. WAITS reads `release age` for an update that Renovate would hold until the release is old enough (`minimumReleaseAge`). The last line counts dependencies, updates and lookup failures, and names the log: `output/renovate/dry-run.jsonl` (ignored by Git; `--log FILE` on the script changes it).
 
+`STRICT=1` also fails when nothing was looked up (no dependency matched the `INCLUDE` globs), and an invalid `renovate.json5` fails every run, strict or not. Empty cells in the table read `-`.
+
 Two limits. A hold that needs a click on the Dependency Dashboard (dashboard approval) is not visible in lookup mode. And the local platform lists files with `git ls-files`, so a new file is seen only once you `git add` it.
 
 To try a newer Renovate, set `RENOVATE_IMAGE=<image reference>` for one run; the pinned default is the line in the script that Renovate itself keeps current.

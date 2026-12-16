@@ -301,7 +301,6 @@ shellcheck:
 	  if (( $${#SH[@]} > 0 ));   then $(SHELLCHECK) "$${SH[@]}";   fi; \
 	  if (( $${#BATS[@]} > 0 )); then $(SHELLCHECK) -s bash "$${BATS[@]}"; fi'
 
-# Every file link and in-repo #anchor in the tracked Markdown, offline (the repo job in ci.yml runs this target).
 # Renovate's own validator and a read-only, lookup-only Renovate run, in the pinned container (scripts/renovate-local.sh).
 renovate-validate:
 	@bash scripts/renovate-local.sh validate
@@ -309,6 +308,7 @@ renovate-validate:
 renovate-dry-run:
 	@bash scripts/renovate-local.sh dry-run $(foreach g,$(INCLUDE),--include '$(g)') $(if $(STRICT),--strict)
 
+# Every file link and in-repo #anchor in the tracked Markdown, offline (the repo job in ci.yml runs this target).
 docs-links:
 	@test -x .tools/bin/lychee || { echo "lychee not found; run: scripts/tools.sh install lychee" >&2; exit 1; }
 	@bash -c 'set -euo pipefail; \

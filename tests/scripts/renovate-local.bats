@@ -8,7 +8,8 @@
 
 bats_require_minimum_version 1.5.0
 
-IMAGE="ghcr.io/renovatebot/renovate:45.24.1@sha256:e7c8403548eb8ca00d2612014a21ef0bf661dd1742bbc0aedf7ddc7c17a1142b"
+# The pin lives on one line of the script, which Renovate rewrites on a bump; read it, never repeat it.
+IMAGE="$(sed -n 's/^RENOVATE_IMAGE_DEFAULT="\(.*\)"$/\1/p' "$BATS_TEST_DIRNAME/../../scripts/renovate-local.sh")"
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -55,6 +56,12 @@ checkout() {
   grep -Fxq RENOVATE_ONBOARDING=false "$ARGS"
 }
 
+@test "the dry run never probes a cloud metadata server" {
+  run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  grep -Fxq METADATA_SERVER_DETECTION=none "$ARGS"
+}
+
 @test "include globs become a json array" {
   run bash "$SCRIPT" dry-run --log "$OUTLOG" --include 'Dockerfile.*' --include 'frontend/package.json'
   [ "$status" -eq 0 ]
@@ -94,6 +101,29 @@ checkout() {
   [ "$status" -eq 1 ]
   [[ "$output" == *libfoo* ]]
   [[ "$output" == *"LOOKUP FAILED"* ]]
+}
+
+@test "an empty cell is a dash, so the columns stay put" {
+  STUB_LOG="$FIX/lookup-failure.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  grep -E 'libbar +- +LOOKUP FAILED +- +- +-$' <<<"$output"
+}
+
+@test "strict fails when nothing was looked up, and says so" {
+  STUB_LOG="$FIX/no-deps.jsonl" run bash "$SCRIPT" dry-run --strict --log "$OUTLOG"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"strict: no dependency was looked up (check --include)"* ]]
+}
+
+@test "without strict an empty lookup still exits 0" {
+  STUB_LOG="$FIX/no-deps.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+}
+
+@test "an invalid config fails every run, strict or not" {
+  STUB_LOG="$FIX/invalid-config.jsonl" run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Renovate refused renovate.json5 (invalid config); run: make renovate-validate"* ]]
 }
 
 @test "strict fails on an invalid config" {

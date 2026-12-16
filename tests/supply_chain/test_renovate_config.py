@@ -141,12 +141,14 @@ def test_the_renovate_image_of_the_local_script_is_seen_by_the_image_digest_mana
     text = (ROOT / rel).read_text(encoding="utf-8")
     matches = list(_compile(manager["matchStrings"][0]).finditer(text))
     assert len(matches) == 1
-    assert matches[0].group("depName") == "ghcr.io/renovatebot/renovate"
-    assert matches[0].group("currentValue") == "45.24.1"
-    assert (
-        matches[0].group("currentDigest")
-        == "sha256:e7c8403548eb8ca00d2612014a21ef0bf661dd1742bbc0aedf7ddc7c17a1142b"
-    )
+    match = matches[0]
+    assert match.group("depName") == "ghcr.io/renovatebot/renovate"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", match.group("currentValue"))
+    assert re.fullmatch(r"sha256:[a-f0-9]{64}", match.group("currentDigest"))
+    # The pin is the script's one RENOVATE_IMAGE_DEFAULT line, which Renovate rewrites on a bump.
+    line = re.search(r'^RENOVATE_IMAGE_DEFAULT="(.*)"$', text, re.MULTILINE)
+    assert line
+    assert line.group(1) == match.group(0)
 
 
 def test_dependabot_does_security_updates_only() -> None:
