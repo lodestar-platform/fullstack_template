@@ -47,7 +47,7 @@ MOUNT="/backup"
 DEST="./backups"
 FETCH_IMAGE="busybox:1.36"
 CLEANUP="true"
-TIMEOUT="300"
+TIMEOUT_SECONDS="300"
 DRY_RUN="${DRY_RUN:-false}"
 JOB_NAME=""
 FETCH_POD=""
@@ -82,7 +82,7 @@ while [[ $# -gt 0 ]]; do
     --dest)          DEST="$2"; shift 2 ;;
     --fetch-image)   FETCH_IMAGE="$2"; shift 2 ;;
     --no-cleanup)    CLEANUP="false"; shift ;;
-    --timeout)       TIMEOUT="$2"; shift 2 ;;
+    --timeout)       TIMEOUT_SECONDS="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
@@ -141,9 +141,9 @@ log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJO
 run kubectl create job -n "${NAMESPACE}" "${JOB_NAME}" --from="cronjob/${CRONJOB}"
 
 # ---- 2. wait for completion -------------------------------------------------
-log_step "waiting up to ${TIMEOUT}s for ${JOB_NAME} to complete"
+log_step "waiting up to ${TIMEOUT_SECONDS}s for ${JOB_NAME} to complete"
 if ! run kubectl wait -n "${NAMESPACE}" --for=condition=complete \
-        "job/${JOB_NAME}" --timeout="${TIMEOUT}s"; then
+        "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
   log_err "backup job ${JOB_NAME} did not complete — inspect with:"
   log_meta "  kubectl -n ${NAMESPACE} logs job/${JOB_NAME}"
   die "backup job failed"
@@ -172,7 +172,7 @@ run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
         \"volumes\":[{\"name\":\"backup\",\"persistentVolumeClaim\":{\"claimName\":\"${PVC}\"}}]
       }}" >/dev/null
 log_step "waiting for fetch pod to be Ready"
-run kubectl wait -n "${NAMESPACE}" --for=condition=ready "pod/${FETCH_POD}" --timeout="${TIMEOUT}s"
+run kubectl wait -n "${NAMESPACE}" --for=condition=ready "pod/${FETCH_POD}" --timeout="${TIMEOUT_SECONDS}s"
 
 log_step "listing backups in ${MOUNT}"
 run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- ls -1 "${MOUNT}" || true

@@ -30,11 +30,11 @@ REPO_ROOT="$(dirname "$(dirname "$(dirname "$LOCAL_DIR")")")"                   
 CONFIG="${SEC_CONFIG:-$REPO_ROOT/infra/security/config.yaml}"
 
 # Resolve the output dir exactly as the scan chain does (SEC_OUTPUT_DIR > cfg).
-BASE="output/security"
+OUTPUT_BASE_DIR="output/security"
 if [ -f "$CONFIG" ] && command -v yq >/dev/null 2>&1; then
-  BASE="$(yq -r '.output.base // "output/security"' "$CONFIG" 2>/dev/null || printf '%s' "$BASE")"
+  OUTPUT_BASE_DIR="$(yq -r '.output.base // "output/security"' "$CONFIG" 2>/dev/null || printf '%s' "$OUTPUT_BASE_DIR")"
 fi
-OUT="${SEC_OUTPUT_DIR:-$REPO_ROOT/$BASE}"
+SEC_OUTPUT_DIR="${SEC_OUTPUT_DIR:-$REPO_ROOT/$OUTPUT_BASE_DIR}"
 
 # --- presentation (shared with the runner) -----------------------------------
 # Colours, glyphs and their degradation (NO_COLOR / non-TTY / dumb terminal)
@@ -59,7 +59,7 @@ absent() { ui::absent "not run yet — missing $1; run: make $2"; }
 
 usage() {
   cat <<EOF
-report.sh — views over the scan outputs in $OUT
+report.sh — views over the scan outputs in $SEC_OUTPUT_DIR
 
   summary                one screen across every axis (default)
   sbom | vuln | osv | vex | license
@@ -76,7 +76,7 @@ EOF
 # Each prints a compact block that reads the same standalone and inside summary.
 
 cmd_sbom() {
-  local f="$OUT/sbom/backend.image.sbom.cdx.json"
+  local f="$SEC_OUTPUT_DIR/sbom/backend.image.sbom.cdx.json"
   [ -f "$f" ] || { absent "$f" sbom; return 0; }
   jq -r '
     "  components: \(.components|length)",
@@ -87,16 +87,16 @@ cmd_sbom() {
 }
 
 cmd_vuln() {
-  local s="$OUT/grype/summary.json"
+  local s="$SEC_OUTPUT_DIR/grype/summary.json"
   # The consolidated summary.json carries the verdict but not the per-match
   # vulnerability ids (CVE-/GHSA-/PYSEC-…); those live in the raw grype JSON(s),
   # so the findings-with-ids listing always reads them (across every SBOM). The
   # id is the handle a developer uses to look up / cite a finding — severity and
   # a fix version alone ("upgrade apt") don't say WHICH vulnerability it is.
   local raws
-  # `|| true`: when no scan has run, $OUT/grype is absent and find exits non-zero;
+  # `|| true`: when no scan has run, $SEC_OUTPUT_DIR/grype is absent and find exits non-zero;
   # under `set -euo pipefail` that would abort the assignment, so pin it to empty.
-  raws="$(find "$OUT/grype" -maxdepth 1 -type f -name '*.vuln.grype.json' 2>/dev/null \
+  raws="$(find "$SEC_OUTPUT_DIR/grype" -maxdepth 1 -type f -name '*.vuln.grype.json' 2>/dev/null \
           | LC_ALL=C sort || true)"
 
   if [ -f "$s" ]; then
@@ -170,9 +170,9 @@ cmd_origin() {
   # first. `origin tsv`: raw TSV rows (bucket, rank, id, pkg@ver, SEV, fix) for piping.
   local mode="${1:-}"
   local raws
-  raws="$(find "$OUT/grype" -maxdepth 1 -type f -name '*.vuln.grype.json' 2>/dev/null \
+  raws="$(find "$SEC_OUTPUT_DIR/grype" -maxdepth 1 -type f -name '*.vuln.grype.json' 2>/dev/null \
           | LC_ALL=C sort || true)"
-  [ -n "$raws" ] || { absent "$OUT/grype" vuln; return 0; }
+  [ -n "$raws" ] || { absent "$SEC_OUTPUT_DIR/grype" vuln; return 0; }
   local files; mapfile -t files <<< "$raws"
   local rows
   rows="$(origin::rows "${files[@]}")"
@@ -201,7 +201,7 @@ cmd_origin() {
 
 cmd_osv() {
   # OSV-Scanner V2 report: results[].packages[] each carry .package + .vulnerabilities.
-  local f="$OUT/osv/report.json"
+  local f="$SEC_OUTPUT_DIR/osv/report.json"
   [ -f "$f" ] || { absent "$f" osv; return 0; }
   jq -r '
     "  packages flagged: \([.results[].packages[]?.package] | length)",
@@ -218,7 +218,7 @@ cmd_osv() {
 }
 
 cmd_vex() {
-  local f="$OUT/vex/openvex.json"
+  local f="$SEC_OUTPUT_DIR/vex/openvex.json"
   [ -f "$f" ] || { absent "$f" vex; return 0; }
   jq -r '
     "  statements: \(.statements|length)   author: \(.author // "?")",
@@ -230,7 +230,7 @@ cmd_vex() {
 cmd_license() {
   # grant writes under output/security/grant/ — a per-component summary.json plus
   # the full <svc>.license.grant.json. Absent until `make license` has run.
-  local d="$OUT/grant"
+  local d="$SEC_OUTPUT_DIR/grant"
   [ -d "$d" ] || { absent "$d" license; return 0; }
 
   local sum="$d/summary.json"
@@ -256,7 +256,7 @@ cmd_license() {
 
 cmd_summary() {
   hdr "SUPPLY-CHAIN SECURITY REPORT"
-  echo "  outputs: $OUT"
+  echo "  outputs: $SEC_OUTPUT_DIR"
   hdr "SBOM (syft)";            cmd_sbom
   hdr "VULNERABILITY (grype)";  cmd_vuln
   hdr "KNOWN-VULN SCA (osv)";   cmd_osv
@@ -268,11 +268,11 @@ cmd_summary() {
 cmd_search() {
   local pat="${1:-}"
   [ -n "$pat" ] || { echo "usage: report.sh search <pattern>" >&2; exit 2; }
-  [ -d "$OUT" ] || { echo "no output dir: $OUT (run: make local)" >&2; exit 1; }
+  [ -d "$SEC_OUTPUT_DIR" ] || { echo "no output dir: $SEC_OUTPUT_DIR (run: make local)" >&2; exit 1; }
   # Search the primary structured JSON only — the raw *.sarif.json
   # files embed full advisory prose and would flood the results.
   local files
-  files="$(find "$OUT" -type f -name '*.json' ! -name '*.sarif.json' | sort)"
+  files="$(find "$SEC_OUTPUT_DIR" -type f -name '*.json' ! -name '*.sarif.json' | sort)"
   [ -n "$files" ] || { echo "(no JSON outputs yet — run: make local)"; return 0; }
   printf '%s\n' "$files" | while IFS= read -r f; do
     if command -v rg >/dev/null 2>&1; then
@@ -287,18 +287,18 @@ cmd_jq() {
   local f="${1:-}" expr="${2:-.}"
   [ -n "$f" ] || { echo "usage: report.sh jq <file> [expr]" >&2; exit 2; }
   # Resolve a name under the output dir if it is not already a real path:
-  # a relative path (grype/summary.json) is taken under $OUT; a bare basename
-  # (report.json) is searched for under $OUT.
+  # a relative path (grype/summary.json) is taken under $SEC_OUTPUT_DIR; a bare basename
+  # (report.json) is searched for under $SEC_OUTPUT_DIR.
   if [ ! -f "$f" ] && [ "${f#/}" = "$f" ] && [ "${f#./}" = "$f" ]; then
-    if [ -f "$OUT/$f" ]; then
-      f="$OUT/$f"
+    if [ -f "$SEC_OUTPUT_DIR/$f" ]; then
+      f="$SEC_OUTPUT_DIR/$f"
     else
       local cand
-      cand="$(find "$OUT" -type f -name "$f" -print -quit 2>/dev/null)"
+      cand="$(find "$SEC_OUTPUT_DIR" -type f -name "$f" -print -quit 2>/dev/null)"
       [ -n "$cand" ] && f="$cand"
     fi
   fi
-  [ -f "$f" ] || { echo "ERROR: no such file: $1 (and not found under $OUT)" >&2; exit 1; }
+  [ -f "$f" ] || { echo "ERROR: no such file: $1 (and not found under $SEC_OUTPUT_DIR)" >&2; exit 1; }
   jq "$expr" "$f"
 }
 

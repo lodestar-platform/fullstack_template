@@ -123,7 +123,7 @@ setup() {
   [ "$status" -eq 0 ]
   [ "$(od -An -tx1 "$PGPASSFILE" | tr -d ' \n')" = "2a3a2a3a2a3a2a3a705c3a615c5c73735c3a775c5c5c5c7264" ]
   [ "$(stat -c %a "$PGPASSFILE")" = "600" ]
-  [ "$(sed -n '/^read_cred/,$p' "$SNIPPET")" = "$(sed -n '/^read_cred/,$p' "$D/rendered.sh")" ]
+  [ "$(sed -n '/^pg_client_lib_read_cred/,$p' "$SNIPPET")" = "$(sed -n '/^pg_client_lib_read_cred/,$p' "$D/rendered.sh")" ]
 }
 
 @test "the sourcing shell keeps no helper variable, so the password is in no shell variable" {
