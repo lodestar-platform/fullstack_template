@@ -54,7 +54,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Security
 
-- **`scripts/ci/check-secrets.sh` no longer prints a detected value into the CI log.** It names the file, the line and the key (`charts/x/secret.yaml:4: PASSWORD (value hidden)`). A key that isn't a plain name is left out too, since a key such as `a=b` could itself hold a value. Before, the whole line, value included, went into a log that anyone who can read the run can see.
+- **`scripts/ci/check-secrets.sh` no longer prints a detected value into the CI log.** It names the file, the line and the key (`charts/x/secret.yaml:4: PASSWORD (value hidden)`). A key that isn't a plain name is left out too, since a key such as `a=b` could itself hold a value, and so is anything on a line inside a multi-line value (`KEY: |`), where the text before a colon is part of the value. Before, the whole line, value included, went into a log that anyone who can read the run can see.
 
 ## [4.6.0] — 2026-12-16
 

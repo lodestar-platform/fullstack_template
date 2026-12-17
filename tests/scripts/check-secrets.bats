@@ -108,6 +108,17 @@ YAML
   [[ "$output" == *"./charts/x/secret.yaml:4: PASSWORD (value hidden)"* ]]
 }
 
+@test "a line inside a multi-line value prints no key: its text before a colon is the value (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  TOKEN: |
+    SENTINEL_live_4eC39Hq:extra
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
+}
+
 @test "a key that is not a plain name is not printed either: file and line only (SENTINEL)" {
   secret secret.yaml <<'YAML'
   "SENTINEL-key=SENTINEL-value": SENTINEL-real-value-78
