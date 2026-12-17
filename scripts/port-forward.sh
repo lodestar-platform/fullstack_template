@@ -52,6 +52,7 @@ DRY_RUN="${DRY_RUN:-false}"
 declare -A ONLY_SET=()
 declare -A LOCAL_PORT=()     # key -> local port override
 declare -a FW_PIDS=()        # PIDs of the port-forward processes we start
+declare -a FW_MSGS=() FW_LOGS=()   # per tunnel: failure message prefix, kubectl output file
 PF_TMP=""                    # temp dir holding each tunnel's kubectl output (removed on exit)
 
 # Self-cleaning: kill every tunnel we started, on any exit path.
@@ -185,6 +186,13 @@ wait_port_open() {                    # $1 local-port  $2 label  $3 tunnel-pid
   return 1
 }
 
+# Stops the run for tunnel index $1 (FW_PIDS order): its prefix plus kubectl's last output line.
+die_tunnel() {
+  local err
+  err="$(grep . "${FW_LOGS[$1]}" 2>/dev/null | tail -n 1 || true)"
+  die "${FW_MSGS[$1]}: ${err:-kubectl exited with no output}"
+}
+
 start_forward() {                     # $1 key  $2 workload  $3 container-port  $4 scheme
   # Scheme comes in as $4 (the dispatch loop resolves it by the numeric index
   # $i); do NOT index SVC_SCHEMES by the string key $1 here — SVC_SCHEMES is a
@@ -199,7 +207,7 @@ start_forward() {                     # $1 key  $2 workload  $3 container-port  
       "kubectl port-forward -n ${NAMESPACE} deployment/${wl} ${lport}:${cport}" "${C_RST}"
     return 0
   fi
-  local errlog="" pid rc=0 err
+  local errlog="" pid rc=0
   if [ "${NO_WAIT}" != "true" ]; then
     # A local port that already accepts connections is taken: kubectl could not bind it.
     if (exec 3<>/dev/tcp/127.0.0.1/"${lport}") >/dev/null 2>&1; then
@@ -211,13 +219,13 @@ start_forward() {                     # $1 key  $2 workload  $3 container-port  
   kubectl port-forward -n "${NAMESPACE}" "deployment/${wl}" "${lport}:${cport}" \
     >"${errlog:-/dev/null}" 2>&1 &
   pid=$!
-  FW_PIDS+=("${pid}")
+  FW_PIDS+=("${pid}"); FW_LOGS+=("${errlog:-/dev/null}")
+  FW_MSGS+=("[${key}] ${wl}: port-forward to 127.0.0.1:${lport} failed")
   log_ok "[${key}] forwarding (pid ${pid})"
   if [ "${NO_WAIT}" != "true" ]; then
     wait_port_open "${lport}" "${key}" "${pid}" || rc=$?
     if [ "${rc}" -eq 2 ]; then
-      err="$(grep . "${errlog}" 2>/dev/null | tail -n 1 || true)"
-      die "[${key}] ${wl}: port-forward to 127.0.0.1:${lport} failed: ${err:-kubectl exited with no output}"
+      die_tunnel "$(( ${#FW_PIDS[@]} - 1 ))"
     elif [ "${rc}" -eq 0 ]; then
       # Emit the URL with its scheme: terminal emulators only auto-link a string
       # that carries a scheme, so a bare host:port is not clickable. http (the
@@ -252,6 +260,13 @@ done
 
 if [ "${#FW_PIDS[@]}" -eq 0 ]; then
   die "no services to forward (check --only / services.yaml)"
+fi
+
+# A tunnel can die after its probe window (slow API, RBAC) or while a later one is awaited.
+if [ "${NO_WAIT}" != "true" ]; then
+  for i in "${!FW_PIDS[@]}"; do
+    kill -0 "${FW_PIDS[$i]}" 2>/dev/null || die_tunnel "${i}"
+  done
 fi
 
 log_ok "forwards are live — press Ctrl-C to stop"

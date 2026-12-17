@@ -10,6 +10,7 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
+  REAL_SLEEP="$(command -v sleep)"; export REAL_SLEEP   # before stubs: the stubs call the real one
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/port-forward.sh"
   stubs_init
@@ -43,12 +44,12 @@ stub_held_tunnel() {
   stub kubectl '
 case " $* " in
   *" cluster-info "*) exit 0 ;;
-  *" port-forward "*) exec /usr/bin/sleep 30 ;;
+  *" port-forward "*) exec "$REAL_SLEEP" 30 ;;
 esac'
 }
 
 # The probe's sleep, shortened to 10 ms so a retry loop takes a fraction of a second.
-stub_fastsleep() { stub sleep 'exec /usr/bin/sleep 0.01'; }
+stub_fastsleep() { stub sleep 'exec "$REAL_SLEEP" 0.01'; }
 
 # A listener on a free 127.0.0.1 port (LISTEN_PORT), held until teardown.
 start_listener() {
@@ -59,7 +60,7 @@ s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1)
 open(sys.argv[1], "w").write(str(s.getsockname()[1]))
 time.sleep(30)' "$f" 3>&- &
   LISTEN_PID=$!
-  for ((i = 0; i < 50; i++)); do [[ -s "$f" ]] && break; /usr/bin/sleep 0.1; done
+  for ((i = 0; i < 50; i++)); do [[ -s "$f" ]] && break; "$REAL_SLEEP" 0.1; done
   LISTEN_PORT="$(cat "$f")"
 }
 
@@ -221,6 +222,27 @@ esac'
   [[ "$output" == *"✅ all port-forwards stopped"* ]]
   [ -s "$BATS_TEST_TMPDIR/pf.pid" ]
   run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/pf.pid")"
+}
+
+@test "live: a tunnel that dies after the probe window is an error, not 'forwards are live'" {
+  # kubectl fails once the probe's 20th sleep has begun; that sleep lasts 0.3 s, so the tunnel dies after the
+  # probe gave up and before the final check.
+  stub kubectl '
+case " $* " in
+  *" cluster-info "*) exit 0 ;;
+  *" port-forward "*)
+    for ((i = 0; i < 300; i++)); do
+      [[ "$(grep -c "^sleep " "$STUB_LOG")" -ge 20 ]] && break
+      "$REAL_SLEEP" 0.01
+    done
+    "$REAL_SLEEP" 0.1; echo "error: pods \"fx-backend\" not found" >&2; exit 1 ;;
+esac'
+  stub sleep '[[ "$(grep -c "^sleep " "$STUB_LOG")" -ge 20 ]] && exec "$REAL_SLEEP" 0.3; exec "$REAL_SLEEP" 0.01'
+  run bash "$SCRIPT" -n ns1 --only backend --port backend=1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"⚠  [backend] tunnel on 127.0.0.1:1 not accepting connections yet"* ]]
+  [[ "$output" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed: error: pods \"fx-backend\" not found"* ]]
+  [[ "$output" != *"forwards are live"* ]]
 }
 
 @test "live: a healthy tunnel is reported open and the run keeps the old output" {
