@@ -31,9 +31,9 @@ die() { echo "kubeconform: $*" >&2; exit 1; }
 source "$ROOT/scripts/lib/sha256.sh"
 
 # The pinned Kubernetes OpenAPI spec (the chart's kubeVersion floor), checked against its pin.
-read -r KUBE_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$ROOT/tools/pins.tsv")
-[[ -n "${KUBE_VERSION:-}" ]] || die "tools/pins.tsv has no k8s-openapi row"
-SPEC="$TOOLS_DIR/opt/k8s-openapi-$KUBE_VERSION/k8s-openapi"
+read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$ROOT/tools/pins.tsv")
+[[ -n "${KUBERNETES_VERSION:-}" ]] || die "tools/pins.tsv has no k8s-openapi row"
+SPEC="$TOOLS_DIR/opt/k8s-openapi-$KUBERNETES_VERSION/k8s-openapi"
 [[ -f "$SPEC" ]] || die "$SPEC is missing: run scripts/tools.sh install k8s-openapi"
 [[ "$(sha256::hash "$SPEC")" == "$SPEC_SHA" ]] || die "$SPEC does not match its pin; reinstall it"
 for tool in helm kubeconform yq python3; do
@@ -42,7 +42,7 @@ done
 
 # The Kubernetes schemas, generated once per spec and generator (the stamp holds both hashes).
 SCHEMAS="$TOOLS_DIR/k8s-schemas"
-CORE="$SCHEMAS/v${KUBE_VERSION}-standalone-strict"
+CORE="$SCHEMAS/v${KUBERNETES_VERSION}-standalone-strict"
 stamp="$(cat "$SPEC" "$ROOT/scripts/ci/kube_schemas.py" | sha256::hash)"
 if [[ "$(cat "$CORE/.stamp" 2>/dev/null || true)" != "$stamp" ]]; then
   rm -rf "$CORE" "$CORE.part"
@@ -53,7 +53,7 @@ fi
 
 # The only schema locations: two local path templates. Never `default` or a URL.
 KUBECONFORM_ARGS=(
-  -strict -summary -output text -kubernetes-version "$KUBE_VERSION"
+  -strict -summary -output text -kubernetes-version "$KUBERNETES_VERSION"
   -schema-location "$SCHEMAS/{{ .NormalizedKubernetesVersion }}-standalone{{ .StrictSuffix }}/{{ .ResourceKind }}{{ .KindSuffix }}.json"
   -schema-location "$CHART/ci/crds/{{ .Group }}/{{ .ResourceKind }}_{{ .ResourceAPIVersion }}.json"
 )
@@ -143,4 +143,4 @@ done
 if (( ${#failed[@]} )); then
   die "${#failed[@]} of $renders renders failed: ${failed[*]}"
 fi
-echo "kubeconform: all $renders renders valid (strict, offline, Kubernetes $KUBE_VERSION)"
+echo "kubeconform: all $renders renders valid (strict, offline, Kubernetes $KUBERNETES_VERSION)"
