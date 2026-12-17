@@ -106,6 +106,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+case "${FORMAT}" in txt|json|junit) ;; *) LIB_EXIT=2 die "unknown --format ${FORMAT} (use txt|json|junit)" ;; esac
+
 BASE_URL="${BASE_URL%/}"   # strip trailing slash
 # No -f: we inspect status codes ourselves, so a 4xx/5xx must not abort curl.
 CURL_OPTS=(-sS --max-time "${TIMEOUT_SECONDS}" -o - -w $'\n%{http_code}')
@@ -116,38 +118,64 @@ if [ -n "${HEADER_FILE}" ]; then
   CURL_OPTS+=(-H "@${HEADER_FILE}")
 fi
 
-# curl that returns "body\n<status>" — body may be multi-line, status is last line.
+# One request. Sets API_BODY and API_STATUS (no subshell, so the caller can read them). A curl
+# failure gives API_STATUS "-" and API_ERR "curl exit N: <curl's message>", never a fake HTTP code.
 api() {                           # $1 method  $2 path  [$3 data]
-  local method="$1" path="$2" data="${3:-}" out rc=0
+  local method="$1" path="$2" data="${3:-}" out rc=0 err_file msg
+  API_BODY=""; API_STATUS=""; API_ERR=""
   if [ "${DRY_RUN}" = "true" ]; then
     printf '    ⇢ curl %s -X %s %s%s\n' "${CURL_OPTS[*]}" "${method}" "${BASE_URL}${path}" \
       "${data:+ -d ${data}}"
-    printf '\n000\n'              # sentinel: dry-run has no status
     return 0
   fi
+  err_file="$(mktemp)"
   if [ -n "${data}" ]; then
     out="$(curl "${CURL_OPTS[@]}" -X "${method}" \
-            -H 'Content-Type: application/json' -d "${data}" "${BASE_URL}${path}" 2>/dev/null)" || rc=$?
+            -H 'Content-Type: application/json' -d "${data}" "${BASE_URL}${path}" 2>"${err_file}")" || rc=$?
   else
-    out="$(curl "${CURL_OPTS[@]}" -X "${method}" "${BASE_URL}${path}" 2>/dev/null)" || rc=$?
+    out="$(curl "${CURL_OPTS[@]}" -X "${method}" "${BASE_URL}${path}" 2>"${err_file}")" || rc=$?
   fi
+  msg="$(head -c 300 "${err_file}" | tr '\n' ' ')"; rm -f "${err_file}"
   if [ "${rc}" -ne 0 ]; then
-    printf '\n000\n'              # curl could not complete (e.g. connection refused)
-  else
-    printf '%s' "${out}"
+    msg="${msg#curl: ("${rc}") }"
+    API_STATUS="-"; API_ERR="curl exit ${rc}: ${msg%% }"
+    return 0
   fi
+  API_STATUS="$(printf '%s' "${out}" | tail -n1)"
+  API_BODY="$(printf '%s' "${out}" | sed '$d')"
+}
+
+# ---- Escaping for the reports -------------------------------------------------
+json_esc() {                      # JSON string content: \ " and every control character
+  local s="$1" i ch esc
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"; s="${s//$'\r'/\\r}"; s="${s//$'\t'/\\t}"
+  for i in {1..31}; do
+    case "${i}" in 9|10|13) continue ;; esac
+    printf -v ch '%b' "\\0$(printf '%03o' "${i}")"; printf -v esc '\\u%04x' "${i}"
+    s="${s//"${ch}"/${esc}}"
+  done
+  printf '%s' "${s}"
+}
+xml_esc() {                       # XML text/attribute content; XML 1.0 has no control characters
+  local s
+  s="$(printf '%s' "$1" | tr -d '\000-\010\013\014\016-\037')"
+  s="${s//&/"&amp;"}"; s="${s//</"&lt;"}"; s="${s//>/"&gt;"}"; s="${s//\"/"&quot;"}"; s="${s//\'/"&apos;"}"
+  printf '%s' "${s}"
 }
 
 # ---- Record one check -------------------------------------------------------
 # $1 name  $2 method  $3 path  $4 data  $5 expected_status  $6 expected_substr
+# Leaves the response body in LAST_BODY.
 record() {
   R_NAME+=("$1")
-  local resp status body
-  resp="$(api "$2" "$3" "$4")"
-  status="$(printf '%s' "${resp}" | tail -n1)"
-  body="$(printf '%s' "${resp}" | sed '$d')"
+  api "$2" "$3" "$4"
+  LAST_BODY="${API_BODY}"
+  local status="${API_STATUS}" body="${API_BODY}"
   local ok="PASS" detail="status ${status}"
-  if [ "${status}" != "$5" ]; then
+  if [ -n "${API_ERR}" ]; then
+    ok="FAIL"; detail="${API_ERR}"
+  elif [ "${status}" != "$5" ]; then
     ok="FAIL"; detail="expected ${5}, got ${status}; ${body:0:120}"
   elif [ -n "$6" ] && [[ "${body}" != *"$6"* ]]; then
     ok="FAIL"; detail="status ${status}, body missing '${6}'; ${body:0:120}"
@@ -162,13 +190,13 @@ record() {
 run_checks() {
   # Dry-run: preview the requests we *would* send, then stop (no pass/fail).
   if [ "${DRY_RUN}" = "true" ]; then
-    log_info "planned requests (dry-run — nothing will be sent):"
-    api GET  "${PREFIX}/health"      ""  >/dev/null
-    api GET  "${PREFIX}/healthz"     ""  >/dev/null
-    api POST "${PREFIX}/echo"        '{"text":"smoke"}' >/dev/null
-    api GET  "${PREFIX}/echo/history" "" >/dev/null
-    api GET  "${PREFIX}/items"       ""  >/dev/null
-    api POST "${PREFIX}/items"       '{"name":"smoke-item","description":"ci smoke","is_active":true}' >/dev/null
+    log_info "planned requests against ${BASE_URL}${PREFIX}${HOST_HEADER:+ (Host: ${HOST_HEADER})} (dry-run — nothing will be sent):"
+    api GET  "${PREFIX}/health"      ""
+    api GET  "${PREFIX}/healthz"     ""
+    api POST "${PREFIX}/echo"        '{"text":"smoke"}'
+    api GET  "${PREFIX}/echo/history" ""
+    api GET  "${PREFIX}/items"       ""
+    api POST "${PREFIX}/items"       '{"name":"smoke-item","description":"ci smoke","is_active":true}'
     exit 0
   fi
   local p="${PREFIX}"
@@ -182,9 +210,8 @@ run_checks() {
     '{"name":"smoke-item","description":"ci smoke","is_active":true}' 201 ""
   # If create succeeded, walk the returned id; otherwise skip the follow-ups.
   if [ "${R_OK[-1]}" = "PASS" ]; then
-    local created id
-    created="$(printf '%s' "$(api POST "${PREFIX}/items" '{"name":"smoke-item","description":"ci smoke","is_active":true}')" | sed '$d')"
-    id="$(printf '%s' "${created}" | python3 -c 'import sys,json
+    local id
+    id="$(printf '%s' "${LAST_BODY}" | python3 -c 'import sys,json
 try:
     d=json.load(sys.stdin); print(d.get("id",""))
 except Exception: print("")' 2>/dev/null)"
@@ -213,11 +240,11 @@ report_txt() {
 report_json() {
   local i first="true"
   printf '{\n  "base_url": "%s",\n  "prefix": "%s",\n  "passed": %d, "failed": %d,\n  "checks": [\n' \
-    "${BASE_URL}" "${PREFIX}" "${PASS}" "${FAIL}"
+    "$(json_esc "${BASE_URL}")" "$(json_esc "${PREFIX}")" "${PASS}" "${FAIL}"
   for i in "${!R_NAME[@]}"; do
     [[ "${first}" == "true" ]] || printf ',\n'; first="false"
     printf '    {"name": "%s", "status": "%s", "result": "%s", "detail": "%s"}' \
-      "${R_NAME[$i]}" "${R_STATUS[$i]}" "${R_OK[$i]}" "${R_DETAIL[$i]}"
+      "$(json_esc "${R_NAME[$i]}")" "$(json_esc "${R_STATUS[$i]}")" "${R_OK[$i]}" "$(json_esc "${R_DETAIL[$i]}")"
   done
   printf '\n  ]\n}\n'
 }
@@ -227,10 +254,10 @@ report_junit() {
   printf '<?xml version="1.0" encoding="UTF-8"?>\n'
   printf '<testsuite name="smoke-test" tests="%d" failures="%d" errors="0">\n' "${total}" "${FAIL}"
   for i in "${!R_NAME[@]}"; do
-    printf '  <testcase name="%s" time="0">\n' "${R_NAME[$i]}"
+    printf '  <testcase name="%s" time="0">\n' "$(xml_esc "${R_NAME[$i]}")"
     if [ "${R_OK[$i]}" = "FAIL" ]; then
       printf '    <failure message="%s">expected status %s</failure>\n' \
-        "${R_DETAIL[$i]//\"/&quot;}" "${R_STATUS[$i]}"
+        "$(xml_esc "${R_DETAIL[$i]}")" "$(xml_esc "${R_STATUS[$i]}")"
     fi
     printf '  </testcase>\n'
   done

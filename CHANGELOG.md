@@ -49,6 +49,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`scripts/smoke-test.sh` leaves nothing behind and its reports parse.** The items check created a second item to learn an id and never deleted the first; it now reads and deletes the id of the one item it created. A response body with `"`, `<`, `&` or a control character broke the JSON and JUnit reports; they are escaped. An unknown `--format` exits 2 before any request, `--dry-run` prints the target and the requests it would send, and a curl failure fails its check with curl's exit code and message instead of a made-up HTTP 000. The report cases are unchanged. **Nothing to do when adopting:** the deploy workflow's calls use no changed option.
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
 
