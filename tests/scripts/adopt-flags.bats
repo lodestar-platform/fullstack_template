@@ -18,7 +18,8 @@ setup() {
   R="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$R"
   printf 'service %s here\n' "$OLD" > "$R/notes.md"
-  cp "$REPO/pyproject.toml" "$R/"
+  # a fixture of our own: the repo's pyproject names the adopted service in an adopted copy, and the old name is read from it
+  printf '[project]\nname = "%s"\n' "$OLD" > "$R/pyproject.toml"
   printf '{\n  ".": "4.2.0"\n}\n' > "$R/.release-please-manifest.json"
   cp "$REPO/release-please-config.json" "$R/"
   # no Makefile and no charts in the tree: the helm and ruff steps stay out of the way
