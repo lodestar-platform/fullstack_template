@@ -77,7 +77,7 @@ def test_the_migration_is_one_script_that_passes_the_current_charts_values() -> 
     script = (ROOT / "scripts" / "migrate-to-bootstrap.sh").read_text("utf-8")
     code = "\n".join(ln for ln in script.splitlines() if not ln.lstrip().startswith("#"))
     assert "reuse-values" not in code
-    assert 'values=(-f "$CHART/values.$ENV_NAME.yaml")' in code
+    assert 'values=(-f "$CHART/values.$DEPLOY_ENV.yaml")' in code
 
 
 # A code span or a fenced line holding `make <targets>`: the words up to an operator or a comment.
@@ -291,7 +291,7 @@ def test_only_a_page_the_adapter_leaves_alone_may_keep_a_placeholder_path() -> N
 
 
 def test_the_make_target_scan_reads_code_only_and_skips_placeholders() -> None:
-    text = "make sure of it\n`make test` and `HELM_ENV=dev make k8s-apply`\n"
+    text = "make sure of it\n`make test` and `DEPLOY_ENV=dev make k8s-apply`\n"
     text += "`make security-<step>` `make kind-*-test`\n```bash\nmake -s lock-check\n```\n"
     text += "`make kind-up kind-deploy` `make test-e2e / test-live` `make -C x lint FOO=1 # c`\n"
     text += '`make smoke-test URL=u -- smoke-test --out a` `make k8s-logs ARGS="-f x" y`\n'

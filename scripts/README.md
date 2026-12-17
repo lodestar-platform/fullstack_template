@@ -68,7 +68,7 @@ from); `lib_helm_ns` in `lib/common.sh` computes it:
 ```
 --namespace  (explicit, wins)
    ↓
---env → <HELM_RELEASE>-<env>        (app ns, e.g. your-service-name-dev)
+--env → <DEPLOY_RELEASE>-<env>        (app ns, e.g. your-service-name-dev)
         <app-ns>-db                 (db ns, e.g. your-service-name-dev-db)
    ↓
 services.yaml `namespace:`  (fallback)

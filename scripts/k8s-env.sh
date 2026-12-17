@@ -50,8 +50,8 @@ trap 'lib_err_trap "k8s-env" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # ---- Defaults ---------------------------------------------------------------
 ACTION="apply"
-ENV_NAME="dev"
-HELM_RELEASE="${HELM_RELEASE:-your-service-name}"
+DEPLOY_ENV="dev"
+DEPLOY_RELEASE="${DEPLOY_RELEASE:-your-service-name}"
 NAMESPACE=""
 ONLY=""
 TIMEOUT="${ROLLOUT_TIMEOUT:-240}"
@@ -59,7 +59,7 @@ WAIT_TRIES="${WAIT_TRIES:-1}"          # rollout status already blocks; 1 pass
 NO_WAIT="false"
 # Helm keeps this many release revisions, as the deploy does (scripts/ci/deploy-env.sh); the bootstrap's
 # Secrets quota allows them.
-HELM_HISTORY_MAX=5
+DEPLOY_HISTORY_MAX=5
 DRY_RUN="${DRY_RUN:-false}"
 LIB_ASSUME_YES="${LIB_ASSUME_YES:-false}"
 
@@ -106,8 +106,8 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     apply|delete|status|wait)  ACTION="$1"; shift ;;
-    -e|--env)        ENV_NAME="$2"; shift 2 ;;
-    --release)       HELM_RELEASE="$2"; shift 2 ;;
+    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
+    --release)       DEPLOY_RELEASE="$2"; shift 2 ;;
     --values)        EXTRA_VALUES+=("$2"); shift 2 ;;
     --set)           SET_ARGS+=("$2"); shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
@@ -123,7 +123,7 @@ done
 
 # ---- Resolve values file, chart dir + namespace -----------------------------
 [ -d "${LIB_CHART_DIR}" ] || die "chart not found: ${LIB_CHART_DIR}"
-VALUES_FILE="$(lib_helm_values_file "${ENV_NAME}")"
+VALUES_FILE="$(lib_helm_values_file "${DEPLOY_ENV}")"
 log_meta "chart  : ${VALUES_FILE%/*}"
 log_meta "values : ${VALUES_FILE#"${LIB_REPO_ROOT}"/}"
 
@@ -156,8 +156,8 @@ fi
 # ---- Resolve namespace (override > chart convention) ------------------------
 resolve_namespace() {
   if [ -n "${NAMESPACE}" ]; then return 0; fi
-  NAMESPACE="$(lib_helm_ns app "${ENV_NAME}")"
-  [ -n "${NAMESPACE}" ] || die "could not resolve app namespace for env '${ENV_NAME}'; pass --namespace"
+  NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
+  [ -n "${NAMESPACE}" ] || die "could not resolve app namespace for env '${DEPLOY_ENV}'; pass --namespace"
 }
 
 # ---- Preflight --------------------------------------------------------------
@@ -200,7 +200,7 @@ wait_for_services() {
 # Actions
 # ===========================================================================
 cmd_apply() {
-  lib_banner "k8s-env apply" "env=${ENV_NAME}  release=${HELM_RELEASE}  ns=${NAMESPACE}"
+  lib_banner "k8s-env apply" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
   log_info "values   : ${VALUES_FILE#"$LIB_REPO_ROOT"/}"
   log_info "namespace: ${NAMESPACE}"
 
@@ -208,7 +208,7 @@ cmd_apply() {
   # use the same command. The chart makes a new migration Job per release revision,
   # so there is no migration Job to delete-recreate. Extra -f files (from --values)
   # override values.<env>.yaml; --set KEY=VALUE (repeatable) overrides individual values.
-  local -a helm=(upgrade --install "${HELM_RELEASE}" "${LIB_CHART_DIR}" -f "${VALUES_FILE}" --history-max "${HELM_HISTORY_MAX}" --server-side=true --force-conflicts)
+  local -a helm=(upgrade --install "${DEPLOY_RELEASE}" "${LIB_CHART_DIR}" -f "${VALUES_FILE}" --history-max "${DEPLOY_HISTORY_MAX}" --server-side=true --force-conflicts)
   local vf s
   for vf in "${EXTRA_VALUES[@]}"; do helm+=(-f "${vf}"); done
   for s in "${SET_ARGS[@]}"; do helm+=(--set "${s}"); done
@@ -222,7 +222,7 @@ cmd_apply() {
   # error, except "not found".
   local ctx
   ctx="$(kubectl config current-context 2>/dev/null || echo "<current-context>")"
-  local -a migrate=("${LIB_DIR}/migrate-to-bootstrap.sh" "${ENV_NAME}" --context "${ctx}" --release "${HELM_RELEASE}" --namespace "${NAMESPACE}")
+  local -a migrate=("${LIB_DIR}/migrate-to-bootstrap.sh" "${DEPLOY_ENV}" --context "${ctx}" --release "${DEPLOY_RELEASE}" --namespace "${NAMESPACE}")
   for vf in "${EXTRA_VALUES[@]}"; do migrate+=(--values "${vf}"); done
   for s in "${SET_ARGS[@]}"; do migrate+=(--set "${s}"); done
   [ "${#migrate[@]}" -gt 9 ] || migrate+=(--env-values-only)
@@ -238,24 +238,24 @@ cmd_apply() {
     # The revision comes from yq: only the pinned one. The manifest is read and classified by
     # scripts/lib/manifest.sh, as the script does: one it cannot classify stops the deploy.
     local history="" manifest="" documents="" rev="" rc=0
-    history="$(helm history "${HELM_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
+    history="$(helm history "${DEPLOY_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
     if [ "${rc}" -ne 0 ]; then
       grep -q "release: not found" <<<"${history}" \
-        || die "could not read release ${HELM_RELEASE} in ${NAMESPACE}: ${history}"
+        || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE}: ${history}"
     else
       yq::require_pinned "${LIB_REPO_ROOT}" || die "the release gate needs the pinned yq"
       rev="$(yq -p json '([.[] | select(.status == "deployed")] | reverse | .[0].revision) // (reverse | .[0].revision) // ""' <<<"${history}")" \
-        || die "could not read the history of release ${HELM_RELEASE}"
-      [ -n "${rev}" ] || die "release ${HELM_RELEASE} in ${NAMESPACE} has a history but no revision: ${history}"
+        || die "could not read the history of release ${DEPLOY_RELEASE}"
+      [ -n "${rev}" ] || die "release ${DEPLOY_RELEASE} in ${NAMESPACE} has a history but no revision: ${history}"
     fi
     if [ -n "${rev}" ]; then
-      manifest="$(helm get manifest "${HELM_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
-        || die "could not read release ${HELM_RELEASE} in ${NAMESPACE} (above)"
+      manifest="$(helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
+        || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE} (above)"
       documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" \
-        || die "cannot classify the manifest of release ${HELM_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
+        || die "cannot classify the manifest of release ${DEPLOY_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
     fi
     if manifest::holds "${documents}"; then
-      log_warn "release ${HELM_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
+      log_warn "release ${DEPLOY_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
       log_step "${migrate[*]}"
       "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
     fi
@@ -264,7 +264,7 @@ cmd_apply() {
   # The chart creates no namespace (namespaces.create=false). The namespaces, with the
   # restricted Pod Security labels, the quota, the LimitRange and the deployer RBAC, come
   # from the admin bootstrap: render it and apply it first (idempotent; needs admin rights).
-  local -a boot=("${LIB_DIR}/k8s-bootstrap.sh" "${ENV_NAME}" --release "${HELM_RELEASE}" --namespace "${NAMESPACE}")
+  local -a boot=("${LIB_DIR}/k8s-bootstrap.sh" "${DEPLOY_ENV}" --release "${DEPLOY_RELEASE}" --namespace "${NAMESPACE}")
   log_step "${boot[*]} | kubectl apply -f -"
   if [ "${DRY_RUN}" = "true" ]; then
     run "${boot[*]} | kubectl apply -f -"
@@ -281,17 +281,17 @@ cmd_apply() {
     wait_for_services "${NAMESPACE}" || die "environment did not become ready"
   fi
 
-  log_ok "apply complete for env=${ENV_NAME} (release ${HELM_RELEASE} in ${NAMESPACE})"
+  log_ok "apply complete for env=${DEPLOY_ENV} (release ${DEPLOY_RELEASE} in ${NAMESPACE})"
 }
 
 cmd_wait() {
-  lib_banner "k8s-env wait" "env=${ENV_NAME}  ns=${NAMESPACE}"
+  lib_banner "k8s-env wait" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   wait_for_services "${NAMESPACE}" || die "environment did not become ready"
   log_ok "all targeted services available"
 }
 
 cmd_status() {
-  lib_banner "k8s-env status" "env=${ENV_NAME}  ns=${NAMESPACE}"
+  lib_banner "k8s-env status" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   log_info "namespace: ${NAMESPACE}"
   echo
   log_step "kubectl -n ${NAMESPACE} get deployments"
@@ -313,14 +313,14 @@ cmd_status() {
 }
 
 cmd_delete() {
-  lib_banner "k8s-env delete" "env=${ENV_NAME}  release=${HELM_RELEASE}  ns=${NAMESPACE}"
-  confirm "uninstall release ${HELM_RELEASE} (env=${ENV_NAME}) from ${NAMESPACE}?" || exit 0
-  log_step "helm uninstall ${HELM_RELEASE} -n ${NAMESPACE}"
-  run helm uninstall "${HELM_RELEASE}" -n "${NAMESPACE}"
+  lib_banner "k8s-env delete" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
+  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE}?" || exit 0
+  log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}"
+  run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}"
   # The namespaces come from the bootstrap, not the release, so they persist; note how
   # to remove them so a re-install starts clean (and a lingering -db PVC is a choice).
   log_warn "release removed; namespaces ${NAMESPACE} and ${NAMESPACE}-db persist — delete them with: kubectl delete namespace ${NAMESPACE} ${NAMESPACE}-db"
-  log_ok "delete complete for env=${ENV_NAME}"
+  log_ok "delete complete for env=${DEPLOY_ENV}"
 }
 
 # ---- Dispatch ---------------------------------------------------------------

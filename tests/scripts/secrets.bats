@@ -17,7 +17,7 @@ setup() {
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES STUB_UID
-  export HELM_RELEASE=demo
+  export DEPLOY_RELEASE=demo
   SEC="$(sed -n 's/^SECRET_NAME="\(.*\)"$/\1/p' "$SCRIPT")"
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' > "$SVC"
@@ -52,10 +52,10 @@ esac'
   run ! grep -q "^kubectl" "$STUB_LOG"
 }
 
-@test "the namespace comes from --namespace, --env, HELM_RELEASE or services.yaml, in that order" {
+@test "the namespace comes from --namespace, --env, DEPLOY_RELEASE or services.yaml, in that order" {
   run bash "$SCRIPT" show -e dev -n explicit
   [[ "$output" == *"ns=explicit "* ]]
-  HELM_RELEASE=acme run bash "$SCRIPT" show -e qa
+  DEPLOY_RELEASE=acme run bash "$SCRIPT" show -e qa
   [[ "$output" == *"ns=acme-qa "* ]]
   run bash "$SCRIPT" show
   [[ "$output" == *"ns=fx-app "* ]]

@@ -17,7 +17,7 @@ setup() {
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
   unset DRY_RUN LIB_ASSUME_YES
-  export HELM_RELEASE=demo
+  export DEPLOY_RELEASE=demo
   MANIFEST="$BATS_TEST_TMPDIR/manifest.yaml"
   cat > "$MANIFEST" <<'YAML'
 ---

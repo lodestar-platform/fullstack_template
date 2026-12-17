@@ -60,7 +60,7 @@ jobs:
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     env:
       DEPLOY_ENV: ${{ inputs.environment }}
-      HELM_TIMEOUT: ${{ vars.HELM_TIMEOUT || '5m' }}
+      DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,8 +117,8 @@ jobs:
         run: |
           NAMESPACE="${SERVICE_NAME}-${DEPLOY_ENV}"
           helm history "${SERVICE_NAME}" -n "${NAMESPACE}" --max 5
-          # --history-max: the same as HELM_HISTORY_MAX in scripts/ci/deploy-env.sh (the quota allows it).
-          helm rollback "${SERVICE_NAME}" ${REVISION:+"${REVISION}"} -n "${NAMESPACE}" --server-side=true --force-conflicts --wait --timeout "${HELM_TIMEOUT}" --history-max 5
+          # --history-max: the same as DEPLOY_HISTORY_MAX in scripts/ci/deploy-env.sh (the quota allows it).
+          helm rollback "${SERVICE_NAME}" ${REVISION:+"${REVISION}"} -n "${NAMESPACE}" --server-side=true --force-conflicts --wait --timeout "${DEPLOY_TIMEOUT}" --history-max 5
           helm history "${SERVICE_NAME}" -n "${NAMESPACE}" --max 5
           echo "- Rolled ${SERVICE_NAME} back in ${DEPLOY_ENV} (revision: ${REVISION:-previous})" >> "$GITHUB_STEP_SUMMARY"
       # A report only: Helm has no per-revision removal, and this job changes nothing.

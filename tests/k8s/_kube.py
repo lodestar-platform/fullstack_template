@@ -355,10 +355,11 @@ class Pushed(NamedTuple):
 
 
 def helm_timeout() -> str:
-    """The deploy workflow's default HELM_TIMEOUT (`vars.HELM_TIMEOUT || '<default>'`)."""
+    """The deploy workflow's default DEPLOY_TIMEOUT (`vars.DEPLOY_TIMEOUT || '<default>'`)."""
     text = (ROOT / ".github" / "workflows" / "deploy.yml").read_text()
-    found: set[str] = set(re.findall(r"vars\.HELM_TIMEOUT \|\| '([^']+)'", text))
-    assert len(found) == 1, f"deploy.yml has no single default HELM_TIMEOUT: {found}"
+    pattern = r"vars\.DEPLOY_TIMEOUT \|\| vars\.HELM_TIMEOUT \|\| '([^']+)'"
+    found: set[str] = set(re.findall(pattern, text))
+    assert len(found) == 1, f"deploy.yml has no single default DEPLOY_TIMEOUT: {found}"
     return found.pop()
 
 
@@ -428,7 +429,7 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
 ) -> tuple[int, str]:
     """scripts/ci/deploy-env.sh as deploy.yml runs it, with DEPLOY_ENV=kind: helm and kubectl as
     the deployer on fst (``user``, else the local deployer), the pushed images by digest, the
-    deploy workflow's default HELM_TIMEOUT, KIND_VALUES the secrets, the kind values and these
+    deploy workflow's default DEPLOY_TIMEOUT, KIND_VALUES the secrets, the kind values and these
     files. ``verify`` replaces deploy-verify.sh (VERIFY_SCRIPT); ``preview_pr`` deploys that pull
     request's preview release (PREVIEW_PR), without the kind secrets: its values file names the
     bootstrap's Secrets. ``render`` writes the release's render there instead of deploying
@@ -451,7 +452,7 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
         "DEPLOY_IMAGES": ",".join(DEPLOY_IMAGES),
         "DIGESTS": json.dumps(pushed.digests),
         "IMAGE_TAG": pushed.tag,
-        "HELM_TIMEOUT": timeout or helm_timeout(),
+        "DEPLOY_TIMEOUT": timeout or helm_timeout(),
         "BACKEND_PORT": str(config["BACKEND_PORT"]),
         "FRONTEND_PORT": str(config["FRONTEND_PORT"]),
         "API_VERSION": str(config["API_VERSION"]),

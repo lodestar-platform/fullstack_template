@@ -39,7 +39,7 @@ trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 
 # ---- Defaults ---------------------------------------------------------------
-ENV_NAME=""
+DEPLOY_ENV=""
 NAMESPACE=""
 CRONJOB="your-service-name-pg-backup"
 PVC="your-service-name-pg-backup-pvc"
@@ -74,7 +74,7 @@ EOF
 # ---- Flags ------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -e|--env)        ENV_NAME="$2"; shift 2 ;;
+    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     --cronjob)       CRONJOB="$2"; shift 2 ;;
     --pvc)           PVC="$2"; shift 2 ;;
@@ -94,9 +94,9 @@ done
 # <release>-<env>-db), so resolve THAT — not the app namespace.
 resolve_namespace() {
   [ -n "${NAMESPACE}" ] && return 0
-  if [ -n "${ENV_NAME}" ]; then
-    NAMESPACE="$(lib_helm_ns db "${ENV_NAME}")"
-    [ -n "${NAMESPACE}" ] || die "could not resolve db namespace for env '${ENV_NAME}'"
+  if [ -n "${DEPLOY_ENV}" ]; then
+    NAMESPACE="$(lib_helm_ns db "${DEPLOY_ENV}")"
+    [ -n "${NAMESPACE}" ] || die "could not resolve db namespace for env '${DEPLOY_ENV}'"
     return 0
   fi
   # No --env: derive the db namespace from services.yaml (append -db if missing).

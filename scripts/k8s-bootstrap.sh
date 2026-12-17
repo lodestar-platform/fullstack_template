@@ -58,12 +58,12 @@ label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
-  dev|qa|production|local|preview) ENV_NAME="$1"; shift ;;
+  dev|qa|production|local|preview) DEPLOY_ENV="$1"; shift ;;
   *) die "unknown environment '$1' (dev, qa, production, local or preview)" ;;
 esac
 
-args=() files=("$DIR/values.yaml" "$DIR/values.${ENV_NAME}.yaml") release="" namespace="" create_secrets=""
-chart_files=("$CHART/values.yaml" "$CHART/values.${ENV_NAME}.yaml") chart_sets=()
+args=() files=("$DIR/values.yaml" "$DIR/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
+chart_files=("$CHART/values.yaml" "$CHART/values.${DEPLOY_ENV}.yaml") chart_sets=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --release|--namespace)
@@ -88,7 +88,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -z "$create_secrets" || "$ENV_NAME" == preview ]] || die "--create-secrets is for preview only"
+[[ -z "$create_secrets" || "$DEPLOY_ENV" == preview ]] || die "--create-secrets is for preview only"
 [[ -n "$create_secrets" ]] || command -v helm >/dev/null 2>&1 || die "helm is required to render (scripts/tools.sh install helm4)"
 command -v yq >/dev/null 2>&1 || die "yq is required to read the config (scripts/tools.sh install yq)"
 # One config value: the bootstrap files merged in order (values.yaml, values.<env>.yaml, --values).
@@ -142,7 +142,7 @@ if [[ -n "$create_secrets" ]]; then
   echo "k8s-bootstrap: created ${namespace}/${app_secret} and ${db_namespace}/${db_secret}"
   exit 0
 fi
-chart_args=(-f "$CHART/values.${ENV_NAME}.yaml" -n "$namespace")
+chart_args=(-f "$CHART/values.${DEPLOY_ENV}.yaml" -n "$namespace")
 for f in "${chart_files[@]:2}"; do chart_args+=(-f "$f"); done
 for key in fullname:fullnameOverride nameOverride:nameOverride serviceAccountName:serviceAccount.name; do
   value="$(conf "${key%%:*}")"
@@ -161,7 +161,7 @@ if [[ "$gmp_rules" == "true" ]]; then
 fi
 
 # Render both before printing either, so a failure prints nothing.
-boot="$(helm template bootstrap "$DIR" -f "$DIR/values.${ENV_NAME}.yaml" "${args[@]}" \
+boot="$(helm template bootstrap "$DIR" -f "$DIR/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
   --set-string "release=$release" --set-string "namespace=$namespace")"
 app_rbac="$(helm template "$release" "$CHART" "${chart_args[@]}" --show-only templates/rbac.yaml)"
 # sharedServiceAccount (preview): the ServiceAccount the namespace's releases share; the app's
@@ -178,7 +178,7 @@ if [[ "$gmp_rules" == "true" ]]; then
   # already holds these alerts, and forcing gmp here would run them twice.
   flavour="$(yq ea ". as \$i ireduce ({}; . * \$i) | .monitoring.flavour // \"prometheus-operator\"" "${chart_files[@]}")"
   [[ "$flavour" == "gmp" ]] ||
-    die "gmpClusterRules is true but the chart's monitoring.flavour for ${ENV_NAME} is '${flavour}', not gmp: set monitoring.flavour: gmp in values.${ENV_NAME}.yaml (or --chart-values), or turn gmpClusterRules off"
+    die "gmpClusterRules is true but the chart's monitoring.flavour for ${DEPLOY_ENV} is '${flavour}', not gmp: set monitoring.flavour: gmp in values.${DEPLOY_ENV}.yaml (or --chart-values), or turn gmpClusterRules off"
   cluster_rules="$(helm template "$release" "$CHART" "${chart_args[@]}" \
     --set monitoring.gmp.clusterRules.enabled=true --show-only templates/gmp-cluster-rules.yaml)"
   # The chart's deploy guard refuses the placeholder runbook link in production, but this render is
@@ -186,7 +186,7 @@ if [[ "$gmp_rules" == "true" ]]; then
   # guard, the placeholder is built in pieces (infra/adapt/adopt.sh stamps every whole copy) and
   # matched in any case.
   placeholder_repo="your-org/""your-repo"
-  if [[ "$ENV_NAME" == production ]] && grep -Eiq "runbook_url: \"[^\"]*github\\.com/${placeholder_repo}/" <<<"$cluster_rules"; then
+  if [[ "$DEPLOY_ENV" == production ]] && grep -Eiq "runbook_url: \"[^\"]*github\\.com/${placeholder_repo}/" <<<"$cluster_rules"; then
     die "the ClusterRules' runbook links still use the placeholder monitoring.runbookUrl (github.com/${placeholder_repo}/...): set it in values.production.yaml (or --chart-values / --chart-set)"
   fi
 fi

@@ -16,7 +16,7 @@ helm list -n <SERVICE_NAME>-preview
 SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr <N>
 ```
 
-`--pr <N>` uninstalls the release, then deletes what Helm keeps: its migration Jobs and its PostgreSQL volume (the claim in `<SERVICE_NAME>-preview-db`). **That volume's data is lost.** The script refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`. It takes `HELM_TIMEOUT` (default `5m`) and `DB_SUFFIX` (default `db`) from the environment.
+`--pr <N>` uninstalls the release, then deletes what Helm keeps: its migration Jobs and its PostgreSQL volume (the claim in `<SERVICE_NAME>-preview-db`). **That volume's data is lost.** The script refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`. It takes `DEPLOY_TIMEOUT` (default `5m`) and `DB_SUFFIX` (default `db`) from the environment.
 
 To remove every preview whose pull request is not open, or that is older than `PREVIEW_TTL_DAYS` (default 7), give it the open pull request numbers. **An empty list means no pull request is open, so every preview goes:**
 
@@ -40,7 +40,7 @@ By make:
 
 ```bash
 cd <your-clone>
-make k8s-delete HELM_ENV=<env>
+make k8s-delete DEPLOY_ENV=<env>
 ```
 
 By the script:
@@ -129,7 +129,7 @@ minikube delete
 Only the release, on whichever cluster is current:
 
 ```bash
-make k8s-delete HELM_ENV=local
+make k8s-delete DEPLOY_ENV=local
 ```
 
 | Command | What it removes | Lost |
@@ -139,7 +139,7 @@ make k8s-delete HELM_ENV=local
 | `make compose-down-v` | the containers and their volumes | the local database |
 | `minikube stop` | nothing: it stops the cluster | nothing |
 | `minikube delete` | the whole minikube cluster | everything in it |
-| `make k8s-delete HELM_ENV=local` | the release only; the namespaces stay | the release's objects and the chart's backup volume |
+| `make k8s-delete DEPLOY_ENV=local` | the release only; the namespaces stay | the release's objects and the chart's backup volume |
 
 Details: [Local development on minikube, Clean up](./local-development-minikube.md#step-13-clean-up), [Infrastructure, Local cluster (kind)](./infrastructure.md#local-cluster-kind) and [Make targets](./make-targets.md).
 

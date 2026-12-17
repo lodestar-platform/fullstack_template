@@ -39,9 +39,9 @@ source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/sha256.sh"
 CHART="$REPO_ROOT/charts/your-service-name"
-ENV_NAME=local
+DEPLOY_ENV=local
 RELEASE=your-service-name
-NAMESPACE="$RELEASE-$ENV_NAME"
+NAMESPACE="$RELEASE-$DEPLOY_ENV"
 CT_NS="$RELEASE-ct"
 GROUP=system:authenticated
 
@@ -97,7 +97,7 @@ echo "kind-deploy: using $pin (1.$client client, 1.$server server)"
 cd "$REPO_ROOT"
 kc() { kubectl --context "$CONTEXT" "$@"; }
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
-deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.$ENV_NAME.yaml")"
+deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.$DEPLOY_ENV.yaml")"
 as_deployer=(--as "$deployer" --as-group "$GROUP")
 helm_as() { helm --kube-context "$CONTEXT" --kube-as-user "$deployer" --kube-as-group "$GROUP" "$@"; }
 fullname="$RELEASE"
@@ -153,10 +153,10 @@ done < <(jq -r '.include[].id' <<<"$matrix")
 ok "images built and loaded: $(jq -r '[.include[].id] | join(", ")' <<<"$matrix") ($tag)"
 
 # ---- 2. The admin bootstrap -------------------------------------------------------------------
-step "the admin bootstrap ($ENV_NAME) for $CT_NS, and the Gateway API CRDs"
+step "the admin bootstrap ($DEPLOY_ENV) for $CT_NS, and the Gateway API CRDs"
 # The release namespace's bootstrap comes with the release (step 4): a base chart from before the
 # bootstrap creates its namespaces itself, and the migration applies the bootstrap over them.
-bootstrap() { scripts/k8s-bootstrap.sh "$ENV_NAME" --release "$RELEASE" --namespace "$1" | kc apply -f -; }
+bootstrap() { scripts/k8s-bootstrap.sh "$DEPLOY_ENV" --release "$RELEASE" --namespace "$1" | kc apply -f -; }
 bootstrap "$CT_NS"
 # The pinned source and sha256 of charts/your-service-name/ci/crds/sources.tsv, from the crd-sources cache.
 crd_sha="$(awk -F'\t' '$1 == "gateway-api" {print $4}' "$CHART/ci/crds/sources.tsv")"
@@ -287,7 +287,7 @@ if [[ -n "$base" ]]; then
   if [[ "$predates" == true ]]; then
     step "move the release onto the bootstrap (scripts/migrate-to-bootstrap.sh, as cluster admin)"
     mapfile -t head_args < <(kind_args "$CHART" "$NAMESPACE")
-    scripts/migrate-to-bootstrap.sh "$ENV_NAME" --context "$CONTEXT" --release "$RELEASE" --namespace "$NAMESPACE" \
+    scripts/migrate-to-bootstrap.sh "$DEPLOY_ENV" --context "$CONTEXT" --release "$RELEASE" --namespace "$NAMESPACE" \
       --values "$values" "${head_args[@]}" --yes
     ok "migrated onto the bootstrap"
   fi

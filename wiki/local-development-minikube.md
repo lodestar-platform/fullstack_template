@@ -209,7 +209,7 @@ No build-only target (image build is bundled into `rebuild-and-roll`, which is
 the *iterate* step — see step 9). Use **① Manual** for the first build, or:
 
 ```bash
-make rebuild-and-roll HELM_ENV=local   # build + verify + roll + health (needs an existing release)
+make rebuild-and-roll DEPLOY_ENV=local   # build + verify + roll + health (needs an existing release)
 ```
 
 ### ③ Bash script
@@ -247,12 +247,12 @@ helm upgrade --install your-service-name charts/your-service-name --server-side=
 
 ```bash
 # Full deploy + verify (recommended):
-make deploy HELM_ENV=local \
-  HELM_ARGS="--values charts/your-service-name/values.secret.yaml"
+make deploy DEPLOY_ENV=local \
+  DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
 
 # Apply only (no verify):
-make k8s-apply HELM_ENV=local \
-  HELM_VALUES=charts/your-service-name/values.secret.yaml
+make k8s-apply DEPLOY_ENV=local \
+  DEPLOY_VALUES=charts/your-service-name/values.secret.yaml
 ```
 
 ### ③ Bash script
@@ -294,7 +294,7 @@ kubectl exec -n your-service-name-local-db your-service-name-postgresql-0 -- \
 ### ② make
 
 ```bash
-make k8s-status HELM_ENV=local    # deployments + pods + services + per-service rollout status
+make k8s-status DEPLOY_ENV=local    # deployments + pods + services + per-service rollout status
 ```
 
 ### ③ Bash script
@@ -328,9 +328,9 @@ Then:
 ### ② make
 
 ```bash
-make k8s-port-forward HELM_ENV=local K8S_PORT=8000   # backend only
+make k8s-port-forward DEPLOY_ENV=local K8S_PORT=8000   # backend only
 # All services (self-cleaning — kills every tunnel on Ctrl-C / exit):
-make k8s-port-forward-all HELM_ENV=local
+make k8s-port-forward-all DEPLOY_ENV=local
 ```
 
 ### ③ Bash script
@@ -386,8 +386,8 @@ stern -n your-service-name-local your-service-name
 ### ② make
 
 ```bash
-make k8s-logs HELM_ENV=local          # last 100 lines of every service, labelled
-make k8s-logs HELM_ENV=local HELM_ARGS="-f --since 5m"   # live, interleaved tail
+make k8s-logs DEPLOY_ENV=local          # last 100 lines of every service, labelled
+make k8s-logs DEPLOY_ENV=local DEPLOY_ARGS="-f --since 5m"   # live, interleaved tail
 ```
 
 ### ③ Bash script
@@ -430,8 +430,8 @@ roll with `--no-build`.
 ### ② make
 
 ```bash
-make rebuild-and-roll HELM_ENV=local               # all services
-make rebuild-and-roll HELM_ENV=local HELM_ARGS="--only backend"   # one service
+make rebuild-and-roll DEPLOY_ENV=local               # all services
+make rebuild-and-roll DEPLOY_ENV=local DEPLOY_ARGS="--only backend"   # one service
 ```
 
 ### ③ Bash script
@@ -497,7 +497,7 @@ kubectl create secret generic your-service-name-secret \
 ### ② make
 
 ```bash
-make secrets HELM_ENV=local                 # update from .env (keys only; values masked)
+make secrets DEPLOY_ENV=local                 # update from .env (keys only; values masked)
 ```
 
 ### ③ Bash script
@@ -527,7 +527,7 @@ kubectl exec -n your-service-name-local-db your-service-name-postgresql-0 -- \
 ### ② make
 
 ```bash
-make db-backup HELM_ENV=local
+make db-backup DEPLOY_ENV=local
 ```
 
 ### ③ Bash script
@@ -557,7 +557,7 @@ kind delete clusters --all                     # kind — everything
 ### ② make
 
 ```bash
-make k8s-delete HELM_ENV=local
+make k8s-delete DEPLOY_ENV=local
 ```
 
 ### ③ Bash script
@@ -719,7 +719,7 @@ kubectl logs -n your-service-name-local <pod-name> --previous
 kubectl get deploy -n your-service-name-local your-service-name-backend \
   -o jsonpath='{.spec.template.spec.containers[0].envFrom}{"\n"}{.spec.template.spec.containers[0].env}{"\n"}{.spec.template.spec.volumes}{"\n"}'
 # Migration didn't complete? Re-apply — each upgrade creates a new per-revision Job:
-make deploy HELM_ENV=local HELM_ARGS="--values charts/your-service-name/values.secret.yaml"
+make deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
 ```
 
 ---

@@ -61,7 +61,7 @@ mkdir -p "$run"
   cd "$deployed"
   DEPLOY_ENV="$DRIFT_ENV" CHART_DIR="$(constant CHART_DIR)" DEPLOY_IMAGES="$(constant DEPLOY_IMAGES)" \
     BACKEND_PORT="$(constant BACKEND_PORT)" FRONTEND_PORT="$(constant FRONTEND_PORT)" \
-    API_VERSION="$(constant API_VERSION)" IMAGE_TAG="$image_tag" HELM_TIMEOUT=5m WORK_DIR="$run" \
+    API_VERSION="$(constant API_VERSION)" IMAGE_TAG="$image_tag" DEPLOY_TIMEOUT=5m WORK_DIR="$run" \
     MATRIX_CMD="$PYTHON $deployed/.github/scripts/container_matrix.py" DEPLOY_RENDER_ONLY="$OUT" \
     bash scripts/ci/deploy-env.sh
 )

@@ -5,7 +5,7 @@ A deploy that keeps a failed release (no --rollback-on-failure) and waited as lo
 fails on that at once (wiki/database.md, "Proven on kind"). So each wait is below the deadline. The
 one exception is a wait that rolls back on failure: scripts/ci/deploy-env.sh's upgrade
 (--rollback-on-failure) uninstalls a failed first install and rolls a failed upgrade back, so no
-retry meets the stale condition; it takes deploy.yml's HELM_TIMEOUT, which is still below.
+retry meets the stale condition; it takes deploy.yml's DEPLOY_TIMEOUT, which is still below.
 
 Static, offline.
 """
@@ -33,7 +33,7 @@ def _seconds(duration: str) -> int:
 
 
 def _waits() -> list[tuple[str, str]]:
-    """(where, duration) of every Helm wait of a deploy path: the workflows' HELM_TIMEOUT defaults
+    """(where, duration) of every Helm wait of a deploy path: the workflows' DEPLOY_TIMEOUT defaults
     (deploy-env.sh's upgrade and rollback, deploy-ops.yml's rollback, preview.yml's deploy and
     preview-cleanup.sh's uninstall), preview-cleanup.sh's own default, and each literal --timeout of
     an install, upgrade or rollback in the kind deploy, the bootstrap migration and the kind tests,
@@ -42,12 +42,12 @@ def _waits() -> list[tuple[str, str]]:
     found = []
     for wf in ("deploy.yml", "deploy-ops.yml", "preview.yml"):
         text = (ROOT / ".github" / "workflows" / wf).read_text()
-        defaults = re.findall(r"vars\.HELM_TIMEOUT \|\| '([^']+)'", text)
+        defaults = re.findall(r"vars\.DEPLOY_TIMEOUT \|\| vars\.HELM_TIMEOUT \|\| '([^']+)'", text)
         assert defaults, wf
         found += [(wf, d) for d in defaults]
     cleanup = (ROOT / "scripts/ci/preview-cleanup.sh").read_text()
     found += [
-        ("preview-cleanup.sh", d) for d in re.findall(rf"HELM_TIMEOUT:-({DURATION})\}}", cleanup)
+        ("preview-cleanup.sh", d) for d in re.findall(rf"DEPLOY_TIMEOUT:-({DURATION})\}}", cleanup)
     ]
     bootstrap = (ROOT / "scripts/migrate-to-bootstrap.sh").read_text()
     found += [
@@ -82,10 +82,10 @@ def test_each_wait_is_below_the_progress_deadline(where: str, duration: str) -> 
 
 
 def test_the_one_path_that_may_wait_as_long_rolls_back_on_failure() -> None:
-    """deploy-env.sh's upgrade waits HELM_TIMEOUT with --rollback-on-failure (see the module)."""
+    """deploy-env.sh's upgrade waits DEPLOY_TIMEOUT with --rollback-on-failure (see the module)."""
     script = (ROOT / "scripts/ci/deploy-env.sh").read_text()
     flags = (
         "--rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs "
-        '--timeout "$HELM_TIMEOUT"'
+        '--timeout "$DEPLOY_TIMEOUT"'
     )
     assert flags in script

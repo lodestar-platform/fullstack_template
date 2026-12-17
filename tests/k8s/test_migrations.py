@@ -257,7 +257,7 @@ class Cluster:
 
     def deploy_env(self, pushed: Pushed, *values: Path) -> tuple[int, str]:
         """scripts/ci/deploy-env.sh itself, through its test-only DEPLOY_ENV=kind (_kube.deploy_env:
-        as the deployer, the deploy workflow's default HELM_TIMEOUT, the pushed images by digest),
+        as the deployer, the deploy workflow's default DEPLOY_TIMEOUT, the pushed images by digest),
         with this release's timeouts and scrape peers (COMMON's and kind_args's) as values."""
         common = self.work / "common.yaml"
         peers = {

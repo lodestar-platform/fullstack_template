@@ -24,7 +24,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES
+  unset DRY_RUN DEPLOY_RELEASE LIB_ASSUME_YES
 }
 
 # golden FILE — $output must equal the golden file; UPDATE_GOLDEN=1 rewrites it instead.

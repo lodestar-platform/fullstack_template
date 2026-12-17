@@ -36,7 +36,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "certs-local" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # ---- Defaults ---------------------------------------------------------------
-ENV_NAME="dev"
+DEPLOY_ENV="dev"
 NAMESPACE=""
 ISSUER="selfsigned"
 DO_CA="true"
@@ -68,7 +68,7 @@ EOF
 # ---- Flags ------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -e|--env)        ENV_NAME="$2"; shift 2 ;;
+    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     --issuer)        ISSUER="$2"; shift 2 ;;
     --no-ca)         DO_CA="false"; shift ;;
@@ -82,15 +82,15 @@ done
 # ---- Resolve namespace (override > chart convention) ------------------------
 resolve_target() {
   if [ -z "${NAMESPACE}" ]; then
-    NAMESPACE="$(lib_helm_ns app "${ENV_NAME}")"
-    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${ENV_NAME}'"
+    NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
+    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${DEPLOY_ENV}'"
   fi
 }
 
 # ---- Read the chart's values.<env>.yaml Ingress TLS secretName + hosts -------
 read_ingress_tls() {                    # sets SECRET_NAME, CERT_NAME, DNS_NAMES[]
   need_cmd yq
-  local vf; vf="$(lib_helm_values_file "${ENV_NAME}")"
+  local vf; vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
   SECRET_NAME="$(yq eval '.edge.ingress.tlsSecretName // ""' "${vf}" 2>/dev/null)"
   [ -n "${SECRET_NAME}" ] || die "no edge.ingress.tlsSecretName in ${vf}"
   # hosts is a map (root, and api when set); take its non-empty values as the DNS names.
@@ -108,7 +108,7 @@ read_ingress_tls
 
 # ---- Apply the ClusterIssuer (unless --no-ca) --------------------------------
 if [ "${DO_CA}" = "true" ]; then
-  lib_banner "certs-local (setup)" "env=${ENV_NAME}  ns=${NAMESPACE}  issuer=${ISSUER}"
+  lib_banner "certs-local (setup)" "env=${DEPLOY_ENV}  ns=${NAMESPACE}  issuer=${ISSUER}"
   log_step "applying selfsigned ClusterIssuer ${ISSUER}"
   issuer_yaml="apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
@@ -130,7 +130,7 @@ spec:
     printf '%s\n' "${issuer_yaml}" | kubectl apply -f -
   fi
 else
-  lib_banner "certs-local (setup)" "env=${ENV_NAME}  ns=${NAMESPACE}  issuer=${ISSUER} (existing)"
+  lib_banner "certs-local (setup)" "env=${DEPLOY_ENV}  ns=${NAMESPACE}  issuer=${ISSUER} (existing)"
 fi
 
 # ---- Emit + apply the Certificate ------------------------------------------

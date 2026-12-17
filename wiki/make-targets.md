@@ -29,16 +29,18 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 
 | Variable | Default | Used by |
 |---|---|---|
-| `HELM_ENV` | `dev` | every `k8s-*` target, `deploy`, `rebuild-and-roll`, `secrets`, `db-backup`, `certs`: selects `charts/your-service-name/values.<HELM_ENV>.yaml` |
-| `HELM_RELEASE` | `your-service-name` | the same targets, except `k8s-pods` and `k8s-services` (they read the namespace `your-service-name-<HELM_ENV>` as written) |
-| `HELM_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
-| `HELM_ARGS` | empty | passes extra flags to the script behind `deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `rebuild-and-roll`, `smoke-test`, `secrets`, `db-backup` and `certs` (for example `HELM_ARGS="--only backend,frontend"`) |
+| `DEPLOY_ENV` | `dev` | every `k8s-*` target, `deploy`, `rebuild-and-roll`, `secrets`, `db-backup`, `certs`: selects `charts/your-service-name/values.<DEPLOY_ENV>.yaml` |
+| `DEPLOY_RELEASE` | `your-service-name` | the same targets, except `k8s-pods` and `k8s-services` (they read the namespace `your-service-name-<DEPLOY_ENV>` as written) |
+| `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
+| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `rebuild-and-roll`, `smoke-test`, `secrets`, `db-backup` and `certs` (for example `DEPLOY_ARGS="--only backend,frontend"`) |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
 | `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
 | `IDS`, `FILE`, `FUNC`, `SERVICE`, `REQUIREMENTS` | none, none, none, none, `requirements.txt` | `image-checks`, `test-file`, `test-file-function`, `compose-logs`, `export-requirements` |
+
+The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still work until the next minor release: the new name wins when both are set, and an old name alone prints a warning.
 
 ## Dev loop
 
@@ -105,24 +107,24 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 
 ## K8s helpers and the operational scripts
 
-These drive the Helm chart through the scripts in [`scripts/`](../scripts/README.md). `HELM_ENV` and `HELM_RELEASE` are in [Variables](#variables).
+These drive the Helm chart through the scripts in [`scripts/`](../scripts/README.md). `DEPLOY_ENV` and `DEPLOY_RELEASE` are in [Variables](#variables).
 
 | Command | What it does | Details |
 |---|---|---|
-| `make k8s-apply HELM_ENV=<env>` | `helm upgrade --install` of the environment, then wait for the services (`scripts/k8s-env.sh apply`). On a cluster where you are the admin it applies the bootstrap first; add `HELM_VALUES=<file>` for a values file | [Operations runbook](./operations-runbook.md#standard-deployment), [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
-| `make k8s-delete HELM_ENV=<env>` | uninstall the release (asks to confirm; **destructive**) | [Teardown](./teardown.md) |
-| `make k8s-build HELM_ENV=<env>` | render the manifests (`helm template`), no cluster | [Infrastructure](./infrastructure.md#kubernetes-resources) |
-| `make k8s-status HELM_ENV=<env>` | deployments, pods, services and rollout status | [Local development on minikube](./local-development-minikube.md#step-6-verify-the-deployment) |
-| `make k8s-pods HELM_ENV=<env>`, `make k8s-services HELM_ENV=<env>` | list the pods, or the services, in `your-service-name-<env>` | [Operations runbook](./operations-runbook.md#pod-health) |
-| `make k8s-wait HELM_ENV=<env>` | wait until the services are Ready | [Local development on minikube](./local-development-minikube.md#step-5-deploy-the-stack) |
-| `make k8s-port-forward HELM_ENV=<env> K8S_PORT=8000`, `make k8s-port-forward-all HELM_ENV=<env>` | forward the backend, or every service, to localhost | [Local development on minikube](./local-development-minikube.md#step-7-access-the-services) |
-| `make k8s-logs HELM_ENV=<env>` | aggregate and tail the logs of every service | [Local development on minikube](./local-development-minikube.md#step-8-watch-the-logs) |
-| `make deploy HELM_ENV=<env>` | the full deploy and the in-cluster verify gate (`scripts/e2e.sh deploy`) | [Operations runbook](./operations-runbook.md#standard-deployment) |
-| `make rebuild-and-roll HELM_ENV=<env>` | rebuild each image, roll it, health-check it | [Local development on minikube](./local-development-minikube.md#step-9-iterate-after-a-code-change--rebuild--roll) |
+| `make k8s-apply DEPLOY_ENV=<env>` | `helm upgrade --install` of the environment, then wait for the services (`scripts/k8s-env.sh apply`). On a cluster where you are the admin it applies the bootstrap first; add `DEPLOY_VALUES=<file>` for a values file | [Operations runbook](./operations-runbook.md#standard-deployment), [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
+| `make k8s-delete DEPLOY_ENV=<env>` | uninstall the release (asks to confirm; **destructive**) | [Teardown](./teardown.md) |
+| `make k8s-build DEPLOY_ENV=<env>` | render the manifests (`helm template`), no cluster | [Infrastructure](./infrastructure.md#kubernetes-resources) |
+| `make k8s-status DEPLOY_ENV=<env>` | deployments, pods, services and rollout status | [Local development on minikube](./local-development-minikube.md#step-6-verify-the-deployment) |
+| `make k8s-pods DEPLOY_ENV=<env>`, `make k8s-services DEPLOY_ENV=<env>` | list the pods, or the services, in `your-service-name-<env>` | [Operations runbook](./operations-runbook.md#pod-health) |
+| `make k8s-wait DEPLOY_ENV=<env>` | wait until the services are Ready | [Local development on minikube](./local-development-minikube.md#step-5-deploy-the-stack) |
+| `make k8s-port-forward DEPLOY_ENV=<env> K8S_PORT=8000`, `make k8s-port-forward-all DEPLOY_ENV=<env>` | forward the backend, or every service, to localhost | [Local development on minikube](./local-development-minikube.md#step-7-access-the-services) |
+| `make k8s-logs DEPLOY_ENV=<env>` | aggregate and tail the logs of every service | [Local development on minikube](./local-development-minikube.md#step-8-watch-the-logs) |
+| `make deploy DEPLOY_ENV=<env>` | the full deploy and the in-cluster verify gate (`scripts/e2e.sh deploy`) | [Operations runbook](./operations-runbook.md#standard-deployment) |
+| `make rebuild-and-roll DEPLOY_ENV=<env>` | rebuild each image, roll it, health-check it | [Local development on minikube](./local-development-minikube.md#step-9-iterate-after-a-code-change--rebuild--roll) |
 | `make smoke-test SMOKE_BASE_URL=<url>` | HTTP smoke test of the live surface | [Local development on minikube](./local-development-minikube.md#step-10-smoke-test-the-http-surface) |
-| `make secrets HELM_ENV=<env>` | create or update a namespace Secret from `./.env` (keys only; values masked) | [Operations runbook, Rotate secrets](./operations-runbook.md#rotate-secrets) |
-| `make db-backup HELM_ENV=<env>` | an on-demand PostgreSQL backup | [Operations runbook](./operations-runbook.md#postgresql-backup) |
-| `make certs HELM_ENV=<env>` | wire self-signed TLS through cert-manager (a local cluster) | [Operations runbook](./operations-runbook.md#certificate-renewal), [Local development on minikube](./local-development-minikube.md) |
+| `make secrets DEPLOY_ENV=<env>` | create or update a namespace Secret from `./.env` (keys only; values masked) | [Operations runbook, Rotate secrets](./operations-runbook.md#rotate-secrets) |
+| `make db-backup DEPLOY_ENV=<env>` | an on-demand PostgreSQL backup | [Operations runbook](./operations-runbook.md#postgresql-backup) |
+| `make certs DEPLOY_ENV=<env>` | wire self-signed TLS through cert-manager (a local cluster) | [Operations runbook](./operations-runbook.md#certificate-renewal), [Local development on minikube](./local-development-minikube.md) |
 
 ## Kind cluster and tests
 
@@ -204,7 +206,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 
 | Script | Who runs it | By hand |
 |---|---|---|
-| `deploy-env.sh` | CI (`deploy.yml`, `deploy-ops.yml`, `preview.yml`); a person only to render | the whole deploy is driven by environment variables. To see what a deploy would apply, without any cluster call: `SERVICE_NAME=<name> DEPLOY_ENV=<env> CHART_DIR=charts/your-service-name DEPLOY_IMAGES=backend,frontend IMAGE_TAG=<tag> DIGESTS='<json>' HELM_TIMEOUT=5m BACKEND_PORT=8000 API_VERSION=v1 DEPLOY_RENDER_ONLY=<file> bash scripts/ci/deploy-env.sh`. The variables are listed in the script's header ([CI/CD, Deploy chain](./ci-cd.md#deploy-chain)); use a workflow run for a real deploy |
+| `deploy-env.sh` | CI (`deploy.yml`, `deploy-ops.yml`, `preview.yml`); a person only to render | the whole deploy is driven by environment variables. To see what a deploy would apply, without any cluster call: `SERVICE_NAME=<name> DEPLOY_ENV=<env> CHART_DIR=charts/your-service-name DEPLOY_IMAGES=backend,frontend IMAGE_TAG=<tag> DIGESTS='<json>' DEPLOY_TIMEOUT=5m BACKEND_PORT=8000 API_VERSION=v1 DEPLOY_RENDER_ONLY=<file> bash scripts/ci/deploy-env.sh`. The variables are listed in the script's header ([CI/CD, Deploy chain](./ci-cd.md#deploy-chain)); use a workflow run for a real deploy |
 | `deploy-verify.sh` | CI (called by `deploy-env.sh`) | `--release`, `--namespace`, `--name`, `--components`, with `<COMPONENT>_IMAGE_DIGEST` in the environment; read-only, so a person may run it against a release |
 | `preview-cleanup.sh` | CI (`preview.yml`); a person to remove a preview | `SERVICE_NAME=<name> scripts/ci/preview-cleanup.sh --pr <N>` ([Teardown](./teardown.md#delete-a-preview-by-hand)) |
 | `drift-render.sh` | CI (`drift.yml`); a person to see what the live-drift check compares against | `DRIFT_ENV=<env> DEPLOYED_DIR=<checkout of the deployed commit> DEPLOYED_REF=<main or v tag> DEPLOYED_SHA=<sha> DIGESTS='<json>' SERVICE_NAME=<name> PYTHON=<python with PyYAML> OUT=<render file> scripts/ci/drift-render.sh`; reads no cluster ([CI/CD, Live drift](./ci-cd.md#live-drift)) |

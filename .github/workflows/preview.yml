@@ -100,7 +100,7 @@ jobs:
     env:
       DEPLOY_ENV: preview
       PREVIEW_PR: ${{ github.event.pull_request.number }}
-      HELM_TIMEOUT: ${{ vars.HELM_TIMEOUT || '5m' }}
+      DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       # The digests decide what runs; the tag is a label (dev's, whose images these are).
       IMAGE_TAG: dev
       DIGESTS: ${{ needs.digests.outputs.digests }}
@@ -197,7 +197,7 @@ jobs:
       contents: read
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     env:
-      HELM_TIMEOUT: ${{ vars.HELM_TIMEOUT || '5m' }}
+      DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       PREVIEW_PR: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,7 +266,7 @@ jobs:
       contents: read
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     env:
-      HELM_TIMEOUT: ${{ vars.HELM_TIMEOUT || '5m' }}
+      DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       OPEN_PRS: ${{ needs.open-prs.outputs.numbers }}
       PREVIEW_TTL_DAYS: ${{ vars.PREVIEW_TTL_DAYS || '7' }}
     steps:

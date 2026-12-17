@@ -212,7 +212,7 @@ Pod: the verify step asks each Pod's health route over a port-forward. A test de
 from the chart, so a kind added to the chart fails it until the Role covers the kind.
 
 **The quota and Helm's history:** every upgrade keeps 5 release revisions (`--history-max`,
-`HELM_HISTORY_MAX` in `scripts/ci/deploy-env.sh` and `scripts/k8s-env.sh`), each a Secret. The Secrets
+`DEPLOY_HISTORY_MAX` in `scripts/ci/deploy-env.sh` and `scripts/k8s-env.sh`), each a Secret. The Secrets
 quota covers them, the one written during an upgrade, the chart's own Secrets and headroom; a test
 recomputes it for every environment, so raise the two together.
 

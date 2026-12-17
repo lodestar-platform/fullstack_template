@@ -16,7 +16,7 @@ setup() {
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON
-  export HELM_RELEASE=demo
+  export DEPLOY_RELEASE=demo
   # the script's own defaults, read from it so no name is spelled here
   CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "$SCRIPT")"
   PVCD="$(sed -n 's/^PVC="\(.*\)"$/\1/p' "$SCRIPT")"
@@ -77,10 +77,18 @@ esac'
   [ ! -d "$DEST" ]
 }
 
-@test "HELM_RELEASE sets the release part of the namespace" {
-  HELM_RELEASE=acme run bash "$SCRIPT" --env qa --dry-run
+@test "DEPLOY_RELEASE sets the release part of the namespace" {
+  DEPLOY_RELEASE=acme run bash "$SCRIPT" --env qa --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"ns=acme-qa-db"* ]]
+}
+
+@test "HELM_RELEASE still sets the release part of the namespace, with one warning" {
+  unset DEPLOY_RELEASE
+  HELM_RELEASE=acme run --separate-stderr bash "$SCRIPT" --env qa --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ns=acme-qa-db"* ]]
+  [ "$(grep -c 'HELM_RELEASE is deprecated and goes at the next minor release: use DEPLOY_RELEASE' <<<"$stderr")" -eq 1 ]
 }
 
 @test "without --env or --namespace the services.yaml namespace gets the -db suffix" {

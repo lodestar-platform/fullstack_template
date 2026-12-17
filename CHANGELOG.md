@@ -9,6 +9,15 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Deprecated
+
+- **The deploy variables take `DEPLOY_` names** (`NAMING.md`, class B). The old names still work and print a ⚠ saying which name to use (the repository variable is the exception, below); they go at the next minor release, and nothing else changes. Move to the new name before then:
+  - Make variables: `HELM_ENV` is `DEPLOY_ENV`, `HELM_RELEASE` is `DEPLOY_RELEASE`, `HELM_VALUES` is `DEPLOY_VALUES` and `HELM_ARGS` is `DEPLOY_ARGS` (`make k8s-apply DEPLOY_ENV=qa`).
+  - Script variables: `HELM_RELEASE` is `DEPLOY_RELEASE` for the scripts that source `scripts/lib/common.sh` (`e2e.sh`, `k8s-env.sh`, `logs.sh` and the rest), and `HELM_TIMEOUT` is `DEPLOY_TIMEOUT` for `scripts/ci/deploy-env.sh` and `scripts/ci/preview-cleanup.sh`.
+  - Repository variable: `HELM_TIMEOUT` is `DEPLOY_TIMEOUT`. The workflows read `DEPLOY_TIMEOUT` first and `HELM_TIMEOUT` after it, then the default `5m`, and print no warning for the repository variable; rename it. `scripts/github-settings.sh` warns when its vars file has `HELM_TIMEOUT`.
+  - Where both names are set, the new one wins. For a script, an empty new name counts as unset; for `make`, set the new name to a value or leave it out.
+  - `make` now reads `DEPLOY_ENV`: a `DEPLOY_ENV` exported in your shell or a CI job sets make's default environment, and it beats a command-line `HELM_ENV`.
+
 ### Changed
 
 - **The frontend's hook files are named in kebab-case** (`NAMING.md` N2.4): `frontend/lib/hooks/useHealth.ts` is now `use-health.ts`, and `useItems.ts` is now `use-items.ts`; their tests moved with them. The hooks keep their names. A component of yours that imports `@/lib/hooks/useHealth` or `@/lib/hooks/useItems` needs the new path.

@@ -15,7 +15,7 @@
 # 5. when verify or smoke fails: helm rollback to the recorded revision, then exit 1
 #
 # Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
-# DEPLOY_IMAGES (comma list of image ids) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG HELM_TIMEOUT
+# DEPLOY_IMAGES (comma list of image ids) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
 # BACKEND_PORT API_VERSION; FRONTEND_PORT (3000); WORK_DIR (RUNNER_TEMP); SMOKE_WAIT_TRIES (30), SMOKE_WAIT_SLEEP (2).
 # MATRIX_CMD (the matrix helper command; deploy.yml points it at a PyYAML venv) and, for tests only,
 # VERIFY_SCRIPT and SMOKE_SCRIPT are overridable. DEPLOY_RENDER_ONLY=<file> writes the release render
@@ -59,7 +59,9 @@ source "$REPO_ROOT/scripts/ci/edge-api-host-lib.sh"
 source "$REPO_ROOT/scripts/ci/deploy-settings-lib.sh"
 fail() { echo "::error::$*" >&2; exit 1; }
 
-for v in SERVICE_NAME DEPLOY_ENV CHART_DIR DEPLOY_IMAGES DIGESTS IMAGE_TAG HELM_TIMEOUT BACKEND_PORT API_VERSION; do
+# HELM_TIMEOUT is the old name of DEPLOY_TIMEOUT; it is read for one minor release.
+[[ -n "${DEPLOY_TIMEOUT:-}" || -z "${HELM_TIMEOUT:-}" ]] || { echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2; DEPLOY_TIMEOUT="$HELM_TIMEOUT"; }
+for v in SERVICE_NAME DEPLOY_ENV CHART_DIR DEPLOY_IMAGES DIGESTS IMAGE_TAG DEPLOY_TIMEOUT BACKEND_PORT API_VERSION; do
   [[ -n "${!v:-}" ]] || fail "$v is required"
 done
 env_values=(-f "$CHART_DIR/values.${DEPLOY_ENV}.yaml")
@@ -126,7 +128,7 @@ VALUES="$WORK_DIR/image-values.json"
 # Helm keeps this many release revisions (Secrets in the namespace). 5 is enough to roll back past a
 # few bad deploys, and it bounds the Secrets the namespace quota must allow (infra/k8s/bootstrap,
 # quota.hard.secrets; a test checks the two together). deploy-ops.yml's rollback passes the same.
-HELM_HISTORY_MAX=5
+DEPLOY_HISTORY_MAX=5
 
 # The digest variable of an image id: uppercase, non-alphanumerics to _ (as release.yml writes them).
 digest_var() { local v="${1^^}"; echo "${v//[^A-Z0-9_]/_}_IMAGE_DIGEST"; }
@@ -240,8 +242,8 @@ fi
 helm_rc=0
 helm upgrade --install "$RELEASE" "$CHART_DIR" "${release_values[@]}" \
   --namespace "$NAMESPACE" \
-  --rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs --timeout "$HELM_TIMEOUT" \
-  --history-max "$HELM_HISTORY_MAX" || helm_rc=$?
+  --rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs --timeout "$DEPLOY_TIMEOUT" \
+  --history-max "$DEPLOY_HISTORY_MAX" || helm_rc=$?
 if (( helm_rc != 0 )); then
   echo "::group::migration Job of ${RELEASE} in ${DEPLOY_ENV} (the deploy failed)"
   migration_job_lib::report_newest "$NAMESPACE" "$RELEASE" || true
@@ -291,8 +293,8 @@ if ! checks; then
   if [[ -z "$recorded" ]]; then
     fail "verify or smoke failed in ${DEPLOY_ENV}, and there is no earlier deployed revision to roll back to"
   fi
-  helm rollback "$RELEASE" "$recorded" -n "$NAMESPACE" --server-side=true --force-conflicts --wait --timeout "$HELM_TIMEOUT" \
-    --history-max "$HELM_HISTORY_MAX"
+  helm rollback "$RELEASE" "$recorded" -n "$NAMESPACE" --server-side=true --force-conflicts --wait --timeout "$DEPLOY_TIMEOUT" \
+    --history-max "$DEPLOY_HISTORY_MAX"
   echo "- Rolled $RELEASE back to revision $recorded in ${DEPLOY_ENV} after a failed verify or smoke" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   fail "verify or smoke failed; rolled ${RELEASE} back to revision ${recorded} in ${DEPLOY_ENV}"
 fi

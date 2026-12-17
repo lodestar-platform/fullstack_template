@@ -62,7 +62,7 @@ shopt -s inherit_errexit
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHART="$REPO_ROOT/charts/your-service-name"
-HELM_HISTORY_MAX=5
+DEPLOY_HISTORY_MAX=5
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 die() { echo "migrate-to-bootstrap: $*" >&2; exit "${2:-1}"; }
@@ -71,11 +71,11 @@ label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
-  dev|qa|production|local) ENV_NAME="$1"; shift ;;
+  dev|qa|production|local) DEPLOY_ENV="$1"; shift ;;
   *) die "unknown environment '$1' (dev, qa, production or local)" 2 ;;
 esac
 release=your-service-name namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
-values=(-f "$CHART/values.$ENV_NAME.yaml")
+values=(-f "$CHART/values.$DEPLOY_ENV.yaml")
 allow_missing=() boot_extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -103,13 +103,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ -n "$context" ]] || die "--context NAME is required: the kube context to migrate in" 2
-namespace="${namespace:-$release-$ENV_NAME}"
+namespace="${namespace:-$release-$DEPLOY_ENV}"
 for other in dev qa production local; do
-  [[ "$other" == "$ENV_NAME" || "$namespace" != *"-$other" ]] ||
-    die "namespace $namespace is $other's, not $ENV_NAME's: pass the env it belongs to" 2
+  [[ "$other" == "$DEPLOY_ENV" || "$namespace" != *"-$other" ]] ||
+    die "namespace $namespace is $other's, not $DEPLOY_ENV's: pass the env it belongs to" 2
 done
 [[ "${#values[@]}" -gt 2 || "$env_only" == true ]] ||
-  die "pass the values the deploy passes (--values, --set), or --env-values-only if values.$ENV_NAME.yaml is all of them" 2
+  die "pass the values the deploy passes (--values, --set), or --env-values-only if values.$DEPLOY_ENV.yaml is all of them" 2
 
 for tool in helm kubectl jq yq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 # The keep set below is computed with yq: only the pinned one (mise.toml), whose output it knows.
@@ -124,8 +124,8 @@ grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null ||
   die "context $context is not in the kubeconfig" 2
 server="$(kc config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
 where="context $context ($server)"
-upgrade=(helm upgrade "$release" "$CHART" -n "$namespace" "${values[@]}" --history-max "$HELM_HISTORY_MAX" --server-side=true --force-conflicts --wait --timeout "$timeout" --kube-context "$context")
-boot=("$REPO_ROOT/scripts/k8s-bootstrap.sh" "$ENV_NAME" --release "$release" --namespace "$namespace" "${boot_extra[@]}")
+upgrade=(helm upgrade "$release" "$CHART" -n "$namespace" "${values[@]}" --history-max "$DEPLOY_HISTORY_MAX" --server-side=true --force-conflicts --wait --timeout "$timeout" --kube-context "$context")
+boot=("$REPO_ROOT/scripts/k8s-bootstrap.sh" "$DEPLOY_ENV" --release "$release" --namespace "$namespace" "${boot_extra[@]}")
 
 deployed() { # the release's status must be deployed; prints its revision
   local out rc=0 status rev last
@@ -211,7 +211,7 @@ for verb in get list patch; do
 done
 boot_checks() { # the bootstrap's apply, from its own render: every namespace it writes a quota, a LimitRange or RBAC to, and any ClusterRules
   local render kind ns ref api resource verb
-  render="$("${boot[@]}")" || die "the bootstrap does not render for $ENV_NAME"
+  render="$("${boot[@]}")" || die "the bootstrap does not render for $DEPLOY_ENV"
   printf '%s\n' "$render" | yq -N 'select(.kind != null and .kind != "Namespace")
     | .kind + " " + (.metadata.namespace // "'"$namespace"'") + " " + (.roleRef.kind // "-") + " " + (.apiVersion // "-")' /dev/stdin > "$work/boot" ||
     die "yq could not read the bootstrap's render"
