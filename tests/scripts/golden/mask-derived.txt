@@ -1,0 +1,8 @@
+::add-mask::123456789012
+::add-mask::222222222222
+::add-mask::proj-one-12345
+::add-mask::10.1.2.3
+::add-mask::10.1.2.3/32
+::add-mask::192.0.2.0/24
+::add-mask::2001:db8::1
+::add-mask::2001:db8::1/128
