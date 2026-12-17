@@ -88,7 +88,7 @@ _PLACEHOLDER = re.compile(r"[<*{]")
 # make's options that take the next word as their argument.
 _OPTION_ARG = {"-C", "-f", "-I", "-j", "-o", "-W"}
 _ASSIGNMENT = re.compile(r"[A-Z_][A-Z0-9_]*=")
-# A `/` between alternatives (`make test-e2e / test-live`) or an option.
+# A `/` between alternatives (`make e2e-test / live-test`) or an option.
 _SKIPPED = re.compile(r"/$|-")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 # A path under a scripts/ directory: the repo's, the frontend's or a skill's (the docs name each
@@ -148,8 +148,8 @@ def test_every_make_target_the_docs_name_exists() -> None:
     targets = _makefile_targets()
     named = {p: make_targets_named(p.read_text("utf-8")) for p in _docs()}
     # The scan finds real targets, among them the later ones of a multi-target command
-    # (`make kind-up kind-deploy`, AGENTS.md's `make test-integration / test-e2e / …`).
-    assert {"test", "check-all-dry", "kind-deploy", "test-contract", "test-live"} <= set().union(
+    # (`make kind-up kind-deploy`, AGENTS.md's `make integration-test / e2e-test / …`).
+    assert {"test", "check", "kind-deploy", "contract-test", "live-test"} <= set().union(
         *named.values()
     )
     offenders = [
@@ -293,10 +293,10 @@ def test_only_a_page_the_adapter_leaves_alone_may_keep_a_placeholder_path() -> N
 def test_the_make_target_scan_reads_code_only_and_skips_placeholders() -> None:
     text = "make sure of it\n`make test` and `DEPLOY_ENV=dev make k8s-apply`\n"
     text += "`make security-<step>` `make kind-*-test`\n```bash\nmake -s lock-check\n```\n"
-    text += "`make kind-up kind-deploy` `make test-e2e / test-live` `make -C x lint FOO=1 # c`\n"
+    text += "`make kind-up kind-deploy` `make e2e-test / live-test` `make -C x lint FOO=1 # c`\n"
     text += '`make smoke-test URL=u -- smoke-test --out a` `make k8s-logs ARGS="-f x" y`\n'
     assert make_targets_named(text) == {
-        "test", "k8s-apply", "lock-check", "kind-up", "kind-deploy", "test-e2e", "test-live",
+        "test", "k8s-apply", "lock-check", "kind-up", "kind-deploy", "e2e-test", "live-test",
         "lint", "smoke-test", "k8s-logs",
     }  # fmt: skip
     assert missing_targets({"test", "version-check-ruff", "nope"}, {"test", "version-check-%"}) == {

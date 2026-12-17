@@ -66,7 +66,7 @@ def test_sync_gets_the_pinned_python_from_the_repository_never_a_download(
 
 
 @pytest.mark.parametrize(
-    "target", ["lock", "lock-check", "version-check-ruff", "export-requirements"]
+    "target", ["lock-refresh", "lock-check", "version-check-ruff", "lock-export"]
 )
 def test_uv_calls_that_build_no_venv_get_none_of_the_interpreter_settings(
     tmp_path: Path, target: str

@@ -312,10 +312,11 @@ _SCRIPT_PATH = re.compile(
     r"(?m)(?:^|[|;&(`]|\b(?:bash|sh|source|exec))[ \t]*(?:\w+=\S*[ \t]+)*[\"']?"
     r"(?:[^\s\"']*?/)?((?:scripts|infra)/[\w/.-]+\.sh)"
 )
-# The test suites (`make test*`, pytest over all of tests/) run tests that call jq from PATH
-# (the CI gate filters, the VEX and Lighthouse scripts).
+# The test suites (`make test`, `make unit-test` and the other suite targets, pytest over all of
+# tests/) run tests that call jq from PATH (the CI gate filters, the VEX and Lighthouse scripts).
 _TEST_RUN = re.compile(
-    r"(?m)(?:^|[|;&(])[ \t]*(?:\w+=\S*[ \t]+)*(?:make[ \t]+test\b"
+    r"(?m)(?:^|[|;&(])[ \t]*(?:\w+=\S*[ \t]+)*"
+    r"(?:make[ \t]+(?:test|(?:unit|integration|e2e|contract|live)-test)\b"
     r"|(?:\S*python3?[ \t]+-m[ \t]+)?pytest\b(?![^\n]*\btests/\w))"
 )
 _BATS_CALL = re.compile(r"(?m)(?:^|[|;&(])[ \t]*(?:\w+=\S*[ \t]+)*(?:\S*/)?bats[ \t]")
@@ -470,7 +471,7 @@ def test_a_script_run_after_env_assignments_is_caught() -> None:
 
 
 def test_a_job_running_the_backend_tests_needs_jq() -> None:
-    for run in ("make test-unit", "make test", "PYTHONHASHSEED=0 make test-e2e", "pytest"):
+    for run in ("make unit-test", "make test", "PYTHONHASHSEED=0 make e2e-test", "pytest"):
         assert jq_setup_problems(_job(run), set(), bats=False), run
     assert jq_setup_problems(_job(".venv/bin/python -m pytest -m tree_wide"), set(), bats=False)
     assert jq_setup_problems(_job(".venv/bin/python -m pytest tests"), set(), bats=False)

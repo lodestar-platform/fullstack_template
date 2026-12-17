@@ -18,7 +18,7 @@ CASES = [
     ("HELM_ENV", "DEPLOY_ENV", "k8s-apply", "qa", "--env qa"),
     ("HELM_RELEASE", "DEPLOY_RELEASE", "k8s-apply", "acme", 'DEPLOY_RELEASE="acme"'),
     ("HELM_VALUES", "DEPLOY_VALUES", "k8s-apply", "x.yaml", "--values x.yaml"),
-    ("HELM_ARGS", "DEPLOY_ARGS", "deploy", "--only backend", "--only backend"),
+    ("HELM_ARGS", "DEPLOY_ARGS", "k8s-deploy", "--only backend", "--only backend"),
 ]
 DEFAULTS = {"DEPLOY_ENV": "--env dev", "DEPLOY_RELEASE": 'DEPLOY_RELEASE="your-service-name"'}
 

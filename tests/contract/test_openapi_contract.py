@@ -7,7 +7,7 @@ and response-schema conformance. Problem responses (RFC 9457) are documented in 
 document, so they must conform too.
 
 Deterministic: ``derandomize=True`` fixes the examples (the seed) and ``max_examples`` bounds
-each operation. Runs with ``make test-contract`` on whichever database the fixtures selected
+each operation. Runs with ``make contract-test`` on whichever database the fixtures selected
 (PostgreSQL in CI). Schemathesis starts the app's lifespan itself; the schema is migrated first.
 """
 
