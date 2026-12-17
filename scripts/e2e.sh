@@ -216,7 +216,7 @@ cmd_render() {
   # grep -c exits 1 on zero matches; `|| true` keeps a zero count from tripping set -e.
   n_ss="$(printf '%s' "${out}" | grep -c '^kind: StatefulSet$' || true)"
   n_root="$(printf '%s' "${out}" | grep -c 'runAsUser: 999$' || true)"
-  secrets_missing="$(secrets_files_missing <<<"${out}")"
+  secrets_missing="$(secrets_files_lib::list_missing <<<"${out}")"
   # Count only Helm's own warnings (stderr), not substrings inside rendered values.
   n_warn="$(printf '%s' "${RENDER_STDERR}" | grep -ic 'warn' || true)"
 
@@ -301,13 +301,13 @@ check_migration() {
   # manifest names (scripts/ci/migration-job-lib.sh), wait for its Complete condition, fail on Failed
   # or on any lookup error (recorded, not an abort).
   local timeout="${MIGRATION_WAIT_SECONDS:-300}" msg rc=0
-  msg="$(migration_job_wait "${NAMESPACE}" "${HELM_RELEASE}" "${timeout}")" || rc=$?
+  msg="$(migration_job_lib::wait "${NAMESPACE}" "${HELM_RELEASE}" "${timeout}")" || rc=$?
   case "${rc}" in
     0) record "migration completed" PASS "${msg}" ;;
     1) record "migration completed" FAIL "${msg}"
-       migration_job_report "${NAMESPACE}" "${HELM_RELEASE}" ;;
+       migration_job_lib::report "${NAMESPACE}" "${HELM_RELEASE}" ;;
     *) record "migration completed" FAIL "${msg}"
-       migration_job_report "${NAMESPACE}" "${HELM_RELEASE}" ;;
+       migration_job_lib::report "${NAMESPACE}" "${HELM_RELEASE}" ;;
   esac
 }
 

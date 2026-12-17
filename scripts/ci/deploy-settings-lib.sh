@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy-settings-lib.sh — source me. The one place the four per-environment deploy settings become chart values.
 #
-#   deploy_settings_values OUTFILE
+#   deploy_settings_lib::render_values OUTFILE
 #
 # Reads EDGE_MODE (gateway, ingress or tunnel: edge.mode), TRUSTED_PROXY_CIDRS (comma-separated CIDRs:
 # config.TRUSTED_PROXY_CIDRS), TRUST_CF_CONNECTING_IP (true or false: config.TRUST_CF_CONNECTING_IP, a string)
@@ -14,7 +14,7 @@
 # as well: they would trust every client.
 # deploy-env.sh calls this; drift-render.sh runs the deployed commit's deploy-env.sh, so both share it.
 
-deploy_settings_values() {
+deploy_settings_lib::render_values() {
   local out="$1" mode="${EDGE_MODE:-}" cidrs="${TRUSTED_PROXY_CIDRS:-}" cf="${TRUST_CF_CONNECTING_IP:-}" store="${SECRET_STORE_NAME:-}"
   local normalized=""
   [[ -n "$mode$cidrs$cf$store" ]] || return 0

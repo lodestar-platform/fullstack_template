@@ -282,7 +282,7 @@ class Cluster:
         return done.stdout + done.stderr
 
     def report(self) -> str:
-        return self.lib("migration_job_report_newest")
+        return self.lib("migration_job_lib::report_newest")
 
     def revision(self) -> dict[str, Any]:
         cmd = [*self.helm, "history", RELEASE, "-n", NAMESPACE, "--max", "1", "-o", "json"]
@@ -913,7 +913,7 @@ def test_a_failed_first_install_then_a_retry_succeeds_with_no_manual_cleanup(
     scripts/ci/deploy-env.sh itself: the first install's migration fails on purpose, and
     --rollback-on-failure uninstalls the release at the timeout, leaving the Failed Job (resource-
     policy keep), whose logs the report prints. The retry, the same deploy without the failure,
-    deletes that Job itself (migration_job_purge_failed: no deployed revision) and installs
+    deletes that Job itself (migration_job_lib::purge_failed: no deployed revision) and installs
     revision 1, whose Job migrates the untouched database. Nothing is removed by hand in between.
     The reset accepts an absent release, Jobs, volume and Pod, so it also runs alone on a fresh
     cluster (``make kind-first-install-test``; ``make kind-migration-test`` deselects it)."""

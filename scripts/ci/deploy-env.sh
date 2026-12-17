@@ -91,7 +91,7 @@ if [[ -n "$PREVIEW_PR" ]]; then
   domain="${PREVIEW_DOMAIN:-invalid}"
   [[ "$domain" =~ ^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
     fail "PREVIEW_DOMAIN must be a lower-case DNS name"
-  api_host="$(edge_api_host "$SERVICE_NAME" "-pr-${PREVIEW_PR}" "$domain" "${RELEASE}.${domain}" preview)" || exit 1
+  api_host="$(edge_api_host_lib::compose_host "$SERVICE_NAME" "-pr-${PREVIEW_PR}" "$domain" "${RELEASE}.${domain}" preview)" || exit 1
   jq -n --arg r "$RELEASE" --arg d "$domain" --arg a "$api_host" \
     '{edge: {hosts: ({root: "\($r).\($d)"} + (if $a == "" then {} else {api: $a} end))}}' > "$WORK_DIR/preview-hosts.json"
   env_values+=(-f "$WORK_DIR/preview-hosts.json")
@@ -103,7 +103,7 @@ if [[ -n "$PREVIEW_PR" ]]; then
 fi
 if [[ -z "$PREVIEW_PR" && "$DEPLOY_ENV" != kind ]]; then
   rm -f "$WORK_DIR/deploy-settings.json"
-  deploy_settings_values "$WORK_DIR/deploy-settings.json" || exit 1
+  deploy_settings_lib::render_values "$WORK_DIR/deploy-settings.json" || exit 1
   [[ ! -e "$WORK_DIR/deploy-settings.json" ]] || env_values+=(-f "$WORK_DIR/deploy-settings.json")
 fi
 if [[ -z "$PREVIEW_PR" && -n "${EDGE_DOMAIN:-}" && "$DEPLOY_ENV" != kind ]]; then
@@ -112,12 +112,12 @@ if [[ -z "$PREVIEW_PR" && -n "${EDGE_DOMAIN:-}" && "$DEPLOY_ENV" != kind ]]; the
   suffix="-${DEPLOY_ENV}"
   [[ "$DEPLOY_ENV" != production ]] || suffix=""
   host="${SERVICE_NAME}${suffix}.${EDGE_DOMAIN}"
-  api_host="$(edge_api_host "$SERVICE_NAME" "$suffix" "$EDGE_DOMAIN" "$host")" || exit 1
+  api_host="$(edge_api_host_lib::compose_host "$SERVICE_NAME" "$suffix" "$EDGE_DOMAIN" "$host")" || exit 1
   jq -n --arg h "$host" --arg a "$api_host" \
     '{edge: {hosts: ({root: $h} + (if $a == "" then {} else {api: $a} end))}}' > "$WORK_DIR/edge-hosts.json"
   env_values+=(-f "$WORK_DIR/edge-hosts.json")
 elif [[ -z "$PREVIEW_PR" && -n "${EDGE_API_HOST:-}" && "$DEPLOY_ENV" != kind ]]; then
-  edge_api_host "$SERVICE_NAME" "" "" "" > /dev/null || exit 1  # EDGE_API_HOST needs EDGE_DOMAIN
+  edge_api_host_lib::compose_host "$SERVICE_NAME" "" "" "" > /dev/null || exit 1  # EDGE_API_HOST needs EDGE_DOMAIN
 fi
 # The backend Service. The port-forwarded checks send its name as Host, as the frontend does
 # in-cluster: the backend refuses a Host that is not in the ALLOWED_HOSTS the chart renders.
@@ -232,7 +232,7 @@ echo "last deployed revision before this deploy: ${recorded:-none (first install
 # 2b. A failed FIRST install is uninstalled and the retry is revision 1 again, with the same Job name;
 # Helm would adopt the kept, Failed Job and fail at once. Remove this release's Failed migration Jobs.
 if [[ -z "$recorded" ]]; then
-  migration_job_purge_failed "$NAMESPACE" "$RELEASE" || echo "warning: could not clear old migration Jobs" >&2
+  migration_job_lib::purge_failed "$NAMESPACE" "$RELEASE" || echo "warning: could not clear old migration Jobs" >&2
 fi
 
 # 3. deploy. The migration Job carries helm.sh/resource-policy keep, so Helm's own rollback leaves
@@ -244,7 +244,7 @@ helm upgrade --install "$RELEASE" "$CHART_DIR" "${release_values[@]}" \
   --history-max "$HELM_HISTORY_MAX" || helm_rc=$?
 if (( helm_rc != 0 )); then
   echo "::group::migration Job of ${RELEASE} in ${DEPLOY_ENV} (the deploy failed)"
-  migration_job_report_newest "$NAMESPACE" "$RELEASE" || true
+  migration_job_lib::report_newest "$NAMESPACE" "$RELEASE" || true
   echo "::endgroup::"
   exit "$helm_rc"
 fi

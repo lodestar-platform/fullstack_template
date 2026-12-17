@@ -11,7 +11,7 @@ setup() {
 }
 
 run_lib() {
-  run bash -c 'source "$1"; deploy_settings_values "$2"' _ "$LIB" "$OUT"
+  run bash -c 'source "$1"; deploy_settings_lib::render_values "$2"' _ "$LIB" "$OUT"
 }
 
 @test "all four empty or unset: succeeds and writes no file" {
