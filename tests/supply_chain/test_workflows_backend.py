@@ -218,7 +218,7 @@ def test_blocking_except_the_advisory_leg() -> None:
 def test_coverage_floor_lives_in_pyproject() -> None:
     text = (WORKFLOWS / "reusable-backend.yml").read_text(encoding="utf-8")
     assert not re.search(r"fail[_-]under", text)
-    assert "make test-unit" in text
+    assert "make unit-test" in text
 
 
 def _runs(job: dict[str, Any]) -> str:
@@ -238,11 +238,11 @@ def test_backend_jobs_call_the_make_targets() -> None:
     lint = _runs(jobs["lint"])
     for target in ("ruff-format-check", "ruff-lint", "mypy-check"):
         assert f"make {target}" in lint
-    assert "dev-tools-outdated" not in lint
-    assert "check-all-dry" not in lint, "it pulls in a PyPI call"
-    assert "make test-unit" in _runs(jobs["unit"])
-    assert "make test-integration" in _runs(jobs["integration"])
-    assert "make test-e2e" in _runs(jobs["e2e"])
+    assert "tools-outdated" not in lint
+    assert "make check" not in lint, "it pulls in a PyPI call"
+    assert "make unit-test" in _runs(jobs["unit"])
+    assert "make integration-test" in _runs(jobs["integration"])
+    assert "make e2e-test" in _runs(jobs["e2e"])
 
 
 def test_advisory_leg_warns_on_failure() -> None:

@@ -67,5 +67,5 @@ crash.log
 # --- Pinned dev toolchain (make tools) ---
 /.tools/
 
-# Exported by make export-requirements (generated from uv.lock)
+# Exported by make lock-export (generated from uv.lock)
 /requirements.txt

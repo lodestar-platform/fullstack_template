@@ -68,7 +68,7 @@ kubectl -n your-service-name-<environment> get pods
 kubectl -n your-service-name-<environment>-db get pods        # Postgres
 ```
 
-The same by `make`, from your clone ([Make targets](./make-targets.md) lists every target and its variables). `make deploy` is the full deploy-and-verify path (`scripts/e2e.sh` above, with the same gate); `make k8s-apply` only installs the chart and waits for the services, as `scripts/k8s-env.sh apply`. Both run as your kubectl's current context, so check it first:
+The same by `make`, from your clone ([Make targets](./make-targets.md) lists every target and its variables). `make k8s-deploy` is the full deploy-and-verify path (`scripts/e2e.sh` above, with the same gate); `make k8s-apply` only installs the chart and waits for the services, as `scripts/k8s-env.sh apply`. Both run as your kubectl's current context, so check it first:
 
 ```bash
 cd <your-clone>
@@ -80,7 +80,7 @@ Then run one of these.
 Deploy and verify:
 
 ```bash
-make deploy DEPLOY_ENV=<env>
+make k8s-deploy DEPLOY_ENV=<env>
 ```
 
 Install and wait only:
@@ -95,7 +95,7 @@ Install with an extra values file:
 make k8s-apply DEPLOY_ENV=<env> DEPLOY_VALUES=values.secret.yaml
 ```
 
-For a cluster you reach through a named context, pass it to the script instead (`./scripts/k8s-env.sh apply --env <env>` honours the current context; switch with `kubectl config use-context <context>`). The Secret the app reads and the local TLS certificate have their own targets, `make secrets DEPLOY_ENV=<env>` (reads `./.env`, never prints a value; [Rotate secrets](#rotate-secrets)) and `make certs DEPLOY_ENV=<env>` (self-signed TLS through cert-manager, for a local cluster; [Local development on minikube](./local-development-minikube.md)).
+For a cluster you reach through a named context, pass it to the script instead (`./scripts/k8s-env.sh apply --env <env>` honours the current context; switch with `kubectl config use-context <context>`). The Secret the app reads and the local TLS certificate have their own targets, `make k8s-secrets DEPLOY_ENV=<env>` (reads `./.env`, never prints a value; [Rotate secrets](#rotate-secrets)) and `make k8s-certs DEPLOY_ENV=<env>` (self-signed TLS through cert-manager, for a local cluster; [Local development on minikube](./local-development-minikube.md)).
 
 ### Deployment with CI/CD
 
@@ -947,7 +947,7 @@ kubectl -n your-service-name-<environment> rollout status deployment/your-servic
 
 The two `refreshTime` values must differ. With the in-cluster PostgreSQL, run the same `get` and `annotate` in `your-service-name-<environment>-db`, where the database's own ExternalSecret lives.
 
-**A Secret you manage** (a preview's, a sealed one, or the one from `.env`). Update it, then roll the Pods. `make secrets` creates or updates the Secret from `./.env` and prints keys only, with values masked ([Make targets](./make-targets.md#k8s-helpers-and-the-operational-scripts)); for another Secret name or file use the script:
+**A Secret you manage** (a preview's, a sealed one, or the one from `.env`). Update it, then roll the Pods. `make k8s-secrets` creates or updates the Secret from `./.env` and prints keys only, with values masked ([Make targets](./make-targets.md#k8s-helpers-and-the-operational-scripts)); for another Secret name or file use the script:
 
 Run one of these to update it:
 
@@ -955,7 +955,7 @@ By make:
 
 ```bash
 cd <your-clone>
-make secrets DEPLOY_ENV=<env>
+make k8s-secrets DEPLOY_ENV=<env>
 ```
 
 By the script:

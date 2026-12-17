@@ -237,12 +237,12 @@ the `pyproject.toml` change:
 
 | Task | Command |
 |---|---|
-| Re-resolve after editing `pyproject.toml` | `make lock` (`uv lock`) |
+| Re-resolve after editing `pyproject.toml` | `make lock-refresh` (`uv lock`) |
 | Fail if the lock is stale | `make lock-check` (`uv lock --check`; CI and the git hook run it) |
 | Install exactly the lock | `make develop` (`uv sync --locked`) |
 | Upgrade one package | `uv lock --upgrade-package <name>` |
-| Upgrade the dev tools | `make dev-tools-upgrade` |
-| See what is outdated | `make dev-tools-outdated` or `uv tree --outdated --depth 1` |
+| Upgrade the dev tools | `make tools-upgrade` |
+| See what is outdated | `make tools-outdated` or `uv tree --outdated --depth 1` |
 
 A locked release must be at least 7 days old, like the pinned tools. `[tool.uv] exclude-newer = "7 days"`
 in `pyproject.toml` is a relative span: uv resolves it when you run `uv lock` and records
@@ -261,7 +261,7 @@ updates, the lock's span does). To ship such a fix at once:
    reference: "Accepts a dictionary format of `PACKAGE = "DATE"` pairs ... Set a package to `false` to
    exempt it from the global `exclude-newer` constraint entirely."
 2. Run `uv lock --upgrade-package <package>` and commit `pyproject.toml` and `uv.lock`.
-3. Remove the exemption at the next routine refresh (`make lock`), so the package falls back under the
+3. Remove the exemption at the next routine refresh (`make lock-refresh`), so the package falls back under the
    7-day rule.
 
 The frontend's and the documentation site's lockfiles have the same rule, as `minimumReleaseAge: 10080` (7 days,
@@ -290,7 +290,7 @@ included to verify downloaded build dependency archives ... uv records these has
 covers what the project's own build requests; build requirements of any future source-only dependency
 are not hash-locked until they are added to that list. Update the list with the floor in
 `[build-system] requires` (versions at least 7 days old): each entry's hashes are the sha256 of that version's files
-on PyPI (its project page lists them per file), then run `make lock`. `setuptools-scm` and `vcs-versioning` are also
+on PyPI (its project page lists them per file), then run `make lock-refresh`. `setuptools-scm` and `vcs-versioning` are also
 pinned in the dev group, and a test keeps both places equal; the notes of a Renovate pull request that moves them say
 what to do when it changed only the dev group.
 

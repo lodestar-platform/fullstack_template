@@ -59,7 +59,7 @@ jobs:
       # and /api/openapi.json to the backend, so test_full_stack.py (which skips without PUBLIC_PORT) targets it.
       - name: Backend live suite
         timeout-minutes: 30
-        run: PUBLIC_PORT="${FRONTEND_PORT:-3000}" make test-live
+        run: PUBLIC_PORT="${FRONTEND_PORT:-3000}" make live-test
       - name: Frontend live suite (Playwright)
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         timeout-minutes: 30

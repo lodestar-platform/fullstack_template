@@ -54,7 +54,7 @@ def test_live_is_gated_on_backend_or_frontend_changes() -> None:
 
 def test_live_calls_the_make_target_and_the_pnpm_script() -> None:
     runs = _runs(_live())
-    assert "make test-live" in runs
+    assert "make live-test" in runs
     assert "pnpm run test:e2e" in runs
     assert "pytest" not in runs
     assert "playwright test" not in runs

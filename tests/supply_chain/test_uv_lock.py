@@ -97,7 +97,7 @@ def test_the_requirements_targets_are_uv_wrappers_and_pip_compile_is_gone() -> N
     guide = (ROOT / "wiki/developer-guide.md").read_text(encoding="utf-8")
     assert "pip-compile" not in makefile
     assert "pip-compile" not in guide
-    export = re.search(r"^export-requirements:\n((?:\t.*\n)+)", makefile, re.MULTILINE)
+    export = re.search(r"^lock-export:\n((?:\t.*\n)+)", makefile, re.MULTILINE)
     assert export
     for flag in (
         "export",
@@ -109,10 +109,10 @@ def test_the_requirements_targets_are_uv_wrappers_and_pip_compile_is_gone() -> N
     ):
         assert flag in export.group(1), flag
     assert "requirements-txt" in export.group(1)
-    sync = re.search(r"^check-requirements-sync:\n((?:\t.*\n)+)", makefile, re.MULTILINE)
-    assert sync
-    assert "$(UV) lock --check" in sync.group(1)
-    for target in ("export-requirements", "check-requirements-sync"):
+    check = re.search(r"^lock-check:\n((?:\t.*\n)+)", makefile, re.MULTILINE)
+    assert check
+    assert "$(UV) lock --check" in check.group(1)
+    for target in ("lock-export", "lock-check"):
         assert target in makefile.split("help::")[1].split("install:")[0]
         assert f"`make {target}`" in guide
     assert "getting-started.md#lock-file-and-the-7-day-rule" in guide

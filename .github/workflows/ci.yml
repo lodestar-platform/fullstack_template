@@ -380,7 +380,7 @@ jobs:
         env:
           UV_PYTHON_DOWNLOADS: never
         run: .tools/bin/uv sync --locked --python "$(command -v python)"
-      # The backend lint job's targets but dev-tools-outdated, a PyPI call.
+      # The backend lint job's targets but tools-outdated, a PyPI call.
       - name: The copy's ruff, mypy and env-docs checks
         if: steps.detect.outputs.template == 'true'
         working-directory: ${{ runner.temp }}/adopted

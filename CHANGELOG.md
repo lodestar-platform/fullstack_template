@@ -26,6 +26,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **The GKE guide's variables use `GCP_PROJECT_ID` and `GKE_SETUP_FILE`** (`NAMING.md`, class B). The variables file and the terminal session set `GCP_PROJECT_ID` (was `PROJECT_ID`) and `GKE_SETUP_FILE` (was `GKE_SETUP_ENV`). A file or shell that still has the old names keeps working through the guide's compatibility line (`export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"` after each `source`, and `${GKE_SETUP_ENV}` as the fallback of `GKE_SETUP_FILE`); the old names go at the next minor release.
 - **The backend's graceful-shutdown timeout takes the `_SECONDS` name** (`NAMING.md` N3.8, class B). The chart key `config.BACKEND_GRACEFUL_TIMEOUT` is now `config.BACKEND_GRACEFUL_TIMEOUT_SECONDS`, and the container variable `BACKEND_GRACEFUL_TIMEOUT` is now `BACKEND_GRACEFUL_TIMEOUT_SECONDS`. The old names keep working until the next minor release and print a ⚠ (`helm install` notes for the key; stderr for the variable). The chart no longer sets the value in `values.yaml` (the default `30` lives in a chart helper), so an explicit old key still wins over the chart's default; where both are set the new one wins. The ConfigMap now carries only the new name.
+- **Make targets take their `NAMING.md` names** (class B). The old names print one ⚠ naming the new target, then run it, and go at the next minor release. New: `fmt` rewrites files (ruff format, ruff lint fixes, the env-var docs), and `check` is the read-only gate before a pull request; `make` alone prints the help.
+  - Tests: `test-unit`, `test-integration`, `test-e2e`, `test-contract`, `test-live` are `unit-test`, `integration-test`, `e2e-test`, `contract-test`, `live-test`.
+  - Checks: `check-all-dry` is `check`, `check-all` is `fmt` then `check`, `kubeconform` is `k8s-schemas-check`, `check-toml` is `python-toml-check`.
+  - Tools and lock: `dev-tools-list`, `dev-tools-outdated`, `dev-tools-upgrade` are `tools-list`, `tools-outdated`, `tools-upgrade`; `lock` is `lock-refresh`, `check-updates` is `lock-outdated`, `export-requirements` is `lock-export`, `check-requirements-sync` is `lock-check`.
+  - Cluster and build: `deploy`, `certs`, `secrets`, `rebuild-and-roll` are `k8s-deploy`, `k8s-certs`, `k8s-secrets`, `k8s-rebuild-and-roll`; `build` is `python-build`; `all` is `help`.
+  - `version-check-` (the usage line) is `version-check`, with no old name kept.
 
 ### Changed
 

@@ -40,7 +40,7 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 |---------|-------------|
 | `make install` | Install the locked runtime dependencies (`uv sync --locked --no-dev`) |
 | `make develop` | Install the locked set with the dev group (`uv sync --locked`) |
-| `make lock` / `make lock-check` | Re-resolve `uv.lock` / fail when it is stale (see [Getting started](./getting-started.md#lock-file-and-the-7-day-rule)) |
+| `make lock-refresh` / `make lock-check` | Re-resolve `uv.lock` / fail when it is stale (see [Getting started](./getting-started.md#lock-file-and-the-7-day-rule)) |
 
 ### Code Quality
 
@@ -50,8 +50,8 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 | `make ruff-format-check` | Check formatting (dry run, no changes) |
 | `make ruff-lint` | Run Ruff linter |
 | `make mypy-check` | Run MyPy strict type checker |
-| `make check-all` | Full check: outdated tools + format + lint + mypy + env-docs, rewriting files |
-| `make check-all-dry` | The same, read-only (format-check, env-docs-check) |
+| `make fmt` | Rewrite files: ruff format, ruff lint fixes, the env-var docs |
+| `make check` | The read-only gate before a pull request: outdated tools + format-check + lint + mypy + env-docs-check |
 | `make docs-links` | Check every file link and #anchor in the docs, offline (pinned lychee) |
 
 ### Testing
@@ -59,10 +59,10 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 | Command | Description |
 |---------|-------------|
 | `make test` | Run the unit, integration and e2e tests (hermetic: not live, not contract) |
-| `make test-unit` | Run the unit tests only, with the coverage gate |
-| `make test-integration` | Run integration tests (`-m integration`) |
-| `make test-e2e` | Run E2E tests (`-m e2e`) |
-| `make test-live` | Run live tests against running stack (`-m live`) |
+| `make unit-test` | Run the unit tests only, with the coverage gate |
+| `make integration-test` | Run integration tests (`-m integration`) |
+| `make e2e-test` | Run E2E tests (`-m e2e`) |
+| `make live-test` | Run live tests against running stack (`-m live`) |
 | `make test-file FILE=path/to/test.py` | Run a single test file |
 | `make test-file-function FILE=path/to/test.py FUNC=test_name` | Run a specific test function |
 | `make test-fast` | Re-run only last failed tests |
@@ -81,12 +81,12 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 | Command | Description |
 |---------|-------------|
-| `make dev-tools-list` | List development tools from pyproject.toml |
-| `make dev-tools-outdated` | Check all dev tools for available updates |
-| `make dev-tools-upgrade` | Upgrade all dev tools to latest versions |
+| `make tools-list` | List development tools from pyproject.toml |
+| `make tools-outdated` | Check all dev tools for available updates |
+| `make tools-upgrade` | Upgrade all dev tools to latest versions |
 | `make version-check-<package>` | Check if a specific package has updates |
-| `make check-updates` | List all outdated installed packages |
-| `make check-toml` | Validate pyproject.toml syntax |
+| `make lock-outdated` | List all outdated installed packages |
+| `make python-toml-check` | Validate pyproject.toml syntax |
 
 ### Clean
 
@@ -103,9 +103,9 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 | Command | Description |
 |---------|-------------|
-| `make build` | Build Python package for distribution |
-| `make export-requirements` | Write the locked runtime dependencies, with hashes, to `requirements.txt` (or `REQUIREMENTS=<path>`); the file is not tracked |
-| `make check-requirements-sync` | Fail if `uv.lock` is stale against `pyproject.toml` (the check CI and the git hook run) |
+| `make python-build` | Build Python package for distribution |
+| `make lock-export` | Write the locked runtime dependencies, with hashes, to `requirements.txt` (or `REQUIREMENTS=<path>`); the file is not tracked |
+| `make lock-check` | Fail if `uv.lock` is stale against `pyproject.toml` (the check CI and the git hook run) |
 
 The uv workflow (lock, sync, upgrades, the 7-day rule) is in [Getting started](./getting-started.md#lock-file-and-the-7-day-rule).
 

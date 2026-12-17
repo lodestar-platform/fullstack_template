@@ -1,4 +1,4 @@
-"""`make dev-tools-outdated` (part of check-all-dry) is read-only and survives a missing network."""
+"""`make tools-outdated` (part of check) is read-only and survives a missing network."""
 
 import os
 import shutil
@@ -26,7 +26,7 @@ def _make(target: str, tmp: Path, *, offline: bool) -> subprocess.CompletedProce
 def test_the_outdated_check_exits_zero_and_says_so_when_the_index_is_unreachable(
     tmp_path: Path,
 ) -> None:
-    result = _make("dev-tools-outdated", tmp_path, offline=True)
+    result = _make("tools-outdated", tmp_path, offline=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "could not check" in result.stdout
     assert "is not in uv.lock" not in result.stdout

@@ -112,7 +112,8 @@ A pull request never reaches `release.yml`: no image is built, pushed, signed or
 
 ```bash
 # Run full test suite locally
-make check-all
+make fmt
+make check
 make test
 make test-coverage
 ```

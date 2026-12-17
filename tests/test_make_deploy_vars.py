@@ -18,7 +18,7 @@ CASES = [
     ("HELM_ENV", "DEPLOY_ENV", "k8s-apply", "qa", "--env qa"),
     ("HELM_RELEASE", "DEPLOY_RELEASE", "k8s-apply", "acme", 'DEPLOY_RELEASE="acme"'),
     ("HELM_VALUES", "DEPLOY_VALUES", "k8s-apply", "x.yaml", "--values x.yaml"),
-    ("HELM_ARGS", "DEPLOY_ARGS", "deploy", "--only backend", "--only backend"),
+    ("HELM_ARGS", "DEPLOY_ARGS", "k8s-deploy", "--only backend", "--only backend"),
 ]
 DEFAULTS = {"DEPLOY_ENV": "--env dev", "DEPLOY_RELEASE": 'DEPLOY_RELEASE="your-service-name"'}
 
@@ -80,7 +80,8 @@ def test_with_neither_the_defaults_stand_without_a_warning(target: str, shows: s
     assert "⚠" not in done.stderr
 
 
-# A real make run (not -n): a probe target sources common.sh, as db-backup, certs and smoke-test do.
+# A real make run (not -n): a probe target sources common.sh, as db-backup, k8s-certs and
+# smoke-test do.
 PROBE = """_probe:
 \t@bash -c 'source scripts/lib/common.sh; printf "%s\\\\n" "$$DEPLOY_RELEASE"'
 _sub:
