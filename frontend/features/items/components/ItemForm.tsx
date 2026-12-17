@@ -23,7 +23,7 @@ import {
 } from '@/features/items/lib/schemas';
 import { mapApiError } from '@/lib/api/error-map';
 import type { components } from '@/lib/api/types.gen';
-import { useCreateItem, useUpdateItem } from '@/lib/hooks/useItems';
+import { useCreateItem, useUpdateItem } from '@/lib/hooks/use-items';
 import { useToast } from '@/lib/toast';
 
 type ItemResponse = components['schemas']['ItemResponse'];

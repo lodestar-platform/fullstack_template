@@ -21,7 +21,7 @@ const ALLOWED: Record<string, string> = {
   'static-paths.test.ts': "tests the source's matcher on concrete paths",
   'lib/api/types.gen.d.ts': 'generated from the OpenAPI document',
   'lib/api/items.ts': 'indexes the generated types by their path keys',
-  'lib/hooks/useItems.ts': 'indexes the generated types by their path keys',
+  'lib/hooks/use-items.ts': 'indexes the generated types by their path keys',
 };
 /** Installed, generated or reported output, never source. */
 const SKIP = new Set(['node_modules', '.next', 'coverage', 'test-results', 'playwright-report']);
