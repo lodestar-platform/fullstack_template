@@ -54,7 +54,8 @@ DEPLOY_ENV="dev"
 DEPLOY_RELEASE="${DEPLOY_RELEASE:-your-service-name}"
 NAMESPACE=""
 ONLY=""
-TIMEOUT="${ROLLOUT_TIMEOUT:-240}"
+lib_deprecate_env ROLLOUT_TIMEOUT DEPLOY_ROLLOUT_TIMEOUT_SECONDS
+TIMEOUT="${DEPLOY_ROLLOUT_TIMEOUT_SECONDS:-240}"
 WAIT_TRIES="${WAIT_TRIES:-1}"          # rollout status already blocks; 1 pass
 NO_WAIT="false"
 # Helm keeps this many release revisions, as the deploy does (scripts/ci/deploy-env.sh); the bootstrap's

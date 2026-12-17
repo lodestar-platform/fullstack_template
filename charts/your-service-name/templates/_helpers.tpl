@@ -196,11 +196,19 @@ limits:
 
 {{/*
    terminationGracePeriodSeconds: the preStop sleep + the drain + the margin (values.yaml, shutdown).
-   The backend's drain is Uvicorn's graceful timeout (config.BACKEND_GRACEFUL_TIMEOUT, read by
+   The backend's drain is Uvicorn's graceful timeout (chart.backendGracefulSeconds, read by
    backend/serve.py); the frontend's is shutdown.frontendDrainSeconds.
 */}}
+{{/*
+   chart.backendGracefulSeconds: the drain, as a string. config.BACKEND_GRACEFUL_TIMEOUT_SECONDS, else the
+   deprecated config.BACKEND_GRACEFUL_TIMEOUT (works until the next minor release), else 30 (the launcher's
+   default). values.yaml sets neither, so an explicit value under either name wins; an empty one is unset.
+*/}}
+{{- define "chart.backendGracefulSeconds" -}}
+{{- coalesce .Values.config.BACKEND_GRACEFUL_TIMEOUT_SECONDS .Values.config.BACKEND_GRACEFUL_TIMEOUT "30" -}}
+{{- end -}}
 {{- define "chart.backendTerminationGrace" -}}
-{{- add (int .Values.shutdown.preStopSeconds) (int .Values.config.BACKEND_GRACEFUL_TIMEOUT) (int .Values.shutdown.marginSeconds) -}}
+{{- add (int .Values.shutdown.preStopSeconds) (int (include "chart.backendGracefulSeconds" .)) (int .Values.shutdown.marginSeconds) -}}
 {{- end -}}
 {{- define "chart.frontendTerminationGrace" -}}
 {{- add (int .Values.shutdown.preStopSeconds) (int .Values.shutdown.frontendDrainSeconds) (int .Values.shutdown.marginSeconds) -}}

@@ -106,9 +106,11 @@ ONLY=""
 DO_BUILD="true"; DO_VERIFY="true"; DO_ROLL="true"; DO_HEALTH="true"
 DOCKER_ENV="true"; DRY_RUN="false"
 VERIFY_WARN="false"
-TIMEOUT="${ROLLOUT_TIMEOUT:-240}"
+lib_deprecate_env ROLLOUT_TIMEOUT DEPLOY_ROLLOUT_TIMEOUT_SECONDS
+TIMEOUT="${DEPLOY_ROLLOUT_TIMEOUT_SECONDS:-240}"
 HEALTH_RETRIES="${HEALTH_RETRIES:-6}"
-HEALTH_INTERVAL="${HEALTH_INTERVAL:-3}"
+lib_deprecate_env HEALTH_INTERVAL DEPLOY_HEALTH_INTERVAL_SECONDS
+DEPLOY_HEALTH_INTERVAL_SECONDS="${DEPLOY_HEALTH_INTERVAL_SECONDS:-3}"
 
 PASSED=(); FAILED=()
 
@@ -229,11 +231,11 @@ health_check() {                      # $1 ns  $2 key  $3 container  $4 probe
   for ((attempt = 1; attempt <= HEALTH_RETRIES; attempt++)); do
     pod="$(kubectl get pod -n "${ns}" -l "app.kubernetes.io/component=${key}" \
             -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | sed -n 1p)"
-    [ -n "${pod}" ] || { sleep "${HEALTH_INTERVAL}"; continue; }
+    [ -n "${pod}" ] || { sleep "${DEPLOY_HEALTH_INTERVAL_SECONDS}"; continue; }
     if run_shell "kubectl exec -n '${ns}' '${pod}' -c '${container}' -- ${probe}"; then
       return 0
     fi
-    sleep "${HEALTH_INTERVAL}"
+    sleep "${DEPLOY_HEALTH_INTERVAL_SECONDS}"
   done
   return 1
 }

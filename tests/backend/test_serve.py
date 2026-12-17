@@ -47,7 +47,7 @@ def test_every_value_is_configurable() -> None:
             "BACKEND_ENTRY": "pkg.mod:application",
             "BACKEND_BIND": "127.0.0.1",
             "BACKEND_PORT": "9001",
-            "BACKEND_GRACEFUL_TIMEOUT": "45",
+            "BACKEND_GRACEFUL_TIMEOUT_SECONDS": "45",
             "BACKEND_KEEPALIVE_TIMEOUT": "120",
         }
     )
@@ -70,12 +70,42 @@ def test_an_empty_value_means_the_default() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["BACKEND_KEEPALIVE_TIMEOUT", "BACKEND_GRACEFUL_TIMEOUT", "BACKEND_PORT"]
+    "name", ["BACKEND_KEEPALIVE_TIMEOUT", "BACKEND_GRACEFUL_TIMEOUT_SECONDS", "BACKEND_PORT"]
 )
 @pytest.mark.parametrize("value", ["0", "-1", "soon", "1.5", " 5", "05"])
 def test_a_bad_number_is_refused_by_name(name: str, value: str) -> None:
     with pytest.raises(ValueError, match=name):
         serve.build_options({name: value})
+
+
+OLD_WARNING = (
+    "BACKEND_GRACEFUL_TIMEOUT is deprecated and goes at the next minor release: "
+    "use BACKEND_GRACEFUL_TIMEOUT_SECONDS"
+)
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected", "warnings"),
+    [
+        ({}, 30, 0),
+        ({"BACKEND_GRACEFUL_TIMEOUT_SECONDS": "45"}, 45, 0),
+        ({"BACKEND_GRACEFUL_TIMEOUT": "45"}, 45, 1),
+        ({"BACKEND_GRACEFUL_TIMEOUT": "45", "BACKEND_GRACEFUL_TIMEOUT_SECONDS": "50"}, 50, 0),
+        ({"BACKEND_GRACEFUL_TIMEOUT": "45", "BACKEND_GRACEFUL_TIMEOUT_SECONDS": ""}, 45, 1),
+        ({"BACKEND_GRACEFUL_TIMEOUT": "", "BACKEND_GRACEFUL_TIMEOUT_SECONDS": ""}, 30, 0),
+    ],
+    ids=["neither", "new-only", "old-only", "both", "empty-new", "both-empty"],
+)
+def test_the_old_graceful_name_still_works_with_one_warning(
+    capsys: pytest.CaptureFixture[str], environ: dict[str, str], expected: int, warnings: int
+) -> None:
+    assert serve.build_options(environ)["timeout_graceful_shutdown"] == expected
+    assert capsys.readouterr().err.count(OLD_WARNING) == warnings
+
+
+def test_a_bad_old_graceful_value_is_refused_naming_the_old_variable() -> None:
+    with pytest.raises(ValueError, match=r"BACKEND_GRACEFUL_TIMEOUT must be"):
+        serve.build_options({"BACKEND_GRACEFUL_TIMEOUT": "soon"})
 
 
 def test_main_starts_uvicorn_in_process_with_the_options(
@@ -93,7 +123,7 @@ def test_main_starts_uvicorn_in_process_with_the_options(
 
 
 @pytest.mark.parametrize(
-    "name", ["BACKEND_KEEPALIVE_TIMEOUT", "BACKEND_GRACEFUL_TIMEOUT", "BACKEND_PORT"]
+    "name", ["BACKEND_KEEPALIVE_TIMEOUT", "BACKEND_GRACEFUL_TIMEOUT_SECONDS", "BACKEND_PORT"]
 )
 def test_a_bad_value_exits_non_zero_without_starting(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], name: str

@@ -271,20 +271,20 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   [ "$status" -eq 0 ]
 }
 
-@test "ACTIONS_APP_ID in the vars-file is used, validated, and overridden by the flag" {
+@test "REQUIRED_CHECK_APP_ID in the vars-file is used, validated, and overridden by the flag" {
   echo '{"check_runs":[{"app":{"id":99,"slug":"other-app"}}]}' > "$STUB_DIR/_repos_o_r_commits_main_check-runs"
-  echo 'ACTIONS_APP_ID=99' >> "$VARS"
+  echo 'REQUIRED_CHECK_APP_ID=99' >> "$VARS"
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -eq 0 ]
   grep -q '"integration_id":99' "$LOG"
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --actions-app-id 15368
   [ "$status" -ne 0 ]
   [[ "$output" == *"other-app"* ]]
-  sed -i.bak 's/ACTIONS_APP_ID=99/ACTIONS_APP_ID=abc/' "$VARS"
+  sed -i.bak 's/REQUIRED_CHECK_APP_ID=99/REQUIRED_CHECK_APP_ID=abc/' "$VARS"
   : > "$LOG"
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -ne 0 ]
-  [[ "$output" == *"ACTIONS_APP_ID must be a number"* ]]
+  [[ "$output" == *"REQUIRED_CHECK_APP_ID must be a number"* ]]
   [ ! -s "$LOG" ]
 }
 
@@ -481,6 +481,23 @@ applied_state() {
   run "$SCRIPT" --repo o/r --vars-file "$VARS"
   [ "$status" -ne 0 ]
   [[ "$output" == *"not NAME=value"* ]]
+}
+
+@test "the vars-file still takes ACTIONS_APP_ID, with one warning to use REQUIRED_CHECK_APP_ID" {
+  echo '{"check_runs":[{"app":{"id":99,"slug":"other-app"}}]}' > "$STUB_DIR/_repos_o_r_commits_main_check-runs"
+  echo 'ACTIONS_APP_ID=99' >> "$VARS"
+  run --separate-stderr "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 0 ]
+  grep -q '"integration_id":99' "$LOG"
+  [ "$(grep -c '⚠ ACTIONS_APP_ID is deprecated and goes at the next minor release: use REQUIRED_CHECK_APP_ID' <<<"$stderr")" -eq 1 ]
+}
+
+@test "with both ACTIONS_APP_ID and REQUIRED_CHECK_APP_ID in the vars-file, the new key wins" {
+  echo '{"check_runs":[{"app":{"id":99,"slug":"other-app"}}]}' > "$STUB_DIR/_repos_o_r_commits_main_check-runs"
+  printf 'ACTIONS_APP_ID=15368\nREQUIRED_CHECK_APP_ID=99\n' >> "$VARS"
+  run --separate-stderr "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 0 ]
+  grep -q '"integration_id":99' "$LOG"
 }
 
 @test "the vars-file still takes HELM_TIMEOUT, with one warning to use DEPLOY_TIMEOUT" {

@@ -36,7 +36,7 @@ runs:
         MODE: ${{ inputs.mode }}
         WIF_PROVIDER: ${{ inputs.wif_provider }}
         SERVICE_ACCOUNT: ${{ inputs.service_account }}
-        PROJECT_ID: ${{ inputs.project_id }}
+        GCP_PROJECT_ID: ${{ inputs.project_id }}
         CLUSTER_NAME: ${{ inputs.cluster_name }}
         LOCATION: ${{ inputs.location }}
         KUBECONFIG_B64: ${{ inputs.kubeconfig_b64 }}
@@ -46,7 +46,7 @@ runs:
           gke)
             [[ -n "${WIF_PROVIDER}" ]] || missing+=(GCP_WIF_PROVIDER)
             [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_DEPLOYER_SA)
-            [[ -n "${PROJECT_ID}" ]] || missing+=(GCP_PROJECT_ID)
+            [[ -n "${GCP_PROJECT_ID}" ]] || missing+=(GCP_PROJECT_ID)
             [[ -n "${CLUSTER_NAME}" ]] || missing+=(GKE_CLUSTER)
             [[ -n "${LOCATION}" ]] || missing+=(GKE_LOCATION)
             ;;

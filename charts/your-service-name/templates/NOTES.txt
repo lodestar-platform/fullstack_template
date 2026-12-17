@@ -6,6 +6,11 @@ has been installed into namespace "{{ .Release.Namespace }}".
   db namespace: {{ include "chart.dbNamespace" . }}
   database    : {{ if .Values.postgresql.enabled }}in-cluster PostgreSQL ({{ include "chart.dbHost" . }}){{ else }}external managed DB ({{ .Values.externalDatabase.host }}){{ end }}
 
+{{- if .Values.config.BACKEND_GRACEFUL_TIMEOUT }}
+
+⚠ config.BACKEND_GRACEFUL_TIMEOUT is deprecated and goes at the next minor release: use config.BACKEND_GRACEFUL_TIMEOUT_SECONDS
+{{- end }}
+
 Verify the rollout:
   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
   kubectl -n {{ .Release.Namespace }} get job {{ include "chart.migrationJobName" . }}   # this revision's migration Job
