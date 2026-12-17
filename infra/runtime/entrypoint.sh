@@ -447,4 +447,3 @@ while (( remaining > 0 )); do
     exit $code
   fi
 done
-exit 0
