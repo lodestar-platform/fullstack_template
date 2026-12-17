@@ -57,6 +57,13 @@ setup() {
   [[ "$output" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
 }
 
+@test "-o with no value, or followed by another flag, prints the usage on stderr and exits 2" {
+  run -2 --separate-stderr bash "$SCRIPT" -o
+  [[ "$stderr" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
+  run -2 --separate-stderr bash "$SCRIPT" -o --dry-run
+  [[ "$stderr" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
+}
+
 @test "a real run renames the tree and backs it up under the root" {
   run bash "$SCRIPT" --root "$R" -n demo
   [ "$status" -eq 0 ]
