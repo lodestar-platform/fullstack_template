@@ -216,4 +216,4 @@ after the `:` may not be only wildcards. Such a line is a defect that fails the 
 
 **In an adopted copy.** `NAMING.md` and `tools/naming-exceptions.txt` are inputs of the names check: deleting or
 breaking either fails the test suite. A copy placed inside another git repository's tree fails the test: the
-check cannot list the tree there. Run it from the top of a git checkout; for a downloaded copy, `git init && git add -A` first.
+check cannot list the tree there. Run it from the top of a git checkout; for a downloaded copy, `git init` first (without git: install it).

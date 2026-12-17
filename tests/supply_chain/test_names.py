@@ -101,8 +101,16 @@ FUNCTION = re.compile(r"^\s*(?:function\s+)?([A-Za-z_][\w:.-]*)\s*\(\)\s*\{?")
 AREA_LINE = re.compile(r"^Area words:\s*(.+)$", re.MULTILINE)
 
 
+GIT_INIT_HINT = "Run it from the top of a git checkout; for a downloaded copy, `git init` first."
+GIT_INSTALL_HINT = "Install git and run it from the top of a git checkout."
+
+
 class Skipped(Exception):  # noqa: N818  the names check could not list the tree
     """The tree cannot be listed (no git, no repository of its own, a failing git)."""
+
+    def __init__(self, message: str, hint: str = GIT_INIT_HINT) -> None:
+        super().__init__(message)
+        self.hint = hint
 
 
 Violation = tuple[str, str, str]  # rule, subject, why
@@ -124,7 +132,7 @@ def tracked(root: Path) -> list[str]:
         )  # fmt: skip
     except OSError as err:
         msg = f"git cannot run ({err.strerror})"
-        raise Skipped(msg) from err
+        raise Skipped(msg, GIT_INSTALL_HINT) from err
     except subprocess.CalledProcessError as err:
         msg = f"git failed: {err.stderr.decode(errors='replace').strip()}"
         raise Skipped(msg) from err
@@ -528,11 +536,7 @@ def run_names(root: Path) -> None:
         violations = check(root)
     except Skipped as err:
         if BLOCKING:
-            hint = (
-                "Run it from the top of a git checkout; "
-                "for a downloaded copy, `git init && git add -A` first."
-            )
-            pytest.fail(f"names check can't list the tree: {err}. {hint}", pytrace=False)
+            pytest.fail(f"names check can't list the tree: {err}. {err.hint}", pytrace=False)
         warnings.warn(f"names check skipped: {err}", UserWarning, stacklevel=2)
         return
     enforce(violations)
@@ -853,9 +857,7 @@ def test_without_a_git_tree_report_only_warns_and_passes(
 def test_without_a_git_tree_blocking_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = fixture_tree(tmp_path)
     blocking(monkeypatch, True)  # noqa: FBT003
-    with pytest.raises(
-        pytest.fail.Exception, match=r"(?s)can't list the tree: .*git init && git add -A"
-    ):
+    with pytest.raises(pytest.fail.Exception, match=r"(?s)can't list the tree: .*`git init` first"):
         run_names(root)
 
 
@@ -864,6 +866,19 @@ def test_a_missing_git_is_skipped_too(tmp_path: Path, monkeypatch: pytest.Monkey
     root = fixture_tree(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path / "no-bin"))
     with pytest.warns(UserWarning, match=r"names check skipped: git cannot run"):
+        run_names(root)
+
+
+def test_blocking_without_git_says_to_install_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = fixture_tree(tmp_path)
+
+    def no_git(*_args: object, **_kw: object) -> None:
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(subprocess, "run", no_git)
+    with pytest.raises(pytest.fail.Exception, match=r"git cannot run.*Install git and run it"):
         run_names(root)
 
 
