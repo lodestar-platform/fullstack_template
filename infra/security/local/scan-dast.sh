@@ -72,7 +72,9 @@ echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
 # accepts only repository files; the URL that was scanned is not one.
 readonly SARIF_LOCATION="infra/security/config.yaml"
 
-DOCKER_BIN="${DOCKER_BIN:-docker}"                       # overridable: the test seam
+# DOCKER_BIN is the old name of SECURITY_DOCKER_BIN; it is read for one minor release.
+[[ -n "${SECURITY_DOCKER_BIN:-}" || -z "${DOCKER_BIN:-}" ]] || { echo "⚠ DOCKER_BIN is deprecated and goes at the next minor release: use SECURITY_DOCKER_BIN" >&2; SECURITY_DOCKER_BIN="$DOCKER_BIN"; }
+SECURITY_DOCKER_BIN="${SECURITY_DOCKER_BIN:-docker}"                       # overridable: the test seam
 CURL_BIN="${CURL_BIN:-curl}"                             # overridable: the test seam
 # The ZAP image (the "version" pin for this scanner) and the app to scan. The app
 # image defaults to the built backend; the target URL to localhost on the mapped
@@ -93,7 +95,9 @@ zap_name=()
 [[ -z "$DAST_ZAP_CONTAINER" ]] || zap_name=(--name "$DAST_ZAP_CONTAINER")
 # Bounded health-poll: never hang on a not-ready app. Overridable (small in tests).
 DAST_HEALTH_RETRIES="${DAST_HEALTH_RETRIES:-30}"
-DAST_HEALTH_DELAY="${DAST_HEALTH_DELAY:-2}"
+# DAST_HEALTH_DELAY is the old name of SECURITY_DAST_HEALTH_DELAY_SECONDS; it is read for one minor release.
+[[ -n "${SECURITY_DAST_HEALTH_DELAY_SECONDS:-}" || -z "${DAST_HEALTH_DELAY:-}" ]] || { echo "⚠ DAST_HEALTH_DELAY is deprecated and goes at the next minor release: use SECURITY_DAST_HEALTH_DELAY_SECONDS" >&2; SECURITY_DAST_HEALTH_DELAY_SECONDS="$DAST_HEALTH_DELAY"; }
+SECURITY_DAST_HEALTH_DELAY_SECONDS="${SECURITY_DAST_HEALTH_DELAY_SECONDS:-2}"
 
 lib_banner "scan-dast" "Dynamic app scan (OWASP ZAP baseline)"
 
@@ -114,12 +118,12 @@ cleanup() {
   # shellcheck disable=SC2317  # reachable via the EXIT trap below (the older shellcheck in CI can't see the trap)
   if [[ "${DAST_STARTED}" == "1" ]]; then
     # shellcheck disable=SC2317  # reachable via the EXIT trap below (the teardown command)
-    run "$DOCKER_BIN" rm -f "$DAST_CONTAINER" >/dev/null 2>&1 || warn "failed to remove container $DAST_CONTAINER"
+    run "$SECURITY_DOCKER_BIN" rm -f "$DAST_CONTAINER" >/dev/null 2>&1 || warn "failed to remove container $DAST_CONTAINER"
   fi
   # shellcheck disable=SC2317  # reachable via the EXIT trap below
   if [[ -n "$DAST_ZAP_CONTAINER" ]]; then
     # shellcheck disable=SC2317  # reachable via the EXIT trap below (the teardown command)
-    run "$DOCKER_BIN" rm -f "$DAST_ZAP_CONTAINER" >/dev/null 2>&1 || true
+    run "$SECURITY_DOCKER_BIN" rm -f "$DAST_ZAP_CONTAINER" >/dev/null 2>&1 || true
   fi
 }
 trap 'cleanup' EXIT
@@ -128,7 +132,7 @@ trap 'cleanup' EXIT
 # No daemon → nothing to start the app on. Degrade to an honest SKIPPED (advisory:
 # never gate, never falsely report clean, never hard-die). Under --dry-run the
 # daemon is not touched (the ⇢ lines stand in).
-if [[ "$DRY_RUN" != "true" ]] && ! "$DOCKER_BIN" info >/dev/null 2>&1; then
+if [[ "$DRY_RUN" != "true" ]] && ! "$SECURITY_DOCKER_BIN" info >/dev/null 2>&1; then
   _skipped_scan "$OUT_DIR" "OWASP ZAP" "Docker daemon unavailable — cannot start the target app for the DAST scan"
   exit 0
 fi
@@ -146,9 +150,9 @@ if [[ "$DAST_TARGET_RUNNING" == "true" ]]; then
   log "DAST_TARGET_RUNNING=true: scanning the running ${DAST_TARGET_URL}; no app container is started"
 else
   DAST_STARTED=1
-  _show_run "$DOCKER_BIN" run -d --name "$DAST_CONTAINER" \
+  _show_run "$SECURITY_DOCKER_BIN" run -d --name "$DAST_CONTAINER" \
     -p "${DAST_PORT}:8000" "$DAST_TARGET_IMAGE"
-  if ! run "$DOCKER_BIN" run -d --name "$DAST_CONTAINER" \
+  if ! run "$SECURITY_DOCKER_BIN" run -d --name "$DAST_CONTAINER" \
               -p "${DAST_PORT}:8000" "$DAST_TARGET_IMAGE" >/dev/null; then
     warn "target app failed to start (container $DAST_CONTAINER) — the scan degrades to SKIPPED"
   fi
@@ -165,7 +169,7 @@ for ((i = 0; i < DAST_HEALTH_RETRIES; i++)); do
     ready=1
     break
   fi
-  run sleep "$DAST_HEALTH_DELAY" || true           # wait a beat before retrying
+  run sleep "$SECURITY_DAST_HEALTH_DELAY_SECONDS" || true           # wait a beat before retrying
 done
 if [[ "$ready" -ne 1 ]]; then
   warn "target app not ready at ${DAST_TARGET_URL} after ${DAST_HEALTH_RETRIES} attempt(s)"
@@ -185,10 +189,10 @@ report="${OUT_DIR}/report.json"
 # network as the app's published port, so the target URL resolves the same way
 # on a native daemon and on the CI docker:dind runner (Linux; --network host is
 # not portable to macOS/Windows Docker Desktop — a documented local caveat).
-_show_run "$DOCKER_BIN" run --rm "${zap_name[@]}" --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
+_show_run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
   zap-baseline.py -t "$DAST_TARGET_URL" \
   -J "$(basename "$zap_json")"
-if run "$DOCKER_BIN" run --rm "${zap_name[@]}" --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
+if run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
       zap-baseline.py -t "$DAST_TARGET_URL" \
       -J "$(basename "$zap_json")"; then
   zap_rc=0

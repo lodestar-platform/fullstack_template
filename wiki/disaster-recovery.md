@@ -6,9 +6,17 @@ day-to-day backup checks and the alerts are in the [Operations Runbook](./operat
 Names in angle brackets are placeholders: `<release>` is the Helm release and `<fullname>` its full name,
 `<name>` the chart's name (the dumps' prefix), `<app-ns>` and `<db-ns>` its namespaces, `<instance>` the Cloud SQL
 instance, `<app>` a short name for the Backup for GKE plans, `<target-cluster>` the cluster a restore goes to and
-`<backup>` one backup's name, `<active-job>` a running Job. The `gcloud` commands read `PROJECT_ID`, `REGION` and `CLUSTER`
+`<backup>` one backup's name, `<active-job>` a running Job. The `gcloud` commands read `GCP_PROJECT_ID`, `REGION` and `CLUSTER`
 from [GKE cluster setup, Set your variables once](./gke-cluster-setup.md#3-set-your-variables-once). Cloud CLIs
 change: check each command's `--help` before you rely on it.
+
+The `gcloud` commands below need those variables in your terminal. Run this once per terminal (set `GKE_SETUP_FILE` to the file of the project you restore, for example the production file):
+
+```bash
+export GKE_SETUP_FILE="${GKE_SETUP_FILE:-${GKE_SETUP_ENV:-${HOME}/gke-setup.env}}"
+source "${GKE_SETUP_FILE}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
+```
 
 ## Contents
 
@@ -61,10 +69,10 @@ own backups are the recovery path.
   Enterprise Plus, and never beyond the oldest retained backup).
 
 ```bash
-gcloud sql instances patch <instance> --project "$PROJECT_ID" \
+gcloud sql instances patch <instance> --project "$GCP_PROJECT_ID" \
   --backup-start-time=02:00 --retained-backups-count=14 \
   --enable-point-in-time-recovery --retained-transaction-log-days=7
-gcloud sql instances describe <instance> --project "$PROJECT_ID" --format='yaml(settings.backupConfiguration)'
+gcloud sql instances describe <instance> --project "$GCP_PROJECT_ID" --format='yaml(settings.backupConfiguration)'
 ```
 
 A regional (high availability) instance fails over to its standby on a zone outage by itself; that is not a
@@ -78,8 +86,8 @@ Pick the last moment the data was good, in UTC (RFC 3339), just before the first
   ([Log Correlation & Tracing](./operations-runbook.md#log-correlation--tracing)).
 - The release history, for a bad migration: the time of the deploy whose migration Job ran it
   (`helm history <release> -n <app-ns>`).
-- The instance's admin operations: `gcloud sql operations list --instance <instance> --project "$PROJECT_ID"`.
-- The latest point you can recover to: `gcloud sql instances get-latest-recovery-time <instance> --project "$PROJECT_ID"`.
+- The instance's admin operations: `gcloud sql operations list --instance <instance> --project "$GCP_PROJECT_ID"`.
+- The latest point you can recover to: `gcloud sql instances get-latest-recovery-time <instance> --project "$GCP_PROJECT_ID"`.
 
 ### Recovery procedure
 
@@ -88,7 +96,7 @@ The template has no maintenance mode: writes stop when the backend loses its dat
 1. **Clone the instance to the timestamp.** The clone is a new instance; the live one is untouched.
 
    ```bash
-   gcloud sql instances clone <instance> <instance>-pitr-<yyyymmdd> --project "$PROJECT_ID" \
+   gcloud sql instances clone <instance> <instance>-pitr-<yyyymmdd> --project "$GCP_PROJECT_ID" \
      --point-in-time='<yyyy-mm-ddThh:mm:ssZ>'
    ```
 
@@ -111,7 +119,7 @@ The template has no maintenance mode: writes stop when the backend loses its dat
 5. **Stop writes to the live instance, then approve the deploy.** Stopping the instance keeps its data:
 
    ```bash
-   gcloud sql instances patch <instance> --project "$PROJECT_ID" --activation-policy=NEVER
+   gcloud sql instances patch <instance> --project "$GCP_PROJECT_ID" --activation-policy=NEVER
    ```
 
    The old backend Pods lose their database and turn unready, so no request reaches them: their readiness probe
@@ -162,10 +170,10 @@ section plays this part.
 ### Set up
 
 ```bash
-gcloud container clusters update "$CLUSTER" --project "$PROJECT_ID" --location "$REGION" \
+gcloud container clusters update "$CLUSTER" --project "$GCP_PROJECT_ID" --location "$REGION" \
   --update-addons=BackupRestore=ENABLED
-gcloud container backup-restore backup-plans create <app>-daily --project "$PROJECT_ID" --location "$REGION" \
-  --cluster="projects/$PROJECT_ID/locations/$REGION/clusters/$CLUSTER" \
+gcloud container backup-restore backup-plans create <app>-daily --project "$GCP_PROJECT_ID" --location "$REGION" \
+  --cluster="projects/$GCP_PROJECT_ID/locations/$REGION/clusters/$CLUSTER" \
   --selected-namespaces=<app-ns>,<db-ns> --include-secrets --include-volume-data \
   --cron-schedule="0 1 * * *" --backup-retain-days=30
 ```
@@ -176,20 +184,20 @@ gcloud container backup-restore backup-plans create <app>-daily --project "$PROJ
    unless you mean to (`fail-on-conflict` for a drill or a fresh cluster):
 
    ```bash
-   gcloud container backup-restore restore-plans create <app>-restore --project "$PROJECT_ID" --location "$REGION" \
-     --backup-plan="projects/$PROJECT_ID/locations/$REGION/backupPlans/<app>-daily" \
-     --cluster="projects/$PROJECT_ID/locations/$REGION/clusters/<target-cluster>" \
+   gcloud container backup-restore restore-plans create <app>-restore --project "$GCP_PROJECT_ID" --location "$REGION" \
+     --backup-plan="projects/$GCP_PROJECT_ID/locations/$REGION/backupPlans/<app>-daily" \
+     --cluster="projects/$GCP_PROJECT_ID/locations/$REGION/clusters/<target-cluster>" \
      --selected-namespaces=<app-ns>,<db-ns> --namespaced-resource-restore-mode=fail-on-conflict \
      --volume-data-restore-policy=restore-volume-data-from-backup
    ```
 
-2. Pick the backup (`gcloud container backup-restore backups list --project "$PROJECT_ID" --location "$REGION" --backup-plan=<app>-daily`)
+2. Pick the backup (`gcloud container backup-restore backups list --project "$GCP_PROJECT_ID" --location "$REGION" --backup-plan=<app>-daily`)
    and restore it:
 
    ```bash
-   gcloud container backup-restore restores create <app>-restore-<yyyymmdd> --project "$PROJECT_ID" --location "$REGION" \
+   gcloud container backup-restore restores create <app>-restore-<yyyymmdd> --project "$GCP_PROJECT_ID" --location "$REGION" \
      --restore-plan=<app>-restore \
-     --backup="projects/$PROJECT_ID/locations/$REGION/backupPlans/<app>-daily/backups/<backup>"
+     --backup="projects/$GCP_PROJECT_ID/locations/$REGION/backupPlans/<app>-daily/backups/<backup>"
    ```
 
 3. Wait for the ExternalSecrets to sync and the Pods to turn ready, then run a deploy of the release's current
