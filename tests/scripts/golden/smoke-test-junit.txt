@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="smoke-test" tests="6" failures="2" errors="0">
+  <testcase name="health (live)" time="0">
+  </testcase>
+  <testcase name="healthz (always ok)" time="0">
+  </testcase>
+  <testcase name="echo roundtrip" time="0">
+    <failure message="expected 201, got 200; {}">expected status 200</failure>
+  </testcase>
+  <testcase name="echo history" time="0">
+  </testcase>
+  <testcase name="items list" time="0">
+  </testcase>
+  <testcase name="item create" time="0">
+    <failure message="expected 201, got 200; {}">expected status 200</failure>
+  </testcase>
+</testsuite>

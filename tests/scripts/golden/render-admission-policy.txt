@@ -1,0 +1,6 @@
+    - glob: ghcr.io/acme/wid.get/*
+              subjectRegExp: '^https://github\.com/Acme/Wid\.get/\.github/workflows/reusable-build\.yml@refs/(heads/main|tags/v[^/]+)$'
+            githubWorkflowRepository: Acme/Wid.get
+        i.startsWith('ghcr.io/acme/wid.get/') ||
+        !i.lowerAscii().replace('ghcr.io:443/', 'ghcr.io/').startsWith('ghcr.io/acme/wid.get/'))
+        Use the canonical lowercase image name ghcr.io/acme/wid.get/...; a port or a different
