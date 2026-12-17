@@ -227,7 +227,7 @@ The workflows read GitHub's built-in context; do not set these by hand. `scripts
 | `GITHUB_TOKEN` | GitHub Actions | Short-lived token; the `release` workflow uses it to push to `ghcr.io` (`packages: write`) |
 | `DEPLOY_ENV` | the deploy job | Target environment (`dev`, `qa`, `production`) |
 
-Repository and environment variables that configure the deploy (`DEPLOY_ENABLED`, `DEPLOY_ENVS`, `SERVICE_NAME`, `HELM_TIMEOUT`, `GKE_CLUSTER`, ...) are listed in [Platform Setup](./platform-setup.md#variables-and-secrets).
+Repository and environment variables that configure the deploy (`DEPLOY_ENABLED`, `DEPLOY_ENVS`, `SERVICE_NAME`, `DEPLOY_TIMEOUT`, `GKE_CLUSTER`, ...) are listed in [Platform Setup](./platform-setup.md#variables-and-secrets).
 
 ---
 

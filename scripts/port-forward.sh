@@ -44,7 +44,7 @@ trap 'lib_err_trap "port-forward" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_warn "interrupted — cleaning up forwards"; exit 130' INT TERM
 
 # ---- Defaults ---------------------------------------------------------------
-ENV_NAME=""
+DEPLOY_ENV=""
 NAMESPACE=""
 ONLY=""
 NO_WAIT="false"
@@ -91,7 +91,7 @@ EOF
 # ---- Flags ------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -e|--env)        ENV_NAME="$2"; shift 2 ;;
+    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     --only)          ONLY="$2"; shift 2 ;;
     --port)          LOCAL_PORT["${2%%=*}"]="${2#*=}"; shift 2 ;;
@@ -106,9 +106,9 @@ done
 # ---- Resolve namespace (override > chart convention > services.yaml) ---------
 resolve_namespace() {
   [ -n "${NAMESPACE}" ] && return 0
-  if [ -n "${ENV_NAME}" ]; then
-    NAMESPACE="$(lib_helm_ns app "${ENV_NAME}")"
-    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${ENV_NAME}'"
+  if [ -n "${DEPLOY_ENV}" ]; then
+    NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
+    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${DEPLOY_ENV}'"
     return 0
   fi
   # Fall back to the services.yaml namespace (pure structure, no env values).
@@ -213,7 +213,7 @@ start_forward() {                     # $1 key  $2 workload  $3 container-port  
 
 # ---- Dispatch: --list vs. run ----------------------------------------------
 if [ "${ACTION_LIST:-false}" = "true" ] || [ "${DRY_RUN}" = "true" ]; then
-  lib_banner "port-forward (preview)" "env=${ENV_NAME:-<none>}  ns=${NAMESPACE}"
+  lib_banner "port-forward (preview)" "env=${DEPLOY_ENV:-<none>}  ns=${NAMESPACE}"
   for i in "${!SVC_KEYS[@]}"; do
     key="${SVC_KEYS[$i]}"; wl="${SVC_WORKLOADS[$i]}"; cport="${SVC_PORTS[$i]}" sc="${SVC_SCHEMES[$i]:-http}"
     if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[$key]:-}" ]; then continue; fi

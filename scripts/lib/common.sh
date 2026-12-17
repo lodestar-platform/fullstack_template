@@ -249,13 +249,13 @@ mask_conn() {
 # (charts/your-service-name) with `helm upgrade --install`, so there is no
 # overlay to render; namespaces follow a deterministic convention instead:
 #
-#   HELM_RELEASE (default: your-service-name) is the release name. It is chosen
+#   DEPLOY_RELEASE (default: your-service-name) is the release name. It is chosen
 #     to equal the chart name, so chart.fullname collapses to it and every
 #     rendered resource keeps its retired-Kustomize name (your-service-name-backend,
 #     -secret, -db-credentials, -migration, …) — the e2e checks and
 #     services.yaml need no name changes.
-#   app namespace = <HELM_RELEASE>-<env>      (e.g. your-service-name-dev)
-#   db  namespace = <HELM_RELEASE>-<env>-db   (e.g. your-service-name-dev-db)
+#   app namespace = <DEPLOY_RELEASE>-<env>      (e.g. your-service-name-dev)
+#   db  namespace = <DEPLOY_RELEASE>-<env>-db   (e.g. your-service-name-dev-db)
 #
 # The chart derives the db namespace as <.Release.Namespace>-db (namespaces.dbSuffix),
 # so these match exactly the namespaces scripts/k8s-bootstrap.sh creates for <env>.
@@ -265,7 +265,7 @@ mask_conn() {
 lib_helm_ns() {
   local role="${1:-}" env="${2:-}"
   [ -n "${env}" ] || die "lib_helm_ns: environment required (call: lib_helm_ns app|db <env>)"
-  local base="${HELM_RELEASE:-your-service-name}-${env}"
+  local base="${DEPLOY_RELEASE:-your-service-name}-${env}"
   case "${role}" in
     app) printf '%s\n' "${base}" ;;
     db)  printf '%s-db\n' "${base}" ;;
@@ -301,6 +301,19 @@ lib_wait() {
   log_err "${desc} — gave up after $((tries * delay))s"
   return 1
 }
+
+# ---------------------------------------------------------------------------
+# lib_deprecate_env OLD NEW — a renamed variable keeps working for one minor release (NAMING.md, class B).
+# NEW wins. When only OLD is set, NEW takes its value (exported, so a child script does not warn again) and one
+# warning goes to stderr. Neither set: nothing happens and the caller's default stands.
+# ---------------------------------------------------------------------------
+lib_deprecate_env() {
+  local old="${1:?old name}" new="${2:?new name}"
+  [ -z "${!new+x}" ] && [ -n "${!old+x}" ] || return 0
+  log_warn "${old} is deprecated and goes at the next minor release: use ${new}"
+  export "${new}=${!old}"
+}
+lib_deprecate_env HELM_RELEASE DEPLOY_RELEASE
 
 # ---------------------------------------------------------------------------
 # Resolve repo root and canonical paths relative to this library.

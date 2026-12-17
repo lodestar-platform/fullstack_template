@@ -14,7 +14,7 @@ name: Deploy
 # EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP, SECRET_STORE_NAME (scripts/ci/deploy-settings-lib.sh).
 # Repository variables: DEPLOY_ENABLED, DEPLOY_ENVS (comma list without spaces, e.g. qa,production: dev
 # always deploys when enabled, this selects which of qa and production also deploy; unset means both),
-# SERVICE_NAME (the Helm release name, default is the chart name), HELM_TIMEOUT (default 5m).
+# SERVICE_NAME (the Helm release name, default is the chart name), DEPLOY_TIMEOUT (default 5m; HELM_TIMEOUT is still read for one minor release).
 on:
   workflow_call:
     inputs:
@@ -151,7 +151,7 @@ jobs:
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     env:
       DEPLOY_ENV: dev
-      HELM_TIMEOUT: ${{ vars.HELM_TIMEOUT || '5m' }}
+      DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       IMAGE_TAG: ${{ inputs.image_tag }}
       DIGESTS: ${{ inputs.digests }}
     steps:
@@ -224,7 +224,7 @@ jobs:
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     env:
       DEPLOY_ENV: qa
-      HELM_TIMEOUT: ${{ vars.HELM_TIMEOUT || '5m' }}
+      DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       IMAGE_TAG: ${{ inputs.image_tag }}
       DIGESTS: ${{ inputs.digests }}
     steps:
@@ -297,7 +297,7 @@ jobs:
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     env:
       DEPLOY_ENV: production
-      HELM_TIMEOUT: ${{ vars.HELM_TIMEOUT || '5m' }}
+      DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       IMAGE_TAG: ${{ inputs.image_tag }}
       DIGESTS: ${{ inputs.digests }}
     steps:

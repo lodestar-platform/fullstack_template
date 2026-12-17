@@ -506,8 +506,8 @@ def test_the_secrets_quota_covers_the_helm_history_the_chart_and_headroom(
         for line in lines:
             assert "--history-max" in line, line
     history = (
-        _history_max(script, r"HELM_HISTORY_MAX=(\d+)")
-        | _history_max(local, r"HELM_HISTORY_MAX=(\d+)")
+        _history_max(script, r"DEPLOY_HISTORY_MAX=(\d+)")
+        | _history_max(local, r"DEPLOY_HISTORY_MAX=(\d+)")
         | _history_max(ops, r"--history-max (\d+)")
     )
     assert len(history) == 1, history

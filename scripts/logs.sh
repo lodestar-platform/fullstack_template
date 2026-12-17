@@ -37,7 +37,7 @@ trap 'lib_err_trap "logs" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_warn "interrupted — stopping log streams"; exit 130' INT TERM
 
 # ---- Defaults ---------------------------------------------------------------
-ENV_NAME=""
+DEPLOY_ENV=""
 NAMESPACE=""
 FOLLOW="false"
 TAIL="100"
@@ -73,7 +73,7 @@ EOF
 # ---- Flags ------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -e|--env)        ENV_NAME="$2"; shift 2 ;;
+    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     --only)          IFS=',' read -ra _only_arr <<< "$2"; for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done; shift 2 ;;
     -f|--follow)     FOLLOW="true"; shift ;;
@@ -89,9 +89,9 @@ done
 # ---- Resolve namespace (override > chart convention > services.yaml) ---------
 resolve_namespace() {
   [ -n "${NAMESPACE}" ] && return 0
-  if [ -n "${ENV_NAME}" ]; then
-    NAMESPACE="$(lib_helm_ns app "${ENV_NAME}")"
-    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${ENV_NAME}'"
+  if [ -n "${DEPLOY_ENV}" ]; then
+    NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
+    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${DEPLOY_ENV}'"
     return 0
   fi
   need_cmd python3

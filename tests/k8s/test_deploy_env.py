@@ -8,7 +8,7 @@ collects it (tests/conftest.py ignores tests/k8s). It talks to fst only, through
 ``DEPLOY_ENV=kind`` (DEPLOY_ENV_KIND_TEST=1, the one context kind-fst). The kind job's images are
 pushed to the throwaway TLS registry fst-registry (tests/k8s/_kube.py), so the script deploys them
 by registry digest as release.yml's are. The script runs as deploy.yml runs it: helm and kubectl
-as the bootstrap's deployer, the deploy workflow's default HELM_TIMEOUT, the placeholder guard on,
+as the bootstrap's deployer, the deploy workflow's default DEPLOY_TIMEOUT, the placeholder guard on,
 verify and smoke after the upgrade. Its own release in its own namespaces (bootstrapped as cluster
 admin, removed at the end, the registry with them), so the kind job's main release is untouched.
 

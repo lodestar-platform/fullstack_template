@@ -4,6 +4,8 @@
 # tests/k8s/test_previews.py runs it on the kind cluster as the preview deployer.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/ci/preview-cleanup.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -73,11 +75,32 @@ rel() { printf '{"name":"%s","updated":"%s"}' "$1" "$2"; }
   [ "$status" -ne 0 ]
 }
 
-@test "HELM_TIMEOUT and DB_SUFFIX are taken" {
-  HELM_TIMEOUT=3m DB_SUFFIX=data run bash "$SCRIPT" --pr 1
+@test "DEPLOY_TIMEOUT and DB_SUFFIX are taken" {
+  DEPLOY_TIMEOUT=3m DB_SUFFIX=data run bash "$SCRIPT" --pr 1
   [ "$status" -eq 0 ]
   grep -q -- "--wait --timeout 3m" "$LOG"
   grep -q "kubectl -n svc-preview-data delete pvc" "$LOG"
+}
+
+@test "HELM_TIMEOUT alone still sets the timeout, with one warning" {
+  HELM_TIMEOUT=4m run --separate-stderr bash "$SCRIPT" --pr 1
+  [ "$status" -eq 0 ]
+  grep -q -- "--wait --timeout 4m" "$LOG"
+  [ "$stderr" = "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" ]
+}
+
+@test "DEPLOY_TIMEOUT wins over HELM_TIMEOUT, silently" {
+  DEPLOY_TIMEOUT=3m HELM_TIMEOUT=4m run --separate-stderr bash "$SCRIPT" --pr 1
+  [ "$status" -eq 0 ]
+  grep -q -- "--wait --timeout 3m" "$LOG"
+  [ -z "$stderr" ]
+}
+
+@test "without either timeout the default is 5m, silently" {
+  run --separate-stderr bash "$SCRIPT" --pr 1
+  [ "$status" -eq 0 ]
+  grep -q -- "--wait --timeout 5m" "$LOG"
+  [ -z "$stderr" ]
 }
 
 @test "any namespace but <service>-preview is refused before any call" {

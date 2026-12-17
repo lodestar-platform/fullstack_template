@@ -6,6 +6,8 @@
 
 D="sha256:$(printf 'a%.0s' {1..64})"
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/ci/deploy-env.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -99,7 +101,7 @@ STUB
   export PATH="$B:$PATH"
   export MATRIX_CMD="$BATS_TEST_TMPDIR/matrix.sh" VERIFY_SCRIPT="$BATS_TEST_TMPDIR/verify.sh" SMOKE_SCRIPT="$BATS_TEST_TMPDIR/smoke.sh"
   export WORK_DIR="$BATS_TEST_TMPDIR" SMOKE_WAIT_TRIES=1 SMOKE_WAIT_SLEEP=0
-  export SERVICE_NAME=svc DEPLOY_ENV=dev CHART_DIR=charts/x HELM_TIMEOUT=5m IMAGE_TAG=t1
+  export SERVICE_NAME=svc DEPLOY_ENV=dev CHART_DIR=charts/x DEPLOY_TIMEOUT=5m IMAGE_TAG=t1
   export DEPLOY_IMAGES=backend,frontend BACKEND_PORT=8000 API_VERSION=v1
   export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\"}"
   export STUB_HISTORY='[{"revision":1,"status":"superseded"},{"revision":2,"status":"deployed"}]'
@@ -120,6 +122,28 @@ STUB
   [ "$(jq -r .images.backend.digest "$WORK_DIR/image-values.json")" = "$D" ]
   [ "$(jq -r .images.backend.registry "$WORK_DIR/image-values.json")" = "ghcr.io" ]
   [ "$(jq -r .images.backend.repository "$WORK_DIR/image-values.json")" = "o/r/backend" ]
+}
+
+@test "HELM_TIMEOUT alone still sets the wait, with one warning" {
+  unset DEPLOY_TIMEOUT
+  HELM_TIMEOUT=7m run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q -- "--wait-for-jobs --timeout 7m" "$LOG"
+  [ "$(grep -c '⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT' <<<"$stderr")" -eq 1 ]
+}
+
+@test "DEPLOY_TIMEOUT wins over HELM_TIMEOUT, without a warning" {
+  DEPLOY_TIMEOUT=6m HELM_TIMEOUT=7m run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q -- "--wait-for-jobs --timeout 6m" "$LOG"
+  [[ "$stderr" != *"⚠"* ]]
+}
+
+@test "with neither timeout the deploy is refused" {
+  unset DEPLOY_TIMEOUT HELM_TIMEOUT
+  run bash "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"DEPLOY_TIMEOUT is required"* ]]
 }
 
 @test "the image-pull preflight: every image the release runs answers 200 anonymously from GHCR" {

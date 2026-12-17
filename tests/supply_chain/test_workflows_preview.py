@@ -149,7 +149,7 @@ def test_the_deploy_is_deploy_env_sh_with_the_digests_dev_runs() -> None:
     assert env["DEPLOY_ENV"] == "preview"
     assert env["PREVIEW_PR"] == "${{ github.event.pull_request.number }}"
     assert env["DIGESTS"] == "${{ needs.digests.outputs.digests }}"
-    assert env["HELM_TIMEOUT"] == "${{ vars.HELM_TIMEOUT || '5m' }}"
+    assert env["DEPLOY_TIMEOUT"] == "${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}"
     step = _step("deploy", "Deploy, verify and smoke test")
     assert step["id"] == "deploy"
     assert step["run"] == "bash scripts/ci/deploy-env.sh"

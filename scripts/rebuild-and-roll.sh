@@ -99,7 +99,7 @@ run_in_image() {                  # $1 image  $2 snippet  $3 entrypoint (default
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CONFIG="${SCRIPT_DIR}/services.yaml"
-ENV_NAME=""           # --env: local|dev|qa|production
+DEPLOY_ENV=""           # --env: local|dev|qa|production
 NAMESPACE=""          # empty → use the YAML default (or, with --env, the values file)
 TAG_OVERRIDE=""       # empty → keep each image's tag (or, with --env, the values file's)
 ONLY=""
@@ -143,7 +143,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -c|--config)      CONFIG="$2"; shift 2 ;;
-    -e|--env)         ENV_NAME="$2"; shift 2 ;;
+    -e|--env)         DEPLOY_ENV="$2"; shift 2 ;;
     -n|--namespace)   NAMESPACE="$2"; shift 2 ;;
     -T|--tag)         TAG_OVERRIDE="$2"; shift 2 ;;
     --only)           ONLY="$2"; shift 2 ;;
@@ -323,13 +323,13 @@ process_service() {
 # from images.<svc>.tag. Explicit --namespace / --tag still win. services.yaml
 # stays pure structure — no env-specific values in it.
 resolve_env() {
-  [ -n "${ENV_NAME}" ] || return 0
+  [ -n "${DEPLOY_ENV}" ] || return 0
   need_cmd yq
-  local vf; vf="$(lib_helm_values_file "${ENV_NAME}")"
+  local vf; vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
 
   if [ -z "${NAMESPACE}" ]; then
-    NAMESPACE="$(lib_helm_ns app "${ENV_NAME}")"
-    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${ENV_NAME}'"
+    NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
+    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${DEPLOY_ENV}'"
   fi
 
   if [ -z "${TAG_OVERRIDE}" ]; then
@@ -351,8 +351,8 @@ PY
 resolve_env
 
 SUBTITLE="build → verify → roll → health for every service in ${CONFIG##*/}"
-if [ -n "${ENV_NAME}" ]; then
-  SUBTITLE+="  |  env=${ENV_NAME}  ns=${NAMESPACE}  tag=${TAG_OVERRIDE:-<services.yaml>}"
+if [ -n "${DEPLOY_ENV}" ]; then
+  SUBTITLE+="  |  env=${DEPLOY_ENV}  ns=${NAMESPACE}  tag=${TAG_OVERRIDE:-<services.yaml>}"
 fi
 lib_banner "rebuild & roll" "${SUBTITLE}"
 

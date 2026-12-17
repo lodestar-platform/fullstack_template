@@ -290,7 +290,7 @@ deploy path's wait to that rule ([Deploy chain](./ci-cd.md#deploy-chain)).
 The failed-first-install case runs `deploy-env.sh` itself, through its test-only `DEPLOY_ENV=kind`
 ([the deploy script on kind](./ci-cd.md#proven-on-kind)), so its namespaces are `<release>-kind` and `<release>-kind-db`:
 the kind job's images pushed to a throwaway registry for their digests, the deployer, the deploy workflow's default
-`HELM_TIMEOUT`, and this release's timeouts as a values file. A passing retry also runs the script's verify and smoke.
+`DEPLOY_TIMEOUT`, and this release's timeouts as a values file. A passing retry also runs the script's verify and smoke.
 
 The slow and failed migrations come from a test-only hook: `tests.migration.delaySeconds` and `tests.migration.fail`
 (off by default) give the Job `MIGRATION_TEST_DELAY_SECONDS` and `MIGRATION_TEST_FAIL`, only with `tests.enabled`,

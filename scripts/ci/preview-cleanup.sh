@@ -14,7 +14,7 @@
 #
 # Env: SERVICE_NAME (required); NAMESPACE (optional, and then it must be <SERVICE_NAME>-preview);
 # OPEN_PRS (--sweep, required: the open pull request numbers, space or comma separated; empty means
-# none is open); PREVIEW_TTL_DAYS (7); HELM_TIMEOUT (5m); DB_SUFFIX (db, the chart's namespaces.dbSuffix).
+# none is open); PREVIEW_TTL_DAYS (7); DEPLOY_TIMEOUT (5m; the old name HELM_TIMEOUT is still read); DB_SUFFIX (db, the chart's namespaces.dbSuffix).
 set -Eeuo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -25,7 +25,9 @@ expected="${SERVICE_NAME}-preview"
 NAMESPACE="${NAMESPACE:-$expected}"
 [[ "$NAMESPACE" == "$expected" ]] || fail "refusing namespace ${NAMESPACE}: previews live in ${expected} only"
 DB_NAMESPACE="${NAMESPACE}-${DB_SUFFIX:-db}"
-HELM_TIMEOUT="${HELM_TIMEOUT:-5m}"
+# HELM_TIMEOUT is the old name of DEPLOY_TIMEOUT; it is read for one minor release.
+[[ -n "${DEPLOY_TIMEOUT:-}" || -z "${HELM_TIMEOUT:-}" ]] || { echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2; DEPLOY_TIMEOUT="$HELM_TIMEOUT"; }
+DEPLOY_TIMEOUT="${DEPLOY_TIMEOUT:-5m}"
 TTL_DAYS="${PREVIEW_TTL_DAYS:-7}"
 [[ "$TTL_DAYS" =~ ^[0-9]+$ ]] || fail "PREVIEW_TTL_DAYS must be a whole number of days"
 pattern="^${SERVICE_NAME//./\\.}-pr-([1-9][0-9]{0,9})$"
@@ -36,7 +38,7 @@ remove() {
   local out rc=0
   out="$(helm status "$release" -n "$NAMESPACE" 2>&1)" || rc=$?
   if (( rc == 0 )); then
-    helm uninstall "$release" -n "$NAMESPACE" --wait --timeout "$HELM_TIMEOUT"
+    helm uninstall "$release" -n "$NAMESPACE" --wait --timeout "$DEPLOY_TIMEOUT"
   elif grep -qi "not found" <<<"$out"; then
     echo "${release}: no release in ${NAMESPACE}"
   else

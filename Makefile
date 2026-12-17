@@ -139,23 +139,23 @@ help::
 	@echo "  compose-pull             Pull latest base images"
 	@echo ""
 	@echo ""
-	@echo "  k8s-apply                Deploy via Helm (HELM_ENV=dev|qa|production; HELM_VALUES=...)"
-	@echo "  k8s-delete               Uninstall the Helm release (HELM_ENV=dev|qa|production)"
-	@echo "  k8s-build                Render Helm manifests (HELM_ENV=dev|qa|production)"
-	@echo "  k8s-status               Check rollout status (HELM_ENV=dev|qa|production)"
-	@echo "  k8s-pods                 List pods (HELM_ENV=dev|qa|production)"
-	@echo "  k8s-services             List services (HELM_ENV=dev|qa|production)"
-	@echo "  k8s-port-forward         Port-forward backend (HELM_ENV=dev|qa|production, PORT=8000)"
-	@echo "  k8s-port-forward-all     Port-forward ALL services (HELM_ENV=dev|qa|production)"
-	@echo "  k8s-wait                 Wait for services to become Ready (HELM_ENV=...)"
-	@echo "  k8s-logs                 Aggregate/tail logs across services (HELM_ENV=...)"
+	@echo "  k8s-apply                Deploy via Helm (DEPLOY_ENV=dev|qa|production; DEPLOY_VALUES=...)"
+	@echo "  k8s-delete               Uninstall the Helm release (DEPLOY_ENV=dev|qa|production)"
+	@echo "  k8s-build                Render Helm manifests (DEPLOY_ENV=dev|qa|production)"
+	@echo "  k8s-status               Check rollout status (DEPLOY_ENV=dev|qa|production)"
+	@echo "  k8s-pods                 List pods (DEPLOY_ENV=dev|qa|production)"
+	@echo "  k8s-services             List services (DEPLOY_ENV=dev|qa|production)"
+	@echo "  k8s-port-forward         Port-forward backend (DEPLOY_ENV=dev|qa|production, PORT=8000)"
+	@echo "  k8s-port-forward-all     Port-forward ALL services (DEPLOY_ENV=dev|qa|production)"
+	@echo "  k8s-wait                 Wait for services to become Ready (DEPLOY_ENV=...)"
+	@echo "  k8s-logs                 Aggregate/tail logs across services (DEPLOY_ENV=...)"
 	@echo "  deploy                   Full deploy + in-cluster verify gate (scripts/e2e.sh)"
-	@echo "  rebuild-and-roll         Rebuild each image, roll it, health-check (HELM_ENV=...)"
+	@echo "  rebuild-and-roll         Rebuild each image, roll it, health-check (DEPLOY_ENV=...)"
 	@echo "  smoke-test               HTTP smoke-test the live surface (SMOKE_BASE_URL=...)"
-	@echo "  secrets                  Create/update a namespace Secret from .env (HELM_ENV=...)"
-	@echo "  db-backup                On-demand PostgreSQL backup (HELM_ENV=...)"
-	@echo "  certs                    Wire local self-signed TLS via cert-manager (HELM_ENV=...)"
-	@echo "  (HELM_ARGS=... passes extra flags through to the operational scripts)"
+	@echo "  secrets                  Create/update a namespace Secret from .env (DEPLOY_ENV=...)"
+	@echo "  db-backup                On-demand PostgreSQL backup (DEPLOY_ENV=...)"
+	@echo "  certs                    Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
+	@echo "  (DEPLOY_ARGS=... passes extra flags through to the operational scripts)"
 	@echo "  kind-up                  Create (or reuse) the local kind cluster fst (KIND_NODE=floor|newest)"
 	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>)"
 	@echo "  kind-down                Delete the kind cluster fst and .local/kind"
@@ -576,85 +576,102 @@ compose-pull:
 # -------------------------------------------------------------------
 # These drive the Helm chart (charts/your-service-name) through the operational
 # scripts — helm upgrade --install / uninstall via scripts/k8s-env.sh — instead of
-# the retired Kustomize tree. HELM_ENV selects charts/your-service-name/values.<HELM_ENV>.yaml.
-# Default environment is 'dev' if HELM_ENV is not given. Override the release name with
-# HELM_RELEASE and pass an extra values file with HELM_VALUES.
-HELM_ENV ?= dev
-HELM_RELEASE ?= your-service-name
-HELM_VALUES ?=
+# the retired Kustomize tree. DEPLOY_ENV selects charts/your-service-name/values.<DEPLOY_ENV>.yaml.
+# Default environment is 'dev' if DEPLOY_ENV is not given. Override the release name with
+# DEPLOY_RELEASE and pass an extra values file with DEPLOY_VALUES.
+# The HELM_ENV, HELM_RELEASE, HELM_VALUES and HELM_ARGS names still work for one minor release (they warn).
+ifneq ($(origin HELM_ENV),undefined)
+$(warning ⚠ HELM_ENV is deprecated and goes at the next minor release: use DEPLOY_ENV)
+DEPLOY_ENV ?= $(HELM_ENV)
+endif
+ifneq ($(origin HELM_RELEASE),undefined)
+$(warning ⚠ HELM_RELEASE is deprecated and goes at the next minor release: use DEPLOY_RELEASE)
+DEPLOY_RELEASE ?= $(HELM_RELEASE)
+endif
+ifneq ($(origin HELM_VALUES),undefined)
+$(warning ⚠ HELM_VALUES is deprecated and goes at the next minor release: use DEPLOY_VALUES)
+DEPLOY_VALUES ?= $(HELM_VALUES)
+endif
+ifneq ($(origin HELM_ARGS),undefined)
+$(warning ⚠ HELM_ARGS is deprecated and goes at the next minor release: use DEPLOY_ARGS)
+DEPLOY_ARGS ?= $(HELM_ARGS)
+endif
+DEPLOY_ENV ?= dev
+DEPLOY_RELEASE ?= your-service-name
+DEPLOY_VALUES ?=
 K8S_PORT ?= 8000
-# HELM_ARGS is a pass-through for extra flags on the operational scripts
-# (e.g. `make deploy HELM_ARGS=--only backend,frontend`); SMOKE_BASE_URL is the
+# DEPLOY_ARGS is a pass-through for extra flags on the operational scripts
+# (e.g. `make deploy DEPLOY_ARGS=--only backend,frontend`); SMOKE_BASE_URL is the
 # HTTP base the smoke-test target probes. Both default so a bare `make <target>`
-# works, exactly like HELM_ENV / K8S_PORT above.
-HELM_ARGS ?=
+# works, exactly like DEPLOY_ENV / K8S_PORT above.
+DEPLOY_ARGS ?=
 SMOKE_BASE_URL ?= http://localhost:8000
 # Host header to send (a dev/qa/production backend checks it; use <release>-backend). Empty: none.
 SMOKE_HOST ?=
 
 k8s-apply:
-	@echo "Applying $(HELM_ENV) environment (release $(HELM_RELEASE))..."
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/k8s-env.sh apply --env $(HELM_ENV) $(if $(HELM_VALUES),--values $(HELM_VALUES),)
+	@echo "Applying $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))..."
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh apply --env $(DEPLOY_ENV) $(if $(DEPLOY_VALUES),--values $(DEPLOY_VALUES),)
 
 k8s-delete:
-	@echo "Deleting $(HELM_ENV) environment (release $(HELM_RELEASE))..."
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/k8s-env.sh delete --env $(HELM_ENV)
+	@echo "Deleting $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))..."
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh delete --env $(DEPLOY_ENV)
 
 k8s-build:
-	@echo "Rendering $(HELM_ENV) manifests..."
-	helm template $(HELM_RELEASE) charts/your-service-name -f charts/your-service-name/values.$(HELM_ENV).yaml
+	@echo "Rendering $(DEPLOY_ENV) manifests..."
+	helm template $(DEPLOY_RELEASE) charts/your-service-name -f charts/your-service-name/values.$(DEPLOY_ENV).yaml
 
 k8s-status:
-	@echo "Checking rollout status for $(HELM_ENV)..."
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/k8s-env.sh status --env $(HELM_ENV)
+	@echo "Checking rollout status for $(DEPLOY_ENV)..."
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh status --env $(DEPLOY_ENV)
 
 k8s-pods:
-	kubectl -n your-service-name-$(HELM_ENV) get pods
+	kubectl -n your-service-name-$(DEPLOY_ENV) get pods
 
 k8s-services:
-	kubectl -n your-service-name-$(HELM_ENV) get services
+	kubectl -n your-service-name-$(DEPLOY_ENV) get services
 
 k8s-port-forward:
 	@echo "Port-forwarding backend on port $(K8S_PORT)..."
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/port-forward.sh --env $(HELM_ENV) --only backend --port backend=$(K8S_PORT)
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) --only backend --port backend=$(K8S_PORT)
 
 # The full local-dev workflow beyond apply/status: the outer `deploy` gate
 # (scripts/e2e.sh: secrets → apply → wait → in-cluster verify), rebuild+roll
 # after a code change, all-service port-forward, live logs, the HTTP smoke
 # gate, and the specialised helpers. Each drives the Helm chart through its
-# operational script (nothing hard-coded; namespace/tag from values.$(HELM_ENV).yaml).
+# operational script (nothing hard-coded; namespace/tag from values.$(DEPLOY_ENV).yaml).
 deploy:
-	@echo "Deploying + verifying $(HELM_ENV) environment (release $(HELM_RELEASE))…"
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/e2e.sh deploy --env $(HELM_ENV) $(HELM_ARGS)
+	@echo "Deploying + verifying $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))…"
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/e2e.sh deploy --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-wait:
-	@echo "Waiting for $(HELM_ENV) services to become Ready…"
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/k8s-env.sh wait --env $(HELM_ENV) $(HELM_ARGS)
+	@echo "Waiting for $(DEPLOY_ENV) services to become Ready…"
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh wait --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-logs:
-	@echo "Aggregating $(HELM_ENV) logs (Ctrl-C to stop)…"
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/logs.sh --env $(HELM_ENV) $(HELM_ARGS)
+	@echo "Aggregating $(DEPLOY_ENV) logs (Ctrl-C to stop)…"
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/logs.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # k8s-port-forward forwards only the backend; this opens every service.
 k8s-port-forward-all:
-	@echo "Port-forwarding all $(HELM_ENV) services (Ctrl-C to stop)…"
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/port-forward.sh --env $(HELM_ENV) $(HELM_ARGS)
+	@echo "Port-forwarding all $(DEPLOY_ENV) services (Ctrl-C to stop)…"
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 rebuild-and-roll:
-	@echo "Rebuilding + rolling $(HELM_ENV) services…"
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/rebuild-and-roll.sh --env $(HELM_ENV) $(HELM_ARGS)
+	@echo "Rebuilding + rolling $(DEPLOY_ENV) services…"
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/rebuild-and-roll.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 smoke-test:
 	@echo "Smoke-testing the live HTTP surface at $(SMOKE_BASE_URL)…"
-	./scripts/smoke-test.sh --base-url $(SMOKE_BASE_URL) $(if $(SMOKE_HOST),--host $(SMOKE_HOST)) $(HELM_ARGS)
+	./scripts/smoke-test.sh --base-url $(SMOKE_BASE_URL) $(if $(SMOKE_HOST),--host $(SMOKE_HOST)) $(DEPLOY_ARGS)
 
 secrets:
-	@echo "Updating $(HELM_ENV) secrets from .env (keys only; values masked)…"
-	HELM_RELEASE="$(HELM_RELEASE)" ./scripts/secrets.sh update --env $(HELM_ENV) -f .env $(HELM_ARGS)
+	@echo "Updating $(DEPLOY_ENV) secrets from .env (keys only; values masked)…"
+	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/secrets.sh update --env $(DEPLOY_ENV) -f .env $(DEPLOY_ARGS)
 
 db-backup:
-	@echo "Taking an on-demand $(HELM_ENV) PostgreSQL backup…"
-	./scripts/db-backup.sh --env $(HELM_ENV) $(HELM_ARGS)
+	@echo "Taking an on-demand $(DEPLOY_ENV) PostgreSQL backup…"
+	./scripts/db-backup.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # The local kind cluster fst (always --name fst, kubeconfig .local/kind/kubeconfig) and the kind job's
 # sequence, the one CI runs (wiki/infrastructure.md, Local cluster). KIND_NODE picks the pinned node
@@ -738,8 +755,8 @@ kind-zap:
 	  scripts/ci/kind-forward.sh bash infra/security/local/scan-dast.sh
 
 certs:
-	@echo "Wiring local self-signed TLS for $(HELM_ENV) (cert-manager)…"
-	./scripts/certs-local.sh --env $(HELM_ENV) $(HELM_ARGS)
+	@echo "Wiring local self-signed TLS for $(DEPLOY_ENV) (cert-manager)…"
+	./scripts/certs-local.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # -------------------------------------------------------------------
 # Supply-chain security — local runner

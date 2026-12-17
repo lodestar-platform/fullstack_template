@@ -56,8 +56,8 @@ trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 
 # ---- Defaults ---------------------------------------------------------------
 ACTION="all"
-ENV_NAME="local"
-HELM_RELEASE="${HELM_RELEASE:-your-service-name}"
+DEPLOY_ENV="local"
+DEPLOY_RELEASE="${DEPLOY_RELEASE:-your-service-name}"
 NAMESPACE=""
 DB_NAMESPACE=""
 DRY_RUN="${DRY_RUN:-false}"
@@ -109,8 +109,8 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     deploy|verify|render|all)  ACTION="$1"; shift ;;
-    -e|--env)       ENV_NAME="$2"; shift 2 ;;
-    --release)      HELM_RELEASE="$2"; shift 2 ;;
+    -e|--env)       DEPLOY_ENV="$2"; shift 2 ;;
+    --release)      DEPLOY_RELEASE="$2"; shift 2 ;;
     --values)       EXTRA_VALUES+=("$2"); shift 2 ;;
     --set)          SET_ARGS+=("$2"); shift 2 ;;
     -n|--namespace) NAMESPACE="$2"; shift 2 ;;
@@ -135,11 +135,11 @@ resolve_namespaces() {
   if [ -n "${NAMESPACE}" ]; then
     log_meta "app ns: ${NAMESPACE} (explicit)"
   else
-    NAMESPACE="$(lib_helm_ns app "${ENV_NAME}")"
-    [ -n "${NAMESPACE}" ] || die "could not resolve app namespace for env '${ENV_NAME}'; pass --namespace"
+    NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
+    [ -n "${NAMESPACE}" ] || die "could not resolve app namespace for env '${DEPLOY_ENV}'; pass --namespace"
   fi
   if [ -z "${DB_NAMESPACE}" ]; then
-    DB_NAMESPACE="$(lib_helm_ns db "${ENV_NAME}")"
+    DB_NAMESPACE="$(lib_helm_ns db "${DEPLOY_ENV}")"
   fi
   log_meta "app namespace: ${NAMESPACE}   db namespace: ${DB_NAMESPACE}"
 }
@@ -151,7 +151,7 @@ resolve_namespaces() {
 # committed app secret (real ones come from sealed-secrets / ESO / SOPS).
 resolve_db_tier() {
   local vf pw
-  vf="$(lib_helm_values_file "${ENV_NAME}")"
+  vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
   PG_ENABLED="$(yq -r '.postgresql.enabled // false' "${vf}" 2>/dev/null || echo false)"
   pw="$(yq -r '.secrets.dbPassword // ""' "${vf}" 2>/dev/null || echo "")"
   if [ -n "${pw}" ]; then SECRETS_SET="true"; else SECRETS_SET="false"; fi
@@ -167,7 +167,7 @@ resolve_db_tier() {
 # `LOG_LEVEL: WARNING` in the docs can't masquerade as a warning. Call it directly
 # (not inside $(…)), or the globals set here are lost to the subshell.
 render_manifests() {
-  local -a args=(template "${HELM_RELEASE}" "${LIB_CHART_DIR}" -f "$(lib_helm_values_file "${ENV_NAME}")")
+  local -a args=(template "${DEPLOY_RELEASE}" "${LIB_CHART_DIR}" -f "$(lib_helm_values_file "${DEPLOY_ENV}")")
   local vf s tmp
   for vf in "${EXTRA_VALUES[@]}"; do args+=(-f "${vf}"); done
   for s in "${SET_ARGS[@]}"; do args+=(--set "${s}"); done
@@ -208,7 +208,7 @@ verdict_summary() {
 # render — assert the rendered chart is internally consistent.
 # ===========================================================================
 cmd_render() {
-  lib_banner "e2e render" "env=${ENV_NAME}  ns=${NAMESPACE}"
+  lib_banner "e2e render" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   render_manifests                       # sets RENDER_STDOUT / RENDER_STDERR
   local out="${RENDER_STDOUT}"
 
@@ -301,13 +301,13 @@ check_migration() {
   # manifest names (scripts/ci/migration-job-lib.sh), wait for its Complete condition, fail on Failed
   # or on any lookup error (recorded, not an abort).
   local timeout="${MIGRATION_WAIT_SECONDS:-300}" msg rc=0
-  msg="$(migration_job_lib::wait "${NAMESPACE}" "${HELM_RELEASE}" "${timeout}")" || rc=$?
+  msg="$(migration_job_lib::wait "${NAMESPACE}" "${DEPLOY_RELEASE}" "${timeout}")" || rc=$?
   case "${rc}" in
     0) record "migration completed" PASS "${msg}" ;;
     1) record "migration completed" FAIL "${msg}"
-       migration_job_lib::report "${NAMESPACE}" "${HELM_RELEASE}" ;;
+       migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" ;;
     *) record "migration completed" FAIL "${msg}"
-       migration_job_lib::report "${NAMESPACE}" "${HELM_RELEASE}" ;;
+       migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" ;;
   esac
 }
 
@@ -318,7 +318,7 @@ check_http_contract() {
   lib_sep "verify: backend HTTP contract (port-forward :8000)"
   # Send the Service name as Host, as the frontend does in-cluster: the backend refuses a Host that
   # is not in the ALLOWED_HOSTS the chart renders (127.0.0.1 is not).
-  local BACKEND_SERVICE="${HELM_RELEASE}-backend"
+  local BACKEND_SERVICE="${DEPLOY_RELEASE}-backend"
   kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" 8000:8000 >/dev/null 2>&1 &
   local pf=$! i up=0 health items
   for i in 1 2 3 4 5; do
@@ -404,7 +404,7 @@ check_secrets_present() {
 }
 
 cmd_verify() {
-  lib_banner "e2e verify" "env=${ENV_NAME}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
+  lib_banner "e2e verify" "env=${DEPLOY_ENV}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
   check_postgres
   check_deployments
   check_migration
@@ -422,16 +422,16 @@ cmd_verify() {
 # then verify. No secret is injected here.
 # ===========================================================================
 cmd_deploy() {
-  lib_banner "e2e deploy" "env=${ENV_NAME}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
+  lib_banner "e2e deploy" "env=${DEPLOY_ENV}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
   # The chart apply (helm upgrade --install, per-revision migration Job, secrets
   # from values.<env>.yaml, both namespaces from the bootstrap) is owned by k8s-env.sh —
   # reuse it rather than reimplementing the flow. No secret is injected here.
-  local -a args=("apply" "--env" "${ENV_NAME}" "--release" "${HELM_RELEASE}")
+  local -a args=("apply" "--env" "${DEPLOY_ENV}" "--release" "${DEPLOY_RELEASE}")
   local vf; for vf in "${EXTRA_VALUES[@]}"; do args+=("--values" "${vf}"); done
   local s;  for s  in "${SET_ARGS[@]}"; do args+=("--set" "${s}"); done
   # Coexistence window: `local` renders no edge object so its host/path can't collide
   # with the still-live Kustomize `local` deploy. Drop this after Stage C (k8s/ gone).
-  if [ "${ENV_NAME}" = "local" ] && ! grep -q "edge.mode=" <<<" ${SET_ARGS[*]} "; then
+  if [ "${DEPLOY_ENV}" = "local" ] && ! grep -q "edge.mode=" <<<" ${SET_ARGS[*]} "; then
     args+=("--set" "edge.mode=tunnel")
   fi
   [ "${DRY_RUN}" = "true" ] && args+=("--dry-run")

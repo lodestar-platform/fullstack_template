@@ -48,7 +48,7 @@ trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 
 # ---- Defaults ---------------------------------------------------------------
 ACTION="update"
-ENV_NAME=""
+DEPLOY_ENV=""
 NAMESPACE=""
 SECRET_NAME="your-service-name-secret"
 ENV_FILE=""
@@ -89,7 +89,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     update|show|delete)  ACTION="$1"; shift ;;
-    -e|--env)        ENV_NAME="$2"; shift 2 ;;
+    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     -s|--secret)     SECRET_NAME="$2"; shift 2 ;;
     -f|--from)       ENV_FILE="$2"; shift 2 ;;
@@ -111,9 +111,9 @@ assert_non_root
 # ---- Resolve namespace (override > chart convention > services.yaml) ---------
 resolve_namespace() {
   [ -n "${NAMESPACE}" ] && return 0
-  if [ -n "${ENV_NAME}" ]; then
-    NAMESPACE="$(lib_helm_ns app "${ENV_NAME}")"
-    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${ENV_NAME}'"
+  if [ -n "${DEPLOY_ENV}" ]; then
+    NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
+    [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${DEPLOY_ENV}'"
     return 0
   fi
   need_cmd python3

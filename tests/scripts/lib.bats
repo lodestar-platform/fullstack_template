@@ -17,7 +17,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
+  unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
 # lib CODE... — run bash code with the library sourced.
@@ -225,14 +225,46 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ "$output" = "no url here" ]
 }
 
-@test "lib_helm_ns builds the app and db namespaces from HELM_RELEASE and the env" {
+@test "lib_helm_ns builds the app and db namespaces from DEPLOY_RELEASE and the env" {
   run lib 'lib_helm_ns app dev; lib_helm_ns db dev'
   [[ "${lines[0]}" == *-dev ]]
   [ "${lines[1]}" = "${lines[0]}-db" ]
-  HELM_RELEASE=demo run lib 'lib_helm_ns app dev; lib_helm_ns db dev'
+  DEPLOY_RELEASE=demo run lib 'lib_helm_ns app dev; lib_helm_ns db dev'
   [ "$output" = $'demo-dev\ndemo-dev-db' ]
-  HELM_RELEASE=acme run lib 'lib_helm_ns app qa; lib_helm_ns db qa'
+  DEPLOY_RELEASE=acme run lib 'lib_helm_ns app qa; lib_helm_ns db qa'
   [ "$output" = $'acme-qa\nacme-qa-db' ]
+}
+
+@test "lib_deprecate_env: an old name alone is used and warns once on stderr" {
+  HELM_RELEASE=old run --separate-stderr lib 'echo "${DEPLOY_RELEASE}"; lib_helm_ns app dev; bash -c "echo \${DEPLOY_RELEASE}"'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'old\nold-dev\nold' ]
+  [[ "$stderr" == *"⚠"*"HELM_RELEASE is deprecated and goes at the next minor release: use DEPLOY_RELEASE" ]]
+  [ "$(grep -c '⚠' <<<"$stderr")" -eq 1 ]
+}
+
+@test "lib_deprecate_env: a new name alone works without a warning" {
+  DEPLOY_RELEASE=new run --separate-stderr lib 'lib_helm_ns app dev'
+  [ "$output" = "new-dev" ]
+  [ -z "$stderr" ]
+}
+
+@test "lib_deprecate_env: with both set the new name wins and nothing is said" {
+  HELM_RELEASE=old DEPLOY_RELEASE=new run --separate-stderr lib 'lib_helm_ns app dev'
+  [ "$output" = "new-dev" ]
+  [ -z "$stderr" ]
+}
+
+@test "lib_deprecate_env: with neither set the default stands, silently" {
+  run --separate-stderr lib 'lib_helm_ns app dev'
+  [ "$output" = "your-service-name-dev" ]
+  [ -z "$stderr" ]
+}
+
+@test "lib_deprecate_env takes any pair of names" {
+  OLD_X=1 run --separate-stderr lib 'lib_deprecate_env OLD_X NEW_X; echo "$NEW_X"'
+  [ "$output" = "1" ]
+  [[ "$stderr" == *"OLD_X is deprecated and goes at the next minor release: use NEW_X" ]]
 }
 
 @test "lib_helm_ns rejects a missing environment and an unknown role" {

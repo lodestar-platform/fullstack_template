@@ -73,7 +73,7 @@ quota:
     services: "10"
     persistentvolumeclaims: "5"
     configmaps: "10"
-    # Helm's release history (the deploy keeps 5: HELM_HISTORY_MAX in scripts/ci/deploy-env.sh), plus
+    # Helm's release history (the deploy keeps 5: DEPLOY_HISTORY_MAX in scripts/ci/deploy-env.sh), plus
     # the one written during an upgrade, the chart's own Secrets and headroom for a pull,
     # TLS and database CA secret. A test recomputes it.
     secrets: "15"

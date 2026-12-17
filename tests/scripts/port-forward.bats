@@ -17,7 +17,7 @@ setup() {
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES
-  export HELM_RELEASE=demo
+  export DEPLOY_RELEASE=demo
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   cat > "$SVC" <<'YAML'
 namespace: fx-app
@@ -89,10 +89,10 @@ esac'
   [[ "$output" != *"[backend]"* ]]
 }
 
-@test "the namespace comes from --namespace, --env, HELM_RELEASE or services.yaml, in that order" {
+@test "the namespace comes from --namespace, --env, DEPLOY_RELEASE or services.yaml, in that order" {
   run bash "$SCRIPT" -e dev -n explicit --dry-run
   [[ "$output" == *"ns=explicit"* ]]
-  HELM_RELEASE=acme run bash "$SCRIPT" -e qa --dry-run
+  DEPLOY_RELEASE=acme run bash "$SCRIPT" -e qa --dry-run
   [[ "$output" == *"ns=acme-qa"* ]]
   run bash "$SCRIPT" --dry-run
   [[ "$output" == *"env=<none>  ns=fx-app"* ]]

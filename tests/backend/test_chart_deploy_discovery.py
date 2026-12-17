@@ -67,7 +67,7 @@ def _deploy(helm: str, tmp: Path, *, waf: bool, digests: list[str]) -> tuple[int
         "SERVICE_NAME": "your-service-name",
         "DEPLOY_ENV": "production",
         "CHART_DIR": str(chart),
-        "HELM_TIMEOUT": "5m",
+        "DEPLOY_TIMEOUT": "5m",
         "IMAGE_TAG": "t1",
         "DEPLOY_IMAGES": "backend,frontend,waf",
         "DIGESTS": json.dumps({f"{d.upper()}_IMAGE_DIGEST": DIGEST for d in digests}),
