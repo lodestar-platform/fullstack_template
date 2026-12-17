@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted.
+Accepted. Amended on 2026-12-17 (how a frozen script may change).
 
 ## Date
 
@@ -17,14 +17,14 @@ behaviour. Each edit risks a silent change to what the release claims.
 ## Decision
 
 The eight scripts are frozen. New supply-chain logic goes under `infra/security/local/`, through the
-`add-supply-chain-scanner` skill. An edit to a frozen script is allowed only with the pinned blob ids and a CHANGELOG Security or Changed entry, and is recorded with its
+`add-supply-chain-scanner` skill. An edit to a frozen script is a one-time, owner-approved exception, recorded with its
 reason. The list of the eight and the record of the exceptions are [`AGENTS.md`](../../AGENTS.md#mandatory-rules-each-with-a-why),
 rule 6.
 
 ## Consequences
 
 - Good: the scripts' behaviour is stable and reviewable; a new scanner cannot break an old one.
-- Bad: a fix to a frozen script needs the pinned blob ids and a CHANGELOG Security or Changed entry, which slows it down on purpose.
+- Bad: a fix to a frozen script needs an explicit exception, which slows it down on purpose.
 
 ## Alternatives considered
 
@@ -35,3 +35,10 @@ rule 6.
 - [`AGENTS.md`](../../AGENTS.md) (rule 6), [`CONVENTIONS.md`](../../CONVENTIONS.md)
 - [`infra/security/local/README.md`](../../infra/security/local/README.md)
 - [`agent/skills/add-supply-chain-scanner/SKILL.md`](../../agent/skills/add-supply-chain-scanner/SKILL.md)
+
+## Amended 2026-12-17
+
+- **A frozen script may change, under conditions.** The rule above, one-time owner-approved exceptions, is now: a frozen
+  script is "changed only with the pinned blob ids and a CHANGELOG Security or Changed entry". The owner asked for the
+  change on 2026-12-12. The first use is `scan-vulnerabilities.sh` (a failed grype report write is an error; stray
+  options and words exit 2). The decision above stands for new logic: it goes under `infra/security/local/`.
