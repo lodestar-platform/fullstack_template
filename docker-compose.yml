@@ -82,7 +82,7 @@ services:
       # name* (`backend`), never `localhost` — inside this container localhost is the
       # frontend itself. Derive the port from BACKEND_PORT so custom ports work, and
       # deliberately do NOT inherit the host-oriented BACKEND_URL from .env (that one
-      # points at 127.0.0.1 and is for host-side/direct access, e.g. run_backend.sh).
+      # points at 127.0.0.1 and is for host-side/direct access, e.g. run-backend.sh).
       BACKEND_URL: "http://backend:${BACKEND_PORT:-8000}"
     depends_on:
       backend:

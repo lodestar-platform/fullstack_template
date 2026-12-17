@@ -19,6 +19,8 @@ N2.5 wiki/ROADMAP-supply-chain.md  # frozen: scan-vulnerabilities.sh and verify-
 
 # Names the platform or a tool defines.
 N2.3 .github/ISSUE_TEMPLATE  # upstream name: GitHub's issue-form folder
+N2.4 run_backend.sh  # class B alias: wrapper for run-backend.sh, kept for one minor release (CHANGELOG Deprecated)
+N2.4 infra/adapt/replace_service_name.sh  # class B alias: wrapper for infra/adapt/replace-service-name.sh, kept for one minor release (CHANGELOG Deprecated)
 N2.4 .github/ISSUE_TEMPLATE/*  # upstream name: GitHub's issue-form files (bug_report.yml)
 N2.4 .github/CODEOWNERS  # upstream name: GitHub's file
 N2.5 .github/pull_request_template.md  # upstream name: GitHub's file

@@ -646,7 +646,7 @@ Service's `metrics` port, and the scrape NetworkPolicy admits the collector to t
 value that no other container port in the Pod uses (the API port, the Cloud SQL proxy's
 `cloudSqlProxy.healthPort`); a test checks every Pod's ports are unique with every option on. The
 metric names and labels are unchanged. The frontend exposes no metrics. Every way of starting the
-backend (the image, `run_backend.sh`, `infra/runtime/entrypoint.sh`, the CI job that boots it) runs
+backend (the image, `run-backend.sh`, `infra/runtime/entrypoint.sh`, the CI job that boots it) runs
 `python -m your_service_name.backend.serve`, so the metrics server, the graceful timeout and the
 Uvicorn options are identical everywhere. A test checks that none runs bare `uvicorn`.
 

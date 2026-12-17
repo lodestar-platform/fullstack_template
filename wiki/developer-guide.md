@@ -21,13 +21,13 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 ### Recommended Setup
 
-1. **Backend terminal**: Run the backend in watch/reload mode (`./run_backend.sh`)
+1. **Backend terminal**: Run the backend in watch/reload mode (`./run-backend.sh`)
 2. **Frontend terminal**: Run Next.js dev server
 3. **Kubernetes terminal** (optional): Local cluster for integration testing
 
 ### Hot Reload
 
-- **Backend**: `./run_backend.sh` runs the same launcher as the image (`python -m your_service_name.backend.serve`) with `BACKEND_RELOAD=true` (its default there), so Uvicorn restarts the app when its code changes; the reload child starts the metrics server too. `BACKEND_RELOAD=false` turns it off. The launcher refuses reload when `ENV` is production
+- **Backend**: `./run-backend.sh` runs the same launcher as the image (`python -m your_service_name.backend.serve`) with `BACKEND_RELOAD=true` (its default there), so Uvicorn restarts the app when its code changes; the reload child starts the metrics server too. `BACKEND_RELOAD=false` turns it off. The launcher refuses reload when `ENV` is production
 - **Frontend**: `pnpm run dev` includes hot module replacement (HMR) by default
 
 ---
@@ -261,7 +261,7 @@ kubectl -n your-service-name-local port-forward svc/your-service-name-backend 80
 DEBUG=TRUE LOG_LEVEL=DEBUG python -m your_service_name.backend.main
 
 # Migrate, then serve with auto-reload (the image launcher, BACKEND_RELOAD=true)
-./run_backend.sh
+./run-backend.sh
 
 # Check database connectivity
 python -c "from your_service_name.backend.db.engine import get_session; print('OK')"

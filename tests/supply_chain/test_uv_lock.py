@@ -122,4 +122,4 @@ def test_the_requirements_targets_are_uv_wrappers_and_pip_compile_is_gone() -> N
 def test_the_pins_refresh_script_and_dev_runner_prefer_the_pinned_uv() -> None:
     refresh = (ROOT / "scripts/pins_refresh.py").read_text(encoding="utf-8")
     assert '".tools" / "bin" / "uv"' in refresh
-    assert ".tools/bin/uv" in (ROOT / "run_backend.sh").read_text(encoding="utf-8")
+    assert ".tools/bin/uv" in (ROOT / "run-backend.sh").read_text(encoding="utf-8")

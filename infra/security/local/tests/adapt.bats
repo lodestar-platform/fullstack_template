@@ -22,7 +22,7 @@ setup() {
   # infra/adapt/ is three levels up from infra/security/local/tests/.
   ADAPT_DIR="$(cd "$BATS_TEST_DIRNAME/../../../adapt" >/dev/null 2>&1 && pwd)"
   REPO_ROOT="$ADAPT_DIR/../.."
-  SCRIPT="$ADAPT_DIR/replace_service_name.sh"
+  SCRIPT="$ADAPT_DIR/replace-service-name.sh"
   ROOT="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$ROOT/ci" "$ROOT/.github" "$ROOT/infra/security"
 

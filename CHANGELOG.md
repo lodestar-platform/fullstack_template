@@ -17,6 +17,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
   - Repository variable: `HELM_TIMEOUT` is `DEPLOY_TIMEOUT`. The workflows read `DEPLOY_TIMEOUT` first and `HELM_TIMEOUT` after it, then the default `5m`, and print no warning for the repository variable; rename it. `scripts/github-settings.sh` warns when its vars file has `HELM_TIMEOUT`.
   - Where both names are set, the new one wins. For a script, an empty new name counts as unset; for `make`, set the new name to a value or leave it out.
   - `make` now reads `DEPLOY_ENV`: a `DEPLOY_ENV` exported in your shell or a CI job sets make's default environment, and it beats a command-line `HELM_ENV`.
+- **The two snake_case scripts take kebab-case names** (`NAMING.md`, class B): `run_backend.sh` is `run-backend.sh` and `infra/adapt/replace_service_name.sh` is `infra/adapt/replace-service-name.sh`. The old paths are wrappers that print a ⚠ and run the new script with the same arguments; they go at the next minor release. Change your calls (`./run-backend.sh`, `infra/adapt/replace-service-name.sh -n <name>`) before then.
 
 ### Changed
 

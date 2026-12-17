@@ -83,7 +83,7 @@ them, so a template change to one of those lines conflicts, and a new file arriv
 - **Then re-run the adapter** over what came in. `infra/adapt/adopt.sh` re-stamps the domain, registry, repository and
   code owner from your `adopt.conf` (it skips files that hold none), and keeps `.template-version`. The service name
   needs the old name given, because the adapter detects your current one:
-  `infra/adapt/replace_service_name.sh --new-name <your_name> --old-name your_service_name --dry-run` first, then
+  `infra/adapt/replace-service-name.sh --new-name <your_name> --old-name your_service_name --dry-run` first, then
   without `--dry-run`. A renamed path (`src/your_service_name/…`, the chart directory) comes in under the
   placeholder name: the rename moves it.
 - **Check the placeholder package is gone:** `src/your_service_name/` must not exist after the rename. While it exists
