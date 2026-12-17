@@ -19,19 +19,19 @@
 # scripts/tools.sh install helm4 kubeconform yq k8s-openapi. Env: TOOLS_DIR (default ./.tools).
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CHART="$ROOT/charts/your-service-name"
-TOOLS_DIR="${TOOLS_DIR:-$ROOT/.tools}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CHART="$REPO_ROOT/charts/your-service-name"
+TOOLS_DIR="${TOOLS_DIR:-$REPO_ROOT/.tools}"
 RELEASE=your-service-name
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 die() { echo "kubeconform: $*" >&2; exit 1; }
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/sha256.sh"
+source "$REPO_ROOT/scripts/lib/sha256.sh"
 
 # The pinned Kubernetes OpenAPI spec (the chart's kubeVersion floor), checked against its pin.
-read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$ROOT/tools/pins.tsv")
+read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$REPO_ROOT/tools/pins.tsv")
 [[ -n "${KUBERNETES_VERSION:-}" ]] || die "tools/pins.tsv has no k8s-openapi row"
 SPEC="$TOOLS_DIR/opt/k8s-openapi-$KUBERNETES_VERSION/k8s-openapi"
 [[ -f "$SPEC" ]] || die "$SPEC is missing: run scripts/tools.sh install k8s-openapi"
@@ -43,10 +43,10 @@ done
 # The Kubernetes schemas, generated once per spec and generator (the stamp holds both hashes).
 SCHEMAS="$TOOLS_DIR/k8s-schemas"
 CORE="$SCHEMAS/v${KUBERNETES_VERSION}-standalone-strict"
-stamp="$(cat "$SPEC" "$ROOT/scripts/ci/kube_schemas.py" | sha256::hash)"
+stamp="$(cat "$SPEC" "$REPO_ROOT/scripts/ci/kube_schemas.py" | sha256::hash)"
 if [[ "$(cat "$CORE/.stamp" 2>/dev/null || true)" != "$stamp" ]]; then
   rm -rf "$CORE" "$CORE.part"
-  python3 -I "$ROOT/scripts/ci/kube_schemas.py" core "$SPEC" "$CORE.part"
+  python3 -I "$REPO_ROOT/scripts/ci/kube_schemas.py" core "$SPEC" "$CORE.part"
   echo "$stamp" > "$CORE.part/.stamp"
   mv "$CORE.part" "$CORE"
 fi
@@ -90,7 +90,7 @@ canary "missing schema" $'apiVersion: example.test/v1\nkind: Widget\nmetadata: {
 # When the default render gains or loses objects on purpose, set the floor to the new count:
 #   helm template your-service-name charts/your-service-name | grep -c '^kind:'
 DEFAULT_RENDER_FLOOR=27
-helm template "$RELEASE" "$CHART" | "$ROOT/scripts/ci/render-floor.sh" "$DEFAULT_RENDER_FLOOR" "the default render" \
+helm template "$RELEASE" "$CHART" | "$REPO_ROOT/scripts/ci/render-floor.sh" "$DEFAULT_RENDER_FLOOR" "the default render" \
   || die "the default render is below its resource floor"
 
 monitors=(--set monitoring.serviceMonitor=true --set monitoring.prometheusRule=true)
@@ -127,17 +127,17 @@ for env in "${envs[@]}"; do
   done
   check "$env every optional object" "${t[@]}" -f "$CHART/ci/gateway-values.yaml" "${features[@]}"
   check "$env cloud sql proxy" "${t[@]}" "${proxy[@]}"
-  check "$env bootstrap" "$ROOT/scripts/k8s-bootstrap.sh" "$env"
+  check "$env bootstrap" "$REPO_ROOT/scripts/k8s-bootstrap.sh" "$env"
 done
 printf 'gmpClusterRules: true\n' > "$WORK/bootstrap-gmp.yaml"
 # A stand-in runbook URL (no scheme: this script names no URL): the production bootstrap refuses
 # ClusterRules with the placeholder one.
 printf 'monitoring: {flavour: gmp, runbookUrl: "git.svc.test/ops/runbook.md"}\n' \
   > "$WORK/chart-gmp.yaml"
-check "production bootstrap with the gmp ClusterRules" "$ROOT/scripts/k8s-bootstrap.sh" production \
+check "production bootstrap with the gmp ClusterRules" "$REPO_ROOT/scripts/k8s-bootstrap.sh" production \
   --values "$WORK/bootstrap-gmp.yaml" --chart-values "$WORK/chart-gmp.yaml"
-for f in "$ROOT"/deploy/external-secrets/secretstore-*.yaml "$ROOT"/deploy/cloudflared/*.yaml; do
-  check "manifest ${f#"$ROOT"/}" cat "$f"
+for f in "$REPO_ROOT"/deploy/external-secrets/secretstore-*.yaml "$REPO_ROOT"/deploy/cloudflared/*.yaml; do
+  check "manifest ${f#"$REPO_ROOT"/}" cat "$f"
 done
 
 if (( ${#failed[@]} )); then

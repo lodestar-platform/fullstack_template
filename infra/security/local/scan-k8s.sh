@@ -21,7 +21,7 @@
 # the CI job is allow_failure: true. A non-zero scan exit is captured as the
 # verdict and the reports are still written first.
 #
-# Usage: scan-k8s.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+# Usage: scan-k8s.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 # -----------------------------------------------------------------------------
 set -Eeuo pipefail
 
@@ -34,13 +34,13 @@ trap 'trap_err' ERR
 # --help short-circuit (usage() is defined above).
 usage() {
   cat <<'USAGE'
-Usage: scan-k8s.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+Usage: scan-k8s.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 
 Kubernetes workload/posture scan (Kubescape) against NSA-CISA + MITRE frameworks.
 Advisory: a misconfiguration is reported, not a hard gate (exit 0).
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  PROJECT_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT    repo root            (default: this script's ../..)
 USAGE
   exit 0
 }
@@ -64,7 +64,7 @@ OUT_DIR="${SEC_OUTPUT_DIR%/}/k8s"
 mkdir -p "$OUT_DIR"
 merged_sarif="${OUT_DIR}/k8s.sarif"
 echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
-ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
+REPO_ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
 KUBESCAPE_BIN="${KUBESCAPE_BIN:-kubescape}"              # overridable: the test seam
 KUBESCAPE_FRAMEWORKS="nsa,mitre"                         # NSA-CISA + MITRE ATT&CK
 # Verbose passthrough (off by default): KUBESCAPE_VERBOSE=1 appends Kubescape's -v,
@@ -137,15 +137,15 @@ has_k8s=0
 # Each test reads a captured value, never a pipe: a reader that stops early could kill a still-
 # writing find with SIGPIPE under pipefail. The first find stops at its first hit (-print -quit);
 # the fallback greps the files in batches (-exec ... {} +) and its whole output is captured.
-if [[ -n "$(find "$ROOT" -type f \( -name 'Chart.yaml' -o -name 'kustomization.yaml' -o -name 'kustomization.yml' \) \
+if [[ -n "$(find "$REPO_ROOT" -type f \( -name 'Chart.yaml' -o -name 'kustomization.yaml' -o -name 'kustomization.yml' \) \
        -not -path '*/node_modules/*' -not -path '*/.git/*' -print -quit 2>/dev/null)" ]]; then
   has_k8s=1
-elif [[ -n "$(find "$ROOT" -type f -not -path '*/node_modules/*' -not -path '*/.git/*' \
+elif [[ -n "$(find "$REPO_ROOT" -type f -not -path '*/node_modules/*' -not -path '*/.git/*' \
        -exec grep -lE '^kind:' {} + 2>/dev/null)" ]]; then
   has_k8s=1
 fi
 if [[ "$has_k8s" -eq 0 ]]; then
-  _skipped_scan "$OUT_DIR" "Kubescape" "no K8s/Helm manifests found under ${ROOT}"
+  _skipped_scan "$OUT_DIR" "Kubescape" "no K8s/Helm manifests found under ${REPO_ROOT}"
   exit 0
 fi
 
@@ -167,9 +167,9 @@ fi
 base="${OUT_DIR}/kubescape"
 sarif="${base}.sarif"          # v4 appends .sarif / .json to the --output base
 report="${OUT_DIR}/report.json"
-_show_run "$KUBESCAPE_BIN" scan framework "$KUBESCAPE_FRAMEWORKS" "$ROOT" \
+_show_run "$KUBESCAPE_BIN" scan framework "$KUBESCAPE_FRAMEWORKS" "$REPO_ROOT" \
   "${ks_verbose[@]}" "${KUBESCAPE_EXCLUDE[@]}" "${ks_exceptions[@]}" --format sarif,json --output "$base"
-if run "$KUBESCAPE_BIN" scan framework "$KUBESCAPE_FRAMEWORKS" "$ROOT" \
+if run "$KUBESCAPE_BIN" scan framework "$KUBESCAPE_FRAMEWORKS" "$REPO_ROOT" \
       "${ks_verbose[@]}" "${KUBESCAPE_EXCLUDE[@]}" "${ks_exceptions[@]}" --format sarif,json --output "$base"; then
   ks_rc=0
 else

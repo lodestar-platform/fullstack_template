@@ -214,12 +214,12 @@ cat > "$work/scan.skel" <<'SKEL'
 #
 # @@TOOL@@ is the SINGLE SOURCE OF TRUTH for the @@NAME@@ scan: the CI `@@JOBNAME@@`
 # job and the local `devsec.sh @@NAME@@` command both call it with the same args
-# ($SEC_OUTPUT_DIR $PROJECT_ROOT), so CI and a laptop never drift.
+# ($SEC_OUTPUT_DIR $REPO_ROOT), so CI and a laptop never drift.
 #
 # Contract: @@CONTRACT@@ — advisory scans always `exit 0` (the verdict lives in
 # report.json, not the exit code); a gate fails the job on a finding.
 #
-# Usage: scan-@@NAME@@.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+# Usage: scan-@@NAME@@.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 # -----------------------------------------------------------------------------
 set -Eeuo pipefail
 
@@ -231,12 +231,12 @@ trap 'trap_err' ERR
 # --help short-circuit (usage() is defined above).
 usage() {
   cat <<'USAGE'
-Usage: scan-@@NAME@@.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+Usage: scan-@@NAME@@.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 
 @@DISPLAY@@
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  PROJECT_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT    repo root            (default: this script's ../..)
 USAGE
   exit 0
 }
@@ -248,8 +248,8 @@ SEC_DIR="$(dirname "$SCRIPT_DIR")"                       # infra/security
 SEC_OUTPUT_DIR="${1:-${SEC_OUTPUT_DIR:-}}"
 resolve_sec_output_dir                                   # env -> config -> output/security
 OUT_DIR="${SEC_OUTPUT_DIR%/}/@@NAME@@"
-# shellcheck disable=SC2034  # ROOT is consumed by the TODO run section below.
-ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
+# shellcheck disable=SC2034  # REPO_ROOT is consumed by the TODO run section below.
+REPO_ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
 @@BINENV@@="${@@BINENV@@:-@@TOOL@@}"                     # overridable: the test seam
 TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"
 
@@ -273,7 +273,7 @@ rc=0
 # so `set -e`/ERR cannot abort before the reports are written. Example:
 #   mkdir -p "$OUT_DIR"
 #   sarif="${OUT_DIR}/@@NAME@@.sarif.json"
-#   if run "$@@BINENV@@" <flags> -f sarif --output-file "$sarif" "$ROOT"; then rc=0; else rc=$?; fi
+#   if run "$@@BINENV@@" <flags> -f sarif --output-file "$sarif" "$REPO_ROOT"; then rc=0; else rc=$?; fi
 
 # ---------- SARIF for code scanning ---------------------------------------------
 mkdir -p "$OUT_DIR"

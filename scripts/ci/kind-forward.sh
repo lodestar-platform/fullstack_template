@@ -26,11 +26,11 @@
 # Usage: kind-forward.sh [--] COMMAND [ARG...]
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/kind.sh"
+source "$REPO_ROOT/scripts/lib/kind.sh"
 RELEASE=your-service-name
-NS="$RELEASE-local"
+NAMESPACE="$RELEASE-local"
 GROUP=system:authenticated
 TIMEOUT="${KIND_FORWARD_TIMEOUT:-60}"
 
@@ -47,9 +47,9 @@ server="$(kubectl version -o json 2>/dev/null | jq -r '.serverVersion.minor' | t
 pin="$(kind::kubectl_pin "$server")"
 [[ -n "$pin" ]] || die "no pinned kubectl for a 1.$server server (tools/kind-nodes.tsv)"
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
-deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' "$ROOT/infra/k8s/bootstrap/values.yaml" \
-  "$ROOT/infra/k8s/bootstrap/values.local.yaml")"
-as_deployer=(--context "$CONTEXT" -n "$NS" --as "$deployer" --as-group "$GROUP")
+deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' "$REPO_ROOT/infra/k8s/bootstrap/values.yaml" \
+  "$REPO_ROOT/infra/k8s/bootstrap/values.local.yaml")"
+as_deployer=(--context "$CONTEXT" -n "$NAMESPACE" --as "$deployer" --as-group "$GROUP")
 kc() { "$pin" "${as_deployer[@]}" "$@"; }
 
 if [[ -n "${RUNNER_TEMP:-}" ]]; then LOGS="$RUNNER_TEMP/kind-forward"; mkdir -p "$LOGS"; else LOGS="$(mktemp -d)"; fi
@@ -112,7 +112,7 @@ labels="$(docker exec "$node" crictl inspecti -o json "$image" | jq -c '.info.im
 version="$(jq -r '."org.opencontainers.image.version" // ""' <<<"$labels")"
 revision="$(jq -r '."org.opencontainers.image.revision" // ""' <<<"$labels")"
 [[ -n "$version$revision" ]] || die "the image $image has no version or revision label"
-NEXT_DEPLOYMENT_ID="$(node "$ROOT/frontend/scripts/deployment-id.mjs" "$version" "$revision")"
+NEXT_DEPLOYMENT_ID="$(node "$REPO_ROOT/frontend/scripts/deployment-id.mjs" "$version" "$revision")"
 
 export API_VERSION NEXT_DEPLOYMENT_ID LIVE_TARGET=deployed
 export BACKEND_HOST=127.0.0.1 BACKEND_PORT="$backend_port"

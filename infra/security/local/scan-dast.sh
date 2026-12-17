@@ -20,7 +20,7 @@
 # Advisory (exit 0): a finding (ZAP exit 1/2) is reported, not a hard gate. Any other
 # ZAP/docker exit, or a missing report, is a tool error: status ERROR, exit 1.
 #
-# Usage: scan-dast.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+# Usage: scan-dast.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 # -----------------------------------------------------------------------------
 set -Eeuo pipefail
 
@@ -33,14 +33,14 @@ trap 'trap_err' ERR
 # --help short-circuit (usage() is defined above).
 usage() {
   cat <<'USAGE'
-Usage: scan-dast.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+Usage: scan-dast.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 
 Dynamic app scan (OWASP ZAP baseline). Needs a running app: starts the target,
 health-checks it, scans, and always tears the app container down. Advisory: a
 finding is reported, not a hard gate (exit 0).
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  PROJECT_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT    repo root            (default: this script's ../..)
 USAGE
   exit 0
 }
@@ -65,7 +65,7 @@ mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"                        # absolute: docker -v treats a relative source as a named volume
 merged_sarif="${OUT_DIR}/dast.sarif"
 echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
-# $2 (PROJECT_ROOT) is accepted for signature parity with the other scanners but
+# $2 (REPO_ROOT) is accepted for signature parity with the other scanners but
 # is not used: a DAST scan targets a running app (a URL), not the repo tree.
 
 # The one location every SARIF result carries: the file that holds dast.zap_image. Code scanning

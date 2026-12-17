@@ -26,15 +26,15 @@
 set -euo pipefail
 
 LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"   # infra/security/local
-ROOT="$(dirname "$(dirname "$(dirname "$LOCAL_DIR")")")"                     # repo root (cf devsec.sh)
-CONFIG="${SEC_CONFIG:-$ROOT/infra/security/config.yaml}"
+REPO_ROOT="$(dirname "$(dirname "$(dirname "$LOCAL_DIR")")")"                     # repo root (cf devsec.sh)
+CONFIG="${SEC_CONFIG:-$REPO_ROOT/infra/security/config.yaml}"
 
 # Resolve the output dir exactly as the scan chain does (SEC_OUTPUT_DIR > cfg).
 BASE="output/security"
 if [ -f "$CONFIG" ] && command -v yq >/dev/null 2>&1; then
   BASE="$(yq -r '.output.base // "output/security"' "$CONFIG" 2>/dev/null || printf '%s' "$BASE")"
 fi
-OUT="${SEC_OUTPUT_DIR:-$ROOT/$BASE}"
+OUT="${SEC_OUTPUT_DIR:-$REPO_ROOT/$BASE}"
 
 # --- presentation (shared with the runner) -----------------------------------
 # Colours, glyphs and their degradation (NO_COLOR / non-TTY / dumb terminal)

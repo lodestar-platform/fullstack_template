@@ -46,9 +46,9 @@
 # ===========================================================================
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIR="$ROOT/infra/k8s/bootstrap"
-CHART="$ROOT/charts/your-service-name"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DIR="$REPO_ROOT/infra/k8s/bootstrap"
+CHART="$REPO_ROOT/charts/your-service-name"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 die() { echo "k8s-bootstrap: $*" >&2; exit 2; }

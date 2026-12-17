@@ -16,9 +16,9 @@
 # ===========================================================================
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/kind.sh"
+source "$REPO_ROOT/scripts/lib/kind.sh"
 KUBECONFIG_FILE="$KIND_DIR/kubeconfig"
 
 die() { echo "kind-up: $*" >&2; exit "${2:-1}"; }
@@ -45,7 +45,7 @@ if [[ "$delete" == true ]]; then
   exit 0
 fi
 
-image="$(awk -F'\t' -v leg="$leg" '!/^#/ && $1 == leg {print $3}' "$ROOT/tools/kind-nodes.tsv")"
+image="$(awk -F'\t' -v leg="$leg" '!/^#/ && $1 == leg {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv")"
 [[ -n "$image" ]] || die "no leg '$leg' in tools/kind-nodes.tsv (floor or newest)" 2
 mkdir -p "$KIND_DIR"
 # The node container of fst, by its exact name: is the cluster there, and on which image?

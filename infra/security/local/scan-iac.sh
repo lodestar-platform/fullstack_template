@@ -6,9 +6,9 @@
 # described in wiki/ci-cd.md (Advisory vs blocking); the rule here is: anything unexpected is
 # a tool error (status ERROR, exit 1), a misconfiguration is advisory (RED, exit 0).
 #
-# Usage: scan-iac.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+# Usage: scan-iac.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 #   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-#   PROJECT_ROOT    repo root            (default: this script's ../..)
+#   REPO_ROOT    repo root            (default: this script's ../..)
 # -----------------------------------------------------------------------------
 set -Eeuo pipefail
 
@@ -21,7 +21,7 @@ trap 'trap_err' ERR
 # --help short-circuit (usage() is defined above).
 usage() {
   cat <<'USAGE'
-Usage: scan-iac.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+Usage: scan-iac.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 
 IaC misconfiguration scan (Checkov) over Terraform / CloudFormation / raw K8s / Helm.
 Helm charts are rendered first (helm template, default values) with the pinned Helm under
@@ -31,7 +31,7 @@ leaves no readable result, or a chart that does not render, is a tool error (sta
 exit 1).
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  PROJECT_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT    repo root            (default: this script's ../..)
 USAGE
   exit 0
 }
@@ -55,8 +55,8 @@ OUT_DIR="${SEC_OUTPUT_DIR%/}/iac"
 mkdir -p "$OUT_DIR"
 merged_sarif="${OUT_DIR}/iac.sarif"
 [[ "$DRY_RUN" == "true" ]] || echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
-ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
-[[ ! -d "$ROOT" ]] || ROOT="$(cd "$ROOT" && pwd -P)"         # absolute: the scan below changes directory
+REPO_ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
+[[ ! -d "$REPO_ROOT" ]] || REPO_ROOT="$(cd "$REPO_ROOT" && pwd -P)"         # absolute: the scan below changes directory
 CHECKOV_BIN="${CHECKOV_BIN:-checkov}"                    # overridable: the test seam
 CARGO_BIN="${CARGO_BIN:-cargo}"                          # overridable: the test seam
 RUSTC_BIN="${RUSTC_BIN:-rustc}"                          # overridable: the test seam
@@ -132,7 +132,7 @@ if [[ "$DRY_RUN" != "true" ]] && ! command -v "$CHECKOV_BIN" >/dev/null 2>&1; th
 fi
 
 # ---------- The repository's files and charts --------------------------------
-# _py prep|rendered|exists ROOT TMP — the path work in Python, one start per step, skip paths
+# _py prep|rendered|exists REPO_ROOT TMP — the path work in Python, one start per step, skip paths
 # matched as Checkov matches --skip-path (re.search, else a substring, on every ./ ancestor).
 # A workload is what Checkov checks: without one it writes no Kubernetes report, not an error.
 # shellcheck disable=SC2016
@@ -214,28 +214,28 @@ elif mode == "exists":
 tmp="$(mktemp -d)"
 lib_cleanup_register "$tmp"
 git_prefix=""
-if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  git_prefix="$(git -C "$ROOT" rev-parse --show-prefix)"
-  git -C "$ROOT" ls-files -z > "$tmp/listed"
+if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git_prefix="$(git -C "$REPO_ROOT" rev-parse --show-prefix)"
+  git -C "$REPO_ROOT" ls-files -z > "$tmp/listed"
 else
-  find "$ROOT" -type f -not -path '*/node_modules/*' -not -path '*/.git/*' -print0 | LC_ALL=C sort -z \
-    | while IFS= read -r -d '' _f; do printf '%s\0' "${_f#"$ROOT"/}"; done > "$tmp/listed"
+  find "$REPO_ROOT" -type f -not -path '*/node_modules/*' -not -path '*/.git/*' -print0 | LC_ALL=C sort -z \
+    | while IFS= read -r -d '' _f; do printf '%s\0' "${_f#"$REPO_ROOT"/}"; done > "$tmp/listed"
 fi
-_py prep "$ROOT" "$tmp" < "$tmp/listed" > "$tmp/prep"
+_py prep "$REPO_ROOT" "$tmp" < "$tmp/listed" > "$tmp/prep"
 { IFS= read -r -d '' has_iac; IFS= read -r -d '' raw_k8s; } < "$tmp/prep"
 raw_k8s="${raw_k8s#k8s=}"
 # Checkov is an IaC scanner: with no IaC file (Terraform, a Chart.yaml, a manifest) there is
 # nothing to scan, an honest SKIPPED rather than an empty scan or a false GREEN.
 if [[ "$has_iac" != iac=1 ]]; then
-  [[ "$DRY_RUN" != "true" ]] || { warn "dry-run: no manifests under ${ROOT}, nothing written"; exit 0; }
-  _skipped_scan "$OUT_DIR" "Checkov" "no IaC/Helm/K8s manifests found under ${ROOT}"
+  [[ "$DRY_RUN" != "true" ]] || { warn "dry-run: no manifests under ${REPO_ROOT}, nothing written"; exit 0; }
+  _skipped_scan "$OUT_DIR" "Checkov" "no IaC/Helm/K8s manifests found under ${REPO_ROOT}"
   exit 0
 fi
 # A library chart cannot be rendered (its users render it).
 charts=(); names=(); tpl_res=()
 while IFS= read -r -d '' _d && IFS= read -r -d '' _r; do
-  [[ "$(yq -r '.type // ""' "$ROOT/${_d}Chart.yaml" 2>/dev/null || true)" != library ]] || continue
-  charts+=("$_d"); tpl_res+=("$_r"); names+=("$(yq -r '.name // ""' "$ROOT/${_d}Chart.yaml" 2>/dev/null || true)")
+  [[ "$(yq -r '.type // ""' "$REPO_ROOT/${_d}Chart.yaml" 2>/dev/null || true)" != library ]] || continue
+  charts+=("$_d"); tpl_res+=("$_r"); names+=("$(yq -r '.name // ""' "$REPO_ROOT/${_d}Chart.yaml" 2>/dev/null || true)")
 done < "$tmp/chartlist"
 : > "$tmp/chartlist"
 for _d in ${charts[@]+"${charts[@]}"}; do printf '%s\0\0' "$_d" >> "$tmp/chartlist"; done
@@ -273,7 +273,7 @@ done
 # Checkov reads a .checkov.yaml from the scanned directory: it applies to the repository scan
 # only (the rendered charts are scanned elsewhere), and it can name checks that run code.
 ck_config=""
-for _f in .checkov.yaml .checkov.yml; do [ ! -e "$ROOT/$_f" ] || ck_config="$_f"; done
+for _f in .checkov.yaml .checkov.yml; do [ ! -e "$REPO_ROOT/$_f" ] || ck_config="$_f"; done
 [ -z "$ck_config" ] || warn "checkov: ${ck_config} at the root applies to the repository scan only, not to the rendered charts"
 
 # ---------- Render the charts ------------------------------------------------
@@ -296,20 +296,20 @@ if [ -n "$helm_bin" ]; then
     mkdir -p "$tmp/render/$_i"
     # The chart's own scan values (ci/scan-iac.yaml), when it has them: a deploy renders by
     # digest and the default values have none. A symbolic link is never followed.
-    _vals=(); _sv="$ROOT/${_c%/}/ci/scan-iac.yaml"
+    _vals=(); _sv="$REPO_ROOT/${_c%/}/ci/scan-iac.yaml"
     if [[ -L "$_sv" || -L "${_sv%/*}" ]]; then
-      warn "checkov: ${_sv#"$ROOT"/} is a symbolic link: not used to render ${_c%/}"
+      warn "checkov: ${_sv#"$REPO_ROOT"/} is a symbolic link: not used to render ${_c%/}"
     elif [[ -f "$_sv" ]]; then
       _vals=(-f "$_sv")
     fi
-    if "$helm_bin" template "$ROOT/${_c%/}" --output-dir "$tmp/render/$_i" ${_vals[@]+"${_vals[@]}"} >/dev/null; then
+    if "$helm_bin" template "$REPO_ROOT/${_c%/}" --output-dir "$tmp/render/$_i" ${_vals[@]+"${_vals[@]}"} >/dev/null; then
       tpl_skips+=(--skip-path "${tpl_res[$_i]}")
     else
       helm_state="render-failed"
       _c="${_c%/}"; not_rendered+="${not_rendered:+, }${_c:-.}"
     fi
   done
-  _py rendered "$ROOT" "$tmp" > "$tmp/rendered"
+  _py rendered "$REPO_ROOT" "$tmp" > "$tmp/rendered"
   { IFS= read -r -d '' rendered_kind; while IFS= read -r -d '' _f; do unread+=("$_f"); done; } < "$tmp/rendered"
   [ "${#unread[@]}" -eq 0 ] || warn "checkov: ${#unread[@]} rendered file(s) not scanned (not .yaml/.yml/.json, or in a hidden folder): ${unread[*]}"
 fi
@@ -346,7 +346,7 @@ _scan() {
   resource_count=$((resource_count + scan_r)); failed_count=$((failed_count + f)); parse_count=$((parse_count + p))
 }
 _ck_args "" "${CK_FRAMEWORKS[@]}" "${ck_skip_paths[@]}" ${tpl_skips[@]+"${tpl_skips[@]}"}
-_scan "" "$ROOT"
+_scan "" "$REPO_ROOT"
 # Checkov runs each framework in a worker and leaves out, with exit 0, one that died.
 if [ -n "$raw_k8s" ] && ! jq -e '[if type == "array" then .[] else . end | select(.check_type? == "kubernetes")] | length > 0' "$out_abs/checkov.json" >/dev/null 2>&1; then
   tool_error=1; error "checkov tool error: no kubernetes result, although ${raw_k8s} is a Kubernetes workload"
@@ -384,7 +384,7 @@ elif [ "$failed_count" -gt 0 ]; then
   status="RED"
 elif [ "$resource_count" -eq 0 ]; then
   status="SKIPPED"
-  warn "SKIPPED: Checkov ran over the manifests under ${ROOT} but found 0 resources — nothing to scan here"
+  warn "SKIPPED: Checkov ran over the manifests under ${REPO_ROOT} but found 0 resources — nothing to scan here"
 else
   status="GREEN"
 fi
@@ -438,7 +438,7 @@ if [ "$status" = "RED" ] || [ "$status" = "GREEN" ]; then
          sarif: {version: "2.1.0", runs: [($rs[0].runs[0] // $cs[0].runs[0] // {tool: {driver: {name: "Checkov"}}})
            | .tool.driver.rules = ([$rs[0], $cs[0] | .runs[].tool.driver.rules[]?] | unique_by(.id))
            | .results = ($rp + $cg | kept)]}}' > "$tmp/merged.json" 2> "$tmp/jq.err"; then
-    jq -j '.untracked | unique | map(. + "\u0000") | add // ""' "$tmp/merged.json" | _py exists "$ROOT" "$tmp" > "$tmp/missing"
+    jq -j '.untracked | unique | map(. + "\u0000") | add // ""' "$tmp/merged.json" | _py exists "$REPO_ROOT" "$tmp" > "$tmp/missing"
     read -r total untracked deps suppressed agree kept <<< "$(jq -r '[.total, (.untracked | length), (.deps | length), .suppressed, .agree, (.sarif.runs[0].results | length)] | @tsv' "$tmp/merged.json")"
     bad="$(jq -r '.bad | join(", ")' "$tmp/merged.json")"
     if [ "$agree" != "true" ]; then

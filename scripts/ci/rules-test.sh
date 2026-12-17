@@ -13,8 +13,8 @@
 # scripts/tools.sh install helm4 promtool yq. Env: CHART (default charts/your-service-name).
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CHART="${CHART:-$ROOT/charts/your-service-name}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CHART="${CHART:-$REPO_ROOT/charts/your-service-name}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 

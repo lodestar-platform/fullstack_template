@@ -41,7 +41,7 @@ trap 'lib_err_trap "renovate-local" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 RENOVATE_IMAGE_DEFAULT="ghcr.io/renovatebot/renovate:45.24.1@sha256:e7c8403548eb8ca00d2612014a21ef0bf661dd1742bbc0aedf7ddc7c17a1142b"
 RENOVATE_IMAGE="${RENOVATE_IMAGE:-$RENOVATE_IMAGE_DEFAULT}"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 print_usage() {
   cat <<'EOF2'
@@ -72,7 +72,7 @@ CMD="${1:-}"
 [[ $# -gt 0 ]] && shift
 INCLUDES=()
 STRICT="false"
-LOG_FILE="$ROOT/output/renovate/dry-run.jsonl"
+LOG_FILE="$REPO_ROOT/output/renovate/dry-run.jsonl"
 case "$CMD" in
   -h|--help) print_usage; exit 0 ;;
   validate) [[ $# -eq 0 ]] || usage_err ;;
@@ -93,7 +93,7 @@ command -v docker >/dev/null 2>&1 || { LIB_EXIT=3 die "docker is needed to run R
 
 JQ=""
 if [[ "$CMD" == "dry-run" ]]; then
-  if [[ -x "$ROOT/.tools/bin/jq" ]]; then JQ="$ROOT/.tools/bin/jq"
+  if [[ -x "$REPO_ROOT/.tools/bin/jq" ]]; then JQ="$REPO_ROOT/.tools/bin/jq"
   elif command -v jq >/dev/null 2>&1; then JQ="jq"
   else LIB_EXIT=3 die "jq is needed to read the Renovate log; run: scripts/tools.sh install jq"
   fi
@@ -104,12 +104,12 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 DOCKER_ARGS=(run --rm --user "$(id -u):$(id -g)"
-  -v "$ROOT:/repo:ro" -w /repo
+  -v "$REPO_ROOT:/repo:ro" -w /repo
   -v "$WORK:/tmp/renovate" -e HOME=/tmp/renovate -e RENOVATE_BASE_DIR=/tmp/renovate
   -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo)
 
 # A linked worktree's .git file points at the main repository's git dir by absolute path: mount it at the same path.
-if COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && [[ "$COMMON" != "$ROOT"/* ]]; then
+if COMMON="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && [[ "$COMMON" != "$REPO_ROOT"/* ]]; then
   DOCKER_ARGS+=(-v "$COMMON:$COMMON:ro")
 fi
 
