@@ -55,7 +55,7 @@ esac'
   stub kubectl '
 case " $* " in
   *" cluster-info "*) ;;
-  *" get deploy "*" -o json"*) printf "%s" "$STUB_DEPLOY_JSON" ;;
+  *" get deploy "*" -o json"*) [[ -z "${STUB_DEPLOY_FAIL:-}" ]] || { echo "boom: forbidden" >&2; exit 1; }; printf "%s" "$STUB_DEPLOY_JSON" ;;
   *"containerStatuses[0].ready"*) echo "${STUB_READY:-true}" ;;
   *"containerStatuses[0].restartCount"*) echo 0 ;;
   *"metadata.name"*"succeeded"*) echo "rel-migrate-r1|1||" ;;
@@ -224,6 +224,40 @@ esac'
   [[ "$output" == *"deployments available"*"FAIL"*"not yet available: fx-backend"* ]]
 }
 
+@test "verify: a Deployment scaled to zero counts as ready" {
+  STUB_DEPLOY_JSON='{"items":[{"metadata":{"name":"fx-backend"},"spec":{"replicas":0},"status":{}}]}' run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"deployments available"*"PASS"* ]]
+}
+
+@test "verify: output that is not JSON is a failure, never ready" {
+  STUB_DEPLOY_JSON='not json' run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"deployments available"*"FAIL"*"could not read the Deployments"* ]]
+  [[ "$output" == *"summary: "* ]]
+}
+
+@test "verify: a kubectl get deploy failure is recorded as a FAIL and the summary still prints" {
+  STUB_DEPLOY_FAIL=1 run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"deployments available"*"FAIL"*"kubectl get deploy failed: boom: forbidden"* ]]
+  [[ "$output" == *"summary: "* ]]
+}
+
+@test "a --port that is not a number exits 2 even without a cluster" {
+  stub kubectl 'exit 1'
+  run bash "$SCRIPT" verify --env dev --port abc
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--port needs a number"* ]]
+}
+
+@test "verify stops with a message when no free local port can be picked" {
+  stub python3 'exit 1'
+  run bash "$SCRIPT" verify --env dev
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not pick a free local port"* ]]
+}
+
 @test "render: a helm template failure shows helm's error and exits non-zero" {
   stub helm 'echo "Error: template: demo/templates/x.yaml: bad value" >&2; exit 1'
   run bash "$SCRIPT" render --env dev
@@ -255,7 +289,7 @@ print(r.stdout + r.stderr); print("rc=%d port=%d" % (r.returncode, p))' "$SCRIPT
   port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
   run bash "$SCRIPT" verify --env dev --port "$port"
   [ "$status" -eq 0 ]
-  stub_called "port-forward -n demo-dev svc/demo-backend ${port}:8000"
+  stub_called "port-forward -n demo-dev svc/demo-backend ${port}:http"
 }
 
 @test "verify --port rejects a non-number with exit 2" {
@@ -268,7 +302,7 @@ print(r.stdout + r.stderr); print("rc=%d port=%d" % (r.returncode, p))' "$SCRIPT
   run bash "$SCRIPT" verify --env dev
   [ "$status" -eq 0 ]
   line="$(grep -F "kubectl port-forward" "$STUB_LOG")"
-  [[ "$line" =~ svc/demo-backend\ ([0-9]+):8000 ]]
+  [[ "$line" =~ svc/demo-backend\ ([0-9]+):http ]]
   [ "${BASH_REMATCH[1]}" -ge 1024 ]
   stub_called "http://127.0.0.1:${BASH_REMATCH[1]}/api/v1/health"
 }

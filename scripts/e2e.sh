@@ -127,6 +127,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# --port format first: a typo is exit 2 whatever tools or cluster are present.
+if [ -n "${VERIFY_PORT}" ]; then
+  [[ "${VERIFY_PORT}" =~ ^[0-9]+$ ]] && [ "${VERIFY_PORT}" -ge 1 ] && [ "${VERIFY_PORT}" -le 65535 ] \
+    || { log_err "--port needs a number from 1 to 65535, got '${VERIFY_PORT}'"; exit 2; }
+fi
+
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl helm python3 yq curl jq
 # `render` is purely local (helm template) and needs no cluster; verify/deploy do.
@@ -320,10 +326,21 @@ check_postgres() {
 check_deployments() {
   lib_sep "verify: dev deployments + replicasets"
   kubectl get deploy,rs -n "${NAMESPACE}" 2>&1 || true
-  local lagging
+  local lagging json err rc=0
+  err="$(mktemp)"
+  json="$(kubectl get deploy -n "${NAMESPACE}" -o json 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    record "deployments available" FAIL "kubectl get deploy failed: $(cat "${err}")"
+    rm -f "${err}"; return 0
+  fi
   # jq, not jsonpath: a Deployment with no availableReplicas field (none available) is lagging.
-  lagging="$(kubectl get deploy -n "${NAMESPACE}" -o json | jq -r \
-               '.items[] | select((.status.availableReplicas // 0) < (.spec.replicas // 1)) | .metadata.name')"
+  lagging="$(jq -r '.items[] | select((.status.availableReplicas // 0) < (.spec.replicas // 1)) | .metadata.name' \
+               <<<"${json}" 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    record "deployments available" FAIL "could not read the Deployments: $(cat "${err}")"
+    rm -f "${err}"; return 0
+  fi
+  rm -f "${err}"
   if [ -z "${lagging}" ]; then
     record "deployments available" PASS "all deployments have their replicas Available"
   else
@@ -352,12 +369,16 @@ check_http_contract() {
   # Reach the backend API through a throwaway port-forward (Ingress is disabled in
   # the local coexistence window). /health gates readiness; /items proves the
   # migration populated the schema — against an un-migrated DB the read path is 500.
-  local port="${VERIFY_PORT:-$(pick_free_port)}"
+  local port="${VERIFY_PORT}"
+  if [ -z "${port}" ]; then
+    port="$(pick_free_port)" || true
+    [ -n "${port}" ] || die "could not pick a free local port; pass one with --port"
+  fi
   lib_sep "verify: backend HTTP contract (port-forward :${port})"
   # Send the Service name as Host, as the frontend does in-cluster: the backend refuses a Host that
   # is not in the ALLOWED_HOSTS the chart renders (127.0.0.1 is not).
   local BACKEND_SERVICE="${DEPLOY_RELEASE}-backend"
-  kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" "${port}:8000" >/dev/null 2>&1 &
+  kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" "${port}:http" >/dev/null 2>&1 &
   local pf=$! i up=0 health items
   for i in 1 2 3 4 5; do
     if curl -s -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null; then up=1; break; fi
@@ -484,14 +505,10 @@ cmd_deploy() {
 }
 
 # ---- Dispatch ---------------------------------------------------------------
-# An explicit --port is checked before anything is applied: a busy one is refused, exit 2.
-if [ -n "${VERIFY_PORT}" ]; then
-  [[ "${VERIFY_PORT}" =~ ^[0-9]+$ ]] && [ "${VERIFY_PORT}" -ge 1 ] && [ "${VERIFY_PORT}" -le 65535 ] \
-    || { log_err "--port needs a number from 1 to 65535, got '${VERIFY_PORT}'"; exit 2; }
-  if [ "${ACTION}" != "render" ] && [ "${DRY_RUN}" != "true" ] && ! port_is_free "${VERIFY_PORT}"; then
-    log_err "port ${VERIFY_PORT} is busy on 127.0.0.1; pick another with --port, or leave --port out for a free one"
-    exit 2
-  fi
+# A busy explicit --port is refused before anything is applied, exit 2 (its format is checked at the flags).
+if [ -n "${VERIFY_PORT}" ] && [ "${ACTION}" != "render" ] && [ "${DRY_RUN}" != "true" ] && ! port_is_free "${VERIFY_PORT}"; then
+  log_err "port ${VERIFY_PORT} is busy on 127.0.0.1; pick another with --port, or leave --port out for a free one"
+  exit 2
 fi
 
 resolve_namespaces
