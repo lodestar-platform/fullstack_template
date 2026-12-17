@@ -137,7 +137,7 @@ STUB
     run bash "$SCRIPT" --base-url http://127.0.0.1:9
     [ "$status" -eq 1 ]
     [[ "$output" == *"no usable id in the response"* ]]
-    ! grep -q -e '-X DELETE' -e '/items/' "$LOG"
+    if grep -q -e '-X DELETE' -e 'items/[^ ]' "$LOG"; then echo "unexpected request for $body"; false; fi
   done
 }
 
