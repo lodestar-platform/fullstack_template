@@ -22,12 +22,15 @@ from tests.supply_chain._workflows import REPO, steps_of, workflow
 
 SCRIPT = REPO / "infra/security/scan-vulnerabilities.sh"
 DEVSEC = REPO / "infra/security/local/devsec.sh"
+EXPECTED_CALL_SITES = 3
 GATE_STEP = "Scan the SBOM (blocking gate)"
 # grype: --fail-on exits $GRYPE_FAIL_RC; a report run exits $GRYPE_REPORT_RC.
 STUB = """#!/usr/bin/env bash
 case " $* " in
   *" --fail-on "*) exit "${GRYPE_FAIL_RC:-0}" ;;
-  *) [[ "${GRYPE_REPORT_RC:-0}" -eq 0 ]] || exit "$GRYPE_REPORT_RC"; echo '{"matches":[],"runs":[]}' ;;
+  *)
+    [[ "${GRYPE_REPORT_RC:-0}" -eq 0 ]] || exit "$GRYPE_REPORT_RC"
+    echo '{"matches":[],"runs":[]}' ;;
 esac
 """
 
@@ -82,7 +85,7 @@ def _run(call: str, tmp_path: Path, **env: str) -> subprocess.CompletedProcess[s
 
 def test_there_are_three_call_sites() -> None:
     calls = _calls()
-    assert len(calls) == 3, calls
+    assert len(calls) == EXPECTED_CALL_SITES, calls
     assert "infra/security/scan-vulnerabilities.sh" in calls[0]
 
 
