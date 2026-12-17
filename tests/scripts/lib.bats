@@ -261,6 +261,12 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ -z "$stderr" ]
 }
 
+@test "lib_deprecate_env: an empty new name counts as unset" {
+  HELM_RELEASE=old DEPLOY_RELEASE='' run --separate-stderr lib 'lib_helm_ns app dev'
+  [ "$output" = "old-dev" ]
+  [[ "$stderr" == *"HELM_RELEASE is deprecated"* ]]
+}
+
 @test "lib_deprecate_env takes any pair of names" {
   OLD_X=1 run --separate-stderr lib 'lib_deprecate_env OLD_X NEW_X; echo "$NEW_X"'
   [ "$output" = "1" ]

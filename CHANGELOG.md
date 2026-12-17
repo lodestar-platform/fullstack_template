@@ -11,11 +11,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Deprecated
 
-- **The deploy variables take `DEPLOY_` names** (`NAMING.md`, class B). The old names still work and print a ⚠ saying which name to use; they go at the next minor release, and nothing else changes. Move to the new name before then:
+- **The deploy variables take `DEPLOY_` names** (`NAMING.md`, class B). The old names still work and print a ⚠ saying which name to use (the repository variable is the exception, below); they go at the next minor release, and nothing else changes. Move to the new name before then:
   - Make variables: `HELM_ENV` is `DEPLOY_ENV`, `HELM_RELEASE` is `DEPLOY_RELEASE`, `HELM_VALUES` is `DEPLOY_VALUES` and `HELM_ARGS` is `DEPLOY_ARGS` (`make k8s-apply DEPLOY_ENV=qa`).
   - Script variables: `HELM_RELEASE` is `DEPLOY_RELEASE` for the scripts that source `scripts/lib/common.sh` (`e2e.sh`, `k8s-env.sh`, `logs.sh` and the rest), and `HELM_TIMEOUT` is `DEPLOY_TIMEOUT` for `scripts/ci/deploy-env.sh` and `scripts/ci/preview-cleanup.sh`.
-  - Repository variable: `HELM_TIMEOUT` is `DEPLOY_TIMEOUT`. The workflows read `DEPLOY_TIMEOUT` first and `HELM_TIMEOUT` after it, then the default `5m`.
-  - Where both names are set, the new one wins.
+  - Repository variable: `HELM_TIMEOUT` is `DEPLOY_TIMEOUT`. The workflows read `DEPLOY_TIMEOUT` first and `HELM_TIMEOUT` after it, then the default `5m`, and print no warning for the repository variable; rename it. `scripts/github-settings.sh` warns when its vars file has `HELM_TIMEOUT`.
+  - Where both names are set, the new one wins. An empty new name counts as unset.
+  - `make` now reads `DEPLOY_ENV`: a `DEPLOY_ENV` exported in your shell or a CI job sets make's default environment, and it beats a command-line `HELM_ENV`.
 
 ### Changed
 

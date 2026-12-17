@@ -304,12 +304,12 @@ lib_wait() {
 
 # ---------------------------------------------------------------------------
 # lib_deprecate_env OLD NEW — a renamed variable keeps working for one minor release (NAMING.md, class B).
-# NEW wins. When only OLD is set, NEW takes its value (exported, so a child script does not warn again) and one
+# NEW wins. An empty name counts as unset. When only OLD is set, NEW takes its value (exported, so a child script does not warn again) and one
 # warning goes to stderr. Neither set: nothing happens and the caller's default stands.
 # ---------------------------------------------------------------------------
 lib_deprecate_env() {
   local old="${1:?old name}" new="${2:?new name}"
-  [ -z "${!new+x}" ] && [ -n "${!old+x}" ] || return 0
+  [ -z "${!new:-}" ] && [ -n "${!old:-}" ] || return 0
   log_warn "${old} is deprecated and goes at the next minor release: use ${new}"
   export "${new}=${!old}"
 }

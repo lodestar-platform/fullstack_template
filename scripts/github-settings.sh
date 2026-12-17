@@ -124,6 +124,7 @@ parse_vars() {
     [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "$VARS_FILE:$n: not NAME=value"
     name="${BASH_REMATCH[1]}"
     VARS["$name"]="${BASH_REMATCH[2]}"
+    [[ "$name" != HELM_TIMEOUT ]] || echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2
     if [[ "$name" =~ ^ENV_([a-z]+)_(.+)$ ]]; then
       [[ " ${ENVS[*]} " == *" ${BASH_REMATCH[1]} "* && "$ENV_VARS" == *" ${BASH_REMATCH[2]} "* ]] || die "$VARS_FILE:$n: unknown environment variable $name"
     else

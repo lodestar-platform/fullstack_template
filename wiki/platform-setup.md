@@ -63,7 +63,7 @@ This is the single list. Every `vars.*` and `secrets.*` that a template workflow
 | `KUBECONFIG_B64` | **secret** | environment, only for `DEPLOY_MODE=kubeconfig` | the base64 kubeconfig; the job decodes it into a 0600 file and deletes it | you |
 | `SERVICE_NAME` | variable | repository | the Helm release name (default: the chart name) **and** the namespace prefix: the app namespace is `<SERVICE_NAME>-<env>` | you |
 | `DEPLOY_TIMEOUT` | variable | repository | optional: the Helm wait timeout (default `5m`) | you |
-| `HELM_TIMEOUT` | variable | repository | the old name of `DEPLOY_TIMEOUT`: still read, after it, until the next minor release; use `DEPLOY_TIMEOUT` | you |
+| `HELM_TIMEOUT` | variable | repository | the old name of `DEPLOY_TIMEOUT`: still read, after it, until the next minor release, with no warning in the workflows (`scripts/github-settings.sh` warns when the vars file has it); rename it | you |
 | `HISTORY_KEEP` | variable | repository | optional: the revision count that the `cleanup` report flags (default `5`) | you |
 | `BUILD_ARM64` | variable | repository | optional: `true` also builds each image for linux/arm64, on a native arm runner, and merges it with amd64 into one index; unset builds linux/amd64 only. On a private repository the arm minutes are billed ([details](./github-repository-settings.md#the-vars-file)) | you |
 | `SCORECARD_ENABLED` | variable | repository | optional: set to `false` on a private copy to skip the OpenSSF Scorecard job (it is meant for public repositories); unset by default, which runs it | you |

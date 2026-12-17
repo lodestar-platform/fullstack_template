@@ -4,6 +4,8 @@
 # No real GitHub API is ever called. GET answers come from files in $STUB_DIR named after the path.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/scripts/github-settings.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -479,6 +481,13 @@ applied_state() {
   run "$SCRIPT" --repo o/r --vars-file "$VARS"
   [ "$status" -ne 0 ]
   [[ "$output" == *"not NAME=value"* ]]
+}
+
+@test "the vars-file still takes HELM_TIMEOUT, with one warning to use DEPLOY_TIMEOUT" {
+  echo 'HELM_TIMEOUT=7m' >> "$VARS"
+  run --separate-stderr "$SCRIPT" --repo o/r --vars-file "$VARS"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT' <<<"$stderr")" -eq 1 ]
 }
 
 @test "the vars-file refuses unknown names" {
