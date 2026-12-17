@@ -36,26 +36,26 @@ without() {
 }
 
 @test "the real render passes" {
-  run secrets_files_missing < "$BATS_TEST_TMPDIR/render.yaml"
+  run secrets_files_lib::list_missing < "$BATS_TEST_TMPDIR/render.yaml"
   [ -z "$output" ]
 }
 
 @test "no SECRETS_DIR env entry in the backend Deployment alone fails, naming it" {
   without Deployment backend '^ *- name: SECRETS_DIR$' > "$BATS_TEST_TMPDIR/x.yaml"
   run ! cmp -s "$BATS_TEST_TMPDIR/x.yaml" "$BATS_TEST_TMPDIR/render.yaml"
-  run secrets_files_missing < "$BATS_TEST_TMPDIR/x.yaml"
+  run secrets_files_lib::list_missing < "$BATS_TEST_TMPDIR/x.yaml"
   [ "$output" = "backend: no SECRETS_DIR env entry" ]
 }
 
 @test "no SECRETS_DIR env entry in the migration Job alone fails, naming it" {
   without Job migration '^ *- name: SECRETS_DIR$' > "$BATS_TEST_TMPDIR/x.yaml"
   run ! cmp -s "$BATS_TEST_TMPDIR/x.yaml" "$BATS_TEST_TMPDIR/render.yaml"
-  run secrets_files_missing < "$BATS_TEST_TMPDIR/x.yaml"
+  run secrets_files_lib::list_missing < "$BATS_TEST_TMPDIR/x.yaml"
   [ "$output" = "migration: no SECRETS_DIR env entry" ]
 }
 
 @test "no mount in one workload alone fails, naming it" {
   without Deployment backend 'mountPath: /run/secrets/app$' > "$BATS_TEST_TMPDIR/x.yaml"
-  run secrets_files_missing < "$BATS_TEST_TMPDIR/x.yaml"
+  run secrets_files_lib::list_missing < "$BATS_TEST_TMPDIR/x.yaml"
   [ "$output" = "backend: no /run/secrets/app mount" ]
 }

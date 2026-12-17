@@ -198,7 +198,7 @@ deploy() { # chart dir, extra helm args...
     2>&1 | tee "$WORK/helm.log" || rc=$?
   ! grep -qi forbidden "$WORK/helm.log" || die "the deployer was refused: $(grep -i forbidden "$WORK/helm.log")"
   if (( rc != 0 )); then
-    migration_job_report_newest "$NS" "$RELEASE" >&2
+    migration_job_lib::report_newest "$NS" "$RELEASE" >&2
     die "helm upgrade --install failed ($rc); the migration Job's status and logs are above"
   fi
 }

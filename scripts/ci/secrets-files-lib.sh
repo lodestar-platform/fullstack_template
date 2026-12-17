@@ -2,10 +2,10 @@
 # secrets-files-lib.sh — source me. Check that the backend and the migration read the app Secret
 # as files: each workload of a rendered chart carries the SECRETS_DIR env entry and the mount.
 #
-#   secrets_files_missing   reads the rendered manifests on stdin; prints one line per workload
+#   secrets_files_lib::list_missing   reads the rendered manifests on stdin; prints one line per workload
 #                           (backend, migration) that lacks the entry or the mount; empty = all good.
 
-secrets_files_missing() {
+secrets_files_lib::list_missing() {
   awk '
     function flush(   who) {
       who = ""

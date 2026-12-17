@@ -128,14 +128,14 @@ deploy_fn() {
 }
 
 @test "a failed deploy prints the newest migration Job's status and logs, then fails" {
-  [[ "$(deploy_fn)" == *migration_job_report_newest* ]]
+  [[ "$(deploy_fn)" == *migration_job_lib::report_newest* ]]
   run bash -c '
     set -Eeuo pipefail
     WORK="$1" NS=ns RELEASE=rel values=v
     die() { echo "die: $*" >&2; exit 1; }
     kind_args() { :; }
     helm_as() { echo "Error: UPGRADE FAILED: resource Job/ns/rel-migrate-r2 not ready. status: Failed"; return 1; }
-    migration_job_report_newest() { echo "report $1 $2"; echo "RuntimeError: MIGRATION_TEST_FAIL"; }
+    migration_job_lib::report_newest() { echo "report $1 $2"; echo "RuntimeError: MIGRATION_TEST_FAIL"; }
     eval "$2"
     deploy chart
     echo "not reached"' _ "$BATS_TEST_TMPDIR" "$(deploy_fn)"
@@ -153,7 +153,7 @@ deploy_fn() {
     die() { echo "die: $*" >&2; exit 1; }
     kind_args() { :; }
     helm_as() { echo "STATUS: deployed"; }
-    migration_job_report_newest() { echo "report"; }
+    migration_job_lib::report_newest() { echo "report"; }
     eval "$2"
     deploy chart
     echo "done"' _ "$BATS_TEST_TMPDIR" "$(deploy_fn)"

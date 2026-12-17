@@ -82,7 +82,7 @@ STUB
 }
 
 @test "the job is the one named in the release's current manifest" {
-  run migration_job_name ns rel
+  run migration_job_lib::name ns rel
   [ "$status" -eq 0 ]
   [ "$output" = "rel-migrate-r1" ]
   grep -q "helm get manifest rel -n ns" "$STUB_LOG"
@@ -90,79 +90,79 @@ STUB
 
 @test "after a rollback the manifest's older Complete job is chosen, not the newer Failed one" {
   STUB_MANIFEST_JOB=rel-migrate-r2 \
-  STUB_JOBS=$'rel-migrate-r2|1||\nrel-migrate-r3||4|True' run migration_job_status ns rel
+  STUB_JOBS=$'rel-migrate-r2|1||\nrel-migrate-r3||4|True' run migration_job_lib::status ns rel
   [ "$status" -eq 0 ]
   [ "$output" = "rel-migrate-r2|1||" ]
 }
 
 @test "with no release the result is a clear no-release message and status 3" {
-  STUB_NO_RELEASE=1 run migration_job_status ns rel
+  STUB_NO_RELEASE=1 run migration_job_lib::status ns rel
   [ "$status" -eq 3 ]
   [[ "$output" == *"no release rel in ns"* ]]
 }
 
 @test "a helm failure other than not-found is status 4 with a message" {
-  STUB_HELM_FAIL=1 run migration_job_status ns rel
+  STUB_HELM_FAIL=1 run migration_job_lib::status ns rel
   [ "$status" -eq 4 ]
   [[ "$output" == *"helm get manifest failed"* ]]
 }
 
 @test "a kubectl failure returns 4 with a message instead of aborting a strict caller" {
   # shellcheck disable=SC2016
-  run bash -c 'set -Eeuo pipefail; trap "echo ERRTRAP" ERR; source "$1"; rc=0; row="$(migration_job_status ns rel)" || rc=$?; echo "rc=$rc row=$row"' _ "$LIB"
+  run bash -c 'set -Eeuo pipefail; trap "echo ERRTRAP" ERR; source "$1"; rc=0; row="$(migration_job_lib::status ns rel)" || rc=$?; echo "rc=$rc row=$row"' _ "$LIB"
   [ "$status" -eq 0 ]
   [[ "$output" != *ERRTRAP* ]]
   # shellcheck disable=SC2016
-  STUB_KUBECTL_FAIL=1 run bash -c 'set -Eeuo pipefail; source "$1"; rc=0; row="$(migration_job_status ns rel)" || rc=$?; echo "rc=$rc row=$row"' _ "$LIB"
+  STUB_KUBECTL_FAIL=1 run bash -c 'set -Eeuo pipefail; source "$1"; rc=0; row="$(migration_job_lib::status ns rel)" || rc=$?; echo "rc=$rc row=$row"' _ "$LIB"
   [ "$status" -eq 0 ]
   [[ "$output" == *"rc=4"* ]]
   [[ "$output" == *"kubectl"* ]]
 }
 
 @test "a job already removed after its TTL is an empty row, not an error" {
-  STUB_JOBS="" run migration_job_status ns rel
+  STUB_JOBS="" run migration_job_lib::status ns rel
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
 @test "a manifest with no migration job is status 5" {
-  STUB_MANIFEST_JOB="" run migration_job_name ns rel
+  STUB_MANIFEST_JOB="" run migration_job_lib::name ns rel
   [ "$status" -eq 5 ]
 }
 
 @test "wait returns 0 for a Complete job" {
-  STUB_JOBS=$'rel-migrate-r1|1||' run migration_job_wait ns rel 5
+  STUB_JOBS=$'rel-migrate-r1|1||' run migration_job_lib::wait ns rel 5
   [ "$status" -eq 0 ]
 }
 
 @test "wait returns 1 for a Failed job" {
-  STUB_JOBS=$'rel-migrate-r1||4|True' run migration_job_wait ns rel 5
+  STUB_JOBS=$'rel-migrate-r1||4|True' run migration_job_lib::wait ns rel 5
   [ "$status" -eq 1 ]
   [[ "$output" == *"failed"* ]]
 }
 
 @test "wait times out (2) on a job that is still running" {
-  STUB_JOBS=$'rel-migrate-r1|||' run migration_job_wait ns rel 0
+  STUB_JOBS=$'rel-migrate-r1|||' run migration_job_lib::wait ns rel 0
   [ "$status" -eq 2 ]
   [[ "$output" == *"did not finish"* ]]
 }
 
 @test "wait returns 2 when the job object does not exist" {
-  STUB_JOBS="" run migration_job_wait ns rel 0
+  STUB_JOBS="" run migration_job_lib::wait ns rel 0
   [ "$status" -eq 2 ]
   [[ "$output" == *"no migration job"* ]]
 }
 
 @test "wait passes the lookup failure on (3 no release, 4 tool failure)" {
-  STUB_NO_RELEASE=1 run migration_job_wait ns rel 0
+  STUB_NO_RELEASE=1 run migration_job_lib::wait ns rel 0
   [ "$status" -eq 3 ]
   [[ "$output" == *"no release"* ]]
-  STUB_KUBECTL_FAIL=1 run migration_job_wait ns rel 0
+  STUB_KUBECTL_FAIL=1 run migration_job_lib::wait ns rel 0
   [ "$status" -eq 4 ]
 }
 
 @test "the report prints the job status and a bounded tail of its logs" {
-  STUB_JOBS=$'rel-migrate-r1||4|True' run migration_job_report ns rel
+  STUB_JOBS=$'rel-migrate-r1||4|True' run migration_job_lib::report ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"rel-migrate-r1"* ]]
   [[ "$output" == *"log line from the migrate container"* ]]
@@ -170,14 +170,14 @@ STUB
 }
 
 @test "the report says so when there is no release, and still returns 0" {
-  STUB_NO_RELEASE=1 run migration_job_report ns rel
+  STUB_NO_RELEASE=1 run migration_job_lib::report ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"no release rel in ns"* ]]
 }
 
 @test "the purge deletes only Failed jobs of this release and logs their names" {
   STUB_LEFTOVER=$'rel|rel-migrate-r1|True\nrel|rel-migrate-r2|\nother|other-migrate-r1|True' \
-    run migration_job_purge_failed ns rel
+    run migration_job_lib::purge_failed ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"rel-migrate-r1"* ]]
   grep -q "get job -l app.kubernetes.io/component=migration,app.kubernetes.io/instance=rel" "$STUB_LOG"
@@ -187,14 +187,14 @@ STUB
 }
 
 @test "the purge deletes nothing when there is no failed job" {
-  STUB_LEFTOVER=$'rel|rel-migrate-r1|' run migration_job_purge_failed ns rel
+  STUB_LEFTOVER=$'rel|rel-migrate-r1|' run migration_job_lib::purge_failed ns rel
   [ "$status" -eq 0 ]
   run grep -c "delete job" "$STUB_LOG"
   [ "$output" = "0" ]
 }
 
 @test "the failure report shows the newest Job of the release even when the release is gone (failed first install)" {
-  STUB_NO_RELEASE=1 STUB_NEWEST=$'rel|rel-migrate-r1||4|True\nother|other-migrate-r9|1||' run migration_job_report_newest ns rel
+  STUB_NO_RELEASE=1 STUB_NEWEST=$'rel|rel-migrate-r1||4|True\nother|other-migrate-r9|1||' run migration_job_lib::report_newest ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"rel-migrate-r1"* ]]
   [[ "$output" == *"log line from the migrate container"* ]]
@@ -206,26 +206,26 @@ STUB
 }
 
 @test "the failure report shows the newest Failed Job, not the rolled-back revision's manifest Job (failed upgrade)" {
-  STUB_MANIFEST_JOB=rel-migrate-r2 STUB_NEWEST=$'rel|rel-migrate-r2|1||\nrel|rel-migrate-r3||4|True' run migration_job_report_newest ns rel
+  STUB_MANIFEST_JOB=rel-migrate-r2 STUB_NEWEST=$'rel|rel-migrate-r2|1||\nrel|rel-migrate-r3||4|True' run migration_job_lib::report_newest ns rel
   [[ "$output" == *"rel-migrate-r3"* ]]
   [[ "$output" != *"rel-migrate-r2|1"* ]]
   grep -q -- "logs -l job-name=rel-migrate-r3" "$STUB_LOG"
 }
 
 @test "the failure report says so when the release has no migration Job, and returns 0" {
-  STUB_NEWEST="" run migration_job_report_newest ns rel
+  STUB_NEWEST="" run migration_job_lib::report_newest ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"none found"* ]]
 }
 
 @test "the failure report survives a kubectl failure" {
-  STUB_KUBECTL_FAIL=1 run migration_job_report_newest ns rel
+  STUB_KUBECTL_FAIL=1 run migration_job_lib::report_newest ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"kubectl"* ]]
 }
 
 @test "the failure report includes the Job's conditions and the events of the Job and of its Pods, even when the Pods are gone" {
-  STUB_NEWEST=$'rel|rel-migrate-r1||1|True' run migration_job_report_newest ns rel
+  STUB_NEWEST=$'rel|rel-migrate-r1||1|True' run migration_job_lib::report_newest ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"Failed=True DeadlineExceeded"* ]]
   [[ "$output" == *"Created pod: rel-migrate-r1-abcde"* ]]
@@ -235,13 +235,13 @@ STUB
 }
 
 @test "the manifest Job's report includes its events too" {
-  STUB_JOBS=$'rel-migrate-r1||1|True' run migration_job_report ns rel
+  STUB_JOBS=$'rel-migrate-r1||1|True' run migration_job_lib::report ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"Failed to pull image: unexpected status 401"* ]]
 }
 
 @test "without the right to list events the report says so in one line, queries no events and still prints the conditions" {
-  STUB_CAN_I=no STUB_NEWEST=$'rel|rel-migrate-r1||1|True' run migration_job_report_newest ns rel
+  STUB_CAN_I=no STUB_NEWEST=$'rel|rel-migrate-r1||1|True' run migration_job_lib::report_newest ns rel
   [ "$status" -eq 0 ]
   [[ "$output" == *"Failed=True DeadlineExceeded"* ]]
   [ "$(grep -c "events: not readable by the deployer (its Role needs list on events: re-run scripts/k8s-bootstrap.sh)" <<<"$output")" -eq 1 ]

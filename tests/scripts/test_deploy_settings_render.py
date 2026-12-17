@@ -27,7 +27,14 @@ SETTINGS = {
 def _generate(tmp_path: Path, settings: dict[str, str]) -> Path | None:
     out = tmp_path / "deploy-settings.json"
     env = {"PATH": os.environ["PATH"], **settings}
-    cmd = ["bash", "-c", 'source "$1"; deploy_settings_values "$2"', "_", str(LIB), str(out)]
+    cmd = [
+        "bash",
+        "-c",
+        'source "$1"; deploy_settings_lib::render_values "$2"',
+        "_",
+        str(LIB),
+        str(out),
+    ]
     subprocess.run(cmd, env=env, check=True, capture_output=True)
     return out if out.exists() else None
 

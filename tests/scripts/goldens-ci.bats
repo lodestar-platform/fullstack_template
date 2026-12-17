@@ -26,12 +26,12 @@ golden() {
 # edge_case VALUE DOMAIN SUFFIX ROOT [preview] — one line: the EDGE_API_HOST value, the status, stdout, stderr.
 edge_case() {
   local value="$1" out err rc
-  out="$(EDGE_API_HOST="$value" bash -c 'source "$1"; shift; edge_api_host "$@"' _ "$ROOT/scripts/ci/edge-api-host-lib.sh" demo "${@:3:1}" "$2" "$4" "${5:-}" 2>"$BATS_TEST_TMPDIR/err")" && rc=0 || rc=$?
+  out="$(EDGE_API_HOST="$value" bash -c 'source "$1"; shift; edge_api_host_lib::compose_host "$@"' _ "$ROOT/scripts/ci/edge-api-host-lib.sh" demo "${@:3:1}" "$2" "$4" "${5:-}" 2>"$BATS_TEST_TMPDIR/err")" && rc=0 || rc=$?
   err="$(cat "$BATS_TEST_TMPDIR/err")"
   printf 'EDGE_API_HOST=%s rc=%s out=[%s] err=[%s]\n' "$value" "$rc" "$out" "$err"
 }
 
-@test "golden: edge-api-host-lib.sh edge_api_host, every form and every refusal" {
+@test "golden: edge-api-host-lib.sh edge_api_host_lib::compose_host, every form and every refusal" {
   output="$({
     edge_case "" example.org -dev demo-dev.example.org
     edge_case true example.org -dev demo-dev.example.org

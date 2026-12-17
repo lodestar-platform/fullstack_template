@@ -65,7 +65,7 @@ echo "release deployed"
 echo "== Check 2: Migration Job =="
 # One Job per release revision stays until its TTL; this deploy's is the one the release manifest names.
 mig_rc=0
-migs="$(migration_job_status "$NAMESPACE" "$RELEASE")" || mig_rc=$?
+migs="$(migration_job_lib::status "$NAMESPACE" "$RELEASE")" || mig_rc=$?
 (( mig_rc == 0 )) || fail "migration job lookup failed: $migs"
 migs="${migs#*|}"
 if [[ -z "$migs" ]]; then

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # edge-api-host-lib.sh — source me. The one place the optional `api` host (edge.hosts.api) is composed.
 #
-#   edge_api_host SERVICE SUFFIX DOMAIN ROOT_HOST [preview]
+#   edge_api_host_lib::compose_host SERVICE SUFFIX DOMAIN ROOT_HOST [preview]
 #
 # Reads EDGE_API_HOST and prints the host, or nothing when it is empty or unset. Exits 1 with an
 # `::error::` line on stderr (and prints nothing) otherwise; the line names the variable, never its value or a host. SUFFIX is the environment part of the name
@@ -10,7 +10,7 @@
 # domain), or one lower-case DNS label (`<label>.DOMAIN`, for a domain of one project).
 # deploy-env.sh calls this; drift-render.sh runs the deployed commit's deploy-env.sh, so both compose here.
 
-edge_api_host() {
+edge_api_host_lib::compose_host() {
   local service="$1" suffix="$2" domain="$3" root="$4" preview="${5:-}" value="${EDGE_API_HOST:-}" label host
   [[ -n "$value" ]] || return 0
   if [[ -z "$domain" ]]; then

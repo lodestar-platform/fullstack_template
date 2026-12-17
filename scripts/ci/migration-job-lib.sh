@@ -9,20 +9,20 @@
 # Convention: on success stdout holds the result; on failure stdout holds a one-line message and the
 # status is non-zero, so a caller under `set -e` writes `out="$(f ...)" || rc=$?` and is never aborted.
 # Status: 0 ok, 3 no such release, 4 helm or kubectl failed, 5 the manifest has no migration Job;
-# migration_job_wait adds 1 (Job Failed) and 2 (not finished, or no Job object).
+# migration_job_lib::wait adds 1 (Job Failed) and 2 (not finished, or no Job object).
 #
-#   migration_job_name   NAMESPACE RELEASE            the manifest's migration Job name
-#   migration_job_status NAMESPACE RELEASE            "name|succeeded|failed|FailedCondition" (empty: Job gone, e.g. TTL)
-#   migration_job_wait   NAMESPACE RELEASE SECONDS    waits for Complete or Failed
-#   migration_job_logs   NAMESPACE RELEASE [LINES]    bounded log tail of its Pods (default 50)
-#   migration_job_report NAMESPACE RELEASE            status line and logs of the manifest's Job; always returns 0
-#   migration_job_report_newest NAMESPACE RELEASE     the same for the NEWEST Job of the release (after a failed deploy was rolled back)
-#   migration_job_purge_failed NAMESPACE RELEASE      delete Failed migration Jobs of THIS release (first install)
-#   migration_job_events NAMESPACE JOB                the Job's conditions and the events of the Job and of each Pod
+#   migration_job_lib::name   NAMESPACE RELEASE            the manifest's migration Job name
+#   migration_job_lib::status NAMESPACE RELEASE            "name|succeeded|failed|FailedCondition" (empty: Job gone, e.g. TTL)
+#   migration_job_lib::wait   NAMESPACE RELEASE SECONDS    waits for Complete or Failed
+#   migration_job_lib::logs   NAMESPACE RELEASE [LINES]    bounded log tail of its Pods (default 50)
+#   migration_job_lib::report NAMESPACE RELEASE            status line and logs of the manifest's Job; always returns 0
+#   migration_job_lib::report_newest NAMESPACE RELEASE     the same for the NEWEST Job of the release (after a failed deploy was rolled back)
+#   migration_job_lib::purge_failed NAMESPACE RELEASE      delete Failed migration Jobs of THIS release (first install)
+#   migration_job_lib::events NAMESPACE JOB                the Job's conditions and the events of the Job and of each Pod
 #                                                     it created (events outlast the Pods); both reports print it
-# MIGRATION_POLL_SLEEP (3) is the seconds between polls in migration_job_wait.
+# MIGRATION_POLL_SLEEP (3) is the seconds between polls in migration_job_lib::wait.
 
-migration_job_name() {
+migration_job_lib::name() {
   local ns="$1" release="$2" out rc=0
   out="$(helm get manifest "$release" -n "$ns" 2>&1)" || rc=$?
   if (( rc != 0 )); then
@@ -45,9 +45,9 @@ migration_job_name() {
   echo "$name"
 }
 
-migration_job_status() {
+migration_job_lib::status() {
   local ns="$1" release="$2" name out rc=0
-  name="$(migration_job_name "$ns" "$release")" || { rc=$?; echo "$name"; return "$rc"; }
+  name="$(migration_job_lib::name "$ns" "$release")" || { rc=$?; echo "$name"; return "$rc"; }
   out="$(kubectl -n "$ns" get job "$name" -o jsonpath='{.metadata.name}{"|"}{.status.succeeded}{"|"}{.status.failed}{"|"}{.status.conditions[?(@.type=="Failed")].status}' 2>&1)" || rc=$?
   if (( rc != 0 )); then
     if grep -qi "notfound\|not found" <<<"$out"; then return 0; fi
@@ -56,11 +56,11 @@ migration_job_status() {
   echo "$out"
 }
 
-migration_job_wait() {
+migration_job_lib::wait() {
   local ns="$1" release="$2" seconds="$3" row name ok failed cond waited=0 rc
   while :; do
     rc=0
-    row="$(migration_job_status "$ns" "$release")" || rc=$?
+    row="$(migration_job_lib::status "$ns" "$release")" || rc=$?
     if (( rc != 0 )); then echo "$row"; return "$rc"; fi
     if [[ -n "$row" ]]; then
       IFS='|' read -r name ok failed cond <<<"$row"
@@ -77,28 +77,28 @@ migration_job_wait() {
   done
 }
 
-migration_job_logs() {
+migration_job_lib::logs() {
   local name
-  name="$(migration_job_name "$1" "$2")" || { echo "$name"; return 0; }
+  name="$(migration_job_lib::name "$1" "$2")" || { echo "$name"; return 0; }
   kubectl -n "$1" logs -l "job-name=$name" --tail "${3:-50}" --all-containers=true --ignore-errors=true 2>&1 || true
 }
 
-migration_job_report() {
+migration_job_lib::report() {
   local row rc=0 name
-  row="$(migration_job_status "$1" "$2")" || rc=$?
+  row="$(migration_job_lib::status "$1" "$2")" || rc=$?
   if (( rc != 0 )); then echo "migration job: $row"; return 0; fi
   if [[ -z "$row" ]]; then echo "migration job: none found for release $2 in $1 (removed after its TTL?)"; return 0; fi
   name="${row%%|*}"
   echo "migration job: $row  (name|succeeded|failed|FailedCondition)"
   kubectl -n "$1" get job "$name" -o wide 2>&1 || true
   echo "migration job logs (last 50 lines per Pod):"
-  migration_job_logs "$1" "$2" 50
-  migration_job_events "$1" "$name"
+  migration_job_lib::logs "$1" "$2" 50
+  migration_job_lib::events "$1" "$name"
 }
 
 # The Pods are found by the Job's "Created pod: <name>" events, so a Pod already removed (the Job's deadline
 # or backoff deletes them) still has its events (an image pull error, a failed probe) printed.
-migration_job_events() {
+migration_job_lib::events() {
   local ns="$1" job="$2" job_events pods pod
   echo "migration job $job conditions:"
   kubectl -n "$ns" get job "$job" -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>&1 || true
@@ -122,7 +122,7 @@ migration_job_events() {
 # is gone (failed first install) or back on the previous revision, and its manifest no longer names the
 # Job that failed. The failed Job is still there (helm.sh/resource-policy keep), so take the NEWEST
 # migration Job of this release by creationTimestamp. Always returns 0.
-migration_job_report_newest() {
+migration_job_lib::report_newest() {
   local ns="$1" release="$2" out rc=0 row name
   out="$(kubectl -n "$ns" get job -l "app.kubernetes.io/component=migration,app.kubernetes.io/instance=$release" \
     --sort-by=.metadata.creationTimestamp \
@@ -135,12 +135,12 @@ migration_job_report_newest() {
   kubectl -n "$ns" get job "$name" -o wide 2>&1 || true
   echo "migration job logs (last 50 lines per Pod):"
   kubectl -n "$ns" logs -l "job-name=$name" --tail 50 --all-containers=true --ignore-errors=true 2>&1 || true
-  migration_job_events "$ns" "$name"
+  migration_job_lib::events "$ns" "$name"
 }
 
 # A failed FIRST install is uninstalled, so the retry is revision 1 again and renders the same Job name;
 # Helm would adopt the kept, Failed Job and the retry would fail at once. Delete this release's Failed Jobs.
-migration_job_purge_failed() {
+migration_job_lib::purge_failed() {
   local ns="$1" release="$2" out rc=0 name cond
   out="$(kubectl -n "$ns" get job -l "app.kubernetes.io/component=migration,app.kubernetes.io/instance=$release" \
     -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.conditions[?(@.type=="Failed")].status}{"\n"}{end}' 2>&1)" || rc=$?
