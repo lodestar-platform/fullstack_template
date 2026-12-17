@@ -279,9 +279,11 @@ throws the pod away.
 ./scripts/db-backup.sh --env dev --dry-run
 ```
 
-Exit code: 0 after a successful backup (also with `--no-cleanup`); on a failure it is the failing
-command's code, with `db-backup failed during step '<step>' (exit N)` and the kept Job and fetch pod
-named; INT exits 130 and TERM 143, removing a half-copied dump and keeping the Job and pod.
+Exit code: 0 after a successful backup (also with `--no-cleanup`), which deletes the Job and the
+fetch pod. A failure keeps them for debugging, exits with the failing command's code and prints
+`db-backup failed during step '<step>' (exit N)` plus the `kubectl delete` that removes them.
+Ctrl-C (exit 130) and TERM (exit 143) run the normal clean-up (`--no-cleanup` keeps the objects)
+and remove a half-copied dump.
 
 ### `smoke-test.sh`
 Exercises the live HTTP surface like a real client and reports pass/fail per

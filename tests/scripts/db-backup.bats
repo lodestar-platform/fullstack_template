@@ -28,12 +28,13 @@ setup() {
   # unless STUB_NO_DUMP is set; "cp" writes it into the destination directory (the last argument).
   stub kubectl '
 if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
+if [[ -n "${STUB_TERM_ON:-}" && "$*" == *"$STUB_TERM_ON"* ]]; then kill -TERM "$PPID"; exit 0; fi
 case " $* " in
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
   *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; : > "${last}db-1.sql.gz"; }
-     # a TERM to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
-     [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -TERM "$PPID" ;;
+     # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
+     [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -"${STUB_TERM_ON_CP}" "$PPID" ;;
 esac'
 }
 
@@ -138,33 +139,64 @@ esac'
   [ "$status" -eq 0 ]
   [ -f "$DEST/db-1.sql.gz" ]
   [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
-  [[ "$output" != *"failed"* && "$output" != *"kept Job"* ]]
+  [[ "$output" != *"failed"* && "$output" != *"kept for"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
 @test "a successful run and a dry run print no failure or kept-for-debugging text" {
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"failed"* && "$output" != *"kept Job"* ]]
+  [[ "$output" != *"failed"* && "$output" != *"kept for"* ]]
   run bash "$SCRIPT" -n fx-db --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" != *"failed"* && "$output" != *"kept Job"* ]]
+  [[ "$output" != *"failed"* && "$output" != *"kept for"* ]]
 }
 
 @test "a failing step exits with its code, and the EXIT trap names the step and the code" {
   STUB_FAIL_ON="run backup-fetch" run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ db-backup failed during step 'fetch pod' (exit 1)"* ]]
-  [[ "$output" == *"⚠  kept Job/fetch pod for debugging: ${CJ}-ondemand-"* ]]
+  [[ "$output" == *"⚠  kept for debugging: job/${CJ}-ondemand-"*" pod/backup-fetch-"* ]]
+  [[ "$output" == *"remove with: kubectl -n fx-db delete job/${CJ}-ondemand-"*" pod/backup-fetch-"*" --ignore-not-found"* ]]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
-@test "a TERM during the copy exits 143, removes the partial dump and keeps the Job and the pod" {
-  STUB_TERM_ON_CP=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+@test "a TERM during the copy exits 143, removes the partial dump and runs the clean-up" {
+  STUB_TERM_ON_CP=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 143 ]
   [[ "$output" == *"❌ interrupted — aborting"* ]]
-  [[ "$output" != *"failed during step"* && "$output" != *"backup saved"* ]]
+  [[ "$output" != *"failed during step"* && "$output" != *"backup saved"* && "$output" != *"kept for"* ]]
   [ ! -e "$DEST/db-1.sql.gz" ]
+  [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+}
+
+@test "an INT during the copy exits 130, removes the partial dump and runs the clean-up" {
+  STUB_TERM_ON_CP=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 130 ]
+  [ ! -e "$DEST/db-1.sql.gz" ]
+  [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+}
+
+@test "a TERM with --no-cleanup exits 143 and deletes nothing" {
+  STUB_TERM_ON_CP=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST" --no-cleanup
+  [ "$status" -eq 143 ]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a TERM during the Job wait deletes only the Job (no fetch pod yet) and exits 143" {
+  STUB_TERM_ON="wait -n" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+  run ! grep -q "^kubectl delete pod" "$STUB_LOG"
+}
+
+@test "a TERM before the copy leaves an earlier dump of the same name alone" {
+  mkdir -p "$DEST"; echo old > "$DEST/db-1.sql.gz"
+  STUB_TERM_ON="exec" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
 }
 
 @test "a Job that does not complete exits 1, keeps the evidence and deletes nothing" {
@@ -173,7 +205,9 @@ esac'
   [[ "$output" == *"❌ backup job"*"did not complete — inspect with:"* ]]
   [[ "$output" == *"kubectl -n fx-db logs job/${CJ}-ondemand-"* ]]
   [[ "$output" == *"❌ backup job failed"* ]]
-  [[ "$output" == *"⚠  kept Job/fetch pod for debugging: ${CJ}-ondemand-"* ]]
+  [[ "$output" == *"⚠  kept for debugging: job/${CJ}-ondemand-"* ]]
+  [[ "$output" != *" pod/backup-fetch-"* ]]
+  [[ "$output" == *"remove with: kubectl -n fx-db delete job/${CJ}-ondemand-"*" --ignore-not-found"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
   [ ! -d "$DEST" ]
 }
@@ -182,7 +216,7 @@ esac'
   STUB_NO_DUMP=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ no backup file found in /backup (check the job ran)"* ]]
-  [[ "$output" == *"kept Job/fetch pod for debugging"* ]]
+  [[ "$output" == *"kept for debugging: job/"*" pod/backup-fetch-"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 

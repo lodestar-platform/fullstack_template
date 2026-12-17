@@ -10,6 +10,9 @@
 #     2. wait for that Job to finish (condition=complete)
 #     3. mount the backup PVC in a short-lived "fetch" pod and copy the dump out
 #     4. delete the fetch pod and the one-shot Job (unless --no-cleanup)
+#   Success: the objects are deleted. Ctrl-C / TERM: the same clean-up runs (it honours
+#   --no-cleanup), a half-copied dump is removed, exit 130 / 143. Failure: the objects are
+#   kept for debugging and the exact `kubectl delete` to remove them is printed.
 #
 # Why the fetch pod?
 #   The backup Job writes to a PVC, then exits — and `kubectl cp` cannot reach a
@@ -36,11 +39,12 @@ set -o errtrace
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-# A signal exits 128+N (INT 130, TERM 143) after removing a half-copied dump; the EXIT trap below does the rest.
+# A signal exits 128+N (INT 130, TERM 143) after the normal clean-up and removing a dump this run was copying.
 on_signal() {
   INTERRUPTED="true"
   echo; log_err "interrupted — aborting"
-  [ -z "${DEST_FILE}" ] || rm -f "${DEST_FILE}"
+  if [ "${COPY_STARTED}" = "true" ]; then rm -f "${DEST_FILE}"; fi
+  cleanup_backup || true
   exit "$1"
 }
 trap 'on_signal 130' INT
@@ -60,6 +64,9 @@ DRY_RUN="${DRY_RUN:-false}"
 JOB_NAME=""
 FETCH_POD=""
 DEST_FILE=""
+COPY_STARTED="false"
+JOB_MADE="false"
+POD_MADE="false"
 STEP="preflight"
 INTERRUPTED="false"
 
@@ -126,10 +133,10 @@ PY
 # ---- Cleanup of whatever we created (best-effort, on any exit) ----------------
 cleanup_backup() {
   [ "${CLEANUP}" = "true" ] || return 0
-  if [ -n "${FETCH_POD}" ]; then
+  if [ "${POD_MADE}" = "true" ]; then
     run kubectl delete pod -n "${NAMESPACE}" "${FETCH_POD}" >/dev/null 2>&1 || true
   fi
-  if [ -n "${JOB_NAME}" ]; then
+  if [ "${JOB_MADE}" = "true" ]; then
     run kubectl delete job -n "${NAMESPACE}" "${JOB_NAME}" >/dev/null 2>&1 || true
   fi
 }
@@ -145,7 +152,12 @@ on_exit() {
     cleanup_backup || true
   elif [ "${rc}" -ne 0 ]; then
     [ "${INTERRUPTED}" = "true" ] || log_err "db-backup failed during step '${STEP}' (exit ${rc})"
-    [ -z "${JOB_NAME}" ] || log_warn "kept Job/fetch pod for debugging: ${JOB_NAME}/${FETCH_POD:-?}"
+    if [ "${JOB_MADE}" = "true" ] && [ "${INTERRUPTED}" != "true" ]; then
+      local objs="job/${JOB_NAME}"
+      [ "${POD_MADE}" != "true" ] || objs="${objs} pod/${FETCH_POD}"
+      log_warn "kept for debugging: ${objs}"
+      log_meta "  remove with: kubectl -n ${NAMESPACE} delete ${objs} --ignore-not-found"
+    fi
   fi
   exit "${rc}"
 }
@@ -163,6 +175,7 @@ STEP="trigger"
 # ---- 1. trigger -------------------------------------------------------------
 lib_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
+JOB_MADE="true"
 run kubectl create job -n "${NAMESPACE}" "${JOB_NAME}" --from="cronjob/${CRONJOB}"
 
 # ---- 2. wait for completion -------------------------------------------------
@@ -187,6 +200,7 @@ fi
 STEP="fetch pod"
 mkdir -p "${DEST}"
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
+POD_MADE="true"
 log_step "starting fetch pod ${FETCH_POD} (image ${FETCH_IMAGE})"
 run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
     --restart=Never --overrides="{
@@ -211,6 +225,7 @@ dump="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- \
 log_info "fetching ${dump}"
 STEP="copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
+COPY_STARTED="true"
 run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
 if [ -f "${DEST_FILE}" ]; then
   log_ok "backup saved to ${DEST_FILE}"
