@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The frontend's hook files are named in kebab-case** (`NAMING.md` N2.4): `frontend/lib/hooks/useHealth.ts` is now `use-health.ts`, and `useItems.ts` is now `use-items.ts`; their tests moved with them. The hooks keep their names. A component of yours that imports `@/lib/hooks/useHealth` or `@/lib/hooks/useItems` needs the new path.
+
 ### Fixed
 
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
