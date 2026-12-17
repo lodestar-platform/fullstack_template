@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-iac.bats — unit tests for the IaC misconfiguration scan
+# scan-iac.bats — unit tests for the IaC misconfiguration scan
 # (infra/security/local/scan-iac.sh), the single source shared by the CI `checkov`
 # advisory leg and `devsec.sh iac`. A stub checkov goes on PATH (via the CHECKOV_BIN
 # seam). It parses its arguments the way the real tool does: each `-o` format takes

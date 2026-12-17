@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-ui.bats — unit tests for the local presentation layer (_ui.sh): every
+# ui.bats — unit tests for the local presentation layer (_ui.sh): every
 # status carries a glyph (so a verdict is legible with the colour stripped), the
 # command line is rendered distinctly, colour degrades to clean text, and the
 # layer is safe to source standalone (report.sh sources it without the runtime —

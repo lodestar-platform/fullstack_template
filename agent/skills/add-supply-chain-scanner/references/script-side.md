@@ -25,10 +25,10 @@ infra/security/
     README.md            # subcommand table + fail-policy chain + CI↔local map
     .env.local.example   # per-developer overrides (gitignored)
     tests/
-      devsec-osv.bats
-      devsec-malware-heuristic.bats
-      devsec-chain.bats, devsec-clean.bats, devsec-env.bats, devsec-resolve.bats,
-      devsec-registry.bats, devsec-scanenv.bats, devsec-tools.bats, devsec-vex-vuln.bats
+      scan-osv.bats
+      scan-malware-heuristic.bats
+      scan-chain.bats, clean.bats, ci-env.bats, build-coordinates.bats,
+      scan-env.bats, tools.bats, vex-vuln.bats
 ```
 
 New scanner logic goes in `local/`. The eight top-level scripts are the frozen
@@ -40,7 +40,7 @@ contract — do not complicate them to add a scanner.
   `bash infra/security/local/scan-osv.sh "$SEC_OUTPUT_DIR" "$PWD"`
 - **Local** (`devsec.sh` `cmd_osv`, with `OSV_SCAN_SH="${OSV_SCAN_SH:-$_SEC_DIR/local/scan-osv.sh}"`):
   `_invoke_ci bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"`
-- **bats** (`devsec-osv.bats`): `run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"`
+- **bats** (`scan-osv.bats`): `run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"`
   where `SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/scan-osv.sh"`.
 
 Same script, same two positional args, three call sites. Reproduce this triple
@@ -225,7 +225,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
 11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
 12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).
 
-## Anatomy of its bats test — `infra/security/local/tests/devsec-<name>.bats`
+## Anatomy of its bats test — `infra/security/local/tests/scan-<name>.bats`
 
 1. `#!/usr/bin/env bats` + docstring naming the single-source script + its callers.
 2. `setup()`: `SCRIPT=…`; `BASE_PATH="$PATH"`.

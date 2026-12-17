@@ -71,7 +71,7 @@ Answer these before writing code; they select the branches below:
    hard-die (`trap_err`) and never falsely report green.
 
 3. **TDD the script with bats** (`references/script-side.md`, § "anatomy of its
-   bats test"): create `infra/security/local/tests/devsec-<name>.bats`, stub the
+   bats test"): create `infra/security/local/tests/scan-<name>.bats`, stub the
    real tool on `PATH` (preserving `BASE_PATH` so `yq`/`python3`/`jq` still
    resolve), and cover clean / finding / install-fail(-or-no-toolchain) → SKIPPED.
    Watch the failing test first (RED), then implement (GREEN). Assert `.status`

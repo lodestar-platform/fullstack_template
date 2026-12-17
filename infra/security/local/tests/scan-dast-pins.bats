@@ -2,7 +2,7 @@
 # -----------------------------------------------------------------------------
 # scan-dast-pins.bats -- characterization tests (T1c, "tests" tag) that pin today's
 # known weaknesses in infra/security/local/scan-dast.sh (infra B9, B12), so the T2g
-# fix shows as a red test to update. devsec-dast.bats pins the verdicts and the
+# fix shows as a red test to update. scan-dast.bats pins the verdicts and the
 # teardown; this file adds only the output dir mode, the published port and the
 # EXIT trap. A stub docker answers the app start and the ZAP run; a stub curl is
 # the health probe. No docker, no network, no wait (the app is healthy at once).

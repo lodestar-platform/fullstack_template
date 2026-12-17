@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-tools.bats — unit tests for devsec.sh's tool provisioning:
+# tools.bats — unit tests for devsec.sh's tool provisioning:
 # the REQUIRED_TOOLS set, the pinned LOCAL_TOOL_VERSIONS map, and cmd_tools
 # (report present / install the missing through the pinned, SHA-256-verifying
 # tools-install.sh — never curl|bash — honouring DRY_RUN, and gating non-zero

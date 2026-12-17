@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-sbomqs.bats — unit tests for devsec.sh's report-only SBOM-analysis
+# sbomqs.bats — unit tests for devsec.sh's report-only SBOM-analysis
 # subcommands: cmd_sbomqs (sbomqs quality + NTIA compliance scoring) and
 # cmd_sbom_utility (CycloneDX sbom-utility schema validation).
 #
