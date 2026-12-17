@@ -5,6 +5,8 @@
 # No image is built and no cluster is contacted.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/rebuild-and-roll.sh"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -12,6 +14,7 @@ setup() {
     cat > "$BATS_TEST_TMPDIR/bin/$tool" <<'STUB'
 #!/usr/bin/env bash
 name="$(basename "$0")"
+if [[ "$name $1" == "kubectl exec" && -n "${STUB_EXEC_FAIL:-}" ]]; then exit 1; fi
 if [[ "$name $1 $2" == "kubectl get pod" ]]; then echo pod-x; exit 0; fi
 { echo "== $name"; printf '%s\n' "$@"; } >> "$STUB_LOG"
 STUB
@@ -51,4 +54,50 @@ STUB
   run bash "$SCRIPT" --dry-run --no-docker-env --only frontend
   [ "$status" -eq 0 ]
   [[ "$output" == *"--entrypoint /nodejs/bin/node your-service-name-frontend:dev -e "* ]]
+}
+
+# The rollout timeout and the health interval take DEPLOY_..._SECONDS names; the old ones
+# (ROLLOUT_TIMEOUT, HEALTH_INTERVAL) still work for one minor release, with one warning.
+@test "DEPLOY_ROLLOUT_TIMEOUT_SECONDS sets the rollout wait, with no warning" {
+  DEPLOY_ROLLOUT_TIMEOUT_SECONDS=33 run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only backend
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--timeout=33s"* ]]
+  [[ "$stderr" != *"is deprecated"* ]]
+}
+
+@test "the old ROLLOUT_TIMEOUT alone still works, with one warning to use DEPLOY_ROLLOUT_TIMEOUT_SECONDS" {
+  ROLLOUT_TIMEOUT=33 run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only backend
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--timeout=33s"* ]]
+  [ "$(grep -c '⚠ .*ROLLOUT_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_ROLLOUT_TIMEOUT_SECONDS' <<<"$stderr")" -eq 1 ]
+}
+
+@test "with both ROLLOUT_TIMEOUT and DEPLOY_ROLLOUT_TIMEOUT_SECONDS set, the new one wins and nothing warns" {
+  ROLLOUT_TIMEOUT=99 DEPLOY_ROLLOUT_TIMEOUT_SECONDS=33 run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only backend
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--timeout=33s"* ]]
+  [[ "$stderr" != *"is deprecated"* ]]
+}
+
+# _interval_run — a failing health probe with a recording sleep: two tries, so two waits of the interval.
+_interval_run() {
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s/sleep.argv"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/bin/sleep"
+  chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
+  STUB_EXEC_FAIL=1 HEALTH_RETRIES=2 run --separate-stderr bash "$SCRIPT" --no-docker-env --no-build --no-verify --no-roll --only backend
+  [ "$(sort -u "$BATS_TEST_TMPDIR/sleep.argv")" = "7" ]
+}
+
+@test "DEPLOY_HEALTH_INTERVAL_SECONDS is the wait between health tries, with no warning" {
+  DEPLOY_HEALTH_INTERVAL_SECONDS=7 _interval_run
+  [[ "$stderr" != *"is deprecated"* ]]
+}
+
+@test "the old HEALTH_INTERVAL alone still works, with one warning to use DEPLOY_HEALTH_INTERVAL_SECONDS" {
+  HEALTH_INTERVAL=7 _interval_run
+  [ "$(grep -c '⚠ .*HEALTH_INTERVAL is deprecated and goes at the next minor release: use DEPLOY_HEALTH_INTERVAL_SECONDS' <<<"$stderr")" -eq 1 ]
+}
+
+@test "with both HEALTH_INTERVAL and DEPLOY_HEALTH_INTERVAL_SECONDS set, the new one wins and nothing warns" {
+  HEALTH_INTERVAL=9 DEPLOY_HEALTH_INTERVAL_SECONDS=7 _interval_run
+  [[ "$stderr" != *"is deprecated"* ]]
 }
