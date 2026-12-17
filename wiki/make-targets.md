@@ -39,7 +39,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
-| `IDS`, `FILE`, `FUNC`, `SERVICE`, `REQUIREMENTS` | none, none, none, none, `requirements.txt` | `image-checks`, `test-file`, `test-file-function`, `compose-logs`, `lock-export` |
+| `IDS`, `FILE`, `FUNC`, `SERVICE`, `REQUIREMENTS` | none, none, none, none, `requirements.txt` | `image-checks`, `unit-test-file` and `unit-test-report`, `unit-test-file`, `compose-logs`, `lock-export` |
 
 The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still work until the next minor release: the new name wins when both are set, and an old name alone prints a warning.
 
@@ -47,8 +47,8 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 
 | Command | What it does | Details |
 |---|---|---|
-| `make install` | install the locked runtime dependencies | [Getting started](./getting-started.md#2-install-dependencies) |
-| `make develop` | install the locked set with the dev group | [Getting started](./getting-started.md#2-install-dependencies) |
+| `make python-install` | install the locked runtime dependencies | [Getting started](./getting-started.md#2-install-dependencies) |
+| `make python-install-dev` | install the locked set with the dev group | [Getting started](./getting-started.md#2-install-dependencies) |
 | `make ruff-format`, `make ruff-format-check` | format the code, or check the format (read-only) | [Code quality](./code-quality.md) |
 | `make ruff-lint`, `make ruff-lint-fix`, `make ruff-imports-fix` | lint, lint and fix, fix imports | [Code quality](./code-quality.md) |
 | `make mypy-check` | the MyPy type check | [Code quality](./code-quality.md) |
@@ -56,8 +56,8 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make env-docs`, `make env-docs-check` | regenerate the settings block of the environment-variable page; fail if it is stale | [Environment variables](./environment-variables.md) |
 | `make fmt` | format, lint fixes and env-docs (rewrites files) | [Developer guide](./developer-guide.md#code-quality) |
 | `make check` | tool drift check, format-check, lint, mypy and env-docs-check, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |
-| `make precommit` | every git hook on all files, with the pinned prek | [Code quality](./code-quality.md) |
-| `make shellcheck` | ShellCheck on every tracked `*.sh` and `*.bats` | [Code quality](./code-quality.md) |
+| `make hooks-run` | every git hook on all files, with the pinned prek | [Code quality](./code-quality.md) |
+| `make shell-lint` | ShellCheck on every tracked `*.sh` and `*.bats` | [Code quality](./code-quality.md) |
 | `make renovate-validate` | Renovate's own validator on `renovate.json5`, in the pinned container | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make renovate-dry-run` | what Renovate would propose, read-only and lookup-only (`INCLUDE='glob …'`, `STRICT=1`) | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make docs-links` | every file link and anchor in the Markdown, offline | [Developer guide](./developer-guide.md#code-quality) |
@@ -66,7 +66,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make frontend-deployment-id` | build the frontend image and check the page carries the deployment id | [Frontend deployment](./frontend-deployment.md) |
 | `make python-build` | build the Python package for distribution | [Developer guide](./developer-guide.md#build) |
 | `make lock-outdated`, `make python-toml-check` | list outdated packages; check `pyproject.toml` parses | [Developer guide](./developer-guide.md#maintenance) |
-| `make clean-build`, `clean-logs`, `clean-cache`, `clean-coverage`, `clean-pyc`, `clean-all` | remove build artifacts, logs, caches, coverage data, `.pyc` files, or all of them | [Developer guide](./developer-guide.md#clean) |
+| `make clean` | remove build artifacts, logs, caches, coverage data and `.pyc` files | [Developer guide](./developer-guide.md#clean) |
 
 ## Lock and pins
 
@@ -86,9 +86,9 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 |---|---|---|
 | `make test` | unit, integration and e2e (hermetic; no live) | [Testing](./testing.md) |
 | `make unit-test`, `integration-test`, `e2e-test`, `contract-test`, `live-test` | one layer each (`live-test` needs a running stack) | [Testing](./testing.md) |
-| `make test-file FILE=<path>`, `make test-file-function FILE=<path> FUNC=<name>` | one file, or one function | [Testing](./testing.md) |
-| `make test-fast` | only the last failed tests | [Testing](./testing.md) |
-| `make test-coverage`, `test-coverage-xml`, `test-cov-html`, `test-coverage-rep`, `test-coverage-file FILE=<path>` | coverage: terminal summary, XML, HTML, line by line, one file | [Testing](./testing.md) |
+| `make unit-test-file FILE=<path>`, `make unit-test-file FILE=<path> FUNC=<name>` | one file, or one function | [Testing](./testing.md) |
+| `make unit-test-failed` | only the last failed tests | [Testing](./testing.md) |
+| `make unit-test`, `unit-test-html`, `unit-test-report`, `unit-test-report FILE=<path>` | coverage: terminal summary and XML, HTML, line by line, one file | [Testing](./testing.md) |
 
 ## Docker Compose
 
@@ -213,8 +213,8 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `drift-render.sh` | CI (`drift.yml`); a person to see what the live-drift check compares against | `DRIFT_ENV=<env> DEPLOYED_DIR=<checkout of the deployed commit> DEPLOYED_REF=<main or v tag> DEPLOYED_SHA=<sha> DIGESTS='<json>' SERVICE_NAME=<name> PYTHON=<python with PyYAML> OUT=<render file> scripts/ci/drift-render.sh`; reads no cluster ([CI/CD, Live drift](./ci-cd.md#live-drift)) |
 | `adopted-copy.sh` | CI (`adopted` job); a person to prove adoption locally | `scripts/ci/adopted-copy.sh <empty-directory>` (needs the pinned ruff and helm; [CI/CD](./ci-cd.md#the-adopted-copy)) |
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
-| `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make precommit`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
-| `shell-lint.sh` | CI and the git hooks; `make shellcheck` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
+| `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
+| `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; it fetches the pinned composite actions) |
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
 | `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` |
@@ -253,3 +253,15 @@ These names changed to follow [`NAMING.md`](../NAMING.md). Each old name still w
 | `make check-toml` | `make python-toml-check` | the next minor release |
 | `make build` | `make python-build` | the next minor release |
 | `make all` | `make help` | the next minor release |
+| `make install` | `make python-install` | the next minor release |
+| `make develop` | `make python-install-dev` | the next minor release |
+| `make precommit` | `make hooks-run` | the next minor release |
+| `make shellcheck` | `make shell-lint` | the next minor release |
+| `make clean-all`, `clean-build`, `clean-logs`, `clean-cache`, `clean-coverage`, `clean-pyc` | `make clean` | the next minor release |
+| `make test-coverage`, `make test-coverage-xml` | `make unit-test` | the next minor release |
+| `make test-cov-html` | `make unit-test-html` | the next minor release |
+| `make test-coverage-rep`, `make test-coverage-file` | `make unit-test-report` | the next minor release |
+| `make test-fast` | `make unit-test-failed` | the next minor release |
+| `make test-file`, `make test-file-function` | `make unit-test-file` | the next minor release |
+
+The old `clean-build`, `clean-logs`, `clean-cache`, `clean-coverage` and `clean-pyc` still remove only their own part and print the same `⚠`; `make clean` removes all five. `make test-coverage-file FILE=<path>` and `make test-file-function FILE=<path> FUNC=<name>` pass `FILE` and `FUNC` on to `unit-test-report` and `unit-test-file`.

@@ -63,8 +63,8 @@ executable, so nothing is extracted until uv has installed the pinned Python. It
   checked for links out of it and setuid files. [`tools/pins.tsv`](../tools/pins.tsv) keeps what mise does not
   install: mise itself (the bootstrap, checksum-verified), Python and the four uv tools (hash-pinned requirements), and
   two data rows. [ADR-0043](./adr/0043-mise-for-the-developer-toolchain.md) says why.
-- **What writes to your home directory.** `make tools` writes nothing outside the repository. `make develop` (and
-  `make install`) writes uv's download cache, `~/.cache/uv`; a bare `pnpm` writes its state, `~/.local/state/pnpm`; and
+- **What writes to your home directory.** `make tools` writes nothing outside the repository. `make python-install-dev` (and
+  `make python-install`) writes uv's download cache, `~/.cache/uv`; a bare `pnpm` writes its state, `~/.local/state/pnpm`; and
   `make test`, whose chart tests run helm, writes Helm's compiled-plugin cache, `~/.cache/helm`. Each is its own tool's
   cache or state, not configuration: uv checks every package against the hashes in `uv.lock` and pnpm against
   `pnpm-lock.yaml`, nothing is read back as a setting, and deleting them only costs a download or a rebuild.
@@ -127,7 +127,7 @@ cd <YOUR_REPO_DIR>
 cp .env.example .env
 ```
 
-Install the git hook once (`make precommit` runs every hook on all files):
+Install the git hook once (`make hooks-run` runs every hook on all files):
 
 ```bash
 scripts/tools.sh install prek
@@ -220,11 +220,11 @@ export PATH="$PWD/.tools/bin:$PATH"
 Pick one (`uv sync` is exact, so the second would remove what the first installed):
 
 ```bash
-make develop            # development: uv sync --locked, the locked set plus the dev group
+make python-install-dev            # development: uv sync --locked, the locked set plus the dev group
 source .venv/bin/activate
 ```
 
-For a runtime-only environment (no pytest, ruff or mypy), run `make install` instead
+For a runtime-only environment (no pytest, ruff or mypy), run `make python-install` instead
 (`uv sync --locked --no-dev`).
 
 Without uv, `pip install -e . --group dev` (pip 25.1 or newer) installs the same dependencies from
@@ -239,7 +239,7 @@ the `pyproject.toml` change:
 |---|---|
 | Re-resolve after editing `pyproject.toml` | `make lock-refresh` (`uv lock`) |
 | Fail if the lock is stale | `make lock-check` (`uv lock --check`; CI and the git hook run it) |
-| Install exactly the lock | `make develop` (`uv sync --locked`) |
+| Install exactly the lock | `make python-install-dev` (`uv sync --locked`) |
 | Upgrade one package | `uv lock --upgrade-package <name>` |
 | Upgrade the dev tools | `make tools-upgrade` |
 | See what is outdated | `make tools-outdated` or `uv tree --outdated --depth 1` |

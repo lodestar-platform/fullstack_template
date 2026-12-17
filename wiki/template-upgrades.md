@@ -61,7 +61,7 @@ upgrade below then re-applies a few changes you already have, which merge cleanl
    cherry-pick those.
 4. **Re-apply the adoption** to what came in: see [Conflicts](#conflicts-with-the-renamed-placeholders) below.
 5. **Record the new version:** write `v<new>` to `.template-version` in the same pull request.
-6. **Run the gates:** `make check`, `make test` and `make precommit` locally, then the pull request's CI
+6. **Run the gates:** `make check`, `make test` and `make hooks-run` locally, then the pull request's CI
    (`CI OK`). Do the Upgrading steps you noted, in the order the list gives.
 
 ---

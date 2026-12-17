@@ -38,8 +38,8 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 | Command | Description |
 |---------|-------------|
-| `make install` | Install the locked runtime dependencies (`uv sync --locked --no-dev`) |
-| `make develop` | Install the locked set with the dev group (`uv sync --locked`) |
+| `make python-install` | Install the locked runtime dependencies (`uv sync --locked --no-dev`) |
+| `make python-install-dev` | Install the locked set with the dev group (`uv sync --locked`) |
 | `make lock-refresh` / `make lock-check` | Re-resolve `uv.lock` / fail when it is stale (see [Getting started](./getting-started.md#lock-file-and-the-7-day-rule)) |
 
 ### Code Quality
@@ -63,19 +63,18 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 | `make integration-test` | Run integration tests (`-m integration`) |
 | `make e2e-test` | Run E2E tests (`-m e2e`) |
 | `make live-test` | Run live tests against running stack (`-m live`) |
-| `make test-file FILE=path/to/test.py` | Run a single test file |
-| `make test-file-function FILE=path/to/test.py FUNC=test_name` | Run a specific test function |
-| `make test-fast` | Re-run only last failed tests |
+| `make unit-test-file FILE=path/to/test.py` | Run a single test file |
+| `make unit-test-file FILE=path/to/test.py FUNC=test_name` | Run a specific test function |
+| `make unit-test-failed` | Re-run only last failed tests |
 
 ### Coverage
 
 | Command | Description |
 |---------|-------------|
-| `make test-coverage` | Run tests with terminal coverage summary (≥85% required) |
-| `make test-coverage-xml` | Generate XML coverage report (for CI) |
-| `make test-cov-html` | Generate HTML coverage report and open in browser |
-| `make test-coverage-rep` | Show full line-by-line coverage report |
-| `make test-coverage-file FILE=path/to/file.py` | Show coverage for a specific file |
+| `make unit-test` | Run the unit tests with the terminal coverage summary (≥85% required) and the XML report (for CI) |
+| `make unit-test-html` | Generate HTML coverage report and open in browser |
+| `make unit-test-report` | Show full line-by-line coverage report |
+| `make unit-test-report FILE=path/to/file.py` | Show coverage for a specific file |
 
 ### Maintenance
 
@@ -92,12 +91,7 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 | Command | Description |
 |---------|-------------|
-| `make clean-build` | Remove build artifacts (dist/, build/, *.egg-info) |
-| `make clean-logs` | Remove DEV log files |
-| `make clean-cache` | Remove pytest, mypy, ruff caches |
-| `make clean-coverage` | Remove coverage data |
-| `make clean-pyc` | Remove .pyc and __pycache__ files |
-| `make clean-all` | Remove all artifacts (build, logs, cache, coverage, pyc) |
+| `make clean` | Remove all artifacts (build, logs, cache, coverage, pyc) |
 
 ### Build
 

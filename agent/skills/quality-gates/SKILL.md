@@ -100,7 +100,7 @@ Notes:
 - **ruff check**: no lint violations.
 - **mypy**: no type errors (strict mode).
 - **pytest**: exit 0; CI adds `--maxfail=1`. Coverage is measured (`--cov-fail-under=85` via
-  `make test-coverage`) but is not a hard gate in the default pipeline.
+  `make unit-test`) but is not a hard gate in the default pipeline.
 - **prettier / eslint / tsc**: exit 0, no complaints.
 - **vitest**: all tests pass.
 

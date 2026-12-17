@@ -28,7 +28,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 
 | Cause | Solution |
 |-------|----------|
-| Missing dependencies | `make develop` (uv sync --locked) |
+| Missing dependencies | `make python-install-dev` (uv sync --locked) |
 | Database not available | Check `DATABASE_URL` (or `DB_HOST`); SQLite fallback works without PostgreSQL |
 | Port already in use | Change `BACKEND_PORT` in `.env` |
 | Migration failure | Run `python -m your_service_name.backend.db.run_migrations` (or `alembic upgrade head`) manually |
@@ -47,7 +47,7 @@ docker compose logs -f backend
 **Symptom**: `error: Cannot find implementation or library stub for module named 'xxx'`
 
 **Solution**: `[tool.mypy]` in [`pyproject.toml`](../pyproject.toml) already sets `ignore_missing_imports`; the
-error then means the package is not installed in the venv (`make develop`).
+error then means the package is not installed in the venv (`make python-install-dev`).
 
 ### Ruff Lint Errors in Tests
 
@@ -544,9 +544,9 @@ kubectl -n your-service-name-<env> top pods
 
 ```bash
 # Backend
-make clean-all
+make clean
 make tools      # installs what is missing; .venv is built on the pinned Python
-make develop
+make python-install-dev
 alembic upgrade head
 
 # Frontend

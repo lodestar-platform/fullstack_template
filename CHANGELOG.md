@@ -23,6 +23,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
   - Tools and lock: `dev-tools-list`, `dev-tools-outdated`, `dev-tools-upgrade` are `tools-list`, `tools-outdated`, `tools-upgrade`; `lock` is `lock-refresh`, `check-updates` is `lock-outdated`, `export-requirements` is `lock-export`, `check-requirements-sync` is `lock-check`.
   - Cluster and build: `deploy`, `certs`, `secrets`, `rebuild-and-roll` are `k8s-deploy`, `k8s-certs`, `k8s-secrets`, `k8s-rebuild-and-roll`; `build` is `python-build`; `all` is `help`.
   - `version-check-` (the usage line) is `version-check`, with no old name kept.
+- **More make targets take their `NAMING.md` names** (class B). The old names print one ⚠ naming the new target, then run it, and go at the next minor release. `NAMING.md` gains the area words `hooks` (the git hooks) and `shell` (the shell scripts' linters), the whole-system verb `clean`, and the `<suite>-test-<variant>` form.
+  - Setup and checks: `install` is `python-install`, `develop` is `python-install-dev`, `precommit` is `hooks-run`, `shellcheck` is `shell-lint`.
+  - Clean: `clean-all` is `clean`, which removes everything the five parts removed. `clean-build`, `clean-logs`, `clean-cache`, `clean-coverage` and `clean-pyc` print the ⚠ and still remove only their own part.
+  - Tests: `test-coverage` and `test-coverage-xml` are `unit-test` (it already prints the coverage summary and writes the XML), `test-cov-html` is `unit-test-html`, `test-coverage-rep` and `test-coverage-file FILE=<path>` are `unit-test-report` (`FILE` is optional), `test-fast` is `unit-test-failed`, `test-file` and `test-file-function` are `unit-test-file` (`FUNC=<name>` is optional).
 
 ### Changed
 

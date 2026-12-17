@@ -387,10 +387,10 @@ make test
 make unit-test
 
 # Backend — specific test file
-make test-file FILE=tests/backend/schemas/test_item.py
+make unit-test-file FILE=tests/backend/schemas/test_item.py
 
 # Backend — specific test function
-make test-file-function FILE=tests/backend/schemas/test_item.py FUNC=test_item_create_valid
+make unit-test-file FILE=tests/backend/schemas/test_item.py FUNC=test_item_create_valid
 
 # Backend — integration tests
 make integration-test
@@ -402,10 +402,10 @@ make e2e-test
 make live-test
 
 # Backend — coverage (terminal)
-make test-coverage
+make unit-test
 
 # Backend — coverage (HTML)
-make test-cov-html
+make unit-test-html
 
 # Frontend — all tests
 cd frontend && pnpm test
