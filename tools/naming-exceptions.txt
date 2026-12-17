@@ -15,6 +15,7 @@ N2.9 infra/security/_helpers.sh  # frozen: AGENTS.md rule 6
 N5.3 infra/security/_helpers.sh:*  # frozen: AGENTS.md rule 6
 N3.6 infra/security/sbom-generate.sh:SBOM_ENABLE_*  # frozen: AGENTS.md rule 6
 N5.2 infra/security/scan-vulnerabilities.sh:GROUPING  # frozen: AGENTS.md rule 6
+N2.5 wiki/ROADMAP-supply-chain.md  # frozen: scan-vulnerabilities.sh and verify-image-digest.sh name this path (AGENTS.md rule 6)
 
 # Names the platform or a tool defines.
 N2.3 .github/ISSUE_TEMPLATE  # upstream name: GitHub's issue-form folder
