@@ -319,11 +319,11 @@ jobs:
   # (scripts/ci/adopted-copy.sh) passes its own suites, so an adopter's first CI run is green. In an adopted
   # repository the first step finds no template and the job succeeds at once with a notice, one short step; keep
   # it there, since the copy's own supply-chain tests read this job. Every event runs the end-to-end adoption
-  # checks and, in the copy, the backend lint and suite (make test), the tree-wide guards (pytest -m tree_wide), the
-  # shell lint, the CI hardening lint, the chart's unit tests and lint, and the frontend's lint, types and unit tests. Main, tags and manual runs add,
-  # in the copy, the bats suites, the offline doc-link check and the docs site's resolver tests and strict build,
-  # which need more tools, a second install and the Playwright browser. No cache: every tool and package installs
-  # fresh from its pin and lock file, as in a new repository.
+  # checks and, in the copy, the backend lint and suite (make test), the tree-wide guards (pytest -m tree_wide),
+  # the shell lint, the CI hardening lint, the chart's unit tests and lint, and the frontend's lint, types and
+  # unit tests. Main, tags and manual runs add, in the copy, the bats suites, the offline doc-link check and the
+  # docs site's resolver tests and strict build, which need more tools, a second install and the Playwright
+  # browser. No cache: every tool and package installs fresh from its pin and lock file, as in a new repository.
   adopted:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: Adopted copy

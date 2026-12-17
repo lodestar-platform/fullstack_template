@@ -403,8 +403,8 @@ every optional value set ([Adaptation](./adaptation.md#what-the-adapters-stamp-a
 adoption test (`tests/scripts/adopt-e2e.bats`) then checks that copy, and in the copy the job installs the backend
 from its lock (`uv sync --locked`, so a lock the rename left stale fails) and runs the copy's own suites, the
 tree-wide guards (`pytest -m tree_wide`, the names check among them) included. Which suites run on a pull request, and
-which only on a push to `main`, a `v*` tag or a manual run, is stated once, in the comment above the [`adopted`
-job](../.github/workflows/ci.yml). The job has `contents: read`, reads no secret and uses no cache: every tool and
+which only on a push to `main`, a `v*` tag or a manual run, is stated once, in the comment above the
+[`adopted` job](../.github/workflows/ci.yml). The job has `contents: read`, reads no secret and uses no cache: every tool and
 package installs from its pin and lock, as in a new repository. Its budget (`timeout-minutes` on the job) is sized
 from a replay of its steps on a fresh clone, with headroom for a slower hosted runner.
 
