@@ -30,8 +30,10 @@ WARN="⚠ run_backend.sh is deprecated and goes at the next minor release: use r
   stubbed run_backend.sh run-backend.sh
   PASS=yes run --separate-stderr bash -c 'echo in | bash s/run_backend.sh a "b c"'
   [ "$status" -eq 7 ]
-  [ "${lines[0]}" = "arg:a" ] && [ "${lines[1]}" = "arg:b c" ]
-  [ "${lines[2]}" = "in" ] && [ "${lines[3]}" = "env:yes" ]
+  [ "${lines[0]}" = "arg:a" ]
+  [ "${lines[1]}" = "arg:b c" ]
+  [ "${lines[2]}" = "in" ]
+  [ "${lines[3]}" = "env:yes" ]
   [ "$stderr" = "$WARN" ]
 }
 
@@ -46,7 +48,9 @@ WARN="⚠ run_backend.sh is deprecated and goes at the next minor release: use r
 @test "run_backend.sh works from a path with a space" {
   stubbed run_backend.sh run-backend.sh "$BATS_TEST_TMPDIR/a b"
   run --separate-stderr bash "$BATS_TEST_TMPDIR/a b/run_backend.sh" x </dev/null
-  [ "$status" -eq 7 ] && [ "${lines[0]}" = "arg:x" ] && [ "$stderr" = "$WARN" ]
+  [ "$status" -eq 7 ]
+  [ "${lines[0]}" = "arg:x" ]
+  [ "$stderr" = "$WARN" ]
 }
 
 @test "run_backend.sh through a symlink from another directory, run from a third, under bash and sh" {
@@ -59,7 +63,9 @@ WARN="⚠ run_backend.sh is deprecated and goes at the next minor release: use r
   for l in abs rel chain; do
     for sh in bash sh; do
       run --separate-stderr "$sh" "$BATS_TEST_TMPDIR/link/$l" x </dev/null
-      [ "$status" -eq 7 ] && [ "${lines[0]}" = "arg:x" ] && [ "$stderr" = "$WARN" ]
+      [ "$status" -eq 7 ]
+      [ "${lines[0]}" = "arg:x" ]
+      [ "$stderr" = "$WARN" ]
     done
   done
 }
