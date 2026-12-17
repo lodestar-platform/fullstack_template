@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The frontend's hook files are named in kebab-case** (`NAMING.md` N2.4): `frontend/lib/hooks/useHealth.ts` is now `use-health.ts`, and `useItems.ts` is now `use-items.ts`; their tests moved with them. The hooks keep their names. A component of yours that imports `@/lib/hooks/useHealth` or `@/lib/hooks/useItems` needs the new path.
+
 ### Fixed
 
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.

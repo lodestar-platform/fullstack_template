@@ -13,7 +13,7 @@ import { ClipboardList, BookOpen, HeartPulse, Code2, Zap, Database } from 'lucid
 import Link from 'next/link';
 import React, { type JSX } from 'react';
 
-import { useHealth } from '@/lib/hooks/useHealth';
+import { useHealth } from '@/lib/hooks/use-health';
 import { API_PATH, DOCS_PATH } from '@/static-paths';
 
 /**
