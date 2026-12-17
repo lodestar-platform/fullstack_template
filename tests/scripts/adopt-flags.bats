@@ -130,6 +130,31 @@ write_conf() { # NAME
   [ ! -e "$BATS_TEST_TMPDIR/ran2" ]
 }
 
+@test "in single quotes too, \$, a backtick or a backslash is refused (later steps use the value as a regex replacement)" {
+  for v in 'a$b' 'a\1' 'a`b`'; do
+    printf 'SERVICE_NAME="demo"\nDOMAIN=%s\nREGISTRY="registry.example.test"\n' "'$v'" > "$ADOPT_CONF"
+    run bash "$REPO/infra/adapt/adopt.sh"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$ADOPT_CONF:2: DOMAIN:"* ]]
+    [ "$(cat "$R/notes.md")" = "service $OLD here" ]
+    [ ! -e "$R/.adapt-backup" ]
+  done
+}
+
+@test "a comment after a quoted value needs a space before the #, as in a shell" {
+  printf 'SERVICE_NAME="demo"\nDOMAIN="example.test"#c\nREGISTRY="registry.example.test"\n' > "$ADOPT_CONF"
+  run bash "$REPO/infra/adapt/adopt.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$ADOPT_CONF:2: DOMAIN:"* ]]
+  [ ! -e "$R/.adapt-backup" ]
+}
+
+@test "the five keys come from the config only, not from the caller's environment" {
+  REPOSITORY="SENTINEL-org/SENTINEL-repo" CODEOWNER="@SENTINEL" run bash "$REPO/infra/adapt/adopt.sh" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
 @test "an unknown key is refused, naming it and the known keys" {
   printf 'DOMIAN="example.test"\n' >> "$ADOPT_CONF"
   run bash "$REPO/infra/adapt/adopt.sh"

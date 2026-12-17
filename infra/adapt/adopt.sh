@@ -68,13 +68,17 @@ if [ ! -f "$CONF" ]; then
 fi
 # The config is read as data, never run (sourcing it would run any command planted in it, even under
 # --dry-run): comments, blank lines and KEY=value lines for the keys below. A value is "text",
-# 'text' or a bare word, optionally followed by a comment; $, ` and \ are refused, since a shell
-# would expand them. Anything else stops the run, naming the line.
+# 'text' or a bare word, optionally followed by a space and a comment. $, ` and \ are refused in
+# every form: a shell would expand them, and the stamping step uses the values as regex replacements.
+# Anything else stops the run, naming the line. The keys come from this file only, never from the
+# caller's environment.
 ADOPT_KEYS=(SERVICE_NAME DOMAIN REGISTRY REPOSITORY CODEOWNER)
+unset "${ADOPT_KEYS[@]}"
 sq="'"
+bs=$'\\'
 re_assign='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
-re_double='^"([^"$`\\]*)"[[:space:]]*(#.*)?$'
-re_single="^${sq}([^${sq}]*)${sq}[[:space:]]*(#.*)?\$"
+re_double='^"([^"$`\\]*)"([[:space:]]+#.*)?[[:space:]]*$'
+re_single="^${sq}([^${sq}\$\`${bs}]*)${sq}([[:space:]]+#.*)?[[:space:]]*\$"
 re_bare='^([A-Za-z0-9@%+=:,./_-]*)([[:space:]]+#.*)?[[:space:]]*$'
 line_no=0
 while IFS= read -r line || [ -n "$line" ]; do
