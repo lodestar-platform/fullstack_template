@@ -160,7 +160,7 @@ Area words: chart, compose, crd, db, docs, env, frontend, image, k8s, kind, lock
 
 ## The placeholder, in two forms
 
-The service name is a placeholder that `infra/adapt/replace_service_name.sh` replaces, in two forms,
+The service name is a placeholder that `infra/adapt/replace-service-name.sh` replaces, in two forms,
 because a Python identifier cannot hold a hyphen and a Kubernetes name cannot hold an underscore:
 
 | Form | Belongs in | Examples |

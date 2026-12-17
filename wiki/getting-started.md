@@ -145,10 +145,10 @@ the adapter replaces.
 
 ```bash
 # Dry-run first (shows what would change without modifying files)
-infra/adapt/replace_service_name.sh -n awesome_solution --dry-run
+infra/adapt/replace-service-name.sh -n awesome_solution --dry-run
 
 # Apply the rename
-infra/adapt/replace_service_name.sh -n awesome_solution
+infra/adapt/replace-service-name.sh -n awesome_solution
 ```
 
 The README badges (CI, OpenSSF Scorecard, licence, SLSA) and the private-reporting links in `SECURITY.md` and the issue forms use a placeholder repository, and `.github/CODEOWNERS` a placeholder owner. The images' OCI `source` label carries the repository too, for local and kind builds (CI passes the real URL). Set `REPOSITORY=owner/name`, and `CODEOWNER` (a user `@name` or a team `@org/team`) for `CODEOWNERS`, in `infra/adapt/adopt.conf` and run `infra/adapt/adopt.sh` to stamp all of them; see [Adaptation](adaptation.md#config-driven-adoption-kubernetes-deployments).
@@ -348,7 +348,7 @@ Run each service in its own terminal. Two terminals minimum (backend + frontend)
 ### Terminal 1 — Backend
 
 ```bash
-./run_backend.sh   # runs the migrations, then serves with auto-reload
+./run-backend.sh   # runs the migrations, then serves with auto-reload
 # Backend API at http://127.0.0.1:8000
 # API docs at http://127.0.0.1:8000/api/docs
 ```

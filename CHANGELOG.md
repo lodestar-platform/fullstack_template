@@ -32,6 +32,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
   - Tools and lock: `dev-tools-list`, `dev-tools-outdated`, `dev-tools-upgrade` are `tools-list`, `tools-outdated`, `tools-upgrade`; `lock` is `lock-refresh`, `check-updates` is `lock-outdated`, `export-requirements` is `lock-export`, `check-requirements-sync` is `lock-check`.
   - Cluster and build: `deploy`, `certs`, `secrets`, `rebuild-and-roll` are `k8s-deploy`, `k8s-certs`, `k8s-secrets`, `k8s-rebuild-and-roll`; `build` is `python-build`; `all` is `help`.
   - `version-check-` (the usage line) is `version-check`, with no old name kept.
+- **The two snake_case scripts take kebab-case names** (`NAMING.md`, class B): `run_backend.sh` is `run-backend.sh` and `infra/adapt/replace_service_name.sh` is `infra/adapt/replace-service-name.sh`. The old paths are wrappers that print a ⚠ and run the new script with the same arguments; they go at the next minor release. Change your calls (`./run-backend.sh`, `infra/adapt/replace-service-name.sh -n <name>`) before then.
 
 ### Changed
 

@@ -16,7 +16,7 @@ SERVE = "your_service_name.backend.serve"
 RE_SERVE = re.escape(SERVE)
 # Each way of starting the backend, and the text that runs the serve module.
 LAUNCH_PATHS = {
-    "run_backend.sh": rf"^exec python -m {RE_SERVE}$",
+    "run-backend.sh": rf"^exec python -m {RE_SERVE}$",
     # Inside start_backend(), and not in a comment.
     "infra/runtime/entrypoint.sh": rf"start_backend\(\) \{{[^}}]*^\s*python -m {RE_SERVE} &$",
     ".github/workflows/reusable-backend.yml": rf"^[^#\n]*python -m {RE_SERVE}\b",
@@ -39,7 +39,7 @@ def _tracked() -> list[Path]:
         check=True,
     ).stdout
     suffixes = {".sh", ".bash", ".yml", ".yaml", ".tpl", ".bats", ".json", ".py", ".toml"}
-    names = {"Makefile", "run_backend.sh"}
+    names = {"Makefile", "run-backend.sh"}
     return [
         ROOT / name
         for name in out.split("\0")
@@ -64,7 +64,7 @@ def test_no_launch_path_runs_bare_uvicorn() -> None:
     assert found == []
 
 
-@pytest.mark.parametrize("path", ["run_backend.sh", "infra/runtime/entrypoint.sh"])
+@pytest.mark.parametrize("path", ["run-backend.sh", "infra/runtime/entrypoint.sh"])
 def test_the_dev_launchers_reload_only_through_the_serve_module(path: str) -> None:
     """Hot reload is the serve module's BACKEND_RELOAD option, never a bare `uvicorn --reload`."""
     text = (ROOT / path).read_text(encoding="utf-8")
@@ -73,6 +73,6 @@ def test_the_dev_launchers_reload_only_through_the_serve_module(path: str) -> No
 
 
 def test_the_dev_runner_reloads_by_default_and_the_entrypoint_does_not() -> None:
-    assert 'BACKEND_RELOAD="${BACKEND_RELOAD:-true}"' in (ROOT / "run_backend.sh").read_text()
+    assert 'BACKEND_RELOAD="${BACKEND_RELOAD:-true}"' in (ROOT / "run-backend.sh").read_text()
     entry = (ROOT / "infra/runtime/entrypoint.sh").read_text(encoding="utf-8")
     assert 'BACKEND_RELOAD="${BACKEND_RELOAD:-false}"' in entry

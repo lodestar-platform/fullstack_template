@@ -16,7 +16,7 @@ def _text(path: str) -> str:
 
 
 def test_the_dev_launcher_migrates_before_serving() -> None:
-    script = _text("run_backend.sh")
+    script = _text("run-backend.sh")
     assert f"python -m {MODULE}" in script
     assert script.index(f"python -m {MODULE}") < script.index(
         "exec python -m your_service_name.backend.serve"
