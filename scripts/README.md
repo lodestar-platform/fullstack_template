@@ -279,6 +279,10 @@ throws the pod away.
 ./scripts/db-backup.sh --env dev --dry-run
 ```
 
+Exit code: 0 after a successful backup (also with `--no-cleanup`); on a failure it is the failing
+command's code, with `db-backup failed during step '<step>' (exit N)` and the kept Job and fetch pod
+named; INT exits 130 and TERM 143, removing a half-copied dump and keeping the Job and pod.
+
 ### `smoke-test.sh`
 Exercises the live HTTP surface like a real client and reports pass/fail per
 check — the "did it actually deploy and is it serving?" gate. Emits text, JSON,

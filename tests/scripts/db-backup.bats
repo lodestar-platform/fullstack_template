@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # db-backup.bats — scripts/db-backup.sh against a stub kubectl: flags, namespace resolution, the dry run, and
-# the trigger -> wait -> fetch -> clean-up path, success and failure. Known bugs are pinned with "# bug: fixed in T2x".
+# the trigger -> wait -> fetch -> clean-up path, success and failure. Signals and exit codes included.
 # -----------------------------------------------------------------------------
 
 # shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
@@ -31,7 +31,9 @@ if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: f
 case " $* " in
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
-  *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; : > "${last}db-1.sql.gz"; } ;;
+  *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; : > "${last}db-1.sql.gz"; }
+     # a TERM to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
+     [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -TERM "$PPID" ;;
 esac'
 }
 
@@ -131,11 +133,37 @@ esac'
   stub_called "ls -1t /data/*.sql.gz /data/*.dump"
 }
 
-@test "bug: --no-cleanup keeps the Job and the fetch pod but exits 1 after a successful backup (fixed in T2e4)" {
+@test "--no-cleanup keeps the Job and the fetch pod and exits 0 after a successful backup" {
   run bash "$SCRIPT" -n fx-db --dest "$DEST" --no-cleanup
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 0 ]
   [ -f "$DEST/db-1.sql.gz" ]
   [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
+  [[ "$output" != *"failed"* && "$output" != *"kept Job"* ]]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a successful run and a dry run print no failure or kept-for-debugging text" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"failed"* && "$output" != *"kept Job"* ]]
+  run bash "$SCRIPT" -n fx-db --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"failed"* && "$output" != *"kept Job"* ]]
+}
+
+@test "a failing step exits with its code, and the EXIT trap names the step and the code" {
+  STUB_FAIL_ON="run backup-fetch" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ db-backup failed during step 'fetch pod' (exit 1)"* ]]
+  [[ "$output" == *"⚠  kept Job/fetch pod for debugging: ${CJ}-ondemand-"* ]]
+}
+
+@test "a TERM during the copy exits 143, removes the partial dump and keeps the Job and the pod" {
+  STUB_TERM_ON_CP=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [[ "$output" == *"❌ interrupted — aborting"* ]]
+  [[ "$output" != *"failed during step"* && "$output" != *"backup saved"* ]]
+  [ ! -e "$DEST/db-1.sql.gz" ]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 

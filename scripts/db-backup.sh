@@ -36,7 +36,15 @@ set -o errtrace
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
+# A signal exits 128+N (INT 130, TERM 143) after removing a half-copied dump; the EXIT trap below does the rest.
+on_signal() {
+  INTERRUPTED="true"
+  echo; log_err "interrupted — aborting"
+  [ -z "${DEST_FILE}" ] || rm -f "${DEST_FILE}"
+  exit "$1"
+}
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 # ---- Defaults ---------------------------------------------------------------
 DEPLOY_ENV=""
@@ -51,6 +59,9 @@ TIMEOUT_SECONDS="300"
 DRY_RUN="${DRY_RUN:-false}"
 JOB_NAME=""
 FETCH_POD=""
+DEST_FILE=""
+STEP="preflight"
+INTERRUPTED="false"
 
 print_usage() {
   cat <<'EOF'
@@ -125,7 +136,20 @@ cleanup_backup() {
 # Only auto-cleanup on success; on error we keep things for debugging unless the
 # trap path calls this. We gate with BACKUP_OK so a failure retains evidence.
 BACKUP_OK="false"
-trap '[ "${BACKUP_OK}" = "true" ] && cleanup_backup || log_warn "kept Job/fetch pod for debugging: ${JOB_NAME:-?}/${FETCH_POD:-?}"' EXIT
+# EXIT: success cleans up and says nothing more; a failure names the step and the exit code, and keeps the
+# evidence; the original exit code is always the one the script returns.
+on_exit() {
+  local rc=$?
+  trap - ERR
+  if [ "${BACKUP_OK}" = "true" ]; then
+    cleanup_backup || true
+  elif [ "${rc}" -ne 0 ]; then
+    [ "${INTERRUPTED}" = "true" ] || log_err "db-backup failed during step '${STEP}' (exit ${rc})"
+    [ -z "${JOB_NAME}" ] || log_warn "kept Job/fetch pod for debugging: ${JOB_NAME}/${FETCH_POD:-?}"
+  fi
+  exit "${rc}"
+}
+trap on_exit EXIT
 
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl
@@ -135,12 +159,14 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 JOB_NAME="${CRONJOB}-ondemand-${STAMP}"
 FETCH_POD="backup-fetch-${STAMP}"
 
+STEP="trigger"
 # ---- 1. trigger -------------------------------------------------------------
 lib_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
 run kubectl create job -n "${NAMESPACE}" "${JOB_NAME}" --from="cronjob/${CRONJOB}"
 
 # ---- 2. wait for completion -------------------------------------------------
+STEP="wait for the Job"
 log_step "waiting up to ${TIMEOUT_SECONDS}s for ${JOB_NAME} to complete"
 if ! run kubectl wait -n "${NAMESPACE}" --for=condition=complete \
         "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
@@ -158,6 +184,7 @@ if [ "${DRY_RUN}" = "true" ]; then
 fi
 
 # ---- 3. fetch the dump off the PVC via a short-lived pod ----------------------
+STEP="fetch pod"
 mkdir -p "${DEST}"
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
 log_step "starting fetch pod ${FETCH_POD} (image ${FETCH_IMAGE})"
@@ -182,8 +209,9 @@ dump="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- \
           sh -c 'ls -1t '"${MOUNT}"'/*.sql.gz '"${MOUNT}"'/*.dump 2>/dev/null | head -n1' || true)"
 [ -n "${dump}" ] || die "no backup file found in ${MOUNT} (check the job ran)"
 log_info "fetching ${dump}"
-run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
+STEP="copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
+run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
 if [ -f "${DEST_FILE}" ]; then
   log_ok "backup saved to ${DEST_FILE}"
 else
@@ -193,4 +221,4 @@ fi
 # ---- 4. done ---------------------------------------------------------------
 BACKUP_OK="true"   # arms the EXIT trap to clean up the Job + fetch pod
 log_ok "db-backup complete → ${DEST_FILE}"
-[ "${CLEANUP}" = "true" ] && log_meta "Job + fetch pod removed (--no-cleanup to keep them)"
+if [ "${CLEANUP}" = "true" ]; then log_meta "Job + fetch pod removed (--no-cleanup to keep them)"; fi
