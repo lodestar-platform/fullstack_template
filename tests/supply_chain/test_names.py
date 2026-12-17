@@ -91,7 +91,7 @@ CORE_LIBRARIES = {"scripts/lib/common.sh"}
 MAKE_TARGET = re.compile(r"^([A-Za-z0-9_.%\- ]+?)\s*:(?!=)(?!:?\s*=)")
 MAKE_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?|:|::)?=\s*(.*)$")
 ENV_DEFAULT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):[-=?]([^}]*)\}")
-POSIX_SHEBANG = re.compile(r"#!\s*(/usr/bin/env\s+)?(/bin/)?sh\s*$")
+POSIX_SHEBANG = re.compile(r"#!\s*(/usr/bin/env\s+(da)?sh|(/usr)?/bin/(da)?sh)\s*$")
 SHELLCHECK_SH = re.compile(r"#\s*shellcheck\s+shell=sh\b")
 LIB_FUNCTION = re.compile(r"_?([a-z][a-z0-9_]*)::[a-z][a-z0-9_]*")
 RULE_ID = re.compile(r"^N\d+(\.\d+)?$")
@@ -386,7 +386,8 @@ def shell_violations(  # noqa: C901  one rule per branch
         fn = found.group(1)
         subject = f"{rel}:{fn}"
         if posix:  # N5.3, POSIX sh: dash rejects `::`
-            if "::" in fn or not fn.startswith((f"{lib}_", f"_{lib}_")):
+            rest = fn.removeprefix(f"_{lib}_" if fn.startswith("_") else f"{lib}_")
+            if "::" in fn or rest == fn or not SNAKE.match(rest):
                 out.append(("N5.3", subject, f"a POSIX sh library function is {lib}_<verb>"))
         elif "::" in fn:  # N5.3: <library>::<verb>, the library being the file stem
             m = LIB_FUNCTION.fullmatch(fn)
@@ -526,10 +527,13 @@ def run_names(root: Path) -> None:
     try:
         violations = check(root)
     except Skipped as err:
-        text = f"names check skipped: {err}"
         if BLOCKING:
-            pytest.fail(text, pytrace=False)
-        warnings.warn(text, UserWarning, stacklevel=2)
+            hint = (
+                "Run it from the top of a git checkout; "
+                "for a downloaded copy, `git init && git add -A` first."
+            )
+            pytest.fail(f"names check can't list the tree: {err}. {hint}", pytrace=False)
+        warnings.warn(f"names check skipped: {err}", UserWarning, stacklevel=2)
         return
     enforce(violations)
 
@@ -744,11 +748,16 @@ def test_the_library_prefix_is_the_file_stem() -> None:
 
 def test_a_posix_sh_library_uses_underscores_not_double_colons() -> None:
     lib = "charts/x/files/pg-client-lib.sh"
-    for head in ("#!/bin/sh", "#!/usr/bin/env sh"):
+    heads = ("#!/bin/sh", "#!/usr/bin/env sh", "#!/usr/bin/sh", "#!/bin/dash", "#!/usr/bin/dash")
+    for head in (*heads, "#!/usr/bin/env dash"):
         assert shell(lib, head, "pg_client_lib_read_cred() {", "_pg_client_lib_x() {") == []
         assert shell(lib, head, "pg_client_lib::connect() {") == [
             f"N5.3 {lib}:pg_client_lib::connect"
         ]
+        assert shell(lib, head, "pg_client_lib_BadName() {") == [
+            f"N5.3 {lib}:pg_client_lib_BadName"
+        ]
+        assert shell(lib, head, "_pg_client_lib_Bad() {") == [f"N5.3 {lib}:_pg_client_lib_Bad"]
         assert shell(lib, head, "read_cred() {") == [f"N5.3 {lib}:read_cred"]
     directive = ["#!/bin/bash", "# shellcheck shell=sh", "pg_client_lib::x() {"]
     assert shell(lib, *directive) == [f"N5.3 {lib}:pg_client_lib::x"]
@@ -844,7 +853,9 @@ def test_without_a_git_tree_report_only_warns_and_passes(
 def test_without_a_git_tree_blocking_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = fixture_tree(tmp_path)
     blocking(monkeypatch, True)  # noqa: FBT003
-    with pytest.raises(pytest.fail.Exception, match="names check skipped: "):
+    with pytest.raises(
+        pytest.fail.Exception, match=r"(?s)can't list the tree: .*git init && git add -A"
+    ):
         run_names(root)
 
 

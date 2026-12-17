@@ -72,7 +72,7 @@ A tool's own word keeps its form (`kubeconfig`). The check flags the known short
 |---|---|---|
 | N2.1 | The repository is lowercase kebab-case | `fullstack-template` |
 | N2.3 | A directory is one lowercase word, else kebab-case. A Python package directory may use `_` (PEP 8 module names) | `gitops`, `docs-site`, `tests/supply_chain` |
-| N2.4 | A file name follows its language. Kebab-case: shell, YAML, Markdown, JSON, workflows. snake_case: Python. PascalCase: components. Executables end in `.sh`. A leading `.` is the tool's (`.pre-commit-config.yaml`) | `ovh-preflight.sh`, `safe_extract.py` |
+| N2.4 | A file name follows its language. Kebab-case: shell, YAML, Markdown, JSON, workflows. snake_case: Python. PascalCase: components. Executables end in `.sh`. TypeScript files (`ts`, `tsx`, `mts`, `cts`) outside `frontend/` and `docs-site/` follow the same file-name rule. A leading `.` is the tool's (`.pre-commit-config.yaml`) | `ovh-preflight.sh`, `safe_extract.py` |
 | N2.5 | Root files GitHub or agents look for are UPPERCASE: `README.md`, `AGENTS.md`, `NAMING.md`, `CONVENTIONS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `CLAUDE.md`, `LICENSE`, `Makefile`, `Dockerfile*`; a `README.md` may sit in any folder. Every other doc is lowercase kebab-case | `roadmap-supply-chain.md` |
 | N2.6 | Sequenced docs carry 4 digits, `NNNN-<slug>.md` | `0035-kind-default-local-cluster.md` |
 | N2.7 | A data file that varies by environment: `<name>.<env>.<ext>`. The base file has no environment part | `values.prod.yaml` |
@@ -216,4 +216,4 @@ after the `:` may not be only wildcards. Such a line is a defect that fails the 
 
 **In an adopted copy.** `NAMING.md` and `tools/naming-exceptions.txt` are inputs of the names check: deleting or
 breaking either fails the test suite. A copy placed inside another git repository's tree fails the test: the
-check cannot list the tree there.
+check cannot list the tree there. Run it from the top of a git checkout; for a downloaded copy, `git init && git add -A` first.

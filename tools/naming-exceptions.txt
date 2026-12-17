@@ -1,11 +1,12 @@
 # Names tests/supply_chain/test_names.py accepts, one per line: <RULE> <subject-glob>  # <reason>
 # The subject is what the check prints: a path, or path:name. A line that matches nothing is reported as stale.
-# A rule is an exact id (N5.3); a subject is a glob that names a real place (a path segment with no wildcard) and never a bare wildcard name. A missing file, a malformed line, a line
-# without a reason, a duplicate (the same rule and subject), a wildcard rule or an all-wildcard subject is a defect:
+# A rule is an exact id (N5.3); a subject is a glob that names a real place (a path segment with no
+# wildcard) and never a bare wildcard name. A missing file, a malformed line, a line without a reason, a
+# duplicate (the same rule and subject), a wildcard rule or a subject that names no real place is a defect:
 # it fails the test even in report-only mode.
 # Three kinds belong here: upstream names (a tool or platform defines the form); frozen files (CONVENTIONS.md, AGENTS.md
-# rule 6); a different concept that shares a glossary word (the reason names the glossary row). Everything else stays
-# a reported violation until its rename lands (NAMING.md, "Names that stay as they are").
+# rule 6); a different concept that shares a glossary word (the reason names the glossary row). A name that breaks a
+# rule fails the build unless a line here, with a reason, covers it (NAMING.md, "Names that stay as they are").
 
 # The eight frozen infra/security scripts (_helpers.sh, sbom-generate.sh, scan-vulnerabilities.sh, scan-licenses.sh,
 # generate-vex.sh, check-ci-hardening.sh, tools-install.sh, verify-image-digest.sh) are never edited, so their names
