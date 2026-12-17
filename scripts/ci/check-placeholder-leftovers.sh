@@ -32,7 +32,8 @@ trap 'rm -f "$err"' EXIT
 rc=0
 hits="$(git grep --untracked -nIF -e "$under" -e "$dash" -- . "${allow[@]}" 2>"$err")" || rc=$?
 if ((rc > 1)); then
-  echo "::error::placeholder-leftovers: git grep failed (exit $rc): $(tr '\n' ' ' <"$err")" >&2
+  msg="$(tr '\n' ' ' <"$err")"
+  echo "::error::placeholder-leftovers: git grep failed (exit $rc): ${msg% }" >&2
   exit 1
 fi
 paths="$(git ls-files --cached --others --exclude-standard -- . "${allow[@]}" \
