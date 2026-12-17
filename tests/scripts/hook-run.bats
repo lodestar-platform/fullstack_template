@@ -43,10 +43,10 @@ mktool() { # DIR NAME OUTPUT
   [ "$output" = "hook: nosuchtool not found; run: scripts/tools.sh install nosuchtool" ]
 }
 
-@test "a missing ruff points at make develop" {
+@test "a missing ruff points at make python-install-dev" {
   run bash "$SCRIPT" ruff ruff check
   [ "$status" -eq 1 ]
-  [ "$output" = "hook: ruff not found; run: make develop" ]
+  [ "$output" = "hook: ruff not found; run: make python-install-dev" ]
 }
 
 @test "a missing pnpm points at the node and pnpm install" {

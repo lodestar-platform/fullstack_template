@@ -77,7 +77,7 @@ SUITES = ("unit", "integration", "e2e", "contract", "live")
 # N4.1: the whole-system verbs, the only single-word targets.
 WHOLE_SYSTEM = {
     "help", "tools", "up", "down", "start", "stop", "check", "status", "plan", "apply", "render",
-    "fmt", "lint", "test",
+    "fmt", "lint", "test", "clean",
 }  # fmt: skip
 # N5.3: the core library stays flat.
 CORE_LIBRARIES = {"scripts/lib/common.sh"}
@@ -236,8 +236,11 @@ def runner_pattern_violations(rel: str, text: str) -> list[Violation]:
     return out
 
 
-def target_violations(rel: str, target: str, areas: set[str]) -> list[Violation]:
-    """N4.1 and N4.3 for one make target (`version-check-%` is a pattern rule)."""
+def target_violations(
+    rel: str, target: str, areas: set[str], declared: frozenset[str] | set[str] = frozenset()
+) -> list[Violation]:
+    """N4.1 and N4.3 for one make target (`version-check-%` is a pattern rule). A target the file
+    declares as <suite>-test lets <suite>-test-<variant> through."""
     name = target.removesuffix("%")
     subject = f"{rel}:{target}"
     if not KEBAB.match(name.rstrip("-")) or (name.endswith("-") and "%" not in target):
@@ -251,6 +254,8 @@ def target_violations(rel: str, target: str, areas: set[str]) -> list[Violation]
         out.append(("N4.3", subject, "a suite's target is <suite>-test"))
     elif len(words) == 2 and words[1] == "test" and words[0] in SUITES:  # noqa: PLR2004
         pass  # <suite>-test: the one form where a suite word leads
+    elif len(words) > 2 and words[1] == "test" and f"{words[0]}-test" in declared:  # noqa: PLR2004
+        pass  # <suite>-test-<variant>: one suite, run a particular way
     elif words[0] not in areas:
         out.append(("N4.1", subject, f"{words[0]} is not an area word (NAMING.md)"))
     return out + [("N1", subject, f"spell out {tok}") for tok in words if tok in ABBREVIATIONS]
@@ -258,6 +263,12 @@ def target_violations(rel: str, target: str, areas: set[str]) -> list[Violation]
 
 def make_violations(rel: str, lines: list[str], areas: set[str]) -> list[Violation]:
     out: list[Violation] = []
+    declared = {
+        t
+        for line in lines
+        if not line.startswith((" ", "\t", "#", ".")) and (found := MAKE_TARGET.match(line))
+        for t in found.group(1).split()
+    }
     for line in lines:
         if line.startswith((" ", "\t", "#", ".")) or "=" in line.split(":", 1)[0]:
             continue
@@ -267,7 +278,7 @@ def make_violations(rel: str, lines: list[str], areas: set[str]) -> list[Violati
         for target in found.group(1).split():
             if "%" in target and not target.endswith("-%"):
                 continue
-            out += target_violations(rel, target, areas)
+            out += target_violations(rel, target, areas, declared)
     return out
 
 
@@ -477,9 +488,9 @@ def test_the_real_naming_md_names_its_area_words() -> None:
     # Exact: a change to the list is deliberate and shows in this diff. `test` is a whole-system
     # verb, not an area; `dev` is covered by `tools`.
     assert words == {
-        "chart", "compose", "crd", "db", "docs", "env", "frontend", "image", "k8s", "kind", "lock",
-        "mypy", "openapi", "pins", "python", "renovate", "ruff", "rules", "security", "smoke",
-        "tools", "version",
+        "chart", "compose", "crd", "db", "docs", "env", "frontend", "hooks", "image", "k8s", "kind",
+        "lock", "mypy", "openapi", "pins", "python", "renovate", "ruff", "rules", "security",
+        "shell", "smoke", "tools", "version",
     }  # fmt: skip
 
 
@@ -574,8 +585,15 @@ def test_a_test_target_that_is_no_suite_is_not_an_area() -> None:
     assert targets("unit-test-fast") == ["N4.1 Makefile:unit-test-fast"]
 
 
+def test_a_suite_variant_needs_the_suites_own_test_target() -> None:
+    assert targets("unit-test", "unit-test-html") == []
+    assert targets("nosuch-test-html") == ["N4.1 Makefile:nosuch-test-html"]
+    assert targets("unit-test-html") == ["N4.1 Makefile:unit-test-html"]
+    assert targets("unit-test", "e2e-test-html") == ["N4.1 Makefile:e2e-test-html"]
+
+
 def test_a_single_word_target_is_a_whole_system_verb() -> None:
-    assert targets("check", "test", "lint", "tools") == []
+    assert targets("check", "test", "lint", "tools", "clean") == []
     assert targets("shellcheck", "deploy", "all") == [
         "N4.1 Makefile:shellcheck", "N4.1 Makefile:deploy", "N4.1 Makefile:all",
     ]  # fmt: skip

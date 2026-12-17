@@ -16,7 +16,7 @@ tool="${1:?usage: hook-run.sh TOOL CMD...}"
 shift
 if ! command -v "$tool" >/dev/null 2>&1; then
   case "$tool" in
-    ruff) hint="make develop" ;;
+    ruff) hint="make python-install-dev" ;;
     pnpm) hint="scripts/tools.sh install node pnpm, then pnpm --dir frontend install --frozen-lockfile" ;;
     *) hint="scripts/tools.sh install $tool" ;;
   esac

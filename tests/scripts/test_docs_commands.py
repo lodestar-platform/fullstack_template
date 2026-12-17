@@ -313,18 +313,18 @@ def test_the_make_target_scan_reads_code_only_and_skips_placeholders() -> None:
     }
 
 
-# `make develop` builds .venv on the pinned Python: `make tools`, or an install naming `python`,
-# puts it in place.
+# `make python-install-dev` builds .venv on the pinned Python: `make tools`, or an install naming
+# `python`, puts it in place.
 _BLOCK = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
-_DEVELOP = re.compile(r"(?:^|&&|;)\s*make develop\b")
+_DEVELOP = re.compile(r"(?:^|&&|;)\s*make python-install-dev\b")
 _PYTHON_INSTALL = re.compile(
     r"(?:^|&&|;)\s*(?:make tools\b|scripts/tools\.sh install\b[^#\n;&]*\bpython\b)"
 )
 
 
 def develop_without_python(text: str) -> list[str]:
-    """Each documented `make develop` command line with no earlier command line in the same doc that
-    runs `make tools` or a `scripts/tools.sh install` naming `python`."""
+    """Each documented `make python-install-dev` command line with no earlier command line in the
+    same doc that runs `make tools` or a `scripts/tools.sh install` naming `python`."""
     found, ready = [], False
     for block in _BLOCK.findall(text):
         for line in block.replace("\\\n", " ").splitlines():
@@ -349,11 +349,23 @@ def test_every_documented_make_develop_comes_after_the_pinned_python() -> None:
 @pytest.mark.parametrize(
     ("text", "found"),
     [
-        ("```bash\nscripts/tools.sh install uv node\nmake develop\n```\n", 1),
-        ("```bash\nscripts/tools.sh install uv python && export X=1\nmake develop\n```\n", 0),
-        ("```bash\nmake tools\n```\nprose\n```bash\nmake develop && source x\n```\n", 0),
-        ("```bash\nmake develop\nmake tools\n```\n", 1),
-        ("```bash\n# make tools\nscripts/tools.sh install uv  # python\nmake develop\n```\n", 1),
+        ("```bash\nscripts/tools.sh install uv node\nmake python-install-dev\n```\n", 1),
+        (
+            (
+                "```bash\nscripts/tools.sh install uv python && export X=1\n"
+                "make python-install-dev\n```\n"
+            ),
+            0,
+        ),
+        ("```bash\nmake tools\n```\nprose\n```bash\nmake python-install-dev && source x\n```\n", 0),
+        ("```bash\nmake python-install-dev\nmake tools\n```\n", 1),
+        (
+            (
+                "```bash\n# make tools\nscripts/tools.sh install uv  # python\n"
+                "make python-install-dev\n```\n"
+            ),
+            1,
+        ),
     ],
 )
 def test_develop_without_python_reads_the_order(text: str, found: int) -> None:

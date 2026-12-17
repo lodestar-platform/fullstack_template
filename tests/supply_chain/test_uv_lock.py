@@ -85,10 +85,15 @@ def test_the_security_update_procedure_is_documented() -> None:
 
 
 def test_the_setup_block_does_not_follow_develop_with_install() -> None:
-    # `uv sync` is exact: `make install` (--no-dev) after `make develop` removes the dev tools.
+    # `uv sync` is exact: `make python-install` (--no-dev) after `make python-install-dev` removes
+    # the dev tools.
     block = GETTING_STARTED.split("### 2. Install Dependencies")[1].split("###")[0]
     code = "".join(re.findall(r"```bash\n(.*?)```", block, re.DOTALL))
-    uses = [w for w in ("make develop", "make install") if w in code]
+    uses = [
+        w
+        for w in (r"make python-install-dev\b", r"make python-install\b(?!-)")
+        if re.search(w, code)
+    ]
     assert len(uses) <= 1, "show develop and install as alternatives, not as a sequence"
 
 
