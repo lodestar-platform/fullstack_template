@@ -24,7 +24,7 @@ rule 6.
 ## Consequences
 
 - Good: the scripts' behaviour is stable and reviewable; a new scanner cannot break an old one.
-- Bad: a fix to a frozen script needs an explicit exception, which slows it down on purpose.
+- Bad: a fix to a frozen script needs the pinned blob ids and a CHANGELOG Security or Changed entry, which slows it down on purpose.
 
 ## Alternatives considered
 

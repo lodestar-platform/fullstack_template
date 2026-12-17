@@ -28,7 +28,7 @@ JUSTIFICATIONS = {
     "vulnerable_code_cannot_be_controlled_by_adversary",
     "inline_mitigations_already_exist",
 }
-# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Two were changed
+# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Three were changed
 # once since, with the owner's approval (check-ci-hardening.sh: wording only;
 # tools-install.sh: download retries; scan-vulnerabilities.sh: a failed report write is an error,
 # stray options and words exit 2).
