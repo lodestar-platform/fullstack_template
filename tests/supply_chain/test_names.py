@@ -325,7 +325,8 @@ def library_stem(rel: str) -> str | None:
 def shell_violations(rel: str, lines: list[str]) -> list[Violation]:
     out: list[Violation] = []
     lib = library_stem(rel)
-    # A test file may define a `<lib>::<fn>()` stub that overrides a library function: a pattern, not a naming violation.
+    # A test file may define a `<lib>::<fn>()` stub that overrides a library function:
+    # a pattern, not a naming violation.
     in_tests = rel.endswith(".bats") or rel.startswith(("tests/", "infra/security/local/tests/"))
     for line in lines:
         found = FUNCTION.match(line)

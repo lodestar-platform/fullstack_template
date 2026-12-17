@@ -1,7 +1,9 @@
-"""A shared library under `scripts/lib/` never shares its file name with a script in `scripts/` or `scripts/ci/`.
+"""A shared library under `scripts/lib/` never shares its file name with a script in
+`scripts/` or `scripts/ci/`.
 
-shellcheck follows `source` through its source path (the script's own folder); a library and a script of
-one name made it recurse until it used 17 GiB of memory in another repository.
+shellcheck follows `source` through its source path (the script's own folder); a library
+and a script of one name made it recurse until it used 17 GiB of memory in another
+repository.
 """
 
 from __future__ import annotations
