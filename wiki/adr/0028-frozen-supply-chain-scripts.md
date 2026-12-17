@@ -17,7 +17,7 @@ behaviour. Each edit risks a silent change to what the release claims.
 ## Decision
 
 The eight scripts are frozen. New supply-chain logic goes under `infra/security/local/`, through the
-`add-supply-chain-scanner` skill. An edit to a frozen script is a one-time, owner-approved exception, recorded with its
+`add-supply-chain-scanner` skill. An edit to a frozen script is allowed only with the pinned blob ids and a CHANGELOG Security or Changed entry, and is recorded with its
 reason. The list of the eight and the record of the exceptions are [`AGENTS.md`](../../AGENTS.md#mandatory-rules-each-with-a-why),
 rule 6.
 
