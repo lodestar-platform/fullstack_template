@@ -1108,7 +1108,7 @@ Create the environments `drift-dev`, `drift-qa` and `drift-production` (**Settin
 - Without `EDGE_DOMAIN` or, where the store is named by `SECRET_STORE_NAME`, without that, the render refuses the placeholder and the `Drift (<env>)` job **fails**. `TRUST_CF_CONNECTING_IP=true` without `TRUSTED_PROXY_CIDRS` and `EDGE_MODE=tunnel`, or a non-tunnel `EDGE_MODE` while the render still trusts `CF-Connecting-IP`, also fails the job. Without `EDGE_API_HOST`, `EDGE_MODE`, `TRUSTED_PROXY_CIDRS` or `TRUST_CF_CONNECTING_IP` it renders the committed values, and reports the differences (the `api` host's route and `ALLOWED_HOSTS`, the edge, the client-IP settings) every week.
 - The cluster values (`GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`) come from the repository variables, which `drift-<env>` inherits. If you made them environment secrets on `dev`, `qa` and `production`, set them as secrets on `drift-<env>` too (the login fails without them), and if production has its own project, see below.
 
-With the GitHub CLI:
+With the GitHub CLI, in the lab project's session (`GKE_SETUP_FILE` names the lab project's file, not the production one from 2.4):
 
 ```bash
 source "${GKE_SETUP_FILE}"
