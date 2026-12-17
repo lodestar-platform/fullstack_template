@@ -91,7 +91,14 @@ resolve_target() {
 read_ingress_tls() {                    # sets SECRET_NAME, CERT_NAME, DNS_NAMES[]
   need_cmd yq
   local vf; vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
-  SECRET_NAME="$(yq eval '.edge.ingress.tlsSecretName // ""' "${vf}" 2>/dev/null)"
+  local yerr rc=0 cause
+  yerr="$(mktemp)"
+  SECRET_NAME="$(yq eval '.edge.ingress.tlsSecretName // ""' "${vf}" 2>"${yerr}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    cause="$(lib_oneline "$(cat "${yerr}")")"; rm -f "${yerr}"
+    LIB_EXIT="${rc}" die "could not read ${vf}: ${cause}"
+  fi
+  rm -f "${yerr}"
   [ -n "${SECRET_NAME}" ] || die "no edge.ingress.tlsSecretName in ${vf}"
   # hosts is a map (root, and api when set); take its non-empty values as the DNS names.
   mapfile -t DNS_NAMES < <(yq eval '.edge.hosts | to_entries | .[].value' "${vf}" 2>/dev/null \

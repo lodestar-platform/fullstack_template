@@ -214,10 +214,17 @@ cmd_show() {
   lib_banner "secrets show" "ns=${NAMESPACE}  secret=${SECRET_NAME}"
   log_step "kubectl -n ${NAMESPACE} get secret ${SECRET_NAME}"
   # Keys are not sensitive; values are. Print keys + a mask only.
-  local raw keys
-  if ! raw="$(kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o jsonpath='{.data}' 2>/dev/null)"; then
-    die "secret ${SECRET_NAME} not found in ${NAMESPACE} (create it with: secrets.sh update)"
+  local raw keys kerr
+  kerr="$(mktemp)"
+  if ! raw="$(kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o jsonpath='{.data}' 2>"${kerr}")"; then
+    local cause; cause="$(lib_oneline "$(cat "${kerr}")")"; rm -f "${kerr}"
+    # Only a NotFound is "not found": anything else (forbidden, unreachable) names its cause.
+    case "${cause}" in
+      ""|*NotFound*|*"not found"*) die "secret ${SECRET_NAME} not found in ${NAMESPACE} (create it with: secrets.sh update)" ;;
+      *) die "could not read secret ${SECRET_NAME} in ${NAMESPACE}: ${cause}" ;;
+    esac
   fi
+  rm -f "${kerr}"
   keys="$(printf '%s' "${raw}" \
             | python3 -c 'import sys,json;print(" ".join(json.load(sys.stdin).keys()))' 2>/dev/null || true)"
   if [ -z "${keys}" ]; then

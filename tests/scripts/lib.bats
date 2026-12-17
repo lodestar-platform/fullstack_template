@@ -105,7 +105,9 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ "$status" -eq 0 ]
   run lib 'need_cmd bash fx-no-such-a fx-no-such-b'
   [ "$status" -eq 1 ]
-  [ "$output" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
+  [ "${lines[0]}" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[1]}" == *"scripts/tools.sh install <name>"*"package manager"* ]]
 }
 
 @test "require_kube needs kubectl and a reachable cluster" {
@@ -119,7 +121,7 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [[ "$output" == "❌ no reachable Kubernetes cluster (kubectl cluster-info failed). Are credentials/context set?" ]]
   stubs_path_without kubectl
   run bash -c 'source "$1"; require_kube' _ "$LIB"
-  [ "$output" = "❌ missing required command(s): kubectl" ]
+  [ "${lines[0]}" = "❌ missing required command(s): kubectl" ]
 }
 
 @test "assert_non_root passes for a user and refuses root" {

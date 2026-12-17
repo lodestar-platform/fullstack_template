@@ -166,3 +166,19 @@ esac'
   [ "$status" -eq 0 ]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
+
+@test "show names the cause when the read fails for a reason other than not found, on one capped line" {
+  stub kubectl 'case " $* " in *" get secret "*) printf "Error from server (Forbidden): secrets is forbidden\n%s\n" "$(printf "x%.0s" $(seq 1 400))" >&2; exit 1 ;; esac'
+  run bash "$SCRIPT" show -n ns1 -s sec1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ could not read secret sec1 in ns1: Error from server (Forbidden): secrets is forbidden xxx"*"…" ]]
+  [ "${#lines[@]}" -le 6 ]
+  [[ "$output" != *"not found in ns1"* ]]
+}
+
+@test "show keeps the not-found message when the cluster says NotFound" {
+  stub kubectl 'case " $* " in *" get secret "*) echo "Error from server (NotFound): secrets \"sec1\" not found" >&2; exit 1 ;; esac'
+  run bash "$SCRIPT" show -n ns1 -s sec1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ secret sec1 not found in ns1 (create it with: secrets.sh update)"* ]]
+}

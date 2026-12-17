@@ -69,3 +69,15 @@ YAML
   [[ "$output" == *"hosts: svc.example.test (+ 127.0.0.1)"* ]]
   [[ "$output" != *"- "$'\n'* ]]
 }
+
+@test "a values file yq cannot read shows yq's message, with yq's exit status" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: [unclosed\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\necho "Error: fx-yq-cause: bad file" >&2\nexit 7\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"❌ could not read "*"values.dev.yaml: Error: fx-yq-cause: bad file"* ]]
+}
