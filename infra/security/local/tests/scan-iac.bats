@@ -29,7 +29,7 @@ setup() {
 
 # _stub_helm [DIR] — a helm (in DIR, default a directory first on PATH) that logs its call
 # and renders `template <chart> --output-dir <out>` as the real one does: one file per
-# template under <out>/<chart name>/. A chart name in HELM_FAIL does not render; HELM_WARN
+# template under <out>/<chart name>/. A chart name in STUB_HELM_FAIL does not render; STUB_HELM_WARN
 # makes it write to stderr and succeed.
 _stub_helm() {
   local bindir="${1:-$BATS_TEST_TMPDIR/bin}"
@@ -39,8 +39,8 @@ _stub_helm() {
 printf '%s\n' "$0 $*" >> "$HELM_ARGV"
 [ "$1 $3" = "template --output-dir" ] || { echo "unexpected call: $*" >&2; exit 64; }
 name="$(sed -n 's/^name: *//p' "$2/Chart.yaml")"
-case " ${HELM_FAIL:-} " in *" $name "*) echo "Error: execution error at ($name/templates/a.yaml:1:4): boom" >&2; exit 1 ;; esac
-[ -z "${HELM_WARN:-}" ] || echo "walk.go:75: found symbolic link" >&2
+case " ${STUB_HELM_FAIL:-} " in *" $name "*) echo "Error: execution error at ($name/templates/a.yaml:1:4): boom" >&2; exit 1 ;; esac
+[ -z "${STUB_HELM_WARN:-}" ] || echo "walk.go:75: found symbolic link" >&2
 mkdir -p "$4/$name"
 [ ! -d "$2/templates" ] || cp -r "$2/templates" "$4/$name/"
 echo "wrote $4/$name/templates"
@@ -706,7 +706,7 @@ _results() { jq '[.runs[].results[]] | length' "$SEC_OUTPUT_DIR/iac/iac.sarif"; 
   _stub_checkov 1
   root="$(_repo)"
   _chart "$root" "infra/b oot" boot
-  export HELM_FAIL="app" CHECKOV_URIS="deploy/x.yaml"
+  export STUB_HELM_FAIL="app" CHECKOV_URIS="deploy/x.yaml"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 1 ]
   [ "$(_status)" = "ERROR" ]
@@ -719,7 +719,7 @@ _results() { jq '[.runs[].results[]] | length' "$SEC_OUTPUT_DIR/iac/iac.sarif"; 
 @test "Helm's exit code decides, not its stderr: a chart that renders with a warning is scanned" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   _stub_checkov 0
-  export HELM_WARN=1
+  export STUB_HELM_WARN=1
   root="$(_repo)"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]
@@ -733,7 +733,7 @@ _results() { jq '[.runs[].results[]] | length' "$SEC_OUTPUT_DIR/iac/iac.sarif"; 
   root="$(_repo)"
   mkdir "$BATS_TEST_TMPDIR/tmp"
   for fail in "" app; do
-    HELM_FAIL="$fail" TMPDIR="$BATS_TEST_TMPDIR/tmp" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+    STUB_HELM_FAIL="$fail" TMPDIR="$BATS_TEST_TMPDIR/tmp" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
     [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
   done
   grep -qF -- "--output-dir $BATS_TEST_TMPDIR/tmp/" "$HELM_ARGV"
@@ -975,7 +975,7 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   _chart "$root" charts/my-app/charts/sub sub                # a vendored subchart: its parent renders it
   for f in "charts/a.b (1)/values.yaml" charts/my-app/crds/c.yaml; do mkdir -p "$root/${f%/*}"; touch "$root/$f"; done
   _stub_checkov 0
-  export HELM_FAIL=ab2
+  export STUB_HELM_FAIL=ab2
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   grep -qF -- '--skip-path ^\./charts/a\.b\ \(1\)/(charts/[^/]+/)*templates$ ' "$CHECKOV_ARGV"
   _nomatch '/(my-app|a\.b \(1\)|sub)/templates/' < "$CHECKOV_SEEN"

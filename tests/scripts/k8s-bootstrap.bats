@@ -123,7 +123,7 @@ STUB
 # ---- preview --create-secrets: the previews' database Secrets, once, through the admin's kubectl ----
 
 # A kubectl that keeps Secrets as files under $SECRETS/<namespace>/<name>/<key>, and every value it
-# stores in $SECRETS.values; KUBECTL_FAILS fails a get, NO_NAMESPACE=<ns> fails a create there (the
+# stores in $SECRETS.values; STUB_KUBECTL_FAILS fails a get, NO_NAMESPACE=<ns> fails a create there (the
 # namespace is not applied yet), DELETE_FAILS fails a delete.
 secrets_kubectl() {
   export SECRETS="$BATS_TEST_TMPDIR/secrets"
@@ -134,7 +134,7 @@ echo "kubectl $*" >> "$LOG"
 ns="$2"; shift 2
 case "$1 $2" in
   "get secret")
-    [[ -z "${KUBECTL_FAILS:-}" ]] || { echo "Error: forbidden" >&2; exit 1; }
+    [[ -z "${STUB_KUBECTL_FAILS:-}" ]] || { echo "Error: forbidden" >&2; exit 1; }
     [[ ! -d "$SECRETS/$ns/$3" ]] || echo "secret/$3" ;;
   "create secret")
     name="$4"; shift 4
@@ -200,7 +200,7 @@ no_secret_values() {
   run bash "$SCRIPT" dev --create-secrets
   [ "$status" -eq 2 ]
   [[ "$output" == *"--create-secrets is for preview only"* ]]
-  KUBECTL_FAILS=1 run bash "$SCRIPT" preview --create-secrets
+  STUB_KUBECTL_FAILS=1 run bash "$SCRIPT" preview --create-secrets
   [ "$status" -ne 0 ]
   [[ "$output" == *"cannot read secret preview-app-secret in your-service-name-preview"* ]]
   run ! grep -q "create secret" "$LOG"
