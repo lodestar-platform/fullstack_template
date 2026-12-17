@@ -72,7 +72,7 @@ AREA_LINE = re.compile(r"^Area words:\s*(.+)$", re.MULTILINE)
 
 def tracked(root: Path) -> list[str]:
     run = subprocess.run(
-        ["git", "ls-files", "-z"],  # noqa: S607
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607
         cwd=root, capture_output=True, check=True,
     )  # fmt: skip
     names = (raw.decode() for raw in run.stdout.split(b"\0") if raw)
