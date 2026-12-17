@@ -17,6 +17,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
   - Repository variable: `HELM_TIMEOUT` is `DEPLOY_TIMEOUT`. The workflows read `DEPLOY_TIMEOUT` first and `HELM_TIMEOUT` after it, then the default `5m`, and print no warning for the repository variable; rename it. `scripts/github-settings.sh` warns when its vars file has `HELM_TIMEOUT`.
   - Where both names are set, the new one wins. For a script, an empty new name counts as unset; for `make`, set the new name to a value or leave it out.
   - `make` now reads `DEPLOY_ENV`: a `DEPLOY_ENV` exported in your shell or a CI job sets make's default environment, and it beats a command-line `HELM_ENV`.
+- **Eight script settings take the names `NAMING.md` gives them** (class B). The old names still work and print a ⚠ saying which name to use; they go at the next minor release, and nothing else changes. Move to the new name before then:
+  - `infra/security/local`: `GIT_SHORT_SHA` is `SECURITY_GIT_SHORT_SHA`, `DOCKER_BIN` is `SECURITY_DOCKER_BIN`, `DAST_HEALTH_DELAY` is `SECURITY_DAST_HEALTH_DELAY_SECONDS` and `GUARDDOG_TIMEOUT` is `SECURITY_GUARDDOG_TIMEOUT_SECONDS`.
+  - `scripts/ci/kind-forward.sh`: `KIND_FORWARD_TIMEOUT` is `KIND_FORWARD_TIMEOUT_SECONDS`.
+  - `scripts/k8s-env.sh` and `scripts/rebuild-and-roll.sh`: `ROLLOUT_TIMEOUT` is `DEPLOY_ROLLOUT_TIMEOUT_SECONDS`. `scripts/rebuild-and-roll.sh` also: `HEALTH_INTERVAL` is `DEPLOY_HEALTH_INTERVAL_SECONDS`.
+  - The `scripts/github-settings.sh` vars file: the key `ACTIONS_APP_ID` is `REQUIRED_CHECK_APP_ID` (the `--actions-app-id` flag is unchanged).
+  - Where both names are set, the new one wins, and an empty new name counts as unset.
 
 ### Changed
 
