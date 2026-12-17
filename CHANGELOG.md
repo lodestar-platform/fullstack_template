@@ -52,6 +52,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`scripts/ci/check-placeholder-leftovers.sh` no longer reports "none" when `git grep` fails.** A failure (no git tree, dubious ownership) prints `::error::` with git's message and exits 1.
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
+- **`scripts/github-settings.sh -h` lists the exit codes, and `--repo` without a value exits 2.** The list is 0 done, 1 error, 2 usage, 3 skipped settings or a refused `--apply`. `--repo` with no value, or followed by another flag, printed "--repo <owner>/<repo> is required" and exited 1 (an empty value included); it now prints the usage and exits 2. Adopters need no change.
 
 ### Security
 
