@@ -144,3 +144,21 @@ _make_fake_repo() {
   [ ! -e "$root/sec" ]                        # the absolute target removed
   [ -e "$decoy/sec/file" ]                    # the cwd decoy (same name) survives
 }
+
+# --- known bug (infra B3): an output dir outside the repo is removed, with no confirmation ---
+
+@test "clean removes an output dir outside the repo without asking, and never reads stdin" { # bug: fixed in T2f3 (confirm; outside the repo is exit 2 naming DEVSEC_CLEAN_OUTSIDE=1)
+  _setup_git
+  root="$(_make_fake_repo)"
+  outside="$BATS_TEST_TMPDIR/elsewhere"
+  mkdir -p "$outside/deep"
+  echo precious > "$outside/deep/file"
+  run bash -c "
+    source '$SCRIPT' >/dev/null 2>&1
+    REPO_ROOT='$root' SEC_OUTPUT_DIR='$outside' DRY_RUN=false cmd_clean < /dev/null
+  "
+  [ "$status" -eq 0 ]
+  [ ! -e "$outside" ]                         # gone, outside REPO_ROOT, no prompt
+  [ -e "$root/src/keep.txt" ]
+  [[ "$output" == *"removed 1 path(s)"* ]]
+}

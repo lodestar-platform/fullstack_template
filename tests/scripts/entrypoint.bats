@@ -1,0 +1,163 @@
+#!/usr/bin/env bats
+# -----------------------------------------------------------------------------
+# entrypoint.bats -- characterization tests (T1c, "tests" tag) for the argument,
+# .env and exit-code paths of infra/runtime/entrypoint.sh. The pytest files next to
+# it start the real backend; here a stub python stands in for the migration runner
+# and the server, so no port, no server and no wait is involved (--no-wait, and every
+# stub child exits at once). Bugs are tagged "# bug: fixed in T2x".
+# -----------------------------------------------------------------------------
+
+# shellcheck disable=SC2016 # stub bodies and fixtures are single-quoted on purpose
+bats_require_minimum_version 1.5.0
+
+load lib/stubs
+
+setup() {
+  SCRIPT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/infra/runtime/entrypoint.sh"
+  stubs_init
+  cd "$BATS_TEST_TMPDIR" || return 1
+  unset SERVICE_MODE KUBERNETES_SERVICE_HOST TRACE EXTRA_CA_PEM
+  # python: the migration run exits $MIG_RC, the server run exits $SERVE_RC, and logs what it sees of two variables.
+  stub python '
+case "$*" in
+  *run_migrations*) exit "${MIG_RC:-0}" ;;
+  *serve*) echo "serve sees A=${DEMO_A:-unset} B=${DEMO_B:-unset}" >> "$STUB_LOG"; exit "${SERVE_RC:-0}" ;;
+esac'
+  stub node
+}
+
+@test "-h prints the usage and exits 0 before anything starts" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: entrypoint.sh [--mode backend|frontend|all]"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "an unknown option exits 2" {
+  run -2 bash "$SCRIPT" --bogus
+  [[ "$output" == *"Unknown option: --bogus"* ]]
+}
+
+@test "--mode with no value dies on an unbound \$2: exit 1" { # bug: fixed in T2f1
+  run -1 bash "$SCRIPT" --mode
+  [[ "$output" == *"\$2: unbound variable"* ]]
+}
+
+@test "an unknown mode exits 1 and lists the valid ones" {
+  run -1 bash "$SCRIPT" --mode bogus
+  [[ "$output" == *"Unknown SERVICE_MODE=bogus. Valid modes: backend, frontend, all"* ]]
+}
+
+@test "SERVICE_MODE from the environment is the default mode, --mode overrides it" {
+  SERVICE_MODE=bogus run -1 bash "$SCRIPT"
+  [[ "$output" == *"Unknown SERVICE_MODE=bogus"* ]]
+  SERVICE_MODE=bogus run -127 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"[entrypoint] SERVICE_MODE=backend"* ]]
+}
+
+@test "frontend mode without a built server exits 1" {
+  run -1 bash "$SCRIPT" --mode frontend --no-wait
+  [[ "$output" == *"Next.js standalone server.js not found"* ]]
+}
+
+@test "backend mode runs the migrations, then the server, and logs both" {
+  run -127 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"Running database migrations"* ]]
+  [[ "$output" == *"Starting backend"* ]]
+  stub_called "python -m "
+  stub_called "serve sees"
+}
+
+@test "a failed migration only warns: the backend still starts" {
+  MIG_RC=1 run -127 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"WARNING: Migration failed"* ]]
+  stub_called "serve sees"
+}
+
+@test ".env fills only the variables that are not set, and Kubernetes skips the file" {
+  printf '# a comment\n\nDEMO_A=from-file\nDEMO_B=from-file\n' > .env
+  DEMO_B=from-env run -127 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"Loading .env file (existing env vars take precedence)."* ]]
+  stub_called "serve sees A=from-file B=from-env"
+  : > "$STUB_LOG"
+  KUBERNETES_SERVICE_HOST=192.0.2.1 run -127 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"Running in Kubernetes — skipping .env file"* ]]
+  stub_called "serve sees A=unset B=unset"
+}
+
+@test "a .env key that is not a variable name aborts the entrypoint with exit 1 and bash's message" { # bug: fixed in T2f1 (infra B5: exit 1 naming the line, not the value)
+  printf 'BAD-KEY=1\n' > .env
+  run -1 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"invalid variable name"* ]]
+  run ! stub_called "python"
+}
+
+@test "a .env key with an array subscript runs the command inside it, then the export fails: exit 1" { # bug: fixed in T2f1 (infra B5)
+  # ${IFS} stands for the space the key cannot hold (the key ends at the first blank)
+  printf 'a[$(touch${IFS}%q)]=1\n' "$BATS_TEST_TMPDIR/ran" > .env
+  run -1 bash "$SCRIPT" --mode backend --no-wait
+  [ -e "$BATS_TEST_TMPDIR/ran" ]
+  [[ "$output" == *"not a valid identifier"* ]]
+}
+
+@test "a child that exits non-zero ends the entrypoint with its code" {
+  SERVE_RC=3 run -3 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"Child process exited with code 3"* ]]
+}
+
+@test "all children exiting 0 still ends with exit 127, once no child is left" { # bug: fixed in T2f1 (infra B4: exit 0 when all exit 0)
+  run -127 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"Child process exited with code 127"* ]]
+}
+
+@test "the EXIT trap announces the stop" {
+  SERVE_RC=3 run -3 bash "$SCRIPT" --mode backend --no-wait
+  [[ "$output" == *"Stopping..."* ]]
+}
+
+# --- signals: the child blocks on a FIFO read (no sleep, bounded by read -t), the entrypoint runs in the background ---
+
+start_blocking_entrypoint() {
+  FIFO="$BATS_TEST_TMPDIR/fifo"
+  CHILD_PID_FILE="$BATS_TEST_TMPDIR/child.pid"
+  mkfifo "$FIFO"
+  export FIFO CHILD_PID_FILE
+  stub python '
+case "$*" in
+  *run_migrations*) exit 0 ;;
+  *serve*) echo $$ > "$CHILD_PID_FILE"; read -r -t 20 <> "$FIFO"; exit 0 ;;
+esac'
+  # a background job ignores SIGINT from the start; env puts the default back so the entrypoint's trap can run
+  env --default-signal=INT bash "$SCRIPT" --mode backend --no-wait > "$BATS_TEST_TMPDIR/ep.out" 2>&1 3>&- &
+  EP_PID=$!
+  local i
+  for ((i = 0; i < 100; i++)); do
+    [[ -s "$CHILD_PID_FILE" ]] && break
+    read -r -t 0.1 <> "$FIFO" || true
+  done
+  [[ -s "$CHILD_PID_FILE" ]] || { kill -KILL "$EP_PID" 2>/dev/null; return 1; }
+  CHILD_PID="$(cat "$CHILD_PID_FILE")"
+}
+
+signal_entrypoint() { # SIGNAL
+  local rc=0
+  kill "-$1" "$EP_PID"
+  wait "$EP_PID" || rc=$?
+  EP_RC=$rc
+}
+
+@test "SIGTERM stops the child, prints Stopping... and exits 143" {
+  start_blocking_entrypoint
+  signal_entrypoint TERM
+  [ "$EP_RC" -eq 143 ]
+  grep -q "Stopping..." "$BATS_TEST_TMPDIR/ep.out"
+  run ! kill -0 "$CHILD_PID"
+}
+
+@test "SIGINT stops the child, prints Stopping... and exits 130" {
+  start_blocking_entrypoint
+  signal_entrypoint INT
+  [ "$EP_RC" -eq 130 ]
+  grep -q "Stopping..." "$BATS_TEST_TMPDIR/ep.out"
+  run ! kill -0 "$CHILD_PID"
+}

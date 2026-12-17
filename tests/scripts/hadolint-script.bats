@@ -42,8 +42,8 @@ track() { mkdir -p "$(dirname "$1")"; echo "FROM scratch" > "$1"; git add "$1"; 
   [ "$(stub_calls)" = "hadolint Aardvark/Dockerfile Dockerfile Dockerfile.frontend sub/dir/Dockerfile.dev tools/app.Dockerfile" ]
 }
 
-# quirk: glob matches Dockerfile-*.md; review in T2 (the gap table does not list it)
-@test "an untracked Dockerfile is not linted, but a tracked docs file named Dockerfile-*.md is (quirk of the */Dockerfile* glob)" {
+# bug: fixed in T2i: the glob matches Dockerfile-*.md
+@test "an untracked Dockerfile is not linted, but a tracked docs file named Dockerfile-*.md is (the */Dockerfile* glob)" {
   track Dockerfile
   echo "FROM scratch" > Dockerfile.untracked
   track docs/Dockerfile-notes.md
