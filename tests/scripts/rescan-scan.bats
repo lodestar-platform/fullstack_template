@@ -91,6 +91,7 @@ exit "${STUB_GRYPE_RC:-0}"'
   [ "$status" -eq 0 ]
   [ "$(grep -c '^grype ' "$STUB_LOG")" -eq 1 ]
   run ! stub_called "--platform"
+  # today's name for the empty platform ("backend." + "" + ".json"); pinned so a T2 rename shows up
   [ -f parts/backend..json ]
 }
 

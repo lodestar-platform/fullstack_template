@@ -13,10 +13,10 @@ setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$ROOT/scripts/ci/hook-run.sh"
   stubs_init
-  GIT="$(command -v git)"
+  GIT="$(command -v git)" LN="$(command -v ln)" CHMOD="$(command -v chmod)"
   stubs_path_without ruff pnpm
-  # git is not among the curated system tools: link the real one in (PATH holds nothing else, so use its own ln)
-  /usr/bin/ln -s "$GIT" "$BATS_TEST_TMPDIR/curated-path/git"
+  # git is not among the curated system tools: link the real one in (PATH holds nothing else, so use the ln captured above)
+  "$LN" -s "$GIT" "$BATS_TEST_TMPDIR/curated-path/git"
   export GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR"
   R="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$R"
@@ -28,7 +28,7 @@ setup() {
 mktool() { # DIR NAME OUTPUT
   mkdir -p "$1"
   printf '#!/usr/bin/env bash\necho "%s $*"\n' "$3" > "$1/$2"
-  /usr/bin/chmod +x "$1/$2"
+  "$CHMOD" +x "$1/$2"
 }
 
 @test "no tool argument fails with the usage text" {

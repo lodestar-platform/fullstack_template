@@ -137,13 +137,14 @@ YAML
 }
 
 @test "bug: a find failure (an unreadable directory) is swallowed, and the check passes (fixed in T2a3)" {
-  [ "$(id -u)" -ne 0 ] || skip "root reads any directory"
-  secret locked/secret.yaml <<'YAML'
+  secret charts/x/secret.yaml <<'YAML'
   K: realvalue9
 YAML
-  chmod 000 locked
-  run bash "$SCRIPT"
-  chmod 755 locked
+  # a find that fails (what an unreadable directory does), whoever runs the test
+  mkdir -p "$BATS_TEST_TMPDIR/fbin"
+  printf '#!/usr/bin/env bash\necho "find: cannot read" >&2\nexit 1\n' > "$BATS_TEST_TMPDIR/fbin/find"
+  chmod +x "$BATS_TEST_TMPDIR/fbin/find"
+  PATH="$BATS_TEST_TMPDIR/fbin:$PATH" run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"No secret files found. Skipping check."* ]]
 }
