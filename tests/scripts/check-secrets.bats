@@ -98,17 +98,18 @@ YAML
   [[ "$output" == *"No secret files found."* ]]
 }
 
-@test "a real value is never printed: the file, line and key are (SENTINEL)" {
+@test "a real value is never printed, nor its key: the file and line are (SENTINEL)" {
   secret charts/x/secret.yaml <<'YAML'
   PASSWORD: SENTINEL-real-value-77
 YAML
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
   [[ "$output" != *"SENTINEL"* ]]
-  [[ "$output" == *"./charts/x/secret.yaml:4: PASSWORD (value hidden)"* ]]
+  [[ "$output" != *"PASSWORD"* ]]
+  [[ "$output" == *"./charts/x/secret.yaml:4: (value hidden)"* ]]
 }
 
-@test "a line inside a multi-line value prints no key: its text before a colon is the value (SENTINEL)" {
+@test "a line inside a multi-line value: nothing of it is printed (SENTINEL)" {
   secret secret.yaml <<'YAML'
   TOKEN: |
     SENTINEL_live_4eC39Hq:extra
@@ -117,6 +118,16 @@ YAML
   [ "$status" -eq 1 ]
   [[ "$output" != *"SENTINEL"* ]]
   [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
+}
+
+@test "a quoted value that runs onto a line at the key indent: nothing of it is printed (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  A: "line1
+  SENTINELword:foo"
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"SENTINEL"* ]]
 }
 
 @test "a key that is not a plain name is not printed either: file and line only (SENTINEL)" {
