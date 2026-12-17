@@ -1,19 +1,18 @@
 # Names tests/supply_chain/test_names.py accepts, one per line: <RULE> <subject-glob>  # <reason>
 # The subject is what the check prints: a path, or path:name. A line that matches nothing is reported as stale, and so is
-# a line without a reason; a line whose reason starts with "frozen" is never stale. Rule globs (N*) are allowed.
+# a line without a reason. A rule is an exact id (N5.3); a subject is a glob, never only wildcards. A missing file,
+# a malformed line, a wildcard rule or an all-wildcard subject fails the test even in report-only mode.
 # Three kinds belong here: upstream names (a tool or platform defines the form); frozen files (CONVENTIONS.md, AGENTS.md
 # rule 6); a different concept that shares a glossary word (the reason names the glossary row). Everything else stays
 # a reported violation until its rename lands (NAMING.md, "Names that stay as they are").
 
-# The eight frozen infra/security scripts: never edited, so their names stay.
-N* infra/security/_helpers.sh*  # frozen: AGENTS.md rule 6
-N* infra/security/sbom-generate.sh*  # frozen: AGENTS.md rule 6
-N* infra/security/scan-vulnerabilities.sh*  # frozen: AGENTS.md rule 6
-N* infra/security/scan-licenses.sh*  # frozen: AGENTS.md rule 6
-N* infra/security/generate-vex.sh*  # frozen: AGENTS.md rule 6
-N* infra/security/check-ci-hardening.sh*  # frozen: AGENTS.md rule 6
-N* infra/security/tools-install.sh*  # frozen: AGENTS.md rule 6
-N* infra/security/verify-image-digest.sh*  # frozen: AGENTS.md rule 6
+# The eight frozen infra/security scripts are never edited, so the names that break a rule stay. A line here is
+# stale when its script no longer breaks the rule, so only what the check reports today is listed; a
+# new rule that reports another frozen script gets its line here, with the reason "frozen".
+N2.9 infra/security/_helpers.sh  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:*  # frozen: AGENTS.md rule 6
+N3.6 infra/security/sbom-generate.sh:SBOM_ENABLE_*  # frozen: AGENTS.md rule 6
+N5.2 infra/security/scan-vulnerabilities.sh:GROUPING  # frozen: AGENTS.md rule 6
 
 # Names the platform or a tool defines.
 N2.3 .github/ISSUE_TEMPLATE  # upstream name: GitHub's issue-form folder

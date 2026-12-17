@@ -2,9 +2,9 @@
 
 Every rule cites its NAMING.md section (N<section>.<n>). A violation is `RULE subject: why`, where
 the subject is a path or `path:name`. tools/naming-exceptions.txt holds `RULE glob  # reason`
-lines. A rule may be a glob (`N*`); an exception whose reason starts with "frozen" is never stale (a
-frozen file may be clean today). While BLOCKING is False the test collects every violation, prints
-them as one warning, and passes.
+lines: the rule is an exact id, the subject a glob. While BLOCKING is False the test collects every
+violation (and every stale exception), prints them as one warning, and passes. A defect in the
+repository's own setup (the exceptions file, the area words) fails the test in either mode.
 
 Adoption-safe: it reads names and shell function definitions, never the placeholder, and it skips a
 tracked path that adoption moved away.
@@ -13,6 +13,7 @@ tracked path that adoption moved away.
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -40,9 +41,17 @@ UPPER_ANYWHERE = {"README.md"}
 # The tools own the names under these trees (Next.js, Astro).
 OWN_RULES = ("frontend/", "docs-site/")
 CHECKED = {"sh", "bats", "py", "yml", "yaml", "md", "json", "toml", "tpl", "txt"}
+CHECKED |= {"tf", "hcl", "tsv", "mjs"}  # N2.4, N6.6
+# N2.4 and N13.2: TypeScript modules are kebab-case, components PascalCase. frontend/ and docs-site/
+# follow their frameworks otherwise (Next.js route folders, Astro pages), a known gap: only these
+# file types are checked there.
+OWN_CHECKED = {"ts", "tsx", "mts", "mjs"}
+PASCAL = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 # Kebab-case words of two letters or more that stand for a longer word (N1, "Abbreviations").
 ABBREVIATIONS = {"cov", "rep", "py", "cfg", "ns", "kc", "kcfg", "tc"}
 # N3.3: a prefix a tool reserves (KUBE means kubectl's KUBE_ and KUBECTL_, not KUBESCAPE_).
+# The check cannot tell our names from a tool's upstream names (GH_TOKEN is the tool's): each
+# upstream read it reports needs a line in tools/naming-exceptions.txt, with "upstream name".
 RESERVED = (
     "ACTIONS_", "AWS_", "BATS_", "CLOUDSDK_", "DOCKER_", "GH_", "GIT_", "GITHUB_", "GOOGLE_",
     "HELM_", "KUBE_", "KUBECONFIG", "KUBECTL_", "LC_", "MISE_", "NPM_CONFIG_", "OS_", "OTEL_",
@@ -57,31 +66,80 @@ UPSTREAM = (
     "KUBERNETES_SERVICE_HOST",
     "HELM_KUBE",
 )
+# N3.8: a duration names its unit. Only a name whose default is a number is checked: a *_WAIT that
+# defaults to 0 or 1 is a boolean, and a default such as 5m carries its unit.
 DURATION = re.compile(r"(^|_)(TIMEOUT|INTERVAL|DELAY|WAIT|DEADLINE|PERIOD)$")
+NUMBER = re.compile(r"\d+(\.\d+)?")
+BOOLEAN_DEFAULTS = {"0", "1"}
 SWITCH = re.compile(r"(^|_)(ENABLE|DISABLE)(_|$)|_ON$")
 BAD_ENV_WORD = re.compile(r"(^|_)(ENV_NAME|STAGE|LAPTOP)(_|$)")
 SUITES = ("unit", "integration", "e2e", "contract", "live")
+# N4.1: the whole-system verbs, the only single-word targets.
+WHOLE_SYSTEM = {
+    "help", "tools", "up", "down", "start", "stop", "check", "status", "plan", "apply", "render",
+    "fmt", "lint", "test",
+}  # fmt: skip
 # N5.3: the core library stays flat.
 CORE_LIBRARIES = {"scripts/_lib.sh"}
 MAKE_TARGET = re.compile(r"^([A-Za-z0-9_.%\- ]+?)\s*:(?!=)(?!:?\s*=)")
-MAKE_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?|:|::)?=")
-ENV_DEFAULT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):[-=?]")
+MAKE_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?|:|::)?=\s*(.*)$")
+ENV_DEFAULT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):[-=?]([^}]*)\}")
+LIB_FUNCTION = re.compile(r"_?([a-z][a-z0-9_]*)::[a-z][a-z0-9_]*")
+RULE_ID = re.compile(r"^N\d+(\.\d+)?$")
+WILDCARDS_ONLY = re.compile(r"^[*?/:\[\]]+$")
 FUNCTION = re.compile(r"^\s*(?:function\s+)?([A-Za-z_][\w:.-]*)\s*\(\)\s*\{?")
 AREA_LINE = re.compile(r"^Area words:\s*(.+)$", re.MULTILINE)
 
 
+class Skipped(Exception):  # noqa: N818  the names check could not list the tree
+    """The tree cannot be listed (no git, no repository of its own, a failing git)."""
+
+
+Violation = tuple[str, str, str]  # rule, subject, why
+
+
 def tracked(root: Path) -> list[str]:
-    run = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607
-        cwd=root, capture_output=True, check=True,
-    )  # fmt: skip
-    names = (raw.decode() for raw in run.stdout.split(b"\0") if raw)
+    """Tracked and untracked (not ignored) files, so an adopted copy's renamed files count too."""
+    try:
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],  # noqa: S607
+            cwd=root, capture_output=True, check=True,
+        )  # fmt: skip
+        if Path(os.fsdecode(top.stdout.strip())).resolve() != root.resolve():
+            msg = "the directory is not the top of a git tree"
+            raise Skipped(msg)
+        run = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607
+            cwd=root, capture_output=True, check=True,
+        )  # fmt: skip
+    except OSError as err:
+        msg = f"git cannot run ({err.strerror})"
+        raise Skipped(msg) from err
+    except subprocess.CalledProcessError as err:
+        msg = f"git failed: {err.stderr.decode(errors='replace').strip()}"
+        raise Skipped(msg) from err
+    names = (os.fsdecode(raw) for raw in run.stdout.split(b"\0") if raw)  # surrogateescape
     return sorted(n for n in names if (root / n).is_file())
 
 
+def escape(text: str) -> str:
+    """A printable form of a name that may hold bytes UTF-8 cannot decode."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def area_words(root: Path) -> set[str]:
-    match = AREA_LINE.search((root / "NAMING.md").read_text(encoding="utf-8"))
-    return {w.strip() for w in match.group(1).split(",")} if match else set()
+    try:
+        match = AREA_LINE.search((root / "NAMING.md").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return set()
+    return {w.strip() for w in match.group(1).split(",") if w.strip()} if match else set()
+
+
+def area_defects(root: Path) -> list[str]:
+    """A repository defect: NAMING.md names no area words."""
+    if area_words(root):
+        return []
+    return ["NAMING.md: no `Area words:` line, or an empty list (N4.1 reads it)"]
 
 
 def read(root: Path, rel: str) -> list[str]:
@@ -89,17 +147,35 @@ def read(root: Path, rel: str) -> list[str]:
         return (root / rel).read_text(encoding="utf-8").splitlines()
     except UnicodeDecodeError:
         return []
+    except OSError as err:
+        warnings.warn(f"names check: cannot read {escape(rel)} ({err.strerror})", stacklevel=2)
+        return []
+
+
+def own_tree_violations(name: str, rel: str, ext: str) -> list[Violation]:
+    """frontend/ and docs-site/: TypeScript module names only (N2.4, N13.2)."""
+    if ext not in OWN_CHECKED:
+        return []
+    first, *rest = name.split(".")
+    pascal_ok = ext == "tsx" and PASCAL.match(first)
+    if all(KEBAB.match(seg) for seg in rest) and (KEBAB.match(first) or pascal_ok):
+        return []
+    return [("N2.4", rel, "a TypeScript module is kebab-case, a component PascalCase")]
 
 
 def file_violations(  # noqa: C901, PLR0911, PLR0912  one rule per branch
     rel: str, python_dirs: set[str]
-) -> list[tuple[str, str, str]]:
-    out: list[tuple[str, str, str]] = []
+) -> list[Violation]:
+    out: list[Violation] = []
     parts = rel.split("/")
     name = parts[-1]
     ext = name.rsplit(".", 1)[-1] if "." in name else ""
+    try:
+        rel.encode("utf-8")
+    except UnicodeEncodeError:
+        return [("N2.4", rel, "a file name is valid UTF-8")]
     if rel.startswith(OWN_RULES):
-        return out
+        return own_tree_violations(name, rel, ext)
     for i, d in enumerate(parts[:-1]):  # N2.3, once per directory
         here = "/".join(parts[: i + 1])
         if (
@@ -146,9 +222,9 @@ def file_violations(  # noqa: C901, PLR0911, PLR0912  one rule per branch
     return out
 
 
-def runner_pattern_violations(rel: str, text: str) -> list[tuple[str, str, str]]:
+def runner_pattern_violations(rel: str, text: str) -> list[Violation]:
     """N11.1: the runner's patterns (a function of the file's name and content)."""
-    out: list[tuple[str, str, str]] = []
+    out: list[Violation] = []
     is_test_module = rel.startswith("tests/") and rel.endswith(".py")
     named_wrong = not Path(rel).name.startswith("test_")
     if is_test_module and named_wrong and re.search(r"^def test_", text, re.MULTILINE):
@@ -156,8 +232,28 @@ def runner_pattern_violations(rel: str, text: str) -> list[tuple[str, str, str]]
     return out
 
 
-def make_violations(rel: str, lines: list[str], areas: set[str]) -> list[tuple[str, str, str]]:
-    out: list[tuple[str, str, str]] = []
+def target_violations(rel: str, target: str, areas: set[str]) -> list[Violation]:
+    """N4.1 and N4.3 for one make target (`version-check-%` is a pattern rule)."""
+    name = target.removesuffix("%")
+    subject = f"{rel}:{target}"
+    if not KEBAB.match(name.rstrip("-")) or (name.endswith("-") and "%" not in target):
+        return [("N4.1", subject, "a target is kebab-case, with no trailing hyphen")]
+    words = name.rstrip("-").split("-")
+    out: list[Violation] = []
+    if len(words) == 1:
+        if words[0] not in WHOLE_SYSTEM:
+            out.append(("N4.1", subject, "a single-word target is a whole-system verb"))
+    elif len(words) == 2 and words[0] == "test" and words[1] in SUITES:  # noqa: PLR2004
+        out.append(("N4.3", subject, "a suite's target is <suite>-test"))
+    elif len(words) == 2 and words[1] == "test" and words[0] in SUITES:  # noqa: PLR2004
+        pass  # <suite>-test: the one form where a suite word leads
+    elif words[0] not in areas:
+        out.append(("N4.1", subject, f"{words[0]} is not an area word (NAMING.md)"))
+    return out + [("N1", subject, f"spell out {tok}") for tok in words if tok in ABBREVIATIONS]
+
+
+def make_violations(rel: str, lines: list[str], areas: set[str]) -> list[Violation]:
+    out: list[Violation] = []
     for line in lines:
         if line.startswith((" ", "\t", "#", ".")) or "=" in line.split(":", 1)[0]:
             continue
@@ -167,36 +263,19 @@ def make_violations(rel: str, lines: list[str], areas: set[str]) -> list[tuple[s
         for target in found.group(1).split():
             if "%" in target and not target.endswith("-%"):
                 continue
-            name = target.removesuffix("%")
-            if not KEBAB.match(name.rstrip("-")) or (name.endswith("-") and "%" not in target):
-                out.append(
-                    ("N4.1", f"{rel}:{target}", "a target is kebab-case, with no trailing hyphen")
-                )
-                continue
-            first = name.split("-")[0]
-            if "-" in name and first not in areas:
-                out.append(("N4.1", f"{rel}:{target}", f"{first} is not an area word (NAMING.md)"))
-            if (
-                name.split("-")[0] == "test"
-                and name.split("-")[1:2]
-                and name.split("-")[1] in SUITES
-            ):
-                out.append(("N4.3", f"{rel}:{target}", "a suite's target is <suite>-test"))
-            out += [
-                ("N1", f"{rel}:{target}", f"spell out {tok}")
-                for tok in name.split("-")
-                if tok in ABBREVIATIONS
-            ]
+            out += target_violations(rel, target, areas)
     return out
 
 
-def env_violations(rel: str, names: set[str]) -> list[tuple[str, str, str]]:
-    out: list[tuple[str, str, str]] = []
-    for name in sorted(names):
+def env_violations(rel: str, reads: dict[str, set[str]]) -> list[Violation]:
+    """reads maps each variable name to the defaults the file gives it."""
+    out: list[Violation] = []
+    for name in sorted(reads):
         subject = f"{rel}:{name}"
         if name.startswith(RESERVED) and not name.startswith(UPSTREAM):
             out.append(("N3.3", subject, "a prefix a tool reserves"))
-        if DURATION.search(name):
+        numeric = any(NUMBER.fullmatch(d) and d not in BOOLEAN_DEFAULTS for d in reads[name])
+        if DURATION.search(name) and numeric:
             out.append(("N3.8", subject, "a duration names its unit (_SECONDS)"))
         if SWITCH.search(name):
             out.append(
@@ -212,6 +291,23 @@ def env_violations(rel: str, names: set[str]) -> list[tuple[str, str, str]]:
     return out
 
 
+def shell_reads(lines: list[str]) -> dict[str, set[str]]:
+    reads: dict[str, set[str]] = {}
+    for ln in lines:
+        for name, default in ENV_DEFAULT.findall(ln):
+            reads.setdefault(name, set()).add(default.strip("\"'"))
+    return reads
+
+
+def make_reads(lines: list[str]) -> dict[str, set[str]]:
+    reads = shell_reads(lines)
+    for ln in lines:
+        m = MAKE_VAR.match(ln)
+        if m and m.group(1).isupper():
+            reads.setdefault(m.group(1), set()).add(m.group(2).strip())
+    return reads
+
+
 def library_stem(rel: str) -> str | None:
     name = Path(rel).name
     if rel in CORE_LIBRARIES or not name.endswith(".sh"):
@@ -222,37 +318,40 @@ def library_stem(rel: str) -> str | None:
     return None
 
 
-def shell_violations(rel: str, lines: list[str]) -> list[tuple[str, str, str]]:
-    out: list[tuple[str, str, str]] = []
+def shell_violations(rel: str, lines: list[str]) -> list[Violation]:
+    out: list[Violation] = []
     lib = library_stem(rel)
     for line in lines:
         found = FUNCTION.match(line)
         if not found:
             continue
         fn = found.group(1)
-        if "::" in fn:
-            ok = bool(re.fullmatch(r"_?[a-z][a-z0-9_]*::[a-z][a-z0-9_]*", fn))
-        else:
-            ok = bool(SNAKE.match(fn)) and lib is None
-        if not ok and "::" not in fn and not SNAKE.match(fn):
-            out.append(("N5.2", f"{rel}:{fn}", "a function is snake_case"))
-        elif not ok and lib is not None:
-            out.append(("N5.3", f"{rel}:{fn}", f"a library function is {lib}::<verb>"))
-        elif "::" in fn and not ok:
-            out.append(("N5.3", f"{rel}:{fn}", "a library function is <library>::<verb>"))
+        subject = f"{rel}:{fn}"
+        if "::" in fn:  # N5.3: <library>::<verb>, the library being the file stem
+            m = LIB_FUNCTION.fullmatch(fn)
+            if not m:
+                out.append(("N5.3", subject, "a library function is <library>::<verb>"))
+            elif lib is None:
+                out.append(("N5.3", subject, "only a library file defines <library>:: names"))
+            elif m.group(1) != lib:
+                out.append(("N5.3", subject, f"the prefix is the file stem: {lib}::<verb>"))
+        elif not SNAKE.match(fn):
+            out.append(("N5.2", subject, "a function is snake_case"))
+        elif lib is not None:
+            out.append(("N5.3", subject, f"a library function is {lib}::<verb>"))
     return out
 
 
-def find_violations(root: Path, files: list[str] | None = None) -> list[tuple[str, str, str]]:
+def find_violations(root: Path, files: list[str] | None = None) -> list[Violation]:
     files = tracked(root) if files is None else files
-    areas = area_words(root) if (root / "NAMING.md").is_file() else set()
+    areas = area_words(root)
     python_dirs = {
         "/".join(Path(f).parts[:i])
         for f in files
         if f.endswith("__init__.py")
         for i in range(1, len(Path(f).parts))
     }
-    out: list[tuple[str, str, str]] = []
+    out: list[Violation] = []
     for rel in files:
         out += file_violations(rel, python_dirs)
         if rel.startswith(OWN_RULES) or (
@@ -263,11 +362,7 @@ def find_violations(root: Path, files: list[str] | None = None) -> list[tuple[st
         out += runner_pattern_violations(rel, "\n".join(lines))
         if rel == "Makefile":
             out += make_violations(rel, lines, areas)
-            names = {
-                m.group(1) for ln in lines if (m := MAKE_VAR.match(ln)) and m.group(1).isupper()
-            }
-            names |= {n for ln in lines for n in ENV_DEFAULT.findall(ln)}
-            out += env_violations(rel, names)
+            out += env_violations(rel, make_reads(lines))
             out += [
                 ("N3.1", f"{rel}:{m.group(1)}", "a make variable is UPPER_SNAKE")
                 for ln in lines
@@ -276,38 +371,52 @@ def find_violations(root: Path, files: list[str] | None = None) -> list[tuple[st
                 and "_" not in m.group(1)[:1]
             ]
         elif rel.endswith((".sh", ".bats")):
-            out += env_violations(rel, {n for ln in lines for n in ENV_DEFAULT.findall(ln)})
+            out += env_violations(rel, shell_reads(lines))
             out += shell_violations(rel, lines)
-    return sorted(set(out))
+    return sorted({(r, escape(s), w) for r, s, w in out})
 
 
-def load_exceptions(root: Path) -> list[tuple[str, str, str]]:
+def exception_entries(root: Path) -> tuple[list[Violation], list[str]]:
+    """The exceptions file's lines as (rule, subject-glob, reason), and its defects."""
     path = root / EXCEPTIONS
-    if not path.is_file():
-        return []
-    out: list[tuple[str, str, str]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        return [], [f"{EXCEPTIONS}: missing or unreadable ({type(err).__name__})"]
+    entries: list[Violation] = []
+    defects: list[str] = []
+    for n, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
         head, _, reason = line.partition("#")
         fields = head.split()
+        where = f"{EXCEPTIONS}:{n}"
         if len(fields) != FIELDS or not reason.strip():
-            out.append(("exceptions", line, "a line is `RULE subject-glob  # reason`"))
-            continue
-        out.append((fields[0], fields[1], reason.strip()))
-    return out
+            defects.append(f"{where}: a line is `RULE subject-glob  # reason`")
+        elif not RULE_ID.match(fields[0]):
+            defects.append(f"{where}: the rule {fields[0]} is not an exact id like N5.3")
+        elif WILDCARDS_ONLY.match(fields[1]):
+            defects.append(f"{where}: the subject {fields[1]} is only wildcards")
+        else:
+            entries.append((fields[0], fields[1], reason.strip()))
+    return entries, defects
+
+
+def setup_defects(root: Path) -> list[str]:
+    """Defects in the repository's own naming setup: they fail in report-only mode too."""
+    return area_defects(root) + exception_entries(root)[1]
 
 
 def check(root: Path, files: list[str] | None = None) -> list[str]:
     """The violations that no exception covers, plus the exceptions that match nothing."""
-    exceptions = load_exceptions(root)
+    exceptions = exception_entries(root)[0]
     used: set[int] = set()
-    left: list[tuple[str, str, str]] = []
+    left: list[Violation] = []
     for rule, subject, why in find_violations(root, files):
         hits = [
             i
             for i, (r, g, _) in enumerate(exceptions)
-            if fnmatch.fnmatchcase(rule, r) and fnmatch.fnmatchcase(subject, g)
+            if r == rule and fnmatch.fnmatchcase(subject, g)
         ]
         used.update(hits)
         if not hits:
@@ -315,10 +424,9 @@ def check(root: Path, files: list[str] | None = None) -> list[str]:
     stale = [
         ("exceptions", f"{r} {g}", "matches nothing: remove it")
         for i, (r, g, _) in enumerate(exceptions)
-        if r != "exceptions" and i not in used and not exceptions[i][2].startswith("frozen")
+        if i not in used
     ]
-    malformed = [(r, s, w) for r, s, w in exceptions if r == "exceptions"]
-    return [f"{r} {s}: {w}" for r, s, w in sorted(left + stale + malformed)]
+    return [f"{r} {s}: {w}" for r, s, w in sorted(left + stale)]
 
 
 def enforce(violations: list[str]) -> None:
@@ -331,21 +439,44 @@ def enforce(violations: list[str]) -> None:
     warnings.warn(text, UserWarning, stacklevel=2)
 
 
+def run_names(root: Path) -> None:
+    defects = setup_defects(root)
+    if defects:
+        pytest.fail("names: the naming setup is broken\n" + "\n".join(defects), pytrace=False)
+    try:
+        violations = check(root)
+    except Skipped as err:
+        text = f"names check skipped: {err}"
+        if BLOCKING:
+            pytest.fail(text, pytrace=False)
+        warnings.warn(text, UserWarning, stacklevel=2)
+        return
+    enforce(violations)
+
+
 def test_names_follow_naming_md() -> None:
-    enforce(check(ROOT))
+    run_names(ROOT)
+
+
+def test_the_real_naming_md_names_its_area_words() -> None:
+    words = area_words(ROOT)
+    assert {"kind", "docs"} <= words
+    assert "test" not in words  # `test` is a whole-system verb, not an area
 
 
 # ----- the check itself, on a small fixture tree -----
 
+FIXTURE_AREAS = "Area words: db, kind, docs\n"
 
-def fixture_tree(tmp_path: Path) -> Path:
+
+def fixture_tree(tmp_path: Path, exceptions: str | None = None) -> Path:
     files = {
-        "NAMING.md": "Area words: db, test\n",
+        "NAMING.md": FIXTURE_AREAS,
         "README.md": "x\n",
         "scripts/good-script.sh": "#!/bin/sh\nrun_it() { :; }\n",
         "scripts/Bad_Script.sh": "#!/bin/sh\nrunIt() { :; }\nx=${HELM_TIMEOUT:-1}\n",
         "scripts/_lib.sh": "die() { :; }\n",
-        "tools/naming-exceptions.txt": "N2.4 scripts/Bad_Script.sh  # an upstream name\n",
+        EXCEPTIONS: exceptions or "N2.4 scripts/Bad_Script.sh  # an upstream name\n",
     }
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -357,22 +488,35 @@ def fixture_files(root: Path) -> list[str]:
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
 
 
+def blocking(monkeypatch: pytest.MonkeyPatch, value: bool) -> None:  # noqa: FBT001
+    monkeypatch.setattr(sys.modules[__name__], "BLOCKING", value)
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)  # noqa: S607
+
+
 def test_the_fixture_violations_are_found_and_an_exception_removes_one(tmp_path: Path) -> None:
     root = fixture_tree(tmp_path)
     found = check(root, fixture_files(root))
     assert "N5.2 scripts/Bad_Script.sh:runIt: a function is snake_case" in found
     assert any(v.startswith("N3.3 scripts/Bad_Script.sh:HELM_TIMEOUT") for v in found)
-    assert any(v.startswith("N3.8 scripts/Bad_Script.sh:HELM_TIMEOUT") for v in found)
+    assert not any(v.startswith("N3.8") for v in found)  # a default of 1 is a boolean
     assert not any(v.startswith("N2.4 scripts/Bad_Script.sh") for v in found)  # the exception
     assert not any("good-script" in v or "_lib.sh:die" in v for v in found)
 
 
 def test_a_stale_exception_is_reported(tmp_path: Path) -> None:
-    root = fixture_tree(tmp_path)
-    (root / EXCEPTIONS).write_text("N2.4 nothing/*  # gone\n", encoding="utf-8")
+    root = fixture_tree(tmp_path, "N2.4 nothing/*  # gone\n")
     assert "exceptions N2.4 nothing/*: matches nothing: remove it" in check(
         root, fixture_files(root)
     )
+
+
+def test_a_frozen_script_exception_that_matches_nothing_is_stale(tmp_path: Path) -> None:
+    root = fixture_tree(tmp_path, "N5.3 infra/security/_helpers.sh:*  # frozen: AGENTS.md rule 6\n")
+    stale = "exceptions N5.3 infra/security/_helpers.sh:*: matches nothing: remove it"
+    assert stale in check(root, fixture_files(root))
 
 
 def test_report_only_warns_and_passes(tmp_path: Path) -> None:
@@ -386,7 +530,195 @@ def test_flipping_blocking_makes_the_same_violations_fail(
 ) -> None:
     root = fixture_tree(tmp_path)
     violations = check(root, fixture_files(root))
-    monkeypatch.setattr(sys.modules[__name__], "BLOCKING", True)
+    blocking(monkeypatch, True)  # noqa: FBT003
     with pytest.raises(pytest.fail.Exception, match="runIt"):
         enforce(violations)
     enforce([])  # nothing to report: still passes
+
+
+# ----- N4.1, N4.3: make targets -----
+
+
+def targets(*names: str) -> list[str]:
+    lines = [f"{name}:" for name in names]
+    return [f"{r} {s}" for r, s, _ in make_violations("Makefile", lines, {"kind", "docs"})]
+
+
+def test_a_suite_target_is_suite_dash_test() -> None:
+    assert targets("unit-test", "e2e-test") == []
+    assert targets("test-unit") == ["N4.3 Makefile:test-unit"]
+
+
+def test_a_test_target_that_is_no_suite_is_not_an_area() -> None:
+    assert targets("test-fast") == ["N4.1 Makefile:test-fast"]
+    assert targets("unit-build") == ["N4.1 Makefile:unit-build"]
+    assert targets("unit-test-fast") == ["N4.1 Makefile:unit-test-fast"]
+
+
+def test_a_single_word_target_is_a_whole_system_verb() -> None:
+    assert targets("check", "test", "lint", "tools") == []
+    assert targets("shellcheck", "deploy", "all") == [
+        "N4.1 Makefile:shellcheck", "N4.1 Makefile:deploy", "N4.1 Makefile:all",
+    ]  # fmt: skip
+
+
+def test_an_area_target_and_a_trailing_hyphen() -> None:
+    assert targets("kind-up", "docs-check") == []
+    assert targets("version-check-") == ["N4.1 Makefile:version-check-"]
+    assert sorted(targets("test-cov-html")) == [
+        "N1 Makefile:test-cov-html",
+        "N4.1 Makefile:test-cov-html",
+    ]
+
+
+# ----- N3.8, N3.3: environment names -----
+
+
+def env(*lines: str) -> list[str]:
+    return [f"{r} {s}" for r, s, _ in env_violations("a.sh", shell_reads(list(lines)))]
+
+
+def test_a_duration_is_flagged_only_when_its_default_is_a_number() -> None:
+    assert env("x=${FOO_TIMEOUT:-30}") == ["N3.8 a.sh:FOO_TIMEOUT"]
+    assert env("x=${FOO_WAIT:-1}", "x=${BAR_WAIT:-0}") == []  # booleans
+    assert env("x=${FOO_TIMEOUT:-5m}", "x=${FOO_TIMEOUT_SECONDS:-30}") == []
+    assert env("x=${FOO_TIMEOUT:-}") == []
+
+
+def test_a_reserved_prefix_is_flagged_but_an_upstream_read_is_not() -> None:
+    assert env("${HELM_RELEASE:-x}") == ["N3.3 a.sh:HELM_RELEASE"]
+    assert env("${GITHUB_SHA:-}", "${KUBECONFIG:-}") == []
+
+
+# ----- N5.3: library function names -----
+
+
+def shell(rel: str, *lines: str) -> list[str]:
+    return [f"{r} {s}" for r, s, _ in shell_violations(rel, list(lines))]
+
+
+def test_the_library_prefix_is_the_file_stem() -> None:
+    assert shell("scripts/lib/bar-lib.sh", "bar_lib::run() {") == []
+    assert shell("scripts/lib/bar-lib.sh", "foo::x() {") == ["N5.3 scripts/lib/bar-lib.sh:foo::x"]
+    assert shell("scripts/lib/bar-lib.sh", "_bar_lib::helper() {") == []
+    assert shell("scripts/run.sh", "foo::x() {") == ["N5.3 scripts/run.sh:foo::x"]
+
+
+# ----- the setup defects: they fail in report-only mode -----
+
+
+@pytest.mark.parametrize(
+    ("text", "defect"),
+    [
+        ("N2.4 scripts/x.sh\n", f"{EXCEPTIONS}:1: a line is"),
+        ("N2.4 scripts/x.sh  #   \n", f"{EXCEPTIONS}:1: a line is"),
+        ("# c\nN2.4  # no subject\n", f"{EXCEPTIONS}:2: a line is"),
+        ("N* scripts/x.sh  # r\n", f"{EXCEPTIONS}:1: the rule N* is not an exact id"),
+        ("N2.4.1 scripts/x.sh  # r\n", f"{EXCEPTIONS}:1: the rule N2.4.1 is not an exact id"),
+        ("N2.4 *  # r\n", f"{EXCEPTIONS}:1: the subject * is only wildcards"),
+        ("N2.4 **  # r\n", f"{EXCEPTIONS}:1: the subject ** is only wildcards"),
+        ("N2.4 */*  # r\n", f"{EXCEPTIONS}:1: the subject */* is only wildcards"),
+    ],
+)
+def test_an_exceptions_file_defect_fails_even_in_report_only_mode(
+    tmp_path: Path, text: str, defect: str
+) -> None:
+    root = fixture_tree(tmp_path, text)
+    assert BLOCKING is False
+    with pytest.raises(pytest.fail.Exception, match=re.escape(defect)):
+        run_names(root)
+
+
+def test_a_missing_exceptions_file_fails(tmp_path: Path) -> None:
+    root = fixture_tree(tmp_path)
+    (root / EXCEPTIONS).unlink()
+    with pytest.raises(pytest.fail.Exception, match="missing or unreadable"):
+        run_names(root)
+
+
+def test_a_naming_md_without_area_words_fails(tmp_path: Path) -> None:
+    root = fixture_tree(tmp_path)
+    for text in ("no line here\n", "Area words:   \n"):
+        (root / "NAMING.md").write_text(text, encoding="utf-8")
+        with pytest.raises(pytest.fail.Exception, match="Area words"):
+            run_names(root)
+    (root / "NAMING.md").unlink()
+    with pytest.raises(pytest.fail.Exception, match="Area words"):
+        run_names(root)
+
+
+# ----- listing the tree, reading files -----
+
+
+def test_without_a_git_tree_report_only_warns_and_passes(tmp_path: Path) -> None:
+    root = fixture_tree(tmp_path)
+    with pytest.warns(UserWarning, match="names check skipped: "):
+        run_names(root)
+
+
+def test_without_a_git_tree_blocking_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = fixture_tree(tmp_path)
+    blocking(monkeypatch, True)  # noqa: FBT003
+    with pytest.raises(pytest.fail.Exception, match="names check skipped: "):
+        run_names(root)
+
+
+def test_a_missing_git_is_skipped_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = fixture_tree(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path / "no-bin"))
+    with pytest.warns(UserWarning, match=r"names check skipped: git cannot run"):
+        run_names(root)
+
+
+def test_a_directory_inside_another_repository_is_skipped(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    inner = fixture_tree(tmp_path / "inner")
+    with pytest.raises(Skipped, match="not the top of a git tree"):
+        tracked(inner)
+
+
+def test_tracked_lists_untracked_files_and_skips_ignored_and_deleted_ones(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    for rel, text in {
+        ".gitignore": "ignored.txt\n",
+        "kept.sh": "x\n",
+        "gone.sh": "x\n",
+        "new.sh": "x\n",
+        "ignored.txt": "x\n",
+    }.items():
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    git(tmp_path, "add", ".gitignore", "kept.sh", "gone.sh")
+    (tmp_path / "gone.sh").unlink()
+    assert tracked(tmp_path) == [".gitignore", "kept.sh", "new.sh"]
+
+
+def test_a_file_that_cannot_be_read_warns_and_the_run_goes_on(tmp_path: Path) -> None:
+    root = fixture_tree(tmp_path)
+    with pytest.warns(UserWarning, match=r"cannot read scripts/gone.sh"):
+        found = find_violations(root, [*fixture_files(root), "scripts/gone.sh"])
+    assert any(v[1] == "scripts/Bad_Script.sh:runIt" for v in found)
+
+
+def test_a_file_name_that_is_not_utf8_is_a_violation_not_a_crash(tmp_path: Path) -> None:
+    root = fixture_tree(tmp_path)
+    odd = os.fsdecode(b"scripts/caf\xe9.sh")
+    (root / odd).write_text("x\n", encoding="utf-8")
+    found = find_violations(root, [odd])
+    assert found == [("N2.4", r"scripts/caf\udce9.sh", "a file name is valid UTF-8")]
+
+
+# ----- the file types -----
+
+
+def test_hcl_tsv_and_mjs_names_are_checked_and_typescript_follows_its_rule() -> None:
+    def names(*rels: str) -> list[str]:
+        return [v[1] for rel in rels for v in file_violations(rel, set())]
+
+    assert names("tools/Bad_Name.tsv", "infra/Bad.hcl", "scripts/Bad_one.mjs") == [
+        "tools/Bad_Name.tsv", "infra/Bad.hcl", "scripts/Bad_one.mjs",
+    ]  # fmt: skip
+    assert names("frontend/lib/useHealth.ts", "frontend/components/ConfirmModal.ts") == [
+        "frontend/lib/useHealth.ts", "frontend/components/ConfirmModal.ts",
+    ]  # fmt: skip
+    assert names("frontend/components/ConfirmModal.tsx", "frontend/lib/query.test.tsx") == []
+    assert names("frontend/app/(ui)/page.tsx", "frontend/README.md") == []
