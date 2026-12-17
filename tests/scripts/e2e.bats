@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # e2e.bats — scripts/e2e.sh against stub kubectl, helm, yq and curl: argument parsing, the dry-run deploy, the
-# render verdicts, and the verify sweep (healthy, and with a failing check). Known bugs are pinned with
-# "# bug: fixed in T2x". Nothing reaches a cluster; the stubs answer what the checks ask.
+# render verdicts, and the verify sweep (healthy, and with a failing check). Nothing reaches a cluster; the stubs answer what the checks ask.
 # -----------------------------------------------------------------------------
 
 # shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
@@ -18,6 +17,7 @@ setup() {
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
   unset DRY_RUN LIB_ASSUME_YES
   export DEPLOY_RELEASE=demo
+  export STUB_DEPLOY_JSON='{"items":[{"metadata":{"name":"fx-backend"},"spec":{"replicas":1},"status":{"availableReplicas":1}}]}'
   MANIFEST="$BATS_TEST_TMPDIR/manifest.yaml"
   cat > "$MANIFEST" <<'YAML'
 ---
@@ -48,12 +48,14 @@ case " $* " in
   *" template "*) [[ -z "${STUB_HELM_WARN:-}" ]] || echo "$STUB_HELM_WARN" >&2; cat "$MANIFEST" ;;
   *" get manifest "*) cat "$MANIFEST" ;;
 esac'
-  # kubectl: a healthy cluster. STUB_READY is the postgres container flag; STUB_LAGGING is what the
-  # "available < replicas" query returns; STUB_DBURL what the backend pod prints for its database URL.
+  # jq stays the real tool, as a stub so the curated-PATH test finds it: it only parses the JSON the kubectl stub prints.
+  stub jq "exec $(command -v jq) \"\$@\""
+  # kubectl: a healthy cluster. STUB_READY is the postgres container flag; STUB_DEPLOY_JSON is what
+  # `get deploy -o json` returns; STUB_DBURL what the backend pod prints for its database URL.
   stub kubectl '
 case " $* " in
   *" cluster-info "*) ;;
-  *"availableReplicas <"*) printf "%s" "${STUB_LAGGING:-}" ;;
+  *" get deploy "*" -o json"*) printf "%s" "$STUB_DEPLOY_JSON" ;;
   *"containerStatuses[0].ready"*) echo "${STUB_READY:-true}" ;;
   *"containerStatuses[0].restartCount"*) echo 0 ;;
   *"metadata.name"*"succeeded"*) echo "rel-migrate-r1|1||" ;;
@@ -210,20 +212,76 @@ esac'
   [[ "$output" == *"GET /health → 200"*"FAIL"*"health=503"* ]]
 }
 
-@test "verify: a lagging deployment fails; an empty answer from the query passes" {
-  STUB_LAGGING="fx-backend" run bash "$SCRIPT" verify --env dev
+@test "verify: a lagging deployment fails" {
+  STUB_DEPLOY_JSON='{"items":[{"metadata":{"name":"fx-backend"},"spec":{"replicas":2},"status":{"availableReplicas":1}}]}' run bash "$SCRIPT" verify --env dev
   [ "$status" -eq 1 ]
   [[ "$output" == *"deployments available"*"FAIL"*"not yet available: fx-backend"* ]]
 }
 
-@test "bug: the availability query cannot see a Deployment with zero available replicas (fixed in T2e1)" {
-  # kubectl's jsonpath compares a missing availableReplicas with nothing, so a Deployment with none
-  # available is not listed and the check passes. The stub answers empty, as the real query does then.
-  # The query text is the main assertion: it changes when T2e1 changes the check.
-  run bash "$SCRIPT" verify --env dev
-  stub_called '?(@.status.availableReplicas < @.spec.replicas)'
+@test "verify: a Deployment with no availableReplicas field is not ready" {
+  STUB_DEPLOY_JSON='{"items":[{"metadata":{"name":"fx-backend"},"spec":{"replicas":1},"status":{}}]}' run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"deployments available"*"FAIL"*"not yet available: fx-backend"* ]]
+}
+
+@test "render: a helm template failure shows helm's error and exits non-zero" {
+  stub helm 'echo "Error: template: demo/templates/x.yaml: bad value" >&2; exit 1'
+  run bash "$SCRIPT" render --env dev
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"helm template failed (exit 1)"* ]]
+  [[ "$output" == *"Error: template: demo/templates/x.yaml: bad value"* ]]
+}
+
+@test "a yq failure on the values file shows the cause" {
+  stub yq 'echo "yq: bad file" >&2; exit 1'
+  run bash "$SCRIPT" render --env dev
+  [[ "$output" == *"yq failed on "*"(exit 1): yq: bad file"* ]]
+}
+
+# One python process holds a listening port while the script runs as its child (no background process).
+@test "verify --port with a busy port is refused with exit 2 before anything runs" {
+  run python3 -c '
+import socket, subprocess, sys
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen()
+p = s.getsockname()[1]
+r = subprocess.run(["bash", sys.argv[1], "verify", "--env", "dev", "--port", str(p)], capture_output=True, text=True)
+print(r.stdout + r.stderr); print("rc=%d port=%d" % (r.returncode, p))' "$SCRIPT"
+  [[ "$output" == *"is busy on 127.0.0.1"* ]]
+  [[ "$output" == *"rc=2 "* ]]
+  run ! grep -q "port-forward" "$STUB_LOG"
+}
+
+@test "verify --port with a free port forwards that port" {
+  port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  run bash "$SCRIPT" verify --env dev --port "$port"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"deployments available"*"PASS"*"all deployments have their replicas Available"* ]]
+  stub_called "port-forward -n demo-dev svc/demo-backend ${port}:8000"
+}
+
+@test "verify --port rejects a non-number with exit 2" {
+  run bash "$SCRIPT" verify --env dev --port abc
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--port needs a number"* ]]
+}
+
+@test "verify without --port picks a free port, not a fixed one" {
+  run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  line="$(grep -F "kubectl port-forward" "$STUB_LOG")"
+  [[ "$line" =~ svc/demo-backend\ ([0-9]+):8000 ]]
+  [ "${BASH_REMATCH[1]}" -ge 1024 ]
+  stub_called "http://127.0.0.1:${BASH_REMATCH[1]}/api/v1/health"
+}
+
+@test "verify follows --release for every service and secret name it reads" {
+  run bash "$SCRIPT" verify --env dev --release acme
+  [ "$status" -eq 0 ]
+  stub_called "svc/acme-backend"
+  stub_called "exec -n acme-dev deploy/acme-backend"
+  stub_called "logs -n acme-dev deploy/acme-backend"
+  stub_called "get secret -n acme-dev-db acme-db-credentials"
+  stub_called "get secret -n acme-dev acme-secret"
+  run ! grep -E "^kubectl .*your-service-name" "$STUB_LOG"
 }
 
 @test "verify: a database URL that is not postgresql is a failure, an unreadable one a warning" {

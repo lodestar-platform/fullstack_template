@@ -216,6 +216,12 @@ kubectl -n your-service-name-<env> get svc
 kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_name.backend.healthcheck
 ```
 
+### `e2e.sh`: port is busy (exit 2)
+
+**Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
+
+**Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
+
 ### Database Connection Issues
 
 **Symptom**: Backend cannot connect to PostgreSQL

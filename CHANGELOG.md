@@ -49,6 +49,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`scripts/e2e.sh` (`make k8s-deploy`) no longer reads a missing field as ready, hides its errors or fixes names.** A Deployment with no `availableReplicas` field is now not ready (read through `kubectl -o json | jq`, so `jq` is a required tool); a `helm template` failure prints Helm's error and exits 1; a `yq` failure on the values file prints its cause; the verify port-forward takes a free local port instead of always `8000`, and the new `--port N` refuses a busy port with exit 2; the verify checks follow `--release` instead of the name `your-service-name`. **Nothing to do when adopting:** have `jq` installed (`make tools` provides it); a script that read the fixed port `8000` must pass `--port 8000`.
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
 
