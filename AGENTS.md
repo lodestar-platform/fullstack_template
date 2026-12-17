@@ -51,6 +51,9 @@ Adapt the placeholder before running the app for real:
    IDs (redact them). CI's secret-template check and gitleaks fail the run on a leak.
 8. **Version comes from Git tags (`setuptools_scm`) — never hard-code `__version__`.**
    [`CONVENTIONS.md`](./CONVENTIONS.md#6-version-comes-from-git-never-from-a-literal)
+9. **New names follow [`NAMING.md`](./NAMING.md); an exception needs a line in `tools/naming-exceptions.txt`.** A name that
+   breaks the rules is copied by the next contributor and then needs a rename with an alias. Run
+   `.venv/bin/python -m pytest tests/supply_chain/test_names.py` to list today's violations (report-only for now).
 
 ## Known pitfalls
 

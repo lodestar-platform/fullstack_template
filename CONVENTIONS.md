@@ -140,6 +140,7 @@ rather than restating it:
 | Concern | Depth |
 |---|---|
 | Naming / adaptation | [`wiki/adaptation.md`](wiki/adaptation.md) |
+| Naming rules (files, make, env vars, shell) | [`NAMING.md`](./NAMING.md) |
 | Backend layering | [`wiki/backend-architecture.md`](wiki/backend-architecture.md) |
 | Single-source / DRY | [`CONTRIBUTING.md`](./CONTRIBUTING.md) (workflow) |
 | Config-driven values | [`wiki/infrastructure.md`](wiki/infrastructure.md), [`wiki/environment-variables.md`](wiki/environment-variables.md) |

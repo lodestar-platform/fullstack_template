@@ -33,6 +33,7 @@ agent
 README.md
 CONTRIBUTING.md
 CONVENTIONS.md
+NAMING.md
 AGENTS.md
 CHANGELOG.md
 # The wiki pages that explain the placeholder or run the adapter against the template: adoption,
