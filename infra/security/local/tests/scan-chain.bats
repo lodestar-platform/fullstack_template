@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-chain.bats — unit tests for devsec.sh's scan chain + fail policy
+# scan-chain.bats — unit tests for devsec.sh's scan chain + fail policy
 # cmd_sbom/vuln/license/vex/audit/ci_hardening + cmd_all, and the CI-mirroring gate:
 # STOP steps (sbom/vuln/vex/ci-hardening) halt the chain
 # and fail the gate; REPORT steps (license/audit) warn and continue.

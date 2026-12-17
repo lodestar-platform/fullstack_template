@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-dast.bats — unit tests for the dynamic app scan (infra/security/local/
+# scan-dast.bats — unit tests for the dynamic app scan (infra/security/local/
 # scan-dast.sh), the single source shared by the CI `dast_scan` job and
 # `devsec.sh dast`. Two stubs go on PATH: `docker` (records its argv; `run -d`
 # echoes a container id, `--rm … zap-baseline.py` writes the SARIF/JSON and exits
