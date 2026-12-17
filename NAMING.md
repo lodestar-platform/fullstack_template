@@ -73,10 +73,10 @@ A tool's own word keeps its form (`kubeconfig`). The check flags the known short
 | N2.1 | The repository is lowercase kebab-case | `fullstack-template` |
 | N2.3 | A directory is one lowercase word, else kebab-case. A Python package directory may use `_` (PEP 8 module names) | `gitops`, `docs-site`, `tests/supply_chain` |
 | N2.4 | A file name follows its language. Kebab-case: shell, YAML, Markdown, JSON, workflows. snake_case: Python. PascalCase: components. Executables end in `.sh`. A leading `.` is the tool's (`.pre-commit-config.yaml`) | `ovh-preflight.sh`, `safe_extract.py` |
-| N2.5 | Root files GitHub or agents look for are UPPERCASE: `README.md`, `AGENTS.md`, `NAMING.md`, `CONVENTIONS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `CLAUDE.md`, `LICENSE`, `Makefile`, `Dockerfile*`; a `README.md` may sit in any folder. Every other doc is lowercase kebab-case | `wiki/roadmap-supply-chain.md` |
+| N2.5 | Root files GitHub or agents look for are UPPERCASE: `README.md`, `AGENTS.md`, `NAMING.md`, `CONVENTIONS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `CLAUDE.md`, `LICENSE`, `Makefile`, `Dockerfile*`; a `README.md` may sit in any folder. Every other doc is lowercase kebab-case | `roadmap-supply-chain.md` |
 | N2.6 | Sequenced docs carry 4 digits, `NNNN-<slug>.md` | `0035-kind-default-local-cluster.md` |
 | N2.7 | A data file that varies by environment: `<name>.<env>.<ext>`. The base file has no environment part | `values.prod.yaml` |
-| N2.9 | Sourced shell libraries live in a `lib/` folder, never beside the scripts under a leading `_` | `scripts/lib/kind.sh` |
+| N2.9 | Sourced shell libraries live in a `lib/` folder, never beside the scripts under a leading `_` | `kind.sh` in `lib/` |
 | N2.10 | A leading `_` in a file name only where the tool gives it meaning | Helm `_helpers.tpl`, Python `_private.py` |
 
 The check skips `frontend/` and `docs-site/`: Next.js and Astro define the names there (route folders,
@@ -105,7 +105,7 @@ PascalCase components).
 | N4.1 | A target is kebab-case `<area>-<verb>[-<variant>]`, its area one of the area words below. Whole-system verbs stand alone: `help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test`. No trailing hyphen | `kind-up`, `compose-down`; `test` |
 | N4.2 | `make <area>-<verb>` runs the script of that area when there is one | `make kind-up` runs `scripts/kind-up.sh` |
 | N4.3 | `test` runs every suite and `<suite>-test` one; `check` runs every gate and `<area>-check` one | `unit-test`, `e2e-test`; `docs-check` |
-| N4.4 | A value a person gives one target is that script's long option, written `UPPER_SNAKE`; the Makefile passes it as the option, never through the environment | `make down DELETE_IMAGE=1` runs `scripts/down.sh --delete-image` |
+| N4.4 | A value a person gives one target is that script's long option, written `UPPER_SNAKE`; the Makefile passes it as the option, never through the environment | `make kind-up KIND_NODE=floor` passes `--kind-node floor` |
 | N4.5 | Every target a person runs has a help line. `help` is the default goal. Every target is `.PHONY` unless it makes a file | |
 
 **Area words** (the only first segments of multi-part make targets and of script names; the check reads this line):
