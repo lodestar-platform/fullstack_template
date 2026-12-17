@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# manifest-reader.bats — scripts/_manifest.sh, the one reader of a Helm manifest for
+# manifest-reader.bats — scripts/lib/manifest.sh, the one reader of a Helm manifest for
 # migrate-to-bootstrap.sh and k8s-env.sh: the kind/namespace/name of each top-level document, and a
 # refusal of whatever it cannot classify.
 # -----------------------------------------------------------------------------
@@ -9,7 +9,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   # shellcheck source=/dev/null
-  source "$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/scripts/_manifest.sh"
+  source "$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/scripts/lib/manifest.sh"
 }
 
 objects() { printf '%s\n' "$1" | manifest_lf | manifest_objects rel-ns; }

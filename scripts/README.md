@@ -2,7 +2,7 @@
 
 A small, cohesive set of bash tools for running the two-image stack
 (**backend** / **frontend**) on a local cluster (minikube / kind).
-Every script is config-driven, shares one runtime (`_lib.sh`), and follows the
+Every script is config-driven, shares one runtime (`lib/common.sh`), and follows the
 same conventions so they compose into a predictable workflow.
 
 > These are **local developer tools**, not production deployment automation.
@@ -31,14 +31,14 @@ same conventions so they compose into a predictable workflow.
 | [`db-backup.sh`](#db-backupsh) | Trigger the pg-backup CronJob and fetch the dump |
 | [`smoke-test.sh`](#smoke-testsh) | Synthetic end-to-end HTTP checks with text/JSON/JUnit reports |
 | [`certs-local.sh`](#certs-localsh) | Wire self-signed TLS for local HTTPS (cert-manager) |
-| [`_lib.sh`](#shared-conventions) | Shared runtime: logging, dry-run, secret safety, namespace discovery |
+| [`lib/common.sh`](#shared-conventions) | Shared runtime: logging, dry-run, secret safety, namespace discovery |
 | [`services.yaml`](#servicesyaml) | The service registry every loop script reads |
 
 ---
 
 ## Shared conventions
 
-Because every script sources `_lib.sh`, they all behave the same way:
+Because every script sources `lib/common.sh`, they all behave the same way:
 
 - **Framed banners + emoji, timestamped logs.** A banner prints once at the top;
   each phase is a labelled divider. Steps `▶`, info `ℹ`, success `✅`,
@@ -51,7 +51,7 @@ Because every script sources `_lib.sh`, they all behave the same way:
   never from inside the scripts. `services.yaml` holds only structure.
 - **`--env local|dev|qa|production`** on the loop scripts resolves the namespace *and*
   image tag from the chart's values file (`lib_helm_ns` + `lib_helm_values_file` in
-  `_lib.sh`) — so the script and the manifests can never drift. Explicit
+  `lib/common.sh`) — so the script and the manifests can never drift. Explicit
   `--namespace` / `--tag` still win.
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
   are **never printed whole** (values are masked like `su****`), and the secret
@@ -63,7 +63,7 @@ Because every script sources `_lib.sh`, they all behave the same way:
 ### Namespace resolution (same rule in every script)
 
 The chart uses a deterministic per-env-per-tier convention (no overlay to discover it
-from); `lib_helm_ns` in `_lib.sh` computes it:
+from); `lib_helm_ns` in `lib/common.sh` computes it:
 
 ```
 --namespace  (explicit, wins)
@@ -321,7 +321,7 @@ workloads) and a `…-db` namespace (the database), so RBAC / NetworkPolicy / ba
 policy can differ between them. The **Helm chart** creates both — no Kustomize
 `namespace:` field, no hand-patched overlays.
 
-The convention is deterministic (`lib_helm_ns` in `_lib.sh`), derived from the
+The convention is deterministic (`lib_helm_ns` in `lib/common.sh`), derived from the
 release name (`your-service-name`) and the environment:
 
 - app ns = `<release>-<env>` — e.g. `your-service-name-dev`
@@ -376,10 +376,10 @@ carry only stable identity (`app.kubernetes.io/name` + `instance`), never
 
 When you add a script here, match the house style:
 
-1. `source …/_lib.sh`; `set -Eeuo pipefail`; an ERR trap naming the script.
+1. `source …/lib/common.sh`; `set -Eeuo pipefail`; an ERR trap naming the script.
 2. Log through `log_*`, frame phases with `lib_banner` / `lib_sep`.
 3. Support `--dry-run` (route mutating commands through `run` / `run_sh`).
 4. Resolve the namespace via the standard precedence; never hard-code it.
 5. Never print a secret whole; refuse root for anything that handles secrets.
 6. Read structure from `services.yaml`; resolve env-specific namespace/tag from the
-   chart's values file via `_lib.sh`; keep values out of code.
+   chart's values file via `lib/common.sh`; keep values out of code.

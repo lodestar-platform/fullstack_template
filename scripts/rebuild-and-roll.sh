@@ -50,12 +50,12 @@ set -o errtrace
 
 # Shared runtime: logging, banners, dry-run runners, safe env loader, …
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "rebuild-and-roll" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 
-# ---- Logging shim — thin wrappers over _lib.sh so the loop body reads cleanly -
-# (die() and need_cmd() are provided by _lib.sh.)
+# ---- Logging shim — thin wrappers over lib/common.sh so the loop body reads cleanly -
+# (die() and need_cmd() are provided by lib/common.sh.)
 sep()   { lib_sep "$*"; }
 step()  { log_step "$*"; }
 info()  { log_info "$*"; }

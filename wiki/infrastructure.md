@@ -274,7 +274,7 @@ example `--values values.secret.yaml --set images.backend.digest=sha256:…`. `-
    unless every one carries the annotation and both labels. An object the release holds that the cluster
    does not have stops the run too: restore it, or, if it was deleted on purpose, run the script again
    with `--allow-missing <kind>/<namespace>/<name>`, as the refusal prints it. The set is computed twice, by a
-   line reader (`scripts/_manifest.sh`) and by the pinned yq (another version is refused): for the
+   line reader (`scripts/lib/manifest.sh`) and by the pinned yq (another version is refused): for the
    release and for the render alike, the two lists must be the same set of kind, namespace and
    name, and any difference (the message names the objects) or failure stops the run before any change.
    The cluster is a third source, read by neither: every live Namespace, and every
@@ -446,7 +446,7 @@ and the frontend is the edge that serves the pages and proxies the API through t
 Playwright and ZAP test the app's browser and HTTP surface, which the Kubernetes version does not change,
 so one leg runs them.
 
-**The kind directory** is always the repository's `.local/kind` (`scripts/_kind.sh`): an exported
+**The kind directory** is always the repository's `.local/kind` (`scripts/lib/kind.sh`): an exported
 `KIND_DIR` is never read, and the tests' override, `FST_KIND_DIR`, is refused unless it resolves under
 `.local/`. `make kind-down` deletes the cluster `fst` and the files the scripts wrote there
 (`kubeconfig`, `kubeconfig.part`, `values.yaml`), and leaves anything else.

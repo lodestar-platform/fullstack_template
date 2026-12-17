@@ -41,11 +41,11 @@ set -Eeuo pipefail
 set -o errtrace
 
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_yq.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/yq.sh"
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_manifest.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/manifest.sh"
 trap 'lib_err_trap "k8s-env" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # ---- Defaults ---------------------------------------------------------------
@@ -67,7 +67,7 @@ declare -A ONLY_SET=()
 declare -a EXTRA_VALUES=()
 declare -a SET_ARGS=()
 
-# Chart + per-env values, resolved from the repo root (set by _lib.sh).
+# Chart + per-env values, resolved from the repo root (set by lib/common.sh).
 LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
 
 print_usage() {
@@ -236,7 +236,7 @@ cmd_apply() {
     # A release never deployed is read at its last revision: if that holds them, the script refuses
     # it with how to recover (a normal upgrade would delete them: Helm diffs against that revision).
     # The revision comes from yq: only the pinned one. The manifest is read and classified by
-    # scripts/_manifest.sh, as the script does: one it cannot classify stops the deploy.
+    # scripts/lib/manifest.sh, as the script does: one it cannot classify stops the deploy.
     local history="" manifest="" documents="" rev="" rc=0
     history="$(helm history "${HELM_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
     if [ "${rc}" -ne 0 ]; then

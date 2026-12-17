@@ -12,7 +12,7 @@
 #      annotated helm.sh/resource-policy=keep and labelled migrate-to-bootstrap/release=<release>
 #      and migrate-to-bootstrap/namespace=<namespace> on the live object, then read back: no
 #      upgrade runs unless each carries all three, and one the cluster does not have stops the run.
-#      Two readers list those objects, a line reader (scripts/_manifest.sh) and yq, and the run stops
+#      Two readers list those objects, a line reader (scripts/lib/manifest.sh) and yq, and the run stops
 #      before any change unless both give the same set, for the release and for the render. A
 #      third source needs neither: every live Namespace, and every PersistentVolumeClaim and Secret
 #      in the release's namespaces, that Helm's annotations (meta.helm.sh/release-name and
@@ -114,10 +114,10 @@ done
 for tool in helm kubectl jq yq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 # The keep set below is computed with yq: only the pinned one (mise.toml), whose output it knows.
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_yq.sh"
+source "$ROOT/scripts/lib/yq.sh"
 pinned_yq "$ROOT" || exit 1
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_manifest.sh"
+source "$ROOT/scripts/lib/manifest.sh"
 kc() { kubectl --context "$context" "$@"; }
 hc() { helm "$@" --kube-context "$context"; }
 grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null || true)" ||
@@ -146,7 +146,7 @@ deployed() { # the release's status must be deployed; prints its revision
   fi
   echo "$rev"
 }
-# Every manifest is read through manifest_lf, and classified by manifest_objects (scripts/_manifest.sh).
+# Every manifest is read through manifest_lf, and classified by manifest_objects (scripts/lib/manifest.sh).
 stored_manifest() { hc get manifest "$release" -n "$namespace" --revision "$1" | manifest_lf; }
 classify() { # what it is, the manifest: a kind/namespace/name line per document, or the run stops
   printf '%s\n' "$2" | manifest_objects "$namespace" ||

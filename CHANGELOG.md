@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The shared shell libraries moved from `scripts/_*.sh` to `scripts/lib/`, and their functions take the library prefix.** `_lib.sh` is now `lib/common.sh` (its functions keep their names), and `_kind.sh`, `_manifest.sh`, `_sha256.sh` and `_yq.sh` are `lib/kind.sh`, `lib/manifest.sh`, `lib/sha256.sh` and `lib/yq.sh`: `kind::kubectl_pin`, `manifest::lf`, `manifest::objects`, `manifest::holds`, `sha256::hash` and `yq::require_pinned`. A script of yours that sources them needs the new path and name. Nothing else changes.
+
 ### Fixed
 
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.

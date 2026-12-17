@@ -136,7 +136,7 @@ config_entry() { # tool key
     t && !/^#/ && /=/ { key=$0; sub(/ *=.*/, "", key); gsub(/"/, "", key); if (key == k) print }' "$ROOT/mise.toml"
 }
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_sha256.sh"
+source "$ROOT/scripts/lib/sha256.sh"
 stamp_of() { { lock_entry "$1"; config_entry "$1"; } | sha256; }
 
 # Unlink a mise tool and remove its install (and the download mise kept), inside mise's own directories only.

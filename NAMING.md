@@ -123,7 +123,7 @@ Area words: chart, compose, crd, db, docs, env, frontend, image, k8s, kind, lock
 |---|---|---|
 | N5.1 | Script files are kebab-case: one script per area, with verb subcommands where it grows | `scripts/kind-up.sh` |
 | N5.2 | Script-local functions are snake_case, verb first | `wait_for_api` |
-| N5.3 | A library's public function is `<library>::<verb>[_<object>]`, where `<library>` is the file stem with `-` written `_`; a private one is `_<library>::<name>`. The core library `scripts/_lib.sh` is the shared vocabulary and stays flat | `pg_client_lib::connect`; `die`, `run` |
+| N5.3 | A library's public function is `<library>::<verb>[_<object>]`, where `<library>` is the file stem with `-` written `_`; a private one is `_<library>::<name>`. The core library `scripts/lib/common.sh` is the shared vocabulary and stays flat | `pg_client_lib::connect`; `die`, `run` |
 | N5.4 | Subcommand handlers are `cmd_<verb>`; guards that exit are `need_<thing>`; tests that return 0 or 1 are `is_<x>` / `has_<x>` | `cmd_down`, `need_cluster` |
 | N5.5 | Locals and globals that change are lower_snake, declared `local`; `UPPER_SNAKE` only for a constant (`readonly`) and an environment variable; no global of one or two letters | `local node` |
 | N5.6 | Options are GNU long options in kebab-case. Short letters mean the same everywhere: `-h` help, `-n` dry run, `-y` yes, `-v` verbose, `-q` quiet | `--delete-image` |

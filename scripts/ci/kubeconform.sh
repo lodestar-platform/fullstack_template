@@ -28,7 +28,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 die() { echo "kubeconform: $*" >&2; exit 1; }
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_sha256.sh"
+source "$ROOT/scripts/lib/sha256.sh"
 
 # The pinned Kubernetes OpenAPI spec (the chart's kubeVersion floor), checked against its pin.
 read -r KUBE_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$ROOT/tools/pins.tsv")

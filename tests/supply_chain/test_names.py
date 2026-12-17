@@ -80,7 +80,7 @@ WHOLE_SYSTEM = {
     "fmt", "lint", "test",
 }  # fmt: skip
 # N5.3: the core library stays flat.
-CORE_LIBRARIES = {"scripts/_lib.sh"}
+CORE_LIBRARIES = {"scripts/lib/common.sh"}
 MAKE_TARGET = re.compile(r"^([A-Za-z0-9_.%\- ]+?)\s*:(?!=)(?!:?\s*=)")
 MAKE_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?|:|::)?=\s*(.*)$")
 ENV_DEFAULT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):[-=?]([^}]*)\}")
@@ -489,7 +489,7 @@ def fixture_tree(tmp_path: Path, exceptions: str | None = None) -> Path:
         "README.md": "x\n",
         "scripts/good-script.sh": "#!/bin/sh\nrun_it() { :; }\n",
         "scripts/Bad_Script.sh": "#!/bin/sh\nrunIt() { :; }\nx=${HELM_TIMEOUT:-1}\n",
-        "scripts/_lib.sh": "die() { :; }\n",
+        "scripts/lib/common.sh": "die() { :; }\n",
         EXCEPTIONS: exceptions or "N2.4 scripts/Bad_Script.sh  # an upstream name\n",
     }
     for rel, text in files.items():
@@ -517,7 +517,7 @@ def test_the_fixture_violations_are_found_and_an_exception_removes_one(tmp_path:
     assert any(v.startswith("N3.3 scripts/Bad_Script.sh:HELM_TIMEOUT") for v in found)
     assert not any(v.startswith("N3.8") for v in found)  # a default of 1 is a boolean
     assert not any(v.startswith("N2.4 scripts/Bad_Script.sh") for v in found)  # the exception
-    assert not any("good-script" in v or "_lib.sh:die" in v for v in found)
+    assert not any("good-script" in v or "common.sh:die" in v for v in found)
 
 
 def test_a_stale_exception_is_reported(tmp_path: Path) -> None:

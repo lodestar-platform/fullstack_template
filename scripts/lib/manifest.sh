@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# _manifest.sh — sourced by migrate-to-bootstrap.sh and k8s-env.sh: the one reader of a Helm manifest
+# lib/manifest.sh — sourced by migrate-to-bootstrap.sh and k8s-env.sh: the one reader of a Helm manifest
 # (a release's stored one, or a render). Both decide from it what an upgrade would delete, so a
 # manifest it cannot classify is an error, never one that holds nothing.
 #

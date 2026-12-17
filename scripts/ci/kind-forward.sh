@@ -28,7 +28,7 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_kind.sh"
+source "$ROOT/scripts/lib/kind.sh"
 RELEASE=your-service-name
 NS="$RELEASE-local"
 GROUP=system:authenticated

@@ -27,17 +27,17 @@
 #
 # Usage: kind-deploy.sh [--base REF]
 #   --base REF   install the chart at REF first, then upgrade to this checkout's (the upgrade test)
-# Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/_kind.sh).
+# Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/lib/kind.sh).
 # ===========================================================================
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_kind.sh"
+source "$ROOT/scripts/lib/kind.sh"
 # shellcheck source=/dev/null
 source "$ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_sha256.sh"
+source "$ROOT/scripts/lib/sha256.sh"
 CHART="$ROOT/charts/your-service-name"
 ENV_NAME=local
 RELEASE=your-service-name
