@@ -6,10 +6,10 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
-  PIN="$(awk -F'"' '$2 == "aqua:mikefarah/yq" {print $4}' "$ROOT/mise.toml")"
+  PIN="$(awk -F'"' '$2 == "aqua:mikefarah/yq" {print $4}' "$REPO_ROOT/mise.toml")"
 }
 
 stub_yq() { # the --version line it prints, and its exit status
@@ -21,7 +21,7 @@ stub_yq() { # the --version line it prints, and its exit status
 check() {
   ln -sf "$(command -v awk)" "$B/awk"
   ln -sf "$BASH" "$B/bash"
-  run --separate-stderr "$BASH" -c "PATH='$B'; source '$ROOT/scripts/lib/yq.sh' && yq::require_pinned '$ROOT'"
+  run --separate-stderr "$BASH" -c "PATH='$B'; source '$REPO_ROOT/scripts/lib/yq.sh' && yq::require_pinned '$REPO_ROOT'"
 }
 
 @test "the pinned version passes" {

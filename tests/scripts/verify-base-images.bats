@@ -7,8 +7,8 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="${VERIFY_SCRIPT:-$ROOT/infra/security/local/verify-base-images.sh}"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="${VERIFY_SCRIPT:-$REPO_ROOT/infra/security/local/verify-base-images.sh}"
   D="sha256:$(printf 'a%.0s' {1..64})"
   E="sha256:$(printf 'b%.0s' {1..64})"
   BIN="$BATS_TEST_TMPDIR/bin"
@@ -143,7 +143,7 @@ SH
 }
 
 @test "the real Dockerfiles: every FROM is classified, and cosign is asked for the distroless ones only" {
-  cd "$ROOT" || return 1
+  cd "$REPO_ROOT" || return 1
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [ "$(grep -c '^verified: gcr.io/distroless/' <<<"$output")" -eq 2 ]
@@ -274,7 +274,7 @@ SH
 }
 
 @test "the default list is every tracked Dockerfile outside tests" {
-  cd "$ROOT" || return 1
+  cd "$REPO_ROOT" || return 1
   run bash "$SCRIPT" --list
   [ "$status" -eq 0 ]
   got="$(cut -f1 <<<"$output" | sort -u)"

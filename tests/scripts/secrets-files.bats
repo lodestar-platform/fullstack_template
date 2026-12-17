@@ -8,12 +8,12 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
+  REPO_ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
   command -v helm >/dev/null || skip "helm is not installed"
   # shellcheck disable=SC1091
-  source "$ROOT/scripts/ci/secrets-files-lib.sh"
+  source "$REPO_ROOT/scripts/ci/secrets-files-lib.sh"
   export HELM_CONFIG_HOME="$BATS_TEST_TMPDIR/helm/config" HELM_CACHE_HOME="$BATS_TEST_TMPDIR/helm/cache" HELM_DATA_HOME="$BATS_TEST_TMPDIR/helm/data"
-  helm template svc "$ROOT/charts/your-service-name" -n app > "$BATS_TEST_TMPDIR/render.yaml"
+  helm template svc "$REPO_ROOT/charts/your-service-name" -n app > "$BATS_TEST_TMPDIR/render.yaml"
 }
 
 # without KIND COMP REGEX: the render minus the lines that match REGEX (and, for the SECRETS_DIR name

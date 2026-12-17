@@ -107,7 +107,7 @@ EOF
   export CURL_CALLS="$BATS_TEST_TMPDIR/curl.calls"; : > "$CURL_CALLS"
 }
 
-# _repo — a fixture repo root (the scan takes PROJECT_ROOT; here it is only the
+# _repo — a fixture repo root (the scan takes REPO_ROOT; here it is only the
 # ZAP target's provenance, so any dir stands in).
 _repo() {
   local root="$BATS_TEST_TMPDIR/repo"

@@ -10,8 +10,8 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/rescan-scan.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/rescan-scan.sh"
   stubs_init
   # docker buildx imagetools inspect --raw REF: prints $STUB_RAW, or fails when STUB_INSPECT_FAIL is set
   stub docker '[[ -z "${STUB_INSPECT_FAIL:-}" ]] || exit 1; printf "%s" "$STUB_RAW"'

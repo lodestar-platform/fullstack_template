@@ -13,8 +13,8 @@
 
 setup() {
   umask 022
-  ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
-  SCRIPT="$ROOT/scripts/docker/debian-fixes.sh"
+  REPO_ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
+  SCRIPT="$REPO_ROOT/scripts/docker/debian-fixes.sh"
   STUBS="$BATS_TEST_TMPDIR/bin"
   BASE="$BATS_TEST_TMPDIR/base-root"
   OUT="$BATS_TEST_TMPDIR/out"

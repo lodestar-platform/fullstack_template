@@ -12,8 +12,8 @@ bats_require_minimum_version 1.5.0
 NS=1000000000
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/image-checks.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/image-checks.sh"
   export IMAGE_CHECKS_POLL=0.05
   export STUB_LOG="$BATS_TEST_TMPDIR/docker.log"
   : > "$STUB_LOG"
@@ -59,7 +59,7 @@ YML
 }
 
 placeholder_source() {
-  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import adopt_stamp; print(adopt_stamp.OLD_SOURCE_URL)' "$ROOT/infra/adapt"
+  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import adopt_stamp; print(adopt_stamp.OLD_SOURCE_URL)' "$REPO_ROOT/infra/adapt"
 }
 
 @test "all checks pass for a healthy distroless image" {

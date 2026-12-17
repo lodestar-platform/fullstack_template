@@ -10,8 +10,8 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/hadolint.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/hadolint.sh"
   stubs_init
   stub hadolint 'exit "${STUB_HADOLINT_RC:-0}"'
   export GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR"

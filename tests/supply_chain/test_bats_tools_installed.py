@@ -164,7 +164,7 @@ def test_a_call_one_script_deeper_is_caught(tmp_path: Path) -> None:
     bats = _fixture(
         tmp_path,
         "run bash scripts/ci/a.sh\n",
-        script='bash "$ROOT/scripts/ci/b.sh"\n',
+        script='bash "$REPO_ROOT/scripts/ci/b.sh"\n',
         other="x=$(oasdiff breaking a b)\n",
     )
     assert tools_used(bats, tmp_path, TOOLS) == {"oasdiff"}

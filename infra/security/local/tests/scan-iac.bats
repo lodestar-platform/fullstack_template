@@ -212,7 +212,7 @@ _stub_rust() {
   export PATH="$bindir:$BASE_PATH"
 }
 
-# _chart ROOT DIR NAME [TYPE] — a chart in DIR with two templates.
+# _chart REPO_ROOT DIR NAME [TYPE] — a chart in DIR with two templates.
 _chart() {
   mkdir -p "$1/$2/templates"
   printf '%s\n' "apiVersion: v2" "name: $3" "version: 0.1.0" ${4:+"type: $4"} > "$1/$2/Chart.yaml"

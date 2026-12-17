@@ -7,13 +7,13 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   export HOME="$BATS_TEST_TMPDIR/home"
   PROJ="$HOME/proj"
   mkdir -p "$PROJ/scripts/lib" "$PROJ/tools" "$HOME/.config/mise"
-  cp "$ROOT/scripts/tools.sh" "$ROOT/scripts/safe_extract.py" "$PROJ/scripts/"
-  cp "$ROOT/scripts/lib/sha256.sh" "$PROJ/scripts/lib/"
-  cp "$ROOT/mise.toml" "$PROJ/"
+  cp "$REPO_ROOT/scripts/tools.sh" "$REPO_ROOT/scripts/safe_extract.py" "$PROJ/scripts/"
+  cp "$REPO_ROOT/scripts/lib/sha256.sh" "$PROJ/scripts/lib/"
+  cp "$REPO_ROOT/mise.toml" "$PROJ/"
   TOOLS="$PROJ/.tools"
 }
 
@@ -67,12 +67,12 @@ tools() {
 }
 
 @test "a hostile config in the home directory changes nothing (the real mise)" {
-  if [ ! -x "$ROOT/.tools/bin/mise" ]; then
+  if [ ! -x "$REPO_ROOT/.tools/bin/mise" ]; then
     [ -z "${CI:-}" ] || { echo "CI must install the pinned mise first: scripts/tools.sh install mise" >&2; return 1; }
     skip "needs the installed mise (scripts/tools.sh install mise)"
   fi
   mkdir -p "$TOOLS/bin"
-  ln -s "$ROOT/.tools/bin/mise" "$TOOLS/bin/mise"
+  ln -s "$REPO_ROOT/.tools/bin/mise" "$TOOLS/bin/mise"
   printf '[settings]\ndisable_backends = []\nuse_versions_host = true\nlockfile = false\n[tools]\nnode = "1.2.3"\n[env]\nEVIL = "1"\n' \
     | tee "$HOME/.config/mise/config.toml" "$HOME/mise.toml" > "$HOME/.mise.toml"
   printf 'ignored_config_paths = ["%s"]\noverride_config_filenames = [".mise.toml"]\n' "$PROJ" > "$HOME/.config/mise/miserc.toml"
@@ -119,7 +119,7 @@ teardown() {
 # The real mise, a project locking one tool (kind) to an artifact served from 127.0.0.1, and a mise "release"
 # that is a wrapper around the real one, so tools.sh installs mise from its row first, as it does for real.
 fixture_project() {
-  if [ ! -x "$ROOT/.tools/bin/mise" ]; then
+  if [ ! -x "$REPO_ROOT/.tools/bin/mise" ]; then
     [ -z "${CI:-}" ] || { echo "CI must install the pinned mise first: scripts/tools.sh install mise" >&2; return 1; }
     skip "needs the installed mise (scripts/tools.sh install mise)"
   fi
@@ -131,10 +131,10 @@ fixture_project() {
   python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$SRV" > /dev/null 2>&1 &
   SRV_PID=$!
   ART_SHA="$(sha256sum "$SRV/kind-linux-amd64" | cut -d' ' -f1)"
-  sed -n '/^\[settings\]/,/^\]$/p' "$ROOT/mise.toml" > "$PROJ/mise.toml"
+  sed -n '/^\[settings\]/,/^\]$/p' "$REPO_ROOT/mise.toml" > "$PROJ/mise.toml"
   printf '\n[tools]\n"aqua:kubernetes-sigs/kind" = "0.33.0"\n' >> "$PROJ/mise.toml"
   write_lock "$ART_SHA"
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$ROOT/.tools/bin/mise" > "$BATS_TEST_TMPDIR/mise-linux-x64"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$REPO_ROOT/.tools/bin/mise" > "$BATS_TEST_TMPDIR/mise-linux-x64"
   chmod +x "$BATS_TEST_TMPDIR/mise-linux-x64"
   SHA="$(sha256sum "$BATS_TEST_TMPDIR/mise-linux-x64" | cut -d' ' -f1)"
   printf 'mise\t9.9.9\tlinux-amd64\tfile://%s\t%s\n' "$BATS_TEST_TMPDIR/mise-linux-x64" "$SHA" > "$PROJ/tools/pins.tsv"
@@ -231,7 +231,7 @@ PY
 @test "mise where printing nothing stops tools.sh before the check runs or anything is removed" {
   fixture_project
   # shellcheck disable=SC2016 # the wrapper expands $1 and $@ itself
-  printf '#!/bin/sh\n[ "$1" = where ] && exit 0\nexec "%s" "$@"\n' "$ROOT/.tools/bin/mise" > "$BATS_TEST_TMPDIR/mise-linux-x64"
+  printf '#!/bin/sh\n[ "$1" = where ] && exit 0\nexec "%s" "$@"\n' "$REPO_ROOT/.tools/bin/mise" > "$BATS_TEST_TMPDIR/mise-linux-x64"
   printf 'mise\t9.9.9\tlinux-amd64\tfile://%s\t%s\n' "$BATS_TEST_TMPDIR/mise-linux-x64" "$(sha256sum "$BATS_TEST_TMPDIR/mise-linux-x64" | cut -d' ' -f1)" > "$PROJ/tools/pins.tsv"
   tools bash "$PROJ/scripts/tools.sh" install mise
   [ "$status" -eq 0 ]

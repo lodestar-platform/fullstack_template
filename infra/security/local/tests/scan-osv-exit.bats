@@ -19,8 +19,8 @@ setup() {
   export LIB_TS=0 NO_COLOR=1
   export TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
   OUT="$BATS_TEST_TMPDIR/out"
-  ROOT="$BATS_TEST_TMPDIR/repo"
-  mkdir -p "$ROOT"
+  REPO_ROOT="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$REPO_ROOT"
   # The sarif pass exits $OSV_SARIF_RC, the json pass $OSV_JSON_RC; each writes its report first
   # unless OSV_NO_REPORT is set.
   stub osv-scanner '
@@ -37,20 +37,20 @@ esac'
 }
 
 @test "exit 1 from the scanner is a finding: advisory, exit 0, reports written" {
-  OSV_SARIF_RC=1 run bash "$SCRIPT" "$OUT" "$ROOT"
+  OSV_SARIF_RC=1 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"osv-scan reported findings (exit 1) — advisory, not blocking"* ]]
   [ -s "$OUT/osv/report.json" ]
 }
 
 @test "exit 127 (a crash or a bad flag) also reads as findings: advisory, exit 0" { # bug: fixed in T2c2 (infra B1: a tool error, exit 1)
-  OSV_SARIF_RC=127 run bash "$SCRIPT" "$OUT" "$ROOT"
+  OSV_SARIF_RC=127 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"osv-scan reported findings (exit 127) — advisory, not blocking"* ]]
 }
 
 @test "a scanner that crashes before writing anything still exits 0, with no scan report" { # bug: fixed in T2c2 (infra B1)
-  OSV_SARIF_RC=127 OSV_JSON_RC=127 OSV_NO_REPORT=1 run bash "$SCRIPT" "$OUT" "$ROOT"
+  OSV_SARIF_RC=127 OSV_JSON_RC=127 OSV_NO_REPORT=1 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [ ! -e "$OUT/osv/report.json" ]
   # the empty merged SARIF is still there, so the upload step has a file
@@ -58,7 +58,7 @@ esac'
 }
 
 @test "the json pass ignores its own exit code: a crash there still reports clean" { # bug: fixed in T2c2 (infra B1)
-  OSV_JSON_RC=127 run bash "$SCRIPT" "$OUT" "$ROOT"
+  OSV_JSON_RC=127 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"osv-scan clean (exit 0)"* ]]
 }

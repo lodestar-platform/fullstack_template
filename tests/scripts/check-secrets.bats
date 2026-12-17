@@ -9,8 +9,8 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/check-secrets.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/check-secrets.sh"
   W="$BATS_TEST_TMPDIR/work"
   mkdir -p "$W"
   cd "$W" || return 1
