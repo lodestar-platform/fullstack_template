@@ -98,13 +98,24 @@ YAML
   [[ "$output" == *"No secret files found."* ]]
 }
 
-@test "bug: the real value is printed into the log (SENTINEL; fixed in T2a2, which hides it)" {
+@test "a real value is never printed: the file, line and key are (SENTINEL)" {
   secret charts/x/secret.yaml <<'YAML'
   PASSWORD: SENTINEL-real-value-77
 YAML
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"SENTINEL-real-value-77"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" == *"./charts/x/secret.yaml:4: PASSWORD (value hidden)"* ]]
+}
+
+@test "a key that is not a plain name is not printed either: file and line only (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  "SENTINEL-key=SENTINEL-value": SENTINEL-real-value-78
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" == *"./secret.yaml:4: (value hidden)"* ]]
 }
 
 @test "bug: values starting with + \$ ! { are not checked (false negatives; fixed in T2a3)" {
