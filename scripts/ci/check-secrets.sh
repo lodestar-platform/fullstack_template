@@ -23,7 +23,9 @@ while IFS= read -r -d '' secret_file; do
 
   # Extract stringData values (lines between stringData: and the next top-level key)
   in_stringdata=0
+  n=0
   while IFS= read -r line; do
+    n=$((n + 1))
     if [[ "$line" =~ ^stringData: ]]; then
       in_stringdata=1
       continue
@@ -49,9 +51,11 @@ while IFS= read -r -d '' secret_file; do
         # Empty value - OK (will be filled by sealed-secrets/ESO)
         :
       elif [[ "$line" =~ :[[:space:]]*\"?[A-Za-z0-9] ]]; then
-        # Real value detected!
+        # Real value detected. The CI log is public to anyone who can read the run, so nothing of the line is
+        # printed, the key included: on a line inside a multi-line value, the text before a colon is the
+        # value. The file and the line number locate it.
         echo "❌ ERROR: Real value detected in $secret_file:"
-        echo "   $line"
+        echo "   $secret_file:$n: (value hidden)"
         echo "   Secrets must use placeholder pattern: REPLACE_WITH_*"
         echo "   Or use sealed-secrets/External Secrets Operator."
         FAILED=1
