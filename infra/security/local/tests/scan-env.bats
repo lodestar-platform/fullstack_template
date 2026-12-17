@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-scanenv.bats — unit tests for devsec.sh's local image build + scan.env
+# scan-env.bats — unit tests for devsec.sh's local image build + scan.env
 # generation: build_images (read id/dockerfile/context from
 # container-images.yml via yq, guard root + the docker daemon, build+tag each id,
 # skip+warn an id whose Dockerfile is absent and continue with the rest) and the
@@ -8,7 +8,7 @@
 # <ID>_IMAGE_DOCKER / IMAGE_TAG, re-parseable by safe_load_env).
 #
 # TDD: written first and run RED (build_images / write_scan_env undefined), then
-# GREEN once they land. build_images mutates the system, so — like devsec-tools.bats
+# GREEN once they land. build_images mutates the system, so — like tool-provisioning.bats
 # — we drive it via `bash -c` with a controlled PATH: a stub `docker` on PATH
 # RECORDS its argv (so the test never builds a real image) and answers `docker info`
 # (need_docker_daemon) as reachable; yq is the REAL one reading a per-test fixture

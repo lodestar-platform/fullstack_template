@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-env.bats — unit tests for devsec.sh's pure git->CI env derivation.
+# ci-env.bats — unit tests for devsec.sh's pure git->CI env derivation.
 #
 # TDD: written first and run RED (functions undefined), then GREEN once
 # derive_ci_env / _selftest_env landed. `devsec.sh` is source-safe, so we
