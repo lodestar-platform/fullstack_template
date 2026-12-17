@@ -227,7 +227,19 @@ for id in "${pulled[@]}"; do
 done
 
 # 2. the revision to return to
-history="$(helm history "$RELEASE" -n "$NAMESPACE" -o json 2>/dev/null || echo '[]')"
+# Only helm's "release: not found" is a first install; any other failure (an unreachable cluster, a
+# denied request) stops here, before an install or upgrade runs on a wrong guess. Its stdout (the JSON)
+# and stderr (warnings, errors) are kept apart, in the work dir, and removed after.
+hist_out="$(mktemp "$WORK_DIR/helm-history-out.XXXXXX")"; hist_err="$(mktemp "$WORK_DIR/helm-history-err.XXXXXX")"
+hist_rc=0
+helm history "$RELEASE" -n "$NAMESPACE" -o json >"$hist_out" 2>"$hist_err" || hist_rc=$?
+history="$(<"$hist_out")"; hist_msg="$(<"$hist_err")"
+rm -f "$hist_out" "$hist_err"
+if (( hist_rc != 0 )); then
+  [[ "$hist_msg" == *"release: not found"* ]] ||
+    fail "helm history ${RELEASE} -n ${NAMESPACE} failed (exit ${hist_rc}): ${hist_msg:-no output}; nothing deployed"
+  history='[]'
+fi
 recorded="$(jq -r '[.[] | select(.status == "deployed")] | last | .revision // empty' <<<"$history")"
 echo "last deployed revision before this deploy: ${recorded:-none (first install)}"
 
