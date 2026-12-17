@@ -49,6 +49,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`scan-osv.sh` fails on an osv-scanner tool error.** A scanner exit other than 0 (clean) or 1 (findings), such as 127 or 128, or a crash in the JSON pass, was read as a finding or as clean and the script exited 0, so the `osv` job passed with no scan. It now prints `::error::osv-scanner failed with a tool error (exit N)` and exits 1; the findings path (exit 1 from the scanner, exit 0 from the script) is unchanged.
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
 
