@@ -24,10 +24,15 @@ fi
 
 raw='Accept: application/vnd.github.raw+json' # the JSON form returns an empty content above 1 MB
 
-version="$(gh api -H "$raw" "repos/${GH_REPO}/contents/.release-please-manifest.json?ref=${branch}" 2> /dev/null \
-  | jq -er '.["."]' 2> /dev/null)" || version=""
+gh_rc=0
+manifest="$(gh api -H "$raw" "repos/${GH_REPO}/contents/.release-please-manifest.json?ref=${branch}" 2> "$tmp/gh.err")" || gh_rc=$?
+version=""
+if ((gh_rc == 0)); then version="$(jq -er '.["."]' <<<"$manifest" 2> /dev/null)" || version=""; fi
 if [[ -z "$version" ]]; then
-  echo "::error::.release-please-manifest.json on ${branch} is unreadable or has no \".\" version" >&2
+  why="$(tr '\n' ' ' < "$tmp/gh.err")"
+  why="${why% }"
+  ((${#why} <= 300)) || why="${why:0:300}…"
+  echo "::error::.release-please-manifest.json on ${branch} is unreadable or has no \".\" version${why:+ (gh: ${why})}" >&2
   summary "- The changelog was not cut: \`.release-please-manifest.json\` on \`${branch}\` is unreadable or has no \`\".\"\` version."
   exit 1
 fi

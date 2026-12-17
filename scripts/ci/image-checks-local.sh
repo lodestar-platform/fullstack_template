@@ -48,8 +48,12 @@ for id in "${ids[@]}"; do
   fi
   ref="image-checks-local/${id}:$$"
   built+=("$ref")
-  SOURCE_URL="https://example.invalid/local/image-checks" VCS_REF="${head_sha}" VCS_BRANCH=local \
-    bash scripts/ci/build-image.sh "$entry" "$ref"
+  if ! SOURCE_URL="https://example.invalid/local/image-checks" VCS_REF="${head_sha}" VCS_BRANCH=local \
+    bash scripts/ci/build-image.sh "$entry" "$ref"; then
+    echo "::error::build of '${id}' failed"
+    rc=1
+    continue
+  fi
   bash scripts/ci/image-checks.sh --strict "$id" "$ref" || rc=1
 done
 # The last command is the exit status (a bare `exit` after the trap trips shellcheck SC2329).

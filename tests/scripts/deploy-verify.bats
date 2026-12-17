@@ -337,3 +337,35 @@ STUB
   run grep -v -- '-l [^ ]*app.kubernetes.io/instance=rel[,! ]' <<<"$pods"
   [ -z "$output" ]
 }
+
+@test "check 5 keeps its port-forward log in a private directory and removes it on exit" {
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  mkdir -p "$TMPDIR"
+  cat > "$BATS_TEST_TMPDIR/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+find "$TMPDIR" -mindepth 1 -maxdepth 1 -type d -printf '%m\n' >> "$BATS_TEST_TMPDIR/modes"
+printf 200
+STUB
+  run timeout 20 bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -qx 700 "$BATS_TEST_TMPDIR/modes"
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "check 5 waits PF_WAIT_SECONDS (default 30) for the forward to print its port" {
+  cat > "$BATS_TEST_TMPDIR/bin/sleep" <<'STUB'
+#!/usr/bin/env bash
+echo x >> "$BATS_TEST_TMPDIR/sleeps"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
+  # a forward that stays up and never prints its line
+  # shellcheck disable=SC2016 # the stub text is literal
+  sed -i 's|^    echo "Forwarding from|    [[ -n "${STUB_SILENT-}" ]] \|\| echo "Forwarding from|; s|exec sleep 30|exec /bin/sleep 30|' "$BATS_TEST_TMPDIR/bin/kubectl"
+  STUB_SILENT=1 run timeout 20 bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sleeps")" -eq 150 ]
+  rm "$BATS_TEST_TMPDIR/sleeps"
+  STUB_SILENT=1 PF_WAIT_SECONDS=2 run timeout 20 bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sleeps")" -eq 10 ]
+}

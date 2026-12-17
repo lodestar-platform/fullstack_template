@@ -25,6 +25,7 @@ case "$*" in
 esac
 case "$*" in
   *manifest*)
+    [[ "${STUB_MANIFEST_ERR-}" != long ]] || { printf 'gh: boom\n%s\n' "$(printf 'x%.0s' {1..400})" >&2; exit 1; }
     [[ -z "${STUB_MANIFEST_ERR-}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     printf '%s' "${STUB_MANIFEST:-{\".\":\"4.3.0\"\}}" ;;
   *CHANGELOG.md*)
@@ -125,6 +126,17 @@ puts() { grep -c -e "-X PUT" "$LOG" || true; }
   [ "$(puts)" -eq 0 ]
   [[ "$output" == *"::error::"* ]]
   grep -q "manifest" "$GITHUB_STEP_SUMMARY"
+}
+
+@test "an unreadable manifest names gh's own message, on one line, capped" {
+  STUB_MANIFEST_ERR=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unreadable"*"gh: Not Found (HTTP 404)"* ]]
+  STUB_MANIFEST_ERR=long run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"…"* ]]
+  [[ "$output" != *"$(printf 'x%.0s' {1..301})"* ]]
+  [ "$(grep -c '::error::' <<<"$output")" -eq 1 ]
 }
 
 @test "a manifest without a . version fails with an error and no PUT" {

@@ -71,3 +71,12 @@ YML
   [ "$status" -ne 0 ]
   grep -q '^rmi image-checks-local/slim:' "$STUB_LOG"
 }
+
+@test "a failing build skips that image's checks, the next image is still built and checked, and the run fails" {
+  STUB_BUILD_FAIL_ID=slim run bash "$SCRIPT" slim full
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^buildx build' "$STUB_LOG")" -eq 2 ]
+  [[ "$output" == *"image-checks: full"* ]]
+  [[ "$output" == *"::error::build of 'slim' failed"* ]]
+  [[ "$output" != *"image-checks: slim"* ]]
+}
