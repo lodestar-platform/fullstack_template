@@ -53,6 +53,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
 
+### Security
+
+- **`scripts/kind-up.sh` writes the kind kubeconfig (`.local/kind/kubeconfig`) readable by its owner only.** It set mode 600 only after the file was written, so another user could read it in between; it now runs under `umask 077` and tightens a kubeconfig an older run left wider. **Nothing to do when adopting:** run `make kind-up` again to tighten an existing file.
+
 ## [4.6.0] — 2026-12-16
 
 ### Added
@@ -84,7 +88,6 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Security
 
-- **`scripts/kind-up.sh` writes the kind kubeconfig (`.local/kind/kubeconfig`) readable by its owner only.** It set mode 600 only after the file was written, so another user could read it in between; it now runs under `umask 077` and tightens a kubeconfig an older run left wider. **Nothing to do when adopting:** run `make kind-up` again to tighten an existing file.
 - `minimatch` 11.0.9 → 11.0.10 in `frontend/pnpm-lock.yaml`, a lockfile-only change (Dependabot alert, low severity). It reaches the frontend's dev tooling through `typescript-eslint` and `@lhci/cli`. 11.0.10 is the newest release at least 7 days old (`minimumReleaseAge`).
 - The licence allowlist (`infra/security/grant.yaml`) admits `BlueOak-1.0.0`, a permissive, OSI-approved licence. The frontend's dev tooling already used it (minimatch 11.0.9, glob 14.0.6), and Dependency review flagged it only once minimatch changed. It applies to both the PR gate and the image licence scan.
 - **glibc CVE-2026-136270 and CVE-2026-84243 (High) are fixed in every image, before their distroless bases ship the fix.** Debian fixed them in `2.41-12+deb13u6`; the `debian-fixes` stage of each Dockerfile now pins `libc6` (and `libc-bin` in the backend) to that version. Before, the Release workflow's Grype gate (fail on high, only-fixed) failed all three images on main.
