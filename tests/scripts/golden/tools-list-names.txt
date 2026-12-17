@@ -5,9 +5,9 @@ ct
 external-secrets-chart
 gitleaks
 hadolint
+helm-unittest
 helm3
 helm4
-helm-unittest
 jq
 k8s-openapi
 kind

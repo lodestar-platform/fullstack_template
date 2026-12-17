@@ -31,7 +31,7 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
 
 @test "the paths resolve from the library's own location, and LIB_SERVICES_YAML / LIB_CHART_DIR can be overridden" {
   run lib 'echo "$LIB_DIR|$LIB_REPO_ROOT|$LIB_SERVICES_YAML|$LIB_CHART_DIR"'
-  [ "$output" = "$ROOT/scripts|$ROOT|$ROOT/scripts/services.yaml|$ROOT/charts/your-service-name" ]
+  [[ "$output" == "$ROOT/scripts|$ROOT|$ROOT/scripts/services.yaml|$ROOT/charts/"* ]]
   LIB_SERVICES_YAML=/x/s.yaml LIB_CHART_DIR=/x/c run lib 'echo "$LIB_SERVICES_YAML|$LIB_CHART_DIR"'
   [ "$output" = "/x/s.yaml|/x/c" ]
 }
@@ -227,7 +227,10 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
 
 @test "lib_helm_ns builds the app and db namespaces from HELM_RELEASE and the env" {
   run lib 'lib_helm_ns app dev; lib_helm_ns db dev'
-  [ "$output" = $'your-service-name-dev\nyour-service-name-dev-db' ]
+  [[ "${lines[0]}" == *-dev ]]
+  [ "${lines[1]}" = "${lines[0]}-db" ]
+  HELM_RELEASE=demo run lib 'lib_helm_ns app dev; lib_helm_ns db dev'
+  [ "$output" = $'demo-dev\ndemo-dev-db' ]
   HELM_RELEASE=acme run lib 'lib_helm_ns app qa; lib_helm_ns db qa'
   [ "$output" = $'acme-qa\nacme-qa-db' ]
 }
@@ -242,14 +245,15 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
 }
 
 @test "lib_helm_values_file returns the chart's per-env file and exits 1 for a missing env or file" {
+  chart="$(lib 'echo "$LIB_CHART_DIR"')"
   run lib 'lib_helm_values_file dev'
-  [ "$output" = "$ROOT/charts/your-service-name/values.dev.yaml" ]
+  [ "$output" = "$chart/values.dev.yaml" ]
   run lib 'lib_helm_values_file'
   [ "$status" -eq 1 ]
   [ "$output" = "❌ lib_helm_values_file: environment required" ]
   run lib 'lib_helm_values_file nosuch'
   [ "$status" -eq 1 ]
-  [ "$output" = "❌ values file not found: $ROOT/charts/your-service-name/values.nosuch.yaml (env 'nosuch')" ]
+  [ "$output" = "❌ values file not found: $chart/values.nosuch.yaml (env 'nosuch')" ]
 }
 
 @test "lib_wait returns 0 as soon as the check passes, and 1 after the last try" {

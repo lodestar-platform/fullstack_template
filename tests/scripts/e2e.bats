@@ -16,7 +16,8 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
-  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES
+  unset DRY_RUN LIB_ASSUME_YES
+  export HELM_RELEASE=demo
   MANIFEST="$BATS_TEST_TMPDIR/manifest.yaml"
   cat > "$MANIFEST" <<'YAML'
 ---
@@ -93,9 +94,9 @@ esac'
 @test "deploy --dry-run prints the k8s-env.sh command, runs no kubectl and no verify" {
   run bash "$SCRIPT" deploy --env dev --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"app namespace: your-service-name-dev   db namespace: your-service-name-dev-db"* ]]
+  [[ "$output" == *"app namespace: demo-dev   db namespace: demo-dev-db"* ]]
   [[ "$output" == *"db tier: postgresql.enabled=true   secrets set=true"* ]]
-  grep -Eq '⇢ .*/scripts/k8s-env.sh apply --env dev --release your-service-name --dry-run$' <<<"$output"
+  grep -Eq '⇢ .*/scripts/k8s-env.sh apply --env dev --release demo --dry-run$' <<<"$output"
   [[ "$output" != *"e2e verify"* ]]
   run ! grep -q "^kubectl" "$STUB_LOG"
 }
@@ -103,7 +104,7 @@ esac'
 @test "all --dry-run is the same dry deploy" {
   run bash "$SCRIPT" all --env dev --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"k8s-env.sh apply --env dev --release your-service-name --dry-run"* ]]
+  [[ "$output" == *"k8s-env.sh apply --env dev --release demo --dry-run"* ]]
   [[ "$output" != *"e2e verify"* ]]
 }
 
@@ -117,9 +118,9 @@ esac'
 
 @test "deploy to local adds --set edge.mode=tunnel unless --set edge.mode= is given" {
   run bash "$SCRIPT" deploy --env local --dry-run
-  [[ "$output" == *"apply --env local --release your-service-name --set edge.mode=tunnel --dry-run"* ]]
+  [[ "$output" == *"apply --env local --release demo --set edge.mode=tunnel --dry-run"* ]]
   run bash "$SCRIPT" deploy --env local --set edge.mode=ingress --dry-run
-  [[ "$output" == *"apply --env local --release your-service-name --set edge.mode=ingress --dry-run"* ]]
+  [[ "$output" == *"apply --env local --release demo --set edge.mode=ingress --dry-run"* ]]
   [[ "$output" != *"edge.mode=tunnel"* ]]
 }
 
@@ -144,8 +145,8 @@ esac'
   [[ "$output" == *"app Secret mounted as files"*"PASS"* ]]
   [[ "$output" == *"no render warnings"*"PASS"* ]]
   [[ "$output" == *"summary: 4 passed, 0 warning(s), 0 failed"* ]]
-  stub_called "helm template your-service-name "
-  stub_called "-n your-service-name-dev"
+  stub_called "helm template demo "
+  stub_called "-n demo-dev"
 }
 
 @test "render: --values, --set and --release reach helm template" {

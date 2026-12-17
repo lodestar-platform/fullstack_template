@@ -16,7 +16,9 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES STUB_UID
+  unset DRY_RUN LIB_ASSUME_YES STUB_UID
+  export HELM_RELEASE=demo
+  SEC="$(sed -n 's/^SECRET_NAME="\(.*\)"$/\1/p' "$SCRIPT")"
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' > "$SVC"
   export LIB_SERVICES_YAML="$SVC"
@@ -66,9 +68,9 @@ esac'
 @test "update --dry-run with --key prints masked values and writes nothing" {
   run bash "$SCRIPT" update -n ns1 --key DB_PASSWORD=fx-secret-value --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ns=ns1  secret=your-service-name-secret  keys=1"* ]]
+  [[ "$output" == *"ns=ns1  secret=${SEC}  keys=1"* ]]
   [[ "$output" == *"DB_PASSWORD -> fx****"* ]]
-  [[ "$output" == *"kubectl create secret generic your-service-name-secret -n ns1"* ]]
+  [[ "$output" == *"kubectl create secret generic ${SEC} -n ns1"* ]]
   [[ "$output" == *"--from-literal=DB_PASSWORD=fx****"* ]]
   [[ "$output" == *"⚠  dry-run: nothing was written"* ]]
   [[ "$output" != *"fx-secret-value"* ]]
@@ -125,11 +127,11 @@ esac'
 @test "show lists the key names with a mask and never the values" {
   run bash "$SCRIPT" show -n ns1
   [ "$status" -eq 0 ]
-  [[ "$output" == *"✅ keys present in your-service-name-secret:"* ]]
+  [[ "$output" == *"✅ keys present in ${SEC}:"* ]]
   [[ "$output" == *"- A -> ****"* ]]
   [[ "$output" == *"- B -> ****"* ]]
   [[ "$output" != *"ZmFrZQ"* ]]
-  stub_called "kubectl -n ns1 get secret your-service-name-secret -o jsonpath={.data}"
+  stub_called "kubectl -n ns1 get secret ${SEC} -o jsonpath={.data}"
 }
 
 @test "show on a missing Secret exits 1 and points at update" {
@@ -141,14 +143,14 @@ esac'
 @test "show on a Secret with no keys exits 1" {
   STUB_SECRET_DATA='{}' run bash "$SCRIPT" show -n ns1
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ secret your-service-name-secret has no keys (or could not be parsed)"* ]]
+  [[ "$output" == *"❌ secret ${SEC} has no keys (or could not be parsed)"* ]]
 }
 
 @test "delete --dry-run confirms nothing and deletes nothing" {
   run bash "$SCRIPT" delete -n ns1 --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"(dry-run) would confirm: delete secret your-service-name-secret from ns1?"* ]]
-  [[ "$output" == *"⇢ kubectl delete secret your-service-name-secret -n ns1"* ]]
+  [[ "$output" == *"(dry-run) would confirm: delete secret ${SEC} from ns1?"* ]]
+  [[ "$output" == *"⇢ kubectl delete secret ${SEC} -n ns1"* ]]
   run ! grep -q "^kubectl" "$STUB_LOG"
 }
 

@@ -16,7 +16,8 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES
+  unset DRY_RUN LIB_ASSUME_YES
+  export HELM_RELEASE=demo
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   cat > "$SVC" <<'YAML'
 namespace: fx-app
@@ -63,7 +64,7 @@ esac'
   run bash "$SCRIPT" --env dev --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"port-forward (preview)"* ]]
-  [[ "$output" == *"env=dev  ns=your-service-name-dev"* ]]
+  [[ "$output" == *"env=dev  ns=demo-dev"* ]]
   [[ "$output" == *"ℹ  [backend] http://127.0.0.1:8000 -> deployment/fx-backend:8000"* ]]
   [[ "$output" == *"ℹ  [frontend] https://127.0.0.1:3000 -> deployment/fx-frontend:3000"* ]]
   [[ "$output" == *"⚠  dry-run: nothing was started"* ]]

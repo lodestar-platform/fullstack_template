@@ -80,9 +80,9 @@ golden() {
   [ -z "$stderr" ]
   bad="$(grep -Env '^[A-Za-z0-9._-]+ [0-9][^ ]* ?[^ ]*$' <<<"$output" || true)"
   [ -z "$bad" ]
-  names="$(awk '{print $1}' <<<"$output" | sort)"
+  names="$(awk '{print $1}' <<<"$output" | LC_ALL=C sort)"
   # The list is per platform, so only the golden names must be present; a new tool may be added.
-  [ -z "$(comm -23 "$GOLD/tools-list-names.txt" <(printf '%s\n' "$names"))" ]
+  [ -z "$(LC_ALL=C comm -23 "$GOLD/tools-list-names.txt" <(printf '%s\n' "$names"))" ]
 }
 
 # k8s-bootstrap.sh prints what helm renders; here helm is a recorder, so the golden is the argument list

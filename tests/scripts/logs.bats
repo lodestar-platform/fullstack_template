@@ -15,7 +15,8 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES
+  unset DRY_RUN LIB_ASSUME_YES
+  export HELM_RELEASE=demo
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   cat > "$SVC" <<'YAML'
 namespace: fx-app
@@ -51,9 +52,9 @@ esac'
 @test "--dry-run prints one kubectl logs argv per service and runs no kubectl" {
   run bash "$SCRIPT" --env dev --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ns=your-service-name-dev  mode=snapshot  tail=100"* ]]
-  [[ "$output" == *"⇢ kubectl logs -n your-service-name-dev deployment/fx-backend --prefix --tail=100"* ]]
-  [[ "$output" == *"⇢ kubectl logs -n your-service-name-dev deployment/fx-frontend --prefix --tail=100"* ]]
+  [[ "$output" == *"ns=demo-dev  mode=snapshot  tail=100"* ]]
+  [[ "$output" == *"⇢ kubectl logs -n demo-dev deployment/fx-backend --prefix --tail=100"* ]]
+  [[ "$output" == *"⇢ kubectl logs -n demo-dev deployment/fx-frontend --prefix --tail=100"* ]]
   [ ! -s "$STUB_LOG" ]
 }
 

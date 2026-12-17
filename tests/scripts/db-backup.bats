@@ -15,7 +15,11 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN HELM_RELEASE LIB_ASSUME_YES STUB_FAIL_ON
+  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON
+  export HELM_RELEASE=demo
+  # the script's own defaults, read from it so no name is spelled here
+  CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "$SCRIPT")"
+  PVCD="$(sed -n 's/^PVC="\(.*\)"$/\1/p' "$SCRIPT")"
   DEST="$BATS_TEST_TMPDIR/dumps"
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' > "$SVC"
@@ -56,10 +60,10 @@ esac'
 @test "--dry-run --env resolves the db namespace, prints each command and runs nothing" {
   run bash "$SCRIPT" --env dev --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ns=your-service-name-dev-db  cronjob=your-service-name-pg-backup  job=your-service-name-pg-backup-ondemand-"* ]]
-  [[ "$output" =~ ⇢\ kubectl\ create\ job\ -n\ your-service-name-dev-db\ your-service-name-pg-backup-ondemand-[0-9]{8}-[0-9]{6}\ --from=cronjob/your-service-name-pg-backup ]]
-  [[ "$output" =~ ⇢\ kubectl\ wait\ -n\ your-service-name-dev-db\ --for=condition=complete\ job/[^\ ]+\ --timeout=300s ]]
-  [[ "$output" == *"⚠  dry-run: would mount your-service-name-pg-backup-pvc in backup-fetch-"* ]]
+  [[ "$output" == *"ns=demo-dev-db  cronjob=${CJ}  job=${CJ}-ondemand-"* ]]
+  [[ "$output" =~ ⇢\ kubectl\ create\ job\ -n\ demo-dev-db\ ${CJ}-ondemand-[0-9]{8}-[0-9]{6}\ --from=cronjob/${CJ} ]]
+  [[ "$output" =~ ⇢\ kubectl\ wait\ -n\ demo-dev-db\ --for=condition=complete\ job/[^\ ]+\ --timeout=300s ]]
+  [[ "$output" == *"⚠  dry-run: would mount ${PVCD} in backup-fetch-"* ]]
   [[ "$output" == *"to ./backups, then clean up"* ]]
   [ ! -s "$STUB_LOG" ]
 }
@@ -102,12 +106,12 @@ esac'
   [[ "$output" == *"✅ backup job complete"* ]]
   [[ "$output" == *"✅ backup saved to $DEST/db-1.sql.gz"* ]]
   [[ "$output" == *"Job + fetch pod removed (--no-cleanup to keep them)"* ]]
-  stub_called "kubectl create job -n fx-db your-service-name-pg-backup-ondemand-"
+  stub_called "kubectl create job -n fx-db ${CJ}-ondemand-"
   stub_called "kubectl run backup-fetch-"
   stub_called "--image=busybox:1.36 --restart=Never"
   stub_called "kubectl cp -n fx-db backup-fetch-"
   [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
-  [ "$(grep -c '^kubectl delete job -n fx-db your-service-name-pg-backup-ondemand-' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
 }
 
 @test "the fetch pod gets the PVC, the mount path and the image from the flags" {
@@ -131,9 +135,9 @@ esac'
   STUB_FAIL_ON="wait -n" run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ backup job"*"did not complete — inspect with:"* ]]
-  [[ "$output" == *"kubectl -n fx-db logs job/your-service-name-pg-backup-ondemand-"* ]]
+  [[ "$output" == *"kubectl -n fx-db logs job/${CJ}-ondemand-"* ]]
   [[ "$output" == *"❌ backup job failed"* ]]
-  [[ "$output" == *"⚠  kept Job/fetch pod for debugging: your-service-name-pg-backup-ondemand-"* ]]
+  [[ "$output" == *"⚠  kept Job/fetch pod for debugging: ${CJ}-ondemand-"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
   [ ! -d "$DEST" ]
 }
