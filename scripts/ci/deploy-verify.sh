@@ -23,7 +23,8 @@
 #   <COMPONENT>_IMAGE_DIGEST          expected sha256:<64 hex> per component, env only; the name is the
 #                                     component uppercased with non-alphanumerics as _ (web-ui: WEB_UI_...)
 #   BACKEND_PORT (8000), FRONTEND_PORT (3000), API_VERSION (v1)
-#   PF_WAIT_SECONDS (30)               whole seconds to wait for each port-forward to print its local port
+#   PF_WAIT_SECONDS (30)               whole seconds (at least 1) to wait for each port-forward to print its local port;
+#                                     PF_WAIT_TRIES (0.2 s each) still works, deprecated
 set -Eeuo pipefail
 
 # shellcheck source=/dev/null
@@ -55,8 +56,15 @@ for c in $COMPONENTS; do
   EXPECT[$c]="${!var}"
 done
 
+if [[ -n "${PF_WAIT_TRIES:-}" ]]; then
+  echo "⚠ PF_WAIT_TRIES is deprecated and goes at the next minor release: use PF_WAIT_SECONDS" >&2
+  [[ "$PF_WAIT_TRIES" =~ ^[0-9]+$ ]] || die_usage "PF_WAIT_TRIES must be a whole number"
+  [[ -n "${PF_WAIT_SECONDS:-}" ]] || PF_WAIT_SECONDS=$(((10#$PF_WAIT_TRIES + 4) / 5)) # tries of 0.2 s, rounded up
+fi
 PF_WAIT_SECONDS="${PF_WAIT_SECONDS:-30}"
 [[ "$PF_WAIT_SECONDS" =~ ^[0-9]+$ ]] || die_usage "PF_WAIT_SECONDS must be a whole number of seconds"
+PF_WAIT_SECONDS=$((10#$PF_WAIT_SECONDS)) # a leading zero is not octal
+(( PF_WAIT_SECONDS > 0 )) || die_usage "PF_WAIT_SECONDS must be at least 1"
 
 K=(kubectl -n "$NAMESPACE")
 echo "Verifying release $RELEASE in $NAMESPACE"

@@ -7,6 +7,8 @@
 # and missing inputs.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 D_BACKEND="sha256:$(printf 'a%.0s' {1..64})"
 D_FRONTEND="sha256:$(printf 'b%.0s' {1..64})"
 D_OTHER="sha256:$(printf 'c%.0s' {1..64})"
@@ -368,4 +370,41 @@ STUB
   STUB_SILENT=1 PF_WAIT_SECONDS=2 run timeout 20 bash "$SCRIPT"
   [ "$status" -eq 1 ]
   [ "$(wc -l < "$BATS_TEST_TMPDIR/sleeps")" -eq 10 ]
+}
+
+@test "PF_WAIT_SECONDS=08 is 8 seconds, not an octal error; 0 and junk are usage errors" {
+  cat > "$BATS_TEST_TMPDIR/bin/sleep" <<'STUB'
+#!/usr/bin/env bash
+echo x >> "$BATS_TEST_TMPDIR/sleeps"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
+  # shellcheck disable=SC2016 # the stub text is literal
+  sed -i 's|^    echo "Forwarding from|    [[ -n "${STUB_SILENT-}" ]] \|\| echo "Forwarding from|; s|exec sleep 30|exec /bin/sleep 30|' "$BATS_TEST_TMPDIR/bin/kubectl"
+  STUB_SILENT=1 PF_WAIT_SECONDS=08 run timeout 20 bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sleeps")" -eq 40 ]
+  PF_WAIT_SECONDS=0 run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  PF_WAIT_SECONDS=x run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "PF_WAIT_TRIES still works as a deprecated alias (0.2 s a try, rounded up to whole seconds); PF_WAIT_SECONDS wins" {
+  cat > "$BATS_TEST_TMPDIR/bin/sleep" <<'STUB'
+#!/usr/bin/env bash
+echo x >> "$BATS_TEST_TMPDIR/sleeps"
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
+  # shellcheck disable=SC2016 # the stub text is literal
+  sed -i 's|^    echo "Forwarding from|    [[ -n "${STUB_SILENT-}" ]] \|\| echo "Forwarding from|; s|exec sleep 30|exec /bin/sleep 30|' "$BATS_TEST_TMPDIR/bin/kubectl"
+  STUB_SILENT=1 PF_WAIT_TRIES=11 run --separate-stderr timeout 20 bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"⚠ PF_WAIT_TRIES is deprecated"*"PF_WAIT_SECONDS"* ]]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sleeps")" -eq 15 ]
+  rm "$BATS_TEST_TMPDIR/sleeps"
+  STUB_SILENT=1 PF_WAIT_TRIES=500 PF_WAIT_SECONDS=1 run --separate-stderr timeout 20 bash "$SCRIPT"
+  [[ "$stderr" == *"⚠ PF_WAIT_TRIES is deprecated"* ]]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/sleeps")" -eq 5 ]
+  PF_WAIT_TRIES=x run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stub docker for the image-checks bats tests: log the call to $STUB_LOG, answer from STUB_* variables.
 # STUB_FAIL is a space-separated list of calls that fail: user hctest hctimes labels create export run state.
-# STUB_BUILD_FAIL_ID: the image id whose `buildx build` fails.
+# STUB_BUILD_FAIL_ID: the image id whose `buildx build` fails, with STUB_BUILD_FAIL_RC (1).
 echo "$*" >> "${STUB_LOG:-/dev/null}"
 fails() { [[ " ${STUB_FAIL-} " == *" $1 "* ]] && { echo "stub docker: $1 failed" >&2; return 0; } || return 1; }
 case "$1 $2" in
@@ -24,7 +24,7 @@ case "$1 $2" in
     if [[ -n "${STUB_TAR-}" ]]; then cat "$STUB_TAR"; else tar -cT /dev/null; fi ;;
   "rm -f") ;;
   "rmi "*) ;;
-  "buildx build") [[ -z "${STUB_BUILD_FAIL_ID-}" || "$*" != *"/${STUB_BUILD_FAIL_ID}:"* ]] || exit 1 ;;
+  "buildx build") [[ -z "${STUB_BUILD_FAIL_ID-}" || "$*" != *"/${STUB_BUILD_FAIL_ID}:"* ]] || exit "${STUB_BUILD_FAIL_RC:-1}" ;;
   "run -d") fails run && exit 1; echo "started" ;;
   "inspect --format")
     case "$*" in

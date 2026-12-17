@@ -79,4 +79,12 @@ YML
   [[ "$output" == *"image-checks: full"* ]]
   [[ "$output" == *"::error::build of 'slim' failed"* ]]
   [[ "$output" != *"image-checks: slim"* ]]
+  run grep -q '^rmi image-checks-local/slim:' "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a failed build ends the run with its own exit code, after the later images are checked" {
+  STUB_BUILD_FAIL_ID=slim STUB_BUILD_FAIL_RC=3 STUB_USER=0 run bash "$SCRIPT" slim full
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"image-checks: full"* ]]
 }

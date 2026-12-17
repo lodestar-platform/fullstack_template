@@ -26,6 +26,7 @@ esac
 case "$*" in
   *manifest*)
     [[ "${STUB_MANIFEST_ERR-}" != long ]] || { printf 'gh: boom\n%s\n' "$(printf 'x%.0s' {1..400})" >&2; exit 1; }
+    [[ "${STUB_MANIFEST_ERR-}" != pct ]] || { echo "gh: 100% sure" >&2; exit 1; }
     [[ -z "${STUB_MANIFEST_ERR-}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     printf '%s' "${STUB_MANIFEST:-{\".\":\"4.3.0\"\}}" ;;
   *CHANGELOG.md*)
@@ -137,6 +138,12 @@ puts() { grep -c -e "-X PUT" "$LOG" || true; }
   [[ "$output" == *"…"* ]]
   [[ "$output" != *"$(printf 'x%.0s' {1..301})"* ]]
   [ "$(grep -c '::error::' <<<"$output")" -eq 1 ]
+}
+
+@test "gh's message is escaped for the workflow command" {
+  STUB_MANIFEST_ERR=pct run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"100%25 sure"* ]]
 }
 
 @test "a manifest without a . version fails with an error and no PUT" {

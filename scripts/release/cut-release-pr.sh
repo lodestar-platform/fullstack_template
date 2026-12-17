@@ -29,9 +29,10 @@ manifest="$(gh api -H "$raw" "repos/${GH_REPO}/contents/.release-please-manifest
 version=""
 if ((gh_rc == 0)); then version="$(jq -er '.["."]' <<<"$manifest" 2> /dev/null)" || version=""; fi
 if [[ -z "$version" ]]; then
-  why="$(tr '\n' ' ' < "$tmp/gh.err")"
+  why="$(tr '\r\n' '  ' < "$tmp/gh.err")"
   why="${why% }"
   ((${#why} <= 300)) || why="${why:0:300}…"
+  why="${why//%/%25}" # escape for the workflow command
   echo "::error::.release-please-manifest.json on ${branch} is unreadable or has no \".\" version${why:+ (gh: ${why})}" >&2
   summary "- The changelog was not cut: \`.release-please-manifest.json\` on \`${branch}\` is unreadable or has no \`\".\"\` version."
   exit 1

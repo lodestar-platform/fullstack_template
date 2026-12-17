@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-rc=0
+rc=0 first_build_rc=0
 for id in "${ids[@]}"; do
   entry="$(ID="$id" jq -c '.include[] | select(.id == env.ID)' <<<"$matrix")"
   if [[ -z "$entry" ]]; then
@@ -47,14 +47,17 @@ for id in "${ids[@]}"; do
     continue
   fi
   ref="image-checks-local/${id}:$$"
-  built+=("$ref")
-  if ! SOURCE_URL="https://example.invalid/local/image-checks" VCS_REF="${head_sha}" VCS_BRANCH=local \
-    bash scripts/ci/build-image.sh "$entry" "$ref"; then
+  build_rc=0
+  SOURCE_URL="https://example.invalid/local/image-checks" VCS_REF="${head_sha}" VCS_BRANCH=local \
+    bash scripts/ci/build-image.sh "$entry" "$ref" || build_rc=$?
+  if ((build_rc != 0)); then
     echo "::error::build of '${id}' failed"
-    rc=1
+    ((first_build_rc != 0)) || first_build_rc=$build_rc # a failed build ends the run with its own exit code
     continue
   fi
+  built+=("$ref")
   bash scripts/ci/image-checks.sh --strict "$id" "$ref" || rc=1
 done
 # The last command is the exit status (a bare `exit` after the trap trips shellcheck SC2329).
+if ((first_build_rc != 0)); then exit "$first_build_rc"; fi
 [[ "$rc" -eq 0 ]]
