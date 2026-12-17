@@ -266,3 +266,38 @@ YAML
   [ "$status" -eq 0 ]
   [[ "$output" == *"No secret files found."* ]]
 }
+
+@test "an unreadable file fails the check, naming it" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads any file"
+  secret secret.yaml <<'YAML'
+  K: REPLACE_WITH_K
+YAML
+  chmod 000 secret.yaml
+  run bash "$SCRIPT"
+  chmod 600 secret.yaml
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::check-secrets: cannot read ./secret.yaml"* ]]
+  [[ "$output" != *"All secret templates contain only placeholder values."* ]]
+}
+
+@test "a quoted value ends at its first closing quote: a comment cannot make it pass" {
+  secret secret.yaml <<'YAML'
+  K: "hunter2" # see "{{ x }}"
+  L: 'hunter3' # see '{{ y }}'
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./secret.yaml:4: (value hidden)"* ]]
+  [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
+}
+
+@test "a placeholder is one REPLACE_WITH_ word: text after it is a real value" {
+  secret secret.yaml <<'YAML'
+  OK: REPLACE_WITH_DB-PASSWORD.v2
+  BAD: REPLACE_WITH_X realsecret
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
+  [[ "$output" != *"secret.yaml:4:"* ]]
+}

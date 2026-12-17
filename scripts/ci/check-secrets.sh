@@ -23,11 +23,12 @@ echo "== Checking secret templates for real values =="
 FOUND=0
 FAILED=0
 
-# is_placeholder VALUE: 0 when VALUE (unquoted, trimmed) may stay in a committed template.
+# is_placeholder VALUE: 0 when VALUE (unquoted, trimmed) may stay in a committed template. A placeholder
+# is one word (REPLACE_WITH_DB_PASSWORD): text after it would be a real value.
 is_placeholder() {
   local value="$1"
   [[ -z "$value" || "$value" == "null" || "$value" == "~" ]] && return 0
-  [[ "$value" == REPLACE_WITH_* ]] && return 0
+  [[ "$value" =~ ^REPLACE_WITH_[A-Za-z0-9_.-]*$ ]] && return 0
   [[ "$value" == *"{{"*"}}"* ]] && return 0
   return 1
 }
@@ -39,13 +40,15 @@ trim() {
   printf '%s' "${text%"${text##*[![:space:]]}"}"
 }
 
-# unquote VALUE: the text inside a "…" or '…' value, or a plain value without a trailing " # comment",
-# trimmed. A value with an unterminated quote comes back as it is, quote included (never a placeholder).
+# unquote VALUE: the text inside a "…" or '…' value (up to its first closing quote, so a quote in a
+# trailing comment cannot extend it), or a plain value without a trailing " # comment", trimmed. Anything
+# else (an unterminated quote, an escaped quote, text after the closing quote) comes back as it is,
+# quote included, and is never a placeholder.
 unquote() {
   local value re_double re_single
   value="$(trim "$1")"
-  re_double='^"(.*)"[[:space:]]*(#.*)?$'
-  re_single="^'(.*)'[[:space:]]*(#.*)?\$"
+  re_double='^"([^"]*)"[[:space:]]*(#.*)?$'
+  re_single="^'([^']*)'[[:space:]]*(#.*)?\$"
   if [[ "$value" =~ $re_double || "$value" =~ $re_single ]]; then
     value="${BASH_REMATCH[1]}"
   elif [[ "$value" == \#* ]]; then
@@ -64,14 +67,18 @@ report() {
   echo "   Or use sealed-secrets/External Secrets Operator."
 }
 
-# check_file FILE: report every real value in FILE's Secret documents; returns 1 when there is one.
+# check_file FILE: report every real value in FILE's Secret documents; returns 1 when there is one,
+# and 2 when FILE cannot be read (a file the check cannot read is not a file it has checked).
 check_file() {
   local file="$1" lines=() line n i kind="" block=0 key_indent=-1 lead value hits=() hit failed=0
   local re_kind="^kind:[[:space:]]*[\"']?([A-Za-z]+)"
   local re_map='^(stringData|data):(.*)$'
   local re_key='^[[:space:]]*[^[:space:]#][^:]*:([[:space:]]+(.*))?$'
   local re_block_scalar='^[|>][-+0-9]*([[:space:]]+#.*)?$'
-  mapfile -t lines <"$file"
+  if ! mapfile -t lines 2>/dev/null <"$file"; then
+    echo "::error::check-secrets: cannot read $file, so it was not checked" >&2
+    return 2
+  fi
   for ((i = 0; i <= ${#lines[@]}; i++)); do
     # The end of the file ends the last document, like a --- line.
     if ((i == ${#lines[@]})); then line="---"; else line="${lines[i]%$'\r'}"; fi
