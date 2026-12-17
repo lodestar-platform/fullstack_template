@@ -677,7 +677,7 @@ def test_a_naming_md_without_area_words_fails(tmp_path: Path) -> None:
         with pytest.raises(pytest.fail.Exception, match="Area words"):
             run_names(root)
     (root / "NAMING.md").unlink()
-    with pytest.raises(pytest.fail.Exception, match="NAMING.md unreadable"):
+    with pytest.raises(pytest.fail.Exception, match=r"NAMING\.md unreadable"):
         run_names(root)
 
 
