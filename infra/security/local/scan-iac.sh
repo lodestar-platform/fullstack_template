@@ -8,7 +8,7 @@
 #
 # Usage: scan-iac.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 #   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-#   REPO_ROOT    repo root            (default: this script's ../..)
+#   REPO_ROOT       repo root            (default: this script's ../..)
 # -----------------------------------------------------------------------------
 set -Eeuo pipefail
 
@@ -31,7 +31,7 @@ leaves no readable result, or a chart that does not render, is a tool error (sta
 exit 1).
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  REPO_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT       repo root            (default: this script's ../..)
 USAGE
   exit 0
 }

@@ -20,7 +20,7 @@
 #
 # Usage: scan-osv.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 #   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-#   REPO_ROOT    repo root            (default: this script's ../..)
+#   REPO_ROOT       repo root            (default: this script's ../..)
 # -----------------------------------------------------------------------------
 set -Eeuo pipefail
 
@@ -39,7 +39,7 @@ Source-level SCA + known-malicious (OSV-Scanner / OSV.dev). Advisory: a finding
 is reported, not a hard gate (exit 0).
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  REPO_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT       repo root            (default: this script's ../..)
 USAGE
   exit 0
 }

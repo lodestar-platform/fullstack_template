@@ -40,7 +40,7 @@ Kubernetes workload/posture scan (Kubescape) against NSA-CISA + MITRE frameworks
 Advisory: a misconfiguration is reported, not a hard gate (exit 0).
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  REPO_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT       repo root            (default: this script's ../..)
 USAGE
   exit 0
 }

@@ -236,7 +236,7 @@ Usage: scan-@@NAME@@.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 @@DISPLAY@@
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  REPO_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT       repo root            (default: this script's ../..)
 USAGE
   exit 0
 }
