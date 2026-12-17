@@ -54,9 +54,9 @@ flowchart TB
 | `make ruff-format` | Auto-format code |
 | `make ruff-format-check` | Check formatting (dry run) |
 | `make ruff-lint` | Run linter (never rewrites files) |
-| `make ruff-lint-fix` | Auto-fix lint errors (`make check-all` runs it) |
+| `make ruff-lint-fix` | Auto-fix lint errors (`make fmt` runs it) |
 
-The scope is `RUFF_PATHS` in the [Makefile](../Makefile). CI, `make check-all-dry` and the git hooks never fix; only `make check-all` does.
+The scope is `RUFF_PATHS` in the [Makefile](../Makefile). CI, `make check` and the git hooks never fix; only `make fmt` does.
 
 **Configuration**: `[tool.ruff]` and `[tool.ruff.lint]` in [`pyproject.toml`](../pyproject.toml) hold the line length,
 the target version, the selected rules, the ignore list and the per-file ignores.

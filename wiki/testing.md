@@ -73,7 +73,7 @@ Pure logic tests with no external dependencies:
 
 **Run** (`make test` runs these with the integration and e2e layers):
 ```bash
-make test-unit
+make unit-test
 # or
 pytest tests/ -v
 ```
@@ -100,7 +100,7 @@ needs another state overrides `_migrate_integration_and_e2e`. They run on SQLite
 
 **Run**:
 ```bash
-make test-integration
+make integration-test
 # or
 pytest tests/ -m integration -v
 ```
@@ -120,7 +120,7 @@ End-to-end API tests through the public interface:
 
 **Run**:
 ```bash
-make test-e2e
+make e2e-test
 # or
 pytest tests/ -m e2e -v
 ```
@@ -142,7 +142,7 @@ Tests against a **running backend** (and optionally full stack):
 
 **Run**:
 ```bash
-make test-live
+make live-test
 # or
 pytest tests/ -m live -v
 ```
@@ -228,7 +228,7 @@ needs PostgreSQL is marked `postgres_only` (skipped on SQLite).
 # a throwaway local PostgreSQL 16 (pick any password; the port is published on loopback only)
 docker run --rm -d --name pg-test -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=<password> postgres:16-alpine
 export TEST_DATABASE_URL='postgresql+asyncpg://postgres:<password>@127.0.0.1:5432/postgres'
-make test-integration test-e2e test-contract
+make integration-test e2e-test contract-test
 docker rm -f pg-test
 ```
 
@@ -237,7 +237,7 @@ version and variant as the chart's in-cluster database (`postgresql.image`); a t
 Renovate updates the digest. `tests/integration/test_migration_round_trip.py` upgrades to head, downgrades to base
 and upgrades again, on whichever database is selected.
 
-**Contract tests** (`tests/contract/`, `make test-contract`): [Schemathesis](https://schemathesis.readthedocs.io/)
+**Contract tests** (`tests/contract/`, `make contract-test`): [Schemathesis](https://schemathesis.readthedocs.io/)
 generates requests from the app's live OpenAPI document and sends them to the ASGI app in process. Checks: no server
 error, status code, content type and response schema conformance (the documented problem responses included).
 Deterministic: Hypothesis `derandomize` and 50 examples per operation. A failure prints the request that reproduces it.
@@ -263,7 +263,7 @@ Deterministic: Hypothesis `derandomize` and 50 examples per operation. A failure
 | `integration` | Hermetic tests wiring multiple components | **Excluded** |
 | `e2e` | End-to-end tests through public API | **Excluded** |
 | `live` | Tests requiring a running external server | **Excluded** |
-| `contract` | Schemathesis property tests from the OpenAPI document (`make test-contract`) | **Excluded**, and not in `make test` |
+| `contract` | Schemathesis property tests from the OpenAPI document (`make contract-test`) | **Excluded**, and not in `make test` |
 | `postgres_only` | Needs PostgreSQL; skipped on SQLite | Runs with its layer |
 | `sqlite_only` | Edits a SQLite database file directly; skipped on PostgreSQL | Runs with its layer |
 
@@ -384,7 +384,7 @@ above (or below) the measured one.
 make test
 
 # Backend — unit only, with the coverage gate
-make test-unit
+make unit-test
 
 # Backend — specific test file
 make test-file FILE=tests/backend/schemas/test_item.py
@@ -393,13 +393,13 @@ make test-file FILE=tests/backend/schemas/test_item.py
 make test-file-function FILE=tests/backend/schemas/test_item.py FUNC=test_item_create_valid
 
 # Backend — integration tests
-make test-integration
+make integration-test
 
 # Backend — E2E tests
-make test-e2e
+make e2e-test
 
 # Backend — live tests (requires running stack)
-make test-live
+make live-test
 
 # Backend — coverage (terminal)
 make test-coverage

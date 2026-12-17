@@ -917,7 +917,7 @@ Secrets](./tooling-assessment.md#4-secrets). The operator's `vault` provider tal
 
 **The store**, one per namespace:
 [`deploy/external-secrets/secretstore-openbao.yaml`](../deploy/external-secrets/secretstore-openbao.yaml) (validated
-against the operator's CRDs by `make kubeconform`, and run on kind by the test above): the KV v2 engine at `secret`,
+against the operator's CRDs by `make k8s-schemas-check`, and run on kind by the test above): the KV v2 engine at `secret`,
 Kubernetes auth as the namespace's `external-secrets` service account, and OpenBao's CA from a ConfigMap. Then the
 values of each environment:
 
@@ -1015,7 +1015,7 @@ Secrets](./tooling-assessment.md#4-secrets).
 
 **The store**, one per namespace:
 [`deploy/external-secrets/secretstore-infisical.yaml`](../deploy/external-secrets/secretstore-infisical.yaml)
-(validated by `make kubeconform`): the project and environment slugs, and Universal Auth with a client ID and secret
+(validated by `make k8s-schemas-check`): the project and environment slugs, and Universal Auth with a client ID and secret
 from a Secret in the namespace. Then the values of each environment (the store's `environmentSlug` picks the
 environment):
 

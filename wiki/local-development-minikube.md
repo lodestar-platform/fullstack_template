@@ -209,7 +209,7 @@ No build-only target (image build is bundled into `rebuild-and-roll`, which is
 the *iterate* step — see step 9). Use **① Manual** for the first build, or:
 
 ```bash
-make rebuild-and-roll DEPLOY_ENV=local   # build + verify + roll + health (needs an existing release)
+make k8s-rebuild-and-roll DEPLOY_ENV=local   # build + verify + roll + health (needs an existing release)
 ```
 
 ### ③ Bash script
@@ -229,7 +229,7 @@ the app Secret and the `…-db-credentials` Secret from `values.local.yaml` + yo
 `values.secret.yaml`, and runs the DB migration as a per-revision Job (not a Helm hook; see
 [Database operations](./database.md#the-migration-job)) — so you create nothing by hand.
 
-- **`make deploy` / `e2e.sh deploy`** = the full gate: apply **and** in-cluster
+- **`make k8s-deploy` / `e2e.sh deploy`** = the full gate: apply **and** in-cluster
   verify (Postgres Running, migration completed, backend on real Postgres).
 - **`make k8s-apply` / `k8s-env.sh apply`** = apply only (no verify).
 
@@ -247,7 +247,7 @@ helm upgrade --install your-service-name charts/your-service-name --server-side=
 
 ```bash
 # Full deploy + verify (recommended):
-make deploy DEPLOY_ENV=local \
+make k8s-deploy DEPLOY_ENV=local \
   DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
 
 # Apply only (no verify):
@@ -430,8 +430,8 @@ roll with `--no-build`.
 ### ② make
 
 ```bash
-make rebuild-and-roll DEPLOY_ENV=local               # all services
-make rebuild-and-roll DEPLOY_ENV=local DEPLOY_ARGS="--only backend"   # one service
+make k8s-rebuild-and-roll DEPLOY_ENV=local               # all services
+make k8s-rebuild-and-roll DEPLOY_ENV=local DEPLOY_ARGS="--only backend"   # one service
 ```
 
 ### ③ Bash script
@@ -497,7 +497,7 @@ kubectl create secret generic your-service-name-secret \
 ### ② make
 
 ```bash
-make secrets DEPLOY_ENV=local                 # update from .env (keys only; values masked)
+make k8s-secrets DEPLOY_ENV=local                 # update from .env (keys only; values masked)
 ```
 
 ### ③ Bash script
@@ -719,7 +719,7 @@ kubectl logs -n your-service-name-local <pod-name> --previous
 kubectl get deploy -n your-service-name-local your-service-name-backend \
   -o jsonpath='{.spec.template.spec.containers[0].envFrom}{"\n"}{.spec.template.spec.containers[0].env}{"\n"}{.spec.template.spec.volumes}{"\n"}'
 # Migration didn't complete? Re-apply — each upgrade creates a new per-revision Job:
-make deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
+make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
 ```
 
 ---

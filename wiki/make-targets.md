@@ -9,7 +9,7 @@ cd <your-clone>
 make help
 ```
 
-The targets that reach a cluster act on your kubectl's **current context**: check it (`kubectl config current-context`) before `make deploy`, `make k8s-apply` or `make k8s-delete`.
+The targets that reach a cluster act on your kubectl's **current context**: check it (`kubectl config current-context`) before `make k8s-deploy`, `make k8s-apply` or `make k8s-delete`.
 
 ## Contents
 
@@ -24,21 +24,22 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 - [The local security chain](#the-local-security-chain)
 - [Setup](#setup)
 - [Scripts by hand](#scripts-by-hand)
+- [Renamed targets](#renamed-targets)
 
 ## Variables
 
 | Variable | Default | Used by |
 |---|---|---|
-| `DEPLOY_ENV` | `dev` | every `k8s-*` target, `deploy`, `rebuild-and-roll`, `secrets`, `db-backup`, `certs`: selects `charts/your-service-name/values.<DEPLOY_ENV>.yaml` |
+| `DEPLOY_ENV` | `dev` | every `k8s-*` target, `db-backup`: selects `charts/your-service-name/values.<DEPLOY_ENV>.yaml` |
 | `DEPLOY_RELEASE` | `your-service-name` | the same targets, except `k8s-pods` and `k8s-services` (they read the namespace `your-service-name-<DEPLOY_ENV>` as written) |
 | `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
-| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `rebuild-and-roll`, `smoke-test`, `secrets`, `db-backup` and `certs` (for example `DEPLOY_ARGS="--only backend,frontend"`) |
+| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`) |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
 | `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
-| `IDS`, `FILE`, `FUNC`, `SERVICE`, `REQUIREMENTS` | none, none, none, none, `requirements.txt` | `image-checks`, `test-file`, `test-file-function`, `compose-logs`, `export-requirements` |
+| `IDS`, `FILE`, `FUNC`, `SERVICE`, `REQUIREMENTS` | none, none, none, none, `requirements.txt` | `image-checks`, `test-file`, `test-file-function`, `compose-logs`, `lock-export` |
 
 The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still work until the next minor release: the new name wins when both are set, and an old name alone prints a warning.
 
@@ -53,8 +54,8 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make mypy-check` | the MyPy type check | [Code quality](./code-quality.md) |
 | `make openapi-gen`, `make openapi-drift-check` | regenerate `openapi.json` and the TypeScript types; fail if the committed copies are stale | [API lifecycle](./api-lifecycle.md) |
 | `make env-docs`, `make env-docs-check` | regenerate the settings block of the environment-variable page; fail if it is stale | [Environment variables](./environment-variables.md) |
-| `make check-all` | tool drift check, format, lint fix, mypy and env-docs (rewrites files) | [Developer guide](./developer-guide.md#code-quality) |
-| `make check-all-dry` | the same, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |
+| `make fmt` | format, lint fixes and env-docs (rewrites files) | [Developer guide](./developer-guide.md#code-quality) |
+| `make check` | tool drift check, format-check, lint, mypy and env-docs-check, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |
 | `make precommit` | every git hook on all files, with the pinned prek | [Code quality](./code-quality.md) |
 | `make shellcheck` | ShellCheck on every tracked `*.sh` and `*.bats` | [Code quality](./code-quality.md) |
 | `make renovate-validate` | Renovate's own validator on `renovate.json5`, in the pinned container | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
@@ -63,18 +64,18 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make docs-shell-lint` | the setup guides' shell blocks paste safely into zsh and bash | [Developer guide](./developer-guide.md#code-quality) |
 | `make image-checks IDS="backend frontend"` | build the images with throwaway tags and run CI's structure checks (`IDS` limits it) | [Containerization](./containerization.md) |
 | `make frontend-deployment-id` | build the frontend image and check the page carries the deployment id | [Frontend deployment](./frontend-deployment.md) |
-| `make build` | build the Python package for distribution | [Developer guide](./developer-guide.md#build) |
-| `make check-updates`, `make check-toml` | list outdated packages; check `pyproject.toml` parses | [Developer guide](./developer-guide.md#maintenance) |
+| `make python-build` | build the Python package for distribution | [Developer guide](./developer-guide.md#build) |
+| `make lock-outdated`, `make python-toml-check` | list outdated packages; check `pyproject.toml` parses | [Developer guide](./developer-guide.md#maintenance) |
 | `make clean-build`, `clean-logs`, `clean-cache`, `clean-coverage`, `clean-pyc`, `clean-all` | remove build artifacts, logs, caches, coverage data, `.pyc` files, or all of them | [Developer guide](./developer-guide.md#clean) |
 
 ## Lock and pins
 
 | Command | What it does | Details |
 |---|---|---|
-| `make lock` | re-resolve `uv.lock` (releases at least 7 days old) | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
-| `make lock-check`, `make check-requirements-sync` | fail if `uv.lock` is stale against `pyproject.toml` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
-| `make export-requirements REQUIREMENTS=requirements.txt` | export the hashed runtime requirements from `uv.lock` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
-| `make dev-tools-list`, `make dev-tools-outdated`, `make dev-tools-upgrade` | list the dev tools; list the ones with a newer release (read-only); re-lock them to the newest allowed release and sync | [Getting started](./getting-started.md#the-developer-toolchain) |
+| `make lock-refresh` | re-resolve `uv.lock` (releases at least 7 days old) | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
+| `make lock-check` | fail if `uv.lock` is stale against `pyproject.toml` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
+| `make lock-export REQUIREMENTS=requirements.txt` | export the hashed runtime requirements from `uv.lock` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
+| `make tools-list`, `make tools-outdated`, `make tools-upgrade` | list the dev tools; list the ones with a newer release (read-only); re-lock them to the newest allowed release and sync | [Getting started](./getting-started.md#the-developer-toolchain) |
 | `make version-check-<package>` | is a newer release of one package available (read-only) | [Getting started](./getting-started.md#the-developer-toolchain) |
 | `make pins-refresh` | after a version bump: write the vendor checksums into `tools/pins.tsv`, regenerate the hashed locks, run `mise lock` | [Security, pins](./security.md) |
 | `make tools`, `make tools-dry-run` | install the pinned tools into `./.tools` (and the CRD sources); print what it would install | [Getting started](./getting-started.md#the-developer-toolchain) |
@@ -84,7 +85,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | Command | What it does | Details |
 |---|---|---|
 | `make test` | unit, integration and e2e (hermetic; no live) | [Testing](./testing.md) |
-| `make test-unit`, `test-integration`, `test-e2e`, `test-contract`, `test-live` | one layer each (`test-live` needs a running stack) | [Testing](./testing.md) |
+| `make unit-test`, `integration-test`, `e2e-test`, `contract-test`, `live-test` | one layer each (`live-test` needs a running stack) | [Testing](./testing.md) |
 | `make test-file FILE=<path>`, `make test-file-function FILE=<path> FUNC=<name>` | one file, or one function | [Testing](./testing.md) |
 | `make test-fast` | only the last failed tests | [Testing](./testing.md) |
 | `make test-coverage`, `test-coverage-xml`, `test-cov-html`, `test-coverage-rep`, `test-coverage-file FILE=<path>` | coverage: terminal summary, XML, HTML, line by line, one file | [Testing](./testing.md) |
@@ -101,7 +102,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | Command | What it does | Details |
 |---|---|---|
 | `make chart-unittest` | the chart's helm-unittest suites (no cluster) | [Testing](./testing.md) |
-| `make kubeconform` | validate every chart and bootstrap render, strict and offline | [Infrastructure](./infrastructure.md#validating-every-render-kubeconform) |
+| `make k8s-schemas-check` | validate every chart and bootstrap render, strict and offline | [Infrastructure](./infrastructure.md#validating-every-render-kubeconform) |
 | `make rules-test` | check the alert and recording rules with promtool, both flavours, and run their unit tests | [Infrastructure](./infrastructure.md#checking-the-rules-promtool) |
 | `make crd-schemas`, `make crd-schemas-check` | regenerate the vendored CRD schemas from their pinned sources (fetches, sha256-checked); fail if they differ. After bumping a CRD pin, run `make crd-schemas` and commit the result | [Infrastructure](./infrastructure.md#validating-every-render-kubeconform) |
 
@@ -119,12 +120,12 @@ These drive the Helm chart through the scripts in [`scripts/`](../scripts/README
 | `make k8s-wait DEPLOY_ENV=<env>` | wait until the services are Ready | [Local development on minikube](./local-development-minikube.md#step-5-deploy-the-stack) |
 | `make k8s-port-forward DEPLOY_ENV=<env> K8S_PORT=8000`, `make k8s-port-forward-all DEPLOY_ENV=<env>` | forward the backend, or every service, to localhost | [Local development on minikube](./local-development-minikube.md#step-7-access-the-services) |
 | `make k8s-logs DEPLOY_ENV=<env>` | aggregate and tail the logs of every service | [Local development on minikube](./local-development-minikube.md#step-8-watch-the-logs) |
-| `make deploy DEPLOY_ENV=<env>` | the full deploy and the in-cluster verify gate (`scripts/e2e.sh deploy`) | [Operations runbook](./operations-runbook.md#standard-deployment) |
-| `make rebuild-and-roll DEPLOY_ENV=<env>` | rebuild each image, roll it, health-check it | [Local development on minikube](./local-development-minikube.md#step-9-iterate-after-a-code-change--rebuild--roll) |
+| `make k8s-deploy DEPLOY_ENV=<env>` | the full deploy and the in-cluster verify gate (`scripts/e2e.sh deploy`) | [Operations runbook](./operations-runbook.md#standard-deployment) |
+| `make k8s-rebuild-and-roll DEPLOY_ENV=<env>` | rebuild each image, roll it, health-check it | [Local development on minikube](./local-development-minikube.md#step-9-iterate-after-a-code-change--rebuild--roll) |
 | `make smoke-test SMOKE_BASE_URL=<url>` | HTTP smoke test of the live surface | [Local development on minikube](./local-development-minikube.md#step-10-smoke-test-the-http-surface) |
-| `make secrets DEPLOY_ENV=<env>` | create or update a namespace Secret from `./.env` (keys only; values masked) | [Operations runbook, Rotate secrets](./operations-runbook.md#rotate-secrets) |
+| `make k8s-secrets DEPLOY_ENV=<env>` | create or update a namespace Secret from `./.env` (keys only; values masked) | [Operations runbook, Rotate secrets](./operations-runbook.md#rotate-secrets) |
 | `make db-backup DEPLOY_ENV=<env>` | an on-demand PostgreSQL backup | [Operations runbook](./operations-runbook.md#postgresql-backup) |
-| `make certs DEPLOY_ENV=<env>` | wire self-signed TLS through cert-manager (a local cluster) | [Operations runbook](./operations-runbook.md#certificate-renewal), [Local development on minikube](./local-development-minikube.md) |
+| `make k8s-certs DEPLOY_ENV=<env>` | wire self-signed TLS through cert-manager (a local cluster) | [Operations runbook](./operations-runbook.md#certificate-renewal), [Local development on minikube](./local-development-minikube.md) |
 
 ## Kind cluster and tests
 
@@ -183,17 +184,17 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | Script | Who runs it | By hand |
 |---|---|---|
 | `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE`, `--release NAME`, `--dry-run`; `--help` lists them |
-| `e2e.sh` | a person, `make deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all` |
+| `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all` |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |
 | `migrate-to-bootstrap.sh` | a cluster admin, once, for a release made by an older chart | [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
 | `render-admission-policy.sh` | a cluster admin | `scripts/render-admission-policy.sh <Owner>/<Repo> \| kubectl apply -f -` ([Admission control](./admission-control.md)) |
 | `github-settings.sh` | a repository admin | dry run: `scripts/github-settings.sh --repo <owner>/<repo> --vars-file ~/github-vars.env`; with reads: add `--diff`; apply: add `--apply` ([GitHub repository settings](./github-repository-settings.md#run-it)) |
 | `pins-refresh.sh` | a person, `make pins-refresh` | `scripts/pins-refresh.sh` (refresh), `scripts/pins-refresh.sh --check` (read-only), `--base <ref>`, or a tool name |
 | `tools.sh` | a person, `make tools` | `scripts/tools.sh install [name...]`, `scripts/tools.sh list`, `scripts/tools.sh --dry-run install` |
-| `secrets.sh` | a person, `make secrets` | `./scripts/secrets.sh update --env <env> -f <env-file>`, `show`, `delete`; `--secret <name>`, `--dry-run` |
-| `certs-local.sh` | a person, `make certs` | `./scripts/certs-local.sh --env <env>`; `--issuer <name>`, `--no-ca`, `--dry-run` |
+| `secrets.sh` | a person, `make k8s-secrets` | `./scripts/secrets.sh update --env <env> -f <env-file>`, `show`, `delete`; `--secret <name>`, `--dry-run` |
+| `certs-local.sh` | a person, `make k8s-certs` | `./scripts/certs-local.sh --env <env>`; `--issuer <name>`, `--no-ca`, `--dry-run` |
 | `db-backup.sh` | a person, `make db-backup` | `./scripts/db-backup.sh --env <env>` |
-| `port-forward.sh`, `logs.sh`, `rebuild-and-roll.sh`, `smoke-test.sh` | a person, the `k8s-port-forward*`, `k8s-logs`, `rebuild-and-roll`, `smoke-test` targets | each takes `--env <env>` and `--help` ([`scripts/README.md`](../scripts/README.md)) |
+| `port-forward.sh`, `logs.sh`, `rebuild-and-roll.sh`, `smoke-test.sh` | a person, the `k8s-port-forward*`, `k8s-logs`, `k8s-rebuild-and-roll`, `smoke-test` targets | each takes `--env <env>` and `--help` ([`scripts/README.md`](../scripts/README.md)) |
 | `kind-up.sh`, `kind-deploy.sh` | a person, `make kind-up`, `kind-deploy`, `kind-down` | `scripts/kind-up.sh --node floor`, `scripts/kind-up.sh --delete`, `scripts/kind-deploy.sh` |
 | `swagger-ui-sri.sh` | a person, after bumping the Swagger UI | `scripts/swagger-ui-sri.sh <version>` ([Backend architecture](./backend-architecture.md)) |
 | `gen_env_docs.py` | `make env-docs` | - |
@@ -215,7 +216,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make precommit`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
 | `shell-lint.sh` | CI and the git hooks; `make shellcheck` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; it fetches the pinned composite actions) |
-| `kubeconform.sh`, `rules-test.sh` | CI and `make kubeconform`, `make rules-test` | - |
+| `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
 | `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` |
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
 | `lighthouse-assert.sh` | CI only | run from `frontend/` after `lhci collect` |
@@ -223,3 +224,32 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - |
 | `chart-predates-bootstrap.sh`, `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source) | - |
+
+## Renamed targets
+
+These names changed to follow [`NAMING.md`](../NAMING.md). Each old name still works: it prints one `⚠` line naming the new target, then runs it. The old names go at the next minor release.
+
+| Old | New | Until |
+|---|---|---|
+| `make test-unit` | `make unit-test` | the next minor release |
+| `make test-integration` | `make integration-test` | the next minor release |
+| `make test-e2e` | `make e2e-test` | the next minor release |
+| `make test-contract` | `make contract-test` | the next minor release |
+| `make test-live` | `make live-test` | the next minor release |
+| `make dev-tools-list` | `make tools-list` | the next minor release |
+| `make dev-tools-outdated` | `make tools-outdated` | the next minor release |
+| `make dev-tools-upgrade` | `make tools-upgrade` | the next minor release |
+| `make check-all-dry` | `make check` | the next minor release |
+| `make check-all` | `make fmt`, then `check` | the next minor release |
+| `make deploy` | `make k8s-deploy` | the next minor release |
+| `make certs` | `make k8s-certs` | the next minor release |
+| `make secrets` | `make k8s-secrets` | the next minor release |
+| `make rebuild-and-roll` | `make k8s-rebuild-and-roll` | the next minor release |
+| `make kubeconform` | `make k8s-schemas-check` | the next minor release |
+| `make lock` | `make lock-refresh` | the next minor release |
+| `make check-updates` | `make lock-outdated` | the next minor release |
+| `make export-requirements` | `make lock-export` | the next minor release |
+| `make check-requirements-sync` | `make lock-check` | the next minor release |
+| `make check-toml` | `make python-toml-check` | the next minor release |
+| `make build` | `make python-build` | the next minor release |
+| `make all` | `make help` | the next minor release |
