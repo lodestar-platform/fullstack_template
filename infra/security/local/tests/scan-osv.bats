@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-osv.bats — unit tests for the OSV-Scanner source-level scan
+# scan-osv.bats — unit tests for the OSV-Scanner source-level scan
 # (infra/security/local/scan-osv.sh), the single source shared by the CI
 # `osv_scan` job and `devsec.sh osv`. A stub osv-scanner goes on PATH: it records
 # its argv, writes the requested format to --output-file, and exits ${OSV_EXIT:-0}.

@@ -2,7 +2,7 @@
 # -----------------------------------------------------------------------------
 # scan-osv-exit.bats -- characterization tests (T1c, "tests" tag) for the verdict path
 # of infra/security/local/scan-osv.sh when osv-scanner exits with something other
-# than 0 (findings are 1; devsec-osv.bats pins 0, 1 and the SKIPPED path). Here the
+# than 0 (findings are 1; scan-osv.bats pins 0, 1 and the SKIPPED path). Here the
 # scanner crashes or is misused, and today that still reads as "findings, advisory,
 # exit 0" (infra B1). A stub osv-scanner writes the reports and exits as told.
 # Bugs are tagged "# bug: fixed in T2x".

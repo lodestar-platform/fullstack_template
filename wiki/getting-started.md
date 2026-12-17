@@ -68,6 +68,7 @@ executable, so nothing is extracted until uv has installed the pinned Python. It
   `make test`, whose chart tests run helm, writes Helm's compiled-plugin cache, `~/.cache/helm`. Each is its own tool's
   cache or state, not configuration: uv checks every package against the hashes in `uv.lock` and pnpm against
   `pnpm-lock.yaml`, nothing is read back as a setting, and deleting them only costs a download or a rebuild.
+- **A failed download.** `tools.sh` downloads with curl's own `--retry 3 --retry-connrefused` (a timeout or an HTTP 408, 429, 500, 502, 503 or 504 is retried; a 404 fails at once). A connection reset is not in curl's list, so the script runs the download up to 3 times, 5 s apart, when curl exits 35 (TLS reset), 52 (empty reply) or 56 (reset while receiving), and prints `⚠ download of <tool> reset (curl exit N), attempt K of 3` for each repeat. Any other exit fails at once with curl's own status, as `tools: download of <tool> <version> failed (curl exit N)` (plus `after 3 attempts` for a reset). A partial file is never checked or installed. If it still fails, run `make tools` again; finished tools are skipped. The script has no ASCII mode: the retry line always starts with the warning sign.
 - **Run mise through `scripts/tools.sh mise ...`**, for example `scripts/tools.sh mise ls` or
   `scripts/tools.sh mise doctor`. It runs the pinned mise with this repository's directories under `.tools/`, ignores
   your own mise configuration and any `MISE_*` or GitHub token in your environment. The bare `.tools/bin/mise` would

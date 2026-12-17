@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-k8s.bats — unit tests for the Kubernetes workload/posture scan
+# scan-k8s.bats — unit tests for the Kubernetes workload/posture scan
 # (infra/security/local/scan-k8s.sh), the single source shared by the CI
 # `k8s_scan` job and `devsec.sh k8s`. A stub kubescape goes on PATH (via the
 # KUBESCAPE_BIN seam): it records its argv, writes the SARIF + JSON records to

@@ -1,7 +1,7 @@
 """Tests for the CI-hardening lint of the GitHub workflows (static, offline).
 
 infra/security/ci_hardening_lint.py is the program, infra/security/check-ci-hardening.sh the frozen
-entry point. Every check has pass* and fail* fixture dirs under fixtures/ci_hardening/<check>/.
+entry point. Every check has pass* and fail* fixture dirs under fixtures/ci-hardening/<check>/.
 A fail fixture must report exactly its own check.
 """
 
@@ -20,7 +20,7 @@ from tests.supply_chain._workflows import MERGED_PR_IF, REPO, unpinned_uses
 
 LINTER = REPO / "infra/security/ci_hardening_lint.py"
 WRAPPER = REPO / "infra/security/check-ci-hardening.sh"
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ci_hardening"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ci-hardening"
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 
 CHECKS = (

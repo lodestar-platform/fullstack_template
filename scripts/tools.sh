@@ -293,7 +293,7 @@ install_uv() { # pkg
 }
 
 install_pin() { # uses NAME VER URL SHA
-  local dest file
+  local dest file rc attempt
   case "$URL" in
     uv:python)
       run env UV_PYTHON_BIN_DIR="$TOOLS_DIR/bin" uv python install "$VER"; return ;;
@@ -310,8 +310,31 @@ install_pin() { # uses NAME VER URL SHA
     else
       TMP="$(mktemp -d)"
       file="$TMP/${URL##*/}"
-      curl -fsSL --retry 3 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 \
-        --proto "${TOOLS_PROTO:-=https}" --proto-redir =https -o "$file" "$URL"
+      # curl's own --retry skips a reset connection (exit 35, 52, 56); those get 2 more tries here, 5 s apart. Any other exit fails
+      # at once, with curl's status. A partial file from a failed try is overwritten by the next (-o) and removed with $TMP by the
+      # EXIT trap; verify never sees it.
+      attempt=1
+      while :; do
+        rc=0
+        curl -fsSL --retry 3 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 \
+          --proto "${TOOLS_PROTO:-=https}" --proto-redir =https -o "$file" "$URL" || rc=$?
+        [[ "$rc" -ne 0 ]] || break
+        case "$rc" in
+          35 | 52 | 56) ;;
+          *)
+            # echo and exit "$rc", not die: die always exits 1, and the status must stay curl's.
+            echo "tools: download of $NAME $VER failed (curl exit $rc)" >&2
+            exit "$rc"
+            ;;
+        esac
+        if [[ "$attempt" -ge 3 ]]; then
+          echo "tools: download of $NAME $VER failed (curl exit $rc) after $attempt attempts" >&2
+          exit "$rc"
+        fi
+        attempt=$((attempt + 1))
+        echo "⚠ download of $NAME reset (curl exit $rc), attempt $attempt of 3" >&2
+        sleep 5
+      done
       verify "$file" "$SHA"
       PART="$dest.part"
       rm -rf "$PART"

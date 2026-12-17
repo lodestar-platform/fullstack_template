@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-verbose.bats — unit tests for the opt-in DEVSEC_VERBOSE=1 local view:
+# verbose.bats — unit tests for the opt-in DEVSEC_VERBOSE=1 local view:
 # after the frozen CI script has run, the local runner surfaces the scanners'
 # own detail rendered FROM the artifacts the scan wrote (never a re-scan):
 #   - cmd_vuln: grype's native per-vulnerability table from *.vuln.grype.json.
@@ -9,7 +9,7 @@
 # The default run (no flag) must stay the concise, actionable digest — so each
 # "verbose shows X" case is paired with a "default hides X" guard.
 #
-# Like devsec-vex-vuln/-chain.bats: mutating commands run via `run bash "$SCRIPT"`
+# Like vex-vuln/-scan-chain.bats: mutating commands run via `run bash "$SCRIPT"`
 # with a controlled PATH — a stub CI script WRITES the artifacts a real scan would
 # (grype JSON / CycloneDX SBOM + a syft log), a stub git lets _bootstrap succeed.
 # Each case runs in its own shell, so module state never bleeds.

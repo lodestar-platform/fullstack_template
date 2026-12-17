@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-resolve.bats — unit tests for devsec.sh's local build-coordinate
+# build-coordinates.bats — unit tests for devsec.sh's local build-coordinate
 # resolution: load_local_env (safe parse, never source), resolve_registry
 # (.env.local override vs git-remote derive), resolve_project_slug (override vs
 # git-slug fallback), and local_image_tag (deterministic per commit).
@@ -8,7 +8,7 @@
 # TDD: written first and run RED (resolvers undefined), then GREEN once they
 # land. devsec.sh is source-safe, so we `source` it and call the resolvers
 # directly rather than shelling out per case; a stub `git` on PATH (the same
-# helper as devsec-env.bats) supplies deterministic CI_* derivation. Each case
+# helper as ci-env.bats) supplies deterministic CI_* derivation. Each case
 # runs in its own `bash -c` so module state never bleeds between cases.
 # -----------------------------------------------------------------------------
 

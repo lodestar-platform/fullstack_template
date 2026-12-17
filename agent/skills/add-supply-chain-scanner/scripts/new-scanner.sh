@@ -4,7 +4,7 @@
 # way. Given a lowercase slug (e.g. `semgrep`), it writes:
 #
 #   infra/security/local/scan-<name>.sh           (the single source of truth)
-#   infra/security/local/tests/devsec-<name>.bats (TDD, stub-on-PATH)
+#   infra/security/local/tests/scan-<name>.bats (TDD, stub-on-PATH)
 #
 # and prints the GitHub Actions wiring for `.github/workflows/security.yml`: an
 # entry for the `advisory` matrix plus its install-step case (advisory), or a
@@ -68,7 +68,7 @@ if [[ -f "$SEC_WF" ]] && grep -Eq "^[[:space:]]*(- )?(id|category|name): ${NAME}
   exit 2
 fi
 SCAN_SH="${REPO_ROOT}/infra/security/local/scan-${NAME}.sh"
-BATS_FILE="${REPO_ROOT}/infra/security/local/tests/devsec-${NAME}.bats"
+BATS_FILE="${REPO_ROOT}/infra/security/local/tests/scan-${NAME}.bats"
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 
@@ -304,7 +304,7 @@ mv "$work/scan.skel" "$SCAN_SH"
 chmod +x "$SCAN_SH"
 
 # ---------------------------------------------------------------------------
-# Write devsec-<name>.bats
+# Write scan-<name>.bats
 # ---------------------------------------------------------------------------
 # install-fail helper: binary -> failing TOOLS_INSTALLER stub; pip -> failing pip
 # stub + forced-missing toolchain (so it short-circuits to SKIPPED without pip).
@@ -352,7 +352,7 @@ fi
 cat > "$work/bats.skel" <<'SKEL'
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# devsec-@@NAME@@.bats — unit tests for scan-@@NAME@@.sh (the single source shared
+# scan-@@NAME@@.bats — unit tests for scan-@@NAME@@.sh (the single source shared
 # by the CI @@JOBNAME@@ job and devsec.sh @@NAME@@). A stub @@TOOL@@ goes on PATH: it
 # records its argv and emits JSON whose `issues` count turns on the package name (a
 # name containing "typo" is a hit). Each @test runs in its own shell.
@@ -525,7 +525,7 @@ fi
   echo "Next steps (see the skill's 10-step path):"
   echo "  1. Fill the two TODO sections in scan-${NAME}.sh (inputs + run logic + real SARIF/report.json)."
   echo "  2. Pin the version: add '${PINKEY}: ${PIN}' to infra/security/config.yaml."
-  echo "  3. Run: bats infra/security/local/tests/devsec-${NAME}.bats  &&  shellcheck ${SCAN_SH} ${BATS_FILE}"
+  echo "  3. Run: bats infra/security/local/tests/scan-${NAME}.bats  &&  shellcheck ${SCAN_SH} ${BATS_FILE}"
   echo "  4. Paste the printed wiring into .github/workflows/security.yml; add its case to tests/supply_chain/test_ci_security_jobs.py."
   echo "  5. Add cmd_${NAME}() + \${${NAMEU}_SCAN_SH} seam to infra/security/local/devsec.sh."
   echo "  6. Update wiki/security.md, wiki/supply-chain-tooling-assessment.md, infra/security/local/README.md."

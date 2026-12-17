@@ -391,3 +391,84 @@ no_sha256sum_path() {
   [[ "$output" == *"checksum mismatch"* ]]
   [ ! -e "$TOOLS/bin/mise" ]
 }
+
+# curl's own --retry skips a reset connection; the script retries exit 35, 52 and 56 twice more (3 tries), 5 s apart.
+# reset_stubs: opt-in stubs, reached only through the PATH of the test's own run. The curl stub logs its arguments and exits
+# with the Nth status of CURL_EXITS (the last repeats; a failing call leaves a partial file); sleep does not wait.
+reset_stubs() {
+  local real
+  real="$(command -v curl)"
+  stub_mise_archive
+  mkdir -p "$BATS_TEST_TMPDIR/stubs" "$BATS_TEST_TMPDIR/scratch"
+  cat > "$BATS_TEST_TMPDIR/stubs/curl" <<STUB
+#!/bin/bash
+echo "curl \$*" >> "$BATS_TEST_TMPDIR/calls"
+n=\$(( \$(cat "$BATS_TEST_TMPDIR/curlcount" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "$BATS_TEST_TMPDIR/curlcount"
+read -ra codes <<< "\${CURL_EXITS:-0}"; code=\${codes[\$((n - 1))]:-\${codes[-1]}}
+if [ "\$code" != 0 ]; then
+  while [ \$# -gt 0 ]; do [ "\$1" = -o ] && printf partial > "\$2"; shift; done
+  echo "curl: (\$code) stub failure" >&2; exit "\$code"
+fi
+exec "$real" "\$@"
+STUB
+  printf '#!/bin/sh\nexit 0\n' > "$BATS_TEST_TMPDIR/stubs/sleep"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/curl" "$BATS_TEST_TMPDIR/stubs/sleep"
+  : > "$BATS_TEST_TMPDIR/calls"
+}
+
+curl_calls() { grep -c '^curl ' "$BATS_TEST_TMPDIR/calls"; }
+
+reset_install() { # the CURL_EXITS sequence
+  tools env PATH="$BATS_TEST_TMPDIR/stubs:$PATH" TMPDIR="$BATS_TEST_TMPDIR/scratch" CURL_EXITS="$1" \
+    bash "$PROJ/scripts/tools.sh" install mise
+}
+
+@test "a reset connection (curl exit 35) is retried once: it installs, with the retry line" {
+  reset_stubs
+  reset_install "35 0"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"⚠ download of mise reset (curl exit 35), attempt 2 of 3"* ]]
+  [ "$(curl_calls)" -eq 2 ]
+  [ -x "$TOOLS/bin/mise" ]
+}
+
+@test "an empty reply (curl exit 52) is retried too" {
+  reset_stubs
+  reset_install "52 0"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"curl exit 52"* ]]
+  [ "$(curl_calls)" -eq 2 ]
+}
+
+@test "curl exit 56 three times fails after 3 attempts with exit 56 and leaves nothing behind" {
+  reset_stubs
+  reset_install "56"
+  [ "$status" -eq 56 ]
+  [[ "$output" == *"attempt 2 of 3"* ]]
+  [[ "$output" == *"attempt 3 of 3"* ]]
+  [[ "$output" == *"download of mise 9.9.9 failed (curl exit 56) after 3 attempts"* ]]
+  [ "$(curl_calls)" -eq 3 ]
+  [ ! -e "$TOOLS/bin/mise" ]
+  [ ! -e "$TOOLS/opt" ]
+  # TMPDIR points at the scratch directory, so an empty one proves no partial file is left
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/scratch")" ]
+}
+
+@test "curl exit 22 (an HTTP 404) fails at once with its own status: one call, no retry line" {
+  reset_stubs
+  reset_install "22"
+  [ "$status" -eq 22 ]
+  [[ "$output" == *"download of mise 9.9.9 failed (curl exit 22)"* ]]
+  [[ "$output" != *"attempt 2 of 3"* ]]
+  [ "$(curl_calls)" -eq 1 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/scratch")" ]
+}
+
+@test "every attempt passes the same curl arguments" {
+  reset_stubs
+  reset_install "35 56 0"
+  [ "$status" -eq 0 ]
+  [ "$(curl_calls)" -eq 3 ]
+  [ "$(sort -u "$BATS_TEST_TMPDIR/calls" | wc -l)" -eq 1 ]
+  grep -qF -- 'curl -fsSL --retry 3 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 --proto file --proto-redir =https -o ' "$BATS_TEST_TMPDIR/calls"
+}
