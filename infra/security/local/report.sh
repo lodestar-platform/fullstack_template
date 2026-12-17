@@ -41,13 +41,13 @@ OUT="${SEC_OUTPUT_DIR:-$ROOT/$BASE}"
 # come from the runner's presentation layer, so both surfaces share one
 # vocabulary instead of re-deriving it here.
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_ui.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/ui.sh"
 # Origin classification (purl -> OS base / interpreter / app-dep / vendored),
-# derived at render time from the SBOM/grype purl — see infra/security/local/_origin.sh.
+# derived at render time from the SBOM/grype purl — see infra/security/local/lib/origin.sh.
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_origin.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/origin.sh"
 
-hdr()  { ui_hdr "$1"; }
+hdr()  { ui::hdr "$1"; }
 bold() { printf '%s%s%s' "$BOLD" "$1" "$RESET"; }
 
 need() {
@@ -55,7 +55,7 @@ need() {
 }
 
 # A muted placeholder for an output the pipeline has not produced yet.
-absent() { ui_absent "not run yet — missing $1; run: make $2"; }
+absent() { ui::absent "not run yet — missing $1; run: make $2"; }
 
 usage() {
   cat <<EOF
@@ -131,12 +131,12 @@ cmd_vuln() {
   local files; mapfile -t files <<< "$raws"
 
   # Where the findings come from — origin is DERIVED from each match's purl at
-  # render time (local/_origin.sh), never stored; see wiki/handling-vulnerabilities.
+  # render time (local/lib/origin.sh), never stored; see wiki/handling-vulnerabilities.
   # It tells you who owns the fix: interpreter / os-base -> the base-bump loop,
   # app-dep -> your lockfile, vendored -> your tree. See `report.sh origin`.
   echo
   printf '  by origin:'
-  origin_summary "${files[@]}" | awk '{ printf " %s", $0 } END { print "" }'
+  origin::summary "${files[@]}" | awk '{ printf " %s", $0 } END { print "" }'
 
   echo
   jq -s -r '
@@ -175,7 +175,7 @@ cmd_origin() {
   [ -n "$raws" ] || { absent "$OUT/grype" vuln; return 0; }
   local files; mapfile -t files <<< "$raws"
   local rows
-  rows="$(origin_rows "${files[@]}")"
+  rows="$(origin::rows "${files[@]}")"
   [ -n "$rows" ] || { echo "  no findings"; return 0; }
 
   if [ "$mode" = "tsv" ]; then

@@ -35,3 +35,8 @@ N3.6 tests/scripts/db-backup.bats:STUB_FAIL_ON  # a different concept: it names 
 N5.3 scripts/ci/migration-job-lib.sh:flush  # a different concept: an awk function inside the awk program, not a shell function
 N5.3 scripts/ci/secrets-files-lib.sh:flush  # a different concept: an awk function inside the awk program, not a shell function
 N5.3 charts/*/files/pg-client-lib.sh:read_cred  # POSIX sh library run under the image's /bin/sh: dash rejects `::` function names (SC3033)
+
+# Aliases for the frozen _helpers.sh functions that run in the devsec.sh shell (pass, fail, skipped, die, confirm).
+N5.3 infra/security/local/lib/ui.sh:success  # frozen _helpers.sh calls it (pass, the summary); AGENTS.md rule 6
+N5.3 infra/security/local/lib/ui.sh:warn  # frozen _helpers.sh calls it (skipped, confirm, the summary); AGENTS.md rule 6
+N5.3 infra/security/local/lib/ui.sh:error  # frozen _helpers.sh calls it (die, fail, the summary); AGENTS.md rule 6

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # origin-errors.bats -- characterization tests (T1c, "tests" tag) for how
-# infra/security/local/_origin.sh reports a Grype file it cannot read (infra B11).
+# infra/security/local/lib/origin.sh reports a Grype file it cannot read (infra B11).
 # origin.bats pins the classifier; this file pins the error edge, which today is silent
 # (no message, only an exit code). Read-only views over JSON: no scanner, no docker, no network.
 # -----------------------------------------------------------------------------
@@ -10,7 +10,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ORIGIN="$(cd "$BATS_TEST_DIRNAME/.." && pwd)/_origin.sh"
+  ORIGIN="$(cd "$BATS_TEST_DIRNAME/.." && pwd)/lib/origin.sh"
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
@@ -44,5 +44,5 @@ setup() {
 @test "an unknown subcommand exits 2 with the usage" {
   run bash "$ORIGIN" bogus
   [ "$status" -eq 2 ]
-  [[ "$output" == *"usage: _origin.sh"* ]]
+  [[ "$output" == *"usage: origin.sh"* ]]
 }
