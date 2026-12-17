@@ -69,6 +69,7 @@ def test_the_copy_is_adopted_with_the_tools_and_a_ruff_and_runs_its_suites() -> 
         "bats tests/scripts/adopt-e2e.bats",
         lint,
         "make test",
+        ".venv/bin/python -m pytest -p no:cacheprovider -m tree_wide",
         "make chart-unittest",
         "pnpm run lint",
         "pnpm run typecheck",

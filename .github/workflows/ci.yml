@@ -396,6 +396,11 @@ jobs:
         timeout-minutes: 30
         working-directory: ${{ runner.temp }}/adopted
         run: make test
+      # The tests that read every tracked file (marked tree_wide, the names check among them): the repo job runs them on the template, this on the adopted tree.
+      - name: The copy's tree-wide guards
+        if: steps.detect.outputs.template == 'true'
+        working-directory: ${{ runner.temp }}/adopted
+        run: .venv/bin/python -m pytest -p no:cacheprovider -m tree_wide
       - name: The copy's chart unit tests and lint
         if: steps.detect.outputs.template == 'true'
         working-directory: ${{ runner.temp }}/adopted

@@ -401,7 +401,7 @@ backend from its lock, whose ruff the adoption uses to sort and format the renam
 helm, copies the checkout to `$RUNNER_TEMP/adopted` and runs `infra/adapt/adopt.sh` on it with a test identity and every
 optional value set ([Adaptation](./adaptation.md#what-the-adapters-stamp-and-what-they-leave)). The end-to-end
 adoption test (`tests/scripts/adopt-e2e.bats`) then checks that copy, and in the copy the job installs the backend from
-its lock (`uv sync --locked`, so a lock the rename left stale fails) and runs the copy's own suites. Which suites run on
+its lock (`uv sync --locked`, so a lock the rename left stale fails) and runs the copy's own suites, the tree-wide guards (`pytest -m tree_wide`, the names check among them) included. Which suites run on
 a pull request, and which only on a push to `main`, a `v*` tag or a manual run, is stated once, in the comment above the
 [`adopted` job](../.github/workflows/ci.yml). The job has `contents: read`, reads no secret and uses no cache: every
 tool and package installs from its pin and lock, as in a new repository. Its budget (`timeout-minutes` on the job) is
