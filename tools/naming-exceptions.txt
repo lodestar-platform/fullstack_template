@@ -32,3 +32,8 @@ N2.4 charts/*/ci/crds/*  # upstream name: the schema file is <kind>_<version>.js
 
 # A different concept that shares a word.
 N3.6 tests/scripts/db-backup.bats:STUB_FAIL_ON  # a different concept: it names the command a stub fails on, not a switch
+
+# Aliases for the frozen _helpers.sh functions that run in the devsec.sh shell (pass, fail, skipped, die, confirm).
+N5.3 infra/security/local/lib/ui.sh:success  # frozen _helpers.sh:312 calls it (pass); AGENTS.md rule 6
+N5.3 infra/security/local/lib/ui.sh:warn  # frozen _helpers.sh:317 calls it (skipped); AGENTS.md rule 6
+N5.3 infra/security/local/lib/ui.sh:error  # frozen _helpers.sh:75 calls it (die); AGENTS.md rule 6

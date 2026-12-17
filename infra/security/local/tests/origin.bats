@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# origin.bats — unit tests for the ORIGIN classifier (_origin.sh) and its two
+# origin.bats — unit tests for the ORIGIN classifier (lib/origin.sh) and its two
 # report.sh surfaces: the "by origin" line in the vuln view, and `report.sh
 # origin`.
 #
@@ -14,7 +14,7 @@
 
 setup() {
   DIR="$(dirname "$BATS_TEST_DIRNAME")"            # infra/security/local
-  ORIGIN="$DIR/_origin.sh"
+  ORIGIN="$DIR/lib/origin.sh"
   SCRIPT="$DIR/report.sh"
   OUT="$BATS_TEST_TMPDIR/output/security"
   mkdir -p "$OUT/grype"
