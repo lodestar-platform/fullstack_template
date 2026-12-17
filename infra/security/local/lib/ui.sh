@@ -62,7 +62,7 @@ G_INFO="•"; G_OK="✓"; G_WARN="!"; G_FAIL="✗"; G_RUN="▶"
 # report.sh may not), so this layer degrades gracefully either way.
 _ui::ts() { if command -v _ts >/dev/null 2>&1; then _ts; fi; }
 
-# ---------- semantic status helpers (replace the frozen log/success/warn/error)
+# ---------- semantic status helpers (replace the frozen success/warn/error; log and _show_run stay the frozen versions)
 # Each mirrors the frozen helper's format and stream exactly, adding one glyph
 # so the status is visible without colour. warn/error go to stderr (as before).
 
@@ -78,8 +78,8 @@ ui::warn() { printf '%b%s%s %s%b\n' "$YELLOW" "$(_ui::ts)" "$G_WARN" "$*" "$RESE
 # ui::err MSG — an error.
 ui::err()  { printf '%b%s%s %s%b\n' "$RED"   "$(_ui::ts)" "$G_FAIL" "$*" "$RESET" >&2; }
 
-# ui::run CMD [ARG...] — the command about to execute (the frozen _show_run,
-# restyled). Bold + distinct colour + glyph so it is the easiest line to find in
+# ui::run CMD [ARG...] — the command about to execute (ui::show_run is the restyled run echo devsec.sh uses,
+# not an override). Bold + distinct colour + glyph so it is the easiest line to find in
 # a long run. Suppressed under --dry-run, where `run` already echoes the argv.
 ui::run()  { printf '%b%s%s %s%b\n' "$BOLD$CYAN" "$(_ui::ts)" "$G_RUN" "$*" "$RESET"; }
 

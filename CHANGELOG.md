@@ -11,7 +11,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
-- **The local security runner's two libraries moved from `infra/security/local/_ui.sh` and `_origin.sh` to `infra/security/local/lib/ui.sh` and `lib/origin.sh`, and their functions take the library prefix.** They are `ui::info`, `ui::ok`, `ui::warn`, `ui::err`, `ui::run`, `ui::show_run`, `ui::hdr`, `ui::absent`, `origin::of`, `origin::rows` and `origin::summary`. `success`, `warn` and `error` keep working. A scanner of yours that sources `_ui.sh` or `_origin.sh` needs the new path and names.
+- **The local security runner's two libraries moved from `infra/security/local/_ui.sh` and `_origin.sh` to `infra/security/local/lib/ui.sh` and `lib/origin.sh`, and their functions take the library prefix.** They are `ui::info`, `ui::ok`, `ui::warn`, `ui::err`, `ui::run`, `ui::show_run`, `ui::hdr`, `ui::absent`, `origin::of`, `origin::rows` and `origin::summary`. `success`, `warn` and `error` keep working; in a shell that sources both libraries, `log` and `_show_run` are now the frozen `_helpers.sh` versions (same text for `log`, no glyph for `_show_run`), and `devsec.sh` itself uses `ui::info` and `ui::show_run`. A scanner of yours that sources `_ui.sh` or `_origin.sh` needs the new path and names.
 
 ### Fixed
 

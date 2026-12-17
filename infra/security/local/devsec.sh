@@ -49,8 +49,8 @@ source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
 
 # ---------- local presentation layer -----------------------------------------
 # The one place the local runner decides how output looks (glyphs, the
-# highlighted command line). Sourced after _helpers.sh so its overrides of
-# success/warn/error (aliases) and ui::show_run win for this process; the CI scripts run as
+# highlighted command line). Sourced after _helpers.sh so its aliases success/warn/error
+# override the frozen ones for this process (the ui::* functions are new names); the CI scripts run as
 # their own subprocesses and keep the frozen styling (CI output unchanged).
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/ui.sh"
