@@ -479,7 +479,8 @@ def test_a_bad_graceful_timeout_fails_the_render(helm: str, name: str, value: st
         check=False,
     )
     assert result.returncode != 0
-    assert name in result.stderr
+    # the exact key: the old name is a prefix of the new one
+    assert re.search(rf"/config/{name}'", result.stderr), result.stderr
 
 
 def _notes(helm: str, *args: str) -> str:
@@ -499,6 +500,11 @@ def test_notes_warn_only_for_the_old_graceful_key(helm: str) -> None:
         f"use config.{NEW_GRACEFUL}"
     )
     assert "NOTES:" in _notes(helm)
+    assert re.search(r"database    : [^\n]*\n\nVerify the rollout:", _notes(helm))
+    assert re.search(
+        rf"database    : [^\n]*\n\n⚠ {re.escape(warning)}\n\nVerify the rollout:",
+        _notes(helm, *_set(**{OLD_GRACEFUL: "45"})),
+    )
     assert warning not in _notes(helm)
     assert warning not in _notes(helm, *_set(**{NEW_GRACEFUL: "45"}))
     assert warning not in _notes(helm, *_set(**{OLD_GRACEFUL: ""}))
