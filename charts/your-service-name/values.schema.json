@@ -198,6 +198,18 @@
     "config": {
       "description": "Non-secret config -> ConfigMap. Every value is a string (a ConfigMap is string-only), so any non-string here fails.",
       "type": "object",
+      "properties": {
+        "BACKEND_GRACEFUL_TIMEOUT_SECONDS": {
+          "description": "Seconds Uvicorn drains in-flight requests after SIGTERM (default 30, set by the chart helper, not values.yaml). An empty string counts as unset.",
+          "type": "string",
+          "pattern": "^([1-9][0-9]*)?$"
+        },
+        "BACKEND_GRACEFUL_TIMEOUT": {
+          "description": "Deprecated: use BACKEND_GRACEFUL_TIMEOUT_SECONDS; this key goes at the next minor release.",
+          "type": "string",
+          "pattern": "^([1-9][0-9]*)?$"
+        }
+      },
       "additionalProperties": { "type": "string" }
     },
 

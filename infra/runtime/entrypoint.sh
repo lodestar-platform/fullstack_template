@@ -52,7 +52,11 @@ BACKEND_ENTRY="${BACKEND_ENTRY:-your_service_name.backend.main:app}"
 BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
 BACKEND_BIND="${BACKEND_BIND:-${BACKEND_HOST}}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
-BACKEND_GRACEFUL_TIMEOUT="${BACKEND_GRACEFUL_TIMEOUT:-30}"
+if [[ -z "${BACKEND_GRACEFUL_TIMEOUT_SECONDS:-}" && -n "${BACKEND_GRACEFUL_TIMEOUT:-}" ]]; then
+  echo "⚠ BACKEND_GRACEFUL_TIMEOUT is deprecated and goes at the next minor release: use BACKEND_GRACEFUL_TIMEOUT_SECONDS" >&2
+  BACKEND_GRACEFUL_TIMEOUT_SECONDS="${BACKEND_GRACEFUL_TIMEOUT}"
+fi
+BACKEND_GRACEFUL_TIMEOUT_SECONDS="${BACKEND_GRACEFUL_TIMEOUT_SECONDS:-30}"
 BACKEND_RELOAD="${BACKEND_RELOAD:-false}"
 
 FRONTEND_IMPL="${FRONTEND_IMPL:-react}"   # frontend implementation (react)
@@ -90,7 +94,7 @@ Environment (overridable via .env or -e):
   BACKEND_ENTRY        your_service_name.backend.main:app
   BACKEND_HOST         127.0.0.1
   BACKEND_PORT         8000
-  BACKEND_GRACEFUL_TIMEOUT   30
+  BACKEND_GRACEFUL_TIMEOUT_SECONDS   30 (the old name BACKEND_GRACEFUL_TIMEOUT works until the next minor release)
   BACKEND_RELOAD             false (hot reload: a developer option, refused when ENV is production)
   METRICS_PORT               9102 (the Prometheus metrics server)
 
@@ -317,7 +321,7 @@ start_backend() {
   echo "🚀 Starting backend ..."
   # The one launcher (the image runs it too): Uvicorn with the same fixed options, the graceful
   # timeout and the metrics server. It reads these from the environment.
-  export BACKEND_ENTRY BACKEND_BIND BACKEND_PORT BACKEND_GRACEFUL_TIMEOUT BACKEND_RELOAD
+  export BACKEND_ENTRY BACKEND_BIND BACKEND_PORT BACKEND_GRACEFUL_TIMEOUT_SECONDS BACKEND_RELOAD
   python -m your_service_name.backend.serve &
   pids+=("$!")
 }
