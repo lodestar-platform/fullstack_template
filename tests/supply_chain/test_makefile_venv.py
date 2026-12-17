@@ -51,7 +51,7 @@ def _make(env: dict[str, str], uv: Path, target: str) -> subprocess.CompletedPro
     )  # fmt: skip
 
 
-@pytest.mark.parametrize("target", ["develop", "install"])
+@pytest.mark.parametrize("target", ["python-install-dev", "python-install"])
 def test_sync_gets_the_pinned_python_from_the_repository_never_a_download(
     tmp_path: Path, target: str
 ) -> None:
@@ -83,7 +83,7 @@ def test_uv_calls_that_build_no_venv_get_none_of_the_interpreter_settings(
 
 def test_a_missing_pinned_python_stops_with_the_way_out_and_syncs_nothing(tmp_path: Path) -> None:
     env, log = _env(tmp_path, installed=False)
-    r = _make(env, tmp_path / "uv", "develop")
+    r = _make(env, tmp_path / "uv", "python-install-dev")
     assert r.returncode != 0
     assert "run: make tools" in r.stderr
     assert not [ln for ln in log.read_text().splitlines() if ln.startswith("sync ")]
@@ -100,7 +100,7 @@ def test_a_system_python_is_never_taken_for_the_venv(tmp_path: Path) -> None:
     env, _ = _env(_mk(tmp_path), installed=True)
     env["UV_CACHE_DIR"] = str(tmp_path / "cache")
     r = subprocess.run(
-        [MAKE, "-C", str(tmp_path), "develop", f"UV={REPO}/.tools/bin/uv"],
+        [MAKE, "-C", str(tmp_path), "python-install-dev", f"UV={REPO}/.tools/bin/uv"],
         capture_output=True, text=True, env=env, check=False,
     )  # fmt: skip
     assert r.returncode != 0

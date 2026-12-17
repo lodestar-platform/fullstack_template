@@ -138,6 +138,22 @@ def test_plain_make_prints_the_help_with_every_new_name() -> None:
         assert any(line.split()[:1] == [new] for line in done.stdout.splitlines()), new
 
 
+def commands(dry_run: str) -> list[str]:
+    """A dry run's command lines, without the alias warning's printf line."""
+    return [ln for ln in dry_run.splitlines() if "is deprecated and goes at" not in ln]
+
+
+def test_clean_is_the_five_parts_one_after_the_other() -> None:
+    expected = [ln for old in CLEAN_PARTS for ln in commands(run_make(["-n", old]).stdout)]
+    whole = commands(run_make(["-n", "clean"]).stdout)
+    # Only the closing message is clean's own.
+    assert whole == [
+        *expected,
+        'echo ""',
+        'echo "All build, test, log, and cache artifacts have been removed."',
+    ]
+
+
 def test_clean_runs_all_five_parts() -> None:
     done = run_make(["-n", "clean"])
     assert done.returncode == 0, done.stderr
@@ -157,9 +173,7 @@ def test_an_old_clean_part_warns_once_and_removes_only_its_own_part(old: str) ->
     assert done.stderr.count("⚠") == 1
     assert CLEAN_PARTS[old] in done.stdout
     assert not [m for o, m in CLEAN_PARTS.items() if o != old and m in done.stdout]
-    whole = run_make(["-n", "clean"]).stdout.splitlines()
-    # The alias's own first line is the warning's printf; every other line is one `clean` runs.
-    assert all(line in whole for line in done.stdout.splitlines()[1:])
+    assert commands(done.stdout)
 
 
 def test_unit_test_report_is_the_whole_report_or_one_file() -> None:

@@ -254,7 +254,12 @@ def target_violations(
         out.append(("N4.3", subject, "a suite's target is <suite>-test"))
     elif len(words) == 2 and words[1] == "test" and words[0] in SUITES:  # noqa: PLR2004
         pass  # <suite>-test: the one form where a suite word leads
-    elif len(words) > 2 and words[1] == "test" and f"{words[0]}-test" in declared:  # noqa: PLR2004
+    elif (
+        len(words) > 2  # noqa: PLR2004
+        and words[1] == "test"
+        and words[0] in SUITES
+        and f"{words[0]}-test" in declared
+    ):
         pass  # <suite>-test-<variant>: one suite, run a particular way
     elif words[0] not in areas:
         out.append(("N4.1", subject, f"{words[0]} is not an area word (NAMING.md)"))
@@ -590,6 +595,11 @@ def test_a_suite_variant_needs_the_suites_own_test_target() -> None:
     assert targets("nosuch-test-html") == ["N4.1 Makefile:nosuch-test-html"]
     assert targets("unit-test-html") == ["N4.1 Makefile:unit-test-html"]
     assert targets("unit-test", "e2e-test-html") == ["N4.1 Makefile:e2e-test-html"]
+    # Only a suite word: an other word with its own `-test` target is no suite.
+    assert targets("nosuch-test", "nosuch-test-html") == [
+        "N4.1 Makefile:nosuch-test",
+        "N4.1 Makefile:nosuch-test-html",
+    ]
 
 
 def test_a_single_word_target_is_a_whole_system_verb() -> None:
