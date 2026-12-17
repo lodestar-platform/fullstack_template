@@ -1,14 +1,13 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
-.PHONY: help install develop python-pinned lock-refresh lock-check \
+.PHONY: help python-install python-install-dev python-pinned lock-refresh lock-check \
     lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
     openapi-gen openapi-drift-check env-docs env-docs-check \
-    shellcheck renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
-    fmt check precommit chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
-    test unit-test integration-test e2e-test contract-test live-test test-file test-file-function test-fast \
-    test-coverage test-coverage-xml test-cov-html test-coverage-rep test-coverage-file \
+    shell-lint renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
+    fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
+    test unit-test integration-test e2e-test contract-test live-test unit-test-file unit-test-failed unit-test-html unit-test-report \
     lock-outdated python-toml-check \
-    clean clean-build clean-logs clean-cache clean-coverage clean-pyc clean-all \
+    clean \
     python-build \
     compose-up compose-down compose-down-v compose-ps compose-logs compose-restart \
     compose-build compose-pull \
@@ -25,7 +24,9 @@
     security-clean \
     test-unit test-integration test-e2e test-contract test-live dev-tools-list dev-tools-outdated dev-tools-upgrade \
     check-all-dry check-all deploy certs secrets rebuild-and-roll kubeconform lock check-updates export-requirements \
-    check-requirements-sync check-toml build all
+    check-requirements-sync check-toml build all \
+    install develop precommit shellcheck clean-all clean-build clean-logs clean-cache clean-coverage clean-pyc \
+    test-coverage test-coverage-xml test-cov-html test-coverage-rep test-coverage-file test-fast test-file test-file-function
 
 # -------------------------------------------------------------------
 # Config
@@ -41,7 +42,7 @@ UV := $(or $(wildcard .tools/bin/uv),uv)
 # sync .venv get these settings: on any other uv call (uv tree, lock, export) they would make uv refuse a .venv built on
 # another interpreter, as CI's is (setup-python).
 PINNED_PYTHON := $(shell awk -F'\t' '$$1 == "python" {print $$2; exit}' tools/pins.tsv)
-VENV_TARGETS := install develop tools-upgrade python-pinned
+VENV_TARGETS := python-install python-install-dev tools-upgrade python-pinned
 $(VENV_TARGETS): export UV_PYTHON := $(PINNED_PYTHON)
 $(VENV_TARGETS): export UV_PYTHON_PREFERENCE := only-managed
 $(VENV_TARGETS): export UV_PYTHON_DOWNLOADS := never
@@ -73,8 +74,8 @@ RENAMED_TARGET = $(call RENAMED_WARNING,$(1),$(2)); $(MAKE) --no-print-directory
 help::
 	@echo "Available Makefile commands:"
 	@echo ""
-	@echo "  install                  Install the locked runtime dependencies (uv sync --locked --no-dev)"
-	@echo "  develop                  Install the locked set with the dev group (uv sync --locked)"
+	@echo "  python-install           Install the locked runtime dependencies (uv sync --locked --no-dev)"
+	@echo "  python-install-dev       Install the locked set with the dev group (uv sync --locked)"
 	@echo "  lock-refresh             Re-resolve uv.lock (releases at least 7 days old; see wiki/getting-started.md)"
 	@echo "  lock-check               Fail if uv.lock is stale against pyproject.toml"
 	@echo "  lock-export              Export the hashed runtime requirements from uv.lock (REQUIREMENTS=requirements.txt)"
@@ -83,7 +84,7 @@ help::
 	@echo "  ruff-format-check        Check code formatting (dry run)"
 	@echo "  ruff-lint                Run Ruff linter"
 	@echo "  mypy-check               Run MyPy static type checker"
-	@echo "  shellcheck               Lint all tracked shell scripts (*.sh + *.bats) with ShellCheck"
+	@echo "  shell-lint               Lint all tracked shell scripts (*.sh + *.bats) with ShellCheck"
 	@echo "  renovate-validate        Validate renovate.json5 with Renovate's own validator (pinned container)"
 	@echo "  renovate-dry-run         Show what Renovate would propose, read-only (INCLUDE='glob …', STRICT=1)"
 	@echo "  docs-links               Check every file link and #anchor in the docs, offline (pinned lychee, lychee.toml)"
@@ -92,7 +93,7 @@ help::
 	@echo "  frontend-deployment-id   Build the frontend image and check the page carries the deployment id"
 	@echo "  fmt                      Rewrite files: ruff format, ruff lint fixes, the env-var docs"
 	@echo "  check                    Read-only gate before a pull request: dev tool drift + format-check + lint + mypy + env-docs-check"
-	@echo "  precommit                Run every git hook on all files (pinned prek, no network)"
+	@echo "  hooks-run                Run every git hook on all files (pinned prek, no network)"
 	@echo "  chart-unittest           Run the chart's helm-unittest suites (pinned plugin, no cluster)"
 	@echo "  k8s-schemas-check        Validate every chart and bootstrap render, strict and offline (local schemas only)"
 	@echo "  rules-test               Check the chart's alert and recording rules (both flavours) with promtool, and run its rule unit tests"
@@ -114,25 +115,15 @@ help::
 	@echo "  e2e-test                 Run end-to-end tests using Pytest (-m e2e)"
 	@echo "  contract-test            Run the Schemathesis contract tests (-m contract)"
 	@echo "  live-test                Run live backend smoke tests (-m live)"
-	@echo "  test-file                Run a single test file or keyword with FILE=..."
-	@echo "  test-file-function       Run a specific test function with FILE=... FUNC=..."
-	@echo "  test-fast                Run only last failed tests"
-	@echo ""
-	@echo "  test-coverage            Run tests and show terminal coverage summary"
-	@echo "  test-coverage-xml        Run tests and generate XML coverage report"
-	@echo "  test-cov-html            Run tests with HTML coverage report and open it"
-	@echo "  test-coverage-rep        Show full line-by-line coverage report"
-	@echo "  test-coverage-file       Show coverage for a specific file: FILE=..."
+	@echo "  unit-test-file           Run a single test file or keyword with FILE=... (and one function with FUNC=...)"
+	@echo "  unit-test-failed         Run only last failed tests"
+	@echo "  unit-test-html           Run the unit tests with an HTML coverage report and open it"
+	@echo "  unit-test-report         Show the line-by-line coverage report (one file with FILE=...)"
 	@echo ""
 	@echo "  lock-outdated            List outdated installed packages (informational)"
 	@echo "  python-toml-check        Check pyproject.toml for syntax validity"
 	@echo ""
-	@echo "  clean-build              Remove build artifacts"
-	@echo "  clean-logs               Remove logs (logs/DEV/*.log only)"
-	@echo "  clean-cache              Remove cache files"
-	@echo "  clean-coverage           Remove coverage data"
-	@echo "  clean-pyc                Remove .pyc and __pycache__ files"
-	@echo "  clean-all                Remove all build, test, cache, and log artifacts"
+	@echo "  clean                    Remove all build, test, cache, and log artifacts"
 	@echo ""
 	@echo "  python-build             Build package for distribution"
 	@echo ""
@@ -219,15 +210,33 @@ help::
 	@echo "  check-toml → python-toml-check"
 	@echo "  build → python-build"
 	@echo "  all → help"
+	@echo "  install → python-install"
+	@echo "  develop → python-install-dev"
+	@echo "  precommit → hooks-run"
+	@echo "  shellcheck → shell-lint"
+	@echo "  clean-all → clean"
+	@echo "  clean-build → clean"
+	@echo "  clean-cache → clean"
+	@echo "  clean-coverage → clean"
+	@echo "  clean-logs → clean"
+	@echo "  clean-pyc → clean"
+	@echo "  test-coverage → unit-test"
+	@echo "  test-coverage-xml → unit-test"
+	@echo "  test-cov-html → unit-test-html"
+	@echo "  test-coverage-rep → unit-test-report"
+	@echo "  test-coverage-file → unit-test-report"
+	@echo "  test-fast → unit-test-failed"
+	@echo "  test-file → unit-test-file"
+	@echo "  test-file-function → unit-test-file"
 
 python-pinned:
 	@$(UV) python find $(PINNED_PYTHON) >/dev/null 2>&1 || { \
 	  echo "Python $(PINNED_PYTHON) (tools/pins.tsv) is not installed under .tools/uv/python; run: make tools" >&2; exit 1; }
 
-install: python-pinned
+python-install: python-pinned
 	$(UV) sync --locked --no-dev
 
-develop: python-pinned
+python-install-dev: python-pinned
 	$(UV) sync --locked
 
 lock-refresh:
@@ -322,7 +331,7 @@ image-checks:
 frontend-deployment-id:
 	bash scripts/ci/frontend-deployment-id-check.sh
 
-shellcheck:
+shell-lint:
 	@command -v "$(SHELLCHECK)" >/dev/null 2>&1 || { echo "shellcheck not found on PATH — install it (e.g. 'apk add shellcheck', 'brew install shellcheck', or the VS Code extension) to run this gate locally." >&2; exit 1; }
 	@bash -c 'set -euo pipefail; \
 	  mapfile -t SH   < <(git ls-files "*.sh"); \
@@ -413,7 +422,7 @@ fmt: ruff-format ruff-lint-fix env-docs
 check: tools-outdated ruff-format-check ruff-lint mypy-check env-docs-check
 
 # The hooks in .pre-commit-config.yaml, run by the pinned prek (mise.toml).
-precommit:
+hooks-run:
 	@test -x .tools/bin/prek || { echo "prek not found; run: scripts/tools.sh install prek" >&2; exit 1; }
 	PREK_HOME="$(CURDIR)/.tools/prek" .tools/bin/prek run --all-files
 
@@ -482,73 +491,67 @@ contract-test:
 live-test:
 	$(PYTHON) -m pytest tests/ -m live -o addopts="" -v
 
-test-file:
-	@$(PYTHON) -c "import sys; f = '$(FILE)'; sys.exit(0) if f else (print('Usage: make test-file FILE=path/to/file.py'), sys.exit(1))"
-	$(PYTHON) -m pytest $(FILE) -v
+unit-test-file:
+	@$(PYTHON) -c "import sys; f = '$(FILE)'; sys.exit(0) if f else (print('Usage: make unit-test-file FILE=path/to/file.py [FUNC=function_name]'), sys.exit(1))"
+	$(PYTHON) -m pytest $(FILE)$(if $(FUNC),::$(FUNC)) -v
 
-test-file-function:
-	@$(PYTHON) -c "import sys; f = '$(FILE)'; func = '$(FUNC)'; sys.exit(0) if f and func else (print('Usage: make test-file-function FILE=path/to/file.py FUNC=function_name'), sys.exit(1))"
-	$(PYTHON) -m pytest $(FILE)::$(FUNC) -v
-
-test-fast:
+unit-test-failed:
 	$(PYTHON) -m pytest --lf -x -v
 
-# -------------------------------------------------------------------
-# Coverage
-# -------------------------------------------------------------------
-# Scope ([tool.coverage.run] source) and the 85% gate ([tool.coverage.report]
-# fail_under) are single-sourced in pyproject, so these only ACTIVATE coverage
-# with a bare --cov and pick the report format — no restated path or threshold.
-test-coverage:
-	$(PYTHON) -m pytest --cov --cov-report=term
-
-test-coverage-xml:
-	$(PYTHON) -m pytest --cov --cov-report=term --cov-report=xml
-
-test-cov-html:
+# The coverage reports. Scope ([tool.coverage.run] source) and the 85% gate ([tool.coverage.report]
+# fail_under) are single-sourced in pyproject; `unit-test` already prints the terminal summary and writes the XML.
+unit-test-html:
 	$(PYTHON) -m pytest --cov --cov-report=html
 	$(PYTHON) -c "import webbrowser; webbrowser.open('htmlcov/index.html')"
 
-test-coverage-rep:
-	coverage report -m
-
-test-coverage-file:
-	@$(PYTHON) -c "import sys; f = '$(FILE)'; sys.exit(0) if f else (print('Usage: make test-coverage-file FILE=path/to/file.py'), sys.exit(1))"
+# FILE=... limits the report to one file.
+unit-test-report:
 	coverage report -m $(FILE)
 
 # -------------------------------------------------------------------
 # Clean
 # -------------------------------------------------------------------
-clean-build:
-	@echo "Removing build artifacts..."
-	$(PYTHON) -c "import shutil, pathlib; [shutil.rmtree(p, ignore_errors=True) for p in map(pathlib.Path, ['dist', 'build']) if p.exists()]; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('*.egg-info')]"
+# Each removal is written once and used by `clean` and by the old clean-<part> names.
+define CLEAN_BUILD
+@echo "Removing build artifacts..."
+$(PYTHON) -c "import shutil, pathlib; [shutil.rmtree(p, ignore_errors=True) for p in map(pathlib.Path, ['dist', 'build']) if p.exists()]; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('*.egg-info')]"
+endef
+
+define CLEAN_LOGS
+@echo "Removing DEV log files..."
+$(PYTHON) -c "import pathlib; [p.unlink() for p in pathlib.Path('logs/DEV').rglob('*.log')]"
+endef
+
+define CLEAN_CACHE
+@echo "Removing cache files..."
+$(PYTHON) -c "import pathlib, shutil; [shutil.rmtree(p, ignore_errors=True) for p in map(pathlib.Path, ['.pytest_cache', '.mypy_cache', '.ruff_cache', 'htmlcov']) if p.exists()]; cache = pathlib.Path('.cache'); [shutil.rmtree(p, ignore_errors=True) for p in cache.iterdir() if p.is_dir()] if cache.exists() else None"
+endef
+
+define CLEAN_COVERAGE
+@echo "Removing coverage data..."
+$(PYTHON) -c "import pathlib; [p.unlink() for p in map(pathlib.Path, ['.coverage', 'coverage.xml']) if p.exists()]"
+coverage erase
+endef
+
+define CLEAN_PYC
+@echo "Removing .pyc and __pycache__ files..."
+$(PYTHON) -c "import pathlib, shutil; [p.unlink() for p in pathlib.Path('.').rglob('*.pyc')]; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('__pycache__')]"
+endef
+
+clean:
+	$(CLEAN_BUILD)
+	$(CLEAN_LOGS)
+	$(CLEAN_CACHE)
+	$(CLEAN_COVERAGE)
+	$(CLEAN_PYC)
+	@echo ""
+	@echo "All build, test, log, and cache artifacts have been removed."
 
 lock-outdated:
 	$(UV) tree --outdated --depth 1 --frozen
 
 python-toml-check:
 	@$(PYTHON) -c "import tomllib; tomllib.load(open('pyproject.toml', 'rb')); print('pyproject.toml syntax is valid')"
-
-clean-logs:
-	@echo "Removing DEV log files..."
-	$(PYTHON) -c "import pathlib; [p.unlink() for p in pathlib.Path('logs/DEV').rglob('*.log')]"
-
-clean-cache:
-	@echo "Removing cache files..."
-	$(PYTHON) -c "import pathlib, shutil; [shutil.rmtree(p, ignore_errors=True) for p in map(pathlib.Path, ['.pytest_cache', '.mypy_cache', '.ruff_cache', 'htmlcov']) if p.exists()]; cache = pathlib.Path('.cache'); [shutil.rmtree(p, ignore_errors=True) for p in cache.iterdir() if p.is_dir()] if cache.exists() else None"
-
-clean-coverage:
-	@echo "Removing coverage data..."
-	$(PYTHON) -c "import pathlib; [p.unlink() for p in map(pathlib.Path, ['.coverage', 'coverage.xml']) if p.exists()]"
-	coverage erase
-
-clean-pyc:
-	@echo "Removing .pyc and __pycache__ files..."
-	$(PYTHON) -c "import pathlib, shutil; [p.unlink() for p in pathlib.Path('.').rglob('*.pyc')]; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('__pycache__')]"
-
-clean-all: clean-build clean-logs clean-cache clean-coverage clean-pyc
-	@echo ""
-	@echo "All build, test, log, and cache artifacts have been removed."
 
 # -------------------------------------------------------------------
 # Build
@@ -945,3 +948,46 @@ build:
 	+@$(call RENAMED_TARGET,build,python-build)
 all:
 	+@$(call RENAMED_TARGET,all,help)
+install:
+	+@$(call RENAMED_TARGET,install,python-install)
+develop:
+	+@$(call RENAMED_TARGET,develop,python-install-dev)
+precommit:
+	+@$(call RENAMED_TARGET,precommit,hooks-run)
+shellcheck:
+	+@$(call RENAMED_TARGET,shellcheck,shell-lint)
+clean-all:
+	+@$(call RENAMED_TARGET,clean-all,clean)
+# The old clean parts still remove only their own part (the commands are the ones `clean` runs).
+clean-build:
+	+@$(call RENAMED_WARNING,clean-build,clean)
+	$(CLEAN_BUILD)
+clean-cache:
+	+@$(call RENAMED_WARNING,clean-cache,clean)
+	$(CLEAN_CACHE)
+clean-coverage:
+	+@$(call RENAMED_WARNING,clean-coverage,clean)
+	$(CLEAN_COVERAGE)
+clean-logs:
+	+@$(call RENAMED_WARNING,clean-logs,clean)
+	$(CLEAN_LOGS)
+clean-pyc:
+	+@$(call RENAMED_WARNING,clean-pyc,clean)
+	$(CLEAN_PYC)
+test-coverage:
+	+@$(call RENAMED_TARGET,test-coverage,unit-test)
+test-coverage-xml:
+	+@$(call RENAMED_TARGET,test-coverage-xml,unit-test)
+test-cov-html:
+	+@$(call RENAMED_TARGET,test-cov-html,unit-test-html)
+test-coverage-rep:
+	+@$(call RENAMED_TARGET,test-coverage-rep,unit-test-report)
+# FILE=... reaches unit-test-report through make's command-line variables.
+test-coverage-file:
+	+@$(call RENAMED_TARGET,test-coverage-file,unit-test-report)
+test-fast:
+	+@$(call RENAMED_TARGET,test-fast,unit-test-failed)
+test-file:
+	+@$(call RENAMED_TARGET,test-file,unit-test-file)
+test-file-function:
+	+@$(call RENAMED_TARGET,test-file-function,unit-test-file)

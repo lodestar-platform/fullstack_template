@@ -62,7 +62,7 @@ def tracked_text() -> dict[str, str]:
 
 def test_the_alias_rules_are_found() -> None:
     names = old_names((REPO / "Makefile").read_text("utf-8"))
-    assert {"deploy", "test-unit", "check-all", "all"} <= set(names)
+    assert {"deploy", "test-unit", "check-all", "all", "install", "clean-pyc"} <= set(names)
     assert len(names) == len(set(names))
 
 

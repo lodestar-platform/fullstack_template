@@ -38,8 +38,8 @@ def test_no_pre_commit_row_or_requirements_file_remains() -> None:
     assert "pre-commit" not in (ROOT / "scripts/pins_refresh.py").read_text()
 
 
-def test_make_precommit_runs_prek() -> None:
+def test_make_hooks_run_runs_prek() -> None:
     text = (ROOT / "Makefile").read_text()
-    body = text.split("\nprecommit:\n", 1)[1].split("\n\n", 1)[0]
+    body = text.split("\nhooks-run:\n", 1)[1].split("\n\n", 1)[0]
     assert ".tools/bin/prek run --all-files" in body
     assert "pre-commit" not in body

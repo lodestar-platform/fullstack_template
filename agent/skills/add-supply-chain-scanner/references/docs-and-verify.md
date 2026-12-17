@@ -60,7 +60,7 @@ Run all four; a scanner is done only when all are green.
   one test: `pytest tests/supply_chain/test_ci_security_jobs.py::test_<name>`).
   It parses the committed YAML and asserts the new job's contract — it does NOT
   run the scanner.
-- **shellcheck (style gate):** `make shellcheck` (local) or `bash scripts/ci/shell-lint.sh`
+- **shellcheck (style gate):** `make shell-lint` (local) or `bash scripts/ci/shell-lint.sh`
   (CI) — lints every git-tracked `*.sh` (default dialect) + every `*.bats` (as
   bash). Your new `*.sh` AND its `*.bats` must be clean at default level.
 - **Real end-to-end:** `./devsec.sh <name>` (single step) and

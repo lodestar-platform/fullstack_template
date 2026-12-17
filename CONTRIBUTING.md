@@ -78,12 +78,12 @@ cp .env.example .env                 # then edit to taste
 infra/adapt/replace-service-name.sh -n <your_service> --dry-run   # preview the rename
 infra/adapt/replace-service-name.sh -n <your_service>             # apply it
 scripts/tools.sh install uv python node pnpm && export PATH="$PWD/.tools/bin:$PATH"   # or make tools: every tool
-make develop && source .venv/bin/activate   # locked set; the uv workflow: wiki/getting-started.md#lock-file-and-the-7-day-rule
+make python-install-dev && source .venv/bin/activate   # locked set; the uv workflow: wiki/getting-started.md#lock-file-and-the-7-day-rule
 cd frontend && pnpm install --frozen-lockfile && pnpm run dev # frontend at :3000 (no install scripts: wiki/frontend-deployment.md#install-scripts)
 # backend:  ./run-backend.sh  (migrates, then serves the API at :8000)
 ```
 
-The toolchain (what `make tools` installs, how it is updated and run): [`wiki/getting-started.md`](wiki/getting-started.md#the-developer-toolchain). Install the git hook once with `scripts/tools.sh install prek` and then `.tools/bin/prek install` (it replaces a hook the old runner installed); `make precommit` runs every hook on all files with prek. The hooks call the same tools CI does (see `.pre-commit-config.yaml`) and name the install command for any that is missing.
+The toolchain (what `make tools` installs, how it is updated and run): [`wiki/getting-started.md`](wiki/getting-started.md#the-developer-toolchain). Install the git hook once with `scripts/tools.sh install prek` and then `.tools/bin/prek install` (it replaces a hook the old runner installed); `make hooks-run` runs every hook on all files with prek. The hooks call the same tools CI does (see `.pre-commit-config.yaml`) and name the install command for any that is missing.
 
 Python ≥ 3.12, the Node version in `frontend/.nvmrc`. Without a `DATABASE_URL` the backend falls back to SQLite, so it comes up
 green with zero infra.
@@ -179,7 +179,7 @@ Run these before every commit / PR. The exact commands (verified against this re
 | Gate | Command | CI job |
 |---|---|---|
 | Commit gate (dry, read-only) | `make check` | — (local only) |
-| Git hooks (all files) | `make precommit` | `ci` / `hadolint`, `repo`, `workflows` run the same tools |
+| Git hooks (all files) | `make hooks-run` | `ci` / `hadolint`, `repo`, `workflows` run the same tools |
 | Format (ruff) | `make ruff-format-check` | `reusable-backend` / `lint` |
 | Lint (ruff) | `make ruff-lint` | `reusable-backend` / `lint` |
 | Type check (mypy) | `make mypy-check` | `reusable-backend` / `lint` |
@@ -187,8 +187,8 @@ Run these before every commit / PR. The exact commands (verified against this re
 | Integration | `make integration-test` | `reusable-backend` / `integration` |
 | E2E | `make e2e-test` | `reusable-backend` / `e2e` |
 | Live | `make live-test` | `reusable-live` / `live` |
-| Coverage (≥85%) | `make test-coverage` | coverage in `reusable-backend` / `unit` |
-| Shell lint | `make shellcheck` | `ci` / `repo` |
+| Coverage (≥85%) | `make unit-test` | coverage in `reusable-backend` / `unit` |
+| Shell lint | `make shell-lint` | `ci` / `repo` |
 | Doc links (offline) | `make docs-links` | `ci` / `repo` |
 
 `make check` is the commit gate (read-only, with the env-docs check); `make fmt` rewrites files

@@ -101,21 +101,21 @@ In `frontend/` and `docs-site/` the check looks only at TypeScript module names 
 
 | # | Rule | Example |
 |---|---|---|
-| N4.1 | A target is kebab-case `<area>-<verb>[-<variant>]`, its area one of the area words below. A single-word target is one of the whole-system verbs, which stand alone: `help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test`. No trailing hyphen | `kind-up`, `compose-down`; `test` |
+| N4.1 | A target is kebab-case `<area>-<verb>[-<variant>]`, its area one of the area words below. A single-word target is one of the whole-system verbs, which stand alone: `help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test`, `clean`. No trailing hyphen | `kind-up`, `compose-down`; `test` |
 | N4.2 | `make <area>-<verb>` runs the script of that area when there is one | `make kind-up` runs `scripts/kind-up.sh` |
-| N4.3 | `test` runs every suite and `<suite>-test` one; `check` runs every gate and `<area>-check` one | `unit-test`, `e2e-test`; `docs-check` |
+| N4.3 | `test` runs every suite and `<suite>-test` one; `<suite>-test-<variant>` runs one suite a particular way; `check` runs every gate and `<area>-check` one | `unit-test`, `e2e-test`, `unit-test-html`; `docs-check` |
 | N4.4 | A value a person gives one target is that script's long option, written `UPPER_SNAKE`; the Makefile passes it as the option, never through the environment | `make kind-up KIND_NODE=floor` passes `--kind-node floor` |
 | N4.5 | Every target a person runs has a help line. `help` is the default goal. Every target is `.PHONY` unless it makes a file | |
 
 **Area words** (the only first segments of multi-part make targets and of script names). The check reads this line for **make targets** only; the first segment of a script name is a review rule until the class A step. `test` is the whole-system verb, not an area: a suite's target is `<suite>-test` (N4.3) and a suite word leads a target only in that form.
 
-Area words: chart, compose, crd, db, docs, env, frontend, image, k8s, kind, lock, mypy, openapi, pins, python, renovate, ruff, rules, security, smoke, tools, version
+Area words: chart, compose, crd, db, docs, env, frontend, hooks, image, k8s, kind, lock, mypy, openapi, pins, python, renovate, ruff, rules, security, shell, smoke, tools, version
 
 - `chart`: the Helm chart; `compose`: Docker Compose; `crd`: CRD schemas; `db`: the database
-- `docs`: the docs checks; `env`: the environment-variable docs; `frontend`: the Next.js app; `image`: image builds and checks
+- `docs`: the docs checks; `env`: the environment-variable docs; `frontend`: the Next.js app; `hooks`: the git hooks, run by prek; `image`: image builds and checks
 - `k8s`: the Kubernetes deploy flow; `kind`: the local kind cluster; `lock`: `uv.lock`, a tool's own lock file, which the `pin` row of the glossary excepts (not the run lock); `mypy`, `ruff`: the linters; `openapi`: the API document
 - `pins`: the pinned versions; `python`: the interpreter; `renovate`: the dependency bot; `rules`: the alert rules
-- `security`: the supply-chain scans; `smoke`: smoke tests; `tools`: the pinned toolchain, with the developer tools (the old `dev-tools-*` targets work until the next minor release; they are `tools-*` now, so there is no `dev` area); `version`: version checks
+- `security`: the supply-chain scans; `shell`: the shell scripts' linters; `smoke`: smoke tests; `tools`: the pinned toolchain, with the developer tools (the old `dev-tools-*` targets work until the next minor release; they are `tools-*` now, so there is no `dev` area); `version`: version checks
 
 ## 5. Shell
 
