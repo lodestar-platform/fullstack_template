@@ -20,7 +20,7 @@ from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, re
 SCRIPT = ROOT / "scripts" / "ci" / "deploy-env.sh"
 DIGEST = "sha256:" + "a" * 64
 STUBS = {
-    # helm: the real discovery render; history (helm's own no-release error) and upgrade are stubbed.
+    # helm: the real discovery render; history (helm's no-release error) and upgrade are stubbed.
     "helm": '#!/usr/bin/env bash\necho "helm $*" >> "$LOG"\n'
     'case "$1" in template) exec "$REAL_HELM" "$@" ;;\n'
     '  history) [[ "$*" == *--max* ]] && exit 0\n'
