@@ -12,12 +12,12 @@ service built from it**, not just this checkout. See [`CONVENTIONS.md`](./CONVEN
 ## Commands (the ones you can't guess)
 
 ```bash
-make check-all-dry        # commit gate: drift + ruff format --check + ruff check + mypy + env-docs (read-only)
-make check-all            # same, but rewrites files (formats, fixes lint, regenerates env-docs)
+make check                # commit gate: drift + ruff format --check + ruff check + mypy + env-docs (read-only)
+make fmt                  # rewrites files: ruff format, ruff lint fixes, the env-docs (run it, then make check)
 make precommit            # every git hook on all files, run by prek (install the git hook once: scripts/tools.sh install prek, then .tools/bin/prek install)
 make test                 # backend unit + integration + e2e (hermetic; excludes live)
-make test-unit            # backend unit only
-make test-integration / test-e2e / test-contract / test-live
+make unit-test            # backend unit only
+make integration-test / e2e-test / contract-test / live-test
 make shellcheck           # lint every tracked *.sh + *.bats
 make docs-links           # every file link and #anchor in the docs, offline (pinned lychee)
 make docs-shell-lint      # the setup guides' shell blocks paste safely into zsh and bash (no comments, no echo)
@@ -63,7 +63,7 @@ Adapt the placeholder before running the app for real:
 - **Putting a push/sign/attest CI job in a PR run** — gate it to `main` and `v*` tags. (The `images` check job builds into the local daemon only and must stay on pull requests; gating it away drops the gate silently.)
 - **A secret or real internal URL in the diff** — redact; CI will block it (gitleaks, the secret-template check).
 - **A doc cross-link that doesn't resolve** — verify links before opening the PR.
-- **`make test` ≠ unit-only here** — it runs unit + integration + e2e; `make test-unit` is unit only.
+- **`make test` ≠ unit-only here** — it runs unit + integration + e2e; `make unit-test` is unit only.
 
 ## Where depth lives
 

@@ -21,7 +21,8 @@ setup() {
   stub python '
 case "$*" in
   *run_migrations*) exit "${MIG_RC:-0}" ;;
-  *serve*) echo "serve sees A=${DEMO_A:-unset} B=${DEMO_B:-unset}" >> "$STUB_LOG"; exit "${SERVE_RC:-0}" ;;
+  *serve*) echo "serve sees A=${DEMO_A:-unset} B=${DEMO_B:-unset}" >> "$STUB_LOG"
+    echo "graceful new=${BACKEND_GRACEFUL_TIMEOUT_SECONDS:-unset} old=${BACKEND_GRACEFUL_TIMEOUT:-unset}" >> "$STUB_LOG"; exit "${SERVE_RC:-0}" ;;
 esac'
   stub node
 }
@@ -72,6 +73,30 @@ esac'
   MIG_RC=1 run -127 bash "$SCRIPT" --mode backend --no-wait
   [[ "$output" == *"WARNING: Migration failed"* ]]
   stub_called "serve sees"
+}
+
+@test "the graceful timeout defaults to 30 under its _SECONDS name only" {
+  run -127 bash "$SCRIPT" --mode backend --no-wait
+  stub_called "graceful new=30 old=unset"
+  [[ "$output" != *"BACKEND_GRACEFUL_TIMEOUT is deprecated"* ]]
+}
+
+@test "the new graceful name wins over the old one, with no warning" {
+  BACKEND_GRACEFUL_TIMEOUT_SECONDS=50 BACKEND_GRACEFUL_TIMEOUT=45 run -127 bash "$SCRIPT" --mode backend --no-wait
+  stub_called "graceful new=50 "
+  [[ "$output" != *"is deprecated"* ]]
+}
+
+@test "the old graceful name alone is copied to the new one with one warning" {
+  BACKEND_GRACEFUL_TIMEOUT=45 run -127 bash "$SCRIPT" --mode backend --no-wait
+  stub_called "graceful new=45 "
+  [[ "$output" == *"BACKEND_GRACEFUL_TIMEOUT is deprecated and goes at the next minor release: use BACKEND_GRACEFUL_TIMEOUT_SECONDS"* ]]
+  [ "$(grep -c 'BACKEND_GRACEFUL_TIMEOUT is deprecated' <<< "$output")" -eq 1 ]
+}
+
+@test "an empty new graceful name counts as unset" {
+  BACKEND_GRACEFUL_TIMEOUT_SECONDS="" BACKEND_GRACEFUL_TIMEOUT=45 run -127 bash "$SCRIPT" --mode backend --no-wait
+  stub_called "graceful new=45 "
 }
 
 @test ".env fills only the variables that are not set, and Kubernetes skips the file" {

@@ -25,18 +25,18 @@ are the same commands the GitHub Actions workflows run.
 
 ```bash
 # ---------- BACKEND (run from repo root) ----------
-make check-all-dry                 # drift + ruff format --check + ruff check + mypy + env-docs (read-only)
-make test-unit                     # unit tests only (default marker filter)
-make test-integration              # integration suite
-make test-e2e                      # e2e suite (ASGI in-process)
-make test-live                     # live suite (needs a running full stack)
+make check                 # drift + ruff format --check + ruff check + mypy + env-docs (read-only)
+make unit-test                     # unit tests only (default marker filter)
+make integration-test              # integration suite
+make e2e-test                      # e2e suite (ASGI in-process)
+make live-test                     # live suite (needs a running full stack)
 
 # ---------- FRONTEND (run from frontend/) ----------
 pnpm run format-check && pnpm run lint && pnpm run typecheck && pnpm run test
 ```
 
-For auto-formatting instead of a dry check, use `make check-all` (runs `ruff format` and rewrites
-files) instead of `make check-all-dry`.
+For auto-formatting instead of a dry check, run `make fmt` (runs `ruff format` and rewrites
+files) before `make check`.
 
 ## Backend gates
 
@@ -45,22 +45,22 @@ files) instead of `make check-all-dry`.
 | Format check | `make ruff-format-check` | `ruff format --check $(RUFF_PATHS)` | `reusable-backend` / `lint` |
 | Lint | `make ruff-lint` | `ruff check --no-fix $(RUFF_PATHS)` | `reusable-backend` / `lint` |
 | Type check | `make mypy-check` | `mypy` *(config-driven: no path args)* | `reusable-backend` / `lint` |
-| Unit tests | `make test-unit` | `pytest tests/ -v` *(default addopts = unit only)* | `reusable-backend` / `unit` |
-| Integration | `make test-integration` | `pytest tests/ -m integration -o addopts="" -v` | `reusable-backend` / `integration` |
-| E2E | `make test-e2e` | `pytest tests/ -m e2e -o addopts="" -v` | `reusable-backend` / `e2e` |
-| Live | `make test-live` | `pytest tests/ -m live -o addopts="" -v` | `reusable-live` / `live` |
+| Unit tests | `make unit-test` | `pytest tests/ -v` *(default addopts = unit only)* | `reusable-backend` / `unit` |
+| Integration | `make integration-test` | `pytest tests/ -m integration -o addopts="" -v` | `reusable-backend` / `integration` |
+| E2E | `make e2e-test` | `pytest tests/ -m e2e -o addopts="" -v` | `reusable-backend` / `e2e` |
+| Live | `make live-test` | `pytest tests/ -m live -o addopts="" -v` | `reusable-live` / `live` |
 
 Notes:
-- `make check-all-dry` bundles drift-check + format-check + lint + mypy + env-docs-check (read-only, safe for
-  a git hook). `make check-all` is the same but rewrites files (formats, fixes lint, regenerates env-docs).
+- `make check` bundles drift-check + format-check + lint + mypy + env-docs-check (read-only, safe for
+  a git hook). `make fmt` rewrites files (formats, fixes lint, regenerates env-docs).
 - `mypy` runs with no path args because `pyproject.toml` sets `files = ["src", "tests"]` under
   `[tool.mypy]` (strict; `mypy_path = "src"`), so the config drives the scope — no path args needed.
 - `make test` (no suffix) runs **unit + integration + e2e** (hermetic: not live, not contract) — it is
-  **not** unit-only here. Unit-only is `make test-unit`, which relies on the default `addopts` marker
+  **not** unit-only here. Unit-only is `make unit-test`, which relies on the default `addopts` marker
   filter.
 - Integration/e2e/live pass `-o addopts=""` to **clear** the default marker filter, otherwise the
   `-m` flag would conflict with it.
-- `make test-live` needs the full running stack (backend + frontend); in CI it runs in the `live` job on a GitHub-hosted runner.
+- `make live-test` needs the full running stack (backend + frontend); in CI it runs in the `live` job on a GitHub-hosted runner.
 
 ### Test marker model (backend)
 
@@ -68,7 +68,7 @@ pytest markers live in `pyproject.toml` → `[tool.pytest.ini_options].markers`:
 
 | Marker | Meaning | Selection |
 |---|---|---|
-| *(none / default)* | unit tests | `-m "not integration and not e2e and not live"` (the default `addopts`, so `make test-unit` = unit only) |
+| *(none / default)* | unit tests | `-m "not integration and not e2e and not live"` (the default `addopts`, so `make unit-test` = unit only) |
 | `integration` | hermetic, wires internal components, no real external IO | `-m integration` |
 | `e2e` | end-to-end through the public API (ASGI in-process), network/LLM edges stubbed | `-m e2e` |
 | `live` | needs a running external stack | `-m live` |

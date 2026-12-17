@@ -185,7 +185,7 @@ def test_the_ci_unit_job_installs_the_crd_sources_before_the_tests() -> None:
     runs = [str(s.get("run", "")) for s in steps]
     install = next(i for i, r in enumerate(runs) if "scripts/tools.sh install" in r)
     assert "crd-sources" in runs[install].split("scripts/tools.sh install", 1)[1].split("\n")[0]
-    tests = next(i for i, r in enumerate(runs) if "make test-unit" in r)
+    tests = next(i for i, r in enumerate(runs) if "make unit-test" in r)
     assert install < tests
 
 
@@ -378,7 +378,7 @@ def test_the_chart_workflow_installs_the_sources_then_runs_both_checks_offline()
         assert "install" not in offline
 
 
-@pytest.mark.parametrize("target", ["kubeconform", "crd-schemas", "crd-schemas-check"])
+@pytest.mark.parametrize("target", ["k8s-schemas-check", "crd-schemas", "crd-schemas-check"])
 def test_the_make_targets_exist(target: str) -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     assert re.search(rf"^{target}:", makefile, re.MULTILINE), target

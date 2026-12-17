@@ -62,7 +62,7 @@ def test_tests_get_the_database_url_from_the_job_env() -> None:
 
 def test_the_contract_tests_run_in_the_integration_job() -> None:
     runs = "\n".join(str(s.get("run", "")) for s in _jobs()["integration"]["steps"])
-    assert "make test-contract" in runs
+    assert "make contract-test" in runs
 
 
 def test_no_expression_in_a_run_script() -> None:
@@ -87,12 +87,12 @@ def test_integration_runs_on_sqlite_and_on_postgres_with_separate_reports() -> N
     steps = _jobs()["integration"]["steps"]
     sqlite = next(s for s in steps if "(SQLite)" in s.get("name", ""))
     assert sqlite["env"]["TEST_DATABASE_URL"] == "", "an empty URL selects SQLite"
-    assert "make test-integration" in sqlite["run"]
+    assert "make integration-test" in sqlite["run"]
     postgres = next(s for s in steps if "(PostgreSQL)" in s.get("name", ""))
     assert "TEST_DATABASE_URL" not in postgres.get("env", {}), (
         "the job-level PostgreSQL URL applies"
     )
-    assert "make test-integration" in postgres["run"]
+    assert "make integration-test" in postgres["run"]
     reports = {
         m for s in (sqlite, postgres) for m in re.findall(r"INTEGRATION_JUNIT=(\S+)", s["run"])
     }

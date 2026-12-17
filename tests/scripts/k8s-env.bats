@@ -257,3 +257,26 @@ STUB
   [[ "$output" == *"cannot classify"* ]]
   run ! grep -q "^helm upgrade" "$LOG"
 }
+
+# The rollout wait takes DEPLOY_ROLLOUT_TIMEOUT_SECONDS; the old ROLLOUT_TIMEOUT still works for one
+# minor release, with one warning.
+@test "DEPLOY_ROLLOUT_TIMEOUT_SECONDS sets the rollout wait, with no warning" {
+  DEPLOY_ROLLOUT_TIMEOUT_SECONDS=33 run --separate-stderr bash "$SCRIPT" apply --env dev --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--timeout=33s"* ]]
+  [[ "$stderr" != *"is deprecated"* ]]
+}
+
+@test "the old ROLLOUT_TIMEOUT alone still works, with one warning to use DEPLOY_ROLLOUT_TIMEOUT_SECONDS" {
+  ROLLOUT_TIMEOUT=33 run --separate-stderr bash "$SCRIPT" apply --env dev --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--timeout=33s"* ]]
+  [ "$(grep -c '⚠ .*ROLLOUT_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_ROLLOUT_TIMEOUT_SECONDS' <<<"$stderr")" -eq 1 ]
+}
+
+@test "with both ROLLOUT_TIMEOUT and DEPLOY_ROLLOUT_TIMEOUT_SECONDS set, the new one wins and nothing warns" {
+  ROLLOUT_TIMEOUT=99 DEPLOY_ROLLOUT_TIMEOUT_SECONDS=33 run --separate-stderr bash "$SCRIPT" apply --env dev --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--timeout=33s"* ]]
+  [[ "$stderr" != *"is deprecated"* ]]
+}

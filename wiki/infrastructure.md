@@ -108,7 +108,7 @@ The guard lists every field it refuses, in one message.
 
 ### Validating every render (kubeconform)
 
-`make kubeconform` (`scripts/ci/kubeconform.sh`; CI runs it in the chart job) renders each
+`make k8s-schemas-check` (`scripts/ci/kubeconform.sh`; CI runs it in the chart job) renders each
 `values.<env>.yaml` with each edge mode (`ci/<mode>-values.yaml`) and both monitoring flavours, each
 environment with every optional object on and with the Cloud SQL proxy, and the admin bootstrap,
 and validates each render with `kubeconform -strict`. It reads local schemas only, so it runs
@@ -201,7 +201,7 @@ logs in as the environment's Google service account, and Kubernetes RBAC sees it
 ```yaml
 deployer:
   kind: User
-  name: gh-deployer-dev@<PROJECT_ID>.iam.gserviceaccount.com
+  name: gh-deployer-dev@<GCP_PROJECT_ID>.iam.gserviceaccount.com
 ```
 
 **What the deployer may do:** create, change and delete exactly the kinds the chart renders in that
@@ -314,7 +314,7 @@ request's base chart still renders Namespaces or the app's Role ([Local cluster 
 from a release of an older chart that owned both Namespaces, the app's Role and RoleBinding, a
 ResourceQuota and a LimitRange, no namespace or volume is replaced, the database keeps its rows, and
 the deployer's next upgrade passes.
-`scripts/k8s-env.sh apply` (`make k8s-apply`, `make deploy`), which runs as an admin in the current
+`scripts/k8s-env.sh apply` (`make k8s-apply`, `make k8s-deploy`), which runs as an admin in the current
 context, runs this script (with `--context` set to that context, its own `--values` and `--set`, and
 `--yes`) when the release's deployed revision holds a Namespace, Role or RoleBinding, or, for a
 release never deployed, its last revision does (the script then refuses it with how to recover) (a dry run prints
@@ -340,7 +340,7 @@ make kind-first-install-test    # its last case, a failed first install and its 
 make kind-deploy-env-test       # after kind-deploy: scripts/ci/deploy-env.sh itself on a release of its own (ci-cd.md)
 make kind-preview-test          # after kind-deploy: pull request previews in namespaces of their own (ci-cd.md)
 make kind-admission-test        # after kind-up: the image admission policy with its own Kyverno (admission-control.md)
-make kind-live                   # after kind-deploy: the live suites (make test-live) against the release
+make kind-live                   # after kind-deploy: the live suites (make live-test) against the release
 make kind-smoke                  # after kind-deploy: the smoke test against the public forward
 make kind-e2e                    # after kind-deploy: the Playwright suite (frontend: pnpm install --frozen-lockfile, browsers installed)
 make kind-zap                    # after kind-deploy: an advisory ZAP baseline (pulls the pinned ZAP image)
@@ -485,7 +485,7 @@ SIGKILL when `terminationGracePeriodSeconds` ends. The images have no shell, so 
 `sleep` action (`shutdown.preStopSeconds`), which gives the endpoint time to leave the Services before
 SIGTERM. The grace period is derived, never set: the sleep, plus the drain, plus
 `shutdown.marginSeconds`. The backend's drain is Uvicorn's graceful timeout
-(`config.BACKEND_GRACEFUL_TIMEOUT`, read by the launcher). Next.js has no drain timeout: on SIGTERM it
+(`config.BACKEND_GRACEFUL_TIMEOUT_SECONDS`, read by the launcher; the old key `config.BACKEND_GRACEFUL_TIMEOUT` works until the next minor release). Next.js has no drain timeout: on SIGTERM it
 stops accepting, waits for open connections (Node closes idle keep-alive ones as soon as `server.close()` runs) and exits, so
 `shutdown.frontendDrainSeconds` bounds a slow request. A test asserts that each grace period exceeds the
 sleep plus the drain.

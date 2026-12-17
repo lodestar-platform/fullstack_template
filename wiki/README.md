@@ -125,7 +125,7 @@ flowchart TB
 │   ├── integration/            # In-process ASGI integration tests
 │   ├── e2e/                    # End-to-end API tests
 │   ├── live/                   # Live tests against running stack
-│   ├── contract/               # Schemathesis contract tests (make test-contract)
+│   ├── contract/               # Schemathesis contract tests (make contract-test)
 │   └── k8s/                    # Tests against the kind cluster (make kind-*-test)
 │
 └── wiki/                       # This documentation

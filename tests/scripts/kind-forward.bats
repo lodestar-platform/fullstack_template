@@ -121,7 +121,7 @@ all_stopped() {
 }
 
 @test "a forward that never answers fails within the timeout and stops every forward" {
-  STUB_CURL_FAIL=1 KIND_FORWARD_TIMEOUT=2 run bash "$SCRIPT" "$SHOW"
+  STUB_CURL_FAIL=1 KIND_FORWARD_TIMEOUT_SECONDS=2 run bash "$SCRIPT" "$SHOW"
   [ "$status" -eq 1 ]
   [[ "$output" == *"backend did not answer"* ]]
   [[ "$output" != *"BACKEND_PORT="* ]]
@@ -129,9 +129,25 @@ all_stopped() {
 }
 
 @test "a forward that never starts fails within the timeout" {
-  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT=1 run bash "$SCRIPT" "$SHOW"
+  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT_SECONDS=1 run bash "$SCRIPT" "$SHOW"
   [ "$status" -eq 1 ]
   [[ "$output" == *"did not start in 1 s"* ]]
+  all_stopped
+}
+
+@test "the old KIND_FORWARD_TIMEOUT alone still works, with one warning to use KIND_FORWARD_TIMEOUT_SECONDS" {
+  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT=1 run --separate-stderr bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"did not start in 1 s"* ]]
+  [ "$(grep -c '⚠ KIND_FORWARD_TIMEOUT is deprecated and goes at the next minor release: use KIND_FORWARD_TIMEOUT_SECONDS' <<<"$stderr")" -eq 1 ]
+  all_stopped
+}
+
+@test "with both KIND_FORWARD_TIMEOUT and KIND_FORWARD_TIMEOUT_SECONDS set, the new one wins and nothing warns" {
+  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT_SECONDS=1 KIND_FORWARD_TIMEOUT=30 run --separate-stderr bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"did not start in 1 s"* ]]
+  [[ "$stderr" != *"is deprecated"* ]]
   all_stopped
 }
 

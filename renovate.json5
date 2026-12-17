@@ -318,7 +318,7 @@
       "description": "setuptools-scm: the dev-group pins move with the build constraints",
       "matchPackageNames": ["setuptools-scm", "vcs-versioning"],
       "groupName": "setuptools-scm",
-      "prBodyNotes": ["If this pull request did not change `setuptools-scm` and `vcs-versioning` in `[tool.uv] build-constraint-dependencies` in `pyproject.toml`, set them there to the versions it gives the dev group (a test fails until the two match). Then replace those entries' sha256 hashes with the new versions' files and run `make lock`, as wiki/getting-started.md (Build dependencies) describes."]
+      "prBodyNotes": ["If this pull request did not change `setuptools-scm` and `vcs-versioning` in `[tool.uv] build-constraint-dependencies` in `pyproject.toml`, set them there to the versions it gives the dev group (a test fails until the two match). Then replace those entries' sha256 hashes with the new versions' files and run `make lock-refresh`, as wiki/getting-started.md (Build dependencies) describes."]
     },
     {
       // The uv pin in mise.toml (locked in mise.lock) and the uv image tag in Dockerfile.backend must stay equal (a test checks it),

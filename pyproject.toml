@@ -178,7 +178,7 @@ markers = [
   "integration: hermetic tests wiring multiple internal components (no real external IO)",
   "e2e: end-to-end tests through the public API, with network/LLM edges stubbed",
   "live: tests that require a running external backend server",
-  "contract: Schemathesis property tests from the OpenAPI document (make test-contract)",
+  "contract: Schemathesis property tests from the OpenAPI document (make contract-test)",
   "postgres_only: needs PostgreSQL (TEST_DATABASE_URL); skipped on SQLite",
   "sqlite_only: edits a SQLite database file directly; skipped on PostgreSQL",
   "tree_wide: reads every tracked file; the repo job runs these on every pull request (pytest -m tree_wide)"

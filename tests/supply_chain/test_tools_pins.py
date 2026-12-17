@@ -400,14 +400,14 @@ def test_the_node_mise_installed_is_the_pinned_one_and_its_npm_runs() -> None:
 
 def test_the_ci_unit_job_installs_what_the_tool_tests_read_before_the_tests() -> None:
     """The tests above run the installed Node and read the helm-unittest plugin, so the unit job
-    that runs them (`make test-unit`) installs both first."""
+    that runs them (`make unit-test`) installs both first."""
     backend = ROOT / ".github" / "workflows" / "reusable-backend.yml"
     steps = yaml.safe_load(backend.read_text(encoding="utf-8"))["jobs"]["unit"]["steps"]
     runs = [str(s.get("run", "")) for s in steps]
     install = next(i for i, r in enumerate(runs) if "scripts/tools.sh install" in r)
     named = runs[install].split("scripts/tools.sh install", 1)[1].split()
     assert {"node", "helm-unittest"} <= set(named)
-    assert install < next(i for i, r in enumerate(runs) if "make test-unit" in r)
+    assert install < next(i for i, r in enumerate(runs) if "make unit-test" in r)
 
 
 def test_zizmor_is_a_mise_tool_and_python_stays_a_uv_row() -> None:

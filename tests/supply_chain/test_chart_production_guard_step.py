@@ -56,7 +56,7 @@ def test_the_unit_job_installs_the_pinned_helm_before_the_tests() -> None:
     runs = [s.get("run", "") for s in steps]
     install = next((i for i, r in enumerate(runs) if "scripts/tools.sh install helm4" in r), None)
     assert install is not None, "the unit job must install the pinned helm (helm4)"
-    tests = next(i for i, r in enumerate(runs) if "make test-unit" in r)
+    tests = next(i for i, r in enumerate(runs) if "make unit-test" in r)
     assert install < tests
     assert "${{" not in runs[install]
     assert "GITHUB_PATH" not in runs[install], "the tests find .tools/bin/helm; no PATH writes"

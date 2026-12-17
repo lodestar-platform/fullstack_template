@@ -917,7 +917,7 @@ Secrets](./tooling-assessment.md#4-secrets). The operator's `vault` provider tal
 
 **The store**, one per namespace:
 [`deploy/external-secrets/secretstore-openbao.yaml`](../deploy/external-secrets/secretstore-openbao.yaml) (validated
-against the operator's CRDs by `make kubeconform`, and run on kind by the test above): the KV v2 engine at `secret`,
+against the operator's CRDs by `make k8s-schemas-check`, and run on kind by the test above): the KV v2 engine at `secret`,
 Kubernetes auth as the namespace's `external-secrets` service account, and OpenBao's CA from a ConfigMap. Then the
 values of each environment:
 
@@ -977,11 +977,12 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    secrets:
 
    ```bash
-   source "${GKE_SETUP_ENV}"   # PROJECT_ID, PROJECT_NUMBER, SERVICE_NAME
+   source "${GKE_SETUP_FILE}"   # GCP_PROJECT_ID, PROJECT_NUMBER, SERVICE_NAME
+   export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
    env=dev
-   pool="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$PROJECT_ID.svc.id.goog"
+   pool="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$GCP_PROJECT_ID.svc.id.goog"
    revoke() {   # revoke <namespace> <secret-name prefix>: the binding of 14.2, condition and all
-     gcloud projects remove-iam-policy-binding "$PROJECT_ID" --role=roles/secretmanager.secretAccessor \
+     gcloud projects remove-iam-policy-binding "$GCP_PROJECT_ID" --role=roles/secretmanager.secretAccessor \
        --member="principal://iam.googleapis.com/$pool/subject/ns/$1/sa/external-secrets" \
        --condition="expression=resource.name.startsWith(\"projects/$PROJECT_NUMBER/secrets/$2\"),title=eso-$1" \
        --format=none
@@ -998,8 +999,10 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    **Check:** no binding of the environment is left, and no secret:
 
    ```bash
+   source "${GKE_SETUP_FILE}"
+   export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
    env=dev   # the environment of step 5
-   gcloud projects get-iam-policy "$PROJECT_ID" --flatten=bindings \
+   gcloud projects get-iam-policy "$GCP_PROJECT_ID" --flatten=bindings \
      --filter="bindings.role=roles/secretmanager.secretAccessor AND bindings.condition.title~^eso-$SERVICE_NAME-$env" \
      --format='value(bindings.condition.title)'
    # → nothing
@@ -1015,7 +1018,7 @@ Secrets](./tooling-assessment.md#4-secrets).
 
 **The store**, one per namespace:
 [`deploy/external-secrets/secretstore-infisical.yaml`](../deploy/external-secrets/secretstore-infisical.yaml)
-(validated by `make kubeconform`): the project and environment slugs, and Universal Auth with a client ID and secret
+(validated by `make k8s-schemas-check`): the project and environment slugs, and Universal Auth with a client ID and secret
 from a Secret in the namespace. Then the values of each environment (the store's `environmentSlug` picks the
 environment):
 

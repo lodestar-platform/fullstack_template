@@ -45,7 +45,7 @@ service-template-react/
 ├── tests/                     # backend tests (unit / integration / e2e / live markers)
 ├── wiki/                      # per-domain depth (architecture, ci-cd, security, …)
 ├── agent/skills/              # scoped skills (add-supply-chain-scanner, quality-gates)
-├── Makefile                   # quality-gate shortcuts (check-all-dry, test-*, …)
+├── Makefile                   # quality-gate shortcuts (check, test-*, …)
 ├── AGENTS.md / CLAUDE.md      # lean always-on agent instructions (see AGENTS.md)
 └── CONTRIBUTING.md / CONVENTIONS.md  # this guide / the cross-cutting standard
 ```
@@ -178,21 +178,21 @@ Run these before every commit / PR. The exact commands (verified against this re
 
 | Gate | Command | CI job |
 |---|---|---|
-| Commit gate (dry, read-only) | `make check-all-dry` | — (local only) |
+| Commit gate (dry, read-only) | `make check` | — (local only) |
 | Git hooks (all files) | `make precommit` | `ci` / `hadolint`, `repo`, `workflows` run the same tools |
 | Format (ruff) | `make ruff-format-check` | `reusable-backend` / `lint` |
 | Lint (ruff) | `make ruff-lint` | `reusable-backend` / `lint` |
 | Type check (mypy) | `make mypy-check` | `reusable-backend` / `lint` |
-| Unit tests | `make test-unit` | `reusable-backend` / `unit` (3.12, 3.13, advisory 3.14) |
-| Integration | `make test-integration` | `reusable-backend` / `integration` |
-| E2E | `make test-e2e` | `reusable-backend` / `e2e` |
-| Live | `make test-live` | `reusable-live` / `live` |
+| Unit tests | `make unit-test` | `reusable-backend` / `unit` (3.12, 3.13, advisory 3.14) |
+| Integration | `make integration-test` | `reusable-backend` / `integration` |
+| E2E | `make e2e-test` | `reusable-backend` / `e2e` |
+| Live | `make live-test` | `reusable-live` / `live` |
 | Coverage (≥85%) | `make test-coverage` | coverage in `reusable-backend` / `unit` |
 | Shell lint | `make shellcheck` | `ci` / `repo` |
 | Doc links (offline) | `make docs-links` | `ci` / `repo` |
 
-`make check-all-dry` is the commit gate (read-only, with the env-docs check); `make check-all` is the same but
-rewrites files (formats, fixes lint, regenerates the env-docs block). `mypy` runs with no path args (config-driven). Full table + raw commands + marker
+`make check` is the commit gate (read-only, with the env-docs check); `make fmt` rewrites files
+(formats, fixes lint, regenerates the env-docs block); run it first. `mypy` runs with no path args (config-driven). Full table + raw commands + marker
 model: [`wiki/code-quality.md`](wiki/code-quality.md).
 
 **Frontend (from `frontend/`):**
@@ -244,7 +244,7 @@ Correctness / conventions
 - [ ] Did NOT edit the eight frozen infra/security/*.sh scripts (incl. `_helpers.sh`; local/ only).
 
 Gates
-- [ ] Backend:  make check-all-dry && make test   → green
+- [ ] Backend:  make check && make test   → green
 - [ ] Frontend: pnpm run format-check && pnpm run lint && pnpm run typecheck && pnpm run test → green
 - [ ] shellcheck clean.
 

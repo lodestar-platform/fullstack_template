@@ -115,7 +115,7 @@ Area words: chart, compose, crd, db, docs, env, frontend, image, k8s, kind, lock
 - `docs`: the docs checks; `env`: the environment-variable docs; `frontend`: the Next.js app; `image`: image builds and checks
 - `k8s`: the Kubernetes deploy flow; `kind`: the local kind cluster; `lock`: `uv.lock`, a tool's own lock file, which the `pin` row of the glossary excepts (not the run lock); `mypy`, `ruff`: the linters; `openapi`: the API document
 - `pins`: the pinned versions; `python`: the interpreter; `renovate`: the dependency bot; `rules`: the alert rules
-- `security`: the supply-chain scans; `smoke`: smoke tests; `tools`: the pinned toolchain, with the developer tools (`dev-tools-*` targets become `tools-*` in the class B step, so there is no `dev` area); `version`: version checks
+- `security`: the supply-chain scans; `smoke`: smoke tests; `tools`: the pinned toolchain, with the developer tools (the old `dev-tools-*` targets work until the next minor release; they are `tools-*` now, so there is no `dev` area); `version`: version checks
 
 ## 5. Shell
 
