@@ -14,8 +14,8 @@
 # unwritable PGPASSFILE.
 # -----------------------------------------------------------------------------
 
-# read_cred NAME FILE: prints the file's content, or says why it cannot.
-read_cred() {
+# pg_client_lib_read_cred NAME FILE: prints the file's content, or says why it cannot.
+pg_client_lib_read_cred() {
   [ -r "$2" ] || { echo "db-credentials: cannot read $1 ($2)" >&2; return 1; }
   _cred=$(cat "$2") || { echo "db-credentials: cannot read $1 ($2)" >&2; return 1; }
   [ -n "$_cred" ] || { echo "db-credentials: $1 ($2) is empty" >&2; return 1; }
@@ -25,9 +25,9 @@ read_cred() {
 for _v in DB_USER_FILE DB_NAME_FILE DB_PASSWORD_FILE; do
   eval "[ -n \"\${$_v:-}\" ]" || { echo "db-credentials: $_v is not set" >&2; return 1; }
 done
-DB_USER=$(read_cred DB_USER_FILE "$DB_USER_FILE") || return 1
-DB_NAME=$(read_cred DB_NAME_FILE "$DB_NAME_FILE") || return 1
-read_cred DB_PASSWORD_FILE "$DB_PASSWORD_FILE" > /dev/null || return 1
+DB_USER=$(pg_client_lib_read_cred DB_USER_FILE "$DB_USER_FILE") || return 1
+DB_NAME=$(pg_client_lib_read_cred DB_NAME_FILE "$DB_NAME_FILE") || return 1
+pg_client_lib_read_cred DB_PASSWORD_FILE "$DB_PASSWORD_FILE" > /dev/null || return 1
 PGPASSFILE="${PGPASSFILE:-/tmp/.pgpass}"
 (umask 077 && { printf '*:*:*:*:' && sed 's/[\\:]/\\&/g' "$DB_PASSWORD_FILE"; } > "$PGPASSFILE") ||
   { echo "db-credentials: cannot write the password file $PGPASSFILE" >&2; return 1; }
