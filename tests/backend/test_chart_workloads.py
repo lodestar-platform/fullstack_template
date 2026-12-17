@@ -438,16 +438,71 @@ def _margin() -> int:
     return margin
 
 
-@pytest.mark.parametrize("graceful", ["30", "45"])
+OLD_GRACEFUL = "BACKEND_GRACEFUL_TIMEOUT"
+NEW_GRACEFUL = "BACKEND_GRACEFUL_TIMEOUT_SECONDS"
+
+
+def _set(**config: str) -> tuple[str, ...]:
+    return tuple(a for k, v in config.items() for a in ("--set-string", f"config.{k}={v}"))
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({}, "30"),
+        ({NEW_GRACEFUL: "45"}, "45"),
+        ({OLD_GRACEFUL: "45"}, "45"),
+        ({OLD_GRACEFUL: "45", NEW_GRACEFUL: "50"}, "50"),
+        ({OLD_GRACEFUL: "45", NEW_GRACEFUL: ""}, "45"),
+    ],
+    ids=["neither", "new-only", "old-only", "both-new-wins", "empty-new-old-set"],
+)
 def test_the_backend_grace_period_covers_prestop_graceful_timeout_and_a_margin(
-    helm: str, graceful: str
+    helm: str, config: dict[str, str], expected: str
 ) -> None:
-    args = ("--set-string", f"config.BACKEND_GRACEFUL_TIMEOUT={graceful}")
+    args = _set(**config)
     grace, sleep = _grace(helm, BACKEND, *args)
-    config = _config(render(helm, "values.yaml", *args))
-    assert config["BACKEND_GRACEFUL_TIMEOUT"] == graceful
+    data = _config(render(helm, "values.yaml", *args))
+    assert data[NEW_GRACEFUL] == expected
+    assert OLD_GRACEFUL not in data, "the old name never reaches the ConfigMap"
     assert sleep > 0
-    assert grace >= sleep + int(graceful) + _margin()
+    assert grace == sleep + int(expected) + _margin()
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "-5", "1.5"])
+@pytest.mark.parametrize("name", [NEW_GRACEFUL, OLD_GRACEFUL])
+def test_a_bad_graceful_timeout_fails_the_render(helm: str, name: str, value: str) -> None:
+    result = subprocess.run(
+        [helm, "template", "svc", str(CHART), *_set(**{name: value})],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert name in result.stderr
+
+
+def _notes(helm: str, *args: str) -> str:
+    result = subprocess.run(
+        [helm, "install", "svc", str(CHART), "--dry-run=client", "-n", "svc-ns", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def test_notes_warn_only_for_the_old_graceful_key(helm: str) -> None:
+    warning = (
+        f"config.{OLD_GRACEFUL} is deprecated and goes at the next minor release: "
+        f"use config.{NEW_GRACEFUL}"
+    )
+    assert "NOTES:" in _notes(helm)
+    assert warning not in _notes(helm)
+    assert warning not in _notes(helm, *_set(**{NEW_GRACEFUL: "45"}))
+    assert warning not in _notes(helm, *_set(**{OLD_GRACEFUL: ""}))
+    assert _notes(helm, *_set(**{OLD_GRACEFUL: "45"})).count(warning) == 1
 
 
 def test_the_frontend_grace_period_covers_prestop_the_drain_and_a_margin(helm: str) -> None:
@@ -464,12 +519,14 @@ def test_the_prestop_sleep_and_the_margin_come_from_values(helm: str) -> None:
 
 
 def test_the_default_backend_graceful_timeout_is_the_launchers() -> None:
-    """The chart sets the launcher's default explicitly, so the two cannot drift."""
-    values = yaml.safe_load((CHART / "values.yaml").read_text())
+    """The chart helper's default is the launcher's, so the two cannot drift."""
+    helpers = (CHART / "templates/_helpers.tpl").read_text()
     serve = (ROOT / "src/your_service_name/backend/serve.py").read_text()
-    default = re.search(r'"BACKEND_GRACEFUL_TIMEOUT", (\d+)', serve)
+    default = re.search(r'"BACKEND_GRACEFUL_TIMEOUT_SECONDS", (\d+)', serve)
     assert default
-    assert values["config"]["BACKEND_GRACEFUL_TIMEOUT"] == default.group(1)
+    block = re.search(r'define "chart.backendGracefulSeconds".*?end -\}\}', helpers, re.DOTALL)
+    assert block
+    assert f'"{default.group(1)}"' in block.group(0)
 
 
 # ---- The Kubernetes version floor ---------------------------------------------------------------

@@ -175,7 +175,7 @@ rollout:
   progressDeadlineSeconds: 600
 
 # Graceful shutdown, one source. A Pod's terminationGracePeriodSeconds is derived, never set:
-# preStopSeconds + the drain + marginSeconds, where the drain is config.BACKEND_GRACEFUL_TIMEOUT for
+# preStopSeconds + the drain + marginSeconds, where the drain is config.BACKEND_GRACEFUL_TIMEOUT_SECONDS for
 # the backend and frontendDrainSeconds for the frontend. preStop is the native sleep action (the
 # images have no shell), so the endpoint is removed from the Services before SIGTERM arrives.
 # frontendDrainSeconds: Next.js stops accepting on SIGTERM, waits for open connections (Node closes
@@ -238,9 +238,12 @@ config:
   # in the Pod (the API port, the Cloud SQL proxy's cloudSqlProxy.healthPort).
   METRICS_PORT: "9102"
   # Served by Uvicorn (one process per pod); Kubernetes scales PODS (HPA), not
-  # processes. BACKEND_GRACEFUL_TIMEOUT is how long Uvicorn drains in-flight
-  # requests + lifespan shutdown after SIGTERM before force-exiting.
-  BACKEND_GRACEFUL_TIMEOUT: "30"
+  # processes. BACKEND_GRACEFUL_TIMEOUT_SECONDS is how long Uvicorn drains
+  # in-flight requests + lifespan shutdown after SIGTERM before force-exiting. Not set here: its
+  # default (30) lives in the chart helper chart.backendGracefulSeconds, so an explicit value under
+  # the old key BACKEND_GRACEFUL_TIMEOUT (which works until the next minor release) is not
+  # overridden by a default under the new one.
+  # BACKEND_GRACEFUL_TIMEOUT_SECONDS: "30"
   # The largest request body the backend accepts (bytes; more is a 413). This one value sets the
   # backend (through this ConfigMap) and the WAF's limits (Coraza's and Envoy's buffer). The
   # backend's built-in default (settings.py, used outside the chart) is kept equal by a test.

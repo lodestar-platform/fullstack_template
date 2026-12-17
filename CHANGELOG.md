@@ -17,6 +17,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
   - Repository variable: `HELM_TIMEOUT` is `DEPLOY_TIMEOUT`. The workflows read `DEPLOY_TIMEOUT` first and `HELM_TIMEOUT` after it, then the default `5m`, and print no warning for the repository variable; rename it. `scripts/github-settings.sh` warns when its vars file has `HELM_TIMEOUT`.
   - Where both names are set, the new one wins. For a script, an empty new name counts as unset; for `make`, set the new name to a value or leave it out.
   - `make` now reads `DEPLOY_ENV`: a `DEPLOY_ENV` exported in your shell or a CI job sets make's default environment, and it beats a command-line `HELM_ENV`.
+- **The backend's graceful-shutdown timeout takes the `_SECONDS` name** (`NAMING.md` N3.8, class B). The chart key `config.BACKEND_GRACEFUL_TIMEOUT` is now `config.BACKEND_GRACEFUL_TIMEOUT_SECONDS`, and the container variable `BACKEND_GRACEFUL_TIMEOUT` is now `BACKEND_GRACEFUL_TIMEOUT_SECONDS`. The old names keep working until the next minor release and print a ⚠ (`helm install` notes for the key; stderr for the variable). The chart no longer sets the value in `values.yaml` (the default `30` lives in a chart helper), so an explicit old key still wins over the chart's default; where both are set the new one wins. The ConfigMap now carries only the new name.
 
 ### Changed
 
