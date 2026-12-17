@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The local security runner's two libraries moved from `infra/security/local/_ui.sh` and `_origin.sh` to `infra/security/local/lib/ui.sh` and `lib/origin.sh`, and their functions take the library prefix.** They are `ui::info`, `ui::ok`, `ui::warn`, `ui::err`, `ui::run`, `ui::show_run`, `ui::hdr`, `ui::absent`, `origin::of`, `origin::rows` and `origin::summary`. `success`, `warn` and `error` keep working. A scanner of yours that sources `_ui.sh` or `_origin.sh` needs the new path and names.
+
 ### Fixed
 
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
