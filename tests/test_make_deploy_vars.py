@@ -23,14 +23,25 @@ CASES = [
 DEFAULTS = {"DEPLOY_ENV": "--env dev", "DEPLOY_RELEASE": 'DEPLOY_RELEASE="your-service-name"'}
 
 
-def make(target: str, *variables: str) -> subprocess.CompletedProcess[str]:
+def run_make(
+    args: list[str], extra_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """make, started from a clean environment: a parent make's flags and markers (these tests run
+    inside `make test`) and any HELM_* or DEPLOY_* variable of the caller are dropped."""
+    drop = ("HELM_", "DEPLOY_", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES")
+    environ = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     return subprocess.run(
-        ["make", "-s", "-n", target, *variables],  # noqa: S607 - make from PATH
+        ["make", *args],  # noqa: S607 - make from PATH
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
+        env={**environ, "NO_COLOR": "1", "LIB_TS": "0", **(extra_env or {})},
     )
+
+
+def make(target: str, *variables: str) -> subprocess.CompletedProcess[str]:
+    return run_make(["-s", "-n", target, *variables])
 
 
 @pytest.mark.parametrize(("old", "new", "target", "value", "shows"), CASES)
@@ -82,15 +93,7 @@ def probe(
 ) -> subprocess.CompletedProcess[str]:
     extra = tmp_path / "extra.mk"
     extra.write_text(PROBE.format(extra=extra))
-    environ = {k: v for k, v in os.environ.items() if not k.startswith(("HELM_", "DEPLOY_"))}
-    return subprocess.run(
-        ["make", "-s", "-f", "Makefile", "-f", str(extra), target, *args],  # noqa: S607
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-        env={**environ, "NO_COLOR": "1", "LIB_TS": "0", **(env or {})},
-    )
+    return run_make(["-s", "-f", "Makefile", "-f", str(extra), target, *args], env)
 
 
 @pytest.mark.parametrize("target", ["_probe", "_sub"])
@@ -120,3 +123,9 @@ def test_the_new_release_alone_reaches_a_script_without_a_warning(tmp_path: Path
     done = probe(tmp_path, "_sub", "DEPLOY_RELEASE=y")
     assert done.stdout.strip() == "y"
     assert "⚠" not in done.stderr
+
+
+def test_a_make_started_inside_another_make_still_warns(tmp_path: Path) -> None:
+    done = probe(tmp_path, "_probe", "HELM_RELEASE=x", env={"MAKELEVEL": "1", "MAKEFLAGS": "-s"})
+    assert done.stdout.strip() == "x"
+    assert done.stderr.count("⚠") == 1

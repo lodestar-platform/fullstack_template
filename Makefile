@@ -581,28 +581,32 @@ compose-pull:
 # DEPLOY_RELEASE and pass an extra values file with DEPLOY_VALUES.
 # The HELM_ENV, HELM_RELEASE, HELM_VALUES and HELM_ARGS names still work for one minor release (they warn).
 ifneq ($(origin HELM_ENV),undefined)
-ifeq ($(MAKELEVEL),0)
+ifndef DEPLOY_WARNED_HELM_ENV
 $(warning ⚠ HELM_ENV is deprecated and goes at the next minor release: use DEPLOY_ENV)
+export DEPLOY_WARNED_HELM_ENV := 1
 endif
 DEPLOY_ENV ?= $(HELM_ENV)
 endif
 ifneq ($(origin HELM_RELEASE),undefined)
-ifeq ($(MAKELEVEL),0)
+ifndef DEPLOY_WARNED_HELM_RELEASE
 $(warning ⚠ HELM_RELEASE is deprecated and goes at the next minor release: use DEPLOY_RELEASE)
+export DEPLOY_WARNED_HELM_RELEASE := 1
 endif
 DEPLOY_RELEASE ?= $(HELM_RELEASE)
 # Recipes that do not pass it inline (db-backup, certs, smoke-test) reach common.sh through the environment.
 export DEPLOY_RELEASE
 endif
 ifneq ($(origin HELM_VALUES),undefined)
-ifeq ($(MAKELEVEL),0)
+ifndef DEPLOY_WARNED_HELM_VALUES
 $(warning ⚠ HELM_VALUES is deprecated and goes at the next minor release: use DEPLOY_VALUES)
+export DEPLOY_WARNED_HELM_VALUES := 1
 endif
 DEPLOY_VALUES ?= $(HELM_VALUES)
 endif
 ifneq ($(origin HELM_ARGS),undefined)
-ifeq ($(MAKELEVEL),0)
+ifndef DEPLOY_WARNED_HELM_ARGS
 $(warning ⚠ HELM_ARGS is deprecated and goes at the next minor release: use DEPLOY_ARGS)
+export DEPLOY_WARNED_HELM_ARGS := 1
 endif
 DEPLOY_ARGS ?= $(HELM_ARGS)
 endif
