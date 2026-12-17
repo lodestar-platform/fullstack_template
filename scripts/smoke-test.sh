@@ -211,15 +211,18 @@ run_checks() {
   # If create succeeded, walk the returned id; otherwise skip the follow-ups.
   if [ "${R_OK[-1]}" = "PASS" ]; then
     local id
-    id="$(printf '%s' "${LAST_BODY}" | python3 -c 'import sys,json
+    # Only a string or integer id of [A-Za-z0-9_-] is used in a path (the backend's id is a UUID).
+    id="$(printf '%s' "${LAST_BODY}" | python3 -c 'import sys,json,re
 try:
-    d=json.load(sys.stdin); print(d.get("id",""))
-except Exception: print("")' 2>/dev/null)"
+    i=json.load(sys.stdin)["id"]
+    if type(i) in (str,int) and re.fullmatch(r"[A-Za-z0-9_-]+", str(i)): print(i)
+except Exception: pass' 2>/dev/null)"
     if [ -n "${id}" ]; then
       record "item get"        GET  "${p}/items/${id}" "" 200 "${id}"
       record "item delete"     DELETE "${p}/items/${id}" "" 204 ""
     else
-      R_NAME+=("item get (skipped)"); R_STATUS+=("-"); R_OK+=("SKIP"); R_DETAIL+=("no id from create")
+      R_NAME+=("item create id"); R_STATUS+=("-"); R_OK+=("FAIL")
+      R_DETAIL+=("item create: no usable id in the response"); FAIL=$((FAIL+1))
     fi
   fi
 }

@@ -128,3 +128,31 @@ STUB
   [[ "$output" == *"curl exit 7: couldn't connect"* ]]
   [[ "$output" != *"got 000"* ]]
 }
+
+@test "a create response without a usable id fails the run and sends no GET or DELETE of an id" {
+  for body in '{"id":null}' '{}' '{"id":"../x"}' '{"id":"a/b"}' '{"id":true}' 'not json'; do
+    : > "$LOG"
+    # shellcheck disable=SC2016 # the stub's text, expanded when the stub runs
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$LOG"\ncase "$*" in *"-X POST"*/echo) printf "{\\"text\\":\\"smoke\\"}\\n201";; *"-X POST"*/items) printf "%%s\\n201" %q;; *) printf "{}\\n200";; esac\n' "$body" > "$B/curl"
+    run bash "$SCRIPT" --base-url http://127.0.0.1:9
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"no usable id in the response"* ]]
+    ! grep -q -e '-X DELETE' -e '/items/' "$LOG"
+  done
+}
+
+@test "an integer or UUID id is used" {
+  item_stub
+  sed -i 's/abc-7/3f2b9c1e-0000-4000-8000-000000000001/g' "$B/curl"
+  run bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 0 ]
+  grep -q -- '-X DELETE .*/items/3f2b9c1e-0000-4000-8000-000000000001$' "$LOG"
+}
+
+@test "--dry-run with --header-file prints the plan and never the file's contents" {
+  printf 'X-Fake: fake-secret-value\n' > "$BATS_TEST_TMPDIR/h"
+  run bash "$SCRIPT" --base-url https://pr.example.org --header-file "$BATS_TEST_TMPDIR/h" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"/api/v1/items"* ]]
+  [[ "$output" != *fake-secret-value* ]]
+}
