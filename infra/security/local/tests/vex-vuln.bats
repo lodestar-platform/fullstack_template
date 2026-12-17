@@ -13,7 +13,7 @@
 #   - cmd_vuln: name the images about to be scanned and surface the per-image
 #     summary the -q scan hides.
 #
-# Like clean/-tools.bats, these drive mutating commands via `run bash -c`
+# Like clean/-tool-provisioning.bats, these drive mutating commands via `run bash -c`
 # (or `run bash "$SCRIPT"`) with a controlled PATH: a stub docker answers inspect
 # (so capture never touches a real image), stub CI scripts RECORD their argv, and
 # a stub git lets _bootstrap succeed. Each case runs in its own shell, so module

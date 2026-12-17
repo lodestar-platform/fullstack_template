@@ -28,7 +28,7 @@ infra/security/
       scan-osv.bats
       scan-malware-heuristic.bats
       scan-chain.bats, clean.bats, ci-env.bats, build-coordinates.bats,
-      scan-env.bats, tools.bats, vex-vuln.bats
+      scan-env.bats, tool-provisioning.bats, vex-vuln.bats
 ```
 
 New scanner logic goes in `local/`. The eight top-level scripts are the frozen

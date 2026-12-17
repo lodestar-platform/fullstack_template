@@ -8,7 +8,7 @@
 # <ID>_IMAGE_DOCKER / IMAGE_TAG, re-parseable by safe_load_env).
 #
 # TDD: written first and run RED (build_images / write_scan_env undefined), then
-# GREEN once they land. build_images mutates the system, so — like tools.bats
+# GREEN once they land. build_images mutates the system, so — like tool-provisioning.bats
 # — we drive it via `bash -c` with a controlled PATH: a stub `docker` on PATH
 # RECORDS its argv (so the test never builds a real image) and answers `docker info`
 # (need_docker_daemon) as reachable; yq is the REAL one reading a per-test fixture

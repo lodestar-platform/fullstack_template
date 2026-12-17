@@ -7,7 +7,7 @@
 # is idempotent, dry-run-aware, and REFUSES an empty / "/" / repo-root target
 # rather than let a mis-resolved `rm -rf` widen.
 #
-# cmd_clean mutates the filesystem, so — like tools/-scan-env.bats — we
+# cmd_clean mutates the filesystem, so — like tool-provisioning/-scan-env.bats — we
 # drive it via `run bash -c` in a subprocess with a controlled PATH: a stub `git`
 # on PATH lets _bootstrap's derive_ci_env/resolve_registry succeed without
 # touching the real repo, and each case points REPO_ROOT + SEC_OUTPUT_DIR at a
