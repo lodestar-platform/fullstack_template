@@ -22,7 +22,7 @@ actually read.
 **Rule.** `your_service_name` (Python package) and `your-service-name` (images, Helm chart,
 directories) are the template's placeholder. A contribution must not introduce a real service name,
 and must not assume the placeholder — it adapts per adopter via
-[`infra/adapt/replace_service_name.sh`](infra/adapt/replace_service_name.sh) (dry-run first).
+[`infra/adapt/replace-service-name.sh`](infra/adapt/replace-service-name.sh) (dry-run first).
 
 **Smell → fix.**
 - You typed a concrete name (`acme`, `flinky`, …) in code, a path, or a doc → use `your_service_name`.

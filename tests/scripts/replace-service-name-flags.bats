@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # replace-service-name-flags.bats -- characterization tests (T1c, "tests" tag) for the
-# arguments and exit codes of infra/adapt/replace_service_name.sh. adapt.bats (in
+# arguments and exit codes of infra/adapt/replace-service-name.sh. adapt.bats (in
 # infra/security/local/tests) pins the rewrite itself and only asserts "non-zero" for
 # bad input; this file pins the codes and the messages. The placeholder is spelled in
 # two pieces so the adapt tooling never rewrites this file. Bugs: "# bug: fixed in T2x".
@@ -13,7 +13,7 @@ bats_require_minimum_version 1.5.0
 OLD="your_""service_name"
 
 setup() {
-  SCRIPT="$(cd "$BATS_TEST_DIRNAME/../../infra/adapt" && pwd)/replace_service_name.sh"
+  SCRIPT="$(cd "$BATS_TEST_DIRNAME/../../infra/adapt" && pwd)/replace-service-name.sh"
   R="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$R"
   printf 'service %s here\n' "$OLD" > "$R/notes.md"
@@ -24,7 +24,7 @@ setup() {
 @test "-h and --help print the usage on stdout and exit 0" {
   run bash "$SCRIPT" -h
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Usage: infra/adapt/replace_service_name.sh [options]"* ]]
+  [[ "$output" == *"Usage: infra/adapt/replace-service-name.sh [options]"* ]]
   run bash "$SCRIPT" --help
   [ "$status" -eq 0 ]
 }
@@ -44,7 +44,7 @@ setup() {
 @test "an unknown option exits 1 with the usage after the message" { # bug: fixed in T2i
   run -1 bash "$SCRIPT" --bogus
   [[ "$output" == *"Unknown option: --bogus"* ]]
-  [[ "$output" == *"Usage: infra/adapt/replace_service_name.sh"* ]]
+  [[ "$output" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
 }
 
 @test "-n with no value dies on an unbound \$2: exit 1 with bash's message" { # bug: fixed in T2i

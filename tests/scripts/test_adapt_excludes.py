@@ -19,7 +19,7 @@ LISTED = [
 READERS = [
     ADAPT / "replace_service_name.py",
     ADAPT / "adopt_stamp.py",
-    ADAPT / "replace_service_name.sh",
+    ADAPT / "replace-service-name.sh",
     ADAPT / "adopt.sh",
     ROOT / "scripts" / "ci" / "check-placeholder-leftovers.sh",
 ]
@@ -82,7 +82,7 @@ def test_a_rename_keeps_pyproject_and_uv_lock_consistent(tmp_path: Path) -> None
         (root / name).write_text((ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
     result = subprocess.run(
         [  # noqa: S607
-            "bash", str(ADAPT / "replace_service_name.sh"),
+            "bash", str(ADAPT / "replace-service-name.sh"),
             "-n", "my_svc", "-o", old, "-r", str(root),
         ],
         cwd=root, capture_output=True, text=True, check=False,

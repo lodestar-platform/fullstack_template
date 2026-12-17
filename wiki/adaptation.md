@@ -71,17 +71,17 @@ See [Deploying to Kubernetes](getting-started.md#deploying-to-kubernetes-product
 ### Script
 
 ```bash
-infra/adapt/replace_service_name.sh
+infra/adapt/replace-service-name.sh
 ```
 
 ### Usage
 
 ```bash
 # Dry-run (shows what would change, no files modified)
-infra/adapt/replace_service_name.sh -n awesome_solution --dry-run
+infra/adapt/replace-service-name.sh -n awesome_solution --dry-run
 
 # Apply the rename (every write is backed up automatically to .adapt-backup/<timestamp>/)
-infra/adapt/replace_service_name.sh -n awesome_solution
+infra/adapt/replace-service-name.sh -n awesome_solution
 ```
 
 ### What Gets Renamed

@@ -85,9 +85,9 @@ cp .env.example .env
 
 ```bash
 # Dry-run rename 'your_service_name' -> 'awesome_solution'
-infra/adapt/replace_service_name.sh -n awesome_solution --dry-run
+infra/adapt/replace-service-name.sh -n awesome_solution --dry-run
 # Apply
-infra/adapt/replace_service_name.sh -n awesome_solution
+infra/adapt/replace-service-name.sh -n awesome_solution
 ```
 
 > Ports are environment-driven (no adaptation script): set `BACKEND_PORT` / `FRONTEND_PORT`
@@ -102,7 +102,7 @@ infra/adapt/replace_service_name.sh -n awesome_solution
 
 ```bash
 # Terminal 1 — Backend
-./run_backend.sh                            # migrates, then serves http://127.0.0.1:${BACKEND_PORT}/ (docs at /api/docs)
+./run-backend.sh                            # migrates, then serves http://127.0.0.1:${BACKEND_PORT}/ (docs at /api/docs)
 
 # Terminal 2 — Frontend
 cd frontend && pnpm run dev                  # http://127.0.0.1:${FRONTEND_PORT}/
