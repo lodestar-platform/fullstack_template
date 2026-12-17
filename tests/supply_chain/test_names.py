@@ -325,6 +325,8 @@ def library_stem(rel: str) -> str | None:
 def shell_violations(rel: str, lines: list[str]) -> list[Violation]:
     out: list[Violation] = []
     lib = library_stem(rel)
+    # A test file may define a `<lib>::<fn>()` stub that overrides a library function: a pattern, not a naming violation.
+    in_tests = rel.endswith(".bats") or rel.startswith(("tests/", "infra/security/local/tests/"))
     for line in lines:
         found = FUNCTION.match(line)
         if not found:
@@ -336,6 +338,8 @@ def shell_violations(rel: str, lines: list[str]) -> list[Violation]:
             if not m:
                 out.append(("N5.3", subject, "a library function is <library>::<verb>"))
             elif lib is None:
+                if in_tests:
+                    continue
                 out.append(("N5.3", subject, "only a library file defines <library>:: names"))
             elif m.group(1) != lib:
                 out.append(("N5.3", subject, f"the prefix is the file stem: {lib}::<verb>"))
@@ -616,6 +620,8 @@ def test_the_library_prefix_is_the_file_stem() -> None:
     assert shell("scripts/lib/bar-lib.sh", "foo::x() {") == ["N5.3 scripts/lib/bar-lib.sh:foo::x"]
     assert shell("scripts/lib/bar-lib.sh", "_bar_lib::helper() {") == []
     assert shell("scripts/run.sh", "foo::x() {") == ["N5.3 scripts/run.sh:foo::x"]
+    assert shell("tests/scripts/stub.bats", "foo::bar() {") == []
+    assert shell("infra/security/local/tests/stub.bats", "foo::bar() {") == []
 
 
 # ----- the setup defects: they fail in report-only mode -----

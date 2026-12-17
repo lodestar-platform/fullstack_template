@@ -573,8 +573,7 @@ both_readers_hide() {
   cp "$(dirname "$SCRIPT")/../mise.toml" "$root/"
   cat >> "$root/scripts/lib/manifest.sh" <<'PATCH'
 eval "$(declare -f manifest::objects | sed '1s/.*/real_manifest_objects ()/')"
-hide_logging_ns() { real_manifest_objects "$@" | sed '/^Namespace\/-\/app-ns-logging$/d'; }
-eval "$(declare -f hide_logging_ns | sed '1s/.*/manifest::objects ()/')"
+manifest::objects() { real_manifest_objects "$@" | sed '/^Namespace\/-\/app-ns-logging$/d'; }
 PATCH
   fake_yq
   SCRIPT="$root/scripts/migrate-to-bootstrap.sh"
