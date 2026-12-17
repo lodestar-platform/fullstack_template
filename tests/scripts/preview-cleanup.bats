@@ -166,3 +166,33 @@ rel() { printf '{"name":"%s","updated":"%s"}' "$1" "$2"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"aXb-pr-1: not a preview release, left alone"* ]]
 }
+
+@test "bug: a jq failure on the release list is swallowed: the sweep removes nothing and exits 0 (fixed in T2a4)" {
+  STUB_LIST='not json' OPEN_PRS="" run bash "$SCRIPT" --sweep
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"::error::"* ]]
+  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 0 ]
+}
+
+@test "bug: a remove that fails aborts the sweep, so the later closed previews stay (fixed in T2a4)" {
+  STUB_LIST="[$(rel svc-pr-1 "$fresh"),$(rel svc-pr-2 "$fresh")]" STUB_UNINSTALL_RC=1 \
+    OPEN_PRS="" run bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 1 ]
+  grep -q '^helm uninstall svc-pr-1 ' "$LOG"
+  run grep -q 'svc-pr-2' "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "bug: a date without -d (non-GNU) aborts the sweep under set -e, with no message (fixed in T2a4)" {
+  REAL_DATE="$(command -v date)"
+  export REAL_DATE
+  # shellcheck disable=SC2016 # the stub body is expanded by the stub
+  printf '%s\n' '#!/usr/bin/env bash' 'for a in "$@"; do [[ "$a" != -d ]] || exit 1; done' 'exec "$REAL_DATE" "$@"' > "$B/date"
+  chmod +x "$B/date"
+  STUB_LIST="[$(rel svc-pr-1 "$fresh")]" OPEN_PRS="1" run bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"::error::"* ]]
+  [[ "$output" != *"svc-pr-1:"* ]]
+  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 0 ]
+}
