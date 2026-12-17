@@ -37,22 +37,44 @@ case "$1" in
 esac'
 }
 
-@test "the output dir is left world-writable (mode 777)" { # bug: fixed in T2g (infra B12: mode 0750)
+# The octal mode of a path (GNU stat, else BSD stat).
+_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
+@test "the output dir is mode 750, never world-writable" {
   run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
-  [ "$(stat -c %a "$OUT/dast")" = "777" ]
+  [ "$(_mode "$OUT/dast")" = "750" ]
 }
 
-@test "the target app is published on all interfaces" { # bug: fixed in T2g (infra B12: 127.0.0.1 only)
+@test "an output dir left at 777 by an older run is tightened to 750" {
+  mkdir -p "$OUT/dast"
+  chmod 777 "$OUT/dast"
   run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
-  stub_called "docker run -d --name dast-target -p 8000:8000 demo:1"
+  [ "$(_mode "$OUT/dast")" = "750" ]
+}
+
+@test "the script no longer opens the dir with a+rwx" {
+  run ! grep -Eq 'chmod[[:space:]]+(a\+rwx|777|0777)' "$SCRIPT"
+}
+
+@test "ZAP runs as the caller's uid:gid" {
+  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  stub_called "--user $(id -u):$(id -g) "
+  stub_called "-e HOME=/tmp "
+}
+
+@test "the target app is published on 127.0.0.1 only" {
+  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  stub_called "docker run -d --name dast-target -p 127.0.0.1:8000:8000 demo:1"
 }
 
 @test "DAST_PORT only changes the host side of the published port" {
   DAST_PORT=9123 run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
-  stub_called "-p 9123:8000 demo:1"
+  stub_called "-p 127.0.0.1:9123:8000 demo:1"
 }
 
 @test "control: a path registered with the library is removed on a normal exit" {
@@ -63,7 +85,7 @@ esac'
   [ ! -e "$MARK" ]
 }
 
-@test "the EXIT trap replaces the library's cleanup registry: a registered path survives" { # bug: fixed in T2g (infra B9)
+@test "the EXIT teardown joins the library's cleanup registry: a registered path is removed" {
   # A copy of the script with one line added after the library is sourced registers a marker the way a
   # library caller would; the original stays untouched.
   C="$BATS_TEST_TMPDIR/copy"
@@ -77,5 +99,28 @@ esac'
   grep -q "lib_cleanup_register" "$C/local/scan-dast.sh"
   run bash "$C/local/scan-dast.sh" "$OUT" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
-  [ -e "$MARK" ]
+  [ ! -e "$MARK" ]
+  stub_called "docker rm -f dast-target"
+}
+
+@test "the app container is removed when ZAP fails with a tool error" {
+  stub docker '
+case "$1" in
+  info) exit 0 ;;
+  run) for a in "$@"; do [ "$a" = --rm ] && exit 3; done; exit 0 ;;
+esac'
+  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 1 ]
+  stub_called "docker rm -f dast-target"
+}
+
+@test "the app container is removed on TERM, and the exit code is 143" {
+  stub docker '
+case "$1" in
+  info) exit 0 ;;
+  run) for a in "$@"; do [ "$a" = --rm ] && kill -TERM "$PPID"; done; exit 0 ;;
+esac'
+  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 143 ]
+  stub_called "docker rm -f dast-target"
 }

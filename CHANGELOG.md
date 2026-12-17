@@ -53,6 +53,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
 
+### Security
+
+- **`infra/security/local/scan-dast.sh` no longer opens the report dir to every user or publishes the target on every interface.** The `dast` output dir is mode 0750 (an older run's `a+rwx` dir is tightened), ZAP runs as the calling user (`--user <uid>:<gid>`, `HOME=/tmp`), the app container publishes on `127.0.0.1` only, and the teardown joins the `_helpers.sh` cleanup registry on exit, INT and TERM. Adopting: nothing to change for `devsec.sh dast` or `dast.yml`; a setup that reached the scan target (`DAST_PORT`) from another host must scan over a tunnel or a port-forward, and one that reads `dast/` as another user must share its group.
+
 ## [4.6.0] — 2026-12-16
 
 ### Added
