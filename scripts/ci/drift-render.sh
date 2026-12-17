@@ -11,7 +11,8 @@
 #
 # Env: DRIFT_ENV (dev|qa|production) DEPLOYED_DIR (a checkout of the deployed commit) DEPLOYED_REF
 # (main or the v* tag) DEPLOYED_SHA DIGESTS (JSON of <ID>_IMAGE_DIGEST) SERVICE_NAME PYTHON (with
-# PyYAML) DRIFT_RENDER_FILE (the render file; OUT, its old name, works until the next minor release); WORK_DIR (RUNNER_TEMP). EDGE_DOMAIN and EDGE_API_HOST (hosts,
+# PyYAML) DRIFT_RENDER_FILE (the render file; OUT, its old name, works until the next minor release);
+# WORK_DIR (RUNNER_TEMP). EDGE_DOMAIN and EDGE_API_HOST (hosts,
 # scripts/ci/edge-api-host-lib.sh) and EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP and SECRET_STORE_NAME
 # (scripts/ci/deploy-settings-lib.sh), all optional, go through to the deployed commit's deploy-env.sh.
 # A deployed commit whose deploy-env.sh predates DEPLOY_RENDER_ONLY is not rendered: the script says so
@@ -19,6 +20,7 @@
 set -Eeuo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }
+# OUT is the old name of DRIFT_RENDER_FILE; it is read for one minor release.
 [[ -n "${DRIFT_RENDER_FILE:-}" || -z "${OUT:-}" ]] || { echo "⚠ OUT is deprecated and goes at the next minor release: use DRIFT_RENDER_FILE" >&2; DRIFT_RENDER_FILE="$OUT"; }
 for v in DRIFT_ENV DEPLOYED_DIR DEPLOYED_REF DEPLOYED_SHA DIGESTS SERVICE_NAME PYTHON DRIFT_RENDER_FILE; do
   [[ -n "${!v:-}" ]] || fail "$v is required"
