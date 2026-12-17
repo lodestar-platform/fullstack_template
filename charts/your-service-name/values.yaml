@@ -175,9 +175,10 @@ rollout:
   progressDeadlineSeconds: 600
 
 # Graceful shutdown, one source. A Pod's terminationGracePeriodSeconds is derived, never set:
-# preStopSeconds + the drain + marginSeconds, where the drain is config.BACKEND_GRACEFUL_TIMEOUT_SECONDS for
-# the backend and frontendDrainSeconds for the frontend. preStop is the native sleep action (the
-# images have no shell), so the endpoint is removed from the Services before SIGTERM arrives.
+# preStopSeconds + the drain + marginSeconds, where the drain is
+# config.BACKEND_GRACEFUL_TIMEOUT_SECONDS for the backend and frontendDrainSeconds for the frontend.
+# preStop is the native sleep action (the images have no shell), so the endpoint is removed from
+# the Services before SIGTERM arrives.
 # frontendDrainSeconds: Next.js stops accepting on SIGTERM, waits for open connections (Node closes
 # idle keep-alive connections as soon as server.close() runs) and exits; it has no drain timeout of
 # its own, so this bounds a slow request before SIGKILL. GA in Kubernetes 1.34, the chart's
