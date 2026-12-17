@@ -74,9 +74,6 @@ N5.3 infra/security/local/lib/ui.sh:success  # frozen _helpers.sh calls it (pass
 N5.3 infra/security/local/lib/ui.sh:warn  # frozen _helpers.sh calls it (skipped, confirm, the summary); AGENTS.md rule 6
 N5.3 infra/security/local/lib/ui.sh:error  # frozen _helpers.sh calls it (die, fail, the summary); AGENTS.md rule 6
 
-# A POSIX sh library: `::` is not a valid sh function name, so N5.3's prefix can't apply.
-N5.3 charts/*/files/pg-client-lib.sh:pg_client_lib_read_cred  # POSIX sh library run under the image's /bin/sh: dash rejects `::` function names (SC3033)
-
 # Old names a class B rename still reads for one minor release (NAMING.md; remove with the alias).
 N3.3 scripts/ci/deploy-env.sh:HELM_TIMEOUT  # class B alias: read for one minor release (CHANGELOG Deprecated)
 N3.3 scripts/ci/preview-cleanup.sh:HELM_TIMEOUT  # class B alias: read for one minor release (CHANGELOG Deprecated)

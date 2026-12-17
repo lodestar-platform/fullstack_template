@@ -41,7 +41,7 @@ UPPER_ANYWHERE = {"README.md"}
 # The tools own the names under these trees (Next.js, Astro).
 OWN_RULES = ("frontend/", "docs-site/")
 CHECKED = {"sh", "bats", "py", "yml", "yaml", "md", "json", "toml", "tpl", "txt"}
-CHECKED |= {"tf", "hcl", "tsv", "mjs"}  # N2.4, N6.6
+CHECKED |= {"tf", "hcl", "tsv", "mjs", "ts", "tsx", "mts", "cts"}  # N2.4, N6.6, N13.2
 # N2.4 and N13.2: TypeScript modules are kebab-case, components PascalCase. frontend/ and docs-site/
 # follow their frameworks otherwise (Next.js route folders, Astro pages), a known gap: only these
 # file types are checked there.
@@ -67,10 +67,16 @@ UPSTREAM = (
     "HELM_KUBE",
 )
 # N3.8: a duration names its unit. Only a name whose default is a number is checked: a *_WAIT that
-# defaults to 0 or 1 is a boolean, and a default such as 5m carries its unit.
+# defaults to 0 or 1 is a boolean, and a default such as 5m carries its unit. A default is a
+# `${NAME:-x}` read or a standalone definition (`NAME=x` alone on its line, not `NAME=x cmd`).
 DURATION = re.compile(r"(^|_)(TIMEOUT|INTERVAL|DELAY|WAIT|DEADLINE|PERIOD)$")
 NUMBER = re.compile(r"\d+(\.\d+)?")
 BOOLEAN_DEFAULTS = {"0", "1"}
+BOOLEAN_NAME = re.compile(r"(^|_)WAIT$")
+SHELL_DEFINITION = re.compile(
+    r"""^\s*(?:(?:export|local|readonly)\s+|declare\s+-x\s+)?([A-Z][A-Z0-9_]*)="""
+    r"""("[^"]*"|'[^']*'|[^\s"'#;&|()<>$`\\]*)\s*(?:#.*)?$"""
+)
 SWITCH = re.compile(r"(^|_)(ENABLE|DISABLE)(_|$)|_ON$")
 BAD_ENV_WORD = re.compile(r"(^|_)(ENV_NAME|STAGE|LAPTOP)(_|$)")
 SUITES = ("unit", "integration", "e2e", "contract", "live")
@@ -84,9 +90,12 @@ CORE_LIBRARIES = {"scripts/lib/common.sh"}
 MAKE_TARGET = re.compile(r"^([A-Za-z0-9_.%\- ]+?)\s*:(?!=)(?!:?\s*=)")
 MAKE_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?|:|::)?=\s*(.*)$")
 ENV_DEFAULT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):[-=?]([^}]*)\}")
+POSIX_SHEBANG = re.compile(r"#!\s*(/usr/bin/env\s+)?(/bin/)?sh\s*$")
+SHELLCHECK_SH = re.compile(r"#\s*shellcheck\s+shell=sh\b")
 LIB_FUNCTION = re.compile(r"_?([a-z][a-z0-9_]*)::[a-z][a-z0-9_]*")
 RULE_ID = re.compile(r"^N\d+(\.\d+)?$")
 WILDCARDS_ONLY = re.compile(r"^[*?/:\[\]]+$")
+WILDCARD = re.compile(r"[*?\[\]]")
 FUNCTION = re.compile(r"^\s*(?:function\s+)?([A-Za-z_][\w:.-]*)\s*\(\)\s*\{?")
 AREA_LINE = re.compile(r"^Area words:\s*(.+)$", re.MULTILINE)
 
@@ -287,16 +296,23 @@ def make_violations(rel: str, lines: list[str], areas: set[str]) -> list[Violati
     return out
 
 
-def env_violations(rel: str, reads: dict[str, set[str]]) -> list[Violation]:
-    """reads maps each variable name to the defaults the file gives it."""
+def env_violations(
+    rel: str, reads: dict[str, set[str]], defined: dict[str, set[str]] | None = None
+) -> list[Violation]:
+    """reads maps each variable name to the defaults the file gives it; defined holds the names it
+    only defines (standalone assignments), which N3.8 checks and no other rule."""
     out: list[Violation] = []
-    for name in sorted(reads):
+    defined = defined or {}
+    for name in sorted(reads | defined.keys()):
         subject = f"{rel}:{name}"
+        boolean = BOOLEAN_DEFAULTS if BOOLEAN_NAME.search(name) else set()
+        values = reads.get(name, set()) | defined.get(name, set())
+        if DURATION.search(name) and any(NUMBER.fullmatch(d) and d not in boolean for d in values):
+            out.append(("N3.8", subject, "a duration names its unit (_SECONDS)"))
+        if name not in reads:
+            continue
         if name.startswith(RESERVED) and not name.startswith(UPSTREAM):
             out.append(("N3.3", subject, "a prefix a tool reserves"))
-        numeric = any(NUMBER.fullmatch(d) and d not in BOOLEAN_DEFAULTS for d in reads[name])
-        if DURATION.search(name) and numeric:
-            out.append(("N3.8", subject, "a duration names its unit (_SECONDS)"))
         if SWITCH.search(name):
             out.append(
                 ("N3.6", subject, "a switch is <FEATURE>_ENABLED, never ENABLE_ or DISABLE_")
@@ -319,6 +335,15 @@ def shell_reads(lines: list[str]) -> dict[str, set[str]]:
     return reads
 
 
+def shell_definitions(lines: list[str]) -> dict[str, set[str]]:
+    """The standalone `NAME=value` lines: they count for N3.8 only."""
+    defs: dict[str, set[str]] = {}
+    for ln in lines:
+        if m := SHELL_DEFINITION.match(ln):
+            defs.setdefault(m.group(1), set()).add(m.group(2).strip("\"'"))
+    return defs
+
+
 def make_reads(lines: list[str]) -> dict[str, set[str]]:
     reads = shell_reads(lines)
     for ln in lines:
@@ -338,19 +363,31 @@ def library_stem(rel: str) -> str | None:
     return None
 
 
-def shell_violations(rel: str, lines: list[str]) -> list[Violation]:
+def is_posix_sh(lines: list[str]) -> bool:
+    """A file run by POSIX sh: an sh shebang, or a `shellcheck shell=sh` directive."""
+    shebang = bool(lines) and POSIX_SHEBANG.match(lines[0]) is not None
+    return shebang or any(SHELLCHECK_SH.match(ln) for ln in lines)
+
+
+def shell_violations(  # noqa: C901  one rule per branch
+    rel: str, lines: list[str]
+) -> list[Violation]:
     out: list[Violation] = []
     lib = library_stem(rel)
     # A test file may define a `<lib>::<fn>()` stub that overrides a library function:
     # a pattern, not a naming violation.
     in_tests = rel.endswith(".bats") or rel.startswith(("tests/", "infra/security/local/tests/"))
+    posix = lib is not None and is_posix_sh(lines)
     for line in lines:
         found = FUNCTION.match(line)
         if not found:
             continue
         fn = found.group(1)
         subject = f"{rel}:{fn}"
-        if "::" in fn:  # N5.3: <library>::<verb>, the library being the file stem
+        if posix:  # N5.3, POSIX sh: dash rejects `::`
+            if "::" in fn or not fn.startswith((f"{lib}_", f"_{lib}_")):
+                out.append(("N5.3", subject, f"a POSIX sh library function is {lib}_<verb>"))
+        elif "::" in fn:  # N5.3: <library>::<verb>, the library being the file stem
             m = LIB_FUNCTION.fullmatch(fn)
             if not m:
                 out.append(("N5.3", subject, "a library function is <library>::<verb>"))
@@ -396,9 +433,21 @@ def find_violations(root: Path, files: list[str] | None = None) -> list[Violatio
                 and "_" not in m.group(1)[:1]
             ]
         elif rel.endswith((".sh", ".bats")):
-            out += env_violations(rel, shell_reads(lines))
+            out += env_violations(rel, shell_reads(lines), shell_definitions(lines))
             out += shell_violations(rel, lines)
     return sorted({(r, escape(s), w) for r, s, w in out})
+
+
+def subject_defect(subject: str) -> str | None:
+    """Why an exceptions-file subject is a defect (a path needs a segment with no wildcard)."""
+    if WILDCARDS_ONLY.match(subject):
+        return "is only wildcards"
+    path, _, name = subject.partition(":")
+    if all(WILDCARD.search(seg) for seg in path.split("/")):
+        return "names no real place (a path segment with no wildcard)"
+    if ":" in subject and not name.strip("*?[]"):
+        return "names only wildcards after the colon"
+    return None
 
 
 def exception_entries(root: Path) -> tuple[list[Violation], list[str]]:
@@ -421,8 +470,8 @@ def exception_entries(root: Path) -> tuple[list[Violation], list[str]]:
             defects.append(f"{where}: a line is `RULE subject-glob  # reason`")
         elif not RULE_ID.match(fields[0]):
             defects.append(f"{where}: the rule {fields[0]} is not an exact id like N5.3")
-        elif WILDCARDS_ONLY.match(fields[1]):
-            defects.append(f"{where}: the subject {fields[1]} is only wildcards")
+        elif why := subject_defect(fields[1]):
+            defects.append(f"{where}: the subject {fields[1]} {why}")
         elif (fields[0], fields[1]) in seen:
             first = seen[fields[0], fields[1]]
             defects.append(f"{where}: duplicate of {EXCEPTIONS}:{first} ({fields[0]} {fields[1]})")
@@ -509,7 +558,7 @@ def fixture_tree(tmp_path: Path, exceptions: str | None = None) -> Path:
         "NAMING.md": FIXTURE_AREAS,
         "README.md": "x\n",
         "scripts/good-script.sh": "#!/bin/sh\nrun_it() { :; }\n",
-        "scripts/Bad_Script.sh": "#!/bin/sh\nrunIt() { :; }\nx=${HELM_TIMEOUT:-1}\n",
+        "scripts/Bad_Script.sh": "#!/bin/sh\nrunIt() { :; }\nx=${HELM_WAIT:-1}\n",
         "scripts/lib/common.sh": "die() { :; }\n",
         EXCEPTIONS: exceptions or "N2.4 scripts/Bad_Script.sh  # an upstream name\n",
     }
@@ -535,7 +584,7 @@ def test_the_fixture_violations_are_found_and_an_exception_removes_one(tmp_path:
     root = fixture_tree(tmp_path)
     found = check(root, fixture_files(root))
     assert "N5.2 scripts/Bad_Script.sh:runIt: a function is snake_case" in found
-    assert any(v.startswith("N3.3 scripts/Bad_Script.sh:HELM_TIMEOUT") for v in found)
+    assert any(v.startswith("N3.3 scripts/Bad_Script.sh:HELM_WAIT") for v in found)
     assert not any(v.startswith("N3.8") for v in found)  # a default of 1 is a boolean
     assert not any(v.startswith("N2.4 scripts/Bad_Script.sh") for v in found)  # the exception
     assert not any("good-script" in v or "common.sh:die" in v for v in found)
@@ -549,8 +598,10 @@ def test_a_stale_exception_is_reported(tmp_path: Path) -> None:
 
 
 def test_a_frozen_script_exception_that_matches_nothing_is_stale(tmp_path: Path) -> None:
-    root = fixture_tree(tmp_path, "N5.3 infra/security/_helpers.sh:*  # frozen: AGENTS.md rule 6\n")
-    stale = "exceptions N5.3 infra/security/_helpers.sh:*: matches nothing: remove it"
+    root = fixture_tree(
+        tmp_path, "N5.3 infra/security/_helpers.sh:die  # frozen: AGENTS.md rule 6\n"
+    )
+    stale = "exceptions N5.3 infra/security/_helpers.sh:die: matches nothing: remove it"
     assert stale in check(root, fixture_files(root))
 
 
@@ -632,6 +683,38 @@ def test_a_duration_is_flagged_only_when_its_default_is_a_number() -> None:
     assert env("x=${FOO_TIMEOUT:-}") == []
 
 
+def test_a_standalone_definition_counts_like_a_default_read() -> None:
+    def defined(*lines: str) -> list[str]:
+        ls = list(lines)
+        return [
+            f"{r} {s}" for r, s, _ in env_violations("a.sh", shell_reads(ls), shell_definitions(ls))
+        ]
+
+    assert defined("FOO_TIMEOUT=30") == ["N3.8 a.sh:FOO_TIMEOUT"]
+    assert defined("  export FOO_TIMEOUT=30  # seconds") == ["N3.8 a.sh:FOO_TIMEOUT"]
+    assert defined("local FOO_DELAY=2", "readonly BAR_WAIT=5") == [
+        "N3.8 a.sh:BAR_WAIT", "N3.8 a.sh:FOO_DELAY",
+    ]  # fmt: skip
+    assert defined("declare -x FOO_TIMEOUT=30") == ["N3.8 a.sh:FOO_TIMEOUT"]
+    # A value passed to one run, or several assignments on a line, is not a definition.
+    assert defined("FOO_TIMEOUT=33 run bash x.sh", "FOO_TIMEOUT=1 make x") == []
+    assert defined("FOO_TIMEOUT=30 BAR=1", "FOO_TIMEOUT=30; x") == []
+    assert defined("FOO_TIMEOUT=5m", "FOO_TIMEOUT_SECONDS=30") == []
+    assert defined("PY=3", "GIT_CEILING_DIRECTORIES=/x") == []  # only N3.8 reads definitions
+    mk = make_reads(["FOO_TIMEOUT ?= 30", "BAR_DELAY := 4", "BAZ_PERIOD = 9"])
+    assert [f"{r} {s}" for r, s, _ in env_violations("Makefile", mk)] == [
+        "N3.8 Makefile:BAR_DELAY", "N3.8 Makefile:BAZ_PERIOD", "N3.8 Makefile:FOO_TIMEOUT",
+    ]  # fmt: skip
+
+
+def test_only_a_wait_defaulting_to_zero_or_one_is_a_boolean() -> None:
+    assert env("x=${FOO_WAIT:-0}", "x=${BAR_WAIT:-1}") == []
+    assert env("x=${FOO_TIMEOUT:-1}") == ["N3.8 a.sh:FOO_TIMEOUT"]
+    assert env("x=${FOO_DELAY:-0}") == ["N3.8 a.sh:FOO_DELAY"]
+    assert env("x=${FOO_WAIT:-2}") == ["N3.8 a.sh:FOO_WAIT"]
+    assert env("x=${FOO_TIMEOUT:-5m}", "x=${FOO_DELAY:-}") == []
+
+
 def test_a_reserved_prefix_is_flagged_but_an_upstream_read_is_not() -> None:
     assert env("${HELM_RELEASE:-x}") == ["N3.3 a.sh:HELM_RELEASE"]
     assert env("${GITHUB_SHA:-}", "${KUBECONFIG:-}") == []
@@ -653,6 +736,20 @@ def test_the_library_prefix_is_the_file_stem() -> None:
     assert shell("infra/security/local/tests/stub.bats", "foo::bar() {") == []
 
 
+def test_a_posix_sh_library_uses_underscores_not_double_colons() -> None:
+    lib = "charts/x/files/pg-client-lib.sh"
+    for head in ("#!/bin/sh", "#!/usr/bin/env sh"):
+        assert shell(lib, head, "pg_client_lib_read_cred() {", "_pg_client_lib_x() {") == []
+        assert shell(lib, head, "pg_client_lib::connect() {") == [
+            f"N5.3 {lib}:pg_client_lib::connect"
+        ]
+        assert shell(lib, head, "read_cred() {") == [f"N5.3 {lib}:read_cred"]
+    directive = ["#!/bin/bash", "# shellcheck shell=sh", "pg_client_lib::x() {"]
+    assert shell(lib, *directive) == [f"N5.3 {lib}:pg_client_lib::x"]
+    assert shell(lib, "#!/bin/bash", "pg_client_lib::connect() {") == []  # a bash library
+    assert shell(lib, "#!/bin/bash", "read_cred() {") == [f"N5.3 {lib}:read_cred"]
+
+
 # ----- the setup defects: they fail in report-only mode -----
 
 
@@ -667,15 +764,24 @@ def test_the_library_prefix_is_the_file_stem() -> None:
         ("N2.4 *  # r\n", f"{EXCEPTIONS}:1: the subject * is only wildcards"),
         ("N2.4 **  # r\n", f"{EXCEPTIONS}:1: the subject ** is only wildcards"),
         ("N2.4 */*  # r\n", f"{EXCEPTIONS}:1: the subject */* is only wildcards"),
+        ("N2.4 **/*.sh:FOO  # r\n", f"{EXCEPTIONS}:1: the subject **/*.sh:FOO names no real place"),
+        ("N2.4 *.sh  # r\n", f"{EXCEPTIONS}:1: the subject *.sh names no real place"),
+        ("N2.4 */*/x*  # r\n", f"{EXCEPTIONS}:1: the subject */*/x* names no real place"),
+        ("N3.3 a.sh:*  # r\n", f"{EXCEPTIONS}:1: the subject a.sh:* names only wildcards"),
     ],
 )
 def test_an_exceptions_file_defect_fails_even_in_report_only_mode(
     tmp_path: Path, text: str, defect: str
 ) -> None:
     root = fixture_tree(tmp_path, text)
-    assert BLOCKING is False
     with pytest.raises(pytest.fail.Exception, match=re.escape(defect)):
         run_names(root)
+
+
+def test_a_subject_that_names_a_real_place_is_valid() -> None:
+    for subject in ("charts/*/files/pg-client-lib.sh:x", "Makefile:all", "run_backend.sh", "a/*/b"):
+        assert not WILDCARDS_ONLY.match(subject)
+        assert not subject_defect(subject)
 
 
 def test_a_duplicate_exception_fails_naming_both_lines(tmp_path: Path) -> None:
@@ -790,4 +896,8 @@ def test_hcl_tsv_and_mjs_names_are_checked_and_typescript_follows_its_rule() -> 
         "frontend/lib/useHealth.ts", "frontend/components/ConfirmModal.ts",
     ]  # fmt: skip
     assert names("frontend/components/ConfirmModal.tsx", "frontend/lib/query.test.tsx") == []
+    assert names("scripts/Bad_one.ts", "tools/Bad.tsx", "tools/Bad.mts", "tools/Bad.cts") == [
+        "scripts/Bad_one.ts", "tools/Bad.tsx", "tools/Bad.mts", "tools/Bad.cts",
+    ]  # fmt: skip
+    assert names("scripts/good-one.ts", "tools/good.cts") == []
     assert names("frontend/app/(ui)/page.tsx", "frontend/README.md") == []
