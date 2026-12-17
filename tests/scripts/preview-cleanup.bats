@@ -166,3 +166,20 @@ rel() { printf '{"name":"%s","updated":"%s"}' "$1" "$2"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"aXb-pr-1: not a preview release, left alone"* ]]
 }
+
+@test "bug: a jq failure on the release list is swallowed: the sweep removes nothing and exits 0 (fixed in T2a4)" {
+  STUB_LIST='not json' OPEN_PRS="" run bash "$SCRIPT" --sweep
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"::error::"* ]]
+  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 0 ]
+}
+
+@test "bug: a remove that fails aborts the sweep, so the later closed previews stay (fixed in T2a4)" {
+  STUB_LIST="[$(rel svc-pr-1 "$fresh"),$(rel svc-pr-2 "$fresh")]" STUB_UNINSTALL_RC=1 \
+    OPEN_PRS="" run bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 1 ]
+  grep -q '^helm uninstall svc-pr-1 ' "$LOG"
+  run grep -q 'svc-pr-2' "$LOG"
+  [ "$status" -ne 0 ]
+}

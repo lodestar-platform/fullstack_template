@@ -18,6 +18,9 @@ echo "helm $*" >> "$LOG"
 case "$1" in
   history)
     [[ "$*" == *--max* ]] && exit 0
+    # STUB_HISTORY_ERR: helm history fails with that message (a transient error); STUB_HISTORY_WARN: it warns on stderr.
+    [[ -z "${STUB_HISTORY_ERR-}" ]] || { echo "Error: $STUB_HISTORY_ERR" >&2; exit 1; }
+    [[ -z "${STUB_HISTORY_WARN-}" ]] || echo "WARNING: $STUB_HISTORY_WARN" >&2
     [[ -n "${STUB_HISTORY-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
     echo "$STUB_HISTORY" ;;
   upgrade) exit "${STUB_UPGRADE_RC:-0}" ;;
@@ -797,4 +800,53 @@ api_hosts() { jq -c .edge.hosts "$WORK_DIR/edge-hosts.json"; }
     STUB_TRUST_CF="$v" EDGE_MODE=gateway run bash "$SCRIPT"
     [ "$status" -eq 0 ] || { echo "spelling '$v' refused"; false; }
   done
+}
+
+@test "a warning on helm history's stderr does not hide its JSON: the deployed revision is still recorded" {
+  STUB_HISTORY_WARN="Kubernetes configuration file is group-readable" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"last deployed revision before this deploy: 2"* ]]
+}
+
+@test "bug: a transient helm history failure reads as a first install, and the deploy goes on (fixed in T2d)" {
+  STUB_HISTORY_ERR="Kubernetes cluster unreachable: connection refused" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"last deployed revision before this deploy: none (first install)"* ]]
+  [[ "$output" != *"::error::"* ]]
+  grep -q "helm upgrade --install svc charts/x" "$LOG"
+}
+
+@test "bug: an interrupt during the public smoke leaves the Access token header file behind (fixed in T2l)" {
+  [ "$(id -u)" -ne 0 ] || skip "root: unaffected by the permission setup"
+  sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "smoke $*" >> "$LOG"
+[[ "$*" != *--header-file* ]] || kill -TERM "$PPID"
+exit 0
+STUB
+  DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
+  [ "$status" -eq 143 ]
+  run bash -c 'cat "$1"/access-headers.*' _ "$WORK_DIR"
+  [[ "$output" == *"CF-Access-Client-Secret: s3cr3t-value"* ]]
+}
+
+@test "bug: checks() runs inside 'if !', so errexit is off: a failed header-file creation does not stop the public smoke (fixed in T2l)" {
+  [ "$(id -u)" -ne 0 ] || skip "root: unaffected by the permission setup"
+  sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  # the first smoke run (through the port-forward) makes the work directory read-only, so mktemp fails
+  cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "smoke $*" >> "$LOG"
+[[ "$*" == *--header-file* ]] || chmod 555 "$WORK_DIR"
+exit 0
+STUB
+  DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
+  chmod 755 "$WORK_DIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"access-headers."*"Permission denied"* || "$output" == *"mktemp: "* ]]
+  grep -q "^smoke --base-url https://svc-pr-7.preview.example.org --header-file  --path" "$LOG"
+  [[ "$output" == *"Deployed, verified and smoke tested"* ]]
 }

@@ -115,3 +115,15 @@ commit_all() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"none"* ]]
 }
+
+@test "bug: outside a git tree git grep fails, the error is swallowed and the check says 'none' (fixed in T2a1)" {
+  P="$BATS_TEST_TMPDIR/plain"
+  mkdir -p "$P/infra/adapt" "$P/src/acme"
+  cp "$(dirname "$BATS_TEST_DIRNAME")/../infra/adapt/excludes.txt" "$P/infra/adapt/excludes.txt"
+  echo "deploy $DASH now" > "$P/docs.md"
+  cd "$P"
+  GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fatal: not a git repository"* ]]
+  [ "${lines[-1]}" = "placeholder-leftovers: none" ]
+}
