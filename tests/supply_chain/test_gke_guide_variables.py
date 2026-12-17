@@ -44,7 +44,9 @@ def _own_load(lines: list[str]) -> bool:
 
 
 def _blocks(doc: Path) -> list[tuple[int, str, list[str]]]:
-    out, heading, cur, start = [], "", None, 0
+    out: list[tuple[int, str, list[str]]] = []
+    heading, start = "", 0
+    cur: list[str] | None = None
     for n, line in enumerate(doc.read_text("utf-8").splitlines(), 1):
         if line.lstrip().startswith("```"):
             if cur is None:
