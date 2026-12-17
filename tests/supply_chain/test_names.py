@@ -1,10 +1,11 @@
-"""The names check: tracked names against NAMING.md. Report-only until BLOCKING is True.
+"""The names check: tracked names against NAMING.md. It fails the build while BLOCKING is True.
 
 Every rule cites its NAMING.md section (N<section>.<n>). A violation is `RULE subject: why`, where
 the subject is a path or `path:name`. tools/naming-exceptions.txt holds `RULE glob  # reason`
-lines: the rule is an exact id, the subject a glob. While BLOCKING is False the test collects every
-violation (and every stale exception), prints them as one warning, and passes. A defect in the
-repository's own setup (the exceptions file, the area words) fails the test in either mode.
+lines: the rule is an exact id, the subject a glob. The test collects every violation (and every
+stale exception) and fails with them; with BLOCKING False it prints them as one warning and
+passes. A defect in the repository's own setup (the exceptions file, the area words) fails the
+test in either mode.
 
 Adoption-safe: it reads names and shell function definitions, never the placeholder, and it skips a
 tracked path that adoption moved away.
@@ -27,7 +28,7 @@ pytestmark = pytest.mark.tree_wide
 ROOT = Path(__file__).resolve().parent.parent.parent
 FIELDS = 2  # RULE and subject-glob
 EXCEPTIONS = "tools/naming-exceptions.txt"
-BLOCKING = False  # the last step of the naming work sets it True
+BLOCKING = True  # False reports as a warning only (the tests pin that mode with blocking())
 
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SNAKE = re.compile(r"^_?[a-z][a-z0-9_]*$")
@@ -605,7 +606,12 @@ def test_a_frozen_script_exception_that_matches_nothing_is_stale(tmp_path: Path)
     assert stale in check(root, fixture_files(root))
 
 
-def test_report_only_warns_and_passes(tmp_path: Path) -> None:
+def test_the_names_check_blocks() -> None:
+    assert BLOCKING is True
+
+
+def test_report_only_warns_and_passes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    blocking(monkeypatch, False)  # noqa: FBT003
     root = fixture_tree(tmp_path)
     with pytest.warns(UserWarning, match="names: .* violations"):
         enforce(check(root, fixture_files(root)))
@@ -771,8 +777,9 @@ def test_a_posix_sh_library_uses_underscores_not_double_colons() -> None:
     ],
 )
 def test_an_exceptions_file_defect_fails_even_in_report_only_mode(
-    tmp_path: Path, text: str, defect: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, defect: str
 ) -> None:
+    blocking(monkeypatch, False)  # noqa: FBT003
     root = fixture_tree(tmp_path, text)
     with pytest.raises(pytest.fail.Exception, match=re.escape(defect)):
         run_names(root)
@@ -825,7 +832,10 @@ def test_a_naming_md_without_area_words_fails(tmp_path: Path) -> None:
 # ----- listing the tree, reading files -----
 
 
-def test_without_a_git_tree_report_only_warns_and_passes(tmp_path: Path) -> None:
+def test_without_a_git_tree_report_only_warns_and_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blocking(monkeypatch, False)  # noqa: FBT003
     root = fixture_tree(tmp_path)
     with pytest.warns(UserWarning, match="names check skipped: "):
         run_names(root)
@@ -839,6 +849,7 @@ def test_without_a_git_tree_blocking_fails(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_a_missing_git_is_skipped_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    blocking(monkeypatch, False)  # noqa: FBT003
     root = fixture_tree(tmp_path)
     monkeypatch.setenv("PATH", str(tmp_path / "no-bin"))
     with pytest.warns(UserWarning, match=r"names check skipped: git cannot run"):

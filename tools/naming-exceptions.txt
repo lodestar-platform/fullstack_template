@@ -1,6 +1,6 @@
 # Names tests/supply_chain/test_names.py accepts, one per line: <RULE> <subject-glob>  # <reason>
 # The subject is what the check prints: a path, or path:name. A line that matches nothing is reported as stale.
-# A rule is an exact id (N5.3); a subject is a glob, never only wildcards. A missing file, a malformed line, a line
+# A rule is an exact id (N5.3); a subject is a glob that names a real place (a path segment with no wildcard) and never a bare wildcard name. A missing file, a malformed line, a line
 # without a reason, a duplicate (the same rule and subject), a wildcard rule or an all-wildcard subject is a defect:
 # it fails the test even in report-only mode.
 # Three kinds belong here: upstream names (a tool or platform defines the form); frozen files (CONVENTIONS.md, AGENTS.md

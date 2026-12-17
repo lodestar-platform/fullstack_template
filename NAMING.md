@@ -207,13 +207,13 @@ Listed in `tools/naming-exceptions.txt`, so nobody "fixes" them:
 ## How it is enforced
 
 `tests/supply_chain/test_names.py` (marker `tree_wide`) checks the tracked tree: file and folder names, make
-targets, environment names read by scripts, shell function names, bats and pytest file patterns. It is
-report-only while `BLOCKING = False` in that file: it lists every violation as a warning and passes. An
+targets, environment names read by scripts, shell function names, bats and pytest file patterns. It
+fails the build: every violation is listed in the failure (`BLOCKING = True` in that file; `False` would only warn). An
 exception needs a line in `tools/naming-exceptions.txt` with its reason; a line that matches nothing is
 reported as stale. A subject is `path` or `path:name`, a glob: it must name a real place (at least one path segment
 with no `* ? [ ]`, so `charts/*/files/x.sh:f` and `Makefile:all` are valid and `*.sh` and `**/*.sh:f` are not), and a name
-after the `:` may not be only wildcards. Such a line is a defect that fails the test even in report-only mode.
+after the `:` may not be only wildcards. Such a line is a defect that fails the test even if the check were report-only.
 
 **In an adopted copy.** `NAMING.md` and `tools/naming-exceptions.txt` are inputs of the names check: deleting or
-breaking either fails the test suite. A copy placed inside another git repository's tree is skipped with a warning
-while the check only reports, and fails once it blocks.
+breaking either fails the test suite. A copy placed inside another git repository's tree fails the test: the
+check cannot list the tree there.
