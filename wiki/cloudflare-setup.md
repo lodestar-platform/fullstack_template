@@ -216,7 +216,7 @@ gke_load() {
     return 1
   fi
   source "${GKE_SETUP_FILE}" || return 1
-  : "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+  export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
   if [ -z "${GCP_PROJECT_ID}" ] || [ -z "${KUBECONFIG}" ]; then
     printf 'The file GKE_SETUP_FILE names has no GCP_PROJECT_ID or KUBECONFIG.\n'
     return 1

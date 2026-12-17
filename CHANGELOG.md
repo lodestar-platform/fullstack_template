@@ -18,7 +18,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
   - Where both names are set, the new one wins. For a script, an empty new name counts as unset; for `make`, set the new name to a value or leave it out.
   - `make` now reads `DEPLOY_ENV`: a `DEPLOY_ENV` exported in your shell or a CI job sets make's default environment, and it beats a command-line `HELM_ENV`.
 
-- **The GKE guide's variables use `GCP_PROJECT_ID` and `GKE_SETUP_FILE`** (`NAMING.md`, class B). The variables file and the terminal session set `GCP_PROJECT_ID` (was `PROJECT_ID`) and `GKE_SETUP_FILE` (was `GKE_SETUP_ENV`). A file or shell that still has the old names keeps working through the guide's compatibility line (`: "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"` after each `source`, and `${GKE_SETUP_ENV}` as the fallback of `GKE_SETUP_FILE`); the old names go at the next minor release.
+- **The GKE guide's variables use `GCP_PROJECT_ID` and `GKE_SETUP_FILE`** (`NAMING.md`, class B). The variables file and the terminal session set `GCP_PROJECT_ID` (was `PROJECT_ID`) and `GKE_SETUP_FILE` (was `GKE_SETUP_ENV`). A file or shell that still has the old names keeps working through the guide's compatibility line (`export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"` after each `source`, and `${GKE_SETUP_ENV}` as the fallback of `GKE_SETUP_FILE`); the old names go at the next minor release.
 
 ### Changed
 

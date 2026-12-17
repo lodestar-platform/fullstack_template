@@ -978,7 +978,7 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
 
    ```bash
    source "${GKE_SETUP_FILE}"   # GCP_PROJECT_ID, PROJECT_NUMBER, SERVICE_NAME
-   : "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+   export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
    env=dev
    pool="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$GCP_PROJECT_ID.svc.id.goog"
    revoke() {   # revoke <namespace> <secret-name prefix>: the binding of 14.2, condition and all
@@ -999,6 +999,8 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    **Check:** no binding of the environment is left, and no secret:
 
    ```bash
+   source "${GKE_SETUP_FILE}"
+   export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
    env=dev   # the environment of step 5
    gcloud projects get-iam-policy "$GCP_PROJECT_ID" --flatten=bindings \
      --filter="bindings.role=roles/secretmanager.secretAccessor AND bindings.condition.title~^eso-$SERVICE_NAME-$env" \

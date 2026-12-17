@@ -166,7 +166,7 @@ grep -n 'your-' "${GKE_SETUP_FILE}"
 
 ```bash
 source "${GKE_SETUP_FILE}"
-: "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 gcloud auth login
 ```
 
@@ -184,7 +184,7 @@ Put the ID of an open account in `BILLING_ACCOUNT_ID`, load the file again, then
 
 ```bash
 source "${GKE_SETUP_FILE}"
-: "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 gcloud projects create "${GCP_PROJECT_ID}" --name="apps"
 gcloud billing projects link "${GCP_PROJECT_ID}" --billing-account="${BILLING_ACCOUNT_ID}"
 ```
@@ -192,6 +192,8 @@ gcloud billing projects link "${GCP_PROJECT_ID}" --billing-account="${BILLING_AC
 If the create command says the ID is taken, choose another in the file and run it again. Linking needs the **Billing Account User** role on the billing account.
 
 ### 3.3 Make it the current project and save its number
+
+In a new terminal, run the [load block](#31-sign-in) first.
 
 ```bash
 gcloud config set project "${GCP_PROJECT_ID}"
@@ -205,7 +207,7 @@ The line is saved with `export`, so child processes see it after every `source`.
 
 ```bash
 source "${GKE_SETUP_FILE}"
-: "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 gcloud config get-value project
 printf '%s\n' "${PROJECT_NUMBER}"
 gcloud auth list --filter=status:ACTIVE --format='value(account)'
@@ -214,6 +216,8 @@ gcloud auth list --filter=status:ACTIVE --format='value(account)'
 The three commands print your project ID, a number of 10 to 12 digits, and your Google account.
 
 ## 4. Guard rails: billing and a budget
+
+In a new terminal, run the [load block](#31-sign-in) first.
 
 > **Do now.**
 
@@ -303,6 +307,8 @@ The first prints `True  pods;services` (the separator can vary); the second prin
 
 ## 7. A minimal identity for the nodes
 
+In a new terminal, run the [load block](#31-sign-in) first.
+
 > **Managed as code.** You can do this by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild.
 
 By default, GKE nodes use the Compute Engine default service account, which usually holds **Editor** on the whole project. Replace it with one that can only write logs and metrics and pull images.
@@ -350,6 +356,8 @@ gcloud projects get-iam-policy "${GCP_PROJECT_ID}" --flatten='bindings[].members
 It prints the node role, or the four classic roles. Nothing else: no editor, no owner.
 
 ## 8. Create the cluster
+
+In a new terminal, run the [load block](#31-sign-in) first.
 
 > **Managed as code.** You can do this by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild. The cluster is the costliest thing to import; for dev, a rebuild is simpler.
 
@@ -447,7 +455,7 @@ Expected:
 
 ```bash
 source "${GKE_SETUP_FILE}"
-: "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 gcloud container clusters get-credentials "${CLUSTER}" --location="${ZONE}" --dns-endpoint
 ```
 
@@ -551,6 +559,8 @@ Google's references: [Gateway resources using Policies](https://cloud.google.com
 
 ## 10. The image registry
 
+In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-the-basics) first.
+
 > **Managed as code.** You can do this by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild. **Optional, and not wired up yet:** the template pushes to GHCR. No workflow reads `vars.IMAGE_REGISTRY`, and the provider condition of 12.2 admits no image-pushing workflow, so nothing can push to Artifact Registry today. Skip this section unless you plan ahead.
 
 The template's default registry is GHCR (`ghcr.io`), which needs no setup here. Create Artifact Registry only if you choose it instead. It then sits in the same project and region as the cluster.
@@ -641,6 +651,8 @@ Sources: [Managing environments for deployment](https://docs.github.com/en/actio
 **Check:** opening **Settings → Actions → General** shows the SHA-pinning requirement ticked and read-only workflow permissions.
 
 ## 12. Keyless access for GitHub Actions
+
+In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-the-basics) first.
 
 > **Do now** for 12.1. **Managed as code** for 12.2 and 12.3 (the pool, the provider and the deployers): you can do it by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild. A single `gh-deployer` made by hand must be replaced, not imported, and a deleted pool's name stays reserved for 30 days.
 
@@ -861,7 +873,7 @@ gcloud projects add-iam-policy-binding "${GCP_PROJECT_ID}" --condition=None \
   --member="serviceAccount:${sa}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" --role="${DEPLOYER_CLUSTER_ROLE}"
 ```
 
-The member uses `SUB_PREFIX` of 12.3 (set `GKE_SETUP_FILE` and load the file first). The same wait for IAM applies.
+The member uses `SUB_PREFIX` of 12.3 (in a new terminal, run the [load block of section 9](#9-connect-from-your-laptop-and-prove-the-basics) first). The same wait for IAM applies.
 
 **Check:** as in 12.3, `kubectl auth can-i create deployments --namespace default --as="gh-deployer-preview@$GCP_PROJECT_ID.iam.gserviceaccount.com"` prints `no`.
 
@@ -1099,6 +1111,9 @@ Create the environments `drift-dev`, `drift-qa` and `drift-production` (**Settin
 With the GitHub CLI:
 
 ```bash
+source "${GKE_SETUP_FILE}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
+
 for env in dev qa production; do
   gh api -X PUT "repos/${GH_REPO}/environments/drift-${env}" \
     -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true' >/dev/null
@@ -1121,6 +1136,8 @@ gh variable set DRIFT_ENABLED -R "${GH_REPO}" --body true
 If production has a project of its own (2.4), the repository's cluster variables name the non-production cluster, so `drift-production` would log in to the wrong one. Also set its own three, with the production project's values:
 
 ```bash
+source "${GKE_SETUP_FILE}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 for pair in "GCP_PROJECT_ID=${GCP_PROJECT_ID}" "GKE_CLUSTER=${CLUSTER}" "GKE_LOCATION=${ZONE}"; do
   gh variable set "${pair%%=*}" --env drift-production -R "${GH_REPO}" --body "${pair#*=}"
 done
@@ -1135,6 +1152,8 @@ The last command turns the check on. It is a repository variable: until it is se
 If a `Drift (<env>)` job's login is refused on the provider's attribute condition, remove `deployment: false` from the drift job's `environment:` in `drift.yml` (the jobs declare it so a drift run records no deployment). The run then records its deployments under `drift-<env>`, which no deployment lookup reads (the re-scan and the drift check ask for `dev`, `qa` and `production` by name), and the workflow's tests allow the change.
 
 ## 13. The end-to-end check from GitHub
+
+In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-the-basics) first.
 
 > **After the first push:** `scripts/github-settings.sh --vars-file <file>` can set the variables of 13.1 (it never sets a secret), or set them by hand; then the `check` run of 13.3. **Do by hand:** the pull secret of 13.4.
 
@@ -1156,7 +1175,7 @@ None of them gives access by itself, so they can be variables. On a public repos
 
 ```bash
 source "${GKE_SETUP_FILE}"
-: "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 printf '%s\n' "GCP_PROJECT_ID=${GCP_PROJECT_ID}" "GKE_CLUSTER=${CLUSTER}" "GKE_LOCATION=${ZONE}" \
  "GCP_WIF_PROVIDER=projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github/providers/github-oidc"
 for env in dev qa production; do printf 'GCP_DEPLOYER_SA (%s)=gh-deployer-%s@%s.iam.gserviceaccount.com\n' "${env}" "${env}" "${GCP_PROJECT_ID}"; done
@@ -1274,6 +1293,8 @@ In `dev` and `qa`, the in-cluster PostgreSQL's data volume is on `standard-rwo` 
 
 ## 14. The app's secrets: External Secrets with Secret Manager
 
+In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-the-basics) first.
+
 > **Do now** for 14.1 to 14.5, after the bootstrap of 13.2. **Managed as code** for the IAM bindings of 14.2: you can do them by hand, or leave them to your infrastructure-as-code repository. **After the first push:** the check of 14.6.
 
 In dev, qa and production the app's Secret (`DB_USER`, `DB_PASSWORD`, `STATS_PASS`) comes from the [External Secrets Operator](https://external-secrets.io/), which reads it from Google Secret Manager and writes it into the namespace. In dev and qa, a second `ExternalSecret` writes the same `DB_PASSWORD` into the database namespace for the in-cluster PostgreSQL, so the app and the database share one value. The chart renders the `ExternalSecret`s; this section sets up what they read from. The chart's values are described in [Security, External Secrets Operator](./security.md#external-secrets-operator).
@@ -1324,7 +1345,7 @@ Turn on the Secret Manager API, then grant each namespace's `external-secrets` s
 
 ```bash
 source "${GKE_SETUP_FILE}"
-: "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 export SERVICE_NAME="your-service-name"
 printf 'export SERVICE_NAME="%s"\n' "${SERVICE_NAME}" >> "${GKE_SETUP_FILE}"
 gcloud services enable secretmanager.googleapis.com
@@ -1496,6 +1517,8 @@ It lists `<service>-secret` in each app namespace and `<service>-db-password` in
 If one shows `SecretSyncedError`, `kubectl -n <namespace> describe externalsecret <name>` names what it could not read: a secret that does not exist yet (14.4), or a namespace without its binding (14.2).
 
 ## 15. Costs, pausing and teardown
+
+In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-the-basics) first.
 
 > **Do now.**
 

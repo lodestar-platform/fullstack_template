@@ -10,6 +10,14 @@ instance, `<app>` a short name for the Backup for GKE plans, `<target-cluster>` 
 from [GKE cluster setup, Set your variables once](./gke-cluster-setup.md#3-set-your-variables-once). Cloud CLIs
 change: check each command's `--help` before you rely on it.
 
+The `gcloud` commands below need those variables in your terminal. Run this once per terminal (set `GKE_SETUP_FILE` to the file of the project you restore, for example the production file):
+
+```bash
+export GKE_SETUP_FILE="${GKE_SETUP_FILE:-${GKE_SETUP_ENV:-${HOME}/gke-setup.env}}"
+source "${GKE_SETUP_FILE}"
+export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
+```
+
 ## Contents
 
 1. [Targets](#targets)
