@@ -59,7 +59,7 @@ spec:
           image: {{ include "chart.image" (dict "image" .Values.images.backend) }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           # The Python launcher serves the ASGI app with Uvicorn, in this one process. It reads
-          # BACKEND_{BIND,PORT} and BACKEND_{GRACEFUL,KEEPALIVE}_TIMEOUT from the ConfigMap.
+          # BACKEND_{BIND,PORT}, BACKEND_GRACEFUL_TIMEOUT_SECONDS and BACKEND_KEEPALIVE_TIMEOUT from the ConfigMap.
           command:
             - /usr/bin/tini
             - -s

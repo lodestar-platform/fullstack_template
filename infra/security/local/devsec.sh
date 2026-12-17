@@ -96,7 +96,7 @@ _remote_path() {
 }
 
 # derive_ci_env — set (and export) the GitHub Actions variables (GITHUB_SHA,
-# GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_SERVER_URL) plus GIT_SHORT_SHA from
+# GITHUB_REF_NAME, GITHUB_REPOSITORY, GITHUB_SERVER_URL) plus SECURITY_GIT_SHORT_SHA from
 # the local git repo. Pure: no network, no state beyond the variables it sets, so
 # it is safe to call from a test. Every git lookup is guarded, so a repo with no
 # remote (or no git at all) still yields sane sentinel values instead of dying.
@@ -109,7 +109,7 @@ derive_ci_env() {
   remote="$(git config --get remote.origin.url 2>/dev/null || true)"
 
   GITHUB_SHA="${sha:-unknown}"
-  GIT_SHORT_SHA="${GITHUB_SHA:0:7}"
+  SECURITY_GIT_SHORT_SHA="${GITHUB_SHA:0:7}"
   GITHUB_REF_NAME="${ref:-unknown}"
 
   host="$(_remote_host "$remote")"
@@ -118,7 +118,7 @@ derive_ci_env() {
   GITHUB_REPOSITORY="${path:-unknown}"
   GITHUB_SERVER_URL="https://${host:-localhost}"
 
-  export GITHUB_SHA GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL
+  export GITHUB_SHA SECURITY_GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL
 }
 
 # ---------- local-debug aid (hidden) -----------------------------------------
@@ -128,7 +128,7 @@ derive_ci_env() {
 _selftest_env() {
   derive_ci_env
   local v
-  for v in GITHUB_SHA GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL; do
+  for v in GITHUB_SHA SECURITY_GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL; do
     printf '%s=%s\n' "$v" "${!v}"
   done
 }
@@ -199,10 +199,12 @@ resolve_project_slug() {
 
 # local_image_tag — print the deterministic local image tag for the current
 # commit: "local-<short sha>" (e.g. "local-abc123d"), so repeated local builds of
-# one commit collide rather than accumulate. With GIT_SHORT_SHA unset or
+# one commit collide rather than accumulate. With SECURITY_GIT_SHORT_SHA unset or
 # empty it falls back to "local-dev".
 local_image_tag() {
-  printf 'local-%s' "${GIT_SHORT_SHA:-dev}"
+  # GIT_SHORT_SHA is the old name of SECURITY_GIT_SHORT_SHA; it is read for one minor release.
+  [[ -n "${SECURITY_GIT_SHORT_SHA:-}" || -z "${GIT_SHORT_SHA:-}" ]] || { echo "⚠ GIT_SHORT_SHA is deprecated and goes at the next minor release: use SECURITY_GIT_SHORT_SHA" >&2; SECURITY_GIT_SHORT_SHA="$GIT_SHORT_SHA"; }
+  printf 'local-%s' "${SECURITY_GIT_SHORT_SHA:-dev}"
 }
 
 # _bootstrap — derive the GitHub env from git, layer the local build coordinates on
@@ -221,7 +223,7 @@ _bootstrap() {
   export LOCAL_IMAGE_REPO LOCAL_REGISTRY LOCAL_PROJECT LOCAL_TAG
 
   ui::info "repository:      ${GITHUB_REPOSITORY}"
-  ui::info "commit:          ${GIT_SHORT_SHA} (ref: ${GITHUB_REF_NAME})"
+  ui::info "commit:          ${SECURITY_GIT_SHORT_SHA} (ref: ${GITHUB_REF_NAME})"
   ui::info "registry:        ${LOCAL_REGISTRY}"
   ui::info "project:         ${LOCAL_PROJECT}"
   ui::info "tag:             ${LOCAL_TAG}"
@@ -1291,7 +1293,7 @@ Subcommands:
   help           Show this help
 
 Environment (derived from git when unset):
-  GITHUB_SHA GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL
+  GITHUB_SHA SECURITY_GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL
 
 Local build coordinates (.env.local may override REGISTRY / GITHUB_REPOSITORY):
   LOCAL_REGISTRY LOCAL_PROJECT LOCAL_TAG LOCAL_IMAGE_REPO

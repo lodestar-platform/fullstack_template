@@ -201,7 +201,7 @@ logs in as the environment's Google service account, and Kubernetes RBAC sees it
 ```yaml
 deployer:
   kind: User
-  name: gh-deployer-dev@<PROJECT_ID>.iam.gserviceaccount.com
+  name: gh-deployer-dev@<GCP_PROJECT_ID>.iam.gserviceaccount.com
 ```
 
 **What the deployer may do:** create, change and delete exactly the kinds the chart renders in that
@@ -485,7 +485,7 @@ SIGKILL when `terminationGracePeriodSeconds` ends. The images have no shell, so 
 `sleep` action (`shutdown.preStopSeconds`), which gives the endpoint time to leave the Services before
 SIGTERM. The grace period is derived, never set: the sleep, plus the drain, plus
 `shutdown.marginSeconds`. The backend's drain is Uvicorn's graceful timeout
-(`config.BACKEND_GRACEFUL_TIMEOUT`, read by the launcher). Next.js has no drain timeout: on SIGTERM it
+(`config.BACKEND_GRACEFUL_TIMEOUT_SECONDS`, read by the launcher; the old key `config.BACKEND_GRACEFUL_TIMEOUT` works until the next minor release). Next.js has no drain timeout: on SIGTERM it
 stops accepting, waits for open connections (Node closes idle keep-alive ones as soon as `server.close()` runs) and exits, so
 `shutdown.frontendDrainSeconds` bounds a slow request. A test asserts that each grace period exceeds the
 sleep plus the drain.

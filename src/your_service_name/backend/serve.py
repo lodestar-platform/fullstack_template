@@ -13,7 +13,8 @@ Configuration (environment; defaults are the safe baseline):
 - ``BACKEND_RELOAD``: ``true`` restarts the app when its code changes (a developer option; refused
   when ``ENV`` is production). Uvicorn then runs the app in a child process, so the child starts
   the metrics server (``reloading_app`` is the app factory) and this process does not.
-- ``BACKEND_GRACEFUL_TIMEOUT``: seconds to drain in-flight requests after SIGTERM (``30``).
+- ``BACKEND_GRACEFUL_TIMEOUT_SECONDS``: seconds to drain in-flight requests after SIGTERM (``30``).
+  The old name ``BACKEND_GRACEFUL_TIMEOUT`` works until the next minor release (one warning).
 - ``BACKEND_KEEPALIVE_TIMEOUT``: seconds an idle connection stays open (``620``). Keep it above
   every proxy's idle timeout toward the server, or the proxy can reuse a connection Uvicorn just
   closed and return a 502: Envoy 60 s (``waf.upstreamIdleTimeoutSeconds``), ingress-nginx 60 s,
@@ -54,6 +55,22 @@ def _positive_int(environ: Mapping[str, str], name: str, default: int) -> int:
         msg = f"{name} must be a positive integer (got '{raw}')"
         raise ValueError(msg)
     return int(raw)
+
+
+def _graceful_timeout(environ: Mapping[str, str]) -> int:
+    """The drain in seconds; the old name is read, with one warning, if the new is unset."""
+    new, old = (
+        environ.get("BACKEND_GRACEFUL_TIMEOUT_SECONDS"),
+        environ.get("BACKEND_GRACEFUL_TIMEOUT"),
+    )
+    if not new and old:
+        print(  # noqa: T201
+            "⚠ BACKEND_GRACEFUL_TIMEOUT is deprecated and goes at the next minor release: "
+            "use BACKEND_GRACEFUL_TIMEOUT_SECONDS",
+            file=sys.stderr,
+        )
+        return _positive_int(environ, "BACKEND_GRACEFUL_TIMEOUT", 30)
+    return _positive_int(environ, "BACKEND_GRACEFUL_TIMEOUT_SECONDS", 30)
 
 
 def metrics_port(environ: Mapping[str, str]) -> int:
@@ -127,7 +144,7 @@ def _build_options(environ: Mapping[str, str]) -> dict[str, Any]:
         "server_header": False,
         "access_log": False,
         "timeout_keep_alive": _positive_int(environ, "BACKEND_KEEPALIVE_TIMEOUT", 620),
-        "timeout_graceful_shutdown": _positive_int(environ, "BACKEND_GRACEFUL_TIMEOUT", 30),
+        "timeout_graceful_shutdown": _graceful_timeout(environ),
     }
 
 

@@ -20,7 +20,7 @@ setup() {
   stub_nosleep
   OUT="$BATS_TEST_TMPDIR/out"
   mkdir -p "$OUT"
-  export DAST_TARGET_IMAGE="demo:1" DAST_HEALTH_DELAY=0
+  export DAST_TARGET_IMAGE="demo:1" SECURITY_DAST_HEALTH_DELAY_SECONDS=0
   unset DAST_PORT DAST_TARGET_RUNNING DAST_ZAP_CONTAINER
   stub curl
   # docker: info and the app start succeed; the ZAP run writes an empty report named by -J into the -v source dir.
