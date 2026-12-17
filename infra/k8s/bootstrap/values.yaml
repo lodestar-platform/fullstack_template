@@ -38,7 +38,7 @@ database:
 # (a ServiceAccount also needs its namespace). The default is a placeholder. On GKE the user name is
 # the deployer's Google service account email, for example
 #   kind: User
-#   name: gh-deployer-dev@<PROJECT_ID>.iam.gserviceaccount.com
+#   name: gh-deployer-dev@<GCP_PROJECT_ID>.iam.gserviceaccount.com
 deployer:
   kind: User
   name: your-deployer
@@ -48,7 +48,7 @@ deployer:
 # chart's kinds, never Secrets (templates/drift-rbac.yaml). "" binds no one. kind: User or
 # ServiceAccount (a ServiceAccount also needs its namespace). On GKE the user name is the drift
 # reader's Google service account email, for example
-#   name: gh-drift-dev@<PROJECT_ID>.iam.gserviceaccount.com
+#   name: gh-drift-dev@<GCP_PROJECT_ID>.iam.gserviceaccount.com
 drift:
   kind: User
   name: ""

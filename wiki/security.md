@@ -977,11 +977,12 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    secrets:
 
    ```bash
-   source "${GKE_SETUP_ENV}"   # PROJECT_ID, PROJECT_NUMBER, SERVICE_NAME
+   source "${GKE_SETUP_FILE}"   # GCP_PROJECT_ID, PROJECT_NUMBER, SERVICE_NAME
+   : "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
    env=dev
-   pool="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$PROJECT_ID.svc.id.goog"
+   pool="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$GCP_PROJECT_ID.svc.id.goog"
    revoke() {   # revoke <namespace> <secret-name prefix>: the binding of 14.2, condition and all
-     gcloud projects remove-iam-policy-binding "$PROJECT_ID" --role=roles/secretmanager.secretAccessor \
+     gcloud projects remove-iam-policy-binding "$GCP_PROJECT_ID" --role=roles/secretmanager.secretAccessor \
        --member="principal://iam.googleapis.com/$pool/subject/ns/$1/sa/external-secrets" \
        --condition="expression=resource.name.startsWith(\"projects/$PROJECT_NUMBER/secrets/$2\"),title=eso-$1" \
        --format=none
@@ -999,7 +1000,7 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
 
    ```bash
    env=dev   # the environment of step 5
-   gcloud projects get-iam-policy "$PROJECT_ID" --flatten=bindings \
+   gcloud projects get-iam-policy "$GCP_PROJECT_ID" --flatten=bindings \
      --filter="bindings.role=roles/secretmanager.secretAccessor AND bindings.condition.title~^eso-$SERVICE_NAME-$env" \
      --format='value(bindings.condition.title)'
    # → nothing

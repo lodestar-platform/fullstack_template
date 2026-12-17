@@ -11,7 +11,7 @@ This guide puts domains in front of the platform with Cloudflare. It covers:
 
 It follows [GKE Cluster Setup](./gke-cluster-setup.md). Finish that one first: section 8 here needs the cluster. [Platform Setup](./platform-setup.md) gives the overall order.
 
-Every step ends with a **Check**, with the expected result in the text below it. Don't move on until it passes. Every code block pastes into zsh or bash as it is: no comments, no `echo`, and `${VAR}` braced. Run the blocks from the repository root. A block that needs your values starts with `source ~/cloudflare-setup.env`. A block that touches the cluster or the cloud project runs only if `gke_load` succeeds, and that needs `GKE_SETUP_ENV` set in the terminal first (2.1): a new terminal needs the `export` again.
+Every step ends with a **Check**, with the expected result in the text below it. Don't move on until it passes. Every code block pastes into zsh or bash as it is: no comments, no `echo`, and `${VAR}` braced. Run the blocks from the repository root. A block that needs your values starts with `source ~/cloudflare-setup.env`. A block that touches the cluster or the cloud project runs only if `gke_load` succeeds, and that needs `GKE_SETUP_FILE` set in the terminal first (2.1): a new terminal needs the `export` again.
 
 | | |
 |---|---|
@@ -89,14 +89,14 @@ The chart supports both (`edge.mode: gateway`, the default, or `edge.mode: tunne
 | curl, openssl | your package manager | `curl --version`, `openssl version` |
 | jq | your package manager | `jq --version` |
 | dig | `sudo apt install dnsutils` (Debian/Ubuntu), `bind-utils` (Fedora) | `dig -v` |
-| gcloud, kubectl, with the GKE kubeconfig | from the GKE guide | `source "${GKE_SETUP_ENV}" && kubectl get nodes` |
+| gcloud, kubectl, with the GKE kubeconfig | from the GKE guide | `source "${GKE_SETUP_FILE}" && kubectl get nodes` |
 | helm | `scripts/tools.sh install helm4` | `helm version --short` |
 | gh, for 9.3 | <https://cli.github.com> | `gh --version` |
 | Docker with buildx, for the digest lookup of 8.6 | <https://docs.docker.com/engine/install/> | `docker buildx version` |
 | Node.js 26+, only for section 10 | <https://nodejs.org> or your version manager | `node --version` |
 | AWS CLI v2, only for section 12 | <https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html> | `aws --version` |
 
-The blocks that read the cluster's variables use `GKE_SETUP_ENV`, the variables file of the GKE guide. Set it in each terminal session first: `export GKE_SETUP_ENV="${HOME}/gke-setup.env"` (or the file you chose there).
+The blocks that read the cluster's variables use `GKE_SETUP_FILE`, the variables file of the GKE guide. Set it in each terminal session first: `export GKE_SETUP_FILE="${GKE_SETUP_FILE:-${GKE_SETUP_ENV:-${HOME}/gke-setup.env}}"` (or the file you chose there).
 
 ### 2.2 The hostname plan
 
@@ -211,13 +211,14 @@ cf_record_domain() {
   cf_record "${1}" "${RAW}" && printf '%s recorded.\n' "${1}"
 }
 gke_load() {
-  if [ -z "${GKE_SETUP_ENV}" ] || [ ! -s "${GKE_SETUP_ENV}" ]; then
-    printf 'GKE_SETUP_ENV is not set to an existing file: do 2.1 first.\n'
+  if [ -z "${GKE_SETUP_FILE}" ] || [ ! -s "${GKE_SETUP_FILE}" ]; then
+    printf 'GKE_SETUP_FILE is not set to an existing file: do 2.1 first.\n'
     return 1
   fi
-  source "${GKE_SETUP_ENV}" || return 1
-  if [ -z "${PROJECT_ID}" ] || [ -z "${KUBECONFIG}" ]; then
-    printf 'The file GKE_SETUP_ENV names has no PROJECT_ID or KUBECONFIG.\n'
+  source "${GKE_SETUP_FILE}" || return 1
+  : "${GCP_PROJECT_ID:=${PROJECT_ID:-}}"
+  if [ -z "${GCP_PROJECT_ID}" ] || [ -z "${KUBECONFIG}" ]; then
+    printf 'The file GKE_SETUP_FILE names has no GCP_PROJECT_ID or KUBECONFIG.\n'
     return 1
   fi
 }
@@ -228,11 +229,11 @@ cf_token_store() {
   DECODED="$(printf '%s' "${TUNNEL_TOKEN}" | base64 -d 2>/dev/null)"
   if [ -n "${TOKEN_FOR}" ] && gke_load && printf '%s' "${DECODED}" | grep -qF "${TOKEN_FOR}"; then
     printf '%s' "${TUNNEL_TOKEN}" | gcloud secrets versions add cloudflared-tunnel-token \
-      --data-file=- --project="${PROJECT_ID}"
+      --data-file=- --project="${GCP_PROJECT_ID}"
     RC=$?
   else
     printf 'Nothing was stored: no token of tunnel "%s" in the text,\n' "${TOKEN_FOR}"
-    printf 'or GKE_SETUP_ENV is not loaded.\n'
+    printf 'or GKE_SETUP_FILE is not loaded.\n'
     RC=1
   fi
   unset TUNNEL_TOKEN DECODED
@@ -245,7 +246,7 @@ source ~/cloudflare-setup.env
 - `cf_record NAME VALUE` replaces the line of `NAME`, or adds it. Run it again and you still have one line. It writes a new file with mode `600` and moves it into place, and it stops if the values file is missing.
 - `cf_record_id NAME` asks for an address or an ID and records the **last** ID (a UUID) in the text. `cf_record_id NAME /marker/` records the **first** ID after `/marker/`, for an address that holds more than one ID; if the text has no `/marker/`, it accepts only a bare ID and nothing else. It records nothing if it finds none.
 - `cf_record_hex NAME` records an account or zone ID, and only if it is 32 characters of `0-9a-f`. `cf_record_domain NAME` records a domain name, and refuses an empty value or a placeholder.
-- `gke_load` loads the file `GKE_SETUP_ENV` names, and stops with a message if it is not set (2.1). The blocks that touch the cluster or the cloud project run only if it succeeds. `cf_token_store` is used in 8.3.
+- `gke_load` loads the file `GKE_SETUP_FILE` names, and stops with a message if it is not set (2.1). The blocks that touch the cluster or the cloud project run only if it succeeds. `cf_token_store` is used in 8.3.
 - The first block never replaces an existing file. If the file exists already, run only the second block. These functions ask a question: **paste one command at a time**, answer, then paste the next, because a prompt would read the next pasted line as its answer.
 
 Now record your domains, replacing nothing by hand. The first asks for the lab domain (2.2):
@@ -563,7 +564,7 @@ It prints `OWNER_POLICY_ID recorded:` and the ID. If it says it found no ID, the
 ### 8.2 Create the tunnel
 
 1. Go to **Networking → Tunnels → Create a tunnel → Cloudflared**.
-2. Name it **after the cluster** (the `CLUSTER` of the file `GKE_SETUP_ENV` names). One tunnel per cluster serves every environment and every zone of the account that runs on it. A production cluster in another project gets its own tunnel, named after that cluster.
+2. Name it **after the cluster** (the `CLUSTER` of the file `GKE_SETUP_FILE` names). One tunnel per cluster serves every environment and every zone of the account that runs on it. A production cluster in another project gets its own tunnel, named after that cluster.
 3. The next page shows the tunnel's **ID**, install commands for several systems with the token masked, and a **Continue** button that stays grey until a connector connects. **Do not run those commands.** Running `cloudflared tunnel run --token ...` on a laptop registers the laptop as a connector of the tunnel and leaves the token in the shell history. The cluster runs the connector instead, in 8.3, and you get the token there. Continue stays grey: that is fine.
 4. Record the **tunnel ID** by command, before you leave the page. Run the command first, then copy the ID from the page (or its address) and paste it at the prompt:
 
@@ -597,24 +598,24 @@ The token never becomes a hand-made Kubernetes Secret. It lives in **Secret Mana
 
 **The Secret Manager secret and its grant** come from your platform's infrastructure-as-code if you have it: a secret named `cloudflared-tunnel-token`, and a conditional Secret Accessor grant limited to names with the prefix `cloudflared-` for the principal of the `cloudflared` namespace's `external-secrets` service account. Without infrastructure-as-code, this is the gcloud equivalent, the same pattern as [GKE 14.2](./gke-cluster-setup.md#142-one-identity-per-namespace-limited-to-its-environment).
 
-Every block of this section starts from a terminal where `GKE_SETUP_ENV` is set to the variables file of the cluster this tunnel is for (2.1). This line keeps a value that is set already and sets the default only if it is not, then prints it:
+Every block of this section starts from a terminal where `GKE_SETUP_FILE` is set to the variables file of the cluster this tunnel is for (2.1). This line keeps a value that is set already and sets the default only if it is not, then prints it:
 
 ```bash
-export GKE_SETUP_ENV="${GKE_SETUP_ENV:-${HOME}/gke-setup.env}"
-printf '%s\n' "${GKE_SETUP_ENV}"
+export GKE_SETUP_FILE="${GKE_SETUP_FILE:-${GKE_SETUP_ENV:-${HOME}/gke-setup.env}}"
+printf '%s\n' "${GKE_SETUP_FILE}"
 ```
 
-For the production cluster in its own project (9.1), the line must print the production file, for example `gke-setup-production.env`: if it prints the lab file, stop, set the right one with `export GKE_SETUP_ENV=...`, and print it again. Otherwise the token would be stored in the wrong project.
+For the production cluster in its own project (9.1), the line must print the production file, for example `gke-setup-production.env`: if it prints the lab file, stop, set the right one with `export GKE_SETUP_FILE=...`, and print it again. Otherwise the token would be stored in the wrong project.
 
 **First check whether the secret and the grant exist already.** The first command prints the secret's name, or an error that it is not found. The second prints the condition of every grant that gives this service account access to secrets, and nothing if there is none. Any grant whose expression holds `cloudflared-` will do, whatever its title:
 
 ```bash
 source ~/cloudflare-setup.env
 if gke_load; then
-  gcloud secrets describe cloudflared-tunnel-token --project="${PROJECT_ID}" --format='value(name)'
+  gcloud secrets describe cloudflared-tunnel-token --project="${GCP_PROJECT_ID}" --format='value(name)'
   M='bindings.members:ns/cloudflared/sa/external-secrets'
   R='bindings.role=roles/secretmanager.secretAccessor'
-  gcloud projects get-iam-policy "${PROJECT_ID}" --flatten=bindings --filter="${M} AND ${R}" \
+  gcloud projects get-iam-policy "${GCP_PROJECT_ID}" --flatten=bindings --filter="${M} AND ${R}" \
     --format='value(bindings.condition.title,bindings.condition.expression)'
 fi
 ```
@@ -626,8 +627,8 @@ The secret:
 ```bash
 source ~/cloudflare-setup.env
 if gke_load; then
-  gcloud services enable secretmanager.googleapis.com --project="${PROJECT_ID}"
-  gcloud secrets create cloudflared-tunnel-token --project="${PROJECT_ID}" \
+  gcloud services enable secretmanager.googleapis.com --project="${GCP_PROJECT_ID}"
+  gcloud secrets create cloudflared-tunnel-token --project="${GCP_PROJECT_ID}" \
     --replication-policy=user-managed --locations="${REGION}"
 fi
 ```
@@ -637,11 +638,11 @@ The grant:
 ```bash
 source ~/cloudflare-setup.env
 if gke_load; then
-  pool="projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${PROJECT_ID}.svc.id.goog"
+  pool="projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${GCP_PROJECT_ID}.svc.id.goog"
   member="principal://iam.googleapis.com/${pool}/subject/ns/cloudflared/sa/external-secrets"
   prefix="projects/${PROJECT_NUMBER}/secrets/cloudflared-"
   cond="expression=resource.name.startsWith(\"${prefix}\"),title=eso-cloudflared"
-  gcloud projects add-iam-policy-binding "${PROJECT_ID}" --member="${member}" \
+  gcloud projects add-iam-policy-binding "${GCP_PROJECT_ID}" --member="${member}" \
     --role=roles/secretmanager.secretAccessor --condition="${cond}" --format=none
 fi
 ```
@@ -976,7 +977,7 @@ source ~/cloudflare-setup.env
 cf_record_id ACCESS_APP_PROD_ID /self-hosted/
 ```
 
-**Which tunnel carries production.** A tunnel belongs to one cluster. If production runs on its own cluster, in its own project, repeat 8.2, 8.3 and 8.7 there, in a new terminal with `GKE_SETUP_ENV` set to the production project's file ([GKE 2.4](./gke-cluster-setup.md#24-production-in-its-own-project)): that project's Secret Manager (its own `cloudflared-tunnel-token` secret and grant), and a tunnel named after that cluster, with its own connector. Keep the two tunnels apart in the values file: in 8.2 record the production tunnel's ID with `cf_record_id PROD_TUNNEL_ID`, so that `TUNNEL_ID` stays the lab tunnel's. In 8.3, run `export TOKEN_TUNNEL_ID="${PROD_TUNNEL_ID}"` in that terminal before the token blocks, so that the check uses the production tunnel's ID, and `unset TOKEN_TUNNEL_ID` after. Production's routes (9.4) go into that tunnel, and the dev and qa routes into the non-production cluster's tunnel. The Zero Trust organisation, the `owner` policy and the Access applications are account-wide and are not repeated. With a single cluster, one tunnel carries every environment.
+**Which tunnel carries production.** A tunnel belongs to one cluster. If production runs on its own cluster, in its own project, repeat 8.2, 8.3 and 8.7 there, in a new terminal with `GKE_SETUP_FILE` set to the production project's file ([GKE 2.4](./gke-cluster-setup.md#24-production-in-its-own-project)): that project's Secret Manager (its own `cloudflared-tunnel-token` secret and grant), and a tunnel named after that cluster, with its own connector. Keep the two tunnels apart in the values file: in 8.2 record the production tunnel's ID with `cf_record_id PROD_TUNNEL_ID`, so that `TUNNEL_ID` stays the lab tunnel's. In 8.3, run `export TOKEN_TUNNEL_ID="${PROD_TUNNEL_ID}"` in that terminal before the token blocks, so that the check uses the production tunnel's ID, and `unset TOKEN_TUNNEL_ID` after. Production's routes (9.4) go into that tunnel, and the dev and qa routes into the non-production cluster's tunnel. The Zero Trust organisation, the `owner` policy and the Access applications are account-wide and are not repeated. With a single cluster, one tunnel carries every environment.
 
 **Check:**
 
@@ -1110,7 +1111,7 @@ config:
 ```bash
 source ~/cloudflare-setup.env
 if gke_load; then
-  gcloud container clusters describe "${CLUSTER}" --project="${PROJECT_ID}" \
+  gcloud container clusters describe "${CLUSTER}" --project="${GCP_PROJECT_ID}" \
     --location="${ZONE}" --format='value(clusterIpv4Cidr)'
 fi
 ```
