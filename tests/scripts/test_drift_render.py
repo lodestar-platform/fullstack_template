@@ -83,7 +83,7 @@ def _run(tmp_path: Path, repo: Path, sha: str, **extra: str) -> subprocess.Compl
         "DIGESTS": json.dumps({"BACKEND_IMAGE_DIGEST": DIGEST, "FRONTEND_IMAGE_DIGEST": DIGEST}),
         "SERVICE_NAME": "svc",
         "PYTHON": sys.executable,
-        "OUT": str(tmp_path / "render.yaml"),
+        "DRIFT_RENDER_FILE": str(tmp_path / "render.yaml"),
         "WORK_DIR": str(tmp_path),
         "GITHUB_OUTPUT": str(tmp_path / "output"),
         "GITHUB_REPOSITORY": "o/r",
@@ -232,3 +232,36 @@ def test_a_mode_other_than_tunnel_is_refused_while_the_render_trusts_cf_connecti
     assert not (tmp_path / "render.yaml").exists()
     ok = _run(tmp_path, repo, sha, EDGE_MODE="gateway", TRUST_CF_CONNECTING_IP="false")
     assert ok.returncode == 0, ok.stdout + ok.stderr
+
+
+def test_the_new_name_alone_renders_without_a_warning(tmp_path: Path) -> None:
+    repo, sha = _deployed(tmp_path)
+    done = _run(tmp_path, repo, sha)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "deprecated" not in done.stderr
+    assert (tmp_path / "render.yaml").exists()
+
+
+def test_the_old_name_alone_still_renders_with_one_warning(tmp_path: Path) -> None:
+    repo, sha = _deployed(tmp_path)
+    done = _run(tmp_path, repo, sha, DRIFT_RENDER_FILE="", OUT=str(tmp_path / "render.yaml"))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stderr.count("OUT is deprecated and goes at the next minor release") == 1
+    assert "use DRIFT_RENDER_FILE" in done.stderr
+    assert (tmp_path / "render.yaml").exists()
+
+
+def test_the_new_name_wins_where_both_are_set(tmp_path: Path) -> None:
+    repo, sha = _deployed(tmp_path)
+    done = _run(tmp_path, repo, sha, OUT=str(tmp_path / "old.yaml"))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "deprecated" not in done.stderr
+    assert (tmp_path / "render.yaml").exists()
+    assert not (tmp_path / "old.yaml").exists()
+
+
+def test_neither_name_set_is_refused_naming_the_new_one(tmp_path: Path) -> None:
+    repo, sha = _deployed(tmp_path)
+    done = _run(tmp_path, repo, sha, DRIFT_RENDER_FILE="")
+    assert done.returncode == 1
+    assert "DRIFT_RENDER_FILE is required" in done.stderr

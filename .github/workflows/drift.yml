@@ -174,7 +174,7 @@ jobs:
           TRUST_CF_CONNECTING_IP: ${{ vars.TRUST_CF_CONNECTING_IP }}
           SECRET_STORE_NAME: ${{ vars.SECRET_STORE_NAME }}
           PYTHON: ${{ runner.temp }}/pyyaml/bin/python
-          OUT: ${{ runner.temp }}/render.yaml
+          DRIFT_RENDER_FILE: ${{ runner.temp }}/render.yaml
         run: bash scripts/ci/drift-render.sh
       - name: Connect to the cluster
         if: steps.gate.outputs.run == 'true' && steps.render.outputs.rendered == 'true'
