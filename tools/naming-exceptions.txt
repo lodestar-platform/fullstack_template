@@ -34,3 +34,4 @@ N2.4 charts/*/ci/crds/*  # upstream name: the schema file is <kind>_<version>.js
 N3.6 tests/scripts/db-backup.bats:STUB_FAIL_ON  # a different concept: it names the command a stub fails on, not a switch
 N5.3 scripts/ci/migration-job-lib.sh:flush  # a different concept: an awk function inside the awk program, not a shell function
 N5.3 scripts/ci/secrets-files-lib.sh:flush  # a different concept: an awk function inside the awk program, not a shell function
+N5.3 charts/*/files/pg-client-lib.sh:read_cred  # POSIX sh library run under the image's /bin/sh: dash rejects `::` function names (SC3033)
