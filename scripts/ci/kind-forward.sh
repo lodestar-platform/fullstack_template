@@ -44,7 +44,7 @@ die() { echo "kind-forward: $*" >&2; exit "${2:-1}"; }
 export KUBECONFIG="$KIND_DIR/kubeconfig"
 [[ "$(kubectl config get-contexts -o name)" == "$CONTEXT" ]] || die "refusing: $KUBECONFIG holds other contexts than $CONTEXT"
 server="$(kubectl version -o json 2>/dev/null | jq -r '.serverVersion.minor' | tr -cd '0-9')"
-pin="$(kind_kubectl_pin "$server")"
+pin="$(kind::kubectl_pin "$server")"
 [[ -n "$pin" ]] || die "no pinned kubectl for a 1.$server server (tools/kind-nodes.tsv)"
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
 deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' "$ROOT/infra/k8s/bootstrap/values.yaml" \

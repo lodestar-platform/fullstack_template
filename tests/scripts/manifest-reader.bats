@@ -12,7 +12,7 @@ setup() {
   source "$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/scripts/lib/manifest.sh"
 }
 
-objects() { printf '%s\n' "$1" | manifest_lf | manifest_objects rel-ns; }
+objects() { printf '%s\n' "$1" | manifest::lf | manifest::objects rel-ns; }
 
 @test "each top-level document is one kind/namespace/name line; nested kinds and comments are not" {
   run objects $'# Source: a.yaml\nkind: Namespace\nmetadata:\n  name: a\n  labels:\n    name: no\n---\n# only a comment\n---\nkind: Secret # c\nmetadata:\n  namespace: "other"\n  name: \'s\'\ndata:\n  kind: Namespace\n  name: no\n---\nkind: PersistentVolumeClaim\nmetadata:\n    name: p\nspec:\n  name: no\n---\nkind: ClusterRole\nmetadata:\n  name: sys:reader'
@@ -43,9 +43,9 @@ objects() { printf '%s\n' "$1" | manifest_lf | manifest_objects rel-ns; }
   done
 }
 
-@test "manifest_holds is true only for a Namespace, Role or RoleBinding" {
-  manifest_holds $'Deployment/n/web\nRoleBinding/n/x'
-  manifest_holds "Namespace/-/a"
-  run ! manifest_holds $'ClusterRole/n/x\nSecret/n/Role'
-  run ! manifest_holds ""
+@test "manifest::holds is true only for a Namespace, Role or RoleBinding" {
+  manifest::holds $'Deployment/n/web\nRoleBinding/n/x'
+  manifest::holds "Namespace/-/a"
+  run ! manifest::holds $'ClusterRole/n/x\nSecret/n/Role'
+  run ! manifest::holds ""
 }

@@ -137,7 +137,7 @@ config_entry() { # tool key
 }
 # shellcheck source=/dev/null
 source "$ROOT/scripts/lib/sha256.sh"
-stamp_of() { { lock_entry "$1"; config_entry "$1"; } | sha256; }
+stamp_of() { { lock_entry "$1"; config_entry "$1"; } | sha256::hash; }
 
 # Unlink a mise tool and remove its install (and the download mise kept), inside mise's own directories only.
 unlink_and_remove() { # name key exes install-dir
@@ -211,7 +211,7 @@ uv_exes_for() {
 
 verify() { # file sha256
   local got
-  got="$(sha256 "$1")"
+  got="$(sha256::hash "$1")"
   [[ "$got" == "$2" ]] || die "checksum mismatch for $NAME $VER: expected $2, got $got; refusing to install"
 }
 

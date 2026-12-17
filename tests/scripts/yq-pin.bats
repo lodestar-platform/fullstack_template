@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# yq-pin.bats — scripts/lib/yq.sh's pinned_yq: the yq on PATH must be the version mise.toml pins.
+# yq-pin.bats — scripts/lib/yq.sh's yq::require_pinned: the yq on PATH must be the version mise.toml pins.
 # -----------------------------------------------------------------------------
 
 bats_require_minimum_version 1.5.0
@@ -21,7 +21,7 @@ stub_yq() { # the --version line it prints, and its exit status
 check() {
   ln -sf "$(command -v awk)" "$B/awk"
   ln -sf "$BASH" "$B/bash"
-  run --separate-stderr "$BASH" -c "PATH='$B'; source '$ROOT/scripts/lib/yq.sh' && pinned_yq '$ROOT'"
+  run --separate-stderr "$BASH" -c "PATH='$B'; source '$ROOT/scripts/lib/yq.sh' && yq::require_pinned '$ROOT'"
 }
 
 @test "the pinned version passes" {

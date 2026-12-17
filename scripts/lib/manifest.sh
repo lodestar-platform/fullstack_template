@@ -3,18 +3,18 @@
 # (a release's stored one, or a render). Both decide from it what an upgrade would delete, so a
 # manifest it cannot classify is an error, never one that holds nothing.
 #
-# manifest_lf: stdin to stdout with CRLF line ends made LF. Every manifest passes through it once,
+# manifest::lf: stdin to stdout with CRLF line ends made LF. Every manifest passes through it once,
 #   where it is read, so no later parse sees a carriage return.
-# manifest_objects NAMESPACE: stdin (a manifest) to one kind/namespace/name line per top-level
+# manifest::objects NAMESPACE: stdin (a manifest) to one kind/namespace/name line per top-level
 #   document, in document order: the namespace is "-" for a Namespace, and NAMESPACE where the
 #   document has none. It reads lines, not YAML: a top-level "kind:" and the "name:" and "namespace:"
 #   directly under a top-level "metadata:". Returns 1, with the reason on stderr (never a line of the
 #   manifest, which may hold Secrets), for a document with content and no plain kind, two kinds,
 #   a List, or a Namespace, PersistentVolumeClaim or Secret without a plain name.
-# manifest_holds OBJECTS: true when that list has a Namespace, Role or RoleBinding (what an older
+# manifest::holds OBJECTS: true when that list has a Namespace, Role or RoleBinding (what an older
 #   chart rendered and the admin bootstrap now owns).
-manifest_lf() { sed $'s/\r$//'; }
-manifest_objects() {
+manifest::lf() { sed $'s/\r$//'; }
+manifest::objects() {
   awk -v dflt="${1-}" '
     function fail(why) {
       printf "manifest: document %d (ending at line %d): %s\n", doc, NR, why > "/dev/stderr"
@@ -51,4 +51,4 @@ manifest_objects() {
     END { if (!bad) flush() }
   '
 }
-manifest_holds() { grep -Eq '^(Namespace|Role|RoleBinding)/' <<<"$1"; }
+manifest::holds() { grep -Eq '^(Namespace|Role|RoleBinding)/' <<<"$1"; }

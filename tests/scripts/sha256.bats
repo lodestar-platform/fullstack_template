@@ -20,7 +20,7 @@ setup() {
 
 # shellcheck disable=SC2016 # the inner bash expands its own arguments
 @test "the helper hashes a file and stdin with sha256sum" {
-  run bash -c 'source "$1"; sha256 "$2"; sha256 < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
+  run bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
   [ "$status" -eq 0 ]
   [ "$output" = "$ABC"$'\n'"$ABC" ]
 }
@@ -28,7 +28,7 @@ setup() {
 # shellcheck disable=SC2016 # the inner bash expands its own arguments
 @test "without sha256sum on PATH the helper uses shasum -a 256" {
   [ ! -e "$NOSHA/sha256sum" ]
-  run env PATH="$NOSHA" bash -c 'source "$1"; sha256 "$2"; sha256 < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
+  run env PATH="$NOSHA" bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
   [ "$status" -eq 0 ]
   [ "$output" = "$ABC"$'\n'"$ABC" ]
 }
