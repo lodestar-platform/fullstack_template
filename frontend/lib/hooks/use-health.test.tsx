@@ -13,7 +13,7 @@ import { server } from '@/src/test/mocks/server';
 import { renderHook, waitFor } from '@/src/test/test-utils';
 import { API_PATH as API_BASE } from '@/static-paths';
 
-import { useHealth } from './useHealth';
+import { useHealth } from './use-health';
 
 /** Creates a test wrapper with QueryClientProvider. */
 function createWrapper() {

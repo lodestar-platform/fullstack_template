@@ -9,7 +9,7 @@
 #   Secret's KEYS without ever printing a value.
 #
 # Secret-safety rules enforced here:
-#   - Values are parsed with _lib.sh's safe loader (no `source`, no code exec).
+#   - Values are parsed with lib/common.sh's safe loader (no `source`, no code exec).
 #   - Values are NEVER printed — not in logs, not in --dry-run output (masked).
 #   - Refuses to run as root (secrets on disk + root = bad idea).
 #   - `show` lists only key names, each value shown as a mask.
@@ -42,7 +42,7 @@ set -Eeuo pipefail
 set -o errtrace
 
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 
@@ -97,7 +97,7 @@ while [[ $# -gt 0 ]]; do
     --required)      REQUIRED="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
     -y|--yes)
-      # shellcheck disable=SC2034  # consumed by confirm()/confirm_break_glass in the sourced _lib.sh
+      # shellcheck disable=SC2034  # consumed by confirm()/confirm_break_glass in the sourced lib/common.sh
       LIB_ASSUME_YES="true"
       shift
       ;;

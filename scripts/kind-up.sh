@@ -11,14 +11,14 @@
 # Usage: kind-up.sh [--node floor|newest] [--delete]
 #   --node LEG   the node image of that leg (default floor: the chart's kubeVersion floor)
 #   --delete     delete fst and .local/kind instead
-# Files: .local/kind (scripts/_kind.sh; only FST_KIND_DIR, under .local/, overrides it). The pinned
+# Files: .local/kind (scripts/lib/kind.sh; only FST_KIND_DIR, under .local/, overrides it). The pinned
 #      kind comes first on PATH (make and CI put .tools/bin there).
 # ===========================================================================
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_kind.sh"
+source "$ROOT/scripts/lib/kind.sh"
 KUBECONFIG_FILE="$KIND_DIR/kubeconfig"
 
 die() { echo "kind-up: $*" >&2; exit "${2:-1}"; }

@@ -567,12 +567,13 @@ STUB
 # A copy of the scripts whose line reader, like the yq stub's hide mode, leaves the logging namespace out.
 both_readers_hide() {
   local root="$BATS_TEST_TMPDIR/root"
-  mkdir -p "$root/scripts"
+  mkdir -p "$root/scripts/lib"
   cp "$(dirname "$SCRIPT")"/*.sh "$root/scripts/"
+  cp "$(dirname "$SCRIPT")"/lib/*.sh "$root/scripts/lib/"
   cp "$(dirname "$SCRIPT")/../mise.toml" "$root/"
-  cat >> "$root/scripts/_manifest.sh" <<'PATCH'
-eval "$(declare -f manifest_objects | sed '1s/.*/real_manifest_objects ()/')"
-manifest_objects() { real_manifest_objects "$@" | sed '/^Namespace\/-\/app-ns-logging$/d'; }
+  cat >> "$root/scripts/lib/manifest.sh" <<'PATCH'
+eval "$(declare -f manifest::objects | sed '1s/.*/real_manifest_objects ()/')"
+manifest::objects() { real_manifest_objects "$@" | sed '/^Namespace\/-\/app-ns-logging$/d'; }
 PATCH
   fake_yq
   SCRIPT="$root/scripts/migrate-to-bootstrap.sh"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# sha256.bats — scripts/_sha256.sh, the one sha256 helper of tools.sh, kubeconform.sh and kind-deploy.sh: GNU
+# sha256.bats — scripts/lib/sha256.sh, the one sha256 helper of tools.sh, kubeconform.sh and kind-deploy.sh: GNU
 # sha256sum where there is one, shasum -a 256 where there is not (macOS). No other script calls sha256sum itself.
 # -----------------------------------------------------------------------------
 
@@ -20,7 +20,7 @@ setup() {
 
 # shellcheck disable=SC2016 # the inner bash expands its own arguments
 @test "the helper hashes a file and stdin with sha256sum" {
-  run bash -c 'source "$1"; sha256 "$2"; sha256 < "$2"' _ "$ROOT/scripts/_sha256.sh" "$BATS_TEST_TMPDIR/f"
+  run bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
   [ "$status" -eq 0 ]
   [ "$output" = "$ABC"$'\n'"$ABC" ]
 }
@@ -28,7 +28,7 @@ setup() {
 # shellcheck disable=SC2016 # the inner bash expands its own arguments
 @test "without sha256sum on PATH the helper uses shasum -a 256" {
   [ ! -e "$NOSHA/sha256sum" ]
-  run env PATH="$NOSHA" bash -c 'source "$1"; sha256 "$2"; sha256 < "$2"' _ "$ROOT/scripts/_sha256.sh" "$BATS_TEST_TMPDIR/f"
+  run env PATH="$NOSHA" bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
   [ "$status" -eq 0 ]
   [ "$output" = "$ABC"$'\n'"$ABC" ]
 }
@@ -37,9 +37,9 @@ setup() {
 # sha256sum (the run stops after it, at the missing helm), and a changed byte is still refused.
 kubeconform_copy() {
   P="$BATS_TEST_TMPDIR/proj"
-  mkdir -p "$P/scripts/ci" "$P/tools" "$P/.tools/opt/k8s-openapi-1.0.0"
+  mkdir -p "$P/scripts/ci" "$P/scripts/lib" "$P/tools" "$P/.tools/opt/k8s-openapi-1.0.0"
   cp "$ROOT/scripts/ci/kubeconform.sh" "$P/scripts/ci/"
-  cp "$ROOT/scripts/_sha256.sh" "$P/scripts/"
+  cp "$ROOT/scripts/lib/sha256.sh" "$P/scripts/lib/"
   cp "$BATS_TEST_TMPDIR/f" "$P/.tools/opt/k8s-openapi-1.0.0/k8s-openapi"
   printf 'k8s-openapi\t1.0.0\tany\thttps://example.invalid/x\t%s\n' "$ABC" > "$P/tools/pins.tsv"
 }
@@ -62,6 +62,6 @@ kubeconform_copy() {
 
 @test "no script but the helper calls sha256sum itself (the frozen scanners aside)" {
   cd "$ROOT"
-  run git grep -lF sha256sum -- '*.sh' ':!scripts/_sha256.sh' ':(exclude,glob)infra/security/*.sh'
+  run git grep -lF sha256sum -- '*.sh' ':!scripts/lib/sha256.sh' ':(exclude,glob)infra/security/*.sh'
   [ -z "$output" ] || { echo "$output"; false; }
 }
