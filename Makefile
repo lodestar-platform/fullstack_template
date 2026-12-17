@@ -1,28 +1,31 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
-.PHONY: all help install develop python-pinned lock lock-check \
-    export-requirements check-requirements-sync \
+.PHONY: help install develop python-pinned lock-refresh lock-check \
+    lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
     openapi-gen openapi-drift-check env-docs env-docs-check \
     shellcheck renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
-    check-all check-all-dry precommit chart-unittest kubeconform rules-test crd-schemas crd-schemas-check \
-    test test-unit test-integration test-e2e test-contract test-live test-file test-file-function test-fast \
+    fmt check precommit chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
+    test unit-test integration-test e2e-test contract-test live-test test-file test-file-function test-fast \
     test-coverage test-coverage-xml test-cov-html test-coverage-rep test-coverage-file \
-    check-updates check-toml \
+    lock-outdated python-toml-check \
     clean clean-build clean-logs clean-cache clean-coverage clean-pyc clean-all \
-    build \
+    python-build \
     compose-up compose-down compose-down-v compose-ps compose-logs compose-restart \
     compose-build compose-pull \
-    dev-tools-list dev-tools-outdated dev-tools-upgrade version-check- \
+    tools-list tools-outdated tools-upgrade version-check \
     k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
-    k8s-wait k8s-logs k8s-port-forward-all deploy rebuild-and-roll smoke-test \
+    k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
     kind-up kind-deploy kind-down kind-shutdown-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
     kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap \
-    secrets db-backup certs \
+    k8s-secrets db-backup k8s-certs \
     security-local security-build security-tools \
     security-sbom security-vuln security-license security-malware security-iac security-k8s security-dast security-vex security-audit \
     security-sbom-quality security-sbom-validate \
     security-report security-report-sbom security-report-vuln security-report-osv security-report-vex security-report-license security-report-origin security-scan-search \
-    security-clean
+    security-clean \
+    test-unit test-integration test-e2e test-contract test-live dev-tools-list dev-tools-outdated dev-tools-upgrade \
+    check-all-dry check-all deploy certs secrets rebuild-and-roll kubeconform lock check-updates export-requirements \
+    check-requirements-sync check-toml build all
 
 # -------------------------------------------------------------------
 # Config
@@ -38,7 +41,7 @@ UV := $(or $(wildcard .tools/bin/uv),uv)
 # sync .venv get these settings: on any other uv call (uv tree, lock, export) they would make uv refuse a .venv built on
 # another interpreter, as CI's is (setup-python).
 PINNED_PYTHON := $(shell awk -F'\t' '$$1 == "python" {print $$2; exit}' tools/pins.tsv)
-VENV_TARGETS := install develop dev-tools-upgrade python-pinned
+VENV_TARGETS := install develop tools-upgrade python-pinned
 $(VENV_TARGETS): export UV_PYTHON := $(PINNED_PYTHON)
 $(VENV_TARGETS): export UV_PYTHON_PREFERENCE := only-managed
 $(VENV_TARGETS): export UV_PYTHON_DOWNLOADS := never
@@ -57,7 +60,11 @@ DEV_TOOLS := $(shell \
 # -------------------------------------------------------------------
 # Default
 # -------------------------------------------------------------------
-all: help
+.DEFAULT_GOAL := help
+
+# Class B rename (NAMING.md): an old target name prints one warning, then runs the new target(s) in a
+# sub-make, so the exit status and the command-line variables pass through. $(1) old, $(2) new.
+RENAMED_TARGET = printf '%s\n' "⚠ make $(1) is deprecated and goes at the next minor release: use make $(2)" >&2; $(MAKE) --no-print-directory $(2)
 
 # -------------------------------------------------------------------
 # Help
@@ -67,10 +74,9 @@ help::
 	@echo ""
 	@echo "  install                  Install the locked runtime dependencies (uv sync --locked --no-dev)"
 	@echo "  develop                  Install the locked set with the dev group (uv sync --locked)"
-	@echo "  lock                     Re-resolve uv.lock (releases at least 7 days old; see wiki/getting-started.md)"
+	@echo "  lock-refresh             Re-resolve uv.lock (releases at least 7 days old; see wiki/getting-started.md)"
 	@echo "  lock-check               Fail if uv.lock is stale against pyproject.toml"
-	@echo "  export-requirements      Export the hashed runtime requirements from uv.lock (REQUIREMENTS=requirements.txt)"
-	@echo "  check-requirements-sync  Fail if uv.lock is stale against pyproject.toml (same as lock-check)"
+	@echo "  lock-export              Export the hashed runtime requirements from uv.lock (REQUIREMENTS=requirements.txt)"
 	@echo ""
 	@echo "  ruff-format              Auto-format code using Ruff"
 	@echo "  ruff-format-check        Check code formatting (dry run)"
@@ -83,30 +89,30 @@ help::
 	@echo "  docs-shell-lint          Check the setup guides paste safely into zsh and bash (no comments, no echo, braced vars)"
 	@echo "  image-checks             Build the images (throwaway tags) and run the CI structure checks (IDS=...)"
 	@echo "  frontend-deployment-id   Build the frontend image and check the page carries the deployment id"
-	@echo "  check-all                Run dev tool drift check + format + lint + mypy + env-docs (rewrites files)"
-	@echo "  check-all-dry            Same as above but read-only (format-check, env-docs-check)"
+	@echo "  fmt                      Rewrite files: ruff format, ruff lint fixes, the env-var docs"
+	@echo "  check                    Read-only gate before a pull request: dev tool drift + format-check + lint + mypy + env-docs-check"
 	@echo "  precommit                Run every git hook on all files (pinned prek, no network)"
 	@echo "  chart-unittest           Run the chart's helm-unittest suites (pinned plugin, no cluster)"
-	@echo "  kubeconform              Validate every chart and bootstrap render, strict and offline (local schemas only)"
+	@echo "  k8s-schemas-check        Validate every chart and bootstrap render, strict and offline (local schemas only)"
 	@echo "  rules-test               Check the chart's alert and recording rules (both flavours) with promtool, and run its rule unit tests"
 	@echo "  crd-schemas              Regenerate the vendored CRD schemas from their pinned sources (fetches, sha256-checked)"
 	@echo "  crd-schemas-check        Fail if the vendored CRD schemas differ from what their pinned sources generate"
 	@echo "  openapi-gen              Regenerate openapi.json + TS types from the backend single source"
 	@echo "  openapi-drift-check      Fail if committed openapi.json / types.gen.d.ts is stale (CI mirror)"
 	@echo "  env-docs                 Regenerate the backend-settings block of wiki/environment-variables.md"
-	@echo "  env-docs-check           Fail if that block is stale (also part of check-all-dry and CI)"
+	@echo "  env-docs-check           Fail if that block is stale (also part of check and CI)"
 	@echo ""
-	@echo "  dev-tools-list           Show dev tools detected from pyproject.toml"
-	@echo "  dev-tools-outdated       List dev tools with a newer release (uv tree --outdated; read-only)"
-	@echo "  dev-tools-upgrade        Re-lock the dev tools to their newest allowed release, then sync"
+	@echo "  tools-list               Show dev tools detected from pyproject.toml"
+	@echo "  tools-outdated           List dev tools with a newer release (uv tree --outdated; read-only)"
+	@echo "  tools-upgrade            Re-lock the dev tools to their newest allowed release, then sync"
 	@echo "  version-check-<pkg>      Check if an upgrade is available for a single package"
 	@echo ""
 	@echo "  test                     Run all hermetic test layers (unit + integration + e2e) using Pytest"
-	@echo "  test-unit                Run only unit tests using Pytest"
-	@echo "  test-integration         Run integration tests using Pytest"
-	@echo "  test-e2e                 Run end-to-end tests using Pytest (-m e2e)"
-	@echo "  test-contract            Run the Schemathesis contract tests (-m contract)"
-	@echo "  test-live                Run live backend smoke tests (-m live)"
+	@echo "  unit-test                Run only unit tests using Pytest"
+	@echo "  integration-test         Run integration tests using Pytest"
+	@echo "  e2e-test                 Run end-to-end tests using Pytest (-m e2e)"
+	@echo "  contract-test            Run the Schemathesis contract tests (-m contract)"
+	@echo "  live-test                Run live backend smoke tests (-m live)"
 	@echo "  test-file                Run a single test file or keyword with FILE=..."
 	@echo "  test-file-function       Run a specific test function with FILE=... FUNC=..."
 	@echo "  test-fast                Run only last failed tests"
@@ -117,8 +123,8 @@ help::
 	@echo "  test-coverage-rep        Show full line-by-line coverage report"
 	@echo "  test-coverage-file       Show coverage for a specific file: FILE=..."
 	@echo ""
-	@echo "  check-updates            List outdated installed packages (informational)"
-	@echo "  check-toml               Check pyproject.toml for syntax validity"
+	@echo "  lock-outdated            List outdated installed packages (informational)"
+	@echo "  python-toml-check        Check pyproject.toml for syntax validity"
 	@echo ""
 	@echo "  clean-build              Remove build artifacts"
 	@echo "  clean-logs               Remove logs (logs/DEV/*.log only)"
@@ -127,7 +133,7 @@ help::
 	@echo "  clean-pyc                Remove .pyc and __pycache__ files"
 	@echo "  clean-all                Remove all build, test, cache, and log artifacts"
 	@echo ""
-	@echo "  build                    Build package for distribution"
+	@echo "  python-build             Build package for distribution"
 	@echo ""
 	@echo "  compose-up                 Start all services (detached)"
 	@echo "  compose-down               Stop all services (keep volumes)"
@@ -149,12 +155,12 @@ help::
 	@echo "  k8s-port-forward-all     Port-forward ALL services (DEPLOY_ENV=dev|qa|production)"
 	@echo "  k8s-wait                 Wait for services to become Ready (DEPLOY_ENV=...)"
 	@echo "  k8s-logs                 Aggregate/tail logs across services (DEPLOY_ENV=...)"
-	@echo "  deploy                   Full deploy + in-cluster verify gate (scripts/e2e.sh)"
-	@echo "  rebuild-and-roll         Rebuild each image, roll it, health-check (DEPLOY_ENV=...)"
+	@echo "  k8s-deploy               Full deploy + in-cluster verify gate (scripts/e2e.sh)"
+	@echo "  k8s-rebuild-and-roll     Rebuild each image, roll it, health-check (DEPLOY_ENV=...)"
 	@echo "  smoke-test               HTTP smoke-test the live surface (SMOKE_BASE_URL=...)"
-	@echo "  secrets                  Create/update a namespace Secret from .env (DEPLOY_ENV=...)"
+	@echo "  k8s-secrets              Create/update a namespace Secret from .env (DEPLOY_ENV=...)"
 	@echo "  db-backup                On-demand PostgreSQL backup (DEPLOY_ENV=...)"
-	@echo "  certs                    Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
+	@echo "  k8s-certs                Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
 	@echo "  (DEPLOY_ARGS=... passes extra flags through to the operational scripts)"
 	@echo "  kind-up                  Create (or reuse) the local kind cluster fst (KIND_NODE=floor|newest)"
 	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>)"
@@ -188,6 +194,30 @@ help::
 	@echo "  security-report-sbom|vuln|osv|vex|license   One section each"
 	@echo "  security-report-origin MODE=tsv   Raw rows for the triage/SLA loop"
 	@echo "  security-scan-search PATTERN=<re>  Grep a pattern across the JSON outputs"
+	@echo ""
+	@echo "Renamed (the old names work until the next minor release):"
+	@echo "  test-unit → unit-test"
+	@echo "  test-integration → integration-test"
+	@echo "  test-e2e → e2e-test"
+	@echo "  test-contract → contract-test"
+	@echo "  test-live → live-test"
+	@echo "  dev-tools-list → tools-list"
+	@echo "  dev-tools-outdated → tools-outdated"
+	@echo "  dev-tools-upgrade → tools-upgrade"
+	@echo "  check-all-dry → check"
+	@echo "  check-all → fmt check"
+	@echo "  deploy → k8s-deploy"
+	@echo "  certs → k8s-certs"
+	@echo "  secrets → k8s-secrets"
+	@echo "  rebuild-and-roll → k8s-rebuild-and-roll"
+	@echo "  kubeconform → k8s-schemas-check"
+	@echo "  lock → lock-refresh"
+	@echo "  check-updates → lock-outdated"
+	@echo "  export-requirements → lock-export"
+	@echo "  check-requirements-sync → lock-check"
+	@echo "  check-toml → python-toml-check"
+	@echo "  build → python-build"
+	@echo "  all → help"
 
 python-pinned:
 	@$(UV) python find $(PINNED_PYTHON) >/dev/null 2>&1 || { \
@@ -199,7 +229,7 @@ install: python-pinned
 develop: python-pinned
 	$(UV) sync --locked
 
-lock:
+lock-refresh:
 	$(UV) lock
 
 lock-check:
@@ -230,7 +260,7 @@ ruff-format-check:
 ruff-lint:
 	ruff check --no-fix $(RUFF_PATHS)
 
-# Auto-fixing lint, used only by check-all (never by CI, check-all-dry or prek).
+# Auto-fixing lint, used only by fmt (never by CI, check or prek).
 ruff-lint-fix:
 	ruff check --fix $(RUFF_PATHS)
 
@@ -342,11 +372,11 @@ tools-dry-run:
 pins-refresh:
 	@scripts/pins-refresh.sh
 
-dev-tools-list:
+tools-list:
 	@echo "Dev tools from pyproject.toml ([dependency-groups] dev):"
 	@printf "  - %s\n" $(DEV_TOOLS)
 
-version-check-:
+version-check:
 	@echo "Usage: make version-check-<package>"
 
 # Read-only. Membership is checked against uv.lock alone (no network); a failed index query
@@ -366,19 +396,20 @@ version-check-%:
 		echo "  $(ESC)[33mcould not check (offline?)$(ESC)[0m"; \
 	fi
 
-dev-tools-outdated:
+tools-outdated:
 	@echo "Checking dev tools for available updates..."
 	@rc=0; for P in $(DEV_TOOLS); do \
 		$(MAKE) --no-print-directory version-check-$$P || rc=1; \
 	done; exit $$rc
 
 # Re-lock only the dev tools (newest release at least 7 days old), then install the result.
-dev-tools-upgrade: python-pinned
+tools-upgrade: python-pinned
 	$(UV) lock $(foreach p,$(DEV_TOOLS),--upgrade-package $(p))
 	$(UV) sync --locked
 
-check-all: dev-tools-outdated ruff-format ruff-lint-fix mypy-check env-docs
-check-all-dry: dev-tools-outdated ruff-format-check ruff-lint mypy-check env-docs-check
+# fmt rewrites files (format, lint fixes, the env-var docs); check is the read-only gate before a pull request.
+fmt: ruff-format ruff-lint-fix env-docs
+check: tools-outdated ruff-format-check ruff-lint mypy-check env-docs-check
 
 # The hooks in .pre-commit-config.yaml, run by the pinned prek (mise.toml).
 precommit:
@@ -393,7 +424,7 @@ chart-unittest:
 # Every render of the chart (each environment x edge mode x monitoring flavour, every optional object,
 # the Cloud SQL proxy) and of the admin bootstrap, through kubeconform -strict against local schemas
 # only: no network. Needs scripts/tools.sh install helm4 kubeconform yq k8s-openapi.
-kubeconform:
+k8s-schemas-check:
 	scripts/ci/kubeconform.sh
 
 # The chart's rules in both monitoring flavours through the pinned promtool: `promtool check rules` on
@@ -420,7 +451,7 @@ crd-schemas-check:
 # ones that need a pinned artifact (helm, the Node tarball, the CRD sources) read what `make tools`
 # downloaded and verified into .tools; the Node and CRD tests fail, naming the install, without it.
 # Live tests are excluded on purpose (-m "not live") — they need a running
-# external backend and have their own `test-live` target. Resetting addopts
+# external backend and have their own `live-test` target. Resetting addopts
 # clears the default "not integration and not e2e and not live" marker filter
 # so the integration/e2e layers actually run (unit tests are unmarked).
 test:
@@ -430,24 +461,24 @@ test:
 # Relies on the default addopts marker filter ("not integration and not e2e and
 # not live"); `--cov` activates measurement over [tool.coverage.run] source, and
 # the 85% gate comes from [tool.coverage.report] fail_under — so a green local
-# `test-unit` means the CI coverage gate is green too.
-test-unit:
+# `unit-test` means the CI coverage gate is green too.
+unit-test:
 	$(PYTHON) -m pytest --cov --cov-report=term --cov-report=xml --junitxml=test-results/junit-unit.xml
 
 # INTEGRATION_JUNIT lets CI keep the SQLite and PostgreSQL runs' reports apart.
 INTEGRATION_JUNIT ?= test-results/junit-integration.xml
-test-integration:
+integration-test:
 	$(PYTHON) -m pytest tests/ -m integration -o addopts="" -v --junitxml=$(INTEGRATION_JUNIT)
 
-test-e2e:
+e2e-test:
 	$(PYTHON) -m pytest tests/ -m e2e -o addopts="" -v --junitxml=test-results/junit-e2e.xml
 
 # Schemathesis property tests from the OpenAPI document, in process. Not part of `test`: they use the
 # database selected by TEST_DATABASE_URL (PostgreSQL in CI; see wiki/testing.md).
-test-contract:
+contract-test:
 	$(PYTHON) -m pytest tests/contract -m contract -o addopts="" -v --junitxml=test-results/junit-contract.xml
 
-test-live:
+live-test:
 	$(PYTHON) -m pytest tests/ -m live -o addopts="" -v
 
 test-file:
@@ -491,10 +522,10 @@ clean-build:
 	@echo "Removing build artifacts..."
 	$(PYTHON) -c "import shutil, pathlib; [shutil.rmtree(p, ignore_errors=True) for p in map(pathlib.Path, ['dist', 'build']) if p.exists()]; [shutil.rmtree(p, ignore_errors=True) for p in pathlib.Path('.').rglob('*.egg-info')]"
 
-check-updates:
+lock-outdated:
 	$(UV) tree --outdated --depth 1 --frozen
 
-check-toml:
+python-toml-check:
 	@$(PYTHON) -c "import tomllib; tomllib.load(open('pyproject.toml', 'rb')); print('pyproject.toml syntax is valid')"
 
 clean-logs:
@@ -521,19 +552,15 @@ clean-all: clean-build clean-logs clean-cache clean-coverage clean-pyc
 # -------------------------------------------------------------------
 # Build
 # -------------------------------------------------------------------
-build:
+python-build:
 	$(PYTHON) -m build
 
 # For tools that read a requirements file: the locked runtime set with sha256 hashes, no editable project
 # line, no header (the header would print the command line). The file is not tracked (.gitignore).
 REQUIREMENTS ?= requirements.txt
-export-requirements:
+lock-export:
 	$(UV) export --frozen --no-dev --no-editable --no-emit-project --no-header --format requirements-txt --output-file $(REQUIREMENTS)
 	@echo "Done: $(REQUIREMENTS) written from uv.lock."
-
-check-requirements-sync:
-	$(UV) lock --check
-
 # -------------------------------------------------------------------
 # Docker Compose
 # -------------------------------------------------------------------
@@ -593,7 +620,7 @@ $(warning ⚠ HELM_RELEASE is deprecated and goes at the next minor release: use
 export DEPLOY_WARNED_HELM_RELEASE := 1
 endif
 DEPLOY_RELEASE ?= $(HELM_RELEASE)
-# Recipes that do not pass it inline (db-backup, certs, smoke-test) reach common.sh through the environment.
+# Recipes that do not pass it inline (db-backup, k8s-certs, smoke-test) reach common.sh through the environment.
 export DEPLOY_RELEASE
 endif
 ifneq ($(origin HELM_VALUES),undefined)
@@ -615,7 +642,7 @@ DEPLOY_RELEASE ?= your-service-name
 DEPLOY_VALUES ?=
 K8S_PORT ?= 8000
 # DEPLOY_ARGS is a pass-through for extra flags on the operational scripts
-# (e.g. `make deploy DEPLOY_ARGS=--only backend,frontend`); SMOKE_BASE_URL is the
+# (e.g. `make k8s-deploy DEPLOY_ARGS=--only backend,frontend`); SMOKE_BASE_URL is the
 # HTTP base the smoke-test target probes. Both default so a bare `make <target>`
 # works, exactly like DEPLOY_ENV / K8S_PORT above.
 DEPLOY_ARGS ?=
@@ -649,12 +676,12 @@ k8s-port-forward:
 	@echo "Port-forwarding backend on port $(K8S_PORT)..."
 	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) --only backend --port backend=$(K8S_PORT)
 
-# The full local-dev workflow beyond apply/status: the outer `deploy` gate
+# The full local-dev workflow beyond apply/status: the outer `k8s-deploy` gate
 # (scripts/e2e.sh: secrets → apply → wait → in-cluster verify), rebuild+roll
 # after a code change, all-service port-forward, live logs, the HTTP smoke
 # gate, and the specialised helpers. Each drives the Helm chart through its
 # operational script (nothing hard-coded; namespace/tag from values.$(DEPLOY_ENV).yaml).
-deploy:
+k8s-deploy:
 	@echo "Deploying + verifying $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))…"
 	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/e2e.sh deploy --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
@@ -671,7 +698,7 @@ k8s-port-forward-all:
 	@echo "Port-forwarding all $(DEPLOY_ENV) services (Ctrl-C to stop)…"
 	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
-rebuild-and-roll:
+k8s-rebuild-and-roll:
 	@echo "Rebuilding + rolling $(DEPLOY_ENV) services…"
 	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/rebuild-and-roll.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
@@ -679,7 +706,7 @@ smoke-test:
 	@echo "Smoke-testing the live HTTP surface at $(SMOKE_BASE_URL)…"
 	./scripts/smoke-test.sh --base-url $(SMOKE_BASE_URL) $(if $(SMOKE_HOST),--host $(SMOKE_HOST)) $(DEPLOY_ARGS)
 
-secrets:
+k8s-secrets:
 	@echo "Updating $(DEPLOY_ENV) secrets from .env (keys only; values masked)…"
 	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/secrets.sh update --env $(DEPLOY_ENV) -f .env $(DEPLOY_ARGS)
 
@@ -756,7 +783,7 @@ kind-csp-report-test:
 # After kind-deploy: the suites against the release, through scripts/ci/kind-forward.sh (it starts the
 # port-forwards, exports the URLs, runs the command, stops them). kind-zap is advisory: findings exit 0.
 kind-live:
-	scripts/ci/kind-forward.sh $(MAKE) test-live
+	scripts/ci/kind-forward.sh $(MAKE) live-test
 
 kind-smoke:
 	scripts/ci/kind-forward.sh $(MAKE) smoke-test
@@ -768,7 +795,7 @@ kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \
 	  scripts/ci/kind-forward.sh bash infra/security/local/scan-dast.sh
 
-certs:
+k8s-certs:
 	@echo "Wiring local self-signed TLS for $(DEPLOY_ENV) (cert-manager)…"
 	./scripts/certs-local.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
@@ -866,3 +893,53 @@ security-scan-search:
 # --- Clean ---
 security-clean:
 	$(SEC) clean
+
+# -------------------------------------------------------------------
+# ---- Renamed targets (class B): the old names work until the next minor release; each warns once and runs
+# the new target. One literal rule per name, so the names check sees them (tools/naming-exceptions.txt).
+# The + on each line: the alias still prints its ⚠ and runs the new target's dry run under `make -n`.
+# -------------------------------------------------------------------
+test-unit:
+	+@$(call RENAMED_TARGET,test-unit,unit-test)
+test-integration:
+	+@$(call RENAMED_TARGET,test-integration,integration-test)
+test-e2e:
+	+@$(call RENAMED_TARGET,test-e2e,e2e-test)
+test-contract:
+	+@$(call RENAMED_TARGET,test-contract,contract-test)
+test-live:
+	+@$(call RENAMED_TARGET,test-live,live-test)
+dev-tools-list:
+	+@$(call RENAMED_TARGET,dev-tools-list,tools-list)
+dev-tools-outdated:
+	+@$(call RENAMED_TARGET,dev-tools-outdated,tools-outdated)
+dev-tools-upgrade:
+	+@$(call RENAMED_TARGET,dev-tools-upgrade,tools-upgrade)
+check-all-dry:
+	+@$(call RENAMED_TARGET,check-all-dry,check)
+check-all:
+	+@$(call RENAMED_TARGET,check-all,fmt check)
+deploy:
+	+@$(call RENAMED_TARGET,deploy,k8s-deploy)
+certs:
+	+@$(call RENAMED_TARGET,certs,k8s-certs)
+secrets:
+	+@$(call RENAMED_TARGET,secrets,k8s-secrets)
+rebuild-and-roll:
+	+@$(call RENAMED_TARGET,rebuild-and-roll,k8s-rebuild-and-roll)
+kubeconform:
+	+@$(call RENAMED_TARGET,kubeconform,k8s-schemas-check)
+lock:
+	+@$(call RENAMED_TARGET,lock,lock-refresh)
+check-updates:
+	+@$(call RENAMED_TARGET,check-updates,lock-outdated)
+export-requirements:
+	+@$(call RENAMED_TARGET,export-requirements,lock-export)
+check-requirements-sync:
+	+@$(call RENAMED_TARGET,check-requirements-sync,lock-check)
+check-toml:
+	+@$(call RENAMED_TARGET,check-toml,python-toml-check)
+build:
+	+@$(call RENAMED_TARGET,build,python-build)
+all:
+	+@$(call RENAMED_TARGET,all,help)
