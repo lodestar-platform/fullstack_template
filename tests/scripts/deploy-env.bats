@@ -863,10 +863,22 @@ api_hosts() { jq -c .edge.hosts "$WORK_DIR/edge-hosts.json"; }
   run grep -q "helm upgrade" "$LOG"; [ "$status" -ne 0 ]
 }
 
+@test "a multi-line helm history stderr becomes one capped ::error:: line with no second workflow command" {
+  long="$(printf 'x%.0s' {1..1000})"
+  STUB_HISTORY_ERR="$(printf 'first\t\tline\n::warning::injected\n%s' "$long")" run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '::' <<<"$stderr")" -eq 1 ]
+  [[ "$stderr" == "::error::helm history svc -n svc-dev failed (exit 1): "* ]]
+  [[ "$stderr" == *"first line : :warning: :injected"* ]]
+  [[ "$stderr" == *"…; nothing deployed" ]]
+  [ "$(wc -l <<<"$stderr")" -eq 1 ]
+  [ "${#stderr}" -lt 420 ]
+}
+
 @test "helm history's temp files are removed after the run" {
   STUB_HISTORY_ERR="boom" run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [ -z "$(compgen -G "$WORK_DIR/helm-history.*" || true)" ]
+  [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
 }
 
 @test "bug: an interrupt during the public smoke leaves the Access token header file behind (fixed in T2l)" {

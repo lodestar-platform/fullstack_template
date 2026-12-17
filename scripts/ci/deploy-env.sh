@@ -236,8 +236,13 @@ helm history "$RELEASE" -n "$NAMESPACE" -o json >"$hist_out" 2>"$hist_err" || hi
 history="$(<"$hist_out")"; hist_msg="$(<"$hist_err")"
 rm -f "$hist_out" "$hist_err"
 if (( hist_rc != 0 )); then
-  [[ "$hist_msg" == *"release: not found"* ]] ||
+  [[ "$hist_msg" == *"release: not found"* ]] || {
+    # One annotation line: whitespace runs collapse to a space, "::" is broken so no workflow command forms, 300 characters at most.
+    hist_msg="${hist_msg//$'\n'/ }"; hist_msg="${hist_msg//$'\t'/ }"; hist_msg="${hist_msg//::/: :}"
+    while [[ "$hist_msg" == *"  "* ]]; do hist_msg="${hist_msg//  / }"; done
+    (( ${#hist_msg} <= 300 )) || hist_msg="${hist_msg:0:300}…"
     fail "helm history ${RELEASE} -n ${NAMESPACE} failed (exit ${hist_rc}): ${hist_msg:-no output}; nothing deployed"
+  }
   history='[]'
 fi
 recorded="$(jq -r '[.[] | select(.status == "deployed")] | last | .revision // empty' <<<"$history")"
