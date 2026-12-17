@@ -873,6 +873,7 @@ def test_blocking_without_git_says_to_install_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = fixture_tree(tmp_path)
+    blocking(monkeypatch, True)  # noqa: FBT003
 
     def no_git(*_args: object, **_kw: object) -> None:
         raise FileNotFoundError(2, "No such file or directory")
