@@ -163,7 +163,7 @@ These wrap [`infra/security/local/devsec.sh`](../infra/security/local/README.md)
 | `make security-report-sbom`, `-vuln`, `-osv`, `-vex`, `-license` | one section each |
 | `make security-report-origin MODE=tsv` | raw rows for the triage loop |
 | `make security-scan-search PATTERN=<regexp>` | grep a pattern across the JSON outputs |
-| `make security-clean` | remove the local scan output and the stray `scan.env` (never source, `.env.local` or images) |
+| `make security-clean` | remove the local scan output and the stray `scan.env` (never source, `.env.local` or images); it lists the paths and asks first, so an unattended run needs `make security-clean SEC_ARGS=--yes`; an output directory outside the repo is refused unless `DEVSEC_CLEAN_OUTSIDE=1` |
 
 Nothing pushes an SBOM, a signature or an attestation from a laptop: that happens only in the release workflow, on `main` and `v*` tags ([Image operations](./ci-cd.md#image-operations), [Conventions](../CONVENTIONS.md#5-image-level-ops-run-on-main-and-release-tags-only)). Treat the target as unavailable
 

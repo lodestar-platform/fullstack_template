@@ -458,6 +458,22 @@ kubectl --context=<context> get namespaces
 
 **Solution**: `unset TOOLS_DEST` and run `make security-tools`, no sudo. It installs into the repo's `.tools/bin`. Copies an older run left in `/usr/local/bin` are harmless, because `.tools/bin` comes first on PATH; remove them only if you want them gone.
 
+### `make security-clean` exits 2: `pass --yes`
+
+**Symptom**: `clean: not a terminal and no confirmation; pass --yes to remove the paths above`, exit 2, nothing removed.
+
+**Cause**: `security-clean` deletes the scan output and asks first. With no terminal (CI, a script, a pipe) it cannot ask.
+
+**Solution**: run `make security-clean SEC_ARGS=--yes`, or `infra/security/local/devsec.sh clean --yes`.
+
+### `make security-clean` exits 2: outside the repo
+
+**Symptom**: `clean: refusing '<dir>' (resolves to '<path>', outside the repo); set DEVSEC_CLEAN_OUTSIDE=1 to allow it`, exit 2, nothing removed.
+
+**Cause**: `SEC_OUTPUT_DIR` points outside the repository (directly, through `..`, or through a symlink), and `clean` will not delete a directory it does not own.
+
+**Solution**: if the directory is the scan output you meant, run `DEVSEC_CLEAN_OUTSIDE=1 make security-clean SEC_ARGS=--yes`. Otherwise fix `SEC_OUTPUT_DIR`.
+
 ---
 
 ## Dependency updates (Renovate)
