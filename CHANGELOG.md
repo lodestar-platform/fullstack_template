@@ -55,7 +55,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Security
 
-- **`infra/security/local/scan-dast.sh` no longer opens the report dir to every user or publishes the target on every interface.** The `dast` output dir is mode 0750 (an older run's `a+rwx` dir is tightened), ZAP runs as the calling user (`--user <uid>:<gid>`, `HOME=/tmp`), the app container publishes on `127.0.0.1` only, and the teardown joins the `_helpers.sh` cleanup registry on exit, INT and TERM. Adopting: nothing to change for `devsec.sh dast` or `dast.yml`; a setup that reached the scan target (`DAST_PORT`) from another host must scan over a tunnel or a port-forward, and one that reads `dast/` as another user must share its group.
+- **`infra/security/local/scan-dast.sh` no longer opens the report dir to every user or publishes the target on every interface.** The `dast` output dir is mode 0750 (an older run's `a+rwx` dir is tightened), ZAP runs as the calling user (`--user <uid>:<gid>`, `HOME=/tmp`), the app container publishes on `127.0.0.1` only, and the teardown joins the `_helpers.sh` cleanup registry on exit, INT and TERM. Adopting: nothing to change for `devsec.sh dast` or `dast.yml`; rootless Docker, rootless Podman and userns-remap daemons are handled automatically (ZAP runs as container root on a rootless daemon, `--userns=host` under userns-remap). Running the scan as root needs `ALLOW_ROOT=1`. A setup that reached the scan target (`DAST_PORT`) from another host must scan over a tunnel or a port-forward, and one that reads `dast/` as another user must share its group.
 
 ## [4.6.0] — 2026-12-16
 

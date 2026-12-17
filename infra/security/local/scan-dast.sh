@@ -45,6 +45,7 @@ USAGE
   exit 0
 }
 case "${1:-}" in -h|--help) usage ;; esac
+assert_non_root                                          # ZAP would run as uid 0; ALLOW_ROOT=1 overrides
 
 # ---------- Defaults ----------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -183,8 +184,9 @@ if [[ "$ready" -ne 1 ]]; then
 fi
 
 # ---------- Scan (ZAP baseline over the running app) -------------------------
-# ZAP runs as the caller's uid:gid, so the 0750 OUT_DIR is writable by it with no world access; HOME=/tmp
-# gives that arbitrary uid a writable home inside the (--rm) container for ZAP's own state.
+# ZAP runs as the caller (zap_user_args below), so the 0750 OUT_DIR is writable by it with no world access.
+# HOME=/tmp and -Duser.home=/tmp give that arbitrary uid a writable home inside the (--rm) container: a
+# uid with no passwd entry makes Java's user.home "?", and ZAP then fails to create ~/.ZAP.
 # ZAP writes its reports into the mounted /zap/wrk (→ the host OUT_DIR). A finding
 # exits non-zero — capture it as the verdict, still write both reports, via an
 # `if` so `set -e`/ERR does not abort before the teardown trap has a chance.
@@ -193,12 +195,36 @@ zap_json="${OUT_DIR}/zap.json"
 report="${OUT_DIR}/report.json"
 # ZAP must reach the app it just started: --network host puts ZAP on the same
 # network as the app's published port, so the target URL resolves the same way
-# on a native daemon and on the CI docker:dind runner (Linux; --network host is
+# on a native daemon and on the CI runner's own Docker daemon (Linux; --network host is
 # not portable to macOS/Windows Docker Desktop — a documented local caveat).
-_show_run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
+# Drop the previous run's ZAP outputs: files an older run left under another uid could block the write.
+[[ "$DRY_RUN" == "true" ]] || rm -f "$zap_json" "${OUT_DIR}/zap.yaml"
+# zap_user_args — fill zap_user with the --user flags for ZAP. A rootless daemon (Docker, Podman) maps
+# container root to the caller, so root is the user that can write the caller-owned dir there; a
+# userns-remap daemon needs --userns=host for the caller's uid to be the real one. A failed detection
+# keeps the plain uid:gid. No daemon call under --dry-run.
+zap_user_args() {
+  zap_user=(--user "$(id -u):$(id -g)")
+  [[ "$DRY_RUN" != "true" ]] || return 0
+  local v
+  if v="$("$SECURITY_DOCKER_BIN" info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" && [[ "$v" == "true" ]]; then
+    zap_user=(--user 0:0)
+    return 0
+  fi
+  if v="$("$SECURITY_DOCKER_BIN" info --format '{{json .SecurityOptions}}' 2>/dev/null)"; then
+    if [[ "$v" == *name=rootless* ]]; then
+      zap_user=(--user 0:0)
+    elif [[ "$v" == *name=userns* ]]; then
+      zap_user+=(--userns=host)
+    fi
+  fi
+  return 0
+}
+zap_user_args
+_show_run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" "${zap_user[@]}" -e HOME=/tmp -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
   zap-baseline.py -t "$DAST_TARGET_URL" \
   -J "$(basename "$zap_json")"
-if run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
+if run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" "${zap_user[@]}" -e HOME=/tmp -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
       zap-baseline.py -t "$DAST_TARGET_URL" \
       -J "$(basename "$zap_json")"; then
   zap_rc=0
