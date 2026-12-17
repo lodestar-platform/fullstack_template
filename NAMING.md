@@ -79,8 +79,7 @@ A tool's own word keeps its form (`kubeconfig`). The check flags the known short
 | N2.9 | Sourced shell libraries live in a `lib/` folder, never beside the scripts under a leading `_` | `kind.sh` in `lib/` |
 | N2.10 | A leading `_` in a file name only where the tool gives it meaning | Helm `_helpers.tpl`, Python `_private.py` |
 
-The check skips `frontend/` and `docs-site/`: Next.js and Astro define the names there (route folders,
-PascalCase components).
+In `frontend/` and `docs-site/` the check looks only at TypeScript module names (kebab-case, components PascalCase). Everything else there follows its framework's conventions (Next.js route folders, Astro pages): a known gap, left to review.
 
 ## 3. Environment variables and settings
 
@@ -88,12 +87,12 @@ PascalCase components).
 |---|---|---|
 | N3.1 | `UPPER_SNAKE` (make variables too) | `DEPLOY_ENV` |
 | N3.2 | A name a tool or platform defines keeps its form and its meaning | `KUBECONFIG`, `GITHUB_SHA`, `NO_COLOR`, `CI` |
-| N3.3 | Never invent a name under a prefix a tool reserves: `ACTIONS_`, `AWS_`, `BATS_`, `CLOUDSDK_`, `DOCKER_`, `GH_`, `GIT_`, `GITHUB_`, `GOOGLE_`, `HELM_`, `KUBE_`, `KUBECTL_`, `LC_`, `MISE_`, `NPM_CONFIG_`, `OS_`, `OTEL_`, `RUNNER_`, `TF_`, `UV_`, `XDG_` | Helm reads `HELM_MAX_HISTORY`, so ours must not sit beside it as `HELM_HISTORY_MAX` |
+| N3.3 | Never invent a name under a prefix a tool reserves: `ACTIONS_`, `AWS_`, `BATS_`, `CLOUDSDK_`, `DOCKER_`, `GH_`, `GIT_`, `GITHUB_`, `GOOGLE_`, `HELM_`, `KUBE_`, `KUBECTL_`, `LC_`, `MISE_`, `NPM_CONFIG_`, `OS_`, `OTEL_`, `RUNNER_`, `TF_`, `UV_`, `XDG_` | Helm reads `HELM_MAX_HISTORY`, so ours must not sit beside it as `HELM_HISTORY_MAX`. The shared convention reserves `KUBE`; this file narrows it to `KUBE_` and `KUBECTL_` (and `KUBECONFIG`), so another tool's `KUBESCAPE_` is not caught. The check cannot tell our names from a tool's own (`GH_TOKEN`), so each upstream read it reports needs an exceptions line |
 | N3.4 | The environment carries **run-wide settings** only. The template has no prefix of its own (it becomes the adopter's project), so it uses an area prefix: `DEPLOY_`, `KIND_`, `DB_`, `SECURITY_`. Two shared run-mode names stay bare: `DRY_RUN`, `NO_COLOR`. A value for one command is a flag, not a variable (N4.4). There is no repository prefix (no `TEMPLATE_`, no service name): the service name is a placeholder ("The placeholder" below) | `DEPLOY_ENV`, `KIND_NODE` |
 | N3.5 | Booleans: write `1`. Read `1`, `true`, `yes`, `on` as on, and `0`, `false`, `no`, `off`, empty or unset as off. Anything else exits 2 naming the variable. GitHub variables: `true` / `false` | `DRY_RUN=1` |
 | N3.6 | Boolean names are positive. Switches are `<FEATURE>_ENABLED`. No `_ON`, `_ENABLE`, `ENABLE_`, `DISABLE_` (`NO_COLOR` excepted) | `PREVIEW_ENABLED` |
 | N3.7 | Enumerations are lowercase words. The accepted set is in the docs and in the error message | |
-| N3.8 | Suffixes: `_FILE`, `_DIR`, `_URL`, `_ID`, `_SA`, `_HOST`, `_PORT`. Every number names its unit, durations included (`_SECONDS`, `_DAYS`, `_GIB`, `_PERCENT`) | `DEPLOY_TIMEOUT_SECONDS` |
+| N3.8 | Suffixes: `_FILE`, `_DIR`, `_URL`, `_ID`, `_SA`, `_HOST`, `_PORT`. Every number names its unit, durations included (`_SECONDS`, `_DAYS`, `_GIB`, `_PERCENT`). The check flags a duration name (`*_TIMEOUT`, `*_INTERVAL`, `*_DELAY`, `*_WAIT`, `*_DEADLINE`, `*_PERIOD`) only where its default is a number other than 0 or 1; a `*_WAIT` that defaults to 0 or 1 is a boolean, and a default such as `5m` carries its unit | `DEPLOY_TIMEOUT_SECONDS` |
 | N3.9 | A list has a plural name and comma-separated values, with no spaces | `TRUSTED_PROXY_CIDRS` |
 | N3.10 | A secret's name ends in its kind: `_TOKEN`, `_PASSWORD`, `_KEY`. Prefer `<NAME>_FILE` pointing at a mode-600 file | |
 | N3.11 | A value that is not secret is a variable, never a secret, and lives in one place only | |
@@ -102,21 +101,21 @@ PascalCase components).
 
 | # | Rule | Example |
 |---|---|---|
-| N4.1 | A target is kebab-case `<area>-<verb>[-<variant>]`, its area one of the area words below. Whole-system verbs stand alone: `help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test`. No trailing hyphen | `kind-up`, `compose-down`; `test` |
+| N4.1 | A target is kebab-case `<area>-<verb>[-<variant>]`, its area one of the area words below. A single-word target is one of the whole-system verbs, which stand alone: `help`, `tools`, `up`, `down`, `start`, `stop`, `check`, `status`, `plan`, `apply`, `render`, `fmt`, `lint`, `test`. No trailing hyphen | `kind-up`, `compose-down`; `test` |
 | N4.2 | `make <area>-<verb>` runs the script of that area when there is one | `make kind-up` runs `scripts/kind-up.sh` |
 | N4.3 | `test` runs every suite and `<suite>-test` one; `check` runs every gate and `<area>-check` one | `unit-test`, `e2e-test`; `docs-check` |
 | N4.4 | A value a person gives one target is that script's long option, written `UPPER_SNAKE`; the Makefile passes it as the option, never through the environment | `make kind-up KIND_NODE=floor` passes `--kind-node floor` |
 | N4.5 | Every target a person runs has a help line. `help` is the default goal. Every target is `.PHONY` unless it makes a file | |
 
-**Area words** (the only first segments of multi-part make targets and of script names; the check reads this line):
+**Area words** (the only first segments of multi-part make targets and of script names). The check reads this line for **make targets** only; the first segment of a script name is a review rule until the class A step. `test` is the whole-system verb, not an area: a suite's target is `<suite>-test` (N4.3) and a suite word leads a target only in that form.
 
-Area words: chart, compose, crd, db, dev, docs, env, frontend, image, k8s, kind, lock, mypy, openapi, pins, python, renovate, ruff, rules, security, smoke, test, tools, version
+Area words: chart, compose, crd, db, docs, env, frontend, image, k8s, kind, lock, mypy, openapi, pins, python, renovate, ruff, rules, security, smoke, tools, version
 
-- `chart`: the Helm chart; `compose`: Docker Compose; `crd`: CRD schemas; `db`: the database; `dev`: the developer toolchain
+- `chart`: the Helm chart; `compose`: Docker Compose; `crd`: CRD schemas; `db`: the database
 - `docs`: the docs checks; `env`: the environment-variable docs; `frontend`: the Next.js app; `image`: image builds and checks
-- `k8s`: the Kubernetes deploy flow; `kind`: the local kind cluster; `lock`: `uv.lock`; `mypy`, `ruff`: the linters; `openapi`: the API document
+- `k8s`: the Kubernetes deploy flow; `kind`: the local kind cluster; `lock`: `uv.lock`, a tool's own lock file, which the `pin` row of the glossary excepts (not the run lock); `mypy`, `ruff`: the linters; `openapi`: the API document
 - `pins`: the pinned versions; `python`: the interpreter; `renovate`: the dependency bot; `rules`: the alert rules
-- `security`: the supply-chain scans; `smoke`: smoke tests; `test`: the test suites; `tools`: the pinned toolchain; `version`: version checks
+- `security`: the supply-chain scans; `smoke`: smoke tests; `tools`: the pinned toolchain, with the developer tools (`dev-tools-*` targets become `tools-*` in the class B step, so there is no `dev` area); `version`: version checks
 
 ## 5. Shell
 
