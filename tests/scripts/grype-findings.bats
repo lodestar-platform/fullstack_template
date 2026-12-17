@@ -6,8 +6,8 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/grype-findings.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/grype-findings.sh"
   REPORT="$BATS_TEST_TMPDIR/report.json"
   CONFIG="$BATS_TEST_TMPDIR/grype.yaml"
 }
@@ -159,7 +159,7 @@ run_script() { run bash "$SCRIPT" "$REPORT" "$CONFIG" "backend (linux-amd64)"; }
 }
 
 @test "the Findings summary step runs grype-findings and tees it to the step summary" {
-  run yq -r '.jobs.grype.steps[] | select(.name == "Findings summary") | .run' "$ROOT/.github/workflows/reusable-build.yml"
+  run yq -r '.jobs.grype.steps[] | select(.name == "Findings summary") | .run' "$REPO_ROOT/.github/workflows/reusable-build.yml"
   [ "$status" -eq 0 ]
   [[ "$output" == *"set -o pipefail"* ]]
   # shellcheck disable=SC2016 # a literal $GITHUB_STEP_SUMMARY in the workflow text

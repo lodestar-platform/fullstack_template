@@ -50,13 +50,13 @@
 # release and namespace names, the kind values instead of values.preview.yaml).
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/ci/migration-job-lib.sh"
+source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/ci/edge-api-host-lib.sh"
+source "$REPO_ROOT/scripts/ci/edge-api-host-lib.sh"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/ci/deploy-settings-lib.sh"
+source "$REPO_ROOT/scripts/ci/deploy-settings-lib.sh"
 fail() { echo "::error::$*" >&2; exit 1; }
 
 for v in SERVICE_NAME DEPLOY_ENV CHART_DIR DEPLOY_IMAGES DIGESTS IMAGE_TAG HELM_TIMEOUT BACKEND_PORT API_VERSION; do
@@ -81,9 +81,9 @@ case "$DEPLOY_ENV" in
 esac
 WORK_DIR="${WORK_DIR:-${RUNNER_TEMP:-}}"
 [[ -n "$WORK_DIR" ]] || fail "WORK_DIR or RUNNER_TEMP is required"
-MATRIX_CMD="${MATRIX_CMD:-python3 $ROOT/.github/scripts/container_matrix.py}"
-VERIFY_SCRIPT="${VERIFY_SCRIPT:-$ROOT/scripts/ci/deploy-verify.sh}"
-SMOKE_SCRIPT="${SMOKE_SCRIPT:-$ROOT/scripts/smoke-test.sh}"
+MATRIX_CMD="${MATRIX_CMD:-python3 $REPO_ROOT/.github/scripts/container_matrix.py}"
+VERIFY_SCRIPT="${VERIFY_SCRIPT:-$REPO_ROOT/scripts/ci/deploy-verify.sh}"
+SMOKE_SCRIPT="${SMOKE_SCRIPT:-$REPO_ROOT/scripts/smoke-test.sh}"
 RELEASE="$SERVICE_NAME" NAMESPACE="${SERVICE_NAME}-${DEPLOY_ENV}" PUBLIC_URL=""
 if [[ -n "$PREVIEW_PR" ]]; then
   [[ "$PREVIEW_PR" =~ ^[1-9][0-9]{0,9}$ ]] || fail "PREVIEW_PR must be a pull request number"

@@ -4,7 +4,7 @@
 # scan-dast.sh), the single source shared by the CI `dast_scan` job and
 # `devsec.sh dast`. Two stubs go on PATH: `docker` (records its argv; `run -d`
 # echoes a container id, `--rm … zap-baseline.py` writes the SARIF/JSON and exits
-# ${ZAP_EXIT:-0}, `info` exits ${DOCKER_INFO_EXIT:-0}, `rm -f` tears down) and
+# ${ZAP_EXIT:-0}, `info` exits ${STUB_DOCKER_INFO_EXIT:-0}, `rm -f` tears down) and
 # `curl` (the health probe: succeeds only after ${HEALTH_OK_AFTER:-0} calls). So
 # the scan logic — docker-availability guard, start-app → bounded health-poll →
 # zap-baseline.py → ALWAYS tear down → SARIF merge + report.json, advisory
@@ -21,14 +21,14 @@ setup() {
 }
 
 # _stubs HEALTH_OK_AFTER ZAP_EXIT — install the docker + curl stubs and their env.
-# DOCKER_INFO_EXIT (optional 3rd arg) drives the "docker unavailable" case.
+# STUB_DOCKER_INFO_EXIT (optional 3rd arg) drives the "docker unavailable" case.
 # HEALTH_RETRIES (optional 4th arg) bounds the health-poll (small for the
 # never-ready case). The app image / target URL / health-delay are exported here
 # (inside the helper) rather than in the @test bodies, so shellcheck does not
 # flag them as test-local (SC2030/SC2031: a @test runs in a subshell).
 _stubs() {
   local health_ok="${1:-0}" zap_exit="${2:-0}"
-  export DOCKER_INFO_EXIT="${3:-0}"
+  export STUB_DOCKER_INFO_EXIT="${3:-0}"
   export HEALTH_OK_AFTER="$health_ok"
   export ZAP_EXIT="$zap_exit"
   export DAST_HEALTH_RETRIES="${4:-5}"
@@ -48,7 +48,7 @@ _stubs() {
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$DOCKER_ARGV"
 case "${1:-}" in
-  info) exit "${DOCKER_INFO_EXIT:-0}" ;;
+  info) exit "${STUB_DOCKER_INFO_EXIT:-0}" ;;
   run)
     is_start=0; is_zap=0
     for a in "$@"; do
@@ -107,7 +107,7 @@ EOF
   export CURL_CALLS="$BATS_TEST_TMPDIR/curl.calls"; : > "$CURL_CALLS"
 }
 
-# _repo — a fixture repo root (the scan takes PROJECT_ROOT; here it is only the
+# _repo — a fixture repo root (the scan takes REPO_ROOT; here it is only the
 # ZAP target's provenance, so any dir stands in).
 _repo() {
   local root="$BATS_TEST_TMPDIR/repo"
@@ -162,7 +162,7 @@ _repo() {
 
 @test "docker unavailable degrades to SKIPPED — exits 0, no hard-die, nothing started" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
-  _stubs 0 0 1                     # DOCKER_INFO_EXIT=1 → daemon down
+  _stubs 0 0 1                     # STUB_DOCKER_INFO_EXIT=1 → daemon down
   root="$(_repo)"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]

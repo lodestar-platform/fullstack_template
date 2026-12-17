@@ -10,8 +10,8 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/rules-test.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/rules-test.sh"
   stubs_init
   stub helm '[[ -z "${STUB_HELM_FAIL:-}" ]] || exit 1; echo "kind: PrometheusRule"'
   # yq: the group count is $STUB_GROUPS (default 2); every other call prints a rule-file stand-in

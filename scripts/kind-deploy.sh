@@ -31,17 +31,17 @@
 # ===========================================================================
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/kind.sh"
+source "$REPO_ROOT/scripts/lib/kind.sh"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/ci/migration-job-lib.sh"
+source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/sha256.sh"
-CHART="$ROOT/charts/your-service-name"
+source "$REPO_ROOT/scripts/lib/sha256.sh"
+CHART="$REPO_ROOT/charts/your-service-name"
 ENV_NAME=local
 RELEASE=your-service-name
-NS="$RELEASE-$ENV_NAME"
+NAMESPACE="$RELEASE-$ENV_NAME"
 CT_NS="$RELEASE-ct"
 GROUP=system:authenticated
 
@@ -94,7 +94,7 @@ client="$(minor clientVersion "$(kubectl version -o json)")"
 echo "kind-deploy: using $pin (1.$client client, 1.$server server)"
 
 # ---- The identities ---------------------------------------------------------------------------
-cd "$ROOT"
+cd "$REPO_ROOT"
 kc() { kubectl --context "$CONTEXT" "$@"; }
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
 deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.$ENV_NAME.yaml")"
@@ -160,7 +160,7 @@ bootstrap() { scripts/k8s-bootstrap.sh "$ENV_NAME" --release "$RELEASE" --namesp
 bootstrap "$CT_NS"
 # The pinned source and sha256 of charts/your-service-name/ci/crds/sources.tsv, from the crd-sources cache.
 crd_sha="$(awk -F'\t' '$1 == "gateway-api" {print $4}' "$CHART/ci/crds/sources.tsv")"
-crd="$ROOT/.tools/crd-sources/$crd_sha"
+crd="$REPO_ROOT/.tools/crd-sources/$crd_sha"
 [[ -f "$crd" ]] || die "$crd is missing: run scripts/tools.sh install crd-sources"
 [[ "$(sha256::hash "$crd")" == "$crd_sha" ]] || die "$crd does not match its pinned sha256"
 kc apply --server-side -f "$crd" >/dev/null
@@ -192,13 +192,13 @@ deploy() { # chart dir, extra helm args...
   local chart="$1"; shift
   local -a args
   local rc=0
-  mapfile -t args < <(kind_args "$chart" "$NS")
-  helm_as upgrade --install "$RELEASE" "$chart" -n "$NS" -f "$chart/values.local.yaml" -f "$values" \
+  mapfile -t args < <(kind_args "$chart" "$NAMESPACE")
+  helm_as upgrade --install "$RELEASE" "$chart" -n "$NAMESPACE" -f "$chart/values.local.yaml" -f "$values" \
     "${args[@]}" --history-max 5 --server-side=true --force-conflicts --wait --wait-for-jobs --timeout 9m "$@" \
     2>&1 | tee "$WORK/helm.log" || rc=$?
   ! grep -qi forbidden "$WORK/helm.log" || die "the deployer was refused: $(grep -i forbidden "$WORK/helm.log")"
   if (( rc != 0 )); then
-    migration_job_lib::report_newest "$NS" "$RELEASE" >&2
+    migration_job_lib::report_newest "$NAMESPACE" "$RELEASE" >&2
     die "helm upgrade --install failed ($rc); the migration Job's status and logs are above"
   fi
 }
@@ -206,20 +206,20 @@ migrated() { # the migration Job of the current revision succeeded; --admin: rea
   local rev job
   local -a h=(helm_as)
   [[ "${1-}" != --admin ]] || h=(helm --kube-context "$CONTEXT")
-  rev="$("${h[@]}" history "$RELEASE" -n "$NS" --max 1 -o json | jq -r '.[0].revision')"
-  job="$(kc -n "$NS" get jobs -l app.kubernetes.io/component=migration -o json |
+  rev="$("${h[@]}" history "$RELEASE" -n "$NAMESPACE" --max 1 -o json | jq -r '.[0].revision')"
+  job="$(kc -n "$NAMESPACE" get jobs -l app.kubernetes.io/component=migration -o json |
     jq -r --arg r "-r$rev" '.items[] | select(.metadata.name | endswith($r)) | select(.status.succeeded == 1) | .metadata.name')"
   [[ -n "$job" ]] || die "no succeeded migration Job for revision $rev"
   ok "migration Job $job (revision $rev) succeeded"
 }
 psql_db() {
-  kc -n "$NS-db" exec "$fullname-postgresql-0" -- psql -X -q -t -A -v ON_ERROR_STOP=1 \
+  kc -n "$NAMESPACE-db" exec "$fullname-postgresql-0" -- psql -X -q -t -A -v ON_ERROR_STOP=1 \
     -U "$(yq '.postgresql.auth.user' "$CHART/values.yaml")" -d "$(yq '.postgresql.auth.database' "$CHART/values.yaml")" -c "$1"
 }
 uids() { # the namespaces and the database's volumes, by uid
-  kc get namespace "$NS" "$NS-db" -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.uid}{"\n"}{end}'
+  kc get namespace "$NAMESPACE" "$NAMESPACE-db" -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.uid}{"\n"}{end}'
   local pv
-  for pv in $(kc -n "$NS-db" get pvc -o jsonpath='{.items[*].spec.volumeName}'); do
+  for pv in $(kc -n "$NAMESPACE-db" get pvc -o jsonpath='{.items[*].spec.volumeName}'); do
     kc get pv "$pv" -o jsonpath='{.metadata.name}={.metadata.uid}{"\n"}'
   done
 }
@@ -233,7 +233,7 @@ if [[ -n "$base" ]]; then
   # the first backup on a WaitForFirstConsumer class, so its --wait would time out: install it
   # without backups (the upgrade below turns them on).
   base_extra=()
-  base_db="$(helm template "$RELEASE" "$base_chart" -n "$NS" -f "$base_chart/values.local.yaml" -f "$values" \
+  base_db="$(helm template "$RELEASE" "$base_chart" -n "$NAMESPACE" -f "$base_chart/values.local.yaml" -f "$values" \
     --show-only templates/postgresql-statefulset.yaml 2>/dev/null || true)"
   if ! grep -q 'claimName: .*-pg-backup-pvc' <<<"$base_db"; then
     echo "kind-deploy: the base chart does not bind its backup PVC at install: installing it without backups"
@@ -261,8 +261,8 @@ if [[ -n "$base" ]]; then
       entry="$(ID="$id" jq -c '.include[] | select(.id == env.ID)' <<<"$base_matrix")"
       ref="kind-$CLUSTER/$id:$tag"
       built+=("$ref")
-      (cd "$WORK/src" && GIT_DIR="$ROOT/.git" SOURCE_URL="${SOURCE_URL:-https://example.invalid/local/kind}" \
-        VCS_REF="$commit" VCS_BRANCH=base bash "$ROOT/scripts/ci/build-image.sh" "$entry" "$ref")
+      (cd "$WORK/src" && GIT_DIR="$REPO_ROOT/.git" SOURCE_URL="${SOURCE_URL:-https://example.invalid/local/kind}" \
+        VCS_REF="$commit" VCS_BRANCH=base bash "$REPO_ROOT/scripts/ci/build-image.sh" "$entry" "$ref")
       kind load docker-image --name "$CLUSTER" "$ref"
       docker image rm "$ref" >/dev/null
       base_extra+=(--set-string "images.$id.registry=" --set-string "images.$id.repository=kind-$CLUSTER/$id"
@@ -270,13 +270,13 @@ if [[ -n "$base" ]]; then
       echo "kind-deploy: built the base commit's $id image (this checkout has none)"
     done < <(jq -r '.include[].id' <<<"$base_matrix")
     step "install the chart of the base commit $base as cluster admin (it predates the deployer model)"
-    mapfile -t base_args < <(kind_args "$base_chart" "$NS")
-    helm --kube-context "$CONTEXT" upgrade --install "$RELEASE" "$base_chart" -n "$NS" --create-namespace \
+    mapfile -t base_args < <(kind_args "$base_chart" "$NAMESPACE")
+    helm --kube-context "$CONTEXT" upgrade --install "$RELEASE" "$base_chart" -n "$NAMESPACE" --create-namespace \
       -f "$base_chart/values.local.yaml" -f "$values" "${base_args[@]}" "${base_extra[@]}" \
       --server-side=true --force-conflicts --wait --wait-for-jobs --timeout 9m
   else
     step "install the chart of the base commit $base, as the deployer"
-    bootstrap "$NS"
+    bootstrap "$NAMESPACE"
     deploy "$base_chart" "${base_extra[@]}"
   fi
   if [[ "$predates" == true ]]; then migrated --admin; else migrated; fi
@@ -286,8 +286,8 @@ if [[ -n "$base" ]]; then
   ok "row written; namespaces and volumes recorded: $(paste -sd' ' "$WORK/before")"
   if [[ "$predates" == true ]]; then
     step "move the release onto the bootstrap (scripts/migrate-to-bootstrap.sh, as cluster admin)"
-    mapfile -t head_args < <(kind_args "$CHART" "$NS")
-    scripts/migrate-to-bootstrap.sh "$ENV_NAME" --context "$CONTEXT" --release "$RELEASE" --namespace "$NS" \
+    mapfile -t head_args < <(kind_args "$CHART" "$NAMESPACE")
+    scripts/migrate-to-bootstrap.sh "$ENV_NAME" --context "$CONTEXT" --release "$RELEASE" --namespace "$NAMESPACE" \
       --values "$values" "${head_args[@]}" --yes
     ok "migrated onto the bootstrap"
   fi
@@ -303,18 +303,18 @@ if [[ -n "$base" ]]; then
   ok "the database row survived the upgrade"
 else
   step "install this checkout's chart, as the deployer"
-  bootstrap "$NS"
+  bootstrap "$NAMESPACE"
   deploy "$CHART"
   migrated
 fi
 step "helm test, as the deployer"
-helm_as test "$RELEASE" -n "$NS" --timeout 5m
+helm_as test "$RELEASE" -n "$NAMESPACE" --timeout 5m
 ok "helm test passed"
 
 step "a backup, then its verification (Jobs from the two CronJobs, as admin)"
 # The backup PVC was bound at install (the PostgreSQL Pod mounts it read-only); the backup Job
 # writes a dump on that node and the verify Job restores the newest one into a scratch database.
-db_ns="$NS-db"
+db_ns="$NAMESPACE-db"
 run_job() { # name, cronjob, the log line it must print
   kc -n "$db_ns" delete job "$1" --ignore-not-found >/dev/null
   kc -n "$db_ns" create job "$1" --from="cronjob/$2" >/dev/null
@@ -348,25 +348,25 @@ ok "backup Job wrote $dump; the verify Job restored it"
 # ---- 5. The WAF ---------------------------------------------------------------------------------
 step "the WAF on (an upgrade, as the deployer)"
 deploy "$CHART" --set waf.enabled=true
-[[ "$(kc get namespace "$NS" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" == restricted ]] ||
-  die "$NS does not enforce the restricted profile"
-waf="$(kc -n "$NS" get pods -l app.kubernetes.io/component=waf -o json | jq '.items[0]')"
+[[ "$(kc get namespace "$NAMESPACE" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" == restricted ]] ||
+  die "$NAMESPACE does not enforce the restricted profile"
+waf="$(kc -n "$NAMESPACE" get pods -l app.kubernetes.io/component=waf -o json | jq '.items[0]')"
 [[ "$(jq -r '.spec.securityContext.runAsUser' <<<"$waf")" == 65532 ]] || die "the WAF Pod spec does not run as 65532"
 running_uid="$(jq -r '.status.containerStatuses[0].user.linux.uid // empty' <<<"$waf")"
 [[ "$running_uid" == 65532 ]] || die "the running WAF container reports uid '${running_uid}', not 65532"
 [[ "$(jq -r '.status.conditions[] | select(.type == "Ready") | .status' <<<"$waf")" == True ]] || die "the WAF Pod is not Ready"
 [[ "$(jq -r '.status.containerStatuses[0].restartCount' <<<"$waf")" == 0 ]] || die "the WAF container restarted"
 ok "the WAF Pod was admitted under enforce=restricted, runs as uid 65532 (spec and running container), probes pass"
-helm_as test "$RELEASE" -n "$NS" --timeout 5m
+helm_as test "$RELEASE" -n "$NAMESPACE" --timeout 5m
 ok "helm test passed with the WAF: a benign request 200, an XSS probe 403"
 
 # ---- 6. The deploy-ops checks of the deployer ----------------------------------------------------
 step "the deployer's deploy-ops rights ($deployer)"
-helm_as status "$RELEASE" -n "$NS" >/dev/null
+helm_as status "$RELEASE" -n "$NAMESPACE" >/dev/null
 ok "helm status"
-kc -n "$NS" logs "deployment/$fullname-backend" --tail 1 "${as_deployer[@]}" >/dev/null
+kc -n "$NAMESPACE" logs "deployment/$fullname-backend" --tail 1 "${as_deployer[@]}" >/dev/null
 ok "pods/log"
-kc -n "$NS" port-forward "svc/$fullname-backend" ":$backend_port" "${as_deployer[@]}" > "$WORK/pf.log" 2>&1 &
+kc -n "$NAMESPACE" port-forward "svc/$fullname-backend" ":$backend_port" "${as_deployer[@]}" > "$WORK/pf.log" 2>&1 &
 pf_pid=$!
 port=""
 for _ in $(seq 50); do
@@ -379,7 +379,7 @@ code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:
 kill "$pf_pid"; wait "$pf_pid" 2>/dev/null || true; pf_pid=""
 [[ "$code" == 200 ]] || die "the health check over the port-forward answered $code"
 ok "port-forward (health 200)"
-if kc -n "$NS" exec "deployment/$fullname-backend" "${as_deployer[@]}" -- true > "$WORK/exec.log" 2>&1; then
+if kc -n "$NAMESPACE" exec "deployment/$fullname-backend" "${as_deployer[@]}" -- true > "$WORK/exec.log" 2>&1; then
   die "the deployer could exec into a Pod"
 fi
 grep -qi forbidden "$WORK/exec.log" || die "exec failed, but not as Forbidden: $(cat "$WORK/exec.log")"
@@ -403,4 +403,4 @@ for ns in kube-system default; do
   grep -qi forbidden "$WORK/secrets.log" || die "reading secrets in $ns failed, but not as Forbidden"
 done
 ok "secrets refused cluster-wide, in kube-system and in default"
-step "done: $RELEASE in $NS on $CLUSTER (KUBECONFIG=$KUBECONFIG)"
+step "done: $RELEASE in $NAMESPACE on $CLUSTER (KUBECONFIG=$KUBECONFIG)"

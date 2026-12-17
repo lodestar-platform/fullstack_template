@@ -12,8 +12,8 @@ bats_require_minimum_version 1.5.0
 IMAGE="$(sed -n 's/^RENOVATE_IMAGE_DEFAULT="\(.*\)"$/\1/p' "$BATS_TEST_DIRNAME/../../scripts/renovate-local.sh")"
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/renovate-local.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/renovate-local.sh"
   FIX="$BATS_TEST_DIRNAME/fixtures/renovate"
   STUBS="$BATS_TEST_TMPDIR/bin"
   export ARGS="$BATS_TEST_TMPDIR/docker.args"
@@ -36,8 +36,8 @@ SH
 # A copy of the script (with its lib/common.sh) under $1, standing in for a checkout; the script finds its repo from its own path.
 checkout() {
   mkdir -p "$1/scripts/lib"
-  cp "$ROOT/scripts/renovate-local.sh" "$1/scripts/"
-  cp "$ROOT/scripts/lib/common.sh" "$1/scripts/lib/"
+  cp "$REPO_ROOT/scripts/renovate-local.sh" "$1/scripts/"
+  cp "$REPO_ROOT/scripts/lib/common.sh" "$1/scripts/lib/"
 }
 
 @test "validate runs the pinned image with the validator" {

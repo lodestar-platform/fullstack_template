@@ -9,14 +9,14 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/kind-deploy.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/kind-deploy.sh"
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
   export LOG="$BATS_TEST_TMPDIR/calls.log"
   : > "$LOG"
-  mkdir -p "$ROOT/.local"
-  KIND_DIR="$(mktemp -d "$ROOT/.local/bats-kind.XXXXXX")"
+  mkdir -p "$REPO_ROOT/.local"
+  KIND_DIR="$(mktemp -d "$REPO_ROOT/.local/bats-kind.XXXXXX")"
   export FST_KIND_DIR="$KIND_DIR"
   : > "$KIND_DIR/kubeconfig"
   # kubectl answers the context questions from STUB_CONTEXTS (one per line, the first is current) and
@@ -44,7 +44,7 @@ STUB
 
 teardown() {
   rm -rf "$KIND_DIR"
-  rmdir "$ROOT/.local" 2>/dev/null || true
+  rmdir "$REPO_ROOT/.local" 2>/dev/null || true
 }
 
 @test "an exported KIND_DIR is ignored, and an override outside .local/ is refused" {
@@ -131,7 +131,7 @@ deploy_fn() {
   [[ "$(deploy_fn)" == *migration_job_lib::report_newest* ]]
   run bash -c '
     set -Eeuo pipefail
-    WORK="$1" NS=ns RELEASE=rel values=v
+    WORK="$1" NAMESPACE=ns RELEASE=rel values=v
     die() { echo "die: $*" >&2; exit 1; }
     kind_args() { :; }
     helm_as() { echo "Error: UPGRADE FAILED: resource Job/ns/rel-migrate-r2 not ready. status: Failed"; return 1; }
@@ -149,7 +149,7 @@ deploy_fn() {
 @test "a deploy that succeeds prints no migration report" {
   run bash -c '
     set -Eeuo pipefail
-    WORK="$1" NS=ns RELEASE=rel values=v
+    WORK="$1" NAMESPACE=ns RELEASE=rel values=v
     die() { echo "die: $*" >&2; exit 1; }
     kind_args() { :; }
     helm_as() { echo "STATUS: deployed"; }

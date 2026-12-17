@@ -10,8 +10,8 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/shell-lint.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/shell-lint.sh"
   stubs_init
   # exits with STUB_SC_SH_RC for a plain-script run, STUB_SC_BATS_RC for the "-s bash" run
   stub shellcheck 'if [[ "${1:-}" == -s ]]; then exit "${STUB_SC_BATS_RC:-0}"; else exit "${STUB_SC_SH_RC:-0}"; fi'

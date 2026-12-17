@@ -60,8 +60,8 @@
 set -Eeuo pipefail
 shopt -s inherit_errexit
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CHART="$ROOT/charts/your-service-name"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CHART="$REPO_ROOT/charts/your-service-name"
 HELM_HISTORY_MAX=5
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
@@ -114,10 +114,10 @@ done
 for tool in helm kubectl jq yq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 # The keep set below is computed with yq: only the pinned one (mise.toml), whose output it knows.
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/yq.sh"
-yq::require_pinned "$ROOT" || exit 1
+source "$REPO_ROOT/scripts/lib/yq.sh"
+yq::require_pinned "$REPO_ROOT" || exit 1
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/manifest.sh"
+source "$REPO_ROOT/scripts/lib/manifest.sh"
 kc() { kubectl --context "$context" "$@"; }
 hc() { helm "$@" --kube-context "$context"; }
 grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null || true)" ||
@@ -125,7 +125,7 @@ grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null ||
 server="$(kc config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
 where="context $context ($server)"
 upgrade=(helm upgrade "$release" "$CHART" -n "$namespace" "${values[@]}" --history-max "$HELM_HISTORY_MAX" --server-side=true --force-conflicts --wait --timeout "$timeout" --kube-context "$context")
-boot=("$ROOT/scripts/k8s-bootstrap.sh" "$ENV_NAME" --release "$release" --namespace "$namespace" "${boot_extra[@]}")
+boot=("$REPO_ROOT/scripts/k8s-bootstrap.sh" "$ENV_NAME" --release "$release" --namespace "$namespace" "${boot_extra[@]}")
 
 deployed() { # the release's status must be deployed; prints its revision
   local out rc=0 status rev last
@@ -313,7 +313,7 @@ echo "migrate-to-bootstrap: $release in $namespace, in $where"
 echo "  0. keep (annotate helm.sh/resource-policy=keep, label $selector) what the current chart no longer renders:"
 if [[ "${#keep[@]}" -gt 0 ]]; then show; else echo "    nothing"; fi
 echo "  1. ${upgrade[*]} --set namespaces.create=true --set rbac.create=true"
-echo "  2. ${boot[*]#"$ROOT/"} | kubectl --context $context apply -f -"
+echo "  2. ${boot[*]#"$REPO_ROOT/"} | kubectl --context $context apply -f -"
 echo "  3. ${upgrade[*]} --set namespaces.create=false --set rbac.create=false"
 echo "  4. the deployed revision holds no Namespace, Role or RoleBinding"
 if [[ "$dry_run" == true ]]; then echo "dry run: nothing changed"; exit 0; fi

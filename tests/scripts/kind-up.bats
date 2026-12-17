@@ -8,15 +8,15 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/kind-up.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/kind-up.sh"
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
   export LOG="$BATS_TEST_TMPDIR/calls.log"
   : > "$LOG"
   # The only override the scripts accept, and only under the repository's .local/.
-  mkdir -p "$ROOT/.local"
-  KIND_DIR="$(mktemp -d "$ROOT/.local/bats-kind.XXXXXX")"
+  mkdir -p "$REPO_ROOT/.local"
+  KIND_DIR="$(mktemp -d "$REPO_ROOT/.local/bats-kind.XXXXXX")"
   export FST_KIND_DIR="$KIND_DIR"
   # docker inspect answers for fst-control-plane with STUB_NODE_IMAGE (empty: no such container).
   cat > "$B/docker" <<'STUB'
@@ -33,13 +33,13 @@ if [[ "$1 $2" == "create cluster" ]]; then : > "$6"; fi
 STUB
   chmod +x "$B"/*
   export PATH="$B:$PATH"
-  FLOOR="$(awk -F'\t' '$1 == "floor" {print $3}' "$ROOT/tools/kind-nodes.tsv")"
-  NEWEST="$(awk -F'\t' '$1 == "newest" {print $3}' "$ROOT/tools/kind-nodes.tsv")"
+  FLOOR="$(awk -F'\t' '$1 == "floor" {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv")"
+  NEWEST="$(awk -F'\t' '$1 == "newest" {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv")"
 }
 
 teardown() {
   rm -rf "$KIND_DIR"
-  rmdir "$ROOT/.local" 2>/dev/null || true
+  rmdir "$REPO_ROOT/.local" 2>/dev/null || true
 }
 
 @test "it creates fst with the floor node image and its own kubeconfig" {
@@ -101,7 +101,7 @@ teardown() {
 }
 
 @test "an override outside the repository's .local/ is refused before anything runs" {
-  for dir in "$BATS_TEST_TMPDIR/kind" "$ROOT/.local/../outside" "$ROOT/.local"; do
+  for dir in "$BATS_TEST_TMPDIR/kind" "$REPO_ROOT/.local/../outside" "$REPO_ROOT/.local"; do
     FST_KIND_DIR="$dir" run bash "$SCRIPT" --delete
     [ "$status" -eq 2 ]
     [[ "$output" == *".local/"* ]]

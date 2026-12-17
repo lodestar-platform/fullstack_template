@@ -29,7 +29,7 @@
 # It is verified against GitHub in the pre-flight (and can be set with --actions-app-id).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 MODE=dry
 DIFF=0
 TEMPLATE=0
@@ -73,7 +73,7 @@ PRINT_ALLOWLIST=0
 NESTED_ACTIONS=(actions/attest)
 allowlist() {
   {
-    grep -rhoE '^[[:space:]-]*uses:[[:space:]]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?@' "$ROOT/.github/workflows" "$ROOT/.github/actions" 2>/dev/null |
+    grep -rhoE '^[[:space:]-]*uses:[[:space:]]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?@' "$REPO_ROOT/.github/workflows" "$REPO_ROOT/.github/actions" 2>/dev/null |
       sed -E 's/^[[:space:]-]*uses:[[:space:]]*//; s/@$//' || true
     printf '%s\n' "${NESTED_ACTIONS[@]}"
   } | awk -F/ '{print $0; print $1 "/" $2}' | LC_ALL=C sort -u | sed 's/$/@*/'
@@ -112,7 +112,7 @@ trap 'rm -f "$ERRF"' EXIT
 outside_repo() { # path what
   local real
   real="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$1")"
-  [[ "$real/" != "$ROOT/"* ]] || die "$2 must be outside the repository ($real)"
+  [[ "$real/" != "$REPO_ROOT/"* ]] || die "$2 must be outside the repository ($real)"
 }
 
 # --- vars-file: NAME=value lines, # comments and blank lines allowed; anything else is refused. ---

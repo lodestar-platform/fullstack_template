@@ -9,15 +9,15 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/kind-forward.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/kind-forward.sh"
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
   export LOG="$BATS_TEST_TMPDIR/calls.log" PIDS="$BATS_TEST_TMPDIR/forward.pids"
   : > "$LOG"
   : > "$PIDS"
-  mkdir -p "$ROOT/.local"
-  KIND_DIR="$(mktemp -d "$ROOT/.local/bats-kind.XXXXXX")"
+  mkdir -p "$REPO_ROOT/.local"
+  KIND_DIR="$(mktemp -d "$REPO_ROOT/.local/bats-kind.XXXXXX")"
   export FST_KIND_DIR="$KIND_DIR"
   : > "$KIND_DIR/kubeconfig"
   unset RUNNER_TEMP
@@ -69,7 +69,7 @@ STUB
 teardown() {
   while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$PIDS"
   rm -rf "$KIND_DIR"
-  rmdir "$ROOT/.local" 2>/dev/null || true
+  rmdir "$REPO_ROOT/.local" 2>/dev/null || true
 }
 
 all_stopped() {

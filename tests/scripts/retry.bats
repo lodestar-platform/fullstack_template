@@ -11,8 +11,8 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/retry.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/retry.sh"
   stubs_init
   stub_nosleep
   # timeout -k 10 LIMIT CMD...: logs its argv, then runs CMD (no real wait)

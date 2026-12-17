@@ -5,8 +5,8 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
-  SCRIPT="$ROOT/scripts/ci/squawk.sh"
+  REPO_ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
+  SCRIPT="$REPO_ROOT/scripts/ci/squawk.sh"
   FIX="$BATS_TEST_DIRNAME/fixtures"
 }
 
@@ -22,16 +22,16 @@ setup() {
 }
 
 @test "the repository's migrations pass (no arguments: rendered offline, base to head)" {
-  [ -x "$ROOT/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
+  [ -x "$REPO_ROOT/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
 }
 
 # The exception for prefer-text-field covers revision 0001 only: a later revision is linted with the defaults.
 @test "a new revision adding a VARCHAR column is flagged" {
-  [ -x "$ROOT/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
+  [ -x "$REPO_ROOT/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
   scripts="$BATS_TEST_TMPDIR/migrations"
-  cp -r "$ROOT/src/your_service_name/backend/db/migrations" "$scripts"
+  cp -r "$REPO_ROOT/src/your_service_name/backend/db/migrations" "$scripts"
   cat > "$scripts/versions/0002_add_tag.py" <<'PY'
 import sqlalchemy as sa
 from alembic import op

@@ -5,7 +5,7 @@ Repo root: `…/your-service-name/`. Security root: `infra/security/`.
 A new scanner is **one** bash script under `infra/security/local/`. It is the
 single source of truth: the CI job, `devsec.sh <name>`, and the bats test all
 call this exact script with the same two positional args
-(`$SEC_OUTPUT_DIR` `$ROOT`). CI and a laptop therefore cannot drift.
+(`$SEC_OUTPUT_DIR` `$REPO_ROOT`). CI and a laptop therefore cannot drift.
 
 ## Where things live
 
@@ -207,7 +207,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
 4. `usage()` + `case "${1:-}" in -h|--help) usage ;; esac`.
 5. Defaults: `SCRIPT_DIR`, `SEC_DIR` (`infra/security`),
    `SEC_OUTPUT_DIR="${1:-${SEC_OUTPUT_DIR:-}}"; resolve_sec_output_dir`,
-   `OUT_DIR="${SEC_OUTPUT_DIR%/}/<name>"`, `ROOT="${2:-…}"`, the `*_BIN` seam,
+   `OUT_DIR="${SEC_OUTPUT_DIR%/}/<name>"`, `REPO_ROOT="${2:-…}"`, the `*_BIN` seam,
    `TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"`, `lib_banner`.
 6. Pin + install-if-missing: `ver="$(cfg '.tools.<name>'|.tools_pip.<name>')"`;
    `die` if empty; install (checksum via `run bash "$TOOLS_INSTALLER" …` OR pip

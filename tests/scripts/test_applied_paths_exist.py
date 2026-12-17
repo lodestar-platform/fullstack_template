@@ -1,8 +1,9 @@
 """Every file a script under `scripts/` applies with `kubectl apply -f <path>` exists in the repo.
 
 A manifest moved or retired with its tier leaves a documented step that fails only on a live
-cluster. `-f -` (stdin) is not a path. The repository root is written `${LIB_REPO_ROOT}`, `$ROOT`
-or `${ROOT}`; any other variable in the path fails here until it is resolved on purpose.
+cluster. `-f -` (stdin) is not a path. The repository root is written
+`${LIB_REPO_ROOT}`, `$REPO_ROOT` or `${REPO_ROOT}`; any other variable in the path fails here
+until it is resolved on purpose.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APPLY = re.compile(r"kubectl\b[^|;&#]*?\bapply\b[^|;&#]*?(?:-f|--filename)[ =]\"?([^\s\")]+)")
-ROOT_VARS = re.compile(r"\$\{LIB_REPO_ROOT\}|\$\{ROOT\}|\$ROOT\b")
+ROOT_VARS = re.compile(r"\$\{LIB_REPO_ROOT\}|\$\{REPO_ROOT\}|\$REPO_ROOT\b")
 
 
 def _applied() -> list[tuple[str, int, str]]:

@@ -12,8 +12,8 @@ load lib/stubs
 ID="1_2_3_g1a2b-0123456789ab"
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/frontend-deployment-id-check.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/frontend-deployment-id-check.sh"
   stubs_init
   stub_nosleep
   # docker: build and run succeed ("rm" and "rmi" too, unless STUB_RM_FAIL); "port" answers an ephemeral host port;

@@ -39,7 +39,7 @@ def _kubeconform_args() -> list[str]:
     block = re.search(r"^KUBECONFORM_ARGS=\(\n.*?^\)$", TEXT, re.MULTILINE | re.DOTALL)
     assert block, "kubeconform.sh no longer defines KUBECONFORM_ARGS"
     program = (
-        "SCHEMAS=/schemas CHART=/chart KUBE_VERSION=1.0.0\n"
+        "SCHEMAS=/schemas CHART=/chart KUBERNETES_VERSION=1.0.0\n"
         f'{block[0]}\nprintf "%s\\n" "${{KUBECONFORM_ARGS[@]}}"'
     )
     out = subprocess.run([BASH, "-c", program], capture_output=True, text=True, check=True)

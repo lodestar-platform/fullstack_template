@@ -19,7 +19,7 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   GOLD="$BATS_TEST_DIRNAME/golden"
   stubs_init
   stub_id_nonroot
@@ -34,14 +34,14 @@ golden() {
 }
 
 @test "golden: github-settings.sh --print-allowlist" {
-  run --separate-stderr bash "$ROOT/scripts/github-settings.sh" --print-allowlist
+  run --separate-stderr bash "$REPO_ROOT/scripts/github-settings.sh" --print-allowlist
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   golden github-settings-allowlist.txt
 }
 
 @test "golden: render-admission-policy.sh fills the placeholders (the lines it changes)" {
-  run --separate-stderr bash "$ROOT/scripts/render-admission-policy.sh" Acme/Wid.get
+  run --separate-stderr bash "$REPO_ROOT/scripts/render-admission-policy.sh" Acme/Wid.get
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   [[ "$output" != *"<Owner>"* && "$output" != *"<owner>"* && "$output" != *"<Repo>"* && "$output" != *"<repo>"* ]]
@@ -50,7 +50,7 @@ golden() {
 }
 
 @test "render-admission-policy.sh refuses a slug that is not Owner/Repo with exit 2 and a usage line" {
-  run --separate-stderr bash "$ROOT/scripts/render-admission-policy.sh" not-a-slug
+  run --separate-stderr bash "$REPO_ROOT/scripts/render-admission-policy.sh" not-a-slug
   [ "$status" -eq 2 ]
   [[ "$stderr" == "usage: "*"<Owner>/<Repo>"* ]]
   [ -z "$output" ]
@@ -58,7 +58,7 @@ golden() {
 
 @test "golden: smoke-test.sh --format json (the report file)" {
   stub curl 'printf "{}\n200"'
-  run bash "$ROOT/scripts/smoke-test.sh" --base-url http://127.0.0.1:9 --format json --out "$BATS_TEST_TMPDIR/r.json"
+  run bash "$REPO_ROOT/scripts/smoke-test.sh" --base-url http://127.0.0.1:9 --format json --out "$BATS_TEST_TMPDIR/r.json"
   [ "$status" -eq 1 ] # today: the two stubbed checks that expect 201 fail
   [ -f "$BATS_TEST_TMPDIR/r.json" ]
   output="$(cat "$BATS_TEST_TMPDIR/r.json")"
@@ -67,7 +67,7 @@ golden() {
 
 @test "golden: smoke-test.sh --format junit (the report file)" {
   stub curl 'printf "{}\n200"'
-  run bash "$ROOT/scripts/smoke-test.sh" --base-url http://127.0.0.1:9 --format junit --out "$BATS_TEST_TMPDIR/r.xml"
+  run bash "$REPO_ROOT/scripts/smoke-test.sh" --base-url http://127.0.0.1:9 --format junit --out "$BATS_TEST_TMPDIR/r.xml"
   [ "$status" -eq 1 ] # today: the two stubbed checks that expect 201 fail
   [ -f "$BATS_TEST_TMPDIR/r.xml" ]
   output="$(cat "$BATS_TEST_TMPDIR/r.xml")"
@@ -75,7 +75,7 @@ golden() {
 }
 
 @test "tools.sh list prints 'name version [mise tool]' lines and still names every tool of the golden" {
-  run --separate-stderr bash "$ROOT/scripts/tools.sh" list
+  run --separate-stderr bash "$REPO_ROOT/scripts/tools.sh" list
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   bad="$(grep -Env '^[A-Za-z0-9._-]+ [0-9][^ ]* ?[^ ]*$' <<<"$output" || true)"
@@ -90,10 +90,10 @@ golden() {
 bootstrap_golden() {
   command -v yq >/dev/null || { echo "yq not found: run make tools (scripts/tools.sh install yq)" >&2; return 1; }
   stub helm 'echo "== helm $*"'
-  run --separate-stderr bash "$ROOT/scripts/k8s-bootstrap.sh" "$@"
+  run --separate-stderr bash "$REPO_ROOT/scripts/k8s-bootstrap.sh" "$@"
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
-  output="$(printf '%s' "$output" | sed "s|$ROOT|<root>|g")"
+  output="$(printf '%s' "$output" | sed "s|$REPO_ROOT|<root>|g")"
 }
 
 @test "golden: k8s-bootstrap.sh dev" {

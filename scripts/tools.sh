@@ -22,10 +22,10 @@
 # Env overrides (used by the tests): PINS, TOOLS_DIR, TOOLS_PROTO (curl --proto, default =https).
 set -Eeuo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PINS="${PINS:-$ROOT/tools/pins.tsv}"
-REQS="${REQS:-$ROOT/tools/requirements}"
-TOOLS_DIR="${TOOLS_DIR:-$ROOT/.tools}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PINS="${PINS:-$REPO_ROOT/tools/pins.tsv}"
+REQS="${REQS:-$REPO_ROOT/tools/requirements}"
+TOOLS_DIR="${TOOLS_DIR:-$REPO_ROOT/.tools}"
 DRY_RUN=false # only --dry-run sets it
 # The tools mise installs, in install order (uv before the Python tools that use it).
 MISE_TOOLS="node pnpm uv zizmor prek helm3 helm4 kubectl kubectl-floor kind kubeconform promtool ct helm-unittest actionlint hadolint
@@ -41,9 +41,9 @@ export MISE_SYSTEM_CONFIG_DIR="$TOOLS_DIR/mise/system-config"
 INSTALLS="$MISE_DATA_DIR/installs" DOWNLOADS="$MISE_DATA_DIR/downloads"
 # Global and system config are single files that are never created; mise.toml in the repository is the only config.
 export MISE_GLOBAL_CONFIG_FILE="$TOOLS_DIR/mise/no-global.toml" MISE_SYSTEM_CONFIG_FILE="$TOOLS_DIR/mise/no-system.toml"
-ABOVE_ROOT="$(dirname "$ROOT")"
+ABOVE_ROOT="$(dirname "$REPO_ROOT")"
 export MISE_CEILING_PATHS="$ABOVE_ROOT" MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml
-export MISE_TRUSTED_CONFIG_PATHS="$ROOT" MISE_GITHUB_GH_CLI_TOKENS=false
+export MISE_TRUSTED_CONFIG_PATHS="$REPO_ROOT" MISE_GITHUB_GH_CLI_TOKENS=false
 export UV_CACHE_DIR="$TOOLS_DIR/uv/cache" UV_PYTHON_INSTALL_DIR="$TOOLS_DIR/uv/python"
 # The Makefile sets uv up for the project venv (a Python request, managed-only, downloads off): not for the installer, which
 # installs the pinned Python by an explicit `uv python install` and builds each tool venv on it by path.
@@ -119,24 +119,24 @@ mise_version() { # tool key -> its version in mise.toml [tools]
       v=$0; sub(/^[^=]*= */, "", v)
       if (v ~ /^\{/) { match(v, /version *= *"[^"]*"/); v=substr(v, RSTART, RLENGTH); sub(/^version *= *"/, "", v); sub(/"$/, "", v) }
       else gsub(/[" ]/, "", v)
-      print v; exit }' "$ROOT/mise.toml"
+      print v; exit }' "$REPO_ROOT/mise.toml"
 }
 
-mise_run() { (cd "$ROOT" && "$TOOLS_DIR/bin/mise" "$@"); }
+mise_run() { (cd "$REPO_ROOT" && "$TOOLS_DIR/bin/mise" "$@"); }
 
 # mise.lock's tables for a tool (core:node is locked as node, any other name by its quoted key), then the
 # tool's lines in mise.toml: together they say what is installed and how, so a change in either must reinstall.
 lock_entry() { # tool key
   local k="${1#core:}"
   [[ "$k" == *:* ]] && k="\"$k\""
-  awk -v k="$k" '/^\[/ { on = (index($0, "[[tools." k "]]") == 1 || index($0, "[tools." k ".") == 1) } on' "$ROOT/mise.lock"
+  awk -v k="$k" '/^\[/ { on = (index($0, "[[tools." k "]]") == 1 || index($0, "[tools." k ".") == 1) } on' "$REPO_ROOT/mise.lock"
 }
 config_entry() { # tool key
   awk -v k="$1" '/^\[/ { t = ($0 == "[tools]" || $0 == "[tool_alias]"); next }
-    t && !/^#/ && /=/ { key=$0; sub(/ *=.*/, "", key); gsub(/"/, "", key); if (key == k) print }' "$ROOT/mise.toml"
+    t && !/^#/ && /=/ { key=$0; sub(/ *=.*/, "", key); gsub(/"/, "", key); if (key == k) print }' "$REPO_ROOT/mise.toml"
 }
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/sha256.sh"
+source "$REPO_ROOT/scripts/lib/sha256.sh"
 stamp_of() { { lock_entry "$1"; config_entry "$1"; } | sha256::hash; }
 
 # Unlink a mise tool and remove its install (and the download mise kept), inside mise's own directories only.
@@ -146,8 +146,8 @@ unlink_and_remove() { # name key exes install-dir
   [[ "$exes" != "-" ]] || rm -f "$TOOLS_DIR/helm-plugins/$name"
   rm -f "$TOOLS_DIR/mise/stamps/$name"
   slug="${dir#"$INSTALLS"/}"
-  "$(tree_python)" -I "$ROOT/scripts/safe_extract.py" --remove "$INSTALLS" "$dir" || die "$name: could not remove its install"
-  "$(tree_python)" -I "$ROOT/scripts/safe_extract.py" --remove "$DOWNLOADS" "$DOWNLOADS/$slug" || die "$name: could not remove its download"
+  "$(tree_python)" -I "$REPO_ROOT/scripts/safe_extract.py" --remove "$INSTALLS" "$dir" || die "$name: could not remove its install"
+  "$(tree_python)" -I "$REPO_ROOT/scripts/safe_extract.py" --remove "$DOWNLOADS" "$DOWNLOADS/$slug" || die "$name: could not remove its download"
 }
 
 # Install the named tools with the pinned mise, locked; check each installed tree; only then link anything.
@@ -180,7 +180,7 @@ install_mise_tools() { # names...
     [[ -n "$dir" ]] || die "mise where $key printed no directory; nothing was linked"
     dirs+=("$dir")
   done
-  "$(tree_python)" -I "$ROOT/scripts/safe_extract.py" --check "$INSTALLS" "${dirs[@]}" || die "an installed tool failed the tree check; nothing was linked"
+  "$(tree_python)" -I "$REPO_ROOT/scripts/safe_extract.py" --check "$INSTALLS" "${dirs[@]}" || die "an installed tool failed the tree check; nothing was linked"
   mkdir -p "$TOOLS_DIR/bin" "$TOOLS_DIR/mise/stamps"
   for name in "$@"; do
     read -r key exes <<<"$(mise_spec "$name")"
@@ -244,7 +244,7 @@ tree_python() {
 safe_extract() { # archive dest
   local py
   py="$(safe_python)"
-  "$py" -I "$ROOT/scripts/safe_extract.py" "$1" "$2" || die "$NAME: unsafe archive; refusing to install"
+  "$py" -I "$REPO_ROOT/scripts/safe_extract.py" "$1" "$2" || die "$NAME: unsafe archive; refusing to install"
 }
 
 link_exes() { # dir of the unpacked artifact
@@ -408,7 +408,7 @@ cmd_install() {
     NAME=crd-sources
     found+="crd-sources "
     echo "==> crd-sources (charts/your-service-name/ci/crds/sources.tsv)"
-    run env CRD_CACHE="$TOOLS_DIR/crd-sources" "$(safe_python)" -I "$ROOT/scripts/ci/kube_schemas.py" crds fetch
+    run env CRD_CACHE="$TOOLS_DIR/crd-sources" "$(safe_python)" -I "$REPO_ROOT/scripts/ci/kube_schemas.py" crds fetch
   fi
   for n in "$@"; do [[ "$found" == *" $n "* ]] || die "no pin named '$n' for $PLATFORM"; done
   helm_default="$(sed -n 's/^#default-helm: *//p' "$PINS")"
@@ -431,7 +431,7 @@ cmd_list() { # name version [mise tool]
 if [[ "${1:-}" == mise ]]; then
   shift
   [[ -x "$TOOLS_DIR/bin/mise" ]] || die "mise is not installed; run: scripts/tools.sh install mise"
-  cd "$ROOT"
+  cd "$REPO_ROOT"
   exec "$TOOLS_DIR/bin/mise" "$@"
 fi
 args=()

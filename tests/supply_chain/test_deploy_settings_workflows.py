@@ -148,7 +148,7 @@ def test_a_preview_gets_none_of_the_four_settings() -> None:
 
 def test_the_deploy_script_and_the_drift_render_share_the_settings_lib() -> None:
     text = (WORKFLOWS.parent.parent / "scripts/ci/deploy-env.sh").read_text(encoding="utf-8")
-    assert 'source "$ROOT/scripts/ci/deploy-settings-lib.sh"' in text
+    assert 'source "$REPO_ROOT/scripts/ci/deploy-settings-lib.sh"' in text
 
 
 @pytest.mark.parametrize(

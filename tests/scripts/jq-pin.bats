@@ -6,11 +6,11 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 }
 
 @test "the jq on PATH is the pinned one" {
-  pin="$("$ROOT/scripts/tools.sh" list | awk '$1 == "jq" {print $2}' || true)"
+  pin="$("$REPO_ROOT/scripts/tools.sh" list | awk '$1 == "jq" {print $2}' || true)"
   if [ -z "$pin" ]; then
     msg="no jq pin found: scripts/tools.sh list names none (an unsupported platform, or no jq row)"
     if [ -z "${CI:-}" ]; then skip "$msg"; fi

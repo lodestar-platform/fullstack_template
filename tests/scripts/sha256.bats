@@ -5,7 +5,7 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   printf 'abc' > "$BATS_TEST_TMPDIR/f"
   ABC=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
   # macOS has shasum, not GNU sha256sum: every tool of /usr/bin but sha256sum, and a shasum that calls it.
@@ -20,7 +20,7 @@ setup() {
 
 # shellcheck disable=SC2016 # the inner bash expands its own arguments
 @test "the helper hashes a file and stdin with sha256sum" {
-  run bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
+  run bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$REPO_ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
   [ "$status" -eq 0 ]
   [ "$output" = "$ABC"$'\n'"$ABC" ]
 }
@@ -28,7 +28,7 @@ setup() {
 # shellcheck disable=SC2016 # the inner bash expands its own arguments
 @test "without sha256sum on PATH the helper uses shasum -a 256" {
   [ ! -e "$NOSHA/sha256sum" ]
-  run env PATH="$NOSHA" bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
+  run env PATH="$NOSHA" bash -c 'source "$1"; sha256::hash "$2"; sha256::hash < "$2"' _ "$REPO_ROOT/scripts/lib/sha256.sh" "$BATS_TEST_TMPDIR/f"
   [ "$status" -eq 0 ]
   [ "$output" = "$ABC"$'\n'"$ABC" ]
 }
@@ -38,8 +38,8 @@ setup() {
 kubeconform_copy() {
   P="$BATS_TEST_TMPDIR/proj"
   mkdir -p "$P/scripts/ci" "$P/scripts/lib" "$P/tools" "$P/.tools/opt/k8s-openapi-1.0.0"
-  cp "$ROOT/scripts/ci/kubeconform.sh" "$P/scripts/ci/"
-  cp "$ROOT/scripts/lib/sha256.sh" "$P/scripts/lib/"
+  cp "$REPO_ROOT/scripts/ci/kubeconform.sh" "$P/scripts/ci/"
+  cp "$REPO_ROOT/scripts/lib/sha256.sh" "$P/scripts/lib/"
   cp "$BATS_TEST_TMPDIR/f" "$P/.tools/opt/k8s-openapi-1.0.0/k8s-openapi"
   printf 'k8s-openapi\t1.0.0\tany\thttps://example.invalid/x\t%s\n' "$ABC" > "$P/tools/pins.tsv"
 }
@@ -61,7 +61,7 @@ kubeconform_copy() {
 }
 
 @test "no script but the helper calls sha256sum itself (the frozen scanners aside)" {
-  cd "$ROOT"
+  cd "$REPO_ROOT"
   run git grep -lF sha256sum -- '*.sh' ':!scripts/lib/sha256.sh' ':(exclude,glob)infra/security/*.sh'
   [ -z "$output" ] || { echo "$output"; false; }
 }

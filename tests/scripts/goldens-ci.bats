@@ -12,7 +12,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   GOLD="$BATS_TEST_DIRNAME/golden"
   export NO_COLOR=1 LIB_TS=0
   unset EDGE_API_HOST GCP_WIF_PROVIDER DRIFT_WIF_PROVIDER TRUSTED_PROXY_CIDRS GCP_DEPLOYER_SA DRIFT_SA GCP_PROJECT_ID
@@ -23,10 +23,10 @@ golden() {
   diff <(printf '%s\n' "$output") "$GOLD/$1"
 }
 
-# edge_case VALUE DOMAIN SUFFIX ROOT [preview] — one line: the EDGE_API_HOST value, the status, stdout, stderr.
+# edge_case VALUE DOMAIN SUFFIX REPO_ROOT [preview] — one line: the EDGE_API_HOST value, the status, stdout, stderr.
 edge_case() {
   local value="$1" out err rc
-  out="$(EDGE_API_HOST="$value" bash -c 'source "$1"; shift; edge_api_host_lib::compose_host "$@"' _ "$ROOT/scripts/ci/edge-api-host-lib.sh" demo "${@:3:1}" "$2" "$4" "${5:-}" 2>"$BATS_TEST_TMPDIR/err")" && rc=0 || rc=$?
+  out="$(EDGE_API_HOST="$value" bash -c 'source "$1"; shift; edge_api_host_lib::compose_host "$@"' _ "$REPO_ROOT/scripts/ci/edge-api-host-lib.sh" demo "${@:3:1}" "$2" "$4" "${5:-}" 2>"$BATS_TEST_TMPDIR/err")" && rc=0 || rc=$?
   err="$(cat "$BATS_TEST_TMPDIR/err")"
   printf 'EDGE_API_HOST=%s rc=%s out=[%s] err=[%s]\n' "$value" "$rc" "$out" "$err"
 }
@@ -55,7 +55,7 @@ edge_case() {
     DRIFT_SA="drift@proj-two-67890.iam.gserviceaccount.com" \
     GCP_PROJECT_ID="proj-two-67890" \
     TRUSTED_PROXY_CIDRS=$'10.1.2.3, 192.0.2.0/24\n2001:db8::1,not-an-ip,1.2.3' \
-    run --separate-stderr bash "$ROOT/scripts/ci/mask-derived.sh"
+    run --separate-stderr bash "$REPO_ROOT/scripts/ci/mask-derived.sh"
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   golden mask-derived.txt

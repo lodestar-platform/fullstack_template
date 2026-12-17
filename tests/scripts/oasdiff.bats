@@ -7,8 +7,8 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/oasdiff.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/oasdiff.sh"
   FIX="$BATS_TEST_DIRNAME/fixtures"
   unset BREAKING_CHANGE_LABEL EVENT_NAME GITHUB_STEP_SUMMARY
 }
@@ -77,35 +77,35 @@ merge_with() {
 
 @test "pull request: a breaking change against the first parent fails, and passes with the label" {
   merge_with "$FIX/openapi-breaking.json"
-  PATH="$ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
+  PATH="$REPO_ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
   [ "$status" -eq 1 ]
-  PATH="$ROOT/.tools/bin:$PATH" BREAKING_CHANGE_LABEL=true run bash "$R/scripts/ci/oasdiff.sh"
+  PATH="$REPO_ROOT/.tools/bin:$PATH" BREAKING_CHANGE_LABEL=true run bash "$R/scripts/ci/oasdiff.sh"
   [ "$status" -eq 0 ]
 }
 
 @test "pull request: a compatible change passes" {
   merge_with "$FIX/openapi-compatible.json"
-  PATH="$ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
+  PATH="$REPO_ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
   [ "$status" -eq 0 ]
 }
 
 @test "pull request: a base that moved on is not read as a removal (the base is the first parent)" {
   merge_with "$FIX/openapi-base.json"   # the pull request changes nothing in the snapshot
-  PATH="$ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
+  PATH="$REPO_ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
   [ "$status" -eq 0 ]
 }
 
 @test "pull request: HEAD that is not a merge commit fails with a clear message" {
   merge_with "$FIX/openapi-base.json"
   git -C "$R" checkout -q --detach HEAD^1
-  PATH="$ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
+  PATH="$REPO_ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
   [ "$status" -eq 2 ]
   [[ "$output" == *"not a merge commit"* ]]
 }
 
 @test "pull request: no base snapshot yet skips" {
   NO_BASE_SNAPSHOT=1 merge_with "$FIX/openapi-base.json"
-  PATH="$ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
+  PATH="$REPO_ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"has no frontend/lib/api/openapi.json yet"* ]]
 }

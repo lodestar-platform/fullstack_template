@@ -18,9 +18,9 @@
 # allow_failure: true. A non-zero scan exit is captured as the verdict and the
 # reports are still written first.
 #
-# Usage: scan-osv.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+# Usage: scan-osv.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 #   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-#   PROJECT_ROOT    repo root            (default: this script's ../..)
+#   REPO_ROOT       repo root            (default: this script's ../..)
 # -----------------------------------------------------------------------------
 set -Eeuo pipefail
 
@@ -33,13 +33,13 @@ trap 'trap_err' ERR
 # --help short-circuit (usage() is defined above).
 usage() {
   cat <<'USAGE'
-Usage: scan-osv.sh [SEC_OUTPUT_DIR] [PROJECT_ROOT]
+Usage: scan-osv.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 
 Source-level SCA + known-malicious (OSV-Scanner / OSV.dev). Advisory: a finding
 is reported, not a hard gate (exit 0).
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
-  PROJECT_ROOT    repo root            (default: this script's ../..)
+  REPO_ROOT       repo root            (default: this script's ../..)
 USAGE
   exit 0
 }
@@ -63,7 +63,7 @@ OUT_DIR="${SEC_OUTPUT_DIR%/}/osv"
 mkdir -p "$OUT_DIR"
 merged_sarif="${OUT_DIR}/osv.sarif"
 echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
-ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
+REPO_ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
 OSV_BIN="${OSV_BIN:-osv-scanner}"                        # overridable: the test seam
 TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"
 # TOOLS_DEST — where a missing tool is installed: the repo's .tools/bin by default (no
@@ -129,13 +129,13 @@ scan_common=( --download-offline-databases --offline-vulnerabilities
               --allow-no-lockfiles -r
               "$exclude_flag" 'g:**/node_modules/**' "$exclude_flag" 'g:**/.git/**' )
 
-if run "$OSV_BIN" scan source "${scan_common[@]}" -f sarif --output-file "$sarif" "$ROOT"; then
+if run "$OSV_BIN" scan source "${scan_common[@]}" -f sarif --output-file "$sarif" "$REPO_ROOT"; then
   osv_rc=0
 else
   osv_rc=$?
 fi
 
-if run "$OSV_BIN" scan source "${scan_common[@]}" -f json --output-file "$json" "$ROOT"; then
+if run "$OSV_BIN" scan source "${scan_common[@]}" -f json --output-file "$json" "$REPO_ROOT"; then
   :
 else
   :

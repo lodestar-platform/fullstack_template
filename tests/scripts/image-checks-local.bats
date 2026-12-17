@@ -5,8 +5,8 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$ROOT/scripts/ci/image-checks-local.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/ci/image-checks-local.sh"
   export STUB_LOG="$BATS_TEST_TMPDIR/docker.log"
   : > "$STUB_LOG"
   export IMAGE_CHECKS_POLL=0.05

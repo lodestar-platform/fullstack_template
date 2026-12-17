@@ -11,8 +11,8 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  LIB="$ROOT/scripts/lib/common.sh"
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  LIB="$REPO_ROOT/scripts/lib/common.sh"
   export LIB
   stubs_init
   stub_id_nonroot
@@ -31,7 +31,7 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
 
 @test "the paths resolve from the library's own location, and LIB_SERVICES_YAML / LIB_CHART_DIR can be overridden" {
   run lib 'echo "$LIB_DIR|$LIB_REPO_ROOT|$LIB_SERVICES_YAML|$LIB_CHART_DIR"'
-  [[ "$output" == "$ROOT/scripts|$ROOT|$ROOT/scripts/services.yaml|$ROOT/charts/"* ]]
+  [[ "$output" == "$REPO_ROOT/scripts|$REPO_ROOT|$REPO_ROOT/scripts/services.yaml|$REPO_ROOT/charts/"* ]]
   LIB_SERVICES_YAML=/x/s.yaml LIB_CHART_DIR=/x/c run lib 'echo "$LIB_SERVICES_YAML|$LIB_CHART_DIR"'
   [ "$output" = "/x/s.yaml|/x/c" ]
 }
