@@ -90,11 +90,19 @@ mktool() { # DIR NAME OUTPUT
   [ "${lines[1]}" = "$R/.tools/pnpm/state" ]
 }
 
-@test "outside a git tree it fails with git's own message" {
+# bug: fixed in T2i: outside a git tree the hook still runs in the current directory (bash before 5.3: cd "" succeeds)
+@test "outside a git tree: git's message, and the hook still runs on bash before 5.3 (bug, T2i)" {
   d="$BATS_TEST_TMPDIR/plain"
   mkdir -p "$d"
-  cd "$d"
+  cd "$d" || return 1
+  v="$(bash -c 'echo $(( BASH_VERSINFO[0]*100 + BASH_VERSINFO[1] ))')"
   run bash "$SCRIPT" sh sh -c 'echo ran'
-  [ "$status" -ne 0 ]
   [[ "$output" == *"not a git repository"* ]]
+  if (( v < 503 )); then
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ran"* ]]
+  else
+    [ "$status" -ne 0 ]
+    [[ "$output" != *"ran"* ]]
+  fi
 }
