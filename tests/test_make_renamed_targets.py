@@ -76,7 +76,25 @@ def test_a_new_target_prints_no_warning(new: str) -> None:
 
 @pytest.mark.parametrize("target", ["unit-test", "test-unit"])
 def test_the_exit_status_and_command_line_variables_pass_through(target: str) -> None:
-    assert run_make([target, "PYTHON=false"]).returncode != 0
+    done = run_make([target, "PYTHON=false"])
+    assert done.returncode != 0
+    # It failed in the replacement's own command (PYTHON=false reached it), not for a missing rule.
+    assert "false -m pytest" in done.stdout + done.stderr
+    assert "No rule to make target" not in done.stderr
+    if target == "test-unit":
+        assert "⚠ make test-unit is deprecated" in done.stderr
+
+
+@pytest.mark.parametrize("jobs", [[], ["-j4"]])
+def test_check_all_runs_fmt_then_check_even_in_parallel(jobs: list[str]) -> None:
+    done = run_make(["-n", *jobs, "check-all"])
+    assert done.returncode == 0, done.stderr
+    fmt, check = (run_make(["-n", t]).stdout.splitlines() for t in ("fmt", "check"))
+    lines = done.stdout.splitlines()
+    only_check = [ln for ln in check if ln not in fmt]
+    assert only_check
+    # Under -j a target's own prerequisites may print in any order; fmt as a whole comes first.
+    assert max(lines.index(ln) for ln in fmt) < min(lines.index(ln) for ln in only_check)
 
 
 def test_plain_make_prints_the_help_with_every_new_name() -> None:

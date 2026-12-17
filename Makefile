@@ -64,7 +64,8 @@ DEV_TOOLS := $(shell \
 
 # Class B rename (NAMING.md): an old target name prints one warning, then runs the new target(s) in a
 # sub-make, so the exit status and the command-line variables pass through. $(1) old, $(2) new.
-RENAMED_TARGET = printf '%s\n' "⚠ make $(1) is deprecated and goes at the next minor release: use make $(2)" >&2; $(MAKE) --no-print-directory $(2)
+RENAMED_WARNING = printf '%s\n' "⚠ make $(1) is deprecated and goes at the next minor release: use make $(2)" >&2
+RENAMED_TARGET = $(call RENAMED_WARNING,$(1),$(2)); $(MAKE) --no-print-directory $(2)
 
 # -------------------------------------------------------------------
 # Help
@@ -917,8 +918,9 @@ dev-tools-upgrade:
 	+@$(call RENAMED_TARGET,dev-tools-upgrade,tools-upgrade)
 check-all-dry:
 	+@$(call RENAMED_TARGET,check-all-dry,check)
+# fmt, then check, one after the other even under -j (two prerequisites could run side by side).
 check-all:
-	+@$(call RENAMED_TARGET,check-all,fmt check)
+	+@$(call RENAMED_WARNING,check-all,fmt check); $(MAKE) --no-print-directory fmt && $(MAKE) --no-print-directory check
 deploy:
 	+@$(call RENAMED_TARGET,deploy,k8s-deploy)
 certs:

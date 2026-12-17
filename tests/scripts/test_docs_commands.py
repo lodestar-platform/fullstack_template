@@ -135,8 +135,12 @@ def make_targets_named(text: str) -> set[str]:
 
 
 def _makefile_targets() -> set[str]:
+    """The Makefile's targets, without the old-name aliases (their recipe calls RENAMED_*): a doc
+    that names one is out of date, whatever the Makefile still runs."""
     text = (ROOT / "Makefile").read_text("utf-8")
-    return set(re.findall(r"^([A-Za-z0-9][\w.%-]*)\s*::?(?!=)", text, re.MULTILINE))
+    aliases = set(re.findall(r"^([\w.-]+):\n(?:#.*\n)?\t\+@\$\(call RENAMED_", text, re.MULTILINE))
+    found = set(re.findall(r"^([A-Za-z0-9][\w.%-]*)\s*::?(?!=)", text, re.MULTILINE))
+    return found - aliases
 
 
 def missing_targets(named: set[str], targets: set[str]) -> set[str]:
@@ -146,7 +150,12 @@ def missing_targets(named: set[str], targets: set[str]) -> set[str]:
 
 def test_every_make_target_the_docs_name_exists() -> None:
     targets = _makefile_targets()
-    named = {p: make_targets_named(p.read_text("utf-8")) for p in _docs()}
+    # The changelog and the ADRs are records, and the renamed table lists the old names on purpose.
+    named = {
+        p: make_targets_named(p.read_text("utf-8").split("## Renamed targets")[0])
+        for p in _docs()
+        if p.name != "CHANGELOG.md" and "wiki/adr/" not in p.as_posix()
+    }
     # The scan finds real targets, among them the later ones of a multi-target command
     # (`make kind-up kind-deploy`, AGENTS.md's `make integration-test / e2e-test / …`).
     assert {"test", "check", "kind-deploy", "contract-test", "live-test"} <= set().union(

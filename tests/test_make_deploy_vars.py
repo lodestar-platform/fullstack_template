@@ -80,7 +80,8 @@ def test_with_neither_the_defaults_stand_without_a_warning(target: str, shows: s
     assert "⚠" not in done.stderr
 
 
-# A real make run (not -n): a probe target sources common.sh, as db-backup, certs and smoke-test do.
+# A real make run (not -n): a probe target sources common.sh, as db-backup, k8s-certs and
+# smoke-test do.
 PROBE = """_probe:
 \t@bash -c 'source scripts/lib/common.sh; printf "%s\\\\n" "$$DEPLOY_RELEASE"'
 _sub:
