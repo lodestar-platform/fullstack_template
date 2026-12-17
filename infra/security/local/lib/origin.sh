@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# infra/security/local/_origin.sh
+# infra/security/local/lib/origin.sh
 # =============================================================================
 # ORIGIN classification for supply-chain findings — DERIVED, never stored.
 #
@@ -31,9 +31,9 @@
 #   unknown     — an ecosystem this map does not recognise. Named explicitly
 #                 rather than mis-bucketed, so a gap is visible.
 #
-# origin_of   "<purl>" "<space-separated location paths>"  ->  echoes <bucket>
-# origin_rows "<grype-raw-json...>"                        ->  TSV, one row per match
-# origin_summary "<grype-raw-json...>"                     ->  "<bucket>=<n>" lines
+# origin::of   "<purl>" "<space-separated location paths>"  ->  echoes <bucket>
+# origin::rows "<grype-raw-json...>"                        ->  TSV, one row per match
+# origin::summary "<grype-raw-json...>"                     ->  "<bucket>=<n>" lines
 # (When executed directly, acts as a tiny CLI over those three: of | rows | summary.)
 # =============================================================================
 set -euo pipefail
@@ -48,29 +48,29 @@ _APP_PURL_TYPES=" pypi npm golang cargo maven composer gem nuget conan hackage s
 # (pkg:generic/python, or python3 delivered as an OS deb). Lower-cased, padded.
 _RUNTIME_NAMES=" python python3 python2 pypy node nodejs deno bun openjdk temurin zulu corretto graalvm golang go ruby ruby-full php rust rustc lua julia "
 
-_purl_type() {  # pkg:deb/debian/x@1 -> deb ; pkg:oci/img@sha256:.. -> oci ; "" -> ""
+_origin::purl_type() {  # pkg:deb/debian/x@1 -> deb ; pkg:oci/img@sha256:.. -> oci ; "" -> ""
   case "${1:-}" in
     pkg:*) printf '%s' "${1#pkg:}" | cut -d/ -f1 ;;
     *)     printf '%s' "" ;;
   esac
 }
 
-_purl_name() {  # pkg:deb/debian/Python3@3.13 -> python3  (type + namespace stripped)
+_origin::purl_name() {  # pkg:deb/debian/Python3@3.13 -> python3  (type + namespace stripped)
   local rest="${1#pkg:}"   # deb/debian/python3@3.13
   rest="${rest#*/}"        # debian/python3@3.13   (drop the type segment)
   rest="${rest%%@*}"       # debian/python3        (drop the version)
   printf '%s' "${rest##*/}" | tr '[:upper:]' '[:lower:]'   # python3
 }
 
-# origin_of <purl> <locations>  ->  echoes <bucket> on stdout (no newline).
+# origin::of <purl> <locations>  ->  echoes <bucket> on stdout (no newline).
 # <locations> is the space-joined location-path list from the SBOM/grype match
-# (origin_rows joins them); the vendored glob runs over that whole list, so any
+# (origin::rows joins them); the vendored glob runs over that whole list, so any
 # app-tree path flips the bucket.
-origin_of() {
+origin::of() {
   local purl="${1:-}" locs="${2:-}"
   local type name
-  type="$(_purl_type "$purl")"
-  name="$(_purl_name "$purl")"
+  type="$(_origin::purl_type "$purl")"
+  name="$(_origin::purl_name "$purl")"
 
   # No purl type to read: nothing to classify. Name it rather than let an empty
   # token match the spaces *between* the padded set entries below.
@@ -103,12 +103,12 @@ origin_of() {
   printf 'unknown'
 }
 
-# origin_rows <grype-raw-json...>  ->  TSV, one row per match:
+# origin::rows <grype-raw-json...>  ->  TSV, one row per match:
 #   bucket \t rank \t id \t pkg@ver \t SEV \t fix
 # rank is the numeric severity rank (0..5) so callers can sort fix-ownership
 # blocks by severity without re-parsing the word. Reads .artifact.locations for
 # the path (that is where syft puts them) and .artifact.purl for the origin.
-origin_rows() {
+origin::rows() {
   [ "$#" -gt 0 ] || return 0
   jq -r '
     (.matches // [])[]
@@ -122,29 +122,29 @@ origin_rows() {
     | ($rk[$sev] // 0) as $rank
     | "\($p)\t\($l)\t\($rank)\t\($id)\t\($pv)\t\($sev)\t\($fix)"
   ' "$@" 2>/dev/null | while IFS=$'\t' read -r p l rank id pv sev fix; do
-    # bucket computed on its own line: nesting "$(origin_of …)" inside the
+    # bucket computed on its own line: nesting "$(origin::of …)" inside the
     # printf arg list trips the parser here, so keep it out of the format call.
-    bucket="$(origin_of "$p" "$l")"
+    bucket="$(origin::of "$p" "$l")"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$bucket" "$rank" "$id" "$pv" "$sev" "$fix"
   done
 }
 
-# origin_summary <grype-raw-json...>  ->  "<bucket>=<n>" lines, count-desc.
-origin_summary() {
+# origin::summary <grype-raw-json...>  ->  "<bucket>=<n>" lines, count-desc.
+origin::summary() {
   [ "$#" -gt 0 ] || return 0
   # `uniq -c` emits "  <count> <bucket>"; sort numerically on that leading count
   # (no -t needed), then flip to "bucket=count". Avoids `sort -t=`, which uutils
   # coreutils rejects ("separator must be exactly one character long").
-  origin_rows "$@" | cut -f1 | LC_ALL=C sort | uniq -c \
+  origin::rows "$@" | cut -f1 | LC_ALL=C sort | uniq -c \
     | sort -rn | awk '{ print $2 "=" $1 }'
 }
 
 # --- tiny CLI (only when executed directly, not when sourced by report.sh) -----
 if [ "${BASH_SOURCE[0]:-$0}" = "${0}" ]; then
   case "${1:-}" in
-    of)      shift; origin_of "${1:-}" "${2:-}"; echo ;;
-    summary) shift; origin_summary "$@" ;;
-    rows)    shift; origin_rows "$@" ;;
-    *) echo "usage: _origin.sh {of <purl> <locs>|summary <grype.json...>|rows <grype.json...>}" >&2; exit 2 ;;
+    of)      shift; origin::of "${1:-}" "${2:-}"; echo ;;
+    summary) shift; origin::summary "$@" ;;
+    rows)    shift; origin::rows "$@" ;;
+    *) echo "usage: origin.sh {of <purl> <locs>|summary <grype.json...>|rows <grype.json...>}" >&2; exit 2 ;;
   esac
 fi

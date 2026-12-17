@@ -33,7 +33,8 @@ infra/security/local/
 ├── scan-iac.sh                 single source for the CI `checkov` leg (Checkov, IaC policy)
 ├── scan-k8s.sh                 single source for the CI `kubescape` leg (Kubescape, workload posture)
 ├── scan-dast.sh                single source for the CI `dast` job (OWASP ZAP baseline)
-├── _ui.sh                      shared presentation layer (colour, glyphs, banners)
+├── lib/ui.sh                   shared presentation layer (colour, glyphs, banners)
+├── lib/origin.sh               origin buckets (OS base, interpreter, app dependency, vendored) read from a purl
 ├── .env.local.example          per-developer overrides (gitignored — never commit the real .env.local)
 └── tests/                      bats unit tests (stub docker + the CI step scripts)
 ```
@@ -192,7 +193,7 @@ bats tests/
 ## Output styling
 
 All of the runner's output is styled by one shared presentation layer,
-[`_ui.sh`](./_ui.sh), sourced by `devsec.sh` (and by `report.sh`). It is the
+[`lib/ui.sh`](./lib/ui.sh), sourced by `devsec.sh` (and by `report.sh`). It is the
 single place the *local* runner decides how output looks — glyphs on every
 status, a highlighted command line (the easiest line to find in a long run), and
 a shared colour palette — so the look is consistent across every subcommand

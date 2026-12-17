@@ -49,11 +49,11 @@ source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
 
 # ---------- local presentation layer -----------------------------------------
 # The one place the local runner decides how output looks (glyphs, the
-# highlighted command line). Sourced after _helpers.sh so its overrides of
-# success/warn/error/log/_show_run win for this process; the CI scripts run as
+# highlighted command line). Sourced after _helpers.sh so its aliases success/warn/error
+# override the frozen ones for this process (the ui::* functions are new names); the CI scripts run as
 # their own subprocesses and keep the frozen styling (CI output unchanged).
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_ui.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/ui.sh"
 
 # _remote_host URL — print the hostname from a git remote URL. Handles the
 # https://[user@]host[:port]/path, ssh://..., and scp-like [user@]host:path
@@ -220,12 +220,12 @@ _bootstrap() {
   LOCAL_IMAGE_REPO="${LOCAL_REGISTRY}/${LOCAL_PROJECT}"
   export LOCAL_IMAGE_REPO LOCAL_REGISTRY LOCAL_PROJECT LOCAL_TAG
 
-  log "repository:      ${GITHUB_REPOSITORY}"
-  log "commit:          ${GIT_SHORT_SHA} (ref: ${GITHUB_REF_NAME})"
-  log "registry:        ${LOCAL_REGISTRY}"
-  log "project:         ${LOCAL_PROJECT}"
-  log "tag:             ${LOCAL_TAG}"
-  log "registry image:  ${LOCAL_IMAGE_REPO}"
+  ui::info "repository:      ${GITHUB_REPOSITORY}"
+  ui::info "commit:          ${GIT_SHORT_SHA} (ref: ${GITHUB_REF_NAME})"
+  ui::info "registry:        ${LOCAL_REGISTRY}"
+  ui::info "project:         ${LOCAL_PROJECT}"
+  ui::info "tag:             ${LOCAL_TAG}"
+  ui::info "registry image:  ${LOCAL_IMAGE_REPO}"
   return 0
 }
 
@@ -356,7 +356,7 @@ cmd_tools() {
   fi
   for tool in "${REQUIRED_TOOLS[@]}"; do
     if command -v "$tool" >/dev/null 2>&1; then
-      log "present  ${tool} -> $(command -v "$tool")"
+      ui::info "present  ${tool} -> $(command -v "$tool")"
     elif _tool_is_installable "$tool"; then
       version="$(_tool_version "$tool")"
       warn "missing  ${tool} — installing ${version} via tools-install.sh"
@@ -617,7 +617,7 @@ _CHAIN_STOPPED=0
 _chain_stop() {
   local name="$1"; shift
   if [[ "$_CHAIN_STOPPED" == 1 ]]; then
-    log "skipped  $name (chain already stopped by an earlier gate)"
+    ui::info "skipped  $name (chain already stopped by an earlier gate)"
     return 0
   fi
   local rc=0
@@ -649,7 +649,7 @@ _report_status() {
 _chain_report() {
   local name="$1"; shift
   if [[ "$_CHAIN_STOPPED" == 1 ]]; then
-    log "skipped  $name (chain already stopped by an earlier gate)"
+    ui::info "skipped  $name (chain already stopped by an earlier gate)"
     return 0
   fi
   local rc=0
@@ -673,7 +673,7 @@ cmd_sbom() {
   lib_banner "sbom" "Generate the SBOM (syft, image-first)"
   _bootstrap
   _prep_scan_env
-  _show_run syft "${LOCAL_IMAGE_REPO}:${LOCAL_TAG}" \
+  ui::show_run syft "${LOCAL_IMAGE_REPO}:${LOCAL_TAG}" \
     -o "cyclonedx-json=${SEC_OUTPUT_DIR%/}/sbom/backend.image.sbom.cdx.json"
   local rc=0
   _invoke_ci bash "$SBOM_GEN_SH" -O "$SEC_OUTPUT_DIR" -s "$SCAN_ENV" || rc=$?
@@ -692,10 +692,10 @@ _report_scan_results() {
   local base="$SEC_OUTPUT_DIR/grype"
   local summary="$base/summary.txt" bypkg="$base/vuln-by-package.txt"
   [[ -f "$summary" ]] || return 0
-  log "scan results (per image, ${base}/summary.txt):"
+  ui::info "scan results (per image, ${base}/summary.txt):"
   cat "$summary"
   if (( rc != 0 )); then
-    [[ -f "$bypkg" ]] && { log "actionable findings (highest severity first):"; cat "$bypkg"; }
+    [[ -f "$bypkg" ]] && { ui::info "actionable findings (highest severity first):"; cat "$bypkg"; }
   fi
   return 0
 }
@@ -713,7 +713,7 @@ _grype_native_table() {
     name="$(basename "$file" .vuln.grype.json)"
     count="$(jq '.matches | length' "$file" 2>/dev/null || echo 0)"
     [[ "$count" =~ ^[0-9]+$ ]] || count=0        # empty/0-byte artifact -> 0
-    log "grype findings — ${name} (${count})"
+    ui::info "grype findings — ${name} (${count})"
     if [[ "$count" -eq 0 ]]; then
       echo "  (no findings)"; echo; continue
     fi
@@ -747,7 +747,7 @@ _syft_summary() {
   # timestamp-named logs (syft-YYYYMMDD-HHMMSS) sort chronologically, so the last
   # glob match is the latest — no ls/find needed (portable across Linux + macOS).
   for f in "$SEC_OUTPUT_DIR"/logs/syft-*.log; do [ -e "$f" ] && logf="$f"; done
-  [[ -s "$logf" ]] && { log "syft run log (${logf##*/}):"; cat "$logf"; }
+  [[ -s "$logf" ]] && { ui::info "syft run log (${logf##*/}):"; cat "$logf"; }
   # The *.cdx.json glob already excludes index.json, so no explicit skip is needed.
   # Strip .sbom.cdx.json (parallel to the grype loop's .vuln.grype.json) so the
   # component id reads "backend.image", matching the grype artifacts.
@@ -756,7 +756,7 @@ _syft_summary() {
     name="$(basename "$file" .sbom.cdx.json)"
     n="$(jq '(.components // []) | length' "$file" 2>/dev/null || echo 0)"
     [[ "$n" =~ ^[0-9]+$ ]] || n=0                # empty/0-byte artifact -> 0
-    log "SBOM ${name}: ${n} components (${file##*/})"
+    ui::info "SBOM ${name}: ${n} components (${file##*/})"
   done
   return 0
 }
@@ -775,12 +775,12 @@ cmd_vuln() {
     while IFS='=' read -r k v; do
       [[ "$k" == *_IMAGE && "$k" != *_IMAGE_DOCKER && -n "$v" ]] && imgs+=("$v")
     done < "$SCAN_ENV"
-    (( ${#imgs[@]} )) && log "scanning ${#imgs[@]} image(s): ${imgs[*]}"
+    (( ${#imgs[@]} )) && ui::info "scanning ${#imgs[@]} image(s): ${imgs[*]}"
   fi
   # Canonical gate command (assembled inside the frozen scan-vulnerabilities.sh):
   # grype over each <component>.cdx.json in the SBOM dir, fixable-only, failing at
   # the policy threshold. $GRYPE_CONFIG carries fail_level + only_fixed.
-  _show_run grype "sbom:${SEC_OUTPUT_DIR%/}/sbom/*.cdx.json" \
+  ui::show_run grype "sbom:${SEC_OUTPUT_DIR%/}/sbom/*.cdx.json" \
     --fail-on high -o table --only-fixed -c "${GRYPE_CONFIG:-infra/security/grype.yaml}"
   local rc=0
   _invoke_ci bash "$VULN_SCAN_SH" -q -c "$GRYPE_CONFIG" \
@@ -806,7 +806,7 @@ cmd_license() {
   # Canonical command (frozen scan-licenses.sh): `grant list` per <component>.cdx.json
   # in the SBOM dir, written to <component>.license.grant.json; -c enforces the policy
   # file, otherwise -L is list-only. This job stays report-only.
-  _show_run grant list "${SEC_OUTPUT_DIR%/}/sbom/*.cdx.json" -o json \
+  ui::show_run grant list "${SEC_OUTPUT_DIR%/}/sbom/*.cdx.json" -o json \
     -f "<component>.license.grant.json" "(-c policy | -L)"
   local rc=0
   _invoke_ci bash "$LICENSE_SCAN_SH" "${args[@]}" || rc=$?
@@ -823,7 +823,7 @@ cmd_osv() {
   # Canonical command (editable scan-osv.sh): osv-scanner over the repo tree as an
   # offline snapshot (--download-offline-databases --offline-vulnerabilities
   # --allow-no-lockfiles), node_modules + .git excluded, SARIF + JSON reports.
-  _show_run osv-scanner scan source --download-offline-databases --offline-vulnerabilities \
+  ui::show_run osv-scanner scan source --download-offline-databases --offline-vulnerabilities \
     --allow-no-lockfiles -r "$REPO_ROOT" "(-f sarif | json)"
   local rc=0
   _invoke_ci bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
@@ -846,7 +846,7 @@ cmd_malware_heuristic() {
   _prep_scan_env
   # Canonical command (editable scan-malware-heuristic.sh): one GuardDog scan per
   # DIRECT dep (pypi or npm), typosquatting rules, JSON verdict, per-package timeout.
-  _show_run guarddog "{pypi,npm}" scan "<dep>" --rules typosquatting \
+  ui::show_run guarddog "{pypi,npm}" scan "<dep>" --rules typosquatting \
     --output-format json "(per direct dep)"
   local rc=0
   _invoke_ci bash "$MALWARE_HEURISTIC_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
@@ -862,7 +862,7 @@ cmd_iac() {
   _prep_scan_env
   # Canonical command (editable scan-iac.sh): Checkov directory scan over the repo
   # tree, then over the charts rendered by `helm template`, SARIF + JSON.
-  _show_run checkov -d . --framework terraform cloudformation kubernetes \
+  ui::show_run checkov -d . --framework terraform cloudformation kubernetes \
     "(-o sarif -o json --output-file-path <sarif>,<json>; then --framework kubernetes over the rendered charts)"
   local rc=0
   _invoke_ci bash "$IAC_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
@@ -878,7 +878,7 @@ cmd_k8s() {
   _prep_scan_env
   # Canonical command (editable scan-k8s.sh): Kubescape offline workload scan over
   # the repo tree, NSA-CISA + MITRE frameworks, SARIF + JSON.
-  _show_run kubescape scan framework nsa,mitre --input "$REPO_ROOT" "(-f sarif | json)"
+  ui::show_run kubescape scan framework nsa,mitre --input "$REPO_ROOT" "(-f sarif | json)"
   local rc=0
   _invoke_ci bash "$KUBESCAPE_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
   return "$rc"
@@ -895,7 +895,7 @@ cmd_dast() {
   _prep_scan_env
   # Canonical command (editable scan-dast.sh): start the target app, health-check it,
   # run zap-baseline.py against DAST_TARGET_URL, tear the app down, SARIF + JSON.
-  _show_run "$DAST_ZAP_IMAGE" "zap-baseline.py -t ${DAST_TARGET_URL:-http://localhost:8000}" \
+  ui::show_run "$DAST_ZAP_IMAGE" "zap-baseline.py -t ${DAST_TARGET_URL:-http://localhost:8000}" \
     "(-J json report, converted to SARIF)"
   local rc=0
   _invoke_ci bash "$DAST_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
@@ -925,7 +925,7 @@ _capture_local_digests() {
     svc="${id%_IMAGE}"
     if digest="$(docker inspect --format '{{.Id}}' "$ref" 2>/dev/null)"; then
       printf '%s=%s\n' "${svc}_IMAGE_DIGEST" "$digest" >> "$out"
-      log "captured ${svc} digest ${digest#sha256:}… (local build)"
+      ui::info "captured ${svc} digest ${digest#sha256:}… (local build)"
       wrote=1
     else
       warn "image not in local daemon: ${ref} — skip (cannot pin by digest)"
@@ -952,7 +952,7 @@ cmd_vex() {
   if [[ ! -f "$digest_env" ]] \
      && _capture_local_digests "${SEC_OUTPUT_DIR%/}/image-digests.local.env"; then
     digest_env="${SEC_OUTPUT_DIR%/}/image-digests.local.env"
-    log "using local image digests: ${digest_env}"
+    ui::info "using local image digests: ${digest_env}"
   fi
   _invoke_ci bash "$VEX_GEN_SH" "$SEC_OUTPUT_DIR" "$SCAN_ENV" "$digest_env" || rc=$?
   return "$rc"
@@ -975,7 +975,7 @@ _run_audit() {
       # Canonical command: pip-audit over the Python manifest in the repo root
       # (requirements.txt / pyproject.toml / Pipfile) — the one SCA axis OSV-Scanner
       # does not cover. Needs network; skips cleanly when no manifest is present.
-      _show_run pip-audit "(repo root: requirements.txt / pyproject.toml / Pipfile)"
+      ui::show_run pip-audit "(repo root: requirements.txt / pyproject.toml / Pipfile)"
       ( cd "$REPO_ROOT" && pip-audit ) || rc=1
       ran=1
     fi
@@ -1074,7 +1074,7 @@ cmd_sbomqs() {
   local argv=( "$SBOMQS_BIN" score --profile ntia )
   (( $# )) && argv=( "$SBOMQS_BIN" "$@" )
   argv+=( "$_SBOM_ANALYSIS_BOM" )
-  _show_run "${argv[@]}"
+  ui::show_run "${argv[@]}"
   run "${argv[@]}" || true   # report-only: never gate
   return 0
 }
@@ -1094,7 +1094,7 @@ cmd_sbom_utility() {
   local argv=( "$SBOM_UTILITY_BIN" validate )
   (( $# )) && argv=( "$SBOM_UTILITY_BIN" "$@" )
   argv+=( -i "$_SBOM_ANALYSIS_BOM" )
-  _show_run "${argv[@]}"
+  ui::show_run "${argv[@]}"
   # Capture the non-zero exit as the verdict WITHOUT tripping set -e / the ERR trap (a schema
   # error is the verdict, and the report must still be readable), exactly as the advisory
   # scanners do. Report-only: never gate. The schema-valid / validation-errors verdict lines
@@ -1217,16 +1217,16 @@ cmd_clean() {
       continue
     fi
     if [[ ! -e "$t" && ! -L "$t" ]]; then
-      log "absent    ${t} (nothing to remove)"
+      ui::info "absent    ${t} (nothing to remove)"
       continue
     fi
     if [[ "$DRY_RUN" == "true" ]]; then
-      log "would-remove ${t}"
+      ui::info "would-remove ${t}"
       would=$((would + 1))
       continue
     fi
     if rm -rf -- "$t"; then
-      log "removed    ${t}"
+      ui::info "removed    ${t}"
       removed=$((removed + 1))
     else
       error "failed to remove ${t}"
