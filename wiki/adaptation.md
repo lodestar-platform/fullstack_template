@@ -41,6 +41,8 @@ infra/adapt/adopt.sh --dry-run   # 2. preview — touches nothing
 infra/adapt/adopt.sh             # 3. apply (backs up every touched file to .adapt-backup/<ts>/)
 ```
 
+`adopt.conf` is read as data, never run: comments, blank lines and `KEY="value"` lines for `SERVICE_NAME`, `DOMAIN`, `REGISTRY`, `REPOSITORY` and `CODEOWNER`. A value is `"text"`, `'text'` or a bare word, optionally followed by a `# comment`. Nothing in it is expanded, so `$`, backticks and backslashes are refused. Any other line stops the run before anything is written, naming the line ([Troubleshooting](./troubleshooting.md#adoptsh-stops-on-a-line-of-adoptconf)). `infra/adapt/adopt.sh -h` prints the usage.
+
 `adopt.sh` is a thin wrapper that runs the name adapter and then the stamping step — both read the
 same `adopt.conf`, so one edit applies everywhere — forwarding `--dry-run`. The stamping replaces
 `your-domain.example` / `registry.your-domain.example` in every file that carries them: the `Dockerfile*`,

@@ -52,6 +52,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
 
+### Security
+
+- **`infra/adapt/adopt.sh` reads `adopt.conf` as data and no longer runs it.** It sourced the file, so a command planted there ran on every adoption, `--dry-run` included. Now only comments, blank lines and `KEY="value"` lines for the five keys are accepted. A command, an unknown key, or a value with `$`, backticks or a backslash stops the run before anything is written, naming the line. A config that relied on shell syntax (`export`, `${VAR}`) needs each value written out. `-h`/`--help` now print the usage and exit 0, and an unknown argument exits 2; before, both applied the adoption.
+
 ## [4.6.0] — 2026-12-16
 
 ### Added

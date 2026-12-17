@@ -48,18 +48,31 @@ write_conf() { # NAME
   [[ "$output" == *"Adoption preview complete."* ]]
 }
 
-@test "-h is not a help flag: it applies the adoption" { # bug: fixed in T2b (-h prints usage, exit 0, tree unchanged)
-  run bash "$REPO/infra/adapt/adopt.sh" -h
-  [ "$status" -eq 0 ]
-  [ "$(cat "$R/notes.md")" = "service demo here" ]
-  [ -d "$R/.adapt-backup" ]
+@test "-h and --help print the usage, exit 0 and change nothing" {
+  for flag in -h --help; do
+    run bash "$REPO/infra/adapt/adopt.sh" "$flag"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Usage: infra/adapt/adopt.sh [--dry-run] [-h|--help]"* ]]
+    [ "$(cat "$R/notes.md")" = "service $OLD here" ]
+    [ ! -e "$R/.adapt-backup" ]
+  done
 }
 
-@test "an unknown flag is ignored and applies the adoption" { # bug: fixed in T2b (exit 2, tree unchanged)
-  run bash "$REPO/infra/adapt/adopt.sh" --bogus
+@test "-h works without a config" {
+  ADOPT_CONF="$BATS_TEST_TMPDIR/none.conf" run bash "$REPO/infra/adapt/adopt.sh" -h
   [ "$status" -eq 0 ]
-  [ "$(cat "$R/notes.md")" = "service demo here" ]
-  [ -d "$R/.adapt-backup" ]
+  [[ "$output" == *"Usage:"* ]]
+}
+
+@test "an unknown flag or a stray word exits 2, naming it, and changes nothing" {
+  for arg in --bogus extra; do
+    run bash "$REPO/infra/adapt/adopt.sh" "$arg"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"unknown argument: $arg"* ]]
+    [[ "$output" == *"Usage:"* ]]
+    [ "$(cat "$R/notes.md")" = "service $OLD here" ]
+    [ ! -e "$R/.adapt-backup" ]
+  done
 }
 
 @test "a missing config exits 1 and names it" {
@@ -92,9 +105,52 @@ write_conf() { # NAME
   [ ! -e "$R/.adapt-backup" ]
 }
 
-@test "the config is sourced, so any code in it runs" { # bug: fixed in T2b
+@test "the config is read as data: a command in it does not run, and the line is named" {
   printf 'touch %q\n' "$BATS_TEST_TMPDIR/ran" >> "$ADOPT_CONF"
+  for mode in --dry-run ""; do
+    run bash "$REPO/infra/adapt/adopt.sh" ${mode:+"$mode"}
+    [ "$status" -eq 1 ]
+    [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+    [[ "$output" == *"$ADOPT_CONF:4: not a KEY=value line"* ]]
+    [ "$(cat "$R/notes.md")" = "service $OLD here" ]
+    [ ! -e "$R/.adapt-backup" ]
+  done
+}
+
+@test "a value with \$( ), backticks, \${ } or a backslash is refused, not expanded" {
+  for v in '$(touch ran1)' '`touch ran2`' '${HOME}' 'a\\b'; do
+    printf 'SERVICE_NAME="demo"\nDOMAIN="%s"\nREGISTRY="registry.example.test"\n' "$v" > "$ADOPT_CONF"
+    run bash "$REPO/infra/adapt/adopt.sh"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$ADOPT_CONF:2: DOMAIN:"* ]]
+    [ "$(cat "$R/notes.md")" = "service $OLD here" ]
+    [ ! -e "$R/.adapt-backup" ]
+  done
+  [ ! -e "$BATS_TEST_TMPDIR/ran1" ]
+  [ ! -e "$BATS_TEST_TMPDIR/ran2" ]
+}
+
+@test "an unknown key is refused, naming it and the known keys" {
+  printf 'DOMIAN="example.test"\n' >> "$ADOPT_CONF"
+  run bash "$REPO/infra/adapt/adopt.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$ADOPT_CONF:4: unknown key DOMIAN (known: SERVICE_NAME DOMAIN REGISTRY REPOSITORY CODEOWNER)"* ]]
+  [ "$(cat "$R/notes.md")" = "service $OLD here" ]
+  [ ! -e "$R/.adapt-backup" ]
+}
+
+@test "single quotes, bare words, comments, trailing comments and CRLF line ends are read" {
+  printf '%s\r\n' '# a comment' '' 'SERVICE_NAME=demo   # the name' "DOMAIN='example.test'" \
+    '  REGISTRY="registry.example.test" # where' 'REPOSITORY=' > "$ADOPT_CONF"
+  run bash "$REPO/infra/adapt/adopt.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[adopt] SERVICE_NAME=demo  DOMAIN=example.test  REGISTRY=registry.example.test"* ]]
+  [ "$(cat "$R/notes.md")" = "service demo here" ]
+}
+
+@test "a last line without a newline is read" {
+  printf 'SERVICE_NAME="demo"\nDOMAIN="example.test"\nREGISTRY="registry.example.test"' > "$ADOPT_CONF"
   run bash "$REPO/infra/adapt/adopt.sh" --dry-run
   [ "$status" -eq 0 ]
-  [ -e "$BATS_TEST_TMPDIR/ran" ]
+  [[ "$output" == *"REGISTRY=registry.example.test"* ]]
 }
