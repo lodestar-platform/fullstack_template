@@ -26,7 +26,15 @@ while IFS= read -r line; do
 done < infra/adapt/excludes.txt
 
 # Working-tree files: tracked and untracked-not-ignored; a path still in the index but gone from disk is skipped.
-hits="$(git grep --untracked -nIF -e "$under" -e "$dash" -- . "${allow[@]}" 2>/dev/null || true)"
+# git grep exits 0 on a match, 1 on none, 2 or more on an error (no git tree, dubious ownership): an error is not "none".
+err="$(mktemp)"
+trap 'rm -f "$err"' EXIT
+rc=0
+hits="$(git grep --untracked -nIF -e "$under" -e "$dash" -- . "${allow[@]}" 2>"$err")" || rc=$?
+if ((rc > 1)); then
+  echo "::error::placeholder-leftovers: git grep failed (exit $rc): $(tr '\n' ' ' <"$err")" >&2
+  exit 1
+fi
 paths="$(git ls-files --cached --others --exclude-standard -- . "${allow[@]}" \
   | while IFS= read -r f; do [[ -e "$f" ]] && printf '%s\n' "$f"; done \
   | grep -F -e "$under" -e "$dash" || true)"
