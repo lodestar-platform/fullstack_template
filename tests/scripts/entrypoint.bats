@@ -38,7 +38,7 @@ esac'
   [[ "$output" == *"Unknown option: --bogus"* ]]
 }
 
-@test "--mode with no value dies on an unbound \$2: exit 1" { # quirk: not in the gap table (infra S10); review in T2f1
+@test "--mode with no value dies on an unbound \$2: exit 1" { # bug: fixed in T2f1
   run -1 bash "$SCRIPT" --mode
   [[ "$output" == *"\$2: unbound variable"* ]]
 }
@@ -113,4 +113,51 @@ esac'
 @test "the EXIT trap announces the stop" {
   SERVE_RC=3 run -3 bash "$SCRIPT" --mode backend --no-wait
   [[ "$output" == *"Stopping..."* ]]
+}
+
+# --- signals: the child blocks on a FIFO read (no sleep, bounded by read -t), the entrypoint runs in the background ---
+
+start_blocking_entrypoint() {
+  FIFO="$BATS_TEST_TMPDIR/fifo"
+  CHILD_PID_FILE="$BATS_TEST_TMPDIR/child.pid"
+  mkfifo "$FIFO"
+  export FIFO CHILD_PID_FILE
+  stub python '
+case "$*" in
+  *run_migrations*) exit 0 ;;
+  *serve*) echo $$ > "$CHILD_PID_FILE"; read -r -t 20 <> "$FIFO"; exit 0 ;;
+esac'
+  # a background job ignores SIGINT from the start; env puts the default back so the entrypoint's trap can run
+  env --default-signal=INT bash "$SCRIPT" --mode backend --no-wait > "$BATS_TEST_TMPDIR/ep.out" 2>&1 3>&- &
+  EP_PID=$!
+  local i
+  for ((i = 0; i < 100; i++)); do
+    [[ -s "$CHILD_PID_FILE" ]] && break
+    read -r -t 0.1 <> "$FIFO" || true
+  done
+  [[ -s "$CHILD_PID_FILE" ]] || { kill -KILL "$EP_PID" 2>/dev/null; return 1; }
+  CHILD_PID="$(cat "$CHILD_PID_FILE")"
+}
+
+signal_entrypoint() { # SIGNAL
+  local rc=0
+  kill "-$1" "$EP_PID"
+  wait "$EP_PID" || rc=$?
+  EP_RC=$rc
+}
+
+@test "SIGTERM stops the child, prints Stopping... and exits 143" {
+  start_blocking_entrypoint
+  signal_entrypoint TERM
+  [ "$EP_RC" -eq 143 ]
+  grep -q "Stopping..." "$BATS_TEST_TMPDIR/ep.out"
+  run ! kill -0 "$CHILD_PID"
+}
+
+@test "SIGINT stops the child, prints Stopping... and exits 130" {
+  start_blocking_entrypoint
+  signal_entrypoint INT
+  [ "$EP_RC" -eq 130 ]
+  grep -q "Stopping..." "$BATS_TEST_TMPDIR/ep.out"
+  run ! kill -0 "$CHILD_PID"
 }

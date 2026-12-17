@@ -91,7 +91,7 @@ write_conf() { # NAME
   [ ! -e "$R/.adapt-backup" ]
 }
 
-@test "the config is sourced, so any code in it runs" { # quirk: not in the gap table (infra S40); review in T2b
+@test "the config is sourced, so any code in it runs" { # bug: fixed in T2b
   printf 'touch %q\n' "$BATS_TEST_TMPDIR/ran" >> "$ADOPT_CONF"
   run bash "$REPO/infra/adapt/adopt.sh" --dry-run
   [ "$status" -eq 0 ]

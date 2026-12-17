@@ -55,6 +55,14 @@ esac'
   stub_called "-p 9123:8000 demo:1"
 }
 
+@test "control: a path registered with the library is removed on a normal exit" {
+  MARK="$BATS_TEST_TMPDIR/marker"
+  : > "$MARK"
+  run bash -c 'source "$1/_helpers.sh"; lib_cleanup_register "$2"' _ "$(dirname "$SCRIPT")$([[ "$SCRIPT" == */local/* ]] && echo /..)" "$MARK"
+  [ "$status" -eq 0 ]
+  [ ! -e "$MARK" ]
+}
+
 @test "the EXIT trap replaces the library's cleanup registry: a registered path survives" { # bug: fixed in T2g (infra B9)
   # A copy of the script with one line added after the library is sourced registers a marker the way a
   # library caller would; the original stays untouched.

@@ -145,6 +145,14 @@ cp "$FIX/${url##*/}" "$out"'
   [ ! -e "$DEST/syft" ]
 }
 
+@test "control: a path registered with the library is removed on a normal exit" {
+  MARK="$BATS_TEST_TMPDIR/marker"
+  : > "$MARK"
+  run bash -c 'source "$1/_helpers.sh"; lib_cleanup_register "$2"' _ "$(dirname "$SCRIPT")$([[ "$SCRIPT" == */local/* ]] && echo /..)" "$MARK"
+  [ "$status" -eq 0 ]
+  [ ! -e "$MARK" ]
+}
+
 @test "the EXIT trap replaces the library's cleanup registry: a registered path survives" { # bug: fixed in T2i (infra B9)
   # Register a marker with the library the way a caller sourcing it first would (a copy of the
   # script, with one line added after the library is sourced; the original stays untouched).

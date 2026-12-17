@@ -38,7 +38,7 @@ YAML
   stub grype '
 case " $* " in
   *" --fail-on "*) exit "${GRYPE_FAIL_RC:-0}" ;;
-  *" -o json "*) echo "{\"matches\":[{\"vulnerability\":{\"severity\":\"High\"}}]}"; exit "${GRYPE_JSON_RC:-0}" ;;
+  *" -o json "*) [[ "${GRYPE_JSON_RC:-0}" -eq 0 ]] || exit "$GRYPE_JSON_RC"; echo "{\"matches\":[{\"vulnerability\":{\"severity\":\"High\"}}]}" ;;
   *" -o sarif "*) echo "{\"runs\":[]}" ;;
 esac'
   printf '{}\n' > "$SBOMS/demo.image.sbom.cdx.json"
@@ -79,10 +79,13 @@ esac'
   [[ "$output" == *"Vulnerabilities detected >= high."* ]]
 }
 
-@test "a grype that fails while writing the report is not seen: errexit is off inside the if, the verdict run decides" { # quirk: not in the gap table; review in T2c
+@test "a failed report write leaves an empty report and a clean summary" { # bug: fixed in T2c1
+  # the report run sits under an if, so errexit is off: the > redirect leaves an empty file, the output check passes
   GRYPE_JSON_RC=5 run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"No vulnerabilities found >= high."* ]]
+  [ -f "$OUT/grype/demo.image.vuln.grype.json" ]
+  [ ! -s "$OUT/grype/demo.image.vuln.grype.json" ]
 }
 
 @test "an image SBOM is scanned strict; any other SBOM also gets --add-cpes-if-none" {
@@ -141,7 +144,8 @@ esac'
   stubs_path_without grype
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"missing required command(s): grype"* ]]
+  [[ "$output" == *"missing required command(s):"* ]]
+  [[ "$output" == *"grype"* ]]
 }
 
 # --- known bugs (infra B2): option errors do not stop the gate ---

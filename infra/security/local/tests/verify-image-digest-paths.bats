@@ -87,7 +87,7 @@ setup() {
   [[ "$output" == *"unknown argument: -h"* ]]
 }
 
-@test "--digest with no value dies in shift under errexit: exit 1 and an ERROR line" { # quirk: not in the gap table; review in T2f2
+@test "--digest with no value dies in shift under errexit: exit 1 and an ERROR line" { # bug: fixed in T2f2
   run bash "$SCRIPT" --actual "$A" --digest
   [ "$status" -eq 1 ]
   [[ "$output" == *"ERROR @"* ]]

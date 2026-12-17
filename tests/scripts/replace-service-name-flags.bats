@@ -41,13 +41,13 @@ setup() {
   [ "$(cat "$R/notes.md")" = "service $OLD here" ]
 }
 
-@test "an unknown option exits 1 with the usage after the message" { # quirk: not in the gap table (infra S10 wants 2); review in T2i
+@test "an unknown option exits 1 with the usage after the message" { # bug: fixed in T2i
   run -1 bash "$SCRIPT" --bogus
   [[ "$output" == *"Unknown option: --bogus"* ]]
   [[ "$output" == *"Usage: infra/adapt/replace_service_name.sh"* ]]
 }
 
-@test "-n with no value dies on an unbound \$2: exit 1 with bash's message" { # quirk: not in the gap table (infra S10); review in T2i
+@test "-n with no value dies on an unbound \$2: exit 1 with bash's message" { # bug: fixed in T2i
   run -1 bash "$SCRIPT" -n
   [[ "$output" == *"\$2: unbound variable"* ]]
 }

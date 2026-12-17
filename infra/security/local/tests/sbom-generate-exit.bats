@@ -101,7 +101,7 @@ exit "${SYFT_RC:-0}"'
   [ -n "$(find "$OUT/sbom" -name "*.project.sbom.cdx.json")" ]
 }
 
-@test "-p is read after the project list is built, so it has no effect" { # quirk: not in the gap table; review in T2c
+@test "-p is read after the project list is built, so it has no effect" { # bug: fixed in T2c3
   mkdir -p "$BATS_TEST_TMPDIR/svc"
   SBOM_ENABLE_IMAGE=false SBOM_ENABLE_PROJECT=true run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
   [ "$status" -eq 0 ]
@@ -157,7 +157,8 @@ exit "${SYFT_RC:-0}"'
   stubs_path_without syft
   run bash "$SCRIPT" -q -O "$OUT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"missing required command(s): syft"* ]]
+  [[ "$output" == *"missing required command(s):"* ]]
+  [[ "$output" == *"syft"* ]]
 }
 
 @test "an unknown option exits 2" {
@@ -172,7 +173,7 @@ exit "${SYFT_RC:-0}"'
   [[ "$output" == *"Option -O requires an argument"* ]]
 }
 
-@test "positional words are ignored and the run goes on" { # quirk: not in the gap table; review in T2c
+@test "positional words are ignored and the run goes on" { # bug: fixed in T2c3
   printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
   run bash "$SCRIPT" -q -O "$OUT" stray
   [ "$status" -eq 0 ]

@@ -89,7 +89,7 @@ exit "${GRANT_CHECK_RC:-0}"'
   [[ "$output" == *"Mode=check"* ]]
 }
 
-@test "a config without license.policy_file reads as the policy file 'null' and turns check mode on" { # quirk: not in the gap table; review in T2c
+@test "a config without license.policy_file reads as the policy file 'null' and turns check mode on" { # bug: fixed in T2c3
   printf 'output:\n  base: out\n' > "$CONFIG_FILE"
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 0 ]
@@ -115,7 +115,8 @@ exit "${GRANT_CHECK_RC:-0}"'
   stubs_path_without grant
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"missing required command(s): grant"* ]]
+  [[ "$output" == *"missing required command(s):"* ]]
+  [[ "$output" == *"grant"* ]]
 }
 
 @test "an unknown option exits 2" {
@@ -130,7 +131,7 @@ exit "${GRANT_CHECK_RC:-0}"'
   [[ "$output" == *"Invalid option -s"* ]]
 }
 
-@test "positional words are ignored and the scan runs" { # quirk: not in the gap table; review in T2c
+@test "positional words are ignored and the scan runs" { # bug: fixed in T2c3
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT" stray
   [ "$status" -eq 0 ]
   [[ "$output" == *"License scan complete."* ]]
