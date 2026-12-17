@@ -12,6 +12,8 @@
 # shell, so no state bleeds.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/scan-dast.sh"
   # Preserve the real PATH (it carries yq, which the script's cfg() reads the pin
@@ -32,7 +34,7 @@ _stubs() {
   export HEALTH_OK_AFTER="$health_ok"
   export ZAP_EXIT="$zap_exit"
   export DAST_HEALTH_RETRIES="${4:-5}"
-  export DAST_HEALTH_DELAY=0
+  export SECURITY_DAST_HEALTH_DELAY_SECONDS=0
   # The app to start + scan (same for every case).
   export DAST_TARGET_IMAGE="app:tag"
   export DAST_TARGET_URL="http://localhost:8000"
@@ -100,7 +102,7 @@ EOF
   chmod +x "$bindir/curl"
 
   export PATH="$bindir:$BASE_PATH"
-  export DOCKER_BIN="$bindir/docker"
+  export SECURITY_DOCKER_BIN="$bindir/docker"
   export CURL_BIN="$bindir/curl"
   export DOCKER_ARGV="$BATS_TEST_TMPDIR/docker.argv"; : > "$DOCKER_ARGV"
   export CURL_ARGV="$BATS_TEST_TMPDIR/curl.argv"; : > "$CURL_ARGV"
@@ -158,6 +160,89 @@ _repo() {
   [ "$(yq -r '.status' "$SEC_OUTPUT_DIR/dast/report.json")" = "SKIPPED" ]
   [[ "$output" == *"SKIPPED"* ]]
   grep -qF 'rm -f' "$DOCKER_ARGV"  # the started container is torn down even on skip
+}
+
+# The old names of the two knobs still work for one minor release (SECURITY_DOCKER_BIN was DOCKER_BIN,
+# SECURITY_DAST_HEALTH_DELAY_SECONDS was DAST_HEALTH_DELAY): one warning, the new name wins.
+# _docker_alias — a second docker stub (so the old and the new name can be told apart) that leaves a marker.
+_docker_alias() {
+  local bindir="$BATS_TEST_TMPDIR/bin"
+  { printf '#!/usr/bin/env bash\ntouch "%s/old-used"\n' "$BATS_TEST_TMPDIR"; tail -n +2 "$bindir/docker"; } > "$bindir/docker-old"
+  chmod +x "$bindir/docker-old"
+}
+
+@test "SECURITY_DOCKER_BIN runs docker through that command, with no warning" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 0 0
+  _docker_alias
+  root="$(_repo)"
+  SECURITY_DOCKER_BIN="$BATS_TEST_TMPDIR/bin/docker-old" run --separate-stderr bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ -e "$BATS_TEST_TMPDIR/old-used" ]
+  [[ "$stderr" != *"is deprecated"* ]]
+}
+
+@test "the old DOCKER_BIN alone still works, with one warning to use SECURITY_DOCKER_BIN" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 0 0
+  _docker_alias
+  root="$(_repo)"
+  unset SECURITY_DOCKER_BIN
+  DOCKER_BIN="$BATS_TEST_TMPDIR/bin/docker-old" run --separate-stderr bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ -e "$BATS_TEST_TMPDIR/old-used" ]
+  [ "$(grep -c '⚠ DOCKER_BIN is deprecated and goes at the next minor release: use SECURITY_DOCKER_BIN' <<<"$stderr")" -eq 1 ]
+}
+
+@test "with both DOCKER_BIN and SECURITY_DOCKER_BIN set, the new one wins and nothing warns" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 0 0
+  _docker_alias
+  root="$(_repo)"
+  DOCKER_BIN="$BATS_TEST_TMPDIR/bin/docker-old" run --separate-stderr bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/old-used" ]
+  [[ "$stderr" != *"is deprecated"* ]]
+}
+
+# _sleep_stub — a sleep that records its argument, so the health delay can be read back.
+_sleep_stub() {
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s/sleep.argv"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/bin/sleep"
+  chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
+}
+
+@test "SECURITY_DAST_HEALTH_DELAY_SECONDS is the wait between health probes, with no warning" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 999 0 0 2
+  _sleep_stub
+  root="$(_repo)"
+  SECURITY_DAST_HEALTH_DELAY_SECONDS=7 run --separate-stderr bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(sort -u "$BATS_TEST_TMPDIR/sleep.argv")" = "7" ]
+  [[ "$stderr" != *"is deprecated"* ]]
+}
+
+@test "the old DAST_HEALTH_DELAY alone still works, with one warning to use SECURITY_DAST_HEALTH_DELAY_SECONDS" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 999 0 0 2
+  _sleep_stub
+  root="$(_repo)"
+  unset SECURITY_DAST_HEALTH_DELAY_SECONDS
+  DAST_HEALTH_DELAY=7 run --separate-stderr bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(sort -u "$BATS_TEST_TMPDIR/sleep.argv")" = "7" ]
+  [ "$(grep -c '⚠ DAST_HEALTH_DELAY is deprecated and goes at the next minor release: use SECURITY_DAST_HEALTH_DELAY_SECONDS' <<<"$stderr")" -eq 1 ]
+}
+
+@test "with both DAST_HEALTH_DELAY and SECURITY_DAST_HEALTH_DELAY_SECONDS set, the new one wins and nothing warns" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 999 0 0 2
+  _sleep_stub
+  root="$(_repo)"
+  SECURITY_DAST_HEALTH_DELAY_SECONDS=7 DAST_HEALTH_DELAY=9 run --separate-stderr bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(sort -u "$BATS_TEST_TMPDIR/sleep.argv")" = "7" ]
+  [[ "$stderr" != *"is deprecated"* ]]
 }
 
 @test "docker unavailable degrades to SKIPPED — exits 0, no hard-die, nothing started" {

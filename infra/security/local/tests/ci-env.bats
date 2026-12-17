@@ -47,7 +47,7 @@ EOF
 
 @test "derive_ci_env maps git HEAD to GITHUB_SHA/GITHUB_REF_NAME and a short sha" {
   _setup_git
-  run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; echo \$GITHUB_SHA \$GIT_SHORT_SHA \$GITHUB_REF_NAME"
+  run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; echo \$GITHUB_SHA \$SECURITY_GIT_SHORT_SHA \$GITHUB_REF_NAME"
   [ "$output" = "abc123def456 abc123d feature/x" ]
 }
 

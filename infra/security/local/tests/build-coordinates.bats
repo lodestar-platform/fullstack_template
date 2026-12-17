@@ -12,6 +12,8 @@
 # runs in its own `bash -c` so module state never bleeds between cases.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   # $BATS_TEST_DIRNAME is this file's dir (.../tests); devsec.sh is its parent.
   # Absolute path, no "..", so devsec.sh's own dirname(dirname(BASH_SOURCE[0]))
@@ -77,7 +79,7 @@ EOF
 @test "local_image_tag is deterministic for a given SHA" {
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
-    GIT_SHORT_SHA=abc123d
+    SECURITY_GIT_SHORT_SHA=abc123d
     printf '%s %s\n' \"\$(local_image_tag)\" \"\$(local_image_tag)\"
   "
   [ "$output" = "local-abc123d local-abc123d" ]
@@ -86,10 +88,30 @@ EOF
 @test "local_image_tag falls back to local-dev with no commit available" {
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
-    GIT_SHORT_SHA=
+    SECURITY_GIT_SHORT_SHA=
     printf '%s\n' \"\$(local_image_tag)\"
   "
   [ "$output" = "local-dev" ]
+}
+
+@test "local_image_tag still takes the old GIT_SHORT_SHA, with one warning" {
+  run --separate-stderr bash -c "
+    source '$SCRIPT' >/dev/null 2>&1
+    GIT_SHORT_SHA=abc123d
+    printf '%s\n' \"\$(local_image_tag)\"
+  "
+  [ "$output" = "local-abc123d" ]
+  [ "$(grep -c '⚠ GIT_SHORT_SHA is deprecated and goes at the next minor release: use SECURITY_GIT_SHORT_SHA' <<<"$stderr")" -eq 1 ]
+}
+
+@test "local_image_tag: the new name wins over the old one and prints no warning" {
+  run --separate-stderr bash -c "
+    source '$SCRIPT' >/dev/null 2>&1
+    GIT_SHORT_SHA=old1234 SECURITY_GIT_SHORT_SHA=abc123d
+    printf '%s\n' \"\$(local_image_tag)\"
+  "
+  [ "$output" = "local-abc123d" ]
+  [[ "$stderr" != *"is deprecated"* ]]
 }
 
 @test "LOCAL_PROJECT is the lowercased GITHUB_REPOSITORY without a .env.local override" {
