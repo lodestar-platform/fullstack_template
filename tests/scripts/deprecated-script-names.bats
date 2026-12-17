@@ -6,6 +6,7 @@
 # kebab-case script. Remove this file with the wrappers.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2016 # the stub body is single-quoted on purpose
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -64,5 +65,5 @@ stubbed() { # <wrapper path in repo> <new file name>
     [ -x "$C/$f" ]
   done
   [ "$before" = "$(cat "$C/run_backend.sh" "$C/infra/adapt/replace_service_name.sh")" ]
-  ! grep -q "your_""service_name" "$C/run-backend.sh"
+  run ! grep -q "your_""service_name" "$C/run-backend.sh"
 }
