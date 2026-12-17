@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# _lib.sh — Shared runtime for the scripts/ operations toolkit
+# lib/common.sh — Shared runtime for the scripts/ operations toolkit
 # =============================================================================
 # Sourced (never executed) by every script in this directory. It provides one
 # consistent surface for the things every operations script needs:
@@ -21,7 +21,7 @@
 # Usage in a script:
 #   #!/usr/bin/env bash
 #   set -Eeuo pipefail; set -o errtrace
-#   source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+#   source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 #   trap 'lib_err_trap "${BASH_SOURCE[0]##*}"' ERR
 # =============================================================================
 
@@ -305,7 +305,7 @@ lib_wait() {
 # ---------------------------------------------------------------------------
 # Resolve repo root and canonical paths relative to this library.
 # ---------------------------------------------------------------------------
-LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIB_REPO_ROOT="$(cd "${LIB_DIR}/.." && pwd)"
 LIB_SERVICES_YAML="${LIB_SERVICES_YAML:-${LIB_DIR}/services.yaml}"
 # The Helm chart every operations script now drives (charts/your-service-name).

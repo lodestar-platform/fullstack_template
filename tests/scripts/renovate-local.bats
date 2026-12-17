@@ -33,10 +33,11 @@ SH
   OUTLOG="$BATS_TEST_TMPDIR/dry.jsonl"
 }
 
-# A copy of the script (with its _lib.sh) under $1, standing in for a checkout; the script finds its repo from its own path.
+# A copy of the script (with its lib/common.sh) under $1, standing in for a checkout; the script finds its repo from its own path.
 checkout() {
-  mkdir -p "$1/scripts"
-  cp "$ROOT/scripts/renovate-local.sh" "$ROOT/scripts/_lib.sh" "$1/scripts/"
+  mkdir -p "$1/scripts/lib"
+  cp "$ROOT/scripts/renovate-local.sh" "$1/scripts/"
+  cp "$ROOT/scripts/lib/common.sh" "$1/scripts/lib/"
 }
 
 @test "validate runs the pinned image with the validator" {

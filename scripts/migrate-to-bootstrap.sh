@@ -12,7 +12,7 @@
 #      annotated helm.sh/resource-policy=keep and labelled migrate-to-bootstrap/release=<release>
 #      and migrate-to-bootstrap/namespace=<namespace> on the live object, then read back: no
 #      upgrade runs unless each carries all three, and one the cluster does not have stops the run.
-#      Two readers list those objects, a line reader (scripts/_manifest.sh) and yq, and the run stops
+#      Two readers list those objects, a line reader (scripts/lib/manifest.sh) and yq, and the run stops
 #      before any change unless both give the same set, for the release and for the render. A
 #      third source needs neither: every live Namespace, and every PersistentVolumeClaim and Secret
 #      in the release's namespaces, that Helm's annotations (meta.helm.sh/release-name and
@@ -114,10 +114,10 @@ done
 for tool in helm kubectl jq yq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 # The keep set below is computed with yq: only the pinned one (mise.toml), whose output it knows.
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_yq.sh"
-pinned_yq "$ROOT" || exit 1
+source "$ROOT/scripts/lib/yq.sh"
+yq::require_pinned "$ROOT" || exit 1
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_manifest.sh"
+source "$ROOT/scripts/lib/manifest.sh"
 kc() { kubectl --context "$context" "$@"; }
 hc() { helm "$@" --kube-context "$context"; }
 grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null || true)" ||
@@ -146,10 +146,10 @@ deployed() { # the release's status must be deployed; prints its revision
   fi
   echo "$rev"
 }
-# Every manifest is read through manifest_lf, and classified by manifest_objects (scripts/_manifest.sh).
-stored_manifest() { hc get manifest "$release" -n "$namespace" --revision "$1" | manifest_lf; }
+# Every manifest is read through manifest::lf, and classified by manifest::objects (scripts/lib/manifest.sh).
+stored_manifest() { hc get manifest "$release" -n "$namespace" --revision "$1" | manifest::lf; }
 classify() { # what it is, the manifest: a kind/namespace/name line per document, or the run stops
-  printf '%s\n' "$2" | manifest_objects "$namespace" ||
+  printf '%s\n' "$2" | manifest::objects "$namespace" ||
     die "cannot classify $1 (above): refusing to take it as holding nothing"
 }
 # The kept objects' marker: two labels (selectable; each value a DNS label, so within 63 characters).
@@ -279,7 +279,7 @@ protected() {
 rev="$(deployed)"
 stored="$(stored_manifest "$rev")"
 documents="$(classify "the release's manifest" "$stored")"
-if ! manifest_holds "$documents"; then
+if ! manifest::holds "$documents"; then
   echo "migrate-to-bootstrap: $release in $namespace ($where) holds no Namespace, Role or RoleBinding: nothing to do"
   # The kept list reads labelled objects cluster-wide: only for a cluster admin.
   if lacks "${kept_checks[@]}" > /dev/null; then marked; else echo "migrate-to-bootstrap: run it as a cluster admin to list what an earlier run kept"; fi
@@ -294,7 +294,7 @@ missing="$(lacks "${checks[@]}" "${kept_checks[@]}")" || die "this identity cann
 # stage is a file with its own status check, so a failure stops the run rather than empty the set.
 # (The manifests stay in memory: they hold the release's Secrets.)
 objects "the release's manifest" "$stored" "$documents" "$work/old"
-render="$(helm template "$release" "$CHART" -n "$namespace" "${values[@]}" --set namespaces.create=true --set rbac.create=true | manifest_lf)" ||
+render="$(helm template "$release" "$CHART" -n "$namespace" "${values[@]}" --set namespaces.create=true --set rbac.create=true | manifest::lf)" ||
   die "the current chart does not render with these values"
 documents="$(classify "the current chart's render" "$render")"
 objects "the current chart's render" "$render" "$documents" "$work/new"
@@ -354,6 +354,6 @@ echo "==> 3. switch: an upgrade with both off; keep leaves them in place"
 rev="$(deployed)"
 after="$(stored_manifest "$rev")"
 documents="$(classify "the release's manifest after the switch" "$after")"
-! manifest_holds "$documents" || die "the release $release still holds a Namespace, Role or RoleBinding"
+! manifest::holds "$documents" || die "the release $release still holds a Namespace, Role or RoleBinding"
 echo "migrate-to-bootstrap: migrated: $release in $namespace ($where); the deployer's upgrades touch none of them"
 marked

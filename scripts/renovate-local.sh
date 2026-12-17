@@ -34,7 +34,7 @@ set -Eeuo pipefail
 set -o errtrace
 
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "renovate-local" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # Renovate keeps this line current (the "Inline image digests" rule in renovate.json5); keep it on one line.

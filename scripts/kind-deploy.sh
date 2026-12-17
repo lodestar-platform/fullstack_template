@@ -27,17 +27,17 @@
 #
 # Usage: kind-deploy.sh [--base REF]
 #   --base REF   install the chart at REF first, then upgrade to this checkout's (the upgrade test)
-# Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/_kind.sh).
+# Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/lib/kind.sh).
 # ===========================================================================
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_kind.sh"
+source "$ROOT/scripts/lib/kind.sh"
 # shellcheck source=/dev/null
 source "$ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
-source "$ROOT/scripts/_sha256.sh"
+source "$ROOT/scripts/lib/sha256.sh"
 CHART="$ROOT/charts/your-service-name"
 ENV_NAME=local
 RELEASE=your-service-name
@@ -73,7 +73,7 @@ contexts="$(kubectl config get-contexts -o name)"
 minor() { jq -r ".$1.minor" <<<"$2" | tr -cd '0-9'; }
 # Any kubectl reads the server's version (its skew warning is moot here: the leg's own is picked next).
 server="$(minor serverVersion "$(kubectl version -o json 2>/dev/null)")"
-pin="$(kind_kubectl_pin "$server")"
+pin="$(kind::kubectl_pin "$server")"
 [[ -n "$pin" ]] || die "no pinned kubectl for a 1.$server server (tools/kind-nodes.tsv)"
 WORK="$(mktemp -d)"
 pf_pid=""
@@ -162,7 +162,7 @@ bootstrap "$CT_NS"
 crd_sha="$(awk -F'\t' '$1 == "gateway-api" {print $4}' "$CHART/ci/crds/sources.tsv")"
 crd="$ROOT/.tools/crd-sources/$crd_sha"
 [[ -f "$crd" ]] || die "$crd is missing: run scripts/tools.sh install crd-sources"
-[[ "$(sha256 "$crd")" == "$crd_sha" ]] || die "$crd does not match its pinned sha256"
+[[ "$(sha256::hash "$crd")" == "$crd_sha" ]] || die "$crd does not match its pinned sha256"
 kc apply --server-side -f "$crd" >/dev/null
 ok "bootstrap applied; Gateway API CRDs applied"
 

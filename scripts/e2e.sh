@@ -46,7 +46,7 @@ set -Eeuo pipefail
 set -o errtrace
 
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null

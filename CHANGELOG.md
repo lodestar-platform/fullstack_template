@@ -12,6 +12,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Changed
 
 - **The frontend's hook files are named in kebab-case** (`NAMING.md` N2.4): `frontend/lib/hooks/useHealth.ts` is now `use-health.ts`, and `useItems.ts` is now `use-items.ts`; their tests moved with them. The hooks keep their names. A component of yours that imports `@/lib/hooks/useHealth` or `@/lib/hooks/useItems` needs the new path.
+- **The shared shell libraries moved from `scripts/_*.sh` to `scripts/lib/`, and their functions take the library prefix.** `_lib.sh` is now `lib/common.sh` (its functions keep their names), and `_kind.sh`, `_manifest.sh`, `_sha256.sh` and `_yq.sh` are `lib/kind.sh`, `lib/manifest.sh`, `lib/sha256.sh` and `lib/yq.sh`: `kind::kubectl_pin`, `manifest::lf`, `manifest::objects`, `manifest::holds`, `sha256::hash` and `yq::require_pinned`. A script of yours that sources them needs the new path and name. Nothing else changes.
 
 ### Fixed
 

@@ -34,7 +34,7 @@ set -Eeuo pipefail
 set -o errtrace
 
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 

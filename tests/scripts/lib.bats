@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# lib.bats — scripts/_lib.sh sourced directly: logging (streams, colour, timestamps), die, the ERR reporter,
+# lib.bats — scripts/lib/common.sh sourced directly: logging (streams, colour, timestamps), die, the ERR reporter,
 # banners, pre-flight checks, run/run_sh and confirm, the .env loader, masking, the Helm namespace helpers and
 # lib_wait. Each case runs in its own bash with the library sourced; nothing here reaches a tool but stubs.
 # -----------------------------------------------------------------------------
@@ -12,7 +12,7 @@ load lib/stubs
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  LIB="$ROOT/scripts/_lib.sh"
+  LIB="$ROOT/scripts/lib/common.sh"
   export LIB
   stubs_init
   stub_id_nonroot

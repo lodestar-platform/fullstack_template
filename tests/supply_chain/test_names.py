@@ -80,7 +80,7 @@ WHOLE_SYSTEM = {
     "fmt", "lint", "test",
 }  # fmt: skip
 # N5.3: the core library stays flat.
-CORE_LIBRARIES = {"scripts/_lib.sh"}
+CORE_LIBRARIES = {"scripts/lib/common.sh"}
 MAKE_TARGET = re.compile(r"^([A-Za-z0-9_.%\- ]+?)\s*:(?!=)(?!:?\s*=)")
 MAKE_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\?|:|::)?=\s*(.*)$")
 ENV_DEFAULT = re.compile(r"\$\{([A-Z][A-Z0-9_]*):[-=?]([^}]*)\}")
@@ -325,6 +325,9 @@ def library_stem(rel: str) -> str | None:
 def shell_violations(rel: str, lines: list[str]) -> list[Violation]:
     out: list[Violation] = []
     lib = library_stem(rel)
+    # A test file may define a `<lib>::<fn>()` stub that overrides a library function:
+    # a pattern, not a naming violation.
+    in_tests = rel.endswith(".bats") or rel.startswith(("tests/", "infra/security/local/tests/"))
     for line in lines:
         found = FUNCTION.match(line)
         if not found:
@@ -336,6 +339,8 @@ def shell_violations(rel: str, lines: list[str]) -> list[Violation]:
             if not m:
                 out.append(("N5.3", subject, "a library function is <library>::<verb>"))
             elif lib is None:
+                if in_tests:
+                    continue
                 out.append(("N5.3", subject, "only a library file defines <library>:: names"))
             elif m.group(1) != lib:
                 out.append(("N5.3", subject, f"the prefix is the file stem: {lib}::<verb>"))
@@ -489,7 +494,7 @@ def fixture_tree(tmp_path: Path, exceptions: str | None = None) -> Path:
         "README.md": "x\n",
         "scripts/good-script.sh": "#!/bin/sh\nrun_it() { :; }\n",
         "scripts/Bad_Script.sh": "#!/bin/sh\nrunIt() { :; }\nx=${HELM_TIMEOUT:-1}\n",
-        "scripts/_lib.sh": "die() { :; }\n",
+        "scripts/lib/common.sh": "die() { :; }\n",
         EXCEPTIONS: exceptions or "N2.4 scripts/Bad_Script.sh  # an upstream name\n",
     }
     for rel, text in files.items():
@@ -517,7 +522,7 @@ def test_the_fixture_violations_are_found_and_an_exception_removes_one(tmp_path:
     assert any(v.startswith("N3.3 scripts/Bad_Script.sh:HELM_TIMEOUT") for v in found)
     assert not any(v.startswith("N3.8") for v in found)  # a default of 1 is a boolean
     assert not any(v.startswith("N2.4 scripts/Bad_Script.sh") for v in found)  # the exception
-    assert not any("good-script" in v or "_lib.sh:die" in v for v in found)
+    assert not any("good-script" in v or "common.sh:die" in v for v in found)
 
 
 def test_a_stale_exception_is_reported(tmp_path: Path) -> None:
@@ -616,6 +621,8 @@ def test_the_library_prefix_is_the_file_stem() -> None:
     assert shell("scripts/lib/bar-lib.sh", "foo::x() {") == ["N5.3 scripts/lib/bar-lib.sh:foo::x"]
     assert shell("scripts/lib/bar-lib.sh", "_bar_lib::helper() {") == []
     assert shell("scripts/run.sh", "foo::x() {") == ["N5.3 scripts/run.sh:foo::x"]
+    assert shell("tests/scripts/stub.bats", "foo::bar() {") == []
+    assert shell("infra/security/local/tests/stub.bats", "foo::bar() {") == []
 
 
 # ----- the setup defects: they fail in report-only mode -----

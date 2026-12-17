@@ -41,11 +41,11 @@ set -Eeuo pipefail
 set -o errtrace
 
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_yq.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/yq.sh"
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/_manifest.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/manifest.sh"
 trap 'lib_err_trap "k8s-env" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # ---- Defaults ---------------------------------------------------------------
@@ -67,7 +67,7 @@ declare -A ONLY_SET=()
 declare -a EXTRA_VALUES=()
 declare -a SET_ARGS=()
 
-# Chart + per-env values, resolved from the repo root (set by _lib.sh).
+# Chart + per-env values, resolved from the repo root (set by lib/common.sh).
 LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
 
 print_usage() {
@@ -236,25 +236,25 @@ cmd_apply() {
     # A release never deployed is read at its last revision: if that holds them, the script refuses
     # it with how to recover (a normal upgrade would delete them: Helm diffs against that revision).
     # The revision comes from yq: only the pinned one. The manifest is read and classified by
-    # scripts/_manifest.sh, as the script does: one it cannot classify stops the deploy.
+    # scripts/lib/manifest.sh, as the script does: one it cannot classify stops the deploy.
     local history="" manifest="" documents="" rev="" rc=0
     history="$(helm history "${HELM_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
     if [ "${rc}" -ne 0 ]; then
       grep -q "release: not found" <<<"${history}" \
         || die "could not read release ${HELM_RELEASE} in ${NAMESPACE}: ${history}"
     else
-      pinned_yq "${LIB_REPO_ROOT}" || die "the release gate needs the pinned yq"
+      yq::require_pinned "${LIB_REPO_ROOT}" || die "the release gate needs the pinned yq"
       rev="$(yq -p json '([.[] | select(.status == "deployed")] | reverse | .[0].revision) // (reverse | .[0].revision) // ""' <<<"${history}")" \
         || die "could not read the history of release ${HELM_RELEASE}"
       [ -n "${rev}" ] || die "release ${HELM_RELEASE} in ${NAMESPACE} has a history but no revision: ${history}"
     fi
     if [ -n "${rev}" ]; then
-      manifest="$(helm get manifest "${HELM_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest_lf)" \
+      manifest="$(helm get manifest "${HELM_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
         || die "could not read release ${HELM_RELEASE} in ${NAMESPACE} (above)"
-      documents="$(printf '%s\n' "${manifest}" | manifest_objects "${NAMESPACE}")" \
+      documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" \
         || die "cannot classify the manifest of release ${HELM_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
     fi
-    if manifest_holds "${documents}"; then
+    if manifest::holds "${documents}"; then
       log_warn "release ${HELM_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
       log_step "${migrate[*]}"
       "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
