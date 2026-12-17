@@ -11,7 +11,7 @@
 #
 # Env: DRIFT_ENV (dev|qa|production) DEPLOYED_DIR (a checkout of the deployed commit) DEPLOYED_REF
 # (main or the v* tag) DEPLOYED_SHA DIGESTS (JSON of <ID>_IMAGE_DIGEST) SERVICE_NAME PYTHON (with
-# PyYAML) OUT (the render file); WORK_DIR (RUNNER_TEMP). EDGE_DOMAIN and EDGE_API_HOST (hosts,
+# PyYAML) DRIFT_RENDER_FILE (the render file; OUT, its old name, works until the next minor release); WORK_DIR (RUNNER_TEMP). EDGE_DOMAIN and EDGE_API_HOST (hosts,
 # scripts/ci/edge-api-host-lib.sh) and EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP and SECRET_STORE_NAME
 # (scripts/ci/deploy-settings-lib.sh), all optional, go through to the deployed commit's deploy-env.sh.
 # A deployed commit whose deploy-env.sh predates DEPLOY_RENDER_ONLY is not rendered: the script says so
@@ -19,7 +19,8 @@
 set -Eeuo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }
-for v in DRIFT_ENV DEPLOYED_DIR DEPLOYED_REF DEPLOYED_SHA DIGESTS SERVICE_NAME PYTHON OUT; do
+[[ -n "${DRIFT_RENDER_FILE:-}" || -z "${OUT:-}" ]] || { echo "⚠ OUT is deprecated and goes at the next minor release: use DRIFT_RENDER_FILE" >&2; DRIFT_RENDER_FILE="$OUT"; }
+for v in DRIFT_ENV DEPLOYED_DIR DEPLOYED_REF DEPLOYED_SHA DIGESTS SERVICE_NAME PYTHON DRIFT_RENDER_FILE; do
   [[ -n "${!v:-}" ]] || fail "$v is required"
 done
 [[ "$DRIFT_ENV" =~ ^(dev|qa|production)$ ]] || fail "DRIFT_ENV must be dev, qa or production"
@@ -62,7 +63,7 @@ mkdir -p "$run"
   DEPLOY_ENV="$DRIFT_ENV" CHART_DIR="$(constant CHART_DIR)" DEPLOY_IMAGES="$(constant DEPLOY_IMAGES)" \
     BACKEND_PORT="$(constant BACKEND_PORT)" FRONTEND_PORT="$(constant FRONTEND_PORT)" \
     API_VERSION="$(constant API_VERSION)" IMAGE_TAG="$image_tag" DEPLOY_TIMEOUT=5m WORK_DIR="$run" \
-    MATRIX_CMD="$PYTHON $deployed/.github/scripts/container_matrix.py" DEPLOY_RENDER_ONLY="$OUT" \
+    MATRIX_CMD="$PYTHON $deployed/.github/scripts/container_matrix.py" DEPLOY_RENDER_ONLY="$DRIFT_RENDER_FILE" \
     bash scripts/ci/deploy-env.sh
 )
 echo "rendered=true" >> "${GITHUB_OUTPUT:-/dev/null}"
