@@ -319,8 +319,8 @@ jobs:
   # (scripts/ci/adopted-copy.sh) passes its own suites, so an adopter's first CI run is green. In an adopted
   # repository the first step finds no template and the job succeeds at once with a notice, one short step; keep
   # it there, since the copy's own supply-chain tests read this job. Every event runs the end-to-end adoption
-  # checks and, in the copy, the backend lint and suite (make test), the shell lint, the CI hardening lint, the
-  # chart's unit tests and lint, and the frontend's lint, types and unit tests. Main, tags and manual runs add,
+  # checks and, in the copy, the backend lint and suite (make test), the tree-wide guards (pytest -m tree_wide), the
+  # shell lint, the CI hardening lint, the chart's unit tests and lint, and the frontend's lint, types and unit tests. Main, tags and manual runs add,
   # in the copy, the bats suites, the offline doc-link check and the docs site's resolver tests and strict build,
   # which need more tools, a second install and the Playwright browser. No cache: every tool and package installs
   # fresh from its pin and lock file, as in a new repository.
@@ -396,7 +396,8 @@ jobs:
         timeout-minutes: 30
         working-directory: ${{ runner.temp }}/adopted
         run: make test
-      # The tests that read every tracked file (marked tree_wide, the names check among them): the repo job runs them on the template, this on the adopted tree.
+      # The tests that read every tracked file (marked tree_wide, the names check among them): the repo job runs
+      # them on the template, this step on the adopted tree.
       - name: The copy's tree-wide guards
         if: steps.detect.outputs.template == 'true'
         working-directory: ${{ runner.temp }}/adopted

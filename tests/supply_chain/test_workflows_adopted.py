@@ -85,6 +85,14 @@ def test_the_copy_runs_the_shell_and_hardening_lints_on_every_event() -> None:
     assert "bash infra/security/check-ci-hardening.sh" in step["run"]
 
 
+def test_the_copy_runs_the_tree_wide_guards_on_every_event() -> None:
+    step = next(s for s in STEPS if s.get("name") == "The copy's tree-wide guards")
+    assert step["if"] == TEMPLATE
+    assert step["working-directory"] == "${{ runner.temp }}/adopted"
+    assert "continue-on-error" not in step
+    assert step["run"] == ".venv/bin/python -m pytest -p no:cacheprovider -m tree_wide"
+
+
 def test_the_copy_runs_its_bats_suites_and_doc_links_off_pull_requests() -> None:
     step = next(s for s in STEPS if s.get("name") == "The copy's bats suites and doc links")
     assert step["if"] == OFF_PULL_REQUESTS
