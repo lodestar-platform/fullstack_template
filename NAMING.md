@@ -180,7 +180,9 @@ Listed in `tools/naming-exceptions.txt`, so nobody "fixes" them:
 - **The eight frozen scripts** `infra/security/_helpers.sh`, `sbom-generate.sh`, `scan-vulnerabilities.sh`,
   `scan-licenses.sh`, `generate-vex.sh`, `check-ci-hardening.sh`, `tools-install.sh`, `verify-image-digest.sh`:
   `CONVENTIONS.md` and `AGENTS.md` rule 6 forbid editing them, so their file, function and variable names
-  stay. Their callers may wrap them.
+  stay. Their callers may wrap them. Only a frozen script that breaks a rule today has a line in the
+  exceptions file (a line that matches nothing is stale); a clean one needs none, and a future rule that
+  flags one gets its line then.
 - **Platform and tool file names:** lock files (`uv.lock`, `pnpm-lock.yaml`, `mise.lock`), GitHub's issue-form
   names (`bug_report.yml`), `CODEOWNERS`, `CODE_OF_CONDUCT.md`, `conftest.py`, `__snapshot__`, Helm's
   `Chart.yaml`, `NOTES.txt`, `_helpers.tpl` and `chart.*` helpers, `SKILL.md`.
@@ -207,3 +209,7 @@ targets, environment names read by scripts, shell function names, bats and pytes
 report-only while `BLOCKING = False` in that file: it lists every violation as a warning and passes. An
 exception needs a line in `tools/naming-exceptions.txt` with its reason; a line that matches nothing is
 reported as stale.
+
+**In an adopted copy.** `NAMING.md` and `tools/naming-exceptions.txt` are inputs of the names check: deleting or
+breaking either fails the test suite. A copy placed inside another git repository's tree is skipped with a warning
+while the check only reports, and fails once it blocks.
