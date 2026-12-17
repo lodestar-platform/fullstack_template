@@ -24,7 +24,7 @@ hold for their code too.
 |---|---|
 | `kebab-case` | file and directory names (except Python), make targets, CLI long options, Kubernetes object names, workflow files, chart names, image names, branch slugs |
 | `snake_case` | Python; shell functions and variables that change; keys of our own data files; database tables and columns; HTTP JSON fields; Prometheus metric and label names |
-| `<library>::<name>` | a shell library's public functions (N5.3) |
+| `<library>::<name>` | a bash library's public functions (N5.3; a POSIX sh library uses `<library>_<name>`) |
 | `UPPER_SNAKE` | environment variables; shell constants (`readonly`); make variables; GitHub secrets and variables |
 | `camelCase` | Kubernetes object fields, Helm values keys, TypeScript values and functions |
 | `PascalCase` | Python and TypeScript classes and types, React components, Prometheus alert names |
@@ -72,7 +72,7 @@ A tool's own word keeps its form (`kubeconfig`). The check flags the known short
 |---|---|---|
 | N2.1 | The repository is lowercase kebab-case | `fullstack-template` |
 | N2.3 | A directory is one lowercase word, else kebab-case. A Python package directory may use `_` (PEP 8 module names) | `gitops`, `docs-site`, `tests/supply_chain` |
-| N2.4 | A file name follows its language. Kebab-case: shell, YAML, Markdown, JSON, workflows. snake_case: Python. PascalCase: components. Executables end in `.sh`. A leading `.` is the tool's (`.pre-commit-config.yaml`) | `ovh-preflight.sh`, `safe_extract.py` |
+| N2.4 | A file name follows its language. Kebab-case: shell, YAML, Markdown, JSON, workflows. snake_case: Python. PascalCase: components. Executables end in `.sh`. TypeScript files (`ts`, `tsx`, `mts`, `cts`) outside `frontend/` and `docs-site/` follow the same file-name rule. A leading `.` is the tool's (`.pre-commit-config.yaml`) | `ovh-preflight.sh`, `safe_extract.py` |
 | N2.5 | Root files GitHub or agents look for are UPPERCASE: `README.md`, `AGENTS.md`, `NAMING.md`, `CONVENTIONS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `CLAUDE.md`, `LICENSE`, `Makefile`, `Dockerfile*`; a `README.md` may sit in any folder. Every other doc is lowercase kebab-case | `roadmap-supply-chain.md` |
 | N2.6 | Sequenced docs carry 4 digits, `NNNN-<slug>.md` | `0035-kind-default-local-cluster.md` |
 | N2.7 | A data file that varies by environment: `<name>.<env>.<ext>`. The base file has no environment part | `values.prod.yaml` |
@@ -92,10 +92,12 @@ In `frontend/` and `docs-site/` the check looks only at TypeScript module names 
 | N3.5 | Booleans: write `1`. Read `1`, `true`, `yes`, `on` as on, and `0`, `false`, `no`, `off`, empty or unset as off. Anything else exits 2 naming the variable. GitHub variables: `true` / `false` | `DRY_RUN=1` |
 | N3.6 | Boolean names are positive. Switches are `<FEATURE>_ENABLED`. No `_ON`, `_ENABLE`, `ENABLE_`, `DISABLE_` (`NO_COLOR` excepted) | `PREVIEW_ENABLED` |
 | N3.7 | Enumerations are lowercase words. The accepted set is in the docs and in the error message | |
-| N3.8 | Suffixes: `_FILE`, `_DIR`, `_URL`, `_ID`, `_SA`, `_HOST`, `_PORT`. Every number names its unit, durations included (`_SECONDS`, `_DAYS`, `_GIB`, `_PERCENT`). The check flags a duration name (`*_TIMEOUT`, `*_INTERVAL`, `*_DELAY`, `*_WAIT`, `*_DEADLINE`, `*_PERIOD`) only where its default is a number other than 0 or 1; a `*_WAIT` that defaults to 0 or 1 is a boolean, and a default such as `5m` carries its unit | `DEPLOY_TIMEOUT_SECONDS` |
+| N3.8 | Suffixes: `_FILE`, `_DIR`, `_URL`, `_ID`, `_SA`, `_HOST`, `_PORT`. Every number names its unit, durations included (`_SECONDS`, `_DAYS`, `_GIB`, `_PERCENT`). The check flags a duration name (`*_TIMEOUT`, `*_INTERVAL`, `*_DELAY`, `*_WAIT`, `*_DEADLINE`, `*_PERIOD`) only where its default is a number: a `${NAME:-30}` read, a standalone `NAME=30` line (the whole line; `NAME=30 cmd` passes a value to one run and is not counted) or a make assignment. Only a `*_WAIT` that defaults to 0 or 1 is a boolean; `${FOO_TIMEOUT:-1}` and `${FOO_DELAY:-0}` are flagged. A default such as `5m` carries its unit | `DEPLOY_TIMEOUT_SECONDS` |
 | N3.9 | A list has a plural name and comma-separated values, with no spaces | `TRUSTED_PROXY_CIDRS` |
 | N3.10 | A secret's name ends in its kind: `_TOKEN`, `_PASSWORD`, `_KEY`. Prefer `<NAME>_FILE` pointing at a mode-600 file | |
 | N3.11 | A value that is not secret is a variable, never a secret, and lives in one place only | |
+
+`SEC_OUTPUT_DIR` (the scan output root) and `OUT_DIR` (one scanner's directory) are the scanner contract's output names, fixed by the frozen scanners; any other output variable is named by what it holds (`<WHAT>_DIR`, `<WHAT>_FILE`).
 
 ## 4. Make
 
@@ -123,7 +125,7 @@ Area words: chart, compose, crd, db, docs, env, frontend, hooks, image, k8s, kin
 |---|---|---|
 | N5.1 | Script files are kebab-case: one script per area, with verb subcommands where it grows | `scripts/kind-up.sh` |
 | N5.2 | Script-local functions are snake_case, verb first | `wait_for_api` |
-| N5.3 | A library's public function is `<library>::<verb>[_<object>]`, where `<library>` is the file stem with `-` written `_`; a private one is `_<library>::<name>`. The core library `scripts/lib/common.sh` is the shared vocabulary and stays flat | `pg_client_lib::connect`; `die`, `run` |
+| N5.3 | A bash library's public function is `<library>::<verb>[_<object>]`, where `<library>` is the file stem with `-` written `_`; a private one is `_<library>::<name>`. A library run by POSIX sh (an `sh` shebang or `# shellcheck shell=sh`) can't use `::` (dash rejects it): there a public function is `<library>_<verb>[_<object>]` and a private one `_<library>_<name>`, and a `::` name is a defect. The core library `scripts/lib/common.sh` is the shared vocabulary and stays flat | bash: `pg_client_lib::connect`; POSIX sh: `pg_client_lib_read_cred`; `die`, `run` |
 | N5.4 | Subcommand handlers are `cmd_<verb>`; guards that exit are `need_<thing>`; tests that return 0 or 1 are `is_<x>` / `has_<x>` | `cmd_down`, `need_cluster` |
 | N5.5 | Locals and globals that change are lower_snake, declared `local`; `UPPER_SNAKE` only for a constant (`readonly`) and an environment variable; no global of one or two letters | `local node` |
 | N5.6 | Options are GNU long options in kebab-case. Short letters mean the same everywhere: `-h` help, `-n` dry run, `-y` yes, `-v` verbose, `-q` quiet | `--delete-image` |
@@ -205,11 +207,13 @@ Listed in `tools/naming-exceptions.txt`, so nobody "fixes" them:
 ## How it is enforced
 
 `tests/supply_chain/test_names.py` (marker `tree_wide`) checks the tracked tree: file and folder names, make
-targets, environment names read by scripts, shell function names, bats and pytest file patterns. It is
-report-only while `BLOCKING = False` in that file: it lists every violation as a warning and passes. An
+targets, environment names read by scripts, shell function names, bats and pytest file patterns. It
+fails the build: every violation is listed in the failure (`BLOCKING = True` in that file; `False` would only warn). An
 exception needs a line in `tools/naming-exceptions.txt` with its reason; a line that matches nothing is
-reported as stale.
+reported as stale. A subject is `path` or `path:name`, a glob: it must name a real place (at least one path segment
+with no `* ? [ ]`, so `charts/*/files/x.sh:f` and `Makefile:all` are valid and `*.sh` and `**/*.sh:f` are not), and a name
+after the `:` may not be only wildcards. Such a line is a defect that fails the test even if the check were report-only.
 
 **In an adopted copy.** `NAMING.md` and `tools/naming-exceptions.txt` are inputs of the names check: deleting or
-breaking either fails the test suite. A copy placed inside another git repository's tree is skipped with a warning
-while the check only reports, and fails once it blocks.
+breaking either fails the test suite. A copy placed inside another git repository's tree fails the test: the
+check cannot list the tree there. Run it from the top of a git checkout; for a downloaded copy, `git init` first (without git: install it).

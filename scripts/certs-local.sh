@@ -40,7 +40,7 @@ DEPLOY_ENV="dev"
 NAMESPACE=""
 ISSUER="selfsigned"
 DO_CA="true"
-TIMEOUT="60"
+TIMEOUT_SECONDS="60"
 DRY_RUN="${DRY_RUN:-false}"
 CERT_NAME=""
 SECRET_NAME=""
@@ -72,7 +72,7 @@ while [[ $# -gt 0 ]]; do
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     --issuer)        ISSUER="$2"; shift 2 ;;
     --no-ca)         DO_CA="false"; shift ;;
-    --timeout)       TIMEOUT="$2"; shift 2 ;;
+    --timeout)       TIMEOUT_SECONDS="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
@@ -177,9 +177,9 @@ fi
 apply_certificate | run kubectl apply -f -
 
 # ---- Wait for cert-manager to populate the secret ---------------------------
-log_step "waiting up to ${TIMEOUT}s for secret/${SECRET_NAME}"
+log_step "waiting up to ${TIMEOUT_SECONDS}s for secret/${SECRET_NAME}"
 if run kubectl wait -n "${NAMESPACE}" --for=condition=Ready \
-      "certificate/${CERT_NAME}" --timeout="${TIMEOUT}s" >/dev/null; then
+      "certificate/${CERT_NAME}" --timeout="${TIMEOUT_SECONDS}s" >/dev/null; then
   log_ok "certificate issued → TLS secret ${SECRET_NAME} ready in ${NAMESPACE}"
   log_meta "trust the CA for these hosts, then add them to /etc/hosts → 127.0.0.1:"
   for d in "${DNS_NAMES[@]}"; do log_meta "    ${d}"; done

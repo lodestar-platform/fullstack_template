@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ATTEMPTS=2
-DELAY=30
+DELAY_SECONDS=30
 LIMIT=600
 
 [[ "${GITHUB_ACTIONS:-}" == "true" ]] || { echo "playwright-deps.sh: runs on a GitHub Actions runner only; it changes apt's configuration" >&2; exit 1; }
@@ -29,4 +29,4 @@ Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
 CONF
 
-exec bash "${here}/retry.sh" "${ATTEMPTS}" "${DELAY}" "${LIMIT}" pnpm exec playwright install-deps chromium
+exec bash "${here}/retry.sh" "${ATTEMPTS}" "${DELAY_SECONDS}" "${LIMIT}" pnpm exec playwright install-deps chromium
