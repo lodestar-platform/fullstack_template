@@ -24,6 +24,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
   - The `scripts/github-settings.sh` vars file: the key `ACTIONS_APP_ID` is `REQUIRED_CHECK_APP_ID` (the `--actions-app-id` flag is unchanged).
   - Where both names are set, the new one wins, and an empty new name counts as unset.
 
+- **The GKE guide's variables use `GCP_PROJECT_ID` and `GKE_SETUP_FILE`** (`NAMING.md`, class B). The variables file and the terminal session set `GCP_PROJECT_ID` (was `PROJECT_ID`) and `GKE_SETUP_FILE` (was `GKE_SETUP_ENV`). A file or shell that still has the old names keeps working through the guide's compatibility line (`export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"` after each `source`, and `${GKE_SETUP_ENV}` as the fallback of `GKE_SETUP_FILE`); the old names go at the next minor release.
+
 ### Changed
 
 - **The frontend's hook files are named in kebab-case** (`NAMING.md` N2.4): `frontend/lib/hooks/useHealth.ts` is now `use-health.ts`, and `useItems.ts` is now `use-items.ts`; their tests moved with them. The hooks keep their names. A component of yours that imports `@/lib/hooks/useHealth` or `@/lib/hooks/useItems` needs the new path.

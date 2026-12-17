@@ -201,7 +201,7 @@ logs in as the environment's Google service account, and Kubernetes RBAC sees it
 ```yaml
 deployer:
   kind: User
-  name: gh-deployer-dev@<PROJECT_ID>.iam.gserviceaccount.com
+  name: gh-deployer-dev@<GCP_PROJECT_ID>.iam.gserviceaccount.com
 ```
 
 **What the deployer may do:** create, change and delete exactly the kinds the chart renders in that
