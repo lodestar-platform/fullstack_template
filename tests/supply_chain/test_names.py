@@ -136,7 +136,11 @@ def area_words(root: Path) -> set[str]:
 
 
 def area_defects(root: Path) -> list[str]:
-    """A repository defect: NAMING.md names no area words."""
+    """A repository defect: NAMING.md is unreadable or names no area words."""
+    try:
+        (root / "NAMING.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        return [f"NAMING.md unreadable: {type(err).__name__}: {err}"]
     if area_words(root):
         return []
     return ["NAMING.md: no `Area words:` line, or an empty list (N4.1 reads it)"]
@@ -385,6 +389,7 @@ def exception_entries(root: Path) -> tuple[list[Violation], list[str]]:
         return [], [f"{EXCEPTIONS}: missing or unreadable ({type(err).__name__})"]
     entries: list[Violation] = []
     defects: list[str] = []
+    seen: dict[tuple[str, str], int] = {}  # (rule, subject) -> the line that gave it first
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
@@ -397,7 +402,11 @@ def exception_entries(root: Path) -> tuple[list[Violation], list[str]]:
             defects.append(f"{where}: the rule {fields[0]} is not an exact id like N5.3")
         elif WILDCARDS_ONLY.match(fields[1]):
             defects.append(f"{where}: the subject {fields[1]} is only wildcards")
+        elif (fields[0], fields[1]) in seen:
+            first = seen[fields[0], fields[1]]
+            defects.append(f"{where}: duplicate of {EXCEPTIONS}:{first} ({fields[0]} {fields[1]})")
         else:
+            seen[fields[0], fields[1]] = n
             entries.append((fields[0], fields[1], reason.strip()))
     return entries, defects
 
@@ -460,8 +469,13 @@ def test_names_follow_naming_md() -> None:
 
 def test_the_real_naming_md_names_its_area_words() -> None:
     words = area_words(ROOT)
-    assert {"kind", "docs"} <= words
-    assert "test" not in words  # `test` is a whole-system verb, not an area
+    # Exact: a change to the list is deliberate and shows in this diff. `test` is a whole-system
+    # verb, not an area; `dev` is covered by `tools`.
+    assert words == {
+        "chart", "compose", "crd", "db", "docs", "env", "frontend", "image", "k8s", "kind", "lock",
+        "mypy", "openapi", "pins", "python", "renovate", "ruff", "rules", "security", "smoke",
+        "tools", "version",
+    }  # fmt: skip
 
 
 # ----- the check itself, on a small fixture tree -----
@@ -629,6 +643,26 @@ def test_an_exceptions_file_defect_fails_even_in_report_only_mode(
         run_names(root)
 
 
+def test_a_duplicate_exception_fails_naming_both_lines(tmp_path: Path) -> None:
+    text = "N2.4 scripts/x.sh  # a\nN2.3 other  # b\nN2.4 scripts/x.sh  # c\n"
+    root = fixture_tree(tmp_path, text)
+    expected = f"{EXCEPTIONS}:3: duplicate of {EXCEPTIONS}:1"
+    with pytest.raises(pytest.fail.Exception, match=re.escape(expected)):
+        run_names(root)
+
+
+def test_an_unreadable_naming_md_says_so(tmp_path: Path) -> None:
+    root = fixture_tree(tmp_path)
+    (root / "NAMING.md").unlink()
+    (root / "NAMING.md").mkdir()  # a directory cannot be read as a file
+    assert area_defects(root)[0].startswith("NAMING.md unreadable: ")
+    (root / "NAMING.md").rmdir()
+    (root / "NAMING.md").write_bytes(b"\xff\xfe")
+    assert area_defects(root)[0].startswith("NAMING.md unreadable: UnicodeDecodeError")
+    (root / "NAMING.md").write_text("no line\n", encoding="utf-8")
+    assert "no `Area words:` line" in area_defects(root)[0]
+
+
 def test_a_missing_exceptions_file_fails(tmp_path: Path) -> None:
     root = fixture_tree(tmp_path)
     (root / EXCEPTIONS).unlink()
@@ -643,7 +677,7 @@ def test_a_naming_md_without_area_words_fails(tmp_path: Path) -> None:
         with pytest.raises(pytest.fail.Exception, match="Area words"):
             run_names(root)
     (root / "NAMING.md").unlink()
-    with pytest.raises(pytest.fail.Exception, match="Area words"):
+    with pytest.raises(pytest.fail.Exception, match="NAMING.md unreadable"):
         run_names(root)
 
 
