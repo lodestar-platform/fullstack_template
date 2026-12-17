@@ -111,7 +111,9 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; usage >&2; exit 2; }
       SERVICE_MODE="$2"; shift 2 ;;
     --no-wait) NO_WAIT=true; shift ;;
-    --frontend-impl) FRONTEND_IMPL="$2"; shift 2 ;;
+    --frontend-impl)
+      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; usage >&2; exit 2; }
+      FRONTEND_IMPL="$2"; shift 2 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -433,15 +435,16 @@ esac
 
 # ---- Wait & propagate non-zero exits --------------------------------
 set +e
-while true; do
-  # All children gone and none failed: a clean exit (`wait -n` would answer 127, which no child returned).
-  alive=false
-  for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null && alive=true; done
-  $alive || exit 0
+# Reap exactly one `wait -n` per child: a child that exited earlier is still reported (bash keeps its status),
+# and a real exit 127 is told apart from "no children left" because the count, not the status, ends the loop.
+remaining=${#pids[@]}
+while (( remaining > 0 )); do
   wait -n
   code=$?
+  remaining=$((remaining - 1))
   if [[ $code -ne 0 ]]; then
     echo "❌ Child process exited with code $code" >&2
     exit $code
   fi
 done
+exit 0

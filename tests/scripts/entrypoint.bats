@@ -194,6 +194,29 @@ esac'
   [[ "$output" == *"Child process exited with code 4"* ]]
 }
 
+@test "a child that exits 0 first does not hide a later non-zero code of the other" {
+  two_children
+  stub python '
+case "$*" in
+  *run_migrations*) exit 0 ;;
+  *serve*) echo $$ > "$CHILD_PID_FILE"; exit 0 ;;
+esac'
+  NODE_RC=3 run -3 bash "$SCRIPT" --mode all --no-wait 3>&-
+  [[ "$output" == *"Child process exited with code 3"* ]]
+}
+
+@test "a child that exits 127 gives exit 127 with the message, not a silent clean exit" {
+  two_children
+  SERVE_RC=127 NODE_RC=0 run -127 bash "$SCRIPT" --mode all --no-wait 3>&-
+  [[ "$output" == *"Child process exited with code 127"* ]]
+}
+
+@test "--frontend-impl with no value is a usage error: the usage on stderr, exit 2" {
+  run -2 --separate-stderr bash "$SCRIPT" --frontend-impl
+  [[ "$stderr" == *"Usage: entrypoint.sh"* ]]
+  [[ "$stderr" != *"unbound variable"* ]]
+}
+
 @test "with two children both exiting 0, the exit code is 0" {
   two_children
   run -0 bash "$SCRIPT" --mode all --no-wait 3>&-

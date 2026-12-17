@@ -37,7 +37,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 
 | Message | Exit | Meaning |
 |---------|------|---------|
-| `Missing value for --mode` and the usage text | 2 | `--mode` (or `-m`) needs `backend`, `frontend` or `all` |
+| `Missing value for --mode` (or `--frontend-impl`) and the usage text | 2 | `--mode` (or `-m`) needs `backend`, `frontend` or `all`; `--frontend-impl` needs `react` |
 | `.env:<line>: invalid variable name` | 1 | The key on that line of `.env` is not a variable name (`[A-Za-z_][A-Za-z0-9_]*`). Fix the line; its text is never printed |
 | `Child process exited with code N` | N | A child failed; the others are stopped and the script exits with the first non-zero code. It exits 0 when every child exits 0 |
 
