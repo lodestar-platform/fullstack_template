@@ -49,7 +49,7 @@ APP_SLUG=unverified
 # TITLE_CHECK is pr-title.yml's job: it enforces the breaking-change marker that release-please reads.
 REQUIRED_CHECK="CI OK"
 TITLE_CHECK="PR title (Conventional Commits)"
-ACTIONS_APP_ID=""
+REQUIRED_CHECK_APP_ID=""
 RESOLVED_ID=""
 # Names the vars-file may carry. Repository-scoped, then environment-scoped (as ENV_<env>_<NAME>); kept in
 # step with wiki/platform-setup.md by tests/supply_chain/test_required_checks.py. The opt-in `preview`
@@ -57,8 +57,9 @@ RESOLVED_ID=""
 REPO_VARS=" GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION DEPLOY_ENABLED DEPLOY_ENVS SERVICE_NAME DEPLOY_TIMEOUT HELM_TIMEOUT HISTORY_KEEP CODE_SECURITY SCORECARD_ENABLED BUILD_ARM64 CLOUDFLARE_ACCOUNT_ID PREVIEWS_ENABLED PREVIEW_TTL_DAYS RELEASE_APP_ID PR_AGENT_ENABLED DRIFT_ENABLED "
 ENV_VARS=" GCP_WIF_PROVIDER GCP_DEPLOYER_SA DEPLOY_MODE DEPLOY_URL EDGE_DOMAIN EDGE_API_HOST EDGE_MODE TRUSTED_PROXY_CIDRS TRUST_CF_CONNECTING_IP SECRET_STORE_NAME GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION "
 # Script inputs that are never sent as variables. REVIEWER_USER_ID: the numeric id of the production reviewer;
-# ACTIONS_APP_ID: the app that must produce the required check (default 15368, GitHub Actions).
-CONTROL_VARS=" REVIEWER_USER_ID ACTIONS_APP_ID "
+# REQUIRED_CHECK_APP_ID: the app that must produce the required check (default 15368, GitHub Actions).
+# ACTIONS_APP_ID is the old key of REQUIRED_CHECK_APP_ID; it is read for one minor release.
+CONTROL_VARS=" REVIEWER_USER_ID REQUIRED_CHECK_APP_ID ACTIONS_APP_ID "
 ENVS=(dev qa production release github-pages)
 PRINT_ALLOWLIST=0
 
@@ -93,7 +94,7 @@ while (($#)); do
     --repo) REPO="${2:-}"; shift ;;
     --vars-file) VARS_FILE="${2:-}"; shift ;;
     --backup-dir) BACKUP_DIR="${2:-}"; shift ;;
-    --actions-app-id) ACTIONS_APP_ID="${2:-}"; shift ;;
+    --actions-app-id) REQUIRED_CHECK_APP_ID="${2:-}"; shift ;;
     -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -124,6 +125,7 @@ parse_vars() {
     [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "$VARS_FILE:$n: not NAME=value"
     name="${BASH_REMATCH[1]}"
     VARS["$name"]="${BASH_REMATCH[2]}"
+    [[ "$name" != ACTIONS_APP_ID ]] || echo "⚠ ACTIONS_APP_ID is deprecated and goes at the next minor release: use REQUIRED_CHECK_APP_ID" >&2
     [[ "$name" != HELM_TIMEOUT ]] || echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2
     if [[ "$name" =~ ^ENV_([a-z]+)_(.+)$ ]]; then
       [[ " ${ENVS[*]} " == *" ${BASH_REMATCH[1]} "* && "$ENV_VARS" == *" ${BASH_REMATCH[2]} "* ]] || die "$VARS_FILE:$n: unknown environment variable $name"
@@ -137,9 +139,9 @@ if [[ -n "$VARS_FILE" ]]; then
   outside_repo "$VARS_FILE" "--vars-file"
   parse_vars
 fi
-ACTIONS_APP_ID="${ACTIONS_APP_ID:-${VARS[ACTIONS_APP_ID]:-15368}}"
-for n in RELEASE_APP_ID REVIEWER_USER_ID ACTIONS_APP_ID; do
-  v="${VARS[$n]:-}"; [[ "$n" != ACTIONS_APP_ID ]] || v="$ACTIONS_APP_ID"
+REQUIRED_CHECK_APP_ID="${REQUIRED_CHECK_APP_ID:-${VARS[REQUIRED_CHECK_APP_ID]:-${VARS[ACTIONS_APP_ID]:-15368}}}"
+for n in RELEASE_APP_ID REVIEWER_USER_ID REQUIRED_CHECK_APP_ID; do
+  v="${VARS[$n]:-}"; [[ "$n" != REQUIRED_CHECK_APP_ID ]] || v="$REQUIRED_CHECK_APP_ID"
   [[ -z "$v" || "$v" =~ ^[0-9]+$ ]] || die "$n must be a number"
 done
 
@@ -239,11 +241,11 @@ preflight() {
   fi
   RESOLVED_ID="$app_id"
   if [[ -z "$app_id" ]]; then
-    [[ "$MODE" != apply ]] || die "could not resolve the app behind the \"$REQUIRED_CHECK\" check; refusing to pin integration_id $ACTIONS_APP_ID"
+    [[ "$MODE" != apply ]] || die "could not resolve the app behind the \"$REQUIRED_CHECK\" check; refusing to pin integration_id $REQUIRED_CHECK_APP_ID"
     note "WARNING: could not resolve the app behind the \"$REQUIRED_CHECK\" check; --apply would refuse"
-  elif [[ "$app_id" != "$ACTIONS_APP_ID" ]]; then
-    [[ "$MODE" != apply ]] || die "the \"$REQUIRED_CHECK\" check comes from ${APP_SLUG:-an app} (id $app_id), not app id $ACTIONS_APP_ID; use --actions-app-id $app_id if that is right"
-    note "WARNING: the \"$REQUIRED_CHECK\" check comes from ${APP_SLUG:-an app} (id $app_id), not $ACTIONS_APP_ID; --apply would refuse"
+  elif [[ "$app_id" != "$REQUIRED_CHECK_APP_ID" ]]; then
+    [[ "$MODE" != apply ]] || die "the \"$REQUIRED_CHECK\" check comes from ${APP_SLUG:-an app} (id $app_id), not app id $REQUIRED_CHECK_APP_ID; use --actions-app-id $app_id if that is right"
+    note "WARNING: the \"$REQUIRED_CHECK\" check comes from ${APP_SLUG:-an app} (id $app_id), not $REQUIRED_CHECK_APP_ID; --apply would refuse"
   fi
   note "production reviewer: $login (id $id)"
   # No self-hosted runners: a hosted runner is fresh for every job, a self-hosted one keeps state between jobs.
@@ -270,7 +272,7 @@ ruleset() {
 main_ruleset() {
   # No bypass actor: everyone, the admin included, merges only through a pull request with both checks green.
   # 0 approvals, so a single owner still merges their own pull requests. No linear-history rule.
-  ruleset "main" "$(jq -n --arg c "$REQUIRED_CHECK" --arg t "$TITLE_CHECK" --argjson app "$ACTIONS_APP_ID" '{
+  ruleset "main" "$(jq -n --arg c "$REQUIRED_CHECK" --arg t "$TITLE_CHECK" --argjson app "$REQUIRED_CHECK_APP_ID" '{
     name: "main", target: "branch", enforcement: "active",
     bypass_actors: [],
     conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
@@ -456,9 +458,9 @@ echo "# github-settings: $REPO, mode=$MODE$([[ "$DIFF" == 1 ]] && echo ', diff')
 preflight
 [[ "$MODE" != apply ]] || note "backups of what is overwritten: $BACKUP_DIR"
 if [[ -n "$RESOLVED_ID" ]]; then
-  note "$REQUIRED_CHECK: pinned app id $ACTIONS_APP_ID; resolved ${APP_SLUG:-unnamed} (id $RESOLVED_ID)"
+  note "$REQUIRED_CHECK: pinned app id $REQUIRED_CHECK_APP_ID; resolved ${APP_SLUG:-unnamed} (id $RESOLVED_ID)"
 else
-  note "$REQUIRED_CHECK: pinned app id $ACTIONS_APP_ID; resolved: none"
+  note "$REQUIRED_CHECK: pinned app id $REQUIRED_CHECK_APP_ID; resolved: none"
 fi
 actions_policy
 repo_security

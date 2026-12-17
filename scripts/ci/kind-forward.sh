@@ -21,7 +21,7 @@
 #   this run's are printed here too.
 # Root on the node: the deployment id is read with `docker exec` and `crictl inspecti` on the kind node,
 #   outside the deployer's identity; it is read-only, kind nodes only (fst-*), and reads the image that runs.
-# Env: KIND_FORWARD_TIMEOUT (seconds a forward has to start and answer, default 60).
+# Env: KIND_FORWARD_TIMEOUT_SECONDS (seconds a forward has to start and answer, default 60).
 #
 # Usage: kind-forward.sh [--] COMMAND [ARG...]
 set -Eeuo pipefail
@@ -32,12 +32,14 @@ source "$REPO_ROOT/scripts/lib/kind.sh"
 RELEASE=your-service-name
 NAMESPACE="$RELEASE-local"
 GROUP=system:authenticated
-TIMEOUT="${KIND_FORWARD_TIMEOUT:-60}"
+# KIND_FORWARD_TIMEOUT is the old name of KIND_FORWARD_TIMEOUT_SECONDS; it is read for one minor release.
+[[ -n "${KIND_FORWARD_TIMEOUT_SECONDS:-}" || -z "${KIND_FORWARD_TIMEOUT:-}" ]] || { echo "⚠ KIND_FORWARD_TIMEOUT is deprecated and goes at the next minor release: use KIND_FORWARD_TIMEOUT_SECONDS" >&2; KIND_FORWARD_TIMEOUT_SECONDS="$KIND_FORWARD_TIMEOUT"; }
+TIMEOUT="${KIND_FORWARD_TIMEOUT_SECONDS:-60}"
 
 die() { echo "kind-forward: $*" >&2; exit "${2:-1}"; }
 [[ "${1:-}" != -- ]] || shift
 [[ $# -gt 0 ]] || die "usage: kind-forward.sh [--] COMMAND [ARG...]" 2
-[[ "$TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "KIND_FORWARD_TIMEOUT must be a positive number of seconds" 2
+[[ "$TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "KIND_FORWARD_TIMEOUT_SECONDS must be a positive number of seconds" 2
 
 # ---- fst's kubeconfig only, its one context, the pinned kubectl for the server's minor --------
 [[ -f "$KIND_DIR/kubeconfig" ]] || die "no $KIND_DIR/kubeconfig: run make kind-up and make kind-deploy first"
