@@ -52,10 +52,12 @@ DRY_RUN="${DRY_RUN:-false}"
 declare -A ONLY_SET=()
 declare -A LOCAL_PORT=()     # key -> local port override
 declare -a FW_PIDS=()        # PIDs of the port-forward processes we start
+PF_TMP=""                    # temp dir holding each tunnel's kubectl output (removed on exit)
 
 # Self-cleaning: kill every tunnel we started, on any exit path.
 cleanup_forwards() {
   local n="${#FW_PIDS[@]}" pid
+  [[ -z "${PF_TMP}" ]] || rm -rf "${PF_TMP}"
   [[ "${n}" -eq 0 ]] && return 0
   log_info "stopping ${n} port-forward(s)…"
   for pid in "${FW_PIDS[@]}"; do
@@ -168,9 +170,11 @@ fi
 # ---- One forward ------------------------------------------------------------
 # Waits until the local port accepts a TCP connection (unless --no-wait), so
 # callers can rely on the tunnel being live the moment this returns.
-wait_port_open() {                    # $1 local-port  $2 label
-  local lp="$1" label="$2" i
+# Returns 0 when open, 1 when still closed after the bounded wait, 2 when the tunnel process died.
+wait_port_open() {                    # $1 local-port  $2 label  $3 tunnel-pid
+  local lp="$1" label="$2" pid="$3" i
   for ((i = 1; i <= 20; i++)); do
+    kill -0 "${pid}" 2>/dev/null || return 2
     if (exec 3<>/dev/tcp/127.0.0.1/"${lp}") >/dev/null 2>&1; then
       exec 3>&- 3<&- 2>/dev/null || true
       return 0
@@ -195,13 +199,26 @@ start_forward() {                     # $1 key  $2 workload  $3 container-port  
       "kubectl port-forward -n ${NAMESPACE} deployment/${wl} ${lport}:${cport}" "${C_RST}"
     return 0
   fi
+  local errlog="" pid rc=0 err
+  if [ "${NO_WAIT}" != "true" ]; then
+    # A local port that already accepts connections is taken: kubectl could not bind it.
+    if (exec 3<>/dev/tcp/127.0.0.1/"${lport}") >/dev/null 2>&1; then
+      die "[${key}] ${wl}: local port 127.0.0.1:${lport} is already in use (pick another with --port ${key}=<port>)"
+    fi
+    [[ -n "${PF_TMP}" ]] || PF_TMP="$(mktemp -d)"
+    errlog="${PF_TMP}/${key}.log"
+  fi
   kubectl port-forward -n "${NAMESPACE}" "deployment/${wl}" "${lport}:${cport}" \
-    >/dev/null 2>&1 &
-  local pid=$!
+    >"${errlog:-/dev/null}" 2>&1 &
+  pid=$!
   FW_PIDS+=("${pid}")
   log_ok "[${key}] forwarding (pid ${pid})"
   if [ "${NO_WAIT}" != "true" ]; then
-    if wait_port_open "${lport}" "${key}"; then
+    wait_port_open "${lport}" "${key}" "${pid}" || rc=$?
+    if [ "${rc}" -eq 2 ]; then
+      err="$(grep . "${errlog}" 2>/dev/null | tail -n 1 || true)"
+      die "[${key}] ${wl}: port-forward to 127.0.0.1:${lport} failed: ${err:-kubectl exited with no output}"
+    elif [ "${rc}" -eq 0 ]; then
       # Emit the URL with its scheme: terminal emulators only auto-link a string
       # that carries a scheme, so a bare host:port is not clickable. http (the
       # default) is correct for the shipped services — the pods serve plaintext
