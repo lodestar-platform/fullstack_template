@@ -49,7 +49,7 @@ BASE_URL="http://localhost:8000"
 FORMAT="txt"
 OUT_FILE=""
 INSECURE="false"
-TIMEOUT="10"
+TIMEOUT_SECONDS="10"
 PREFIX="/api/v1"
 HOST_HEADER=""
 HEADER_FILE=""
@@ -98,7 +98,7 @@ while [[ $# -gt 0 ]]; do
     --format)        FORMAT="$2"; shift 2 ;;
     --out)           OUT_FILE="$2"; shift 2 ;;
     -k|--insecure)   INSECURE="true"; shift ;;
-    -t|--timeout)    TIMEOUT="$2"; shift 2 ;;
+    -t|--timeout)    TIMEOUT_SECONDS="$2"; shift 2 ;;
     -p|--path)       PREFIX="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
@@ -108,7 +108,7 @@ done
 
 BASE_URL="${BASE_URL%/}"   # strip trailing slash
 # No -f: we inspect status codes ourselves, so a 4xx/5xx must not abort curl.
-CURL_OPTS=(-sS --max-time "${TIMEOUT}" -o - -w $'\n%{http_code}')
+CURL_OPTS=(-sS --max-time "${TIMEOUT_SECONDS}" -o - -w $'\n%{http_code}')
 [ "${INSECURE}" = "true" ] && CURL_OPTS+=(-k)
 [ -n "${HOST_HEADER}" ] && CURL_OPTS+=(-H "Host: ${HOST_HEADER}")
 if [ -n "${HEADER_FILE}" ]; then

@@ -12,7 +12,39 @@
 # stay. Only a frozen script that breaks a rule today has a line here, because a line that matches nothing is stale;
 # a clean one needs none, and a future rule that flags one gets its line then, with the reason "frozen".
 N2.9 infra/security/_helpers.sh  # frozen: AGENTS.md rule 6
-N5.3 infra/security/_helpers.sh:*  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:_bar  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:_join  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:_lib_cleanup_run  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:_show_run  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:_skipped_scan  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:_ts  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:assert_non_root  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:cfg  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:confirm  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:confirm_break_glass  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:die  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:error  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:fail  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:lib_banner  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:lib_cleanup_register  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:lib_sep  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:log  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:mask  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:mask_conn  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:need_cmd  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:need_docker_daemon  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:pass  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:require_env_vars  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:resolve_sec_output_dir  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:run  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:run_ro  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:safe_load_env  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:skipped  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:success  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:summary  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:timestamp  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:trap_err  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:warn  # frozen: AGENTS.md rule 6
 N3.6 infra/security/sbom-generate.sh:SBOM_ENABLE_*  # frozen: AGENTS.md rule 6
 N5.2 infra/security/scan-vulnerabilities.sh:GROUPING  # frozen: AGENTS.md rule 6
 N2.5 wiki/ROADMAP-supply-chain.md  # frozen: scan-vulnerabilities.sh and verify-image-digest.sh name this path (AGENTS.md rule 6)
@@ -43,7 +75,7 @@ N5.3 infra/security/local/lib/ui.sh:warn  # frozen _helpers.sh calls it (skipped
 N5.3 infra/security/local/lib/ui.sh:error  # frozen _helpers.sh calls it (die, fail, the summary); AGENTS.md rule 6
 
 # A POSIX sh library: `::` is not a valid sh function name, so N5.3's prefix can't apply.
-N5.3 charts/*/files/pg-client-lib.sh:read_cred  # POSIX sh library run under the image's /bin/sh: dash rejects `::` function names (SC3033)
+N5.3 charts/*/files/pg-client-lib.sh:pg_client_lib_read_cred  # POSIX sh library run under the image's /bin/sh: dash rejects `::` function names (SC3033)
 
 # Old names a class B rename still reads for one minor release (NAMING.md; remove with the alias).
 N3.3 scripts/ci/deploy-env.sh:HELM_TIMEOUT  # class B alias: read for one minor release (CHANGELOG Deprecated)

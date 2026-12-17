@@ -156,8 +156,8 @@ classify() { # what it is, the manifest: a kind/namespace/name line per document
 selector="migrate-to-bootstrap/release=$release,migrate-to-bootstrap/namespace=$namespace"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-# objects WHAT MANIFEST DOCUMENTS OUT: the manifest's Namespace, PersistentVolumeClaim and Secret
-# objects into OUT, sorted, as kind/namespace/name. Two readers list them: DOCUMENTS (classify's
+# objects WHAT MANIFEST DOCUMENTS FILE: the manifest's Namespace, PersistentVolumeClaim and Secret
+# objects into FILE, sorted, as kind/namespace/name. Two readers list them: DOCUMENTS (classify's
 # lines) and yq. They must give the same set, in both directions, or a reader that printed too
 # little, too much or another name (and exited 0) would change what is kept.
 objects() {
