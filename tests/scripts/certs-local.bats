@@ -70,14 +70,27 @@ YAML
   [[ "$output" != *"- "$'\n'* ]]
 }
 
-@test "a values file yq cannot read shows yq's message, with yq's exit status" {
+@test "a yq failure shows its cause as one warning and keeps the exit status and flow" {
   T="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$T/charts/your-service-name"
   cp -r "$(dirname "$SCRIPT")" "$T/scripts"
-  printf 'edge: [unclosed\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf 'edge: {}\n' > "$T/charts/your-service-name/values.dev.yaml"
   printf '#!/usr/bin/env bash\necho "Error: fx-yq-cause: bad file" >&2\nexit 7\n' > "$B/yq"
   chmod +x "$B/yq"
   run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
   [ "$status" -eq 7 ]
-  [[ "$output" == *"❌ could not read "*"values.dev.yaml: Error: fx-yq-cause: bad file"* ]]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-yq-cause: bad file"* ]]
+}
+
+@test "the hosts read shows its cause too; the flow still ends at 'no edge.hosts'" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {hosts: str}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\ncase "$*" in *to_entries*) echo "Error: fx-hosts-cause" >&2; exit 1 ;; esac\necho svc-tls\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-hosts-cause"* ]]
+  [[ "$output" == *"❌ no edge.hosts in "* ]]
 }

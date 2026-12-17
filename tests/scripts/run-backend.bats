@@ -4,6 +4,7 @@
 # --host (or BACKEND_HOST) says otherwise, and passes the bind address to the serve module. No venv, no network.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2016 # the stub bodies are single-quoted on purpose: the stub expands them
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -21,7 +22,7 @@ setup() {
   printf '#!/usr/bin/env bash\nexit 99\n' > "$BATS_TEST_TMPDIR/bin/uv"   # a run that wrongly bootstraps fails, it never installs
   chmod +x "$BATS_TEST_TMPDIR/bin/uv"
   unset BACKEND_HOST BACKEND_BIND
-  cd "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere" || return 1
 }
 
 @test "it works from another directory: .env and the python calls resolve from the repository root" {
@@ -53,6 +54,27 @@ setup() {
   [[ "$(tail -1 "$LOG")" == *"|fx-dotenv-host|"* ]]
   BACKEND_HOST=fx-env-host run bash "$T/run-backend.sh" --host fx-flag-host
   [[ "$(tail -1 "$LOG")" == *"|fx-flag-host|"* ]]
+}
+
+@test "the order is --host, BACKEND_BIND, BACKEND_HOST, 127.0.0.1" {
+  BACKEND_BIND=fx-bind BACKEND_HOST=fx-host run bash "$T/run-backend.sh" --host fx-flag
+  [[ "$(tail -1 "$LOG")" == *"|fx-flag|"* ]]
+  BACKEND_BIND=fx-bind BACKEND_HOST=fx-host run bash "$T/run-backend.sh"
+  [[ "$(tail -1 "$LOG")" == *"|fx-bind|"* ]]
+  printf 'BACKEND_BIND=fx-dotenv-bind\n' > "$T/.env"
+  run bash "$T/run-backend.sh"
+  [[ "$(tail -1 "$LOG")" == *"|fx-dotenv-bind|"* ]]
+  run bash "$T/run-backend.sh" --host fx-flag
+  [[ "$(tail -1 "$LOG")" == *"|fx-flag|"* ]]
+}
+
+@test "an empty --host value exits 2 before anything runs" {
+  run --separate-stderr bash "$T/run-backend.sh" --host=
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--host needs a value"* ]]
+  run --separate-stderr bash "$T/run-backend.sh" --host ""
+  [ "$status" -eq 2 ]
+  [ ! -s "$LOG" ]
 }
 
 @test "--host with no value exits 2 before anything runs" {
