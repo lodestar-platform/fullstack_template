@@ -55,6 +55,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Security
 
 - **`scripts/ci/check-secrets.sh` no longer prints a detected value into the CI log.** It names the file and the line (`./charts/x/secret.yaml:4: (value hidden)`) and prints nothing of the line itself, the key included: on a line inside a multi-line value, the text before a colon is part of the value. Before, the whole line, value included, went into a log that anyone who can read the run can see.
+- **`scripts/ci/check-secrets.sh` finds the real values it used to miss.** It read only files named `secret.yaml`/`secret.yml`, only `stringData:`, and only values starting with a letter or digit, and a `find` failure made it skip files and pass. Now it reads every `*secret*.yaml`/`*secret*.yml` (any letter case), both `stringData:` and `data:`, in each document whose kind is `Secret` or that names none (an `ExternalSecret`, a `SecretStore` or a `ConfigMap` is skipped). A value passes only when it is empty, `null` or `~`, a `REPLACE_WITH_*` placeholder, or holds a Helm template expression; anything else is real, whatever its first character (`+`, `$`, `!`, `{`, `-`, …), and each line of a multi-line value is checked. A `find` failure fails the check with find's message. `node_modules` and `.venv` are skipped at any depth.
 
 ## [4.6.0] — 2026-12-16
 
