@@ -115,8 +115,7 @@ exit "${GRANT_CHECK_RC:-0}"'
   stubs_path_without grant
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"missing required command(s):"* ]]
-  [[ "$output" == *"grant"* ]]
+  [[ "$output" == *"missing required command(s):"*"grant"* ]]
 }
 
 @test "an unknown option exits 2" {

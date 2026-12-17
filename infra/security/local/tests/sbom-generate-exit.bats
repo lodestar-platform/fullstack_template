@@ -157,8 +157,7 @@ exit "${SYFT_RC:-0}"'
   stubs_path_without syft
   run bash "$SCRIPT" -q -O "$OUT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"missing required command(s):"* ]]
-  [[ "$output" == *"syft"* ]]
+  [[ "$output" == *"missing required command(s):"*"syft"* ]]
 }
 
 @test "an unknown option exits 2" {

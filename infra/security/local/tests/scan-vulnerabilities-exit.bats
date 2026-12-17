@@ -144,8 +144,7 @@ esac'
   stubs_path_without grype
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"missing required command(s):"* ]]
-  [[ "$output" == *"grype"* ]]
+  [[ "$output" == *"missing required command(s):"*"grype"* ]]
 }
 
 # --- known bugs (infra B2): option errors do not stop the gate ---

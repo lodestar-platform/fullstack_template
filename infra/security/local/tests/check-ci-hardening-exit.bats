@@ -76,8 +76,7 @@ exit "${LINT_RC:-0}"'
   stubs_path_without python3
   run bash "$SCRIPT" "$ROOT" "$OUT"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"missing required command(s):"* ]]
-  [[ "$output" == *"python3"* ]]
+  [[ "$output" == *"missing required command(s):"*"python3"* ]]
 }
 
 @test "the linter runs twice: once for the verdict and once for the JSON report" { # bug: fixed in T2i (infra B13)
