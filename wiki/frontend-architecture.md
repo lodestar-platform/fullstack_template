@@ -100,7 +100,7 @@ frontend/
 │   │   ├── index.ts            # Public API barrel export
 │   │   └── openapi.json        # Backend OpenAPI spec (for type generation)
 │   ├── hooks/
-│   │   └── useItems.ts         # React Query hooks for items CRUD
+│   │   └── use-items.ts         # React Query hooks for items CRUD
 │   ├── config.ts               # App configuration (env vars)
 │   ├── query.tsx               # React Query provider
 │   └── toast.tsx               # Toast notification system
@@ -247,7 +247,7 @@ flowchart LR
     Cache --> Component
 ```
 
-**Key hooks** (`lib/hooks/useItems.ts`):
+**Key hooks** (`lib/hooks/use-items.ts`):
 
 | Hook | Type | Query Key | Purpose |
 |------|------|-----------|---------|

@@ -3,7 +3,7 @@
  *
  * @remarks
  * Thin wrapper over the typed {@link getHealth} endpoint function, following the same
- * React Query v5 patterns as the Item hooks (`./useItems`). Use it on dashboards or
+ * React Query v5 patterns as the Item hooks (`./use-items`). Use it on dashboards or
  * status pages to poll the `/health` probe declaratively instead of hand-rolling a
  * `useEffect` fetch.
  *

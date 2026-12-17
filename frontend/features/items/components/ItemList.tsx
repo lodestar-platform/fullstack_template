@@ -16,7 +16,7 @@ import React, { useEffect, useState, type JSX } from 'react';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { mapApiError } from '@/lib/api/error-map';
 import type { components } from '@/lib/api/types.gen';
-import { useItems, useDeleteItem } from '@/lib/hooks/useItems';
+import { useItems, useDeleteItem } from '@/lib/hooks/use-items';
 import { useToast } from '@/lib/toast';
 
 /** A table cell; below md it becomes a block inside a stacked card. */
