@@ -156,9 +156,23 @@ esac'
   STUB_FAIL_ON="run backup-fetch" run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ db-backup failed during step 'fetch pod' (exit 1)"* ]]
-  [[ "$output" == *"⚠  kept for debugging: job/${CJ}-ondemand-"*" pod/backup-fetch-"* ]]
-  [[ "$output" == *"remove with: kubectl -n fx-db delete job/${CJ}-ondemand-"*" pod/backup-fetch-"*" --ignore-not-found"* ]]
+  [[ "$output" == *"⚠  kept for debugging: job/${CJ}-ondemand-"* ]]
+  [[ "$output" == *"remove with: kubectl -n fx-db delete job/${CJ}-ondemand-"*" --ignore-not-found"* ]]
+  [[ "$output" != *"pod/backup-fetch-"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a failed create job keeps nothing and prints no delete command" {
+  STUB_FAIL_ON="create job" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ db-backup failed during step 'trigger' (exit 1)"* ]]
+  [[ "$output" != *"kept for"* && "$output" != *"remove with"* ]]
+}
+
+@test "the delete hint shell-quotes a namespace with a space and a dollar sign" {
+  STUB_FAIL_ON="wait -n" run bash "$SCRIPT" -n 'a b$c' --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'remove with: kubectl -n a\ b\$c delete job/'* ]]
 }
 
 @test "a TERM during the copy exits 143, removes the partial dump and runs the clean-up" {

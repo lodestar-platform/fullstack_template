@@ -41,9 +41,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # A signal exits 128+N (INT 130, TERM 143) after the normal clean-up and removing a dump this run was copying.
 on_signal() {
+  trap '' INT TERM   # a second signal must not cut the clean-up short
   INTERRUPTED="true"
   echo; log_err "interrupted — aborting"
-  if [ "${COPY_STARTED}" = "true" ]; then rm -f "${DEST_FILE}"; fi
+  if [ "${COPY_STARTED}" = "true" ]; then rm -f "${DEST_FILE}" || true; fi
   cleanup_backup || true
   exit "$1"
 }
@@ -67,6 +68,8 @@ DEST_FILE=""
 COPY_STARTED="false"
 JOB_MADE="false"
 POD_MADE="false"
+JOB_EXISTS="false"
+POD_EXISTS="false"
 STEP="preflight"
 INTERRUPTED="false"
 
@@ -152,11 +155,13 @@ on_exit() {
     cleanup_backup || true
   elif [ "${rc}" -ne 0 ]; then
     [ "${INTERRUPTED}" = "true" ] || log_err "db-backup failed during step '${STEP}' (exit ${rc})"
-    if [ "${JOB_MADE}" = "true" ] && [ "${INTERRUPTED}" != "true" ]; then
-      local objs="job/${JOB_NAME}"
-      [ "${POD_MADE}" != "true" ] || objs="${objs} pod/${FETCH_POD}"
+    # Only objects whose create/run succeeded exist; the names are free text, so print them shell-quoted.
+    local objs=""
+    [ "${JOB_EXISTS}" != "true" ] || objs="job/$(printf '%q' "${JOB_NAME}")"
+    [ "${POD_EXISTS}" != "true" ] || objs="${objs:+${objs} }pod/$(printf '%q' "${FETCH_POD}")"
+    if [ -n "${objs}" ] && [ "${INTERRUPTED}" != "true" ]; then
       log_warn "kept for debugging: ${objs}"
-      log_meta "  remove with: kubectl -n ${NAMESPACE} delete ${objs} --ignore-not-found"
+      log_meta "  remove with: kubectl -n $(printf '%q' "${NAMESPACE}") delete ${objs} --ignore-not-found"
     fi
   fi
   exit "${rc}"
@@ -177,6 +182,7 @@ lib_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
 JOB_MADE="true"
 run kubectl create job -n "${NAMESPACE}" "${JOB_NAME}" --from="cronjob/${CRONJOB}"
+JOB_EXISTS="true"
 
 # ---- 2. wait for completion -------------------------------------------------
 STEP="wait for the Job"
@@ -212,6 +218,7 @@ run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
           \"volumeMounts\":[{\"name\":\"backup\",\"mountPath\":\"${MOUNT}\"}]}],
         \"volumes\":[{\"name\":\"backup\",\"persistentVolumeClaim\":{\"claimName\":\"${PVC}\"}}]
       }}" >/dev/null
+POD_EXISTS="true"
 log_step "waiting for fetch pod to be Ready"
 run kubectl wait -n "${NAMESPACE}" --for=condition=ready "pod/${FETCH_POD}" --timeout="${TIMEOUT_SECONDS}s"
 
