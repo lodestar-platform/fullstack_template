@@ -38,7 +38,8 @@
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
 # a plain string in a list handed to include, a literal, a default or a variable below a dict key outside
 # the list above (`dict "text" $p`, also when a variable holds that dict), a token in the path of a URL
-# (with or without a variable), `set $conf.auth "password" "VALUE"`,
+# under a key that names no secret, or beside an expression in a URL written in place under a URL or DSN
+# key that does (`SLACK_TOKEN_URL: https://hooks.example/VALUE/{{ .Values.x }}`), `set $conf.auth "password" "VALUE"`,
 # `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
 # `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
 # followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
@@ -50,7 +51,9 @@
 #
 # Refused although it is harmless: a variable that holds only the name of a key (`$key := "password"`,
 # then `index $secret.data $key` under such a key). Write the entry's name in place:
-# `index $secret.data "password"`.
+# `index $secret.data "password"`. Under a key that names a secret, a format in a variable with a fixed
+# path or a literal argument (`DB_DSN: {{ printf $fmt ... }}` with the database name in $fmt): write the
+# format in place. A text that goes through both printf and tpl in one variable: use one of the two.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that

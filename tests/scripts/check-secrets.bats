@@ -1708,3 +1708,58 @@ YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
 }
+
+@test "a variable that wraps its own chart value passes, an earlier literal in it is refused" {
+  for value in '.Values.password' '"SENTINEL-p"' '.Values.password | default "SENTINEL-p"'; do
+    secret secret.yaml <<YAML
+  {{- \$auth := $value }}
+  {{- \$auth = printf "default:%s@" \$auth }}
+  REDIS_URL: redis://{{ \$auth }}{{ .Values.redis.host }}:6379
+YAML
+    if [[ "$value" == *SENTINEL* ]]; then
+      url_refused 6
+    else
+      run bash "$SCRIPT"
+      [ "$status" -eq 0 ]
+    fi
+    secret secret.yaml <<YAML
+  {{- \$c := $value }}
+  {{- \$c = printf "postgresql://app:%s@db/app" \$c }}
+  MONGODB_URI: {{ \$c }}
+YAML
+    if [[ "$value" == *SENTINEL* ]]; then
+      url_refused 6
+    else
+      run bash "$SCRIPT"
+      [ "$status" -eq 0 ]
+    fi
+  done
+}
+
+@test "a variable extended many times is read in time" {
+  {
+    echo '  {{- $c := .Values.password }}'
+    for _ in {1..40}; do echo '  {{- $c = printf "%s%s" $c .Values.x }}'; done
+    echo '  {{- $c = printf "postgresql://app:%s@db/app" $c }}'
+    echo '  MONGODB_URI: {{ $c }}'
+  } | secret secret.yaml
+  run timeout 10 bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a token in the path of a format in a variable is refused under a key that names a secret" {
+  local url='"https://hooks.example/T0/SENTINEL-t/%s"'
+  for value in "$url" ".Values.url | default $url" "ternary $url \"https://hooks.example/%s\" .Values.x"; do
+    secret secret.yaml <<YAML
+  {{- \$u := $value }}
+  SLACK_TOKEN_URL: {{ printf \$u .Values.channel }}
+YAML
+    url_refused 5
+  done
+  secret secret.yaml <<YAML
+  {{- \$v := $url }}
+  {{- \$u := \$v }}
+  SLACK_TOKEN_URL: {{ printf \$u .Values.channel }}
+YAML
+  url_refused 6
+}

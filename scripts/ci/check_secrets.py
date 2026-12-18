@@ -367,7 +367,8 @@ class Ctx:
     part: in a URL, outside the place of a secret; a string may still hold user:password@host.
     fields: the fields in use ($auth.apiKey); a dict key of that name is judged.
     verbs: in the format of a printf, its other arguments: a string is judged together with them.
-    seen: the variables being followed, each once per way of judging it."""
+    seen: the variables being followed, each once per way of judging it.
+    open: the assignments being followed (by id); none is read again inside itself."""
 
     secret: bool
     dsn: bool
@@ -378,6 +379,7 @@ class Ctx:
     part: bool = False
     fields: frozenset[str] = frozenset()
     verbs: list[Arg] | None = None
+    open: frozenset[int] = frozenset()
 
     @property
     def strict(self) -> bool:
@@ -423,7 +425,9 @@ def _string_hit(text: str, ctx: Ctx) -> bool:
     if is_placeholder(text):
         return False
     if ctx.verbs is not None:
-        return _printf_hit([("s", text), *ctx.verbs], replace(ctx, verbs=None))
+        # Under a key that names a secret the path of such a format is judged, also for a URL key.
+        use = replace(ctx, verbs=None, dsn=ctx.dsn and not ctx.strict)
+        return _printf_hit([("s", text), *ctx.verbs], use)
     if ctx.strict:
         return True
     marked, bodies = split_exprs(text)  # actions in a text for tpl
@@ -478,7 +482,11 @@ def _var_hit(word: str, ctx: Ctx) -> bool:
     ctx.seen.add(key)
     try:
         use = replace(ctx, relaxed=ctx.relaxed or "." in word, fields=ctx.fields.union(path))
-        return any(_pipe_hit(p, use) for p in ctx.assigns[name])
+        return any(
+            _pipe_hit(p, replace(use, open=ctx.open | {id(p)}))
+            for p in ctx.assigns[name]
+            if id(p) not in ctx.open
+        )
     finally:
         ctx.seen.discard(key)
 
