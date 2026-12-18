@@ -48,21 +48,40 @@
 # cannot be read fails the check with its name.
 # =============================================================================
 
-set -euo pipefail
+set -Eeuo pipefail
+set -o errtrace
+
+usage() {
+  printf '%s\n' 'usage: check-secrets.sh [-h]' \
+    '  Checks the secret templates under the current folder for real values; takes no other argument.' \
+    '  Exit: 0 all placeholders (or no secret file), 1 a real value, an unreadable file or a failed run,' \
+    '  2 wrong use, 127 python3 is missing.'
+}
+if (( $# > 0 )); then
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+fi
 
 echo "== Checking secret templates for real values =="
 
+# The tool check comes before the library, which needs `dirname`: a PATH without tools still ends with 127.
 if ! command -v python3 >/dev/null 2>&1; then
   echo "::error::check-secrets: python3 is missing, so nothing was checked" >&2
   exit 127
 fi
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+trap 'lib_err_trap "check-secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 reader="$(dirname "${BASH_SOURCE[0]}")/check_secrets.py"
 
 # The file list is written to a temp file first, so a find failure (an unreadable directory) is seen
 # and fails the check instead of leaving files unread. NUL-separated names are whitespace-safe (P-L4).
 list="$(mktemp)"
+exit_hook_add rm -f "$list"
 find_err="$(mktemp)"
-trap 'rm -f "$list" "$find_err"' EXIT
+exit_hook_add rm -f "$find_err"
 find_rc=0
 find . \
   \( \

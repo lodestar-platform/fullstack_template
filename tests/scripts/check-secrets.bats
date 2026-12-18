@@ -1372,3 +1372,73 @@ YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
 }
+
+# --- the shared library: usage, exit codes, temp files, the error reporter ---------------------------------
+
+@test "-h and --help print the usage and exit 0 without scanning" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: SENTINEL-real-value
+YAML
+  for h in -h --help; do
+    run --separate-stderr bash "$SCRIPT" "$h"
+    [ "$status" -eq 0 ]
+    [[ "$output" == "usage: check-secrets.sh"* ]]
+    [[ "$output" != *"Checking"* && "$output" != *"FAILED"* ]]
+    [ -z "$stderr" ]
+  done
+}
+
+@test "an unknown option or a stray word exits 2 with the usage on stderr, and scans nothing" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: SENTINEL-real-value
+YAML
+  for a in --nope stray ""; do
+    run --separate-stderr bash "$SCRIPT" "$a"
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    [[ "$stderr" == "usage: check-secrets.sh"* ]]
+  done
+}
+
+@test "the temp files are gone after a pass, a finding and a skipped run" {
+  mkdir -p "$BATS_TEST_TMPDIR/tmp"
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+  secret secret.yaml <<'YAML'
+  PASSWORD: REPLACE_WITH_PASSWORD
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+  secret secret.yaml <<'YAML'
+  PASSWORD: SENTINEL-real-value
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "a failure nobody expected is named by the library's error reporter, and no pass line follows" {
+  mkdir -p "$BATS_TEST_TMPDIR/mkbin"
+  printf '#!/bin/sh\nexit 4\n' > "$BATS_TEST_TMPDIR/mkbin/mktemp"
+  chmod +x "$BATS_TEST_TMPDIR/mkbin/mktemp"
+  PATH="$BATS_TEST_TMPDIR/mkbin:$PATH" LIB_TS=0 NO_COLOR=1 run bash "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"failed at check-secrets:"*"(exit 4)"* ]]
+  [[ "$output" != *"✅"* ]]
+}
+
+@test "a reader that fails ends with exit 1 and no pass line" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: REPLACE_WITH_PASSWORD
+YAML
+  mkdir -p "$BATS_TEST_TMPDIR/pybin"
+  printf '#!/bin/sh\nexit 5\n' > "$BATS_TEST_TMPDIR/pybin/python3"
+  chmod +x "$BATS_TEST_TMPDIR/pybin/python3"
+  PATH="$BATS_TEST_TMPDIR/pybin:$PATH" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::check-secrets: the reader failed (exit 5)"* ]]
+  [[ "$output" != *"✅"* ]]
+}
