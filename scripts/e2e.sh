@@ -29,7 +29,7 @@
 # Inputs (flags)
 #   -e, --env ENV       environment (default: local). deploy and all take local, dev, qa, production and
 #                       preview (scripts/k8s-bootstrap.sh knows these); render and verify take every
-#                       environment with a values.<env>.yaml in the chart
+#                       environment with a values.<env>.yaml in the chart (values.secret.yaml is none)
 #       --release NAME  Helm release name       (default: your-service-name)
 #       --values FILE   extra values file, repeatable (added after values.<env>.yaml): an existing
 #                       file or a pipe. For encrypted values:
@@ -38,7 +38,8 @@
 #                       helm then reads an empty file as "no values" and removes the chart's own Secret
 #                       (local and kind). A pipe can be read only once: enough for render and a normal
 #                       deploy; a deploy that first runs the one-time migrate-to-bootstrap.sh needs a
-#                       regular file (sops exec-file --no-fifo)
+#                       regular file: sops exec-file --no-fifo FILE '...' (after a Ctrl-C, look for the
+#                       decrypted file in the temp directory: sops may leave it there)
 #       --set KEY=VALUE override a single value, repeatable
 #   -n, --namespace NS  app namespace override        (default: <release>-<env>)
 #       --db-ns NS      db namespace override         (default: <release>-<env>-db)
@@ -144,8 +145,10 @@ Actions (default: all):
 Options:
   -e, --env ENV       environment (default: local): deploy and all take local, dev, qa, production
                       and preview; render and verify take every environment with a values file
+                      (values.secret.yaml is none)
       --release NAME  Helm release name       (default: your-service-name)
-      --values FILE   extra values file, repeatable (added after values.<env>.yaml)
+      --values FILE   extra values file or pipe, repeatable (added after values.<env>.yaml);
+                      encrypted: sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
       --set KEY=VALUE override a single value, repeatable
   -n, --namespace NS  app namespace override   (default: <release>-<env>)
       --db-ns NS      db namespace override    (default: <release>-<env>-db)
