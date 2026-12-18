@@ -51,8 +51,8 @@
 #                                    and the migration wait have none.
 #   MIGRATION_WAIT_SECONDS           how long to wait for the migration Job (default: 300)
 #
-# Exit codes: 0 ok; 1 failure (a FAIL verdict, a missing values file, ...); 2 bad
-# DEPLOY_REQUEST_TIMEOUT_SECONDS, a bad or busy --port; 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
+# Exit codes: 0 ok; 1 failure (a FAIL verdict, ...); 2 misuse (an unknown or forgotten option or word on the command line, a release
+# or namespace that is not a DNS-1123 label, an --env with no values file, a bad or busy --port, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS); 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
 #
 # Secrets now come from values.<env>.yaml: the chart renders the app secret and,
 # for local/dev/qa, the db-credentials secret. Nothing here injects credentials
@@ -161,23 +161,40 @@ for _a in "$@"; do
   else ORIG_ARGS+=("${_a}"); fi
   _prev="${_a}"
 done
+# usage_die MESSAGE — a refused word on the command line: exit 2 (misuse), the text of the word never printed.
+usage_die() { log_err "$*"; exit 2; }
+# need_value OPTION [WORD] — an option's value is a word that does not start with "-": a forgotten value
+# would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. --set takes any word.
+need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || usage_die "$1 needs a value (the word after it is not printed)"; }
+RELEASE_GIVEN=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     deploy|verify|render|all)  ACTION="$1"; shift ;;
-    -e|--env)       DEPLOY_ENV="$2"; shift 2 ;;
-    --release)      DEPLOY_RELEASE="$2"; shift 2 ;;
-    --values)       EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)          SET_ARGS+=("$2"); shift 2 ;;
-    -n|--namespace) NAMESPACE="$2"; shift 2 ;;
-    --db-ns)        DB_NAMESPACE="$2"; shift 2 ;;
-    --port)         VERIFY_PORT="${2:-}"; shift 2 ;;
+    -e|--env)       need_value "$@"; DEPLOY_ENV="$2"; shift 2 ;;
+    --release)      need_value "$@"; DEPLOY_RELEASE="$2"; RELEASE_GIVEN=1; shift 2 ;;
+    --values)       need_value "$@"; EXTRA_VALUES+=("$2"); shift 2 ;;
+    --set)          [[ $# -ge 2 ]] || usage_die "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
+    -n|--namespace) need_value "$@"; NAMESPACE="$2"; shift 2 ;;
+    --db-ns)        need_value "$@"; DB_NAMESPACE="$2"; shift 2 ;;
+    --port)         need_value "$@"; VERIFY_PORT="$2"; shift 2 ;;
     --dry-run)      DRY_RUN="true"; shift ;;
     -h|--help)      print_usage; exit 0 ;;
     *) # Never print the word whole: it may be the second half of an unquoted --set value, or --set=KEY=VALUE.
-       if [[ "${1%%=*}" =~ ^(--[A-Za-z][A-Za-z0-9-]*|-[A-Za-z])$ ]]; then die "Unknown option: ${1%%=*} (try --help)"; fi
-       die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)" ;;
+       if [[ "${1%%=*}" =~ ^(--[A-Za-z][A-Za-z0-9-]*|-[A-Za-z])$ ]]; then usage_die "Unknown option: ${1%%=*} (try --help)"; fi
+       usage_die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)" ;;
   esac
 done
+
+# ---- Check the words given on the command line (exit 2, the text is never printed) ----
+# label OPTION WORD — a DNS-1123 label, as migrate-to-bootstrap.sh checks it
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+[ -z "${RELEASE_GIVEN}" ] || label --release "${DEPLOY_RELEASE}"
+[ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
+[ -z "${DB_NAMESPACE}" ] || label --db-ns "${DB_NAMESPACE}"
+# --env: any environment that has a values file (preview, an adopter's own); the library's own message would print the text
+if [[ ! "${DEPLOY_ENV}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || ! ( lib_helm_values_file "${DEPLOY_ENV}" ) >/dev/null 2>&1; then
+  usage_die "--env must name an environment that has a values file (the text given is not printed)"
+fi
 
 # ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
 if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
@@ -198,7 +215,7 @@ kc() {
 # --port format first: a typo is exit 2 whatever tools or cluster are present.
 if [ -n "${VERIFY_PORT}" ]; then
   [[ "${VERIFY_PORT}" =~ ^[0-9]+$ ]] && [ "${VERIFY_PORT}" -ge 1 ] && [ "${VERIFY_PORT}" -le 65535 ] \
-    || { log_err "--port needs a number from 1 to 65535, got '${VERIFY_PORT}'"; exit 2; }
+    || usage_die "--port needs a number from 1 to 65535 (the text given is not printed)"
 fi
 
 # ---- Preflight --------------------------------------------------------------

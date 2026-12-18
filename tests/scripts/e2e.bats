@@ -91,9 +91,9 @@ teardown() {
   [ ! -s "$STUB_LOG" ]
 }
 
-@test "an unknown option exits 1 and names it" {
+@test "an unknown option exits 2 (misuse) and names it" {
   run bash "$SCRIPT" --bogus
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"❌ Unknown option: --bogus (try --help)"* ]]
 }
 
@@ -104,10 +104,20 @@ teardown() {
   [[ "$output" == *"❌ missing required command(s): kubectl helm yq"* ]]
 }
 
-@test "an environment without a values file exits 1" {
-  run bash "$SCRIPT" deploy --env nosuch --dry-run
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ values file not found: "*"/values.nosuch.yaml (env 'nosuch')"* ]]
+@test "an environment without a values file exits 2 and its text is not printed; every environment with one is accepted" {
+  local w f
+  for w in nosuch SENTINEL-env ../dev 'a b'; do
+    run bash "$SCRIPT" deploy --env "$w" --dry-run
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"--env must name an environment that has a values file (the text given is not printed)"* ]]
+    [[ "$output" != *"$w"* ]]
+  done
+  [ ! -s "$STUB_LOG" ]
+  for f in "$REPO_ROOT"/charts/*/values.*.yaml; do
+    w="${f##*/values.}"; w="${w%.yaml}"
+    run bash "$SCRIPT" deploy --env "$w" --dry-run
+    [ "$status" -eq 0 ]
+  done
 }
 
 @test "deploy --dry-run prints the k8s-env.sh command, runs no kubectl and no verify" {
@@ -510,7 +520,7 @@ table_count() { grep -cE '^step +result +time$' "$1" || true; }
 
 @test "e2e.sh takes a secret value only through --set (no other flag can hold one, --set=KEY=VALUE is refused)" {
   run bash "$SCRIPT" deploy --env dev --dry-run --set=k=v
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"Unknown option: --set (try --help)"* ]]
   [[ "$output" != *"k=v"* ]]
 }
@@ -723,14 +733,14 @@ YAML
   local w
   for w in --set=k=pw1 --set=k=01234567 -x=pw1 --Bogus-1=pw1; do
     run bash "$SCRIPT" "$w" --dry-run
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
     [[ "$output" == *"Unknown option: ${w%%=*} (try --help)"* ]]
     [[ "$output" != *"pw1"* && "$output" != *"01234567"* ]]
   done
   # the second half of an unquoted value, a bare word and an odd option: the text is not printed
   for w in 01234567 pw1 'p w' '--se$t=pw1' '-=pw1' 'pw1=x'; do
     run bash "$SCRIPT" deploy --set k=a "$w" --dry-run
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 2 ]
     [[ "$output" == *"unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"* ]]
     [[ "$output" != *"pw1"* && "$output" != *"01234567"* && "$output" != *"p w"* ]]
   done
@@ -788,4 +798,60 @@ pf_signal() {
   [ -s "$PF_PID_FILE" ]
   run kill -0 "$(cat "$PF_PID_FILE")"
   [ "$status" -ne 0 ]
+}
+
+# ---- a forgotten option value, and the names of the release and the namespaces ----
+
+# value_options — every option of the script's own parser that takes a value (a case arm ending in `shift 2`), except --set
+value_options() { sed -nE 's/^ {4}([^ )]+)\) .*shift 2.*/\1/p' "$SCRIPT" | grep -v '^--set$' | tr '|' '\n'; }
+
+@test "an option whose value is forgotten refuses the next word and never prints it (exit 2, nothing called)" {
+  local -a opts; local o n
+  mapfile -t opts < <(value_options)
+  [ "${#opts[@]}" -ge 7 ]   # -e --env --release --values -n --namespace --db-ns --port
+  for o in "${opts[@]}"; do
+    for n in "--set=secrets.x=SENTINEL" ""; do
+      run --separate-stderr bash "$SCRIPT" verify "$o" "$n" --set secrets.x=SENTINEL
+      [ "$status" -eq 2 ]
+      [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
+      [[ "$output$stderr" != *SENTINEL* ]]
+      [ ! -s "$STUB_LOG" ]
+    done
+    run --separate-stderr bash "$SCRIPT" verify "$o" --set=secrets.x=SENTINEL
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
+    [[ "$output$stderr" != *SENTINEL* ]]
+    run --separate-stderr bash "$SCRIPT" verify "$o"   # the value missing at the end of the line
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
+    [ ! -s "$STUB_LOG" ]
+  done
+}
+
+@test "--set with no word after it is refused the same way" {
+  run --separate-stderr bash "$SCRIPT" verify --set
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--set needs a value (the word after it is not printed)"* ]]
+}
+
+@test "a release or a namespace that is not a DNS-1123 label is refused with its option named and its text not printed" {
+  local o w
+  for o in --release -n --namespace --db-ns; do
+    for w in Bad_SENTINEL a.SENTINEL "x-" "$(printf 's%.0s' {1..64})"; do
+      run --separate-stderr bash "$SCRIPT" verify "$o" "$w"
+      [ "$status" -eq 2 ]
+      [[ "$stderr" == *"${o/#-n/--namespace} must be a DNS-1123 label"* ]]
+      [[ "$stderr" == *"(lowercase letters, digits and -, at most 63; the text given is not printed)"* ]]
+      [[ "$output$stderr" != *SENTINEL* && "$stderr" != *"$w"* ]]
+      [ ! -s "$STUB_LOG" ]
+    done
+  done
+  run bash "$SCRIPT" deploy --env dev --release a1-b --namespace n1 --db-ns n1-db --dry-run
+  [ "$status" -eq 0 ]
+}
+
+@test "--port: a word that is not a port is refused with exit 2 and is not printed" {
+  run --separate-stderr bash "$SCRIPT" verify --port SENTINEL
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--port needs a number from 1 to 65535"* && "$stderr" != *SENTINEL* ]]
 }
