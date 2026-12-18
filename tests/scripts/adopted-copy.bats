@@ -107,6 +107,7 @@ copy() { (cd "$S" && bash "$REPO/scripts/ci/adopted-copy.sh" "$D"); }
   done
   chmod +x "$H"/hooks/* "$H"/tpl/hooks/*
   printf '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = %s/hooks\n[init]\n\ttemplateDir = %s/tpl\n[user]\n\tname = Someone Else\n\temail = else@example.test\n' "$H" "$H" > "$H/.gitconfig"
+  # shellcheck disable=SC2016 # the inner shell expands them
   run env HOME="$H" GIT_CONFIG_GLOBAL="$H/.gitconfig" GIT_AUTHOR_NAME=Other GIT_COMMITTER_NAME=Other \
     GIT_AUTHOR_EMAIL=other@example.test GIT_COMMITTER_EMAIL=other@example.test \
     bash -c 'cd "$1" && bash "$2/scripts/ci/adopted-copy.sh" "$3"' _ "$S" "$REPO" "$D"

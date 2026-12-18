@@ -30,13 +30,27 @@ setup() {
 echo "kubectl $*" >> "$LOG"
 case "$*" in
   "config get-contexts -o name") printf '%s\n' "${STUB_CONTEXTS:-kind-fst}"; exit ;;
-  "version -o json") echo '{"serverVersion":{"major":"1","minor":"37"}}'; exit ;;
+esac
+case "$*" in
+  "version -o json"*)
+    if [[ -n "${STUB_VERSION_FAIL:-}" ]]; then
+      printf '%s\n' "Unable to connect to the server:" "stub: the server refused the connection" >&2
+      exit 1
+    fi
+    echo '{"serverVersion":{"major":"1","minor":"37"}}'; exit ;;
 esac
 case "$*" in
   *" port-forward "*)
     echo "$$" >> "$PIDS"
     sleep "${STUB_PF_DELAY_SECONDS:-0}"
     [[ -n "${STUB_PF_SILENT:-}" ]] || echo "Forwarding from 127.0.0.1:$((40000 + $(wc -l < "$PIDS"))) -> 8000"
+    # STUB_PF_TRAP: on TERM it prints a line (into the forward's log) and ends, so a log that holds it was
+    # written before the script read the log.
+    if [[ -n "${STUB_PF_TRAP:-}" ]]; then
+      trap 'echo forward-stopped; kill "$s" 2>/dev/null; exit 0' TERM
+      sleep 300 & s=$!
+      wait
+    fi
     exec sleep 300 ;;
   *"get service/"*) echo 8000 ;;
   *"get configmap/"*) echo v1 ;;
@@ -45,6 +59,9 @@ case "$*" in
   *) exit 99 ;;
 esac
 STUB
+  # timeout: records the limit it was given, then runs the command.
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\necho "timeout $*" >> "$LOG"\nshift\nexec "$@"\n' > "$B/timeout"
   # curl: the health probe answers unless STUB_CURL_FAIL is set.
   # shellcheck disable=SC2016 # expanded by the stub, not here
   printf '#!/usr/bin/env bash\necho "curl $*" >> "$LOG"\n[[ -z "${STUB_CURL_FAIL:-}" ]]\n' > "$B/curl"
@@ -175,5 +192,96 @@ all_stopped() {
   run bash "$SCRIPT" "$SHOW"
   [ "$status" -eq 1 ]
   [[ "$output" == *"make kind-up"* ]]
+  run ! grep -q "port-forward" "$LOG"
+}
+
+@test "an INT while the command runs stops the command and the forwards and exits 130" {
+  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "$BATS_TEST_TMPDIR/cmd.pid" > "$SHOW"
+  # A background job starts with SIGINT ignored, which a trap cannot undo; env restores the default.
+  env --default-signal=INT bash "$SCRIPT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  helper=$!
+  for _ in $(seq 100); do grep -q "deployment id" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
+  grep -q "deployment id" "$BATS_TEST_TMPDIR/out"
+  kill -INT "$helper"
+  rc=0
+  wait "$helper" || rc=$?
+  [ "$rc" -eq 130 ]
+  all_stopped
+  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/cmd.pid")"
+}
+
+@test "after a stop the forwards have ended before their logs are printed" {
+  printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$SHOW"
+  export STUB_PF_TRAP=1
+  bash "$SCRIPT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  helper=$!
+  for _ in $(seq 100); do grep -q "deployment id" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
+  kill -TERM "$helper"
+  rc=0
+  wait "$helper" || rc=$?
+  [ "$rc" -eq 143 ]
+  [ "$(grep -c '^forward-stopped$' "$BATS_TEST_TMPDIR/out")" -eq 2 ]
+  all_stopped
+}
+
+@test "the command's output and error pass through untouched, and its exit code is kept" {
+  printf '#!/usr/bin/env bash\nprintf "out-without-newline"\necho "err-line" >&2\nexit 4\n' > "$SHOW"
+  run --separate-stderr bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"out-without-newline" ]]
+  [[ "$stderr" == *"err-line"* ]]
+}
+
+@test "a server that does not answer is reported with kubectl's last line" {
+  STUB_VERSION_FAIL=1 run --separate-stderr bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"stub: the server refused the connection"* ]]
+  run ! grep -q "port-forward" "$LOG"
+}
+
+@test "the short kubectl reads carry the request limit, the port-forwards never do" {
+  run bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl version -o json --request-timeout=30s" "$LOG"
+  [ "$(grep -c -- "^kubectl --context .* get .* --request-timeout=30s$" "$LOG")" -eq 5 ]
+  [ "$(grep -c -- "--request-timeout" "$LOG")" -eq 6 ]
+  run ! grep -- "port-forward.*--request-timeout" "$LOG"
+  grep -q "^timeout 30 docker exec fst-control-plane crictl inspecti" "$LOG"
+  : > "$LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl version -o json --request-timeout=7s" "$LOG"
+  grep -q "^timeout 7 docker exec" "$LOG"
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is exit 2 before any kubectl call" {
+  for v in 0 07 abc "" -1; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" "$SHOW"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* ]]
+  done
+  [ ! -s "$LOG" ]
+}
+
+@test "-h and --help print the usage; the flag of a command is the command's" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kind-forward.sh [--] COMMAND"* ]]
+  run bash "$SCRIPT" -h
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" "$SHOW" -h
+  [[ "$output" != *"kind-forward.sh [--] COMMAND"* ]]
+}
+
+@test "a missing tool is exit 127 naming it, before any forward" {
+  mini="$BATS_TEST_TMPDIR/mini"
+  mkdir -p "$mini"
+  for t in bash env dirname date mktemp rm cat sed tail tr grep ps sleep kill head wc realpath id uname sort seq jq yq; do
+    ln -s "$(command -v "$t")" "$mini/$t"
+  done
+  for t in kubectl curl node timeout; do ln -s "$B/$t" "$mini/$t"; done
+  PATH="$mini" run "$(command -v bash)" "$SCRIPT" "$SHOW"
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"docker"* ]]
   run ! grep -q "port-forward" "$LOG"
 }
