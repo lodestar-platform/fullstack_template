@@ -144,8 +144,10 @@ fi
 # _py prep|rendered|exists REPO_ROOT TMP — the path work in Python, one start per step, skip paths
 # matched as Checkov matches --skip-path (re.search, else a substring, on every ./ ancestor).
 # A workload is what Checkov checks: without one it writes no Kubernetes report, not an error.
-# `prep` also lists the candidates (every workload manifest that is scanned as it stands, not a
-# chart template) in $TMP/candidates; yq reads them below.
+# `prep` also lists the candidates (every workload manifest with an apiVersion that Checkov scans
+# as it stands: all but the templates/ folders of the charts, which are rendered instead) in
+# $TMP/candidates; `rendered` lists the rendered files that hold a workload in $TMP/rendered_workloads.
+# Each of them must show in Checkov's records, or it was not read.
 # shellcheck disable=SC2016
 _py() {
   python3 -I -c '
@@ -183,6 +185,7 @@ if mode == "prep":
             if hidden(d) or skipped(d + "Chart.yaml") or any(d.startswith(o + "charts/") for o in dirs if o != d):
                 continue
             c.write(d + "\0" + "^\\./" + re.escape(d) + "(charts/[^/]+/)*templates$\0")
+    tpls = [re.compile(re.escape(d) + r"(charts/[^/]+/)*templates/") for d in dirs]
     iac, k8s, cand = "0", "", []
     for f in known:
         if skipped(f):
@@ -194,19 +197,20 @@ if mode == "prep":
             body = read(f)
             if re.search(rb"(?m)^(kind:|AWSTemplateFormatVersion:|\s+Resources:)", body):
                 iac = "1"
-        if f.endswith((".yaml", ".yml", ".json")) and not hidden(f) and not any(f.startswith(d) for d in dirs):
+        if f.endswith((".yaml", ".yml", ".json")) and not hidden(f) and not any(t.match(f) for t in tpls):
             body = read(f) if body is None else body
             if f.endswith(".json"):
-                if re.search(JSONWORKLOAD, body):
+                if re.search(JSONWORKLOAD, body) and re.search(rb"\"apiVersion\"\s*:", body):
                     cand.append(f)
             elif re.search(WORKLOAD, body) and re.search(rb"(?m)^apiVersion:", body):
                 cand.append(f)
-                k8s = k8s or f
+                if not any(f.startswith(d) for d in dirs):
+                    k8s = k8s or f
     open(os.path.join(tmp, "candidates"), "w").write("".join(f + "\0" for f in cand))
     out("iac=" + iac, "k8s=" + k8s)
 elif mode == "rendered":
     charts = open(os.path.join(tmp, "chartlist")).read().split("\0")[0::2]
-    kind, unread = "0", []
+    kind, unread, wl = "0", [], []
     base = os.path.join(tmp, "render")
     for n in sorted(os.listdir(base)):
         for d, _, names in os.walk(os.path.join(base, n)):
@@ -218,6 +222,8 @@ elif mode == "rendered":
                     unread.append(n + "/" + rel)
                 elif re.search(WORKLOAD, open(os.path.join(d, name), "rb").read()):
                     kind = "1"
+                    wl.append(n + "/" + rel)
+    open(os.path.join(tmp, "rendered_workloads"), "w").write("".join(f + "\0" for f in wl))
     out("kind=" + kind, *unread)
 elif mode == "exists":
     for u in sys.stdin.read().split("\0"):
@@ -293,17 +299,24 @@ for _f in .checkov.yaml .checkov.yml; do [ ! -e "$REPO_ROOT/$_f" ] || ck_config=
 
 # ---------- What Checkov drops without a word --------------------------------
 # $tmp/unscanned holds what was not scanned, as path and reason, each ended by a NUL. Checkov
-# leaves out a Kubernetes manifest it cannot parse (in any of its documents) and says nothing, so
-# yq reads each workload manifest first.
+# leaves out a manifest it cannot read (a parse error, a `{{`, a custom tag) and says nothing: a
+# workload file that shows in none of its records was not read. yq only gives a better reason.
 : > "$tmp/unscanned"
-if command -v "$YQ_BIN" >/dev/null 2>&1; then
-  while IFS= read -r -d '' _f; do
-    "$YQ_BIN" e true "$REPO_ROOT/$_f" >/dev/null 2>&1 \
-      || printf '%s\0%s\0' "$_f" "yq cannot parse it, so Checkov drops it" >> "$tmp/unscanned"
-  done < "$tmp/candidates"
-else
-  warn "checkov: yq not found, so the manifests Checkov may drop silently are not checked"
-fi
+yq_ok=0
+if command -v "$YQ_BIN" >/dev/null 2>&1 && printf 'a: 1\n' | "$YQ_BIN" e true - >/dev/null 2>&1; then yq_ok=1; fi
+jq_clean='def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; "") | gsub("::"; " ") | gsub("##\\["; " ");'
+# _cl TEXT — TEXT cleaned for the log and the report: control characters removed, and the
+# sequences GitHub Actions reads as a command replaced by a space.
+_cl() { jq -rn --arg s "$1" "${jq_clean}"'$s | clean'; }
+# _norecord JSON LIST — the paths of LIST (each ended by a NUL) that no Kubernetes record of JSON names.
+_norecord() {
+  jq -j --rawfile l "$2" '
+    [(if type == "array" then .[] else . end) | select(.check_type? == "kubernetes") | (.results // {})
+     | ((.passed_checks // []) + (.failed_checks // []) + (.skipped_checks // []))[] | .file_path | tostring | sub("^(\\./|/)+"; "")] as $r
+    | ($l | split("\u0000") | .[:-1])[] | select(. as $f | $r | index($f) | not) | ., "\u0000"' "$1"
+}
+# _not_cfn FILE — FILE is no CloudFormation template (no top-level Resources or AWSTemplateFormatVersion).
+_not_cfn() { [ -f "$1" ] && ! grep -Eq '^(Resources|AWSTemplateFormatVersion):|"(Resources|AWSTemplateFormatVersion)"[[:space:]]*:' "$1"; }
 
 # ---------- Render the charts ------------------------------------------------
 # With the pinned Helm of the wrapper's own repository (never one from the scanned tree), else
@@ -340,8 +353,8 @@ if [ -n "$helm_bin" ]; then
   done
   _py rendered "$REPO_ROOT" "$tmp" > "$tmp/rendered"
   { IFS= read -r -d '' rendered_kind; while IFS= read -r -d '' _f; do unread+=("$_f"); done; } < "$tmp/rendered"
-  [ "${#unread[@]}" -eq 0 ] || warn "checkov: ${#unread[@]} rendered file(s) not scanned (not .yaml/.yml/.json, or in a hidden folder): ${unread[*]}"
-  for _f in ${unread[@]+"${unread[@]}"}; do printf '%s\0%s\0' "$_f" "rendered file that Checkov does not read (not .yaml/.yml/.json, or in a hidden folder)" >> "$tmp/unscanned"; done
+  [ "${#unread[@]}" -eq 0 ] || warn "checkov: ${#unread[@]} rendered file(s) not scanned (not .yaml/.yml/.json, or in a hidden folder): $(_cl "${unread[*]}")"
+  for _f in ${unread[@]+"${unread[@]}"}; do printf '%s\0%s\0' "$_f" "rendered file Checkov does not read; skip its template in the repository (CK_SKIP_PATHS)" >> "$tmp/unscanned"; done
 fi
 
 # ---------- Scan the repository, then the rendered charts --------------------
@@ -364,13 +377,21 @@ _scan() {
     read -r scan_r f p <<< "$counts"
     # One line per framework instead of the whole JSON on stdout.
     jq -r --arg s "${1:+ (rendered charts)}" '(if type == "array" then .[] else . end) | "checkov \(.check_type // "scan")\($s): \((.summary // .).resource_count // 0) resource(s), \((.summary // .).failed // 0) failed, \((.summary // .).passed // 0) passed"' "$json" >&2 || true
+    # The files it names (relative to the scanned directory), and one entry for each it does not. A
+    # CloudFormation parsing error counts only for a CloudFormation file: Checkov also tries every
+    # YAML and JSON file as one.
+    local named=0 ign=0 t pth i
+    while IFS= read -r -d '' t && IFS= read -r -d '' pth; do
+      named=$((named + 1))
+      if [ "$t" = cloudformation ] && _not_cfn "$2/$pth"; then ign=$((ign + 1)); continue; fi
+      printf '%s\0%s\0' "$pth" "Checkov could not parse it${1:+ (rendered chart)}" >> "$tmp/unscanned"
+    done < <(jq -j --arg root "${2%/}/" '(if type == "array" then .[] else . end) | (.check_type // "") as $t | .results.parsing_errors[]?
+      | $t, "\u0000", (tostring | ltrimstr($root) | sub("^(\\./|/)+"; "")), "\u0000"' "$json")
+    for ((i = 1; i <= p - named; i++)); do
+      printf '%s\0%s\0' "(not named by Checkov) #${i}" "a parsing error that Checkov does not name${1:+ (rendered chart)}" >> "$tmp/unscanned"
+    done
+    [ "$ign" -le "$p" ] && p=$((p - ign))
     [ "$p" -eq 0 ] || warn "checkov: ${p} parsing error(s): some files were not read"
-    # The files it names (relative to the scanned directory), and one entry for the ones it does not.
-    named="$(jq '[(if type == "array" then .[] else . end) | .results.parsing_errors[]?] | length' "$json")"
-    jq -j --arg root "${2%/}/" --arg why "Checkov could not parse it${1:+ (rendered chart)}" '
-      [(if type == "array" then .[] else . end) | .results.parsing_errors[]? | tostring | ltrimstr($root) | ltrimstr("/")]
-      | .[] | ., "\u0000", $why, "\u0000"' "$json" >> "$tmp/unscanned"
-    [ "$p" -le "$named" ] || printf '%s\0%s\0' "(not named by Checkov)" "$((p - named)) more parsing error(s)${1:+ (rendered chart)}" >> "$tmp/unscanned"
     if [ "$rc" -gt 1 ] || { [ "$rc" -eq 1 ] && [ "$f" -eq 0 ]; }; then
       tool_error=1; error "checkov tool error (exit ${rc}, ${f} failed check(s) in ${json##*/})"
     elif [ "$scan_r" -eq 0 ] && [ "$p" -gt 0 ]; then
@@ -385,7 +406,15 @@ _ck_args "" "${CK_FRAMEWORKS[@]}" "${ck_skip_paths[@]}" ${tpl_skips[@]+"${tpl_sk
 _scan "" "$REPO_ROOT"
 # Checkov runs each framework in a worker and leaves out, with exit 0, one that died.
 if [ -n "$raw_k8s" ] && ! jq -e '[if type == "array" then .[] else . end | select(.check_type? == "kubernetes")] | length > 0' "$out_abs/checkov.json" >/dev/null 2>&1; then
-  tool_error=1; error "checkov tool error: no kubernetes result, although ${raw_k8s} is a Kubernetes workload"
+  tool_error=1; error "checkov tool error: no kubernetes result, although $(_cl "$raw_k8s") is a Kubernetes workload"
+fi
+# A raw workload file that shows in none of Checkov's records was not read.
+if [ "$tool_error" -eq 0 ]; then
+  while IFS= read -r -d '' _f; do
+    _why="Checkov read no resource in it"
+    if [ "$yq_ok" -eq 1 ] && ! "$YQ_BIN" e true "$REPO_ROOT/$_f" >/dev/null 2>&1; then _why="yq cannot parse it, so Checkov drops it"; fi
+    printf '%s\0%s\0' "$_f" "$_why" >> "$tmp/unscanned"
+  done < <(_norecord "$out_abs/checkov.json" "$tmp/candidates")
 fi
 if [ "$helm_state" = "scanned" ]; then
   # No --skip-path here: the skipped files are already gone, and the patterns are about
@@ -395,6 +424,10 @@ if [ "$helm_state" = "scanned" ]; then
   # Checkov drops a manifest it cannot parse without a parsing error.
   if [ "$rendered_kind" = kind=1 ] && [ "$scan_r" -eq 0 ]; then
     tool_error=1; error "checkov tool error: the rendered charts hold workloads, but Checkov read 0 resources from them"
+  elif [ "$tool_error" -eq 0 ]; then
+    while IFS= read -r -d '' _f; do
+      printf '%s\0%s\0' "$_f" "Checkov read no resource in this rendered file; skip its template in the repository (CK_SKIP_PATHS)" >> "$tmp/unscanned"
+    done < <(_norecord "$out_abs/checkov-charts.json" "$tmp/rendered_workloads")
   fi
 else
   printf '%s\n' '{"runs":[]}' > "$tmp/iac-charts.sarif.json"
@@ -402,10 +435,7 @@ else
 fi
 
 # ---------- What was not scanned ---------------------------------------------
-# Text that comes from scanned files (paths, reasons) is cleaned before it reaches the log or the
-# report: control characters are removed, and the sequences GitHub Actions reads as a command are
-# replaced by a space. The report keeps 50 entries, the count all of them.
-jq_clean='def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; "") | gsub("::"; " ") | gsub("##\\["; " ");'
+# Paths and reasons are cleaned (see _cl). The report keeps 50 entries, the count all of them.
 jq -n --rawfile u "$tmp/unscanned" "${jq_clean}"'
   ($u | split("\u0000") | .[:-1]) as $a
   | [range(0; $a | length; 2) | {path: ($a[.] | clean), reason: ($a[. + 1] | clean[0:120])}]
