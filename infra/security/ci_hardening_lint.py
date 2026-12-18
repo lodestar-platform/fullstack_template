@@ -7,7 +7,8 @@ controls that protect them. Scans ``.github/workflows/*.{yml,yaml}`` and
 
 Output: one line per finding, ``file:line: CHECK-ID message``, then a summary. Exit 1 on any
 finding, 0 when clean, 2 on a usage or parse error (``file:line: parse-error ...``). ``--json``
-prints a structured report instead (used by ``check-ci-hardening.sh``).
+prints a structured report instead; ``--json-file PATH`` keeps the human report on stdout and
+writes the structured one to PATH (used by ``check-ci-hardening.sh``).
 
 Checks (ids are stable):
   pinned-uses, top-permissions, no-prt-checkout, no-inline-secrets, image-digest,
@@ -30,6 +31,7 @@ computed at run time, verified by the image-verify step); it cannot see through 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -1096,7 +1098,14 @@ def main(argv: list[str]) -> int:
         indent=2,
     )
     if json_file is not None:
-        json_file.write_text(report + "\n")
+        tmp_file = json_file.with_name(json_file.name + f".{os.getpid()}.tmp")
+        try:
+            tmp_file.write_text(report + "\n")
+            os.replace(tmp_file, json_file)
+        except OSError as exc:
+            tmp_file.unlink(missing_ok=True)
+            print(f"ci_hardening_lint: cannot write {json_file}: {exc}", file=sys.stderr)
+            return USAGE_ERROR
     if as_json:
         print(report)
     else:

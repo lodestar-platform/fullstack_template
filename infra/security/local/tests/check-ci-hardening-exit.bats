@@ -104,3 +104,20 @@ exit "${LINT_RC:-0}"'
   [ "$status" -eq 2 ]
   [[ "$output" == *"REPO_ROOT is not a directory"* ]]
 }
+
+@test "-h or --help anywhere prints the usage and exits 0" { # fixed in T2i (S10)
+  run bash "$SCRIPT" "$ROOT" -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: check-ci-hardening.sh"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "a stale report.json is never reused: a linter that exits 1 without writing one is fatal: exit 2" { # fixed in T2i
+  mkdir -p "$OUT/ci-hardening"
+  printf '{"status":"green"}' > "$OUT/ci-hardening/report.json"
+  stub python3 'exit 1'
+  run bash "$SCRIPT" "$ROOT" "$OUT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"failed to write report"* ]]
+  [ ! -e "$OUT/ci-hardening/report.json" ]
+}

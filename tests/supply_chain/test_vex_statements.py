@@ -38,7 +38,7 @@ FROZEN_BLOBS = {
     "sbom-generate.sh": "35889cdaf07d3f95ac2a82e9ced6188481159e2f",
     "scan-vulnerabilities.sh": "aa6eb4e31a191580906f7dea938e132d85ea661b",
     "scan-licenses.sh": "a35e8dc10ae872be399dcb60f006e3f08b526a00",
-    "check-ci-hardening.sh": "93e7f85ee6aa8ea0e220e7faa4bea494c676d41e",
+    "check-ci-hardening.sh": "da26d2af3a47895e687e0e867690ed6ab1a5f196",
     "tools-install.sh": "74dd2a0d2c6e40e1856dc2264517180d8f3b84b2",
     "verify-image-digest.sh": "0c7a9740a2e5b81eff18d6a2e486c733d3161d61",
 }

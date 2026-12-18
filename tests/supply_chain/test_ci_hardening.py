@@ -203,6 +203,13 @@ def test_json_file_option_writes_the_same_report_while_printing_the_human_one(
     assert json.loads(out.read_text())["status"] == "red"
 
 
+def test_json_file_that_cannot_be_written_is_a_usage_error(tmp_path: Path) -> None:
+    result = run_lint(FIXTURES / "all-good" / "pass", "--json-file", str(tmp_path / "no" / "r.json"))
+    assert result.returncode == USAGE_ERROR
+    assert "cannot write" in result.stderr
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
 def test_a_repo_without_workflows_is_a_usage_error(tmp_path: Path) -> None:
     assert run_lint(tmp_path).returncode == USAGE_ERROR
 

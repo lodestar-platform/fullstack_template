@@ -39,7 +39,9 @@ USAGE
 }
 
 # --help short-circuit (usage() is defined above); any other option, or a third word, is a usage error.
-case "${1:-}" in -h|--help) usage ;; esac
+for _arg in "$@"; do
+  case "${_arg}" in -h|--help) usage ;; esac
+done
 for _arg in "$@"; do
   case "${_arg}" in -*) error "unknown option: ${_arg} (usage: check-ci-hardening.sh [REPO_ROOT] [SEC_OUTPUT_DIR])"; exit 2 ;; esac
 done
@@ -70,6 +72,8 @@ log "Linting committed workflows in: ${ROOT}"
 # gate, which is a *verdict* we propagate via $rc below (see the header note) — not a
 # write error. So only a genuine linter failure (exit >=2) or a missing/empty report
 # file is fatal here; a RED verdict (exit 1) must still write and pass.
+# A report left by an earlier run must never stand in for this one (a linter crash exits 1 too).
+rm -f -- "${OUT}"
 python3 "${SCRIPT_DIR}/ci_hardening_lint.py" --json-file "${OUT}" "${ROOT}"; rc=$?
 { [ "${rc}" -le 1 ] && [ -s "${OUT}" ]; } || die "failed to write report: ${OUT} (linter exit ${rc})"
 
