@@ -68,10 +68,10 @@ setup() {
 @test "heredoc forms are skipped: <<E, <<-E with tabs, <<\"E\", several on one line, RUN, COPY and ADD" {
   {
     printf 'FROM %s\n' "$G"
-    printf 'RUN <<E\nFROM evil/one:1\nE\n'
-    printf 'COPY <<-EOT /x\n\tFROM evil/two:1\n\tEOT\n'
-    printf 'ADD <<"Q" /y\nFROM evil/three:1\nQ\n'
-    printf 'RUN cat <<A && cat <<B\nFROM evil/four:1\nA\nFROM evil/five:1\nB\n'
+    printf 'RUN <<E\nFROM one\nE\n'
+    printf 'COPY <<-EOT /x\n\tFROM two\n\tEOT\n'
+    printf 'ADD <<"Q" /y\nFROM three\nQ\n'
+    printf 'RUN cat <<A && cat <<B\nFROM four\nA\nFROM five\nB\n'
     printf 'COPY --from=%s /a /b\n' "$G"
   } > Dockerfile.x
   run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
@@ -119,7 +119,7 @@ setup() {
   for f in name from mount platform; do
     run bash "$SCRIPT" "Dockerfile.$f"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"Dockerfile.$f:"*"not read, so not checked: a quote or a backslash"* ]]
+    [[ "$output" == *"Dockerfile.$f:"*"not read, so not checked:"* ]]
   done
 }
 
@@ -154,7 +154,7 @@ setup() {
     printf 'COPY --from=build /a /b\n'
     printf 'COPY --from=0 /a /b\n'
     printf 'COPY --from=%s \\\n  /src /dst\n' "$G"
-    printf 'FROM final AS last\nRUN <<-X\n\tFROM no/such:1\n\tX\n'
+    printf 'FROM final AS last\nRUN <<-X\n\tFROM nosuch\n\tX\n'
   } > Dockerfile.x
   run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
   [ "$status" -eq 0 ]
@@ -216,7 +216,7 @@ setup() {
   printf 'FROM scratch\n\302\240FROM %s\nCOPY a /a\n' "$G" > Dockerfile.x
   run bash "$SCRIPT" Dockerfile.x
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Dockerfile.x:2: not read, so not checked: an instruction line must start with a letter"* ]]
+  [[ "$output" == *"Dockerfile.x:2: not read, so not checked: a line that starts with a non-ASCII byte"* ]]
 }
 
 @test "a syntax directive is an image: not pinned is refused, with the way out" {
@@ -236,7 +236,7 @@ setup() {
 }
 
 @test "harmless files are read: Windows line ends with a heredoc, no final newline, two heredocs on one line" {
-  printf 'FROM %s\r\nRUN <<A <<B\r\nFROM evil/one:1\r\nA\r\nFROM evil/two:1\r\nB\r\nCOPY --from=%s /a /b\r\n' "$G" "$G" > Dockerfile.crlf
+  printf 'FROM %s\r\nRUN <<A <<B\r\nFROM one\r\nA\r\nFROM two\r\nB\r\nCOPY --from=%s /a /b\r\n' "$G" "$G" > Dockerfile.crlf
   printf 'FROM %s' "$G" > Dockerfile.nonl
   run --separate-stderr bash "$SCRIPT" --list Dockerfile.crlf Dockerfile.nonl
   [ "$status" -eq 0 ]
@@ -246,9 +246,9 @@ setup() {
 @test "harmless files are read: <<-\"EOF\" with tabs, a here-string, shell arithmetic" {
   {
     printf 'FROM %s\n' "$G"
-    printf 'RUN cat <<-"EOF"\n\tFROM evil/one:1\n\tEOF\n'
+    printf 'RUN cat <<-"EOF"\n\tFROM one\n\tEOF\n'
     printf 'RUN cat <<<hi\n'
-    printf 'RUN echo $((1<<2)) $(( 1 << 2 ))\n'
+    printf 'RUN echo $(( 1 << 2 ))\n'
   } > Dockerfile.x
   run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
   [ "$status" -eq 0 ]
@@ -258,10 +258,133 @@ setup() {
 @test "harmless files are read: a Latin-1 byte in a comment and in a LABEL, three trailing backslashes, ONBUILD RUN echo from=1" {
   {
     printf '# caf\351\nFROM %s\nLABEL a="caf\351"\n' "$G"
-    printf 'RUN echo hi \\\\\\\nFROM evil/one:1\n'
+    printf 'RUN echo hi \\\\\\\nFROM one\n'
     printf 'ONBUILD RUN echo from=1\n'
   } > Dockerfile.x
   run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'Dockerfile.x\t%s\nDockerfile.x\tevil/one:1' "$G")" ]
+  [ "$output" = "$(printf 'Dockerfile.x\t%s\nDockerfile.x\tone' "$G")" ]
+}
+
+# Fix round 2: more ways to hide an image from the parser (each hides the image G from the script, not from BuildKit).
+
+@test "arithmetic is no exemption: << in \$(( )) is a heredoc word, or refused" {
+  printf 'FROM scratch AS b\nRUN echo $(( 1<<2 ))\nFROM scratch AS node\nRUN echo \\\n2\nFROM node\n' > Dockerfile.a
+  printf 'FROM scratch AS b\nRUN echo $((4 <<1))\nFROM scratch AS node\nRUN echo \\\n1))\nFROM node\n' > Dockerfile.b
+  printf 'FROM scratch AS b\nRUN echo '"'"'$(('"'"' <<1\nFROM scratch AS node\nRUN echo \\\n1\nFROM node\n' > Dockerfile.c
+  local f
+  for f in a b c; do
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+  done
+  [[ "$(bash "$SCRIPT" Dockerfile.b 2>&1)" == *"Dockerfile.b:2: not read, so not checked: << here"* ]]
+}
+
+@test "a line with a heredoc and an open quote, or a \${ that is not plain, is refused" {
+  printf 'FROM scratch AS b\nRUN cat <<E # don'"'"'t\nFROM %s\nRUN echo \\\nE\n' "$G" > Dockerfile.q
+  printf 'FROM scratch AS b\nRUN echo ${x^^} <<E\nFROM %s\nRUN echo \\\nE\n' "$G" > Dockerfile.up
+  printf 'FROM scratch AS b\nRUN echo "${x:-"a <<E b"}"\nFROM %s\nRUN echo \\\nE\n' "$G" > Dockerfile.nest
+  local f
+  for f in q up nest; do
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Dockerfile.$f:2: not read, so not checked: a line with a heredoc and"* ]]
+  done
+}
+
+@test "a plain \${NAME} on a heredoc line is read" {
+  printf 'FROM %s\nRUN echo ${x} ${y_1} <<E\nFROM one\nE\n' "$G" > Dockerfile.x
+  run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'Dockerfile.x\t%s' "$G")" ]
+}
+
+@test "<<- alone opens no heredoc: the FROM after it is read" {
+  printf 'FROM scratch AS b\nRUN cat <<-\nFROM %s\nRUN echo \\\n-\n' "$G" > Dockerfile.x
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 0 ]
+  stub_called "$G"
+}
+
+@test "a no-break space after the # of a directive counts as a blank" {
+  printf '#\302\240escape=`\nFROM scratch AS b\nRUN echo hi \\\nFROM %s\n' "$G" > Dockerfile.esc
+  printf '#\302\240syntax=%s\nFROM scratch\n' "$G" > Dockerfile.syn
+  run bash "$SCRIPT" Dockerfile.esc
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.esc:1: not read, so not checked: an escape directive"* ]]
+  run bash "$SCRIPT" Dockerfile.syn
+  [ "$status" -eq 0 ]
+  stub_called "$G"
+}
+
+@test "a non-ASCII byte in or at the start of a flag, or on a continuation line, is refused" {
+  printf 'FROM scratch\nCOPY --chown=1:1\302\240--from=%s /a /b\n' "$G" > Dockerfile.chown
+  printf 'FROM scratch\nRUN --mount=type=cache,target=/c\302\240--mount=from=%s,target=/m true\n' "$G" > Dockerfile.mount
+  printf 'FROM scratch\nCOPY --link\240--from=%s /a /b\n' "$G" > Dockerfile.link
+  printf 'FROM scratch AS b\nRUN echo \\\n\302\240\nFROM scratch AS node\nFROM node\n' > Dockerfile.cont
+  local f
+  for f in chown mount link cont; do
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"not read, so not checked:"*"non-ASCII"* ]]
+  done
+}
+
+@test "a flag with quotes inside quotes is refused" {
+  printf 'FROM scratch\nRUN --mount=type=bind,target=/a"'"'"'"'"'"' b'"'"',from=%s true\n' "$G" > Dockerfile.x
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.x:2: not read, so not checked: a flag with an open quote"* ]]
+}
+
+@test "ordinary uses of << pass: a blank after it, in quotes, a shell form with [ ]" {
+  printf 'FROM scratch\nRUN python3 -c "print(1 << 3)"\nRUN echo '"'"'cout << x'"'"' > a.cc\n' > Dockerfile.x
+  printf 'FROM %s\nRUN [ -d /x ] && cat <<EOF > /y\nhi\nEOF\n' "$G" > Dockerfile.y
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 0 ]
+  run --separate-stderr bash "$SCRIPT" --list Dockerfile.y
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'Dockerfile.y\t%s' "$G")" ]
+}
+
+@test "a heredoc that writes SQL with FROM and a short name passes" {
+  printf 'FROM %s\nCOPY <<EOF /x\nSELECT a\nFROM t\nEOF\n' "$G" > Dockerfile.x
+  run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'Dockerfile.x\t%s' "$G")" ]
+}
+
+@test "a heredoc word may be <<1 or <<E.txt: the whole word ends it" {
+  printf 'FROM %s\nRUN cat <<1\nFROM one\n1\nRUN cat <<E.txt\nE\nFROM two\nE.txt\n' "$G" > Dockerfile.x
+  run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'Dockerfile.x\t%s' "$G")" ]
+}
+
+@test "the safety net: a base image line in a heredoc body or on a continuation line is refused with its line" {
+  printf 'FROM scratch\nRUN cat <<E\nFROM %s\nE\n' "$G" > Dockerfile.body
+  printf 'FROM scratch\nRUN echo hi \\\n  from  %s\n' "$G" > Dockerfile.cont
+  printf 'FROM scratch\nRUN cat <<E\n\302\240COPY --FROM=%s /a /b\nE\n' "$G" > Dockerfile.copy
+  local f
+  for f in body cont copy; do
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Dockerfile.$f:3: not read, so not checked: this line looks like a base image inside a heredoc or a continued line"* ]]
+  done
+}
+
+@test "the safety net leaves a continued flag and a short name alone" {
+  printf 'FROM scratch AS b\nCOPY \\\n  --from=b /a /b\nRUN echo \\\n  FROM t\n' > Dockerfile.x
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 0 ]
+}
+
+@test "a tr that dies half way is a file that could not be read: exit 3" {
+  mkdir "$BATS_TEST_TMPDIR/trbin"
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "FROM scratch\n"' 'exit 1' > "$BATS_TEST_TMPDIR/trbin/tr"
+  chmod +x "$BATS_TEST_TMPDIR/trbin/tr"
+  printf 'FROM scratch\nFROM %s\n' "$G" > Dockerfile.x
+  PATH="$BATS_TEST_TMPDIR/trbin:$PATH" run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"Dockerfile.x: could not parse the Dockerfile"* ]]
 }
