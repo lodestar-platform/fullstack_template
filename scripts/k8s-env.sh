@@ -24,7 +24,9 @@
 #   inject and no migration Job to delete-recreate by hand.
 #
 # Inputs (flags)
-#   -e, --env local|dev|qa|production   environment      (default: dev)
+#   -e, --env ENV                 environment (default: dev). apply takes local, dev, qa, production and
+#                                 preview (scripts/k8s-bootstrap.sh knows these); status, wait and delete
+#                                 take every environment with a values.<env>.yaml in the chart
 #       --release NAME            Helm release name       (default: your-service-name)
 #       --values FILE             extra values file, repeatable (added after values.<env>.yaml)
 #       --set KEY=VALUE           override a single value, repeatable. The script never prints VALUE
@@ -42,7 +44,7 @@
 # Exit status
 #   0 done (also: status of an environment with nothing deployed; a declined delete),
 #   1 failure, 2 refusal or misuse (delete with no terminal and no --yes; an unknown
-#   --only step).
+#   option or --only step; a missing or bad value of an option or a DEPLOY_* variable).
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -106,7 +108,10 @@ Actions (default: apply):
   wait                  only wait for services to become available/Ready
 
 Options:
-  -e, --env ENV         environment: local | dev | qa | production (default: dev)
+  -e, --env ENV         environment (default: dev). apply takes local, dev, qa,
+                        production and preview (scripts/k8s-bootstrap.sh knows these);
+                        status, wait and delete take every environment with a
+                        values.<env>.yaml in the chart
       --release NAME    Helm release name (default: your-service-name)
       --values FILE     extra values file, repeatable (added after values.<env>.yaml)
       --set KEY=VALUE   override a single value, repeatable (added after --values files);
@@ -131,17 +136,28 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
+# misuse MESSAGE — a refused word of the command line or DEPLOY_* value: exit 2.
+misuse() { LIB_EXIT=2 die "$*"; }
 # need_value OPTION [WORD] — an option's value is a word that does not start with "-": a forgotten
 # value would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. The text is
 # never printed. --set takes any word: its value is masked wherever it is shown.
-need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || die "$1 needs a value (the word after it is not printed)"; }
+need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || misuse "$1 needs a value (the word after it is not printed)"; }
+# label OPTION WORD — the rule of migrate-to-bootstrap.sh for a name; the text is never printed.
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || misuse "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+# need_file WORD — the word after --values is a file. One that is not and has a "=" is taken for a misplaced
+# --set value: its text is not printed. A pipe (<(command)) is a file here.
+need_file() {
+  [[ ! -e "$1" || -d "$1" ]] || return 0
+  [[ "$1" != *=* ]] || misuse "--values takes a values file; give a single value with --set KEY=VALUE (the text given is not printed)"
+  misuse "--values: not a file: $1"
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     apply|delete|status|wait)  ACTION="$1"; shift ;;
     -e|--env)        need_value "$@"; DEPLOY_ENV="$2"; shift 2 ;;
     --release)       need_value "$@"; DEPLOY_RELEASE="$2"; shift 2 ;;
-    --values)        need_value "$@"; EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)           [[ $# -ge 2 ]] || die "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
+    --values)        need_value "$@"; need_file "$2"; EXTRA_VALUES+=("$2"); shift 2 ;;
+    --set)           [[ $# -ge 2 ]] || misuse "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
     -n|--namespace)  need_value "$@"; NAMESPACE="$2"; shift 2 ;;
     -t|--timeout)    need_value "$@"; TIMEOUT="$2"; shift 2 ;;
     --only)          need_value "$@"; ONLY="$2"; shift 2 ;;
@@ -153,15 +169,22 @@ while [[ $# -gt 0 ]]; do
     *)
       # Only a name with the form of an option (--name or -x, up to the first "=") is printed.
       [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] \
-        || die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"
-      die "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)" ;;
+        || misuse "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"
+      misuse "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)" ;;
   esac
 done
 
 # ---- Resolve values file, chart dir + namespace -----------------------------
 # A refused value is named by its rule, never printed: it may be half of a --set value.
-[[ "${DEPLOY_ENV}" =~ ^(local|dev|qa|production)$ ]] || die "unknown environment (local, dev, qa or production; the text given is not printed)"
-[[ "${TIMEOUT}" =~ ^[0-9]+$ ]] || die "the timeout must be a whole number of seconds (the text given is not printed)"
+label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
+[ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
+label --env "${DEPLOY_ENV}"
+# values.secret.yaml holds the local secrets: it is not an environment.
+if [ "${DEPLOY_ENV}" = secret ] || [ ! -f "${LIB_REPO_ROOT}/charts/your-service-name/values.${DEPLOY_ENV}.yaml" ]; then
+  _envs="$(cd "${LIB_REPO_ROOT}/charts/your-service-name" && printf '%s\n' values.*.yaml | sed '/^values\.secret\.yaml$/d; s/^values\.//; s/\.yaml$//' | paste -sd, -)"
+  misuse "unknown environment in --env (the text given is not printed); these have a values file: ${_envs//,/, }"
+fi
+[[ "${TIMEOUT}" =~ ^[0-9]+$ ]] || misuse "--timeout (or DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be a whole number of seconds (the text given is not printed)"
 [ -d "${LIB_CHART_DIR}" ] || die "chart not found: ${LIB_CHART_DIR}"
 VALUES_FILE="$(lib_helm_values_file "${DEPLOY_ENV}")"
 log_meta "chart  : ${VALUES_FILE%/*}"
@@ -210,7 +233,7 @@ if [ -n "${ONLY}" ]; then
   for s in "${_only_arr[@]}"; do
     s="${s// /}"
     [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
-    case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
+    case ",${_valid}," in *",${s},"*) ;; *) misuse "unknown step in --only (the text given is not printed); valid: ${_valid}" ;; esac
   done
 fi
 
