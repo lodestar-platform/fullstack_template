@@ -15,7 +15,7 @@
 # `mapfile` (bash-only). A script file run as `bash …` also makes the gate
 # itself lintable (it is a tracked *.sh) and testable.
 #
-# Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary; SHELL_LINT_BATS_NOTE = banner wording)
+# Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary)
 set -euo pipefail
 
 SHELLCHECK_BIN="${1:-shellcheck}"
@@ -88,7 +88,7 @@ if ((${#sh_strict[@]} > 0)) && ! command -v "${SHFMT_BIN}" >/dev/null 2>&1; then
   exit 127
 fi
 
-echo "shellchecking ${#sh_files[@]} *.sh and ${#bats_files[@]} *.bats (default level; .bats ${SHELL_LINT_BATS_NOTE:-as bash})"
+echo "shellchecking ${#sh_files[@]} *.sh and ${#bats_files[@]} *.bats (default level; .bats parsed as bash)"
 if ((${#sh_strict[@]} + ${#bats_strict[@]} > 0)); then
   echo "strict (optional checks${sh_strict[*]:+ + shfmt}): ${#sh_strict[@]} *.sh and ${#bats_strict[@]} *.bats"
 fi

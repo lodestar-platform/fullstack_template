@@ -44,7 +44,7 @@ track() { mkdir -p "$(dirname "$1")"; echo "echo hi" > "$1"; git add "$1"; }
   echo "echo hi" > untracked.sh
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "shellchecking 3 *.sh and 2 *.bats (default level; .bats as bash)" ]
+  [ "${lines[0]}" = "shellchecking 3 *.sh and 2 *.bats (default level; .bats parsed as bash)" ]
   [ "$(sed -n 1p "$STUB_LOG")" = "shellcheck B.sh b.sh dir/a.sh" ]
   [ "$(sed -n 2p "$STUB_LOG")" = "shellcheck -s bash tests/a.bats z.bats" ]
   [ "$(wc -l < "$STUB_LOG")" -eq 2 ]
@@ -169,8 +169,8 @@ track() { mkdir -p "$(dirname "$1")"; echo "echo hi" > "$1"; git add "$1"; }
   [ "$(sed -n 2p "$STUB_LOG")" = "shfmt -d -i 2 -ci other/b.sh" ]
 }
 
-@test "SHELL_LINT_BATS_NOTE words the banner (make shellcheck keeps its wording)" {
+@test "the banner has one wording, for make and CI alike" {
   track a.sh
-  SHELL_LINT_BATS_NOTE="parsed as bash" run bash "$SCRIPT"
+  run bash "$SCRIPT"
   [ "${lines[0]}" = "shellchecking 1 *.sh and 0 *.bats (default level; .bats parsed as bash)" ]
 }
