@@ -153,7 +153,8 @@ Options:
       --values FILE   extra values file or pipe, repeatable (added after values.<env>.yaml);
                       encrypted: sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
       --set KEY=VALUE override a single value, repeatable
-  -n, --namespace NS  app namespace override   (default: <release>-<env>); deploy passes it to k8s-env.sh
+  -n, --namespace NS  app namespace override   (default: <release>-<env>); deploy and all
+                      pass it to k8s-env.sh
       --db-ns NS      db namespace verify reads (default: <app namespace>-db); it does not move the
                       database: the chart derives that name
       --port N        local port for the verify port-forward (default: a free one;
