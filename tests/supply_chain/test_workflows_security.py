@@ -5,6 +5,7 @@ Static, offline.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -500,22 +501,28 @@ def test_without_a_path_write_every_jq_step_sets_its_own_path() -> None:
     assert "not first on PATH" in lost[0]
 
 
-def _scan_step(tmp_path: Path, report: dict[str, Any], rc: int = 0) -> tuple[int, str, str]:
-    """Run the advisory job's Scan step script against a stand-in wrapper that writes `report`."""
-    import json
+BASH = shutil.which("bash") or "/bin/bash"
+JQ = shutil.which("jq")
 
+
+def _scan_step(
+    tmp_path: Path, report: dict[str, Any], rc: int, sarif_results: int
+) -> tuple[int, str, str]:
+    """Run the advisory Scan step as GitHub does (`bash -eo pipefail`) over a stand-in wrapper."""
     (step,) = [s for s in _jobs()["advisory"]["steps"] if s.get("name") == "Scan"]
     local = tmp_path / "infra" / "security" / "local"
     local.mkdir(parents=True)
+    sarif = {"runs": [{"results": [{}] * sarif_results}]} if sarif_results else {"runs": []}
     (local / "fake.sh").write_text(
-        f"#!/usr/bin/env bash\nmkdir -p \"$1/t\"\ncat > \"$1/t/report.json\" <<'EOF'\n"
-        f"{json.dumps(report)}\nEOF\necho '{{\"runs\":[]}}' > \"$1/t/t.sarif\"\nexit {rc}\n",
+        f'#!/usr/bin/env bash\nmkdir -p "$1/t"\n'
+        f"echo '{json.dumps(report)}' > \"$1/t/report.json\"\n"
+        f"echo '{json.dumps(sarif)}' > \"$1/t/t.sarif\"\nexit {rc}\n",
         encoding="utf-8",
     )
     summary = tmp_path / "summary.md"
     summary.touch()
     env = {
-        "PATH": str(Path(shutil.which("jq") or "/usr/bin/jq").parent) + ":/usr/bin:/bin",
+        "PATH": f"{Path(JQ or '/usr/bin/jq').parent}:/usr/bin:/bin",
         "SEC_OUTPUT_DIR": str(tmp_path / "out"),
         "TOOL_ID": "guarddog",
         "SCRIPT": "fake.sh",
@@ -523,7 +530,7 @@ def _scan_step(tmp_path: Path, report: dict[str, Any], rc: int = 0) -> tuple[int
         "GITHUB_STEP_SUMMARY": str(summary),
     }
     done = subprocess.run(
-        ["bash", "-c", step["run"]],
+        [BASH, "-eo", "pipefail", "-c", step["run"]],
         cwd=tmp_path,
         env=env,
         capture_output=True,
@@ -533,39 +540,71 @@ def _scan_step(tmp_path: Path, report: dict[str, Any], rc: int = 0) -> tuple[int
     return done.returncode, done.stdout, summary.read_text(encoding="utf-8")
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
-@pytest.mark.parametrize(
-    ("report", "rc", "code", "warning", "summary"),
-    [
-        ({"status": "GREEN", "unscanned": []}, 0, 0, "", "no findings"),
-        ({"status": "RED", "unscanned": []}, 0, 0, "reported findings", "findings (advisory)"),
-        (
-            {"status": "INCOMPLETE", "unscanned": [{"package": "a"}, {"package": "b"}]},
-            0,
-            0,
-            "2 package(s) were not scanned",
-            "2 package(s) not scanned",
-        ),
-        (
-            {"status": "RED", "unscanned": [{"package": "a"}]},
-            0,
-            0,
-            "1 package(s) were not scanned",
-            "findings (advisory)",
-        ),
-        ({"status": "ERROR", "unscanned": []}, 1, 1, "", "tool error (exit 1)"),
-    ],
-    ids=["green", "red", "incomplete", "red-and-incomplete", "error"],
-)
+def _unscanned(n: int) -> list[dict[str, str]]:
+    return [{"package": f"p{i}"} for i in range(n)]
+
+
+# (report, wrapper exit, SARIF results, step exit, in the log, in the summary, not in the summary)
+SCAN_CASES = {
+    "green": ({"status": "GREEN", "unscanned": []}, 0, 0, 0, "", "no findings", "not scanned"),
+    "red": (
+        {"status": "RED", "unscanned": []},
+        0,
+        1,
+        0,
+        "reported findings",
+        "findings (advisory)",
+        "not scanned",
+    ),
+    "red-no-sarif-result": (
+        {"status": "RED", "unscanned": []},
+        0,
+        0,
+        0,
+        "reported findings",
+        "findings (advisory)",
+        "no findings",
+    ),
+    "incomplete": (
+        {"status": "INCOMPLETE", "unscanned": _unscanned(2)},
+        0,
+        0,
+        0,
+        "2 package(s) were not scanned",
+        "2 package(s) not scanned",
+        "no findings",
+    ),
+    "red-and-incomplete": (
+        {"status": "RED", "unscanned": _unscanned(1)},
+        0,
+        1,
+        0,
+        "1 package(s) were not scanned",
+        "findings (advisory)",
+        "no findings",
+    ),
+    "error": (
+        {"status": "ERROR", "unscanned": []},
+        1,
+        0,
+        1,
+        "failed with a tool error",
+        "tool error (exit 1)",
+        "no findings",
+    ),
+}
+
+
+@pytest.mark.skipif(JQ is None, reason="needs jq")
+@pytest.mark.parametrize("case", SCAN_CASES.values(), ids=list(SCAN_CASES))
 def test_scan_step_reads_the_unscanned_packages(
-    tmp_path: Path, report: dict[str, Any], rc: int, code: int, warning: str, summary: str
+    tmp_path: Path, case: tuple[dict[str, Any], int, int, int, str, str, str]
 ) -> None:
-    got_code, out, md = _scan_step(tmp_path, report, rc)
+    report, rc, results, code, in_log, in_md, not_in_md = case
+    got_code, out, md = _scan_step(tmp_path, report, rc, results)
     assert got_code == code
-    assert warning in out
-    assert summary in md
+    assert in_log in out
+    assert in_md in md
+    assert not_in_md not in md
     if report["status"] == "GREEN":
         assert "::warning" not in out
-    if report["status"] == "RED" and report["unscanned"]:
-        assert "reported findings" in out
-        assert "not scanned" in md
