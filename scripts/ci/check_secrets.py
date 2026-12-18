@@ -55,6 +55,8 @@ _ASSIGN = re.compile(r"^(\$\w+)\s*:?=\s*(.*)$", re.DOTALL)
 _ASSIGN_LIST = re.compile(r"^\$\w+(\s*,\s*\$\w+)?\s*:=\s*")
 _SET = re.compile(r"\bset\s+\$")
 _CONTROL = re.compile(r"^(?:else\s+)?(?:if|with|range)\b\s*(.*)$", re.DOTALL)
+# One template action of names only (no quoted text, no number): a text for tpl that fills a part.
+_ACTION = re.compile(r"\{\{-?\s*[.$A-Za-z][\w.$]*(?:\s*\|?\s*[.$A-Za-z][\w.$]*)*\s*-?\}\}")
 _VERB = re.compile(r"%[-+# 0-9.*]*[A-Za-z%]")
 
 # Functions whose quoted strings are messages, names, keys or comparands, never the value.
@@ -262,6 +264,11 @@ def _param_spans(tail: str, base: int) -> list[tuple[int, int]]:
     ]
 
 
+def _part_text(part: str) -> bool:
+    """Whether a part of a URL holds fixed text: one action of names only (a text for tpl) does not."""
+    return has_text(part.replace("/", "")) and not _ACTION.fullmatch(part.strip())
+
+
 def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[int, int]]] | None:
     """For a URL (expressions masked), or None: whether it holds a value, and the spans where an
     expression is a value too (the password, a secret query parameter). A hit is: text in the
@@ -296,7 +303,7 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
     if secret and not dsn:
         spans.append((off, off + len(_PATH_END.split(tail, maxsplit=1)[0])))
     spans += _param_spans(tail, off)
-    return any(has_text(text[a:b].replace("/", "")) for a, b in spans), spans
+    return any(_part_text(text[a:b]) for a, b in spans), spans
 
 
 def mark_indexes(text: str, spans: list[tuple[int, int]]) -> set[int]:
@@ -445,7 +452,7 @@ def _harmless(text: str) -> bool:
 
 
 def _var_hit(word: str, ctx: Ctx) -> bool:
-    """A use of a variable (or of a field of it): its assignments are judged under a secret key.
+    """A use of a variable (or of a field of it): its assignments are judged as a value in that place.
     For a field, a literal in a dict counts only under a password-like key or that field."""
     name, *path = word.split(".")
     if name in ctx.seen or name not in ctx.assigns:
@@ -486,6 +493,14 @@ def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
         return False
     if name == "printf" and args and args[0][0] == "s":
         return _printf_hit(args, ctx)
+    if name == "printf" and args and args[0][0] == "w" and str(args[0][1]) in ctx.assigns:
+        # the format is a variable: each string it holds is a format, anything else is judged as is
+        return any(
+            _printf_hit([p[0][0], *args[1:]], ctx)
+            if len(p) == 1 and len(p[0]) == 1 and p[0][0][0] == "s"
+            else _pipe_hit(p, ctx)
+            for p in ctx.assigns[str(args[0][1])]
+        )
     if name == "set":  # one more KEY VALUE pair of its first argument
         pair: Command = [("w", "dict"), *args[1:]]
         return any(_arg_hit(a, ctx) for a in args[:1]) or _command_hit(pair, ctx)
@@ -496,18 +511,74 @@ def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
     return None
 
 
+def _assigned(name: str, ctx: Ctx) -> list[Pipeline]:
+    """Every assignment to a variable and to a field of it ($name.field, by set)."""
+    return [
+        p
+        for key, ps in ctx.assigns.items()
+        if key == name or key.startswith(name + ".")
+        for p in ps
+    ]
+
+
+def _no_literal(pipe: Pipeline, ctx: Ctx, seen: set[str]) -> bool:
+    """A pipeline with no fixed text that could be a value. The names in lookup, get, index and
+    hasKey, the keys of a dict and text with no letter or digit are no value."""
+    for cmd in pipe:
+        name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
+        args = cmd[1:] if name else cmd
+        if name == "lookup":
+            continue
+        if name.startswith("$"):
+            args = cmd
+        for i, (kind, payload) in enumerate(args):
+            if name == "dict" and i % 2 == 0:
+                continue
+            text = str(payload)
+            if kind == "s":
+                if name not in ("get", "index", "hasKey") and not _harmless(text):
+                    return False
+            elif kind == "g":
+                if not _no_literal(payload, ctx, seen):  # type: ignore[arg-type]
+                    return False
+            elif text.startswith("$") and not _var_clean(text, ctx, seen):
+                return False
+    return True
+
+
+def _var_clean(word: str, ctx: Ctx, seen: set[str]) -> bool:
+    name = word.split(".")[0]
+    if name in seen:
+        return True
+    seen.add(name)
+    return all(_no_literal(p, ctx, seen) for p in _assigned(name, ctx))
+
+
+def _from_cluster(pipe: Pipeline, ctx: Ctx, seen: set[str]) -> bool:
+    for cmd in pipe:
+        if cmd[0] == ("w", "lookup"):
+            return True
+        for kind, payload in cmd:
+            if kind == "g" and _from_cluster(payload, ctx, seen):  # type: ignore[arg-type]
+                return True
+            if kind == "w" and str(payload).startswith("$"):
+                name = str(payload).split(".")[0]
+                if name not in seen:
+                    seen.add(name)
+                    if any(_from_cluster(p, ctx, seen) for p in _assigned(name, ctx)):
+                        return True
+    return False
+
+
 def _looked_up(arg: Arg, ctx: Ctx) -> bool:
-    """A variable (or a field of it) that is only ever set from a lookup of a Secret."""
-    name = str(arg[1]).split(".")[0]
-    sets = ctx.assigns.get(name, [])
-    return (
-        arg[0] == "w"
-        and name.startswith("$")
-        and bool(sets)
-        and all(
-            any(c[:3] == [("w", "lookup"), ("s", "v1"), ("s", "Secret")] for c in pipe)
-            for pipe in sets
-        )
+    """A variable (or a field of it) that comes from a lookup, a copy or a get of one, and that no
+    assignment, no set and no fallback gives a fixed text."""
+    word = str(arg[1])
+    if arg[0] != "w" or not word.startswith("$"):
+        return False
+    name = word.split(".")[0]
+    return _var_clean(name, ctx, set()) and any(
+        _from_cluster(p, ctx, {name}) for p in _assigned(name, ctx)
     )
 
 
