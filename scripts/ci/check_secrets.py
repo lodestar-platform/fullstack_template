@@ -500,8 +500,14 @@ def _looked_up(arg: Arg, ctx: Ctx) -> bool:
     """A variable (or a field of it) that is only ever set from a lookup of a Secret."""
     name = str(arg[1]).split(".")[0]
     sets = ctx.assigns.get(name, [])
-    return arg[0] == "w" and name.startswith("$") and bool(sets) and all(
-        any(c[:3] == [("w", "lookup"), ("s", "v1"), ("s", "Secret")] for c in pipe) for pipe in sets
+    return (
+        arg[0] == "w"
+        and name.startswith("$")
+        and bool(sets)
+        and all(
+            any(c[:3] == [("w", "lookup"), ("s", "v1"), ("s", "Secret")] for c in pipe)
+            for pipe in sets
+        )
     )
 
 
