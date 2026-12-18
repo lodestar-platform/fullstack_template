@@ -23,7 +23,10 @@
 # the outer quotes off; what is left must be empty, null, ~ or a REPLACE_WITH_* word, or only
 # expressions. Inside an expression every quoted string is a value, unless it is a message, a lookup
 # key or a comparison (required, include, index, eq ...), a printf format with no text, or empty or a
-# placeholder; a function this check does not know counts as a value. A variable ($p := ...) used by
+# placeholder; a function this check does not know counts as a value. In a dict or list handed to
+# include or template only a value under a password-like key (PASSWORD, PASSWD, PWD, PASS, TOKEN,
+# CREDENTIAL) counts; a .Files path and the new text of a replace without letters or digits are
+# harmless, and so is the message of required and fail. A variable ($p := ...) used by
 # such a key is judged the same way. A URL is judged under every key: no text between the first colon
 # of its user information and the @, none in a query parameter that names a secret. What to write
 # instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
