@@ -35,6 +35,14 @@ case " $* " in
 esac'
 }
 
+# python3 that fails (exit 7) at the STUB_PY_FAIL_AT-th call, and is the real one otherwise
+py_fail_at() {
+  PYREAL="$(PATH="${PATH#"$STUB_BIN":}" command -v python3)"
+  export PYREAL STUB_PY_FAIL_AT="$1" PYCOUNT="$BATS_TEST_TMPDIR/py.count"
+  : > "$PYCOUNT"
+  stub python3 'echo x >> "$PYCOUNT"; [[ "$(wc -l < "$PYCOUNT")" -eq "$STUB_PY_FAIL_AT" ]] && exit 7; exec "$PYREAL" "$@"'
+}
+
 @test "--help prints the usage and exits 0 before any kubectl call" {
   run bash "$SCRIPT" --help
   [ "$status" -eq 0 ]
@@ -143,4 +151,43 @@ esac'
   run bash "$SCRIPT" -n ns1 --only backend -c "x;touch $BATS_TEST_TMPDIR/pwned;:"
   [ "$status" -eq 0 ]
   [ -f "$BATS_TEST_TMPDIR/pwned" ]
+}
+
+@test "--help prints the usage on stdout and exits 0 with no kubectl and no python3 on PATH" {
+  stubs_path_without kubectl python3
+  run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: logs.sh [options]"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "a dry run keeps its command lines on stdout and writes nothing to stderr" {
+  run --separate-stderr bash "$SCRIPT" -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"⇢ kubectl logs -n ns1 deployment/fx-backend --prefix --tail=100"* ]]
+  [[ "$output" == *"mode=snapshot"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "kubectl logs never carries a --request-timeout: not on a snapshot, not on a follow" {
+  run bash "$SCRIPT" -n ns1
+  run bash "$SCRIPT" -n ns1 -f
+  stub_called "logs -n ns1 deployment/fx-backend --prefix --tail=100 -f"
+  run ! grep -e '--request-timeout' "$STUB_LOG"
+}
+
+@test "an unreadable log and a missing --only match are not ERR-trap reports" {
+  STUB_LOGS_FAIL=1 run bash "$SCRIPT" -n ns1
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"failed at logs"* ]]
+  run bash "$SCRIPT" -n ns1 --only nope --dry-run
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"failed at logs"* ]]
+}
+
+@test "a command that fails outside any check is reported by the ERR trap: file, line, command, exit code" {
+  py_fail_at 2   # the first call loads services; the second resolves the namespace
+  run bash "$SCRIPT" --dry-run
+  [ "$status" -eq 7 ]
+  [[ "$output" =~ failed\ at\ logs:[0-9]+\ \(exit\ 7\):\ NAMESPACE= ]]
 }
