@@ -12,6 +12,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 - [Docker Compose Issues](#docker-compose-issues)
 - [Database Issues](#database-issues)
 - [CI/CD Issues](#cicd-issues)
+- [Adoption (adopt.sh)](#adoption-adoptsh)
 - [Local security tools](#local-security-tools)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [General Tips](#general-tips)
@@ -216,6 +217,11 @@ kubectl -n your-service-name-<env> get svc
 kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_name.backend.healthcheck
 ```
 
+### `e2e.sh`: port is busy (exit 2)
+
+**Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
+
+**Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
 ### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
 
 `scripts/port-forward.sh` (`make k8s-port-forward`, `make k8s-port-forward-all`) checks each tunnel and stops with exit 1, after stopping the tunnels it already started. The message names the service and the local port.
@@ -446,6 +452,7 @@ docker compose up -d
 | Namespace doesn't exist | An admin applies the bootstrap, never a hand-made namespace: `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl apply -f -` ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) |
 | Image not in registry | Ensure the `build` job of `reusable-build.yml` (in the `release.yml` run) succeeded |
 | Migration job fails | Check migration job logs |
+| `::error::helm history <release> ... failed (exit N)` | The revision lookup failed for a reason other than a missing release (cluster unreachable, access denied), so nothing was deployed. Read the stderr in the message, fix access (`deploy-ops` operation `check`), re-run the job |
 
 **Debug**:
 ```bash
@@ -456,6 +463,18 @@ helm template your-service-name charts/your-service-name -f charts/your-service-
 # Test kubectl access
 kubectl --context=<context> get namespaces
 ```
+
+---
+
+## Adoption (adopt.sh)
+
+### `adopt.sh` stops on a line of `adopt.conf`
+
+**Symptom**: `infra/adapt/adopt.sh` exits 1 with `ERROR: …/adopt.conf:4: not a KEY=value line`, `unknown key DOMIAN (known: SERVICE_NAME DOMAIN REGISTRY REPOSITORY CODEOWNER)`, or `DOMAIN: write the value as "text", 'text' or a bare word, without $, ` or \`.
+
+**Cause**: `adopt.sh` reads `adopt.conf` as data and never runs it. An older `adopt.sh` sourced it as shell, so a command, an `export`, or a `$VAR` or `$(…)` in a value ran or expanded. Now each of those stops the run at its line, before anything is written.
+
+**Solution**: keep only comments, blank lines and `KEY="value"` lines for the five keys, write each value out in full (`REGISTRY="ghcr.io/my-org/my-repo"`, not `"ghcr.io/${ORG}/my-repo"`), check the key's spelling, then run `infra/adapt/adopt.sh --dry-run` again. The format is in [Adaptation](./adaptation.md).
 
 ---
 

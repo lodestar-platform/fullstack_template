@@ -106,9 +106,11 @@ while getopts ":s:O:l:Fc:qvh" opt; do
     q) QUIET=true ;;
     v) VERBOSE=true ;;
     h) usage ;;
-    *) error "Invalid option -$OPTARG" ;;
+    *) die "Invalid option -$OPTARG" ;;
   esac
 done
+shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
 $VERBOSE && set -x
 
 case "${FAIL_LEVEL,,}" in negligible|low|medium|high|critical) : ;; *) die "Invalid -l ${FAIL_LEVEL}";; esac
@@ -196,15 +198,22 @@ scan_one() {
   esac
 
   $QUIET || log "Scanning $(basename "$sbom")"
-  {
-    if $QUIET; then
-      grype "${json_args[@]}" > "$out_json" 2>>"$LOG_FILE"
-      grype "${sarif_args[@]}" > "$out_sarif" 2>>"$LOG_FILE"
-    else
-      grype "${json_args[@]}" | tee "$out_json" >/dev/null 2>>"$LOG_FILE"
-      grype "${sarif_args[@]}" | tee "$out_sarif" >/dev/null 2>>"$LOG_FILE"
-    fi
-  } 2>>"$LOG_FILE"
+  # A failed report write is a tool error, never a clean scan: scan_one runs under `if`
+  # (errexit off), so each grype exit is read here and no empty report is left behind.
+  local grc=0
+  if $QUIET; then
+    grype "${json_args[@]}" > "$out_json" 2>>"$LOG_FILE" || grc=$?
+    [[ $grc -ne 0 ]] || grype "${sarif_args[@]}" > "$out_sarif" 2>>"$LOG_FILE" || grc=$?
+  else
+    grype "${json_args[@]}" 2>>"$LOG_FILE" | tee "$out_json" >/dev/null || grc=$?
+    [[ $grc -ne 0 ]] || grype "${sarif_args[@]}" 2>>"$LOG_FILE" | tee "$out_sarif" >/dev/null || grc=$?
+  fi
+  if [[ $grc -ne 0 ]]; then
+    rm -f "$out_json" "$out_sarif"
+    error "grype failed (exit ${grc}) writing the report for ${filename}."
+    exec 2>&3
+    exit 1
+  fi
 
   local fail_args=( "sbom:${sbom}" --fail-on "$FAIL_LEVEL" -o table )
   if [[ "$ONLY_FIXED" == "true" ]]; then
