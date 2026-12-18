@@ -24,7 +24,7 @@ To remove every preview whose pull request is not open, or that is older than `P
 SERVICE_NAME=<SERVICE_NAME> OPEN_PRS="<N> <M>" PREVIEW_TTL_DAYS=7 scripts/ci/preview-cleanup.sh --sweep
 ```
 
-`PREVIEW_TTL_DAYS` is one to four digits, read as decimal (`0` removes every preview). Optionally set `OPEN_PRS_LISTED_AT` to the time you read the list, in seconds since 1970 (`date -u +%s`): a preview deployed at or after that time is kept, because its pull request may have been opened after the list. The sweep also reads each release again just before it removes it, and keeps it if it was deployed meanwhile. It needs `helm`, `kubectl` and `jq` on the PATH (exit 127 if not), and a `helm status` failure other than `release: not found` stops that preview and deletes nothing.
+`PREVIEW_TTL_DAYS` is one to four digits, read as decimal (`0` removes every preview). Optionally set `OPEN_PRS_LISTED_AT` to the time you read the list, in seconds since 1970 (`date -u +%s`): a preview deployed at or after that time is kept, because its pull request may have been opened after the list; a time more than five minutes in the future is refused. The sweep also reads each release again just before it removes it, and keeps it if it was deployed meanwhile. It needs `helm`, `kubectl` and `jq` on the PATH (exit 127 if not), and a `helm status` failure other than `release: not found` stops that preview and deletes nothing.
 
 To turn previews off for good, follow the order in [Pull request previews, Turn them off](./ci-cd.md#pull-request-previews); the admin then deletes the preview bootstrap as in the next section.
 

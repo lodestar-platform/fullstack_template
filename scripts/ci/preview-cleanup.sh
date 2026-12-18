@@ -22,7 +22,8 @@
 # breaks, each one a whole number from 1; write the word `none` when no pull request is open; an empty
 # or unset value is refused, because a lost list looks like an empty one and every preview would go);
 # OPEN_PRS_LISTED_AT (--sweep, optional: when the list was made, in seconds since 1970; a release deployed
-# at or after that time is kept, because it may belong to a pull request opened since); the sweep also
+# at or after that time is kept, because it may belong to a pull request opened since; a time more than
+# five minutes in the future is refused); the sweep also
 # reads each release again just before it removes it, and keeps it if it was deployed again meanwhile;
 # PREVIEW_TTL_DAYS (7; one to four digits, read as decimal; 0 removes every preview);
 # DEPLOY_TIMEOUT (5m; the old name HELM_TIMEOUT is still read); DB_SUFFIX (db, the chart's namespaces.dbSuffix).
@@ -113,7 +114,7 @@ case "$1" in
     if [[ -n "${OPEN_PRS_LISTED_AT+set}" ]]; then
       [[ "$OPEN_PRS_LISTED_AT" =~ ^[0-9]{1,12}$ ]] || fail "OPEN_PRS_LISTED_AT must be seconds since 1970 (digits only)"
       listed_at=$((10#$OPEN_PRS_LISTED_AT))
-      (( listed_at <= $(date -u +%s) + 300 )) || fail "OPEN_PRS_LISTED_AT is more than five minutes in the future: it would keep every release"
+      (( listed_at <= $(date -u +%s) + 300 )) || fail "OPEN_PRS_LISTED_AT is more than five minutes in the future: it would protect no preview"
     fi
     now="$(date -u +%s)"
     # Every release whatever its state (a stuck pending one too), its last deploy time as RFC 3339.
