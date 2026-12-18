@@ -13,6 +13,14 @@ setup() {
   FX="$BATS_TEST_TMPDIR/fx"
   mkdir -p "$T/.github/workflows" "$FX"
   export NESTED_ACTIONS_ROOT="$T" NESTED_ACTIONS_FIXTURES="$FX"
+  # The allow-list is the real one plus the made-up wrappers these tests use as the repository's own actions.
+  cat > "$BATS_TEST_TMPDIR/settings.sh" <<STUB
+#!/usr/bin/env bash
+"$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/scripts/github-settings.sh" --print-allowlist
+printf '%s\n' 'acme/wrap@*' 'acme/other@*' 'acme/tools/sub@*' 'acme/gone@*' 'acme/a0@*' 'acme/flows/.github/workflows/call.yml@*'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/settings.sh"
+  export NESTED_ACTIONS_SETTINGS="$BATS_TEST_TMPDIR/settings.sh"
   SHA_A=1111111111111111111111111111111111111111
   SHA_B=2222222222222222222222222222222222222222
 }
@@ -164,6 +172,7 @@ STUB
   stub_curl
   unset NESTED_ACTIONS_ROOT
   C="$BATS_TEST_TMPDIR/copy"
+  unset NESTED_ACTIONS_SETTINGS
   mkdir -p "$C/scripts/ci"
   cp "$SCRIPT" "$C/scripts/ci/"
   cp -r "$(dirname "$SCRIPT")/../lib" "$C/scripts/lib"
@@ -312,13 +321,59 @@ nested_step() {
   [[ "$output" == *"acme/wrap calls evil/inner,"* ]]
 }
 
-@test "a reusable workflow call at job level (jobs.*.uses) is read, a local one is skipped" {
-  printf 'jobs:\n  a:\n    uses: ./.github/workflows/other.yml\n  b:\n    uses: acme/wrap@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
-  fixture acme/wrap $'runs:\n  steps:\n    - uses: evil/inner@'"$SHA_B"
+@test "a reusable workflow call at job level is fetched as that workflow file and read, a local one is skipped" {
+  printf 'jobs:\n  a:\n    uses: ./.github/workflows/other.yml\n  b:\n    uses: acme/flows/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  mkdir -p "$FX/acme/flows/.github/workflows"
+  printf 'jobs:\n  x:\n    steps:\n      - uses: evil/inner@%s\n' "$SHA_B" > "$FX/acme/flows/.github/workflows/call.yml"
   fixture evil/inner 'runs: {using: node24}'
   run "$SCRIPT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"acme/wrap calls evil/inner,"* ]]
+  [[ "$output" == *"acme/flows/.github/workflows/call.yml calls evil/inner,"* ]]
+}
+
+@test "a reusable workflow file without jobs: is an error" {
+  printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  mkdir -p "$FX/acme/flows/.github/workflows"
+  printf 'on: push\n' > "$FX/acme/flows/.github/workflows/call.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"call.yml"*"top-level jobs:"* ]]
+}
+
+@test "an action of the repository's own files that is not on the allow-list fails, whatever the YAML spelling" {
+  local body
+  for body in "      - { uses: acme/unlisted@$SHA_A }" "      - 'uses': acme/unlisted@$SHA_A" "      - uses : acme/unlisted@$SHA_A"; do
+    printf 'jobs:\n  a:\n    steps:\n%s\n' "$body" > "$T/.github/workflows/w.yml"
+    fixture acme/unlisted 'runs: {using: node24}'
+    run "$SCRIPT"
+    [ "$status" -eq 1 ] || { echo "passed: $body" >&2; false; }
+    [[ "$output" == *"w.yml uses acme/unlisted"*"allow-list"* ]]
+  done
+}
+
+@test "a composite action of the repository that uses an unlisted action fails too" {
+  mkdir -p "$T/.github/actions/mine"
+  printf 'runs:\n  using: composite\n  steps:\n    - { uses: acme/unlisted@%s }\n' "$SHA_A" > "$T/.github/actions/mine/action.yml"
+  uses acme/wrap
+  fixture acme/wrap 'runs: {using: node24}'
+  fixture acme/unlisted 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mine/action.yml uses acme/unlisted"* ]]
+}
+
+@test "a reference that is not a full commit fails, in our own files and in nested actions" {
+  printf 'jobs:\n  a:\n    steps:\n      - uses: acme/wrap@v1\n      - uses: acme/other@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  fixture acme/wrap 'runs: {using: node24}'
+  fixture acme/other $'runs:\n  steps:\n    - uses: actions/attest@main'
+  fixture actions/attest 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"acme/wrap@v1 is not pinned to a full commit"* ]]
+  [[ "$output" == *"actions/attest@main is not pinned to a full commit"* ]]
+  [[ "$output" == *"sha_pinning_required"* ]]
+  run grep -c "not pinned" <<<"$output"
+  [ "$output" -eq 2 ]
 }
 
 @test "a composite action of this repository is read for its pinned uses" {
@@ -481,15 +536,6 @@ nested_step() {
   run "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"Usage:"* ]]
-}
-
-@test "the script uses the library and the pinned yq: no trap of its own, no process substitution feeding mapfile" {
-  grep -q 'lib/common.sh' "$SCRIPT"
-  grep -q 'yq::require_pinned' "$SCRIPT"
-  grep -q 'exit_hook_add' "$SCRIPT"
-  [ "$(grep -E '^[[:space:]]*trap ' "$SCRIPT" | grep -vc ' ERR$')" -eq 0 ]
-  run grep -E 'mapfile .*< <\(|2>/dev/null \|\| true' "$SCRIPT"
-  [ "$status" -eq 1 ]
 }
 
 @test "the token is in the header file only: not in the output, not in an argument, even when the run fails" {

@@ -9,7 +9,10 @@
 # `runs.steps[].uses`. For every SHA-pinned `uses:` in .github/workflows and .github/actions it reads that action's
 # action.yml (or action.yaml) at the pinned SHA, then the actions that one calls, and so on until no new action
 # appears (each file is fetched once; more than 200 different actions is an error). It fails for any whose
-# owner/repo[/path] is not in the allow-list, naming the whole chain. ./ and docker:// are skipped; any other value
+# owner/repo[/path] is not in the allow-list, naming the whole chain. The actions that our own workflows and actions
+# use must be on the allow-list too (it is built from lines, which miss a flow map or a quoted key). A reference that is
+# not a full 40-digit commit fails (the repository setting sha_pinning_required makes GitHub refuse it). A job-level
+# OWNER/REPO/.github/workflows/FILE.yml@COMMIT is fetched as that workflow file and read as one. ./ and docker:// are skipped; any other value
 # that is not OWNER/REPO[/PATH]@REF, or not a string, is an error naming the file. A file that yq cannot read, or
 # that holds several YAML documents, or a fetch that fails after its retries, is an error, never a pass.
 #
@@ -17,6 +20,7 @@
 # Env:   GITHUB_TOKEN              optional, read-only; lifts the rate limit only; sent as a header to raw.githubusercontent.com.
 #        NESTED_ACTIONS_FIXTURES   a directory of <owner>/<repo>[/<subpath>]/action.yml files read instead of the network (tests).
 #        NESTED_ACTIONS_ROOT       the tree whose .github is scanned (default: the repository root; tests).
+#        NESTED_ACTIONS_SETTINGS   the script that prints the allow-list (default: scripts/github-settings.sh; tests).
 # Needs: the pinned yq (scripts/tools.sh install yq), and curl unless NESTED_ACTIONS_FIXTURES is set.
 # Exit codes: 0 covered; 1 a nested action is missing from the allow-list, a file cannot be read or a fetch failed;
 # 2 usage; 127 a tool is missing; 130 on INT; 143 on TERM.
@@ -40,6 +44,9 @@ esac
 ROOT="${NESTED_ACTIONS_ROOT:-$REPO_ROOT}"
 FIXTURES="${NESTED_ACTIONS_FIXTURES:-}"
 MAX_ACTIONS=200
+# The script that prints the allow-list (tests may point this at a stand-in).
+SETTINGS="${NESTED_ACTIONS_SETTINGS:-$REPO_ROOT/scripts/github-settings.sh}"
+fail=0
 
 need_tool yq grep sort mktemp find
 [[ -n "$FIXTURES" ]] || need_tool curl
@@ -107,42 +114,58 @@ uses_values() {
 }
 
 # spec_of VALUE LABEL -> sets SPEC to path@ref, or "" for ./ and docker://; anything else is an error naming LABEL.
+# A ref that is not a full commit (40 hex digits) is an error too, but the check goes on (fail=1): the repository
+# setting sha_pinning_required makes GitHub refuse such a reference at run time.
 spec_of() {
   SPEC=""
   if [[ "$1" =~ $LOCAL_RE ]]; then return 0; fi
-  if [[ "$1" =~ $ACTION_RE ]]; then SPEC="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"; return 0; fi
+  if [[ "$1" =~ $ACTION_RE ]]; then
+    local apath="${BASH_REMATCH[1]}" aref="${BASH_REMATCH[3]}"
+    SPEC="$apath@$aref"
+    if [[ ! "$aref" =~ ^[0-9a-f]{40}$ ]]; then
+      echo "error: $2: uses: $SPEC is not pinned to a full commit (40 hex digits); the repository setting sha_pinning_required makes GitHub refuse it at run time." >&2
+      fail=1
+    fi
+    return 0
+  fi
   echo "error: $2: uses: $1 is not ./PATH, docker://IMAGE or OWNER/REPO[/PATH]@REF" >&2
   return 1
 }
 
-# action_yml SPEC (owner/repo[/sub]@ref) -> the action.yml or action.yaml in $TMP/action.yml; an error when neither is
-# fetched, or when the body is empty, not YAML, several documents, or has no top-level runs: mapping (a truncated
-# body or a proxy page must not read as "no nested uses").
-action_yml() {
-  local spec="$1" ref path o r sub rc name kind
+# remote_yml SPEC (owner/repo[/sub]@ref) -> the file in $TMP/action.yml and KIND (action or workflow). A path of the form
+# OWNER/REPO/.github/workflows/FILE.yml is fetched as that file and read as a workflow; any other is an action.yml or
+# action.yaml. An error when nothing is fetched, or when the body is empty, not YAML, several documents, or has no
+# top-level runs: (jobs: for a workflow) mapping (a truncated body or a proxy page must not read as "no nested uses").
+remote_yml() {
+  local spec="$1" ref path o r sub rc name kind names top
   ref="${spec##*@}"; path="${spec%@*}"
   IFS=/ read -r o r sub <<<"$path"
-  for name in action.yml action.yaml; do
+  if [[ "$path" =~ ^[^/]+/[^/]+/(\.github/workflows)/([^/]+\.ya?ml)$ ]]; then
+    KIND=workflow top=jobs sub="${BASH_REMATCH[1]}" names="${BASH_REMATCH[2]}"
+  else
+    KIND=action top=runs names="action.yml action.yaml"
+  fi
+  for name in $names; do
     rc=0
     fetch_file "$o" "$r" "$sub" "$ref" "$name" || rc=$?
     if ((rc == 0)); then
       cp "$TMP/body" "$TMP/action.yml"
       yaml_ok "$TMP/action.yml" "$o/$r${sub:+/$sub} at $ref ($name)" || return 1
-      kind="$(yq '.runs | type' "$TMP/action.yml" 2>/dev/null)" || kind=""
+      kind="$(yq ".$top | type" "$TMP/action.yml" 2>/dev/null)" || kind=""
       if [[ "$kind" != '!!map' ]]; then
-        echo "error: $o/$r${sub:+/$sub} at $ref: $name is empty or has no top-level runs:; refusing to treat it as having no nested uses" >&2
+        echo "error: $o/$r${sub:+/$sub} at $ref: $name is empty or has no top-level $top:; refusing to treat it as having no nested uses" >&2
         return 1
       fi
       return 0
     fi
     ((rc == 44)) || return 1
   done
-  echo "error: no action.yml or action.yaml for $path at $ref" >&2
+  echo "error: no ${names// / or } for $path at $ref" >&2
   return 1
 }
 
 # The allow-list, as owner/repo.
-ALLOWED="$("$REPO_ROOT/scripts/github-settings.sh" --print-allowlist)"
+ALLOWED="$("$SETTINGS" --print-allowlist)"
 [[ -n "$ALLOWED" ]] || { echo "error: --print-allowlist printed nothing" >&2; exit 1; }
 # allowed OWNER/REPO[/SUB]: the full path must be listed (owner/repo@* is not known to cover a subpath action).
 allowed() { grep -qxF "$1@*" <<<"$ALLOWED"; }
@@ -159,13 +182,21 @@ if [[ -d "$ROOT/.github/actions" ]]; then # a repository may have no composite a
 fi
 LC_ALL=C sort -u "$TMP/files" >"$TMP/sorted"
 
-declare -A PIN=()
+declare -A PIN=() SEEN=() READ=()
 while read -r kind file; do
   yaml_ok "$file" "$file" || exit 1
   values="$(uses_values "$file" "$kind" "$file")" || exit 1
   while IFS= read -r value; do
     [[ -n "$value" ]] || continue
     spec_of "$value" "$file" || exit 1
+    [[ -n "$SPEC" ]] || continue
+    # Our own actions must be on the allow-list too: the list is built from lines, which miss a flow map or a quoted key.
+    if ! allowed "${SPEC%@*}" && [[ -z "${SEEN["own $file ${SPEC%@*}"]:-}" ]]; then
+      SEEN["own $file ${SPEC%@*}"]=1
+      echo "error: $file uses ${SPEC%@*}, which is not in the Actions allow-list; GitHub would refuse the job." >&2
+      echo "       Fix: make scripts/github-settings.sh list it (it reads uses: lines only), then re-run that script with --apply." >&2
+      fail=1
+    fi
     if [[ "$SPEC" =~ @[0-9a-f]{40}$ ]]; then PIN[$SPEC]=1; fi
   done <<<"$values"
 done <"$TMP/sorted"
@@ -177,8 +208,6 @@ fi
 ((${#PINNED[@]})) || { echo "error: no SHA-pinned uses: found under $ROOT/.github" >&2; exit 1; }
 
 # Follow the calls until no new action appears: a queue and the set of those already read.
-fail=0
-declare -A SEEN=() READ=()
 QUEUE=() CHAINS=()
 for wrapper in "${PINNED[@]}"; do
   READ[$wrapper]=1
@@ -188,8 +217,8 @@ done
 for ((i = 0; i < ${#QUEUE[@]}; i++)); do
   current="${QUEUE[i]}" chain="${CHAINS[i]}"
   cur_path="${current%@*}"
-  action_yml "$current" || exit 1
-  values="$(uses_values "$TMP/action.yml" action "$chain")" || exit 1
+  remote_yml "$current" || exit 1
+  values="$(uses_values "$TMP/action.yml" "$KIND" "$chain")" || exit 1
   while IFS= read -r value; do
     [[ -n "$value" ]] || continue
     spec_of "$value" "$chain" || exit 1
