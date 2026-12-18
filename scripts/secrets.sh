@@ -48,7 +48,8 @@
 # Exit status
 #   0 done (also: a declined delete),
 #   1 failure,
-#   2 refusal or misuse (delete with no terminal and no --yes),
+#   2 refusal or misuse (delete with no terminal and no --yes, update with no keys or only the .env.example fallback),
+#   127 a tool is missing,
 #   130 / 143 / 129 stopped by INT / TERM / HUP.
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
