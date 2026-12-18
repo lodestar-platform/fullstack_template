@@ -733,7 +733,7 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
   [ "$status" -eq 1 ]
   [ "$(grep -c '^::error::' <<<"$stderr")" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: helm uninstall failed (exit 1); still there: the release, its Jobs and its volume"* ]]
-  [[ "$stderr" == *"::error::svc-pr-12: helm uninstall failed"*$'\n'"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  [[ "$stderr" == *"::error::svc-pr-12: helm uninstall failed"*$'\n'"If this preview should still go, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
   [[ "$stderr" != *"delete pvc"* && "$stderr" != *"delete jobs"* && "$stderr" != *"helm uninstall svc-pr-12 -n"* ]]
   no_kubectl_delete
 }
@@ -744,7 +744,7 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
   [ "$(grep -c '^::error::' <<<"$stderr")" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: the delete of the Jobs failed (exit 1); still there: its Jobs and its volume"* ]]
   [[ "$stderr" != *"helm uninstall svc-pr-12 -n"* && "$stderr" != *"kubectl -n"* ]]
-  [[ "$stderr" == *"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  [[ "$stderr" == *"If this preview should still go, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
   run grep -q 'delete pvc' "$LOG"
   [ "$status" -ne 0 ]
 }
@@ -753,7 +753,7 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
   STUB_DELETE_FAIL="pvc" run --separate-stderr bash "$SCRIPT" --pr 12
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: the delete of the volume failed (exit 1); still there: its volume"* ]]
-  [[ "$stderr" == *"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  [[ "$stderr" == *"If this preview should still go, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
   [[ "$stderr" != *"delete jobs"* && "$stderr" != *"kubectl -n"* ]]
 }
 
@@ -761,7 +761,7 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
   STUB_STATUS_ERR="connection refused" run --separate-stderr bash "$SCRIPT" --pr 12
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: helm status failed (cannot read the release svc-pr-12 in svc-preview: Error: connection refused); still there: the release, its Jobs and its volume"* ]]
-  [[ "$stderr" == *"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  [[ "$stderr" == *"If this preview should still go, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
   [[ "$stderr" != *"helm uninstall svc-pr-12 -n"* ]]
 }
 

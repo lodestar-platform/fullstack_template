@@ -32,7 +32,8 @@
 #
 # When a step fails (--pr, and each preview of a sweep), one ::error:: line names the step and what is still
 # there, then one line gives the command that runs the script again with --pr (with NAMESPACE, DB_SUFFIX and
-# DEPLOY_TIMEOUT when they were given): it asks Helm before each delete, so it is safe to paste. After a
+# DEPLOY_TIMEOUT when they were given). Run it only while the preview should still go: it uninstalls a release that
+# is there, a new deploy included, and deletes its volume; only a deploy that starts during the run is kept. After a
 # failed uninstall it asks Helm again and names only what is left. "Removed the preview" is printed only when
 # something was removed.
 #
@@ -130,7 +131,7 @@ halt() {
     if [[ "$s" == maybe ]]; then maybe="; the release may still be there"; else left+=("$s"); fi
   done
   echo "::error::${release}: ${step} failed (${detail}); still there: $(left_words "${left[@]}")${maybe}" >&2
-  echo "If pull request ${release##*-} is still closed, run it again: ${again_env} scripts/ci/preview-cleanup.sh --pr ${release##*-}" >&2
+  echo "If this preview should still go, run it again: ${again_env} scripts/ci/preview-cleanup.sh --pr ${release##*-}" >&2
   exit 1
 }
 

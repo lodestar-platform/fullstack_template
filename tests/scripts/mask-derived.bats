@@ -222,11 +222,11 @@ setup() {
   [ -z "$stderr" ]
 }
 
-@test "a service agent in gcp-sa-<name> masks its number only, and warns when there is no number to mask" {
+@test "a service agent in gcp-sa-<name> masks its number only, and another name in gcp-sa-<name> keeps its project masked" {
   GCP_DEPLOYER_SA="service-12345678@gcp-sa-x.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
   [ "$output" = "::add-mask::12345678" ]
   [ -z "$stderr" ]
-  GCP_DEPLOYER_SA="agent@gcp-sa-x.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
-  [ -z "$output" ]
-  [ "$stderr" = "::warning::mask-derived.sh: GCP_DEPLOYER_SA is set but holds no part this script can mask" ]
+  GCP_DEPLOYER_SA="deployer@gcp-sa-prod.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ "$output" = "::add-mask::gcp-sa-prod" ]
+  [ -z "$stderr" ]
 }
