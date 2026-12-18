@@ -56,6 +56,9 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
   are **never printed whole** (values are masked like `su****`), and the secret
   scripts **refuse to run as root**.
+- **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
+  with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
+  and `step_begin`/`step_end` with a `summary` table printed at exit. The `log_*` helpers stay.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).
@@ -236,7 +239,10 @@ PostgreSQL init creds and what `values.<env>.yaml` supplies):
 Opens `kubectl port-forward` tunnels to every service and **kills them all on
 exit / Ctrl-C** — no orphaned forwards holding a local port. Waits for each
 tunnel to accept connections before returning (so a follow-on script doesn't
-race the pod).
+race the pod). A tunnel that dies (no such service, no ready pod, RBAC) or a
+local port already in use prints `❌` with the service, the port and kubectl's
+own error line, stops the tunnels already started and exits 1
+(`--no-wait` skips these checks).
 
 ```bash
 ./scripts/port-forward.sh --env dev           # all services
@@ -281,6 +287,12 @@ throws the pod away.
 ./scripts/db-backup.sh --env dev --dry-run
 ```
 
+Exit code: 0 after a successful backup (also with `--no-cleanup`), which deletes the Job and the
+fetch pod. A failure keeps them for debugging, exits with the failing command's code and prints
+`db-backup failed during step '<step>' (exit N)` plus the `kubectl delete` that removes them.
+Ctrl-C (exit 130) and TERM (exit 143) run the normal clean-up (`--no-cleanup` keeps the objects)
+and remove a half-copied dump.
+
 ### `smoke-test.sh`
 Exercises the live HTTP surface like a real client and reports pass/fail per
 check — the "did it actually deploy and is it serving?" gate. Emits text, JSON,
@@ -299,6 +311,12 @@ or JUnit (for CI). Exit code is non-zero on any failure.
 
 Checks: `GET /health`, `GET /healthz`, `POST /echo` round-trip,
 `GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle.
+
+The cycle creates one item and reads and deletes the id the create returned, so a run leaves nothing
+behind. `--format` is checked first: an unknown value exits 2 and sends no request. `--dry-run` prints
+the target (URL and Host) and the requests it would send, and sends none. A curl failure fails its check
+and the report names curl's own exit code and message (`curl exit 7: Failed to connect …`), not an HTTP
+status. Quotes, `<`, `&` and control characters in a response are escaped in the JSON and JUnit reports.
 
 ### `certs-local.sh`
 Gives the local stack real HTTPS using a cert-manager `selfsigned`
