@@ -360,9 +360,11 @@ gzip -t "${saved[0]}" 2>/dev/null || die "the dump ${saved[0]##*/} is not valid 
 gzip -dc "${saved[0]}" > "$WORK/dump.sql"
 grep -qxF -- '-- PostgreSQL database dump complete' "$WORK/dump.sql" ||
   die "the dump ${saved[0]##*/} lacks the line '-- PostgreSQL database dump complete'"
-left="$(kc -n "$db_ns" get pods -o name | grep '^pod/backup-fetch-' || true)"
+listed="$(kc -n "$db_ns" get pods -o name)"
+left="$(grep '^pod/backup-fetch-' <<<"$listed" || true)"
 [[ -z "$left" ]] || die "a fetch Pod was left in $db_ns: $left"
-left="$(kc -n "$db_ns" get jobs -o name | grep '[-]ondemand[-]' || true)"
+listed="$(kc -n "$db_ns" get jobs -o name)"
+left="$(grep '[-]ondemand[-]' <<<"$listed" || true)"
 [[ -z "$left" ]] || die "an on-demand Job was left in $db_ns: $left"
 ok "db-backup.sh saved ${saved[0]##*/} (valid gzip, complete dump); no fetch Pod or on-demand Job left"
 

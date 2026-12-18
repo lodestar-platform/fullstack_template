@@ -200,7 +200,7 @@ STUB
     die() { echo "die: $*" >&2; exit 1; }
     step() { printf "\n==> %s\n" "$*"; }
     ok() { echo "ok   $*"; }
-    kc() { echo "kc $*" >> "$LOG"; case "$*" in *"get pods"*) printf "%s" "${STUB_PODS-}" ;; *"get jobs"*) printf "%s" "${STUB_JOBS-}" ;; esac; }
+    kc() { echo "kc $*" >> "$LOG"; [[ "$*" != *"get ${STUB_FAIL-none}"* ]] || { echo "kc: refused" >&2; return 1; }; case "$*" in *"get pods"*) printf "%s" "${STUB_PODS-}" ;; *"get jobs"*) printf "%s" "${STUB_JOBS-}" ;; esac; }
     eval "$3"
     echo "reached the end"' _ "$root" "$BATS_TEST_TMPDIR/work" "$(backup_block)"
 }
@@ -265,4 +265,18 @@ STUB
   STUB_JOBS=$'job.batch/rel-pg-backup-ondemand-20260101-000000\n' run_backup_block
   [ "$status" -eq 1 ]
   [[ "$output" == *"die: an on-demand Job was left in ns-db: job.batch/rel-pg-backup-ondemand-20260101-000000"* ]]
+}
+
+@test "a failing kubectl get pods fails the step, it does not read as nothing left" {
+  STUB_FAIL=pods run_backup_block
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ok   db-backup.sh saved"* ]]
+  [[ "$output" != *"reached the end"* ]]
+}
+
+@test "a failing kubectl get jobs fails the step, it does not read as nothing left" {
+  STUB_FAIL="jobs" run_backup_block
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ok   db-backup.sh saved"* ]]
+  [[ "$output" != *"reached the end"* ]]
 }
