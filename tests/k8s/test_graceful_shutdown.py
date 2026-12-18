@@ -3,6 +3,15 @@
 Graceful shutdown on the kind cluster fst: delete a backend or frontend Pod under steady load and
 no request fails (wiki/infrastructure.md, Workloads: rollout, resources and shutdown).
 
+One thing is resent: a GET that was reset on a keep-alive connection that had answered before, with
+no byte of its answer read, is sent again once on a new connection and counted. On SIGTERM the
+server closes its idle keep-alive connections, and a request written at that instant is reset (the
+client's check for a clean close cannot see a close that comes between the check and the write); the
+WAF resends safe methods for the same reason (wiki/security.md, the Envoy paragraph on response flag
+``UC``). The test asserts at most one resend per client and none before the delete, so a server
+that resets connections during normal load still fails. Writes are never resent. A failing run's
+message adds the victim Pod's, the WAF's and the backend's logs around the delete.
+
 Run with ``make kind-shutdown-test`` after ``make kind-up kind-deploy``; ``make test`` never
 collects it (tests/conftest.py ignores tests/k8s). It talks to fst only, through
 .local/kind/kubeconfig, and refuses any other context. The load generator is a Pod built from the
@@ -17,9 +26,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -48,16 +61,20 @@ WRITERS = 2  # concurrent keep-alive connections of the writes
 # The backend's limit for the module's run only (a helm upgrade, rolled back after): one client
 # sends the whole load, so the release's default (100/minute) would answer most of it with 429.
 RATE_LIMIT = os.environ.get("SHUTDOWN_TEST_RATE_LIMIT", "100000/minute")
+LOG_LINES = 200  # the last lines of each log part in a failure message
+LOG_AFTER = 10.0  # seconds of the WAF's and the backend's logs after the Pod is gone
 
 # The load generator, standard library only. CLIENTS threads, each holding one HTTP/1.1 keep-alive
 # connection to the target (as a proxy's or a client's pool does) and sending its share of RATE.
 # A connection the server closed cleanly (Connection: close, or a FIN seen before the next request)
-# is replaced and is not a failure; a refused or reset connection, a RemoteDisconnected or any other
-# error on a request is. With WRITE_RATE above 0, WRITERS more threads do the same with POSTs of a
+# is replaced and is not a failure. A GET reset on a reused connection before one byte of its answer
+# is sent again once, on a new connection, and counted ("resent"); any other error on a request is
+# a failure: on a new connection, a second one, a timeout, a 5xx, a reset after part of the answer,
+# and every POST error. With WRITE_RATE above 0, WRITERS more threads do the same with POSTs of a
 # new item each (a unique name), counted apart; after the load, each failed write's name is looked
 # up, so the summary says whether the backend stored it anyway. Then one JSON summary line.
 LOAD = r"""
-import http.client, json, os, select, socket, threading, time, urllib.parse
+import http.client, io, json, os, select, socket, threading, time, urllib.parse
 
 url = urllib.parse.urlsplit(os.environ["TARGET"])
 rate, duration = float(os.environ["RATE"]), float(os.environ["DURATION"])
@@ -66,10 +83,38 @@ write_rate, writers = float(os.environ["WRITE_RATE"]), int(os.environ["WRITERS"]
 path = url.path + (f"?{url.query}" if url.query else "")
 items, prefix = os.environ["WRITE_PATH"], os.environ["WRITE_PREFIX"]
 lock = threading.Lock()
+RESETS = (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected)
+
+class Tap(io.BufferedReader):
+    # The bytes of answer read on a connection, so a reset after some of one is told from a reset
+    # before any.
+    def __init__(self, conn, sock):
+        class Raw(socket.SocketIO):
+            def readinto(self, b):
+                n = super().readinto(b)
+                conn.read += n or 0
+                return n
+        super().__init__(Raw(sock, "rb"))
+
+class Conn(http.client.HTTPConnection):
+    answered = 0  # requests answered on this connection
+    read = 0  # bytes of answers read on it
+
+    def connect(self):
+        super().connect()
+        sock, conn = self.sock, self
+
+        class Tapped:
+            def makefile(self, *a, **k):
+                return Tap(conn, sock)
+            def __getattr__(self, name):
+                return getattr(sock, name)
+        self.sock = Tapped()
 
 def stats(rate):
-    counts = {"connection_errors": 0, "timeouts": 0, "connections": 0, "clean_closes": 0}
-    return {"statuses": {}, "starts": [], "answered": [], "failures": [],
+    counts = {"connection_errors": 0, "timeouts": 0, "connections": 0, "clean_closes": 0,
+              "resent": 0}
+    return {"statuses": {}, "starts": [], "answered": [], "failures": [], "resends": [],
             "expected": int(rate * duration), "counts": counts}
 
 reads, writes = stats(rate), stats(write_rate)
@@ -98,7 +143,7 @@ def closed_by_server(st, conn):
         record(st, time.time(), "connection_errors", f"idle connection: {e!r}")
         return True
 
-def client(st, c, n, every, t0, request):
+def client(st, c, n, every, t0, request, resend):
     conn = None
     for k in range(c, st["expected"], n):
         time.sleep(max(0.0, t0 + k / every - time.time()))
@@ -106,34 +151,51 @@ def client(st, c, n, every, t0, request):
             conn.close()
             conn = None
             record(st, time.time(), "clean_closes")
-        if conn is None:
-            conn = http.client.HTTPConnection(url.hostname, url.port, timeout=timeout)
-            record(st, time.time(), "connections")
-        start, name = time.time(), f"{prefix}-{k}"
-        try:
-            request(conn, name)
-            r = conn.getresponse()
-            body = r.read()
-            record(st, start, str(r.status))
-            if r.status >= 500:
-                with lock:
-                    st["failures"].append({"at": round(start, 3), "kind": str(r.status),
-                                           "error": body[:200].decode(errors="replace"),
-                                           "name": name})
-            if r.will_close:
+        start, name, again = time.time(), f"{prefix}-{k}", False
+        while True:
+            if conn is None:
+                conn = Conn(url.hostname, url.port, timeout=timeout)
+                record(st, time.time(), "connections")
+            reused, seen = conn.answered > 0, conn.read
+            try:
+                request(conn, name)
+                r = conn.getresponse()
+                body = r.read()
+                conn.answered += 1
+                record(st, start, str(r.status))
+                if r.status >= 500:
+                    with lock:
+                        st["failures"].append({"at": round(start, 3), "kind": str(r.status),
+                                               "error": body[:200].decode(errors="replace"),
+                                               "name": name})
+                if r.will_close:
+                    conn.close()
+                    conn = None
+                    record(st, start, "clean_closes")
+                break
+            except TimeoutError as e:
+                key, err, resettable = "timeouts", repr(e), False
+            except (OSError, http.client.HTTPException) as e:
+                key, err = "connection_errors", repr(e)
+                resettable = isinstance(e, RESETS)
+            # The one resend (wiki/security.md, the WAF's upstream): a GET, on a connection that
+            # had answered before, reset before one byte of the answer. All else is a failure.
+            if resend and not again and reused and resettable and conn.read == seen:
+                again = True
                 conn.close()
                 conn = None
-                record(st, start, "clean_closes")
-            continue
-        except TimeoutError as e:
-            key, err = "timeouts", repr(e)
-        except (OSError, http.client.HTTPException) as e:
-            key, err = "connection_errors", repr(e)
-        with lock:
-            st["starts"].append(start)
-        record(st, start, key, err, name)
-        conn.close()
-        conn = None
+                record(st, time.time(), "resent")
+                with lock:
+                    st["resends"].append({"at": round(time.time(), 3), "name": name, "error": err})
+                continue
+            if again:
+                err += " (after a resend)"
+            with lock:
+                st["starts"].append(start)
+            record(st, start, key, err, name)
+            conn.close()
+            conn = None
+            break
 
 def get(conn, name):
     conn.request("GET", path)
@@ -150,10 +212,11 @@ def stored(name):
     return found
 
 t0 = time.time()
-threads = [threading.Thread(target=client, args=(reads, c, clients, rate, t0, get))
+threads = [threading.Thread(target=client, args=(reads, c, clients, rate, t0, get, True))
            for c in range(clients)]
 if write_rate:
-    threads += [threading.Thread(target=client, args=(writes, c, writers, write_rate, t0, post))
+    threads += [threading.Thread(target=client,
+                                 args=(writes, c, writers, write_rate, t0, post, False))
                 for c in range(writers)]
 for t in threads:
     t.start()
@@ -166,6 +229,7 @@ def summary(st):
     return {"expected": st["expected"], "total": len(st["starts"]), "statuses": st["statuses"],
             **st["counts"], "first": min(st["starts"], default=None),
             "last": max(st["starts"], default=None), "answered": st["answered"],
+            "resends": sorted(st["resends"], key=lambda f: f["at"])[:20],
             "failures": sorted(st["failures"], key=lambda f: f["at"])[:20]}
 
 print(json.dumps({**summary(reads), "writes": summary(writes) if write_rate else None}), flush=True)
@@ -363,19 +427,114 @@ def _counted(summary: dict[str, Any], deleted: float, gone: float) -> dict[str, 
     }
 
 
+# A log line that may carry a Secret, an environment dump or a request header is not printed.
+_SENSITIVE = re.compile(
+    r"authorization|cookie|passw|secret|token|api[-_]?key|credential|^\S*\s?[A-Z][A-Z0-9_]{2,}=",
+    re.IGNORECASE,
+)
+_STAMP = re.compile(r"^(?:\[[^\]]*\] )?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z ")
+
+
+def _tail(text: str, start: float, end: float) -> str:
+    """The last LOG_LINES lines of a timestamped log within [start, end] (epoch seconds; a line
+    without a timestamp stays), a sensitive-looking line withheld."""
+    kept = []
+    for line in text.splitlines():
+        m = _STAMP.match(line)
+        if m:
+            at = datetime.strptime(m[1], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC).timestamp()
+            if not start - 1 <= at <= end:
+                continue
+        kept.append(
+            "[line withheld: may hold a secret or header]" if _SENSITIVE.search(line) else line
+        )
+    return "\n".join(kept[-LOG_LINES:])
+
+
+def _explain(kube: Kube, run: dict[str, Any], victim_log: str) -> str:
+    """What explains a failed run: the victim's log, the WAF's (through the WAF) and the backend's
+    lines from the delete to LOG_AFTER seconds after the Pod was gone. A log that cannot be read
+    is said so; this never raises, so it never replaces the failure."""
+    start, end = run["deleted"], run["gone"] + LOG_AFTER
+    parts = [
+        f"victim {run['victim']} log, from before the delete until it was gone:\n"
+        + _tail(victim_log, 0, float("inf"))
+    ]
+    tiers = [*(["waf"] if run["via"] == "waf" else []), "backend"]
+    since = datetime.fromtimestamp(start, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for tier in tiers:
+        selector = f"app.kubernetes.io/component={tier},app.kubernetes.io/instance={RELEASE}"
+        try:
+            text = kube(
+                "logs",
+                "-l",
+                selector,
+                "--all-containers",
+                "--prefix",
+                "--timestamps",
+                "--tail=-1",
+                f"--since-time={since}",
+                check=False,
+            )
+            parts.append(
+                f"{tier} Pods' log, from the delete to {LOG_AFTER:.0f}s after the Pod was "
+                f"gone:\n{_tail(text, start, end)}"
+            )
+        except Exception as e:  # noqa: BLE001 - the original failure must still be reported
+            parts.append(f"{tier} Pods' log unreadable: {e!r}")
+    return "\n\n".join(parts)
+
+
+class _Follow:
+    """``kubectl logs -f`` of one Pod into a temp file, started before the delete: the log of a
+    Pod that is gone cannot be read afterwards."""
+
+    def __init__(self, kube: Kube, pod: str) -> None:
+        self.file = tempfile.TemporaryFile()  # noqa: SIM115 - closed in text()
+        cmd = [*kube.base, "logs", "-f", "--all-containers", "--timestamps", pod]
+        self.proc = subprocess.Popen(cmd, stdout=self.file, stderr=subprocess.STDOUT)
+
+    def text(self) -> str:
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.terminate()
+            self.proc.wait()
+        self.file.seek(0)
+        text = self.file.read().decode(errors="replace")
+        self.file.close()
+        return text
+
+
+def _resend_problems(run: dict[str, Any]) -> list[str]:
+    """The resend rules: at most one per client (one connection each), none before the delete, and
+    none for a write."""
+    reads, writes = run["summary"], run["writes"]
+    resent, times = reads["resent"], [r["at"] for r in reads["resends"]]
+    problems = []
+    if resent > CLIENTS:
+        problems.append(f"{resent} GETs were resent, more than the {CLIENTS} clients")
+    if any(t < run["deleted"] for t in times):
+        problems.append(f"a GET was resent before the delete (at {times}, delete {run['deleted']})")
+    if writes and writes["summary"]["resent"]:
+        problems.append("a write was resent")
+    return problems
+
+
 def _delete_under_load(kube: Kube, job: dict[str, Any], tier: str, via: str) -> dict[str, Any]:
     """Delete a ready Pod of the tier under load, with its default grace period; the load's
     summary and the times, once the Pod is gone and replaced. Through the WAF, writes too."""
     target = _target(job, tier, via)
     load = f"{RELEASE}-shutdown-load-{uuid.uuid4().hex[:8]}"
     write_rate = WRITE_RATE if via == "waf" else 0.0
-    terminating = False
+    terminating, follow = False, None
     try:
         pod = _load_pod(job, target, load, write_rate)
         kube("create", "-f", "-", stdin=json.dumps(pod))
         kube("wait", "--for=condition=Ready", f"pod/{load}", "--timeout=120s")
         time.sleep(LEAD)
         victim, first_choice = _victim(kube, tier, via, load)
+        follow = _Follow(kube, victim)
         kube("delete", "pod", victim, "--wait=false")
         deleted = time.time()
 
@@ -397,9 +556,11 @@ def _delete_under_load(kube: Kube, job: dict[str, Any], tier: str, via: str) -> 
         if "summary" not in locals():
             print(f"{load} log: {kube('logs', load, check=False).strip()}")
         kube("delete", "pod", load, "--ignore-not-found", "--wait=false", check=False)
+        victim_log = follow.text() if follow else ""
     writes = summary.pop("writes")
     run = {
         "target": target,
+        "via": via,
         "victim": victim,
         # False: the first ready Pod held no load connection, so the other one was deleted.
         "victim_was_first_choice": first_choice,
@@ -411,7 +572,7 @@ def _delete_under_load(kube: Kube, job: dict[str, Any], tier: str, via: str) -> 
         "writes": writes and _counted(writes, deleted, gone_at),
     }
     print(json.dumps(run))
-    return run
+    return {**run, "victim_log": victim_log}
 
 
 @pytest.mark.parametrize(("tier", "via"), TARGETS)
@@ -420,8 +581,18 @@ def test_pod_deletion_under_load_fails_no_request(
     kube: Kube, test_job: dict[str, Any], tier: str, via: str
 ) -> None:
     run = _delete_under_load(kube, test_job, tier, via)
+    victim_log = run.pop("victim_log")
+    try:
+        _assert_run(run, via)
+    except AssertionError as e:
+        pytest.fail(f"{e}\n\n{_explain(kube, run, victim_log)}", pytrace=False)
+
+
+def _assert_run(run: dict[str, Any], via: str) -> None:
     summary, report = run["summary"], json.dumps(run)
     assert run["failed"] == 0, f"failed requests (5xx, connection errors, timeouts): {report}"
+    problems = _resend_problems(run)
+    assert not problems, f"resends: {problems}: {report}"
     assert summary["total"] >= 0.8 * RATE * DURATION, f"the load fell short: {report}"
     assert run["answered"] >= 0.8 * RATE * DURATION, f"too few answers: {report}"
     assert run["answered_before_delete"] >= RATE, f"too few answers before the delete: {report}"
