@@ -259,7 +259,8 @@ setup() {
   stub cosign "if [ \"\$(grep -c '^cosign verify' \"\$STUB_LOG\")\" -eq 1 ]; then echo 'Error: no signatures found' >&2; exit 10; else echo '503 service unavailable' >&2; exit 1; fi"
   run bash "$SCRIPT" Dockerfile.d
   [ "$status" -eq 1 ]
-  [[ "$output" == *"did not verify"* ]]
+  [[ "$output" == *"did not verify"* && "$output" == *"cosign exit 10"* ]]
+  [[ "$output" == *"no signatures found"* && "$output" != *"503"* ]]
 }
 
 @test "an image name with a character outside the allowed set is a policy failure" {

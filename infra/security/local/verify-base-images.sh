@@ -157,7 +157,7 @@ parse_instruction() {
 # cosign must exist before the first call (see need_cosign): a missing binary is not a signature that failed.
 # </dev/null: a wrapper that reads its input must not eat the rest of the images.
 verify() {
-  local ref="$1" n seen_sig=false
+  local ref="$1" n seen_sig=false sig_out="" sig_rc=0
   for ((n = 1; n <= attempts; n++)); do
     attempts_made="${n}"
     cosign_rc=0
@@ -165,10 +165,14 @@ verify() {
     if [[ "${cosign_rc}" -eq 0 ]]; then return 0; fi
     # The signer chooses names in this text (a subject like tuf-demo), so a wrong signature is decided first.
     if grep -Eiq 'none of the expected identities|cert verification failed|no matching attestations' <<<"${out}"; then return 2; fi
-    if grep -Eiq 'no matching signatures|no signatures found' <<<"${out}"; then seen_sig=true; fi
+    if grep -Eiq 'no matching signatures|no signatures found' <<<"${out}"; then
+      if [[ "${seen_sig}" == false ]]; then sig_out="${out}" sig_rc="${cosign_rc}"; fi
+      seen_sig=true
+    fi
     if ((n < attempts)); then sleep "$((n * backoff))"; fi
   done
-  if [[ "${seen_sig}" == true ]]; then return 2; fi
+  # Keep the first no-signature text and code: the later texts are not the reason.
+  if [[ "${seen_sig}" == true ]]; then out="${sig_out}" cosign_rc="${sig_rc}"; return 2; fi
   return 1
 }
 
