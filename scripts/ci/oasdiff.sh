@@ -20,6 +20,7 @@
 # or a base tree git cannot read, fails: a check that looked at nothing must not pass. Before the call, both files
 # must be JSON objects with an `openapi` string and at least one path: oasdiff itself reports "no breaking change"
 # for an empty base and a breaking change (which the label allows) for an empty revision.
+# A document with only `webhooks` or only `components` is refused too: this repository's API has paths.
 #
 # `oasdiff breaking BASE REVISION --fail-on ERR` exits 1 on any error-level breaking change; see
 # https://github.com/oasdiff/oasdiff/blob/main/docs/BREAKING-CHANGES.md and `oasdiff breaking --help`. Any other

@@ -165,3 +165,21 @@ sql() { local f="$BATS_TEST_TMPDIR/$1"; shift; printf '%s\n' "$@" > "$f"; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"current.sql"* ]]
 }
+
+@test "an argument that starts with a dash is misuse, exit 2, with the usage" {
+  run bash "$SCRIPT" --nope "$FIX/squawk-clean.sql"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Usage: squawk.sh"* ]]
+}
+
+@test "rendered: the exit code is the first one that is not 0 (3 from the first range, 1 from the second)" {
+  fake_root
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "squawk $*" >> "$STUB_SQUAWK_LOG"' \
+    'case "$*" in *legacy.sql*) exit 3 ;; *) exit 1 ;; esac' > "$BATS_TEST_TMPDIR/pybin/squawk"
+  chmod +x "$BATS_TEST_TMPDIR/pybin/squawk"
+  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "$VERSION_ROW" 'COMMIT;'
+  sql current.sql 'BEGIN;' 'CREATE TABLE b (id bigint);' "UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';" 'COMMIT;'
+  export STUB_SQUAWK_LOG="$BATS_TEST_TMPDIR/squawk.log"
+  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" STUB_CURRENT_SQL="$BATS_TEST_TMPDIR/current.sql" run -3 bash "$FR/scripts/ci/squawk.sh"
+  [ "$(wc -l < "$STUB_SQUAWK_LOG")" -eq 2 ]
+}

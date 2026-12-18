@@ -53,12 +53,13 @@ def _run(  # noqa: PLR0913 - one helper, keyword options
         (work / ".lighthouseci").mkdir()
         (work / ".lighthouseci" / "lhr-1.json").write_text("{}", encoding="utf-8")
     fake = tmp_path / "pnpm"
+    write = "yes" if raw is not None or results is not None else ""
     payload = raw if raw is not None else (json.dumps(results) if results is not None else "")
     fake.write_text(
         "#!/usr/bin/env bash\n"
         f"touch '{tmp_path}/ran'\n"
         "mkdir -p .lighthouseci\n"
-        f"if [[ -n '{payload}' ]]; then\n"
+        f"if [[ -n '{write}' ]]; then\n"
         f"  printf '%s' '{payload}' > .lighthouseci/assertion-results.json\n"
         "fi\n"
         f"exit {exit_code}\n",
@@ -181,3 +182,26 @@ def test_two_arguments_are_misuse(tmp_path: Path) -> None:
     result, _ = _run(tmp_path, exit_code=0, results=[], args=("a.json", "b.json"))
     assert result.returncode == MISUSE_CODE
     assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.parametrize(("lhci_code", "expected"), [(0, 1), (TOOL_ERROR_CODE, TOOL_ERROR_CODE)])
+def test_an_empty_results_file_is_not_all_met(
+    tmp_path: Path, lhci_code: int, expected: int
+) -> None:
+    result, summary = _run(tmp_path, exit_code=lhci_code, results=None, raw="")
+    assert result.returncode == expected
+    assert "assertion-results.json" in result.stderr
+    assert "all budgets met" not in summary
+
+
+def test_no_results_file_after_lhci_exit_0_is_a_tool_error(tmp_path: Path) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=None)
+    assert result.returncode == 1
+    assert "assertion-results.json" in result.stderr
+    assert "all budgets met" not in summary
+
+
+def test_an_empty_list_after_lhci_exit_0_is_all_met(tmp_path: Path) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=[])
+    assert result.returncode == 0
+    assert "all budgets met" in summary

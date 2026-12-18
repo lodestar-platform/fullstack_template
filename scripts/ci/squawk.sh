@@ -35,6 +35,13 @@ USAGE
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
 esac
+for f in "$@"; do
+  if [[ "$f" == -* ]]; then
+    fail "squawk.sh takes SQL files, not the option $f"
+    usage >&2
+    exit 2
+  fi
+done
 need_tool squawk
 
 if (( $# > 0 )); then

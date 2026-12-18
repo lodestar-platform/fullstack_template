@@ -202,3 +202,10 @@ merge_with() {
   PATH="$BATS_TEST_TMPDIR/bin" run -127 bash "$BATS_TEST_TMPDIR/root/scripts/ci/oasdiff.sh" "$FIX/openapi-base.json" "$FIX/openapi-base.json"
   [ "$status" -eq 127 ]
 }
+
+@test "pull request: a snapshot path with a leading ./ still finds the breaking change" {
+  merge_with "$FIX/openapi-breaking.json"
+  OPENAPI_SNAPSHOT=./frontend/lib/api/openapi.json PATH="$REPO_ROOT/.tools/bin:$PATH" run bash "$R/scripts/ci/oasdiff.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"skipped"* ]]
+}

@@ -44,15 +44,22 @@ rm -f "$results"
 code=0
 pnpm exec lhci assert --config="$config" || code=$?
 
-failed=0
-if [[ -f "$results" ]]; then
-  err=0
-  failed="$(jq '[.[] | select(.passed == false)] | length' "$results" 2>&1)" || err=1
-  if (( err )); then
-    echo "lighthouse-assert: $results cannot be read by jq: $failed" >&2
-    if (( code == 0 )); then exit 1; fi
-    exit "$code"
-  fi
+# lhci 0.16.1 always writes the results file. It lists the failed assertions only (passed ones are left out by
+# default), so `[]` is what "all met" looks like. A missing file, an empty one or one jq cannot count is no result.
+failed=""
+reason=""
+if [[ ! -f "$results" ]]; then
+  reason="$results was not written"
+elif ! failed="$(jq '[.[] | select(.passed == false)] | length' "$results" 2>&1)"; then
+  reason="$results cannot be read by jq: $failed"
+elif [[ ! "$failed" =~ ^[0-9]+$ ]]; then
+  reason="$results holds no assertion list (jq printed: ${failed:-nothing})"
+fi
+if [[ -n "$reason" ]]; then
+  echo "lighthouse-assert: $reason" >&2
+  if (( code == 0 )); then exit 1; fi
+  echo "lighthouse-assert: lhci assert failed (exit $code) without a budget finding: a tool error" >&2
+  exit "$code"
 fi
 
 if (( failed > 0 )); then
