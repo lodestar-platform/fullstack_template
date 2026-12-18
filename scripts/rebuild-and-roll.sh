@@ -41,7 +41,8 @@
 #   -h, --help
 #
 # Exit status
-#   0 if every targeted service completed its loop, 1 if any step failed.
+#   0 if every targeted service completed its loop, 1 if any step failed,
+#   2 for an unknown --only step (it names the valid ones).
 # =============================================
 # If not running under bash (e.g. /bin/sh), re-exec with bash.
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
@@ -171,7 +172,7 @@ need_cmd docker
 declare -A ONLY_SET=()
 if [ -n "${ONLY}" ]; then
   IFS=',' read -ra _only_arr <<< "${ONLY}"
-  for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done
+  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done  # an empty name is refused below
 fi
 
 # ---- Load + normalise services from YAML (python3 + PyYAML) --------------------
@@ -190,6 +191,17 @@ for s in (data.get("services") or []):
 PY
 )
 [ "${#SERVICE_RECORDS[@]}" -gt 0 ] || die "no services defined in ${CONFIG}"
+
+# --only names must be service keys: an unknown one is a misuse (exit 2), not a silent no-op.
+if [ -n "${ONLY}" ]; then
+  _valid=""
+  for rec in "${SERVICE_RECORDS[@]}"; do _valid+="${_valid:+,}${rec%%$'\t'*}"; done
+  for s in "${_only_arr[@]}"; do
+    s="${s// /}"
+    [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
+    case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
+  done
+fi
 
 # Point the build context at the repo root (Dockerfiles are relative to it).
 cd "${REPO_ROOT}"
