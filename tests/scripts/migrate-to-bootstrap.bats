@@ -815,7 +815,7 @@ boot_cluster_rules() {
 @test "--set and --set-string reach the bootstrap render as --chart-set and --chart-set-string" {
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --set fullnameOverride=x --set-string rbac.x=y --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"--chart-set fullnameOverride=x --chart-set-string rbac.x=y | kubectl"* ]]
+  [[ "$output" == *"--chart-set fullnameOverride=*** --chart-set-string rbac.x=*** | kubectl"* ]]
 }
 
 @test "--set images.* is still accepted and reaches the upgrade" {
@@ -919,4 +919,44 @@ table_headers() { grep -cE '^step +result +time' <<<"$1" || true; }
   KC_LIMIT='' DEPLOY_REQUEST_TIMEOUT_SECONDS=17 run bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
   [ "$status" -eq 0 ]
   grep -q "auth can-i .*--request-timeout=17s" "$LOG"
+}
+
+@test "the plan shows KEY=*** for every --set and --set-string, in all three command lines, and helm gets the real values" {
+  run bash "$SCRIPT" qa --context kind-x --release svc "${V[@]}" --set secrets.dbPassword=pw1 \
+    --set-string tag=01234567 --set a=1,b=SENTINEL-c --yes
+  [ "$status" -eq 0 ]
+  for leak in pw1 01234567 SENTINEL-c 1,b; do [[ "$output" != *"$leak"* ]]; done
+  [[ "$output" == *"--set secrets.dbPassword=*** --set-string tag=*** --set a=*** --history-max"* ]]
+  [[ "$output" == *"--chart-set secrets.dbPassword=*** --chart-set-string tag=*** --chart-set a=*** |"* ]]
+  [ "$(grep -c -- "^helm upgrade svc .*--set secrets.dbPassword=pw1 --set-string tag=01234567 --set a=1,b=SENTINEL-c " "$LOG")" -eq 2 ]
+}
+
+@test "a dry run hides the values too" {
+  run bash "$SCRIPT" production --context kind-x --release svc "${V[@]}" --set secrets.dbPassword=pw1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *pw1* ]]
+  [[ "$output" == *"--set secrets.dbPassword=*** --history-max"* ]]
+}
+
+@test "a mistyped option or a stray word is refused without its value (exit 2)" {
+  for args in "--set=secrets.dbPassword=SENTINEL-pw" "--timeout --set secrets.dbPassword=SENTINEL-pw" \
+              "--set k=abc -x9Q" "--set=secrets.dbPassword=SENTINEL-pw --yes"; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" dev --context kind-x "${V[@]}" $args
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL-pw* && "$output" != *x9Q* ]]
+    [[ "$output" == *"unknown option"* || "$output" == *"unexpected argument"* ]]
+  done
+  run bash "$SCRIPT" dev --context kind-x --bogus-opt=abc
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown option '--bogus-opt'"* && "$output" != *abc* ]]
+  run bash "$SCRIPT" SENTINEL-pw --context kind-x
+  [ "$status" -eq 2 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+}
+
+@test "--help says the printed steps hide the values of --set and --chart-set" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"hide the values of --set"*"--chart-set"*"cannot be copied"* ]]
 }
