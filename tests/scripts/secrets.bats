@@ -164,7 +164,7 @@ esac'
   [ "$status" -eq 0 ]
   [[ "$output" == *"✅ secret ${SEC} updated (3 keys)"* ]]
   grep -q "^kubectl -n ns1 get secret ${SEC} -o json" "$STUB_LOG"
-  grep -q "^kubectl create -n ns1 --validate=false -f -" "$STUB_LOG"
+  grep -q "^kubectl create -n ns1 -f -" "$STUB_LOG"
   run ! grep -q "^kubectl patch" "$STUB_LOG"
   [ "$(cat "$GOT/DB_USER")" = "fxuser" ]
   [ "$(cat "$GOT/DB_PASSWORD")" = "fx-pass-1234" ]
@@ -314,6 +314,21 @@ esac'
   [[ "$output" != *"$(printf %s fx-token-5678 | base64)"* ]]
   for v in fxuser fx-pass-1234 fx-token-5678; do [[ "$output" != *"$v"* ]]; done
   [[ "$output" != *"failed at"* ]]
+}
+
+@test "a write error with a value in base64 inside a text line is withheld, counted, and ends with exit 1" {
+  local b64 line
+  b64="$(printf %s fx-pass-1234 | base64)"
+  line="The request is invalid: patch: Invalid value: \"map[data:map[DB_PASSWORD:${b64}]]\""
+  STUB_CREATE_ERR="${line}" run bash "$SCRIPT" update -n ns1 -f "$ENVF"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"$b64"* && "$output" != *"fx-pass-1234"* ]]
+  [[ "$output" == *"1 line(s) of kubectl's output withheld"* ]]
+  export STUB_SECRET_OBJ='{"metadata":{"name":"fx"},"data":{"A":"ZmFrZQ=="}}'
+  STUB_PATCH_ERR="${line}" run bash "$SCRIPT" update -n ns1 -f "$ENVF"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"$b64"* && "$output" != *"fx-pass-1234"* ]]
+  [[ "$output" == *"1 line(s) of kubectl's output withheld"* ]]
 }
 
 @test "update shows kubectl's warnings as it runs, and a value under 4 characters withholds nothing" {

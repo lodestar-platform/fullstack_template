@@ -330,7 +330,7 @@ json_data() {
 write_create() {
   { printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"%s"},"type":"Opaque","data":{' "${SECRET_NAME}"
     json_data
-    printf '}}'; } 2>/dev/null | kubectl create -n "${NAMESPACE}" --validate=false -f - >/dev/null || return 1
+    printf '}}'; } 2>/dev/null | kubectl create -n "${NAMESPACE}" -f - >/dev/null || return 1
 }
 
 write_patch() {
@@ -342,7 +342,7 @@ write_patch() {
 # Filters kubectl's stderr line by line as it streams, so a credential plugin's sign-in prompt or a warning shows
 # while kubectl runs. kubectl apply's error can dump the patch and the object as one-line JSON that holds every
 # value base64-encoded (the data and the last-applied annotation): those lines, and any line holding a value of 4
-# or more characters (or such a line of a multi-line value), are withheld and counted. Returns 0, or 3 when the
+# or more characters (or such a line of a multi-line value), or the base64 form of such a value, are withheld and counted. Returns 0, or 3 when the
 # API said AlreadyExists (that line is not shown: the caller patches instead).
 # A line shows once it ends: a partial one cannot be checked for a value. Device-code sign-in prompts end in a
 # newline; getpass-style prompts go to /dev/tty, not through here.
@@ -356,6 +356,8 @@ kubectl_err_filter() {
       [ "${#part}" -lt 4 ] || needles+=("${part}")
       if [[ "${v}" == *$'\n'* ]]; then v="${v#*$'\n'}"; else v=""; fi
     done
+    # the base64 form of the whole value, which an error can show inside a text line
+    [ "${#ENVV[$k]}" -lt 4 ] || needles+=("$(printf '%s' "${ENVV[$k]}" | base64 | tr -d '\n')")
   done
   while IFS= read -r line || [ -n "${line}" ]; do
     if [[ "${line}" == *"(AlreadyExists)"* ]]; then exists=1; continue; fi
