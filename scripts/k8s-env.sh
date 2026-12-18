@@ -36,6 +36,9 @@
 #                                 (it may be a password): a printed command, a dry-run line and
 #                                 an error show `--set KEY=***`, so a dry-run line is not runnable as
 #                                 printed. Helm's own error for a malformed --set can show part of it.
+#                                 VALUE is in helm's arguments while helm runs, visible to other processes
+#                                 on this machine: pass a secret through --values (with sops exec-file,
+#                                 above), never through --set.
 #   -n, --namespace NS            target namespace (default: <release>-<env>, per the chart convention)
 #   -t, --timeout SECONDS         per-service rollout/wait timeout   (default: 240)
 #       --no-wait                 apply without waiting for readiness
@@ -44,8 +47,12 @@
 #   -y, --yes                     assume yes (skip the delete confirmation)
 #   -h, --help
 #
+# Before the first change the banner names the kube context, the release and the namespace (also with
+# --dry-run), and nothing more of the kubeconfig. The delete question names the context too.
+#
 # Environment
-#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check (default: 30); a positive whole number, else exit 2
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check and on each short kubectl read, in seconds
+#                                    (default: 30); a positive whole number, else exit 2. A rollout wait has none.
 #
 # Exit status
 #   0 done (also: status of an environment with nothing deployed; a declined delete),
@@ -123,7 +130,9 @@ Options:
       --set KEY=VALUE   override a single value, repeatable (added after --values files);
                         this script never prints VALUE (`--set KEY=***`, so a dry-run line is not
                         runnable as printed); helm's own error for a malformed --set can
-                        show part of it
+                        show part of it. VALUE is in helm's arguments and visible to other processes
+                        on this machine: pass a secret with --values, not --set
+                        (sops exec-file FILE 'scripts/k8s-env.sh apply --values {}')
   -n, --namespace NS    target namespace (default: <release>-<env>, per the chart convention)
   -t, --timeout SECS    per-service rollout timeout (default: 240)
       --no-wait         apply but do not wait for readiness
@@ -133,7 +142,8 @@ Options:
   -h, --help            show this help
 
 Environment:
-  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
+  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check and each short kubectl read, in seconds
+                                  (default 30; a bad value exits 2; a rollout wait has none)
 
 Examples:
   ./scripts/k8s-env.sh apply --env qa
@@ -202,15 +212,20 @@ log_meta "values : ${VALUES_FILE#"${LIB_REPO_ROOT}"/}"
 # ---- Load + normalise services from services.yaml ---------------------------
 declare -a SVC_KEYS=() SVC_WORKLOADS=()
 load_services() {
-  need_cmd python3
-  local rec k wl
-  mapfile -t SVC_RECORDS < <(python3 - "${LIB_SERVICES_YAML}" <<'PY'
+  local rec k wl out
+  # The whole list is built before anything is printed, and the reader's exit code is checked: a file that
+  # breaks half-way must not give a shorter list of services. A failure prints one line with the reason.
+  out="$(python3 - "${LIB_SERVICES_YAML}" 2>&1 <<'PY'
 import sys, yaml
-data = yaml.safe_load(open(sys.argv[1])) or {}
-for s in (data.get("services") or []):
-    print("\t".join([str(s.get("key", "")), str(s.get("workload", ""))]))
+try:
+    data = yaml.safe_load(open(sys.argv[1])) or {}
+    rows = ["\t".join([str(s.get("key", "")), str(s.get("workload", ""))]) for s in (data.get("services") or [])]
+except Exception as e:
+    sys.exit(type(e).__name__ + ": " + str(e))
+print("\n".join(rows))
 PY
-)
+)" || die "cannot read ${LIB_SERVICES_YAML}: $(lib_oneline "${out}")"
+  mapfile -t SVC_RECORDS <<< "${out}"
   for rec in "${SVC_RECORDS[@]}"; do
     IFS=$'\t' read -r k wl <<< "${rec}"
     [ -n "${k}" ] || continue
@@ -233,7 +248,7 @@ resolve_namespace() {
 }
 
 # ---- Preflight --------------------------------------------------------------
-need_cmd kubectl helm yq
+need_tool kubectl helm yq python3
 load_services
 
 # --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
@@ -246,8 +261,14 @@ if [ -n "${ONLY}" ]; then
   done
 fi
 
-[ "${DRY_RUN}" = "true" ] || { need_request_limit --no-text; require_kube; }
+need_request_limit --no-text
+# A short read gets the limit; a wait, a rollout and a write never do. A dry run prints its commands without it.
+KC_LIMIT=()
+[ "${DRY_RUN}" = "true" ] || { KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"); require_kube; }
 resolve_namespace
+# The kube context, a local read of the kubeconfig. Never the server's address or the user.
+CONTEXT="$(kubectl config current-context 2>/dev/null)" || CONTEXT=""
+CONTEXT="${CONTEXT:-unknown}"
 
 # ===========================================================================
 # wait_for_services — roll every (filtered) service out and gate on readiness.
@@ -283,7 +304,7 @@ wait_for_services() {
 # Actions
 # ===========================================================================
 cmd_apply() {
-  lib_banner "k8s-env apply" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
+  lib_banner "k8s-env apply" "context=${CONTEXT}  env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
   log_info "values   : ${VALUES_FILE#"$LIB_REPO_ROOT"/}"
   log_info "namespace: ${NAMESPACE}"
 
@@ -303,9 +324,7 @@ cmd_apply() {
   # migration), with this deploy's values, in the current context. The manifest is captured first
   # (a pipe into grep -q could die of SIGPIPE under pipefail and skip this); a failed lookup is an
   # error, except "not found".
-  local ctx
-  ctx="$(kubectl config current-context 2>/dev/null || echo "<current-context>")"
-  local -a migrate=("${LIB_DIR}/migrate-to-bootstrap.sh" "${DEPLOY_ENV}" --context "${ctx}" --release "${DEPLOY_RELEASE}" --namespace "${NAMESPACE}")
+  local -a migrate=("${LIB_DIR}/migrate-to-bootstrap.sh" "${DEPLOY_ENV}" --context "${CONTEXT}" --release "${DEPLOY_RELEASE}" --namespace "${NAMESPACE}")
   for vf in "${EXTRA_VALUES[@]}"; do migrate+=(--values "${vf}"); done
   for s in "${SET_ARGS[@]}"; do migrate+=(--set "${s}"); done
   [ "${#migrate[@]}" -gt 9 ] || migrate+=(--env-values-only)
@@ -377,19 +396,19 @@ cmd_apply() {
 }
 
 cmd_wait() {
-  lib_banner "k8s-env wait" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
+  lib_banner "k8s-env wait" "context=${CONTEXT}  env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   wait_for_services "${NAMESPACE}" || die "environment did not become ready"
   log_ok "all targeted services available"
 }
 
 cmd_status() {
-  lib_banner "k8s-env status" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
+  lib_banner "k8s-env status" "context=${CONTEXT}  env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   log_info "namespace: ${NAMESPACE}"
   # Nothing deployed is not a failure; any other error from this check (forbidden, unreachable,
   # no context) is, and shows kubectl's own cause on one line.
   if [ "${DRY_RUN}" != "true" ]; then
     local ns_out
-    if ! ns_out="$(kubectl get namespace "${NAMESPACE}" -o name 2>&1)"; then
+    if ! ns_out="$(kubectl get namespace "${NAMESPACE}" -o name ${KC_LIMIT[@]+"${KC_LIMIT[@]}"} 2>&1)"; then
       if [[ "${ns_out}" == *"Error from server (NotFound)"* ]]; then
         log_warn "namespace ${NAMESPACE} does not exist: nothing is deployed to ${DEPLOY_ENV} (deploy with make k8s-deploy)"
         return 0
@@ -399,13 +418,13 @@ cmd_status() {
   fi
   echo
   log_step "kubectl -n ${NAMESPACE} get deployments"
-  run kubectl -n "${NAMESPACE}" get deployment
+  run kubectl -n "${NAMESPACE}" get deployment ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   log_step "kubectl -n ${NAMESPACE} get pods"
-  run kubectl -n "${NAMESPACE}" get pod
+  run kubectl -n "${NAMESPACE}" get pod ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   log_step "kubectl -n ${NAMESPACE} get services"
-  run kubectl -n "${NAMESPACE}" get service
+  run kubectl -n "${NAMESPACE}" get service ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   local i key wl
   for i in "${!SVC_KEYS[@]}"; do
@@ -417,9 +436,9 @@ cmd_status() {
 }
 
 cmd_delete() {
-  lib_banner "k8s-env delete" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
+  lib_banner "k8s-env delete" "context=${CONTEXT}  env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
   local rc=0
-  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE}?" || rc=$?
+  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE} in context ${CONTEXT}?" || rc=$?
   if [ "${rc}" -eq 2 ]; then
     log_err "no terminal to confirm the delete on: pass --yes (or set LIB_ASSUME_YES=true) to delete unattended"
     exit 2
