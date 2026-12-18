@@ -647,18 +647,25 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [[ "$stderr" != *"$REPO_ROOT"* && "$stderr" != *"$HOME/"* ]]
 }
 
+# need_script — the TTY tests need script(1): skip locally, but fail under CI so they can never be skipped silently.
+need_script() {
+  command -v script >/dev/null && return 0
+  if [ -n "${CI:-}" ]; then echo "script(1) is missing under CI" >&2; return 1; fi
+  skip "script(1) not available"
+}
+
 @test "run_banner is a ::group:: under Actions and a framed box of at most 60 columns on a TTY" {
   export LIB_RUN_ID=rid-1
   GITHUB_ACTIONS=true run --separate-stderr lib 'run_banner W t -- a'
   [[ "$stderr" == "::group::W"$'\n'*$'\n'"::endgroup::" ]]
-  command -v script >/dev/null || skip "script(1) not available"
+  need_script
   unset NO_COLOR
   run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner W t -- a' 2>&1 >/dev/null" /dev/null
   [[ "$output" == *"┏"* && "$output" == *"┃"* && "$output" == *"┗"* ]]
   while IFS= read -r l; do l="${l%$'\r'}"; l="$(printf '%s' "$l" | sed $'s/\033\\[[0-9;]*m//g')"; [ "${#l}" -le 60 ]; done <<<"$output"
   long="$(printf 'z%.0s' $(seq 1 120))"
   run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner W t -- $long' 2>&1 >/dev/null" /dev/null
-  all="$(printf '%s' "$output" | tr -d '\r\n ┃' )"
+  all="$(printf '%s' "$output" | sed $'s/\033\\[[0-9;]*m//g' | tr -d '\r\n ┃')"
   [[ "$all" == *"$long"* ]]
 }
 
@@ -746,4 +753,20 @@ printf "abcdefg and abcde abcde" | redact_stream'
   grep -qF '| a\|b\`c\<d\>e\\f |' "$GITHUB_STEP_SUMMARY"
   run --separate-stderr lib 'GITHUB_STEP_SUMMARY=/nonexistent/dir/x; step_begin a; step_end 0'
   [[ "$stderr" != *"nonexistent"* ]]
+}
+
+@test "a title longer than the box wraps and no line overflows 60 columns" {
+  need_script
+  unset NO_COLOR
+  long="$(printf 'T%.0s' $(seq 1 130))"
+  run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner $long t -- a' 2>&1 >/dev/null" /dev/null
+  while IFS= read -r l; do l="${l%$'\r'}"; l="$(printf '%s' "$l" | sed $'s/\033\\[[0-9;]*m//g')"; [ "${#l}" -le 60 ]; done <<<"$output"
+  all="$(printf '%s' "$output" | sed $'s/\033\\[[0-9;]*m//g' | tr -d '\r\n ┃┏━')"
+  [[ "$all" == *"$long"* ]]
+}
+
+@test "the home directory is replaced before punctuation, quotes and newlines, not before a name character" {
+  run --separate-stderr lib 'HOME=/home/u; ok "/home/u: \"/home/u\" (/home/u) /home/u.bak /home/u2 /home/u-x"$'"'"'\n'"'"'"/home/u"'
+  [[ "$stderr" == *'~: "~" (~) /home/u.bak /home/u2 /home/u-x'* ]]
+  [[ "$stderr" == *$'\n  ~' ]]
 }

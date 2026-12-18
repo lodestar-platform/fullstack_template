@@ -187,9 +187,15 @@ _lib_oneline() {
 _lib_display() {
   local s="$1" tilde='~'
   [[ -z "${LIB_REPO_ROOT:-}" ]] || s="${s//"${LIB_REPO_ROOT}/"/}"
-  if [[ -n "${HOME:-}" && "${HOME}" != "/" ]]; then   # only at a path boundary: /home/u2 stays with HOME=/home/u
-    s="${s//"${HOME}/"/"${tilde}/"}"; s="${s//"${HOME} "/"${tilde} "}"
-    [[ "${s}" != *"${HOME}" ]] || s="${s%"${HOME}"}${tilde}"
+  if [[ -n "${HOME:-}" && "${HOME}" != "/" && "${s}" == *"${HOME}"* ]]; then
+    # only at a boundary: the next character is not [A-Za-z0-9._-] (or the end), so /home/u2 and /home/u.bak stay
+    local rest="${s}" out="" after
+    while [[ "${rest}" == *"${HOME}"* ]]; do
+      out+="${rest%%"${HOME}"*}"; after="${rest#*"${HOME}"}"
+      if [[ -z "${after}" || "${after:0:1}" != [A-Za-z0-9._-] ]]; then out+="${tilde}"; else out+="${HOME}"; fi
+      rest="${after}"
+    done
+    s="${out}${rest}"
   fi
   if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then s="$(printf '%s' "${s}" | redact_stream)"; fi
   REPLY="${s}"
@@ -280,7 +286,12 @@ run_banner() {
   elif [[ -t 2 && "${TERM:-dumb}" != "dumb" ]]; then
     local tl="┏" bl="┗" v="┃" h="━" max=56
     if _lib_ascii; then tl="+"; bl="+"; v="|"; h="-"; fi
-    _lib_oneline "${w}"; printf '%s%s %s%s\n' "${C_MAG}${tl}${h}" "${C_BLD}" "${REPLY//$'\n'/ }" "${C_RST}" >&2
+    _lib_oneline "${w}"; w="${REPLY//$'\n'/ }"   # a long title wraps like the lines (S24)
+    printf '%s%s %s%s\n' "${C_MAG}${tl}${h}" "${C_BLD}" "${w:0:max}" "${C_RST}" >&2
+    while [[ ${#w} -gt ${max} ]]; do
+      w="${w:max}"
+      printf '%s%s%s %s\n' "${C_MAG}" "${v}" "${C_RST}" "${w:0:max}" >&2
+    done
     for l in "${lines[@]}"; do   # a line longer than the box wraps; nothing is cut (S24)
       _lib_oneline "${l}"; l="${REPLY//$'\n'/ }"
       while [[ ${#l} -gt ${max} ]]; do
