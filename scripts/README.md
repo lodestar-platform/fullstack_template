@@ -66,8 +66,11 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   and `assert_non_root` (exit 1) keep working.
 - **Cluster check.** `need_request_limit [--no-text]` sets and checks `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30 when unset;
   a positive whole number with no leading zero; else exit 2, `LIB_EXIT` overrides; `--no-text` keeps the refused text out
-  of the message). `require_kube` runs one `kubectl --request-timeout=Ns get --raw /version`, never retried, and exit 1
-  with a message that leaves out kubectl's own error (it holds the server's address).
+  of the message). `require_kube` runs one `kubectl --request-timeout=Ns get --raw /version`, wants a `gitVersion` in the answer, and
+  exits 1 otherwise with a message that leaves out kubectl's own error and the answer (they hold the server's address).
+  Where `timeout` exists the call ends at the limit plus 5 seconds, even in a kubeconfig sign-in plugin that waits for
+  you; without `timeout` (macOS without coreutils) only the limit holds. The script never repeats the call, but
+  client-go repeats a request that gets a Retry-After. Its input is closed, so a context without credentials fails at once.
 - **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
   `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
   `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`
