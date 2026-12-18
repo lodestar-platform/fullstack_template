@@ -106,18 +106,6 @@ resolve_target() {
   fi
 }
 
-# yq_show_cause FILE YQ-ARGS... — runs yq; its stdout and exit status pass through unchanged. When it fails and FILE
-# exists, its message goes to stderr as one warning line (the cause was discarded before).
-yq_show_cause() {
-  local f="$1" err rc=0 out; shift
-  err="$(mktemp)"
-  out="$(yq "$@" 2>"${err}")" || rc=$?
-  if [ "${rc}" -ne 0 ] && [ -e "${f}" ]; then log_warn "yq failed on ${f}: $(lib_oneline "$(cat "${err}")")"; fi
-  rm -f "${err}"
-  printf '%s' "${out}"
-  return "${rc}"
-}
-
 # ---- Read the chart's values.<env>.yaml Ingress TLS secretName + hosts -------
 read_ingress_tls() {                    # sets SECRET_NAME, CERT_NAME, DNS_NAMES[]
   need_cmd yq

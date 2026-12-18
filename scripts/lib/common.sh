@@ -510,6 +510,18 @@ need_tool() {
   exit 127
 }
 
+# yq_show_cause FILE YQ-ARGS... — runs yq; its stdout and exit status pass through unchanged. When it fails and FILE
+# exists, its message goes to stderr as one warning line (the cause was discarded before).
+yq_show_cause() {
+  local f="$1" err rc=0 out; shift
+  err="$(mktemp)"
+  out="$(yq "$@" 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ] && [ -e "${f}" ]; then log_warn "yq failed on ${f}: $(lib_oneline "$(cat "${err}")")"; fi
+  rm -f "${err}"
+  printf '%s' "${out}"
+  return "${rc}"
+}
+
 # need_env KEY... (S31) — every KEY must be a set, non-empty environment variable. One ✗
 # line names ALL the missing ones (never a value, S40), then exit 2. A KEY that is not a
 # valid variable name is misuse: exit 2 too.
