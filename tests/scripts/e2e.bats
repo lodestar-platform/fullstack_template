@@ -64,7 +64,8 @@ case " $* " in
   *" get deploy "*" -o json"*) [[ -z "${STUB_DEPLOY_FAIL:-}" ]] || { echo "boom: forbidden" >&2; exit 1; }; printf "%s" "$STUB_DEPLOY_JSON" ;;
   *"containerStatuses[0].ready"*) echo "${STUB_READY:-true}" ;;
   *"containerStatuses[0].restartCount"*) echo 0 ;;
-  *"metadata.name"*"succeeded"*) echo "rel-migrate-r1|1||" ;;
+  *"metadata.name"*"succeeded"*) echo "${STUB_MIGRATION_ROW-rel-migrate-r1|1||}" ;;
+  *" logs "*"job-name"*) printf "%s\n" "${STUB_MIGRATION_LOGS-}" ;;
   *"items[0].metadata.name"*) echo postgresql-0 ;;
   *" logs "*) printf "%s\n" "${STUB_BACKEND_LOGS-}" ;;
   *" describe pod "*) printf "%s\n" "${STUB_DESCRIBE-}" ;;
@@ -358,6 +359,37 @@ teardown() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"Back-off restarting failed container"* ]]
   [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"zephyr"* ]]
+}
+
+@test "verify: the database URL line hides every form of password, on both lines that print the URL (SENTINEL)" {
+  local scheme url
+  for scheme in postgresql+asyncpg mysql; do   # a URL that is not postgresql is printed a second time, in the FAIL detail
+    for url in "$scheme://app:aB3/xY9quartz@db/app" "$scheme://app:zephyr@quartz@db/app" "$scheme://:quartz-pass@db/app" "$scheme://app@db:5432/app?password=quartz-pass"; do
+      STUB_DBURL="$url" run --separate-stderr bash "$SCRIPT" verify --env dev
+      [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"quartz"* && "$output$stderr" != *"zephyr"* ]]
+      [[ "$output" == *"database URL="* ]]
+    done
+  done
+}
+
+@test "verify: credentials in a log line are hidden in every form of key and quote (SENTINEL)" {
+  STUB_DBURL='' STUB_BACKEND_LOGS=$'error PGPASSWORD=quartz-one and Password="quartz two" then\nerror password=\'quartz three\' next\nerror {\\"password\\": \\"quartz-four\\", \\"user\\": \\"app\\"}\nerror {"password": "quartz-five", "user": "app"}\nerror {\'passwd\': \'quartz-six\'} password: quartz-seven\nerror pwd=\\"quartz-eight\\" end\nasyncpg error FATAL: password authentication failed for user "app"' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output$stderr" != *quartz* ]]
+  [[ "$output" == *'error PGPASSWORD=*** and Password="***" then'* ]]
+  [[ "$output" == *"error password='***' next"* ]]
+  [[ "$output" == *'"user": "app"}'* ]]
+  [[ "$output" == *'FATAL: password authentication failed for user "app"'* ]]
+}
+
+@test "verify: the migration reports hide the database password, which is read before the first check (SENTINEL)" {
+  STUB_DBURL='postgresql+asyncpg://app:zephyr-quartz-pass@db:5432/app' STUB_MIGRATION_ROW='rel-migrate-r1||1|True' \
+    STUB_MIGRATION_LOGS=$'alembic: connect failed zephyr-quartz-pass\nsqlalchemy.url=postgresql+asyncpg://app:other-pass-word@db password=third-quartz' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"migration job logs"*"alembic: connect failed ***"* ]]
+  [[ "$output" == *"app:***@db password=***"* ]]
+  [[ "$output$stderr" != *zephyr* && "$output$stderr" != *"other-pass-word"* && "$output$stderr" != *"third-quartz"* ]]
 }
 
 @test "verify: a postgres pod that is not ready fails the run with exit 1" {

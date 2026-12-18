@@ -482,9 +482,9 @@ check_migration() {
   case "${rc}" in
     0) record "migration completed" PASS "${msg}" ;;
     1) record "migration completed" FAIL "${msg}"
-       migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" ;;
+       { migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" 2>&1 || true; } | redact_stream | e2e_hide_credentials || true ;;
     *) record "migration completed" FAIL "${msg}"
-       migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" ;;
+       { migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" 2>&1 || true; } | redact_stream | e2e_hide_credentials || true ;;
   esac
 }
 
@@ -523,32 +523,33 @@ check_http_contract() {
 }
 
 # Hides credentials in text, whatever was registered: the user information of scheme://user:VALUE@ becomes
-# scheme://user:***@, and password=VALUE, passwd=VALUE, pwd=VALUE become =*** (up to a blank, closing quote, & or ;).
+# scheme://user:***@, and the value after password, passwd or pwd (also the end of a longer word such as PGPASSWORD, any
+# case) becomes ***: password=x, password="x y", password='x y', password=\"x\", "password": "x", 'password': 'x' and
+# password: x. An unquoted value ends at a blank, quote, & or ;; text after the value stays readable.
 e2e_hide_credentials() {
   sed -E -e 's#([A-Za-z][A-Za-z0-9+.-]*://[^[:space:]:/@]*:)[^[:space:]]*@#\1***@#g' \
-         -e "s#(password|passwd|pwd)=([\"']?)[^[:space:]'\"&;]*#\1=\2***#gI"
+         -e 's#((password|passwd|pwd)(\\")?[[:space:]]*[:=][[:space:]]*\\")([^\\]|\\[^"])*#\1***#gI' \
+         -e 's#((password|passwd|pwd)["'"'"']?[[:space:]]*[:=][[:space:]]*")[^"]*#\1***#gI' \
+         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*')[^']*#\\1***#gI" \
+         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*)[^[:space:]'\"\\\\&;]+#\\1***#gI"
 }
 
-# The other diagnostics of verify (describe pod events, quotas, HPA) hold no Secret value: describe prints env
-# values from a Secret as a reference, not the value, and only the Events section is shown.
+# e2e_read_dburl — prints the backend's database URL (empty when the Pod does not answer). The backend image starts no
+# shell: the settings (SECRETS_DIR files included) build the URL, so read it through them with the image's own Python.
+e2e_read_dburl() {
+  kc exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
+    -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true
+}
+
+# Every backend and migration log line that verify prints goes through redact_stream (the registered passwords) and
+# e2e_hide_credentials. The other diagnostics (describe pod events, quotas, HPA) hold no Secret value: describe prints
+# env values from a Secret as a reference, not the value, and only the Events section is shown.
 check_backend_engine() {
   lib_sep "verify: backend database URL + DB engine"
-  local dburl rest userinfo pw
-  # The backend image starts no shell: the settings (SECRETS_DIR files included) build the URL, so
-  # read it through them with the image's own Python.
-  dburl="$(kc exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
-             -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true)"
-  # Register the password, as written in the URL and URL-decoded, before any log line is printed. One shorter than
-  # the library's minimum is not registered: e2e_hide_credentials still hides it inside a URL.
-  rest="${dburl#*://}"; rest="${rest%%/*}"; userinfo="${rest%@*}"
-  if [[ "${dburl}" == *://*@* && "${userinfo}" == *:* ]]; then
-    pw="${userinfo#*:}"
-    [[ ${#pw} -lt ${LIB_REDACT_MIN_LEN:-4} ]] || redact_add "${pw}"
-    if [[ "${pw}" == *%* ]]; then
-      pw="$(printf '%b' "${pw//%/\\x}")"
-      [[ ${#pw} -lt ${LIB_REDACT_MIN_LEN:-4} ]] || redact_add "${pw}"
-    fi
-  fi
+  local dburl="${E2E_DBURL:-}"
+  # cmd_verify read the URL at the start; when the Pod did not answer then, ask again. Register its password
+  # before any log line is printed.
+  if [[ -z "${dburl}" ]]; then dburl="$(e2e_read_dburl)"; redact_add_url "${dburl}"; fi
   printf 'database URL=%s\n' "$(mask_conn "${dburl}")"
   local logs
   logs="$(kc logs -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" --tail 60 2>&1 || true)"
@@ -613,6 +614,8 @@ check_secrets_present() {
 
 cmd_verify() {
   lib_banner "e2e verify" "env=${DEPLOY_ENV}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
+  # Register the database password first: every report below may print a log line that holds it.
+  E2E_DBURL="$(e2e_read_dburl)"; redact_add_url "${E2E_DBURL}"
   check_postgres
   check_deployments
   check_migration
