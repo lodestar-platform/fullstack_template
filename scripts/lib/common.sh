@@ -761,17 +761,15 @@ env_get() {
 }
 
 # require_env_keys KEY... — every KEY must be a non-empty key of the ENVV array that
-# load_env_file filled. Same report and exit code as need_env (✗ naming ALL the missing
-# keys, never a value, exit 2). It once took its second argument for an array name and
-# never checked that key; every argument is a key now.
+# load_env_file filled; names ALL the missing ones and dies (exit 1, as before: C07; the
+# move to exit 2 is T4b2). It once took its second argument for an array name and never
+# checked that key; every argument is a key now.
 require_env_keys() {
   local key missing=()
   for key in "$@"; do
     [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
-  [[ ${#missing[@]} -eq 0 ]] && return 0
-  fail "env file is missing required key(s): ${missing[*]}; add them to the env file"
-  exit 2
+  [[ ${#missing[@]} -eq 0 ]] || die "env file is missing required key(s): ${missing[*]}"
 }
 
 # ---------------------------------------------------------------------------

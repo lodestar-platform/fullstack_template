@@ -62,7 +62,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **Guards (S30-S33).** `need_tool NAME...` (missing tool: ✗ and `make tools`, exit 127), `need_env KEY...`
   (set and non-empty; one ✗ naming all missing, never a value, exit 2), `need_file PATH...` (exists, regular,
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
-  and `refuse_root` (exit 2). `need_cmd` (exit 1), `require_env_keys` (the `ENVV` keys, same report as `need_env`)
+  and `refuse_root` (exit 2). `need_cmd` (exit 1), `require_env_keys` (the `ENVV` keys; exit 1)
   and `assert_non_root` (exit 1) keep working.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset

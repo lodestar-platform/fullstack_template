@@ -487,13 +487,13 @@ printf "abcdefg and abcde abcde" | redact_stream'
 
 @test "require_env_keys checks its second key too (it took it for the array name and skipped it)" {
   run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
-  [ "$status" -eq 2 ]
-  [ "$output" = "✗ env file is missing required key(s): E Z; add them to the env file" ]
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ env file is missing required key(s): E Z" ]
   run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
   [ "$status" -eq 0 ]
   run lib 'declare -A ENVV=([A]=1); require_env_keys A ENVV'
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"required key(s): ENVV;"* ]]
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ env file is missing required key(s): ENVV" ]
 }
 
 @test "need_tool passes for present tools, and names every missing one with the fix, exit 127" {
@@ -518,10 +518,10 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "✗ need_env: 'a b' is not a variable name" ]
 }
 
-@test "require_env_keys passes a loaded key, and is not an alias of need_env's source (ENVV, not the environment)" {
+@test "require_env_keys reads ENVV, not the environment, and exits 1" {
   FX_A=1 run lib 'declare -A ENVV=(); require_env_keys FX_A'
-  [ "$status" -eq 2 ]
-  [ "$output" = "✗ env file is missing required key(s): FX_A; add them to the env file" ]
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ env file is missing required key(s): FX_A" ]
 }
 
 @test "need_file passes for a readable file, and names each problem path repo-relative, exit 2" {

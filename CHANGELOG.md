@@ -27,7 +27,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
-- **`require_env_keys` in `scripts/lib/common.sh` checks every key it is given.** It took its second argument for an array name and never checked that key, so `require_env_keys A B` passed with `B` missing. It now reports every missing key with `need_env`'s ✗ line and exits 2 (it died with exit 1 and a ❌ line). Nothing in this repository calls it.
+- **`require_env_keys` in `scripts/lib/common.sh` checks every key it is given.** It took its second argument for an array name and never checked that key, so `require_env_keys A B` passed with `B` missing. Its exit code (1) and message are unchanged.
 
 ### Deprecated
 
