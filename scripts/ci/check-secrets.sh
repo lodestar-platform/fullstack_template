@@ -31,9 +31,11 @@
 # variable ($p := ...) used by such a key is judged the same way. A URL is judged under every key: no text between the first colon
 # of its user information and the @, none in a parameter (?name= or ;name=) that names a secret; the
 # user, host, port and database are free. The one exception: in a web URL (http, https, git+http,
-# git+https, or a scheme from an expression) with no password, the user name is a token and is
-# judged like a password. With a password the user name stays free: write
-# `https://x-access-token:{{ token }}@host`, not `https://x-oauth-basic@host`. What to write
+# git+https, or a scheme that may become one, such as `{{ .Values.scheme }}`) with no password (or a
+# blank one), the user name is a token and is judged like a password: an expression, or a
+# REPLACE_WITH_* placeholder as an argument or default, passes. With a password the user name stays
+# free. A literal password such as `https://{{ token }}:x-oauth-basic@host` is refused: write
+# `https://x-access-token:{{ token }}@host`. What to write
 # instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
 # per line.
 #
@@ -43,7 +45,8 @@
 # the list above (`dict "text" $p`, also when a variable holds that dict), a token in the path of a URL
 # under a key that names no secret, or beside an expression in a URL (or a printf format) written in
 # place under a URL or DSN key that does (`SLACK_TOKEN_URL: https://hooks.example/VALUE/{{ .Values.x }}`), `set $conf.auth "password" "VALUE"`,
-# `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
+# `default "user:VALUE"` in front of the @ of another URL under a key that names no secret, a web
+# URL password that is an expression which is always empty (`%s` filled with ""),
 # `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
 # followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
 # nested over 64 levels, a NUL byte) fails the check with its file name; the other files are still read.

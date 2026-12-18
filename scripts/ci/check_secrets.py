@@ -14,7 +14,8 @@ Which files and documents are read is in check-secrets.sh. This file judges the 
     inside an expression is a value unless it stands where it cannot become one (a message, a
     lookup key, a comparison). Anything not known is a value.
   - A URL is judged for every key: no text in the user information after its first colon, none in
-    a query parameter that names a secret.
+    a query parameter that names a secret; in a web URL (http, https, git+http, git+https) with no
+    password, the user name is judged like one.
 
 Exit codes: 0 all clear, 10 a real value was found, 11 a file could not be read (and no real
 value), 12 no file was selected.
@@ -41,8 +42,16 @@ _HEADER = re.compile(r"""^(\s*)((?:-\s+)*)(["']?)(stringData|data)\3\s*:(.*)$"""
 _DASH = re.compile(r"^(\s*)-(\s+)\S")
 _BLOCK_SCALAR = re.compile(r"^[|>][-+0-9]*(\s+#.*)?$")
 _URL = re.compile(r"^(?:jdbc:)?([A-Za-z\x00][A-Za-z0-9+.\x00-]*)://")
-# A web URL may carry a token as its user name; a scheme from an expression counts as one.
-_WEB = re.compile(r"^(?:git\+)?https?$|\x00", re.IGNORECASE)
+_WEBS = ("http", "https", "git+http", "git+https")
+
+
+def is_web(scheme: str) -> bool:
+    """A web scheme: one of _WEBS (any case), or a scheme with an expression whose fixed text
+    before the first one is the start of one of them."""
+    head, mark, _ = scheme.lower().partition(_MARK)
+    return any(w.startswith(head) for w in _WEBS) if mark else head in _WEBS
+
+
 _GO_MYSQL = re.compile(r"^[^:@/\s]*:([^@]*)@(?:tcp|unix)\(")
 # A ; ends a part of a URL only in front of a name=value (SQL Server), not inside a password.
 _AUTH_END = re.compile(r"[/?#]|;(?=[^;=@]*=)")
@@ -288,7 +297,7 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
         c = auth.find(":", 0, at)
         if c >= 0:
             spans.append((off + c + 1, off + at))
-        if _WEB.search(m.group(1)) and (c < 0 or c + 1 == at):
+        if is_web(m.group(1)) and (c < 0 or not auth[c + 1 : at].strip()):
             spans.append((off, off + (at if c < 0 else c)))  # the user name is the token
         elif c < 0 and secret:
             spans.append((off, off + at))
@@ -303,6 +312,15 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
         spans.append((off, off + len(_PATH_END.split(tail, maxsplit=1)[0])))
     spans += _param_spans(tail, off)
     return any(has_text(text[a:b].replace("/", "")) for a, b in spans), spans
+
+
+def web_marks(text: str) -> set[int]:
+    """The numbers of the marks in the authority of a web URL (before the first / ? or #)."""
+    m = _URL.match(text)
+    if m is None or not is_web(m.group(1)):
+        return set()
+    cut = _AUTH_END.search(text, m.end())
+    return set(range(text.count(_MARK, 0, cut.start() if cut else len(text))))
 
 
 def mark_indexes(text: str, spans: list[tuple[int, int]]) -> set[int]:
@@ -370,6 +388,7 @@ class Ctx:
     relaxed: a dict is judged by its keys (the context of include, the field of a variable).
     names: below a dict key outside the judged list, where a string is a name.
     part: in a URL, outside the place of a secret; a string may still hold user:password@host.
+    web: part, in the authority of a web URL; a string may still hold a token@host.
     fields: the fields in use ($auth.apiKey); a dict key of that name is judged.
     verbs: in the format of a printf, its other arguments: a string is judged together with them.
     seen: the variables being followed, each once per way of judging it.
@@ -382,6 +401,7 @@ class Ctx:
     relaxed: bool = False
     names: bool = False
     part: bool = False
+    web: bool = False
     fields: frozenset[str] = frozenset()
     verbs: list[Arg] | None = None
     open: frozenset[int] = frozenset()
@@ -390,9 +410,9 @@ class Ctx:
     def strict(self) -> bool:
         return self.secret and not self.names
 
-    def at(self, *, inside: bool) -> Ctx:
+    def at(self, *, inside: bool, web: bool = False) -> Ctx:
         """The context of an expression in a URL: inside a place of a secret, or elsewhere."""
-        return replace(self, secret=inside, names=False, part=not inside)
+        return replace(self, secret=inside, names=False, part=not inside, web=web and not inside)
 
 
 def _mask_verbs(fmt: str) -> str:
@@ -404,7 +424,7 @@ def _url_marks(text: str, ctx: Ctx) -> tuple[bool, set[int]] | None:
     verbs in a place of a secret. A part of a URL is read as its start and as its parameters."""
     part = ctx.part and not _URL.match(text)
     hit, marks, known = False, set[int](), False
-    for start in ("x://", "x://?") if part else ("",):
+    for start in ("https://" if ctx.web else "x://", "x://?") if part else ("",):
         places = url_places(start + text, secret=ctx.strict, dsn=ctx.dsn)
         if places is not None:
             known = True
@@ -423,7 +443,10 @@ def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
             return True
         return any(_arg_hit(a, ctx) for a in args[1:])
     hit, inside = places
-    return hit or any(_arg_hit(a, ctx.at(inside=k in inside)) for k, a in enumerate(args[1:]))
+    return hit or any(
+        _arg_hit(a, ctx.at(inside=k in inside, web=k in web_marks(masked)))
+        for k, a in enumerate(args[1:])
+    )
 
 
 def _string_hit(text: str, ctx: Ctx) -> bool:
@@ -439,7 +462,10 @@ def _string_hit(text: str, ctx: Ctx) -> bool:
     places = _url_marks(marked, ctx)
     if places is None or places[0]:
         return places is not None
-    return any(body_hit(b, ctx.at(inside=k in places[1])) for k, b in enumerate(bodies))
+    return any(
+        body_hit(b, ctx.at(inside=k in places[1], web=k in web_marks(marked)))
+        for k, b in enumerate(bodies)
+    )
 
 
 def _exempt(name: str, args: list[Arg]) -> tuple[set[int], set[int]]:
@@ -599,7 +625,10 @@ def value_hit(
     if places is None:
         return (secret and has_text(text)) or any(body_hit(b, ctx) for b in bodies)
     inside = mark_indexes(text, places[1])
-    return places[0] or any(body_hit(b, ctx.at(inside=k in inside)) for k, b in enumerate(bodies))
+    return places[0] or any(
+        body_hit(b, ctx.at(inside=k in inside, web=k in web_marks(text)))
+        for k, b in enumerate(bodies)
+    )
 
 
 # --- Keys and maps -----------------------------------------------------------
