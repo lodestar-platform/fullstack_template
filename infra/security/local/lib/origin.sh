@@ -110,7 +110,8 @@ origin::of() {
 # the path (that is where syft puts them) and .artifact.purl for the origin.
 origin::rows() {
   [ "$#" -gt 0 ] || return 0
-  jq -r '
+  local parsed rc=0
+  parsed="$(jq -r '
     (.matches // [])[]
     | (.artifact.purl // "") as $p
     | ([ .artifact.locations[]?.path ] | join(" ")) as $l
@@ -121,12 +122,18 @@ origin::rows() {
     | {UNKNOWN:0,NEGLIGIBLE:1,LOW:2,MEDIUM:3,HIGH:4,CRITICAL:5} as $rk
     | ($rk[$sev] // 0) as $rank
     | "\($p)\t\($l)\t\($rank)\t\($id)\t\($pv)\t\($sev)\t\($fix)"
-  ' "$@" 2>/dev/null | while IFS=$'\t' read -r p l rank id pv sev fix; do
+  ' "$@" 2>/dev/null)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "::error::could not parse Grype JSON (jq exit ${rc}): $*" >&2
+    return "$rc"
+  fi
+  [ -n "$parsed" ] || return 0
+  while IFS=$'\t' read -r p l rank id pv sev fix; do
     # bucket computed on its own line: nesting "$(origin::of …)" inside the
     # printf arg list trips the parser here, so keep it out of the format call.
     bucket="$(origin::of "$p" "$l")"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$bucket" "$rank" "$id" "$pv" "$sev" "$fix"
-  done
+  done <<< "$parsed"
 }
 
 # origin::summary <grype-raw-json...>  ->  "<bucket>=<n>" lines, count-desc.

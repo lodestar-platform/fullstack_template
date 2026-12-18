@@ -190,32 +190,54 @@ rel() { printf '{"name":"%s","updated":"%s"}' "$1" "$2"; }
   [[ "$output" == *"aXb-pr-1: not a preview release, left alone"* ]]
 }
 
-@test "bug: a jq failure on the release list is swallowed: the sweep removes nothing and exits 0 (fixed in T2a4)" {
+@test "a helm list output that is not JSON is an error, and the sweep exits 1" {
   STUB_LIST='not json' OPEN_PRS="" run bash "$SCRIPT" --sweep
-  [ "$status" -eq 0 ]
-  [[ "$output" != *"::error::"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"* ]]
   [ "$(grep -c '^helm uninstall' "$LOG")" -eq 0 ]
 }
 
-@test "bug: a remove that fails aborts the sweep, so the later closed previews stay (fixed in T2a4)" {
-  STUB_LIST="[$(rel svc-pr-1 "$fresh"),$(rel svc-pr-2 "$fresh")]" STUB_UNINSTALL_RC=1 \
+@test "a jq failure on one preview is an ::error:: naming it, the others are still swept, and the run exits 1" {
+  STUB_LIST="[$(rel svc-pr-1 "$fresh"),{\"name\":\"svc-pr-2\",\"updated\":{}},$(rel svc-pr-3 "$fresh")]" \
     OPEN_PRS="" run bash "$SCRIPT" --sweep
   [ "$status" -eq 1 ]
-  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 1 ]
+  [[ "$output" == *"::error::"*"svc-pr-2"* ]]
   grep -q '^helm uninstall svc-pr-1 ' "$LOG"
+  grep -q '^helm uninstall svc-pr-3 ' "$LOG"
   run grep -q 'svc-pr-2' "$LOG"
   [ "$status" -ne 0 ]
 }
 
-@test "bug: a date without -d (non-GNU) aborts the sweep under set -e, with no message (fixed in T2a4)" {
+@test "a remove that fails does not abort the sweep: the later closed previews are removed, and the run exits 1" {
+  STUB_LIST="[$(rel svc-pr-1 "$fresh"),$(rel svc-pr-2 "$fresh")]" STUB_UNINSTALL_RC=1 \
+    OPEN_PRS="" run bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 2 ]
+  grep -q '^helm uninstall svc-pr-2 ' "$LOG"
+  [[ "$output" == *"::error::"*"svc-pr-1"* ]]
+  run grep -q '^kubectl' "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a date without -d (non-GNU) falls back to the BSD form" {
   REAL_DATE="$(command -v date)"
   export REAL_DATE
   # shellcheck disable=SC2016 # the stub body is expanded by the stub
-  printf '%s\n' '#!/usr/bin/env bash' 'for a in "$@"; do [[ "$a" != -d ]] || exit 1; done' 'exec "$REAL_DATE" "$@"' > "$B/date"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'echo "date $*" >> "$LOG"' \
+    'for a in "$@"; do [[ "$a" != -d ]] || exit 1; done' \
+    'for a in "$@"; do [[ "$a" != -j ]] || { echo $(( $("$REAL_DATE" -u +%s) - 43200 )); exit 0; }; done' \
+    'exec "$REAL_DATE" "$@"' > "$B/date"
   chmod +x "$B/date"
   STUB_LIST="[$(rel svc-pr-1 "$fresh")]" OPEN_PRS="1" run bash "$SCRIPT" --sweep
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"svc-pr-1: kept (pull request 1 is open, last deployed 0 days ago)"* ]]
+  grep -q '^date -u -j -f %Y-%m-%dT%H:%M:%S%z .*+0000 +%s$' "$LOG"
+}
+
+@test "a date that cannot be read is an ::error:: naming the preview, the sweep goes on, and the run exits 1" {
+  STUB_LIST="[$(rel svc-pr-1 "garbage"),$(rel svc-pr-2 "$fresh")]" OPEN_PRS="" run bash "$SCRIPT" --sweep
   [ "$status" -eq 1 ]
-  [[ "$output" != *"::error::"* ]]
-  [[ "$output" != *"svc-pr-1:"* ]]
-  [ "$(grep -c '^helm uninstall' "$LOG")" -eq 0 ]
+  [[ "$output" == *"::error::"*"svc-pr-1"* ]]
+  grep -q '^helm uninstall svc-pr-2 ' "$LOG"
 }
