@@ -10,8 +10,10 @@
 #   - Dry-run-aware command runners (run / run_sh)
 #   - A *safe* .env parser (no `source` — arbitrary code is never executed)
 #   - Secret masking, interactive confirmation, pre-flight command/cluster checks
-#   - A cleanup registry (exit_hook_add), redaction (redact_add / redact_stream /
-#     run_redacted); contracts in the comment above each
+#   - A cleanup registry (exit_hook_add; a script using it sets no EXIT/INT/TERM/HUP
+#     trap itself), redaction (redact_add / redact_stream / run_redacted), an ERR
+#     reporter that names the caller's line and the wrapper's argv; UTC line stamps
+#     (HH:MM:SSZ); contracts in the comment above each
 #   - confirm: 0 yes, 1 declined, 2 no terminal and no yes; answers from /dev/tty
 #   - Namespace discovery from a built Kustomize overlay
 #
@@ -65,7 +67,7 @@ lib_clock() { date +%H:%M:%S; }
 
 _lib_ts() {
   [[ "${LIB_TS}" == "0" ]] && return 0
-  printf '%s%s%s ' "${C_DIM}" "$(lib_clock)" "${C_RST}"
+  printf '%s%s%s ' "${C_DIM}" "$(date -u +%H:%M:%SZ)" "${C_RST}"
 }
 
 # ---------------------------------------------------------------------------
@@ -81,9 +83,29 @@ log_err()   { printf '%s%s❌ %s%s\n' "$(_lib_ts)" "${C_RED}" "$*" "${C_RST}" >&
 
 die() { log_err "$*"; exit "${LIB_EXIT:-1}"; }
 
-# ERR-trap reporter: names the script, line, and failing command.
+# ERR-trap reporter (S50): names the script, the line and the failing command.
+# The line is the first frame outside scripts/lib/*.sh (BASH_SOURCE/BASH_LINENO), so a
+# failure inside a wrapper (run) names the caller's line, and the wrapper's argv is
+# printed expanded and quoted, never its source text "$@". The command goes through
+# redact_stream. Call it as: trap 'lib_err_trap "name" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 lib_err_trap() {
-  local script="${1:-<script>}" line="${2:-?}" cmd="${3:-<unknown>}" rc="${4:-$?}"
+  local rc_now=$?
+  local script="${1:-<script>}" line="${2:-?}" cmd="${3:-<unknown>}" rc="${4:-${rc_now}}"
+  local i lib_dir="${LIB_DIR:-}/lib/"
+  if [[ "${BASH_SOURCE[1]:-}" == "${lib_dir}"* ]]; then
+    for ((i = 2; i < ${#BASH_SOURCE[@]}; i++)); do
+      [[ "${BASH_SOURCE[i]}" == "${lib_dir}"* ]] && continue
+      line="${BASH_LINENO[i-1]}"
+      break
+    done
+  fi
+  if [[ "${cmd}" == '"$@"' && ${#_LIB_WRAP_ARGV[@]} -gt 0 ]]; then
+    printf -v cmd '%q ' "${_LIB_WRAP_ARGV[@]}"
+    cmd="${cmd% }"
+  fi
+  if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then
+    cmd="$(printf '%s' "${cmd}" | redact_stream)"
+  fi
   log_err "failed at ${script}:${line} (exit ${rc}): ${cmd}"
 }
 
@@ -142,11 +164,13 @@ assert_non_root() {
 # Dry-run-aware command runners. Every mutating command is wrapped so
 # `--dry-run` prints the exact argv/snippet and executes nothing.
 # ---------------------------------------------------------------------------
+_LIB_WRAP_ARGV=()
 run() {
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
     printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
     return 0
   fi
+  _LIB_WRAP_ARGV=("$@")  # for lib_err_trap: the argv, not the source text "$@"
   "$@"
 }
 
@@ -165,7 +189,7 @@ run_sh() {
 # the script cannot answer it. Returns 0 yes, 1 declined, 2 no terminal and no
 # yes (unattended: it never hangs). A caller that tests only success is unchanged.
 # LIB_TEST_ONLY_TTY_DEVICE replaces /dev/tty; tests/scripts/lib.bats sets it and
-# nothing else should.
+# nothing else should. The prompt goes to the same device the answer comes from.
 # ---------------------------------------------------------------------------
 LIB_ASSUME_YES="${LIB_ASSUME_YES:-false}"
 confirm() {
@@ -182,7 +206,7 @@ confirm() {
     log_warn "no terminal to confirm on: pass --yes to proceed unattended"
     return 2
   fi
-  printf '%s⚠  %s [y/N]%s ' "${C_YEL}" "${prompt}" "${C_RST}" >&2
+  printf '%s⚠  %s [y/N]%s ' "${C_YEL}" "${prompt}" "${C_RST}" >>"${tty}"
   read -r -e answer <"${tty}" || answer="n"
   case "${answer,,}" in
     y|yes) return 0 ;;
@@ -191,36 +215,50 @@ confirm() {
 }
 
 # ---------------------------------------------------------------------------
-# Cleanup registry. exit_hook_add CMD registers a command string or function
-# name. Hooks run once, last registered first, on EXIT and on INT/TERM/HUP; for a
-# signal the script then exits 130/143/129, on EXIT it keeps its own status. A
-# failing hook does not stop the later ones; they run with `set +e`.
-# The traps are installed by the FIRST exit_hook_add, so a script that uses it
-# must not set its own `trap ... EXIT` (it would replace this one, or be
-# replaced by it): put that work in a hook instead.
+# Cleanup registry (S51). exit_hook_add CMD registers a command string or a
+# function name; exit_hook_add CMD ARG... (two or more words) is stored as a
+# quoted argv, so a path with a space survives. Hooks run once, last registered
+# first, on EXIT and on INT/TERM/HUP; for a signal the script then exits
+# 130/143/129, on EXIT it keeps its own status. Each hook runs in its own subshell
+# with `set +eu`, so a failing hook, `exit`, `die` or an unset variable in one
+# cannot skip the later ones (a hook cannot change the script's variables). INT,
+# TERM and HUP are ignored while the hooks run.
+# The traps are installed by the FIRST exit_hook_add. A script that uses it must
+# not set its own EXIT, INT, TERM or HUP trap (S51): if one of the four already
+# holds a trap, exit_hook_add refuses with exit 2. Put that work in a hook.
 # ---------------------------------------------------------------------------
 _LIB_EXIT_HOOKS=()
 _LIB_EXIT_HOOKS_RAN=0
 
 exit_hook_add() {
-  [[ $# -eq 1 && -n "$1" ]] || die "exit_hook_add: one non-empty command or function name required"
+  [[ $# -ge 1 && -n "$1" ]] || die "exit_hook_add: a command or function name is required"
+  local sig existing hook
   if [[ ${#_LIB_EXIT_HOOKS[@]} -eq 0 ]]; then
+    for sig in EXIT INT TERM HUP; do
+      existing="$(trap -p "${sig}")"
+      if [[ -n "${existing}" ]]; then
+        log_err "exit_hook_add: ${sig} already has a trap; register cleanup with exit_hook_add instead (S51)"
+        exit 2
+      fi
+    done
     trap '_lib_exit_hooks_run' EXIT
     trap '_lib_exit_hooks_signal 130' INT
     trap '_lib_exit_hooks_signal 143' TERM
     trap '_lib_exit_hooks_signal 129' HUP
   fi
-  _LIB_EXIT_HOOKS+=("$1")
+  if [[ $# -eq 1 ]]; then hook="$1"; else printf -v hook '%q ' "$@"; fi
+  _LIB_EXIT_HOOKS+=("${hook}")
 }
 
 _lib_exit_hooks_run() {
   local rc=$? i
   [[ "${_LIB_EXIT_HOOKS_RAN}" -eq 0 ]] || return "${rc}"
   _LIB_EXIT_HOOKS_RAN=1
+  trap '' INT TERM HUP
   set +e
   trap - ERR
   for ((i = ${#_LIB_EXIT_HOOKS[@]} - 1; i >= 0; i--)); do
-    eval "${_LIB_EXIT_HOOKS[i]}" || true
+    ( set +eu; trap - ERR; eval "${_LIB_EXIT_HOOKS[i]}" ) || true
   done
   return "${rc}"
 }
@@ -231,56 +269,107 @@ _lib_exit_hooks_signal() {
 }
 
 # ---------------------------------------------------------------------------
-# Redaction. redact_add VALUE registers a secret (values shorter than
-# ${LIB_REDACT_MIN_LEN:-4} characters, empty ones, and ones holding a newline are
-# ignored: a short value would blank out ordinary text). redact_stream is a
-# filter, stdin to stdout, replacing every registered value with ***. The match
-# is literal, and overlapping or touching matches collapse into one ***.
+# Redaction (S71). redact_add VALUE registers a secret. An empty value is nothing
+# to hide: silent success. A multi-line value registers each line of at least
+# ${LIB_REDACT_MIN_LEN:-4} characters (shorter lines are skipped). A single-line
+# value shorter than that is NOT registered: a warning names the minimum, never
+# the value, and it returns 1 (fail closed; a short value would blank out
+# ordinary text).
+# redact_stream is a filter, stdin to stdout, replacing every registered value
+# with ***: a literal match (no regex), longest first, with digit boundaries (a
+# value that starts or ends with a digit does not match beside another digit, so
+# 10.0.0.1 leaves 10.0.0.11 alone). Overlapping or touching matches collapse into
+# one ***. Output is byte-exact otherwise, including a missing final newline;
+# NUL bytes are dropped (bash cannot hold them).
 # run_redacted CMD... runs CMD with stdout and stderr both filtered (stderr stays
-# on stderr) and returns CMD's status.
+# on stderr) and returns CMD's status. It is for the diagnostic output of
+# external commands, never for data output (S71: data channels are never
+# filtered). CMD runs in a pipeline, so a shell function's errexit does not apply
+# inside it and its variable changes are lost.
 # S40: values live only in a bash array and are matched with bash string
 # operations inside the shell; no helper process (sed, awk) ever sees one in argv.
 # ---------------------------------------------------------------------------
-_LIB_REDACT_VALUES=()
+_LIB_REDACT_VALUES=()   # kept sorted longest first
 
 redact_add() {
-  local v="${1:-}"
-  [[ ${#v} -ge ${LIB_REDACT_MIN_LEN:-4} && "${v}" != *$'\n'* ]] || return 0
-  _LIB_REDACT_VALUES+=("${v}")
+  local v="${1:-}" min="${LIB_REDACT_MIN_LEN:-4}" part
+  [[ -n "${v}" ]] || return 0
+  if [[ "${v}" != *$'\n'* ]]; then
+    if [[ ${#v} -lt ${min} ]]; then
+      log_warn "redact_add: value shorter than ${min} characters not registered; it cannot be masked safely"
+      return 1
+    fi
+    _lib_redact_insert "${v}"
+    return 0
+  fi
+  while IFS= read -r part || [[ -n "${part}" ]]; do
+    [[ ${#part} -ge ${min} ]] && _lib_redact_insert "${part}"
+  done <<<"${v}"
+  return 0
+}
+
+_lib_redact_insert() {
+  local v="$1" i
+  for ((i = 0; i < ${#_LIB_REDACT_VALUES[@]}; i++)); do
+    [[ "${_LIB_REDACT_VALUES[i]}" == "${v}" ]] && return 0
+    [[ ${#_LIB_REDACT_VALUES[i]} -lt ${#v} ]] && break
+  done
+  _LIB_REDACT_VALUES=("${_LIB_REDACT_VALUES[@]:0:i}" "${v}" "${_LIB_REDACT_VALUES[@]:i}")
 }
 
 # _lib_redact_line LINE — sets REPLY to LINE with every registered value replaced.
+# Finds each value's valid occurrences as (start,end) pairs, merges the pairs that
+# overlap or touch, and builds the output from slices (no per-character work).
 _lib_redact_line() {
-  local line="$1" v rest pre start i out="" inrun=0 hit=0
-  local -a cov=()
+  local line="$1" v rest base pre s e first last n i j ts te
+  local -a st=() en=()
   for v in "${_LIB_REDACT_VALUES[@]}"; do
-    rest="${line}"
+    [[ "${line}" == *"${v}"* ]] || continue
+    first="${v:0:1}"; last="${v: -1}"
+    base=0; rest="${line}"
     while [[ "${rest}" == *"${v}"* ]]; do
-      hit=1
       pre="${rest%%"${v}"*}"
-      start=$(( ${#line} - ${#rest} + ${#pre} ))
-      for ((i = start; i < start + ${#v}; i++)); do cov[i]=1; done
-      rest="${line:start+1}"
+      s=$((base + ${#pre})); e=$((s + ${#v}))
+      if ! { [[ "${first}" == [0-9] && ${s} -gt 0 && "${line:s-1:1}" == [0-9] ]] \
+          || [[ "${last}" == [0-9] && "${line:e:1}" == [0-9] ]]; }; then
+        st+=("${s}"); en+=("${e}")
+      fi
+      base=$((s + 1)); rest="${line:base}"
     done
   done
-  if [[ "${hit}" -eq 0 ]]; then REPLY="${line}"; return 0; fi
-  for ((i = 0; i < ${#line}; i++)); do
-    if [[ -n "${cov[i]:-}" ]]; then
-      [[ "${inrun}" -eq 1 ]] || out+="***"
-      inrun=1
-    else
-      out+="${line:i:1}"; inrun=0
-    fi
+  n=${#st[@]}
+  if [[ ${n} -eq 0 ]]; then REPLY="${line}"; return 0; fi
+  for ((i = 1; i < n; i++)); do   # insertion sort by start
+    ts="${st[i]}"; te="${en[i]}"; j=$((i - 1))
+    while [[ ${j} -ge 0 && ${st[j]} -gt ${ts} ]]; do
+      st[j+1]="${st[j]}"; en[j+1]="${en[j]}"; j=$((j - 1))
+    done
+    st[j+1]="${ts}"; en[j+1]="${te}"
   done
-  REPLY="${out}"
+  local out="" pos=0 cs ce
+  cs="${st[0]}"; ce="${en[0]}"
+  for ((i = 1; i <= n; i++)); do
+    if [[ ${i} -lt ${n} && ${st[i]} -le ${ce} ]]; then
+      [[ ${en[i]} -le ${ce} ]] || ce="${en[i]}"
+      continue
+    fi
+    out+="${line:pos:cs-pos}***"
+    pos="${ce}"
+    if [[ ${i} -lt ${n} ]]; then cs="${st[i]}"; ce="${en[i]}"; fi
+  done
+  REPLY="${out}${line:pos}"
 }
 
 redact_stream() {
   local line
-  while IFS= read -r line || [[ -n "${line}" ]]; do
+  while IFS= read -r line; do
     _lib_redact_line "${line}"
     printf '%s\n' "${REPLY}"
   done
+  if [[ -n "${line}" ]]; then
+    _lib_redact_line "${line}"
+    printf '%s' "${REPLY}"
+  fi
 }
 
 run_redacted() {

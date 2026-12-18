@@ -20,6 +20,9 @@ setup() {
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
+# libs CODE... — as lib, under the strict mode scripts use: set -Eeuo pipefail and a trap on ERR.
+libs() { bash -c 'set -Eeuo pipefail; lib=$1; code=$2; shift 2; source "$lib"; trap "echo ERR-TRAP >&2" ERR; eval "$code"' _ "$LIB" "$@"; }
+
 # lib CODE... — run bash code with the library sourced.
 lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB" "$@"; }
 
@@ -56,9 +59,9 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [[ "$output" != *$'\033'* ]]
 }
 
-@test "LIB_TS=1 puts HH:MM:SS before the glyph and LIB_TS=0 does not" {
+@test "LIB_TS=1 puts HH:MM:SSZ before the glyph and LIB_TS=0 does not" {
   LIB_TS=1 run lib 'log_info x'
-  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}\ ℹ\ \ x$ ]]
+  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ\ \ x$ ]]
   LIB_TS=0 run lib 'log_info x'
   [ "$output" = "ℹ  x" ]
 }
@@ -76,6 +79,30 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ "$output" = "❌ failed at s:12 (exit 3): false x" ]
   run lib 'lib_err_trap'
   [ "$output" = "❌ failed at <script>:? (exit 0): <unknown>" ]
+}
+
+@test "lib_err_trap names the first frame outside the library and the wrapper's expanded, quoted, redacted argv" {
+  cat > "$BATS_TEST_TMPDIR/scr.sh" <<'EOS'
+set -Eeuo pipefail
+source "$LIB"
+trap 'lib_err_trap "scr" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+redact_add hunter22
+set +e
+run false "a b" hunter22
+run false
+false
+EOS
+  run --separate-stderr bash "$BATS_TEST_TMPDIR/scr.sh"
+  [[ "$stderr" == *"failed at scr:6 (exit 1): false a\\ b ***"* ]]
+  [[ "$stderr" == *"failed at scr:7 (exit 1): false"* ]]
+  [[ "$stderr" == *"failed at scr:8 (exit 1): false"* ]]
+  [[ "$stderr" != *'"$@"'* ]]
+  [[ "$stderr" != *hunter22* ]]
+}
+
+@test "line stamps are UTC HH:MM:SSZ" {
+  LIB_TS=1 run lib 'log_info hi'
+  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ ]]
 }
 
 @test "lib_now is a UTC ISO-8601 stamp and lib_clock is HH:MM:SS" {
@@ -177,6 +204,13 @@ answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TT
   [ "$status" -eq 1 ]
 }
 
+@test "confirm writes its prompt to the terminal device, so 2>/dev/null still shows it" {
+  answer n
+  run lib 'confirm "really go?" 2>/dev/null'
+  [ "$status" -eq 1 ]
+  grep -q "really go? \[y/N\]" "$LIB_TEST_ONLY_TTY_DEVICE"
+}
+
 @test "confirm ignores stdin and stderr: piping y does not answer it" {
   answer n
   run bash -c 'exec 2< <(echo y); echo y | { source "$1"; confirm "go?"; }' _ "$LIB"
@@ -184,6 +218,7 @@ answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TT
 }
 
 @test "confirm returns 2 when there is no terminal and no yes, and says so" {
+  command -v setsid >/dev/null || skip "setsid is missing"
   unset LIB_TEST_ONLY_TTY_DEVICE
   run setsid -w bash -c 'echo y | { source "$1"; confirm "go?"; }' _ "$LIB"
   [ "$status" -eq 2 ]
@@ -193,6 +228,7 @@ answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TT
 }
 
 @test "confirm with a yes needs no terminal" {
+  command -v setsid >/dev/null || skip "setsid is missing"
   LIB_ASSUME_YES=true run setsid -w bash -c 'source "$1"; confirm "go?"' _ "$LIB"
   [ "$status" -eq 0 ]
 }
@@ -215,6 +251,40 @@ answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TT
   [ "$output" = $'first\nlast' ]
 }
 
+@test "exit_hook_add: under set -Eeuo pipefail, a hook that exits, dies or reads an unbound variable does not skip the later ones" {
+  run libs 'exit_hook_add "echo c"; exit_hook_add "echo \$nope"; exit_hook_add "exit 9"; exit_hook_add "die boom"; exit_hook_add "echo a"; exit 5'
+  [ "$status" -eq 5 ]
+  [[ "$output" == *a* && "$output" == *c* ]]
+}
+
+@test "exit_hook_add: a function-local registered as a string is expanded at exit, not at registration (no abort under set -u)" {
+  run libs 'f() { local d=/nonexistent; exit_hook_add "echo \"gone:\$d\""; }; exit_hook_add "echo later"; f; exit 0'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *later* ]]
+}
+
+@test "exit_hook_add: more than one argument is stored as an argv, so a path with a space survives" {
+  mkdir "$BATS_TEST_TMPDIR/a b"
+  run libs 'exit_hook_add rmdir "$1"; exit 0' "$BATS_TEST_TMPDIR/a b"
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/a b" ]
+}
+
+@test "exit_hook_add refuses when EXIT, INT, TERM or HUP already holds a trap, and names it" {
+  for sig in EXIT INT TERM HUP; do
+    run --separate-stderr lib "trap 'echo mine' $sig; exit_hook_add true; echo not-reached"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"exit_hook_add: $sig already has a trap; register cleanup with exit_hook_add instead (S51)"* ]]
+    [[ "$output" != *not-reached* ]]
+  done
+}
+
+@test "exit_hook_add: a second signal during the hooks neither skips a hook nor changes the status" {
+  run lib 'exit_hook_add "echo second"; exit_hook_add "kill -INT \$\$; kill -TERM \$\$; echo first"; exit 4'
+  [ "$status" -eq 4 ]
+  [ "$output" = $'first\nsecond' ]
+}
+
 @test "exit_hook_add: no trap is installed before the first hook" {
   run lib 'trap -p EXIT'
   [ -z "$output" ]
@@ -232,11 +302,6 @@ answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TT
   [ "$output" = "bye" ]
 }
 
-@test "redact_add ignores empty, short and multi-line values" {
-  run lib 'redact_add ""; redact_add abc; redact_add $'"'"'abcd\nefgh'"'"'; echo "abc abcd" | redact_stream'
-  [ "$output" = "abc abcd" ]
-}
-
 @test "redact_stream replaces literally: regex metacharacters, slash, ampersand, line start and end" {
   run lib 'redact_add "a.b*c[d]"; redact_add "x/y&z\\1"; redact_add "^\$end"
 printf "%s\n" "a.b*c[d] mid" "tail x/y&z\\1" "axbbc[d] ^\$end" | redact_stream'
@@ -244,6 +309,41 @@ printf "%s\n" "a.b*c[d] mid" "tail x/y&z\\1" "axbbc[d] ^\$end" | redact_stream'
   [ "${lines[0]}" = "*** mid" ]
   [ "${lines[1]}" = "tail ***" ]
   [ "${lines[2]}" = "axbbc[d] ***" ]
+}
+
+@test "redact_add: empty is silent success; a short single-line value warns with the minimum, never the value, and returns 1" {
+  run --separate-stderr lib 'redact_add ""'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  run --separate-stderr lib 'redact_add "xq7"'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"4"* ]]
+  [[ "$stderr" != *xq7* ]]
+  [ -z "$output" ]
+}
+
+@test "redact_add: a multi-line value registers each long-enough line and skips the short ones" {
+  run lib 'redact_add $'"'"'longline1
+ab
+longline2'"'"'; echo "ab longline1 longline2" | redact_stream'
+  [ "$status" -eq 0 ]
+  [ "$output" = "ab *** ***" ]
+}
+
+@test "redact_stream: a digit-edged value does not match inside a longer number (10.0.0.1 leaves 10.0.0.11)" {
+  run lib 'redact_add 10.0.0.1; printf "%s\n" "ip 10.0.0.1 and 10.0.0.11 and x10.0.0.1y 110.0.0.1" | redact_stream'
+  [ "$output" = "ip *** and 10.0.0.11 and x***y 110.0.0.1" ]
+}
+
+@test "redact_stream: the longest value wins, and a missing final newline stays missing" {
+  run lib 'redact_add secret; redact_add secretlonger; printf "a secretlonger b\nsecret" | redact_stream | od -An -c | tr -d " \n"'
+  [ "$output" = 'a***b\n***' ]
+}
+
+@test "redact_stream: a 200 KB single line finishes in reasonable time and is masked" {
+  run timeout 30 bash -c 'source "$1"; redact_add needle42; l="$(head -c 100000 /dev/zero | tr "\0" a)needle42$(head -c 100000 /dev/zero | tr "\0" b)needle42"; printf "%s\n" "$l" | redact_stream | { read -r r; echo "${#r}"; case "$r" in *needle*) echo LEAK;; esac; }' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = "200006" ]
 }
 
 @test "redact_stream handles overlapping values and repeats, and a last line without newline" {
