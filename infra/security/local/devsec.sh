@@ -562,15 +562,18 @@ SBOM_UTILITY_BIN="${SBOM_UTILITY_BIN:-sbom-utility}"
 
 # Config-file paths the scanners read. GRYPE_CONFIG is repo-relative (present);
 # GRANT_CONFIG is resolved once, the way CI uses it: an explicit GRANT_CONFIG env
-# value wins, else config.yaml license.policy_file (yq's null and "" mean unset; a
-# relative path is repo-root relative), else infra/security/grant.yaml when present,
+# value wins (a relative one stays relative to the current directory), else
+# config.yaml license.policy_file (yq's null and "" mean unset; a relative path is
+# repo-root relative), else infra/security/grant.yaml when present,
 # else empty (the license step then lists with -L and warns). A policy that was set
 # but is not a file is an error in _license_args (exit 2), never a silent -L.
 CONFIG_FILE="${CONFIG_FILE:-$_DEVSEC_CONFIG}"
 GRYPE_CONFIG="${GRYPE_CONFIG:-$_DEVSEC_REPO_ROOT/infra/security/grype.yaml}"
-GRANT_CONFIG="${GRANT_CONFIG:-$(cfg '.license.policy_file')}"
-[[ "$GRANT_CONFIG" == null ]] && GRANT_CONFIG=""
-[[ -n "$GRANT_CONFIG" && "$GRANT_CONFIG" != /* ]] && GRANT_CONFIG="$_DEVSEC_REPO_ROOT/$GRANT_CONFIG"
+if [[ -z "${GRANT_CONFIG:-}" ]]; then
+  GRANT_CONFIG="$(cfg '.license.policy_file')"
+  [[ "$GRANT_CONFIG" == null ]] && GRANT_CONFIG=""
+  [[ -n "$GRANT_CONFIG" && "$GRANT_CONFIG" != /* ]] && GRANT_CONFIG="$_DEVSEC_REPO_ROOT/$GRANT_CONFIG"
+fi
 if [[ -z "$GRANT_CONFIG" && -f "$_DEVSEC_REPO_ROOT/infra/security/grant.yaml" ]]; then
   GRANT_CONFIG="$_DEVSEC_REPO_ROOT/infra/security/grant.yaml"
 fi

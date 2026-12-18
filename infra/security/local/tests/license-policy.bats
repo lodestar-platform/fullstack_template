@@ -67,3 +67,60 @@ STUB
   [ "$status" -eq 0 ]
   grep -q -- "-c $BATS_TEST_TMPDIR/mine.yaml" "$ARGS_LOG"
 }
+
+@test "license.policy_file: empty string is unset" {
+  : > "$R/infra/security/grant.yaml"
+  printf 'license:\n  policy_file: ""\n' > "$CONFIG_FILE"
+  run --separate-stderr bash "$SCRIPT" license
+  [ "$status" -eq 0 ]
+  grep -q -- "-c $R/infra/security/grant.yaml" "$ARGS_LOG"
+}
+
+@test "a relative configured path that exists resolves against the repo root" {
+  : > "$R/rel.yaml"
+  printf 'license:\n  policy_file: rel.yaml\n' > "$CONFIG_FILE"
+  run --separate-stderr bash "$SCRIPT" license
+  [ "$status" -eq 0 ]
+  grep -q -- "-c $R/rel.yaml" "$ARGS_LOG"
+}
+
+@test "a relative GRANT_CONFIG from the environment resolves against the current directory" {
+  mkdir -p "$BATS_TEST_TMPDIR/sub"
+  : > "$BATS_TEST_TMPDIR/sub/rel.yaml"
+  cd "$BATS_TEST_TMPDIR/sub"
+  GRANT_CONFIG=rel.yaml run --separate-stderr bash "$SCRIPT" license
+  [ "$status" -eq 0 ]
+  grep -q -- "-c rel.yaml" "$ARGS_LOG"
+}
+
+# The chain route: scan.env must exist, so `all` does not build images.
+_chain_stubs() {
+  mkdir -p "$SEC_OUTPUT_DIR"
+  printf 'IMAGE_TAG=t\n' > "$SEC_OUTPUT_DIR/scan.env"
+  local n
+  for n in SBOM_GEN_SH VULN_SCAN_SH VEX_GEN_SH CI_HARDEN_SH OSV_SCAN_SH MALWARE_HEURISTIC_SH \
+           IAC_SCAN_SH KUBESCAPE_SCAN_SH DAST_SCAN_SH; do
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s" >> "$RUN_LOG"\n' "$n" > "$BATS_TEST_TMPDIR/bin/$n"
+    chmod +x "$BATS_TEST_TMPDIR/bin/$n"
+    export "$n=$BATS_TEST_TMPDIR/bin/$n"
+  done
+  export RUN_LOG="$BATS_TEST_TMPDIR/run.log"
+  : > "$RUN_LOG"
+}
+
+@test "all: a missing configured policy exits 2 before any step runs" {
+  _chain_stubs
+  printf 'license:\n  policy_file: nope.yaml\n' > "$CONFIG_FILE"
+  run --separate-stderr bash "$SCRIPT" all
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"license policy not found: $R/nope.yaml"* ]]
+  [ ! -s "$RUN_LOG" ]
+  [ ! -e "$ARGS_LOG" ]
+}
+
+@test "all: with a repo grant.yaml the chain passes -c to scan-licenses" {
+  _chain_stubs
+  : > "$R/infra/security/grant.yaml"
+  run --separate-stderr bash "$SCRIPT" all
+  grep -q -- "-c $R/infra/security/grant.yaml" "$ARGS_LOG"
+}
