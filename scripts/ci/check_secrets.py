@@ -40,7 +40,9 @@ _KIND_OTHER_EXPR = re.compile(r"""["']?kind["']?\s*:\s*\{\{""")
 _HEADER = re.compile(r"""^(\s*)((?:-\s+)*)(["']?)(stringData|data)\3\s*:(.*)$""")
 _DASH = re.compile(r"^(\s*)-(\s+)\S")
 _BLOCK_SCALAR = re.compile(r"^[|>][-+0-9]*(\s+#.*)?$")
-_URL = re.compile(r"^(?:jdbc:)?[A-Za-z\x00][A-Za-z0-9+.\x00-]*://")
+_URL = re.compile(r"^(?:jdbc:)?([A-Za-z\x00][A-Za-z0-9+.\x00-]*)://")
+# A web URL may carry a token as its user name; a scheme from an expression counts as one.
+_WEB = re.compile(r"^(?:git\+)?https?$|\x00", re.IGNORECASE)
 _GO_MYSQL = re.compile(r"^[^:@/\s]*:([^@]*)@(?:tcp|unix)\(")
 # A ; ends a part of a URL only in front of a name=value (SQL Server), not inside a password.
 _AUTH_END = re.compile(r"[/?#]|;(?=[^;=@]*=)")
@@ -266,11 +268,11 @@ def _param_spans(tail: str, base: int) -> list[tuple[int, int]]:
 def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[int, int]]] | None:
     """For a URL (expressions masked), or None: whether it holds a value, and the spans where an
     expression is a value too (the password, a secret query parameter). A hit is: text in the
-    password, in a query parameter that names a secret; under a key that names a secret also text in
-    user information without a colon, and, unless the key is a DSN or URL, in the path. All
-    else (user, host, port, database) is free, whatever the key is called. The password ends at
-    the @; with no @ in the authority, a later @ makes the text after the first colon a password
-    unless it is a port."""
+    password, in a query parameter that names a secret, in the user name of a web URL with no
+    password; under a key that names a secret also text in user information without a colon, and,
+    unless the key is a DSN or URL, in the path. All else (user, host, port, database) is free,
+    whatever the key is called. The password ends at the @; with no @ in the authority, a later @
+    makes the text after the first colon a password unless it is a port."""
     m = _URL.match(text)
     if m is None:
         g = _GO_MYSQL.match(text)
@@ -283,9 +285,12 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
     spans: list[tuple[int, int]] = []
     if "@" in auth:
         at = auth.rfind("@")
-        if ":" in auth[:at]:
-            spans.append((off + auth.index(":") + 1, off + at))
-        elif secret:
+        c = auth.find(":", 0, at)
+        if c >= 0:
+            spans.append((off + c + 1, off + at))
+        if _WEB.search(m.group(1)) and (c < 0 or c + 1 == at):
+            spans.append((off, off + (at if c < 0 else c)))  # the user name is the token
+        elif c < 0 and secret:
             spans.append((off, off + at))
     elif ":" in auth and "@" in rest[alen:]:
         c = auth.index(":")
