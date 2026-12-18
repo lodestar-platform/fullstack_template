@@ -30,7 +30,7 @@ STUB
   chmod +x "$B/kubectl"
   export PATH="$B:$PATH"
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES GITHUB_ACTIONS GITHUB_STEP_SUMMARY KUBECTL_REQUEST_TIMEOUT
+  unset DRY_RUN LIB_ASSUME_YES GITHUB_ACTIONS GITHUB_STEP_SUMMARY DEPLOY_REQUEST_TIMEOUT_SECONDS
 }
 
 @test "an absent issuer is applied" {
@@ -92,7 +92,7 @@ YAML
   [[ "$output" == *"missing required command(s): kubectl"* ]]
 }
 
-@test "the short kubectl calls carry --request-timeout (default 30s, KUBECTL_REQUEST_TIMEOUT sets it); wait never does" {
+@test "the short kubectl calls carry --request-timeout (default 30s, DEPLOY_REQUEST_TIMEOUT_SECONDS sets it); wait never does" {
   run "$SCRIPT" --env dev --timeout 5
   [ "$status" -eq 0 ]
   grep -q '^kubectl get clusterissuer selfsigned .*--request-timeout=30s' "$LOG"
@@ -100,7 +100,7 @@ YAML
   grep -q '^kubectl wait ' "$LOG"
   run ! grep '^kubectl wait .*request-timeout' "$LOG"
   : > "$LOG"
-  KUBECTL_REQUEST_TIMEOUT=7s run "$SCRIPT" --env dev --no-ca --timeout 5
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run "$SCRIPT" --env dev --no-ca --timeout 5
   grep -q '^kubectl apply -f - --request-timeout=7s$' "$LOG"
 }
 

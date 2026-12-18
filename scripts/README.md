@@ -329,8 +329,8 @@ TLS `secretName` + hosts, creates a matching Certificate, and waits for the secr
 ```
 
 A real run writes a ClusterIssuer (unless `--no-ca`), a Certificate and its TLS secret, and no local file.
-The run banner and a step table (issuer, certificate, wait for Ready) go to stderr. `KUBECTL_REQUEST_TIMEOUT`
-(default `30s`) limits each short kubectl call; the wait for the certificate is bounded by `--timeout` only.
+The run banner and a step table (issuer, certificate, wait for Ready) go to stderr. `DEPLOY_REQUEST_TIMEOUT_SECONDS`
+(default `30`) limits each short kubectl call; the wait for the certificate is bounded by `--timeout` only.
 A dry run prints its commands without the limit.
 
 ---

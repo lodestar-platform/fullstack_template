@@ -33,7 +33,7 @@
 #
 # Environment
 #   DEPLOY_RELEASE            release name, for the default namespace
-#   KUBECTL_REQUEST_TIMEOUT   limit on each short kubectl call (default: 30s); the
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on each short kubectl call (default: 30); the
 #                             wait for the certificate is bounded by --timeout instead
 #
 # Exit codes: 0 ok; 1 failure (including a certificate not Ready in time); 127 kubectl or yq missing
@@ -53,7 +53,7 @@ ISSUER="selfsigned"
 DO_CA="true"
 TIMEOUT_SECONDS="60"
 DRY_RUN="${DRY_RUN:-false}"
-KUBECTL_REQUEST_TIMEOUT="${KUBECTL_REQUEST_TIMEOUT:-30s}"
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS:-30}"
 CERT_NAME=""
 SECRET_NAME=""
 
@@ -121,7 +121,7 @@ read_ingress_tls
 
 # A short kubectl call gets a limit; the wait below never does (it has --timeout). A dry run
 # prints the commands without it, as it always did.
-KC_LIMIT="--request-timeout=${KUBECTL_REQUEST_TIMEOUT}"
+KC_LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
 if [ "${DRY_RUN}" = "true" ]; then KC_LIMIT=""; fi
 
 # ---- Apply the ClusterIssuer (unless --no-ca) --------------------------------
