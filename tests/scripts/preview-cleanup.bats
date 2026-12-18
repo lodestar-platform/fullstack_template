@@ -361,7 +361,7 @@ no_delete() { if grep -q -e '^helm uninstall' -e '^kubectl' "$LOG"; then return 
 }
 
 @test "OPEN_PRS_LISTED_AT must be digits only, else exit 1 before any call" {
-  for v in abc 12.5 -5 1e3 "" " 5" 0x10 1234567890123456; do
+  for v in abc 12.5 -5 1e3 "" " 5" 0x10 "$(printf '7%.0s' {1..16})"; do
     OPEN_PRS_LISTED_AT="$v" OPEN_PRS=none run bash "$SCRIPT" --sweep
     [ "$status" -eq 1 ]
     [[ "$output" == *"OPEN_PRS_LISTED_AT"* ]]
