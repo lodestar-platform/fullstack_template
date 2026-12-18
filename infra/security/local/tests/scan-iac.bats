@@ -11,7 +11,7 @@
 # `none` (no file), `invalid`, `empty` ({}), `newline`. The wrapper calls it twice: on the
 # repository (CHECKOV_MODE, CHECKOV_EXIT, CHECKOV_URIS, CHECKOV_SUPPRESSED: the SARIF
 # locations, "uri" or "uri|resource") and on the rendered charts (CHART_MODE, CHART_EXIT,
-# CHART_URIS, CHART_SUPPRESSED, the uris as the real tool names them there:
+# CHART_URIS, CHART_SUPPRESSED, CHECKOV_PARSE_FILES / CHART_PARSE_FILES: the paths in results.parsing_errors, the uris as the real tool names them there:
 # <number>/<chart name>/templates/x.yaml). A stub helm renders by copying templates/. So the
 # scan logic is tested without installing checkov or helm. Each case runs in its own shell,
 # so no state bleeds (which is why a test may export the stub's knobs: the SC2030 and
@@ -84,7 +84,7 @@ done
 [[ " $* " == *" terraform "* ]] || chart=1
 if [ "$chart" -eq 1 ]; then
   printf '%s\n' "$*" >> "$CHART_ARGV"; find . -type f | LC_ALL=C sort > "$CHART_SEEN"
-  mode="${CHART_MODE:-object}" sarif_kind="${CHART_SARIF:-ok}" uris="${CHART_URIS:-}" supp="${CHART_SUPPRESSED:-}" parse="${CHART_PARSE:-0}" res="${CHART_RESOURCES:-3}"
+  mode="${CHART_MODE:-object}" sarif_kind="${CHART_SARIF:-ok}" uris="${CHART_URIS:-}" supp="${CHART_SUPPRESSED:-}" parse="${CHART_PARSE:-0}" pfiles="${CHART_PARSE_FILES:-}" res="${CHART_RESOURCES:-3}"
   rc="${CHART_EXIT:-$([ -n "$uris" ] && echo 1 || echo 0)}"
 else
   printf '%s\n' "$*" >> "$CHECKOV_ARGV"; pwd >> "$CHECKOV_PWD"
@@ -95,7 +95,7 @@ for f in sys.stdin.read().splitlines():
     parts = f.split("/")
     if not any(re.search(p, "/".join(parts[: n + 1])) for p in sys.argv[1:] for n in range(1, len(parts))):
         print(f)' ${skips[@]+"${skips[@]}"} > "$CHECKOV_SEEN"
-  mode="${CHECKOV_MODE:-list}" sarif_kind="${CHECKOV_SARIF:-ok}" uris="${CHECKOV_URIS:-}" supp="${CHECKOV_SUPPRESSED:-}" parse="${CHECKOV_PARSE:-0}" res=2
+  mode="${CHECKOV_MODE:-list}" sarif_kind="${CHECKOV_SARIF:-ok}" uris="${CHECKOV_URIS:-}" supp="${CHECKOV_SUPPRESSED:-}" parse="${CHECKOV_PARSE:-0}" pfiles="${CHECKOV_PARSE_FILES:-}" res=2
   rc="${CHECKOV_EXIT:-0}"
 fi
 # Entries are "uri" or "uri|resource", separated by spaces.
@@ -107,9 +107,10 @@ sarif="$(jq -nc --argjson e "$entries" '{version:"2.1.0",runs:[{tool:{driver:{na
   {ruleId:"CKV_K8S_1",ruleIndex:0,level:"error",message:{text:"m"},locations:[{physicalLocation:{artifactLocation:{uri:.uri},region:{startLine:.start,endLine:(.start + 6),snippet:{text:"x"}}}}]}
   + (if .kind == "s" then {suppressions:[{kind:"inSource",justification:"skipped"}]} else {} end)))}]}')"
 failed="$(jq -nc --argjson e "$entries" '$e | map(select(.kind == "f") | {check_id:"CKV_K8S_1",file_path:("/" + (.uri | gsub("%20"; " "))),file_line_range:[.start,(.start + 6)],resource:.res})')"
+pe="$(jq -nc --arg p "$pfiles" '$p | split(" ") | map(select(length > 0))')"
 entry() { # check_type resources
-  jq -nc --argjson f "$failed" --arg t "$1" --argjson r "$2" --argjson p "$parse" \
-    '{check_type:$t,results:{passed_checks:[],failed_checks:$f},summary:{passed:4,failed:($f | length),skipped:0,parsing_errors:$p,resource_count:$r}}'
+  jq -nc --argjson f "$failed" --arg t "$1" --argjson r "$2" --argjson p "$parse" --argjson pe "$pe" \
+    '{check_type:$t,results:{passed_checks:[],failed_checks:$f,parsing_errors:$pe},summary:{passed:4,failed:($f | length),skipped:0,parsing_errors:$p,resource_count:$r}}'
 }
 # Checkov writes a framework's report only when it has check records; no check reads a
 # ConfigMap or a custom resource here, so only a workload (or a failure) makes one.
@@ -349,7 +350,9 @@ _results() { jq '[.runs[].results[]] | length' "$SEC_OUTPUT_DIR/iac/iac.sarif"; 
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]
   [ "$(_status)" = "SKIPPED" ]
-  [[ "$output" == *"SKIPPED"* ]]
+  [[ "$output" == *"Checkov: scan SKIPPED: no IaC/Helm/K8s manifests found under"* ]]
+  [[ "$output" != *"unavailable"* ]]
+  [ "$(yq -r '.reason' "$SEC_OUTPUT_DIR/iac/report.json")" = "no IaC/Helm/K8s manifests found under $root" ]
   # a skip still writes the empty Merged SARIF, so the code scanning upload has a file in CI
   [ "$(_runs)" -eq 0 ]
   [ "$(yq -r '.version' "$SEC_OUTPUT_DIR/iac/iac.sarif")" = "2.1.0" ]
@@ -460,7 +463,7 @@ _results() { jq '[.runs[].results[]] | length' "$SEC_OUTPUT_DIR/iac/iac.sarif"; 
   export CHECKOV_MODE=object CHECKOV_PARSE=2
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]
-  [ "$(_status)" = "GREEN" ]
+  [ "$(_status)" = "INCOMPLETE" ]
   [[ "$output" == *"2 parsing error"* ]]
 }
 
@@ -1021,6 +1024,8 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   [ "$status" -eq 0 ]
   [ "$(yq -r '.unscanned_rendered_files' "$SEC_OUTPUT_DIR/iac/report.json")" -eq 1 ]
   [[ "$output" == *"1 rendered file(s) not scanned"*"0/app/templates/x.tpl"* ]]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "0/app/templates/x.tpl" ]
 }
 
 @test "a .checkov.yaml at the root is reported: it applies to the repository scan only" {
@@ -1081,7 +1086,7 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]                                            # advisory: never gates
   [ "$(yq -r '.status' "$SEC_OUTPUT_DIR/iac/report.json")" = "SKIPPED" ]
-  [[ "$output" == *"SKIPPED"* ]]
+  [[ "$output" == *"Checkov: scan SKIPPED: checkov "*"unavailable"* ]]
   [[ "$output" != *"ERROR @"* ]]                                 # did not hard-die via trap_err
 }
 
@@ -1113,4 +1118,203 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   # wheels-only branch: the recorded pip argv carries the flag that avoids building
   # rustworkx from source (needs Rust) when no wheel matches this Python.
   grep -qF -- '--only-binary=:all:' "$PIP_ARGV"
+}
+
+# _broken ROOT FILE [BODY] — a manifest that yq cannot parse (a good first document, then a broken one).
+_broken() {
+  mkdir -p "$(dirname "$1/$2")"
+  printf '%s\n' "${3:-apiVersion: v1
+kind: Pod
+---
+kind: [}" > "$1/$2"
+}
+_unscanned() { jq -r '.unscanned_count' "$SEC_OUTPUT_DIR/iac/report.json"; }
+
+@test "a .tf that Checkov could not parse, beside a good one: INCOMPLETE, exit 0, the file listed, no run uploaded" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _stub_checkov 0
+  export CHECKOV_MODE=object CHECKOV_PARSE=1 CHECKOV_PARSE_FILES="/deploy/bad.tf"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_unscanned)" -eq 1 ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/bad.tf" ]
+  [ -n "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/iac/report.json")" ]
+  [[ "$output" == *"did not scan everything"*"1 file(s) not scanned (first three: deploy/bad.tf ("* ]]
+  [[ "$output" != *"iac-scan clean"* ]]
+  [ "$(_runs)" -eq 0 ]
+}
+
+@test "a parsing error without a name is still counted: INCOMPLETE" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _stub_checkov 0
+  export CHECKOV_MODE=object CHECKOV_PARSE=2 CHECKOV_PARSE_FILES="/a.tf"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_unscanned)" -eq 2 ]
+}
+
+@test "a rendered chart file with a parsing error is listed too" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  _stub_checkov 0
+  export CHART_PARSE=1 CHART_PARSE_FILES="/0/app/templates/a.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "0/app/templates/a.yaml" ]
+}
+
+@test "a broken YAML manifest beside a good Pod is INCOMPLETE and named, although Checkov says nothing (it drops the file)" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _broken "$root" deploy/broken.yaml "apiVersion: v1
+kind: Pod
+spec: [unclosed"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_unscanned)" -eq 1 ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/broken.yaml" ]
+  [[ "$output" == *"deploy/broken.yaml"* ]]
+  [ "$(_runs)" -eq 0 ]
+}
+
+@test "a file whose second YAML document is broken is INCOMPLETE" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _broken "$root" deploy/second.yml
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/second.yml" ]
+}
+
+@test "a broken JSON manifest is INCOMPLETE" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _broken "$root" deploy/pod.json '{"apiVersion": "v1", "kind": "Pod",'
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/pod.json" ]
+}
+
+@test "good manifests and a broken file that is not a workload candidate stay GREEN" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _broken "$root" deploy/notes.yaml "key: [unclosed"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  [ "$(_unscanned)" -eq 0 ]
+  [ "$(jq -c '.unscanned' "$SEC_OUTPUT_DIR/iac/report.json")" = "[]" ]
+}
+
+@test "a broken manifest below a skipped path or in a chart template is not listed: it is not scanned by choice, or rendered instead" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  _broken "$root" deploy/policies/tests/t.yaml
+  _broken "$root" charts/my-app/templates/c.yaml
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  [ "$(_unscanned)" -eq 0 ]
+}
+
+@test "RED with a file not scanned stays RED, lists it and warns; the findings are uploaded" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _broken "$root" deploy/broken.yaml
+  _stub_checkov 1
+  export CHECKOV_URIS="deploy/x.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "RED" ]
+  [ "$(_unscanned)" -eq 1 ]
+  [ "$(_results)" -eq 1 ]
+  [[ "$output" == *"did not scan everything"*"deploy/broken.yaml"* ]]
+}
+
+@test "RED with a file not scanned and every result dropped writes no run" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  _broken "$root" deploy/broken.yaml
+  _stub_checkov 0
+  export CHART_URIS="0/app/charts/redis/templates/a.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "RED" ]
+  [ "$(_runs)" -eq 0 ]
+}
+
+@test "the list holds 50 files at most, the count all of them, and the warning names three" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  local i
+  for i in $(seq -w 1 60); do _broken "$root" "deploy/b$i.yaml"; done
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_unscanned)" -eq 60 ]
+  [ "$(jq '.unscanned | length' "$SEC_OUTPUT_DIR/iac/report.json")" -eq 50 ]
+  [[ "$output" == *"60 file(s) not scanned (first three: deploy/b01.yaml ("*"deploy/b03.yaml ("* ]]
+  [[ "$output" != *"deploy/b04.yaml"* ]]
+}
+
+@test "a file name cannot inject a workflow command or a control character into the log or the report" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _broken "$root" "deploy/a::error::x##[group]$(printf '\033')y.yaml"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [[ "$output" != *"::"* ]]
+  [[ "$output" != *"##["* ]]
+  [[ "$output" != *"y.yaml"*$'\033'* ]]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/a error x group]y.yaml" ]
+}
+
+@test "ERROR beats INCOMPLETE: a chart that does not render, and a broken file" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  _broken "$root" deploy/broken.yaml
+  _stub_checkov 0
+  export STUB_HELM_FAIL=app
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [ "$(_status)" = "ERROR" ]
+}
+
+@test "SKIPPED (no Helm) beats INCOMPLETE, and the file is still listed" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  _broken "$root" deploy/broken.yaml
+  _stub_checkov 0
+  _no_helm
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "SKIPPED" ]
+  [ "$(_unscanned)" -eq 1 ]
+}
+
+@test "without yq the broken-file check is left out, with one warning; the rest is as before" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _broken "$root" deploy/broken.yaml
+  _stub_checkov 0
+  YQ_BIN="$BATS_TEST_TMPDIR/no-such-yq" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  [ "$(grep -c "yq not found" <<< "$output")" -eq 1 ]
 }
