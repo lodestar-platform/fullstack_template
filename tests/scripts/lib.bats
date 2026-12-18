@@ -693,6 +693,100 @@ ENVF
   [[ "$stderr" == *"port 5432 host db.example.test debug true short ab mode zephyr-quartz file /run/secrets/pgpass"* ]]
 }
 
+# url_registered URL — what redact_add_url registers, one value per line, sorted.
+url_registered() { lib 'redact_add_url "$1"; printf "%s\n" "${_LIB_REDACT_VALUES[@]}" | LC_ALL=C sort' "$1"; }
+
+@test "redact_add_url registers the passwords a URL carries, as written and URL-decoded" {
+  run url_registered 'postgresql+asyncpg://app:aB3/xY9quartz@db/app'
+  [ "$output" = 'aB3/xY9quartz' ]
+  run url_registered 'postgresql://app:zephyr@quartz@db/app'
+  [ "$output" = $'zephyr\nzephyr@quartz' ]
+  run url_registered 'postgresql+asyncpg://:quartz-pass@db/app'
+  [ "$output" = 'quartz-pass' ]
+  run url_registered 'postgresql+asyncpg://app@db:5432/app?password=quartz-pass'
+  [ "$output" = 'quartz-pass' ]
+  run url_registered 'postgresql://app:ab\cquartz%2Fx@db/app'
+  [ "$output" = 'ab\cquartz%2Fx'$'\n''ab\cquartz/x' ]
+  run url_registered 'https://host.example.test:8443/a@b'
+  [ -z "$output" ]
+  run url_registered 'postgresql://db:5432/app'
+  [ -z "$output" ]
+}
+
+@test "redact_add_url: http and https cut the user information at / ? #, other schemes do not; a token user name; the query parameters" {
+  run url_registered 'https://app:quartz-pw@host.example.test/a@b'
+  [ "$output" = 'quartz-pw' ]
+  run url_registered 'https://abcdefghijklmnopqrstuvwx@host.example.test/a'
+  [ "$output" = 'abcdefghijklmnopqrstuvwx' ]
+  run url_registered 'https://shortuser@host.example.test/a'
+  [ -z "$output" ]
+  run url_registered 'postgresql://app@db/app?sslpassword=sslquartz&PWD=pwdquartz&passwd=pass%41quartz&user=app&x=nopass'
+  [ "$output" = $'pass%41quartz\npassAquartz\npwdquartz\nsslquartz' ]
+  run url_registered 'postgresql://app:abc@db/app'
+  [ -z "$output" ]
+  run url_registered 'not a url'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "mask_conn hides every form of password: no user name, a raw @ or /, the query parameters; an ordinary URL is as before" {
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app:pw-quartz@db:5432/app'
+  [ "$output" = 'postgresql+asyncpg://app:****@db:5432/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app:aB3/xY9quartz@db/app'
+  [ "$output" = 'postgresql+asyncpg://app:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql://app:zephyr@quartz@db/app'
+  [ "$output" = 'postgresql://app:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://:quartz-pass@db/app'
+  [ "$output" = 'postgresql+asyncpg://:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db:5432/app?password=quartz-pass&sslmode=require&SSLPassword=other-pass'
+  [ "$output" = 'postgresql+asyncpg://app@db:5432/app?password=****&sslmode=require&SSLPassword=****' ]
+  run lib 'mask_conn "$1"' 'postgresql://db:5432/app'
+  [ "$output" = 'postgresql://db:5432/app' ]
+}
+
+@test "load_env_file: a URL value registers its passwords whatever the key, and the key rules, exclusions and OTLP headers hold" {
+  cat > "$BATS_TEST_TMPDIR/e" <<'ENVF'
+DATABASE_DSN=postgresql://app:marble-pw@db.example.test/app
+RATE_LIMIT_STORAGE=redis://:pw-marble@host.example.test
+DATABASE_URI=postgresql://app:aB3/xY9lantern@db.example.test/app
+OPENAI_APIKEY=amber-apikey-text
+OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer marble-token,x-team=velvet-team
+CORS_ALLOW_CREDENTIALS=true
+ACCESS_TOKEN_EXPIRE_MINUTES=1440
+SECRETS_DIR=/run/secrets/app
+SECRET_STORE_NAME=my-store
+API_KEY_HEADER=X-API-Key
+CORS_ALLOW_HEADERS=Content-Type
+ENVF
+  run --separate-stderr lib '
+    declare -A ENVV; load_env_file "$1"
+    for k in DATABASE_DSN RATE_LIMIT_STORAGE DATABASE_URI OPENAI_APIKEY OTEL_EXPORTER_OTLP_HEADERS; do warn_line "hidden ${ENVV[$k]}"; done
+    for k in CORS_ALLOW_CREDENTIALS ACCESS_TOKEN_EXPIRE_MINUTES SECRETS_DIR SECRET_STORE_NAME API_KEY_HEADER CORS_ALLOW_HEADERS; do warn_line "kept ${ENVV[$k]}"; done' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  for v in marble-pw pw-marble aB3/xY9lantern amber-apikey-text marble-token velvet-team 'postgresql://app:marble-pw@db.example.test/app'; do
+    [[ "$stderr" != *"$v"* ]]
+  done
+  for v in true 1440 /run/secrets/app my-store X-API-Key Content-Type; do
+    [[ "$stderr" == *"kept $v"* ]]
+  done
+}
+
+@test "log_step, log_info, log_meta, log_ok, log_warn, log_err and die hide registered values, keep their stream and exit code (SENTINEL)" {
+  run --separate-stderr lib 'redact_add zephyr-quartz-pass
+    log_step "a zephyr-quartz-pass"; log_info "b zephyr-quartz-pass"; log_meta "c zephyr-quartz-pass"; log_ok "d zephyr-quartz-pass"
+    log_warn "e zephyr-quartz-pass"; log_err "f zephyr-quartz-pass"; LIB_EXIT=7 die "g zephyr-quartz-pass"'
+  [ "$status" -eq 7 ]
+  [[ "$output$stderr" != *zephyr* ]]
+  [[ "$output" == *"▶  a ***"*"ℹ  b ***"*"▸  c ***"*"✅ d ***"* ]]
+  [[ "$stderr" == *"⚠  e ***"*"❌ f ***"*"❌ g ***"* ]]
+}
+
+@test "the log functions print as before when nothing is registered" {
+  run --separate-stderr lib 'log_step "a b"; log_warn "c d"'
+  [ "$output" = "▶  a b" ]
+  [ "$stderr" = "⚠  c d" ]
+}
+
 @test "env_get returns the value, or nothing for an unset key" {
   run lib 'declare -A ENVV=([K]=v); echo "[$(env_get K)][$(env_get X)]"'
   [ "$output" = "[v][]" ]

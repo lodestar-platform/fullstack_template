@@ -84,12 +84,20 @@ _lib_ts() {
 # Logging — emoji-prefixed, timestamped. Errors/warnings go to stderr so a
 # consumer can pipe stdout and still see problems.
 # ---------------------------------------------------------------------------
-log_step()  { printf '%s%s▶  %s%s\n'  "$(_lib_ts)" "${C_BLD}${C_CYN}" "$*" "${C_RST}"; }
-log_info()  { printf '%s%sℹ  %s%s\n'  "$(_lib_ts)" "${C_BLU}" "$*" "${C_RST}"; }
-log_meta()  { printf '%s%s▸  %s%s\n'  "$(_lib_ts)" "${C_DIM}" "$*" "${C_RST}"; }
-log_ok()    { printf '%s%s✅ %s%s\n'  "$(_lib_ts)" "${C_GREEN}" "$*" "${C_RST}"; }
-log_warn()  { printf '%s%s⚠  %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}" >&2; }
-log_err()   { printf '%s%s❌ %s%s\n' "$(_lib_ts)" "${C_RED}" "$*" "${C_RST}" >&2; }
+_LIB_REDACT_VALUES=()   # registered secrets, longest first (redact_add)
+
+# _lib_mask TEXT — sets _LM to TEXT with every registered value replaced. Nothing registered: no process.
+_lib_mask() {
+  _LM="$1"
+  [[ ${#_LIB_REDACT_VALUES[@]} -eq 0 ]] || _LM="$(printf '%s' "$1" | redact_stream)"
+}
+
+log_step()  { _lib_mask "$*"; printf '%s%s▶  %s%s\n'  "$(_lib_ts)" "${C_BLD}${C_CYN}" "${_LM}" "${C_RST}"; }
+log_info()  { _lib_mask "$*"; printf '%s%sℹ  %s%s\n'  "$(_lib_ts)" "${C_BLU}" "${_LM}" "${C_RST}"; }
+log_meta()  { _lib_mask "$*"; printf '%s%s▸  %s%s\n'  "$(_lib_ts)" "${C_DIM}" "${_LM}" "${C_RST}"; }
+log_ok()    { _lib_mask "$*"; printf '%s%s✅ %s%s\n'  "$(_lib_ts)" "${C_GREEN}" "${_LM}" "${C_RST}"; }
+log_warn()  { _lib_mask "$*"; printf '%s%s⚠  %s%s\n' "$(_lib_ts)" "${C_YEL}" "${_LM}" "${C_RST}" >&2; }
+log_err()   { _lib_mask "$*"; printf '%s%s❌ %s%s\n' "$(_lib_ts)" "${C_RED}" "${_LM}" "${C_RST}" >&2; }
 
 # _lib_rc DEFAULT — prints LIB_EXIT when it is a whole number from 1 to 255, else DEFAULT. A refusal never
 # exits 0, and a word or 256 is no exit code: the caller's own default stands.
@@ -765,7 +773,6 @@ _lib_exit_hooks_signal() {
 # S40: values live only in a bash array and are matched with bash string
 # operations inside the shell; no helper process (sed, awk) ever sees one in argv.
 # ---------------------------------------------------------------------------
-_LIB_REDACT_VALUES=()   # kept sorted longest first
 
 redact_add() {
   local v="${1:-}" min="${LIB_REDACT_MIN_LEN:-4}" part
@@ -791,6 +798,53 @@ _lib_redact_insert() {
     [[ ${#_LIB_REDACT_VALUES[i]} -lt ${#v} ]] && break
   done
   _LIB_REDACT_VALUES=("${_LIB_REDACT_VALUES[@]:0:i}" "${v}" "${_LIB_REDACT_VALUES[@]:i}")
+}
+
+# redact_add_url URL — registers the passwords a URL carries; prints nothing, returns 0, and does nothing for a text
+# without ://. The user information ends at the first / ? or # for http and https; for any other scheme it is not cut,
+# because SQLAlchemy takes a raw / in a password. The password runs from the first : to the first @ and to the last @
+# (both are registered when they differ). A http(s) user name with no password and 16 or more characters is a token.
+# The values of the query parameters password, passwd, pwd and sslpassword are registered too. Each value is
+# registered as written and URL-decoded; one shorter than the redaction minimum is skipped.
+redact_add_url() {
+  local url="${1:-}" scheme rest auth ui q pair k
+  [[ "${url}" == *://* ]] || return 0
+  scheme="${url%%://*}"; scheme="${scheme,,}"
+  rest="${url#*://}"
+  q=""; [[ "${rest}" != *\?* ]] || { q="${rest#*\?}"; q="${q%%#*}"; }
+  auth="${rest}"
+  if [[ "${scheme}" == http || "${scheme}" == https ]]; then
+    auth="${auth%%[/?#]*}"
+  fi
+  if [[ "${auth}" == *@* ]]; then
+    for ui in "${auth%%@*}" "${auth%@*}"; do
+      if [[ "${ui}" == *:* ]]; then
+        _lib_redact_url_value "${ui#*:}"
+      elif [[ ("${scheme}" == http || "${scheme}" == https) && ${#ui} -ge 16 ]]; then
+        _lib_redact_url_value "${ui}"
+      fi
+    done
+  fi
+  while [[ -n "${q}" ]]; do
+    pair="${q%%&*}"
+    if [[ "${q}" == *\&* ]]; then q="${q#*&}"; else q=""; fi
+    k="${pair%%=*}"; k="${k,,}"
+    if [[ "${pair}" == *=* && ( "${k}" == password || "${k}" == passwd || "${k}" == pwd || "${k}" == sslpassword ) ]]; then
+      _lib_redact_url_value "${pair#*=}"
+    fi
+  done
+  return 0
+}
+
+# _lib_redact_url_value V — registers V as written and URL-decoded, each only when long enough.
+_lib_redact_url_value() {
+  local v="$1" d min="${LIB_REDACT_MIN_LEN:-4}"
+  [[ ${#v} -lt ${min} ]] || redact_add "${v}"
+  [[ "${v}" == *%* ]] || return 0
+  d="${v//\\/\\\\}"
+  d="$(printf '%b' "${d//%/\\x}")"
+  [[ ${#d} -lt ${min} ]] || redact_add "${d}"
+  return 0
 }
 
 # _lib_redact_line LINE — sets REPLY to LINE with every registered value replaced.
@@ -891,24 +945,31 @@ load_env_file() {
   done < "${file}"
 }
 
-# _lib_env_register KEY VALUE — registers VALUE for redaction when KEY names a secret (a word of PASSWORD, PASSWD, PASS,
-# PWD, TOKEN, SECRET, KEY, DSN, CREDENTIAL; not a *_FILE path) or ends in URL and VALUE has user:password@ (then the
-# password, as written and URL-decoded). Ports, host names and flags stay readable. A value shorter than the
-# redaction minimum is skipped, silently: a .env file holds many short values.
+# _lib_env_register KEY VALUE — registers for redaction what a loaded value may hold that is secret.
+# A value that is a URL: its passwords (redact_add_url), whatever the key. A key that is OTLP_HEADERS: the value and, per
+# comma part, the text after the first = (without a leading Bearer or Basic). A key with a word of PASSWORD, PASSWD,
+# PASS, PWD, TOKEN, SECRET, KEY, APIKEY, DSN, CREDENTIAL: the whole value. Never registered: true, false, yes, no, on,
+# off, none, null (any case), and a key that ends in _FILE _DIR _PATH _NAME _HEADER _ID _TYPE _ALGORITHM _LENGTH
+# _ENABLED _REQUIRED _SECONDS _MINUTES _HOURS _DAYS _TTL. A value shorter than the redaction minimum is skipped,
+# silently: a .env file holds many short values.
 _lib_env_register() {
-  local key="${1^^}" val="$2" min="${LIB_REDACT_MIN_LEN:-4}" ui pw
-  if [[ "${key}" =~ (^|_)(PASSWORD|PASSWD|PASS|PWD|TOKEN|SECRET|KEY|DSN|CREDENTIALS?)S?(_|$) || "${key}" =~ (PASSWORD|PASSWD|TOKEN|SECRET|CREDENTIALS?)S?$ ]] \
-     && [[ "${key}" != *_FILE ]]; then
+  local key="${1^^}" val="$2" min="${LIB_REDACT_MIN_LEN:-4}" part
+  [[ -n "${val}" ]] || return 0
+  [[ "${val}" != *://* ]] || redact_add_url "${val}"
+  case "${val,,}" in true|false|yes|no|on|off|none|null) return 0 ;; esac
+  case "${key}" in
+    *_FILE|*_DIR|*_PATH|*_NAME|*_HEADER|*_ID|*_TYPE|*_ALGORITHM|*_LENGTH|*_ENABLED|*_REQUIRED|*_SECONDS|*_MINUTES|*_HOURS|*_DAYS|*_TTL) return 0 ;;
+    *OTLP_HEADERS)
+      [[ ${#val} -lt ${min} ]] || redact_add "${val}"
+      while IFS= read -r part; do
+        [[ "${part}" == *=* ]] || continue
+        part="${part#*=}"; part="${part#Bearer }"; part="${part#Basic }"
+        [[ ${#part} -lt ${min} ]] || redact_add "${part}"
+      done <<<"${val//,/$'\n'}"
+      return 0 ;;
+  esac
+  if [[ "${key}" =~ (^|_)(PASSWORD|PASSWD|PASS|PWD|TOKEN|SECRET|KEY|APIKEY|DSN|CREDENTIALS?)S?(_|$) || "${key}" =~ (PASSWORD|PASSWD|TOKEN|SECRET|APIKEY|CREDENTIALS?)S?$ ]]; then
     [[ ${#val} -lt ${min} ]] || redact_add "${val}"
-  elif [[ "${key}" == *URL && "${val}" == *://*:*@* ]]; then
-    ui="${val#*://}"; ui="${ui%%/*}"; ui="${ui%@*}"
-    [[ "${ui}" == *:* ]] || return 0
-    pw="${ui#*:}"
-    [[ ${#pw} -lt ${min} ]] || redact_add "${pw}"
-    if [[ "${pw}" == *%* ]]; then
-      pw="$(printf '%b' "${pw//%/\\x}")"
-      [[ ${#pw} -lt ${min} ]] || redact_add "${pw}"
-    fi
   fi
   return 0
 }
@@ -944,9 +1005,12 @@ mask() {
 }
 
 mask_conn() {
-  # Redact the password component of a URL/conn-string, if present.
+  # Hide the password of a URL/conn-string: after the first colon of the user information up to the last @ (the user name
+  # may be empty and the password may hold @ and /), and the values of the query parameters password, passwd, pwd and
+  # sslpassword.
   local s="$1"
-  printf '%s' "${s}" | sed -E 's#(://[^:/@]+:)[^@]*(@)#\1****\2#'
+  printf '%s' "${s}" | sed -E -e 's,(://[^:/@]*:).*@,\1****@,' \
+    -e 's,([?&](password|passwd|pwd|sslpassword)=)[^&#[:space:]]*,\1****,gI'
 }
 
 
