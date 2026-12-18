@@ -10,7 +10,8 @@
 #
 # Numbers are read as decimal ("08" is 8). TIMEOUT 0 is refused (it would switch the limit off). A command that is not
 # found (127) or cannot run (126) is not tried again. TERM or INT to this script is passed on to the running
-# command; the script waits for it, runs nothing more and ends with 143 or 130.
+# command; the script waits until it is gone (a second signal too), runs nothing more and ends with the first
+# signal's status, 143 or 130.
 # It stays free of scripts/lib/common.sh on purpose: it runs before any tool is installed.
 #
 # Usage: retry.sh ATTEMPTS DELAY TIMEOUT COMMAND [ARG...]
@@ -28,15 +29,18 @@ shift 3
 
 # Run a command in the background and wait for it, so a signal to this script is handled at once.
 child="" got=0 brc=0
-trap 'got=143; [[ -z "${child}" ]] || kill -TERM "${child}" 2>/dev/null' TERM
-trap 'got=130; [[ -z "${child}" ]] || kill -TERM "${child}" 2>/dev/null' INT
+trap '(( got != 0 )) || got=143; [[ -z "${child}" ]] || kill -TERM "${child}" 2>/dev/null' TERM
+trap '(( got != 0 )) || got=130; [[ -z "${child}" ]] || kill -TERM "${child}" 2>/dev/null' INT
 bg() {
+  (( got == 0 )) || exit "${got}" # a signal came while no command was running: start nothing
   "$@" <&0 &
   child=$!
+  (( got == 0 )) || kill -TERM "${child}" 2>/dev/null # it came just before the child was recorded
   wait "${child}"
   brc=$?
   if (( got != 0 )); then
-    wait "${child}" 2>/dev/null
+    # A second signal interrupts wait: wait again until the command is gone.
+    while kill -0 "${child}" 2>/dev/null; do wait "${child}" 2>/dev/null; done
     exit "${got}"
   fi
   child=""

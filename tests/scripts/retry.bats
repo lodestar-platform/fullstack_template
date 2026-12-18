@@ -185,3 +185,45 @@ hang_clean() { kill "$(cat "$BATS_TEST_TMPDIR/pid")" 2>/dev/null || true; }
   [ "$alive" -eq 0 ]
   [ "$(wc -l < "$COUNT")" -eq 1 ]
 }
+
+# start retry.sh (arguments after the first) with the default TERM and INT, as hang_start does
+launch_retry() {
+  python3 -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+os.execvp("bash", ["bash"] + sys.argv[1:])' "$SCRIPT" "$@" &
+  launched=$!
+}
+
+@test "a second signal does not end the script while the command still runs" {
+  stub timeout 'exec /usr/bin/timeout "$@"'
+  printf '#!/usr/bin/env bash\ntrap "" TERM INT\necho $$ > "%s/pid"\n/usr/bin/sleep 2\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/stubborn"
+  chmod +x "$BATS_TEST_TMPDIR/stubborn"
+  launch_retry 3 0 60 "$BATS_TEST_TMPDIR/stubborn"
+  for _ in $(seq 1 100); do [ -s "$BATS_TEST_TMPDIR/pid" ] && break; /usr/bin/sleep 0.1; done
+  [ -s "$BATS_TEST_TMPDIR/pid" ]
+  kill -INT "$launched"
+  /usr/bin/sleep 0.3
+  kill -TERM "$launched"
+  got=0
+  wait "$launched" || got=$?
+  alive=0
+  kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")" 2>/dev/null && alive=1
+  hang_clean
+  [ "$got" -eq 130 ]
+  [ "$alive" -eq 0 ]
+}
+
+@test "a signal during the delay ends the script at once with no further attempt" {
+  stub sleep 'exec /usr/bin/sleep "$@"'
+  launch_retry 3 8 60 "$BATS_TEST_TMPDIR/flaky" 99
+  for _ in $(seq 1 100); do [ -s "$COUNT" ] && break; /usr/bin/sleep 0.1; done
+  /usr/bin/sleep 0.5
+  start=$SECONDS
+  kill -TERM "$launched"
+  got=0
+  wait "$launched" || got=$?
+  [ "$got" -eq 143 ]
+  [ $((SECONDS - start)) -lt 4 ]
+  [ "$(wc -l < "$COUNT")" -eq 1 ]
+}
