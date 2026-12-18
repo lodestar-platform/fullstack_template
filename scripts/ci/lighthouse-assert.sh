@@ -2,29 +2,69 @@
 # lighthouse-assert.sh — check the Lighthouse CI budgets (advisory; backs the lighthouse job in reusable-frontend.yml).
 #
 #   scripts/ci/lighthouse-assert.sh [CONFIG]    run from frontend/ after `lhci collect`; CONFIG defaults to lighthouserc.json
+#   scripts/ci/lighthouse-assert.sh -h | --help print the usage
 #
-# `lhci assert` exits 1 both for a failed budget and for a tool error. A failed budget leaves failed entries in
-# .lighthouseci/assertion-results.json: those become ::warning annotations and a step-summary line, and the script
-# exits 0. Anything else (no results file, nothing failed) is a tool error: the script exits with lhci's code.
-set -euo pipefail
+# `lhci assert` exits 1 both for a failed budget and for a tool error, and exits 0 when only budgets of level `warn`
+# failed or when there is no report at all. So the script reads .lighthouseci/assertion-results.json itself:
+#   - no .lighthouseci/lhr-*.json report: a tool error (exit 1, lhci does not run), "all budgets met" would be false;
+#   - failed entries (passed: false), whatever lhci's code: ::warning annotations and a step-summary line, exit 0;
+#   - no failed entry and lhci's code 0: "all budgets met" in the step summary, exit 0;
+#   - anything else (no failed entry, lhci failed): a tool error, the script exits with lhci's code;
+#   - a results file jq cannot read: exit 1 when lhci ended with 0, lhci's code otherwise.
+# The annotation text is escaped as GitHub asks (percent, carriage return, line break). A missing jq is exit 127.
+set -Eeuo pipefail
+set -o errtrace
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=/dev/null
+source "$root/scripts/lib/common.sh"
+trap 'lib_err_trap "lighthouse-assert" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+
+case "${1:-}" in
+  -h|--help)
+    echo "Usage: lighthouse-assert.sh [CONFIG]    (run from frontend/ after lhci collect; CONFIG defaults to lighthouserc.json)"
+    exit 0 ;;
+esac
+if (( $# > 1 )); then
+  fail "lighthouse-assert.sh takes at most one argument (CONFIG), not $#"
+  exit 2
+fi
 
 config="${1:-lighthouserc.json}"
 results=.lighthouseci/assertion-results.json
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
+need_tool jq pnpm
+if ! compgen -G '.lighthouseci/lhr-*.json' >/dev/null; then
+  echo "lighthouse-assert: no .lighthouseci/lhr-*.json report: lhci collect did not run or wrote nothing: a tool error" >&2
+  exit 1
+fi
+
 rm -f "$results"
 code=0
 pnpm exec lhci assert --config="$config" || code=$?
 
-if (( code == 0 )); then
-  echo 'Lighthouse CI: all budgets met' >> "$summary"
+failed=0
+if [[ -f "$results" ]]; then
+  err=0
+  failed="$(jq '[.[] | select(.passed == false)] | length' "$results" 2>&1)" || err=1
+  if (( err )); then
+    echo "lighthouse-assert: $results cannot be read by jq: $failed" >&2
+    if (( code == 0 )); then exit 1; fi
+    exit "$code"
+  fi
+fi
+
+if (( failed > 0 )); then
+  jq -r 'def esc: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+    .[] | select(.passed == false)
+    | "::warning title=Lighthouse (advisory)::" + ("\(.url) \(.auditId) \(.auditProperty // "") \(.name): expected \(.operator) \(.expected), found \(.actual)" | esc)' "$results"
+  echo "Lighthouse CI (advisory): $failed budget finding(s); see the lighthouse-reports artifact" >> "$summary"
   exit 0
 fi
 
-if [[ -f "$results" ]] && jq -e 'any(.[]; .passed == false)' "$results" >/dev/null; then
-  jq -r '.[] | select(.passed == false)
-    | "::warning title=Lighthouse (advisory)::\(.url) \(.auditId) \(.auditProperty // "") \(.name): expected \(.operator) \(.expected), found \(.actual)"' "$results"
-  echo "Lighthouse CI (advisory): $(jq '[.[] | select(.passed == false)] | length' "$results") budget finding(s); see the lighthouse-reports artifact" >> "$summary"
+if (( code == 0 )); then
+  echo 'Lighthouse CI: all budgets met' >> "$summary"
   exit 0
 fi
 
