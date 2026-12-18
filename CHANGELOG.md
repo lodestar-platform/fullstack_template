@@ -52,6 +52,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`scripts/ci/check-placeholder-leftovers.sh` no longer reports "none" when `git grep` fails.** A failure (no git tree, dubious ownership) prints `::error::` with git's message and exits 1.
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
+- **`scripts/ci/preview-cleanup.sh --sweep` no longer hides its own failures.** A preview whose entry jq could not read, or whose deploy time `date` could not read, was skipped or ended the sweep with no message, and one failed `remove` stopped the sweep, so the later closed previews stayed. Now each is an `::error::` naming the preview, the sweep goes on with the others, and it exits 1 at the end; an unreadable `helm list` output is an error too. The deploy time is read with GNU `date -d`, then the BSD form.
 
 ### Security
 
