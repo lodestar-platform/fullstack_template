@@ -667,9 +667,9 @@ _report_status() {
 # _chain_report NAME REPORT EXIT1 DETAILS CMD... — run a REPORT step; it never stops the
 # chain or fails the gate.
 #   REPORT   "must" when the scanner always writes <name>/report.json, "may" when it can
-#            run without one (license, audit).
+#            run without one (license).
 #   EXIT1    "norun" when exit 1 means the scanner failed; any other text says what exit 1
-#            means for this step and lists it under findings (license, audit).
+#            means for this step and lists it under findings (license).
 #   DETAILS  the file to read more in, relative to the output folder, or "-" for "its
 #            output above".
 # An old report.json is removed first (not on a dry run), so only this run's verdict counts.
@@ -1066,40 +1066,120 @@ cmd_vex() {
   return "$rc"
 }
 
-# _run_audit — report-only known-CVE audit over the repo's PYTHON dependencies:
-# pip-audit over requirements.txt / pyproject.toml / Pipfile. Python SCA is the
-# one supply-chain axis OSV-Scanner does NOT cover — it reads resolved JS/Go/Rust
-# lockfiles, not PEP 621 pyproject.toml — so pip-audit stays the Python auditor
-# (the local counterpart to the CI pip_audit job). npm SCA belongs to osv_scan /
-# devsec.sh osv, so it is deliberately not duplicated here (smallest complementary
-# set). pip-audit needs network, so when the tool or a manifest is absent it skips
-# with a warning (exit 0). A non-zero result is the caller's to weigh — audit
-# never gates the chain (report-only).
-_run_audit() {
-  local rc=0 ran=0
-  if command -v pip-audit >/dev/null 2>&1; then
-    if [[ -f "$REPO_ROOT/requirements.txt" || -f "$REPO_ROOT/pyproject.toml" || -f "$REPO_ROOT/Pipfile" ]]; then
-      warn "running pip-audit (report-only)…"
-      # Canonical command: pip-audit over the Python manifest in the repo root
-      # (requirements.txt / pyproject.toml / Pipfile) — the one SCA axis OSV-Scanner
-      # does not cover. Needs network; skips cleanly when no manifest is present.
-      ui::show_run pip-audit "(repo root: requirements.txt / pyproject.toml / Pipfile)"
-      ( cd "$REPO_ROOT" && pip-audit ) || rc=$?
-      ran=1
-    fi
-  fi
-  [[ "$ran" == 1 ]] || { _skipped_scan "$SEC_OUTPUT_DIR/audit" pip-audit "no pip-audit or Python manifest found"; return 0; }
-  return "$rc"
+# _audit_pinned FILE — succeeds when every requirement line in FILE is pinned with ==
+# (comments, blank lines and --hash lines are fine). Anything else could not be audited
+# without resolving, so the caller skips.
+_audit_pinned() {
+  local l re='^[A-Za-z0-9._-]+(\[[A-Za-z0-9._,-]+\])?==[A-Za-z0-9._+!-]+([[:space:]]*;.*)?([[:space:]]+--hash=.*)?$'
+  while IFS= read -r l || [[ -n "$l" ]]; do
+    l="${l%%#*}"; l="${l%\\}"
+    l="${l#"${l%%[![:space:]]*}"}"; l="${l%"${l##*[![:space:]]}"}"
+    [[ -n "$l" && "$l" != --hash=* ]] || continue
+    [[ "$l" =~ $re ]] || return 1
+  done < "$1"
 }
 
-# cmd_audit — run the report-only Python known-CVE audit (pip-audit).
+# _audit_report STATUS REASON SOURCE PACKAGES VULNS UNSCANNED — write audit/report.json.
+# Text that came from a tool has its control characters replaced by a space and is cut
+# to 200 characters.
+_audit_report() {
+  local out="$SEC_OUTPUT_DIR/audit"
+  mkdir -p "$out"
+  jq -n --arg status "$1" --arg reason "$2" --arg source "$3" --argjson packages "${4:-0}" \
+        --argjson vulns "${5:-[]}" --argjson unscanned "${6:-[]}" '
+    def c: if type == "string" then gsub("[\u0000-\u001f\u007f-\u009f]"; " ") | .[0:200] else . end;
+    {tool: "pip-audit", status: $status, source: $source, packages: $packages,
+     vulnerabilities: ($vulns | walk(c)), unscanned: ($unscanned | walk(c)), unscanned_count: ($unscanned | length)}
+    + (if $reason == "" then {} else {reason: ($reason | c)} end)' > "$out/report.json"
+}
+
+# _run_audit — report-only known-CVE audit over the repo's PYTHON dependencies: the
+# locked ones in uv.lock (exported to a private temporary requirements file, no network),
+# else a requirements.txt whose every line is pinned with ==. pip-audit audits that
+# file and nothing in its own environment. It writes audit/report.json with the status
+# of the other scanners: RED (a known vulnerability), INCOMPLETE (none, but a package
+# pip-audit could not check), GREEN, SKIPPED (a tool or the lock file is missing) or
+# ERROR (no readable result). The verdict comes from pip-audit's JSON, not its exit
+# code. Python SCA is the one axis OSV-Scanner does NOT cover; npm belongs to
+# devsec.sh osv. Always returns 0: cmd_audit reads the status. The local counterpart
+# to the CI pip-audit job.
+_run_audit() {
+  local out="$SEC_OUTPUT_DIR/audit" src="" reqs="" tmp="" rc=0 n=0 skip=""
+  [[ "$DRY_RUN" == "true" ]] || rm -f -- "$out/report.json" 2>/dev/null || :
+  if ! command -v pip-audit >/dev/null 2>&1; then
+    skip="pip-audit not found (run: make tools)"
+  elif [[ -f "$REPO_ROOT/uv.lock" ]]; then
+    command -v uv >/dev/null 2>&1 || skip="uv not found, needed to read uv.lock (run: make tools)"
+    src="uv.lock"
+  elif [[ -f "$REPO_ROOT/requirements.txt" ]]; then
+    _audit_pinned "$REPO_ROOT/requirements.txt" \
+      || skip="requirements.txt has a line that is not pinned with == (lock the dependencies with uv, or pin every line)"
+    src="requirements.txt"; reqs="$REPO_ROOT/requirements.txt"
+  else
+    skip="no uv.lock or requirements.txt found in the repository"
+  fi
+  if [[ -n "$skip" ]]; then
+    _skipped_scan "$out" pip-audit "$skip"; return 0
+  fi
+  warn "running pip-audit on $src (report-only)…"
+  ui::show_run pip-audit "(packages from $src)"
+  [[ "$DRY_RUN" != "true" ]] || return 0
+  tmp="$(mktemp -d 2>/dev/null)" || { _audit_report ERROR "could not create a temporary folder" "$src"; warn "audit: could not create a temporary folder"; return 0; }
+  local args=(-f json -o "$tmp/audit.json" --disable-pip)
+  if [[ -z "$reqs" ]]; then
+    reqs="$tmp/requirements.txt"
+    if ! ( cd "$REPO_ROOT" && uv export --frozen --all-groups --all-extras --no-emit-project \
+             --format requirements-txt -q -o "$reqs" ); then
+      _audit_report ERROR "uv export of uv.lock failed" "$src"
+      warn "audit: uv export of uv.lock failed"
+      rm -rf -- "$tmp"; return 0
+    fi
+    args+=(-r "$reqs" --require-hashes)
+  else
+    args+=(-r "$reqs" --no-deps)
+  fi
+  ( cd "$REPO_ROOT" && pip-audit "${args[@]}" ) || rc=$?
+  local j="$tmp/audit.json" vulns unscanned
+  if ! n="$(jq -er '.dependencies | arrays | length' "$j" 2>/dev/null)"; then
+    _audit_report ERROR "pip-audit exited $rc and wrote no readable result (no network?)" "$src"
+    warn "audit: pip-audit exited $rc and wrote no readable result"
+    rm -rf -- "$tmp"; return 0
+  fi
+  vulns="$(jq -c '[.dependencies[] | select((.vulns // []) | length > 0) | .name as $n | .version as $v
+                   | .vulns[] | {package: $n, version: $v, id: .id, fixed: (.fix_versions // [])}]' "$j")"
+  unscanned="$(jq -c '[.dependencies[] | select(.skip_reason != null)
+                       | {package: .name, version: (.version // ""), reason: .skip_reason}]' "$j")"
+  rm -rf -- "$tmp"
+  ui::info "audit: $n packages audited from $src"
+  if [[ "$vulns" != "[]" ]]; then
+    _audit_report RED "" "$src" "$n" "$vulns" "$unscanned"
+    jq -r '.vulnerabilities[] | "audit: \(.package) \(.version): \(.id), fixed in \(if (.fixed | length) > 0 then (.fixed | join(", ")) else "no known version" end)"' \
+      "$out/report.json" | while IFS= read -r l; do warn "$l"; done
+  elif (( rc != 0 )); then
+    _audit_report ERROR "pip-audit exited $rc but its result lists no vulnerability" "$src" "$n" "[]" "$unscanned"
+    warn "audit: pip-audit exited $rc but its result lists no vulnerability"
+  elif [[ "$unscanned" != "[]" ]]; then
+    _audit_report INCOMPLETE "" "$src" "$n" "[]" "$unscanned"
+    warn "audit: $(jq '.unscanned_count' "$out/report.json") package(s) were not checked, see $out/report.json"
+  else
+    _audit_report GREEN "" "$src" "$n"
+    success "audit: no known vulnerabilities"
+  fi
+  return 0
+}
+
+# cmd_audit — run the report-only Python known-CVE audit (pip-audit). Exit 1 for a
+# finding or an error, 0 for a clean, incomplete or skipped audit.
 cmd_audit() {
-  lib_banner "audit" "Python known-CVE audit (pip-audit, report-only)"
+  lib_banner "audit" "Python known-CVE audit of the locked dependencies (pip-audit, report-only)"
   _bootstrap
   _prep_scan_env
   local rc=0
   _invoke_ci _run_audit || rc=$?
-  (( rc == 0 )) || rc=1                      # as before: any failure of pip-audit is exit 1
+  if [[ "$DRY_RUN" != "true" ]]; then
+    case "$(_report_status audit)" in RED|ERROR|UNREADABLE) rc=1 ;; esac
+  fi
+  (( rc == 0 )) || rc=1
   return "$rc"
 }
 
@@ -1271,7 +1351,7 @@ cmd_all() {
   _clear_grant_output
   _chain_report license     may "a policy violation or a broken policy" grant/summary.txt bash "$LICENSE_SCAN_SH" "${license_args[@]}"
   _chain_stop  vex          bash "$VEX_GEN_SH"     "$SEC_OUTPUT_DIR" "$SCAN_ENV" "$DIGEST_ENV"
-  _chain_report audit       may "pip-audit found something or failed, see its output" - _run_audit
+  _chain_report audit       must norun audit/report.json _run_audit
   _chain_stop  ci-hardening bash "$CI_HARDEN_SH"   "$REPO_ROOT" "$SEC_OUTPUT_DIR"
 
   local rc=0
@@ -1431,7 +1511,7 @@ Subcommands:
   vex            Generate / emit VEX
   sbomqs         Score SBOM quality + NTIA compliance (sbomqs) — report-only (extra args pass through)
   sbom-utility   Validate the SBOM schema (CycloneDX sbom-utility) — report-only (extra args pass through)
-  audit          Run the security audit
+  audit          Audit the locked Python dependencies (uv.lock) for known CVEs (pip-audit) — report-only
   ci-hardening   Check CI supply-chain hardening
   all            Run every step
   clean          Remove local security artifacts; asks first (--yes/-y answers; no TTY needs --yes);

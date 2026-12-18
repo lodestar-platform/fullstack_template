@@ -15,6 +15,8 @@
 # dir, so module state and PATH never bleed between cases.
 # -----------------------------------------------------------------------------
 
+# Each test sets its stand-in variables in its own subshell: that is the point.
+# shellcheck disable=SC2030,SC2031
 setup() {
   # $BATS_TEST_DIRNAME is this file's dir (.../tests); devsec.sh is its parent.
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/devsec.sh"
@@ -377,21 +379,204 @@ EOF
   [[ "$(grep "passed:" <<<"$output")" != *audit* ]]
 }
 
-@test "audit: pip-audit exit 1 is findings; another code could not run; exit code unchanged" {
-  _setup_chain
-  printf '[project]\n' > "$REPO_ROOT/pyproject.toml"
-  printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/pip-audit"
-  chmod +x "$BATS_TEST_TMPDIR/bin/pip-audit"
-  run bash "$SCRIPT" all
+# _audit_stubs — stand-ins for pip-audit and uv (never the real ones). pip-audit logs its
+# arguments and a copy of the file given with -r, writes $PA_JSON to the -o file when that
+# is set, and exits $PA_EXIT. uv "exports" a file with hashes, logs its arguments, exits $UV_EXIT.
+# devsec.sh takes its repository root from where it lives, so the tests run a copy of
+# infra/security inside a fake repository ($REPO_ROOT), which gets a uv.lock.
+_audit_stubs() {
+  local bindir="$BATS_TEST_TMPDIR/bin"
+  REPO_ROOT="$BATS_TEST_TMPDIR/fake"
+  mkdir -p "$REPO_ROOT/infra"
+  cp -r "$(dirname "$(dirname "$BATS_TEST_DIRNAME")")" "$REPO_ROOT/infra/security"
+  rm -rf "$REPO_ROOT/infra/security/local/tests"
+  SCRIPT="$REPO_ROOT/infra/security/local/devsec.sh"
+  export REPO_ROOT
+  printf 'version = 1\n' > "$REPO_ROOT/uv.lock"
+  cat > "$bindir/pip-audit" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/pip-audit.log"
+args=("$@")
+for ((i=0; i<${#args[@]}; i++)); do
+  case "${args[$i]}" in
+    -o) out="${args[$((i+1))]}" ;;
+    -r) req="${args[$((i+1))]}" ;;
+  esac
+done
+printf '%s\n' "$req" > "$BATS_TEST_TMPDIR/pip-audit.req-path"
+cp "$req" "$BATS_TEST_TMPDIR/pip-audit.req" 2>/dev/null
+[[ -z "${PA_JSON:-}" ]] || printf '%s' "$PA_JSON" > "$out"
+exit "${PA_EXIT:-0}"
+EOF
+  cat > "$bindir/uv" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/uv.log"
+args=("$@")
+for ((i=0; i<${#args[@]}; i++)); do
+  [[ "${args[$i]}" != -o ]] || out="${args[$((i+1))]}"
+done
+[[ "${UV_EXIT:-0}" -ne 0 ]] || printf 'alpha==1.0 \\\n    --hash=sha256:abc\n' > "$out"
+exit "${UV_EXIT:-0}"
+EOF
+  chmod +x "$bindir/pip-audit" "$bindir/uv"
+}
+
+_audit_status() { jq -r '.status' "$BATS_TEST_TMPDIR/audit/report.json"; }
+
+CLEAN_JSON='{"dependencies":[{"name":"alpha","version":"1.0","vulns":[]},{"name":"beta","version":"2.0","vulns":[]}],"fixes":[]}'
+
+@test "audit: a clean uv.lock is GREEN, from the exported lock, with the count and the file in the log" {
+  _setup_chain; _audit_stubs
+  PA_JSON="$CLEAN_JSON" run bash "$SCRIPT" audit
   [ "$status" -eq 0 ]
-  [[ "$output" == *"findings: audit (pip-audit found something or failed, see its output)"* ]]
-  printf '#!/usr/bin/env bash\nexit 3\n' > "$BATS_TEST_TMPDIR/bin/pip-audit"
-  run bash "$SCRIPT" all
+  [ "$(_audit_status)" = GREEN ]
+  [ "$(jq -r '.packages' "$BATS_TEST_TMPDIR/audit/report.json")" = 2 ]
+  [[ "$output" == *"2 packages audited from uv.lock"* ]]
+  grep -q -- 'export --frozen --all-groups --all-extras --no-emit-project --format requirements-txt' "$BATS_TEST_TMPDIR/uv.log"
+  grep -q -- '--require-hashes' "$BATS_TEST_TMPDIR/pip-audit.log"
+  grep -q -- '--disable-pip' "$BATS_TEST_TMPDIR/pip-audit.log"
+  grep -q -- '-f json' "$BATS_TEST_TMPDIR/pip-audit.log"
+  grep -q 'alpha==1.0' "$BATS_TEST_TMPDIR/pip-audit.req"     # it audited the exported lock
+}
+
+@test "audit: the temporary export is removed" {
+  _setup_chain; _audit_stubs
+  PA_JSON="$CLEAN_JSON" run bash "$SCRIPT" audit
   [ "$status" -eq 0 ]
-  [[ "$output" == *"could not run: audit (exit 3)"* ]]
-  # the audit subcommand alone keeps its exit code 1
+  [ -s "$BATS_TEST_TMPDIR/pip-audit.req-path" ]
+  [ ! -e "$(cat "$BATS_TEST_TMPDIR/pip-audit.req-path")" ]
+}
+
+@test "audit: a vulnerability is RED, names package, version, id and fix; exit 1; findings in the chain, which still exits 0" {
+  _setup_chain; _audit_stubs
+  export PA_EXIT=1 PA_JSON='{"dependencies":[{"name":"alpha","version":"1.0","vulns":[{"id":"PYSEC-1","fix_versions":["1.1","1.2"]}]},{"name":"beta","version":"2.0","vulns":[]}]}'
   run bash "$SCRIPT" audit
   [ "$status" -eq 1 ]
+  [ "$(_audit_status)" = RED ]
+  [[ "$output" == *"alpha 1.0: PYSEC-1, fixed in 1.1, 1.2"* ]]
+  [ "$(jq -r '.vulnerabilities[0].id' "$BATS_TEST_TMPDIR/audit/report.json")" = PYSEC-1 ]
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"findings: audit"* ]]
+  [[ "$output" != *"pip-audit found something or failed"* ]]
+}
+
+@test "audit: a package pip-audit could not check is INCOMPLETE, exit 0, with the unscanned list" {
+  _setup_chain; _audit_stubs
+  export PA_JSON='{"dependencies":[{"name":"alpha","version":"1.0","vulns":[]},{"name":"gamma","version":"3.0","skip_reason":"Dependency not found on PyPI"}]}'
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [ "$(_audit_status)" = INCOMPLETE ]
+  [ "$(jq -r '.unscanned_count' "$BATS_TEST_TMPDIR/audit/report.json")" = 1 ]
+  [ "$(jq -r '.unscanned[0].package' "$BATS_TEST_TMPDIR/audit/report.json")" = gamma ]
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"incomplete: audit"* ]]
+}
+
+@test "audit: text from pip-audit is cleaned of control characters" {
+  _setup_chain; _audit_stubs
+  export PA_JSON='{"dependencies":[{"name":"gamma","version":"3.0","skip_reason":"bad\u001b[31m reason\u0007"}]}'
+  run bash "$SCRIPT" audit
+  [ "$(_audit_status)" = INCOMPLETE ]
+  [ "$(jq -r '.unscanned[0].reason' "$BATS_TEST_TMPDIR/audit/report.json")" = "bad [31m reason " ]
+}
+
+@test "audit: no readable result (even with exit 0) is ERROR; exit 1; could not run in the chain" {
+  _setup_chain; _audit_stubs
+  export PA_EXIT=1
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 1 ]
+  [ "$(_audit_status)" = ERROR ]
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not run: audit (status ERROR)"* ]]
+  export PA_EXIT=0 PA_JSON='not json'
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 1 ]
+  [ "$(_audit_status)" = ERROR ]
+}
+
+@test "audit: exit 1 with a result that lists no vulnerability is ERROR, not GREEN" {
+  _setup_chain; _audit_stubs
+  PA_EXIT=1 PA_JSON="$CLEAN_JSON" run bash "$SCRIPT" audit
+  [ "$status" -eq 1 ]
+  [ "$(_audit_status)" = ERROR ]
+}
+
+@test "audit: a failed uv export is ERROR and pip-audit does not run" {
+  _setup_chain; _audit_stubs
+  UV_EXIT=2 run bash "$SCRIPT" audit
+  [ "$status" -eq 1 ]
+  [ "$(_audit_status)" = ERROR ]
+  [[ "$(jq -r '.reason' "$BATS_TEST_TMPDIR/audit/report.json")" == *"uv export"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/pip-audit.log" ]
+}
+
+@test "audit: no pip-audit is SKIPPED and the reason says how to get it" {
+  _setup_chain; _audit_stubs
+  rm "$BATS_TEST_TMPDIR/bin/pip-audit"
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [ "$(_audit_status)" = SKIPPED ]
+  [[ "$(jq -r '.reason' "$BATS_TEST_TMPDIR/audit/report.json")" == *"pip-audit"*"make tools"* ]]
+}
+
+@test "audit: uv.lock without uv is SKIPPED and the reason names uv" {
+  _setup_chain; _audit_stubs
+  rm "$BATS_TEST_TMPDIR/bin/uv"
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [ "$(_audit_status)" = SKIPPED ]
+  [[ "$(jq -r '.reason' "$BATS_TEST_TMPDIR/audit/report.json")" == *"uv not found"*"make tools"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/pip-audit.log" ]
+}
+
+@test "audit: a repository with a pyproject.toml but no lock is SKIPPED, pip-audit does not run" {
+  _setup_chain; _audit_stubs
+  rm "$REPO_ROOT/uv.lock"
+  printf '[project]\n' > "$REPO_ROOT/pyproject.toml"
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [ "$(_audit_status)" = SKIPPED ]
+  [ ! -e "$BATS_TEST_TMPDIR/pip-audit.log" ]
+}
+
+@test "audit: no uv.lock but a fully pinned requirements.txt is audited with --no-deps" {
+  _setup_chain; _audit_stubs
+  rm "$REPO_ROOT/uv.lock"
+  printf '# pins\nalpha==1.0 \\\n    --hash=sha256:abc\nbeta[extra]==2.0 ; python_version > "3"\n' > "$REPO_ROOT/requirements.txt"
+  PA_JSON="$CLEAN_JSON" run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [ "$(_audit_status)" = GREEN ]
+  [[ "$output" == *"2 packages audited from requirements.txt"* ]]
+  grep -q -- '--no-deps' "$BATS_TEST_TMPDIR/pip-audit.log"
+  grep -q -- "-r $REPO_ROOT/requirements.txt" "$BATS_TEST_TMPDIR/pip-audit.log"
+  [ ! -e "$BATS_TEST_TMPDIR/uv.log" ]
+}
+
+@test "audit: a requirements.txt with a line that is not pinned with == is SKIPPED" {
+  _setup_chain; _audit_stubs
+  rm "$REPO_ROOT/uv.lock"
+  printf 'alpha==1.0\nbeta>=2.0\n' > "$REPO_ROOT/requirements.txt"
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [ "$(_audit_status)" = SKIPPED ]
+  [[ "$(jq -r '.reason' "$BATS_TEST_TMPDIR/audit/report.json")" == *"not pinned"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/pip-audit.log" ]
+}
+
+@test "audit: an old report never stands for this run" {
+  _setup_chain; _audit_stubs
+  mkdir -p "$BATS_TEST_TMPDIR/audit"
+  printf '%s' '{"status":"GREEN"}' > "$BATS_TEST_TMPDIR/audit/report.json"
+  PA_EXIT=1 run bash "$SCRIPT" audit
+  [ "$(_audit_status)" = ERROR ]
+}
+
+@test "audit: the help line and the banner name the lock file" {
+  run bash "$SCRIPT" help
+  [[ "$output" == *"audit"*"uv.lock"* ]]
 }
 
 @test "a scanner that exits 0 and writes no report could not run" {
@@ -423,7 +608,7 @@ EOF
   run bash "$SCRIPT" all
   [[ "${lines[-1]}" == *"osv: $BATS_TEST_TMPDIR/osv/report.json"* ]]
   [[ "${lines[-1]}" == *"k8s: $BATS_TEST_TMPDIR/k8s/report.json"* ]]
-  [[ "${lines[-1]}" == *"audit: its output above"* ]]
+  [[ "${lines[-1]}" == *"audit: $BATS_TEST_TMPDIR/audit/report.json"* ]]
 }
 
 @test "an old report that cannot be removed does not stop the chain" {
@@ -483,9 +668,9 @@ EOF
   export OSV_BIN="$BATS_TEST_TMPDIR/bin/osv-scanner" OSV_EXIT="$1"
   OSV_SCAN_SH="$(dirname "$BATS_TEST_DIRNAME")/scan-osv.sh"
   export OSV_SCAN_SH
-  # A stand-in, so a laptop with the real pip-audit never runs it here.
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/pip-audit"
-  chmod +x "$BATS_TEST_TMPDIR/bin/pip-audit"
+  # Stand-ins, so a laptop with the real pip-audit never runs it here.
+  _audit_stubs
+  export PA_JSON="$CLEAN_JSON"
 }
 
 @test "real scan-osv.sh: a clean scan is a pass in the chain, and keeps .results" {
