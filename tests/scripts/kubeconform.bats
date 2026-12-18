@@ -29,9 +29,9 @@ setup() {
   : > "$P/deploy/cloudflared/c.yaml"
   printf '#!/usr/bin/env bash\necho "kind: ConfigMap"\n' > "$P/scripts/k8s-bootstrap.sh"
   chmod +x "$P/scripts/k8s-bootstrap.sh"
-  # helm: 30 kinds (the floor is 27); fails when its arguments hold $STUB_HELM_FAIL_ON; adds a bad document
+  # helm: 30 kinds (the floor is 27); fails when its arguments hold $STUB_HELM_FAIL_WHEN; adds a bad document
   # when they hold $STUB_HELM_BAD
-  stub helm '[[ -z "${STUB_HELM_FAIL_ON:-}" || "$*" != *"$STUB_HELM_FAIL_ON"* ]] || { echo "boom from helm" >&2; exit 1; }
+  stub helm '[[ -z "${STUB_HELM_FAIL_WHEN:-}" || "$*" != *"$STUB_HELM_FAIL_WHEN"* ]] || { echo "boom from helm" >&2; exit 1; }
 for _ in $(seq 30); do echo "kind: ConfigMap"; done
 [[ -z "${STUB_HELM_BAD:-}" || "$*" != *"$STUB_HELM_BAD"* ]] || echo "# BADDOC"'
   # kubeconform: the canaries (unknownField, Widget) fail unless $STUB_CANARY_PASS; a BADDOC fails
@@ -40,8 +40,8 @@ if grep -qE "unknownField|Widget" "$f"; then [[ -z "${STUB_CANARY_PASS:-}" ]] ||
 if grep -q BADDOC "$f"; then echo "bad document"; exit 1; fi
 echo "Summary: 30 resources found parsing stdin - Valid: 30, Invalid: 0, Errors: 0, Skipped: 0"'
   stub yq ':'
-  # python3: the generator writes one file into its last argument, then dies when $STUB_PY_DIE
-  stub python3 'if [[ "$*" == *" core "* ]]; then mkdir -p "${@: -1}"; echo "{}" > "${@: -1}/a.json"; [[ -z "${STUB_PY_DIE:-}" ]] || exit 1; fi'
+  # python3: the generator writes one file into its last argument, then dies when $STUB_GENERATOR_DIE
+  stub python3 'if [[ "$*" == *" core "* ]]; then mkdir -p "${@: -1}"; echo "{}" > "${@: -1}/a.json"; [[ -z "${STUB_GENERATOR_DIE:-}" ]] || exit 1; fi'
   ORIG_PATH="$PATH"
   export TMPDIR="$BATS_TEST_TMPDIR/tmp"
   mkdir -p "$TMPDIR"
@@ -67,7 +67,7 @@ path_without() {
 }
 
 @test "a failed render shows its stderr, the run goes on, exit 1, the count and the name in the last message" {
-  STUB_HELM_FAIL_ON="monitoring.flavour=gmp" run --separate-stderr bash "$SCRIPT"
+  STUB_HELM_FAIL_WHEN="monitoring.flavour=gmp" run --separate-stderr bash "$SCRIPT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"FAIL dev edge gmp: the render failed"* ]]
   [[ "$output" == *"boom from helm"* ]]
@@ -181,7 +181,7 @@ path_without() {
 }
 
 @test "a generator that stops half way leaves no schemas the next run takes as complete" {
-  STUB_PY_DIE=1 run bash "$SCRIPT"
+  STUB_GENERATOR_DIE=1 run bash "$SCRIPT"
   [ "$status" -ne 0 ]
   [ ! -e "$CORE/.stamp" ]
   [ ! -e "$CORE" ]
@@ -206,7 +206,7 @@ path_without() {
 @test "the work directory is removed on exit, also after a failure" {
   run bash "$SCRIPT"
   [ -z "$(ls -A "$TMPDIR")" ]
-  STUB_HELM_FAIL_ON="gmp" run bash "$SCRIPT"
+  STUB_HELM_FAIL_WHEN="gmp" run bash "$SCRIPT"
   [ "$status" -eq 1 ]
   [ -z "$(ls -A "$TMPDIR")" ]
 }
