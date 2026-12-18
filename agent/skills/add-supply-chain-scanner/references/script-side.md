@@ -197,6 +197,9 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
 2. **Finding** — reports still written, exit per contract (0 for advisory).
 3. **Install-fail / no toolchain** — honest `SKIPPED` (`.status`=SKIPPED, `exit 0`,
    `[[ "$output" != *"ERROR @"* ]]`), never a false clean.
+4. **An input the tool could not scan** (per-input scanners) — not "0 issues": some
+   not scanned and no finding is `INCOMPLETE` (exit 0), none scanned or an unreadable
+   manifest is `ERROR` (exit 1, not `die`, which exits 2).
 
 ## Anatomy of a scanner script — `infra/security/local/scan-<name>.sh`
 
@@ -220,7 +223,8 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    before the reports exist (a finding exits non-zero → it's the verdict).
 9. Write SARIF `<name>.sarif` (`version:"2.1.0"`, empty-doc
    fallback) for the code scanning upload.
-10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED) — what
+10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED, and for a per-input scanner
+    INCOMPLETE/ERROR, see `scan-malware-heuristic.sh`) — what
     `_report_status`/bats assert.
 11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
 12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).

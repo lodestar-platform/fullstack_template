@@ -65,8 +65,10 @@ Answer these before writing code; they select the branches below:
    inputs (missing manifest = skip cleanly, never fatal), run the tool with its
    non-zero exit captured into a verdict var (so `set -e`/ERR can't abort before
    reports are written), write a SARIF (`<name>.sarif`) for
-   the code scanning upload, write `report.json` with a `.status` (GREEN/RED/SKIPPED),
-   then exit per the contract. **Installs are checksum-verified only** — never
+   the code scanning upload, write `report.json` with a `.status` (GREEN/RED/SKIPPED;
+   add INCOMPLETE for "some inputs not scanned" and ERROR, exit 1, for "none scanned" or an
+   unreadable manifest: an input the tool could not scan is never "0 issues", see
+   `scan-malware-heuristic.sh`), then exit per the contract. **Installs are checksum-verified only** — never
    `curl | bash`; a failed install must degrade to an honest `SKIPPED`, never
    hard-die (`trap_err`) and never falsely report green.
 
@@ -123,7 +125,7 @@ A scanner is "added the right way" only when all hold:
 - [ ] Non-zero tool exit is captured as a verdict — reports are written *first*.
 - [ ] `report.json` has `.status`; SARIF written for code scanning.
 - [ ] Advisory↔gate and the job form (matrix leg vs blocking job) agree with step 0's classification.
-- [ ] bats covers clean / finding / SKIPPED; `pytest` CI-contract test passes.
+- [ ] bats covers clean / finding / SKIPPED, and, for a per-input scanner, an input it could not scan (INCOMPLETE, ERROR); `pytest` CI-contract test passes.
 - [ ] `shellcheck` clean; real `devsec.sh <name>` run verified.
 - [ ] `wiki/security.md`, tooling-assessment, and `local/README.md` updated.
 

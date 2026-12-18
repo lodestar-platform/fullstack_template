@@ -266,14 +266,20 @@ jobs:
           report="$(dirname "$SEC_OUTPUT_DIR/$SARIF")/report.json"
           status="$(jq -r 'if type == "object" then (.status // empty) else empty end' "$report" 2>/dev/null || true)"
           count="$(jq '[.runs[]?.results[]?] | length' "$SEC_OUTPUT_DIR/$SARIF" 2>/dev/null || echo 0)"
+          unscanned="$(jq -r 'if type == "object" then ((.unscanned // []) | length) else 0 end' "$report" 2>/dev/null || echo 0)"
           if [[ "$status" == "SKIPPED" ]]; then
             echo "::warning::${TOOL_ID} was skipped (see the report); nothing was scanned"
             echo "- ${TOOL_ID}: SKIPPED" >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$status" == "RED" ]] || (( count > 0 )); then
             echo "::warning::${TOOL_ID} reported findings (advisory); see the ${TOOL_ID} artifact"
             echo "- ${TOOL_ID}: findings (advisory)" >> "$GITHUB_STEP_SUMMARY"
-          else
+          elif (( unscanned == 0 )); then
             echo "- ${TOOL_ID}: no findings" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # Only the heuristic scan lists packages it could not scan: "not scanned" is not "no findings".
+          if (( unscanned > 0 )); then
+            echo "::warning::${TOOL_ID}: ${unscanned} package(s) were not scanned (status ${status}); see the ${TOOL_ID} artifact"
+            echo "- ${TOOL_ID}: ${unscanned} package(s) not scanned (status ${status})" >> "$GITHUB_STEP_SUMMARY"
           fi
       # A SKIPPED wrapper leaves {"runs":[]}; uploading that only prints a misleading warning.
       - name: Check the SARIF has runs
