@@ -1873,7 +1873,7 @@ QUOTEDYAML='"Resources":
 # _only FILE TEXT — scan a repository that holds only this file.
 _only() {
   root="$BATS_TEST_TMPDIR/only"
-  rm -rf "${BATS_TEST_TMPDIR:?}/only"
+  rm -rf "${root:?}"
   mkdir -p "$root"
   printf '%s\n' "$2" > "$root/$1"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
