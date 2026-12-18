@@ -383,23 +383,42 @@ fix() {
 }
 
 # A signal during the download: the stand-in says it runs, then waits on a fifo; the whole process group
-# gets the signal, as a terminal's Ctrl-C would send it. A background job starts with INT ignored, so perl
-# resets it before it runs the script.
+# gets the signal, as a terminal's Ctrl-C would send it. A background job starts with INT ignored, and a
+# caller may ignore TERM and HUP, so perl resets all three before it runs the script. Every wait has a
+# limit: a run that does not get through fails with a message. The fifos are opened read-write, so an open
+# never blocks, and teardown ends the group this test started and no other.
 signal_during_download() {
-  local pid rc=0
+  local pid rc=0 i fd hold reset
   mkdir -p "$BATS_TEST_TMPDIR/tmp"
   mkfifo "$BATS_TEST_TMPDIR/blk.ready" "$BATS_TEST_TMPDIR/blk.hold"
+  exec {fd}<> "$BATS_TEST_TMPDIR/blk.ready"
+  exec {hold}<> "$BATS_TEST_TMPDIR/blk.hold"
+  : "$hold"
   # shellcheck disable=SC2016
-  reset='$SIG{INT} = "DEFAULT"; exec @ARGV'
+  reset='$SIG{$_} = "DEFAULT" for qw(INT TERM HUP); exec @ARGV'
   env STUB_BLOCK="$BATS_TEST_TMPDIR/blk" TMPDIR="$BATS_TEST_TMPDIR/tmp" DEBIAN_FIXES="libc6=2.41-12+deb13u5" \
     setsid perl -e "$reset" bash "$SCRIPT" "$BASE" "$OUT" > /dev/null 2>&1 &
   pid=$!
-  read -r -t 10 < "$BATS_TEST_TMPDIR/blk.ready"
+  SIGNAL_PGID="$pid"
+  read -r -t 10 -u "$fd" || { echo "the download stand-in did not report within 10 s" >&3; false; }
   [ -n "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
-  kill -"$1" -- "-$pid"
+  kill -"$1" -- "-$SIGNAL_PGID"
+  for ((i = 0; i < 150; i++)); do
+    kill -0 "$pid" 2> /dev/null || break
+    read -r -t 0.1 -u "$fd" || true
+  done
+  if kill -0 "$pid" 2> /dev/null; then
+    echo "the script did not end within 15 s of $1" >&3
+    false
+  fi
   wait "$pid" || rc=$?
   [ "$rc" -eq "$2" ]
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+teardown() {
+  # Only a group this test recorded; an unset or empty number signals nothing.
+  [[ -z "${SIGNAL_PGID:-}" ]] || kill -KILL -- "-$SIGNAL_PGID" 2> /dev/null || true
 }
 
 @test "INT during a download ends the script with 130 and removes the temporary folder" {

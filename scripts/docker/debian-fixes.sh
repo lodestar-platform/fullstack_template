@@ -12,6 +12,7 @@
 #
 # Exit codes: 0 done (or help); 1 the build is refused (an entry, the base, a download or a check);
 # 2 wrong use (arguments, unknown option, <base-root> not a directory); 129, 130, 143 ended by HUP, INT, TERM.
+# A signal that the caller ignores when the script starts (a background job, nohup) stays ignored.
 #
 # standard S04: copied alone into a bare image stage, so it sources no library
 #
