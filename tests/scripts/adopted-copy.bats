@@ -5,6 +5,8 @@
 # without the ruff and helm the adoption needs. adopt-e2e.bats runs it on this repository.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   S="$BATS_TEST_TMPDIR/src"
@@ -56,4 +58,77 @@ copy() { (cd "$S" && bash "$REPO/scripts/ci/adopted-copy.sh" "$D"); }
   [ "$status" -eq 2 ]
   [[ "$output" == *"no pinned helm and plugin"* ]]
   [ ! -e "$D" ]
+}
+
+@test "the last line on stdout is 'adopted-copy: DEST' and nothing else goes there after it" {
+  run --separate-stderr copy
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "adopted-copy: $D" ]
+}
+
+@test "-h and --help print the usage on stdout, no destination is exit 2, an extra argument is exit 2" {
+  run --separate-stderr bash "$REPO/scripts/ci/adopted-copy.sh" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"adopted-copy.sh DEST"* ]]
+  run bash "$REPO/scripts/ci/adopted-copy.sh" -h
+  [ "$status" -eq 0 ]
+  run --separate-stderr bash "$REPO/scripts/ci/adopted-copy.sh"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"usage"* ]]
+  run bash "$REPO/scripts/ci/adopted-copy.sh" "$D" "$D.two"
+  [ "$status" -eq 2 ]
+}
+
+@test "a destination that is not empty is exit 2" {
+  mkdir -p "$D"
+  : > "$D/file"
+  run copy
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"is not empty"* ]]
+}
+
+@test "a destination folder that cannot be read is an error, not an empty folder" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads any folder"
+  mkdir -p "$D"
+  chmod 000 "$D"
+  run copy
+  chmod 755 "$D"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read $D"* ]]
+  [ ! -e "$D/kept.txt" ]
+}
+
+@test "the two commits do not depend on the user's git settings" {
+  H="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$H/hooks" "$H/tpl/hooks"
+  for hook in pre-commit commit-msg; do
+    printf '#!/bin/sh\ntouch "%s/hook-ran"\nexit 1\n' "$H" > "$H/hooks/$hook"
+    printf '#!/bin/sh\ntouch "%s/hook-ran"\nexit 1\n' "$H" > "$H/tpl/hooks/$hook"
+  done
+  chmod +x "$H"/hooks/* "$H"/tpl/hooks/*
+  printf '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = %s/hooks\n[init]\n\ttemplateDir = %s/tpl\n[user]\n\tname = Someone Else\n\temail = else@example.test\n' "$H" "$H" > "$H/.gitconfig"
+  run env HOME="$H" GIT_CONFIG_GLOBAL="$H/.gitconfig" GIT_AUTHOR_NAME=Other GIT_COMMITTER_NAME=Other \
+    GIT_AUTHOR_EMAIL=other@example.test GIT_COMMITTER_EMAIL=other@example.test \
+    bash -c 'cd "$1" && bash "$2/scripts/ci/adopted-copy.sh" "$3"' _ "$S" "$REPO" "$D"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$H/hook-ran" ]
+  run git -C "$D" log --format='%an <%ae>|%cn <%ce>|%G?'
+  [ "${lines[0]}" = "adopted-copy <adopted-copy@example.test>|adopted-copy <adopted-copy@example.test>|N" ]
+  [ "${lines[1]}" = "${lines[0]}" ]
+}
+
+@test "after a failure the half-made copy stays, and stderr says where and that the next run needs an empty folder" {
+  printf '#!/bin/sh\nexit 1\n' > "$S/infra/adapt/adopt.sh"
+  run --separate-stderr copy
+  [ "$status" -eq 1 ]
+  [ -f "$D/kept.txt" ]
+  [[ "$stderr" == *"$D"* && "$stderr" == *"empty"* ]]
+  [ "$output" = "" ]
+}
+
+@test "a refusal before the copy starts leaves no half-made copy and no such message" {
+  rm "$S/.venv/bin/ruff"
+  run --separate-stderr copy
+  [ "$status" -eq 2 ]
+  [[ "$stderr" != *"half"* ]]
 }
