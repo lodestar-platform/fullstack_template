@@ -5,11 +5,11 @@
 # scripts/rescan_report.py reads. grype exits 2 when it finds something at the config's fail-on severity:
 # a finding, not an error. Registry auth comes from the GRYPE_REGISTRY_AUTH_* and docker login of the caller.
 #
-# Usage: rescan-scan.sh [-h|--help]
+# Usage: rescan-scan.sh [-h|--help]   (any other argument is wrong use)
 # Env: IMAGE_REPOSITORY, IMAGE_DIGEST and IMAGE_SHORT (required); GRYPE_CONFIG (default
 #      infra/security/grype.yaml). Needs docker, grype and jq; writes parts/ and findings/ in the current folder.
 # Exit: 0 scanned (a grype finding, exit 2, is not an error); 1 a variable is unset, the platforms cannot be
-# read or listed, or grype or jq failed; 127 a tool is missing.
+# read or listed, or grype or jq failed; 2 an argument other than -h or --help; 127 a tool is missing.
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -18,7 +18,9 @@ source "$REPO_ROOT/scripts/lib/common.sh"
 trap 'lib_err_trap "rescan-scan" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
+  "") ;;
   -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "rescan-scan: unknown argument: $1; run scripts/ci/rescan-scan.sh --help" >&2; exit 2 ;;
 esac
 
 : "${IMAGE_REPOSITORY:?}" "${IMAGE_DIGEST:?}" "${IMAGE_SHORT:?}"
@@ -26,13 +28,19 @@ need_tool docker grype jq
 ref="${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"
 config="${GRYPE_CONFIG:-infra/security/grype.yaml}"
 mkdir -p findings parts
+rm -f "findings/${IMAGE_SHORT}.json"  # a failed run must leave no result of an earlier one
 
 # The platform list must be readable: a failure here must never fall back to scanning one platform.
 if ! raw="$(docker buildx imagetools inspect --raw "${ref}")"; then
   echo "::error::cannot read the platforms of ${ref} (docker buildx imagetools inspect failed); not scanning one platform only" >&2
   exit 1
 fi
-if jq -e 'has("manifests")' <<<"${raw}" >/dev/null 2>&1; then
+# One jq call decides: index or single manifest. Its failure (also a body that is no JSON) stops the script.
+if ! kind="$(jq -r 'if type != "object" then "invalid" elif has("manifests") then "index" else "manifest" end' <<<"${raw}")"; then
+  echo "::error::cannot parse the manifest of ${ref} to list its platforms" >&2
+  exit 1
+fi
+if [[ "${kind}" == index ]]; then
   # os/arch[/variant] of every real manifest; attestation manifests carry the platform unknown/unknown.
   if ! list="$(jq -r '.manifests[]?.platform | select(. != null and .os != "unknown")
     | "\(.os)/\(.architecture)" + (if .variant then "/\(.variant)" else "" end)' <<<"${raw}")"; then
@@ -44,7 +52,7 @@ if jq -e 'has("manifests")' <<<"${raw}" >/dev/null 2>&1; then
     exit 1
   fi
   mapfile -t platforms <<<"${list}"
-elif jq -e 'type == "object"' <<<"${raw}" >/dev/null 2>&1; then
+elif [[ "${kind}" == manifest ]]; then
   platforms=("") # a plain single-platform manifest
 else
   echo "::error::cannot parse the manifest of ${ref} to list its platforms" >&2

@@ -206,3 +206,30 @@ jq_stops_the_list() {
   [ -z "$output" ]
   [[ "$stderr" == *"::error::cannot read the platforms"* ]]
 }
+
+@test "an unknown option or a stray word exits 2 and no tool is called" {
+  for arg in --hepl stray -x; do
+    run bash "$SCRIPT" "$arg"
+    [ "$status" -eq 2 ] || { echo "$arg: status $status"; return 1; }
+    [[ "$output" == *"$arg"* ]]
+  done
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "a jq that fails only on its first call does not turn an index into a single manifest" {
+  local real
+  real="$(command -v jq)"
+  stub jq "n=\"$BATS_TEST_TMPDIR/jq-calls\"; if [[ ! -e \"\$n\" ]]; then : > \"\$n\"; exit 5; fi; exec \"$real\" \"\$@\""
+  STUB_RAW="$INDEX" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::cannot parse the manifest of ghcr.io/o/r/backend@sha256:abc"* ]]
+  run ! grep -q '^grype ' "$STUB_LOG"
+}
+
+@test "a findings file of an earlier run is removed, so a failed run leaves no result" {
+  mkdir -p findings
+  printf '{"matches":[]}' > findings/backend.json
+  STUB_INSPECT_FAIL=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ ! -e findings/backend.json ]
+}
