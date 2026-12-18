@@ -4,6 +4,7 @@
 # No real GitHub API is ever called. GET answers come from files in $STUB_DIR named after the path.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2016,SC2030,SC2031,SC2034  # stub bodies are written verbatim; the policies test sets variables the extracted function reads
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -25,6 +26,8 @@ method=GET
 while (($#)); do [[ "$1" == "-X" ]] && method="$2"; shift; done
 for path in "${args[@]}"; do [[ "$path" == /* ]] && break; done
 path="${path%%\?*}"
+# $STUB_DIR/KILL holds a pid: the first change after that sends it TERM (a signal in the middle of --apply).
+if [[ "$method" != GET && -f "$STUB_DIR/KILL" ]]; then kill -TERM "$(cat "$STUB_DIR/KILL")"; fi
 # $STUB_DIR/FAIL: an ERE tested against "METHOD PATH BODY"; a match is refused with a 422.
 fail=""; [[ -f "$STUB_DIR/FAIL" ]] && fail="$(cat "$STUB_DIR/FAIL")"
 if [[ -n "$fail" && "$method $path${body:+ $body}" =~ $fail ]]; then
@@ -241,7 +244,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -eq 1 ]
   [ "$(count 'gh api -X PUT .*environments/production')" -eq 1 ]  # the one PUT, with reviewers
-  [ "$(count 'environments/release')" -eq 0 ]
+  [ "$(count 'gh api -X [A-Z]* .*environments/release')" -eq 0 ]
 }
 
 @test "the reviewers are read back and printed" {
@@ -440,7 +443,7 @@ applied_state() {
 
 @test "--print-allowlist still refuses an unknown flag" {
   run "$SCRIPT" --print-allowlist --bogus
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"unknown argument: --bogus"* ]]
 }
 
@@ -688,4 +691,270 @@ ENVF
   run "$SCRIPT" --repo o/r --vars-file "$VARS"
   [ "$status" -eq 0 ]
   [ "$(count 'SETTINGS_AS_CODE')" -eq 0 ]
+}
+
+@test "-h lists the exit codes: 0, 1, 2 and 3" {
+  run bash "$SCRIPT" -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Exit codes:"* ]]
+  [[ "$output" == *"2 usage"* ]]
+}
+
+@test "--repo with no value exits 2 with the usage on stderr, and calls no gh" {
+  run --separate-stderr bash "$SCRIPT" --repo
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--repo needs a value"* ]]
+  [[ "$stderr" == *"Usage: github-settings.sh"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "--repo followed by a flag takes no flag as its value: exit 2" {
+  run --separate-stderr bash "$SCRIPT" --repo --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--repo needs a value"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "a value option with no value, an empty value or a flag as its value is misuse: exit 2, no gh" {
+  local o
+  for o in "--vars-file" "--backup-dir" "--actions-app-id"; do
+    run --separate-stderr bash "$SCRIPT" --repo o/r "$o"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"$o needs a value"* ]]
+    run --separate-stderr bash "$SCRIPT" --repo o/r "$o" ''
+    [ "$status" -eq 2 ]
+    run --separate-stderr bash "$SCRIPT" --repo o/r "$o" --apply
+    [ "$status" -eq 2 ]
+  done
+  [ ! -s "$LOG" ]
+}
+
+@test "an unknown argument, a missing or bad --repo and a bad --actions-app-id exit 2, with no gh" {
+  run --separate-stderr bash "$SCRIPT" --nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"unknown argument: --nosuch"* ]]
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--repo <owner>/<repo> is required"* ]]
+  run --separate-stderr bash "$SCRIPT" --repo 'a b/c'
+  [ "$status" -eq 2 ]
+  run --separate-stderr bash "$SCRIPT" --repo o/r --actions-app-id abc
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--actions-app-id must be a number"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "-h lists exit 2 for every misuse" {
+  run bash "$SCRIPT" -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 usage (a missing"* ]]
+}
+
+@test "each run makes its own backup folder (700) with files 600, whatever the umask" {
+  applied_state
+  umask 022
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/one"
+  [ "$status" -eq 0 ]
+  local d=("$BATS_TEST_TMPDIR"/bk/one/*/)
+  [ "${#d[@]}" -eq 1 ]
+  [ "$(stat -c %a "${d[0]}")" = 700 ]
+  local f n=0
+  for f in "${d[0]}"*.json; do
+    [ "$(stat -c %a "$f")" = 600 ]
+    n=$((n + 1))
+  done
+  [ "$n" -gt 0 ]
+}
+
+@test "a second run never overwrites the first run's backup, even in an open folder" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/bk/open"
+  chmod 777 "$BATS_TEST_TMPDIR/bk/open"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/open"
+  [ "$status" -eq 0 ]
+  echo '{"id":7,"changed":"by the first run"}' > "$STUB_DIR/_repos_o_r_rulesets_7"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/open"
+  [ "$status" -eq 0 ]
+  local d=("$BATS_TEST_TMPDIR"/bk/open/*/)
+  [ "${#d[@]}" -eq 2 ]
+  [ "$(grep -l '"id":7}' "${d[0]}"*rulesets_7.json "${d[1]}"*rulesets_7.json | wc -l)" -eq 1 ]
+  [ "$(grep -l 'by the first run' "${d[0]}"*rulesets_7.json "${d[1]}"*rulesets_7.json | wc -l)" -eq 1 ]
+}
+
+@test "a variable, the label and the repository record are saved before they are overwritten" {
+  applied_state
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/v"
+  [ "$status" -eq 0 ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*actions_variables_SERVICE_NAME.json')" ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*environments_dev_variables_GCP_DEPLOYER_SA.json')" ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*labels_breaking-change.json')" ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*repos_o_r.json')" ]
+}
+
+@test "a --vars-file that does not exist, and a vars-file or backup folder inside the repository, are misuse: exit 2" {
+  run "$SCRIPT" --repo o/r --vars-file "$BATS_TEST_TMPDIR/nope.env"
+  [ "$status" -eq 2 ]
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_DIRNAME/b"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"outside the repository"* ]]
+}
+
+@test "an existing backup directory keeps its mode" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/bk/existing"
+  chmod 755 "$BATS_TEST_TMPDIR/bk/existing"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/existing"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/bk/existing")" = 755 ]
+}
+
+@test "100 rulesets in the answer stop the run: no second page is read, no second ruleset is made" {
+  jq -nc '[range(100) | {id: ., name: ("r" + tostring)}]' > "$STUB_DIR/_repos_o_r_rulesets"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"100 rulesets"* ]]
+  [ "$(mutating)" -eq 0 ]
+  [ ! -e "$XDG_STATE_HOME/github-settings-backups" ]
+}
+
+@test "100 deployment rules in the answer stop the run before the first change" {
+  jq -nc '{total_count: 100, branch_policies: [range(100) | {id: ., name: ("b" + tostring), type: "branch"}]}' \
+    > "$STUB_DIR/_repos_o_r_environments_dev_deployment-branch-policies"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"100 deployment rules"* ]]
+  [ "$(mutating)" -eq 0 ]
+}
+
+@test "an --apply that stops on an error says how many changes were sent, where the backup is, and that a re-run is safe" {
+  applied_state
+  echo '^PUT /repos/o/r/rulesets/7' > "$STUB_DIR/FAIL"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/err"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ stopped\ half-way:\ ([0-9]+)\ change ]]
+  [ "${BASH_REMATCH[1]}" -gt 0 ]
+  [[ "$output" == *"nothing is taken back"* ]]
+  [[ "$output" == *"backups of what was overwritten: $BATS_TEST_TMPDIR/bk/err/"* ]]
+  [[ "$output" == *"a refused one counts"* ]]
+  [[ "$output" == *"safe to run again"* ]]
+}
+
+@test "a stop before any backup was written does not name a backup folder" {
+  : > "$STUB_DIR/_repos_o_r_actions_permissions"
+  : > "$STUB_DIR/_repos_o_r_actions_permissions_selected-actions"
+  : > "$STUB_DIR/_repos_o_r_actions_permissions_workflow"
+  : > "$STUB_DIR/_repos_o_r_actions_permissions_fork-pr-contributor-approval"
+  echo '^PUT /repos/o/r/actions/permissions ' > "$STUB_DIR/FAIL"
+  echo "gh: Server Error (HTTP 500)" > "$STUB_DIR/FAIL_MSG"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/none"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"stopped half-way"* ]]
+  [[ "$output" == *"no backup was written"* ]]
+  [[ "$output" != *"overwritten: "* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/bk/none" ]
+}
+
+@test "an --apply stopped by TERM says the same and exits 143" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/hw"
+  run bash -c 'echo $$ > "$STUB_DIR/KILL"; exec bash "$1" --repo o/r --vars-file "$2" --apply --backup-dir "$3"' _ "$SCRIPT" "$VARS" "$BATS_TEST_TMPDIR/bk/sig"
+  [ "$status" -eq 143 ]
+  [[ "$output" == *"stopped half-way"* ]]
+  [[ "$output" == *"safe to run again"* ]]
+}
+
+@test "a finished --apply, a dry run and a refused --apply print no half-way line" {
+  applied_state
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"half-way"* ]]
+  run "$SCRIPT" --repo o/r --vars-file "$VARS"
+  [[ "$output" != *"half-way"* ]]
+  echo '{"value":"true"}' > "$STUB_DIR/_repos_o_r_actions_variables_SETTINGS_AS_CODE"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 3 ]
+  [[ "$output" != *"half-way"* ]]
+}
+
+# A jq that fails on one expression and is the real jq otherwise.
+stub_jq_fail() {
+  local real
+  real="$(command -v jq)"
+  printf '#!/usr/bin/env bash\n[[ "$*" != *"$STUB_JQ_FAIL"* ]] || { echo "jq: stub failure" >&2; exit 5; }\nexec "%s" "$@"\n' "$real" > "$B/jq"
+  chmod +x "$B/jq"
+}
+
+@test "a jq failure on the Actions permissions stops the run with a named message, before the allow-list is replaced" {
+  applied_state
+  stub_jq_fail
+  export STUB_JQ_FAIL='.allowed_actions'
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the answer for the Actions permissions"* ]]
+  [ "$(count 'gh api -X PUT .*selected-actions')" -eq 0 ]
+}
+
+@test "a jq failure on the rulesets or the deployment rules exits 1 with a message that names the read" {
+  applied_state
+  stub_jq_fail
+  export STUB_JQ_FAIL='then length'
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the answer for the rulesets"* ]]
+  export STUB_JQ_FAIL='@tsv'
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the answer for the deployment rules of"* ]]
+}
+
+@test "the repository record is saved without temp_clone_token, which appears in no file and no output" {
+  applied_state
+  echo '{"private":false,"default_branch":"main","allow_squash_merge":false,"temp_clone_token":"tok-made-up-4711"}' > "$STUB_DIR/_repos_o_r"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/t"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *tok-made-up-4711* ]]
+  local f
+  f="$(find "$BATS_TEST_TMPDIR/bk/t" -name '*repos_o_r.json')"
+  [ -n "$f" ]
+  grep -q allow_squash_merge "$f"
+  run ! grep -rq tok-made-up-4711 "$BATS_TEST_TMPDIR/bk/t"
+}
+
+@test "the fork approval is saved when it can be read; when the read is refused a note says so and the run goes on" {
+  applied_state
+  echo '{"approval_policy":"first_time_contributors"}' > "$STUB_DIR/_repos_o_r_actions_permissions_fork-pr-contributor-approval"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/f1"
+  [ "$status" -eq 0 ]
+  grep -rq first_time_contributors "$BATS_TEST_TMPDIR/bk/f1"
+  echo '^GET /repos/o/r/actions/permissions/fork-pr-contributor-approval' > "$STUB_DIR/FAIL"
+  echo "gh: Forbidden (HTTP 403)" > "$STUB_DIR/FAIL_MSG"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/f2"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"old value not saved"* ]]
+  [ "$(count 'gh api -X PUT .*fork-pr-contributor-approval')" -ge 1 ]
+}
+
+@test "a backup place that cannot be written: the end line says no backup was written" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/ro"
+  chmod 500 "$BATS_TEST_TMPDIR/ro"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/ro/sub"
+  chmod 700 "$BATS_TEST_TMPDIR/ro"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot make the backup folder"* ]]
+  [[ "$output" == *"no backup was written"* ]]
+  [[ "$output" != *"needed so far"* ]]
+}
+
+@test "policies sends no rule when the wanted list is empty" {
+  eval "$(sed -n '/^policies() {/,/^}/p' "$SCRIPT")"
+  get() { echo '{"branch_policies":[]}'; }
+  api() { echo "API $*"; }
+  backup() { :; }
+  wanted_policies() { :; }
+  EMPTY='{}'
+  REPO=o/r
+  run policies dev
+  [ "$status" -eq 0 ]
+  [[ "$output" != *API* ]]
 }
