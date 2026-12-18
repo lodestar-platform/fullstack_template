@@ -17,6 +17,7 @@
 #   - confirm: 0 yes, 1 declined, 2 no terminal and no yes; answers from /dev/tty
 #   - Output (S20-S28): ok / fail / warn_line (✓ ✗ ⚠, ASCII fallback, stderr, Actions
 #     annotations), group_start / group_end, run_banner, step_begin / step_end + summary
+#   - Guards (S30-S33): need_tool (127), need_env, need_file, need_secret_file, refuse_root (exit 2)
 #   - Namespace discovery from a built Kustomize overlay
 #
 # Design rules baked in here (and expected of every script that uses it):
@@ -404,6 +405,136 @@ assert_non_root() {
   [[ "$(id -u)" -ne 0 ]] || die "refusing to run as root (drop privileges or use a user account)"
 }
 
+# need_tool NAME... (S30) — every external tool must be on PATH. A ✗ line names ALL the
+# missing ones and the fix (make tools), then exit 127. need_cmd above is unchanged (exit 1).
+need_tool() {
+  local t missing=()
+  for t in "$@"; do
+    command -v "${t}" >/dev/null 2>&1 || missing+=("${t}")
+  done
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  fail "missing tool(s): ${missing[*]}; run make tools"
+  exit 127
+}
+
+# need_env KEY... (S31) — every KEY must be a set, non-empty environment variable. One ✗
+# line names ALL the missing ones (never a value, S40), then exit 2. A KEY that is not a
+# valid variable name is misuse: exit 2 too.
+need_env() {   # locals are _ne_*: a local named like a KEY would shadow the lookup
+  local _ne_key _ne_missing=()
+  for _ne_key in "$@"; do
+    if [[ ! "${_ne_key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      fail "need_env: '${_ne_key}' is not a variable name; pass names like MY_TOKEN"
+      exit 2
+    fi
+    [[ -n "${!_ne_key:-}" ]] || _ne_missing+=("${_ne_key}")
+  done
+  [[ ${#_ne_missing[@]} -eq 0 ]] && return 0
+  fail "missing required variable(s): ${_ne_missing[*]}; set them in the environment"
+  exit 2
+}
+
+# need_file PATH... (S31) — every PATH must be an existing, readable, regular file (a
+# symlink to one is fine). One ✗ line per problem, with the path repo-relative (S93), and
+# the fix; exit 2 after checking them all.
+need_file() {
+  local f q bad=0
+  for f in "$@"; do
+    _lib_qpath "${f}"; q="${REPLY}"
+    if [[ ! -e "${f}" ]]; then
+      fail "file not found: ${f}; check the path"; bad=1
+    elif [[ ! -f "${f}" ]]; then
+      fail "not a regular file: ${f}; pass a file, not a directory or device"; bad=1
+    elif [[ ! -r "${f}" ]]; then
+      fail "file not readable: ${f}; run chmod u+r ${q}"; bad=1
+    fi
+  done
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# _lib_qpath PATH — sets REPLY to PATH as a shell word for a fix text (S28): shown the way
+# people see it first (_lib_display: repo-relative or ~/, masked, S93), then %q-quoted, so a
+# HOME with a space still matches; a leading ~/ stays unquoted so the shell expands it.
+_lib_qpath() {
+  local tilde='~'
+  _lib_display "$1"
+  if [[ "${REPLY}" == "${tilde}/"* ]]; then
+    printf -v REPLY '%s/%q' "${tilde}" "${REPLY#"${tilde}/"}"
+  else
+    printf -v REPLY '%q' "${REPLY}"
+  fi
+}
+
+# _lib_stat_om PATH — sets REPLY to "UID OCTALMODE" from ONE stat call (owner and mode
+# cannot differ between two calls). GNU `stat -c '%u %a'`; else BSD/macOS
+# `stat -f '%u %Mp%Lp'` (M: setuid/setgid/sticky digit, L: rwx digits). Returns 1 if both fail.
+_lib_stat_om() {
+  REPLY="$(stat -c '%u %a' -- "$1" 2>/dev/null)" || REPLY="$(stat -f '%u %Mp%Lp' -- "$1" 2>/dev/null)" || return 1
+}
+
+# need_secret_file PATH... (S32) — every PATH holds a secret: it must exist, be a regular
+# file (not a symlink), be owned by the current user, and be mode 600 or stricter (no
+# group/other bits, no execute, no setuid/setgid/sticky). Its parent directory (resolved
+# physically) must be owned by you or root and not world-writable unless sticky; a
+# group-writable one only draws a ⚠ (chmod g-w DIR), because umask 002 (Debian/Ubuntu
+# user-private groups) makes checkouts and home subdirectories 775 and a refusal would
+# break ordinary local runs.
+# One ✗ line per problem naming the fix, all paths checked, then exit 2. It never reads or
+# prints the content. Limits: the check and the later use of the file are two steps, and
+# shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
+# in the mode bits, so a file can pass and still be shared. Only the immediate parent is
+# checked: an ancestor that others can write (no sticky bit) still allows a later swap.
+need_secret_file() {
+  local f q dir bad=0 uid mode
+  [[ $# -gt 0 ]] || { fail "need_secret_file: a path is required"; exit 2; }
+  for f in "$@"; do
+    _lib_qpath "${f}"; q="${REPLY}"
+    if [[ -z "${f}" ]]; then
+      fail "need_secret_file: an empty path; pass the secret file's path"; bad=1; continue
+    elif [[ -L "${f}" ]]; then
+      fail "secret file is a symlink: ${f}; use the real file"; bad=1; continue
+    elif [[ ! -e "${f}" ]]; then
+      fail "secret file not found: ${f}; create it (mode 600)"; bad=1; continue
+    elif [[ ! -f "${f}" ]]; then
+      fail "secret file is not a regular file: ${f}; pass the file, not a directory or device"; bad=1; continue
+    fi
+    if ! _lib_stat_om "${f}"; then
+      fail "cannot read the owner and mode of ${f}; check that stat works"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    if [[ "${uid}" != "${EUID}" ]]; then
+      fail "secret file is not owned by you: ${f}; run chown to your user on ${q}"; bad=1
+    fi
+    if (( (8#${mode} & 8#7177) != 0 )); then
+      fail "secret file mode is ${mode}, want 600 or stricter: ${f}; run chmod 600 ${q}"; bad=1
+    fi
+    dir="$(CDPATH='' cd -P -- "$(dirname -- "${f}")" 2>/dev/null && pwd -P)" || dir=""
+    if [[ -z "${dir}" ]] || ! _lib_stat_om "${dir}"; then
+      fail "cannot read the directory of ${f}; check that it exists"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    _lib_qpath "${dir}"; q="${REPLY}"
+    if [[ "${uid}" != "${EUID}" && "${uid}" != "0" ]]; then
+      fail "directory of the secret file is owned by someone else: ${dir}; move the file to your own directory"; bad=1
+    elif (( (8#${mode} & 8#002) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      fail "directory of the secret file is writable by everyone (mode ${mode}): ${dir}; run chmod o-w ${q}"; bad=1
+    elif (( (8#${mode} & 8#020) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      warn_line "directory of the secret file is group-writable (mode ${mode}): ${dir}; run chmod g-w ${q}"
+    fi
+  done
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# refuse_root (S33) — for scripts that touch machines, clusters or cloud accounts: exit 2
+# (refusal) with a ✗ line when the user is root. The standard allows no override. Call it
+# from a script, never at library load (CI checkers may run as root). The user id comes
+# from `id -u`, like assert_non_root, which keeps its legacy exit 1 and ❌ message.
+refuse_root() {
+  [[ "$(id -u)" -ne 0 ]] && return 0
+  fail "refusing to run as root; use a user account"
+  exit 2
+}
+
 # ---------------------------------------------------------------------------
 # Dry-run-aware command runners. Every mutating command is wrapped so
 # `--dry-run` prints the exact argv/snippet and executes nothing.
@@ -678,11 +809,14 @@ env_get() {
   printf '%s' "${ENVV[$key]:-}"
 }
 
+# require_env_keys KEY... — every KEY must be a non-empty key of the ENVV array that
+# load_env_file filled; names ALL the missing ones and dies (exit 1, as before: C07; the
+# move to exit 2 is T4b2). It once took its second argument for an array name and never
+# checked that key; every argument is a key now.
 require_env_keys() {
-  local arrname="${2:-ENVV}" key missing=()
+  local key missing=()
   for key in "$@"; do
-    [[ "${key}" == "$arrname" ]] && continue
-    [[ -n "${ENVV[$key]:-}" ]] || missing+=("$key")
+    [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
   [[ ${#missing[@]} -eq 0 ]] || die "env file is missing required key(s): ${missing[*]}"
 }
