@@ -12,6 +12,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 - [Docker Compose Issues](#docker-compose-issues)
 - [Database Issues](#database-issues)
 - [CI/CD Issues](#cicd-issues)
+- [Adoption (adopt.sh)](#adoption-adoptsh)
 - [Local security tools](#local-security-tools)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [General Tips](#general-tips)
@@ -446,6 +447,18 @@ helm template your-service-name charts/your-service-name -f charts/your-service-
 # Test kubectl access
 kubectl --context=<context> get namespaces
 ```
+
+---
+
+## Adoption (adopt.sh)
+
+### `adopt.sh` stops on a line of `adopt.conf`
+
+**Symptom**: `infra/adapt/adopt.sh` exits 1 with `ERROR: …/adopt.conf:4: not a KEY=value line`, `unknown key DOMIAN (known: SERVICE_NAME DOMAIN REGISTRY REPOSITORY CODEOWNER)`, or `DOMAIN: write the value as "text", 'text' or a bare word, without $, ` or \`.
+
+**Cause**: `adopt.sh` reads `adopt.conf` as data and never runs it. An older `adopt.sh` sourced it as shell, so a command, an `export`, or a `$VAR` or `$(…)` in a value ran or expanded. Now each of those stops the run at its line, before anything is written.
+
+**Solution**: keep only comments, blank lines and `KEY="value"` lines for the five keys, write each value out in full (`REGISTRY="ghcr.io/my-org/my-repo"`, not `"ghcr.io/${ORG}/my-repo"`), check the key's spelling, then run `infra/adapt/adopt.sh --dry-run` again. The format is in [Adaptation](./adaptation.md).
 
 ---
 
