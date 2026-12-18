@@ -15,6 +15,8 @@
 #     reporter that names the caller's line and the wrapper's argv; UTC line stamps
 #     (HH:MM:SSZ); contracts in the comment above each
 #   - confirm: 0 yes, 1 declined, 2 no terminal and no yes; answers from /dev/tty
+#   - Output (S20-S28): ok / fail / warn_line (✓ ✗ ⚠, ASCII fallback, stderr, Actions
+#     annotations), group_start / group_end, run_banner, step_begin / step_end + summary
 #   - Namespace discovery from a built Kustomize overlay
 #
 # Design rules baked in here (and expected of every script that uses it):
@@ -146,6 +148,210 @@ lib_sep() {
   local label="$1"
   local bar; bar="$(printf '━%.0s' $(seq 1 "$((_LIB_WIDTH - ${#label} - 4))"))"
   printf '%s━━━ %s %s%s\n' "${C_CYN}" "${label}" "${bar}" "${C_RST}"
+}
+
+# ---------------------------------------------------------------------------
+# Output and UI (S20-S28). Additive: the log_* helpers above are unchanged.
+# All of these write for people on stderr (S20); stdout stays for data.
+#
+# _lib_ascii — true when glyphs fall back to ASCII (S21): LIB_ASCII=1, or the
+# effective locale (LC_ALL, else LC_CTYPE, else LANG; empty counts as C) is not UTF-8.
+# _lib_glyph KIND — the glyph for ok|fail|warn|cmd: ✓ ✗ ⚠ ▶, or ok x ! > in ASCII.
+# _lib_oneline TEXT — sets REPLY to TEXT with CR dropped and each LF followed by two
+# spaces, so no printed line can start with "::" (a workflow-command injection).
+# _lib_display TEXT — sets REPLY to TEXT for people (S93): the repo root removed from
+# paths, $HOME written ~, registered secrets masked (S40).
+# _lib_annotate KIND MSG — under GITHUB_ACTIONS=true prints ::error:: / ::warning::
+# with MSG escaped (% -> %25, CR -> %0D, LF -> %0A) so it cannot inject a command.
+# ---------------------------------------------------------------------------
+_lib_ascii() {
+  local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+  [[ "${LIB_ASCII:-0}" == "1" ]] && return 0
+  [[ "${loc,,}" == *utf-8* || "${loc,,}" == *utf8* ]] || return 0
+  return 1
+}
+
+_lib_glyph() {
+  if _lib_ascii; then
+    case "$1" in ok) printf 'ok' ;; fail) printf 'x' ;; warn) printf '!' ;; *) printf '>' ;; esac
+  else
+    case "$1" in ok) printf '✓' ;; fail) printf '✗' ;; warn) printf '⚠' ;; *) printf '▶' ;; esac
+  fi
+}
+
+_lib_oneline() {
+  REPLY="${1//$'\r'/}"
+  REPLY="${REPLY//$'\n'/$'\n'  }"
+}
+
+_lib_display() {
+  local s="$1" tilde='~'
+  [[ -z "${LIB_REPO_ROOT:-}" ]] || s="${s//"${LIB_REPO_ROOT}/"/}"
+  [[ -z "${HOME:-}" || "${HOME}" == "/" ]] || s="${s//"${HOME}"/"${tilde}"}"
+  if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then s="$(printf '%s' "${s}" | redact_stream)"; fi
+  REPLY="${s}"
+}
+
+_lib_annotate() {
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || return 0
+  local m="$2"
+  m="${m//'%'/%25}"; m="${m//$'\r'/%0D}"; m="${m//$'\n'/%0A}"
+  printf '::%s::%s\n' "$1" "${m}" >&2
+}
+
+# ok MSG — "✓ MSG" in green, on stderr.
+ok() {
+  _lib_oneline "$*"
+  printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_GREEN}" "$(_lib_glyph ok)" "${REPLY}" "${C_RST}" >&2
+}
+
+# fail MSG — "✗ MSG" in red on stderr; under Actions also an ::error:: annotation.
+# It only reports: it does not exit (use die for that). Say the fix in MSG (S28).
+fail() {
+  _lib_oneline "$*"
+  printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_RED}" "$(_lib_glyph fail)" "${REPLY}" "${C_RST}" >&2
+  _lib_annotate error "$*"
+}
+
+# warn_line MSG — "⚠ MSG" in yellow on stderr; under Actions also a ::warning:: annotation.
+warn_line() {
+  _lib_oneline "$*"
+  printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_YEL}" "$(_lib_glyph warn)" "${REPLY}" "${C_RST}" >&2
+  _lib_annotate warning "$*"
+}
+
+# group_start TITLE / group_end — a section. Under Actions: ::group::TITLE and
+# ::endgroup:: (TITLE has CR/LF removed). Elsewhere: a plain "== TITLE ==" header, and
+# group_end prints nothing.
+group_start() {
+  local t="${1:-}"
+  t="${t//$'\r'/ }"; t="${t//$'\n'/ }"
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::group::%s\n' "${t}" >&2
+  else
+    printf '%s== %s ==%s\n' "${C_BLD}${C_CYN}" "${t}" "${C_RST}" >&2
+  fi
+}
+group_end() {
+  [[ "${GITHUB_ACTIONS:-}" != "true" ]] || printf '::endgroup::\n' >&2
+}
+
+# ---------------------------------------------------------------------------
+# run_banner (S24) — the run banner of a top-level mutating script, on stderr.
+#   run_banner WHAT [TARGET [-- ARGV...]]   (put -- before ARGV; pass "$@" there)
+# Names: what runs (WHAT); the target (environment, region, cluster or repo; TARGET);
+# the git revision, "(dirty)" when the tree has changes; the UTC time (HH:MM:SSZ,
+# omitted when LIB_TS=0); the command as run, "make TARGET → script ARGV" when
+# LIB_MAKE_TARGET is set (ARGV quoted with %q, repo-relative, masked: S93, S40); the
+# run id LIB_RUN_ID (made once, exported so child scripts share it).
+# On a TTY it is a framed box of at most 60 columns; under Actions a ::group:: with
+# the lines inside and ::endgroup::; otherwise plain lines. lib_banner is unchanged.
+# ---------------------------------------------------------------------------
+run_banner() {
+  local what="${1:-${0##*/}}" target="" rev dirty cmd="" a q
+  [[ $# -eq 0 ]] || shift
+  if [[ $# -gt 0 && "$1" != "--" ]]; then target="$1"; shift; fi
+  [[ "${1:-}" != "--" ]] || shift
+  rev="$(git -C "${LIB_REPO_ROOT}" rev-parse --short HEAD 2>/dev/null)" || rev="unknown"
+  dirty="$(git -C "${LIB_REPO_ROOT}" status --porcelain 2>/dev/null)" || dirty=""
+  [[ -z "${dirty}" ]] || rev="${rev} (dirty)"
+  export LIB_RUN_ID="${LIB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  for a in "$0" "$@"; do printf -v q '%q' "${a}"; cmd+="${q} "; done
+  cmd="${cmd% }"
+  [[ -z "${LIB_MAKE_TARGET:-}" ]] || cmd="make ${LIB_MAKE_TARGET} → ${cmd}"
+  local -a lines=()
+  _lib_display "${what}"; local w="${REPLY}"
+  [[ -z "${target}" ]] || { _lib_display "${target}"; lines+=("target  ${REPLY}"); }
+  lines+=("rev     ${rev}")
+  [[ "${LIB_TS}" == "0" ]] || lines+=("time    $(date -u +%H:%M:%SZ)")
+  _lib_display "${cmd}"; lines+=("command ${REPLY}")
+  lines+=("run id  ${LIB_RUN_ID}")
+  local l
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::group::%s\n' "${w//[$'\r\n']/ }" >&2
+    for l in "${lines[@]}"; do _lib_oneline "${l}"; printf '%s\n' "${REPLY}" >&2; done
+    printf '::endgroup::\n' >&2
+  elif [[ -t 2 && "${TERM:-dumb}" != "dumb" ]]; then
+    local tl="┏" bl="┗" v="┃" h="━" max=56
+    if _lib_ascii; then tl="+"; bl="+"; v="|"; h="-"; fi
+    printf '%s%s %s%s\n' "${C_MAG}${tl}${h}" "${C_BLD}" "${w:0:max}" "${C_RST}" >&2
+    for l in "${lines[@]}"; do
+      [[ ${#l} -le ${max} ]] || l="${l:0:max-1}…"
+      printf '%s%s%s %s\n' "${C_MAG}" "${v}" "${C_RST}" "${l}" >&2
+    done
+    printf '%s%s%s\n' "${C_MAG}" "${bl}$(printf -- "${h}%.0s" $(seq 1 "$((_LIB_WIDTH - 1))"))" "${C_RST}" >&2
+  else
+    printf '%s\n' "${w}" >&2
+    for l in "${lines[@]}"; do _lib_oneline "${l}"; printf '  %s\n' "${REPLY}" >&2; done
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Step table (S26). A script with steps calls
+#   step_begin NAME     start timing a step (one at a time; a second begin dies)
+#   step_end [RC]       close it with its exit code (default 0; non-zero = failed)
+# and, at exit, the table prints on its own: the first step_begin registers
+# `summary` through exit_hook_add (never a second EXIT trap, S51). `summary` may also
+# be called by hand; it prints once. A step still open at exit counts as failed
+# (the script stopped inside it).
+#   summary — prints on stderr: each step's name, ✓/✗ (+ exit code) and duration
+#   (whole seconds), then a closing line ✓/✗ with the total. Under Actions, when
+#   $GITHUB_STEP_SUMMARY is set and writable, it appends the same as a markdown
+#   table, once. Returns 0 (it reports, the script's own status stands). No steps:
+#   prints nothing.
+# ---------------------------------------------------------------------------
+_LIB_STEP_NAMES=(); _LIB_STEP_RCS=(); _LIB_STEP_SECS=()
+_LIB_STEP_OPEN=""; _LIB_STEP_T0=0; _LIB_STEP_ALL0=0; _LIB_SUMMARY_DONE=0
+
+step_begin() {
+  [[ -n "${1:-}" ]] || die "step_begin: a step name is required"
+  [[ -z "${_LIB_STEP_OPEN}" ]] || die "step_begin: step '${_LIB_STEP_OPEN}' is still open (call step_end first)"
+  [[ ${#_LIB_STEP_NAMES[@]} -gt 0 ]] || { _LIB_STEP_ALL0="${SECONDS}"; exit_hook_add summary; }
+  _LIB_STEP_OPEN="$1"; _LIB_STEP_T0="${SECONDS}"
+}
+
+step_end() {
+  [[ -n "${_LIB_STEP_OPEN}" ]] || die "step_end: no step is open"
+  _lib_step_record "${1:-0}"
+}
+
+_lib_step_record() {
+  _LIB_STEP_NAMES+=("${_LIB_STEP_OPEN}"); _LIB_STEP_RCS+=("$1"); _LIB_STEP_SECS+=("$((SECONDS - _LIB_STEP_T0))")
+  _LIB_STEP_OPEN=""
+}
+
+_lib_dur() { if [[ $1 -lt 60 ]]; then printf '%ss' "$1"; else printf '%sm%02ds' "$(($1 / 60))" "$(($1 % 60))"; fi; }
+
+summary() {
+  [[ "${_LIB_SUMMARY_DONE}" -eq 0 ]] || return 0
+  _LIB_SUMMARY_DONE=1
+  [[ -z "${_LIB_STEP_OPEN}" ]] || _lib_step_record "?"
+  local n="${#_LIB_STEP_NAMES[@]}" i res failed=0 width=4 name md=""
+  [[ ${n} -gt 0 ]] || return 0
+  local -a shown=()
+  for ((i = 0; i < n; i++)); do
+    _lib_display "${_LIB_STEP_NAMES[i]}"; _lib_oneline "${REPLY}"; shown+=("${REPLY//$'\n'/ }")
+    [[ ${#shown[i]} -le ${width} ]] || width="${#shown[i]}"
+    [[ "${_LIB_STEP_RCS[i]}" == "0" ]] || failed=$((failed + 1))
+  done
+  [[ ${width} -le 40 ]] || width=40
+  md=$'| step | result | time |\n| --- | --- | --- |\n'
+  printf '%s%-*s  %s  %s%s\n' "${C_BLD}" "${width}" "step" "result" "time" "${C_RST}" >&2
+  for ((i = 0; i < n; i++)); do
+    if [[ "${_LIB_STEP_RCS[i]}" == "0" ]]; then res="$(_lib_glyph ok)"; else res="$(_lib_glyph fail) (exit ${_LIB_STEP_RCS[i]})"; fi
+    printf '%-*s  %-12s  %s\n' "${width}" "${shown[i]:0:width}" "${res}" "$(_lib_dur "${_LIB_STEP_SECS[i]}")" >&2
+    name="${shown[i]//|/\\|}"
+    md+="| ${name} | ${res} | $(_lib_dur "${_LIB_STEP_SECS[i]}") |"$'\n'
+  done
+  local total=$((SECONDS - _LIB_STEP_ALL0))
+  if [[ ${failed} -eq 0 ]]; then
+    printf '%s%s %s step(s) in %s%s\n' "${C_GREEN}" "$(_lib_glyph ok)" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
+  else
+    printf '%s%s %s of %s step(s) failed, %s%s\n' "${C_RED}" "$(_lib_glyph fail)" "${failed}" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '%s\n' "${md}" >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
+  fi
 }
 
 # ---------------------------------------------------------------------------

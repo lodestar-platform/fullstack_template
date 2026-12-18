@@ -79,6 +79,7 @@ N5.3 infra/security/local/lib/ui.sh:error  # frozen _helpers.sh calls it (die, f
 N3.3 scripts/ci/deploy-env.sh:HELM_TIMEOUT  # class B alias: read for one minor release (CHANGELOG Deprecated)
 N3.3 scripts/ci/preview-cleanup.sh:HELM_TIMEOUT  # class B alias: read for one minor release (CHANGELOG Deprecated)
 N3.3 infra/security/local/devsec.sh:GIT_SHORT_SHA  # class B alias: read for one minor release (CHANGELOG Deprecated)
+N3.3 scripts/lib/common.sh:LC_ALL  # upstream: the POSIX locale variable, read to choose UTF-8 or ASCII glyphs (S21)
 N3.3 infra/security/local/scan-dast.sh:DOCKER_BIN  # class B alias: read for one minor release (CHANGELOG Deprecated)
 
 # Old make target names a class B rename still runs for one minor release (NAMING.md; remove with the alias rule).

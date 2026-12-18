@@ -5,6 +5,7 @@
 # lib_wait. Each case runs in its own bash with the library sourced; nothing here reaches a tool but stubs.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2030,SC2031 # each @test is its own subshell; the exports are meant to stay inside it
 # shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
 bats_require_minimum_version 1.5.0
 
@@ -586,4 +587,110 @@ printf "abcdefg and abcde abcde" | redact_stream'
   run lib 'lib_wait "thing" 2 0 false'
   [ "$status" -eq 1 ]
   [ "$output" = "❌ thing — gave up after 0s" ]
+}
+
+# --- output helpers (S20-S28): ok / fail / warn_line, groups, run_banner, the step table -------------------------
+
+@test "ok prints ✓ on stderr; fail and warn_line print ✗ and ⚠ on stderr; stdout stays empty" {
+  export LANG=C.UTF-8 LC_ALL=C.UTF-8
+  run --separate-stderr lib 'ok a; fail b; warn_line c'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$stderr" = $'✓ a\n✗ b\n⚠ c' ]
+}
+
+@test "the glyphs fall back to ASCII with LIB_ASCII=1 or a non-UTF-8 locale" {
+  LIB_ASCII=1 LC_ALL=C.UTF-8 run --separate-stderr lib 'ok a; fail b; warn_line c'
+  [ "$stderr" = $'ok a\nx b\n! c' ]
+  LC_ALL=C run --separate-stderr lib 'ok a; fail b; warn_line c'
+  [ "$stderr" = $'ok a\nx b\n! c' ]
+}
+
+@test "under Actions fail and warn_line add ::error:: and ::warning:: annotations; elsewhere none" {
+  export LC_ALL=C.UTF-8
+  GITHUB_ACTIONS=true run --separate-stderr lib 'fail broken; warn_line careful'
+  [ "$stderr" = $'✗ broken\n::error::broken\n⚠ careful\n::warning::careful' ]
+  GITHUB_ACTIONS='' run --separate-stderr lib 'fail broken'
+  [[ "$stderr" != *"::"* ]]
+}
+
+@test "annotation text is escaped (% CR LF) and a message cannot start a workflow command" {
+  export LC_ALL=C.UTF-8
+  GITHUB_ACTIONS=true run --separate-stderr lib 'fail $'"'"'100% a::b\r\n::set-output name=x::y'"'"
+  [[ "$stderr" == *"::error::100%25 a::b%0D%0A::set-output name=x::y"* ]]
+  # every printed line that is not the annotation itself starts with the glyph or an indent, never "::"
+  while IFS= read -r l; do [[ "$l" == "::error::"* || "$l" != "::"* ]]; done <<<"$stderr"
+  [[ "$stderr" == *$'\n  ::set-output'* ]]
+}
+
+@test "group_start and group_end print ::group:: and ::endgroup:: under Actions, a plain header otherwise" {
+  GITHUB_ACTIONS=true run --separate-stderr lib 'group_start "Build x"; group_end'
+  [ "$stderr" = $'::group::Build x\n::endgroup::' ]
+  GITHUB_ACTIONS='' run --separate-stderr lib 'group_start "Build x"; group_end'
+  [ "$stderr" = "== Build x ==" ]
+}
+
+@test "run_banner names what runs, target, revision, UTC time, command and run id; masks and strips the repo and home" {
+  export LIB_TS=1 LIB_RUN_ID=rid-1 LIB_MAKE_TARGET=status
+  run --separate-stderr lib 'redact_add SENTINEL-bannerkey; run_banner "Status check" env=dev -- --check "a b" SENTINEL-bannerkey "$LIB_REPO_ROOT/x/y" "$HOME/z"'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [[ "$stderr" == "Status check"$'\n'* ]]
+  [[ "$stderr" == *"  target  env=dev"* ]]
+  [[ "$stderr" == *"  rev     "* ]]
+  [[ "$stderr" =~ time\ +[0-9]{2}:[0-9]{2}:[0-9]{2}Z ]]
+  [[ "$stderr" == *"command make status → "*" --check a\\ b '***'"* || "$stderr" == *"command make status → "*" --check a\\ b ***"* ]]
+  [[ "$stderr" == *" x/y "* ]]
+  [[ "$stderr" == *" ~/z"* ]]
+  [[ "$stderr" == *"  run id  rid-1"* ]]
+  [[ "$stderr" != *SENTINEL-bannerkey* ]]
+  [[ "$stderr" != *"$REPO_ROOT"* && "$stderr" != *"$HOME/"* ]]
+}
+
+@test "run_banner is a ::group:: under Actions and a framed box of at most 60 columns on a TTY" {
+  export LIB_RUN_ID=rid-1
+  GITHUB_ACTIONS=true run --separate-stderr lib 'run_banner W t -- a'
+  [[ "$stderr" == "::group::W"$'\n'*$'\n'"::endgroup::" ]]
+  command -v script >/dev/null || skip "script(1) not available"
+  unset NO_COLOR
+  run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner W t -- a' 2>&1 >/dev/null" /dev/null
+  [[ "$output" == *"┏"* && "$output" == *"┃"* && "$output" == *"┗"* ]]
+  while IFS= read -r l; do l="${l%$'\r'}"; l="$(printf '%s' "$l" | sed $'s/\033\\[[0-9;]*m//g')"; [ "${#l}" -le 60 ]; done <<<"$output"
+}
+
+@test "summary prints a step table with a failed step, and the closing line, once at exit through the hook registry" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin build; step_end 0; step_begin "push $HOME/img"; step_end 3'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"step"*"result"*"time"* ]]
+  [[ "$stderr" =~ build\ +✓\ +[0-9]+s ]]
+  [[ "$stderr" =~ push\ ~/img\ +✗\ \(exit\ 3\)\ +[0-9]+s ]]
+  [[ "$stderr" == *"✗ 1 of 2 step(s) failed"* ]]
+  [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
+}
+
+@test "summary counts a step left open at exit as failed, and an explicit call prints only once" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; step_begin b; summary; summary'
+  [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
+  [[ "$stderr" =~ b\ +✗\ \(exit\ \?\) ]]
+}
+
+@test "summary appends a markdown table to GITHUB_STEP_SUMMARY once under Actions, and not elsewhere" {
+  export LC_ALL=C.UTF-8 GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/sum.md"
+  GITHUB_ACTIONS=true run lib 'step_begin build; step_end 0; step_begin push; step_end 1'
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^| step | result | time |' "$GITHUB_STEP_SUMMARY")" -eq 1 ]
+  grep -qE '^\| build \| ✓ \| [0-9]+s \|$' "$GITHUB_STEP_SUMMARY"
+  grep -qE '^\| push \| ✗ \(exit 1\) \| [0-9]+s \|$' "$GITHUB_STEP_SUMMARY"
+  rm "$GITHUB_STEP_SUMMARY"
+  GITHUB_ACTIONS='' run lib 'step_begin build; step_end 0'
+  [ ! -e "$GITHUB_STEP_SUMMARY" ]
+}
+
+@test "step_begin refuses a second open step and step_end refuses with none open" {
+  run lib 'step_begin a; step_begin b'
+  [ "$status" -eq 1 ]
+  run lib 'step_end 0'
+  [ "$status" -eq 1 ]
 }
