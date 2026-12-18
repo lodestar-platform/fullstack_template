@@ -38,8 +38,8 @@
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
 # a plain string in a list handed to include, a literal, a default or a variable below a dict key outside
 # the list above (`dict "text" $p`, also when a variable holds that dict), a token in the path of a URL
-# under a key that names no secret, or beside an expression in a URL written in place under a URL or DSN
-# key that does (`SLACK_TOKEN_URL: https://hooks.example/VALUE/{{ .Values.x }}`), `set $conf.auth "password" "VALUE"`,
+# under a key that names no secret, or beside an expression in a URL (or a printf format) written in
+# place under a URL or DSN key that does (`SLACK_TOKEN_URL: https://hooks.example/VALUE/{{ .Values.x }}`), `set $conf.auth "password" "VALUE"`,
 # `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
 # `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
 # followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
@@ -54,8 +54,8 @@
 # `index $secret.data "password"`. Under a key that names a secret, a format in a variable with a fixed
 # path or a literal argument (`DB_DSN: {{ printf $fmt ... }}` with the database name in $fmt): write the
 # format in place. A text that goes through both printf and tpl in one variable: use one of the two.
-# A variable that is wrapped with printf from itself in both branches of an if/else
-# (`$auth = printf "default:%s@" $auth`): give the result a name of its own.
+# A variable that is wrapped with printf from itself more than once, also in the two branches of an
+# if/else (`$auth = printf "default:%s@" $auth`): give the result a name of its own.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that
