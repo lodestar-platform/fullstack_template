@@ -142,8 +142,9 @@ fi
 # ---------- Config-driven grouping ----------
 # -v: one "cmd:" line per scanner command on stderr, each argument quoted with %q. No environment
 # values. In an argument that is not an option, a path or a dir:/file:/sbom: source, everything up to
-# the last @ (user:password@, a token) and everything after a ? is hidden (***); a trailing
-# @sha256:<digest> and a leading scheme (https://, registry:, docker:) stay readable.
+# the last @ (user:password@, a token) and everything after a ? is hidden (***); when a ? comes
+# before an @ only the scheme and *** are shown. A trailing @sha256:<digest> and a leading scheme
+# (https://, registry:, docker:) stay readable.
 vlog_cmd() {
   $VERBOSE || return 0
   local a d q out="" m=__REDACTED__ s
@@ -153,11 +154,13 @@ vlog_cmd() {
     case "$a" in
       -* | /* | ./* | ../* | dir:* | file:* | sbom:*) ;;
       *)
-        [[ "$a" == *\?* ]] && a="${a%%\?*}?${m}"
-        if [[ "$a" == *@* ]]; then
-          s=""
-          [[ "$a" =~ ^([A-Za-z][A-Za-z0-9+.-]*://|registry:|docker:) ]] && s="${BASH_REMATCH[1]}"
-          a="${s}${m}@${a##*@}"
+        s=""
+        [[ "$a" =~ ^([A-Za-z][A-Za-z0-9+.-]*://|registry:|docker:) ]] && s="${BASH_REMATCH[1]}"
+        if [[ "$a" == *\?*@* ]]; then
+          a="${s}${m}"
+        else
+          [[ "$a" == *\?* ]] && a="${a%%\?*}?${m}"
+          [[ "$a" == *@* ]] && a="${s}${m}@${a##*@}"
         fi
         ;;
     esac

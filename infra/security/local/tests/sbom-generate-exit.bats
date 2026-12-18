@@ -270,6 +270,13 @@ _vlog() {
   [ "$(_vlog syft 'docker:tok@en@host/x')" = "cmd: syft docker:***@host/x" ]
   [ "$(_vlog syft 'https://host/x?token=sekrit&a=b')" = "cmd: syft https://host/x\\?***" ]
   [ "$(_vlog syft "https://u:p@ss@host/x@sha256:$D")" = "cmd: syft https://***@host/x@sha256:$D" ]
+  [ "$(_vlog syft 'https://user:PWabc?def@host/x')" = "cmd: syft https://***" ]
+  [ "$(_vlog syft 'registry:user:PWabc?def@host/x:1')" = "cmd: syft registry:***" ]
+  [ "$(_vlog syft 'user:PW?@host/x')" = "cmd: syft ***" ]
+  [ "$(_vlog syft 'https://host/x?mail=a@b&token=PW')" = "cmd: syft https://***" ]
+  [ "$(_vlog syft 'user:PW@host/x?token=PW')" = "cmd: syft ***@host/x\\?***" ]
+  run _vlog syft 'https://user:PWabc?def@host/x' 'user:PW?@host/x' 'user:PW@host/x?token=PW'
+  [[ "$output" != *PW* ]]
   run _vlog syft registry:user:p@ss@reg.example.test/demo:1 'user:pa ss@host/x' 'h/x?token=sekrit'
   [[ "$output" != *p@ss* && "$output" != *"pa ss"* && "$output" != *sekrit* && "$output" != *"ss@"* ]]
 }

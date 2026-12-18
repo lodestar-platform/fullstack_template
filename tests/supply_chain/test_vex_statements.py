@@ -41,9 +41,9 @@ JUSTIFICATIONS = {
 # credentials hidden) instead of set -x.
 FROZEN_BLOBS = {
     "_helpers.sh": "6e0ba1f1e1881b7b7cd4b6d8bf202b73f3aced9a",
-    "sbom-generate.sh": "2757188270deeade9d9c6ed249e48a5496b058cd",
-    "scan-vulnerabilities.sh": "adf285c941e922c61c793eacaa8f69648184a088",
-    "scan-licenses.sh": "a6139d6daffaa8cce9bb9b5973b88d735a7a4202",
+    "sbom-generate.sh": "cf5af25e4315e6cc2bba486154e658c9200f820a",
+    "scan-vulnerabilities.sh": "d6ea6436c31d8899434cfe5b38974764848cf395",
+    "scan-licenses.sh": "a91911042fc0996171da90ab1600d26d6bcae9dc",
     "check-ci-hardening.sh": "da26d2af3a47895e687e0e867690ed6ab1a5f196",
     "tools-install.sh": "74dd2a0d2c6e40e1856dc2264517180d8f3b84b2",
     "verify-image-digest.sh": "fd4f9dab60247881e577c7e89a1b824f1359eaef",
