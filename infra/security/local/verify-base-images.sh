@@ -7,8 +7,13 @@
 # base, an unpinned FROM and an unparsable FROM fail. The same rules apply to `COPY/ADD --from=<image>` and
 # `RUN --mount=from=<image>`. An earlier stage's alias, a stage index and `scratch` are skipped, and so is
 # `<stage>-${TARGETARCH}` when both <stage>-amd64 and <stage>-arm64 are earlier stages and no ARG gives TARGETARCH a value.
-# A line ending in a backslash continues on the next (comment and empty lines inside are dropped, as the builder does),
-# so a continued `COPY \` then `--from=<image>` is read as one instruction; messages name its first line.
+# Read like BuildKit: a line ending in one backslash continues on the next without a space (comment and empty lines
+# inside are dropped); two backslashes do not continue; a byte order mark and the case of `--mount` keys are handled;
+# heredoc bodies (<<E, <<-E, <<"E") of RUN, COPY and ADD are skipped. Messages name the first line of an instruction.
+# Refused, as a policy failure with file, line and reason (never guessed): an `# escape=` other than the backslash,
+# three or more trailing backslashes, a form feed or vertical tab in an instruction line, a quote or a backslash in a
+# flag name or in the value of --from, from= or --platform, a heredoc that is not closed, and ONBUILD with a FROM,
+# --from, from= or a heredoc. Change such a Dockerfile to the plain syntax.
 #
 # Usage: verify-base-images.sh [-h | --help] [--list] [--] [Dockerfile ...]
 #   default files: every tracked Dockerfile (Dockerfile, Dockerfile.*, *.Dockerfile) outside tests/
@@ -27,7 +32,7 @@
 #   A run with both a policy failure and an image that could not be checked exits 1 and names both numbers; the one
 #   exception is a missing cosign, which stops the run at once with 127.
 #   Every image the script finds is verified, listed in the unsigned file, or ends the run with an error. It reads the
-#   common Dockerfile syntax, not all of BuildKit's.
+#   common Dockerfile syntax, not all of BuildKit's: what it does not read is refused (see above).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,38 +76,115 @@ fail() { echo "::error::$*" >&2; failures=$((failures + 1)); }
 cant() { echo "::error::$*" >&2; unchecked=$((unchecked + 1)); }
 
 # Print "<file>\t<line number>\t<ref>" for every image a Dockerfile pulls: FROM, COPY/ADD --from and RUN --mount=...from=;
-# "<file>\t<line number>\t!<instruction>" for a FROM that does not parse. A stage alias, a stage index and `scratch` are
-# skipped. Continued lines are joined first; the number is that of the instruction's first line.
+# "<file>\t<line number>\t!<instruction>" for a FROM that does not parse; "<file>\t<line number>\t~<reason>" for syntax
+# that is not read (a policy failure). A stage alias, a stage index and `scratch` are skipped. Continued lines are
+# joined first; the number is that of the instruction's first line.
+# A quote or a backslash, in a flag name or in the value that names an image:
+bad_re="[\"'\\\\]"
+refuse() { printf '%s\t%s\t~%s\n' "${file}" "${first}" "$1"; }
+
 parse() {
-  local file="$1" raw joined="" n=0 first=0 froms=0
+  local file="$1" raw joined="" n=0 first=0 froms=0 cont=false top=true full w w0 m hd_line=0
+  local ws=$' \t' bom=$'\xEF\xBB\xBF' directive_re cont_re hd_re
+  local -a hd=()
   local -A stages=()
+  directive_re="^#[${ws}]*([A-Za-z][A-Za-z0-9]*)[${ws}]*=[${ws}]*(.*[^${ws}])[${ws}]*\$"
+  cont_re="^(.*[^\\\\])?(\\\\+)[${ws}]*\$"
+  hd_re="(^|[^<])<<(-?)(\"[A-Za-z_][A-Za-z0-9_]*\"|'[A-Za-z_][A-Za-z0-9_]*'|[A-Za-z_][A-Za-z0-9_]*)"
   [[ -r "${file}" ]] || return 1
   while IFS= read -r raw || [[ -n "${raw}" ]]; do
     n=$((n + 1))
-    if [[ -n "${joined}" ]]; then
-      if [[ "${raw}" =~ ^[[:space:]]*(#.*)?$ ]]; then continue; fi
-    else
-      first="${n}"
-    fi
-    if [[ ! "${raw}" =~ ^[[:space:]]*# && "${raw}" =~ ^(.*)\\[[:space:]]*$ ]]; then
-      joined+="${BASH_REMATCH[1]} "
+    # Inside a heredoc: the body is skipped up to its closing word (<<- strips leading tabs).
+    if [[ ${#hd[@]} -gt 0 ]]; then
+      w="${raw}"
+      if [[ "${hd[0]:0:1}" == "-" ]]; then w="${w#"${w%%[!$'\t']*}"}"; fi
+      if [[ "${w}" == "${hd[0]:1}" ]]; then hd=("${hd[@]:1}"); fi
       continue
     fi
-    parse_instruction "${joined}${raw}"
-    joined=""
+    if [[ "${n}" -eq 1 ]]; then raw="${raw#"${bom}"}"; fi
+    # Parser directives are the comment lines of the form `# key=value` at the very top.
+    if [[ "${top}" == true ]]; then
+      if [[ "${raw}" =~ ${directive_re} ]]; then
+        if [[ "${BASH_REMATCH[1],,}" == escape && "${BASH_REMATCH[2]}" != "\\" ]]; then
+          first="${n}"; refuse "an escape directive other than the backslash is not read"
+        fi
+        continue
+      fi
+      top=false
+    fi
+    # A comment or an empty line, also inside a continued line, is dropped, as the builder does.
+    if [[ "${raw}" =~ ^[${ws}]*(#.*)?$ ]]; then continue; fi
+    if [[ "${cont}" == false ]]; then first="${n}"; fi
+    if [[ "${raw}" == *[$'\f\v']* ]]; then refuse "a form feed or vertical tab in an instruction line is not read"; fi
+    # One trailing backslash continues the line, without a space. Two do not. Three or more are not read.
+    if [[ "${raw}" =~ ${cont_re} ]]; then
+      case "${#BASH_REMATCH[2]}" in
+        1) joined+="${BASH_REMATCH[1]}"; cont=true; continue ;;
+        2) ;;
+        *) refuse "a line ends in three or more backslashes, which is not read" ;;
+      esac
+    fi
+    full="${joined}${raw}"
+    joined="" cont=false
+    parse_instruction "${full}"
+    read -r w0 _ <<<"${full}" || true
+    case "${w0,,}" in
+      run | copy | add)
+        w="${full}"
+        while [[ "${w}" =~ ${hd_re} ]]; do
+          m="${BASH_REMATCH[0]}"
+          hd+=("${BASH_REMATCH[2]:-+}${BASH_REMATCH[3]//[\"\']/}")
+          hd_line="${first}"
+          w="${w#*"${m}"}"
+        done ;;
+    esac
   done <"${file}" || return 1
-  if [[ -n "${joined}" ]]; then parse_instruction "${joined}"; fi
+  if [[ "${cont}" == true ]]; then parse_instruction "${joined}"; fi
+  if [[ ${#hd[@]} -gt 0 ]]; then first="${hd_line}"; refuse "a heredoc is not closed"; fi
   # A Dockerfile without any FROM names no image: that is an error, not a pass.
   if [[ "${froms}" -eq 0 ]]; then printf '%s\t%s\t?nofrom\n' "${file}" "${n}"; fi
 }
 
+# The leading --flags of FROM, COPY, ADD and RUN (the words of parse_instruction): refuse a quote or a backslash in a flag
+# name, in the value of --from and --platform, and in the key or value of the from key of --mount.
+check_flags() {
+  local tok name val part key
+  local -a parts
+  for tok in "${words[@]:1}"; do
+    [[ "${tok}" == --* ]] || break
+    name="${tok%%=*}" val=""
+    if [[ "${tok}" == *=* ]]; then val="${tok#*=}"; fi
+    if [[ "${name}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in a flag name is not read"; continue; fi
+    case "${name,,}" in
+      --from | --platform)
+        if [[ "${val}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in the value of ${name,,} is not read"; fi ;;
+      --mount)
+        IFS=, read -r -a parts <<<"${val}" || true
+        for part in "${parts[@]}"; do
+          key="${part%%=*}"
+          if [[ "${key}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in a --mount key is not read"; continue; fi
+          if [[ "${key,,}" == from && "${part}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in the from value of --mount is not read"; fi
+        done ;;
+    esac
+  done
+}
+
 # One instruction of parse (its $file, $first and $stages).
 parse_instruction() {
-  local line="$1" tok ref i amd arm var alias
+  local line="$1" tok ref i amd arm var alias low onbuild=false
   local -a words refs
   read -r -a words <<<"${line}"
   [[ ${#words[@]} -gt 0 ]] || return 0
   refs=() alias=""
+  if [[ "${words[0],,}" == onbuild ]]; then
+    tok="${words[1]:-}" low="${line,,}"
+    if [[ "${tok,,}" == from || "${low}" == *from=* ]]; then refuse "ONBUILD with FROM, --from or from= is not read"; return 0; fi
+    if [[ "${low}" == *'<<'* ]]; then refuse "ONBUILD with a heredoc is not read"; return 0; fi
+    words=("${words[@]:1}") onbuild=true
+    [[ ${#words[@]} -gt 0 ]] || return 0
+  fi
+  case "${words[0],,}" in from | run | copy | add) check_flags ;; esac
+  if [[ "${onbuild}" == true ]]; then return 0; fi
   case "${words[0],,}" in
     arg)
       # A default for TARGETARCH would let `FROM <stage>-${TARGETARCH}` (below) name something else.
@@ -135,11 +217,11 @@ parse_instruction() {
       if [[ -n "${ref}" ]]; then refs+=("${ref}"); fi ;;
     copy | add)
       for tok in "${words[@]:1}"; do
-        if [[ "${tok}" == --from=* ]]; then refs+=("${tok#--from=}"); fi
+        if [[ "${tok,,}" == --from=* ]]; then refs+=("${tok#*=}"); fi
       done ;;
     run)
       for tok in "${words[@]:1}"; do
-        if [[ "${tok}" == --mount=* && ",${tok#--mount=}," =~ ,from=([^,]+), ]]; then refs+=("${BASH_REMATCH[1]}"); fi
+        if [[ "${tok,,}" == --mount=* && ",${tok#*=}," =~ ,[Ff][Rr][Oo][Mm]=([^,]+), ]]; then refs+=("${BASH_REMATCH[1]}"); fi
       done ;;
   esac
   for ref in "${refs[@]}"; do
@@ -197,6 +279,7 @@ check_file() {
   [[ -n "${parsed}" ]] || return 0
   while IFS=$'\t' read -r file num ref; do
     if [[ "${ref}" == '?nofrom' ]]; then cant "${file}: no FROM found, so no image was checked"; continue; fi
+    if [[ "${ref}" == '~'* ]]; then fail "${file}:${num}: not read, so not checked: ${ref#\~}"; continue; fi
     if [[ "${ref}" == '!ARG'* || "${ref}" == '!arg'* ]]; then fail "${file}:${num}: an ARG may not set TARGETARCH: ${ref#!}"; continue; fi
     if [[ "${ref}" == '!'* ]]; then fail "${file}:${num}: unparsable FROM: ${ref#!}"; continue; fi
     if [[ "${list}" == true ]]; then printf '%s\t%s\n' "${file}" "${ref}"; continue; fi
