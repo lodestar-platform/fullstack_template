@@ -10,6 +10,7 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # in CI, never the real job summary
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/db-backup.sh"
   stubs_init
@@ -34,9 +35,10 @@ if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: f
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
 # a signal (STUB_SIG_ON_DELETE=TERM or INT) to the script inside the clean-up delete of a finished run: the stub writes
 # $STUB_MARKER first, so the test knows the signal came while the clean-up was running
-if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == "delete pod "* ]]; then : > "$STUB_MARKER"; kill -"${STUB_SIG_ON_DELETE}" "$PPID"; exit 0; fi
+if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == *"delete pod "* ]]; then : > "$STUB_MARKER"; kill -"${STUB_SIG_ON_DELETE}" "$PPID"; exit 0; fi
 for a in "$@"; do case "$a" in --overrides=*) printf "%s" "${a#--overrides=}" > "$STUB_OVERRIDES" ;; esac; done
 case " $* " in
+  *" config current-context "*) echo ctx-fx ;;
   *" get cronjob "*) printf "%s" "${STUB_AFFINITY:-}" ;;
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
@@ -101,7 +103,7 @@ esac'
   unset DEPLOY_RELEASE
   HELM_RELEASE=acme run --separate-stderr bash "$SCRIPT" --env qa --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"ns=acme-qa-db"* ]]
+  [[ "$stderr" == *"ns=acme-qa-db"* ]]
   [ "$(grep -c 'HELM_RELEASE is deprecated and goes at the next minor release: use DEPLOY_RELEASE' <<<"$stderr")" -eq 1 ]
 }
 
@@ -270,6 +272,139 @@ esac'
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
+@test "--help needs no tool: stdout, exit 0, empty stderr, even with a bad request limit and no kubectl" {
+  stubs_path_without kubectl
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: db-backup.sh [options]"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "the banner is on stderr only: namespace, context, output directory, command, no connection string; stdout has none" {
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"db-backup"* ]]
+  [[ "$stderr" == *"target  ns=fx-db  cronjob=${CJ}  job=${CJ}-ondemand-"*"context=ctx-fx  out=${DEST}"* ]]
+  [[ "$stderr" == *"command "*"db-backup.sh -n fx-db --dest "* ]]
+  [[ "$stderr" == *"run id  "* ]]
+  [[ "$output" != *"context="* && "$output" != *"run id"* ]]
+  [[ "$stderr$output" != *"postgres"*"://"* && "$stderr$output" != *"password"* ]]
+}
+
+@test "a live run prints the step table on stderr; a dry run prints the banner and no table" {
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"step"*"result"*"time"* ]]
+  [[ "$stderr" == *"trigger "*"wait for the Job "*"fetch pod "*"copy the dump "*"4 step(s)"* ]]
+  [[ "$output" != *"step(s)"* ]]
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dry-run
+  [[ "$stderr" == *"run id  "* && "$stderr" != *"step(s)"* ]]
+}
+
+@test "a Job that does not complete leaves the step table with the failed step and exit 1" {
+  STUB_FAIL_ON="wait -n" run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"wait for the Job"*"(exit "* && "$stderr" == *"script exited 1"* ]]
+}
+
+@test "a TERM prints the step table with the open step failed, and still exits 143" {
+  STUB_TERM_ON_CP=TERM run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [[ "$stderr" == *"copy the dump"*"(exit "* && "$stderr" == *"script exited 143"* ]]
+}
+
+@test "a second signal during the clean-up is ignored: the pod and the Job are still deleted, exit 143 on TERM and 130 on INT" {
+  STUB_TERM_ON_CP=TERM STUB_SIG_ON_DELETE=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+  [ ! -e "$DEST/db-1.sql.gz" ]
+  : > "$STUB_LOG"
+  STUB_TERM_ON_CP=INT STUB_SIG_ON_DELETE=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 130 ]
+  [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+  [ ! -e "$DEST/db-1.sql.gz" ]
+}
+
+@test "the Job and the fetch pod are kept after a failure and deleted after a success" {
+  STUB_NO_DUMP=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+  : > "$STUB_LOG"
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl delete pod " "$STUB_LOG"
+  grep -q "^kubectl delete job " "$STUB_LOG"
+}
+
+@test "create, get cronjob, run and delete carry --request-timeout (default 30s); wait, exec and cp never do; a dry run prints none" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl create job -n fx-db ${CJ}-ondemand-[0-9-]* --from=cronjob/${CJ} --request-timeout=30s$" "$STUB_LOG"
+  grep -q '^kubectl run backup-fetch-.* --restart=Never --request-timeout=30s --overrides=' "$STUB_LOG"
+  grep -q "^kubectl get cronjob -n fx-db ${CJ} --request-timeout=30s -o jsonpath=" "$STUB_LOG"
+  grep -q '^kubectl delete pod -n fx-db backup-fetch-[0-9-]* --request-timeout=30s$' "$STUB_LOG"
+  grep -q "^kubectl delete job -n fx-db ${CJ}-ondemand-[0-9-]* --request-timeout=30s$" "$STUB_LOG"
+  [ "$(grep -c '^kubectl wait ' "$STUB_LOG")" -eq 2 ]
+  [ "$(grep -c '^kubectl exec ' "$STUB_LOG")" -eq 2 ]
+  run ! grep -E '^kubectl (wait|cp|exec) .*request-timeout' "$STUB_LOG"
+  : > "$STUB_LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  grep -q "^kubectl create job .* --request-timeout=7s$" "$STUB_LOG"
+  run bash "$SCRIPT" -n fx-db --dry-run
+  [[ "$output" != *"request-timeout"* ]]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any kubectl call: exit 2, stdout empty, the variable named" {
+  local v
+  for v in abc "" -1 0 1.5 08; do
+    : > "$STUB_LOG"
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    [[ "$stderr" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"*"positive whole number of seconds"* ]]
+    [ ! -s "$STUB_LOG" ]
+  done
+}
+
+# ---- fix round 1 ----
+
+@test "the step table prints exactly once: on success, on a failure, on INT and TERM, and once in the step summary file" {
+  local sum="$BATS_TEST_TMPDIR/summary.md" err="$BATS_TEST_TMPDIR/err" n
+  : > "$sum"
+  GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$sum" bash "$SCRIPT" -n fx-db --dest "$DEST" >/dev/null 2>"$err"
+  [ "$(grep -cE '^step +result +time$' "$err")" -eq 1 ]
+  [ "$(grep -c '^| step | result | time |$' "$sum")" -eq 1 ]
+  for n in STUB_NO_DUMP=1 STUB_TERM_ON_CP=TERM STUB_TERM_ON_CP=INT; do
+    env "$n" bash "$SCRIPT" -n fx-db --dest "$DEST" >/dev/null 2>"$err" || true
+    [ "$(grep -cE '^step +result +time$' "$err")" -eq 1 ]
+  done
+}
+
+@test "a create that did not return success says the object may exist and how to check, on stderr only; the pinned kept-for text stays absent" {
+  STUB_FAIL_ON="create job" run --separate-stderr bash "$SCRIPT" -n 'a b$c' --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"kubectl create job did not return success; the Job ${CJ}-ondemand-"*" may exist on the server"* ]]
+  [[ "$stderr" == *'check with: kubectl -n a\ b\$c get job '*" --ignore-not-found"* ]]
+  [[ "$output" != *"check with"* && "$output" != *"may exist"* ]]
+  [[ "$output$stderr" != *"kept for"* && "$output$stderr" != *"remove with"* ]]
+  STUB_FAIL_ON="run backup-fetch" run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"kubectl run did not return success; the pod backup-fetch-"*" may exist on the server"* ]]
+  [[ "$stderr" == *"check with: kubectl -n fx-db get pod backup-fetch-"*" --ignore-not-found"* ]]
+  [[ "$output" != *"check with"* && "$output" != *"may exist"* ]]
+  [[ "$output$stderr" == *"kept for debugging: job/"* ]]
+}
+
+@test "a successful run and an interrupted one print no may-exist warning" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [[ "$output" != *"may exist on the server"* ]]
+  STUB_TERM_MATCH="create job" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [[ "$output" != *"may exist on the server"* ]]
+}
+
 @test "the copy names the dump's file: kubectl cp refuses a directory" {
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
@@ -299,7 +434,7 @@ esac'
   STUB_AFFINITY='{"podAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"topologyKey":"kubernetes.io/hostname"}]}}' \
     run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
-  stub_called "kubectl get cronjob -n fx-db ${CJ} -o jsonpath={.spec.jobTemplate.spec.template.spec.affinity}"
+  stub_called "kubectl get cronjob -n fx-db ${CJ} --request-timeout=30s -o jsonpath={.spec.jobTemplate.spec.template.spec.affinity}"
   jq -e '.spec.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey == "kubernetes.io/hostname"' "$STUB_OVERRIDES"
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]

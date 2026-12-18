@@ -221,6 +221,14 @@ command exits non-zero if anything FAILs, so it doubles as a CI gate.
 ./scripts/e2e.sh deploy --env dev --dry-run
 ```
 
+`deploy` and `all` are the only actions that change the cluster (through `k8s-env.sh apply`). For them the banner on
+stdout is gone: a run prints the run banner on stderr (the command as typed, with the value of each `--set` shown as
+`KEY=***`, or `***` when it has no `=`), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
+`render` only read and keep their banner on stdout, with no step table. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`;
+a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
+verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
+have none. INT and TERM exit 130.
+
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
 1. Delegates the apply to `k8s-env.sh apply --env <env>` (`helm upgrade --install` against the chart).
@@ -295,6 +303,15 @@ throws the pod away.
 ./scripts/db-backup.sh --env dev --no-cleanup   # keep the Job + fetch pod to debug
 ./scripts/db-backup.sh --env dev --dry-run
 ```
+
+The banner moved: the old one on stdout is gone, and a run now prints the run banner (namespace, context, output
+directory, the command as typed; never a connection string) on stderr, with a step table (trigger, wait for the Job,
+fetch pod, copy the dump) on a real run. The rest of stdout is as before. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default
+`30`; a positive whole number, no leading zero, else exit 2) limits the calls that create or delete the Job and the
+pod. The waits have `--timeout`; the two `kubectl exec` calls and the copy of the dump have no limit (a large
+database may take hours). If a create does not return success (a request that hit the limit can still succeed on the
+server), the run says the object may exist and prints the `kubectl get` that checks. INT exits 130 and TERM 143,
+after removing a half-copied dump and cleaning up.
 
 Exit code: 0 after a successful backup (also with `--no-cleanup`), which deletes the Job and the
 fetch pod. A failure keeps them for debugging, exits with the failing command's code and prints

@@ -38,6 +38,22 @@
 #       --dry-run       print every mutating command, execute nothing
 #   -h, --help
 #
+# Writes
+#   deploy and all change the cluster, through scripts/k8s-env.sh apply (helm upgrade --install, the
+#   per-revision migration Job). Nothing else here changes anything: verify only reads (kubectl get,
+#   describe, exec, logs, and a local port-forward) and render is helm template. A real deploy prints
+#   the run banner and a step table on stderr; verify and render keep their stdout banner.
+#
+# Environment
+#   DEPLOY_RELEASE                   release name, for the default namespace
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on each short kubectl call of the verify sweep (default: 30); a
+#                                    positive whole number, no leading zero, else exit 2. The port-forward
+#                                    and the migration wait have none.
+#   MIGRATION_WAIT_SECONDS           how long to wait for the migration Job (default: 300)
+#
+# Exit codes: 0 ok; 1 failure (a FAIL verdict, a missing values file, ...); 2 bad
+# DEPLOY_REQUEST_TIMEOUT_SECONDS, a bad or busy --port; 127 a tool is missing; 130 on INT or TERM.
+#
 # Secrets now come from values.<env>.yaml: the chart renders the app secret and,
 # for local/dev/qa, the db-credentials secret. Nothing here injects credentials
 # by hand — production's managed DB brings its own, supplied via sealed-secrets /
@@ -54,6 +70,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/ci/secrets-files-lib.sh"
 trap 'lib_err_trap "e2e" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+# The library's hook runner owns EXIT (the step table of a real deploy prints from it: the first
+# step_begin registers `summary`). `true` only starts the runner now, before the traps below, so
+# registering `summary` here as well would print the table twice (every hook runs in its own subshell).
+exit_hook_add true
+trap - HUP   # the library's HUP trap would wait for a running child and print a table; HUP keeps its default, as before
+# standard S51: INT and TERM keep their own trap because both exit 130 today (the library's
+# TERM exits 143) and the blank line + "interrupted" message stay. The trap ends in `exit`,
+# so the library's EXIT hooks still run once.
 trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 
 # ---- Defaults ---------------------------------------------------------------
@@ -64,6 +88,7 @@ NAMESPACE=""
 DB_NAMESPACE=""
 VERIFY_PORT=""
 DRY_RUN="${DRY_RUN:-false}"
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 declare -a EXTRA_VALUES=()
 declare -a SET_ARGS=()
 
@@ -111,6 +136,16 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
+# The run banner shows the command as typed, with the value of every --set hidden after its first
+# `=`, or the whole value when it has none (--set is the only flag whose value can hold a secret; k8s-env.sh still gets it whole).
+ORIG_ARGS=()
+_prev=""
+for _a in "$@"; do
+  if [ "${_prev}" = "--set" ]; then
+    if [[ "${_a}" == *=* ]]; then ORIG_ARGS+=("${_a%%=*}=***"); else ORIG_ARGS+=("***"); fi
+  else ORIG_ARGS+=("${_a}"); fi
+  _prev="${_a}"
+done
 while [[ $# -gt 0 ]]; do
   case "$1" in
     deploy|verify|render|all)  ACTION="$1"; shift ;;
@@ -126,6 +161,22 @@ while [[ $# -gt 0 ]]; do
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
+
+# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
+if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  exit 2
+fi
+
+# kc SUBCOMMAND ARGS... — a short read-only kubectl call with a request limit. Never use it for
+# port-forward, wait, rollout status or logs -f. The flag goes last; for exec it goes before the `--`
+# that starts the command run in the pod.
+kc() {
+  local sub="$1" lim="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"; shift
+  local -a pre=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do pre+=("$1"); shift; done
+  kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"
+}
 
 # --port format first: a typo is exit 2 whatever tools or cluster are present.
 if [ -n "${VERIFY_PORT}" ]; then
@@ -299,17 +350,17 @@ check_postgres() {
     return 0
   fi
   lib_sep "verify: postgres pod (-db ns)"
-  kubectl get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql -o wide 2>&1 || true
+  kc get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql -o wide 2>&1 || true
   local name ready restarts reason
-  name="$(kubectl get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
+  name="$(kc get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
             -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
   # .status.phase is "Running" even mid-crash-loop (a container is being restarted),
   # so gate on the container's *ready* flag — that is the real "is it serving" signal.
-  ready="$(kubectl get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
+  ready="$(kc get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
              -o jsonpath='{.items[0].status.containerStatuses[0].ready}' 2>/dev/null || true)"
-  restarts="$(kubectl get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
+  restarts="$(kc get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
                 -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || true)"
-  reason="$(kubectl get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
+  reason="$(kc get pod -n "${DB_NAMESPACE}" -l app.kubernetes.io/component=postgresql \
               -o jsonpath='{.items[0].status.containerStatuses[0].state.waiting.reason}' 2>/dev/null || true)"
   if [ "${ready}" = "true" ]; then
     record "postgres Running" PASS "${name:-postgresql-0} ready (restarts=${restarts:-0})"
@@ -318,17 +369,17 @@ check_postgres() {
     # An `if`, not `[ -n … ] && kubectl … || true` (`A && B || C` is not
     # if-then-else — SC2015). Only print events when a pod name was captured.
     if [ -n "${name}" ]; then
-      kubectl describe pod -n "${DB_NAMESPACE}" "${name}" 2>/dev/null | sed -n '/Events:/,$p' || true
+      kc describe pod -n "${DB_NAMESPACE}" "${name}" 2>/dev/null | sed -n '/Events:/,$p' || true
     fi
   fi
 }
 
 check_deployments() {
   lib_sep "verify: dev deployments + replicasets"
-  kubectl get deploy,rs -n "${NAMESPACE}" 2>&1 || true
+  kc get deploy,rs -n "${NAMESPACE}" 2>&1 || true
   local lagging json err rc=0
   err="$(mktemp)"
-  json="$(kubectl get deploy -n "${NAMESPACE}" -o json 2>"${err}")" || rc=$?
+  json="$(kc get deploy -n "${NAMESPACE}" -o json 2>"${err}")" || rc=$?
   if [ "${rc}" -ne 0 ]; then
     record "deployments available" FAIL "kubectl get deploy failed: $(cat "${err}")"
     rm -f "${err}"; return 0
@@ -399,11 +450,11 @@ check_backend_engine() {
   local dburl
   # The backend image starts no shell: the settings (SECRETS_DIR files included) build the URL, so
   # read it through them with the image's own Python.
-  dburl="$(kubectl exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
+  dburl="$(kc exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
              -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true)"
   printf 'database URL=%s\n' "$(mask_conn "${dburl}")"
   local logs
-  logs="$(kubectl logs -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" --tail 60 2>&1 || true)"
+  logs="$(kc logs -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" --tail 60 2>&1 || true)"
   if [[ "${dburl}" == *"postgresql"* ]]; then
     if grep -qi "SQLiteImpl" <<<"${logs}"; then
       record "backend on Postgres" WARN "the database URL is postgresql but a SQLiteImpl fallback appeared in logs"
@@ -420,9 +471,9 @@ check_backend_engine() {
 
 check_replicas_quota() {
   lib_sep "verify: replicas / HPA / quota"
-  kubectl get hpa -n "${NAMESPACE}" 2>&1 || true
-  kubectl get resourcequota -n "${NAMESPACE}" 2>&1 || true
-  kubectl describe resourcequota -n "${NAMESPACE}" 2>&1 | sed -n '/Name:/,/Resource/p' || true
+  kc get hpa -n "${NAMESPACE}" 2>&1 || true
+  kc get resourcequota -n "${NAMESPACE}" 2>&1 || true
+  kc describe resourcequota -n "${NAMESPACE}" 2>&1 | sed -n '/Name:/,/Resource/p' || true
   # Quota headroom depends on the node + HPA maxReplicas; assert nothing here, just
   # surface it. The rule: the HPA maxReplicas must fit the ResourceQuota.
   record "replicas / quota reported" PASS "see HPA + ResourceQuota above"
@@ -434,13 +485,13 @@ check_secrets_present() {
     # (db-secret.yaml, from postgresql.auth); the app secret in the app namespace.
     lib_sep "verify: secrets in both namespaces"
     log_step "db ns (${DB_NAMESPACE})"
-    kubectl get secret -n "${DB_NAMESPACE}" 2>&1 || true
+    kc get secret -n "${DB_NAMESPACE}" 2>&1 || true
     log_step "app ns (${NAMESPACE})"
-    kubectl get secret -n "${NAMESPACE}" 2>&1 || true
+    kc get secret -n "${NAMESPACE}" 2>&1 || true
     local db_keys app_keys
-    db_keys="$(kubectl get secret -n "${DB_NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
+    db_keys="$(kc get secret -n "${DB_NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
                  -o jsonpath='{.data}' 2>/dev/null || true)"
-    app_keys="$(kubectl get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-secret" \
+    app_keys="$(kc get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-secret" \
                    -o jsonpath='{.data}' 2>/dev/null || true)"
     if [ -n "${db_keys}" ] && [ "${db_keys}" != "{}" ]; then record "db-credentials present" PASS "keys loaded"
     else                                                    record "db-credentials present" FAIL "missing in ${DB_NAMESPACE}"; fi
@@ -452,9 +503,9 @@ check_secrets_present() {
     # supplied out-of-band (sealed-secrets / ESO / SOPS) — surface both, assert neither.
     lib_sep "verify: secrets (managed DB — production)"
     log_step "app ns (${NAMESPACE}) — db-credentials rendered here for the managed DB"
-    kubectl get secret -n "${NAMESPACE}" 2>&1 || true
+    kc get secret -n "${NAMESPACE}" 2>&1 || true
     local ext_keys
-    ext_keys="$(kubectl get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
+    ext_keys="$(kc get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
                   -o jsonpath='{.data}' 2>/dev/null || true)"
     if [ -n "${ext_keys}" ] && [ "${ext_keys}" != "{}" ]; then record "managed-db credentials present" PASS "host/port/username/database loaded"
     else                                                       record "managed-db credentials present" WARN "not rendered (supply via sealed-secrets / ESO / SOPS)"; fi
@@ -481,7 +532,7 @@ cmd_verify() {
 # then verify. No secret is injected here.
 # ===========================================================================
 cmd_deploy() {
-  lib_banner "e2e deploy" "env=${DEPLOY_ENV}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
+  run_banner "e2e deploy" "env=${DEPLOY_ENV}  app=${NAMESPACE}  db=${DB_NAMESPACE}" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   # The chart apply (helm upgrade --install, per-revision migration Job, secrets
   # from values.<env>.yaml, both namespaces from the bootstrap) is owned by k8s-env.sh —
   # reuse it rather than reimplementing the flow. No secret is injected here.
@@ -500,7 +551,9 @@ cmd_deploy() {
     log_step "Helm-driven apply via k8s-env.sh (dry-run):"
     printf '⇢ %s %s\n' "${LIB_DIR}/k8s-env.sh" "${args[*]}"
   else
+    step_begin "apply chart"
     "${LIB_DIR}/k8s-env.sh" "${args[@]}"
+    step_end
   fi
 }
 
@@ -517,7 +570,7 @@ resolve_db_tier
 case "${ACTION}" in
   render) cmd_render ;;
   verify) cmd_verify ;;
-  deploy) cmd_deploy; [ "${DRY_RUN}" = "true" ] || cmd_verify ;;
-  all)    cmd_deploy; [ "${DRY_RUN}" = "true" ] || cmd_verify ;;
+  deploy|all) cmd_deploy
+          if [ "${DRY_RUN}" != "true" ]; then step_begin "verify"; cmd_verify; step_end; fi ;;
   *)      die "unknown action: ${ACTION} (use deploy | verify | render | all)" ;;
 esac
