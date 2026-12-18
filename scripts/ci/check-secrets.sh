@@ -5,25 +5,32 @@
 # Ensures that Secret templates contain only placeholder values and not real secrets. Fails the CI job
 # if a real value is detected. Run it from the repository root; it scans the current folder.
 #
-# This script lists every *.yaml and *.yml file (any letter case) outside VCS, build caches, .tools and
-# .worktrees, and prints the summary. scripts/ci/check_secrets.py reads them (python3 -I, standard
-# library only; no python3 is exit 127). It reads text by lines and indentation, and renders nothing.
+# This script lists every *.yaml, *.yml and *.tpl file (any letter case) outside VCS, build caches,
+# .tools and .worktrees, and prints the summary. scripts/ci/check_secrets.py reads them (python3 -I,
+# standard library only; no python3 is exit 127). It reads text by lines and indentation, and renders
+# nothing. A file that is not UTF-8 fails the check with its name.
 #
-# What is read: a file whose name holds "secret", or that has a `kind: Secret` line (any indentation,
-# with or without a dash, quotes or a comment behind it). In it, a document is checked when a kind: line at
-# its lowest indentation is Secret (another kind beside it in an if/else does not take it out) or when
-# it names no kind; in a kind List, an item whose own kind is Secret. In it, every value under its
-# stringData: and data: maps (quoted or not), at the indentation of kind:. A flow map
-# (stringData: {…}) passes only when empty or only placeholders; one key per line is the form that can
-# be checked.
+# What is read: a file whose name holds "secret", or that names the kind Secret or SecretList. In it, a
+# document is checked when a kind: line at its lowest indentation is Secret (another kind beside it in
+# an if/else does not take it out) or when it names no kind; in a kind List, an item whose own kind is
+# Secret; in a SecretList, every item. A document in flow style or JSON that names such a kind is a
+# hit: write it as block YAML. Checked: every value under its stringData: and data: maps, at the
+# indentation of kind:. A flow map passes only when empty or only placeholders.
 #
-# A value passes when it is empty, null or ~, a REPLACE_WITH_* placeholder, or holds a Helm template
-# expression ({{ … }}) that renders it from the chart's values. With an expression, the text left
-# beside it counts: a URL's user information (the part between the first colon and the @) must be
-# empty, and a key that names a secret (PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, DSN or
-# CREDENTIAL, any letter case) must have nothing beside the expression and no quoted real value
-# inside it (a default, coalesce or ternary argument, the first word, the only argument of print,
-# printf or quote). Each line of a multi-line value is checked on its own.
+# The rule: under a key that names a secret no fixed text may be part of the value. A key names a secret
+# by its words (split at _ - . and camel case): a word that holds PASSWORD, PASSWD, TOKEN, SECRET or
+# CREDENTIAL, or ends with PASS, PWD, DSN, KEY or KEYS. The value is read with every {{ ... }} masked and
+# the outer quotes off; what is left must be empty, null, ~ or a REPLACE_WITH_* word, or only
+# expressions. Inside an expression every quoted string is a value, unless it is a message, a lookup
+# key or a comparison (required, include, index, eq ...), a printf format with no text, or empty or a
+# placeholder; a function this check does not know counts as a value. A variable ($p := ...) used by
+# such a key is judged the same way. A URL is judged under every key: no text between the first colon
+# of its user information and the @, none in a query parameter that names a secret. What to write
+# instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
+# per line.
+#
+# Not seen: a value in values.yaml (gitleaks reads it), a number without quotes, and a value that
+# another template file defines.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that
