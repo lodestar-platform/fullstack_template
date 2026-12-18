@@ -124,7 +124,7 @@ A scanner is "added the right way" only when all hold:
 - [ ] Pin lives in `config.yaml` and is read by script **and** CI (one version).
 - [ ] The job is a matrix leg (advisory) or a blocking job; permissions, timeout and SHA-pinned `uses:` set.
 - [ ] Install is checksum-verified (binary) or pinned-wheel (pip); no `curl|bash`.
-- [ ] Non-zero tool exit is captured as a verdict — reports are written *first*.
+- [ ] The tool's exit code is captured, not assumed: look up and measure what each tool exits with for a finding, an error and a partial scan. The verdict is read from the reports; a tool error, or a report that is missing or not valid, is ERROR (exit 1); a scan that left something out is not GREEN.
 - [ ] `report.json` has `.status`; SARIF written for code scanning.
 - [ ] Advisory↔gate and the job form (matrix leg vs blocking job) agree with step 0's classification.
 - [ ] bats covers clean / finding / ERROR / SKIPPED, with a stand-in that exits as the real tool measured; `pytest` CI-contract test passes.

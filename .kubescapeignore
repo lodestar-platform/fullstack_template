@@ -1,0 +1,8 @@
+# Files that are not Kubernetes manifests. Kubescape cannot parse them and would leave them
+# out of the scan (the scan is then INCOMPLETE).
+# A VS Code dev container config, JSON with comments.
+.devcontainer/devcontainer.json
+# The schema of the chart-testing config, not a manifest.
+.github/ct-chart-schema.yaml
+# Test fixtures with YAML that is broken on purpose.
+tests/supply_chain/fixtures/ci-hardening/parse-error/

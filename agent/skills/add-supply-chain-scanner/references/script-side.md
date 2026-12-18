@@ -219,9 +219,12 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    `_skipped_scan "$OUT_DIR" "<Tool>" "…"; exit 0`; then `need_cmd <deps>`.
 7. Enumerate inputs (manifests/lockfiles) — a missing manifest skips that
    ecosystem cleanly, never fatal.
-8. Run the tool, capturing non-zero exit into a verdict var via
+8. Run the tool, capturing its exit code via
    `if run "$BIN" …; then rc=0; else rc=$?; fi` — so `set -e`/ERR can't abort
-   before the reports exist (a finding exits non-zero → it's the verdict).
+   before the reports exist. Look up and measure what the tool exits with for
+   a finding, an error and a partial scan; do not assume a finding exits non-zero
+   (Kubescape exits 0 with findings and 1 on an error). Read the verdict from the
+   reports, and check them (present, not empty, valid, nothing left out).
 9. Write SARIF `<name>.sarif` (`version:"2.1.0"`, empty-doc
    fallback) for the code scanning upload.
 10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR) — what
@@ -241,7 +244,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    failing `TOOLS_INSTALLER`/`pip` stub → asserts degrade to SKIPPED.
 5. A fixture helper writing a lockfile/`pyproject.toml` the scanner can read;
    `mkdir -p "$BATS_TEST_TMPDIR/out"`.
-6. Cases: clean / finding / install-fail→SKIPPED (see above).
+6. Cases: clean / finding / tool error→ERROR / left-out input→INCOMPLETE / install-fail→SKIPPED (see above), with a stand-in that exits as the measured tool does.
 7. Assert via `yq`/`jq`; assert no-hard-die via `[[ "$output" != *"ERROR @"* ]]`.
 8. Wire the CI job, the `cmd_*` in `devsec.sh`, and the module-var seam so all
    three call the same script.

@@ -17,18 +17,24 @@
 # This is the SINGLE SOURCE OF TRUTH for the K8s scan: the CI `kubescape` leg of `advisory` and
 # the local `devsec.sh k8s` command both call it.
 #
-# The verdict comes from the scan's results, not from its exit code: Kubescape exits 0
+# The verdict comes from the scan's reports, not from its exit code: Kubescape exits 0
 # for a scan that found misconfigurations (they are results in its SARIF and JSON), and
 # exits 1, with 0-byte report files, for an error (YAML that cannot be parsed, no
-# manifest found, an unknown framework, no network and nothing cached).
-#   GREEN   exit 0, both reports readable, no result left after the accepted exceptions: exit 0
-#   RED     exit 0, both reports readable, at least one result left: exit 0 (advisory)
-#   ERROR   any other exit code, a report that is missing, empty or not valid, or an
-#           exceptions file that is missing, not valid JSON or not a list: exit 1
-#   SKIPPED no manifests, or Kubescape cannot be installed: exit 0
-# On ERROR the merged SARIF is empty, so nothing that says "clean" is uploaded. The CI
-# job is the kubescape leg of `advisory` in .github/workflows/security.yml: an exit code
-# other than 0 fails it (and the required check), RED and SKIPPED only warn.
+# manifest found, an unknown framework, no network and nothing cached). With a manifest it
+# cannot parse beside good ones it exits 0 and scans the rest: its JSON then has a
+# scanCoverage object that lists what was left out.
+#   GREEN      exit 0, both reports readable, no failed control, nothing left out: exit 0
+#   RED        at least one failed control in the JSON report: exit 0 (advisory)
+#   INCOMPLETE exit 0, no failed control, but files or controls were left out: exit 0, an
+#              empty SARIF (nothing is uploaded, open alerts stay open)
+#   ERROR      an exit code other than 0, a report that is missing, empty or not valid, or
+#              exceptions that did not load (a file that is missing, not valid JSON or not a
+#              list of objects, or policyDegradations in the report): exit 1
+#   SKIPPED    no manifests, or Kubescape cannot be installed: exit 0
+# On ERROR the merged SARIF is empty, so nothing that says "clean" is uploaded. A run that
+# stops early (a die, an error trap) leaves report.json at ERROR, "the run did not finish".
+# The CI job is the kubescape leg of `advisory` in .github/workflows/security.yml: an exit
+# code other than 0 fails it (and the required check), the other states only warn.
 #
 # Usage: scan-k8s.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 # -----------------------------------------------------------------------------
@@ -47,10 +53,12 @@ Usage: scan-k8s.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 
 Kubernetes workload/posture scan (Kubescape) against NSA-CISA + MITRE frameworks.
 Advisory: a misconfiguration (RED) is reported, not a hard gate (exit 0). The verdict
-comes from the scan's results, not from Kubescape's exit code (it exits 0 for findings).
-Exit 1 with status ERROR: a Kubescape exit other than 0 (for example a YAML file it cannot
-parse), a report that is missing, empty or not valid, or an exceptions file that is
-missing, not valid JSON or not a list. No manifests, or no Kubescape: SKIPPED, exit 0.
+comes from the reports, not from Kubescape's exit code (it exits 0 for findings).
+GREEN: nothing failed, nothing left out. INCOMPLETE (exit 0): no finding, but files or
+controls were left out (a file Kubescape cannot parse beside good ones); nothing is uploaded.
+Exit 1 with status ERROR: a Kubescape exit other than 0 (for example no manifest it can
+parse), a report that is missing, empty or not valid, or exceptions that did not load.
+No manifests, or no Kubescape: SKIPPED, exit 0.
 A file that is not a Kubernetes manifest can be left out with a .kubescapeignore file at
 the repository root (gitignore syntax; Kubescape reads it by itself).
 
@@ -76,12 +84,29 @@ OUT_DIR="${SEC_OUTPUT_DIR%/}/k8s"
 # Merged SARIF — written empty here so it exists on EVERY path, including the
 # SKIPPED exits below (a skip writes no scan SARIF of its own). The scan overwrites
 # it with real content when it runs, so the code scanning upload always has a file in CI.
-mkdir -p "$OUT_DIR"
 merged_sarif="${OUT_DIR}/k8s.sarif"
-echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
+report="${OUT_DIR}/report.json"
+base="${OUT_DIR}/kubescape"
+sarif="${base}.sarif"          # Kubescape v4 appends .sarif / .json to the --output base
+KUBESCAPE_FRAMEWORKS="nsa,mitre"                         # NSA-CISA + MITRE ATT&CK
+# ks_error_report RC REASON — report.json with the ERROR status, so a report of an earlier run is
+# never taken for this one's. An empty RC is no exit code (the scan did not run).
+ks_error_report() {
+  jq -n --arg tool "Kubescape" --arg frameworks "$KUBESCAPE_FRAMEWORKS" --arg rc "$1" --arg reason "$2" \
+    '{tool:$tool, framework:$frameworks, status:"ERROR", reason:$reason}
+     + (if $rc == "" then {} else {exit_code:($rc | tonumber)} end)' > "$report"
+}
+# A dry run writes and deletes nothing. Otherwise: an empty merged SARIF, a report at ERROR and no
+# raw report of an earlier run, so a run that stops before the verdict (a die, an error trap) leaves
+# nothing that reads as a result. The scan and the SKIPPED exits overwrite them.
+if [[ "$DRY_RUN" != "true" ]]; then
+  mkdir -p "$OUT_DIR"
+  echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
+  rm -f "$sarif" "${base}.json"
+  ks_error_report "" "the run did not finish"
+fi
 REPO_ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
 KUBESCAPE_BIN="${KUBESCAPE_BIN:-kubescape}"              # overridable: the test seam
-KUBESCAPE_FRAMEWORKS="nsa,mitre"                         # NSA-CISA + MITRE ATT&CK
 # Verbose passthrough (off by default): KUBESCAPE_VERBOSE=1 appends Kubescape's -v,
 # which prints the per-resource control failures the summary otherwise hides
 # ("Run with --verbose/-v to see control failures for each resource"). An array, so
@@ -160,6 +185,7 @@ elif [[ -n "$(find "$REPO_ROOT" -type f -not -path '*/node_modules/*' -not -path
   has_k8s=1
 fi
 if [[ "$has_k8s" -eq 0 ]]; then
+  [[ "$DRY_RUN" != "true" ]] || { warn "dry run: no manifests under ${REPO_ROOT}, nothing scanned"; exit 0; }
   _skipped_scan "$OUT_DIR" "Kubescape" "no K8s/Helm manifests found under ${REPO_ROOT}"
   exit 0
 fi
@@ -168,15 +194,12 @@ fi
 # One invocation writes both the SARIF and the JSON. Kubescape exits 0 whether or not it
 # found anything; the exit code is captured (an `if`, so `set -e`/ERR does not abort first)
 # and only a code other than 0 is an error.
-mkdir -p "$OUT_DIR"
-report="${OUT_DIR}/report.json"
 # ks_error RC MESSAGE — the ERROR verdict: an empty merged SARIF (nothing that says "clean" is
 # uploaded), a report that carries the status and the exit code (an earlier report is never
 # taken for this run's), one line saying what to do, exit 1. _helpers.sh's die exits 2: not used.
 ks_error() {
   echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
-  jq -n --arg tool "Kubescape" --arg frameworks "$KUBESCAPE_FRAMEWORKS" --argjson rc "$1" \
-    '{tool:$tool, framework:$frameworks, exit_code:$rc, status:"ERROR"}' > "$report"
+  ks_error_report "$1" "$2"
   error "❌ k8s-scan ERROR: $2"
   exit 1
 }
@@ -185,8 +208,8 @@ ks_error() {
 if [[ "$DRY_RUN" != "true" && -n "$KUBESCAPE_EXCEPTIONS" ]]; then
   if [[ ! -f "$KUBESCAPE_EXCEPTIONS" ]]; then
     ks_error 0 "kubescape exceptions file not found: ${KUBESCAPE_EXCEPTIONS} (fix KUBESCAPE_EXCEPTIONS, or set it empty for none)"
-  elif ! jq -e 'type == "array"' "$KUBESCAPE_EXCEPTIONS" >/dev/null 2>&1; then
-    ks_error 0 "kubescape exceptions file is not a JSON list: ${KUBESCAPE_EXCEPTIONS} (fix the file, or set KUBESCAPE_EXCEPTIONS empty for none)"
+  elif ! jq -e 'type == "array" and all(.[]; type == "object")' "$KUBESCAPE_EXCEPTIONS" >/dev/null 2>&1; then
+    ks_error 0 "kubescape exceptions file is not a JSON list of objects: ${KUBESCAPE_EXCEPTIONS} (fix the file, or set KUBESCAPE_EXCEPTIONS empty for none)"
   fi
 fi
 # Kubescape v4 writes one file per --format, appending the extension to the single
@@ -195,12 +218,12 @@ fi
 # invocation used. So `k8s.sarif.json`/`kubescape.json` become `kubescape.sarif`/
 # `kubescape.json`; the merged k8s.sarif and report.json are unchanged, so
 # CI's SARIF upload path is unaffected.
-base="${OUT_DIR}/kubescape"
-sarif="${base}.sarif"          # v4 appends .sarif / .json to the --output base
-# Remove the reports of an earlier run: what is read below is only what this run wrote.
-rm -f "$sarif" "${base}.json"
 _show_run "$KUBESCAPE_BIN" scan framework "$KUBESCAPE_FRAMEWORKS" "$REPO_ROOT" \
   "${ks_verbose[@]}" "${KUBESCAPE_EXCLUDE[@]}" "${ks_exceptions[@]}" --format sarif,json --output "$base"
+if [[ "$DRY_RUN" == "true" ]]; then
+  warn "dry run: nothing scanned"
+  exit 0
+fi
 if run "$KUBESCAPE_BIN" scan framework "$KUBESCAPE_FRAMEWORKS" "$REPO_ROOT" \
       "${ks_verbose[@]}" "${KUBESCAPE_EXCLUDE[@]}" "${ks_exceptions[@]}" --format sarif,json --output "$base"; then
   ks_rc=0
@@ -209,49 +232,113 @@ else
 fi
 
 # ---------- Errors: a tool error is never a verdict ---------------------------
-# Not on a dry run: nothing ran, so there are no reports to read.
-if [[ "$DRY_RUN" != "true" ]]; then
-  [ "$ks_rc" -eq 0 ] || ks_error "$ks_rc" "kubescape exited ${ks_rc}: its own error is above. Fix what it names. A file that is not a Kubernetes manifest can be left out with a .kubescapeignore file at the repository root (gitignore syntax; Kubescape reads it by itself)."
-  if ! { [ -s "$sarif" ] && jq -e '.runs | type == "array"' "$sarif" >/dev/null 2>&1; }; then
-    ks_error "$ks_rc" "kubescape exited 0 but its SARIF report is missing, empty or not valid: ${sarif}. Run it again, with KUBESCAPE_VERBOSE=1 for more."
-  fi
-  if ! { [ -s "${base}.json" ] && jq -e 'type == "object"' "${base}.json" >/dev/null 2>&1; }; then
-    ks_error "$ks_rc" "kubescape exited 0 but its JSON report is missing, empty or not valid: ${base}.json. Run it again, with KUBESCAPE_VERBOSE=1 for more."
-  fi
+[ "$ks_rc" -eq 0 ] || ks_error "$ks_rc" "kubescape exited ${ks_rc}: its own error is above. Fix what it names. A file that is not a Kubernetes manifest can be left out with a .kubescapeignore file at the repository root (gitignore syntax; Kubescape reads it by itself)."
+# The SARIF needs a run and every run a results list; the JSON a results list, and a scanCoverage
+# that is an object when it is there.
+if ! { [ -s "$sarif" ] && jq -e '.runs | type == "array" and length > 0 and all(.[]; type == "object" and (.results | type) == "array")' "$sarif" >/dev/null 2>&1; }; then
+  ks_error "$ks_rc" "kubescape exited 0 but its SARIF report is missing, empty or not valid (it needs a run with a results list): ${sarif}. Run it again, with KUBESCAPE_VERBOSE=1 for more."
 fi
+if ! { [ -s "${base}.json" ] && jq -e 'type == "object" and (.results | type) == "array" and ((has("scanCoverage") | not) or (.scanCoverage | type) == "object")' "${base}.json" >/dev/null 2>&1; }; then
+  ks_error "$ks_rc" "kubescape exited 0 but its JSON report is missing, empty or not valid (it needs a results list, and a scanCoverage that is an object): ${base}.json. Run it again, with KUBESCAPE_VERBOSE=1 for more."
+fi
+
+# ---------- Read the reports ---------------------------------------------------
+# Text that comes from scanned files (paths, reasons) is cleaned before it reaches the log or the
+# report: control characters and the sequences GitHub Actions reads as a command are removed. A path
+# is shown relative to the scanned root, a reason cut to 120 characters.
+jq_clean='def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; "") | gsub("::"; "") | gsub("##\\["; "");'
+# What the JSON report says: failed controls, excepted ones, and what the scan left out.
+if ! facts="$(jq -c --arg root "${REPO_ROOT%/}/" "${jq_clean}"'
+  def ctl: .results[]?.controls[]?;
+  (.scanCoverage // {}) as $c
+  | ($c.skippedManifests // []) as $sk
+  | ($c.policyDegradations // []) as $pd
+  | {
+      failed: [ctl | select(.status.status == "failed") | (.controlID // "unknown" | clean)],
+      excepted: ([ctl | select(.status.subStatus == "w/exceptions")] | length),
+      degradations: (if ($pd | type) == "array" then ($pd | map(clean[0:120])) else ["policyDegradations is not a list"] end),
+      skipped: (if ($sk | type) == "array"
+                then [$sk[] | {path: ((.path // "?") | tostring | ltrimstr($root) | clean), reason: ((.reason // "") | clean[0:120])}]
+                else error("skippedManifests is not a list") end),
+      short: (($c.evaluatedControls // 0) < ($c.totalControls // 0)),
+      degraded: ($c.degraded == true)
+    }' "${base}.json" 2> "${OUT_DIR}/jq.err")"; then
+  ks_error "$ks_rc" "kubescape's JSON report cannot be read ($(tr -d '[:cntrl:]' < "${OUT_DIR}/jq.err" | cut -c1-120)): ${base}.json."
+fi
+rm -f "${OUT_DIR}/jq.err"
+if [ "$(jq '.degradations | length' <<<"$facts")" -gt 0 ]; then
+  ks_error "$ks_rc" "kubescape did not load the exceptions ($(jq -r '.degradations[0]' <<<"$facts")): it scanned without them. Fix the exceptions file (${KUBESCAPE_EXCEPTIONS:-none set})."
+fi
+results="$(jq '.failed | length' <<<"$facts")"
+excepted="$(jq '.excepted' <<<"$facts")"
+unscanned_count="$(jq '.skipped | length' <<<"$facts")"
+incomplete=0
+if [ "$unscanned_count" -gt 0 ] || [ "$(jq '.short or .degraded' <<<"$facts")" = "true" ]; then incomplete=1; fi
 
 # ---------- Merge SARIF into one SARIF report (grype/osv pattern) --------
 # Overwrite the empty Merged SARIF (written up-front, so it also exists on the
-# SKIPPED paths) with the scan's SARIF when the scan produced one.
+# SKIPPED paths) with the scan's SARIF.
 # A result an exception disabled stays in Kubescape's own SARIF and JSON, marked with an accepted
 # suppression. Code scanning is not documented to honour result suppressions, so the merged SARIF
-# drops those results (the JSON report keeps them, the audit trail) and the count is logged.
-excepted=0
-results=0
-if [ -s "$sarif" ]; then
-  accepted='any(.suppressions[]?; .status == "accepted")'
-  excepted="$(jq "[.runs[].results[]? | select(${accepted})] | length" "$sarif")"
-  jq -s "{version:\"2.1.0\", runs: (map(.runs[]) | map(if .results then .results |= map(select((${accepted}) | not)) else . end))}" \
-    "$sarif" > "$merged_sarif"
-  results="$(jq '[.runs[].results[]?] | length' "$merged_sarif")"
-  if [ "$excepted" -gt 0 ]; then
-    warn "kubescape: ${excepted} result(s) excepted by $(basename "$KUBESCAPE_EXCEPTIONS") (kept in the JSON report, not in the SARIF)"
-  fi
+# drops those results (the JSON report keeps them, the audit trail).
+accepted='any(.suppressions[]?; .status == "accepted")'
+if ! jq -s "{version:\"2.1.0\", runs: (map(.runs[]) | map(.results |= map(select((${accepted}) | not))))}" \
+    "$sarif" > "${OUT_DIR}/merged.tmp" 2>/dev/null; then
+  rm -f "${OUT_DIR}/merged.tmp"
+  ks_error "$ks_rc" "kubescape's SARIF report cannot be merged: ${sarif}."
+fi
+mv "${OUT_DIR}/merged.tmp" "$merged_sarif"
+sarif_results="$(jq '[.runs[].results[]?] | length' "$merged_sarif")"
+if [ "$excepted" -gt 0 ]; then
+  warn "kubescape: ${excepted} result(s) excepted by $(basename "$KUBESCAPE_EXCEPTIONS") (kept in the JSON report, not in the SARIF)"
+fi
+# Kubescape leaves a finding out of its SARIF when it has no file path, without a word: the JSON
+# counts them. A SARIF with more results than the JSON has findings means the two do not belong together.
+not_in_sarif=$((results - sarif_results))
+not_in_sarif_controls='[]'
+if [ "$not_in_sarif" -lt 0 ]; then
+  ks_error "$ks_rc" "the SARIF has ${sarif_results} result(s), the JSON report ${results} failed control(s): the two reports do not belong together."
+elif [ "$not_in_sarif" -gt 0 ]; then
+  not_in_sarif_controls="$(jq -n -c --slurpfile f <(printf '%s' "$facts") --slurpfile s "$merged_sarif" \
+    '($f[0].failed | group_by(.) | map({key: .[0], value: length})) as $jc
+     | ([$s[0].runs[].results[]? | (.ruleId // "unknown" | tostring)] | group_by(.) | map({key: .[0], value: length}) | from_entries) as $sc
+     | [$jc[] | select(.value > ($sc[.key] // 0)) | .key] | sort')"
+  warn "kubescape: ${not_in_sarif} finding(s) are in the JSON report and not in the SARIF (no file path): $(jq -r 'join(", ")' <<<"$not_in_sarif_controls")"
+fi
+
+# What the scan left out: a warning with the number and the first three, and the way out.
+if [ "$incomplete" -eq 1 ]; then
+  warn "⚠ kubescape left part of the repository out: ${unscanned_count} file(s) not scanned$(jq -r '[.skipped[:3][] | "\(.path) (\(.reason))"] | if length > 0 then ": " + join("; ") else "" end' <<<"$facts"). Repair the file, or leave it out with a .kubescapeignore file at the repository root (gitignore syntax; Kubescape reads it by itself)."
+fi
+# A .kubescapeignore at the scanned root hides files from the scan: say how many patterns it has.
+ignore_patterns=null
+if [ -f "${REPO_ROOT%/}/.kubescapeignore" ]; then
+  ignore_patterns="$(grep -cvE '^[[:space:]]*(#|$)' "${REPO_ROOT%/}/.kubescapeignore" || true)"
+  warn "kubescape: .kubescapeignore at the repository root, ${ignore_patterns} pattern(s): the files they name are not scanned"
 fi
 
 # ---------- Verdict (advisory) -----------------------------------------------
-# The results left in the merged SARIF decide; the exit code is 0 here.
+# The failed controls in the JSON report decide, then what the scan left out; the exit code is 0 here.
 if [ "$results" -gt 0 ]; then
   status="RED"
   warn "⚠ kubescape reported ${results} result(s) — advisory, not blocking"
+elif [ "$incomplete" -eq 1 ]; then
+  status="INCOMPLETE"
+  echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"      # nothing is uploaded: open alerts stay open
 else
   status="GREEN"
   success "k8s-scan clean (exit 0)"
 fi
 jq -n --arg tool "Kubescape" --arg frameworks "$KUBESCAPE_FRAMEWORKS" \
       --arg status "$status" --argjson rc "$ks_rc" --argjson results "$results" --argjson excepted "$excepted" \
-  '{tool:$tool, framework:$frameworks, exit_code:$rc, status:$status, results:$results}
-   + (if $excepted > 0 then {excepted_results:$excepted} else {} end)' > "$report"
+      --argjson not_in_sarif "$not_in_sarif" --argjson controls "$not_in_sarif_controls" \
+      --argjson unscanned "$(jq -c '.skipped[:50]' <<<"$facts")" --argjson unscanned_count "$unscanned_count" \
+      --argjson ignore "$ignore_patterns" \
+  '{tool:$tool, framework:$frameworks, exit_code:$rc, status:$status, results:$results,
+    unscanned:$unscanned, unscanned_count:$unscanned_count}
+   + (if $excepted > 0 then {excepted_results:$excepted} else {} end)
+   + (if $not_in_sarif > 0 then {not_in_sarif:$not_in_sarif, not_in_sarif_controls:$controls} else {} end)
+   + (if $ignore != null then {ignore_patterns:$ignore} else {} end)' > "$report"
 success "k8s reports written: ${report}, ${merged_sarif}"
 
 # Advisory: a misconfiguration is a red, never a gate. Only an ERROR (above) exits 1.

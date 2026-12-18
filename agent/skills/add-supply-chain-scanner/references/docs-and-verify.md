@@ -66,7 +66,7 @@ Run all four; a scanner is done only when all are green.
 - **Real end-to-end:** `./devsec.sh <name>` (single step) and
   `DRY_RUN=true ./devsec.sh all` (dry-run, no side effects). For an advisory
   scanner confirm the run writes `output/<name>/report.json` with `.status`
-  GREEN/RED/SKIPPED and the process exits 0; for a gate scanner confirm a finding
+  GREEN/RED/INCOMPLETE/SKIPPED and the process exits 0 (ERROR, a tool error, exits 1); for a gate scanner confirm a finding
   makes `./devsec.sh all` stop the chain and fail the `summary` gate.
 
 Record delivered verification as `VERIFIED:` lines in your plan or
@@ -79,8 +79,9 @@ status — mirroring the existing ledgers.
 A report-only scanner's CI job is a leg of the `advisory` matrix in `security.yml`
 (no `continue-on-error`; findings become a `::warning`), source-level (pull requests
 and `main`), delegates to one
-`infra/security/local/<tool>.sh`, and that script **always exits 0** — the verdict
-is carried in `output/<name>/report.json` `.status`, never in the exit code. A
+`infra/security/local/<tool>.sh`, and that script exits 0 for every verdict about the
+scanned code (a finding is RED, left-out input INCOMPLETE) — that verdict is carried in
+`output/<name>/report.json` `.status`. A tool error (status ERROR) exits 1. A
 gate scanner is instead a blocking job whose script exits non-zero on
 a finding. Documented in `.github/workflows/security.yml` (the header comment),
 the scripts themselves (header docstring + explicit `exit 0`), `local/README.md`
