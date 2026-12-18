@@ -88,6 +88,7 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: e2e.sh [action] [options]"* ]]
   [[ "$output" == *"./scripts/e2e.sh render --env production"* ]]
+  [[ "$output" == *"an environment with a values.<env>.yaml in the chart"* ]]
   [ ! -s "$STUB_LOG" ]
 }
 
@@ -106,7 +107,7 @@ teardown() {
 
 @test "an environment without a values file exits 2 and its text is not printed; every environment with one is accepted" {
   local w f
-  for w in nosuch SENTINEL-env ../dev 'a b'; do
+  for w in nosuch sentinel-env; do
     run bash "$SCRIPT" deploy --env "$w" --dry-run
     [ "$status" -eq 2 ]
     [[ "$output" == *"--env must name an environment that has a values file (the text given is not printed)"* ]]
@@ -117,6 +118,46 @@ teardown() {
     w="${f##*/values.}"; w="${w%.yaml}"
     run bash "$SCRIPT" deploy --env "$w" --dry-run
     [ "$status" -eq 0 ]
+  done
+}
+
+@test "--env follows the label rule of k8s-env.sh, also when a values file has that name" {
+  local w d
+  fake_repo
+  d="$BATS_TEST_TMPDIR/repo/charts"; fake_charts
+  for w in eu_west EU ../dev 'a b' secrets.pw=SENTINEL; do
+    [[ "$w" == */* ]] || cp "$REPO_ROOT/charts/your-service-name/values.dev.yaml" "$d/your-service-name/values.$w.yaml"
+    run bash "$FAKE_SCRIPT" deploy --env "$w" --dry-run
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"--env must be a DNS-1123 label"* && "$output" != *"$w"* ]]
+    run bash "$REPO_ROOT/scripts/k8s-env.sh" apply --env "$w" --dry-run   # the same words, refused the same way
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"--env must be a DNS-1123 label"* && "$output" != *"$w"* ]]
+  done
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "a missing values file of the default environment is named, and no --env is blamed; a typed one is" {
+  fake_repo; fake_charts
+  rm "$BATS_TEST_TMPDIR/repo/charts/your-service-name/values.local.yaml"
+  run bash "$FAKE_SCRIPT" render
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"the default environment (local) has no values file: charts/your-service-name/values.local.yaml is missing"* ]]
+  [[ "$output" != *"--env must"* ]]
+  run bash "$FAKE_SCRIPT" render --env local
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--env must name an environment that has a values file"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "a LIB_CHART_DIR that is no directory is named, not its text, and no --env is blamed" {
+  local a
+  for a in deploy render all "deploy --dry-run"; do
+    # shellcheck disable=SC2086 # $a is an action and perhaps a flag
+    LIB_CHART_DIR=/nonexistent/SENTINEL run bash "$SCRIPT" $a
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"LIB_CHART_DIR must be the chart's directory"* && "$output" != *SENTINEL* && "$output" != *"--env"* ]]
+    [ ! -s "$STUB_LOG" ]
   done
 }
 
@@ -138,11 +179,13 @@ teardown() {
 }
 
 @test "deploy passes --release, --values, --set and the namespaces through" {
-  run bash "$SCRIPT" deploy --env qa --release acme --values /x/a.yaml --values /x/b.yaml --set k=v --set z=1 -n ns1 --db-ns ns1-db --dry-run
+  local a="$BATS_TEST_TMPDIR/a.yaml" b="$BATS_TEST_TMPDIR/b.yaml"
+  touch "$a" "$b"
+  run bash "$SCRIPT" deploy --env qa --release acme --values "$a" --values "$b" --set k=v --set z=1 -n ns1 --db-ns ns1-db --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"app ns: ns1 (explicit)"* ]]
   [[ "$output" == *"app namespace: ns1   db namespace: ns1-db"* ]]
-  [[ "$output" == *"k8s-env.sh apply --env qa --release acme --values /x/a.yaml --values /x/b.yaml --set k=*** --set z=*** --dry-run"* ]]
+  [[ "$output" == *"k8s-env.sh apply --env qa --release acme --values $a --values $b --set k=*** --set z=*** --dry-run"* ]]
 }
 
 @test "deploy to local adds --set edge.mode=tunnel unless --set edge.mode= is given" {
@@ -179,10 +222,12 @@ teardown() {
 }
 
 @test "render: --values, --set and --release reach helm template" {
-  run bash "$SCRIPT" render --env dev --release acme --values /x/a.yaml --set k=v
+  local a="$BATS_TEST_TMPDIR/a.yaml"
+  touch "$a"
+  run bash "$SCRIPT" render --env dev --release acme --values "$a" --set k=v
   [ "$status" -eq 0 ]
   stub_called "helm template acme "
-  stub_called "-f /x/a.yaml --set k=v -n acme-dev"
+  stub_called "-f $a --set k=v -n acme-dev"
 }
 
 @test "render: a manifest without the Secret files fails, names the workloads and exits 1" {
@@ -381,6 +426,24 @@ SH
   FAKE_SCRIPT="$R/scripts/e2e.sh"
 }
 
+# fake_charts — after fake_repo: charts/ as a real copy there, so a test can add or remove a values file
+fake_charts() { rm "$BATS_TEST_TMPDIR/repo/charts"; cp -R "$REPO_ROOT/charts" "$BATS_TEST_TMPDIR/repo/charts"; }
+
+@test "deploy --env preview runs through the real k8s-env.sh, then verifies" {
+  # helm has no such release yet; kubectl reads all of the bootstrap it is piped; yq is the real one
+  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" template "*|*" get manifest "*) cat "$MANIFEST" ;; esac'
+  stub yq 'exec "$REAL_YQ" "$@"'
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl.healthy"
+  stub kubectl 'case "$*" in "apply -f -") cat >/dev/null ;; *) exec "${0}.healthy" "$@" ;; esac'
+  run --separate-stderr bash "$SCRIPT" deploy --env preview --set secrets.dbPassword=SENTINEL
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"apply complete for env=preview (release demo in demo-preview)"* && "$output" == *"e2e verify"* ]]
+  [[ "$output$stderr" != *SENTINEL* ]]
+  stub_called "helm upgrade --install demo "
+  stub_called "/values.preview.yaml "
+  stub_called "--set secrets.dbPassword=SENTINEL -n demo-preview"
+}
+
 @test "--help needs no tool: stdout, exit 0, empty stderr, even with a bad request limit" {
   stubs_path_without kubectl helm yq curl python3
   DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run --separate-stderr bash "$SCRIPT" --help
@@ -391,11 +454,23 @@ SH
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any tool call: exit 2, stdout empty, the variable named" {
   local v
-  for v in abc "" -1 0 1.5 08; do
+  for v in abc "" -1 0 1.5 08 pw=SENTINEL; do
     DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run --separate-stderr bash "$SCRIPT" verify --env dev
     [ "$status" -eq 2 ]
     [ -z "$output" ]
     [[ "$stderr" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"*"positive whole number of seconds"* ]]
+    [[ "$stderr" != *SENTINEL* && "$stderr" != *"'$v'"* ]]
+    [ ! -s "$STUB_LOG" ]
+  done
+}
+
+@test "a bad MIGRATION_WAIT_SECONDS is refused by its rule, never with the text (exit 2, nothing called)" {
+  local v
+  for v in pw=SENTINEL SENTINEL -1 1.5 08; do
+    MIGRATION_WAIT_SECONDS="$v" run --separate-stderr bash "$SCRIPT" verify --env dev
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"MIGRATION_WAIT_SECONDS must be a whole number of seconds"* ]]
+    [[ "$output$stderr" != *SENTINEL* && "$stderr" != *"$v"* ]]
     [ ! -s "$STUB_LOG" ]
   done
 }
@@ -808,7 +883,7 @@ value_options() { sed -nE 's/^ {4}([^ )]+)\) .*shift 2.*/\1/p' "$SCRIPT" | grep 
 @test "an option whose value is forgotten refuses the next word and never prints it (exit 2, nothing called)" {
   local -a opts; local o n
   mapfile -t opts < <(value_options)
-  [ "${#opts[@]}" -ge 7 ]   # -e --env --release --values -n --namespace --db-ns --port
+  [ "${#opts[@]}" -ge 8 ]   # -e --env --release --values -n --namespace --db-ns --port
   for o in "${opts[@]}"; do
     for n in "--set=secrets.x=SENTINEL" ""; do
       run --separate-stderr bash "$SCRIPT" verify "$o" "$n" --set secrets.x=SENTINEL
@@ -821,6 +896,11 @@ value_options() { sed -nE 's/^ {4}([^ )]+)\) .*shift 2.*/\1/p' "$SCRIPT" | grep 
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
     [[ "$output$stderr" != *SENTINEL* ]]
+    run --separate-stderr bash "$SCRIPT" verify "$o" --set secrets.x=SENTINEL   # the same as two words
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
+    [[ "$output$stderr" != *SENTINEL* ]]
+    [ ! -s "$STUB_LOG" ]
     run --separate-stderr bash "$SCRIPT" verify "$o"   # the value missing at the end of the line
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
@@ -835,12 +915,13 @@ value_options() { sed -nE 's/^ {4}([^ )]+)\) .*shift 2.*/\1/p' "$SCRIPT" | grep 
 }
 
 @test "a release or a namespace that is not a DNS-1123 label is refused with its option named and its text not printed" {
-  local o w
+  local o w name
   for o in --release -n --namespace --db-ns; do
+    name="${o/#-n/--namespace}"; name="${name/#--release/--release (or DEPLOY_RELEASE)}"
     for w in Bad_SENTINEL a.SENTINEL "x-" "$(printf 's%.0s' {1..64})"; do
       run --separate-stderr bash "$SCRIPT" verify "$o" "$w"
       [ "$status" -eq 2 ]
-      [[ "$stderr" == *"${o/#-n/--namespace} must be a DNS-1123 label"* ]]
+      [[ "$stderr" == *"$name must be a DNS-1123 label"* ]]
       [[ "$stderr" == *"(lowercase letters, digits and -, at most 63; the text given is not printed)"* ]]
       [[ "$output$stderr" != *SENTINEL* && "$stderr" != *"$w"* ]]
       [ ! -s "$STUB_LOG" ]
@@ -854,4 +935,49 @@ value_options() { sed -nE 's/^ {4}([^ )]+)\) .*shift 2.*/\1/p' "$SCRIPT" | grep 
   run --separate-stderr bash "$SCRIPT" verify --port SENTINEL
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"--port needs a number from 1 to 65535"* && "$stderr" != *SENTINEL* ]]
+  run --separate-stderr bash "$SCRIPT" verify --port 99999999999999999999   # too long for the shell's own comparison
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--port needs a number from 1 to 65535"* && "$stderr" != *99999* ]]
+}
+
+# The actions that print the release and the values files, as a real run and as a dry run
+ACTIONS=(deploy render all verify "deploy --dry-run" "all --dry-run")
+
+@test "a bad DEPLOY_RELEASE, or the old HELM_RELEASE, is refused by its rule, never with the text, for every action" {
+  local a v
+  for a in "${ACTIONS[@]}"; do
+    for v in DEPLOY_RELEASE HELM_RELEASE; do
+      # shellcheck disable=SC2086 # $a is an action and perhaps a flag
+      run --separate-stderr env -u DEPLOY_RELEASE "$v=secrets.pw=SENTINEL" bash "$SCRIPT" $a --env dev
+      [ "$status" -eq 2 ]
+      [[ "$stderr" == *"--release (or DEPLOY_RELEASE) must be a DNS-1123 label"* ]]
+      [[ "$output$stderr" != *SENTINEL* ]]
+      [ ! -s "$STUB_LOG" ]
+    done
+  done
+}
+
+@test "--values: a word that is not a file is refused before any output or call; with an = its text is not printed" {
+  local a w
+  for a in "${ACTIONS[@]}"; do
+    # shellcheck disable=SC2086 # $a is an action and perhaps a flag
+    run --separate-stderr bash "$SCRIPT" $a --env dev --values secrets.pw=SENTINEL
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"a values file is meant here, a single value is given with --set KEY=VALUE (the text given is not printed)"* ]]
+    [[ -z "$output" && "$stderr" != *SENTINEL* ]]
+    for w in /nonexistent/my.yaml "$BATS_TEST_TMPDIR"; do   # no file, a directory
+      # shellcheck disable=SC2086 # as above
+      run --separate-stderr bash "$SCRIPT" $a --env dev --values "$w"
+      [ "$status" -eq 2 ]
+      [[ -z "$output" && "$stderr" == *"--values needs an existing file, not: $w"* ]]
+    done
+    [ ! -s "$STUB_LOG" ]
+  done
+  # an existing file is taken, also one with an = in its name
+  : > "$BATS_TEST_TMPDIR/a=b.yaml"
+  run bash "$SCRIPT" deploy --env dev --dry-run --values "$BATS_TEST_TMPDIR/a=b.yaml"
+  [ "$status" -eq 0 ]
+  # stdin is refused: helm is called more than once
+  run bash "$SCRIPT" deploy --env dev --dry-run --values -
+  [ "$status" -eq 2 ]
 }
