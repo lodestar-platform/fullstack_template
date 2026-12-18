@@ -10,6 +10,14 @@
 #   - Dry-run-aware command runners (run / run_sh)
 #   - A *safe* .env parser (no `source` — arbitrary code is never executed)
 #   - Secret masking, interactive confirmation, pre-flight command/cluster checks
+#   - A cleanup registry (exit_hook_add; a script using it sets no EXIT/INT/TERM/HUP
+#     trap itself), redaction (redact_add / redact_stream / run_redacted), an ERR
+#     reporter that names the caller's line and the wrapper's argv; UTC line stamps
+#     (HH:MM:SSZ); contracts in the comment above each
+#   - confirm: 0 yes, 1 declined, 2 no terminal and no yes; answers from /dev/tty
+#   - Output (S20-S28): ok / fail / warn_line (✓ ✗ ⚠, ASCII fallback, stderr, Actions
+#     annotations), group_start / group_end, run_banner, step_begin / step_end + summary
+#   - Guards (S30-S33): need_tool (127), need_env, need_file, need_secret_file, refuse_root (exit 2)
 #   - Namespace discovery from a built Kustomize overlay
 #
 # Design rules baked in here (and expected of every script that uses it):
@@ -62,7 +70,7 @@ lib_clock() { date +%H:%M:%S; }
 
 _lib_ts() {
   [[ "${LIB_TS}" == "0" ]] && return 0
-  printf '%s%s%s ' "${C_DIM}" "$(lib_clock)" "${C_RST}"
+  printf '%s%s%s ' "${C_DIM}" "$(date -u +%H:%M:%SZ)" "${C_RST}"
 }
 
 # ---------------------------------------------------------------------------
@@ -78,10 +86,43 @@ log_err()   { printf '%s%s❌ %s%s\n' "$(_lib_ts)" "${C_RED}" "$*" "${C_RST}" >&
 
 die() { log_err "$*"; exit "${LIB_EXIT:-1}"; }
 
-# ERR-trap reporter: names the script, line, and failing command.
+# ERR-trap reporter (S50): names the script, the line and the failing command.
+# The line is the first frame outside scripts/lib/*.sh (BASH_SOURCE/BASH_LINENO), so a
+# failure inside a wrapper (run) names the caller's line, and the wrapper's argv is
+# printed expanded and quoted, never its source text "$@". The command goes through
+# redact_stream. Call it as: trap 'lib_err_trap "name" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 lib_err_trap() {
-  local script="${1:-<script>}" line="${2:-?}" cmd="${3:-<unknown>}" rc="${4:-$?}"
+  local rc_now=$?
+  local script="${1:-<script>}" line="${2:-?}" cmd="${3:-<unknown>}" rc="${4:-${rc_now}}"
+  local i arg quoted
+  if _lib_is_lib_file "${BASH_SOURCE[1]:-}"; then
+    for ((i = 2; i < ${#BASH_SOURCE[@]}; i++)); do
+      _lib_is_lib_file "${BASH_SOURCE[i]}" && continue
+      line="${BASH_LINENO[i-1]}"
+      break
+    done
+  fi
+  if [[ ( "${cmd}" == '"$@"' || "${cmd}" == 'bash -c "$*"' ) && ${#_LIB_WRAP_ARGV[@]} -gt 0 ]]; then
+    cmd=""
+    for arg in "${_LIB_WRAP_ARGV[@]}"; do   # redact each argument, then quote it
+      if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then arg="$(printf '%s' "${arg}" | redact_stream)"; fi
+      printf -v quoted '%q' "${arg}"
+      cmd+="${quoted//\\\*\\\*\\\*/***} "
+    done
+    cmd="${cmd% }"
+  elif [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then
+    cmd="$(printf '%s' "${cmd}" | redact_stream)"
+  fi
   log_err "failed at ${script}:${line} (exit ${rc}): ${cmd}"
+}
+
+# _lib_is_lib_file FILE — true for a file recorded under this library's directory, in
+# the same spelling bash recorded common.sh with when it was sourced (so it does not
+# depend on the current directory, which a script may change).
+_LIB_SRC_PREFIX="${BASH_SOURCE[0]%/*}/"
+[[ "${BASH_SOURCE[0]}" == */* ]] || _LIB_SRC_PREFIX="./"
+_lib_is_lib_file() {
+  [[ -n "${1:-}" && "$1" == "${_LIB_SRC_PREFIX}"* ]]
 }
 
 # ---------------------------------------------------------------------------
@@ -108,6 +149,235 @@ lib_sep() {
   local label="$1"
   local bar; bar="$(printf '━%.0s' $(seq 1 "$((_LIB_WIDTH - ${#label} - 4))"))"
   printf '%s━━━ %s %s%s\n' "${C_CYN}" "${label}" "${bar}" "${C_RST}"
+}
+
+# ---------------------------------------------------------------------------
+# Output and UI (S20-S28). Additive: the log_* helpers above are unchanged.
+# All of these write for people on stderr (S20); stdout stays for data.
+#
+# _lib_ascii — true when glyphs fall back to ASCII (S21): LIB_ASCII=1, or the
+# effective locale (LC_ALL, else LC_CTYPE, else LANG; empty counts as C) is not UTF-8.
+# _lib_glyph KIND — the glyph for ok|fail|warn|cmd: ✓ ✗ ⚠ ▶, or ok x ! > in ASCII.
+# _lib_oneline TEXT — sets REPLY to TEXT with CR dropped and each LF followed by two
+# spaces, so no printed line can start with "::" (a workflow-command injection).
+# _lib_display TEXT — sets REPLY to TEXT for people (S93): the repo root removed from
+# paths, $HOME written ~, registered secrets masked (S40).
+# _lib_annotate KIND MSG — under GITHUB_ACTIONS=true prints ::error:: / ::warning::
+# with MSG escaped (% -> %25, CR -> %0D, LF -> %0A) so it cannot inject a command.
+# ---------------------------------------------------------------------------
+_lib_ascii() {
+  local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+  [[ "${LIB_ASCII:-0}" == "1" ]] && return 0
+  [[ "${loc,,}" == *utf-8* || "${loc,,}" == *utf8* ]] || return 0
+  return 1
+}
+
+_lib_glyph() {
+  if _lib_ascii; then
+    case "$1" in ok) printf 'ok' ;; fail) printf 'x' ;; warn) printf '!' ;; *) printf '>' ;; esac
+  else
+    case "$1" in ok) printf '✓' ;; fail) printf '✗' ;; warn) printf '⚠' ;; *) printf '▶' ;; esac
+  fi
+}
+
+_lib_oneline() {
+  REPLY="${1//$'\r'/}"
+  REPLY="${REPLY//$'\n'/$'\n'  }"
+}
+
+_lib_display() {
+  local s="$1" tilde='~'
+  [[ -z "${LIB_REPO_ROOT:-}" ]] || s="${s//"${LIB_REPO_ROOT}/"/}"
+  if [[ -n "${HOME:-}" && "${HOME}" != "/" && "${s}" == *"${HOME}"* ]]; then
+    # only at a boundary: the next character is not [A-Za-z0-9._-] (or the end), so /home/u2 and /home/u.bak stay
+    local rest="${s}" out="" after
+    while [[ "${rest}" == *"${HOME}"* ]]; do
+      out+="${rest%%"${HOME}"*}"; after="${rest#*"${HOME}"}"
+      if [[ -z "${after}" || "${after:0:1}" != [A-Za-z0-9._-] ]]; then out+="${tilde}"; else out+="${HOME}"; fi
+      rest="${after}"
+    done
+    s="${out}${rest}"
+  fi
+  if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then s="$(printf '%s' "${s}" | redact_stream)"; fi
+  REPLY="${s}"
+}
+
+_lib_annotate() {
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] || return 0
+  local m="$2"
+  m="${m//'%'/%25}"; m="${m//$'\r'/%0D}"; m="${m//$'\n'/%0A}"
+  printf '::%s::%s\n' "$1" "${m}" >&2
+}
+
+# ok MSG — "✓ MSG" in green, on stderr.
+ok() {
+  _lib_display "$*"; _lib_oneline "${REPLY}"
+  printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_GREEN}" "$(_lib_glyph ok)" "${REPLY}" "${C_RST}" >&2
+}
+
+# fail MSG — "✗ MSG" in red on stderr; under Actions also an ::error:: annotation.
+# It only reports: it does not exit (use die for that). Say the fix in MSG (S28).
+fail() {
+  local m; _lib_display "$*"; m="${REPLY}"; _lib_oneline "${m}"
+  printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_RED}" "$(_lib_glyph fail)" "${REPLY}" "${C_RST}" >&2
+  _lib_annotate error "${m}"
+}
+
+# warn_line MSG — "⚠ MSG" in yellow on stderr; under Actions also a ::warning:: annotation.
+warn_line() {
+  local m; _lib_display "$*"; m="${REPLY}"; _lib_oneline "${m}"
+  printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_YEL}" "$(_lib_glyph warn)" "${REPLY}" "${C_RST}" >&2
+  _lib_annotate warning "${m}"
+}
+
+# group_start TITLE / group_end — a section. Under Actions: ::group::TITLE and
+# ::endgroup:: (TITLE has CR/LF removed). Elsewhere: a plain "== TITLE ==" header, and
+# group_end prints nothing.
+group_start() {
+  local t="${1:-}"
+  t="${t//$'\r'/ }"; t="${t//$'\n'/ }"
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::group::%s\n' "${t}" >&2
+  else
+    printf '%s== %s ==%s\n' "${C_BLD}${C_CYN}" "${t}" "${C_RST}" >&2
+  fi
+}
+group_end() {
+  [[ "${GITHUB_ACTIONS:-}" != "true" ]] || printf '::endgroup::\n' >&2
+}
+
+# ---------------------------------------------------------------------------
+# run_banner (S24) — the run banner of a top-level mutating script, on stderr.
+#   run_banner WHAT [TARGET [-- ARGV...]]   (put -- before ARGV; pass "$@" there)
+# Names: what runs (WHAT); the target (environment, region, cluster or repo; TARGET);
+# the git revision, "(dirty)" when the tree has changes; the UTC time (HH:MM:SSZ,
+# omitted when LIB_TS=0); the command as run, "make TARGET → script ARGV" when
+# LIB_MAKE_TARGET is set (ARGV quoted with %q, repo-relative, masked: S93, S40); the
+# run id LIB_RUN_ID (made once, exported so child scripts share it).
+# On a TTY it is a framed box of at most 60 columns; under Actions a ::group:: with
+# the lines inside and ::endgroup::; otherwise plain lines. lib_banner is unchanged.
+# ---------------------------------------------------------------------------
+run_banner() {
+  local what="${1:-${0##*/}}" target="" rev dirty cmd="" a q
+  [[ $# -eq 0 ]] || shift
+  if [[ $# -gt 0 && "$1" != "--" ]]; then target="$1"; shift; fi
+  [[ "${1:-}" != "--" ]] || shift
+  rev="$(git -C "${LIB_REPO_ROOT}" rev-parse --short HEAD 2>/dev/null)" || rev="unknown"
+  dirty="$(git -C "${LIB_REPO_ROOT}" status --porcelain 2>/dev/null)" || dirty=""
+  [[ -z "${dirty}" ]] || rev="${rev} (dirty)"
+  export LIB_RUN_ID="${LIB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+  for a in "$0" "$@"; do   # mask the raw argument first (S40), then quote it
+    if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then a="$(printf '%s' "${a}" | redact_stream)"; fi
+    printf -v q '%q' "${a}"; cmd+="${q//\\\*\\\*\\\*/***} "
+  done
+  cmd="${cmd% }"
+  [[ -z "${LIB_MAKE_TARGET:-}" ]] || cmd="make ${LIB_MAKE_TARGET} → ${cmd}"
+  local -a lines=()
+  _lib_display "${what}"; local w="${REPLY}"
+  [[ -z "${target}" ]] || { _lib_display "${target}"; lines+=("target  ${REPLY}"); }
+  lines+=("rev     ${rev}")
+  [[ "${LIB_TS}" == "0" ]] || lines+=("time    $(date -u +%H:%M:%SZ)")
+  _lib_display "${cmd}"; lines+=("command ${REPLY}")
+  lines+=("run id  ${LIB_RUN_ID}")
+  local l
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::group::%s\n' "${w//[$'\r\n']/ }" >&2
+    for l in "${lines[@]}"; do _lib_oneline "${l}"; printf '%s\n' "${REPLY}" >&2; done
+    printf '::endgroup::\n' >&2
+  elif [[ -t 2 && "${TERM:-dumb}" != "dumb" ]]; then
+    local tl="┏" bl="┗" v="┃" h="━" max=56
+    if _lib_ascii; then tl="+"; bl="+"; v="|"; h="-"; fi
+    _lib_oneline "${w}"; w="${REPLY//$'\n'/ }"   # a long title wraps like the lines (S24)
+    printf '%s%s %s%s\n' "${C_MAG}${tl}${h}" "${C_BLD}" "${w:0:max}" "${C_RST}" >&2
+    while [[ ${#w} -gt ${max} ]]; do
+      w="${w:max}"
+      printf '%s%s%s %s\n' "${C_MAG}" "${v}" "${C_RST}" "${w:0:max}" >&2
+    done
+    for l in "${lines[@]}"; do   # a line longer than the box wraps; nothing is cut (S24)
+      _lib_oneline "${l}"; l="${REPLY//$'\n'/ }"
+      while [[ ${#l} -gt ${max} ]]; do
+        printf '%s%s%s %s\n' "${C_MAG}" "${v}" "${C_RST}" "${l:0:max}" >&2
+        l="  ${l:max}"
+      done
+      printf '%s%s%s %s\n' "${C_MAG}" "${v}" "${C_RST}" "${l}" >&2
+    done
+    printf '%s%s%s\n' "${C_MAG}" "${bl}$(printf -- "${h}%.0s" $(seq 1 "$((_LIB_WIDTH - 1))"))" "${C_RST}" >&2
+  else
+    printf '%s\n' "${w}" >&2
+    for l in "${lines[@]}"; do _lib_oneline "${l}"; printf '  %s\n' "${REPLY}" >&2; done
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Step table (S26). A script with steps calls
+#   step_begin NAME     start timing a step (one at a time; a second begin dies)
+#   step_end [RC]       close it with its exit code (default 0; non-zero = failed)
+# and, at exit, the table prints on its own: the first step_begin registers
+# `summary` through exit_hook_add (never a second EXIT trap, S51). `summary` may also
+# be called by hand; it prints once. A step still open at exit counts as failed
+# (the script stopped inside it).
+#   summary — prints on stderr: each step's name, ✓/✗ (+ exit code) and duration
+#   (whole seconds), then a closing line ✓/✗ with the total. Under Actions, when
+#   $GITHUB_STEP_SUMMARY is set and writable, it appends the same as a markdown
+#   table, once. Returns 0 (it reports, the script's own status stands). No steps:
+#   prints nothing.
+# ---------------------------------------------------------------------------
+_LIB_STEP_NAMES=(); _LIB_STEP_RCS=(); _LIB_STEP_SECS=()
+_LIB_STEP_OPEN=""; _LIB_STEP_T0=0; _LIB_STEP_ALL0=0; _LIB_SUMMARY_DONE=0
+
+step_begin() {
+  [[ -n "${1:-}" ]] || die "step_begin: a step name is required"
+  [[ -z "${_LIB_STEP_OPEN}" ]] || die "step_begin: step '${_LIB_STEP_OPEN}' is still open (call step_end first)"
+  [[ ${#_LIB_STEP_NAMES[@]} -gt 0 ]] || { _LIB_STEP_ALL0="${SECONDS}"; exit_hook_add summary; }
+  _LIB_STEP_OPEN="$1"; _LIB_STEP_T0="${SECONDS}"
+}
+
+step_end() {
+  [[ -n "${_LIB_STEP_OPEN}" ]] || die "step_end: no step is open"
+  _lib_step_record "${1:-0}"
+}
+
+_lib_step_record() {
+  _LIB_STEP_NAMES+=("${_LIB_STEP_OPEN}"); _LIB_STEP_RCS+=("$1"); _LIB_STEP_SECS+=("$((SECONDS - _LIB_STEP_T0))")
+  _LIB_STEP_OPEN=""
+}
+
+_lib_dur() { if [[ $1 -lt 60 ]]; then printf '%ss' "$1"; else printf '%sm%02ds' "$(($1 / 60))" "$(($1 % 60))"; fi; }
+
+summary() {
+  [[ "${_LIB_SUMMARY_DONE}" -eq 0 ]] || return 0
+  _LIB_SUMMARY_DONE=1
+  [[ -z "${_LIB_STEP_OPEN}" ]] || _lib_step_record "?"
+  local n="${#_LIB_STEP_NAMES[@]}" i res failed=0 width=4 name md="" q
+  [[ ${n} -gt 0 ]] || return 0
+  local xrc="${_LIB_EXIT_RC:-0}"   # set by the exit runner: a non-zero script status fails the table (S26)
+  local -a shown=()
+  for ((i = 0; i < n; i++)); do
+    _lib_display "${_LIB_STEP_NAMES[i]}"; _lib_oneline "${REPLY}"; shown+=("${REPLY//$'\n'/ }")
+    [[ ${#shown[i]} -le ${width} ]] || width="${#shown[i]}"
+    [[ "${_LIB_STEP_RCS[i]}" == "0" ]] || failed=$((failed + 1))
+  done
+  [[ ${width} -le 40 ]] || width=40
+  md=$'| step | result | time |\n| --- | --- | --- |\n'
+  printf '%s%-*s  %s  %s%s\n' "${C_BLD}" "${width}" "step" "result" "time" "${C_RST}" >&2
+  for ((i = 0; i < n; i++)); do
+    if [[ "${_LIB_STEP_RCS[i]}" == "0" ]]; then res="$(_lib_glyph ok)"; else res="$(_lib_glyph fail) (exit ${_LIB_STEP_RCS[i]})"; fi
+    printf '%-*s  %-12s  %s\n' "${width}" "${shown[i]:0:width}" "${res}" "$(_lib_dur "${_LIB_STEP_SECS[i]}")" >&2
+    name="${shown[i]}"
+    for q in \\ '|' '`' '<' '>'; do name="${name//"${q}"/\\${q}}"; done
+    md+="| ${name} | ${res} | $(_lib_dur "${_LIB_STEP_SECS[i]}") |"$'\n'
+  done
+  local total=$((SECONDS - _LIB_STEP_ALL0))
+  if [[ ${failed} -eq 0 && "${xrc}" == "0" ]]; then
+    printf '%s%s %s step(s) in %s%s\n' "${C_GREEN}" "$(_lib_glyph ok)" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
+  elif [[ "${xrc}" != "0" ]]; then
+    printf '%s%s script exited %s (%s of %s step(s) failed), %s%s\n' "${C_RED}" "$(_lib_glyph fail)" "${xrc}" "${failed}" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
+  else
+    printf '%s%s %s of %s step(s) failed, %s%s\n' "${C_RED}" "$(_lib_glyph fail)" "${failed}" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    { printf '%s\n' "${md}"; } 2>/dev/null >> "${GITHUB_STEP_SUMMARY}" || true
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -147,16 +417,152 @@ assert_non_root() {
   [[ "$(id -u)" -ne 0 ]] || die "refusing to run as root (drop privileges or use a user account)"
 }
 
+# need_tool NAME... (S30) — every external tool must be on PATH. A ✗ line names ALL the
+# missing ones and the fix (make tools), then exit 127. need_cmd above is unchanged (exit 1).
+need_tool() {
+  local t missing=()
+  for t in "$@"; do
+    command -v "${t}" >/dev/null 2>&1 || missing+=("${t}")
+  done
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  fail "missing tool(s): ${missing[*]}; run make tools"
+  exit 127
+}
+
+# need_env KEY... (S31) — every KEY must be a set, non-empty environment variable. One ✗
+# line names ALL the missing ones (never a value, S40), then exit 2. A KEY that is not a
+# valid variable name is misuse: exit 2 too.
+need_env() {   # locals are _ne_*: a local named like a KEY would shadow the lookup
+  local _ne_key _ne_missing=()
+  for _ne_key in "$@"; do
+    if [[ ! "${_ne_key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      fail "need_env: '${_ne_key}' is not a variable name; pass names like MY_TOKEN"
+      exit 2
+    fi
+    [[ -n "${!_ne_key:-}" ]] || _ne_missing+=("${_ne_key}")
+  done
+  [[ ${#_ne_missing[@]} -eq 0 ]] && return 0
+  fail "missing required variable(s): ${_ne_missing[*]}; set them in the environment"
+  exit 2
+}
+
+# need_file PATH... (S31) — every PATH must be an existing, readable, regular file (a
+# symlink to one is fine). One ✗ line per problem, with the path repo-relative (S93), and
+# the fix; exit 2 after checking them all.
+need_file() {
+  local f q bad=0
+  for f in "$@"; do
+    _lib_qpath "${f}"; q="${REPLY}"
+    if [[ ! -e "${f}" ]]; then
+      fail "file not found: ${f}; check the path"; bad=1
+    elif [[ ! -f "${f}" ]]; then
+      fail "not a regular file: ${f}; pass a file, not a directory or device"; bad=1
+    elif [[ ! -r "${f}" ]]; then
+      fail "file not readable: ${f}; run chmod u+r ${q}"; bad=1
+    fi
+  done
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# _lib_qpath PATH — sets REPLY to PATH as a shell word for a fix text (S28): shown the way
+# people see it first (_lib_display: repo-relative or ~/, masked, S93), then %q-quoted, so a
+# HOME with a space still matches; a leading ~/ stays unquoted so the shell expands it.
+_lib_qpath() {
+  local tilde='~'
+  _lib_display "$1"
+  if [[ "${REPLY}" == "${tilde}/"* ]]; then
+    printf -v REPLY '%s/%q' "${tilde}" "${REPLY#"${tilde}/"}"
+  else
+    printf -v REPLY '%q' "${REPLY}"
+  fi
+}
+
+# _lib_stat_om PATH — sets REPLY to "UID OCTALMODE" from ONE stat call (owner and mode
+# cannot differ between two calls). GNU `stat -c '%u %a'`; else BSD/macOS
+# `stat -f '%u %Mp%Lp'` (M: setuid/setgid/sticky digit, L: rwx digits). Returns 1 if both fail.
+_lib_stat_om() {
+  REPLY="$(stat -c '%u %a' -- "$1" 2>/dev/null)" || REPLY="$(stat -f '%u %Mp%Lp' -- "$1" 2>/dev/null)" || return 1
+}
+
+# need_secret_file PATH... (S32) — every PATH holds a secret: it must exist, be a regular
+# file (not a symlink), be owned by the current user, and be mode 600 or stricter (no
+# group/other bits, no execute, no setuid/setgid/sticky). Its parent directory (resolved
+# physically) must be owned by you or root and not world-writable unless sticky; a
+# group-writable one only draws a ⚠ (chmod g-w DIR), because umask 002 (Debian/Ubuntu
+# user-private groups) makes checkouts and home subdirectories 775 and a refusal would
+# break ordinary local runs.
+# One ✗ line per problem naming the fix, all paths checked, then exit 2. It never reads or
+# prints the content. Limits: the check and the later use of the file are two steps, and
+# shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
+# in the mode bits, so a file can pass and still be shared. Only the immediate parent is
+# checked: an ancestor that others can write (no sticky bit) still allows a later swap.
+need_secret_file() {
+  local f q dir bad=0 uid mode
+  [[ $# -gt 0 ]] || { fail "need_secret_file: a path is required"; exit 2; }
+  for f in "$@"; do
+    _lib_qpath "${f}"; q="${REPLY}"
+    if [[ -z "${f}" ]]; then
+      fail "need_secret_file: an empty path; pass the secret file's path"; bad=1; continue
+    elif [[ -L "${f}" ]]; then
+      fail "secret file is a symlink: ${f}; use the real file"; bad=1; continue
+    elif [[ ! -e "${f}" ]]; then
+      fail "secret file not found: ${f}; create it (mode 600)"; bad=1; continue
+    elif [[ ! -f "${f}" ]]; then
+      fail "secret file is not a regular file: ${f}; pass the file, not a directory or device"; bad=1; continue
+    fi
+    if ! _lib_stat_om "${f}"; then
+      fail "cannot read the owner and mode of ${f}; check that stat works"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    if [[ "${uid}" != "${EUID}" ]]; then
+      fail "secret file is not owned by you: ${f}; run chown to your user on ${q}"; bad=1
+    fi
+    if (( (8#${mode} & 8#7177) != 0 )); then
+      fail "secret file mode is ${mode}, want 600 or stricter: ${f}; run chmod 600 ${q}"; bad=1
+    fi
+    dir="$(CDPATH='' cd -P -- "$(dirname -- "${f}")" 2>/dev/null && pwd -P)" || dir=""
+    if [[ -z "${dir}" ]] || ! _lib_stat_om "${dir}"; then
+      fail "cannot read the directory of ${f}; check that it exists"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    _lib_qpath "${dir}"; q="${REPLY}"
+    if [[ "${uid}" != "${EUID}" && "${uid}" != "0" ]]; then
+      fail "directory of the secret file is owned by someone else: ${dir}; move the file to your own directory"; bad=1
+    elif (( (8#${mode} & 8#002) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      fail "directory of the secret file is writable by everyone (mode ${mode}): ${dir}; run chmod o-w ${q}"; bad=1
+    elif (( (8#${mode} & 8#020) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      warn_line "directory of the secret file is group-writable (mode ${mode}): ${dir}; run chmod g-w ${q}"
+    fi
+  done
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# refuse_root (S33) — for scripts that touch machines, clusters or cloud accounts: exit 2
+# (refusal) with a ✗ line when the user is root. The standard allows no override. Call it
+# from a script, never at library load (CI checkers may run as root). The user id comes
+# from `id -u`, like assert_non_root, which keeps its legacy exit 1 and ❌ message.
+refuse_root() {
+  [[ "$(id -u)" -ne 0 ]] && return 0
+  fail "refusing to run as root; use a user account"
+  exit 2
+}
+
 # ---------------------------------------------------------------------------
 # Dry-run-aware command runners. Every mutating command is wrapped so
 # `--dry-run` prints the exact argv/snippet and executes nothing.
 # ---------------------------------------------------------------------------
+_LIB_WRAP_ARGV=()
 run() {
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
     printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
     return 0
   fi
+  local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
+  _LIB_WRAP_ARGV=("$@")  # for lib_err_trap: the argv, not the source text "$@"
   "$@"
+  local rc=$?
+  _LIB_WRAP_ARGV=("${prev_argv[@]}")  # restore: an outer run still owns its argv
+  return "${rc}"
 }
 
 run_sh() {
@@ -164,12 +570,22 @@ run_sh() {
     printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
     return 0
   fi
+  local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
+  _LIB_WRAP_ARGV=(bash -c "$*")
   bash -c "$*"
+  local rc=$?
+  _LIB_WRAP_ARGV=("${prev_argv[@]}")
+  return "${rc}"
 }
 
 # ---------------------------------------------------------------------------
 # Interactive confirmation for destructive actions. Bypassed by --yes/-y
 # (LIB_ASSUME_YES=true). Always returns 0 under --dry-run (nothing happens).
+# The answer is read from /dev/tty, never from stdin or stderr, so a pipe into
+# the script cannot answer it. Returns 0 yes, 1 declined, 2 no terminal and no
+# yes (unattended: it never hangs). A caller that tests only success is unchanged.
+# LIB_TEST_ONLY_TTY_DEVICE replaces /dev/tty; tests/scripts/lib.bats sets it and
+# nothing else should. The prompt goes to the same device the answer comes from.
 # ---------------------------------------------------------------------------
 LIB_ASSUME_YES="${LIB_ASSUME_YES:-false}"
 confirm() {
@@ -181,13 +597,189 @@ confirm() {
   if [[ "${LIB_ASSUME_YES}" == "true" ]]; then
     return 0
   fi
-  local answer=""
-  printf '%s⚠  %s [y/N]%s ' "${C_YEL}" "${prompt}" "${C_RST}" >&2
-  read -r -e answer <&2 || answer="n"
+  local tty="${LIB_TEST_ONLY_TTY_DEVICE:-/dev/tty}" answer=""
+  if ! ( : <"${tty}" ) 2>/dev/null; then
+    log_warn "no terminal to confirm on: pass --yes to proceed unattended"
+    return 2
+  fi
+  printf '%s⚠  %s [y/N]%s ' "${C_YEL}" "${prompt}" "${C_RST}" >>"${tty}"
+  read -r -e answer <"${tty}" || answer="n"
   case "${answer,,}" in
     y|yes) return 0 ;;
     *)     log_warn "aborted by user"; return 1 ;;
   esac
+}
+
+# ---------------------------------------------------------------------------
+# Cleanup registry (S51). exit_hook_add CMD registers a command string or a
+# function name; exit_hook_add CMD ARG... (two or more words) is stored as a
+# quoted argv, so a path with a space survives. Hooks run once, last registered
+# first, on EXIT and on INT/TERM/HUP; for a signal the script then exits
+# 130/143/129, on EXIT it keeps its own status. Each hook runs in its own subshell
+# with `set +e` (and `set -u` as the script has it), so a failing hook, `exit`,
+# `die` or an unset variable in one stops only that hook (a hook cannot change the
+# script's variables). INT, TERM and HUP are ignored while the runner works, but
+# restored to their defaults inside each hook so a command it starts can be stopped.
+# The traps are installed by the FIRST exit_hook_add. A script that uses it must
+# not set its own EXIT, INT, TERM or HUP trap (S51): if one of the four already
+# holds a trap, exit_hook_add refuses with exit 2. Put that work in a hook.
+# ---------------------------------------------------------------------------
+_LIB_EXIT_HOOKS=()
+_LIB_EXIT_HOOKS_RAN=0
+_LIB_EXIT_RC=
+
+exit_hook_add() {
+  [[ $# -ge 1 && -n "$1" ]] || die "exit_hook_add: a command or function name is required"
+  local sig existing hook
+  if [[ ${#_LIB_EXIT_HOOKS[@]} -eq 0 ]]; then
+    for sig in EXIT INT TERM HUP; do
+      existing="$(trap -p "${sig}")"
+      # `trap -- '' SIG` is a signal ignored at entry (nohup, a background start): not ours to refuse.
+      if [[ -n "${existing}" && "${existing}" != "trap -- '' "* ]]; then
+        log_err "exit_hook_add: ${sig} already has a trap; register cleanup with exit_hook_add instead (S51)"
+        exit 2
+      fi
+    done
+    trap '_lib_exit_hooks_run' EXIT
+    trap '_lib_exit_hooks_signal 130' INT
+    trap '_lib_exit_hooks_signal 143' TERM
+    trap '_lib_exit_hooks_signal 129' HUP
+  fi
+  if [[ $# -eq 1 ]]; then hook="$1"; else printf -v hook '%q ' "$@"; fi
+  _LIB_EXIT_HOOKS+=("${hook}")
+}
+
+_lib_exit_hooks_run() {
+  local rc=$? i
+  : "${_LIB_EXIT_RC:=${rc}}"   # summary reads it (S26); the signal path has set it already
+  [[ "${_LIB_EXIT_HOOKS_RAN}" -eq 0 ]] || return "${rc}"
+  _LIB_EXIT_HOOKS_RAN=1
+  trap '' INT TERM HUP
+  set +e
+  trap - ERR
+  for ((i = ${#_LIB_EXIT_HOOKS[@]} - 1; i >= 0; i--)); do
+    ( set +e; trap - ERR INT TERM HUP; eval "${_LIB_EXIT_HOOKS[i]}" ) || true
+  done
+  return "${rc}"
+}
+
+_lib_exit_hooks_signal() {
+  _LIB_EXIT_RC="$1"
+  _lib_exit_hooks_run
+  exit "$1"
+}
+
+# ---------------------------------------------------------------------------
+# Redaction (S71). redact_add VALUE registers a secret. An empty value is nothing
+# to hide: silent success. A multi-line value registers each line of at least
+# ${LIB_REDACT_MIN_LEN:-4} characters (shorter lines are skipped). A single-line
+# value shorter than that is NOT registered: a warning names the minimum, never
+# the value, and it returns 1 (fail closed; a short value would blank out
+# ordinary text).
+# redact_stream is a filter, stdin to stdout, replacing every registered value
+# with ***: a literal match (no regex), longest first, with digit boundaries (a
+# value that starts or ends with a digit does not match beside another digit, so
+# 10.0.0.1 leaves 10.0.0.11 alone). Overlapping or touching matches collapse into
+# one ***. Output is byte-exact otherwise, including a missing final newline;
+# NUL bytes are dropped (bash cannot hold them).
+# run_redacted CMD... runs CMD with stdout and stderr both filtered (stderr stays
+# on stderr) and returns CMD's status. It is for the diagnostic output of
+# external commands, never for data output (S71: data channels are never
+# filtered). CMD runs in a pipeline, so a shell function's errexit does not apply
+# inside it and its variable changes are lost.
+# S40: values live only in a bash array and are matched with bash string
+# operations inside the shell; no helper process (sed, awk) ever sees one in argv.
+# ---------------------------------------------------------------------------
+_LIB_REDACT_VALUES=()   # kept sorted longest first
+
+redact_add() {
+  local v="${1:-}" min="${LIB_REDACT_MIN_LEN:-4}" part
+  [[ -n "${v}" ]] || return 0
+  if [[ "${v}" != *$'\n'* ]]; then
+    if [[ ${#v} -lt ${min} ]]; then
+      log_warn "redact_add: value shorter than ${min} characters not registered; it cannot be masked safely"
+      return 1
+    fi
+    _lib_redact_insert "${v}"
+    return 0
+  fi
+  while IFS= read -r part || [[ -n "${part}" ]]; do
+    [[ ${#part} -ge ${min} ]] && _lib_redact_insert "${part}"
+  done <<<"${v}"
+  return 0
+}
+
+_lib_redact_insert() {
+  local v="$1" i
+  for ((i = 0; i < ${#_LIB_REDACT_VALUES[@]}; i++)); do
+    [[ "${_LIB_REDACT_VALUES[i]}" == "${v}" ]] && return 0
+    [[ ${#_LIB_REDACT_VALUES[i]} -lt ${#v} ]] && break
+  done
+  _LIB_REDACT_VALUES=("${_LIB_REDACT_VALUES[@]:0:i}" "${v}" "${_LIB_REDACT_VALUES[@]:i}")
+}
+
+# _lib_redact_line LINE — sets REPLY to LINE with every registered value replaced.
+# Finds each value's valid occurrences as (start,end) pairs, merges the pairs that
+# overlap or touch, and builds the output from slices (no per-character work).
+_lib_redact_line() {
+  local line="$1" v rest base pre s e first last n i j ts te
+  local -a st=() en=()
+  for v in "${_LIB_REDACT_VALUES[@]}"; do
+    [[ "${line}" == *"${v}"* ]] || continue
+    first="${v:0:1}"; last="${v: -1}"
+    base=0; rest="${line}"
+    while [[ "${rest}" == *"${v}"* ]]; do
+      pre="${rest%%"${v}"*}"
+      s=$((base + ${#pre})); e=$((s + ${#v}))
+      if ! { [[ "${first}" == [0-9] && ${s} -gt 0 && "${line:s-1:1}" == [0-9] ]] \
+          || [[ "${last}" == [0-9] && "${line:e:1}" == [0-9] ]]; }; then
+        st+=("${s}"); en+=("${e}")
+      fi
+      base=$((s + 1)); rest="${line:base}"
+    done
+  done
+  n=${#st[@]}
+  if [[ ${n} -eq 0 ]]; then REPLY="${line}"; return 0; fi
+  for ((i = 1; i < n; i++)); do   # insertion sort by start
+    ts="${st[i]}"; te="${en[i]}"; j=$((i - 1))
+    while [[ ${j} -ge 0 && ${st[j]} -gt ${ts} ]]; do
+      st[j+1]="${st[j]}"; en[j+1]="${en[j]}"; j=$((j - 1))
+    done
+    st[j+1]="${ts}"; en[j+1]="${te}"
+  done
+  local out="" pos=0 cs ce
+  cs="${st[0]}"; ce="${en[0]}"
+  for ((i = 1; i <= n; i++)); do
+    if [[ ${i} -lt ${n} && ${st[i]} -le ${ce} ]]; then
+      [[ ${en[i]} -le ${ce} ]] || ce="${en[i]}"
+      continue
+    fi
+    out+="${line:pos:cs-pos}***"
+    pos="${ce}"
+    if [[ ${i} -lt ${n} ]]; then cs="${st[i]}"; ce="${en[i]}"; fi
+  done
+  REPLY="${out}${line:pos}"
+}
+
+redact_stream() {
+  local line
+  while IFS= read -r line; do
+    _lib_redact_line "${line}"
+    printf '%s\n' "${REPLY}"
+  done
+  if [[ -n "${line}" ]]; then
+    _lib_redact_line "${line}"
+    printf '%s' "${REPLY}"
+  fi
+}
+
+run_redacted() {
+  local rc=0 had_pipefail=0
+  shopt -qo pipefail && had_pipefail=1
+  set -o pipefail
+  { "$@" 2>&1 >&3 | redact_stream >&2; } 3>&1 | redact_stream || rc=$?
+  [[ "${had_pipefail}" -eq 1 ]] || set +o pipefail
+  return "${rc}"
 }
 
 # ---------------------------------------------------------------------------
@@ -229,11 +821,14 @@ env_get() {
   printf '%s' "${ENVV[$key]:-}"
 }
 
+# require_env_keys KEY... — every KEY must be a non-empty key of the ENVV array that
+# load_env_file filled; names ALL the missing ones and dies (exit 1, as before: C07; the
+# move to exit 2 is T4b2). It once took its second argument for an array name and never
+# checked that key; every argument is a key now.
 require_env_keys() {
-  local arrname="${2:-ENVV}" key missing=()
+  local key missing=()
   for key in "$@"; do
-    [[ "${key}" == "$arrname" ]] && continue
-    [[ -n "${ENVV[$key]:-}" ]] || missing+=("$key")
+    [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
   [[ ${#missing[@]} -eq 0 ]] || die "env file is missing required key(s): ${missing[*]}"
 }

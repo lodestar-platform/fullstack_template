@@ -830,14 +830,55 @@ api_hosts() { jq -c .edge.hosts "$WORK_DIR/edge-hosts.json"; }
   STUB_HISTORY_WARN="Kubernetes configuration file is group-readable" run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"last deployed revision before this deploy: 2"* ]]
+  grep -q "helm upgrade --install svc charts/x" "$LOG"
 }
 
-@test "bug: a transient helm history failure reads as a first install, and the deploy goes on (fixed in T2d)" {
-  STUB_HISTORY_ERR="Kubernetes cluster unreachable: connection refused" run bash "$SCRIPT"
+@test "a transient helm history failure stops with ::error:: naming helm history, its exit code and stderr, before any install" {
+  STUB_HISTORY_ERR="Kubernetes cluster unreachable: connection refused" run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"::error::helm history svc -n svc-dev failed (exit 1)"*"cluster unreachable: connection refused"* ]]
+  [[ "$output" != *"first install"* ]]
+  run grep -q "helm upgrade" "$LOG"; [ "$status" -ne 0 ]
+  run grep -q "^kubectl" "$LOG"; [ "$status" -ne 0 ]
+}
+
+@test "a genuine first install (release: not found) still installs" {
+  STUB_HISTORY="" run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"last deployed revision before this deploy: none (first install)"* ]]
-  [[ "$output" != *"::error::"* ]]
   grep -q "helm upgrade --install svc charts/x" "$LOG"
+}
+
+@test "a genuine first install in preview mode still installs" {
+  STUB_HISTORY="" DEPLOY_ENV=preview PREVIEW_PR=42 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"none (first install)"* ]]
+  grep -q "helm upgrade --install svc-pr-42 charts/x" "$LOG"
+}
+
+@test "a transient helm history failure in preview mode stops before the install" {
+  STUB_HISTORY_ERR="connection refused" DEPLOY_ENV=preview PREVIEW_PR=42 run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"::error::helm history svc-pr-42"* ]]
+  run grep -q "helm upgrade" "$LOG"; [ "$status" -ne 0 ]
+}
+
+@test "a multi-line helm history stderr becomes one capped ::error:: line with no second workflow command" {
+  long="$(printf 'x%.0s' {1..1000})"
+  STUB_HISTORY_ERR="$(printf 'first\t\tline\n::warning::injected\n%s' "$long")" run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '::' <<<"$stderr")" -eq 1 ]
+  [[ "$stderr" == "::error::helm history svc -n svc-dev failed (exit 1): "* ]]
+  [[ "$stderr" == *"first line : :warning: :injected"* ]]
+  [[ "$stderr" == *"…; nothing deployed" ]]
+  [ "$(wc -l <<<"$stderr")" -eq 1 ]
+  [ "${#stderr}" -lt 420 ]
+}
+
+@test "helm history's temp files are removed after the run" {
+  STUB_HISTORY_ERR="boom" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
 }
 
 @test "bug: an interrupt during the public smoke leaves the Access token header file behind (fixed in T2l)" {

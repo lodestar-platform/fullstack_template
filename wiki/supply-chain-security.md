@@ -186,7 +186,7 @@ root; they write to the same `output/security/` shape the pipeline consumes.
 > `add-supply-chain-scanner` skill.
 
 > The eight `infra/security/*.sh` scripts (including `_helpers.sh`, the most dangerous to edit) are
-> **frozen** — extend supply-chain logic only under `infra/security/local/`, never by editing them.
+> **frozen** (changed only with the pinned blob ids and a CHANGELOG Security or Changed entry) — extend supply-chain logic only under `infra/security/local/`, never by editing them to add a scanner.
 
 ## Citations
 
