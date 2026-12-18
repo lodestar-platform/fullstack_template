@@ -24,6 +24,7 @@ COPY = (
     "scripts/ci/migration-job-lib.sh",
     "scripts/ci/edge-api-host-lib.sh",
     "scripts/ci/deploy-settings-lib.sh",
+    "scripts/lib/common.sh",
     ".github/workflows/deploy.yml",
     ".github/scripts/container_matrix.py",
     ".github/container-images.yml",

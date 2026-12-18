@@ -20,6 +20,8 @@ echo "helm $*" >> "$LOG"
 case "$1" in
   history)
     [[ "$*" == *--max* ]] && exit 0
+    # STUB_HISTORY_TERM: the deploy is interrupted (TERM) while helm history runs.
+    [[ -z "${STUB_HISTORY_TERM-}" ]] || kill -TERM "$PPID"
     # STUB_HISTORY_ERR: helm history fails with that message (a transient error); STUB_HISTORY_WARN: it warns on stderr.
     [[ -z "${STUB_HISTORY_ERR-}" ]] || { echo "Error: $STUB_HISTORY_ERR" >&2; exit 1; }
     [[ -z "${STUB_HISTORY_WARN-}" ]] || echo "WARNING: $STUB_HISTORY_WARN" >&2
@@ -881,37 +883,81 @@ api_hosts() { jq -c .edge.hosts "$WORK_DIR/edge-hosts.json"; }
   [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
 }
 
-@test "bug: an interrupt during the public smoke leaves the Access token header file behind (fixed in T2l)" {
-  [ "$(id -u)" -ne 0 ] || skip "root: unaffected by the permission setup"
+@test "an interrupt during the public smoke is handled at once: the header file goes while the smoke still runs, exit 143, no rollback" {
   sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  # TERM goes to the deploy script itself; the checks run in its subshell, which has the same command line,
+  # so the stub walks up to the topmost deploy-env.sh process. It then waits (5 s at most) for the header
+  # file to go, which happens only if the script handles the signal while the checks still run.
   cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
-[[ "$*" != *--header-file* ]] || kill -TERM "$PPID"
+hdr=""; prev=""
+for a in "$@"; do [[ "$prev" != --header-file ]] || hdr="$a"; prev="$a"; done
+if [[ -n "$hdr" ]]; then
+  p=$PPID
+  while q="$(ps -o ppid= -p "$p" | tr -d ' ')" && [[ "$(ps -o args= -p "$q")" == *deploy-env.sh* ]]; do p=$q; done
+  kill -TERM "$p"
+  for _ in $(seq 1 50); do [[ -e "$hdr" ]] || break; sleep 0.1; done
+  [[ -e "$hdr" ]] || echo "header file gone while the smoke ran" >> "$LOG"
+  # a failing check: the interrupt, not the failure, decides the exit (no rollback)
+  exit 1
+fi
 exit 0
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
     CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
   [ "$status" -eq 143 ]
-  run bash -c 'cat "$1"/access-headers.*' _ "$WORK_DIR"
-  [[ "$output" == *"CF-Access-Client-Secret: s3cr3t-value"* ]]
+  [[ "$output" != *s3cr3t-value* ]]
+  grep -q -- "--header-file $WORK_DIR/access-headers\." "$LOG"
+  grep -qx "header file gone while the smoke ran" "$LOG"
+  [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
+  run grep -q "helm rollback" "$LOG"
+  [ "$status" -ne 0 ]
 }
 
-@test "bug: checks() runs inside 'if !', so errexit is off: a failed header-file creation does not stop the public smoke (fixed in T2l)" {
+@test "an interrupt while helm history runs removes its temp files: exit 143" {
+  STUB_HISTORY_TERM=1 run bash "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
+  run grep -q "helm upgrade" "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a header file that cannot be created is a failed check: the release rolls back, and no smoke runs without its token" {
+  sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  real_mktemp="$(command -v mktemp)"
+  cat > "$B/mktemp" <<STUB
+#!/usr/bin/env bash
+[[ "\$*" != *access-headers* ]] || { echo "mktemp: cannot create" >&2; exit 1; }
+exec "$real_mktemp" "\$@"
+STUB
+  chmod +x "$B/mktemp"
+  DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::cannot create the private header file for the public smoke in $WORK_DIR"* ]]
+  [[ "$output" != *s3cr3t-value* ]]
+  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
+  run grep -q -- "--header-file" "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a command that fails inside the checks stops them: an unwritable header file rolls the release back" {
   [ "$(id -u)" -ne 0 ] || skip "root: unaffected by the permission setup"
   sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
-  # the first smoke run (through the port-forward) makes the work directory read-only, so mktemp fails
+  # the first smoke run (through the port-forward) makes the header file read-only, so its write fails
   cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
-[[ "$*" == *--header-file* ]] || chmod 555 "$WORK_DIR"
+[[ "$*" == *--header-file* ]] || chmod 400 "$WORK_DIR"/access-headers.* 2>/dev/null || true
 exit 0
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
     CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  chmod 755 "$WORK_DIR"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"access-headers."*"Permission denied"* || "$output" == *"mktemp: "* ]]
-  grep -q "^smoke --base-url https://svc-pr-7.preview.example.org --header-file  --path" "$LOG"
-  [[ "$output" == *"Deployed, verified and smoke tested"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Deployed, verified and smoke tested"* ]]
+  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
+  run grep -q -- "--header-file" "$LOG"
+  [ "$status" -ne 0 ]
+  [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
 }
