@@ -53,7 +53,7 @@ _MAX_DEPTH = 64
 _DOC_END = re.compile(r"^---(\s|$)")
 _ASSIGN = re.compile(r"^(\$\w+)\s*:?=\s*(.*)$", re.DOTALL)
 _ASSIGN_LIST = re.compile(r"^\$\w+(\s*,\s*\$\w+)?\s*:=\s*")
-_SET = re.compile(r"\bset\s+\$")
+_SET = re.compile(r"\b(?:set|merge|mergeOverwrite|mustMerge|mustMergeOverwrite)\s+\$")
 _CONTROL = re.compile(r"^(?:else\s+)?(?:if|with|range)\b\s*(.*)$", re.DOTALL)
 # One template action of names only (no quoted text, no number): a text for tpl that fills a part.
 _ACTION = re.compile(r"\{\{-?\s*[.$A-Za-z][\w.$]*(?:\s*\|?\s*[.$A-Za-z][\w.$]*)*\s*-?\}\}")
@@ -102,6 +102,7 @@ _WITH_KEY = frozenset(["genCAWithKey", "genSelfSignedCertWithKey", "genSignedCer
 _MESSAGE_FIRST = frozenset(["required", "fail", "include", "template"])
 _FILES = re.compile(r"^\$?\.Files\.(Get|Glob|Lines|GetBytes)$")
 _ESCAPE = re.compile(r"\\.")
+_MERGES = frozenset(["merge", "mergeOverwrite", "mustMerge", "mustMergeOverwrite"])  # change arg 1
 _SET_ARGS = 4  # set $d KEY VALUE, with the command name
 _SECRET_END = ("PASS", "PWD", "DSN", "KEY", "KEYS")
 _SECRET_IN = ("PASSWORD", "PASSWD", "PASSPHRASE", "TOKEN", "SECRET", "CREDENTIAL")
@@ -537,11 +538,13 @@ def _no_literal(pipe: Pipeline, ctx: Ctx, seen: set[str]) -> bool:
     hasKey, the keys of a dict and text with no letter or digit are no value."""
     for cmd in pipe:
         name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
-        if name == "lookup":
+        if name in {"lookup", "set"} or name in _MERGES:  # a set is read at its target
             continue
         args = cmd if name.startswith("$") or not name else cmd[1:]
         for i, (kind, payload) in enumerate(args):
-            if name == "dict" and i % 2 == 0:
+            if (name == "dict" and i % 2 == 0) or (
+                i == 0 and kind == "s" and name in _FIRST_EXEMPT
+            ):
                 continue
             if not _arg_clean(kind, payload, name, ctx, seen):
                 return False
@@ -554,6 +557,47 @@ def _var_clean(word: str, ctx: Ctx, seen: set[str]) -> bool:
         return True
     seen.add(name)
     return all(_no_literal(p, ctx, seen) for p in _assigned(name, ctx))
+
+
+def _refs(pipe: Pipeline) -> set[str]:
+    """The variables a pipeline reads as a value (not a name in lookup or a key of a dict)."""
+    found: set[str] = set()
+    for cmd in pipe:
+        name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
+        if name == "lookup":
+            continue
+        if name == "set" or name in _MERGES:  # the rest is read at the target
+            found |= _refs([cmd[1:2]]) if len(cmd) > 1 else set()
+            continue
+        for i, (kind, payload) in enumerate(cmd[1:] if name else cmd):
+            if name == "dict" and i % 2 == 0:
+                continue
+            if kind == "g":
+                found |= _refs(payload)  # type: ignore[arg-type]
+            elif kind == "w" and str(payload).startswith("$"):
+                found.add(str(payload).split(".", maxsplit=1)[0])
+        if name.startswith("$"):
+            found.add(name.split(".", maxsplit=1)[0])
+    return found
+
+
+def _group(name: str, ctx: Ctx) -> set[str]:
+    """The variables joined to NAME by copies, in either direction: a map is copied by reference,
+    so a set or a merge on one of them changes all."""
+    links: dict[str, set[str]] = {}
+    for key, pipes in ctx.assigns.items():
+        root = key.split(".", maxsplit=1)[0]
+        for p in pipes:
+            for ref in _refs(p):
+                links.setdefault(root, set()).add(ref)
+                links.setdefault(ref, set()).add(root)
+    group, todo = {name}, [name]
+    while todo:
+        for n in links.get(todo.pop(), ()):
+            if n not in group:
+                group.add(n)
+                todo.append(n)
+    return group
 
 
 def _from_cluster(pipe: Pipeline, ctx: Ctx, seen: set[str]) -> bool:
@@ -579,7 +623,7 @@ def _looked_up(arg: Arg, ctx: Ctx) -> bool:
     if arg[0] != "w" or not word.startswith("$"):
         return False
     name = word.split(".", maxsplit=1)[0]
-    return _var_clean(name, ctx, set()) and any(
+    return all(_var_clean(m, ctx, set()) for m in _group(name, ctx)) and any(
         _from_cluster(p, ctx, {name}) for p in _assigned(name, ctx)
     )
 
@@ -914,9 +958,12 @@ def _list_items(lines: list[str], lo: int, hi: int) -> list[tuple[int, int, int]
 
 
 def _sets(pipe: Pipeline, found: Assigns) -> None:
-    """Record `set $d KEY VALUE` as an assignment of `dict KEY VALUE` to $d, however
-    its result is used."""
-    for cmd in pipe:
+    """Record `set $d KEY VALUE` as an assignment of `dict KEY VALUE` to $d, and `merge $d X...` as
+    one of `list X...` (a piped value is the last argument), however the result is used."""
+    for i, cmd in enumerate(pipe):
+        if cmd[0][0] == "w" and cmd[0][1] in _MERGES and len(cmd) >= 2 and cmd[1][0] == "w":  # noqa: PLR2004
+            piped: Command = [("g", pipe[:i])] if i else []
+            found.setdefault(str(cmd[1][1]), []).append([[("w", "list"), *cmd[2:], *piped]])
         if cmd[0] == ("w", "set") and len(cmd) >= _SET_ARGS and cmd[1][0] == "w":
             found.setdefault(str(cmd[1][1]), []).append([[("w", "dict"), *cmd[2:4]]])
         for kind, payload in cmd:

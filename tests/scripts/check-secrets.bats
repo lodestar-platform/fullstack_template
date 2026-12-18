@@ -1669,3 +1669,74 @@ YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
 }
+
+@test "a copy of a map is the same map: a set into a copy, also a copy of a copy, makes the Secret a value" {
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- $a := $secret.data }}
+  {{- $b := $a }}
+  {{- $_ := set $b $key "SENTINEL-a" }}
+  password: {{ index $secret.data $key }}
+YAML
+  url_refused 9
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- $a := $secret.data }}
+  {{- $_ := set $a $key "SENTINEL-a" }}
+  password: {{ index $secret.data $key }}
+YAML
+  url_refused 8
+}
+
+@test "a merge writes into its first argument: every other argument is judged like a set" {
+  for fn in merge mergeOverwrite mustMerge mustMergeOverwrite; do
+    secret secret.yaml <<YAML
+  {{- \$secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- \$key := "api-key" }}
+  {{- \$_ := $fn \$secret.data (dict "api-key" "SENTINEL-a") }}
+  API_KEY: {{ index \$secret.data \$key }}
+YAML
+    url_refused 7
+  done
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "api-key" }}
+  {{- mergeOverwrite $secret.data (dict "api-key" "SENTINEL-a") }}
+  API_KEY: {{ index $secret.data $key }}
+YAML
+  url_refused 7
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "api-key" }}
+  {{- (dict "api-key" "SENTINEL-a") | mergeOverwrite $secret.data }}
+  API_KEY: {{ index $secret.data $key }}
+YAML
+  url_refused 7
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "api-key" }}
+  {{- $_ := mergeOverwrite $secret.data (dict "api-key" (.Values.key | b64enc)) }}
+  API_KEY: {{ index $secret.data $key }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "the message of required is no value, in a set and under a key" {
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- $_ := set $secret.data $key (required "set a password" .Values.password | b64enc) }}
+  password: {{ index $secret.data $key }}
+  OTHER: {{ required "set a password" .Values.password }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  password: {{ required "set a password" .Values.password }}
+  token: {{ required "set a token" "SENTINEL-a" }}
+YAML
+  url_refused 5
+}
