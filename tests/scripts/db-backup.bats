@@ -17,7 +17,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
+  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
   export DEPLOY_RELEASE=demo
   # the script's own defaults, read from it so no name is spelled here
   CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "$SCRIPT")"
@@ -47,6 +47,7 @@ case " $* " in
      # a file, then fails
      if [[ -d "$last" || "$last" == */ ]]; then echo "error: open ${last%/}: is a directory" >&2; exit 1; fi
      tgt="$last"
+     [[ -z "${STUB_CP_MKDIR:-}" ]] || mkdir "$(dirname "$tgt")/db-1.sql.gz"
      if [[ -n "${STUB_CP_FAIL:-}" ]]; then echo half > "$tgt"; echo "error: unexpected EOF" >&2; exit 1; fi
      if [[ -z "${STUB_NO_COPY:-}" ]]; then
        if [[ -n "${STUB_CP_EMPTY:-}" ]]; then : > "$tgt"; else printf "%s\n" "${STUB_CP_BODY-full-dump}" > "$tgt"; fi
@@ -344,7 +345,7 @@ esac'
   grep -q "^kubectl delete job " "$STUB_LOG"
 }
 
-@test "create, run and delete carry --request-timeout (default 30s); wait, cp and the two long exec calls never do (the size read in the Pod does); a dry run prints none" {
+@test "create, run and delete carry --request-timeout (default 30s); wait, exec and cp never do; a dry run prints none" {
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
   grep -q "^kubectl create job -n fx-db ${CJ}-ondemand-[0-9-]* --from=cronjob/${CJ} --request-timeout=30s$" "$STUB_LOG"
@@ -353,9 +354,9 @@ esac'
   grep -q "^kubectl delete job -n fx-db ${CJ}-ondemand-[0-9-]* --request-timeout=30s$" "$STUB_LOG"
   [ "$(grep -c '^kubectl wait ' "$STUB_LOG")" -eq 2 ]
   [ "$(grep -c '^kubectl exec ' "$STUB_LOG")" -eq 3 ]
-  grep -q '^kubectl exec -n fx-db backup-fetch-[0-9-]* --request-timeout=30s -- sh -c wc -c' "$STUB_LOG"
-  run ! grep -E '^kubectl (wait|cp) .*request-timeout' "$STUB_LOG"
-  run ! grep -E '^kubectl exec .*request-timeout' <(grep -v 'wc -c' "$STUB_LOG")
+  # the size call is limited inside the Pod by timeout 30, not by --request-timeout (kubectl does not limit an exec)
+  grep -q '^kubectl exec -n fx-db backup-fetch-[0-9-]* -- timeout 30 sh -c stat -c %s' "$STUB_LOG"
+  run ! grep -E '^kubectl (wait|cp|exec) .*request-timeout' "$STUB_LOG"
   : > "$STUB_LOG"
   DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT" -n fx-db --dest "$DEST"
   grep -q "^kubectl create job .* --request-timeout=7s$" "$STUB_LOG"
@@ -493,6 +494,8 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   [[ "$output" != *"could not read the size"* ]]
   [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
   run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
   STUB_REMOTE_SIZE=abc run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"could not read the size"* ]]
@@ -555,4 +558,66 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   [[ "$output" == *"db-backup failed during step 'copy the dump' (exit 1)"* ]]
   [[ "$output" == *"kept for debugging: job/"* ]]
   [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "the size is read in the Pod before the copy, under timeout 30" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(grep -n 'timeout 30 sh -c' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n '^kubectl cp ' "$STUB_LOG" | cut -d: -f1)" ]
+}
+
+@test "a TERM or INT during the size call leaves nothing behind and exits 143 or 130" {
+  mkdir -m 700 "$DEST"; echo old > "$DEST/db-1.sql.gz"
+  STUB_TERM_MATCH="wc -c" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  run ! grep -q '^kubectl cp ' "$STUB_LOG"
+}
+
+@test "a HUP during the copy leaves no temporary file and the earlier dump alone" {
+  mkdir -m 700 "$DEST"; echo old > "$DEST/db-1.sql.gz"
+  STUB_TERM_ON_CP=HUP run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 129 ]
+  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+}
+
+@test "a --dest that is a symlink is judged by its target: private is quiet, group-writable warns" {
+  mkdir -m 700 "$BATS_TEST_TMPDIR/real"; ln -s "$BATS_TEST_TMPDIR/real" "$BATS_TEST_TMPDIR/link"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$BATS_TEST_TMPDIR/link"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"writable by group or others"* ]]
+  [ "$(mode_of "$BATS_TEST_TMPDIR/real/db-1.sql.gz")" = "-rw-------" ]
+  chmod 770 "$BATS_TEST_TMPDIR/real"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$BATS_TEST_TMPDIR/link"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"writable by group or others"* ]]
+  [ "$(mode_of "$BATS_TEST_TMPDIR/real")" = "drwxrwx---" ]
+}
+
+@test "a sticky directory gets no group-or-others warning" {
+  mkdir "$DEST"; chmod 1777 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"writable by group or others"* ]]
+  chmod 1770 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [[ "$stderr" != *"writable by group or others"* ]]
+}
+
+@test "a directory that appears under the final name during the copy is not renamed into: exit 1, no temporary file" {
+  STUB_CP_MKDIR=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is a directory"* ]]
+  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+  [ -d "$DEST/db-1.sql.gz" ]
+  [ -z "$(ls -A "$DEST/db-1.sql.gz")" ]
+}
+
+@test "the copy is private whatever the umask: the file kubectl cp opens is the 0600 one mktemp made" {
+  umask 000
+  STUB_DURING="$BATS_TEST_TMPDIR/during" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$(sed -n 2p "$BATS_TEST_TMPDIR/during")" == "-rw-------"* ]]
 }

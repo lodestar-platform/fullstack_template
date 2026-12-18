@@ -12,7 +12,8 @@
 #     4. delete the fetch pod and the one-shot Job (unless --no-cleanup)
 #   The dump is written private (mode 0600, a --dest directory made here is 0700) to a hidden temporary name in
 #   --dest, and gets its final name with one rename, only after `kubectl cp` exited 0, the file is not empty and its
-#   size equals the size in the Pod (not readable: a warning, the backup is kept). An earlier dump with the final
+#   size equals the size in the Pod (read before the copy, under `timeout 30` in the Pod; not readable: a warning,
+#   the backup is kept). An earlier dump with the final
 #   name is replaced only by that rename. An existing --dest keeps its mode; a warning if group or others can write.
 #   Success: the objects are deleted. Ctrl-C / TERM: the same clean-up runs (it honours
 #   --no-cleanup), the temporary copy is removed (a finished or earlier dump never), exit 130 / 143. Failure: the objects are
@@ -46,9 +47,9 @@
 #   DEPLOY_RELEASE                   release name, for the default namespace
 #   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the kubectl calls that create or delete the Job and the pod
 #                                    (default: 30); a positive whole number of seconds, no leading zero,
-#                                    else exit 2; it also limits the one short kubectl exec that reads the dump's
-#                                    size. The waits have --timeout; the other kubectl exec calls and the
-#                                    copy of the dump have no limit (a large database may take hours).
+#                                    else exit 2. The waits have --timeout; the kubectl exec calls and the copy of the
+#                                    dump have no kubectl limit (a large database may take hours; kubectl does not
+#                                    limit an exec at all; the size read in the Pod runs under `timeout 30` there).
 #
 # Exit codes: 0 ok; 1 failure (a Job that does not complete, no dump, a failed copy);
 # 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl missing; 130 on INT; 143 on TERM.
@@ -284,8 +285,8 @@ next_step "fetch pod"
 # A dump holds the whole database: a directory made here is 0700 (mode set, not the caller's umask); an existing one
 # keeps its mode, with a warning when group or others can write to it (ls -l fields 6 and 9; the same on Linux and macOS).
 if [ -d "${DEST}" ]; then
-  dest_mode="$(ls -ld -- "${DEST}")"
-  if [ "${dest_mode:5:1}" = "w" ] || [ "${dest_mode:8:1}" = "w" ]; then
+  dest_mode="$(ls -ldL -- "${DEST}")"   # -L: a symlinked --dest is judged by its target; a sticky directory (t, T) is not warned about
+  if { [ "${dest_mode:5:1}" = "w" ] || [ "${dest_mode:8:1}" = "w" ]; } && [ "${dest_mode:9:1}" != "t" ] && [ "${dest_mode:9:1}" != "T" ]; then
     log_warn "${DEST} is writable by group or others: they can replace or delete the dump (chmod go-w it)"
   fi
 else
@@ -320,25 +321,26 @@ log_info "fetching ${dump}"
 next_step "copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
 [ ! -d "${DEST_FILE}" ] || die "${DEST_FILE} is a directory"
-# The copy goes to a temporary name in the same directory (mktemp: 0600, unguessable, made by this run), and the final
-# name appears with one rename, after the copy exited 0 and the size matches the one in the Pod. An earlier dump with
-# the final name is replaced only by that rename. umask 077 covers the copy itself; it is restored right after.
-COPY_STARTED="true"
-TMP_FILE="$(mktemp "${DEST}/.$(basename "${dump}").XXXXXX")"
-old_umask="$(umask)"; umask 077
-run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${TMP_FILE}"
-umask "${old_umask}"
-[ -s "${TMP_FILE}" ] || die "copy failed"
-# The size in the Pod: one short call (wc -c is in busybox and in every POSIX image). Not readable: warn, do not fail.
+# The size in the Pod, read before the copy, with a limit inside the Pod (kubectl does not limit an exec): stat when the
+# image has it, else wc -c (busybox reads the whole file). Not readable: warn, do not fail.
 # shellcheck disable=SC2016 # the Pod's shell expands $1, not this one
-remote_size="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" ${KC_LIMIT:+"${KC_LIMIT}"} -- sh -c 'wc -c < "$1"' sh "${dump}" 2>/dev/null || true)"
+remote_size="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- timeout 30 sh -c 'stat -c %s "$1" 2>/dev/null || wc -c < "$1"' sh "${dump}" 2>/dev/null || true)"
 remote_size="${remote_size//[[:space:]]/}"
+# The copy goes to a temporary name in the same directory (mktemp: 0600, unguessable, made by this run; kubectl cp opens
+# that file and keeps its mode, so no umask is needed), and the final name appears with one rename, after the copy exited
+# 0 and the size matches. An earlier dump with the final name is replaced only by that rename. The subshell ignores
+# INT and TERM so Ctrl-C cannot land between the file being made and TMP_FILE being set.
+COPY_STARTED="true"
+TMP_FILE="$(trap '' INT TERM; mktemp "${DEST}/.$(basename "${dump}").XXXXXX")"
+run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${TMP_FILE}"
+[ -s "${TMP_FILE}" ] || die "copy failed"
 if [[ "${remote_size}" =~ ^[0-9]+$ ]]; then
   local_size="$(wc -c < "${TMP_FILE}")"; local_size="$((local_size))"   # BSD wc pads with spaces
   [ "${local_size}" -eq "$((10#${remote_size}))" ] || die "copy incomplete: ${local_size} of ${remote_size} bytes"
 else
   log_warn "could not read the size of ${dump} in the Pod: the copy is not checked against it"
 fi
+[ ! -d "${DEST_FILE}" ] || die "${DEST_FILE} is a directory"   # again: one may have appeared during the copy
 mv -f -- "${TMP_FILE}" "${DEST_FILE}"
 COPY_STARTED="false"   # the dump is finished: no signal removes anything from here on
 log_ok "backup saved to ${DEST_FILE}"

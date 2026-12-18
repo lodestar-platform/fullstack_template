@@ -64,6 +64,9 @@ crash.log
 .idea/
 *.swp
 
+# db-backup.sh writes dumps here by default
+/backups/
+
 # --- Pinned dev toolchain (make tools) ---
 /.tools/
 

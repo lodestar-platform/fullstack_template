@@ -308,15 +308,16 @@ The banner moved: the old one on stdout is gone, and a run now prints the run ba
 directory, the command as typed; never a connection string) on stderr, with a step table (trigger, wait for the Job,
 fetch pod, copy the dump) on a real run. The rest of stdout is as before. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default
 `30`; a positive whole number, no leading zero, else exit 2) limits the calls that create or delete the Job and the
-pod, and the one short `kubectl exec` that reads the dump's size. The waits have `--timeout`; the other two
-`kubectl exec` calls and the copy of the dump have no limit (a large database may take hours). If a create does not return success (a request that hit the limit can still succeed on the
+pod. The waits have `--timeout`; the `kubectl exec` calls and the copy of the dump have no kubectl limit (a large
+database may take hours, and `--request-timeout` does not limit an exec); the one that reads the dump's size runs
+under `timeout 30` inside the Pod. If a create does not return success (a request that hit the limit can still succeed on the
 server), the run says the object may exist and prints the `kubectl get` that checks. INT exits 130 and TERM 143,
 after removing the temporary copy and cleaning up.
 
 The dump is private: mode `0600` from its first byte, and a `--dest` directory the script creates is `0700` (an
 existing directory keeps its mode; a warning on stderr if group or others can write to it). The copy goes to a hidden
 temporary name (`.<dump>.XXXXXX`) in `--dest` and is renamed to `--dest/<dump>` once `kubectl cp` exited 0, the file
-is not empty and its size equals the size in the Pod (read with `wc -c`; if that cannot be read, a warning on stderr
+is not empty and its size equals the size in the Pod (read before the copy with `stat`, else `wc -c`, under `timeout 30` in the Pod; if that cannot be read, a warning on stderr
 and the dump is kept). A failure or signal leaves no temporary file, and an earlier dump with the same name stays
 until the rename replaces it.
 

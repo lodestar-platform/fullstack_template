@@ -612,7 +612,7 @@ To take a backup now and download it, run `make db-backup DEPLOY_ENV=<env>`
 ([`db-backup.sh`](../scripts/README.md#db-backupsh)): the dump lands in `./backups`. If it stops with
 `is a directory`, see [Troubleshooting](./troubleshooting.md#db-backupsh-stops-with-is-a-directory).
 
-`./scripts/db-backup.sh` (`make db-backup`) takes the same backup and copies the newest dump to `./backups`, private (mode `0600`, a new directory `0700`) and under its final name only when the copy is complete. A dump taken by an older version is mode `0644` (readable by every local user): list them with `find ./backups -type f -perm /077` (GNU find; on macOS `find ./backups -type f \( -perm -040 -o -perm -004 \)`) and fix them with `chmod 600 ./backups/*.sql.gz ./backups/*.dump` and `chmod 700 ./backups`.
+The dump in `./backups` is private (mode `0600`, a directory the script creates `0700`) and has its final name only when the copy is complete.
 
 ### Backup Verification
 
