@@ -24,7 +24,8 @@
 #   by hand: e.g. a one-off credential that lives outside the chart's values.
 #
 # Actions
-#   update   create-or-update the Secret from a .env file or --key pairs
+#   update   create-or-update the Secret from a .env file or --key pairs. It writes the
+#            full set: a key an earlier update wrote and this one leaves out is removed
 #   show     list the Secret's keys (values masked) — reads live cluster state
 #   delete   delete the Secret (asks to confirm)
 #
@@ -55,6 +56,7 @@ DEPLOY_ENV=""
 NAMESPACE=""
 SECRET_NAME="your-service-name-secret"
 ENV_FILE=""
+ENV_FALLBACK=""              # the .env / .env.example used when neither -f nor --key was given
 REQUIRED=""
 DRY_RUN="${DRY_RUN:-false}"  # --dry-run, or DRY_RUN=true in the environment
 declare -a KEY_ARGS=()       # literal "K=V" strings from --key
@@ -65,7 +67,8 @@ print_usage() {
 Usage: secrets.sh [action] [options]
 
 Actions (default: update):
-  update   create-or-update the Secret from a .env file or --key pairs
+  update   create-or-update the Secret from a .env file or --key pairs; it writes the
+           full set (a key an earlier update wrote and this one leaves out is removed)
   show     list the Secret's keys (values masked)
   delete   delete the Secret (asks to confirm)
 
@@ -132,15 +135,18 @@ PY
 
 # ---- Gather key/value pairs into the ENVV assoc array (never printed whole) ---
 gather_secrets() {
-  local have_file="false" have_keys="false" kv k v
+  local have_file="false" have_keys="false" kv k v i=0
   local -A cli=()
   # 1. --key pairs: checked first, applied last (step 3), so a value on the command line beats the file's.
-  #    An argument with no '=' may be a pasted value, so the error never echoes it.
+  #    A bad argument may be a pasted value (a URL's text before its first '=' holds its password), so an
+  #    error names the argument's position, never its text.
   if [ "${#KEY_ARGS[@]}" -gt 0 ]; then
     for kv in "${KEY_ARGS[@]}"; do
-      [[ "${kv}" == *=* ]] || die "--key expects KEY=VALUE; got an argument with no '='"
+      i=$((i + 1))
+      [[ "${kv}" == *=* ]] || die "--key #${i} expects KEY=VALUE and has no '='"
       k="${kv%%=*}"; v="${kv#*=}"
-      [[ "${k}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "invalid key in --key: ${k}"
+      [[ "${k}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+        || die "--key #${i}: the key must be a letter or _, then letters, digits or _"
       cli["${k}"]="${v}"
       have_keys="true"
     done
@@ -152,10 +158,13 @@ gather_secrets() {
     load_env_file "${ENV_FILE}" ENVV
     have_file="true"
   fi
-  # If neither was given, fall back to a conventional .env beside the repo root.
+  # If neither was given, fall back to a conventional .env beside the repo root (cmd_update refuses to write
+  # the .env.example fallback: its values are placeholders).
   if [ "${have_file}" = "false" ] && [ "${have_keys}" = "false" ]; then
     for cand in "${LIB_REPO_ROOT}/.env" "${LIB_REPO_ROOT}/.env.example"; do
-      if [ -f "${cand}" ]; then ENV_FILE="${cand}"; load_env_file "${cand}" ENVV; have_file="true"; break; fi
+      if [ -f "${cand}" ]; then
+        ENV_FILE="${cand}"; ENV_FALLBACK="${cand}"; load_env_file "${cand}" ENVV; have_file="true"; break
+      fi
     done
   fi
   [ "${have_file}" = "true" ] || [ "${have_keys}" = "true" ] \
@@ -190,6 +199,18 @@ log_secret_keys() {                     # prints "KEY -> su****" per key
 cmd_update() {
   gather_secrets
   check_required
+  # A real write refuses the .env.example fallback (placeholders would overwrite real values) and an empty
+  # set of keys (kubectl apply would remove every key an earlier update wrote). A dry run only warns.
+  if [[ "${ENV_FALLBACK}" == */.env.example ]]; then
+    [ "${DRY_RUN}" = "true" ] \
+      || { log_err "no .env: .env.example holds placeholders and is never written to a cluster; pass -f FILE"; exit 2; }
+    log_warn "no .env: reading .env.example, whose values are placeholders; a real update refuses it"
+  fi
+  if [ "${#ENVV[@]}" -eq 0 ]; then
+    [ "${DRY_RUN}" = "true" ] \
+      || { log_err "no keys to write: an empty update would remove the keys an earlier update wrote"; exit 2; }
+    log_warn "no keys to write"
+  fi
   lib_banner "secrets update" "ns=${NAMESPACE}  secret=${SECRET_NAME}  keys=${#ENVV[@]}"
   log_info "the following keys will be written (values masked):"
   log_secret_keys
@@ -198,7 +219,7 @@ cmd_update() {
   # Each value goes to kubectl on its own pipe (--from-file=KEY=/dev/fd/N, fed by the printf builtin), so
   # kubectl's argv, which other processes can read, holds only key names and fd paths. A pipe keeps every
   # byte: newlines, non-UTF-8, any length. (--from-env-file cannot carry a newline, prints a non-UTF-8 line
-  # with its value, and drops every key when one line is over 64 KiB.)
+  # with its value, and silently drops a line over 64 KiB and every line after it.)
   local k
   if [ "${DRY_RUN}" = "true" ]; then
     log_step "kubectl create secret generic ${SECRET_NAME} -n ${NAMESPACE} \\"
@@ -209,18 +230,47 @@ cmd_update() {
   fi
 
   local -a from=() fds=()
-  local fd rc=0
+  local fd rc=0 err=""
   for k in "${!ENVV[@]}"; do
     exec {fd}< <({ printf '%s' "${ENVV[$k]}"; } 2>/dev/null || :)
     fds+=("${fd}")
     from+=("--from-file=${k}=/dev/fd/${fd}")
   done
   log_step "writing secret ${SECRET_NAME} (${#ENVV[@]} keys) to ${NAMESPACE}"
-  kubectl create secret generic "${SECRET_NAME}" -n "${NAMESPACE}" \
-      "${from[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null || rc=$?
+  err="$( { kubectl create secret generic "${SECRET_NAME}" -n "${NAMESPACE}" \
+      "${from[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; } 2>&1 )" || rc=$?
   for fd in "${fds[@]}"; do exec {fd}<&-; done
-  [ "${rc}" -eq 0 ] || die "failed to write secret ${SECRET_NAME}"
+  if [ "${rc}" -ne 0 ]; then
+    print_kubectl_error "${err}"
+    die "failed to write secret ${SECRET_NAME}"
+  fi
   log_ok "secret ${SECRET_NAME} updated (${#ENVV[@]} keys)"
+}
+
+# kubectl apply's error can dump the patch and the object as one-line JSON that holds every value base64-encoded
+# (the data and the last-applied annotation). Print kubectl's other lines on stderr, minus any line that holds a
+# value (or a line of a multi-line one), and say how many were withheld. Runs in memory: printf into a pipe.
+print_kubectl_error() {
+  local -a needles=()
+  local k v part line n held=0 json_re='^[[:space:]]*[{[]'
+  for k in "${!ENVV[@]}"; do
+    v="${ENVV[$k]}"
+    while [ -n "${v}" ]; do
+      part="${v%%$'\n'*}"
+      [ -z "${part}" ] || needles+=("${part}")
+      if [[ "${v}" == *$'\n'* ]]; then v="${v#*$'\n'}"; else v=""; fi
+    done
+  done
+  printf '%s\n' "$1" | {
+    while IFS= read -r line; do
+      if [[ "${line}" =~ ${json_re} ]]; then held=$((held + 1)); continue; fi
+      for n in ${needles[@]+"${needles[@]}"}; do
+        if [[ "${line}" == *"${n}"* ]]; then held=$((held + 1)); continue 2; fi
+      done
+      [ -z "${line}" ] || printf '%s\n' "${line}" >&2
+    done
+    [ "${held}" -eq 0 ] || log_warn "${held} line(s) of kubectl's error withheld: they can hold a value"
+  }
 }
 
 cmd_show() {

@@ -37,7 +37,14 @@ case " $* " in
       case "$a" in --from-file=*) kp="${a#--from-file=}"; cat "${kp#*=}" > "$got/${kp%%=*}" ;; esac
     done
     printf "kind: Secret\n" ;;
-  *" apply -f - "*) cat > /dev/null; [[ -z "${STUB_APPLY_FAIL:-}" ]] ;;
+  *" apply -f - "*)
+    cat > /dev/null
+    if [[ -n "${STUB_APPLY_FAIL:-}" ]]; then
+      # the shape of kubectl apply'"'"'s patch error: a one-line JSON dump that holds a value base64-encoded
+      printf "error: error when applying patch:\n{\"data\":{\"TOKEN\":\"%s\"}}\nto:\n" "$(printf %s fx-token-5678 | base64)" >&2
+      printf "Name: \"fx\", Namespace: \"ns1\"\nan echo of fx-token-5678 here\nfor: \"STDIN\": secrets \"fx\" is forbidden: cannot patch\n" >&2
+      exit 1
+    fi ;;
 esac'
 }
 
@@ -118,11 +125,15 @@ esac'
 @test "update rejects a --key without '=' and a key that is not an identifier" {
   run bash "$SCRIPT" update -n ns1 --key fx-pasted-value --dry-run
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ --key expects KEY=VALUE; got an argument with no '='"* ]]
+  [[ "$output" == *"❌ --key #1 expects KEY=VALUE and has no '='"* ]]
   [[ "$output" != *"fx-pasted-value"* ]]
-  run bash "$SCRIPT" update -n ns1 --key 1bad=x --dry-run
+  run bash "$SCRIPT" update -n ns1 --key A=fx-a --key 1bad=x --dry-run
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ invalid key in --key: 1bad"* ]]
+  [[ "$output" == *"❌ --key #2: the key must be a letter or _, then letters, digits or _"* ]]
+  run bash "$SCRIPT" update -n ns1 --key 'postgres://app:fx-pw@db/app?sslmode=require' --dry-run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ --key #1: the key must be"* ]]
+  [[ "$output" != *"fx-pw"* ]]
 }
 
 @test "update -f with a missing file exits 1" {
@@ -147,16 +158,18 @@ esac'
   done
 }
 
-@test "update keeps every value byte for byte: spaces, '=', '#', a leading space, a newline, an empty value" {
+@test "update keeps every value byte for byte: spaces, '=', '#', a leading space, newlines, empty, over 64 KiB" {
+  local want="$BATS_TEST_TMPDIR/want" big
+  mkdir -p "$want"
+  big="$(head -c 70000 /dev/zero | tr '\0' x)"
+  printf 'fx a b' > "$want/SP"; printf 'fx=1#2' > "$want/EQ"; printf ' fx-lead' > "$want/LEAD"
+  printf 'fx-line1\nfx-line2' > "$want/ML"; printf 'fx-tail\n' > "$want/TN"; : > "$want/EMPTY"
+  printf 'fx-%s' "$big" > "$want/BIG"
   run bash "$SCRIPT" update -n ns1 --key 'SP=fx a b' --key 'EQ=fx=1#2' --key 'LEAD= fx-lead' \
-    --key "$(printf 'ML=fx-line1\nfx-line2')" --key 'EMPTY='
+    --key $'ML=fx-line1\nfx-line2' --key $'TN=fx-tail\n' --key 'EMPTY=' --key "BIG=fx-$big"
   [ "$status" -eq 0 ]
-  [ "$(cat "$GOT/SP")" = "fx a b" ]
-  [ "$(cat "$GOT/EQ")" = "fx=1#2" ]
-  [ "$(cat "$GOT/LEAD")" = " fx-lead" ]
-  [ "$(cat "$GOT/ML")" = "$(printf 'fx-line1\nfx-line2')" ]
-  [ -f "$GOT/EMPTY" ] && [ ! -s "$GOT/EMPTY" ]
-  run ! grep -qE 'fx a b|fx=1#2|fx-lead|fx-line' "$STUB_LOG"
+  for k in SP EQ LEAD ML TN EMPTY BIG; do cmp "$want/$k" "$GOT/$k"; done
+  run ! grep -qE 'fx a b|fx=1#2|fx-lead|fx-line|fx-tail|fx-xxxx' "$STUB_LOG"
 }
 
 @test "DRY_RUN=true in the environment still means a dry run" {
@@ -166,11 +179,37 @@ esac'
   run ! grep -q "^kubectl" "$STUB_LOG"
 }
 
-@test "update exits 1 when kubectl apply fails, and prints no value" {
+@test "update exits 1 when kubectl apply fails, shows kubectl's reason and withholds the lines that hold a value" {
   STUB_APPLY_FAIL=1 run bash "$SCRIPT" update -n ns1 -f "$ENVF"
   [ "$status" -eq 1 ]
+  [[ "$output" == *'for: "STDIN": secrets "fx" is forbidden: cannot patch'* ]]
+  [[ "$output" == *"⚠  2 line(s) of kubectl's error withheld: they can hold a value"* ]]
   [[ "$output" == *"❌ failed to write secret ${SEC}"* ]]
+  [[ "$output" != *"$(printf %s fx-token-5678 | base64)"* ]]
   for v in fxuser fx-pass-1234 fx-token-5678; do [[ "$output" != *"$v"* ]]; done
+  [[ "$output" != *"failed at"* ]]
+}
+
+@test "a real update refuses the .env.example fallback and an empty set of keys; a dry run only warns" {
+  local tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/scripts"
+  cp -R "$REPO_ROOT/scripts/lib" "$tree/scripts/"
+  cp "$SCRIPT" "$tree/scripts/secrets.sh"
+  printf 'DB_PASSWORD=fx-change-me\n' > "$tree/.env.example"
+  run bash "$tree/scripts/secrets.sh" update -n ns1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"❌ no .env: .env.example holds placeholders and is never written to a cluster; pass -f FILE"* ]]
+  run bash "$tree/scripts/secrets.sh" update -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"⚠  no .env: reading .env.example, whose values are placeholders; a real update refuses it"* ]]
+  : > "$BATS_TEST_TMPDIR/empty.env"
+  run bash "$SCRIPT" update -n ns1 -f "$BATS_TEST_TMPDIR/empty.env"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"❌ no keys to write: an empty update would remove the keys an earlier update wrote"* ]]
+  run bash "$SCRIPT" update -n ns1 -f "$BATS_TEST_TMPDIR/empty.env" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"⚠  no keys to write"* ]]
+  run ! grep -q "^kubectl" "$STUB_LOG"
 }
 
 @test "show lists the key names with a mask and never the values" {
