@@ -3,6 +3,9 @@
 # cut-release-pr.bats — scripts/release/cut-release-pr.sh against a stub gh.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2016 # stub bodies are single-quoted on purpose
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/release/cut-release-pr.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -166,4 +169,67 @@ puts() { grep -c -e "-X PUT" "$LOG" || true; }
   [ "$status" -ne 0 ]
   [ "$(puts)" -eq 1 ]
   if grep -qs "Cut the changelog for" "$GITHUB_STEP_SUMMARY"; then false; fi
+}
+
+# A python3 that stands in for the cutter: it leaves the file named by its last argument as STUB_PY says.
+stub_python() {
+  printf '#!/usr/bin/env bash\nf="${@: -1}"\ncase "$STUB_PY" in\n  empty) : > "$f" ;;\n  same) ;;\n  short) printf "## [Unreleased]\\n\\n## [4.3.0]\\n" > "$f" ;;\n  nounreleased) printf "## [4.3.0] - x\\n%%s\\n" "$(printf "y%%.0s" {1..200})" > "$f" ;;\nesac\n' > "$B/python3"
+  chmod +x "$B/python3"
+}
+
+@test "a cutter that ends with 0 and an empty file: exit 1, nothing written" {
+  stub_python
+  STUB_PY=empty run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"empty, incomplete or too short"* ]]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "a result without the new version's heading is not written" {
+  stub_python
+  STUB_PY=same run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "a result without an [Unreleased] heading is not written" {
+  stub_python
+  STUB_PY=nounreleased run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "a result much shorter than the old file is not written, though both headings are in it" {
+  stub_python
+  STUB_PY=short run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "RELEASE_PR that is no JSON: a message and exit 2" {
+  RELEASE_PR='not json' run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"RELEASE_PR is not JSON"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "an empty blob sha stops before the write" {
+  printf '#!/usr/bin/env bash\necho "gh $*" >> "$LOG"\ncase "$*" in *"--jq .sha"*) ;; *) exec "%s/gh.real" "$@" ;; esac\n' "$B" > "$B/gh.new"
+  mv "$B/gh" "$B/gh.real"
+  mv "$B/gh.new" "$B/gh"
+  chmod +x "$B/gh"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no blob sha"* ]]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "a missing tool is named, exit 127, and gh is not called" {
+  mkdir "$BATS_TEST_TMPDIR/only-gh"
+  ln -s "$B/gh" "$BATS_TEST_TMPDIR/only-gh/gh"
+  ln -s "$(command -v dirname)" "$BATS_TEST_TMPDIR/only-gh/dirname"
+  run -127 env PATH="$BATS_TEST_TMPDIR/only-gh" "$(command -v bash)" "$SCRIPT"
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"missing tool(s): jq python3"* ]]
+  [ ! -s "$LOG" ]
 }
