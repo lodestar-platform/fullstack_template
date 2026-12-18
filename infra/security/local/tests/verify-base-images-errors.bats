@@ -219,12 +219,12 @@ setup() {
   stub cosign 'echo "error: something unknown" >&2; exit 1'
   echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
   BASE_IMAGES_BACKOFF=08 run bash "$BATS_TEST_TMPDIR/v.sh" Dockerfile.d
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 3 ]
   [[ "$output" == *"the check did not finish"* ]]
 }
 
 @test "a wrong signature is never read as unreachable, even when its text names tuf or a 503 follows" {
-  stub cosign 'echo "Error: no matching signatures: got subjects [https://github.com/x/tuf-demo/a], Check your TUF root" >&2; exit 1'
+  stub cosign 'echo "Error: no matching attestations: failed to verify certificate identity: no matching CertificateIdentity found, last error: expected SAN value \"a\", got \"https://github.com/x/tuf-demo/a\"" >&2; exit 12'
   echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
   run bash "$SCRIPT" Dockerfile.d
   [ "$status" -eq 1 ]
@@ -240,6 +240,26 @@ setup() {
   run bash "$SCRIPT" Dockerfile.d
   [ "$status" -eq 1 ]
   [ "$(grep -c '^cosign verify' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "no signature text that a network error can cause is tried again; a later success counts, otherwise it is a policy failure" {
+  echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
+  local t='Error: no matching signatures: Get "https://registry.example/v2/": dial tcp: i/o timeout'
+  stub cosign "if [ \"\$(grep -c '^cosign verify' \"\$STUB_LOG\")\" -eq 1 ]; then echo '$t' >&2; exit 1; fi"
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^cosign verify' "$STUB_LOG")" -eq 2 ]
+  : > "$STUB_LOG"
+  stub cosign "echo '$t' >&2; exit 1"
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^cosign verify' "$STUB_LOG")" -eq 3 ]
+  [[ "$output" == *"3 of 3 attempts"* ]]
+  : > "$STUB_LOG"
+  stub cosign "if [ \"\$(grep -c '^cosign verify' \"\$STUB_LOG\")\" -eq 1 ]; then echo 'Error: no signatures found' >&2; exit 10; else echo '503 service unavailable' >&2; exit 1; fi"
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not verify"* ]]
 }
 
 @test "an image name with a character outside the allowed set is a policy failure" {

@@ -21,7 +21,8 @@
 #        sets TARGETARCH, a FROM that does not parse
 #   2    misuse: an unknown option, or an ATTEMPTS or BACKOFF value that is not a number (nothing is read first)
 #   3    something could not be checked: the registry or Sigstore is not reachable after every attempt, a Dockerfile is
-#        missing or unreadable or has no FROM, no tracked Dockerfile exists, the unsigned list is missing or unreadable
+#        missing or unreadable or has no FROM, no tracked Dockerfile exists, the unsigned list is missing or unreadable,
+#        or the run ended before every file was checked ("the check did not finish")
 #   127  cosign is missing while an image has to be verified (found before the first attempt)
 #   A run with both a policy failure and an image that could not be checked exits 1 and names both numbers; the one
 #   exception is a missing cosign, which stops the run at once with 127.
@@ -148,20 +149,26 @@ parse_instruction() {
   if [[ -n "${alias}" ]]; then stages["${alias}"]=1; fi
 }
 
-# Verify one ref with up to ${attempts} tries; sets $out to cosign's last output and $cosign_rc to its exit code.
-# Returns 0 when verified, 2 at the first attempt whose text shows a wrong or missing signature (no retry), else 1.
+# Verify one ref with up to ${attempts} tries; sets $out to cosign's last output, $cosign_rc to its exit code and
+# $attempts_made to the number of tries. Returns 0 when verified (a success on a later try counts).
+# Returns 2, without another try, when the text names a wrong identity or a failed certificate (a signature that does not
+# verify). `no matching signatures` and `no signatures found` can also follow a network error, so they are only noted:
+# the tries go on, and the run ends with 2 if none succeeds, whatever the later texts say. Else 1.
 # cosign must exist before the first call (see need_cosign): a missing binary is not a signature that failed.
 # </dev/null: a wrapper that reads its input must not eat the rest of the images.
 verify() {
-  local ref="$1" n
+  local ref="$1" n seen_sig=false
   for ((n = 1; n <= attempts; n++)); do
+    attempts_made="${n}"
     cosign_rc=0
     out="$("${cosign_bin}" verify --certificate-identity "${identity}" --certificate-oidc-issuer "${issuer}" "${ref}" 2>&1 >/dev/null </dev/null)" || cosign_rc=$?
     if [[ "${cosign_rc}" -eq 0 ]]; then return 0; fi
     # The signer chooses names in this text (a subject like tuf-demo), so a wrong signature is decided first.
-    if grep -Eiq 'no matching signatures|no signatures found|none of the expected identities|cert verification failed' <<<"${out}"; then return 2; fi
+    if grep -Eiq 'none of the expected identities|cert verification failed|no matching attestations' <<<"${out}"; then return 2; fi
+    if grep -Eiq 'no matching signatures|no signatures found' <<<"${out}"; then seen_sig=true; fi
     if ((n < attempts)); then sleep "$((n * backoff))"; fi
   done
+  if [[ "${seen_sig}" == true ]]; then return 2; fi
   return 1
 }
 
@@ -206,9 +213,9 @@ check_file() {
       # counts as "could not be reached" (exit 3). Anything else, an error text nobody has seen before included, is a
       # policy failure (exit 1). So an unknown error never reads as "try again", and the retry cannot hide a bad signature.
       elif [[ "${vrc}" -eq 1 ]] && grep -Eiq 'tuf|timeout|timed out|deadline exceeded|connection (refused|reset)|no such host|dial tcp|temporary failure|unexpected eof|tls|\b(429|500|502|503|504)\b|too many requests|rekor.*(unavailable|error)' <<<"${out}"; then
-        cant "${file}:${num}: the signature of ${ref} could not be checked, the registry or Sigstore could not be reached (${attempts} attempts):"$'\n'"${out}"
+        cant "${file}:${num}: the signature of ${ref} could not be checked, the registry or Sigstore could not be reached (${attempts_made} attempts):"$'\n'"${out}"
       else
-        fail "${file}:${num}: the signature of ${ref} did not verify (identity ${identity}, cosign exit ${cosign_rc}, ${attempts} attempts):"$'\n'"${out}"
+        fail "${file}:${num}: the signature of ${ref} did not verify (identity ${identity}, cosign exit ${cosign_rc}, ${attempts_made} of ${attempts} attempts):"$'\n'"${out}"
       fi
     else
       rc=0
