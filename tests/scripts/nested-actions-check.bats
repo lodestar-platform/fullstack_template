@@ -331,6 +331,19 @@ nested_step() {
   [[ "$output" == *"acme/flows/.github/workflows/call.yml calls evil/inner,"* ]]
 }
 
+@test "a reusable workflow that is not on the allow-list fails, although its own steps are fine; a listed one passes" {
+  mkdir -p "$FX/acme/unlisted/.github/workflows" "$FX/acme/flows/.github/workflows"
+  printf 'jobs:\n  x:\n    steps:\n      - run: "true"\n' > "$FX/acme/unlisted/.github/workflows/call.yml"
+  cp "$FX/acme/unlisted/.github/workflows/call.yml" "$FX/acme/flows/.github/workflows/call.yml"
+  printf 'jobs:\n  b:\n    uses: acme/unlisted/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"uses acme/unlisted/.github/workflows/call.yml, which is not in the Actions allow-list"* ]]
+  printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
 @test "a reusable workflow file without jobs: is an error" {
   printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
   mkdir -p "$FX/acme/flows/.github/workflows"
