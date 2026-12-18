@@ -274,3 +274,18 @@ PY
   [ "$status" -eq 0 ]
   [ "$(puts)" -eq 1 ]
 }
+
+@test "a changelog without a final newline is cut and written (the real cutter)" {
+  printf '%s\n' '## [Unreleased]' '' '<!-- notes -->' '' '### Added' '' '- thing' '' '## [4.2.0] — 2026-12-04' '' '- old' | head -c -1 > "$STUB_CHANGELOG"
+  [ "$(tail -c 1 "$STUB_CHANGELOG")" = d ]
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(puts)" -eq 1 ]
+}
+
+@test "a line of blanks or a tab between the notes block and the first entry is cut and written (the real cutter)" {
+  printf '%s\n' '## [Unreleased]' '' '<!-- notes -->' ' 	 ' '### Added' '' '- thing' '' '## [4.2.0] — 2026-12-04' '' '- old' > "$STUB_CHANGELOG"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(puts)" -eq 1 ]
+}

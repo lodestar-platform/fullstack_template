@@ -15,8 +15,8 @@
 # 5. when verify or smoke fails: helm rollback to the recorded revision, then exit 1 (when the rollback fails
 #    too, it says so, prints the last helm history entries and the Pods, and exits with helm's status)
 #
-# Exit codes: 1 a failed check or deploy, 2 none of its own, 127 a missing tool (helm, kubectl, jq, curl, python3),
-# helm's own status for a failed rollback.
+# Exit codes: 1 a failed check or deploy; helm's own status for a failed upgrade or a failed rollback; 127 a missing
+# tool (helm, kubectl, jq, curl, python3); 130, 143 or 129 after INT, TERM or HUP.
 #
 # Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
 # DEPLOY_IMAGES (comma list of image ids) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
@@ -378,7 +378,7 @@ if (( checks_rc != 0 )); then
     echo "helm history ${RELEASE} (last 5):" >&2
     timeout 30 helm history "$RELEASE" -n "$NAMESPACE" --max 5 >&2 || echo "(helm history failed)" >&2
     echo "Pods in ${NAMESPACE}:" >&2
-    kubectl -n "$NAMESPACE" get pods --request-timeout=20s >&2 || echo "(kubectl get pods failed)" >&2
+    timeout 30 kubectl -n "$NAMESPACE" get pods --request-timeout=20s >&2 || echo "(kubectl get pods failed)" >&2
     exit "$rollback_rc"
   fi
   echo "- Rolled $RELEASE back to revision $recorded in ${DEPLOY_ENV} after a failed verify or smoke" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

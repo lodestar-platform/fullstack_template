@@ -76,13 +76,13 @@ case "$rc" in
     ;;
 esac
 
-# The result is checked before it is written to the release branch: not empty, a line that is exactly the new
-# version's heading, a fresh [Unreleased] heading, and every old line still there, in order (blank lines and the new
-# heading aside).
+# The result is checked before it is written to the release branch: not empty, a line that starts with the new
+# version's heading (`## [VERSION]`), a fresh [Unreleased] heading, and every old line still there, in order (blank lines, with or without blanks
+# or tabs, and the new heading aside).
 # shellcheck disable=SC2016 # an awk program, not a shell expression
 head_awk='$0 == p || index($0, p " ") == 1'
-sed '/^$/d' "$tmp/CHANGELOG.old" > "$tmp/old.lines"
-awk -v p="## [${version}]" "!(${head_awk})" "$tmp/CHANGELOG.md" | sed '/^$/d' > "$tmp/new.lines"
+awk 'NF' "$tmp/CHANGELOG.old" > "$tmp/old.lines"
+awk -v p="## [${version}]" "NF && !(${head_awk})" "$tmp/CHANGELOG.md" > "$tmp/new.lines"
 if [[ ! -s "$tmp/CHANGELOG.md" ]] || ! awk -v p="## [${version}]" "${head_awk} { f = 1 } END { exit !f }" "$tmp/CHANGELOG.md" ||
   ! grep -qxF '## [Unreleased]' "$tmp/CHANGELOG.md" || ! cmp -s "$tmp/old.lines" "$tmp/new.lines"; then
   echo "::error::the cut changelog for ${version} is empty, incomplete or lost lines of the old file; nothing written" >&2

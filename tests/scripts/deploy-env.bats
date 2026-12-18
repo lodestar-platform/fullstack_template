@@ -975,8 +975,8 @@ STUB
   [[ "$output" == *"the new revision may still be running"* ]]
   [[ "$output" == *"wiki/operations-runbook.md#rolling-back-a-deployment"* ]]
   # what runs: the last history entries and the Pods, no node names or addresses
-  [[ "$output" == *"HISTORY-LINE"* ]]
-  [[ "$output" == *"PODS-LINE"* ]]
+  [[ "${output#*"helm history svc (last 5):"}" == *HISTORY-LINE* ]]
+  [[ "${output#*"Pods in svc-dev:"}" == *PODS-LINE* ]]
   grep -q "^kubectl -n svc-dev get pods --request-timeout" "$LOG"
   run ! grep -e "get pods.* -o wide" -e "get pods.*--output" "$LOG"
 }
