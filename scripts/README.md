@@ -55,9 +55,11 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   `--namespace` / `--tag` still win.
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
   are **never printed whole** (values are masked like `su****`), and the secret
-  scripts **refuse to run as root**. `load_env_file` registers each value whose key names a secret
-  (a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, DSN, CREDENTIAL, or a URL with a password) for
-  redaction, so the library's own messages hide it; ports, host names and flags stay readable.
+  scripts **refuse to run as root**. `load_env_file` registers for redaction the passwords inside every value that is a URL,
+  the value of a key with a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, APIKEY, DSN or CREDENTIAL, and the
+  secret parts of an `OTLP_HEADERS` value; flags (`true`), numbers of a `_MINUTES`-style key and paths or names (`_FILE`,
+  `_DIR`, `_NAME` ...) stay readable. `redact_add_url URL` registers the passwords of one URL, and `mask_conn` hides them in a
+  printed URL. `log_step`, `log_info`, `log_meta`, `log_ok`, `log_warn`, `log_err` and `die` print registered values as `***`.
 - **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
   with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
   and `step_begin`/`step_end` with a `summary` table printed at exit. `summary [RC]` prints it early or with a given exit code; a closed stderr cannot change the exit status. The `log_*` helpers stay.
@@ -254,9 +256,11 @@ stdout is gone: a run prints the run banner on stderr (the command as typed, wit
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
 have none. INT and TERM exit 130, HUP 129; the verify port-forward ends with the script on every exit.
-`verify` prints backend log lines through a filter: the database password (as written in the URL and URL-decoded) is hidden,
-and so are `scheme://user:VALUE@` and `password=`, `passwd=`, `pwd=` values, also when the URL could not be read. The pod events,
-quotas and HPA it prints hold no Secret value.
+`verify` reads the backend's database URL first and registers its password. The backend log lines and the migration Job
+reports it prints go through a filter: the registered password (as written in the URL and URL-decoded) is hidden, and so are
+`scheme://user:VALUE@` and the value after `password`, `passwd` or `pwd` (`=` or `:`, plain, quoted or JSON-escaped), also
+when the URL could not be read. The printed database URL hides its password in every form. The pod events, quotas and HPA
+hold no Secret value.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
