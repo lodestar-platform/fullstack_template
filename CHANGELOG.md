@@ -70,6 +70,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Upgrading
 
 - **Pass `--yes` (or `LIB_ASSUME_YES=true`) where a script of yours drives `confirm` from a pipe or CI.** `confirm` now answers only from the terminal and returns 2 with none. The template's own `secrets.sh delete` and `k8s-env.sh delete` already exit 0 without a terminal, as before; nothing else to do when adopting if you call them from a terminal or with `--yes`.
+- **`scripts/ci/check-secrets.sh` finds the real values it used to miss.** It read only files named `secret.yaml`/`secret.yml`, only `stringData:`, and only values starting with a letter or digit, and a `find` failure made it skip files and pass. Now it reads every `*secret*.yaml`/`*secret*.yml` (any letter case), both `stringData:` and `data:`, in each document whose kind is `Secret` or that names none (an `ExternalSecret`, a `SecretStore` or a `ConfigMap` is skipped). A value passes only when it is empty, `null` or `~`, a `REPLACE_WITH_*` placeholder, or holds a Helm template expression; anything else is real, whatever its first character (`+`, `$`, `!`, `{`, `-`, …), and each line of a multi-line value is checked. A `find` failure fails the check with find's message, and so does a file it cannot read. A placeholder is one `REPLACE_WITH_*` word, and a quoted value ends at its first closing quote. `node_modules` and `.venv` are skipped at any depth.
 
 ## [4.6.0] — 2026-12-16
 
