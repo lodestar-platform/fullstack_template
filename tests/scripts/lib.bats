@@ -1019,13 +1019,13 @@ locked() { env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c
   me="${output#me=}"; me="${me%%$'\n'*}"
   [[ "$output" == *"second=2"* ]]
   [[ "$stderr" == *"another run holds lock 't1' (pid ${me}, "* ]]
-  [ "$(stat -c %a "$BATS_TEST_TMPDIR/run/lodestar-locks")" = "700" ]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/run/your-service-name-locks")" = "700" ]
 }
 
 @test "run_lock: released at exit, and on TERM (exit 143), and the holder line stays (information only)" {
   run locked 'run_lock t2'
   [ "$status" -eq 0 ]
-  [ -s "$BATS_TEST_TMPDIR/run/lodestar-locks/t2.lock" ]   # the holder line stays: information only
+  [ -s "$BATS_TEST_TMPDIR/run/your-service-name-locks/t2.lock" ]   # the holder line stays: information only
   run locked 'run_lock t2; echo got'
   [ "$output" = "got" ]
   run locked 'run_lock t3; kill -TERM $$; sleep 5'
@@ -1035,7 +1035,7 @@ locked() { env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c
 }
 
 @test "run_lock refuses a symlinked lock file, a symlinked directory and a bad name" {
-  d="$BATS_TEST_TMPDIR/run/lodestar-locks"
+  d="$BATS_TEST_TMPDIR/run/your-service-name-locks"
   mkdir -p "$d"; chmod 700 "$d"; ln -s "$BATS_TEST_TMPDIR/victim" "$d/t4.lock"
   run --separate-stderr locked 'run_lock t4'
   [ "$status" -eq 2 ]
@@ -1184,11 +1184,11 @@ stat_foreign() {
   export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"
   run env -u XDG_RUNTIME_DIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
-  [ -f "$TMPDIR/lodestar-locks/t7.lock" ]
+  [ -f "$TMPDIR/your-service-name-locks/t7.lock" ]
   run env -u XDG_RUNTIME_DIR -u TMPDIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
-  [ -f "$HOME/.cache/lodestar/locks/t7.lock" ]
-  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run2"; mkdir -p "$XDG_RUNTIME_DIR/lodestar-locks"; chmod 770 "$XDG_RUNTIME_DIR/lodestar-locks"
+  [ -f "$HOME/.cache/your-service-name/locks/t7.lock" ]
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run2"; mkdir -p "$XDG_RUNTIME_DIR/your-service-name-locks"; chmod 770 "$XDG_RUNTIME_DIR/your-service-name-locks"
   run --separate-stderr env -u TMPDIR -u HOME bash -c 'source "$LIB"; run_lock t8'
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"mode 770, not 700; run chmod 700"* ]]
@@ -1202,20 +1202,20 @@ stat_foreign() {
   run --separate-stderr env -u XDG_RUNTIME_DIR TMPDIR="$BATS_TEST_TMPDIR/tmpd//x" PATH="$BATS_TEST_TMPDIR/sbin:$PATH" bash -c 'source "$LIB"; run_lock t9'
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"lock directory skipped"*"not yours"* ]]
-  [ -f "$HOME/.cache/lodestar/locks/t9.lock" ]
+  [ -f "$HOME/.cache/your-service-name/locks/t9.lock" ]
 }
 
 @test "run_lock: ~/.cache as a symlink into a directory whose real parent is another user's is skipped; all skipped is exit 2" {
-  export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME" "$BATS_TEST_TMPDIR/other/lodestar"
+  export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME" "$BATS_TEST_TMPDIR/other/your-service-name"
   ln -s "$BATS_TEST_TMPDIR/other" "$HOME/.cache"
-  stat_foreign "/other/lodestar"
+  stat_foreign "/other/your-service-name"
   run --separate-stderr env -u XDG_RUNTIME_DIR -u TMPDIR PATH="$BATS_TEST_TMPDIR/sbin:$PATH" bash -c 'source "$LIB"; run_lock t10'
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"parent is not yours"* && "$stderr" == *"no safe lock directory"* ]]
 }
 
 @test "run_lock: the holder line "PID command" is written into the lock file" {
-  run locked 'run_lock t11; cat "$XDG_RUNTIME_DIR/lodestar-locks/t11.lock"'
+  run locked 'run_lock t11; cat "$XDG_RUNTIME_DIR/your-service-name-locks/t11.lock"'
   [ "$status" -eq 0 ]
   [[ "$output" =~ ^[0-9]+\  ]]
 }
@@ -1224,14 +1224,14 @@ stat_foreign() {
   run locked 'run_lock t12; echo "$$"'
   [ "$status" -eq 0 ]
   first="$output"
-  run --separate-stderr locked 'run_lock t12; echo "$$"; f="$XDG_RUNTIME_DIR/lodestar-locks/t12.lock"; wc -l <"$f"; cat "$f"; ( run_lock t12 )'
+  run --separate-stderr locked 'run_lock t12; echo "$$"; f="$XDG_RUNTIME_DIR/your-service-name-locks/t12.lock"; wc -l <"$f"; cat "$f"; ( run_lock t12 )'
   [ "$status" -eq 2 ]
   second="${lines[0]}"
   [ "$second" != "$first" ]
   [ "${lines[1]}" -eq 1 ]
   [[ "${lines[2]}" == "${second} "* ]]
   [[ "$stderr" == *"another run holds lock 't12' (pid ${second}, _); wait"* ]]
-  [ "$(wc -c <"$BATS_TEST_TMPDIR/run/lodestar-locks/t12.lock")" -eq 256 ]
+  [ "$(wc -c <"$BATS_TEST_TMPDIR/run/your-service-name-locks/t12.lock")" -eq 256 ]
   # Stand-in for BSD behaviour (not emulable on Linux, where /dev/fd/N reopens with O_TRUNC):
   # run_lock never writes via /dev/fd and never opens the lock path with >, >> or >|.
   run bash -c 'source "$LIB"; declare -f run_lock'
@@ -1241,13 +1241,13 @@ stat_foreign() {
 }
 
 @test "run_lock: a lock file replaced right after flock is refused with exit 2 and nothing is written" {
-  run --separate-stderr locked 'f="$XDG_RUNTIME_DIR/lodestar-locks/t13.lock"
+  run --separate-stderr locked 'f="$XDG_RUNTIME_DIR/your-service-name-locks/t13.lock"
     flock() { command flock "$@" || return; mv "$f" "$f.old"; : >"$f"; }
     run_lock t13'
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"lock file changed while opening"* ]]
-  [ ! -s "$BATS_TEST_TMPDIR/run/lodestar-locks/t13.lock" ]
-  [ ! -s "$BATS_TEST_TMPDIR/run/lodestar-locks/t13.lock.old" ]
+  [ ! -s "$BATS_TEST_TMPDIR/run/your-service-name-locks/t13.lock" ]
+  [ ! -s "$BATS_TEST_TMPDIR/run/your-service-name-locks/t13.lock.old" ]
 }
 
 @test "retry arms nothing and refuses nothing when the script has its own EXIT, INT, TERM or HUP trap" {

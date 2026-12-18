@@ -1021,8 +1021,8 @@ _lib_lock_dir() {
 }
 
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
-# The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/lodestar-locks,
-# $TMPDIR/lodestar-locks, $HOME/.cache/lodestar/locks (_lib_lock_dir: resolved physically, yours,
+# The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/your-service-name-locks,
+# $TMPDIR/your-service-name-locks, $HOME/.cache/your-service-name/locks (_lib_lock_dir: resolved physically, yours,
 # mode 700, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
 # line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
 # the flock is held, the path is checked again (not a symlink, same file as the locked fd), so
@@ -1052,7 +1052,7 @@ run_lock() {
   command -v flock >/dev/null 2>&1 || { fail "missing tool: flock; install util-linux (flock)"; exit 127; }
   local dir file fd wfd line pid cmd cand xdg="${XDG_RUNTIME_DIR:-}"
   dir=""
-  for cand in "${xdg:+${xdg}/lodestar-locks}" "${TMPDIR:+${TMPDIR}/lodestar-locks}" "${HOME:+${HOME}/.cache/lodestar/locks}"; do
+  for cand in "${xdg:+${xdg}/your-service-name-locks}" "${TMPDIR:+${TMPDIR}/your-service-name-locks}" "${HOME:+${HOME}/.cache/your-service-name/locks}"; do
     [[ -n "${cand}" ]] || continue
     if _lib_lock_dir "${cand}"; then dir="${REPLY}"; break; fi
     warn_line "lock directory skipped: ${cand}: ${REPLY}"
