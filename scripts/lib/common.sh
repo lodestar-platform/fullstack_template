@@ -187,7 +187,10 @@ _lib_oneline() {
 _lib_display() {
   local s="$1" tilde='~'
   [[ -z "${LIB_REPO_ROOT:-}" ]] || s="${s//"${LIB_REPO_ROOT}/"/}"
-  [[ -z "${HOME:-}" || "${HOME}" == "/" ]] || s="${s//"${HOME}"/"${tilde}"}"
+  if [[ -n "${HOME:-}" && "${HOME}" != "/" ]]; then   # only at a path boundary: /home/u2 stays with HOME=/home/u
+    s="${s//"${HOME}/"/"${tilde}/"}"; s="${s//"${HOME} "/"${tilde} "}"
+    [[ "${s}" != *"${HOME}" ]] || s="${s%"${HOME}"}${tilde}"
+  fi
   if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then s="$(printf '%s' "${s}" | redact_stream)"; fi
   REPLY="${s}"
 }
@@ -201,23 +204,23 @@ _lib_annotate() {
 
 # ok MSG — "✓ MSG" in green, on stderr.
 ok() {
-  _lib_oneline "$*"
+  _lib_display "$*"; _lib_oneline "${REPLY}"
   printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_GREEN}" "$(_lib_glyph ok)" "${REPLY}" "${C_RST}" >&2
 }
 
 # fail MSG — "✗ MSG" in red on stderr; under Actions also an ::error:: annotation.
 # It only reports: it does not exit (use die for that). Say the fix in MSG (S28).
 fail() {
-  _lib_oneline "$*"
+  local m; _lib_display "$*"; m="${REPLY}"; _lib_oneline "${m}"
   printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_RED}" "$(_lib_glyph fail)" "${REPLY}" "${C_RST}" >&2
-  _lib_annotate error "$*"
+  _lib_annotate error "${m}"
 }
 
 # warn_line MSG — "⚠ MSG" in yellow on stderr; under Actions also a ::warning:: annotation.
 warn_line() {
-  _lib_oneline "$*"
+  local m; _lib_display "$*"; m="${REPLY}"; _lib_oneline "${m}"
   printf '%s%s%s %s%s\n' "$(_lib_ts)" "${C_YEL}" "$(_lib_glyph warn)" "${REPLY}" "${C_RST}" >&2
-  _lib_annotate warning "$*"
+  _lib_annotate warning "${m}"
 }
 
 # group_start TITLE / group_end — a section. Under Actions: ::group::TITLE and
@@ -256,7 +259,10 @@ run_banner() {
   dirty="$(git -C "${LIB_REPO_ROOT}" status --porcelain 2>/dev/null)" || dirty=""
   [[ -z "${dirty}" ]] || rev="${rev} (dirty)"
   export LIB_RUN_ID="${LIB_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
-  for a in "$0" "$@"; do printf -v q '%q' "${a}"; cmd+="${q} "; done
+  for a in "$0" "$@"; do   # mask the raw argument first (S40), then quote it
+    if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then a="$(printf '%s' "${a}" | redact_stream)"; fi
+    printf -v q '%q' "${a}"; cmd+="${q//\\\*\\\*\\\*/***} "
+  done
   cmd="${cmd% }"
   [[ -z "${LIB_MAKE_TARGET:-}" ]] || cmd="make ${LIB_MAKE_TARGET} → ${cmd}"
   local -a lines=()
@@ -274,9 +280,13 @@ run_banner() {
   elif [[ -t 2 && "${TERM:-dumb}" != "dumb" ]]; then
     local tl="┏" bl="┗" v="┃" h="━" max=56
     if _lib_ascii; then tl="+"; bl="+"; v="|"; h="-"; fi
-    printf '%s%s %s%s\n' "${C_MAG}${tl}${h}" "${C_BLD}" "${w:0:max}" "${C_RST}" >&2
-    for l in "${lines[@]}"; do
-      [[ ${#l} -le ${max} ]] || l="${l:0:max-1}…"
+    _lib_oneline "${w}"; printf '%s%s %s%s\n' "${C_MAG}${tl}${h}" "${C_BLD}" "${REPLY//$'\n'/ }" "${C_RST}" >&2
+    for l in "${lines[@]}"; do   # a line longer than the box wraps; nothing is cut (S24)
+      _lib_oneline "${l}"; l="${REPLY//$'\n'/ }"
+      while [[ ${#l} -gt ${max} ]]; do
+        printf '%s%s%s %s\n' "${C_MAG}" "${v}" "${C_RST}" "${l:0:max}" >&2
+        l="  ${l:max}"
+      done
       printf '%s%s%s %s\n' "${C_MAG}" "${v}" "${C_RST}" "${l}" >&2
     done
     printf '%s%s%s\n' "${C_MAG}" "${bl}$(printf -- "${h}%.0s" $(seq 1 "$((_LIB_WIDTH - 1))"))" "${C_RST}" >&2
@@ -326,8 +336,9 @@ summary() {
   [[ "${_LIB_SUMMARY_DONE}" -eq 0 ]] || return 0
   _LIB_SUMMARY_DONE=1
   [[ -z "${_LIB_STEP_OPEN}" ]] || _lib_step_record "?"
-  local n="${#_LIB_STEP_NAMES[@]}" i res failed=0 width=4 name md=""
+  local n="${#_LIB_STEP_NAMES[@]}" i res failed=0 width=4 name md="" q
   [[ ${n} -gt 0 ]] || return 0
+  local xrc="${_LIB_EXIT_RC:-0}"   # set by the exit runner: a non-zero script status fails the table (S26)
   local -a shown=()
   for ((i = 0; i < n; i++)); do
     _lib_display "${_LIB_STEP_NAMES[i]}"; _lib_oneline "${REPLY}"; shown+=("${REPLY//$'\n'/ }")
@@ -340,17 +351,20 @@ summary() {
   for ((i = 0; i < n; i++)); do
     if [[ "${_LIB_STEP_RCS[i]}" == "0" ]]; then res="$(_lib_glyph ok)"; else res="$(_lib_glyph fail) (exit ${_LIB_STEP_RCS[i]})"; fi
     printf '%-*s  %-12s  %s\n' "${width}" "${shown[i]:0:width}" "${res}" "$(_lib_dur "${_LIB_STEP_SECS[i]}")" >&2
-    name="${shown[i]//|/\\|}"
+    name="${shown[i]}"
+    for q in \\ '|' '`' '<' '>'; do name="${name//"${q}"/\\${q}}"; done
     md+="| ${name} | ${res} | $(_lib_dur "${_LIB_STEP_SECS[i]}") |"$'\n'
   done
   local total=$((SECONDS - _LIB_STEP_ALL0))
-  if [[ ${failed} -eq 0 ]]; then
+  if [[ ${failed} -eq 0 && "${xrc}" == "0" ]]; then
     printf '%s%s %s step(s) in %s%s\n' "${C_GREEN}" "$(_lib_glyph ok)" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
+  elif [[ "${xrc}" != "0" ]]; then
+    printf '%s%s script exited %s (%s of %s step(s) failed), %s%s\n' "${C_RED}" "$(_lib_glyph fail)" "${xrc}" "${failed}" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
   else
     printf '%s%s %s of %s step(s) failed, %s%s\n' "${C_RED}" "$(_lib_glyph fail)" "${failed}" "${n}" "$(_lib_dur "${total}")" "${C_RST}" >&2
   fi
   if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf '%s\n' "${md}" >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
+    { printf '%s\n' "${md}"; } 2>/dev/null >> "${GITHUB_STEP_SUMMARY}" || true
   fi
 }
 
@@ -458,6 +472,7 @@ confirm() {
 # ---------------------------------------------------------------------------
 _LIB_EXIT_HOOKS=()
 _LIB_EXIT_HOOKS_RAN=0
+_LIB_EXIT_RC=
 
 exit_hook_add() {
   [[ $# -ge 1 && -n "$1" ]] || die "exit_hook_add: a command or function name is required"
@@ -482,6 +497,7 @@ exit_hook_add() {
 
 _lib_exit_hooks_run() {
   local rc=$? i
+  : "${_LIB_EXIT_RC:=${rc}}"   # summary reads it (S26); the signal path has set it already
   [[ "${_LIB_EXIT_HOOKS_RAN}" -eq 0 ]] || return "${rc}"
   _LIB_EXIT_HOOKS_RAN=1
   trap '' INT TERM HUP
@@ -494,6 +510,7 @@ _lib_exit_hooks_run() {
 }
 
 _lib_exit_hooks_signal() {
+  _LIB_EXIT_RC="$1"
   _lib_exit_hooks_run
   exit "$1"
 }

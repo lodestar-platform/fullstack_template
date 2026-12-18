@@ -639,7 +639,7 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [[ "$stderr" == *"  target  env=dev"* ]]
   [[ "$stderr" == *"  rev     "* ]]
   [[ "$stderr" =~ time\ +[0-9]{2}:[0-9]{2}:[0-9]{2}Z ]]
-  [[ "$stderr" == *"command make status → "*" --check a\\ b '***'"* || "$stderr" == *"command make status → "*" --check a\\ b ***"* ]]
+  [[ "$stderr" == *"command make status → "*" --check a\\ b ***"* ]]
   [[ "$stderr" == *" x/y "* ]]
   [[ "$stderr" == *" ~/z"* ]]
   [[ "$stderr" == *"  run id  rid-1"* ]]
@@ -656,6 +656,10 @@ printf "abcdefg and abcde abcde" | redact_stream'
   run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner W t -- a' 2>&1 >/dev/null" /dev/null
   [[ "$output" == *"┏"* && "$output" == *"┃"* && "$output" == *"┗"* ]]
   while IFS= read -r l; do l="${l%$'\r'}"; l="$(printf '%s' "$l" | sed $'s/\033\\[[0-9;]*m//g')"; [ "${#l}" -le 60 ]; done <<<"$output"
+  long="$(printf 'z%.0s' $(seq 1 120))"
+  run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner W t -- $long' 2>&1 >/dev/null" /dev/null
+  all="$(printf '%s' "$output" | tr -d '\r\n ┃' )"
+  [[ "$all" == *"$long"* ]]
 }
 
 @test "summary prints a step table with a failed step, and the closing line, once at exit through the hook registry" {
@@ -693,4 +697,53 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$status" -eq 1 ]
   run lib 'step_end 0'
   [ "$status" -eq 1 ]
+}
+
+@test "run_banner masks each argument before quoting it, so a secret with a space or $ leaks no part" {
+  run --separate-stderr lib 'redact_add "pa ss\$word"; run_banner W t -- "pa ss\$word" "x-pa ss\$word-y"'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"pa"*"ss"*"word"* ]]
+  [[ "$stderr" == *"command "*" *** x-***-y"* || "$stderr" == *"command "*" *** x-"*"-y"* ]]
+}
+
+@test "the closing line of summary is ✗ with the exit code when the script fails, even if every step passed" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr libs 'step_begin a; step_end 0; die x'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" =~ a\ +✓ ]]
+  [[ "$stderr" == *"✗ script exited 1 (0 of 1 step(s) failed)"* ]]
+  [[ "$stderr" != *"✓ 1 step(s)"* ]]
+}
+
+@test "a TERM after a passed step ends with a ✗ closing line naming 143" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; kill -TERM $$; sleep 1'
+  [ "$status" -eq 143 ]
+  [[ "$stderr" == *"✗ script exited 143"* ]]
+}
+
+@test "a hand-called summary mid-script falls back to the step results" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; summary'
+  [[ "$stderr" == *"✓ 1 step(s)"* ]]
+}
+
+@test "ok, fail and warn_line mask registered secrets and strip the home directory" {
+  export LC_ALL=C.UTF-8 GITHUB_ACTIONS=true
+  run --separate-stderr lib 'redact_add SENTINEL-linekey; fail "bad SENTINEL-linekey $HOME/a"; ok "$HOME/b"; warn_line "SENTINEL-linekey"'
+  [[ "$stderr" != *SENTINEL-linekey* && "$stderr" != *"$HOME/"* ]]
+  [[ "$stderr" == *"::error::bad *** ~/a"* ]]
+}
+
+@test "the home directory is replaced only at a path boundary" {
+  run --separate-stderr lib 'HOME=/home/u; ok "/home/u2/x /home/u/y /home/u"'
+  [ "$stderr" = "✓ /home/u2/x ~/y ~" ] || [ "$stderr" = "ok /home/u2/x ~/y ~" ]
+}
+
+@test "summary escapes markdown in step names and prints nothing when the summary file cannot be opened" {
+  export LC_ALL=C.UTF-8 GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/s.md"
+  N='a|b`c<d>e\f' run lib 'step_begin "$N"; step_end 0'
+  grep -qF '| a\|b\`c\<d\>e\\f |' "$GITHUB_STEP_SUMMARY"
+  run --separate-stderr lib 'GITHUB_STEP_SUMMARY=/nonexistent/dir/x; step_begin a; step_end 0'
+  [[ "$stderr" != *"nonexistent"* ]]
 }
