@@ -164,7 +164,7 @@ esac'
   [ "$status" -eq 0 ]
   [[ "$output" == *"✅ secret ${SEC} updated (3 keys)"* ]]
   grep -q "^kubectl -n ns1 get secret ${SEC} -o json" "$STUB_LOG"
-  grep -q "^kubectl create -n ns1 -f -" "$STUB_LOG"
+  grep -q "^kubectl create -n ns1 --validate=false -f -" "$STUB_LOG"
   run ! grep -q "^kubectl patch" "$STUB_LOG"
   [ "$(cat "$GOT/DB_USER")" = "fxuser" ]
   [ "$(cat "$GOT/DB_PASSWORD")" = "fx-pass-1234" ]

@@ -330,7 +330,7 @@ json_data() {
 write_create() {
   { printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"%s"},"type":"Opaque","data":{' "${SECRET_NAME}"
     json_data
-    printf '}}'; } 2>/dev/null | kubectl create -n "${NAMESPACE}" -f - >/dev/null || return 1
+    printf '}}'; } 2>/dev/null | kubectl create -n "${NAMESPACE}" --validate=false -f - >/dev/null || return 1
 }
 
 write_patch() {
