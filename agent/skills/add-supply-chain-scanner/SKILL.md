@@ -1,6 +1,6 @@
 ---
 name: add-supply-chain-scanner
-description: Add or extend a supply-chain security scanner in this GitHub service-template repo the established way — a single-source script under `infra/security/local/` shared by a CI job (`.github/workflows/security.yml`), the `devsec.sh` subcommand, and a bats test, driven by the pinned `infra/security/config.yaml`. Use it whenever you add a scanner (SCA / malicious / typosquat / SBOM / license / image / provenance) or scan dependencies, lockfiles, or container images for vulnerabilities, secrets, or misconfiguration; wire a scanner into CI; add a `devsec.sh` subcommand; pin a version; or harden the `infra/security` scripts — even phrased as a missing scan (e.g. "our deps/images aren't scanned — add that check", "why isn't there a CI job for X", or just "add Trivy/grype/gitleaks"). Encodes the frozen-eight/local-adaptation invariant (new scanners under `local/`, never edit the eight), advisory-vs-gate contract, checksum-verified installs (never curl|bash), honest SKIPPED degradation, and TDD with bats.
+description: Add or extend a supply-chain security scanner in this GitHub service-template repo the established way — a single-source script under `infra/security/local/` shared by a CI job (`.github/workflows/security.yml`), the `devsec.sh` subcommand, and a bats test, driven by the pinned `infra/security/config.yaml`. Use it whenever you add a scanner (SCA / malicious / typosquat / SBOM / license / image / provenance) or scan dependencies, lockfiles, or container images for vulnerabilities, secrets, or misconfiguration; wire a scanner into CI; add a `devsec.sh` subcommand; pin a version; or harden the `infra/security` scripts — even phrased as a missing scan (e.g. "our deps/images aren't scanned — add that check", "why isn't there a CI job for X", or just "add Trivy/grype/gitleaks"). Encodes the frozen-eight/local-adaptation invariant (new scanners under `local/`, the eight are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry), advisory-vs-gate contract, checksum-verified installs (never curl|bash), honest SKIPPED degradation, and TDD with bats.
 compatibility: bash, bats, yq, jq, python3, shellcheck, GitHub Actions, actionlint, zizmor; the repo layout this skill targets is `infra/security/` + `.github/workflows/security.yml` + `infra/security/local/`.
 ---
 
@@ -19,8 +19,8 @@ they are the quality gate that makes "production-grade" real, not a claim.
 
 1. **Frozen eight / local adaptation.** The shared `infra/security/*.sh` scripts
    and runtime (`_helpers.sh`, `tools-install.sh`, `config.yaml`) are the stable
-   contract. A new scanner lives under **`infra/security/local/`** — never edit
-   the eight to add scanner logic. The only edits to shared files are the ones
+   contract, changed only with the pinned blob ids and a CHANGELOG Security or Changed entry. A new scanner lives under **`infra/security/local/`** — never
+   edit the eight to add scanner logic. The only edits to shared files are the ones
    this skill calls for: a pin in `config.yaml`, a `cmd_*` + module-var seam in
    `devsec.sh`, and (if the tool is checksum-verified) a case in `tools-install.sh`.
 2. **Advisory vs gate — decide it explicitly.** A *report-only* (advisory) scan

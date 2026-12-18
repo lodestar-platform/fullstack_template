@@ -33,6 +33,8 @@
 #       --set KEY=VALUE override a single value, repeatable
 #   -n, --namespace NS  app namespace override        (default: <release>-<env>)
 #       --db-ns NS      db namespace override         (default: <release>-<env>-db)
+#       --port N        local port for the verify port-forward; refused with exit 2 when
+#                       busy (default: a free port is picked)
 #       --dry-run       print every mutating command, execute nothing
 #   -h, --help
 #
@@ -60,6 +62,7 @@ DEPLOY_ENV="local"
 DEPLOY_RELEASE="${DEPLOY_RELEASE:-your-service-name}"
 NAMESPACE=""
 DB_NAMESPACE=""
+VERIFY_PORT=""
 DRY_RUN="${DRY_RUN:-false}"
 declare -a EXTRA_VALUES=()
 declare -a SET_ARGS=()
@@ -93,6 +96,8 @@ Options:
       --set KEY=VALUE override a single value, repeatable
   -n, --namespace NS  app namespace override   (default: <release>-<env>)
       --db-ns NS      db namespace override    (default: <release>-<env>-db)
+      --port N        local port for the verify port-forward (default: a free one;
+                      exit 2 if N is busy)
       --dry-run       print mutating commands, execute nothing
   -h, --help          show this help
 
@@ -115,18 +120,35 @@ while [[ $# -gt 0 ]]; do
     --set)          SET_ARGS+=("$2"); shift 2 ;;
     -n|--namespace) NAMESPACE="$2"; shift 2 ;;
     --db-ns)        DB_NAMESPACE="$2"; shift 2 ;;
+    --port)         VERIFY_PORT="${2:-}"; shift 2 ;;
     --dry-run)      DRY_RUN="true"; shift ;;
     -h|--help)      print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
 
+# --port format first: a typo is exit 2 whatever tools or cluster are present.
+if [ -n "${VERIFY_PORT}" ]; then
+  [[ "${VERIFY_PORT}" =~ ^[0-9]+$ ]] && [ "${VERIFY_PORT}" -ge 1 ] && [ "${VERIFY_PORT}" -le 65535 ] \
+    || { log_err "--port needs a number from 1 to 65535, got '${VERIFY_PORT}'"; exit 2; }
+fi
+
 # ---- Preflight --------------------------------------------------------------
-need_cmd kubectl helm python3 yq curl
+need_cmd kubectl helm python3 yq curl jq
 # `render` is purely local (helm template) and needs no cluster; verify/deploy do.
 if [ "${ACTION}" != "render" ] && [ "${DRY_RUN}" != "true" ]; then
   require_kube
 fi
+
+# port_is_free PORT — true when nothing holds 127.0.0.1:PORT (a bind attempt, closed at once).
+port_is_free() {
+  python3 -c 'import socket, sys; socket.socket().bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null
+}
+
+# pick_free_port — print a free local port chosen by the kernel.
+pick_free_port() {
+  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+}
 
 # ---- Resolve namespaces + DB tier (Helm convention, not a rendered overlay) -
 # The chart's namespaces follow a deterministic convention (lib_helm_ns): app ns
@@ -144,6 +166,20 @@ resolve_namespaces() {
   log_meta "app namespace: ${NAMESPACE}   db namespace: ${DB_NAMESPACE}"
 }
 
+# yq_or_default EXPR FILE DEFAULT — print the yq result, or DEFAULT when yq fails; the cause
+# (yq's own error) goes to stderr as a warning instead of being dropped.
+yq_or_default() {
+  local err out rc=0
+  err="$(mktemp)"
+  out="$(yq -r "$1" "$2" 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    log_warn "yq failed on $2 (exit ${rc}): $(cat "${err}") — using '$3'" >&2
+    out="$3"
+  fi
+  rm -f "${err}"
+  printf '%s\n' "${out}"
+}
+
 # resolve_db_tier — read the env's values file to learn whether the chart bundles
 # Postgres (local/dev/qa) or points at a managed DB (production), and whether the
 # committed values ship app-secret data. This drives which render/verify checks
@@ -152,8 +188,8 @@ resolve_namespaces() {
 resolve_db_tier() {
   local vf pw
   vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
-  PG_ENABLED="$(yq -r '.postgresql.enabled // false' "${vf}" 2>/dev/null || echo false)"
-  pw="$(yq -r '.secrets.dbPassword // ""' "${vf}" 2>/dev/null || echo "")"
+  PG_ENABLED="$(yq_or_default '.postgresql.enabled // false' "${vf}" false)"
+  pw="$(yq_or_default '.secrets.dbPassword // ""' "${vf}" "")"
   if [ -n "${pw}" ]; then SECRETS_SET="true"; else SECRETS_SET="false"; fi
   log_meta "db tier: postgresql.enabled=${PG_ENABLED}   secrets set=${SECRETS_SET}"
 }
@@ -173,8 +209,14 @@ render_manifests() {
   for s in "${SET_ARGS[@]}"; do args+=(--set "${s}"); done
   args+=(-n "${NAMESPACE}")
   tmp="$(mktemp)"
-  RENDER_STDOUT="$(helm "${args[@]}" 2>"${tmp}")"
+  local rc=0
+  RENDER_STDOUT="$(helm "${args[@]}" 2>"${tmp}")" || rc=$?
   RENDER_STDERR="$(cat "${tmp}")"; rm -f "${tmp}"
+  if [ "${rc}" -ne 0 ]; then
+    log_err "helm template failed (exit ${rc}):"
+    printf '%s\n' "${RENDER_STDERR}" >&2
+    exit 1
+  fi
 }
 
 # ===========================================================================
@@ -284,9 +326,21 @@ check_postgres() {
 check_deployments() {
   lib_sep "verify: dev deployments + replicasets"
   kubectl get deploy,rs -n "${NAMESPACE}" 2>&1 || true
-  local lagging
-  lagging="$(kubectl get deploy -n "${NAMESPACE}" \
-               -o jsonpath='{range .items[?(@.status.availableReplicas < @.spec.replicas)]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)"
+  local lagging json err rc=0
+  err="$(mktemp)"
+  json="$(kubectl get deploy -n "${NAMESPACE}" -o json 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    record "deployments available" FAIL "kubectl get deploy failed: $(cat "${err}")"
+    rm -f "${err}"; return 0
+  fi
+  # jq, not jsonpath: a Deployment with no availableReplicas field (none available) is lagging.
+  lagging="$(jq -r '.items[] | select((.status.availableReplicas // 0) < (.spec.replicas // 1)) | .metadata.name' \
+               <<<"${json}" 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    record "deployments available" FAIL "could not read the Deployments: $(cat "${err}")"
+    rm -f "${err}"; return 0
+  fi
+  rm -f "${err}"
   if [ -z "${lagging}" ]; then
     record "deployments available" PASS "all deployments have their replicas Available"
   else
@@ -315,18 +369,23 @@ check_http_contract() {
   # Reach the backend API through a throwaway port-forward (Ingress is disabled in
   # the local coexistence window). /health gates readiness; /items proves the
   # migration populated the schema — against an un-migrated DB the read path is 500.
-  lib_sep "verify: backend HTTP contract (port-forward :8000)"
+  local port="${VERIFY_PORT}"
+  if [ -z "${port}" ]; then
+    port="$(pick_free_port)" || true
+    [ -n "${port}" ] || die "could not pick a free local port; pass one with --port"
+  fi
+  lib_sep "verify: backend HTTP contract (port-forward :${port})"
   # Send the Service name as Host, as the frontend does in-cluster: the backend refuses a Host that
   # is not in the ALLOWED_HOSTS the chart renders (127.0.0.1 is not).
   local BACKEND_SERVICE="${DEPLOY_RELEASE}-backend"
-  kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" 8000:8000 >/dev/null 2>&1 &
+  kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" "${port}:http" >/dev/null 2>&1 &
   local pf=$! i up=0 health items
   for i in 1 2 3 4 5; do
-    if curl -s -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:8000/api/v1/health 2>/dev/null; then up=1; break; fi
+    if curl -s -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null; then up=1; break; fi
     sleep 1
   done
-  health="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:8000/api/v1/health 2>/dev/null || echo 000)"
-  items="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:8000/api/v1/items 2>/dev/null || echo 000)"
+  health="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null || echo 000)"
+  items="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/items 2>/dev/null || echo 000)"
   kill "${pf}" >/dev/null 2>&1 || true
   wait "${pf}" 2>/dev/null || true
   if [ "${up}" = "1" ] && [ "${health}" = "200" ]; then record "GET /health → 200" PASS "backend ready"
@@ -340,11 +399,11 @@ check_backend_engine() {
   local dburl
   # The backend image starts no shell: the settings (SECRETS_DIR files included) build the URL, so
   # read it through them with the image's own Python.
-  dburl="$(kubectl exec -n "${NAMESPACE}" deploy/your-service-name-backend -c backend \
+  dburl="$(kubectl exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
              -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true)"
   printf 'database URL=%s\n' "$(mask_conn "${dburl}")"
   local logs
-  logs="$(kubectl logs -n "${NAMESPACE}" deploy/your-service-name-backend --tail 60 2>&1 || true)"
+  logs="$(kubectl logs -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" --tail 60 2>&1 || true)"
   if [[ "${dburl}" == *"postgresql"* ]]; then
     if grep -qi "SQLiteImpl" <<<"${logs}"; then
       record "backend on Postgres" WARN "the database URL is postgresql but a SQLiteImpl fallback appeared in logs"
@@ -379,9 +438,9 @@ check_secrets_present() {
     log_step "app ns (${NAMESPACE})"
     kubectl get secret -n "${NAMESPACE}" 2>&1 || true
     local db_keys app_keys
-    db_keys="$(kubectl get secret -n "${DB_NAMESPACE}" your-service-name-db-credentials \
+    db_keys="$(kubectl get secret -n "${DB_NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
                  -o jsonpath='{.data}' 2>/dev/null || true)"
-    app_keys="$(kubectl get secret -n "${NAMESPACE}" your-service-name-secret \
+    app_keys="$(kubectl get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-secret" \
                    -o jsonpath='{.data}' 2>/dev/null || true)"
     if [ -n "${db_keys}" ] && [ "${db_keys}" != "{}" ]; then record "db-credentials present" PASS "keys loaded"
     else                                                    record "db-credentials present" FAIL "missing in ${DB_NAMESPACE}"; fi
@@ -395,7 +454,7 @@ check_secrets_present() {
     log_step "app ns (${NAMESPACE}) — db-credentials rendered here for the managed DB"
     kubectl get secret -n "${NAMESPACE}" 2>&1 || true
     local ext_keys
-    ext_keys="$(kubectl get secret -n "${NAMESPACE}" your-service-name-db-credentials \
+    ext_keys="$(kubectl get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
                   -o jsonpath='{.data}' 2>/dev/null || true)"
     if [ -n "${ext_keys}" ] && [ "${ext_keys}" != "{}" ]; then record "managed-db credentials present" PASS "host/port/username/database loaded"
     else                                                       record "managed-db credentials present" WARN "not rendered (supply via sealed-secrets / ESO / SOPS)"; fi
@@ -446,6 +505,12 @@ cmd_deploy() {
 }
 
 # ---- Dispatch ---------------------------------------------------------------
+# A busy explicit --port is refused before anything is applied, exit 2 (its format is checked at the flags).
+if [ -n "${VERIFY_PORT}" ] && [ "${ACTION}" != "render" ] && [ "${DRY_RUN}" != "true" ] && ! port_is_free "${VERIFY_PORT}"; then
+  log_err "port ${VERIFY_PORT} is busy on 127.0.0.1; pick another with --port, or leave --port out for a free one"
+  exit 2
+fi
+
 resolve_namespaces
 resolve_db_tier
 
