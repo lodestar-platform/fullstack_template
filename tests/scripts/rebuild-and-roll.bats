@@ -11,14 +11,14 @@ setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/rebuild-and-roll.sh"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   # docker and kubectl log their arguments, one per line, to $STUB_LOG.
-  #   docker build also logs the daemon it was given (DOCKER_HOST, else "host") to $STUB_LOG.daemon;
+  #   docker build also logs the daemon it was given (STUB_DAEMON, else "host") to $STUB_LOG.daemon;
   #   STUB_BUILD_FAIL makes it fail.
   #   kubectl config current-context prints STUB_CONTEXT (default minikube) and is not logged.
   #   kubectl get pod prints STUB_PODS (default pod-x; "name<TAB>deletionTimestamp" lines, printf %b), or
   #   fails with the text STUB_GET_POD_ERR; its arguments go to $STUB_LOG.getpod.
   #   kubectl exec fails silently with STUB_EXEC_FAIL, or with the text STUB_EXEC_ERR.
   #   kubectl rollout restart sends STUB_SIG to its parent, then lingers.
-  #   minikube docker-env prints "export DOCKER_HOST=fx-daemon", or fails with STUB_MINIKUBE_FAIL.
+  #   minikube docker-env prints "export STUB_DAEMON=fx-daemon", or fails with STUB_MINIKUBE_FAIL.
   for tool in docker kubectl; do
     cat > "$BATS_TEST_TMPDIR/bin/$tool" <<'STUB'
 #!/usr/bin/env bash
@@ -33,7 +33,7 @@ if [[ "$name $1 $2" == "kubectl get pod" ]]; then
   [[ -z "${STUB_GET_POD_ERR:-}" ]] || { echo "$STUB_GET_POD_ERR" >&2; exit 1; }
   printf '%b\n' "${STUB_PODS:-pod-x}"; exit 0
 fi
-[[ "$name $1" != "docker build" ]] || echo "${DOCKER_HOST:-host}" >> "$STUB_LOG.daemon"
+[[ "$name $1" != "docker build" ]] || echo "${STUB_DAEMON:-host}" >> "$STUB_LOG.daemon"
 [[ "$name $1" != "docker build" || -z "${STUB_BUILD_FAIL:-}" ]] || exit 1
 { echo "== $name"; printf '%s\n' "$@"; } >> "$STUB_LOG"
 if [[ "$name $1 $2" == "kubectl rollout restart" && -n "${STUB_SIG:-}" ]]; then kill -s "$STUB_SIG" "$PPID"; sleep 1; fi
@@ -45,7 +45,7 @@ STUB
 #!/usr/bin/env bash
 echo "minikube $*" >> "$STUB_LOG.minikube"
 [[ -z "${STUB_MINIKUBE_FAIL:-}" ]] || { echo "X minikube is not running (fx-reason)" >&2; exit 85; }
-echo "export DOCKER_HOST=fx-daemon"
+echo "export STUB_DAEMON=fx-daemon"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/minikube"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
