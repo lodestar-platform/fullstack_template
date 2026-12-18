@@ -12,6 +12,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 - [Docker Compose Issues](#docker-compose-issues)
 - [Database Issues](#database-issues)
 - [CI/CD Issues](#cicd-issues)
+- [Adoption (adopt.sh)](#adoption-adoptsh)
 - [Local security tools](#local-security-tools)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [General Tips](#general-tips)
@@ -32,6 +33,14 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 | Database not available | Check `DATABASE_URL` (or `DB_HOST`); SQLite fallback works without PostgreSQL |
 | Port already in use | Change `BACKEND_PORT` in `.env` |
 | Migration failure | Run `python -m your_service_name.backend.db.run_migrations` (or `alembic upgrade head`) manually |
+
+**Start-up errors from `infra/runtime/entrypoint.sh`**:
+
+| Message | Exit | Meaning |
+|---------|------|---------|
+| `Missing value for --mode` (or `--frontend-impl`) and the usage text | 2 | `--mode` (or `-m`) needs `backend`, `frontend` or `all`; `--frontend-impl` needs `react` |
+| `.env:<line>: invalid variable name` | 1 | The key on that line of `.env` is not a variable name (`[A-Za-z_][A-Za-z0-9_]*`). Fix the line; its text is never printed |
+| `Child process exited with code N` | N | A child failed; the others are stopped and the script exits with the first non-zero code. It exits 0 when every child exits 0 |
 
 **Debug**:
 ```bash
@@ -215,6 +224,22 @@ kubectl -n your-service-name-<env> get svc
 # Test the backend directly (its image has no curl: the stdlib probe of its HEALTHCHECK, which calls /healthz)
 kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_name.backend.healthcheck
 ```
+
+### `e2e.sh`: port is busy (exit 2)
+
+**Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
+
+**Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
+### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
+
+`scripts/port-forward.sh` (`make k8s-port-forward`, `make k8s-port-forward-all`) checks each tunnel and stops with exit 1, after stopping the tunnels it already started. The message names the service and the local port.
+
+| Message | Cause and fix |
+|---------|---------------|
+| `local port 127.0.0.1:<port> is already in use` | Another process listens there. Stop it, or pick another port: `--port <service>=<port>` |
+| `port-forward to 127.0.0.1:<port> failed: <kubectl's last line>` | `kubectl` exited. Read its own line: `not found` (wrong namespace or workload: check `--env` / `--namespace` and `scripts/services.yaml`), `no pods` / `not ready` (the pod is not running: `kubectl -n <ns> get pods`), `forbidden` (RBAC), `address already in use` (a port taken between the check and the start: rerun) |
+
+`--no-wait` skips these checks.
 
 ### Database Connection Issues
 
@@ -435,6 +460,7 @@ docker compose up -d
 | Namespace doesn't exist | An admin applies the bootstrap, never a hand-made namespace: `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl apply -f -` ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) |
 | Image not in registry | Ensure the `build` job of `reusable-build.yml` (in the `release.yml` run) succeeded |
 | Migration job fails | Check migration job logs |
+| `::error::helm history <release> ... failed (exit N)` | The revision lookup failed for a reason other than a missing release (cluster unreachable, access denied), so nothing was deployed. Read the stderr in the message, fix access (`deploy-ops` operation `check`), re-run the job |
 
 **Debug**:
 ```bash
@@ -448,6 +474,36 @@ kubectl --context=<context> get namespaces
 
 ---
 
+### Smoke Test Fails: `curl exit N`
+
+**Symptom**: the deploy's smoke test (`scripts/smoke-test.sh`, `make smoke-test`) fails a check with `curl exit N: <curl message>` instead of an HTTP status
+
+**Cause**: curl could not complete the request. The common exits: 7 (connection refused or unreachable: nothing listens, or the port-forward died), 6 (the host name does not resolve), 28 (timed out: the Pod is not ready, or raise `--timeout`), 35 or 60 (TLS handshake or certificate: a self-signed certificate needs `--insecure`).
+
+**Solution**: check the Pods are Ready, the port-forward or ingress host is up and `--base-url` is right; `--dry-run` prints the target.
+
+### Smoke Test Fails: `no usable id in the response`
+
+**Symptom**: `item create: no usable id in the response`, and the run exits 1
+
+**Cause**: the create call succeeded but its response has no `id` the script can use (a string or integer of letters, digits, `_` and `-`; the backend returns a UUID). The create response of the API changed, or a proxy rewrote the body. The item it created is left behind.
+
+**Solution**: read the response of `POST /items` by hand, fix the API or the proxy, and delete the stray `smoke-item`.
+
+---
+
+## Adoption (adopt.sh)
+
+### `adopt.sh` stops on a line of `adopt.conf`
+
+**Symptom**: `infra/adapt/adopt.sh` exits 1 with `ERROR: …/adopt.conf:4: not a KEY=value line`, `unknown key DOMIAN (known: SERVICE_NAME DOMAIN REGISTRY REPOSITORY CODEOWNER)`, or `DOMAIN: write the value as "text", 'text' or a bare word, without $, ` or \`.
+
+**Cause**: `adopt.sh` reads `adopt.conf` as data and never runs it. An older `adopt.sh` sourced it as shell, so a command, an `export`, or a `$VAR` or `$(…)` in a value ran or expanded. Now each of those stops the run at its line, before anything is written.
+
+**Solution**: keep only comments, blank lines and `KEY="value"` lines for the five keys, write each value out in full (`REGISTRY="ghcr.io/my-org/my-repo"`, not `"ghcr.io/${ORG}/my-repo"`), check the key's spelling, then run `infra/adapt/adopt.sh --dry-run` again. The format is in [Adaptation](./adaptation.md).
+
+---
+
 ## Local security tools
 
 ### `make security-tools` cannot write its install directory
@@ -457,6 +513,38 @@ kubectl --context=<context> get namespaces
 **Cause**: an older template installed into `/usr/local/bin`, or `TOOLS_DEST` points at a directory you cannot write to.
 
 **Solution**: `unset TOOLS_DEST` and run `make security-tools`, no sudo. It installs into the repo's `.tools/bin`. Copies an older run left in `/usr/local/bin` are harmless, because `.tools/bin` comes first on PATH; remove them only if you want them gone.
+
+### DAST refuses to run as root
+
+**Symptom**: `devsec.sh dast` or `infra/security/local/scan-dast.sh` stops with `refusing to run as root (set ALLOW_ROOT=1 to override).`
+
+**Cause**: the scan runs ZAP as the calling user, so a root caller would run ZAP as uid 0. The script refuses that unless you ask for it.
+
+**Solution**: run it as a normal user. Where root is intended (a throwaway container), set `ALLOW_ROOT=1`; ZAP then runs as `0:0`.
+
+### DAST: ZAP cannot write its report (permission denied)
+
+**Symptom**: `dast` ends with `ZAP baseline tool error (… report missing)`, and ZAP's output says `permission denied` on `/zap/wrk`, or `Unable to create home directory`.
+
+**Cause**: the report dir (`$SEC_OUTPUT_DIR/dast`) is mode 0750 and owned by you, and ZAP must run as a user that can write it. `scan-dast.sh` picks one from the daemon: your `uid:gid` on a rootful daemon (plus `--userns=host` with `userns-remap`), and `0:0` on rootless Docker or rootless Podman, where container root is you on the host. If the detection (`docker info --format`) fails, it falls back to `uid:gid`, which a rootless daemon cannot write.
+
+**Solution**: check `docker info --format '{{json .SecurityOptions}}'` (rootless Docker shows `name=rootless`) or `podman info --format '{{.Host.Security.Rootless}}'`, and that `SECURITY_DOCKER_BIN` points at the same daemon. A dir an older run left owned by another uid: remove `$SEC_OUTPUT_DIR/dast` and run again.
+
+### `make security-clean` exits 2: `pass --yes`
+
+**Symptom**: `clean: not a terminal and no confirmation; pass --yes to remove the paths above`, exit 2, nothing removed.
+
+**Cause**: `security-clean` deletes the scan output and asks first. With no terminal (CI, a script, a pipe) it cannot ask.
+
+**Solution**: run `make security-clean SEC_ARGS=--yes`, or `infra/security/local/devsec.sh clean --yes`.
+
+### `make security-clean` exits 2: outside the repo
+
+**Symptom**: `clean: refusing '<dir>' (resolves to '<path>', outside the repo); set DEVSEC_CLEAN_OUTSIDE=1 to allow it`, exit 2, nothing removed.
+
+**Cause**: `SEC_OUTPUT_DIR` points outside the repository (directly, through `..`, or through a symlink), and `clean` will not delete a directory it does not own.
+
+**Solution**: if the directory is the scan output you meant, run `DEVSEC_CLEAN_OUTSIDE=1 make security-clean SEC_ARGS=--yes`. Otherwise fix `SEC_OUTPUT_DIR`.
 
 ---
 

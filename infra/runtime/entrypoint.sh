@@ -35,9 +35,13 @@ export PATH="/home/appuser/.local/bin:${PATH}:/usr/local/sbin:/usr/local/bin:/us
 # shellcheck disable=SC1091
 if [[ -f ".env" && -z "${KUBERNETES_SERVICE_HOST:-}" ]]; then
   echo "[entrypoint] Loading .env file (existing env vars take precedence)." >&2
+  env_line=0
   while IFS='=' read -r key value; do
+    env_line=$((env_line + 1))
     [[ -z "$key" || "$key" =~ ^[[:space:]]*# ]] && continue
     key="${key%%[[:space:]]*}"
+    # Name the line, never its text: a .env line can hold a secret.
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "❌ .env:${env_line}: invalid variable name" >&2; exit 1; }
     [[ -z "${!key+x}" ]] && export "$key=$value"
   done < .env
 elif [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
@@ -70,19 +74,7 @@ FRONTEND_REACT_SERVER="${FRONTEND_REACT_SERVER:-/app/frontend/.next/standalone/s
 FRONTEND_ROOT="${FRONTEND_ROOT:-/app/frontend}"
 
 # ---- CLI -------------------------------------------------------------
-SHOW_HELP=false
-NO_WAIT=false
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -h|--help) SHOW_HELP=true; shift ;;
-    -m|--mode) SERVICE_MODE="$2"; shift 2 ;;
-    --no-wait) NO_WAIT=true; shift ;;
-    --frontend-impl) FRONTEND_IMPL="$2"; shift 2 ;;
-    *) echo "Unknown option: $1" >&2; exit 2 ;;
-  esac
-done
-
-if $SHOW_HELP; then
+usage() {
   cat <<'EOF'
 Usage: entrypoint.sh [--mode backend|frontend|all] [--frontend-impl react|streamlit] [--no-wait]
 
@@ -108,6 +100,26 @@ Environment (overridable via .env or -e):
 
   FRONTEND_ROOT        /app/frontend
 EOF
+}
+
+SHOW_HELP=false
+NO_WAIT=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help) SHOW_HELP=true; shift ;;
+    -m|--mode)
+      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; usage >&2; exit 2; }
+      SERVICE_MODE="$2"; shift 2 ;;
+    --no-wait) NO_WAIT=true; shift ;;
+    --frontend-impl)
+      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; usage >&2; exit 2; }
+      FRONTEND_IMPL="$2"; shift 2 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+if $SHOW_HELP; then
+  usage
   exit 0
 fi
 
@@ -423,9 +435,13 @@ esac
 
 # ---- Wait & propagate non-zero exits --------------------------------
 set +e
-while true; do
+# Reap exactly one `wait -n` per child: a child that exited earlier is still reported (bash keeps its status),
+# and a real exit 127 is told apart from "no children left" because the count, not the status, ends the loop.
+remaining=${#pids[@]}
+while (( remaining > 0 )); do
   wait -n
   code=$?
+  remaining=$((remaining - 1))
   if [[ $code -ne 0 ]]; then
     echo "❌ Child process exited with code $code" >&2
     exit $code

@@ -4,8 +4,7 @@
 # the exit and verdict paths of infra/security/scan-vulnerabilities.sh, the
 # blocking release gate (reusable-build.yml: the exit code IS the verdict).
 # A stub grype stands in for the scanner; yq and jq are the real readers. The
-# cases pin today's behaviour, including known bugs, tagged "# bug: fixed in T2x":
-# each T2 flip then shows as a red test to update, never as a silent change.
+# cases pin the behaviour of the exit and verdict paths, so a change shows as a red test.
 # No grype, no network, no real sleep.
 # -----------------------------------------------------------------------------
 
@@ -39,7 +38,7 @@ YAML
 case " $* " in
   *" --fail-on "*) exit "${GRYPE_FAIL_RC:-0}" ;;
   *" -o json "*) [[ "${GRYPE_JSON_RC:-0}" -eq 0 ]] || exit "$GRYPE_JSON_RC"; echo "{\"matches\":[{\"vulnerability\":{\"severity\":\"High\"}}]}" ;;
-  *" -o sarif "*) echo "{\"runs\":[]}" ;;
+  *" -o sarif "*) [[ "${GRYPE_SARIF_RC:-0}" -eq 0 ]] || exit "$GRYPE_SARIF_RC"; echo "{\"runs\":[]}" ;;
 esac'
   printf '{}\n' > "$SBOMS/demo.image.sbom.cdx.json"
 }
@@ -79,13 +78,29 @@ esac'
   [[ "$output" == *"Vulnerabilities detected >= high."* ]]
 }
 
-@test "a failed report write leaves an empty report and a clean summary" { # bug: fixed in T2c1
-  # the report run sits under an if, so errexit is off: the > redirect leaves an empty file, the output check passes
+@test "a failed JSON report write is a tool error naming grype and its exit code, and leaves no report" {
   GRYPE_JSON_RC=5 run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"No vulnerabilities found >= high."* ]]
-  [ -f "$OUT/grype/demo.image.vuln.grype.json" ]
-  [ ! -s "$OUT/grype/demo.image.vuln.grype.json" ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"grype failed (exit 5)"* ]]
+  [[ "$output" != *"No vulnerabilities found"* ]]
+  [ ! -e "$OUT/grype/demo.image.vuln.grype.json" ]
+}
+
+@test "a failed SARIF report write is a tool error naming grype and its exit code, and leaves no report" {
+  GRYPE_SARIF_RC=7 run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"grype failed (exit 7)"* ]]
+  [[ "$output" != *"No vulnerabilities found"* ]]
+  [ ! -e "$OUT/grype/demo.image.vuln.sarif.json" ]
+  [ ! -e "$OUT/grype/demo.image.vuln.grype.json" ]
+}
+
+@test "a failed report write in verbose (non-quiet) mode is a tool error too" {
+  GRYPE_JSON_RC=5 run bash "$SCRIPT" -s "$SBOMS" -O "$OUT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"grype failed (exit 5)"* ]]
+  [[ "$output" != *"No vulnerabilities found"* ]]
+  [ ! -e "$OUT/grype/demo.image.vuln.grype.json" ]
 }
 
 @test "an image SBOM is scanned strict; any other SBOM also gets --add-cpes-if-none" {
@@ -147,24 +162,27 @@ esac'
   [[ "$output" == *"missing required command(s):"*"grype"* ]]
 }
 
-# --- known bugs (infra B2): option errors do not stop the gate ---
+# --- option errors stop the gate (exit 2) ---
 
-@test "an unknown option is reported but the scan still runs and exits 0" { # bug: fixed in T2c1
+@test "an unknown option exits 2 and the scan does not run" {
   run bash "$SCRIPT" -q -x -s "$SBOMS" -O "$OUT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"Invalid option -x"* ]]
-  [[ "$output" == *"No vulnerabilities found >= high."* ]]
+  [[ "$output" != *"No vulnerabilities found"* ]]
+  run ! stub_called "demo.image.sbom.cdx.json"
 }
 
-@test "-l with no value is reported but the scan runs at the default level and exits 0" { # bug: fixed in T2c1
+@test "-l with no value exits 2 and the scan does not run" {
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT" -l
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"Invalid option -l"* ]]
-  stub_called "--fail-on high "
+  run ! stub_called "--fail-on"
 }
 
-@test "positional words are ignored and the scan runs" { # bug: fixed in T2c1
+@test "positional words exit 2 and the scan does not run" {
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT" stray words
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"No vulnerabilities found >= high."* ]]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unexpected argument: stray"* ]]
+  [[ "$output" != *"No vulnerabilities found"* ]]
+  run ! stub_called "--fail-on"
 }
