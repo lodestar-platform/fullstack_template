@@ -79,6 +79,7 @@ esac
 # The result is checked before it is written to the release branch: not empty, a line that is exactly the new
 # version's heading, a fresh [Unreleased] heading, and every old line still there, in order (blank lines and the new
 # heading aside).
+# shellcheck disable=SC2016 # an awk program, not a shell expression
 head_awk='$0 == p || index($0, p " ") == 1'
 sed '/^$/d' "$tmp/CHANGELOG.old" > "$tmp/old.lines"
 awk -v p="## [${version}]" "!(${head_awk})" "$tmp/CHANGELOG.md" | sed '/^$/d' > "$tmp/new.lines"
