@@ -17,7 +17,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_AFFINITY STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
+  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_FAIL_CODE STUB_AFFINITY STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
   export DEPLOY_RELEASE=demo
   # the script's own defaults, read from it so no name is spelled here
   CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "$SCRIPT")"
@@ -32,7 +32,7 @@ setup() {
   # unless STUB_NO_DUMP is set; "cp" writes it to the destination file (the last argument). Like the real kubectl, it
   # refuses a directory there. "wc -c" is the size read in the pod.
   stub kubectl '
-if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
+if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit "${STUB_FAIL_CODE:-1}"; fi
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
 # a signal (STUB_SIG_ON_DELETE=TERM or INT) to the script inside the clean-up delete of a finished run: the stub writes
 # $STUB_MARKER first, so the test knows the signal came while the clean-up was running
@@ -173,6 +173,16 @@ esac'
   run bash "$SCRIPT" -n fx-db --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" != *"failed"* && "$output" != *"kept for"* ]]
+}
+
+@test "a failed kubectl get cronjob (the affinity read) exits with kubectl's code in step 'fetch pod', keeps the Job and starts no fetch pod" {
+  STUB_FAIL_ON="get cronjob" STUB_FAIL_CODE=4 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"❌ db-backup failed during step 'fetch pod' (exit 4)"* ]]
+  [[ "$output" == *"⚠  kept for debugging: job/${CJ}-ondemand-"* ]]
+  [[ "$output" != *"pod/backup-fetch-"* ]]
+  run ! grep -q "^kubectl run" "$STUB_LOG"
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
 @test "a failing step exits with its code, and the EXIT trap names the step and the code" {
