@@ -173,3 +173,19 @@ esac'
   [ "$status" -eq 0 ]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
+
+# ---- T2j2: exit codes of delete and of signals ----------------------------------------------------
+# A kubectl that signals its parent (the script) and then lingers, so the script gets the signal while blocked in it.
+stub_kubectl_signals() {
+  stub kubectl 'case " $* " in *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
+}
+
+@test "PIN INT exits 130, TERM exits 130 and HUP is not handled, while the script is blocked in kubectl" {
+  stub_kubectl_signals
+  STUB_SIG=INT run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 130 ]
+  STUB_SIG=TERM run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 130 ]
+  STUB_SIG=HUP run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 129 ]
+}
