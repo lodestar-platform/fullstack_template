@@ -603,10 +603,10 @@ ENVF
   run "$SCRIPT" --repo o/r --vars-file "$VARS"
   [ "$status" -eq 0 ]
   for pair in GCP_PROJECT_ID=np-project GKE_CLUSTER=apps-dev GKE_LOCATION=europe-west1; do
-    [[ "$output" == *"DRY-RUN POST /repos/o/r/actions/variables"$'\n''{"name":"'"${pair%%=*}"'","value":"'"${pair#*=}"'"}'* ]]
+    [[ "$output" == *"DRY-RUN POST /repos/o/r/actions/variables"$'\n''{"name":"'"${pair%%=*}"'","value":"***"}'* ]]
   done
   for pair in GCP_PROJECT_ID=prod-project GKE_CLUSTER=apps-prod GKE_LOCATION=europe-west3 GCP_WIF_PROVIDER=prod-provider GCP_DEPLOYER_SA=prod-sa; do
-    [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"'"${pair%%=*}"'","value":"'"${pair#*=}"'"}'* ]]
+    [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"'"${pair%%=*}"'","value":"***"}'* ]]
   done
   # dev and qa get none of the production values, and qa gets no cluster variable at all
   [[ "$output" != *"environments/dev/variables"$'\n''{"name":"GKE_CLUSTER"'* ]]
@@ -614,22 +614,39 @@ ENVF
   [[ "$output" != *"prod-project"*"environments/dev/variables"* ]]
 }
 
+@test "a dry run prints the variable names and ***, never their values, on stdout, stderr or in the step summary (SENTINEL)" {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"
+  printf 'ENV_dev_GCP_WIF_PROVIDER=quartz-provider-value\nGKE_CLUSTER=zephyr-cluster-value\n' >> "$VARS"
+  echo '{"name":"SERVICE_NAME","value":"olden-previous-value"}' > "$STUB_DIR/_repos_o_r_actions_variables_SERVICE_NAME"
+  run --separate-stderr "$SCRIPT" --repo o/r --vars-file "$VARS" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"quartz-provider-value"* ]]
+  [[ "$output$stderr" != *"zephyr-cluster-value"* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/actions/variables"$'\n''{"name":"GKE_CLUSTER","value":"***"}'* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"GCP_WIF_PROVIDER","value":"***"}'* ]]
+  run --separate-stderr "$SCRIPT" --repo o/r --vars-file "$VARS" --dry-run --diff
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"quartz-provider-value"* ]]
+  [[ "$output$stderr" != *"zephyr-cluster-value"* && "$output$stderr" != *"olden-previous-value"* ]]
+  [[ "$output" == *"DRY-RUN PATCH /repos/o/r/actions/variables/SERVICE_NAME"$'\n''{"name":"SERVICE_NAME","value":"***"}'* ]]
+}
+
 @test "EDGE_API_HOST is set per environment from the vars-file" {
   printf 'ENV_production_EDGE_API_HOST=api\nENV_dev_EDGE_API_HOST=true\n' >> "$VARS"
   run "$SCRIPT" --repo o/r --vars-file "$VARS"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"EDGE_API_HOST","value":"api"}'* ]]
-  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_API_HOST","value":"true"}'* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"EDGE_API_HOST","value":"***"}'* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_API_HOST","value":"***"}'* ]]
 }
 
 @test "the four deploy settings are environment variables, set from the vars-file" {
   printf 'ENV_dev_EDGE_MODE=tunnel\nENV_dev_TRUSTED_PROXY_CIDRS=10.0.0.0/8\nENV_qa_TRUST_CF_CONNECTING_IP=false\nENV_production_SECRET_STORE_NAME=store-prod\n' >> "$VARS"
   run "$SCRIPT" --repo o/r --vars-file "$VARS"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_MODE","value":"tunnel"}'* ]]
-  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"TRUSTED_PROXY_CIDRS","value":"10.0.0.0/8"}'* ]]
-  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/qa/variables"$'\n''{"name":"TRUST_CF_CONNECTING_IP","value":"false"}'* ]]
-  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"SECRET_STORE_NAME","value":"store-prod"}'* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_MODE","value":"***"}'* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"TRUSTED_PROXY_CIDRS","value":"***"}'* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/qa/variables"$'\n''{"name":"TRUST_CF_CONNECTING_IP","value":"***"}'* ]]
+  [[ "$output" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"SECRET_STORE_NAME","value":"***"}'* ]]
 }
 
 @test "the printed secrets list names the identifying values that can be secrets instead" {

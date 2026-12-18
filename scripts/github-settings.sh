@@ -206,7 +206,8 @@ try() {
   LAST_ERR=""
   if [[ "$MODE" == dry ]]; then
     echo "DRY-RUN $method $path"
-    [[ -z "$body" ]] || jq -c . <<<"$body"
+    # A variable's value is not printed: the names, and *** for the value.
+    [[ -z "$body" ]] || jq -c 'if type == "object" and has("value") then .value = "***" else . end' <<<"$body"
     return 0
   fi
   echo "APPLY $method $path"
