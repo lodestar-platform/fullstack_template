@@ -11,7 +11,7 @@
 # The account forms: name@<project>.iam.gserviceaccount.com and <project>@appspot.gserviceaccount.com give the
 # project id (not when it equals GCP_PROJECT_ID, which is masked as a whole then);
 # <number>-compute@developer.gserviceaccount.com and <number>@cloudservices.gserviceaccount.com give the number.
-# An item that is not an IP network is skipped. Nothing shorter than 5 characters is masked, since a short mask
+# An item that is not an IP network is skipped; the account `service-<number>@<agent>.iam.gserviceaccount.com` gives the number. Nothing shorter than 5 characters is masked, since a short mask
 # would hide every occurrence of itself in the logs.
 #
 # A variable that is set but holds no part this script knows, and a TRUSTED_PROXY_CIDRS item that is not a
@@ -35,26 +35,29 @@ if (( $# > 0 )); then
   esac
 fi
 
-emit() { (( ${#1} < 5 )) || echo "::add-mask::$1"; }
+# Prints a mask; returns 1 (and prints nothing) for a value shorter than 5 characters.
+emit() { (( ${#1} >= 5 )) || return 1; echo "::add-mask::$1"; }
 unknown() { echo "::warning::mask-derived.sh: ${1} is set but holds no part this script can mask" >&2; }
 
 for v in GCP_WIF_PROVIDER DRIFT_WIF_PROVIDER; do
   [[ -n "${!v:-}" ]] || continue
   if [[ "${!v}" =~ projects/([0-9]+)/ ]]; then
-    emit "${BASH_REMATCH[1]}"
+    emit "${BASH_REMATCH[1]}" || unknown "$v"
   else
     unknown "$v"
   fi
 done
 for v in GCP_DEPLOYER_SA DRIFT_SA; do
   [[ -n "${!v:-}" ]] || continue
-  if [[ "${!v}" =~ @([a-z][-a-z0-9.:]*[a-z0-9])\.iam\.gserviceaccount\.com ]] \
+  if [[ "${!v}" =~ (^|[^0-9])service-([0-9]+)@[a-z][-a-z0-9.]*\.iam\.gserviceaccount\.com ]]; then
+    emit "${BASH_REMATCH[2]}" || unknown "$v"
+  elif [[ "${!v}" =~ @([a-z][-a-z0-9.:]*[a-z0-9])\.iam\.gserviceaccount\.com ]] \
     || [[ "${!v}" =~ (^|[^-a-z0-9.:])([a-z][-a-z0-9.:]*[a-z0-9])@appspot\.gserviceaccount\.com ]]; then
     project="${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}"
-    [[ "$project" == "${GCP_PROJECT_ID:-}" ]] || emit "$project"
+    [[ "$project" == "${GCP_PROJECT_ID:-}" ]] || emit "$project" || unknown "$v"
   elif [[ "${!v}" =~ ([0-9]+)-compute@developer\.gserviceaccount\.com ]] \
     || [[ "${!v}" =~ ([0-9]+)@cloudservices\.gserviceaccount\.com ]]; then
-    emit "${BASH_REMATCH[1]}"
+    emit "${BASH_REMATCH[1]}" || unknown "$v"
   else
     unknown "$v"
   fi
@@ -64,7 +67,7 @@ if [[ -n "${TRUSTED_PROXY_CIDRS:-}" ]]; then
     echo "::error::TRUSTED_PROXY_CIDRS cannot be masked: python3 is not installed here" >&2
     exit 127
   }
-  # One line per item: "+" and the item to mask, or "-" for an item that is not a network.
+  # One "=" per item, then "+" and the item to mask, or "-" for an item that gives no mask (no network, or too short).
   items="$(python3 -I -c '
 import ipaddress, os, re
 seen = set()
@@ -72,9 +75,13 @@ for raw in re.split(r"[,\r\n]+", os.environ["TRUSTED_PROXY_CIDRS"]):
     raw = raw.strip()
     if not raw:
         continue
+    print("=")
     try:
         net = ipaddress.ip_network(raw, strict=False)
     except ValueError:
+        print("-")
+        continue
+    if len(raw) < 5 and len(str(net)) < 5:
         print("-")
         continue
     for item in (raw, str(net)):
@@ -85,12 +92,17 @@ for raw in re.split(r"[,\r\n]+", os.environ["TRUSTED_PROXY_CIDRS"]):
     echo "::error::TRUSTED_PROXY_CIDRS cannot be masked: python3 failed" >&2
     exit 1
   }
-  skipped=0
+  skipped=0 count=0
   while IFS= read -r item; do
     case "$item" in
-      +*) emit "${item:1}" ;;
+      =) count=$((count + 1)) ;;
+      +*) emit "${item:1}" || true ;;
       -) skipped=$((skipped + 1)) ;;
     esac
   done <<< "$items"
-  (( skipped == 0 )) || echo "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS has ${skipped} item(s) that are not an IP network" >&2
+  if (( count == 0 )); then
+    unknown TRUSTED_PROXY_CIDRS
+  elif (( skipped > 0 )); then
+    echo "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS has ${skipped} item(s) that give no mask (not an IP network, or too short)" >&2
+  fi
 fi

@@ -67,7 +67,7 @@ setup() {
   TRUSTED_PROXY_CIDRS="abc,10.0.0.0/8,not a cidr" run --separate-stderr bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [ "$output" = "::add-mask::10.0.0.0/8" ]
-  [ "$stderr" = "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS has 2 item(s) that are not an IP network" ]
+  [ "$stderr" = "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS has 2 item(s) that give no mask (not an IP network, or too short)" ]
 }
 
 @test "no mask is shorter than 5 characters" {
@@ -143,7 +143,7 @@ setup() {
   for name in GCP_WIF_PROVIDER DRIFT_WIF_PROVIDER GCP_DEPLOYER_SA DRIFT_SA; do
     [[ "$stderr" == *"::warning::mask-derived.sh: ${name} is set but holds no part this script can mask"* ]]
   done
-  [[ "$stderr" == *"TRUSTED_PROXY_CIDRS has 2 item(s) that are not an IP network"* ]]
+  [[ "$stderr" == *"TRUSTED_PROXY_CIDRS has 2 item(s) that give no mask (not an IP network, or too short)"* ]]
   for part in SENTINEL qz7k example developer wif drift cidr; do
     [[ "$stderr" != *"$part"* && "$output" != *"$part"* ]]
   done
@@ -180,5 +180,25 @@ setup() {
     run --separate-stderr env PATH="$BATS_TEST_TMPDIR/onlybash" "$(command -v bash)" "$SCRIPT"
   [ "$status" -eq 0 ]
   [ "$output" = $'::add-mask::123456789012\n::add-mask::my-project-1' ]
+  [ -z "$stderr" ]
+}
+
+@test "a list with no item, a network with nothing to mask and a provider name with a too short number warn by name" {
+  TRUSTED_PROXY_CIDRS=" , " run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$stderr" = "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS is set but holds no part this script can mask" ]
+  TRUSTED_PROXY_CIDRS="::/0" run --separate-stderr bash "$SCRIPT"
+  [ -z "$output" ]
+  [ "$stderr" = "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS has 1 item(s) that give no mask (not an IP network, or too short)" ]
+  GCP_WIF_PROVIDER="projects/1234/locations/global/x" run --separate-stderr bash "$SCRIPT"
+  [ -z "$output" ]
+  [ "$stderr" = "::warning::mask-derived.sh: GCP_WIF_PROVIDER is set but holds no part this script can mask" ]
+}
+
+@test "a service agent account masks its number, not the agent's domain" {
+  GCP_DEPLOYER_SA="service-123456789012@gcp-sa-x.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "::add-mask::123456789012" ]
   [ -z "$stderr" ]
 }
