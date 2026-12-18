@@ -33,24 +33,45 @@ setup() {
 # sentinel NAME: the made-up value of a source.
 sentinel() { printf 'SENTINEL-%s-9c1e' "$1"; }
 
-# leaks VALUE...: print every place a value shows (stdout, stderr, a file under the sandbox, stdin of a stand-in);
-# status 1 when there is one. leaks_argv does the same for the arguments of every stand-in.
+# forms VALUE: the plain value and its base64 text (Kubernetes Secrets carry base64), one per line. The base64 text
+# is cut to the part that does not depend on what comes before or after the value: it is made at each of the three
+# alignments inside a base64 stream, without the first group when the value is shifted, and without the last group.
+forms() {
+  local v="$1" p pad
+  printf '%s\n' "$v"
+  for p in 0 1 2; do
+    pad="$(printf 'A%.0s' $(seq 1 "$p"))"
+    [[ "$p" -eq 0 ]] && pad=""
+    printf '%s' "$pad$v" | base64 -w0 | { if [[ "$p" -eq 0 ]]; then cat; else cut -c5-; fi; } | sed 's/.\{4\}$//'
+    echo
+  done
+}
+
+# leaks VALUE...: print every place a value shows, plain or as base64 (stdout, stderr, a file under the sandbox, stdin
+# of a stand-in); status 1 when there is one. leaks_argv does the same for the arguments of every stand-in.
+# The stdin of kubectl apply (secrets.sh) may legally hold base64: that stand-in keeps it in $EVID, which is not searched.
 leaks() {
-  local v hit=0
+  local v f hit=0
   [[ $# -gt 0 ]] || { echo "leaks: no value to search for" >&2; return 2; }
   for v in "$@"; do
-    if [[ "$output" == *"$v"* ]]; then echo "LEAK $v in stdout" >&2; hit=1; fi
-    if [[ "${stderr:-}" == *"$v"* ]]; then echo "LEAK $v in stderr" >&2; hit=1; fi
-    if grep -rlF -e "$v" "$SANDBOX" | grep -q .; then echo "LEAK $v in a file under the sandbox (log, work, GitHub files)" >&2; hit=1; fi
-    if grep -rlF -e "$v" "$STDIN_DIR" | grep -q .; then echo "LEAK $v on the stdin of a stand-in" >&2; hit=1; fi
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      if [[ "$output" == *"$f"* ]]; then echo "LEAK $v in stdout" >&2; hit=1; fi
+      if [[ "${stderr:-}" == *"$f"* ]]; then echo "LEAK $v in stderr" >&2; hit=1; fi
+      if grep -rlF -e "$f" "$SANDBOX" | grep -q .; then echo "LEAK $v in a file under the sandbox (log, work, GitHub files)" >&2; hit=1; fi
+      if grep -rlF -e "$f" "$STDIN_DIR" | grep -q .; then echo "LEAK $v on the stdin of a stand-in" >&2; hit=1; fi
+    done < <(forms "$v")
   done
   return "$hit"
 }
 leaks_argv() {
-  local v hit=0
+  local v f hit=0
   [[ $# -gt 0 ]] || { echo "leaks_argv: no value to search for" >&2; return 2; }
   for v in "$@"; do
-    if grep -qF -e "$v" "$STUB_LOG"; then echo "LEAK $v in the argv of a stand-in" >&2; hit=1; fi
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      if grep -qF -e "$f" "$STUB_LOG"; then echo "LEAK $v in the argv of a stand-in" >&2; hit=1; fi
+    done < <(forms "$v")
   done
   return "$hit"
 }
@@ -75,9 +96,25 @@ saw() { grep -qF -e "$2" "$EVID/$1"; }
   run ! leaks_argv "$v"
 }
 
+@test "the search finds the base64 form of a value, at any alignment, in stdout, a file and an argv log" {
+  v="$(sentinel X)"
+  for p in "" "a" "ab"; do
+    b="$(printf '%s' "$p$v tail" | base64 -w0)"
+    output="x $b" stderr="" run ! leaks "$v"
+    output="" stderr=""
+    echo "$b" > "$SANDBOX/work/f.log"
+    run ! leaks "$v"
+    rm "$SANDBOX/work/f.log"
+    : > "$STUB_LOG"; echo "kubectl --x=$b" >> "$STUB_LOG"
+    run ! leaks_argv "$v"
+  done
+}
+
 # ---------------------------------------------------------------------------------------------------------------
 # scripts/secrets.sh: the .env file (-f, or .env in the repository root) and --key pairs
-# Not tested here: the argument lists of a real update. secrets.sh hands every value to kubectl as --from-literal=KEY=VALUE.
+# Two findings stay out of these tests; their tests come with the fix of the script (no skip here):
+#   scripts/secrets.sh:190 and :205: every value is on the command line of kubectl (--from-literal=KEY=VALUE);
+#   scripts/secrets.sh:135: `--key VALUE` without `=` prints the value in its error ("--key expects KEY=VALUE, got: ...").
 # ---------------------------------------------------------------------------------------------------------------
 
 secrets_init() {
@@ -285,15 +322,16 @@ STUB
   export CHART_DIR=charts/x DEPLOY_TIMEOUT=5m IMAGE_TAG=t1 DEPLOY_IMAGES=backend,frontend BACKEND_PORT=8000 API_VERSION=v1
   export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\"}"
   export STUB_HISTORY='[{"revision":2,"status":"deployed"}]'
-  CF_ACCESS_CLIENT_ID="$(sentinel CF_ACCESS_CLIENT_ID)"
+  CF_ID="$(sentinel CF_ACCESS_CLIENT_ID)"
+  CF_ACCESS_CLIENT_ID="$CF_ID"
   export CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET="$CF_SECRET"
 }
 
 deploy_proof() { # the header file reached curl and the smoke test, mode 600, and is gone
   saw curl.hdr "$CF_SECRET"
   saw smoke.hdr "$CF_SECRET"
-  grep -qx 'mode 600' "$EVID/curl.hdr"
-  grep -qx 'mode 600' "$EVID/smoke.hdr"
+  [ "$(grep -o '^mode [0-9]*' "$EVID/curl.hdr" | sort -u)" = "mode 600" ]
+  [ "$(grep -o '^mode [0-9]*' "$EVID/smoke.hdr" | sort -u)" = "mode 600" ]
   [ -z "$(find "$WORK_DIR" -name 'access-headers.*')" ]
 }
 
@@ -303,17 +341,21 @@ deploy_proof() { # the header file reached curl and the smoke test, mode 600, an
   [ "$status" -eq 0 ]
   grep -q "^url=https://svc-pr-7.preview.example.org" "$GITHUB_OUTPUT"
   deploy_proof
-  leaks "$CF_SECRET"
-  leaks_argv "$CF_SECRET"
+  leaks "$CF_SECRET" "$CF_ID"
+  leaks_argv "$CF_SECRET" "$CF_ID"
 }
 
-@test "deploy-env.sh DEPLOY_RENDER_ONLY: no secret anywhere" {
+@test "deploy-env.sh DEPLOY_RENDER_ONLY stops before any call: no header file is made, no stand-in sees the secret" {
   deploy_init
   DEPLOY_RENDER_ONLY="$SANDBOX/work/render.yaml" run --separate-stderr bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == "Rendered svc-pr-7 for preview"* ]]
-  leaks "$CF_SECRET"
-  leaks_argv "$CF_SECRET"
+  [ ! -e "$EVID/curl.hdr" ]
+  [ ! -e "$EVID/smoke.hdr" ]
+  [ -z "$(find "$WORK_DIR" -name 'access-headers.*')" ]
+  ! grep -qF -e "$CF_SECRET" "$STUB_LOG" "$EVID"/* 2>/dev/null || false
+  leaks "$CF_SECRET" "$CF_ID"
+  leaks_argv "$CF_SECRET" "$CF_ID"
 }
 
 @test "deploy-env.sh when the public smoke fails and rolls back: no secret anywhere, the header file is gone" {
@@ -322,8 +364,8 @@ deploy_proof() { # the header file reached curl and the smoke test, mode 600, an
   [ "$status" -eq 1 ]
   grep -q "^helm rollback svc-pr-7 2 " "$STUB_LOG"
   deploy_proof
-  leaks "$CF_SECRET"
-  leaks_argv "$CF_SECRET"
+  leaks "$CF_SECRET" "$CF_ID"
+  leaks_argv "$CF_SECRET" "$CF_ID"
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -366,7 +408,7 @@ STUB
   [ "$status" -eq 0 ]
   [[ "$output" == *"all 1 pinned actions"* ]]
   saw curl.hdr "$GH_SECRET"
-  grep -qx 'mode 600' "$EVID/curl.hdr"
+  [ "$(grep -o '^mode [0-9]*' "$EVID/curl.hdr" | sort -u)" = "mode 600" ]
   [ -z "$(find "$SANDBOX/tmp" -mindepth 1)" ]
   leaks "$GH_SECRET"
   leaks_argv "$GH_SECRET"
@@ -377,7 +419,7 @@ STUB
   STUB_CURL_FAILS=1 run --separate-stderr bash "$SCRIPT"
   [ "$status" -eq 1 ]
   saw curl.hdr "$GH_SECRET"
-  grep -qx 'mode 600' "$EVID/curl.hdr"
+  [ "$(grep -o '^mode [0-9]*' "$EVID/curl.hdr" | sort -u)" = "mode 600" ]
   [ -z "$(find "$SANDBOX/tmp" -mindepth 1)" ]
   leaks "$GH_SECRET"
   leaks_argv "$GH_SECRET"
@@ -387,6 +429,8 @@ STUB
 # scripts/github-settings.sh: RELEASE_APP_PRIVATE_KEY, CLOUDFLARE_API_TOKEN, ANTHROPIC_KEY (and GITHUB_TOKEN for gh)
 # The script never reads the first three: it only prints their names, as a list of secrets to set by hand. The tests
 # show the names are printed, the values are not, and that gh gets only GITHUB_TOKEN from the environment.
+# What they cannot prove: github-settings.sh never reads those three values (it names them only), so these tests show
+# only that nothing prints them, not that the script would hide a value it read.
 # ---------------------------------------------------------------------------------------------------------------
 
 settings_init() {

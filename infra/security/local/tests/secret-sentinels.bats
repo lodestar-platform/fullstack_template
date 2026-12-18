@@ -6,6 +6,8 @@
 # Every credential-like key of .env.local holds a SENTINEL-<KEY>-... value, so a failure names the key. The
 # registry and the repository slug are build coordinates that bootstrap prints on purpose; they hold plain
 # values here. devsec.sh runs from a copy of its tree (it reads .env.local beside itself), with a stub git.
+# What the tests cannot prove: devsec.sh loads the whole file but uses only REGISTRY and GITHUB_REPOSITORY, so they
+# show only that nothing prints the other values, not that the script would hide a value it used.
 # -----------------------------------------------------------------------------
 
 bats_require_minimum_version 1.5.0
@@ -53,17 +55,34 @@ STUB
 # sentinel KEY: the made-up value of one key.
 sentinel() { case "$1" in QUOTED_TOKEN) echo "SENTINEL-QUOTED_TOKEN-4f2a" ;; *) echo "SENTINEL-$1-4f2a" ;; esac; }
 
-# leaks KEY...: print every place where the value of a key shows (stdout, stderr, a file under the sandbox or the
-# copied tree, the GitHub files, the argv log of the stub git); status 1 when there is one.
+# forms VALUE: the plain value and its base64 text, one per line (the part that does not depend on what comes before
+# or after the value: three alignments in a base64 stream, without the first group when shifted, without the last).
+forms() {
+  local v="$1" p pad
+  printf '%s\n' "$v"
+  for p in 0 1 2; do
+    pad="$(printf 'A%.0s' $(seq 1 "$p"))"
+    [[ "$p" -eq 0 ]] && pad=""
+    printf '%s' "$pad$v" | base64 -w0 | { if [[ "$p" -eq 0 ]]; then cat; else cut -c5-; fi; } | sed 's/.\{4\}$//'
+    echo
+  done
+}
+
+# leaks KEY...: print every place where the value of a key shows, plain or as base64 (stdout, stderr, a file under the
+# sandbox or the copied tree, the GitHub files, the argv log of the stub git); status 1 when there is one.
 leaks() {
-  local k v hit=0
+  local k v f hit=0
+  [[ $# -gt 0 ]] || { echo "leaks: no key" >&2; return 2; }
   for k in "$@"; do
     v="$(sentinel "$k")"
-    if [[ "$output" == *"$v"* ]]; then echo "LEAK $k in stdout" >&2; hit=1; fi
-    if [[ "${stderr:-}" == *"$v"* ]]; then echo "LEAK $k in stderr" >&2; hit=1; fi
-    if grep -rlF -e "$v" "$SANDBOX" | grep -q .; then echo "LEAK $k in a file under the sandbox" >&2; hit=1; fi
-    if grep -rlF --exclude=.env.local -e "$v" "$TREE" | grep -q .; then echo "LEAK $k in a file under the copied tree" >&2; hit=1; fi
-    if grep -qF -- "$v" "$STUB_LOG"; then echo "LEAK $k in the argv of a stand-in" >&2; hit=1; fi
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      if [[ "$output" == *"$f"* ]]; then echo "LEAK $k in stdout" >&2; hit=1; fi
+      if [[ "${stderr:-}" == *"$f"* ]]; then echo "LEAK $k in stderr" >&2; hit=1; fi
+      if grep -rlF -e "$f" "$SANDBOX" | grep -q .; then echo "LEAK $k in a file under the sandbox" >&2; hit=1; fi
+      if grep -rlF --exclude=.env.local -e "$f" "$TREE" | grep -q .; then echo "LEAK $k in a file under the copied tree" >&2; hit=1; fi
+      if grep -qF -e "$f" "$STUB_LOG"; then echo "LEAK $k in the argv of a stand-in" >&2; hit=1; fi
+    done < <(forms "$v")
   done
   return "$hit"
 }
@@ -89,6 +108,21 @@ loaded() {
   rm "$TREE/a.log"
   echo "git $(sentinel GITHUB_TOKEN)" >> "$STUB_LOG"
   run ! leaks GITHUB_TOKEN
+}
+
+@test "the search finds the base64 form of a value at any alignment" {
+  local p b
+  for p in "" "a" "ab"; do
+    b="$(printf '%s' "$p$(sentinel GITHUB_TOKEN) tail" | base64 -w0)"
+    output="x $b" stderr="" run ! leaks GITHUB_TOKEN
+    output="" stderr=""
+    echo "$b" > "$TREE/b.log"
+    run ! leaks GITHUB_TOKEN
+    rm "$TREE/b.log"
+    : > "$STUB_LOG"; echo "git $b" >> "$STUB_LOG"
+    run ! leaks GITHUB_TOKEN
+    : > "$STUB_LOG"
+  done
 }
 
 @test "safe_load_env reads every key of .env.local" {
