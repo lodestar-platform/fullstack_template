@@ -677,14 +677,14 @@ printf "abcdefg and abcde abcde" | redact_stream'
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  chmod 775 "$d"
+  chmod 775 "$d"; m="$(stat -c %a "$d")"   # 2775 where the temp directory is setgid
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
-  [ "$output" = "⚠ directory of the secret file is group-writable (mode 775): $d; run chmod g-w $d" ]
-  chmod 777 "$d"
+  [ "$output" = "⚠ directory of the secret file is group-writable (mode $m): $d; run chmod g-w $d" ]
+  chmod 777 "$d"; m="$(stat -c %a "$d")"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 2 ]
-  [ "$output" = "✗ directory of the secret file is writable by everyone (mode 777): $d; run chmod o-w $d" ]
+  [ "$output" = "✗ directory of the secret file is writable by everyone (mode $m): $d; run chmod o-w $d" ]
   chmod 1777 "$d"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
@@ -1255,7 +1255,7 @@ stat_foreign() {
 }
 
 @test "run_lock: without XDG_RUNTIME_DIR it uses TMPDIR, else HOME/.cache; a loose directory mode is refused; missing flock says util-linux" {
-  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"
+  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"; chmod 755 "$TMPDIR"   # a 775 parent (umask 002) is skipped
   run env -u XDG_RUNTIME_DIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
   [ -f "$TMPDIR/your-service-name-locks/t7.lock" ]
@@ -1272,12 +1272,24 @@ stat_foreign() {
 
 @test "run_lock asks the shell who runs it, not id: it works when id reports another user" {
   # setup stubs id as user 1000; on GitHub's runners the real user is 1001, and every lock directory was refused
-  export STUB_UID=4711
-  [ "$(id -u)" = 4711 ]
+  export STUB_UID=$((EUID + 1))
+  [ "$(id -u)" = "$STUB_UID" ]
   run --separate-stderr locked 'run_lock t13; echo got'
   [ "$status" -eq 0 ]
   [ "$output" = got ]
   [ -z "$stderr" ]
+}
+
+@test "run_lock: a parent that group or others can write is skipped unless sticky; 755 and 1777 work" {
+  local mode
+  for mode in 755 1777 775 777 2770; do
+    rm -rf "$BATS_TEST_TMPDIR/p"; mkdir "$BATS_TEST_TMPDIR/p"; chmod "$mode" "$BATS_TEST_TMPDIR/p"
+    run --separate-stderr env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/p" bash -c 'source "$LIB"; run_lock t14; echo got'
+    case "$mode" in
+      755|1777) [ "$status" -eq 0 ]; [ "$output" = got ] ;;
+      *) [ "$status" -eq 2 ]; [[ "$stderr" == *"can be written by group or others"* ]] ;;
+    esac
+  done
 }
 
 @test "run_lock: a lock directory with the setgid bit works (2700); group rights with that bit are still refused" {

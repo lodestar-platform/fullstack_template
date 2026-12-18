@@ -506,6 +506,9 @@ _lib_stat_om() {
 # shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
 # in the mode bits, so a file can pass and still be shared. Only the immediate parent is
 # checked: an ancestor that others can write (no sticky bit) still allows a later swap.
+# Ownership is read from ${EUID}, not `id -u`. An exported EUID survives `sudo -E` in bash
+# (the variable is read-only only when the shell sets it), so the check then compares with the
+# exported value; this is recorded here, with no change of behaviour.
 need_secret_file() {
   local f q dir bad=0 uid mode
   [[ $# -gt 0 ]] || { fail "need_secret_file: a path is required"; exit 2; }
@@ -1021,7 +1024,8 @@ confirm_break_glass() {
 
 # _lib_lock_dir DIR — creates DIR (umask 077) and, if safe, sets REPLY to its physical path (0);
 # else REPLY is the reason (1). Safe: resolved with cd -P, owned by you, mode 700, and its real
-# parent owned by you, or by root with the sticky bit (so no one else can swap it).
+# parent owned by you, or by root with the sticky bit (so no one else can swap it), and not writable by group
+# or others unless it has the sticky bit.
 _lib_lock_dir() {
   local d="$1" rd par u m
   ( umask 077; mkdir -p -- "${d}" ) 2>/dev/null || true
@@ -1038,6 +1042,12 @@ _lib_lock_dir() {
   u="${REPLY% *}"; m="${REPLY#* }"
   if [[ "${u}" != "${EUID}" ]] && ! { [[ "${u}" == "0" ]] && (( 8#${m} & 8#1000 )); }; then
     REPLY="its parent is not yours (or root's with the sticky bit)"; return 1
+  fi
+  # Others who can write the parent can swap the directory, and a second run would then lock a file of its own.
+  # need_secret_file only warns on a group-writable parent, because a refusal there breaks ordinary runs on
+  # umask 002 machines. Here a refusal costs nothing: the next candidate directory is tried.
+  if (( 8#${m} & 8#022 )) && (( (8#${m} & 8#1000) == 0 )); then
+    REPLY="its parent (mode ${m}) can be written by group or others; run chmod go-w on it"; return 1
   fi
   REPLY="${rd}"
 }

@@ -72,7 +72,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
   `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`
   unattended; `--yes` never answers it (2 with no terminal). `run_lock NAME` takes a non-blocking `flock` and, when
-  held, names the holder's pid and command (exit 2). `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
+  held, names the holder's pid and command (exit 2); it skips a lock directory whose parent group or others can write (unless it has the sticky bit), and tries the next one. `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
   with doubling delay; it does not retry exit 2 or a signal.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
