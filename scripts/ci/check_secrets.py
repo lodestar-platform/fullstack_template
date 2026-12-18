@@ -405,7 +405,7 @@ class Ctx:
     secret: bool
     dsn: bool
     assigns: Assigns = field(default_factory=dict)
-    seen: set[tuple[str, bool, bool, bool]] = field(default_factory=set)
+    seen: set[tuple[str, bool, bool, bool, bool]] = field(default_factory=set)
     relaxed: bool = False
     names: bool = False
     part: bool = False
@@ -513,7 +513,7 @@ def _var_hit(word: str, ctx: Ctx) -> bool:
     For a field, a literal in a dict counts only under a password-like key or that field.
     A variable that is filled by its own printf ($u = printf $u …) holds a format."""
     name, *path = word.split(".")
-    key = (name, ctx.verbs is None, ctx.strict, ctx.web)
+    key = (name, ctx.verbs is None, ctx.strict, ctx.part, ctx.web)
     if key in ctx.seen or name not in ctx.assigns:
         return False
     if ctx.verbs is None and not ctx.strict and any(_fills(p, name) for p in ctx.assigns[name]):

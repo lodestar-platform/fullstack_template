@@ -46,7 +46,8 @@
 # under a key that names no secret, or beside an expression in a URL (or a printf format) written in
 # place under a URL or DSN key that does (`SLACK_TOKEN_URL: https://hooks.example/VALUE/{{ .Values.x }}`), `set $conf.auth "password" "VALUE"`,
 # `default "user:VALUE"` in front of the @ of another URL under a key that names no secret, a web
-# URL password that is an expression which is always empty (`%s` filled with ""),
+# URL password that is an expression which is always empty (`%s` filled with ""), a token as the user name
+# when one branch of the scheme is fixed and no web scheme (`{{ if .Values.ssh }}ssh{{ else }}{{ .Values.scheme }}{{ end }}://VALUE@host`),
 # `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
 # followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
 # nested over 64 levels, a NUL byte) fails the check with its file name; the other files are still read.

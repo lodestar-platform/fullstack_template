@@ -1878,6 +1878,11 @@ user_token_refused() { # KEY, PRE (a variable line or empty), VALUE: refused, on
   {{- \$a = printf \"https://%sgit.example/repo\" \$a }}" '{{ $a }}'
 }
 
+@test "a variable that is wrapped from itself with another URL keeps its password refused" {
+  user_token_refused REDIS_URL "{{- \$a := \"default:SENTINEL-made-up-pass@\" }}
+  {{- \$a = printf \"redis://%sredis:6379\" \$a }}" '{{ $a }}'
+}
+
 @test "an @ from an expression in another scheme, a path or a query, and a scheme with an expression, pass" {
   local -a lines=(
     'REDIS_URL: redis{{ if .Values.tls }}s{{ end }}://default@{{ .Values.host }}:6379'
