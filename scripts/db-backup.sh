@@ -31,6 +31,22 @@
 #       --timeout SECS      wait timeout (default: 300)
 #       --dry-run          print each command, execute nothing
 #   -h, --help
+#
+# Writes (a real run)
+#   a one-shot Job and a fetch pod in the DB namespace (both deleted at the end unless
+#   --no-cleanup), and the dump file under --dest (the directory is created). The banner
+#   and the step table go to stderr; the banner names the namespace, context and output
+#   directory, never a connection string.
+#
+# Environment
+#   DEPLOY_RELEASE                   release name, for the default namespace
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the kubectl calls that create or delete the Job and the pod
+#                                    (default: 30); a positive whole number of seconds, no leading zero,
+#                                    else exit 2. The waits have --timeout; the kubectl exec calls and the
+#                                    copy of the dump have no limit (a large database may take hours).
+#
+# Exit codes: 0 ok; 1 failure (a Job that does not complete, no dump, a failed copy);
+# 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl missing; 130 on INT; 143 on TERM.
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -39,6 +55,16 @@ set -o errtrace
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+# The step table (step_begin) registers `summary` with the library's cleanup registry, and that registry
+# refuses to start when EXIT, INT or TERM already hold a trap. So register it now, before the traps
+# below, which then replace the library's. on_exit calls `summary` itself.
+exit_hook_add summary
+trap - HUP   # the library's HUP trap would skip the clean-up below; HUP keeps its default, as before
+# standard S51: INT, TERM and EXIT keep their own traps instead of exit_hook_add's. The library runs a hook
+# in a subshell after the fact, which cannot (1) name the failing STEP and print the `kubectl delete` that
+# removes the kept objects, (2) remove the half-copied dump before the clean-up, (3) keep the "interrupted"
+# line and the INT 130 / TERM 143 codes together with a second signal ignored for the whole clean-up.
+# Each of those is pinned by a test; the step table is the only library part used.
 # A signal exits 128+N (INT 130, TERM 143) after the normal clean-up and removing a dump this run was copying.
 on_signal() {
   trap '' INT TERM   # a second signal must not cut the clean-up short
@@ -62,6 +88,9 @@ FETCH_IMAGE="busybox:1.36"
 CLEANUP="true"
 TIMEOUT_SECONDS="300"
 DRY_RUN="${DRY_RUN:-false}"
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
+KC_LIMIT=""
+STEP_OPEN="false"
 JOB_NAME=""
 FETCH_POD=""
 DEST_FILE=""
@@ -93,6 +122,7 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
+ORIG_ARGS=("$@")   # the run banner shows the command as typed
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
@@ -109,6 +139,20 @@ while [[ $# -gt 0 ]]; do
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
+
+# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
+if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  exit 2
+fi
+
+# next_step NAME — name the step for the failure message (STEP) and, on a real run, in the step table.
+next_step() {
+  STEP="$1"
+  [ "${DRY_RUN}" != "true" ] || return 0
+  if [ "${STEP_OPEN}" = "true" ]; then step_end; fi
+  step_begin "$1"; STEP_OPEN="true"
+}
 
 # ---- Resolve namespace (override > chart convention > services.yaml) ---------
 # The pg-backup CronJob lives in the DB namespace (chart.dbNamespace =
@@ -137,10 +181,10 @@ PY
 cleanup_backup() {
   [ "${CLEANUP}" = "true" ] || return 0
   if [ "${POD_MADE}" = "true" ]; then
-    run kubectl delete pod -n "${NAMESPACE}" "${FETCH_POD}" >/dev/null 2>&1 || true
+    run kubectl delete pod -n "${NAMESPACE}" "${FETCH_POD}" ${KC_LIMIT:+"${KC_LIMIT}"} >/dev/null 2>&1 || true
   fi
   if [ "${JOB_MADE}" = "true" ]; then
-    run kubectl delete job -n "${NAMESPACE}" "${JOB_NAME}" >/dev/null 2>&1 || true
+    run kubectl delete job -n "${NAMESPACE}" "${JOB_NAME}" ${KC_LIMIT:+"${KC_LIMIT}"} >/dev/null 2>&1 || true
   fi
 }
 # Only auto-cleanup on success; on error we keep things for debugging unless the
@@ -164,6 +208,9 @@ on_exit() {
       log_meta "  remove with: kubectl -n $(printf '%q' "${NAMESPACE}") delete ${objs} --ignore-not-found"
     fi
   fi
+  # The step table: a step still open counts as failed; a non-zero exit fails the table.
+  _LIB_EXIT_RC="${rc}"
+  summary || true
   exit "${rc}"
 }
 trap on_exit EXIT
@@ -171,21 +218,27 @@ trap on_exit EXIT
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl
 resolve_namespace
+# A short kubectl call gets a limit; a wait never does (it has --timeout), nor do the exec calls and the copy
+# of the dump (they touch the volume). A dry run prints the commands without it, as it always did.
+if [ "${DRY_RUN}" != "true" ]; then KC_LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"; fi
 # A unique, timestamped name for the one-shot Job + fetch pod.
 STAMP="$(date +%Y%m%d-%H%M%S)"
 JOB_NAME="${CRONJOB}-ondemand-${STAMP}"
 FETCH_POD="backup-fetch-${STAMP}"
 
-STEP="trigger"
 # ---- 1. trigger -------------------------------------------------------------
-lib_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}"
+# The context is read on a live run only (a dry run calls no kubectl). Never a user or a connection string.
+CONTEXT="(dry run)"
+if [ "${DRY_RUN}" != "true" ]; then CONTEXT="$(kubectl config current-context 2>/dev/null || true)"; CONTEXT="${CONTEXT:-unknown}"; fi
+run_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}  context=${CONTEXT}  out=${DEST}" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+next_step "trigger"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
 JOB_MADE="true"
-run kubectl create job -n "${NAMESPACE}" "${JOB_NAME}" --from="cronjob/${CRONJOB}"
+run kubectl create job -n "${NAMESPACE}" "${JOB_NAME}" --from="cronjob/${CRONJOB}" ${KC_LIMIT:+"${KC_LIMIT}"}
 JOB_EXISTS="true"
 
 # ---- 2. wait for completion -------------------------------------------------
-STEP="wait for the Job"
+next_step "wait for the Job"
 log_step "waiting up to ${TIMEOUT_SECONDS}s for ${JOB_NAME} to complete"
 if ! run kubectl wait -n "${NAMESPACE}" --for=condition=complete \
         "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
@@ -203,13 +256,13 @@ if [ "${DRY_RUN}" = "true" ]; then
 fi
 
 # ---- 3. fetch the dump off the PVC via a short-lived pod ----------------------
-STEP="fetch pod"
+next_step "fetch pod"
 mkdir -p "${DEST}"
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
 POD_MADE="true"
 log_step "starting fetch pod ${FETCH_POD} (image ${FETCH_IMAGE})"
 run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
-    --restart=Never --overrides="{
+    --restart=Never ${KC_LIMIT:+"${KC_LIMIT}"} --overrides="{
       \"spec\":{
         \"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":10001,\"runAsGroup\":999,\"fsGroup\":999},
         \"containers\":[{\"name\":\"fetch\",\"image\":\"${FETCH_IMAGE}\",
@@ -230,7 +283,7 @@ dump="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- \
           sh -c 'ls -1t '"${MOUNT}"'/*.sql.gz '"${MOUNT}"'/*.dump 2>/dev/null | head -n1' || true)"
 [ -n "${dump}" ] || die "no backup file found in ${MOUNT} (check the job ran)"
 log_info "fetching ${dump}"
-STEP="copy the dump"
+next_step "copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
 COPY_STARTED="true"
 run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
@@ -241,6 +294,7 @@ else
 fi
 
 # ---- 4. done ---------------------------------------------------------------
+if [ "${STEP_OPEN}" = "true" ]; then step_end; STEP_OPEN="false"; fi
 BACKUP_OK="true"   # arms the EXIT trap to clean up the Job + fetch pod
 log_ok "db-backup complete → ${DEST_FILE}"
 if [ "${CLEANUP}" = "true" ]; then log_meta "Job + fetch pod removed (--no-cleanup to keep them)"; fi
