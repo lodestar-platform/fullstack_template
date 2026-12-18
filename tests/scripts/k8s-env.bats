@@ -360,9 +360,15 @@ STUB
 }
 
 @test "--only with an empty name exits 2 with its own message" {
-  for v in "," "a,,b" ",backend" "backend,"; do
+  for v in "," "backend,,frontend" ",backend" " "; do
     run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only "$v"
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"empty step name in --only; valid: "* ]]
   done
+}
+
+@test "--only backend, (one trailing comma) still works and runs only backend" {
+  run bash "$SCRIPT" status --env qa --release svc --only backend,
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "rollout status" "$LOG")" -eq 1 ]
 }

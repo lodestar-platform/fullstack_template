@@ -196,9 +196,9 @@ PY
 if [ -n "${ONLY}" ]; then
   _valid=""
   for rec in "${SERVICE_RECORDS[@]}"; do _valid+="${_valid:+,}${rec%%$'\t'*}"; done
-  case ",${ONLY// /}," in *,,*) log_err "empty step name in --only; valid: ${_valid}"; exit 2 ;; esac
   for s in "${_only_arr[@]}"; do
     s="${s// /}"
+    [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
     case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
   done
 fi

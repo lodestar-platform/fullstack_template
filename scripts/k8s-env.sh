@@ -173,9 +173,9 @@ load_services
 # --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
 if [ -n "${ONLY}" ]; then
   _valid="$(IFS=,; echo "${SVC_KEYS[*]}")"
-  case ",${ONLY// /}," in *,,*) log_err "empty step name in --only; valid: ${_valid}"; exit 2 ;; esac
   for s in "${_only_arr[@]}"; do
     s="${s// /}"
+    [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
     case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
   done
 fi

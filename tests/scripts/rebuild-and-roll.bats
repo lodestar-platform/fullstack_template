@@ -114,3 +114,9 @@ _interval_run() {
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"empty step name in --only; valid: "* ]]
 }
+
+@test "--only backend, (one trailing comma) still works and runs only backend" {
+  run bash "$SCRIPT" --dry-run --no-docker-env --only backend,
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skip frontend (not in --only)"* ]]
+}
