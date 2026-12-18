@@ -454,6 +454,27 @@ reset_install() { # the CURL_EXITS sequence
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/scratch")" ]
 }
 
+@test "curl exit 7 (could not connect) is retried once: it installs, with the retry line" {
+  reset_stubs
+  reset_install "7 0"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not connect (curl exit 7), attempt 2 of 3"* ]]
+  [ "$(curl_calls)" -eq 2 ]
+  [ -x "$TOOLS/bin/mise" ]
+}
+
+@test "curl exit 7 three times fails after 3 attempts with exit 7, waits 5 s then 20 s, leaves nothing behind" {
+  reset_stubs
+  printf '#!/bin/sh\necho "$*" >> "%s/sleeps"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/stubs/sleep"
+  reset_install "7"
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"download of mise 9.9.9 failed (curl exit 7) after 3 attempts"* ]]
+  [ "$(curl_calls)" -eq 3 ]
+  [ "$(paste -sd, "$BATS_TEST_TMPDIR/sleeps")" = "5,20" ]
+  [ ! -e "$TOOLS/opt" ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/scratch")" ]
+}
+
 @test "curl exit 22 (an HTTP 404) fails at once with its own status: one call, no retry line" {
   reset_stubs
   reset_install "22"
