@@ -10,6 +10,7 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # in CI, never the real job summary
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/db-backup.sh"
   stubs_init
