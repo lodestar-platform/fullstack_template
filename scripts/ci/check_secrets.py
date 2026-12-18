@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -40,11 +42,18 @@ _DASH = re.compile(r"^(\s*)-(\s+)\S")
 _BLOCK_SCALAR = re.compile(r"^[|>][-+0-9]*(\s+#.*)?$")
 _URL = re.compile(r"^(?:jdbc:)?[A-Za-z\x00][A-Za-z0-9+.\x00-]*://")
 _GO_MYSQL = re.compile(r"^[^:@/\s]*:([^@]*)@(?:tcp|unix)\(")
-_PORT = re.compile(r"^(?:\d+|\x00)(?:[/?#].*)?$", re.DOTALL)
+# A ; ends a part of a URL only in front of a name=value (SQL Server), not inside a password.
+_AUTH_END = re.compile(r"[/?#]|;(?=[^;=@]*=)")
+_PATH_END = re.compile(r"[?#]|;(?=[^;=@]*=)")
+_PORT = re.compile(r"^(?:\d+|\x00)(?:$|[/?#]|;[^;=@]*=)")
+_PARAM = re.compile(
+    r"[?&]([^=&;?#]*)=((?:(?![&#]|;[^;=&]*=).)*)|;([^=&;?#]*)=((?:(?!;|&[^;=&]*=).)*)", re.DOTALL
+)
 _MAX_DEPTH = 64
 _DOC_END = re.compile(r"^---(\s|$)")
 _ASSIGN = re.compile(r"^(\$\w+)\s*:?=\s*(.*)$", re.DOTALL)
 _ASSIGN_LIST = re.compile(r"^\$\w+(\s*,\s*\$\w+)?\s*:=\s*")
+_SET = re.compile(r"\bset\s+\$")
 _CONTROL = re.compile(r"^(?:else\s+)?(?:if|with|range)\b\s*(.*)$", re.DOTALL)
 _VERB = re.compile(r"%[-+# 0-9.*]*[A-Za-z%]")
 
@@ -86,6 +95,8 @@ _DICT_VALUE_KEYS = frozenset(["VALUE", "DEFAULT", "DEFAULTVALUE"])
 _NO_VALUES = frozenset(
     ["lookup", "eq", "ne", "lt", "le", "gt", "ge", "genCA", "genSelfSignedCert", "genSignedCert"]
 )
+# The same, but the last argument is a private key: only that one is judged.
+_WITH_KEY = frozenset(["genCAWithKey", "genSelfSignedCertWithKey", "genSignedCertWithKey"])
 _MESSAGE_FIRST = frozenset(["required", "fail", "include", "template"])
 _FILES = re.compile(r"^\$?\.Files\.(Get|Glob|Lines|GetBytes)$")
 _ESCAPE = re.compile(r"\\.")
@@ -96,6 +107,7 @@ _SECRET_IN = ("PASSWORD", "PASSWD", "PASSPHRASE", "TOKEN", "SECRET", "CREDENTIAL
 Arg = tuple[str, object]  # ("s", text) | ("w", word) | ("g", pipeline)
 Command = list[Arg]
 Pipeline = list[Command]
+Assigns = dict[str, list[Pipeline]]
 
 
 class Unreadable(Exception):  # noqa: N818 - a reason, not an error of the program
@@ -240,56 +252,51 @@ def key_is_secret(key: str) -> bool:
 # --- URLs --------------------------------------------------------------------
 
 
-def _query_spans(tail: str, base: int) -> list[tuple[int, int]]:
-    """The spans of the values of the query parameters that name a secret."""
-    spans: list[tuple[int, int]] = []
-    q = tail.find("?")
-    if q < 0:
-        return spans
-    pos = base + q + 1
-    for param in tail[q + 1 :].partition("#")[0].split("&"):
-        name, eq, _ = param.partition("=")
-        if eq and words_name_secret(key_words(name)):
-            spans.append((pos + len(name) + 1, pos + len(param)))
-        pos += len(param) + 1
-    return spans
+def _param_spans(tail: str, base: int) -> list[tuple[int, int]]:
+    """The spans of the values of the parameters (?a=b&c=d or ;a=b) that name a secret."""
+    return [
+        (base + m.start(g + 1), base + m.end(g + 1))
+        for m in _PARAM.finditer(tail)
+        for g in (1, 3)
+        if m.group(g) is not None and words_name_secret(key_words(m.group(g)))
+    ]
 
 
 def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[int, int]]] | None:
     """For a URL (expressions masked), or None: whether it holds a value, and the spans where an
     expression is a value too (the password, a secret query parameter). A hit is: text in the
     password, in a query parameter that names a secret; under a key that names a secret also text in
-    user information without a colon, and, unless the key is a DSN or URL, in the path. The
-    password ends at the @; with no @ in the authority, a later @ makes the text after the first
-    colon a password unless it is a port."""
+    user information without a colon, and, unless the key is a DSN or URL, in the path. All
+    else (user, host, port, database) is free, whatever the key is called. The password ends at
+    the @; with no @ in the authority, a later @ makes the text after the first colon a password
+    unless it is a port."""
     m = _URL.match(text)
     if m is None:
         g = _GO_MYSQL.match(text)
         return None if g is None else (has_text(g.group(1)), [g.span(1)])
     off = m.end()
     rest = text[off:]
-    cut = re.search(r"[/?#]", rest)
+    cut = _AUTH_END.search(rest)
     alen = cut.start() if cut else len(rest)
     auth = rest[:alen]
-    hit = False
     spans: list[tuple[int, int]] = []
     if "@" in auth:
         at = auth.rfind("@")
         if ":" in auth[:at]:
             spans.append((off + auth.index(":") + 1, off + at))
-        elif secret and has_text(auth[:at]):
-            hit = True
+        elif secret:
+            spans.append((off, off + at))
     elif ":" in auth and "@" in rest[alen:]:
         c = auth.index(":")
         at = rest.index("@", c)
         if not _PORT.match(rest[c + 1 : at]):
             spans.append((off + c + 1, off + at))
-    tail = text[off + alen :]
-    path = tail.partition("?")[0].partition("#")[0]
-    if secret and not dsn and has_text(path.replace("/", "")):
-        hit = True
-    spans += _query_spans(tail, off + alen)
-    return hit or any(has_text(text[a:b]) for a, b in spans), spans
+    off += alen
+    tail = text[off:]
+    if secret and not dsn:
+        spans.append((off, off + len(_PATH_END.split(tail, maxsplit=1)[0])))
+    spans += _param_spans(tail, off)
+    return any(has_text(text[a:b].replace("/", "")) for a, b in spans), spans
 
 
 def url_hit(text: str, *, secret: bool, dsn: bool) -> bool:
@@ -355,13 +362,24 @@ def _parse(body: str, i: int = 0, depth: int = 0) -> tuple[Pipeline, int]:
 
 @dataclass
 class Ctx:
-    """What an expression is judged against: the key it sits under and the document's variables."""
+    """What an expression is judged against: the key it sits under and the file's variables.
+    relaxed: a dict is judged by its keys (the context of include, the field of a variable).
+    names: below a dict key outside the judged list, where a string is a name."""
 
     secret: bool
     dsn: bool
-    assigns: dict[str, list[Pipeline]] = field(default_factory=dict)
+    assigns: Assigns = field(default_factory=dict)
     seen: set[str] = field(default_factory=set)
     relaxed: bool = False
+    names: bool = False
+
+    @property
+    def strict(self) -> bool:
+        return self.secret and not self.names
+
+    def at(self, *, inside: bool) -> Ctx:
+        """The context of an expression in a URL: inside a place of a secret, or elsewhere."""
+        return replace(self, secret=inside, names=False)
 
 
 def _mask_verbs(fmt: str) -> str:
@@ -372,24 +390,19 @@ def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
     """A printf with a format: a URL format is judged by the URL rule, and the argument of the verb
     in a password place is judged like a value under a secret key."""
     masked = _mask_verbs(str(args[0][1]))
-    places = url_places(masked, secret=ctx.secret, dsn=ctx.dsn)
-    secret_args: set[int] = set()
-    if places is not None:
-        if places[0]:
+    places = url_places(masked, secret=ctx.strict, dsn=ctx.dsn)
+    if places is None:
+        if ctx.strict and any(c.isalnum() for c in masked.replace(_MARK, "")):
             return True
-        secret_args = mark_indexes(masked, places[1])
-    elif ctx.secret and any(c.isalnum() for c in masked.replace(_MARK, "")):
-        return True
-    return any(
-        _arg_hit(a, replace(ctx, secret=True) if k in secret_args else ctx)
-        for k, a in enumerate(args[1:])
-    )
+        return any(_arg_hit(a, ctx) for a in args[1:])
+    inside = mark_indexes(masked, places[1])
+    return places[0] or any(_arg_hit(a, ctx.at(inside=k in inside)) for k, a in enumerate(args[1:]))
 
 
 def _string_hit(text: str, ctx: Ctx) -> bool:
     if is_placeholder(text):
         return False
-    if ctx.secret:
+    if ctx.strict:
         return True
     return url_hit(text, secret=False, dsn=ctx.dsn)
 
@@ -425,7 +438,7 @@ def _var_hit(word: str, ctx: Ctx) -> bool:
         return False
     ctx.seen.add(name)
     try:
-        use = replace(ctx, relaxed="." in word)
+        use = replace(ctx, relaxed=ctx.relaxed or "." in word)
         return any(_pipe_hit(p, use) for p in ctx.assigns[name])
     finally:
         ctx.seen.discard(name)
@@ -434,8 +447,6 @@ def _var_hit(word: str, ctx: Ctx) -> bool:
 def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False) -> bool:
     kind, payload = arg
     if kind == "g":
-        if ctx.relaxed:
-            return any(_relaxed_command(c, ctx) for c in payload)  # type: ignore[attr-defined]
         return _pipe_hit(payload, ctx)  # type: ignore[arg-type]
     text = str(payload)
     if kind == "s":
@@ -443,50 +454,47 @@ def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False) -> bool:
     return text.startswith("$") and _var_hit(text, ctx)
 
 
-def _relaxed_value(arg: Arg, ctx: Ctx, *, key_secret: bool) -> bool:
-    """A value in a dict or list that is an argument of include or template."""
-    kind, payload = arg
-    if kind == "s":
-        text = str(payload)
-        if key_secret and ctx.secret and not is_placeholder(text):
+def _dict_hit(args: list[Arg], ctx: Ctx) -> bool:
+    """A dict judged by its keys: a string counts only under a password-like key."""
+    for key, value in zip(args[::2], args[1::2], strict=False):
+        name = str(key[1]).upper() if key[0] == "s" else ""
+        judged = name in _DICT_VALUE_KEYS or any(w in name for w in _DICT_SECRET)
+        if _arg_hit(value, replace(ctx, names=not judged)):
             return True
-        return url_hit(text, secret=False, dsn=ctx.dsn)
-    if kind == "g":
-        return any(_relaxed_command(c, ctx) for c in payload)  # type: ignore[attr-defined]
-    return _arg_hit(arg, ctx)
+    return False
 
 
-def _relaxed_command(cmd: Command, ctx: Ctx) -> bool:
-    name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
-    args = cmd[1:]
-    if name == "dict":
-        for i in range(1, len(args), 2):
-            key = args[i - 1]
-            name_up = str(key[1]).upper() if key[0] == "s" else ""
-            secretish = name_up in _DICT_VALUE_KEYS or any(w in name_up for w in _DICT_SECRET)
-            if _relaxed_value(args[i], ctx, key_secret=secretish):
-                return True
+def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
+    """The judgement of the functions with a rule of their own, None for every other one."""
+    if name in _NO_VALUES or _FILES.match(name):
         return False
-    if name == "list":
-        return any(_relaxed_value(a, ctx, key_secret=False) for a in args)
-    return _command_hit(cmd, ctx)
+    if name == "printf" and args and args[0][0] == "s":
+        return _printf_hit(args, ctx)
+    if name == "set":  # one more KEY VALUE pair of its first argument
+        pair: Command = [("w", "dict"), *args[1:]]
+        return any(_arg_hit(a, ctx) for a in args[:1]) or _command_hit(pair, ctx)
+    if name == "dict" and ctx.relaxed:
+        return _dict_hit(args, ctx)
+    if name == "list" and ctx.relaxed:
+        return any(_arg_hit(a, replace(ctx, names=ctx.names or a[0] == "s")) for a in args)
+    return None
 
 
 def _command_hit(cmd: Command, ctx: Ctx) -> bool:
     name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
-    if name in _NO_VALUES or _FILES.match(name):
-        return False
     args = cmd[1:] if name else cmd
-    if name == "printf" and args and args[0][0] == "s":
-        return _printf_hit(args, ctx)
+    special = _special_hit(name, args, ctx)
+    if special is not None:
+        return special
+    if name in _WITH_KEY:
+        args = args[-1:]
+    if name in ("include", "template"):
+        ctx = replace(ctx, relaxed=True)
     exempt, soft = _exempt(name, args)
     for i, arg in enumerate(args):
         if i in exempt and (arg[0] == "s" or (name in _MESSAGE_FIRST and i == 0)):
             continue
-        if name in ("include", "template") and arg[0] == "g":
-            if _relaxed_value(arg, ctx, key_secret=False):
-                return True
-        elif _arg_hit(arg, ctx, soft=i in soft):
+        if _arg_hit(arg, ctx, soft=i in soft):
             return True
     if name.startswith("$"):
         return _var_hit(name, ctx)
@@ -519,7 +527,7 @@ def value_hit(
     *,
     secret: bool,
     words: list[str] | None = None,
-    assigns: dict[str, list[Pipeline]] | None = None,
+    assigns: Assigns | None = None,
 ) -> bool:
     """True when RAW (one value, or one line of a multi-line value) is a real value."""
     ctx = Ctx(secret, "DSN" in (words or []) or "URL" in (words or []), assigns or {})
@@ -529,15 +537,10 @@ def value_hit(
     if _MARK not in text:
         return not is_placeholder(text)
     places = url_places(text, secret=secret, dsn=ctx.dsn)
-    secret_marks: set[int] = set()
-    if places is not None:
-        if places[0]:
-            return True
-        secret_marks = mark_indexes(text, places[1])
-    elif secret and has_text(text):
-        return True
-    strict = replace(ctx, secret=True)
-    return any(body_hit(b, strict if k in secret_marks else ctx) for k, b in enumerate(bodies))
+    if places is None:
+        return (secret and has_text(text)) or any(body_hit(b, ctx) for b in bodies)
+    inside = mark_indexes(text, places[1])
+    return places[0] or any(body_hit(b, ctx.at(inside=k in inside)) for k, b in enumerate(bodies))
 
 
 # --- Keys and maps -----------------------------------------------------------
@@ -645,7 +648,7 @@ def _significant(line: str) -> bool:
 class _Map:
     """The state of one scan over the lines of a Secret: the data maps at INDENT."""
 
-    def __init__(self, indent: int, assigns: dict[str, list[Pipeline]]) -> None:
+    def __init__(self, indent: int, assigns: Callable[[], Assigns]) -> None:
         self.indent = indent
         self.assigns = assigns
         self.hits: set[int] = set()
@@ -659,7 +662,7 @@ class _Map:
 
     def judge(self, n: int, raw: str, *, secret: bool | None = None) -> None:
         sec = self.secret if secret is None else secret
-        if value_hit(raw, secret=sec, words=self.words, assigns=self.assigns):
+        if value_hit(raw, secret=sec, words=self.words, assigns=self.assigns()):
             self.hits.add(n)
 
     def feed(self, n: int, line: str) -> None:
@@ -713,7 +716,7 @@ class _Map:
 
 
 def scan_map(
-    lines: list[str], lo: int, hi: int, indent: int, assigns: dict[str, list[Pipeline]]
+    lines: list[str], lo: int, hi: int, indent: int, assigns: Callable[[], Assigns]
 ) -> set[int]:
     """The hit lines (1-based) of the data maps at INDENT in lines[lo:hi]."""
     scan = _Map(indent, assigns)
@@ -793,23 +796,28 @@ def _list_items(lines: list[str], lo: int, hi: int) -> list[tuple[int, int, int]
     return items
 
 
-def _sets(pipe: Pipeline, found: dict[str, list[Pipeline]]) -> None:
-    """Record `set $d KEY VALUE` as an assignment of VALUE to $d, however its result is used."""
+def _sets(pipe: Pipeline, found: Assigns) -> None:
+    """Record `set $d KEY VALUE` as an assignment of `dict KEY VALUE` to $d, however
+    its result is used."""
     for cmd in pipe:
         if cmd[0] == ("w", "set") and len(cmd) >= _SET_ARGS and cmd[1][0] == "w":
-            found.setdefault(str(cmd[1][1]), []).append([[cmd[3]]])
+            found.setdefault(str(cmd[1][1]), []).append([[("w", "dict"), *cmd[2:4]]])
         for kind, payload in cmd:
             if kind == "g":
                 _sets(payload, found)  # type: ignore[arg-type]
 
 
-def _assigns(lines: list[str], lo: int, hi: int) -> dict[str, list[Pipeline]]:
-    found: dict[str, list[Pipeline]] = {}
-    for i in range(lo, hi):
-        for body in split_exprs(lines[i])[1]:
+def _assigns(lines: list[str]) -> Assigns:
+    """The variables of the file (Helm keeps them across documents). No other expression is parsed:
+    what is no value of a Secret cannot make the file unreadable."""
+    found: Assigns = {}
+    for line in lines:
+        for body in split_exprs(line)[1]:
+            a = _ASSIGN.match(_inner(body))
+            if not a and not _SET.search(body):
+                continue
             pipe = _prepare(body)
             _sets(pipe, found)
-            a = _ASSIGN.match(_inner(body))
             if a:
                 found.setdefault(a.group(1), []).append(pipe)
     return found
@@ -830,7 +838,7 @@ def _is_flow_doc(lines: list[str], lo: int, hi: int) -> int:
     return first if start.startswith("{") and not start.startswith("{{") else -1
 
 
-def check_doc(lines: list[str], lo: int, hi: int, assigns: dict[str, list[Pipeline]]) -> set[int]:
+def check_doc(lines: list[str], lo: int, hi: int, assigns: Callable[[], Assigns]) -> set[int]:
     flow = _is_flow_doc(lines, lo, hi)
     if flow >= 0:
         # Flow style or JSON cannot be read line by line: a Secret in it is a hit.
@@ -860,7 +868,11 @@ def check_doc(lines: list[str], lo: int, hi: int, assigns: dict[str, list[Pipeli
 
 def check_text(text: str) -> set[int]:
     lines = _blank_comments(text.replace("\r\n", "\n").split("\n"))
-    assigns = _assigns(lines, 0, len(lines))
+
+    @cache
+    def assigns() -> Assigns:  # read when the first value of a Secret is judged
+        return _assigns(lines)
+
     hits: set[int] = set()
     lo = 0
     for i in range(len(lines) + 1):

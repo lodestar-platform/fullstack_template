@@ -1255,3 +1255,120 @@ YAML
   [ "$status" -eq 1 ]
   only_hits 4 5
 }
+
+@test "an expression outside a Secret never makes a file unreadable; in a Secret it does" {
+  mkdir -p .github/workflows
+  cat > .github/workflows/secret-scan.yml <<'YAML'
+name: scan
+concurrency:
+  group: ${{ github.head_ref || github.ref }}
+YAML
+  cat > secret-reader.yaml <<'YAML'
+{{- $a := .Values.a || .Values.b }}
+kind: ConfigMap
+data:
+  a: {{ .Values.a || .Values.b }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret app.yaml <<'YAML'
+  NAME: {{ .Values.a || .Values.b }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot be read: ./app.yaml: an empty command in a pipe"* ]]
+  [[ "$output" != *"cannot be read: ./secret-reader.yaml"* ]]
+  secret app.yaml <<'YAML'
+  {{- $a := .Values.a || .Values.b }}
+  NAME: {{ .Values.n }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot be read: ./app.yaml: an empty command in a pipe"* ]]
+}
+
+@test "the field of a variable is judged by the keys of its dict, its set and its certificate" {
+  secret secret.yaml <<'YAML'
+  {{- $auth := dict "username" "app" "password" .Values.p }}
+  {{- $conf := deepCopy .Values.db }}
+  {{- $_ := set $conf "host" "db" }}
+  {{- $more := set $conf "port" "5432" }}
+  {{- $ca := genCAWithKey "shop-ca" 365 .Values.k }}
+  {{- $self := genSelfSignedCertWithKey "shop.example.test" nil (list "a.example.test") 365 .Values.k }}
+  {{- $cert := genSignedCertWithKey "shop.example.test" nil nil 365 $ca .Values.k }}
+  PASSWORD: {{ $auth.password }}
+  DB_PASSWORD: {{ $conf.password }}
+  MORE_PASSWORD: {{ $more.password }}
+  CA_KEY: {{ $ca.Key }}
+  SELF_KEY: {{ $self.Key }}
+  CERT_KEY: {{ $cert.Key }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $auth := dict "username" "app" "password" "SENTINEL-a" }}
+  {{- $conf := deepCopy .Values.db }}
+  {{- $_ := set $conf "password" "SENTINEL-b" }}
+  {{- $ca := genCAWithKey "shop-ca" 365 "SENTINEL-c" }}
+  PASSWORD: {{ $auth.password }}
+  DB_PASSWORD: {{ $conf.password }}
+  CA_KEY: {{ $ca.Key }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 8 9 10
+}
+
+@test "a literal anywhere below a dict key that is not judged is a name" {
+  secret secret.yaml <<'YAML'
+  {{- $name := printf "%s-db" .Release.Name }}
+  PASSWORD: {{ include "x.lookup" (dict "secret" (printf "%s-db" .Release.Name) "key" "password" "context" $) }}
+  TOKEN: {{ include "x.lookup" (dict "secret" $name "key" "token") }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ include "x.lookup" (dict "secret" "db" "defaultValue" (printf "%s-SENTINEL-a" .Release.Name)) }}
+  TOKEN: {{ include "x.lookup" (dict "auth" (dict "name" "db" "password" "SENTINEL-b")) }}
+  KEY: {{ include "x.lookup" (dict "url" (printf "postgres://app:%s@db/app" "SENTINEL-c")) }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6
+}
+
+@test "in a URL under a secret key only the password and secret parameters are judged" {
+  secret secret.yaml <<'YAML'
+  DATABASE_DSN: postgres://{{ .Values.u | default "app" }}:{{ .Values.p }}@{{ .Values.h | default "db" }}:{{ .Values.port | default "5432" }}/{{ .Values.n | default "app" }}
+  OTHER_DSN: {{ printf "postgres://%s:%s@%s/db" (default "app" .Values.u) .Values.p .Values.h }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  DATABASE_DSN: postgres://{{ .Values.u | default "app" }}:{{ .Values.p | default "SENTINEL-a" }}@{{ .Values.h }}/db
+  OTHER_DSN: {{ printf "postgres://%s:%s@%s/db" .Values.u (default "SENTINEL-b" .Values.p) .Values.h }}
+  API_KEY: https://{{ .Values.h }}/hook/{{ .Values.k | default "SENTINEL-c" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6
+}
+
+@test "a SQL Server URL: ;name=value is read like a query parameter" {
+  secret secret.yaml <<'YAML'
+  DB_DSN: jdbc:sqlserver://{{ .Values.h }}:1433;user=app;password=SENTINEL-a
+  SPRING_DATASOURCE_URL: jdbc:sqlserver://{{ .Values.h }};user=app;password=#SENTINEL-b
+  URL: jdbc:sqlserver://{{ .Values.h }}:1433;password={{ .Values.p | default "SENTINEL-c" }}
+  OTHER_URL: postgres://app:123;SENTINEL-d@{{ .Values.h }}/db?sslmode=require
+  MORE_URL: postgres://{{ .Values.h }}/db?a=b;c=d&password=SENTINEL-e
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7 8
+  secret secret.yaml <<'YAML'
+  DB_DSN: jdbc:sqlserver://{{ .Values.h }}:1433;databaseName=shop;user={{ .Values.u }};password={{ .Values.p }};
+  SPRING_DATASOURCE_URL: jdbc:sqlserver://db:1433;user=a@b;password={{ .Values.p }};encrypt=true
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}

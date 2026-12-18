@@ -18,25 +18,30 @@
 # indentation of kind:. A flow map passes only when empty or only placeholders.
 #
 # The rule: under a key that names a secret no fixed text may be part of the value. A key names a secret
-# by its words (split at _ - . and camel case): a word that holds PASSWORD, PASSWD, TOKEN, SECRET or
-# CREDENTIAL, or ends with PASS, PWD, DSN, KEY or KEYS. The value is read with every {{ ... }} masked and
+# by its words (split at _ - . and camel case): a word that holds PASSWORD, PASSWD, PASSPHRASE, TOKEN,
+# SECRET or CREDENTIAL, or ends with PASS, PWD, DSN, KEY or KEYS. The value is read with every {{ ... }} masked and
 # the outer quotes off; what is left must be empty, null, ~ or a REPLACE_WITH_* word, or only
 # expressions. Inside an expression every quoted string is a value, unless it is a message, a lookup
 # key or a comparison (required, include, index, eq ...), a printf format with no text, or empty or a
 # placeholder; a function this check does not know counts as a value. In a dict or list handed to
 # include or template only a value under a password-like key (PASSWORD, PASSWD, PWD, PASS, TOKEN,
-# CREDENTIAL) counts; a .Files path and the new text of a replace without letters or digits are
+# CREDENTIAL, or exactly value, default or defaultValue) counts, and so it is in a dict whose field is
+# used ($auth.password); a .Files path and the new text of a replace without letters or digits are
 # harmless, and so is the message of required and fail. A variable ($p := ...) used by
 # such a key is judged the same way. A URL is judged under every key: no text between the first colon
-# of its user information and the @, none in a query parameter that names a secret. What to write
+# of its user information and the @, none in a parameter (?name= or ;name=) that names a secret; the
+# user, host, port and database are free. What to write
 # instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
 # per line.
 #
 # Not seen: a value in values.yaml (gitleaks reads it), a number without quotes, a value that another
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
-# and a plain string in a list handed to include. A template this check cannot read (an empty command
-# in a pipe, brackets nested over 64 levels, a NUL byte) fails the check with its file name; the other
-# files are still read.
+# a plain string in a list handed to include, a dict literal under a key outside the list above
+# (`dict "apiKey" "VALUE"`, then `$auth.apiKey`), `{{- with .Values.p | default "VALUE" }}` above
+# `{{ . }}`, and a URL password that starts with digits followed by a /. A template this check cannot
+# read (an empty command in a pipe, brackets nested over 64 levels, a NUL byte) fails the check with its
+# file name; the other files are still read. Only a value of a Secret, or a variable set in a file that
+# has one, is read as an expression: anything else cannot fail the check that way.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that
