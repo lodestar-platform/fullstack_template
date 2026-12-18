@@ -205,3 +205,14 @@ def test_an_empty_list_after_lhci_exit_0_is_all_met(tmp_path: Path) -> None:
     result, summary = _run(tmp_path, exit_code=0, results=[])
     assert result.returncode == 0
     assert "all budgets met" in summary
+
+
+@pytest.mark.parametrize("raw", ["{}", '{"a":{"passed":false}}', "[1]", "[] []"])
+def test_a_results_file_that_is_not_a_list_of_results_is_not_all_met(
+    tmp_path: Path, raw: str
+) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=None, raw=raw)
+    assert result.returncode == 1
+    assert "assertion-results.json" in result.stderr
+    assert "all budgets met" not in summary
+    assert "::warning" not in result.stdout

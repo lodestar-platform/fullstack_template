@@ -50,7 +50,7 @@ failed=""
 reason=""
 if [[ ! -f "$results" ]]; then
   reason="$results was not written"
-elif ! failed="$(jq '[.[] | select(.passed == false)] | length' "$results" 2>&1)"; then
+elif ! failed="$(jq 'if type == "array" and all(.[]; type == "object") then [.[] | select(.passed == false)] | length else error("not a list of results") end' "$results" 2>&1)"; then
   reason="$results cannot be read by jq: $failed"
 elif [[ ! "$failed" =~ ^[0-9]+$ ]]; then
   reason="$results holds no assertion list (jq printed: ${failed:-nothing})"
