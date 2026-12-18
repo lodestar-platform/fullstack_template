@@ -45,6 +45,7 @@ fail() { echo "::error::$*" >&2; failures=$((failures + 1)); }
 parse() {
   local file="$1" raw joined="" n=0 first=0
   local -A stages=()
+  [[ -r "${file}" ]] || return 1
   while IFS= read -r raw || [[ -n "${raw}" ]]; do
     n=$((n + 1))
     if [[ -n "${joined}" ]]; then
@@ -132,6 +133,8 @@ is_unsigned() { # repository -> 0 when listed in the data file
 
 for f in "${files[@]}"; do
   [[ -f "${f}" ]] || { fail "${f}: no such Dockerfile"; continue; }
+  if ! parsed="$(parse "${f}")"; then fail "${f}: could not parse the Dockerfile"; continue; fi
+  [[ -n "${parsed}" ]] || continue
   while IFS=$'\t' read -r file num ref; do
     if [[ "${ref}" == '!ARG'* || "${ref}" == '!arg'* ]]; then fail "${file}:${num}: an ARG may not set TARGETARCH: ${ref#!}"; continue; fi
     if [[ "${ref}" == '!'* ]]; then fail "${file}:${num}: unparsable FROM: ${ref#!}"; continue; fi
@@ -154,7 +157,7 @@ for f in "${files[@]}"; do
     else
       fail "${file}:${num}: ${ref} is neither distroless nor listed in $(basename "${unsigned_file}"): classify it"
     fi
-  done < <(parse "${f}")
+  done <<<"${parsed}"
 done
 
 if [[ "${failures}" -gt 0 ]]; then echo "base image verification failed (${failures})" >&2; exit 1; fi

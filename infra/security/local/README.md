@@ -7,8 +7,8 @@ of in CI.
 `GITHUB_REF_NAME`, `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`) from the local
 git repo, layers your per-developer registry/project/credentials on top, and then
 invokes the seven CI step scripts under `infra/security/` **verbatim** (they share
-the sourced `_helpers.sh` runtime) — none of the eight `infra/security/*.sh` scripts
-are edited by the local layer. Every local adaptation lives here, under
+the sourced `_helpers.sh` runtime) — the local layer edits none of the eight
+`infra/security/*.sh` scripts (they are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry). Every local adaptation lives here, under
 `infra/security/local/`.
 
 ```
@@ -133,7 +133,7 @@ Values loaded from `.env.local` are **never sourced** (parsed, not executed).
 | `audit`      | `pip-audit` over the repo's Python deps — *report-only* |
 | `ci-hardening` | Check CI supply-chain hardening |
 | `all`        | Run the whole chain in CI order + apply the fail policy |
-| `clean`      | Remove local security artifacts (never source, `.env.local`, or images) |
+| `clean`      | Remove local security artifacts (never source, `.env.local`, or images). Lists the paths and asks first; `--yes`/`-y` answers, and with no terminal it exits 2 without `--yes`. A `SEC_OUTPUT_DIR` that resolves outside the repo is refused (exit 2) unless `DEVSEC_CLEAN_OUTSIDE=1` |
 | `help`       | Show usage |
 
 ## Fail policy (mirrors the CI gate)

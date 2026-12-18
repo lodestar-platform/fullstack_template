@@ -3,9 +3,7 @@
 # scan-osv-exit.bats -- characterization tests (T1c, "tests" tag) for the verdict path
 # of infra/security/local/scan-osv.sh when osv-scanner exits with something other
 # than 0 (findings are 1; scan-osv.bats pins 0, 1 and the SKIPPED path). Here the
-# scanner crashes or is misused, and today that still reads as "findings, advisory,
-# exit 0" (infra B1). A stub osv-scanner writes the reports and exits as told.
-# Bugs are tagged "# bug: fixed in T2x".
+# scanner crashes or is misused: any exit outside {0, 1} is a tool error, exit 1. A stub osv-scanner writes the reports and exits as told.
 # -----------------------------------------------------------------------------
 
 # shellcheck disable=SC2016 # stub bodies and fixtures are single-quoted on purpose
@@ -43,22 +41,35 @@ esac'
   [ -s "$OUT/osv/report.json" ]
 }
 
-@test "exit 127 (a crash or a bad flag) also reads as findings: advisory, exit 0" { # bug: fixed in T2c2 (infra B1: a tool error, exit 1)
+@test "exit 127 (a crash or a bad flag) is a tool error: ::error:: naming osv-scanner, exit 1" {
   OSV_SARIF_RC=127 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"osv-scan reported findings (exit 127) — advisory, not blocking"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::osv-scanner failed with a tool error (exit 127)"* ]]
+  [[ "$output" != *"advisory, not blocking"* ]]
 }
 
-@test "a scanner that crashes before writing anything still exits 0, with no scan report" { # bug: fixed in T2c2 (infra B1)
+@test "exit 128 is a tool error too: exit 1" {
+  OSV_SARIF_RC=128 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::osv-scanner failed with a tool error (exit 128)"* ]]
+}
+
+@test "a scanner that crashes before writing anything exits 1, with no scan report" {
   OSV_SARIF_RC=127 OSV_JSON_RC=127 OSV_NO_REPORT=1 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [ ! -e "$OUT/osv/report.json" ]
   # the empty merged SARIF is still there, so the upload step has a file
   [ "$(jq -r '.runs | length' "$OUT/osv/osv.sarif")" -eq 0 ]
 }
 
-@test "the json pass ignores its own exit code: a crash there still reports clean" { # bug: fixed in T2c2 (infra B1)
+@test "a crash in the json pass is a tool error, not clean: exit 1" {
   OSV_JSON_RC=127 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::osv-scanner failed with a tool error (exit 127)"* ]]
+  [[ "$output" != *"osv-scan clean"* ]]
+}
+
+@test "exit 1 in the json pass alone is still a finding: exit 0" {
+  OSV_JSON_RC=1 run bash "$SCRIPT" "$OUT" "$REPO_ROOT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"osv-scan clean (exit 0)"* ]]
 }

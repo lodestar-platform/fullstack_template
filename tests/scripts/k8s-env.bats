@@ -280,3 +280,22 @@ STUB
   [[ "$output" == *"--timeout=33s"* ]]
   [[ "$stderr" != *"is deprecated"* ]]
 }
+
+@test "delete declined at the terminal exits 0 and uninstalls nothing" {
+  LIB_TEST_ONLY_TTY_DEVICE=/dev/null run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "delete with no terminal and no --yes exits 0 and uninstalls nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run setsid -w bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "delete --yes uninstalls the release" {
+  run bash "$SCRIPT" delete --env qa --release svc --yes
+  [ "$status" -eq 0 ]
+  grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
