@@ -122,6 +122,7 @@ py_fail_at() {
   STUB_NO_CLUSTER=1 run bash "$SCRIPT" -n ns1
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
+  [[ "$output" != *"failed at"* ]]   # a refusal, not an ERR-trap report
   run ! grep -q "^kubectl logs" "$STUB_LOG"
 }
 
