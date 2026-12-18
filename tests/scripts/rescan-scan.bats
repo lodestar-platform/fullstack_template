@@ -233,3 +233,11 @@ jq_stops_the_list() {
   [ "$status" -eq 1 ]
   [ ! -e findings/backend.json ]
 }
+
+@test "a run that stops at a missing tool leaves no findings file of an earlier run" {
+  mkdir -p findings
+  printf '{"matches":[]}' > findings/backend.json
+  stubs_path_without grype
+  run -127 bash "$SCRIPT"
+  [ ! -e findings/backend.json ]
+}

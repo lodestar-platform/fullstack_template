@@ -24,11 +24,12 @@ case "${1:-}" in
 esac
 
 : "${IMAGE_REPOSITORY:?}" "${IMAGE_DIGEST:?}" "${IMAGE_SHORT:?}"
+mkdir -p findings
+rm -f "findings/${IMAGE_SHORT}.json"  # a failed run must leave no result of an earlier one
 need_tool docker grype jq
 ref="${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"
 config="${GRYPE_CONFIG:-infra/security/grype.yaml}"
 mkdir -p findings parts
-rm -f "findings/${IMAGE_SHORT}.json"  # a failed run must leave no result of an earlier one
 
 # The platform list must be readable: a failure here must never fall back to scanning one platform.
 if ! raw="$(docker buildx imagetools inspect --raw "${ref}")"; then
