@@ -8,6 +8,8 @@
 
 bats_require_minimum_version 1.5.0
 
+load lib/stubs
+
 setup() {
   SCRIPT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)/scripts/certs-local.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -20,12 +22,15 @@ setup() {
 echo "kubectl $*" >> "$LOG"
 case "$1 $2" in
   "get clusterissuer") printf '%s' "${STUB_ISSUER-}" ;;
-  "apply -f") cat > /dev/null ;;
+  "apply -f") cat > /dev/null; exit "${STUB_APPLY_RC-0}" ;;
+  "wait -n") exit "${STUB_WAIT_RC-0}" ;;
 esac
 exit 0
 STUB
   chmod +x "$B/kubectl"
   export PATH="$B:$PATH"
+  export NO_COLOR=1 LIB_TS=0
+  unset DRY_RUN LIB_ASSUME_YES GITHUB_ACTIONS GITHUB_STEP_SUMMARY KUBECTL_REQUEST_TIMEOUT
 }
 
 @test "an absent issuer is applied" {
@@ -68,4 +73,83 @@ YAML
   [ "$status" -eq 0 ]
   [[ "$output" == *"hosts: svc.example.test (+ 127.0.0.1)"* ]]
   [[ "$output" != *"- "$'\n'* ]]
+}
+
+@test "--help prints the usage on stdout and exits 0 with no kubectl and no yq on PATH" {
+  stubs_init
+  stubs_path_without kubectl yq
+  run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: certs-local.sh [options]"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "without kubectl it stops with the missing-command message and exit 127" {
+  stubs_init
+  stubs_path_without kubectl
+  run bash "$SCRIPT" --env dev --dry-run
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"missing required command(s): kubectl"* ]]
+}
+
+@test "the short kubectl calls carry --request-timeout (default 30s, KUBECTL_REQUEST_TIMEOUT sets it); wait never does" {
+  run "$SCRIPT" --env dev --timeout 5
+  [ "$status" -eq 0 ]
+  grep -q '^kubectl get clusterissuer selfsigned .*--request-timeout=30s' "$LOG"
+  [ "$(grep -c '^kubectl apply -f - --request-timeout=30s$' "$LOG")" -eq 2 ]
+  grep -q '^kubectl wait ' "$LOG"
+  run ! grep '^kubectl wait .*request-timeout' "$LOG"
+  : > "$LOG"
+  KUBECTL_REQUEST_TIMEOUT=7s run "$SCRIPT" --env dev --no-ca --timeout 5
+  grep -q '^kubectl apply -f - --request-timeout=7s$' "$LOG"
+}
+
+@test "a dry run prints the commands as before: no --request-timeout, no kubectl call" {
+  run --separate-stderr "$SCRIPT" --env dev --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"⇢ kubectl apply -f -"$'\n'* ]]
+  [[ "$output" != *"request-timeout"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "a changing run prints the run banner and a step table on stderr, and no banner on stdout" {
+  run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"certs-local"* ]]
+  [[ "$stderr" == *"target  env=dev  ns="*"issuer=selfsigned"* ]]
+  [[ "$stderr" == *"command "*"certs-local.sh --env dev --timeout 1"* ]]
+  [[ "$stderr" == *"run id  "* ]]
+  [[ "$stderr" == *"issuer selfsigned"* ]]
+  [[ "$stderr" == *"certificate "* ]]
+  [[ "$stderr" == *"wait for Ready"* ]]
+  [[ "$stderr" == *"3 step(s)"* ]]
+  [[ "$output" != *"┏━"* ]]
+  [[ "$output" == *"hosts: "* ]]
+  [[ "$output" == *"certificate issued"* ]]
+}
+
+@test "a dry run prints the banner but no step table" {
+  run --separate-stderr "$SCRIPT" --env dev --dry-run
+  [[ "$stderr" == *"run id  "* ]]
+  [[ "$stderr" != *"step(s)"* ]]
+}
+
+@test "a certificate that does not become Ready exits 1, warns, and the table marks the wait failed" {
+  STUB_WAIT_RC=1 run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"certificate not Ready yet"* ]]
+  [[ "$stderr" == *"1 of 3 step(s) failed"* || "$stderr" == *"script exited 1 (1 of 3 step(s) failed)"* ]]
+  [[ "$stderr" != *"failed at certs-local"* ]]
+}
+
+@test "a refused issuer is a die, not an ERR-trap report" {
+  STUB_ISSUER="letsencrypt-prod/" run "$SCRIPT" --env dev --issuer letsencrypt-prod
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"failed at certs-local"* ]]
+}
+
+@test "a failing kubectl apply is reported by the ERR trap with the argv, expanded" {
+  STUB_APPLY_RC=5 run "$SCRIPT" --env dev --no-ca --timeout 1
+  [ "$status" -eq 5 ]
+  [[ "$output" =~ failed\ at\ certs-local:[0-9]+\ \(exit\ 5\):\ kubectl\ apply\ -f\ -\ --request-timeout=30s ]]
 }
