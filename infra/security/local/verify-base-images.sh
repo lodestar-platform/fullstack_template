@@ -13,8 +13,8 @@
 # Usage: verify-base-images.sh [-h | --help] [--list] [--] [Dockerfile ...]
 #   default files: every tracked Dockerfile (Dockerfile, Dockerfile.*, *.Dockerfile) outside tests/
 # Env:   COSIGN (default cosign), BASE_IMAGES_UNSIGNED (default: the .tsv next to this script),
-#        BASE_IMAGES_ATTEMPTS (a number from 1, default 3),
-#        BASE_IMAGES_BACKOFF (whole seconds, 0 allowed, default 5; attempt n waits n times that)
+#        BASE_IMAGES_ATTEMPTS (a number from 1, default 3), BASE_IMAGES_BACKOFF (whole seconds, 0 or a number
+#        without a leading zero, default 5; attempt n waits n times that). An empty value means the default.
 # Exit codes:
 #   0    every image is verified, or skipped because the unsigned list names it (--list: the list was printed)
 #   1    a policy failure: a signature that does not verify, a base that is not pinned or not classified, an ARG that
@@ -23,15 +23,17 @@
 #   3    something could not be checked: the registry or Sigstore is not reachable after every attempt, a Dockerfile is
 #        missing or unreadable or has no FROM, no tracked Dockerfile exists, the unsigned list is missing or unreadable
 #   127  cosign is missing while an image has to be verified (found before the first attempt)
-#   A run with both a policy failure and an image that could not be checked exits 1 and names both numbers.
-#   The script fails closed: no path that skipped a check ends in 0.
+#   A run with both a policy failure and an image that could not be checked exits 1 and names both numbers; the one
+#   exception is a missing cosign, which stops the run at once with 127.
+#   Every image the script finds is verified, listed in the unsigned file, or ends the run with an error. It reads the
+#   common Dockerfile syntax, not all of BuildKit's.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cosign_bin="${COSIGN:-cosign}"
 unsigned_file="${BASE_IMAGES_UNSIGNED:-${here}/unsigned-base-images.tsv}"
-attempts="${BASE_IMAGES_ATTEMPTS-3}"
-backoff="${BASE_IMAGES_BACKOFF-5}"
+attempts="${BASE_IMAGES_ATTEMPTS:-3}"
+backoff="${BASE_IMAGES_BACKOFF:-5}"
 # The distroless README: keyless signatures by this service account, issued by Google's OIDC.
 identity="keyless@distroless.iam.gserviceaccount.com"
 issuer="https://accounts.google.com"
@@ -49,15 +51,16 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-# Up to nine digits keep attempt * backoff far from an arithmetic overflow.
+# Up to nine digits keep attempt * backoff far from an arithmetic overflow. No leading zero: bash reads 08 as octal.
 [[ "${attempts}" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "::error::BASE_IMAGES_ATTEMPTS must be a whole number from 1" >&2; exit 2; }
-[[ "${backoff}" =~ ^[0-9]{1,9}$ ]] || { echo "::error::BASE_IMAGES_BACKOFF must be a whole number of seconds, 0 or more" >&2; exit 2; }
+[[ "${backoff}" =~ ^(0|[1-9][0-9]{0,8})$ ]] || { echo "::error::BASE_IMAGES_BACKOFF must be a whole number of seconds, 0 or more" >&2; exit 2; }
 
 if [[ ${#files[@]} -eq 0 ]]; then
   root="$(cd "${here}/../../.." && pwd)"
   cd "${root}"
-  mapfile -t files < <(git ls-files -- '*Dockerfile*' \
-    | grep -E '(^|/)(Dockerfile(\..*)?|[^/]*\.Dockerfile)$' | grep -Ev '(^|/)tests/' || true)
+  # -z: git then prints a path with a letter outside ASCII as it is, not quoted.
+  mapfile -d '' -t files < <(git ls-files -z -- '*Dockerfile*' \
+    | grep -zE '(^|/)(Dockerfile(\..*)?|[^/]*\.Dockerfile)$' | grep -zEv '(^|/)tests/' || true)
   [[ ${#files[@]} -gt 0 ]] || { echo "::error::no tracked Dockerfile found, nothing could be checked" >&2; exit 3; }
 fi
 
@@ -145,14 +148,18 @@ parse_instruction() {
   if [[ -n "${alias}" ]]; then stages["${alias}"]=1; fi
 }
 
-# Verify one ref with up to ${attempts} tries; sets $out to cosign's last output. Fails closed.
+# Verify one ref with up to ${attempts} tries; sets $out to cosign's last output and $cosign_rc to its exit code.
+# Returns 0 when verified, 2 at the first attempt whose text shows a wrong or missing signature (no retry), else 1.
 # cosign must exist before the first call (see need_cosign): a missing binary is not a signature that failed.
+# </dev/null: a wrapper that reads its input must not eat the rest of the images.
 verify() {
   local ref="$1" n
   for ((n = 1; n <= attempts; n++)); do
-    if out="$("${cosign_bin}" verify --certificate-identity "${identity}" --certificate-oidc-issuer "${issuer}" "${ref}" 2>&1 >/dev/null)"; then
-      return 0
-    fi
+    cosign_rc=0
+    out="$("${cosign_bin}" verify --certificate-identity "${identity}" --certificate-oidc-issuer "${issuer}" "${ref}" 2>&1 >/dev/null </dev/null)" || cosign_rc=$?
+    if [[ "${cosign_rc}" -eq 0 ]]; then return 0; fi
+    # The signer chooses names in this text (a subject like tuf-demo), so a wrong signature is decided first.
+    if grep -Eiq 'no matching signatures|no signatures found|none of the expected identities|cert verification failed' <<<"${out}"; then return 2; fi
     if ((n < attempts)); then sleep "$((n * backoff))"; fi
   done
   return 1
@@ -172,10 +179,11 @@ need_cosign() {
   exit 127
 }
 
-for f in "${files[@]}"; do
-  [[ -f "${f}" ]] || { cant "${f}: no such Dockerfile"; continue; }
-  if ! parsed="$(parse "${f}")"; then cant "${f}: could not parse the Dockerfile"; continue; fi
-  [[ -n "${parsed}" ]] || continue
+check_file() {
+  local f="$1"
+  [[ -f "${f}" ]] || { cant "${f}: no such Dockerfile"; return 0; }
+  if ! parsed="$(parse "${f}")"; then cant "${f}: could not parse the Dockerfile"; return 0; fi
+  [[ -n "${parsed}" ]] || return 0
   while IFS=$'\t' read -r file num ref; do
     if [[ "${ref}" == '?nofrom' ]]; then cant "${file}: no FROM found, so no image was checked"; continue; fi
     if [[ "${ref}" == '!ARG'* || "${ref}" == '!arg'* ]]; then fail "${file}:${num}: an ARG may not set TARGETARCH: ${ref#!}"; continue; fi
@@ -183,20 +191,24 @@ for f in "${files[@]}"; do
     if [[ "${list}" == true ]]; then printf '%s\t%s\n' "${file}" "${ref}"; continue; fi
     if [[ ! "${ref}" =~ ^([^@]+)@sha256:[0-9a-f]{64}$ ]]; then fail "${file}:${num}: ${ref} is not pinned by digest"; continue; fi
     name="${BASH_REMATCH[1]}"
-    repo="${name%%:*}"
-    # A registry port (host:5000/img) holds a colon before the last slash: keep it.
-    if [[ "${name}" == */* && "${name##*/}" != *:* ]]; then repo="${name}"; fi
+    if [[ ! "${name}" =~ ^[A-Za-z0-9._/:-]+$ ]]; then fail "${file}:${num}: ${ref} has a character an image name may not hold"; continue; fi
+    # A tag is a colon in the last path component only (a registry port, host:5000/img, is not one).
+    repo="${name}"
+    if [[ "${name##*/}" == *:* ]]; then repo="${name%:*}"; fi
     if [[ "${repo}" == gcr.io/distroless/* ]]; then
       need_cosign
-      if verify "${ref}"; then
+      vrc=0
+      verify "${ref}" || vrc=$?
+      if [[ "${vrc}" -eq 0 ]]; then
         echo "verified: ${ref}"
         verified=$((verified + 1))
-      # Risk: only text that matches this pattern counts as "could not be reached" (exit 3). Anything else, an error
-      # text nobody has seen before included, is a policy failure (exit 1), so an unknown error never reads as "try again".
-      elif grep -Eiq 'tuf|timeout|timed out|deadline exceeded|connection (refused|reset)|no such host|dial tcp|temporary failure|unexpected eof|tls|\b(429|500|502|503|504)\b|too many requests|rekor.*(unavailable|error)' <<<"${out}"; then
+      # Risk: only text that matches this pattern, after every attempt and when no attempt showed a wrong signature,
+      # counts as "could not be reached" (exit 3). Anything else, an error text nobody has seen before included, is a
+      # policy failure (exit 1). So an unknown error never reads as "try again", and the retry cannot hide a bad signature.
+      elif [[ "${vrc}" -eq 1 ]] && grep -Eiq 'tuf|timeout|timed out|deadline exceeded|connection (refused|reset)|no such host|dial tcp|temporary failure|unexpected eof|tls|\b(429|500|502|503|504)\b|too many requests|rekor.*(unavailable|error)' <<<"${out}"; then
         cant "${file}:${num}: the signature of ${ref} could not be checked, the registry or Sigstore could not be reached (${attempts} attempts):"$'\n'"${out}"
       else
-        fail "${file}:${num}: the signature of ${ref} did not verify (identity ${identity}, ${attempts} attempts):"$'\n'"${out}"
+        fail "${file}:${num}: the signature of ${ref} did not verify (identity ${identity}, cosign exit ${cosign_rc}, ${attempts} attempts):"$'\n'"${out}"
       fi
     else
       rc=0
@@ -208,14 +220,23 @@ for f in "${files[@]}"; do
       esac
     fi
   done <<<"${parsed}"
+}
+
+# files_done counts the files that were fully checked. If bash drops the loop on an error nobody foresaw (08 read as an
+# octal number once did), the count is short and the run fails instead of ending in 0.
+files_done=0
+for f in "${files[@]}"; do
+  check_file "${f}"
+  files_done=$((files_done + 1))
 done
+if [[ "${files_done}" -ne "${#files[@]}" ]]; then cant "the check did not finish: ${files_done} of ${#files[@]} files were checked"; fi
 
 if [[ "${failures}" -gt 0 || "${unchecked}" -gt 0 ]]; then
   msg=""
   if [[ "${failures}" -gt 0 ]]; then msg="policy failures: ${failures}"; fi
   if [[ "${unchecked}" -gt 0 ]]; then msg="${msg:+${msg}, }could not be checked: ${unchecked}"; fi
   echo "base image verification failed (${msg})" >&2
-  # A policy failure wins over a check that could not be made.
+  # A policy failure wins over a check that could not be made (a missing cosign already stopped the run with 127).
   if [[ "${failures}" -gt 0 ]]; then exit 1; fi
   exit 3
 fi

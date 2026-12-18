@@ -247,7 +247,7 @@ SH
   cat > "$BIN/cosign" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$COSIGN_LOG"
-printf 'line one\nerror: no matching signatures\nline three\n' >&2
+printf 'line one\nerror: unexpected verifier result\nline three\n' >&2
 exit 1
 SH
   echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.bad

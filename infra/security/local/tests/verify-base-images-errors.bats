@@ -100,10 +100,18 @@ setup() {
   printf 'ARG TARGETARCH=x\nFROM scratch\n' > Dockerfile.c
   # shellcheck disable=SC2016 # Dockerfile text
   echo 'FROM debian:${TAG}' > Dockerfile.d
-  for f in Dockerfile.a Dockerfile.b Dockerfile.c Dockerfile.d; do
-    run bash "$SCRIPT" "$f"
-    [ "$status" -eq 1 ]
-  done
+  run bash "$SCRIPT" Dockerfile.a
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.a:1: debian:13-slim is not pinned by digest"* ]]
+  run bash "$SCRIPT" Dockerfile.b
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.b:1: example.com/o/i@$D is neither distroless nor listed"*"classify it"* ]]
+  run bash "$SCRIPT" Dockerfile.c
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.c:1: an ARG may not set TARGETARCH: ARG TARGETARCH=x"* ]]
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.d:1: unparsable FROM: FROM debian:"* ]]
 }
 
 @test "an unreadable list of unsigned bases could not be checked: exit 3, not 'classify it'" {
@@ -135,12 +143,12 @@ setup() {
 
 @test "BASE_IMAGES_ATTEMPTS and BASE_IMAGES_BACKOFF that are not numbers are misuse: exit 2, value not printed" {
   echo "FROM scratch" > Dockerfile.scratch
-  for v in 0 abc -1 "" 1.5 "3 4"; do
+  for v in 0 abc -1 1.5 "3 4" 01 1234567890; do
     BASE_IMAGES_ATTEMPTS="$v" run bash "$SCRIPT" Dockerfile.scratch
     [ "$status" -eq 2 ]
     [[ "$output" == *"BASE_IMAGES_ATTEMPTS"* ]]
   done
-  for v in abc -1 "" 1.5 "3 4"; do
+  for v in abc -1 1.5 "3 4" 08 00 007 1234567890; do
     BASE_IMAGES_BACKOFF="$v" run bash "$SCRIPT" Dockerfile.scratch
     [ "$status" -eq 2 ]
     [[ "$output" == *"BASE_IMAGES_BACKOFF"* ]]
@@ -185,4 +193,100 @@ setup() {
   echo "FROM debian:13-slim@$D" > Dockerfile.deb
   run bash "$SCRIPT" Dockerfile.deb
   [ "$status" -eq 0 ]
+}
+
+@test "an empty BASE_IMAGES_ATTEMPTS or BASE_IMAGES_BACKOFF means the default" {
+  echo "FROM scratch" > Dockerfile.scratch
+  BASE_IMAGES_ATTEMPTS="" BASE_IMAGES_BACKOFF="" run bash "$SCRIPT" Dockerfile.scratch
+  [ "$status" -eq 0 ]
+  stub cosign 'echo "no signatures found" >&2; exit 1'
+  echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
+  BASE_IMAGES_ATTEMPTS="" run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+}
+
+@test "a backoff of 08 is refused, so no failed signature can end in exit 0" {
+  stub cosign 'echo "error: something unknown" >&2; exit 1'
+  echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
+  BASE_IMAGES_BACKOFF=08 run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 2 ]
+}
+
+@test "when the loop is dropped by an unforeseen error the run fails with 'did not finish', not 0" {
+  # A copy without the backoff check, so the octal error of 08 happens inside the loop.
+  sed '/BASE_IMAGES_BACKOFF must be/d' "$SCRIPT" > "$BATS_TEST_TMPDIR/v.sh"
+  cp "$(dirname "$SCRIPT")/unsigned-base-images.tsv" "$BATS_TEST_TMPDIR/"
+  stub cosign 'echo "error: something unknown" >&2; exit 1'
+  echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
+  BASE_IMAGES_BACKOFF=08 run bash "$BATS_TEST_TMPDIR/v.sh" Dockerfile.d
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the check did not finish"* ]]
+}
+
+@test "a wrong signature is never read as unreachable, even when its text names tuf or a 503 follows" {
+  stub cosign 'echo "Error: no matching signatures: got subjects [https://github.com/x/tuf-demo/a], Check your TUF root" >&2; exit 1'
+  echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not verify"* ]]
+  [ "$(grep -c '^cosign verify' "$STUB_LOG")" -eq 1 ]
+  : > "$STUB_LOG"
+  stub cosign 'if [ "$(grep -c "^cosign verify" "$STUB_LOG")" -eq 1 ]; then echo "none of the expected identities matched" >&2; else echo "503 service unavailable" >&2; fi; exit 1'
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^cosign verify' "$STUB_LOG")" -eq 1 ]
+  : > "$STUB_LOG"
+  stub cosign 'if [ "$(grep -c "^cosign verify" "$STUB_LOG")" -eq 1 ]; then echo "503 service unavailable" >&2; else echo "cert verification failed: Check your TUF root" >&2; fi; exit 1'
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^cosign verify' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "an image name with a character outside the allowed set is a policy failure" {
+  : > unsigned.tsv
+  export BASE_IMAGES_UNSIGNED="$PWD/unsigned.tsv"
+  printf 'FROM ex\\ample.com/i@%s\n' "$D" > Dockerfile.d
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a character an image name may not hold"* ]]
+}
+
+@test "a tag is the colon in the last path component only: debian:5000/x:1 is not debian" {
+  printf 'debian\tno signature\n' > unsigned.tsv
+  export BASE_IMAGES_UNSIGNED="$PWD/unsigned.tsv"
+  echo "FROM debian:5000/x:1@$D" > Dockerfile.d
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"classify it"* ]]
+  echo "FROM debian:13-slim@$D" > Dockerfile.e
+  run bash "$SCRIPT" Dockerfile.e
+  [ "$status" -eq 0 ]
+}
+
+@test "a tracked Dockerfile with a letter outside ASCII in its path is read, not dropped" {
+  local r="$BATS_TEST_TMPDIR/repo"
+  git init -q "$r"
+  mkdir -p "$r/infra/security/local"
+  cp "$SCRIPT" "$r/infra/security/local/"
+  echo "FROM scratch" > "$r/Dockerfile.é"
+  git -C "$r" add Dockerfile.é
+  run bash "$r/infra/security/local/verify-base-images.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1 files read"* ]]
+}
+
+@test "cosign gets no input, so a wrapper that reads it cannot eat the rest of the images" {
+  stub cosign 'cat >/dev/null'
+  printf 'FROM gcr.io/distroless/static-debian13@%s\nCOPY --from=gcr.io/distroless/base-debian13@%s /a /b\n' "$D" "$D" > Dockerfile.two
+  run bash "$SCRIPT" Dockerfile.two
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^cosign verify' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "the did-not-verify message names cosign's exit code" {
+  stub cosign 'echo "no signatures found" >&2; exit 7'
+  echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d
+  run bash "$SCRIPT" Dockerfile.d
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cosign exit 7"* ]]
 }
