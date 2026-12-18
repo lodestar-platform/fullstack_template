@@ -56,6 +56,9 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
   are **never printed whole** (values are masked like `su****`), and the secret
   scripts **refuse to run as root**.
+- **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
+  with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
+  and `step_begin`/`step_end` with a `summary` table printed at exit. The `log_*` helpers stay.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).
