@@ -1207,7 +1207,17 @@ cmd_all() {
 # absolute so it resolves against the repo, not the caller's cwd), dry-run-aware
 # (DRY_RUN=true prints what would be removed and deletes nothing), and guarded:
 # an empty, "/", or the repo-root path is refused rather than `rm -rf`'d.
+# It lists what it will remove and asks `confirm` first (--yes/-y answers it;
+# with no TTY and no yes it exits 2), and a SEC_OUTPUT_DIR that resolves
+# outside the repo is refused (exit 2) unless DEVSEC_CLEAN_OUTSIDE=1.
 cmd_clean() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --yes|-y) LIB_ASSUME_YES=true ;;
+      *) error "clean: unknown argument: $a (only --yes/-y)"; return 2 ;;
+    esac
+  done
   lib_banner "clean" "Remove local security artifacts"
   _bootstrap
   _prep_scan_env
@@ -1223,13 +1233,40 @@ cmd_clean() {
     sec_dir="${REPO_ROOT%/}/${SEC_OUTPUT_DIR%/}"
   fi
 
+  # Refuse a directory that resolves (.. and symlinks followed) outside the repo.
+  if [[ -n "$sec_dir" && "${DEVSEC_CLEAN_OUTSIDE:-}" != "1" ]]; then
+    local real_dir real_root
+    real_dir="$(realpath -m -- "$sec_dir")"
+    real_root="$(realpath -m -- "$REPO_ROOT")"
+    if [[ "${real_dir}/" != "${real_root%/}/"* ]]; then
+      error "clean: refusing '${sec_dir}' (resolves to '${real_dir}', outside the repo); set DEVSEC_CLEAN_OUTSIDE=1 to allow it"
+      return 2
+    fi
+  fi
+
   local -a targets=()
   [[ -n "$sec_dir" ]] && targets+=("$sec_dir")
   [[ -f "${REPO_ROOT%/}/scan.env" ]] && targets+=("${REPO_ROOT%/}/scan.env")
 
   (( ${#targets[@]} > 0 )) || { success "nothing to clean (no local security artifacts found)"; return 0; }
 
-  local removed=0 would=0 failed=0 t
+  # List what exists (and is not an unsafe path), then confirm before removing.
+  local -a present=()
+  local t
+  for t in "${targets[@]}"; do
+    [[ -z "$t" || "$t" == "/" || "$t" == "${REPO_ROOT%/}" ]] && continue
+    [[ -e "$t" || -L "$t" ]] && present+=("$t")
+  done
+  if (( ${#present[@]} > 0 )) && [[ "$DRY_RUN" != "true" ]]; then
+    for t in "${present[@]}"; do ui::info "will remove ${t}"; done
+    if [[ "${LIB_ASSUME_YES}" != "true" && ! -t 2 ]]; then
+      error "clean: not a terminal and no confirmation; pass --yes to remove the paths above"
+      return 2
+    fi
+    confirm "Remove ${#present[@]} path(s) listed above?" || return 1
+  fi
+
+  local removed=0 would=0 failed=0
   for t in "${targets[@]}"; do
     # Refuse empty / root / repo-root targets — defense against a mis-resolved
     # `rm -rf` taking something far bigger than the scan artifacts.
@@ -1308,7 +1345,8 @@ Subcommands:
   audit          Run the security audit
   ci-hardening   Check CI supply-chain hardening
   all            Run every step
-  clean          Remove local security artifacts
+  clean          Remove local security artifacts; asks first (--yes/-y answers; no TTY needs --yes);
+                 a SEC_OUTPUT_DIR outside the repo is refused unless DEVSEC_CLEAN_OUTSIDE=1
   help           Show this help
 
 Environment (derived from git when unset):
@@ -1350,7 +1388,7 @@ main() {
     audit)          cmd_audit        || exit $? ;;
     ci-hardening)   cmd_ci_hardening || exit $? ;;
     all)            cmd_all || exit $? ;;
-    clean)          cmd_clean || exit $? ;;
+    clean)          cmd_clean "${@:2}" || exit $? ;;
     _selftest_env)  _selftest_env ;;
     *)              die "unknown subcommand: $cmd (try 'devsec.sh help')" ;;
   esac

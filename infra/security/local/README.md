@@ -133,7 +133,7 @@ Values loaded from `.env.local` are **never sourced** (parsed, not executed).
 | `audit`      | `pip-audit` over the repo's Python deps — *report-only* |
 | `ci-hardening` | Check CI supply-chain hardening |
 | `all`        | Run the whole chain in CI order + apply the fail policy |
-| `clean`      | Remove local security artifacts (never source, `.env.local`, or images) |
+| `clean`      | Remove local security artifacts (never source, `.env.local`, or images). Lists the paths and asks first; `--yes`/`-y` answers, and with no terminal it exits 2 without `--yes`. A `SEC_OUTPUT_DIR` that resolves outside the repo is refused (exit 2) unless `DEVSEC_CLEAN_OUTSIDE=1` |
 | `help`       | Show usage |
 
 ## Fail policy (mirrors the CI gate)
