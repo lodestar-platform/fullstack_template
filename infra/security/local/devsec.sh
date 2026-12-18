@@ -3,7 +3,8 @@
 # devsec.sh — Local runner for the project's CI supply-chain security
 # steps, so a developer can run them on a laptop instead of in CI.
 #
-# Invariant: the CI scripts under infra/security/*.sh are never edited; every
+# Invariant: the CI scripts under infra/security/*.sh are changed only with the pinned blob ids and a
+# CHANGELOG Security or Changed entry, never to adapt them locally; every
 # local adaptation lives under infra/security/local/ (this file included).
 #
 # This file holds the orchestrator skeleton, the local build coordinates, tool provisioning,
@@ -1267,7 +1268,7 @@ usage() {
 Usage: devsec.sh <subcommand> [args...]
 
 Local runner for the project's CI supply-chain security steps.
-The CI scripts under infra/security/*.sh are never edited; all local
+The CI scripts under infra/security/*.sh are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry; all local
 adaptation lives under infra/security/local/ (this file included).
 
 Subcommands:

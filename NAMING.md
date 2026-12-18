@@ -181,8 +181,8 @@ Listed in `tools/naming-exceptions.txt`, so nobody "fixes" them:
 
 - **The eight frozen scripts** `infra/security/_helpers.sh`, `sbom-generate.sh`, `scan-vulnerabilities.sh`,
   `scan-licenses.sh`, `generate-vex.sh`, `check-ci-hardening.sh`, `tools-install.sh`, `verify-image-digest.sh`:
-  `CONVENTIONS.md` and `AGENTS.md` rule 6 forbid editing them, so their file, function and variable names
-  stay. Their callers may wrap them. Only a frozen script that breaks a rule today has a line in the
+  `CONVENTIONS.md` and `AGENTS.md` rule 6 allow them to be changed only with the pinned blob ids and a CHANGELOG Security or Changed entry; their file, function and variable names
+  stay, so callers do not break. Their callers may wrap them. Only a frozen script that breaks a rule today has a line in the
   exceptions file (a line that matches nothing is stale); a clean one needs none, and a future rule that
   flags one gets its line then.
 - **Platform and tool file names:** lock files (`uv.lock`, `pnpm-lock.yaml`, `mise.lock`), GitHub's issue-form

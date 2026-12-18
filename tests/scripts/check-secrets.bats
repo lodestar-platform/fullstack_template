@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # check-secrets.bats — scripts/ci/check-secrets.sh in a temp directory of secret templates: placeholders pass, real
-# values fail, what is skipped. Known bugs and the value-in-the-log exposure are pinned with "# bug: fixed in T2x";
+# values fail, what is skipped. Known bugs and the value-in-the-log exposure were pinned with "# bug: fixed in T2x";
 # the SENTINEL test shows today's leak and flips in T2a2.
 # -----------------------------------------------------------------------------
 
@@ -98,45 +98,87 @@ YAML
   [[ "$output" == *"No secret files found."* ]]
 }
 
-@test "bug: the real value is printed into the log (SENTINEL; fixed in T2a2, which hides it)" {
+@test "a real value is never printed, nor its key: the file and line are (SENTINEL)" {
   secret charts/x/secret.yaml <<'YAML'
   PASSWORD: SENTINEL-real-value-77
 YAML
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"SENTINEL-real-value-77"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" != *"PASSWORD"* ]]
+  [[ "$output" == *"./charts/x/secret.yaml:4: (value hidden)"* ]]
 }
 
-@test "bug: values starting with + \$ ! { are not checked (false negatives; fixed in T2a3)" {
+@test "a line inside a multi-line value: nothing of it is printed (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  TOKEN: |
+    SENTINEL_live_4eC39Hq:extra
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
+}
+
+@test "a quoted value that runs onto a line at the key indent: nothing of it is printed (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  A: "line1
+  SENTINELword:foo"
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
+@test "a key that is not a plain name is not printed either: file and line only (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  "SENTINEL-key=SENTINEL-value": SENTINEL-real-value-78
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" == *"./secret.yaml:4: (value hidden)"* ]]
+}
+
+@test "a value is real whatever its first character: + \$ ! { - _ . @" {
   secret secret.yaml <<'YAML'
   A: +realvalue
   B: $realvalue
   C: !realvalue
   D: {realvalue}
+  E: -realvalue
+  F: _realvalue
+  G: .realvalue
+  H: "@realvalue"
 YAML
   run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  for n in 4 5 6 7 8 9 10 11; do
+    [[ "$output" == *"./secret.yaml:$n: (value hidden)"* ]]
+  done
 }
 
-@test "bug: a real value under data: is not checked, only stringData: (fixed in T2a3)" {
+@test "a real value under data: is checked too" {
   printf 'apiVersion: v1\nkind: Secret\ndata:\n  K: cmVhbHZhbHVl\n' > secret.yaml
   run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./secret.yaml:4: (value hidden)"* ]]
 }
 
-@test "bug: only files named secret.yaml and secret.yml are scanned (fixed in T2a3)" {
-  secret charts/x/secrets.yaml <<'YAML'
+@test "every *secret*.yaml and *secret*.yml is scanned, in any letter case" {
+  for f in charts/x/secrets.yaml charts/x/db-secret.yaml charts/x/DB-Secret.YML; do
+    secret "$f" <<'YAML'
   K: realvalue9
 YAML
-  secret charts/x/db-secret.yaml <<'YAML'
-  K: realvalue9
-YAML
+  done
   run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"No secret files found."* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./charts/x/secrets.yaml:4: (value hidden)"* ]]
+  [[ "$output" == *"./charts/x/db-secret.yaml:4: (value hidden)"* ]]
+  [[ "$output" == *"./charts/x/DB-Secret.YML:4: (value hidden)"* ]]
 }
 
-@test "bug: a find failure (an unreadable directory) is swallowed, and the check passes (fixed in T2a3)" {
+@test "a find failure (an unreadable directory) fails the check, with find's message" {
   secret charts/x/secret.yaml <<'YAML'
   K: realvalue9
 YAML
@@ -145,6 +187,117 @@ YAML
   printf '#!/usr/bin/env bash\necho "find: cannot read" >&2\nexit 1\n' > "$BATS_TEST_TMPDIR/fbin/find"
   chmod +x "$BATS_TEST_TMPDIR/fbin/find"
   PATH="$BATS_TEST_TMPDIR/fbin:$PATH" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::check-secrets: find failed (exit 1), so not every file was checked: find: cannot read"* ]]
+  [[ "$output" != *"No secret files found"* ]]
+}
+
+@test "a document of another kind is skipped, also next to a Secret in the same file" {
+  mkdir -p charts/x
+  printf 'apiVersion: v1\nkind: ConfigMap\ndata:\n  K: plainvalue\n---\napiVersion: v1\nkind: Secret\nstringData:\n  P: REPLACE_WITH_P\n' > charts/x/db-secret.yaml
+  printf 'apiVersion: external-secrets.io/v1\nkind: ExternalSecret\ndata:\n  K: plainvalue\n---\nkind: Secret\nstringData:\n  P: realvalue\n' > charts/x/externalsecret.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./charts/x/externalsecret.yaml:8: (value hidden)"* ]]
+  [[ "$output" != *"externalsecret.yaml:4:"* ]]
+  [[ "$output" != *"db-secret.yaml:4:"* ]]
+}
+
+@test "Helm template values pass: whole or inside a value, quoted, control and comment lines" {
+  secret secret.yaml <<'YAML'
+  {{- /* a note: with a colon */}}
+  {{- if .Values.x }}
+  A: {{ .Values.a | quote }}
+  B: "{{ .Values.b }}"
+  {{- end }}
+  C: postgres://{{ .Values.user }}@db
+  {{ $k }}: {{ $v | b64enc }}
+YAML
+  run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"No secret files found. Skipping check."* ]]
+}
+
+@test "a block scalar's lines are its value: a placeholder or template passes, text fails (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  OK: |
+    REPLACE_WITH_CERT
+  CFG: |-
+    {{- toYaml .Values.cfg | nindent 4 }}
+  BAD: |
+    SENTINEL-line-one
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./secret.yaml:9: (value hidden)"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" != *"secret.yaml:5:"* ]]
+  [[ "$output" != *"secret.yaml:7:"* ]]
+}
+
+@test "null, ~, empty values and a placeholder followed by a comment pass" {
+  secret secret.yaml <<'YAML'
+  A: null
+  B: ~
+  C:
+  D: REPLACE_WITH_D # set by the adopter
+  E: ""
+  F: ''
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a flow mapping with values is checked; an empty one passes" {
+  printf 'kind: Secret\nstringData: {K: realvalue}\n' > secret.yaml
+  printf 'kind: Secret\ndata: {}\n' > other-secret.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./secret.yaml:2: (value hidden)"* ]]
+  [[ "$output" != *"other-secret.yaml:2:"* ]]
+}
+
+@test "node_modules and .venv are pruned at any depth" {
+  for d in frontend/node_modules/pkg services/api/.venv/lib; do
+    secret "$d/secret.yaml" <<'YAML'
+  K: realvalue9
+YAML
+  done
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No secret files found."* ]]
+}
+
+@test "an unreadable file fails the check, naming it" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads any file"
+  secret secret.yaml <<'YAML'
+  K: REPLACE_WITH_K
+YAML
+  chmod 000 secret.yaml
+  run bash "$SCRIPT"
+  chmod 600 secret.yaml
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::check-secrets: cannot read ./secret.yaml"* ]]
+  [[ "$output" != *"All secret templates contain only placeholder values."* ]]
+}
+
+@test "a quoted value ends at its first closing quote: a comment cannot make it pass" {
+  secret secret.yaml <<'YAML'
+  K: "hunter2" # see "{{ x }}"
+  L: 'hunter3' # see '{{ y }}'
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./secret.yaml:4: (value hidden)"* ]]
+  [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
+}
+
+@test "a placeholder is one REPLACE_WITH_ word: text after it is a real value" {
+  secret secret.yaml <<'YAML'
+  OK: REPLACE_WITH_DB-PASSWORD.v2
+  BAD: REPLACE_WITH_X realsecret
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
+  [[ "$output" != *"secret.yaml:4:"* ]]
 }
