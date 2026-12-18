@@ -1012,7 +1012,7 @@ need_script() {
 }
 
 # locked CODE — a script that sources the library with a private lock directory and runs CODE.
-locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; source "$1"; eval "$2"' _ "$LIB" "$1"; }
+locked() { env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; source "$1"; eval "$2"' _ "$LIB" "$1"; }
 
 @test "run_lock: a second holder is refused with exit 2 naming the first pid and command" {
   run --separate-stderr locked 'run_lock t1; echo "me=$$"; ( run_lock t1 ); echo "second=$?"'
@@ -1041,11 +1041,13 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"symlink"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/victim" ]
-  rm -rf "$BATS_TEST_TMPDIR/run"; mkdir -p "$BATS_TEST_TMPDIR/elsewhere" "$BATS_TEST_TMPDIR/run"
+  # a symlinked directory is resolved physically; this target is mode 775, so it is refused (no fallback here)
+  rm -rf "$BATS_TEST_TMPDIR/run"; mkdir -p "$BATS_TEST_TMPDIR/elsewhere" "$BATS_TEST_TMPDIR/run"; chmod 700 "$BATS_TEST_TMPDIR/run"
+  chmod 775 "$BATS_TEST_TMPDIR/elsewhere"
   ln -s "$BATS_TEST_TMPDIR/elsewhere" "$d"
   run --separate-stderr locked 'run_lock t5'
   [ "$status" -eq 2 ]
-  [[ "$stderr" == *"symlink"* ]]
+  [[ "$stderr" == *"not 700"* && "$stderr" == *"no safe lock directory"* ]]
   run locked 'run_lock "../x"'
   [ "$status" -eq 2 ]
 }
@@ -1171,20 +1173,63 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
   [[ "$stderr" != *"unknown"* ]]
 }
 
+# stat_foreign SUFFIX — a stat stub in $BATS_TEST_TMPDIR/sbin reporting owner 4242 for any path ending in SUFFIX.
+stat_foreign() {
+  mkdir -p "$BATS_TEST_TMPDIR/sbin"
+  printf '#!/bin/sh\nfor a; do l="$a"; done\ncase "$l" in *%s) echo "4242 755"; exit 0;; esac\nexec /usr/bin/stat "$@"\n' "$1" >"$BATS_TEST_TMPDIR/sbin/stat"
+  chmod +x "$BATS_TEST_TMPDIR/sbin/stat"
+}
+
 @test "run_lock: without XDG_RUNTIME_DIR it uses TMPDIR, else HOME/.cache; a loose directory mode is refused; missing flock says util-linux" {
   export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"
   run env -u XDG_RUNTIME_DIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
   [ -f "$TMPDIR/lodestar-locks/t7.lock" ]
-  run env -u XDG_RUNTIME_DIR TMPDIR=/tmp bash -c 'source "$LIB"; run_lock t7'
+  run env -u XDG_RUNTIME_DIR -u TMPDIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
   [ -f "$HOME/.cache/lodestar/locks/t7.lock" ]
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run2"; mkdir -p "$XDG_RUNTIME_DIR/lodestar-locks"; chmod 770 "$XDG_RUNTIME_DIR/lodestar-locks"
-  run --separate-stderr bash -c 'source "$LIB"; run_lock t8'
+  run --separate-stderr env -u TMPDIR -u HOME bash -c 'source "$LIB"; run_lock t8'
   [ "$status" -eq 2 ]
-  [[ "$stderr" == *"mode"* && "$stderr" == *"chmod 700"* ]]
+  [[ "$stderr" == *"mode 770, not 700; run chmod 700"* ]]
   run -127 --separate-stderr bash -c 'PATH="$BATS_TEST_TMPDIR/empty3"; mkdir -p "$PATH"; source "$LIB"; run_lock x'
   [[ "$stderr" == *"util-linux"* ]]
+}
+
+@test "run_lock: a TMPDIR written as tmp//x whose parent belongs to another user is skipped, and the next candidate works" {
+  export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME" "$BATS_TEST_TMPDIR/tmpd/x"
+  stat_foreign "/x"
+  run --separate-stderr env -u XDG_RUNTIME_DIR TMPDIR="$BATS_TEST_TMPDIR/tmpd//x" PATH="$BATS_TEST_TMPDIR/sbin:$PATH" bash -c 'source "$LIB"; run_lock t9'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"lock directory skipped"*"not yours"* ]]
+  [ -f "$HOME/.cache/lodestar/locks/t9.lock" ]
+}
+
+@test "run_lock: ~/.cache as a symlink into a directory whose real parent is another user's is skipped; all skipped is exit 2" {
+  export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME" "$BATS_TEST_TMPDIR/other/lodestar"
+  ln -s "$BATS_TEST_TMPDIR/other" "$HOME/.cache"
+  stat_foreign "/other/lodestar"
+  run --separate-stderr env -u XDG_RUNTIME_DIR -u TMPDIR PATH="$BATS_TEST_TMPDIR/sbin:$PATH" bash -c 'source "$LIB"; run_lock t10'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"parent is not yours"* && "$stderr" == *"no safe lock directory"* ]]
+}
+
+@test "run_lock: the holder line "PID command" is written into the lock file" {
+  run locked 'run_lock t11; cat "$XDG_RUNTIME_DIR/lodestar-locks/t11.lock"'
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ ^[0-9]+\  ]]
+}
+
+@test "retry arms nothing and refuses nothing when the script has its own EXIT, INT, TERM or HUP trap" {
+  run bash -c 'source "$LIB"; trap "rm -f x" EXIT; retry -- true; echo rc=$?'
+  [ "$status" -eq 0 ]
+  [ "$output" = "rc=0" ]
+  run bash -c 'source "$LIB"; trap "echo t" INT; retry -n 2 -- true; trap -p INT'
+  [ "$status" -eq 0 ]
+  [[ "$output" == "trap -- 'echo t' "*INT ]]
+  run bash -c 'source "$LIB"; trap "echo bye" EXIT; out=$(retry -- echo hi); echo "$out"'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'hi\nbye' ]
 }
 
 @test "retry: an INT during attempt 1 ends the script (130) even when CMD traps INT and exits 1" {

@@ -999,11 +999,33 @@ confirm_break_glass() {
   return 1
 }
 
+# _lib_lock_dir DIR — creates DIR (umask 077) and, if safe, sets REPLY to its physical path (0);
+# else REPLY is the reason (1). Safe: resolved with cd -P, owned by you, mode 700, and its real
+# parent owned by you, or by root with the sticky bit (so no one else can swap it).
+_lib_lock_dir() {
+  local d="$1" rd par u m
+  ( umask 077; mkdir -p -- "${d}" ) 2>/dev/null || true
+  rd="$(CDPATH='' cd -P -- "${d}" 2>/dev/null && pwd -P)" || rd=""
+  if [[ -z "${rd}" ]]; then REPLY="cannot create or enter it"; return 1; fi
+  _lib_stat_om "${rd}" || { REPLY="cannot stat it"; return 1; }
+  u="${REPLY% *}"; m="${REPLY#* }"
+  if [[ "${u}" != "$(id -u)" ]]; then REPLY="not owned by you"; return 1; fi
+  if [[ "${m: -3}" != "700" || ${#m} -gt 4 || ( ${#m} -eq 4 && "${m:0:1}" != "0" ) ]]; then REPLY="mode ${m}, not 700; run chmod 700"; return 1; fi
+  par="${rd%/*}"; [[ -n "${par}" ]] || par="/"
+  _lib_stat_om "${par}" || { REPLY="cannot stat its parent"; return 1; }
+  u="${REPLY% *}"; m="${REPLY#* }"
+  if [[ "${u}" != "$(id -u)" ]] && ! { [[ "${u}" == "0" ]] && (( 8#${m} & 8#1000 )); }; then
+    REPLY="its parent is not yours (or root's with the sticky bit)"; return 1
+  fi
+  REPLY="${rd}"
+}
+
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
-# The lock file is NAME.lock in $XDG_RUNTIME_DIR/lodestar-locks, else $TMPDIR/lodestar-locks
-# (TMPDIR set and not /tmp), else $HOME/.cache/lodestar/locks (never a fixed name in /tmp).
-# After mkdir the directory must not be a symlink, must be yours and mode 700, else exit 2
-# naming the fix; a symlinked lock file is refused too.
+# The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/lodestar-locks,
+# $TMPDIR/lodestar-locks, $HOME/.cache/lodestar/locks (_lib_lock_dir: resolved physically, yours,
+# mode 700, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
+# line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too, and
+# the holder line is written through the locked fd after checking it is the file at that path.
 # NAME is letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file
 # (data only: read back as text, never run). The flock is the truth and the line only
 # information, so the line is NOT cleared at release (it ends with the process). When held: a ✗
@@ -1020,23 +1042,22 @@ run_lock() {
     exit 2
   fi
   command -v flock >/dev/null 2>&1 || { fail "missing tool: flock; install util-linux (flock)"; exit 127; }
-  local dir file fd line pid cmd q
-  if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then dir="${XDG_RUNTIME_DIR}/lodestar-locks"
-  elif [[ -n "${TMPDIR:-}" && "${TMPDIR%/}" != "/tmp" ]]; then dir="${TMPDIR%/}/lodestar-locks"
-  elif [[ -n "${HOME:-}" ]]; then dir="${HOME}/.cache/lodestar/locks"
-  else fail "run_lock: no XDG_RUNTIME_DIR, TMPDIR or HOME for the lock directory; set one"; exit 2; fi
+  local dir file fd line pid cmd cand xdg="${XDG_RUNTIME_DIR:-}"
+  dir=""
+  for cand in "${xdg:+${xdg}/lodestar-locks}" "${TMPDIR:+${TMPDIR}/lodestar-locks}" "${HOME:+${HOME}/.cache/lodestar/locks}"; do
+    [[ -n "${cand}" ]] || continue
+    if _lib_lock_dir "${cand}"; then dir="${REPLY}"; break; fi
+    warn_line "lock directory skipped: ${cand}: ${REPLY}"
+  done
+  if [[ -z "${dir}" ]]; then
+    fail "no safe lock directory; set XDG_RUNTIME_DIR to a directory you own (mode 700)"; exit 2
+  fi
   file="${dir}/${name}.lock"
-  _lib_qpath "${dir}"; q="${REPLY}"
-  ( umask 077; mkdir -p -- "${dir}" ) 2>/dev/null || true
-  if [[ -L "${dir}" || ! -d "${dir}" || ! -O "${dir}" ]]; then
-    fail "lock directory is a symlink or not yours: ${dir}; remove it and rerun"; exit 2
-  fi
-  _lib_stat_om "${dir}" || true
-  if [[ "${REPLY#* }" != "700" && "${REPLY#* }" != "0700" ]]; then
-    fail "lock directory mode is ${REPLY#* }, not 700: ${dir}; run chmod 700 ${q}"; exit 2
-  fi
   if [[ -L "${file}" ]]; then fail "lock file is a symlink: ${file}; remove it"; exit 2; fi
   exec {fd}>>"${file}" || { fail "cannot open lock file ${file}; check the directory"; exit 2; }
+  if [[ -L "${file}" || ! "${file}" -ef "/dev/fd/${fd}" ]]; then
+    fail "lock file changed while opening: ${file}; remove it and rerun"; exit 2
+  fi
   if ! flock -n "${fd}"; then
     line=""; IFS= read -r line <"${file}" || true
     pid="${line%% *}"; cmd="${line#* }"
@@ -1052,7 +1073,7 @@ run_lock() {
     fi
     exit 2
   fi
-  printf '%s %s\n' "$$" "${0##*/}" >"${file}"
+  printf '%s %s\n' "$$" "${0##*/}" >"/dev/fd/${fd}"   # through the locked fd: the file just verified
 }
 
 # retry [-n N] [-d S] [-t S] -- CMD... (S52/S53) — runs CMD up to N times (default 3; long forms
@@ -1065,7 +1086,10 @@ run_lock() {
 # and 128+ (a signal, including INT/TERM): a retry cannot fix them. A shell function as CMD runs
 # without errexit, so it must `return` its status explicitly. With --foreground, grandchildren of
 # CMD can outlive -t (T6 note for retry.sh). retry arms the cleanup registry (exit_hook_add true,
-# S51) on its first call, so an INT/TERM ends the script even when CMD traps it and exits 1. For idempotent reads only (S53):
+# S51) on its first call when the script has none of its own EXIT/INT/TERM/HUP traps, so an
+# INT/TERM ends the script even when CMD traps it and exits 1. A script with its own INT trap
+# already stops after the attempt; one with only an EXIT trap keeps the limit that a CMD which
+# traps INT and exits normally is retried. For idempotent reads only (S53):
 # never wrap an apply, create, delete, patch or upgrade. Misuse of retry itself: exit 2.
 retry() {
   local n=3 d=1 t="" sleeper="${LIB_RETRY_SLEEP:-sleep}" i rc=0 rt_cmd="" arg quoted wait
@@ -1083,7 +1107,12 @@ retry() {
     fail "retry: need whole numbers and a command; usage: retry [-n N] [-d S] [-t S] -- CMD..."
     exit 2
   fi
-  [[ ${#_LIB_EXIT_HOOKS[@]} -gt 0 ]] || exit_hook_add true
+  if [[ ${#_LIB_EXIT_HOOKS[@]} -eq 0 ]]; then   # arm the registry only when the script has no trap of its own
+    local tr own=0
+    local traps; traps="$(trap -p EXIT INT TERM HUP)"   # in $(...) bash still lists the parent's traps
+    while IFS= read -r tr; do [[ -z "${tr}" || "${tr}" == "trap -- '' "* ]] || own=1; done <<<"${traps}"
+    [[ ${own} -eq 1 ]] || exit_hook_add true
+  fi
   if [[ -n "${t}" ]]; then
     command -v timeout >/dev/null 2>&1 || { fail "missing tool: timeout; install coreutils (timeout)"; exit 127; }
   fi
