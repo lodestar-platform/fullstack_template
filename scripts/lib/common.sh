@@ -443,14 +443,24 @@ need_label() {
   LIB_EXIT="${LIB_EXIT:-2}" die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"
 }
 
-# require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request
-# limit, never retried. kubectl's own error is not printed (it holds the server's address).
+# require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request limit,
+# and the answer must be a Kubernetes version document. This script never repeats it (client-go itself repeats a
+# request that gets a Retry-After). kubectl's own error and the answer are never printed (they hold the server's
+# address). --request-timeout does not cover a kubeconfig sign-in plugin, so where `timeout` exists the call runs
+# under it, ending at the limit plus 5 seconds; without `timeout` (macOS without coreutils) a plugin that waits for
+# a browser can hold the check longer. --foreground keeps Ctrl-C working. The input is closed: a context without
+# credentials makes kubectl ask for a user name, and the limit does not cover that either.
 require_kube() {
   need_cmd kubectl
   need_request_limit
-  # </dev/null: a context without credentials makes kubectl ask for a user name, and the limit does not cover that.
-  if ! kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version >/dev/null 2>&1 </dev/null; then
-    die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request; run kubectl get --raw /version to see why. Are credentials/context set?"
+  local out rc=0 guard=()
+  command -v timeout >/dev/null 2>&1 && guard=(timeout --foreground -k 5 "$((DEPLOY_REQUEST_TIMEOUT_SECONDS + 5))")
+  out="$(${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?"
+  fi
+  if [[ "${out}" != *'"gitVersion"'* ]]; then
+    die "the address answers but is no Kubernetes API (no gitVersion in the answer); run kubectl get --raw /version to see what answers. Is the right context set?"
   fi
 }
 
