@@ -21,24 +21,24 @@ setup() {
   [ "$output" = $'app-dep\t4\tCVE-2025-0001\tflask@3.0\tHIGH\t' ]
 }
 
-@test "a malformed Grype file prints nothing: only jq's exit code (5) tells it from no findings" { # bug: fixed in T2a5 (infra B11: a message naming the file)
+@test "a malformed Grype file is an error naming the file (exit 5), not an empty result" {
   printf '{"matches": [' > bad.json
   run bash "$ORIGIN" rows bad.json
   [ "$status" -eq 5 ]
-  [ -z "$output" ]
+  [[ "$output" == *"::error::could not parse Grype JSON"*"bad.json"* ]]
 }
 
-@test "a missing Grype file prints nothing either (jq exit 2)" { # bug: fixed in T2a5 (infra B11)
+@test "a missing Grype file is an error naming the file (jq exit 2)" {
   run bash "$ORIGIN" rows nope.json
   [ "$status" -eq 2 ]
-  [ -z "$output" ]
+  [[ "$output" == *"::error::could not parse Grype JSON"*"nope.json"* ]]
 }
 
-@test "the summary of a malformed file prints nothing (exit 5)" { # bug: fixed in T2a5 (infra B11)
+@test "the summary of a malformed file is an error naming the file (exit 5)" {
   printf 'not json' > bad.json
   run bash "$ORIGIN" summary bad.json
   [ "$status" -eq 5 ]
-  [ -z "$output" ]
+  [[ "$output" == *"::error::could not parse Grype JSON"*"bad.json"* ]]
 }
 
 @test "an unknown subcommand exits 2 with the usage" {

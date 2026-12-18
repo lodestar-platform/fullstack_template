@@ -149,8 +149,8 @@ actions under `.github/actions/`, so each concern stays in one file.
 `config.yaml` → `infra/security/local/scan-<name>.sh` → CI job → `devsec.sh` subcommand → bats test)
 and the two invariants that keep the template sound:
 
-- **Never edit the eight frozen `infra/security/*.sh` scripts** (incl. `_helpers.sh`) — new scanner logic goes under
-  `infra/security/local/`. (`AGENTS.md` records the owner-approved one-time edits.)
+- **The eight frozen `infra/security/*.sh` scripts** (incl. `_helpers.sh`) are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry; new scanner logic goes under
+  `infra/security/local/`. (`AGENTS.md` records the owner-approved edits.)
 - **Checksum-verified installs only** (never `curl | bash`); a failed install degrades to an honest
   `SKIPPED`, never a false green.
 
@@ -241,7 +241,7 @@ Correctness / conventions
 - [ ] No duplicated source of truth (command / version / path has one home).
 - [ ] Helm/chart changes are per-env values only; no pinned image tags by hand.
 - [ ] No image push/sign/attest job runs on this PR (`main` and `v*` tags only); a local-build check job has no login, secret or cache.
-- [ ] Did NOT edit the eight frozen infra/security/*.sh scripts (incl. `_helpers.sh`; local/ only).
+- [ ] Changed none of the eight frozen infra/security/*.sh scripts (incl. `_helpers.sh`), or only with the pinned blob ids and a CHANGELOG Security or Changed entry (new scanner logic: local/ only).
 
 Gates
 - [ ] Backend:  make check && make test   → green

@@ -34,13 +34,13 @@ setup() {
   [[ "$output" == *"Dockerfile.none: no such Dockerfile"* ]]
 }
 
-@test "a Dockerfile that exists but cannot be read verifies nothing and still exits 0" { # bug: fixed in T2a5 (infra B8: a parse failure is an error)
+@test "a Dockerfile that exists but cannot be read is an error naming it: exit 1, nothing verified" {
   [ "$(id -u)" -ne 0 ] || skip "root reads any file"
   echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.locked
   chmod 000 Dockerfile.locked
   run bash "$SCRIPT" Dockerfile.locked
-  [ "$status" -eq 0 ]
-  [[ "$output" != *"::error::"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::Dockerfile.locked: could not parse the Dockerfile"* ]]
   [[ "$output" != *"verified:"* ]]
   run ! stub_called "cosign verify"
 }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted.
+Accepted. Amended on 2026-12-17 (how a frozen script may change).
 
 ## Date
 
@@ -35,3 +35,10 @@ rule 6.
 - [`AGENTS.md`](../../AGENTS.md) (rule 6), [`CONVENTIONS.md`](../../CONVENTIONS.md)
 - [`infra/security/local/README.md`](../../infra/security/local/README.md)
 - [`agent/skills/add-supply-chain-scanner/SKILL.md`](../../agent/skills/add-supply-chain-scanner/SKILL.md)
+
+## Amended 2026-12-17
+
+- **A frozen script may change, under conditions.** The rule above, one-time owner-approved exceptions, is now: a frozen
+  script is "changed only with the pinned blob ids and a CHANGELOG Security or Changed entry". The owner asked for the
+  change on 2026-12-12. The first use is `scan-vulnerabilities.sh` (a failed grype report write is an error; stray
+  options and words exit 2). The decision above stands for new logic: it goes under `infra/security/local/`.
