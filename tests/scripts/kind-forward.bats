@@ -343,8 +343,50 @@ cut_at() { # the pattern of the line to stop before
 @test "a TERM between the start of the command and the note of its pid stops the command" {
   printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "$BATS_TEST_TMPDIR/cmd.pid" > "$SHOW"
   cut_at 'cmd_pid=\$!'
+  # Not under run: a command left running would hold run's pipe for its whole life, and the test would wait for it.
+  rc=0
+  bash "$CUT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 || rc=$?
+  left=0
+  kill -0 "$(cat "$BATS_TEST_TMPDIR/cmd.pid")" 2>/dev/null && left=1
+  [ "$left" -eq 0 ] || kill "$(cat "$BATS_TEST_TMPDIR/cmd.pid")"
+  [ "$rc" -eq 143 ]
+  [ "$left" -eq 0 ]
+  all_stopped
+}
+
+# The cleanup runs before the first background command, where $! is unset.
+early_stop_leaves_nothing() { # the folder the script made in TMPDIR is gone, nothing says unbound
+  [[ "$output" != *"unbound"* ]]
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "a missing kubeconfig leaves no temporary folder and no unbound variable" {
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp1"; mkdir "$TMPDIR"
+  rm "$KIND_DIR/kubeconfig"
+  run bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 1 ]
+  early_stop_leaves_nothing
+}
+
+@test "a server that does not answer leaves no temporary folder and no unbound variable" {
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp2"; mkdir "$TMPDIR"
+  STUB_VERSION_FAIL=1 run bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 1 ]
+  early_stop_leaves_nothing
+}
+
+@test "a TERM before the first forward leaves no temporary folder and no unbound variable" {
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp3"; mkdir "$TMPDIR"
+  cut_at 'API_VERSION="\$(kcs get'
   run bash "$CUT" "$SHOW"
   [ "$status" -eq 143 ]
-  all_stopped
-  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/cmd.pid")"
+  early_stop_leaves_nothing
+}
+
+@test "under RUNNER_TEMP a failure before the first forward leaves no error file" {
+  export RUNNER_TEMP="$BATS_TEST_TMPDIR/runner"
+  STUB_VERSION_FAIL=1 run bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"unbound"* ]]
+  [ -z "$(find "$RUNNER_TEMP" -name 'version-*.err')" ]
 }

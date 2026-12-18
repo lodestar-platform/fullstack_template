@@ -75,7 +75,7 @@ cleanup() {
   trap '' INT TERM HUP
   # $! is the last background process started: one that was started but not yet noted in cmd_pid or pids,
   # when a signal came between the two, is stopped too.
-  local last="$!" pid i stop=() known
+  local last="${!:-}" pid i stop=() known
   [[ -z "$cmd_pid" ]] || stop+=("$cmd_pid")
   known=" $cmd_pid ${pids[*]} "
   [[ -z "$last" || "$known" == *" $last "* ]] || stop+=("$last")
