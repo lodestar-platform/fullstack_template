@@ -159,13 +159,116 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ -z "$output" ]
 }
 
-@test "confirm reads the answer from stderr: y and yes (any case) pass, anything else aborts with 1" {
-  run bash -c 'exec 2< <(echo YES); source "$1"; confirm "go?"' _ "$LIB"
+# answer TEXT — a file standing in for /dev/tty (the test-only seam LIB_TEST_ONLY_TTY_DEVICE).
+answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/tty"; }
+
+@test "confirm reads the answer from the terminal: y and yes (any case) return 0, anything else 1" {
+  answer YES
+  run lib 'confirm "go?"'
   [ "$status" -eq 0 ]
-  run bash -c 'exec 2< <(echo n); source "$1"; confirm "go?" 2>&1' _ "$LIB"
+  answer y
+  run lib 'confirm "go?"'
+  [ "$status" -eq 0 ]
+  answer n
+  run lib 'confirm "go?"'
   [ "$status" -eq 1 ]
-  run bash -c 'exec 2< <(echo); source "$1"; confirm "go?"' _ "$LIB"
+  answer ""
+  run lib 'confirm "go?"'
   [ "$status" -eq 1 ]
+}
+
+@test "confirm ignores stdin and stderr: piping y does not answer it" {
+  answer n
+  run bash -c 'exec 2< <(echo y); echo y | { source "$1"; confirm "go?"; }' _ "$LIB"
+  [ "$status" -eq 1 ]
+}
+
+@test "confirm returns 2 when there is no terminal and no yes, and says so" {
+  unset LIB_TEST_ONLY_TTY_DEVICE
+  run setsid -w bash -c 'echo y | { source "$1"; confirm "go?"; }' _ "$LIB"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no terminal to confirm on"* ]]
+  LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/absent" run lib 'confirm "go?"'
+  [ "$status" -eq 2 ]
+}
+
+@test "confirm with a yes needs no terminal" {
+  LIB_ASSUME_YES=true run setsid -w bash -c 'source "$1"; confirm "go?"' _ "$LIB"
+  [ "$status" -eq 0 ]
+}
+
+@test "exit_hook_add: hooks run once, last registered first, and EXIT keeps the script's status" {
+  run lib 'exit_hook_add "echo one"; exit_hook_add "echo two"; exit 7'
+  [ "$status" -eq 7 ]
+  [ "$output" = $'two\none' ]
+}
+
+@test "exit_hook_add: a function name works, hooks run on a normal end with status 0" {
+  run lib 'h() { echo fn; }; exit_hook_add h'
+  [ "$status" -eq 0 ]
+  [ "$output" = "fn" ]
+}
+
+@test "exit_hook_add: a failing hook does not stop the later ones or change the status" {
+  run lib 'exit_hook_add "echo last"; exit_hook_add "false"; exit_hook_add "echo first"; set -e; exit 3'
+  [ "$status" -eq 3 ]
+  [ "$output" = $'first\nlast' ]
+}
+
+@test "exit_hook_add: no trap is installed before the first hook" {
+  run lib 'trap -p EXIT'
+  [ -z "$output" ]
+}
+
+@test "exit_hook_add: INT, TERM and HUP run the hooks once and exit 130, 143, 129" {
+  run lib 'exit_hook_add "echo bye"; kill -INT $$'
+  [ "$status" -eq 130 ]
+  [ "$output" = "bye" ]
+  run lib 'exit_hook_add "echo bye"; kill -TERM $$'
+  [ "$status" -eq 143 ]
+  [ "$output" = "bye" ]
+  run lib 'exit_hook_add "echo bye"; kill -HUP $$'
+  [ "$status" -eq 129 ]
+  [ "$output" = "bye" ]
+}
+
+@test "redact_add ignores empty, short and multi-line values" {
+  run lib 'redact_add ""; redact_add abc; redact_add $'"'"'abcd\nefgh'"'"'; echo "abc abcd" | redact_stream'
+  [ "$output" = "abc abcd" ]
+}
+
+@test "redact_stream replaces literally: regex metacharacters, slash, ampersand, line start and end" {
+  run lib 'redact_add "a.b*c[d]"; redact_add "x/y&z\\1"; redact_add "^\$end"
+printf "%s\n" "a.b*c[d] mid" "tail x/y&z\\1" "axbbc[d] ^\$end" | redact_stream'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "*** mid" ]
+  [ "${lines[1]}" = "tail ***" ]
+  [ "${lines[2]}" = "axbbc[d] ***" ]
+}
+
+@test "redact_stream handles overlapping values and repeats, and a last line without newline" {
+  run lib 'redact_add abcde; redact_add cdefg; redact_add abcdef
+printf "abcdefg and abcde abcde" | redact_stream'
+  [ "$output" = "*** and *** ***" ]
+}
+
+@test "redact_stream passes clean text unchanged, and a value never reaches a helper's argv" {
+  run lib 'redact_add s3cr3t; sed() { echo "SED CALLED" >&2; }; awk() { echo "AWK CALLED" >&2; }; echo "plain s3cr3t" | redact_stream'
+  [ "$output" = "plain ***" ]
+}
+
+@test "run_redacted redacts stdout and stderr separately and keeps the exit status" {
+  run --separate-stderr lib 'redact_add hunter22; run_redacted bash -c "echo out hunter22; echo err hunter22 >&2; exit 5"'
+  [ "$status" -eq 5 ]
+  [ "$output" = "out ***" ]
+  [ "$stderr" = "err ***" ]
+}
+
+@test "run_redacted returns 0 for a passing command, and leaves pipefail as it found it" {
+  run lib 'redact_add hunter22; run_redacted echo hunter22; echo "rc=$?"; shopt -qo pipefail && echo on || echo off'
+  [ "${lines[0]}" = "***" ]
+  [ "${lines[1]}" = "rc=0" ]
+  [ "${lines[2]}" = "off" ]
 }
 
 @test "load_env_file: KEY=VALUE, export, quotes, CRLF, comments, blank lines; values are never executed" {

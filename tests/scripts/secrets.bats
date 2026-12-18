@@ -162,7 +162,7 @@ esac'
 }
 
 @test "delete answered no (not a terminal) aborts with exit 0 and deletes nothing" {
-  run bash -c 'exec 2<<<n; bash "$1" delete -n ns1' _ "$SCRIPT"
+  LIB_TEST_ONLY_TTY_DEVICE=/dev/null run bash -c 'exec 2<<<n; bash "$1" delete -n ns1' _ "$SCRIPT"
   [ "$status" -eq 0 ]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }

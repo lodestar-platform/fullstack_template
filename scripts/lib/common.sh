@@ -10,6 +10,9 @@
 #   - Dry-run-aware command runners (run / run_sh)
 #   - A *safe* .env parser (no `source` — arbitrary code is never executed)
 #   - Secret masking, interactive confirmation, pre-flight command/cluster checks
+#   - A cleanup registry (exit_hook_add), redaction (redact_add / redact_stream /
+#     run_redacted); contracts in the comment above each
+#   - confirm: 0 yes, 1 declined, 2 no terminal and no yes; answers from /dev/tty
 #   - Namespace discovery from a built Kustomize overlay
 #
 # Design rules baked in here (and expected of every script that uses it):
@@ -158,6 +161,11 @@ run_sh() {
 # ---------------------------------------------------------------------------
 # Interactive confirmation for destructive actions. Bypassed by --yes/-y
 # (LIB_ASSUME_YES=true). Always returns 0 under --dry-run (nothing happens).
+# The answer is read from /dev/tty, never from stdin or stderr, so a pipe into
+# the script cannot answer it. Returns 0 yes, 1 declined, 2 no terminal and no
+# yes (unattended: it never hangs). A caller that tests only success is unchanged.
+# LIB_TEST_ONLY_TTY_DEVICE replaces /dev/tty; tests/scripts/lib.bats sets it and
+# nothing else should.
 # ---------------------------------------------------------------------------
 LIB_ASSUME_YES="${LIB_ASSUME_YES:-false}"
 confirm() {
@@ -169,13 +177,119 @@ confirm() {
   if [[ "${LIB_ASSUME_YES}" == "true" ]]; then
     return 0
   fi
-  local answer=""
+  local tty="${LIB_TEST_ONLY_TTY_DEVICE:-/dev/tty}" answer=""
+  if ! ( : <"${tty}" ) 2>/dev/null; then
+    log_warn "no terminal to confirm on: pass --yes to proceed unattended"
+    return 2
+  fi
   printf '%s⚠  %s [y/N]%s ' "${C_YEL}" "${prompt}" "${C_RST}" >&2
-  read -r -e answer <&2 || answer="n"
+  read -r -e answer <"${tty}" || answer="n"
   case "${answer,,}" in
     y|yes) return 0 ;;
     *)     log_warn "aborted by user"; return 1 ;;
   esac
+}
+
+# ---------------------------------------------------------------------------
+# Cleanup registry. exit_hook_add CMD registers a command string or function
+# name. Hooks run once, last registered first, on EXIT and on INT/TERM/HUP; for a
+# signal the script then exits 130/143/129, on EXIT it keeps its own status. A
+# failing hook does not stop the later ones; they run with `set +e`.
+# The traps are installed by the FIRST exit_hook_add, so a script that uses it
+# must not set its own `trap ... EXIT` (it would replace this one, or be
+# replaced by it): put that work in a hook instead.
+# ---------------------------------------------------------------------------
+_LIB_EXIT_HOOKS=()
+_LIB_EXIT_HOOKS_RAN=0
+
+exit_hook_add() {
+  [[ $# -eq 1 && -n "$1" ]] || die "exit_hook_add: one non-empty command or function name required"
+  if [[ ${#_LIB_EXIT_HOOKS[@]} -eq 0 ]]; then
+    trap '_lib_exit_hooks_run' EXIT
+    trap '_lib_exit_hooks_signal 130' INT
+    trap '_lib_exit_hooks_signal 143' TERM
+    trap '_lib_exit_hooks_signal 129' HUP
+  fi
+  _LIB_EXIT_HOOKS+=("$1")
+}
+
+_lib_exit_hooks_run() {
+  local rc=$? i
+  [[ "${_LIB_EXIT_HOOKS_RAN}" -eq 0 ]] || return "${rc}"
+  _LIB_EXIT_HOOKS_RAN=1
+  set +e
+  trap - ERR
+  for ((i = ${#_LIB_EXIT_HOOKS[@]} - 1; i >= 0; i--)); do
+    eval "${_LIB_EXIT_HOOKS[i]}" || true
+  done
+  return "${rc}"
+}
+
+_lib_exit_hooks_signal() {
+  _lib_exit_hooks_run
+  exit "$1"
+}
+
+# ---------------------------------------------------------------------------
+# Redaction. redact_add VALUE registers a secret (values shorter than
+# ${LIB_REDACT_MIN_LEN:-4} characters, empty ones, and ones holding a newline are
+# ignored: a short value would blank out ordinary text). redact_stream is a
+# filter, stdin to stdout, replacing every registered value with ***. The match
+# is literal, and overlapping or touching matches collapse into one ***.
+# run_redacted CMD... runs CMD with stdout and stderr both filtered (stderr stays
+# on stderr) and returns CMD's status.
+# S40: values live only in a bash array and are matched with bash string
+# operations inside the shell; no helper process (sed, awk) ever sees one in argv.
+# ---------------------------------------------------------------------------
+_LIB_REDACT_VALUES=()
+
+redact_add() {
+  local v="${1:-}"
+  [[ ${#v} -ge ${LIB_REDACT_MIN_LEN:-4} && "${v}" != *$'\n'* ]] || return 0
+  _LIB_REDACT_VALUES+=("${v}")
+}
+
+# _lib_redact_line LINE — sets REPLY to LINE with every registered value replaced.
+_lib_redact_line() {
+  local line="$1" v rest pre start i out="" inrun=0 hit=0
+  local -a cov=()
+  for v in "${_LIB_REDACT_VALUES[@]}"; do
+    rest="${line}"
+    while [[ "${rest}" == *"${v}"* ]]; do
+      hit=1
+      pre="${rest%%"${v}"*}"
+      start=$(( ${#line} - ${#rest} + ${#pre} ))
+      for ((i = start; i < start + ${#v}; i++)); do cov[i]=1; done
+      rest="${line:start+1}"
+    done
+  done
+  if [[ "${hit}" -eq 0 ]]; then REPLY="${line}"; return 0; fi
+  for ((i = 0; i < ${#line}; i++)); do
+    if [[ -n "${cov[i]:-}" ]]; then
+      [[ "${inrun}" -eq 1 ]] || out+="***"
+      inrun=1
+    else
+      out+="${line:i:1}"; inrun=0
+    fi
+  done
+  REPLY="${out}"
+}
+
+redact_stream() {
+  local line
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    _lib_redact_line "${line}"
+    printf '%s\n' "${REPLY}"
+  done
+}
+
+run_redacted() {
+  local rc=0 had_pipefail=0
+  shopt -qo pipefail && had_pipefail=1
+  set -o pipefail
+  { "$@" 2>&1 >&3 | redact_stream >&2; } 3>&1 | redact_stream || rc=$?
+  [[ "${had_pipefail}" -eq 1 ]] || set +o pipefail
+  return "${rc}"
 }
 
 # ---------------------------------------------------------------------------
