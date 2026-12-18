@@ -66,6 +66,14 @@ CHART="$REPO_ROOT/charts/your-service-name"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 # A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm.
+# bad_arg ARG: refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of one
+# (--name or -x, up to the first "="): any other text may be a value, or half of one. Same rule and wording
+# as bad_arg in migrate-to-bootstrap.sh.
+bad_arg() {
+  local n="${1%%=*}"
+  [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)"
+  die "unknown option '$n' (try --help)"
+}
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'"; }
 
 # The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
@@ -79,7 +87,7 @@ done
 case "$1" in
   -h|--help) usage; exit 0 ;;
   dev|qa|production|local|preview) DEPLOY_ENV="$1"; shift ;;
-  *) die "unknown environment '$1' (dev, qa, production, local or preview)" ;;
+  *) die "unknown environment (dev, qa, production, local or preview; the text given is not printed)" ;;
 esac
 
 args=() files=("$DIR/values.yaml" "$DIR/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
@@ -104,7 +112,7 @@ while [[ $# -gt 0 ]]; do
       files+=("$2"); args+=(-f "$2"); shift 2 ;;
     --create-secrets) create_secrets=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) die "unknown option '$1' (try --help)" ;;
+    *) bad_arg "$1" ;;
   esac
 done
 

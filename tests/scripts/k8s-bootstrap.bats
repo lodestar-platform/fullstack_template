@@ -315,7 +315,8 @@ no_secret_values() {
 @test "the bad-argument refusals still exit 2" {
   run bash "$SCRIPT" staging
   [ "$status" -eq 2 ]
-  [[ "$output" == *"unknown environment 'staging' (dev, qa, production, local or preview)"* ]]
+  [[ "$output" == *"unknown environment (dev, qa, production, local or preview; the text given is not printed)"* ]]
+  [[ "$output" != *staging* ]]
   run bash "$SCRIPT" qa --release 'A_b'
   [ "$status" -eq 2 ]
 }
@@ -373,4 +374,23 @@ no_secret_values() {
   run --separate-stderr bash "$SCRIPT" preview --create-secrets --chart-set pw=hunter2
   [ "$status" -eq 0 ]
   [[ "$stderr" == *".sh preview --create-secrets --chart-set pw=***"* ]]
+}
+
+@test "a usage error prints an option's name at most, never a value or a stray word" {
+  for args in "--chart-set=secrets.x=SENTINEL-v" "stray-SENTINEL-word" "-xSENTINEL" "--unknown=SENTINEL-v" "--chart-set k=v SENTINEL-extra"; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" dev $args
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [[ "$output" == *"unknown option"* || "$output" == *"unexpected argument"* ]]
+  done
+  run bash "$SCRIPT" dev --chart-set=secrets.x=SENTINEL-v
+  [[ "$output" == *"unknown option '--chart-set' (try --help)"* ]]
+  run bash "$SCRIPT" dev stray-word
+  [[ "$output" == *"unexpected argument (its text is not printed; try --help)"* ]]
+  run bash "$SCRIPT" dev -x9
+  [[ "$output" == *"unexpected argument"* ]]
+  run bash "$SCRIPT" SENTINEL-env
+  [ "$status" -eq 2 ]
+  [[ "$output" != *SENTINEL* ]]
 }
