@@ -83,7 +83,7 @@ Options:
 
 Examples:
   ./scripts/secrets.sh update --env dev -f .env
-  ./scripts/secrets.sh update --env qa --key DB_PASSWORD=hunter2 --key DB_USER=app
+  ./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
   ./scripts/secrets.sh show --env dev
   ./scripts/secrets.sh delete --env dev --yes
   ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run

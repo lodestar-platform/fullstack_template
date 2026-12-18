@@ -483,8 +483,10 @@ make smoke-test SMOKE_BASE_URL=http://localhost:8000 -- smoke-test --format juni
 
 Create or update a `generic` Secret from `.env` or `--key` pairs (default name
 `your-service-name-secret`, the chart's own app Secret, so the next `helm upgrade`
-writes the chart's keys back); values are masked everywhere and `show` lists key
-names only.
+writes the chart's keys back); values are masked everywhere, reach kubectl on
+pipes rather than its command line, and `show` lists key names only. A `--key`
+value beats the file's, but it is on the script's command line, where other
+processes can read it: keep secrets in `.env`.
 
 ### ① Manual
 
@@ -504,7 +506,7 @@ make k8s-secrets DEPLOY_ENV=local                 # update from .env (keys only;
 
 ```bash
 ./scripts/secrets.sh update --env local -f .env
-./scripts/secrets.sh update --env local --key DB_PASSWORD=hunter2 --key DB_USER=app
+./scripts/secrets.sh update --env local -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show  --env local                  # keys only
 ./scripts/secrets.sh delete --env local --yes
 ```

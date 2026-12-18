@@ -256,12 +256,15 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ```
 
 ### `secrets.sh`
-Create-or-update a `generic` Secret from a `.env` or `--key VALUE` pairs, or
-inspect/delete one. Values are masked everywhere; `show` lists only key names.
+Create-or-update a `generic` Secret from a `.env` or `--key KEY=VALUE` pairs (a
+`--key` value beats the file's), or inspect/delete one. Values are masked
+everywhere and reach kubectl on pipes, never on its command line; `show` lists
+only key names. A `--key` value is on the script's own command line while it
+runs, where other processes can read it: keep secrets in the file.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
-./scripts/secrets.sh update --env qa --key DB_PASSWORD=hunter2 --key DB_USER=app
+./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
 ./scripts/secrets.sh delete --env dev --yes
