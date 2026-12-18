@@ -33,6 +33,7 @@ OUT_GRANT_DIR="${OUT_BASE}/grant"
 OUT_LOG_DIR="${OUT_BASE}/logs"
 
 GRANT_CONFIG="${GRANT_CONFIG:-$(cfg '.license.policy_file')}"
+[[ "$GRANT_CONFIG" == "null" ]] && GRANT_CONFIG=""  # yq prints null for an unset key
 [[ -z "$GRANT_CONFIG" && -f "infra/security/grant.yaml" ]] && GRANT_CONFIG="infra/security/grant.yaml"
 
 LIST_ONLY=false
@@ -49,7 +50,7 @@ Description:
   Scan SBOMs for license compliance using Anchore Grant.
 
 Modes:
-  list   → inventory licenses
+  list   → inventory licenses (the mode without a policy)
   check  → enforce license policy (requires config)
 
 Options:
@@ -84,6 +85,8 @@ while getopts ":s:O:c:Lqvh" opt; do
     *) die "Invalid option -$OPTARG" ;;
   esac
 done
+shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
 
 $VERBOSE && set -x
 
@@ -128,6 +131,8 @@ MODE="list"
 
 if [[ -n "$GRANT_CONFIG" && "$LIST_ONLY" == "false" ]]; then
   MODE="check"
+elif [[ -z "$GRANT_CONFIG" && "$LIST_ONLY" == "false" ]]; then
+  warn "No license policy (license.policy_file unset, no -c): listing licenses only, nothing is enforced"
 fi
 
 $QUIET || log "Grant mode: $MODE"

@@ -41,12 +41,6 @@ OUT_LOG_DIR="${SEC_OUTPUT_DIR}/logs"
 SBOM_FORMAT="${SBOM_FORMAT:-$(cfg '.sbom.format')}"
 [[ -z "$SBOM_FORMAT" ]] && SBOM_FORMAT="cyclonedx-json"
 
-if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
-  IFS=', ' read -r -a PROJECTS <<< "$SBOM_PROJECT_PATHS"
-else
-  mapfile -t PROJECTS < <(cfg '.paths.projects[]')
-fi
-
 SBOM_ENABLE_ROOT="${SBOM_ENABLE_ROOT:-$(cfg '.sbom.enable.root')}"
 SBOM_ENABLE_PROJECT="${SBOM_ENABLE_PROJECT:-$(cfg '.sbom.enable.project')}"
 SBOM_ENABLE_IMAGE="${SBOM_ENABLE_IMAGE:-$(cfg '.sbom.enable.image')}"
@@ -135,7 +129,16 @@ while getopts ":R:p:O:F:s:d:qvh" opt; do
     :)  die "Option -$OPTARG requires an argument" ;;
   esac
 done
+shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
 $VERBOSE && set -x
+
+# The project list is built after the CLI, so -p takes effect.
+if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
+  IFS=', ' read -r -a PROJECTS <<< "$SBOM_PROJECT_PATHS"
+else
+  mapfile -t PROJECTS < <(cfg '.paths.projects[]')
+fi
 
 # ---------- Pre-flight ----------
 # Use the shared runtime's need_cmd (names every missing command at once)
