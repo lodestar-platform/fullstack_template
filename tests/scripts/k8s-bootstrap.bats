@@ -258,16 +258,15 @@ no_secret_values() {
   [ "$status" -eq 0 ]
 }
 
-@test "--create-secrets puts the request limit (30 s, or the variable) on every kubectl call it makes" {
+@test "--create-secrets puts the request limit (30 s, or the variable) on its reads, and on no create" {
   secrets_kubectl
   run bash "$SCRIPT" preview --create-secrets
   [ "$status" -eq 0 ]
   grep -q "^kubectl -n .* get secret .* --request-timeout=30s$" "$LOG"
-  grep -q "^kubectl -n .* create secret generic .* --request-timeout=30s$" "$LOG"
-  run ! grep -v -e "--request-timeout=30s$" -e "^kubectl config current-context" "$LOG"
+  run ! grep "create secret.*--request-timeout" "$LOG"
   rm -r "${SECRETS:?}"/*; : > "$LOG"
   DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" preview --create-secrets
-  grep -q "create secret generic .* --request-timeout=9s$" "$LOG"
+  grep -q "get secret .* --request-timeout=9s$" "$LOG"
 }
 
 @test "--create-secrets prints the banner and the step table on stderr, naming the environment and no secret" {
@@ -302,4 +301,27 @@ no_secret_values() {
   run bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" preview --create-secrets' "$SCRIPT"
   [ "$status" -eq 143 ]
   [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "the banner shows a --chart-set value as KEY=***, never the value" {
+  secrets_kubectl
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets --chart-set secrets.pw=hunter2-top-secret --chart-set-string a.b=another-secret
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"secrets.pw=***"*"a.b=***"* ]]
+  [[ "$stderr$output" != *"hunter2-top-secret"* && "$stderr$output" != *"another-secret"* ]]
+}
+
+@test "the step table prints exactly once: on success, on a failed second create, and on a TERM" {
+  secrets_kubectl
+  headers() { grep -cE '^step +result +time' <<<"$1" || true; }
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
+  [ "$(headers "$stderr")" -eq 1 ]
+  rm -r "${SECRETS:?}"/*
+  NO_NAMESPACE=your-service-name-preview-db run --separate-stderr bash "$SCRIPT" preview --create-secrets
+  [ "$status" -eq 2 ]
+  [ "$(headers "$stderr")" -eq 1 ]
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid" run --separate-stderr bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" preview --create-secrets' "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ "$(headers "$stderr")" -eq 1 ]
 }

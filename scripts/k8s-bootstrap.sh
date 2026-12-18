@@ -43,7 +43,7 @@
 #                    second cannot be created, the first is removed again
 # Needs helm and yq (scripts/tools.sh install helm4 yq), used only to render and read the config;
 # --create-secrets needs yq and kubectl.
-# Env: DEPLOY_REQUEST_TIMEOUT_SECONDS (--create-secrets only): the limit on each kubectl call (default 30; a
+# Env: DEPLOY_REQUEST_TIMEOUT_SECONDS (--create-secrets only): the limit on each kubectl get and delete (never on a create; default 30; a
 #      positive whole number of seconds, no leading zero, else exit 2 before any kubectl call).
 # stdout is the YAML (or the "k8s-bootstrap: ..." line of --create-secrets), nothing else. Only --create-secrets
 #      changes anything, so only it prints the run banner and the step table (on stderr); a render prints neither.
@@ -74,7 +74,12 @@ case "$1" in
   *) die "unknown environment '$1' (dev, qa, production, local or preview)" ;;
 esac
 
-ORIG_ARGS=("$@")   # the run banner shows the command as typed
+# The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
+ORIG_ARGS=() prev=""
+for a in "$@"; do
+  case "$prev" in --chart-set|--chart-set-string) a="${a%%=*}=***" ;; esac
+  ORIG_ARGS+=("$a") prev="$a"
+done
 args=() files=("$DIR/values.yaml" "$DIR/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
 chart_files=("$CHART/values.yaml" "$CHART/values.${DEPLOY_ENV}.yaml") chart_sets=()
 while [[ $# -gt 0 ]]; do
@@ -123,6 +128,8 @@ if [[ -n "$create_secrets" ]]; then
     fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
     exit 2
   fi
+  # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell
+  # whether the server went on to create the Secret, and the "only one exists" refusal would then trip a re-run.
   limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
   command -v kubectl >/dev/null 2>&1 || die "kubectl is required for --create-secrets"
   chart_value() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${chart_files[@]}"; }
@@ -155,11 +162,11 @@ if [[ -n "$create_secrets" ]]; then
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/stats" )
   step_begin "create the app Secret"
   kubectl -n "$namespace" create secret generic "$app_secret" --from-file="DB_USER=$secret_dir/user" \
-    --from-file="DB_PASSWORD=$secret_dir/password" --from-file="STATS_PASS=$secret_dir/stats" "$limit" >/dev/null
+    --from-file="DB_PASSWORD=$secret_dir/password" --from-file="STATS_PASS=$secret_dir/stats" >/dev/null
   step_end
   # Both or neither: a failed second create (its namespace not applied yet, say) removes the first again.
   step_begin "create the database Secret"
-  if ! kubectl -n "$db_namespace" create secret generic "$db_secret" --from-file="$db_key=$secret_dir/password" "$limit" >/dev/null; then
+  if ! kubectl -n "$db_namespace" create secret generic "$db_secret" --from-file="$db_key=$secret_dir/password" >/dev/null; then
     step_end 1
     step_begin "remove the app Secret again"
     kubectl -n "$namespace" delete secret "$app_secret" "$limit" >/dev/null ||
