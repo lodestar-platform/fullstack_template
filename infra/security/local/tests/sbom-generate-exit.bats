@@ -101,12 +101,21 @@ exit "${SYFT_RC:-0}"'
   [ -n "$(find "$OUT/sbom" -name "*.project.sbom.cdx.json")" ]
 }
 
-@test "-p is read after the project list is built, so it has no effect" { # bug: fixed in T2c3
+@test "-p sets the project paths and replaces the environment's list" {
+  mkdir -p "$BATS_TEST_TMPDIR/svc" "$BATS_TEST_TMPDIR/other"
+  SBOM_ENABLE_IMAGE=false SBOM_ENABLE_PROJECT=true SBOM_PROJECT_PATHS="$BATS_TEST_TMPDIR/other" \
+    run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
+  [ "$status" -eq 0 ]
+  stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
+  run ! stub_called "syft dir:$BATS_TEST_TMPDIR/other "
+}
+
+@test "-p with no environment list or config path scans the given path" {
   mkdir -p "$BATS_TEST_TMPDIR/svc"
   SBOM_ENABLE_IMAGE=false SBOM_ENABLE_PROJECT=true run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"No project paths configured"* ]]
-  run ! stub_called "syft dir:"
+  [[ "$output" != *"No project paths configured"* ]]
+  stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
 }
 
 @test "no image resolved and project mode off exits 2" {
@@ -172,9 +181,32 @@ exit "${SYFT_RC:-0}"'
   [[ "$output" == *"Option -O requires an argument"* ]]
 }
 
-@test "positional words are ignored and the run goes on" { # bug: fixed in T2c3
+@test "a positional word exits 2 and names it" {
   printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
   run bash "$SCRIPT" -q -O "$OUT" stray
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unexpected argument: stray"* ]]
+  [ ! -e "$OUT/sbom/index.json" ]
+}
+
+@test "-F sets the format before the extension is chosen: syft gets it and the file is .spdx.json" {
+  printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
+  run bash "$SCRIPT" -q -O "$OUT" -F spdx-json
   [ "$status" -eq 0 ]
-  [[ "$output" == *"SBOM generation complete"* ]]
+  stub_called "-o spdx-json"
+  [ -f "$OUT/sbom/demo.image.sbom.spdx.json" ]
+  [ ! -e "$OUT/sbom/demo.image.sbom.cdx.json" ]
+}
+
+@test "-F with an unsupported format exits 2" {
+  run bash "$SCRIPT" -q -O "$OUT" -F bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unsupported SBOM format: bogus"* ]]
+}
+
+@test "-p alone turns project SBOMs on although sbom.enable.project is false" {
+  mkdir -p "$BATS_TEST_TMPDIR/svc"
+  SBOM_ENABLE_IMAGE=false run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
+  [ "$status" -eq 0 ]
+  stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
 }

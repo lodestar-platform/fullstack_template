@@ -1047,7 +1047,7 @@ locked() { env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c
   me="${output#me=}"; me="${me%%$'\n'*}"
   [[ "$output" == *"second=2"* ]]
   [[ "$stderr" == *"another run holds lock 't1' (pid ${me}, "* ]]
-  [ "$(stat -c %a "$BATS_TEST_TMPDIR/run/your-service-name-locks")" = "700" ]
+  [[ "$(stat -c %a "$BATS_TEST_TMPDIR/run/your-service-name-locks")" =~ ^2?700$ ]]   # 2700 where the temp directory is setgid
 }
 
 @test "run_lock: released at exit, and on TERM (exit 143), and the holder line stays (information only)" {
@@ -1219,9 +1219,34 @@ stat_foreign() {
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run2"; mkdir -p "$XDG_RUNTIME_DIR/your-service-name-locks"; chmod 770 "$XDG_RUNTIME_DIR/your-service-name-locks"
   run --separate-stderr env -u TMPDIR -u HOME bash -c 'source "$LIB"; run_lock t8'
   [ "$status" -eq 2 ]
-  [[ "$stderr" == *"mode 770, not 700; run chmod 700"* ]]
+  [[ "$stderr" =~ mode\ 2?770,\ not\ 700\;\ run\ chmod\ 700 ]]   # 2770 where the temp directory is setgid
   run -127 --separate-stderr bash -c 'PATH="$BATS_TEST_TMPDIR/empty3"; mkdir -p "$PATH"; source "$LIB"; run_lock x'
   [[ "$stderr" == *"util-linux"* ]]
+}
+
+@test "run_lock asks the shell who runs it, not id: it works when id reports another user" {
+  # setup stubs id as user 1000; on GitHub's runners the real user is 1001, and every lock directory was refused
+  export STUB_UID=4711
+  [ "$(id -u)" = 4711 ]
+  run --separate-stderr locked 'run_lock t13; echo got'
+  [ "$status" -eq 0 ]
+  [ "$output" = got ]
+  [ -z "$stderr" ]
+}
+
+@test "run_lock: a lock directory with the setgid bit works (2700); group rights with that bit are still refused" {
+  # a directory made under a setgid parent inherits the bit, and chmod 700 keeps it; set here directly, so that the test
+  # does not depend on the machine's temp directory. /usr/bin/id: setup stubs id.
+  d="$BATS_TEST_TMPDIR/run/your-service-name-locks"
+  mkdir -p "$d"; chgrp "$(/usr/bin/id -g)" "$d"; chmod 2700 "$d"
+  [ "$(stat -c %a "$d")" = 2700 ]   # else this test proves nothing
+  run --separate-stderr locked 'run_lock t12; echo got'
+  [ "$status" -eq 0 ]
+  [ "$output" = got ]
+  chmod 2770 "$d"
+  run --separate-stderr locked 'run_lock t12'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"mode 2770, not 700; run chmod 700"* ]]
 }
 
 @test "run_lock: a TMPDIR written as tmp//x whose parent belongs to another user is skipped, and the next candidate works" {
