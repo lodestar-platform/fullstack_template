@@ -45,6 +45,7 @@ USAGE
   exit 0
 }
 case "${1:-}" in -h|--help) usage ;; esac
+assert_non_root                                          # ZAP would run as uid 0; ALLOW_ROOT=1 overrides
 
 # ---------- Defaults ----------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -62,6 +63,7 @@ OUT_DIR="${SEC_OUTPUT_DIR%/}/dast"
 # SKIPPED exits below (a skip writes no scan SARIF of its own). The scan overwrites
 # it with real content when it runs, so the code scanning upload always has a file in CI.
 mkdir -p "$OUT_DIR"
+chmod 750 "$OUT_DIR"                                     # owner + group only; an older run's a+rwx dir is tightened
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"                        # absolute: docker -v treats a relative source as a named volume
 merged_sarif="${OUT_DIR}/dast.sarif"
 echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
@@ -126,7 +128,11 @@ cleanup() {
     run "$SECURITY_DOCKER_BIN" rm -f "$DAST_ZAP_CONTAINER" >/dev/null 2>&1 || true
   fi
 }
-trap 'cleanup' EXIT
+# One EXIT trap runs the teardown, then the library's cleanup registry (_helpers.sh installs its own
+# EXIT trap, which a bare `trap … EXIT` here would replace). INT/TERM exit so that trap runs at once.
+trap 'cleanup; _lib_cleanup_run' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # ---------- Pre-flight: Docker daemon reachable? -----------------------------
 # No daemon → nothing to start the app on. Degrade to an honest SKIPPED (advisory:
@@ -151,9 +157,9 @@ if [[ "$DAST_TARGET_RUNNING" == "true" ]]; then
 else
   DAST_STARTED=1
   _show_run "$SECURITY_DOCKER_BIN" run -d --name "$DAST_CONTAINER" \
-    -p "${DAST_PORT}:8000" "$DAST_TARGET_IMAGE"
+    -p "127.0.0.1:${DAST_PORT}:8000" "$DAST_TARGET_IMAGE"
   if ! run "$SECURITY_DOCKER_BIN" run -d --name "$DAST_CONTAINER" \
-              -p "${DAST_PORT}:8000" "$DAST_TARGET_IMAGE" >/dev/null; then
+              -p "127.0.0.1:${DAST_PORT}:8000" "$DAST_TARGET_IMAGE" >/dev/null; then
     warn "target app failed to start (container $DAST_CONTAINER) — the scan degrades to SKIPPED"
   fi
 fi
@@ -178,21 +184,47 @@ if [[ "$ready" -ne 1 ]]; then
 fi
 
 # ---------- Scan (ZAP baseline over the running app) -------------------------
+# ZAP runs as the caller (zap_user_args below), so the 0750 OUT_DIR is writable by it with no world access.
+# HOME=/tmp and -Duser.home=/tmp give that arbitrary uid a writable home inside the (--rm) container: a
+# uid with no passwd entry makes Java's user.home "?", and ZAP then fails to create ~/.ZAP.
 # ZAP writes its reports into the mounted /zap/wrk (→ the host OUT_DIR). A finding
 # exits non-zero — capture it as the verdict, still write both reports, via an
 # `if` so `set -e`/ERR does not abort before the teardown trap has a chance.
 mkdir -p "$OUT_DIR"
-chmod a+rwx "$OUT_DIR"                                   # ZAP runs as a non-root user inside its image
 zap_json="${OUT_DIR}/zap.json"
 report="${OUT_DIR}/report.json"
 # ZAP must reach the app it just started: --network host puts ZAP on the same
 # network as the app's published port, so the target URL resolves the same way
-# on a native daemon and on the CI docker:dind runner (Linux; --network host is
+# on a native daemon and on the CI runner's own Docker daemon (Linux; --network host is
 # not portable to macOS/Windows Docker Desktop — a documented local caveat).
-_show_run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
+# Drop the previous run's ZAP outputs: files an older run left under another uid could block the write.
+[[ "$DRY_RUN" == "true" ]] || rm -f "$zap_json" "${OUT_DIR}/zap.yaml"
+# zap_user_args — fill zap_user with the --user flags for ZAP. A rootless daemon (Docker, Podman) maps
+# container root to the caller, so root is the user that can write the caller-owned dir there; a
+# userns-remap daemon needs --userns=host for the caller's uid to be the real one. A failed detection
+# keeps the plain uid:gid. No daemon call under --dry-run.
+zap_user_args() {
+  zap_user=(--user "$(id -u):$(id -g)")
+  [[ "$DRY_RUN" != "true" ]] || return 0
+  local v
+  if v="$("$SECURITY_DOCKER_BIN" info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" && [[ "$v" == "true" ]]; then
+    zap_user=(--user 0:0)
+    return 0
+  fi
+  if v="$("$SECURITY_DOCKER_BIN" info --format '{{json .SecurityOptions}}' 2>/dev/null)"; then
+    if [[ "$v" == *name=rootless* ]]; then
+      zap_user=(--user 0:0)
+    elif [[ "$v" == *name=userns* ]]; then
+      zap_user+=(--userns=host)
+    fi
+  fi
+  return 0
+}
+zap_user_args
+_show_run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" "${zap_user[@]}" -e HOME=/tmp -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
   zap-baseline.py -t "$DAST_TARGET_URL" \
   -J "$(basename "$zap_json")"
-if run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
+if run "$SECURITY_DOCKER_BIN" run --rm "${zap_name[@]}" "${zap_user[@]}" -e HOME=/tmp -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp --network host -v "$OUT_DIR":/zap/wrk:rw "$DAST_ZAP_IMAGE" \
       zap-baseline.py -t "$DAST_TARGET_URL" \
       -J "$(basename "$zap_json")"; then
   zap_rc=0

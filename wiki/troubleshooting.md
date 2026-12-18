@@ -34,6 +34,14 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 | Port already in use | Change `BACKEND_PORT` in `.env` |
 | Migration failure | Run `python -m your_service_name.backend.db.run_migrations` (or `alembic upgrade head`) manually |
 
+**Start-up errors from `infra/runtime/entrypoint.sh`**:
+
+| Message | Exit | Meaning |
+|---------|------|---------|
+| `Missing value for --mode` (or `--frontend-impl`) and the usage text | 2 | `--mode` (or `-m`) needs `backend`, `frontend` or `all`; `--frontend-impl` needs `react` |
+| `.env:<line>: invalid variable name` | 1 | The key on that line of `.env` is not a variable name (`[A-Za-z_][A-Za-z0-9_]*`). Fix the line; its text is never printed |
+| `Child process exited with code N` | N | A child failed; the others are stopped and the script exits with the first non-zero code. It exits 0 when every child exits 0 |
+
 **Debug**:
 ```bash
 # Check if backend process is running
@@ -505,6 +513,38 @@ kubectl --context=<context> get namespaces
 **Cause**: an older template installed into `/usr/local/bin`, or `TOOLS_DEST` points at a directory you cannot write to.
 
 **Solution**: `unset TOOLS_DEST` and run `make security-tools`, no sudo. It installs into the repo's `.tools/bin`. Copies an older run left in `/usr/local/bin` are harmless, because `.tools/bin` comes first on PATH; remove them only if you want them gone.
+
+### DAST refuses to run as root
+
+**Symptom**: `devsec.sh dast` or `infra/security/local/scan-dast.sh` stops with `refusing to run as root (set ALLOW_ROOT=1 to override).`
+
+**Cause**: the scan runs ZAP as the calling user, so a root caller would run ZAP as uid 0. The script refuses that unless you ask for it.
+
+**Solution**: run it as a normal user. Where root is intended (a throwaway container), set `ALLOW_ROOT=1`; ZAP then runs as `0:0`.
+
+### DAST: ZAP cannot write its report (permission denied)
+
+**Symptom**: `dast` ends with `ZAP baseline tool error (… report missing)`, and ZAP's output says `permission denied` on `/zap/wrk`, or `Unable to create home directory`.
+
+**Cause**: the report dir (`$SEC_OUTPUT_DIR/dast`) is mode 0750 and owned by you, and ZAP must run as a user that can write it. `scan-dast.sh` picks one from the daemon: your `uid:gid` on a rootful daemon (plus `--userns=host` with `userns-remap`), and `0:0` on rootless Docker or rootless Podman, where container root is you on the host. If the detection (`docker info --format`) fails, it falls back to `uid:gid`, which a rootless daemon cannot write.
+
+**Solution**: check `docker info --format '{{json .SecurityOptions}}'` (rootless Docker shows `name=rootless`) or `podman info --format '{{.Host.Security.Rootless}}'`, and that `SECURITY_DOCKER_BIN` points at the same daemon. A dir an older run left owned by another uid: remove `$SEC_OUTPUT_DIR/dast` and run again.
+
+### `make security-clean` exits 2: `pass --yes`
+
+**Symptom**: `clean: not a terminal and no confirmation; pass --yes to remove the paths above`, exit 2, nothing removed.
+
+**Cause**: `security-clean` deletes the scan output and asks first. With no terminal (CI, a script, a pipe) it cannot ask.
+
+**Solution**: run `make security-clean SEC_ARGS=--yes`, or `infra/security/local/devsec.sh clean --yes`.
+
+### `make security-clean` exits 2: outside the repo
+
+**Symptom**: `clean: refusing '<dir>' (resolves to '<path>', outside the repo); set DEVSEC_CLEAN_OUTSIDE=1 to allow it`, exit 2, nothing removed.
+
+**Cause**: `SEC_OUTPUT_DIR` points outside the repository (directly, through `..`, or through a symlink), and `clean` will not delete a directory it does not own.
+
+**Solution**: if the directory is the scan output you meant, run `DEVSEC_CLEAN_OUTSIDE=1 make security-clean SEC_ARGS=--yes`. Otherwise fix `SEC_OUTPUT_DIR`.
 
 ---
 
