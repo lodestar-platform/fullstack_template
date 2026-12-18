@@ -4,6 +4,7 @@
 # the trigger -> wait -> fetch -> clean-up path, success and failure. Signals and exit codes included.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2012 # ls is the portable way to read a mode and to list a directory
 # shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
 bats_require_minimum_version 1.5.0
 
@@ -15,7 +16,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON
+  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
   export DEPLOY_RELEASE=demo
   # the script's own defaults, read from it so no name is spelled here
   CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "$SCRIPT")"
@@ -26,7 +27,7 @@ setup() {
   export LIB_SERVICES_YAML="$SVC"
   export STUB_MARKER="$BATS_TEST_TMPDIR/in-cleanup"
   # kubectl: every call succeeds, except one whose arguments contain $STUB_FAIL_ON. A dump exists on the PVC
-  # unless STUB_NO_DUMP is set; "cp" writes it into the destination directory (the last argument).
+  # unless STUB_NO_DUMP is set; "cp" writes it to its last argument (a directory or a file). "wc -c" is the size read in the pod.
   stub kubectl '
 if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
@@ -35,10 +36,20 @@ if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -T
 if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == *"delete pod "* ]]; then : > "$STUB_MARKER"; kill -"${STUB_SIG_ON_DELETE}" "$PPID"; exit 0; fi
 case " $* " in
   *" config current-context "*) echo ctx-fx ;;
+  *" wc -c"*) [[ -z "${STUB_SIZE_FAIL:-}" ]] || exit 1; echo "${STUB_REMOTE_SIZE-10}" ;;
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
-  *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; echo full-dump > "${last}db-1.sql.gz"; }
-     # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
+  *" cp "*) for last; do :; done
+     # the target is the destination directory (a trailing slash) or a file; STUB_CP_BODY / STUB_CP_EMPTY choose what lands there,
+     # STUB_DURING names a file that gets the directory listing and the file mode as of the end of the copy, STUB_CP_FAIL makes cp
+     # exit 1 after writing (a partial file)
+     case "$last" in */) tgt="${last}db-1.sql.gz" ;; *) tgt="$last" ;; esac
+     if [[ -z "${STUB_NO_COPY:-}" ]]; then
+       if [[ -n "${STUB_CP_EMPTY:-}" ]]; then : > "$tgt"; else printf "%s\n" "${STUB_CP_BODY-full-dump}" > "$tgt"; fi
+     fi
+     [[ -z "${STUB_DURING:-}" ]] || { ls -A "$(dirname "$tgt")" > "$STUB_DURING"; ls -l "$tgt" >> "$STUB_DURING"; }
+     [[ -z "${STUB_CP_FAIL:-}" ]] || { echo "stub: cp failed" >&2; exit 1; }
+     # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub parent)
      [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -"${STUB_TERM_ON_CP}" "$PPID" ;;
 esac'
 }
@@ -330,7 +341,7 @@ esac'
   grep -q "^kubectl delete job " "$STUB_LOG"
 }
 
-@test "create, run and delete carry --request-timeout (default 30s); wait, exec and cp never do; a dry run prints none" {
+@test "create, run and delete carry --request-timeout (default 30s); wait, cp and the two long exec calls never do (the size read in the Pod does); a dry run prints none" {
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
   grep -q "^kubectl create job -n fx-db ${CJ}-ondemand-[0-9-]* --from=cronjob/${CJ} --request-timeout=30s$" "$STUB_LOG"
@@ -338,8 +349,10 @@ esac'
   grep -q '^kubectl delete pod -n fx-db backup-fetch-[0-9-]* --request-timeout=30s$' "$STUB_LOG"
   grep -q "^kubectl delete job -n fx-db ${CJ}-ondemand-[0-9-]* --request-timeout=30s$" "$STUB_LOG"
   [ "$(grep -c '^kubectl wait ' "$STUB_LOG")" -eq 2 ]
-  [ "$(grep -c '^kubectl exec ' "$STUB_LOG")" -eq 2 ]
-  run ! grep -E '^kubectl (wait|cp|exec) .*request-timeout' "$STUB_LOG"
+  [ "$(grep -c '^kubectl exec ' "$STUB_LOG")" -eq 3 ]
+  grep -q '^kubectl exec -n fx-db backup-fetch-[0-9-]* --request-timeout=30s -- sh -c wc -c' "$STUB_LOG"
+  run ! grep -E '^kubectl (wait|cp) .*request-timeout' "$STUB_LOG"
+  run ! grep -E '^kubectl exec .*request-timeout' <(grep -v 'wc -c' "$STUB_LOG")
   : > "$STUB_LOG"
   DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT" -n fx-db --dest "$DEST"
   grep -q "^kubectl create job .* --request-timeout=7s$" "$STUB_LOG"
@@ -394,4 +407,133 @@ esac'
   STUB_TERM_MATCH="create job" run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 143 ]
   [[ "$output" != *"may exist on the server"* ]]
+}
+
+# ---- private dump, final name only when complete ----
+
+# mode_of PATH — the ten-character mode string, the same on Linux and macOS
+mode_of() { ls -ld "$1" | cut -c1-10; }
+
+@test "the dump is 0600 under umask 022 and 000, and a directory the script creates is 0700" {
+  local u
+  for u in 022 000; do
+    rm -rf "$DEST"; umask "$u"
+    run bash "$SCRIPT" -n fx-db --dest "$DEST"
+    [ "$status" -eq 0 ]
+    [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+    [ "$(mode_of "$DEST")" = "drwx------" ]
+  done
+}
+
+@test "an existing directory keeps its mode; one that group or others can write gets a warning on stderr" {
+  mkdir "$DEST"; chmod 755 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(mode_of "$DEST")" = "drwxr-xr-x" ]
+  [[ "$stderr" != *"writable by group or others"* ]]
+  [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+  chmod 775 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(mode_of "$DEST")" = "drwxrwxr-x" ]
+  [[ "$stderr" == *"writable by group or others"* ]]
+  [[ "$output" != *"writable by group or others"* ]]
+  chmod 757 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [[ "$stderr" == *"writable by group or others"* ]]
+}
+
+@test "the copy goes to a private temporary name in the same directory; the final name does not exist before the copy is complete" {
+  local during="$BATS_TEST_TMPDIR/during"
+  STUB_DURING="$during" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$during" | tr -d ' ')" -eq 2 ]
+  run ! grep -qx 'db-1.sql.gz' "$during"
+  [[ "$(sed -n 1p "$during")" == .db-1.sql.gz.* ]]
+  [[ "$(sed -n 2p "$during")" == "-rw-------"*"$DEST/.db-1.sql.gz."* ]]
+  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+}
+
+@test "a copy that fails halfway leaves nothing in the directory and exits 1" {
+  STUB_CP_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$DEST")" ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a copy that exits 0 with too few bytes is refused, leaves nothing and keeps the evidence" {
+  STUB_CP_BODY=short run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"copy incomplete"*"6 of 10 bytes"* ]]
+  [ -z "$(ls -A "$DEST")" ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "an empty copy is refused and leaves nothing, even when the size in the Pod cannot be read" {
+  STUB_CP_EMPTY=1 STUB_SIZE_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ copy failed"* ]]
+  [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "a copy that leaves no file leaves nothing in the directory" {
+  STUB_NO_COPY=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "when the size in the Pod cannot be read the dump is kept, with a warning on stderr only" {
+  STUB_SIZE_FAIL=1 run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"could not read the size"* ]]
+  [[ "$output" != *"could not read the size"* ]]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  STUB_REMOTE_SIZE=abc run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"could not read the size"* ]]
+}
+
+@test "a TERM or INT during the copy leaves nothing behind (no temporary file)" {
+  STUB_TERM_ON_CP=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ -z "$(ls -A "$DEST")" ]
+  STUB_TERM_ON_CP=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 130 ]
+  [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "an earlier dump with the final name survives a failed, a short and an interrupted copy, and is replaced only by a complete one" {
+  mkdir -m 700 "$DEST"; echo old > "$DEST/db-1.sql.gz"; echo other > "$DEST/db-0.sql.gz"; chmod 600 "$DEST"/db-*.sql.gz
+  STUB_CP_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_CP_BODY=short run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_TERM_ON_CP=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_TERM_ON_CP=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 130 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_NO_COPY=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  [ "$(cat "$DEST/db-0.sql.gz")" = other ]
+  [ "$(ls -A "$DEST" | wc -l | tr -d ' ')" -eq 2 ]
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+  [ "$(cat "$DEST/db-0.sql.gz")" = other ]
+  [ "$(ls -A "$DEST" | wc -l | tr -d ' ')" -eq 2 ]
+}
+
+@test "a failed copy leaves the older dump of an existing 0644 file alone, and the new one is 0600" {
+  mkdir "$DEST"; echo old > "$DEST/db-1.sql.gz"; chmod 644 "$DEST/db-1.sql.gz"
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
 }
