@@ -133,103 +133,171 @@ setup() {
   [ "$output" = "unset|unset" ]
 }
 
-# A sed that writes part of its output and then fails, to prove a half-written file never gets the name.
-fake_failing_sed() {
-  mkdir -p "$D/bin"
-  printf '#!/bin/sh\nprintf "half"\nexit 1\n' > "$D/bin/sed"
-  chmod +x "$D/bin/sed"
+# The shells the cases below run under: sh, and busybox's sh (the Pod's) when busybox is installed.
+# A symlink named sh makes busybox start as its shell applet.
+shells() {
+  SHELLS="sh"
+  if command -v busybox > /dev/null; then
+    mkdir -p "$D/bb"
+    ln -sf "$(command -v busybox)" "$D/bb/sh"
+    SHELLS="sh $D/bb/sh"
+  fi
 }
 
+# Stand-ins are shell functions put in front of the sourced file: every shell prefers a function to
+# a program, while busybox's sh prefers its own sed and mktemp applets to one found through PATH.
+# A sed that writes part of its output and then fails, to prove a half-written file never gets the name.
+fake_failing_sed() { STUB='sed() { printf half; return 1; }; '; }
+
+# A sed that writes a part of its output and returns 0, as a write to a full disk can end.
+fake_short_sed() { STUB='sed() { printf x; }; '; }
+
+# A mktemp whose new file is a link to /dev/full, so every write to it fails.
+fake_full_disk_mktemp() { STUB='mktemp() { _f="${1%XXXXXX}full"; ln -s /dev/full "$_f" && printf %s "$_f"; }; '; }
+
 @test "a leftover file with mode 644 ends as mode 0600 with the new content" {
-  printf 'old' > "$PGPASSFILE"
-  chmod 644 "$PGPASSFILE"
-  run sh -c '. "$1"' _ "$SNIPPET"
-  [ "$status" -eq 0 ]
-  [ "$(stat -c %a "$PGPASSFILE")" = "600" ]
-  [ "$(wc -c < "$PGPASSFILE")" -eq 25 ]
-  [ "$(find "$D" -maxdepth 1 -name 'pgpass*' | wc -l)" -eq 1 ]
+  shells
+  for sh in $SHELLS; do
+    printf 'old' > "$PGPASSFILE"
+    chmod 644 "$PGPASSFILE"
+    run "$sh" -c '. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 0 ]
+    [ "$(stat -c %a "$PGPASSFILE")" = "600" ]
+    [ "$(wc -c < "$PGPASSFILE")" -eq 25 ]
+    [ "$(find "$D" -maxdepth 1 -name 'pgpass*' | wc -l)" -eq 1 ]
+  done
 }
 
 @test "a failing sed leaves the old password file as it was, and no other file" {
-  printf 'old' > "$PGPASSFILE"
-  chmod 644 "$PGPASSFILE"
+  shells
   fake_failing_sed
-  before=$(find "$D" -maxdepth 1 -not -name bin | sort)
-  run env PATH="$D/bin:$PATH" sh -c '. "$1"' _ "$SNIPPET"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cannot write the password file $PGPASSFILE"* ]]
-  [ "$(cat "$PGPASSFILE")" = "old" ]
-  [ "$(stat -c %a "$PGPASSFILE")" = "644" ]
-  [ "$(find "$D" -maxdepth 1 -not -name bin | sort)" = "$before" ]
+  for sh in $SHELLS; do
+    printf 'old' > "$PGPASSFILE"
+    chmod 644 "$PGPASSFILE"
+    before=$(find "$D" -maxdepth 1 -not -name bb | sort)
+    run "$sh" -c "$STUB"'. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cannot write the password file $PGPASSFILE"* ]]
+    [ "$(cat "$PGPASSFILE")" = "old" ]
+    [ "$(stat -c %a "$PGPASSFILE")" = "644" ]
+    [ "$(find "$D" -maxdepth 1 -not -name bb | sort)" = "$before" ]
+  done
 }
 
 @test "a failing sed with no old file leaves no file at the name or beside it" {
+  shells
   fake_failing_sed
-  run env PATH="$D/bin:$PATH" sh -c '. "$1"' _ "$SNIPPET"
-  [ "$status" -eq 1 ]
-  [ ! -e "$PGPASSFILE" ]
-  [ "$(find "$D" -maxdepth 1 -name 'pgpass*' | wc -l)" -eq 0 ]
+  for sh in $SHELLS; do
+    run "$sh" -c "$STUB"'. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 1 ]
+    [ ! -e "$PGPASSFILE" ]
+    [ "$(find "$D" -maxdepth 1 -name 'pgpass*' | wc -l)" -eq 0 ]
+  done
 }
 
 @test "a write error (full disk) leaves the old file as it was and no other file" {
   [ -w /dev/full ] || skip "no /dev/full"
+  shells
+  fake_full_disk_mktemp
   mkdir "$D/p"
-  printf 'old' > "$D/p/pgpass"
-  mkdir -p "$D/bin"
-  printf '#!/bin/sh\nn="${1%%XXXXXX}full"\nln -s /dev/full "$n"\nprintf "%%s" "$n"\n' > "$D/bin/mktemp"
-  chmod +x "$D/bin/mktemp"
-  run env PATH="$D/bin:$PATH" PGPASSFILE="$D/p/pgpass" sh -c '. "$1"' _ "$SNIPPET"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cannot write the password file $D/p/pgpass"* ]]
-  [ "$(cat "$D/p/pgpass")" = "old" ]
-  [ "$(ls -A "$D/p")" = "pgpass" ]
+  for sh in $SHELLS; do
+    printf 'old' > "$D/p/pgpass"
+    run env PGPASSFILE="$D/p/pgpass" "$sh" -c "$STUB"'. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cannot write the password file $D/p/pgpass"* ]]
+    [ "$(cat "$D/p/pgpass")" = "old" ]
+    [ "$(ls -A "$D/p")" = "pgpass" ]
+  done
+}
+
+@test "a write that fails without an error (a short file) is a failure, with sizes only" {
+  shells
+  fake_short_sed
+  printf '%s' 'SENTINELpw9' > "$D/password"
+  for sh in $SHELLS; do
+    printf 'old' > "$PGPASSFILE"
+    run "$sh" -c "$STUB"'. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"has only 9 bytes"* ]]
+    [[ "$output" == *"cannot write the password file $PGPASSFILE"* ]]
+    [[ "$output" != *SENTINEL* ]]
+    [ "$(cat "$PGPASSFILE")" = "old" ]
+    [ "$(find "$D" -maxdepth 1 -name 'pgpass*' | wc -l)" -eq 1 ]
+  done
 }
 
 @test "a link at the name is replaced, and its target is unchanged" {
+  shells
   printf 'target' > "$D/target"
   chmod 644 "$D/target"
-  ln -s "$D/target" "$PGPASSFILE"
-  run sh -c '. "$1"' _ "$SNIPPET"
-  [ "$status" -eq 0 ]
-  [ ! -L "$PGPASSFILE" ]
-  [ "$(stat -c %a "$PGPASSFILE")" = "600" ]
-  [ "$(cat "$D/target")" = "target" ]
-  [ "$(stat -c %a "$D/target")" = "644" ]
+  for sh in $SHELLS; do
+    ln -sf "$D/target" "$PGPASSFILE"
+    run "$sh" -c '. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 0 ]
+    [ ! -L "$PGPASSFILE" ]
+    [ "$(stat -c %a "$PGPASSFILE")" = "600" ]
+    [ "$(cat "$D/target")" = "target" ]
+    [ "$(stat -c %a "$D/target")" = "644" ]
+  done
 }
 
 @test "a directory at the name is refused, and nothing is put inside it" {
+  shells
   mkdir "$PGPASSFILE"
-  run sh -c '. "$1"' _ "$SNIPPET"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cannot write the password file $PGPASSFILE"* ]]
-  [ -z "$(ls -A "$PGPASSFILE")" ]
+  for sh in $SHELLS; do
+    run "$sh" -c '. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cannot write the password file $PGPASSFILE"* ]]
+    [ -z "$(ls -A "$PGPASSFILE")" ]
+  done
+}
+
+@test "a missing folder is refused, and mktemp's own reason is shown" {
+  shells
+  for sh in $SHELLS; do
+    run env PGPASSFILE="$D/no-such-dir/pgpass" "$sh" -c '. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"mktemp: "*"cannot write the password file $D/no-such-dir/pgpass"* ]]
+    [[ "$output" != *"p:a"* ]]
+  done
 }
 
 @test "no output carries the password, on success or on a failure" {
+  shells
   printf '%s' 'SENTINELpw9' > "$D/password"
-  run sh -c '. "$1"; echo "$?"' _ "$SNIPPET"
-  [[ "$output" != *SENTINEL* ]]
-  fake_failing_sed
-  run env PATH="$D/bin:$PATH" sh -c '. "$1"' _ "$SNIPPET"
-  [ "$status" -eq 1 ]
-  [[ "$output" != *SENTINEL* ]]
-  mkdir -p "$D/dir"
-  run env PGPASSFILE="$D/dir" sh -c '. "$1"' _ "$SNIPPET"
-  [[ "$output" != *SENTINEL* ]]
+  for sh in $SHELLS; do
+    run "$sh" -c '. "$1"; echo "$?"' _ "$SNIPPET"
+    [[ "$output" != *SENTINEL* ]]
+    fake_failing_sed
+    run "$sh" -c "$STUB"'. "$1"' _ "$SNIPPET"
+    [ "$status" -eq 1 ]
+    [[ "$output" != *SENTINEL* ]]
+    mkdir -p "$D/dir"
+    run env PGPASSFILE="$D/dir" "$sh" -c '. "$1"' _ "$SNIPPET"
+    [[ "$output" != *SENTINEL* ]]
+  done
 }
 
-@test "the sourcing shell keeps no new variable on a failure either" {
-  mkdir "$PGPASSFILE"
-  run sh -c '. "$1"; printf "%s|%s|%s" "${_cred-unset}" "${_v-unset}" "${_new-unset}"' _ "$SNIPPET"
-  [[ "$output" == *"unset|unset|unset" ]]
+@test "after a failure the sourcing shell has none of the helper variables" {
+  shells
+  for sh in $SHELLS; do
+    for which in password username database nopassvar pgpass_dir pgpass_missing_dir; do
+      setup
+      rm -rf "$D"/pgpass*
+      case "$which" in
+        password) : > "$D/password" ;;
+        username) : > "$D/username" ;;
+        database) rm "$D/database" ;;
+        nopassvar) unset DB_PASSWORD_FILE ;;
+        pgpass_dir) mkdir "$PGPASSFILE" ;;
+        pgpass_missing_dir) PGPASSFILE="$D/no-such-dir/pgpass" ;;
+      esac
+      run env PGPASSFILE="$PGPASSFILE" "$sh" -c '. "$1"; printf "%s|%s|%s|%s" "${_cred-unset}" "${_v-unset}" "${_new-unset}" "${_size-unset}"' _ "$SNIPPET"
+      [[ "$output" == *"unset|unset|unset|unset" ]]
+    done
+  done
 }
 
-@test "busybox sh behaves the same (when installed)" {
-  command -v busybox > /dev/null || skip "busybox is not installed"
-  printf 'old' > "$PGPASSFILE"
-  chmod 644 "$PGPASSFILE"
-  run busybox sh -c '. "$1" || exit 1' _ "$SNIPPET"
-  [ "$status" -eq 0 ]
-  [ "$(stat -c %a "$PGPASSFILE")" = "600" ]
-  [ "$(wc -c < "$PGPASSFILE")" -eq 25 ]
+@test "busybox is installed, so the cases above ran under its sh too" {
+  command -v busybox > /dev/null || skip "busybox is not installed: the cases above ran under the host's sh only, not the Pod's"
 }
