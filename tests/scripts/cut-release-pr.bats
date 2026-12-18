@@ -173,7 +173,19 @@ puts() { grep -c -e "-X PUT" "$LOG" || true; }
 
 # A python3 that stands in for the cutter: it leaves the file named by its last argument as STUB_PY says.
 stub_python() {
-  printf '#!/usr/bin/env bash\nf="${@: -1}"\ncase "$STUB_PY" in\n  empty) : > "$f" ;;\n  same) ;;\n  short) printf "## [Unreleased]\\n\\n## [4.3.0]\\n" > "$f" ;;\n  nounreleased) printf "## [4.3.0] - x\\n%%s\\n" "$(printf "y%%.0s" {1..200})" > "$f" ;;\nesac\n' > "$B/python3"
+  cat > "$B/python3" <<'PY'
+#!/usr/bin/env bash
+f="${@: -1}"
+case "$STUB_PY" in
+  empty) : > "$f" ;;
+  same) ;;
+  loseone) { grep -v -e '^- old' "$f"; printf '\n## [4.3.0] - x\n'; } > "$f.x"; mv "$f.x" "$f" ;;
+  loseall) { grep -v '^- ' "$f"; printf '\n## [4.3.0] - x\n'; } > "$f.x"; mv "$f.x" "$f" ;;
+  h3) printf '\n### [4.3.0]\n' >> "$f" ;;
+  short) printf '## [Unreleased]\n\n## [4.3.0]\n' > "$f" ;;
+  nounreleased) printf '## [4.3.0] - x\n%s\n' "$(printf 'y%.0s' {1..200})" > "$f" ;;
+esac
+PY
   chmod +x "$B/python3"
 }
 
@@ -181,7 +193,7 @@ stub_python() {
   stub_python
   STUB_PY=empty run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"empty, incomplete or too short"* ]]
+  [[ "$output" == *"empty, incomplete or lost lines"* ]]
   [ "$(puts)" -eq 0 ]
 }
 
@@ -232,4 +244,33 @@ stub_python() {
   [ "$status" -eq 127 ]
   [[ "$output" == *"missing tool(s): jq python3"* ]]
   [ ! -s "$LOG" ]
+}
+
+@test "one lost entry is not written" {
+  stub_python
+  STUB_PY=loseone run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "all entries lost, both headings kept, is not written (the notes block is large)" {
+  { printf '%s\n' '## [Unreleased]' '' '<!--'; for _ in 1 2 3 4 5 6; do printf '%070d\n' 0; done; printf '%s\n' '-->' '' '### Added' '' '- thing' '' '## [4.2.0] — 2026-12-04' '' '- old'; } > "$STUB_CHANGELOG"
+  stub_python
+  STUB_PY=loseall run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "a ### [VERSION] line or prose does not count as the version heading" {
+  stub_python
+  STUB_PY=h3 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(puts)" -eq 0 ]
+}
+
+@test "a correct first release (no older version in the file) is written" {
+  printf '%s\n' '## [Unreleased]' '' '<!-- notes -->' '' '### Added' '' '- thing' > "$STUB_CHANGELOG"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(puts)" -eq 1 ]
 }
