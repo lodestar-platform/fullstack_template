@@ -450,6 +450,11 @@ docker compose up -d
 | `ERROR: release R: its newest revision N is failed, not deployed` (or `pending-upgrade`, `pending-rollback`) | The newest Helm revision did not finish. The revision before it may still say `deployed`; that does not count |
 | `ERROR: Pod X: container C is in CrashLoopBackOff (restart count K)` (or `init container C`) | A container starts and dies again and again, although the Pod's phase is Running |
 | `ERROR: not all pods are Ready after 60s (not Ready: X Y; ...)` | A Running Pod did not become Ready within `READY_WAIT_SECONDS` (default 60; 0 means do not wait). Its readiness probe fails, or it still starts |
+| `ERROR: not all pods are Running (X is Pending: ImagePullBackOff)` (or `ErrImagePull`, `ContainerCreating`, another phase) | A Pod that was scheduled did not start within `READY_WAIT_SECONDS`; the reason is the one its container gives. Look at `describe pod` (events) and the image name and digest |
+| `ERROR: not all pods are Running (X is Failed: Error)` | A Pod failed for a reason other than removal by the cluster. A Pod that was evicted or lost with its node (Evicted, Terminated, NodeShutdown, NodeLost, NodeAffinity, Preempting, Shutdown) is only a warning and does not count |
+| warning `no node can take Pod(s) X yet` | A Pod is Pending because no node fits it, while the others of its component are Ready. The run goes on; the cluster may be adding a node. If it stays, look at `kubectl get nodes` and the events of the Pod |
+| warning `Pod(s) X appeared after check 3 and were not judged` | The autoscaler (or a restart) added a Pod while the checks ran. Checks 4 and 5 judge only the Pods that check 3 saw Ready |
+| `ERROR: migration job lookup failed: ... no answer to kubectl get job (...) within 30s` (or `helm get manifest R`) | The API server did not answer that question within `DEPLOY_REQUEST_TIMEOUT_SECONDS`. Check the cluster's reachability, then re-run the deploy |
 | `ERROR: backend health failed (pod X)` | The health route of that Pod did not answer 2xx within 5 seconds. Every live Pod is asked, so one sick Pod fails the check |
 
 **Look further**:
@@ -458,7 +463,7 @@ helm history <release> -n <namespace>
 kubectl -n <namespace> describe pod <pod>
 kubectl -n <namespace> logs <pod> --previous
 ```
-`helm history` shows each revision's status and description (the reason of a failed upgrade). `describe pod` shows the probe failures and events at the end. `logs --previous` shows the output of the container run that died (add `-c <container>` for a Pod with several containers; an init container is `-c <init-container>`).
+`kubectl -n <namespace> get events --sort-by=.lastTimestamp` and `kubectl get nodes` help with Pods that wait for a node. `helm history` shows each revision's status and description (the reason of a failed upgrade). `describe pod` shows the probe failures and events at the end. `logs --previous` shows the output of the container run that died (add `-c <container>` for a Pod with several containers; an init container is `-c <init-container>`).
 
 A slow start that is not a bug: raise `READY_WAIT_SECONDS` for the verify step.
 
