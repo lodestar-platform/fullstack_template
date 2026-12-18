@@ -1220,6 +1220,23 @@ stat_foreign() {
   [[ "$output" =~ ^[0-9]+\  ]]
 }
 
+@test "run_lock: two runs in a row leave exactly one holder line, naming the second run, and a contender names it" {
+  run locked 'run_lock t12; echo "$$"'
+  [ "$status" -eq 0 ]
+  first="$output"
+  run --separate-stderr locked 'run_lock t12; echo "$$"; f="$XDG_RUNTIME_DIR/lodestar-locks/t12.lock"; wc -l <"$f"; cat "$f"; ( run_lock t12 )'
+  [ "$status" -eq 2 ]
+  second="${lines[0]}"
+  [ "$second" != "$first" ]
+  [ "${lines[1]}" -eq 1 ]
+  [[ "${lines[2]}" == "${second} "* ]]
+  [[ "$stderr" == *"another run holds lock 't12' (pid ${second}, "* ]]
+  # Linux reopens /dev/fd/N with O_TRUNC, so the checks above pass there either way; on
+  # macOS/BSD it is a dup (append). Guard the cause: the holder line is never written via /dev/fd.
+  run bash -c 'source "$LIB"; declare -f run_lock'
+  [[ "$output" != *'> "/dev/fd/'* ]]
+}
+
 @test "retry arms nothing and refuses nothing when the script has its own EXIT, INT, TERM or HUP trap" {
   run bash -c 'source "$LIB"; trap "rm -f x" EXIT; retry -- true; echo rc=$?'
   [ "$status" -eq 0 ]

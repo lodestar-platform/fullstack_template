@@ -1024,8 +1024,14 @@ _lib_lock_dir() {
 # The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/lodestar-locks,
 # $TMPDIR/lodestar-locks, $HOME/.cache/lodestar/locks (_lib_lock_dir: resolved physically, yours,
 # mode 700, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
-# line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too, and
-# the holder line is written through the locked fd after checking it is the file at that path.
+# line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
+# the flock is held, the path is checked again (not a symlink, same file as the locked fd), so
+# the file checked is the file locked; then the holder line is written BY PATH with truncation
+# (safe inside the vetted 700 directory). Not through /dev/fd/N: macOS/BSD open that as a dup
+# of N (no truncation, append), so every run would add a line and a contender reading the
+# first line would name the first-ever holder. Only the directory and its real parent are
+# vetted: an ancestor above them that others can write can still be swapped; the checks after
+# the open then block any write, but the lock may not be shared with your other runs.
 # NAME is letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file
 # (data only: read back as text, never run). The flock is the truth and the line only
 # information, so the line is NOT cleared at release (it ends with the process). When held: a ✗
@@ -1055,9 +1061,6 @@ run_lock() {
   file="${dir}/${name}.lock"
   if [[ -L "${file}" ]]; then fail "lock file is a symlink: ${file}; remove it"; exit 2; fi
   exec {fd}>>"${file}" || { fail "cannot open lock file ${file}; check the directory"; exit 2; }
-  if [[ -L "${file}" || ! "${file}" -ef "/dev/fd/${fd}" ]]; then
-    fail "lock file changed while opening: ${file}; remove it and rerun"; exit 2
-  fi
   if ! flock -n "${fd}"; then
     line=""; IFS= read -r line <"${file}" || true
     pid="${line%% *}"; cmd="${line#* }"
@@ -1073,7 +1076,10 @@ run_lock() {
     fi
     exit 2
   fi
-  printf '%s %s\n' "$$" "${0##*/}" >"/dev/fd/${fd}"   # through the locked fd: the file just verified
+  if [[ -L "${file}" || ! "${file}" -ef "/dev/fd/${fd}" ]]; then
+    fail "lock file changed while opening: ${file}; remove it and rerun"; exit 2
+  fi
+  printf '%s %s\n' "$$" "${0##*/}" >"${file}"   # by path, truncating: the file just verified
 }
 
 # retry [-n N] [-d S] [-t S] -- CMD... (S52/S53) — runs CMD up to N times (default 3; long forms
