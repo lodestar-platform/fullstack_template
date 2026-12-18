@@ -343,3 +343,192 @@ bound() { bash -c 'source "$1"; wait_bound "${@:2}"' _ "$SCRIPT" "$@"; }
   name="$(sed -n 's/^run .*--name \([^ ]*\) .*/\1/p' "$STUB_LOG")"
   grep -qx "rm -f $name" "$STUB_LOG"
 }
+
+# --- the shared library, lost failures, redaction, signals -------------------------------------------------------------
+
+# tree_init: a small copy of the repository (the script, the library, a .tools/bin of stand-ins) so a stand-in for yq,
+# sed or grep sits in front of every tool of the machine, whatever the script puts on PATH.
+tree_init() {
+  TREE="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$TREE/scripts/ci" "$TREE/scripts/lib" "$TREE/.tools/bin"
+  cp "$SCRIPT" "$TREE/scripts/ci/image-checks.sh"
+  cp "$REPO_ROOT/scripts/lib/common.sh" "$TREE/scripts/lib/common.sh"
+  TSCRIPT="$TREE/scripts/ci/image-checks.sh"
+}
+
+# real_tool NAME: the machine's tool, by absolute path, for a stand-in that passes most calls on.
+real_tool() { command -v "$1"; }
+
+# tree_stub NAME PATTERN EXIT: NAME in the tree's .tools/bin fails with EXIT when its arguments contain PATTERN
+# and otherwise runs the real tool.
+tree_stub() {
+  printf '%s\n' '#!/usr/bin/env bash' \
+    "[[ \"\$*\" != *'$2'* ]] || { echo \"stub $1: forced failure\" >&2; exit $3; }" \
+    "exec \"$(real_tool "$1")\" \"\$@\"" > "$TREE/.tools/bin/$1"
+  chmod +x "$TREE/.tools/bin/$1"
+}
+
+@test "-h and --help print the header on stdout and exit 0 without docker or yq" {
+  mkdir -p "$BATS_TEST_TMPDIR/sys"
+  for t in bash env sed dirname cat tr date; do ln -s "$(real_tool "$t")" "$BATS_TEST_TMPDIR/sys/$t"; done
+  for flag in -h --help; do
+    run --separate-stderr env PATH="$BATS_TEST_TMPDIR/sys" "$(real_tool bash)" "$SCRIPT" "$flag"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Usage: image-checks.sh"* ]]
+    [ -z "$stderr" ]
+  done
+}
+
+@test "a missing yq exits 127 with the install hint" {
+  tree_init
+  mkdir -p "$BATS_TEST_TMPDIR/sys"
+  for t in bash env sed grep dirname cat tr; do ln -s "$(real_tool "$t")" "$BATS_TEST_TMPDIR/sys/$t"; done
+  ln -s "$BATS_TEST_TMPDIR/bin/docker" "$BATS_TEST_TMPDIR/sys/docker"
+  run -127 env PATH="$BATS_TEST_TMPDIR/sys" "$(real_tool bash)" "$TSCRIPT" slim ref:t
+  [[ "$output" == *"yq"* ]]
+}
+
+@test "a manifest that cannot be read and an unknown image id say different things" {
+  IMAGE_CHECKS_MANIFEST="$BATS_TEST_TMPDIR/missing.yml" run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"*"cannot read"*"missing.yml"* ]]
+  [[ "$output" != *"no image"* ]]
+  run bash "$SCRIPT" nope ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no image 'nope'"* ]]
+  [[ "$output" != *"cannot read"* ]]
+}
+
+@test "a yq that fails reading distroless stops the run, it is not read as 'not a distroless image'" {
+  tree_init
+  tree_stub yq '.distroless' 1
+  run bash "$TSCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"*"distroless"* ]]
+  [[ "$output" != *"skipped (not a distroless image)"* ]]
+  run ! grep -q '^run ' "$STUB_LOG"
+}
+
+@test "a yq that fails reading run_env or run_args stops the run before the container starts" {
+  tree_init
+  for key in run_env run_args healthcheck_exempt; do
+    : > "$STUB_LOG"
+    tree_stub yq ".$key" 1
+    run bash "$TSCRIPT" slim ref:t
+    [ "$status" -eq 1 ] || { echo "$key: status $status"; return 1; }
+    [[ "$output" == *"::error::"*"$key"* ]] || { echo "$key: $output"; return 1; }
+    run ! grep -q '^run ' "$STUB_LOG"
+  done
+}
+
+@test "a failing sed or grep in the shell search is an error, not 'no shell: ok'" {
+  tree_init
+  tree_stub sed 's|^\./||' 2
+  run bash "$TSCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"*"sed failed"* ]]
+  [[ "$output" != *"no shell: ok"* ]]
+  tree_stub sed 'never-matches' 0
+  tree_stub grep '-E ^(' 2
+  run bash "$TSCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"*"grep failed"* ]]
+  [[ "$output" != *"no shell: ok"* ]]
+}
+
+@test "an empty file listing from docker export is an error, not 'no shell: ok'" {
+  STUB_TAR_EMPTY=1 run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"*"listed no file"* ]]
+  [[ "$output" != *"no shell: ok"* ]]
+}
+
+@test "text from the image goes into the error line on one line, without control characters" {
+  STUB_USER=$'app\n::error::forged\x1b[31m' run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::image-checks (slim): user is 'app ::error::forged [31m'"* ]]
+  [[ "$output" != *$'\n::error::forged'* ]]
+  [[ "$output" != *$'\x1b'* ]]
+}
+
+@test "the library's fail is not shadowed: the check's error line stays on stdout" {
+  STUB_USER=0 run --separate-stderr bash "$SCRIPT" slim ref:t
+  [[ "$output" == *"::error::image-checks (slim): user is '0'"* ]]
+  [[ "$stderr" != *"::error::image-checks"* ]]
+}
+
+# --- the diagnostics of a failed health check ---
+
+diag_manifest_with_secret() {
+  cat > "$IMAGE_CHECKS_MANIFEST" <<'YML'
+schema_version: 1
+images:
+  - id: slim
+    repository: "ghcr.io/o/r/slim"
+    dockerfile: Dockerfile.slim
+    distroless: true
+    run_env:
+      DB_PASSWORD: hunter2-sekrit
+      API_URL: https://user:pw-xyzzy@example.org/x
+      MODE: public-mode
+YML
+}
+
+@test "the diagnostics of a failed health check hide the values of the secret-looking run_env entries" {
+  diag_manifest_with_secret
+  echo "running unhealthy" > "$STUB_STATES"
+  STUB_LOG_EXTRA='boot with hunter2-sekrit and https://user:pw-xyzzy@example.org/x and public-mode' run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"app log line"* ]]
+  [[ "$output" == *"boot with *** and *** and public-mode"* ]]
+  [[ "$output" != *"hunter2-sekrit"* && "$output" != *"pw-xyzzy"* ]]
+}
+
+@test "in GitHub Actions the diagnostics sit between ::stop-commands::TOKEN and ::TOKEN::, and the error line stays outside" {
+  echo "running unhealthy" > "$STUB_STATES"
+  GITHUB_ACTIONS=true STUB_LOG_EXTRA='::error::from the container' run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  token="$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$output")"
+  [ "${#token}" -ge 16 ]
+  [ "$(grep -c "^::${token}::\$" <<<"$output")" -eq 1 ]
+  inside="$(sed -n "/^::stop-commands::/,/^::${token}::\$/p" <<<"$output")"
+  [[ "$inside" == *"::error::from the container"* ]]
+  [[ "$inside" != *"::error::image-checks"* ]]
+  [[ "$output" == *"::error::image-checks (slim): the container became unhealthy"* ]]
+}
+
+@test "the stop-commands token is closed when the log call fails" {
+  echo "running unhealthy" > "$STUB_STATES"
+  GITHUB_ACTIONS=true STUB_FAIL=logs run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  token="$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$output")"
+  [ -n "$token" ]
+  [ "$(grep -c "^::${token}::\$" <<<"$output")" -ge 1 ]
+}
+
+@test "outside GitHub Actions the diagnostics are not fenced" {
+  echo "running unhealthy" > "$STUB_STATES"
+  GITHUB_ACTIONS=false run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"stop-commands"* ]]
+}
+
+# --- the exit hook and the signals ---
+
+@test "INT and TERM during the health wait remove the container by name and exit 130 and 143" {
+  echo "running starting" > "$STUB_STATES"
+  for sig in INT TERM; do
+    : > "$STUB_LOG"
+    STUB_SIG="$sig" run bash "$SCRIPT" slim ref:t
+    want=130; [[ "$sig" == TERM ]] && want=143
+    [ "$status" -eq "$want" ] || { echo "$sig: status $status"; return 1; }
+    name="$(sed -n 's/^run .*--name \([^ ]*\) .*/\1/p' "$STUB_LOG")"
+    [ -n "$name" ]
+    [ "$(grep -cx "rm -f $name" "$STUB_LOG")" -ge 1 ] || { echo "$sig: no rm -f"; return 1; }
+  done
+}
+
+@test "sourcing the script installs no trap and no ERR trap, and defines no fail of its own" {
+  run bash -c 'source "$1"; [[ -z "$(trap -p)" ]] && [[ "$(type -t check_fail)" == function ]] && [[ "$(type -t fail)" == function ]] && ! declare -f fail | grep -q "::error::"' _ "$SCRIPT"
+  [ "$status" -eq 0 ]
+}

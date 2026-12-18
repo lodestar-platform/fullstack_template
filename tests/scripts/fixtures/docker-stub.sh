@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Stub docker for the image-checks bats tests: log the call to $STUB_LOG, answer from STUB_* variables.
-# STUB_FAIL is a space-separated list of calls that fail: user hctest hctimes labels create export run state.
+# STUB_FAIL is a space-separated list of calls that fail: user hctest hctimes labels create export run state logs.
+# STUB_LOG_EXTRA is one more line of the container log. STUB_SIG (INT or TERM) is sent to the script that called
+# the state poll (the stub runs inside $(...), so the script is the parent of its parent).
 echo "$*" >> "${STUB_LOG:-/dev/null}"
 fails() { [[ " ${STUB_FAIL-} " == *" $1 "* ]] && { echo "stub docker: $1 failed" >&2; return 0; } || return 1; }
 case "$1 $2" in
@@ -20,7 +22,10 @@ case "$1 $2" in
   "create --name") fails create && exit 1; echo "created" ;;
   "export "*)
     fails export && exit 1
-    if [[ -n "${STUB_TAR-}" ]]; then cat "$STUB_TAR"; else tar -cT /dev/null; fi ;;
+    # STUB_TAR is a tar file to answer with, STUB_TAR_EMPTY an empty listing; the default holds one file.
+    if [[ -n "${STUB_TAR_EMPTY-}" ]]; then tar -cT /dev/null
+    elif [[ -n "${STUB_TAR-}" ]]; then cat "$STUB_TAR"
+    else tmp="$(mktemp -d)"; mkdir "$tmp/etc"; : > "$tmp/etc/passwd"; tar -C "$tmp" -c etc; rm -rf "$tmp"; fi ;;
   "rm -f") ;;
   "rmi "*) ;;
   "buildx build") ;;
@@ -30,12 +35,13 @@ case "$1 $2" in
       *Health.Log*) echo "1 probe refused" ;;
       *)
         fails state && exit 1
+        [[ -z "${STUB_SIG-}" ]] || kill -"$STUB_SIG" "$(ps -o ppid= -p "$PPID" | tr -d ' ')"
         if [[ -z "${STUB_STATES-}" ]]; then echo "running healthy"; exit 0; fi
         read -r line < "$STUB_STATES"
         # consume one line per poll while more remain
         if [ "$(wc -l < "$STUB_STATES")" -gt 1 ]; then sed -i 1d "$STUB_STATES"; fi
         echo "$line" ;;
     esac ;;
-  "logs --tail") echo "app log line" ;;
+  "logs --tail") fails logs && exit 1; echo "app log line"; [[ -z "${STUB_LOG_EXTRA-}" ]] || printf '%s\n' "$STUB_LOG_EXTRA" ;;
   *) echo "stub docker: unexpected: $*" >&2; exit 99 ;;
 esac
