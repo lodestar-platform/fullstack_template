@@ -145,6 +145,8 @@ STUB
   cp "$SCRIPT" "$C/scripts/ci/"
   sed 's/^NESTED_ACTIONS=(actions\/attest)/NESTED_ACTIONS=()/' "$(dirname "$SCRIPT")/../github-settings.sh" > "$C/scripts/github-settings.sh"
   chmod +x "$C/scripts/github-settings.sh"
+  mkdir -p "$C/scripts/lib"
+  cp "$(dirname "$SCRIPT")/../lib/common.sh" "$C/scripts/lib/"
   ln -s "$(cd "$(dirname "$SCRIPT")/../.." && pwd)/.github" "$C/.github"
   run "$C/scripts/ci/nested-actions-check.sh"
   [ "$status" -eq 1 ]

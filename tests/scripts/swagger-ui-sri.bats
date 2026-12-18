@@ -135,10 +135,10 @@ STUB
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }
 
-@test "a TERM during a download removes the temporary file and exits 143" {
+@test "a TERM that reaches the download step removes the temporary file and exits 143" {
   mkdir "$BATS_TEST_TMPDIR/tmp"
-  stub_curl 'printf "half" > "$out"; kill -TERM "$(cat "$BATS_TEST_TMPDIR/pid")"'
-  run env TMPDIR="$BATS_TEST_TMPDIR/tmp" bash -c 'echo $$ > "$BATS_TEST_TMPDIR/pid"; exec bash "$1" 5.1.2' _ "$SCRIPT"
+  stub_curl 'printf "half" > "$out"; kill -TERM "$PPID"; exit 1'
+  run env TMPDIR="$BATS_TEST_TMPDIR/tmp" bash "$SCRIPT" 5.1.2
   [ "$status" -eq 143 ]
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }

@@ -243,7 +243,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -eq 1 ]
   [ "$(count 'gh api -X PUT .*environments/production')" -eq 1 ]  # the one PUT, with reviewers
-  [ "$(count 'environments/release')" -eq 0 ]
+  [ "$(count 'gh api -X [A-Z]* .*environments/release')" -eq 0 ]
 }
 
 @test "the reviewers are read back and printed" {
@@ -749,18 +749,53 @@ ENVF
   [[ "$output" == *"2 usage (a missing"* ]]
 }
 
-@test "the backup directory is 700 and its files 600, whatever the umask" {
+@test "each run makes its own backup folder (700) with files 600, whatever the umask" {
   applied_state
   umask 022
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/one"
   [ "$status" -eq 0 ]
-  [ "$(stat -c %a "$BATS_TEST_TMPDIR/bk/one")" = 700 ]
+  local d=("$BATS_TEST_TMPDIR"/bk/one/*/)
+  [ "${#d[@]}" -eq 1 ]
+  [ "$(stat -c %a "${d[0]}")" = 700 ]
   local f n=0
-  for f in "$BATS_TEST_TMPDIR"/bk/one/*.json; do
+  for f in "${d[0]}"*.json; do
     [ "$(stat -c %a "$f")" = 600 ]
     n=$((n + 1))
   done
   [ "$n" -gt 0 ]
+}
+
+@test "a second run never overwrites the first run's backup, even in an open folder" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/bk/open"
+  chmod 777 "$BATS_TEST_TMPDIR/bk/open"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/open"
+  [ "$status" -eq 0 ]
+  echo '{"id":7,"changed":"by the first run"}' > "$STUB_DIR/_repos_o_r_rulesets_7"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/open"
+  [ "$status" -eq 0 ]
+  local d=("$BATS_TEST_TMPDIR"/bk/open/*/)
+  [ "${#d[@]}" -eq 2 ]
+  [ "$(grep -l '"id":7}' "${d[0]}"*rulesets_7.json "${d[1]}"*rulesets_7.json | wc -l)" -eq 1 ]
+  [ "$(grep -l 'by the first run' "${d[0]}"*rulesets_7.json "${d[1]}"*rulesets_7.json | wc -l)" -eq 1 ]
+}
+
+@test "a variable, the label and the repository record are saved before they are overwritten" {
+  applied_state
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/v"
+  [ "$status" -eq 0 ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*actions_variables_SERVICE_NAME.json')" ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*environments_dev_variables_GCP_DEPLOYER_SA.json')" ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*labels_breaking-change.json')" ]
+  [ -n "$(find "$BATS_TEST_TMPDIR/bk/v" -name '*repos_o_r.json')" ]
+}
+
+@test "a --vars-file that does not exist, and a vars-file or backup folder inside the repository, are misuse: exit 2" {
+  run "$SCRIPT" --repo o/r --vars-file "$BATS_TEST_TMPDIR/nope.env"
+  [ "$status" -eq 2 ]
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_DIRNAME/b"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"outside the repository"* ]]
 }
 
 @test "an existing backup directory keeps its mode" {
@@ -777,17 +812,17 @@ ENVF
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -eq 1 ]
   [[ "$output" == *"100 rulesets"* ]]
-  [ "$(count 'POST /repos/o/r/rulesets')" -eq 0 ]
+  [ "$(mutating)" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/bk" ]
 }
 
-@test "100 deployment rules in the answer stop the run before any change to them" {
+@test "100 deployment rules in the answer stop the run before the first change" {
   jq -nc '{total_count: 100, branch_policies: [range(100) | {id: ., name: ("b" + tostring), type: "branch"}]}' \
     > "$STUB_DIR/_repos_o_r_environments_dev_deployment-branch-policies"
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -eq 1 ]
   [[ "$output" == *"100 deployment rules"* ]]
-  [ "$(count 'deployment-branch-policies/')" -eq 0 ]
-  [ "$(count 'POST /repos/o/r/environments/dev/deployment-branch-policies')" -eq 0 ]
+  [ "$(mutating)" -eq 0 ]
 }
 
 @test "an --apply that stops on an error says how many changes were sent, where the backup is, and that a re-run is safe" {
@@ -798,8 +833,23 @@ ENVF
   [[ "$output" =~ stopped\ half-way:\ ([0-9]+)\ change ]]
   [ "${BASH_REMATCH[1]}" -gt 0 ]
   [[ "$output" == *"nothing is taken back"* ]]
-  [[ "$output" == *"$BATS_TEST_TMPDIR/bk/err"* ]]
+  [[ "$output" == *"backups of what was overwritten: $BATS_TEST_TMPDIR/bk/err/"* ]]
+  [[ "$output" == *"a refused one counts"* ]]
   [[ "$output" == *"safe to run again"* ]]
+}
+
+@test "a stop before any backup was written does not name a backup folder" {
+  : > "$STUB_DIR/_repos_o_r_actions_permissions"
+  : > "$STUB_DIR/_repos_o_r_actions_permissions_selected-actions"
+  : > "$STUB_DIR/_repos_o_r_actions_permissions_workflow"
+  echo '^PUT /repos/o/r/actions/permissions ' > "$STUB_DIR/FAIL"
+  echo "gh: Server Error (HTTP 500)" > "$STUB_DIR/FAIL_MSG"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/none"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"stopped half-way"* ]]
+  [[ "$output" == *"no backup was needed so far"* ]]
+  [[ "$output" != *"overwritten: "* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/bk/none" ]
 }
 
 @test "an --apply stopped by TERM says the same and exits 143" {

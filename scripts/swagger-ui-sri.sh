@@ -5,7 +5,7 @@
 # Fails (non-zero, nothing printed) when a download fails or a hash is empty: no hash of an empty or error body.
 # stdout is exactly three lines, printed only after both downloads are done; every message goes to stderr.
 # Exit codes: 0 done, 1 a download or a hash failed, 2 usage (no version, a second argument, not an exact 5.x.y),
-# 127 curl or openssl is missing.
+# 127 curl or openssl is missing, 129/130/143 stopped by HUP, INT or TERM.
 set -Eeuo pipefail
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -22,7 +22,7 @@ exit_hook_add rm -f "${body}"
 
 sri() {
   # `|| return 1`: this runs inside $(...), where set -e does not reach, so a partial body is never hashed.
-  # Retry and timeout values follow scripts/tools.sh; --max-time is the cap for one file.
+  # Retry, connect timeout and stall limit are the values scripts/tools.sh uses; --max-time caps each attempt at 120 s.
   curl -fsS --proto '=https' --tlsv1.2 --retry 3 --retry-connrefused --connect-timeout 15 --max-time 120 \
     --speed-limit 1024 --speed-time 30 -o "${body}" "https://cdn.jsdelivr.net/npm/swagger-ui-dist@${version}/$1" || return 1
   [[ -s "${body}" ]] || { fail "empty download: $1"; return 1; }

@@ -14,13 +14,19 @@
 #   --backup-dir where --apply saves what it is about to overwrite (default: under ~/.local/state).
 # Needs: gh (authenticated as a repository admin), jq, python3. Idempotent: it reads current state and updates in
 # place (PUT/PATCH by id or name), creates only what is missing and deletes stale deployment rules.
-# Exit codes: 0 done, 1 error, 2 usage (a missing, empty or bad value, an unknown argument, no or a bad --repo), 3 done
-# but some settings were skipped (the summary lists them), or --apply refused because the repository sets
-# SETTINGS_AS_CODE=true, 127 a tool is missing, 129/130/143 stopped by HUP, INT or TERM.
+# Exit codes: 0 done, 1 error, 2 usage (a missing, empty or bad value, an unknown argument, no or a bad --repo, a
+# --vars-file that does not exist, a --vars-file or --backup-dir inside the repository), 3 done but some settings were
+# skipped (the summary lists them), or --apply refused because the repository sets SETTINGS_AS_CODE=true, 127 a tool is
+# missing, 129/130/143 stopped by HUP, INT or TERM.
 # An --apply that stops half-way (an error or a signal) prints one line: how many changes were sent, that nothing is
 # taken back, where the backup is. Running it again is safe: it reads the state and updates in place.
-# The backup directory is mode 700 and its files 600 (they hold variable values).
-# Rulesets and deployment rules are read as one page of 100; with 100 entries the script stops instead of guessing.
+# --backup-dir (default: under ~/.local/state) is a parent: each --apply makes its own folder in it (timestamp and
+# process id, mode 700, refused if it exists), so a second run never overwrites the first run's backup. Files are 600
+# (they hold variable values). Saved before they are overwritten: rulesets, Actions permissions, environments, deployment
+# rules, variables, the label and the repository record. Not saved: the secret scanning, vulnerability reporting,
+# Dependabot, immutable releases and fork approval switches (plain flags; a refused one is only a skip).
+# Rulesets and the deployment rules of each environment are read as one page of 100; with 100 entries the script stops
+# before the first change instead of guessing.
 #
 # REST docs, by area:
 #   rulesets      https://docs.github.com/en/rest/repos/rules
@@ -48,6 +54,8 @@ declare -A VARS=()
 SKIPS=()
 LAST_ERR=""
 SENT=0
+BACKUP_MADE=0
+RUN_DIR=""
 CHANGING=0
 FINISHED=0
 EMPTY="{}"
@@ -128,7 +136,9 @@ exit_hook_add rm -f "$ERRF"
 # An --apply that stops before the end says what was sent. It runs on an error exit, a die and a signal.
 half_way() {
   [[ "$MODE" == apply && "$CHANGING" == 1 && "$FINISHED" == 0 ]] || return 0
-  echo "# stopped half-way: $SENT change(s) sent, nothing is taken back; backups of what was overwritten: $BACKUP_DIR; it is safe to run again (it reads the state and updates in place)" >&2
+  local saved="no backup was needed so far"
+  ((BACKUP_MADE)) && saved="backups of what was overwritten: $RUN_DIR"
+  echo "# stopped half-way: $SENT change(s) sent (a refused one counts), nothing is taken back; $saved; the security flags and the fork approval are not saved (plain switches); it is safe to run again (it reads the state and updates in place)" >&2
 }
 exit_hook_add half_way
 
@@ -136,7 +146,7 @@ exit_hook_add half_way
 outside_repo() { # path what
   local real
   real="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$1")"
-  [[ "$real/" != "$REPO_ROOT/"* ]] || die "$2 must be outside the repository ($real)"
+  [[ "$real/" != "$REPO_ROOT/"* ]] || misuse "$2 must be outside the repository ($real)"
 }
 
 # --- vars-file: NAME=value lines, # comments and blank lines allowed; anything else is refused. ---
@@ -158,7 +168,7 @@ parse_vars() {
   done <"$VARS_FILE"
 }
 if [[ -n "$VARS_FILE" ]]; then
-  [[ -r "$VARS_FILE" ]] || die "cannot read $VARS_FILE"
+  [[ -r "$VARS_FILE" ]] || misuse "cannot read $VARS_FILE"
   outside_repo "$VARS_FILE" "--vars-file"
   parse_vars
 fi
@@ -174,7 +184,8 @@ GH_ARGS=(-H "X-GitHub-Api-Version: 2022-11-28")
 
 # get PATH: the body on stdout. Empty for a 404 or when reads are off; any other error stops the run.
 # A 404 means "does not exist" (a variable, a label, Pages not yet made). GitHub also answers 404 for something the
-# token may not see; then the write that follows fails, and that stops the run, so a 404 never hides a change.
+# token may not see; then the write that follows is refused too: that stops the run, except for the optional
+# settings (soft), where it is a named skip. So a 404 never hides a change.
 get() {
   reads || return 0
   local out
@@ -208,18 +219,19 @@ api() { try "$@" || die "$1 $2 failed: $LAST_ERR"; }
 # soft WHAT METHOD PATH [JSON]: a refusal (plan limit, private repo) is recorded and the run goes on.
 soft() { local what="$1"; shift; try "$@" || skip "$what ($1 $2): ${LAST_ERR:-refused}"; }
 
-# Under --apply, whatever a replacing PUT will overwrite is saved first.
+# Under --apply, whatever a replacing PUT or PATCH will overwrite is saved first. The first save makes this run's own
+# folder (a timestamp and the process id) inside the backup directory, mode 700, and refuses one that exists: a second
+# run never overwrites the first run's backup. The files are 600 (variable values are in them), whatever the umask.
 backup() { # path [body]
   [[ "$MODE" == apply ]] || return 0
   local body=""
   if (($# >= 2)); then body="$2"; else body="$(get "$1")"; fi
   [[ -n "$body" ]] || return 0
-  # Variable values are in these files: a new directory is 700 and the files 600, whatever the umask.
-  (
-    umask 077
-    [[ -d "$BACKUP_DIR" ]] || mkdir -p "$BACKUP_DIR"
-    printf '%s\n' "$body" >"$BACKUP_DIR/$(tr '/?' '__' <<<"${1#/}").json"
-  )
+  if ((!BACKUP_MADE)); then
+    (umask 077; mkdir -p "$BACKUP_DIR" && mkdir -m 700 "$RUN_DIR") || die "cannot make the backup folder $RUN_DIR (it exists, or the place is not writable)"
+    BACKUP_MADE=1
+  fi
+  (umask 077; printf '%s\n' "$body" >"$RUN_DIR/$(tr '/?' '__' <<<"${1#/}").json")
 }
 
 # --- pre-flight: everything that can be checked before the first change ---
@@ -239,8 +251,9 @@ preflight() {
   fi
   [[ "$MODE" != apply || -n "${VARS[RELEASE_APP_ID]:-}" ]] || die "RELEASE_APP_ID is missing from the vars-file; refusing to apply the v* tag ruleset"
   if [[ "$MODE" == apply ]]; then
-    BACKUP_DIR="${BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/github-settings-backups/${REPO//\//-}/$(date -u +%Y%m%dT%H%M%SZ)}"
+    BACKUP_DIR="${BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/github-settings-backups/${REPO//\//-}}"
     outside_repo "$BACKUP_DIR" "the backup directory"
+    RUN_DIR="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$$"
   fi
   # A plain dry run does no reads, but shows the reviewer the vars-file names.
   [[ -z "${VARS[REVIEWER_USER_ID]:-}" ]] || REVIEWER_ID="${VARS[REVIEWER_USER_ID]}"
@@ -257,6 +270,17 @@ preflight() {
     login="$OWNER"
   fi
   REVIEWER_ID="$id"
+  # One page of 100 is all that is read: with 100 entries the script stops before the first change, rather than
+  # create a second ruleset of the same name or miss a stale deployment rule.
+  local list n e
+  list="$(get "/repos/$REPO/rulesets?per_page=100")"
+  n="$(jq 'if type == "array" then length else 0 end' <<<"${list:-[]}")"
+  [[ "$n" -lt 100 ]] || die "the answer holds 100 rulesets, one full page; this script reads no second page and would risk a second ruleset of the same name. Remove or merge rulesets by hand first"
+  for e in "${ENVS[@]}"; do
+    list="$(get "/repos/$REPO/environments/$e/deployment-branch-policies?per_page=100")"
+    n="$(jq '.branch_policies // [] | length' <<<"${list:-$EMPTY}")"
+    [[ "$n" -lt 100 ]] || die "environment $e has 100 deployment rules, one full page; this script reads no second page and would risk a duplicate or a missed stale rule. Remove rules by hand first"
+  done
   repo_json="$(get "/repos/$REPO")"
   REPO_PRIVATE="$(jq -r '.private | if . == null then "unknown" else tostring end' <<<"${repo_json:-$EMPTY}")"
   # The required check must come from the app we pin: look at a real run, else at the documented app.
@@ -290,8 +314,6 @@ preflight() {
 ruleset() {
   local name="$1" body="$2" list id
   list="$(get "/repos/$REPO/rulesets?per_page=100")"
-  [[ "$(jq 'if type == "array" then length else 0 end' <<<"${list:-[]}")" -lt 100 ]] ||
-    die "the answer holds 100 rulesets, one full page; this script reads no second page and would risk a second ruleset named $name. Remove or merge rulesets by hand first"
   id="$(jq -r --arg n "$name" '[(if type == "array" then .[] else empty end) | select(.name == $n) | .id][0] // empty' <<<"$list")"
   if [[ -n "$id" ]]; then
     backup "/repos/$REPO/rulesets/$id"
@@ -341,21 +363,22 @@ wanted_policies() {
 }
 
 policies() { # env: create the missing rules, delete every rule that is not wanted
-  local env="$1" base="/repos/$REPO/environments/$1/deployment-branch-policies" have line type name id
+  local env="$1" base="/repos/$REPO/environments/$1/deployment-branch-policies" have line type name id wanted rows n
   have="$(get "$base?per_page=100")"
-  [[ "$(jq '.branch_policies // [] | length' <<<"${have:-$EMPTY}")" -lt 100 ]] ||
-    die "environment $env has 100 deployment rules, one full page; this script reads no second page and would risk a duplicate or a missed stale rule. Remove rules by hand first"
+  # Each jq runs on its own line, so a jq failure stops the run (inside [[ "$(...)" ]] or < <(...) it would be lost).
+  wanted="$(wanted_policies "$env")"
   while read -r type name; do
-    [[ "$(jq -r --arg n "$name" --arg t "$type" '[.branch_policies[]? | select(.name == $n and .type == $t)] | length' <<<"${have:-$EMPTY}")" != 0 ]] ||
-      api POST "$base" "$(jq -nc --arg n "$name" --arg t "$type" '{name: $n, type: $t}')"
-  done < <(wanted_policies "$env")
+    n="$(jq -r --arg n "$name" --arg t "$type" '[.branch_policies[]? | select(.name == $n and .type == $t)] | length' <<<"${have:-$EMPTY}")"
+    [[ "$n" != 0 ]] || api POST "$base" "$(jq -nc --arg n "$name" --arg t "$type" '{name: $n, type: $t}')"
+  done <<<"$wanted"
+  rows="$(jq -r '.branch_policies[]? | [.id, (.type // "branch"), .name] | @tsv' <<<"${have:-$EMPTY}")"
   while IFS=$'\t' read -r id type name; do
     [[ -n "$id" ]] || continue
     line="$type $name"
-    grep -qxF -- "$line" < <(wanted_policies "$env") && continue
+    ! grep -qxF -- "$line" <<<"$wanted" || continue
     backup "$base" "$have"
     api DELETE "$base/$id"
-  done < <(jq -r '.branch_policies[]? | [.id, (.type // "branch"), .name] | @tsv' <<<"${have:-$EMPTY}")
+  done <<<"$rows"
 }
 
 environment() { # env
@@ -392,7 +415,7 @@ upsert_var() { # base-path name value  (base: /repos/R/actions/variables or /rep
   payload="$(jq -nc --arg n "$name" --arg v "$value" '{name: $n, value: $v}')"
   local have
   have="$(get "$base/$name")"
-  if [[ -n "$have" ]]; then api PATCH "$base/$name" "$payload"; else api POST "$base" "$payload"; fi
+  if [[ -n "$have" ]]; then backup "$base/$name" "$have"; api PATCH "$base/$name" "$payload"; else api POST "$base" "$payload"; fi
 }
 
 variables() {
@@ -434,9 +457,11 @@ actions_policy() {
 
 # --- repository security and the template flag: https://docs.github.com/en/rest/repos/repos ---
 repo_security() {
+  # The merge settings are saved with the repository record; the switches below are plain flags and are not saved.
+  backup "/repos/$REPO"
   soft "secret scanning and push protection" PATCH "/repos/$REPO" '{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}'
   soft "private vulnerability reporting" PUT "/repos/$REPO/private-vulnerability-reporting"
-  # Dependabot is limited to security updates (.github/dependabot.yml): these two switch them on. Nothing to back up (both are plain flags).
+  # Dependabot is limited to security updates (.github/dependabot.yml): these two switch them on. Not saved (both are plain flags).
   soft "Dependabot alerts" PUT "/repos/$REPO/vulnerability-alerts"
   soft "Dependabot security updates" PUT "/repos/$REPO/automated-security-fixes"
   soft "immutable releases" PUT "/repos/$REPO/immutable-releases"
@@ -452,6 +477,7 @@ labels() {
   payload="$(jq -nc --arg n "$LABEL_NAME" '{name: $n, color: "b60205", description: "A deliberate breaking change to the API contract; lets the oasdiff gate pass"}')"
   have="$(get "/repos/$REPO/labels/$LABEL_NAME")"
   if [[ -n "$have" ]]; then
+    backup "/repos/$REPO/labels/$LABEL_NAME" "$have"
     api PATCH "/repos/$REPO/labels/$LABEL_NAME" "$payload"
   else
     api POST "/repos/$REPO/labels" "$payload"
@@ -490,7 +516,7 @@ LIST
 
 echo "# github-settings: $REPO, mode=$MODE$([[ "$DIFF" == 1 ]] && echo ', diff')"
 preflight
-[[ "$MODE" != apply ]] || note "backups of what is overwritten: $BACKUP_DIR"
+[[ "$MODE" != apply ]] || note "backups of what is overwritten go to $RUN_DIR (made at the first one)"
 if [[ -n "$RESOLVED_ID" ]]; then
   note "$REQUIRED_CHECK: pinned app id $REQUIRED_CHECK_APP_ID; resolved ${APP_SLUG:-unnamed} (id $RESOLVED_ID)"
 else
