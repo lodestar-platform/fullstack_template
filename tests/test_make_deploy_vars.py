@@ -141,5 +141,5 @@ def test_no_recipe_line_prints_a_deploy_variable() -> None:
     lines = [ln for ln in joined.splitlines() if ln.startswith("\t") and re.search(var, ln)]
     assert len(lines) >= 16, lines
     assert [ln for ln in lines if not ln.startswith("\t@")] == []
-    shown = re.compile(r"(\b(echo|printf)\b[^;&|]*|\$[({](info|warning|error) .*)" + var)
+    shown = re.compile(r"(\b(echo|printf)\b|\$[({](info|warning|error) ).*" + var)
     assert [ln for ln in lines if shown.search(ln)] == []

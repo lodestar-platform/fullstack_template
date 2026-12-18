@@ -645,6 +645,12 @@ option_names() {
   done
 }
 
+@test "--values takes a pipe, so that decrypted values need no file on the disk" {
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait --values <(printf 'x: 1\n')
+  [ "$status" -eq 0 ]
+  grep -qE "^helm upgrade --install svc .*-f /dev/fd/[0-9]+ " "$LOG"
+}
+
 @test "--values takes an existing file with = in its name, and a relative path" {
   cd "$BATS_TEST_TMPDIR"
   printf 'x: 1\n' > a=b.yaml
