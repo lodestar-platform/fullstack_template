@@ -41,7 +41,7 @@
 #       --verify-warn        verification failure warns instead of aborting
 #       --no-roll            skip the rollout (build + verify + health)
 #       --no-health          skip the in-pod health check
-#       --no-docker-env      do not eval `minikube docker-env`
+#       --no-docker-env      do not use `minikube docker-env`: build on the host's Docker on purpose
 #       --dry-run            print each command, execute nothing
 #   -y, --yes                assume yes (skip the question on a context that is not local)
 #   -h, --help
@@ -74,7 +74,7 @@ WORK="$(mktemp -d)"
 exit_hook_add rm -rf -- "${WORK}"
 
 # ---- Logging shim — thin wrappers over lib/common.sh so the loop body reads cleanly -
-# (die() and need_cmd() are provided by lib/common.sh.)
+# (die() and need_tool() are provided by lib/common.sh.)
 sep()   { lib_sep "$*"; }
 step()  { log_step "$*"; }
 info()  { log_info "$*"; }

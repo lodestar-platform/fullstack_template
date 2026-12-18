@@ -422,8 +422,9 @@ kubectl rollout status deployment/your-service-name-backend -n your-service-name
 curl http://localhost:8000/api/v1/health
 ```
 
-On kind, build on the host daemon with `--no-docker-env` (the script evals `minikube docker-env`
-whenever `minikube` is on `PATH`). It does not load the images into the node: build with
+On kind, build on the host daemon with `--no-docker-env` (the script uses the output of `minikube docker-env`
+whenever `minikube` is on `PATH`, and stops if that fails; a `kind-*` context needs no question, any
+other context that is not local asks first, or needs `--yes`). It does not load the images into the node: build with
 `--no-docker-env --no-roll --no-health`, `kind load docker-image` each rebuilt `:local` image, then
 roll with `--no-build`.
 
