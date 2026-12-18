@@ -33,14 +33,12 @@ do the identical thing on the identical target from the identical feed.
 
 ### 3. `infra/security/local/README.md` — the developer-facing map
 - **Subcommand table** (`## Subcommands`): add a row `| <name> | what it does |`
-  labeling it report-only / gate-stop / opt-in (existing rows: osv,
-  malware-heuristic, license, malware, audit, ci-hardening, sign/attest/publish, all).
+  labeling it report-only / gate-stop / opt-in.
 - **Fail-policy chain** (`## Fail policy (mirrors the CI gate)`): if the scanner
-  changes chain position, update the chain-order line
-  (`build → sbom → vuln → osv → malware-heuristic → license → malware → vex →
-  audit → ci-hardening`) and place the step in the STOP row (sbom, vuln, malware,
-  vex, ci-hardening — gate-stop) or REPORT row (osv, malware-heuristic, license,
-  audit — warn-continue). A VEX doc with 0 statements is a successful run (exit 0).
+  changes chain position, update the chain-order line and place the step in the STOP
+  row (gate-stop: it stops the chain and fails the gate) or the REPORT row (warn-continue).
+  The README holds the current list; do not copy it here. A report-only step
+  that exits 1 (ERROR) is logged, not gating.
 - **CI↔local map** (`## CI ↔ local job map`): add `| devsec.sh <name> | <ci_job> |`.
 
 The eight-frozen / local-adaptation invariant is documented in three sites
@@ -64,10 +62,11 @@ Run all four; a scanner is done only when all are green.
   (CI) — lints every git-tracked `*.sh` (default dialect) + every `*.bats` (as
   bash). Your new `*.sh` AND its `*.bats` must be clean at default level.
 - **Real end-to-end:** `./devsec.sh <name>` (single step) and
-  `DRY_RUN=true ./devsec.sh all` (dry-run, no side effects). For an advisory
-  scanner confirm the run writes `output/<name>/report.json` with `.status`
-  GREEN/RED/INCOMPLETE/SKIPPED and the process exits 0 (ERROR, a tool error or nothing scanned, exits 1); for a gate scanner confirm a finding
-  makes `./devsec.sh all` stop the chain and fail the `summary` gate.
+  `DRY_RUN=true ./devsec.sh all` (dry-run, no side effects). Confirm the run writes
+  `output/<name>/report.json` with the `.status` you expect (the five states and their exit
+  codes are in [the table](script-side.md#the-five-states)). For a report-only scanner, a finding
+  exits 0; for a gate scanner, a finding (RED) exits 1, so `./devsec.sh all` stops the chain and
+  fails the `summary` gate. A scanner you have not finished exits 1 with ERROR.
 
 Record delivered verification as `VERIFIED:` lines in your plan or
 progress log, if you keep one: pytest N/N, bats N/N, shellcheck
@@ -80,10 +79,11 @@ A report-only scanner's CI job is a leg of the `advisory` matrix in `security.ym
 (no `continue-on-error`; findings become a `::warning`), source-level (pull requests
 and `main`), delegates to one
 `infra/security/local/<tool>.sh`, and that script exits 0 for every verdict about the
-scanned code (a finding is RED, left-out input INCOMPLETE) — that verdict is carried in
+scanned code (GREEN, RED, INCOMPLETE, SKIPPED) — that verdict is carried in
 `output/<name>/report.json` `.status`. A tool error (status ERROR) exits 1. A
-gate scanner is instead a blocking job whose script exits non-zero on
-a finding. Documented in `.github/workflows/security.yml` (the header comment),
+gate scanner is instead a blocking job whose script exits 1 on
+a finding (RED) and on ERROR. All five states are in
+[the table](script-side.md#the-five-states). Documented in `.github/workflows/security.yml` (the header comment),
 the scripts themselves (header docstring + explicit `exit 0`), `local/README.md`
 (REPORT class), `supply-chain-tooling-assessment.md` (§2 "Gate / advisory"), and
 and the supply-chain docs under `wiki/`.

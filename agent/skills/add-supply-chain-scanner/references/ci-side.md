@@ -4,7 +4,9 @@ Repo root: `…/your-service-name/`. The source-level scanners live in
 `.github/workflows/security.yml`, which `ci.yml` calls on every run (no paths
 gate) and which also runs weekly and by hand. The `security` job of `ci.yml`
 is behind the required `CI OK` check, so a failing job in `security.yml` blocks
-the merge and an advisory one never does.
+the merge. A report-only finding never fails its leg; a tool error (ERROR, exit 1) does.
+The five states and what CI makes of each are in
+[the table in script-side.md](script-side.md#the-five-states).
 
 ## Two scanner archetypes
 
@@ -35,10 +37,11 @@ scanner must consume a built image digest.
 
 Each leg: installs the pinned tool (the `case "$TOOL_ID" in` in the step "Install
 the pinned tools"), runs `bash infra/security/local/${SCRIPT} "$SEC_OUTPUT_DIR" "$PWD"`,
-turns the verdict into a `::warning` plus a step-summary line, uploads the SARIF
-to code scanning (`continue-on-error`, so a repository without code scanning
+turns the verdict into a `::warning` plus a step-summary line (RED, INCOMPLETE and
+SKIPPED warn; GREEN adds a "no findings" line), uploads the SARIF
+to code scanning when it has runs (`continue-on-error`, so a repository without code scanning
 stays green) and uploads the whole output directory as an artifact named after
-the `id`. A non-zero wrapper exit is a **tool error** and fails the leg;
+the `id`. A non-zero wrapper exit (ERROR) is a **tool error** and fails the leg;
 findings never do.
 
 The scaffolder (`scripts/new-scanner.sh`) prints the matrix leg and the `case`
@@ -60,10 +63,11 @@ Job-level keys (`permissions`, `timeout-minutes`, `concurrency`, the SHA-pinned
 
 ## A gate scanner
 
-A scanner that must fail the run on a finding is a **standalone job** in
+A scanner that must fail the run on a finding (RED exits 1) is a **standalone job** in
 `security.yml` (not a matrix leg, because the matrix is advisory). The scaffolder
 prints it with `--gate`. A failure fails the `security` job of `ci.yml`, so it
-blocks through `CI OK`. List it in `wiki/ci-cd.md` as blocking. Set
+blocks through `CI OK`. The printed job installs the tool and runs the script; it has
+no SARIF upload step, so add one if you want alerts. List it in `wiki/ci-cd.md` as blocking. Set
 `permissions`, `timeout-minutes` and a SHA-pinned `uses:` like every other job.
 
 ## Runtime and images
@@ -98,9 +102,9 @@ checksum CLIs; `.tools_pip` pip tools) and `.output.base`.
   weekly, and by hand. No `if:` limits them to a ref.
 - **Image jobs** are in `release.yml`, which triggers only on a push to `main` or a
   `v*` tag. A pull request never pushes, scans or signs an image (the `images` job only builds one into the local daemon to check it).
-- **Advisory** = findings become `::warning` and a summary line; only a tool error
-  fails; never a required check; the job name ends in `(advisory)`.
-- **Blocking** = fails on findings; reachable from the `CI OK` gate.
+- **Advisory** (report-only) = findings become `::warning` and a summary line; only a tool
+  error (ERROR) fails the leg; the job name ends in `(advisory)`.
+- **Blocking** = fails on findings (RED) and on ERROR; reachable from the `CI OK` gate.
 
 ## The CI contract test — `tests/supply_chain/test_ci_security_jobs.py`
 
