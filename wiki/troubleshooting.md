@@ -264,7 +264,7 @@ kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_
 
 **Cause**: curl sends calls to `127.0.0.1` and `localhost` to the proxy too, unless told not to.
 
-**Solution**: the scripts of this repo pass `--noproxy` for these calls, so update to a version that has it. Public addresses keep the proxy. For a call of your own, add `--noproxy '127.0.0.1,localhost,::1'`, or set `no_proxy=127.0.0.1,localhost,::1`.
+**Solution**: the scripts of this repo pass `--noproxy` for these calls, so update to a version that has it. Public addresses keep the proxy, and the scripts keep your `no_proxy` list. For a call of your own, add `--noproxy '127.0.0.1,localhost,::1'`, or set `no_proxy=127.0.0.1,localhost,::1`.
 
 ### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
 

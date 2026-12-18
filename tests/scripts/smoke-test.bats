@@ -359,3 +359,15 @@ STUB
   [ -s "$LOG" ]
   run ! grep -v '^proxy ' "$LOG"
 }
+
+@test "no_proxy='*' (or NO_PROXY='*') alone is passed as * so every host goes direct" {
+  proxy_curl
+  run env -u NO_PROXY no_proxy='*' http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url https://example.test
+  [ "$status" -eq 1 ]
+  [ -s "$LOG" ]
+  run ! grep -v '^direct [*]$' "$LOG"
+  : > "$LOG"
+  run env -u no_proxy NO_PROXY='*' http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url https://example.test
+  run ! grep -v '^direct [*]$' "$LOG"
+  [ -s "$LOG" ]
+}

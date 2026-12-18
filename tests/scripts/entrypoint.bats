@@ -295,3 +295,11 @@ wait_probe() {
   run -0 wait_probe no_proxy=a.example NO_PROXY=b.example
   stub_called "--noproxy 127.0.0.1,localhost,::1,a.example --max-time 3 "
 }
+
+@test "the readiness wait passes no_proxy='*' alone as *, NO_PROXY too" {
+  run -0 wait_probe no_proxy='*'
+  stub_called "curl -fsS --noproxy * --max-time 3 "
+  : > "$STUB_LOG"
+  run -0 wait_probe NO_PROXY='*'
+  stub_called "curl -fsS --noproxy * --max-time 3 "
+}
