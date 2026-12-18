@@ -249,6 +249,8 @@ cmd_update() {
 # while kubectl runs. kubectl apply's error can dump the patch and the object as one-line JSON that holds every
 # value base64-encoded (the data and the last-applied annotation): those lines, and any line holding a value of 4
 # or more characters (or such a line of a multi-line value), are withheld and counted. Always returns 0.
+# A line shows once it ends: a partial one cannot be checked for a value. Device-code sign-in prompts end in a
+# newline; getpass-style prompts go to /dev/tty, not through here.
 kubectl_err_filter() {
   local -a needles=()
   local k v part line n held=0 json_re='^[[:space:]]*[{[]'
