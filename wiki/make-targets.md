@@ -33,7 +33,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `DEPLOY_ENV` | `dev` | every `k8s-*` target, `db-backup`: selects `charts/your-service-name/values.<DEPLOY_ENV>.yaml` |
 | `DEPLOY_RELEASE` | `your-service-name` | the same targets, except `k8s-pods` and `k8s-services` (they read the namespace `your-service-name-<DEPLOY_ENV>` as written) |
 | `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
-| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`) |
+| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
 | `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
@@ -183,7 +183,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 
 | Script | Who runs it | By hand |
 |---|---|---|
-| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE`, `--release NAME`, `--dry-run`; `--help` lists them |
+| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the script never prints the value: it shows `KEY=***`; helm's own error for a malformed one can show part of it), `--release NAME`, `--dry-run`; `--help` lists them |
 | `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |
 | `migrate-to-bootstrap.sh` | a cluster admin, once, for a release made by an older chart | [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |

@@ -512,7 +512,9 @@ def _scan_step(
     (step,) = [s for s in _jobs()["advisory"]["steps"] if s.get("name") == "Scan"]
     local = tmp_path / "infra" / "security" / "local"
     local.mkdir(parents=True)
-    sarif = {"runs": [{"results": [{}] * sarif_results}]} if sarif_results else {"runs": []}
+    sarif: dict[str, object] = (
+        {"runs": [{"results": [{}] * sarif_results}]} if sarif_results else {"runs": []}
+    )
     (local / "fake.sh").write_text(
         f'#!/usr/bin/env bash\nmkdir -p "$1/t"\n'
         f"echo '{json.dumps(report)}' > \"$1/t/report.json\"\n"
