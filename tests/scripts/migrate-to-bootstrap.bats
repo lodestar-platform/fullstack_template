@@ -782,7 +782,7 @@ boot_cluster_rules() {
 @test "--set and --set-string reach the bootstrap render as --chart-set and --chart-set-string" {
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --set fullnameOverride=x --set-string rbac.x=y --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"--chart-set fullnameOverride=x --chart-set-string rbac.x=y | kubectl"* ]]
+  [[ "$output" == *"--chart-set fullnameOverride=*** --chart-set-string rbac.x=*** | kubectl"* ]]
 }
 
 @test "--set images.* is still accepted and reaches the upgrade" {
@@ -790,4 +790,21 @@ boot_cluster_rules() {
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --set "images.backend.digest=$d" --yes
   [ "$status" -eq 0 ]
   grep -q "^helm upgrade .*--set images.backend.digest=$d" "$LOG"
+}
+
+@test "the plan shows KEY=*** for every --set and --set-string, in all three command lines, and helm gets the real values" {
+  run bash "$SCRIPT" qa --context kind-x --release svc "${V[@]}" --set secrets.dbPassword=pw1 \
+    --set-string tag=01234567 --set a=1,b=SENTINEL-c --yes
+  [ "$status" -eq 0 ]
+  for leak in pw1 01234567 SENTINEL-c 1,b; do [[ "$output" != *"$leak"* ]]; done
+  [[ "$output" == *"--set secrets.dbPassword=*** --set-string tag=*** --set a=*** --history-max"* ]]
+  [[ "$output" == *"--chart-set secrets.dbPassword=*** --chart-set-string tag=*** --chart-set a=*** |"* ]]
+  [ "$(grep -c -- "^helm upgrade svc .*--set secrets.dbPassword=pw1 --set-string tag=01234567 --set a=1,b=SENTINEL-c " "$LOG")" -eq 2 ]
+}
+
+@test "a dry run hides the values too" {
+  run bash "$SCRIPT" production --context kind-x --release svc "${V[@]}" --set secrets.dbPassword=pw1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *pw1* ]]
+  [[ "$output" == *"--set secrets.dbPassword=*** --history-max"* ]]
 }

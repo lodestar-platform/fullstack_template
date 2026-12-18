@@ -29,7 +29,8 @@
 #       --values FILE             extra values file, repeatable (added after values.<env>.yaml)
 #       --set KEY=VALUE           override a single value, repeatable. The script never prints VALUE
 #                                 (it may be a password): a printed command, a dry-run line and
-#                                 an error show `--set KEY=***`. A dry-run line is not runnable as printed.
+#                                 an error show `--set KEY=***`, so a dry-run line is not runnable as
+#                                 printed. Helm's own error for a malformed --set can show part of it.
 #   -n, --namespace NS            target namespace (default: <release>-<env>, per the chart convention)
 #   -t, --timeout SECONDS         per-service rollout/wait timeout   (default: 240)
 #       --no-wait                 apply without waiting for readiness
@@ -94,13 +95,6 @@ show_args() {
   printf '%s' "${out}"
 }
 
-# hide_value VALUE — mask VALUE in helm's and the migration's own output too (a failure text may echo it).
-# Not true, false, null or a bare number, and not one under the library's minimum length (silently):
-# masking those would garble ordinary text.
-hide_value() {
-  [[ "$1" =~ ^(true|false|null|[0-9]+)$ ]] || redact_add "$1" 2>/dev/null || true
-}
-
 print_usage() {
   cat <<'EOF'
 Usage: k8s-env.sh [action] [options]
@@ -115,9 +109,9 @@ Options:
   -e, --env ENV         environment: local | dev | qa | production (default: dev)
       --release NAME    Helm release name (default: your-service-name)
       --values FILE     extra values file, repeatable (added after values.<env>.yaml)
-      --set KEY=VALUE   override a single value, repeatable (added after --values files); the
-                        value is hidden in everything printed (`--set KEY=***`, so a dry-run
-                        line is not runnable as printed)
+      --set KEY=VALUE   override a single value, repeatable (added after --values files);
+                        this script never prints VALUE (`--set KEY=***`, so a dry-run line is not
+                        runnable as printed); helm's own error for a malformed --set can
   -n, --namespace NS    target namespace (default: <release>-<env>, per the chart convention)
   -t, --timeout SECS    per-service rollout timeout (default: 240)
       --no-wait         apply but do not wait for readiness
@@ -142,7 +136,7 @@ while [[ $# -gt 0 ]]; do
     -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
     --release)       DEPLOY_RELEASE="$2"; shift 2 ;;
     --values)        EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)           SET_ARGS+=("$2"); hide_value "${2#*=}"; shift 2 ;;
+    --set)           SET_ARGS+=("$2"); shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     -t|--timeout)    TIMEOUT="$2"; shift 2 ;;
     --only)          ONLY="$2"; shift 2 ;;
@@ -150,7 +144,9 @@ while [[ $# -gt 0 ]]; do
     --dry-run)       DRY_RUN="true"; shift ;;
     -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
-    *) die "Unknown option: $1 (try --help)" ;;
+    # Only the option's name and no argument's text: either may be (half of) a --set value.
+    -*) die "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)" ;;
+    *)  die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)" ;;
   esac
 done
 
@@ -301,7 +297,7 @@ cmd_apply() {
     if manifest::holds "${documents}"; then
       log_warn "release ${DEPLOY_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
       log_step "$(show_args "${migrate[@]}")"
-      run_redacted "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
+      "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
     fi
   fi
 
@@ -317,14 +313,15 @@ cmd_apply() {
   fi
 
   # The ERR trap would print the failing argv, values and all: the real run is guarded, so it
-  # does not fire, and the failure is reported here with helm's own status.
+  # does not fire, and the failure is reported here with helm's own status. Helm keeps the
+  # terminal's own stdin, stdout and stderr (no pipe: a Ctrl-C must reach helm alone, to cancel).
   log_step "helm $(show_args "${helm[@]}")"
   if [ "${DRY_RUN}" = "true" ]; then
     run helm "$(show_args "${helm[@]}")"
   else
     local helm_rc=0
-    run_redacted helm "${helm[@]}" || helm_rc=$?
-    [ "${helm_rc}" -eq 0 ] || { log_err "helm upgrade failed (exit ${helm_rc})"; exit "${helm_rc}"; }
+    helm "${helm[@]}" || helm_rc=$?
+    [ "${helm_rc}" -eq 0 ] || { log_err "helm upgrade failed (exit ${helm_rc}): helm $(show_args "${helm[@]}")"; exit "${helm_rc}"; }
   fi
 
   if [ "${NO_WAIT}" = "true" ]; then

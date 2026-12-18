@@ -66,6 +66,17 @@ DEPLOY_HISTORY_MAX=5
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 die() { echo "migrate-to-bootstrap: $*" >&2; exit "${2:-1}"; }
+# masked ARGS... — ARGS as one line for display: the value of a --set, --set-string, --chart-set or
+# --chart-set-string (it may be a password) shows as KEY=*** (all after the first "="), or *** with no "=".
+masked() {
+  local a out="" hide=0
+  for a in "$@"; do
+    if [[ "$hide" == 1 ]]; then hide=0; [[ "$a" == *=* ]] && a="${a%%=*}=***" || a="***"
+    else case "$a" in --set|--set-string|--chart-set|--chart-set-string) hide=1 ;; esac; fi
+    out+="${out:+ }$a"
+  done
+  printf '%s' "$out"
+}
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'" 2; }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
@@ -312,9 +323,9 @@ show() { # kind namespace/name, or kind name for a Namespace
 echo "migrate-to-bootstrap: $release in $namespace, in $where"
 echo "  0. keep (annotate helm.sh/resource-policy=keep, label $selector) what the current chart no longer renders:"
 if [[ "${#keep[@]}" -gt 0 ]]; then show; else echo "    nothing"; fi
-echo "  1. ${upgrade[*]} --set namespaces.create=true --set rbac.create=true"
-echo "  2. ${boot[*]#"$REPO_ROOT/"} | kubectl --context $context apply -f -"
-echo "  3. ${upgrade[*]} --set namespaces.create=false --set rbac.create=false"
+echo "  1. $(masked "${upgrade[@]}") --set namespaces.create=true --set rbac.create=true"
+echo "  2. $(masked "${boot[@]#"$REPO_ROOT/"}") | kubectl --context $context apply -f -"
+echo "  3. $(masked "${upgrade[@]}") --set namespaces.create=false --set rbac.create=false"
 echo "  4. the deployed revision holds no Namespace, Role or RoleBinding"
 if [[ "$dry_run" == true ]]; then echo "dry run: nothing changed"; exit 0; fi
 if [[ "$yes" != true ]]; then
