@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -83,14 +86,14 @@ def _recommit(repo: Path) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-# Stand-in deploy paths: all of them mention DEPLOY_RENDER_ONLY, the way a render-capable one does.
+# Stand-in deploy paths: each uses DEPLOY_RENDER_ONLY in code, as a render-capable one does.
 WRITES = 'printf "kind: ConfigMap\\n" > "$DEPLOY_RENDER_ONLY"\n'
-STAND_IN = "#!/usr/bin/env bash\n# DEPLOY_RENDER_ONLY\n"
+STAND_IN = '#!/usr/bin/env bash\n: "${DEPLOY_RENDER_ONLY-}"\n'
 
 
-def _run(tmp_path: Path, repo: Path, sha: str, **extra: str) -> subprocess.CompletedProcess[str]:
+def _env(tmp_path: Path, repo: Path, sha: str, **extra: str) -> dict[str, str]:
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
-    env = {
+    return {
         "PATH": f"{Path(helm).parent}{os.pathsep}{os.environ['PATH']}",
         "HOME": str(tmp_path),
         "DRIFT_ENV": "dev",
@@ -107,7 +110,13 @@ def _run(tmp_path: Path, repo: Path, sha: str, **extra: str) -> subprocess.Compl
         "GITHUB_REPOSITORY_OWNER": "o",
         **extra,
     }
-    cmd = ["bash", str(SCRIPT)]
+
+
+def _run(
+    tmp_path: Path, repo: Path, sha: str, *args: str, **extra: str
+) -> subprocess.CompletedProcess[str]:
+    env = _env(tmp_path, repo, sha, **extra)
+    cmd = ["bash", str(SCRIPT), *args]
     return subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
 
 
@@ -401,6 +410,15 @@ def _bare(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
 
 
+@pytest.mark.parametrize("flag", ["--dry-run", "--yes", "-q", "--verbose", "-x", "extra"])
+def test_any_argument_but_help_is_refused_and_renders_nothing(tmp_path: Path, flag: str) -> None:
+    repo, sha = _deployed(tmp_path)
+    done = _run(tmp_path, repo, sha, flag)
+    assert done.returncode == MISUSE
+    assert not (tmp_path / "render.yaml").exists()
+    assert _output(tmp_path) == ""
+
+
 def test_help_prints_the_usage_and_misuse_is_two() -> None:
     for flag in ("-h", "--help"):
         done = _bare(flag)
@@ -443,3 +461,36 @@ def test_a_deploy_path_that_knows_the_new_timeout_name_is_not_given_the_old(tmp_
     done = _run(tmp_path, repo, sha)
     assert done.returncode == 0, done.stdout + done.stderr
     assert (tmp_path / "drift-dev" / "timeout").read_text() == "5m"
+
+
+def test_a_comment_that_names_the_new_timeout_does_not_count_as_knowing_it(tmp_path: Path) -> None:
+    script = OLD_NAME.replace(': "${HELM', '# DEPLOY_TIMEOUT comes later\n: "${HELM', 1)
+    assert "# DEPLOY_TIMEOUT" in script
+    repo, sha = _deployed(tmp_path, deploy_env=script)
+    done = _run(tmp_path, repo, sha)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (tmp_path / "drift-dev" / "timeout").read_text() == "5m"
+
+
+def test_a_term_to_the_script_alone_ends_it_at_once(tmp_path: Path) -> None:
+    pidfile = tmp_path / "deploy.pid"
+    script = STAND_IN + f'echo "$$" > "{pidfile}"\nexec sleep 8\n'
+    repo, sha = _deployed(tmp_path, deploy_env=script)
+    env = _env(tmp_path, repo, sha)
+    cmd = ["bash", str(SCRIPT)]
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        for _ in range(200):
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        code = proc.wait(timeout=4)  # the deploy path runs 8 s: waiting for it would time out
+        assert code in {-signal.SIGTERM, 128 + signal.SIGTERM}
+    finally:
+        if pidfile.exists():
+            with contextlib.suppress(ProcessLookupError, ValueError):
+                os.kill(int(pidfile.read_text()), signal.SIGKILL)
+        proc.kill()
+        proc.wait()
+    assert "rendered=" not in _output(tmp_path)

@@ -34,9 +34,9 @@ trap 'lib_err_trap "drift-render" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # The library's fail only reports: every use below is followed by its own exit.
 usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; }
-parse_common_flags "$@"
-if [[ ${#LIB_ARGS[@]} -gt 0 ]]; then
-  fail "unexpected argument '${LIB_ARGS[0]}'; this script takes none (try --help)"
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+if [[ $# -gt 0 ]]; then
+  fail "unexpected argument '$1'; this script takes none (try --help)"
   exit 2
 fi
 # OUT is the old name of DRIFT_RENDER_FILE; it is read for one minor release.
@@ -57,12 +57,13 @@ need_tool "$PYTHON" git
 deployed="$(cd "$DEPLOYED_DIR" && pwd)"
 [[ "$(git -C "$deployed" rev-parse HEAD)" == "$DEPLOYED_SHA" ]] || { fail "DEPLOYED_DIR is not a checkout of $DEPLOYED_SHA"; exit 1; }
 
-# mentions NAME: 0 if the deployed commit's deploy-env.sh holds NAME, 1 if not. grep's exit 2 (a file
-# that is missing or cannot be read) is a failure, not "an older commit".
+# mentions NAME: 0 if the deployed commit's deploy-env.sh holds NAME, 1 if not. grep's exit 2 (a file that
+# is missing or cannot be read) is a failure, not "an older commit". With a second argument, comment
+# lines and what follows a # do not count: `mentions DEPLOY_TIMEOUT code` asks whether the code reads it.
 deploy_env="$deployed/scripts/ci/deploy-env.sh"
 mentions() {
   local rc=0
-  grep -q -- "$1" "$deploy_env" || rc=$?
+  if [[ -n "${2:-}" ]]; then grep -Eq -- "^[^#]*$1" "$deploy_env" || rc=$?; else grep -q -- "$1" "$deploy_env" || rc=$?; fi
   case "$rc" in
     0) return 0 ;;
     1) return 1 ;;
@@ -103,11 +104,14 @@ print(env[sys.argv[2]])' "$deployed/.github/workflows/deploy.yml" "$name")" || r
 done
 # The last release's deploy-env.sh asks for HELM_TIMEOUT; a current one reads it as the old name of DEPLOY_TIMEOUT.
 old_timeout=""
-mentions DEPLOY_TIMEOUT || old_timeout=5m
+mentions DEPLOY_TIMEOUT code || old_timeout=5m
 # The ref the release ran on: the matrix helper reads it for the repositories and the image tag.
 export GITHUB_REF_NAME="$DEPLOYED_REF" GITHUB_REF_TYPE="$ref_type" GITHUB_SHA="$DEPLOYED_SHA"
 plan="$(mktemp "$WORK_DIR/drift-plan-${DRIFT_ENV}.XXXXXX")"
 exit_hook_add rm -f -- "$plan"
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (deploy-env.sh)
+# ends. The default action ends this script at once, still runs the exit hook, and the caller sees 143 or 129.
+trap - TERM HUP
 (cd "$deployed" && GITHUB_OUTPUT="$plan" "$PYTHON" .github/scripts/container_matrix.py --matrix >/dev/null)
 image_tag="$(sed -n 's/^image_tag=//p' "$plan")"
 [[ -n "$image_tag" ]] || { fail "cannot compute the image tag of ${DEPLOYED_REF}"; exit 1; }
