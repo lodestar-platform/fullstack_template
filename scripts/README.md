@@ -55,7 +55,9 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   `--namespace` / `--tag` still win.
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
   are **never printed whole** (values are masked like `su****`), and the secret
-  scripts **refuse to run as root**.
+  scripts **refuse to run as root**. `load_env_file` registers each value whose key names a secret
+  (a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, DSN, CREDENTIAL, or a URL with a password) for
+  redaction, so the library's own messages hide it; ports, host names and flags stay readable.
 - **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
   with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
   and `step_begin`/`step_end` with a `summary` table printed at exit. `summary [RC]` prints it early or with a given exit code; a closed stderr cannot change the exit status. The `log_*` helpers stay.
@@ -252,6 +254,9 @@ stdout is gone: a run prints the run banner on stderr (the command as typed, wit
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
 have none. INT and TERM exit 130, HUP 129; the verify port-forward ends with the script on every exit.
+`verify` prints backend log lines through a filter: the database password (as written in the URL and URL-decoded) is hidden,
+and so are `scheme://user:VALUE@` and `password=`, `passwd=`, `pwd=` values, also when the URL could not be read. The pod events,
+quotas and HPA it prints hold no Secret value.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
