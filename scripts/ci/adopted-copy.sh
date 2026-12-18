@@ -6,10 +6,14 @@
 # Run from the repo root. Used by tests/scripts/adopt-e2e.bats and the CI job that runs the copy's own suites.
 # The two commits and the git init do not read the user's git settings: no signing, no hooks, no init
 # template, and the author and committer are adopted-copy <adopted-copy@example.test>.
-# Stdout: the last line is `adopted-copy: DEST` (CI reads it). Everything else goes to stderr.
+# The git calls on the copy ignore the caller's git setup too: GIT_DIR and the like (a git hook sets them), the
+# user's and the system's config, and the user's ignore file. The source repository is only read.
+# Stdout: the last line is `adopted-copy: DEST` (CI reads it). Everything else, adopt.sh's output too,
+# goes to stderr.
 # After a failure the half-made copy stays at DEST for reading; the next run needs an empty folder.
 # Exit codes: 0 done; 1 the copy or the adoption failed, or DEST cannot be read; 2 no or a wrong
-# argument, no ruff or helm, or DEST not empty; 127 a missing tool.
+# argument, no ruff or helm, or DEST not empty; 127 a missing tool. A failed copy or git call is 1 with its
+# reason (not tar's 2 or git's 128); a failed adopt.sh keeps its own code.
 set -Eeuo pipefail
 set -o errtrace
 
@@ -50,24 +54,37 @@ half_made() {
     echo "adopted-copy: the copy is unfinished and stays at $dest for reading; the next run needs an empty folder" >&2
 }
 exit_hook_add half_made
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (adopt.sh) ends.
+# The default action ends this script at once, still runs the exit hook, and the caller sees 143 or 129.
+trap - TERM HUP
+
+# Git on the copy: no variable of a calling git, no user or system config, no ignore file, no hooks, no
+# signing. The source repository is read with the same variables unset, never written.
+GIT_UNSET=(-u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY)
+src_git() { env "${GIT_UNSET[@]}" git "$@"; }
+copy_git() {
+  env "${GIT_UNSET[@]}" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$dest" \
+    -c core.excludesFile=/dev/null -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
+}
+copy_git_step() { copy_git "$@" || { fail "adopted-copy: git $1 failed in $dest"; exit 1; }; }
 
 # The working tree as a fresh clone would see it: tracked plus untracked-not-ignored files that exist
 # (a tracked file deleted here is left out). tar keeps modes and links, and runs on GNU and BSD alike.
-git ls-files -z --cached --others --exclude-standard \
-  | while IFS= read -r -d '' f; do if [[ -f "$f" || -L "$f" ]]; then printf '%s\0' "$f"; fi; done \
-  | tar -cf - --null -T - | tar -xpf - -C "$dest"
+{
+  src_git ls-files -z --cached --others --exclude-standard \
+    | while IFS= read -r -d '' f; do if [[ -f "$f" || -L "$f" ]]; then printf '%s\0' "$f"; fi; done \
+    | tar -cf - --null -T - | tar -xpf - -C "$dest"
+} || { fail "adopted-copy: copying the tree into $dest failed (is the folder writable?)"; exit 1; }
 
 # --allow-empty: adopting a copy that is already adopted changes nothing.
-# The settings are given on the command line and the identity in the environment, so the user's
-# git config and GIT_AUTHOR_* variables change nothing.
+# The identity is in the environment, so a user's GIT_AUTHOR_* variables change nothing.
 commit() {
   GIT_AUTHOR_NAME=adopted-copy GIT_AUTHOR_EMAIL=adopted-copy@example.test \
     GIT_COMMITTER_NAME=adopted-copy GIT_COMMITTER_EMAIL=adopted-copy@example.test \
-    git -C "$dest" -c commit.gpgsign=false -c core.hooksPath=/dev/null \
-    commit -q --no-verify --allow-empty -m "$1"
+    copy_git_step commit -q --no-verify --allow-empty -m "$1"
 }
-git -C "$dest" -c init.templateDir= init -q -b main
-git -C "$dest" add -A
+copy_git_step init -q -b main --template=
+copy_git_step add -A
 commit template
 
 # The pinned tools: the adoption renders the chart's snapshots with them. A link is not a directory, so
@@ -82,8 +99,8 @@ mkdir -p "$dest/.adapt-backup"
 printf '%s\n' 'SERVICE_NAME="acme_orders"' 'DOMAIN="acme.example.test"' 'REGISTRY="ghcr.io/acme/orders"' \
   'REPOSITORY="acme/orders"' 'CODEOWNER="@acme/core"' > "$conf"
 # This tree's ruff formats the copy, which has no backend installed yet.
-(cd "$dest" && RUFF="$ruff" ADOPT_CONF="$conf" ADAPT_ROOT="$dest" bash infra/adapt/adopt.sh)
-git -C "$dest" add -A
+(cd "$dest" && RUFF="$ruff" ADOPT_CONF="$conf" ADAPT_ROOT="$dest" bash infra/adapt/adopt.sh) >&2
+copy_git_step add -A
 commit adopted
 finished=true
 echo "adopted-copy: $dest"

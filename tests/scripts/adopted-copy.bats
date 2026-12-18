@@ -33,6 +33,8 @@ setup() {
 }
 
 copy() { (cd "$S" && bash "$REPO/scripts/ci/adopted-copy.sh" "$D"); }
+# The same with variables set for the script only: copy_env NAME=VALUE...
+copy_env() { (cd "$S" && env "$@" bash "$REPO/scripts/ci/adopted-copy.sh" "$D"); }
 
 @test "the copy holds what a fresh clone would see, with modes, and leaves out a deleted tracked file" {
   run copy
@@ -107,10 +109,8 @@ copy() { (cd "$S" && bash "$REPO/scripts/ci/adopted-copy.sh" "$D"); }
   done
   chmod +x "$H"/hooks/* "$H"/tpl/hooks/*
   printf '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = %s/hooks\n[init]\n\ttemplateDir = %s/tpl\n[user]\n\tname = Someone Else\n\temail = else@example.test\n' "$H" "$H" > "$H/.gitconfig"
-  # shellcheck disable=SC2016 # the inner shell expands them
-  run env HOME="$H" GIT_CONFIG_GLOBAL="$H/.gitconfig" GIT_AUTHOR_NAME=Other GIT_COMMITTER_NAME=Other \
-    GIT_AUTHOR_EMAIL=other@example.test GIT_COMMITTER_EMAIL=other@example.test \
-    bash -c 'cd "$1" && bash "$2/scripts/ci/adopted-copy.sh" "$3"' _ "$S" "$REPO" "$D"
+  run copy_env HOME="$H" GIT_CONFIG_GLOBAL="$H/.gitconfig" GIT_AUTHOR_NAME=Other GIT_COMMITTER_NAME=Other \
+    GIT_AUTHOR_EMAIL=other@example.test GIT_COMMITTER_EMAIL=other@example.test
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ ! -e "$H/hook-ran" ]
   run git -C "$D" log --format='%an <%ae>|%cn <%ce>|%G?'
@@ -123,7 +123,7 @@ copy() { (cd "$S" && bash "$REPO/scripts/ci/adopted-copy.sh" "$D"); }
   run --separate-stderr copy
   [ "$status" -eq 1 ]
   [ -f "$D/kept.txt" ]
-  [[ "$stderr" == *"$D"* && "$stderr" == *"empty"* ]]
+  [[ "$stderr" == *"unfinished"* && "$stderr" == *"$D"* && "$stderr" == *"empty"* ]]
   [ "$output" = "" ]
 }
 
@@ -131,5 +131,95 @@ copy() { (cd "$S" && bash "$REPO/scripts/ci/adopted-copy.sh" "$D"); }
   rm "$S/.venv/bin/ruff"
   run --separate-stderr copy
   [ "$status" -eq 2 ]
-  [[ "$stderr" != *"half"* ]]
+  [[ "$stderr" != *"unfinished"* ]]
+}
+
+# A git hook gets GIT_DIR (and more) in its environment; the copy's git calls must not follow it.
+@test "with GIT_DIR exported, as in a git hook, the source repository is left alone" {
+  before="$(env -u GIT_DIR git -C "$S" rev-parse HEAD)"
+  run copy_env GIT_DIR="$S/.git" GIT_INDEX_FILE="$S/.git/index"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(env -u GIT_DIR git -C "$S" rev-parse HEAD)" = "$before" ]
+  [ "$(env -u GIT_DIR git -C "$S" log --format=%s | tr '\n' ' ')" = "t " ]
+  [ "$(git -C "$D" log --format=%s | tr '\n' ' ')" = "adopted template " ]
+}
+
+@test "a user's global ignore file leaves no tracked file out of the two commits" {
+  H="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$H"
+  printf 'kept.txt\n' > "$H/ignore"
+  printf '[core]\n\texcludesFile = %s/ignore\n' "$H" > "$H/.gitconfig"
+  run copy_env HOME="$H" GIT_CONFIG_GLOBAL="$H/.gitconfig"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  git -C "$D" ls-files --error-unmatch kept.txt
+  [ -z "$(git -C "$D" status --porcelain --ignored | grep kept.txt || true)" ]
+}
+
+@test "a template folder from the environment or the user's config is not used by git init" {
+  H="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$H/tpl/info" "$H/tpl/hooks"
+  printf 'kept.txt\n' > "$H/tpl/info/exclude"
+  printf '#!/bin/sh\ntouch "%s/hook-ran"\n' "$H" > "$H/tpl/hooks/post-commit"
+  chmod +x "$H/tpl/hooks/post-commit"
+  printf '[init]\n\ttemplateDir = %s/tpl\n' "$H" > "$H/.gitconfig"
+  run copy_env HOME="$H" GIT_CONFIG_GLOBAL="$H/.gitconfig" GIT_TEMPLATE_DIR="$H/tpl"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  git -C "$D" ls-files --error-unmatch kept.txt
+  [ ! -e "$H/hook-ran" ]
+}
+
+@test "a hook that runs after the commit is not run" {
+  H="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$H/hooks"
+  printf '#!/bin/sh\ntouch "%s/hook-ran"\n' "$H" > "$H/hooks/post-commit"
+  chmod +x "$H/hooks/post-commit"
+  printf '[core]\n\thooksPath = %s/hooks\n' "$H" > "$H/.gitconfig"
+  run copy_env HOME="$H" GIT_CONFIG_GLOBAL="$H/.gitconfig"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -e "$H/hook-ran" ]
+}
+
+@test "a copy into a folder that cannot be written is exit 1 with the reason, not tar's 2" {
+  [ "$(id -u)" -ne 0 ] || skip "root writes anywhere"
+  mkdir -p "$D"
+  chmod 555 "$D"
+  run copy
+  chmod 755 "$D"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"copying"* && "$output" == *"$D"* ]]
+}
+
+@test "a failed commit is exit 1 with the reason, not git's 128" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  real="$(command -v git)"
+  printf '#!/bin/sh\ncase " $* " in *" commit "*) echo "fatal: stand-in" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$real" > "$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run copy
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"commit"* ]]
+}
+
+@test "what adopt.sh prints goes to stderr: stdout is the last line only" {
+  run --separate-stderr copy
+  [ "$status" -eq 0 ]
+  [ "$output" = "adopted-copy: $D" ]
+  [[ "$stderr" == *"Adoption complete"* ]]
+}
+
+@test "a TERM to the script alone ends it at once and still says the copy is unfinished" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/bin/sh\necho "$$" > "%s/adopt.pid"\nexec sleep 8\n' "$BATS_TEST_TMPDIR" > "$S/infra/adapt/adopt.sh"
+  (cd "$S" && exec bash "$REPO/scripts/ci/adopted-copy.sh" "$D") > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" &
+  helper=$!
+  for _ in $(seq 100); do [ -s "$BATS_TEST_TMPDIR/adopt.pid" ] && break; sleep 0.1; done
+  [ -s "$BATS_TEST_TMPDIR/adopt.pid" ]
+  start=$SECONDS
+  kill -TERM "$helper"
+  rc=0
+  wait "$helper" || rc=$?
+  elapsed=$((SECONDS - start))
+  kill "$(cat "$BATS_TEST_TMPDIR/adopt.pid")" 2>/dev/null || true
+  [ "$elapsed" -lt 4 ]
+  [ "$rc" -eq 143 ]
+  grep -q "unfinished" "$BATS_TEST_TMPDIR/err"
 }
