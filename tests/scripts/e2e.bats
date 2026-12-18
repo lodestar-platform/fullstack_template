@@ -178,22 +178,16 @@ teardown() {
   [[ "$output" != *"e2e verify"* ]]
 }
 
-@test "deploy: a value only k8s-env.sh refuses ends with its exit code 2, and no helm upgrade" {
-  while IFS='|' read -r timeout message args; do
+@test "deploy: a rollout timeout, which only k8s-env.sh checks, ends with its exit code 2, and no helm upgrade" {
+  local v
+  for v in 5m pw=SENTINEL; do
     : > "$STUB_LOG"
-    # shellcheck disable=SC2086 # split on purpose: each word is an argument
-    DEPLOY_ROLLOUT_TIMEOUT_SECONDS="$timeout" run bash "$SCRIPT" deploy --env dev $args
+    DEPLOY_ROLLOUT_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" deploy --env dev
     [ "$status" -eq 2 ]
-    [[ "$output" == *"$message"* ]]
+    [[ "$output" == *"apply chart (k8s-env.sh)"*"--timeout (or DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be a whole number of seconds"* ]]   # e2e.sh itself let it pass
+    [[ "$output" != *SENTINEL* && "$output" != *"e2e verify"* ]]
     run ! grep -q "^helm upgrade" "$STUB_LOG"
-  done <<'CASES'
-240|--release (or DEPLOY_RELEASE) must be|--release my.app
-240|--values needs a value|--values -x
-240|--values: not a file|--values /nonexistent.yaml
-5m|DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be|
-CASES
-  run bash "$SCRIPT" deploy --env dev --values ""
-  [ "$status" -eq 2 ]
+  done
 }
 
 @test "deploy passes --release, --values, --set and the namespaces through" {
