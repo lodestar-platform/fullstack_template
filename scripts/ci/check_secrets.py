@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -38,7 +38,10 @@ _KIND_OTHER_EXPR = re.compile(r"""["']?kind["']?\s*:\s*\{\{""")
 _HEADER = re.compile(r"""^(\s*)((?:-\s+)*)(["']?)(stringData|data)\3\s*:(.*)$""")
 _DASH = re.compile(r"^(\s*)-(\s+)\S")
 _BLOCK_SCALAR = re.compile(r"^[|>][-+0-9]*(\s+#.*)?$")
-_URL = re.compile(r"^[A-Za-z\x00][A-Za-z0-9+.\x00-]*://")
+_URL = re.compile(r"^(?:jdbc:)?[A-Za-z\x00][A-Za-z0-9+.\x00-]*://")
+_GO_MYSQL = re.compile(r"^[^:@/\s]*:([^@]*)@(?:tcp|unix)\(")
+_PORT = re.compile(r"^(?:\d+|\x00)(?:[/?#].*)?$", re.DOTALL)
+_MAX_DEPTH = 64
 _DOC_END = re.compile(r"^---(\s|$)")
 _ASSIGN = re.compile(r"^(\$\w+)\s*:?=\s*(.*)$", re.DOTALL)
 _ASSIGN_LIST = re.compile(r"^\$\w+(\s*,\s*\$\w+)?\s*:=\s*")
@@ -48,12 +51,6 @@ _VERB = re.compile(r"%[-+# 0-9.*]*[A-Za-z%]")
 # Functions whose quoted strings are messages, names, keys or comparands, never the value.
 _ALL_EXEMPT = frozenset(
     [
-        "eq",
-        "ne",
-        "lt",
-        "le",
-        "gt",
-        "ge",
         "contains",
         "hasPrefix",
         "hasSuffix",
@@ -71,7 +68,6 @@ _ALL_EXEMPT = frozenset(
         "get",
         "hasKey",
         "pluck",
-        "lookup",
     ]
 )
 _FIRST_EXEMPT = frozenset(["required", "fail", "include", "template", "define", "block"])
@@ -84,15 +80,51 @@ _REGEX_REPLACE = frozenset(
     ]
 )
 _DICT_SECRET = ("PASSWORD", "PASSWD", "PWD", "PASS", "TOKEN", "CREDENTIAL")
+_DICT_VALUE_KEYS = frozenset(["VALUE", "DEFAULT", "DEFAULTVALUE"])
+# Functions whose arguments (a name, a path, a comparand, a certificate name) are never the value,
+# also when an argument is a bracketed command.
+_NO_VALUES = frozenset(
+    ["lookup", "eq", "ne", "lt", "le", "gt", "ge", "genCA", "genSelfSignedCert", "genSignedCert"]
+)
+_MESSAGE_FIRST = frozenset(["required", "fail", "include", "template"])
 _FILES = re.compile(r"^\$?\.Files\.(Get|Glob|Lines|GetBytes)$")
 _ESCAPE = re.compile(r"\\.")
 _SET_ARGS = 4  # set $d KEY VALUE, with the command name
 _SECRET_END = ("PASS", "PWD", "DSN", "KEY", "KEYS")
-_SECRET_IN = ("PASSWORD", "PASSWD", "TOKEN", "SECRET", "CREDENTIAL")
+_SECRET_IN = ("PASSWORD", "PASSWD", "PASSPHRASE", "TOKEN", "SECRET", "CREDENTIAL")
 
 Arg = tuple[str, object]  # ("s", text) | ("w", word) | ("g", pipeline)
 Command = list[Arg]
 Pipeline = list[Command]
+
+
+class Unreadable(Exception):  # noqa: N818 - a reason, not an error of the program
+    """A template that cannot be read; the reason holds no text of the file."""
+
+    reason = "cannot be read"
+
+    def __str__(self) -> str:
+        return self.reason
+
+
+class TooDeep(Unreadable):
+    reason = "nested too deeply"
+
+
+class EmptyCommand(Unreadable):
+    reason = "an empty command in a pipe"
+
+
+class StrayBracket(Unreadable):
+    reason = "a bracket is closed that was not opened"
+
+
+class OpenBracket(Unreadable):
+    reason = "a bracket is not closed"
+
+
+class NotText(Unreadable):
+    reason = "not text (a NUL byte: UTF-16 without a mark?)"
 
 
 def out(text: str, *, err: bool = False) -> None:
@@ -123,26 +155,44 @@ def _quote_end(text: str, start: int) -> int:
     return len(text)
 
 
+_COMMENT_START = re.compile(r"\{\{-?\s*/\*")
+_COMMENT_END = re.compile(r"\s*-?\}\}")
+
+
 def split_exprs(text: str) -> tuple[str, list[str]]:
-    """The text with every `{{ … }}` taken out (a mark stands in its place), and the bodies."""
+    """The text with every `{{ … }}` taken out (a mark stands in its place), and the bodies. A
+    comment {{/* … */}} is read up to its end, so a quote inside opens nothing. After a `{{` with
+    no end the rest of the text stays text (it is never searched again)."""
     marked: list[str] = []
     bodies: list[str] = []
     i = 0
     while i < len(text):
         if text.startswith("{{", i):
-            j = i + 2
-            while j < len(text) and not text.startswith("}}", j):
-                if text[j] in "\"'`":
-                    j = _quote_end(text, j)
-                j += 1
-            if j < len(text):
-                bodies.append(text[i + 2 : j])
-                marked.append(_MARK)
-                i = j + 2
-                continue
+            end = _expr_end(text, i)
+            if end < 0:
+                marked.append(text[i:])
+                break
+            bodies.append(text[i + 2 : end])
+            marked.append(_MARK)
+            i = end + 2
+            continue
         marked.append(text[i])
         i += 1
     return "".join(marked), bodies
+
+
+def _expr_end(text: str, i: int) -> int:
+    """Index of the `}}` that closes the `{{` at i, or -1."""
+    if _COMMENT_START.match(text, i):
+        stop = text.find("*/", i)
+        m = _COMMENT_END.match(text, stop + 2) if stop >= 0 else None
+        return m.end() - 2 if m else -1
+    j = i + 2
+    while j < len(text) and not text.startswith("}}", j):
+        if text[j] in "\"'`":
+            j = _quote_end(text, j)
+        j += 1
+    return j if j < len(text) else -1
 
 
 def has_text(text: str) -> bool:
@@ -190,34 +240,66 @@ def key_is_secret(key: str) -> bool:
 # --- URLs --------------------------------------------------------------------
 
 
-def url_hit(text: str, *, secret: bool, dsn: bool) -> bool:
-    """True when a URL (expressions masked) holds a value: text in the user information after its
-    first colon, text in a query parameter that names a secret; under a key that names a secret
-    also text in user information without a colon, and, unless the key is a DSN or URL, in the
-    path."""
+def _query_spans(tail: str, base: int) -> list[tuple[int, int]]:
+    """The spans of the values of the query parameters that name a secret."""
+    spans: list[tuple[int, int]] = []
+    q = tail.find("?")
+    if q < 0:
+        return spans
+    pos = base + q + 1
+    for param in tail[q + 1 :].partition("#")[0].split("&"):
+        name, eq, _ = param.partition("=")
+        if eq and words_name_secret(key_words(name)):
+            spans.append((pos + len(name) + 1, pos + len(param)))
+        pos += len(param) + 1
+    return spans
+
+
+def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[int, int]]] | None:
+    """For a URL (expressions masked), or None: whether it holds a value, and the spans where an
+    expression is a value too (the password, a secret query parameter). A hit is: text in the
+    password, in a query parameter that names a secret; under a key that names a secret also text in
+    user information without a colon, and, unless the key is a DSN or URL, in the path. The
+    password ends at the @; with no @ in the authority, a later @ makes the text after the first
+    colon a password unless it is a port."""
     m = _URL.match(text)
     if m is None:
-        return False
-    rest = text[m.end() :]
+        g = _GO_MYSQL.match(text)
+        return None if g is None else (has_text(g.group(1)), [g.span(1)])
+    off = m.end()
+    rest = text[off:]
     cut = re.search(r"[/?#]", rest)
-    auth, tail = (rest[: cut.start()], rest[cut.start() :]) if cut else (rest, "")
+    alen = cut.start() if cut else len(rest)
+    auth = rest[:alen]
+    hit = False
+    spans: list[tuple[int, int]] = []
     if "@" in auth:
-        info = auth[: auth.rfind("@")]
-        if ":" in info:
-            if has_text(info.split(":", 1)[1]):
-                return True
-        elif secret and has_text(info):
-            return True
-    path, _, query = tail.partition("?")
-    path = path.partition("#")[0]
+        at = auth.rfind("@")
+        if ":" in auth[:at]:
+            spans.append((off + auth.index(":") + 1, off + at))
+        elif secret and has_text(auth[:at]):
+            hit = True
+    elif ":" in auth and "@" in rest[alen:]:
+        c = auth.index(":")
+        at = rest.index("@", c)
+        if not _PORT.match(rest[c + 1 : at]):
+            spans.append((off + c + 1, off + at))
+    tail = text[off + alen :]
+    path = tail.partition("?")[0].partition("#")[0]
     if secret and not dsn and has_text(path.replace("/", "")):
-        return True
-    query = query.partition("#")[0]
-    for param in query.split("&"):
-        name, eq, value = param.partition("=")
-        if eq and words_name_secret(key_words(name)) and has_text(value):
-            return True
-    return False
+        hit = True
+    spans += _query_spans(tail, off + alen)
+    return hit or any(has_text(text[a:b]) for a, b in spans), spans
+
+
+def url_hit(text: str, *, secret: bool, dsn: bool) -> bool:
+    places = url_places(text, secret=secret, dsn=dsn)
+    return places is not None and places[0]
+
+
+def mark_indexes(text: str, spans: list[tuple[int, int]]) -> set[int]:
+    """The numbers of the marks (expressions, in order) that lie inside the spans."""
+    return {k for a, b in spans for k in range(text.count(_MARK, 0, a), text.count(_MARK, 0, b))}
 
 
 # --- Expressions -------------------------------------------------------------
@@ -227,32 +309,48 @@ def _inner(body: str) -> str:
     return body.strip().removeprefix("-").removesuffix("-").strip()
 
 
-def _parse(body: str, i: int = 0) -> tuple[Pipeline, int]:
+def _finish(pipe: Pipeline) -> Pipeline:
+    if len(pipe) > 1 and not all(pipe):
+        raise EmptyCommand
+    return pipe if pipe[0] else []
+
+
+def _atom(body: str, i: int) -> tuple[Arg, int]:
+    """The string or word that starts at i, and the index after it."""
+    if body[i] in "\"'`":
+        j = _quote_end(body, i)
+        return ("s", body[i + 1 : j]), j + 1
+    j = i
+    while j < len(body) and not body[j].isspace() and body[j] not in "()|\"'`":
+        j += 1
+    return ("w", body[i:j]), j
+
+
+def _parse(body: str, i: int = 0, depth: int = 0) -> tuple[Pipeline, int]:
     """The pipeline of an expression: commands split at |, a bracketed part is one argument."""
+    if depth > _MAX_DEPTH:
+        raise TooDeep
     pipe: Pipeline = [[]]
     while i < len(body):
         c = body[i]
-        if c.isspace():
-            i += 1
-        elif c == ")":
-            return pipe, i + 1
-        elif c == "(":
-            sub, i = _parse(body, i + 1)
+        if c == ")":
+            if depth == 0:
+                raise StrayBracket
+            return _finish(pipe), i + 1
+        if c == "(":
+            sub, i = _parse(body, i + 1, depth + 1)
             pipe[-1].append(("g", sub))
         elif c == "|":
             pipe.append([])
             i += 1
-        elif c in "\"'`":
-            j = _quote_end(body, i)
-            pipe[-1].append(("s", body[i + 1 : j]))
-            i = j + 1
+        elif c.isspace():
+            i += 1
         else:
-            j = i
-            while j < len(body) and not body[j].isspace() and body[j] not in "()|\"'`":
-                j += 1
-            pipe[-1].append(("w", body[i:j]))
-            i = j
-    return [c for c in pipe if c], i
+            arg, i = _atom(body, i)
+            pipe[-1].append(arg)
+    if depth > 0:
+        raise OpenBracket
+    return _finish(pipe), i
 
 
 @dataclass
@@ -263,13 +361,29 @@ class Ctx:
     dsn: bool
     assigns: dict[str, list[Pipeline]] = field(default_factory=dict)
     seen: set[str] = field(default_factory=set)
+    relaxed: bool = False
 
 
-def _printf_hit(fmt: str, ctx: Ctx) -> bool:
-    masked = _VERB.sub(_MARK, fmt)
-    if _URL.match(masked):
-        return url_hit(masked, secret=ctx.secret, dsn=ctx.dsn)
-    return ctx.secret and any(c.isalnum() for c in masked.replace(_MARK, ""))
+def _mask_verbs(fmt: str) -> str:
+    return _VERB.sub(lambda m: "%" if m.group(0) == "%%" else _MARK, fmt)
+
+
+def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
+    """A printf with a format: a URL format is judged by the URL rule, and the argument of the verb
+    in a password place is judged like a value under a secret key."""
+    masked = _mask_verbs(str(args[0][1]))
+    places = url_places(masked, secret=ctx.secret, dsn=ctx.dsn)
+    secret_args: set[int] = set()
+    if places is not None:
+        if places[0]:
+            return True
+        secret_args = mark_indexes(masked, places[1])
+    elif ctx.secret and any(c.isalnum() for c in masked.replace(_MARK, "")):
+        return True
+    return any(
+        _arg_hit(a, replace(ctx, secret=True) if k in secret_args else ctx)
+        for k, a in enumerate(args[1:])
+    )
 
 
 def _string_hit(text: str, ctx: Ctx) -> bool:
@@ -303,24 +417,28 @@ def _harmless(text: str) -> bool:
     return not any(c.isalnum() for c in _ESCAPE.sub("", text))
 
 
-def _var_hit(name: str, ctx: Ctx) -> bool:
+def _var_hit(word: str, ctx: Ctx) -> bool:
+    """A use of a variable (or of a field of it): its assignments are judged under a secret key.
+    For a field, a literal in a dict counts only under a password-like key."""
+    name = word.split(".", 1)[0]
     if not ctx.secret or name in ctx.seen or name not in ctx.assigns:
         return False
     ctx.seen.add(name)
     try:
-        return any(_pipe_hit(p, ctx) for p in ctx.assigns[name])
+        use = replace(ctx, relaxed="." in word)
+        return any(_pipe_hit(p, use) for p in ctx.assigns[name])
     finally:
         ctx.seen.discard(name)
 
 
-def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False, fmt: bool = False) -> bool:
+def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False) -> bool:
     kind, payload = arg
     if kind == "g":
+        if ctx.relaxed:
+            return any(_relaxed_command(c, ctx) for c in payload)  # type: ignore[attr-defined]
         return _pipe_hit(payload, ctx)  # type: ignore[arg-type]
     text = str(payload)
     if kind == "s":
-        if fmt:
-            return _printf_hit(text, ctx)
         return False if soft and _harmless(text) else _string_hit(text, ctx)
     return text.startswith("$") and _var_hit(text, ctx)
 
@@ -344,7 +462,8 @@ def _relaxed_command(cmd: Command, ctx: Ctx) -> bool:
     if name == "dict":
         for i in range(1, len(args), 2):
             key = args[i - 1]
-            secretish = key[0] == "s" and any(w in str(key[1]).upper() for w in _DICT_SECRET)
+            name_up = str(key[1]).upper() if key[0] == "s" else ""
+            secretish = name_up in _DICT_VALUE_KEYS or any(w in name_up for w in _DICT_SECRET)
             if _relaxed_value(args[i], ctx, key_secret=secretish):
                 return True
         return False
@@ -355,15 +474,19 @@ def _relaxed_command(cmd: Command, ctx: Ctx) -> bool:
 
 def _command_hit(cmd: Command, ctx: Ctx) -> bool:
     name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
+    if name in _NO_VALUES or _FILES.match(name):
+        return False
     args = cmd[1:] if name else cmd
+    if name == "printf" and args and args[0][0] == "s":
+        return _printf_hit(args, ctx)
     exempt, soft = _exempt(name, args)
     for i, arg in enumerate(args):
-        if i in exempt and (arg[0] == "s" or (name in ("required", "fail") and i == 0)):
+        if i in exempt and (arg[0] == "s" or (name in _MESSAGE_FIRST and i == 0)):
             continue
         if name in ("include", "template") and arg[0] == "g":
             if _relaxed_value(arg, ctx, key_secret=False):
                 return True
-        elif _arg_hit(arg, ctx, soft=i in soft, fmt=name == "printf" and i == 0):
+        elif _arg_hit(arg, ctx, soft=i in soft):
             return True
     if name.startswith("$"):
         return _var_hit(name, ctx)
@@ -405,12 +528,16 @@ def value_hit(
     bodies = bodies[: text.count(_MARK)]
     if _MARK not in text:
         return not is_placeholder(text)
-    if _URL.match(text):
-        if url_hit(text, secret=secret, dsn=ctx.dsn):
+    places = url_places(text, secret=secret, dsn=ctx.dsn)
+    secret_marks: set[int] = set()
+    if places is not None:
+        if places[0]:
             return True
+        secret_marks = mark_indexes(text, places[1])
     elif secret and has_text(text):
         return True
-    return any(body_hit(b, ctx) for b in bodies)
+    strict = replace(ctx, secret=True)
+    return any(body_hit(b, strict if k in secret_marks else ctx) for k, b in enumerate(bodies))
 
 
 # --- Keys and maps -----------------------------------------------------------
@@ -703,12 +830,11 @@ def _is_flow_doc(lines: list[str], lo: int, hi: int) -> int:
     return first if start.startswith("{") and not start.startswith("{{") else -1
 
 
-def check_doc(lines: list[str], lo: int, hi: int) -> set[int]:
+def check_doc(lines: list[str], lo: int, hi: int, assigns: dict[str, list[Pipeline]]) -> set[int]:
     flow = _is_flow_doc(lines, lo, hi)
     if flow >= 0:
         # Flow style or JSON cannot be read line by line: a Secret in it is a hit.
         return {flow + 1} if _KIND_ANY.search("\n".join(lines[lo:hi])) else set()
-    assigns = _assigns(lines, lo, hi)
     kinds = _kinds(lines, lo, hi)
     if not kinds:
         return scan_map(lines, lo, hi, 0, assigns)
@@ -734,11 +860,12 @@ def check_doc(lines: list[str], lo: int, hi: int) -> set[int]:
 
 def check_text(text: str) -> set[int]:
     lines = _blank_comments(text.replace("\r\n", "\n").split("\n"))
+    assigns = _assigns(lines, 0, len(lines))
     hits: set[int] = set()
     lo = 0
     for i in range(len(lines) + 1):
         if i == len(lines) or _DOC_END.match(lines[i]):
-            hits |= check_doc(lines, lo, i)
+            hits |= check_doc(lines, lo, i, assigns)
             lo = i + 1
     return hits
 
@@ -757,25 +884,50 @@ def selected(name: str, text: str) -> bool:
     return bool(_KIND_OTHER_EXPR.search(text)) and "stringData" in text
 
 
+def _read(name: str) -> str | None:
+    try:
+        text = Path(name).read_bytes().decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        out(f"::error::check-secrets: cannot read {show(name)}, so it was not checked", err=True)
+        return None
+    return text
+
+
+def _inspect(name: str, text: str) -> tuple[bool, set[int]]:
+    if _MARK in text:
+        raise NotText
+    if not selected(name, text):
+        return False, set()
+    return True, check_text(text)
+
+
+def _check_file(name: str, text: str) -> tuple[bool, set[int]] | None:
+    """(was it read, its hit lines), or None when the template cannot be read; the reason names no
+    text of the file."""
+    try:
+        return _inspect(name, text)
+    except Exception as exc:  # noqa: BLE001 - whatever a file does, it is named and the rest goes on
+        reason = str(exc) if isinstance(exc, Unreadable) else type(exc).__name__
+        out(f"::error::check-secrets: cannot be read: {show(name)}: {reason}", err=True)
+        return None
+
+
 def main() -> int:
     names = [n for n in sys.stdin.buffer.read().decode(errors="replace").split("\0") if n]
     checked = False
     real = False
     unreadable = False
     for name in names:
-        try:
-            text = Path(name).read_bytes().decode("utf-8-sig")
-        except (OSError, UnicodeDecodeError):
-            out(
-                f"::error::check-secrets: cannot read {show(name)}, so it was not checked", err=True
-            )
+        text = _read(name)
+        result = None if text is None else _check_file(name, text)
+        if result is None:
             unreadable = True
             continue
-        if not selected(name, text):
+        read, hits = result
+        if not read:
             continue
         checked = True
         out(f"Checking: {show(name)}")
-        hits = check_text(text)
         for n in sorted(hits):
             out(f"❌ ERROR: Real value detected in {show(name)}:")
             out(f"   {show(name)}:{n}: (value hidden)")

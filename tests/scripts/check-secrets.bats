@@ -710,7 +710,7 @@ YAML
   KEYCLOAK_HOST: x-{{ .Values.a }}
   KEYSTORE: x-{{ .Values.a }}
   PASSPORT: x-{{ .Values.a }}
-  {{ $k }}: x-{{ $v }}
+  {{ $key }}: x-{{ $v }}
 YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
@@ -1049,4 +1049,209 @@ YAML
 YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
+}
+
+# -----------------------------------------------------------------------------
+# Fix round 3: a damaged template is named, never a crash; URLs, variables, comments.
+# -----------------------------------------------------------------------------
+
+@test "a template that cannot be read names its file and does not stop the others (SENTINEL)" {
+  secret a-secret.yaml <<'YAML'
+  PASSWORD: {{ "SENTINEL-a" """"|) }}
+YAML
+  secret b-secret.yaml <<'YAML'
+  PASSWORD: SENTINEL-b
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot be read: ./a-secret.yaml: "* ]]
+  [[ "$output" == *"./b-secret.yaml:4: (value hidden)"* ]]
+  [[ "$output" != *"Traceback"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+  [[ "$output" != *"the reader failed"* ]]
+}
+
+@test "3000 nested brackets: nested too deeply, no traceback" {
+  open="$(printf '%3000s' '' | tr ' ' '(')"
+  close="$(printf '%3000s' '' | tr ' ' ')')"
+  printf 'kind: Secret\nstringData:\n  PASSWORD: {{ %s.Values.p%s }}\n' "$open" "$close" > secret.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot be read: ./secret.yaml: nested too deeply"* ]]
+  [[ "$output" != *"Traceback"* ]]
+}
+
+@test "5000 open expressions in one line end quickly" {
+  open="$(printf '%5000s' '' | sed 's/ /{{ (/g')"
+  printf 'kind: Secret\nstringData:\n  PASSWORD: %s\n' "$open" > secret.yaml
+  run timeout 4 bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Traceback"* ]]
+}
+
+@test "an expression in the password place of a URL, or in a secret query parameter, is a value; user and host are free" {
+  secret secret.yaml <<'YAML'
+  DATABASE_URL: postgres://{{ .Values.u }}:{{ .Values.p | default "SENTINEL-a" }}@{{ .Values.h }}/db
+  URL2: {{ printf "postgres://app:%s@%s/db" "SENTINEL-b" .Values.h | quote }}
+  URL3: postgres://{{ .Values.h }}/db?user=a&password={{ .Values.p | default "SENTINEL-c" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6
+  [[ "$output" != *"SENTINEL"* ]]
+  secret secret.yaml <<'YAML'
+  DATABASE_URL: postgres://{{ .Values.u | default "app" }}:{{ .Values.p }}@{{ .Values.h | default "localhost" }}/db
+  URL2: {{ printf "postgres://%s:%s@%s/db" "app" .Values.p "db" | quote }}
+  URL3: postgres://{{ .Values.h }}/db?user={{ .Values.u | default "app" }}&password={{ .Values.p }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a password with a slash, a hash or a question mark in a URL is found by the @ behind it" {
+  secret secret.yaml <<'YAML'
+  A: postgresql://app:Sxc/SENTINEL-a@{{ .Values.h }}/db
+  B: postgresql://app:Sxc#SENTINEL-b@{{ .Values.h }}/db
+  C: postgresql://app:Sxc?SENTINEL-c@{{ .Values.h }}/db
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6
+  secret secret.yaml <<'YAML'
+  A: https://{{ .Values.h }}:8443/u/@me
+  B: https://{{ .Values.h }}:{{ .Values.port }}/u/@me
+  C: https://{{ .Values.h }}/cb?mail=ops@example.test
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a field of a variable: the dict behind it counts only under a password key; certificate names are no values" {
+  secret secret.yaml <<'YAML'
+  {{- $auth := .Values.auth | default (dict "password" "SENTINEL-a") }}
+  PASSWORD: {{ $auth.password }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 5
+  secret secret.yaml <<'YAML'
+  {{- $auth := .Values.auth | default (dict "username" "app") }}
+  {{- $ca := genCA "made-up-ca" 365 }}
+  {{- $cert := genSignedCert (printf "%s.svc" .Release.Name) nil (list "x.example.test") 365 $ca }}
+  PASSWORD: {{ $auth.password }}
+  TLS_PRIVATE_KEY: {{ $cert.Key | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "variables are read for the whole file, across ---" {
+  printf '{{- $p := .Values.p | default "SENTINEL-a" }}\n---\nkind: Secret\nstringData:\n  PASSWORD: {{ $p }}\n' > a-secret.yaml
+  printf '{{- $p := required "set it" .Values.p }}\n---\nkind: Secret\nstringData:\n  PASSWORD: {{ $p }}\n' > b-secret.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a-secret.yaml:5: (value hidden)"* ]]
+  [[ "$output" != *"b-secret.yaml:"*"(value hidden)"* ]]
+}
+
+@test "PASSPHRASE is a secret word" {
+  secret secret.yaml <<'YAML'
+  GPG_PASSPHRASE: x-{{ .Values.p }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  secret secret.yaml <<'YAML'
+  GPG_PASSPHRASE: {{ .Values.p | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "include: the dict keys value, default and defaultValue are judged; a plain string in a list is free" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ include "x.lookup" (dict "secret" "db" "key" "password" "defaultValue" "SENTINEL-a" "context" $) }}
+  TOKEN: {{ include "x.lookup" (dict "secret" "db" "default" "SENTINEL-b") }}
+  KEY: {{ include "x.lookup" (dict "secret" "db" "value" "SENTINEL-c") }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ include "x.lookup" (dict "secret" (include "x.fullname" .) "key" "password" "defaultValue" .Values.auth.password "context" $) }}
+  TOKEN: {{ include "x.lookup" (dict "secret" "db" "defaultValue" "") }}
+  KEY: {{ include "chart.secretValue" (list . "db-password") }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a JDBC URL is a URL" {
+  secret secret.yaml <<'YAML'
+  JDBC_URL: jdbc:postgresql://{{ .Values.h }}/db?user=app&password=SENTINEL-a
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  secret secret.yaml <<'YAML'
+  JDBC_URL: jdbc:postgresql://{{ .Values.h }}/db?user=app&password={{ .Values.p }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "bytes with a NUL in them are not text: cannot be read, never no secret files" {
+  printf 'k\0i\0n\0d\0' > app.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot be read: ./app.yaml"* ]]
+  [[ "$output" != *"No secret files found"* ]]
+}
+
+@test "a comment is read up to its end: a quote inside opens nothing; what follows it is judged" {
+  secret secret.yaml <<'YAML'
+  {{- /* The backend's password */}}
+  PASSWORD: {{ .Values.p }} {{/* don't log */}}
+  TOKEN: {{ .Values.t }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{/* don't log */}}SENTINEL-a
+  {{- /* The backend's password */}}
+  TOKEN: SENTINEL-b
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 6
+}
+
+@test "a name or a path built in brackets is no value" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ index (lookup "v1" "Secret" .Release.Namespace (printf "%s-db" .Release.Name)).data "password" }}
+  TOKEN: {{ .Files.Get (printf "keys/%s.key" .Values.env) | b64enc }}
+  KEY: {{ include (printf "%s.password" .Chart.Name) . }}
+  PWD: {{ if eq .Values.mode (printf "%s-x" .Release.Name) }}{{ .Values.p }}{{ end }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ index (lookup "v1" "Secret" .Release.Namespace (printf "%s-db" .Release.Name)).data "password" | default "SENTINEL-a" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
+
+@test "the Go MySQL form user:pass@tcp(host)/db is a URL without a scheme" {
+  secret secret.yaml <<'YAML'
+  DSN: "{{ .Values.u }}:{{ .Values.p }}@tcp({{ .Values.h }}:3306)/app"
+  DSN2: {{ printf "%s:%s@tcp(%s:3306)/app" .Values.u .Values.p .Values.h | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  DSN: "{{ .Values.u }}:SENTINEL-a@tcp({{ .Values.h }}:3306)/app"
+  DSN2: {{ printf "app:SENTINEL-b@unix(%s)/app" .Values.h | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5
 }
