@@ -28,6 +28,10 @@ STUB
   cat > "$B/kind" <<'STUB'
 #!/usr/bin/env bash
 echo "kind $*" >> "$LOG"
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+echo "umask $(umask)" >> "$LOG"
+if [[ "$1 $2" == "create cluster" && -e "$6" ]]; then echo "before $(mode "$6")" >> "$LOG"; fi
+if [[ "$*" == "get kubeconfig --name fst" && -e "$FST_KIND_DIR/kubeconfig.part" ]]; then echo "before $(mode "$FST_KIND_DIR/kubeconfig.part")" >> "$LOG"; fi
 if [[ "$*" == "get kubeconfig --name fst" ]]; then echo "apiVersion: v1"; fi
 if [[ "$1 $2" == "create cluster" ]]; then : > "$6"; fi
 STUB
@@ -129,4 +133,40 @@ teardown() {
   run bash "$SCRIPT" --name lab
   [ "$status" -eq 2 ]
   [ -z "$(cat "$LOG")" ]
+}
+
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
+@test "a fresh run under umask 022 writes the kubeconfig under umask 077 and leaves it 600" {
+  umask 022
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -qx "umask 0077" "$LOG"
+  [ "$(mode "$KIND_DIR/kubeconfig")" = 600 ]
+}
+
+@test "a reused cluster's kubeconfig is written under umask 077 and ends 600, a 644 .part tightened first" {
+  umask 022
+  : > "$KIND_DIR/kubeconfig.part"; chmod 644 "$KIND_DIR/kubeconfig.part"
+  STUB_NODE_IMAGE="$FLOOR" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -qx "umask 0077" "$LOG"
+  grep -qx "before 600" "$LOG"
+  [ "$(mode "$KIND_DIR/kubeconfig")" = 600 ]
+}
+
+@test "an existing 644 kubeconfig is tightened to 600 before kind touches it" {
+  : > "$KIND_DIR/kubeconfig"; chmod 644 "$KIND_DIR/kubeconfig"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -qx "before 600" "$LOG"
+  [ "$(mode "$KIND_DIR/kubeconfig")" = 600 ]
+}
+
+@test "a KIND_DIR the script creates is 700" {
+  rmdir "$KIND_DIR"
+  umask 022
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(mode "$KIND_DIR")" = 700 ]
 }

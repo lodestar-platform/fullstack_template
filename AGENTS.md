@@ -43,10 +43,10 @@ Adapt the placeholder before running the app for real:
    author must not be able to forge the supply-chain chain. (A PR job may build into the local daemon only: `contents: read`, no
    push, login, secret or cache. The one exception, the kind tests, push to a loopback throwaway registry (the admission test
    also signs with a job-generated key trusted only by a test policy); nothing leaves the runner.) [`CONVENTIONS.md`](./CONVENTIONS.md#5-image-level-ops-run-on-main-and-release-tags-only)
-6. **Never edit the eight frozen `infra/security/*.sh` scripts** — `_helpers.sh`, `sbom-generate.sh`,
+6. **The eight frozen `infra/security/*.sh` scripts are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry** — `_helpers.sh`, `sbom-generate.sh`,
    `scan-vulnerabilities.sh`, `scan-licenses.sh`, `generate-vex.sh`, `check-ci-hardening.sh`,
    `tools-install.sh`, `verify-image-digest.sh` — new supply-chain logic goes under
-   `infra/security/local/`. (They were edited once, as a one-time re-baseline, to remove the old CI vendor coupling, once for a VEX correctness fix in `generate-vex.sh`, and once more in `generate-vex.sh` to pass scanner-derived JSON to jq through files instead of command-line arguments, because a large report exceeded the argument limit, once in `check-ci-hardening.sh` to describe the provenance check it runs (comments and usage text only), and once in `tools-install.sh` to retry its downloads with a connect timeout and a stall limit; each was a one-time, owner-approved edit and the rule is unchanged.) Add/extend a scanner via the `add-supply-chain-scanner` skill.
+   `infra/security/local/`. (They were edited once, as a one-time re-baseline, to remove the old CI vendor coupling, once for a VEX correctness fix in `generate-vex.sh`, and once more in `generate-vex.sh` to pass scanner-derived JSON to jq through files instead of command-line arguments, because a large report exceeded the argument limit, once in `check-ci-hardening.sh` to describe the provenance check it runs (comments and usage text only), and once in `tools-install.sh` to retry its downloads with a connect timeout and a stall limit; those five were one-time, owner-approved exceptions to the earlier never-edit rule. The edit of `scan-vulnerabilities.sh` (a failed grype report write is an error; stray options and words exit 2) is the first under the present rule.) Add/extend a scanner via the `add-supply-chain-scanner` skill.
 7. **No secrets in code, tests, docs, examples, or CI YAML** — and no real internal URLs / project
    IDs (redact them). CI's secret-template check and gitleaks fail the run on a leak.
 8. **Version comes from Git tags (`setuptools_scm`) — never hard-code `__version__`.**
@@ -59,7 +59,7 @@ Adapt the placeholder before running the app for real:
 
 - **Leftover `your_service_name`** in a new file/path/doc — the placeholder must stay a placeholder.
 - **Hard-coded ports/hosts** (`:8000`, `localhost`) in code or CI — read them from the env var.
-- **Editing the eight frozen `infra/security/*.sh` scripts** (incl. `_helpers.sh`) to add a scanner — use `infra/security/local/`.
+- **Editing the eight frozen `infra/security/*.sh` scripts** (incl. `_helpers.sh`) to add a scanner — use `infra/security/local/`; a fix to one is made only with the pinned blob ids and a CHANGELOG Security or Changed entry.
 - **Putting a push/sign/attest CI job in a PR run** — gate it to `main` and `v*` tags. (The `images` check job builds into the local daemon only and must stay on pull requests; gating it away drops the gate silently.)
 - **A secret or real internal URL in the diff** — redact; CI will block it (gitleaks, the secret-template check).
 - **A doc cross-link that doesn't resolve** — verify links before opening the PR.
