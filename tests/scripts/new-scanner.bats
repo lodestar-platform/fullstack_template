@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 # The scanner scaffolder prints GitHub Actions wiring and refuses names the security workflow already uses.
+bats_require_minimum_version 1.5.0
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -10,7 +11,7 @@ setup() {
 }
 
 @test "a new advisory scanner prints its matrix leg and a case line ending in ;;" {
-  run bash "$SCRIPT" demo --repo "$WORK" --display "demo"
+  run bash "$SCRIPT" demo --repo "$WORK" --display-name "demo"
   [ "$status" -eq 0 ]
   [[ "$output" == *"- id: demo"* ]]
   [[ "$output" == *'demo) bash infra/security/tools-install.sh demo'*' ;;'* ]]
@@ -325,15 +326,15 @@ EOF2
   [ "$output" = "0" ]
 }
 
-@test "--tool and --display are refused when they could break out of the generated code" {
-  opts=(--tool --tool --tool --display --display --display --display --display --display)
+@test "--tool and --display-name are refused when they could break out of the generated code" {
+  opts=(--tool --tool --tool --display-name --display-name --display-name --display-name --display-name --display-name)
   # shellcheck disable=SC2016  # the dollar sign and the backtick are the point of the test
   vals=('a/b' 'a;b' 'a b' 'a"b' "a'b" 'a\b' 'a`b' 'a$b' $'a\nb')
   for i in "${!opts[@]}"; do
     rm -rf "${WORK:?}/infra"
     run bash "$SCRIPT" demo --repo "$WORK" "${opts[$i]}" "${vals[$i]}"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"${opts[$i]}"* ]]
+    [[ "$output" == *"${opts[$i]} may"* ]]
     [ ! -e "$WORK/infra" ]
   done
 }
@@ -515,4 +516,42 @@ EOF2
   grep -qF '[[ "$DRY_RUN" == "true" ]] || _skipped_scan' "$SCAN"
   run bash "$SCRIPT" demo2 --repo "$WORK"
   [[ "$output" == *"two BEGIN-NOT-FINISHED blocks"* ]]
+}
+
+@test "--display is the old name of --display-name: it warns once and writes the same files" {
+  run --separate-stderr bash "$SCRIPT" demo --repo "$WORK" --display-name "scan things"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *deprecated* ]]
+  cp -r "$WORK/infra" "$BATS_TEST_TMPDIR/new"
+  rm -rf "${WORK:?}/infra"
+  run --separate-stderr bash "$SCRIPT" demo --repo "$WORK" --display "scan things"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c deprecated <<<"$stderr")" = "1" ]
+  [ "$(head -n1 <<<"$stderr")" = "⚠ --display is deprecated and goes at the next minor release: use --display-name" ]
+  run diff -r "$BATS_TEST_TMPDIR/new" "$WORK/infra"
+  [ "$status" -eq 0 ]
+}
+
+@test "of --display and --display-name given together, the last one counts" {
+  run bash "$SCRIPT" demo --repo "$WORK" --display-name "first" --display "second"
+  [ "$status" -eq 0 ]
+  run grep -c 'second' "$WORK/infra/security/local/scan-demo.sh"
+  [ "$output" != "0" ]
+  rm -rf "${WORK:?}/infra"
+  run bash "$SCRIPT" demo --repo "$WORK" --display "first" --display-name "second"
+  [ "$status" -eq 0 ]
+  run grep -c 'first' "$WORK/infra/security/local/scan-demo.sh"
+  [ "$output" = "0" ]
+}
+
+@test "every option with a value is refused when the value is missing or is an option" {
+  for o in --tool --delivery --contract --deps --pin --display-name --display --repo; do
+    for rest in "" "--gate"; do
+      rm -rf "${WORK:?}/infra"
+      run --separate-stderr bash "$SCRIPT" demo --repo "$WORK" "$o" $rest
+      [ "$status" -eq 2 ]
+      [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
+      [ ! -e "$WORK/infra" ]
+    done
+  done
 }
