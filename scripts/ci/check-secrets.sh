@@ -38,7 +38,7 @@
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
 # a plain string in a list handed to include, a literal, a default or a variable below a dict key outside
 # the list above (`dict "text" $p`, also when a variable holds that dict), a token in the path of a URL
-# under a key that names no secret, with or without a variable, `set $conf.auth "password" "VALUE"`,
+# (with or without a variable), `set $conf.auth "password" "VALUE"`,
 # `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
 # `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
 # followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets

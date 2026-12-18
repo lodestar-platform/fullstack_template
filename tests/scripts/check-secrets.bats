@@ -1631,3 +1631,80 @@ YAML
   [ "$status" -eq 0 ]
   [[ "$output" != *"cannot be read"* ]]
 }
+
+@test "a literal argument is refused when the format variable is filled by its own printf" {
+  secret secret.yaml <<'YAML'
+  {{- $pw := .Values.format }}
+  {{- $pw = printf $pw "SENTINEL-p" }}
+  password: {{ $pw }}
+YAML
+  url_refused 6
+  secret secret.yaml <<'YAML'
+  {{- $url := "postgresql://%s:%s@db/app" }}
+  {{- $url = printf $url "app" "SENTINEL-p" }}
+  DATABASE_URL: {{ $url }}
+YAML
+  url_refused 6
+}
+
+@test "a format that is a default: a literal password is refused, whatever the key is called" {
+  for key in DATABASE_URL DATABASE_PASSWORD; do
+    secret secret.yaml <<YAML
+  {{- \$fmt := .Values.fmt | default "postgresql://%s:%s@db/app" }}
+  $key: {{ printf \$fmt .Values.user "SENTINEL-p" }}
+YAML
+    url_refused 5
+  done
+  secret secret.yaml <<'YAML'
+  {{- $fmt := .Values.fmt | default "postgresql://%s:SENTINEL-%s@db/app" }}
+  DATABASE_URL: {{ printf $fmt .Values.user .Values.password }}
+YAML
+  url_refused 5
+}
+
+@test "a literal password is refused when a variable is made into its own URL" {
+  secret secret.yaml <<'YAML'
+  {{- $p := "SENTINEL-p" }}
+  {{- $p = printf "postgresql://app:%s@db/app" $p }}
+  DATABASE_URL: {{ $p }}
+YAML
+  url_refused 6
+}
+
+@test "a literal in escaped quotes in a text for tpl is refused" {
+  for action in '\"SENTINEL-p\"' '.Values.p | default \"SENTINEL-p\"'; do
+    secret secret.yaml <<YAML
+  {{- \$t := "postgresql://app:{{ $action }}@db/app" }}
+  A: {{ tpl \$t . }}
+YAML
+    url_refused 5
+  done
+}
+
+@test "URL formats filled with chart values pass, and a message in escaped quotes in a text for tpl" {
+  secret secret.yaml <<'YAML'
+  {{- $fmt := ternary "rediss://:%s@%s:6379" "redis://:%s@%s:6379" .Values.tls }}
+  REDIS_URL: {{ printf $fmt .Values.password .Values.host }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $fmt := .Values.fmt | default "postgresql://%s:%s@db/app" }}
+  DATABASE_URL: {{ printf $fmt "app" .Values.password }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $url := "postgresql://%s:%s@db/app" }}
+  {{- $url = printf $url .Values.user .Values.password }}
+  DATABASE_URL: {{ $url }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://app:{{ required \"set a password\" .Values.p }}@db/app" }}
+  DATABASE_URL: {{ tpl $t . }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
