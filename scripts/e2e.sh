@@ -57,7 +57,8 @@
 # Secrets now come from values.<env>.yaml: the chart renders the app secret and,
 # for local/dev/qa, the db-credentials secret. Nothing here injects credentials
 # by hand — production's managed DB brings its own, supplied via sealed-secrets /
-# ESO / SOPS. This script never prints a resolved DATABASE_URL or password.
+# ESO / SOPS. This script never prints a resolved DATABASE_URL or password, nor a --set value
+# (the banner and the dry run show KEY=***; an unknown option is named up to its first `=`).
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -158,7 +159,9 @@ while [[ $# -gt 0 ]]; do
     --port)         VERIFY_PORT="${2:-}"; shift 2 ;;
     --dry-run)      DRY_RUN="true"; shift ;;
     -h|--help)      print_usage; exit 0 ;;
-    *) die "Unknown option: $1 (try --help)" ;;
+    *) # Never print the word whole: it may be the second half of an unquoted --set value, or --set=KEY=VALUE.
+       if [[ "${1%%=*}" =~ ^(--[A-Za-z][A-Za-z0-9-]*|-[A-Za-z])$ ]]; then die "Unknown option: ${1%%=*} (try --help)"; fi
+       die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)" ;;
   esac
 done
 
@@ -536,20 +539,25 @@ cmd_deploy() {
   # The chart apply (helm upgrade --install, per-revision migration Job, secrets
   # from values.<env>.yaml, both namespaces from the bootstrap) is owned by k8s-env.sh —
   # reuse it rather than reimplementing the flow. No secret is injected here.
-  local -a args=("apply" "--env" "${DEPLOY_ENV}" "--release" "${DEPLOY_RELEASE}")
+  # `shown` is what gets printed: the same list with every user --set value hidden (as in the banner).
+  local -a args=("apply" "--env" "${DEPLOY_ENV}" "--release" "${DEPLOY_RELEASE}") shown=()
   local vf; for vf in "${EXTRA_VALUES[@]}"; do args+=("--values" "${vf}"); done
-  local s;  for s  in "${SET_ARGS[@]}"; do args+=("--set" "${s}"); done
+  shown=("${args[@]}")
+  local s;  for s  in "${SET_ARGS[@]}"; do
+    args+=("--set" "${s}")
+    if [[ "${s}" == *=* ]]; then shown+=("--set" "${s%%=*}=***"); else shown+=("--set" "***"); fi
+  done
   # Coexistence window: `local` renders no edge object so its host/path can't collide
   # with the still-live Kustomize `local` deploy. Drop this after Stage C (k8s/ gone).
   if [ "${DEPLOY_ENV}" = "local" ] && ! grep -q "edge.mode=" <<<" ${SET_ARGS[*]} "; then
-    args+=("--set" "edge.mode=tunnel")
+    args+=("--set" "edge.mode=tunnel"); shown+=("--set" "edge.mode=tunnel")
   fi
-  [ "${DRY_RUN}" = "true" ] && args+=("--dry-run")
+  [ "${DRY_RUN}" = "true" ] && { args+=("--dry-run"); shown+=("--dry-run"); }
 
   lib_sep "apply chart (k8s-env.sh)"
   if [ "${DRY_RUN}" = "true" ]; then
     log_step "Helm-driven apply via k8s-env.sh (dry-run):"
-    printf '⇢ %s %s\n' "${LIB_DIR}/k8s-env.sh" "${args[*]}"
+    printf '⇢ %s %s\n' "${LIB_DIR}/k8s-env.sh" "${shown[*]}"
   else
     step_begin "apply chart"
     "${LIB_DIR}/k8s-env.sh" "${args[@]}"

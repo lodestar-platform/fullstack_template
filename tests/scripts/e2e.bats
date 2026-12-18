@@ -56,6 +56,7 @@ esac'
   stub kubectl '
 case " $* " in
   *" cluster-info "*) ;;
+  *" port-forward "*) [[ -z "${STUB_PF_PID:-}" ]] || { echo $$ > "$STUB_PF_PID"; exec sleep 60; } ;;
   *" get deploy "*" -o json"*) [[ -z "${STUB_DEPLOY_FAIL:-}" ]] || { echo "boom: forbidden" >&2; exit 1; }; printf "%s" "$STUB_DEPLOY_JSON" ;;
   *"containerStatuses[0].ready"*) echo "${STUB_READY:-true}" ;;
   *"containerStatuses[0].restartCount"*) echo 0 ;;
@@ -64,7 +65,15 @@ case " $* " in
   *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
-  stub curl 'case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
+  stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7; case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
+}
+
+# A test ends its own children, also when it fails: the script it started and the port-forward stub.
+teardown() {
+  local p
+  for p in "${BG_PID:-}" "$(cat "${PF_PID_FILE:-/nonexistent}" 2>/dev/null || true)"; do
+    [[ "$p" =~ ^[0-9]+$ ]] && kill -KILL "$p" 2>/dev/null || true
+  done
 }
 
 @test "--help prints the usage and exits 0 before any tool call" {
@@ -116,14 +125,14 @@ esac'
   [ "$status" -eq 0 ]
   [[ "$output" == *"app ns: ns1 (explicit)"* ]]
   [[ "$output" == *"app namespace: ns1   db namespace: ns1-db"* ]]
-  [[ "$output" == *"k8s-env.sh apply --env qa --release acme --values /x/a.yaml --values /x/b.yaml --set k=v --set z=1 --dry-run"* ]]
+  [[ "$output" == *"k8s-env.sh apply --env qa --release acme --values /x/a.yaml --values /x/b.yaml --set k=*** --set z=*** --dry-run"* ]]
 }
 
 @test "deploy to local adds --set edge.mode=tunnel unless --set edge.mode= is given" {
   run bash "$SCRIPT" deploy --env local --dry-run
   [[ "$output" == *"apply --env local --release demo --set edge.mode=tunnel --dry-run"* ]]
   run bash "$SCRIPT" deploy --env local --set edge.mode=ingress --dry-run
-  [[ "$output" == *"apply --env local --release demo --set edge.mode=ingress --dry-run"* ]]
+  [[ "$output" == *"apply --env local --release demo --set edge.mode=*** --dry-run"* ]]
   [[ "$output" != *"edge.mode=tunnel"* ]]
 }
 
@@ -495,7 +504,8 @@ table_count() { grep -cE '^step +result +time$' "$1" || true; }
 @test "e2e.sh takes a secret value only through --set (no other flag can hold one, --set=KEY=VALUE is refused)" {
   run bash "$SCRIPT" deploy --env dev --dry-run --set=k=v
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Unknown option: --set=k=v"* ]]
+  [[ "$output" == *"Unknown option: --set (try --help)"* ]]
+  [[ "$output" != *"k=v"* ]]
 }
 
 @test "HUP ends the run at once (status 129), as before the library's traps: it does not wait for the running child" {
@@ -519,4 +529,75 @@ table_count() { grep -cE '^step +result +time$' "$1" || true; }
   run ! grep -q 's3cr3t-Xq7' "$err"
   grep -q -- '--set \*\*\*' "$err"
   grep -q -- '--set s3cr3t-Xq7' "$STUB_LOG"
+}
+
+# ---- no --set value is printed; the port-forward ends with the script ----
+
+# The values: a short one, an all-digit one, and one with a space, a comma, a star and an `=`.
+SETS=(--set k1=pw1 --set k2=01234567 --set 'k3=p w,c*=Zq')
+
+# no_value FILE... — none of the three values appears in any file
+no_value() { if grep -qE 'pw1|01234567|Zq' "$@"; then return 1; fi; }
+
+@test "the dry run of deploy and all prints every --set as KEY=*** and no value" {
+  local a
+  for a in deploy all; do
+    run --separate-stderr bash "$SCRIPT" "$a" --env dev --dry-run "${SETS[@]}"
+    [ "$status" -eq 0 ]
+    printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
+    no_value "$BATS_TEST_TMPDIR/both"
+    grep -q -- 'apply --env dev --release demo --set k1=\*\*\* --set k2=\*\*\* --set k3=\*\*\* --dry-run$' <<<"$output"
+  done
+}
+
+@test "a failing deploy prints no --set value; k8s-env.sh still gets each one whole" {
+  fake_repo
+  STUB_APPLY_RC=3 run --separate-stderr bash "$FAKE_SCRIPT" deploy --env dev "${SETS[@]}"
+  [ "$status" -eq 3 ]
+  printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
+  no_value "$BATS_TEST_TMPDIR/both"
+  grep -qF -- '--set k1=pw1 --set k2=01234567 --set k3=p w,c*=Zq' "$STUB_LOG"
+}
+
+@test "render prints no --set value, and helm gets each one whole" {
+  run --separate-stderr bash "$SCRIPT" render --env dev "${SETS[@]}"
+  [ "$status" -eq 0 ]
+  printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
+  no_value "$BATS_TEST_TMPDIR/both"
+  stub_called '--set k1=pw1 --set k2=01234567 --set k3=p w,c*=Zq -n demo-dev'
+}
+
+@test "a failing render prints no --set value" {
+  stub helm 'echo "Error: template: bad value" >&2; exit 1'
+  run --separate-stderr bash "$SCRIPT" render --env dev "${SETS[@]}"
+  [ "$status" -ne 0 ]
+  printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
+  no_value "$BATS_TEST_TMPDIR/both"
+  [[ "$stderr" == *"helm template failed (exit 1)"* ]]
+}
+
+@test "the banner of a real deploy keeps every --set hidden, short and all-digit values included" {
+  fake_repo
+  run --separate-stderr bash "$FAKE_SCRIPT" deploy --env dev "${SETS[@]}"
+  [ "$status" -eq 0 ]
+  printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
+  no_value "$BATS_TEST_TMPDIR/both"
+  [[ "$stderr" == *"--set k1=*** --set k2=*** --set k3=***"* ]]
+}
+
+@test "a usage error prints the option's name only, never its value" {
+  local w
+  for w in --set=k=pw1 --set=k=01234567 -x=pw1 --Bogus-1=pw1; do
+    run bash "$SCRIPT" "$w" --dry-run
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Unknown option: ${w%%=*} (try --help)"* ]]
+    [[ "$output" != *"pw1"* && "$output" != *"01234567"* ]]
+  done
+  # the second half of an unquoted value, a bare word and an odd option: the text is not printed
+  for w in 01234567 pw1 'p w' '--se$t=pw1' '-=pw1' 'pw1=x'; do
+    run bash "$SCRIPT" deploy --set k=a "$w" --dry-run
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"* ]]
+    [[ "$output" != *"pw1"* && "$output" != *"01234567"* && "$output" != *"p w"* ]]
+  done
 }
