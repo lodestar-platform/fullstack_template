@@ -84,6 +84,17 @@ STUB
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
 }
 
+# refused_unseen RULE ARGS... — ARGS are a misuse: exit 2, RULE on stderr, no SENTINEL, no kubectl or helm call.
+refused_unseen() {
+  local rule="$1"; shift
+  : > "$LOG"
+  run --separate-stderr bash "$SCRIPT" "$@"
+  [ "$status" -eq 2 ] || { echo "exit $status: $*"; return 1; }
+  [[ "$output$stderr" != *SENTINEL* ]] || { echo "printed: $*"; return 1; }
+  [[ "$stderr" == *"$rule"* ]] || { echo "message: $* -> $stderr"; return 1; }
+  [ ! -s "$LOG" ] || { echo "called a tool: $*"; return 1; }
+}
+
 @test "apply pipes the bootstrap into kubectl before the chart, and the chart creates no namespace" {
   run bash "$SCRIPT" apply --env qa --release svc --no-wait
   [ "$status" -eq 0 ]
@@ -338,10 +349,11 @@ STUB
   grep -q "^kubectl -n svc-qa rollout status" "$LOG"
 }
 
-@test "--only with an unknown step name: an error naming it and the valid keys on stderr, exit 2" {
+@test "--only with an unknown step name: an error with the valid keys on stderr, not the text given, exit 2" {
   run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only backend,nosuch
   [ "$status" -eq 2 ]
-  [[ "$stderr" == *"❌ unknown step nosuch; valid: "* ]]
+  [[ "$stderr" == *"❌ unknown step in --only (the text given is not printed); valid: "* ]]
+  [[ "$output$stderr" != *nosuch* ]]
   [[ "$stderr" =~ valid:\ [a-z]+(,[a-z]+)*$ ]]
   run ! grep -q "^kubectl -n" "$LOG"
 }
@@ -366,7 +378,7 @@ STUB
   printf '#!/usr/bin/env bash\n[[ "$1" != cluster-info ]] || exit 1\n' > "$B/kubectl"
   run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
   [ "$status" -eq 2 ]
-  [[ "$stderr" == *"unknown step nosuch; valid: "* ]]
+  [[ "$stderr" == *"unknown step in --only "*"; valid: "* ]]
 }
 
 @test "--only with an empty name exits 2 with its own message" {
@@ -472,25 +484,25 @@ PY
 
 @test "an option written --set=KEY=VALUE is refused naming only the option, and says the form" {
   run bash "$SCRIPT" apply --env dev --set=secrets.dbPassword=SENTINEL-pw
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" != *SENTINEL-pw* ]]
   [[ "$output" == *"Unknown option: --set "*"--set KEY=VALUE"* ]]
 }
 
 @test "a stray word is refused without its text (it may be half of an unquoted value)" {
   run bash "$SCRIPT" apply --env dev --set a=b SENTINEL-pw
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" != *SENTINEL-pw* ]]
   [[ "$output" == *"unexpected argument"* ]]
 }
 
 @test "a second word that starts with - is not printed as an option unless it has the form of one" {
   run bash "$SCRIPT" apply --env dev --set k=abc -x9Q
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" != *x9Q* ]]
   [[ "$output" == *"unexpected argument"* ]]
   run bash "$SCRIPT" apply --env dev --bogus-opt=abc
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"Unknown option: --bogus-opt "* && "$output" != *abc* ]]
 }
 
@@ -501,9 +513,21 @@ PY
 }
 
 # ---- TSV: an option whose value was forgotten takes the next word; that word is never printed ------
+# option_names FILE — the option names in FILE's parse loop, read from its case patterns: --foo), -f|--foo) and
+# --foo=*). An option added later is covered by the tests below without a change here.
+option_names() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)?[|)]' | tr -d '=*|)' | sort -u
+}
+
+@test "the reader of the option names finds every form of a case pattern, --foo=*) too" {
+  # shellcheck disable=SC2016 # the text of a script
+  printf '%s\n' 'while [[ $# -gt 0 ]]; do' '  case "$1" in' '    -a|--one) x ;;' '    --two=*) x ;;' \
+    '    --three|--three=*) x ;;' '  esac' 'done' '    --outside) x ;;' > "$BATS_TEST_TMPDIR/loop.sh"
+  [ "$(option_names "$BATS_TEST_TMPDIR/loop.sh" | xargs)" = "$(printf '%s\n' -a --one --three --two | sort | xargs)" ]
+}
+
 @test "every option of the script: the word after it is never printed, and a missing value is refused first" {
-  # The option names come from the script's own parse loop, so an option added later is covered.
-  opts="$(sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u)"
+  opts="$(option_names "$SCRIPT")"
   [ "$(wc -l <<<"$opts")" -ge 16 ]
   bad=()
   for o in $opts; do
@@ -511,6 +535,20 @@ PY
       -h|--help|--no-wait|--dry-run|-y|--yes) takes=no ;;
       *) takes=yes ;;
     esac
+    run --separate-stderr bash "$SCRIPT" apply --env dev "$o=secrets.pw=SENTINEL-hunter2"
+    [[ "$output$stderr" != *SENTINEL* ]] || bad+=("printed: $o=")
+    # The option as the last word, and an empty value (--set takes any word, an empty one too).
+    if [[ "$takes" == yes ]]; then
+      for last in none empty; do
+        [[ "$last$o" != empty--set ]] || continue
+        words=("$o"); [[ "$last" == none ]] || words+=("")
+        : > "$LOG"
+        run --separate-stderr bash "$SCRIPT" apply --env dev --dry-run "${words[@]}"
+        [ "$status" -eq 2 ] || bad+=("exit $status: $o, $last")
+        [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o, $last")
+        [ ! -s "$LOG" ] || bad+=("called a tool: $o, $last")
+      done
+    fi
     for extra in "--no-wait" "--dry-run"; do
       for form in "--set=secrets.pw=SENTINEL-hunter2" "--set secrets.pw=SENTINEL-hunter2"; do
         : > "$LOG"
@@ -518,8 +556,8 @@ PY
         run --separate-stderr bash "$SCRIPT" apply --env dev --release svc "$extra" "$o" $form
         if [[ "$output$stderr" == *SENTINEL* ]]; then bad+=("printed: $o $extra $form"); fi
         case "$o" in --set|--set-string|--set-json|--set-file) continue ;; esac
-        if [[ "$takes" == yes && "$form" == "--set="* ]]; then
-          [ "$status" -eq 1 ] || bad+=("exit $status: $o $extra")
+        if [[ "$takes" == yes ]]; then
+          [ "$status" -eq 2 ] || bad+=("exit $status: $o $extra")
           [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o $extra")
           [ ! -s "$LOG" ] || bad+=("called a tool: $o $extra")
         fi
@@ -530,11 +568,50 @@ PY
   [ "${#bad[@]}" -eq 0 ]
 }
 
-@test "an unknown environment, a bad timeout: refused without their text" {
-  run --separate-stderr bash "$SCRIPT" apply --env SENTINEL-hunter2
-  [ "$status" -eq 1 ]
-  [[ "$output$stderr" != *SENTINEL* ]]
-  run --separate-stderr bash "$SCRIPT" apply --timeout SENTINEL-hunter2
-  [ "$status" -eq 1 ]
-  [[ "$output$stderr" != *SENTINEL* ]]
+@test "a bad --release is refused by its rule, never with the text, for every action" {
+  for action in apply delete status wait; do
+    refused_unseen "--release (or DEPLOY_RELEASE) must be a DNS-1123 label" "$action" --yes --release secrets.pw=SENTINEL
+    refused_unseen "--release (or DEPLOY_RELEASE) must be a DNS-1123 label" "$action" --dry-run --release secrets.pw=SENTINEL
+  done
+}
+
+@test "a bad --namespace is refused by its rule, never with the text, for every action" {
+  for action in apply delete status wait; do
+    refused_unseen "--namespace must be a DNS-1123 label" "$action" --yes -n secrets.pw=SENTINEL
+    refused_unseen "--namespace must be a DNS-1123 label" "$action" --dry-run --namespace secrets.pw=SENTINEL
+  done
+}
+
+@test "a bad --only step, --env or --timeout is refused by its rule, never with the text" {
+  for extra in --yes --dry-run; do
+    refused_unseen "unknown step in --only" apply "$extra" --only secrets.pw=SENTINEL
+    refused_unseen "--env must be a DNS-1123 label" apply "$extra" --env secrets.pw=SENTINEL
+    refused_unseen "--timeout (or DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be a whole number" apply "$extra" --timeout secrets.pw=SENTINEL
+  done
+}
+
+@test "a bad release or timeout from the environment is refused without its text too" {
+  DEPLOY_RELEASE=secrets.pw=SENTINEL refused_unseen "--release (or DEPLOY_RELEASE)" apply --dry-run
+  HELM_RELEASE=secrets.pw=SENTINEL refused_unseen "--release (or DEPLOY_RELEASE)" apply --dry-run
+  DEPLOY_ROLLOUT_TIMEOUT_SECONDS=secrets.pw=SENTINEL refused_unseen "DEPLOY_ROLLOUT_TIMEOUT_SECONDS" apply --dry-run
+}
+
+@test "a release and a namespace have at most 63 characters" {
+  n63="$(printf 'a%.0s' {1..63})"
+  run bash "$SCRIPT" apply --dry-run --release "$n63" --namespace "$n63"
+  [ "$status" -eq 0 ]
+  refused_unseen "--release " apply --dry-run --release "${n63}a"
+  refused_unseen "--namespace " apply --dry-run --namespace "${n63}a"
+}
+
+@test "--env takes any environment with a values file: preview works" {
+  run bash "$SCRIPT" apply --env preview --release svc --no-wait
+  [ "$status" -eq 0 ]
+  grep -q "^helm upgrade --install svc .*/values.preview.yaml .*-n svc-preview" "$LOG"
+}
+
+@test "an environment without a values file is refused with the ones that have one, not with its text" {
+  refused_unseen "no values file for the environment given in --env" apply --env hunter2 --dry-run
+  [[ "$output$stderr" != *hunter2* ]]
+  for e in dev local preview production qa; do [[ " ${stderr##*have one: } " == *" $e"[,\ ]* ]]; done
 }

@@ -656,7 +656,7 @@ SMOKE_HOST ?=
 
 k8s-apply:
 	@echo "Applying $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))..."
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh apply --env $(DEPLOY_ENV) $(if $(DEPLOY_VALUES),--values $(DEPLOY_VALUES),)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh apply --env $(DEPLOY_ENV) $(if $(DEPLOY_VALUES),--values $(DEPLOY_VALUES),)
 
 k8s-delete:
 	@echo "Deleting $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))..."
