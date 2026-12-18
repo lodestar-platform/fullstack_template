@@ -44,7 +44,7 @@ matrix="$(GITHUB_REF_NAME=local GITHUB_REF_TYPE=branch GITHUB_SHA="$head_sha" \
   GITHUB_REPOSITORY_OWNER=local GITHUB_REPOSITORY=local/local \
   "$python" .github/scripts/container_matrix.py --matrix --config "$IMAGE_CHECKS_MANIFEST")" || matrix_rc=$?
 if ((matrix_rc != 0)); then
-  echo "::error::the image manifest $IMAGE_CHECKS_MANIFEST has no usable images (container_matrix.py exit $matrix_rc)"
+  echo "::error::the image manifest $IMAGE_CHECKS_MANIFEST has no usable images (container_matrix.py exit $matrix_rc)" >&2
   exit 1
 fi
 matrix="${matrix%%$'\n'*}" # its first line
@@ -52,7 +52,7 @@ matrix="${matrix%%$'\n'*}" # its first line
 ids=("$@")
 if ((${#ids[@]} == 0)); then
   id_list="$(jq -r '.include[].id' <<<"$matrix")"
-  [[ -n "$id_list" ]] || { echo "::error::the image manifest $IMAGE_CHECKS_MANIFEST lists no image"; exit 1; }
+  [[ -n "$id_list" ]] || { echo "::error::the image manifest $IMAGE_CHECKS_MANIFEST lists no image" >&2; exit 1; }
   mapfile -t ids <<<"$id_list"
 fi
 
@@ -62,6 +62,8 @@ built=() building=""
 cleanup() {
   local ref
   for ref in ${built[@]+"${built[@]}"} ${building:+"$building"}; do
+    # A build that was stopped before it made the image leaves nothing to remove: no warning for that.
+    docker image inspect "$ref" > /dev/null 2>&1 || continue
     docker rmi "$ref" > /dev/null 2>&1 || warn_line "could not remove the image $ref"
   done
 }

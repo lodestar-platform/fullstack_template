@@ -18,7 +18,8 @@ case "$1 $2" in
         var="STUB_LABEL_${key^^}"
         default="x-$key"
         printf '%s\n' "${!var-$default}" ;;
-      *) echo "stub docker: unexpected: $*" >&2; exit 99 ;;
+      *--format*) echo "stub docker: unexpected: $*" >&2; exit 99 ;;
+      *) exit "${STUB_INSPECT_RC:-0}" ;; # does the image exist? STUB_INSPECT_RC=1: no
     esac ;;
   "create --name") fails create && exit 1; echo "created" ;;
   "export "*)

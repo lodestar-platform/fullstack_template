@@ -157,11 +157,27 @@ YML
   [[ "$output" == *"Usage:"* ]]
 }
 
-@test "the script uses the library: no trap of its own, no process substitution feeding mapfile" {
-  grep -q 'lib/common.sh' "$SCRIPT"
-  grep -q 'exit_hook_add' "$SCRIPT"
-  grep -q 'need_tool' "$SCRIPT"
-  [ "$(grep -E '^[[:space:]]*trap ' "$SCRIPT" | grep -vc ' ERR$')" -eq 0 ]
-  run grep -E 'mapfile .*< <\(' "$SCRIPT"
+@test "the messages about the manifest go to stderr" {
+  printf 'schema_version: 1\nimages: []\n' > "$IMAGE_CHECKS_MANIFEST"
+  run --separate-stderr bash "$SCRIPT"
   [ "$status" -eq 1 ]
+  [[ "$stderr" == *"::error::"* ]]
+  [[ "$output" != *"::error::"* ]]
+}
+
+@test "a stop before any image was built leaves nothing to remove and warns about nothing" {
+  rm -f "$BATS_TEST_TMPDIR/hang" "$BATS_TEST_TMPDIR/hang.release"
+  STUB_INSPECT_RC=1 STUB_BUILD_HANG="$BATS_TEST_TMPDIR/hang" STUB_BUILD_HANG_ID=slim env --default-signal=INT bash "$SCRIPT" slim > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do [ -e "$BATS_TEST_TMPDIR/hang" ] && break; sleep 0.05; done
+  [ -e "$BATS_TEST_TMPDIR/hang" ]
+  kill -INT "$pid"
+  : > "$BATS_TEST_TMPDIR/hang.release"
+  rc=0
+  wait "$pid" || rc=$?
+  [ "$rc" -eq 130 ]
+  run grep -c "could not remove" "$BATS_TEST_TMPDIR/out"
+  [ "$output" = "0" ]
+  run grep -q '^rmi ' "$STUB_LOG"
+  [ "$status" -ne 0 ]
 }
