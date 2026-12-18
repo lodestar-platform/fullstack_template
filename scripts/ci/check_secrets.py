@@ -317,7 +317,7 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
     return any(has_text(text[a:b].replace("/", "")) for a, b in spans), spans
 
 
-def web_marks(text: str, outer: bool = False) -> set[int]:
+def web_marks(text: str, *, outer: bool = False) -> set[int]:
     """The numbers of the marks in the authority of a web URL (before the first / ? or #), none when
     the fixed text there holds an @ (a password follows the user name). A text that is no URL is
     read as the start of one when OUTER, the URL it lies in, is a web URL."""
@@ -452,7 +452,7 @@ def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
         return any(_arg_hit(a, ctx) for a in args[1:])
     hit, inside = places
     return hit or any(
-        _arg_hit(a, ctx.at(inside=k in inside, web=k in web_marks(masked, ctx.web)))
+        _arg_hit(a, ctx.at(inside=k in inside, web=k in web_marks(masked, outer=ctx.web)))
         for k, a in enumerate(args[1:])
     )
 
@@ -471,7 +471,7 @@ def _string_hit(text: str, ctx: Ctx) -> bool:
     if places is None or places[0]:
         return places is not None
     return any(
-        body_hit(b, ctx.at(inside=k in places[1], web=k in web_marks(marked, ctx.web)))
+        body_hit(b, ctx.at(inside=k in places[1], web=k in web_marks(marked, outer=ctx.web)))
         for k, b in enumerate(bodies)
     )
 
@@ -634,7 +634,7 @@ def value_hit(
         return (secret and has_text(text)) or any(body_hit(b, ctx) for b in bodies)
     inside = mark_indexes(text, places[1])
     return places[0] or any(
-        body_hit(b, ctx.at(inside=k in inside, web=k in web_marks(text, ctx.web)))
+        body_hit(b, ctx.at(inside=k in inside, web=k in web_marks(text, outer=ctx.web)))
         for k, b in enumerate(bodies)
     )
 
