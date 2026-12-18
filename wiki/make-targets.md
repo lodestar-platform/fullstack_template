@@ -209,11 +209,11 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 |---|---|---|
 | `deploy-env.sh` | CI (`deploy.yml`, `deploy-ops.yml`, `preview.yml`); a person only to render | the whole deploy is driven by environment variables. To see what a deploy would apply, without any cluster call: `SERVICE_NAME=<name> DEPLOY_ENV=<env> CHART_DIR=charts/your-service-name DEPLOY_IMAGES=backend,frontend IMAGE_TAG=<tag> DIGESTS='<json>' DEPLOY_TIMEOUT=5m BACKEND_PORT=8000 API_VERSION=v1 DEPLOY_RENDER_ONLY=<file> bash scripts/ci/deploy-env.sh`. The variables are listed in the script's header ([CI/CD, Deploy chain](./ci-cd.md#deploy-chain)); use a workflow run for a real deploy |
 | `deploy-verify.sh` | CI (called by `deploy-env.sh`) | `--release`, `--namespace`, `--name`, `--components`, with `<COMPONENT>_IMAGE_DIGEST` in the environment; read-only, so a person may run it against a release |
-| `preview-cleanup.sh` | CI (`preview.yml`); a person to remove a preview | `SERVICE_NAME=<name> scripts/ci/preview-cleanup.sh --pr <N>` ([Teardown](./teardown.md#delete-a-preview-by-hand)) |
+| `preview-cleanup.sh` | CI (`preview.yml`); a person to remove a preview | `SERVICE_NAME=<name> scripts/ci/preview-cleanup.sh --pr <N>`, or `--sweep` with `OPEN_PRS`; `-h` prints the usage and the variables ([Teardown](./teardown.md#delete-a-preview-by-hand)) |
 | `drift-render.sh` | CI (`drift.yml`); a person to see what the live-drift check compares against | `DRIFT_ENV=<env> DEPLOYED_DIR=<checkout of the deployed commit> DEPLOYED_REF=<main or v tag> DEPLOYED_SHA=<sha> DIGESTS='<json>' SERVICE_NAME=<name> PYTHON=<python with PyYAML> DRIFT_RENDER_FILE=<render file> scripts/ci/drift-render.sh`; reads no cluster ([CI/CD, Live drift](./ci-cd.md#live-drift)) |
 | `adopted-copy.sh` | CI (`adopted` job); a person to prove adoption locally | `scripts/ci/adopted-copy.sh <empty-directory>` (needs the pinned ruff and helm; [CI/CD](./ci-cd.md#the-adopted-copy)) |
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
-| `check-secrets.sh` | CI only (`ci.yml`, job `repo`, not a git hook); a person may run it from the repository root | `scripts/ci/check-secrets.sh`, no arguments; it opens every `*.yaml` and `*.yml` that has `secret` in its name or a `kind: Secret` line, and reads them with `scripts/ci/check_secrets.py` (python3) |
+| `check-secrets.sh` | CI only (`ci.yml`, job `repo`, not a git hook); a person may run it from the repository root | `scripts/ci/check-secrets.sh`, no arguments (`-h` prints the usage, any other word exits 2); it opens every `*.yaml` and `*.yml` that has `secret` in its name or a `kind: Secret` line, and reads them with `scripts/ci/check_secrets.py` (python3) |
 | `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
 | `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; it fetches the pinned composite actions) |
@@ -223,7 +223,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `lighthouse-assert.sh` | CI only | run from `frontend/` after `lhci collect` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
-| `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - |
+| `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - (`mask-derived.sh -h` prints the usage) |
 | `chart-predates-bootstrap.sh`, `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source) | - |
 
 ## Renamed targets
