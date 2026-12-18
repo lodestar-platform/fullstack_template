@@ -706,3 +706,46 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"1 pattern(s)"* ]]
 }
+
+@test "INCOMPLETE for fewer controls evaluated says how many, and the report has both numbers" {
+  _cov '{"skippedManifests":[],"evaluatedControls":20,"totalControls":30}'
+  [ "$status" -eq 0 ]
+  r="$SEC_OUTPUT_DIR/k8s/report.json"
+  [ "$(jq -r '.status' "$r")" = "INCOMPLETE" ]
+  [ "$(jq -r '.evaluated_controls' "$r")" = "20" ]
+  [ "$(jq -r '.total_controls' "$r")" = "30" ]
+  [[ "$output" == *"20 of 30 controls evaluated"* ]]
+}
+
+@test "the controlInputs advice offers a new run" {
+  _cov '{"skippedManifests":[],"policyDegradations":[{"component":"controlInputs","reason":"x"}],"degraded":true,"evaluatedControls":30,"totalControls":30}'
+  [[ "$output" == *"run it again if the download failed"* ]]
+}
+
+@test "no .tmp file stays in the output folder after an ERROR or a stop" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  root="$(_repo)"
+  # a stop while the report is written leaves temporary files; the next run removes them
+  real="$(command -v jq)"
+  cat > "$BATS_TEST_TMPDIR/bin/jq" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *"--argjson unscanned_count"*) exit 1 ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -ne 0 ]
+  rm -f "$BATS_TEST_TMPDIR/bin/jq"
+  _stub_kubescape 1
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [ -z "$(find "$SEC_OUTPUT_DIR" -name '*.tmp' -o -name 'jq.err')" ]
+  # the ERROR after the merge (the SARIF has more results than the JSON)
+  _stub_kubescape 0
+  _two_results
+  printf '%s' '{"results":[]}' > "$BATS_TEST_TMPDIR/none.json"
+  KUBESCAPE_SARIF_FIXTURE="$BATS_TEST_TMPDIR/two.sarif" KUBESCAPE_JSON_FIXTURE="$BATS_TEST_TMPDIR/none.json" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [ -z "$(find "$SEC_OUTPUT_DIR" -name '*.tmp' -o -name 'jq.err')" ]
+}

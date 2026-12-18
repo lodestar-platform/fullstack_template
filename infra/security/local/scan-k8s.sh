@@ -27,9 +27,14 @@
 #   RED        at least one failed control in the JSON report: exit 0 (advisory)
 #   INCOMPLETE exit 0, no failed control, but files or controls were left out: exit 0, an
 #              empty SARIF (nothing is uploaded, open alerts stay open)
+#   When something was not scanned and the SARIF has no result, nothing is uploaded and open
+#   alerts stay open; with at least one result the file is uploaded, so the alerts of a file
+#   that was not scanned can close.
 #   ERROR      an exit code other than 0, a report that is missing, empty or not valid, or
 #              exceptions that did not load (a file that is missing, not valid JSON or not a
-#              list of objects, or policyDegradations in the report): exit 1
+#              list of objects, or a policyDegradation of the component "exceptions"): exit 1
+#              Another policyDegradation (controlInputs, the control settings) only makes the
+#              scan INCOMPLETE.
 #   SKIPPED    no manifests, or Kubescape cannot be installed: exit 0
 # On ERROR the merged SARIF is empty, so nothing that says "clean" is uploaded. A run that
 # stops early (a die, an error trap) leaves report.json at ERROR, "the run did not finish".
@@ -102,7 +107,7 @@ ks_error_report() {
 if [[ "$DRY_RUN" != "true" ]]; then
   mkdir -p "$OUT_DIR"
   echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
-  rm -f "$sarif" "${base}.json"
+  rm -f "$sarif" "${base}.json" "${OUT_DIR}/merged.tmp" "${report}.tmp" "${OUT_DIR}/jq.err"
   # printf, not jq: jq may be missing (need_cmd below says so), and the report must still be valid JSON.
   printf '{"tool":"Kubescape","framework":"%s","status":"ERROR","reason":"the run did not finish"}\n' "$KUBESCAPE_FRAMEWORKS" > "$report"
 fi
@@ -199,6 +204,7 @@ fi
 # uploaded), a report that carries the status and the exit code (an earlier report is never
 # taken for this run's), one line saying what to do, exit 1. _helpers.sh's die exits 2: not used.
 ks_error() {
+  rm -f "${OUT_DIR}/merged.tmp" "${OUT_DIR}/jq.err" "${report}.tmp"
   echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
   ks_error_report "$1" "$2"
   error "❌ k8s-scan ERROR: $2"
@@ -277,9 +283,10 @@ if ! facts="$(jq -c --arg root "${REPO_ROOT%/}/" "${jq_clean}"'
                 then [$sk[] | {path: ((.path // "?") | tostring | ltrimstr($root) | clean), reason: ((.reason // "") | clean[0:120])}]
                 else error("skippedManifests is not a list") end),
       short: (($c.evaluatedControls // 0) < ($c.totalControls // 0)),
+      evaluated: $c.evaluatedControls, total: $c.totalControls,
       degraded: ($c.degraded == true)
     }' "${base}.json" 2> "${OUT_DIR}/jq.err")"; then
-  ks_error "$ks_rc" "kubescape's JSON report cannot be read ($(tr -d '[:cntrl:]' < "${OUT_DIR}/jq.err" | cut -c1-120)): ${base}.json."
+  ks_error "$ks_rc" "kubescape's JSON report cannot be read ($(tr -d '[:cntrl:]' < "${OUT_DIR}/jq.err" | sed 's/::/ /g; s/##\[/ /g' | cut -c1-120)): ${base}.json."
 fi
 rm -f "${OUT_DIR}/jq.err"
 # Only the exceptions (or an entry of a kind not known here) make the run an error: Kubescape then
@@ -330,7 +337,8 @@ fi
 if [ "$incomplete" -eq 1 ]; then
   warn "⚠ $(jq -r '"kubescape did not scan everything as asked"
     + (if (.skipped | length) > 0 then ": \(.skipped | length) file(s) not scanned (first three: " + ([.skipped[:3][] | "\(.path) (\(.reason))"] | join("; ")) + "). Repair the file, or leave it out with a .kubescapeignore file at the repository root (gitignore syntax; Kubescape reads it by itself)" else "" end)
-    + (if (.degradations | length) > 0 then "; not loaded: " + ([.degradations[] | "\(.component) (\(.reason))"] | join("; ")) + ". Fix that input (for controlInputs, the control settings file)" else "" end)
+    + (if .short then "; \(.evaluated) of \(.total) controls evaluated" else "" end)
+    + (if (.degradations | length) > 0 then "; not loaded: " + ([.degradations[] | "\(.component) (\(.reason))"] | join("; ")) + ". Fix that input (for controlInputs, the control settings file), or run it again if the download failed" else "" end)
     + "."' <<<"$facts")"
 fi
 
@@ -354,11 +362,13 @@ jq -n --arg tool "Kubescape" --arg frameworks "$KUBESCAPE_FRAMEWORKS" \
       --arg status "$status" --argjson rc "$ks_rc" --argjson results "$results" --argjson excepted "$excepted" \
       --argjson not_in_sarif "$not_in_sarif" --argjson controls "$not_in_sarif_controls" \
       --argjson unscanned "$(jq -c '.skipped[:50]' <<<"$facts")" --argjson unscanned_count "$unscanned_count" \
+      --argjson evaluated "$(jq -c '.evaluated' <<<"$facts")" --argjson total "$(jq -c '.total' <<<"$facts")" \
       --argjson ignore "$ignore_patterns" --argjson degradations "$(jq -c '.degradations' <<<"$facts")" \
   '{tool:$tool, framework:$frameworks, exit_code:$rc, status:$status, results:$results,
     unscanned:$unscanned, unscanned_count:$unscanned_count, degradations:$degradations}
    + (if $excepted > 0 then {excepted_results:$excepted} else {} end)
    + (if $not_in_sarif > 0 then {not_in_sarif:$not_in_sarif, not_in_sarif_controls:$controls} else {} end)
+   + (if $evaluated != null and $total != null then {evaluated_controls:$evaluated, total_controls:$total} else {} end)
    + (if $ignore != null then {ignore_patterns:$ignore} else {} end)' > "${report}.tmp"
 mv "${report}.tmp" "$report"
 mv "$merged_tmp" "$merged_sarif"
