@@ -4,7 +4,7 @@
 # <Owner>/<Repo> is the repository exactly as GitHub spells it. The certificate subject and the
 # repository claim need that exact case; the image glob needs the lowercase registry path.
 #
-# Stdout is meant for `kubectl apply -f -`: it holds the two policies or nothing. The whole text is built
+# Stdout is meant to be piped into kubectl apply: it holds the two policies or nothing. The whole text is built
 # first and printed last, so a missing file or a failed sed leaves stdout empty.
 #
 # Exit codes: 0 ok; 1 a placeholder is left or a policy could not be read; 2 usage
