@@ -51,8 +51,16 @@ done
 case "$DELIVERY" in binary|pip) ;; *) echo "error: --delivery must be binary|pip" >&2; exit 2 ;; esac
 [[ "$CONTRACT" == advisory || "$CONTRACT" == gate ]] || { echo "error: --gate/--contract must be advisory|gate" >&2; exit 2; }
 
+# --tool and --display land in generated code: refuse anything that could break out of it.
+if [[ -n "$TOOL" && ! "$TOOL" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  echo "error: --tool may only contain letters, digits, '.', '_' and '-'" >&2; exit 2
+fi
+if [[ "$DISPLAY" == *[\"\'\\\`\$]* || "$DISPLAY" =~ [[:cntrl:]] ]]; then
+  echo "error: --display may not contain a quote, backslash, backtick, dollar sign or control character" >&2; exit 2
+fi
 TOOL="${TOOL:-$NAME}"
-REDEXIT=0; [[ "$CONTRACT" == gate ]] && REDEXIT=1
+REDEXIT=0; UNAVAILSTATUS=SKIPPED
+if [[ "$CONTRACT" == gate ]]; then REDEXIT=1; UNAVAILSTATUS=ERROR; fi
 NAMEU="$(printf '%s' "$NAME" | tr '[:lower:]-' '[:upper:]_')"
 JOBNAME="${NAME//-/_}_scan"   # names the scanner in the banner and the docs
 PINVAR="${NAMEU}_VERSION"
@@ -115,6 +123,8 @@ _subst() {
     line="$(_gsub "$line" '@@JOBNAME@@'  "$JOBNAME")"
     line="$(_gsub "$line" '@@CONTRACT@@' "$CONTRACT")"
     line="$(_gsub "$line" '@@REDEXIT@@'  "$REDEXIT")"
+    line="$(_gsub "$line" '@@UNAVAILSTATUS@@' "$UNAVAILSTATUS")"
+    line="$(_gsub "$line" '@@UNAVAILEXIT@@' "$REDEXIT")"
     printf '%s\n' "$line" >> "$tmp"
   done < "$file"
   mv "$tmp" "$file"
@@ -137,8 +147,7 @@ if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
 fi
 if [[ "$DRY_RUN" != "true" ]] && ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
-  _skipped_scan "$OUT_DIR" "@@TOOL@@" "@@TOOL@@ ${@@PINVAR@@} unavailable (not present and install failed)"
-  exit 0
+  _unavailable "@@TOOL@@ ${@@PINVAR@@} unavailable (not present and install failed)"
 fi
 BLK
 else
@@ -150,8 +159,7 @@ if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   # linking libyara/libgit2). Detect a missing toolchain up front and short-circuit
   # to an actionable SKIPPED WITHOUT invoking pip — one clean line, no compile dump.
   if [[ "$DRY_RUN" != "true" ]] && ! _@@NAME@@_toolchain_ok; then
-    _skipped_scan "$OUT_DIR" "@@TOOL@@" "@@TOOL@@ ${@@PINVAR@@} unavailable — no C toolchain to build it (install: sudo apt-get install build-essential python3-dev libyara-dev libgit2-dev)"
-    exit 0
+    _unavailable "@@TOOL@@ ${@@PINVAR@@} unavailable — no C toolchain to build it (install: sudo apt-get install build-essential python3-dev libyara-dev libgit2-dev)"
   fi
   warn "@@TOOL@@ missing — installing ${@@PINVAR@@} via pip"
   run pip install --no-cache-dir --disable-pip-version-check "@@TOOL@@==${@@PINVAR@@}" \
@@ -160,8 +168,7 @@ if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
 fi
 if [[ "$DRY_RUN" != "true" ]] && ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
-  _skipped_scan "$OUT_DIR" "@@TOOL@@" "@@TOOL@@ ${@@PINVAR@@} unavailable (not present and install failed)"
-  exit 0
+  _unavailable "@@TOOL@@ ${@@PINVAR@@} unavailable (not present and install failed)"
 fi
 BLK
 fi
@@ -208,6 +215,30 @@ BLK
 fi
 
 # ---------------------------------------------------------------------------
+# What a missing tool means (-> $work/unavail.block): advisory = SKIPPED, exit 0;
+# gate = ERROR, exit 1 (a blocking scan must not pass without having scanned).
+# ---------------------------------------------------------------------------
+if [[ "$CONTRACT" == gate ]]; then
+  cat > "$work/unavail.block" <<'BLK'
+# _unavailable REASON — the tool cannot be installed. A gate must not pass unscanned: ERROR, exit 1.
+_unavailable() {
+  jq -n --arg tool "@@TOOL@@" --arg r "$1" \
+    '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
+  error "@@NAME@@: $1 — this scan gates the pipeline"
+  exit 1
+}
+BLK
+else
+  cat > "$work/unavail.block" <<'BLK'
+# _unavailable REASON — the tool cannot be installed. Advisory: an honest SKIPPED, exit 0.
+_unavailable() {
+  _skipped_scan "$OUT_DIR" "@@TOOL@@" "$1"
+  exit 0
+}
+BLK
+fi
+
+# ---------------------------------------------------------------------------
 # Write scan-<name>.sh : skeleton (quoted heredoc, placeholders) + spliced blocks.
 # ---------------------------------------------------------------------------
 cat > "$work/scan.skel" <<'SKEL'
@@ -221,13 +252,12 @@ cat > "$work/scan.skel" <<'SKEL'
 #
 # Contract: @@CONTRACT@@ — the verdict lives in report.json: GREEN (all scanned, nothing
 # found), RED (findings), INCOMPLETE (nothing found, but something was not scanned),
-# SKIPPED (no input, or the tool cannot be installed) or ERROR (nothing could be
-# scanned, or the report cannot be read: exit 1). An advisory scan exits 0 on RED;
-# a gate fails the job on RED.
+# SKIPPED (no input; an advisory scan also when the tool cannot be installed) or ERROR
+# (nothing could be scanned, or the report cannot be read: exit 1; a gate also when the
+# tool cannot be installed). An advisory scan exits 0 on RED; a gate fails the job on RED.
 #
 # Usage: scan-@@NAME@@.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 # -----------------------------------------------------------------------------
-# shellcheck disable=SC2317  # the code after the not-finished block is unreachable until you delete that block
 set -Eeuo pipefail
 
 # ---------- Shared runtime ----------
@@ -260,69 +290,108 @@ REPO_ROOT="${2:-$(cd "${SEC_DIR}/../.." && pwd)}"
 @@BINENV@@="${@@BINENV@@:-@@TOOL@@}"                     # overridable: the test seam
 TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"
 
+raw_report="${OUT_DIR}/raw.json"
+
+# An early stop (a die, a missing tool, a crash) must not leave an old result behind:
+# from here until the real result is written, the report says ERROR and the SARIF has
+# no runs (a SARIF without runs is not uploaded, so open alerts stay open).
+if [[ "$DRY_RUN" != "true" ]]; then
+  mkdir -p "$OUT_DIR"
+  rm -f "$raw_report"
+  printf '%s\n' '{"version":"2.1.0","runs":[]}' > "${OUT_DIR}/@@NAME@@.sarif"
+  printf '%s\n' '{"tool":"@@TOOL@@","status":"ERROR","scanned":0,"findings":[],"unscanned":[],"reason":"the scan stopped before its result"}' > "${OUT_DIR}/report.json"
+fi
+
 lib_banner "scan-@@NAME@@" "@@DISPLAY@@"
+@@UNAVAIL_BLOCK_MARKER@@
 @@TOOLCHAIN_BLOCK_MARKER@@
 # ---------- Tool: pin + install if missing ----------
 @@INSTALL_BLOCK_MARKER@@
 need_cmd @@DEPS@@
 
 # What the TODO run section below must set (the report is built from these).
-scanned=0            # how many inputs the tool really scanned
-findings_json='[]'   # the findings, a JSON array
-unscanned=()         # what was left out, one name per element (a file, package, image)
+scanned=0            # how many inputs the tool really scanned (a whole number)
+findings_json='[]'   # the findings: a JSON array
+unscanned_json='[]'  # what was left out or could not be read or downloaded: a JSON array
+tool_error=""        # set a reason when the run went wrong in a way the report does not show
 
 # ---------- TODO: enumerate inputs (lockfiles / manifests / image list) -------
 # @@TOOL@@ reads: REPLACE with what this scanner consumes. A missing input must
 # skip that ecosystem cleanly — never fatal (the other ecosystems still run).
-# No input at all is SKIPPED, not GREEN:
+# No input at all is SKIPPED (exit 0, also for a gate), not GREEN:
 #   _skipped_scan "$OUT_DIR" "@@TOOL@@" "no <inputs> found"; exit 0
 
 # ---------- TODO: run @@TOOL@@ and read what it reports -------------------------
-# Run the tool through `run` so --dry-run prints argv and executes nothing. Do NOT
-# choose the state from the tool's exit code alone: many tools exit 0 with findings,
-# exit 0 for an input they could not fetch or read, or exit 0 when they left files
-# out. Read the CONTENT of the tool's report and set the three variables above:
-#   - scanned:       count only what the tool really scanned
-#   - findings_json: every finding, even when the tool exits 0
-#   - unscanned:     everything it left out, failed on or could not download
-# The state follows (below): nothing scanned = ERROR, findings = RED, nothing found
-# but something unscanned = INCOMPLETE, else GREEN. Capture a non-zero exit so
-# `set -e`/ERR cannot abort before the reports are written:
-#   mkdir -p "$OUT_DIR"
-#   if run "$@@BINENV@@" <flags> --output-file "${OUT_DIR}/raw.json" "$REPO_ROOT"; then :; else tool_rc=$?; fi
-#   (then read raw.json with jq and set scanned, findings_json, unscanned)
+# Run the tool through `run`, so a dry run prints the command and executes nothing.
+# Do NOT choose the state from the tool's exit code alone: many tools exit 0 with
+# findings, exit 0 for an input they could not read or download, or exit 0 when they
+# left files out. Read the CONTENT of the tool's report and set the variables above:
+#   - scanned:        count only what the tool really scanned
+#   - findings_json:  every finding, even when the tool exits 0
+#   - unscanned_json: everything it left out, failed on or could not download
+# Anything that is not a JSON array (null and an empty text too) is an ERROR. Fill
+# them with jq straight from the report: not through `mapfile < <(...)`, which hides
+# a failed jq. The state follows below: a finding = RED; nothing scanned = ERROR;
+# nothing found but something unscanned = INCOMPLETE; else GREEN.
+# The exit code: list the codes you SAW when you measured the tool. Any other code is
+# an ERROR, also when a report is there. Capture it so `set -e` cannot stop the script:
+#   tool_rc=0
+#   run "$@@BINENV@@" <flags> --output-file "$raw_report" "$REPO_ROOT" || tool_rc=$?
+#   if [[ "$DRY_RUN" != "true" ]]; then      # a dry run wrote nothing to read
+#     case "$tool_rc" in 0|1) ;; *) tool_error="@@TOOL@@ exited ${tool_rc}, which was not seen when measuring" ;; esac
+#     if [[ -s "$raw_report" ]]; then
+#       scanned="$(jq '<count of what was scanned>' "$raw_report")"
+#       findings_json="$(jq -c '<the findings>' "$raw_report")"
+#       unscanned_json="$(jq -c '<what was left out>' "$raw_report")"
+#     fi
+#   fi
 # Measure the real tool once before you trust any of this: with a finding, without
-# one, with broken input and without network. Copy those four outputs into the
-# stand-in tool of scan-@@NAME@@.bats, so the tests keep what was measured.
-# BEGIN-NOT-FINISHED: delete this whole block (up to END-NOT-FINISHED) when the TODO parts are filled in.
-mkdir -p "$OUT_DIR"
-jq -n --arg r "this scanner is not finished: fill in the TODO parts of scan-@@NAME@@.sh" \
-  '{tool:"@@TOOL@@", status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
-echo '{"version":"2.1.0","runs":[]}' > "${OUT_DIR}/@@NAME@@.sarif"
-error "@@NAME@@: this scanner is not finished: fill in the TODO parts of scan-@@NAME@@.sh"
-exit 1
-# END-NOT-FINISHED
+# one, with broken input and without network. For a partial scan, give it one good
+# input beside one that it cannot read or download. Note the exit code and the report
+# of each, and copy them into the stand-in tool of scan-@@NAME@@.bats.
 
-# ---------- SARIF for code scanning ---------------------------------------------
-mkdir -p "$OUT_DIR"
-merged_sarif="${OUT_DIR}/@@NAME@@.sarif"
-# REPLACE: map @@TOOL@@'s findings into a 2.1.0 SARIF (one result per finding).
-# Until then, an empty report keeps code scanning resolvable:
-echo '{"version":"2.1.0","runs":[]}' > "$merged_sarif"
+if [[ "$DRY_RUN" == "true" ]]; then
+  log "@@NAME@@: dry run: nothing scanned"
+  exit 0
+fi
+
+# BEGIN-NOT-FINISHED: delete this whole block (up to END-NOT-FINISHED) when the TODO parts above are filled in.
+_not_finished() {
+  jq -n --arg tool "@@TOOL@@" --arg r "$1" \
+    '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
+  error "@@NAME@@: $1"
+  exit 1
+}
+# (the test only keeps shellcheck from calling the rest of the script unreachable)
+if [[ "$DRY_RUN" != "true" ]]; then
+  _not_finished "this scanner is not finished: fill in the TODO parts of scan-@@NAME@@.sh"
+fi
+# END-NOT-FINISHED
 
 # ---------- JSON summary record (MUST carry a .status) --------------------------
 # GREEN, RED, INCOMPLETE, SKIPPED or ERROR. Built from what the TODO run section set.
 report="${OUT_DIR}/report.json"
+valid=true
+[[ "$scanned" =~ ^[0-9]+$ ]] || valid=false
+jq -e 'type == "array"' <<<"$findings_json" >/dev/null 2>&1 || valid=false
+jq -e 'type == "array"' <<<"$unscanned_json" >/dev/null 2>&1 || valid=false
+if [[ "$valid" == false ]]; then scanned=0; findings_json='[]'; unscanned_json='[]'; fi
 found="$(jq 'length' <<<"$findings_json")"
+left="$(jq 'length' <<<"$unscanned_json")"
 reason=""
-if (( found > 0 )); then state=RED
+if [[ -n "$tool_error" ]]; then state=ERROR; reason="$tool_error"
+elif [[ "$valid" == false ]]; then state=ERROR; reason="scanned is not a number, or the findings or the unscanned list is not a JSON array"
+elif (( found > 0 )); then state=RED
 elif (( scanned == 0 )); then state=ERROR; reason="nothing was scanned"
-elif (( ${#unscanned[@]} > 0 )); then state=INCOMPLETE
+elif (( left > 0 )); then state=INCOMPLETE
 else state=GREEN; fi
+# The findings go in through a file descriptor, never as an argument (a large result
+# would be over the argument limit).
 jq -n --arg tool "@@TOOL@@" --arg state "$state" --arg reason "$reason" \
-  --argjson scanned "$scanned" --argjson findings "$findings_json" \
-  '{tool:$tool, status:$state, scanned:$scanned, findings:$findings, unscanned:$ARGS.positional, reason:$reason}' \
-  --args "${unscanned[@]}" > "$report"
+  --argjson scanned "$scanned" \
+  --slurpfile findings <(printf '%s' "$findings_json") \
+  --slurpfile unscanned <(printf '%s' "$unscanned_json") \
+  '{tool:$tool, status:$state, scanned:$scanned, findings:$findings[0], unscanned:$unscanned[0], reason:$reason}' > "$report"
 
 # Read the report back with no fallback: a missing, empty or unreadable report, or a
 # status that is not one of the five, is an ERROR (exit 1), never a log line.
@@ -342,6 +411,29 @@ fi
 if [[ "$status" == INCOMPLETE ]]; then
   warn "@@NAME@@: INCOMPLETE: not scanned: $(jq -r '.unscanned | join(", ")' "$report")"
 fi
+
+# ---------- SARIF for code scanning ---------------------------------------------
+# Results go out only for GREEN (one run, no results: the alerts close) and RED. For
+# INCOMPLETE, SKIPPED and ERROR the file keeps `runs: []` from the start of the script:
+# a SARIF without runs is not uploaded, so open alerts stay open, while one with a run
+# and no results would close them although nothing was fully scanned.
+merged_sarif="${OUT_DIR}/@@NAME@@.sarif"
+if [[ "$status" == GREEN || "$status" == RED ]]; then
+  # BEGIN-NOT-FINISHED: delete this block (up to END-NOT-FINISHED) once the mapping below is yours.
+  _not_finished() {
+    jq -n --arg tool "@@TOOL@@" --arg r "$1" \
+      '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
+    error "@@NAME@@: $1"
+    exit 1
+  }
+  if [[ "$DRY_RUN" != "true" ]]; then
+    _not_finished "this scanner is not finished: fill in the SARIF part of scan-@@NAME@@.sh"
+  fi
+  # END-NOT-FINISHED
+  # REPLACE: map each finding to a SARIF result with a rule id, a level and a location.
+  jq --arg tool "@@TOOL@@" '{version:"2.1.0", runs:[{tool:{driver:{name:$tool}}, results:[.findings[] | {ruleId:"@@NAME@@", level:"warning", message:{text:tostring}}]}]}' \
+    "$report" > "$merged_sarif"
+fi
 success "@@NAME@@: reports written: ${report}, ${merged_sarif}"
 
 @@EXIT_BLOCK_MARKER@@
@@ -350,6 +442,7 @@ SKEL
 # Splice the three blocks into their markers, then resolve the small placeholders.
 _splice "$work/scan.skel" "@@INSTALL_BLOCK_MARKER@@"   "$work/install.block"
 _splice "$work/scan.skel" "@@TOOLCHAIN_BLOCK_MARKER@@" "$work/toolchain.block"
+_splice "$work/scan.skel" "@@UNAVAIL_BLOCK_MARKER@@"   "$work/unavail.block"
 _splice "$work/scan.skel" "@@EXIT_BLOCK_MARKER@@"      "$work/exit.block"
 _subst "$work/scan.skel"
 mkdir -p "$(dirname "$SCAN_SH")"
@@ -419,23 +512,25 @@ setup() {
   BASE_PATH="$PATH"
 }
 
-# _stub_@@NAME@@ — a stand-in @@TOOL@@. REPLACE its four outputs with what the REAL
-# tool printed when you measured it: with a finding, without one, with broken input
-# and without network (many tools exit 0 in all four). It records its argv in
-# $@@NAMEU@@_ARGV and prints by $STUB_MODE; the exit code is the measured one.
+# _stub_@@NAME@@ — a stand-in @@TOOL@@: <stand-in> OUTPUT_FILE REPO. REPLACE every mode
+# with what the REAL tool did when you measured it (its exit code and its report): with
+# a finding, without one, with one good input beside one it cannot read or download,
+# with broken input, and without network. Many tools exit 0 in all of them.
 _stub_@@NAME@@() {
   local bindir="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$bindir"
   cat > "$bindir/@@TOOL@@" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$@@NAMEU@@_ARGV"
+out="$1"
 case "${STUB_MODE:-clean}" in
-  clean)   echo '{"checked":3,"hits":[],"skipped":[]}' ;;
-  finding) echo '{"checked":3,"hits":[{"id":"x"}],"skipped":[]}' ;;
-  partial) echo '{"checked":2,"hits":[],"skipped":["pkg-b"]}' ;;
-  broken)  echo '{"checked":0,"hits":[],"skipped":["pkg-a","pkg-b"]}' ;;
+  clean)   echo '{"checked":3,"hits":[],"skipped":[]}' > "$out"; exit 0 ;;
+  finding) echo '{"checked":3,"hits":[{"id":"x"}],"skipped":[]}' > "$out"; exit 0 ;;
+  partial) echo '{"checked":2,"hits":[],"skipped":["pkg-b"]}' > "$out"; exit 0 ;;
+  broken)  echo '{"checked":0,"hits":[],"skipped":["pkg-a","pkg-b"]}' > "$out"; exit 2 ;;
+  offline) echo "cannot reach the network" >&2; exit 3 ;;
+  big)     jq -nc '{checked:3, hits:[range(8000) | {id:"finding-\(.)-padding-padding-padding"}], skipped:[]}' > "$out"; exit 0 ;;
 esac
-exit 0
 EOF
   chmod +x "$bindir/@@TOOL@@"
   export @@BINENV@@="$bindir/@@TOOL@@"
@@ -449,79 +544,133 @@ EOF
 _inputs() {
   local root="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$root" "$BATS_TEST_TMPDIR/out"
+  echo input > "$root/input.txt"
   printf '%s' "$root"
 }
 
-# _finished — true once the not-finished block is gone from the script.
+# _finished — true once the not-finished blocks are gone from the script.
 _finished() { ! grep -q 'BEGIN-NOT-FINISHED' "$SCRIPT"; }
 
-# _status — the .status of the report.
-_status() { yq -r '.status' "$SEC_OUTPUT_DIR/@@NAME@@/report.json"; }
+# _field PATH — a field of the report.
+_field() { yq -r "$1" "$SEC_OUTPUT_DIR/@@NAME@@/report.json"; }
+
+# _runs — how many runs the SARIF has (none: it is not uploaded, open alerts stay open).
+_runs() { yq -r '.runs | length' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif"; }
+
+# _go MODE [REPO] — run the scanner against the stand-in in MODE.
+_go() {
+  # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
+  export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_@@NAME@@
+  STUB_MODE="$1" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "${2:-$(_inputs)}"
+}
 
 @test "an unfinished scanner is ERROR with an empty SARIF, exit 1, never clean" {
   _finished && skip "the TODO parts are filled in"
-  # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
-  export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
-  _stub_@@NAME@@
-  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
+  _go clean
   [ "$status" -eq 1 ]
-  [ "$(_status)" = "ERROR" ]
-  [[ "$(yq -r '.reason' "$SEC_OUTPUT_DIR/@@NAME@@/report.json")" == *"not finished"* ]]
-  [ "$(yq -r '.runs | length' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" -eq 0 ]
+  [ "$(_field .status)" = "ERROR" ]
+  [[ "$(_field .reason)" == *"not finished"* ]]
+  [ "$(_runs)" -eq 0 ]
 }
 
-@test "clean run: everything scanned, nothing found: GREEN, exit 0" {
+@test "clean run: everything scanned, nothing found: GREEN, one run without results" {
   _finished || skip "fill in the TODO parts of the script first"
-  # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
-  export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
-  _stub_@@NAME@@
-  STUB_MODE=clean run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
+  _go clean
   [ "$status" -eq 0 ]
-  [ "$(_status)" = "GREEN" ]
-  [ "$(yq -r '.scanned' "$SEC_OUTPUT_DIR/@@NAME@@/report.json")" -gt 0 ]
+  [ "$(_field .status)" = "GREEN" ]
+  [ "$(_field .scanned)" -gt 0 ]
+  [ "$(_runs)" -eq 1 ]
+  [ "$(yq -r '.runs[0].results | length' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" -eq 0 ]
 }
 
-@test "a finding: RED, exit @@REDEXIT@@ (@@CONTRACT@@)" {
+@test "a finding: RED, exit @@REDEXIT@@ (@@CONTRACT@@), the SARIF has results" {
   _finished || skip "fill in the TODO parts of the script first"
-  # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
-  export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
-  _stub_@@NAME@@
-  STUB_MODE=finding run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
+  _go finding
   [ "$status" -eq @@REDEXIT@@ ]
-  [ "$(_status)" = "RED" ]
+  [ "$(_field .status)" = "RED" ]
+  [ "$(yq -r '.runs[0].results | length' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" -gt 0 ]
 }
 
-@test "something was not scanned and nothing was found: INCOMPLETE, exit 0, listed" {
+@test "a large result is RED, not a crash on the argument limit" {
   _finished || skip "fill in the TODO parts of the script first"
-  # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
-  export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
-  _stub_@@NAME@@
-  STUB_MODE=partial run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
+  _go big
+  [ "$status" -eq @@REDEXIT@@ ]
+  [ "$(_field '.findings | length')" -eq 8000 ]
+}
+
+@test "something was not scanned and nothing was found: INCOMPLETE, exit 0, listed, no SARIF run" {
+  _finished || skip "fill in the TODO parts of the script first"
+  _go partial
   [ "$status" -eq 0 ]
-  [ "$(_status)" = "INCOMPLETE" ]
-  [ "$(yq -r '.unscanned | length' "$SEC_OUTPUT_DIR/@@NAME@@/report.json")" -gt 0 ]
+  [ "$(_field .status)" = "INCOMPLETE" ]
+  [ "$(_field '.unscanned | length')" -gt 0 ]
+  [ "$(_runs)" -eq 0 ]
 }
 
-@test "the tool could scan nothing (broken input, no network): ERROR, exit 1" {
+@test "the tool scanned nothing (broken input): ERROR, exit 1, no SARIF run" {
+  _finished || skip "fill in the TODO parts of the script first"
+  _go broken
+  [ "$status" -eq 1 ]
+  [ "$(_field .status)" = "ERROR" ]
+  [ "$(_runs)" -eq 0 ]
+}
+
+@test "the tool failed with an exit code that was not measured (no network): ERROR, exit 1" {
+  _finished || skip "fill in the TODO parts of the script first"
+  _go offline
+  [ "$status" -eq 1 ]
+  [ "$(_field .status)" = "ERROR" ]
+  [ "$(_runs)" -eq 0 ]
+}
+
+@test "no input: SKIPPED, exit 0, no SARIF run" {
+  _finished || skip "fill in the TODO parts of the script first"
+  mkdir -p "$BATS_TEST_TMPDIR/empty"
+  _go clean "$BATS_TEST_TMPDIR/empty"
+  [ "$status" -eq 0 ]
+  [ "$(_field .status)" = "SKIPPED" ]
+  [ "$(_runs)" -eq 0 ]
+}
+
+@test "a dry run prints, writes nothing and removes nothing" {
   _finished || skip "fill in the TODO parts of the script first"
   # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
   export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  mkdir -p "$SEC_OUTPUT_DIR/@@NAME@@"
+  echo '{"status":"GREEN"}' > "$SEC_OUTPUT_DIR/@@NAME@@/report.json"
   _stub_@@NAME@@
-  STUB_MODE=broken run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
-  [ "$status" -eq 1 ]
-  [ "$(_status)" = "ERROR" ]
+  DRY_RUN=true run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"dry run: nothing scanned"* ]]
+  [ "$(_field .status)" = "GREEN" ]
+  [ ! -s "$@@NAMEU@@_ARGV" ]
 }
 
-@test "tool unavailable: degrades to honest SKIPPED, exits 0, no hard-die" {
+@test "an early stop leaves no old result: the report is ERROR" {
+  # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
+  export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  mkdir -p "$SEC_OUTPUT_DIR/@@NAME@@"
+  echo '{"status":"GREEN"}' > "$SEC_OUTPUT_DIR/@@NAME@@/report.json"
+  echo '{"version":"2.1.0","runs":[{"results":[]}]}' > "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif"
+  _stub_@@NAME@@
+  CONFIG_FILE="$BATS_TEST_TMPDIR/absent.yaml" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
+  [ "$status" -ne 0 ]
+  [ "$(_field .status)" = "ERROR" ]
+  [ "$(_field .reason)" = "the scan stopped before its result" ]
+  [ "$(_runs)" -eq 0 ]
+}
+
+@test "tool unavailable: @@UNAVAILSTATUS@@, exit @@UNAVAILEXIT@@, no hard-die, no SARIF run" {
   # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
   export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   _stub_install_fail
   root="$BATS_TEST_TMPDIR/repo"; mkdir -p "$root"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
-  [ "$status" -eq 0 ]
-  [ "$(_status)" = "SKIPPED" ]
-  [[ "$output" == *"SKIPPED"* ]]
+  [ "$status" -eq @@UNAVAILEXIT@@ ]
+  [ "$(_field .status)" = "@@UNAVAILSTATUS@@" ]
   [[ "$output" != *"ERROR @"* ]]
+  [ "$(_runs)" -eq 0 ]
 }
 SKEL
 
