@@ -78,7 +78,6 @@ setup() {
 
 @test "a missing yamllint exits 127 with the install hint" {
   stubs_path_without yamllint
-  PATH="$PATH:$(dirname "$(command -v git || echo /usr/bin/git)")"
   run -127 bash "$SCRIPT"
   [[ "$output" == *"missing tool(s): yamllint"* ]]
 }
