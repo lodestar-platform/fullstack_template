@@ -4,7 +4,7 @@
 # No real GitHub API is ever called. GET answers come from files in $STUB_DIR named after the path.
 # -----------------------------------------------------------------------------
 
-# shellcheck disable=SC2016,SC2030,SC2031,SC2034  # stub bodies are written verbatim; the policies test sets variables the extracted function reads
+# shellcheck disable=SC2016,SC2030,SC2031,SC2034,SC2329  # stub bodies are written verbatim; the policies test sets variables the extracted function reads
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -974,4 +974,44 @@ stub_jq_fail() {
   run policies dev
   [ "$status" -eq 0 ]
   [[ "$output" != *API* ]]
+}
+
+@test "an environment with no wanted rules stops the run: nothing is created, nothing is deleted" {
+  eval "$(sed -n '/^wanted_policies() {/,/^}/p;/^policies() {/,/^}/p' "$SCRIPT")"
+  die() { echo "error: $*" >&2; exit 1; }
+  get() { echo '{"branch_policies":[{"id":9,"name":"stray","type":"branch"}]}'; }
+  api() { echo "API $*"; }
+  backup() { :; }
+  EMPTY='{}'
+  REPO=o/r
+  run policies nosuchenv
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no deployment rules defined for environment nosuchenv"* ]]
+  [[ "$output" != *API* ]]
+}
+
+@test "a fork approval read that fails with 502 stops the run before any change; 403, 404, 409 and 422 only note it" {
+  applied_state
+  echo '^GET /repos/o/r/actions/permissions/fork-pr-contributor-approval' > "$STUB_DIR/FAIL"
+  echo "gh: Bad Gateway (HTTP 502)" > "$STUB_DIR/FAIL_MSG"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/g"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"GET fork-pr-contributor-approval failed"* ]]
+  [ "$(mutating)" -eq 0 ]
+  local c
+  for c in 403 404 409 422; do
+    echo "gh: refused (HTTP $c)" > "$STUB_DIR/FAIL_MSG"
+    run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/g$c"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"old value not saved"* ]]
+  done
+}
+
+@test "temp_clone_token is removed at every level of the repository record" {
+  applied_state
+  echo '{"private":false,"default_branch":"main","temp_clone_token":"tok-top-1","parent":{"temp_clone_token":"tok-parent-2","id":1},"template_repository":{"temp_clone_token":"tok-tmpl-3"},"source":{"x":[{"temp_clone_token":"tok-src-4"}]}}' > "$STUB_DIR/_repos_o_r"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/n"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *tok-* ]]
+  run ! grep -rq 'tok-' "$BATS_TEST_TMPDIR/bk/n"
 }
