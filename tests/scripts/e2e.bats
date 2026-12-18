@@ -68,7 +68,11 @@ case " $* " in
   *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
-  stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7; case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
+  # With STUB_PF_PID set the curl stub first waits (at most 5 s) for the port-forward stub to write its pid file, so a test
+  # that reads the file never races the script.
+  stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7
+if [[ -n "${STUB_PF_PID:-}" ]]; then for _ in $(seq 50); do [[ -s "$STUB_PF_PID" ]] && break; sleep 0.1; done; fi
+case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
 }
 
 # A test ends its own children, also when it fails: the script it started and the port-forward stub.
@@ -624,6 +628,16 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: nodata
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  template:
+    metadata:
+      annotations:
+        checksum/secret: 5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
 YAML
 }
 
@@ -637,6 +651,7 @@ YAML
     [[ "$output" == *"summary: "* ]]
     [[ "$output" == *'DB_PASSWORD: "***"'* && "$output" == *"DIGITS: "* ]]
     [[ "$output" == *"BLOCK:"* && "$output" == *"MULTI:"* && "$output" == *"B64:"* && "$output" == *"  - kind: Secret"* ]]
+    [[ "$output" == *"checksum/secret: "* ]]
     [[ "$output" == *'K1: "pw1"'* && "$output" == *"visible-in-list"* ]]
     no_value_in_secret "$BATS_TEST_TMPDIR/both"
   done
@@ -644,7 +659,7 @@ YAML
 
 # the one allowed place for pw1 is the ConfigMap line
 no_value_in_secret() {
-  if grep -v '^  K1: "pw1"$' "$1" | grep -qE 'pw1|01234567|cHcx|first|second|two'; then return 1; fi
+  if grep -v '^  K1: "pw1"$' "$1" | grep -qE 'pw1|01234567|cHcx|first|second|two|5e884898'; then return 1; fi
 }
 
 @test "render: the checks read the full manifest, the filter only changes what is printed" {

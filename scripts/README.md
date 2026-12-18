@@ -229,7 +229,7 @@ command exits non-zero if anything FAILs, so it doubles as a CI gate.
 
 `deploy` and `all` are the only actions that change the cluster (through `k8s-env.sh apply`). For them the banner on
 stdout is gone: a run prints the run banner on stderr (the command as typed, with the value of each `--set` shown as
-`KEY=***`, or `***` when it has no `=`; the dry run's printed `k8s-env.sh` command hides them the same way, an unknown option or word in an error is never printed with its value, and `render` prints every Secret's values as `***`; a value set on a key that is not a Secret, such as a ConfigMap, still shows in `render`, and helm's own output is not filtered), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
+`KEY=***`, or `***` when it has no `=`; the dry run's printed `k8s-env.sh` command hides them the same way, an unknown option or word in an error is never printed with its value, and `render` prints every Secret's values, and the `checksum/secret` annotation (a hash of the Secret), as `***`; a value set on a key that is not a Secret, such as a ConfigMap, still shows in `render`, and helm's own output is not filtered), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
 `render` only read and keep their banner on stdout, with no step table. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`;
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait

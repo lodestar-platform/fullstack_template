@@ -59,7 +59,7 @@
 # by hand — production's managed DB brings its own, supplied via sealed-secrets /
 # ESO / SOPS. This script never prints a resolved DATABASE_URL or password.
 # --set values: the banner and the dry run of deploy/all show KEY=***, a usage error names an option only up to its
-# first `=`, and render prints every Secret's values as ***. Not hidden, on purpose: a value set on a key that is not a
+# first `=`, and render prints every Secret's values and the checksum/secret annotation as ***. Not hidden, on purpose: a value set on a key that is not a
 # Secret shows in render's manifest (a ConfigMap, say), and helm's own output (its error for a malformed --set can quote
 # part of a value) is passed on as it is, because a filter around helm would end first on Ctrl-C.
 # ===========================================================================
@@ -332,10 +332,10 @@ cmd_render() {
 
   lib_sep "rendered invariants"
   # Print the manifest with every value under `data:` and `stringData:` of a Secret hidden (the keys stay), whether or not a
-  # --set was given. yq, not awk: it reads the YAML (block scalars, quoted multi-line values, flow style, a List of objects),
+  # --set was given, and the checksum/secret annotation (an unsalted SHA-256 of the rendered Secret, open to an offline guess) too. yq, not awk: it reads the YAML (block scalars, quoted multi-line values, flow style, a List of objects),
   # and e2e.sh needs it already. Only this captured copy is filtered, never helm's own pipe; the checks read ${out} whole.
   local shown
-  shown="$(printf '%s\n' "${out}" | yq eval '(.. | select(tag == "!!map" and .kind == "Secret") | ((select(has("data")) | .data), (select(has("stringData")) | .stringData)) | select(tag == "!!map") | .[]) = "***"' -)" \
+  shown="$(printf '%s\n' "${out}" | yq eval '(.. | select(tag == "!!map" and .kind == "Secret") | ((select(has("data")) | .data), (select(has("stringData")) | .stringData)) | select(tag == "!!map") | .[]) = "***" | (.. | select(tag == "!!map" and has("checksum/secret")) | .["checksum/secret"]) = "***"' -)" \
     || { log_err "could not hide the Secret values of the rendered manifest (yq failed): the manifest is not printed"; exit 1; }
   printf '%s\n' "${shown}"
 
