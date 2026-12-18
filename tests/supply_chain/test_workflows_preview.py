@@ -7,6 +7,9 @@ permissions per job, the environment, and that the deploy and cleanup go through
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -209,3 +212,61 @@ def test_the_workflow_is_documented_and_the_variable_listed() -> None:
     for word in ("PREVIEWS_ENABLED", "PREVIEW_DOMAIN", "PREVIEW_TTL_DAYS", "CF_ACCESS_CLIENT_ID"):
         assert word in docs, word
     assert load(PATH)["name"] == "Preview"
+
+
+def _list_open_prs(tmp_path: Path, numbers: list[int], gh_rc: int = 0) -> tuple[int, str, str]:
+    """Run the open-prs step's own text with a stand-in for gh; return (exit, outputs, stderr)."""
+    step = _step("open-prs", "List the open pull requests")
+    stub = tmp_path / "bin"
+    stub.mkdir(parents=True)
+    bash = shutil.which("bash") or "/bin/bash"
+    for tool in ("date", "cat"):
+        (stub / tool).symlink_to(shutil.which(tool) or tool)
+    (stub / "gh").write_text(
+        f'#!{bash}\necho "$*" >> "{tmp_path}/gh.log"\n'
+        f'echo "{" ".join(map(str, numbers))}"\nexit {gh_rc}\n',
+        encoding="utf-8",
+    )
+    (stub / "gh").chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("", encoding="utf-8")
+    env = {"PATH": str(stub), "GITHUB_OUTPUT": str(out), "GH_TOKEN": "t", "GH_REPO": "o/r"}
+    done = subprocess.run(
+        [bash, "-c", step["run"]], env=env, capture_output=True, text=True, check=False
+    )
+    return done.returncode, out.read_text(encoding="utf-8"), done.stderr
+
+
+def test_the_list_hands_over_the_numbers_and_the_time_it_was_asked(tmp_path: Path) -> None:
+    code, out, _ = _list_open_prs(tmp_path, [12, 7])
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[0] == "numbers=12 7"
+    assert re.fullmatch(r"listed_at=\d{10}", lines[1])
+    assert [ln.split("=")[0] for ln in lines] == ["numbers", "listed_at"]
+    assert _jobs()["open-prs"]["outputs"]["listed_at"] == "${{ steps.list.outputs.listed_at }}"
+    assert _jobs()["sweep"]["env"]["OPEN_PRS_LISTED_AT"] == (
+        "${{ needs.open-prs.outputs.listed_at }}"
+    )
+
+
+def test_an_empty_list_is_written_as_none(tmp_path: Path) -> None:
+    code, out, _ = _list_open_prs(tmp_path, [])
+    assert code == 0
+    assert out.splitlines()[0] == "numbers=none"
+
+
+def test_a_list_that_reaches_its_limit_fails_and_writes_nothing(tmp_path: Path) -> None:
+    code, out, err = _list_open_prs(tmp_path, list(range(1, 1001)))
+    assert code == 1
+    assert out == ""
+    assert "::error::" in err
+    code, out, _ = _list_open_prs(tmp_path / "below", list(range(1, 1000)))
+    assert code == 0
+    assert out.startswith("numbers=1 2 ")
+
+
+def test_a_failing_gh_fails_the_step_and_writes_nothing(tmp_path: Path) -> None:
+    code, out, _ = _list_open_prs(tmp_path, [1], gh_rc=1)
+    assert code != 0
+    assert out == ""
