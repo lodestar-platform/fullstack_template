@@ -54,6 +54,8 @@
 # `index $secret.data "password"`. Under a key that names a secret, a format in a variable with a fixed
 # path or a literal argument (`DB_DSN: {{ printf $fmt ... }}` with the database name in $fmt): write the
 # format in place. A text that goes through both printf and tpl in one variable: use one of the two.
+# A variable that is wrapped with printf from itself in both branches of an if/else
+# (`$auth = printf "default:%s@" $auth`): give the result a name of its own.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that

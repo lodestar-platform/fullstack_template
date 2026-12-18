@@ -1763,3 +1763,24 @@ YAML
 YAML
   url_refused 6
 }
+
+@test "a variable wrapped from itself in both branches of an if/else is refused, a name of its own passes" {
+  for name in auth info; do
+    secret secret.yaml <<YAML
+  {{- \$auth := .Values.password }}
+  {{- \$info := "" }}
+  {{- if .Values.user }}
+  {{- \$$name = printf "%s:%s@" .Values.user \$auth }}
+  {{- else }}
+  {{- \$$name = printf "default:%s@" \$auth }}
+  {{- end }}
+  REDIS_URL: redis://{{ \$$name }}{{ .Values.host }}:6379
+YAML
+    if [ "$name" = auth ]; then
+      url_refused 11
+    else
+      run bash "$SCRIPT"
+      [ "$status" -eq 0 ]
+    fi
+  done
+}
