@@ -18,7 +18,8 @@
 #      checkout's chart; else this checkout's chart. A base that still renders its namespaces or the
 #      app's Role (scripts/ci/chart-predates-bootstrap.sh) is installed as cluster admin, its own
 #      model, and moved with scripts/migrate-to-bootstrap.sh before the deployer's upgrade; any other
-#      gets the release namespace's bootstrap first. Then helm test, and a backup and its verification.
+#      gets the release namespace's bootstrap first. Then helm test, a backup and its verification, and
+#      scripts/db-backup.sh run through (its fetch Pod and copy) with the dump checked.
 #   5. The WAF on (an upgrade), its Pod checked against the restricted profile, helm test again.
 #   6. The deploy-ops checks of the deployer identity.
 # Every install, upgrade, test and status runs as the bootstrap's deployer (helm --kube-as-user /
@@ -378,6 +379,29 @@ run_job kind-backup-verify "$fullname-pg-backup-verify" "Backup verification com
 grep -qx "Latest backup: $dump" "$WORK/kind-backup-verify.log" || die "the verify Job did not read $dump"
 kcs -n "$db_ns" delete job kind-backup kind-backup-verify >/dev/null
 ok "backup Job wrote $dump; the verify Job restored it"
+
+step "db-backup.sh against the chart's database (its fetch Pod and copy, as admin)" "db-backup.sh"
+# The chart's own client image (on the node already, pinned by digest) is the fetch Pod's image. The
+# script's output goes to a file, printed only when the script fails. DRY_RUN is pinned: the script reads it from
+# the environment, and a caller's DRY_RUN=true would make this check pass on nothing.
+fetch_image="$(yq '.postgresql.clientImage | .repository + "@" + .digest' "$CHART/values.yaml")"
+DRY_RUN=false scripts/db-backup.sh -n "$db_ns" --cronjob "$fullname-pg-backup" --pvc "$fullname-pg-backup-pvc" \
+  --dest "$WORK/dumps" --fetch-image "$fetch_image" > "$WORK/db-backup.log" 2>&1 ||
+  { cat "$WORK/db-backup.log" >&2; die "scripts/db-backup.sh failed (its output is above)"; }
+mapfile -t saved < <(find "$WORK/dumps" -mindepth 1 -maxdepth 1 2>/dev/null)
+[[ ${#saved[@]} -eq 1 ]] || die "db-backup.sh left ${#saved[@]} files in $WORK/dumps, not one: ${saved[*]}"
+[[ "${saved[0]}" == *.sql.gz ]] || die "the dump ${saved[0]##*/} does not end in .sql.gz"
+gzip -t "${saved[0]}" 2>/dev/null || die "the dump ${saved[0]##*/} is not valid gzip"
+gzip -dc "${saved[0]}" > "$WORK/dump.sql"
+grep -qxF -- '-- PostgreSQL database dump complete' "$WORK/dump.sql" ||
+  die "the dump ${saved[0]##*/} lacks the line '-- PostgreSQL database dump complete'"
+listed="$(kcs -n "$db_ns" get pods -o name)"
+left="$(grep '^pod/backup-fetch-' <<<"$listed" || true)"
+[[ -z "$left" ]] || die "a fetch Pod was left in $db_ns: $left"
+listed="$(kcs -n "$db_ns" get jobs -o name)"
+left="$(grep '[-]ondemand[-]' <<<"$listed" || true)"
+[[ -z "$left" ]] || die "an on-demand Job was left in $db_ns: $left"
+ok "db-backup.sh saved ${saved[0]##*/} (valid gzip, complete dump); no fetch Pod or on-demand Job left"
 
 # ---- 5. The WAF ---------------------------------------------------------------------------------
 step "the WAF on (an upgrade, as the deployer)" "WAF"

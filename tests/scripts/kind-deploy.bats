@@ -15,6 +15,7 @@ setup() {
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
   export LOG="$BATS_TEST_TMPDIR/calls.log"
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/step-summary.md"
   : > "$LOG"
   mkdir -p "$REPO_ROOT/.local"
   KIND_DIR="$(mktemp -d "$REPO_ROOT/.local/bats-kind.XXXXXX")"
@@ -287,4 +288,132 @@ deploy_fn() {
   [ "$rc" -eq 129 ]
   headers_once
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+# The db-backup.sh step on its own (the full sequence needs a cluster): its block is extracted from the
+# script and run in a stand-in checkout, whose scripts/db-backup.sh records its arguments and writes
+# what STUB_DUMP says; kc answers the two leftover queries from STUB_PODS and STUB_JOBS.
+backup_block() {
+  sed -n '/^step "db-backup.sh/,/^ok "db-backup.sh/p' "$SCRIPT"
+}
+
+run_backup_block() {
+  local root="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$root/scripts" "$root/chart"
+  printf 'postgresql:\n  clientImage:\n    repository: postgres\n    tag: 16-alpine\n    digest: "sha256:abc"\n' > "$root/chart/values.yaml"
+  cat > "$root/scripts/db-backup.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "db-backup.sh $*" >> "$LOG"
+echo "DRY_RUN=${DRY_RUN-unset}" >> "$LOG"
+echo "stub backup output"
+[[ "${STUB_DUMP:-good}" != fail ]] || exit 1
+dest=""
+while [[ $# -gt 0 ]]; do [[ "$1" != --dest ]] || dest="$2"; shift; done
+mkdir -p "$dest"
+case "${STUB_DUMP:-good}" in
+  good) printf -- '-- x\n-- PostgreSQL database dump complete\n' | gzip > "$dest/db-1.sql.gz" ;;
+  none) ;;
+  two) printf -- '-- PostgreSQL database dump complete\n' | gzip > "$dest/db-1.sql.gz"; cp "$dest/db-1.sql.gz" "$dest/db-2.sql.gz" ;;
+  name) printf -- '-- PostgreSQL database dump complete\n' | gzip > "$dest/db-1.sql" ;;
+  broken) printf 'not gzip' > "$dest/db-1.sql.gz" ;;
+  short) printf -- '-- x\n' | gzip > "$dest/db-1.sql.gz" ;;
+esac
+STUB
+  chmod +x "$root/scripts/db-backup.sh"
+  mkdir -p "$BATS_TEST_TMPDIR/work"
+  run bash -c '
+    set -Eeuo pipefail
+    cd "$1"
+    WORK="$2" CHART="$1/chart" db_ns=ns-db fullname=rel
+    die() { echo "die: $*" >&2; exit 1; }
+    step() { printf "\n==> %s\n" "$*"; }
+    ok() { echo "ok   $*"; }
+    kcs() { kc "$@"; }
+    kc() { echo "kc $*" >> "$LOG"; [[ "$*" != *"get ${STUB_FAIL-none}"* ]] || { echo "kc: refused" >&2; return 1; }; case "$*" in *"get pods"*) printf "%s" "${STUB_PODS-}" ;; *"get jobs"*) printf "%s" "${STUB_JOBS-}" ;; esac; }
+    eval "$3"
+    echo "reached the end"' _ "$root" "$BATS_TEST_TMPDIR/work" "$(backup_block)"
+}
+
+@test "the db-backup.sh step runs after the verify Job, with the chart's client image by digest" {
+  [ -n "$(backup_block)" ]
+  verify="$(grep -n '^ok "backup Job wrote' "$SCRIPT" | cut -d: -f1)"
+  step_line="$(grep -n '^step "db-backup.sh' "$SCRIPT" | cut -d: -f1)"
+  waf="$(grep -n '^step "the WAF on' "$SCRIPT" | cut -d: -f1)"
+  (( verify < step_line && step_line < waf ))
+  run_backup_block
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"reached the end"* ]]
+  grep -qx 'db-backup.sh -n ns-db --cronjob rel-pg-backup --pvc rel-pg-backup-pvc --dest '"$BATS_TEST_TMPDIR"'/work/dumps --fetch-image postgres@sha256:abc' "$LOG"
+  [[ "$output" != *"stub backup output"* ]]
+}
+
+@test "a failing db-backup.sh prints its output and fails the step" {
+  STUB_DUMP=fail run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"stub backup output"* ]]
+  [[ "$output" == *"die: scripts/db-backup.sh failed"* ]]
+}
+
+@test "no dump file is a failure of its own" {
+  STUB_DUMP=none run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"die: db-backup.sh left 0 files"* ]]
+}
+
+@test "two dump files are a failure of their own" {
+  STUB_DUMP=two run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"die: db-backup.sh left 2 files"* ]]
+}
+
+@test "a dump whose name does not end in .sql.gz is refused" {
+  STUB_DUMP=name run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does not end in .sql.gz"* ]]
+}
+
+@test "a dump gzip rejects is refused" {
+  STUB_DUMP=broken run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is not valid gzip"* ]]
+}
+
+@test "a dump without its last line is refused" {
+  STUB_DUMP=short run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"lacks the line '-- PostgreSQL database dump complete'"* ]]
+}
+
+@test "a fetch Pod left behind is refused" {
+  STUB_PODS=$'pod/backup-fetch-20260101-000000\n' run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"die: a fetch Pod was left in ns-db: pod/backup-fetch-20260101-000000"* ]]
+}
+
+@test "an on-demand Job left behind is refused" {
+  STUB_JOBS=$'job.batch/rel-pg-backup-ondemand-20260101-000000\n' run_backup_block
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"die: an on-demand Job was left in ns-db: job.batch/rel-pg-backup-ondemand-20260101-000000"* ]]
+}
+
+@test "a failing kubectl get pods fails the step, it does not read as nothing left" {
+  STUB_FAIL=pods run_backup_block
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ok   db-backup.sh saved"* ]]
+  [[ "$output" != *"reached the end"* ]]
+}
+
+@test "a failing kubectl get jobs fails the step, it does not read as nothing left" {
+  STUB_FAIL="jobs" run_backup_block
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ok   db-backup.sh saved"* ]]
+  [[ "$output" != *"reached the end"* ]]
+}
+
+@test "db-backup.sh gets DRY_RUN=false from the step, whatever the caller exports; the two leftover queries are short reads" {
+  DRY_RUN=true run_backup_block
+  [ "$status" -eq 0 ]
+  grep -qx 'DRY_RUN=false' "$LOG"
+  grep -qE 'kcs -n .*get pods -o name' "$SCRIPT"
+  grep -qE 'kcs -n .*get jobs -o name' "$SCRIPT"
 }

@@ -51,11 +51,18 @@ STUB
 echo "kubectl $*" >> "$LOG"
 [[ "$*" != *"apply -f -" ]] || sed 's/^/stdin: /' >> "$LOG"
 [[ "$1" != --context ]] || shift 2
+[[ "$1" != -n ]] || shift 2
 case "$1 $2" in
   "config get-contexts") echo stub-ctx ;;
   "config current-context") echo stub-ctx ;;
   "config view") echo "https://stub.invalid" ;;
   "auth can-i") echo "${STUB_CAN:-yes}" ;;
+  "get namespace") # the status pre-check; STUB_NS_ERR is kubectl's own error text for a failed check
+    [[ -z "${STUB_NS_ERR-}" ]] || { echo "$STUB_NS_ERR" >&2; exit 1; }
+    [[ -z "${STUB_NS_MISSING-}" ]] || { echo "Error from server (NotFound): namespaces \"$3\" not found" >&2; exit 1; }
+    echo "namespace/$3" ;;
+  "get deployment"|"get pod"|"get service") [[ -z "${STUB_NS_MISSING-}" ]] || echo "No resources found in ns namespace." >&2 ;;
+  "rollout status") [[ -z "${STUB_NS_MISSING-}" ]] || { echo "Error from server (NotFound): deployments.apps \"x\" not found" >&2; exit 1; } ;;
   "get namespaces") # the stored Namespace, live, with Helm's record of the release svc in that namespace
     n="$(sed -n 's/^  name: //p' <<<"${STUB_MANIFEST-}" | tr -d '\r' | head -n 1)"
     [[ -z "$n" || "$*" != *"jsonpath={range"* ]] || printf '\t%s\tsvc\t%s\t\n' "$n" "$n" ;;
@@ -288,15 +295,81 @@ STUB
   run ! grep -q "^helm uninstall" "$LOG"
 }
 
-@test "delete with no terminal and no --yes exits 0 and uninstalls nothing" {
-  command -v setsid >/dev/null || skip "setsid is missing"
-  run setsid -w bash "$SCRIPT" delete --env qa --release svc
-  [ "$status" -eq 0 ]
-  run ! grep -q "^helm uninstall" "$LOG"
-}
-
 @test "delete --yes uninstalls the release" {
   run bash "$SCRIPT" delete --env qa --release svc --yes
   [ "$status" -eq 0 ]
   grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
+
+# ---- T2k1: status on an empty environment, and the exit codes of the refusals --------------------
+@test "status with the namespace missing warns, makes no get or rollout call and exits 0" {
+  STUB_NS_MISSING=1 run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"⚠  namespace svc-qa does not exist: nothing is deployed to qa (deploy with make k8s-deploy)"* ]]
+  run ! grep -q "^kubectl -n svc-qa get \|rollout" "$LOG"
+}
+
+@test "status: an error from the namespace check that is not NotFound fails (exit 1) and shows kubectl's cause" {
+  for err in 'Error from server (Forbidden): namespaces "svc-qa" is forbidden: User "x" cannot get resource' \
+             'Unable to connect to the server: dial tcp 10.0.0.1:443: i/o timeout' \
+             'error: no context exists with the name: "gone"'; do
+    : > "$LOG"
+    STUB_NS_ERR="$err" run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"$err"* ]]
+    [[ "$stderr" != *"does not exist"* ]]
+    run ! grep -q "rollout" "$LOG"
+  done
+}
+
+@test "status with an existing namespace still runs the three gets and the rollouts" {
+  run bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^kubectl -n svc-qa get " "$LOG")" -eq 3 ]
+  grep -q "^kubectl -n svc-qa rollout status" "$LOG"
+}
+
+@test "--only with an unknown step name: an error naming it and the valid keys on stderr, exit 2" {
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only backend,nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"❌ unknown step nosuch; valid: "* ]]
+  [[ "$stderr" =~ valid:\ [a-z]+(,[a-z]+)*$ ]]
+  run ! grep -q "^kubectl -n" "$LOG"
+}
+
+@test "delete with no terminal and no --yes exits 2 naming --yes and LIB_ASSUME_YES, and uninstalls nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run --separate-stderr setsid -w bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"❌ "*"--yes"*"LIB_ASSUME_YES=true"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "delete with LIB_ASSUME_YES=true and no terminal uninstalls" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_ASSUME_YES=true run setsid -w bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
+
+@test "--only is checked before the cluster: with no reachable cluster an unknown name exits 2, not 1" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\n[[ "$1" != cluster-info ]] || exit 1\n' > "$B/kubectl"
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"unknown step nosuch; valid: "* ]]
+}
+
+@test "--only with an empty name exits 2 with its own message" {
+  for v in "," "backend,,frontend" ",backend" " "; do
+    run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only "$v"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"empty step name in --only; valid: "* ]]
+  done
+}
+
+@test "--only backend, (one trailing comma) still works and runs only backend" {
+  run bash "$SCRIPT" status --env qa --release svc --only backend,
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "rollout status" "$LOG")" -eq 1 ]
 }
