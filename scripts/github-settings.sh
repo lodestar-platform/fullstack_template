@@ -257,6 +257,8 @@ preflight() {
     outside_repo "$BACKUP_DIR" "the backup directory"
     RUN_DIR="$BACKUP_DIR/$(date -u +%Y%m%dT%H%M%SZ)-$$"
   fi
+  local e
+  for e in "${ENVS[@]}"; do wanted_policies "$e" >/dev/null; done
   # A plain dry run does no reads, but shows the reviewer the vars-file names.
   [[ -z "${VARS[REVIEWER_USER_ID]:-}" ]] || REVIEWER_ID="${VARS[REVIEWER_USER_ID]}"
   reads || return 0
@@ -274,7 +276,7 @@ preflight() {
   REVIEWER_ID="$id"
   # One page of 100 is all that is read: with 100 entries the script stops before the first change, rather than
   # create a second ruleset of the same name or miss a stale deployment rule.
-  local list n e
+  local list n
   list="$(get "/repos/$REPO/rulesets?per_page=100")"
   n="$(jq 'if type == "array" then length else 0 end' <<<"${list:-[]}")" || die "cannot read the answer for the rulesets"
   [[ "$n" -lt 100 ]] || die "the answer holds 100 rulesets, one full page; this script reads no second page and would risk a second ruleset of the same name. Remove or merge rulesets by hand first"
@@ -361,6 +363,8 @@ wanted_policies() {
     release) printf '%s\n' "branch main" ;;
     # The docs site's Pages deploy (docs-site.yml): set and checked here, not left to GitHub's default rule.
     github-pages) printf '%s\n' "branch main" ;;
+    # An environment with no rules here would have every rule it has deleted: stop instead.
+    *) die "no deployment rules defined for environment $1" ;;
   esac
 }
 
@@ -368,7 +372,7 @@ policies() { # env: create the missing rules, delete every rule that is not want
   local env="$1" base="/repos/$REPO/environments/$1/deployment-branch-policies" have line type name id wanted rows n
   have="$(get "$base?per_page=100")"
   # Each jq runs on its own line, so a jq failure stops the run (inside [[ "$(...)" ]] or < <(...) it would be lost).
-  wanted="$(wanted_policies "$env")"
+  wanted="$(wanted_policies "$env")" || exit 1  # the die inside has printed the reason
   while read -r type name; do
     [[ -n "$type" && -n "$name" ]] || continue
     n="$(jq -r --arg n "$name" --arg t "$type" '[.branch_policies[]? | select(.name == $n and .type == $t)] | length' <<<"${have:-$EMPTY}")" || die "cannot read the answer for the deployment rules of $env"
@@ -449,8 +453,10 @@ actions_policy() {
   if [[ "$MODE" == apply ]]; then
     if fork="$(gh api "${GH_ARGS[@]}" "/repos/$REPO/actions/permissions/fork-pr-contributor-approval" 2>"$ERRF")"; then
       backup "/repos/$REPO/actions/permissions/fork-pr-contributor-approval" "$fork"
-    else
+    elif grep -qE 'HTTP (403|404|409|422)' "$ERRF"; then
       note "fork pull request approval: old value not saved (the read was refused: $(tr '\n' ' ' <"$ERRF"))"
+    else
+      die "GET fork-pr-contributor-approval failed: $(cat "$ERRF")"  # nothing has been sent yet
     fi
   fi
   if ! try PUT "/repos/$REPO/actions/permissions" '{"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}'; then
@@ -474,12 +480,12 @@ repo_security() {
   local rec
   rec="$(get "/repos/$REPO")"
   if [[ -n "$rec" ]]; then
-    rec="$(jq 'del(.temp_clone_token)' <<<"$rec")" || die "cannot read the answer for the repository record"
+    rec="$(jq 'del(.. | objects | .temp_clone_token)' <<<"$rec")" || die "cannot read the answer for the repository record"
     backup "/repos/$REPO" "$rec"
   fi
   soft "secret scanning and push protection" PATCH "/repos/$REPO" '{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}'
   soft "private vulnerability reporting" PUT "/repos/$REPO/private-vulnerability-reporting"
-  # Dependabot is limited to security updates (.github/dependabot.yml): these two switch them on. Not saved (both are plain flags).
+  # Dependabot is limited to security updates (.github/dependabot.yml): these two switch them on. The alerts switch is not saved (a plain flag); security updates are in the saved repository record for an admin.
   soft "Dependabot alerts" PUT "/repos/$REPO/vulnerability-alerts"
   soft "Dependabot security updates" PUT "/repos/$REPO/automated-security-fixes"
   soft "immutable releases" PUT "/repos/$REPO/immutable-releases"
