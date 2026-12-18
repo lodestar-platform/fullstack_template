@@ -46,4 +46,6 @@ if ((${#files[@]} == 0)); then
   exit 1
 fi
 echo "hadolint: ${#files[@]} Dockerfile(s)"
-hadolint "${files[@]}"
+lint_rc=0
+hadolint "${files[@]}" || lint_rc=$? # hadolint's own report and exit code are the verdict
+exit "$lint_rc"
