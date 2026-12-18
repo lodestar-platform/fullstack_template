@@ -191,25 +191,29 @@ def jsonworkload(body):
         return isinstance(x, dict) and x.get("kind") in KINDS and "apiVersion" in x
     items = d.get("items") if isinstance(d, dict) and d.get("kind") == "List" else None
     return one(d) or (isinstance(items, list) and any(one(i) for i in items))
-def template(path, body):
+def yamltemplate(body):
+    # quoted keys count too; Type starts an indented line or follows { or ,
+    return bool(re.search(rb"(?m)^[\"\x27]?AWSTemplateFormatVersion[\"\x27]?[ \t]*:", body) or (
+        re.search(rb"(?m)^[\"\x27]?Resources[\"\x27]?[ \t]*:", body)
+        and re.search(rb"(?m)(^[ \t]+|[{,]\s*)[\"\x27]?Type[\"\x27]?[ \t]*:\s*[\"\x27]?\w+::\w", body)))
+def template(body):
     # a CloudFormation template: it has AWSTemplateFormatVersion, or Resources with an entry of
-    # a Type like AWS::S3::Bucket. JSON is parsed, and searched as text when it does not parse;
-    # YAML is searched as text. Checkov reads a *.template file of either format.
-    if path.endswith(".json") or (path.endswith(".template") and body.lstrip()[:1] == b"{"):
-        version = b"\"AWSTemplateFormatVersion\"" in body
-        if not version and b"::" not in body:
-            return False
-        try:
-            d = json.loads(body)
-        except (ValueError, RecursionError):
-            return version or bool(re.search(rb"\"Type\"\s*:\s*\"\w+::\w", body))
-        if not isinstance(d, dict):
-            return False
-        res = d.get("Resources")
-        return "AWSTemplateFormatVersion" in d or (isinstance(res, dict) and any(
-            isinstance(r, dict) and isinstance(r.get("Type"), str) and "::" in r["Type"] for r in res.values()))
-    return bool(re.search(rb"(?m)^AWSTemplateFormatVersion:", body) or (
-        re.search(rb"(?m)^Resources:", body) and re.search(rb"(?m)^[ \t]+Type:[ \t]*[\"\x27]?\w+::\w", body)))
+    # a Type like AWS::S3::Bucket. Checkov goes by the text, not by the extension: a text that
+    # starts with { is parsed as JSON, and searched when it does not parse (it can also be YAML
+    # that starts with a {{ expression); any other text is searched as YAML.
+    body = body.removeprefix(b"\xef\xbb\xbf")
+    if b"AWSTemplateFormatVersion" not in body and b"::" not in body:
+        return False
+    if body.lstrip()[:1] != b"{":
+        return yamltemplate(body)
+    try:
+        d = json.loads(body)
+    except (ValueError, RecursionError):
+        return b"\"AWSTemplateFormatVersion\"" in body or yamltemplate(body) or (
+            b"\"Resources\"" in body and bool(re.search(rb"\"Type\"\s*:\s*\"\w+::\w", body)))
+    res = d.get("Resources")
+    return "AWSTemplateFormatVersion" in d or (isinstance(res, dict) and any(
+        isinstance(r, dict) and isinstance(r.get("Type"), str) and "::" in r["Type"] for r in res.values()))
 def out(*items):
     sys.stdout.write("".join(i + "\0" for i in items))
 if mode == "prep":
@@ -236,7 +240,7 @@ if mode == "prep":
                 iac = "1"
         if f.endswith((".yaml", ".yml", ".json", ".template")) and not hidden(f) and not any(t.match(f) for t in tpls):
             body = read(f) if body is None else body
-            if template(f, body):
+            if template(body):
                 cfn.append(f)
             if f.endswith(".template"):
                 continue
@@ -392,7 +396,12 @@ _unread() {
   done < "$tmp/norecord"
 }
 # _not_cfn PATH — PATH, relative to the repository, is not in the list of CloudFormation templates.
-_not_cfn() { ! grep -Fxqz -e "$1" "$tmp/cfn"; }
+# A list that cannot be read is a tool error, not "no template".
+_not_cfn() {
+  local x
+  while IFS= read -r -d '' x; do [ "$x" != "$1" ] || return 1; done < "$tmp/cfn" \
+    || { tool_error=1; error "checkov tool error: the list of CloudFormation templates cannot be read"; return 1; }
+}
 
 # ---------- Render the charts ------------------------------------------------
 # With the pinned Helm of the wrapper's own repository (never one from the scanned tree), else

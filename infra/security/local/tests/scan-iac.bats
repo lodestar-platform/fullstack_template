@@ -132,16 +132,18 @@ if [ "$chart" -eq 0 ]; then [ -z "${CHECKOV_PASSED_BAD:-}" ] || passed='"oops"';
 # CloudFormation (the repository scan only). A YAML template that does not parse is dropped without a
 # word; one that parses gets a record (null values are fine). A JSON file with a "Resources" key, at
 # any depth, is a parsing error when it does not parse or when a resource is no object; a good one
-# gets a record. A *.template file is either, by its first character.
+# gets a record. The first character decides, not the extension. CHECKOV_RM_LIST removes the
+# wrapper's list of templates while Checkov runs.
+[ -z "${CHECKOV_RM_LIST:-}" ] || rm -f "${TMPDIR:?}"/*/cfn
 cfnrec='[]' cpe='[]'
 if [ "$chart" -eq 0 ]; then
   cfn="$(python3 -c '
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
 for f in sys.stdin.read().splitlines():
-    if not f.endswith((".yaml", ".yml", ".json", ".template")):
+    if not f.endswith((".yaml", ".yml", ".json", ".template")) or not os.path.isfile(f):
         continue
-    t = open(f, errors="replace").read()
-    if f.endswith(".json") or (f.endswith(".template") and t.lstrip().startswith("{")):
+    t = open(f, encoding="utf-8-sig", errors="replace").read()
+    if f.endswith(".json") or t.lstrip().startswith("{"):
         if "\"Resources\"" not in t:
             continue
         try:
@@ -152,7 +154,7 @@ for f in sys.stdin.read().splitlines():
         r = d.get("Resources") if isinstance(d, dict) else None
         if isinstance(r, dict) and r:
             print(("r" if all(isinstance(v, dict) for v in r.values()) else "e") + f)
-    elif re.search("(?m)^(AWSTemplateFormatVersion|Resources):", t):
+    elif re.search("(?m)^\"?(AWSTemplateFormatVersion|Resources)\"?:", t):
         if subprocess.run(["yq", "e", "true", f], capture_output=True).returncode == 0:
             print("r" + f)' < "$seen")"
   cfnrec="$(jq -Rnc --arg c "$cfn" '[$c | split("\n")[] | select(startswith("r")) | {check_id:"CKV_AWS_1",file_path:("/" + .[3:])}]')"
@@ -1862,4 +1864,128 @@ OPENYAML='Resources:
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$(grep -c "yq does not work" <<< "$output")" -eq 1 ]
   [[ "$output" == *"quiet: true"* && "$output" != *"cannot be named"* ]]
+}
+
+QUOTEDYAML='"Resources":
+  "B":
+    "Type": "AWS::S3::Bucket"'
+
+# _only FILE TEXT — scan a repository that holds only this file.
+_only() {
+  root="$BATS_TEST_TMPDIR/only"
+  rm -rf "${BATS_TEST_TMPDIR:?}/only"
+  mkdir -p "$root"
+  printf '%s\n' "$2" > "$root/$1"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+}
+
+# _beside FILE TEXT — scan this file beside a manifest with a finding.
+_beside() {
+  root="$(_repo_raw)"
+  printf '%s\n' "$2" > "$root/$1"
+  _stub_checkov 1
+  export CHECKOV_URIS="deploy/x.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "RED" ]
+}
+
+@test "a broken JSON template in a .yaml file, beside a manifest with a finding: RED, the file is named" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _beside stack.yaml "$OPENJSON"
+  [ "$(_paths)" = "stack.yaml" ]
+}
+
+@test "a good JSON template in a .yaml file, alone, is scanned" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_checkov 0
+  _only stack.yaml "$GOODJSON"
+  [ "$(_status)" = "GREEN" ]
+}
+
+@test "a YAML template with quoted keys, alone, is scanned" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_checkov 0
+  _only stack.yaml "$QUOTEDYAML"
+  [ "$(_status)" = "GREEN" ]
+}
+
+@test "a YAML template with quoted keys and an unclosed quote, beside a manifest with a finding: RED, the file is named" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _beside stack.yaml "${QUOTEDYAML%\"}"
+  [ "$(_paths)" = "stack.yaml" ]
+  [ "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/iac/report.json")" = "yq cannot parse it, so Checkov drops it" ]
+}
+
+@test "a YAML template in flow style, alone, is scanned" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_checkov 0
+  _only stack.yaml 'Resources:
+  B: {Type: AWS::S3::Bucket}'
+  [ "$(_status)" = "GREEN" ]
+}
+
+@test "a JSON file with a comment and a C++ Type, and no Resources, is not named" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _beside types.json '{
+  // a field
+  "Type": "std::string"
+}'
+  [ "$(_unscanned)" -eq 0 ]
+}
+
+@test "a template with a newline in its name: a parsing error of it counts" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' "$GOODYAML" > "$root/a"$'\n'"b.yaml"
+  _stub_checkov 0
+  export CHECKOV_CFN_PARSE_FILES="./a"$'\n'"b.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_paths)" = "ab.yaml" ]
+}
+
+@test "a template with a byte order mark, JSON or YAML, is recognised" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_checkov 0
+  for body in "$GOODJSON" "$GOODYAML"; do
+    _only stack.yaml $'\xef\xbb\xbf'"$body"
+    [ "$(_status)" = "GREEN" ]
+  done
+}
+
+@test "a SAM template, a Custom:: type and a CDK *.template.json are recognised" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_checkov 0
+  _only sam.yaml "Transform: AWS::Serverless-2016-10-31
+Resources:
+  F:
+    Type: AWS::Serverless::Function"
+  [ "$(_status)" = "GREEN" ]
+  _only custom.yaml "Resources:
+  C:
+    Type: Custom::Seed"
+  [ "$(_status)" = "GREEN" ]
+  _only app.template.json '{"Resources": {"C": {"Type": "Custom::Seed"}}}'
+  [ "$(_status)" = "GREEN" ]
+}
+
+@test "a YAML template that starts with a {{ expression is named" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _beside stack.yaml "{{ header }}
+$GOODYAML"
+  [ "$(_paths)" = "stack.yaml" ]
+}
+
+@test "a list of templates that cannot be read is ERROR, not 'no template'" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' "$OPENJSON" > "$root/stack.json"
+  _stub_checkov 0
+  mkdir -p "$BATS_TEST_TMPDIR/tmp"
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp" CHECKOV_RM_LIST=1
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [ "$(_status)" = "ERROR" ]
+  [[ "$output" == *"the list of CloudFormation templates cannot be read"* ]]
 }
