@@ -26,9 +26,14 @@ setup() {
 #!/usr/bin/env bash
 echo "$(basename "$0") KUBECONFIG=${KUBECONFIG:-} $*" >> "$LOG"
 case "$*" in
-  "config current-context") sed -n 1p <<<"${STUB_CONTEXTS:-kind-fst}" ;;
+  "config current-context") [[ -z "${STUB_CONTEXT_FAIL-}" ]] || exit "$STUB_CONTEXT_FAIL"; sed -n 1p <<<"${STUB_CONTEXTS:-kind-fst}" ;;
   "config get-contexts -o name") printf '%s\n' "${STUB_CONTEXTS:-kind-fst}" ;;
-  "version -o json") printf '{"clientVersion":{"major":"1","minor":"%s"},"serverVersion":{"major":"1","minor":"%s"}}\n' \
+  "version -o json"*) # the second call (the pinned client's) ends the script when STUB_TERM_FILE names its pid file
+    if [[ -n "${STUB_TERM_FILE-}" ]]; then
+      echo x >> "$STUB_TERM_FILE.n"
+      [[ "$(wc -l < "$STUB_TERM_FILE.n")" -lt 2 ]] || kill -TERM "$(cat "$STUB_TERM_FILE")"
+    fi
+    printf '{"clientVersion":{"major":"1","minor":"%s"},"serverVersion":{"major":"1","minor":"%s"}}\n' \
       "${STUB_CLIENT_MINOR:-34}" "${STUB_SERVER_MINOR:-34}" ;;
   *) exit 99 ;;
 esac
@@ -160,4 +165,71 @@ deploy_fn() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"done"* ]]
   [[ "$output" != *"report"* ]]
+}
+
+@test "--help prints the usage on stdout and exits 0 with no tool on PATH" {
+  PATH="/usr/bin:/bin" run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: kind-deploy.sh"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "the bad-argument messages and their exit code 2 are as before" {
+  run bash "$SCRIPT" --base
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--base needs a commit or ref"* ]]
+  run bash "$SCRIPT" --name lab
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown option '--name' (try --help)"* ]]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused with exit 2 before any kubectl call" {
+  for v in 0 05 abc -3 1.5 ""; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '$v'; unset it for the default 30"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+}
+
+@test "the request limit is 30 s by default, DEPLOY_REQUEST_TIMEOUT_SECONDS sets it, and the version reads carry it" {
+  run bash "$SCRIPT"
+  grep -q "^kubectl KUBECONFIG=$KIND_DIR/kubeconfig version -o json --request-timeout=30s$" "$LOG"
+  : > "$LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT"
+  grep -q "version -o json --request-timeout=7s$" "$LOG"
+  run ! grep -qE "^kubectl KUBECONFIG=[^ ]+ config .*--request-timeout" "$LOG"
+}
+
+@test "the limit is on short calls only: never an apply, exec, port-forward, wait or helm" {
+  run ! grep -nE '^[^#]*\bkcs\b[^#]*\b(apply|exec|port-forward|wait|rollout|--follow| -f )' "$SCRIPT"
+  run ! grep -nE '^[^#]*(helm|ct |kind )[^#]*--request-timeout' "$SCRIPT"
+  grep -qE 'kc apply -f -' "$SCRIPT"
+  grep -qE 'kc apply --server-side' "$SCRIPT"
+  grep -qE 'kc -n .* port-forward' "$SCRIPT"
+  grep -qE 'kc -n .* exec ' "$SCRIPT"
+}
+
+@test "stdout keeps the kind-deploy line; the banner goes to stderr and names the cluster, the environment and no identity" {
+  run --separate-stderr bash "$SCRIPT"
+  [[ "$output" == *"kind-deploy: using kubectl-floor (1.34 client, 1.34 server)"* ]]
+  [[ "$stderr" == *"cluster=fst env=local"* ]]
+  [[ "$stderr" != *"kind-deploy: using"* ]]
+}
+
+@test "a failing command keeps its exit code and the ERR trap names the line" {
+  STUB_CONTEXT_FAIL=5 run bash "$SCRIPT"
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"failed at kind-deploy:"*"(exit 5): kubectl config current-context"* ]]
+}
+
+@test "a TERM during the run removes the temp directory and exits 143" {
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"; mkdir -p "$TMPDIR"
+  export STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid"
+  # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
+  run --separate-stderr bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0"' "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
 }

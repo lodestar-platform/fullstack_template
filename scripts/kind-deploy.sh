@@ -28,10 +28,21 @@
 # Usage: kind-deploy.sh [--base REF]
 #   --base REF   install the chart at REF first, then upgrade to this checkout's (the upgrade test)
 # Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/lib/kind.sh).
+#      DEPLOY_REQUEST_TIMEOUT_SECONDS: the limit on each short kubectl call (default 30; a positive whole
+#      number of seconds, no leading zero, else exit 2 before any kubectl call). It is never put on an
+#      apply, an exec or the port-forward, nor on helm, ct and the Job waits, which have their own limits.
+# Writes: images into fst, the cluster's namespaces, RBAC, release and Jobs, and .local/kind/values.yaml.
+#      The run banner and the step table go to stderr; stdout is the "==> step" and "ok" lines, as before.
+# Exit codes: 0 ok; 1 a check or a step failed; 2 usage or a bad DEPLOY_REQUEST_TIMEOUT_SECONDS;
+#      130 / 143 / 129 stopped by INT / TERM / HUP (the cleanup runs first); else the failing command's own.
 # ===========================================================================
 set -Eeuo pipefail
+set -o errtrace
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/common.sh"
+trap 'lib_err_trap "kind-deploy" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/kind.sh"
 # shellcheck source=/dev/null
@@ -44,22 +55,37 @@ RELEASE=your-service-name
 NAMESPACE="$RELEASE-$DEPLOY_ENV"
 CT_NS="$RELEASE-ct"
 GROUP=system:authenticated
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 
-die() { echo "kind-deploy: $*" >&2; exit "${2:-1}"; }
-step() { printf '\n==> %s\n' "$*"; }
+# The step table's rows are named by the caller, never by the title, which can hold the deployer's identity.
+step_open=false
+step() { # title, table name
+  if [[ "$step_open" == true ]]; then step_end; fi
+  step_begin "$2"; step_open=true
+  printf '\n==> %s\n' "$1"
+}
+# Local on purpose: the library's ok prints a check mark on stderr, and these "ok" lines are stdout.
 ok() { echo "ok   $*"; }
 usage() { sed -n '/^# Usage:/,/^# Env:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
+ORIG_ARGS=("$@")   # the run banner shows the command as typed
 base=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base)
-      [[ $# -ge 2 && "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "--base needs a commit or ref" 2
+      [[ $# -ge 2 && "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || LIB_EXIT=2 die "--base needs a commit or ref"
       base="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
-    *) die "unknown option '$1' (try --help)" 2 ;;
+    *) LIB_EXIT=2 die "unknown option '$1' (try --help)" ;;
   esac
 done
+
+# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
+if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  exit 2
+fi
+LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
 
 # ---- The guards: fst's kubeconfig only, its one context, a kubectl within one minor ----------
 [[ -f "$KIND_DIR/kubeconfig" ]] || die "no $KIND_DIR/kubeconfig: run make kind-up first"
@@ -72,7 +98,7 @@ contexts="$(kubectl config get-contexts -o name)"
 
 minor() { jq -r ".$1.minor" <<<"$2" | tr -cd '0-9'; }
 # Any kubectl reads the server's version (its skew warning is moot here: the leg's own is picked next).
-server="$(minor serverVersion "$(kubectl version -o json 2>/dev/null)")"
+server="$(minor serverVersion "$(kubectl version -o json "$LIMIT" 2>/dev/null)")"
 pin="$(kind::kubectl_pin "$server")"
 [[ -n "$pin" ]] || die "no pinned kubectl for a 1.$server server (tools/kind-nodes.tsv)"
 WORK="$(mktemp -d)"
@@ -84,18 +110,20 @@ cleanup() {
   for ref in "${built[@]}"; do docker image rm "$ref" >/dev/null 2>&1 || true; done
   rm -rf "$WORK"
 }
-trap cleanup EXIT
+exit_hook_add cleanup
 mkdir -p "$WORK/bin"
 ln -s "$(command -v "$pin")" "$WORK/bin/kubectl"
 export PATH="$WORK/bin:$PATH"
-client="$(minor clientVersion "$(kubectl version -o json)")"
+client="$(minor clientVersion "$(kubectl version -o json "$LIMIT")")"
 (( client - server <= 1 && server - client <= 1 )) ||
   die "version skew: $pin is 1.$client, the server 1.$server (more than one minor apart)"
 echo "kind-deploy: using $pin (1.$client client, 1.$server server)"
+run_banner "kind-deploy" "cluster=$CLUSTER env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 
 # ---- The identities ---------------------------------------------------------------------------
 cd "$REPO_ROOT"
 kc() { kubectl --context "$CONTEXT" "$@"; }
+kcs() { kc "$@" "$LIMIT"; }   # a short call: read, create, delete, can-i, logs (not -f); never an apply, exec or port-forward
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
 deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.$DEPLOY_ENV.yaml")"
 as_deployer=(--as "$deployer" --as-group "$GROUP")
@@ -130,7 +158,7 @@ kind_args() { # chart dir, namespace
 }
 
 # ---- 1. Images ------------------------------------------------------------------------------------
-step "build the images (scripts/ci/build-image.sh) and load them into $CLUSTER"
+step "build the images (scripts/ci/build-image.sh) and load them into $CLUSTER" "images"
 python="${PYTHON:-}"
 [[ -n "$python" ]] || { if [[ -x .venv/bin/python ]]; then python=.venv/bin/python; else python=python3; fi; }
 head_sha="$(git rev-parse HEAD)"
@@ -153,7 +181,7 @@ done < <(jq -r '.include[].id' <<<"$matrix")
 ok "images built and loaded: $(jq -r '[.include[].id] | join(", ")' <<<"$matrix") ($tag)"
 
 # ---- 2. The admin bootstrap -------------------------------------------------------------------
-step "the admin bootstrap ($DEPLOY_ENV) for $CT_NS, and the Gateway API CRDs"
+step "the admin bootstrap ($DEPLOY_ENV) for $CT_NS, and the Gateway API CRDs" "admin bootstrap"
 # The release namespace's bootstrap comes with the release (step 4): a base chart from before the
 # bootstrap creates its namespaces itself, and the migration applies the bootstrap over them.
 bootstrap() { scripts/k8s-bootstrap.sh "$DEPLOY_ENV" --release "$RELEASE" --namespace "$1" | kc apply -f -; }
@@ -167,7 +195,7 @@ kc apply --server-side -f "$crd" >/dev/null
 ok "bootstrap applied; Gateway API CRDs applied"
 
 # ---- 3. ct lint, ct install ---------------------------------------------------------------------
-step "ct lint and ct install (the deployer, in $CT_NS)"
+step "ct lint and ct install (the deployer, in $CT_NS)" "ct lint and install"
 ct lint --config .github/ct.yaml --charts "$CHART"
 # A release an earlier, interrupted run left behind would clash with ct's (the fixed ServiceAccount name).
 leftovers="$(helm_as list -n "$CT_NS" -q --deployed --failed --pending)"
@@ -207,7 +235,7 @@ migrated() { # the migration Job of the current revision succeeded; --admin: rea
   local -a h=(helm_as)
   [[ "${1-}" != --admin ]] || h=(helm --kube-context "$CONTEXT")
   rev="$("${h[@]}" history "$RELEASE" -n "$NAMESPACE" --max 1 -o json | jq -r '.[0].revision')"
-  job="$(kc -n "$NAMESPACE" get jobs -l app.kubernetes.io/component=migration -o json |
+  job="$(kcs -n "$NAMESPACE" get jobs -l app.kubernetes.io/component=migration -o json |
     jq -r --arg r "-r$rev" '.items[] | select(.metadata.name | endswith($r)) | select(.status.succeeded == 1) | .metadata.name')"
   [[ -n "$job" ]] || die "no succeeded migration Job for revision $rev"
   ok "migration Job $job (revision $rev) succeeded"
@@ -217,10 +245,10 @@ psql_db() {
     -U "$(yq '.postgresql.auth.user' "$CHART/values.yaml")" -d "$(yq '.postgresql.auth.database' "$CHART/values.yaml")" -c "$1"
 }
 uids() { # the namespaces and the database's volumes, by uid
-  kc get namespace "$NAMESPACE" "$NAMESPACE-db" -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.uid}{"\n"}{end}'
+  kcs get namespace "$NAMESPACE" "$NAMESPACE-db" -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.uid}{"\n"}{end}'
   local pv
-  for pv in $(kc -n "$NAMESPACE-db" get pvc -o jsonpath='{.items[*].spec.volumeName}'); do
-    kc get pv "$pv" -o jsonpath='{.metadata.name}={.metadata.uid}{"\n"}'
+  for pv in $(kcs -n "$NAMESPACE-db" get pvc -o jsonpath='{.items[*].spec.volumeName}'); do
+    kcs get pv "$pv" -o jsonpath='{.metadata.name}={.metadata.uid}{"\n"}'
   done
 }
 
@@ -269,13 +297,13 @@ if [[ -n "$base" ]]; then
         --set-string "images.$id.tag=$tag")
       echo "kind-deploy: built the base commit's $id image (this checkout has none)"
     done < <(jq -r '.include[].id' <<<"$base_matrix")
-    step "install the chart of the base commit $base as cluster admin (it predates the deployer model)"
+    step "install the chart of the base commit $base as cluster admin (it predates the deployer model)" "base chart (admin)"
     mapfile -t base_args < <(kind_args "$base_chart" "$NAMESPACE")
     helm --kube-context "$CONTEXT" upgrade --install "$RELEASE" "$base_chart" -n "$NAMESPACE" --create-namespace \
       -f "$base_chart/values.local.yaml" -f "$values" "${base_args[@]}" "${base_extra[@]}" \
       --server-side=true --force-conflicts --wait --wait-for-jobs --timeout 9m
   else
-    step "install the chart of the base commit $base, as the deployer"
+    step "install the chart of the base commit $base, as the deployer" "base chart"
     bootstrap "$NAMESPACE"
     deploy "$base_chart" "${base_extra[@]}"
   fi
@@ -285,13 +313,13 @@ if [[ -n "$base" ]]; then
   uids > "$WORK/before"
   ok "row written; namespaces and volumes recorded: $(paste -sd' ' "$WORK/before")"
   if [[ "$predates" == true ]]; then
-    step "move the release onto the bootstrap (scripts/migrate-to-bootstrap.sh, as cluster admin)"
+    step "move the release onto the bootstrap (scripts/migrate-to-bootstrap.sh, as cluster admin)" "migrate to bootstrap"
     mapfile -t head_args < <(kind_args "$CHART" "$NAMESPACE")
     scripts/migrate-to-bootstrap.sh "$DEPLOY_ENV" --context "$CONTEXT" --release "$RELEASE" --namespace "$NAMESPACE" \
       --values "$values" "${head_args[@]}" --yes
     ok "migrated onto the bootstrap"
   fi
-  step "upgrade to this checkout's chart, as the deployer"
+  step "upgrade to this checkout's chart, as the deployer" "upgrade"
   deploy "$CHART"
   migrated
   uids > "$WORK/after"
@@ -302,31 +330,31 @@ if [[ -n "$base" ]]; then
     die "the row written before the upgrade is gone"
   ok "the database row survived the upgrade"
 else
-  step "install this checkout's chart, as the deployer"
+  step "install this checkout's chart, as the deployer" "install"
   bootstrap "$NAMESPACE"
   deploy "$CHART"
   migrated
 fi
-step "helm test, as the deployer"
+step "helm test, as the deployer" "helm test"
 helm_as test "$RELEASE" -n "$NAMESPACE" --timeout 5m
 ok "helm test passed"
 
-step "a backup, then its verification (Jobs from the two CronJobs, as admin)"
+step "a backup, then its verification (Jobs from the two CronJobs, as admin)" "backup and verify"
 # The backup PVC was bound at install (the PostgreSQL Pod mounts it read-only); the backup Job
 # writes a dump on that node and the verify Job restores the newest one into a scratch database.
 db_ns="$NAMESPACE-db"
 run_job() { # name, cronjob, the log line it must print
-  kc -n "$db_ns" delete job "$1" --ignore-not-found >/dev/null
-  kc -n "$db_ns" create job "$1" --from="cronjob/$2" >/dev/null
+  kcs -n "$db_ns" delete job "$1" --ignore-not-found >/dev/null
+  kcs -n "$db_ns" create job "$1" --from="cronjob/$2" >/dev/null
   # Until Complete or Failed (at most 300 s). The Job controller deletes a failed Job's Pod, so
   # each poll keeps the newest log: the running or last attempt's, or the one before it
   # (--previous) while a restarted container has printed nothing yet.
   local end=$((SECONDS + 300)) state=""
   while (( SECONDS < end )); do
-    state="$(kc -n "$db_ns" get "job/$1" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')"
-    kc -n "$db_ns" logs "job/$1" > "$WORK/$1.log.new" 2>/dev/null || true
+    state="$(kcs -n "$db_ns" get "job/$1" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')"
+    kcs -n "$db_ns" logs "job/$1" > "$WORK/$1.log.new" 2>/dev/null || true
     [[ -s "$WORK/$1.log.new" ]] ||
-      kc -n "$db_ns" logs "job/$1" --previous > "$WORK/$1.log.new" 2>/dev/null || true
+      kcs -n "$db_ns" logs "job/$1" --previous > "$WORK/$1.log.new" 2>/dev/null || true
     [[ ! -s "$WORK/$1.log.new" ]] || mv "$WORK/$1.log.new" "$WORK/$1.failed.log"
     [[ " $state" != *" Complete "* && " $state" != *" Failed "* ]] || break
     sleep 0.5
@@ -335,22 +363,22 @@ run_job() { # name, cronjob, the log line it must print
     cat "$WORK/$1.failed.log" >&2 2>/dev/null || echo "(no log of the Job's Pod was captured)" >&2
     die "the Job $1 (from $2) did not complete (${state:-no condition after 300 s})"
   fi
-  kc -n "$db_ns" logs "job/$1" > "$WORK/$1.log"
+  kcs -n "$db_ns" logs "job/$1" > "$WORK/$1.log"
   grep -q "$3" "$WORK/$1.log" || die "the Job $1 did not print '$3': $(cat "$WORK/$1.log")"
 }
 run_job kind-backup "$fullname-pg-backup" "Backup created: /backup/"
 dump="$(sed -n 's/^Backup created: //p' "$WORK/kind-backup.log")"
 run_job kind-backup-verify "$fullname-pg-backup-verify" "Backup verification completed successfully."
 grep -qx "Latest backup: $dump" "$WORK/kind-backup-verify.log" || die "the verify Job did not read $dump"
-kc -n "$db_ns" delete job kind-backup kind-backup-verify >/dev/null
+kcs -n "$db_ns" delete job kind-backup kind-backup-verify >/dev/null
 ok "backup Job wrote $dump; the verify Job restored it"
 
 # ---- 5. The WAF ---------------------------------------------------------------------------------
-step "the WAF on (an upgrade, as the deployer)"
+step "the WAF on (an upgrade, as the deployer)" "WAF"
 deploy "$CHART" --set waf.enabled=true
-[[ "$(kc get namespace "$NAMESPACE" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" == restricted ]] ||
+[[ "$(kcs get namespace "$NAMESPACE" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" == restricted ]] ||
   die "$NAMESPACE does not enforce the restricted profile"
-waf="$(kc -n "$NAMESPACE" get pods -l app.kubernetes.io/component=waf -o json | jq '.items[0]')"
+waf="$(kcs -n "$NAMESPACE" get pods -l app.kubernetes.io/component=waf -o json | jq '.items[0]')"
 [[ "$(jq -r '.spec.securityContext.runAsUser' <<<"$waf")" == 65532 ]] || die "the WAF Pod spec does not run as 65532"
 running_uid="$(jq -r '.status.containerStatuses[0].user.linux.uid // empty' <<<"$waf")"
 [[ "$running_uid" == 65532 ]] || die "the running WAF container reports uid '${running_uid}', not 65532"
@@ -361,10 +389,10 @@ helm_as test "$RELEASE" -n "$NAMESPACE" --timeout 5m
 ok "helm test passed with the WAF: a benign request 200, an XSS probe 403"
 
 # ---- 6. The deploy-ops checks of the deployer ----------------------------------------------------
-step "the deployer's deploy-ops rights ($deployer)"
+step "the deployer's deploy-ops rights ($deployer)" "deploy-ops rights"
 helm_as status "$RELEASE" -n "$NAMESPACE" >/dev/null
 ok "helm status"
-kc -n "$NAMESPACE" logs "deployment/$fullname-backend" --tail 1 "${as_deployer[@]}" >/dev/null
+kcs -n "$NAMESPACE" logs "deployment/$fullname-backend" --tail 1 "${as_deployer[@]}" >/dev/null
 ok "pods/log"
 kc -n "$NAMESPACE" port-forward "svc/$fullname-backend" ":$backend_port" "${as_deployer[@]}" > "$WORK/pf.log" 2>&1 &
 pf_pid=$!
@@ -385,22 +413,23 @@ fi
 grep -qi forbidden "$WORK/exec.log" || die "exec failed, but not as Forbidden: $(cat "$WORK/exec.log")"
 ok "exec refused (forbidden)"
 # Secrets: readable only in the namespaces the bootstrap bound the deployer in, refused everywhere else.
-bound="$(kc get rolebindings -A -o json | jq -r '.items[] | select(.metadata.name == "bootstrap-deployer") | .metadata.namespace')"
-for ns in $(kc get namespaces -o jsonpath='{.items[*].metadata.name}'); do
+bound="$(kcs get rolebindings -A -o json | jq -r '.items[] | select(.metadata.name == "bootstrap-deployer") | .metadata.namespace')"
+for ns in $(kcs get namespaces -o jsonpath='{.items[*].metadata.name}'); do
   for verb in get list; do
-    answer="$(kc auth can-i "$verb" secrets -n "$ns" "${as_deployer[@]}" || true)"
+    answer="$(kcs auth can-i "$verb" secrets -n "$ns" "${as_deployer[@]}" || true)"
     if grep -qx "$ns" <<<"$bound"; then want=yes; else want=no; fi
     [[ "$answer" == "$want" ]] || die "$verb secrets in $ns: $answer, want $want"
   done
 done
 ok "secrets get/list: yes only in $(paste -sd' ' <<<"$bound"); no in every other namespace"
-if kc get secrets --all-namespaces "${as_deployer[@]}" > "$WORK/secrets.log" 2>&1; then
+if kcs get secrets --all-namespaces "${as_deployer[@]}" > "$WORK/secrets.log" 2>&1; then
   die "the deployer could list secrets cluster-wide"
 fi
 grep -qi forbidden "$WORK/secrets.log" || die "the cluster-wide list failed, but not as Forbidden"
 for ns in kube-system default; do
-  if kc -n "$ns" get secrets "${as_deployer[@]}" > "$WORK/secrets.log" 2>&1; then die "the deployer read secrets in $ns"; fi
+  if kcs -n "$ns" get secrets "${as_deployer[@]}" > "$WORK/secrets.log" 2>&1; then die "the deployer read secrets in $ns"; fi
   grep -qi forbidden "$WORK/secrets.log" || die "reading secrets in $ns failed, but not as Forbidden"
 done
 ok "secrets refused cluster-wide, in kube-system and in default"
-step "done: $RELEASE in $NAMESPACE on $CLUSTER (KUBECONFIG=$KUBECONFIG)"
+step_end
+printf '\n==> %s\n' "done: $RELEASE in $NAMESPACE on $CLUSTER (KUBECONFIG=$KUBECONFIG)"
