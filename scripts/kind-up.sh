@@ -41,7 +41,10 @@ ORIG_ARGS=("$@")   # the run banner shows the command as typed
 leg=floor delete=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --node) [[ $# -ge 2 ]] || LIB_EXIT=2 die "--node needs a leg"; leg="$2"; shift 2 ;;
+    --node)
+      # A value is a word that is present, not empty and does not start with "-"; the text is never printed.
+      [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--node needs a value (the word after it is not printed)"
+      leg="$2"; shift 2 ;;
     --delete) delete=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) LIB_EXIT=2 die "unknown option '$1' (try --help)" ;;
@@ -70,7 +73,7 @@ if [[ "$delete" == true ]]; then
 fi
 
 image="$(awk -F'\t' -v leg="$leg" '!/^#/ && $1 == leg {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv")"
-[[ -n "$image" ]] || LIB_EXIT=2 die "no leg '$leg' in tools/kind-nodes.tsv (floor or newest)"
+[[ -n "$image" ]] || LIB_EXIT=2 die "no such leg in tools/kind-nodes.tsv (floor or newest; the text given is not printed)"
 run_banner "kind-up" "cluster=$CLUSTER leg=$leg" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 # The kubeconfig is a credential: nothing the script creates from here on is readable by others (the
 # only files are the kubeconfig and its .part). One written by an older run with a wider mode is tightened.

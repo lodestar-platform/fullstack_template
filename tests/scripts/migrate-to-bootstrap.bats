@@ -1001,3 +1001,13 @@ table_headers() { grep -cE '^step +result +time' <<<"$1" || true; }
   run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --release SENTINEL_hunter2
   [[ "$stderr" == *"release must be a DNS-1123 label"* ]]
 }
+
+@test "a stray word after --release X or --namespace X is refused without its text" {
+  for opt in --release --namespace; do
+    run bash "$SCRIPT" dev --context kind-x "${V[@]}" "$opt" ok-name secrets.x=SENTINEL-stray --yes
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [[ "$output" == *"unexpected argument"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+}

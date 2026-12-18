@@ -405,8 +405,12 @@ no_secret_values() {
     run bash "$SCRIPT" preview "$opt" --chart-set=secrets.pw=SENTINEL-hunter2
     [ "$status" -eq 2 ]
     [[ "$output" != *SENTINEL* ]]
-    [[ "$output" == *"$opt must be a DNS-1123 label"* ]]
+    [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
     run bash "$SCRIPT" preview "$opt" Bad_SENTINEL_Name
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [[ "$output" == *"$opt must be a DNS-1123 label"* ]]
+    run bash "$SCRIPT" preview --create-secrets "$opt" good-name stray-SENTINEL
     [ "$status" -eq 2 ]
     [[ "$output" != *SENTINEL* ]]
   done
@@ -426,4 +430,31 @@ no_secret_values() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"--create-secrets needs bash 4 or newer, this is bash "* ]]
   [[ "$output" != *DEPLOY_REQUEST_TIMEOUT_SECONDS* ]]
+}
+
+# The value options, read from the script's own parse loop: each branch that ends in "shift 2". An option added
+# later without the value check is found here, and fails the test below.
+value_options() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" |
+    awk 'BEGIN { RS = ";;" } /shift 2/ { if (match($0, /(^|\n) *--[A-Za-z|-]+\)/)) { l = substr($0, RSTART, RLENGTH); gsub(/[ \n)]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) print a[i] } }'
+}
+
+@test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
+  opts="$(value_options)"
+  [ "$(wc -l <<<"$opts")" -ge 6 ]
+  for opt in $opts; do
+    for next in "--set=secrets.x=SENTINEL" "--set" "" "-x"; do
+      : > "$LOG"
+      run bash "$SCRIPT" dev "$opt" "$next" secrets.x=SENTINEL
+      [ "$status" -eq 2 ]
+      [[ "$output" != *SENTINEL* ]]
+      [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+      [ -z "$(cat "$LOG")" ]
+    done
+    : > "$LOG"
+    run bash "$SCRIPT" dev "$opt"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
 }

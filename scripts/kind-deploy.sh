@@ -74,7 +74,9 @@ base=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base)
-      [[ $# -ge 2 && "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || LIB_EXIT=2 die "--base needs a commit or ref"
+      # A value is a word that is present, not empty and does not start with "-"; the text is never printed.
+      [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--base needs a value (the word after it is not printed)"
+      [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || LIB_EXIT=2 die "--base needs a commit or ref (the text given is not printed)"
       base="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) LIB_EXIT=2 die "unknown option '$1' (try --help)" ;;
@@ -383,7 +385,8 @@ ok "backup Job wrote $dump; the verify Job restored it"
 step "db-backup.sh against the chart's database (its fetch Pod and copy, as admin)" "db-backup.sh"
 # The chart's own client image (on the node already, pinned by digest) is the fetch Pod's image. The
 # script's output goes to a file, printed only when the script fails. DRY_RUN is pinned: the script reads it from
-# the environment, and a caller's DRY_RUN=true would make this check pass on nothing.
+# the environment, and with DRY_RUN=true it exits before it makes the directory, so the step would fail with
+# "left 0 files" instead of checking a dump.
 fetch_image="$(yq '.postgresql.clientImage | .repository + "@" + .digest' "$CHART/values.yaml")"
 DRY_RUN=false scripts/db-backup.sh -n "$db_ns" --cronjob "$fullname-pg-backup" --pvc "$fullname-pg-backup-pvc" \
   --dest "$WORK/dumps" --fetch-image "$fetch_image" > "$WORK/db-backup.log" 2>&1 ||

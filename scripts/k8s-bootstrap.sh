@@ -72,9 +72,13 @@ bad_arg() {
   [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)"
   die "unknown option '$n' (try --help)"
 }
+# need_value OPTION COUNT WORD: an option's value is a word that is present, not empty and does not start with "-".
+# A forgotten value would otherwise take the next option (perhaps a --chart-set KEY=PASSWORD) and print it later;
+# the text is never printed.
+need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || die "$1 needs a value (the word after it is not printed)"; }
 # A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm. The text given is
 # not printed: a word after --release may be the next option, or half of a value.
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label (lower-case letters, digits and -, at most 63 characters, starting and ending with a letter or digit); the text given is not printed"; }
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
 
 # The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
 ORIG_ARGS=() prev=""
@@ -95,20 +99,23 @@ chart_files=("$CHART/values.yaml" "$CHART/values.${DEPLOY_ENV}.yaml") chart_sets
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --release|--namespace)
-      [[ $# -ge 2 ]] || die "$1 needs a value"
+      need_value "$1" $# "${2-}"
       label "$1" "$2"
       if [[ "$1" == --release ]]; then release="$2"; else namespace="$2"; fi
       shift 2 ;;
     --chart-values)
-      [[ $# -ge 2 && -f "$2" ]] || die "--chart-values needs an existing file"
+      need_value "$1" $# "${2-}"
+      [[ -f "$2" ]] || die "--chart-values needs an existing file"
       chart_files+=("$2"); shift 2 ;;
     --chart-set|--chart-set-string)
-      [[ $# -ge 2 && "$2" == *=* ]] || die "$1 needs KEY=VALUE"
+      need_value "$1" $# "${2-}"
+      [[ "$2" == *=* ]] || die "$1 needs KEY=VALUE"
       chart_sets+=("--${1#--chart-}" "$2"); shift 2 ;;
     --db) args+=(--set database.inCluster=true); shift ;;
     --no-db) args+=(--set database.inCluster=false); shift ;;
     --values)
-      [[ $# -ge 2 && -f "$2" ]] || die "--values needs an existing file"
+      need_value "$1" $# "${2-}"
+      [[ -f "$2" ]] || die "--values needs an existing file"
       files+=("$2"); args+=(-f "$2"); shift 2 ;;
     --create-secrets) create_secrets=1; shift ;;
     -h|--help) usage; exit 0 ;;

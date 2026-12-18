@@ -15,7 +15,6 @@ setup() {
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
   export LOG="$BATS_TEST_TMPDIR/calls.log"
-  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/step-summary.md"
   : > "$LOG"
   mkdir -p "$REPO_ROOT/.local"
   KIND_DIR="$(mktemp -d "$REPO_ROOT/.local/bats-kind.XXXXXX")"
@@ -207,7 +206,7 @@ deploy_fn() {
 @test "the bad-argument messages and their exit code 2 are as before" {
   run bash "$SCRIPT" --base
   [ "$status" -eq 2 ]
-  [[ "$output" == *"--base needs a commit or ref"* ]]
+  [[ "$output" == *"--base needs a value (the word after it is not printed)"* ]]
   run bash "$SCRIPT" --name lab
   [ "$status" -eq 2 ]
   [[ "$output" == *"unknown option '--name' (try --help)"* ]]
@@ -416,4 +415,31 @@ STUB
   grep -qx 'DRY_RUN=false' "$LOG"
   grep -qE 'kcs -n .*get pods -o name' "$SCRIPT"
   grep -qE 'kcs -n .*get jobs -o name' "$SCRIPT"
+}
+
+# The value options, read from the script's own parse loop: each branch that ends in "shift 2". An option added
+# later without the value check is found here, and fails the test below.
+value_options() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" |
+    awk 'BEGIN { RS = ";;" } /shift 2/ { if (match($0, /(^|\n) *--[A-Za-z|-]+\)/)) { l = substr($0, RSTART, RLENGTH); gsub(/[ \n)]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) print a[i] } }'
+}
+
+@test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
+  opts="$(value_options)"
+  [ "$(wc -l <<<"$opts")" -ge 1 ]
+  for opt in $opts; do
+    for next in "--set=secrets.x=SENTINEL" "--set" "" "-x"; do
+      : > "$LOG"
+      run bash "$SCRIPT" "$opt" "$next" secrets.x=SENTINEL
+      [ "$status" -eq 2 ]
+      [[ "$output" != *SENTINEL* ]]
+      [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+      [ -z "$(cat "$LOG")" ]
+    done
+    : > "$LOG"
+    run bash "$SCRIPT" "$opt"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
 }

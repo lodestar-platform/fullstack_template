@@ -213,10 +213,11 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 @test "a missing --node value, an unknown leg and an unknown option exit 2 with their old text" {
   run bash "$SCRIPT" --node
   [ "$status" -eq 2 ]
-  [[ "$output" == *"--node needs a leg"* ]]
+  [[ "$output" == *"--node needs a value (the word after it is not printed)"* ]]
   run bash "$SCRIPT" --node oldest
   [ "$status" -eq 2 ]
-  [[ "$output" == *"no leg 'oldest' in tools/kind-nodes.tsv (floor or newest)"* ]]
+  [[ "$output" == *"no such leg in tools/kind-nodes.tsv (floor or newest; the text given is not printed)"* ]]
+  [[ "$output" != *oldest* ]]
   run bash "$SCRIPT" --name lab
   [ "$status" -eq 2 ]
   [[ "$output" == *"unknown option '--name' (try --help)"* ]]
@@ -278,4 +279,31 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   [ "$status" -eq 1 ]
   [[ "$output" == "kind-up.sh: needs bash 4 or newer, this is bash "* ]]
   [ -z "$(cat "$LOG")" ]
+}
+
+# The value options, read from the script's own parse loop: each branch that ends in "shift 2". An option added
+# later without the value check is found here, and fails the test below.
+value_options() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" |
+    awk 'BEGIN { RS = ";;" } /shift 2/ { if (match($0, /(^|\n) *--[A-Za-z|-]+\)/)) { l = substr($0, RSTART, RLENGTH); gsub(/[ \n)]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) print a[i] } }'
+}
+
+@test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
+  opts="$(value_options)"
+  [ "$(wc -l <<<"$opts")" -ge 1 ]
+  for opt in $opts; do
+    for next in "--set=secrets.x=SENTINEL" "--set" "" "-x"; do
+      : > "$LOG"
+      run bash "$SCRIPT" "$opt" "$next" secrets.x=SENTINEL
+      [ "$status" -eq 2 ]
+      [[ "$output" != *SENTINEL* ]]
+      [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+      [ -z "$(cat "$LOG")" ]
+    done
+    : > "$LOG"
+    run bash "$SCRIPT" "$opt"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
 }
