@@ -145,6 +145,13 @@ headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -
   [ -z "$(cat "$LOG")" ]
 }
 
+@test "a refused FST_KIND_DIR is named by the variable and the rule, never by its text" {
+  FST_KIND_DIR="$BATS_TEST_TMPDIR/MARK-7f3a/kind" run bash "$SCRIPT" --delete
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"FST_KIND_DIR must be a directory under "*".local/"* ]]
+  [[ "$output" != *MARK-7f3a* ]]
+}
+
 @test "no call ever lists clusters or names another one" {
   for args in "" "--node newest" "--delete"; do
     # shellcheck disable=SC2086 # the words are the arguments
