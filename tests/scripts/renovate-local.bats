@@ -239,3 +239,54 @@ checkout() {
   [[ "$output" == *"1 dependency was not looked up"* ]]
   [[ "$output" != *"1 dependencies"* ]]
 }
+
+@test "a token in the environment is in no docker argument of validate and dry-run, and in no output" {
+  RENOVATE_GITHUB_COM_TOKEN=tok-sentinel-4711 run bash "$SCRIPT" validate
+  [ "$status" -eq 0 ]
+  [[ "$output" != *tok-sentinel-4711* ]]
+  run ! grep -q tok-sentinel-4711 "$ARGS"
+  RENOVATE_GITHUB_COM_TOKEN=tok-sentinel-4711 run bash "$SCRIPT" dry-run --log "$OUTLOG"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *tok-sentinel-4711* ]]
+  run ! grep -q tok-sentinel-4711 "$ARGS"
+}
+
+@test "a log folder that cannot be created gives one clear message and exit 1" {
+  : > "$BATS_TEST_TMPDIR/afile"
+  run bash "$SCRIPT" dry-run --log "$BATS_TEST_TMPDIR/afile/sub/dry.jsonl"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot write the Renovate log $BATS_TEST_TMPDIR/afile/sub/dry.jsonl"* ]]
+  [[ "$output" != *"failed at"* ]]
+}
+
+@test "a log that cannot be written gives one clear message and exit 1, and docker does not run" {
+  mkdir "$BATS_TEST_TMPDIR/adir"
+  run bash "$SCRIPT" dry-run --log "$BATS_TEST_TMPDIR/adir"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot write the Renovate log $BATS_TEST_TMPDIR/adir"* ]]
+  [[ "$output" != *"failed at"* ]]
+  [ ! -e "$ARGS" ]
+}
+
+@test "a TERM during the docker run removes the work folder and exits 143" {
+  # The stand-in signals its parent (the script) once, then returns.
+  cat > "$STUBS/docker" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$ARGS"
+kill -TERM "$PPID"
+exit 0
+SH
+  run bash "$SCRIPT" validate
+  [ "$status" -eq 143 ]
+  work="$(sed -n 's|^\(.*\):/tmp/renovate$|\1|p' "$ARGS")"
+  [ -n "$work" ]
+  [ ! -e "$work" ]
+}
+
+@test "the work folder is gone after a normal run too" {
+  run bash "$SCRIPT" validate
+  [ "$status" -eq 0 ]
+  work="$(sed -n 's|^\(.*\):/tmp/renovate$|\1|p' "$ARGS")"
+  [ -n "$work" ]
+  [ ! -e "$work" ]
+}
