@@ -10,6 +10,7 @@ import hashlib
 import http.client
 import importlib.util
 import io
+import ssl
 import sys
 import time
 import urllib.error
@@ -92,9 +93,12 @@ URL = "https://github.com/o/a/releases/download/v1.0.0/a.yaml"
 
 
 class _Broken(io.BytesIO):
+    def __init__(self, err: Exception | None = None) -> None:
+        super().__init__()
+        self.err = err or http.client.IncompleteRead(b"par", 10)
+
     def read(self, *_args: object) -> bytes:
-        part = b"par"
-        raise http.client.IncompleteRead(part, 10)
+        raise self.err
 
 
 def _flaky(
@@ -173,6 +177,36 @@ def test_a_503_is_tried_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     calls, sleeps = _flaky(monkeypatch, module, [_http(503), io.BytesIO(data)])
     assert module.fetch() == 0
     assert (len(calls), sleeps) == (2, [5])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _http(429),
+        TimeoutError("timed out"),
+        http.client.BadStatusLine("junk"),
+        _Broken(ssl.SSLError("bad record mac")),
+    ],
+    ids=["429", "timeout", "bad-status-line", "ssl-error-in-body"],
+)
+def test_other_network_failures_are_tried_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: object
+) -> None:
+    data = b"crd a"
+    module = _one(monkeypatch, tmp_path, data)
+    calls, sleeps = _flaky(monkeypatch, module, [answer, io.BytesIO(data)])
+    assert module.fetch() == 0
+    assert (len(calls), sleeps) == (2, [5])
+
+
+def test_a_reason_with_line_breaks_stays_one_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _one(monkeypatch, tmp_path, b"crd a")
+    _flaky(monkeypatch, module, [TimeoutError("a\nb")])
+    with pytest.raises(SystemExit):
+        module.fetch()
+    assert len(capsys.readouterr().err.strip().splitlines()) == 1
 
 
 def test_a_404_is_not_tried_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

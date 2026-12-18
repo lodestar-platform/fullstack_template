@@ -170,25 +170,25 @@ FETCH_WAITS = (5, 20)  # seconds before the second and the third attempt
 
 
 def _transient(err: Exception) -> bool:
-    """A network failure that a later attempt may not meet again."""
+    """Every network failure is tried again; an HTTP answer only for 429 and 5xx."""
     if isinstance(err, urllib.error.HTTPError):
         return err.code == 429 or err.code >= 500  # noqa: PLR2004 (HTTP status classes)
-    return isinstance(
-        err, urllib.error.URLError | ConnectionError | TimeoutError | http.client.IncompleteRead
-    )
+    return True
 
 
 def download(name: str, url: str) -> bytes:
     """The body of an https url; a network failure is tried 3 times (5 s, then 20 s apart)."""
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:
-            with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (https only, checked by the caller)
+            # 30 s, not 60: three attempts multiply it, and the chart job ends after 10 minutes.
+            with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310 (https only, checked by the caller)
                 data: bytes = response.read()
-        except (urllib.error.URLError, OSError, http.client.IncompleteRead) as err:
+        except (OSError, http.client.HTTPException) as err:
+            why = " ".join(str(err).split())  # one line, even if the reason has line breaks
             if not _transient(err):
-                die(f"{name}: download of {url} failed: {err}")
+                die(f"{name}: download of {url} failed: {why}")
             if attempt == FETCH_ATTEMPTS:
-                die(f"{name}: download of {url} failed after {attempt} attempts: {err}")
+                die(f"{name}: download of {url} failed after {attempt} attempts: {why}")
             time.sleep(FETCH_WAITS[attempt - 1])
         else:
             return data

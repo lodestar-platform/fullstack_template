@@ -392,7 +392,8 @@ no_sha256sum_path() {
   [ ! -e "$TOOLS/bin/mise" ]
 }
 
-# curl's own --retry skips a reset connection; the script retries exit 35, 52 and 56 twice more (3 tries), 5 s apart.
+# curl's own --retry skips a reset connection and an unreachable network; the script retries exit 7, 35, 52 and 56 twice more
+# (3 tries), after 5 s, then 20 s.
 # reset_stubs: opt-in stubs, reached only through the PATH of the test's own run. The curl stub logs its arguments and exits
 # with the Nth status of CURL_EXITS (the last repeats; a failing call leaves a partial file); sleep does not wait.
 reset_stubs() {
@@ -442,8 +443,10 @@ reset_install() { # the CURL_EXITS sequence
 
 @test "curl exit 56 three times fails after 3 attempts with exit 56 and leaves nothing behind" {
   reset_stubs
+  printf '#!/bin/sh\necho "$*" >> "%s/sleeps"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/stubs/sleep"
   reset_install "56"
   [ "$status" -eq 56 ]
+  [ "$(paste -sd, "$BATS_TEST_TMPDIR/sleeps")" = "5,20" ]
   [[ "$output" == *"attempt 2 of 3"* ]]
   [[ "$output" == *"attempt 3 of 3"* ]]
   [[ "$output" == *"download of mise 9.9.9 failed (curl exit 56) after 3 attempts"* ]]
