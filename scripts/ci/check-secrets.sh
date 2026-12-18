@@ -32,8 +32,11 @@
 # instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
 # per line.
 #
-# Not seen: a value in values.yaml (gitleaks reads it), a number without quotes, and a value that
-# another template file defines.
+# Not seen: a value in values.yaml (gitleaks reads it), a number without quotes, a value that another
+# template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
+# and a plain string in a list handed to include. A template this check cannot read (an empty command
+# in a pipe, brackets nested over 64 levels, a NUL byte) fails the check with its file name; the other
+# files are still read.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that
