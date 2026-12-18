@@ -18,6 +18,8 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
+  export LC_ALL=C.UTF-8
+  unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
@@ -881,7 +883,7 @@ need_script() {
   run --separate-stderr lib 'redact_add "pa ss\$word"; run_banner W t -- "pa ss\$word" "x-pa ss\$word-y"'
   [ "$status" -eq 0 ]
   [[ "$stderr" != *"pa"*"ss"*"word"* ]]
-  [[ "$stderr" == *"command "*" *** x-***-y"* || "$stderr" == *"command "*" *** x-"*"-y"* ]]
+  [[ "$stderr" == *"command "*" *** x-***-y"* ]]
 }
 
 @test "the closing line of summary is ✗ with the exit code when the script fails, even if every step passed" {
@@ -914,8 +916,8 @@ need_script() {
 }
 
 @test "the home directory is replaced only at a path boundary" {
-  run --separate-stderr lib 'HOME=/home/u; ok "/home/u2/x /home/u/y /home/u"'
-  [ "$stderr" = "✓ /home/u2/x ~/y ~" ] || [ "$stderr" = "ok /home/u2/x ~/y ~" ]
+  run --separate-stderr lib 'HOME=/srv/u; ok "/srv/u2/x /srv/u/y /srv/u"'
+  [ "$stderr" = "✓ /srv/u2/x ~/y ~" ]
 }
 
 @test "summary escapes markdown in step names and prints nothing when the summary file cannot be opened" {
@@ -937,8 +939,8 @@ need_script() {
 }
 
 @test "the home directory is replaced before punctuation, quotes and newlines, not before a name character" {
-  run --separate-stderr lib 'HOME=/home/u; ok "/home/u: \"/home/u\" (/home/u) /home/u.bak /home/u2 /home/u-x"$'"'"'\n'"'"'"/home/u"'
-  [[ "$stderr" == *'~: "~" (~) /home/u.bak /home/u2 /home/u-x'* ]]
+  run --separate-stderr lib 'HOME=/srv/u; ok "/srv/u: \"/srv/u\" (/srv/u) /srv/u.bak /srv/u2 /srv/u-x"$'"'"'\n'"'"'"/srv/u"'
+  [[ "$stderr" == *'~: "~" (~) /srv/u.bak /srv/u2 /srv/u-x'* ]]
   [[ "$stderr" == *$'\n  ~' ]]
 }
 
