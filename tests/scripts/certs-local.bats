@@ -153,3 +153,27 @@ YAML
   [ "$status" -eq 5 ]
   [[ "$output" =~ failed\ at\ certs-local:[0-9]+\ \(exit\ 5\):\ kubectl\ apply\ -f\ -\ --request-timeout=30s ]]
 }
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any kubectl call: exit 2, stdout empty, the variable named" {
+  local v
+  for v in abc "" -1 0 1.5 08; do
+    : > "$LOG"
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run --separate-stderr "$SCRIPT" --env dev --timeout 1
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    [[ "$stderr" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"*"positive whole number of seconds"* ]]
+    [ ! -s "$LOG" ]
+  done
+}
+
+@test "a valid DEPLOY_REQUEST_TIMEOUT_SECONDS gives the exact limit, the default stays 30s, and --help ignores a bad value" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=45 run "$SCRIPT" --env dev --no-ca --timeout 1
+  [ "$status" -eq 0 ]
+  grep -qx 'kubectl apply -f - --request-timeout=45s' "$LOG"
+  : > "$LOG"
+  run "$SCRIPT" --env dev --no-ca --timeout 1
+  grep -qx 'kubectl apply -f - --request-timeout=30s' "$LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: certs-local.sh"* ]]
+}

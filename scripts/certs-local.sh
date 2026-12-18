@@ -33,10 +33,11 @@
 #
 # Environment
 #   DEPLOY_RELEASE            release name, for the default namespace
-#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on each short kubectl call (default: 30); the
-#                             wait for the certificate is bounded by --timeout instead
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on each short kubectl call (default: 30); a positive
+#                             whole number of seconds, no leading zero, else exit 2; the wait
+#                             for the certificate is bounded by --timeout instead
 #
-# Exit codes: 0 ok; 1 failure (including a certificate not Ready in time); 127 kubectl or yq missing
+# Exit codes: 0 ok; 1 failure (including a certificate not Ready in time); 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl or yq missing
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -53,7 +54,7 @@ ISSUER="selfsigned"
 DO_CA="true"
 TIMEOUT_SECONDS="60"
 DRY_RUN="${DRY_RUN:-false}"
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS:-30}"
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 CERT_NAME=""
 SECRET_NAME=""
 
@@ -91,6 +92,12 @@ while [[ $# -gt 0 ]]; do
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
+
+# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
+if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  exit 2
+fi
 
 # ---- Resolve namespace (override > chart convention) ------------------------
 resolve_target() {
