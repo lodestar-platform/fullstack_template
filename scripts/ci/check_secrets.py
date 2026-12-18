@@ -496,6 +496,25 @@ def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
     return None
 
 
+def _looked_up(arg: Arg, ctx: Ctx) -> bool:
+    """A variable (or a field of it) that is only ever set from a lookup of a Secret."""
+    name = str(arg[1]).split(".")[0]
+    sets = ctx.assigns.get(name, [])
+    return arg[0] == "w" and name.startswith("$") and bool(sets) and all(
+        any(c[:3] == [("w", "lookup"), ("s", "v1"), ("s", "Secret")] for c in pipe) for pipe in sets
+    )
+
+
+def _key_names(name: str, args: list[Arg], ctx: Ctx) -> set[int]:
+    """The positions of a variable that only names an entry of a looked-up Secret, in index, get,
+    hasKey and dig: what it names is read from the cluster, so it is no value."""
+    if name in ("index", "get", "hasKey") and args and _looked_up(args[0], ctx):
+        return set(range(1, len(args)))
+    if name == "dig" and len(args) > 2 and _looked_up(args[-1], ctx):  # noqa: PLR2004
+        return set(range(len(args) - 2))
+    return set()
+
+
 def _command_hit(cmd: Command, ctx: Ctx) -> bool:
     name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
     args = cmd[1:] if name else cmd
@@ -507,8 +526,11 @@ def _command_hit(cmd: Command, ctx: Ctx) -> bool:
     if name in ("include", "template"):
         ctx = replace(ctx, relaxed=True, fields=frozenset())
     exempt, soft = _exempt(name, args)
+    entries = _key_names(name, args, ctx)
     for i, arg in enumerate(args):
         if i in exempt and (arg[0] == "s" or (name in _MESSAGE_FIRST and i == 0)):
+            continue
+        if i in entries and arg[0] == "w" and str(arg[1]).startswith("$"):
             continue
         if _arg_hit(arg, ctx, soft=i in soft):
             return True
