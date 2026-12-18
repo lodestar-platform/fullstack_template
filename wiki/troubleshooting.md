@@ -436,6 +436,7 @@ docker compose up -d
 | Namespace doesn't exist | An admin applies the bootstrap, never a hand-made namespace: `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl apply -f -` ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) |
 | Image not in registry | Ensure the `build` job of `reusable-build.yml` (in the `release.yml` run) succeeded |
 | Migration job fails | Check migration job logs |
+| `::error::helm history <release> ... failed (exit N)` | The revision lookup failed for a reason other than a missing release (cluster unreachable, access denied), so nothing was deployed. Read the stderr in the message, fix access (`deploy-ops` operation `check`), re-run the job |
 
 **Debug**:
 ```bash
