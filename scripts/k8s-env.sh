@@ -144,7 +144,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run)       DRY_RUN="true"; shift ;;
     -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
-    # Only the option's name and no argument's text: either may be (half of) a --set value.
+    # An unknown argument may be (half of) a --set value, so its text is never printed.
     *)
       # Only a name with the form of an option (--name or -x, up to the first "=") is printed.
       [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] \
