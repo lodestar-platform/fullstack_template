@@ -244,7 +244,11 @@ cmd_update() {
     if [ "${rc}" -eq 3 ]; then
       rc=0
       lookup_secret
-      [ "${SECRET_STATE}" = "found" ] || die "secret ${SECRET_NAME} could not be read after it appeared: nothing was written"
+      case "${SECRET_STATE}" in
+        found) ;;
+        missing) die "secret ${SECRET_NAME} was deleted again in the meantime: nothing was written; run the command once more" ;;
+        *) die "secret ${SECRET_NAME} could not be read after it appeared: nothing was written" ;;
+      esac
       warn_if_owned
       { { write_patch; } 2>&1 | kubectl_err_filter >&2; } || rc=$?
     fi
@@ -266,6 +270,8 @@ join_names() { local IFS=,; printf '%s' "$*" | sed 's/,/, /g'; }
 # object holds values: it stays in a variable and goes to python's stdin, never to the output or a file.
 # kubectl's stderr shows as it comes (a sign-in prompt must not wait for the end); the normal NotFound line of a
 # new Secret is not shown. A copy of it goes to a file, which holds no value: the look prints none.
+# The look ends when kubectl's stderr closes: a process that a sign-in plugin leaves running with stderr open
+# keeps the look waiting.
 lookup_secret() {
   SECRET_STATE="found"; SECRET_ERR=""; SECRET_OWNERS=""
   SECRET_KEYS=(); SECRET_KEPT=(); SECRET_CHANGED=(); SECRET_ADDED=()
@@ -374,10 +380,11 @@ write_patch() {
 }
 
 # Filters kubectl's stderr line by line as it streams, so a credential plugin's sign-in prompt or a warning shows
-# while kubectl runs. kubectl apply's error can dump the patch and the object as one-line JSON that holds every
-# value base64-encoded (the data and the last-applied annotation): those lines, and any line holding a value of 4
-# or more characters (or such a line of a multi-line value), or the base64 form of any value, are withheld and counted. Returns 0, or 3 when the
-# API said AlreadyExists (that line is not shown: the caller patches instead).
+# while kubectl runs. An error of create or patch can echo the document it was sent, with every value in base64,
+# as one-line JSON or inside a text line. Those lines are withheld and counted: a line that starts like JSON, a line
+# that holds a value of 4 or more characters (or such a line of a multi-line value), and a line that holds the
+# base64 form of any value. Returns 0, or 3 when the API said AlreadyExists (that line is not shown: the caller
+# patches instead).
 # A line shows once it ends: a partial one cannot be checked for a value. Device-code sign-in prompts end in a
 # newline; getpass-style prompts go to /dev/tty, not through here.
 kubectl_err_filter() {

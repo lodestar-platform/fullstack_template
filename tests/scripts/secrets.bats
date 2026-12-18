@@ -68,7 +68,7 @@ case " $* " in
       printf "To sign in, use the code fx-device-code\n" >&2
       read -r -t 5 _ <> "$STUB_GO_FIFO" || { printf "timed out waiting for the sign-in line to show\n" >&2; exit 1; }
     fi
-    if [[ -n "${STUB_SECRET_AFTER:-}" && -e "$(dirname "$STUB_LOG")/got/create.failed" ]]; then printf "%s" "$STUB_SECRET_AFTER"; exit 0; fi
+    if [[ -n "${STUB_SECRET_AFTER:-}" && -z "${STUB_AFTER_GONE:-}" && -e "$(dirname "$STUB_LOG")/got/create.failed" ]]; then printf "%s" "$STUB_SECRET_AFTER"; exit 0; fi
     if [[ -n "${STUB_GET_ERR:-}" ]]; then printf "%s\n" "$STUB_GET_ERR" >&2; exit 1; fi
     if [[ -z "${STUB_SECRET_OBJ:-}" ]]; then printf "Error from server (NotFound): secrets \"fx\" not found\n" >&2; exit 1; fi
     printf "%s" "$STUB_SECRET_OBJ" ;;
@@ -243,6 +243,15 @@ esac'
   [[ "$output" == *"✅ secret ${SEC} updated (1 keys)"* ]]
   [[ "$output" == *"kept 2 other key(s): X, Y"* ]]
   [[ "$output" == *"fx-helm"*"the next deploy or sync can overwrite this"* ]]
+}
+
+@test "the race where the Secret is deleted again before the second look says so and writes nothing" {
+  export STUB_SECRET_AFTER='{"metadata":{"name":"fx"},"data":{"X":"ZmFrZQ=="}}'
+  STUB_AFTER_GONE=1 STUB_CREATE_ERR='Error from server (AlreadyExists): secrets "fx" already exists' \
+    run bash "$SCRIPT" update -n ns1 --key B=fx-b
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"was deleted again in the meantime"*"run the command once more"* ]]
+  run ! grep -q "^kubectl patch" "$STUB_LOG"
 }
 
 @test "the race followed by a failing patch ends with exit 1 and no success line" {
