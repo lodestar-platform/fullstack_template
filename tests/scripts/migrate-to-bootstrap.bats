@@ -859,7 +859,7 @@ option_names() {
       -h|--help|--dry-run|--yes|--env-values-only) takes=no ;;
       *) takes=yes ;;
     esac
-    run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$o=secrets.pw=SENTINEL-hunter2"
+    run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$o=secrets.pw=SENTINEL-hunter"
     [[ "$output$stderr" != *SENTINEL* ]] || bad+=("printed: $o=")
     # The option as the last word, and an empty value (--set and --set-string take any word, an empty one too).
     if [[ "$takes" == yes ]]; then
@@ -874,7 +874,7 @@ option_names() {
       done
     fi
     for extra in "--yes" "--dry-run"; do
-      for form in "--set=secrets.pw=SENTINEL-hunter2" "--set secrets.pw=SENTINEL-hunter2"; do
+      for form in "--set=secrets.pw=SENTINEL-hunter" "--set secrets.pw=SENTINEL-hunter"; do
         : > "$LOG"
         # shellcheck disable=SC2086 # $form is two words on purpose
         run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$extra" "$o" $form
@@ -893,7 +893,7 @@ option_names() {
 }
 
 @test "a bad release, namespace, --allow-missing, timeout: refused naming the rule, never the text" {
-  for args in "--release SENTINEL_hunter2" "--namespace SENTINEL_hunter2" "--allow-missing SENTINEL-hunter2" "--timeout SENTINEL-hunter2"; do
+  for args in "--release SENTINEL_hunter2" "--namespace SENTINEL_hunter2" "--allow-missing SENTINEL-hunter" "--timeout SENTINEL-hunter"; do
     # shellcheck disable=SC2086 # two words on purpose
     run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only $args --dry-run
     [ "$status" -eq 2 ]
