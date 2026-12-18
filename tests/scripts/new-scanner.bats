@@ -339,24 +339,25 @@ EOF2
 }
 
 @test "the generated bats passes as generated, and with nothing skipped but the unfinished test once filled in" {
-  before="$(ls -A)"
   for v in "" "--gate" "--delivery pip" "--delivery pip --gate"; do
     read -ra args <<<"$v"
     _generate "${args[@]}"
     _stand_in
     # the repository's config has no pin yet (the generator does not write one)
     printf 'output:\n  base: output/security\n' > "$WORK/infra/security/config.yaml"
+    before="$(ls -A "$WORK")"
     # the outer bats put its libexec first on PATH: call the real entry point
     run env -C "$WORK" -i HOME="$BATS_TEST_TMPDIR" PATH="$PATH" "$BATS_LIBEXEC/../../bin/bats" "$WORK/infra/security/local/tests/scan-demo.bats"
     [ "$status" -eq 0 ]
     [[ "$output" == *"# skip"* ]]   # the state tests wait for the fill-in
+    # the nested run works in $WORK: nothing new may appear there
+    [ "$(ls -A "$WORK")" = "$before" ]
     _fill
     run env -C "$WORK" -i HOME="$BATS_TEST_TMPDIR" PATH="$PATH" "$BATS_LIBEXEC/../../bin/bats" "$WORK/infra/security/local/tests/scan-demo.bats"
     [ "$status" -eq 0 ]
     [[ "$output" != *"fill in the TODO parts"* ]]
+    [ "$(ls -A "$WORK")" = "$before" ]
   done
-  # nothing was written into the working folder
-  [ "$(ls -A)" = "$before" ]
 }
 
 # --- fix round 2 ---------------------------------------------------------------
@@ -438,9 +439,8 @@ EOF2
   _fill
   _stand_in
   mkdir -p "$BATS_TEST_TMPDIR/nojq"
-  for f in /usr/bin/* "$(dirname "$(command -v yq)")"/*; do
-    [ "$(basename "$f")" = jq ] || ln -sf "$f" "$BATS_TEST_TMPDIR/nojq/$(basename "$f")" 2>/dev/null || true
-  done
+  ln -sf /usr/bin/* "$(dirname "$(command -v yq)")"/* "$BATS_TEST_TMPDIR/nojq/" 2>/dev/null || true
+  rm -f "$BATS_TEST_TMPDIR/nojq/jq"
   echo 'tools: {}' > "$BATS_TEST_TMPDIR/no-pin.yaml"
   run env -i HOME="$BATS_TEST_TMPDIR" "PATH=$BATS_TEST_TMPDIR/nojq" "CONFIG_FILE=$BATS_TEST_TMPDIR/no-pin.yaml" bash "$SCAN" "$OUT" "$WORK/input"
   [ "$status" -eq 1 ]
