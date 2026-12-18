@@ -38,7 +38,7 @@
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
 # a plain string in a list handed to include, a literal, a default or a variable below a dict key outside
 # the list above (`dict "text" $p`, also when a variable holds that dict), a token in the path of a URL
-# in a variable under a key that names no secret, `set $conf.auth "password" "VALUE"`,
+# under a key that names no secret, with or without a variable, `set $conf.auth "password" "VALUE"`,
 # `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
 # `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
 # followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
@@ -46,9 +46,11 @@
 # Only a value of a Secret, or a variable set in a file that has one, is read as an expression: anything
 # else cannot fail the check that way.
 #
-# A variable that holds a URL with a password is read like the URL written under the key. A variable
-# that holds only the name of an entry (`$key := "password"`, then `index $secret.data $key`) is no
-# value when the Secret comes from `lookup` and nothing gives it fixed text (a fallback, a set).
+# A variable that holds a URL with a password is read like the URL written under the key.
+#
+# Refused although it is harmless: a variable that holds only the name of a key (`$key := "password"`,
+# then `index $secret.data $key` under such a key). Write the entry's name in place:
+# `index $secret.data "password"`.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that

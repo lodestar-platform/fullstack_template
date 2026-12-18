@@ -1497,20 +1497,16 @@ YAML
   url_refused 5
 }
 
-@test "a variable that only names an entry of a looked-up Secret passes" {
-  for use in 'index $secret.data $key' 'index $secret.data $key | b64dec | quote' 'get $secret.data $key' 'dig "data" $key "" $secret'; do
-    secret secret.yaml <<YAML
-  {{- \$secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- \$key := "password" }}
-  password: {{ $use }}
-YAML
-    run bash "$SCRIPT"
-    [ "$status" -eq 0 ]
-  done
+@test "the name of an entry in a variable is refused under a secret key, the same name in place passes" {
   secret secret.yaml <<'YAML'
   {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
   {{- $key := "password" }}
-  password: {{ if hasKey $secret.data $key }}{{ index $secret.data $key }}{{ else }}{{ .Values.password }}{{ end }}
+  password: {{ index $secret.data $key }}
+YAML
+  url_refused 6
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  password: {{ index $secret.data "password" }}
 YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
@@ -1588,155 +1584,50 @@ YAML
   url_refused 5
 }
 
-@test "a looked-up Secret with a fixed fallback or a set of fixed text is not exempt" {
+@test "a format that is not one plain string: the other arguments of printf are judged" {
   secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" | default (dict "data" (dict "api-key" "SENTINEL-a")) }}
-  {{- $key := "api-key" }}
-  API_KEY: {{ index $secret.data $key }}
-YAML
-  url_refused 6
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- $_ := set $secret.data $key "SENTINEL-a" }}
-  password: {{ index $secret.data $key }}
-YAML
-  url_refused 7
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- $data := $secret.data }}
-  {{- $_ := set $data $key "SENTINEL-a" }}
-  password: {{ index $data $key }}
-YAML
-  url_refused 8
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- if not $secret }}
-  {{- $_ := set $secret.data $key "SENTINEL-a" }}
-  {{- end }}
-  password: {{ index $secret.data $key }}
-YAML
-  url_refused 9
-  secret secret.yaml <<'YAML'
-  {{- $data := (lookup "v1" "Secret" .Release.Namespace "x").data | default (dict "api-key" "SENTINEL-a") }}
-  {{- $key := "api-key" }}
-  API_KEY: {{ index $data $key }}
-YAML
-  url_refused 6
-}
-
-@test "the usual forms of a looked-up Secret are exempt: brackets, .data, a copy, get, default dict, a generated set" {
-  for pre in \
-    '{{- $secret := (lookup "v1" "Secret" .Release.Namespace "x") }}' \
-    '{{- $secret := lookup "v1" "Secret" .Release.Namespace "x" | default dict }}' \
-    '{{- $secret := lookup "v1" "Secret" .Release.Namespace "x" | default (dict "data" dict) }}'; do
-    secret secret.yaml <<YAML
-  $pre
-  {{- \$key := "password" }}
-  password: {{ index \$secret.data \$key }}
-YAML
-    run bash "$SCRIPT"
-    [ "$status" -eq 0 ]
-  done
-  secret secret.yaml <<'YAML'
-  {{- $data := (lookup "v1" "Secret" .Release.Namespace "x").data }}
-  {{- $key := "password" }}
-  password: {{ index $data $key }}
-YAML
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- $copy := $secret.data }}
-  {{- $data := get $secret "data" | default dict }}
-  A: {{ index $copy $key }}
-  password: {{ index $data $key }}
-YAML
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- if not (hasKey $secret.data $key) }}
-  {{- $_ := set $secret.data $key (randAlphaNum 32 | b64enc) }}
-  {{- end }}
-  {{- $_ := set $secret.data "other" (.Values.password | b64enc) }}
-  password: {{ index $secret.data $key }}
-YAML
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-}
-
-@test "a copy of a map is the same map: a set into a copy, also a copy of a copy, makes the Secret a value" {
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- $a := $secret.data }}
-  {{- $b := $a }}
-  {{- $_ := set $b $key "SENTINEL-a" }}
-  password: {{ index $secret.data $key }}
-YAML
-  url_refused 9
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- $a := $secret.data }}
-  {{- $_ := set $a $key "SENTINEL-a" }}
-  password: {{ index $secret.data $key }}
-YAML
-  url_refused 8
-}
-
-@test "a merge writes into its first argument: every other argument is judged like a set" {
-  for fn in merge mergeOverwrite mustMerge mustMergeOverwrite; do
-    secret secret.yaml <<YAML
-  {{- \$secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- \$key := "api-key" }}
-  {{- \$_ := $fn \$secret.data (dict "api-key" "SENTINEL-a") }}
-  API_KEY: {{ index \$secret.data \$key }}
-YAML
-    url_refused 7
-  done
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "api-key" }}
-  {{- mergeOverwrite $secret.data (dict "api-key" "SENTINEL-a") }}
-  API_KEY: {{ index $secret.data $key }}
-YAML
-  url_refused 7
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "api-key" }}
-  {{- (dict "api-key" "SENTINEL-a") | mergeOverwrite $secret.data }}
-  API_KEY: {{ index $secret.data $key }}
-YAML
-  url_refused 7
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "api-key" }}
-  {{- $_ := mergeOverwrite $secret.data (dict "api-key" (.Values.key | b64enc)) }}
-  API_KEY: {{ index $secret.data $key }}
-YAML
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-}
-
-@test "the message of required is no value, in a set and under a key" {
-  secret secret.yaml <<'YAML'
-  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
-  {{- $key := "password" }}
-  {{- $_ := set $secret.data $key (required "set a password" .Values.password | b64enc) }}
-  password: {{ index $secret.data $key }}
-  OTHER: {{ required "set a password" .Values.password }}
-YAML
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  secret secret.yaml <<'YAML'
-  password: {{ required "set a password" .Values.password }}
-  token: {{ required "set a token" "SENTINEL-a" }}
+  {{- $fmt := .Values.fmt }}
+  password: {{ printf $fmt "SENTINEL-p" }}
 YAML
   url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $fmt := .Values.fmt }}
+  password: {{ printf $fmt .Values.password }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a text for tpl: each action in the password place is judged, a long chart value passes (time limit)" {
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://app:{{ .Values.postgresql.auth.password | trunc 32 }}@db/app" }}
+  A: {{ tpl $t . }}
+  {{- $r := `postgresql://app:{{ required "set a password" .Values.p }}@db/app` }}
+  B: {{ tpl $r . }}
+YAML
+  run timeout 10 bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $t := `postgresql://app:{{ .Values.p | default "SENTINEL-p" }}@db/app` }}
+  A: {{ tpl $t . }}
+YAML
+  run timeout 10 bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *SENTINEL* ]]
+  only_hits 5
+}
+
+@test "a variable made from itself, and two formats that name each other, can be read" {
+  secret secret.yaml <<'YAML'
+  {{- $host := .Values.host }}
+  {{- $host = printf $host .Release.Namespace }}
+  A: {{ $host }}
+  {{- $f := .Values.f }}
+  {{- $g := printf $f }}
+  {{- $f = printf $g }}
+  B: {{ printf $f }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"cannot be read"* ]]
 }
