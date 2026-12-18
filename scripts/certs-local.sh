@@ -26,6 +26,21 @@
 #       --timeout SECS     wait timeout (default: 60)
 #       --dry-run          print each command, execute nothing
 #   -h, --help
+#
+# Writes (a real run; no local file is written)
+#   a ClusterIssuer (cluster-scoped, unless --no-ca), a Certificate and its TLS secret
+#   in the app namespace. The banner and the step table go to stderr.
+#
+# Environment
+#   DEPLOY_RELEASE            release name, for the default namespace
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on each short kubectl call (default: 30); a positive
+#                             whole number of seconds, no leading zero, else exit 2; the wait
+#                             for the certificate is bounded by --timeout instead
+#
+# Exit codes: 0 ok; 1 failure (including a certificate not Ready in time), except that a failing
+#   kubectl get or apply exits with kubectl's own code; 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS;
+#   127 kubectl or yq missing; 130 / 143 / 129 stopped by INT / TERM / HUP in a real run (the
+#   step table's exit hook handles the signal)
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -42,6 +57,7 @@ ISSUER="selfsigned"
 DO_CA="true"
 TIMEOUT_SECONDS="60"
 DRY_RUN="${DRY_RUN:-false}"
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 CERT_NAME=""
 SECRET_NAME=""
 
@@ -66,6 +82,7 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
+ORIG_ARGS=("$@")   # the run banner shows the command as typed
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
@@ -78,6 +95,12 @@ while [[ $# -gt 0 ]]; do
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
+
+# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
+if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  exit 2
+fi
 
 # ---- Resolve namespace (override > chart convention) ------------------------
 resolve_target() {
@@ -106,9 +129,14 @@ need_cmd kubectl yq
 resolve_target
 read_ingress_tls
 
+# A short kubectl call gets a limit; the wait below never does (it has --timeout). A dry run
+# prints the commands without it, as it always did.
+KC_LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
+if [ "${DRY_RUN}" = "true" ]; then KC_LIMIT=""; fi
+
 # ---- Apply the ClusterIssuer (unless --no-ca) --------------------------------
 if [ "${DO_CA}" = "true" ]; then
-  lib_banner "certs-local (setup)" "env=${DEPLOY_ENV}  ns=${NAMESPACE}  issuer=${ISSUER}"
+  run_banner "certs-local" "env=${DEPLOY_ENV}  ns=${NAMESPACE}  issuer=${ISSUER}" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   log_step "applying selfsigned ClusterIssuer ${ISSUER}"
   issuer_yaml="apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
@@ -122,15 +150,17 @@ spec:
     run kubectl apply -f -
     printf '%s\n' "${issuer_yaml}" | sed 's/^/      /'
   else
+    step_begin "issuer ${ISSUER}"
     # Never overwrite a ClusterIssuer this script did not create (an ACME issuer, say).
-    owner="$(kubectl get clusterissuer "${ISSUER}" --ignore-not-found \
+    owner="$(kubectl get clusterissuer "${ISSUER}" --ignore-not-found ${KC_LIMIT:+"${KC_LIMIT}"} \
       -o 'jsonpath={.metadata.name}/{.metadata.labels.app\.kubernetes\.io/managed-by}')"
     [ -z "${owner}" ] || [ "${owner}" = "${ISSUER}/certs-local.sh" ] \
       || die "ClusterIssuer ${ISSUER} exists and is not managed by certs-local.sh; use --no-ca to sign with it, or pick another --issuer"
-    printf '%s\n' "${issuer_yaml}" | kubectl apply -f -
+    printf '%s\n' "${issuer_yaml}" | kubectl apply -f - ${KC_LIMIT:+"${KC_LIMIT}"}
+    step_end
   fi
 else
-  lib_banner "certs-local (setup)" "env=${DEPLOY_ENV}  ns=${NAMESPACE}  issuer=${ISSUER} (existing)"
+  run_banner "certs-local" "env=${DEPLOY_ENV}  ns=${NAMESPACE}  issuer=${ISSUER} (existing)" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 fi
 
 # ---- Emit + apply the Certificate ------------------------------------------
@@ -174,16 +204,21 @@ if [ "${DRY_RUN}" = "true" ]; then
   exit 0
 fi
 
-apply_certificate | run kubectl apply -f -
+step_begin "certificate"
+apply_certificate | run kubectl apply -f - ${KC_LIMIT:+"${KC_LIMIT}"}
+step_end
 
 # ---- Wait for cert-manager to populate the secret ---------------------------
 log_step "waiting up to ${TIMEOUT_SECONDS}s for secret/${SECRET_NAME}"
+step_begin "wait for Ready"
 if run kubectl wait -n "${NAMESPACE}" --for=condition=Ready \
       "certificate/${CERT_NAME}" --timeout="${TIMEOUT_SECONDS}s" >/dev/null; then
+  step_end
   log_ok "certificate issued → TLS secret ${SECRET_NAME} ready in ${NAMESPACE}"
   log_meta "trust the CA for these hosts, then add them to /etc/hosts → 127.0.0.1:"
   for d in "${DNS_NAMES[@]}"; do log_meta "    ${d}"; done
 else
+  step_end 1
   log_warn "certificate not Ready yet — check: kubectl -n ${NAMESPACE} describe certificate ${CERT_NAME}"
   exit 1
 fi

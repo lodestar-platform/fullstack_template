@@ -305,7 +305,9 @@ and remove a half-copied dump.
 ### `smoke-test.sh`
 Exercises the live HTTP surface like a real client and reports pass/fail per
 check — the "did it actually deploy and is it serving?" gate. Emits text, JSON,
-or JUnit (for CI). Exit code is non-zero on any failure.
+or JUnit (for CI). Exit code is non-zero on any failure. `-t SECS` limits each request, for the
+connect and for the whole request (default 10). A live run needs `curl` and `python3`; a missing one exits 127
+before any request.
 
 ```bash
 ./scripts/port-forward.sh --only backend &            # in one terminal
@@ -319,7 +321,8 @@ or JUnit (for CI). Exit code is non-zero on any failure.
 ```
 
 Checks: `GET /health`, `GET /healthz`, `POST /echo` round-trip,
-`GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle.
+`GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle. The item
+(named `smoke-item`) is removed even when a later check fails or the run is stopped.
 
 The cycle creates one item and reads and deletes the id the create returned, so a run leaves nothing
 behind. `--format` is checked first: an unknown value exits 2 and sends no request. `--dry-run` prints
@@ -340,6 +343,11 @@ TLS `secretName` + hosts, creates a matching Certificate, and waits for the secr
 ./scripts/certs-local.sh --env dev
 ./scripts/certs-local.sh --env dev --no-ca      # issuer already applied
 ```
+
+A real run writes a ClusterIssuer (unless `--no-ca`), a Certificate and its TLS secret, and no local file.
+The run banner and a step table (issuer, certificate, wait for Ready) go to stderr. `DEPLOY_REQUEST_TIMEOUT_SECONDS`
+(default `30`; a positive whole number, no leading zero, else exit 2) limits each short kubectl call; the wait for the certificate is bounded by `--timeout` only.
+A dry run prints its commands without the limit.
 
 ---
 
