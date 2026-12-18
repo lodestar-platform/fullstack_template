@@ -155,6 +155,9 @@ per-revision migration Job (not a hook) start, then waits for every service to b
 ./scripts/k8s-env.sh apply --env dev --dry-run
 ```
 
+> This script never prints the value of `--set` (it may be a password): the commands it prints show `--set KEY=***`, so a
+> dry-run line is not runnable as printed. Helm still gets the real value, and helm's own error for a malformed `--set` can show part of it.
+
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
 > App + db-credentials secrets render from `values.<env>.yaml`; every release
 > revision creates its own migration Job (`<fullname>-migrate-r<revision>`, kept 24 hours, not a Helm hook).
@@ -166,6 +169,9 @@ the app namespace's ResourceQuota and LimitRange, and the deployer's Role and Ro
 namespace. The config is `infra/k8s/bootstrap/values.<env>.yaml`. A cluster admin applies it; what it
 creates and how to set the deployer is in
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
+stdout is the YAML only. Only `--create-secrets` (preview) changes anything: it alone prints the run
+banner and step table on stderr (a `--chart-set` value shows as `KEY=***`), and puts
+`DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30) on its Secret reads and delete, never on a create.
 
 ```bash
 ./scripts/k8s-bootstrap.sh dev --values ~/platform-config/bootstrap-values-dev.yaml | kubectl diff -f -
@@ -180,10 +186,16 @@ current chart no longer renders, upgrades once keeping the namespaces and RBAC, 
 upgrades once with them off, and checks the result. `k8s-env.sh apply` runs it when needed. What it
 checks and refuses:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
+A real run prints the run banner (the context and the environment, no argument) and a step table on
+stderr; stdout is the plan and the `==> N.` lines. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30) limits
+its short kubectl calls, never the bootstrap's apply.
 
 ```bash
-./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values values.secret.yaml --dry-run
+./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values charts/your-service-name/values.secret.yaml --dry-run
 ```
+
+The steps it prints hide the values of `--set`, `--set-string` and `--chart-set` (`--set KEY=***`), so those lines cannot be
+copied and run as they are; a mistyped option is named, never repeated with its value.
 
 ### `kind-up.sh` and `kind-deploy.sh`
 `kind-up.sh` creates, reuses or (`--delete`) deletes the local kind cluster **`fst`**, always with
@@ -193,6 +205,9 @@ runs: images, the admin bootstrap, `ct lint` and `ct install`, the release (with
 upgrade from that commit's chart), `helm test`, a backup, its verification and a run of `db-backup.sh`, the WAF and the deployer's rights. It refuses any
 context but `kind-fst`. What each step checks:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#local-cluster-kind).
+Both print the run banner and a step table on stderr (stdout keeps its `kind-up: ...`, `==> ...` and
+`ok` lines). `kind-deploy.sh` takes `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30) for its short kubectl
+reads and deletes, never for an apply, a create, an exec or the port-forward.
 
 ```bash
 make kind-up && make kind-deploy KIND_BASE=origin/main && make kind-down   # KIND_BASE: no ~ or ^
@@ -223,11 +238,11 @@ command exits non-zero if anything FAILs, so it doubles as a CI gate.
 
 `deploy` and `all` are the only actions that change the cluster (through `k8s-env.sh apply`). For them the banner on
 stdout is gone: a run prints the run banner on stderr (the command as typed, with the value of each `--set` shown as
-`KEY=***`, or `***` when it has no `=`), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
+`KEY=***`, or `***` when it has no `=`; the dry run's printed `k8s-env.sh` command hides them the same way, an unknown option or word in an error is never printed with its value, and `render` prints every Secret's values, and the `checksum/secret` annotation (a hash of the Secret), as `***`; a value set on a key that is not a Secret, such as a ConfigMap, still shows in `render`, and helm's own output is not filtered), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
 `render` only read and keep their banner on stdout, with no step table. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`;
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
-have none. INT and TERM exit 130.
+have none. INT and TERM exit 130, HUP 129; the verify port-forward ends with the script on every exit.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
