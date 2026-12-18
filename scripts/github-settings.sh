@@ -23,8 +23,10 @@
 # --backup-dir (default: under ~/.local/state) is a parent: each --apply makes its own folder in it (timestamp and
 # process id, mode 700, refused if it exists), so a second run never overwrites the first run's backup. Files are 600
 # (they hold variable values). Saved before they are overwritten: rulesets, Actions permissions, environments, deployment
-# rules, variables, the label and the repository record. Not saved: the secret scanning, vulnerability reporting,
-# Dependabot, immutable releases and fork approval switches (plain flags; a refused one is only a skip).
+# rules, variables, the label, the fork approval and the repository record (without temp_clone_token, a temporary
+# credential; for an admin it holds the secret scanning, push protection and Dependabot security updates settings).
+# Not saved: private vulnerability reporting, Dependabot alerts and immutable releases (plain switches; a refused one is
+# only a skip), and the fork approval when GitHub refuses to read it (a note says so).
 # Rulesets and the deployment rules of each environment are read as one page of 100; with 100 entries the script stops
 # before the first change instead of guessing.
 #
@@ -136,9 +138,9 @@ exit_hook_add rm -f "$ERRF"
 # An --apply that stops before the end says what was sent. It runs on an error exit, a die and a signal.
 half_way() {
   [[ "$MODE" == apply && "$CHANGING" == 1 && "$FINISHED" == 0 ]] || return 0
-  local saved="no backup was needed so far"
+  local saved="no backup was written"
   ((BACKUP_MADE)) && saved="backups of what was overwritten: $RUN_DIR"
-  echo "# stopped half-way: $SENT change(s) sent (a refused one counts), nothing is taken back; $saved; the security flags and the fork approval are not saved (plain switches); it is safe to run again (it reads the state and updates in place)" >&2
+  echo "# stopped half-way: $SENT change(s) sent (a refused one counts), nothing is taken back; $saved; not saved: private vulnerability reporting, Dependabot alerts and immutable releases (plain switches), and the fork approval when its read was refused; it is safe to run again (it reads the state and updates in place)" >&2
 }
 exit_hook_add half_way
 
@@ -274,11 +276,11 @@ preflight() {
   # create a second ruleset of the same name or miss a stale deployment rule.
   local list n e
   list="$(get "/repos/$REPO/rulesets?per_page=100")"
-  n="$(jq 'if type == "array" then length else 0 end' <<<"${list:-[]}")"
+  n="$(jq 'if type == "array" then length else 0 end' <<<"${list:-[]}")" || die "cannot read the answer for the rulesets"
   [[ "$n" -lt 100 ]] || die "the answer holds 100 rulesets, one full page; this script reads no second page and would risk a second ruleset of the same name. Remove or merge rulesets by hand first"
   for e in "${ENVS[@]}"; do
     list="$(get "/repos/$REPO/environments/$e/deployment-branch-policies?per_page=100")"
-    n="$(jq '.branch_policies // [] | length' <<<"${list:-$EMPTY}")"
+    n="$(jq '.branch_policies // [] | length' <<<"${list:-$EMPTY}")" || die "cannot read the answer for the deployment rules of $e"
     [[ "$n" -lt 100 ]] || die "environment $e has 100 deployment rules, one full page; this script reads no second page and would risk a duplicate or a missed stale rule. Remove rules by hand first"
   done
   repo_json="$(get "/repos/$REPO")"
@@ -368,10 +370,11 @@ policies() { # env: create the missing rules, delete every rule that is not want
   # Each jq runs on its own line, so a jq failure stops the run (inside [[ "$(...)" ]] or < <(...) it would be lost).
   wanted="$(wanted_policies "$env")"
   while read -r type name; do
-    n="$(jq -r --arg n "$name" --arg t "$type" '[.branch_policies[]? | select(.name == $n and .type == $t)] | length' <<<"${have:-$EMPTY}")"
+    [[ -n "$type" && -n "$name" ]] || continue
+    n="$(jq -r --arg n "$name" --arg t "$type" '[.branch_policies[]? | select(.name == $n and .type == $t)] | length' <<<"${have:-$EMPTY}")" || die "cannot read the answer for the deployment rules of $env"
     [[ "$n" != 0 ]] || api POST "$base" "$(jq -nc --arg n "$name" --arg t "$type" '{name: $n, type: $t}')"
   done <<<"$wanted"
-  rows="$(jq -r '.branch_policies[]? | [.id, (.type // "branch"), .name] | @tsv' <<<"${have:-$EMPTY}")"
+  rows="$(jq -r '.branch_policies[]? | [.id, (.type // "branch"), .name] | @tsv' <<<"${have:-$EMPTY}")" || die "cannot read the answer for the deployment rules of $env"
   while IFS=$'\t' read -r id type name; do
     [[ -n "$id" ]] || continue
     line="$type $name"
@@ -432,15 +435,24 @@ variables() {
 
 # --- the Actions policy: https://docs.github.com/en/rest/actions/permissions ---
 actions_policy() {
-  local patterns have_sha perm
+  local patterns have_sha perm allowed fork
   patterns="$(allowlist | jq -R . | jq -sc .)"
   perm="$(get "/repos/$REPO/actions/permissions")"
   backup "/repos/$REPO/actions/permissions" "$perm"
   # The selected-actions list exists only while allowed_actions is "selected" (the default is "all").
-  if [[ "$(jq -r '.allowed_actions // empty' <<<"${perm:-$EMPTY}")" == selected ]]; then
+  allowed="$(jq -r '.allowed_actions // empty' <<<"${perm:-$EMPTY}")" || die "cannot read the answer for the Actions permissions"
+  if [[ "$allowed" == selected ]]; then
     backup "/repos/$REPO/actions/permissions/selected-actions"
   fi
   backup "/repos/$REPO/actions/permissions/workflow"
+  # The fork approval has three values; the old one is saved when GitHub lets us read it, and the run goes on if not.
+  if [[ "$MODE" == apply ]]; then
+    if fork="$(gh api "${GH_ARGS[@]}" "/repos/$REPO/actions/permissions/fork-pr-contributor-approval" 2>"$ERRF")"; then
+      backup "/repos/$REPO/actions/permissions/fork-pr-contributor-approval" "$fork"
+    else
+      note "fork pull request approval: old value not saved (the read was refused: $(tr '\n' ' ' <"$ERRF"))"
+    fi
+  fi
   if ! try PUT "/repos/$REPO/actions/permissions" '{"enabled": true, "allowed_actions": "selected", "sha_pinning_required": true}'; then
     [[ "$LAST_ERR" == *422* ]] || die "PUT actions/permissions failed: $LAST_ERR"
     skip "sha_pinning_required was refused (422): $LAST_ERR"
@@ -457,8 +469,14 @@ actions_policy() {
 
 # --- repository security and the template flag: https://docs.github.com/en/rest/repos/repos ---
 repo_security() {
-  # The merge settings are saved with the repository record; the switches below are plain flags and are not saved.
-  backup "/repos/$REPO"
+  # The repository record holds the merge settings and, for an admin, security_and_analysis. temp_clone_token is a
+  # temporary read credential: it is never written.
+  local rec
+  rec="$(get "/repos/$REPO")"
+  if [[ -n "$rec" ]]; then
+    rec="$(jq 'del(.temp_clone_token)' <<<"$rec")" || die "cannot read the answer for the repository record"
+    backup "/repos/$REPO" "$rec"
+  fi
   soft "secret scanning and push protection" PATCH "/repos/$REPO" '{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}'
   soft "private vulnerability reporting" PUT "/repos/$REPO/private-vulnerability-reporting"
   # Dependabot is limited to security updates (.github/dependabot.yml): these two switch them on. Not saved (both are plain flags).

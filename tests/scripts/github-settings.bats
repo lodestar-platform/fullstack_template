@@ -4,6 +4,7 @@
 # No real GitHub API is ever called. GET answers come from files in $STUB_DIR named after the path.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2016,SC2030,SC2031,SC2034  # stub bodies are written verbatim; the policies test sets variables the extracted function reads
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -813,7 +814,7 @@ ENVF
   [ "$status" -eq 1 ]
   [[ "$output" == *"100 rulesets"* ]]
   [ "$(mutating)" -eq 0 ]
-  [ ! -e "$BATS_TEST_TMPDIR/bk" ]
+  [ ! -e "$XDG_STATE_HOME/github-settings-backups" ]
 }
 
 @test "100 deployment rules in the answer stop the run before the first change" {
@@ -842,12 +843,13 @@ ENVF
   : > "$STUB_DIR/_repos_o_r_actions_permissions"
   : > "$STUB_DIR/_repos_o_r_actions_permissions_selected-actions"
   : > "$STUB_DIR/_repos_o_r_actions_permissions_workflow"
+  : > "$STUB_DIR/_repos_o_r_actions_permissions_fork-pr-contributor-approval"
   echo '^PUT /repos/o/r/actions/permissions ' > "$STUB_DIR/FAIL"
   echo "gh: Server Error (HTTP 500)" > "$STUB_DIR/FAIL_MSG"
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/none"
   [ "$status" -eq 1 ]
   [[ "$output" == *"stopped half-way"* ]]
-  [[ "$output" == *"no backup was needed so far"* ]]
+  [[ "$output" == *"no backup was written"* ]]
   [[ "$output" != *"overwritten: "* ]]
   [ ! -e "$BATS_TEST_TMPDIR/bk/none" ]
 }
@@ -872,4 +874,87 @@ ENVF
   run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
   [ "$status" -eq 3 ]
   [[ "$output" != *"half-way"* ]]
+}
+
+# A jq that fails on one expression and is the real jq otherwise.
+stub_jq_fail() {
+  local real
+  real="$(command -v jq)"
+  printf '#!/usr/bin/env bash\n[[ "$*" != *"$STUB_JQ_FAIL"* ]] || { echo "jq: stub failure" >&2; exit 5; }\nexec "%s" "$@"\n' "$real" > "$B/jq"
+  chmod +x "$B/jq"
+}
+
+@test "a jq failure on the Actions permissions stops the run with a named message, before the allow-list is replaced" {
+  applied_state
+  stub_jq_fail
+  export STUB_JQ_FAIL='.allowed_actions'
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the answer for the Actions permissions"* ]]
+  [ "$(count 'gh api -X PUT .*selected-actions')" -eq 0 ]
+}
+
+@test "a jq failure on the rulesets or the deployment rules exits 1 with a message that names the read" {
+  applied_state
+  stub_jq_fail
+  export STUB_JQ_FAIL='then length'
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the answer for the rulesets"* ]]
+  export STUB_JQ_FAIL='@tsv'
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the answer for the deployment rules of"* ]]
+}
+
+@test "the repository record is saved without temp_clone_token, which appears in no file and no output" {
+  applied_state
+  echo '{"private":false,"default_branch":"main","allow_squash_merge":false,"temp_clone_token":"tok-made-up-4711"}' > "$STUB_DIR/_repos_o_r"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/t"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *tok-made-up-4711* ]]
+  local f
+  f="$(find "$BATS_TEST_TMPDIR/bk/t" -name '*repos_o_r.json')"
+  [ -n "$f" ]
+  grep -q allow_squash_merge "$f"
+  run ! grep -rq tok-made-up-4711 "$BATS_TEST_TMPDIR/bk/t"
+}
+
+@test "the fork approval is saved when it can be read; when the read is refused a note says so and the run goes on" {
+  applied_state
+  echo '{"approval_policy":"first_time_contributors"}' > "$STUB_DIR/_repos_o_r_actions_permissions_fork-pr-contributor-approval"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/f1"
+  [ "$status" -eq 0 ]
+  grep -rq first_time_contributors "$BATS_TEST_TMPDIR/bk/f1"
+  echo '^GET /repos/o/r/actions/permissions/fork-pr-contributor-approval' > "$STUB_DIR/FAIL"
+  echo "gh: Forbidden (HTTP 403)" > "$STUB_DIR/FAIL_MSG"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/f2"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"old value not saved"* ]]
+  [ "$(count 'gh api -X PUT .*fork-pr-contributor-approval')" -ge 1 ]
+}
+
+@test "a backup place that cannot be written: the end line says no backup was written" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/ro"
+  chmod 500 "$BATS_TEST_TMPDIR/ro"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/ro/sub"
+  chmod 700 "$BATS_TEST_TMPDIR/ro"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot make the backup folder"* ]]
+  [[ "$output" == *"no backup was written"* ]]
+  [[ "$output" != *"needed so far"* ]]
+}
+
+@test "policies sends no rule when the wanted list is empty" {
+  eval "$(sed -n '/^policies() {/,/^}/p' "$SCRIPT")"
+  get() { echo '{"branch_policies":[]}'; }
+  api() { echo "API $*"; }
+  backup() { :; }
+  wanted_policies() { :; }
+  EMPTY='{}'
+  REPO=o/r
+  run policies dev
+  [ "$status" -eq 0 ]
+  [[ "$output" != *API* ]]
 }
