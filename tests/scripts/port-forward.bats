@@ -39,6 +39,14 @@ case " $* " in
 esac'
 }
 
+# python3 that fails (exit 7) at the STUB_PY_FAIL_AT-th call, and is the real one otherwise
+py_fail_at() {
+  PYREAL="$(PATH="${PATH#"$STUB_BIN":}" command -v python3)"
+  export PYREAL STUB_PY_FAIL_AT="$1" PYCOUNT="$BATS_TEST_TMPDIR/py.count"
+  : > "$PYCOUNT"
+  stub python3 'echo x >> "$PYCOUNT"; [[ "$(wc -l < "$PYCOUNT")" -eq "$STUB_PY_FAIL_AT" ]] && exit 7; exec "$PYREAL" "$@"'
+}
+
 @test "--help prints the usage and exits 0 before any kubectl call" {
   run bash "$SCRIPT" --help
   [ "$status" -eq 0 ]
@@ -153,4 +161,43 @@ esac'
   [ "$status" -eq 0 ]
   [[ "$output" == *"✅ forwards are live — press Ctrl-C to stop"* ]]
   [[ "$output" == *"✅ all port-forwards stopped"* ]]
+}
+
+@test "--help prints the usage on stdout and exits 0 with no kubectl and no python3 on PATH" {
+  stubs_path_without kubectl python3
+  run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: port-forward.sh [options]"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "kubectl port-forward never carries a --request-timeout" {
+  run bash "$SCRIPT" -n ns1 --no-wait
+  stub_called "kubectl port-forward -n ns1 deployment/fx-backend 8000:8000"
+  run ! grep -e '--request-timeout' "$STUB_LOG"
+}
+
+@test "a tunnel that never opens and a missing --only match are not ERR-trap reports" {
+  stub_nosleep
+  run bash "$SCRIPT" -n ns1 --only backend --port backend=1
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"failed at port-forward"* ]]
+  run bash "$SCRIPT" -n ns1 --no-wait --only nope
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"failed at port-forward"* ]]
+}
+
+@test "the preview keeps the same lines on stderr and stdout: nothing new on stderr" {
+  run --separate-stderr bash "$SCRIPT" -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[backend] http://127.0.0.1:8000 -> deployment/fx-backend:8000"* ]]
+  [[ "$stderr" == *"dry-run: nothing was started"* ]]
+  [ "$(grep -c . <<<"$stderr")" -eq 1 ]
+}
+
+@test "a command that fails outside any check is reported by the ERR trap: file, line, command, exit code" {
+  py_fail_at 1   # the first call resolves the namespace
+  run bash "$SCRIPT" --dry-run
+  [ "$status" -eq 7 ]
+  [[ "$output" =~ failed\ at\ port-forward:[0-9]+\ \(exit\ 7\):\ NAMESPACE= ]]
 }
