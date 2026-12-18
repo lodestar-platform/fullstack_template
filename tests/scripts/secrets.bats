@@ -5,7 +5,7 @@
 # "# bug: fixed in T2x". Only throwaway values ("fx-...") are used.
 # -----------------------------------------------------------------------------
 
-# shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
+# shellcheck disable=SC2016,SC2030,SC2031 # stub bodies are single-quoted on purpose; STUB_* exports are per test
 bats_require_minimum_version 1.5.0
 
 load lib/stubs

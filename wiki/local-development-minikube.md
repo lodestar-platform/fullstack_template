@@ -511,6 +511,8 @@ make k8s-secrets DEPLOY_ENV=local                 # update from .env (keys only;
 ./scripts/secrets.sh delete --env local --yes
 ```
 
+`update` changes only the keys it is given and leaves the others as they are. To remove a key, run `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
+
 ---
 
 ## Step 12: Database backup

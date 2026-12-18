@@ -262,14 +262,19 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ```
 
 ### `secrets.sh`
-Create-or-update a `generic` Secret from a `.env` or `--key KEY=VALUE` pairs (a
-`--key` value beats the file's), or inspect/delete one. Values are masked
-everywhere and reach kubectl on pipes, never on its command line; `show` lists
-only key names. A `--key` value is on the script's own command line while it
-runs, where other processes can read it: keep secrets in the file. `update`
-writes the full set of keys: a key an earlier `update` wrote and this one leaves
-out is removed (keys the chart wrote stay). It refuses an empty set, and never
-writes the `.env.example` fallback, whose values are placeholders.
+Create a `generic` Secret, or change and add keys in it, from a `.env` or
+`--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
+one. Values are masked everywhere and reach kubectl on stdin, never on its
+command line; `show` lists only key names. A `--key` value is on the script's
+own command line while it runs, where other processes can read it: keep secrets
+in the file. `update` changes only the keys it is given and leaves every other
+key as it is; it says which it kept (`kept N other key(s): A, B`), and
+`--dry-run` says which would change, be added and be kept. It warns when
+another tool owns the Secret (a `managed-by` label or an owner reference). There
+is no option to remove a key; run
+`kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
+It refuses an empty set, and never writes the `.env.example` fallback, whose
+values are placeholders.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
