@@ -536,7 +536,7 @@ option_names() {
       -h|--help|--no-wait|--dry-run|-y|--yes) takes=no ;;
       *) takes=yes ;;
     esac
-    run --separate-stderr bash "$SCRIPT" apply --env dev "$o=secrets.pw=SENTINEL-hunter2"
+    run --separate-stderr bash "$SCRIPT" apply --env dev "$o=secrets.pw=SENTINEL-hunter"
     [[ "$output$stderr" != *SENTINEL* ]] || bad+=("printed: $o=")
     # The option as the last word, and an empty value (--set takes any word, an empty one too).
     if [[ "$takes" == yes ]]; then
@@ -551,7 +551,7 @@ option_names() {
       done
     fi
     for extra in "--no-wait" "--dry-run"; do
-      for form in "--set=secrets.pw=SENTINEL-hunter2" "--set secrets.pw=SENTINEL-hunter2"; do
+      for form in "--set=secrets.pw=SENTINEL-hunter" "--set secrets.pw=SENTINEL-hunter"; do
         : > "$LOG"
         # shellcheck disable=SC2086 # $form is two words on purpose
         run --separate-stderr bash "$SCRIPT" apply --env dev --release svc "$extra" "$o" $form
