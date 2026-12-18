@@ -16,7 +16,17 @@ setup() {
   : > "$LOG"
   cat > "$B/helm" <<'STUB'
 #!/usr/bin/env bash
-echo "helm $*" >> "$LOG"
+{ printf 'helm'; printf ' %q' "$@"; echo; } >> "$LOG"
+# A failing or interrupted install; the failure text carries what helm echoes of its input.
+[[ -z "${STUB_UPGRADE_FAIL-}" || "$1" != upgrade ]] || { echo "Error: INSTALLATION FAILED: ${STUB_UPGRADE_FAIL}" >&2; exit 7; }
+# fd 1 and 2 as the script got them: a pipe in between would be a filter on helm's output.
+[[ "$1" != upgrade ]] || [[ ! -p /dev/fd/1 && ! -p /dev/fd/2 ]] || echo pipe > "$LOG.pipe"
+# Waits for an INT sent to its process group, then finishes its own handler (a cancel), as helm does.
+if [[ -n "${STUB_UPGRADE_WAIT-}" && "$1" == upgrade ]]; then
+  trap 'echo "helm: cancelling"; sleep 0.3; echo done > "$LOG.cancelled"; exit 130' INT
+  : > "$LOG.ready"
+  for ((i = 0; i < 200; i++)); do sleep 0.1; done  # bounded: about 20 s, if the test's python dies
+fi
 # The bootstrap's render (and its render of the app's Role); the release's render (for the
 # migration) is the stored manifest itself.
 [[ "$1 $2" != "template bootstrap" ]] || echo "kind: Namespace # rendered"
@@ -50,11 +60,18 @@ STUB
 echo "kubectl $*" >> "$LOG"
 [[ "$*" != *"apply -f -" ]] || sed 's/^/stdin: /' >> "$LOG"
 [[ "$1" != --context ]] || shift 2
+[[ "$1" != -n ]] || shift 2
 case "$1 $2" in
   "config get-contexts") echo stub-ctx ;;
   "config current-context") echo stub-ctx ;;
   "config view") echo "https://stub.invalid" ;;
   "auth can-i") echo "${STUB_CAN:-yes}" ;;
+  "get namespace") # the status pre-check; STUB_NS_ERR is kubectl's own error text for a failed check
+    [[ -z "${STUB_NS_ERR-}" ]] || { echo "$STUB_NS_ERR" >&2; exit 1; }
+    [[ -z "${STUB_NS_MISSING-}" ]] || { echo "Error from server (NotFound): namespaces \"$3\" not found" >&2; exit 1; }
+    echo "namespace/$3" ;;
+  "get deployment"|"get pod"|"get service") [[ -z "${STUB_NS_MISSING-}" ]] || echo "No resources found in ns namespace." >&2 ;;
+  "rollout status") [[ -z "${STUB_NS_MISSING-}" ]] || { echo "Error from server (NotFound): deployments.apps \"x\" not found" >&2; exit 1; } ;;
   "get namespaces") # the stored Namespace, live, with Helm's record of the release svc in that namespace
     n="$(sed -n 's/^  name: //p' <<<"${STUB_MANIFEST-}" | tr -d '\r' | head -n 1)"
     [[ -z "$n" || "$*" != *"jsonpath={range"* ]] || printf '\t%s\tsvc\t%s\t\n' "$n" "$n" ;;
@@ -65,6 +82,17 @@ STUB
   # A stored Namespace document, named as Helm stores it (the migration refuses a Namespace, PVC or
   # Secret document without a name).
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
+}
+
+# refused_unseen RULE ARGS... — ARGS are a misuse: exit 2, RULE on stderr, no SENTINEL, no kubectl or helm call.
+refused_unseen() {
+  local rule="$1"; shift
+  : > "$LOG"
+  run --separate-stderr bash "$SCRIPT" "$@"
+  [ "$status" -eq 2 ] || { echo "exit $status: $*"; return 1; }
+  [[ "$output$stderr" != *SENTINEL* ]] || { echo "printed: $*"; return 1; }
+  [[ "$stderr" == *"$rule"* ]] || { echo "message: $* -> $stderr"; return 1; }
+  [ ! -s "$LOG" ] || { echo "called a tool: $*"; return 1; }
 }
 
 @test "apply pipes the bootstrap into kubectl before the chart, and the chart creates no namespace" {
@@ -129,7 +157,7 @@ STUB
   STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait \
     --values "$BATS_TEST_TMPDIR/extra.yaml" --set a=b
   [ "$status" -eq 0 ]
-  [[ "$output" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --values $BATS_TEST_TMPDIR/extra.yaml --set a=b --yes"* ]]
+  [[ "$output" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --values $BATS_TEST_TMPDIR/extra.yaml --set a=*** --yes"* ]]
   grep -q "^helm upgrade svc .*-f $BATS_TEST_TMPDIR/extra.yaml --set a=b .*namespaces.create=true" "$LOG"
 }
 
@@ -287,15 +315,346 @@ STUB
   run ! grep -q "^helm uninstall" "$LOG"
 }
 
-@test "delete with no terminal and no --yes exits 0 and uninstalls nothing" {
-  command -v setsid >/dev/null || skip "setsid is missing"
-  run setsid -w bash "$SCRIPT" delete --env qa --release svc
-  [ "$status" -eq 0 ]
-  run ! grep -q "^helm uninstall" "$LOG"
-}
-
 @test "delete --yes uninstalls the release" {
   run bash "$SCRIPT" delete --env qa --release svc --yes
   [ "$status" -eq 0 ]
   grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
+
+# ---- T2k1: status on an empty environment, and the exit codes of the refusals --------------------
+@test "status with the namespace missing warns, makes no get or rollout call and exits 0" {
+  STUB_NS_MISSING=1 run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"⚠  namespace svc-qa does not exist: nothing is deployed to qa (deploy with make k8s-deploy)"* ]]
+  run ! grep -q "^kubectl -n svc-qa get \|rollout" "$LOG"
+}
+
+@test "status: an error from the namespace check that is not NotFound fails (exit 1) and shows kubectl's cause" {
+  for err in 'Error from server (Forbidden): namespaces "svc-qa" is forbidden: User "x" cannot get resource' \
+             'Unable to connect to the server: dial tcp 10.0.0.1:443: i/o timeout' \
+             'error: no context exists with the name: "gone"'; do
+    : > "$LOG"
+    STUB_NS_ERR="$err" run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"$err"* ]]
+    [[ "$stderr" != *"does not exist"* ]]
+    run ! grep -q "rollout" "$LOG"
+  done
+}
+
+@test "status with an existing namespace still runs the three gets and the rollouts" {
+  run bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^kubectl -n svc-qa get " "$LOG")" -eq 3 ]
+  grep -q "^kubectl -n svc-qa rollout status" "$LOG"
+}
+
+@test "--only with an unknown step name: an error with the valid keys on stderr, not the text given, exit 2" {
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only backend,nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"❌ unknown step in --only (the text given is not printed); valid: "* ]]
+  [[ "$output$stderr" != *nosuch* ]]
+  [[ "$stderr" =~ valid:\ [a-z]+(,[a-z]+)*$ ]]
+  run ! grep -q "^kubectl -n" "$LOG"
+}
+
+@test "delete with no terminal and no --yes exits 2 naming --yes and LIB_ASSUME_YES, and uninstalls nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run --separate-stderr setsid -w bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"❌ "*"--yes"*"LIB_ASSUME_YES=true"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "delete with LIB_ASSUME_YES=true and no terminal uninstalls" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_ASSUME_YES=true run setsid -w bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
+
+@test "--only is checked before the cluster: with no reachable cluster an unknown name exits 2, not 1" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\n[[ "$1" != cluster-info ]] || exit 1\n' > "$B/kubectl"
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"unknown step in --only "*"; valid: "* ]]
+}
+
+@test "--only with an empty name exits 2 with its own message" {
+  for v in "," "backend,,frontend" ",backend" " "; do
+    run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only "$v"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"empty step name in --only; valid: "* ]]
+  done
+}
+
+@test "--only backend, (one trailing comma) still works and runs only backend" {
+  run bash "$SCRIPT" status --env qa --release svc --only backend,
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "rollout status" "$LOG")" -eq 1 ]
+}
+
+# ---- TSV: the values of --set are never printed by the script (a password may be one) -------------
+@test "--set values: apply shows the key and ***, and helm still gets the whole value" {
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait --set 'secrets.dbPassword=SENTINEL pw*x' --set a=1,b=2 --set flag
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL* && "$output" != *"pw*x"* ]]
+  [[ "$output" == *"helm upgrade --install svc "*"--set secrets.dbPassword=*** --set a=*** --set *** -n svc-dev"* ]]
+  grep -qF -- 'upgrade --install svc ' "$LOG"
+  grep -qF -- '--set secrets.dbPassword=SENTINEL\ pw\*x --set a=1\,b=2 --set flag -n svc-dev' "$LOG"
+}
+
+@test "--set values: the migration path prints and runs without the value on screen, helm gets it three times" {
+  STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"still owns its Namespace"* ]]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"--set secrets.dbPassword=*** --yes"* ]]
+  [ "$(grep -c -- "^helm upgrade .*--set secrets.dbPassword=SENTINEL-pw" "$LOG")" -eq 3 ]
+}
+
+@test "--set values: a dry run shows key=*** for each helm value flag and runs nothing" {
+  STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait --dry-run --set secrets.dbPassword=SENTINEL-pw --set a=1,b=2
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" != *"a=1,b=2"* ]]
+  [ "$(grep -c -- "--set secrets.dbPassword=\*\*\* --set a=\*\*\*" <<<"$output")" -ge 3 ]
+  run ! grep -q "^helm upgrade" "$LOG"
+}
+
+@test "--set values: a failing helm keeps its exit code and its own text, and the failure line names the command without the value" {
+  STUB_UPGRADE_FAIL="attempt 1 of 3, production, info" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 7 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"INSTALLATION FAILED: attempt 1 of 3, production, info"* ]]
+  [[ "$output" == *"helm upgrade failed (exit 7): helm upgrade --install svc "*"--set secrets.dbPassword=***"* ]]
+}
+
+@test "--set values: helm gets the script's own stdout and stderr, not a pipe" {
+  rc=0
+  bash "$SCRIPT" apply --env dev --release svc --no-wait --set a=bcde > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || rc=$?
+  [ "$rc" -eq 0 ]
+  [ ! -e "$LOG.pipe" ]
+}
+
+@test "--set values: helm gets the script's own stdout and stderr on the migration path too" {
+  rc=0
+  STUB_MANIFEST="$NS_DOC" bash "$SCRIPT" apply --env dev --release svc --no-wait --set a=bcde > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || rc=$?
+  [ "$rc" -eq 0 ]
+  [ "$(grep -c "^helm upgrade" "$LOG")" -eq 3 ]
+  [ ! -e "$LOG.pipe" ]
+}
+
+@test "--set values: an INT to the process group lets helm finish its cancel; the exit code is helm's 130" {
+  out="$BATS_TEST_TMPDIR/out"
+  rc="$(STUB_UPGRADE_WAIT=1 SCRIPT="$SCRIPT" OUT="$out" python3 -I - <<'PY'
+import os, signal, subprocess, sys, time
+env = os.environ
+p = subprocess.Popen(["bash", env["SCRIPT"], "apply", "--env", "dev", "--release", "svc", "--no-wait",
+                      "--set", "secrets.dbPassword=SENTINEL-pw"],
+                     stdout=open(env["OUT"], "w"), stderr=subprocess.STDOUT, start_new_session=True)
+try:
+    for _ in range(300):
+        if os.path.exists(env["LOG"] + ".ready"):
+            break
+        time.sleep(0.1)
+    os.killpg(p.pid, signal.SIGINT)
+    print(p.wait(timeout=30))
+except Exception as e:
+    print("error", e)
+finally:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+PY
+)"
+  [ -e "$LOG.cancelled" ]
+  [ "$rc" -eq 130 ]
+  [[ "$(cat "$out")" != *SENTINEL-pw* ]]
+}
+
+@test "--set values: helm's own words (production, info) are not filtered, and a short value is hidden in the command" {
+  STUB_UPGRADE_FAIL="attempt 1 of true, production, info" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set n=1 --set on=true --set mode=production
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"INSTALLATION FAILED: attempt 1 of true, production, info"* ]]
+  [[ "$output" == *"--set n=*** --set on=*** --set mode=***"* ]]
+}
+
+@test "an option written --set=KEY=VALUE is refused naming only the option, and says the form" {
+  run bash "$SCRIPT" apply --env dev --set=secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 2 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"Unknown option: --set "*"--set KEY=VALUE"* ]]
+}
+
+@test "a stray word is refused without its text (it may be half of an unquoted value)" {
+  run bash "$SCRIPT" apply --env dev --set a=b SENTINEL-pw
+  [ "$status" -eq 2 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"unexpected argument"* ]]
+}
+
+@test "a second word that starts with - is not printed as an option unless it has the form of one" {
+  run bash "$SCRIPT" apply --env dev --set k=abc -x9Q
+  [ "$status" -eq 2 ]
+  [[ "$output" != *x9Q* ]]
+  [[ "$output" == *"unexpected argument"* ]]
+  run bash "$SCRIPT" apply --env dev --bogus-opt=abc
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unknown option: --bogus-opt "* && "$output" != *abc* ]]
+}
+
+@test "--help says the script never prints VALUE and that helm's own error can" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"never prints VALUE"*"helm's own error for a malformed --set can"* ]]
+}
+
+# ---- TSV: an option whose value was forgotten takes the next word; that word is never printed ------
+# option_names FILE — the option names in FILE's parse loop, read from its case patterns: --foo), -f|--foo) and
+# --foo=*). An option added later is covered by the tests below without a change here.
+option_names() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)?[|)]' | tr -d '=*|)' | sort -u
+}
+
+@test "the reader of the option names finds every form of a case pattern, --foo=*) too" {
+  # shellcheck disable=SC2016 # the text of a script
+  printf '%s\n' 'while [[ $# -gt 0 ]]; do' '  case "$1" in' '    -a|--one) x ;;' '    --two=*) x ;;' \
+    '    --three|--three=*) x ;;' '  esac' 'done' '    --outside) x ;;' > "$BATS_TEST_TMPDIR/loop.sh"
+  [ "$(option_names "$BATS_TEST_TMPDIR/loop.sh" | xargs)" = "$(printf '%s\n' -a --one --three --two | sort | xargs)" ]
+}
+
+@test "every option of the script: the word after it is never printed, and a missing value is refused first" {
+  opts="$(option_names "$SCRIPT")"
+  [ "$(wc -l <<<"$opts")" -ge 16 ]
+  bad=()
+  for o in $opts; do
+    case "$o" in
+      -h|--help|--no-wait|--dry-run|-y|--yes) takes=no ;;
+      *) takes=yes ;;
+    esac
+    run --separate-stderr bash "$SCRIPT" apply --env dev "$o=secrets.pw=SENTINEL-hunter"
+    [[ "$output$stderr" != *SENTINEL* ]] || bad+=("printed: $o=")
+    # The option as the last word, and an empty value (--set takes any word, an empty one too).
+    if [[ "$takes" == yes ]]; then
+      for last in none empty; do
+        [[ "$last$o" != empty--set ]] || continue
+        words=("$o"); [[ "$last" == none ]] || words+=("")
+        : > "$LOG"
+        run --separate-stderr bash "$SCRIPT" apply --env dev --dry-run "${words[@]}"
+        [ "$status" -eq 2 ] || bad+=("exit $status: $o, $last")
+        [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o, $last")
+        [ ! -s "$LOG" ] || bad+=("called a tool: $o, $last")
+      done
+    fi
+    for extra in "--no-wait" "--dry-run"; do
+      for form in "--set=secrets.pw=SENTINEL-hunter" "--set secrets.pw=SENTINEL-hunter"; do
+        : > "$LOG"
+        # shellcheck disable=SC2086 # $form is two words on purpose
+        run --separate-stderr bash "$SCRIPT" apply --env dev --release svc "$extra" "$o" $form
+        if [[ "$output$stderr" == *SENTINEL* ]]; then bad+=("printed: $o $extra $form"); fi
+        case "$o" in --set|--set-string|--set-json|--set-file) continue ;; esac
+        if [[ "$takes" == yes ]]; then
+          [ "$status" -eq 2 ] || bad+=("exit $status: $o $extra")
+          [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o $extra")
+          [ ! -s "$LOG" ] || bad+=("called a tool: $o $extra")
+        fi
+      done
+    done
+  done
+  printf '%s\n' "${bad[@]}" >&3 || true
+  [ "${#bad[@]}" -eq 0 ]
+}
+
+@test "a bad --release is refused by its rule, never with the text, for every action" {
+  for action in apply delete status wait; do
+    refused_unseen "--release (or DEPLOY_RELEASE) must be a DNS-1123 label" "$action" --yes --release secrets.pw=SENTINEL
+    refused_unseen "--release (or DEPLOY_RELEASE) must be a DNS-1123 label" "$action" --dry-run --release secrets.pw=SENTINEL
+  done
+}
+
+@test "a bad --namespace is refused by its rule, never with the text, for every action" {
+  for action in apply delete status wait; do
+    refused_unseen "--namespace must be a DNS-1123 label" "$action" --yes -n secrets.pw=SENTINEL
+    refused_unseen "--namespace must be a DNS-1123 label" "$action" --dry-run --namespace secrets.pw=SENTINEL
+  done
+}
+
+@test "a bad --only step, --env or --timeout is refused by its rule, never with the text" {
+  for extra in --yes --dry-run; do
+    refused_unseen "unknown step in --only" apply "$extra" --only secrets.pw=SENTINEL
+    refused_unseen "--env must be a DNS-1123 label" apply "$extra" --env secrets.pw=SENTINEL
+    refused_unseen "--timeout (or DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be a whole number" apply "$extra" --timeout secrets.pw=SENTINEL
+  done
+}
+
+@test "a bad release or timeout from the environment is refused without its text too" {
+  DEPLOY_RELEASE=secrets.pw=SENTINEL refused_unseen "--release (or DEPLOY_RELEASE)" apply --dry-run
+  HELM_RELEASE=secrets.pw=SENTINEL refused_unseen "--release (or DEPLOY_RELEASE)" apply --dry-run
+  DEPLOY_ROLLOUT_TIMEOUT_SECONDS=secrets.pw=SENTINEL refused_unseen "DEPLOY_ROLLOUT_TIMEOUT_SECONDS" apply --dry-run
+}
+
+@test "a release and a namespace have at most 63 characters" {
+  n63="$(printf 'a%.0s' {1..63})"
+  run bash "$SCRIPT" apply --dry-run --release "$n63" --namespace "$n63"
+  [ "$status" -eq 0 ]
+  refused_unseen "--release " apply --dry-run --release "${n63}a"
+  refused_unseen "--namespace " apply --dry-run --namespace "${n63}a"
+}
+
+@test "--env takes any environment with a values file: preview works" {
+  run bash "$SCRIPT" apply --env preview --release svc --no-wait
+  [ "$status" -eq 0 ]
+  grep -q "^helm upgrade --install svc .*/values.preview.yaml .*-n svc-preview" "$LOG"
+}
+
+@test "an environment without a values file is refused with the ones that have one, not with its text" {
+  refused_unseen "unknown environment in --env" apply --env hunter2 --dry-run
+  [[ "$output$stderr" != *hunter2* ]]
+  for e in dev local preview production qa; do [[ " ${stderr##*have a values file: } " == *" $e"[,\ ]* ]]; done
+}
+
+@test "an adopter's own environment is taken; values.secret.yaml is not an environment, in the list or as --env" {
+  root="$BATS_TEST_TMPDIR/copy"
+  mkdir -p "$root/charts"
+  cp -r "$(dirname "$SCRIPT")" "$root/scripts"
+  cp -r "$(dirname "$SCRIPT")/../charts/your-service-name" "$root/charts/"
+  : > "$root/charts/your-service-name/values.staging.yaml"
+  : > "$root/charts/your-service-name/values.secret.yaml"
+  run bash "$root/scripts/k8s-env.sh" status --env staging --release svc
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl -n svc-staging get " "$LOG"
+  SCRIPT="$root/scripts/k8s-env.sh" refused_unseen "unknown environment in --env" status --env secret --release svc
+  [[ " ${stderr##*have a values file: } " == *" staging "* && "${stderr##*have a values file: }" != *secret* ]]
+}
+
+@test "--help says which environments apply takes and which the other actions take" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"apply takes local, dev, qa,"*"production and preview"*"status, wait and delete take every environment"* ]]
+}
+
+@test "--values with a word that is not a file: refused first, and a KEY=VALUE is never printed" {
+  for extra in --yes --dry-run; do
+    refused_unseen "--values takes a values file; give a single value with --set KEY=VALUE (the text given is not printed)" \
+      apply "$extra" --values secrets.pw=SENTINEL
+    refused_unseen "--values: not a file: /nonexistent/extra.yaml" apply "$extra" --values /nonexistent/extra.yaml
+    refused_unseen "--values: not a file: $BATS_TEST_TMPDIR" apply "$extra" --values "$BATS_TEST_TMPDIR"
+  done
+}
+
+@test "--values takes a pipe, so that decrypted values need no file on the disk" {
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait --values <(printf 'x: 1\n')
+  [ "$status" -eq 0 ]
+  grep -qE "^helm upgrade --install svc .*-f /dev/fd/[0-9]+ " "$LOG"
+}
+
+@test "--values takes an existing file with = in its name, and a relative path" {
+  cd "$BATS_TEST_TMPDIR"
+  printf 'x: 1\n' > a=b.yaml
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait --values a=b.yaml
+  [ "$status" -eq 0 ]
+  grep -q "^helm upgrade --install svc .*-f a=b.yaml " "$LOG"
 }

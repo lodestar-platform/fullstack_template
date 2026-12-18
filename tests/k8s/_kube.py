@@ -48,13 +48,23 @@ MANIFEST_TYPES = ", ".join(
 )
 
 
-def _run_both(cmd: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    """``cmd`` with its stdout and stderr, never failing on its status (``_run`` checks it)."""
+def _run_both(
+    cmd: list[str], stdin: str | None = None, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """``cmd`` with its stdout and stderr, never failing on its status (``_run`` checks it).
+    ``timeout`` (seconds, none by default) kills it and raises subprocess.TimeoutExpired."""
     # KUBECONFIG is always fst's file, and helm's own context variables are dropped.
     env = {k: v for k, v in os.environ.items() if not k.startswith("HELM_KUBE")}
     env["KUBECONFIG"] = str(KUBECONFIG)
     return subprocess.run(
-        cmd, input=stdin, capture_output=True, text=True, encoding="utf-8", env=env, check=False
+        cmd,
+        input=stdin,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        check=False,
+        timeout=timeout,
     )
 
 
