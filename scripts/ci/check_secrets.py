@@ -75,6 +75,18 @@ _ALL_EXEMPT = frozenset(
     ]
 )
 _FIRST_EXEMPT = frozenset(["required", "fail", "include", "template", "define", "block"])
+_REGEX_REPLACE = frozenset(
+    [
+        "regexReplaceAll",
+        "regexReplaceAllLiteral",
+        "mustRegexReplaceAll",
+        "mustRegexReplaceAllLiteral",
+    ]
+)
+_DICT_SECRET = ("PASSWORD", "PASSWD", "PWD", "PASS", "TOKEN", "CREDENTIAL")
+_FILES = re.compile(r"^\$?\.Files\.(Get|Glob|Lines|GetBytes)$")
+_ESCAPE = re.compile(r"\\.")
+_SET_ARGS = 4  # set $d KEY VALUE, with the command name
 _SECRET_END = ("PASS", "PWD", "DSN", "KEY", "KEYS")
 _SECRET_IN = ("PASSWORD", "PASSWD", "TOKEN", "SECRET", "CREDENTIAL")
 
@@ -249,7 +261,7 @@ class Ctx:
 
     secret: bool
     dsn: bool
-    assigns: dict[str, list[str]] = field(default_factory=dict)
+    assigns: dict[str, list[Pipeline]] = field(default_factory=dict)
     seen: set[str] = field(default_factory=set)
 
 
@@ -268,16 +280,27 @@ def _string_hit(text: str, ctx: Ctx) -> bool:
     return url_hit(text, secret=False, dsn=ctx.dsn)
 
 
-def _exempt(name: str, args: list[Arg]) -> set[int]:
-    if name in _ALL_EXEMPT:
-        return set(range(len(args)))
+def _exempt(name: str, args: list[Arg]) -> tuple[set[int], set[int]]:
+    """The argument positions whose strings cannot become the value, and those whose strings are
+    harmless only when they hold no letters or digits (the new text of a replace)."""
+    n = len(args)
+    every = set(range(n))
+    if _FILES.match(name) or name in _ALL_EXEMPT:
+        return every, set()
     if name in _FIRST_EXEMPT:
-        return {0}
-    if name == "dig":
-        return set(range(len(args))) - {len(args) - 2}
-    if name == "dict":
-        return set(range(0, len(args), 2))
-    return set()
+        return {0}, set()
+    special: dict[str, tuple[set[int], set[int]]] = {
+        "dig": (every - {n - 2}, set()),
+        "dict": (set(range(0, n, 2)), set()),
+        "replace": ({0}, {1}),
+    }
+    if name in _REGEX_REPLACE:
+        return {0}, {n - 1} if n > 1 else set()
+    return special.get(name, (set(), set()))
+
+
+def _harmless(text: str) -> bool:
+    return not any(c.isalnum() for c in _ESCAPE.sub("", text))
 
 
 def _var_hit(name: str, ctx: Ctx) -> bool:
@@ -285,57 +308,87 @@ def _var_hit(name: str, ctx: Ctx) -> bool:
         return False
     ctx.seen.add(name)
     try:
-        return any(body_hit(b, ctx) for b in ctx.assigns[name])
+        return any(_pipe_hit(p, ctx) for p in ctx.assigns[name])
     finally:
         ctx.seen.discard(name)
+
+
+def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False, fmt: bool = False) -> bool:
+    kind, payload = arg
+    if kind == "g":
+        return _pipe_hit(payload, ctx)  # type: ignore[arg-type]
+    text = str(payload)
+    if kind == "s":
+        if fmt:
+            return _printf_hit(text, ctx)
+        return False if soft and _harmless(text) else _string_hit(text, ctx)
+    return text.startswith("$") and _var_hit(text, ctx)
+
+
+def _relaxed_value(arg: Arg, ctx: Ctx, *, key_secret: bool) -> bool:
+    """A value in a dict or list that is an argument of include or template."""
+    kind, payload = arg
+    if kind == "s":
+        text = str(payload)
+        if key_secret and ctx.secret and not is_placeholder(text):
+            return True
+        return url_hit(text, secret=False, dsn=ctx.dsn)
+    if kind == "g":
+        return any(_relaxed_command(c, ctx) for c in payload)  # type: ignore[attr-defined]
+    return _arg_hit(arg, ctx)
+
+
+def _relaxed_command(cmd: Command, ctx: Ctx) -> bool:
+    name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
+    args = cmd[1:]
+    if name == "dict":
+        for i in range(1, len(args), 2):
+            key = args[i - 1]
+            secretish = key[0] == "s" and any(w in str(key[1]).upper() for w in _DICT_SECRET)
+            if _relaxed_value(args[i], ctx, key_secret=secretish):
+                return True
+        return False
+    if name == "list":
+        return any(_relaxed_value(a, ctx, key_secret=False) for a in args)
+    return _command_hit(cmd, ctx)
 
 
 def _command_hit(cmd: Command, ctx: Ctx) -> bool:
     name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
     args = cmd[1:] if name else cmd
-    exempt = _exempt(name, args)
-    for i, (kind, payload) in enumerate(args):
-        if kind == "g":
-            if _pipe_hit(payload, ctx):  # type: ignore[arg-type]
+    exempt, soft = _exempt(name, args)
+    for i, arg in enumerate(args):
+        if i in exempt and (arg[0] == "s" or (name in ("required", "fail") and i == 0)):
+            continue
+        if name in ("include", "template") and arg[0] == "g":
+            if _relaxed_value(arg, ctx, key_secret=False):
                 return True
-        elif kind == "s" and i not in exempt:
-            text = str(payload)
-            if name == "printf" and i == 0:
-                if _printf_hit(text, ctx):
-                    return True
-            elif _string_hit(text, ctx):
-                return True
-        elif kind == "w" and str(payload).startswith("$") and _var_hit(str(payload), ctx):
+        elif _arg_hit(arg, ctx, soft=i in soft, fmt=name == "printf" and i == 0):
             return True
     if name.startswith("$"):
         return _var_hit(name, ctx)
-    return cmd[0][0] != "w" and _head_hit(cmd[0], ctx)
-
-
-def _head_hit(head: Arg, ctx: Ctx) -> bool:
-    kind, payload = head
-    if kind == "s":
-        return _string_hit(str(payload), ctx)
-    return _pipe_hit(payload, ctx)  # type: ignore[arg-type]
+    return cmd[0][0] != "w" and _arg_hit(cmd[0], ctx)
 
 
 def _pipe_hit(pipe: Pipeline, ctx: Ctx) -> bool:
     return any(_command_hit(cmd, ctx) for cmd in pipe)
 
 
-def body_hit(body: str, ctx: Ctx) -> bool:
-    """True when the expression holds a real value (see the module header)."""
+def _prepare(body: str) -> Pipeline:
+    """The pipeline of an expression body, without a control keyword or a variable to assign."""
     inner = _inner(body)
     if inner.startswith("/*"):
-        return False
+        return []
     m = _CONTROL.match(inner)
     if m:
         inner = _ASSIGN_LIST.sub("", m.group(1))
     a = _ASSIGN.match(inner)
-    if a:
-        inner = a.group(2)
-    pipe, _ = _parse(inner)
-    return _pipe_hit(pipe, ctx)
+    return _parse(a.group(2) if a else inner)[0]
+
+
+def body_hit(body: str, ctx: Ctx) -> bool:
+    """True when the expression holds a real value (see the module header)."""
+    return _pipe_hit(_prepare(body), ctx)
 
 
 def value_hit(
@@ -343,7 +396,7 @@ def value_hit(
     *,
     secret: bool,
     words: list[str] | None = None,
-    assigns: dict[str, list[str]] | None = None,
+    assigns: dict[str, list[Pipeline]] | None = None,
 ) -> bool:
     """True when RAW (one value, or one line of a multi-line value) is a real value."""
     ctx = Ctx(secret, "DSN" in (words or []) or "URL" in (words or []), assigns or {})
@@ -465,7 +518,7 @@ def _significant(line: str) -> bool:
 class _Map:
     """The state of one scan over the lines of a Secret: the data maps at INDENT."""
 
-    def __init__(self, indent: int, assigns: dict[str, list[str]]) -> None:
+    def __init__(self, indent: int, assigns: dict[str, list[Pipeline]]) -> None:
         self.indent = indent
         self.assigns = assigns
         self.hits: set[int] = set()
@@ -533,7 +586,7 @@ class _Map:
 
 
 def scan_map(
-    lines: list[str], lo: int, hi: int, indent: int, assigns: dict[str, list[str]]
+    lines: list[str], lo: int, hi: int, indent: int, assigns: dict[str, list[Pipeline]]
 ) -> set[int]:
     """The hit lines (1-based) of the data maps at INDENT in lines[lo:hi]."""
     scan = _Map(indent, assigns)
@@ -613,13 +666,25 @@ def _list_items(lines: list[str], lo: int, hi: int) -> list[tuple[int, int, int]
     return items
 
 
-def _assigns(lines: list[str], lo: int, hi: int) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {}
+def _sets(pipe: Pipeline, found: dict[str, list[Pipeline]]) -> None:
+    """Record `set $d KEY VALUE` as an assignment of VALUE to $d, however its result is used."""
+    for cmd in pipe:
+        if cmd[0] == ("w", "set") and len(cmd) >= _SET_ARGS and cmd[1][0] == "w":
+            found.setdefault(str(cmd[1][1]), []).append([[cmd[3]]])
+        for kind, payload in cmd:
+            if kind == "g":
+                _sets(payload, found)  # type: ignore[arg-type]
+
+
+def _assigns(lines: list[str], lo: int, hi: int) -> dict[str, list[Pipeline]]:
+    found: dict[str, list[Pipeline]] = {}
     for i in range(lo, hi):
         for body in split_exprs(lines[i])[1]:
+            pipe = _prepare(body)
+            _sets(pipe, found)
             a = _ASSIGN.match(_inner(body))
             if a:
-                found.setdefault(a.group(1), []).append(a.group(2))
+                found.setdefault(a.group(1), []).append(pipe)
     return found
 
 

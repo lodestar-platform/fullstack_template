@@ -768,7 +768,7 @@ YAML
   PASSWD: {{ dig "a" "b" "SENTINEL-i" .Values }}
   API_KEY: {{ printf "%s-SENTINEL-j" .Values.p }}
   DB_PASS: {{ somethingunknown "SENTINEL-k" }}
-  APP_KEY: {{ include "chart.pw" (dict "ctx" . "name" "SENTINEL-l") }}
+  APP_KEY: {{ include "chart.pw" (dict "password" "SENTINEL-l") }}
 YAML
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
@@ -954,4 +954,99 @@ YAML
   PATH="$BATS_TEST_TMPDIR/fp:$PATH" run bash "$SCRIPT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"the reader failed (exit 3)"* ]]
+}
+
+# -----------------------------------------------------------------------------
+# Fix round 2: everyday Helm passes; its nearest bad neighbour does not.
+# -----------------------------------------------------------------------------
+
+@test "include and template: a string argument is a value; in a dict only a password-like key makes it one" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ include "chart.b64" "SENTINEL-a" }}
+  TOKEN: {{ include "chart.pw" (dict "password" "SENTINEL-b" "ctx" .) }}
+  DSN: {{ include "chart.x" (dict "name" "postgres://app:SENTINEL-c@db/app") }}
+  PWD: {{ include "chart.x" (dict "credential" (dict "token" "SENTINEL-d")) }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7
+  [[ "$output" != *"SENTINEL"* ]]
+  secret secret.yaml <<'YAML'
+  password: {{ include "common.secrets.lookup" (dict "secret" (include "x" .) "key" "password" "defaultValue" .Values.p "context" $) | trimAll "\"" | b64enc }}
+  db-password: {{ include "common.secrets.passwords.manage" (dict "secret" "name" "key" "db-password" "providedValues" (list "auth.password") "length" 10 "context" $) }}
+  TOKEN: {{ template "chart.pw" (dict "key" "db-token" "list" (list "a" "b")) }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "required and fail: the whole first argument is a message, also in brackets" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ required (printf "set %s in values" "auth.password") .Values.p }}
+  TOKEN: {{ required "set it" (.Values.t | default (fail "no token")) }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ required "set it" "SENTINEL-a" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4
+}
+
+@test ".Files.Get and its relatives take a path, which is harmless" {
+  secret secret.yaml <<'YAML'
+  TOKEN: {{ .Files.Get "files/token" | b64enc }}
+  KEY: {{ $.Files.Glob "keys/*" | toJson }}
+  PWD: {{ .Files.Lines "files/pwd" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  TOKEN: {{ .Filesystem.Get "SENTINEL-a" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
+
+@test "replace and regexReplaceAll: the new text is harmless only when it holds no letters or digits" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ .Values.p | replace "\n" "" | quote }}
+  TOKEN: {{ replace "\r\n" " " .Values.t }}
+  KEY: {{ regexReplaceAll "[^a-z]" .Values.k "-" }}
+  PWD: {{ .Values.p | regexReplaceAllLiteral "x" "" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ .Values.p | replace "a" "SENTINEL-a" }}
+  TOKEN: {{ regexReplaceAll "a" .Values.t "SENTINEL-b" }}
+  KEY: {{ .Values.k | mustRegexReplaceAll "a" "SENTINEL-c" }}
+  PWD: {{ replace "a" "b" "SENTINEL-d" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7
+}
+
+@test "set into a dict is an assignment to it: its value counts when a secret key reads the dict" {
+  secret secret.yaml <<'YAML'
+  {{- $d := dict }}
+  {{- $_ := set $d "a" "SENTINEL-a" }}
+  PASSWORD: {{ get $d "a" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 6
+  secret secret.yaml <<'YAML'
+  {{- $d := dict }}
+  {{- $_ := set $d "a" .Values.p }}
+  {{- $u := dict }}
+  {{- $_ := set $u "a" "SENTINEL-b" }}
+  PASSWORD: {{ get $d "a" }}
+  HOST: {{ get $u "a" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
 }
