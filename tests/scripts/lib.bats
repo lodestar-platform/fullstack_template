@@ -660,6 +660,39 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "❌ env file not found: /fx/none" ]
 }
 
+@test "load_env_file registers the values of secret-named keys, so the library's own output hides them (SENTINEL)" {
+  cat > "$BATS_TEST_TMPDIR/e" <<'ENVF'
+DB_PASSWORD=zephyr-quartz-pass
+export API_TOKEN="falcon-amber-token"
+APP_SECRET_KEY=otter-velvet-key
+SENTRY_DSN=https://pubkeyalpha@sentry.example.test/9
+DATABASE_URL=postgresql://app:marble-lantern-pw@db.example.test:5432/app
+CACHE_URL=redis://cache.example.test:6379
+ENVF
+  run --separate-stderr lib '
+    declare -A ENVV; load_env_file "$1"
+    warn_line "a ${ENVV[DB_PASSWORD]} b ${ENVV[API_TOKEN]} c ${ENVV[APP_SECRET_KEY]} d ${ENVV[SENTRY_DSN]} e ${ENVV[DATABASE_URL]} f ${ENVV[CACHE_URL]}"
+    printf "%s %s\n" "${ENVV[DB_PASSWORD]}" "${ENVV[API_TOKEN]}" | redact_stream' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  for v in zephyr-quartz-pass falcon-amber-token otter-velvet-key marble-lantern-pw 'https://pubkeyalpha@sentry.example.test/9'; do
+    [[ "$output$stderr" != *"$v"* ]]
+  done
+  [[ "$output" == "*** ***" ]]
+  [[ "$stderr" == *"f redis://cache.example.test:6379"* ]]   # a URL with no user information stays readable
+}
+
+@test "load_env_file leaves ports, host names and true readable, and says nothing about a short secret" {
+  printf 'PORT=5432\nDB_HOST=db.example.test\nDEBUG=true\nAPI_TOKEN=ab\nPASSIVE_MODE=zephyr-quartz\nPOSTGRES_PASSWORD_FILE=/run/secrets/pgpass\n' > "$BATS_TEST_TMPDIR/e"
+  run --separate-stderr lib '
+    declare -A ENVV; load_env_file "$1"; rc=$?
+    warn_line "port ${ENVV[PORT]} host ${ENVV[DB_HOST]} debug ${ENVV[DEBUG]} short ${ENVV[API_TOKEN]} mode ${ENVV[PASSIVE_MODE]} file ${ENVV[POSTGRES_PASSWORD_FILE]}"
+    echo "rc=$rc"' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  [ "$output" = "rc=0" ]
+  [ "$(wc -l <<<"$stderr")" -eq 1 ]   # only the log line above: no warning for the short value
+  [[ "$stderr" == *"port 5432 host db.example.test debug true short ab mode zephyr-quartz file /run/secrets/pgpass"* ]]
+}
+
 @test "env_get returns the value, or nothing for an unset key" {
   run lib 'declare -A ENVV=([K]=v); echo "[$(env_get K)][$(env_get X)]"'
   [ "$output" = "[v][]" ]

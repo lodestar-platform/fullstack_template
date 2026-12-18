@@ -887,7 +887,30 @@ load_env_file() {
     if [[ "${val}" == \"*\" ]]; then val="${val:1:${#val}-2}"
     elif [[ "${val}" == \'*\' ]]; then val="${val:1:${#val}-2}"; fi
     printf -v "${arrname}[$key]" '%s' "${val}"
+    _lib_env_register "${key}" "${val}"
   done < "${file}"
+}
+
+# _lib_env_register KEY VALUE — registers VALUE for redaction when KEY names a secret (a word of PASSWORD, PASSWD, PASS,
+# PWD, TOKEN, SECRET, KEY, DSN, CREDENTIAL; not a *_FILE path) or ends in URL and VALUE has user:password@ (then the
+# password, as written and URL-decoded). Ports, host names and flags stay readable. A value shorter than the
+# redaction minimum is skipped, silently: a .env file holds many short values.
+_lib_env_register() {
+  local key="${1^^}" val="$2" min="${LIB_REDACT_MIN_LEN:-4}" ui pw
+  if [[ "${key}" =~ (^|_)(PASSWORD|PASSWD|PASS|PWD|TOKEN|SECRET|KEY|DSN|CREDENTIALS?)S?(_|$) || "${key}" =~ (PASSWORD|PASSWD|TOKEN|SECRET|CREDENTIALS?)S?$ ]] \
+     && [[ "${key}" != *_FILE ]]; then
+    [[ ${#val} -lt ${min} ]] || redact_add "${val}"
+  elif [[ "${key}" == *URL && "${val}" == *://*:*@* ]]; then
+    ui="${val#*://}"; ui="${ui%%/*}"; ui="${ui%@*}"
+    [[ "${ui}" == *:* ]] || return 0
+    pw="${ui#*:}"
+    [[ ${#pw} -lt ${min} ]] || redact_add "${pw}"
+    if [[ "${pw}" == *%* ]]; then
+      pw="$(printf '%b' "${pw//%/\\x}")"
+      [[ ${#pw} -lt ${min} ]] || redact_add "${pw}"
+    fi
+  fi
+  return 0
 }
 
 # env_get KEY — read a loaded variable from ENVV (empty if unset).
