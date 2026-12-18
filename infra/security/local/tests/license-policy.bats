@@ -100,6 +100,7 @@ _chain_stubs() {
   local n
   for n in SBOM_GEN_SH VULN_SCAN_SH VEX_GEN_SH CI_HARDEN_SH OSV_SCAN_SH MALWARE_HEURISTIC_SH \
            IAC_SCAN_SH KUBESCAPE_SCAN_SH DAST_SCAN_SH; do
+    # shellcheck disable=SC2016  # $RUN_LOG expands when the stub runs
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s" >> "$RUN_LOG"\n' "$n" > "$BATS_TEST_TMPDIR/bin/$n"
     chmod +x "$BATS_TEST_TMPDIR/bin/$n"
     export "$n=$BATS_TEST_TMPDIR/bin/$n"
