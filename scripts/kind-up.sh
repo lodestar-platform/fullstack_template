@@ -47,7 +47,11 @@ fi
 
 image="$(awk -F'\t' -v leg="$leg" '!/^#/ && $1 == leg {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv")"
 [[ -n "$image" ]] || die "no leg '$leg' in tools/kind-nodes.tsv (floor or newest)" 2
+# The kubeconfig is a credential: nothing the script creates from here on is readable by others (the
+# only files are the kubeconfig and its .part). One written by an older run with a wider mode is tightened.
+umask 077
 mkdir -p "$KIND_DIR"
+for file in "$KUBECONFIG_FILE" "$KUBECONFIG_FILE.part"; do [[ ! -e "$file" ]] || chmod 600 "$file"; done
 # The node container of fst, by its exact name: is the cluster there, and on which image?
 if current="$(docker inspect --format '{{.Config.Image}}' "$CLUSTER-control-plane" 2>/dev/null)"; then
   [[ "$current" == "$image" ]] ||

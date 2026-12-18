@@ -281,13 +281,14 @@ _sleep_stub() {
   grep -qF -- 'zap:override zap-baseline.py' "$DOCKER_ARGV"
 }
 
-@test "the report dir is writable by ZAP's non-root user" {
+@test "the report dir is mode 750 and ZAP runs as the caller" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   _stubs 0 0
   root="$(_repo)"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]
-  [ "$(stat -c %a "$SEC_OUTPUT_DIR/dast")" = "777" ]
+  [ "$(stat -c %a "$SEC_OUTPUT_DIR/dast" 2>/dev/null || stat -f %Lp "$SEC_OUTPUT_DIR/dast")" = "750" ]
+  grep -qF -- "--user $(id -u):$(id -g)" "$DOCKER_ARGV"
 }
 
 @test "the health probe uses the configured path, and DAST_HEALTH_PATH overrides it" {
@@ -485,7 +486,7 @@ JSON
   root="$(_repo)"
   DAST_ZAP_CONTAINER=fst-zap-bats DAST_TARGET_RUNNING=true run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 1 ]
-  grep -qF -- 'run --rm --name fst-zap-bats --network host' "$DOCKER_ARGV"
+  grep -qF -- 'run --rm --name fst-zap-bats --user' "$DOCKER_ARGV"
   [ "$(tail -n 1 "$DOCKER_ARGV")" = "rm -f fst-zap-bats" ]
 }
 
@@ -495,5 +496,5 @@ JSON
   root="$(_repo)"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]
-  grep -qF -- 'run --rm --network host' "$DOCKER_ARGV"
+  grep -qF -- 'run --rm --user' "$DOCKER_ARGV"
 }

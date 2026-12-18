@@ -62,7 +62,7 @@ _make_fake_repo() {
   echo "IMAGE=x" > "$root/scan.env"          # stray repo-root scan.env
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
-    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean
+    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean --yes
   "
   [ "$status" -eq 0 ]
   [ ! -e "$root/sec" ]                        # scan output tree gone
@@ -92,7 +92,7 @@ _make_fake_repo() {
   mkdir -p "$root/src"; echo keep > "$root/src/keep.txt"
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
-    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean
+    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean --yes
   "
   [ "$status" -eq 0 ]
   [[ "$output" == *"already clean"* ]]
@@ -106,7 +106,7 @@ _make_fake_repo() {
   echo "IMAGE=x" > "$root/scan.env"
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
-    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean
+    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean --yes
   "
   [ "$status" -eq 0 ]
   [ ! -e "$root/scan.env" ]                   # stray removed
@@ -122,7 +122,7 @@ _make_fake_repo() {
   # removal widening far past the scan artifacts.
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
-    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root' DRY_RUN=false cmd_clean
+    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root' DRY_RUN=false cmd_clean --yes
   "
   [ "$status" -eq 0 ]
   [[ "$output" == *"refusing to clean unsafe path"* ]]
@@ -138,27 +138,114 @@ _make_fake_repo() {
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
     cd '$decoy'
-    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean
+    REPO_ROOT='$root' SEC_OUTPUT_DIR='$root/sec' DRY_RUN=false cmd_clean --yes
   "
   [ "$status" -eq 0 ]
   [ ! -e "$root/sec" ]                        # the absolute target removed
   [ -e "$decoy/sec/file" ]                    # the cwd decoy (same name) survives
 }
 
-# --- known bug (infra B3): an output dir outside the repo is removed, with no confirmation ---
+# --- T2f3: clean confirms, and refuses an output dir outside the repo ---
 
-@test "clean removes an output dir outside the repo without asking, and never reads stdin" { # bug: fixed in T2f3 (confirm; outside the repo is exit 2 naming DEVSEC_CLEAN_OUTSIDE=1)
-  _setup_git
-  root="$(_make_fake_repo)"
-  outside="$BATS_TEST_TMPDIR/elsewhere"
-  mkdir -p "$outside/deep"
-  echo precious > "$outside/deep/file"
+# _run_clean ROOT DIR [ARGS...] — run cmd_clean for the fake repo at ROOT with no stdin/stderr TTY.
+_run_clean() {
+  local rt="$1" dir="$2"; shift 2
   run bash -c "
     source '$SCRIPT' >/dev/null 2>&1
-    REPO_ROOT='$root' SEC_OUTPUT_DIR='$outside' DRY_RUN=false cmd_clean < /dev/null
+    REPO_ROOT='$rt' SEC_OUTPUT_DIR='$dir' DRY_RUN=\"\${DRY_RUN:-false}\" cmd_clean $* < /dev/null
   "
+}
+
+@test "clean without a TTY and without --yes exits 2 naming --yes and removes nothing" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  _run_clean "$root" "$root/sec"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"✗"*"--yes"* ]]
+  [ -e "$root/sec/grype/summary.txt" ]
+}
+
+@test "clean --yes removes the output dir; -y does too" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  _run_clean "$root" "$root/sec" -y
   [ "$status" -eq 0 ]
-  [ ! -e "$outside" ]                         # gone, outside REPO_ROOT, no prompt
+  [ ! -e "$root/sec" ]
+}
+
+@test "clean under DRY_RUN needs no yes and removes nothing" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  DRY_RUN=true _run_clean "$root" "$root/sec"
+  [ "$status" -eq 0 ]
+  [ -e "$root/sec/grype/summary.txt" ]
+  [[ "$output" == *"would-remove"* ]]
+}
+
+@test "clean with nothing present exits 0 without asking" {
+  _setup_git
+  root="$BATS_TEST_TMPDIR/repo"; mkdir -p "$root"
+  _run_clean "$root" "$root/sec"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already clean"* ]]
+}
+
+@test "clean refuses an absolute output dir outside the repo (exit 2, DEVSEC_CLEAN_OUTSIDE=1)" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  outside="$BATS_TEST_TMPDIR/elsewhere"; mkdir -p "$outside/deep"; echo precious > "$outside/deep/file"
+  _run_clean "$root" "$outside" --yes
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"DEVSEC_CLEAN_OUTSIDE=1"* ]]
+  [ -e "$outside/deep/file" ]
+}
+
+@test "clean refuses an output dir that leaves the repo through .." {
+  _setup_git
+  root="$(_make_fake_repo)"
+  outside="$BATS_TEST_TMPDIR/elsewhere"; mkdir -p "$outside"; echo precious > "$outside/file"
+  _run_clean "$root" "$root/sec/../../elsewhere" --yes
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"DEVSEC_CLEAN_OUTSIDE=1"* ]]
+  [ -e "$outside/file" ]
+}
+
+@test "clean refuses an output dir that is a symlink out of the repo" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  outside="$BATS_TEST_TMPDIR/elsewhere"; mkdir -p "$outside"; echo precious > "$outside/file"
+  ln -s "$outside" "$root/link"
+  _run_clean "$root" "$root/link" --yes
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"DEVSEC_CLEAN_OUTSIDE=1"* ]]
+  [ -e "$outside/file" ]
+}
+
+@test "clean treats a sibling dir sharing the repo path as a prefix as outside" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  sibling="${root}-other"; mkdir -p "$sibling"; echo precious > "$sibling/file"
+  _run_clean "$root" "$sibling" --yes
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"DEVSEC_CLEAN_OUTSIDE=1"* ]]
+  [ -e "$sibling/file" ]
+}
+
+@test "clean with DEVSEC_CLEAN_OUTSIDE=1 and --yes removes an outside dir" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  outside="$BATS_TEST_TMPDIR/elsewhere"; mkdir -p "$outside/deep"; echo x > "$outside/deep/file"
+  DEVSEC_CLEAN_OUTSIDE=1 _run_clean "$root" "$outside" --yes
+  [ "$status" -eq 0 ]
+  [ ! -e "$outside" ]
   [ -e "$root/src/keep.txt" ]
-  [[ "$output" == *"removed 1 path(s)"* ]]
+}
+
+@test "clean with DEVSEC_CLEAN_OUTSIDE=1 still needs the confirmation" {
+  _setup_git
+  root="$(_make_fake_repo)"
+  outside="$BATS_TEST_TMPDIR/elsewhere"; mkdir -p "$outside"; echo x > "$outside/file"
+  DEVSEC_CLEAN_OUTSIDE=1 _run_clean "$root" "$outside"
+  [ "$status" -eq 2 ]
+  [ -e "$outside/file" ]
 }
