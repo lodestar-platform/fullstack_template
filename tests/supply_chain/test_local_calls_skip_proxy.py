@@ -13,19 +13,19 @@ pytestmark = pytest.mark.tree_wide
 ROOT = Path(__file__).resolve().parent.parent.parent
 CURL = re.compile(r"\bcurl\b")
 LOCAL = re.compile(r"127\.0\.0\.1|localhost")
-# kind-forward.sh gets its own --noproxy in another branch: remove it here when that is merged.
 # The eight frozen scripts sit directly in infra/security/ and are not touched.
 FROZEN = re.compile(r"infra/security/[^/]+\.sh")
-SKIP = {"scripts/ci/kind-forward.sh"}
+# Hash marks a comment only at the start of a word (not in dollar-hash, a trim or an address).
+COMMENT = re.compile(r"(?:^|\s)#.*")
 
 
 def offenders(root: Path, names: list[str]) -> list[str]:
     found = []
     for name in names:
-        if name in SKIP or FROZEN.fullmatch(name):
+        if FROZEN.fullmatch(name):
             continue
         for n, line in enumerate((root / name).read_text("utf-8").splitlines(), 1):
-            code = line.split("#")[0]
+            code = COMMENT.sub("", line)
             if CURL.search(code) and LOCAL.search(code) and "--noproxy" not in code:
                 found.append(f"{name}:{n}")
     return found
@@ -44,3 +44,23 @@ def test_a_local_curl_without_noproxy_is_caught(tmp_path: Path) -> None:
     ok = "curl -fsS --noproxy '*' http://127.0.0.1:1/\n"
     (tmp_path / "b.sh").write_text(ok, encoding="utf-8")
     assert offenders(tmp_path, ["a.sh", "b.sh"]) == ["a.sh:1"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'curl "$#" http://127.0.0.1:1/',
+        'curl "${x#y}" http://127.0.0.1:1/',
+        "curl http://127.0.0.1:1/#frag",
+    ],
+)
+def test_a_hash_that_is_not_a_comment_hides_nothing(tmp_path: Path, line: str) -> None:
+    (tmp_path / "a.sh").write_text(line + "\n", encoding="utf-8")
+    assert offenders(tmp_path, ["a.sh"]) == ["a.sh:1"]
+
+
+def test_a_real_comment_is_ignored(tmp_path: Path) -> None:
+    (tmp_path / "a.sh").write_text(
+        "# curl http://127.0.0.1:1/\nx=1 # curl localhost\n", encoding="utf-8"
+    )
+    assert offenders(tmp_path, ["a.sh"]) == []

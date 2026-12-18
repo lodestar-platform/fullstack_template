@@ -139,6 +139,20 @@ _repo() {
   [[ "$output" == *"clean"* ]]
 }
 
+@test "the health probe skips a proxy for this machine, and keeps the user's no_proxy list" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 0 0
+  root="$(_repo)"
+  env -u NO_PROXY -u no_proxy bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qE -- '--noproxy 127\.0\.0\.1,localhost,::1 ' "$CURL_ARGV"
+  : > "$CURL_ARGV"; : > "$CURL_CALLS"
+  env -u NO_PROXY no_proxy=.corp.example bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qF -- '--noproxy 127.0.0.1,localhost,::1,.corp.example ' "$CURL_ARGV"
+  : > "$CURL_ARGV"; : > "$CURL_CALLS"
+  env -u no_proxy NO_PROXY=other.example bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qF -- '--noproxy 127.0.0.1,localhost,::1,other.example ' "$CURL_ARGV"
+}
+
 @test "a finding (ZAP exits non-zero) still writes the reports, tears down, and exits 0 — advisory, not a gate" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   _stubs 0 2                       # app healthy; ZAP reports findings (exit 2)
