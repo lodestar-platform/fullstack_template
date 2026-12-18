@@ -202,3 +202,31 @@ setup() {
   [ "$output" = "::add-mask::123456789012" ]
   [ -z "$stderr" ]
 }
+
+@test "a name that merely ends in service-<number> still has its project masked, not only the number" {
+  GCP_DEPLOYER_SA="ci-service-12345@made-up-proj.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "::add-mask::made-up-proj" ]
+  [ -z "$stderr" ]
+}
+
+@test "service-<number> masks the project and the number, and a number that is too short is silent beside a masked project" {
+  GCP_DEPLOYER_SA="service-12345@made-up-proj.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ "$output" = $'::add-mask::12345\n::add-mask::made-up-proj' ]
+  [ -z "$stderr" ]
+  GCP_DEPLOYER_SA="service-1@made-up-proj.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ "$output" = "::add-mask::made-up-proj" ]
+  [ -z "$stderr" ]
+  GCP_DEPLOYER_SA="service-12345678@compute-system.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ "$output" = $'::add-mask::12345678\n::add-mask::compute-system' ]
+  [ -z "$stderr" ]
+}
+
+@test "a service agent in gcp-sa-<name> masks its number only, and warns when there is no number to mask" {
+  GCP_DEPLOYER_SA="service-12345678@gcp-sa-x.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ "$output" = "::add-mask::12345678" ]
+  [ -z "$stderr" ]
+  GCP_DEPLOYER_SA="agent@gcp-sa-x.iam.gserviceaccount.com" run --separate-stderr bash "$SCRIPT"
+  [ -z "$output" ]
+  [ "$stderr" = "::warning::mask-derived.sh: GCP_DEPLOYER_SA is set but holds no part this script can mask" ]
+}

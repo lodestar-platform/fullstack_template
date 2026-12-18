@@ -9,10 +9,11 @@
 # part of GCP_DEPLOYER_SA and DRIFT_SA that names the project, and for every item of TRUSTED_PROXY_CIDRS (items
 # split on commas and on every line), as written and in network form (a bare address gets its /32 or /128).
 # The account forms: name@<project>.iam.gserviceaccount.com and <project>@appspot.gserviceaccount.com give the
-# project id (not when it equals GCP_PROJECT_ID, which is masked as a whole then);
-# <number>-compute@developer.gserviceaccount.com and <number>@cloudservices.gserviceaccount.com give the number.
-# An item that is not an IP network is skipped; the account `service-<number>@<agent>.iam.gserviceaccount.com` gives the number. Nothing shorter than 5 characters is masked, since a short mask
-# would hide every occurrence of itself in the logs.
+# project id (not when it equals GCP_PROJECT_ID, which is masked as a whole then, and not when it starts with
+# gcp-sa-, the domain of a Google service agent, which is no secret); <number>-compute@developer.gserviceaccount.com
+# and <number>@cloudservices.gserviceaccount.com give the number. A name that is exactly service-<number> gives
+# the number as well, besides the project. An item that is not an IP network is skipped. Nothing shorter than
+# 5 characters is masked, since a short mask would hide every occurrence of itself in the logs.
 #
 # A variable that is set but holds no part this script knows, and a TRUSTED_PROXY_CIDRS item that is not a
 # network, give one ::warning:: on stderr: the variable's NAME (for the list: how many items), never a value or
@@ -49,18 +50,24 @@ for v in GCP_WIF_PROVIDER DRIFT_WIF_PROVIDER; do
 done
 for v in GCP_DEPLOYER_SA DRIFT_SA; do
   [[ -n "${!v:-}" ]] || continue
-  if [[ "${!v}" =~ (^|[^0-9])service-([0-9]+)@[a-z][-a-z0-9.]*\.iam\.gserviceaccount\.com ]]; then
-    emit "${BASH_REMATCH[2]}" || unknown "$v"
-  elif [[ "${!v}" =~ @([a-z][-a-z0-9.:]*[a-z0-9])\.iam\.gserviceaccount\.com ]] \
-    || [[ "${!v}" =~ (^|[^-a-z0-9.:])([a-z][-a-z0-9.:]*[a-z0-9])@appspot\.gserviceaccount\.com ]]; then
-    project="${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}"
-    [[ "$project" == "${GCP_PROJECT_ID:-}" ]] || emit "$project" || unknown "$v"
-  elif [[ "${!v}" =~ ([0-9]+)-compute@developer\.gserviceaccount\.com ]] \
-    || [[ "${!v}" =~ ([0-9]+)@cloudservices\.gserviceaccount\.com ]]; then
-    emit "${BASH_REMATCH[1]}" || unknown "$v"
-  else
-    unknown "$v"
+  sa="${!v}" handled=0
+  # A name that is exactly service-<number> gives the number, and the part after the @ is masked as well.
+  if [[ "$sa" =~ (^|[^-a-z0-9._])service-([0-9]+)@ ]]; then
+    ! emit "${BASH_REMATCH[2]}" || handled=1
   fi
+  if [[ "$sa" =~ @([a-z][-a-z0-9.:]*[a-z0-9])\.iam\.gserviceaccount\.com ]] \
+    || [[ "$sa" =~ (^|[^-a-z0-9.:])([a-z][-a-z0-9.:]*[a-z0-9])@appspot\.gserviceaccount\.com ]]; then
+    project="${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}"
+    if [[ "$project" == "${GCP_PROJECT_ID:-}" ]]; then
+      handled=1
+    elif [[ "$project" != gcp-sa-* ]]; then
+      ! emit "$project" || handled=1
+    fi
+  elif [[ "$sa" =~ ([0-9]+)-compute@developer\.gserviceaccount\.com ]] \
+    || [[ "$sa" =~ ([0-9]+)@cloudservices\.gserviceaccount\.com ]]; then
+    ! emit "${BASH_REMATCH[1]}" || handled=1
+  fi
+  (( handled )) || unknown "$v"
 done
 if [[ -n "${TRUSTED_PROXY_CIDRS:-}" ]]; then
   command -v python3 > /dev/null || {
