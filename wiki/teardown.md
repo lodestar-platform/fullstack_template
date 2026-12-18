@@ -18,11 +18,13 @@ SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr <N>
 
 `--pr <N>` uninstalls the release, then deletes what Helm keeps: its migration Jobs and its PostgreSQL volume (the claim in `<SERVICE_NAME>-preview-db`). **That volume's data is lost.** The script refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`. It takes `DEPLOY_TIMEOUT` (default `5m`) and `DB_SUFFIX` (default `db`) from the environment.
 
-To remove every preview whose pull request is not open, or that is older than `PREVIEW_TTL_DAYS` (default 7), give it the open pull request numbers. **An empty list means no pull request is open, so every preview goes:**
+To remove every preview whose pull request is not open, or that is older than `PREVIEW_TTL_DAYS` (default 7), give it the open pull request numbers in `OPEN_PRS`: whole numbers from 1, separated by commas, blanks, tabs or line breaks. **Write the word `none` when no pull request is open, and every preview goes.** An empty or unset `OPEN_PRS` is refused (exit 1), and so is any word that is not a number (`[12,13]`, `#12`): a lost or misread list must never look like an empty one.
 
 ```bash
 SERVICE_NAME=<SERVICE_NAME> OPEN_PRS="<N> <M>" PREVIEW_TTL_DAYS=7 scripts/ci/preview-cleanup.sh --sweep
 ```
+
+`PREVIEW_TTL_DAYS` is one to four digits, read as decimal (`0` removes every preview). Optionally set `OPEN_PRS_LISTED_AT` to the time you read the list, in seconds since 1970 (`date -u +%s`): a preview deployed at or after that time is kept, because its pull request may have been opened after the list; a time more than five minutes in the future is refused. The sweep also reads each release again just before it removes it, and keeps it if it was deployed meanwhile. It needs `helm`, `kubectl` and `jq` on the PATH (exit 127 if not), and a `helm status` failure other than `release: not found` stops that preview and deletes nothing.
 
 To turn previews off for good, follow the order in [Pull request previews, Turn them off](./ci-cd.md#pull-request-previews); the admin then deletes the preview bootstrap as in the next section.
 
