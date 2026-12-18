@@ -11,3 +11,15 @@
 
 # test assertion on fake .invalid preview hostnames, not a key
 1a9b5734aa4ee8e22c0125fb479f734ae1ca3fb4:tests/scripts/deploy-env.bats:generic-api-key:378
+
+# test stand-in passed to --set, which the script must refuse and not print; not a password
+909e5d90e7bc9dabddd4d434eacf46af4cc9c4c6:tests/scripts/k8s-env.bats:generic-api-key:515
+
+# test stand-in passed to --set, which the script must refuse and not print; not a password
+909e5d90e7bc9dabddd4d434eacf46af4cc9c4c6:tests/scripts/migrate-to-bootstrap.bats:generic-api-key:847
+
+# test stand-in passed to --set, which the script must refuse and not print; not a password
+357474cbd42f3fb3eaa4d179efc609a897478ebd:tests/scripts/k8s-env.bats:generic-api-key:538
+
+# test stand-in passed to --set, which the script must refuse and not print; not a password
+357474cbd42f3fb3eaa4d179efc609a897478ebd:tests/scripts/migrate-to-bootstrap.bats:generic-api-key:862
