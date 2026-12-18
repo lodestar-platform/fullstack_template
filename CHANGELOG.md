@@ -49,9 +49,15 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`scripts/ci/check-placeholder-leftovers.sh` no longer reports "none" when `git grep` fails.** A failure (no git tree, dubious ownership) prints `::error::` with git's message and exits 1.
 - **A `make tools` download retries a reset connection.** curl's own `--retry` skips a reset during TLS or the transfer (exit 35, 52, 56), so one reset failed the install; `scripts/tools.sh` now retries those exits up to 3 times, 5 s apart, and fails at once on any other exit with curl's status.
 - **`make renovate-dry-run` says when its results are incomplete for lack of a GitHub token.** Without a token, Renovate skips every GitHub tag and release lookup and the script didn't say so: a whole-repository run showed 144 updates instead of 188 and still passed `STRICT=1`. It now prints how many dependencies were not looked up, warns when GitHub refuses a request as rate-limited, and `STRICT=1` fails on either. The runbook says which token to use.
 - **`scripts/ci/preview-cleanup.sh --sweep` no longer hides its own failures.** A preview whose entry jq could not read, or whose deploy time `date` could not read, was skipped or ended the sweep with no message, and one failed `remove` stopped the sweep, so the later closed previews stayed. Now each is an `::error::` naming the preview, the sweep goes on with the others, and it exits 1 at the end; an unreadable `helm list` output is an error too. The deploy time is read with GNU `date -d`, then the BSD form.
+
+### Security
+
+- **`scripts/ci/check-secrets.sh` no longer prints a detected value into the CI log.** It names the file and the line (`./charts/x/secret.yaml:4: (value hidden)`) and prints nothing of the line itself
+- **The frontend runtime image moves to Node.js 26.15.1.** The distroless `nodejs26-debian13` digest in `Dockerfile.frontend` is bumped from the build that bundles Node.js 26.13.1. That build has four High CVEs fixed in 26.15.0 (CVE-2026-143941, CVE-2026-143942, CVE-2026-143943, CVE-2026-143948), and the Release workflow's blocking Grype gate (fail on high, only fixed) failed the frontend image on main. The new base already ships the fixed glibc (`libc6` 2.41-12+deb13u6) and OpenSSL (`libssl3t64` 3.5.10-1~deb13u1), so the frontend's `DEBIAN_FIXES` is empty again; the backend and WAF images keep their pins. Adopters: take the new digest, or let Renovate propose it, and empty the frontend's `DEBIAN_FIXES` with it (the build refuses a fix the base already ships)., the key included: on a line inside a multi-line value, the text before a colon is part of the value. Before, the whole line, value included, went into a log that anyone who can read the run can see.
 
 ## [4.6.0] — 2026-12-16
 
