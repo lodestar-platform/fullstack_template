@@ -41,12 +41,6 @@ OUT_LOG_DIR="${SEC_OUTPUT_DIR}/logs"
 SBOM_FORMAT="${SBOM_FORMAT:-$(cfg '.sbom.format')}"
 [[ -z "$SBOM_FORMAT" ]] && SBOM_FORMAT="cyclonedx-json"
 
-if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
-  IFS=', ' read -r -a PROJECTS <<< "$SBOM_PROJECT_PATHS"
-else
-  mapfile -t PROJECTS < <(cfg '.paths.projects[]')
-fi
-
 SBOM_ENABLE_ROOT="${SBOM_ENABLE_ROOT:-$(cfg '.sbom.enable.root')}"
 SBOM_ENABLE_PROJECT="${SBOM_ENABLE_PROJECT:-$(cfg '.sbom.enable.project')}"
 SBOM_ENABLE_IMAGE="${SBOM_ENABLE_IMAGE:-$(cfg '.sbom.enable.image')}"
@@ -69,13 +63,6 @@ VERBOSE=false
 
 export SYFT_CHECK_FOR_APP_UPDATE="${SYFT_CHECK_FOR_APP_UPDATE:-false}"
 
-case "$SBOM_FORMAT" in
-  cyclonedx-json) SBOM_EXT="cdx" ;;
-  spdx-json)      SBOM_EXT="spdx" ;;
-  syft-json)      SBOM_EXT="syft" ;;
-  *) die "Unsupported SBOM format: $SBOM_FORMAT" ;;
-esac
-
 # ---------- Usage ----------
 usage() {
   cat <<'USAGE'
@@ -90,7 +77,7 @@ Description:
 
 Options:
   -R  Root directory (default: .)
-  -p  Project paths (CSV/space-separated)
+  -p  Project paths (CSV/space-separated); turns project SBOMs on
   -O  Output directory (default: output/security)
   -F  SBOM format (cyclonedx-json|spdx-json|syft-json)
   -s  scan.env path (default: scan.env)
@@ -123,7 +110,7 @@ lib_banner "sbom-generate" "Portable SBOM generation (image-first, config-driven
 while getopts ":R:p:O:F:s:d:qvh" opt; do
   case "$opt" in
     R) ROOT_DIR="$OPTARG" ;;
-    p) SBOM_PROJECT_PATHS="$OPTARG" ;;
+    p) SBOM_PROJECT_PATHS="$OPTARG"; SBOM_ENABLE_PROJECT=true ;;  # an explicit -p turns project SBOMs on
     O) SEC_OUTPUT_DIR="$OPTARG"; OUT_SBOM_DIR="$SEC_OUTPUT_DIR/sbom"; OUT_LOG_DIR="$SEC_OUTPUT_DIR/logs" ;;
     F) SBOM_FORMAT="$OPTARG" ;;
     s) SCAN_ENV_PATH="$OPTARG" ;;
@@ -135,7 +122,24 @@ while getopts ":R:p:O:F:s:d:qvh" opt; do
     :)  die "Option -$OPTARG requires an argument" ;;
   esac
 done
+shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
 $VERBOSE && set -x
+
+# The project list is built after the CLI, so -p takes effect.
+if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
+  IFS=', ' read -r -a PROJECTS <<< "$SBOM_PROJECT_PATHS"
+else
+  mapfile -t PROJECTS < <(cfg '.paths.projects[]')
+fi
+
+# -F is parsed above, so the extension follows it.
+case "$SBOM_FORMAT" in
+  cyclonedx-json) SBOM_EXT="cdx" ;;
+  spdx-json)      SBOM_EXT="spdx" ;;
+  syft-json)      SBOM_EXT="syft" ;;
+  *) die "Unsupported SBOM format: $SBOM_FORMAT" ;;
+esac
 
 # ---------- Pre-flight ----------
 # Use the shared runtime's need_cmd (names every missing command at once)
