@@ -39,7 +39,7 @@ FROZEN_BLOBS = {
     "scan-licenses.sh": "a35e8dc10ae872be399dcb60f006e3f08b526a00",
     "check-ci-hardening.sh": "7ddce5a99d9bc1dc00a9ea33d93e2cb06123327e",
     "tools-install.sh": "ad7fd00f6d3f36453bbe5376192d5a8207a79ee0",
-    "verify-image-digest.sh": "0c7a9740a2e5b81eff18d6a2e486c733d3161d61",
+    "verify-image-digest.sh": "d0896c0b5ea2c52499e35247336d1223ae1f43e7",
 }
 TODAY = datetime.now(UTC).date()
 FUTURE = (TODAY + timedelta(days=30)).isoformat()
