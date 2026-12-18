@@ -248,7 +248,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    failing `TOOLS_INSTALLER`/`pip` stub → asserts degrade to SKIPPED.
 5. A fixture helper writing a lockfile/`pyproject.toml` the scanner can read;
    `mkdir -p "$BATS_TEST_TMPDIR/out"`.
-6. Cases: clean / finding / tool error→ERROR / left-out input→INCOMPLETE / install-fail→SKIPPED (see above), with a stand-in that exits as the measured tool does.
+6. Cases: clean / finding / tool error→ERROR / install-fail→SKIPPED, and left-out input→INCOMPLETE for a per-input scanner (see above), with a stand-in that exits as the measured tool does.
 7. Assert via `yq`/`jq`; assert no-hard-die via `[[ "$output" != *"ERROR @"* ]]`.
 8. Wire the CI job, the `cmd_*` in `devsec.sh`, and the module-var seam so all
    three call the same script.
