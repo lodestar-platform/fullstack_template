@@ -11,6 +11,8 @@
 # Secret-safety rules enforced here:
 #   - Values are parsed with lib/common.sh's safe loader (no `source`, no code exec).
 #   - Values are NEVER printed — not in logs, not in --dry-run output (masked).
+#   - Values never reach kubectl's argv (which other processes can read): each one
+#     goes on its own pipe, --from-file=KEY=/dev/fd/N, written by the printf builtin.
 #   - Refuses to run as root (secrets on disk + root = bad idea).
 #   - `show` lists only key names, each value shown as a mask.
 #
@@ -31,7 +33,8 @@
 #   -n, --namespace NS     target namespace (default: <release>-<env> / services.yaml)
 #   -s, --secret NAME      secret name (default: your-service-name-secret)
 #   -f, --from FILE        .env file to read KEY=VALUE from (update)
-#       --key K=V          add a literal KEY=VALUE (repeatable; update)
+#       --key K=V          add a literal KEY=VALUE (repeatable; update; beats -f). The
+#                          value sits in this script's argv while it runs: prefer -f
 #       --required K1,K2   keys that MUST be present or we refuse to write
 #       --dry-run          print the masked command, write nothing
 #   -y, --yes              assume yes (skip the delete confirmation)
@@ -53,6 +56,7 @@ NAMESPACE=""
 SECRET_NAME="your-service-name-secret"
 ENV_FILE=""
 REQUIRED=""
+DRY_RUN="${DRY_RUN:-false}"  # --dry-run, or DRY_RUN=true in the environment
 declare -a KEY_ARGS=()       # literal "K=V" strings from --key
 declare -A ENVV=()           # loaded secrets (associative: key -> value)
 
@@ -70,7 +74,8 @@ Options:
   -n, --namespace NS    target namespace (default: <release>-<env> / services.yaml)
   -s, --secret NAME     secret name (default: your-service-name-secret)
   -f, --from FILE       .env file to read KEY=VALUE from (update)
-      --key K=V         add a literal KEY=VALUE (repeatable; update)
+      --key K=V         add a literal KEY=VALUE (repeatable; update; beats -f;
+                        the value is visible to other processes: prefer -f)
       --required K1,K2  keys that MUST be present or we refuse to write
       --dry-run         print the masked command, write nothing
   -y, --yes             assume yes (skip the delete confirmation)
@@ -127,17 +132,19 @@ PY
 
 # ---- Gather key/value pairs into the ENVV assoc array (never printed whole) ---
 gather_secrets() {
-  local have_file="false" have_keys="false"
-  # 1. --key pairs (highest precedence — let a CLI override win)
+  local have_file="false" have_keys="false" kv k v
+  local -A cli=()
+  # 1. --key pairs: checked first, applied last (step 3), so a value on the command line beats the file's.
+  #    An argument with no '=' may be a pasted value, so the error never echoes it.
   if [ "${#KEY_ARGS[@]}" -gt 0 ]; then
-    local kv k v
     for kv in "${KEY_ARGS[@]}"; do
-      [[ "${kv}" == *=* ]] || die "--key expects KEY=VALUE, got: ${kv}"
+      [[ "${kv}" == *=* ]] || die "--key expects KEY=VALUE; got an argument with no '='"
       k="${kv%%=*}"; v="${kv#*=}"
       [[ "${k}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "invalid key in --key: ${k}"
-      ENVV["${k}"]="${v}"
+      cli["${k}"]="${v}"
       have_keys="true"
     done
+    log_warn "--key: the value is visible to other processes; use -f FILE"
   fi
   # 2. --from file
   if [ -n "${ENV_FILE}" ]; then
@@ -153,6 +160,10 @@ gather_secrets() {
   fi
   [ "${have_file}" = "true" ] || [ "${have_keys}" = "true" ] \
     || die "no secrets supplied: pass -f FILE and/or --key K=V"
+  # 3. the --key values over the file's
+  if [ "${have_keys}" = "true" ]; then
+    for k in "${!cli[@]}"; do ENVV["${k}"]="${cli[$k]}"; done
+  fi
 }
 
 # ---- Required-key check -----------------------------------------------------
@@ -183,31 +194,33 @@ cmd_update() {
   log_info "the following keys will be written (values masked):"
   log_secret_keys
 
-  # Build --from-literal args (real values) for the actual command.
-  local -a literals=() masked=()
-  local k
-  for k in "${!ENVV[@]}"; do
-    literals+=("--from-literal=${k}=${ENVV[$k]}")
-    masked+=("--from-literal=${k}=$(mask "${ENVV[$k]}")")
-  done
-
   # Create-or-update: render with --dry-run=client, then apply. Idempotent.
+  # Each value goes to kubectl on its own pipe (--from-file=KEY=/dev/fd/N, fed by the printf builtin), so
+  # kubectl's argv, which other processes can read, holds only key names and fd paths. A pipe keeps every
+  # byte: newlines, non-UTF-8, any length. (--from-env-file cannot carry a newline, prints a non-UTF-8 line
+  # with its value, and drops every key when one line is over 64 KiB.)
+  local k
   if [ "${DRY_RUN}" = "true" ]; then
     log_step "kubectl create secret generic ${SECRET_NAME} -n ${NAMESPACE} \\"
-    local m
-    for m in "${masked[@]}"; do log_step "    ${m} \\"; done
+    for k in "${!ENVV[@]}"; do log_step "    --from-file=${k}=<pipe> \\"; done
     log_step "    --dry-run=client -o yaml | kubectl apply -f -"
     log_warn "dry-run: nothing was written"
     return 0
   fi
 
+  local -a from=() fds=()
+  local fd rc=0
+  for k in "${!ENVV[@]}"; do
+    exec {fd}< <({ printf '%s' "${ENVV[$k]}"; } 2>/dev/null || :)
+    fds+=("${fd}")
+    from+=("--from-file=${k}=/dev/fd/${fd}")
+  done
   log_step "writing secret ${SECRET_NAME} (${#ENVV[@]} keys) to ${NAMESPACE}"
-  if kubectl create secret generic "${SECRET_NAME}" -n "${NAMESPACE}" \
-        "${literals[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; then
-    log_ok "secret ${SECRET_NAME} updated (${#ENVV[@]} keys)"
-  else
-    die "failed to write secret ${SECRET_NAME}"
-  fi
+  kubectl create secret generic "${SECRET_NAME}" -n "${NAMESPACE}" \
+      "${from[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null || rc=$?
+  for fd in "${fds[@]}"; do exec {fd}<&-; done
+  [ "${rc}" -eq 0 ] || die "failed to write secret ${SECRET_NAME}"
+  log_ok "secret ${SECRET_NAME} updated (${#ENVV[@]} keys)"
 }
 
 cmd_show() {
