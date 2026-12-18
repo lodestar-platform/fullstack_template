@@ -18,13 +18,18 @@ SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr <N>
 
 `--pr <N>` uninstalls the release, then deletes what Helm keeps: its migration Jobs and its PostgreSQL volume (the claim in `<SERVICE_NAME>-preview-db`). **That volume's data is lost.** The script refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`. It takes `DEPLOY_TIMEOUT` (default `5m`; also the `--timeout` of each `kubectl delete`) and `DB_SUFFIX` (default `db`) from the environment. After the uninstall, and again before the volume is deleted, it asks Helm whether the release exists: if a new deploy brought it back, the Jobs and the volume that are left stay, a warning says so, and the script exits 0. If Helm cannot answer, nothing more is deleted and it exits 1. `scripts/ci/preview-cleanup.sh -h` prints the usage.
 
-When a step fails, the script prints one `::error::` line with the step and what is still there, then the commands that remove the rest. They are, in this order (run only the ones it lists):
+When a step fails, the script prints one `::error::` line with the step and what is still there, then one line with the command that runs it again, for example `If pull request 12 is still closed, run it again: SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr 12` (with `NAMESPACE`, `DB_SUFFIX` and `DEPLOY_TIMEOUT` when you gave them). Run that command: it asks Helm before each delete, so it never deletes the Jobs or the volume of a release that came back. After a failed uninstall it asks Helm again and names only what is left; when Helm cannot answer it says the release may still be there.
+
+Without the repository, run the single commands by hand, in this order, and only while `helm status` answers `release: not found` (a release that answers is in use: its Jobs and volume must stay, and a new deploy may have started):
 
 ```bash
-helm uninstall <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview --wait --timeout 5m
+helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview
 kubectl -n <SERVICE_NAME>-preview delete jobs -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
+helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview
 kubectl -n <SERVICE_NAME>-preview-db delete pvc -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
 ```
+
+If `helm status` finds the release, remove it first with `helm uninstall <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview --wait --timeout 5m` (only when pull request <N> is closed).
 
 It prints `Removed the preview` only when something was removed, else `nothing to remove`.
 
