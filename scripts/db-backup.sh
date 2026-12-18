@@ -208,11 +208,11 @@ on_exit() {
     if [ "${INTERRUPTED}" != "true" ]; then
       if [ "${JOB_MADE}" = "true" ] && [ "${JOB_EXISTS}" != "true" ]; then
         log_warn "kubectl create job did not return success; the Job $(printf '%q' "${JOB_NAME}") may exist on the server"
-        log_meta "  check with: kubectl -n $(printf '%q' "${NAMESPACE}") get job $(printf '%q' "${JOB_NAME}") --ignore-not-found"
+        log_meta "  check with: kubectl -n $(printf '%q' "${NAMESPACE}") get job $(printf '%q' "${JOB_NAME}") --ignore-not-found" >&2
       fi
       if [ "${POD_MADE}" = "true" ] && [ "${POD_EXISTS}" != "true" ]; then
         log_warn "kubectl run did not return success; the pod $(printf '%q' "${FETCH_POD}") may exist on the server"
-        log_meta "  check with: kubectl -n $(printf '%q' "${NAMESPACE}") get pod $(printf '%q' "${FETCH_POD}") --ignore-not-found"
+        log_meta "  check with: kubectl -n $(printf '%q' "${NAMESPACE}") get pod $(printf '%q' "${FETCH_POD}") --ignore-not-found" >&2
       fi
     fi
     if [ -n "${objs}" ] && [ "${INTERRUPTED}" != "true" ]; then

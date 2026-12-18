@@ -305,14 +305,18 @@ esac'
   [[ "$stderr" == *"copy the dump"*"(exit "* && "$stderr" == *"script exited 143"* ]]
 }
 
-@test "a second signal during the clean-up is ignored: the Job is still deleted and the exit code stays 143" {
+@test "a second signal during the clean-up is ignored: the pod and the Job are still deleted, exit 143 on TERM and 130 on INT" {
   STUB_TERM_ON_CP=TERM STUB_SIG_ON_DELETE=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 143 ]
   [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
   [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
   [ ! -e "$DEST/db-1.sql.gz" ]
+  : > "$STUB_LOG"
   STUB_TERM_ON_CP=INT STUB_SIG_ON_DELETE=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 130 ]
+  [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+  [ ! -e "$DEST/db-1.sql.gz" ]
 }
 
 @test "the Job and the fetch pod are kept after a failure and deleted after a success" {
@@ -369,17 +373,19 @@ esac'
   done
 }
 
-@test "a create that did not return success says the object may exist and how to check; the pinned kept-for text stays absent" {
-  STUB_FAIL_ON="create job" run bash "$SCRIPT" -n 'a b$c' --dest "$DEST"
+@test "a create that did not return success says the object may exist and how to check, on stderr only; the pinned kept-for text stays absent" {
+  STUB_FAIL_ON="create job" run --separate-stderr bash "$SCRIPT" -n 'a b$c' --dest "$DEST"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubectl create job did not return success; the Job ${CJ}-ondemand-"*" may exist on the server"* ]]
-  [[ "$output" == *'check with: kubectl -n a\ b\$c get job '*" --ignore-not-found"* ]]
-  [[ "$output" != *"kept for"* && "$output" != *"remove with"* ]]
-  STUB_FAIL_ON="run backup-fetch" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [[ "$stderr" == *"kubectl create job did not return success; the Job ${CJ}-ondemand-"*" may exist on the server"* ]]
+  [[ "$stderr" == *'check with: kubectl -n a\ b\$c get job '*" --ignore-not-found"* ]]
+  [[ "$output" != *"check with"* && "$output" != *"may exist"* ]]
+  [[ "$output$stderr" != *"kept for"* && "$output$stderr" != *"remove with"* ]]
+  STUB_FAIL_ON="run backup-fetch" run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubectl run did not return success; the pod backup-fetch-"*" may exist on the server"* ]]
-  [[ "$output" == *"check with: kubectl -n fx-db get pod backup-fetch-"*" --ignore-not-found"* ]]
-  [[ "$output" == *"kept for debugging: job/"* ]]
+  [[ "$stderr" == *"kubectl run did not return success; the pod backup-fetch-"*" may exist on the server"* ]]
+  [[ "$stderr" == *"check with: kubectl -n fx-db get pod backup-fetch-"*" --ignore-not-found"* ]]
+  [[ "$output" != *"check with"* && "$output" != *"may exist"* ]]
+  [[ "$output$stderr" == *"kept for debugging: job/"* ]]
 }
 
 @test "a successful run and an interrupted one print no may-exist warning" {
