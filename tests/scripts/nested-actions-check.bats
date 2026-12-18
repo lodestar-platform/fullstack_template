@@ -588,7 +588,7 @@ nested_step() {
   [ "$status" -eq 0 ]
 }
 
-@test "the inner workflow of a reusable workflow is not read when unpinned: the message names this repository's rule" {
+@test "a reusable workflow without a pin is not read: the message names this repository's rule" {
   printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@main\n' > "$T/.github/workflows/w.yml"
   run "$SCRIPT"
   [ "$status" -eq 1 ]
