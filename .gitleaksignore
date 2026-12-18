@@ -6,7 +6,7 @@
 # matches the "API" keyword, and the short path scores just over its entropy threshold.
 5dd6650f351b6eaa01d4905fe25f21a4d4449de8:tests/backend/api/test_docs_page.py:generic-api-key:67
 
-# test stand-in passed to --set, which the script must refuse and not print; not a password
+# sample checksum/secret annotation in a test manifest, a digest and not a key
 19b02a1106514dd969dc673b5f4c6a85777beb8c:tests/scripts/e2e.bats:generic-api-key:640
 
 # test assertion on fake .invalid preview hostnames, not a key
