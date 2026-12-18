@@ -1009,12 +1009,14 @@ _lib_lock_dir() {
   if [[ -z "${rd}" ]]; then REPLY="cannot create or enter it"; return 1; fi
   _lib_stat_om "${rd}" || { REPLY="cannot stat it"; return 1; }
   u="${REPLY% *}"; m="${REPLY#* }"
-  if [[ "${u}" != "$(id -u)" ]]; then REPLY="not owned by you"; return 1; fi
-  if [[ "${m: -3}" != "700" || ${#m} -gt 4 || ( ${#m} -eq 4 && "${m:0:1}" != "0" ) ]]; then REPLY="mode ${m}, not 700; run chmod 700"; return 1; fi
+  if [[ "${u}" != "${EUID}" ]]; then REPLY="not owned by you"; return 1; fi
+  # The rwx digits only: a directory made under a setgid parent inherits that bit, chmod 700 keeps it, and with no
+  # group or other rights it gives nobody anything.
+  if [[ "${m: -3}" != "700" ]]; then REPLY="mode ${m}, not 700; run chmod 700"; return 1; fi
   par="${rd%/*}"; [[ -n "${par}" ]] || par="/"
   _lib_stat_om "${par}" || { REPLY="cannot stat its parent"; return 1; }
   u="${REPLY% *}"; m="${REPLY#* }"
-  if [[ "${u}" != "$(id -u)" ]] && ! { [[ "${u}" == "0" ]] && (( 8#${m} & 8#1000 )); }; then
+  if [[ "${u}" != "${EUID}" ]] && ! { [[ "${u}" == "0" ]] && (( 8#${m} & 8#1000 )); }; then
     REPLY="its parent is not yours (or root's with the sticky bit)"; return 1
   fi
   REPLY="${rd}"
@@ -1023,7 +1025,7 @@ _lib_lock_dir() {
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
 # The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/your-service-name-locks,
 # $TMPDIR/your-service-name-locks, $HOME/.cache/your-service-name/locks (_lib_lock_dir: resolved physically, yours,
-# mode 700, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
+# mode 700, an inherited setgid bit is fine, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
 # line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
 # the flock is held, the path is checked again (not a symlink, same file as the locked fd), so
 # the file checked is the file locked. Nothing in run_lock ever truncates: files are opened
