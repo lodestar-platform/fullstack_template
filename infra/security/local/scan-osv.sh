@@ -156,6 +156,16 @@ for rc in "$osv_rc" "$json_rc"; do
     exit 1
   fi
 done
+# The chain and the report read a verdict from report.json: add status GREEN or RED to
+# osv-scanner's own JSON and keep every other key (report.sh reads .results). A record that
+# is not valid JSON is left as it is, and the chain then calls it unreadable.
+if [[ -s "$json" ]]; then
+  osv_status=GREEN
+  [ "$osv_rc" -eq 0 ] && [ "$json_rc" -eq 0 ] || osv_status=RED
+  if osv_tmp="$(jq --arg s "$osv_status" '. + {status: $s}' "$json" 2>/dev/null)"; then
+    printf '%s\n' "$osv_tmp" > "$json"
+  fi
+fi
 if [ "$osv_rc" -ne 0 ]; then
   warn "osv-scan reported findings (exit ${osv_rc}) — advisory, not blocking"
 else

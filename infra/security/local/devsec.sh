@@ -648,11 +648,12 @@ _chain_stop() {
 
 # The groups the final summary lists besides the shared passed / skipped / failed ones.
 # They are kept here, not in the frozen _helpers.sh. None of them gates the chain.
-_CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=()
+# _CHAIN_DETAILS holds where to read more for each step that is not a plain pass.
+_CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=() _CHAIN_DETAILS=()
 
 # _report_status NAME — the status the step's scanner wrote to $SEC_OUTPUT_DIR/<name>/report.json:
-# GREEN, RED, INCOMPLETE, SKIPPED or ERROR. Empty when there is no report (license and audit
-# write none). UNREADABLE when the file cannot be read or holds another status.
+# GREEN, RED, INCOMPLETE, SKIPPED or ERROR. Empty when there is no report. UNREADABLE when
+# the file cannot be read or holds another status.
 _report_status() {
   local f="$SEC_OUTPUT_DIR/$1/report.json" st
   [[ -e "$f" ]] || return 0
@@ -663,48 +664,88 @@ _report_status() {
   esac
 }
 
-# _chain_report NAME CMD... — run a REPORT step; it never stops the chain or fails the gate.
+# _chain_report NAME REPORT EXIT1 DETAILS CMD... — run a REPORT step; it never stops the
+# chain or fails the gate.
+#   REPORT   "must" when the scanner always writes <name>/report.json, "may" when it can
+#            run without one (license, audit).
+#   EXIT1    "norun" when exit 1 means the scanner failed; any other text says what exit 1
+#            means for this step and lists it under findings (license, audit).
+#   DETAILS  the file to read more in, relative to the output folder, or "-" for "its
+#            output above".
 # An old report.json is removed first (not on a dry run), so only this run's verdict counts.
 # The step lands in one group of the summary:
-#   exit 0, no report or GREEN   passed
+#   exit 0, GREEN                passed (also no report when REPORT is "may")
 #   exit 0, RED                  findings
 #   exit 0, INCOMPLETE           incomplete (something was not scanned)
 #   exit 0, SKIPPED              skipped
-#   any other exit, ERROR, or an unreadable report   could not run
+#   exit 1 and EXIT1 not norun   findings
+#   any other exit, ERROR, no report when REPORT is "must", an unreadable report   could not run
+# A dry run executes nothing: as before, only a SKIPPED report changes the line.
 _chain_report() {
-  local name="$1"; shift
+  local name="$1" must="$2" exit1="$3" details="$4"; shift 4
   if [[ "$_CHAIN_STOPPED" == 1 ]]; then
     ui::info "skipped  $name (chain already stopped by an earlier gate)"
     return 0
   fi
-  [[ "$DRY_RUN" == "true" ]] || rm -f -- "$SEC_OUTPUT_DIR/$name/report.json"
-  local rc=0 st=""
-  _invoke_ci "$@" || rc=$?
-  [[ "$DRY_RUN" == "true" ]] || st="$(_report_status "$name")"
-  if (( rc != 0 )); then
-    _CHAIN_NORUN+=("$name (exit ${rc})")
-    warn "COULD NOT RUN  $name (exit ${rc}) — recorded, not gating"
-  else
-    case "$st" in
-      ""|GREEN)  pass "$name" ;;
-      RED)       _CHAIN_FINDINGS+=("$name");   warn "FINDINGS  $name (see its report)" ;;
-      INCOMPLETE) _CHAIN_INCOMPLETE+=("$name"); warn "INCOMPLETE  $name (something was not scanned)" ;;
-      SKIPPED)   skipped "$name" ;;
-      ERROR)     _CHAIN_NORUN+=("$name (status ERROR)");      warn "COULD NOT RUN  $name (status ERROR)" ;;
-      *)         _CHAIN_NORUN+=("$name (unreadable report)"); warn "COULD NOT RUN  $name (unreadable report)" ;;
-    esac
+  local f="$SEC_OUTPUT_DIR/$name/report.json" rc=0 st="" stale="" marker=""
+  if [[ "$DRY_RUN" == "true" ]]; then
+    _invoke_ci "$@" || true
+    if [[ "$(_report_status "$name")" == "SKIPPED" ]]; then skipped "$name"; else pass "$name"; fi
+    return 0
   fi
+  # A report that cannot be removed (a directory, a folder of another user) must not stop
+  # the chain: it only means the old verdict cannot be trusted.
+  if [[ -e "$f" || -L "$f" ]]; then
+    rm -f -- "$f" 2>/dev/null || { stale=1; warn "$name: the old report could not be removed: $f"; }
+  fi
+  [[ -z "$stale" ]] || marker="$(mktemp)"
+  _invoke_ci "$@" || rc=$?
+  if [[ -n "$stale" ]]; then
+    [[ -f "$f" && "$f" -nt "$marker" ]] || st="STALE"
+    rm -f -- "$marker"
+  fi
+  [[ -n "$st" ]] || st="$(_report_status "$name")"
+  local where="its output above"
+  [[ "$details" == "-" ]] || where="${SEC_OUTPUT_DIR%/}/$details"
+  if (( rc != 0 )); then
+    if (( rc == 1 )) && [[ "$exit1" != "norun" ]]; then
+      _CHAIN_FINDINGS+=("$name"); _CHAIN_DETAILS+=("$name: $where")
+      warn "FINDINGS  $name (exit 1: $exit1)"
+    else
+      _CHAIN_NORUN+=("$name (exit ${rc})"); _CHAIN_DETAILS+=("$name: $where")
+      warn "COULD NOT RUN  $name (exit ${rc}) — recorded, not gating"
+    fi
+    return 0
+  fi
+  case "$st" in
+    GREEN)      pass "$name" ;;
+    "")         if [[ "$must" == "must" ]]; then
+                  _CHAIN_NORUN+=("$name (no report)"); _CHAIN_DETAILS+=("$name: $where")
+                  warn "COULD NOT RUN  $name (no report)"
+                else
+                  pass "$name"
+                fi ;;
+    RED)        _CHAIN_FINDINGS+=("$name");   _CHAIN_DETAILS+=("$name: $where"); warn "FINDINGS  $name (see its report)" ;;
+    INCOMPLETE) _CHAIN_INCOMPLETE+=("$name"); _CHAIN_DETAILS+=("$name: $where"); warn "INCOMPLETE  $name (something was not scanned)" ;;
+    SKIPPED)    skipped "$name"; _CHAIN_DETAILS+=("$name: $where") ;;
+    ERROR)      _CHAIN_NORUN+=("$name (status ERROR)"); _CHAIN_DETAILS+=("$name: $where"); warn "COULD NOT RUN  $name (status ERROR)" ;;
+    STALE)      _CHAIN_NORUN+=("$name (old report could not be removed)"); _CHAIN_DETAILS+=("$name: $where")
+                warn "COULD NOT RUN  $name (old report could not be removed)" ;;
+    *)          _CHAIN_NORUN+=("$name (unreadable report)"); _CHAIN_DETAILS+=("$name: $where")
+                warn "COULD NOT RUN  $name (unreadable report)" ;;
+  esac
   return 0
 }
 
-# _chain_groups — print the groups above, after the shared summary, and end on the path of the
-# reports. Prints nothing when every step passed or was skipped.
+# _chain_groups — print the groups above, after the shared summary, and the places to read
+# more for every step that was not a plain pass (also a skipped one). Prints nothing when
+# every step passed.
 _chain_groups() {
-  (( ${#_CHAIN_FINDINGS[@]} + ${#_CHAIN_INCOMPLETE[@]} + ${#_CHAIN_NORUN[@]} > 0 )) || return 0
+  (( ${#_CHAIN_DETAILS[@]} > 0 )) || return 0
   (( ${#_CHAIN_FINDINGS[@]} == 0 )) || warn "findings: $(_join "${_CHAIN_FINDINGS[@]}")"
   (( ${#_CHAIN_INCOMPLETE[@]} == 0 )) || warn "incomplete: $(_join "${_CHAIN_INCOMPLETE[@]}")"
   (( ${#_CHAIN_NORUN[@]} == 0 )) || warn "could not run: $(_join "${_CHAIN_NORUN[@]}")"
-  ui::info "details: ${SEC_OUTPUT_DIR%/}/<scan>/report.json"
+  ui::info "details: $(_join "${_CHAIN_DETAILS[@]}")"
 }
 
 # ---------- scan / audit subcommands -----------------------------------------
@@ -845,6 +886,16 @@ _license_args() {
   else
     die "license policy not found: $GRANT_CONFIG (license.policy_file or GRANT_CONFIG)"
   fi
+}
+
+# _clear_grant_output — remove the files scan-licenses.sh writes under <out>/grant, so a
+# failing `grant list` (list-only mode exits 0 then) cannot leave an old result looking
+# like this run's. The script is frozen, so the chain does it. Not on a dry run.
+_clear_grant_output() {
+  [[ "$DRY_RUN" != "true" ]] || return 0
+  local d="${SEC_OUTPUT_DIR%/}/grant"
+  rm -f -- "$d"/*.license.grant.json "$d/summary.txt" "$d/summary.json" 2>/dev/null \
+    || warn "license: old output under $d could not be removed"
 }
 
 # cmd_license — local stand-in for the CI license job: invoke
@@ -1029,11 +1080,11 @@ _run_audit() {
       # (requirements.txt / pyproject.toml / Pipfile) — the one SCA axis OSV-Scanner
       # does not cover. Needs network; skips cleanly when no manifest is present.
       ui::show_run pip-audit "(repo root: requirements.txt / pyproject.toml / Pipfile)"
-      ( cd "$REPO_ROOT" && pip-audit ) || rc=1
+      ( cd "$REPO_ROOT" && pip-audit ) || rc=$?
       ran=1
     fi
   fi
-  [[ "$ran" == 1 ]] || { warn "audit skipped: no pip-audit or Python manifest found (report-only)"; return 0; }
+  [[ "$ran" == 1 ]] || { _skipped_scan "$SEC_OUTPUT_DIR/audit" pip-audit "no pip-audit or Python manifest found"; return 0; }
   return "$rc"
 }
 
@@ -1044,6 +1095,7 @@ cmd_audit() {
   _prep_scan_env
   local rc=0
   _invoke_ci _run_audit || rc=$?
+  (( rc == 0 )) || rc=1                      # as before: any failure of pip-audit is exit 1
   return "$rc"
 }
 
@@ -1200,21 +1252,22 @@ cmd_all() {
   _license_args license_args
 
   _CHAIN_STOPPED=0
-  _CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=()
+  _CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=() _CHAIN_DETAILS=()
   _chain_stop  sbom         bash "$SBOM_GEN_SH"    -O "$SEC_OUTPUT_DIR" -s "$SCAN_ENV"
   _chain_stop  vuln         bash "$VULN_SCAN_SH"   -q -c "$GRYPE_CONFIG" -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR"
   # Source-level advisory scans (OSV-Scanner SCA + GuardDog typosquat): report-only,
   # they never gate the chain (see the fail-policy note above cmd_all).
-  _chain_report osv              bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report malware-heuristic bash "$MALWARE_HEURISTIC_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report osv              must norun osv/report.json bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report malware-heuristic must norun malware-heuristic/report.json bash "$MALWARE_HEURISTIC_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
   # App/infra advisory scans (IaC + K8s workload-posture + dynamic ZAP): report-only,
   # they never gate the chain (see the fail-policy note above cmd_all).
-  _chain_report iac               bash "$IAC_SCAN_SH"       "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report k8s               bash "$KUBESCAPE_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report dast              bash "$DAST_SCAN_SH"      "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report license     bash "$LICENSE_SCAN_SH" "${license_args[@]}"
+  _chain_report iac               must norun iac/report.json bash "$IAC_SCAN_SH"       "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report k8s               must norun k8s/report.json bash "$KUBESCAPE_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report dast              must norun dast/report.json bash "$DAST_SCAN_SH"      "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _clear_grant_output
+  _chain_report license     may "a policy violation or a broken policy" grant/summary.txt bash "$LICENSE_SCAN_SH" "${license_args[@]}"
   _chain_stop  vex          bash "$VEX_GEN_SH"     "$SEC_OUTPUT_DIR" "$SCAN_ENV" "$DIGEST_ENV"
-  _chain_report audit       _run_audit
+  _chain_report audit       may "pip-audit found something or failed, see its output" - _run_audit
   _chain_stop  ci-hardening bash "$CI_HARDEN_SH"   "$REPO_ROOT" "$SEC_OUTPUT_DIR"
 
   local rc=0
