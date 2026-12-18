@@ -28,7 +28,7 @@ if [ "$#" -eq 1 ]; then
         '' \
         'Usage: tools-install.sh <tool> <version> [dest]' \
         '  tool     syft | grype | grant | cosign | trivy | osv-scanner | sbomqs | sbom-utility | kubescape' \
-        '  version  the release tag, for example v1.2.3 (a leading "v" is optional for most tools)' \
+        '  version  the release tag as published, with its leading v, for example v1.2.3' \
         '  dest     install directory (default /usr/local/bin)' \
         '' \
         'Environment:' \
@@ -38,9 +38,10 @@ if [ "$#" -eq 1 ]; then
         '  TMPDIR        where the download directory is made' \
         '' \
         'Exit codes:' \
-        '  0  installed' \
-        '  1  unsupported tool or architecture, a failed download or checksum, or no binary in the archive' \
-        '  2  wrong number of arguments' \
+        '  0  installed (a dry run installs nothing)' \
+        '  1  unsupported tool or architecture, or no binary in the archive' \
+        '  2  fewer than two arguments' \
+        '  other  the exit code of the command that failed (curl: 22 for an HTTP error)' \
         '' \
         'Example:' \
         '  tools-install.sh syft v1.0.0 ./bin'

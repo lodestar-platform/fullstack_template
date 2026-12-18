@@ -14,6 +14,7 @@ setup() {
   export LIB_TS=0 NO_COLOR=1
   WORK="$BATS_TEST_TMPDIR/work"
   mkdir -p "$WORK" "$BATS_TEST_TMPDIR/tmp"
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"
   cd "$WORK" || return 1
 }
 
@@ -116,4 +117,14 @@ verify_usage="usage: verify-image-digest.sh --digest <KEY> --actual <repository@
   run --separate-stderr bash "$SEC/verify-image-digest.sh" --digest -h
   [ "$status" -eq 2 ]
   [ "$stderr" = "$verify_usage" ]
+}
+
+@test "the tools-install.sh usage keeps the facts the code and its tests pin" {
+  help_run tools-install.sh -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"curl: 22 for an HTTP error"* ]]
+  [[ "$output" == *"fewer than two arguments"* ]]
+  [[ "$output" != *"optional"* ]]
+  # shellcheck disable=SC2016 # the fixture text has a literal $SCRIPT
+  grep -qF 'CURL_RC=22 run bash "$SCRIPT" syft v1.0.0' "$BATS_TEST_DIRNAME/tools-install-paths.bats"
 }

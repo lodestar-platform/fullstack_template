@@ -48,7 +48,7 @@ if [ "$#" -eq 1 ]; then
         '     malformed digest env, or an --actual without a digest' \
         '' \
         'Example:' \
-        '  verify-image-digest.sh --digest BACKEND_IMAGE_DIGEST --actual registry.example.test/app@sha256:<64 hex digits>'
+        '  verify-image-digest.sh --digest BACKEND_IMAGE_DIGEST --actual '"'"'registry.example.test/app@sha256:<64 hex digits>'"'"''
       exit 0 ;;
   esac
 fi
