@@ -28,13 +28,14 @@ JUSTIFICATIONS = {
     "vulnerable_code_cannot_be_controlled_by_adversary",
     "inline_mitigations_already_exist",
 }
-# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Two were changed
+# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Three were changed
 # once since, with the owner's approval (check-ci-hardening.sh: wording only;
-# tools-install.sh: download retries).
+# tools-install.sh: download retries; scan-vulnerabilities.sh: a failed report write is an error,
+# stray options and words exit 2).
 FROZEN_BLOBS = {
     "_helpers.sh": "6e0ba1f1e1881b7b7cd4b6d8bf202b73f3aced9a",
     "sbom-generate.sh": "35889cdaf07d3f95ac2a82e9ced6188481159e2f",
-    "scan-vulnerabilities.sh": "9dd8bf309318cbff211f6ebb48ac06aa9b702382",
+    "scan-vulnerabilities.sh": "aa6eb4e31a191580906f7dea938e132d85ea661b",
     "scan-licenses.sh": "a35e8dc10ae872be399dcb60f006e3f08b526a00",
     "check-ci-hardening.sh": "7ddce5a99d9bc1dc00a9ea33d93e2cb06123327e",
     "tools-install.sh": "ad7fd00f6d3f36453bbe5376192d5a8207a79ee0",

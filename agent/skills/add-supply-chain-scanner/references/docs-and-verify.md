@@ -45,7 +45,7 @@ do the identical thing on the identical target from the identical feed.
 
 The eight-frozen / local-adaptation invariant is documented in three sites
 (`local/README.md`, `AGENTS.md` rule 6, `supply-chain-tooling-assessment.md` §7):
-`devsec.sh` invokes the eight `infra/security/*.sh` verbatim (never edited); all
+`devsec.sh` invokes the eight `infra/security/*.sh` verbatim (changed only with the pinned blob ids and a CHANGELOG Security or Changed entry); all
 local adaptation lives under `infra/security/local/`.
 
 ## Verify it
