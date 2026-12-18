@@ -19,7 +19,9 @@
 #                           creates ONE item (named "smoke-item") and removes it, even when a
 #                           later check fails or the run is stopped
 #
-# Exit codes: 0 every check passed; 1 a check failed or a bad option; 2 unknown --format; 127 curl (or python3) missing
+# Exit codes: 0 every check passed; 1 a check failed or a bad option; 2 unknown --format;
+#   127 curl (or python3) missing; 130 / 143 / 129 stopped by INT / TERM / HUP once the item
+#   exists (the cleanup hook deletes it first)
 #
 # Output
 #   text (default), --format json, or --format junit (for CI test reports).

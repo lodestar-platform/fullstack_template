@@ -37,7 +37,10 @@
 #                             whole number of seconds, no leading zero, else exit 2; the wait
 #                             for the certificate is bounded by --timeout instead
 #
-# Exit codes: 0 ok; 1 failure (including a certificate not Ready in time); 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl or yq missing
+# Exit codes: 0 ok; 1 failure (including a certificate not Ready in time), except that a failing
+#   kubectl get or apply exits with kubectl's own code; 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS;
+#   127 kubectl or yq missing; 130 / 143 / 129 stopped by INT / TERM / HUP in a real run (the
+#   step table's exit hook handles the signal)
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
