@@ -301,6 +301,12 @@ or JUnit (for CI). Exit code is non-zero on any failure.
 Checks: `GET /health`, `GET /healthz`, `POST /echo` round-trip,
 `GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle.
 
+The cycle creates one item and reads and deletes the id the create returned, so a run leaves nothing
+behind. `--format` is checked first: an unknown value exits 2 and sends no request. `--dry-run` prints
+the target (URL and Host) and the requests it would send, and sends none. A curl failure fails its check
+and the report names curl's own exit code and message (`curl exit 7: Failed to connect …`), not an HTTP
+status. Quotes, `<`, `&` and control characters in a response are escaped in the JSON and JUnit reports.
+
 ### `certs-local.sh`
 Gives the local stack real HTTPS using a cert-manager `selfsigned`
 ClusterIssuer that the script renders itself. Applies the issuer, reads the **chart's `values.<env>.yaml`** Ingress

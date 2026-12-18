@@ -466,6 +466,24 @@ kubectl --context=<context> get namespaces
 
 ---
 
+### Smoke Test Fails: `curl exit N`
+
+**Symptom**: the deploy's smoke test (`scripts/smoke-test.sh`, `make smoke-test`) fails a check with `curl exit N: <curl message>` instead of an HTTP status
+
+**Cause**: curl could not complete the request. The common exits: 7 (connection refused or unreachable: nothing listens, or the port-forward died), 6 (the host name does not resolve), 28 (timed out: the Pod is not ready, or raise `--timeout`), 35 or 60 (TLS handshake or certificate: a self-signed certificate needs `--insecure`).
+
+**Solution**: check the Pods are Ready, the port-forward or ingress host is up and `--base-url` is right; `--dry-run` prints the target.
+
+### Smoke Test Fails: `no usable id in the response`
+
+**Symptom**: `item create: no usable id in the response`, and the run exits 1
+
+**Cause**: the create call succeeded but its response has no `id` the script can use (a string or integer of letters, digits, `_` and `-`; the backend returns a UUID). The create response of the API changed, or a proxy rewrote the body. The item it created is left behind.
+
+**Solution**: read the response of `POST /items` by hand, fix the API or the proxy, and delete the stray `smoke-item`.
+
+---
+
 ## Adoption (adopt.sh)
 
 ### `adopt.sh` stops on a line of `adopt.conf`
