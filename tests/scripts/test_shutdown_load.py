@@ -9,7 +9,10 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -27,7 +30,8 @@ WITHHELD = 2  # the stub logs' secret-looking lines
 
 class _Server:
     """Answers 200 (a POST 201) with an empty items list, unless the plan says otherwise:
-    reset (read the request, then RST), partial (RST after half a header), 503 or hang."""
+    reset (read the request, then RST), fin (read it, then close), partial (RST after half a
+    header), 503, hang, or close-split (Connection: close, the body in a later write)."""
 
     def __init__(self, plan: Plan) -> None:
         self.plan = plan
@@ -47,7 +51,7 @@ class _Server:
             idx, self.count = self.count, self.count + 1
             threading.Thread(target=self._serve, args=(conn, idx), daemon=True).start()
 
-    def _serve(self, conn: socket.socket, idx: int) -> None:
+    def _serve(self, conn: socket.socket, idx: int) -> None:  # noqa: C901
         buf, n = b"", 0
         try:
             while True:
@@ -70,6 +74,15 @@ class _Server:
                 n += 1
                 if action == "hang":
                     conn.recv(1)
+                    return
+                if action == "fin":
+                    return
+                if action == "close-split":
+                    conn.sendall(
+                        b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 13\r\n\r\n"
+                    )
+                    time.sleep(0.2)
+                    conn.sendall(b'{"items": []}')
                     return
                 if action in ("reset", "partial"):
                     if action == "partial":
@@ -103,8 +116,20 @@ def serve() -> Iterator[Callable[[Plan], _Server]]:
         s.sock.close()
 
 
-def _load(server: _Server, *, write_rate: float = 0, timeout: float = 5) -> dict[str, Any]:
+def _load(
+    server: _Server,
+    *,
+    write_rate: float = 0,
+    timeout: float = 5,
+    resend: str = "1",
+    fault: str = "",
+) -> dict[str, Any]:
+    """The client script, run for a second. ``fault`` is Python placed before the threads start,
+    to make the request function raise on cue (a BrokenPipeError cannot be made to arrive between
+    the client's check and its write)."""
     env = {
+        "RESEND": resend,
+        "MAX_RESENDS": str(gs.MAX_RESENDS),
         "TARGET": f"http://127.0.0.1:{server.port}/api/items",
         "RATE": "20",
         "DURATION": "1",
@@ -116,7 +141,12 @@ def _load(server: _Server, *, write_rate: float = 0, timeout: float = 5) -> dict
         "WRITE_PREFIX": "t",
     }
     done = subprocess.run(
-        [sys.executable, "-I", "-c", gs.LOAD],
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            gs.LOAD.replace("t0 = time.time()\nthreads", fault + "t0 = time.time()\nthreads"),
+        ],
         env=env,
         capture_output=True,
         text=True,
@@ -137,6 +167,7 @@ def test_a_reset_on_a_reused_connection_is_resent_once_and_counted(
     assert out["statuses"] == {"200": 20}
     assert out["resends"][0]["name"]
     assert "Reset" in out["resends"][0]["error"]
+    assert out["resends"][0]["ms"] >= 0
 
 
 def test_a_reset_on_a_new_connection_fails(serve: Callable[[Plan], _Server]) -> None:
@@ -191,18 +222,83 @@ def test_a_5xx_fails_and_is_not_resent(serve: Callable[[Plan], _Server]) -> None
     assert len(out["failures"]) == 1
 
 
+def test_a_connection_close_answer_with_a_late_body_is_one_answered_request(
+    serve: Callable[[Plan], _Server],
+) -> None:
+    out = _load(serve(lambda _m, n, i: "close-split" if (i, n) == (0, 3) else "ok"))
+    assert out["failures"] == []
+    assert out["resent"] == 0
+    assert out["statuses"] == {"200": 20}
+    assert out["clean_closes"] >= 1
+
+
+def _raise_on_fourth(exc: str) -> str:
+    return (
+        "_get, calls = get, []\n"
+        "def get(conn, name):\n"
+        "    calls.append(name)\n"
+        f"    if len(calls) == 4:\n        raise {exc}\n"
+        "    _get(conn, name)\n"
+    )
+
+
+def test_a_remote_disconnect_on_a_reused_connection_is_resent_once(
+    serve: Callable[[Plan], _Server],
+) -> None:
+    out = _load(serve(lambda _m, n, i: "fin" if (i, n) == (0, 3) else "ok"))
+    assert out["resent"] == 1
+    assert out["failures"] == []
+    assert "RemoteDisconnected" in out["resends"][0]["error"]
+
+
+def test_a_broken_pipe_on_a_reused_connection_is_resent_once(
+    serve: Callable[[Plan], _Server],
+) -> None:
+    out = _load(serve(lambda *_: "ok"), fault=_raise_on_fourth("BrokenPipeError()"))
+    assert out["resent"] == 1
+    assert out["failures"] == []
+    assert "BrokenPipe" in out["resends"][0]["error"]
+
+
+def test_another_os_error_is_not_resent(serve: Callable[[Plan], _Server]) -> None:
+    out = _load(serve(lambda *_: "ok"), fault=_raise_on_fourth("ConnectionAbortedError()"))
+    assert out["resent"] == 0
+    assert out["connection_errors"] == 1
+    assert len(out["failures"]) == 1
+
+
+def test_no_resend_when_the_run_turns_it_off(serve: Callable[[Plan], _Server]) -> None:
+    out = _load(serve(lambda _m, n, i: "reset" if (i, n) == (0, 3) else "ok"), resend="0")
+    assert out["resent"] == 0
+    assert out["connection_errors"] == 1
+
+
+def test_the_client_resends_at_most_max_resends_per_run(serve: Callable[[Plan], _Server]) -> None:
+    resets = {(0, 3), (1, 3), (2, 3)}
+    out = _load(serve(lambda _m, n, i: "reset" if (i, n) in resets else "ok"))
+    assert out["resent"] == gs.MAX_RESENDS
+    assert out["connection_errors"] == 1
+    assert len(out["failures"]) == 1
+
+
 # --- the assertions -------------------------------------------------------------------------
+
+PRESTOP = 5
+DELETED, GONE = 110.0, 150.0
+EARLIEST, LATEST = DELETED + PRESTOP - 1, GONE + 1  # the window a resend may fall in
 
 
 def _run(**over: object) -> dict[str, Any]:
     n = int(gs.RATE * gs.DURATION)
     summary = {
         "total": n,
+        "expected": n,
         "statuses": {"200": n},
         "first": 100.0,
         "last": 200.0,
         "resent": 0,
         "resends": [],
+        "failures": [],
         "connection_errors": 0,
         "timeouts": 0,
     }
@@ -210,8 +306,9 @@ def _run(**over: object) -> dict[str, Any]:
         "target": "http://svc/api",
         "via": "service",
         "victim": "pod-a",
-        "deleted": 110.0,
-        "gone": 150.0,
+        "prestop": PRESTOP,
+        "deleted": DELETED,
+        "gone": GONE,
         "replacement_ready": 160.0,
         "terminating": True,
         "answered": n,
@@ -225,27 +322,34 @@ def _run(**over: object) -> dict[str, Any]:
     return {**run, **over}
 
 
-def _resending(*times: float) -> dict[str, Any]:
-    run = _run()
+def _resending(*times: float, **over: object) -> dict[str, Any]:
+    run = _run(**over)
     run["summary"]["resent"] = len(times)
-    run["summary"]["resends"] = [{"at": t, "name": "x", "error": "e"} for t in times]
+    run["summary"]["resends"] = [{"at": t, "name": "x", "error": "e", "ms": 3} for t in times]
     return run
 
 
-def test_a_clean_run_and_a_resend_after_the_delete_pass() -> None:
+def test_a_clean_run_and_a_resend_inside_the_window_pass() -> None:
     gs._assert_run(_run(), "service")
-    gs._assert_run(_resending(155.0), "service")
+    gs._assert_run(_resending(EARLIEST), "service")
+    gs._assert_run(_resending(LATEST), "service")
 
 
-def test_more_resends_than_clients_fail() -> None:
-    run = _resending(*[151.0 + i for i in range(gs.CLIENTS + 1)])
-    with pytest.raises(AssertionError, match="more than the"):
-        gs._assert_run(run, "service")
+def test_exactly_max_resends_pass_and_one_more_fails() -> None:
+    gs._assert_run(_resending(*[EARLIEST + i for i in range(gs.MAX_RESENDS)]), "service")
+    with pytest.raises(AssertionError, match="more than"):
+        gs._assert_run(_resending(*[EARLIEST + i for i in range(gs.MAX_RESENDS + 1)]), "service")
 
 
-def test_a_resend_before_the_delete_fails() -> None:
-    with pytest.raises(AssertionError, match="before the delete"):
-        gs._assert_run(_resending(109.0), "service")
+@pytest.mark.parametrize("at", [DELETED - 1, EARLIEST - 0.5, LATEST + 0.5])
+def test_a_resend_outside_the_window_fails(at: float) -> None:
+    with pytest.raises(AssertionError, match="outside"):
+        gs._assert_run(_resending(at), "service")
+
+
+def test_a_resend_through_the_waf_fails() -> None:
+    with pytest.raises(AssertionError, match="WAF"):
+        gs._assert_run(_resending(EARLIEST + 1, via="waf"), "waf")
 
 
 def test_a_resent_write_fails() -> None:
@@ -254,78 +358,251 @@ def test_a_resent_write_fails() -> None:
         gs._assert_run(_run(writes=writes), "service")
 
 
+def test_a_client_that_lost_requests_fails() -> None:
+    run = _run()
+    run["summary"]["total"] -= 1
+    with pytest.raises(AssertionError, match="fell short"):
+        gs._assert_run(run, "service")
+
+
+def test_the_prestop_is_read_from_the_pod_and_defaults_to_zero() -> None:
+    sleep = {"lifecycle": {"preStop": {"sleep": {"seconds": 7}}}}
+    assert gs._prestop_seconds({"spec": {"containers": [{}, sleep]}}) == 7  # noqa: PLR2004
+    assert gs._prestop_seconds({"spec": {"containers": [{"lifecycle": {}}]}}) == 0
+    assert gs._prestop_seconds({}) == 0
+
+
 # --- the failure report ---------------------------------------------------------------------
 
 
-class _StubKube:
-    def __init__(self, logs: dict[str, str | Exception]) -> None:
-        self.base = ["kubectl"]
-        self.logs = logs
-        self.calls: list[tuple[str, ...]] = []
-
-    def __call__(self, *args: str, **_k: object) -> str:
-        self.calls.append(args)
-        selector = args[args.index("-l") + 1]
-        got = self.logs[selector.split(",")[0].split("=")[1]]
-        if isinstance(got, Exception):
-            raise got
-        return got
+def _at(epoch: float, text: str, prefix: str = "") -> str:
+    when = datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return f"{prefix}{when} {text}"
 
 
-def _lines(count: int, second: int, tag: str) -> str:
-    return "\n".join(
-        f"[pod/{tag}/c] 1970-01-01T00:02:{second:02d}Z {tag} line {i}" for i in range(count)
+class _Cluster:
+    """The kubectl calls of _explain, as _run_both answers them: pods by component, each with its
+    log, or None for a log kubectl cannot read (a non-zero status and a message on stderr)."""
+
+    def __init__(self, pods: dict[str, dict[str, str | None]]) -> None:
+        self.pods = pods
+        self.calls: list[list[str]] = []
+
+    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        self.calls.append(cmd)
+        done = subprocess.CompletedProcess
+        if "get" in cmd:
+            tier = cmd[cmd.index("-l") + 1].split(",")[0].split("=")[1]
+            items = [{"metadata": {"name": n}} for n in self.pods.get(tier, {})]
+            return done(cmd, 0, json.dumps({"items": items}), "")
+        name = cmd[cmd.index("logs") + 1]
+        for pods in self.pods.values():
+            if name in pods:
+                if pods[name] is None:
+                    return done(cmd, 1, "", "unable to retrieve container logs for x")
+                return done(cmd, 0, pods[name], "")
+        return done(cmd, 1, "", "not found")
+
+
+@pytest.fixture
+def cluster(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[dict[str, dict[str, str | None]]], _Cluster]:
+    def make(pods: dict[str, dict[str, str | None]]) -> _Cluster:
+        stub = _Cluster(pods)
+        monkeypatch.setattr(gs, "_run_both", stub)
+        return stub
+
+    return make
+
+
+KUBE = cast("Kube", SimpleNamespace(base=["kubectl", "-n", "ns"]))
+
+
+def _evidence(**over: object) -> dict[str, Any]:
+    run = _run(via="waf")
+    ev: dict[str, Any] = {
+        "target": run["target"],
+        "via": "waf",
+        "victim": "pod-a",
+        "prestop": PRESTOP,
+        "deleted": DELETED,
+        "gone": GONE,
+        "run": run,
+        "victim_log": _at(100.0, "victim early") + "\n",
+    }
+    return {**ev, **over}
+
+
+def test_a_failing_run_explains_itself_with_the_three_logs(
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
+) -> None:
+    waf = "\n".join(
+        [_at(140.0 + i / 100, f"waf line {i}", "[pod/w1/c] ") for i in range(300)]
+        + [_at(GONE + 20, "waf too late", "[pod/w1/c] ")]
     )
-
-
-def test_a_failing_run_explains_itself_with_the_three_logs() -> None:
-    kube = _StubKube(
-        {
-            "waf": _lines(300, 20, "waf")  # 00:02:20 = 140 s: in the window (110..160)
-            + "\n[pod/waf/c] 1970-01-01T00:05:00Z waf too late\nAuthorization: Bearer abc",
-            "backend": _lines(3, 21, "backend"),
-        }
-    )
-    victim = "1970-01-01T00:01:40Z victim early\nSECRET_KEY=hunter2\n"
-    run = _run(via="waf", failed=1)
-    text = gs._explain(cast("Kube", kube), run, victim)
+    cluster({"waf": {"w1": waf}, "backend": {"b1": _at(141.0, "backend line", "[pod/b1/c] ")}})
+    text = gs._explain(KUBE, _evidence())
     assert "victim pod-a log" in text
     assert "victim early" in text
     assert "waf Pods' log" in text
     assert "backend Pods' log" in text
-    assert "waf line 299" in text
-    assert "waf line 99" not in text  # only the last 200 lines
+    assert "waf line 199" in text
+    assert "waf line 200" not in text  # 200 lines, from the delete plus the preStop
     assert "too late" not in text  # after gone + 10 s
-    assert "hunter2" not in text
-    assert "abc" not in text
-    assert text.count("line withheld") == WITHHELD
+    assert "backend line" in text
 
 
-def test_an_unreadable_log_is_reported_and_the_rest_still_prints() -> None:
-    kube = _StubKube({"waf": RuntimeError("boom"), "backend": _lines(1, 21, "backend")})
-    text = gs._explain(cast("Kube", kube), _run(via="waf"), "")
+def test_the_lines_are_centred_on_the_first_failure_and_sorted(
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
+) -> None:
+    lines = [_at(110 + i / 25, f"backend line {i}", "[pod/b1/c] ") for i in range(1500)]
+    lines[500] = _at(110 + 500 / 25, "FAILURE-MARK", "[pod/b1/c] ")
+    lines.reverse()  # unsorted on purpose
+    cluster({"waf": {"w1": ""}, "backend": {"b1": "\n".join(lines)}})
+    run = _run(via="waf")
+    run["summary"]["failures"] = [{"at": 110 + 500 / 25}]
+    text = gs._explain(KUBE, _evidence(run=run))
+    part = text.split("backend Pods' log")[1].splitlines()[1:]
+    assert len(part) <= gs.LOG_LINES
+    index = next(i for i, line in enumerate(part) if "FAILURE-MARK" in line)
+    assert gs.LOG_LINES // 4 < index < 3 * gs.LOG_LINES // 4
+    assert "backend line 499" in part[index - 1]
+
+
+def test_without_a_failure_the_lines_are_centred_on_the_delete_plus_prestop(
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
+) -> None:
+    lines = [_at(110 + i / 25, f"backend line {i}", "[pod/b1/c] ") for i in range(1500)]
+    cluster({"waf": {"w1": ""}, "backend": {"b1": "\n".join(lines)}})
+    text = gs._explain(KUBE, _evidence())
+    assert "backend line 125\n" in text  # 110 + 5 s = line 125
+    assert "backend line 1499" not in text
+
+
+def test_an_unreadable_log_is_reported_with_its_status_and_the_rest_still_prints(
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
+) -> None:
+    cluster(
+        {
+            "waf": {"w1": None, "w2": _at(141.0, "waf two line", "[pod/w2/c] ")},
+            "backend": {"b1": _at(141.0, "backend line", "[pod/b1/c] ")},
+        }
+    )
+    text = gs._explain(KUBE, _evidence())
+    assert "w1" in text
+    assert "unreadable" in text
+    assert "unable to retrieve container logs" in text
+    assert "waf two line" in text
+    assert "backend line" in text
+
+
+def test_a_failing_pod_listing_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 1, "", "the server is down")
+
+    monkeypatch.setattr(gs, "_run_both", broken)
+    text = gs._explain(KUBE, _evidence())
     assert "waf Pods' log unreadable" in text
-    assert "backend line 0" in text
+    assert "the server is down" in text
+    assert "victim early" in text
+
+
+def test_a_run_that_never_reached_the_delete_says_so() -> None:
+    text = gs._explain(KUBE, {"via": "service"})
+    assert "no Pod was deleted" in text
+
+
+SENSITIVE = [
+    "DATABASE_URL=postgres://u:pw@h/db",
+    "[pod/x/c] {stamp} DATABASE_URL=postgres://u:pw@h/db",
+    "[pod/x/c] {stamp} PGPASSFILE=/x",
+    "[pod/x/c] {stamp} connecting to postgresql://app:hunter2@db:5432/app",
+    "[pod/x/c] {stamp} Authorization: Bearer abc",
+    "[pod/x/c] {stamp} Cookie: sid=abc",
+    "[pod/x/c] {stamp} X-Request-Id: 1234",
+    "[pod/x/c] {stamp} User-Agent: curl/8",
+    "[pod/x/c] {stamp} Host: svc",
+    "[pod/x/c] {stamp} x-forwarded-for: 10.0.0.1",
+]
+
+
+@pytest.mark.parametrize("line", SENSITIVE)
+def test_a_line_that_may_hold_a_secret_or_a_header_is_withheld(line: str) -> None:
+    text = line.format(stamp="1970-01-01T00:02:00.000000Z")
+    out = gs._tail(text, 0, float("inf"), 0)
+    assert "withheld" in out
+    for leak in ("pw", "hunter2", "abc", "1234", "curl", "10.0.0.1", "/x"):
+        assert leak not in out.replace("withheld", "")
+
+
+def test_an_ordinary_log_line_is_kept() -> None:
+    text = "[pod/x/c] 1970-01-01T00:02:00.000000Z INFO:     10.1.2.3:5 - GET /api/items 200"
+    assert "GET /api/items 200" in gs._tail(text, 0, float("inf"), 0)
+
+
+def _wired(
+    monkeypatch: pytest.MonkeyPatch, outcome: BaseException | dict[str, Any]
+) -> Callable[[], None]:
+    def fake(*args: object) -> dict[str, Any]:
+        evidence = cast("dict[str, Any]", args[-1])
+        evidence.update(_evidence(victim_log=_at(100.0, "victim line")))
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(gs, "_delete_under_load", fake)
+    return lambda: gs.test_pod_deletion_under_load_fails_no_request(KUBE, {}, "backend", "waf")
 
 
 def test_the_test_adds_the_logs_to_a_failure_and_only_to_a_failure(
     monkeypatch: pytest.MonkeyPatch,
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
 ) -> None:
-    kube = _StubKube({"backend": _lines(1, 21, "backend")})
-
-    def failing(*_a: object) -> dict[str, Any]:
-        return {**_run(failed=1), "victim_log": "1970-01-01T00:01:40Z victim line"}
-
-    monkeypatch.setattr(gs, "_delete_under_load", failing)
+    stub = cluster(
+        {"waf": {"w1": ""}, "backend": {"b1": _at(141.0, "backend line", "[pod/b1/c] ")}}
+    )
     with pytest.raises(pytest.fail.Exception) as err:
-        gs.test_pod_deletion_under_load_fails_no_request(
-            cast("Kube", kube), {}, "backend", "service"
-        )
+        _wired(monkeypatch, _run(failed=1, via="waf"))()
     assert "failed requests" in str(err.value)
     assert "victim line" in str(err.value)
-    assert "backend line 0" in str(err.value)
+    assert "backend line" in str(err.value)
 
-    kube.calls.clear()
-    monkeypatch.setattr(gs, "_delete_under_load", lambda *_a: {**_run(), "victim_log": ""})
-    gs.test_pod_deletion_under_load_fails_no_request(cast("Kube", kube), {}, "backend", "service")
-    assert kube.calls == []
+    stub.calls.clear()
+    _wired(monkeypatch, _run(via="waf", writes=_good_writes()))()
+    assert stub.calls == []
+
+
+def _good_writes() -> dict[str, Any]:
+    n = int(gs.WRITE_RATE * gs.DURATION)
+    return {
+        "failed": 0,
+        "answered_before_delete": n,
+        "answered_after_gone": n,
+        "summary": {"statuses": {"201": n}, "total": n, "expected": n, "resent": 0},
+    }
+
+
+@pytest.mark.parametrize(
+    "boom",
+    [RuntimeError("never ready"), pytest.fail.Exception("Pod never gone"), AssertionError("x")],
+)
+def test_a_failure_after_the_delete_still_carries_the_logs_and_stays_first(
+    monkeypatch: pytest.MonkeyPatch,
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
+    boom: BaseException,
+) -> None:
+    cluster({"waf": {"w1": ""}, "backend": {"b1": _at(141.0, "backend line", "[pod/b1/c] ")}})
+    with pytest.raises(pytest.fail.Exception) as err:
+        _wired(monkeypatch, boom)()
+    message = str(err.value)
+    assert message.startswith(str(boom))
+    assert "victim line" in message
+    assert "backend line" in message
+
+
+def test_a_skip_is_not_turned_into_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(pytest.skip.Exception):
+        _wired(monkeypatch, pytest.skip.Exception("no WAF"))()

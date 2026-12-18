@@ -501,9 +501,9 @@ connections (from the load Pod, or from the WAF), so it served load: kube-proxy 
 connection, and the WAF's two or three upstream connections can all land on the other Pod. If the
 first ready Pod has none, the other is deleted instead; if neither has, the run fails as inconclusive. A connection the server closes
 cleanly is replaced. One thing is resent: a `GET` reset on a keep-alive connection that had answered before, with no byte of
-its answer read, is sent again once on a new connection and counted (a server closing its idle connections on SIGTERM
+its answer read, is sent again once on a new connection and counted, with the time from its write to the reset (a server closing its idle connections on SIGTERM
 resets a request written at that instant; the cause is the [WAF upstream paragraph](./security.md#runtime-application-protection-dast--waf)).
-The test fails on more resends than clients or one before the delete. Any other refused or reset connection (a new one, a second
+The test fails on more than two resends in a run, one earlier than the delete plus the victim's `preStop` seconds minus 1 s or later than the moment the Pod was gone plus 1 s, one through the WAF (its Pod is not deleted) and one of a write. It cannot tell this race from a server that drops a request it is handling at that same moment. Any other refused or reset connection (a new one, a second
 failure, a reset after part of an answer, a write's), a 5xx answer or a timeout fails the test, as do too few
 answers (every answer below 500 counts, 429 included) before the delete or after the Pod was gone,
 and a Pod never seen Terminating. Through the WAF the load Pod also sends `POST`s (5 a second, each a new
@@ -518,11 +518,11 @@ Job's Pod (the backend image, restricted), admitted by the same two test Network
 the test's duration and deleted after. It needs `kubectl exec` (it reads the Pods' sockets), so it runs
 with the kind cluster's admin kubeconfig: the deployer role cannot exec. `make test` never collects `tests/k8s`.
 
-A failing run's message has the deleted Pod's log (followed from before the delete, as it cannot be read afterwards), and the WAF's (through the WAF) and the backend's log lines from the delete to 10 s after the Pod was gone, the last 200 lines of each; a line that may hold a secret or a header is withheld, and a log that cannot be read is said so.
+A failing run's message has the deleted Pod's log (followed from before the delete, as it cannot be read afterwards), and the WAF's (through the WAF) and the backend's log lines from the delete to 10 s after the Pod was gone, 200 lines of each, sorted by time and centred on the first failure or resend (else on the delete plus the `preStop` seconds); a line that may hold a secret or a header is withheld, and a log that cannot be read is said so.
 
-What it proves on kind: no `GET` fails across a normal Pod deletion, through the Service and
-through the WAF, with keep-alive clients, and no `POST` fails through the WAF's writes cluster. Its WAF
-case found Envoy reusing a connection the backend was closing; `GET` is resent on that reset and writes
+What it proves on kind: no `GET` is lost across a normal Pod deletion, through the Service and
+through the WAF, with keep-alive clients (through the Service, up to two are resent after a reset on a reused connection, each reported; through the WAF none), and no `POST` fails through the WAF's writes cluster. Its WAF
+case found Envoy reusing a connection the backend was closing; the WAF resends a `GET` on that reset and writes
 take their own path ([the WAF's upstream](./security.md#runtime-application-protection-dast--waf)). With
 the raised limit every answer is the backend's own: in our runs 800 of 800 reads answered `200` in each
 case and 200 of 200 writes `201`, no `429` (under the default limit 70 to 75% of the answers were the
