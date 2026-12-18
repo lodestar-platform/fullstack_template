@@ -1001,6 +1001,21 @@ need_script() {
   [[ "$stderr" != *"✓ 1 step(s)"* ]]
 }
 
+@test "summary takes the exit code as an argument: a non-zero one fails the closing line" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; summary 3'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"✗ script exited 3 (0 of 1 step(s) failed)"* ]]
+  [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
+}
+
+@test "a closed pipe on stderr inside summary does not turn exit 0 into 141, and the PIPE trap is put back" {
+  printf '%s\n' 'source "$1"; step_begin a; step_end 0; sleep 0.3; summary; trap -p PIPE > "$2"; exit 0' > "$BATS_TEST_TMPDIR/pipe.sh"
+  run bash -c 'bash "$2" "$1" "$3" 2>&1 >/dev/null | true; echo "rc=${PIPESTATUS[0]}"' _ "$LIB" "$BATS_TEST_TMPDIR/pipe.sh" "$BATS_TEST_TMPDIR/trap.out"
+  [ "$output" = "rc=0" ]
+  [ ! -s "$BATS_TEST_TMPDIR/trap.out" ]
+}
+
 @test "a TERM after a passed step ends with a ✗ closing line naming 143" {
   export LC_ALL=C.UTF-8
   run --separate-stderr lib 'step_begin a; step_end 0; kill -TERM $$; sleep 1'

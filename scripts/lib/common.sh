@@ -351,13 +351,25 @@ _lib_step_record() {
 
 _lib_dur() { if [[ $1 -lt 60 ]]; then printf '%ss' "$1"; else printf '%sm%02ds' "$(($1 / 60))" "$(($1 % 60))"; fi; }
 
+# summary [RC] — print the step table once; RC (default: the exit runner's code) is the script's exit
+# status, and a non-zero one fails the closing line. A closed pipe on stderr is ignored while it prints, so
+# the script's own exit status stays what it was.
 summary() {
+  local _sm_old
+  _sm_old="$(trap -p PIPE)"
+  trap '' PIPE
+  _lib_summary "$@" || true
+  if [[ -n "${_sm_old}" ]]; then eval "${_sm_old}"; else trap - PIPE; fi
+  return 0
+}
+
+_lib_summary() {
   [[ "${_LIB_SUMMARY_DONE}" -eq 0 ]] || return 0
   _LIB_SUMMARY_DONE=1
   [[ -z "${_LIB_STEP_OPEN}" ]] || _lib_step_record "?"
   local n="${#_LIB_STEP_NAMES[@]}" i res failed=0 width=4 name md="" q
   [[ ${n} -gt 0 ]] || return 0
-  local xrc="${_LIB_EXIT_RC:-0}"   # set by the exit runner: a non-zero script status fails the table (S26)
+  local xrc="${1:-${_LIB_EXIT_RC:-0}}"   # the argument, else set by the exit runner: a non-zero script status fails the table (S26)
   local -a shown=()
   for ((i = 0; i < n; i++)); do
     _lib_display "${_LIB_STEP_NAMES[i]}"; _lib_oneline "${REPLY}"; shown+=("${REPLY//$'\n'/ }")

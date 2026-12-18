@@ -58,7 +58,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   scripts **refuse to run as root**.
 - **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
   with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
-  and `step_begin`/`step_end` with a `summary` table printed at exit. The `log_*` helpers stay.
+  and `step_begin`/`step_end` with a `summary` table printed at exit. `summary [RC]` prints it early or with a given exit code; a closed stderr cannot change the exit status. The `log_*` helpers stay.
 - **Guards (S30-S33).** `need_tool NAME...` (missing tool: ✗ and `make tools`, exit 127), `need_env KEY...`
   (set and non-empty; one ✗ naming all missing, never a value, exit 2), `need_file PATH...` (exists, regular,
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)

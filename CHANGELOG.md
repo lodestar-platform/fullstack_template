@@ -69,6 +69,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`summary [RC]` takes the script's exit code, and a closed pipe on stderr no longer turns exit 0 into 141.** `db-backup.sh` read the library's private `_LIB_EXIT_RC`; it now passes its code. While `summary` prints, SIGPIPE is ignored and then put back, so a reader that went away cannot change the script's status. **Nothing to do when adopting.**
 - **A migration wait with `MIGRATION_POLL_SLEEP=0` ends.** `migration_job_lib::wait` added the sleeps to the time waited, so with a sleep of 0 and a wait above 0 it polled for ever when the Job never finished. It now counts real time (`SECONDS`). **Nothing to do when adopting.**
 - **The kind scripts no longer print a refused `FST_KIND_DIR`.** The message names the variable and the rule (a directory under `.local/`) and says the value is not printed. **Nothing to do when adopting.**
 - **One library function each for "may this argument's name be printed" and "is this a DNS-1123 label".** `refuse_arg` and `need_label` in `scripts/lib/common.sh` replace the copies in `migrate-to-bootstrap.sh` and `k8s-bootstrap.sh`; the messages and exit codes are unchanged. `k8s-env.sh` and `e2e.sh` keep their own copies until their open branches merge. **Nothing to do when adopting.**
