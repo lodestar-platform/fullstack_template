@@ -1372,3 +1372,43 @@ YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
 }
+
+@test "a password inside an expression that is a part of a URL is found" {
+  secret secret.yaml <<'YAML'
+  {{- $conn := printf "%s:%s@%s" .Values.u (.Values.p | default "SENTINEL-a") .Values.h }}
+  DATABASE_DSN: postgres://{{ $conn }}/db
+  DATABASE_URL: postgres://{{ $conn }}/db
+  OTHER_DSN: postgres://{{ .Values.conn | default "app:SENTINEL-b@db/app" }}
+  OTHER_URL: {{ printf "postgres://%s/db" (.Values.conn | default "app:SENTINEL-c@db") }}
+  MORE_URL: postgres://{{ .Values.h }}/db?{{ .Values.opts | default "password=SENTINEL-d" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 5 6 7 8 9
+  secret secret.yaml <<'YAML'
+  {{- $conn := printf "%s:%s@%s" (default "app" .Values.u) .Values.p (default "db:5432" .Values.h) }}
+  {{- $host := .Values.h | default "localhost" }}
+  DATABASE_DSN: postgres://{{ $conn }}/db?{{ .Values.opts | default "sslmode=require" }}
+  DATABASE_URL: postgres://{{ .Values.u }}:{{ .Values.p }}@{{ $host }}:5432/{{ .Values.n | default "app" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a dict key that is the field in use is judged, a key beside it is not" {
+  secret secret.yaml <<'YAML'
+  {{- $auth := dict "username" "app" "apiKey" "SENTINEL-a" }}
+  API_KEY: {{ $auth.apiKey }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 5
+  secret secret.yaml <<'YAML'
+  {{- $auth := dict "username" "app" "apiKey" .Values.k }}
+  {{- $names := dict "secretName" "db" }}
+  API_KEY: {{ $auth.apiKey }}
+  PASSWORD: {{ include "x.lookup" (dict "secret" $names.secretName "key" "password") }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
