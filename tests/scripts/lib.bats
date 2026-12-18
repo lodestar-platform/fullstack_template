@@ -20,6 +20,9 @@ setup() {
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
+# libs CODE... — as lib, under the strict mode scripts use: set -Eeuo pipefail and a trap on ERR.
+libs() { bash -c 'set -Eeuo pipefail; lib=$1; code=$2; shift 2; source "$lib"; trap "echo ERR-TRAP >&2" ERR; eval "$code"' _ "$LIB" "$@"; }
+
 # lib CODE... — run bash code with the library sourced.
 lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB" "$@"; }
 
@@ -56,9 +59,9 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [[ "$output" != *$'\033'* ]]
 }
 
-@test "LIB_TS=1 puts HH:MM:SS before the glyph and LIB_TS=0 does not" {
+@test "LIB_TS=1 puts HH:MM:SSZ before the glyph and LIB_TS=0 does not" {
   LIB_TS=1 run lib 'log_info x'
-  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}\ ℹ\ \ x$ ]]
+  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ\ \ x$ ]]
   LIB_TS=0 run lib 'log_info x'
   [ "$output" = "ℹ  x" ]
 }
@@ -76,6 +79,87 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ "$output" = "❌ failed at s:12 (exit 3): false x" ]
   run lib 'lib_err_trap'
   [ "$output" = "❌ failed at <script>:? (exit 0): <unknown>" ]
+}
+
+@test "lib_err_trap names the first frame outside the library and the wrapper's expanded, quoted, redacted argv" {
+  cat > "$BATS_TEST_TMPDIR/scr.sh" <<'EOS'
+set -Eeuo pipefail
+source "$LIB"
+trap 'lib_err_trap "scr" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+redact_add hunter22
+set +e
+run false "a b" hunter22
+run false
+false
+EOS
+  run --separate-stderr bash "$BATS_TEST_TMPDIR/scr.sh"
+  [[ "$stderr" == *"failed at scr:6 (exit 1): false a\\ b ***"* ]]
+  [[ "$stderr" == *"failed at scr:7 (exit 1): false"* ]]
+  [[ "$stderr" == *"failed at scr:8 (exit 1): false"* ]]
+  [[ "$stderr" != *'"$@"'* ]]
+  [[ "$stderr" != *hunter22* ]]
+}
+
+# fixture BODY... — a script at $BATS_TEST_TMPDIR/fx/scripts/x.sh with its own copy of the library, the strict header and the
+# ERR trap exactly as scripts/k8s-env.sh installs them; BODY lines follow (the first is line 8).
+fixture() {
+  mkdir -p "$BATS_TEST_TMPDIR/fx/scripts/lib"
+  cp "$LIB" "$BATS_TEST_TMPDIR/fx/scripts/lib/common.sh"
+  {
+    printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail' 'set -o errtrace' '' \
+      'source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"' \
+      "trap 'lib_err_trap \"x\" \"\${LINENO}\" \"\${BASH_COMMAND}\" \"\$?\"' ERR" ''
+    printf '%s\n' "$@"
+  } > "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  chmod +x "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+}
+
+@test "lib_err_trap finds the caller's frame however the script was started: ./path, bash path, absolute path" {
+  fixture 'run false'
+  cd "$BATS_TEST_TMPDIR/fx"
+  run --separate-stderr ./scripts/x.sh
+  [ "$stderr" = "❌ failed at x:8 (exit 1): false" ]
+  run --separate-stderr bash scripts/x.sh
+  [ "$stderr" = "❌ failed at x:8 (exit 1): false" ]
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [ "$stderr" = "❌ failed at x:8 (exit 1): false" ]
+}
+
+@test "lib_err_trap keeps the caller's frame after the script cds elsewhere (started by a relative path)" {
+  fixture 'cd /' 'run false'
+  cd "$BATS_TEST_TMPDIR/fx/scripts"
+  run --separate-stderr ./x.sh
+  [ "$stderr" = "❌ failed at x:9 (exit 1): false" ]
+}
+
+@test "lib_err_trap: run fn, where fn's own run succeeds and fn then fails, never reports \"\$@\"" {
+  fixture 'set +e' 'fn() { run true; false; }' 'run fn'
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [[ "$stderr" == *"failed at x:9 (exit 1): false"* ]]
+  [[ "$stderr" == *"failed at x:10 (exit 1): false"* ]]
+  [[ "$stderr" != *'"$@"'* ]]
+}
+
+@test "lib_err_trap redacts each wrapper argument before quoting: a value with a space, !, \$, & and * is masked" {
+  fixture "redact_add 'pa ss!w\$o&r*d'" "run false 'pa ss!w\$o&r*d' keep"
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [ "$stderr" = "❌ failed at x:9 (exit 1): false *** keep" ]
+}
+
+@test "lib_err_trap does not print a stale wrapper argv, and run_sh prints its argv, not bash -c \"\$*\"" {
+  fixture 'set +e' 'w() { "$@"; }' 'run true' 'w false' 'run false aa; w false' "run_sh 'exit 3'"
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [[ "$stderr" == *'(exit 1): "$@"'* ]]
+  [[ "$stderr" == *"failed at x:13 (exit 3): bash -c exit\\ 3"* ]]
+  [[ "$stderr" != *'(exit 1): true'* ]]
+  [[ "$stderr" != *'bash -c "$*"'* ]]
+  [[ "$stderr" == *"failed at x:11 (exit 1): \"\$@\""* ]]
+  [[ "$stderr" == *"failed at x:12 (exit 1): false aa"* ]]
+}
+
+@test "line stamps are UTC HH:MM:SSZ" {
+  LIB_TS=1 run lib 'log_info hi'
+  [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ ]]
 }
 
 @test "lib_now is a UTC ISO-8601 stamp and lib_clock is HH:MM:SS" {
@@ -159,13 +243,212 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ -z "$output" ]
 }
 
-@test "confirm reads the answer from stderr: y and yes (any case) pass, anything else aborts with 1" {
-  run bash -c 'exec 2< <(echo YES); source "$1"; confirm "go?"' _ "$LIB"
+# answer TEXT — a file standing in for /dev/tty (the test-only seam LIB_TEST_ONLY_TTY_DEVICE).
+answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/tty"; }
+
+@test "confirm reads the answer from the terminal: y and yes (any case) return 0, anything else 1" {
+  answer YES
+  run lib 'confirm "go?"'
   [ "$status" -eq 0 ]
-  run bash -c 'exec 2< <(echo n); source "$1"; confirm "go?" 2>&1' _ "$LIB"
+  answer y
+  run lib 'confirm "go?"'
+  [ "$status" -eq 0 ]
+  answer n
+  run lib 'confirm "go?"'
   [ "$status" -eq 1 ]
-  run bash -c 'exec 2< <(echo); source "$1"; confirm "go?"' _ "$LIB"
+  answer ""
+  run lib 'confirm "go?"'
   [ "$status" -eq 1 ]
+}
+
+@test "confirm writes its prompt to the terminal device, so 2>/dev/null still shows it" {
+  answer n
+  run lib 'confirm "really go?" 2>/dev/null'
+  [ "$status" -eq 1 ]
+  grep -q "really go? \[y/N\]" "$LIB_TEST_ONLY_TTY_DEVICE"
+}
+
+@test "confirm ignores stdin and stderr: piping y does not answer it" {
+  answer n
+  run bash -c 'exec 2< <(echo y); echo y | { source "$1"; confirm "go?"; }' _ "$LIB"
+  [ "$status" -eq 1 ]
+}
+
+@test "confirm returns 2 when there is no terminal and no yes, and says so" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  unset LIB_TEST_ONLY_TTY_DEVICE
+  run setsid -w bash -c 'echo y | { source "$1"; confirm "go?"; }' _ "$LIB"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no terminal to confirm on"* ]]
+  LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/absent" run lib 'confirm "go?"'
+  [ "$status" -eq 2 ]
+}
+
+@test "confirm with a yes needs no terminal" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_ASSUME_YES=true run setsid -w bash -c 'source "$1"; confirm "go?"' _ "$LIB"
+  [ "$status" -eq 0 ]
+}
+
+@test "exit_hook_add: hooks run once, last registered first, and EXIT keeps the script's status" {
+  run lib 'exit_hook_add "echo one"; exit_hook_add "echo two"; exit 7'
+  [ "$status" -eq 7 ]
+  [ "$output" = $'two\none' ]
+}
+
+@test "exit_hook_add: a function name works, hooks run on a normal end with status 0" {
+  run lib 'h() { echo fn; }; exit_hook_add h'
+  [ "$status" -eq 0 ]
+  [ "$output" = "fn" ]
+}
+
+@test "exit_hook_add: a failing hook does not stop the later ones or change the status" {
+  run lib 'exit_hook_add "echo last"; exit_hook_add "false"; exit_hook_add "echo first"; set -e; exit 3'
+  [ "$status" -eq 3 ]
+  [ "$output" = $'first\nlast' ]
+}
+
+@test "exit_hook_add: under set -Eeuo pipefail, a hook that exits, dies or reads an unbound variable does not skip the later ones" {
+  run libs 'exit_hook_add "echo c"; exit_hook_add "echo \$nope"; exit_hook_add "exit 9"; exit_hook_add "die boom"; exit_hook_add "echo a"; exit 5'
+  [ "$status" -eq 5 ]
+  [[ "$output" == *a* && "$output" == *c* ]]
+}
+
+@test "exit_hook_add: hooks keep set -u: an unbound variable stops only that hook, and a harmless later one still runs" {
+  run libs 'exit_hook_add "echo later"; exit_hook_add "printf %s \"\$work\"/probe; echo not-here"; exit_hook_add "echo earlier"; exit 0'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *earlier* && "$output" == *later* && "$output" != *not-here* ]]
+}
+
+@test "exit_hook_add: a signal ignored at entry is not a trap to refuse (nohup, a background start); a real trap still is" {
+  run bash -c 'trap "" HUP; exec bash -c "source \"\$1\"; exit_hook_add true; echo ok" _ "$1"' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok" ]
+  run bash -c 'trap "" INT; exec bash -c "source \"\$1\"; exit_hook_add true; echo ok" _ "$1"' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok" ]
+  run lib "trap 'echo mine' EXIT; exit_hook_add true"
+  [ "$status" -eq 2 ]
+}
+
+@test "exit_hook_add: a command a hook starts does not inherit the ignored INT" {
+  run lib 'exit_hook_add "sh -c \"kill -INT \\\$\\\$; echo survived\""; exit 0'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *survived* ]]
+}
+
+@test "exit_hook_add: an unbound variable in a string hook (a function-local, out of scope at exit) stops only that hook; the later hooks run" {
+  run libs 'f() { local d=/nonexistent; exit_hook_add "echo \"gone:\$d\""; }; exit_hook_add "echo later"; f; exit 0'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *later* ]]
+}
+
+@test "exit_hook_add: more than one argument is stored as an argv, so a path with a space survives" {
+  mkdir "$BATS_TEST_TMPDIR/a b"
+  run libs 'exit_hook_add rmdir "$1"; exit 0' "$BATS_TEST_TMPDIR/a b"
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/a b" ]
+}
+
+@test "exit_hook_add refuses when EXIT, INT, TERM or HUP already holds a trap, and names it" {
+  for sig in EXIT INT TERM HUP; do
+    run --separate-stderr lib "trap 'echo mine' $sig; exit_hook_add true; echo not-reached"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"exit_hook_add: $sig already has a trap; register cleanup with exit_hook_add instead (S51)"* ]]
+    [[ "$output" != *not-reached* ]]
+  done
+}
+
+@test "exit_hook_add: a second signal during the hooks neither skips a hook nor changes the status" {
+  run lib 'exit_hook_add "echo second"; exit_hook_add "kill -INT \$\$; kill -TERM \$\$; echo first"; exit 4'
+  [ "$status" -eq 4 ]
+  [ "$output" = $'first\nsecond' ]
+}
+
+@test "exit_hook_add: no trap is installed before the first hook" {
+  run lib 'trap -p EXIT'
+  [ -z "$output" ]
+}
+
+@test "exit_hook_add: INT, TERM and HUP run the hooks once and exit 130, 143, 129" {
+  run lib 'exit_hook_add "echo bye"; kill -INT $$'
+  [ "$status" -eq 130 ]
+  [ "$output" = "bye" ]
+  run lib 'exit_hook_add "echo bye"; kill -TERM $$'
+  [ "$status" -eq 143 ]
+  [ "$output" = "bye" ]
+  run lib 'exit_hook_add "echo bye"; kill -HUP $$'
+  [ "$status" -eq 129 ]
+  [ "$output" = "bye" ]
+}
+
+@test "redact_stream replaces literally: regex metacharacters, slash, ampersand, line start and end" {
+  run lib 'redact_add "a.b*c[d]"; redact_add "x/y&z\\1"; redact_add "^\$end"
+printf "%s\n" "a.b*c[d] mid" "tail x/y&z\\1" "axbbc[d] ^\$end" | redact_stream'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "*** mid" ]
+  [ "${lines[1]}" = "tail ***" ]
+  [ "${lines[2]}" = "axbbc[d] ***" ]
+}
+
+@test "redact_add: empty is silent success; a short single-line value warns with the minimum, never the value, and returns 1" {
+  run --separate-stderr lib 'redact_add ""'
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  run --separate-stderr lib 'redact_add "xq7"'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"4"* ]]
+  [[ "$stderr" != *xq7* ]]
+  [ -z "$output" ]
+}
+
+@test "redact_add: a multi-line value registers each long-enough line and skips the short ones" {
+  run lib 'redact_add $'"'"'longline1
+ab
+longline2'"'"'; echo "ab longline1 longline2" | redact_stream'
+  [ "$status" -eq 0 ]
+  [ "$output" = "ab *** ***" ]
+}
+
+@test "redact_stream: a digit-edged value does not match inside a longer number (10.0.0.1 leaves 10.0.0.11)" {
+  run lib 'redact_add 10.0.0.1; printf "%s\n" "ip 10.0.0.1 and 10.0.0.11 and x10.0.0.1y 110.0.0.1" | redact_stream'
+  [ "$output" = "ip *** and 10.0.0.11 and x***y 110.0.0.1" ]
+}
+
+@test "redact_stream: the longest value wins, and a missing final newline stays missing" {
+  run lib 'redact_add secret; redact_add secretlonger; printf "a secretlonger b\nsecret" | redact_stream | od -An -c | tr -d " \n"'
+  [ "$output" = 'a***b\n***' ]
+}
+
+@test "redact_stream: a 200 KB single line finishes in reasonable time and is masked" {
+  run timeout 30 bash -c 'source "$1"; redact_add needle42; l="$(head -c 100000 /dev/zero | tr "\0" a)needle42$(head -c 100000 /dev/zero | tr "\0" b)needle42"; printf "%s\n" "$l" | redact_stream | { read -r r; echo "${#r}"; case "$r" in *needle*) echo LEAK;; esac; }' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = "200006" ]
+}
+
+@test "redact_stream handles overlapping values and repeats, and a last line without newline" {
+  run lib 'redact_add abcde; redact_add cdefg; redact_add abcdef
+printf "abcdefg and abcde abcde" | redact_stream'
+  [ "$output" = "*** and *** ***" ]
+}
+
+@test "redact_stream passes clean text unchanged, and a value never reaches a helper's argv" {
+  run lib 'redact_add s3cr3t; sed() { echo "SED CALLED" >&2; }; awk() { echo "AWK CALLED" >&2; }; echo "plain s3cr3t" | redact_stream'
+  [ "$output" = "plain ***" ]
+}
+
+@test "run_redacted redacts stdout and stderr separately and keeps the exit status" {
+  run --separate-stderr lib 'redact_add hunter22; run_redacted bash -c "echo out hunter22; echo err hunter22 >&2; exit 5"'
+  [ "$status" -eq 5 ]
+  [ "$output" = "out ***" ]
+  [ "$stderr" = "err ***" ]
+}
+
+@test "run_redacted returns 0 for a passing command, and leaves pipefail as it found it" {
+  run lib 'redact_add hunter22; run_redacted echo hunter22; echo "rc=$?"; shopt -qo pipefail && echo on || echo off'
+  [ "${lines[0]}" = "***" ]
+  [ "${lines[1]}" = "rc=0" ]
+  [ "${lines[2]}" = "off" ]
 }
 
 @test "load_env_file: KEY=VALUE, export, quotes, CRLF, comments, blank lines; values are never executed" {
