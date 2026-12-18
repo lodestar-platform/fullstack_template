@@ -91,22 +91,35 @@ die() { log_err "$*"; exit "${LIB_EXIT:-1}"; }
 lib_err_trap() {
   local rc_now=$?
   local script="${1:-<script>}" line="${2:-?}" cmd="${3:-<unknown>}" rc="${4:-${rc_now}}"
-  local i lib_dir="${LIB_DIR:-}/lib/"
-  if [[ "${BASH_SOURCE[1]:-}" == "${lib_dir}"* ]]; then
+  local i arg quoted
+  if _lib_is_lib_file "${BASH_SOURCE[1]:-}"; then
     for ((i = 2; i < ${#BASH_SOURCE[@]}; i++)); do
-      [[ "${BASH_SOURCE[i]}" == "${lib_dir}"* ]] && continue
+      _lib_is_lib_file "${BASH_SOURCE[i]}" && continue
       line="${BASH_LINENO[i-1]}"
       break
     done
   fi
-  if [[ "${cmd}" == '"$@"' && ${#_LIB_WRAP_ARGV[@]} -gt 0 ]]; then
-    printf -v cmd '%q ' "${_LIB_WRAP_ARGV[@]}"
+  if [[ ( "${cmd}" == '"$@"' || "${cmd}" == 'bash -c "$*"' ) && ${#_LIB_WRAP_ARGV[@]} -gt 0 ]]; then
+    cmd=""
+    for arg in "${_LIB_WRAP_ARGV[@]}"; do   # redact each argument, then quote it
+      if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then arg="$(printf '%s' "${arg}" | redact_stream)"; fi
+      printf -v quoted '%q' "${arg}"
+      cmd+="${quoted//\\\*\\\*\\\*/***} "
+    done
     cmd="${cmd% }"
-  fi
-  if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then
+  elif [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then
     cmd="$(printf '%s' "${cmd}" | redact_stream)"
   fi
   log_err "failed at ${script}:${line} (exit ${rc}): ${cmd}"
+}
+
+# _lib_is_lib_file FILE — true for a file in this library's directory, whatever form
+# (./scripts/lib/x.sh, scripts/lib/x.sh, absolute) the path was given in.
+_lib_is_lib_file() {
+  local f="${1:-}" d
+  [[ -n "${f}" ]] || return 1
+  if [[ "${f}" == */* ]]; then d="${f%/*}"; else d="."; fi
+  [[ "${d}" -ef "${LIB_DIR}/lib" ]]
 }
 
 # ---------------------------------------------------------------------------
@@ -172,6 +185,9 @@ run() {
   fi
   _LIB_WRAP_ARGV=("$@")  # for lib_err_trap: the argv, not the source text "$@"
   "$@"
+  local rc=$?
+  _LIB_WRAP_ARGV=()
+  return "${rc}"
 }
 
 run_sh() {
@@ -179,7 +195,11 @@ run_sh() {
     printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
     return 0
   fi
+  _LIB_WRAP_ARGV=(bash -c "$*")
   bash -c "$*"
+  local rc=$?
+  _LIB_WRAP_ARGV=()
+  return "${rc}"
 }
 
 # ---------------------------------------------------------------------------
@@ -220,9 +240,10 @@ confirm() {
 # quoted argv, so a path with a space survives. Hooks run once, last registered
 # first, on EXIT and on INT/TERM/HUP; for a signal the script then exits
 # 130/143/129, on EXIT it keeps its own status. Each hook runs in its own subshell
-# with `set +eu`, so a failing hook, `exit`, `die` or an unset variable in one
-# cannot skip the later ones (a hook cannot change the script's variables). INT,
-# TERM and HUP are ignored while the hooks run.
+# with `set +e` (and `set -u` as the script has it), so a failing hook, `exit`,
+# `die` or an unset variable in one stops only that hook (a hook cannot change the
+# script's variables). INT, TERM and HUP are ignored while the runner works, but
+# restored to their defaults inside each hook so a command it starts can be stopped.
 # The traps are installed by the FIRST exit_hook_add. A script that uses it must
 # not set its own EXIT, INT, TERM or HUP trap (S51): if one of the four already
 # holds a trap, exit_hook_add refuses with exit 2. Put that work in a hook.
@@ -236,7 +257,8 @@ exit_hook_add() {
   if [[ ${#_LIB_EXIT_HOOKS[@]} -eq 0 ]]; then
     for sig in EXIT INT TERM HUP; do
       existing="$(trap -p "${sig}")"
-      if [[ -n "${existing}" ]]; then
+      # `trap -- '' SIG` is a signal ignored at entry (nohup, a background start): not ours to refuse.
+      if [[ -n "${existing}" && "${existing}" != "trap -- '' "* ]]; then
         log_err "exit_hook_add: ${sig} already has a trap; register cleanup with exit_hook_add instead (S51)"
         exit 2
       fi
@@ -258,7 +280,7 @@ _lib_exit_hooks_run() {
   set +e
   trap - ERR
   for ((i = ${#_LIB_EXIT_HOOKS[@]} - 1; i >= 0; i--)); do
-    ( set +eu; trap - ERR; eval "${_LIB_EXIT_HOOKS[i]}" ) || true
+    ( set +e; trap - ERR INT TERM HUP; eval "${_LIB_EXIT_HOOKS[i]}" ) || true
   done
   return "${rc}"
 }

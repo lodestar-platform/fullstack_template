@@ -100,6 +100,48 @@ EOS
   [[ "$stderr" != *hunter22* ]]
 }
 
+# fixture BODY... — a script at $BATS_TEST_TMPDIR/fx/scripts/x.sh with its own copy of the library, the strict header and the
+# ERR trap exactly as scripts/k8s-env.sh installs them; BODY lines follow (the first is line 8).
+fixture() {
+  mkdir -p "$BATS_TEST_TMPDIR/fx/scripts/lib"
+  cp "$LIB" "$BATS_TEST_TMPDIR/fx/scripts/lib/common.sh"
+  {
+    printf '%s\n' '#!/usr/bin/env bash' 'set -Eeuo pipefail' 'set -o errtrace' '' \
+      'source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"' \
+      "trap 'lib_err_trap \"x\" \"\${LINENO}\" \"\${BASH_COMMAND}\" \"\$?\"' ERR" ''
+    printf '%s\n' "$@"
+  } > "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  chmod +x "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+}
+
+@test "lib_err_trap finds the caller's frame however the script was started: ./path, bash path, absolute path" {
+  fixture 'run false'
+  cd "$BATS_TEST_TMPDIR/fx"
+  run --separate-stderr ./scripts/x.sh
+  [ "$stderr" = "❌ failed at x:8 (exit 1): false" ]
+  run --separate-stderr bash scripts/x.sh
+  [ "$stderr" = "❌ failed at x:8 (exit 1): false" ]
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [ "$stderr" = "❌ failed at x:8 (exit 1): false" ]
+}
+
+@test "lib_err_trap redacts each wrapper argument before quoting: a value with a space, !, \$, & and * is masked" {
+  fixture "redact_add 'pa ss!w\$o&r*d'" "run false 'pa ss!w\$o&r*d' keep"
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [ "$stderr" = "❌ failed at x:9 (exit 1): false *** keep" ]
+}
+
+@test "lib_err_trap does not print a stale wrapper argv, and run_sh prints its argv, not bash -c \"\$*\"" {
+  fixture 'set +e' 'w() { "$@"; }' 'run true' 'w false' 'run false aa; w false' "run_sh 'exit 3'"
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [[ "$stderr" == *'(exit 1): "$@"'* ]]
+  [[ "$stderr" == *"failed at x:13 (exit 3): bash -c exit\\ 3"* ]]
+  [[ "$stderr" != *'(exit 1): true'* ]]
+  [[ "$stderr" != *'bash -c "$*"'* ]]
+  [[ "$stderr" == *"failed at x:11 (exit 1): \"\$@\""* ]]
+  [[ "$stderr" == *"failed at x:12 (exit 1): false aa"* ]]
+}
+
 @test "line stamps are UTC HH:MM:SSZ" {
   LIB_TS=1 run lib 'log_info hi'
   [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ ]]
@@ -255,6 +297,29 @@ answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TT
   run libs 'exit_hook_add "echo c"; exit_hook_add "echo \$nope"; exit_hook_add "exit 9"; exit_hook_add "die boom"; exit_hook_add "echo a"; exit 5'
   [ "$status" -eq 5 ]
   [[ "$output" == *a* && "$output" == *c* ]]
+}
+
+@test "exit_hook_add: hooks keep set -u: an unbound variable stops only that hook, and a harmless later one still runs" {
+  run libs 'exit_hook_add "echo later"; exit_hook_add "printf %s \"\$work\"/probe; echo not-here"; exit_hook_add "echo earlier"; exit 0'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *earlier* && "$output" == *later* && "$output" != *not-here* ]]
+}
+
+@test "exit_hook_add: a signal ignored at entry is not a trap to refuse (nohup, a background start); a real trap still is" {
+  run bash -c 'trap "" HUP; exec bash -c "source \"\$1\"; exit_hook_add true; echo ok" _ "$1"' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok" ]
+  run bash -c 'trap "" INT; exec bash -c "source \"\$1\"; exit_hook_add true; echo ok" _ "$1"' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok" ]
+  run lib "trap 'echo mine' EXIT; exit_hook_add true"
+  [ "$status" -eq 2 ]
+}
+
+@test "exit_hook_add: a command a hook starts does not inherit the ignored INT" {
+  run lib 'exit_hook_add "sh -c \"kill -INT \\\$\\\$; echo survived\""; exit 0'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *survived* ]]
 }
 
 @test "exit_hook_add: a function-local registered as a string is expanded at exit, not at registration (no abort under set -u)" {
