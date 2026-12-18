@@ -321,7 +321,8 @@ before any request.
 ```
 
 Checks: `GET /health`, `GET /healthz`, `POST /echo` round-trip,
-`GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle.
+`GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle. The item
+(named `smoke-item`) is removed even when a later check fails or the run is stopped.
 
 The cycle creates one item and reads and deletes the id the create returned, so a run leaves nothing
 behind. `--format` is checked first: an unknown value exits 2 and sends no request. `--dry-run` prints

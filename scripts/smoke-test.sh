@@ -16,6 +16,8 @@
 #   GET  /echo/history      → 200, JSON array
 #   GET  /items             → 200, JSON array
 #   POST /items → GET /items/{id} → DELETE /items/{id}   (full round-trip)
+#                           creates ONE item (named "smoke-item") and removes it, even when a
+#                           later check fails or the run is stopped
 #
 # Exit codes: 0 every check passed; 1 a check failed or a bad option; 2 unknown --format; 127 curl (or python3) missing
 #
@@ -60,6 +62,7 @@ DRY_RUN="${DRY_RUN:-false}"
 # Results accumulators
 declare -a R_NAME=() R_STATUS=() R_OK=() R_DETAIL=()
 PASS=0; FAIL=0
+CREATED_ID=""     # the item this run created, until a DELETE for it has answered 204 or 404
 
 print_usage() {
   cat <<'EOF'
@@ -190,6 +193,14 @@ record() {
   [[ "${ok}" == "PASS" ]] && PASS=$((PASS+1)) || FAIL=$((FAIL+1))
 }
 
+# Cleanup hook: the created item is removed whatever happens after the create. It runs once
+# (exit_hook_add), in a subshell, with the CURL_OPTS limits, and never changes the exit status.
+# shellcheck disable=SC2329  # runs through exit_hook_add
+smoke_cleanup() {
+  [ -n "${CREATED_ID}" ] || return 0
+  api DELETE "${PREFIX}/items/${CREATED_ID}" "" || true
+}
+
 # ---- The checks -------------------------------------------------------------
 run_checks() {
   # Dry-run: preview the requests we *would* send, then stop (no pass/fail).
@@ -222,8 +233,10 @@ try:
     if type(i) in (str,int) and re.fullmatch(r"[A-Za-z0-9_-]+", str(i)): print(i)
 except Exception: pass' 2>/dev/null)"
     if [ -n "${id}" ]; then
+      CREATED_ID="${id}"; exit_hook_add smoke_cleanup
       record "item get"        GET  "${p}/items/${id}" "" 200 "${id}"
       record "item delete"     DELETE "${p}/items/${id}" "" 204 ""
+      case "${R_STATUS[-1]}" in 204|404) CREATED_ID="" ;; esac
     else
       R_NAME+=("item create id"); R_STATUS+=("-"); R_OK+=("FAIL")
       R_DETAIL+=("item create: no usable id in the response"); FAIL=$((FAIL+1))

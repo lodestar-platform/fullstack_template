@@ -230,3 +230,82 @@ STUB
   [[ "$output" =~ failed\ at\ smoke-test:[0-9]+\ \(exit\ 1\):\ printf ]]
   [[ "$output" != *SENTINEL* ]]
 }
+
+# GET_ACTION=term sends TERM to the running smoke-test.sh (the stop between create and delete).
+item_server() {
+  cat > "$B/curl" <<'STUB'
+#!/usr/bin/env bash
+args="$*"; printf '%s\n' "${args//$'\n'/ }" >> "$LOG.args"
+method=GET; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in -X) method="$2"; shift 2 ;; -H|-d|--connect-timeout|--max-time|-o|-w) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac
+done
+path="${url#http://127.0.0.1:9}"
+printf '%s %s\n' "$method" "$path" >> "$LOG"
+case "$method $path" in
+  "POST /api/v1/items") printf '%s\n%s' "${CREATE_BODY-{\"id\":7,\"name\":\"smoke-item\"\}}" "${CREATE_CODE:-201}" ;;
+  "GET /api/v1/items/${ITEM_ID:-7}")
+    if [ "${GET_ACTION:-}" = term ]; then
+      # the script's own process: the topmost ancestor still running smoke-test.sh (its subshells share the command line)
+      p=$PPID
+      while up="$(awk '{print $4}' "/proc/$p/stat")"; tr '\0' ' ' < "/proc/$up/cmdline" | grep -q 'smoke-test.sh'; do p="$up"; done
+      kill -TERM "$p"
+    fi
+    printf '{"id":"%s"}\n%s' "${ITEM_ID:-7}" "${GET_CODE:-200}" ;;
+  "DELETE /api/v1/items/${ITEM_ID:-7}") printf '\n%s' "${DEL_CODE:-204}" ;;
+  *) printf '{"text":"smoke"}\n%s' "$([ "$method" = POST ] && echo 201 || echo 200)" ;;
+esac
+STUB
+  chmod +x "$B/curl"
+}
+
+@test "one run sends exactly one POST to /items, and deletes the id that POST returned" {
+  item_server
+  run bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^POST /api/v1/items$' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^DELETE ' "$LOG")" -eq 1 ]
+  grep -qx 'DELETE /api/v1/items/7' "$LOG"
+  [[ "$output" == *"item delete"*"PASS"* ]]
+}
+
+@test "a failing item get: the normal delete still removes the created item, once, and the run exits 1" {
+  item_server
+  GET_CODE=500 run bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^POST /api/v1/items$' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^DELETE /api/v1/items/7$' "$LOG")" -eq 1 ]
+}
+
+@test "a TERM between the create and the delete: the cleanup sends one DELETE, for the created id, with the request limits, and the run exits 143" {
+  item_server
+  GET_ACTION=term run bash "$SCRIPT" --base-url http://127.0.0.1:9 -t 3
+  [ "$status" -eq 143 ]
+  [ "$(grep -e '-X DELETE' "$LOG.args" | grep -e '--connect-timeout 3' | grep -c -e '--max-time 3 ')" -eq 1 ]
+  [ "$(grep -c '^POST /api/v1/items$' "$LOG")" -eq 1 ]
+  [ "$(grep -c '^DELETE ' "$LOG")" -eq 1 ]
+  grep -qx 'DELETE /api/v1/items/7' "$LOG"
+}
+
+@test "a failed create sends no DELETE" {
+  item_server
+  CREATE_CODE=500 run bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^POST /api/v1/items$' "$LOG")" -eq 1 ]
+  run ! grep -q '^DELETE' "$LOG"
+}
+
+@test "a failed DELETE is a FAIL row and the cleanup tries it once more, not again" {
+  item_server
+  DEL_CODE=500 run bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"item delete"*"FAIL"* ]]
+  [ "$(grep -c '^DELETE /api/v1/items/7$' "$LOG")" -eq 2 ]
+}
+
+@test "a DELETE answered 404 is not sent again by the cleanup" {
+  item_server
+  DEL_CODE=404 run bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^DELETE ' "$LOG")" -eq 1 ]
+}
