@@ -16,7 +16,8 @@
 #
 # Why the fetch pod?
 #   The backup Job writes to a PVC, then exits — and `kubectl cp` cannot reach a
-#   completed pod. So we attach a tiny running pod to the SAME PVC, copy the file,
+#   completed pod. So we attach a tiny running pod to the SAME PVC (on the same node, and within the
+#   "restricted" Pod Security profile that the chart's database namespace enforces), copy the file,
 #   and throw the pod away. The PVC name and mount path are configurable.
 #
 # Inputs (flags)
@@ -151,6 +152,8 @@ BACKUP_OK="false"
 on_exit() {
   local rc=$?
   trap - ERR
+  # A copy that did not finish must not leave half a dump under the final name.
+  if [ "${COPY_STARTED}" = "true" ]; then rm -f "${DEST_FILE}" || true; fi
   if [ "${BACKUP_OK}" = "true" ]; then
     cleanup_backup || true
   elif [ "${rc}" -ne 0 ]; then
@@ -206,12 +209,18 @@ fi
 STEP="fetch pod"
 mkdir -p "${DEST}"
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
+# The backup volume is ReadWriteOnce, so the pod must run on the node that has it. The CronJob's own affinity says which
+# one (the chart puts it next to PostgreSQL): copy it. A CronJob without an affinity gives an empty answer.
+affinity="$(run kubectl get cronjob -n "${NAMESPACE}" "${CRONJOB}" -o jsonpath='{.spec.jobTemplate.spec.template.spec.affinity}')"
+affinity_field=""
+[ -z "${affinity}" ] || affinity_field="\"affinity\":${affinity},"
 POD_MADE="true"
 log_step "starting fetch pod ${FETCH_POD} (image ${FETCH_IMAGE})"
 run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
     --restart=Never --overrides="{
-      \"spec\":{
-        \"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":10001,\"runAsGroup\":999,\"fsGroup\":999},
+      \"spec\":{${affinity_field}
+        \"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":10001,\"runAsGroup\":999,\"fsGroup\":999,
+          \"seccompProfile\":{\"type\":\"RuntimeDefault\"}},
         \"containers\":[{\"name\":\"fetch\",\"image\":\"${FETCH_IMAGE}\",
           \"command\":[\"sleep\",\"3600\"],
           \"securityContext\":{\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]}},
@@ -234,8 +243,7 @@ STEP="copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
 COPY_STARTED="true"
 # The target is the file's name: kubectl cp opens it for writing, and fails on a directory ("is a directory").
-# A failed copy must not leave half a dump under the final name; kubectl's message and exit code stay.
-run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST_FILE}" || { rc=$?; rm -f "${DEST_FILE}"; exit "${rc}"; }
+run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST_FILE}"
 if [ -f "${DEST_FILE}" ]; then
   COPY_STARTED="false"   # the dump is finished: no signal removes it from here on
   log_ok "backup saved to ${DEST_FILE}"

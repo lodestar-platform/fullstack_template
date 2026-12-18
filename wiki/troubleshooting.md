@@ -197,23 +197,24 @@ kubectl -n your-service-name-<env> describe pod <pod-name>
 docker manifest inspect <registry>/<image>:<tag>
 ```
 
-### `db-backup.sh` Stops with `is a directory`
+### `db-backup.sh` Saves No Dump
 
-**Symptom**: `make db-backup` ends with `error: open ./backups: is a directory` and saves no file
+**Symptom**: `make db-backup` ends with `pods "backup-fetch-..." is forbidden: violates PodSecurity "restricted..."`, or
+with `error: open ./backups: is a directory`
 
-**Cause**: the script in releases up to 4.6.0 gives `kubectl cp` a directory as the target, and kubectl needs a
-file name. The dump is safe in the backup volume, and the scheduled backups are not affected.
+**Cause**: the script in releases up to 4.6.0. Its fetch Pod lacks a setting that the `restricted` profile requires, and
+it gives `kubectl cp` a directory where kubectl needs a file name. The dump is safe in the backup volume, and the
+scheduled backups are not affected.
 
-**Solution**: take `scripts/db-backup.sh` from a release after 4.6.0. To fetch the dump by hand, use the fetch Pod
-that the failed run left running (for up to an hour):
+**Solution**: take `scripts/db-backup.sh` from a release after 4.6.0. To fetch a dump by hand, use the PostgreSQL Pod,
+which mounts the backup volume read-only:
 
 ```bash
-# Find the Pod (backup-fetch-...), then the newest dump on the volume
-kubectl -n your-service-name-db get pods
-kubectl -n your-service-name-db exec <fetch-pod> -- ls -1t /backup
+# List the dumps, the newest first
+kubectl -n your-service-name-<env>-db exec your-service-name-postgresql-0 -- ls -1t /backup
 
-# Copy it: the target is a file name
-kubectl -n your-service-name-db cp <fetch-pod>:/backup/<dump>.sql.gz ./<dump>.sql.gz
+# Copy one: the target is a file name
+kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./<dump>.sql.gz
 ```
 
 ### Ingress Not Working
