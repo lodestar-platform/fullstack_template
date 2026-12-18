@@ -810,14 +810,18 @@ boot_cluster_rules() {
 }
 
 @test "a mistyped option or a stray word is refused without its value (exit 2)" {
-  for args in "--set=secrets.dbPassword=SENTINEL-pw" "--timeout --set secrets.dbPassword=SENTINEL-pw" \
-              "--set k=abc -x9Q" "--set=secrets.dbPassword=SENTINEL-pw --yes"; do
+  while IFS='|' read -r args message; do
     # shellcheck disable=SC2086 # split on purpose: each word is an argument
     run bash "$SCRIPT" dev --context kind-x "${V[@]}" $args
     [ "$status" -eq 2 ]
     [[ "$output" != *SENTINEL-pw* && "$output" != *x9Q* ]]
-    [[ "$output" == *"unknown option"* || "$output" == *"unexpected argument"* || "$output" == *"needs a value (the word after it is not printed)"* ]]
-  done
+    [[ "$output" == *"$message"* ]]
+  done <<'CASES'
+--set=secrets.dbPassword=SENTINEL-pw|unknown option '--set'
+--timeout --set secrets.dbPassword=SENTINEL-pw|--timeout needs a value (the word after it is not printed)
+--set k=abc -x9Q|unexpected argument
+--set=secrets.dbPassword=SENTINEL-pw --yes|unknown option '--set'
+CASES
   run bash "$SCRIPT" dev --context kind-x --bogus-opt=abc
   [ "$status" -eq 2 ]
   [[ "$output" == *"unknown option '--bogus-opt'"* && "$output" != *abc* ]]
@@ -833,9 +837,21 @@ boot_cluster_rules() {
 }
 
 # ---- TSV: an option whose value was forgotten takes the next word; that word is never printed ------
+# option_names FILE — the option names in FILE's parse loop, read from its case patterns: --foo), -f|--foo) and
+# --foo=*). An option added later is covered by the tests below without a change here.
+option_names() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)?[|)]' | tr -d '=*|)' | sort -u
+}
+
+@test "the reader of the option names finds every form of a case pattern, --foo=*) too" {
+  # shellcheck disable=SC2016 # the text of a script
+  printf '%s\n' 'while [[ $# -gt 0 ]]; do' '  case "$1" in' '    -a|--one) x ;;' '    --two=*) x ;;' \
+    '    --three|--three=*) x ;;' '  esac' 'done' '    --outside) x ;;' > "$BATS_TEST_TMPDIR/loop.sh"
+  [ "$(option_names "$BATS_TEST_TMPDIR/loop.sh" | xargs)" = "$(printf '%s\n' -a --one --three --two | sort | xargs)" ]
+}
+
 @test "every option of the script: the word after it is never printed, and a missing value is refused first" {
-  # The option names come from the script's own parse loop, so an option added later is covered.
-  opts="$(sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u)"
+  opts="$(option_names "$SCRIPT")"
   [ "$(wc -l <<<"$opts")" -ge 14 ]
   bad=()
   for o in $opts; do
@@ -843,6 +859,20 @@ boot_cluster_rules() {
       -h|--help|--dry-run|--yes|--env-values-only) takes=no ;;
       *) takes=yes ;;
     esac
+    run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$o=secrets.pw=SENTINEL-hunter2"
+    [[ "$output$stderr" != *SENTINEL* ]] || bad+=("printed: $o=")
+    # The option as the last word, and an empty value (--set and --set-string take any word, an empty one too).
+    if [[ "$takes" == yes ]]; then
+      for last in none empty; do
+        [[ "$last$o" != empty--set* ]] || continue
+        words=("$o"); [[ "$last" == none ]] || words+=("")
+        : > "$LOG"
+        run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run "${words[@]}"
+        [ "$status" -eq 2 ] || bad+=("exit $status: $o, $last")
+        [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o, $last")
+        [ ! -s "$LOG" ] || bad+=("called a tool: $o, $last")
+      done
+    fi
     for extra in "--yes" "--dry-run"; do
       for form in "--set=secrets.pw=SENTINEL-hunter2" "--set secrets.pw=SENTINEL-hunter2"; do
         : > "$LOG"
@@ -850,7 +880,7 @@ boot_cluster_rules() {
         run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$extra" "$o" $form
         if [[ "$output$stderr" == *SENTINEL* ]]; then bad+=("printed: $o $extra $form"); fi
         case "$o" in --set|--set-string) continue ;; esac
-        if [[ "$takes" == yes && "$form" == "--set="* ]]; then
+        if [[ "$takes" == yes ]]; then
           [ "$status" -eq 2 ] || bad+=("exit $status: $o $extra")
           [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o $extra")
           [ ! -s "$LOG" ] || bad+=("called a tool: $o $extra")
