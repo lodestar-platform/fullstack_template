@@ -11,11 +11,15 @@
 #   3. every Pod of the release is Running and Ready, and no container is in CrashLoopBackOff (init containers
 #      too: it fails at once, naming Pod, container and restart count). Which Pods count: not one being deleted, not a
 #      Succeeded one, not a Failed one the cluster removed (Evicted, Terminated, NodeShutdown, NodeLost,
-#      NodeAffinity, Preempting, Shutdown: one warning names it); any other Failed Pod fails at once. A Pending Pod, a
+#      NodeAffinity, Preempting, Shutdown, UnexpectedAdmissionError and the kubelet's OutOf... refusals: one warning names it); any other Failed Pod fails at once. A Pending Pod, a
 #      Pod of an unknown phase and a Running Pod that is not Ready are waited for, polled each second, for at most
 #      READY_WAIT_SECONDS of real time. Then a Pod that is Pending only because no node can take it
 #      (PodScheduled False) is a warning when its component has a Ready Pod; any other Pod that is not Ready fails
-#      the run, with the reason its container gives (ImagePullBackOff and the like).
+#      the run, with the reason its container gives (ImagePullBackOff and the like). The same for a Pod that has its
+#      node but is still starting (Pending with every container waiting for nothing, ContainerCreating or
+#      PodInitializing; or Running with a container that is not Ready and has started false, and no restart anywhere):
+#      a warning while its component has a Ready Pod. A Running container that has started and is not Ready is a
+#      sick Pod and fails.
 #      A Job's Pods are left out: check 2 judges this
 #      revision's migration Job, and an earlier revision's Failed Job keeps its Failed Pods (resource-
 #      policy keep, until its TTL), which would otherwise fail every deploy after a failed migration
@@ -193,22 +197,24 @@ fi
 
 echo "== Check 3: Pod status =="
 # One line a Pod: name|phase|deletionTimestamp|Ready|init containers|containers|status reason|PodScheduled|component.
-# A container is NAME:WAITING-REASON:RESTARTS.
+# A container is NAME:WAITING-REASON:RESTARTS[:READY:STARTED] (the last two for the containers, not the init containers).
 POD_FORMAT='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"|"}'
 POD_FORMAT+='{range .status.initContainerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{" "}{end}{"|"}'
-POD_FORMAT+='{range .status.containerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{" "}{end}{"|"}'
+POD_FORMAT+='{range .status.containerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{":"}{.ready}{":"}{.started}{" "}{end}{"|"}'
 POD_FORMAT+='{.status.reason}{"|"}{.status.conditions[?(@.type=="PodScheduled")].status}{"|"}{.metadata.labels.app\.kubernetes\.io/component}{"\n"}{end}'
 # The Pods that count: those Running and Ready at the end of check 3 (KEPT). Checks 4 and 5 judge exactly these.
 # KNOWN holds every live Pod check 3 saw; a Pod that shows up later is named once and not judged.
 declare -A KEPT=() KNOWN=() READY_IN=() LATE=()
 # A Failed Pod with one of these reasons was removed by the cluster (eviction, node loss, preemption): it does not count.
-GONE_REASONS=" Evicted Terminated NodeShutdown NodeLost NodeAffinity Preempting Shutdown "
+GONE_REASONS=" Evicted Terminated NodeShutdown NodeLost NodeAffinity Preempting Shutdown UnexpectedAdmissionError "
+# gone_reason REASON: true for those, and for the kubelet's refusals OutOfcpu, OutOfmemory, OutOfpods, OutOfephemeral-storage.
+gone_reason() { [[ "$GONE_REASONS" == *" ${1:-none} "* || "${1:-}" == OutOf* ]]; }
 # crash_scan POD KIND TOKEN...: sets bad (once) for a container that waits in CrashLoopBackOff.
 crash_scan() {
   local pod="$1" kind="$2" tok cname reason restarts
   shift 2
   for tok in "$@"; do
-    IFS=: read -r cname reason restarts <<<"$tok"
+    IFS=: read -r cname reason restarts _ <<<"$tok"
     if [[ "$reason" == "CrashLoopBackOff" ]]; then
       bad="${bad:-Pod $pod: $kind $cname is in CrashLoopBackOff (restart count ${restarts:-0})}"
     fi
@@ -222,10 +228,35 @@ first_reason() {
     if [[ -n "$reason" ]]; then echo "$reason"; return 0; fi
   done
 }
+# still_starting PHASE: true for a Pod that is in its start (reads init_toks and state_toks of pods_state): Pending with
+# every container waiting for nothing or for ContainerCreating or PodInitializing, or Running with a container that is
+# not Ready and has started false, and no restart anywhere. A missing started counts as started: that Pod is sick.
+still_starting() {
+  local phase="$1" tok cname reason restarts rdy started found=0
+  if [[ "$phase" == "Pending" ]]; then
+    for tok in ${init_toks[@]+"${init_toks[@]}"} ${state_toks[@]+"${state_toks[@]}"}; do
+      IFS=: read -r cname reason _ <<<"$tok"
+      [[ -z "$reason" || "$reason" == ContainerCreating || "$reason" == PodInitializing ]] || return 1
+    done
+    return 0
+  fi
+  [[ "$phase" == "Running" ]] || return 1
+  for tok in ${init_toks[@]+"${init_toks[@]}"} ${state_toks[@]+"${state_toks[@]}"}; do
+    IFS=: read -r cname reason restarts rdy started <<<"$tok"
+    (( ${restarts:-0} == 0 )) || return 1
+  done
+  for tok in ${state_toks[@]+"${state_toks[@]}"}; do
+    IFS=: read -r cname reason restarts rdy started <<<"$tok"
+    [[ "$rdy" == "true" ]] && continue
+    [[ "$started" == "false" ]] || return 1
+    found=1
+  done
+  (( found == 1 ))
+}
 # pods_state: reads $pods; sets live, shown (a line a counted Pod), bad (the first hard failure), evicted (names),
-# unsettled (one "name|phase|reason|scheduled|component" for each Pod that is not Running and Ready) and KEPT, KNOWN, READY_IN.
+# unsettled (one "name|phase|reason|scheduled|component|starting" for each Pod that is not Running and Ready) and KEPT, KNOWN, READY_IN.
 pods_state() {
-  local name phase deleting ready inits states sreason sched comp reason
+  local name phase deleting ready inits states sreason sched comp reason starting
   local -a init_toks state_toks
   live=0 shown="" bad="" evicted="" unsettled=()
   KEPT=() KNOWN=() READY_IN=()
@@ -234,7 +265,7 @@ pods_state() {
     KNOWN[$name]=1
     if [[ "$phase" == "Succeeded" ]]; then continue; fi
     if [[ "$phase" == "Failed" ]]; then
-      if [[ "$GONE_REASONS" == *" ${sreason:-none} "* ]]; then
+      if gone_reason "$sreason"; then
         evicted+="${evicted:+ }$name"
       else
         bad="${bad:-not all pods are Running ($name is Failed${sreason:+: $sreason})}"
@@ -252,20 +283,25 @@ pods_state() {
       READY_IN["c:$comp"]=1
     else
       reason="$(first_reason ${state_toks[@]+"${state_toks[@]}"} ${init_toks[@]+"${init_toks[@]}"})"
-      unsettled+=("$name|$phase|$reason|$sched|$comp")
+      starting=0
+      if still_starting "$phase"; then starting=1; fi
+      unsettled+=("$name|$phase|$reason|$sched|$comp|$starting")
     fi
   done <<<"$pods"
   if (( live == 0 )); then bad="${bad:-not all pods are Running (none found)}"; fi
 }
 # settle: the wait is over. A Pod that is Pending only because no node can take it is a warning when its component has
-# a Ready Pod (a cluster that adds a node needs minutes; helm's own wait has judged the rollout). Any other Pod that is
-# not Ready fails the run, with the reason its container gives.
+# a Ready Pod (a cluster that adds a node needs minutes; helm's own wait has judged the rollout). So is a Pod that has
+# its node but is still in its start (a new node pulls the image; a startupProbe allows minutes) while its component has
+# a Ready Pod; see still_starting. Any other Pod that is not Ready fails the run, with the reason its container gives.
 settle() {
-  local entry name phase reason sched comp unsched="" pending="" notready=""
+  local entry name phase reason sched comp starting unsched="" starts="" pending="" notready=""
   for entry in "${unsettled[@]}"; do
-    IFS='|' read -r name phase reason sched comp <<<"$entry"
+    IFS='|' read -r name phase reason sched comp starting <<<"$entry"
     if [[ "$phase" == "Pending" && "$sched" == "False" && -n "${READY_IN["c:$comp"]:-}" ]]; then
       unsched+="${unsched:+ }$name"
+    elif [[ "$starting" == "1" && -n "${READY_IN["c:$comp"]:-}" ]]; then
+      starts+="${starts:+ }$name"
     elif [[ "$phase" == "Running" ]]; then
       notready+="${notready:+ }$name${reason:+ ($reason)}"
     else
@@ -274,6 +310,9 @@ settle() {
   done
   if [[ -n "$unsched" ]]; then
     warn_line "no node can take Pod(s) $unsched yet (Pending, not scheduled); the others of their component are Ready: not judged"
+  fi
+  if [[ -n "$starts" ]]; then
+    warn_line "Pod(s) $starts still starting after ${READY_WAIT_SECONDS}s; the others of their component are Ready: not judged"
   fi
   if [[ -n "$pending" ]]; then abort "not all pods are Running ($pending)"; fi
   if [[ -n "$notready" ]]; then

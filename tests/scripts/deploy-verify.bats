@@ -551,7 +551,10 @@ STUB
   [ "$(( $(date +%s) - start ))" -ge 2 ]
 }
 
-@test "check 3 waits longer than a few seconds by default (60)" {
+@test "READY_WAIT_SECONDS defaults to 60: the usage names it, and a run waits longer than a few seconds" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"READY_WAIT_SECONDS (60)"* ]]
   unset READY_WAIT_SECONDS
   STUB_PODS=$'p1|Running||False' run timeout 3 bash "$SCRIPT"
   [ "$status" -eq 124 ]
@@ -929,4 +932,77 @@ STUB
   STUB_PODS=$'p1|Running|\np9|Failed|||||Evicted' run --separate-stderr bash "$SCRIPT"
   [[ "$stderr" == *"p9"* ]]
   [[ "$output" != *"p9"* ]]
+}
+
+# ---- fix round 2 ----
+
+# A Pod of the backend that is still in its start, next to a Ready one: fields name|phase|deleting|Ready|inits|containers|reason|scheduled|component.
+READY_B=$'p1|Running||True|||||backend'
+
+@test "an extra Pod that has its node and is still starting is a warning while its component has a Ready Pod" {
+  local pod
+  for pod in \
+    $'p3|Pending||False||app:ContainerCreating:0:false:false||True|backend' \
+    $'p3|Pending||False||app::0:false:false||True|backend' \
+    $'p3|Pending||False|init:PodInitializing:0|app:PodInitializing:0:false:false||True|backend' \
+    $'p3|Running||False||app::0:false:false||True|backend' \
+    $'p3|Running||False||app::0:true:true sidecar::0:false:false||True|backend'; do
+    STUB_PODS="$READY_B"$'\n'"$pod" READY_WAIT_SECONDS=1 run --separate-stderr bash "$SCRIPT"
+    [ "$status" -eq 0 ] || { echo "failed for: $pod" >&2; false; }
+    [[ "$stderr" == *"p3"*"still starting"* ]]
+  done
+}
+
+@test "a Pod that is not in its start still fails, with the reason it gives" {
+  local pod
+  for pod in \
+    $'p3|Pending||False||app:ImagePullBackOff:0:false:false||True|backend' \
+    $'p3|Pending||False||app:ErrImagePull:0:false:false||True|backend' \
+    $'p3|Pending||False||app:CreateContainerConfigError:0:false:false||True|backend' \
+    $'p3|Running||False||app:CrashLoopBackOff:2:false:false||True|backend' \
+    $'p3|Running||False||app::1:false:false||True|backend' \
+    $'p3|Running||False||app::0:false:true||True|backend' \
+    $'p3|Running||False||app::0||True|backend' \
+    $'p3|Running||False|init::2|app::0:false:false||True|backend' \
+    $'p3|Pending||False||app:ContainerCreating:0:false:false init:ImagePullBackOff:0:false:false||True|backend'; do
+    STUB_PODS="$READY_B"$'\n'"$pod" READY_WAIT_SECONDS=1 run bash "$SCRIPT"
+    [ "$status" -eq 1 ] || { echo "passed for: $pod" >&2; false; }
+  done
+}
+
+@test "a Pod that is still starting fails when its component has no Ready Pod" {
+  STUB_PODS=$'p3|Pending||False||app:ContainerCreating:0:false:false||True|backend' READY_WAIT_SECONDS=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  STUB_PODS="$READY_B"$'\np3|Running||False||app::0:false:false||True|frontend' READY_WAIT_SECONDS=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
+
+@test "Pods the checks leave out (evicted, Succeeded, without a node, still starting) are not judged in checks 4 and 5" {
+  local pod
+  for pod in \
+    $'p9|Failed|||||Evicted' \
+    $'p9|Succeeded|' \
+    $'p9|Pending||False||||False|backend' \
+    $'p9|Running||False||app::0:false:false||True|backend'; do
+    STUB_ONLY_PODS=1 STUB_PODS="$READY_B"$'\n'"$pod" READY_WAIT_SECONDS=1 \
+      STUB_IMAGES_BACKEND=$'p1||registry/img@'"$D_BACKEND"$' \np9||registry/img@'"$D_OTHER"' ' \
+      STUB_PODNAMES_BACKEND=$'p1|\np9|' STUB_HTTP_500="p9" run --separate-stderr bash "$SCRIPT" --components backend
+    [ "$status" -eq 0 ] || { echo "failed for: $pod: $output $stderr" >&2; false; }
+    run grep -q "port-forward pod/p9" "$STUB_LOG"
+    [ "$status" -ne 0 ]
+    [[ "$stderr" != *"appeared after check 3"* ]]
+  done
+}
+
+@test "a Failed Pod the kubelet refused (OutOf..., UnexpectedAdmissionError) does not count" {
+  local reason
+  for reason in OutOfcpu OutOfmemory OutOfpods OutOfephemeral-storage UnexpectedAdmissionError; do
+    STUB_PODS="$(printf 'p1|Running|\np9|Failed|||||%s' "$reason")" run --separate-stderr bash "$SCRIPT"
+    [ "$status" -eq 0 ] || { echo "failed for $reason" >&2; false; }
+    [ "$(grep -v "^::" <<<"$stderr" | grep -c "p9")" -eq 1 ]
+  done
+  STUB_PODS=$'p1|Running|\np9|Failed|||||OutOfTune2' run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  STUB_PODS=$'p1|Running|\np9|Failed|||||Outofcpu' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
 }
