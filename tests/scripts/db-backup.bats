@@ -203,6 +203,7 @@ esac'
   [ "$status" -eq 143 ]
   [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
   [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(grep -c '^kubectl delete job ' "$STUB_LOG")" -eq 1 ]
 }
 
 @test "an INT during the clean-up of a finished backup exits 130 and keeps the dump" {
@@ -211,6 +212,7 @@ esac'
   [ "$status" -eq 130 ]
   [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
   [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(grep -c '^kubectl delete job ' "$STUB_LOG")" -eq 1 ]
 }
 
 @test "a TERM with --no-cleanup exits 143 and deletes nothing" {
