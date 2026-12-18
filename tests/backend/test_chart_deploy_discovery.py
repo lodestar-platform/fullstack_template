@@ -20,10 +20,11 @@ from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, re
 SCRIPT = ROOT / "scripts" / "ci" / "deploy-env.sh"
 DIGEST = "sha256:" + "a" * 64
 STUBS = {
-    # helm: the discovery render is the real one; history (no release yet) and upgrade are stubbed.
+    # helm: the real discovery render; history (helm's no-release error) and upgrade are stubbed.
     "helm": '#!/usr/bin/env bash\necho "helm $*" >> "$LOG"\n'
     'case "$1" in template) exec "$REAL_HELM" "$@" ;;\n'
-    '  history) [[ "$*" == *--max* ]]; exit ;; esac\n',
+    '  history) [[ "$*" == *--max* ]] && exit 0\n'
+    '    echo "Error: release: not found" >&2; exit 1 ;; esac\n',
     "kubectl": '#!/usr/bin/env bash\ncase "$*" in *port-forward*) exec sleep 30 ;; esac\n',
     "curl": "#!/usr/bin/env bash\nexit 0\n",
     "matrix": '#!/usr/bin/env bash\nids="${*: -1}"\nout=""\nfor i in ${ids//,/ }; do '
