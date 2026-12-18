@@ -130,7 +130,7 @@ def test_a_missing_helm_is_2_not_127(tmp_path: Path) -> None:
     assert "helm" in result.stderr
 
 
-def test_an_unexpected_failure_is_2_never_0_or_1(tmp_path: Path) -> None:
+def test_a_helm_that_fails_is_2_never_0_or_1(tmp_path: Path) -> None:
     """helm fails in a way the script does not name (a stand-in): the answer is 2."""
     chart = tiny_chart(tmp_path, "kind: Role\n")
     bin_dir = tmp_path / "bin"
@@ -151,3 +151,23 @@ def test_help_exits_0_and_a_stray_call_exits_2() -> None:
     assert "usage: chart-predates-bootstrap.sh" in ok.stdout
     bad = subprocess.run([BASH, str(SCRIPT)], capture_output=True, text=True, check=False)
     assert bad.returncode == 2  # noqa: PLR2004
+
+
+def test_a_command_that_fails_outside_a_condition_is_2_through_the_error_trap(
+    helm: str, tmp_path: Path
+) -> None:
+    """tr (run on the render, not in an `if`) fails with 5: the error trap turns it into 2."""
+    chart = tiny_chart(tmp_path, "kind: Role\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "tr"
+    fake.write_text("#!/bin/sh\nexit 5\n", encoding="utf-8")
+    fake.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{Path(helm).parent}{os.pathsep}{os.environ['PATH']}",
+    }
+    result = subprocess.run(
+        [BASH, str(SCRIPT), str(chart)], capture_output=True, text=True, env=env, check=False
+    )
+    assert result.returncode == 2  # noqa: PLR2004
