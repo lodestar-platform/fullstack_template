@@ -299,11 +299,6 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
     return any(has_text(text[a:b].replace("/", "")) for a, b in spans), spans
 
 
-def url_hit(text: str, *, secret: bool, dsn: bool) -> bool:
-    places = url_places(text, secret=secret, dsn=dsn)
-    return places is not None and places[0]
-
-
 def mark_indexes(text: str, spans: list[tuple[int, int]]) -> set[int]:
     """The numbers of the marks (expressions, in order) that lie inside the spans."""
     return {k for a, b in spans for k in range(text.count(_MARK, 0, a), text.count(_MARK, 0, b))}
@@ -364,7 +359,9 @@ def _parse(body: str, i: int = 0, depth: int = 0) -> tuple[Pipeline, int]:
 class Ctx:
     """What an expression is judged against: the key it sits under and the file's variables.
     relaxed: a dict is judged by its keys (the context of include, the field of a variable).
-    names: below a dict key outside the judged list, where a string is a name."""
+    names: below a dict key outside the judged list, where a string is a name.
+    part: in a URL, outside the place of a secret; a string may still hold user:password@host.
+    fields: the fields in use ($auth.apiKey); a dict key of that name is judged."""
 
     secret: bool
     dsn: bool
@@ -372,6 +369,8 @@ class Ctx:
     seen: set[str] = field(default_factory=set)
     relaxed: bool = False
     names: bool = False
+    part: bool = False
+    fields: frozenset[str] = frozenset()
 
     @property
     def strict(self) -> bool:
@@ -379,24 +378,38 @@ class Ctx:
 
     def at(self, *, inside: bool) -> Ctx:
         """The context of an expression in a URL: inside a place of a secret, or elsewhere."""
-        return replace(self, secret=inside, names=False)
+        return replace(self, secret=inside, names=False, part=not inside)
 
 
 def _mask_verbs(fmt: str) -> str:
     return _VERB.sub(lambda m: "%" if m.group(0) == "%%" else _MARK, fmt)
 
 
+def _url_marks(text: str, ctx: Ctx) -> tuple[bool, set[int]] | None:
+    """url_places for a string of an expression: whether it holds a value, and the numbers of the
+    verbs in a place of a secret. A part of a URL is read as its start and as its parameters."""
+    part = ctx.part and not _URL.match(text)
+    hit, marks, known = False, set[int](), False
+    for start in ("x://", "x://?") if part else ("",):
+        places = url_places(start + text, secret=ctx.strict, dsn=ctx.dsn)
+        if places is not None:
+            known = True
+            hit = hit or places[0]
+            marks |= mark_indexes(start + text, places[1])
+    return (hit, marks) if known else None
+
+
 def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
     """A printf with a format: a URL format is judged by the URL rule, and the argument of the verb
     in a password place is judged like a value under a secret key."""
     masked = _mask_verbs(str(args[0][1]))
-    places = url_places(masked, secret=ctx.strict, dsn=ctx.dsn)
+    places = _url_marks(masked, ctx)
     if places is None:
         if ctx.strict and any(c.isalnum() for c in masked.replace(_MARK, "")):
             return True
         return any(_arg_hit(a, ctx) for a in args[1:])
-    inside = mark_indexes(masked, places[1])
-    return places[0] or any(_arg_hit(a, ctx.at(inside=k in inside)) for k, a in enumerate(args[1:]))
+    hit, inside = places
+    return hit or any(_arg_hit(a, ctx.at(inside=k in inside)) for k, a in enumerate(args[1:]))
 
 
 def _string_hit(text: str, ctx: Ctx) -> bool:
@@ -404,7 +417,8 @@ def _string_hit(text: str, ctx: Ctx) -> bool:
         return False
     if ctx.strict:
         return True
-    return url_hit(text, secret=False, dsn=ctx.dsn)
+    places = _url_marks(text, ctx)
+    return places is not None and places[0]
 
 
 def _exempt(name: str, args: list[Arg]) -> tuple[set[int], set[int]]:
@@ -432,13 +446,13 @@ def _harmless(text: str) -> bool:
 
 def _var_hit(word: str, ctx: Ctx) -> bool:
     """A use of a variable (or of a field of it): its assignments are judged under a secret key.
-    For a field, a literal in a dict counts only under a password-like key."""
-    name = word.split(".", 1)[0]
-    if not ctx.secret or name in ctx.seen or name not in ctx.assigns:
+    For a field, a literal in a dict counts only under a password-like key or that field."""
+    name, *path = word.split(".")
+    if not (ctx.secret or ctx.part) or name in ctx.seen or name not in ctx.assigns:
         return False
     ctx.seen.add(name)
     try:
-        use = replace(ctx, relaxed=ctx.relaxed or "." in word)
+        use = replace(ctx, relaxed=ctx.relaxed or "." in word, fields=ctx.fields.union(path))
         return any(_pipe_hit(p, use) for p in ctx.assigns[name])
     finally:
         ctx.seen.discard(name)
@@ -455,11 +469,13 @@ def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False) -> bool:
 
 
 def _dict_hit(args: list[Arg], ctx: Ctx) -> bool:
-    """A dict judged by its keys: a string counts only under a password-like key."""
+    """A dict judged by its keys: a string counts under a password-like key or the field in use."""
     for key, value in zip(args[::2], args[1::2], strict=False):
-        name = str(key[1]).upper() if key[0] == "s" else ""
+        text = str(key[1]) if key[0] == "s" else ""
+        name = text.upper()
         judged = name in _DICT_VALUE_KEYS or any(w in name for w in _DICT_SECRET)
-        if _arg_hit(value, replace(ctx, names=not judged)):
+        names = not judged and (ctx.names or text not in ctx.fields)
+        if _arg_hit(value, replace(ctx, names=names)):
             return True
     return False
 
@@ -489,7 +505,7 @@ def _command_hit(cmd: Command, ctx: Ctx) -> bool:
     if name in _WITH_KEY:
         args = args[-1:]
     if name in ("include", "template"):
-        ctx = replace(ctx, relaxed=True)
+        ctx = replace(ctx, relaxed=True, fields=frozenset())
     exempt, soft = _exempt(name, args)
     for i, arg in enumerate(args):
         if i in exempt and (arg[0] == "s" or (name in _MESSAGE_FIRST and i == 0)):

@@ -26,9 +26,9 @@
 # placeholder; a function this check does not know counts as a value. In a dict or list handed to
 # include or template only a value under a password-like key (PASSWORD, PASSWD, PWD, PASS, TOKEN,
 # CREDENTIAL, or exactly value, default or defaultValue) counts, and so it is in a dict whose field is
-# used ($auth.password); a .Files path and the new text of a replace without letters or digits are
-# harmless, and so is the message of required and fail. A variable ($p := ...) used by
-# such a key is judged the same way. A URL is judged under every key: no text between the first colon
+# used ($auth.password), where the key of that field counts too; a .Files path and the new text of a
+# replace without letters or digits are harmless, and so is the message of required and fail. A
+# variable ($p := ...) used by such a key is judged the same way. A URL is judged under every key: no text between the first colon
 # of its user information and the @, none in a parameter (?name= or ;name=) that names a secret; the
 # user, host, port and database are free. What to write
 # instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
@@ -36,12 +36,19 @@
 #
 # Not seen: a value in values.yaml (gitleaks reads it), a number without quotes, a value that another
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
-# a plain string in a list handed to include, a dict literal under a key outside the list above
-# (`dict "apiKey" "VALUE"`, then `$auth.apiKey`), `{{- with .Values.p | default "VALUE" }}` above
-# `{{ . }}`, and a URL password that starts with digits followed by a /. A template this check cannot
-# read (an empty command in a pipe, brackets nested over 64 levels, a NUL byte) fails the check with its
-# file name; the other files are still read. Only a value of a Secret, or a variable set in a file that
-# has one, is read as an expression: anything else cannot fail the check that way.
+# a plain string in a list handed to include, a literal, a default or a variable below a dict key outside
+# the list above (`dict "text" $p`, also when a variable holds that dict), a variable that holds a whole
+# URL with its password (`$url := ... | default "postgres://user:VALUE@db"`) under a key that names no
+# secret, a token in the path of a URL, `set $conf.auth "password" "VALUE"`,
+# `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
+# `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
+# followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
+# nested over 64 levels, a NUL byte) fails the check with its file name; the other files are still read.
+# Only a value of a Secret, or a variable set in a file that has one, is read as an expression: anything
+# else cannot fail the check that way.
+#
+# Refused although it is harmless: a variable that holds only the name of a key (`$key := "password"`,
+# then `index $secret.data $key` under such a key). Write the name in place: `index $secret.data "password"`.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that
