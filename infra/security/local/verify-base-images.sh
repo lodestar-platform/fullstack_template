@@ -169,11 +169,12 @@ pend_words() {
 # only in these forms, and is refused otherwise with the first reason found:
 #  - Every run of `<` has the length 1, 2 or 3 (three is a here-string). A run of two is one of:
 #      [0-9]*<<-?NAME   a heredoc: a word of its own outside quotes, NAME bare or in one pair of quotes, after RUN, COPY or
-#                       ADD (also behind ONBUILD) and not in JSON form: BuildKit ignores text after the closing `]`
+#                       ADD (also behind ONBUILD); not after a JSON form: refused, write the shell form
 #      "a << b"         text: inside quotes, before a blank
 #      <<-              at the end of the line outside quotes: opens nothing
 #  - Every `${` is a plain `${NAME}`, so no quote inside it can change where a string ends.
 #  - No quote is open at the end, and outside single quotes no backslash stands before a blank or at the end.
+#  - Outside quotes no backslash stands before a `<`: in `\<<< <<E` BuildKit reads `<< <<E` as one word and no heredoc.
 # Each end word is queued in $hd ("-" for <<- or "+", then the word). The word of a refused `<< EOF` is queued too, so that
 # its body gives no more errors.
 scan_heredocs() {
@@ -190,6 +191,7 @@ scan_heredocs() {
       \\)
         if [[ "${q}" == "'" ]]; then continue; fi
         if [[ -z "${nxt}" || "${nxt}" == [[:blank:]] ]]; then why="${why:-"a line with a heredoc and a backslash before a blank or at the end is not read (any << counts): delete the backslash or move the text into a script file"}"; fi
+        if [[ -z "${q}" && "${nxt}" == '<' ]]; then why="${why:-"a line with a heredoc and a backslash before a < is not read (any << counts): put the word with the < in quotes"}"; fi
         if [[ "${nxt}" == [\"\'\\] ]]; then i=$((i + 1)); fi ;;
       '$')
         if [[ "${nxt}" == '{' && ! "${s:i}" =~ ${name_re} ]]; then why="${why:-"a line with a heredoc and a \${ that is not a plain \${NAME} is not read (any << counts): write \${NAME} or move the text into a script file"}"; fi ;;

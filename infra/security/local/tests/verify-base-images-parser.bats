@@ -579,9 +579,9 @@ df_ok() { df "$1"; [ "$status" -eq 0 ] && [[ "$output" == *"0 verified, 0 skippe
   df_ok 'RUN echo "a\\"b << c"\n'
 }
 
-@test "a << after a backslash, glued to a word, or at the end of a line is refused" {
+@test "a << glued to a word, or at the end of a line is refused" {
   local t
-  for t in 'RUN echo \\<<E' 'RUN echo <<E;' 'RUN echo <<<a<<E' 'RUN echo a <<' 'RUN echo "a"<<E' 'RUN echo "a <<"'; do
+  for t in 'RUN echo <<E;' 'RUN echo <<<a<<E' 'RUN echo a <<' 'RUN echo "a"<<E' 'RUN echo "a <<"'; do
     df_refused "$t"'\nE\n' "Dockerfile.x:2: not read, so not checked: << here"
   done
 }
@@ -616,4 +616,21 @@ df_ok() { df "$1"; [ "$status" -eq 0 ] && [[ "$output" == *"0 verified, 0 skippe
   df_refused 'ARG X=1,TARGETARCH=x\n' "TARGETARCH= in an ARG"
   df_refused 'ARG "TARGETARCH=x"\n' "an ARG may not set TARGETARCH"
   df_refused 'ARG TARGET"ARCH"=x\n' "an ARG may not set TARGETARCH"
+}
+
+@test "a backslash before a < outside quotes is refused: BuildKit then reads the rest as one word, not as a heredoc" {
+  local t r="Dockerfile.x:2: not read, so not checked: a line with a heredoc and a backslash before a <"
+  for t in 'RUN cat \\<<< <<E' 'COPY \\<<<\t<<E /x' 'ONBUILD RUN cat \\<<< <<E' 'RUN cat \\<<<< <<E' 'RUN echo \\<<E' 'RUN cat \\\\\\<<< <<E' 'RUN cat \\<\\\n<< <<E'; do
+    df_refused "$t"'\nFROM nosuchbase-fx\nLABEL b=\\\nE\n' "$r"
+  done
+}
+
+@test "a backslash before a < inside quotes is text" {
+  df_ok 'RUN cat "\\<<<" <<E\nFROM nosuchbase-fx\nLABEL b=\\\nE\n'
+  df_refused 'RUN grep "\\<word\\>" <<< "x"\nFROM example.invalid/evil:1\n' "Dockerfile.x:3: example.invalid/evil:1 is not pinned by digest"
+}
+
+@test "a line continued right before a << or a <<< leaves no backslash there" {
+  df_ok 'RUN cat \\\n<<< <<E\nFROM nosuchbase-fx\nLABEL b=\\\nE\n'
+  df_ok 'RUN cat <\\\n<E\nFROM nosuchbase-fx\nLABEL b=\\\nE\n'
 }
