@@ -56,6 +56,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`devsec.sh license` and the chain's license step check against `infra/security/grant.yaml`, like the release workflow.** They always listed licenses (`-L`) before. `license.policy_file` in `config.yaml` or `GRANT_CONFIG` in the environment overrides the file; a policy you set that does not exist exits 2 with "license policy not found"; with no policy and no `grant.yaml` it still lists, with a ⚠.
 - **`scripts/db-backup.sh` exits 0 after a successful backup with `--no-cleanup`, and its exit message fits the outcome.** It exited 1 there. A failure prints `db-backup failed during step '<step>' (exit N)` and keeps its code; the "kept Job/fetch pod" warning no longer shows on success, `--help` or `--dry-run`. INT exits 130 and TERM 143 (not 130), and either removes a half-copied dump. **Nothing to do when adopting:** a wrapper that read the old exit 1 as success needs no change.
 - **`scripts/ci/check-placeholder-leftovers.sh` no longer reports "none" when `git grep` fails.** A failure (no git tree, dubious ownership) prints `::error::` with git's message and exits 1.
 - **`verify-base-images.sh` and the Grype origin view stop reading a parse failure as clean.** A Dockerfile the script could not read verified nothing and exited 0; a Grype file jq could not parse printed no rows and no message. Each is now an `::error::` naming the file, and the script exits non-zero (`infra/security/local/verify-base-images.sh`, `infra/security/local/lib/origin.sh`).

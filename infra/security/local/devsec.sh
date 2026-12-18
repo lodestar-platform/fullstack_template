@@ -561,11 +561,19 @@ SBOMQS_BIN="${SBOMQS_BIN:-sbomqs}"
 SBOM_UTILITY_BIN="${SBOM_UTILITY_BIN:-sbom-utility}"
 
 # Config-file paths the scanners read. GRYPE_CONFIG is repo-relative (present);
-# GRANT_CONFIG comes from config.yaml and is empty when the repo carries no
-# license policy file (then scan-licenses.sh runs with its built-in defaults).
+# GRANT_CONFIG is resolved once, the way CI uses it: an explicit GRANT_CONFIG env
+# value wins, else config.yaml license.policy_file (yq's null and "" mean unset; a
+# relative path is repo-root relative), else infra/security/grant.yaml when present,
+# else empty (the license step then lists with -L and warns). A policy that was set
+# but is not a file is an error in _license_args (exit 2), never a silent -L.
 CONFIG_FILE="${CONFIG_FILE:-$_DEVSEC_CONFIG}"
 GRYPE_CONFIG="${GRYPE_CONFIG:-$_DEVSEC_REPO_ROOT/infra/security/grype.yaml}"
 GRANT_CONFIG="${GRANT_CONFIG:-$(cfg '.license.policy_file')}"
+[[ "$GRANT_CONFIG" == null ]] && GRANT_CONFIG=""
+[[ -n "$GRANT_CONFIG" && "$GRANT_CONFIG" != /* ]] && GRANT_CONFIG="$_DEVSEC_REPO_ROOT/$GRANT_CONFIG"
+if [[ -z "$GRANT_CONFIG" && -f "$_DEVSEC_REPO_ROOT/infra/security/grant.yaml" ]]; then
+  GRANT_CONFIG="$_DEVSEC_REPO_ROOT/infra/security/grant.yaml"
+fi
 # The ZAP image itself (the one delivery deviation from the checksum-binary model):
 # a pinned Docker image, not a tools-install.sh binary. Defaulted here so `cmd_dast`
 # can name it in its canonical-command display without tripping `set -u`; the pin is
@@ -793,6 +801,21 @@ cmd_vuln() {
   return "$rc"
 }
 
+# _license_args ARRAY_NAME — append the policy flag to the named array: -c FILE when a
+# policy resolved, -L (with a warning) when none is set, die (exit 2) when one is set
+# but is not a file.
+_license_args() {
+  local -n _la="$1"
+  if [[ -z "$GRANT_CONFIG" ]]; then
+    warn "no license policy (license.policy_file unset, no infra/security/grant.yaml): listing licenses only"
+    _la+=( -L )
+  elif [[ -f "$GRANT_CONFIG" ]]; then
+    _la+=( -c "$GRANT_CONFIG" )
+  else
+    die "license policy not found: $GRANT_CONFIG (license.policy_file or GRANT_CONFIG)"
+  fi
+}
+
 # cmd_license — local stand-in for the CI license job: invoke
 # scan-licenses.sh verbatim. Report-only by policy — a non-zero result is
 # recorded, it never gates the chain (see cmd_all / _chain_report).
@@ -801,11 +824,7 @@ cmd_license() {
   _bootstrap
   _prep_scan_env
   local -a args=( -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" )
-  if [[ -n "$GRANT_CONFIG" && -f "$GRANT_CONFIG" ]]; then
-    args+=( -c "$GRANT_CONFIG" )
-  else
-    args+=( -L )
-  fi
+  _license_args args
   # Canonical command (frozen scan-licenses.sh): `grant list` per <component>.cdx.json
   # in the SBOM dir, written to <component>.license.grant.json; -c enforces the policy
   # file, otherwise -L is list-only. This job stays report-only.
@@ -1147,11 +1166,7 @@ cmd_all() {
   [[ -f "$SCAN_ENV" ]] || die "scan.env not found at ${SCAN_ENV} — run 'devsec.sh build' first"
 
   local -a license_args=( -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" )
-  if [[ -n "$GRANT_CONFIG" && -f "$GRANT_CONFIG" ]]; then
-    license_args+=( -c "$GRANT_CONFIG" )
-  else
-    license_args+=( -L )
-  fi
+  _license_args license_args
 
   _CHAIN_STOPPED=0
   _chain_stop  sbom         bash "$SBOM_GEN_SH"    -O "$SEC_OUTPUT_DIR" -s "$SCAN_ENV"

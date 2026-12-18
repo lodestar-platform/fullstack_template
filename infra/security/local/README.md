@@ -126,7 +126,7 @@ Values loaded from `.env.local` are **never sourced** (parsed, not executed).
 | `iac`        | IaC misconfiguration scan (Checkov: Terraform, CloudFormation, Kubernetes, and the Helm charts rendered first, which needs the default Helm, `scripts/tools.sh install`) — *report-only*; anything unexpected (no readable result, a chart that does not render) is a tool error (exit 1) |
 | `k8s`        | K8s workload/posture scan (Kubescape, NSA+MITRE) — *report-only*; its CPU-limit control is excepted ([ADR-0012](../../../wiki/adr/0012-cpu-requests-no-cpu-limits.md#scanners); `KUBESCAPE_EXCEPTIONS` overrides the file) |
 | `dast`       | Dynamic app scan (OWASP ZAP baseline) — *report-only* |
-| `license`    | Scan for license compliance (grant) — *report-only* |
+| `license`    | Scan for license compliance (grant) against `infra/security/grant.yaml`, as the release workflow does (`license.policy_file` or `GRANT_CONFIG` overrides; a set policy that is not a file exits 2; none at all lists only) — *report-only* |
 | `vex`        | Generate / emit VEX (OpenVEX) |
 | `sbomqs`       | Score SBOM quality + NTIA compliance (sbomqs) — *report-only* |
 | `sbom-utility` | Validate the SBOM schema (CycloneDX sbom-utility) — *report-only* |
