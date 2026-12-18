@@ -111,6 +111,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`scripts/ci/hook-run.sh` exits 1 outside a git tree.** On bash before 5.3 (CI runners) it ran the hook in the current directory and exited 0 after git's error; now it stops with git's error and exit 1 before running anything. Adopters need no change.
 - **`scripts/ci/retry.sh` reads its numbers as decimal, ends with a signal and does not retry a missing command.** `08` was refused and `010` ran 8 times; both are now read as decimal. `TIMEOUT 0` (no limit) is refused with exit 2. TERM or INT to the script is passed on to the running command, nothing more is started, and the exit status is 143 or 130 (the command used to be left running). A command that is not found (127) or cannot run (126) is tried once.
 - **`scripts/ci/shell-lint.sh` handles file names with an umlaut, a failing git and a missing shellcheck.** `git ls-files` quoted such a name and shellcheck then looked for a file that did not exist (exit 2); the list is now read with `-z`. A failing `git ls-files` ends with exit 1 before anything is linted (a half-read list used to pass). A missing shellcheck says which tool and `run make tools`, exit 127, as for shfmt.
+- **`scripts/ci/hook-run.sh` no longer passes a hook that runs nothing.** A TOOL without a command (or no arguments at all) ended with exit 0; it is now misuse, exit 2, with the usage. A missing tool exits 127 (it was 1), with the same install hint.
 
 ### Security
 
