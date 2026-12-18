@@ -234,12 +234,12 @@ exit "${SYFT_RC:-0}"'
   printf 'DEMO_IMAGE=https://user:hunter2@reg.example.test/demo:1\n' > scan.env
   run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"cmd: syft registry:https://***@reg.example.test/demo:1 "* ]]
+  [[ "$stderr" == *"cmd: syft registry:***@reg.example.test/demo:1 "* ]]
   [[ "$stderr" != *hunter2* ]]
   printf 'DEMO_IMAGE=user:hunter2@reg.example.test/demo:1\n' > scan.env
   run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
   [ "$status" -eq 0 ]
-  [[ "$stderr" == *"cmd: syft ***@reg.example.test/demo:1 "* ]]
+  [[ "$stderr" == *"cmd: syft registry:***@reg.example.test/demo:1 "* ]]
   [[ "$stderr" != *hunter2* ]]
 }
 
@@ -249,4 +249,46 @@ exit "${SYFT_RC:-0}"'
   run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"cmd: syft registry:registry.example.test/team/demo@$DIGEST "* ]]
+}
+
+# vlog_cmd of the script, called on its own: each argument is shown with the credentials hidden.
+_vlog() {
+  export VERBOSE=true
+  eval "$(sed -n '/^vlog_cmd() {/,/^}/p' "$SCRIPT")"
+  vlog_cmd "$@" 2>&1
+}
+
+@test "vlog_cmd hides everything up to the last @ and after a ?, keeping the scheme" {
+  D=$(printf 'b%.0s' {1..64})
+  [ "$(_vlog syft registry:user:p@ss@reg.example.test/demo:1)" = "cmd: syft registry:***@reg.example.test/demo:1" ]
+  [ "$(_vlog syft https://user:p@ss@host/x)" = "cmd: syft https://***@host/x" ]
+  [ "$(_vlog syft user:pa/ss@host/x)" = "cmd: syft ***@host/x" ]
+  [ "$(_vlog syft https://user:pa/ss@host/x)" = "cmd: syft https://***@host/x" ]
+  [ "$(_vlog syft registry:user:pa/ss@host/x)" = "cmd: syft registry:***@host/x" ]
+  [ "$(_vlog syft 'user:pa ss@host/x')" = "cmd: syft ***@host/x" ]
+  [ "$(_vlog syft TOKEN-abc123@host/x)" = "cmd: syft ***@host/x" ]
+  [ "$(_vlog syft 'docker:tok@en@host/x')" = "cmd: syft docker:***@host/x" ]
+  [ "$(_vlog syft 'https://host/x?token=sekrit&a=b')" = "cmd: syft https://host/x\\?***" ]
+  [ "$(_vlog syft "https://u:p@ss@host/x@sha256:$D")" = "cmd: syft https://***@host/x@sha256:$D" ]
+  run _vlog syft registry:user:p@ss@reg.example.test/demo:1 'user:pa ss@host/x' 'h/x?token=sekrit'
+  [[ "$output" != *p@ss* && "$output" != *"pa ss"* && "$output" != *sekrit* && "$output" != *"ss@"* ]]
+}
+
+@test "vlog_cmd keeps references, options and paths readable" {
+  D=$(printf 'c%.0s' {1..64})
+  [ "$(_vlog syft "host:5000/repo@sha256:$D")" = "cmd: syft host:5000/repo@sha256:$D" ]
+  [ "$(_vlog syft "demo:1.0@sha256:$D")" = "cmd: syft demo:1.0@sha256:$D" ]
+  [ "$(_vlog syft "registry:host:5000/repo@sha256:$D")" = "cmd: syft registry:host:5000/repo@sha256:$D" ]
+  [ "$(_vlog syft registry:host:5000/repo:tag)" = "cmd: syft registry:host:5000/repo:tag" ]
+  [ "$(_vlog syft dir:node@20/app)" = "cmd: syft dir:node@20/app" ]
+  [ "$(_vlog grype sbom:/t/a@b/x.json -o json --fail-on high)" = "cmd: grype sbom:/t/a@b/x.json -o json --fail-on high" ]
+  [ "$(_vlog grant list /t/a@b/x.json -f ./o/x.json)" = "cmd: grant list /t/a@b/x.json -f ./o/x.json" ]
+}
+
+@test "the three scripts carry the same vlog_cmd" {
+  d="$(dirname "$SCRIPT")"
+  want="$(sed -n '/^vlog_cmd() {/,/^}/p' "$SCRIPT")"
+  [ -n "$want" ]
+  [ "$(sed -n '/^vlog_cmd() {/,/^}/p' "$d/scan-licenses.sh")" = "$want" ]
+  [ "$(sed -n '/^vlog_cmd() {/,/^}/p' "$d/scan-vulnerabilities.sh")" = "$want" ]
 }

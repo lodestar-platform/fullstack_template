@@ -83,7 +83,7 @@ Options:
   -s  scan.env path (default: scan.env)
   -d  image-digests.env path (default: image-digests.env)
   -q  Quiet
-  -v  Verbose: log each syft command on stderr (credentials hidden; no shell trace)
+  -v  Verbose: log each syft command on stderr (credentials hidden in these lines only; no shell trace)
   -h  Help
 
 Environment:
@@ -158,14 +158,30 @@ exec 2> >(tee -a "$LOG_FILE" >&2)
 
 # ---------- Helpers ----------
 # -v: one "cmd:" line per scanner command on stderr, each argument quoted with %q. No environment
-# values; a user:password@ in an argument (an image reference, a URL) is replaced by ***@.
+# values. In an argument that is not an option, a path or a dir:/file:/sbom: source, everything up to
+# the last @ (user:password@, a token) and everything after a ? is hidden (***); a trailing
+# @sha256:<digest> and a leading scheme (https://, registry:, docker:) stay readable.
 vlog_cmd() {
   $VERBOSE || return 0
-  local line
-  line="$(printf '%q ' "$@")"
-  line="$(sed -E -e 's#(://)[^/@[:space:]]*@#\1***@#g' \
-    -e 's#[^/@[:space:]:]+:[^/@[:space:]]+@([^/@[:space:]]+/)#***@\1#g' <<<"${line% }")"
-  printf 'cmd: %s\n' "$line" >&2
+  local a d q out="" m=__REDACTED__ s
+  for a in "$@"; do
+    d=""
+    if [[ "$a" =~ ^(.*)(@sha256:[0-9a-f]{64})$ ]]; then a="${BASH_REMATCH[1]}" d="${BASH_REMATCH[2]}"; fi
+    case "$a" in
+      -* | /* | ./* | ../* | dir:* | file:* | sbom:*) ;;
+      *)
+        [[ "$a" == *\?* ]] && a="${a%%\?*}?${m}"
+        if [[ "$a" == *@* ]]; then
+          s=""
+          [[ "$a" =~ ^([A-Za-z][A-Za-z0-9+.-]*://|registry:|docker:) ]] && s="${BASH_REMATCH[1]}"
+          a="${s}${m}@${a##*@}"
+        fi
+        ;;
+    esac
+    q="$(printf '%q' "$a")"
+    out+="${q//"$m"/***}${d} "
+  done
+  printf 'cmd: %s\n' "${out% }" >&2
 }
 
 validate_sbom_json() {
