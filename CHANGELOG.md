@@ -69,6 +69,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **A refusal in a script that uses the library never exits 0.** `die` counts a `LIB_EXIT` of 0, or one that is no whole number from 1 to 255, as 1; `refuse_arg` and `need_label` always exit 2 (with `LIB_EXIT=0` exported, `migrate-to-bootstrap.sh dev --bogus` exited 0). `migrate-to-bootstrap.sh` loads the library before it sets a bash 4 shell option, so macOS's bash 3.2 gets the library's one clear line. **Nothing to do when adopting.**
 - **`summary [RC]` takes the script's exit code, and a closed pipe on stderr no longer turns exit 0 into 141.** `db-backup.sh` read the library's private `_LIB_EXIT_RC`; it now passes its code. While `summary` prints, SIGPIPE is ignored and then put back, so a reader that went away cannot change the script's status. **Nothing to do when adopting.**
 - **A migration wait with `MIGRATION_POLL_SLEEP=0` ends.** `migration_job_lib::wait` added the sleeps to the time waited, so with a sleep of 0 and a wait above 0 it polled for ever when the Job never finished. It now counts real time (`SECONDS`). **Nothing to do when adopting.**
 - **The kind scripts no longer print a refused `FST_KIND_DIR`.** The message names the variable and the rule (a directory under `.local/`) and says the value is not printed. **Nothing to do when adopting.**
