@@ -468,8 +468,11 @@ require_kube() {
   need_cmd kubectl
   need_request_limit
   local out rc=0 guard=()
-  # probed once: a timeout without --foreground (BusyBox) would end every call with an option error
-  timeout --foreground -k 5 1 true >/dev/null 2>&1 && guard=(timeout --foreground -k 5 "$((DEPLOY_REQUEST_TIMEOUT_SECONDS + 5))")
+  # probed once: a timeout without --foreground (BusyBox) would end every call with an option error. 124 (the
+  # probe itself timed out on a stalled machine) means the option is known; any other code drops the guard.
+  local probe=0
+  timeout --foreground -k 5 1 true >/dev/null 2>&1 || probe=$?
+  [[ "${probe}" -eq 0 || "${probe}" -eq 124 ]] && guard=(timeout --foreground -k 5 "$((DEPLOY_REQUEST_TIMEOUT_SECONDS + 5))")
   out="$(${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
     die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?"

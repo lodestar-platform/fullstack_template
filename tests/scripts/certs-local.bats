@@ -146,6 +146,7 @@ YAML
 @test "a refused issuer is a die, not an ERR-trap report" {
   STUB_ISSUER="letsencrypt-prod/" run "$SCRIPT" --env dev --issuer letsencrypt-prod
   [ "$status" -eq 1 ]
+  [[ "$output" == *"ClusterIssuer letsencrypt-prod exists and is not managed by certs-local.sh"* ]]
   [[ "$output" != *"failed at certs-local"* ]]
 }
 
