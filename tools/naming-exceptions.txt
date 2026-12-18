@@ -9,8 +9,8 @@
 # rule fails the build unless a line here, with a reason, covers it (NAMING.md, "Names that stay as they are").
 
 # The eight frozen infra/security scripts (_helpers.sh, sbom-generate.sh, scan-vulnerabilities.sh, scan-licenses.sh,
-# generate-vex.sh, check-ci-hardening.sh, tools-install.sh, verify-image-digest.sh) are never edited, so their names
-# stay. Only a frozen script that breaks a rule today has a line here, because a line that matches nothing is stale;
+# generate-vex.sh, check-ci-hardening.sh, tools-install.sh, verify-image-digest.sh) are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry; their names
+# stay so that callers do not break. Only a frozen script that breaks a rule today has a line here, because a line that matches nothing is stale;
 # a clean one needs none, and a future rule that flags one gets its line then, with the reason "frozen".
 N2.9 infra/security/_helpers.sh  # frozen: AGENTS.md rule 6
 N5.3 infra/security/_helpers.sh:_bar  # frozen: AGENTS.md rule 6

@@ -96,7 +96,7 @@ login and no secret, so nothing leaves the runner: the kind tests do this (only 
 [`wiki/admission-control.md`](wiki/admission-control.md#proven-on-kind)); which modules push is derived, not
 listed, by the guard test `test_the_registry_tests_have_no_identity_login_or_secret` in
 [`tests/supply_chain/test_workflows_kind.py`](tests/supply_chain/test_workflows_kind.py). New supply-chain logic goes
-under `infra/security/local/` — the eight shared `infra/security/*.sh` scripts are **frozen** (`_helpers.sh`, `sbom-generate.sh`,
+under `infra/security/local/` — the eight shared `infra/security/*.sh` scripts are **frozen**, changed only with the pinned blob ids and a CHANGELOG Security or Changed entry (`_helpers.sh`, `sbom-generate.sh`,
 `scan-vulnerabilities.sh`, `scan-licenses.sh`, `generate-vex.sh`, `check-ci-hardening.sh`,
 `tools-install.sh`, `verify-image-digest.sh`; see
 [`wiki/security.md`](wiki/security.md)).
