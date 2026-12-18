@@ -133,11 +133,44 @@ track() { mkdir -p "$(dirname "$1")"; echo "echo hi" > "$1"; git add "$1"; }
 
 @test "the relaxed list only shrinks: every path is in the initial set" {
   initial="$BATS_TEST_TMPDIR/initial.txt"
-  printf '%s\n' . agent/skills/add-supply-chain-scanner/scripts charts/your-service-name/files infra/adapt \
+  printf '%s\n' . agent/skills/add-supply-chain-scanner/scripts "charts/*/files" infra/adapt \
     infra/runtime infra/security infra/security/local infra/security/local/lib infra/security/local/tests \
     scripts scripts/ci scripts/docker scripts/lib scripts/release tests/scripts tests/scripts/fixtures > "$initial"
   # the adopter's scripts/ci/shell-lint-relaxed.local.txt is not read here
   [ -f "$REPO_ROOT/scripts/ci/shell-lint-relaxed.txt" ]
   run grep -v -x -F -f "$initial" <(grep -v -e '^#' -e '^$' "$REPO_ROOT/scripts/ci/shell-lint-relaxed.txt")
   [ -z "$output" ]
+}
+
+@test "a glob entry relaxes a renamed folder, and * never crosses a slash" {
+  track charts/acme-orders/files/x.sh
+  track charts/a/b/files/y.sh
+  printf 'charts/*/files\n' > "$BATS_TEST_TMPDIR/relaxed.txt"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$STUB_LOG")" = "shellcheck charts/acme-orders/files/x.sh" ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "shellcheck -o require-variable-braces,check-unassigned-uppercase charts/a/b/files/y.sh" ]
+}
+
+@test "list lines are trimmed: CR, spaces, a leading ./ and a trailing /" {
+  track one/a.sh
+  track two/b.sh
+  track three/c.sh
+  printf 'one/\r\n  ./two  \n\n   \n# note\nthree\r\n' > "$BATS_TEST_TMPDIR/relaxed.txt"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls)" = "shellcheck one/a.sh three/c.sh two/b.sh" ]
+}
+
+@test "no list file at all: every file is strict, no unbound variable" {
+  track other/b.sh
+  SHELL_LINT_RELAXED="$BATS_TEST_TMPDIR/missing.txt" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "shfmt -d -i 2 -ci other/b.sh" ]
+}
+
+@test "SHELL_LINT_BATS_NOTE words the banner (make shellcheck keeps its wording)" {
+  track a.sh
+  SHELL_LINT_BATS_NOTE="parsed as bash" run bash "$SCRIPT"
+  [ "${lines[0]}" = "shellchecking 1 *.sh and 0 *.bats (default level; .bats parsed as bash)" ]
 }

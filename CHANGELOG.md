@@ -66,7 +66,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Upgrading
 
-- **Optional: list your own shell folders in `scripts/ci/shell-lint-relaxed.local.txt`** (one directory per line, `#` comments allowed). The gate in `scripts/ci/shell-lint.sh` applies the strict checks to every folder not in the template's `scripts/ci/shell-lint-relaxed.txt`; a folder of your own that holds shell files (say `ops`) would get them as soon as the template removes its own folders from that list. Listing it there keeps it on the default-level check until you are ready. Run `scripts/tools.sh install shfmt` (or `make tools`) first, because the strict check needs `shfmt`.
+- **List your own shell folders in `scripts/ci/shell-lint-relaxed.local.txt` before you upgrade** (one directory per line, `#` comments allowed, `*` matches within one path segment). `scripts/ci/shell-lint.sh` applies the strict checks to every folder that `scripts/ci/shell-lint-relaxed.txt` and your `.local.txt` do not match, so a folder of your own that holds shell files (say `ops`) is strict from this release and fails the Shellcheck step until it is listed or fixed. Install `shfmt` too (`make tools`, or `scripts/tools.sh install shfmt`), because the strict check needs it.
 
 ## [4.6.0] — 2026-12-16
 

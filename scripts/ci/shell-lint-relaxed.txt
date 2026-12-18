@@ -3,7 +3,7 @@
 # remove a folder when its files pass; never add one (adopters use shell-lint-relaxed.local.txt).
 .
 agent/skills/add-supply-chain-scanner/scripts
-charts/your-service-name/files
+charts/*/files
 infra/adapt
 infra/runtime
 infra/security
