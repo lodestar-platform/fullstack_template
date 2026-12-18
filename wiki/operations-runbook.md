@@ -92,7 +92,7 @@ make k8s-apply DEPLOY_ENV=<env>
 Install with an extra values file:
 
 ```bash
-make k8s-apply DEPLOY_ENV=<env> DEPLOY_VALUES=values.secret.yaml
+make k8s-apply DEPLOY_ENV=<env> DEPLOY_VALUES=charts/your-service-name/values.secret.yaml
 ```
 
 For a cluster you reach through a named context, pass it to the script instead (`./scripts/k8s-env.sh apply --env <env>` honours the current context; switch with `kubectl config use-context <context>`). The Secret the app reads and the local TLS certificate have their own targets, `make k8s-secrets DEPLOY_ENV=<env>` (reads `./.env`, never prints a value; [Rotate secrets](#rotate-secrets)) and `make k8s-certs DEPLOY_ENV=<env>` (self-signed TLS through cert-manager, for a local cluster; [Local development on minikube](./local-development-minikube.md)).
@@ -974,7 +974,7 @@ kubectl -n your-service-name-<environment> rollout restart deployment -l app.kub
 
 A Sealed Secret is re-sealed with `kubeseal` and applied ([Security, Sealed Secrets](./security.md#sealed-secrets)); then roll the Pods the same way. The previews' shared database Secrets are made once by `scripts/k8s-bootstrap.sh preview --create-secrets` and kept on a re-run ([CI/CD](./ci-cd.md#pull-request-previews)).
 
-**The chart's own Secret (local and kind).** Change the value in your gitignored `values.secret.yaml`, then `make k8s-apply DEPLOY_ENV=local DEPLOY_VALUES=values.secret.yaml` and the `rollout restart` above.
+**The chart's own Secret (local and kind).** Change the value in your gitignored `values.secret.yaml`, then `make k8s-apply DEPLOY_ENV=local DEPLOY_VALUES=charts/your-service-name/values.secret.yaml` and the `rollout restart` above.
 
 ### Deploy tokens and `KUBECONFIG_B64`
 

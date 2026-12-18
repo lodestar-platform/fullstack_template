@@ -655,30 +655,30 @@ SMOKE_BASE_URL ?= http://localhost:8000
 SMOKE_HOST ?=
 
 k8s-apply:
-	@echo "Applying $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))..."
+	@echo "Applying the environment..."
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh apply --env $(DEPLOY_ENV) $(if $(DEPLOY_VALUES),--values $(DEPLOY_VALUES),)
 
 k8s-delete:
-	@echo "Deleting $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))..."
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh delete --env $(DEPLOY_ENV)
+	@echo "Deleting the environment..."
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh delete --env $(DEPLOY_ENV)
 
 k8s-build:
-	@echo "Rendering $(DEPLOY_ENV) manifests..."
-	helm template $(DEPLOY_RELEASE) charts/your-service-name -f charts/your-service-name/values.$(DEPLOY_ENV).yaml
+	@echo "Rendering the manifests..."
+	@helm template $(DEPLOY_RELEASE) charts/your-service-name -f charts/your-service-name/values.$(DEPLOY_ENV).yaml
 
 k8s-status:
-	@echo "Checking rollout status for $(DEPLOY_ENV)..."
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh status --env $(DEPLOY_ENV)
+	@echo "Checking rollout status..."
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh status --env $(DEPLOY_ENV)
 
 k8s-pods:
-	kubectl -n your-service-name-$(DEPLOY_ENV) get pods
+	@kubectl -n your-service-name-$(DEPLOY_ENV) get pods
 
 k8s-services:
-	kubectl -n your-service-name-$(DEPLOY_ENV) get services
+	@kubectl -n your-service-name-$(DEPLOY_ENV) get services
 
 k8s-port-forward:
 	@echo "Port-forwarding backend on port $(K8S_PORT)..."
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) --only backend --port backend=$(K8S_PORT)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) --only backend --port backend=$(K8S_PORT)
 
 # The full local-dev workflow beyond apply/status: the outer `k8s-deploy` gate
 # (scripts/e2e.sh: secrets → apply → wait → in-cluster verify), rebuild+roll
@@ -686,24 +686,24 @@ k8s-port-forward:
 # gate, and the specialised helpers. Each drives the Helm chart through its
 # operational script (nothing hard-coded; namespace/tag from values.$(DEPLOY_ENV).yaml).
 k8s-deploy:
-	@echo "Deploying + verifying $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))…"
+	@echo "Deploying + verifying the environment…"
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/e2e.sh deploy --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-wait:
-	@echo "Waiting for $(DEPLOY_ENV) services to become Ready…"
+	@echo "Waiting for the services to become Ready…"
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh wait --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-logs:
-	@echo "Aggregating $(DEPLOY_ENV) logs (Ctrl-C to stop)…"
+	@echo "Aggregating logs (Ctrl-C to stop)…"
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/logs.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # k8s-port-forward forwards only the backend; this opens every service.
 k8s-port-forward-all:
-	@echo "Port-forwarding all $(DEPLOY_ENV) services (Ctrl-C to stop)…"
+	@echo "Port-forwarding all services (Ctrl-C to stop)…"
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-rebuild-and-roll:
-	@echo "Rebuilding + rolling $(DEPLOY_ENV) services…"
+	@echo "Rebuilding + rolling the services…"
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/rebuild-and-roll.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 smoke-test:
@@ -711,11 +711,11 @@ smoke-test:
 	@./scripts/smoke-test.sh --base-url $(SMOKE_BASE_URL) $(if $(SMOKE_HOST),--host $(SMOKE_HOST)) $(DEPLOY_ARGS)
 
 k8s-secrets:
-	@echo "Updating $(DEPLOY_ENV) secrets from .env (keys only; values masked)…"
+	@echo "Updating the secrets from .env (keys only; values masked)…"
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/secrets.sh update --env $(DEPLOY_ENV) -f .env $(DEPLOY_ARGS)
 
 db-backup:
-	@echo "Taking an on-demand $(DEPLOY_ENV) PostgreSQL backup…"
+	@echo "Taking an on-demand PostgreSQL backup…"
 	@./scripts/db-backup.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # The local kind cluster fst (always --name fst, kubeconfig .local/kind/kubeconfig) and the kind job's
@@ -800,7 +800,7 @@ kind-zap:
 	  scripts/ci/kind-forward.sh bash infra/security/local/scan-dast.sh
 
 k8s-certs:
-	@echo "Wiring local self-signed TLS for $(DEPLOY_ENV) (cert-manager)…"
+	@echo "Wiring local self-signed TLS (cert-manager)…"
 	@./scripts/certs-local.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # -------------------------------------------------------------------

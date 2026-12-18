@@ -24,8 +24,9 @@
 #   inject and no migration Job to delete-recreate by hand.
 #
 # Inputs (flags)
-#   -e, --env ENV                 an environment with a values.<env>.yaml in the chart: local, dev, qa,
-#                                 production, preview or your own            (default: dev)
+#   -e, --env ENV                 environment (default: dev). apply takes local, dev, qa, production and
+#                                 preview (scripts/k8s-bootstrap.sh knows these); status, wait and delete
+#                                 take every environment with a values.<env>.yaml in the chart
 #       --release NAME            Helm release name       (default: your-service-name)
 #       --values FILE             extra values file, repeatable (added after values.<env>.yaml)
 #       --set KEY=VALUE           override a single value, repeatable. The script never prints VALUE
@@ -107,8 +108,10 @@ Actions (default: apply):
   wait                  only wait for services to become available/Ready
 
 Options:
-  -e, --env ENV         an environment with a values.<env>.yaml in the chart: local, dev, qa,
-                        production, preview or your own (default: dev)
+  -e, --env ENV         environment (default: dev). apply takes local, dev, qa,
+                        production and preview (scripts/k8s-bootstrap.sh knows these);
+                        status, wait and delete take every environment with a
+                        values.<env>.yaml in the chart
       --release NAME    Helm release name (default: your-service-name)
       --values FILE     extra values file, repeatable (added after values.<env>.yaml)
       --set KEY=VALUE   override a single value, repeatable (added after --values files);
@@ -141,12 +144,19 @@ misuse() { LIB_EXIT=2 die "$*"; }
 need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || misuse "$1 needs a value (the word after it is not printed)"; }
 # label OPTION WORD — the rule of migrate-to-bootstrap.sh for a name; the text is never printed.
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || misuse "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+# need_file WORD — the word after --values is a file. One that is not and has a "=" is taken for a misplaced
+# --set value: its text is not printed. A pipe (<(command)) is a file here.
+need_file() {
+  [[ ! -e "$1" || -d "$1" ]] || return 0
+  [[ "$1" != *=* ]] || misuse "--values takes a values file; give a single value with --set KEY=VALUE (the text given is not printed)"
+  misuse "--values: not a file: $1"
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     apply|delete|status|wait)  ACTION="$1"; shift ;;
     -e|--env)        need_value "$@"; DEPLOY_ENV="$2"; shift 2 ;;
     --release)       need_value "$@"; DEPLOY_RELEASE="$2"; shift 2 ;;
-    --values)        need_value "$@"; EXTRA_VALUES+=("$2"); shift 2 ;;
+    --values)        need_value "$@"; need_file "$2"; EXTRA_VALUES+=("$2"); shift 2 ;;
     --set)           [[ $# -ge 2 ]] || misuse "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
     -n|--namespace)  need_value "$@"; NAMESPACE="$2"; shift 2 ;;
     -t|--timeout)    need_value "$@"; TIMEOUT="$2"; shift 2 ;;
@@ -169,9 +179,10 @@ done
 label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
 [ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
 label --env "${DEPLOY_ENV}"
-if [ ! -f "${LIB_REPO_ROOT}/charts/your-service-name/values.${DEPLOY_ENV}.yaml" ]; then
-  _envs="$(cd "${LIB_REPO_ROOT}/charts/your-service-name" && printf '%s\n' values.*.yaml | sed 's/^values\.//; s/\.yaml$//' | paste -sd, -)"
-  misuse "no values file for the environment given in --env (the text given is not printed); these have one: ${_envs//,/, }"
+# values.secret.yaml holds the local secrets: it is not an environment.
+if [ "${DEPLOY_ENV}" = secret ] || [ ! -f "${LIB_REPO_ROOT}/charts/your-service-name/values.${DEPLOY_ENV}.yaml" ]; then
+  _envs="$(cd "${LIB_REPO_ROOT}/charts/your-service-name" && printf '%s\n' values.*.yaml | sed '/^values\.secret\.yaml$/d; s/^values\.//; s/\.yaml$//' | paste -sd, -)"
+  misuse "unknown environment in --env (the text given is not printed); these have a values file: ${_envs//,/, }"
 fi
 [[ "${TIMEOUT}" =~ ^[0-9]+$ ]] || misuse "--timeout (or DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be a whole number of seconds (the text given is not printed)"
 [ -d "${LIB_CHART_DIR}" ] || die "chart not found: ${LIB_CHART_DIR}"

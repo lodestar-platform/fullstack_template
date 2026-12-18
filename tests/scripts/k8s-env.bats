@@ -611,7 +611,44 @@ option_names() {
 }
 
 @test "an environment without a values file is refused with the ones that have one, not with its text" {
-  refused_unseen "no values file for the environment given in --env" apply --env hunter2 --dry-run
+  refused_unseen "unknown environment in --env" apply --env hunter2 --dry-run
   [[ "$output$stderr" != *hunter2* ]]
-  for e in dev local preview production qa; do [[ " ${stderr##*have one: } " == *" $e"[,\ ]* ]]; done
+  for e in dev local preview production qa; do [[ " ${stderr##*have a values file: } " == *" $e"[,\ ]* ]]; done
+}
+
+@test "an adopter's own environment is taken; values.secret.yaml is not an environment, in the list or as --env" {
+  root="$BATS_TEST_TMPDIR/copy"
+  mkdir -p "$root/charts"
+  cp -r "$(dirname "$SCRIPT")" "$root/scripts"
+  cp -r "$(dirname "$SCRIPT")/../charts/your-service-name" "$root/charts/"
+  : > "$root/charts/your-service-name/values.staging.yaml"
+  : > "$root/charts/your-service-name/values.secret.yaml"
+  run bash "$root/scripts/k8s-env.sh" status --env staging --release svc
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl -n svc-staging get " "$LOG"
+  SCRIPT="$root/scripts/k8s-env.sh" refused_unseen "unknown environment in --env" status --env secret --release svc
+  [[ " ${stderr##*have a values file: } " == *" staging "* && "${stderr##*have a values file: }" != *secret* ]]
+}
+
+@test "--help says which environments apply takes and which the other actions take" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"apply takes local, dev, qa,"*"production and preview"*"status, wait and delete take every environment"* ]]
+}
+
+@test "--values with a word that is not a file: refused first, and a KEY=VALUE is never printed" {
+  for extra in --yes --dry-run; do
+    refused_unseen "--values takes a values file; give a single value with --set KEY=VALUE (the text given is not printed)" \
+      apply "$extra" --values secrets.pw=SENTINEL
+    refused_unseen "--values: not a file: /nonexistent/extra.yaml" apply "$extra" --values /nonexistent/extra.yaml
+    refused_unseen "--values: not a file: $BATS_TEST_TMPDIR" apply "$extra" --values "$BATS_TEST_TMPDIR"
+  done
+}
+
+@test "--values takes an existing file with = in its name, and a relative path" {
+  cd "$BATS_TEST_TMPDIR"
+  printf 'x: 1\n' > a=b.yaml
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait --values a=b.yaml
+  [ "$status" -eq 0 ]
+  grep -q "^helm upgrade --install svc .*-f a=b.yaml " "$LOG"
 }
