@@ -129,24 +129,46 @@ passed="$(while IFS= read -r f; do
   jq -nc --arg p "/${f#./}" '{check_id:"CKV_K8S_1",file_path:$p}'
 done < "$seen" | jq -sc .)"
 if [ "$chart" -eq 0 ]; then [ -z "${CHECKOV_PASSED_BAD:-}" ] || passed='"oops"'; else [ -z "${CHART_PASSED_BAD:-}" ] || passed='"oops"'; fi
-# A CloudFormation template (a top-level Resources or AWSTemplateFormatVersion) that does not parse is
-# dropped without a word; one that parses gets a record (null values are fine).
-cfnrec="$(while IFS= read -r f; do
-  case "$f" in *.yaml|*.yml) grep -qE '^(AWSTemplateFormatVersion|Resources):' "$f" || continue ;; *.json) grep -qE '"(AWSTemplateFormatVersion|Resources)"[[:space:]]*:' "$f" || continue ;; *) continue ;; esac
-  yq e true "$f" >/dev/null 2>&1 || continue
-  jq -nc --arg p "/${f#./}" '{check_id:"CKV_AWS_1",file_path:$p}'
-done < "$seen" | jq -sc .)"
-cpe="$(jq -nc --arg p "${CHECKOV_CFN_PARSE_FILES:-}" '$p | split(" ") | map(select(length > 0))')"
-records=0; [ -z "$uris$supp" ] || records=1
+# CloudFormation (the repository scan only). A YAML template that does not parse is dropped without a
+# word; one that parses gets a record (null values are fine). A JSON file with a "Resources" key, at
+# any depth, is a parsing error when it does not parse or when a resource is no object; a good one
+# gets a record. A *.template file is either, by its first character.
+cfnrec='[]' cpe='[]'
+if [ "$chart" -eq 0 ]; then
+  cfn="$(python3 -c '
+import json, re, subprocess, sys
+for f in sys.stdin.read().splitlines():
+    if not f.endswith((".yaml", ".yml", ".json", ".template")):
+        continue
+    t = open(f, errors="replace").read()
+    if f.endswith(".json") or (f.endswith(".template") and t.lstrip().startswith("{")):
+        if "\"Resources\"" not in t:
+            continue
+        try:
+            d = json.loads(t)
+        except ValueError:
+            print("e" + f)
+            continue
+        r = d.get("Resources") if isinstance(d, dict) else None
+        if isinstance(r, dict) and r:
+            print(("r" if all(isinstance(v, dict) for v in r.values()) else "e") + f)
+    elif re.search("(?m)^(AWSTemplateFormatVersion|Resources):", t):
+        if subprocess.run(["yq", "e", "true", f], capture_output=True).returncode == 0:
+            print("r" + f)' < "$seen")"
+  cfnrec="$(jq -Rnc --arg c "$cfn" '[$c | split("\n")[] | select(startswith("r")) | {check_id:"CKV_AWS_1",file_path:("/" + .[3:])}]')"
+  cpe="$(jq -nc --arg c "$cfn" --arg p "${CHECKOV_CFN_PARSE_FILES:-}" '[($p | split(" ")[] | select(length > 0)), ($c | split("\n")[] | select(startswith("e")) | .[1:])] | unique')"
+fi
+k8s=0
 while IFS= read -r f; do
-  ! grep -qE '^kind:[[:space:]]*(Pod|Deployment|StatefulSet|Job|CronJob)[[:space:]]*$|"kind"[[:space:]]*:[[:space:]]*"(Pod|Job)"' "$f" || records=1
+  ! grep -qE '^kind:[[:space:]]*(Pod|Deployment|StatefulSet|Job|CronJob)[[:space:]]*$|"kind"[[:space:]]*:[[:space:]]*"(Pod|Job)"' "$f" || k8s=1
 done < "$seen"
+records="$k8s"; [ -z "$uris$supp" ] || records=1
 [ "$records" -eq 1 ] || [[ "$mode" != list && "$mode" != object ]] || mode=flat
-[ "$mode" != flat ] || [ "$cpe" = '[]' ] || mode=cfnonly
+[[ "$mode" != list && "$mode" != flat ]] || [ "$k8s" -eq 1 ] || [ "$cpe$cfnrec" = '[][]' ] || mode=cfnonly
 case "$mode" in
   list)    json="$( { entry kubernetes "$res" "$passed"; failed='[]' entry terraform 1; [ "$cpe$cfnrec" = '[][]' ] || failed='[]' entry cloudformation 0 "$cfnrec" "$(jq length <<< "$cpe")" "$cpe"; } | jq -sc .)" ;;
   object)  json="$(entry kubernetes "$res" "$passed")" ;;
-  cfnonly) json="$(failed='[]' entry cloudformation 0 '[]' "$(jq length <<< "$cpe")" "$cpe" | jq -sc .)" ;;
+  cfnonly) json="$(entry cloudformation "$(jq length <<< "$cfnrec")" "$cfnrec" "$(jq length <<< "$cpe")" "$cpe" | jq -sc .)" ;;
   flat)    json="{\"passed\":0,\"failed\":0,\"skipped\":0,\"parsing_errors\":$parse,\"resource_count\":0,\"checkov_version\":\"0.0.0\"}" ;;
   empty)   json='{}' ;;
   newline) json='' ;;
@@ -1153,6 +1175,8 @@ kind: Pod
 ---
 kind: [}" > "$1/$2"
 }
+# _paths — the files listed as not scanned.
+_paths() { jq -r '[.unscanned[].path] | join(" ")' "$SEC_OUTPUT_DIR/iac/report.json"; }
 _unscanned() { jq -r '.unscanned_count' "$SEC_OUTPUT_DIR/iac/report.json"; }
 
 @test "a .tf that Checkov could not parse, beside a good one: INCOMPLETE, exit 0, the file listed, no run uploaded" {
@@ -1414,8 +1438,8 @@ metadata:
 @test "a CloudFormation parsing error counts for a CloudFormation file only" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   root="$(_repo_raw)"
-  printf '%s\n' 'Resources:' '  A: [' > "$root/deploy/stack.yaml"
-  printf '%s\n' '{"Resources": {' > "$root/deploy/stack.json"
+  printf '%s\n' 'Resources:' '  A:' '    Type: AWS::SQS::Queue' '    Properties: [' > "$root/deploy/stack.yaml"
+  printf '%s\n' '{"Resources": {"A": {"Type": "AWS::SQS::Queue"}' > "$root/deploy/stack.json"
   _stub_checkov 0
   export CHECKOV_MODE=list CHECKOV_CFN_PARSE_FILES="./deploy/stack.yaml ./deploy/stack.json ./deploy/x.yaml"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
@@ -1602,11 +1626,11 @@ metadata:
   [ "$status" -eq 0 ]
   [ "$(_status)" = "GREEN" ]
   printf '%s\n' 'AWSTemplateFormatVersion: "2010-09-09"' 'Resources:' '  B:' '    Type: "AWS::S3::Bucket' > "$root/deploy/bad.yaml"
-  printf '%s\n' '{"Resources": {' > "$root/deploy/bad.json"
+  printf '%s\n' '{"Resources": {"B": {"Type": "AWS::S3::Bucket"}' > "$root/deploy/bad.json"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$(_status)" = "INCOMPLETE" ]
   [ "$(jq -r '[.unscanned[].path] | join("|")' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/bad.json|deploy/bad.yaml" ]
-  [ "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/iac/report.json")" = "yq cannot parse it, so Checkov drops it" ]
+  [ "$(jq -r '.unscanned[1].reason' "$SEC_OUTPUT_DIR/iac/report.json")" = "yq cannot parse it, so Checkov drops it" ]
 }
 
 @test "a good CloudFormation template whose resources have no check (no record) raises no alarm" {
@@ -1649,12 +1673,13 @@ metadata:
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   root="$(_repo_raw)"
   printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/ok.yaml"
-  { head -c 100000 /dev/zero | tr '\0' '['; head -c 100000 /dev/zero | tr '\0' ']'; printf '\n'; } > "$root/deploy/deep.json"
+  { printf '{"apiVersion": "v1", "kind": "Pod", "x": '; head -c 100000 /dev/zero | tr '\0' '['; head -c 100000 /dev/zero | tr '\0' ']'; printf '}\n'; } > "$root/deploy/deep.json"
   _stub_checkov 0
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]
-  [ -s "$SEC_OUTPUT_DIR/iac/report.json" ]
   [[ "$output" != *"RecursionError"* ]]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_paths)" = "deploy/deep.json" ]
 }
 
 @test "a repository of only a JSON Pod and a JSON List is scanned, not SKIPPED as 'no manifests'" {
@@ -1689,4 +1714,152 @@ metadata:
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$(_status)" = "INCOMPLETE" ]
   [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/list.json" ]
+}
+
+# _cfn_repo NAME — an empty repository root.
+_cfn_repo() { mkdir -p "$BATS_TEST_TMPDIR/$1"; printf '%s' "$BATS_TEST_TMPDIR/$1"; }
+# The three JSON files that Checkov reports as CloudFormation parsing errors; only the last is a template.
+APPSETTINGS='{
+  // log levels
+  "Logging": {"Resources": {}}
+}'
+STRINGS='{"Resources": {"Home.Title": "Welcome"}}'
+OPENJSON='{"Resources": {"B": {"Type": "AWS::S3::Bucket"}'
+GOODJSON='{"Resources": {"B": {"Type": "AWS::S3::Bucket"}}}'
+GOODYAML='Resources:
+  B:
+    Type: AWS::S3::Bucket'
+OPENYAML='Resources:
+  B:
+    Type: "AWS::S3::Bucket'
+
+@test "a repository of only a JSON file with a nested Resources key and a comment is SKIPPED" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_cfn_repo settings)"
+  printf '%s\n' "$APPSETTINGS" > "$root/appsettings.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "SKIPPED" ]
+}
+
+@test "a repository of only translated strings below a Resources key is SKIPPED" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_cfn_repo strings)"
+  printf '%s\n' "$STRINGS" > "$root/strings.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "SKIPPED" ]
+}
+
+@test "a repository of only a good JSON template with a finding is RED, exit 0" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_cfn_repo good)"
+  printf '%s\n' "$GOODJSON" > "$root/stack.json"
+  _stub_checkov 1
+  export CHECKOV_URIS="stack.json|AWS::S3::Bucket.B"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "RED" ]
+  [ "$(_unscanned)" -eq 0 ]
+  [ "$(jq '.resources_scanned' "$SEC_OUTPUT_DIR/iac/report.json")" -eq 1 ]
+}
+
+@test "a repository of only a JSON template with an unclosed brace is ERROR, exit 1" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_cfn_repo open)"
+  printf '%s\n' "$OPENJSON" > "$root/stack.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [ "$(_status)" = "ERROR" ]
+  [ "$(_paths)" = "stack.json" ]
+}
+
+@test "JSON files with a Resources key that are no templates, beside a manifest with a finding: RED, neither is named" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' "$APPSETTINGS" > "$root/appsettings.json"
+  printf '%s\n' "$STRINGS" > "$root/strings.json"
+  _stub_checkov 1
+  export CHECKOV_URIS="deploy/x.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "RED" ]
+  [ "$(_unscanned)" -eq 0 ]
+  [[ "$output" != *"appsettings.json"* && "$output" != *"strings.json"* ]]
+}
+
+@test "a *.template file is a template in both formats: a broken one is named, a good one is scanned" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '\n%s\n' "$GOODJSON" > "$root/good-json.template"
+  printf '%s\n' "$GOODYAML" > "$root/good-yaml.template"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "GREEN" ]
+  printf '\n%s\n' "$OPENJSON" > "$root/open-json.template"
+  printf '%s\n' "$OPENYAML" > "$root/open-yaml.template"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_paths)" = "open-json.template open-yaml.template" ]
+}
+
+@test "a repository of only a good *.template file, JSON or YAML, is scanned" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_checkov 0
+  for body in "$GOODJSON" "$GOODYAML"; do
+    root="$(_cfn_repo template)"
+    printf '%s\n' "$body" > "$root/stack.template"
+    run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+    [ "$status" -eq 0 ]
+    [ "$(_status)" = "GREEN" ]
+  done
+}
+
+@test "a repository of only a YAML template without AWSTemplateFormatVersion is scanned, its Type quoted or not" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_cfn_repo yaml)"
+  _stub_checkov 0
+  for type in 'AWS::S3::Bucket' '"AWS::S3::Bucket"' "'AWS::S3::Bucket'"; do
+    printf '%s\n' 'Resources:' '  B:' "    Type: $type" > "$root/stack.yaml"
+    run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+    [ "$status" -eq 0 ]
+    [ "$(_status)" = "GREEN" ]
+  done
+}
+
+@test "a broken template in a chart's templates folder or in a hidden folder is not listed" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  mkdir -p "$root/.hidden"
+  printf '%s\n' "$OPENYAML" > "$root/.hidden/stack.yaml"
+  # a library chart is not rendered, so only its place keeps this file off the list
+  _chart "$root" charts/lib lib library
+  printf '%s\n' "$OPENYAML" > "$root/charts/lib/templates/stack.yaml"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  [ "$(_unscanned)" -eq 0 ]
+}
+
+@test "without a working yq and with a template: one warning that dropped templates cannot be named; none without a template, or when the quiet warning says it" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  _stub_checkov 0
+  export YQ_BIN="$BATS_TEST_TMPDIR/no-such-yq"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [[ "$output" != *"cannot be named"* ]]
+  printf '%s\n' "$GOODYAML" > "$root/a.yaml"
+  printf '%s\n' "$GOODYAML" > "$root/b.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "GREEN" ]
+  [ "$(grep -c "templates that Checkov drops without a word cannot be named" <<< "$output")" -eq 1 ]
+  export CHECKOV_QUIET=1
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(grep -c "yq does not work" <<< "$output")" -eq 1 ]
+  [[ "$output" == *"quiet: true"* && "$output" != *"cannot be named"* ]]
 }

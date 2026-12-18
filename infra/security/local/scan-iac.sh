@@ -148,7 +148,8 @@ fi
 # A workload is what Checkov checks: without one it writes no Kubernetes report, not an error.
 # `prep` also lists the candidates (every workload manifest with an apiVersion that Checkov scans
 # as it stands: all but the templates/ folders of the charts, which are rendered instead) in
-# $TMP/candidates; `rendered` lists the rendered files that hold a workload in $TMP/rendered_workloads.
+# $TMP/candidates, and the CloudFormation templates, with the same exclusions, in $TMP/cfn;
+# `rendered` lists the rendered files that hold a workload in $TMP/rendered_workloads.
 # Each of them must show in Checkov's records, or it was not read.
 # shellcheck disable=SC2016
 _py() {
@@ -190,8 +191,25 @@ def jsonworkload(body):
         return isinstance(x, dict) and x.get("kind") in KINDS and "apiVersion" in x
     items = d.get("items") if isinstance(d, dict) and d.get("kind") == "List" else None
     return one(d) or (isinstance(items, list) and any(one(i) for i in items))
-CFN = rb"(?m)^(AWSTemplateFormatVersion|Resources):"
-JSONCFN = rb"\"(Resources|AWSTemplateFormatVersion)\"\s*:"
+def template(path, body):
+    # a CloudFormation template: it has AWSTemplateFormatVersion, or Resources with an entry of
+    # a Type like AWS::S3::Bucket. JSON is parsed, and searched as text when it does not parse;
+    # YAML is searched as text. Checkov reads a *.template file of either format.
+    if path.endswith(".json") or (path.endswith(".template") and body.lstrip()[:1] == b"{"):
+        version = b"\"AWSTemplateFormatVersion\"" in body
+        if not version and b"::" not in body:
+            return False
+        try:
+            d = json.loads(body)
+        except (ValueError, RecursionError):
+            return version or bool(re.search(rb"\"Type\"\s*:\s*\"\w+::\w", body))
+        if not isinstance(d, dict):
+            return False
+        res = d.get("Resources")
+        return "AWSTemplateFormatVersion" in d or (isinstance(res, dict) and any(
+            isinstance(r, dict) and isinstance(r.get("Type"), str) and "::" in r["Type"] for r in res.values()))
+    return bool(re.search(rb"(?m)^AWSTemplateFormatVersion:", body) or (
+        re.search(rb"(?m)^Resources:", body) and re.search(rb"(?m)^[ \t]+Type:[ \t]*[\"\x27]?\w+::\w", body)))
 def out(*items):
     sys.stdout.write("".join(i + "\0" for i in items))
 if mode == "prep":
@@ -214,16 +232,14 @@ if mode == "prep":
             iac = "1"
         elif iac == "0":
             body = read(f)
-            if re.search(rb"(?m)^(kind:|AWSTemplateFormatVersion:|\s+Resources:)", body):
+            if re.search(rb"(?m)^kind:", body):
                 iac = "1"
-            elif f.endswith(".json") and (jsonworkload(body) or re.search(JSONCFN, body)):
-                iac = "1"
-        if f.endswith((".yaml", ".yml", ".json")):
+        if f.endswith((".yaml", ".yml", ".json", ".template")) and not hidden(f) and not any(t.match(f) for t in tpls):
             body = read(f) if body is None else body
-            if re.search(JSONCFN if f.endswith(".json") else CFN, body):
+            if template(f, body):
                 cfn.append(f)
-        if f.endswith((".yaml", ".yml", ".json")) and not hidden(f) and not any(t.match(f) for t in tpls):
-            body = read(f) if body is None else body
+            if f.endswith(".template"):
+                continue
             if f.endswith(".json"):
                 if jsonworkload(body):
                     cand.append(f)
@@ -233,7 +249,7 @@ if mode == "prep":
                     k8s = k8s or f
     open(os.path.join(tmp, "cfn"), "w").write("".join(f + "\0" for f in cfn))
     open(os.path.join(tmp, "candidates"), "w").write("".join(f + "\0" for f in cand))
-    out("iac=" + iac, "k8s=" + k8s)
+    out("iac=" + ("1" if cand or cfn else iac), "k8s=" + k8s)
 elif mode == "rendered":
     charts = open(os.path.join(tmp, "chartlist")).read().split("\0")[0::2]
     kind, unread, wl = "0", [], []
@@ -375,8 +391,8 @@ _unread() {
     printf '%s\0%s\0' "$f" "$why" >> "$tmp/unscanned"
   done < "$tmp/norecord"
 }
-# _not_cfn FILE — FILE is no CloudFormation template (no top-level Resources or AWSTemplateFormatVersion).
-_not_cfn() { [ -f "$1" ] && ! grep -Eq '^(Resources|AWSTemplateFormatVersion):|"(Resources|AWSTemplateFormatVersion)"[[:space:]]*:' "$1"; }
+# _not_cfn PATH — PATH, relative to the repository, is not in the list of CloudFormation templates.
+_not_cfn() { ! grep -Fxqz -e "$1" "$tmp/cfn"; }
 
 # ---------- Render the charts ------------------------------------------------
 # With the pinned Helm of the wrapper's own repository (never one from the scanned tree), else
@@ -440,13 +456,13 @@ _scan() {
     jq -r --arg s "${1:+ (rendered charts)}" '(if type == "array" then .[] else . end) | "checkov \(.check_type // "scan")\($s): \((.summary // .).resource_count // 0) resource(s), \((.summary // .).failed // 0) failed, \((.summary // .).passed // 0) passed"' "$json" >&2 || true
     # The files it names (relative to the scanned directory), and one entry for each it does not. A
     # CloudFormation parsing error counts only for a CloudFormation file: Checkov also tries every
-    # YAML and JSON file as one.
+    # YAML and JSON file as one. The list holds repository paths, so a chart scan never asks it.
     local named=0 ign=0 t pth i drop
     if jq -j --arg root "${2%/}/" '(if type == "array" then .[] else . end) | (.check_type // "") as $t | .results.parsing_errors[]?
       | $t, "\u0000", (tostring | ltrimstr($root) | sub("^(\\./|/)+"; "")), "\u0000"' "$json" > "$tmp/pe"; then
       while IFS= read -r -d '' t && IFS= read -r -d '' pth; do
         named=$((named + 1))
-        if [ "$t" = cloudformation ] && _not_cfn "$2/$pth"; then ign=$((ign + 1)); continue; fi
+        if [ -z "$1" ] && [ "$t" = cloudformation ] && _not_cfn "$pth"; then ign=$((ign + 1)); continue; fi
         printf '%s\0%s\0' "$pth" "Checkov could not parse it${1:+ (rendered chart)}" >> "$tmp/unscanned"
       done < "$tmp/pe"
     else
@@ -506,6 +522,10 @@ if [ "$helm_state" = "scanned" ]; then
 else
   printf '%s\n' '{"runs":[]}' > "$tmp/iac-charts.sarif.json"
   printf '%s\n' '[]' > "$tmp/checkov-charts.json"
+fi
+# The quiet warning of either scan says this already.
+if [ "$yq_ok" -eq 0 ] && [ "$cfn_n" -gt 0 ] && [ "$quiet_warned" -eq 0 ]; then
+  warn "checkov: yq does not work, so CloudFormation templates that Checkov drops without a word cannot be named"
 fi
 
 # ---------- What was not scanned ---------------------------------------------
