@@ -608,6 +608,10 @@ kubectl -n your-service-name-db create job your-service-name-manual-backup \
   --from=cronjob/your-service-name-pg-backup
 ```
 
+To take a backup now and download it, run `make db-backup DEPLOY_ENV=<env>`
+([`db-backup.sh`](../scripts/README.md#db-backupsh)): the dump lands in `./backups`. If it saves
+nothing, see [Troubleshooting](./troubleshooting.md#db-backupsh-saves-no-dump).
+
 ### Backup Verification
 
 A weekly CronJob restores the newest dump into a temporary database, checks it and drops it, so a stale,

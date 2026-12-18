@@ -203,6 +203,26 @@ kubectl -n your-service-name-<env> describe pod <pod-name>
 docker manifest inspect <registry>/<image>:<tag>
 ```
 
+### `db-backup.sh` Saves No Dump
+
+**Symptom**: `make db-backup` ends with `pods "backup-fetch-..." is forbidden: violates PodSecurity "restricted..."`, or
+with `error: open ./backups: is a directory`
+
+**Cause**: the script in releases up to 4.6.0. Its fetch Pod lacks a setting that the `restricted` profile requires, and
+it gives `kubectl cp` a directory where kubectl needs a file name. The dump is safe in the backup volume, and the
+scheduled backups are not affected.
+
+**Solution**: take `scripts/db-backup.sh` from a release after 4.6.0. To fetch a dump by hand, use the PostgreSQL Pod,
+which mounts the backup volume read-only:
+
+```bash
+# List the dumps, the newest first
+kubectl -n your-service-name-<env>-db exec your-service-name-postgresql-0 -- ls -1t /backup
+
+# Copy one: the target is a file name
+kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./<dump>.sql.gz
+```
+
 ### Ingress Not Working
 
 **Symptom**: 404 or connection refused when accessing via Ingress
