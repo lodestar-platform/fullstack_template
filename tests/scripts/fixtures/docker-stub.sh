@@ -25,7 +25,7 @@ case "$1 $2" in
     # STUB_TAR is a tar file to answer with, STUB_TAR_EMPTY an empty listing; the default holds one file.
     if [[ -n "${STUB_TAR_EMPTY-}" ]]; then tar -cT /dev/null
     elif [[ -n "${STUB_TAR-}" ]]; then cat "$STUB_TAR"
-    else tmp="$(mktemp -d)"; mkdir "$tmp/etc"; : > "$tmp/etc/passwd"; tar -C "$tmp" -c etc; rm -rf "$tmp"; fi ;;
+    else tar -c --transform 's|^dev/null$|etc/passwd|' /dev/null 2>/dev/null; fi ;;
   "rm -f") ;;
   "rmi "*) ;;
   "buildx build") ;;
@@ -42,6 +42,11 @@ case "$1 $2" in
         if [ "$(wc -l < "$STUB_STATES")" -gt 1 ]; then sed -i 1d "$STUB_STATES"; fi
         echo "$line" ;;
     esac ;;
-  "logs --tail") fails logs && exit 1; echo "app log line"; [[ -z "${STUB_LOG_EXTRA-}" ]] || printf '%s\n' "$STUB_LOG_EXTRA" ;;
+  "logs --tail")
+    fails logs && exit 1
+    echo "app log line"
+    # STUB_LOG_EXTRA is one more line; with STUB_LOG_NOEOL set it has no line break at its end.
+    if [[ -n "${STUB_LOG_NOEOL-}" ]]; then printf '%s' "${STUB_LOG_EXTRA-}"
+    elif [[ -n "${STUB_LOG_EXTRA-}" ]]; then printf '%s\n' "$STUB_LOG_EXTRA"; fi ;;
   *) echo "stub docker: unexpected: $*" >&2; exit 99 ;;
 esac

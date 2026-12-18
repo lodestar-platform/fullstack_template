@@ -92,10 +92,15 @@ check_user() {
 }
 
 check_no_shell() {
-  if [[ "$distroless" != "true" ]]; then
-    echo "no shell: skipped (not a distroless image)"
-    return
-  fi
+  case "$distroless" in
+    true) ;;
+    false | null)
+      echo "no shell: skipped (not a distroless image)"
+      return ;;
+    *)
+      check_fail "distroless of '${id}' in ${manifest} is '${distroless}'; it must be true or false"
+      return ;;
+  esac
   local name="image-checks-fs-${id}-$$-${RANDOM}" found listing trimmed rc=0
   containers+=("$name")
   docker create --name "$name" "$ref" > /dev/null || { check_fail "docker create failed for ${ref}"; return; }
@@ -115,10 +120,15 @@ check_no_shell() {
 }
 
 fence_token=""
-# close_fence — ends the ::stop-commands:: fence, once; also run by the exit hook.
+# close_fence — ends the ::stop-commands:: fence, once. The end token must start a line.
 close_fence() {
   [[ -z "$fence_token" ]] || echo "::${fence_token}::"
   fence_token=""
+}
+# close_fence_hook — the exit hook: the output may stop in the middle of a line, so it starts a new one.
+close_fence_hook() {
+  [[ -z "$fence_token" ]] || echo
+  close_fence
 }
 
 # show_diagnostics CONTAINER — the health log and the last log lines, redacted; in GitHub Actions inside a
@@ -130,15 +140,17 @@ show_diagnostics() {
       echo "--- diagnostics left out: no random token for ::stop-commands::"
       return
     fi
-    exit_hook_add close_fence
+    exit_hook_add close_fence_hook
     echo "::stop-commands::${fence_token}"
   fi
-  {
+  local diag
+  diag="$({
     echo "--- last health log entries"
     docker inspect --format '{{range .State.Health.Log}}{{.ExitCode}} {{.Output}}{{"\n"}}{{end}}' "$1" | tail -n 5 || true
     echo "--- last container log lines"
     docker logs --tail 20 "$1" 2>&1 || true
-  } | redact_stream || true
+  } | redact_stream || true)"
+  printf '%s\n' "$diag"
   close_fence
 }
 
@@ -240,6 +252,7 @@ main() {
   ref="$2"
   manifest="${IMAGE_CHECKS_MANIFEST:-$root/.github/container-images.yml}"
   need_tool docker yq tar
+  if ((strict)); then need_tool python3; fi
   local count line name
   count="$(ID="$id" yq -r '[.images[] | select(.id == strenv(ID))] | length' "$manifest")" \
     || { check_fail "cannot read the image manifest ${manifest} (yq failed)"; exit 1; }

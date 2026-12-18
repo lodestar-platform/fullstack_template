@@ -7,6 +7,8 @@
 # tested as arithmetic and as a run that exceeds it.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2030,SC2031 # signal_removes_container runs the script and its caller reads $status
+
 bats_require_minimum_version 1.5.0
 
 NS=1000000000
@@ -515,20 +517,94 @@ YML
 
 # --- the exit hook and the signals ---
 
-@test "INT and TERM during the health wait remove the container by name and exit 130 and 143" {
+# signal_removes_container SIGNAL STATUS: the stand-in sends SIGNAL to the script during the health wait.
+signal_removes_container() {
   echo "running starting" > "$STUB_STATES"
-  for sig in INT TERM; do
-    : > "$STUB_LOG"
-    STUB_SIG="$sig" run bash "$SCRIPT" slim ref:t
-    want=130; [[ "$sig" == TERM ]] && want=143
-    [ "$status" -eq "$want" ] || { echo "$sig: status $status"; return 1; }
-    name="$(sed -n 's/^run .*--name \([^ ]*\) .*/\1/p' "$STUB_LOG")"
-    [ -n "$name" ]
-    [ "$(grep -cx "rm -f $name" "$STUB_LOG")" -ge 1 ] || { echo "$sig: no rm -f"; return 1; }
-  done
+  STUB_SIG="$1" run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq "$2" ]
+  name="$(sed -n 's/^run .*--name \([^ ]*\) .*/\1/p' "$STUB_LOG")"
+  [ -n "$name" ]
+  [ "$(grep -cx "rm -f $name" "$STUB_LOG")" -ge 1 ]
 }
 
-@test "sourcing the script installs no trap and no ERR trap, and defines no fail of its own" {
-  run bash -c 'source "$1"; [[ -z "$(trap -p)" ]] && [[ "$(type -t check_fail)" == function ]] && [[ "$(type -t fail)" == function ]] && ! declare -f fail | grep -q "::error::"' _ "$SCRIPT"
+@test "INT during the health wait removes the container by name and exits 130" {
+  signal_removes_container INT 130
+}
+
+@test "TERM during the health wait removes the container by name and exits 143" {
+  signal_removes_container TERM 143
+}
+
+@test "sourcing the script changes no shell option and installs no trap, and defines no fail of its own" {
+  run bash -c 'set -euo pipefail
+    { set +o; shopt -p; trap -p; } > "$2/before"
+    source "$1"
+    { set +o; shopt -p; trap -p; } > "$2/after"
+    cmp "$2/before" "$2/after"
+    [[ "$(type -t check_fail)" == function ]]
+    ! declare -f fail | grep -q "::error::"' _ "$SCRIPT" "$BATS_TEST_TMPDIR"
   [ "$status" -eq 0 ]
+}
+
+# --- the end of the fence, the shell-check word, strict, the temporary folder ---
+
+@test "a last log line without a line break does not swallow the end token of the fence" {
+  echo "running unhealthy" > "$STUB_STATES"
+  GITHUB_ACTIONS=true STUB_LOG_EXTRA=fatal STUB_LOG_NOEOL=1 run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  token="$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$output")"
+  [ -n "$token" ]
+  [ "$(grep -cx "::${token}::" <<<"$output")" -eq 1 ]
+}
+
+@test "the exit hook that closes the fence starts on a new line" {
+  run bash -c 'source "$1"; fence_token=abc123; close_fence_hook; printf "|"; [[ -z "$fence_token" ]]' _ "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'\n::abc123::\n|' ]
+}
+
+# yq_answers PATTERN TEXT: in the tree, yq prints TEXT when its arguments hold PATTERN, else it is the real yq.
+yq_answers() {
+  printf '%s\n' '#!/usr/bin/env bash' "[[ \"\$*\" != *'$1'* ]] || { printf '%s\n' '$2'; exit 0; }" \
+    "exec \"$(real_tool yq)\" \"\$@\"" > "$TREE/.tools/bin/yq"
+  chmod +x "$TREE/.tools/bin/yq"
+}
+
+@test "the no-shell check is skipped only for false or null; an empty or other answer from yq stops with a message" {
+  tree_init
+  for word in maybe True yes; do
+    yq_answers '.distroless' "$word"
+    run bash "$TSCRIPT" slim ref:t
+    [ "$status" -eq 1 ] || { echo "$word: status $status"; return 1; }
+    [[ "$output" == *"::error::"*"distroless"*"$word"* ]] || { echo "$word: $output"; return 1; }
+    [[ "$output" != *"skipped (not a distroless image)"* ]]
+  done
+  yq_answers '.distroless' ''
+  run bash "$TSCRIPT" slim ref:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"*"distroless"* ]]
+  yq_answers '.distroless' 'false'
+  run bash "$TSCRIPT" slim ref:t
+  [[ "$output" == *"skipped (not a distroless image)"* ]]
+  yq_answers '.distroless' 'null'
+  run bash "$TSCRIPT" slim ref:t
+  [[ "$output" == *"skipped (not a distroless image)"* ]]
+}
+
+@test "--strict without python3 exits 127 and names it" {
+  tree_init
+  mkdir -p "$BATS_TEST_TMPDIR/sys"
+  for t in bash env sed grep dirname cat tr tar yq head od; do ln -s "$(real_tool "$t")" "$BATS_TEST_TMPDIR/sys/$t"; done
+  ln -s "$BATS_TEST_TMPDIR/bin/docker" "$BATS_TEST_TMPDIR/sys/docker"
+  run -127 env PATH="$BATS_TEST_TMPDIR/sys" "$(real_tool bash)" "$TSCRIPT" --strict slim ref:t
+  [[ "$output" == *"python3"* ]]
+}
+
+@test "the docker stand-in's export needs no temporary folder" {
+  printf '#!/bin/sh\nexit 99\n' > "$BATS_TEST_TMPDIR/bin/mktemp"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mktemp"
+  rm -f "$STUB_TAR"; unset STUB_TAR
+  run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no shell: ok"* ]]
 }
