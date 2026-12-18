@@ -5,6 +5,7 @@
 # lib_wait. Each case runs in its own bash with the library sourced; nothing here reaches a tool but stubs.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2030,SC2031 # each @test is its own subshell; the exports are meant to stay inside it
 # shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
 bats_require_minimum_version 1.5.0
 
@@ -17,6 +18,8 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
+  export LC_ALL=C.UTF-8
+  unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
@@ -484,12 +487,183 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "[v][]" ]
 }
 
-@test "require_env_keys names the missing keys, but treats its second argument as the array name and skips it (bug: fixed in T4b1)" {
-  run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
-  [ "$status" -eq 0 ]
+@test "require_env_keys checks its second key too (it took it for the array name and skipped it)" {
   run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
   [ "$status" -eq 1 ]
-  [ "$output" = "❌ env file is missing required key(s): Z" ]
+  [ "$output" = "❌ env file is missing required key(s): E Z" ]
+  run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
+  [ "$status" -eq 0 ]
+  run lib 'declare -A ENVV=([A]=1); require_env_keys A ENVV'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ env file is missing required key(s): ENVV" ]
+}
+
+@test "need_tool passes for present tools, and names every missing one with the fix, exit 127" {
+  run lib 'need_tool bash sed'
+  [ "$status" -eq 0 ]
+  run -127 lib 'need_tool bash fx-no-such-a fx-no-such-b'
+  [ "$output" = "✗ missing tool(s): fx-no-such-a fx-no-such-b; run make tools" ]
+}
+
+@test "need_env passes when every variable is set, and names ALL the missing or empty ones, exit 2, no value" {
+  FX_A=SENTINEL-one FX_B=SENTINEL-two run lib 'need_env FX_A FX_B'
+  [ "$status" -eq 0 ]
+  FX_A=SENTINEL-one FX_E='' run lib 'need_env FX_A FX_E FX_Z'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ missing required variable(s): FX_E FX_Z; set them in the environment" ]
+  [[ "$output" != *SENTINEL* ]]
+}
+
+@test "need_env refuses a name that is not a variable name, exit 2" {
+  run lib 'need_env "a b"'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ need_env: 'a b' is not a variable name; pass names like MY_TOKEN" ]
+  run lib 'need_env '\''x[$(touch "$BATS_TEST_TMPDIR/pwned")]'\'
+  [ "$status" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+}
+
+@test "need_env is not fooled by its own local names" {
+  run lib 'need_env key missing'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ missing required variable(s): key missing; set them in the environment" ]
+  run lib 'unset A missing; need_env A missing'
+  [ "$output" = "✗ missing required variable(s): A missing; set them in the environment" ]
+}
+
+@test "require_env_keys reads ENVV, not the environment, and exits 1" {
+  FX_A=1 run lib 'declare -A ENVV=(); require_env_keys FX_A'
+  [ "$status" -eq 1 ]
+  [ "$output" = "❌ env file is missing required key(s): FX_A" ]
+}
+
+@test "need_file passes for a readable file, and names each problem path repo-relative, exit 2" {
+  f="$BATS_TEST_TMPDIR/in.txt"; : >"$f"
+  run lib "need_file '$f'"
+  [ "$status" -eq 0 ]
+  run lib "need_file '$f' '$BATS_TEST_TMPDIR/none' '$BATS_TEST_TMPDIR'"
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == "✗ file not found: $BATS_TEST_TMPDIR/none; check the path" ]]
+  [[ "${lines[1]}" == "✗ not a regular file: $BATS_TEST_TMPDIR; pass a file, not a directory or device" ]]
+  run lib 'need_file "$LIB_REPO_ROOT/scripts/fx-none"'
+  [ "$output" = "✗ file not found: scripts/fx-none; check the path" ]
+}
+
+@test "need_file refuses an unreadable file" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads everything"
+  f="$BATS_TEST_TMPDIR/in.txt"; : >"$f"; chmod 000 "$f"
+  run lib "need_file '$f'"
+  [ "$status" -eq 2 ]
+  [[ "$output" == "✗ file not readable: $f; run chmod u+r $f" ]]
+}
+
+@test "need_secret_file passes a 600 file owned by the user, and never prints its content" {
+  chmod 700 "$BATS_TEST_TMPDIR"   # a 775 parent (umask 002) would add a warning to the output
+  f="$BATS_TEST_TMPDIR/s.env"; printf 'SENTINEL-secret\n' >"$f"; chmod 600 "$f"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  chmod 400 "$f"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+}
+
+@test "need_secret_file refuses group/world access, execute, setuid, a symlink, a directory, a missing file; exit 2, no content" {
+  chmod 700 "$BATS_TEST_TMPDIR"   # a 775 parent (umask 002) would add a warning to the output
+  f="$BATS_TEST_TMPDIR/s.env"; printf 'SENTINEL-secret\n' >"$f"
+  for m in 640 604 644 700 4600 2600; do
+    chmod "$m" "$f"
+    run lib "need_secret_file '$f'"
+    [ "$status" -eq 2 ]
+    [ "$output" = "✗ secret file mode is $m, want 600 or stricter: $f; run chmod 600 $f" ]
+    [[ "$output" != *SENTINEL* ]]
+  done
+  chmod 600 "$f"; ln -s "$f" "$BATS_TEST_TMPDIR/link"
+  run lib "need_secret_file '$BATS_TEST_TMPDIR/link'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file is a symlink: $BATS_TEST_TMPDIR/link; use the real file" ]
+  run lib "need_secret_file '$BATS_TEST_TMPDIR'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file is not a regular file: $BATS_TEST_TMPDIR; pass the file, not a directory or device" ]
+  run lib "need_secret_file '$BATS_TEST_TMPDIR/none'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file not found: $BATS_TEST_TMPDIR/none; create it (mode 600)" ]
+  run lib 'need_secret_file'
+  [ "$status" -eq 2 ]
+}
+
+@test "need_secret_file checks every path and quotes a path with a space in the fix" {
+  chmod 700 "$BATS_TEST_TMPDIR"   # a 775 parent (umask 002) would add a warning to the output
+  ok="$BATS_TEST_TMPDIR/ok.env"; bad="$BATS_TEST_TMPDIR/my file.env"; : >"$ok"; : >"$bad"; chmod 600 "$ok"; chmod 644 "$bad"
+  run lib "need_secret_file '$ok' '$bad' '$BATS_TEST_TMPDIR/none'"
+  [ "$status" -eq 2 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[0]}" = "✗ secret file mode is 644, want 600 or stricter: $bad; run chmod 600 ${bad// /\\ }" ]
+  [[ "${lines[1]}" == "✗ secret file not found: "* ]]
+}
+
+@test "need_secret_file refuses a world-writable parent, allows a sticky one, warns on a group-writable one" {
+  d="$BATS_TEST_TMPDIR/d"; mkdir "$d"; f="$d/s.env"; : >"$f"; chmod 600 "$f"
+  chmod 755 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  chmod 775 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  [ "$output" = "⚠ directory of the secret file is group-writable (mode 775): $d; run chmod g-w $d" ]
+  chmod 777 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ directory of the secret file is writable by everyone (mode 777): $d; run chmod o-w $d" ]
+  chmod 1777 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+}
+
+@test "need_secret_file ignores an exported CDPATH when it resolves the parent" {
+  d="$BATS_TEST_TMPDIR/d"; mkdir "$d"; chmod 755 "$d"; f="$d/s.env"; : >"$f"; chmod 600 "$f"
+  CDPATH="$BATS_TEST_TMPDIR" run lib "cd '$BATS_TEST_TMPDIR' && need_secret_file d/s.env"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "need_secret_file shows a home directory with a space as ~ in the quoted fix" {
+  h="$BATS_TEST_TMPDIR/home dir"; mkdir "$h"; chmod 700 "$h"; f="$h/my s.env"; : >"$f"; chmod 644 "$f"
+  HOME="$h" run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file mode is 644, want 600 or stricter: ~/my s.env; run chmod 600 ~/my\\ s.env" ]
+}
+
+@test "need_secret_file refuses a file or a directory owned by someone else" {
+  f="$BATS_TEST_TMPDIR/s.env"; : >"$f"; chmod 600 "$f"
+  stub stat 'if [[ $1 == -c ]]; then echo "4242 600"; else exit 1; fi'
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [ "${lines[0]}" = "✗ secret file is not owned by you: $f; run chown to your user on $f" ]
+  [[ "${lines[1]}" == "✗ directory of the secret file is owned by someone else: "* ]]
+}
+
+@test "need_secret_file falls back to the BSD stat -f form when stat -c is rejected" {
+  f="$BATS_TEST_TMPDIR/s.env"; : >"$f"
+  stub stat '[[ $1 == -c ]] && exit 1; [[ $1 == -f && $2 == "%u %Mp%Lp" ]] || exit 1; echo "$EUID ${FX_BSD_MODE:-0600}"'
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  FX_BSD_MODE=4600 run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == "✗ secret file mode is 4600, want 600 or stricter: "* ]]
+  FX_BSD_MODE=0640 run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+}
+
+@test "refuse_root passes for a user and refuses root with exit 2; assert_non_root keeps exit 1" {
+  run lib 'refuse_root'
+  [ "$status" -eq 0 ]
+  STUB_UID=0 run lib 'refuse_root'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ refusing to run as root; use a user account" ]
+  STUB_UID=0 run lib 'assert_non_root'
+  [ "$status" -eq 1 ]
 }
 
 @test "mask keeps two characters of a value longer than four, and hides short and empty ones" {
@@ -586,4 +760,186 @@ printf "abcdefg and abcde abcde" | redact_stream'
   run lib 'lib_wait "thing" 2 0 false'
   [ "$status" -eq 1 ]
   [ "$output" = "❌ thing — gave up after 0s" ]
+}
+
+# --- output helpers (S20-S28): ok / fail / warn_line, groups, run_banner, the step table -------------------------
+
+@test "ok prints ✓ on stderr; fail and warn_line print ✗ and ⚠ on stderr; stdout stays empty" {
+  export LANG=C.UTF-8 LC_ALL=C.UTF-8
+  run --separate-stderr lib 'ok a; fail b; warn_line c'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$stderr" = $'✓ a\n✗ b\n⚠ c' ]
+}
+
+@test "the glyphs fall back to ASCII with LIB_ASCII=1 or a non-UTF-8 locale" {
+  LIB_ASCII=1 LC_ALL=C.UTF-8 run --separate-stderr lib 'ok a; fail b; warn_line c'
+  [ "$stderr" = $'ok a\nx b\n! c' ]
+  LC_ALL=C run --separate-stderr lib 'ok a; fail b; warn_line c'
+  [ "$stderr" = $'ok a\nx b\n! c' ]
+}
+
+@test "under Actions fail and warn_line add ::error:: and ::warning:: annotations; elsewhere none" {
+  export LC_ALL=C.UTF-8
+  GITHUB_ACTIONS=true run --separate-stderr lib 'fail broken; warn_line careful'
+  [ "$stderr" = $'✗ broken\n::error::broken\n⚠ careful\n::warning::careful' ]
+  GITHUB_ACTIONS='' run --separate-stderr lib 'fail broken'
+  [[ "$stderr" != *"::"* ]]
+}
+
+@test "annotation text is escaped (% CR LF) and a message cannot start a workflow command" {
+  export LC_ALL=C.UTF-8
+  GITHUB_ACTIONS=true run --separate-stderr lib 'fail $'"'"'100% a::b\r\n::set-output name=x::y'"'"
+  [[ "$stderr" == *"::error::100%25 a::b%0D%0A::set-output name=x::y"* ]]
+  # every printed line that is not the annotation itself starts with the glyph or an indent, never "::"
+  while IFS= read -r l; do [[ "$l" == "::error::"* || "$l" != "::"* ]]; done <<<"$stderr"
+  [[ "$stderr" == *$'\n  ::set-output'* ]]
+}
+
+@test "group_start and group_end print ::group:: and ::endgroup:: under Actions, a plain header otherwise" {
+  GITHUB_ACTIONS=true run --separate-stderr lib 'group_start "Build x"; group_end'
+  [ "$stderr" = $'::group::Build x\n::endgroup::' ]
+  GITHUB_ACTIONS='' run --separate-stderr lib 'group_start "Build x"; group_end'
+  [ "$stderr" = "== Build x ==" ]
+}
+
+@test "run_banner names what runs, target, revision, UTC time, command and run id; masks and strips the repo and home" {
+  export LIB_TS=1 LIB_RUN_ID=rid-1 LIB_MAKE_TARGET=status
+  run --separate-stderr lib 'redact_add SENTINEL-bannerkey; run_banner "Status check" env=dev -- --check "a b" SENTINEL-bannerkey "$LIB_REPO_ROOT/x/y" "$HOME/z"'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [[ "$stderr" == "Status check"$'\n'* ]]
+  [[ "$stderr" == *"  target  env=dev"* ]]
+  [[ "$stderr" == *"  rev     "* ]]
+  [[ "$stderr" =~ time\ +[0-9]{2}:[0-9]{2}:[0-9]{2}Z ]]
+  [[ "$stderr" == *"command make status → "*" --check a\\ b ***"* ]]
+  [[ "$stderr" == *" x/y "* ]]
+  [[ "$stderr" == *" ~/z"* ]]
+  [[ "$stderr" == *"  run id  rid-1"* ]]
+  [[ "$stderr" != *SENTINEL-bannerkey* ]]
+  [[ "$stderr" != *"$REPO_ROOT"* && "$stderr" != *"$HOME/"* ]]
+}
+
+# need_script — the TTY tests need script(1): skip locally, but fail under CI so they can never be skipped silently.
+need_script() {
+  command -v script >/dev/null && return 0
+  if [ -n "${CI:-}" ]; then echo "script(1) is missing under CI" >&2; return 1; fi
+  skip "script(1) not available"
+}
+
+@test "run_banner is a ::group:: under Actions and a framed box of at most 60 columns on a TTY" {
+  export LIB_RUN_ID=rid-1
+  GITHUB_ACTIONS=true run --separate-stderr lib 'run_banner W t -- a'
+  [[ "$stderr" == "::group::W"$'\n'*$'\n'"::endgroup::" ]]
+  need_script
+  unset NO_COLOR
+  run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner W t -- a' 2>&1 >/dev/null" /dev/null
+  [[ "$output" == *"┏"* && "$output" == *"┃"* && "$output" == *"┗"* ]]
+  while IFS= read -r l; do l="${l%$'\r'}"; l="$(printf '%s' "$l" | sed $'s/\033\\[[0-9;]*m//g')"; [ "${#l}" -le 60 ]; done <<<"$output"
+  long="$(printf 'z%.0s' $(seq 1 120))"
+  run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner W t -- $long' 2>&1 >/dev/null" /dev/null
+  all="$(printf '%s' "$output" | sed $'s/\033\\[[0-9;]*m//g' | tr -d '\r\n ┃')"
+  [[ "$all" == *"$long"* ]]
+}
+
+@test "summary prints a step table with a failed step, and the closing line, once at exit through the hook registry" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin build; step_end 0; step_begin "push $HOME/img"; step_end 3'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"step"*"result"*"time"* ]]
+  [[ "$stderr" =~ build\ +✓\ +[0-9]+s ]]
+  [[ "$stderr" =~ push\ ~/img\ +✗\ \(exit\ 3\)\ +[0-9]+s ]]
+  [[ "$stderr" == *"✗ 1 of 2 step(s) failed"* ]]
+  [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
+}
+
+@test "summary counts a step left open at exit as failed, and an explicit call prints only once" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; step_begin b; summary; summary'
+  [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
+  [[ "$stderr" =~ b\ +✗\ \(exit\ \?\) ]]
+}
+
+@test "summary appends a markdown table to GITHUB_STEP_SUMMARY once under Actions, and not elsewhere" {
+  export LC_ALL=C.UTF-8 GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/sum.md"
+  GITHUB_ACTIONS=true run lib 'step_begin build; step_end 0; step_begin push; step_end 1'
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^| step | result | time |' "$GITHUB_STEP_SUMMARY")" -eq 1 ]
+  grep -qE '^\| build \| ✓ \| [0-9]+s \|$' "$GITHUB_STEP_SUMMARY"
+  grep -qE '^\| push \| ✗ \(exit 1\) \| [0-9]+s \|$' "$GITHUB_STEP_SUMMARY"
+  rm "$GITHUB_STEP_SUMMARY"
+  GITHUB_ACTIONS='' run lib 'step_begin build; step_end 0'
+  [ ! -e "$GITHUB_STEP_SUMMARY" ]
+}
+
+@test "step_begin refuses a second open step and step_end refuses with none open" {
+  run lib 'step_begin a; step_begin b'
+  [ "$status" -eq 1 ]
+  run lib 'step_end 0'
+  [ "$status" -eq 1 ]
+}
+
+@test "run_banner masks each argument before quoting it, so a secret with a space or $ leaks no part" {
+  run --separate-stderr lib 'redact_add "pa ss\$word"; run_banner W t -- "pa ss\$word" "x-pa ss\$word-y"'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"pa"*"ss"*"word"* ]]
+  [[ "$stderr" == *"command "*" *** x-***-y"* ]]
+}
+
+@test "the closing line of summary is ✗ with the exit code when the script fails, even if every step passed" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr libs 'step_begin a; step_end 0; die x'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" =~ a\ +✓ ]]
+  [[ "$stderr" == *"✗ script exited 1 (0 of 1 step(s) failed)"* ]]
+  [[ "$stderr" != *"✓ 1 step(s)"* ]]
+}
+
+@test "a TERM after a passed step ends with a ✗ closing line naming 143" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; kill -TERM $$; sleep 1'
+  [ "$status" -eq 143 ]
+  [[ "$stderr" == *"✗ script exited 143"* ]]
+}
+
+@test "a hand-called summary mid-script falls back to the step results" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; summary'
+  [[ "$stderr" == *"✓ 1 step(s)"* ]]
+}
+
+@test "ok, fail and warn_line mask registered secrets and strip the home directory" {
+  export LC_ALL=C.UTF-8 GITHUB_ACTIONS=true
+  run --separate-stderr lib 'redact_add SENTINEL-linekey; fail "bad SENTINEL-linekey $HOME/a"; ok "$HOME/b"; warn_line "SENTINEL-linekey"'
+  [[ "$stderr" != *SENTINEL-linekey* && "$stderr" != *"$HOME/"* ]]
+  [[ "$stderr" == *"::error::bad *** ~/a"* ]]
+}
+
+@test "the home directory is replaced only at a path boundary" {
+  run --separate-stderr lib 'HOME=/srv/u; ok "/srv/u2/x /srv/u/y /srv/u"'
+  [ "$stderr" = "✓ /srv/u2/x ~/y ~" ]
+}
+
+@test "summary escapes markdown in step names and prints nothing when the summary file cannot be opened" {
+  export LC_ALL=C.UTF-8 GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/s.md"
+  N='a|b`c<d>e\f' run lib 'step_begin "$N"; step_end 0'
+  grep -qF '| a\|b\`c\<d\>e\\f |' "$GITHUB_STEP_SUMMARY"
+  run --separate-stderr lib 'GITHUB_STEP_SUMMARY=/nonexistent/dir/x; step_begin a; step_end 0'
+  [[ "$stderr" != *"nonexistent"* ]]
+}
+
+@test "a title longer than the box wraps and no line overflows 60 columns" {
+  need_script
+  unset NO_COLOR
+  long="$(printf 'T%.0s' $(seq 1 130))"
+  run script -qec "TERM=xterm LC_ALL=C.UTF-8 bash -c 'source \"$LIB\"; run_banner $long t -- a' 2>&1 >/dev/null" /dev/null
+  while IFS= read -r l; do l="${l%$'\r'}"; l="$(printf '%s' "$l" | sed $'s/\033\\[[0-9;]*m//g')"; [ "${#l}" -le 60 ]; done <<<"$output"
+  all="$(printf '%s' "$output" | sed $'s/\033\\[[0-9;]*m//g' | tr -d '\r\n ┃┏━')"
+  [[ "$all" == *"$long"* ]]
+}
+
+@test "the home directory is replaced before punctuation, quotes and newlines, not before a name character" {
+  run --separate-stderr lib 'HOME=/srv/u; ok "/srv/u: \"/srv/u\" (/srv/u) /srv/u.bak /srv/u2 /srv/u-x"$'"'"'\n'"'"'"/srv/u"'
+  [[ "$stderr" == *'~: "~" (~) /srv/u.bak /srv/u2 /srv/u-x'* ]]
+  [[ "$stderr" == *$'\n  ~' ]]
 }

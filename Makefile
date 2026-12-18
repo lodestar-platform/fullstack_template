@@ -896,7 +896,7 @@ security-scan-search:
 
 # --- Clean ---
 security-clean:
-	$(SEC) clean
+	$(SEC) clean $(SEC_ARGS)
 
 # -------------------------------------------------------------------
 # ---- Renamed targets (class B): the old names work until the next minor release; each warns once and runs
