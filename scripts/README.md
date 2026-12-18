@@ -221,6 +221,12 @@ command exits non-zero if anything FAILs, so it doubles as a CI gate.
 ./scripts/e2e.sh deploy --env dev --dry-run
 ```
 
+`deploy` and `all` are the only actions that change the cluster (through `k8s-env.sh apply`); a run of them prints
+the run banner and a step table (apply chart, verify) on stderr, and a dry run prints the banner only. `verify` and
+`render` only read, and print no banner or table of this kind. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`; a
+positive whole number, no leading zero, else exit 2) limits each short `kubectl` call of the verify sweep; the
+port-forward and the migration wait have none. INT and TERM exit 130.
+
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
 1. Delegates the apply to `k8s-env.sh apply --env <env>` (`helm upgrade --install` against the chart).
@@ -295,6 +301,13 @@ throws the pod away.
 ./scripts/db-backup.sh --env dev --no-cleanup   # keep the Job + fetch pod to debug
 ./scripts/db-backup.sh --env dev --dry-run
 ```
+
+A real run prints the run banner (namespace, context, output directory, the command as typed; never a
+connection string) and a step table (trigger, wait for the Job, fetch pod, copy the dump) on stderr; stdout is
+unchanged. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`; a positive whole number, no leading zero, else exit 2)
+limits the calls that create or delete the Job and the pod. The waits have `--timeout`; the `kubectl exec` calls
+and the copy of the dump have no limit (a large database may take hours). INT exits 130 and TERM 143, after
+removing a half-copied dump and cleaning up.
 
 Exit code: 0 after a successful backup (also with `--no-cleanup`), which deletes the Job and the
 fetch pod. A failure keeps them for debugging, exits with the failing command's code and prints
