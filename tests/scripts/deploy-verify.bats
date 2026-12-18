@@ -23,16 +23,29 @@ args="$*"
 echo "$args" >> "${STUB_LOG:-/dev/null}"
 comp() { sed -n 's/.*app.kubernetes.io\/component=\([a-z-]*\).*/\1/p' <<<"$args"; }
 case "$args" in
+  *"get secret"*jsonpath*) printf '%s\n' "${STUB_REVISIONS-3|deployed}" ;;
   *"get secret"*) printf '%s\n' "${STUB_RELEASE-secret/sh.helm.release.v1.rel.v3}" ;;
   *"get job"*)
     [[ -z "${STUB_KUBECTL_FAIL-}" ]] || { echo "connection refused" >&2; exit 1; }
     if [[ -n "${STUB_JOBS-}" ]]; then printf 'job-r1|%s\n' "$STUB_JOBS"
     else echo 'Error from server (NotFound): jobs.batch "job-r1" not found' >&2; exit 1; fi ;;
+  *"get pods"*"!batch.kubernetes.io/job-name"*)
+    # Check 3: name|phase|deletionTimestamp|Ready|init containers|containers. A line with fewer fields is
+    # completed here: Ready True, nothing waiting (a call that does not ask for the Ready condition gets the line as it is). STUB_READY_AFTER=N: every pod is not Ready for N lists.
+    n="$(cat "${STUB_COUNT:-/dev/null}" 2>/dev/null || echo 0)"; echo $((n + 1)) > "${STUB_COUNT:-/dev/null}"
+    [[ "$args" == *conditions* ]] || { printf '%s\n' "${STUB_PODS-}"; exit 0; }
+    printf '%s\n' "${STUB_PODS-}" | awk -F'|' -v OFS='|' -v n="$n" -v after="${STUB_READY_AFTER-}" \
+      '{ for (i = NF + 1; i <= 6; i++) $i = (i == 4 ? "True" : ""); if (after != "" && n < after && $2 == "Running") $4 = "False"; print }' ;;
   *"get pods"*containerStatuses*)
     c="$(comp)"; c="${c//-/_}"; v="STUB_IMAGES_${c^^}"
     printf '%s\n' "${!v-}" ;;
-  *"get pods"*app.kubernetes.io/name=*) printf '%s\n' "${STUB_PODS-}" ;;
   *"get pods"*) c="$(comp)"; n="${c//-/_}"; v="STUB_PODNAMES_${n^^}"; printf '%s\n' "${!v-pod-$c|}" ;;
+  *"get pod "*)
+    # The API's answer for one Pod: STUB_GONE names are not found, STUB_DELETING names are being deleted.
+    pod="$(sed -n 's/.* get pod \([^ ]*\) .*/\1/p' <<<"$args")"
+    case " ${STUB_GONE-} " in *" $pod "*) exit 0 ;; esac
+    case " ${STUB_DELETING-} " in *" $pod "*) printf '2026-01-01T00:00:00Z|%s\n' "$pod"; exit 0 ;; esac
+    printf '|%s\n' "$pod" ;;
   *port-forward*)
     # Each forwarded pod gets the next local port; curl reads the table to know the pod.
     pod="$(sed -n 's/.*port-forward pod\/\([^ ]*\) .*/\1/p' <<<"$args")"
@@ -65,6 +78,7 @@ STUB
   : > "$STUB_PORTS"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   export STUB_LOG="$BATS_TEST_TMPDIR/kubectl.log"
+  export STUB_COUNT="$BATS_TEST_TMPDIR/pod-lists"
   export STUB_JOBS="1||"
   export STUB_PODS=$'p1|Running|\np2|Running|'
   export STUB_IMAGES_BACKEND="p1||registry/img@$D_BACKEND "
@@ -72,6 +86,16 @@ STUB
   export RELEASE=rel NAMESPACE=rel-dev SERVICE_NAME=svc
   export BACKEND_IMAGE_DIGEST="$D_BACKEND" FRONTEND_IMAGE_DIGEST="$D_FRONTEND"
 }
+
+# fake_sleep — a sleep that returns at once and counts its calls in $BATS_TEST_TMPDIR/sleeps.
+fake_sleep() {
+  # shellcheck disable=SC2016 # the stub text is literal
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >> "$BATS_TEST_TMPDIR/sleeps"' > "$BATS_TEST_TMPDIR/bin/sleep"
+  chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
+  : > "$BATS_TEST_TMPDIR/sleeps"
+}
+# one_second_sleeps — how many `sleep 1` calls the run made (the wait for Ready).
+one_second_sleeps() { grep -cx 1 "$BATS_TEST_TMPDIR/sleeps" || true; }
 
 @test "all five checks pass" {
   run bash "$SCRIPT"
@@ -407,4 +431,361 @@ STUB
   [ "$(wc -l < "$BATS_TEST_TMPDIR/sleeps")" -eq 5 ]
   PF_WAIT_TRIES=x run bash "$SCRIPT"
   [ "$status" -eq 2 ]
+}
+
+# ---- check 1: the newest revision ----
+
+@test "check 1 fails when the newest revision failed, although the one before is still deployed" {
+  STUB_REVISIONS=$'1|deployed\n2|failed' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ERROR:"*"revision 2"*"failed"* ]]
+}
+
+@test "check 1 fails on an upgrade that never ended (pending-upgrade) and on a rollback that is under way" {
+  STUB_REVISIONS=$'1|deployed\n2|pending-upgrade' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"revision 2"*"pending-upgrade"* ]]
+  STUB_REVISIONS=$'1|superseded\n2|deployed\n3|pending-rollback' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"revision 3"*"pending-rollback"* ]]
+}
+
+@test "check 1 takes revision 10 as newer than 9, in any order of the list" {
+  STUB_REVISIONS=$'9|superseded\n10|deployed' run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  STUB_REVISIONS=$'10|deployed\n9|superseded' run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  STUB_REVISIONS=$'9|deployed\n10|failed' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"revision 10"* ]]
+}
+
+@test "check 1 passes when the newest revision is deployed and the older ones are superseded" {
+  STUB_REVISIONS=$'1|superseded\n2|superseded\n3|deployed' run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "check 1 reads the labels of the release Secrets and never their data" {
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q "get secret -l owner=helm,name=rel -o jsonpath=.*labels.version.*labels.status" "$STUB_LOG"
+  run grep -E "get secret.* -o (yaml|json|go-template|custom-columns)( |$)|\.data" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "check 1 fails on a revision label that is not a number" {
+  STUB_REVISIONS=$'x|deployed' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ERROR:"* ]]
+}
+
+# ---- check 3: crash loops and Ready ----
+
+@test "check 3 fails at once on a container in CrashLoopBackOff, naming the Pod, the container and the restarts" {
+  fake_sleep
+  STUB_PODS=$'p1|Running|\np2|Running||False||app:CrashLoopBackOff:7' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ERROR:"*"p2"*"app"*"CrashLoopBackOff"*"7"* ]]
+  [ "$(one_second_sleeps)" -eq 0 ]
+}
+
+@test "check 3 fails on an init container in CrashLoopBackOff" {
+  STUB_PODS=$'p1|Pending||False|migrate:CrashLoopBackOff:3|' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"p1"*"migrate"*"CrashLoopBackOff"*"3"* ]]
+}
+
+@test "check 3 does not take another waiting reason for a crash loop, and a Running Pod with one is not Ready" {
+  fake_sleep
+  STUB_PODS=$'p1|Running||False||app:ContainerCreating:0' READY_WAIT_SECONDS=0 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not Ready"*"p1"* ]]
+}
+
+@test "check 3 fails on a Running Pod that is not Ready and names it, without waiting when READY_WAIT_SECONDS=0" {
+  fake_sleep
+  STUB_PODS=$'p1|Running|\np2|Running||False' READY_WAIT_SECONDS=0 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ERROR:"*"not Ready"*"p2"* ]]
+  [[ "$output" == *"(not Ready: p2;"* ]]
+  [ "$(one_second_sleeps)" -eq 0 ]
+}
+
+@test "check 3 treats a Pod without a Ready condition as not Ready" {
+  STUB_PODS=$'p1|Running||' READY_WAIT_SECONDS=0 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not Ready"*"p1"* ]]
+}
+
+@test "check 3 waits for Ready, one second a round, and passes when the Pods become Ready" {
+  fake_sleep
+  STUB_READY_AFTER=3 READY_WAIT_SECONDS=10 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(one_second_sleeps)" -eq 3 ]
+}
+
+@test "check 3 gives up after READY_WAIT_SECONDS and names the Pods that are not Ready" {
+  fake_sleep
+  STUB_PODS=$'p1|Running|\np2|Running||False' READY_WAIT_SECONDS=4 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(one_second_sleeps)" -eq 4 ]
+  [[ "$output" == *"not Ready"*"p2"* ]]
+}
+
+@test "check 3 waits 60 seconds for Ready by default" {
+  fake_sleep
+  STUB_PODS=$'p1|Running||False' run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(one_second_sleeps)" -eq 60 ]
+}
+
+@test "READY_WAIT_SECONDS=08 is 8 seconds; junk, a sign and an empty value are usage errors" {
+  fake_sleep
+  STUB_PODS=$'p1|Running||False' READY_WAIT_SECONDS=08 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(one_second_sleeps)" -eq 8 ]
+  for v in x -1 1.5 ""; do
+    READY_WAIT_SECONDS="$v" run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"READY_WAIT_SECONDS"* ]]
+  done
+}
+
+@test "check 3 stops waiting at once when a Pod turns into a crash loop" {
+  fake_sleep
+  STUB_PODS=$'p1|Running||False||app:CrashLoopBackOff:2' READY_WAIT_SECONDS=30 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(one_second_sleeps)" -eq 0 ]
+}
+
+@test "check 3 needs no Ready from a Pod that succeeded" {
+  STUB_PODS=$'p1|Running|\nmig|Succeeded||False' READY_WAIT_SECONDS=0 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "check 3 ignores a draining Pod that is not Ready" {
+  STUB_PODS=$'p1|Running|\nold|Running|2026-01-01T00:00:00Z|False' READY_WAIT_SECONDS=0 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+# ---- check 5: every Pod, no proxy ----
+
+@test "check 5 asks every live Pod of a component, one after the other, and prints the component once" {
+  STUB_PODNAMES_BACKEND=$'pod-backend-1|\npod-backend-2|\nold|2026-01-01T00:00:00Z' run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^backend health: OK$" <<<"$output")" -eq 1 ]
+  [ "$(grep -c "^frontend health: OK$" <<<"$output")" -eq 1 ]
+  grep -q "port-forward pod/pod-backend-1 :8000" "$STUB_LOG"
+  grep -q "port-forward pod/pod-backend-2 :8000" "$STUB_LOG"
+  run grep -q "port-forward pod/old" "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "check 5 fails when the second Pod answers 500 and names that Pod" {
+  STUB_PODNAMES_BACKEND=$'pod-backend-1|\npod-backend-2|' STUB_HTTP_500="pod-backend-2" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ERROR: backend health failed"*"pod-backend-2"* ]]
+  [[ "$output" != *"backend health: OK"* ]]
+}
+
+@test "check 5 fails when the first Pod answers 500 and does not ask the second" {
+  STUB_PODNAMES_BACKEND=$'pod-backend-1|\npod-backend-2|' STUB_HTTP_500="pod-backend-1" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pod-backend-1"* ]]
+}
+
+@test "check 5 skips a Pod that is gone when the API says so, if another Pod answered" {
+  STUB_PODNAMES_BACKEND=$'pod-backend-1|\npod-backend-2|' STUB_HTTP_DOWN="pod-backend-2" STUB_GONE="pod-backend-2" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"pod-backend-2"*"gone"* ]]
+  [[ "$output" == *"backend health: OK"* ]]
+}
+
+@test "check 5 skips a Pod that is being deleted when the API says so" {
+  STUB_PODNAMES_BACKEND=$'pod-backend-1|\npod-backend-2|' STUB_HTTP_DOWN="pod-backend-1" STUB_DELETING="pod-backend-1" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "check 5 fails when every Pod of a component went away: at least one must have answered" {
+  STUB_PODNAMES_BACKEND=$'pod-backend-1|\npod-backend-2|' STUB_HTTP_DOWN="pod-backend-1 pod-backend-2" STUB_GONE="pod-backend-1 pod-backend-2" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ERROR:"*"backend"*"answered"* ]]
+}
+
+@test "check 5 fails on a Pod that does not answer and still exists" {
+  STUB_PODNAMES_BACKEND=$'pod-backend-1|\npod-backend-2|' STUB_HTTP_DOWN="pod-backend-2" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pod-backend-2"* ]]
+}
+
+@test "check 5 asks curl to ignore every proxy" {
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q "^curl .*--noproxy [*] --max-time 5 " "$STUB_LOG"
+}
+
+@test "check 5 asks only the components of the list that have a health route, and says which were not asked" {
+  COMPONENTS="backend web-ui" WEB_UI_IMAGE_DIGEST="$D_OTHER" STUB_IMAGES_WEB_UI="p1||registry/img@$D_OTHER " run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"not asked"*"web-ui"*"frontend"* ]]
+  run grep -q "port-forward pod/pod-frontend" "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "--components backend asks the backend only" {
+  run bash "$SCRIPT" --components backend
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"not asked"*"frontend"* ]]
+  grep -q "port-forward pod/pod-backend" "$STUB_LOG"
+  run grep -q "port-forward pod/pod-frontend" "$STUB_LOG"
+  [ "$status" -ne 0 ]
+}
+
+# ---- inputs ----
+
+@test "COMPONENTS of blanks only is a usage error" {
+  COMPONENTS="  " run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"COMPONENTS"* ]]
+}
+
+@test "a component must be a lower-case DNS label" {
+  for c in Back_end -x x- "a.b" 'a/b'; do
+    COMPONENTS="backend $c" run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"component"* ]]
+  done
+}
+
+@test "COMPONENTS is split on blanks only: a pattern is never expanded against the files here" {
+  mkdir "$BATS_TEST_TMPDIR/here"
+  cd "$BATS_TEST_TMPDIR/here"
+  : > backend
+  : > frontend
+  COMPONENTS='*' run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "BACKEND_PORT and FRONTEND_PORT are numbers from 1 to 65535" {
+  for v in 0 65536 abc -1 "8 0" 999999999999999999999; do
+    BACKEND_PORT="$v" run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"BACKEND_PORT"* ]]
+    FRONTEND_PORT="$v" run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"FRONTEND_PORT"* ]]
+  done
+  BACKEND_PORT=65535 FRONTEND_PORT=1 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q "port-forward pod/pod-backend :65535" "$STUB_LOG"
+}
+
+@test "API_VERSION is v and a number, with an optional suffix" {
+  for v in "../v1" "v" "1" "v1/x" "V1" "v1 x" "v1?x"; do
+    API_VERSION="$v" run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"API_VERSION"* ]]
+  done
+  API_VERSION=v2beta1 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q "http://127.0.0.1:41000/api/v2beta1/health" "$STUB_LOG"
+}
+
+@test "an option without a value, or with an empty one, is a usage error (2)" {
+  for opt in --release --namespace --name --components; do
+    run bash "$SCRIPT" "$opt"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt"* ]]
+    run bash "$SCRIPT" "$opt" ""
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "a usage error prints the usage after the message; --help prints it and exits 0" {
+  run --separate-stderr bash "$SCRIPT" --bogus
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"unknown argument: --bogus"* ]]
+  [[ "$stderr" == *"Usage:"* ]]
+  [ -z "$output" ]
+  for h in -h --help; do
+    run --separate-stderr bash "$SCRIPT" "$h"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Usage:"*"--release"* ]]
+    [ -z "$stderr" ]
+  done
+}
+
+@test "a missing tool is exit 127 and one line names all the missing tools" {
+  mkdir -p "$BATS_TEST_TMPDIR/tools"
+  for t in bash env awk sed sort mktemp dirname cat date grep rm id kill sleep tr head tail printf; do
+    [ ! -e "/usr/bin/$t" ] || ln -sf "/usr/bin/$t" "$BATS_TEST_TMPDIR/tools/$t"
+  done
+  cp "$BATS_TEST_TMPDIR/bin/curl" "$BATS_TEST_TMPDIR/tools/"
+  PATH="$BATS_TEST_TMPDIR/tools" run bash "$SCRIPT"
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"missing tool"*"kubectl"*"helm"* ]]
+}
+
+@test "short kubectl calls carry the request limit, the port-forward never does" {
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  run grep -E ' get (secret|pods?) ' "$STUB_LOG"
+  [[ "$output" == *"--request-timeout=30s"* ]]
+  run grep -E ' get (secret|pods?) ' "$STUB_LOG"
+  run grep -v -- '--request-timeout=30s' <<<"$output"
+  [ "$status" -eq 1 ]
+  run grep -E 'port-forward.*request-timeout|request-timeout.*port-forward' "$STUB_LOG"
+  [ "$status" -eq 1 ]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q -- "--request-timeout=7s get secret" "$STUB_LOG"
+}
+
+@test "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number" {
+  for v in 0 x -3 05 ""; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* ]]
+  done
+}
+
+@test "what deploy-env.sh passes (RELEASE, NAMESPACE, COMPONENTS of ids, --name) is accepted" {
+  COMPONENTS="backend frontend" run bash "$SCRIPT" --name svc
+  [ "$status" -eq 0 ]
+  COMPONENTS="" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+# ---- signals and the library ----
+
+@test "INT and TERM during a health check end the run with 130 and 143 and remove the port-forward and its folder" {
+  tmp="$BATS_TEST_TMPDIR/tmp"
+  hang="$BATS_TEST_TMPDIR/curl-started-2"
+  mkdir -p "$tmp"
+  for pair in INT:130 TERM:143; do
+    sig="${pair%%:*}" want="${pair##*:}"
+    : > "$STUB_PORTS"
+    rm -f "$hang"
+    TMPDIR="$tmp" STUB_CURL_HANG="$hang" env --default-signal=INT bash "$SCRIPT" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+    pid=$!
+    for _ in $(seq 1 100); do [ -e "$hang" ] && break; sleep 0.05; done
+    [ -e "$hang" ]
+    kill "-$sig" "$pid"
+    rc=0
+    wait "$pid" || rc=$?
+    [ "$rc" -eq "$want" ]
+    read -r _ _ pf < "$STUB_PORTS"
+    run kill -0 "$pf"
+    [ "$status" -ne 0 ]
+    [ -z "$(ls -A "$tmp")" ]
+  done
+}
+
+@test "the script uses the library: its own fail and trap are gone, and no mapfile reads a process substitution" {
+  grep -q 'lib/common.sh' "$SCRIPT"
+  grep -q 'lib_err_trap' "$SCRIPT"
+  grep -q 'exit_hook_add' "$SCRIPT"
+  run grep -E '^[[:space:]]*fail\(\)|^[[:space:]]*(mapfile|readarray)[[:space:]]' "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ "$(grep -E '^[[:space:]]*trap ' "$SCRIPT" | grep -vc ' ERR$')" -eq 0 ]
 }

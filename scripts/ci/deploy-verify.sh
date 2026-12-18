@@ -2,45 +2,71 @@
 # deploy-verify.sh — read-only post-deploy sweep of one Helm release (kubectl, plus `helm get manifest` for the migration Job).
 #
 # Checks (the first failure exits 1):
-#   1. the release is `deployed` (its newest Helm release Secret has status=deployed)
+#   1. the release is `deployed`: its newest Helm release Secret (the highest version label) has status=deployed.
+#      A failed or unfinished upgrade fails here, although the revision before it is still `deployed`.
+#      Only the labels of the release Secrets are read, never their data.
 #   2. the migration Job named in the release manifest (one per revision), if it still exists, completed
-#   3. every pod of the service is Running (or Succeeded), a Job's Pods aside: check 2 judges this
+#   3. every pod of the service is Running (or Succeeded) and no container is in CrashLoopBackOff (init containers
+#      too: it fails at once, naming Pod, container and restart count). A Running Pod must also be Ready: it is
+#      polled, one second a round, for at most READY_WAIT_SECONDS, then the Pods that are not Ready are named.
+#      A Succeeded Pod needs no Ready. A Job's Pods are left out: check 2 judges this
 #      revision's migration Job, and an earlier revision's Failed Job keeps its Failed Pods (resource-
 #      policy keep, until its TTL), which would otherwise fail every deploy after a failed migration
 #   4. every pod of each component runs the expected image DIGEST (the pod's imageID)
-#   5. the backend and frontend health routes answer: each Pod is asked over a port-forward with the
-#      runner's curl, so no command runs inside a Pod and no ingress is needed
+#   5. the backend and frontend health routes answer: EVERY live Pod of the component is asked, one after the
+#      other, over a port-forward with the runner's curl (no proxy is used), so no command runs inside a Pod
+#      and no ingress is needed. A Pod that went away meanwhile (the API says it is gone or being deleted) is
+#      skipped, but at least one Pod per component must answer. Only the components of the list that have a
+#      health route (backend, frontend) are asked; the others are named as not asked.
 # Pods being deleted (deletionTimestamp set) are skipped in checks 3 to 5: after `helm --wait` the old
 # ReplicaSet's pods can still be draining with the old image. Checks 3 to 5 select this release's Pods
 # only (app.kubernetes.io/instance=RELEASE): the preview namespace holds one release per pull request,
 # and another release's Pods must neither fail nor pass this one's checks.
 #
+# Usage: deploy-verify.sh [--release R] [--namespace N] [--name L] [--components "a b"] [-h|--help]
+#
 # Inputs, flags win over env (a missing or malformed one exits 2):
 #   --release R        RELEASE        Helm release name
 #   --namespace N      NAMESPACE      app namespace of the release
 #   --name L           SERVICE_NAME   value of the app.kubernetes.io/name label (default: RELEASE)
-#   --components "a b" COMPONENTS     components to check (default: "backend frontend")
+#   --components "a b" COMPONENTS     components to check (default: "backend frontend"); each a lower-case DNS label,
+#                                     split on blanks (no pattern is expanded)
 #   <COMPONENT>_IMAGE_DIGEST          expected sha256:<64 hex> per component, env only; the name is the
 #                                     component uppercased with non-alphanumerics as _ (web-ui: WEB_UI_...)
-#   BACKEND_PORT (8000), FRONTEND_PORT (3000), API_VERSION (v1)
+#   BACKEND_PORT (8000), FRONTEND_PORT (3000)   1 to 65535
+#   API_VERSION (v1)                             v and a number, with an optional lower-case suffix (v2beta1)
+#   READY_WAIT_SECONDS (60)            whole seconds to wait for every Running Pod to be Ready (0: do not wait)
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS (30)  limit of each short kubectl call (a positive whole number); the
+#                                     port-forward has none
 #   PF_WAIT_SECONDS (30)               whole seconds (at least 1) to wait for each port-forward to print its local port;
 #                                     PF_WAIT_TRIES (0.2 s each) still works, deprecated
+#
+# Exit codes: 0 all checks passed; 1 a check failed; 2 misuse (the message and this usage go to stderr);
+# 127 a tool is missing; 130 on INT and 143 on TERM, after the port-forward and its folder are removed.
 set -Eeuo pipefail
+set -o errtrace
 
 # shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+# shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/migration-job-lib.sh"
+trap 'lib_err_trap "deploy-verify" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
-die_usage() { echo "deploy-verify: $*" >&2; exit 2; }
-fail() { echo "ERROR: $*" >&2; exit 1; }
+usage() { sed -n '/^# Usage:/,/^# Exit codes:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+die_usage() { echo "deploy-verify: $*" >&2; usage >&2; exit 2; }
+# The library's `fail` only reports; this ends the run with the check's message, as before.
+abort() { echo "ERROR: $*" >&2; exit 1; }
+need_value() { [[ $# -ge 2 && -n "$2" ]] || die_usage "$1 needs a value"; }
 
 RELEASE="${RELEASE:-}" NAMESPACE="${NAMESPACE:-}" SERVICE_NAME="${SERVICE_NAME:-}"
 COMPONENTS="${COMPONENTS:-backend frontend}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --release) RELEASE="${2:?--release needs a value}"; shift 2 ;;
-    --namespace) NAMESPACE="${2:?--namespace needs a value}"; shift 2 ;;
-    --name) SERVICE_NAME="${2:?--name needs a value}"; shift 2 ;;
-    --components) COMPONENTS="${2:?--components needs a value}"; shift 2 ;;
+    --release) need_value "$@"; RELEASE="$2"; shift 2 ;;
+    --namespace) need_value "$@"; NAMESPACE="$2"; shift 2 ;;
+    --name) need_value "$@"; SERVICE_NAME="$2"; shift 2 ;;
+    --components) need_value "$@"; COMPONENTS="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
     *) die_usage "unknown argument: $1" ;;
   esac
 done
@@ -48,13 +74,26 @@ done
 [[ -n "$NAMESPACE" ]] || die_usage "NAMESPACE (or --namespace) is required"
 SERVICE_NAME="${SERVICE_NAME:-$RELEASE}"
 
+# The list is split on blanks only: read -a does no pathname expansion.
+read -r -a COMPONENT_LIST <<<"$COMPONENTS"
+(( ${#COMPONENT_LIST[@]} > 0 )) || die_usage "COMPONENTS (or --components) names no component"
 declare -A EXPECT=()
-for c in $COMPONENTS; do
+for c in "${COMPONENT_LIST[@]}"; do
+  [[ "$c" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die_usage "component '$c' must be a lower-case DNS label (a-z, 0-9, -)"
   var="${c^^}"; var="${var//[^A-Z0-9_]/_}_IMAGE_DIGEST"
   [[ -n "${!var:-}" ]] || die_usage "$var is required"
   [[ "${!var}" =~ ^sha256:[0-9a-f]{64}$ ]] || die_usage "$var must be sha256:<64 hex>"
   EXPECT[$c]="${!var}"
 done
+
+BACKEND_PORT="${BACKEND_PORT:-8000}" FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+for var in BACKEND_PORT FRONTEND_PORT; do
+  [[ "${!var}" =~ ^[0-9]{1,5}$ ]] || die_usage "$var must be a port from 1 to 65535"
+  (( 10#${!var} >= 1 && 10#${!var} <= 65535 )) || die_usage "$var must be a port from 1 to 65535"
+  printf -v "$var" '%d' "$((10#${!var}))"
+done
+API_VERSION="${API_VERSION:-v1}"
+[[ "$API_VERSION" =~ ^v[0-9]+[a-z0-9]*$ ]] || die_usage "API_VERSION must look like v1 or v2beta1"
 
 if [[ -n "${PF_WAIT_TRIES:-}" ]]; then
   echo "⚠ PF_WAIT_TRIES is deprecated and goes at the next minor release: use PF_WAIT_SECONDS" >&2
@@ -66,100 +105,197 @@ PF_WAIT_SECONDS="${PF_WAIT_SECONDS:-30}"
 PF_WAIT_SECONDS=$((10#$PF_WAIT_SECONDS)) # a leading zero is not octal
 (( PF_WAIT_SECONDS > 0 )) || die_usage "PF_WAIT_SECONDS must be at least 1"
 
-K=(kubectl -n "$NAMESPACE")
+READY_WAIT_SECONDS="${READY_WAIT_SECONDS-60}" # set but empty is refused
+[[ "$READY_WAIT_SECONDS" =~ ^[0-9]{1,6}$ ]] || die_usage "READY_WAIT_SECONDS must be a whole number of seconds (0: do not wait)"
+READY_WAIT_SECONDS=$((10#$READY_WAIT_SECONDS))
+
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}" # set but empty is refused
+[[ "$DEPLOY_REQUEST_TIMEOUT_SECONDS" =~ ^[1-9][0-9]{0,5}$ ]] ||
+  die_usage "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero); unset it for the default 30"
+
+need_tool kubectl helm curl awk sed mktemp
+
+# K: a short call, with a request limit. KP: the port-forward, which has none.
+K=(kubectl -n "$NAMESPACE" "--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")
+KP=(kubectl -n "$NAMESPACE")
+
+# The port-forward and its folder, removed on every way out (EXIT, INT, TERM: the library runs this hook).
+PF_PID="" PF_DIR=""
+# shellcheck disable=SC2329  # runs through exit_hook_add
+pf_stop() {
+  if [[ -n "$PF_PID" ]]; then kill "$PF_PID" 2>/dev/null || true; fi
+  if [[ -n "$PF_DIR" ]]; then rm -rf "$PF_DIR"; fi
+}
+exit_hook_add pf_stop
+
 echo "Verifying release $RELEASE in $NAMESPACE"
 
 echo "== Check 1: Helm release status =="
-found="$("${K[@]}" get secret -l "owner=helm,name=${RELEASE},status=deployed" -o name)"
-[[ -n "$found" ]] || fail "release $RELEASE is not deployed"
+found="$("${K[@]}" get secret -l "owner=helm,name=${RELEASE},status=deployed" -o name)" || abort "could not read the release Secrets of $RELEASE"
+[[ -n "$found" ]] || abort "release $RELEASE is not deployed"
+# The newest revision is the highest version label (a number: 10 is newer than 9). Labels only, never the data.
+revisions="$("${K[@]}" get secret -l "owner=helm,name=${RELEASE}" \
+  -o jsonpath='{range .items[*]}{.metadata.labels.version}{"|"}{.metadata.labels.status}{"\n"}{end}')" || abort "could not read the release Secrets of $RELEASE"
+newest=-1 newest_status=""
+while IFS='|' read -r version rev_status; do
+  [[ -n "$version$rev_status" ]] || continue
+  [[ "$version" =~ ^[0-9]{1,9}$ ]] || abort "a release Secret of $RELEASE has the version label '$version', which is not a number"
+  if (( 10#$version > newest )); then newest=$((10#$version)); newest_status="$rev_status"; fi
+done <<<"$revisions"
+(( newest >= 0 )) || abort "release $RELEASE is not deployed"
+[[ "$newest_status" == "deployed" ]] ||
+  abort "release $RELEASE: its newest revision $newest is ${newest_status:-without a status}, not deployed (see helm history $RELEASE -n $NAMESPACE)"
 echo "release deployed"
 
 echo "== Check 2: Migration Job =="
 # One Job per release revision stays until its TTL; this deploy's is the one the release manifest names.
 mig_rc=0
 migs="$(migration_job_lib::status "$NAMESPACE" "$RELEASE")" || mig_rc=$?
-(( mig_rc == 0 )) || fail "migration job lookup failed: $migs"
+(( mig_rc == 0 )) || abort "migration job lookup failed: $migs"
 migs="${migs#*|}"
 if [[ -z "$migs" ]]; then
   echo "no migration job (cleaned up after its TTL): ok"
 else
   while IFS='|' read -r ok failed cond; do
     [[ "$ok" == "1" ]] && continue
-    if [[ "$cond" == "True" || "${failed:-0}" != "0" ]]; then fail "migration job failed"; fi
-    fail "migration job did not complete"
+    if [[ "$cond" == "True" || "${failed:-0}" != "0" ]]; then abort "migration job failed"; fi
+    abort "migration job did not complete"
   done <<<"$migs"
   echo "migration job completed"
 fi
 
 echo "== Check 3: Pod status =="
-pods="$("${K[@]}" get pods -l "app.kubernetes.io/name=${SERVICE_NAME},app.kubernetes.io/instance=${RELEASE},!batch.kubernetes.io/job-name" \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{.metadata.deletionTimestamp}{"\n"}{end}')"
-live=0
-while IFS='|' read -r name phase deleting; do
-  [[ -n "$name" && -z "$deleting" ]] || continue
-  live=$((live + 1))
-  echo "$name $phase"
-  [[ "$phase" == "Running" || "$phase" == "Succeeded" ]] || fail "not all pods are Running ($name is $phase)"
-done <<<"$pods"
-(( live > 0 )) || fail "not all pods are Running (none found)"
+# One line a Pod: name|phase|deletionTimestamp|Ready|init containers|containers; a container is NAME:WAITING-REASON:RESTARTS.
+POD_FORMAT='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"|"}'
+POD_FORMAT+='{range .status.initContainerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{" "}{end}{"|"}'
+POD_FORMAT+='{range .status.containerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{" "}{end}{"\n"}{end}'
+# crash_scan POD KIND TOKEN...: sets bad (once) for a container that waits in CrashLoopBackOff.
+crash_scan() {
+  local pod="$1" kind="$2" tok cname reason restarts
+  shift 2
+  for tok in "$@"; do
+    IFS=: read -r cname reason restarts <<<"$tok"
+    if [[ "$reason" == "CrashLoopBackOff" ]]; then
+      bad="${bad:-Pod $pod: $kind $cname is in CrashLoopBackOff (restart count ${restarts:-0})}"
+    fi
+  done
+}
+# pods_state: reads $pods; sets live, shown (a line a live Pod), bad (the first hard failure) and notready (names).
+pods_state() {
+  local name phase deleting ready inits states
+  local -a init_toks state_toks
+  live=0 shown="" bad="" notready=""
+  while IFS='|' read -r name phase deleting ready inits states; do
+    [[ -n "$name" && -z "$deleting" ]] || continue
+    live=$((live + 1))
+    shown+="$name $phase"$'\n'
+    read -r -a init_toks <<<"$inits"
+    read -r -a state_toks <<<"$states"
+    crash_scan "$name" "init container" ${init_toks[@]+"${init_toks[@]}"}
+    crash_scan "$name" "container" ${state_toks[@]+"${state_toks[@]}"}
+    if [[ "$phase" != "Running" && "$phase" != "Succeeded" ]]; then
+      bad="${bad:-not all pods are Running ($name is $phase)}"
+    elif [[ "$phase" == "Running" && "$ready" != "True" ]]; then
+      notready+="${notready:+ }$name"
+    fi
+  done <<<"$pods"
+  if (( live == 0 )); then bad="${bad:-not all pods are Running (none found)}"; fi
+}
+waited=0
+while :; do
+  pods="$("${K[@]}" get pods -l "app.kubernetes.io/name=${SERVICE_NAME},app.kubernetes.io/instance=${RELEASE},!batch.kubernetes.io/job-name" \
+    -o jsonpath="$POD_FORMAT")" || abort "could not list the pods of $RELEASE"
+  pods_state
+  if [[ -n "$bad" ]]; then printf '%s' "$shown"; abort "$bad"; fi
+  [[ -n "$notready" ]] || break
+  if (( waited >= READY_WAIT_SECONDS )); then
+    printf '%s' "$shown"
+    abort "not all pods are Ready after ${READY_WAIT_SECONDS}s (not Ready: $notready; look at kubectl -n $NAMESPACE describe pod NAME)"
+  fi
+  sleep 1
+  waited=$((waited + 1))
+done
+printf '%s' "$shown"
 echo "all pods Running"
 
 echo "== Check 4: Image digests =="
-for c in $COMPONENTS; do
+for c in "${COMPONENT_LIST[@]}"; do
   lines="$("${K[@]}" get pods -l "app.kubernetes.io/component=${c},app.kubernetes.io/instance=${RELEASE}" \
-    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"|"}{range .status.containerStatuses[*]}{.imageID}{" "}{end}{"\n"}{end}')"
+    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"|"}{range .status.containerStatuses[*]}{.imageID}{" "}{end}{"\n"}{end}')" || abort "could not list the $c pods"
   seen=0
   while IFS='|' read -r pod deleting ids; do
     [[ -n "$pod" && -z "$deleting" ]] || continue
     seen=$((seen + 1))
-    [[ "$ids" == *"@${EXPECT[$c]} "* ]] || fail "$c pod $pod digest mismatch (expected ${EXPECT[$c]}, running ${ids% })"
+    [[ "$ids" == *"@${EXPECT[$c]} "* ]] || abort "$c pod $pod digest mismatch (expected ${EXPECT[$c]}, running ${ids% })"
     echo "  $c $pod: ${EXPECT[$c]}"
   done <<<"$lines"
-  (( seen > 0 )) || fail "no $c pods found"
+  (( seen > 0 )) || abort "no $c pods found"
 done
 echo "all running images match the expected digests"
 
 echo "== Check 5: Health endpoints =="
 # A 2xx is healthy. A 3xx is not (curl follows no redirect without -L), and neither is anything that
-# fails to answer within 5 seconds.
+# fails to answer within 5 seconds. --noproxy: a proxy that answers must never stand in for the Pod.
 http_ok() {
   local code
-  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$1" 2>/dev/null)" || return 1
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 "$1" 2>/dev/null)" || return 1
   [[ "$code" =~ ^2[0-9][0-9]$ ]]
 }
-# Forward a random local port to one live Pod of the component, ask it, then stop the forward.
-health() {
-  local comp="$1" port="$2" path="$3" pod dir log pf local_port="" ok=1 i
-  pod="$("${K[@]}" get pods -l "app.kubernetes.io/component=${comp},app.kubernetes.io/instance=${RELEASE}" \
-    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"\n"}{end}' \
-    | awk -F'|' '$1 != "" && $2 == "" && !n++ {print $1}')"
-  [[ -n "$pod" ]] || fail "no $comp pod to check"
-  dir="$(mktemp -d)" # private (mode 700); removed with the forward
-  log="$dir/port-forward.log"
-  "${K[@]}" port-forward "pod/${pod}" ":${port}" >"$log" 2>&1 &
-  pf=$!
-  # A run that exits or is stopped mid-check must not leave the forward running.
-  # shellcheck disable=SC2064 # expand pf and dir now: they are this call's
-  trap "kill $pf 2>/dev/null; rm -rf '$dir'" EXIT
-  # shellcheck disable=SC2064
-  trap "kill $pf 2>/dev/null; rm -rf '$dir'; exit 130" INT
-  # shellcheck disable=SC2064
-  trap "kill $pf 2>/dev/null; rm -rf '$dir'; exit 143" TERM
+# ask_pod POD PORT PATH: forward a random local port to the Pod, ask it, stop the forward. 0 answered 2xx, 1 not.
+ask_pod() {
+  local pod="$1" port="$2" path="$3" log local_port="" ok=1 i
+  PF_DIR="$(mktemp -d)" # private (mode 700); removed with the forward
+  log="$PF_DIR/port-forward.log"
+  "${KP[@]}" port-forward "pod/${pod}" ":${port}" >"$log" 2>&1 &
+  PF_PID=$!
   for ((i = 0; i < PF_WAIT_SECONDS * 5; i++)); do
     local_port="$(sed -n '/^Forwarding from 127\.0\.0\.1:/{s/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p;q;}' "$log")"
     [[ -z "$local_port" ]] || break
-    kill -0 "$pf" 2>/dev/null || break
+    kill -0 "$PF_PID" 2>/dev/null || break
     sleep 0.2
   done
   if [[ -n "$local_port" ]] && http_ok "http://127.0.0.1:${local_port}${path}"; then ok=0; fi
-  kill "$pf" 2>/dev/null || true
-  wait "$pf" 2>/dev/null || true
-  rm -rf "$dir"
-  trap - EXIT INT TERM
-  (( ok == 0 )) || fail "$comp health failed"
+  kill "$PF_PID" 2>/dev/null || true
+  wait "$PF_PID" 2>/dev/null || true
+  rm -rf "$PF_DIR"
+  PF_PID="" PF_DIR=""
+  return "$ok"
+}
+# pod_gone POD: true when the API says the Pod does not exist or is being deleted. Any other answer, or an API error, is false.
+pod_gone() {
+  local out
+  out="$("${K[@]}" get pod "$1" --ignore-not-found -o jsonpath='{.metadata.deletionTimestamp}{"|"}{.metadata.name}')" || return 1
+  [[ -z "$out" || -n "${out%%|*}" ]]
+}
+# health COMPONENT PORT PATH: every live Pod of the component, one after the other.
+health() {
+  local comp="$1" port="$2" path="$3" listing pod deleting asked=0 answered=0 rc
+  listing="$("${K[@]}" get pods -l "app.kubernetes.io/component=${comp},app.kubernetes.io/instance=${RELEASE}" \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"\n"}{end}')" || abort "could not list the $comp pods"
+  while IFS='|' read -r pod deleting; do
+    [[ -n "$pod" && -z "$deleting" ]] || continue
+    asked=$((asked + 1))
+    rc=0
+    ask_pod "$pod" "$port" "$path" || rc=$?
+    if (( rc == 0 )); then answered=$((answered + 1)); continue; fi
+    if pod_gone "$pod"; then echo "$comp pod $pod is gone or being deleted: skipped"; continue; fi
+    abort "$comp health failed (pod $pod)"
+  done <<<"$listing"
+  (( asked > 0 )) || abort "no $comp pod to check"
+  (( answered > 0 )) || abort "no $comp pod answered the health route"
   echo "$comp health: OK"
 }
-health backend "${BACKEND_PORT:-8000}" "/api/${API_VERSION:-v1}/health"
-health frontend "${FRONTEND_PORT:-3000}" "/"
+not_asked=()
+for c in "${COMPONENT_LIST[@]}"; do
+  case "$c" in
+    backend) health backend "$BACKEND_PORT" "/api/${API_VERSION}/health" ;;
+    frontend) health frontend "$FRONTEND_PORT" "/" ;;
+    *) not_asked+=("$c (no health route known)") ;;
+  esac
+done
+for c in backend frontend; do
+  [[ " ${COMPONENT_LIST[*]} " == *" $c "* ]] || not_asked+=("$c (not in COMPONENTS)")
+done
+if (( ${#not_asked[@]} > 0 )); then echo "health not asked: ${not_asked[*]}"; fi
 
 echo "== Verification complete: all checks passed =="
