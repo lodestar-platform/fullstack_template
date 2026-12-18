@@ -245,6 +245,15 @@ kubectl --request-timeout=30s get --raw /version" ]   # the probe, then the call
   [ "$(tail -n1 "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
 }
 
+@test "require_kube keeps the guard when the probe of timeout itself times out (124)" {
+  stub_kube_answer
+  stub timeout 'if [[ "$*" == *" true" ]]; then exit 124; fi; shift 4; exec "$@"'
+  run lib 'require_kube; echo passed'
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  grep -qx "timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version" "$STUB_LOG"
+}
+
 @test "require_kube ends after the limit plus 5 seconds when kubectl sits in a sign-in that ignores its limit and its input" {
   stub kubectl 'exec sleep 60'
   SECONDS=0
