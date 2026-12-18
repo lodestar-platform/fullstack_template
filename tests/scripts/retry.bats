@@ -113,3 +113,75 @@ FLAKY
   [[ "$output" == *"::warning::attempt 1/3 of '$BATS_TEST_TMPDIR/flaky' failed with status 3"* ]]
   [[ "$output" != *hunter2* ]]
 }
+
+@test "numbers are decimal: 08 is accepted, 010 is ten attempts, a delay of 08 is eight seconds" {
+  run bash "$SCRIPT" 08 0 5 true
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" 010 0 5 "$BATS_TEST_TMPDIR/flaky" 99
+  [ "$status" -eq 3 ]
+  [ "$(wc -l < "$COUNT")" -eq 10 ]
+  run bash "$SCRIPT" 2 08 05 "$BATS_TEST_TMPDIR/flaky" 99
+  [ "$status" -eq 3 ]
+  stub_called "sleep 8"
+  stub_called "timeout -k 10 5 "
+}
+
+@test "TIMEOUT 0 would switch the limit off: refused with exit 2, nothing run" {
+  run bash "$SCRIPT" 3 1 0 true
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"TIMEOUT must be at least 1"* ]]
+  run bash "$SCRIPT" 3 1 000 true
+  [ "$status" -eq 2 ]
+  run ! stub_called "timeout"
+}
+
+@test "a command that is not found (127) or cannot run (126) is tried once, with its status" {
+  stub timeout 'exit 127'
+  run -127 bash "$SCRIPT" 3 1 5 nosuch-tool
+  [ "$status" -eq 127 ]
+  [ "$(grep -c '^timeout ' "$STUB_LOG")" -eq 1 ]
+  [[ "$output" == *"'nosuch-tool' cannot be run (status 127)"* ]]
+  stub timeout 'exit 126'
+  run -126 bash "$SCRIPT" 3 1 5 not-executable
+  [ "$status" -eq 126 ]
+  [ "$(grep -c '^timeout ' "$STUB_LOG")" -eq 2 ]
+}
+
+# The real timeout; the launcher gives the script back its default TERM and INT (a background start ignores INT).
+hang_start() { # SIGNAL: start retry.sh on a command that waits, send SIGNAL, leave the status in $got
+  stub timeout 'exec /usr/bin/timeout "$@"'
+  printf '#!/usr/bin/env bash\necho $$ > "%s/pid"\necho run >> "$COUNT"\nexec /usr/bin/sleep 60\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/hang"
+  chmod +x "$BATS_TEST_TMPDIR/hang"
+  python3 -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+os.execvp("bash", ["bash"] + sys.argv[1:])' "$SCRIPT" 3 0 60 "$BATS_TEST_TMPDIR/hang" &
+  launched=$!
+  for _ in $(seq 1 100); do [ -s "$BATS_TEST_TMPDIR/pid" ] && break; /usr/bin/sleep 0.1; done
+  [ -s "$BATS_TEST_TMPDIR/pid" ]
+  kill -"$1" "$launched"
+  got=0
+  wait "$launched" || got=$?
+}
+
+hang_clean() { kill "$(cat "$BATS_TEST_TMPDIR/pid")" 2>/dev/null || true; }
+
+@test "TERM to the script stops the running command, ends with 143 and starts no further attempt" {
+  hang_start TERM
+  alive=0
+  kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")" 2>/dev/null && alive=1
+  hang_clean
+  [ "$got" -eq 143 ]
+  [ "$alive" -eq 0 ]
+  [ "$(wc -l < "$COUNT")" -eq 1 ]
+}
+
+@test "INT to the script stops the running command, ends with 130 and starts no further attempt" {
+  hang_start INT
+  alive=0
+  kill -0 "$(cat "$BATS_TEST_TMPDIR/pid")" 2>/dev/null && alive=1
+  hang_clean
+  [ "$got" -eq 130 ]
+  [ "$alive" -eq 0 ]
+  [ "$(wc -l < "$COUNT")" -eq 1 ]
+}
