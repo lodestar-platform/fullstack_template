@@ -389,7 +389,10 @@ password is generated once into `.local/kind/values.yaml` and kept with the clus
 commit's chart is installed with its own `values.local.yaml`, and only those of this run's overrides
 (the built images, the scrape peers) that its `values.yaml` knows. After the first `helm test` the
 run creates a Job from each backup CronJob, as admin: the backup must write a dump and the verify
-Job must restore that same dump.
+Job must restore that same dump. Then `scripts/db-backup.sh` runs as admin against the same database, with
+the chart's PostgreSQL client image (by digest) as its fetch Pod: it must save exactly one `.sql.gz` that `gzip -t`
+accepts and that ends with `-- PostgreSQL database dump complete`, and leave no `backup-fetch-` Pod or `-ondemand-`
+Job behind.
 
 **`helm test`** (`templates/tests/release-test.yaml`) renders only with `tests.enabled` (off by
 default; `values.local.yaml` and the kind run turn it on), so no dev, qa or production release
