@@ -191,8 +191,22 @@ fixture() {
   run lib 'need_cmd bash sed'
   [ "$status" -eq 0 ]
   run lib 'need_cmd bash fx-no-such-a fx-no-such-b'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 127 ]
   [ "$output" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
+}
+
+@test "need_cmd honours LIB_EXIT, and exits 127 when it is unset" {
+  LIB_EXIT=3 run lib 'need_cmd fx-no-such-a'
+  [ "$status" -eq 3 ]
+  run lib 'unset LIB_EXIT; need_cmd fx-no-such-a'
+  [ "$status" -eq 127 ]
+}
+
+@test "require_env_keys honours LIB_EXIT, and exits 2 when it is unset" {
+  LIB_EXIT=3 run lib 'declare -A ENVV=(); require_env_keys A'
+  [ "$status" -eq 3 ]
+  run lib 'unset LIB_EXIT; declare -A ENVV=(); require_env_keys A'
+  [ "$status" -eq 2 ]
 }
 
 @test "require_kube needs kubectl and a reachable cluster" {
@@ -487,14 +501,23 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "[v][]" ]
 }
 
+@test "require_env_keys exits 2 for an empty key, and for only the second key missing" {
+  run lib 'declare -A ENVV=([A]=1 [B]=); require_env_keys A B'
+  [ "$status" -eq 2 ]
+  [ "$output" = "❌ env file is missing required key(s): B" ]
+  run lib 'declare -A ENVV=([A]=1); require_env_keys A B'
+  [ "$status" -eq 2 ]
+  [ "$output" = "❌ env file is missing required key(s): B" ]
+}
+
 @test "require_env_keys checks its second key too (it took it for the array name and skipped it)" {
   run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "❌ env file is missing required key(s): E Z" ]
   run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
   [ "$status" -eq 0 ]
   run lib 'declare -A ENVV=([A]=1); require_env_keys A ENVV'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "❌ env file is missing required key(s): ENVV" ]
 }
 
@@ -531,9 +554,9 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "✗ missing required variable(s): A missing; set them in the environment" ]
 }
 
-@test "require_env_keys reads ENVV, not the environment, and exits 1" {
+@test "require_env_keys reads ENVV, not the environment, and exits 2" {
   FX_A=1 run lib 'declare -A ENVV=(); require_env_keys FX_A'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "❌ env file is missing required key(s): FX_A" ]
 }
 
