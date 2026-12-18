@@ -28,6 +28,7 @@ STUB
   cat > "$B/kind" <<'STUB'
 #!/usr/bin/env bash
 echo "kind $*" >> "$LOG"
+[[ -z "${STUB_KIND_FAIL-}" ]] || exit "$STUB_KIND_FAIL"
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 echo "umask $(umask)" >> "$LOG"
 if [[ "$1 $2" == "create cluster" && -e "$6" ]]; then echo "before $(mode "$6")" >> "$LOG"; fi
@@ -169,4 +170,49 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [ "$(mode "$KIND_DIR")" = 700 ]
+}
+
+@test "--help prints the usage on stdout and exits 0 with no tool on PATH" {
+  PATH="/usr/bin:/bin" run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: kind-up.sh"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "a missing --node value, an unknown leg and an unknown option exit 2 with their old text" {
+  run bash "$SCRIPT" --node
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--node needs a leg"* ]]
+  run bash "$SCRIPT" --node oldest
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no leg 'oldest' in tools/kind-nodes.tsv (floor or newest)"* ]]
+  run bash "$SCRIPT" --name lab
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown option '--name' (try --help)"* ]]
+  [ -z "$(cat "$LOG")" ]
+}
+
+@test "a node image mismatch exits 1 with its message" {
+  STUB_NODE_IMAGE="kindest/node:v1.0.0" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"fst already runs kindest/node:v1.0.0, not the floor image $FLOOR: run make kind-down first"* ]]
+}
+
+@test "stdout is the kind-up lines only; the banner and the step table go to stderr" {
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "kind-up: fst is up; KUBECONFIG=$KIND_DIR/kubeconfig" ]
+  [[ "$stderr" == *"kind-up"* && "$stderr" == *"cluster=fst leg=floor"* ]]
+  [[ "$stderr" == *"create cluster fst"* && "$stderr" == *"1 step(s)"* ]]
+  run --separate-stderr bash "$SCRIPT" --delete
+  [ "$status" -eq 0 ]
+  [ "$output" = "kind-up: deleted fst" ]
+  [[ "$stderr" == *"delete cluster fst"* && "$stderr" == *"2 step(s)"* ]]
+}
+
+@test "a failing kind keeps its exit code, names the line, and fails the step" {
+  STUB_KIND_FAIL=7 run bash "$SCRIPT"
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"failed at kind-up:"*"(exit 7): kind create cluster"* ]]
+  [[ "$output" == *"create cluster fst"*"(exit"* ]]
 }
