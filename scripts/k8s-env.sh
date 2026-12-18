@@ -145,8 +145,11 @@ while [[ $# -gt 0 ]]; do
     -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     # Only the option's name and no argument's text: either may be (half of) a --set value.
-    -*) die "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)" ;;
-    *)  die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)" ;;
+    *)
+      # Only a name with the form of an option (--name or -x, up to the first "=") is printed.
+      [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] \
+        || die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"
+      die "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)" ;;
   esac
 done
 

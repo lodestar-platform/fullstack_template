@@ -808,3 +808,26 @@ boot_cluster_rules() {
   [[ "$output" != *pw1* ]]
   [[ "$output" == *"--set secrets.dbPassword=*** --history-max"* ]]
 }
+
+@test "a mistyped option or a stray word is refused without its value (exit 2)" {
+  for args in "--set=secrets.dbPassword=SENTINEL-pw" "--timeout --set secrets.dbPassword=SENTINEL-pw" \
+              "--set k=abc -x9Q" "--set=secrets.dbPassword=SENTINEL-pw --yes"; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" dev --context kind-x "${V[@]}" $args
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL-pw* && "$output" != *x9Q* ]]
+    [[ "$output" == *"unknown option"* || "$output" == *"unexpected argument"* ]]
+  done
+  run bash "$SCRIPT" dev --context kind-x --bogus-opt=abc
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown option '--bogus-opt'"* && "$output" != *abc* ]]
+  run bash "$SCRIPT" SENTINEL-pw --context kind-x
+  [ "$status" -eq 2 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+}
+
+@test "--help says the printed steps hide the values of --set and --chart-set" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"hide the values of --set"*"--chart-set"*"cannot be copied"* ]]
+}

@@ -55,6 +55,8 @@
 #   --timeout        each upgrade's --wait (default 9m)
 #   --dry-run        check everything and print the steps and the objects it would keep; change nothing
 #   --yes            no confirmation (needed without a terminal)
+# The steps it prints hide the values of --set, --set-string and --chart-set (--set KEY=***): those
+# lines cannot be copied and run as they are.
 # Needs helm, kubectl, jq and the pinned yq (mise.toml), and cluster-admin rights in that context.
 # ===========================================================================
 set -Eeuo pipefail
@@ -77,13 +79,20 @@ masked() {
   done
   printf '%s' "$out"
 }
+# bad_arg ARG — refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of
+# one (--name or -x, up to the first "="): any other text may be a value, or half of one.
+bad_arg() {
+  local n="${1%%=*}"
+  [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)" 2
+  die "unknown option '$n' (try --help)" 2
+}
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'" 2; }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
   dev|qa|production|local) DEPLOY_ENV="$1"; shift ;;
-  *) die "unknown environment '$1' (dev, qa, production or local)" 2 ;;
+  *) die "unknown environment (dev, qa, production or local; the text given is not printed)" 2 ;;
 esac
 release=your-service-name namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
 values=(-f "$CHART/values.$DEPLOY_ENV.yaml")
@@ -110,7 +119,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) dry_run=true; shift ;;
     --yes) yes=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) die "unknown option '$1' (try --help)" 2 ;;
+    *) bad_arg "$1" ;;
   esac
 done
 [[ -n "$context" ]] || die "--context NAME is required: the kube context to migrate in" 2

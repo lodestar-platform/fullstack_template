@@ -25,7 +25,7 @@ setup() {
 if [[ -n "${STUB_UPGRADE_WAIT-}" && "$1" == upgrade ]]; then
   trap 'echo "helm: cancelling"; sleep 0.3; echo done > "$LOG.cancelled"; exit 130' INT
   : > "$LOG.ready"
-  while :; do sleep 0.1; done
+  for ((i = 0; i < 200; i++)); do sleep 0.1; done  # bounded: about 20 s, if the test's python dies
 fi
 # The bootstrap's render (and its render of the app's Role); the release's render (for the
 # migration) is the stored manifest itself.
@@ -426,6 +426,14 @@ STUB
   [ ! -e "$LOG.pipe" ]
 }
 
+@test "--set values: helm gets the script's own stdout and stderr on the migration path too" {
+  rc=0
+  STUB_MANIFEST="$NS_DOC" bash "$SCRIPT" apply --env dev --release svc --no-wait --set a=bcde > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || rc=$?
+  [ "$rc" -eq 0 ]
+  [ "$(grep -c "^helm upgrade" "$LOG")" -eq 3 ]
+  [ ! -e "$LOG.pipe" ]
+}
+
 @test "--set values: an INT to the process group lets helm finish its cancel; the exit code is helm's 130" {
   out="$BATS_TEST_TMPDIR/out"
   rc="$(STUB_UPGRADE_WAIT=1 SCRIPT="$SCRIPT" OUT="$out" python3 -I - <<'PY'
@@ -474,6 +482,16 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" != *SENTINEL-pw* ]]
   [[ "$output" == *"unexpected argument"* ]]
+}
+
+@test "a second word that starts with - is not printed as an option unless it has the form of one" {
+  run bash "$SCRIPT" apply --env dev --set k=abc -x9Q
+  [ "$status" -eq 1 ]
+  [[ "$output" != *x9Q* ]]
+  [[ "$output" == *"unexpected argument"* ]]
+  run bash "$SCRIPT" apply --env dev --bogus-opt=abc
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown option: --bogus-opt "* && "$output" != *abc* ]]
 }
 
 @test "--help says the script never prints VALUE and that helm's own error can" {

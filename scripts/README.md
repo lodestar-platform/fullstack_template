@@ -177,6 +177,9 @@ checks and refuses:
 ./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values values.secret.yaml --dry-run
 ```
 
+The steps it prints hide the values of `--set`, `--set-string` and `--chart-set` (`--set KEY=***`), so those lines cannot be
+copied and run as they are; a mistyped option is named, never repeated with its value.
+
 ### `kind-up.sh` and `kind-deploy.sh`
 `kind-up.sh` creates, reuses or (`--delete`) deletes the local kind cluster **`fst`**, always with
 `--name fst` and the kubeconfig `.local/kind/kubeconfig`, on a node image pinned in
