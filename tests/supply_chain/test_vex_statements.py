@@ -28,10 +28,11 @@ JUSTIFICATIONS = {
     "vulnerable_code_cannot_be_controlled_by_adversary",
     "inline_mitigations_already_exist",
 }
-# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Three were changed
+# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Four were changed
 # once since, with the owner's approval (check-ci-hardening.sh: wording only;
 # tools-install.sh: download retries; scan-vulnerabilities.sh: a failed report write is an error,
-# stray options and words exit 2).
+# stray options and words exit 2; verify-image-digest.sh: the digest env is parsed as data, never
+# sourced, and --digest must be a variable name).
 FROZEN_BLOBS = {
     "_helpers.sh": "6e0ba1f1e1881b7b7cd4b6d8bf202b73f3aced9a",
     "sbom-generate.sh": "35889cdaf07d3f95ac2a82e9ced6188481159e2f",
@@ -39,7 +40,7 @@ FROZEN_BLOBS = {
     "scan-licenses.sh": "a35e8dc10ae872be399dcb60f006e3f08b526a00",
     "check-ci-hardening.sh": "7ddce5a99d9bc1dc00a9ea33d93e2cb06123327e",
     "tools-install.sh": "ad7fd00f6d3f36453bbe5376192d5a8207a79ee0",
-    "verify-image-digest.sh": "d0896c0b5ea2c52499e35247336d1223ae1f43e7",
+    "verify-image-digest.sh": "fd4f9dab60247881e577c7e89a1b824f1359eaef",
 }
 TODAY = datetime.now(UTC).date()
 FUTURE = (TODAY + timedelta(days=30)).isoformat()

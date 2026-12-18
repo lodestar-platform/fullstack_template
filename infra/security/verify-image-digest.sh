@@ -79,7 +79,9 @@ while IFS= read -r line || [ -n "${line}" ]; do
     if [ "${BASH_REMATCH[1]}" = "${KEY}" ]; then CAPTURED_RAW="${BASH_REMATCH[2]}"; fi
     continue
   fi
-  error "${DIGEST_ENV}:${lineno}: not a KEY=VALUE line (the digest env is read as data: KEY=VALUE, a comment, or blank)"
+  hint="KEY=VALUE, a comment, or blank"
+  if [[ "${line}" == *$'\r' ]]; then hint="the line ends in a carriage return (CRLF): convert the file to LF line endings"; fi
+  error "${DIGEST_ENV}:${lineno}: not a KEY=VALUE line (the digest env is read as data: ${hint})"
   exit 2
 done < "${DIGEST_ENV}"
 CAPTURED="$(printf '%s' "${CAPTURED_RAW}" | sed -n 's/^.*\(sha256:[0-9a-f]\{64\}\).*/\1/p' | head -n1)"

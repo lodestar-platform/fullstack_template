@@ -34,7 +34,7 @@ REVIEWED = {
         "| head -n1": "frozen; find in a fresh 2-level extract of one archive: a line or two",
     },
     "infra/security/verify-image-digest.sh": {
-        "| head -n1": "frozen; the input is one image reference, so sed prints at most one line",
+        "| head -n1": "frozen; each input is one line (a parsed KEY=VALUE value, or the --actual reference), so sed prints at most one line",
     },
     "scripts/db-backup.sh": {
         "| head -n1' || true": "runs in the Pod's sh, without pipefail, and || true besides",

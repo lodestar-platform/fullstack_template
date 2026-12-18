@@ -132,3 +132,16 @@ setup() {
   [[ "$output" == *"--digest must be a variable name"* ]]
   [ ! -e "$MARK" ]
 }
+
+@test "a last line with no trailing newline is still read" {
+  printf 'DEMO_IMAGE_DIGEST=%s' "$A" > image-digests.env
+  run bash "$SCRIPT" --digest DEMO_IMAGE_DIGEST --actual "$A"
+  [ "$status" -eq 0 ]
+}
+
+@test "a CRLF file is refused at its first line, naming the line ending as the fix" {
+  printf 'DEMO_IMAGE_DIGEST=%s\r\n' "$A" > image-digests.env
+  run bash "$SCRIPT" --digest DEMO_IMAGE_DIGEST --actual "$A"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"image-digests.env:1: not a KEY=VALUE line"*"(CRLF): convert the file to LF line endings"* ]]
+}
