@@ -30,8 +30,14 @@
 # older than OPEN_PRS_LISTED_AT (when set), and `helm status` still says `release: not found` right before the
 # delete. When the read fails, that part ends with exit 1 and deletes nothing; the releases are still handled.
 #
-# --pr: when a step fails, one ::error:: line names the step and what is still there, then the commands that
-# remove the rest by hand are printed. "Removed the preview" is printed only when something was removed.
+# When a step fails (--pr, and each preview of a sweep), one ::error:: line names the step and what is still
+# there, then one line gives the command that runs the script again with --pr (with NAMESPACE, DB_SUFFIX and
+# DEPLOY_TIMEOUT when they were given): it asks Helm before each delete, so it is safe to paste. After a
+# failed uninstall it asks Helm again and names only what is left. "Removed the preview" is printed only when
+# something was removed.
+#
+# A release that someone uninstalled by hand with --keep-history is not in the list of the sweep, which keeps
+# it (its Jobs and volume stay with it); `--pr N` removes it.
 # Exit: 0 done, 1 a step or a read failed, 2 wrong use (an unknown option, a missing or refused variable),
 # 127 a tool is missing.
 #
@@ -50,7 +56,8 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-trap 'lib_err_trap "preview-cleanup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+err_trap_on() { trap 'lib_err_trap "preview-cleanup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR; }
+err_trap_on
 
 # The script's own exits. The library's `fail` only reports and does not exit, so it is not used here.
 stop() { echo "::error::$*" >&2; exit 1; }
@@ -69,11 +76,15 @@ usage() {
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 [[ -n "${SERVICE_NAME:-}" ]] || refuse "SERVICE_NAME is required"
 expected="${SERVICE_NAME}-preview"
+printf -v again_env 'SERVICE_NAME=%q' "$SERVICE_NAME"
+[[ -z "${NAMESPACE:-}" ]] || printf -v again_env '%s NAMESPACE=%q' "$again_env" "$NAMESPACE"
+[[ -z "${DB_SUFFIX:-}" ]] || printf -v again_env '%s DB_SUFFIX=%q' "$again_env" "$DB_SUFFIX"
 NAMESPACE="${NAMESPACE:-$expected}"
 [[ "$NAMESPACE" == "$expected" ]] || refuse "refusing namespace ${NAMESPACE}: previews live in ${expected} only"
 DB_NAMESPACE="${NAMESPACE}-${DB_SUFFIX:-db}"
 # HELM_TIMEOUT is the old name of DEPLOY_TIMEOUT; it is read for one minor release.
 [[ -n "${DEPLOY_TIMEOUT:-}" || -z "${HELM_TIMEOUT:-}" ]] || { echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2; DEPLOY_TIMEOUT="$HELM_TIMEOUT"; }
+[[ -z "${DEPLOY_TIMEOUT:-}" ]] || printf -v again_env '%s DEPLOY_TIMEOUT=%q' "$again_env" "$DEPLOY_TIMEOUT"
 DEPLOY_TIMEOUT="${DEPLOY_TIMEOUT:-5m}"
 TTL_DAYS="${PREVIEW_TTL_DAYS:-7}"
 [[ "$TTL_DAYS" =~ ^[0-9]{1,4}$ ]] || refuse "PREVIEW_TTL_DAYS must be a whole number of days"
@@ -96,15 +107,6 @@ release_state() {
   fi
 }
 
-# The commands of the three removal steps, as run and as a person types them.
-by_hand() {
-  case "$1" in
-    uninstall) echo "helm uninstall $2 -n ${NAMESPACE} --wait --timeout ${DEPLOY_TIMEOUT}" ;;
-    jobs) echo "kubectl -n ${NAMESPACE} delete jobs -l app.kubernetes.io/instance=$2 --ignore-not-found --timeout ${DEPLOY_TIMEOUT}" ;;
-    pvc) echo "kubectl -n ${DB_NAMESPACE} delete pvc -l app.kubernetes.io/instance=$2 --ignore-not-found --timeout ${DEPLOY_TIMEOUT}" ;;
-  esac
-}
-
 # What the steps still to do stand for: "the release, its Jobs and its volume".
 left_words() {
   local w=() s
@@ -119,13 +121,16 @@ left_words() {
 }
 
 # A step failed or could not be checked: one ::error:: line with the step and what is still there, then the
-# commands that remove the rest. Exits 1.
+# command that runs the script again (it asks Helm before each delete). `maybe` among the steps means the
+# release may still be there. Exits 1.
 halt() {
-  local release="$1" step="$2" detail="$3" s
+  local release="$1" step="$2" detail="$3" s left=() maybe=""
   shift 3
-  echo "::error::${release}: ${step} failed (${detail}); still there: $(left_words "$@")" >&2
-  echo "Remove the rest by hand:" >&2
-  for s in "$@"; do by_hand "$s" "$release" >&2; done
+  for s in "$@"; do
+    if [[ "$s" == maybe ]]; then maybe="; the release may still be there"; else left+=("$s"); fi
+  done
+  echo "::error::${release}: ${step} failed (${detail}); still there: $(left_words "${left[@]}")${maybe}" >&2
+  echo "If pull request ${release##*-} is still closed, run it again: ${again_env} scripts/ci/preview-cleanup.sh --pr ${release##*-}" >&2
   exit 1
 }
 
@@ -135,9 +140,11 @@ still_gone() {
   local release="$1" step="$2" state
   shift 2
   state="$(release_state "$release")" \
-    || halt "$release" "$step" "cannot read the release ${release} in ${NAMESPACE}: ${state}" "$@"
+    || halt "$release" "$step" "cannot read the release ${release} in ${NAMESPACE}: ${state}" "$@" maybe
   [[ "$state" != gone ]] || return 0
-  echo "::warning::${release}: the release is there again (a new deploy), so $(left_words "$@") stay" >&2
+  local verb=stay
+  (( $# != 1 )) || verb=stays
+  echo "::warning::${release}: the release is there again (a new deploy), so $(left_words "$@") ${verb}" >&2
   return 1
 }
 
@@ -156,7 +163,15 @@ remove() {
     fi
     rc=0
     helm uninstall "$release" -n "$NAMESPACE" --wait --timeout "$DEPLOY_TIMEOUT" || rc=$?
-    (( rc == 0 )) || halt "$release" "helm uninstall" "exit ${rc}" uninstall jobs pvc
+    if (( rc != 0 )); then
+      # Helm 4 may have purged the release before it returned the error: ask, and name only what is left.
+      state="$(release_state "$release")" || state=unknown
+      case "$state" in
+        gone) halt "$release" "helm uninstall" "exit ${rc}" jobs pvc ;;
+        there) halt "$release" "helm uninstall" "exit ${rc}" uninstall jobs pvc ;;
+        *) halt "$release" "helm uninstall" "exit ${rc}" jobs pvc maybe ;;
+      esac
+    fi
     removed=1
     still_gone "$release" "the check after the uninstall" jobs pvc || return 0
   else
@@ -198,6 +213,18 @@ reread() {
   jq -r --arg n "$1" 'if type != "array" then error("not a list") else . end | map(select(.name == $n)) | if length == 0 then "gone" else "=" + (.[0].updated // "") end' <<<"$out"
 }
 
+# A failing remove must not stop the sweep: run it in a subshell that keeps set -e. Its status is in remove_rc.
+# The parent's ERR trap is off meanwhile, so a failure that remove has reported is not reported twice.
+remove_one() {
+  trap - ERR
+  set +e
+  ( err_trap_on; set -e; remove "$@" )
+  remove_rc=$?
+  set -e
+  err_trap_on
+  return 0
+}
+
 # The Jobs (preview namespace) and volume claims (database namespace) that carry a release's instance label, one
 # line each: the label's value and the creation time. Fails when kubectl or jq does.
 read_leftovers() {
@@ -210,6 +237,12 @@ read_leftovers() {
 }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
+# Wrong use is found before a missing tool.
+case "$1" in
+  --pr) [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]{0,9}$ ]] || refuse "--pr needs a pull request number" ;;
+  --sweep) [[ $# -eq 1 ]] || { usage >&2; exit 2; } ;;
+  *) usage >&2; exit 2 ;;
+esac
 tools=(helm kubectl)
 [[ "$1" != --sweep ]] || tools+=(jq)
 missing=()
@@ -219,10 +252,8 @@ done
 (( ${#missing[@]} == 0 )) || { echo "::error::missing tools: ${missing[*]}" >&2; exit 127; }
 case "$1" in
   --pr)
-    [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]{0,9}$ ]] || refuse "--pr needs a pull request number"
     remove "${SERVICE_NAME}-pr-$2" ;;
   --sweep)
-    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
     list="${OPEN_PRS-}"
     read -r -a words <<<"${list//[,$'\t\n']/ }" || true
     (( ${#words[@]} > 0 )) || refuse "OPEN_PRS is empty: write \`none\` when no pull request is open"
@@ -266,7 +297,8 @@ case "$1" in
     fi
     # Every release whatever its state (a stuck pending one too), its last deploy time as RFC 3339.
     releases="$(helm list -n "$NAMESPACE" --deployed --failed --pending --uninstalling \
-      --time-format "$TIME_FORMAT" -o json)"
+      --time-format "$TIME_FORMAT" -o json)" \
+      || stop "cannot read the releases of ${NAMESPACE} (helm list failed): nothing was deleted"
     entries="$(jq -c '.[]' <<<"$releases")" || stop "cannot parse the helm list output of ${NAMESPACE}"
     listed=" "
     while IFS= read -r entry; do
@@ -313,12 +345,8 @@ case "$1" in
       fi
       gone=""
       [[ "$again" != gone ]] || gone=gone
-      # A failing remove must not stop the sweep: run it in a subshell that keeps set -e.
-      set +e
-      ( set -e; remove "$release" "$gone" )
-      rc=$?
-      set -e
-      (( rc == 0 )) || failed+=("$release")
+      remove_one "$release" "$gone"
+      (( remove_rc == 0 )) || failed+=("$release")
     done <<<"$entries"
     # A preview with Jobs or a volume but no release: removed only when its pull request is not open, its objects
     # are older than the list of open pull requests, and Helm (asked again inside remove) still has no release.
@@ -339,11 +367,8 @@ case "$1" in
         continue
       fi
       echo "${release}: Jobs or volume left without a release (pull request ${pr} is not open)"
-      set +e
-      ( set -e; remove "$release" leftover )
-      rc=$?
-      set -e
-      (( rc == 0 )) || failed+=("$release")
+      remove_one "$release" leftover
+      (( remove_rc == 0 )) || failed+=("$release")
     done
     (( ${#failed[@]} == 0 )) || stop "the sweep failed for: ${failed[*]}"
     ;;

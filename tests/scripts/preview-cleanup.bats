@@ -53,9 +53,11 @@ echo "kubectl $*" >> "$LOG"
 empty='{"items":[]}'
 case " $* " in
   *" get jobs "*)
+    [[ "${STUB_GET_FAIL-}" != jobs ]] || { echo "Error: get failed" >&2; exit 1; }
     [[ "${STUB_GET_RC:-0}" == 0 ]] || { echo "Error: get failed" >&2; exit 1; }
     echo "${STUB_JOBS-$empty}" ;;
   *" get pvc "*)
+    [[ "${STUB_GET_FAIL-}" != pvc ]] || { echo "Error: get failed" >&2; exit 1; }
     [[ "${STUB_GET_RC:-0}" == 0 ]] || { echo "Error: get failed" >&2; exit 1; }
     echo "${STUB_PVCS-$empty}" ;;
   *" delete "*)
@@ -726,25 +728,23 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
   [ "$(grep -c 'kubectl .* delete .* --timeout 90s$' "$LOG")" -eq 2 ]
 }
 
-@test "a failed uninstall prints one ::error:: line with the step and what is there, then the commands for all three steps" {
+@test "a failed uninstall prints one ::error:: line with the step and what is there, then the command that runs the script again" {
   STUB_UNINSTALL_RC=1 run --separate-stderr bash "$SCRIPT" --pr 12
   [ "$status" -eq 1 ]
   [ "$(grep -c '^::error::' <<<"$stderr")" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: helm uninstall failed (exit 1); still there: the release, its Jobs and its volume"* ]]
-  [[ "$stderr" == *$'Remove the rest by hand:\nhelm uninstall svc-pr-12 -n svc-preview --wait --timeout 5m\nkubectl -n svc-preview delete jobs -l app.kubernetes.io/instance=svc-pr-12 --ignore-not-found --timeout 5m\nkubectl -n svc-preview-db delete pvc -l app.kubernetes.io/instance=svc-pr-12 --ignore-not-found --timeout 5m'* ]]
+  [[ "$stderr" == *"::error::svc-pr-12: helm uninstall failed"*$'\n'"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  [[ "$stderr" != *"delete pvc"* && "$stderr" != *"delete jobs"* && "$stderr" != *"helm uninstall svc-pr-12 -n"* ]]
   no_kubectl_delete
 }
 
-@test "a failed delete of the Jobs says the Jobs and the volume are still there, and the command it ran is the one it prints" {
+@test "a failed delete of the Jobs says the Jobs and the volume are still there, and prints the command that runs the script again" {
   STUB_DELETE_FAIL="jobs" run --separate-stderr bash "$SCRIPT" --pr 12
   [ "$status" -eq 1 ]
   [ "$(grep -c '^::error::' <<<"$stderr")" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: the delete of the Jobs failed (exit 1); still there: its Jobs and its volume"* ]]
-  [[ "$stderr" != *"helm uninstall svc-pr-12 -n"* ]]
-  while IFS= read -r line; do
-    case "$line" in "kubectl -n svc-preview delete jobs"*) grep -Fxq "$line" "$LOG" ;; esac
-  done <<<"$stderr"
-  [[ "$stderr" == *$'Remove the rest by hand:\nkubectl -n svc-preview delete jobs -l app.kubernetes.io/instance=svc-pr-12 --ignore-not-found --timeout 5m\nkubectl -n svc-preview-db delete pvc'* ]]
+  [[ "$stderr" != *"helm uninstall svc-pr-12 -n"* && "$stderr" != *"kubectl -n"* ]]
+  [[ "$stderr" == *"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
   run grep -q 'delete pvc' "$LOG"
   [ "$status" -ne 0 ]
 }
@@ -753,15 +753,16 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
   STUB_DELETE_FAIL="pvc" run --separate-stderr bash "$SCRIPT" --pr 12
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: the delete of the volume failed (exit 1); still there: its volume"* ]]
-  [[ "$stderr" == *$'Remove the rest by hand:\nkubectl -n svc-preview-db delete pvc -l app.kubernetes.io/instance=svc-pr-12 --ignore-not-found --timeout 5m'* ]]
-  [[ "$stderr" != *"delete jobs"* ]]
+  [[ "$stderr" == *"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  [[ "$stderr" != *"delete jobs"* && "$stderr" != *"kubectl -n"* ]]
 }
 
-@test "a helm status that fails prints the step and all three commands" {
+@test "a helm status that fails prints the step and the command that runs the script again" {
   STUB_STATUS_ERR="connection refused" run --separate-stderr bash "$SCRIPT" --pr 12
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"::error::svc-pr-12: helm status failed (cannot read the release svc-pr-12 in svc-preview: Error: connection refused); still there: the release, its Jobs and its volume"* ]]
-  [[ "$stderr" == *"helm uninstall svc-pr-12 -n svc-preview"* ]]
+  [[ "$stderr" == *"If pull request 12 is still closed, run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  [[ "$stderr" != *"helm uninstall svc-pr-12 -n"* ]]
 }
 
 @test "the error and the commands hold no value from the environment" {
@@ -770,7 +771,7 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
     env "$mode" GITHUB_TOKEN=SENTINEL-token-qz7 KUBECONFIG=/SENTINEL/kubeconfig-qz7 CF_ACCESS_CLIENT_SECRET=SENTINEL-cf-qz7 \
       bash "$SCRIPT" --pr 12 > "$BATS_TEST_TMPDIR/out" 2>&1 || true
     [ -s "$BATS_TEST_TMPDIR/out" ]
-    ! grep -q SENTINEL "$BATS_TEST_TMPDIR/out"
+    if grep -q SENTINEL "$BATS_TEST_TMPDIR/out"; then return 1; fi
   done
 }
 
@@ -783,4 +784,96 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
   [ "$status" -eq 0 ]
   [[ "$output" == *"Removed the preview svc-pr-12"* ]]
   [[ "$output" != *"nothing to remove"* ]]
+}
+
+# --- fix round 1 ----------------------------------------------------------------------------------
+
+@test "the command that runs the script again carries NAMESPACE, DB_SUFFIX and DEPLOY_TIMEOUT only when given, quoted" {
+  STUB_UNINSTALL_RC=1 NAMESPACE=svc-preview DB_SUFFIX=data DEPLOY_TIMEOUT="3m" run --separate-stderr bash "$SCRIPT" --pr 12
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"run it again: SERVICE_NAME=svc NAMESPACE=svc-preview DB_SUFFIX=data DEPLOY_TIMEOUT=3m scripts/ci/preview-cleanup.sh --pr 12"* ]]
+  STUB_UNINSTALL_RC=1 SERVICE_NAME="a b" NAMESPACE="a b-preview" run --separate-stderr bash "$SCRIPT" --pr 12
+  [[ "$stderr" == *'SERVICE_NAME=a\ b NAMESPACE=a\ b-preview scripts'* ]]
+}
+
+@test "after a refused uninstall nothing is printed that deletes the Jobs or the volume of a release that is still there" {
+  STUB_UNINSTALL_RC=1 run --separate-stderr bash "$SCRIPT" --pr 12
+  [ "$status" -eq 1 ]
+  [[ "$stderr" != *"delete"* ]]
+  no_kubectl_delete
+}
+
+@test "when helm cannot answer after the uninstall the volume is not offered for deletion, and the release may still be there" {
+  STUB_STATUS_SEQ="there connection-refused" run --separate-stderr bash "$SCRIPT" --pr 12
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"still there: its Jobs and its volume; the release may still be there"* ]]
+  [[ "$stderr" != *"kubectl -n"* && "$stderr" != *"delete pvc"* ]]
+  [[ "$stderr" == *"run it again: SERVICE_NAME=svc scripts/ci/preview-cleanup.sh --pr 12"* ]]
+}
+
+@test "an uninstall that fails after helm purged the release names only the Jobs and the volume; if helm cannot answer, the release may be there" {
+  STUB_UNINSTALL_RC=1 STUB_STATUS_SEQ="there gone" run --separate-stderr bash "$SCRIPT" --pr 12
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"helm uninstall failed (exit 1); still there: its Jobs and its volume"* ]]
+  [[ "$stderr" != *"still there: the release"* && "$stderr" != *"may still be there"* ]]
+  reset_stub
+  STUB_UNINSTALL_RC=1 STUB_STATUS_SEQ="there boom" run --separate-stderr bash "$SCRIPT" --pr 12
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"still there: its Jobs and its volume; the release may still be there"* ]]
+}
+
+@test "a helm list that fails ends the sweep with one ::error:: line that says nothing was deleted" {
+  STUB_LIST_RC=1 OPEN_PRS=none LIB_TS=0 NO_COLOR=1 run --separate-stderr bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^::error::' <<<"$stderr")" -eq 1 ]
+  [[ "$stderr" == *"::error::cannot read the releases of svc-preview (helm list failed): nothing was deleted"* ]]
+  [[ "$stderr" != *"failed at"* ]]
+  no_delete
+}
+
+@test "a failure of one preview of a sweep is reported once: no 'failed at' line follows" {
+  STUB_LIST="[$(rel svc-pr-1 "$fresh")]" STUB_DELETE_FAIL="jobs" OPEN_PRS=none LIB_TS=0 NO_COLOR=1 run --separate-stderr bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"::error::svc-pr-1: the delete of the Jobs failed"* ]]
+  [[ "$stderr" != *"failed at"* ]]
+  reset_stub
+  STUB_JOBS="$(items "$(obj j1 svc-pr-5 "$old")")" STUB_GONE=svc-pr-5 STUB_DELETE_FAIL="jobs" STUB_LIST='[]' OPEN_PRS=none LIB_TS=0 NO_COLOR=1 run --separate-stderr bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"::error::svc-pr-5: the delete of the Jobs failed"* ]]
+  [[ "$stderr" != *"failed at"* ]]
+}
+
+@test "wrong use exits 2 before a missing tool is looked for" {
+  p="$(path_without helm kubectl jq)"
+  BASH_BIN="$(command -v bash)"
+  for args in "--nope" "--pr" "--pr x" "--sweep extra"; do
+    # shellcheck disable=SC2086 # the words are the arguments
+    PATH="$p" run -2 "$BASH_BIN" "$SCRIPT" $args
+  done
+  [ ! -s "$LOG" ]
+}
+
+@test "the plural and the singular: one thing left stays, two stay" {
+  STUB_STATUS_SEQ="there gone there" run --separate-stderr bash "$SCRIPT" --pr 12
+  [[ "$stderr" == *"so its volume stays"* ]]
+  reset_stub
+  STUB_STATUS_SEQ="there there" run --separate-stderr bash "$SCRIPT" --pr 12
+  [[ "$stderr" == *"so its Jobs and its volume stay"* ]]
+}
+
+@test "a pull request closed whose release was deployed after the list is not reported as a leftover" {
+  recent="$(date -u -d "@$((NOW - 60))" +%Y-%m-%dT%H:%M:%SZ)"
+  STUB_JOBS="$(items "$(obj j4 svc-pr-4 "$old")")" STUB_PVCS="$(items "$(obj d4 svc-pr-4 "$old")")" \
+    STUB_LIST="[$(rel svc-pr-4 "$recent")]" OPEN_PRS=2 OPEN_PRS_LISTED_AT=$((NOW - 3600)) run bash "$SCRIPT" --sweep
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"svc-pr-4: kept (deployed after"* ]]
+  [[ "$output" != *"svc-pr-4: Jobs or volume"* ]]
+  no_delete
+}
+
+@test "the Jobs can be read and the claims cannot: a valid leftover beside them stays, the run fails" {
+  STUB_JOBS="$(items "$(obj j5 svc-pr-5 "$old")")" STUB_GET_FAIL="pvc" STUB_GONE=svc-pr-5 STUB_LIST='[]' OPEN_PRS=none run bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::cannot read the Jobs of svc-preview or the volume claims of svc-preview-db"* ]]
+  no_delete
 }
