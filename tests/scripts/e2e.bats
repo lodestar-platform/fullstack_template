@@ -178,6 +178,24 @@ teardown() {
   [[ "$output" != *"e2e verify"* ]]
 }
 
+@test "deploy: a value only k8s-env.sh refuses ends with its exit code 2, and no helm upgrade" {
+  while IFS='|' read -r timeout message args; do
+    : > "$STUB_LOG"
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    DEPLOY_ROLLOUT_TIMEOUT_SECONDS="$timeout" run bash "$SCRIPT" deploy --env dev $args
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$message"* ]]
+    run ! grep -q "^helm upgrade" "$STUB_LOG"
+  done <<'CASES'
+240|--release (or DEPLOY_RELEASE) must be|--release my.app
+240|--values needs a value|--values -x
+240|--values: not a file|--values /nonexistent.yaml
+5m|DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be|
+CASES
+  run bash "$SCRIPT" deploy --env dev --values ""
+  [ "$status" -eq 2 ]
+}
+
 @test "deploy passes --release, --values, --set and the namespaces through" {
   local a="$BATS_TEST_TMPDIR/a.yaml" b="$BATS_TEST_TMPDIR/b.yaml"
   touch "$a" "$b"

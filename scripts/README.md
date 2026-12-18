@@ -185,7 +185,7 @@ checks and refuses:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
 
 ```bash
-./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values values.secret.yaml --dry-run
+./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values charts/your-service-name/values.secret.yaml --dry-run
 ```
 
 The steps it prints hide the values of `--set`, `--set-string` and `--chart-set` (`--set KEY=***`), so those lines cannot be

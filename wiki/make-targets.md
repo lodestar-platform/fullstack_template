@@ -32,8 +32,8 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 |---|---|---|
 | `DEPLOY_ENV` | `dev` | every `k8s-*` target, `db-backup`: selects `charts/your-service-name/values.<DEPLOY_ENV>.yaml` |
 | `DEPLOY_RELEASE` | `your-service-name` | the same targets, except `k8s-pods` and `k8s-services` (they read the namespace `your-service-name-<DEPLOY_ENV>` as written) |
-| `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml`; make does not echo this recipe line either |
-| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not echo these recipe lines, so a `--set` value in it is not printed |
+| `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
+| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
 | `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
