@@ -60,6 +60,7 @@ STUB
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
 [[ "$*" != *"apply -f -" ]] || sed 's/^/stdin: /' >> "$LOG"
+case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit 0 ;; esac
 [[ "$1" != --context ]] || shift 2
 [[ "$1" != -n ]] || shift 2
 case "$1 $2" in
@@ -372,6 +373,10 @@ refused_unseen() {
   LIB_ASSUME_YES=true run setsid -w bash "$SCRIPT" delete --env qa --release svc
   [ "$status" -eq 0 ]
   grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any call, and its text is never printed" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=SENTINEL refused_unseen "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds" status --env qa --release svc
 }
 
 @test "--only is checked before the cluster: with no reachable cluster an unknown name exits 2, not 1" {

@@ -20,6 +20,7 @@ setup() {
   export NO_COLOR=1 LIB_TS=0
   export LC_ALL=C.UTF-8
   unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
@@ -209,24 +210,57 @@ fixture() {
   [ "$status" -eq 2 ]
 }
 
+# A kubectl that answers like an API server: the version document.
+stub_kube_answer() { stub kubectl 'echo "{\"gitVersion\":\"v1.30.0\"}"'; }
+
 @test "require_kube makes one bounded request: get --raw /version with the limit, never cluster-info" {
-  stub kubectl 'exit 0'
+  stub_kube_answer
+  stub timeout 'shift 4; exec "$@"'   # logs its own arguments; the real one runs the same way
   run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; require_kube'
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+  [ "$(cat "$STUB_LOG")" = "timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version
+kubectl --request-timeout=30s get --raw /version" ]
   : > "$STUB_LOG"
   DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run lib 'require_kube'
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=7s get --raw /version" ]
+  [ "$(head -n1 "$STUB_LOG")" = "timeout --foreground -k 5 12 kubectl --request-timeout=7s get --raw /version" ]
+}
+
+@test "require_kube without timeout on PATH calls kubectl as before" {
+  stub_kube_answer
+  stubs_path_without timeout
+  run bash -c 'source "$1"; require_kube; echo passed' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+}
+
+@test "require_kube ends after the limit plus 5 seconds when kubectl sits in a sign-in that ignores its limit and its input" {
+  stub kubectl 'exec sleep 60'
+  SECONDS=0
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=1 run lib 'require_kube'
+  [ "$status" -eq 1 ]
+  [ "$SECONDS" -le 10 ]
+  [[ "$output" == *"did not answer within 1 seconds or refused the request (a sign-in that needs you also ends here)"* ]]
+}
+
+@test "require_kube refuses an answer that is no Kubernetes version document, and never prints it" {
+  local body
+  for body in ok "<html>MARK-91c2</html>" ""; do
+    stub kubectl 'printf %s "$STUB_BODY"'
+    STUB_BODY="$body" run lib 'require_kube'
+    [ "$status" -eq 1 ]
+    [[ "$output" == "❌ the address answers but is no Kubernetes API (no gitVersion in the answer); run kubectl get --raw /version to see what answers. Is the right context set?" ]]
+  done
 }
 
 @test "require_kube does not use cluster-info, and says what to run when the cluster does not answer" {
-  stub kubectl 'case "$*" in *cluster-info*) exit 0 ;; esac; echo "Unable to connect to the server: dial tcp 192.0.2.9:6443 (fx-secret)" >&2; exit 1'
+  stub kubectl 'case "$*" in *cluster-info*) echo "{\"gitVersion\":\"v1\"}"; exit 0 ;; esac; echo "Unable to connect to the server: dial tcp 192.0.2.9:6443 (fx-secret)" >&2; exit 1'
   DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run lib 'require_kube'
   [ "$status" -eq 1 ]
-  [[ "$output" == "❌ the Kubernetes cluster did not answer within 9 seconds or refused the request; run kubectl get --raw /version to see why. Are credentials/context set?" ]]
+  [[ "$output" == "❌ the Kubernetes cluster did not answer within 9 seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?" ]]
   [[ "$output" != *192.0.2.9* && "$output" != *fx-secret* ]]
-  [ "$(wc -l < "$STUB_LOG")" -eq 1 ]
+  [ "$(wc -l < "$STUB_LOG")" -eq 1 ]   # one call, and the stub asked for no cluster-info
   stubs_path_without kubectl
   run bash -c 'source "$1"; require_kube' _ "$LIB"
   [ "$output" = "❌ missing required command(s): kubectl" ]
