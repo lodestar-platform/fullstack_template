@@ -1245,7 +1245,7 @@ spec: [unclosed"
   [ "$(_status)" = "INCOMPLETE" ]
   [ "$(_unscanned)" -eq 1 ]
   [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "0/app/templates/c.yaml" ]
-  [ "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/iac/report.json")" = *CK_SKIP_PATHS* ] || [[ "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/iac/report.json")" == *CK_SKIP_PATHS* ]]
+  [[ "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/iac/report.json")" == *CK_SKIP_PATHS* ]]
 }
 
 @test "RED with a file not scanned stays RED, lists it and warns; the findings are uploaded" {
