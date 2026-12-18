@@ -233,6 +233,10 @@ first_reason() {
 # not Ready and has started false, and no restart anywhere. A missing started counts as started: that Pod is sick.
 still_starting() {
   local phase="$1" tok cname reason restarts rdy started found=0
+  for tok in ${init_toks[@]+"${init_toks[@]}"} ${state_toks[@]+"${state_toks[@]}"}; do
+    IFS=: read -r cname reason restarts _ <<<"$tok"
+    (( ${restarts:-0} == 0 )) || return 1
+  done
   if [[ "$phase" == "Pending" ]]; then
     for tok in ${init_toks[@]+"${init_toks[@]}"} ${state_toks[@]+"${state_toks[@]}"}; do
       IFS=: read -r cname reason _ <<<"$tok"
@@ -241,10 +245,6 @@ still_starting() {
     return 0
   fi
   [[ "$phase" == "Running" ]] || return 1
-  for tok in ${init_toks[@]+"${init_toks[@]}"} ${state_toks[@]+"${state_toks[@]}"}; do
-    IFS=: read -r cname reason restarts rdy started <<<"$tok"
-    (( ${restarts:-0} == 0 )) || return 1
-  done
   for tok in ${state_toks[@]+"${state_toks[@]}"}; do
     IFS=: read -r cname reason restarts rdy started <<<"$tok"
     [[ "$rdy" == "true" ]] && continue

@@ -588,9 +588,19 @@ nested_step() {
   [ "$status" -eq 0 ]
 }
 
-@test "the inner workflow of a reusable workflow counts for the limit and an unpinned reference names this repository's rule" {
+@test "the inner workflow of a reusable workflow is not read when unpinned: the message names this repository's rule" {
   printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@main\n' > "$T/.github/workflows/w.yml"
   run "$SCRIPT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"this repository requires it for a reusable workflow too"* ]]
+}
+
+@test "a neighbour workflow that calls back to the first one ends, and passes when all is listed" {
+  printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  mkdir -p "$FX/acme/flows/.github/workflows"
+  printf 'jobs:\n  x:\n    uses: ./.github/workflows/inner.yml\n' > "$FX/acme/flows/.github/workflows/call.yml"
+  printf 'jobs:\n  y:\n    uses: ./.github/workflows/call.yml\n' > "$FX/acme/flows/.github/workflows/inner.yml"
+  sed -i "s|'acme/gone@\*'|'acme/gone@*' 'acme/flows/.github/workflows/inner.yml@*'|" "$BATS_TEST_TMPDIR/settings.sh"
+  run timeout 20 "$SCRIPT"
+  [ "$status" -eq 0 ]
 }

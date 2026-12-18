@@ -945,6 +945,7 @@ READY_B=$'p1|Running||True|||||backend'
     $'p3|Pending||False||app:ContainerCreating:0:false:false||True|backend' \
     $'p3|Pending||False||app::0:false:false||True|backend' \
     $'p3|Pending||False|init:PodInitializing:0|app:PodInitializing:0:false:false||True|backend' \
+    $'p3|Pending||False|cloud-sql-proxy::0|app:PodInitializing:0:false:false||True|backend' \
     $'p3|Running||False||app::0:false:false||True|backend' \
     $'p3|Running||False||app::0:true:true sidecar::0:false:false||True|backend'; do
     STUB_PODS="$READY_B"$'\n'"$pod" READY_WAIT_SECONDS=1 run --separate-stderr bash "$SCRIPT"
@@ -964,6 +965,8 @@ READY_B=$'p1|Running||True|||||backend'
     $'p3|Running||False||app::0:false:true||True|backend' \
     $'p3|Running||False||app::0||True|backend' \
     $'p3|Running||False|init::2|app::0:false:false||True|backend' \
+    $'p3|Pending||False|cloud-sql-proxy::1|app:PodInitializing:0:false:false||True|backend' \
+    $'p3|Pending||False||app:ContainerCreating:0:false:false side::1:false:false||True|backend' \
     $'p3|Pending||False||app:ContainerCreating:0:false:false init:ImagePullBackOff:0:false:false||True|backend'; do
     STUB_PODS="$READY_B"$'\n'"$pod" READY_WAIT_SECONDS=1 run bash "$SCRIPT"
     [ "$status" -eq 1 ] || { echo "passed for: $pod" >&2; false; }
