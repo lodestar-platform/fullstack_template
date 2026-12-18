@@ -32,7 +32,7 @@ Four things make an environment: the Helm release, the volumes, the namespaces w
 
 **1. Switch the pipeline off for it,** so the next release does not recreate it: remove the environment from the repository variable `DEPLOY_ENVS` (`dev` always deploys while `DEPLOY_ENABLED` is `true`; [Platform setup](./platform-setup.md#switching-deploys-off)).
 
-**2. Uninstall the release.** `make k8s-delete` and the script ask you to confirm; `helm uninstall` does not.
+**2. Uninstall the release.** `make k8s-delete` and the script ask you to confirm; `helm uninstall` does not. With no terminal the script exits 2 and removes nothing: pass `--yes` (or set `LIB_ASSUME_YES=true`). A declined answer exits 0.
 
 Run one of these.
 
