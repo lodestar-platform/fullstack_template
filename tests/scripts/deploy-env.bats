@@ -19,7 +19,10 @@ setup() {
 echo "helm $*" >> "$LOG"
 case "$1" in
   history)
-    [[ "$*" == *--max* ]] && exit 0
+    if [[ "$*" == *--max* ]]; then
+      [[ -z "${STUB_STATE_FAIL-}" || ! -f "$BATS_TEST_TMPDIR/rolled" ]] || { echo "history unavailable" >&2; exit 1; }
+      echo "HISTORY-LINE"; exit 0
+    fi
     # STUB_HISTORY_TERM: the deploy is interrupted (TERM) while helm history runs.
     [[ -z "${STUB_HISTORY_TERM-}" ]] || kill -TERM "$PPID"
     # STUB_HISTORY_ERR: helm history fails with that message (a transient error); STUB_HISTORY_WARN: it warns on stderr.
@@ -28,7 +31,7 @@ case "$1" in
     [[ -n "${STUB_HISTORY-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
     echo "$STUB_HISTORY" ;;
   upgrade) exit "${STUB_UPGRADE_RC:-0}" ;;
-  rollback) exit "${STUB_ROLLBACK_RC:-0}" ;;
+  rollback) touch "$BATS_TEST_TMPDIR/rolled"; exit "${STUB_ROLLBACK_RC:-0}" ;;
   template|get) [[ "$1" == template || -z "${STUB_NO_RELEASE-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
        rel="$2"; [[ "$1" == template ]] || rel="$3"  # the release: helm template REL, helm get manifest REL
        printf -- '---\nkind: Job\nmetadata:\n  name: svc-migrate-r2\n  labels:\n    app.kubernetes.io/component: migration\n'
@@ -56,6 +59,7 @@ case "$*" in
   "config current-context") echo "${STUB_CONTEXT-kind-fst}" ;;
   *"get job -l"*"--sort-by"*) printf '%s\n' "${STUB_NEWEST-}" | awk -F'|' '$1=="svc" {print $2"|"$3"|"$4"|"$5}' ;;
   *"get job -l"*) printf '%s\n' "${STUB_LEFTOVER-}" | awk -F'|' '$1=="svc" {print $2"|"$3}' ;;
+  *"get pods"*) [[ -z "${STUB_STATE_FAIL-}" || ! -f "$BATS_TEST_TMPDIR/rolled" ]] || { echo "pods unavailable" >&2; exit 1; }; echo "PODS-LINE" ;;
   *"get job svc-migrate-r2"*jsonpath*) echo "svc-migrate-r2||4|True" ;;
   *"get job"*) echo "job summary" ;;
   *logs*) echo "migration log" ;;
@@ -970,11 +974,39 @@ STUB
   [[ "$output" == *"verify or smoke failed in dev AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
   [[ "$output" == *"the new revision may still be running"* ]]
   [[ "$output" == *"wiki/operations-runbook.md#rolling-back-a-deployment"* ]]
+  # what runs: the last history entries and the Pods, no node names or addresses
+  [[ "$output" == *"HISTORY-LINE"* ]]
+  [[ "$output" == *"PODS-LINE"* ]]
+  grep -q "^kubectl -n svc-dev get pods --request-timeout" "$LOG"
+  run ! grep -e "get pods.* -o wide" -e "get pods.*--output" "$LOG"
+}
+
+@test "a failed rollback, and the history and Pods calls failing too: the same exit status and message" {
+  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 STUB_STATE_FAIL=1 run -9 bash "$SCRIPT"
+  [ "$status" -eq 9 ]
+  [[ "$output" == *"AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
+  [[ "$output" == *"history unavailable"* ]]
+  [[ "$output" == *"pods unavailable"* ]]
+}
+
+@test "a warning says a rollback is under way, before helm rollback starts" {
+  STUB_VERIFY_RC=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::warning::verify or smoke failed in dev; rolling svc back to revision 2"* ]]
+}
+
+@test "an image value that jq prints as null counts as missing" {
+  jq_real="$(command -v jq)"
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *".registry"* ]]; then echo "ghcr.io o/r/backend null"; exit 0; fi\nexec "%s" "$@"\n' "$jq_real" > "$B/jq"
+  chmod +x "$B/jq"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"lack a registry, a repository or a digest"* ]]
 }
 
 @test "jq failing while the pull check reads the image values stops the deploy, with a message" {
   real_jq="$(command -v jq)"
-  printf '#!/usr/bin/env bash\ncase "$*" in *"\\(.registry) \\(.repository)"*) exit 5 ;; esac\nexec "%s" "$@"\n' "$real_jq" > "$B/jq"
+  printf '#!/usr/bin/env bash\ncase "$*" in *".registry"*) exit 5 ;; esac\nexec "%s" "$@"\n' "$real_jq" > "$B/jq"
   chmod +x "$B/jq"
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
