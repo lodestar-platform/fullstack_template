@@ -88,7 +88,6 @@ NAMESPACE=""
 DB_NAMESPACE=""
 VERIFY_PORT=""
 DRY_RUN="${DRY_RUN:-false}"
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 declare -a EXTRA_VALUES=()
 declare -a SET_ARGS=()
 
@@ -162,11 +161,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit
 
 # kc SUBCOMMAND ARGS... — a short read-only kubectl call with a request limit. Never use it for
 # port-forward, wait, rollout status or logs -f. The flag goes last; for exec it goes before the `--`

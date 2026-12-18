@@ -155,6 +155,12 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 **Cause**: nothing was ever deployed to that environment on this cluster, or it was removed. This is not a failure: no `get` or `rollout` call is made. Any other error from the check (forbidden, cluster unreachable, no context) exits 1 and prints kubectl's own message instead; fix that first (`kubectl config current-context`, `kubectl auth can-i get namespace`).
 
+### A script says the Kubernetes cluster did not answer
+
+**Symptom**: `the Kubernetes cluster did not answer within N seconds or refused the request; run kubectl get --raw /version to see why`, exit 1 (from `logs.sh`, `port-forward.sh`, `k8s-env.sh`, `e2e.sh`).
+
+**Cause**: the scripts make one `kubectl get --raw /version` and stop at `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30). The message leaves out kubectl's own error because it holds the server's address. Run the command it names to read the reason: a wrong context, an expired login, a cluster that is down or not reachable from here, or an identity that may not read `/version`. A slow link needs a larger limit, for example `DEPLOY_REQUEST_TIMEOUT_SECONDS=60`.
+
 ### Pod CrashLoopBackOff
 
 **Symptom**: Pod restarts repeatedly

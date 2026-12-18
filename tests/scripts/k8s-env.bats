@@ -376,7 +376,7 @@ refused_unseen() {
 
 @test "--only is checked before the cluster: with no reachable cluster an unknown name exits 2, not 1" {
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\n[[ "$1" != cluster-info ]] || exit 1\n' > "$B/kubectl"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"get --raw"*) exit 1 ;; esac\n' > "$B/kubectl"
   run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"unknown step in --only "*"; valid: "* ]]

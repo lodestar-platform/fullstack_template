@@ -30,7 +30,7 @@ YAML
   # kubectl: a reachable cluster; "logs" prints one line per call, or fails when STUB_LOGS_FAIL is set.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] ;;
+  *" --raw /version "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] ;;
   *" logs "*) [[ -z "${STUB_LOGS_FAIL:-}" ]] && echo "line from $*" ;;
 esac'
 }
@@ -120,7 +120,7 @@ py_fail_at() {
 @test "a live run needs a reachable cluster" {
   STUB_NO_CLUSTER=1 run bash "$SCRIPT" -n ns1
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ no reachable Kubernetes cluster"* ]]
+  [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
   run ! grep -q "^kubectl logs" "$STUB_LOG"
 }
 
@@ -151,7 +151,7 @@ py_fail_at() {
 argv_stub() {
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) exit 0 ;;
   *" logs "*) printf "ARG[%s]\n" "$@" >> "$BATS_TEST_TMPDIR/argv"; echo "line" ;;
 esac'
 }
@@ -205,7 +205,7 @@ esac'
   run bash "$SCRIPT" -n ns1
   run bash "$SCRIPT" -n ns1 -f
   stub_called "logs -n ns1 deployment/fx-backend --prefix --tail=100 -f"
-  run ! grep -e '--request-timeout' "$STUB_LOG"
+  run ! grep -e '^kubectl \(logs\|port-forward\) .*--request-timeout' "$STUB_LOG"
 }
 
 @test "an unreadable log and a missing --only match are not ERR-trap reports" {

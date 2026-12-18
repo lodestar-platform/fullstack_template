@@ -209,18 +209,54 @@ fixture() {
   [ "$status" -eq 2 ]
 }
 
-@test "require_kube needs kubectl and a reachable cluster" {
+@test "require_kube makes one bounded request: get --raw /version with the limit, never cluster-info" {
   stub kubectl 'exit 0'
-  run lib 'require_kube'
+  run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; require_kube'
   [ "$status" -eq 0 ]
-  stub_called "kubectl cluster-info"
-  stub kubectl 'exit 1'
-  run lib 'require_kube'
+  [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+  : > "$STUB_LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run lib 'require_kube'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=7s get --raw /version" ]
+}
+
+@test "require_kube does not use cluster-info, and says what to run when the cluster does not answer" {
+  stub kubectl 'case "$*" in *cluster-info*) exit 0 ;; esac; echo "Unable to connect to the server: dial tcp 192.0.2.9:6443 (fx-secret)" >&2; exit 1'
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run lib 'require_kube'
   [ "$status" -eq 1 ]
-  [[ "$output" == "❌ no reachable Kubernetes cluster (kubectl cluster-info failed). Are credentials/context set?" ]]
+  [[ "$output" == "❌ the Kubernetes cluster did not answer within 9 seconds or refused the request; run kubectl get --raw /version to see why. Are credentials/context set?" ]]
+  [[ "$output" != *192.0.2.9* && "$output" != *fx-secret* ]]
+  [ "$(wc -l < "$STUB_LOG")" -eq 1 ]
   stubs_path_without kubectl
   run bash -c 'source "$1"; require_kube' _ "$LIB"
   [ "$output" = "❌ missing required command(s): kubectl" ]
+}
+
+@test "require_kube refuses a bad request limit before any kubectl call" {
+  stub kubectl 'exit 0'
+  local v
+  for v in abc "" -1 0 1.5 08; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run lib 'require_kube'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds"* ]]
+    [ ! -s "$STUB_LOG" ]
+  done
+}
+
+@test "need_request_limit: default 30 when unset, the value kept, the text printed or not, LIB_EXIT honoured" {
+  run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; need_request_limit; echo "$DEPLOY_REQUEST_TIMEOUT_SECONDS"'
+  [ "$status" -eq 0 ]; [ "$output" = 30 ]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=12 run lib 'need_request_limit; echo "$DEPLOY_REQUEST_TIMEOUT_SECONDS"'
+  [ "$output" = 12 ]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz run lib 'need_request_limit'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"(no leading zero), not 'zz'; unset it for the default 30" ]]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz run lib 'need_request_limit --no-text'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"(no leading zero; the text given is not printed); unset it for the default 30" ]]
+  [[ "$output" != *zz* ]]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz LIB_EXIT=5 run lib 'need_request_limit'
+  [ "$status" -eq 5 ]
 }
 
 @test "assert_non_root passes for a user and refuses root" {
