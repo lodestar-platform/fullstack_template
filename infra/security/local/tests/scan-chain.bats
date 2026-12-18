@@ -381,8 +381,8 @@ EOF
 }
 
 # _audit_stubs — stand-ins for pip-audit and uv (never the real ones).
-# uv: logs its arguments, writes $UV_OUT (default two pins) to the -o file; $UV_EXIT is its
-#   exit code; with $UV_STALE it refuses --locked (exit 2) and, as --frozen does, exports
+# uv: logs its arguments, writes $STUB_UV_OUT (default two pins) to the -o file; $STUB_UV_EXIT is its
+#   exit code; with $STUB_UV_STALE it refuses --locked (exit 2) and, as --frozen does, exports
 #   without the newest dependency.
 # pip-audit: logs its arguments and the file given with -r, and answers as measured: it
 #   leaves out a line with a marker that does not hold here (win32) without a word, refuses
@@ -447,11 +447,11 @@ printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/uv.log"
 args=("$@")
 for ((i=0; i<${#args[@]}; i++)); do
   [[ "${args[$i]}" != -o ]] || out="${args[$((i+1))]}"
-  if [[ "${UV_STALE:-}" && "${args[$i]}" == --locked ]]; then echo "the lockfile needs to be updated" >&2; exit 2; fi
+  if [[ "${STUB_UV_STALE:-}" && "${args[$i]}" == --locked ]]; then echo "the lockfile needs to be updated" >&2; exit 2; fi
 done
-[[ "${UV_EXIT:-0}" -eq 0 ]] || exit "$UV_EXIT"
+[[ "${STUB_UV_EXIT:-0}" -eq 0 ]] || exit "$STUB_UV_EXIT"
 d='alpha==1.0\nbeta==2.0\n'
-printf '%b' "${UV_OUT-$d}" > "$out"
+printf '%b' "${STUB_UV_OUT-$d}" > "$out"
 # without --no-emit-workspace the export holds the project and its members as -e lines
 [[ " $* " == *" --no-emit-workspace "* ]] || printf -- '-e .\n-e ./member\n' >> "$out"
 EOF
@@ -485,7 +485,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: the log says how many packages were checked, and says nothing of the kind when none was" {
   _setup_chain; _audit_stubs
-  export UV_OUT='alpha==1.0\nbeta==2.0\ngamma==3.0\n'
+  export STUB_UV_OUT='alpha==1.0\nbeta==2.0\ngamma==3.0\n'
   PA_DROP=beta run bash "$SCRIPT" audit
   [ "$status" -eq 0 ]
   [[ "$output" == *"2 of 3 packages audited from uv.lock"* ]]
@@ -498,7 +498,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: a name unknown at one version does not cover the same name at another version, which failed" {
   _setup_chain; _audit_stubs
-  export UV_OUT='alpha==1.0\nalpha==2.0\n' PA_UNKNOWN=alpha PA_FAIL_IF='alpha==2.0'
+  export STUB_UV_OUT='alpha==1.0\nalpha==2.0\n' PA_UNKNOWN=alpha PA_FAIL_IF='alpha==2.0'
   run bash "$SCRIPT" audit
   [ "$status" -eq 1 ]
   [ "$(_audit_status)" = ERROR ]
@@ -560,7 +560,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: a package pip-audit could not check (no version) is INCOMPLETE, exit 0, with the locked version" {
   _setup_chain; _audit_stubs
-  export UV_OUT='alpha==1.0\ngamma==3.0\n' PA_UNKNOWN=gamma
+  export STUB_UV_OUT='alpha==1.0\ngamma==3.0\n' PA_UNKNOWN=gamma
   run bash "$SCRIPT" audit
   [ "$status" -eq 0 ]
   [ "$(_audit_status)" = INCOMPLETE ]
@@ -602,7 +602,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: a failed uv export is ERROR and pip-audit does not run" {
   _setup_chain; _audit_stubs
-  UV_EXIT=2 run bash "$SCRIPT" audit
+  STUB_UV_EXIT=2 run bash "$SCRIPT" audit
   [ "$status" -eq 1 ]
   [ "$(_audit_status)" = ERROR ]
   [[ "$(_audit_field .reason)" == *"uv export"* || "$(_audit_field .reason)" == *"uv lock"* ]]
@@ -611,7 +611,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: a uv.lock that does not match pyproject.toml is ERROR (--locked), never GREEN without the new dependency" {
   _setup_chain; _audit_stubs
-  UV_STALE=1 run bash "$SCRIPT" audit
+  STUB_UV_STALE=1 run bash "$SCRIPT" audit
   [ "$status" -eq 1 ]
   [ "$(_audit_status)" = ERROR ]
   [ "$(_audit_field .reason)" = "uv.lock cannot be read or does not match pyproject.toml (run: uv lock)" ]
@@ -619,7 +619,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: a marker that does not hold here is dropped, so the package is audited anyway; hashes and extras too" {
   _setup_chain; _audit_stubs
-  export UV_OUT="alpha[x]==1.0 \\\\\n    --hash=sha256:abc\njinja2==2.10 ; sys_platform == 'win32'\n"
+  export STUB_UV_OUT="alpha[x]==1.0 \\\\\n    --hash=sha256:abc\njinja2==2.10 ; sys_platform == 'win32'\n"
   run bash "$SCRIPT" audit
   [ "$status" -eq 0 ]
   [ "$(_audit_status)" = GREEN ]
@@ -631,7 +631,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: two versions of one package are audited in two runs" {
   _setup_chain; _audit_stubs
-  export UV_OUT='alpha==1.0\nalpha==2.0\nbeta==2.0\n'
+  export STUB_UV_OUT='alpha==1.0\nalpha==2.0\nbeta==2.0\n'
   run bash "$SCRIPT" audit
   [ "$status" -eq 0 ]
   [ "$(_audit_status)" = GREEN ]
@@ -651,13 +651,13 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: names are compared in normalized form" {
   _setup_chain; _audit_stubs
-  UV_OUT='Zope_Interface==5.0\n' PA_RAW='{"dependencies":[{"name":"zope-interface","version":"5.0","vulns":[]}]}' run bash "$SCRIPT" audit
+  STUB_UV_OUT='Zope_Interface==5.0\n' PA_RAW='{"dependencies":[{"name":"zope-interface","version":"5.0","vulns":[]}]}' run bash "$SCRIPT" audit
   [ "$(_audit_status)" = GREEN ]
 }
 
 @test "audit: nothing to audit is SKIPPED, not GREEN" {
   _setup_chain; _audit_stubs
-  UV_OUT='' run bash "$SCRIPT" audit
+  STUB_UV_OUT='' run bash "$SCRIPT" audit
   [ "$status" -eq 0 ]
   [ "$(_audit_status)" = SKIPPED ]
   [ "$(_audit_field .reason)" = "uv.lock names no package" ]
@@ -672,7 +672,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: one run that fails is ERROR, with its packages unscanned" {
   _setup_chain; _audit_stubs
-  export UV_OUT='alpha==1.0\nalpha==2.0\nbeta==2.0\n' PA_FAIL_IF='alpha==2.0'
+  export STUB_UV_OUT='alpha==1.0\nalpha==2.0\nbeta==2.0\n' PA_FAIL_IF='alpha==2.0'
   run bash "$SCRIPT" audit
   [ "$status" -eq 1 ]
   [ "$(_audit_status)" = ERROR ]
@@ -681,7 +681,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: a finding in one run and a failure in another is RED, and the unchecked packages are printed" {
   _setup_chain; _audit_stubs
-  export UV_OUT='alpha==1.0\nalpha==2.0\nbeta==2.0\n' PA_FAIL_IF='alpha==2.0' PA_VULNS='{"beta":[{"id":"PYSEC-9","fix_versions":[]}]}'
+  export STUB_UV_OUT='alpha==1.0\nalpha==2.0\nbeta==2.0\n' PA_FAIL_IF='alpha==2.0' PA_VULNS='{"beta":[{"id":"PYSEC-9","fix_versions":[]}]}'
   run bash "$SCRIPT" audit
   [ "$status" -eq 1 ]
   [ "$(_audit_status)" = RED ]
