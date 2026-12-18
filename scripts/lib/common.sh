@@ -1026,12 +1026,14 @@ _lib_lock_dir() {
 # mode 700, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
 # line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
 # the flock is held, the path is checked again (not a symlink, same file as the locked fd), so
-# the file checked is the file locked; then the holder line is written BY PATH with truncation
-# (safe inside the vetted 700 directory). Not through /dev/fd/N: macOS/BSD open that as a dup
-# of N (no truncation, append), so every run would add a line and a contender reading the
-# first line would name the first-ever holder. Only the directory and its real parent are
-# vetted: an ancestor above them that others can write can still be swapped; the checks after
-# the open then block any write, but the lock may not be shared with your other runs.
+# the file checked is the file locked. Nothing in run_lock ever truncates: files are opened
+# with <> (create, read-write). The holder line goes through a NEW <> fd that must be the
+# locked file (-ef; else a ⚠ line, nothing written, the lock kept), as a fixed-width 255-byte
+# line (space padded, plus a newline) at offset 0, so a shorter line leaves no stale bytes.
+# Not through /dev/fd/N: macOS/BSD open that as a dup of N (no truncation, append). Only the
+# directory and its real parent are vetted: an ancestor above them that others can write can
+# still be swapped; at worst the lock is then not shared with your other runs, or an empty
+# file is created; no file is ever truncated or overwritten.
 # NAME is letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file
 # (data only: read back as text, never run). The flock is the truth and the line only
 # information, so the line is NOT cleared at release (it ends with the process). When held: a ✗
@@ -1048,7 +1050,7 @@ run_lock() {
     exit 2
   fi
   command -v flock >/dev/null 2>&1 || { fail "missing tool: flock; install util-linux (flock)"; exit 127; }
-  local dir file fd line pid cmd cand xdg="${XDG_RUNTIME_DIR:-}"
+  local dir file fd wfd line pid cmd cand xdg="${XDG_RUNTIME_DIR:-}"
   dir=""
   for cand in "${xdg:+${xdg}/lodestar-locks}" "${TMPDIR:+${TMPDIR}/lodestar-locks}" "${HOME:+${HOME}/.cache/lodestar/locks}"; do
     [[ -n "${cand}" ]] || continue
@@ -1060,9 +1062,10 @@ run_lock() {
   fi
   file="${dir}/${name}.lock"
   if [[ -L "${file}" ]]; then fail "lock file is a symlink: ${file}; remove it"; exit 2; fi
-  exec {fd}>>"${file}" || { fail "cannot open lock file ${file}; check the directory"; exit 2; }
+  exec {fd}<>"${file}" || { fail "cannot open lock file ${file}; check the directory"; exit 2; }
   if ! flock -n "${fd}"; then
     line=""; IFS= read -r line <"${file}" || true
+    line="${line%"${line##*[! ]}"}"   # drop the fixed-width padding
     pid="${line%% *}"; cmd="${line#* }"
     if [[ "${pid}" =~ ^[0-9]+$ ]]; then
       if kill -0 "${pid}" 2>/dev/null; then
@@ -1079,7 +1082,13 @@ run_lock() {
   if [[ -L "${file}" || ! "${file}" -ef "/dev/fd/${fd}" ]]; then
     fail "lock file changed while opening: ${file}; remove it and rerun"; exit 2
   fi
-  printf '%s %s\n' "$$" "${0##*/}" >"${file}"   # by path, truncating: the file just verified
+  if ! exec {wfd}<>"${file}"; then warn_line "lock '${name}' held; holder line not written: cannot reopen ${file}"; return 0; fi
+  if [[ "/dev/fd/${wfd}" -ef "/dev/fd/${fd}" ]]; then
+    LC_ALL=C printf '%-255.255s\n' "$$ ${0##*/}" >&"${wfd}"
+  else
+    warn_line "lock '${name}' held; holder line not written: ${file} is no longer the locked file"
+  fi
+  exec {wfd}>&-
 }
 
 # retry [-n N] [-d S] [-t S] -- CMD... (S52/S53) — runs CMD up to N times (default 3; long forms

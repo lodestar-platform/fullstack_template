@@ -1230,11 +1230,24 @@ stat_foreign() {
   [ "$second" != "$first" ]
   [ "${lines[1]}" -eq 1 ]
   [[ "${lines[2]}" == "${second} "* ]]
-  [[ "$stderr" == *"another run holds lock 't12' (pid ${second}, "* ]]
-  # Linux reopens /dev/fd/N with O_TRUNC, so the checks above pass there either way; on
-  # macOS/BSD it is a dup (append). Guard the cause: the holder line is never written via /dev/fd.
+  [[ "$stderr" == *"another run holds lock 't12' (pid ${second}, _); wait"* ]]
+  [ "$(wc -c <"$BATS_TEST_TMPDIR/run/lodestar-locks/t12.lock")" -eq 256 ]
+  # Stand-in for BSD behaviour (not emulable on Linux, where /dev/fd/N reopens with O_TRUNC):
+  # run_lock never writes via /dev/fd and never opens the lock path with >, >> or >|.
   run bash -c 'source "$LIB"; declare -f run_lock'
-  [[ "$output" != *'> "/dev/fd/'* ]]
+  bad='(^|[^<])(>|>>|>[|]) *"(\$\{file\}|/dev/fd/)'
+  [[ ! "$output" =~ $bad ]]
+  [[ "$output" == *'<> "${file}"'* ]]
+}
+
+@test "run_lock: a lock file replaced right after flock is refused with exit 2 and nothing is written" {
+  run --separate-stderr locked 'f="$XDG_RUNTIME_DIR/lodestar-locks/t13.lock"
+    flock() { command flock "$@" || return; mv "$f" "$f.old"; : >"$f"; }
+    run_lock t13'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"lock file changed while opening"* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/run/lodestar-locks/t13.lock" ]
+  [ ! -s "$BATS_TEST_TMPDIR/run/lodestar-locks/t13.lock.old" ]
 }
 
 @test "retry arms nothing and refuses nothing when the script has its own EXIT, INT, TERM or HUP trap" {
