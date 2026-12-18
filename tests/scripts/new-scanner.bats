@@ -45,9 +45,9 @@ setup() {
 # _generate [ARGS...] — write scan-demo.sh and its bats into a clean $WORK/infra, with the shared helpers and a pin beside them.
 _generate() {
   rm -rf "${WORK:?}/infra"
-  bash "$SCRIPT" demo --repo "$WORK" "$@" >/dev/null 2>&1
+  bash "$SCRIPT" demo --repo "$WORK" "$@" >/dev/null 2>&1 || return 1
   cp "$REPO/infra/security/_helpers.sh" "$WORK/infra/security/_helpers.sh"
-  printf 'output:\n  base: output/security\ntools:\n  demo: v1.0.0\n' > "$WORK/infra/security/config.yaml"
+  printf 'output:\n  base: output/security\ntools:\n  demo: v1.0.0\ntools_pip:\n  demo: 1.0.0\n' > "$WORK/infra/security/config.yaml"
   export CONFIG_FILE="$WORK/infra/security/config.yaml"
   SCAN="$WORK/infra/security/local/scan-demo.sh"
   OUT="$BATS_TEST_TMPDIR/out"
@@ -60,13 +60,17 @@ _stand_in() {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat > "$BATS_TEST_TMPDIR/bin/demo" <<'EOF2'
 #!/usr/bin/env bash
-out="$1"
+out=""
+while [[ $# -gt 0 ]]; do case "$1" in --output-file) out="$2"; shift 2 ;; *) shift ;; esac; done
 case "${STUB_MODE:-clean}" in
   clean)   echo '{"checked":3,"hits":[],"skipped":[]}' > "$out"; exit 0 ;;
   finding) echo '{"checked":3,"hits":[{"id":"x"}],"skipped":[]}' > "$out"; exit 0 ;;
   partial) echo '{"checked":2,"hits":[],"skipped":["pkg-b"]}' > "$out"; exit 0 ;;
   broken)  echo '{"checked":0,"hits":[],"skipped":["pkg-a","pkg-b"]}' > "$out"; exit 2 ;;
   offline) echo "cannot reach the network" >&2; exit 3 ;;
+  jsonlines) printf '%s\n%s\n' '[]' '[{"id":"x"}]' > "$out"; exit 0 ;;
+  twoscanned) echo '{"checked":"3 4","hits":[],"skipped":[]}' > "$out"; exit 0 ;;
+  garbage) echo 'not json' > "$out"; exit 0 ;;
   nullhits) echo '{"checked":3,"hits":null,"skipped":[]}' > "$out"; exit 0 ;;
   big)     jq -nc '{checked:3, hits:[range(8000) | {id:"finding-\(.)-padding-padding-padding"}], skipped:[]}' > "$out"; exit 0 ;;
 esac
@@ -86,22 +90,22 @@ _blocks() {
 }
 
 # _fill — the TODO parts as an author would fill them in for the stand-in tool.
-_fill() {
+_write_fill() {
   cat > "$BATS_TEST_TMPDIR/fill.txt" <<'EOF2'
-[[ -e "$REPO_ROOT/input.txt" ]] || { _skipped_scan "$OUT_DIR" "demo" "no input found"; exit 0; }
+[[ -e "$REPO_ROOT/input.txt" ]] || { [[ "$DRY_RUN" == "true" ]] || _skipped_scan "$OUT_DIR" "demo" "no input found"; exit 0; }
 tool_rc=0
-run "$DEMO_BIN" "$raw_report" "$REPO_ROOT" || tool_rc=$?
+run "$DEMO_BIN" --output-file "$raw_report" "$REPO_ROOT" || tool_rc=$?
 if [[ "$DRY_RUN" != "true" ]]; then
   case "$tool_rc" in 0|2) ;; *) tool_error="demo exited ${tool_rc}, which was not seen when measuring" ;; esac
   if [[ -s "$raw_report" ]]; then
-    scanned="$(jq '.checked' "$raw_report")"
-    findings_json="$(jq -c '.hits' "$raw_report")"
-    unscanned_json="$(jq -c '.skipped' "$raw_report")"
+    scanned="$(jq '.checked' "$raw_report")" || tool_error="the tool's report cannot be read"
+    findings_json="$(jq -c '.hits' "$raw_report")" || tool_error="the tool's report cannot be read"
+    unscanned_json="$(jq -c '.skipped' "$raw_report")" || tool_error="the tool's report cannot be read"
   fi
 fi
 EOF2
-  _blocks "$BATS_TEST_TMPDIR/fill.txt"
 }
+_fill() { _write_fill; _blocks "$BATS_TEST_TMPDIR/fill.txt"; }
 
 # _go MODE [REPO] — run the scanner against the stand-in in MODE (the output dir starts empty).
 _go() {
@@ -132,18 +136,21 @@ _results() { jq '.runs[0].results | length' "$OUT/demo/demo.sarif"; }
 @test "the SARIF part untouched is ERROR even when the TODO parts above it are filled in" {
   _generate
   _stand_in
-  # delete only the first block: the SARIF block stays
-  awk -v fill="$BATS_TEST_TMPDIR/none" '
-    /# BEGIN-NOT-FINISHED/ { n++; if (n == 1) skip=1 }
-    !skip { print }
-    /# END-NOT-FINISHED/ { if (n == 1) skip=0 }' "$SCAN" > "$SCAN.new"
+  _write_fill
+  # the run part filled in, the SARIF block left in place
+  awk -v fill="$BATS_TEST_TMPDIR/fill.txt" '
+    /# BEGIN-NOT-FINISHED/ { n++; if (n == 1) { while ((getline l < fill) > 0) print l; skip=1; next } }
+    /# END-NOT-FINISHED/ { if (n == 1) { skip=0; next } }
+    !skip { print }' "$SCAN" > "$SCAN.new"
   mv "$SCAN.new" "$SCAN"
   run grep -c "BEGIN-NOT-FINISHED" "$SCAN"
   [ "$output" = "1" ]
-  sed -i 's|^scanned=0 .*|scanned=3|' "$SCAN"
-  _go clean
-  [ "$status" -eq 1 ]
-  [[ "$(_report .reason)" == *"fill in the SARIF part"* ]]
+  for mode in clean partial finding; do
+    _go "$mode"
+    [ "$status" -eq 1 ]
+    [ "$(_report .status)" = "ERROR" ]
+    [[ "$(_report .reason)" == *"fill in the SARIF part"* ]]
+  done
 }
 
 @test "a filled-in advisory scanner is GREEN, RED and INCOMPLETE by what the report holds" {
@@ -218,14 +225,14 @@ _results() { jq '.runs[0].results | length' "$OUT/demo/demo.sarif"; }
 }
 
 @test "an early stop leaves no old result behind" {
-  _generate
+  _generate --deps "bash jq no-such-command"
   _fill
   _stand_in
   mkdir -p "$OUT/demo"
   echo '{"status":"GREEN"}' > "$OUT/demo/report.json"
   echo '{"version":"2.1.0","runs":[{"results":[]}]}' > "$OUT/demo/demo.sarif"
   echo old > "$OUT/demo/raw.json"
-  run env CONFIG_FILE="$BATS_TEST_TMPDIR/absent.yaml" bash "$SCAN" "$OUT" "$WORK/input"
+  run bash "$SCAN" "$OUT" "$WORK/input"
   [ "$status" -ne 0 ]
   [ "$(_report .status)" = "ERROR" ]
   [ "$(_report .reason)" = "the scan stopped before its result" ]
@@ -345,4 +352,107 @@ EOF2
     [ "$status" -eq 0 ]
     [[ "$output" != *"fill in the TODO parts"* ]]
   done
+}
+
+# --- fix round 2 ---------------------------------------------------------------
+
+@test "a dry run in a repository without input writes nothing and exits 0" {
+  _generate
+  _fill
+  _stand_in
+  mkdir -p "$OUT/demo"
+  echo '{"status":"GREEN"}' > "$OUT/demo/report.json"
+  run env DRY_RUN=true bash "$SCAN" "$OUT" "$WORK/empty"
+  [ "$status" -eq 0 ]
+  [ "$(_report .status)" = "GREEN" ]
+}
+
+@test "a pip scanner installs the tool and scans, or reports SKIPPED (advisory) or ERROR (gate) when pip fails" {
+  for v in "" --gate; do
+    _generate --delivery pip ${v:+"$v"}
+    _fill
+    _stand_in
+    mkdir -p "$BATS_TEST_TMPDIR/pipbin" "$BATS_TEST_TMPDIR/inc"
+    : > "$BATS_TEST_TMPDIR/inc/Python.h"
+    # shellcheck disable=SC2016  # the dollar sign is for the stand-in pip, not for this shell
+    printf '#!/usr/bin/env bash\ncp "%s" "$DEMO_BIN"\n' "$BATS_TEST_TMPDIR/bin/demo" > "$BATS_TEST_TMPDIR/pipbin/pip"
+    chmod +x "$BATS_TEST_TMPDIR/pipbin/pip"
+    export DEMO_CC=bash DEMO_PYTHON_INCLUDE="$BATS_TEST_TMPDIR/inc"
+    rm -f "$BATS_TEST_TMPDIR/installed-demo"
+    run env "DEMO_BIN=$BATS_TEST_TMPDIR/installed-demo" "PATH=$BATS_TEST_TMPDIR/pipbin:$PATH" bash "$SCAN" "$OUT" "$WORK/input"
+    [ "$status" -eq 0 ]
+    [ "$(_report .status)" = "GREEN" ]
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/pipbin/pip"
+    rm -f "$BATS_TEST_TMPDIR/installed-demo"
+    run env "DEMO_BIN=$BATS_TEST_TMPDIR/installed-demo" "PATH=$BATS_TEST_TMPDIR/pipbin:$PATH" bash "$SCAN" "$OUT" "$WORK/input"
+    if [ -z "$v" ]; then [ "$status" -eq 0 ]; [ "$(_report .status)" = "SKIPPED" ]
+    else [ "$status" -eq 1 ]; [ "$(_report .status)" = "ERROR" ]; fi
+  done
+}
+
+@test "several JSON documents, garbage, or a scanned count that is not one whole number is ERROR" {
+  _generate
+  _fill
+  for mode in jsonlines twoscanned garbage; do
+    _go "$mode"
+    [ "$status" -eq 1 ]
+    [ "$(_report .status)" = "ERROR" ]
+    [ "$(_runs)" -eq 0 ]
+  done
+  [[ "$(_report .reason)" == *"cannot be read"* ]]
+  for bad in 3.5 007 '"3"' '3 4'; do
+    cp "$SCAN" "$SCAN.orig"
+    sed -i "s|^scanned=0 .*|scanned='$bad'|; s|^    scanned=.*|    scanned='$bad'|" "$SCAN"
+    _go clean
+    [ "$status" -eq 1 ]
+    [ "$(_report .status)" = "ERROR" ]
+    cp "$SCAN.orig" "$SCAN"
+  done
+}
+
+@test "a missing pin is ERROR, exit 1, and names the key and the file, in all four variants" {
+  for v in "" "--gate" "--delivery pip" "--delivery pip --gate"; do
+    read -ra args <<<"$v"
+    _generate "${args[@]}"
+    _stand_in
+    echo 'tools: {}' > "$BATS_TEST_TMPDIR/no-pin.yaml"
+    run env "CONFIG_FILE=$BATS_TEST_TMPDIR/no-pin.yaml" "STUB_MODE=clean" bash "$SCAN" "$OUT" "$WORK/input"
+    [ "$status" -eq 1 ]
+    [ "$(_report .status)" = "ERROR" ]
+    [[ "$(_report .reason)" == *"no pinned demo version (add .tools"*"demo to no-pin.yaml)"* ]]
+  done
+}
+
+@test "--deps and --pin are checked, and jq is always in the dependency list" {
+  rm -rf "${WORK:?}/infra"
+  run bash "$SCRIPT" demo --repo "$WORK" --deps 'bash jq; touch x'
+  [ "$status" -eq 2 ]; [[ "$output" == *"--deps"* ]]
+  run bash "$SCRIPT" demo --repo "$WORK" --pin 'v1;x'
+  [ "$status" -eq 2 ]; [[ "$output" == *"--pin"* ]]
+  [ ! -e "$WORK/infra" ]
+  _generate --deps "bash curl"
+  grep -q '^need_cmd bash curl jq$' "$WORK/infra/security/local/scan-demo.sh"
+}
+
+@test "a failing SARIF mapping is ERROR, exit 1, in the report as well; a result has a location" {
+  _generate
+  _fill
+  _go finding
+  [ "$(jq -r '.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri' "$OUT/demo/demo.sarif")" != "null" ]
+  sed -i 's/\.findings\[\] |/.findings[ |/' "$SCAN"
+  _go finding
+  [ "$status" -eq 1 ]
+  [ "$(_report .status)" = "ERROR" ]
+  [ "$(_report .reason)" = "the SARIF could not be built" ]
+  [ "$(_runs)" -eq 0 ]
+}
+
+# shellcheck disable=SC2016  # the single quotes are deliberate: the text is shell code in the generated script
+@test "the texts: two blocks are named, and a gate is not told that it degrades to SKIPPED" {
+  _generate --gate
+  run grep -c "degrades to SKIPPED" "$SCAN"
+  [ "$output" = "0" ]
+  grep -qF '[[ "$DRY_RUN" == "true" ]] || _skipped_scan' "$SCAN"
+  run bash "$SCRIPT" demo2 --repo "$WORK"
+  [[ "$output" == *"two BEGIN-NOT-FINISHED blocks"* ]]
 }

@@ -58,6 +58,14 @@ fi
 if [[ "$DISPLAY" == *[\"\'\\\`\$]* || "$DISPLAY" =~ [[:cntrl:]] ]]; then
   echo "error: --display may not contain a quote, backslash, backtick, dollar sign or control character" >&2; exit 2
 fi
+# --deps lands in `need_cmd` and --pin in a printed line: plain words only. jq is always needed.
+if [[ ! "$DEPS" =~ ^[A-Za-z0-9._+-]+( [A-Za-z0-9._+-]+)*$ ]]; then
+  echo "error: --deps must be command names separated by single spaces (letters, digits, '.', '_', '+', '-')" >&2; exit 2
+fi
+if [[ -n "$PIN" && ! "$PIN" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+  echo "error: --pin may only contain letters, digits, '.', '_', '+' and '-'" >&2; exit 2
+fi
+[[ " $DEPS " == *" jq "* ]] || DEPS="$DEPS jq"
 TOOL="${TOOL:-$NAME}"
 REDEXIT=0; UNAVAILSTATUS=SKIPPED
 if [[ "$CONTRACT" == gate ]]; then REDEXIT=1; UNAVAILSTATUS=ERROR; fi
@@ -137,12 +145,12 @@ if [[ "$DELIVERY" == binary ]]; then
   cat > "$work/install.block" <<'BLK'
 # default: the repo's .tools/bin (no sudo), the same directory devsec.sh uses
 TOOLS_DEST="${TOOLS_DEST:-$(cd "${SEC_DIR}/../.." && pwd)/.tools/bin}"
-@@PINVAR@@="$(cfg '@@PINKEY@@')"
-[[ -n "$@@PINVAR@@" ]] || die "no pinned @@TOOL@@ version (add @@PINKEY@@ to ${CONFIG_FILE##*/})"
+@@PINVAR@@="$(cfg '@@PINKEY@@ // ""')"
+[[ -n "$@@PINVAR@@" ]] || _fatal "no pinned @@TOOL@@ version (add @@PINKEY@@ to ${CONFIG_FILE##*/})"
 if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   warn "@@TOOL@@ missing — installing ${@@PINVAR@@} via tools-install.sh"
   run bash "$TOOLS_INSTALLER" @@TOOL@@ "$@@PINVAR@@" "$TOOLS_DEST" \
-    || warn "@@TOOL@@ install failed — the scan degrades to SKIPPED if the tool is still absent"
+    || warn "@@TOOL@@ install failed — the scan reports SKIPPED (advisory) or ERROR (gate) if the tool is still absent"
   # Put the install dir on PATH (if absent) so the presence check below finds the tool.
   [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
 fi
@@ -152,20 +160,18 @@ fi
 BLK
 else
   cat > "$work/install.block" <<'BLK'
-@@PINVAR@@="$(cfg '@@PINKEY@@')"
-[[ -n "$@@PINVAR@@" ]] || die "no pinned @@TOOL@@ version (add @@PINKEY@@ to ${CONFIG_FILE##*/})"
+@@PINVAR@@="$(cfg '@@PINKEY@@ // ""')"
+[[ -n "$@@PINVAR@@" ]] || _fatal "no pinned @@TOOL@@ version (add @@PINKEY@@ to ${CONFIG_FILE##*/})"
 if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   # GuardDog-style pip tools compile C extensions (need a C compiler + Python.h,
   # linking libyara/libgit2). Detect a missing toolchain up front and short-circuit
-  # to an actionable SKIPPED WITHOUT invoking pip — one clean line, no compile dump.
+  # to an actionable SKIPPED (an ERROR for a gate) WITHOUT invoking pip — one clean line, no compile dump.
   if [[ "$DRY_RUN" != "true" ]] && ! _@@NAME@@_toolchain_ok; then
     _unavailable "@@TOOL@@ ${@@PINVAR@@} unavailable — no C toolchain to build it (install: sudo apt-get install build-essential python3-dev libyara-dev libgit2-dev)"
   fi
   warn "@@TOOL@@ missing — installing ${@@PINVAR@@} via pip"
   run pip install --no-cache-dir --disable-pip-version-check "@@TOOL@@==${@@PINVAR@@}" \
-    || warn "@@TOOL@@ install failed — the scan degrades to SKIPPED if the tool is still absent"
-  # Put the install dir on PATH (if absent) so the presence check below finds the tool.
-  [[ ":$PATH:" == *":$TOOLS_DEST:"* ]] || PATH="$TOOLS_DEST:$PATH"
+    || warn "@@TOOL@@ install failed — the scan reports SKIPPED (advisory) or ERROR (gate) if the tool is still absent"
 fi
 if [[ "$DRY_RUN" != "true" ]] && ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
   _unavailable "@@TOOL@@ ${@@PINVAR@@} unavailable (not present and install failed)"
@@ -222,10 +228,7 @@ if [[ "$CONTRACT" == gate ]]; then
   cat > "$work/unavail.block" <<'BLK'
 # _unavailable REASON — the tool cannot be installed. A gate must not pass unscanned: ERROR, exit 1.
 _unavailable() {
-  jq -n --arg tool "@@TOOL@@" --arg r "$1" \
-    '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
-  error "@@NAME@@: $1 — this scan gates the pipeline"
-  exit 1
+  _fatal "$1 — this scan gates the pipeline"
 }
 BLK
 else
@@ -302,6 +305,16 @@ if [[ "$DRY_RUN" != "true" ]]; then
   printf '%s\n' '{"tool":"@@TOOL@@","status":"ERROR","scanned":0,"findings":[],"unscanned":[],"reason":"the scan stopped before its result"}' > "${OUT_DIR}/report.json"
 fi
 
+# _fatal REASON — stop with an ERROR report, exit 1 (a dry run writes nothing).
+_fatal() {
+  if [[ "$DRY_RUN" != "true" ]]; then
+    jq -n --arg tool "@@TOOL@@" --arg r "$1" \
+      '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
+  fi
+  error "@@NAME@@: $1"
+  exit 1
+}
+
 lib_banner "scan-@@NAME@@" "@@DISPLAY@@"
 @@UNAVAIL_BLOCK_MARKER@@
 @@TOOLCHAIN_BLOCK_MARKER@@
@@ -319,7 +332,7 @@ tool_error=""        # set a reason when the run went wrong in a way the report 
 # @@TOOL@@ reads: REPLACE with what this scanner consumes. A missing input must
 # skip that ecosystem cleanly — never fatal (the other ecosystems still run).
 # No input at all is SKIPPED (exit 0, also for a gate), not GREEN:
-#   _skipped_scan "$OUT_DIR" "@@TOOL@@" "no <inputs> found"; exit 0
+#   if <no input>; then [[ "$DRY_RUN" == "true" ]] || _skipped_scan "$OUT_DIR" "@@TOOL@@" "no <inputs> found"; exit 0; fi
 
 # ---------- TODO: run @@TOOL@@ and read what it reports -------------------------
 # Run the tool through `run`, so a dry run prints the command and executes nothing.
@@ -336,13 +349,13 @@ tool_error=""        # set a reason when the run went wrong in a way the report 
 # The exit code: list the codes you SAW when you measured the tool. Any other code is
 # an ERROR, also when a report is there. Capture it so `set -e` cannot stop the script:
 #   tool_rc=0
-#   run "$@@BINENV@@" <flags> --output-file "$raw_report" "$REPO_ROOT" || tool_rc=$?
+#   run "$@@BINENV@@" <flags> --output-file "$raw_report" "$REPO_ROOT" || tool_rc=$?   # use the tool's own flag for its report file
 #   if [[ "$DRY_RUN" != "true" ]]; then      # a dry run wrote nothing to read
 #     case "$tool_rc" in 0|1) ;; *) tool_error="@@TOOL@@ exited ${tool_rc}, which was not seen when measuring" ;; esac
 #     if [[ -s "$raw_report" ]]; then
-#       scanned="$(jq '<count of what was scanned>' "$raw_report")"
-#       findings_json="$(jq -c '<the findings>' "$raw_report")"
-#       unscanned_json="$(jq -c '<what was left out>' "$raw_report")"
+#       scanned="$(jq '<count of what was scanned>' "$raw_report")" || tool_error="the tool's report cannot be read"
+#       findings_json="$(jq -c '<the findings>' "$raw_report")" || tool_error="the tool's report cannot be read"
+#       unscanned_json="$(jq -c '<what was left out>' "$raw_report")" || tool_error="the tool's report cannot be read"
 #     fi
 #   fi
 # Measure the real tool once before you trust any of this: with a finding, without
@@ -356,15 +369,9 @@ if [[ "$DRY_RUN" == "true" ]]; then
 fi
 
 # BEGIN-NOT-FINISHED: delete this whole block (up to END-NOT-FINISHED) when the TODO parts above are filled in.
-_not_finished() {
-  jq -n --arg tool "@@TOOL@@" --arg r "$1" \
-    '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
-  error "@@NAME@@: $1"
-  exit 1
-}
 # (the test only keeps shellcheck from calling the rest of the script unreachable)
 if [[ "$DRY_RUN" != "true" ]]; then
-  _not_finished "this scanner is not finished: fill in the TODO parts of scan-@@NAME@@.sh"
+  _fatal "this scanner is not finished: fill in the TODO parts of scan-@@NAME@@.sh"
 fi
 # END-NOT-FINISHED
 
@@ -372,9 +379,11 @@ fi
 # GREEN, RED, INCOMPLETE, SKIPPED or ERROR. Built from what the TODO run section set.
 report="${OUT_DIR}/report.json"
 valid=true
-[[ "$scanned" =~ ^[0-9]+$ ]] || valid=false
-jq -e 'type == "array"' <<<"$findings_json" >/dev/null 2>&1 || valid=false
-jq -e 'type == "array"' <<<"$unscanned_json" >/dev/null 2>&1 || valid=false
+# Exactly one JSON array each (several documents, such as JSON lines, are not one array),
+# and one whole number.
+[[ "$scanned" =~ ^(0|[1-9][0-9]*)$ ]] || valid=false
+jq -es 'length == 1 and (.[0] | type == "array")' <<<"$findings_json" >/dev/null 2>&1 || valid=false
+jq -es 'length == 1 and (.[0] | type == "array")' <<<"$unscanned_json" >/dev/null 2>&1 || valid=false
 if [[ "$valid" == false ]]; then scanned=0; findings_json='[]'; unscanned_json='[]'; fi
 found="$(jq 'length' <<<"$findings_json")"
 left="$(jq 'length' <<<"$unscanned_json")"
@@ -414,25 +423,27 @@ fi
 
 # ---------- SARIF for code scanning ---------------------------------------------
 # Results go out only for GREEN (one run, no results: the alerts close) and RED. For
-# INCOMPLETE, SKIPPED and ERROR the file keeps `runs: []` from the start of the script:
-# a SARIF without runs is not uploaded, so open alerts stay open, while one with a run
-# and no results would close them although nothing was fully scanned.
+# INCOMPLETE and SKIPPED the file keeps `runs: []` from the start of the script: a SARIF
+# without runs is not uploaded, so open alerts stay open, while one with a run and no
+# results would close them although nothing was fully scanned.
 merged_sarif="${OUT_DIR}/@@NAME@@.sarif"
+# BEGIN-NOT-FINISHED: delete this block (up to END-NOT-FINISHED) once the mapping below is yours.
+# (an untouched SARIF part is an ERROR in every state)
+if [[ "$DRY_RUN" != "true" ]]; then
+  _fatal "this scanner is not finished: fill in the SARIF part of scan-@@NAME@@.sh"
+fi
+# END-NOT-FINISHED
 if [[ "$status" == GREEN || "$status" == RED ]]; then
-  # BEGIN-NOT-FINISHED: delete this block (up to END-NOT-FINISHED) once the mapping below is yours.
-  _not_finished() {
-    jq -n --arg tool "@@TOOL@@" --arg r "$1" \
-      '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
-    error "@@NAME@@: $1"
-    exit 1
-  }
-  if [[ "$DRY_RUN" != "true" ]]; then
-    _not_finished "this scanner is not finished: fill in the SARIF part of scan-@@NAME@@.sh"
+  # Built in a temporary file: a failing mapping is an ERROR, never a GREEN or RED report.
+  # REPLACE: give each finding its rule id, level and location (code scanning needs a
+  # file of the repository in every result: README.md stands in until you map it).
+  if jq --arg tool "@@TOOL@@" '{version:"2.1.0", runs:[{tool:{driver:{name:$tool}}, results:[.findings[] | {ruleId:"@@NAME@@", level:"warning", message:{text:tostring}, locations:[{physicalLocation:{artifactLocation:{uri:"README.md"}}}]}]}]}' \
+    "$report" > "${merged_sarif}.tmp"; then
+    mv "${merged_sarif}.tmp" "$merged_sarif"
+  else
+    rm -f "${merged_sarif}.tmp"
+    _fatal "the SARIF could not be built"
   fi
-  # END-NOT-FINISHED
-  # REPLACE: map each finding to a SARIF result with a rule id, a level and a location.
-  jq --arg tool "@@TOOL@@" '{version:"2.1.0", runs:[{tool:{driver:{name:$tool}}, results:[.findings[] | {ruleId:"@@NAME@@", level:"warning", message:{text:tostring}}]}]}' \
-    "$report" > "$merged_sarif"
 fi
 success "@@NAME@@: reports written: ${report}, ${merged_sarif}"
 
@@ -512,7 +523,7 @@ setup() {
   BASE_PATH="$PATH"
 }
 
-# _stub_@@NAME@@ — a stand-in @@TOOL@@: <stand-in> OUTPUT_FILE REPO. REPLACE every mode
+# _stub_@@NAME@@ — a stand-in @@TOOL@@: <stand-in> --output-file OUTPUT_FILE REPO. REPLACE every mode
 # with what the REAL tool did when you measured it (its exit code and its report): with
 # a finding, without one, with one good input beside one it cannot read or download,
 # with broken input, and without network. Many tools exit 0 in all of them.
@@ -522,7 +533,8 @@ _stub_@@NAME@@() {
   cat > "$bindir/@@TOOL@@" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$@@NAMEU@@_ARGV"
-out="$1"
+out=""
+while [[ $# -gt 0 ]]; do case "$1" in --output-file) out="$2"; shift 2 ;; *) shift ;; esac; done
 case "${STUB_MODE:-clean}" in
   clean)   echo '{"checked":3,"hits":[],"skipped":[]}' > "$out"; exit 0 ;;
   finding) echo '{"checked":3,"hits":[{"id":"x"}],"skipped":[]}' > "$out"; exit 0 ;;
@@ -590,6 +602,7 @@ _go() {
   [ "$status" -eq @@REDEXIT@@ ]
   [ "$(_field .status)" = "RED" ]
   [ "$(yq -r '.runs[0].results | length' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" -gt 0 ]
+  [ -n "$(yq -r '.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" ]
 }
 
 @test "a large result is RED, not a crash on the argument limit" {
@@ -647,17 +660,18 @@ _go() {
   [ ! -s "$@@NAMEU@@_ARGV" ]
 }
 
-@test "an early stop leaves no old result: the report is ERROR" {
+@test "a missing pin is ERROR, exit 1, names the key and the file, and leaves no old result" {
   # shellcheck disable=SC2030,SC2031  # bats runs each @test in its own subshell; the export still reaches the `run` child inside it
   export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   mkdir -p "$SEC_OUTPUT_DIR/@@NAME@@"
   echo '{"status":"GREEN"}' > "$SEC_OUTPUT_DIR/@@NAME@@/report.json"
   echo '{"version":"2.1.0","runs":[{"results":[]}]}' > "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif"
+  echo 'tools: {}' > "$BATS_TEST_TMPDIR/no-pin.yaml"
   _stub_@@NAME@@
-  CONFIG_FILE="$BATS_TEST_TMPDIR/absent.yaml" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
-  [ "$status" -ne 0 ]
+  CONFIG_FILE="$BATS_TEST_TMPDIR/no-pin.yaml" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$(_inputs)"
+  [ "$status" -eq 1 ]
   [ "$(_field .status)" = "ERROR" ]
-  [ "$(_field .reason)" = "the scan stopped before its result" ]
+  [[ "$(_field .reason)" == *"@@PINKEY@@"*"no-pin.yaml"* ]]
   [ "$(_runs)" -eq 0 ]
 }
 
@@ -762,7 +776,7 @@ fi
   echo "  $BATS_FILE"
   echo
   echo "Next steps (see the skill's 10-step path):"
-  echo "  1. Fill the TODO sections in scan-${NAME}.sh (inputs, run logic, real SARIF), then delete its BEGIN-NOT-FINISHED block. Until then it reports ERROR."
+  echo "  1. Fill the TODO sections in scan-${NAME}.sh (inputs, run logic, real SARIF), then delete its two BEGIN-NOT-FINISHED blocks (the run part and the SARIF part). Until then it reports ERROR."
   echo "  2. Pin the version: add '${PINKEY}: ${PIN}' to infra/security/config.yaml."
   echo "  3. Run: bats infra/security/local/tests/scan-${NAME}.bats  &&  shellcheck ${SCAN_SH} ${BATS_FILE}"
   echo "  4. Paste the printed wiring into .github/workflows/security.yml; add its case to tests/supply_chain/test_ci_security_jobs.py."
