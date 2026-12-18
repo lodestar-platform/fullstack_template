@@ -218,12 +218,13 @@ stub_kube_answer() { stub kubectl 'echo "{\"gitVersion\":\"v1.30.0\"}"'; }
   stub timeout 'shift 4; exec "$@"'   # logs its own arguments; the real one runs the same way
   run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; require_kube'
   [ "$status" -eq 0 ]
-  [ "$(cat "$STUB_LOG")" = "timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version
-kubectl --request-timeout=30s get --raw /version" ]
+  [ "$(cat "$STUB_LOG")" = "timeout --foreground -k 5 1 true
+timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version
+kubectl --request-timeout=30s get --raw /version" ]   # the probe, then the call
   : > "$STUB_LOG"
   DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run lib 'require_kube'
   [ "$status" -eq 0 ]
-  [ "$(head -n1 "$STUB_LOG")" = "timeout --foreground -k 5 12 kubectl --request-timeout=7s get --raw /version" ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "timeout --foreground -k 5 12 kubectl --request-timeout=7s get --raw /version" ]
 }
 
 @test "require_kube without timeout on PATH calls kubectl as before" {
@@ -233,6 +234,15 @@ kubectl --request-timeout=30s get --raw /version" ]
   [ "$status" -eq 0 ]
   [ "$output" = passed ]
   [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+}
+
+@test "require_kube with a timeout that has no --foreground (BusyBox) still passes against a healthy cluster" {
+  stub_kube_answer
+  stub timeout 'echo "timeout: unrecognized option: foreground" >&2; exit 125'
+  run lib 'require_kube; echo passed'
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  [ "$(tail -n1 "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
 }
 
 @test "require_kube ends after the limit plus 5 seconds when kubectl sits in a sign-in that ignores its limit and its input" {

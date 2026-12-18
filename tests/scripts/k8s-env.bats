@@ -122,9 +122,11 @@ refused_unseen() {
 
 @test "a failed bootstrap apply stops before the chart is installed" {
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "kubectl $*" >> "$LOG"\n[[ "$1" != apply ]] || exit 1\n' > "$B/kubectl"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "kubectl $*" >> "$LOG"' \
+    'case "$*" in *" --raw /version"*) echo "{\"gitVersion\":\"v1.30.0\"}"; exit 0 ;; esac' '[[ "$1" != apply ]] || exit 1' > "$B/kubectl"
   run bash "$SCRIPT" apply --env dev --no-wait
   [ "$status" -ne 0 ]
+  grep -q "^kubectl apply -f -" "$LOG"   # it got as far as the bootstrap apply, which is what failed
   run ! grep -q "^helm upgrade" "$LOG"
 }
 
