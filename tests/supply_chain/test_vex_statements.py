@@ -46,7 +46,7 @@ FROZEN_BLOBS = {
     "scan-vulnerabilities.sh": "d6ea6436c31d8899434cfe5b38974764848cf395",
     "scan-licenses.sh": "a91911042fc0996171da90ab1600d26d6bcae9dc",
     "check-ci-hardening.sh": "da26d2af3a47895e687e0e867690ed6ab1a5f196",
-    "tools-install.sh": "edbcb98f94c2970d92c1afce399d8ae5bbf243ab",
+    "tools-install.sh": "566a0be0b5613197cace29667b00c5c62a017afe",
     "verify-image-digest.sh": "3a4313d5c19229a511cb39c713a4cd8598d89e3c",
 }
 TODAY = datetime.now(UTC).date()

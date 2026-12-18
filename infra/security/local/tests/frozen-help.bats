@@ -125,6 +125,8 @@ verify_usage="usage: verify-image-digest.sh --digest <KEY> --actual <repository@
   [[ "$output" == *"curl: 22 for an HTTP error"* ]]
   [[ "$output" == *"fewer than two arguments"* ]]
   [[ "$output" != *"optional"* ]]
+  [[ "$output" == *"a failed checksum"* ]]
+  [[ "$output" != *"failed download"* ]]
   # shellcheck disable=SC2016 # the fixture text has a literal $SCRIPT
   grep -qF 'CURL_RC=22 run bash "$SCRIPT" syft v1.0.0' "$BATS_TEST_DIRNAME/tools-install-paths.bats"
 }

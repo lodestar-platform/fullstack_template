@@ -39,7 +39,7 @@ if [ "$#" -eq 1 ]; then
         '' \
         'Exit codes:' \
         '  0  installed (a dry run installs nothing)' \
-        '  1  unsupported tool or architecture, or no binary in the archive' \
+        '  1  unsupported tool or architecture, a failed checksum, or no binary in the archive' \
         '  2  fewer than two arguments' \
         '  other  the exit code of the command that failed (curl: 22 for an HTTP error)' \
         '' \
