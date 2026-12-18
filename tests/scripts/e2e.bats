@@ -13,6 +13,7 @@ setup() {
   export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # in CI, never the real job summary
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/e2e.sh"
+  REAL_YQ="$(command -v yq || true)"; export REAL_YQ   # before stubs_init: the Secret filter tests run the real one
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
@@ -42,7 +43,9 @@ metadata:
 YAML
   export MANIFEST
   # yq: the env's values file. STUB_PG (default true) is postgresql.enabled; STUB_PW (default pw) the db password.
-  stub yq 'case "$*" in *postgresql.enabled*) echo "${STUB_PG:-true}" ;; *dbPassword*) echo "${STUB_PW-pw}" ;; esac'
+  # The Secret filter of render (a call naming "Secret") passes stdin through unless STUB_YQ_REAL (the real yq) or STUB_YQ_FAIL.
+  stub yq '[[ -z "${STUB_YQ_FAIL:-}" ]] || { echo "yq: boom" >&2; exit 1; }
+case "$*" in *Secret*) if [[ -n "${STUB_YQ_REAL:-}" ]]; then exec "$REAL_YQ" "$@"; else cat; fi ;; *postgresql.enabled*) echo "${STUB_PG:-true}" ;; *dbPassword*) echo "${STUB_PW-pw}" ;; esac'
   # helm: "template" prints $MANIFEST (and STUB_HELM_WARN on stderr); "get manifest" prints it too.
   stub helm '
 case " $* " in
@@ -546,6 +549,9 @@ no_value() { if grep -qE 'pw1|01234567|Zq' "$@"; then return 1; fi; }
     [ "$status" -eq 0 ]
     printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
     no_value "$BATS_TEST_TMPDIR/both"
+    run --separate-stderr bash "$SCRIPT" "$a" --env dev --dry-run --set hunter2-x
+    [[ "$output" == *"apply --env dev --release demo --set *** --dry-run"* && "$output$stderr" != *hunter2-x* ]]
+    run --separate-stderr bash "$SCRIPT" "$a" --env dev --dry-run "${SETS[@]}"
     grep -q -- 'apply --env dev --release demo --set k1=\*\*\* --set k2=\*\*\* --set k3=\*\*\* --dry-run$' <<<"$output"
   done
 }
@@ -567,13 +573,126 @@ no_value() { if grep -qE 'pw1|01234567|Zq' "$@"; then return 1; fi; }
   stub_called '--set k1=pw1 --set k2=01234567 --set k3=p w,c*=Zq -n demo-dev'
 }
 
-@test "a failing render prints no --set value" {
-  stub helm 'echo "Error: template: bad value" >&2; exit 1'
-  run --separate-stderr bash "$SCRIPT" render --env dev "${SETS[@]}"
+@test "a failing render: helm's own error is shown as it is (not filtered, on purpose); e2e's own line holds no value" {
+  stub helm 'echo "Error: helm says $*" >&2; exit 1'
+  run --separate-stderr bash "$SCRIPT" render --env dev --set k1=pw1
   [ "$status" -ne 0 ]
-  printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
-  no_value "$BATS_TEST_TMPDIR/both"
-  [[ "$stderr" == *"helm template failed (exit 1)"* ]]
+  [[ "$stderr" == *"helm template failed (exit 1):"$'\n'"Error: helm says template demo "* ]]
+  [[ "$stderr" == *"--set k1=pw1"* ]]   # helm's text, passed on whole
+  [[ "$(grep -F 'helm template failed' <<<"$stderr")" != *pw1* ]]
+}
+
+# A manifest as helm renders it from --set k1=pw1 / k2=01234567 / k3: a ConfigMap, then Secrets (the second is not the
+# first document: plain, quoted, block scalar, multi-line quoted, base64, a List) and a Secret with no data.
+secret_manifest() {
+  cat > "$MANIFEST" <<'YAML'
+---
+# Source: demo/templates/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cm
+data:
+  K1: "pw1"
+---
+# Source: demo/templates/secret.yaml
+apiVersion: v1
+kind: "Secret" # a comment
+metadata:
+  name: app
+stringData:
+  DB_PASSWORD: "pw1"
+  DIGITS: 01234567
+  BLOCK: |
+    first pw1
+    second 01234567
+  MULTI: "one pw1
+    two"
+data:
+  B64: cHcx
+---
+apiVersion: v1
+kind: List
+items:
+  - kind: Secret
+    metadata: {name: in-list}
+    data: {X: cHcx}
+  - kind: ConfigMap
+    data: {Y: visible-in-list}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nodata
+YAML
+}
+
+@test "render shows the keys of every Secret and hides the values, also with no --set; a ConfigMap value stays" {
+  secret_manifest
+  local set
+  for set in "" "--set k1=pw1"; do
+    # shellcheck disable=SC2086 # $set is empty or two words on purpose
+    STUB_YQ_REAL=1 run --separate-stderr bash "$SCRIPT" render --env dev $set
+    printf '%s\n%s\n' "$output" "$stderr" > "$BATS_TEST_TMPDIR/both"
+    [[ "$output" == *"summary: "* ]]
+    [[ "$output" == *'DB_PASSWORD: "***"'* && "$output" == *"DIGITS: "* ]]
+    [[ "$output" == *"BLOCK:"* && "$output" == *"MULTI:"* && "$output" == *"B64:"* && "$output" == *"  - kind: Secret"* ]]
+    [[ "$output" == *'K1: "pw1"'* && "$output" == *"visible-in-list"* ]]
+    no_value_in_secret "$BATS_TEST_TMPDIR/both"
+  done
+}
+
+# the one allowed place for pw1 is the ConfigMap line
+no_value_in_secret() {
+  if grep -v '^  K1: "pw1"$' "$1" | grep -qE 'pw1|01234567|cHcx|first|second|two'; then return 1; fi
+}
+
+@test "render: the checks read the full manifest, the filter only changes what is printed" {
+  cat > "$MANIFEST" <<'YAML'
+---
+kind: StatefulSet
+spec:
+  runAsUser: 999
+---
+kind: Secret
+stringData:
+  runAsUser: 999
+---
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/component: backend
+spec:
+  env:
+    - name: SECRETS_DIR
+  mounts:
+    - name: app
+      mountPath: /run/secrets/app
+---
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/component: migration
+spec:
+  env:
+    - name: SECRETS_DIR
+  mounts:
+    - name: app
+      mountPath: /run/secrets/app
+YAML
+  STUB_YQ_REAL=1 run bash "$SCRIPT" render --env dev
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"non-root Postgres (999)"*"PASS"*"runAsUser:999 ×2"* ]]
+  [[ "$output" == *"app Secret mounted as files"*"PASS"* ]]
+  [[ "$output" == *'runAsUser: "***"'* || "$output" == *"runAsUser: '***'"* ]]
+}
+
+@test "render: when the filter fails the manifest is not printed and the run exits 1" {
+  secret_manifest
+  STUB_YQ_FAIL=1 run --separate-stderr bash "$SCRIPT" render --env dev --set k1=pw1
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"could not hide the Secret values"* ]]
+  [[ "$output" != *"kind:"* && "$output" != *"cHcx"* && "$output" != *"summary: "* ]]
 }
 
 @test "the banner of a real deploy keeps every --set hidden, short and all-digit values included" {
@@ -616,6 +735,7 @@ pf_signal() {
   kill -0 "$pf"
   kill -"$sig" "$BG_PID"
   BG_STATUS=0; wait "$BG_PID" || BG_STATUS=$?
+  BG_PID=""
   for _ in $(seq 50); do kill -0 "$pf" 2>/dev/null || { alive=0; break; }; sleep 0.1; done
   [ "$alive" -eq 0 ]
 }
@@ -650,6 +770,7 @@ pf_signal() {
   PF_PID_FILE="$BATS_TEST_TMPDIR/pf.pid"; rm -f "$PF_PID_FILE"
   STUB_PF_PID="$PF_PID_FILE" run bash "$SCRIPT" verify --env dev
   [ "$status" -eq 0 ]
+  [ -s "$PF_PID_FILE" ]
   run kill -0 "$(cat "$PF_PID_FILE")"
   [ "$status" -ne 0 ]
 }

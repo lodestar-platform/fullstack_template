@@ -52,13 +52,16 @@
 #   MIGRATION_WAIT_SECONDS           how long to wait for the migration Job (default: 300)
 #
 # Exit codes: 0 ok; 1 failure (a FAIL verdict, a missing values file, ...); 2 bad
-# DEPLOY_REQUEST_TIMEOUT_SECONDS, a bad or busy --port; 127 a tool is missing; 130 on INT or TERM.
+# DEPLOY_REQUEST_TIMEOUT_SECONDS, a bad or busy --port; 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
 #
 # Secrets now come from values.<env>.yaml: the chart renders the app secret and,
 # for local/dev/qa, the db-credentials secret. Nothing here injects credentials
 # by hand — production's managed DB brings its own, supplied via sealed-secrets /
-# ESO / SOPS. This script never prints a resolved DATABASE_URL or password, nor a --set value
-# (the banner and the dry run show KEY=***; an unknown option is named up to its first `=`).
+# ESO / SOPS. This script never prints a resolved DATABASE_URL or password.
+# --set values: the banner and the dry run of deploy/all show KEY=***, a usage error names an option only up to its
+# first `=`, and render prints every Secret's values as ***. Not hidden, on purpose: a value set on a key that is not a
+# Secret shows in render's manifest (a ConfigMap, say), and helm's own output (its error for a malformed --set can quote
+# part of a value) is passed on as it is, because a filter around helm would end first on Ctrl-C.
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -78,8 +81,14 @@ exit_hook_add true
 trap - HUP   # the library's HUP trap would wait for a running child and print a table; HUP keeps its default, as before
 # The verify port-forward: its PID is set only while this run's kubectl runs; the hook ends it on every
 # exit (a hook runs in a subshell, so it can kill but not wait; the main path does both and clears the PID).
-E2E_PF_PID=""
-e2e_pf_stop() { [ -z "${E2E_PF_PID}" ] || kill "${E2E_PF_PID}" 2>/dev/null || true; }
+# A signal between the start and the recording of the PID: E2E_PF_STARTED is set first, and the hook then takes `$!` (the last
+# background job) when it differs from E2E_PF_NOTED, the `$!` seen before the start.
+E2E_PF_PID="" E2E_PF_STARTED="" E2E_PF_NOTED=""
+e2e_pf_stop() {
+  local pid="${E2E_PF_PID}"
+  if [ -z "${pid}" ] && [ -n "${E2E_PF_STARTED}" ] && [ -n "${!:-}" ] && [ "${!}" != "${E2E_PF_NOTED}" ]; then pid="${!}"; fi
+  [ -z "${pid}" ] || kill "${pid}" 2>/dev/null || true
+}
 exit_hook_add e2e_pf_stop
 # standard S51: INT and TERM keep their own trap because both exit 130 today (the library's
 # TERM exits 143) and the blank line + "interrupted" message stay. The trap ends in `exit`,
@@ -322,7 +331,13 @@ cmd_render() {
   n_warn="$(printf '%s' "${RENDER_STDERR}" | grep -ic 'warn' || true)"
 
   lib_sep "rendered invariants"
-  printf '%s\n' "${out}"
+  # Print the manifest with every value under `data:` and `stringData:` of a Secret hidden (the keys stay), whether or not a
+  # --set was given. yq, not awk: it reads the YAML (block scalars, quoted multi-line values, flow style, a List of objects),
+  # and e2e.sh needs it already. Only this captured copy is filtered, never helm's own pipe; the checks read ${out} whole.
+  local shown
+  shown="$(printf '%s\n' "${out}" | yq eval '(.. | select(tag == "!!map" and .kind == "Secret") | ((select(has("data")) | .data), (select(has("stringData")) | .stringData)) | select(tag == "!!map") | .[]) = "***"' -)" \
+    || { log_err "could not hide the Secret values of the rendered manifest (yq failed): the manifest is not printed"; exit 1; }
+  printf '%s\n' "${shown}"
 
   echo
   # StatefulSet / non-root Postgres: only when the chart bundles Postgres. Production
@@ -437,9 +452,10 @@ check_http_contract() {
   # Send the Service name as Host, as the frontend does in-cluster: the backend refuses a Host that
   # is not in the ALLOWED_HOSTS the chart renders (127.0.0.1 is not).
   local BACKEND_SERVICE="${DEPLOY_RELEASE}-backend"
+  trap 'exit 129' HUP   # only while the port-forward runs: HUP then ends it (129, as its default did) instead of leaving it
+  E2E_PF_NOTED="${!:-}"; E2E_PF_STARTED=1
   kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" "${port}:http" >/dev/null 2>&1 &
   E2E_PF_PID=$!
-  trap 'exit 129' HUP   # only while the port-forward runs: HUP then ends it (129, as its default did) instead of leaving it
   local i up=0 health items
   for i in 1 2 3 4 5; do
     if curl -s -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null; then up=1; break; fi
@@ -449,7 +465,7 @@ check_http_contract() {
   items="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/items 2>/dev/null || echo 000)"
   kill "${E2E_PF_PID}" >/dev/null 2>&1 || true
   wait "${E2E_PF_PID}" 2>/dev/null || true
-  E2E_PF_PID=""
+  E2E_PF_PID="" E2E_PF_STARTED=""
   trap - HUP
   if [ "${up}" = "1" ] && [ "${health}" = "200" ]; then record "GET /health → 200" PASS "backend ready"
   else                                                    record "GET /health → 200" FAIL "tunnel=${up} health=${health}"; fi
