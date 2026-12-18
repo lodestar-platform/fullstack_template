@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # port-forward.bats — scripts/port-forward.sh against a stub kubectl: flags, namespace resolution, the scheme
-# check, --only/--port, --list and --dry-run, and the live path with tunnels that exit at once. Known bugs are
-# pinned with "# bug: fixed in T2x".
+# check, --only/--port, --list and --dry-run, and the live path with tunnels that exit at once, dead tunnels and busy ports.
 # -----------------------------------------------------------------------------
 
 # shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
@@ -11,6 +10,7 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
+  REAL_SLEEP="$(command -v sleep)"; export REAL_SLEEP   # before stubs: the stubs call the real one
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/port-forward.sh"
   stubs_init
@@ -37,6 +37,35 @@ case " $* " in
   *" cluster-info "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] ;;
   *" port-forward "*) exit "${STUB_PF_RC:-1}" ;;
 esac'
+}
+
+# A tunnel that stays up: the stub kubectl holds until the script's trap kills it.
+stub_held_tunnel() {
+  stub kubectl '
+case " $* " in
+  *" cluster-info "*) exit 0 ;;
+  *" port-forward "*) exec "$REAL_SLEEP" 30 ;;
+esac'
+}
+
+# The probe's sleep, shortened to 10 ms so a retry loop takes a fraction of a second.
+stub_fastsleep() { stub sleep 'exec "$REAL_SLEEP" 0.01'; }
+
+# A listener on a free 127.0.0.1 port (LISTEN_PORT), held until teardown.
+start_listener() {
+  local f="$BATS_TEST_TMPDIR/listen.port" i
+  python3 -I -c '
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+time.sleep(30)' "$f" 3>&- &
+  LISTEN_PID=$!
+  for ((i = 0; i < 50; i++)); do [[ -s "$f" ]] && break; "$REAL_SLEEP" 0.1; done
+  LISTEN_PORT="$(cat "$f")"
+}
+
+teardown() {
+  [[ -z "${LISTEN_PID:-}" ]] || kill "$LISTEN_PID" 2>/dev/null || true
 }
 
 @test "--help prints the usage and exits 0 before any kubectl call" {
@@ -139,18 +168,99 @@ esac'
 }
 
 @test "live: a tunnel that never opens is a warning after the probe, not an error" {
-  # Loopback port 1 is acceptable: nothing listens there, so the probe's connect is refused at once. The probe's
-  # 20 tries of "sleep 0.25" run against the stub sleep, so the case takes no real time.
-  stub_nosleep
+  # Loopback port 1 is acceptable: nothing listens there, so the probe's connect is refused at once. The tunnel
+  # stays alive (a held stub), so the probe ends in the warning after its 20 tries of a 10 ms sleep.
+  stub_held_tunnel
+  stub_fastsleep
   run bash "$SCRIPT" -n ns1 --only backend --port backend=1
   [ "$status" -eq 0 ]
   [[ "$output" == *"⚠  [backend] tunnel on 127.0.0.1:1 not accepting connections yet"* ]]
   [[ "$output" != *"is open"* ]]
 }
 
-@test "bug: tunnels that died at once still end in 'forwards are live' and exit 0 (fixed in T2e2)" {
+@test "live: tunnels that died at once with --no-wait still end in 'forwards are live' and exit 0" {
   run bash "$SCRIPT" -n ns1 --no-wait
   [ "$status" -eq 0 ]
   [[ "$output" == *"✅ forwards are live — press Ctrl-C to stop"* ]]
   [[ "$output" == *"✅ all port-forwards stopped"* ]]
+}
+
+@test "live: a tunnel that died at once is an error naming the service, the port and kubectl's message, exit 1" {
+  stub kubectl '
+case " $* " in
+  *" cluster-info "*) exit 0 ;;
+  *" port-forward "*) echo "error: services \"fx-backend\" not found" >&2; exit 1 ;;
+esac'
+  stub_fastsleep
+  run bash "$SCRIPT" -n ns1 --only backend --port backend=1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed: error: services \"fx-backend\" not found"* ]]
+  [[ "$output" != *"forwards are live"* ]]
+}
+
+@test "live: a busy local port is an error and exit 1, and kubectl is never started for it" {
+  start_listener
+  run bash "$SCRIPT" -n ns1 --only backend --port "backend=$LISTEN_PORT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ [backend] fx-backend: local port 127.0.0.1:$LISTEN_PORT is already in use"* ]]
+  [[ "$output" != *"forwards are live"* ]]
+  run ! grep -q "port-forward" "$STUB_LOG"
+}
+
+@test "live: a failure stops the tunnels already started and exits 1" {
+  # backend stays up (it never opens its port 1 either, a warning), frontend dies at once.
+  stub kubectl '
+case " $* " in
+  *" cluster-info "*) exit 0 ;;
+  *fx-frontend*) echo "error: unable to forward port" >&2; exit 1 ;;
+  *" port-forward "*) echo $$ > "$BATS_TEST_TMPDIR/pf.pid"; exec /usr/bin/sleep 30 ;;
+esac'
+  stub_fastsleep
+  run bash "$SCRIPT" -n ns1 --port backend=1 --port frontend=2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ [frontend] fx-frontend: port-forward to 127.0.0.1:2 failed: error: unable to forward port"* ]]
+  [[ "$output" == *"✅ all port-forwards stopped"* ]]
+  [ -s "$BATS_TEST_TMPDIR/pf.pid" ]
+  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/pf.pid")"
+}
+
+@test "live: a tunnel that dies after the probe window is an error, not 'forwards are live'" {
+  # kubectl fails once the probe's 20th sleep has begun; that sleep lasts 0.3 s, so the tunnel dies after the
+  # probe gave up and before the final check.
+  stub kubectl '
+case " $* " in
+  *" cluster-info "*) exit 0 ;;
+  *" port-forward "*)
+    for ((i = 0; i < 300; i++)); do
+      [[ "$(grep -c "^sleep " "$STUB_LOG")" -ge 20 ]] && break
+      "$REAL_SLEEP" 0.01
+    done
+    "$REAL_SLEEP" 0.1; echo "error: pods \"fx-backend\" not found" >&2; exit 1 ;;
+esac'
+  stub sleep '[[ "$(grep -c "^sleep " "$STUB_LOG")" -ge 20 ]] && exec "$REAL_SLEEP" 0.3; exec "$REAL_SLEEP" 0.01'
+  run bash "$SCRIPT" -n ns1 --only backend --port backend=1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"⚠  [backend] tunnel on 127.0.0.1:1 not accepting connections yet"* ]]
+  [[ "$output" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed: error: pods \"fx-backend\" not found"* ]]
+  [[ "$output" != *"forwards are live"* ]]
+}
+
+@test "live: a healthy tunnel is reported open and the run keeps the old output" {
+  local port
+  port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  # The stub tunnel listens on its local port (arg 5 is LOCAL:REMOTE) until the script's trap kills it.
+  stub kubectl '
+case " $* " in
+  *" cluster-info "*) exit 0 ;;
+  *" port-forward "*) exec python3 -I -c "
+import socket, sys, time
+s = socket.socket(); s.bind((\"127.0.0.1\", int(sys.argv[1]))); s.listen(1); time.sleep(30)" "${5%%:*}" ;;
+esac'
+  stub_fastsleep
+  # The script blocks on its tunnels until a signal: bound the run.
+  run timeout 3 bash "$SCRIPT" -n ns1 --only backend --port "backend=$port"
+  [ "$status" -eq 124 ]
+  [[ "$output" == *"✅ [backend] forwarding (pid "* ]]
+  [[ "$output" == *"▸  [backend] http://127.0.0.1:$port is open"* ]]
+  [[ "$output" == *"✅ forwards are live — press Ctrl-C to stop"* ]]
 }

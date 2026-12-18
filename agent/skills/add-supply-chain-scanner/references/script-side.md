@@ -32,7 +32,7 @@ infra/security/
 ```
 
 New scanner logic goes in `local/`. The eight top-level scripts are the frozen
-contract — do not complicate them to add a scanner.
+contract, changed only with the pinned blob ids and a CHANGELOG Security or Changed entry — do not complicate them to add a scanner.
 
 ## The single-source pattern (traced for OSV-Scanner)
 
