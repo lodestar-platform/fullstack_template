@@ -145,7 +145,7 @@ and ends on the shared pass/fail `summary` gate.
 | Class | Steps | A non-zero exit… |
 |-------|-------|------------------|
 | **STOP** (must-succeed / gate-stop) | `sbom`, `vuln`, `vex`, `ci-hardening` | stops the chain **and** fails the gate |
-| **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged; the chain continues; the gate stays green |
+| **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged; the chain continues; the gate stays green. The summary lists each of these steps as `passed`, `findings` (exit 0, status RED), `incomplete` (exit 0, status INCOMPLETE), `skipped` or `could not run` (any other exit code, status ERROR, or a report that cannot be read). The last line names the report, `<scan>/report.json` under the output folder |
 
 A VEX document with 0 statements is a **successful** run (exit 0), not a failure.
 Once a STOP step fires, the remaining steps are skipped ("chain already stopped").

@@ -176,3 +176,162 @@ EOF
     [[ "${!var}" == "$BATS_TEST_TMPDIR/bin/"* ]] || { echo "$var is not stubbed: ${!var:-unset}"; return 1; }
   done
 }
+
+# ---------- the summary says what each advisory scan really found -------------
+# _osv_stub EXIT REPORT_JSON — replace the osv stub: write REPORT_JSON (nothing if
+# empty) to osv/report.json, then exit EXIT.
+_osv_stub() {
+  local rc="$1" json="$2"
+  cat > "$BATS_TEST_TMPDIR/bin/scan-osv.sh" <<EOF
+#!/usr/bin/env bash
+mkdir -p "\$SEC_OUTPUT_DIR/osv"
+[ -z '$json' ] || printf '%s' '$json' > "\$SEC_OUTPUT_DIR/osv/report.json"
+exit $rc
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/scan-osv.sh"
+}
+
+@test "summary: exit 0 and GREEN is a pass" {
+  _setup_chain
+  _osv_stub 0 '{"status":"GREEN"}'
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$(grep "passed:" <<<"$output")" == *osv* ]]
+  [[ "$output" != *"findings:"* && "$output" != *"incomplete:"* && "$output" != *"could not run:"* ]]
+}
+
+@test "summary: exit 0 and no report (license, audit) is a pass" {
+  _setup_chain
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$(grep "passed:" <<<"$output")" == *license* ]]
+}
+
+@test "summary: exit 0 and RED is findings, not a pass" {
+  _setup_chain
+  _osv_stub 0 '{"status":"RED"}'
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"findings: osv"* ]]
+  [[ "$(grep "passed:" <<<"$output")" != *osv* ]]
+}
+
+@test "summary: exit 0 and INCOMPLETE is incomplete, not a pass" {
+  _setup_chain
+  _osv_stub 0 '{"status":"INCOMPLETE"}'
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"incomplete: osv"* ]]
+  [[ "$(grep "passed:" <<<"$output")" != *osv* ]]
+}
+
+@test "summary: exit 0 and SKIPPED stays skipped" {
+  _setup_chain
+  _osv_stub 0 '{"status":"SKIPPED"}'
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skipped: osv"* ]]
+}
+
+@test "summary: a non-zero exit could not run, whatever the report says" {
+  _setup_chain
+  _osv_stub 3 '{"status":"GREEN"}'
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not run: osv (exit 3)"* ]]
+  [[ "$output" != *"osv (report-only)"* ]]
+  [[ "$(grep "passed:" <<<"$output")" != *osv* ]]
+}
+
+@test "summary: a non-zero exit with a SKIPPED report could not run" {
+  _setup_chain
+  _osv_stub 2 '{"status":"SKIPPED"}'
+  run bash "$SCRIPT" all
+  [[ "$output" == *"could not run: osv (exit 2)"* ]]
+  [[ "$output" != *"skipped: osv"* ]]
+}
+
+@test "summary: exit 0 and status ERROR could not run" {
+  _setup_chain
+  _osv_stub 0 '{"status":"ERROR"}'
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not run: osv"* ]]
+  [[ "$(grep "passed:" <<<"$output")" != *osv* ]]
+}
+
+@test "summary: an unreadable report could not run" {
+  _setup_chain
+  _osv_stub 0 'not json {'
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not run: osv (unreadable report)"* ]]
+  [[ "$(grep "passed:" <<<"$output")" != *osv* ]]
+}
+
+@test "summary: a report with another status could not run" {
+  _setup_chain
+  _osv_stub 0 '{"status":"PURPLE"}'
+  run bash "$SCRIPT" all
+  [[ "$output" == *"could not run: osv (unreadable report)"* ]]
+}
+
+@test "summary: an old report.json is not read when the scan dies at its start" {
+  _setup_chain
+  mkdir -p "$BATS_TEST_TMPDIR/osv"
+  printf '%s' '{"status":"SKIPPED"}' > "$BATS_TEST_TMPDIR/osv/report.json"
+  printf '#!/usr/bin/env bash\nexit 4\n' > "$BATS_TEST_TMPDIR/bin/scan-osv.sh"
+  run bash "$SCRIPT" all
+  [[ "$output" == *"could not run: osv (exit 4)"* ]]
+  [[ "$output" != *"skipped: osv"* ]]
+  # exit 0 with no new report is a pass, not the old verdict
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/scan-osv.sh"
+  printf '%s' '{"status":"RED"}' > "$BATS_TEST_TMPDIR/osv/report.json"
+  run bash "$SCRIPT" all
+  [[ "$output" != *"findings: osv"* ]]
+  [[ "$(grep "passed:" <<<"$output")" == *osv* ]]
+}
+
+@test "summary: a dry run does not remove an old report and does not change" {
+  _setup_chain
+  mkdir -p "$BATS_TEST_TMPDIR/osv"
+  printf '%s' '{"status":"RED"}' > "$BATS_TEST_TMPDIR/osv/report.json"
+  run env DRY_RUN=true bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [ -f "$BATS_TEST_TMPDIR/osv/report.json" ]
+  [ ! -s "$CHAIN_RUN_LOG" ]                    # nothing ran
+  [[ "$output" != *"findings:"* && "$output" != *"could not run:"* ]]
+}
+
+@test "summary: the exit code of the whole chain is the same for every kind of result" {
+  _setup_chain
+  local case
+  for case in '0|{"status":"RED"}' '0|{"status":"INCOMPLETE"}' '5|{"status":"GREEN"}' \
+              '0|{"status":"ERROR"}' '0|garbage' '1|'; do
+    _osv_stub "${case%%|*}" "${case#*|}"
+    run bash "$SCRIPT" all
+    [ "$status" -eq 0 ]
+  done
+  # a failing STOP step still fails the chain
+  export VULN_EXIT=1
+  run bash "$SCRIPT" all
+  [ "$status" -eq 1 ]
+}
+
+@test "summary: every group is listed apart, and the last line names the report" {
+  _setup_chain
+  _osv_stub 0 '{"status":"RED"}'
+  cat > "$BATS_TEST_TMPDIR/bin/scan-iac.sh" <<'EOF'
+#!/usr/bin/env bash
+mkdir -p "$SEC_OUTPUT_DIR/iac"
+printf '%s' '{"status":"INCOMPLETE"}' > "$SEC_OUTPUT_DIR/iac/report.json"
+EOF
+  printf '#!/usr/bin/env bash\nexit 7\n' > "$BATS_TEST_TMPDIR/bin/scan-k8s.sh"
+  run bash "$SCRIPT" all
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"findings: osv"* ]]
+  [[ "$output" == *"incomplete: iac"* ]]
+  [[ "$output" == *"could not run: k8s (exit 7)"* ]]
+  [[ "$output" == *"passed: "* ]]
+  [[ "${lines[-1]}" == *"$BATS_TEST_TMPDIR/<scan>/report.json"* ]]
+}

@@ -515,8 +515,9 @@ cmd_build() {
 # and applies the fail policy, which mirrors CI's gate:
 #   STOP    — must-succeed / gate-stop (sbom, vuln, vex, ci-hardening):
 #             a non-zero exit stops the chain and fails the gate.
-#   REPORT  — warn-continue / report-only (license, audit): a non-zero exit is
-#             logged, the chain keeps going, and it never fails the gate.
+#   REPORT  — warn-continue / report-only (osv, iac, license, audit, ...): a non-zero
+#             exit or a RED / INCOMPLETE / ERROR report is logged and listed in its own
+#             group of the summary, the chain keeps going, and it never fails the gate.
 
 # _SEC_DIR — absolute path to infra/security (one level above local/), the home
 # of the eight CI scripts this runner invokes verbatim.
@@ -645,38 +646,65 @@ _chain_stop() {
   return 0
 }
 
-# _report_status NAME — the verdict status the step's scanner wrote to
-# $SEC_OUTPUT_DIR/<name>/report.json (GREEN / RED / SKIPPED), or empty when the step
-# wrote no such record. An advisory source scan exits 0 for a finding (a tool error exits
-# non-zero), so its real verdict is carried in the report, not the exit code — this lets the
-# chain tell a SKIPPED layer (tool unavailable) apart from a clean pass.
+# The groups the final summary lists besides the shared passed / skipped / failed ones.
+# They are kept here, not in the frozen _helpers.sh. None of them gates the chain.
+_CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=()
+
+# _report_status NAME — the status the step's scanner wrote to $SEC_OUTPUT_DIR/<name>/report.json:
+# GREEN, RED, INCOMPLETE, SKIPPED or ERROR. Empty when there is no report (license and audit
+# write none). UNREADABLE when the file cannot be read or holds another status.
 _report_status() {
-  local f="$SEC_OUTPUT_DIR/$1/report.json"
-  [[ -f "$f" ]] || return 0
-  jq -r '.status // ""' "$f" 2>/dev/null || true
+  local f="$SEC_OUTPUT_DIR/$1/report.json" st
+  [[ -e "$f" ]] || return 0
+  st="$(jq -er '.status | strings' "$f" 2>/dev/null)" || st=""
+  case "$st" in
+    GREEN|RED|INCOMPLETE|SKIPPED|ERROR) printf '%s' "$st" ;;
+    *) printf 'UNREADABLE' ;;
+  esac
 }
 
-# _chain_report NAME CMD... — run a REPORT step; a non-zero exit is recorded as a
-# warning and the chain continues. Never fails the gate. A SKIPPED verdict (the scanner
-# could not run) is rendered distinctly — yellow, listed as "skipped" — so a "no
-# coverage" gap is never buried as a green pass.
+# _chain_report NAME CMD... — run a REPORT step; it never stops the chain or fails the gate.
+# An old report.json is removed first (not on a dry run), so only this run's verdict counts.
+# The step lands in one group of the summary:
+#   exit 0, no report or GREEN   passed
+#   exit 0, RED                  findings
+#   exit 0, INCOMPLETE           incomplete (something was not scanned)
+#   exit 0, SKIPPED              skipped
+#   any other exit, ERROR, or an unreadable report   could not run
 _chain_report() {
   local name="$1"; shift
   if [[ "$_CHAIN_STOPPED" == 1 ]]; then
     ui::info "skipped  $name (chain already stopped by an earlier gate)"
     return 0
   fi
-  local rc=0
+  [[ "$DRY_RUN" == "true" ]] || rm -f -- "$SEC_OUTPUT_DIR/$name/report.json"
+  local rc=0 st=""
   _invoke_ci "$@" || rc=$?
-  if [[ "$(_report_status "$name")" == "SKIPPED" ]]; then
-    skipped "$name"
-  elif (( rc == 0 )); then
-    pass "$name"
+  [[ "$DRY_RUN" == "true" ]] || st="$(_report_status "$name")"
+  if (( rc != 0 )); then
+    _CHAIN_NORUN+=("$name (exit ${rc})")
+    warn "COULD NOT RUN  $name (exit ${rc}) — recorded, not gating"
   else
-    warn "report-only: $name exited ${rc} — recorded, not gating"
-    pass "$name (report-only)"
+    case "$st" in
+      ""|GREEN)  pass "$name" ;;
+      RED)       _CHAIN_FINDINGS+=("$name");   warn "FINDINGS  $name (see its report)" ;;
+      INCOMPLETE) _CHAIN_INCOMPLETE+=("$name"); warn "INCOMPLETE  $name (something was not scanned)" ;;
+      SKIPPED)   skipped "$name" ;;
+      ERROR)     _CHAIN_NORUN+=("$name (status ERROR)");      warn "COULD NOT RUN  $name (status ERROR)" ;;
+      *)         _CHAIN_NORUN+=("$name (unreadable report)"); warn "COULD NOT RUN  $name (unreadable report)" ;;
+    esac
   fi
   return 0
+}
+
+# _chain_groups — print the groups above, after the shared summary, and end on the path of the
+# reports. Prints nothing when every step passed or was skipped.
+_chain_groups() {
+  (( ${#_CHAIN_FINDINGS[@]} + ${#_CHAIN_INCOMPLETE[@]} + ${#_CHAIN_NORUN[@]} > 0 )) || return 0
+  (( ${#_CHAIN_FINDINGS[@]} == 0 )) || warn "findings: $(_join "${_CHAIN_FINDINGS[@]}")"
+  (( ${#_CHAIN_INCOMPLETE[@]} == 0 )) || warn "incomplete: $(_join "${_CHAIN_INCOMPLETE[@]}")"
+  (( ${#_CHAIN_NORUN[@]} == 0 )) || warn "could not run: $(_join "${_CHAIN_NORUN[@]}")"
+  ui::info "details: ${SEC_OUTPUT_DIR%/}/<scan>/report.json"
 }
 
 # ---------- scan / audit subcommands -----------------------------------------
@@ -1172,6 +1200,7 @@ cmd_all() {
   _license_args license_args
 
   _CHAIN_STOPPED=0
+  _CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=()
   _chain_stop  sbom         bash "$SBOM_GEN_SH"    -O "$SEC_OUTPUT_DIR" -s "$SCAN_ENV"
   _chain_stop  vuln         bash "$VULN_SCAN_SH"   -q -c "$GRYPE_CONFIG" -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR"
   # Source-level advisory scans (OSV-Scanner SCA + GuardDog typosquat): report-only,
@@ -1188,7 +1217,10 @@ cmd_all() {
   _chain_report audit       _run_audit
   _chain_stop  ci-hardening bash "$CI_HARDEN_SH"   "$REPO_ROOT" "$SEC_OUTPUT_DIR"
 
-  summary
+  local rc=0
+  summary || rc=$?
+  _chain_groups
+  return "$rc"
 }
 
 # ---------- clean (remove local security artifacts) --------------------------
