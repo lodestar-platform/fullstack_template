@@ -145,7 +145,11 @@ and ends on the shared pass/fail `summary` gate.
 | Class | Steps | A non-zero exit… |
 |-------|-------|------------------|
 | **STOP** (must-succeed / gate-stop) | `sbom`, `vuln`, `vex`, `ci-hardening` | stops the chain **and** fails the gate |
+<<<<<<< HEAD
 | **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged; the chain continues; the gate stays green. The summary lists each of these steps as `passed`, `findings` (exit 0 and status RED; for `license` also exit 1), `incomplete` (exit 0, status INCOMPLETE), `skipped`, or `could not run` (any other exit code, status ERROR, no report where the scanner always writes one, or a report that cannot be read). `license` writes no `report.json`, so no report is fine for it; `audit` writes `audit/report.json` like the scanners, and is `skipped` when pip-audit, uv or the lock file is missing (a fully `==`-pinned `requirements.txt` is audited when there is no `uv.lock`) or nothing is listed. When any step is not a plain pass, the last line, `details:`, names the file to read for each (`<scan>/report.json`, `grant/summary.txt` for `license`), or "its output above" when it has none |
+=======
+| **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged; the chain continues; the gate stays green. The summary lists each of these steps as `passed`, `findings` (exit 0 and status RED; for `license` and `audit` also exit 1), `incomplete` (exit 0, status INCOMPLETE), `skipped`, or `could not run` (any other exit code, status ERROR, no report where the scanner always writes one, or a report that cannot be read). `license` writes no `report.json` and `audit` writes one only when it is skipped, so no report is fine for both; `audit` is `skipped` when pip-audit or a Python manifest is missing. When any step is not a plain pass, the last line, `details:`, names the file to read for each (`<scan>/report.json`, `$SEC_OUTPUT_DIR/grant/summary.txt` for `license`), or "its output above" when it has none (always for `audit`) |
+>>>>>>> fix/devsec-honest-summary
 
 A VEX document with 0 statements is a **successful** run (exit 0), not a failure.
 Once a STOP step fires, the remaining steps are skipped ("chain already stopped").
