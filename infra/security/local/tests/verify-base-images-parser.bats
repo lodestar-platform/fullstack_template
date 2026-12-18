@@ -21,11 +21,15 @@ setup() {
   G="gcr.io/distroless/static-debian13@$D"
 }
 
-@test "a line that ends in two backslashes does not continue: the FROM after it is read" {
-  printf 'FROM scratch\nRUN echo hi \\\\\nFROM %s\n' "$G" > Dockerfile.x
+@test "a line that ends in two backslashes does not continue: the line after it is read, a FROM after it is refused" {
+  printf 'FROM scratch\nRUN echo hi \\\\\nCOPY --from=%s /a /b\n' "$G" > Dockerfile.x
   run bash "$SCRIPT" Dockerfile.x
   [ "$status" -eq 0 ]
   stub_called "$G"
+  printf 'FROM scratch\nRUN echo hi \\\\\nFROM %s\n' "$G" > Dockerfile.y
+  run bash "$SCRIPT" Dockerfile.y
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.y:3: not read, so not checked: this FROM follows a line that ends in a backslash"* ]]
 }
 
 @test "an escape directive other than the backslash is refused, with the line number, also with --list" {
@@ -243,12 +247,11 @@ setup() {
   [ "$output" = "$(printf 'Dockerfile.crlf\t%s\nDockerfile.crlf\t%s\nDockerfile.nonl\t%s' "$G" "$G" "$G")" ]
 }
 
-@test "harmless files are read: <<-\"EOF\" with tabs, a here-string, shell arithmetic" {
+@test "harmless files are read: <<-\"EOF\" with tabs and a here-string" {
   {
     printf 'FROM %s\n' "$G"
     printf 'RUN cat <<-"EOF"\n\tFROM one\n\tEOF\n'
     printf 'RUN cat <<<hi\n'
-    printf 'RUN echo $(( 1 << 2 ))\n'
   } > Dockerfile.x
   run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
   [ "$status" -eq 0 ]
@@ -258,12 +261,12 @@ setup() {
 @test "harmless files are read: a Latin-1 byte in a comment and in a LABEL, three trailing backslashes, ONBUILD RUN echo from=1" {
   {
     printf '# caf\351\nFROM %s\nLABEL a="caf\351"\n' "$G"
-    printf 'RUN echo hi \\\\\\\nFROM one\n'
+    printf 'RUN echo hi \\\\\\\nRUN echo ok\n'
     printf 'ONBUILD RUN echo from=1\n'
   } > Dockerfile.x
   run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'Dockerfile.x\t%s\nDockerfile.x\tone' "$G")" ]
+  [ "$output" = "$(printf 'Dockerfile.x\t%s' "$G")" ]
 }
 
 # Fix round 2: more ways to hide an image from the parser (each hides the image G from the script, not from BuildKit).
@@ -387,4 +390,122 @@ setup() {
   PATH="$BATS_TEST_TMPDIR/trbin:$PATH" run bash "$SCRIPT" Dockerfile.x
   [ "$status" -eq 3 ]
   [[ "$output" == *"Dockerfile.x: could not parse the Dockerfile"* ]]
+}
+
+# Fix round 3: measured with BuildKit v0.35.2. E is an image name (a distroless digest), S a stage name.
+
+@test "outside quotes << or <<- before a blank, a tab or a quote is refused: BuildKit reads it as a heredoc" {
+  local f=0 t
+  for t in 'RUN cat << E' 'RUN cat <<- E' 'RUN cat << USER' 'RUN cat << CMD' 'RUN cat << "E"' 'RUN cat <<\tE' 'RUN cat 3<< E' 'COPY << E /x' 'RUN echo $(( 1 << 2 ))'; do
+    f=$((f + 1))
+    printf "FROM scratch AS b\n%b\nFROM scratch AS nosuchbase\nUSER\nCMD\nE\nFROM nosuchbase\n" "$t" > "Dockerfile.$f"
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Dockerfile.$f:2: not read, so not checked: BuildKit versions read this differently: write <<EOF without a blank"* ]]
+  done
+}
+
+@test "a here-string and << before a blank inside quotes are read" {
+  printf 'FROM scratch AS b\nRUN cat <<< "hi"\nRUN cat <<<hi\nRUN echo "a << b" '"'"'c << d'"'"'\nCOPY --from=%s /a /b\n' "$G" > Dockerfile.x
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 0 ]
+  stub_called "$G"
+}
+
+@test "after a backslash and a blank there is no heredoc: the line is refused" {
+  local f=0 body
+  for body in 'FROM \\\n  %s' 'FROM\f%s' 'COPY \\\n  --from=%s /a /b' 'COPY --fr"om"=%s /a /b' 'FROM $X'; do
+    f=$((f + 1))
+    printf 'ARG X=%s\nFROM scratch AS b\nRUN echo \\ <<E\n'"$body"'\nRUN echo \\\nE\n' "$G" "$G" > "Dockerfile.$f"
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Dockerfile.$f:3: not read, so not checked: a line with a heredoc and a backslash before a blank"* ]]
+  done
+}
+
+@test "the net sees a base image in a heredoc body: a backslash or backtick at the end, a quote, a variable, a flag" {
+  local f=0 body
+  for body in 'FROM \\\n  %s' 'FROM\f%s' 'COPY \\\n  --from=%s /a /b' 'COPY --fr"om"=%s /a /b' 'FROM $X' 'FROM scratch `' '  --from=b /a /b' 'RUN --mount=from=b,target=/m true'; do
+    f=$((f + 1))
+    printf 'ARG X=%s\nFROM scratch AS b\nRUN cat <<E\n'"$body"'\nRUN echo \\\nE\n' "$G" "$G" > "Dockerfile.$f"
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Dockerfile.$f:4: not read, so not checked: this line looks like a base image"* ]]
+  done
+}
+
+@test "non-ASCII bytes at the start of a word are refused in COPY, RUN, ADD and ONBUILD, anywhere in FROM and ARG" {
+  printf 'FROM scratch AS b\nCOPY \240--from=%s /a /b\n' "$G" > Dockerfile.a
+  printf 'FROM scratch AS b\nCOPY \205--from=%s /a /b\n' "$G" > Dockerfile.b
+  printf 'FROM scratch AS b\nRUN \240--mount=from=%s,target=/m true\n' "$G" > Dockerfile.c
+  printf 'FROM scratch AS b\nONBUILD \302\240RUN <<E\nFROM scratch AS S\nE\nFROM S\n' > Dockerfile.d
+  printf 'ARG \302\240TARGETARCH=x/evil:1\nFROM scratch AS b\n' > Dockerfile.e
+  printf 'ARG X=1\302\240TARGETARCH=x/evil:1\nFROM scratch AS b\n' > Dockerfile.f
+  printf 'FROM scratch AS b\nCOPY --chown=\303\240--from=%s /a /b\n' "$G" > Dockerfile.g
+  printf 'FROM scratch AS b\nFROM \302\240%s\n' "$G" > Dockerfile.h
+  local f
+  for f in a b c d e f g h; do
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"not read, so not checked:"*"non-ASCII"* ]]
+  done
+}
+
+@test "TARGETARCH= in an ARG counts only at the start of a word, anywhere else it is refused" {
+  printf 'ARG X=1;TARGETARCH=x\nFROM scratch AS b\n' > Dockerfile.x
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.x:1: not read, so not checked: TARGETARCH= in an ARG"* ]]
+}
+
+@test "a first word that is not an instruction, and a stage name outside [a-z][a-z0-9_.-]*, are refused" {
+  printf 'FROM scratch AS b\nBUILD x\n' > Dockerfile.a
+  printf 'FROM scratch AS example.invalid/evil:1\n' > Dockerfile.b
+  printf 'FROM scratch AS 1x\n' > Dockerfile.c
+  local f
+  for f in a b c; do
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"not read, so not checked:"*"instruction"* || "$output" == *"not read, so not checked: a stage name"* ]]
+  done
+}
+
+@test "the net: a << that is not a heredoc here, and a later line that is its word, is refused" {
+  printf 'FROM scratch AS b\nRUN echo "a << USER"\nUSER\nFROM scratch AS s\n' > Dockerfile.x
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile.x:3: not read, so not checked: line 2 has a << whose word <<USER"* ]]
+}
+
+@test "the net: a FROM after a line that ends in a backslash or a backtick that is not continued is refused" {
+  printf 'FROM scratch AS b\nRUN echo a `\nFROM scratch AS s\n' > Dockerfile.tick
+  printf 'FROM scratch AS b\nRUN echo a \\\302\240\nFROM scratch AS s\n' > Dockerfile.nbsp
+  printf 'FROM scratch AS b\nRUN echo a \\\\\nFROM scratch AS s\n' > Dockerfile.two
+  local f
+  for f in tick nbsp two; do
+    run bash "$SCRIPT" "Dockerfile.$f"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Dockerfile.$f:3: not read, so not checked: this FROM follows a line that ends in a backslash or a backtick"* ]]
+  done
+}
+
+@test "harmless: heredoc bodies with from x import y, FROM t WHERE, [a] and k=1" {
+  {
+    printf 'FROM %s\n' "$G"
+    printf 'RUN cat <<EOF > /x\n[a]\nk=1\nfrom x import y  # noqa: E402\nFROM t WHERE a::int = 1\nEOF\n'
+  } > Dockerfile.x
+  run --separate-stderr bash "$SCRIPT" --list Dockerfile.x
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'Dockerfile.x\t%s' "$G")" ]
+}
+
+@test "harmless: every instruction once, LABEL a=x\\ y, AS Builder with COPY --from=builder" {
+  {
+    printf 'FROM scratch AS Builder\nARG A=1\nENV B=2\nLABEL a=x\\ y\nWORKDIR /w\nUSER 1000\nEXPOSE 80\nVOLUME /v\n'
+    printf 'SHELL ["/bin/sh","-c"]\nSTOPSIGNAL TERM\nHEALTHCHECK CMD true\nMAINTAINER me\nADD a /a\nCOPY a /a\nRUN true\n'
+    printf 'ONBUILD RUN true\nCMD ["x"]\nENTRYPOINT ["x"]\nFROM scratch\nCOPY --from=builder /a /b\n'
+  } > Dockerfile.x
+  run bash "$SCRIPT" Dockerfile.x
+  [ "$status" -eq 0 ]
+  run ! stub_called "cosign verify"
 }
