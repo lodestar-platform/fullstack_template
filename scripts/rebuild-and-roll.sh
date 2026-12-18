@@ -41,7 +41,8 @@
 #   -h, --help
 #
 # Exit status
-#   0 if every targeted service completed its loop, 1 if any step failed.
+#   0 if every targeted service completed its loop, 1 if any step failed,
+#   2 for an unknown --only step (it names the valid ones).
 # =============================================
 # If not running under bash (e.g. /bin/sh), re-exec with bash.
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
@@ -190,6 +191,16 @@ for s in (data.get("services") or []):
 PY
 )
 [ "${#SERVICE_RECORDS[@]}" -gt 0 ] || die "no services defined in ${CONFIG}"
+
+# --only names must be service keys: an unknown one is a misuse (exit 2), not a silent no-op.
+if [ -n "${ONLY}" ]; then
+  _valid=""
+  for rec in "${SERVICE_RECORDS[@]}"; do _valid+="${_valid:+,}${rec%%$'\t'*}"; done
+  for s in "${_only_arr[@]}"; do
+    s="${s// /}"
+    case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
+  done
+fi
 
 # Point the build context at the repo root (Dockerfiles are relative to it).
 cd "${REPO_ROOT}"

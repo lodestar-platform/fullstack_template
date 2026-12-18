@@ -294,13 +294,6 @@ STUB
   run ! grep -q "^helm uninstall" "$LOG"
 }
 
-@test "PIN delete with no terminal and no --yes exits 0 and uninstalls nothing" {
-  command -v setsid >/dev/null || skip "setsid is missing"
-  run setsid -w bash "$SCRIPT" delete --env qa --release svc
-  [ "$status" -eq 0 ]
-  run ! grep -q "^helm uninstall" "$LOG"
-}
-
 @test "delete --yes uninstalls the release" {
   run bash "$SCRIPT" delete --env qa --release svc --yes
   [ "$status" -eq 0 ]
@@ -308,18 +301,6 @@ STUB
 }
 
 # ---- T2k1: status on an empty environment, and the exit codes of the refusals --------------------
-@test "PIN status with the namespace missing: three empty gets, then the rollout dies on NotFound (exit 1)" {
-  STUB_NS_MISSING=1 run bash "$SCRIPT" status --env qa --release svc
-  [ "$status" -eq 1 ]
-  [ "$(grep -c "^kubectl -n svc-qa get " "$LOG")" -eq 3 ]
-  grep -q "^kubectl -n svc-qa rollout status" "$LOG"
-}
-
-@test "PIN --only with an unknown step name is silently accepted (status exits 0)" {
-  run bash "$SCRIPT" status --env qa --release svc --only nosuch
-  [ "$status" -eq 0 ]
-}
-
 @test "status with the namespace missing warns, makes no get or rollout call and exits 0" {
   STUB_NS_MISSING=1 run --separate-stderr bash "$SCRIPT" status --env qa --release svc
   [ "$status" -eq 0 ]

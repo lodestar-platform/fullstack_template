@@ -140,6 +140,12 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 ## Kubernetes Issues
 
+### `make k8s-status` says the namespace does not exist
+
+**Symptom**: `⚠ namespace <ns> does not exist: nothing is deployed to <env> (deploy with make k8s-deploy)`, exit 0.
+
+**Cause**: nothing was ever deployed to that environment on this cluster, or it was removed. This is not a failure: no `get` or `rollout` call is made. Any other error from the check (forbidden, cluster unreachable, no context) exits 1 and prints kubectl's own message instead; fix that first (`kubectl config current-context`, `kubectl auth can-i get namespace`).
+
 ### Pod CrashLoopBackOff
 
 **Symptom**: Pod restarts repeatedly
