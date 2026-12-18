@@ -232,6 +232,16 @@ fixture() {
   [ "$output" = "❌ missing required command(s): kubectl" ]
 }
 
+@test "require_kube never waits for input: a kubectl that asks a question gets an empty stdin" {
+  stub kubectl 'read -r _ || exit 1; exit 0'
+  mkfifo "$BATS_TEST_TMPDIR/silent"
+  exec 7<>"$BATS_TEST_TMPDIR/silent"
+  run timeout 10 bash -c 'source "$1"; require_kube' _ "$LIB" <&7
+  exec 7<&-
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not answer within 30 seconds"* ]]
+}
+
 @test "require_kube refuses a bad request limit before any kubectl call" {
   stub kubectl 'exit 0'
   local v

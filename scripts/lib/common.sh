@@ -414,7 +414,8 @@ need_request_limit() {
 require_kube() {
   need_cmd kubectl
   need_request_limit
-  if ! kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version >/dev/null 2>&1; then
+  # </dev/null: a context without credentials makes kubectl ask for a user name, and the limit does not cover that.
+  if ! kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version >/dev/null 2>&1 </dev/null; then
     die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request; run kubectl get --raw /version to see why. Are credentials/context set?"
   fi
 }

@@ -159,7 +159,7 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 **Symptom**: `the Kubernetes cluster did not answer within N seconds or refused the request; run kubectl get --raw /version to see why`, exit 1 (from `logs.sh`, `port-forward.sh`, `k8s-env.sh`, `e2e.sh`).
 
-**Cause**: the scripts make one `kubectl get --raw /version` and stop at `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30). The message leaves out kubectl's own error because it holds the server's address. Run the command it names to read the reason: a wrong context, an expired login, a cluster that is down or not reachable from here, or an identity that may not read `/version`. A slow link needs a larger limit, for example `DEPLOY_REQUEST_TIMEOUT_SECONDS=60`.
+**Cause**: the scripts make one `kubectl get --raw /version` and stop at `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30). The message leaves out kubectl's own error because it holds the server's address. Run the command it names to read the reason: a wrong context, an expired login, a cluster that is down or not reachable from here, or an identity that may not read `/version`. A slow link needs a larger limit, for example `DEPLOY_REQUEST_TIMEOUT_SECONDS=60`. A context with no credentials fails at once, because the check never reads input (kubectl would ask for a user name).
 
 ### Pod CrashLoopBackOff
 
