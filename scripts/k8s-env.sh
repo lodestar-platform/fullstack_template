@@ -112,6 +112,7 @@ Options:
       --set KEY=VALUE   override a single value, repeatable (added after --values files);
                         this script never prints VALUE (`--set KEY=***`, so a dry-run line is not
                         runnable as printed); helm's own error for a malformed --set can
+                        show part of it
   -n, --namespace NS    target namespace (default: <release>-<env>, per the chart convention)
   -t, --timeout SECS    per-service rollout timeout (default: 240)
       --no-wait         apply but do not wait for readiness
@@ -130,16 +131,20 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
+# need_value OPTION [WORD] — an option's value is a word that does not start with "-": a forgotten
+# value would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. The text is
+# never printed. --set takes any word: its value is masked wherever it is shown.
+need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || die "$1 needs a value (the word after it is not printed)"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     apply|delete|status|wait)  ACTION="$1"; shift ;;
-    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
-    --release)       DEPLOY_RELEASE="$2"; shift 2 ;;
-    --values)        EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)           SET_ARGS+=("$2"); shift 2 ;;
-    -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
-    -t|--timeout)    TIMEOUT="$2"; shift 2 ;;
-    --only)          ONLY="$2"; shift 2 ;;
+    -e|--env)        need_value "$@"; DEPLOY_ENV="$2"; shift 2 ;;
+    --release)       need_value "$@"; DEPLOY_RELEASE="$2"; shift 2 ;;
+    --values)        need_value "$@"; EXTRA_VALUES+=("$2"); shift 2 ;;
+    --set)           [[ $# -ge 2 ]] || die "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
+    -n|--namespace)  need_value "$@"; NAMESPACE="$2"; shift 2 ;;
+    -t|--timeout)    need_value "$@"; TIMEOUT="$2"; shift 2 ;;
+    --only)          need_value "$@"; ONLY="$2"; shift 2 ;;
     --no-wait)       NO_WAIT="true"; shift ;;
     --dry-run)       DRY_RUN="true"; shift ;;
     -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
@@ -154,6 +159,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ---- Resolve values file, chart dir + namespace -----------------------------
+# A refused value is named by its rule, never printed: it may be half of a --set value.
+[[ "${DEPLOY_ENV}" =~ ^(local|dev|qa|production)$ ]] || die "unknown environment (local, dev, qa or production; the text given is not printed)"
+[[ "${TIMEOUT}" =~ ^[0-9]+$ ]] || die "the timeout must be a whole number of seconds (the text given is not printed)"
 [ -d "${LIB_CHART_DIR}" ] || die "chart not found: ${LIB_CHART_DIR}"
 VALUES_FILE="$(lib_helm_values_file "${DEPLOY_ENV}")"
 log_meta "chart  : ${VALUES_FILE%/*}"

@@ -86,7 +86,7 @@ bad_arg() {
   [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)" 2
   die "unknown option '$n' (try --help)" 2
 }
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'" 2; }
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)" 2; }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
@@ -100,15 +100,21 @@ allow_missing=() boot_extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --context|--release|--namespace|--timeout|--values|--bootstrap-values|--set|--set-string|--allow-missing)
-      [[ $# -ge 2 ]] || die "$1 needs a value" 2
+      # A value is a word that does not start with "-" (a forgotten one would take the next option, perhaps a
+      # --set KEY=PASSWORD, and print it); the text is never printed. --set and --set-string take any word: masked.
+      case "$1" in
+        --set|--set-string) [[ $# -ge 2 ]] ;;
+        *) [[ $# -ge 2 && -n "$2" && "$2" != -* ]] ;;
+      esac || die "$1 needs a value (the word after it is not printed)" 2
       case "$1" in
         --context) context="$2" ;;
         --release) label release "$2"; release="$2" ;;
         --namespace) label namespace "$2"; namespace="$2" ;;
-        --timeout) timeout="$2" ;;
+        --timeout) [[ "$2" =~ ^([0-9]+[smh])+$ ]] || die "--timeout must be a duration such as 9m or 1h30m (the text given is not printed)" 2
+          timeout="$2" ;;
         --allow-missing)
           [[ "$2" =~ ^(Namespace|PersistentVolumeClaim|Secret)/[^/\ ]+/[^/\ ]+$ ]] ||
-            die "--allow-missing takes KIND/NAMESPACE/NAME, as the refusal prints it, got '$2'" 2
+            die "--allow-missing takes KIND/NAMESPACE/NAME, as the refusal prints it (the text given is not printed)" 2
           allow_missing+=("$2") ;;
         --values) [[ -f "$2" ]] || die "--values needs an existing file" 2; values+=(-f "$2"); boot_extra+=(--chart-values "$2") ;;
         --bootstrap-values) [[ -f "$2" ]] || die "--bootstrap-values needs an existing file" 2; boot_extra+=(--values "$2") ;;

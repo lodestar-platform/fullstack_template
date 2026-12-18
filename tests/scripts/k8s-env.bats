@@ -499,3 +499,42 @@ PY
   [ "$status" -eq 0 ]
   [[ "$output" == *"never prints VALUE"*"helm's own error for a malformed --set can"* ]]
 }
+
+# ---- TSV: an option whose value was forgotten takes the next word; that word is never printed ------
+@test "every option of the script: the word after it is never printed, and a missing value is refused first" {
+  # The option names come from the script's own parse loop, so an option added later is covered.
+  opts="$(sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u)"
+  [ "$(wc -l <<<"$opts")" -ge 16 ]
+  bad=()
+  for o in $opts; do
+    case "$o" in
+      -h|--help|--no-wait|--dry-run|-y|--yes) takes=no ;;
+      *) takes=yes ;;
+    esac
+    for extra in "--no-wait" "--dry-run"; do
+      for form in "--set=secrets.pw=SENTINEL-hunter2" "--set secrets.pw=SENTINEL-hunter2"; do
+        : > "$LOG"
+        # shellcheck disable=SC2086 # $form is two words on purpose
+        run --separate-stderr bash "$SCRIPT" apply --env dev --release svc "$extra" "$o" $form
+        if [[ "$output$stderr" == *SENTINEL* ]]; then bad+=("printed: $o $extra $form"); fi
+        case "$o" in --set|--set-string|--set-json|--set-file) continue ;; esac
+        if [[ "$takes" == yes && "$form" == "--set="* ]]; then
+          [ "$status" -eq 1 ] || bad+=("exit $status: $o $extra")
+          [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o $extra")
+          [ ! -s "$LOG" ] || bad+=("called a tool: $o $extra")
+        fi
+      done
+    done
+  done
+  printf '%s\n' "${bad[@]}" >&3 || true
+  [ "${#bad[@]}" -eq 0 ]
+}
+
+@test "an unknown environment, a bad timeout: refused without their text" {
+  run --separate-stderr bash "$SCRIPT" apply --env SENTINEL-hunter2
+  [ "$status" -eq 1 ]
+  [[ "$output$stderr" != *SENTINEL* ]]
+  run --separate-stderr bash "$SCRIPT" apply --timeout SENTINEL-hunter2
+  [ "$status" -eq 1 ]
+  [[ "$output$stderr" != *SENTINEL* ]]
+}
