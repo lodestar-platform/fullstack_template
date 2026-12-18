@@ -59,6 +59,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`scripts/db-backup.sh` no longer deletes a finished dump when Ctrl-C or TERM arrives during the clean-up.** After the copy had succeeded and the script had printed `db-backup complete`, a signal while it deleted the fetch pod and the Job (about 30 s) removed the dump it had just saved. Once the copy has succeeded, no signal removes the dump; a signal during the copy still removes the half-copied file, and the exit codes (130, 143) are unchanged. Nothing needs doing when adopting.
+
 - **`scripts/db-backup.sh` exits 0 after a successful backup with `--no-cleanup`, and its exit message fits the outcome.** It exited 1 there. A failure prints `db-backup failed during step '<step>' (exit N)` and keeps its code; the "kept Job/fetch pod" warning no longer shows on success, `--help` or `--dry-run`. INT exits 130 and TERM 143 (not 130), and either removes a half-copied dump. **Nothing to do when adopting:** a wrapper that read the old exit 1 as success needs no change.
 - **`scripts/ci/check-placeholder-leftovers.sh` no longer reports "none" when `git grep` fails.** A failure (no git tree, dubious ownership) prints `::error::` with git's message and exits 1.
 - **`verify-base-images.sh` and the Grype origin view stop reading a parse failure as clean.** A Dockerfile the script could not read verified nothing and exited 0; a Grype file jq could not parse printed no rows and no message. Each is now an `::error::` naming the file, and the script exits non-zero (`infra/security/local/verify-base-images.sh`, `infra/security/local/lib/origin.sh`).
