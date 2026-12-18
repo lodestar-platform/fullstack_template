@@ -17,7 +17,7 @@
 #   GET  /items             → 200, JSON array
 #   POST /items → GET /items/{id} → DELETE /items/{id}   (full round-trip)
 #
-# Exit codes: 0 every check passed; 1 a check failed or a bad option; 127 curl (or python3) missing
+# Exit codes: 0 every check passed; 1 a check failed or a bad option; 2 unknown --format; 127 curl (or python3) missing
 #
 # Output
 #   text (default), --format json, or --format junit (for CI test reports).
