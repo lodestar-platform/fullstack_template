@@ -608,3 +608,14 @@ yq_answers() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"no shell: ok"* ]]
 }
+
+@test "TERM while the diagnostics are printed closes the fence once, at the start of a line, and removes the container" {
+  echo "running unhealthy" > "$STUB_STATES"
+  GITHUB_ACTIONS=true STUB_SIG_ON_LOGS=TERM STUB_LOG_EXTRA=fatal STUB_LOG_NOEOL=1 run bash "$SCRIPT" slim ref:t
+  [ "$status" -eq 143 ]
+  token="$(sed -n 's/^::stop-commands::\(.*\)$/\1/p' <<<"$output")"
+  [ -n "$token" ]
+  [ "$(grep -cx "::${token}::" <<<"$output")" -eq 1 ]
+  name="$(sed -n 's/^run .*--name \([^ ]*\) .*/\1/p' "$STUB_LOG")"
+  grep -qx "rm -f $name" "$STUB_LOG"
+}

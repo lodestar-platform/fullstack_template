@@ -44,6 +44,11 @@ case "$1 $2" in
     esac ;;
   "logs --tail")
     fails logs && exit 1
+    # STUB_SIG_ON_LOGS sends that signal to the script, whose PID is in the container name (image-checks-ID-PID-RANDOM).
+    if [[ -n "${STUB_SIG_ON_LOGS-}" ]]; then
+      pid="${*: -1}"; pid="${pid#image-checks-*-}"; pid="${pid%%-*}"
+      kill -"$STUB_SIG_ON_LOGS" "$pid"
+    fi
     echo "app log line"
     # STUB_LOG_EXTRA is one more line; with STUB_LOG_NOEOL set it has no line break at its end.
     if [[ -n "${STUB_LOG_NOEOL-}" ]]; then printf '%s' "${STUB_LOG_EXTRA-}"
