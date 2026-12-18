@@ -191,10 +191,24 @@ fixture() {
   run lib 'need_cmd bash sed'
   [ "$status" -eq 0 ]
   run lib 'need_cmd bash fx-no-such-a fx-no-such-b'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 127 ]
   [ "${lines[0]}" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
   [ "${#lines[@]}" -eq 2 ]
   [[ "${lines[1]}" == *"scripts/tools.sh install <name>"*"package manager"* ]]
+}
+
+@test "need_cmd honours LIB_EXIT, and exits 127 when it is unset" {
+  LIB_EXIT=3 run lib 'need_cmd fx-no-such-a'
+  [ "$status" -eq 3 ]
+  run lib 'unset LIB_EXIT; need_cmd fx-no-such-a'
+  [ "$status" -eq 127 ]
+}
+
+@test "require_env_keys honours LIB_EXIT, and exits 2 when it is unset" {
+  LIB_EXIT=3 run lib 'declare -A ENVV=(); require_env_keys A'
+  [ "$status" -eq 3 ]
+  run lib 'unset LIB_EXIT; declare -A ENVV=(); require_env_keys A'
+  [ "$status" -eq 2 ]
 }
 
 @test "require_kube needs kubectl and a reachable cluster" {
@@ -489,14 +503,23 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "[v][]" ]
 }
 
+@test "require_env_keys exits 2 for an empty key, and for only the second key missing" {
+  run lib 'declare -A ENVV=([A]=1 [B]=); require_env_keys A B'
+  [ "$status" -eq 2 ]
+  [ "$output" = "❌ env file is missing required key(s): B" ]
+  run lib 'declare -A ENVV=([A]=1); require_env_keys A B'
+  [ "$status" -eq 2 ]
+  [ "$output" = "❌ env file is missing required key(s): B" ]
+}
+
 @test "require_env_keys checks its second key too (it took it for the array name and skipped it)" {
   run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "❌ env file is missing required key(s): E Z" ]
   run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
   [ "$status" -eq 0 ]
   run lib 'declare -A ENVV=([A]=1); require_env_keys A ENVV'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "❌ env file is missing required key(s): ENVV" ]
 }
 
@@ -533,9 +556,9 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "✗ missing required variable(s): A missing; set them in the environment" ]
 }
 
-@test "require_env_keys reads ENVV, not the environment, and exits 1" {
+@test "require_env_keys reads ENVV, not the environment, and exits 2" {
   FX_A=1 run lib 'declare -A ENVV=(); require_env_keys FX_A'
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ "$output" = "❌ env file is missing required key(s): FX_A" ]
 }
 
@@ -944,4 +967,360 @@ need_script() {
   run --separate-stderr lib 'HOME=/srv/u; ok "/srv/u: \"/srv/u\" (/srv/u) /srv/u.bak /srv/u2 /srv/u-x"$'"'"'\n'"'"'"/srv/u"'
   [[ "$stderr" == *'~: "~" (~) /srv/u.bak /srv/u2 /srv/u-x'* ]]
   [[ "$stderr" == *$'\n  ~' ]]
+}
+
+@test "_lib_qpath leaves a path that is HOME itself as a bare ~" {
+  run lib 'HOME=/srv/u; _lib_qpath /srv/u; printf "%s" "$REPLY"'
+  [ "$output" = "~" ]
+  run lib 'HOME=/srv/u; _lib_qpath "/srv/u/a b"; printf "%s" "$REPLY"'
+  # shellcheck disable=SC2088  # the literal text ~/ is what _lib_qpath must print
+  [ "$output" = '~/a\ b' ]
+}
+
+@test "parse_common_flags consumes the common flags, keeps the rest in order, leaves -n and unknown flags" {
+  run lib 'parse_common_flags a -q --dry-run -n ns --yes --zzz b; echo "$DRY_RUN $LIB_ASSUME_YES $LIB_QUIET|${LIB_ARGS[*]}"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "true true true|a -n ns --zzz b" ]
+  run lib 'parse_common_flags --quiet; echo "$LIB_QUIET|${#LIB_ARGS[@]}"'
+  [ "$output" = "true|0" ]
+  run lib 'parse_common_flags --verbose; echo "$LIB_VERBOSE"'
+  [ "$output" = "true" ]
+}
+
+@test "parse_common_flags: -- ends parsing and is dropped; -h calls usage and exits 0" {
+  run lib 'parse_common_flags x -- --yes --dry-run -h; echo "${LIB_ASSUME_YES:-false} ${DRY_RUN:-unset}|${LIB_ARGS[*]}"'
+  [ "$output" = "false unset|x --yes --dry-run -h" ]
+  run lib 'usage() { echo USAGE-TEXT; }; parse_common_flags -h; echo not-reached'
+  [ "$status" -eq 0 ]
+  [ "$output" = "USAGE-TEXT" ]
+  run lib 'usage() { echo USAGE-TEXT; }; parse_common_flags --help'
+  [ "$output" = "USAGE-TEXT" ]
+}
+
+@test "confirm_break_glass: no terminal and no override returns 2, and --yes does not answer it" {
+  export LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/absent"
+  run --separate-stderr lib 'LIB_ASSUME_YES=true; confirm_break_glass wipe-db "drops the data"'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"wipe-db"* && "$stderr" == *"LIB_BREAK_GLASS=wipe-db"* ]]
+  run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 2 ]
+}
+
+@test "confirm_break_glass: the exact operation name is accepted, a wrong phrase or yes is refused" {
+  answer wipe-db
+  run lib 'confirm_break_glass wipe-db "drops the data"'
+  [ "$status" -eq 0 ]
+  grep -q "type wipe-db to proceed" "$LIB_TEST_ONLY_TTY_DEVICE"
+  grep -q "drops the data" "$LIB_TEST_ONLY_TTY_DEVICE"
+  answer YES
+  run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 1 ]
+  answer y
+  run lib 'LIB_ASSUME_YES=true; confirm_break_glass wipe-db'
+  [ "$status" -eq 1 ]
+}
+
+@test "confirm_break_glass: LIB_BREAK_GLASS must equal the name; dry-run passes; a real terminal works" {
+  export LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/absent"
+  LIB_BREAK_GLASS=wipe-db run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 0 ]
+  LIB_BREAK_GLASS=1 run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 2 ]
+  run lib 'DRY_RUN=true; confirm_break_glass wipe-db'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"dry-run"* ]]
+  unset LIB_TEST_ONLY_TTY_DEVICE
+  need_script
+  # The answer comes from the terminal, never from the piped stdin. script(1) runs the string with $SHELL, or sh
+  # when it is unset: plain POSIX (a pipe, not <<<) feeds the piped stdin; the <<< line is typed on the terminal.
+  # Type a whole line, not just an end of file: one that arrives before `read -e` changes the terminal's mode
+  # is lost, and the read never ends. The timeout turns any such hang into a failure.
+  run timeout -k 2 20 script -qec "printf wipe-db | bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?'" /dev/null <<<"no"
+  [[ "$output" == *"rc=1"* ]]
+  run timeout -k 2 20 script -qec "printf no | bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?'" /dev/null <<<"wipe-db"
+  [[ "$output" == *"rc=0"* ]]
+}
+
+# locked CODE — a script that sources the library with a private lock directory and runs CODE.
+locked() { env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; source "$1"; eval "$2"' _ "$LIB" "$1"; }
+
+@test "run_lock: a second holder is refused with exit 2 naming the first pid and command" {
+  run --separate-stderr locked 'run_lock t1; echo "me=$$"; ( run_lock t1 ); echo "second=$?"'
+  me="${output#me=}"; me="${me%%$'\n'*}"
+  [[ "$output" == *"second=2"* ]]
+  [[ "$stderr" == *"another run holds lock 't1' (pid ${me}, "* ]]
+  [[ "$(stat -c %a "$BATS_TEST_TMPDIR/run/your-service-name-locks")" =~ ^2?700$ ]]   # 2700 where the temp directory is setgid
+}
+
+@test "run_lock: released at exit, and on TERM (exit 143), and the holder line stays (information only)" {
+  run locked 'run_lock t2'
+  [ "$status" -eq 0 ]
+  [ -s "$BATS_TEST_TMPDIR/run/your-service-name-locks/t2.lock" ]   # the holder line stays: information only
+  run locked 'run_lock t2; echo got'
+  [ "$output" = "got" ]
+  run locked 'run_lock t3; kill -TERM $$; sleep 5'
+  [ "$status" -eq 143 ]
+  run locked 'run_lock t3; echo again'
+  [ "$output" = "again" ]
+}
+
+@test "run_lock refuses a symlinked lock file, a symlinked directory and a bad name" {
+  d="$BATS_TEST_TMPDIR/run/your-service-name-locks"
+  mkdir -p "$d"; chmod 700 "$d"; ln -s "$BATS_TEST_TMPDIR/victim" "$d/t4.lock"
+  run --separate-stderr locked 'run_lock t4'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"symlink"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/victim" ]
+  # a symlinked directory is resolved physically; this target is mode 775, so it is refused (no fallback here)
+  rm -rf "$BATS_TEST_TMPDIR/run"; mkdir -p "$BATS_TEST_TMPDIR/elsewhere" "$BATS_TEST_TMPDIR/run"; chmod 700 "$BATS_TEST_TMPDIR/run"
+  chmod 775 "$BATS_TEST_TMPDIR/elsewhere"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$d"
+  run --separate-stderr locked 'run_lock t5'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"not 700"* && "$stderr" == *"no safe lock directory"* ]]
+  run locked 'run_lock "../x"'
+  [ "$status" -eq 2 ]
+}
+
+@test "run_lock exits 127 without flock" {
+  run -127 bash -c 'PATH="$BATS_TEST_TMPDIR/empty"; mkdir -p "$PATH"; source "$LIB"; run_lock x'
+  [[ "$output" == *"flock"* ]]
+}
+
+@test "retry: succeeds on the 2nd try, logs the attempt, sleeps with doubling delay" {
+  export LIB_RETRY_SLEEP=echo
+  run --separate-stderr lib 'f() { [[ -e "$1" ]] && return 0; : >"$1"; return 1; }; retry -n 3 -d 2 -- f "$1"' "$BATS_TEST_TMPDIR/flag"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"attempt 1/3 failed (exit 1); retrying in 2s"* ]]
+  [[ "$output" == "2" ]]
+}
+
+@test "retry: gives up after N attempts with the last exit code; delay doubles" {
+  export LIB_RETRY_SLEEP=echo
+  run --separate-stderr lib 'retry -n 3 -d 1 -- bash -c "exit 7"'
+  [ "$status" -eq 7 ]
+  [ "$output" = $'1\n2' ]
+  [[ "$stderr" == *"attempt 3/3 failed (exit 7); giving up"* ]]
+}
+
+@test "retry does not retry exit 2 or a signal exit (130), and rejects misuse" {
+  export LIB_RETRY_SLEEP=:
+  run --separate-stderr lib 'retry -n 5 -- bash -c "echo x >>$1; exit 2"' "$BATS_TEST_TMPDIR/c2"
+  [ "$status" -eq 2 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/c2")" -eq 1 ]
+  run --separate-stderr lib 'retry -n 5 -- bash -c "echo x >>$1; exit 130"' "$BATS_TEST_TMPDIR/c130"
+  [ "$status" -eq 130 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/c130")" -eq 1 ]
+  run lib 'retry -n 0 -- true'
+  [ "$status" -eq 2 ]
+  run lib 'retry -n 2 true'
+  [ "$status" -eq 2 ]
+}
+
+@test "parse_common_flags: --quiet with --verbose, in either order, is misuse (exit 2)" {
+  run --separate-stderr lib 'parse_common_flags -q --verbose'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--quiet"*"--verbose"* ]]
+  run lib 'parse_common_flags --verbose --quiet'
+  [ "$status" -eq 2 ]
+}
+
+@test "parse_common_flags -h falls back to print_usage, then to a header message" {
+  run lib 'print_usage() { echo PRINT-USAGE; }; parse_common_flags -h'
+  [ "$status" -eq 0 ]
+  [ "$output" = "PRINT-USAGE" ]
+  run lib 'usage() { echo U; }; print_usage() { echo P; }; parse_common_flags -h'
+  [ "$output" = "U" ]
+  run lib 'parse_common_flags -h'
+  [[ "$output" == *"script header"* ]]
+}
+
+@test "retry: -n, -d and -t without a value are misuse and do not loop" {
+  for f in -n -d -t; do
+    run timeout 5 bash -c 'source "$LIB"; retry "$1"' _ "$f"
+    [ "$status" -eq 2 ]
+    run timeout 5 bash -c 'source "$LIB"; retry -n 2 "$1"' _ "$f"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "retry masks a registered secret in its warning, before quoting" {
+  export LIB_RETRY_SLEEP=:
+  run --separate-stderr lib 'redact_add "Tok3n!x"; retry -n 2 -- bash -c "exit 1" "https://h/?t=Tok3n!x"'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" != *"Tok3n"* ]]
+  [[ "$stderr" == *"***"* ]]
+}
+
+@test "retry -t: a timed-out command is retried and returns 124 after N attempts" {
+  export LIB_RETRY_SLEEP=:
+  run --separate-stderr lib 'retry -n 2 -t 1 -- sleep 5'
+  [ "$status" -eq 124 ]
+  [[ "$stderr" == *"attempt 1/2"* && "$stderr" == *"attempt 2/2 failed (exit 124)"* ]]
+}
+
+@test "retry does not retry 126 or 127, and -t with no timeout(1) is a clear 127 up front" {
+  export LIB_RETRY_SLEEP=:
+  for c in 126 127; do
+    : >"$BATS_TEST_TMPDIR/n$c"
+    run -"$c" lib 'retry -n 5 -- bash -c "echo x >>$1; exit $2"' "$BATS_TEST_TMPDIR/n$c" "$c"
+    [ "$status" -eq "$c" ]
+    [ "$(wc -l <"$BATS_TEST_TMPDIR/n$c")" -eq 1 ]
+  done
+  run -127 bash -c 'PATH="$BATS_TEST_TMPDIR/empty2"; mkdir -p "$PATH"; source "$LIB"; retry -n 3 -t 1 -- true'
+  [[ "$output" == *"timeout"* ]]
+}
+
+@test "retry: 70 attempts with a growing delay never overflows the delay, and ends with the last code" {
+  export LIB_RETRY_SLEEP=echo
+  run lib 'retry -n 70 -d 1 -- bash -c "exit 9" 2>/dev/null'
+  [ "$status" -eq 9 ]
+  [ "$(printf '%s\n' "${lines[@]}" | sort -n | tail -1)" -eq 300 ]
+  [ "$(printf '%s\n' "${lines[@]}" | sort -n | head -1)" -eq 1 ]
+  run lib 'retry -n 70 -d 0 -- bash -c "exit 9" 2>/dev/null'
+  [ "$status" -eq 9 ]
+}
+
+@test "confirm_break_glass masks the operation, the reason and the dry-run line, and flags the test hook" {
+  answer 'sec-op'
+  run --separate-stderr lib 'redact_add "SecretValue1"; HOME=/srv/u; confirm_break_glass sec-op "drop SecretValue1 in /srv/u/data"'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"test hook"* ]]
+  grep -q "drop \*\*\* in ~/data" "$LIB_TEST_ONLY_TTY_DEVICE"
+  run ! grep -q SecretValue1 "$LIB_TEST_ONLY_TTY_DEVICE"
+  run lib 'redact_add "SecretValue1"; DRY_RUN=true; confirm_break_glass SecretValue1-op'
+  [[ "$output" != *SecretValue1* ]]
+}
+
+@test "run_lock: a lock still held by a child of an exited holder names the dead pid and gives the fuser hint" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+  run bash -c 'source "$LIB"; run_lock t6; sleep 4 >/dev/null 2>&1 & disown; echo "$$"'
+  holder="$output"
+  run --separate-stderr bash -c 'source "$LIB"; run_lock t6'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"pid ${holder}"* ]]
+  [[ "$stderr" == *"child"* && "$stderr" == *"fuser -v"* ]]
+  [[ "$stderr" != *"unknown"* ]]
+}
+
+# stat_foreign SUFFIX — a stat stub in $BATS_TEST_TMPDIR/sbin reporting owner 4242 for any path ending in SUFFIX.
+stat_foreign() {
+  mkdir -p "$BATS_TEST_TMPDIR/sbin"
+  printf '#!/bin/sh\nfor a; do l="$a"; done\ncase "$l" in *%s) echo "4242 755"; exit 0;; esac\nexec /usr/bin/stat "$@"\n' "$1" >"$BATS_TEST_TMPDIR/sbin/stat"
+  chmod +x "$BATS_TEST_TMPDIR/sbin/stat"
+}
+
+@test "run_lock: without XDG_RUNTIME_DIR it uses TMPDIR, else HOME/.cache; a loose directory mode is refused; missing flock says util-linux" {
+  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"
+  run env -u XDG_RUNTIME_DIR bash -c 'source "$LIB"; run_lock t7'
+  [ "$status" -eq 0 ]
+  [ -f "$TMPDIR/your-service-name-locks/t7.lock" ]
+  run env -u XDG_RUNTIME_DIR -u TMPDIR bash -c 'source "$LIB"; run_lock t7'
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.cache/your-service-name/locks/t7.lock" ]
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run2"; mkdir -p "$XDG_RUNTIME_DIR/your-service-name-locks"; chmod 770 "$XDG_RUNTIME_DIR/your-service-name-locks"
+  run --separate-stderr env -u TMPDIR -u HOME bash -c 'source "$LIB"; run_lock t8'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" =~ mode\ 2?770,\ not\ 700\;\ run\ chmod\ 700 ]]   # 2770 where the temp directory is setgid
+  run -127 --separate-stderr bash -c 'PATH="$BATS_TEST_TMPDIR/empty3"; mkdir -p "$PATH"; source "$LIB"; run_lock x'
+  [[ "$stderr" == *"util-linux"* ]]
+}
+
+@test "run_lock asks the shell who runs it, not id: it works when id reports another user" {
+  # setup stubs id as user 1000; on GitHub's runners the real user is 1001, and every lock directory was refused
+  export STUB_UID=4711
+  [ "$(id -u)" = 4711 ]
+  run --separate-stderr locked 'run_lock t13; echo got'
+  [ "$status" -eq 0 ]
+  [ "$output" = got ]
+  [ -z "$stderr" ]
+}
+
+@test "run_lock: a lock directory with the setgid bit works (2700); group rights with that bit are still refused" {
+  # a directory made under a setgid parent inherits the bit, and chmod 700 keeps it; set here directly, so that the test
+  # does not depend on the machine's temp directory. /usr/bin/id: setup stubs id.
+  d="$BATS_TEST_TMPDIR/run/your-service-name-locks"
+  mkdir -p "$d"; chgrp "$(/usr/bin/id -g)" "$d"; chmod 2700 "$d"
+  [ "$(stat -c %a "$d")" = 2700 ]   # else this test proves nothing
+  run --separate-stderr locked 'run_lock t12; echo got'
+  [ "$status" -eq 0 ]
+  [ "$output" = got ]
+  chmod 2770 "$d"
+  run --separate-stderr locked 'run_lock t12'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"mode 2770, not 700; run chmod 700"* ]]
+}
+
+@test "run_lock: a TMPDIR written as tmp//x whose parent belongs to another user is skipped, and the next candidate works" {
+  export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME" "$BATS_TEST_TMPDIR/tmpd/x"
+  stat_foreign "/x"
+  run --separate-stderr env -u XDG_RUNTIME_DIR TMPDIR="$BATS_TEST_TMPDIR/tmpd//x" PATH="$BATS_TEST_TMPDIR/sbin:$PATH" bash -c 'source "$LIB"; run_lock t9'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"lock directory skipped"*"not yours"* ]]
+  [ -f "$HOME/.cache/your-service-name/locks/t9.lock" ]
+}
+
+@test "run_lock: ~/.cache as a symlink into a directory whose real parent is another user's is skipped; all skipped is exit 2" {
+  export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME" "$BATS_TEST_TMPDIR/other/your-service-name"
+  ln -s "$BATS_TEST_TMPDIR/other" "$HOME/.cache"
+  stat_foreign "/other/your-service-name"
+  run --separate-stderr env -u XDG_RUNTIME_DIR -u TMPDIR PATH="$BATS_TEST_TMPDIR/sbin:$PATH" bash -c 'source "$LIB"; run_lock t10'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"parent is not yours"* && "$stderr" == *"no safe lock directory"* ]]
+}
+
+@test "run_lock: the holder line "PID command" is written into the lock file" {
+  run locked 'run_lock t11; cat "$XDG_RUNTIME_DIR/your-service-name-locks/t11.lock"'
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ ^[0-9]+\  ]]
+}
+
+@test "run_lock: two runs in a row leave exactly one holder line, naming the second run, and a contender names it" {
+  run locked 'run_lock t12; echo "$$"'
+  [ "$status" -eq 0 ]
+  first="$output"
+  run --separate-stderr locked 'run_lock t12; echo "$$"; f="$XDG_RUNTIME_DIR/your-service-name-locks/t12.lock"; wc -l <"$f"; cat "$f"; ( run_lock t12 )'
+  [ "$status" -eq 2 ]
+  second="${lines[0]}"
+  [ "$second" != "$first" ]
+  [ "${lines[1]}" -eq 1 ]
+  [[ "${lines[2]}" == "${second} "* ]]
+  [[ "$stderr" == *"another run holds lock 't12' (pid ${second}, _); wait"* ]]
+  [ "$(wc -c <"$BATS_TEST_TMPDIR/run/your-service-name-locks/t12.lock")" -eq 256 ]
+  # Stand-in for BSD behaviour (not emulable on Linux, where /dev/fd/N reopens with O_TRUNC):
+  # run_lock never writes via /dev/fd and never opens the lock path with >, >> or >|.
+  run bash -c 'source "$LIB"; declare -f run_lock'
+  bad='(^|[^<])(>|>>|>[|]) *"(\$\{file\}|/dev/fd/)'
+  [[ ! "$output" =~ $bad ]]
+  [[ "$output" == *'<> "${file}"'* ]]
+}
+
+@test "run_lock: a lock file replaced right after flock is refused with exit 2 and nothing is written" {
+  run --separate-stderr locked 'f="$XDG_RUNTIME_DIR/your-service-name-locks/t13.lock"
+    flock() { command flock "$@" || return; mv "$f" "$f.old"; : >"$f"; }
+    run_lock t13'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"lock file changed while opening"* ]]
+  [ ! -s "$BATS_TEST_TMPDIR/run/your-service-name-locks/t13.lock" ]
+  [ ! -s "$BATS_TEST_TMPDIR/run/your-service-name-locks/t13.lock.old" ]
+}
+
+@test "retry arms nothing and refuses nothing when the script has its own EXIT, INT, TERM or HUP trap" {
+  run bash -c 'source "$LIB"; trap "rm -f x" EXIT; retry -- true; echo rc=$?'
+  [ "$status" -eq 0 ]
+  [ "$output" = "rc=0" ]
+  run bash -c 'source "$LIB"; trap "echo t" INT; retry -n 2 -- true; trap -p INT'
+  [ "$status" -eq 0 ]
+  [[ "$output" == "trap -- 'echo t' "*INT ]]
+  run bash -c 'source "$LIB"; trap "echo bye" EXIT; out=$(retry -- echo hi); echo "$out"'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'hi\nbye' ]
+}
+
+@test "retry: an INT during attempt 1 ends the script (130) even when CMD traps INT and exits 1" {
+  export LIB_RETRY_SLEEP=:
+  : >"$BATS_TEST_TMPDIR/att"
+  run bash -c 'source "$LIB"; retry -n 3 -- bash -c "trap \"exit 1\" INT; echo x >>$1; kill -INT $$; sleep 1; exit 1"' _ "$BATS_TEST_TMPDIR/att"
+  [ "$status" -eq 130 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/att")" -eq 1 ]
 }

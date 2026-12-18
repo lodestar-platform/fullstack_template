@@ -85,7 +85,7 @@ teardown() {
 @test "without kubectl on PATH it stops with the missing-command message" {
   stubs_path_without kubectl
   run bash "$SCRIPT" --dry-run
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 127 ]
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
 
