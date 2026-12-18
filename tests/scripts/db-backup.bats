@@ -4,6 +4,7 @@
 # the trigger -> wait -> fetch -> clean-up path, success and failure. Signals and exit codes included.
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2012 # ls is the portable way to read a mode and to list a directory
 # shellcheck disable=SC2016 # stub bodies and library snippets are single-quoted on purpose: the stub or the child bash expands them
 bats_require_minimum_version 1.5.0
 
@@ -16,7 +17,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON
+  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_SIG_SCRIPT STUB_FAIL_CODE STUB_AFFINITY STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
   export DEPLOY_RELEASE=demo
   # the script's own defaults, read from it so no name is spelled here
   CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "$SCRIPT")"
@@ -29,23 +30,34 @@ setup() {
   export STUB_OVERRIDES="$BATS_TEST_TMPDIR/overrides.json"   # the fetch pod's --overrides, as kubectl got them
   # kubectl: every call succeeds, except one whose arguments contain $STUB_FAIL_ON. A dump exists on the PVC
   # unless STUB_NO_DUMP is set; "cp" writes it to the destination file (the last argument). Like the real kubectl, it
-  # refuses a directory there. STUB_CP_PARTIAL: it writes half a file, then fails.
+  # refuses a directory there. "wc -c" is the size read in the pod.
   stub kubectl '
-if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
+if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit "${STUB_FAIL_CODE:-1}"; fi
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
 # a signal (STUB_SIG_ON_DELETE=TERM or INT) to the script inside the clean-up delete of a finished run: the stub writes
 # $STUB_MARKER first, so the test knows the signal came while the clean-up was running
 if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == *"delete pod "* ]]; then : > "$STUB_MARKER"; kill -"${STUB_SIG_ON_DELETE}" "$PPID"; exit 0; fi
+# STUB_SIG_SCRIPT=TERM or INT: a signal to the script itself from a call made inside $(...), where $PPID is only the subshell
+if [[ -n "${STUB_SIG_SCRIPT:-}" && "$*" == *"wc -c"* ]]; then kill -"${STUB_SIG_SCRIPT}" "$(ps -o ppid= -p "$PPID" | tr -d " ")"; exit 0; fi
 for a in "$@"; do case "$a" in --overrides=*) printf "%s" "${a#--overrides=}" > "$STUB_OVERRIDES" ;; esac; done
 case " $* " in
   *" config current-context "*) echo ctx-fx ;;
+  *" wc -c"*) [[ -z "${STUB_SIZE_FAIL:-}" ]] || exit 1; echo "${STUB_REMOTE_SIZE-10}" ;;
   *" get cronjob "*) printf "%s" "${STUB_AFFINITY:-}" ;;
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
   *" cp "*) for last; do :; done
+     # the target is a file (a directory is refused, like the real kubectl); STUB_CP_BODY / STUB_CP_EMPTY choose what lands there,
+     # STUB_DURING names a file that gets the directory listing and the file mode as of the end of the copy, STUB_CP_FAIL writes half
+     # a file, then fails
      if [[ -d "$last" || "$last" == */ ]]; then echo "error: open ${last%/}: is a directory" >&2; exit 1; fi
-     if [[ -n "${STUB_CP_PARTIAL:-}" ]]; then echo half > "$last"; echo "error: unexpected EOF" >&2; exit 3; fi
-     [[ -n "${STUB_NO_COPY:-}" ]] || echo full-dump > "$last"
+     tgt="$last"
+     [[ -z "${STUB_CP_MKDIR:-}" ]] || mkdir "$(dirname "$tgt")/db-1.sql.gz"
+     if [[ -n "${STUB_CP_FAIL:-}" ]]; then echo half > "$tgt"; echo "error: unexpected EOF" >&2; exit 3; fi
+     if [[ -z "${STUB_NO_COPY:-}" ]]; then
+       if [[ -n "${STUB_CP_EMPTY:-}" ]]; then : > "$tgt"; else printf "%s\n" "${STUB_CP_BODY-full-dump}" > "$tgt"; fi
+     fi
+     [[ -z "${STUB_DURING:-}" ]] || { ls -A "$(dirname "$tgt")" > "$STUB_DURING"; ls -l "$tgt" >> "$STUB_DURING"; }
      # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
      [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -"${STUB_TERM_ON_CP}" "$PPID" ;;
 esac'
@@ -163,6 +175,16 @@ esac'
   run bash "$SCRIPT" -n fx-db --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" != *"failed"* && "$output" != *"kept for"* ]]
+}
+
+@test "a failed kubectl get cronjob (the affinity read) exits with kubectl's code in step 'fetch pod', keeps the Job and starts no fetch pod" {
+  STUB_FAIL_ON="get cronjob" STUB_FAIL_CODE=4 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"❌ db-backup failed during step 'fetch pod' (exit 4)"* ]]
+  [[ "$output" == *"⚠  kept for debugging: job/${CJ}-ondemand-"* ]]
+  [[ "$output" != *"pod/backup-fetch-"* ]]
+  run ! grep -q "^kubectl run" "$STUB_LOG"
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
 @test "a failing step exits with its code, and the EXIT trap names the step and the code" {
@@ -347,7 +369,9 @@ esac'
   grep -q '^kubectl delete pod -n fx-db backup-fetch-[0-9-]* --request-timeout=30s$' "$STUB_LOG"
   grep -q "^kubectl delete job -n fx-db ${CJ}-ondemand-[0-9-]* --request-timeout=30s$" "$STUB_LOG"
   [ "$(grep -c '^kubectl wait ' "$STUB_LOG")" -eq 2 ]
-  [ "$(grep -c '^kubectl exec ' "$STUB_LOG")" -eq 2 ]
+  [ "$(grep -c '^kubectl exec ' "$STUB_LOG")" -eq 3 ]
+  # the size call is limited inside the Pod by timeout 30, not by --request-timeout (kubectl does not limit an exec)
+  grep -q '^kubectl exec -n fx-db backup-fetch-[0-9-]* -- timeout 30 sh -c stat -c %s' "$STUB_LOG"
   run ! grep -E '^kubectl (wait|cp|exec) .*request-timeout' "$STUB_LOG"
   : > "$STUB_LOG"
   DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT" -n fx-db --dest "$DEST"
@@ -405,15 +429,146 @@ esac'
   [[ "$output" != *"may exist on the server"* ]]
 }
 
+# ---- private dump, final name only when complete ----
+
+# mode_of PATH — the ten-character mode string, the same on Linux and macOS
+mode_of() { ls -ld "$1" | cut -c1-10; }
+
+@test "the dump is 0600 under umask 022 and 000, and a directory the script creates is 0700" {
+  local u
+  for u in 022 000; do
+    rm -rf "$DEST"; umask "$u"
+    run bash "$SCRIPT" -n fx-db --dest "$DEST"
+    [ "$status" -eq 0 ]
+    [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+    [ "$(mode_of "$DEST")" = "drwx------" ]
+  done
+}
+
+@test "an existing directory keeps its mode; one that group or others can write gets a warning on stderr" {
+  mkdir "$DEST"; chmod 755 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(mode_of "$DEST")" = "drwxr-xr-x" ]
+  [[ "$stderr" != *"writable by group or others"* ]]
+  [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+  chmod 775 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(mode_of "$DEST")" = "drwxrwxr-x" ]
+  [[ "$stderr" == *"writable by group or others"* ]]
+  [[ "$output" != *"writable by group or others"* ]]
+  chmod 757 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [[ "$stderr" == *"writable by group or others"* ]]
+}
+
+@test "the copy goes to a private temporary name in the same directory; the final name does not exist before the copy is complete" {
+  local during="$BATS_TEST_TMPDIR/during"
+  STUB_DURING="$during" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$during" | tr -d ' ')" -eq 2 ]
+  run ! grep -qx 'db-1.sql.gz' "$during"
+  [[ "$(sed -n 1p "$during")" == .db-1.sql.gz.* ]]
+  [[ "$(sed -n 2p "$during")" == "-rw-------"*"$DEST/.db-1.sql.gz."* ]]
+  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+}
+
+@test "a copy that fails halfway leaves nothing in the directory and keeps kubectl's exit code" {
+  STUB_CP_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 3 ]
+  [ -z "$(ls -A "$DEST")" ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a copy that exits 0 with too few bytes is refused, leaves nothing and keeps the evidence" {
+  STUB_CP_BODY=short run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"copy incomplete"*"6 of 10 bytes"* ]]
+  [ -z "$(ls -A "$DEST")" ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "an empty copy is refused and leaves nothing, even when the size in the Pod cannot be read" {
+  STUB_CP_EMPTY=1 STUB_SIZE_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ copy failed"* ]]
+  [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "a copy that leaves no file leaves nothing in the directory" {
+  STUB_NO_COPY=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "when the size in the Pod cannot be read the dump is kept, with a warning on stderr only" {
+  STUB_SIZE_FAIL=1 run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"could not read the size"* ]]
+  [[ "$output" != *"could not read the size"* ]]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  STUB_REMOTE_SIZE=abc run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"could not read the size"* ]]
+}
+
+@test "a TERM or INT during the copy leaves nothing behind (no temporary file)" {
+  STUB_TERM_ON_CP=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ -z "$(ls -A "$DEST")" ]
+  STUB_TERM_ON_CP=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 130 ]
+  [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "an earlier dump with the final name survives a failed, a short and an interrupted copy, and is replaced only by a complete one" {
+  mkdir -m 700 "$DEST"; echo old > "$DEST/db-1.sql.gz"; echo other > "$DEST/db-0.sql.gz"; chmod 600 "$DEST"/db-*.sql.gz
+  STUB_CP_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 3 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_CP_BODY=short run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_TERM_ON_CP=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_TERM_ON_CP=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 130 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  STUB_NO_COPY=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+  [ "$(cat "$DEST/db-0.sql.gz")" = other ]
+  [ "$(ls -A "$DEST" | wc -l | tr -d ' ')" -eq 2 ]
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+  [ "$(cat "$DEST/db-0.sql.gz")" = other ]
+  [ "$(ls -A "$DEST" | wc -l | tr -d ' ')" -eq 2 ]
+}
+
+@test "a replaced 0644 dump is 0600 afterwards" {
+  mkdir "$DEST"; echo old > "$DEST/db-1.sql.gz"; chmod 644 "$DEST/db-1.sql.gz"
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+}
+
 @test "the copy names the dump's file: kubectl cp refuses a directory" {
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
-  stub_called ":/backup/db-1.sql.gz $DEST/db-1.sql.gz"
+  stub_called ":/backup/db-1.sql.gz $DEST/.db-1.sql.gz."
   [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
 }
 
 @test "a copy that fails half-way leaves no file that looks like a dump, keeps the Job and the pod, and exits with kubectl's code" {
-  STUB_CP_PARTIAL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  STUB_CP_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 3 ]
   [[ "$output" == *"error: unexpected EOF"* ]]
   [[ "$output" == *"failed at db-backup:"*"kubectl cp -n fx-db "* ]]
@@ -421,6 +576,78 @@ esac'
   [[ "$output" == *"kept for debugging: job/${CJ}-ondemand-"*" pod/backup-fetch-"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
   [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "the size is read in the Pod before the copy, under timeout 30" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [ "$(grep -n 'timeout 30 sh -c' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n '^kubectl cp ' "$STUB_LOG" | cut -d: -f1)" ]
+}
+
+@test "a TERM or INT to the script during the size call runs on_signal: interrupted, 143 or 130, Pod and Job deleted, earlier dump kept" {
+  local sig code
+  mkdir -m 700 "$DEST"; echo old > "$DEST/db-1.sql.gz"
+  for sig in TERM INT; do
+    code=143; [ "$sig" = INT ] && code=130
+    : > "$STUB_LOG"
+    # the size call runs inside $(...): the signal goes to the script itself (the parent of the stub's parent)
+    STUB_SIG_SCRIPT="$sig" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+    [ "$status" -eq "$code" ]
+    [[ "$output" == *"❌ interrupted — aborting"* ]]
+    [[ "$output" != *"failed during step"* ]]
+    [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
+    [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+    [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+    [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+    run ! grep -q '^kubectl cp ' "$STUB_LOG"
+  done
+}
+
+@test "a HUP during the copy leaves no temporary file and the earlier dump alone" {
+  mkdir -m 700 "$DEST"; echo old > "$DEST/db-1.sql.gz"
+  STUB_TERM_ON_CP=HUP run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 129 ]
+  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+}
+
+@test "a --dest that is a symlink is judged by its target: private is quiet, group-writable warns" {
+  mkdir -m 700 "$BATS_TEST_TMPDIR/real"; ln -s "$BATS_TEST_TMPDIR/real" "$BATS_TEST_TMPDIR/link"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$BATS_TEST_TMPDIR/link"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"writable by group or others"* ]]
+  [ "$(mode_of "$BATS_TEST_TMPDIR/real/db-1.sql.gz")" = "-rw-------" ]
+  chmod 770 "$BATS_TEST_TMPDIR/real"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$BATS_TEST_TMPDIR/link"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"writable by group or others"* ]]
+  [ "$(mode_of "$BATS_TEST_TMPDIR/real")" = "drwxrwx---" ]
+}
+
+@test "a sticky directory gets no group-or-others warning" {
+  mkdir "$DEST"; chmod 1777 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" != *"writable by group or others"* ]]
+  chmod 1770 "$DEST"
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [[ "$stderr" != *"writable by group or others"* ]]
+}
+
+@test "a directory that appears under the final name during the copy is not renamed into: exit 1, no temporary file" {
+  STUB_CP_MKDIR=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is a directory"* ]]
+  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+  [ -d "$DEST/db-1.sql.gz" ]
+  [ -z "$(ls -A "$DEST/db-1.sql.gz")" ]
+}
+
+@test "the copy is private whatever the umask: the file kubectl cp opens is the 0600 one mktemp made" {
+  umask 000
+  STUB_DURING="$BATS_TEST_TMPDIR/during" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  [[ "$(sed -n 2p "$BATS_TEST_TMPDIR/during")" == "-rw-------"* ]]
 }
 
 @test "the fetch pod passes the restricted Pod Security profile, which the chart's database namespace enforces" {
