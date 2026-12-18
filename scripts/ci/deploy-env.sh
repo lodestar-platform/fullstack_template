@@ -226,7 +226,7 @@ grep -qE '^[[:space:]]*imagePullSecrets:' <<<"$manifest" && pull_mode=warn
 for id in "${pulled[@]}"; do
   pull_ref="$(jq -r --arg id "$id" '.images[$id] | "\(.registry // "") \(.repository // "") \(.digest // "")"' "$VALUES")" || fail "cannot read the image values of ${id} from ${VALUES}"
   read -r reg repo dg <<<"$pull_ref"
-  [[ -n "$dg" && "$reg$repo$dg" != *null* ]] || fail "the image values of ${id} in ${VALUES} lack a registry, a repository or a digest"
+  [[ -n "$dg" ]] || fail "the image values of ${id} in ${VALUES} lack a registry, a repository or a digest"
   if [[ "$reg" != ghcr.io ]]; then echo "${reg}/${repo}: not on ghcr.io, its pull is not checked"; continue; fi
   token="$(curl -sS --retry 2 --max-time 10 "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r '.token // empty' 2>/dev/null)" || token=""
   code="$(curl -sS -o /dev/null -w '%{http_code}' -I --retry 2 --max-time 10 -H "Authorization: Bearer ${token}" \

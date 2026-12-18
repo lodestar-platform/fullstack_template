@@ -995,13 +995,29 @@ STUB
   [[ "$output" == *"::warning::verify or smoke failed in dev; rolling svc back to revision 2"* ]]
 }
 
-@test "an image value that jq prints as null counts as missing" {
-  jq_real="$(command -v jq)"
-  printf '#!/usr/bin/env bash\nif [[ "$*" == *".registry"* ]]; then echo "ghcr.io o/r/backend null"; exit 0; fi\nexec "%s" "$@"\n' "$jq_real" > "$B/jq"
+# A jq that changes the image values file with the filter $1 right before the pull check reads it.
+jq_changes_values() {
+  local real; real="$(command -v jq)"
+  # shellcheck disable=SC2016 # the text of the stand-in, not of this test
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *".registry"* ]]; then "%s" '"'%s'"' "${@: -1}" > "${@: -1}.new" && mv "${@: -1}.new" "${@: -1}"; fi\nexec "%s" "$@"\n' "$real" "$1" "$real" > "$B/jq"
   chmod +x "$B/jq"
+}
+
+@test "an image without a digest or a registry in the values stops the deploy at the pull check" {
+  for gone in digest registry; do
+    jq_changes_values "del(.images[].$gone)"
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"lack a registry, a repository or a digest"* ]]
+    rm "$B/jq"
+  done
+}
+
+@test "an image whose name holds the letters null is not taken for a missing value" {
+  jq_changes_values '.images[].repository = "nullpoint/app"'
   run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"lack a registry, a repository or a digest"* ]]
+  [[ "$output" != *"lack a registry"* ]]
+  [ "$status" -eq 0 ]
 }
 
 @test "jq failing while the pull check reads the image values stops the deploy, with a message" {
