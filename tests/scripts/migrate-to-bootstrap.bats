@@ -816,7 +816,7 @@ boot_cluster_rules() {
     run bash "$SCRIPT" dev --context kind-x "${V[@]}" $args
     [ "$status" -eq 2 ]
     [[ "$output" != *SENTINEL-pw* && "$output" != *x9Q* ]]
-    [[ "$output" == *"unknown option"* || "$output" == *"unexpected argument"* ]]
+    [[ "$output" == *"unknown option"* || "$output" == *"unexpected argument"* || "$output" == *"needs a value (the word after it is not printed)"* ]]
   done
   run bash "$SCRIPT" dev --context kind-x --bogus-opt=abc
   [ "$status" -eq 2 ]
@@ -830,4 +830,45 @@ boot_cluster_rules() {
   run bash "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"hide the values of --set"*"--chart-set"*"cannot be copied"* ]]
+}
+
+# ---- TSV: an option whose value was forgotten takes the next word; that word is never printed ------
+@test "every option of the script: the word after it is never printed, and a missing value is refused first" {
+  # The option names come from the script's own parse loop, so an option added later is covered.
+  opts="$(sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u)"
+  [ "$(wc -l <<<"$opts")" -ge 14 ]
+  bad=()
+  for o in $opts; do
+    case "$o" in
+      -h|--help|--dry-run|--yes|--env-values-only) takes=no ;;
+      *) takes=yes ;;
+    esac
+    for extra in "--yes" "--dry-run"; do
+      for form in "--set=secrets.pw=SENTINEL-hunter2" "--set secrets.pw=SENTINEL-hunter2"; do
+        : > "$LOG"
+        # shellcheck disable=SC2086 # $form is two words on purpose
+        run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$extra" "$o" $form
+        if [[ "$output$stderr" == *SENTINEL* ]]; then bad+=("printed: $o $extra $form"); fi
+        case "$o" in --set|--set-string) continue ;; esac
+        if [[ "$takes" == yes && "$form" == "--set="* ]]; then
+          [ "$status" -eq 2 ] || bad+=("exit $status: $o $extra")
+          [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o $extra")
+          [ ! -s "$LOG" ] || bad+=("called a tool: $o $extra")
+        fi
+      done
+    done
+  done
+  printf '%s\n' "${bad[@]}" >&3 || true
+  [ "${#bad[@]}" -eq 0 ]
+}
+
+@test "a bad release, namespace, --allow-missing, timeout: refused naming the rule, never the text" {
+  for args in "--release SENTINEL_hunter2" "--namespace SENTINEL_hunter2" "--allow-missing SENTINEL-hunter2" "--timeout SENTINEL-hunter2"; do
+    # shellcheck disable=SC2086 # two words on purpose
+    run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only $args --dry-run
+    [ "$status" -eq 2 ]
+    [[ "$output$stderr" != *SENTINEL* ]]
+  done
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --release SENTINEL_hunter2
+  [[ "$stderr" == *"release must be a DNS-1123 label"* ]]
 }
