@@ -28,7 +28,7 @@ setup() {
   # unless STUB_NO_DUMP is set; "cp" writes it into the destination directory (the last argument).
   stub kubectl '
 if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
-if [[ -n "${STUB_TERM_ENABLED:-}" && "$*" == *"$STUB_TERM_ENABLED"* ]]; then kill -TERM "$PPID"; exit 0; fi
+if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
 case " $* " in
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
@@ -200,7 +200,7 @@ esac'
 }
 
 @test "a TERM during the Job wait deletes only the Job (no fetch pod yet) and exits 143" {
-  STUB_TERM_ENABLED="wait -n" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  STUB_TERM_MATCH="wait -n" run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 143 ]
   [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
   run ! grep -q "^kubectl delete pod" "$STUB_LOG"
@@ -208,7 +208,7 @@ esac'
 
 @test "a TERM before the copy leaves an earlier dump of the same name alone" {
   mkdir -p "$DEST"; echo old > "$DEST/db-1.sql.gz"
-  STUB_TERM_ENABLED="exec" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  STUB_TERM_MATCH="exec" run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 143 ]
   [ "$(cat "$DEST/db-1.sql.gz")" = old ]
 }
