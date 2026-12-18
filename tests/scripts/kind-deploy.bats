@@ -41,7 +41,7 @@ STUB
   cp "$B/kubectl" "$B/kubectl-floor"
   for tool in helm kind docker ct; do
     # shellcheck disable=SC2016 # expanded by the stub, not here
-    printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\nexit 99\n' "$tool" > "$B/$tool"
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n[[ -z "${STUB_DOCKER_TERM-}" ]] || kill -TERM "$(cat "$STUB_DOCKER_TERM")"\nexit 99\n' "$tool" > "$B/$tool"
   done
   chmod +x "$B"/*
   export PATH="$B:$PATH"
@@ -204,7 +204,8 @@ deploy_fn() {
 }
 
 @test "the limit is on short calls only: never an apply, exec, port-forward, wait or helm" {
-  run ! grep -nE '^[^#]*\bkcs\b[^#]*\b(apply|exec|port-forward|wait|rollout|--follow| -f )' "$SCRIPT"
+  run ! grep -nE '^[^#]*\bkcs\b[^#]*\b(apply|create|exec|port-forward|wait|rollout|--follow| -f )' "$SCRIPT"
+  grep -qE 'kc -n .* create job' "$SCRIPT"
   run ! grep -nE '^[^#]*(helm|ct |kind )[^#]*--request-timeout' "$SCRIPT"
   grep -qE 'kc apply -f -' "$SCRIPT"
   grep -qE 'kc apply --server-side' "$SCRIPT"
@@ -232,4 +233,16 @@ deploy_fn() {
   run --separate-stderr bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0"' "$SCRIPT"
   [ "$status" -eq 143 ]
   [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "the step table prints exactly once, on a failed step and on a TERM inside one" {
+  headers() { grep -cE '^step +result +time' <<<"$1" || true; }
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 99 ]
+  [ "$(headers "$stderr")" -eq 1 ]
+  [[ "$stderr" == *"images"*"script exited 99"* ]]
+  # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
+  STUB_DOCKER_TERM="$BATS_TEST_TMPDIR/pid" run --separate-stderr bash -c 'echo $$ > "$STUB_DOCKER_TERM"; exec bash "$0"' "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ "$(headers "$stderr")" -eq 1 ]
 }

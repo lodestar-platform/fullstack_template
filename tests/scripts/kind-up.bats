@@ -29,6 +29,7 @@ STUB
 #!/usr/bin/env bash
 echo "kind $*" >> "$LOG"
 [[ -z "${STUB_KIND_FAIL-}" ]] || exit "$STUB_KIND_FAIL"
+[[ -z "${STUB_KIND_TERM-}" ]] || kill -TERM "$(cat "$STUB_KIND_TERM")"
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 echo "umask $(umask)" >> "$LOG"
 if [[ "$1 $2" == "create cluster" && -e "$6" ]]; then echo "before $(mode "$6")" >> "$LOG"; fi
@@ -215,4 +216,16 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   [ "$status" -eq 7 ]
   [[ "$output" == *"failed at kind-up:"*"(exit 7): kind create cluster"* ]]
   [[ "$output" == *"create cluster fst"*"(exit"* ]]
+}
+
+@test "the step table prints exactly once, on success, on a failure and on a TERM" {
+  headers() { grep -cE '^step +result +time' <<<"$1" || true; }
+  run --separate-stderr bash "$SCRIPT"
+  [ "$(headers "$stderr")" -eq 1 ]
+  STUB_KIND_FAIL=7 run --separate-stderr bash "$SCRIPT"
+  [ "$(headers "$stderr")" -eq 1 ]
+  # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
+  STUB_KIND_TERM="$BATS_TEST_TMPDIR/pid" run --separate-stderr bash -c 'echo $$ > "$STUB_KIND_TERM"; exec bash "$0"' "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ "$(headers "$stderr")" -eq 1 ]
 }

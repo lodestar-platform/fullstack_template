@@ -123,7 +123,9 @@ run_banner "kind-deploy" "cluster=$CLUSTER env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"$
 # ---- The identities ---------------------------------------------------------------------------
 cd "$REPO_ROOT"
 kc() { kubectl --context "$CONTEXT" "$@"; }
-kcs() { kc "$@" "$LIMIT"; }   # a short call: read, create, delete, can-i, logs (not -f); never an apply, exec or port-forward
+# A short call: a read, a delete, can-i, logs (not -f). Never an apply, an exec, a port-forward, or a create (a client that
+# gave up could not tell whether the server went on to create the object).
+kcs() { kc "$@" "$LIMIT"; }
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
 deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.$DEPLOY_ENV.yaml")"
 as_deployer=(--as "$deployer" --as-group "$GROUP")
@@ -345,7 +347,7 @@ step "a backup, then its verification (Jobs from the two CronJobs, as admin)" "b
 db_ns="$NAMESPACE-db"
 run_job() { # name, cronjob, the log line it must print
   kcs -n "$db_ns" delete job "$1" --ignore-not-found >/dev/null
-  kcs -n "$db_ns" create job "$1" --from="cronjob/$2" >/dev/null
+  kc -n "$db_ns" create job "$1" --from="cronjob/$2" >/dev/null
   # Until Complete or Failed (at most 300 s). The Job controller deletes a failed Job's Pod, so
   # each poll keeps the newest log: the running or last attempt's, or the one before it
   # (--previous) while a restarted container has printed nothing yet.
