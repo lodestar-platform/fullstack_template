@@ -6,6 +6,7 @@
 # -----------------------------------------------------------------------------
 
 # shellcheck disable=SC2016 # fixture text is single-quoted on purpose
+# shellcheck disable=SC2030,SC2031 # only_hits reads the output of the test's own run
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -300,4 +301,392 @@ YAML
   [ "$status" -eq 1 ]
   [[ "$output" == *"./secret.yaml:5: (value hidden)"* ]]
   [[ "$output" != *"secret.yaml:4:"* ]]
+}
+
+# -----------------------------------------------------------------------------
+# The gate sees every Secret, and a template expression no longer hides a real value.
+# -----------------------------------------------------------------------------
+
+res() { # PATH, then the whole file on stdin
+  mkdir -p "$(dirname "$1")"
+  cat > "$1"
+}
+
+only_hits() { # LINE...: exactly these lines of ./secret.yaml are reported, nothing else
+  local got
+  got="$(grep -o 'secret\.yaml:[0-9]*: (value hidden)' <<<"$output" | sed 's/^secret\.yaml:\([0-9]*\):.*/\1/' | tr '\n' ' ')"
+  [ "${got% }" = "$*" ]
+}
+
+@test "a Secret in a file without secret in its name is checked: a real value fails, placeholders pass" {
+  res charts/x/templates/database-external.yaml <<'YAML'
+apiVersion: v1
+kind: Secret
+stringData:
+  password: SENTINEL-value-one
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./charts/x/templates/database-external.yaml:4: (value hidden)"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+  res charts/x/templates/database-external.yaml <<'YAML'
+apiVersion: v1
+kind: Secret
+stringData:
+  password: REPLACE_WITH_PASSWORD
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Checking: ./charts/x/templates/database-external.yaml"* ]]
+}
+
+@test "a Secret is found by its kind line in any form: indent, dash, quotes, comment, file name case" {
+  res a.yaml <<'YAML'
+  kind: Secret
+  stringData:
+    K: SENTINEL-a
+YAML
+  res b.YML <<'YAML'
+- kind: "Secret"  # a note
+  stringData:
+    K: SENTINEL-b
+YAML
+  res c.yml <<'YAML'
+'kind': 'Secret'
+stringData:
+  K: SENTINEL-c
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:3: (value hidden)"* ]]
+  [[ "$output" == *"./b.YML:3: (value hidden)"* ]]
+  [[ "$output" == *"./c.yml:3: (value hidden)"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
+@test "a file that is neither named secret nor holds a Secret is not opened" {
+  res cm.yaml <<'YAML'
+kind: ConfigMap
+data:
+  K: SENTINEL-plain
+YAML
+  res store.yaml <<'YAML'
+kind: SecretStore
+data:
+  K: SENTINEL-plain
+YAML
+  res note.txt <<'TXT'
+kind: Secret
+stringData:
+  K: SENTINEL-plain
+TXT
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No secret files found."* ]]
+  [[ "$output" != *"Checking:"* ]]
+}
+
+@test ".tools and .worktrees are pruned" {
+  for d in .tools/x .worktrees/y/charts; do
+    secret "$d/secret.yaml" <<'YAML'
+  K: SENTINEL-plain
+YAML
+  done
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No secret files found."* ]]
+}
+
+@test "a file that cannot be read fails with its name and does not claim a real value" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads any file"
+  res charts/x/other.yaml <<'YAML'
+kind: Deployment
+YAML
+  chmod 000 charts/x/other.yaml
+  run bash "$SCRIPT"
+  chmod 600 charts/x/other.yaml
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::check-secrets: cannot read ./charts/x/other.yaml"* ]]
+  [[ "$output" != *"Real value"* ]]
+  [[ "$output" != *"Real values detected"* ]]
+  [[ "$output" != *"All secret templates contain only placeholder values."* ]]
+}
+
+@test "python3 missing: exit 127 with a message" {
+  mkdir -p "$BATS_TEST_TMPDIR/nopath"
+  PATH="$BATS_TEST_TMPDIR/nopath" run -127 "$BASH" "$SCRIPT"
+  [[ "$output" == *"python3"* ]]
+}
+
+@test "an if/else with a Secret and an ExternalSecret in one document: the Secret is checked, in either order" {
+  res a-secret.yaml <<'YAML'
+{{- if .Values.x }}
+apiVersion: v1
+kind: Secret
+stringData:
+  PASSWORD: SENTINEL-value-one
+{{- else }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+{{- end }}
+YAML
+  res b-secret.yaml <<'YAML'
+{{- if .Values.x }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+{{- else }}
+apiVersion: v1
+kind: Secret
+stringData:
+  PASSWORD: SENTINEL-value-two
+{{- end }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a-secret.yaml:5: (value hidden)"* ]]
+  [[ "$output" == *"./b-secret.yaml:8: (value hidden)"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+  sed -i 's/SENTINEL-value-[a-z]*/REPLACE_WITH_PASSWORD/' a-secret.yaml b-secret.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a data map is stringData or data, quoted or not, a blank before the colon, at the indent of kind" {
+  res a.yaml <<'YAML'
+kind: Secret
+"stringData":
+  K: SENTINEL-a
+YAML
+  res b.yaml <<'YAML'
+kind: Secret
+'data' :
+  K: SENTINEL-b
+YAML
+  res c.yaml <<'YAML'
+kind: Secret
+stringData :
+  K: SENTINEL-c
+YAML
+  res d.yaml <<'YAML'
+kind: Secret
+metadata:
+  annotations:
+    data: not-a-map-of-the-secret
+    stringData:
+      K: not-a-map-of-the-secret
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:3: (value hidden)"* ]]
+  [[ "$output" == *"./b.yaml:3: (value hidden)"* ]]
+  [[ "$output" == *"./c.yaml:3: (value hidden)"* ]]
+  [[ "$output" != *"d.yaml:"*"(value hidden)"* ]]
+}
+
+@test "a Secret as an item of a kind List is checked; an item of another kind is not" {
+  res list.yaml <<'YAML'
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: ConfigMap
+    data:
+      K: plain-text-of-a-config-map
+  - apiVersion: v1
+    kind: Secret
+    stringData:
+      PASSWORD: SENTINEL-value-one
+  - apiVersion: v1
+    kind: ConfigMap
+    data:
+      K: plain-text-of-a-config-map
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./list.yaml:11: (value hidden)"* ]]
+  [ "$(grep -c '(value hidden)' <<<"$output")" -eq 1 ]
+  [[ "$output" != *"SENTINEL"* ]]
+  sed -i 's/SENTINEL-value-one/REPLACE_WITH_PASSWORD/' list.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a flow map passes when empty or only placeholders and empty values; anything else is a hit, a template too" {
+  printf 'kind: Secret\nstringData: {A: "{{ .Values.a }}", P: SENTINEL-value-one}\n' > a.yaml
+  printf 'kind: Secret\nstringData: {A: "{{ .Values.a }}"}\n' > b.yaml
+  printf 'kind: Secret\nstringData: {A: REPLACE_WITH_A, B: "", C: ~, D}\n' > ok-secret.yaml
+  printf 'kind: Secret\ndata: { }\n' > empty-secret.yaml
+  printf 'kind: Secret\nstringData: {{ toYaml .Values.x | nindent 2 }}\n' > tpl-secret.yaml
+  printf 'kind: Secret\nstringData: {A: REPLACE_WITH_A\n' > open-secret.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:2: (value hidden)"* ]]
+  [[ "$output" == *"./b.yaml:2: (value hidden)"* ]]
+  [[ "$output" == *"./open-secret.yaml:2: (value hidden)"* ]]
+  [[ "$output" != *"ok-secret.yaml:2"* ]]
+  [[ "$output" != *"empty-secret.yaml:2"* ]]
+  [[ "$output" != *"tpl-secret.yaml:2"* ]]
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
+@test "a key that names a secret: text left beside an expression is a hit, in any letter case" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: SENTINEL-x{{ "" }}
+  password: {{ .Release.Name }}-db
+  Db_Token: x-{{ .Values.t }}
+  DSN: db{{ .Values.d }}
+  apiKey: {{ .Values.a }}x
+  CREDENTIALS: x{{ .Values.c }}
+  PWD: {{ .Values.p }}x
+  passwd: {{ .Values.p }}x
+  SECRET_NAME: x{{ .Values.s }}
+  "TOKEN": "x{{ .Values.s }}"
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7 8 9 10 11 12 13
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
+@test "a key that names a secret: a bare expression, or one inside quotes, passes" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ .Values.p }}
+  TOKEN: "{{ .Values.t | b64enc }}"
+  DSN: {{ .Values.dsn | quote }} # a note
+  KEY: {{- .Values.k -}}
+  PWD: {{ .Values.p }}{{/* "SENTINEL-note" */}}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "any other key passes with text beside an expression, as before" {
+  secret secret.yaml <<'YAML'
+  HOST: {{ .Release.Name }}-db
+  NAME: SENTINEL-prefix-{{ .Values.n }}
+  PORT: {{ .Values.p | default "SENTINEL-port" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a URL value: text between the first colon of the user information and the @ is a hit, for every key" {
+  secret secret.yaml <<'YAML'
+  URL: postgres://app:SENTINEL-value-one@{{ .Values.h }}/db
+  REDIS: redis://:SENTINEL-value-two@{{ .Values.h }}
+  OTHER: postgres://{{ .Values.u }}:{{ .Values.p }}x@{{ .Values.h }}/db
+  SOURCE: https://{{ .Values.u }}:SENTINEL-value-three@host
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
+@test "a URL value with no text left between the colon and the @ passes" {
+  secret secret.yaml <<'YAML'
+  A: postgres://{{ .Values.user }}@db
+  B: postgres://{{ .Values.u }}:{{ .Values.p }}@{{ .Values.h }}/db
+  C: redis://:{{ .Values.p }}@{{ .Values.h }}
+  D: redis://{{ .Values.h }}:{{ .Values.port }}/db
+  E: "https://{{ .Values.u }}:{{ .Values.p }}@host/path"
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a key that names a secret: a quoted string in an expression is a real value" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ .Values.p | default "SENTINEL-a" }}
+  TOKEN: {{ default 'SENTINEL-b' .Values.p }}
+  KEY: {{ coalesce .Values.p `SENTINEL-c` }}
+  DSN: {{ ternary "SENTINEL-d" "REPLACE_WITH_X" .Values.f }}
+  PWD: {{ "SENTINEL-e" | b64enc }}
+  PASS: {{ print "SENTINEL-f" }}
+  SECRET: {{ printf "SENTINEL-g" }}
+  CREDENTIAL: {{ quote "SENTINEL-h" }}
+  PASSWD: {{ (.Values.p | default "SENTINEL-i") | quote }}
+  API_KEY: {{- .Values.p | default "SENTINEL-j" -}}
+  DB_PASS: {{ printf "%s" "SENTINEL-k" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7 8 9 10 11 12 13 14
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
+@test "a key that names a secret: empty, placeholder and non-value strings in an expression pass" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ .Values.p | default "" }}
+  TOKEN: {{ .Values.p | default "REPLACE_WITH_TOKEN" }}
+  KEY: {{ required "SENTINEL-message" .Values.k }}
+  DSN: {{ include "SENTINEL.name" . }}
+  PWD: {{ index .Values "SENTINEL-a" }}
+  PASS: {{ printf "%s" .Values.p }}
+  SECRET: {{ .Values.s | quote }}
+  CREDENTIAL: {{ tpl "SENTINEL-t" . }}
+  PASSWD: {{ ternary "REPLACE_WITH_A" "" .Values.f }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a key that is an expression passes as before; a real value after it does not" {
+  secret secret.yaml <<'YAML'
+  {{ $k }}: {{ $v | b64enc }}
+  {{ $k }}: SENTINEL-value-one
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 5
+}
+
+@test "a template comment is not a value" {
+  secret secret.yaml <<'YAML'
+  {{/* PASSWORD: SENTINEL-note */}}
+  {{- /* a long note
+  PASSWORD: SENTINEL-note
+  */}}
+  PASSWORD: {{ .Values.p }} {{/* "SENTINEL-note" */}}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a block scalar of a key that names a secret: each line follows the expression rules (SENTINEL)" {
+  secret secret.yaml <<'YAML'
+  PRIVATE_KEY: |
+    {{ "SENTINEL-l" }}
+    {{ .Values.privateKey | nindent 4 }}
+    SENTINEL-m{{ .Values.x }}
+    {{- if .Values.y }}
+    REPLACE_WITH_KEY
+    {{- end }}
+  NOTE: |
+    {{ "SENTINEL-n" }}
+    text-{{ .Values.x }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 5 7
+  [[ "$output" != *"SENTINEL"* ]]
+}
+
+@test "the Secrets of the real chart are all opened and pass" {
+  mkdir -p charts/your-service-name/templates
+  for f in database-external db-secret secret; do
+    cp "$REPO_ROOT/charts/your-service-name/templates/$f.yaml" charts/your-service-name/templates/
+  done
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  for f in database-external db-secret secret; do
+    [[ "$output" == *"Checking: ./charts/your-service-name/templates/$f.yaml"* ]]
+  done
+}
+
+@test "the repository as it is passes" {
+  cd "$REPO_ROOT"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"All secret templates contain only placeholder values."* ]]
 }
