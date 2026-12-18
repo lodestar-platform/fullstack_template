@@ -155,6 +155,9 @@ per-revision migration Job (not a hook) start, then waits for every service to b
 ./scripts/k8s-env.sh apply --env dev --dry-run
 ```
 
+> This script never prints the value of `--set` (it may be a password): the commands it prints show `--set KEY=***`, so a
+> dry-run line is not runnable as printed. Helm still gets the real value, and helm's own error for a malformed `--set` can show part of it.
+
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
 > App + db-credentials secrets render from `values.<env>.yaml`; every release
 > revision creates its own migration Job (`<fullname>-migrate-r<revision>`, kept 24 hours, not a Helm hook).
@@ -182,8 +185,11 @@ checks and refuses:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
 
 ```bash
-./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values values.secret.yaml --dry-run
+./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values charts/your-service-name/values.secret.yaml --dry-run
 ```
+
+The steps it prints hide the values of `--set`, `--set-string` and `--chart-set` (`--set KEY=***`), so those lines cannot be
+copied and run as they are; a mistyped option is named, never repeated with its value.
 
 ### `kind-up.sh` and `kind-deploy.sh`
 `kind-up.sh` creates, reuses or (`--delete`) deletes the local kind cluster **`fst`**, always with
