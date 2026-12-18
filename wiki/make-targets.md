@@ -156,7 +156,7 @@ These wrap [`infra/security/local/devsec.sh`](../infra/security/local/README.md)
 | `make security-local` | the full chain: bootstrap, build, then every step |
 | `make security-build` | build the images locally and write `scan.env` |
 | `make security-tools` | check, and provision, the local security tooling: syft, grype and grant install into the repo's `.tools/bin` (no sudo), yq and jq from the repo's pins; `TOOLS_DEST=<dir>` installs syft, grype and grant elsewhere (a directory you can write to) |
-| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics, IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED |
+| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics (exit 1 when nothing could be scanned or a manifest cannot be parsed; no manifest at all is SKIPPED), IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED |
 | `make security-sbom-quality` | score the SBOM's quality and NTIA compliance (report-only) |
 | `make security-sbom-validate` | validate the SBOM against the CycloneDX schema (report-only) |
 | `make security-report` | one screen over the scan JSON: SBOM, vulnerabilities, OSV, VEX, license (read-only, runs no scanner) |
