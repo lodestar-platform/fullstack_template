@@ -5,19 +5,29 @@
 #   1. the release is `deployed`: its newest Helm release Secret (the highest version label) has status=deployed.
 #      A failed or unfinished upgrade fails here, although the revision before it is still `deployed`.
 #      Only the labels of the release Secrets are read, never their data.
-#   2. the migration Job named in the release manifest (one per revision), if it still exists, completed
-#   3. every pod of the service is Running (or Succeeded) and no container is in CrashLoopBackOff (init containers
-#      too: it fails at once, naming Pod, container and restart count). A Running Pod must also be Ready: it is
-#      polled, one second a round, for at most READY_WAIT_SECONDS, then the Pods that are not Ready are named.
-#      A Succeeded Pod needs no Ready. A Job's Pods are left out: check 2 judges this
+#   2. the migration Job named in the release manifest (one per revision), if it still exists, completed. Its helm
+#      and kubectl calls get the DEPLOY_REQUEST_TIMEOUT_SECONDS limit: a silent API ends the check, naming the
+#      question that got no answer.
+#   3. every Pod of the release is Running and Ready, and no container is in CrashLoopBackOff (init containers
+#      too: it fails at once, naming Pod, container and restart count). Which Pods count: not one being deleted, not a
+#      Succeeded one, not a Failed one the cluster removed (Evicted, Terminated, NodeShutdown, NodeLost,
+#      NodeAffinity, Preempting, Shutdown: one warning names it); any other Failed Pod fails at once. A Pending Pod, a
+#      Pod of an unknown phase and a Running Pod that is not Ready are waited for, polled each second, for at most
+#      READY_WAIT_SECONDS of real time. Then a Pod that is Pending only because no node can take it
+#      (PodScheduled False) is a warning when its component has a Ready Pod; any other Pod that is not Ready fails
+#      the run, with the reason its container gives (ImagePullBackOff and the like).
+#      A Job's Pods are left out: check 2 judges this
 #      revision's migration Job, and an earlier revision's Failed Job keeps its Failed Pods (resource-
 #      policy keep, until its TTL), which would otherwise fail every deploy after a failed migration
-#   4. every pod of each component runs the expected image DIGEST (the pod's imageID)
-#   5. the backend and frontend health routes answer: EVERY live Pod of the component is asked, one after the
+#   4. every Pod of each component that check 3 counted runs the expected image DIGEST (the Pod's imageID). The
+#      Pods of checks 4 and 5 are exactly those: a Pod that shows up later (the autoscaler) is named in one
+#      warning and not judged; a counted Pod that is deleted meanwhile is skipped. Each component needs at least one.
+#   5. the backend and frontend health routes answer: EVERY counted Pod of the component is asked, one after the
 #      other, over a port-forward with the runner's curl (no proxy is used), so no command runs inside a Pod
 #      and no ingress is needed. A Pod that went away meanwhile (the API says it is gone or being deleted) is
 #      skipped, but at least one Pod per component must answer. Only the components of the list that have a
-#      health route (backend, frontend) are asked; the others are named as not asked.
+#      health route (backend, frontend) are asked; the others are named on stderr, and the last line names those
+#      of the list ("all checks passed; no health route asked for: worker"). A list with neither passes.
 # Pods being deleted (deletionTimestamp set) are skipped in checks 3 to 5: after `helm --wait` the old
 # ReplicaSet's pods can still be draining with the old image. Checks 3 to 5 select this release's Pods
 # only (app.kubernetes.io/instance=RELEASE): the preview namespace holds one release per pull request,
@@ -35,7 +45,7 @@
 #                                     component uppercased with non-alphanumerics as _ (web-ui: WEB_UI_...)
 #   BACKEND_PORT (8000), FRONTEND_PORT (3000)   1 to 65535
 #   API_VERSION (v1)                             v and a number, with an optional lower-case suffix (v2beta1)
-#   READY_WAIT_SECONDS (60)            whole seconds to wait for every Running Pod to be Ready (0: do not wait)
+#   READY_WAIT_SECONDS (60)            whole seconds of real time to wait for every Pod to be Running and Ready (0: do not wait)
 #   DEPLOY_REQUEST_TIMEOUT_SECONDS (30)  limit of each short kubectl call (a positive whole number); the
 #                                     port-forward has none
 #   PF_WAIT_SECONDS (30)               whole seconds (at least 1) to wait for each port-forward to print its local port;
@@ -74,8 +84,9 @@ done
 [[ -n "$NAMESPACE" ]] || die_usage "NAMESPACE (or --namespace) is required"
 SERVICE_NAME="${SERVICE_NAME:-$RELEASE}"
 
-# The list is split on blanks only: read -a does no pathname expansion.
-read -r -a COMPONENT_LIST <<<"$COMPONENTS"
+# The list is split on blanks, tabs and newlines: read -a does no pathname expansion.
+# (-d '' reads the whole text, so a list on several lines is split too; read then returns 1 at the end of input).
+read -r -d '' -a COMPONENT_LIST <<<"$COMPONENTS" || true
 (( ${#COMPONENT_LIST[@]} > 0 )) || die_usage "COMPONENTS (or --components) names no component"
 declare -A EXPECT=()
 for c in "${COMPONENT_LIST[@]}"; do
@@ -113,7 +124,7 @@ DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}" # set but 
 [[ "$DEPLOY_REQUEST_TIMEOUT_SECONDS" =~ ^[1-9][0-9]{0,5}$ ]] ||
   die_usage "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero); unset it for the default 30"
 
-need_tool kubectl helm curl awk sed mktemp
+need_tool kubectl helm curl awk sed mktemp timeout
 
 # K: a short call, with a request limit. KP: the port-forward, which has none.
 K=(kubectl -n "$NAMESPACE" "--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")
@@ -149,8 +160,24 @@ echo "release deployed"
 
 echo "== Check 2: Migration Job =="
 # One Job per release revision stays until its TTL; this deploy's is the one the release manifest names.
+# migration-job-lib.sh calls helm and kubectl without a limit; inside this subshell they are wrapped, so a
+# silent API ends the check with the question that got no answer.
 mig_rc=0
-migs="$(migration_job_lib::status "$NAMESPACE" "$RELEASE")" || mig_rc=$?
+migs="$(
+  # shellcheck disable=SC2329  # called by the two wrappers below, which migration-job-lib.sh calls
+  limited() { # QUESTION CMD... : run CMD with the request limit
+    local question="$1" rc=0
+    shift
+    timeout --kill-after=2 "$DEPLOY_REQUEST_TIMEOUT_SECONDS" "$@" || rc=$?
+    if ((rc == 124 || rc == 137)); then echo "no answer to ${question} within ${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" >&2; fi
+    return "$rc"
+  }
+  # shellcheck disable=SC2329  # called by migration-job-lib.sh
+  helm() { limited "helm get manifest ${RELEASE}" helm "$@"; }
+  # shellcheck disable=SC2329  # called by migration-job-lib.sh
+  kubectl() { limited "kubectl get job (${NAMESPACE})" kubectl "$@"; }
+  migration_job_lib::status "$NAMESPACE" "$RELEASE"
+)" || mig_rc=$?
 (( mig_rc == 0 )) || abort "migration job lookup failed: $migs"
 migs="${migs#*|}"
 if [[ -z "$migs" ]]; then
@@ -165,10 +192,17 @@ else
 fi
 
 echo "== Check 3: Pod status =="
-# One line a Pod: name|phase|deletionTimestamp|Ready|init containers|containers; a container is NAME:WAITING-REASON:RESTARTS.
+# One line a Pod: name|phase|deletionTimestamp|Ready|init containers|containers|status reason|PodScheduled|component.
+# A container is NAME:WAITING-REASON:RESTARTS.
 POD_FORMAT='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"|"}'
 POD_FORMAT+='{range .status.initContainerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{" "}{end}{"|"}'
-POD_FORMAT+='{range .status.containerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{" "}{end}{"\n"}{end}'
+POD_FORMAT+='{range .status.containerStatuses[*]}{.name}{":"}{.state.waiting.reason}{":"}{.restartCount}{" "}{end}{"|"}'
+POD_FORMAT+='{.status.reason}{"|"}{.status.conditions[?(@.type=="PodScheduled")].status}{"|"}{.metadata.labels.app\.kubernetes\.io/component}{"\n"}{end}'
+# The Pods that count: those Running and Ready at the end of check 3 (KEPT). Checks 4 and 5 judge exactly these.
+# KNOWN holds every live Pod check 3 saw; a Pod that shows up later is named once and not judged.
+declare -A KEPT=() KNOWN=() READY_IN=() LATE=()
+# A Failed Pod with one of these reasons was removed by the cluster (eviction, node loss, preemption): it does not count.
+GONE_REASONS=" Evicted Terminated NodeShutdown NodeLost NodeAffinity Preempting Shutdown "
 # crash_scan POD KIND TOKEN...: sets bad (once) for a container that waits in CrashLoopBackOff.
 crash_scan() {
   local pod="$1" kind="$2" tok cname reason restarts
@@ -180,51 +214,101 @@ crash_scan() {
     fi
   done
 }
-# pods_state: reads $pods; sets live, shown (a line a live Pod), bad (the first hard failure) and notready (names).
+# first_reason TOKEN...: the first waiting reason a container gives.
+first_reason() {
+  local tok cname reason
+  for tok in "$@"; do
+    IFS=: read -r cname reason _ <<<"$tok"
+    if [[ -n "$reason" ]]; then echo "$reason"; return 0; fi
+  done
+}
+# pods_state: reads $pods; sets live, shown (a line a counted Pod), bad (the first hard failure), evicted (names),
+# unsettled (one "name|phase|reason|scheduled|component" for each Pod that is not Running and Ready) and KEPT, KNOWN, READY_IN.
 pods_state() {
-  local name phase deleting ready inits states
+  local name phase deleting ready inits states sreason sched comp reason
   local -a init_toks state_toks
-  live=0 shown="" bad="" notready=""
-  while IFS='|' read -r name phase deleting ready inits states; do
+  live=0 shown="" bad="" evicted="" unsettled=()
+  KEPT=() KNOWN=() READY_IN=()
+  while IFS='|' read -r name phase deleting ready inits states sreason sched comp; do
     [[ -n "$name" && -z "$deleting" ]] || continue
+    KNOWN[$name]=1
+    if [[ "$phase" == "Succeeded" ]]; then continue; fi
+    if [[ "$phase" == "Failed" ]]; then
+      if [[ "$GONE_REASONS" == *" ${sreason:-none} "* ]]; then
+        evicted+="${evicted:+ }$name"
+      else
+        bad="${bad:-not all pods are Running ($name is Failed${sreason:+: $sreason})}"
+      fi
+      continue
+    fi
     live=$((live + 1))
     shown+="$name $phase"$'\n'
     read -r -a init_toks <<<"$inits"
     read -r -a state_toks <<<"$states"
     crash_scan "$name" "init container" ${init_toks[@]+"${init_toks[@]}"}
     crash_scan "$name" "container" ${state_toks[@]+"${state_toks[@]}"}
-    if [[ "$phase" != "Running" && "$phase" != "Succeeded" ]]; then
-      bad="${bad:-not all pods are Running ($name is $phase)}"
-    elif [[ "$phase" == "Running" && "$ready" != "True" ]]; then
-      notready+="${notready:+ }$name"
+    if [[ "$phase" == "Running" && "$ready" == "True" ]]; then
+      KEPT[$name]=1
+      READY_IN["c:$comp"]=1
+    else
+      reason="$(first_reason ${state_toks[@]+"${state_toks[@]}"} ${init_toks[@]+"${init_toks[@]}"})"
+      unsettled+=("$name|$phase|$reason|$sched|$comp")
     fi
   done <<<"$pods"
   if (( live == 0 )); then bad="${bad:-not all pods are Running (none found)}"; fi
 }
-waited=0
+# settle: the wait is over. A Pod that is Pending only because no node can take it is a warning when its component has
+# a Ready Pod (a cluster that adds a node needs minutes; helm's own wait has judged the rollout). Any other Pod that is
+# not Ready fails the run, with the reason its container gives.
+settle() {
+  local entry name phase reason sched comp unsched="" pending="" notready=""
+  for entry in "${unsettled[@]}"; do
+    IFS='|' read -r name phase reason sched comp <<<"$entry"
+    if [[ "$phase" == "Pending" && "$sched" == "False" && -n "${READY_IN["c:$comp"]:-}" ]]; then
+      unsched+="${unsched:+ }$name"
+    elif [[ "$phase" == "Running" ]]; then
+      notready+="${notready:+ }$name${reason:+ ($reason)}"
+    else
+      pending="${pending:-$name is $phase${reason:+: $reason}}"
+    fi
+  done
+  if [[ -n "$unsched" ]]; then
+    warn_line "no node can take Pod(s) $unsched yet (Pending, not scheduled); the others of their component are Ready: not judged"
+  fi
+  if [[ -n "$pending" ]]; then abort "not all pods are Running ($pending)"; fi
+  if [[ -n "$notready" ]]; then
+    abort "not all pods are Ready after ${READY_WAIT_SECONDS}s (not Ready: $notready; look at kubectl -n $NAMESPACE describe pod NAME)"
+  fi
+}
+wait_start=$SECONDS
 while :; do
   pods="$("${K[@]}" get pods -l "app.kubernetes.io/name=${SERVICE_NAME},app.kubernetes.io/instance=${RELEASE},!batch.kubernetes.io/job-name" \
     -o jsonpath="$POD_FORMAT")" || abort "could not list the pods of $RELEASE"
   pods_state
   if [[ -n "$bad" ]]; then printf '%s' "$shown"; abort "$bad"; fi
-  [[ -n "$notready" ]] || break
-  if (( waited >= READY_WAIT_SECONDS )); then
-    printf '%s' "$shown"
-    abort "not all pods are Ready after ${READY_WAIT_SECONDS}s (not Ready: $notready; look at kubectl -n $NAMESPACE describe pod NAME)"
-  fi
+  (( ${#unsettled[@]} > 0 )) || break
+  if (( SECONDS - wait_start >= READY_WAIT_SECONDS )); then break; fi
   sleep 1
-  waited=$((waited + 1))
 done
 printf '%s' "$shown"
+if [[ -n "$evicted" ]]; then warn_line "Pod(s) $evicted failed and were removed by the cluster (evicted or node lost): not counted"; fi
+if (( ${#unsettled[@]} > 0 )); then settle; fi
 echo "all pods Running"
 
 echo "== Check 4: Image digests =="
+# kept_pod COMPONENT POD: true for a Pod that check 3 counted. A Pod it did not see is remembered as late; one it
+# saw but did not count (removed, or waiting for a node) is skipped without a word (check 3 said it).
+kept_pod() {
+  if [[ -z "${KNOWN[$2]:-}" ]]; then LATE[$2]=1; return 1; fi
+  [[ -n "${KEPT[$2]:-}" ]]
+}
 for c in "${COMPONENT_LIST[@]}"; do
   lines="$("${K[@]}" get pods -l "app.kubernetes.io/component=${c},app.kubernetes.io/instance=${RELEASE}" \
     -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"|"}{range .status.containerStatuses[*]}{.imageID}{" "}{end}{"\n"}{end}')" || abort "could not list the $c pods"
   seen=0
   while IFS='|' read -r pod deleting ids; do
     [[ -n "$pod" && -z "$deleting" ]] || continue
+    kept_pod "$c" "$pod" || continue
     seen=$((seen + 1))
     [[ "$ids" == *"@${EXPECT[$c]} "* ]] || abort "$c pod $pod digest mismatch (expected ${EXPECT[$c]}, running ${ids% })"
     echo "  $c $pod: ${EXPECT[$c]}"
@@ -274,28 +358,36 @@ health() {
     -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"\n"}{end}')" || abort "could not list the $comp pods"
   while IFS='|' read -r pod deleting; do
     [[ -n "$pod" && -z "$deleting" ]] || continue
+    kept_pod "$comp" "$pod" || continue
     asked=$((asked + 1))
     rc=0
     ask_pod "$pod" "$port" "$path" || rc=$?
     if (( rc == 0 )); then answered=$((answered + 1)); continue; fi
-    if pod_gone "$pod"; then echo "$comp pod $pod is gone or being deleted: skipped"; continue; fi
+    if pod_gone "$pod"; then warn_line "$comp pod $pod is gone or being deleted: skipped"; continue; fi
     abort "$comp health failed (pod $pod)"
   done <<<"$listing"
   (( asked > 0 )) || abort "no $comp pod to check"
   (( answered > 0 )) || abort "no $comp pod answered the health route"
   echo "$comp health: OK"
 }
-not_asked=()
+not_asked=() no_route=()
 for c in "${COMPONENT_LIST[@]}"; do
   case "$c" in
     backend) health backend "$BACKEND_PORT" "/api/${API_VERSION}/health" ;;
     frontend) health frontend "$FRONTEND_PORT" "/" ;;
-    *) not_asked+=("$c (no health route known)") ;;
+    *) no_route+=("$c"); not_asked+=("$c (no health route known)") ;;
   esac
 done
 for c in backend frontend; do
   [[ " ${COMPONENT_LIST[*]} " == *" $c "* ]] || not_asked+=("$c (not in COMPONENTS)")
 done
-if (( ${#not_asked[@]} > 0 )); then echo "health not asked: ${not_asked[*]}"; fi
+if (( ${#not_asked[@]} > 0 )); then echo "health not asked: ${not_asked[*]}" >&2; fi
+if (( ${#LATE[@]} > 0 )); then
+  warn_line "Pod(s) ${!LATE[*]} appeared after check 3 and were not judged (they get no traffic before they are Ready)"
+fi
 
-echo "== Verification complete: all checks passed =="
+if (( ${#no_route[@]} > 0 )); then
+  echo "== Verification complete: all checks passed; no health route asked for: ${no_route[*]} =="
+else
+  echo "== Verification complete: all checks passed =="
+fi
