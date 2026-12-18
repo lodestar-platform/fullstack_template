@@ -37,6 +37,8 @@ case "$1 $2" in
   "get manifest")
     if [[ "$(cat "$STATE")" == old || -n "${STUB_STAYS_OLD-}" ]]; then echo "$STUB_OLD"; else echo "kind: Deployment"; fi ;;
   "upgrade "*)
+    [[ -z "${STUB_UPGRADE_FAIL-}" ]] || exit "$STUB_UPGRADE_FAIL"
+    [[ -z "${STUB_TERM_FILE-}" ]] || kill -TERM "$(cat "$STUB_TERM_FILE")"
     [[ "$*" != *"namespaces.create=false"* ]] || echo switched > "$STATE" ;;
   "template bootstrap") ns_doc=$'kind: Namespace\nmetadata:\n  name: app-ns'; echo "${STUB_BOOT:-$ns_doc}"
     if [[ -n "${STUB_BOOT_SUBJECT-}" ]]; then # the render's RoleBinding subject: deployer.name of the merged -f files
@@ -278,10 +280,10 @@ flow_secret() { export STUB_OLD="$STUB_OLD"$'\n---\nkind: Secret\nmetadata: {nam
   first="$(grep -n "^helm upgrade" "$LOG" | head -n 1 | cut -d: -f1)"
   for obj in "namespace app-ns-logging" "secret shipper -n app-ns-logging" \
     "persistentvolumeclaim old-data -n your-service-name-dev"; do
-    at="$(grep -n "^kubectl --context kind-x annotate $obj helm.sh/resource-policy=keep --overwrite$" "$LOG" | cut -d: -f1)"
+    at="$(grep -n "^kubectl --context kind-x annotate $obj helm.sh/resource-policy=keep --overwrite --request-timeout=30s$" "$LOG" | cut -d: -f1)"
     [ -n "$at" ]
     (( at < first ))
-    at="$(grep -n "^kubectl --context kind-x label $obj migrate-to-bootstrap/release=your-service-name migrate-to-bootstrap/namespace=your-service-name-dev --overwrite$" "$LOG" | cut -d: -f1)"
+    at="$(grep -n "^kubectl --context kind-x label $obj migrate-to-bootstrap/release=your-service-name migrate-to-bootstrap/namespace=your-service-name-dev --overwrite --request-timeout=30s$" "$LOG" | cut -d: -f1)"
     [ -n "$at" ]
     (( at < first ))
   done
@@ -491,7 +493,7 @@ STUB
   [ "$status" -eq 0 ]
   [[ "$output" != *"nothing to do"* ]]
   first="$(grep -n "^helm upgrade" "$LOG" | head -n 1 | cut -d: -f1)"
-  at="$(grep -n "^kubectl --context kind-x annotate namespace app-ns-logging helm.sh/resource-policy=keep --overwrite$" "$LOG" | cut -d: -f1)"
+  at="$(grep -n "^kubectl --context kind-x annotate namespace app-ns-logging helm.sh/resource-policy=keep --overwrite --request-timeout=30s$" "$LOG" | cut -d: -f1)"
   [ -n "$at" ]
   (( at < first ))
   [ "$(grep -c "annotate" "$LOG")" -eq 3 ]
@@ -534,9 +536,9 @@ STUB
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --dry-run
   [ "$status" -eq 0 ]
   for verb in get list patch; do
-    grep -q "auth can-i $verb namespaces --all-namespaces$" "$LOG"
-    grep -q "auth can-i $verb persistentvolumeclaims --all-namespaces$" "$LOG"
-    grep -q "auth can-i $verb secrets --all-namespaces$" "$LOG"
+    grep -q "auth can-i $verb namespaces --all-namespaces --request-timeout=30s$" "$LOG"
+    grep -q "auth can-i $verb persistentvolumeclaims --all-namespaces --request-timeout=30s$" "$LOG"
+    grep -q "auth can-i $verb secrets --all-namespaces --request-timeout=30s$" "$LOG"
   done
 }
 
@@ -646,9 +648,9 @@ boot_rbac() {
   [ "$status" -eq 0 ]
   for check in "get roles -n app-ns" "create roles -n app-ns-db" "patch roles -n app-ns-db" "escalate roles -n app-ns" \
     "escalate roles -n app-ns-db" "create rolebindings -n app-ns-db" "bind roles -n app-ns-db" "create resourcequotas -n app-ns"; do
-    grep -q "auth can-i $check$" "$LOG"
+    grep -q "auth can-i $check --request-timeout=30s$" "$LOG"
   done
-  run ! grep -q "auth can-i bind roles -n app-ns$" "$LOG"
+  run ! grep -qE "auth can-i bind roles -n app-ns( --request-timeout=30s)?$" "$LOG"
 }
 
 @test "an identity without RBAC rights in the database namespace is refused before any change" {
@@ -682,7 +684,7 @@ boot_cluster_rules() {
   boot_cluster_rules
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --dry-run
   [ "$status" -eq 0 ]
-  for verb in get create patch; do grep -q "auth can-i $verb clusterrules.monitoring.googleapis.com --all-namespaces$" "$LOG"; done
+  for verb in get create patch; do grep -q "auth can-i $verb clusterrules.monitoring.googleapis.com --all-namespaces --request-timeout=30s$" "$LOG"; done
 }
 
 @test "an identity without a ClusterRules right is refused before any change, naming it" {
@@ -704,7 +706,7 @@ boot_cluster_rules() {
   upgrade="$(grep -n "^helm upgrade" "$LOG" | head -n 1 | cut -d: -f1)"
   [ -n "$upgrade" ]
   for verb in get create patch; do
-    can="$(grep -n "auth can-i $verb clusterrules.monitoring.googleapis.com --all-namespaces$" "$LOG" | head -n 1 | cut -d: -f1)"
+    can="$(grep -n "auth can-i $verb clusterrules.monitoring.googleapis.com --all-namespaces --request-timeout=30s$" "$LOG" | head -n 1 | cut -d: -f1)"
     [ -n "$can" ]
     [ "$can" -lt "$upgrade" ]
   done
@@ -715,9 +717,9 @@ boot_cluster_rules() {
   boot_cluster_rules
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --dry-run
   [ "$status" -eq 0 ]
-  grep -q "auth can-i create namespaces --all-namespaces$" "$LOG"
-  grep -q "auth can-i patch clusterrules.monitoring.googleapis.com --all-namespaces$" "$LOG"
-  run ! grep -E "auth can-i [a-z]+ (namespaces|clusterrules[^ ]*)( -n [^ ]+)?$" "$LOG"
+  grep -q "auth can-i create namespaces --all-namespaces --request-timeout=30s$" "$LOG"
+  grep -q "auth can-i patch clusterrules.monitoring.googleapis.com --all-namespaces --request-timeout=30s$" "$LOG"
+  run ! grep -E "auth can-i [a-z]+ (namespaces|clusterrules[^ ]*)( -n [^ ]+)?( --request-timeout=30s)?$" "$LOG"
 }
 
 @test "a kind in the bootstrap render whose rights the script does not check stops the run before any change" {
@@ -733,7 +735,7 @@ boot_cluster_rules() {
   export STUB_CLUSTER_RULES=$'apiVersion: monitoring.example.test/v2\nkind: ClusterRules\nmetadata:\n  name: kube-alerts'
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --dry-run
   [ "$status" -eq 0 ]
-  grep -q "auth can-i create clusterrules.monitoring.example.test --all-namespaces$" "$LOG"
+  grep -q "auth can-i create clusterrules.monitoring.example.test --all-namespaces --request-timeout=30s$" "$LOG"
   run ! grep -q "clusterrules.monitoring.googleapis.com" "$LOG"
 }
 
@@ -750,7 +752,7 @@ boot_cluster_rules() {
   printf 'gmpClusterRules: true\n' > "$BATS_TEST_TMPDIR/b.yaml"
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --bootstrap-values "$BATS_TEST_TMPDIR/b.yaml" --yes
   [ "$status" -eq 0 ]
-  for verb in get create patch; do grep -q "auth can-i $verb clusterrules.monitoring.googleapis.com --all-namespaces$" "$LOG"; done
+  for verb in get create patch; do grep -q "auth can-i $verb clusterrules.monitoring.googleapis.com --all-namespaces --request-timeout=30s$" "$LOG"; done
   grep -q "kind: ClusterRules" "$APPLIED"
 }
 
@@ -790,4 +792,71 @@ boot_cluster_rules() {
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --set "images.backend.digest=$d" --yes
   [ "$status" -eq 0 ]
   grep -q "^helm upgrade .*--set images.backend.digest=$d" "$LOG"
+}
+
+# ---- the shared library: help, the request limit, the banner, the step table, the ERR trap, the hook ----
+
+table_headers() { grep -cE '^step +result +time' <<<"$1" || true; }
+
+@test "--help prints the usage on stdout and exits 0 with no tool on PATH" {
+  PATH="/usr/bin:/bin" run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: migrate-to-bootstrap.sh"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused with exit 2 before any kubectl call" {
+  for v in 0 05 abc -3 ""; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '$v'; unset it for the default 30"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+}
+
+@test "the request limit is on the short kubectl calls and never on the bootstrap's apply" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=11 run bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl --context kind-x auth can-i .* --request-timeout=11s$" "$LOG"
+  grep -qx "kubectl --context kind-x apply -f -" "$LOG"
+  run ! grep -E "^helm .*--request-timeout" "$LOG"
+}
+
+@test "a real run prints the banner naming the context and the environment, and the step table once, on stderr only" {
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes --set secrets.dbPassword=hunter2-top-secret
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"context=kind-x env=dev"* ]]
+  [[ "$stderr" != *"hunter2-top-secret"* ]]
+  [ "$(table_headers "$stderr")" -eq 1 ]
+  [[ "$stderr" == *"apply the bootstrap"*"5 step(s)"* ]]
+  [[ "$output" != *"step(s)"* && "$output" != *"context=kind-x env=dev"* ]]
+}
+
+@test "a dry run and a nothing-to-do run print no banner and no step table" {
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x "${V[@]}" --dry-run
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  STUB_OLD="kind: Deployment" run --separate-stderr bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+}
+
+@test "a failing upgrade keeps its exit code, names the line, and prints the step table once with the step failed" {
+  STUB_UPGRADE_FAIL=4 run --separate-stderr bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
+  [ "$status" -eq 4 ]
+  [[ "$stderr" == *"failed at migrate-to-bootstrap:"*"(exit 4): "* ]]
+  [ "$(table_headers "$stderr")" -eq 1 ]
+  [[ "$stderr" == *"(exit"*"script exited 4"* ]]
+}
+
+@test "a TERM during an upgrade removes the work directory, prints the step table once and exits 143" {
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"; mkdir -p "$TMPDIR"
+  export STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid"
+  # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
+  run --separate-stderr bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" "$@"' "$SCRIPT" dev --context kind-x "${V[@]}" --yes
+  [ "$status" -eq 143 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+  [ "$(table_headers "$stderr")" -eq 1 ]
 }

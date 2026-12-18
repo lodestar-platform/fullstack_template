@@ -56,31 +56,45 @@
 #   --dry-run        check everything and print the steps and the objects it would keep; change nothing
 #   --yes            no confirmation (needed without a terminal)
 # Needs helm, kubectl, jq and the pinned yq (mise.toml), and cluster-admin rights in that context.
+# Env: DEPLOY_REQUEST_TIMEOUT_SECONDS: the limit on each short kubectl call (default 30; a positive whole
+#      number of seconds, no leading zero, else exit 2 before any kubectl call). Never on the bootstrap's
+#      apply, and helm has its own --timeout.
+# A real run (not --dry-run, not "nothing to do") prints the run banner, naming the context and the
+# environment and no argument (a --set may hold a secret), and a step table, on stderr. stdout is the
+# "migrate-to-bootstrap: ..." and "==> N." lines, as before.
+# Exit codes: 0 ok, nothing to do, or a dry run; 1 a refusal or a failed step; 2 a bad argument or
+#      DEPLOY_REQUEST_TIMEOUT_SECONDS, an unknown context, no terminal to confirm on, not confirmed;
+#      130 / 143 / 129 stopped by INT / TERM / HUP (the work directory is removed first); else the
+#      exit code of a failing helm or kubectl.
 # ===========================================================================
 set -Eeuo pipefail
+set -o errtrace
 shopt -s inherit_errexit
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/common.sh"
+trap 'lib_err_trap "migrate-to-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 CHART="$REPO_ROOT/charts/your-service-name"
 DEPLOY_HISTORY_MAX=5
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
-die() { echo "migrate-to-bootstrap: $*" >&2; exit "${2:-1}"; }
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'" 2; }
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || LIB_EXIT=2 die "$1 must be a DNS-1123 label, got '$2'"; }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
   dev|qa|production|local) DEPLOY_ENV="$1"; shift ;;
-  *) die "unknown environment '$1' (dev, qa, production or local)" 2 ;;
+  *) LIB_EXIT=2 die "unknown environment '$1' (dev, qa, production or local)" ;;
 esac
+DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 release=your-service-name namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
 values=(-f "$CHART/values.$DEPLOY_ENV.yaml")
 allow_missing=() boot_extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --context|--release|--namespace|--timeout|--values|--bootstrap-values|--set|--set-string|--allow-missing)
-      [[ $# -ge 2 ]] || die "$1 needs a value" 2
+      [[ $# -ge 2 ]] || LIB_EXIT=2 die "$1 needs a value"
       case "$1" in
         --context) context="$2" ;;
         --release) label release "$2"; release="$2" ;;
@@ -88,10 +102,10 @@ while [[ $# -gt 0 ]]; do
         --timeout) timeout="$2" ;;
         --allow-missing)
           [[ "$2" =~ ^(Namespace|PersistentVolumeClaim|Secret)/[^/\ ]+/[^/\ ]+$ ]] ||
-            die "--allow-missing takes KIND/NAMESPACE/NAME, as the refusal prints it, got '$2'" 2
+            LIB_EXIT=2 die "--allow-missing takes KIND/NAMESPACE/NAME, as the refusal prints it, got '$2'"
           allow_missing+=("$2") ;;
-        --values) [[ -f "$2" ]] || die "--values needs an existing file" 2; values+=(-f "$2"); boot_extra+=(--chart-values "$2") ;;
-        --bootstrap-values) [[ -f "$2" ]] || die "--bootstrap-values needs an existing file" 2; boot_extra+=(--values "$2") ;;
+        --values) [[ -f "$2" ]] || LIB_EXIT=2 die "--values needs an existing file"; values+=(-f "$2"); boot_extra+=(--chart-values "$2") ;;
+        --bootstrap-values) [[ -f "$2" ]] || LIB_EXIT=2 die "--bootstrap-values needs an existing file"; boot_extra+=(--values "$2") ;;
         *) values+=("$1" "$2"); boot_extra+=("--chart-${1#--}" "$2") ;;
       esac
       shift 2 ;;
@@ -99,18 +113,24 @@ while [[ $# -gt 0 ]]; do
     --dry-run) dry_run=true; shift ;;
     --yes) yes=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) die "unknown option '$1' (try --help)" 2 ;;
+    *) LIB_EXIT=2 die "unknown option '$1' (try --help)" ;;
   esac
 done
-[[ -n "$context" ]] || die "--context NAME is required: the kube context to migrate in" 2
+[[ -n "$context" ]] || LIB_EXIT=2 die "--context NAME is required: the kube context to migrate in"
 namespace="${namespace:-$release-$DEPLOY_ENV}"
 for other in dev qa production local; do
   [[ "$other" == "$DEPLOY_ENV" || "$namespace" != *"-$other" ]] ||
-    die "namespace $namespace is $other's, not $DEPLOY_ENV's: pass the env it belongs to" 2
+    LIB_EXIT=2 die "namespace $namespace is $other's, not $DEPLOY_ENV's: pass the env it belongs to"
 done
 [[ "${#values[@]}" -gt 2 || "$env_only" == true ]] ||
-  die "pass the values the deploy passes (--values, --set), or --env-values-only if values.$DEPLOY_ENV.yaml is all of them" 2
+  LIB_EXIT=2 die "pass the values the deploy passes (--values, --set), or --env-values-only if values.$DEPLOY_ENV.yaml is all of them"
 
+# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
+if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  exit 2
+fi
+# helm, kubectl, jq and yq stay a local check: need_cmd / need_tool would exit 127 and change this message.
 for tool in helm kubectl jq yq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 # The keep set below is computed with yq: only the pinned one (mise.toml), whose output it knows.
 # shellcheck source=/dev/null
@@ -118,10 +138,10 @@ source "$REPO_ROOT/scripts/lib/yq.sh"
 yq::require_pinned "$REPO_ROOT" || exit 1
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/manifest.sh"
-kc() { kubectl --context "$context" "$@"; }
+kc() { kubectl --context "$context" "$@" "--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"; }
 hc() { helm "$@" --kube-context "$context"; }
 grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null || true)" ||
-  die "context $context is not in the kubeconfig" 2
+  LIB_EXIT=2 die "context $context is not in the kubeconfig"
 server="$(kc config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
 where="context $context ($server)"
 upgrade=(helm upgrade "$release" "$CHART" -n "$namespace" "${values[@]}" --history-max "$DEPLOY_HISTORY_MAX" --server-side=true --force-conflicts --wait --timeout "$timeout" --kube-context "$context")
@@ -155,7 +175,8 @@ classify() { # what it is, the manifest: a kind/namespace/name line per document
 # The kept objects' marker: two labels (selectable; each value a DNS label, so within 63 characters).
 selector="migrate-to-bootstrap/release=$release,migrate-to-bootstrap/namespace=$namespace"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# shellcheck disable=SC2016 # the hook expands it when it runs
+exit_hook_add 'rm -rf "$work"'
 # objects WHAT MANIFEST DOCUMENTS FILE: the manifest's Namespace, PersistentVolumeClaim and Secret
 # objects into FILE, sorted, as kind/namespace/name. Two readers list them: DOCUMENTS (classify's
 # lines) and yq. They must give the same set, in both directions, or a reader that printed too
@@ -318,11 +339,13 @@ echo "  3. ${upgrade[*]} --set namespaces.create=false --set rbac.create=false"
 echo "  4. the deployed revision holds no Namespace, Role or RoleBinding"
 if [[ "$dry_run" == true ]]; then echo "dry run: nothing changed"; exit 0; fi
 if [[ "$yes" != true ]]; then
-  [[ -t 0 ]] || die "no terminal to confirm on: pass --yes to migrate $release in $namespace ($where)" 2
+  [[ -t 0 ]] || LIB_EXIT=2 die "no terminal to confirm on: pass --yes to migrate $release in $namespace ($where)"
   read -r -p "Migrate release $release in $namespace, in $where? Type the release name: " answer
-  [[ "$answer" == "$release" ]] || die "not confirmed" 2
+  [[ "$answer" == "$release" ]] || LIB_EXIT=2 die "not confirmed"
 fi
 
+run_banner "migrate-to-bootstrap" "context=$context env=$DEPLOY_ENV"   # no argument: --set may hold a secret
+step_begin "keep what is no longer rendered"
 echo "==> 0. keep what the current chart no longer renders"
 for obj in "${keep[@]}"; do
   IFS=/ read -r k n name <<<"$obj"
@@ -345,15 +368,25 @@ for obj in "${keep[@]}"; do
   [[ "$got" == "keep|$release|$namespace" ]] || die "$k $name is not marked keep after the annotate (read back '$got'): stopping before any upgrade"
 done
 protected after
+step_end
+step_begin "upgrade, still rendering them"
 echo "==> 1. keep: an upgrade that still renders them, so they gain helm.sh/resource-policy: keep"
 "${upgrade[@]}" --set namespaces.create=true --set rbac.create=true
+step_end
+step_begin "apply the bootstrap"
 echo "==> 2. the bootstrap"
-"${boot[@]}" | kc apply -f -
+# An apply is never put under the request limit: a client timeout half-way would leave the RBAC half written.
+"${boot[@]}" | kubectl --context "$context" apply -f -
+step_end
+step_begin "upgrade, with both off"
 echo "==> 3. switch: an upgrade with both off; keep leaves them in place"
 "${upgrade[@]}" --set namespaces.create=false --set rbac.create=false
+step_end
+step_begin "check the release holds none"
 rev="$(deployed)"
 after="$(stored_manifest "$rev")"
 documents="$(classify "the release's manifest after the switch" "$after")"
 ! manifest::holds "$documents" || die "the release $release still holds a Namespace, Role or RoleBinding"
+step_end
 echo "migrate-to-bootstrap: migrated: $release in $namespace ($where); the deployer's upgrades touch none of them"
 marked
