@@ -27,7 +27,8 @@ setup() {
   export LIB_SERVICES_YAML="$SVC"
   export STUB_MARKER="$BATS_TEST_TMPDIR/in-cleanup"
   # kubectl: every call succeeds, except one whose arguments contain $STUB_FAIL_ON. A dump exists on the PVC
-  # unless STUB_NO_DUMP is set; "cp" writes it into the destination directory (the last argument).
+  # unless STUB_NO_DUMP is set; "cp" writes it to the destination file (the last argument). Like the real kubectl, it
+  # refuses a directory there. STUB_CP_PARTIAL: it writes half a file, then fails.
   stub kubectl '
 if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
@@ -38,7 +39,10 @@ case " $* " in
   *" config current-context "*) echo ctx-fx ;;
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
-  *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; echo full-dump > "${last}db-1.sql.gz"; }
+  *" cp "*) for last; do :; done
+     if [[ -d "$last" || "$last" == */ ]]; then echo "error: open ${last%/}: is a directory" >&2; exit 1; fi
+     if [[ -n "${STUB_CP_PARTIAL:-}" ]]; then echo half > "$last"; echo "error: unexpected EOF" >&2; exit 1; fi
+     [[ -n "${STUB_NO_COPY:-}" ]] || echo full-dump > "$last"
      # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
      [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -"${STUB_TERM_ON_CP}" "$PPID" ;;
 esac'
@@ -395,4 +399,20 @@ esac'
   STUB_TERM_MATCH="create job" run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 143 ]
   [[ "$output" != *"may exist on the server"* ]]
+}
+
+@test "the copy names the dump's file: kubectl cp refuses a directory" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  stub_called ":/backup/db-1.sql.gz $DEST/db-1.sql.gz"
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+}
+
+@test "a copy that fails half-way leaves no file that looks like a dump, and keeps the Job and Pod" {
+  STUB_CP_PARTIAL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"error: unexpected EOF"* ]]
+  [[ "$output" == *"db-backup failed during step 'copy the dump' (exit 1)"* ]]
+  [[ "$output" == *"kept for debugging: job/"* ]]
+  [ -z "$(ls -A "$DEST")" ]
 }
