@@ -27,7 +27,9 @@
 #   -e, --env local|dev|qa|production   environment      (default: dev)
 #       --release NAME            Helm release name       (default: your-service-name)
 #       --values FILE             extra values file, repeatable (added after values.<env>.yaml)
-#       --set KEY=VALUE           override a single value, repeatable
+#       --set KEY=VALUE           override a single value, repeatable. The script never prints VALUE
+#                                 (it may be a password): a printed command, a dry-run line and
+#                                 an error show `--set KEY=***`. A dry-run line is not runnable as printed.
 #   -n, --namespace NS            target namespace (default: <release>-<env>, per the chart convention)
 #   -t, --timeout SECONDS         per-service rollout/wait timeout   (default: 240)
 #       --no-wait                 apply without waiting for readiness
@@ -76,6 +78,29 @@ declare -a SET_ARGS=()
 # Chart + per-env values, resolved from the repo root (set by lib/common.sh).
 LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
 
+# show_args ARGS... — ARGS as one line for display: the value of each --set* flag is hidden, everything
+# after its first "=" (`a=1,b=2` shows as `a=***`), or all of it when it has no "=".
+show_args() {
+  local a out="" hide=0
+  for a in "$@"; do
+    if [ "${hide}" -eq 1 ]; then
+      hide=0
+      case "${a}" in *=*) a="${a%%=*}=***" ;; *) a="***" ;; esac
+    else
+      case "${a}" in --set|--set-string|--set-json|--set-file|--set-literal) hide=1 ;; esac
+    fi
+    out+="${out:+ }${a}"
+  done
+  printf '%s' "${out}"
+}
+
+# hide_value VALUE — mask VALUE in helm's and the migration's own output too (a failure text may echo it).
+# Not true, false, null or a bare number, and not one under the library's minimum length (silently):
+# masking those would garble ordinary text.
+hide_value() {
+  [[ "$1" =~ ^(true|false|null|[0-9]+)$ ]] || redact_add "$1" 2>/dev/null || true
+}
+
 print_usage() {
   cat <<'EOF'
 Usage: k8s-env.sh [action] [options]
@@ -90,7 +115,9 @@ Options:
   -e, --env ENV         environment: local | dev | qa | production (default: dev)
       --release NAME    Helm release name (default: your-service-name)
       --values FILE     extra values file, repeatable (added after values.<env>.yaml)
-      --set KEY=VALUE   override a single value, repeatable (added after --values files)
+      --set KEY=VALUE   override a single value, repeatable (added after --values files); the
+                        value is hidden in everything printed (`--set KEY=***`, so a dry-run
+                        line is not runnable as printed)
   -n, --namespace NS    target namespace (default: <release>-<env>, per the chart convention)
   -t, --timeout SECS    per-service rollout timeout (default: 240)
       --no-wait         apply but do not wait for readiness
@@ -115,7 +142,7 @@ while [[ $# -gt 0 ]]; do
     -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
     --release)       DEPLOY_RELEASE="$2"; shift 2 ;;
     --values)        EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)           SET_ARGS+=("$2"); shift 2 ;;
+    --set)           SET_ARGS+=("$2"); hide_value "${2#*=}"; shift 2 ;;
     -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
     -t|--timeout)    TIMEOUT="$2"; shift 2 ;;
     --only)          ONLY="$2"; shift 2 ;;
@@ -247,7 +274,7 @@ cmd_apply() {
   if [ "${DRY_RUN}" = "true" ]; then
     # A dry run needs no cluster, so it doesn't look the release up: it shows the migration too.
     log_info "dry run: this migration would run if the release holds Namespace objects (or the app's Role or RoleBinding), before the others"
-    log_step "${migrate[*]}"
+    log_step "$(show_args "${migrate[@]}")"
   else
     # The deployed revision, as the script reads it: a later failed revision may lack the objects.
     # A release never deployed is read at its last revision: if that holds them, the script refuses
@@ -273,8 +300,8 @@ cmd_apply() {
     fi
     if manifest::holds "${documents}"; then
       log_warn "release ${DEPLOY_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
-      log_step "${migrate[*]}"
-      "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
+      log_step "$(show_args "${migrate[@]}")"
+      run_redacted "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
     fi
   fi
 
@@ -289,8 +316,16 @@ cmd_apply() {
     "${boot[@]}" | kubectl apply -f -
   fi
 
-  log_step "helm ${helm[*]}"
-  run helm "${helm[@]}"
+  # The ERR trap would print the failing argv, values and all: the real run is guarded, so it
+  # does not fire, and the failure is reported here with helm's own status.
+  log_step "helm $(show_args "${helm[@]}")"
+  if [ "${DRY_RUN}" = "true" ]; then
+    run helm "$(show_args "${helm[@]}")"
+  else
+    local helm_rc=0
+    run_redacted helm "${helm[@]}" || helm_rc=$?
+    [ "${helm_rc}" -eq 0 ] || { log_err "helm upgrade failed (exit ${helm_rc})"; exit "${helm_rc}"; }
+  fi
 
   if [ "${NO_WAIT}" = "true" ]; then
     log_info "--no-wait: not gating on readiness"

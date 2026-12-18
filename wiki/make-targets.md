@@ -183,7 +183,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 
 | Script | Who runs it | By hand |
 |---|---|---|
-| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE`, `--release NAME`, `--dry-run`; `--help` lists them |
+| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the value is never printed: the output shows `KEY=***`), `--release NAME`, `--dry-run`; `--help` lists them |
 | `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |
 | `migrate-to-bootstrap.sh` | a cluster admin, once, for a release made by an older chart | [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |

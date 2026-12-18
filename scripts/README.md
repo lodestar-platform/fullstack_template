@@ -144,6 +144,9 @@ per-revision migration Job (not a hook) start, then waits for every service to b
 ./scripts/k8s-env.sh apply --env dev --dry-run
 ```
 
+> The values of `--set` are never printed (they may be passwords): the commands the script prints show `--set KEY=***`, so a
+> dry-run line is not runnable as printed. Helm still gets the real value.
+
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
 > App + db-credentials secrets render from `values.<env>.yaml`; every release
 > revision creates its own migration Job (`<fullname>-migrate-r<revision>`, kept 24 hours, not a Helm hook).

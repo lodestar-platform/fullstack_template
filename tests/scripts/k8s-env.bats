@@ -17,6 +17,9 @@ setup() {
   cat > "$B/helm" <<'STUB'
 #!/usr/bin/env bash
 echo "helm $*" >> "$LOG"
+# A failing or interrupted install; the failure text carries what helm echoes of its input.
+[[ -z "${STUB_UPGRADE_FAIL-}" || "$1" != upgrade ]] || { echo "Error: INSTALLATION FAILED: ${STUB_UPGRADE_FAIL}" >&2; exit 7; }
+[[ -z "${STUB_UPGRADE_INT-}" || "$1" != upgrade ]] || kill -INT $$
 # The bootstrap's render (and its render of the app's Role); the release's render (for the
 # migration) is the stored manifest itself.
 [[ "$1 $2" != "template bootstrap" ]] || echo "kind: Namespace # rendered"
@@ -136,7 +139,7 @@ STUB
   STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait \
     --values "$BATS_TEST_TMPDIR/extra.yaml" --set a=b
   [ "$status" -eq 0 ]
-  [[ "$output" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --values $BATS_TEST_TMPDIR/extra.yaml --set a=b --yes"* ]]
+  [[ "$output" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --values $BATS_TEST_TMPDIR/extra.yaml --set a=*** --yes"* ]]
   grep -q "^helm upgrade svc .*-f $BATS_TEST_TMPDIR/extra.yaml --set a=b .*namespaces.create=true" "$LOG"
 }
 
@@ -371,4 +374,59 @@ STUB
   run bash "$SCRIPT" status --env qa --release svc --only backend,
   [ "$status" -eq 0 ]
   [ "$(grep -c "rollout status" "$LOG")" -eq 1 ]
+}
+
+# ---- TSV: the values of --set are never printed (a password may be one) ----------------------------
+@test "--set values: apply shows the key and ***, and helm still gets the whole value" {
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw --set a=1,b=2 --set flag
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"helm upgrade --install svc "*"--set secrets.dbPassword=*** --set a=*** --set *** -n svc-dev"* ]]
+  grep -q -- "^helm upgrade --install svc .* --set secrets.dbPassword=SENTINEL-pw --set a=1,b=2 --set flag -n svc-dev$" "$LOG"
+}
+
+@test "--set values: the migration path prints and runs without the value on screen, helm gets it three times" {
+  STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"still owns its Namespace"* ]]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"--set secrets.dbPassword=*** --yes"* ]]
+  [ "$(grep -c -- "^helm upgrade .*--set secrets.dbPassword=SENTINEL-pw" "$LOG")" -eq 3 ]
+}
+
+@test "--set values: a dry run shows key=*** for each helm value flag and runs nothing" {
+  STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait --dry-run --set secrets.dbPassword=SENTINEL-pw --set a=1,b=2
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" != *"a=1,b=2"* ]]
+  [ "$(grep -c -- "--set secrets.dbPassword=\*\*\* --set a=\*\*\*" <<<"$output")" -ge 3 ]
+  run ! grep -q "^helm upgrade" "$LOG"
+}
+
+@test "--set values: a failing helm prints neither the command's value nor its own echo of it, and keeps its exit code" {
+  STUB_UPGRADE_FAIL="bad --set secrets.dbPassword=SENTINEL-pw" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 7 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"INSTALLATION FAILED"* ]]
+  [[ "$output" == *"failed"*"exit 7"* ]]
+  grep -q -- "--set secrets.dbPassword=SENTINEL-pw" "$LOG"
+}
+
+@test "--set values: an interrupted install prints no value" {
+  STUB_UPGRADE_INT=1 run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
+  [ "$status" -ne 0 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+}
+
+@test "--set values: a short value (1, true) is hidden in the command and does not garble helm's own text" {
+  STUB_UPGRADE_FAIL="attempt 1 of true" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set n=1 --set on=true
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"INSTALLATION FAILED: attempt 1 of true"* ]]
+  [[ "$output" == *"--set n=*** --set on=***"* ]]
+}
+
+@test "--help says the values of --set are hidden in what the script prints" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--set KEY=VALUE"*"hidden"* ]]
 }
