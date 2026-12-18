@@ -55,7 +55,7 @@ REQUEST_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refu
 [[ "$TIMEOUT" =~ ^[1-9][0-9]*$ ]] || LIB_EXIT=2 die "kind-forward: KIND_FORWARD_TIMEOUT_SECONDS must be a positive number of seconds"
 [[ "$REQUEST_SECONDS" =~ ^[1-9][0-9]*$ ]] || LIB_EXIT=2 die "kind-forward: DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero); unset it for the default 30"
 LIMIT="--request-timeout=${REQUEST_SECONDS}s"
-need_tool kubectl jq yq curl docker node
+need_tool kubectl jq yq curl docker node ps
 
 # The temporary folder and the forwards end through one exit hook (it runs in a subshell: it reads these
 # variables as they are when it runs, and it cannot wait for a child of the script, so it polls).
@@ -63,18 +63,31 @@ if [[ -n "${RUNNER_TEMP:-}" ]]; then LOGS="$RUNNER_TEMP/kind-forward"; mkdir -p 
 pids=()
 cmd_pid=""
 rc=0
+succeeded=false   # true only when the command ended with 0: otherwise this run's logs are printed
 # shellcheck disable=SC2329 # called by cleanup, which the exit hook runs
 alive() { local st; st="$(ps -o stat= -p "$1" 2>/dev/null)" || return 1; [[ -n "$st" && "$st" != Z* ]]; }
+# A process is signalled only while it is a child of this script, so a reused PID is never hit.
+# shellcheck disable=SC2329 # called by cleanup, which the exit hook runs
+mine() { [[ "$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')" == "$$" ]]; }
 # shellcheck disable=SC2329 # run by the exit hook
 cleanup() {
-  [[ -z "$cmd_pid" ]] || kill "$cmd_pid" 2>/dev/null || true
-  local pid i
-  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
-  for pid in "${pids[@]}" ${cmd_pid:+"$cmd_pid"}; do
-    for ((i = 0; i < 50; i++)); do alive "$pid" || break; sleep 0.1; done
-    ! alive "$pid" || kill -KILL "$pid" 2>/dev/null || true
+  # A second signal must not cut the cleanup short (the hook runner restores the defaults in here).
+  trap '' INT TERM HUP
+  # $! is the last background process started: one that was started but not yet noted in cmd_pid or pids,
+  # when a signal came between the two, is stopped too.
+  local last="$!" pid i stop=() known
+  [[ -z "$cmd_pid" ]] || stop+=("$cmd_pid")
+  known=" $cmd_pid ${pids[*]} "
+  [[ -z "$last" || "$known" == *" $last "* ]] || stop+=("$last")
+  stop+=("${pids[@]}")
+  for pid in "${stop[@]}"; do
+    ! mine "$pid" || kill "$pid" 2>/dev/null || true
   done
-  if (( ${_LIB_EXIT_RC:-0} != 0 )); then
+  for pid in "${stop[@]}"; do
+    for ((i = 0; i < 50; i++)); do { mine "$pid" && alive "$pid"; } || break; sleep 0.1; done
+    ! { mine "$pid" && alive "$pid"; } || kill -KILL "$pid" 2>/dev/null || true
+  done
+  if [[ "$succeeded" != true ]]; then
     for log in "$LOGS"/*-"$$".log; do [[ ! -f "$log" ]] || { echo "--- $log" >&2; cat "$log" >&2; }; done
   fi
   rm -f "$LOGS/version-$$.err"
@@ -119,7 +132,7 @@ forward() { # name, health path: starts the forward and sets the port variable <
     (( SECONDS < end )) || die "kind-forward: the $name port-forward did not start in ${TIMEOUT} s"
     sleep 0.2
   done
-  until curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:$port$path" 2>>"$log"; do
+  until curl --noproxy '*' -fsS -o /dev/null --max-time 5 "http://127.0.0.1:$port$path" 2>>"$log"; do
     (( SECONDS < end )) || die "kind-forward: $name did not answer http://127.0.0.1:$port$path in ${TIMEOUT} s"
     sleep 0.5
   done
@@ -136,7 +149,12 @@ forward frontend /api/healthz
 image="$(kcs get "deployment/$RELEASE-frontend" -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}')"
 node="$(kcs get pods -l app.kubernetes.io/component=frontend -o jsonpath='{.items[0].spec.nodeName}')"
 [[ "$node" == "$CLUSTER"-* ]] || die "kind-forward: the frontend Pod's node '$node' is not a node of $CLUSTER"
-labels="$(limited docker exec "$node" crictl inspecti -o json "$image" | jq -c '.info.imageSpec.config.Labels // {}')"
+inspect="$(limited docker exec "$node" crictl inspecti -o json "$image")" || {
+  drc=$?
+  (( drc != 124 )) || die "kind-forward: docker exec on $node took longer than ${REQUEST_SECONDS} s (DEPLOY_REQUEST_TIMEOUT_SECONDS)"
+  die "kind-forward: docker exec crictl inspecti on $node failed (exit $drc)"
+}
+labels="$(jq -c '.info.imageSpec.config.Labels // {}' <<<"$inspect")"
 version="$(jq -r '."org.opencontainers.image.version" // ""' <<<"$labels")"
 revision="$(jq -r '."org.opencontainers.image.revision" // ""' <<<"$labels")"
 [[ -n "$version$revision" ]] || die "kind-forward: the image $image has no version or revision label"
@@ -152,4 +170,5 @@ echo "kind-forward: backend http://127.0.0.1:$backend_port, public $PUBLIC_URL, 
 cmd_pid=$!
 wait "$cmd_pid" || rc=$?
 cmd_pid=""
+(( rc != 0 )) || succeeded=true
 exit "$rc"

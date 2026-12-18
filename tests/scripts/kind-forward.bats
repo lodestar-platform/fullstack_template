@@ -46,8 +46,10 @@ case "$*" in
     [[ -n "${STUB_PF_SILENT:-}" ]] || echo "Forwarding from 127.0.0.1:$((40000 + $(wc -l < "$PIDS"))) -> 8000"
     # STUB_PF_TRAP: on TERM it prints a line (into the forward's log) and ends, so a log that holds it was
     # written before the script read the log.
+    # STUB_PF_IGNORE_TERM: it ignores TERM (a forward that does not stop), so only KILL ends it.
+    [[ -z "${STUB_PF_IGNORE_TERM:-}" ]] || { trap '' TERM; exec sleep 300; }
     if [[ -n "${STUB_PF_TRAP:-}" ]]; then
-      trap 'echo forward-stopped; kill "$s" 2>/dev/null; exit 0' TERM
+      trap 'sleep 0.5; echo forward-stopped; kill "$s" 2>/dev/null; exit 0' TERM
       sleep 300 & s=$!
       wait
     fi
@@ -61,7 +63,7 @@ esac
 STUB
   # timeout: records the limit it was given, then runs the command.
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "timeout $*" >> "$LOG"\nshift\nexec "$@"\n' > "$B/timeout"
+  printf '#!/usr/bin/env bash\necho "timeout $*" >> "$LOG"\n[[ -z "${STUB_TIMEOUT_EXPIRES:-}" ]] || exit 124\nshift\nexec "$@"\n' > "$B/timeout"
   # curl: the health probe answers unless STUB_CURL_FAIL is set.
   # shellcheck disable=SC2016 # expanded by the stub, not here
   printf '#!/usr/bin/env bash\necho "curl $*" >> "$LOG"\n[[ -z "${STUB_CURL_FAIL:-}" ]]\n' > "$B/curl"
@@ -85,6 +87,7 @@ STUB
 
 teardown() {
   while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$PIDS"
+  rm -f "$REPO_ROOT"/scripts/ci/kf-cut.*.sh
   rm -rf "$KIND_DIR"
   rmdir "$REPO_ROOT/.local" 2>/dev/null || true
 }
@@ -284,4 +287,64 @@ all_stopped() {
   [ "$status" -eq 127 ]
   [[ "$output" == *"docker"* ]]
   run ! grep -q "port-forward" "$LOG"
+}
+
+@test "the health probe ignores a proxy from the environment" {
+  run env http_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^curl " "$LOG")" -eq 2 ]
+  [ "$(grep "^curl " "$LOG" | grep -c -- "--noproxy \*")" -eq 2 ]
+}
+
+@test "a docker exec over the limit is exit 1 and names the limit" {
+  STUB_TIMEOUT_EXPIRES=1 DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* && "$output" == *"9 s"* ]]
+  all_stopped
+}
+
+@test "a forward that ignores TERM is killed after the wait, and the run still ends" {
+  STUB_PF_IGNORE_TERM=1 run bash "$SCRIPT" "$SHOW"
+  [ "$status" -eq 0 ]
+  all_stopped
+}
+
+@test "a second TERM to the whole process group does not cut the cleanup short" {
+  printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$SHOW"
+  export STUB_PF_IGNORE_TERM=1
+  setsid bash "$SCRIPT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  helper=$!
+  for _ in $(seq 100); do grep -q "deployment id" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
+  grep -q "deployment id" "$BATS_TEST_TMPDIR/out"
+  kill -TERM -- "-$helper"
+  sleep 0.5
+  kill -TERM -- "-$helper" 2>/dev/null || true
+  rc=0
+  wait "$helper" || rc=$?
+  [ "$rc" -eq 143 ]
+  grep -q -- "^--- .*backend-" "$BATS_TEST_TMPDIR/out"
+  all_stopped
+}
+
+# A stop between the start of a process and the note of its pid (a copy of the script that stops itself there).
+cut_at() { # the pattern of the line to stop before
+  CUT="$(mktemp "$REPO_ROOT/scripts/ci/kf-cut.XXXXXX.sh")"
+  sed "s/^\( *\)$1/\1sleep 0.3; kill -TERM \$\$; &/" "$SCRIPT" > "$CUT"
+  grep -q "kill -TERM" "$CUT"
+}
+
+@test "a TERM between the start of a forward and the note of its pid leaves it running nowhere" {
+  cut_at 'pids+=(\$!)'
+  run bash "$CUT" "$SHOW"
+  [ "$status" -eq 143 ]
+  all_stopped
+}
+
+@test "a TERM between the start of the command and the note of its pid stops the command" {
+  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "$BATS_TEST_TMPDIR/cmd.pid" > "$SHOW"
+  cut_at 'cmd_pid=\$!'
+  run bash "$CUT" "$SHOW"
+  [ "$status" -eq 143 ]
+  all_stopped
+  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/cmd.pid")"
 }
