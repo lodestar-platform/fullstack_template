@@ -17,7 +17,6 @@ setup() {
   export LIB
   stubs_init
   stub_id_nonroot
-  chmod 700 "$BATS_TEST_TMPDIR"   # the guard refuses a group-writable parent (umask 002 makes it 775)
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
@@ -557,6 +556,7 @@ printf "abcdefg and abcde abcde" | redact_stream'
 }
 
 @test "need_secret_file passes a 600 file owned by the user, and never prints its content" {
+  chmod 700 "$BATS_TEST_TMPDIR"   # a 775 parent (umask 002) would add a warning to the output
   f="$BATS_TEST_TMPDIR/s.env"; printf 'SENTINEL-secret\n' >"$f"; chmod 600 "$f"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
@@ -567,6 +567,7 @@ printf "abcdefg and abcde abcde" | redact_stream'
 }
 
 @test "need_secret_file refuses group/world access, execute, setuid, a symlink, a directory, a missing file; exit 2, no content" {
+  chmod 700 "$BATS_TEST_TMPDIR"   # a 775 parent (umask 002) would add a warning to the output
   f="$BATS_TEST_TMPDIR/s.env"; printf 'SENTINEL-secret\n' >"$f"
   for m in 640 604 644 700 4600 2600; do
     chmod "$m" "$f"
@@ -590,6 +591,7 @@ printf "abcdefg and abcde abcde" | redact_stream'
 }
 
 @test "need_secret_file checks every path and quotes a path with a space in the fix" {
+  chmod 700 "$BATS_TEST_TMPDIR"   # a 775 parent (umask 002) would add a warning to the output
   ok="$BATS_TEST_TMPDIR/ok.env"; bad="$BATS_TEST_TMPDIR/my file.env"; : >"$ok"; : >"$bad"; chmod 600 "$ok"; chmod 644 "$bad"
   run lib "need_secret_file '$ok' '$bad' '$BATS_TEST_TMPDIR/none'"
   [ "$status" -eq 2 ]
@@ -598,15 +600,20 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [[ "${lines[1]}" == "✗ secret file not found: "* ]]
 }
 
-@test "need_secret_file refuses a parent directory others can write to, but allows a sticky one" {
+@test "need_secret_file refuses a world-writable parent, allows a sticky one, warns on a group-writable one" {
   d="$BATS_TEST_TMPDIR/d"; mkdir "$d"; f="$d/s.env"; : >"$f"; chmod 600 "$f"
   chmod 755 "$d"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  chmod 775 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  [ "$output" = "⚠ directory of the secret file is group-writable (mode 775): $d; run chmod g-w $d" ]
   chmod 777 "$d"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 2 ]
-  [ "$output" = "✗ directory of the secret file is writable by others (mode 777): $d; run chmod go-w $d" ]
+  [ "$output" = "✗ directory of the secret file is writable by everyone (mode 777): $d; run chmod o-w $d" ]
   chmod 1777 "$d"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]

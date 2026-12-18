@@ -462,7 +462,10 @@ _lib_stat_om() {
 # need_secret_file PATH... (S32) — every PATH holds a secret: it must exist, be a regular
 # file (not a symlink), be owned by the current user, and be mode 600 or stricter (no
 # group/other bits, no execute, no setuid/setgid/sticky). Its parent directory (resolved
-# physically) must be owned by you or root and not group/world-writable unless sticky.
+# physically) must be owned by you or root and not world-writable unless sticky; a
+# group-writable one only draws a ⚠ (chmod g-w DIR), because umask 002 (Debian/Ubuntu
+# user-private groups) makes checkouts and home subdirectories 775 and a refusal would
+# break ordinary local runs.
 # One ✗ line per problem naming the fix, all paths checked, then exit 2. It never reads or
 # prints the content. Limits: the check and the later use of the file are two steps, and
 # shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
@@ -499,8 +502,10 @@ need_secret_file() {
     printf -v q '%q' "${dir}"
     if [[ "${uid}" != "${EUID}" && "${uid}" != "0" ]]; then
       fail "directory of the secret file is owned by someone else: ${dir}; move the file to your own directory"; bad=1
-    elif (( (8#${mode} & 8#022) != 0 && (8#${mode} & 8#1000) == 0 )); then
-      fail "directory of the secret file is writable by others (mode ${mode}): ${dir}; run chmod go-w ${q}"; bad=1
+    elif (( (8#${mode} & 8#002) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      fail "directory of the secret file is writable by everyone (mode ${mode}): ${dir}; run chmod o-w ${q}"; bad=1
+    elif (( (8#${mode} & 8#020) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      warn_line "directory of the secret file is group-writable (mode ${mode}): ${dir}; run chmod g-w ${q}"
     fi
   done
   [[ ${bad} -eq 0 ]] || exit 2
