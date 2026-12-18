@@ -50,6 +50,15 @@ remove() {
   echo "- Removed the preview \`${release}\`" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
+# RFC 3339 time to epoch seconds: GNU date -d first, then the BSD form (+hh:mm offsets lose the colon).
+epoch() {
+  local t="$1"
+  date -u -d "$t" +%s 2>/dev/null && return 0
+  t="${t/%Z/+0000}"
+  [[ ! "$t" =~ ^(.*[+-][0-9]{2}):([0-9]{2})$ ]] || t="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+  date -u -j -f "%Y-%m-%dT%H:%M:%S%z" "$t" +%s 2>/dev/null
+}
+
 [[ $# -ge 1 ]] || usage
 case "$1" in
   --pr)
@@ -63,24 +72,44 @@ case "$1" in
     # Every release whatever its state (a stuck pending one too), its last deploy time as RFC 3339.
     releases="$(helm list -n "$NAMESPACE" --deployed --failed --pending --uninstalling \
       --time-format "2006-01-02T15:04:05Z07:00" -o json)"
-    while IFS=$'\t' read -r release updated; do
+    entries="$(jq -c '.[]' <<<"$releases")" || fail "cannot parse the helm list output of ${NAMESPACE}"
+    failed=()
+    while IFS= read -r entry; do
+      [[ -n "$entry" ]] || continue
+      if ! row="$(jq -r '[.name, .updated] | @tsv' <<<"$entry")"; then
+        echo "::error::cannot read the release entry of $(jq -r '.name? // "?"' <<<"$entry" 2>/dev/null || echo "?")" >&2
+        failed+=("?")
+        continue
+      fi
+      IFS=$'\t' read -r release updated <<<"$row"
       [[ -n "$release" ]] || continue
       if [[ ! "$release" =~ $pattern ]]; then
         echo "${release}: not a preview release, left alone"
         continue
       fi
       pr="${BASH_REMATCH[1]}"
-      age_days=$(( (now - $(date -u -d "$updated" +%s)) / 86400 ))
+      if ! updated_epoch="$(epoch "$updated")"; then
+        echo "::error::${release}: cannot read its last deploy time (${updated})" >&2
+        failed+=("$release")
+        continue
+      fi
+      age_days=$(( (now - updated_epoch) / 86400 ))
       if [[ "$open" != *" ${pr} "* ]]; then
         echo "${release}: pull request ${pr} is not open"
-        remove "$release"
       elif (( age_days >= TTL_DAYS )); then
         echo "${release}: last deployed ${age_days} days ago (PREVIEW_TTL_DAYS ${TTL_DAYS})"
-        remove "$release"
       else
         echo "${release}: kept (pull request ${pr} is open, last deployed ${age_days} days ago)"
+        continue
       fi
-    done < <(jq -r '.[] | [.name, .updated] | @tsv' <<<"$releases")
+      # A failing remove must not stop the sweep: run it in a subshell that keeps set -e.
+      set +e
+      ( set -e; remove "$release" )
+      rc=$?
+      set -e
+      (( rc == 0 )) || failed+=("$release")
+    done <<<"$entries"
+    (( ${#failed[@]} == 0 )) || fail "the sweep failed for: ${failed[*]}"
     ;;
   *) usage ;;
 esac
