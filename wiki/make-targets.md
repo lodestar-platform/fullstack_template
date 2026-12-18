@@ -213,7 +213,8 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `drift-render.sh` | CI (`drift.yml`); a person to see what the live-drift check compares against | `DRIFT_ENV=<env> DEPLOYED_DIR=<checkout of the deployed commit> DEPLOYED_REF=<main or v tag> DEPLOYED_SHA=<sha> DIGESTS='<json>' SERVICE_NAME=<name> PYTHON=<python with PyYAML> DRIFT_RENDER_FILE=<render file> scripts/ci/drift-render.sh`; reads no cluster ([CI/CD, Live drift](./ci-cd.md#live-drift)) |
 | `adopted-copy.sh` | CI (`adopted` job); a person to prove adoption locally | `scripts/ci/adopted-copy.sh <empty-directory>` (needs the pinned ruff and helm; [CI/CD](./ci-cd.md#the-adopted-copy)) |
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
-| `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
+| `check-secrets.sh` | CI only (`ci.yml`, job `repo`, not a git hook); a person may run it from the repository root | `scripts/ci/check-secrets.sh`, no arguments; it opens every `*.yaml` and `*.yml` that has `secret` in its name or a `kind: Secret` line, and reads them with `scripts/ci/check_secrets.py` (python3) |
+| `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
 | `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; it fetches the pinned composite actions) |
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
