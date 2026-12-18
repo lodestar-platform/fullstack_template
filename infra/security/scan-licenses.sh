@@ -77,7 +77,7 @@ while getopts ":s:O:c:Lqvh" opt; do
   case "$opt" in
     s) SBOM_DIR="$OPTARG" ;;
     O) OUT_BASE="$OPTARG"; OUT_GRANT_DIR="$OUT_BASE/grant"; OUT_LOG_DIR="$OUT_BASE/logs" ;;
-    c) GRANT_CONFIG="$OPTARG" ;;
+    c) [[ -n "$OPTARG" ]] || die "-c needs a policy file"; GRANT_CONFIG="$OPTARG" ;;
     L) LIST_ONLY=true ;;
     q) QUIET=true ;;
     v) VERBOSE=true ;;
@@ -133,6 +133,10 @@ if [[ -n "$GRANT_CONFIG" && "$LIST_ONLY" == "false" ]]; then
   MODE="check"
 elif [[ -z "$GRANT_CONFIG" && "$LIST_ONLY" == "false" ]]; then
   warn "No license policy (license.policy_file unset, no -c): listing licenses only, nothing is enforced"
+fi
+
+if [[ "$MODE" == "check" && ! -f "$GRANT_CONFIG" ]]; then
+  die "License policy not found: $GRANT_CONFIG"
 fi
 
 $QUIET || log "Grant mode: $MODE"

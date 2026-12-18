@@ -77,7 +77,7 @@ Description:
 
 Options:
   -R  Root directory (default: .)
-  -p  Project paths (CSV/space-separated)
+  -p  Project paths (CSV/space-separated); turns project SBOMs on
   -O  Output directory (default: output/security)
   -F  SBOM format (cyclonedx-json|spdx-json|syft-json)
   -s  scan.env path (default: scan.env)
@@ -110,7 +110,7 @@ lib_banner "sbom-generate" "Portable SBOM generation (image-first, config-driven
 while getopts ":R:p:O:F:s:d:qvh" opt; do
   case "$opt" in
     R) ROOT_DIR="$OPTARG" ;;
-    p) SBOM_PROJECT_PATHS="$OPTARG" ;;
+    p) SBOM_PROJECT_PATHS="$OPTARG"; SBOM_ENABLE_PROJECT=true ;;  # an explicit -p turns project SBOMs on
     O) SEC_OUTPUT_DIR="$OPTARG"; OUT_SBOM_DIR="$SEC_OUTPUT_DIR/sbom"; OUT_LOG_DIR="$SEC_OUTPUT_DIR/logs" ;;
     F) SBOM_FORMAT="$OPTARG" ;;
     s) SCAN_ENV_PATH="$OPTARG" ;;

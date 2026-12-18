@@ -203,3 +203,10 @@ exit "${SYFT_RC:-0}"'
   [ "$status" -eq 2 ]
   [[ "$output" == *"Unsupported SBOM format: bogus"* ]]
 }
+
+@test "-p alone turns project SBOMs on although sbom.enable.project is false" {
+  mkdir -p "$BATS_TEST_TMPDIR/svc"
+  SBOM_ENABLE_IMAGE=false run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
+  [ "$status" -eq 0 ]
+  stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
+}
