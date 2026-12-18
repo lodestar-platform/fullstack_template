@@ -194,8 +194,12 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
 
 ### Cases every scanner test must cover
 1. **Clean** — reports written, correct `.status` (GREEN), argv flags present.
-2. **Finding** — reports still written, exit per contract (0 for advisory).
-3. **Install-fail / no toolchain** — honest `SKIPPED` (`.status`=SKIPPED, `exit 0`,
+2. **Finding** — reports still written, exit per contract (0 for advisory). The stand-in
+   exits as the real tool does: look up and measure the tool's exit codes (some tools exit 0
+   with findings, some non-zero), never assume "a finding exits non-zero".
+3. **Tool error** — an exit code that is an error, or a report that is missing, empty or not
+   valid: `.status`=ERROR, exit 1, an empty SARIF, never a clean or a finding.
+4. **Install-fail / no toolchain** — honest `SKIPPED` (`.status`=SKIPPED, `exit 0`,
    `[[ "$output" != *"ERROR @"* ]]`), never a false clean.
 
 ## Anatomy of a scanner script — `infra/security/local/scan-<name>.sh`
@@ -220,7 +224,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    before the reports exist (a finding exits non-zero → it's the verdict).
 9. Write SARIF `<name>.sarif` (`version:"2.1.0"`, empty-doc
    fallback) for the code scanning upload.
-10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED) — what
+10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR) — what
     `_report_status`/bats assert.
 11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
 12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).

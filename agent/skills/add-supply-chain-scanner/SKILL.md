@@ -63,17 +63,21 @@ Answer these before writing code; they select the branches below:
    `trap 'trap_err' ERR`, `--help`, defaults (the `*_BIN` test seam,
    `resolve_sec_output_dir`, `OUT_DIR`), pin + install-if-missing, enumerate
    inputs (missing manifest = skip cleanly, never fatal), run the tool with its
-   non-zero exit captured into a verdict var (so `set -e`/ERR can't abort before
+   exit code captured into a variable (so `set -e`/ERR can't abort before
    reports are written), write a SARIF (`<name>.sarif`) for
-   the code scanning upload, write `report.json` with a `.status` (GREEN/RED/SKIPPED),
-   then exit per the contract. **Installs are checksum-verified only** — never
+   the code scanning upload, write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR),
+   then exit per the contract. **Look up and measure each tool's exit codes** (a finding, a
+   tool error, an unreadable input): they differ per tool (Kubescape exits 0 with findings and
+   1 on an error), so read the verdict from the reports, and treat an exit code you did not expect,
+   or a report that is missing, empty or not valid, as ERROR (exit 1), never as a finding. **Installs are checksum-verified only** — never
    `curl | bash`; a failed install must degrade to an honest `SKIPPED`, never
    hard-die (`trap_err`) and never falsely report green.
 
 3. **TDD the script with bats** (`references/script-side.md`, § "anatomy of its
    bats test"): create `infra/security/local/tests/scan-<name>.bats`, stub the
    real tool on `PATH` (preserving `BASE_PATH` so `yq`/`python3`/`jq` still
-   resolve), and cover clean / finding / install-fail(-or-no-toolchain) → SKIPPED.
+   resolve), and cover clean / finding / tool error → ERROR / install-fail(-or-no-toolchain) → SKIPPED.
+   The stand-in must exit as the real tool does (measure it), or the tests pass on a bug.
    Watch the failing test first (RED), then implement (GREEN). Assert `.status`
    with `yq`, argv with `grep -qF` on the stub's argv log, and "no hard-die" with
    `[[ "$output" != *"ERROR @"* ]]`.
@@ -123,7 +127,7 @@ A scanner is "added the right way" only when all hold:
 - [ ] Non-zero tool exit is captured as a verdict — reports are written *first*.
 - [ ] `report.json` has `.status`; SARIF written for code scanning.
 - [ ] Advisory↔gate and the job form (matrix leg vs blocking job) agree with step 0's classification.
-- [ ] bats covers clean / finding / SKIPPED; `pytest` CI-contract test passes.
+- [ ] bats covers clean / finding / ERROR / SKIPPED, with a stand-in that exits as the real tool measured; `pytest` CI-contract test passes.
 - [ ] `shellcheck` clean; real `devsec.sh <name>` run verified.
 - [ ] `wiki/security.md`, tooling-assessment, and `local/README.md` updated.
 

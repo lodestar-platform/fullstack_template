@@ -2,14 +2,17 @@
 # -----------------------------------------------------------------------------
 # scan-k8s.bats — unit tests for the Kubernetes workload/posture scan
 # (infra/security/local/scan-k8s.sh), the single source shared by the CI
-# `k8s_scan` job and `devsec.sh k8s`. A stub kubescape goes on PATH (via the
+# `kubescape` leg of `advisory` and `devsec.sh k8s`. A stub kubescape goes on PATH (via the
 # KUBESCAPE_BIN seam): it records its argv, writes the SARIF + JSON records to
-# `<--output base>.sarif` / `.json`, and exits ${KUBESCAPE_EXIT:-0}. A stub
+# `<--output base>.sarif` / `.json`, and exits ${KUBESCAPE_EXIT:-0}. Like the real Kubescape
+# (v4.0.20, measured), a finding is exit 0 with results in the SARIF, and an error is exit 1 with
+# 0-byte report files. A stub
 # tools-install.sh drives the "tool absent AND its checksum install fails" case.
 # So the scan logic — the offline `scan framework nsa,mitre` invocation, the
-# SARIF merge, the exceptions file, and the advisory (exit-0-on-finding) contract — is tested without
+# SARIF merge, the exceptions file, and the verdict read from the results (not the exit code) — is tested without
 # the Kubescape binary. Each case runs in its own shell, so no state bleeds.
 # -----------------------------------------------------------------------------
+# shellcheck disable=SC2030,SC2031  # each test is its own subshell; the helpers read what `run` set
 
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/scan-k8s.sh"
@@ -23,7 +26,9 @@ setup() {
 
 # _stub_kubescape EXIT — a stub kubescape: append its argv to $KUBESCAPE_ARGV,
 # write a minimal SARIF/JSON to "<--output base>.sarif"/".json", and exit $1.
-# Lets a test drive the "finding" path with _stub_kubescape 1.
+# Exit 0 is a scan that ran (a finding is results in the SARIF, see KUBESCAPE_SARIF_FIXTURE); an exit
+# other than 0 is an error: 0-byte files, as the real tool leaves them. KUBESCAPE_BREAK=<sarif|json>-<missing|empty|invalid>
+# damages one report after an exit 0.
 _stub_kubescape() {
   local bindir="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$bindir"
@@ -35,9 +40,22 @@ for a in "$@"; do
   if [ "$prev" = "--output" ]; then base="$a"; fi
   prev="$a"
 done
-if [ -n "$base" ] && [ -n "${KUBESCAPE_SARIF_FIXTURE:-}" ]; then cp "$KUBESCAPE_SARIF_FIXTURE" "${base}.sarif"
-elif [ -n "$base" ]; then printf '%s' '{"version":"2.1.0","runs":[{"results":[]}]}' > "${base}.sarif"; fi
-[ -n "$base" ] && printf '%s' '{"risk_score":0,"results":[]}' > "${base}.json"
+if [ "${KUBESCAPE_EXIT:-0}" != "0" ]; then
+  [ -n "$base" ] && : > "${base}.sarif" && : > "${base}.json"
+  echo "stub kubescape: error" >&2
+elif [ -n "$base" ]; then
+  if [ -n "${KUBESCAPE_SARIF_FIXTURE:-}" ]; then cp "$KUBESCAPE_SARIF_FIXTURE" "${base}.sarif"
+  else printf '%s' '{"version":"2.1.0","runs":[{"results":[]}]}' > "${base}.sarif"; fi
+  printf '%s' '{"risk_score":0,"results":[]}' > "${base}.json"
+  case "${KUBESCAPE_BREAK:-}" in
+    sarif-missing) rm -f "${base}.sarif" ;;
+    sarif-empty) : > "${base}.sarif" ;;
+    sarif-invalid) printf '%s' '{not json' > "${base}.sarif" ;;
+    json-missing) rm -f "${base}.json" ;;
+    json-empty) : > "${base}.json" ;;
+    json-invalid) printf '%s' '{not json' > "${base}.json" ;;
+  esac
+fi
 exit "${KUBESCAPE_EXIT:-0}"
 EOF
   chmod +x "$bindir/kubescape"
@@ -91,16 +109,117 @@ _repo() {
   [[ "$output" == *"k8s-scan clean"* ]]
 }
 
-@test "a finding (kubescape exits non-zero) still writes the reports and exits 0 — advisory, not a gate" {
+@test "a finding (kubescape exits 0 with results in the SARIF) is RED, counted in the report, and exits 0 with a warning" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  root="$(_repo)"
+  _two_results
+  KUBESCAPE_SARIF_FIXTURE="$BATS_TEST_TMPDIR/two.sarif" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]                       # advisory: a finding never blocks
+  [ "$(yq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "RED" ]
+  [ "$(jq -r '.results' "$SEC_OUTPUT_DIR/k8s/report.json")" = "2" ]
+  [ "$(jq -r '.exit_code' "$SEC_OUTPUT_DIR/k8s/report.json")" = "0" ]
+  [ "$(jq '[.runs[].results[]] | length' "$SEC_OUTPUT_DIR/k8s/k8s.sarif")" -eq 2 ]
+  [[ "$output" == *"2 result(s)"* ]]
+  [[ "$output" != *"k8s-scan clean"* ]]
+}
+
+# _two_results — a SARIF fixture with two plain results.
+_two_results() {
+  cat > "$BATS_TEST_TMPDIR/two.sarif" <<'EOF'
+{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"kubescape"}},
+ "results":[{"ruleId":"C-0271","message":{"text":"a"}},{"ruleId":"C-0271","message":{"text":"b"}}]}]}
+EOF
+}
+
+# _assert_error — the ERROR contract: exit 1, status ERROR in the report, an empty merged SARIF, a line with the cross.
+_assert_error() {
+  [ "$status" -eq 1 ]
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "ERROR" ]
+  jq -e '.version == "2.1.0" and .runs == []' "$SEC_OUTPUT_DIR/k8s/k8s.sarif"
+  [[ "$output" == *"❌"* ]]
+  [[ "$output" != *"k8s-scan clean"* ]]
+}
+
+@test "a Kubescape exit other than 0 is ERROR (exit 1): empty SARIF, the exit code in the report, a hint for .kubescapeignore" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   _stub_kubescape 1
   root="$(_repo)"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
-  [ "$status" -eq 0 ]                       # advisory: a finding never blocks
-  [ -s "$SEC_OUTPUT_DIR/k8s/report.json" ]  # report written despite the finding
-  [ -s "$SEC_OUTPUT_DIR/k8s/k8s.sarif" ]
-  [ "$(yq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "RED" ]
-  [[ "$output" == *"advisory"* ]]
+  _assert_error
+  [ "$(jq -r '.exit_code' "$SEC_OUTPUT_DIR/k8s/report.json")" = "1" ]
+  [[ "$output" == *".kubescapeignore"* ]]
+  [[ "$output" == *"above"* ]]
+}
+
+@test "exit 0 but a report that is missing, empty or not valid is ERROR (exit 1)" {
+  root="$(_repo)"
+  for broken in sarif-missing sarif-empty sarif-invalid json-missing json-empty json-invalid; do
+    SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out-$broken"
+    _stub_kubescape 0
+    KUBESCAPE_BREAK="$broken" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+    echo "case $broken: status $status" >&2
+    _assert_error
+  done
+}
+
+@test "exit 0, clean reports and no result is GREEN with results 0" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  root="$(_repo)"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "GREEN" ]
+  [ "$(jq -r '.results' "$SEC_OUTPUT_DIR/k8s/report.json")" = "0" ]
+}
+
+@test "a result that is only an accepted exception is GREEN" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  root="$(_repo)"
+  cat > "$BATS_TEST_TMPDIR/only.sarif" <<'EOF'
+{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"kubescape"}},
+ "results":[{"ruleId":"C-0270","message":{"text":"excepted"},"suppressions":[{"kind":"external","status":"accepted"}]}]}]}
+EOF
+  KUBESCAPE_SARIF_FIXTURE="$BATS_TEST_TMPDIR/only.sarif" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "GREEN" ]
+  [ "$(jq -r '.results' "$SEC_OUTPUT_DIR/k8s/report.json")" = "0" ]
+  [ "$(jq -r '.excepted_results' "$SEC_OUTPUT_DIR/k8s/report.json")" = "1" ]
+  [[ "$output" == *"k8s-scan clean"* ]]
+}
+
+@test "an earlier GREEN report is overwritten by an ERROR run" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  _stub_kubescape 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "GREEN" ]
+  _stub_kubescape 1
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  _assert_error
+}
+
+@test "an earlier scan's reports are not taken for this run's: a stub that writes nothing is ERROR" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  _stub_kubescape 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/kubescape"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  _assert_error
+}
+
+@test "DRY_RUN runs nothing, is no ERROR, and still writes the report" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 1
+  root="$(_repo)"
+  DRY_RUN=true run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ ! -s "$KUBESCAPE_ARGV" ]
+  [ -s "$SEC_OUTPUT_DIR/k8s/report.json" ]
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" != "ERROR" ]
 }
 
 @test "tool unavailable (checksum install fails) degrades to an honest SKIPPED verdict — exits 0, no hard-die, no false clean" {
@@ -182,11 +301,33 @@ _repo() {
   _stub_kubescape 0
   root="$(_repo)"
   KUBESCAPE_EXCEPTIONS="$BATS_TEST_TMPDIR/absent.json" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
-  [ "$status" -ne 0 ]
+  _assert_error
   [[ "$output" == *"absent.json"* ]]
-  [[ "$output" != *"k8s-scan clean"* ]]
   [ ! -s "$KUBESCAPE_ARGV" ]                                  # kubescape never ran without them
-  [ ! -e "$SEC_OUTPUT_DIR/k8s/report.json" ]
+}
+
+@test "an exceptions file that is not valid JSON, or not a list, is ERROR before the scan" {
+  root="$(_repo)"
+  printf '%s' '{not json' > "$BATS_TEST_TMPDIR/bad.json"
+  printf '%s' '{"a":1}' > "$BATS_TEST_TMPDIR/object.json"
+  : > "$BATS_TEST_TMPDIR/empty.json"
+  for f in bad object empty; do
+    SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out-$f"
+    _stub_kubescape 0
+    KUBESCAPE_EXCEPTIONS="$BATS_TEST_TMPDIR/$f.json" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+    echo "case $f: status $status" >&2
+    _assert_error
+    [ ! -s "$KUBESCAPE_ARGV" ]
+  done
+}
+
+@test "no manifests is SKIPPED (exit 0), not ERROR" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  mkdir -p "$BATS_TEST_TMPDIR/empty-repo"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$BATS_TEST_TMPDIR/empty-repo"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "SKIPPED" ]
 }
 
 @test "policy guard: the committed exceptions are one disable policy for C-0270 only" {
