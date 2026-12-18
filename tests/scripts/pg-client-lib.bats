@@ -218,11 +218,34 @@ fake_full_disk_mktemp() { STUB='mktemp() { _f="${1%XXXXXX}full"; ln -s /dev/full
     printf 'old' > "$PGPASSFILE"
     run "$sh" -c "$STUB"'. "$1"' _ "$SNIPPET"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"has only 9 bytes"* ]]
+    [[ "$output" == *"has 9 bytes, not 19"* ]]
     [[ "$output" == *"cannot write the password file $PGPASSFILE"* ]]
     [[ "$output" != *SENTINEL* ]]
     [ "$(cat "$PGPASSFILE")" = "old" ]
     [ "$(find "$D" -maxdepth 1 -name 'pgpass*' | wc -l)" -eq 1 ]
+  done
+}
+
+# A sed that gives the right output but one byte short.
+fake_one_byte_short_sed() { STUB='sed() { command sed "$@" | head -c -1; }; '; }
+
+@test "the size check is exact: a password with several : and \ passes, one byte short is refused" {
+  shells
+  for sh in $SHELLS; do
+    for tail in "" $'\n'; do
+      printf 'a::b\\\\c:d\\%s' "$tail" > "$D/password"
+      want=$(( $(wc -c < "$D/password") + $(tr -cd '\\:' < "$D/password" | wc -c) + 8 ))
+      rm -f "$PGPASSFILE"
+      run "$sh" -c '. "$1"' _ "$SNIPPET"
+      [ "$status" -eq 0 ]
+      [ "$(wc -c < "$PGPASSFILE")" -eq "$want" ]
+      fake_one_byte_short_sed
+      printf 'old' > "$PGPASSFILE"
+      run "$sh" -c "$STUB"'. "$1"' _ "$SNIPPET"
+      [ "$status" -eq 1 ]
+      [[ "$output" == *"has $((want - 1)) bytes, not $want"* ]]
+      [ "$(cat "$PGPASSFILE")" = "old" ]
+    done
   done
 }
 
@@ -281,9 +304,10 @@ fake_full_disk_mktemp() { STUB='mktemp() { _f="${1%XXXXXX}full"; ln -s /dev/full
 @test "after a failure the sourcing shell has none of the helper variables" {
   shells
   for sh in $SHELLS; do
-    for which in password username database nopassvar pgpass_dir pgpass_missing_dir; do
+    for which in password username database nopassvar pgpass_dir pgpass_missing_dir short_write; do
       setup
       rm -rf "$D"/pgpass*
+      STUB=''
       case "$which" in
         password) : > "$D/password" ;;
         username) : > "$D/username" ;;
@@ -291,9 +315,11 @@ fake_full_disk_mktemp() { STUB='mktemp() { _f="${1%XXXXXX}full"; ln -s /dev/full
         nopassvar) unset DB_PASSWORD_FILE ;;
         pgpass_dir) mkdir "$PGPASSFILE" ;;
         pgpass_missing_dir) PGPASSFILE="$D/no-such-dir/pgpass" ;;
+        short_write) fake_short_sed ;;
       esac
-      run env PGPASSFILE="$PGPASSFILE" "$sh" -c '. "$1"; printf "%s|%s|%s|%s" "${_cred-unset}" "${_v-unset}" "${_new-unset}" "${_size-unset}"' _ "$SNIPPET"
-      [[ "$output" == *"unset|unset|unset|unset" ]]
+      run env PGPASSFILE="$PGPASSFILE" "$sh" -c "$STUB"'. "$1"; _r=$?; printf "%s|%s|%s|%s|%s|%s" "${_cred-unset}" "${_v-unset}" "${_new-unset}" "${_size-unset}" "${_want-unset}" "$_r"' _ "$SNIPPET"
+      [[ "$output" == *"unset|unset|unset|unset|unset|1" ]]
+      [[ "$which" != short_write || "$output" == *"has 9 bytes"* ]]
     done
   done
 }
