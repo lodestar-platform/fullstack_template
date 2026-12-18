@@ -3,40 +3,69 @@
 # scripts/ci/image-checks.sh --strict on it (the same call the `images` job in ci.yml makes), and remove
 # the images. `make image-checks` runs it.
 #
-# Usage: image-checks-local.sh [<image-id>...]    (default: every image in the manifest)
+# Usage: image-checks-local.sh [-h|--help] [<image-id>...]    (default: every image in the manifest)
 #
 # The build is the images job's (scripts/ci/build-image.sh), with the manifest's own build arguments
 # rendered by .github/scripts/container_matrix.py exactly as in CI, plus local label values (a reserved
 # .invalid source URL, HEAD's commit and time), so the strict label checks hold. Needs docker, jq and Python with PyYAML (the project venv has it); IMAGE_CHECKS_MANIFEST
 # overrides the manifest path.
-set -euo pipefail
+#
+# The images of this run are removed on every way out, INT and TERM included, by their exact tag: the one
+# being built at that moment too. A removal that fails is a warning on stderr with the tag.
+# Exit codes: 0 every image built and checked; 1 a check failed, an image is unknown, or the manifest has no
+# images or cannot be read; the exit code of a failed build; 2 misuse; 127 a tool is missing; 130 on INT; 143 on TERM.
+set -Eeuo pipefail
+set -o errtrace
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export PATH="$root/.tools/bin:$PATH"
+# shellcheck source=/dev/null
+source "$root/scripts/lib/common.sh"
+trap 'lib_err_trap "image-checks-local" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+
+usage() { sed -n '/^# Usage:/,/^# Exit codes:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help) usage; exit 0 ;;
+    -*) echo "image-checks-local: unknown option: $arg" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
 IMAGE_CHECKS_MANIFEST="${IMAGE_CHECKS_MANIFEST:-$root/.github/container-images.yml}"
 export IMAGE_CHECKS_MANIFEST
 cd "$root"
 
 python="python3"
 if [[ -x "$root/.venv/bin/python" ]]; then python="$root/.venv/bin/python"; fi
+need_tool docker jq git "$python"
 head_sha="$(git rev-parse HEAD)"
+matrix_rc=0
 matrix="$(GITHUB_REF_NAME=local GITHUB_REF_TYPE=branch GITHUB_SHA="$head_sha" \
   GITHUB_REPOSITORY_OWNER=local GITHUB_REPOSITORY=local/local \
-  "$python" .github/scripts/container_matrix.py --matrix --config "$IMAGE_CHECKS_MANIFEST" | sed -n 1p)"
+  "$python" .github/scripts/container_matrix.py --matrix --config "$IMAGE_CHECKS_MANIFEST")" || matrix_rc=$?
+if ((matrix_rc != 0)); then
+  echo "::error::the image manifest $IMAGE_CHECKS_MANIFEST has no usable images (container_matrix.py exit $matrix_rc)"
+  exit 1
+fi
+matrix="${matrix%%$'\n'*}" # its first line
 
 ids=("$@")
 if ((${#ids[@]} == 0)); then
-  mapfile -t ids < <(jq -r '.include[].id' <<<"$matrix")
+  id_list="$(jq -r '.include[].id' <<<"$matrix")"
+  [[ -n "$id_list" ]] || { echo "::error::the image manifest $IMAGE_CHECKS_MANIFEST lists no image"; exit 1; }
+  mapfile -t ids <<<"$id_list"
 fi
 
-built=()
+# Every tag of this run, the one being built included: an interrupted build may have left it.
+built=() building=""
+# shellcheck disable=SC2329  # runs through exit_hook_add
 cleanup() {
   local ref
-  for ref in "${built[@]}"; do
-    docker rmi "$ref" > /dev/null 2>&1 || true
+  for ref in ${built[@]+"${built[@]}"} ${building:+"$building"}; do
+    docker rmi "$ref" > /dev/null 2>&1 || warn_line "could not remove the image $ref"
   done
 }
-trap cleanup EXIT
+exit_hook_add cleanup
 
 rc=0 first_build_rc=0
 for id in "${ids[@]}"; do
@@ -48,16 +77,18 @@ for id in "${ids[@]}"; do
   fi
   ref="image-checks-local/${id}:$$"
   build_rc=0
+  building="$ref"
   SOURCE_URL="https://example.invalid/local/image-checks" VCS_REF="${head_sha}" VCS_BRANCH=local \
     bash scripts/ci/build-image.sh "$entry" "$ref" || build_rc=$?
   if ((build_rc != 0)); then
+    building="" # a failed build made no image
     echo "::error::build of '${id}' failed"
     ((first_build_rc != 0)) || first_build_rc=$build_rc # a failed build ends the run with its own exit code
     continue
   fi
   built+=("$ref")
+  building=""
   bash scripts/ci/image-checks.sh --strict "$id" "$ref" || rc=1
 done
-# The last command is the exit status (a bare `exit` after the trap trips shellcheck SC2329).
 if ((first_build_rc != 0)); then exit "$first_build_rc"; fi
-[[ "$rc" -eq 0 ]]
+exit "$rc"

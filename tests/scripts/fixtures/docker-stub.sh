@@ -2,6 +2,8 @@
 # Stub docker for the image-checks bats tests: log the call to $STUB_LOG, answer from STUB_* variables.
 # STUB_FAIL is a space-separated list of calls that fail: user hctest hctimes labels create export run state.
 # STUB_BUILD_FAIL_ID: the image id whose `buildx build` fails, with STUB_BUILD_FAIL_RC (1).
+# STUB_BUILD_HANG_ID: the image id whose `buildx build` creates the file $STUB_BUILD_HANG and then waits (at most 10 s)
+# until $STUB_BUILD_HANG.release exists.
 echo "$*" >> "${STUB_LOG:-/dev/null}"
 fails() { [[ " ${STUB_FAIL-} " == *" $1 "* ]] && { echo "stub docker: $1 failed" >&2; return 0; } || return 1; }
 case "$1 $2" in
@@ -23,8 +25,13 @@ case "$1 $2" in
     fails export && exit 1
     if [[ -n "${STUB_TAR-}" ]]; then cat "$STUB_TAR"; else tar -cT /dev/null; fi ;;
   "rm -f") ;;
-  "rmi "*) ;;
-  "buildx build") [[ -z "${STUB_BUILD_FAIL_ID-}" || "$*" != *"/${STUB_BUILD_FAIL_ID}:"* ]] || exit "${STUB_BUILD_FAIL_RC:-1}" ;;
+  "rmi "*) fails rmi && exit 1 ;;
+  "buildx build")
+    if [[ -n "${STUB_BUILD_HANG_ID-}" && "$*" == *"/${STUB_BUILD_HANG_ID}:"* ]]; then
+      : > "$STUB_BUILD_HANG"
+      for _ in $(seq 1 100); do [[ -e "$STUB_BUILD_HANG.release" ]] && break; sleep 0.1; done
+    fi
+    [[ -z "${STUB_BUILD_FAIL_ID-}" || "$*" != *"/${STUB_BUILD_FAIL_ID}:"* ]] || exit "${STUB_BUILD_FAIL_RC:-1}" ;;
   "run -d") fails run && exit 1; echo "started" ;;
   "inspect --format")
     case "$*" in
