@@ -11,6 +11,7 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # in CI, never the real job summary
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/db-backup.sh"
   stubs_init
@@ -27,7 +28,8 @@ setup() {
   export LIB_SERVICES_YAML="$SVC"
   export STUB_MARKER="$BATS_TEST_TMPDIR/in-cleanup"
   # kubectl: every call succeeds, except one whose arguments contain $STUB_FAIL_ON. A dump exists on the PVC
-  # unless STUB_NO_DUMP is set; "cp" writes it to its last argument (a directory or a file). "wc -c" is the size read in the pod.
+  # unless STUB_NO_DUMP is set; "cp" writes it to the destination file (the last argument). Like the real kubectl, it
+  # refuses a directory there. "wc -c" is the size read in the pod.
   stub kubectl '
 if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
@@ -40,16 +42,17 @@ case " $* " in
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
   *" cp "*) for last; do :; done
-     # the target is the destination directory (a trailing slash) or a file; STUB_CP_BODY / STUB_CP_EMPTY choose what lands there,
-     # STUB_DURING names a file that gets the directory listing and the file mode as of the end of the copy, STUB_CP_FAIL makes cp
-     # exit 1 after writing (a partial file)
-     case "$last" in */) tgt="${last}db-1.sql.gz" ;; *) tgt="$last" ;; esac
+     # the target is a file (a directory is refused, like the real kubectl); STUB_CP_BODY / STUB_CP_EMPTY choose what lands there,
+     # STUB_DURING names a file that gets the directory listing and the file mode as of the end of the copy, STUB_CP_FAIL writes half
+     # a file, then fails
+     if [[ -d "$last" || "$last" == */ ]]; then echo "error: open ${last%/}: is a directory" >&2; exit 1; fi
+     tgt="$last"
+     if [[ -n "${STUB_CP_FAIL:-}" ]]; then echo half > "$tgt"; echo "error: unexpected EOF" >&2; exit 1; fi
      if [[ -z "${STUB_NO_COPY:-}" ]]; then
        if [[ -n "${STUB_CP_EMPTY:-}" ]]; then : > "$tgt"; else printf "%s\n" "${STUB_CP_BODY-full-dump}" > "$tgt"; fi
      fi
      [[ -z "${STUB_DURING:-}" ]] || { ls -A "$(dirname "$tgt")" > "$STUB_DURING"; ls -l "$tgt" >> "$STUB_DURING"; }
-     [[ -z "${STUB_CP_FAIL:-}" ]] || { echo "stub: cp failed" >&2; exit 1; }
-     # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub parent)
+     # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
      [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -"${STUB_TERM_ON_CP}" "$PPID" ;;
 esac'
 }
@@ -531,9 +534,25 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   [ "$(ls -A "$DEST" | wc -l | tr -d ' ')" -eq 2 ]
 }
 
-@test "a failed copy leaves the older dump of an existing 0644 file alone, and the new one is 0600" {
+@test "a replaced 0644 dump is 0600 afterwards" {
   mkdir "$DEST"; echo old > "$DEST/db-1.sql.gz"; chmod 644 "$DEST/db-1.sql.gz"
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
   [ "$(mode_of "$DEST/db-1.sql.gz")" = "-rw-------" ]
+}
+
+@test "the copy names the dump's file: kubectl cp refuses a directory" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  stub_called ":/backup/db-1.sql.gz $DEST/.db-1.sql.gz."
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+}
+
+@test "a copy that fails half-way leaves no file that looks like a dump, and keeps the Job and Pod" {
+  STUB_CP_FAIL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"error: unexpected EOF"* ]]
+  [[ "$output" == *"db-backup failed during step 'copy the dump' (exit 1)"* ]]
+  [[ "$output" == *"kept for debugging: job/"* ]]
+  [ -z "$(ls -A "$DEST")" ]
 }
