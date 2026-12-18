@@ -25,9 +25,19 @@ setup() {
   ENVF="$BATS_TEST_TMPDIR/fx.env"
   printf '# a comment\nexport DB_USER=fxuser\nDB_PASSWORD="fx-pass-1234"\n\nTOKEN=fx-token-5678\n' > "$ENVF"
   # kubectl: "get secret" prints STUB_SECRET_DATA (json, default two keys) and fails when STUB_GET_FAIL is set.
+  # "create secret generic" copies each --from-file=KEY=PATH to got/KEY, byte for byte, so a test can check
+  # what kubectl received; its argv is in $STUB_LOG. "apply -f -" fails when STUB_APPLY_FAIL is set.
+  GOT="$BATS_TEST_TMPDIR/got"
   stub kubectl '
 case " $* " in
   *" get secret "*) [[ -z "${STUB_GET_FAIL:-}" ]] && printf "%s" "${STUB_SECRET_DATA-{\"A\":\"ZmFrZQ==\",\"B\":\"ZmFrZQ==\"}}" ;;
+  *" create secret generic "*)
+    got="$(dirname "$STUB_LOG")/got"; mkdir -p "$got"
+    for a in "$@"; do
+      case "$a" in --from-file=*) kp="${a#--from-file=}"; cat "${kp#*=}" > "$got/${kp%%=*}" ;; esac
+    done
+    printf "kind: Secret\n" ;;
+  *" apply -f - "*) cat > /dev/null; [[ -z "${STUB_APPLY_FAIL:-}" ]] ;;
 esac'
 }
 
@@ -71,7 +81,8 @@ esac'
   [[ "$output" == *"ns=ns1  secret=${SEC}  keys=1"* ]]
   [[ "$output" == *"DB_PASSWORD -> fx****"* ]]
   [[ "$output" == *"kubectl create secret generic ${SEC} -n ns1"* ]]
-  [[ "$output" == *"--from-literal=DB_PASSWORD=fx****"* ]]
+  [[ "$output" == *"--from-file=DB_PASSWORD=<pipe>"* ]]
+  [[ "$output" == *"⚠  --key: the value is visible to other processes; use -f FILE"* ]]
   [[ "$output" == *"⚠  dry-run: nothing was written"* ]]
   [[ "$output" != *"fx-secret-value"* ]]
   run ! grep -q "^kubectl" "$STUB_LOG"
@@ -87,11 +98,13 @@ esac'
   for v in fxuser fx-pass-1234 fx-token-5678; do [[ "$output" != *"$v"* ]]; done
 }
 
-@test "update --dry-run: --key and --from merge, and the file's value beats the --key (the code comment says the opposite) (bug: fixed in T2j)" {
-  run bash "$SCRIPT" update -n ns1 -f "$ENVF" --key TOKEN=ab --key EXTRA=fx-extra --dry-run
+@test "update: --key and --from merge, and the --key value beats the file's, as documented" {
+  run bash "$SCRIPT" update -n ns1 -f "$ENVF" --key TOKEN=fx-cli-9999 --key EXTRA=fx-extra
   [ "$status" -eq 0 ]
   [[ "$output" == *"keys=4"* ]]
-  [[ "$output" == *"TOKEN -> fx****"* ]]
+  [ "$(cat "$GOT/TOKEN")" = "fx-cli-9999" ]
+  [ "$(cat "$GOT/EXTRA")" = "fx-extra" ]
+  [ "$(cat "$GOT/DB_USER")" = "fxuser" ]
 }
 
 @test "update --required refuses to write when a key is missing" {
@@ -103,9 +116,10 @@ esac'
 }
 
 @test "update rejects a --key without '=' and a key that is not an identifier" {
-  run bash "$SCRIPT" update -n ns1 --key novalue --dry-run
+  run bash "$SCRIPT" update -n ns1 --key fx-pasted-value --dry-run
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ --key expects KEY=VALUE, got: novalue"* ]]
+  [[ "$output" == *"❌ --key expects KEY=VALUE; got an argument with no '='"* ]]
+  [[ "$output" != *"fx-pasted-value"* ]]
   run bash "$SCRIPT" update -n ns1 --key 1bad=x --dry-run
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ invalid key in --key: 1bad"* ]]
@@ -117,11 +131,46 @@ esac'
   [[ "$output" == *"❌ env file not found: $BATS_TEST_TMPDIR/absent.env"* ]]
 }
 
-@test "bug: update without --dry-run dies on 'DRY_RUN: unbound variable' before writing (fixed in T2j)" {
-  run bash "$SCRIPT" update -n ns1 --key A=fx-value
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"DRY_RUN: unbound variable"* ]]
+@test "update writes the Secret: each value reaches kubectl on a pipe, never in its argv or the output" {
+  run bash "$SCRIPT" update -n ns1 -f "$ENVF"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"✅ secret ${SEC} updated (3 keys)"* ]]
+  grep -q "^kubectl create secret generic ${SEC} -n ns1 .*--from-file=DB_PASSWORD=/dev/fd/[0-9]" "$STUB_LOG"
+  grep -q "^kubectl apply -f -" "$STUB_LOG"
+  [ "$(cat "$GOT/DB_USER")" = "fxuser" ]
+  [ "$(cat "$GOT/DB_PASSWORD")" = "fx-pass-1234" ]
+  [ "$(cat "$GOT/TOKEN")" = "fx-token-5678" ]
+  out="$output"
+  for v in fxuser fx-pass-1234 fx-token-5678; do
+    [[ "$out" != *"$v"* ]]
+    run ! grep -qF -- "$v" "$STUB_LOG"
+  done
+}
+
+@test "update keeps every value byte for byte: spaces, '=', '#', a leading space, a newline, an empty value" {
+  run bash "$SCRIPT" update -n ns1 --key 'SP=fx a b' --key 'EQ=fx=1#2' --key 'LEAD= fx-lead' \
+    --key "$(printf 'ML=fx-line1\nfx-line2')" --key 'EMPTY='
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GOT/SP")" = "fx a b" ]
+  [ "$(cat "$GOT/EQ")" = "fx=1#2" ]
+  [ "$(cat "$GOT/LEAD")" = " fx-lead" ]
+  [ "$(cat "$GOT/ML")" = "$(printf 'fx-line1\nfx-line2')" ]
+  [ -f "$GOT/EMPTY" ] && [ ! -s "$GOT/EMPTY" ]
+  run ! grep -qE 'fx a b|fx=1#2|fx-lead|fx-line' "$STUB_LOG"
+}
+
+@test "DRY_RUN=true in the environment still means a dry run" {
+  DRY_RUN=true run bash "$SCRIPT" update -n ns1 -f "$ENVF"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"⚠  dry-run: nothing was written"* ]]
   run ! grep -q "^kubectl" "$STUB_LOG"
+}
+
+@test "update exits 1 when kubectl apply fails, and prints no value" {
+  STUB_APPLY_FAIL=1 run bash "$SCRIPT" update -n ns1 -f "$ENVF"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ failed to write secret ${SEC}"* ]]
+  for v in fxuser fx-pass-1234 fx-token-5678; do [[ "$output" != *"$v"* ]]; done
 }
 
 @test "show lists the key names with a mask and never the values" {
