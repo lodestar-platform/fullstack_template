@@ -15,16 +15,49 @@
 # Usage:
 #   infra/adapt/adopt.sh            # apply adopt.conf
 #   infra/adapt/adopt.sh --dry-run  # preview (touches nothing)
+#   infra/adapt/adopt.sh -h         # usage
 #
 # Dry-run first. Real runs back up every touched file to
 # .adapt-backup/<timestamp>/ (gitignored) before writing. SERVICE_NAME must be a
-# lowercase identifier [a-z][a-z0-9_]*.
+# lowercase identifier [a-z][a-z0-9_]*. adopt.conf is read as data, never run:
+# comments, blank lines and KEY="value" lines only.
 # =============================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 PYTHON="${PYTHON:-python3}"
+
+usage() {
+  cat <<'EOF'
+Usage: infra/adapt/adopt.sh [--dry-run] [-h|--help]
+
+Adopts the template from infra/adapt/adopt.conf (or the file ADOPT_CONF names): the service name,
+then the domain, the registry and, when set, the repository and the code owner.
+
+  --dry-run   preview the changes; nothing is written
+  -h, --help  this help
+
+A real run backs up every file it touches to .adapt-backup/<timestamp>/ first.
+EOF
+}
+
+# ---- Arguments (before anything is read or written) -------------------------
+DRY_RUN="false"
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN="true" ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: unknown argument: $arg" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
 
 # ---- Load the config (the single edit point) -------------------------------
 CONF="${ADOPT_CONF:-$SCRIPT_DIR/adopt.conf}"
@@ -33,13 +66,43 @@ if [ ! -f "$CONF" ]; then
   echo "       create it (copy $SCRIPT_DIR/adopt.conf) and set SERVICE_NAME / DOMAIN / REGISTRY" >&2
   exit 1
 fi
-# shellcheck source=/dev/null
-source "$CONF"
-
-DRY_RUN="false"
-for arg in "$@"; do
-  [ "$arg" = "--dry-run" ] && DRY_RUN="true"
-done
+# The config is read as data, never run (sourcing it would run any command planted in it, even under
+# --dry-run): comments, blank lines and KEY=value lines for the keys below. A value is "text",
+# 'text' or a bare word, optionally followed by a space and a comment. $, ` and \ are refused in
+# every form: a shell would expand them, and the stamping step uses the values as regex replacements.
+# Anything else stops the run, naming the line. The keys come from this file only, never from the
+# caller's environment.
+ADOPT_KEYS=(SERVICE_NAME DOMAIN REGISTRY REPOSITORY CODEOWNER)
+unset "${ADOPT_KEYS[@]}"
+sq="'"
+bs=$'\\'
+re_assign='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$'
+re_double='^"([^"$`\\]*)"([[:space:]]+#.*)?[[:space:]]*$'
+re_single="^${sq}([^${sq}\$\`${bs}]*)${sq}([[:space:]]+#.*)?[[:space:]]*\$"
+re_bare='^([A-Za-z0-9@%+=:,./_-]*)([[:space:]]+#.*)?[[:space:]]*$'
+line_no=0
+while IFS= read -r line || [ -n "$line" ]; do
+  line_no=$((line_no + 1))
+  line="${line%$'\r'}"
+  [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+  if ! [[ "$line" =~ $re_assign ]]; then
+    echo "ERROR: $CONF:$line_no: not a KEY=value line (the file is read as data, not run)" >&2
+    exit 1
+  fi
+  key="${BASH_REMATCH[1]}"
+  rest="${BASH_REMATCH[2]}"
+  if [[ " ${ADOPT_KEYS[*]} " != *" $key "* ]]; then
+    echo "ERROR: $CONF:$line_no: unknown key $key (known: ${ADOPT_KEYS[*]})" >&2
+    exit 1
+  fi
+  if [[ "$rest" =~ $re_double || "$rest" =~ $re_single || "$rest" =~ $re_bare ]]; then
+    printf -v "$key" '%s' "${BASH_REMATCH[1]}"
+  else
+    echo "ERROR: $CONF:$line_no: $key: write the value as \"text\", 'text' or a bare word, without \$, \` or \\" >&2
+    echo "       (the file is read as data, not run, so nothing in it is expanded)" >&2
+    exit 1
+  fi
+done <"$CONF"
 
 # ---- Validate the config ----------------------------------------------------
 if [ -z "${SERVICE_NAME:-}" ] || [ -z "${DOMAIN:-}" ] || [ -z "${REGISTRY:-}" ]; then

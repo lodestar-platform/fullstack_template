@@ -136,9 +136,9 @@ else
 fi
 
 if run "$OSV_BIN" scan source "${scan_common[@]}" -f json --output-file "$json" "$REPO_ROOT"; then
-  :
+  json_rc=0
 else
-  :
+  json_rc=$?
 fi
 
 # ---------- Merge SARIF into one SARIF report (grype pattern) ------------
@@ -149,6 +149,13 @@ if [ -s "$sarif" ]; then
 fi
 
 # ---------- Verdict (advisory) -----------------------------------------------
+# osv-scanner exits 0 (clean) or 1 (findings); any other exit is a tool error, not a finding.
+for rc in "$osv_rc" "$json_rc"; do
+  if [ "$rc" -gt 1 ]; then
+    echo "::error::osv-scanner failed with a tool error (exit ${rc})" >&2
+    exit 1
+  fi
+done
 if [ "$osv_rc" -ne 0 ]; then
   warn "osv-scan reported findings (exit ${osv_rc}) — advisory, not blocking"
 else
@@ -160,5 +167,5 @@ else
   warn "osv JSON record not written (scan did not run?); SARIF: ${merged_sarif}"
 fi
 
-# Advisory: a finding is a red, never a gate. Always exit 0.
+# Advisory: a finding is a red, never a gate. Exit 0 (a tool error exited 1 above).
 exit 0
