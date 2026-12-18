@@ -3,6 +3,7 @@
 # STUB_FAIL is a space-separated list of calls that fail: user hctest hctimes labels create export run state logs.
 # STUB_LOG_EXTRA is one more line of the container log. STUB_SIG (INT or TERM) is sent to the script that called
 # the state poll (the stub runs inside $(...), so the script is the parent of its parent).
+# STUB_BUILD_FAIL_ID: the image id whose `buildx build` fails, with STUB_BUILD_FAIL_RC (1).
 echo "$*" >> "${STUB_LOG:-/dev/null}"
 fails() { [[ " ${STUB_FAIL-} " == *" $1 "* ]] && { echo "stub docker: $1 failed" >&2; return 0; } || return 1; }
 case "$1 $2" in
@@ -28,7 +29,7 @@ case "$1 $2" in
     else tar -c --transform 's|^dev/null$|etc/passwd|' /dev/null 2>/dev/null; fi ;;
   "rm -f") ;;
   "rmi "*) ;;
-  "buildx build") ;;
+  "buildx build") [[ -z "${STUB_BUILD_FAIL_ID-}" || "$*" != *"/${STUB_BUILD_FAIL_ID}:"* ]] || exit "${STUB_BUILD_FAIL_RC:-1}" ;;
   "run -d") fails run && exit 1; echo "started" ;;
   "inspect --format")
     case "$*" in
