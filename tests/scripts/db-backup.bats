@@ -334,3 +334,38 @@ esac'
     [ ! -s "$STUB_LOG" ]
   done
 }
+
+# ---- fix round 1 ----
+
+@test "the step table prints exactly once: on success, on a failure, on INT and TERM, and once in the step summary file" {
+  local sum="$BATS_TEST_TMPDIR/summary.md" err="$BATS_TEST_TMPDIR/err" n
+  : > "$sum"
+  GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$sum" bash "$SCRIPT" -n fx-db --dest "$DEST" >/dev/null 2>"$err"
+  [ "$(grep -cE '^step +result +time$' "$err")" -eq 1 ]
+  [ "$(grep -c '^| step | result | time |$' "$sum")" -eq 1 ]
+  for n in STUB_NO_DUMP=1 STUB_TERM_ON_CP=TERM STUB_TERM_ON_CP=INT; do
+    env "$n" bash "$SCRIPT" -n fx-db --dest "$DEST" >/dev/null 2>"$err" || true
+    [ "$(grep -cE '^step +result +time$' "$err")" -eq 1 ]
+  done
+}
+
+@test "a create that did not return success says the object may exist and how to check; the pinned kept-for text stays absent" {
+  STUB_FAIL_ON="create job" run bash "$SCRIPT" -n 'a b$c' --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubectl create job did not return success; the Job ${CJ}-ondemand-"*" may exist on the server"* ]]
+  [[ "$output" == *'check with: kubectl -n a\ b\$c get job '*" --ignore-not-found"* ]]
+  [[ "$output" != *"kept for"* && "$output" != *"remove with"* ]]
+  STUB_FAIL_ON="run backup-fetch" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubectl run did not return success; the pod backup-fetch-"*" may exist on the server"* ]]
+  [[ "$output" == *"check with: kubectl -n fx-db get pod backup-fetch-"*" --ignore-not-found"* ]]
+  [[ "$output" == *"kept for debugging: job/"* ]]
+}
+
+@test "a successful run and an interrupted one print no may-exist warning" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [[ "$output" != *"may exist on the server"* ]]
+  STUB_TERM_MATCH="create job" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 143 ]
+  [[ "$output" != *"may exist on the server"* ]]
+}

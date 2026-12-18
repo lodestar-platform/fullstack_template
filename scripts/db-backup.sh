@@ -56,9 +56,9 @@ set -o errtrace
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # The step table (step_begin) registers `summary` with the library's cleanup registry, and that registry
-# refuses to start when EXIT, INT or TERM already hold a trap. So register it now, before the traps
-# below, which then replace the library's. on_exit calls `summary` itself.
-exit_hook_add summary
+# refuses to start when EXIT, INT or TERM already hold a trap. So start it now with a no-op hook, before
+# the traps below, which then replace the library's. on_exit calls `summary` itself.
+exit_hook_add true
 trap - HUP   # the library's HUP trap would skip the clean-up below; HUP keeps its default, as before
 # standard S51: INT, TERM and EXIT keep their own traps instead of exit_hook_add's. The library runs a hook
 # in a subshell after the fact, which cannot (1) name the failing STEP and print the `kubectl delete` that
@@ -203,6 +203,18 @@ on_exit() {
     local objs=""
     [ "${JOB_EXISTS}" != "true" ] || objs="job/$(printf '%q' "${JOB_NAME}")"
     [ "${POD_EXISTS}" != "true" ] || objs="${objs:+${objs} }pod/$(printf '%q' "${FETCH_POD}")"
+    # A create that was sent and did not return success (a request that hit the limit can still succeed on the
+    # server) may have left an object behind that is not in the list above: say so, and how to look.
+    if [ "${INTERRUPTED}" != "true" ]; then
+      if [ "${JOB_MADE}" = "true" ] && [ "${JOB_EXISTS}" != "true" ]; then
+        log_warn "kubectl create job did not return success; the Job $(printf '%q' "${JOB_NAME}") may exist on the server"
+        log_meta "  check with: kubectl -n $(printf '%q' "${NAMESPACE}") get job $(printf '%q' "${JOB_NAME}") --ignore-not-found"
+      fi
+      if [ "${POD_MADE}" = "true" ] && [ "${POD_EXISTS}" != "true" ]; then
+        log_warn "kubectl run did not return success; the pod $(printf '%q' "${FETCH_POD}") may exist on the server"
+        log_meta "  check with: kubectl -n $(printf '%q' "${NAMESPACE}") get pod $(printf '%q' "${FETCH_POD}") --ignore-not-found"
+      fi
+    fi
     if [ -n "${objs}" ] && [ "${INTERRUPTED}" != "true" ]; then
       log_warn "kept for debugging: ${objs}"
       log_meta "  remove with: kubectl -n $(printf '%q' "${NAMESPACE}") delete ${objs} --ignore-not-found"
