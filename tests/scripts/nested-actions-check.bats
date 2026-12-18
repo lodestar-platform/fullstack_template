@@ -560,3 +560,37 @@ nested_step() {
   run grep -E '^curl .*ghs_secrettoken123' "$CURL_LOG"
   [ "$status" -eq 1 ]
 }
+
+@test "in a reusable workflow of another repository, a job-level ./ call means that repository at the same commit and is read" {
+  printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  mkdir -p "$FX/acme/flows/.github/workflows"
+  printf 'jobs:\n  x:\n    uses: ./.github/workflows/inner.yml\n' > "$FX/acme/flows/.github/workflows/call.yml"
+  printf 'jobs:\n  y:\n    steps:\n      - uses: evil/inner@%s\n' "$SHA_B" > "$FX/acme/flows/.github/workflows/inner.yml"
+  fixture evil/inner 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"acme/flows/.github/workflows/inner.yml (called by "*"call.yml) calls evil/inner"* ]]
+  # a listed neighbour with only listed actions passes; the inner workflow itself must be on the allow-list
+  printf 'jobs:\n  y:\n    steps:\n      - run: "true"\n' > "$FX/acme/flows/.github/workflows/inner.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"calls acme/flows/.github/workflows/inner.yml, which is not in the Actions allow-list"* ]]
+  sed -i "s|'acme/gone@\*'|'acme/gone@*' 'acme/flows/.github/workflows/inner.yml@*'|" "$BATS_TEST_TMPDIR/settings.sh"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a step-level ./ in a reusable workflow of another repository stays skipped" {
+  printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  mkdir -p "$FX/acme/flows/.github/workflows"
+  printf 'jobs:\n  x:\n    steps:\n      - uses: ./.github/actions/local\n' > "$FX/acme/flows/.github/workflows/call.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "the inner workflow of a reusable workflow counts for the limit and an unpinned reference names this repository's rule" {
+  printf 'jobs:\n  b:\n    uses: acme/flows/.github/workflows/call.yml@main\n' > "$T/.github/workflows/w.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"this repository requires it for a reusable workflow too"* ]]
+}

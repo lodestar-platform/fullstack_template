@@ -11,8 +11,12 @@
 # appears (each file is fetched once; more than 200 different actions is an error). It fails for any whose
 # owner/repo[/path] is not in the allow-list, naming the whole chain. The actions that our own workflows and actions
 # use must be on the allow-list too (it is built from lines, which miss a flow map or a quoted key). A reference that is
-# not a full 40-digit commit fails (the repository setting sha_pinning_required makes GitHub refuse it). A job-level
-# OWNER/REPO/.github/workflows/FILE.yml@COMMIT is fetched as that workflow file and read as one. ./ and docker:// are skipped; any other value
+# not a full 40-digit commit fails: for an action GitHub itself refuses it (the repository setting sha_pinning_required);
+# for a reusable workflow it is this repository's rule. A job-level OWNER/REPO/.github/workflows/FILE.yml@COMMIT is
+# fetched as that workflow file and read as one; inside it a job-level `uses: ./.github/workflows/inner.yml` means the
+# same repository at the same commit, so it is read too (it counts for the limit and appears in the chain), while a
+# step-level `uses: ./path` there means the caller's checkout and is skipped, as is every ./ in our own files.
+# docker:// is skipped; any other value
 # that is not OWNER/REPO[/PATH]@REF, or not a string, is an error naming the file. A file that yq cannot read, or
 # that holds several YAML documents, or a fetch that fails after its retries, is an error, never a pass.
 #
@@ -102,7 +106,9 @@ yaml_ok() {
 # uses_values FILE KIND LABEL: every `uses:` value of a workflow or an action, one JSON value a line, anchors resolved.
 uses_values() {
   local file="$1" kind="$2" label="$3" expr
-  if [[ "$kind" == workflow ]]; then
+  if [[ "$kind" == jobs ]]; then
+    expr='explode(.) | .jobs[] | select(has("uses")) | .uses'
+  elif [[ "$kind" == workflow ]]; then
     expr='explode(.) | (.jobs[] | select(has("uses")) | .uses), (.jobs[].steps[] | select(has("uses")) | .uses)'
   else
     expr='explode(.) | .runs.steps[] | select(has("uses")) | .uses'
@@ -123,7 +129,11 @@ spec_of() {
     local apath="${BASH_REMATCH[1]}" aref="${BASH_REMATCH[3]}"
     SPEC="$apath@$aref"
     if [[ ! "$aref" =~ ^[0-9a-f]{40}$ ]]; then
-      echo "error: $2: uses: $SPEC is not pinned to a full commit (40 hex digits); the repository setting sha_pinning_required makes GitHub refuse it at run time." >&2
+      if [[ "$apath" =~ ^[^/]+/[^/]+/\.github/workflows/[^/]+\.ya?ml$ ]]; then
+        echo "error: $2: uses: $SPEC is not pinned to a full commit (40 hex digits); this repository requires it for a reusable workflow too (GitHub's own rule covers actions only)." >&2
+      else
+        echo "error: $2: uses: $SPEC is not pinned to a full commit (40 hex digits); the repository setting sha_pinning_required makes GitHub refuse it at run time." >&2
+      fi
       fail=1
     fi
     return 0
@@ -214,11 +224,32 @@ for wrapper in "${PINNED[@]}"; do
   QUEUE+=("$wrapper")
   CHAINS+=("${wrapper%@*}")
 done
+# enqueue NESTED EDGE: read NESTED later, once, within the limit.
+enqueue() {
+  if [[ -n "${READ[$1]:-}" ]]; then return 0; fi
+  if ((${#READ[@]} >= MAX_ACTIONS)); then
+    echo "error: more than $MAX_ACTIONS different actions are reached from the pinned ones (at $2); refusing to go on" >&2
+    exit 1
+  fi
+  READ[$1]=1
+  QUEUE+=("$1")
+  CHAINS+=("$2")
+}
 for ((i = 0; i < ${#QUEUE[@]}; i++)); do
   current="${QUEUE[i]}" chain="${CHAINS[i]}"
   cur_path="${current%@*}"
   remote_yml "$current" || exit 1
   values="$(uses_values "$TMP/action.yml" "$KIND" "$chain")" || exit 1
+  # In a reusable workflow of another repository a job-level ./.github/workflows/F.yml is that repository at the same
+  # commit: judged and read like any other call.
+  if [[ "$KIND" == workflow ]]; then
+    jobs="$(uses_values "$TMP/action.yml" jobs "$chain")" || exit 1
+    IFS=/ read -r owner repo _ <<<"$cur_path"
+    while IFS= read -r value; do
+      [[ "$value" =~ ^\"\./\.github/workflows/([^\"\\/]+\.ya?ml)\"$ ]] || continue
+      values+=$'\n'"\"$owner/$repo/.github/workflows/${BASH_REMATCH[1]}@${current##*@}\""
+    done <<<"$jobs"
+  fi
   while IFS= read -r value; do
     [[ -n "$value" ]] || continue
     spec_of "$value" "$chain" || exit 1
@@ -236,15 +267,7 @@ for ((i = 0; i < ${#QUEUE[@]}; i++)); do
       echo "       Fix: add $nest_path to NESTED_ACTIONS in scripts/github-settings.sh, then re-run that script with --apply." >&2
       fail=1
     fi
-    if [[ -z "${READ[$nested]:-}" ]]; then
-      if ((${#READ[@]} >= MAX_ACTIONS)); then
-        echo "error: more than $MAX_ACTIONS different actions are reached from the pinned ones (at $edge); refusing to go on" >&2
-        exit 1
-      fi
-      READ[$nested]=1
-      QUEUE+=("$nested")
-      CHAINS+=("$edge")
-    fi
+    enqueue "$nested" "$edge"
   done <<<"$values"
 done
 ((fail == 0)) || exit 1
