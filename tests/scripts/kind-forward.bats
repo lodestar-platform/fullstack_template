@@ -6,6 +6,7 @@
 # signal. The real forwards are proven by the kind job (a real cluster).
 # -----------------------------------------------------------------------------
 
+# shellcheck disable=SC2030,SC2031 # each test runs in its own subshell: its variables are meant to stay in it
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -377,6 +378,7 @@ early_stop_leaves_nothing() { # the folder the script made in TMPDIR is gone, no
 
 @test "a TERM before the first forward leaves no temporary folder and no unbound variable" {
   export TMPDIR="$BATS_TEST_TMPDIR/tmp3"; mkdir "$TMPDIR"
+  # shellcheck disable=SC2016 # a pattern for sed, not for the shell
   cut_at 'API_VERSION="\$(kcs get'
   run bash "$CUT" "$SHOW"
   [ "$status" -eq 143 ]
