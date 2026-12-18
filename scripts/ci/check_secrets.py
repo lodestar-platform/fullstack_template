@@ -265,7 +265,7 @@ def _param_spans(tail: str, base: int) -> list[tuple[int, int]]:
 
 
 def _part_text(part: str) -> bool:
-    """Whether a part of a URL holds fixed text: one action of names only (a text for tpl) does not."""
+    """Whether a part of a URL holds fixed text; one action of names only (for tpl) does not."""
     return has_text(part.replace("/", "")) and not _ACTION.fullmatch(part.strip())
 
 
@@ -419,6 +419,16 @@ def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
     return hit or any(_arg_hit(a, ctx.at(inside=k in inside)) for k, a in enumerate(args[1:]))
 
 
+def _printf_var_hit(args: list[Arg], ctx: Ctx) -> bool:
+    """A printf whose format is a variable: each string it holds is a format, else judged as is."""
+    return any(
+        _printf_hit([p[0][0], *args[1:]], ctx)
+        if len(p) == 1 and len(p[0]) == 1 and p[0][0][0] == "s"
+        else _pipe_hit(p, ctx)
+        for p in ctx.assigns[str(args[0][1])]
+    )
+
+
 def _string_hit(text: str, ctx: Ctx) -> bool:
     if is_placeholder(text):
         return False
@@ -452,7 +462,7 @@ def _harmless(text: str) -> bool:
 
 
 def _var_hit(word: str, ctx: Ctx) -> bool:
-    """A use of a variable (or of a field of it): its assignments are judged as a value in that place.
+    """A use of a variable (or of a field of it): its assignments are judged as a value here.
     For a field, a literal in a dict counts only under a password-like key or that field."""
     name, *path = word.split(".")
     if name in ctx.seen or name not in ctx.assigns:
@@ -493,14 +503,8 @@ def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
         return False
     if name == "printf" and args and args[0][0] == "s":
         return _printf_hit(args, ctx)
-    if name == "printf" and args and args[0][0] == "w" and str(args[0][1]) in ctx.assigns:
-        # the format is a variable: each string it holds is a format, anything else is judged as is
-        return any(
-            _printf_hit([p[0][0], *args[1:]], ctx)
-            if len(p) == 1 and len(p[0]) == 1 and p[0][0][0] == "s"
-            else _pipe_hit(p, ctx)
-            for p in ctx.assigns[str(args[0][1])]
-        )
+    if name == "printf" and args and str(args[0][1]) in ctx.assigns:
+        return _printf_var_hit(args, ctx)
     if name == "set":  # one more KEY VALUE pair of its first argument
         pair: Command = [("w", "dict"), *args[1:]]
         return any(_arg_hit(a, ctx) for a in args[:1]) or _command_hit(pair, ctx)
@@ -521,33 +525,33 @@ def _assigned(name: str, ctx: Ctx) -> list[Pipeline]:
     ]
 
 
+def _arg_clean(kind: str, payload: object, name: str, ctx: Ctx, seen: set[str]) -> bool:
+    text = str(payload)
+    if kind == "s":
+        return name in ("get", "index", "hasKey") or _harmless(text)
+    if kind == "g":
+        return _no_literal(payload, ctx, seen)  # type: ignore[arg-type]
+    return not text.startswith("$") or _var_clean(text, ctx, seen)
+
+
 def _no_literal(pipe: Pipeline, ctx: Ctx, seen: set[str]) -> bool:
     """A pipeline with no fixed text that could be a value. The names in lookup, get, index and
     hasKey, the keys of a dict and text with no letter or digit are no value."""
     for cmd in pipe:
         name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
-        args = cmd[1:] if name else cmd
         if name == "lookup":
             continue
-        if name.startswith("$"):
-            args = cmd
+        args = cmd if name.startswith("$") or not name else cmd[1:]
         for i, (kind, payload) in enumerate(args):
             if name == "dict" and i % 2 == 0:
                 continue
-            text = str(payload)
-            if kind == "s":
-                if name not in ("get", "index", "hasKey") and not _harmless(text):
-                    return False
-            elif kind == "g":
-                if not _no_literal(payload, ctx, seen):  # type: ignore[arg-type]
-                    return False
-            elif text.startswith("$") and not _var_clean(text, ctx, seen):
+            if not _arg_clean(kind, payload, name, ctx, seen):
                 return False
     return True
 
 
 def _var_clean(word: str, ctx: Ctx, seen: set[str]) -> bool:
-    name = word.split(".")[0]
+    name = word.split(".", maxsplit=1)[0]
     if name in seen:
         return True
     seen.add(name)
@@ -562,7 +566,7 @@ def _from_cluster(pipe: Pipeline, ctx: Ctx, seen: set[str]) -> bool:
             if kind == "g" and _from_cluster(payload, ctx, seen):  # type: ignore[arg-type]
                 return True
             if kind == "w" and str(payload).startswith("$"):
-                name = str(payload).split(".")[0]
+                name = str(payload).split(".", maxsplit=1)[0]
                 if name not in seen:
                     seen.add(name)
                     if any(_from_cluster(p, ctx, seen) for p in _assigned(name, ctx)):
@@ -576,7 +580,7 @@ def _looked_up(arg: Arg, ctx: Ctx) -> bool:
     word = str(arg[1])
     if arg[0] != "w" or not word.startswith("$"):
         return False
-    name = word.split(".")[0]
+    name = word.split(".", maxsplit=1)[0]
     return _var_clean(name, ctx, set()) and any(
         _from_cluster(p, ctx, {name}) for p in _assigned(name, ctx)
     )
