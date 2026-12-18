@@ -49,6 +49,7 @@ forms() {
 
 # leaks VALUE...: print every place a value shows, plain or as base64 (stdout, stderr, a file under the sandbox, stdin
 # of a stand-in); status 1 when there is one. leaks_argv does the same for the arguments of every stand-in.
+# leaks reads $output and $stderr of the last `run`: call it before any other `run`.
 # The stdin of kubectl create and patch (secrets.sh) holds base64 on purpose: that stand-in keeps it in $EVID, which is not searched.
 leaks() {
   local v f hit=0
@@ -169,11 +170,11 @@ sent_all() { local k; for k in $SECRET_KEYS; do printf '%s\n%s\n' "$k" "$(sentin
   run --separate-stderr bash "$SCRIPT" update -n ns1 -f "$ENVF"
   [ "$status" -eq 0 ]
   [ "$(grep -c '^create ' "$EVID/kubectl.seen")" -eq 1 ]
-  run ! grep -qE '^(patch|apply|delete) ' "$EVID/kubectl.seen"
   mapfile -t kv < <(sent_all)
   sent_is "${kv[@]}"
   leaks $(secret_values)
   leaks_argv $(secret_values)
+  run ! grep -qE '^(patch|apply|delete) ' "$EVID/kubectl.seen"
 }
 
 @test "secrets.sh update -f, the Secret exists with another key: patched from stdin, the other key stays unseen" {
@@ -183,11 +184,11 @@ sent_all() { local k; for k in $SECRET_KEYS; do printf '%s\n%s\n' "$k" "$(sentin
   STUB_SECRET_JSON="$json" run --separate-stderr bash "$SCRIPT" update -n ns1 -f "$ENVF"
   [ "$status" -eq 0 ]
   [ "$(grep -c '^patch ' "$EVID/kubectl.seen")" -eq 1 ]
-  run ! grep -qE '^(create|apply|delete) ' "$EVID/kubectl.seen"
   mapfile -t kv < <(sent_all)
   sent_is "${kv[@]}"
   leaks $(secret_values) "$old"
   leaks_argv $(secret_values) "$old"
+  run ! grep -qE '^(create|apply|delete) ' "$EVID/kubectl.seen"
 }
 
 @test "secrets.sh update -f --dry-run (and LIB_VERBOSE): only the read, nothing on stdin, no value anywhere" {
@@ -226,7 +227,7 @@ sent_all() { local k; for k in $SECRET_KEYS; do printf '%s\n%s\n' "$k" "$(sentin
 @test "secrets.sh update --key without '=': refused, the text is not printed" {
   secrets_init
   run --separate-stderr bash "$SCRIPT" update -n ns1 --key "$(sentinel X)"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output$stderr" == *"--key #1 expects KEY=VALUE"* ]]
   [ ! -e "$EVID/kubectl.seen" ]
   leaks "$(sentinel X)"
