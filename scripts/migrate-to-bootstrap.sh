@@ -55,6 +55,8 @@
 #   --timeout        each upgrade's --wait (default 9m)
 #   --dry-run        check everything and print the steps and the objects it would keep; change nothing
 #   --yes            no confirmation (needed without a terminal)
+# The steps it prints hide the values of --set, --set-string and --chart-set (--set KEY=***): those
+# lines cannot be copied and run as they are.
 # Needs helm, kubectl, jq and the pinned yq (mise.toml), and cluster-admin rights in that context.
 # ===========================================================================
 set -Eeuo pipefail
@@ -66,13 +68,31 @@ DEPLOY_HISTORY_MAX=5
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 die() { echo "migrate-to-bootstrap: $*" >&2; exit "${2:-1}"; }
+# masked ARGS... — ARGS as one line for display: the value of a --set, --set-string, --chart-set or
+# --chart-set-string (it may be a password) shows as KEY=*** (all after the first "="), or *** with no "=".
+masked() {
+  local a out="" hide=0
+  for a in "$@"; do
+    if [[ "$hide" == 1 ]]; then hide=0; [[ "$a" == *=* ]] && a="${a%%=*}=***" || a="***"
+    else case "$a" in --set|--set-string|--chart-set|--chart-set-string) hide=1 ;; esac; fi
+    out+="${out:+ }$a"
+  done
+  printf '%s' "$out"
+}
+# bad_arg ARG — refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of
+# one (--name or -x, up to the first "="): any other text may be a value, or half of one.
+bad_arg() {
+  local n="${1%%=*}"
+  [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)" 2
+  die "unknown option '$n' (try --help)" 2
+}
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'" 2; }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
   dev|qa|production|local) DEPLOY_ENV="$1"; shift ;;
-  *) die "unknown environment '$1' (dev, qa, production or local)" 2 ;;
+  *) die "unknown environment (dev, qa, production or local; the text given is not printed)" 2 ;;
 esac
 release=your-service-name namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
 values=(-f "$CHART/values.$DEPLOY_ENV.yaml")
@@ -99,7 +119,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) dry_run=true; shift ;;
     --yes) yes=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) die "unknown option '$1' (try --help)" 2 ;;
+    *) bad_arg "$1" ;;
   esac
 done
 [[ -n "$context" ]] || die "--context NAME is required: the kube context to migrate in" 2
@@ -312,9 +332,9 @@ show() { # kind namespace/name, or kind name for a Namespace
 echo "migrate-to-bootstrap: $release in $namespace, in $where"
 echo "  0. keep (annotate helm.sh/resource-policy=keep, label $selector) what the current chart no longer renders:"
 if [[ "${#keep[@]}" -gt 0 ]]; then show; else echo "    nothing"; fi
-echo "  1. ${upgrade[*]} --set namespaces.create=true --set rbac.create=true"
-echo "  2. ${boot[*]#"$REPO_ROOT/"} | kubectl --context $context apply -f -"
-echo "  3. ${upgrade[*]} --set namespaces.create=false --set rbac.create=false"
+echo "  1. $(masked "${upgrade[@]}") --set namespaces.create=true --set rbac.create=true"
+echo "  2. $(masked "${boot[@]#"$REPO_ROOT/"}") | kubectl --context $context apply -f -"
+echo "  3. $(masked "${upgrade[@]}") --set namespaces.create=false --set rbac.create=false"
 echo "  4. the deployed revision holds no Namespace, Role or RoleBinding"
 if [[ "$dry_run" == true ]]; then echo "dry run: nothing changed"; exit 0; fi
 if [[ "$yes" != true ]]; then

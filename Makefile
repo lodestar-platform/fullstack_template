@@ -687,36 +687,36 @@ k8s-port-forward:
 # operational script (nothing hard-coded; namespace/tag from values.$(DEPLOY_ENV).yaml).
 k8s-deploy:
 	@echo "Deploying + verifying $(DEPLOY_ENV) environment (release $(DEPLOY_RELEASE))…"
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/e2e.sh deploy --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/e2e.sh deploy --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-wait:
 	@echo "Waiting for $(DEPLOY_ENV) services to become Ready…"
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh wait --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh wait --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-logs:
 	@echo "Aggregating $(DEPLOY_ENV) logs (Ctrl-C to stop)…"
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/logs.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/logs.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # k8s-port-forward forwards only the backend; this opens every service.
 k8s-port-forward-all:
 	@echo "Port-forwarding all $(DEPLOY_ENV) services (Ctrl-C to stop)…"
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/port-forward.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 k8s-rebuild-and-roll:
 	@echo "Rebuilding + rolling $(DEPLOY_ENV) services…"
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/rebuild-and-roll.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/rebuild-and-roll.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 smoke-test:
 	@echo "Smoke-testing the live HTTP surface at $(SMOKE_BASE_URL)…"
-	./scripts/smoke-test.sh --base-url $(SMOKE_BASE_URL) $(if $(SMOKE_HOST),--host $(SMOKE_HOST)) $(DEPLOY_ARGS)
+	@./scripts/smoke-test.sh --base-url $(SMOKE_BASE_URL) $(if $(SMOKE_HOST),--host $(SMOKE_HOST)) $(DEPLOY_ARGS)
 
 k8s-secrets:
 	@echo "Updating $(DEPLOY_ENV) secrets from .env (keys only; values masked)…"
-	DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/secrets.sh update --env $(DEPLOY_ENV) -f .env $(DEPLOY_ARGS)
+	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/secrets.sh update --env $(DEPLOY_ENV) -f .env $(DEPLOY_ARGS)
 
 db-backup:
 	@echo "Taking an on-demand $(DEPLOY_ENV) PostgreSQL backup…"
-	./scripts/db-backup.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
+	@./scripts/db-backup.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # The local kind cluster fst (always --name fst, kubeconfig .local/kind/kubeconfig) and the kind job's
 # sequence, the one CI runs (wiki/infrastructure.md, Local cluster). KIND_NODE picks the pinned node
@@ -801,7 +801,7 @@ kind-zap:
 
 k8s-certs:
 	@echo "Wiring local self-signed TLS for $(DEPLOY_ENV) (cert-manager)…"
-	./scripts/certs-local.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
+	@./scripts/certs-local.sh --env $(DEPLOY_ENV) $(DEPLOY_ARGS)
 
 # -------------------------------------------------------------------
 # Supply-chain security — local runner

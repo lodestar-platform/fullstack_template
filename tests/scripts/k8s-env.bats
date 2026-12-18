@@ -16,7 +16,17 @@ setup() {
   : > "$LOG"
   cat > "$B/helm" <<'STUB'
 #!/usr/bin/env bash
-echo "helm $*" >> "$LOG"
+{ printf 'helm'; printf ' %q' "$@"; echo; } >> "$LOG"
+# A failing or interrupted install; the failure text carries what helm echoes of its input.
+[[ -z "${STUB_UPGRADE_FAIL-}" || "$1" != upgrade ]] || { echo "Error: INSTALLATION FAILED: ${STUB_UPGRADE_FAIL}" >&2; exit 7; }
+# fd 1 and 2 as the script got them: a pipe in between would be a filter on helm's output.
+[[ "$1" != upgrade ]] || [[ ! -p /dev/fd/1 && ! -p /dev/fd/2 ]] || echo pipe > "$LOG.pipe"
+# Waits for an INT sent to its process group, then finishes its own handler (a cancel), as helm does.
+if [[ -n "${STUB_UPGRADE_WAIT-}" && "$1" == upgrade ]]; then
+  trap 'echo "helm: cancelling"; sleep 0.3; echo done > "$LOG.cancelled"; exit 130' INT
+  : > "$LOG.ready"
+  for ((i = 0; i < 200; i++)); do sleep 0.1; done  # bounded: about 20 s, if the test's python dies
+fi
 # The bootstrap's render (and its render of the app's Role); the release's render (for the
 # migration) is the stored manifest itself.
 [[ "$1 $2" != "template bootstrap" ]] || echo "kind: Namespace # rendered"
@@ -136,7 +146,7 @@ STUB
   STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait \
     --values "$BATS_TEST_TMPDIR/extra.yaml" --set a=b
   [ "$status" -eq 0 ]
-  [[ "$output" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --values $BATS_TEST_TMPDIR/extra.yaml --set a=b --yes"* ]]
+  [[ "$output" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --values $BATS_TEST_TMPDIR/extra.yaml --set a=*** --yes"* ]]
   grep -q "^helm upgrade svc .*-f $BATS_TEST_TMPDIR/extra.yaml --set a=b .*namespaces.create=true" "$LOG"
 }
 
@@ -371,4 +381,121 @@ STUB
   run bash "$SCRIPT" status --env qa --release svc --only backend,
   [ "$status" -eq 0 ]
   [ "$(grep -c "rollout status" "$LOG")" -eq 1 ]
+}
+
+# ---- TSV: the values of --set are never printed by the script (a password may be one) -------------
+@test "--set values: apply shows the key and ***, and helm still gets the whole value" {
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait --set 'secrets.dbPassword=SENTINEL pw*x' --set a=1,b=2 --set flag
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL* && "$output" != *"pw*x"* ]]
+  [[ "$output" == *"helm upgrade --install svc "*"--set secrets.dbPassword=*** --set a=*** --set *** -n svc-dev"* ]]
+  grep -qF -- 'upgrade --install svc ' "$LOG"
+  grep -qF -- '--set secrets.dbPassword=SENTINEL\ pw\*x --set a=1\,b=2 --set flag -n svc-dev' "$LOG"
+}
+
+@test "--set values: the migration path prints and runs without the value on screen, helm gets it three times" {
+  STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"still owns its Namespace"* ]]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"--set secrets.dbPassword=*** --yes"* ]]
+  [ "$(grep -c -- "^helm upgrade .*--set secrets.dbPassword=SENTINEL-pw" "$LOG")" -eq 3 ]
+}
+
+@test "--set values: a dry run shows key=*** for each helm value flag and runs nothing" {
+  STUB_MANIFEST="$NS_DOC" run bash "$SCRIPT" apply --env dev --release svc --no-wait --dry-run --set secrets.dbPassword=SENTINEL-pw --set a=1,b=2
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" != *"a=1,b=2"* ]]
+  [ "$(grep -c -- "--set secrets.dbPassword=\*\*\* --set a=\*\*\*" <<<"$output")" -ge 3 ]
+  run ! grep -q "^helm upgrade" "$LOG"
+}
+
+@test "--set values: a failing helm keeps its exit code and its own text, and the failure line names the command without the value" {
+  STUB_UPGRADE_FAIL="attempt 1 of 3, production, info" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 7 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"INSTALLATION FAILED: attempt 1 of 3, production, info"* ]]
+  [[ "$output" == *"helm upgrade failed (exit 7): helm upgrade --install svc "*"--set secrets.dbPassword=***"* ]]
+}
+
+@test "--set values: helm gets the script's own stdout and stderr, not a pipe" {
+  rc=0
+  bash "$SCRIPT" apply --env dev --release svc --no-wait --set a=bcde > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || rc=$?
+  [ "$rc" -eq 0 ]
+  [ ! -e "$LOG.pipe" ]
+}
+
+@test "--set values: helm gets the script's own stdout and stderr on the migration path too" {
+  rc=0
+  STUB_MANIFEST="$NS_DOC" bash "$SCRIPT" apply --env dev --release svc --no-wait --set a=bcde > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || rc=$?
+  [ "$rc" -eq 0 ]
+  [ "$(grep -c "^helm upgrade" "$LOG")" -eq 3 ]
+  [ ! -e "$LOG.pipe" ]
+}
+
+@test "--set values: an INT to the process group lets helm finish its cancel; the exit code is helm's 130" {
+  out="$BATS_TEST_TMPDIR/out"
+  rc="$(STUB_UPGRADE_WAIT=1 SCRIPT="$SCRIPT" OUT="$out" python3 -I - <<'PY'
+import os, signal, subprocess, sys, time
+env = os.environ
+p = subprocess.Popen(["bash", env["SCRIPT"], "apply", "--env", "dev", "--release", "svc", "--no-wait",
+                      "--set", "secrets.dbPassword=SENTINEL-pw"],
+                     stdout=open(env["OUT"], "w"), stderr=subprocess.STDOUT, start_new_session=True)
+try:
+    for _ in range(300):
+        if os.path.exists(env["LOG"] + ".ready"):
+            break
+        time.sleep(0.1)
+    os.killpg(p.pid, signal.SIGINT)
+    print(p.wait(timeout=30))
+except Exception as e:
+    print("error", e)
+finally:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+PY
+)"
+  [ -e "$LOG.cancelled" ]
+  [ "$rc" -eq 130 ]
+  [[ "$(cat "$out")" != *SENTINEL-pw* ]]
+}
+
+@test "--set values: helm's own words (production, info) are not filtered, and a short value is hidden in the command" {
+  STUB_UPGRADE_FAIL="attempt 1 of true, production, info" run bash "$SCRIPT" apply --env dev --release svc --no-wait --set n=1 --set on=true --set mode=production
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"INSTALLATION FAILED: attempt 1 of true, production, info"* ]]
+  [[ "$output" == *"--set n=*** --set on=*** --set mode=***"* ]]
+}
+
+@test "an option written --set=KEY=VALUE is refused naming only the option, and says the form" {
+  run bash "$SCRIPT" apply --env dev --set=secrets.dbPassword=SENTINEL-pw
+  [ "$status" -eq 1 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"Unknown option: --set "*"--set KEY=VALUE"* ]]
+}
+
+@test "a stray word is refused without its text (it may be half of an unquoted value)" {
+  run bash "$SCRIPT" apply --env dev --set a=b SENTINEL-pw
+  [ "$status" -eq 1 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+  [[ "$output" == *"unexpected argument"* ]]
+}
+
+@test "a second word that starts with - is not printed as an option unless it has the form of one" {
+  run bash "$SCRIPT" apply --env dev --set k=abc -x9Q
+  [ "$status" -eq 1 ]
+  [[ "$output" != *x9Q* ]]
+  [[ "$output" == *"unexpected argument"* ]]
+  run bash "$SCRIPT" apply --env dev --bogus-opt=abc
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown option: --bogus-opt "* && "$output" != *abc* ]]
+}
+
+@test "--help says the script never prints VALUE and that helm's own error can" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"never prints VALUE"*"helm's own error for a malformed --set can"* ]]
 }
