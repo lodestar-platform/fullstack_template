@@ -11,8 +11,11 @@
 # Secret-safety rules enforced here:
 #   - Values are parsed with lib/common.sh's safe loader (no `source`, no code exec).
 #   - Values are NEVER printed — not in logs, not in --dry-run output (masked).
-#   - Values never reach kubectl's argv (which other processes can read): each one
-#     goes on its own pipe, --from-file=KEY=/dev/fd/N, written by the printf builtin.
+#   - Values never reach kubectl's argv (which other processes can read), a file or the
+#     output: kubectl reads one JSON document on stdin, written by the printf builtin.
+#   - `update` changes only the keys it is given. It creates the Secret when the API says
+#     NotFound, and otherwise merge-patches the given keys, so no other key is touched.
+#     The patch also drops kubectl's last-applied note, which holds a copy of old values.
 #   - Refuses to run as root (secrets on disk + root = bad idea).
 #   - `show` lists only key names, each value shown as a mask.
 #
@@ -24,8 +27,9 @@
 #   by hand: e.g. a one-off credential that lives outside the chart's values.
 #
 # Actions
-#   update   create-or-update the Secret from a .env file or --key pairs. It writes the
-#            full set: a key an earlier update wrote and this one leaves out is removed
+#   update   create the Secret, or change and add the keys given by a .env file or --key
+#            pairs and leave every other key as it is. To remove a key:
+#            kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'
 #   show     list the Secret's keys (values masked) — reads live cluster state
 #   delete   delete the Secret (asks to confirm)
 #
@@ -37,7 +41,7 @@
 #       --key K=V          add a literal KEY=VALUE (repeatable; update; beats -f). The
 #                          value sits in this script's argv while it runs: prefer -f
 #       --required K1,K2   keys that MUST be present or we refuse to write
-#       --dry-run          print the masked command, write nothing
+#       --dry-run          say which keys would change, be added and be kept; write nothing
 #   -y, --yes              assume yes (skip the delete confirmation)
 #   -h, --help
 # ===========================================================================
@@ -67,8 +71,9 @@ print_usage() {
 Usage: secrets.sh [action] [options]
 
 Actions (default: update):
-  update   create-or-update the Secret from a .env file or --key pairs; it writes the
-           full set (a key an earlier update wrote and this one leaves out is removed)
+  update   create the Secret, or change and add the keys of a .env file or --key pairs and
+           leave every other key as it is. To remove a key, there is no option; run:
+             kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'
   show     list the Secret's keys (values masked)
   delete   delete the Secret (asks to confirm)
 
@@ -80,7 +85,7 @@ Options:
       --key K=V         add a literal KEY=VALUE (repeatable; update; beats -f;
                         the value is visible to other processes: prefer -f)
       --required K1,K2  keys that MUST be present or we refuse to write
-      --dry-run         print the masked command, write nothing
+      --dry-run         say which keys would change, be added and be kept; write nothing
   -y, --yes             assume yes (skip the delete confirmation)
   -h, --help            show this help
 
@@ -200,7 +205,7 @@ cmd_update() {
   gather_secrets
   check_required
   # A real write refuses the .env.example fallback (placeholders would overwrite real values) and an empty
-  # set of keys (kubectl apply would remove every key an earlier update wrote). A dry run only warns.
+  # set of keys (there is nothing to write). A dry run only warns.
   if [[ "${ENV_FALLBACK}" == */.env.example ]]; then
     [ "${DRY_RUN}" = "true" ] \
       || { log_err "no .env: .env.example holds placeholders and is never written to a cluster; pass -f FILE"; exit 2; }
@@ -208,52 +213,142 @@ cmd_update() {
   fi
   if [ "${#ENVV[@]}" -eq 0 ]; then
     [ "${DRY_RUN}" = "true" ] \
-      || { log_err "no keys to write: an empty update would remove the keys an earlier update wrote"; exit 2; }
+      || { log_err "no keys to write: an update with no keys changes nothing"; exit 2; }
     log_warn "no keys to write"
   fi
   lib_banner "secrets update" "ns=${NAMESPACE}  secret=${SECRET_NAME}  keys=${#ENVV[@]}"
   log_info "the following keys will be written (values masked):"
   log_secret_keys
 
-  # Create-or-update: render with --dry-run=client, then apply. Idempotent.
-  # Each value goes to kubectl on its own pipe (--from-file=KEY=/dev/fd/N, fed by the printf builtin), so
-  # kubectl's argv, which other processes can read, holds only key names and fd paths. A pipe keeps every
-  # byte: newlines, non-UTF-8, any length. (--from-env-file cannot carry a newline, prints a non-UTF-8 line
-  # with its value, and silently drops a line over 64 KiB and every line after it.)
-  local k
+  lookup_secret
   if [ "${DRY_RUN}" = "true" ]; then
-    log_step "kubectl create secret generic ${SECRET_NAME} -n ${NAMESPACE} \\"
-    for k in "${!ENVV[@]}"; do log_step "    --from-file=${k}=<pipe> \\"; done
-    log_step "    --dry-run=client -o yaml | kubectl apply -f -"
+    report_dry_run
     log_warn "dry-run: nothing was written"
     return 0
   fi
+  [ "${SECRET_STATE}" != "unreadable" ] || die "cannot read secret ${SECRET_NAME} in ${NAMESPACE}: ${SECRET_ERR}"
+  warn_if_owned
 
-  local -a from=() fds=()
-  local fd rc=0
-  for k in "${!ENVV[@]}"; do
-    exec {fd}< <({ printf '%s' "${ENVV[$k]}"; } 2>/dev/null || :)
-    fds+=("${fd}")
-    from+=("--from-file=${k}=/dev/fd/${fd}")
-  done
+  # A missing Secret is created; an existing one gets a merge patch with the given keys only. Both read one
+  # JSON document on stdin, built here from base64 values, so kubectl's argv never holds a value.
   log_step "writing secret ${SECRET_NAME} (${#ENVV[@]} keys) to ${NAMESPACE}"
-  { { kubectl create secret generic "${SECRET_NAME}" -n "${NAMESPACE}" \
-      "${from[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; } 2>&1 \
-      | kubectl_err_filter >&2; } || rc=$?
-  for fd in "${fds[@]}"; do exec {fd}<&-; done
+  local rc=0
+  if [ "${SECRET_STATE}" = "missing" ]; then
+    { { write_create; } 2>&1 | kubectl_err_filter >&2; } || rc=$?
+    # 3: it appeared between the look and the create: patch it, once
+    [ "${rc}" -ne 3 ] || { rc=0; { { write_patch; } 2>&1 | kubectl_err_filter >&2; } || rc=$?; }
+  else
+    { { write_patch; } 2>&1 | kubectl_err_filter >&2; } || rc=$?
+  fi
   [ "${rc}" -eq 0 ] || die "failed to write secret ${SECRET_NAME}"
   log_ok "secret ${SECRET_NAME} updated (${#ENVV[@]} keys)"
+  if [ "${#SECRET_KEPT[@]}" -gt 0 ]; then
+    printf 'kept %d other key(s): %s\n' "${#SECRET_KEPT[@]}" "$(join_names "${SECRET_KEPT[@]}")" >&2
+  fi
+}
+
+join_names() { local IFS=,; printf '%s' "$*" | sed 's/,/, /g'; }
+
+# Looks at the Secret before a write. Sets SECRET_STATE (found | missing | unreadable), SECRET_ERR (kubectl's
+# reason when unreadable), SECRET_OWNERS, and the sorted lists SECRET_KEYS (all its keys), SECRET_KEPT (the ones
+# this update leaves alone), SECRET_CHANGED and SECRET_ADDED. Only the API's NotFound means "missing". The
+# object holds values: it stays in a variable and goes to python's stdin, never to the output or a file.
+lookup_secret() {
+  SECRET_STATE="found"; SECRET_ERR=""; SECRET_OWNERS=""
+  SECRET_KEYS=(); SECRET_KEPT=(); SECRET_CHANGED=(); SECRET_ADDED=()
+  local obj errf parsed line k
+  errf="$(mktemp)"
+  if obj="$(kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json 2>"${errf}")"; then
+    SECRET_ERR=""
+  else
+    SECRET_ERR="$(tr -s '\n' ' ' < "${errf}")"
+    SECRET_ERR="${SECRET_ERR% }"
+    if [[ "${SECRET_ERR}" == *"(NotFound)"* ]]; then SECRET_STATE="missing"; else SECRET_STATE="unreadable"; fi
+  fi
+  rm -f "${errf}"
+  if [ "${SECRET_STATE}" = "found" ]; then
+    # shellcheck disable=SC2016  # python source
+    parsed="$(printf '%s' "${obj}" | python3 -c '
+import json, sys
+o = json.load(sys.stdin)
+m = o.get("metadata") or {}
+names = []
+v = (m.get("labels") or {}).get("app.kubernetes.io/managed-by")
+if v:
+    names.append(v)
+names += [r.get("name") or r.get("kind") or "?" for r in m.get("ownerReferences") or []]
+print("owner=" + ", ".join(names))
+for k in sorted(o.get("data") or {}):
+    print("key=" + k)' 2>/dev/null)" || { SECRET_STATE="unreadable"; SECRET_ERR="the answer could not be read"; }
+  fi
+  obj=""
+  [ "${SECRET_STATE}" = "found" ] || return 0
+  while IFS= read -r line; do
+    case "${line}" in
+      owner=*) SECRET_OWNERS="${line#owner=}" ;;
+      key=*)   SECRET_KEYS+=("${line#key=}") ;;
+    esac
+  done <<< "${parsed}"
+  for k in "${SECRET_KEYS[@]+"${SECRET_KEYS[@]}"}"; do
+    if [ -n "${ENVV[$k]+x}" ]; then SECRET_CHANGED+=("${k}"); else SECRET_KEPT+=("${k}"); fi
+  done
+  while IFS= read -r k; do
+    [ -z "${k}" ] || [[ " ${SECRET_KEYS[*]-} " == *" ${k} "* ]] || SECRET_ADDED+=("${k}")
+  done < <(printf '%s\n' "${!ENVV[@]}" | sort)
+}
+
+warn_if_owned() {
+  [ -z "${SECRET_OWNERS}" ] || log_warn "secret ${SECRET_NAME} belongs to ${SECRET_OWNERS}: the next deploy or sync can overwrite this"
+}
+
+report_dry_run() {
+  local all
+  all="$(printf '%s\n' "${!ENVV[@]}" | sort | paste -sd, - | sed 's/,/, /g')"
+  case "${SECRET_STATE}" in
+    unreadable) log_warn "dry-run: could not read the Secret (${SECRET_ERR}); cannot say which keys change" ;;
+    missing)    log_info "dry-run: the Secret ${SECRET_NAME} does not exist in ${NAMESPACE}: it would be created with ${all}" ;;
+    *)
+      warn_if_owned
+      [ "${#SECRET_CHANGED[@]}" -eq 0 ] || log_info "dry-run: would change: $(join_names "${SECRET_CHANGED[@]}")"
+      [ "${#SECRET_ADDED[@]}" -eq 0 ]   || log_info "dry-run: would add: $(join_names "${SECRET_ADDED[@]}")"
+      [ "${#SECRET_KEPT[@]}" -eq 0 ]    || log_info "dry-run: would keep: $(join_names "${SECRET_KEPT[@]}")"
+      ;;
+  esac
+}
+
+# Prints the "KEY":"base64" pairs of ENVV. Each value goes to base64 on a pipe, by the printf builtin.
+# A key is a letter or _, then letters, digits or _ (checked on load), so it needs no JSON escaping.
+json_data() {
+  local k sep=""
+  for k in "${!ENVV[@]}"; do
+    printf '%s"%s":"%s"' "${sep}" "${k}" "$(printf '%s' "${ENVV[$k]}" | base64 | tr -d '\n')"
+    sep=","
+  done
+}
+
+# Exit 3 when the API says the Secret already exists (kubectl_err_filter returns 3 for that line).
+write_create() {
+  { printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"%s"},"type":"Opaque","data":{' "${SECRET_NAME}"
+    json_data
+    printf '}}'; } 2>/dev/null | kubectl create -n "${NAMESPACE}" -f - >/dev/null || return 1
+}
+
+write_patch() {
+  { printf '{"metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":null}},"data":{'
+    json_data
+    printf '}}'; } 2>/dev/null | kubectl patch secret "${SECRET_NAME}" -n "${NAMESPACE}" --type=merge --patch-file=/dev/stdin >/dev/null || return 1
 }
 
 # Filters kubectl's stderr line by line as it streams, so a credential plugin's sign-in prompt or a warning shows
 # while kubectl runs. kubectl apply's error can dump the patch and the object as one-line JSON that holds every
 # value base64-encoded (the data and the last-applied annotation): those lines, and any line holding a value of 4
-# or more characters (or such a line of a multi-line value), are withheld and counted. Always returns 0.
+# or more characters (or such a line of a multi-line value), are withheld and counted. Returns 0, or 3 when the
+# API said AlreadyExists (that line is not shown: the caller patches instead).
 # A line shows once it ends: a partial one cannot be checked for a value. Device-code sign-in prompts end in a
 # newline; getpass-style prompts go to /dev/tty, not through here.
 kubectl_err_filter() {
   local -a needles=()
-  local k v part line n held=0 json_re='^[[:space:]]*[{[]'
+  local k v part line n held=0 exists=0 json_re='^[[:space:]]*[{[]'
   for k in "${!ENVV[@]}"; do
     v="${ENVV[$k]}"
     while [ -n "${v}" ]; do
@@ -263,6 +358,7 @@ kubectl_err_filter() {
     done
   done
   while IFS= read -r line || [ -n "${line}" ]; do
+    if [[ "${line}" == *"(AlreadyExists)"* ]]; then exists=1; continue; fi
     if [[ "${line}" =~ ${json_re} ]]; then held=$((held + 1)); continue; fi
     for n in ${needles[@]+"${needles[@]}"}; do
       if [[ "${line}" == *"${n}"* ]]; then held=$((held + 1)); continue 2; fi
@@ -270,6 +366,7 @@ kubectl_err_filter() {
     [ -z "${line}" ] || printf '%s\n' "${line}"
   done
   [ "${held}" -eq 0 ] || log_warn "${held} line(s) of kubectl's output withheld: they can hold a value"
+  [ "${exists}" -eq 0 ] || return 3
   return 0
 }
 
