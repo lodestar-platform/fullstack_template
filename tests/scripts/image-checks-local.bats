@@ -98,7 +98,11 @@ YML
   for t in bash env sed dirname cat awk grep mktemp rm id date sort head tail tr cut python3; do
     [ ! -e "/usr/bin/$t" ] || ln -sf "/usr/bin/$t" "$BATS_TEST_TMPDIR/tools/$t"
   done
-  PATH="$BATS_TEST_TMPDIR/tools" run -127 bash "$SCRIPT"
+  # a copy without .tools/bin: the script puts that folder first on PATH, and CI has jq in it
+  mkdir -p "$BATS_TEST_TMPDIR/copy/scripts/ci"
+  cp "$SCRIPT" "$BATS_TEST_TMPDIR/copy/scripts/ci/"
+  cp -r "$REPO_ROOT/scripts/lib" "$BATS_TEST_TMPDIR/copy/scripts/lib"
+  PATH="$BATS_TEST_TMPDIR/tools" run -127 bash "$BATS_TEST_TMPDIR/copy/scripts/ci/image-checks-local.sh"
   [[ "$output" == *"missing tool"*"docker"*"jq"*"git"* ]]
   [ ! -s "$STUB_LOG" ]
 }
