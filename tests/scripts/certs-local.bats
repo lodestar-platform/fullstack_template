@@ -20,6 +20,7 @@ setup() {
   cat > "$B/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
+case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit "${STUB_CLUSTER_RC-0}" ;; esac
 case "$1 $2" in
   "get clusterissuer") printf '%s' "${STUB_ISSUER-}" ;;
   "apply -f") cat > /dev/null; exit "${STUB_APPLY_RC-0}" ;;
@@ -145,6 +146,7 @@ YAML
 @test "a refused issuer is a die, not an ERR-trap report" {
   STUB_ISSUER="letsencrypt-prod/" run "$SCRIPT" --env dev --issuer letsencrypt-prod
   [ "$status" -eq 1 ]
+  [[ "$output" == *"ClusterIssuer letsencrypt-prod exists and is not managed by certs-local.sh"* ]]
   [[ "$output" != *"failed at certs-local"* ]]
 }
 
@@ -152,6 +154,13 @@ YAML
   STUB_APPLY_RC=5 run "$SCRIPT" --env dev --no-ca --timeout 1
   [ "$status" -eq 5 ]
   [[ "$output" =~ failed\ at\ certs-local:[0-9]+\ \(exit\ 5\):\ kubectl\ apply\ -f\ -\ --request-timeout=30s ]]
+}
+
+@test "a cluster that does not answer stops the run with exit 1 before anything is applied" {
+  STUB_CLUSTER_RC=1 run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"the Kubernetes cluster did not answer within 30 seconds"* ]]
+  run ! grep -q '^kubectl apply' "$LOG"
 }
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any kubectl call: exit 2, stdout empty, the variable named" {

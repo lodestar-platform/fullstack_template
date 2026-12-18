@@ -13,7 +13,7 @@ KIND_FILES=(kubeconfig kubeconfig.part values.yaml)
 if [[ -n "${FST_KIND_DIR:-}" ]]; then
   _kind_dir="$(realpath -m -- "$FST_KIND_DIR")"
   if [[ "$_kind_dir" != "$KIND_LOCAL"/?* ]]; then
-    echo "kind: FST_KIND_DIR must be a directory under $KIND_LOCAL/ (.local/), got '$FST_KIND_DIR'" >&2
+    echo "kind: FST_KIND_DIR must be a directory under $KIND_LOCAL/ (.local/); the value given is not printed" >&2
     exit 2
   fi
   KIND_DIR="$_kind_dir"
