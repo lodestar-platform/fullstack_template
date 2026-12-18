@@ -12,6 +12,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 - [Docker Compose Issues](#docker-compose-issues)
 - [Database Issues](#database-issues)
 - [CI/CD Issues](#cicd-issues)
+- [Adoption (adopt.sh)](#adoption-adoptsh)
 - [Local security tools](#local-security-tools)
 - [Dependency updates (Renovate)](#dependency-updates-renovate)
 - [General Tips](#general-tips)
@@ -215,6 +216,22 @@ kubectl -n your-service-name-<env> get svc
 # Test the backend directly (its image has no curl: the stdlib probe of its HEALTHCHECK, which calls /healthz)
 kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_name.backend.healthcheck
 ```
+
+### `e2e.sh`: port is busy (exit 2)
+
+**Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
+
+**Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
+### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
+
+`scripts/port-forward.sh` (`make k8s-port-forward`, `make k8s-port-forward-all`) checks each tunnel and stops with exit 1, after stopping the tunnels it already started. The message names the service and the local port.
+
+| Message | Cause and fix |
+|---------|---------------|
+| `local port 127.0.0.1:<port> is already in use` | Another process listens there. Stop it, or pick another port: `--port <service>=<port>` |
+| `port-forward to 127.0.0.1:<port> failed: <kubectl's last line>` | `kubectl` exited. Read its own line: `not found` (wrong namespace or workload: check `--env` / `--namespace` and `scripts/services.yaml`), `no pods` / `not ready` (the pod is not running: `kubectl -n <ns> get pods`), `forbidden` (RBAC), `address already in use` (a port taken between the check and the start: rerun) |
+
+`--no-wait` skips these checks.
 
 ### Database Connection Issues
 
@@ -435,6 +452,7 @@ docker compose up -d
 | Namespace doesn't exist | An admin applies the bootstrap, never a hand-made namespace: `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl apply -f -` ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) |
 | Image not in registry | Ensure the `build` job of `reusable-build.yml` (in the `release.yml` run) succeeded |
 | Migration job fails | Check migration job logs |
+| `::error::helm history <release> ... failed (exit N)` | The revision lookup failed for a reason other than a missing release (cluster unreachable, access denied), so nothing was deployed. Read the stderr in the message, fix access (`deploy-ops` operation `check`), re-run the job |
 
 **Debug**:
 ```bash
@@ -445,6 +463,36 @@ helm template your-service-name charts/your-service-name -f charts/your-service-
 # Test kubectl access
 kubectl --context=<context> get namespaces
 ```
+
+---
+
+### Smoke Test Fails: `curl exit N`
+
+**Symptom**: the deploy's smoke test (`scripts/smoke-test.sh`, `make smoke-test`) fails a check with `curl exit N: <curl message>` instead of an HTTP status
+
+**Cause**: curl could not complete the request. The common exits: 7 (connection refused or unreachable: nothing listens, or the port-forward died), 6 (the host name does not resolve), 28 (timed out: the Pod is not ready, or raise `--timeout`), 35 or 60 (TLS handshake or certificate: a self-signed certificate needs `--insecure`).
+
+**Solution**: check the Pods are Ready, the port-forward or ingress host is up and `--base-url` is right; `--dry-run` prints the target.
+
+### Smoke Test Fails: `no usable id in the response`
+
+**Symptom**: `item create: no usable id in the response`, and the run exits 1
+
+**Cause**: the create call succeeded but its response has no `id` the script can use (a string or integer of letters, digits, `_` and `-`; the backend returns a UUID). The create response of the API changed, or a proxy rewrote the body. The item it created is left behind.
+
+**Solution**: read the response of `POST /items` by hand, fix the API or the proxy, and delete the stray `smoke-item`.
+
+---
+
+## Adoption (adopt.sh)
+
+### `adopt.sh` stops on a line of `adopt.conf`
+
+**Symptom**: `infra/adapt/adopt.sh` exits 1 with `ERROR: …/adopt.conf:4: not a KEY=value line`, `unknown key DOMIAN (known: SERVICE_NAME DOMAIN REGISTRY REPOSITORY CODEOWNER)`, or `DOMAIN: write the value as "text", 'text' or a bare word, without $, ` or \`.
+
+**Cause**: `adopt.sh` reads `adopt.conf` as data and never runs it. An older `adopt.sh` sourced it as shell, so a command, an `export`, or a `$VAR` or `$(…)` in a value ran or expanded. Now each of those stops the run at its line, before anything is written.
+
+**Solution**: keep only comments, blank lines and `KEY="value"` lines for the five keys, write each value out in full (`REGISTRY="ghcr.io/my-org/my-repo"`, not `"ghcr.io/${ORG}/my-repo"`), check the key's spelling, then run `infra/adapt/adopt.sh --dry-run` again. The format is in [Adaptation](./adaptation.md).
 
 ---
 
