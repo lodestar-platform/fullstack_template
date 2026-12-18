@@ -94,6 +94,20 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ "$status" -eq 255 ]
 }
 
+@test "a LIB_EXIT of 0, 256 or a word never makes a refusal exit 0: the caller's own default stands" {
+  local x
+  for x in 0 256 abc; do
+    LIB_EXIT="$x" run lib 'die boom'
+    [ "$status" -eq 1 ] || { echo "die with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" DEPLOY_REQUEST_TIMEOUT_SECONDS=bad run lib 'need_request_limit'
+    [ "$status" -eq 2 ] || { echo "need_request_limit with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" run lib 'need_cmd fx-no-such-a'
+    [ "$status" -eq 127 ] || { echo "need_cmd with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" run lib 'declare -A ENVV=(); require_env_keys A'
+    [ "$status" -eq 2 ] || { echo "require_env_keys with LIB_EXIT=$x gave $status"; return 1; }
+  done
+}
+
 @test "die logs on stderr and exits 1, or with LIB_EXIT" {
   run --separate-stderr lib 'die boom'
   [ "$status" -eq 1 ]
@@ -1067,9 +1081,17 @@ need_script() {
   [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
 }
 
+# need_default_pipe — skip where the child cannot be given the default SIGPIPE while this shell has it ignored
+# (GitHub's runner): the test would pass without proving anything.
+need_default_pipe() {
+  env --default-signal=PIPE true 2>/dev/null && return 0
+  [ -z "$(bash -c 'trap -p PIPE')" ] || skip "SIGPIPE is ignored here and env has no --default-signal"
+}
+
 @test "a closed pipe on stderr inside summary does not turn exit 0 into 141, and the PIPE trap is as it was" {
   # The child starts with the default SIGPIPE where env can set it: GitHub's runner starts jobs with it ignored,
   # and then the 141 could not happen here at all.
+  need_default_pipe
   printf '%s\n' 'source "$1"; before="$(trap -p PIPE)"; step_begin a; step_end 0; sleep 0.3; summary; [ "$before" = "$(trap -p PIPE)" ] && echo same > "$2"; exit 0' > "$BATS_TEST_TMPDIR/pipe.sh"
   run bash -c 'sig=(); env --default-signal=PIPE true 2>/dev/null && sig=(env --default-signal=PIPE)
     "${sig[@]}" bash "$2" "$1" "$3" 2>&1 >/dev/null | true; echo "rc=${PIPESTATUS[0]}"' _ "$LIB" "$BATS_TEST_TMPDIR/pipe.sh" "$BATS_TEST_TMPDIR/trap.out"
@@ -1079,6 +1101,7 @@ need_script() {
 
 @test "summary puts back a caller's own PIPE trap, and a PIPE that was ignored" {
   # started with the default SIGPIPE: a signal that was ignored at entry (GitHub's runner) cannot be trapped
+  need_default_pipe
   printf '%s\n' 'source "$1"; eval "$2"; before="$(trap -p PIPE)"; step_begin a; step_end 0; summary 2>/dev/null' \
     '[ "$before" = "$(trap -p PIPE)" ] && echo "$before"' > "$BATS_TEST_TMPDIR/trap.sh"
   local sig=()

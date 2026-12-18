@@ -91,12 +91,18 @@ log_ok()    { printf '%s%s✅ %s%s\n'  "$(_lib_ts)" "${C_GREEN}" "$*" "${C_RST}"
 log_warn()  { printf '%s%s⚠  %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}" >&2; }
 log_err()   { printf '%s%s❌ %s%s\n' "$(_lib_ts)" "${C_RED}" "$*" "${C_RST}" >&2; }
 
-# die MSG — the message, then exit LIB_EXIT (default 1). A LIB_EXIT of 0, or one that is no whole number from 1 to
-# 255, counts as 1: a refusal never exits 0.
+# _lib_rc DEFAULT — prints LIB_EXIT when it is a whole number from 1 to 255, else DEFAULT. A refusal never
+# exits 0, and a word or 256 is no exit code: the caller's own default stands.
+_lib_rc() {
+  local c="${LIB_EXIT:-$1}"
+  if [[ "${c}" =~ ^[1-9][0-9]{0,2}$ ]] && (( c <= 255 )); then printf '%s' "${c}"; else printf '%s' "$1"; fi
+}
+
+# die MSG — the message, then exit LIB_EXIT (default 1; a LIB_EXIT that is not 1 to 255 counts as 1).
 die() {
-  local _d_rc="${LIB_EXIT:-1}"
+  local _d_rc
+  _d_rc="$(_lib_rc 1)"
   log_err "$*"
-  [[ "${_d_rc}" =~ ^[1-9][0-9]{0,2}$ ]] && (( _d_rc <= 255 )) || _d_rc=1
   exit "${_d_rc}"
 }
 
@@ -417,7 +423,7 @@ need_cmd() {
     command -v "$c" >/dev/null 2>&1 || missing+=("$c")
   done
   [[ ${#missing[@]} -eq 0 ]] && return 0
-  LIB_EXIT="${LIB_EXIT:-127}" die "missing required command(s): ${missing[*]}"
+  LIB_EXIT="$(_lib_rc 127)" die "missing required command(s): ${missing[*]}"
 }
 
 # need_request_limit [--no-text] — the limit on each short kubectl call: DEPLOY_REQUEST_TIMEOUT_SECONDS,
@@ -431,7 +437,7 @@ need_request_limit() {
   else
     fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
   fi
-  exit "${LIB_EXIT:-2}"
+  exit "$(_lib_rc 2)"
 }
 
 # refuse_arg ARG — refuse a command-line word (always exit 2). Only an option's name is
@@ -897,7 +903,7 @@ require_env_keys() {
     [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
   [[ ${#missing[@]} -eq 0 ]] && return 0
-  LIB_EXIT="${LIB_EXIT:-2}" die "env file is missing required key(s): ${missing[*]}"
+  LIB_EXIT="$(_lib_rc 2)" die "env file is missing required key(s): ${missing[*]}"
 }
 
 # ---------------------------------------------------------------------------
