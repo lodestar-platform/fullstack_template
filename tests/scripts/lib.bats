@@ -941,3 +941,141 @@ need_script() {
   [[ "$stderr" == *'~: "~" (~) /home/u.bak /home/u2 /home/u-x'* ]]
   [[ "$stderr" == *$'\n  ~' ]]
 }
+
+@test "_lib_qpath leaves a path that is HOME itself as a bare ~" {
+  run lib 'HOME=/home/u; _lib_qpath /home/u; printf "%s" "$REPLY"'
+  [ "$output" = "~" ]
+  run lib 'HOME=/home/u; _lib_qpath "/home/u/a b"; printf "%s" "$REPLY"'
+  # shellcheck disable=SC2088  # the literal text ~/ is what _lib_qpath must print
+  [ "$output" = '~/a\ b' ]
+}
+
+@test "parse_common_flags consumes the common flags, keeps the rest in order, leaves -n and unknown flags" {
+  run lib 'parse_common_flags a -q --dry-run -n ns --yes --verbose --zzz b; echo "$DRY_RUN $LIB_ASSUME_YES $LIB_QUIET $LIB_VERBOSE|${LIB_ARGS[*]}"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "true true true true|a -n ns --zzz b" ]
+  run lib 'parse_common_flags --quiet; echo "$LIB_QUIET|${#LIB_ARGS[@]}"'
+  [ "$output" = "true|0" ]
+}
+
+@test "parse_common_flags: -- ends parsing and is dropped; -h calls usage and exits 0" {
+  run lib 'parse_common_flags x -- --yes --dry-run -h; echo "${LIB_ASSUME_YES:-false} ${DRY_RUN:-unset}|${LIB_ARGS[*]}"'
+  [ "$output" = "false unset|x --yes --dry-run -h" ]
+  run lib 'usage() { echo USAGE-TEXT; }; parse_common_flags -h; echo not-reached'
+  [ "$status" -eq 0 ]
+  [ "$output" = "USAGE-TEXT" ]
+  run lib 'usage() { echo USAGE-TEXT; }; parse_common_flags --help'
+  [ "$output" = "USAGE-TEXT" ]
+}
+
+@test "confirm_break_glass: no terminal and no override returns 2, and --yes does not answer it" {
+  export LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/absent"
+  run --separate-stderr lib 'LIB_ASSUME_YES=true; confirm_break_glass wipe-db "drops the data"'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"wipe-db"* && "$stderr" == *"LIB_BREAK_GLASS=wipe-db"* ]]
+  run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 2 ]
+}
+
+@test "confirm_break_glass: the exact operation name is accepted, a wrong phrase or yes is refused" {
+  answer wipe-db
+  run lib 'confirm_break_glass wipe-db "drops the data"'
+  [ "$status" -eq 0 ]
+  grep -q "type wipe-db to proceed" "$LIB_TEST_ONLY_TTY_DEVICE"
+  grep -q "drops the data" "$LIB_TEST_ONLY_TTY_DEVICE"
+  answer YES
+  run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 1 ]
+  answer y
+  run lib 'LIB_ASSUME_YES=true; confirm_break_glass wipe-db'
+  [ "$status" -eq 1 ]
+}
+
+@test "confirm_break_glass: LIB_BREAK_GLASS must equal the name; dry-run passes; a real terminal works" {
+  export LIB_TEST_ONLY_TTY_DEVICE="$BATS_TEST_TMPDIR/absent"
+  LIB_BREAK_GLASS=wipe-db run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 0 ]
+  LIB_BREAK_GLASS=1 run lib 'confirm_break_glass wipe-db'
+  [ "$status" -eq 2 ]
+  run lib 'DRY_RUN=true; confirm_break_glass wipe-db'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"dry-run"* ]]
+  unset LIB_TEST_ONLY_TTY_DEVICE
+  need_script
+  run script -qec "bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?' <<<''" /dev/null
+  [[ "$output" == *"rc="* ]]
+}
+
+# locked CODE — a script that sources the library with a private lock directory and runs CODE.
+locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; source "$1"; eval "$2"' _ "$LIB" "$1"; }
+
+@test "run_lock: a second holder is refused with exit 2 naming the first pid and command" {
+  run --separate-stderr locked 'run_lock t1; echo "me=$$"; ( run_lock t1 ); echo "second=$?"'
+  me="${output#me=}"; me="${me%%$'\n'*}"
+  [[ "$output" == *"second=2"* ]]
+  [[ "$stderr" == *"another run holds lock 't1' (pid ${me}, "* ]]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/run/lodestar-locks-$(id -u)")" = "700" ]
+}
+
+@test "run_lock: released at exit, and on TERM (exit 143), and the holder line is cleared" {
+  run locked 'run_lock t2'
+  [ "$status" -eq 0 ]
+  [ ! -s "$BATS_TEST_TMPDIR/run/lodestar-locks-$(id -u)/t2.lock" ]
+  run locked 'run_lock t2; echo got'
+  [ "$output" = "got" ]
+  run locked 'run_lock t3; kill -TERM $$; sleep 5'
+  [ "$status" -eq 143 ]
+  run locked 'run_lock t3; echo again'
+  [ "$output" = "again" ]
+}
+
+@test "run_lock refuses a symlinked lock file, a symlinked directory and a bad name" {
+  d="$BATS_TEST_TMPDIR/run/lodestar-locks-$(id -u)"
+  mkdir -p "$d"; ln -s "$BATS_TEST_TMPDIR/victim" "$d/t4.lock"
+  run --separate-stderr locked 'run_lock t4'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"symlink"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/victim" ]
+  rm -rf "$BATS_TEST_TMPDIR/run"; mkdir -p "$BATS_TEST_TMPDIR/elsewhere" "$BATS_TEST_TMPDIR/run"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$d"
+  run --separate-stderr locked 'run_lock t5'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"symlink"* ]]
+  run locked 'run_lock "../x"'
+  [ "$status" -eq 2 ]
+}
+
+@test "run_lock exits 127 without flock" {
+  run -127 bash -c 'PATH="$BATS_TEST_TMPDIR/empty"; mkdir -p "$PATH"; source "$LIB"; run_lock x'
+  [[ "$output" == *"flock"* ]]
+}
+
+@test "retry: succeeds on the 2nd try, logs the attempt, sleeps with doubling delay" {
+  export LIB_RETRY_SLEEP=echo
+  run --separate-stderr lib 'f() { [[ -e "$1" ]] && return 0; : >"$1"; return 1; }; retry -n 3 -d 2 -- f "$1"' "$BATS_TEST_TMPDIR/flag"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"attempt 1/3 failed (exit 1); retrying in 2s"* ]]
+  [[ "$output" == "2" ]]
+}
+
+@test "retry: gives up after N attempts with the last exit code; delay doubles" {
+  export LIB_RETRY_SLEEP=echo
+  run --separate-stderr lib 'retry -n 3 -d 1 -- bash -c "exit 7"'
+  [ "$status" -eq 7 ]
+  [ "$output" = $'1\n2' ]
+  [[ "$stderr" == *"attempt 3/3 failed (exit 7); giving up"* ]]
+}
+
+@test "retry does not retry exit 2 or a signal exit (130), and rejects misuse" {
+  export LIB_RETRY_SLEEP=:
+  run --separate-stderr lib 'retry -n 5 -- bash -c "echo x >>$1; exit 2"' "$BATS_TEST_TMPDIR/c2"
+  [ "$status" -eq 2 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/c2")" -eq 1 ]
+  run --separate-stderr lib 'retry -n 5 -- bash -c "echo x >>$1; exit 130"' "$BATS_TEST_TMPDIR/c130"
+  [ "$status" -eq 130 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/c130")" -eq 1 ]
+  run lib 'retry -n 0 -- true'
+  [ "$status" -eq 2 ]
+  run lib 'retry -n 2 true'
+  [ "$status" -eq 2 ]
+}

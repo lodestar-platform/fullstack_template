@@ -18,6 +18,7 @@
 #   - Output (S20-S28): ok / fail / warn_line (✓ ✗ ⚠, ASCII fallback, stderr, Actions
 #     annotations), group_start / group_end, run_banner, step_begin / step_end + summary
 #   - Guards (S30-S33): need_tool (127), need_env, need_file, need_secret_file, refuse_root (exit 2)
+#   - Flags and locks (S11, S42, S46, S53): parse_common_flags, confirm_break_glass, run_lock, retry
 #   - Namespace discovery from a built Kustomize overlay
 #
 # Design rules baked in here (and expected of every script that uses it):
@@ -458,7 +459,9 @@ need_file() {
 _lib_qpath() {
   local tilde='~'
   _lib_display "$1"
-  if [[ "${REPLY}" == "${tilde}/"* ]]; then
+  if [[ "${REPLY}" == "${tilde}" ]]; then
+    :   # the home directory itself: a bare ~ stays ~ (%q would escape it to \~)
+  elif [[ "${REPLY}" == "${tilde}/"* ]]; then
     printf -v REPLY '%s/%q' "${tilde}" "${REPLY#"${tilde}/"}"
   else
     printf -v REPLY '%q' "${REPLY}"
@@ -918,3 +921,147 @@ LIB_REPO_ROOT="$(cd "${LIB_DIR}/.." && pwd)"
 LIB_SERVICES_YAML="${LIB_SERVICES_YAML:-${LIB_DIR}/services.yaml}"
 # The Helm chart every operations script now drives (charts/your-service-name).
 LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
+
+# ---------------------------------------------------------------------------
+# Common flags, break-glass, run lock, retry (S11, S42, S46, S53)
+# ---------------------------------------------------------------------------
+
+# parse_common_flags "$@" (S11) — consumes the common flags wherever they stand before a `--`:
+#   -h | --help   calls the script's `usage` (if defined) and exits 0
+#   -q | --quiet  LIB_QUIET=true      --verbose  LIB_VERBOSE=true
+#   --dry-run     DRY_RUN=true        --yes      LIB_ASSUME_YES=true
+# Every other argument, in order, ends up in the array LIB_ARGS (reset on each call); the caller
+# runs `set -- "${LIB_ARGS[@]}"` (guard an empty array on bash 3/4.3). `--` ends parsing and is
+# itself dropped. An unknown flag is NOT an error: it stays in LIB_ARGS for the script's own parser.
+# `-n` (the scripts' namespace flag, C04) and `-y`/`-v` are never consumed. A script flag whose
+# VALUE could look like a common flag (`--tag --yes`) must put it after `--`.
+LIB_ARGS=()
+# shellcheck disable=SC2034  # LIB_QUIET and LIB_VERBOSE are read by the scripts that source this file
+parse_common_flags() {
+  LIB_ARGS=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h|--help)  if declare -F usage >/dev/null; then usage; else printf 'usage: see the script header\n'; fi; exit 0 ;;
+      -q|--quiet) LIB_QUIET=true ;;
+      --verbose)  LIB_VERBOSE=true ;;
+      --dry-run)  DRY_RUN=true ;;
+      --yes)      LIB_ASSUME_YES=true ;;
+      --)         shift; LIB_ARGS+=("$@"); return 0 ;;
+      *)          LIB_ARGS+=("$1") ;;
+    esac
+    shift
+  done
+}
+
+# confirm_break_glass OP [REASON...] (S42) — consent for an irreversible operation. `--yes` /
+# LIB_ASSUME_YES does NOT answer it. Consent is typing the exact operation name OP on the
+# terminal (read from /dev/tty, like confirm; LIB_TEST_ONLY_TTY_DEVICE is the test seam), or,
+# unattended, LIB_BREAK_GLASS=OP in the environment (the same exact name, never 1 or true).
+# Returns 0 consent, 1 declined or a wrong phrase, 2 no terminal and no override. Under
+# --dry-run it prints what it would ask and returns 0. S91: the frozen infra/security/_helpers.sh
+# keeps its own VAR=1 / YES form.
+confirm_break_glass() {
+  local op="${1:-}"
+  [[ -n "${op}" ]] || { fail "confirm_break_glass: an operation name is required"; exit 2; }
+  shift
+  local reason="$*" tty="${LIB_TEST_ONLY_TTY_DEVICE:-/dev/tty}" answer=""
+  if [[ "${DRY_RUN:-false}" == "true" ]]; then
+    printf '%s%s⇢ (dry-run) would require break-glass consent: %s%s\n' "$(_lib_ts)" "${C_YEL}" "${op}" "${C_RST}"
+    return 0
+  fi
+  if [[ "${LIB_BREAK_GLASS:-}" == "${op}" ]]; then
+    warn_line "LIB_BREAK_GLASS=${op}: proceeding with an irreversible operation"
+    return 0
+  fi
+  if ! ( : <"${tty}" ) 2>/dev/null; then
+    fail "no terminal for break-glass '${op}'; --yes does not cover it: set LIB_BREAK_GLASS=${op} to mean it"
+    return 2
+  fi
+  { printf '%s⚠  IRREVERSIBLE: %s%s\n' "${C_YEL}" "${op}" "${C_RST}"
+    [[ -z "${reason}" ]] || printf '   %s\n' "${reason}"
+    printf 'type %s to proceed: ' "${op}"; } >>"${tty}"
+  read -r -e answer <"${tty}" || answer=""
+  [[ "${answer}" == "${op}" ]] && return 0
+  warn_line "aborted: not confirmed"
+  return 1
+}
+
+# run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
+# The lock file is ${XDG_RUNTIME_DIR:-/tmp}/lodestar-locks-UID/NAME.lock in a private 0700 directory
+# (a symlink or foreign directory, or a symlinked lock file, is refused: exit 2). NAME is
+# letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file (data
+# only: it is read back as text, never run). When held: a ✗ line names that PID and command and
+# the call exits 2. The holder's info is cleared and the flock dropped at exit through
+# exit_hook_add (no second trap). Without flock: exit 127 (need_tool).
+run_lock() {
+  local name="${1:-}"
+  if [[ ! "${name}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    fail "run_lock: bad lock name '${name}'; use letters, digits, dot, dash, underscore"
+    exit 2
+  fi
+  need_tool flock
+  local dir file fd line pid cmd
+  dir="${XDG_RUNTIME_DIR:-/tmp}/lodestar-locks-$(id -u)"
+  file="${dir}/${name}.lock"
+  if [[ -L "${dir}" ]]; then fail "lock directory is a symlink: ${dir}; remove it"; exit 2; fi
+  ( umask 077; mkdir -p -- "${dir}" ) 2>/dev/null || true
+  if [[ ! -d "${dir}" || ! -O "${dir}" ]]; then fail "lock directory is not yours: ${dir}; remove it"; exit 2; fi
+  chmod 700 -- "${dir}" 2>/dev/null || true
+  if [[ -L "${file}" ]]; then fail "lock file is a symlink: ${file}; remove it"; exit 2; fi
+  exec {fd}>>"${file}" || { fail "cannot open lock file ${file}; check the directory"; exit 2; }
+  if ! flock -n "${fd}"; then
+    line=""; IFS= read -r line <"${file}" || true
+    pid="${line%% *}"; cmd="${line#* }"
+    [[ "${pid}" =~ ^[0-9]+$ ]] || { pid="unknown"; cmd="unknown"; }
+    fail "another run holds lock '${name}' (pid ${pid}, ${cmd}); wait for it or stop it"
+    exit 2
+  fi
+  printf '%s %s\n' "$$" "${0##*/}" >"${file}"
+  exit_hook_add _lib_lock_release "${file}"
+}
+
+# _lib_lock_release FILE — exit hook of run_lock: clears the holder line (the flock itself
+# drops when the process ends). The file is left in place so no waiter races a delete.
+_lib_lock_release() { : >"$1"; }
+
+# retry [-n N] [-d SECONDS] [-t SECONDS] -- CMD... (S52/S53) — runs CMD up to N times (default 3;
+# long forms --attempts, --delay, --timeout). Between attempts it waits SECONDS (whole seconds,
+# default 1) doubling each time, capped at 300; LIB_RETRY_SLEEP replaces `sleep` (tests set it
+# to `:`). -t wraps each attempt in `timeout --kill-after=5 SECONDS` (CMD must be an external
+# command then). Each failed attempt is logged with warn_line. Returns CMD's last status; it
+# stops at once on 2 (misuse) and on 128+ (a signal), which a retry cannot fix. For idempotent
+# reads only (S53): never wrap an apply, create, delete, patch or upgrade. Misuse of retry: exit 2.
+retry() {
+  local n=3 d=1 t="" sleeper="${LIB_RETRY_SLEEP:-sleep}" i rc=0 shown
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--attempts) n="${2:-}"; shift 2 || true ;;
+      -d|--delay)    d="${2:-}"; shift 2 || true ;;
+      -t|--timeout)  t="${2:-}"; shift 2 || true ;;
+      --)            shift; break ;;
+      *)             fail "retry: unexpected '$1'; usage: retry [-n N] [-d S] [-t S] -- CMD..."; exit 2 ;;
+    esac
+  done
+  if [[ ! "${n}" =~ ^[1-9][0-9]*$ || ! "${d}" =~ ^[0-9]+$ || ( -n "${t}" && ! "${t}" =~ ^[1-9][0-9]*$ ) || $# -eq 0 ]]; then
+    fail "retry: need whole numbers and a command; usage: retry [-n N] [-d S] [-t S] -- CMD..."
+    exit 2
+  fi
+  printf -v shown '%q ' "$@"
+  for ((i = 1; i <= n; i++)); do
+    if [[ -n "${t}" ]]; then timeout --kill-after=5 "${t}" "$@" && rc=0 || rc=$?
+    else "$@" && rc=0 || rc=$?; fi
+    [[ ${rc} -ne 0 ]] || return 0
+    if [[ ${rc} -eq 2 || ${rc} -ge 128 ]]; then
+      warn_line "attempt ${i}/${n} failed (exit ${rc}, not retried): ${shown}"
+      return "${rc}"
+    fi
+    if [[ ${i} -lt ${n} ]]; then
+      local wait=$((d << (i - 1))); [[ ${wait} -le 300 ]] || wait=300
+      warn_line "attempt ${i}/${n} failed (exit ${rc}); retrying in ${wait}s: ${shown}"
+      ${sleeper} "${wait}"
+    else
+      warn_line "attempt ${i}/${n} failed (exit ${rc}); giving up: ${shown}"
+    fi
+  done
+  return "${rc}"
+}
