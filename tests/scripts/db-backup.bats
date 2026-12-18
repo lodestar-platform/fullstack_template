@@ -24,15 +24,26 @@ setup() {
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' > "$SVC"
   export LIB_SERVICES_YAML="$SVC"
+  export STUB_MARKER="$BATS_TEST_TMPDIR/in-cleanup"
+  export STUB_OVERRIDES="$BATS_TEST_TMPDIR/overrides.json"   # the fetch pod's --overrides, as kubectl got them
   # kubectl: every call succeeds, except one whose arguments contain $STUB_FAIL_ON. A dump exists on the PVC
-  # unless STUB_NO_DUMP is set; "cp" writes it into the destination directory (the last argument).
+  # unless STUB_NO_DUMP is set; "cp" writes it to the destination file (the last argument). Like the real kubectl, it
+  # refuses a directory there. STUB_CP_PARTIAL: it writes half a file, then fails.
   stub kubectl '
 if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
+# a signal (STUB_SIG_ON_DELETE=TERM or INT) to the script inside the clean-up delete of a finished run: the stub writes
+# $STUB_MARKER first, so the test knows the signal came while the clean-up was running
+if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == "delete pod "* ]]; then : > "$STUB_MARKER"; kill -"${STUB_SIG_ON_DELETE}" "$PPID"; exit 0; fi
+for a in "$@"; do case "$a" in --overrides=*) printf "%s" "${a#--overrides=}" > "$STUB_OVERRIDES" ;; esac; done
 case " $* " in
+  *" get cronjob "*) printf "%s" "${STUB_AFFINITY:-}" ;;
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
-  *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; : > "${last}db-1.sql.gz"; }
+  *" cp "*) for last; do :; done
+     if [[ -d "$last" || "$last" == */ ]]; then echo "error: open ${last%/}: is a directory" >&2; exit 1; fi
+     if [[ -n "${STUB_CP_PARTIAL:-}" ]]; then echo half > "$last"; echo "error: unexpected EOF" >&2; exit 3; fi
+     [[ -n "${STUB_NO_COPY:-}" ]] || echo full-dump > "$last"
      # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
      [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -"${STUB_TERM_ON_CP}" "$PPID" ;;
 esac'
@@ -193,6 +204,24 @@ esac'
   [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
 }
 
+@test "a TERM during the clean-up of a finished backup exits 143 and keeps the dump" {
+  STUB_SIG_ON_DELETE=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ -e "$STUB_MARKER" ]
+  [ "$status" -eq 143 ]
+  [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(grep -c '^kubectl delete job ' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "an INT during the clean-up of a finished backup exits 130 and keeps the dump" {
+  STUB_SIG_ON_DELETE=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ -e "$STUB_MARKER" ]
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(grep -c '^kubectl delete job ' "$STUB_LOG")" -eq 1 ]
+}
+
 @test "a TERM with --no-cleanup exits 143 and deletes nothing" {
   STUB_TERM_ON_CP=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST" --no-cleanup
   [ "$status" -eq 143 ]
@@ -239,4 +268,40 @@ esac'
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ copy failed"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "the copy names the dump's file: kubectl cp refuses a directory" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  stub_called ":/backup/db-1.sql.gz $DEST/db-1.sql.gz"
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+}
+
+@test "a copy that fails half-way leaves no file that looks like a dump, keeps the Job and the pod, and exits with kubectl's code" {
+  STUB_CP_PARTIAL=1 run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"error: unexpected EOF"* ]]
+  [[ "$output" == *"failed at db-backup:"*"kubectl cp -n fx-db "* ]]
+  [[ "$output" == *"db-backup failed during step 'copy the dump' (exit 3)"* ]]
+  [[ "$output" == *"kept for debugging: job/${CJ}-ondemand-"*" pod/backup-fetch-"* ]]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+  [ -z "$(ls -A "$DEST")" ]
+}
+
+@test "the fetch pod passes the restricted Pod Security profile, which the chart's database namespace enforces" {
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  jq -e '.spec.securityContext | .runAsNonRoot == true and .seccompProfile.type == "RuntimeDefault"' "$STUB_OVERRIDES"
+  jq -e '.spec.containers | length == 1 and (.[0].securityContext | .allowPrivilegeEscalation == false and .capabilities.drop == ["ALL"])' "$STUB_OVERRIDES"
+}
+
+@test "the fetch pod takes the CronJob's affinity, so it runs on the node that has the volume; without one it gets none" {
+  STUB_AFFINITY='{"podAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"topologyKey":"kubernetes.io/hostname"}]}}' \
+    run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  stub_called "kubectl get cronjob -n fx-db ${CJ} -o jsonpath={.spec.jobTemplate.spec.template.spec.affinity}"
+  jq -e '.spec.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey == "kubernetes.io/hostname"' "$STUB_OVERRIDES"
+  run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ "$status" -eq 0 ]
+  jq -e '.spec | has("affinity") | not' "$STUB_OVERRIDES"
 }
