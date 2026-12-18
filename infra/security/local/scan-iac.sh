@@ -6,7 +6,7 @@
 # described in wiki/ci-cd.md (Advisory vs blocking); the rule here is: anything unexpected is
 # a tool error (status ERROR, exit 1), a misconfiguration is advisory (RED, exit 0), and no
 # finding with a file not scanned is INCOMPLETE (exit 0, the files listed in report.json). The
-# check is per file: a second document in a file that Checkov did read (a Job with only
+# check is per file (a manifest or a CloudFormation template): a second document in a file that Checkov did read (a Job with only
 # `generateName`, a container named `${APP}`) can be left out without a word.
 #
 # Usage: scan-iac.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
@@ -180,14 +180,18 @@ def jsonworkload(body):
     # a JSON file that parses: a workload is its own top-level kind (or an item of a List);
     # a nested kind (a scaleTargetRef, an AdmissionReview) is not. One that does not parse
     # is searched as text.
+    if not (re.search(JSONWORKLOAD, body) and re.search(rb"\"apiVersion\"\s*:", body)):
+        return False
     try:
         d = json.loads(body)
-    except ValueError:
-        return bool(re.search(JSONWORKLOAD, body) and re.search(rb"\"apiVersion\"\s*:", body))
+    except (ValueError, RecursionError):
+        return True
     def one(x):
         return isinstance(x, dict) and x.get("kind") in KINDS and "apiVersion" in x
     items = d.get("items") if isinstance(d, dict) and d.get("kind") == "List" else None
     return one(d) or (isinstance(items, list) and any(one(i) for i in items))
+CFN = rb"(?m)^(AWSTemplateFormatVersion|Resources):"
+JSONCFN = rb"\"(Resources|AWSTemplateFormatVersion)\"\s*:"
 def out(*items):
     sys.stdout.write("".join(i + "\0" for i in items))
 if mode == "prep":
@@ -201,7 +205,7 @@ if mode == "prep":
                 continue
             c.write(d + "\0" + "^\\./" + re.escape(d) + "(charts/[^/]+/)*templates$\0")
     tpls = [re.compile(re.escape(d) + r"(charts/[^/]+/)*templates/") for d in dirs]
-    iac, k8s, cand = "0", "", []
+    iac, k8s, cand, cfn = "0", "", [], []
     for f in known:
         if skipped(f):
             continue
@@ -212,6 +216,12 @@ if mode == "prep":
             body = read(f)
             if re.search(rb"(?m)^(kind:|AWSTemplateFormatVersion:|\s+Resources:)", body):
                 iac = "1"
+            elif f.endswith(".json") and (jsonworkload(body) or re.search(JSONCFN, body)):
+                iac = "1"
+        if f.endswith((".yaml", ".yml", ".json")):
+            body = read(f) if body is None else body
+            if re.search(JSONCFN if f.endswith(".json") else CFN, body):
+                cfn.append(f)
         if f.endswith((".yaml", ".yml", ".json")) and not hidden(f) and not any(t.match(f) for t in tpls):
             body = read(f) if body is None else body
             if f.endswith(".json"):
@@ -221,6 +231,7 @@ if mode == "prep":
                 cand.append(f)
                 if not any(f.startswith(d) for d in dirs):
                     k8s = k8s or f
+    open(os.path.join(tmp, "cfn"), "w").write("".join(f + "\0" for f in cfn))
     open(os.path.join(tmp, "candidates"), "w").write("".join(f + "\0" for f in cand))
     out("iac=" + iac, "k8s=" + k8s)
 elif mode == "rendered":
@@ -323,10 +334,11 @@ jq_clean='def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; "") | gsub(
 # _cl TEXT — TEXT cleaned for the log and the report: control characters removed, and the
 # sequences GitHub Actions reads as a command replaced by a space.
 _cl() { jq -rn --arg s "$1" "${jq_clean}"'$s | clean'; }
-# _norecord JSON LIST — the paths of LIST (each ended by a NUL) that no Kubernetes record of JSON names.
+# _norecord JSON LIST [TYPE] — the paths of LIST (each ended by a NUL) that no TYPE (default
+# kubernetes) record of JSON names.
 _norecord() {
-  jq -j --rawfile l "$2" '
-    [(if type == "array" then .[] else . end) | select(.check_type? == "kubernetes") | (.results // {})
+  jq -j --rawfile l "$2" --arg t "${3:-kubernetes}" '
+    [(if type == "array" then .[] else . end) | select(.check_type? == $t) | (.results // {})
      | ((.passed_checks // []) + (.failed_checks // []) + (.skipped_checks // []))[] | .file_path | tostring | sub("^(\\./|/)+"; "")] as $r
     | ($l | split("\u0000") | .[:-1])[] | select(. as $f | $r | index($f) | not) | ., "\u0000"' "$1"
 }
@@ -345,7 +357,11 @@ _unread() {
   else
     if [ "$quiet_warned" -eq 0 ]; then
       quiet_warned=1
-      warn "checkov: its settings hide the passed checks (quiet: true), so the files it read cannot be told: only the files yq cannot parse are listed"
+      if [ "$yq_ok" -eq 1 ]; then
+        warn "checkov: its settings hide the passed checks (quiet: true), so the files it read cannot be told: only the files yq cannot parse are listed"
+      else
+        warn "checkov: its settings hide the passed checks (quiet: true) and yq does not work either: nothing can be told about files it did not read"
+      fi
     fi
     cp "$2" "$tmp/norecord"
   fi
@@ -407,6 +423,7 @@ fi
 # framework that ran) or one object, and a scan that found nothing writes a bare summary;
 # each entry has .summary or is the summary itself, and must carry a numeric
 # resource_count. Counts are summed. Anything else is "no result".
+cfn_n="$(tr -cd '\0' < "$tmp/cfn" | wc -c)"
 resource_count=0; failed_count=0; parse_count=0; ck_rc=0; tool_error=0
 _scan() {
   local json="${out_abs}/checkov$1.json" rc=0 counts f=0 p=0
@@ -424,7 +441,7 @@ _scan() {
     # The files it names (relative to the scanned directory), and one entry for each it does not. A
     # CloudFormation parsing error counts only for a CloudFormation file: Checkov also tries every
     # YAML and JSON file as one.
-    local named=0 ign=0 t pth i
+    local named=0 ign=0 t pth i drop
     if jq -j --arg root "${2%/}/" '(if type == "array" then .[] else . end) | (.check_type // "") as $t | .results.parsing_errors[]?
       | $t, "\u0000", (tostring | ltrimstr($root) | sub("^(\\./|/)+"; "")), "\u0000"' "$json" > "$tmp/pe"; then
       while IFS= read -r -d '' t && IFS= read -r -d '' pth; do
@@ -435,10 +452,17 @@ _scan() {
     else
       tool_error=1; error "checkov tool error: its parsing errors in ${json##*/} cannot be read"
     fi
-    for ((i = 1; i <= p - named; i++)); do
+    # A parsing error it does not name, in a cloudformation block, is a template only when the
+    # repository has one (it tries every YAML and JSON file); `quiet: true` leaves the names out.
+    drop=0
+    if [ "$cfn_n" -eq 0 ]; then
+      drop="$(jq '[(if type == "array" then .[] else . end) | select(.check_type? == "cloudformation")
+        | (((.summary // .).parsing_errors // 0) - ([.results.parsing_errors[]?] | length)) | select(. > 0)] | add // 0' "$json")"
+    fi
+    for ((i = 1; i <= p - named - drop; i++)); do
       printf '%s\0%s\0' "(not named by Checkov) #${i}" "a parsing error that Checkov does not name${1:+ (rendered chart)}" >> "$tmp/unscanned"
     done
-    [ "$ign" -le "$p" ] && p=$((p - ign))
+    [ "$((ign + drop))" -le "$p" ] && p=$((p - ign - drop))
     [ "$p" -eq 0 ] || warn "checkov: ${p} parsing error(s): some files were not read"
     if [ "$rc" -gt 1 ] || { [ "$rc" -eq 1 ] && [ "$f" -eq 0 ]; }; then
       tool_error=1; error "checkov tool error (exit ${rc}, ${f} failed check(s) in ${json##*/})"
@@ -458,6 +482,16 @@ if [ -n "$raw_k8s" ] && ! jq -e '[if type == "array" then .[] else . end | selec
 fi
 # A raw workload file that shows in none of Checkov's records was not read.
 [ "$tool_error" -ne 0 ] || _unread "$out_abs/checkov.json" "$tmp/candidates" "$REPO_ROOT" "Checkov read no resource in it" 1
+# A CloudFormation template that yq cannot parse and Checkov has no record of was dropped too.
+if [ "$tool_error" -eq 0 ] && [ "$yq_ok" -eq 1 ]; then
+  if _norecord "$out_abs/checkov.json" "$tmp/cfn" cloudformation > "$tmp/norecord"; then
+    while IFS= read -r -d '' _f; do
+      "$YQ_BIN" e true "$REPO_ROOT/$_f" >/dev/null 2>&1 || printf '%s\0%s\0' "$_f" "yq cannot parse it, so Checkov drops it" >> "$tmp/unscanned"
+    done < "$tmp/norecord"
+  else
+    tool_error=1; error "checkov tool error: its records in checkov.json cannot be read"
+  fi
+fi
 if [ "$helm_state" = "scanned" ]; then
   # No --skip-path here: the skipped files are already gone, and the patterns are about
   # repository paths.

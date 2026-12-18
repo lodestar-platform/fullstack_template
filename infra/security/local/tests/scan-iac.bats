@@ -129,15 +129,22 @@ passed="$(while IFS= read -r f; do
   jq -nc --arg p "/${f#./}" '{check_id:"CKV_K8S_1",file_path:$p}'
 done < "$seen" | jq -sc .)"
 if [ "$chart" -eq 0 ]; then [ -z "${CHECKOV_PASSED_BAD:-}" ] || passed='"oops"'; else [ -z "${CHART_PASSED_BAD:-}" ] || passed='"oops"'; fi
+# A CloudFormation template (a top-level Resources or AWSTemplateFormatVersion) that does not parse is
+# dropped without a word; one that parses gets a record (null values are fine).
+cfnrec="$(while IFS= read -r f; do
+  case "$f" in *.yaml|*.yml) grep -qE '^(AWSTemplateFormatVersion|Resources):' "$f" || continue ;; *.json) grep -qE '"(AWSTemplateFormatVersion|Resources)"[[:space:]]*:' "$f" || continue ;; *) continue ;; esac
+  yq e true "$f" >/dev/null 2>&1 || continue
+  jq -nc --arg p "/${f#./}" '{check_id:"CKV_AWS_1",file_path:$p}'
+done < "$seen" | jq -sc .)"
 cpe="$(jq -nc --arg p "${CHECKOV_CFN_PARSE_FILES:-}" '$p | split(" ") | map(select(length > 0))')"
 records=0; [ -z "$uris$supp" ] || records=1
 while IFS= read -r f; do
-  ! grep -qE '^kind:[[:space:]]*(Pod|Deployment|StatefulSet|Job|CronJob)[[:space:]]*$' "$f" || records=1
+  ! grep -qE '^kind:[[:space:]]*(Pod|Deployment|StatefulSet|Job|CronJob)[[:space:]]*$|"kind"[[:space:]]*:[[:space:]]*"(Pod|Job)"' "$f" || records=1
 done < "$seen"
 [ "$records" -eq 1 ] || [[ "$mode" != list && "$mode" != object ]] || mode=flat
 [ "$mode" != flat ] || [ "$cpe" = '[]' ] || mode=cfnonly
 case "$mode" in
-  list)    json="$( { entry kubernetes "$res" "$passed"; failed='[]' entry terraform 1; [ "$cpe" = '[]' ] || failed='[]' entry cloudformation 0 '[]' "$(jq length <<< "$cpe")" "$cpe"; } | jq -sc .)" ;;
+  list)    json="$( { entry kubernetes "$res" "$passed"; failed='[]' entry terraform 1; [ "$cpe$cfnrec" = '[][]' ] || failed='[]' entry cloudformation 0 "$cfnrec" "$(jq length <<< "$cpe")" "$cpe"; } | jq -sc .)" ;;
   object)  json="$(entry kubernetes "$res" "$passed")" ;;
   cfnonly) json="$(failed='[]' entry cloudformation 0 '[]' "$(jq length <<< "$cpe")" "$cpe" | jq -sc .)" ;;
   flat)    json="{\"passed\":0,\"failed\":0,\"skipped\":0,\"parsing_errors\":$parse,\"resource_count\":0,\"checkov_version\":\"0.0.0\"}" ;;
@@ -146,7 +153,7 @@ case "$mode" in
   invalid) json='this is not json' ;;
   none)    exit "$rc" ;;
 esac
-[ -z "${CHECKOV_QUIET:-}" ] || json="$(jq -c 'if type == "array" then map(del(.results.passed_checks)) else del(.results.passed_checks) end' <<< "$json")"
+[ -z "${CHECKOV_QUIET:-}" ] || json="$(jq -c 'if type == "array" then map(del(.results.passed_checks, .results.parsing_errors)) else del(.results.passed_checks, .results.parsing_errors) end' <<< "$json")"
 write() { # format content path
   case "$sarif_kind:$1" in
     missing:sarif) return 0 ;;
@@ -1582,4 +1589,104 @@ metadata:
   _stub_checkov 0
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$(_status)" = "GREEN" ]
+}
+
+@test "a CloudFormation template that yq cannot parse and Checkov drops without a word is INCOMPLETE; a good one with a null value is not" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/ok.yaml"
+  printf '%s\n' 'AWSTemplateFormatVersion: "2010-09-09"' 'Resources:' '  B:' '    Type: AWS::S3::Bucket' '    Properties:' '      BucketName:' > "$root/deploy/null.yaml"
+  _stub_checkov 0
+  export CHECKOV_MODE=list
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  printf '%s\n' 'AWSTemplateFormatVersion: "2010-09-09"' 'Resources:' '  B:' '    Type: "AWS::S3::Bucket' > "$root/deploy/bad.yaml"
+  printf '%s\n' '{"Resources": {' > "$root/deploy/bad.json"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '[.unscanned[].path] | join("|")' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/bad.json|deploy/bad.yaml" ]
+  [ "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/iac/report.json")" = "yq cannot parse it, so Checkov drops it" ]
+}
+
+@test "a good CloudFormation template whose resources have no check (no record) raises no alarm" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/ok.yaml"
+  printf '%s\n' 'Resources:' '  Q:' '    Type: AWS::SQS::Queue' > "$root/deploy/q.yaml"
+  _stub_checkov 0
+  export CHECKOV_MODE=object
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "GREEN" ]
+}
+
+@test "quiet: true and a manifest with a Resources comment: no false alarm; with a real template the unnamed error counts" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' '# Resources' 'apiVersion: v1' 'kind: Pod' '---' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/two.yaml"
+  _stub_checkov 0
+  export CHECKOV_MODE=list CHECKOV_QUIET=1 CHECKOV_CFN_PARSE_FILES="./deploy/two.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "GREEN" ]
+  [ "$(_unscanned)" -eq 0 ]
+  printf '%s\n' 'Resources:' '  A:' '    Type: AWS::SQS::Queue' > "$root/deploy/q.yaml"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(_unscanned)" -eq 1 ]
+}
+
+@test "quiet: true and no working yq: the warning says nothing can be told" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/ok.yaml"
+  _stub_checkov 0
+  export CHECKOV_QUIET=1
+  YQ_BIN="$BATS_TEST_TMPDIR/no-such-yq" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [[ "$output" == *"yq does not work either: nothing can be told"* ]]
+}
+
+@test "a JSON file with deeply nested arrays beside a good manifest does not end the script" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/ok.yaml"
+  { head -c 100000 /dev/zero | tr '\0' '['; head -c 100000 /dev/zero | tr '\0' ']'; printf '\n'; } > "$root/deploy/deep.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ -s "$SEC_OUTPUT_DIR/iac/report.json" ]
+  [[ "$output" != *"RecursionError"* ]]
+}
+
+@test "a repository of only a JSON Pod and a JSON List is scanned, not SKIPPED as 'no manifests'" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$BATS_TEST_TMPDIR/json"
+  mkdir -p "$root/deploy"
+  printf '%s\n' '{"apiVersion": "v1", "kind": "Pod"}' > "$root/deploy/pod.json"
+  printf '%s\n' '{"apiVersion": "v1", "kind": "List", "items": [{"apiVersion": "v1", "kind": "Pod"}]}' > "$root/deploy/list.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  [ -s "$CHECKOV_ARGV" ]
+}
+
+@test "a repository of only a JSON CloudFormation template is handed to Checkov" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$BATS_TEST_TMPDIR/jsoncfn"
+  mkdir -p "$root"
+  printf '%s\n' '{"Resources": {"A": {"Type": "AWS::SQS::Queue"}}}' > "$root/stack.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ -s "$CHECKOV_ARGV" ]
+  [[ "$output" != *"no IaC/Helm/K8s manifests found"* ]]
+}
+
+@test "a valid JSON List whose Pod Checkov drops is INCOMPLETE" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' '{"apiVersion": "v1", "kind": "List", "items": [{"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "{{ x }}"}}]}' > "$root/deploy/list.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/list.json" ]
 }
