@@ -12,7 +12,8 @@
 #    migration Job's status and logs first; a first install first deletes a leftover Failed migration Job)
 # 4. deploy-verify.sh (for each image the release renders a component for), then scripts/smoke-test.sh
 #    through a port-forward
-# 5. when verify or smoke fails: helm rollback to the recorded revision, then exit 1
+# 5. when verify or smoke fails: helm rollback to the recorded revision, then exit 1 (when the rollback fails
+#    too, it says so and exits with helm's status)
 #
 # Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
 # DEPLOY_IMAGES (comma list of image ids) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
@@ -55,6 +56,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # interrupt (INT, TERM, HUP) as well as on exit.
 # shellcheck source=scripts/lib/common.sh
 source "$REPO_ROOT/scripts/lib/common.sh"
+# The tools the deploy calls, named before the first call (exit 127). It runs before `fail` below is redefined.
+need_tool helm kubectl jq curl python3
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
@@ -218,7 +221,9 @@ fi
 pull_mode=fail
 grep -qE '^[[:space:]]*imagePullSecrets:' <<<"$manifest" && pull_mode=warn
 for id in "${pulled[@]}"; do
-  read -r reg repo dg < <(jq -r --arg id "$id" '.images[$id] | "\(.registry) \(.repository) \(.digest)"' "$VALUES")
+  pull_ref="$(jq -r --arg id "$id" '.images[$id] | "\(.registry) \(.repository) \(.digest)"' "$VALUES")" || fail "cannot read the image values of ${id} from ${VALUES}"
+  read -r reg repo dg <<<"$pull_ref"
+  [[ -n "$reg" && -n "$repo" && -n "$dg" ]] || fail "the image values of ${id} in ${VALUES} lack a registry, a repository or a digest"
   if [[ "$reg" != ghcr.io ]]; then echo "${reg}/${repo}: not on ghcr.io, its pull is not checked"; continue; fi
   token="$(curl -sS --retry 2 --max-time 10 "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r '.token // empty' 2>/dev/null)" || token=""
   code="$(curl -sS -o /dev/null -w '%{http_code}' -I --retry 2 --max-time 10 -H "Authorization: Bearer ${token}" \
@@ -285,7 +290,7 @@ helm history "$RELEASE" -n "$NAMESPACE" --max 5
 # header file. The workflows start this script with `exec`, so a cancelled job's signal reaches it.
 checks() {
   RELEASE="$RELEASE" NAMESPACE="$NAMESPACE" COMPONENTS="${components[*]}" bash "$VERIFY_SCRIPT" --name "$app_name" || return 1
-  local rc=0
+  local rc=0 misses=0
   kubectl -n "$NAMESPACE" port-forward "svc/${BACKEND_SERVICE}" "${BACKEND_PORT}:${BACKEND_PORT}" >"$WORK_DIR/pf.log" 2>&1 &
   # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
   checks_pf=$!
@@ -295,7 +300,9 @@ checks() {
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
     curl -fsS --max-time 3 "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
     sleep "${SMOKE_WAIT_SLEEP:-2}"
+    misses=$((misses + 1))
   done
+  (( misses < ${SMOKE_WAIT_TRIES:-30} )) || echo "::warning::the backend did not answer on 127.0.0.1:${BACKEND_PORT} after ${misses} tries; the smoke test starts anyway" >&2
   bash "$SMOKE_SCRIPT" --base-url "http://127.0.0.1:${BACKEND_PORT}" --host "${BACKEND_SERVICE}" --path "/api/${API_VERSION}" \
     --format junit --out "$WORK_DIR/smoke-${DEPLOY_ENV}.xml" || rc=1
   kill "$checks_pf" 2>/dev/null || true
@@ -309,14 +316,16 @@ checks() {
 # this user can read (ACCESS_HDR, created and registered for removal in step 5, before the checks start);
 # it is never on a command line or in the output.
 public_smoke() {
-  local rc=1
+  local rc=1 misses=0
   # The file exists (step 5 made it); once the cleanup has removed it, it is not made again.
   [[ -f "$ACCESS_HDR" ]] || return 1
   (umask 077 && printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > "$ACCESS_HDR")
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
     curl -fsS --max-time 5 -H "@${ACCESS_HDR}" "${PUBLIC_URL}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
     sleep "${SMOKE_WAIT_SLEEP:-2}"
+    misses=$((misses + 1))
   done
+  (( misses < ${SMOKE_WAIT_TRIES:-30} )) || echo "::warning::${PUBLIC_URL} did not answer after ${misses} tries; the smoke test starts anyway" >&2
   bash "$SMOKE_SCRIPT" --base-url "$PUBLIC_URL" --header-file "$ACCESS_HDR" --path "/api/${API_VERSION}" \
     --format junit --out "$WORK_DIR/smoke-${DEPLOY_ENV}-public.xml" && rc=0
   return "$rc"
@@ -354,8 +363,14 @@ if (( checks_rc != 0 )); then
   if [[ -z "$recorded" ]]; then
     fail "verify or smoke failed in ${DEPLOY_ENV}, and there is no earlier deployed revision to roll back to"
   fi
+  rollback_rc=0
   helm rollback "$RELEASE" "$recorded" -n "$NAMESPACE" --server-side=true --force-conflicts --wait --timeout "$DEPLOY_TIMEOUT" \
-    --history-max "$DEPLOY_HISTORY_MAX"
+    --history-max "$DEPLOY_HISTORY_MAX" || rollback_rc=$?
+  if (( rollback_rc != 0 )); then
+    echo "- Verify or smoke failed in ${DEPLOY_ENV} AND the rollback of $RELEASE to revision $recorded failed too (helm exit ${rollback_rc}): the release is in between" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    echo "::error::verify or smoke failed in ${DEPLOY_ENV} AND the rollback of ${RELEASE} to revision ${recorded} failed too (helm exit ${rollback_rc}). The release is in between: the new revision may still be running, so check it with helm history and kubectl, and see wiki/operations-runbook.md#rolling-back-a-deployment" >&2
+    exit "$rollback_rc"
+  fi
   echo "- Rolled $RELEASE back to revision $recorded in ${DEPLOY_ENV} after a failed verify or smoke" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   fail "verify or smoke failed; rolled ${RELEASE} back to revision ${recorded} in ${DEPLOY_ENV}"
 fi

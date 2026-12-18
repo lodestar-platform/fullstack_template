@@ -28,6 +28,7 @@ case "$1" in
     [[ -n "${STUB_HISTORY-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
     echo "$STUB_HISTORY" ;;
   upgrade) exit "${STUB_UPGRADE_RC:-0}" ;;
+  rollback) exit "${STUB_ROLLBACK_RC:-0}" ;;
   template|get) [[ "$1" == template || -z "${STUB_NO_RELEASE-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
        rel="$2"; [[ "$1" == template ]] || rel="$3"  # the release: helm template REL, helm get manifest REL
        printf -- '---\nkind: Job\nmetadata:\n  name: svc-migrate-r2\n  labels:\n    app.kubernetes.io/component: migration\n'
@@ -66,6 +67,7 @@ STUB
 #!/usr/bin/env bash
 echo "curl $*" >> "$LOG"
 case "$*" in
+  *"/health"*) [[ -z "${STUB_HEALTH_DOWN-}" ]] || exit 7 ;;&
   *"https://ghcr.io/token?scope=repository:"*) echo '{"token":"anon"}' ;;
   *"https://ghcr.io/v2/"*/manifests/*)
     code=200
@@ -960,4 +962,53 @@ STUB
   run grep -q -- "--header-file" "$LOG"
   [ "$status" -ne 0 ]
   [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
+}
+
+@test "a failed rollback after a failed check says both failed, what runs and where the runbook page is" {
+  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 run -9 bash "$SCRIPT"
+  [ "$status" -eq 9 ]
+  [[ "$output" == *"verify or smoke failed in dev AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
+  [[ "$output" == *"the new revision may still be running"* ]]
+  [[ "$output" == *"wiki/operations-runbook.md#rolling-back-a-deployment"* ]]
+}
+
+@test "jq failing while the pull check reads the image values stops the deploy, with a message" {
+  real_jq="$(command -v jq)"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"\\(.registry) \\(.repository)"*) exit 5 ;; esac\nexec "%s" "$@"\n' "$real_jq" > "$B/jq"
+  chmod +x "$B/jq"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the image values of backend"* ]]
+  [[ "$output" != *"its pull is not checked"* ]]
+  run ! grep -q "helm upgrade" "$LOG"
+}
+
+@test "a missing tool is named with exit 127 before any call" {
+  mkdir "$BATS_TEST_TMPDIR/few"
+  ln -s "$(command -v dirname)" "$BATS_TEST_TMPDIR/few/dirname"
+  for t in helm kubectl curl; do ln -s "$BATS_TEST_TMPDIR/bin/$t" "$BATS_TEST_TMPDIR/few/$t"; done
+  run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"missing tool(s): jq python3"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "a backend that never answers on the local address is said before the smoke test starts" {
+  STUB_HEALTH_DOWN=1 SMOKE_WAIT_TRIES=2 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the backend did not answer on 127.0.0.1:8000 after 2 tries; the smoke test starts anyway"* ]]
+  grep -q "^smoke --base-url http://127.0.0.1:8000" "$LOG"
+}
+
+@test "a backend that answers is not warned about" {
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"did not answer"* ]]
+}
+
+@test "a public address that never answers is said before the public smoke test starts" {
+  STUB_HEALTH_DOWN=1 DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org \
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"https://svc-pr-7.preview.example.org did not answer after 1 tries; the smoke test starts anyway"* ]]
 }
