@@ -191,14 +191,48 @@ teardown() {
   done
 }
 
-@test "deploy passes --release, --values, --set and the namespaces through" {
+@test "deploy passes --release, --values, --set and -n through to k8s-env.sh; --db-ns stays with verify" {
   local a="$BATS_TEST_TMPDIR/a.yaml" b="$BATS_TEST_TMPDIR/b.yaml"
   touch "$a" "$b"
-  run bash "$SCRIPT" deploy --env qa --release acme --values "$a" --values "$b" --set k=v --set z=1 -n ns1 --db-ns ns1-db --dry-run
+  run bash "$SCRIPT" deploy --env qa --release acme --values "$a" --values "$b" --set k=v --set z=1 -n ns1 --db-ns other-db --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"app ns: ns1 (explicit)"* ]]
+  [[ "$output" == *"app namespace: ns1   db namespace: other-db"* ]]
+  [[ "$output" == *"k8s-env.sh apply --env qa --release acme --namespace ns1 --values $a --values $b --set k=*** --set z=*** --dry-run"* ]]
+  run ! grep -E "⇢ .*db-ns|⇢ .*other-db" <<<"$output"   # k8s-env.sh has no --db-ns: the chart derives the database namespace
+}
+
+@test "the dry deploy line has --namespace only when -n was given" {
+  run bash "$SCRIPT" deploy --env dev --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"k8s-env.sh apply --env dev --release demo --dry-run"* ]]
+  [[ "$output" != *"--namespace"* ]]
+  run bash "$SCRIPT" all --env dev --release acme --namespace ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"k8s-env.sh apply --env dev --release acme --namespace ns1 --dry-run"* ]]
+}
+
+@test "the database namespace is <app namespace>-db: from -n, from the default of two environments, and --db-ns only moves verify" {
+  run bash "$SCRIPT" deploy --env dev --dry-run
+  [[ "$output" == *"app namespace: demo-dev   db namespace: demo-dev-db"* ]]
+  run bash "$SCRIPT" deploy --env qa --dry-run
+  [[ "$output" == *"app namespace: demo-qa   db namespace: demo-qa-db"* ]]
+  run bash "$SCRIPT" deploy --env dev -n ns1 --dry-run
   [[ "$output" == *"app namespace: ns1   db namespace: ns1-db"* ]]
-  [[ "$output" == *"k8s-env.sh apply --env qa --release acme --values $a --values $b --set k=*** --set z=*** --dry-run"* ]]
+  run bash "$SCRIPT" deploy --env dev -n ns1 --db-ns other --dry-run
+  [[ "$output" == *"app namespace: ns1   db namespace: other"* ]]
+}
+
+@test "verify -n NS reads the database Secret in NS-db; --db-ns OTHER in OTHER" {
+  run bash "$SCRIPT" verify --env dev -n ns1
+  [ "$status" -eq 0 ]
+  stub_called "get secret -n ns1-db demo-db-credentials"
+  stub_called "get secret -n ns1 demo-secret"
+  : > "$STUB_LOG"
+  run bash "$SCRIPT" verify --env dev -n ns1 --db-ns other
+  [ "$status" -eq 0 ]
+  stub_called "get secret -n other demo-db-credentials"
+  run ! stub_called "ns1-db"
 }
 
 @test "deploy to local adds --set edge.mode=tunnel unless --set edge.mode= is given" {
@@ -455,6 +489,20 @@ fake_charts() { rm "$BATS_TEST_TMPDIR/repo/charts"; cp -R "$REPO_ROOT/charts" "$
   stub_called "helm upgrade --install demo "
   stub_called "/values.preview.yaml "
   stub_called "--set secrets.dbPassword=SENTINEL -n demo-preview"
+}
+
+@test "deploy -n NS through the real k8s-env.sh: helm, the bootstrap and verify all use NS and NS-db" {
+  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" template "*|*" get manifest "*) cat "$MANIFEST" ;; esac'
+  stub yq 'exec "$REAL_YQ" "$@"'
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl.healthy"
+  stub kubectl 'case "$*" in "apply -f -") cat >/dev/null ;; *) exec "${0}.healthy" "$@" ;; esac'
+  run bash "$SCRIPT" deploy --env dev -n ns1
+  [ "$status" -eq 0 ]
+  grep -E "^helm upgrade --install demo .* -n ns1( |$)" "$STUB_LOG"
+  grep -E "^helm template bootstrap " "$STUB_LOG" | grep -qF -- "--set-string namespace=ns1"
+  stub_called "get secret -n ns1-db demo-db-credentials"
+  stub_called "get deploy,rs -n ns1"
+  run ! grep -E "^kubectl .*demo-dev" "$STUB_LOG"
 }
 
 @test "--help needs no tool: stdout, exit 0, empty stderr, even with a bad request limit" {

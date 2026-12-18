@@ -41,8 +41,10 @@
 #                       regular file: sops exec-file --no-fifo FILE '...' (after a Ctrl-C, look for the
 #                       decrypted file in the temp directory: sops may leave it there)
 #       --set KEY=VALUE override a single value, repeatable
-#   -n, --namespace NS  app namespace override        (default: <release>-<env>)
-#       --db-ns NS      db namespace override         (default: <release>-<env>-db)
+#   -n, --namespace NS  app namespace override        (default: <release>-<env>); deploy and all
+#                       pass it to k8s-env.sh, so the release lands where verify looks
+#       --db-ns NS      db namespace override         (default: <app namespace>-db); it only says where
+#                       verify looks: the chart derives the database's namespace, --db-ns does not move it
 #       --port N        local port for the verify port-forward; refused with exit 2 when
 #                       busy (default: a free port is picked)
 #       --dry-run       print every mutating command, execute nothing
@@ -113,6 +115,7 @@ ACTION="all"
 DEPLOY_ENV="local"
 DEPLOY_RELEASE="${DEPLOY_RELEASE:-your-service-name}"
 NAMESPACE=""
+EXPLICIT_NAMESPACE=""   # NAMESPACE as the user gave it (-n), before resolve_namespaces fills the default
 DB_NAMESPACE=""
 VERIFY_PORT=""
 DRY_RUN="${DRY_RUN:-false}"
@@ -150,8 +153,10 @@ Options:
       --values FILE   extra values file or pipe, repeatable (added after values.<env>.yaml);
                       encrypted: sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
       --set KEY=VALUE override a single value, repeatable
-  -n, --namespace NS  app namespace override   (default: <release>-<env>)
-      --db-ns NS      db namespace override    (default: <release>-<env>-db)
+  -n, --namespace NS  app namespace override   (default: <release>-<env>); deploy and all
+                      pass it to k8s-env.sh
+      --db-ns NS      db namespace verify reads (default: <app namespace>-db); it does not move the
+                      database: the chart derives that name
       --port N        local port for the verify port-forward (default: a free one;
                       exit 2 if N is busy)
       --dry-run       print mutating commands, execute nothing
@@ -269,6 +274,7 @@ pick_free_port() {
 # The chart's namespaces follow a deterministic convention (lib_helm_ns): app ns
 # = <release>-<env>, db ns = <app>-db. There is no overlay to render for names.
 resolve_namespaces() {
+  EXPLICIT_NAMESPACE="${NAMESPACE}"
   if [ -n "${NAMESPACE}" ]; then
     log_meta "app ns: ${NAMESPACE} (explicit)"
   else
@@ -276,7 +282,7 @@ resolve_namespaces() {
     [ -n "${NAMESPACE}" ] || die "could not resolve app namespace for env '${DEPLOY_ENV}'; pass --namespace"
   fi
   if [ -z "${DB_NAMESPACE}" ]; then
-    DB_NAMESPACE="$(lib_helm_ns db "${DEPLOY_ENV}")"
+    DB_NAMESPACE="${NAMESPACE}-db"   # the chart derives it from the app namespace (chart.dbNamespace)
   fi
   log_meta "app namespace: ${NAMESPACE}   db namespace: ${DB_NAMESPACE}"
 }
@@ -613,6 +619,8 @@ cmd_deploy() {
   # reuse it rather than reimplementing the flow. No secret is injected here.
   # `shown` is what gets printed: the same list with every user --set value hidden (as in the banner).
   local -a args=("apply" "--env" "${DEPLOY_ENV}" "--release" "${DEPLOY_RELEASE}") shown=()
+  # -n goes to k8s-env.sh: the release lands in the namespace verify reads. Without -n its own default stays.
+  [ -z "${EXPLICIT_NAMESPACE}" ] || args+=("--namespace" "${EXPLICIT_NAMESPACE}")
   local vf; for vf in "${EXTRA_VALUES[@]}"; do args+=("--values" "${vf}"); done
   shown=("${args[@]}")
   local s;  for s  in "${SET_ARGS[@]}"; do
