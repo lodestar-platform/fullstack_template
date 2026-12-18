@@ -188,3 +188,11 @@ exit "${SYFT_RC:-0}"'
   [[ "$output" == *"Unexpected argument: stray"* ]]
   [ ! -e "$OUT/sbom/index.json" ]
 }
+
+@test "-F is read after the extension is chosen: syft gets the format, the file keeps .cdx" { # bug: fixed in T2c3
+  printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
+  run bash "$SCRIPT" -q -O "$OUT" -F spdx-json
+  [ "$status" -eq 0 ]
+  stub_called "-o spdx-json"
+  [ -f "$OUT/sbom/demo.image.sbom.cdx.json" ]
+}
