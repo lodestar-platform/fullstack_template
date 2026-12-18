@@ -31,8 +31,8 @@ JUSTIFICATIONS = {
 # Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Three were changed
 # once since, with the owner's approval (check-ci-hardening.sh: wording only;
 # tools-install.sh: download retries; scan-vulnerabilities.sh: a failed report write is an error,
-# stray options and words exit 2; check-ci-hardening.sh: unknown options exit 2, the linter runs once;
-# tools-install.sh: shared cleanup registry, fixed-string checksum match).
+# stray options and words exit 2; check-ci-hardening.sh: unknown options exit 2, the linter runs
+# once; tools-install.sh: shared cleanup registry, fixed-string checksum match).
 FROZEN_BLOBS = {
     "_helpers.sh": "6e0ba1f1e1881b7b7cd4b6d8bf202b73f3aced9a",
     "sbom-generate.sh": "35889cdaf07d3f95ac2a82e9ced6188481159e2f",

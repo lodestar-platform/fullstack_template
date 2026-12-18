@@ -1067,6 +1067,19 @@ def lint(docs: list[Doc]) -> list[Finding]:
     return sorted(findings, key=lambda f: (f.file, f.line, f.check))
 
 
+def _write_report(json_file: Path, report: str) -> bool:
+    """Write the JSON report in one step (a temp file, then a rename); False if it can't be."""
+    tmp_file = json_file.with_name(json_file.name + f".{os.getpid()}.tmp")
+    try:
+        tmp_file.write_text(report + "\n")
+        tmp_file.replace(json_file)
+    except OSError as exc:
+        tmp_file.unlink(missing_ok=True)
+        print(f"ci_hardening_lint: cannot write {json_file}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def main(argv: list[str]) -> int:
     args = argv[1:]
     as_json = "--json" in args
@@ -1097,15 +1110,8 @@ def main(argv: list[str]) -> int:
         },
         indent=2,
     )
-    if json_file is not None:
-        tmp_file = json_file.with_name(json_file.name + f".{os.getpid()}.tmp")
-        try:
-            tmp_file.write_text(report + "\n")
-            os.replace(tmp_file, json_file)
-        except OSError as exc:
-            tmp_file.unlink(missing_ok=True)
-            print(f"ci_hardening_lint: cannot write {json_file}: {exc}", file=sys.stderr)
-            return USAGE_ERROR
+    if json_file is not None and not _write_report(json_file, report):
+        return USAGE_ERROR
     if as_json:
         print(report)
     else:

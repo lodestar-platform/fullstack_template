@@ -204,7 +204,8 @@ def test_json_file_option_writes_the_same_report_while_printing_the_human_one(
 
 
 def test_json_file_that_cannot_be_written_is_a_usage_error(tmp_path: Path) -> None:
-    result = run_lint(FIXTURES / "all-good" / "pass", "--json-file", str(tmp_path / "no" / "r.json"))
+    out = tmp_path / "no" / "r.json"
+    result = run_lint(FIXTURES / "all-good" / "pass", "--json-file", str(out))
     assert result.returncode == USAGE_ERROR
     assert "cannot write" in result.stderr
     assert not list(tmp_path.rglob("*.tmp"))
