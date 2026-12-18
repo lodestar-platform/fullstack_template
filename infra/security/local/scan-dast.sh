@@ -171,7 +171,7 @@ fi
 # the EXIT trap tears the started container down.
 ready=0
 for ((i = 0; i < DAST_HEALTH_RETRIES; i++)); do
-  if run "$CURL_BIN" -fsS "${DAST_TARGET_URL%/}${DAST_HEALTH_PATH}" >/dev/null 2>&1; then
+  if run "$CURL_BIN" -fsS --noproxy '127.0.0.1,localhost,::1' "${DAST_TARGET_URL%/}${DAST_HEALTH_PATH}" >/dev/null 2>&1; then
     ready=1
     break
   fi

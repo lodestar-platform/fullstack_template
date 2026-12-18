@@ -50,7 +50,7 @@ esac'
   [ "$status" -eq 0 ]
   stub_called "--publish 127.0.0.1::3000 frontend-deployment-id-check:"
   stub_called "docker port frontend-deployment-id-check-"
-  stub_called "curl -fsS --max-time 3 http://127.0.0.1:41234/"
+  stub_called "curl -fsS --noproxy * --max-time 3 http://127.0.0.1:41234/"
 }
 
 @test "the container and the image are removed by their exact names on success" {
@@ -161,4 +161,14 @@ esac'
   [[ "$stderr" == *"stub log line two"* ]]
   run ! stub_called "curl "
   stub_called "docker rm -f frontend-deployment-id-check-"
+}
+
+@test "behind a proxy the page is fetched without asking the proxy" {
+  # shellcheck disable=SC2016 # the stub body is expanded by the stub
+  stub curl '[[ -z "${http_proxy:-}" || "$*" == *"--noproxy"* ]] || { echo "asked the proxy" >> "$STUB_LOG"; exit 7; }
+printf "%s" "$STUB_PAGE"'
+  http_proxy=http://127.0.0.1:9 STUB_PAGE="$PAGE" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  run ! stub_called "asked the proxy"
+  stub_called "curl -fsS --noproxy * --max-time 3 http://127.0.0.1:41234/"
 }

@@ -117,7 +117,7 @@ case "${FORMAT}" in txt|json|junit) ;; *) LIB_EXIT=2 die "unknown --format ${FOR
 
 BASE_URL="${BASE_URL%/}"   # strip trailing slash
 # No -f: we inspect status codes ourselves, so a 4xx/5xx must not abort curl.
-CURL_OPTS=(-sS --max-time "${TIMEOUT_SECONDS}" -o - -w $'\n%{http_code}')
+CURL_OPTS=(-sS --noproxy '127.0.0.1,localhost,::1' --max-time "${TIMEOUT_SECONDS}" -o - -w $'\n%{http_code}')
 # A dry run prints CURL_OPTS and sends nothing, so it shows no connect limit.
 [ "${DRY_RUN}" = "true" ] || CURL_OPTS+=(--connect-timeout "${TIMEOUT_SECONDS}")
 [ "${INSECURE}" = "true" ] && CURL_OPTS+=(-k)

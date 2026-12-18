@@ -70,6 +70,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **Calls to this machine skip the proxy.** `deploy-env.sh`, `e2e.sh verify`, `kind-deploy.sh`, `frontend-deployment-id-check.sh`, `smoke-test.sh`, the DAST health probe and the curl probe of `rebuild-and-roll.sh` pass `--noproxy` to curl, so behind a company proxy a healthy local service no longer fails its check or passes on the proxy's page. Public addresses keep the proxy. See [troubleshooting](wiki/troubleshooting.md#a-local-health-check-fails-behind-a-company-proxy).
 - **`render-floor.sh` no longer passes what it cannot judge.** With nothing on stdin, the minimums `''`, `08`, `-1` and `0` passed; MIN must now be a whole number from 1 to 9999 (`08` is 8), anything else is exit 2 before stdin is read. A read error of `grep` is exit 2, not "no resources".
 - **`check-placeholder-leftovers.sh` finds what it missed.** A path with a non-ASCII letter, a dangling link with the name, the placeholder inside a binary file (printed as a path) and the capital form (the adapter rewrites it) are hits; paths are read NUL-separated, and a failing `git ls-files` stops the check with exit 1 and git's message instead of counting as "none".
 - **`chart-predates-bootstrap.sh` reads `kind: "Role"`, `kind: Role # note` and CRLF line ends,** which it answered "does not predate" (1). A chart that renders nothing, or a render with no `kind:` line, is 2, not 1.

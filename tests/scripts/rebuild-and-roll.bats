@@ -120,3 +120,8 @@ _interval_run() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"skip frontend (not in --only)"* ]]
 }
+
+@test "the curl health probe skips a proxy for this machine, and only for it" {
+  probe="$(bash -c 'die() { exit 1; }; eval "$(sed -n "/^build_probe() {/,/^}/p" "$1")"; build_probe curl 8000 /health' _ "$SCRIPT")"
+  [[ "$probe" == "curl -fsS --noproxy '*' --max-time 5 'http://127.0.0.1:8000/health'" ]]
+}

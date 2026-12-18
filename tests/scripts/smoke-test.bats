@@ -309,3 +309,15 @@ STUB
   [ "$status" -eq 1 ]
   [ "$(grep -c '^DELETE ' "$LOG")" -eq 1 ]
 }
+
+@test "behind a proxy a local base URL skips the proxy, and a public one is not told to" {
+  cat > "$B/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$LOG"
+[[ -z "${http_proxy:-}" || "$*" == *"--noproxy 127.0.0.1,localhost,::1"* ]] || { echo "asked the proxy" >> "$LOG"; exit 7; }
+printf '{}\n200'
+STUB
+  http_proxy=http://127.0.0.1:9 run bash "$SCRIPT" --base-url http://127.0.0.1:9
+  run ! grep -q "asked the proxy" "$LOG"
+  run ! grep -q -- "--noproxy [*]" "$LOG"
+}

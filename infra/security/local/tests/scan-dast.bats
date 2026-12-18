@@ -127,6 +127,7 @@ _repo() {
   # app started, health probed, ZAP invoked against the target.
   grep -qF -- '-d' "$DOCKER_ARGV"
   grep -qF 'http://localhost:8000/api/v1/healthz' "$CURL_ARGV"
+  grep -qF -- "--noproxy 127.0.0.1,localhost,::1" "$CURL_ARGV"   # a local target skips a proxy
   grep -qF 'zap-baseline.py' "$DOCKER_ARGV"
   grep -qF 'http://localhost:8000' "$DOCKER_ARGV"
   # both records written; the merged SARIF is a 2.1.0 SARIF doc.
