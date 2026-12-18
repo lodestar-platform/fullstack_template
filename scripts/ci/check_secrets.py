@@ -448,7 +448,7 @@ def _var_hit(word: str, ctx: Ctx) -> bool:
     """A use of a variable (or of a field of it): its assignments are judged under a secret key.
     For a field, a literal in a dict counts only under a password-like key or that field."""
     name, *path = word.split(".")
-    if not (ctx.secret or ctx.part) or name in ctx.seen or name not in ctx.assigns:
+    if name in ctx.seen or name not in ctx.assigns:
         return False
     ctx.seen.add(name)
     try:
