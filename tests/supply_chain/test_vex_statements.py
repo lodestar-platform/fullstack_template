@@ -28,20 +28,25 @@ JUSTIFICATIONS = {
     "vulnerable_code_cannot_be_controlled_by_adversary",
     "inline_mitigations_already_exist",
 }
-# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Five were changed
+# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Six were changed
 # once since, with the owner's approval (check-ci-hardening.sh: wording only;
 # tools-install.sh: download retries; scan-vulnerabilities.sh: a failed report write is an error,
 # stray options and words exit 2; sbom-generate.sh: -p (which also turns project SBOMs on) and -F
 # take effect; scan-licenses.sh: with no policy set it uses grant.yaml or lists, a policy file that
-# is not there exits 2; both refuse stray words).
+# is not there exits 2; both refuse stray words; verify-image-digest.sh: the digest env is parsed as
+# data, never sourced, and --digest must be a variable name). Two of them once more:
+# check-ci-hardening.sh: unknown options exit 2, the linter runs once; tools-install.sh: shared
+# cleanup registry, fixed-string checksum match. Three more: sbom-generate.sh,
+# scan-vulnerabilities.sh and scan-licenses.sh: -v logs the scanner commands (arguments quoted,
+# credentials hidden) instead of set -x.
 FROZEN_BLOBS = {
     "_helpers.sh": "6e0ba1f1e1881b7b7cd4b6d8bf202b73f3aced9a",
-    "sbom-generate.sh": "fcdd55d32566f771c1227c00dba2cab34c06c1f8",
-    "scan-vulnerabilities.sh": "aa6eb4e31a191580906f7dea938e132d85ea661b",
-    "scan-licenses.sh": "ca312261d7a99ad792f0587f9007b5c88a962ca2",
-    "check-ci-hardening.sh": "7ddce5a99d9bc1dc00a9ea33d93e2cb06123327e",
-    "tools-install.sh": "ad7fd00f6d3f36453bbe5376192d5a8207a79ee0",
-    "verify-image-digest.sh": "0c7a9740a2e5b81eff18d6a2e486c733d3161d61",
+    "sbom-generate.sh": "cf5af25e4315e6cc2bba486154e658c9200f820a",
+    "scan-vulnerabilities.sh": "d6ea6436c31d8899434cfe5b38974764848cf395",
+    "scan-licenses.sh": "a91911042fc0996171da90ab1600d26d6bcae9dc",
+    "check-ci-hardening.sh": "da26d2af3a47895e687e0e867690ed6ab1a5f196",
+    "tools-install.sh": "74dd2a0d2c6e40e1856dc2264517180d8f3b84b2",
+    "verify-image-digest.sh": "fd4f9dab60247881e577c7e89a1b824f1359eaef",
 }
 TODAY = datetime.now(UTC).date()
 FUTURE = (TODAY + timedelta(days=30)).isoformat()
