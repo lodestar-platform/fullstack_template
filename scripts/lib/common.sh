@@ -440,7 +440,7 @@ need_env() {   # locals are _ne_*: a local named like a KEY would shadow the loo
 need_file() {
   local f q bad=0
   for f in "$@"; do
-    printf -v q '%q' "${f}"
+    _lib_qpath "${f}"; q="${REPLY}"
     if [[ ! -e "${f}" ]]; then
       fail "file not found: ${f}; check the path"; bad=1
     elif [[ ! -f "${f}" ]]; then
@@ -452,11 +452,24 @@ need_file() {
   [[ ${bad} -eq 0 ]] || exit 2
 }
 
+# _lib_qpath PATH — sets REPLY to PATH as a shell word for a fix text (S28): shown the way
+# people see it first (_lib_display: repo-relative or ~/, masked, S93), then %q-quoted, so a
+# HOME with a space still matches; a leading ~/ stays unquoted so the shell expands it.
+_lib_qpath() {
+  local tilde='~'
+  _lib_display "$1"
+  if [[ "${REPLY}" == "${tilde}/"* ]]; then
+    printf -v REPLY '%s/%q' "${tilde}" "${REPLY#"${tilde}/"}"
+  else
+    printf -v REPLY '%q' "${REPLY}"
+  fi
+}
+
 # _lib_stat_om PATH — sets REPLY to "UID OCTALMODE" from ONE stat call (owner and mode
 # cannot differ between two calls). GNU `stat -c '%u %a'`; else BSD/macOS
 # `stat -f '%u %Mp%Lp'` (M: setuid/setgid/sticky digit, L: rwx digits). Returns 1 if both fail.
 _lib_stat_om() {
-  REPLY="$(stat -c '%u %a' -- "$1" 2>/dev/null)" || REPLY="$(stat -f '%u %Mp%Lp' "$1" 2>/dev/null)" || return 1
+  REPLY="$(stat -c '%u %a' -- "$1" 2>/dev/null)" || REPLY="$(stat -f '%u %Mp%Lp' -- "$1" 2>/dev/null)" || return 1
 }
 
 # need_secret_file PATH... (S32) — every PATH holds a secret: it must exist, be a regular
@@ -469,12 +482,13 @@ _lib_stat_om() {
 # One ✗ line per problem naming the fix, all paths checked, then exit 2. It never reads or
 # prints the content. Limits: the check and the later use of the file are two steps, and
 # shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
-# in the mode bits, so a file can pass and still be shared.
+# in the mode bits, so a file can pass and still be shared. Only the immediate parent is
+# checked: an ancestor that others can write (no sticky bit) still allows a later swap.
 need_secret_file() {
   local f q dir bad=0 uid mode
   [[ $# -gt 0 ]] || { fail "need_secret_file: a path is required"; exit 2; }
   for f in "$@"; do
-    printf -v q '%q' "${f}"
+    _lib_qpath "${f}"; q="${REPLY}"
     if [[ -z "${f}" ]]; then
       fail "need_secret_file: an empty path; pass the secret file's path"; bad=1; continue
     elif [[ -L "${f}" ]]; then
@@ -494,12 +508,12 @@ need_secret_file() {
     if (( (8#${mode} & 8#7177) != 0 )); then
       fail "secret file mode is ${mode}, want 600 or stricter: ${f}; run chmod 600 ${q}"; bad=1
     fi
-    dir="$(cd -P -- "$(dirname -- "${f}")" 2>/dev/null && pwd -P)" || dir=""
+    dir="$(CDPATH='' cd -P -- "$(dirname -- "${f}")" 2>/dev/null && pwd -P)" || dir=""
     if [[ -z "${dir}" ]] || ! _lib_stat_om "${dir}"; then
       fail "cannot read the directory of ${f}; check that it exists"; bad=1; continue
     fi
     read -r uid mode <<<"${REPLY}"
-    printf -v q '%q' "${dir}"
+    _lib_qpath "${dir}"; q="${REPLY}"
     if [[ "${uid}" != "${EUID}" && "${uid}" != "0" ]]; then
       fail "directory of the secret file is owned by someone else: ${dir}; move the file to your own directory"; bad=1
     elif (( (8#${mode} & 8#002) != 0 && (8#${mode} & 8#1000) == 0 )); then

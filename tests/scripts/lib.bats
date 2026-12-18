@@ -619,6 +619,20 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$status" -eq 0 ]
 }
 
+@test "need_secret_file ignores an exported CDPATH when it resolves the parent" {
+  d="$BATS_TEST_TMPDIR/d"; mkdir "$d"; chmod 755 "$d"; f="$d/s.env"; : >"$f"; chmod 600 "$f"
+  CDPATH="$BATS_TEST_TMPDIR" run lib "cd '$BATS_TEST_TMPDIR' && need_secret_file d/s.env"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "need_secret_file shows a home directory with a space as ~ in the quoted fix" {
+  h="$BATS_TEST_TMPDIR/home dir"; mkdir "$h"; chmod 700 "$h"; f="$h/my s.env"; : >"$f"; chmod 644 "$f"
+  HOME="$h" run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file mode is 644, want 600 or stricter: ~/my s.env; run chmod 600 ~/my\\ s.env" ]
+}
+
 @test "need_secret_file refuses a file or a directory owned by someone else" {
   f="$BATS_TEST_TMPDIR/s.env"; : >"$f"; chmod 600 "$f"
   stub stat 'if [[ $1 == -c ]]; then echo "4242 600"; else exit 1; fi'
