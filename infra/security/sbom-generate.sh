@@ -63,13 +63,6 @@ VERBOSE=false
 
 export SYFT_CHECK_FOR_APP_UPDATE="${SYFT_CHECK_FOR_APP_UPDATE:-false}"
 
-case "$SBOM_FORMAT" in
-  cyclonedx-json) SBOM_EXT="cdx" ;;
-  spdx-json)      SBOM_EXT="spdx" ;;
-  syft-json)      SBOM_EXT="syft" ;;
-  *) die "Unsupported SBOM format: $SBOM_FORMAT" ;;
-esac
-
 # ---------- Usage ----------
 usage() {
   cat <<'USAGE'
@@ -139,6 +132,14 @@ if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
 else
   mapfile -t PROJECTS < <(cfg '.paths.projects[]')
 fi
+
+# -F is parsed above, so the extension follows it.
+case "$SBOM_FORMAT" in
+  cyclonedx-json) SBOM_EXT="cdx" ;;
+  spdx-json)      SBOM_EXT="spdx" ;;
+  syft-json)      SBOM_EXT="syft" ;;
+  *) die "Unsupported SBOM format: $SBOM_FORMAT" ;;
+esac
 
 # ---------- Pre-flight ----------
 # Use the shared runtime's need_cmd (names every missing command at once)

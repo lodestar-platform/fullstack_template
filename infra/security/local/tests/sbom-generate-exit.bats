@@ -189,10 +189,17 @@ exit "${SYFT_RC:-0}"'
   [ ! -e "$OUT/sbom/index.json" ]
 }
 
-@test "-F is read after the extension is chosen: syft gets the format, the file keeps .cdx" { # bug: fixed in T2c3
+@test "-F sets the format before the extension is chosen: syft gets it and the file is .spdx.json" {
   printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
   run bash "$SCRIPT" -q -O "$OUT" -F spdx-json
   [ "$status" -eq 0 ]
   stub_called "-o spdx-json"
-  [ -f "$OUT/sbom/demo.image.sbom.cdx.json" ]
+  [ -f "$OUT/sbom/demo.image.sbom.spdx.json" ]
+  [ ! -e "$OUT/sbom/demo.image.sbom.cdx.json" ]
+}
+
+@test "-F with an unsupported format exits 2" {
+  run bash "$SCRIPT" -q -O "$OUT" -F bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unsupported SBOM format: bogus"* ]]
 }
