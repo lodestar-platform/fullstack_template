@@ -17,6 +17,8 @@
 #   GET  /items             → 200, JSON array
 #   POST /items → GET /items/{id} → DELETE /items/{id}   (full round-trip)
 #
+# Exit codes: 0 every check passed; 1 a check failed or a bad option; 127 curl (or python3) missing
+#
 # Output
 #   text (default), --format json, or --format junit (for CI test reports).
 #   --out FILE writes the report there; exit code is non-zero on any failure.
@@ -31,7 +33,7 @@
 #       --format txt|json|junit   report format (default: txt)
 #       --out FILE          write the report to FILE (in addition to stdout)
 #   -k, --insecure          allow insecure TLS (self-signed local certs)
-#   -t, --timeout SECS      per-request timeout (default: 10)
+#   -t, --timeout SECS      per-request limit, for the connect and for the whole request (default: 10)
 #   -p, --path prefix       base path prefix (e.g. /api/v1)   (default: /api/v1)
 #       --dry-run           print the checks, hit nothing
 #   -h, --help
@@ -72,7 +74,7 @@ Options:
       --format txt|json|junit   report format (default: txt)
       --out FILE          write the report to FILE (in addition to stdout)
   -k, --insecure          allow insecure TLS (self-signed local certs)
-  -t, --timeout SECS      per-request timeout (default: 10)
+  -t, --timeout SECS      per-request limit, for the connect and for the whole request (default: 10)
   -p, --path prefix       base path prefix (default: /api/v1)
       --dry-run           print the checks, hit nothing
   -h, --help            show this help
@@ -108,7 +110,7 @@ done
 
 BASE_URL="${BASE_URL%/}"   # strip trailing slash
 # No -f: we inspect status codes ourselves, so a 4xx/5xx must not abort curl.
-CURL_OPTS=(-sS --max-time "${TIMEOUT_SECONDS}" -o - -w $'\n%{http_code}')
+CURL_OPTS=(-sS --connect-timeout "${TIMEOUT_SECONDS}" --max-time "${TIMEOUT_SECONDS}" -o - -w $'\n%{http_code}')
 [ "${INSECURE}" = "true" ] && CURL_OPTS+=(-k)
 [ -n "${HOST_HEADER}" ] && CURL_OPTS+=(-H "Host: ${HOST_HEADER}")
 if [ -n "${HEADER_FILE}" ]; then
@@ -255,6 +257,7 @@ else
   lib_banner "smoke-test" "base=${BASE_URL}  prefix=${PREFIX}  format=${FORMAT}"
 fi
 need_cmd curl
+[ "${DRY_RUN}" = "true" ] || need_cmd python3   # the item round-trip reads the created id with it
 run_checks
 
 report="$(emit_report)"
