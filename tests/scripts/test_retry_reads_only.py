@@ -55,10 +55,7 @@ TOOLS = {
     ),
     "helm": (
         _w("-n --namespace --kube-context --kubeconfig"),
-        _r(
-            "list|get|status|history|show|template|lint|version|search|pull|repo list"
-            "|dependency list|verify"
-        ),
+        _r("list|get|status|history|show|version|search|pull|repo list|dependency list|verify"),
     ),
     "tofu": (
         _w("-chdir"),
@@ -100,6 +97,9 @@ BEFORE_COMMAND = SEPARATORS | _w(
 )
 EXEMPT = re.compile(r"#\s*standard S53:(.*)$")
 ASSIGN = re.compile(r"[A-Za-z_]\w*=")
+SUBSTITUTION = re.compile(r"\$\(|`|<\(|>\(")
+# Each retry.sh, and each word retry followed later by ` -- `: these must all be parsed calls.
+MENTION = re.compile(r"retry\.sh|\bretry\b(?!\.sh)(?=.*\s--(\s|$))")
 SHELL_C = re.compile(r"-[eux]*c[eux]*")
 NOT_READ = "not a known read"
 
@@ -264,7 +264,10 @@ def _calls(tokens: list[str]) -> list[list[str]]:
         else:
             continue
         cmd: list[str] = []
-        for t in rest:
+        for j, t in enumerate(rest):
+            if t in {"$", "<", ">"} and rest[j + 1 : j + 2] == ["("]:
+                cmd.append(f"{t}(")  # a substitution: never a read
+                break
             if t in SEPARATORS:
                 break
             cmd.append(t)
@@ -288,9 +291,8 @@ def _logical_lines(codes: list[str]) -> list[tuple[int, int, str]]:
     return out
 
 
-def _mentioned(key: str, path: str, code: str) -> bool:
-    file, _, fragment = key.partition(" :: ")
-    return file == path and fragment in code
+def _substitution(cmd: list[str]) -> bool:
+    return any(SUBSTITUTION.search(w) for w in cmd)
 
 
 def scan_text(text: str, path: str, table: dict[str, str], used: set[str]) -> list[str]:
@@ -307,17 +309,18 @@ def scan_text(text: str, path: str, table: dict[str, str], used: set[str]) -> li
         if ex and not ex.group(1).strip():
             problems.append(f"{path}:{start}: the `# standard S53:` exemption has no reason")
             continue
-        if not calls and "retry.sh" in code:
-            hit = next((k for k in MENTIONS if _mentioned(k, path, code)), None)
-            if hit:
-                used.add(hit)
+        if len(MENTION.findall(code)) > len(calls):
+            key = f"{path} :: {code.strip()}"
+            if key in MENTIONS:
+                used.add(key)
             elif not ex:
                 problems.append(
-                    f"{path}:{start}: retry.sh is named but not called; call retry.sh directly"
-                    " (not through a variable), or add the line to MENTIONS"
+                    f"{path}:{start}: retry is named here in a way this test cannot check;"
+                    " call it directly (retry.sh or `retry --`, not through a variable, a string,"
+                    " a wrapper or a substitution), or add the line to MENTIONS"
                 )
         for cmd in calls:
-            if not ex and not (cmd and is_read(cmd, table, used)):
+            if not ex and not (cmd and is_read(cmd, table, used) and not _substitution(cmd)):
                 shown = " ".join(cmd) or "(nothing: the wrapped command must be on the same line)"
                 problems.append(f"{path}:{start}: retry wraps `{shown}`: {NOT_READ}")
     return problems
@@ -374,7 +377,8 @@ READS = [
     "kubectl auth can-i get pods",
     "kubectl rollout status deploy/a",
     "kubectl config view",
-    "helm template r chart",
+    "helm list",
+    "helm show values chart",
     "helm --kube-context x status r",
     "helm repo list",
     "tofu plan",
@@ -402,6 +406,8 @@ READS = [
     "sudo -n kubectl get pods",
     "FOO=a#b kubectl get pods",
     "bash -c 'kubectl get pods'",
+    'kubectl get pods -n "$NS"',
+    'curl -sSfL -o "$out" "${BASE}/x"',
 ]
 CHANGES = [
     "kubectl apply -f x.yaml",
@@ -442,6 +448,13 @@ CHANGES = [
     "sh -ec 'echo hi; helm install r c'",
     "FOO=a#b kubectl apply -f x",
     "env -i kubectl get pods",
+    "helm template r c --post-renderer ./x",
+    "helm lint chart",
+    "kubectl get $(kubectl delete pod p)",
+    "kubectl get `kubectl delete pod p`",
+    "kubectl get <(kubectl delete pod p)",
+    "bash -c 'kubectl get \"$(kubectl delete pod p)\"'",
+    "bash -c 'kubectl get `kubectl delete pod p`'",
     "unknown-tool run",
 ]
 
@@ -505,7 +518,7 @@ def test_a_path_kept_in_a_variable_fails_and_a_mention_needs_a_table_entry(
     found = scan(var)
     assert len(found) == 1
     assert found[0].startswith("x.sh:1:")
-    assert "call retry.sh directly" in found[0]
+    assert "call it directly" in found[0]
     mention = "paths: scripts/ci/retry.sh"
     assert len(scan(mention)) == 1
     monkeypatch.setitem(MENTIONS, "x.sh :: paths: scripts/ci/retry.sh", "a path filter")
@@ -557,3 +570,47 @@ def test_the_scan_reports_a_mutated_copy(tmp_path: Path) -> None:
     assert problems == [
         "playwright-deps.sh:32: retry wraps `kubectl apply -f x.yaml`: not a known read"
     ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "bash -c 'retry -- kubectl apply -f x'",
+        'x="$(retry -- kubectl apply -f x)"',
+        "timeout 60 retry -- kubectl apply -f x",
+        "nohup retry -- kubectl apply -f x",
+        "xargs retry -- kubectl apply -f x",
+        'eval "retry -- kubectl apply -f x"',
+        (
+            "bash scripts/ci/retry.sh 1 1 1 kubectl get x;"
+            ' bash -x "$d/retry.sh" 2 1 1 kubectl apply -f x'
+        ),
+        "retry -- kubectl get x; retry -- kubectl apply -f x; echo retry -- y",
+    ],
+)
+def test_every_mention_of_a_retry_must_be_a_parsed_call(line: str) -> None:
+    found = scan(line)
+    assert len(found) >= 1, line
+    assert found[0].startswith("x.sh:1:"), found
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "will retry in 5 s"',
+        'log_warn "retry --force"',
+        "# retry -- kubectl apply -f x",
+        "echo ok  # bash scripts/ci/retry.sh 1 1 1 kubectl apply -f x",
+        "retry() {",
+    ],
+)
+def test_a_word_that_is_not_a_retry_call_is_not_reported(line: str) -> None:
+    assert scan(line) == []
+
+
+def test_a_mention_entry_must_match_the_whole_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    line = "  paths: scripts/ci/retry.sh   "
+    monkeypatch.setitem(MENTIONS, "x.sh :: scripts/ci/retry.sh", "part of a line")
+    assert len(scan(line)) == 1
+    monkeypatch.setitem(MENTIONS, "x.sh :: paths: scripts/ci/retry.sh", "a path filter")
+    assert scan(line) == []
