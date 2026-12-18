@@ -27,9 +27,19 @@
 #   all       deploy, then verify
 #
 # Inputs (flags)
-#   -e, --env ENV       local | dev | qa | production  (default: local)
+#   -e, --env ENV       environment (default: local). deploy and all take local, dev, qa, production and
+#                       preview (scripts/k8s-bootstrap.sh knows these); render and verify take every
+#                       environment with a values.<env>.yaml in the chart (values.secret.yaml is none)
 #       --release NAME  Helm release name       (default: your-service-name)
-#       --values FILE   extra values file, repeatable (added after values.<env>.yaml)
+#       --values FILE   extra values file, repeatable (added after values.<env>.yaml): an existing
+#                       file or a pipe. For encrypted values:
+#                         sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
+#                       It does not start the deploy when decryption fails. With --values <(sops -d FILE)
+#                       helm then reads an empty file as "no values" and removes the chart's own Secret
+#                       (local and kind). A pipe can be read only once: enough for render and a normal
+#                       deploy; a deploy that first runs the one-time migrate-to-bootstrap.sh needs a
+#                       regular file: sops exec-file --no-fifo FILE '...' (after a Ctrl-C, look for the
+#                       decrypted file in the temp directory: sops may leave it there)
 #       --set KEY=VALUE override a single value, repeatable
 #   -n, --namespace NS  app namespace override        (default: <release>-<env>)
 #       --db-ns NS      db namespace override         (default: <release>-<env>-db)
@@ -45,19 +55,26 @@
 #   the run banner and a step table on stderr; verify and render keep their stdout banner.
 #
 # Environment
-#   DEPLOY_RELEASE                   release name, for the default namespace
+#   DEPLOY_RELEASE                   release name when --release is not given; same rule
 #   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on each short kubectl call of the verify sweep (default: 30); a
 #                                    positive whole number, no leading zero, else exit 2. The port-forward
 #                                    and the migration wait have none.
 #   MIGRATION_WAIT_SECONDS           how long to wait for the migration Job (default: 300)
+#   MIGRATION_POLL_SLEEP             seconds between two looks at that Job (default: 3). Both: a whole number of at
+#                                    most 9 digits, read as decimal, else exit 2
 #
-# Exit codes: 0 ok; 1 failure (a FAIL verdict, a missing values file, ...); 2 bad
-# DEPLOY_REQUEST_TIMEOUT_SECONDS, a bad or busy --port; 127 a tool is missing; 130 on INT or TERM.
+# Exit codes: 0 ok; 1 failure (a FAIL verdict, ...); 2 misuse (an unknown or forgotten option or word on the command line, a release,
+# namespace or environment that is not a DNS-1123 label, an environment with no values file, a --values that is no file or pipe, a bad or
+# busy --port, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, MIGRATION_WAIT_SECONDS, MIGRATION_POLL_SLEEP or LIB_CHART_DIR); 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
 #
 # Secrets now come from values.<env>.yaml: the chart renders the app secret and,
 # for local/dev/qa, the db-credentials secret. Nothing here injects credentials
 # by hand — production's managed DB brings its own, supplied via sealed-secrets /
 # ESO / SOPS. This script never prints a resolved DATABASE_URL or password.
+# --set values: the banner and the dry run of deploy/all show KEY=***, a usage error names an option only up to its
+# first `=`, and render prints every Secret's values and the checksum/secret annotation as ***. Not hidden, on purpose: a value set on a key that is not a
+# Secret shows in render's manifest (a ConfigMap, say), and helm's own output (its error for a malformed --set can quote
+# part of a value) is passed on as it is, because a filter around helm would end first on Ctrl-C.
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -75,6 +92,17 @@ trap 'lib_err_trap "e2e" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # registering `summary` here as well would print the table twice (every hook runs in its own subshell).
 exit_hook_add true
 trap - HUP   # the library's HUP trap would wait for a running child and print a table; HUP keeps its default, as before
+# The verify port-forward: its PID is set only while this run's kubectl runs; the hook ends it on every
+# exit (a hook runs in a subshell, so it can kill but not wait; the main path does both and clears the PID).
+# A signal between the start and the recording of the PID: E2E_PF_STARTED is set first, and the hook then takes `$!` (the last
+# background job) when it differs from E2E_PF_NOTED, the `$!` seen before the start.
+E2E_PF_PID="" E2E_PF_STARTED="" E2E_PF_NOTED=""
+e2e_pf_stop() {
+  local pid="${E2E_PF_PID}"
+  if [ -z "${pid}" ] && [ -n "${E2E_PF_STARTED}" ] && [ -n "${!:-}" ] && [ "${!}" != "${E2E_PF_NOTED}" ]; then pid="${!}"; fi
+  [ -z "${pid}" ] || kill "${pid}" 2>/dev/null || true
+}
+exit_hook_add e2e_pf_stop
 # standard S51: INT and TERM keep their own trap because both exit 130 today (the library's
 # TERM exits 143) and the blank line + "interrupted" message stay. The trap ends in `exit`,
 # so the library's EXIT hooks still run once.
@@ -115,9 +143,12 @@ Actions (default: all):
   all       deploy, then verify
 
 Options:
-  -e, --env ENV       local | dev | qa | production   (default: local)
+  -e, --env ENV       environment (default: local): deploy and all take local, dev, qa, production
+                      and preview; render and verify take every environment with a values file
+                      (values.secret.yaml is none)
       --release NAME  Helm release name       (default: your-service-name)
-      --values FILE   extra values file, repeatable (added after values.<env>.yaml)
+      --values FILE   extra values file or pipe, repeatable (added after values.<env>.yaml);
+                      encrypted: sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
       --set KEY=VALUE override a single value, repeatable
   -n, --namespace NS  app namespace override   (default: <release>-<env>)
       --db-ns NS      db namespace override    (default: <release>-<env>-db)
@@ -146,25 +177,64 @@ for _a in "$@"; do
   else ORIG_ARGS+=("${_a}"); fi
   _prev="${_a}"
 done
+# usage_die MESSAGE — a refused word of the command line or of a variable: exit 2 (misuse), its text not printed
+# (the one exception: a --values path that holds no =).
+usage_die() { log_err "$*"; exit 2; }
+# need_value OPTION [WORD] — an option's value is a word that does not start with "-": a forgotten value
+# would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. --set takes any word.
+need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || usage_die "$1 needs a value (the word after it is not printed)"; }
+# The checks below run on each value where it is parsed: the banner prints every word, also one that a later option replaces.
+# label OPTION WORD — a DNS-1123 label, as migrate-to-bootstrap.sh checks it
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+# environment WORD — any environment that has a values file (preview, an adopter's own), by the rule of k8s-env.sh
+environment() {
+  label --env "$1"
+  # values.secret.yaml holds the local secrets: it is not an environment
+  { [ "$1" != secret ] && [ -f "${LIB_REPO_ROOT}/charts/your-service-name/values.$1.yaml" ]; } || usage_die "--env must name an environment that has a values file (the text given is not printed)"
+}
+# port WORD — sets VERIFY_PORT, without leading zeros
+port() {
+  [[ "$1" =~ ^0*([1-9][0-9]{0,4})$ ]] && [ "${BASH_REMATCH[1]}" -le 65535 ] || usage_die "--port needs a number from 1 to 65535 (the text given is not printed)"
+  VERIFY_PORT="${BASH_REMATCH[1]}"
+}
+# values_file WORD — an existing file or a pipe. KEY=PASSWORD typed for --set is not one, so a word with an = is not printed.
+values_file() {
+  if [ -f "$1" ] || [ -p "$1" ]; then return 0; fi
+  [[ "$1" != *=* ]] || usage_die "--values needs an existing file or a pipe: a values file is meant here, a single value is given with --set KEY=VALUE (the text given is not printed)"
+  usage_die "--values needs an existing file or a pipe, not: $1"
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     deploy|verify|render|all)  ACTION="$1"; shift ;;
-    -e|--env)       DEPLOY_ENV="$2"; shift 2 ;;
-    --release)      DEPLOY_RELEASE="$2"; shift 2 ;;
-    --values)       EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)          SET_ARGS+=("$2"); shift 2 ;;
-    -n|--namespace) NAMESPACE="$2"; shift 2 ;;
-    --db-ns)        DB_NAMESPACE="$2"; shift 2 ;;
-    --port)         VERIFY_PORT="${2:-}"; shift 2 ;;
+    -e|--env)       need_value "$@"; environment "$2"; DEPLOY_ENV="$2"; shift 2 ;;
+    --release)      need_value "$@"; label "--release (or DEPLOY_RELEASE)" "$2"; DEPLOY_RELEASE="$2"; shift 2 ;;
+    --values)       need_value "$@"; values_file "$2"; EXTRA_VALUES+=("$2"); shift 2 ;;
+    --set)          [[ $# -ge 2 ]] || usage_die "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
+    -n|--namespace) need_value "$@"; label --namespace "$2"; NAMESPACE="$2"; shift 2 ;;
+    --db-ns)        need_value "$@"; label --db-ns "$2"; DB_NAMESPACE="$2"; shift 2 ;;
+    --port)         need_value "$@"; port "$2"; shift 2 ;;
     --dry-run)      DRY_RUN="true"; shift ;;
     -h|--help)      print_usage; exit 0 ;;
-    *) die "Unknown option: $1 (try --help)" ;;
+    *) # Never print the word whole: it may be the second half of an unquoted --set value, or --set=KEY=VALUE.
+       if [[ "${1%%=*}" =~ ^(--[A-Za-z][A-Za-z0-9-]*|-[A-Za-z])$ ]]; then usage_die "Unknown option: ${1%%=*} (try --help)"; fi
+       usage_die "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)" ;;
   esac
+done
+
+# ---- Check the variables and the default environment (exit 2, the text is never printed) ----
+label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
+_vf="charts/your-service-name/values.${DEPLOY_ENV}.yaml"   # a typed --env has one: it was checked above
+[ -f "${LIB_REPO_ROOT}/${_vf}" ] || usage_die "the default environment (${DEPLOY_ENV}) has no values file: ${_vf} is missing; restore it, or name an environment with --env"
+[ -d "${LIB_CHART_DIR}" ] || usage_die "LIB_CHART_DIR must be the chart's directory (the text given is not printed); unset it for charts/your-service-name"
+for _v in MIGRATION_WAIT_SECONDS MIGRATION_POLL_SLEEP; do   # the second is read by ci/migration-job-lib.sh
+  [ -n "${!_v:-}" ] || continue
+  [[ "${!_v}" =~ ^[0-9]{1,9}$ ]] || usage_die "${_v} must be a whole number of seconds (at most 9 digits; the text given is not printed); unset it for the default"
+  printf -v "${_v}" '%d' "$((10#${!_v}))"   # 08 is 8, 010 is 10
 done
 
 # ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
 if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
   exit 2
 fi
 
@@ -177,12 +247,6 @@ kc() {
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do pre+=("$1"); shift; done
   kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"
 }
-
-# --port format first: a typo is exit 2 whatever tools or cluster are present.
-if [ -n "${VERIFY_PORT}" ]; then
-  [[ "${VERIFY_PORT}" =~ ^[0-9]+$ ]] && [ "${VERIFY_PORT}" -ge 1 ] && [ "${VERIFY_PORT}" -le 65535 ] \
-    || { log_err "--port needs a number from 1 to 65535, got '${VERIFY_PORT}'"; exit 2; }
-fi
 
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl helm python3 yq curl jq
@@ -314,7 +378,13 @@ cmd_render() {
   n_warn="$(printf '%s' "${RENDER_STDERR}" | grep -ic 'warn' || true)"
 
   lib_sep "rendered invariants"
-  printf '%s\n' "${out}"
+  # Print the manifest with every value under `data:` and `stringData:` of a Secret hidden (the keys stay), whether or not a
+  # --set was given, and the checksum/secret annotation (an unsalted SHA-256 of the rendered Secret, open to an offline guess) too. yq, not awk: it reads the YAML (block scalars, quoted multi-line values, flow style, a List of objects),
+  # and e2e.sh needs it already. Only this captured copy is filtered, never helm's own pipe; the checks read ${out} whole.
+  local shown
+  shown="$(printf '%s\n' "${out}" | yq eval '(.. | select(tag == "!!map" and .kind == "Secret") | ((select(has("data")) | .data), (select(has("stringData")) | .stringData)) | select(tag == "!!map") | .[]) = "***" | (.. | select(tag == "!!map" and has("checksum/secret")) | .["checksum/secret"]) = "***"' -)" \
+    || { log_err "could not hide the Secret values of the rendered manifest (yq failed): the manifest is not printed"; exit 1; }
+  printf '%s\n' "${shown}"
 
   echo
   # StatefulSet / non-root Postgres: only when the chart bundles Postgres. Production
@@ -429,16 +499,21 @@ check_http_contract() {
   # Send the Service name as Host, as the frontend does in-cluster: the backend refuses a Host that
   # is not in the ALLOWED_HOSTS the chart renders (127.0.0.1 is not).
   local BACKEND_SERVICE="${DEPLOY_RELEASE}-backend"
+  trap 'exit 129' HUP   # only while the port-forward runs: HUP then ends it (129, as its default did) instead of leaving it
+  E2E_PF_NOTED="${!:-}"; E2E_PF_STARTED=1
   kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" "${port}:http" >/dev/null 2>&1 &
-  local pf=$! i up=0 health items
+  E2E_PF_PID=$!
+  local i up=0 health items
   for i in 1 2 3 4 5; do
     if curl -s -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null; then up=1; break; fi
     sleep 1
   done
   health="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null || echo 000)"
   items="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/items 2>/dev/null || echo 000)"
-  kill "${pf}" >/dev/null 2>&1 || true
-  wait "${pf}" 2>/dev/null || true
+  kill "${E2E_PF_PID}" >/dev/null 2>&1 || true
+  wait "${E2E_PF_PID}" 2>/dev/null || true
+  E2E_PF_PID="" E2E_PF_STARTED=""
+  trap - HUP
   if [ "${up}" = "1" ] && [ "${health}" = "200" ]; then record "GET /health → 200" PASS "backend ready"
   else                                                    record "GET /health → 200" FAIL "tunnel=${up} health=${health}"; fi
   if [ "${items}" = "200" ]; then record "GET /items → 200" PASS "schema migrated (items readable)"
@@ -536,20 +611,25 @@ cmd_deploy() {
   # The chart apply (helm upgrade --install, per-revision migration Job, secrets
   # from values.<env>.yaml, both namespaces from the bootstrap) is owned by k8s-env.sh —
   # reuse it rather than reimplementing the flow. No secret is injected here.
-  local -a args=("apply" "--env" "${DEPLOY_ENV}" "--release" "${DEPLOY_RELEASE}")
+  # `shown` is what gets printed: the same list with every user --set value hidden (as in the banner).
+  local -a args=("apply" "--env" "${DEPLOY_ENV}" "--release" "${DEPLOY_RELEASE}") shown=()
   local vf; for vf in "${EXTRA_VALUES[@]}"; do args+=("--values" "${vf}"); done
-  local s;  for s  in "${SET_ARGS[@]}"; do args+=("--set" "${s}"); done
+  shown=("${args[@]}")
+  local s;  for s  in "${SET_ARGS[@]}"; do
+    args+=("--set" "${s}")
+    if [[ "${s}" == *=* ]]; then shown+=("--set" "${s%%=*}=***"); else shown+=("--set" "***"); fi
+  done
   # Coexistence window: `local` renders no edge object so its host/path can't collide
   # with the still-live Kustomize `local` deploy. Drop this after Stage C (k8s/ gone).
   if [ "${DEPLOY_ENV}" = "local" ] && ! grep -q "edge.mode=" <<<" ${SET_ARGS[*]} "; then
-    args+=("--set" "edge.mode=tunnel")
+    args+=("--set" "edge.mode=tunnel"); shown+=("--set" "edge.mode=tunnel")
   fi
-  [ "${DRY_RUN}" = "true" ] && args+=("--dry-run")
+  [ "${DRY_RUN}" = "true" ] && { args+=("--dry-run"); shown+=("--dry-run"); }
 
   lib_sep "apply chart (k8s-env.sh)"
   if [ "${DRY_RUN}" = "true" ]; then
     log_step "Helm-driven apply via k8s-env.sh (dry-run):"
-    printf '⇢ %s %s\n' "${LIB_DIR}/k8s-env.sh" "${args[*]}"
+    printf '⇢ %s %s\n' "${LIB_DIR}/k8s-env.sh" "${shown[*]}"
   else
     step_begin "apply chart"
     "${LIB_DIR}/k8s-env.sh" "${args[@]}"
