@@ -184,7 +184,7 @@ checks and refuses:
 `--name fst` and the kubeconfig `.local/kind/kubeconfig`, on a node image pinned in
 `tools/kind-nodes.tsv` (`--node floor|newest`). `kind-deploy.sh` is the kind job's sequence, the one CI
 runs: images, the admin bootstrap, `ct lint` and `ct install`, the release (with `--base REF`, an
-upgrade from that commit's chart), `helm test`, the WAF and the deployer's rights. It refuses any
+upgrade from that commit's chart), `helm test`, a backup, its verification and a run of `db-backup.sh`, the WAF and the deployer's rights. It refuses any
 context but `kind-fst`. What each step checks:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#local-cluster-kind).
 
