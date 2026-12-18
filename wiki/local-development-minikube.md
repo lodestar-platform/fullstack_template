@@ -509,6 +509,8 @@ make k8s-secrets DEPLOY_ENV=local                 # update from .env (keys only;
 ./scripts/secrets.sh delete --env local --yes
 ```
 
+`delete` asks to confirm; in automation (no terminal) pass `--yes` (or `LIB_ASSUME_YES=true`), or it exits 2.
+
 ---
 
 ## Step 12: Database backup

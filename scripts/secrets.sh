@@ -36,6 +36,12 @@
 #       --dry-run          print the masked command, write nothing
 #   -y, --yes              assume yes (skip the delete confirmation)
 #   -h, --help
+#
+# Exit status
+#   0 done (also: a declined delete),
+#   1 failure,
+#   2 refusal or misuse (delete with no terminal and no --yes),
+#   130 / 143 / 129 stopped by INT / TERM / HUP.
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -44,7 +50,7 @@ set -o errtrace
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
+exit_hook_add true  # arms the library's EXIT/INT/TERM/HUP traps: a signal exits 130/143/129 (S51)
 
 # ---- Defaults ---------------------------------------------------------------
 ACTION="update"
@@ -232,7 +238,13 @@ cmd_show() {
 
 cmd_delete() {
   lib_banner "secrets delete" "ns=${NAMESPACE}  secret=${SECRET_NAME}"
-  confirm "delete secret ${SECRET_NAME} from ${NAMESPACE}?" || exit 0
+  local rc=0
+  confirm "delete secret ${SECRET_NAME} from ${NAMESPACE}?" || rc=$?
+  if [ "${rc}" -eq 2 ]; then
+    log_err "no terminal to confirm the delete on: pass --yes (or set LIB_ASSUME_YES=true) to delete unattended"
+    exit 2
+  fi
+  [ "${rc}" -eq 0 ] || exit 0
   log_step "kubectl delete secret ${SECRET_NAME} -n ${NAMESPACE}"
   run kubectl delete secret "${SECRET_NAME}" -n "${NAMESPACE}"
   log_ok "secret ${SECRET_NAME} deleted"

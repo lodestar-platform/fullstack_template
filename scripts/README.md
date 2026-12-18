@@ -258,6 +258,8 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ### `secrets.sh`
 Create-or-update a `generic` Secret from a `.env` or `--key VALUE` pairs, or
 inspect/delete one. Values are masked everywhere; `show` lists only key names.
+`delete` asks to confirm; with no terminal (CI, a pipe) it needs `--yes` (or
+`LIB_ASSUME_YES=true`) and otherwise exits 2.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
