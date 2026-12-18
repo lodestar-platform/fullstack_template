@@ -1406,7 +1406,9 @@ YAML
   secret secret.yaml <<'YAML'
   {{- $auth := dict "username" "app" "apiKey" .Values.k }}
   {{- $names := dict "secretName" "db" }}
+  {{- $built := dict (printf "%s-key" .Release.Name) .Values.k "apiKey" .Values.k }}
   API_KEY: {{ $auth.apiKey }}
+  BUILT_KEY: {{ $built.apiKey }}
   PASSWORD: {{ include "x.lookup" (dict "secret" $names.secretName "key" "password") }}
 YAML
   run bash "$SCRIPT"

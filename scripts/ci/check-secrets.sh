@@ -38,11 +38,12 @@
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
 # a plain string in a list handed to include, a default or a variable below a dict key outside the list
 # above (`dict "text" $p`, also when a variable holds that dict), `set $conf.auth "password" "VALUE"`,
-# `default "user:VALUE"` in front of the @ of a URL under a key that names no secret, `{{- with .Values.p | default "VALUE" }}` above
-# `{{ . }}`, and a URL password that starts with digits followed by /, ?, # or ;name=. A template this check cannot
-# read (an empty command in a pipe, brackets nested over 64 levels, a NUL byte) fails the check with its
-# file name; the other files are still read. Only a value of a Secret, or a variable set in a file that
-# has one, is read as an expression: anything else cannot fail the check that way.
+# `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
+# `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
+# followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
+# nested over 64 levels, a NUL byte) fails the check with its file name; the other files are still read.
+# Only a value of a Secret, or a variable set in a file that has one, is read as an expression: anything
+# else cannot fail the check that way.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that

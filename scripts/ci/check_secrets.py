@@ -471,9 +471,10 @@ def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False) -> bool:
 def _dict_hit(args: list[Arg], ctx: Ctx) -> bool:
     """A dict judged by its keys: a string counts under a password-like key or the field in use."""
     for key, value in zip(args[::2], args[1::2], strict=False):
-        name = str(key[1]).upper() if key[0] == "s" else ""
+        text = str(key[1]) if key[0] == "s" else ""
+        name = text.upper()
         judged = name in _DICT_VALUE_KEYS or any(w in name for w in _DICT_SECRET)
-        names = not judged and (ctx.names or key[1] not in ctx.fields)
+        names = not judged and (ctx.names or text not in ctx.fields)
         if _arg_hit(value, replace(ctx, names=names)):
             return True
     return False
