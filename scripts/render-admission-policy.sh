@@ -37,10 +37,12 @@ escaped="${slug//./\\\\.}"
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../deploy/policies" && pwd)"
 out=""
 for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
-  out+="$(sed \
+  part="$(sed \
     -e "s|github\\\\.com/<Owner>/<Repo>/|github\\\\.com/${escaped}/|g" \
     -e "s|<Owner>/<Repo>|${slug}|g" \
-    -e "s|<owner>/<repo>|${lower}|g" "$dir/$f")"$'\n---\n'
+    -e "s|<owner>/<repo>|${lower}|g" "$dir/$f" 2>/dev/null)" \
+    || { echo "render-admission-policy: cannot read deploy/policies/$f" >&2; exit 1; }
+  out+="$part"$'\n---\n'
 done
 
 if grep -Eq '<([Oo]wner|[Rr]epo)>' <<<"$out"; then

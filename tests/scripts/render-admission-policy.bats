@@ -91,15 +91,30 @@ expected() {
   [ -z "$output" ]
 }
 
-@test "a missing policy file: nothing on stdout and a failing exit" {
-  local d="$BATS_TEST_TMPDIR/copy"
+# A copy of the script, the library and the policies, so a test can break one policy.
+copy() {
+  d="$BATS_TEST_TMPDIR/copy"
   mkdir -p "$d/scripts" "$d/deploy"
   cp -r "$REPO_ROOT/scripts/lib" "$d/scripts/"
   cp "$SCRIPT" "$d/scripts/"
   cp -r "$POL" "$d/deploy/policies"
+}
+
+@test "a missing policy file: one message naming it, exit 1, nothing on stdout" {
+  copy
   rm "$d/deploy/policies/kyverno-deny-image-aliases.yaml"
   run --separate-stderr bash "$d/scripts/render-admission-policy.sh" "$SLUG"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
   [ -z "$output" ]
-  [ -n "$stderr" ]
+  [ "$stderr" = "render-admission-policy: cannot read deploy/policies/kyverno-deny-image-aliases.yaml" ]
+}
+
+@test "a policy file that cannot be read: one message naming it, exit 1, nothing on stdout" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads every file"
+  copy
+  chmod 000 "$d/deploy/policies/kyverno-verify-images.yaml"
+  run --separate-stderr bash "$d/scripts/render-admission-policy.sh" "$SLUG"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "$stderr" = "render-admission-policy: cannot read deploy/policies/kyverno-verify-images.yaml" ]
 }

@@ -290,3 +290,17 @@ SH
   [ -n "$work" ]
   [ ! -e "$work" ]
 }
+
+@test "an INT during the docker run removes the work folder and exits 130" {
+  cat > "$STUBS/docker" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$ARGS"
+kill -INT "$PPID"
+exit 0
+SH
+  run bash "$SCRIPT" validate
+  [ "$status" -eq 130 ]
+  work="$(sed -n 's|^\(.*\):/tmp/renovate$|\1|p' "$ARGS")"
+  [ -n "$work" ]
+  [ ! -e "$work" ]
+}
