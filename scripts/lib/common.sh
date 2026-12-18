@@ -420,17 +420,17 @@ need_tool() {
 # need_env KEY... (S31) — every KEY must be a set, non-empty environment variable. One ✗
 # line names ALL the missing ones (never a value, S40), then exit 2. A KEY that is not a
 # valid variable name is misuse: exit 2 too.
-need_env() {
-  local key missing=()
-  for key in "$@"; do
-    if [[ ! "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-      fail "need_env: '${key}' is not a variable name"
+need_env() {   # locals are _ne_*: a local named like a KEY would shadow the lookup
+  local _ne_key _ne_missing=()
+  for _ne_key in "$@"; do
+    if [[ ! "${_ne_key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      fail "need_env: '${_ne_key}' is not a variable name; pass names like MY_TOKEN"
       exit 2
     fi
-    [[ -n "${!key:-}" ]] || missing+=("${key}")
+    [[ -n "${!_ne_key:-}" ]] || _ne_missing+=("${_ne_key}")
   done
-  [[ ${#missing[@]} -eq 0 ]] && return 0
-  fail "missing required variable(s): ${missing[*]}; set them in the environment"
+  [[ ${#_ne_missing[@]} -eq 0 ]] && return 0
+  fail "missing required variable(s): ${_ne_missing[*]}; set them in the environment"
   exit 2
 }
 
@@ -438,41 +438,71 @@ need_env() {
 # symlink to one is fine). One ✗ line per problem, with the path repo-relative (S93), and
 # the fix; exit 2 after checking them all.
 need_file() {
-  local f bad=0
+  local f q bad=0
   for f in "$@"; do
+    printf -v q '%q' "${f}"
     if [[ ! -e "${f}" ]]; then
       fail "file not found: ${f}; check the path"; bad=1
     elif [[ ! -f "${f}" ]]; then
-      fail "not a regular file: ${f}"; bad=1
+      fail "not a regular file: ${f}; pass a file, not a directory or device"; bad=1
     elif [[ ! -r "${f}" ]]; then
-      fail "file not readable: ${f}; run chmod u+r ${f}"; bad=1
+      fail "file not readable: ${f}; run chmod u+r ${q}"; bad=1
     fi
   done
   [[ ${bad} -eq 0 ]] || exit 2
 }
 
-# need_secret_file PATH (S32) — PATH holds a secret: it must exist, be a regular file (not
-# a symlink), be owned by the current user, and be mode 600 or stricter (no group/other
-# bits, no execute). One ✗ line per problem naming the fix; exit 2. It never reads or
-# prints the content.
+# _lib_stat_om PATH — sets REPLY to "UID OCTALMODE" from ONE stat call (owner and mode
+# cannot differ between two calls). GNU `stat -c '%u %a'`; else BSD/macOS
+# `stat -f '%u %Mp%Lp'` (M: setuid/setgid/sticky digit, L: rwx digits). Returns 1 if both fail.
+_lib_stat_om() {
+  REPLY="$(stat -c '%u %a' -- "$1" 2>/dev/null)" || REPLY="$(stat -f '%u %Mp%Lp' "$1" 2>/dev/null)" || return 1
+}
+
+# need_secret_file PATH... (S32) — every PATH holds a secret: it must exist, be a regular
+# file (not a symlink), be owned by the current user, and be mode 600 or stricter (no
+# group/other bits, no execute, no setuid/setgid/sticky). Its parent directory (resolved
+# physically) must be owned by you or root and not group/world-writable unless sticky.
+# One ✗ line per problem naming the fix, all paths checked, then exit 2. It never reads or
+# prints the content. Limits: the check and the later use of the file are two steps, and
+# shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
+# in the mode bits, so a file can pass and still be shared.
 need_secret_file() {
-  local f="${1:-}" bad=0 mode owner
-  [[ -n "${f}" ]] || { fail "need_secret_file: a path is required"; exit 2; }
-  if [[ -L "${f}" ]]; then
-    fail "secret file is a symlink: ${f}; use the real file"; exit 2
-  elif [[ ! -e "${f}" ]]; then
-    fail "secret file not found: ${f}; create it (mode 600)"; exit 2
-  elif [[ ! -f "${f}" ]]; then
-    fail "secret file is not a regular file: ${f}"; exit 2
-  fi
-  owner="$(stat -c %u -- "${f}")"
-  if [[ "${owner}" != "${EUID}" ]]; then
-    fail "secret file is not owned by you: ${f}; run chown to your user"; bad=1
-  fi
-  mode="$(stat -c %a -- "${f}")"
-  if (( (8#${mode} & 8#177) != 0 )); then
-    fail "secret file mode is ${mode}, want 600 or stricter: ${f}; run chmod 600 ${f}"; bad=1
-  fi
+  local f q dir bad=0 uid mode
+  [[ $# -gt 0 ]] || { fail "need_secret_file: a path is required"; exit 2; }
+  for f in "$@"; do
+    printf -v q '%q' "${f}"
+    if [[ -z "${f}" ]]; then
+      fail "need_secret_file: an empty path; pass the secret file's path"; bad=1; continue
+    elif [[ -L "${f}" ]]; then
+      fail "secret file is a symlink: ${f}; use the real file"; bad=1; continue
+    elif [[ ! -e "${f}" ]]; then
+      fail "secret file not found: ${f}; create it (mode 600)"; bad=1; continue
+    elif [[ ! -f "${f}" ]]; then
+      fail "secret file is not a regular file: ${f}; pass the file, not a directory or device"; bad=1; continue
+    fi
+    if ! _lib_stat_om "${f}"; then
+      fail "cannot read the owner and mode of ${f}; check that stat works"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    if [[ "${uid}" != "${EUID}" ]]; then
+      fail "secret file is not owned by you: ${f}; run chown to your user on ${q}"; bad=1
+    fi
+    if (( (8#${mode} & 8#7177) != 0 )); then
+      fail "secret file mode is ${mode}, want 600 or stricter: ${f}; run chmod 600 ${q}"; bad=1
+    fi
+    dir="$(cd -P -- "$(dirname -- "${f}")" 2>/dev/null && pwd -P)" || dir=""
+    if [[ -z "${dir}" ]] || ! _lib_stat_om "${dir}"; then
+      fail "cannot read the directory of ${f}; check that it exists"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    printf -v q '%q' "${dir}"
+    if [[ "${uid}" != "${EUID}" && "${uid}" != "0" ]]; then
+      fail "directory of the secret file is owned by someone else: ${dir}; move the file to your own directory"; bad=1
+    elif (( (8#${mode} & 8#022) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      fail "directory of the secret file is writable by others (mode ${mode}): ${dir}; run chmod go-w ${q}"; bad=1
+    fi
+  done
   [[ ${bad} -eq 0 ]] || exit 2
 }
 

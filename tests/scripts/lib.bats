@@ -17,6 +17,7 @@ setup() {
   export LIB
   stubs_init
   stub_id_nonroot
+  chmod 700 "$BATS_TEST_TMPDIR"   # the guard refuses a group-writable parent (umask 002 makes it 775)
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
@@ -515,7 +516,18 @@ printf "abcdefg and abcde abcde" | redact_stream'
 @test "need_env refuses a name that is not a variable name, exit 2" {
   run lib 'need_env "a b"'
   [ "$status" -eq 2 ]
-  [ "$output" = "✗ need_env: 'a b' is not a variable name" ]
+  [ "$output" = "✗ need_env: 'a b' is not a variable name; pass names like MY_TOKEN" ]
+  run lib 'need_env '\''x[$(touch "$BATS_TEST_TMPDIR/pwned")]'\'
+  [ "$status" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+}
+
+@test "need_env is not fooled by its own local names" {
+  run lib 'need_env key missing'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ missing required variable(s): key missing; set them in the environment" ]
+  run lib 'unset A missing; need_env A missing'
+  [ "$output" = "✗ missing required variable(s): A missing; set them in the environment" ]
 }
 
 @test "require_env_keys reads ENVV, not the environment, and exits 1" {
@@ -531,7 +543,7 @@ printf "abcdefg and abcde abcde" | redact_stream'
   run lib "need_file '$f' '$BATS_TEST_TMPDIR/none' '$BATS_TEST_TMPDIR'"
   [ "$status" -eq 2 ]
   [[ "${lines[0]}" == "✗ file not found: $BATS_TEST_TMPDIR/none; check the path" ]]
-  [[ "${lines[1]}" == "✗ not a regular file: $BATS_TEST_TMPDIR" ]]
+  [[ "${lines[1]}" == "✗ not a regular file: $BATS_TEST_TMPDIR; pass a file, not a directory or device" ]]
   run lib 'need_file "$LIB_REPO_ROOT/scripts/fx-none"'
   [ "$output" = "✗ file not found: scripts/fx-none; check the path" ]
 }
@@ -554,9 +566,9 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$status" -eq 0 ]
 }
 
-@test "need_secret_file refuses group/world access, execute, a symlink, a directory, a missing file; exit 2, no content" {
+@test "need_secret_file refuses group/world access, execute, setuid, a symlink, a directory, a missing file; exit 2, no content" {
   f="$BATS_TEST_TMPDIR/s.env"; printf 'SENTINEL-secret\n' >"$f"
-  for m in 640 604 644 700; do
+  for m in 640 604 644 700 4600 2600; do
     chmod "$m" "$f"
     run lib "need_secret_file '$f'"
     [ "$status" -eq 2 ]
@@ -569,7 +581,7 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "✗ secret file is a symlink: $BATS_TEST_TMPDIR/link; use the real file" ]
   run lib "need_secret_file '$BATS_TEST_TMPDIR'"
   [ "$status" -eq 2 ]
-  [ "$output" = "✗ secret file is not a regular file: $BATS_TEST_TMPDIR" ]
+  [ "$output" = "✗ secret file is not a regular file: $BATS_TEST_TMPDIR; pass the file, not a directory or device" ]
   run lib "need_secret_file '$BATS_TEST_TMPDIR/none'"
   [ "$status" -eq 2 ]
   [ "$output" = "✗ secret file not found: $BATS_TEST_TMPDIR/none; create it (mode 600)" ]
@@ -577,11 +589,48 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$status" -eq 2 ]
 }
 
-@test "need_secret_file refuses a file owned by someone else" {
-  f="$BATS_TEST_TMPDIR/s.env"; : >"$f"; chmod 600 "$f"
-  run lib "stat() { [[ \$2 == %u ]] && echo 4242 || command stat \"\$@\"; }; need_secret_file '$f'"
+@test "need_secret_file checks every path and quotes a path with a space in the fix" {
+  ok="$BATS_TEST_TMPDIR/ok.env"; bad="$BATS_TEST_TMPDIR/my file.env"; : >"$ok"; : >"$bad"; chmod 600 "$ok"; chmod 644 "$bad"
+  run lib "need_secret_file '$ok' '$bad' '$BATS_TEST_TMPDIR/none'"
   [ "$status" -eq 2 ]
-  [ "$output" = "✗ secret file is not owned by you: $f; run chown to your user" ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[0]}" = "✗ secret file mode is 644, want 600 or stricter: $bad; run chmod 600 ${bad// /\\ }" ]
+  [[ "${lines[1]}" == "✗ secret file not found: "* ]]
+}
+
+@test "need_secret_file refuses a parent directory others can write to, but allows a sticky one" {
+  d="$BATS_TEST_TMPDIR/d"; mkdir "$d"; f="$d/s.env"; : >"$f"; chmod 600 "$f"
+  chmod 755 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  chmod 777 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ directory of the secret file is writable by others (mode 777): $d; run chmod go-w $d" ]
+  chmod 1777 "$d"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+}
+
+@test "need_secret_file refuses a file or a directory owned by someone else" {
+  f="$BATS_TEST_TMPDIR/s.env"; : >"$f"; chmod 600 "$f"
+  stub stat 'if [[ $1 == -c ]]; then echo "4242 600"; else exit 1; fi'
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [ "${lines[0]}" = "✗ secret file is not owned by you: $f; run chown to your user on $f" ]
+  [[ "${lines[1]}" == "✗ directory of the secret file is owned by someone else: "* ]]
+}
+
+@test "need_secret_file falls back to the BSD stat -f form when stat -c is rejected" {
+  f="$BATS_TEST_TMPDIR/s.env"; : >"$f"
+  stub stat '[[ $1 == -c ]] && exit 1; [[ $1 == -f && $2 == "%u %Mp%Lp" ]] || exit 1; echo "$EUID ${FX_BSD_MODE:-0600}"'
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  FX_BSD_MODE=4600 run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == "✗ secret file mode is 4600, want 600 or stricter: "* ]]
+  FX_BSD_MODE=0640 run lib "need_secret_file '$f'"
+  [ "$status" -eq 2 ]
 }
 
 @test "refuse_root passes for a user and refuses root with exit 2; assert_non_root keeps exit 1" {
