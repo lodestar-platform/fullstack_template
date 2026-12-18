@@ -945,9 +945,9 @@ need_script() {
 }
 
 @test "_lib_qpath leaves a path that is HOME itself as a bare ~" {
-  run lib 'HOME=/home/u; _lib_qpath /home/u; printf "%s" "$REPLY"'
+  run lib 'HOME=/srv/u; _lib_qpath /srv/u; printf "%s" "$REPLY"'
   [ "$output" = "~" ]
-  run lib 'HOME=/home/u; _lib_qpath "/home/u/a b"; printf "%s" "$REPLY"'
+  run lib 'HOME=/srv/u; _lib_qpath "/srv/u/a b"; printf "%s" "$REPLY"'
   # shellcheck disable=SC2088  # the literal text ~/ is what _lib_qpath must print
   [ "$output" = '~/a\ b' ]
 }
@@ -1006,12 +1006,13 @@ need_script() {
   [[ "$output" == *"dry-run"* ]]
   unset LIB_TEST_ONLY_TTY_DEVICE
   need_script
-  run script -qec "bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?' <<<'wipe-db'" /dev/null </dev/null
+  # script(1) runs the string with $SHELL, or sh when it is unset: plain POSIX (a pipe, not <<<) feeds the piped stdin
+  run script -qec "printf wipe-db | bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?'" /dev/null </dev/null
   [[ "$output" == *"rc=1"* ]]
 }
 
 # locked CODE — a script that sources the library with a private lock directory and runs CODE.
-locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; source "$1"; eval "$2"' _ "$LIB" "$1"; }
+locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"; source "$1"; eval "$2"' _ "$LIB" "$1"; }
 
 @test "run_lock: a second holder is refused with exit 2 naming the first pid and command" {
   run --separate-stderr locked 'run_lock t1; echo "me=$$"; ( run_lock t1 ); echo "second=$?"'
@@ -1021,7 +1022,7 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
   [ "$(stat -c %a "$BATS_TEST_TMPDIR/run/lodestar-locks")" = "700" ]
 }
 
-@test "run_lock: released at exit, and on TERM (exit 143), and the holder line is cleared" {
+@test "run_lock: released at exit, and on TERM (exit 143), and the holder line stays (information only)" {
   run locked 'run_lock t2'
   [ "$status" -eq 0 ]
   [ -s "$BATS_TEST_TMPDIR/run/lodestar-locks/t2.lock" ]   # the holder line stays: information only
@@ -1150,7 +1151,7 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
 
 @test "confirm_break_glass masks the operation, the reason and the dry-run line, and flags the test hook" {
   answer 'sec-op'
-  run --separate-stderr lib 'redact_add "SecretValue1"; HOME=/home/u; confirm_break_glass sec-op "drop SecretValue1 in /home/u/data"'
+  run --separate-stderr lib 'redact_add "SecretValue1"; HOME=/srv/u; confirm_break_glass sec-op "drop SecretValue1 in /srv/u/data"'
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"test hook"* ]]
   grep -q "drop \*\*\* in ~/data" "$LIB_TEST_ONLY_TTY_DEVICE"
@@ -1160,7 +1161,7 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
 }
 
 @test "run_lock: a lock still held by a child of an exited holder names the dead pid and gives the fuser hint" {
-  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
   run bash -c 'source "$LIB"; run_lock t6; sleep 4 >/dev/null 2>&1 & disown; echo "$$"'
   holder="$output"
   run --separate-stderr bash -c 'source "$LIB"; run_lock t6'
@@ -1170,13 +1171,26 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
   [[ "$stderr" != *"unknown"* ]]
 }
 
-@test "run_lock: XDG_RUNTIME_DIR unset uses a per-user directory; a loose directory mode is refused; missing flock says util-linux" {
-  run bash -c 'unset XDG_RUNTIME_DIR; source "$LIB"; run_lock t7; echo "$$"; [ -d "/tmp/lodestar-lock-$(id -u)" ]'
+@test "run_lock: without XDG_RUNTIME_DIR it uses TMPDIR, else HOME/.cache; a loose directory mode is refused; missing flock says util-linux" {
+  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"
+  run env -u XDG_RUNTIME_DIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
+  [ -f "$TMPDIR/lodestar-locks/t7.lock" ]
+  run env -u XDG_RUNTIME_DIR TMPDIR=/tmp bash -c 'source "$LIB"; run_lock t7'
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.cache/lodestar/locks/t7.lock" ]
   export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run2"; mkdir -p "$XDG_RUNTIME_DIR/lodestar-locks"; chmod 770 "$XDG_RUNTIME_DIR/lodestar-locks"
   run --separate-stderr bash -c 'source "$LIB"; run_lock t8'
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"mode"* && "$stderr" == *"chmod 700"* ]]
   run -127 --separate-stderr bash -c 'PATH="$BATS_TEST_TMPDIR/empty3"; mkdir -p "$PATH"; source "$LIB"; run_lock x'
   [[ "$stderr" == *"util-linux"* ]]
+}
+
+@test "retry: an INT during attempt 1 ends the script (130) even when CMD traps INT and exits 1" {
+  export LIB_RETRY_SLEEP=:
+  : >"$BATS_TEST_TMPDIR/att"
+  run bash -c 'source "$LIB"; retry -n 3 -- bash -c "trap \"exit 1\" INT; echo x >>$1; kill -INT $$; sleep 1; exit 1"' _ "$BATS_TEST_TMPDIR/att"
+  [ "$status" -eq 130 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/att")" -eq 1 ]
 }

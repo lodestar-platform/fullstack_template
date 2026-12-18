@@ -1000,15 +1000,17 @@ confirm_break_glass() {
 }
 
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
-# The lock file is $XDG_RUNTIME_DIR/lodestar-locks/NAME.lock, or /tmp/lodestar-lock-UID/NAME.lock
-# when XDG_RUNTIME_DIR is unset, in a private directory: after mkdir it must not be a symlink,
-# must be yours and mode 700, else exit 2 naming the fix; a symlinked lock file is refused too.
+# The lock file is NAME.lock in $XDG_RUNTIME_DIR/lodestar-locks, else $TMPDIR/lodestar-locks
+# (TMPDIR set and not /tmp), else $HOME/.cache/lodestar/locks (never a fixed name in /tmp).
+# After mkdir the directory must not be a symlink, must be yours and mode 700, else exit 2
+# naming the fix; a symlinked lock file is refused too.
 # NAME is letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file
 # (data only: read back as text, never run). The flock is the truth and the line only
 # information, so the line is NOT cleared at release (it ends with the process). When held: a ✗
 # line names that PID and command and the call exits 2; if that PID is gone, a child of it still
 # holds the lock and the line says how to find it (fuser -v FILE). Children inherit the lock
-# while they run (intended: a background job of the holder keeps it). No exit hook is needed:
+# while they run (intended: a background job of the holder keeps it). The liveness check is the
+# builtin `kill -0`. No exit hook is needed:
 # the kernel drops the flock when the last holder ends, on EXIT and on INT/TERM/HUP alike.
 # Without flock: exit 127.
 run_lock() {
@@ -1019,7 +1021,10 @@ run_lock() {
   fi
   command -v flock >/dev/null 2>&1 || { fail "missing tool: flock; install util-linux (flock)"; exit 127; }
   local dir file fd line pid cmd q
-  if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then dir="${XDG_RUNTIME_DIR}/lodestar-locks"; else dir="/tmp/lodestar-lock-$(id -u)"; fi
+  if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then dir="${XDG_RUNTIME_DIR}/lodestar-locks"
+  elif [[ -n "${TMPDIR:-}" && "${TMPDIR%/}" != "/tmp" ]]; then dir="${TMPDIR%/}/lodestar-locks"
+  elif [[ -n "${HOME:-}" ]]; then dir="${HOME}/.cache/lodestar/locks"
+  else fail "run_lock: no XDG_RUNTIME_DIR, TMPDIR or HOME for the lock directory; set one"; exit 2; fi
   file="${dir}/${name}.lock"
   _lib_qpath "${dir}"; q="${REPLY}"
   ( umask 077; mkdir -p -- "${dir}" ) 2>/dev/null || true
@@ -1036,7 +1041,7 @@ run_lock() {
     line=""; IFS= read -r line <"${file}" || true
     pid="${line%% *}"; cmd="${line#* }"
     if [[ "${pid}" =~ ^[0-9]+$ ]]; then
-      if ps -p "${pid}" >/dev/null 2>&1; then
+      if kill -0 "${pid}" 2>/dev/null; then
         fail "another run holds lock '${name}' (pid ${pid}, ${cmd}); wait for it or stop it"
       else
         _lib_qpath "${file}"
@@ -1058,7 +1063,9 @@ run_lock() {
 # timeout(1): exit 127 up front). Each failed attempt is logged with warn_line (arguments
 # masked, then quoted). Returns CMD's last status; it stops at once on 2 (misuse), 126, 127
 # and 128+ (a signal, including INT/TERM): a retry cannot fix them. A shell function as CMD runs
-# without errexit, so it must `return` its status explicitly. For idempotent reads only (S53):
+# without errexit, so it must `return` its status explicitly. With --foreground, grandchildren of
+# CMD can outlive -t (T6 note for retry.sh). retry arms the cleanup registry (exit_hook_add true,
+# S51) on its first call, so an INT/TERM ends the script even when CMD traps it and exits 1. For idempotent reads only (S53):
 # never wrap an apply, create, delete, patch or upgrade. Misuse of retry itself: exit 2.
 retry() {
   local n=3 d=1 t="" sleeper="${LIB_RETRY_SLEEP:-sleep}" i rc=0 rt_cmd="" arg quoted wait
@@ -1076,6 +1083,7 @@ retry() {
     fail "retry: need whole numbers and a command; usage: retry [-n N] [-d S] [-t S] -- CMD..."
     exit 2
   fi
+  [[ ${#_LIB_EXIT_HOOKS[@]} -gt 0 ]] || exit_hook_add true
   if [[ -n "${t}" ]]; then
     command -v timeout >/dev/null 2>&1 || { fail "missing tool: timeout; install coreutils (timeout)"; exit 127; }
   fi
