@@ -22,6 +22,9 @@ CASES = [
     ("HELM_ARGS", "DEPLOY_ARGS", "k8s-deploy", "--only backend", "--only backend"),
 ]
 DEFAULTS = {"DEPLOY_ENV": "--env dev", "DEPLOY_RELEASE": 'DEPLOY_RELEASE="your-service-name"'}
+# The Makefile has at least this many recipe lines that use a deploy variable; fewer means that the
+# search below no longer finds them.
+MIN_DEPLOY_RECIPE_LINES = 16
 
 
 def run_make(
@@ -134,12 +137,12 @@ def test_a_make_started_inside_another_make_still_warns(tmp_path: Path) -> None:
 
 
 def test_no_recipe_line_prints_a_deploy_variable() -> None:
-    # Each may hold a misplaced `--set KEY=PASSWORD`: make prints a line without @, and an echo prints
-    # the value before the script can refuse it.
+    # Each may hold a misplaced `--set KEY=PASSWORD`: make prints a line without @, and an echo
+    # prints the value before the script can refuse it.
     joined = (ROOT / "Makefile").read_text().replace("\\\n", " ")
     var = r"\$[({](DEPLOY|HELM)_(ENV|RELEASE|VALUES|ARGS)\b"
     lines = [ln for ln in joined.splitlines() if ln.startswith("\t") and re.search(var, ln)]
-    assert len(lines) >= 16, lines
+    assert len(lines) >= MIN_DEPLOY_RECIPE_LINES, lines
     assert [ln for ln in lines if not ln.startswith("\t@")] == []
     shown = re.compile(r"(\b(echo|printf)\b|\$[({](info|warning|error) ).*" + var)
     assert [ln for ln in lines if shown.search(ln)] == []

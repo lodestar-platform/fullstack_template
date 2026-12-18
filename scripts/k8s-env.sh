@@ -28,7 +28,10 @@
 #                                 preview (scripts/k8s-bootstrap.sh knows these); status, wait and delete
 #                                 take every environment with a values.<env>.yaml in the chart
 #       --release NAME            Helm release name       (default: your-service-name)
-#       --values FILE             extra values file, repeatable (added after values.<env>.yaml)
+#       --values FILE             extra values file or pipe, repeatable (added after values.<env>.yaml). For encrypted
+#                                 values: sops exec-file FILE 'scripts/k8s-env.sh apply --env local --values {}'. It does
+#                                 not start the deploy when decryption fails; with <(sops -d FILE) helm then reads an
+#                                 empty file as "no values" and removes the chart's own Secret (local and kind)
 #       --set KEY=VALUE           override a single value, repeatable. The script never prints VALUE
 #                                 (it may be a password): a printed command, a dry-run line and
 #                                 an error show `--set KEY=***`, so a dry-run line is not runnable as
