@@ -27,13 +27,18 @@
 #   all       deploy, then verify
 #
 # Inputs (flags)
-#   -e, --env ENV       an environment with a values.<env>.yaml in the chart: local, dev, qa,
-#                       production, preview or your own (default: local)
+#   -e, --env ENV       environment (default: local). deploy and all take local, dev, qa, production and
+#                       preview (scripts/k8s-bootstrap.sh knows these); render and verify take every
+#                       environment with a values.<env>.yaml in the chart
 #       --release NAME  Helm release name       (default: your-service-name)
 #       --values FILE   extra values file, repeatable (added after values.<env>.yaml): an existing
-#                       file, or a pipe such as <(sops -d FILE). A pipe can be read only once: that is enough
-#                       for render and a normal deploy, but a deploy that first runs the one-time
-#                       migrate-to-bootstrap.sh reads the values more than once and needs a regular file
+#                       file or a pipe. For encrypted values:
+#                         sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
+#                       It does not start the deploy when decryption fails. With --values <(sops -d FILE)
+#                       helm then reads an empty file as "no values" and removes the chart's own Secret
+#                       (local and kind). A pipe can be read only once: enough for render and a normal
+#                       deploy; a deploy that first runs the one-time migrate-to-bootstrap.sh needs a
+#                       regular file (sops exec-file --no-fifo)
 #       --set KEY=VALUE override a single value, repeatable
 #   -n, --namespace NS  app namespace override        (default: <release>-<env>)
 #       --db-ns NS      db namespace override         (default: <release>-<env>-db)
@@ -137,8 +142,8 @@ Actions (default: all):
   all       deploy, then verify
 
 Options:
-  -e, --env ENV       an environment with a values.<env>.yaml in the chart: local, dev, qa,
-                      production, preview or your own (default: local)
+  -e, --env ENV       environment (default: local): deploy and all take local, dev, qa, production
+                      and preview; render and verify take every environment with a values file
       --release NAME  Helm release name       (default: your-service-name)
       --values FILE   extra values file, repeatable (added after values.<env>.yaml)
       --set KEY=VALUE override a single value, repeatable
@@ -181,7 +186,8 @@ label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 mu
 # environment WORD — any environment that has a values file (preview, an adopter's own), by the rule of k8s-env.sh
 environment() {
   label --env "$1"
-  [ -f "${LIB_REPO_ROOT}/charts/your-service-name/values.$1.yaml" ] || usage_die "--env must name an environment that has a values file (the text given is not printed)"
+  # values.secret.yaml holds the local secrets: it is not an environment
+  { [ "$1" != secret ] && [ -f "${LIB_REPO_ROOT}/charts/your-service-name/values.$1.yaml" ]; } || usage_die "--env must name an environment that has a values file (the text given is not printed)"
 }
 # port WORD — sets VERIFY_PORT, without leading zeros
 port() {

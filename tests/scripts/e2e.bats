@@ -88,7 +88,8 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: e2e.sh [action] [options]"* ]]
   [[ "$output" == *"./scripts/e2e.sh render --env production"* ]]
-  [[ "$output" == *"an environment with a values.<env>.yaml in the chart"* ]]
+  [[ "$output" == *"deploy and all take local, dev, qa, production"* ]]
+  [[ "$output" == *"render and verify take every environment with a values file"* ]]
   [ ! -s "$STUB_LOG" ]
 }
 
@@ -1026,6 +1027,16 @@ ACTIONS=(deploy render all verify "deploy --dry-run" "all --dry-run")
   run --separate-stderr bash "$SCRIPT" deploy --dry-run --env sentinel-env --env dev   # a good name with no values file
   [ "$status" -eq 2 ]
   [[ -z "$output" && "$stderr" != *sentinel-env* ]]
+}
+
+@test "--env secret is refused although values.secret.yaml exists: it holds the local secrets" {
+  root="$BATS_TEST_TMPDIR/repo"; mkdir -p "$root/charts"
+  cp -r "$(dirname "$SCRIPT")" "$root/scripts"
+  cp -r "$(dirname "$SCRIPT")/../charts/your-service-name" "$root/charts/"
+  : > "$root/charts/your-service-name/values.secret.yaml"
+  run --separate-stderr bash "$root/scripts/e2e.sh" render --env secret
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--env must name an environment that has a values file (the text given is not printed)"* ]]
 }
 
 @test "--values takes a pipe, as in <(sops -d FILE): helm reads its content in render and in a deploy" {
