@@ -883,24 +883,33 @@ api_hosts() { jq -c .edge.hosts "$WORK_DIR/edge-hosts.json"; }
   [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
 }
 
-@test "an interrupt during the public smoke removes the Access token header file: exit 143, no rollback" {
+@test "an interrupt during the public smoke is handled at once: the header file goes while the smoke still runs, exit 143, no rollback" {
   sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
   # TERM goes to the deploy script itself; the checks run in its subshell, which has the same command line,
-  # so the stub walks up to the topmost deploy-env.sh process.
+  # so the stub walks up to the topmost deploy-env.sh process. It then waits (5 s at most) for the header
+  # file to go, which happens only if the script handles the signal while the checks still run.
   cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
-if [[ "$*" == *--header-file* ]]; then
+hdr=""; prev=""
+for a in "$@"; do [[ "$prev" != --header-file ]] || hdr="$a"; prev="$a"; done
+if [[ -n "$hdr" ]]; then
   p=$PPID
   while q="$(ps -o ppid= -p "$p" | tr -d ' ')" && [[ "$(ps -o args= -p "$q")" == *deploy-env.sh* ]]; do p=$q; done
   kill -TERM "$p"
+  for _ in $(seq 1 50); do [[ -e "$hdr" ]] || break; sleep 0.1; done
+  [[ -e "$hdr" ]] || echo "header file gone while the smoke ran" >> "$LOG"
+  # a failing check: the interrupt, not the failure, decides the exit (no rollback)
+  exit 1
 fi
 exit 0
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
     CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
   [ "$status" -eq 143 ]
+  [[ "$output" != *s3cr3t-value* ]]
   grep -q -- "--header-file $WORK_DIR/access-headers\." "$LOG"
+  grep -qx "header file gone while the smoke ran" "$LOG"
   [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
   run grep -q "helm rollback" "$LOG"
   [ "$status" -ne 0 ]
@@ -927,10 +936,10 @@ STUB
     CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"::error::cannot create the private header file for the public smoke in $WORK_DIR"* ]]
+  [[ "$output" != *s3cr3t-value* ]]
   grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
   run grep -q -- "--header-file" "$LOG"
   [ "$status" -ne 0 ]
-  [[ "$output" != *s3cr3t-value* ]]
 }
 
 @test "a command that fails inside the checks stops them: an unwritable header file rolls the release back" {
@@ -946,9 +955,9 @@ STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
     CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
   [ "$status" -eq 1 ]
+  [[ "$output" != *"Deployed, verified and smoke tested"* ]]
   grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
   run grep -q -- "--header-file" "$LOG"
   [ "$status" -ne 0 ]
-  [[ "$output" != *"Deployed, verified and smoke tested"* ]]
   [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
 }

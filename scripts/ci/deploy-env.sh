@@ -280,14 +280,17 @@ helm history "$RELEASE" -n "$NAMESPACE" --max 5
 # The checks run in a subshell with errexit on (step 5). Called as `if ! checks`, bash turns errexit off for
 # the whole function, so a failing command inside it (the header file's write, say) did not stop it, and a
 # smoke could pass that never had its token. Any failure in the subshell, expected or not, is a failed check.
-# The port-forward is the subshell's own child: the subshell's EXIT trap stops it (a subshell does not run
-# this script's cleanup registry), so a check that stops early leaves no port-forward behind.
+# The subshell runs in the background and this script waits for it, so an interrupt (INT, TERM, HUP) is
+# handled at once rather than after the checks: the cleanup registry stops the subshell and removes the
+# header file. The workflows start this script with `exec`, so a cancelled job's signal reaches it.
 checks() {
   RELEASE="$RELEASE" NAMESPACE="$NAMESPACE" COMPONENTS="${components[*]}" bash "$VERIFY_SCRIPT" --name "$app_name" || return 1
   local rc=0
   kubectl -n "$NAMESPACE" port-forward "svc/${BACKEND_SERVICE}" "${BACKEND_PORT}:${BACKEND_PORT}" >"$WORK_DIR/pf.log" 2>&1 &
   # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
   checks_pf=$!
+  # standard S51: the checks' subshell does not run this script's cleanup registry, so it stops its own
+  # port-forward; the trap is removed again below, once the port-forward is stopped.
   trap 'kill "$checks_pf" 2>/dev/null || true' EXIT
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
     curl -fsS --max-time 3 "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
@@ -331,10 +334,16 @@ if [[ -n "$PUBLIC_URL" ]]; then
   fi
 fi
 if (( checks_rc == 0 )); then
-  set +e
-  ( set -e; checks )
-  checks_rc=$?
-  set -e
+  ( set -e; checks ) &
+  # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
+  checks_pid=$!
+  # shellcheck disable=SC2034  # read by the cleanup hook below, which the registry evaluates at exit
+  checks_running=1
+  # shellcheck disable=SC2016  # expanded when the hook runs; once the checks are over it kills nothing
+  exit_hook_add '[[ -z "${checks_running:-}" ]] || kill -- "$checks_pid" 2>/dev/null'
+  wait "$checks_pid" || checks_rc=$?
+  # shellcheck disable=SC2034  # read by the cleanup hook
+  checks_running=""
 fi
 [[ -z "$ACCESS_HDR" ]] || rm -f -- "$ACCESS_HDR"
 if (( checks_rc != 0 )); then
