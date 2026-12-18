@@ -5,10 +5,14 @@ Static, offline.
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 import yaml
 
 from tests.supply_chain._workflows import (
@@ -495,3 +499,130 @@ def test_without_a_path_write_every_jq_step_sets_its_own_path() -> None:
     lost = jq_setup_problems(_job(install, own, "jq . f"), set(), bats=False)
     assert lost
     assert "not first on PATH" in lost[0]
+
+
+BASH = shutil.which("bash") or "/bin/bash"
+JQ = shutil.which("jq")
+
+
+def _scan_step(
+    tmp_path: Path, report: dict[str, Any], rc: int, sarif_results: int
+) -> tuple[int, str, str]:
+    """Run the advisory Scan step as GitHub does (`bash -eo pipefail`) over a stand-in wrapper."""
+    (step,) = [s for s in _jobs()["advisory"]["steps"] if s.get("name") == "Scan"]
+    local = tmp_path / "infra" / "security" / "local"
+    local.mkdir(parents=True)
+    sarif = {"runs": [{"results": [{}] * sarif_results}]} if sarif_results else {"runs": []}
+    (local / "fake.sh").write_text(
+        f'#!/usr/bin/env bash\nmkdir -p "$1/t"\n'
+        f"echo '{json.dumps(report)}' > \"$1/t/report.json\"\n"
+        f"echo '{json.dumps(sarif)}' > \"$1/t/t.sarif\"\nexit {rc}\n",
+        encoding="utf-8",
+    )
+    summary = tmp_path / "summary.md"
+    summary.touch()
+    env = {
+        "PATH": f"{Path(JQ or '/usr/bin/jq').parent}:/usr/bin:/bin",
+        "SEC_OUTPUT_DIR": str(tmp_path / "out"),
+        "TOOL_ID": "guarddog",
+        "SCRIPT": "fake.sh",
+        "SARIF": "t/t.sarif",
+        "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    done = subprocess.run(
+        [BASH, "-eo", "pipefail", "-c", step["run"]],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.returncode, done.stdout, summary.read_text(encoding="utf-8")
+
+
+def _unscanned(n: int) -> list[dict[str, str]]:
+    return [{"package": f"p{i}"} for i in range(n)]
+
+
+# (report, wrapper exit, SARIF results, step exit, in the log, in the summary, not in the summary)
+SCAN_CASES = {
+    "green": ({"status": "GREEN", "unscanned": []}, 0, 0, 0, "", "no findings", "not scanned"),
+    "red": (
+        {"status": "RED", "unscanned": []},
+        0,
+        1,
+        0,
+        "reported findings",
+        "findings (advisory)",
+        "not scanned",
+    ),
+    "red-no-sarif-result": (
+        {"status": "RED", "unscanned": []},
+        0,
+        0,
+        0,
+        "reported findings",
+        "findings (advisory)",
+        "no findings",
+    ),
+    "incomplete": (
+        {"status": "INCOMPLETE", "unscanned": _unscanned(2)},
+        0,
+        0,
+        0,
+        "2 item(s) were not scanned",
+        "2 item(s) not scanned",
+        "no findings",
+    ),
+    "incomplete-with-an-empty-list": (
+        {"status": "INCOMPLETE", "unscanned": [], "unscanned_count": 0},
+        0,
+        0,
+        0,
+        "the scan was not complete, see its log",
+        "the scan was not complete",
+        "no findings",
+    ),
+    "incomplete-with-a-cut-list": (
+        {"status": "INCOMPLETE", "unscanned": _unscanned(50), "unscanned_count": 73},
+        0,
+        0,
+        0,
+        "73 item(s) were not scanned",
+        "73 item(s) not scanned",
+        "no findings",
+    ),
+    "red-and-incomplete": (
+        {"status": "RED", "unscanned": _unscanned(1)},
+        0,
+        1,
+        0,
+        "1 item(s) were not scanned",
+        "findings (advisory)",
+        "no findings",
+    ),
+    "error": (
+        {"status": "ERROR", "unscanned": []},
+        1,
+        0,
+        1,
+        "failed with a tool error",
+        "tool error (exit 1)",
+        "no findings",
+    ),
+}
+
+
+@pytest.mark.skipif(JQ is None, reason="needs jq")
+@pytest.mark.parametrize("case", SCAN_CASES.values(), ids=list(SCAN_CASES))
+def test_scan_step_reads_the_unscanned_packages(
+    tmp_path: Path, case: tuple[dict[str, Any], int, int, int, str, str, str]
+) -> None:
+    report, rc, results, code, in_log, in_md, not_in_md = case
+    got_code, out, md = _scan_step(tmp_path, report, rc, results)
+    assert got_code == code
+    assert in_log in out
+    assert in_md in md
+    assert not_in_md not in md
+    if report["status"] == "GREEN":
+        assert "::warning" not in out

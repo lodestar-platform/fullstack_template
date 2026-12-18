@@ -65,8 +65,10 @@ Answer these before writing code; they select the branches below:
    inputs (missing manifest = skip cleanly, never fatal), run the tool with its
    exit code captured into a variable (so `set -e`/ERR can't abort before
    reports are written), write a SARIF (`<name>.sarif`) for
-   the code scanning upload, write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR; the Kubernetes and malware scanners also have INCOMPLETE, a scan that left input out),
-   then exit per the contract. **Look up and measure each tool's exit codes** (a finding, a
+   the code scanning upload, write `report.json` with a `.status` (GREEN/RED/SKIPPED, INCOMPLETE for a scan
+   that left some input out, ERROR for one that scanned nothing or cannot be trusted),
+   then exit per the contract. An input the tool could not scan is never "0 issues" (see
+   `scan-malware-heuristic.sh` and `scan-k8s.sh`). **Look up and measure each tool's exit codes** (a finding, a
    tool error, an unreadable input): they differ per tool (Kubescape exits 0 with findings and
    1 on an error), so read the verdict from the reports, and treat an exit code you did not expect,
    or a report that is missing, empty or not valid, as ERROR (exit 1), never as a finding. **Installs are checksum-verified only** — never
@@ -127,7 +129,7 @@ A scanner is "added the right way" only when all hold:
 - [ ] The tool's exit code is captured, not assumed: look up and measure what each tool exits with for a finding, an error and a partial scan. The verdict is read from the reports; a tool error, or a report that is missing or not valid, is ERROR (exit 1); a scan that left something out is not GREEN.
 - [ ] `report.json` has `.status` (INCOMPLETE too, in the Kubernetes and malware scanners); SARIF written for code scanning.
 - [ ] Advisory↔gate and the job form (matrix leg vs blocking job) agree with step 0's classification.
-- [ ] bats covers clean / finding / ERROR / SKIPPED, with a stand-in that exits as the real tool measured; `pytest` CI-contract test passes.
+- [ ] bats covers clean / finding / an input left out (INCOMPLETE) / ERROR / SKIPPED, with a stand-in that exits as the real tool measured; `pytest` CI-contract test passes.
 - [ ] `shellcheck` clean; real `devsec.sh <name>` run verified.
 - [ ] `wiki/security.md`, tooling-assessment, and `local/README.md` updated.
 

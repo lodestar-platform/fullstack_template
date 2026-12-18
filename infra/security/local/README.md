@@ -27,7 +27,7 @@ infra/security/local/
 ├── devsec.sh                   the wrapper: derives CI env, sequences the chain, applies the fail policy
 ├── report.sh                   read-only views over the scan JSON (runs no scanner)
 ├── scan-osv.sh                 single source for the CI `osv` leg (OSV-Scanner)
-├── scan-malware-heuristic.sh   single source for the CI `guarddog` leg (GuardDog)
+├── scan-malware-heuristic.sh   single source for the CI `guarddog` leg (GuardDog) over requirements.txt (else pyproject.toml) and the npm package.json files; status GREEN, RED, INCOMPLETE (some packages not scanned, exit 0), ERROR (none scanned or a manifest it cannot parse, exit 1), SKIPPED (no GuardDog, or no manifest)
 ├── verify-base-images.sh       single source for the base-image signature check (`images` job, release build)
 ├── unsigned-base-images.tsv    the bases with no vendor signature, with the reason
 ├── scan-iac.sh                 single source for the CI `checkov` leg (Checkov, IaC policy)
