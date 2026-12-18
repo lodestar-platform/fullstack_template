@@ -233,7 +233,9 @@ log_info "fetching ${dump}"
 STEP="copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
 COPY_STARTED="true"
-run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
+# The target is the file's name: kubectl cp opens it for writing, and fails on a directory ("is a directory").
+# A failed copy must not leave half a dump under the final name; kubectl's message and exit code stay.
+run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST_FILE}" || { rc=$?; rm -f "${DEST_FILE}"; exit "${rc}"; }
 if [ -f "${DEST_FILE}" ]; then
   COPY_STARTED="false"   # the dump is finished: no signal removes it from here on
   log_ok "backup saved to ${DEST_FILE}"
