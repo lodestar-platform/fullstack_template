@@ -69,6 +69,7 @@ def test_the_copy_is_adopted_with_the_tools_and_a_ruff_and_runs_its_suites() -> 
         "bats tests/scripts/adopt-e2e.bats",
         lint,
         "make test",
+        ".venv/bin/python -m pytest -p no:cacheprovider -m tree_wide",
         "make chart-unittest",
         "pnpm run lint",
         "pnpm run typecheck",
@@ -82,6 +83,14 @@ def test_the_copy_runs_the_shell_and_hardening_lints_on_every_event() -> None:
     assert step["working-directory"] == "${{ runner.temp }}/adopted"
     assert "bash scripts/ci/shell-lint.sh" in step["run"]
     assert "bash infra/security/check-ci-hardening.sh" in step["run"]
+
+
+def test_the_copy_runs_the_tree_wide_guards_on_every_event() -> None:
+    step = next(s for s in STEPS if s.get("name") == "The copy's tree-wide guards")
+    assert step["if"] == TEMPLATE
+    assert step["working-directory"] == "${{ runner.temp }}/adopted"
+    assert "continue-on-error" not in step
+    assert step["run"] == ".venv/bin/python -m pytest -p no:cacheprovider -m tree_wide"
 
 
 def test_the_copy_runs_its_bats_suites_and_doc_links_off_pull_requests() -> None:
