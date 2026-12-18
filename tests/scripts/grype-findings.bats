@@ -211,14 +211,33 @@ yq_fails_on() {
   done
 }
 
-@test "a missing jq or yq exits 127 and names the tool" {
+# path_with TOOL...: PATH is a folder of the system tools plus TOOL... (real ones), nothing else.
+path_with() {
+  local t
+  mkdir -p "$BATS_TEST_TMPDIR/sys"
+  for t in bash env sed dirname cat tr date "$@"; do ln -sf "$(command -v "$t")" "$BATS_TEST_TMPDIR/sys/$t"; done
+}
+
+@test "a missing jq exits 127 and names jq only" {
   config high true
   report
-  mkdir -p "$BATS_TEST_TMPDIR/sys"
-  for t in bash env sed dirname cat tr date; do ln -s "$(command -v "$t")" "$BATS_TEST_TMPDIR/sys/$t"; done
-  ln -s "$(command -v yq)" "$BATS_TEST_TMPDIR/sys/yq"
+  path_with yq
   run -127 env PATH="$BATS_TEST_TMPDIR/sys" "$(command -v bash)" "$SCRIPT" "$REPORT" "$CONFIG" t
-  [[ "$output" == *"jq"* ]]
+  [[ "$output" == *"jq"* && "$output" != *"yq"* ]]
+}
+
+@test "a missing yq exits 127 and names yq only" {
+  config high true
+  report
+  path_with jq
+  run -127 env PATH="$BATS_TEST_TMPDIR/sys" "$(command -v bash)" "$SCRIPT" "$REPORT" "$CONFIG" t
+  [[ "$output" == *"yq"* && "$output" != *"jq"* ]]
+}
+
+@test "the help says a report without matches is empty and a matches that is no array fails" {
+  run bash "$SCRIPT" --help
+  [[ "$output" == *"present and not an array"* ]]
+  [[ "$output" == *"a report with no \`matches\` is empty"* ]]
 }
 
 @test "the Findings summary step runs grype-findings and tees it to the step summary" {
