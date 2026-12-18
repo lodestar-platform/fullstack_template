@@ -81,10 +81,10 @@ setup() {
   [[ "$output" == *"digest env not found: nope.env"* ]]
 }
 
-@test "-h is not a help flag: it is an unknown argument, exit 2" { # bug: fixed in T2i (S10, no -h)
+@test "-h alone prints the usage and exits 0" {
   run bash "$SCRIPT" -h
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"unknown argument: -h"* ]]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: verify-image-digest.sh"* ]]
 }
 
 @test "a flag with no value is a usage error naming the flag: exit 2" {
