@@ -601,3 +601,55 @@ no_value() { if grep -qE 'pw1|01234567|Zq' "$@"; then return 1; fi; }
     [[ "$output" != *"pw1"* && "$output" != *"01234567"* && "$output" != *"p w"* ]]
   done
 }
+
+# pf_signal SIG — verify with a port-forward that keeps running, the signal sent once it started; sets BG_STATUS.
+# The marker is the stub's pid file; the port-forward must be gone within five seconds.
+pf_signal() {
+  local sig="$1" _ pf alive=1
+  PF_PID_FILE="$BATS_TEST_TMPDIR/pf.pid"; rm -f "$PF_PID_FILE"
+  # trap - INT: a background job starts with INT ignored, and an ignored signal cannot be trapped
+  ( trap - INT; STUB_PF_PID="$PF_PID_FILE" STUB_CURL_DOWN=1 exec bash "$SCRIPT" verify --env dev ) > "$BATS_TEST_TMPDIR/out" 2>&1 3>&- &
+  BG_PID=$!
+  for _ in $(seq 100); do [ -s "$PF_PID_FILE" ] && break; sleep 0.1; done
+  [ -s "$PF_PID_FILE" ]
+  pf="$(cat "$PF_PID_FILE")"
+  kill -0 "$pf"
+  kill -"$sig" "$BG_PID"
+  BG_STATUS=0; wait "$BG_PID" || BG_STATUS=$?
+  for _ in $(seq 50); do kill -0 "$pf" 2>/dev/null || { alive=0; break; }; sleep 0.1; done
+  [ "$alive" -eq 0 ]
+}
+
+@test "INT during verify stops the port-forward and exits 130" {
+  pf_signal INT
+  [ "$BG_STATUS" -eq 130 ]
+  grep -q "interrupted — aborting" "$BATS_TEST_TMPDIR/out"
+}
+
+@test "TERM during verify stops the port-forward and exits 130" {
+  pf_signal TERM
+  [ "$BG_STATUS" -eq 130 ]
+}
+
+@test "HUP during verify stops the port-forward and exits 129, as before" {
+  pf_signal HUP
+  [ "$BG_STATUS" -eq 129 ]
+}
+
+@test "a failed contract check leaves no port-forward behind and exits 1 as before" {
+  PF_PID_FILE="$BATS_TEST_TMPDIR/pf.pid"; rm -f "$PF_PID_FILE"
+  STUB_PF_PID="$PF_PID_FILE" STUB_HTTP=503 run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"GET /health → 200"*"FAIL"* ]]
+  [ -s "$PF_PID_FILE" ]
+  run kill -0 "$(cat "$PF_PID_FILE")"
+  [ "$status" -ne 0 ]
+}
+
+@test "a clean verify stops its port-forward, and the hook has nothing left to stop" {
+  PF_PID_FILE="$BATS_TEST_TMPDIR/pf.pid"; rm -f "$PF_PID_FILE"
+  STUB_PF_PID="$PF_PID_FILE" run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  run kill -0 "$(cat "$PF_PID_FILE")"
+  [ "$status" -ne 0 ]
+}

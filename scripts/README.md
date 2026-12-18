@@ -227,7 +227,7 @@ stdout is gone: a run prints the run banner on stderr (the command as typed, wit
 `render` only read and keep their banner on stdout, with no step table. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`;
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
-have none. INT and TERM exit 130.
+have none. INT and TERM exit 130, HUP 129; the verify port-forward ends with the script on every exit.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 

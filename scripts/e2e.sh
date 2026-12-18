@@ -76,6 +76,11 @@ trap 'lib_err_trap "e2e" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # registering `summary` here as well would print the table twice (every hook runs in its own subshell).
 exit_hook_add true
 trap - HUP   # the library's HUP trap would wait for a running child and print a table; HUP keeps its default, as before
+# The verify port-forward: its PID is set only while this run's kubectl runs; the hook ends it on every
+# exit (a hook runs in a subshell, so it can kill but not wait; the main path does both and clears the PID).
+E2E_PF_PID=""
+e2e_pf_stop() { [ -z "${E2E_PF_PID}" ] || kill "${E2E_PF_PID}" 2>/dev/null || true; }
+exit_hook_add e2e_pf_stop
 # standard S51: INT and TERM keep their own trap because both exit 130 today (the library's
 # TERM exits 143) and the blank line + "interrupted" message stay. The trap ends in `exit`,
 # so the library's EXIT hooks still run once.
@@ -433,15 +438,19 @@ check_http_contract() {
   # is not in the ALLOWED_HOSTS the chart renders (127.0.0.1 is not).
   local BACKEND_SERVICE="${DEPLOY_RELEASE}-backend"
   kubectl port-forward -n "${NAMESPACE}" "svc/${BACKEND_SERVICE}" "${port}:http" >/dev/null 2>&1 &
-  local pf=$! i up=0 health items
+  E2E_PF_PID=$!
+  trap 'exit 129' HUP   # only while the port-forward runs: HUP then ends it (129, as its default did) instead of leaving it
+  local i up=0 health items
   for i in 1 2 3 4 5; do
     if curl -s -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null; then up=1; break; fi
     sleep 1
   done
   health="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null || echo 000)"
   items="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/items 2>/dev/null || echo 000)"
-  kill "${pf}" >/dev/null 2>&1 || true
-  wait "${pf}" 2>/dev/null || true
+  kill "${E2E_PF_PID}" >/dev/null 2>&1 || true
+  wait "${E2E_PF_PID}" 2>/dev/null || true
+  E2E_PF_PID=""
+  trap - HUP
   if [ "${up}" = "1" ] && [ "${health}" = "200" ]; then record "GET /health → 200" PASS "backend ready"
   else                                                    record "GET /health → 200" FAIL "tunnel=${up} health=${health}"; fi
   if [ "${items}" = "200" ]; then record "GET /items → 200" PASS "schema migrated (items readable)"
