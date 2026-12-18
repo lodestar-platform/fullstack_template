@@ -38,6 +38,17 @@ setup() {
   printf '%s\n' 'import base64, json, sys' \
     'for k, v in (json.load(open(sys.argv[1])).get("data") or {}).items():' \
     '    open(sys.argv[2] + "/" + k, "wb").write(base64.b64decode(v))' > "$STUB_DECODE"
+  #   "get secret -o json" after a failed create (STUB_CREATE_ERR) prints STUB_SECRET_AFTER, the Secret that appeared.
+  #   STUB_SIGNIN makes the look print a sign-in line, then wait (5 s at most) for a word on the fifo STUB_GO_FIFO.
+  #   base64 and tr are real, except with STUB_B64=fail (exit 1), STUB_B64=cut (only the first 4 characters),
+  #   STUB_TR_FAIL (exit 1).
+  stub base64 '
+case "${STUB_B64:-}" in
+  fail) cat > /dev/null; exit 1 ;;
+  cut) env PATH=/usr/bin:/bin base64 "$@" | head -c 4 ;;
+  *) exec env PATH=/usr/bin:/bin base64 "$@" ;;
+esac'
+  stub tr '[[ -z "${STUB_TR_FAIL:-}" ]] || exit 1; exec env PATH=/usr/bin:/bin tr "$@"'
   stub kubectl '
 write_stub() {
   got="$(dirname "$STUB_LOG")/got"; mkdir -p "$got"
@@ -53,12 +64,17 @@ write_stub() {
 }
 case " $* " in
   *" get secret "*" -o json "*)
+    if [[ -n "${STUB_SIGNIN:-}" ]]; then
+      printf "To sign in, use the code fx-device-code\n" >&2
+      read -r -t 5 _ <> "$STUB_GO_FIFO" || { printf "timed out waiting for the sign-in line to show\n" >&2; exit 1; }
+    fi
+    if [[ -n "${STUB_SECRET_AFTER:-}" && -e "$(dirname "$STUB_LOG")/got/create.failed" ]]; then printf "%s" "$STUB_SECRET_AFTER"; exit 0; fi
     if [[ -n "${STUB_GET_ERR:-}" ]]; then printf "%s\n" "$STUB_GET_ERR" >&2; exit 1; fi
     if [[ -z "${STUB_SECRET_OBJ:-}" ]]; then printf "Error from server (NotFound): secrets \"fx\" not found\n" >&2; exit 1; fi
     printf "%s" "$STUB_SECRET_OBJ" ;;
   *" get secret "*) [[ -z "${STUB_GET_FAIL:-}" ]] && printf "%s" "${STUB_SECRET_DATA-{\"A\":\"ZmFrZQ==\",\"B\":\"ZmFrZQ==\"}}" ;;
   *" create "*" -f - "*)
-    if [[ -n "${STUB_CREATE_ERR:-}" ]]; then cat > /dev/null; printf "%s\n" "$STUB_CREATE_ERR" >&2; exit 1; fi
+    if [[ -n "${STUB_CREATE_ERR:-}" ]]; then cat > /dev/null; mkdir -p "$(dirname "$STUB_LOG")/got"; : > "$(dirname "$STUB_LOG")/got/create.failed"; printf "%s\n" "$STUB_CREATE_ERR" >&2; exit 1; fi
     write_stub create ;;
   *" patch secret "*)
     if [[ -n "${STUB_PATCH_ERR:-}" ]]; then cat > /dev/null; printf "%s\n" "$STUB_PATCH_ERR" >&2; exit 1; fi
@@ -215,14 +231,85 @@ esac'
   run ! grep -q "annotations" "$GOT/create.json"
 }
 
-@test "a Secret that appears between the look and the create is patched, once" {
+@test "a Secret that appears between the look and the create is looked at again, then patched, once" {
+  export STUB_SECRET_AFTER='{"metadata":{"name":"fx","labels":{"app.kubernetes.io/managed-by":"fx-helm"}},"data":{"X":"ZmFrZQ==","Y":"ZmFrZQ=="}}'
   STUB_CREATE_ERR='Error from server (AlreadyExists): error when creating "STDIN": secrets "fx" already exists' \
     run bash "$SCRIPT" update -n ns1 --key B=fx-b
   [ "$status" -eq 0 ]
   [ "$(grep -c "^kubectl create" "$STUB_LOG")" -eq 1 ]
   [ "$(grep -c "^kubectl patch" "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -c "get secret" "$STUB_LOG")" -eq 2 ]
   [ "$(cat "$GOT/B")" = "fx-b" ]
   [[ "$output" == *"✅ secret ${SEC} updated (1 keys)"* ]]
+  [[ "$output" == *"kept 2 other key(s): X, Y"* ]]
+  [[ "$output" == *"fx-helm"*"the next deploy or sync can overwrite this"* ]]
+}
+
+@test "the race followed by a failing patch ends with exit 1 and no success line" {
+  export STUB_SECRET_AFTER='{"metadata":{"name":"fx"},"data":{"X":"ZmFrZQ=="}}'
+  STUB_CREATE_ERR='Error from server (AlreadyExists): secrets "fx" already exists' \
+    STUB_PATCH_ERR='Error from server (Forbidden): secrets "fx" is forbidden: cannot patch' \
+    run bash "$SCRIPT" update -n ns1 --key B=fx-b
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ failed to write secret ${SEC}"* ]]
+  [[ "$output" != *"updated"* ]]
+}
+
+@test "a base64 that fails, is cut off, or a tr that fails: exit 1, the key is named, kubectl never writes" {
+  local mode
+  for mode in STUB_B64=fail STUB_B64=cut STUB_TR_FAIL=1; do
+    : > "$STUB_LOG"
+    env "$mode" bash "$SCRIPT" update -n ns1 --key DB_PASSWORD=fx-pass-1234 > "$BATS_TEST_TMPDIR/out" 2>&1 && status=0 || status=$?
+    [ "$status" -eq 1 ]
+    grep -q "DB_PASSWORD" "$BATS_TEST_TMPDIR/out"
+    run ! grep -q "updated" "$BATS_TEST_TMPDIR/out"
+    run ! grep -qE "^kubectl (create|patch|-n ns1 get)" "$STUB_LOG"
+    run ! grep -q "fx-pass-1234" "$BATS_TEST_TMPDIR/out"
+  done
+}
+
+@test "a missing base64 or tr ends with exit 127 and no kubectl call" {
+  local t orig="$PATH"
+  for t in base64 tr python3; do
+    PATH="$orig"
+    stubs_path_without "$t"
+    run -127 bash "$SCRIPT" update -n ns1 --key A=fx-a
+    [[ "$output" == *"missing required command(s): ${t}"* ]]
+    run ! grep -q "^kubectl" "$STUB_LOG"
+  done
+}
+
+@test "a sign-in line that kubectl prints during the look shows before kubectl ends" {
+  local fifo="$BATS_TEST_TMPDIR/go" seen="$BATS_TEST_TMPDIR/seen"
+  mkfifo "$fifo"
+  export STUB_SIGNIN=1 STUB_GO_FIFO="$fifo"
+  run timeout 20 bash -c 'bash "$1" update -n ns1 --key A=fx-a 2>&1 >/dev/null | while IFS= read -r l; do printf "%s\n" "$l" >> "$2"; case "$l" in *fx-device-code*) printf "go\n" > "$3" ;; esac; done; exit "${PIPESTATUS[0]}"' _ "$SCRIPT" "$seen" "$fifo"
+  [ "$status" -eq 0 ]
+  grep -q "fx-device-code" "$seen"
+  run ! grep -q "timed out" "$seen"
+  run ! grep -q "NotFound" "$seen"
+}
+
+@test "only the API's NotFound line means the Secret is missing" {
+  STUB_GET_ERR='error: the credential plugin failed (NotFound) for this user' run bash "$SCRIPT" update -n ns1 --key A=fx-a
+  [ "$status" -eq 1 ]
+  run ! grep -qE "^kubectl (create|patch)" "$STUB_LOG"
+}
+
+@test "a Secret with no data, a TLS Secret, and odd bytes in values are patched byte for byte" {
+  export STUB_SECRET_OBJ='{"metadata":{"name":"fx"}}'
+  run bash "$SCRIPT" update -n ns1 --key 'Q=fx"a\b\\c'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GOT/Q")" = 'fx"a\b\\c' ]
+  export STUB_SECRET_OBJ='{"metadata":{"name":"fx"},"type":"kubernetes.io/tls","data":{"tls.crt":"ZmFrZQ==","tls.key":"ZmFrZQ=="}}'
+  run bash "$SCRIPT" update -n ns1 --key A=fx-a
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kept 2 other key(s): tls.crt, tls.key"* ]]
+  printf 'BIN=\xff\xfe\x80fx\n' > "$BATS_TEST_TMPDIR/bin.env"
+  printf '\xff\xfe\x80fx' > "$BATS_TEST_TMPDIR/want-bin"
+  run bash "$SCRIPT" update -n ns1 -f "$BATS_TEST_TMPDIR/bin.env"
+  [ "$status" -eq 0 ]
+  cmp "$BATS_TEST_TMPDIR/want-bin" "$GOT/BIN"
 }
 
 @test "a look that fails for another reason than NotFound ends with exit 1, kubectl's reason, and no write" {
@@ -230,6 +317,7 @@ esac'
     run bash "$SCRIPT" update -n ns1 --key B=fx-b
   [ "$status" -eq 1 ]
   [[ "$output" == *'secrets "fx" is forbidden: User "fx-user" cannot get resource "secrets"'* ]]
+  [ "$(grep -c 'is forbidden' <<< "$output")" -eq 1 ]
   run ! grep -qE "^kubectl (create|patch)" "$STUB_LOG"
   [[ "$output" != *"fx-b"* ]]
 }
@@ -242,7 +330,7 @@ esac'
   export STUB_SECRET_OBJ='{"metadata":{"name":"fx","ownerReferences":[{"kind":"ExternalSecret","name":"fx-eso"}]},"data":{"A":"ZmFrZQ=="}}'
   run bash "$SCRIPT" update -n ns1 --key B=fx-b
   [ "$status" -eq 0 ]
-  [[ "$output" == *"fx-eso"*"the next deploy or sync can overwrite this"* ]]
+  [[ "$output" == *"ExternalSecret/fx-eso"*"the next deploy or sync can overwrite this"* ]]
   export STUB_SECRET_OBJ='{"metadata":{"name":"fx","labels":{"app.kubernetes.io/managed-by":""}},"data":{"A":"ZmFrZQ=="}}'
   run bash "$SCRIPT" update -n ns1 --key B=fx-b
   [[ "$output" != *"overwrite"* ]]
@@ -273,7 +361,8 @@ esac'
   STUB_GET_ERR='Error from server (Forbidden): secrets "fx" is forbidden: cannot get' \
     run bash "$SCRIPT" update -n ns1 --key A=fx-a --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"dry-run: could not read the Secret"*"forbidden"* ]]
+  [[ "$output" == *"dry-run: could not read the Secret"* ]]
+  [ "$(grep -c "is forbidden" <<< "$output")" -eq 1 ]
   [[ "$output" == *"dry-run: nothing was written"* ]]
   run ! grep -qE "^kubectl (create|patch)" "$STUB_LOG"
 }
@@ -328,6 +417,16 @@ esac'
   STUB_PATCH_ERR="${line}" run bash "$SCRIPT" update -n ns1 -f "$ENVF"
   [ "$status" -eq 1 ]
   [[ "$output" != *"$b64"* && "$output" != *"fx-pass-1234"* ]]
+  [[ "$output" == *"1 line(s) of kubectl's output withheld"* ]]
+}
+
+@test "the base64 form of a short value is withheld too" {
+  local line b64
+  b64="$(printf %s 123 | base64)"
+  line="Invalid value: \"map[data:map[PIN:${b64}]]\""
+  STUB_CREATE_ERR="${line}" run bash "$SCRIPT" update -n ns1 --key PIN=123
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"MTIz"* ]]
   [[ "$output" == *"1 line(s) of kubectl's output withheld"* ]]
 }
 

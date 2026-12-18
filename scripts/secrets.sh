@@ -65,6 +65,8 @@ REQUIRED=""
 DRY_RUN="${DRY_RUN:-false}"  # --dry-run, or DRY_RUN=true in the environment
 declare -a KEY_ARGS=()       # literal "K=V" strings from --key
 declare -A ENVV=()           # loaded secrets (associative: key -> value)
+declare -A ENC=()            # the same values, base64-encoded (encode_values)
+DATA_JSON=""                 # the "KEY":"base64" pairs of the JSON document (encode_values)
 
 print_usage() {
   cat <<'EOF'
@@ -202,6 +204,7 @@ log_secret_keys() {                     # prints "KEY -> su****" per key
 
 # ---- Actions ----------------------------------------------------------------
 cmd_update() {
+  LIB_EXIT=127 need_cmd python3 base64 tr kubectl
   gather_secrets
   check_required
   # A real write refuses the .env.example fallback (placeholders would overwrite real values) and an empty
@@ -220,13 +223,15 @@ cmd_update() {
   log_info "the following keys will be written (values masked):"
   log_secret_keys
 
+  # The whole document is built and checked before kubectl starts: a failed encoder must not write a short value.
+  [ "${DRY_RUN}" = "true" ] || encode_values
   lookup_secret
   if [ "${DRY_RUN}" = "true" ]; then
     report_dry_run
     log_warn "dry-run: nothing was written"
     return 0
   fi
-  [ "${SECRET_STATE}" != "unreadable" ] || die "cannot read secret ${SECRET_NAME} in ${NAMESPACE}: ${SECRET_ERR}"
+  [ "${SECRET_STATE}" != "unreadable" ] || die "cannot read secret ${SECRET_NAME} in ${NAMESPACE} (${SECRET_ERR})"
   warn_if_owned
 
   # A missing Secret is created; an existing one gets a merge patch with the given keys only. Both read one
@@ -235,8 +240,14 @@ cmd_update() {
   local rc=0
   if [ "${SECRET_STATE}" = "missing" ]; then
     { { write_create; } 2>&1 | kubectl_err_filter >&2; } || rc=$?
-    # 3: it appeared between the look and the create: patch it, once
-    [ "${rc}" -ne 3 ] || { rc=0; { { write_patch; } 2>&1 | kubectl_err_filter >&2; } || rc=$?; }
+    # 3: it appeared between the look and the create: look again, then patch it, once
+    if [ "${rc}" -eq 3 ]; then
+      rc=0
+      lookup_secret
+      [ "${SECRET_STATE}" = "found" ] || die "secret ${SECRET_NAME} could not be read after it appeared: nothing was written"
+      warn_if_owned
+      { { write_patch; } 2>&1 | kubectl_err_filter >&2; } || rc=$?
+    fi
   else
     { { write_patch; } 2>&1 | kubectl_err_filter >&2; } || rc=$?
   fi
@@ -249,21 +260,24 @@ cmd_update() {
 
 join_names() { local IFS=,; printf '%s' "$*" | sed 's/,/, /g'; }
 
-# Looks at the Secret before a write. Sets SECRET_STATE (found | missing | unreadable), SECRET_ERR (kubectl's
-# reason when unreadable), SECRET_OWNERS, and the sorted lists SECRET_KEYS (all its keys), SECRET_KEPT (the ones
-# this update leaves alone), SECRET_CHANGED and SECRET_ADDED. Only the API's NotFound means "missing". The
+# Looks at the Secret before a write. Sets SECRET_STATE (found | missing | unreadable), SECRET_ERR (what to say
+# when unreadable), SECRET_OWNERS, and the sorted lists SECRET_KEYS (all its keys), SECRET_KEPT (the ones
+# this update leaves alone), SECRET_CHANGED and SECRET_ADDED. Only the API's own NotFound means "missing". The
 # object holds values: it stays in a variable and goes to python's stdin, never to the output or a file.
+# kubectl's stderr shows as it comes (a sign-in prompt must not wait for the end); the normal NotFound line of a
+# new Secret is not shown. A copy of it goes to a file, which holds no value: the look prints none.
 lookup_secret() {
   SECRET_STATE="found"; SECRET_ERR=""; SECRET_OWNERS=""
   SECRET_KEYS=(); SECRET_KEPT=(); SECRET_CHANGED=(); SECRET_ADDED=()
   local obj errf parsed line k
   errf="$(mktemp)"
-  if obj="$(kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json 2>"${errf}")"; then
-    SECRET_ERR=""
+  if obj="$({ kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json 2>&1 1>&3 3>&- \
+              | look_err_filter "${errf}" >&2; } 3>&1)"; then
+    :
+  elif grep -qF "Error from server (NotFound)" "${errf}"; then
+    SECRET_STATE="missing"
   else
-    SECRET_ERR="$(tr -s '\n' ' ' < "${errf}")"
-    SECRET_ERR="${SECRET_ERR% }"
-    if [[ "${SECRET_ERR}" == *"(NotFound)"* ]]; then SECRET_STATE="missing"; else SECRET_STATE="unreadable"; fi
+    SECRET_STATE="unreadable"; SECRET_ERR="kubectl's reason is above"
   fi
   rm -f "${errf}"
   if [ "${SECRET_STATE}" = "found" ]; then
@@ -276,7 +290,7 @@ names = []
 v = (m.get("labels") or {}).get("app.kubernetes.io/managed-by")
 if v:
     names.append(v)
-names += [r.get("name") or r.get("kind") or "?" for r in m.get("ownerReferences") or []]
+names += [(r.get("kind") or "?") + "/" + (r.get("name") or "?") for r in m.get("ownerReferences") or []]
 print("owner=" + ", ".join(names))
 for k in sorted(o.get("data") or {}):
     print("key=" + k)' 2>/dev/null)" || { SECRET_STATE="unreadable"; SECRET_ERR="the answer could not be read"; }
@@ -295,6 +309,15 @@ for k in sorted(o.get("data") or {}):
   while IFS= read -r k; do
     [ -z "${k}" ] || [[ " ${SECRET_KEYS[*]-} " == *" ${k} "* ]] || SECRET_ADDED+=("${k}")
   done < <(printf '%s\n' "${!ENVV[@]}" | sort)
+}
+
+# Copies kubectl's stderr of the look to FILE and shows it, except the API's NotFound line.
+look_err_filter() {
+  local line
+  while IFS= read -r line || [ -n "${line}" ]; do
+    printf '%s\n' "${line}" >> "$1"
+    [[ "${line}" == "Error from server (NotFound)"* ]] || printf '%s\n' "${line}"
+  done
 }
 
 warn_if_owned() {
@@ -316,33 +339,44 @@ report_dry_run() {
   esac
 }
 
-# Prints the "KEY":"base64" pairs of ENVV. Each value goes to base64 on a pipe, by the printf builtin.
-# A key is a letter or _, then letters, digits or _ (checked on load), so it needs no JSON escaping.
-json_data() {
-  local k sep=""
+# Encodes every value (each goes to base64 on a pipe, by the printf builtin) and builds DATA_JSON, the
+# "KEY":"base64" pairs. Each step is checked: a failed or killed encoder, or a cut-off text (its length must be
+# 4 * ceil(bytes / 3)), ends the run with exit 1 before kubectl is called. A key is a letter or _, then
+# letters, digits or _ (checked on load), so it needs no JSON escaping.
+encode_values() {
+  local k b n blocks LC_ALL=C
+  DATA_JSON=""
   for k in "${!ENVV[@]}"; do
-    printf '%s"%s":"%s"' "${sep}" "${k}" "$(printf '%s' "${ENVV[$k]}" | base64 | tr -d '\n')"
-    sep=","
+    b="$(printf '%s' "${ENVV[$k]}" | base64 | tr -d '\n')" \
+      || die "cannot encode the value of ${k} (base64 or tr failed): nothing was written"
+    n="${#ENVV[$k]}"; blocks=$(((n + 2) / 3))
+    [ "${#b}" -eq $((blocks * 4)) ] \
+      || die "the encoded value of ${k} has the wrong length (a cut-off encoder?): nothing was written"
+    ENC["${k}"]="${b}"
+    DATA_JSON+="${DATA_JSON:+,}\"${k}\":\"${b}\""
   done
 }
 
-# Exit 3 when the API says the Secret already exists (kubectl_err_filter returns 3 for that line).
+# The create and the patch each send one JSON document on stdin (never an argument). Exit 3 from the filter
+# means the API said the Secret already exists.
 write_create() {
-  { printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"%s"},"type":"Opaque","data":{' "${SECRET_NAME}"
-    json_data
-    printf '}}'; } 2>/dev/null | kubectl create -n "${NAMESPACE}" -f - >/dev/null || return 1
+  local doc
+  doc="{\"apiVersion\":\"v1\",\"kind\":\"Secret\",\"metadata\":{\"name\":\"${SECRET_NAME}\"},\"type\":\"Opaque\",\"data\":{${DATA_JSON}}}"
+  { printf '%s' "${doc}"; } 2>/dev/null | kubectl create -n "${NAMESPACE}" -f - >/dev/null || return 1
 }
 
+# A merge patch: only the given keys change, and the last-applied note (null) goes, because it holds old values.
 write_patch() {
-  { printf '{"metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":null}},"data":{'
-    json_data
-    printf '}}'; } 2>/dev/null | kubectl patch secret "${SECRET_NAME}" -n "${NAMESPACE}" --type=merge --patch-file=/dev/stdin >/dev/null || return 1
+  local doc
+  doc="{\"metadata\":{\"annotations\":{\"kubectl.kubernetes.io/last-applied-configuration\":null}},\"data\":{${DATA_JSON}}}"
+  { printf '%s' "${doc}"; } 2>/dev/null \
+    | kubectl patch secret "${SECRET_NAME}" -n "${NAMESPACE}" --type=merge --patch-file=/dev/stdin >/dev/null || return 1
 }
 
 # Filters kubectl's stderr line by line as it streams, so a credential plugin's sign-in prompt or a warning shows
 # while kubectl runs. kubectl apply's error can dump the patch and the object as one-line JSON that holds every
 # value base64-encoded (the data and the last-applied annotation): those lines, and any line holding a value of 4
-# or more characters (or such a line of a multi-line value), or the base64 form of such a value, are withheld and counted. Returns 0, or 3 when the
+# or more characters (or such a line of a multi-line value), or the base64 form of any value, are withheld and counted. Returns 0, or 3 when the
 # API said AlreadyExists (that line is not shown: the caller patches instead).
 # A line shows once it ends: a partial one cannot be checked for a value. Device-code sign-in prompts end in a
 # newline; getpass-style prompts go to /dev/tty, not through here.
@@ -356,8 +390,8 @@ kubectl_err_filter() {
       [ "${#part}" -lt 4 ] || needles+=("${part}")
       if [[ "${v}" == *$'\n'* ]]; then v="${v#*$'\n'}"; else v=""; fi
     done
-    # the base64 form of the whole value, which an error can show inside a text line
-    [ "${#ENVV[$k]}" -lt 4 ] || needles+=("$(printf '%s' "${ENVV[$k]}" | base64 | tr -d '\n')")
+    # the base64 form of the whole value (any non-empty one), which an error can show inside a text line
+    [ -z "${ENC[$k]:-}" ] || needles+=("${ENC[$k]}")
   done
   while IFS= read -r line || [ -n "${line}" ]; do
     if [[ "${line}" == *"(AlreadyExists)"* ]]; then exists=1; continue; fi
