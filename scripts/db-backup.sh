@@ -21,7 +21,8 @@
 #
 # Why the fetch pod?
 #   The backup Job writes to a PVC, then exits — and `kubectl cp` cannot reach a
-#   completed pod. So we attach a tiny running pod to the SAME PVC, copy the file,
+#   completed pod. So we attach a tiny running pod to the SAME PVC (on the same node, and within the
+#   "restricted" Pod Security profile that the chart's database namespace enforces), copy the file,
 #   and throw the pod away. The PVC name and mount path are configurable.
 #
 # Inputs (flags)
@@ -294,12 +295,18 @@ else
   mkdir -p -m 700 "${DEST}"
 fi
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
+# The backup volume is ReadWriteOnce, so the pod must run on the node that has it. The CronJob's own affinity says which
+# one (the chart puts it next to PostgreSQL): copy it. A CronJob without an affinity gives an empty answer.
+affinity="$(run kubectl get cronjob -n "${NAMESPACE}" "${CRONJOB}" ${KC_LIMIT:+"${KC_LIMIT}"} -o jsonpath='{.spec.jobTemplate.spec.template.spec.affinity}')"
+affinity_field=""
+[ -z "${affinity}" ] || affinity_field="\"affinity\":${affinity},"
 POD_MADE="true"
 log_step "starting fetch pod ${FETCH_POD} (image ${FETCH_IMAGE})"
 run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
     --restart=Never ${KC_LIMIT:+"${KC_LIMIT}"} --overrides="{
-      \"spec\":{
-        \"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":10001,\"runAsGroup\":999,\"fsGroup\":999},
+      \"spec\":{${affinity_field}
+        \"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":10001,\"runAsGroup\":999,\"fsGroup\":999,
+          \"seccompProfile\":{\"type\":\"RuntimeDefault\"}},
         \"containers\":[{\"name\":\"fetch\",\"image\":\"${FETCH_IMAGE}\",
           \"command\":[\"sleep\",\"3600\"],
           \"securityContext\":{\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]}},

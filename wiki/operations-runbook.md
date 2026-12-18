@@ -609,8 +609,8 @@ kubectl -n your-service-name-db create job your-service-name-manual-backup \
 ```
 
 To take a backup now and download it, run `make db-backup DEPLOY_ENV=<env>`
-([`db-backup.sh`](../scripts/README.md#db-backupsh)): the dump lands in `./backups`. If it stops with
-`is a directory`, see [Troubleshooting](./troubleshooting.md#db-backupsh-stops-with-is-a-directory).
+([`db-backup.sh`](../scripts/README.md#db-backupsh)): the dump lands in `./backups`. If it saves
+nothing, see [Troubleshooting](./troubleshooting.md#db-backupsh-saves-no-dump).
 
 The dump in `./backups` is private (mode `0600`, a directory the script creates `0700`) and has its final name only when the copy is complete.
 
