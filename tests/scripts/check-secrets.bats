@@ -624,7 +624,6 @@ YAML
   PWD: {{ index .Values "SENTINEL-a" }}
   PASS: {{ printf "%s" .Values.p }}
   SECRET: {{ .Values.s | quote }}
-  CREDENTIAL: {{ tpl "SENTINEL-t" . }}
   PASSWD: {{ ternary "REPLACE_WITH_A" "" .Values.f }}
 YAML
   run bash "$SCRIPT"
@@ -689,4 +688,270 @@ YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   [[ "$output" == *"All secret templates contain only placeholder values."* ]]
+}
+
+# -----------------------------------------------------------------------------
+# Fix round 1: under a key that names a secret no fixed text may be part of the value.
+# -----------------------------------------------------------------------------
+
+@test "a key names a secret by its words, not by a substring" {
+  secret secret.yaml <<'YAML'
+  APIKEY: x-{{ .Values.a }}
+  dbPassword: x-{{ .Values.a }}
+  {{ .Values.name }}_PASSWORD: x-{{ .Values.a }}
+  API_KEYS: x-{{ .Values.a }}
+  DATABASE_DSN: x-{{ .Values.a }}
+  tlsCredential: x-{{ .Values.a }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7 8 9
+  secret secret.yaml <<'YAML'
+  KEYCLOAK_HOST: x-{{ .Values.a }}
+  KEYSTORE: x-{{ .Values.a }}
+  PASSPORT: x-{{ .Values.a }}
+  {{ $k }}: x-{{ $v }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a value is read as: expressions masked, outer quotes off, then the text that is left" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: "{{ .Values.p | default "SENTINEL-a" }}"
+  URL: "postgres://app:SENTINEL-b@{{ include "chart.fullname" . }}-db/app"
+  K: "a "SENTINEL-c" b"
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6
+  secret secret.yaml <<'YAML'
+  PASSWORD: "{{ required "set it" .Values.p }}"
+  TOKEN: "{{ .Values.t | default "" }}"
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a URL: user information, query parameters that name a secret, and the path under a secret key" {
+  secret secret.yaml <<'YAML'
+  URL: postgres://{{ .Values.h }}/db?user=a&password=SENTINEL-a
+  API_TOKEN: https://SENTINEL-b@{{ .Values.h }}/x
+  PASSWORD: https://{{ .Values.h }}/SENTINEL-c
+  OTHER: postgres://app:SENTINEL-d@{{ .Values.h }}/db
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7
+  [[ "$output" != *"SENTINEL"* ]]
+  secret secret.yaml <<'YAML'
+  DSN: postgres://app:{{ .Values.p }}@{{ .Values.h }}:5432/app?sslmode=require
+  DATABASE_URL: postgres://{{ .Values.u }}:{{ .Values.p }}@{{ .Values.h }}/db
+  HOOK_URL: https://{{ .Values.h }}:8443/cb?mail=ops@example.test
+  API_TOKEN: https://{{ .Values.u }}@{{ .Values.h }}
+  PASSWORD: https://{{ .Values.h }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "under a key that names a secret every string in an expression is a value unless it cannot become one" {
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ b64enc "SENTINEL-a" }}
+  TOKEN: {{ or .Values.p "SENTINEL-b" }}
+  KEY: {{ cat .Values.p "SENTINEL-c" }}
+  DSN: {{ coalesce (index .Values "db").pw .Values.p "SENTINEL-d" }}
+  PWD: {{ (.Values.p | default "SENTINEL-e") | b64enc }}
+  PASS: {{ ternary "SENTINEL-f" .Values.p .Values.x }}
+  SECRET: {{ default "SENTINEL-g" .Values.p }}
+  CREDENTIAL: {{ get (dict "a" "SENTINEL-h") "a" }}
+  PASSWD: {{ dig "a" "b" "SENTINEL-i" .Values }}
+  API_KEY: {{ printf "%s-SENTINEL-j" .Values.p }}
+  DB_PASS: {{ somethingunknown "SENTINEL-k" }}
+  APP_KEY: {{ include "chart.pw" (dict "ctx" . "name" "SENTINEL-l") }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5 6 7 8 9 10 11 12 13 14 15
+  [[ "$output" != *"SENTINEL"* ]]
+  secret secret.yaml <<'YAML'
+  PASSWORD: {{ required "set it" .Values.p | quote }}
+  TOKEN: {{ include "chart.pw" . }}
+  KEY: {{ index (lookup "v1" "Secret" .Release.Namespace "db") "data" "password" | b64dec }}
+  DSN: {{ .Values.p | trimSuffix "-" | quote }}
+  PWD: {{ dig "a" "b" "" .Values.AsMap }}
+  PASS: {{ printf "%s:%s" .Values.a .Values.b }}
+  SECRET: {{ get (dict "a" .Values.p) "a" }}
+  CREDENTIAL: {{ .Values.p | default "" | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "under any key a quoted URL in an expression is judged as a URL" {
+  secret secret.yaml <<'YAML'
+  URL: {{ .Values.u | default "postgres://app:SENTINEL-a@db/app" }}
+  DSN2: {{ printf "postgres://app:SENTINEL-b@%s/db" .Values.h }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 4 5
+  secret secret.yaml <<'YAML'
+  HOST: {{ .Values.h | default "SENTINEL-host" }}
+  URL: {{ printf "postgres://%s:%s@%s/db" .Values.u .Values.p .Values.h | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a template variable is judged like a secret value when a secret key uses it" {
+  secret secret.yaml <<'YAML'
+  {{- $p := "SENTINEL-a" }}
+  {{- $q := .Values.q | default "SENTINEL-b" }}
+  PASSWORD: {{ $p }}
+  TOKEN: {{ $q | b64enc }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits 6 7
+  secret secret.yaml <<'YAML'
+  {{- $p := required "set it" .Values.p }}
+  {{- $u := "SENTINEL-c" }}
+  PASSWORD: {{ $p | quote }}
+  HOST: {{ $u }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "stringData followed by a template keeps the map open" {
+  printf 'kind: Secret\nstringData: {{- toYaml .Values.extra | nindent 2 }}\n  PASSWORD: SENTINEL-a\n' > a.yaml
+  printf 'kind: Secret\nstringData: {{- toYaml .Values.extra | nindent 2 }}\n' > ok.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:3: (value hidden)"* ]]
+  [[ "$output" != *"ok.yaml:"*"(value hidden)"* ]]
+}
+
+@test "a flow map on the line after the header is a flow map" {
+  printf 'kind: Secret\nstringData:\n  {A: "{{ .Values.a }}", PASSWORD: SENTINEL-a}\n' > a.yaml
+  printf 'kind: Secret\nstringData:\n  {A: REPLACE_WITH_A}\n' > ok.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:3: (value hidden)"* ]]
+  [[ "$output" != *"ok.yaml:"*"(value hidden)"* ]]
+}
+
+@test "the items of a kind SecretList are Secrets, without a kind of their own" {
+  res a.yaml <<'YAML'
+apiVersion: v1
+kind: SecretList
+items:
+  - metadata:
+      name: a
+    stringData:
+      PASSWORD: SENTINEL-a
+YAML
+  res ok.yaml <<'YAML'
+apiVersion: v1
+kind: SecretList
+items:
+  - metadata:
+      name: a
+    stringData:
+      PASSWORD: REPLACE_WITH_A
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:7: (value hidden)"* ]]
+  [[ "$output" != *"ok.yaml:"*"(value hidden)"* ]]
+}
+
+@test "a Secret written as flow style or JSON is a hit; another kind is not" {
+  printf '{"apiVersion": "v1", "kind": "Secret", "stringData": {"PASSWORD": "REPLACE_WITH_A"}}\n' > a.yaml
+  printf '{\n  "kind": "SecretList",\n  "items": []\n}\n' > b.yaml
+  printf '{"apiVersion": "v1", "kind": "ConfigMap", "data": {"A": "plain"}}\n' > ok.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:1: (value hidden)"* ]]
+  [[ "$output" == *"./b.yaml:1: (value hidden)"* ]]
+  [[ "$output" != *"ok.yaml:"*"(value hidden)"* ]]
+}
+
+@test "a .tpl file with a kind Secret line is read" {
+  res charts/x/templates/_helpers.tpl <<'TPL'
+{{- define "x.secret" }}
+kind: Secret
+stringData:
+  PASSWORD: SENTINEL-a
+{{- end }}
+TPL
+  res charts/x/templates/_other.tpl <<'TPL'
+{{- define "x.other" }}
+kind: Secret
+stringData:
+  PASSWORD: REPLACE_WITH_A
+{{- end }}
+TPL
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"_helpers.tpl:4: (value hidden)"* ]]
+  [[ "$output" != *"_other.tpl:"*"(value hidden)"* ]]
+}
+
+@test "a kind that is an expression: Secret inside it is Secret; another one is read only with a stringData key" {
+  printf 'kind: {{ "Secret" }}\nstringData:\n  PASSWORD: SENTINEL-a\n' > a.yaml
+  printf 'kind: {{ .Values.kind }}\nstringData:\n  PASSWORD: SENTINEL-b\n' > b.yaml
+  printf 'kind: {{ .Values.kind }}\ndata:\n  K: plain-text\n' > ok.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:3: (value hidden)"* ]]
+  [[ "$output" == *"./b.yaml:3: (value hidden)"* ]]
+  [[ "$output" != *"ok.yaml:"*"(value hidden)"* ]]
+}
+
+@test "a file that is not UTF-8 fails with its name, whatever the name; a BOM is fine" {
+  printf '\xff\xfek\x00i\x00' > plain.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::check-secrets: cannot read ./plain.yaml"* ]]
+  [[ "$output" != *"Real value"* ]]
+  rm plain.yaml
+  printf '\xef\xbb\xbfkind: Secret\nstringData:\n  PASSWORD: SENTINEL-a\n' > bom.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./bom.yaml:3: (value hidden)"* ]]
+}
+
+@test "a file name cannot write a workflow command into the log" {
+  res $'a\n::error::forged-secret.yaml' <<'YAML'
+kind: Secret
+stringData:
+  PASSWORD: SENTINEL-a
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *$'\n::error::forged'* ]]
+  [[ "$output" == *'\n::error::forged'* ]]
+}
+
+@test "CRLF files are read; a double-quoted value with quotes inside is a hit" {
+  printf 'kind: Secret\r\nstringData:\r\n  PASSWORD: SENTINEL-a\r\n' > a.yaml
+  printf 'kind: Secret\r\nstringData:\r\n  PASSWORD: REPLACE_WITH_A\r\n' > ok.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"./a.yaml:3: (value hidden)"* ]]
+  [[ "$output" != *"ok.yaml:"*"(value hidden)"* ]]
+}
+
+@test "the reader failing is not a pass: exit 1 with a message" {
+  res secret.yaml <<'YAML'
+kind: Secret
+YAML
+  mkdir -p "$BATS_TEST_TMPDIR/fp"
+  printf '#!/bin/sh\nexit 3\n' > "$BATS_TEST_TMPDIR/fp/python3"
+  chmod +x "$BATS_TEST_TMPDIR/fp/python3"
+  PATH="$BATS_TEST_TMPDIR/fp:$PATH" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the reader failed (exit 3)"* ]]
 }

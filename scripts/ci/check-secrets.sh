@@ -57,7 +57,7 @@ find . \
      -name .tools -o \
      -name .worktrees \
   \) -prune -o \
-  -type f \( -iname '*.yaml' -o -iname '*.yml' \) -print0 >"$list" 2>"$find_err" || find_rc=$?
+  -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.tpl' \) -print0 >"$list" 2>"$find_err" || find_rc=$?
 if ((find_rc != 0)); then
   msg="$(tr '\n' ' ' <"$find_err")"
   echo "::error::check-secrets: find failed (exit $find_rc), so not every file was checked: ${msg% }" >&2

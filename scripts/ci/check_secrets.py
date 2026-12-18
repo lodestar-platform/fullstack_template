@@ -2,16 +2,19 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
 """check_secrets.py: find real values in the Secrets of a chart's templates.
 
-Called by check-secrets.sh, which lists the YAML files (NUL-separated, on stdin) and prints the
-summary. The files are Helm templates, not valid YAML, so this reads text by lines and indentation
-and never renders anything. Run it with `python3 -I`.
+Called by check-secrets.sh, which lists the YAML and .tpl files (NUL-separated, on stdin) and
+prints the summary. The files are Helm templates, not valid YAML, so this reads text by lines and
+indentation and never renders anything. Run it with `python3 -I`.
 
-A file is read when its name holds "secret" or it has a `kind: Secret` line. In it a document is
-checked when a `kind:` line at its lowest indentation is Secret (another kind beside it in an
-if/else does not take it out), or when it names no kind; an item of a `kind: List` is checked when
-its own kind is Secret. The values under its `stringData:` and `data:` maps (at the indentation of
-`kind:`) must be empty, null, ~, a REPLACE_WITH_* word, or hold a template expression, with rules
-for text beside the expression (see value_hit). A hit is reported by file and line only.
+Which files and documents are read is in check-secrets.sh. This file judges the values:
+
+  - A value is read in this order: every `{{ … }}` is masked (quotes inside belong to it), the
+    outer quotes come off, then the text that is left is judged.
+  - Under a key that names a secret no fixed text may be part of the value, and every quoted string
+    inside an expression is a value unless it stands where it cannot become one (a message, a
+    lookup key, a comparison). Anything not known is a value.
+  - A URL is judged for every key: no text in the user information after its first colon, none in
+    a query parameter that names a secret.
 
 Exit codes: 0 all clear, 10 a real value was found, 11 a file could not be read (and no real
 value), 12 no file was selected.
@@ -21,27 +24,77 @@ from __future__ import annotations
 
 import re
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-SECRET_WORDS = ("PASSWORD", "PASSWD", "PASS", "PWD", "TOKEN", "SECRET", "KEY", "DSN", "CREDENTIAL")
-VALUE_FUNCS = ("default", "coalesce", "ternary")
-PRINT_FUNCS = ("print", "printf", "quote")
+_MARK = "\x00"
 _PLACEHOLDER = re.compile(r"^REPLACE_WITH_[A-Za-z0-9_.-]*$")
 _KIND_LINE = re.compile(r"""^(\s*)((?:-\s+)*)(["']?)kind\3\s*:(.*)$""")
 _KIND_WORD = re.compile(r"""^["']?([A-Za-z0-9_.-]+)["']?,?$""")
+_KIND_ANY = re.compile(r"""["']?kind["']?\s*:\s*["']?(Secret|SecretList)\b""")
+_KIND_EXPR = re.compile(r"""["']?kind["']?\s*:\s*\{\{[^\n]*\bSecret\b""")
+_KIND_OTHER_EXPR = re.compile(r"""["']?kind["']?\s*:\s*\{\{""")
 _HEADER = re.compile(r"""^(\s*)((?:-\s+)*)(["']?)(stringData|data)\3\s*:(.*)$""")
 _DASH = re.compile(r"^(\s*)-(\s+)\S")
 _BLOCK_SCALAR = re.compile(r"^[|>][-+0-9]*(\s+#.*)?$")
 _URL = re.compile(r"^[A-Za-z\x00][A-Za-z0-9+.\x00-]*://")
 _DOC_END = re.compile(r"^---(\s|$)")
-_MARK = "\x00"
+_ASSIGN = re.compile(r"^(\$\w+)\s*:?=\s*(.*)$", re.DOTALL)
+_ASSIGN_LIST = re.compile(r"^\$\w+(\s*,\s*\$\w+)?\s*:=\s*")
+_CONTROL = re.compile(r"^(?:else\s+)?(?:if|with|range)\b\s*(.*)$", re.DOTALL)
+_VERB = re.compile(r"%[-+# 0-9.*]*[A-Za-z%]")
+
+# Functions whose quoted strings are messages, names, keys or comparands, never the value.
+_ALL_EXEMPT = frozenset(
+    [
+        "eq",
+        "ne",
+        "lt",
+        "le",
+        "gt",
+        "ge",
+        "contains",
+        "hasPrefix",
+        "hasSuffix",
+        "trimPrefix",
+        "trimSuffix",
+        "trimAll",
+        "kindIs",
+        "typeIs",
+        "splitList",
+        "split",
+        "join",
+        "regexMatch",
+        "genPrivateKey",
+        "index",
+        "get",
+        "hasKey",
+        "pluck",
+        "lookup",
+    ]
+)
+_FIRST_EXEMPT = frozenset(["required", "fail", "include", "template", "define", "block"])
+_SECRET_END = ("PASS", "PWD", "DSN", "KEY", "KEYS")
+_SECRET_IN = ("PASSWORD", "PASSWD", "TOKEN", "SECRET", "CREDENTIAL")
+
+Arg = tuple[str, object]  # ("s", text) | ("w", word) | ("g", pipeline)
+Command = list[Arg]
+Pipeline = list[Command]
 
 
 def out(text: str, *, err: bool = False) -> None:
     stream = sys.stderr if err else sys.stdout
     stream.buffer.write((text + "\n").encode())
     stream.flush()
+
+
+def show(name: str) -> str:
+    """A file name with control characters escaped, so it cannot write a log command."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in name)
+
+
+# --- Reading text ------------------------------------------------------------
 
 
 def _quote_end(text: str, start: int) -> int:
@@ -80,31 +133,19 @@ def split_exprs(text: str) -> tuple[str, list[str]]:
     return "".join(marked), bodies
 
 
+def has_text(text: str) -> bool:
+    return bool(text.replace(_MARK, "").strip())
+
+
 def is_placeholder(text: str) -> bool:
     return text in ("", "null", "~") or _PLACEHOLDER.match(text) is not None
 
 
-def _cut_comment(value: str) -> str:
-    """VALUE without a trailing " # comment" (a # inside an expression is not one)."""
-    i = 0
-    while i < len(value):
-        if value.startswith("{{", i):
-            j = value.find("}}", i)
-            if j < 0:
-                break
-            i = j + 2
-            continue
-        if value[i] in " \t" and value[i + 1 : i + 2] == "#":
-            return value[:i].strip()
-        i += 1
-    return value.strip()
-
-
-def unquote(raw: str) -> str:
+def unquote(marked: str) -> str:
     """The text inside a "…" or '…' value (up to its first closing quote), or a plain value without
     its trailing comment. Anything else (an unterminated quote, text after the closing quote) comes
     back as it is, quote included, and is never a placeholder."""
-    value = raw.strip()
+    value = marked.strip()
     m = re.match(r'^"([^"]*)"\s*(#.*)?$', value) or re.match(r"^'([^']*)'\s*(#.*)?$", value)
     if m:
         return m.group(1).strip()
@@ -112,98 +153,214 @@ def unquote(raw: str) -> str:
         return ""
     if value[:1] in ('"', "'"):
         return value
-    return _cut_comment(value)
+    cut = re.search(r"\s#", value)
+    return (value[: cut.start()] if cut else value).strip()
 
 
-def _tokens(body: str) -> list[list[tuple[str, str]]]:
-    """The commands of an expression: runs of ("s", string) and ("w", word) tokens between
-    parentheses and pipes."""
-    cmds: list[list[tuple[str, str]]] = [[]]
-    i = 0
+# --- Keys --------------------------------------------------------------------
+
+
+def key_words(key: str) -> list[str]:
+    """The upper-case words of a key's fixed text (expressions count as separators)."""
+    fixed = split_exprs(key)[0].replace(_MARK, "_").strip("\"' ")
+    fixed = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", fixed)
+    return [w.upper() for w in re.split(r"[_\-.\s]+", fixed) if w]
+
+
+def words_name_secret(words: list[str]) -> bool:
+    return any(any(s in w for s in _SECRET_IN) or w.endswith(_SECRET_END) for w in words)
+
+
+def key_is_secret(key: str) -> bool:
+    return words_name_secret(key_words(key))
+
+
+# --- URLs --------------------------------------------------------------------
+
+
+def url_hit(text: str, *, secret: bool, dsn: bool) -> bool:
+    """True when a URL (expressions masked) holds a value: text in the user information after its
+    first colon, text in a query parameter that names a secret; under a key that names a secret
+    also text in user information without a colon, and, unless the key is a DSN or URL, in the
+    path."""
+    m = _URL.match(text)
+    if m is None:
+        return False
+    rest = text[m.end() :]
+    cut = re.search(r"[/?#]", rest)
+    auth, tail = (rest[: cut.start()], rest[cut.start() :]) if cut else (rest, "")
+    if "@" in auth:
+        info = auth[: auth.rfind("@")]
+        if ":" in info:
+            if has_text(info.split(":", 1)[1]):
+                return True
+        elif secret and has_text(info):
+            return True
+    path, _, query = tail.partition("?")
+    path = path.partition("#")[0]
+    if secret and not dsn and has_text(path.replace("/", "")):
+        return True
+    query = query.partition("#")[0]
+    for param in query.split("&"):
+        name, eq, value = param.partition("=")
+        if eq and words_name_secret(key_words(name)) and has_text(value):
+            return True
+    return False
+
+
+# --- Expressions -------------------------------------------------------------
+
+
+def _inner(body: str) -> str:
+    return body.strip().removeprefix("-").removesuffix("-").strip()
+
+
+def _parse(body: str, i: int = 0) -> tuple[Pipeline, int]:
+    """The pipeline of an expression: commands split at |, a bracketed part is one argument."""
+    pipe: Pipeline = [[]]
     while i < len(body):
         c = body[i]
         if c.isspace():
             i += 1
-        elif c in "()|":
-            cmds.append([])
+        elif c == ")":
+            return pipe, i + 1
+        elif c == "(":
+            sub, i = _parse(body, i + 1)
+            pipe[-1].append(("g", sub))
+        elif c == "|":
+            pipe.append([])
             i += 1
         elif c in "\"'`":
             j = _quote_end(body, i)
-            cmds[-1].append(("s", body[i + 1 : j]))
+            pipe[-1].append(("s", body[i + 1 : j]))
             i = j + 1
         else:
             j = i
             while j < len(body) and not body[j].isspace() and body[j] not in "()|\"'`":
                 j += 1
-            cmds[-1].append(("w", body[i:j]))
+            pipe[-1].append(("w", body[i:j]))
             i = j
-    return [c for c in cmds if c]
+    return [c for c in pipe if c], i
 
 
-def _real(text: str) -> bool:
-    return not (text == "" or _PLACEHOLDER.match(text))
+@dataclass
+class Ctx:
+    """What an expression is judged against: the key it sits under and the document's variables."""
+
+    secret: bool
+    dsn: bool
+    assigns: dict[str, list[str]] = field(default_factory=dict)
+    seen: set[str] = field(default_factory=set)
 
 
-def expr_holds_value(body: str) -> bool:
-    """True when the expression holds a quoted string that is a real value: the first word of a
-    command, an argument of default/coalesce/ternary, or the only argument of print/printf/quote."""
-    inner = body.strip().removeprefix("-").removesuffix("-").strip()
-    if inner.startswith("/*"):
-        return False
-    for cmd in _tokens(inner):
-        kind, text = cmd[0]
-        args = cmd[1:]
-        if kind == "s":
-            if _real(text):
-                return True
-        elif text in VALUE_FUNCS:
-            if any(k == "s" and _real(t) for k, t in args):
-                return True
-        elif (
-            text in PRINT_FUNCS
-            and args
-            and all(k == "s" for k, _ in args)
-            and any(_real(t) for _, t in args)
-        ):
-            return True
-    return False
+def _printf_hit(fmt: str, ctx: Ctx) -> bool:
+    masked = _VERB.sub(_MARK, fmt)
+    if _URL.match(masked):
+        return url_hit(masked, secret=ctx.secret, dsn=ctx.dsn)
+    return ctx.secret and any(c.isalnum() for c in masked.replace(_MARK, ""))
 
 
-def key_is_secret(key: str) -> bool:
-    if "{{" in key:
-        return False
-    upper = key.upper()
-    return any(w in upper for w in SECRET_WORDS)
-
-
-def _url_hit(marked: str) -> bool:
-    """A URL whose user information has text between the first colon and the @."""
-    m = _URL.match(marked)
-    if m is None:
-        return False
-    rest = marked[m.end() :]
-    if "@" not in rest:
-        return False
-    info = rest[: rest.rfind("@")]
-    if ":" not in info:
-        return False
-    return info.split(":", 1)[1].replace(_MARK, "") != ""
-
-
-def value_hit(text: str, *, secret_key: bool) -> bool:
-    """True when TEXT (one value, or one line of a multi-line value) is a real value."""
+def _string_hit(text: str, ctx: Ctx) -> bool:
     if is_placeholder(text):
         return False
-    marked, bodies = split_exprs(text)
-    if not bodies:
+    if ctx.secret:
         return True
-    if _url_hit(marked):
-        return True
-    if secret_key:
-        if marked.replace(_MARK, "").strip():
+    return url_hit(text, secret=False, dsn=ctx.dsn)
+
+
+def _exempt(name: str, args: list[Arg]) -> set[int]:
+    if name in _ALL_EXEMPT:
+        return set(range(len(args)))
+    if name in _FIRST_EXEMPT:
+        return {0}
+    if name == "dig":
+        return set(range(len(args))) - {len(args) - 2}
+    if name == "dict":
+        return set(range(0, len(args), 2))
+    return set()
+
+
+def _var_hit(name: str, ctx: Ctx) -> bool:
+    if not ctx.secret or name in ctx.seen or name not in ctx.assigns:
+        return False
+    ctx.seen.add(name)
+    try:
+        return any(body_hit(b, ctx) for b in ctx.assigns[name])
+    finally:
+        ctx.seen.discard(name)
+
+
+def _command_hit(cmd: Command, ctx: Ctx) -> bool:
+    name = str(cmd[0][1]) if cmd[0][0] == "w" else ""
+    args = cmd[1:] if name else cmd
+    exempt = _exempt(name, args)
+    for i, (kind, payload) in enumerate(args):
+        if kind == "g":
+            if _pipe_hit(payload, ctx):  # type: ignore[arg-type]
+                return True
+        elif kind == "s" and i not in exempt:
+            text = str(payload)
+            if name == "printf" and i == 0:
+                if _printf_hit(text, ctx):
+                    return True
+            elif _string_hit(text, ctx):
+                return True
+        elif kind == "w" and str(payload).startswith("$") and _var_hit(str(payload), ctx):
             return True
-        return any(expr_holds_value(b) for b in bodies)
-    return False
+    if name.startswith("$"):
+        return _var_hit(name, ctx)
+    return cmd[0][0] != "w" and _head_hit(cmd[0], ctx)
+
+
+def _head_hit(head: Arg, ctx: Ctx) -> bool:
+    kind, payload = head
+    if kind == "s":
+        return _string_hit(str(payload), ctx)
+    return _pipe_hit(payload, ctx)  # type: ignore[arg-type]
+
+
+def _pipe_hit(pipe: Pipeline, ctx: Ctx) -> bool:
+    return any(_command_hit(cmd, ctx) for cmd in pipe)
+
+
+def body_hit(body: str, ctx: Ctx) -> bool:
+    """True when the expression holds a real value (see the module header)."""
+    inner = _inner(body)
+    if inner.startswith("/*"):
+        return False
+    m = _CONTROL.match(inner)
+    if m:
+        inner = _ASSIGN_LIST.sub("", m.group(1))
+    a = _ASSIGN.match(inner)
+    if a:
+        inner = a.group(2)
+    pipe, _ = _parse(inner)
+    return _pipe_hit(pipe, ctx)
+
+
+def value_hit(
+    raw: str,
+    *,
+    secret: bool,
+    words: list[str] | None = None,
+    assigns: dict[str, list[str]] | None = None,
+) -> bool:
+    """True when RAW (one value, or one line of a multi-line value) is a real value."""
+    ctx = Ctx(secret, "DSN" in (words or []) or "URL" in (words or []), assigns or {})
+    marked, bodies = split_exprs(raw.strip())
+    text = unquote(marked)
+    bodies = bodies[: text.count(_MARK)]
+    if _MARK not in text:
+        return not is_placeholder(text)
+    if _URL.match(text):
+        if url_hit(text, secret=secret, dsn=ctx.dsn):
+            return True
+    elif secret and has_text(text):
+        return True
+    return any(body_hit(b, ctx) for b in bodies)
+
+
+# --- Keys and maps -----------------------------------------------------------
 
 
 def split_key(line: str) -> tuple[str, str] | None:
@@ -246,22 +403,32 @@ def _split_top(text: str, sep: str) -> list[str]:
     return parts
 
 
-def header_hit(value: str) -> bool:
-    """True when what follows `stringData:` or `data:` on the same line is a real value."""
-    if is_placeholder(value):
-        return False
-    if value.startswith("{{"):
-        return value_hit(value, secret_key=False)
-    if not (value.startswith("{") and value.endswith("}")):
+def flow_hit(marked: str) -> bool:
+    """True when a flow map (expressions masked) is not empty or only placeholders."""
+    if not (marked.startswith("{") and marked.endswith("}")):
         return True
-    for entry in _split_top(value[1:-1], ","):
+    for entry in _split_top(marked[1:-1], ","):
         pair = _split_top(entry, ":")
         if len(pair) == 1:
-            if "{{" in entry:
+            if _MARK in entry:
                 return True
         elif not is_placeholder(unquote(":".join(pair[1:]))):
             return True
     return False
+
+
+def header_state(rest: str) -> tuple[bool, bool]:
+    """(the map's keys follow, the header's own value is a hit) for the text after `stringData:`."""
+    text = unquote(split_exprs(rest.strip())[0])
+    if text == "":
+        return True, False
+    if text.startswith(_MARK):
+        return True, False
+    if is_placeholder(text):
+        return False, False
+    if text.startswith("{") and not text.startswith(_MARK):
+        return False, flow_hit(text)
+    return False, True
 
 
 def _blank_comments(lines: list[str]) -> list[str]:
@@ -292,27 +459,36 @@ def _significant(line: str) -> bool:
     if s == "" or s.startswith("#"):
         return False
     marked, bodies = split_exprs(s)
-    return not (bodies and marked.replace(_MARK, "").strip() == "")
+    return not (bodies and not has_text(marked))
 
 
 class _Map:
     """The state of one scan over the lines of a Secret: the data maps at INDENT."""
 
-    def __init__(self, indent: int) -> None:
+    def __init__(self, indent: int, assigns: dict[str, list[str]]) -> None:
         self.indent = indent
+        self.assigns = assigns
         self.hits: set[int] = set()
         self.block = False
         self.key_indent = -1
-        self.secret = False
+        self.words: list[str] = []
+
+    @property
+    def secret(self) -> bool:
+        return words_name_secret(self.words)
+
+    def judge(self, n: int, raw: str, *, secret: bool | None = None) -> None:
+        sec = self.secret if secret is None else secret
+        if value_hit(raw, secret=sec, words=self.words, assigns=self.assigns):
+            self.hits.add(n)
 
     def feed(self, n: int, line: str) -> None:
         h = _HEADER.match(line)
         if h and len(h.group(1)) + len(h.group(2)) == self.indent:
-            value = unquote(h.group(5))
-            self.block = value == ""
+            self.block, bad = header_state(h.group(5))
             self.key_indent = -1
-            self.secret = False
-            if value and header_hit(value):
+            self.words = []
+            if bad:
                 self.hits.add(n)
             return
         s = line.strip()
@@ -330,12 +506,14 @@ class _Map:
         deeper = self.key_indent >= 0 and lead > self.key_indent
         if not s.startswith("#") and not _significant(line):
             # A template line is skipped, except inside the value of a key that names a secret.
-            if deeper and self.secret and value_hit(s, secret_key=True):
-                self.hits.add(n)
+            if deeper and self.secret:
+                self.judge(n, s)
         elif deeper:
-            # A line deeper than the keys belongs to a multi-line value and is checked whole; there
-            # a # starts text, not a comment.
-            if value_hit(s, secret_key=self.secret):
+            # A line deeper than the keys belongs to a multi-line value and is checked whole;
+            # there a # starts text, not a comment.
+            self.judge(n, s)
+        elif s.startswith("{") and not s.startswith("{{"):
+            if flow_hit(unquote(split_exprs(s)[0])):
                 self.hits.add(n)
         elif not s.startswith("#"):
             if self.key_indent < 0:
@@ -348,19 +526,23 @@ class _Map:
             self.hits.add(n)
             return
         key, rest = pair
-        self.secret = key_is_secret(key)
+        self.words = key_words(key)
         if _BLOCK_SCALAR.match(rest.strip()):
             return
-        if value_hit(unquote(rest), secret_key=self.secret):
-            self.hits.add(n)
+        self.judge(n, rest)
 
 
-def scan_map(lines: list[str], lo: int, hi: int, indent: int) -> set[int]:
+def scan_map(
+    lines: list[str], lo: int, hi: int, indent: int, assigns: dict[str, list[str]]
+) -> set[int]:
     """The hit lines (1-based) of the data maps at INDENT in lines[lo:hi]."""
-    scan = _Map(indent)
+    scan = _Map(indent, assigns)
     for i in range(lo, hi):
-        scan.feed(i + 1, lines[i].rstrip("\r"))
+        scan.feed(i + 1, lines[i])
     return scan.hits
+
+
+# --- Documents ---------------------------------------------------------------
 
 
 class _Kind(NamedTuple):
@@ -372,15 +554,21 @@ class _Kind(NamedTuple):
     dash: bool
 
 
+def _kind_word(rest: str) -> str:
+    if "{{" in rest:
+        return "Secret" if re.search(r"\bSecret\b", rest) else "?"
+    w = _KIND_WORD.match(re.sub(r"\s+#.*$", "", rest.strip()))
+    return w.group(1) if w else "?"
+
+
 def _kinds(lines: list[str], lo: int, hi: int) -> list[_Kind]:
     found: list[_Kind] = []
     for i in range(lo, hi):
-        m = _KIND_LINE.match(lines[i].rstrip("\r"))
+        m = _KIND_LINE.match(lines[i])
         if m is None:
             continue
-        w = _KIND_WORD.match(re.sub(r"\s+#.*$", "", m.group(4).strip()))
         indent = len(m.group(1)) + len(m.group(2))
-        found.append(_Kind(i, indent, w.group(1) if w else "?", bool(m.group(2))))
+        found.append(_Kind(i, indent, _kind_word(m.group(4)), bool(m.group(2))))
     return found
 
 
@@ -406,29 +594,81 @@ def _item_extent(lines: list[str], lo: int, hi: int, kind: _Kind) -> tuple[int, 
     return start, end
 
 
+def _list_items(lines: list[str], lo: int, hi: int) -> list[tuple[int, int, int]]:
+    """(first line, end, content indent) of each item of the first list in lines[lo:hi]."""
+    items: list[tuple[int, int, int]] = []
+    first = -1
+    for i in range(lo, hi):
+        d = _DASH.match(lines[i])
+        if d is None or not _significant(lines[i]):
+            continue
+        if first < 0:
+            first = len(d.group(1))
+        if len(d.group(1)) == first:
+            if items:
+                items[-1] = (items[-1][0], i, items[-1][2])
+            items.append((i, hi, first + 1 + len(d.group(2))))
+        elif len(d.group(1)) < first:
+            break
+    return items
+
+
+def _assigns(lines: list[str], lo: int, hi: int) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for i in range(lo, hi):
+        for body in split_exprs(lines[i])[1]:
+            a = _ASSIGN.match(_inner(body))
+            if a:
+                found.setdefault(a.group(1), []).append(a.group(2))
+    return found
+
+
+def _has_string_data(lines: list[str], lo: int, hi: int) -> bool:
+    for i in range(lo, hi):
+        h = _HEADER.match(lines[i])
+        if h and h.group(4) == "stringData":
+            return True
+    return False
+
+
+def _is_flow_doc(lines: list[str], lo: int, hi: int) -> int:
+    """The index of the first line when the document is flow style or JSON, else -1."""
+    first = next((i for i in range(lo, hi) if lines[i].strip()), -1)
+    start = lines[first].lstrip() if first >= 0 else ""
+    return first if start.startswith("{") and not start.startswith("{{") else -1
+
+
 def check_doc(lines: list[str], lo: int, hi: int) -> set[int]:
+    flow = _is_flow_doc(lines, lo, hi)
+    if flow >= 0:
+        # Flow style or JSON cannot be read line by line: a Secret in it is a hit.
+        return {flow + 1} if _KIND_ANY.search("\n".join(lines[lo:hi])) else set()
+    assigns = _assigns(lines, lo, hi)
     kinds = _kinds(lines, lo, hi)
     if not kinds:
-        return scan_map(lines, lo, hi, 0)
+        return scan_map(lines, lo, hi, 0, assigns)
     low = min(k.indent for k in kinds)
-    is_list = "List" in [k.word for k in kinds if k.indent == low]
+    low_words = [k.word for k in kinds if k.indent == low]
     hits: set[int] = set()
     whole = False
     for k in kinds:
-        if k.word not in ("Secret", "?"):
+        if k.word not in ("Secret", "?") or (k.word == "?" and not _has_string_data(lines, lo, hi)):
             continue
         if k.indent == low and not k.dash:
             whole = True
-        elif k.dash or is_list:
+        elif k.dash or "List" in low_words:
             a, b = _item_extent(lines, lo, hi, k)
-            hits |= scan_map(lines, a, b, k.indent)
+            hits |= scan_map(lines, a, b, k.indent, assigns)
+    if "SecretList" in low_words:
+        for a, b, indent in _list_items(lines, lo, hi):
+            hits |= scan_map(lines, a, b, indent, assigns)
     if whole:
-        hits |= scan_map(lines, lo, hi, low)
+        hits |= scan_map(lines, lo, hi, low, assigns)
     return hits
 
 
 def check_text(text: str) -> set[int]:
-    lines = _blank_comments(text.split("\n"))
+    lines = _blank_comments(text.replace("\r\n", "\n").split("\n"))
     hits: set[int] = set()
     lo = 0
     for i in range(len(lines) + 1):
@@ -439,9 +679,17 @@ def check_text(text: str) -> set[int]:
 
 
 def selected(name: str, text: str) -> bool:
+    """A file is read when its name holds "secret" or it names the kind Secret or SecretList."""
     if "secret" in Path(name).name.lower():
         return True
-    return any(k.word == "Secret" for k in _kinds(text.split("\n"), 0, text.count("\n") + 1))
+    if any(
+        k.word in ("Secret", "SecretList")
+        for k in _kinds(text.split("\n"), 0, text.count("\n") + 1)
+    ):
+        return True
+    if _KIND_ANY.search(text) or _KIND_EXPR.search(text):
+        return True
+    return bool(_KIND_OTHER_EXPR.search(text)) and "stringData" in text
 
 
 def main() -> int:
@@ -451,19 +699,21 @@ def main() -> int:
     unreadable = False
     for name in names:
         try:
-            text = Path(name).read_bytes().decode(errors="replace")
-        except OSError:
-            out(f"::error::check-secrets: cannot read {name}, so it was not checked", err=True)
+            text = Path(name).read_bytes().decode("utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            out(
+                f"::error::check-secrets: cannot read {show(name)}, so it was not checked", err=True
+            )
             unreadable = True
             continue
         if not selected(name, text):
             continue
         checked = True
-        out(f"Checking: {name}")
+        out(f"Checking: {show(name)}")
         hits = check_text(text)
         for n in sorted(hits):
-            out(f"❌ ERROR: Real value detected in {name}:")
-            out(f"   {name}:{n}: (value hidden)")
+            out(f"❌ ERROR: Real value detected in {show(name)}:")
+            out(f"   {show(name)}:{n}: (value hidden)")
             out("   Secrets must use placeholder pattern: REPLACE_WITH_*")
             out("   Or use sealed-secrets/External Secrets Operator.")
         real = real or bool(hits)
