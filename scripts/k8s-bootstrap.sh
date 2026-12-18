@@ -146,7 +146,6 @@ label namespace "$namespace"
 # (the preview deployer can read every Secret of the namespace, so a password per preview would
 # separate nothing). Values go to kubectl in files only this user can read, never on a command line.
 if [[ -n "$create_secrets" ]]; then
-  ((BASH_VERSINFO[0] >= 4)) || die "--create-secrets needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)"
   # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
   need_request_limit --no-text
   # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell

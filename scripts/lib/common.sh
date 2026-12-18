@@ -34,6 +34,12 @@
 #   trap 'lib_err_trap "${BASH_SOURCE[0]##*}"' ERR
 # =============================================================================
 
+# bash 4 or newer, checked first and in syntax bash 3.2 (macOS's own) can parse. Exit 2, like a refused environment.
+if [ "${BASH_VERSINFO:-0}" -lt 4 ]; then
+  echo "${0##*/}: needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)" >&2
+  exit 2
+fi
+
 # Guard against double-sourcing (keeps re-source idempotent).
 if [[ -n "${_LIB_SOURCED:-}" ]]; then
   # shellcheck disable=SC2317  # reachable on re-source (this is the idempotent-sourcing guard)

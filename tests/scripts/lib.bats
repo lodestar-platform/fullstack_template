@@ -29,6 +29,16 @@ libs() { bash -c 'set -Eeuo pipefail; lib=$1; code=$2; shift 2; source "$lib"; t
 # lib CODE... — run bash code with the library sourced.
 lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB" "$@"; }
 
+@test "bash older than 4 gets one clear line and exit 2, before anything else in the library runs" {
+  # BASH_VERSINFO is read-only, so a copy of the library with a threshold no bash meets stands in for bash 3.2.
+  sed 's/-lt 4 \]/-lt 99 ]/' "$LIB" > "$BATS_TEST_TMPDIR/common-bash3.sh"
+  run --separate-stderr bash -c 'source "$1"; echo not-reached' tool.sh "$BATS_TEST_TMPDIR/common-bash3.sh"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [[ "$stderr" == "tool.sh: needs bash 4 or newer, this is bash "*"brew install bash, then run it with that bash)" ]]
+  [ "$(wc -l <<<"$stderr")" -eq 1 ]
+}
+
 @test "sourcing twice is idempotent and sourcing defines nothing on stdout" {
   run lib 'source "$LIB"; source "$LIB"; echo ok'
   [ "$status" -eq 0 ]

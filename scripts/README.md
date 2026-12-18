@@ -74,6 +74,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   unattended; `--yes` never answers it (2 with no terminal). `run_lock NAME` takes a non-blocking `flock` and, when
   held, names the holder's pid and command (exit 2); it skips a lock directory whose parent group or others can write (unless it has the sticky bit), and tries the next one. `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
   with doubling delay; it does not retry exit 2 or a signal.
+- **Bash 4 or newer.** The library's first statement refuses an older bash (macOS's own is 3.2) with one line and exit 2.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).

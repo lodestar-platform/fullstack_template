@@ -271,16 +271,6 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   headers_once
 }
 
-@test "bash older than 4 gets one clear line and exit 1, before the library is read" {
-  # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2.
-  copy="$BATS_TEST_TMPDIR/kind-up-bash3.sh"
-  sed 's/BASH_VERSINFO\[0\] < 4/BASH_VERSINFO[0] < 99/' "$SCRIPT" > "$copy"
-  run bash "$copy"
-  [ "$status" -eq 1 ]
-  [[ "$output" == "kind-up.sh: needs bash 4 or newer, this is bash "* ]]
-  [ -z "$(cat "$LOG")" ]
-}
-
 # The value options, read from the script's own parse loop: every option but the flags named here, however its
 # branch reads the value. An option added later without the value check is found here, and fails the test below.
 value_options() {
