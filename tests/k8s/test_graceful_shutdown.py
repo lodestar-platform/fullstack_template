@@ -33,6 +33,7 @@ import re
 import subprocess
 import tempfile
 import time
+import traceback
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -69,7 +70,12 @@ RATE_LIMIT = os.environ.get("SHUTDOWN_TEST_RATE_LIMIT", "100000/minute")
 # as one request, so two is generous; a server that resets connections during normal load would
 # lose far more and fail.
 MAX_RESENDS = 2
-LOG_LINES = 200  # the last lines of each log part in a failure message
+LOG_LINES = 200  # the lines of each log part in a failure message, centred on the failure
+REQUEST_TIMEOUT = "20s"  # kubectl's limit on a log or list request in the failure report
+# The load Pod's own log is one JSON line (and a traceback at worst), so this cannot cut a log a
+# passing run needs.
+LOAD_LOG_LIMIT = "--request-timeout=20s"
+LOG_TIMEOUT = 60.0  # seconds a kubectl call of the report may take in all
 LOG_AFTER = 10.0  # seconds of the WAF's and the backend's logs after the Pod is gone
 
 # The load generator, standard library only. CLIENTS threads, each holding one HTTP/1.1 keep-alive
@@ -505,6 +511,15 @@ def _tail(text: str, start: float, end: float, centre: float) -> str:
     return "\n".join(line for _, line in rows[low : low + LOG_LINES])
 
 
+def _kubectl(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    """One kubectl call of the failure report, with a limit; a timeout is a failed call."""
+    cmd = [*cmd, f"--request-timeout={REQUEST_TIMEOUT}"]
+    try:
+        return _run_both(cmd, timeout=LOG_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {LOG_TIMEOUT:.0f}s")
+
+
 def _unreadable(done: subprocess.CompletedProcess[str]) -> str:
     return f"({done.returncode}) {done.stderr.strip()[:300]}"
 
@@ -524,18 +539,21 @@ def _explain(kube: Kube, ev: dict[str, Any]) -> str:
     ]
     marks = [x["at"] for sm in summaries if sm for k in ("failures", "resends") for x in sm[k]]
     centre = min(marks, default=centre)
-    parts = [
-        f"victim {ev['victim']} log, from before the delete until it was gone:\n"
-        + _tail(ev.get("victim_log", ""), 0, float("inf"), centre)
-    ]
+    head = f"victim {ev.get('victim')} log, from before the delete until it was gone"
+    try:
+        parts = [f"{head}:\n" + _tail(ev.get("victim_log", ""), 0, float("inf"), centre)]
+    except Exception as e:  # noqa: BLE001 - the original failure must still be reported
+        parts = [f"victim {ev.get('victim')} log unreadable: {e!r}"]
+    if ev.get("victim_log_error"):
+        parts.append(f"the victim's log follower failed: {ev['victim_log_error']}")
     since = datetime.fromtimestamp(start, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     for tier in [*(["waf"] if ev["via"] == "waf" else []), "backend"]:
-        head = f"{tier} Pods' log, from the delete to {LOG_AFTER:.0f}s after the Pod was gone"
+        title = f"{tier} Pods' log, from the delete to {LOG_AFTER:.0f}s after the Pod was gone"
         selector = f"app.kubernetes.io/component={tier},app.kubernetes.io/instance={RELEASE}"
         try:
             # One call per Pod: one unreadable container must not hide the others (kubectl's
             # --ignore-errors only applies when following).
-            listed = _run_both([*kube.base, "get", "pods", "-l", selector, "-o", "json"])
+            listed = _kubectl([*kube.base, "get", "pods", "-l", selector, "-o", "json"])
             if listed.returncode:
                 parts.append(f"{tier} Pods' log unreadable: pod list {_unreadable(listed)}")
                 continue
@@ -543,13 +561,13 @@ def _explain(kube: Kube, ev: dict[str, Any]) -> str:
             for item in json.loads(listed.stdout).get("items", []):
                 name = item["metadata"]["name"]
                 cmd = ["logs", name, "--all-containers", "--prefix", "--timestamps"]
-                done = _run_both([*kube.base, *cmd, f"--since-time={since}"])
+                done = _kubectl([*kube.base, *cmd, f"--since-time={since}"])
                 if done.returncode:
                     notes.append(f"{name} log unreadable {_unreadable(done)}")
                 else:
                     texts.append(done.stdout)
             parts.append(
-                "\n".join([f"{head}:", _tail("\n".join(texts), start, end, centre), *notes])
+                "\n".join([f"{title}:", _tail("\n".join(texts), start, end, centre), *notes])
             )
         except Exception as e:  # noqa: BLE001 - the original failure must still be reported
             parts.append(f"{tier} Pods' log unreadable: {e!r}")
@@ -579,6 +597,16 @@ class _Follow:
         text = self.file.read().decode(errors="replace")
         self.file.close()
         return text
+
+
+def _read_follow(follow: _Follow | None, evidence: dict[str, Any]) -> None:
+    """The victim's followed log into the evidence; an error here is one line, not a new failure."""
+    evidence["victim_log"] = ""
+    try:
+        if follow:
+            evidence["victim_log"] = follow.text()
+    except Exception as e:  # noqa: BLE001 - the original failure must still be reported
+        evidence["victim_log_error"] = repr(e)
 
 
 def _prestop_seconds(pod: dict[str, Any]) -> int:
@@ -642,13 +670,13 @@ def _delete_under_load(
         )
         succeeded = "--for=jsonpath={.status.phase}=Succeeded"
         kube("wait", succeeded, f"pod/{load}", f"--timeout={DURATION + 120:.0f}s")
-        summary = json.loads(kube("logs", load).strip().splitlines()[-1])
+        summary = json.loads(kube("logs", load, LOAD_LOG_LIMIT).strip().splitlines()[-1])
     finally:
         # On a failure before the summary was read (a timeout above), its log still shows.
         if "summary" not in locals():
-            print(f"{load} log: {kube('logs', load, check=False).strip()}")
+            print(f"{load} log: {kube('logs', load, LOAD_LOG_LIMIT, check=False).strip()}")
         kube("delete", "pod", load, "--ignore-not-found", "--wait=false", check=False)
-        evidence["victim_log"] = follow.text() if follow else ""
+        _read_follow(follow, evidence)
     writes = summary.pop("writes")
     run = {
         "target": target,
@@ -678,8 +706,15 @@ def test_pod_deletion_under_load_fails_no_request(
     try:
         _assert_run(_delete_under_load(kube, test_job, tier, via, evidence), via)
     except (Exception, pytest.fail.Exception) as e:  # noqa: BLE001 - a skip is neither
-        # The original failure first, then what explains it; whichever step raised.
-        pytest.fail(f"{e}\n\n{_explain(kube, evidence)}", pytrace=False)
+        # The original failure first (an unexpected exception with its type and traceback), then
+        # what explains it; whichever step raised.
+        expected = isinstance(e, AssertionError | pytest.fail.Exception)
+        head = str(e) if expected else traceback.format_exc()
+        try:
+            logs = _explain(kube, evidence)
+        except Exception as inner:  # noqa: BLE001 - the report must not replace the failure
+            logs = f"the logs could not be collected: {inner!r}"
+        pytest.fail(f"{head}\n\n{logs}", pytrace=False)
 
 
 def _assert_run(run: dict[str, Any], via: str) -> None:

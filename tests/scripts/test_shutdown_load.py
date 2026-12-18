@@ -387,9 +387,13 @@ class _Cluster:
     def __init__(self, pods: dict[str, dict[str, str | None]]) -> None:
         self.pods = pods
         self.calls: list[list[str]] = []
+        self.timeouts: list[float | None] = []
 
-    def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, cmd: list[str], timeout: float | None = None
+    ) -> subprocess.CompletedProcess[str]:
         self.calls.append(cmd)
+        self.timeouts.append(timeout)
         done = subprocess.CompletedProcess
         if "get" in cmd:
             tier = cmd[cmd.index("-l") + 1].split(",")[0].split("=")[1]
@@ -500,7 +504,7 @@ def test_an_unreadable_log_is_reported_with_its_status_and_the_rest_still_prints
 def test_a_failing_pod_listing_is_reported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def broken(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    def broken(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(cmd, 1, "", "the server is down")
 
     monkeypatch.setattr(gs, "_run_both", broken)
@@ -585,10 +589,7 @@ def _good_writes() -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize(
-    "boom",
-    [RuntimeError("never ready"), pytest.fail.Exception("Pod never gone"), AssertionError("x")],
-)
+@pytest.mark.parametrize("boom", [pytest.fail.Exception("Pod never gone"), AssertionError("x")])
 def test_a_failure_after_the_delete_still_carries_the_logs_and_stays_first(
     monkeypatch: pytest.MonkeyPatch,
     cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
@@ -601,6 +602,83 @@ def test_a_failure_after_the_delete_still_carries_the_logs_and_stays_first(
     assert message.startswith(str(boom))
     assert "victim line" in message
     assert "backend line" in message
+
+
+def test_an_unexpected_exception_keeps_its_type_and_traceback_and_the_logs(
+    monkeypatch: pytest.MonkeyPatch,
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
+) -> None:
+    cluster({"waf": {"w1": ""}, "backend": {"b1": _at(141.0, "backend line", "[pod/b1/c] ")}})
+    with pytest.raises(pytest.fail.Exception) as err:
+        _wired(monkeypatch, RuntimeError("never ready"))()
+    message = str(err.value)
+    assert message.startswith("Traceback")
+    assert "RuntimeError: never ready" in message
+    assert "raise outcome" in message  # the failing line
+    assert "victim line" in message
+    assert "backend line" in message
+
+
+def test_a_log_call_has_a_limit_and_a_timeout_is_an_unreadable_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], float | None]] = []
+
+    def run(cmd: list[str], timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+        calls.append((cmd, timeout))
+        if "get" in cmd:
+            names = ["w1", "w2"] if "component=waf" in cmd[cmd.index("-l") + 1] else []
+            items = [{"metadata": {"name": n}} for n in names]
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"items": items}), "")
+        if "w1" in cmd:
+            raise subprocess.TimeoutExpired(cmd, timeout or 0)
+        return subprocess.CompletedProcess(cmd, 0, _at(141.0, "waf two line", "[pod/w2/c] "), "")
+
+    monkeypatch.setattr(gs, "_run_both", run)
+    text = gs._explain(KUBE, _evidence())
+    assert "w1 log unreadable" in text
+    assert "timed out" in text
+    assert "waf two line" in text
+    assert calls
+    assert all(t == gs.LOG_TIMEOUT for _, t in calls)
+    assert all(f"--request-timeout={gs.REQUEST_TIMEOUT}" in c for c, _ in calls)
+
+
+def test_a_victim_part_that_raises_does_not_replace_the_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    cluster: Callable[[dict[str, dict[str, str | None]]], _Cluster],
+) -> None:
+    cluster({"waf": {"w1": ""}, "backend": {"b1": _at(141.0, "backend line", "[pod/b1/c] ")}})
+
+    def fake(*args: object) -> dict[str, Any]:
+        cast("dict[str, Any]", args[-1]).update(_evidence(victim_log=123))  # not a log
+        raise ORIGINAL
+
+    monkeypatch.setattr(gs, "_delete_under_load", fake)
+    with pytest.raises(pytest.fail.Exception) as err:
+        gs.test_pod_deletion_under_load_fails_no_request(KUBE, {}, "backend", "waf")
+    message = str(err.value)
+    assert message.startswith("Pod never gone")
+    assert "victim pod-a log unreadable" in message
+    assert "backend line" in message
+
+
+DISK_FULL = OSError("disk full")
+ORIGINAL = pytest.fail.Exception("Pod never gone")
+
+
+class _BrokenFollow:
+    def text(self) -> str:
+        raise DISK_FULL
+
+
+def test_a_follower_that_raises_becomes_one_line_of_evidence() -> None:
+    evidence: dict[str, Any] = {}
+    gs._read_follow(cast("gs._Follow", _BrokenFollow()), evidence)
+    assert evidence["victim_log"] == ""
+    assert "disk full" in evidence["victim_log_error"]
+    gs._read_follow(None, evidence)
+    assert evidence["victim_log"] == ""
 
 
 def test_a_skip_is_not_turned_into_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
