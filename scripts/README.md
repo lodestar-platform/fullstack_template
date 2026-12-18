@@ -64,6 +64,12 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
   and `refuse_root` (exit 2). `need_cmd` (exit 1), `require_env_keys` (the `ENVV` keys; exit 1)
   and `assert_non_root` (exit 1) keep working.
+- **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
+  `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
+  `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`
+  unattended; `--yes` never answers it (2 with no terminal). `run_lock NAME` takes a non-blocking `flock` and, when
+  held, names the holder's pid and command (exit 2). `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
+  with doubling delay; it does not retry exit 2 or a signal.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).
