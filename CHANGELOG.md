@@ -69,6 +69,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **A migration wait with `MIGRATION_POLL_SLEEP=0` ends.** `migration_job_lib::wait` added the sleeps to the time waited, so with a sleep of 0 and a wait above 0 it polled for ever when the Job never finished. It now counts real time (`SECONDS`). **Nothing to do when adopting.**
 - **The kind scripts no longer print a refused `FST_KIND_DIR`.** The message names the variable and the rule (a directory under `.local/`) and says the value is not printed. **Nothing to do when adopting.**
 - **One library function each for "may this argument's name be printed" and "is this a DNS-1123 label".** `refuse_arg` and `need_label` in `scripts/lib/common.sh` replace the copies in `migrate-to-bootstrap.sh` and `k8s-bootstrap.sh`; the messages and exit codes are unchanged. `k8s-env.sh` and `e2e.sh` keep their own copies until their open branches merge. **Nothing to do when adopting.**
 - **The bash 4 check is one line in `scripts/lib/common.sh`, the first thing it runs.** `kind-up.sh` and `k8s-bootstrap.sh --create-secrets` each had their own; every script that sources the library now says the same line under bash 3.2 (macOS's own) and exits **2** (`kind-up.sh` exited 1 there). `k8s-bootstrap.sh` now refuses every mode under bash 3.2, not only `--create-secrets`. Install bash 4 or newer (`brew install bash`) and run the script with it.

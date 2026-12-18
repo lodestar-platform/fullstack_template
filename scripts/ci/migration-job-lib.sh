@@ -57,7 +57,7 @@ migration_job_lib::status() {
 }
 
 migration_job_lib::wait() {
-  local ns="$1" release="$2" seconds="$3" row name ok failed cond waited=0 rc
+  local ns="$1" release="$2" seconds="$3" row name ok failed cond waited rc start=$SECONDS
   while :; do
     rc=0
     row="$(migration_job_lib::status "$ns" "$release")" || rc=$?
@@ -67,13 +67,13 @@ migration_job_lib::wait() {
       if [[ "$ok" == "1" ]]; then echo "migration job $name completed"; return 0; fi
       if [[ "$cond" == "True" ]]; then echo "migration job $name failed (failed pods: ${failed:-0})"; return 1; fi
     fi
+    waited=$((SECONDS - start))   # real time: a poll sleep of 0 must not keep the wait from ending
     if (( waited >= seconds )); then
       if [[ -z "$row" ]]; then echo "no migration job found for release $release in $ns"
       else echo "migration job ${name:-?} did not finish within ${seconds}s"; fi
       return 2
     fi
     sleep "${MIGRATION_POLL_SLEEP:-3}"
-    waited=$((waited + ${MIGRATION_POLL_SLEEP:-3}))
   done
 }
 
