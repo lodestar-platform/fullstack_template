@@ -30,7 +30,10 @@
 # replace without letters or digits are harmless, and so is the message of required and fail. A
 # variable ($p := ...) used by such a key is judged the same way. A URL is judged under every key: no text between the first colon
 # of its user information and the @, none in a parameter (?name= or ;name=) that names a secret; the
-# user, host, port and database are free. What to write
+# user, host, port and database are free. The one exception: in a web URL (http, https, git+http,
+# git+https, or a scheme from an expression) with no password, the user name is a token and is
+# judged like a password. With a password the user name stays free: write
+# `https://x-access-token:{{ token }}@host`, not `https://x-oauth-basic@host`. What to write
 # instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
 # per line.
 #
