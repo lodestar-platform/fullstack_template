@@ -449,3 +449,64 @@ SH
     grep -q "script exited 130" "$BATS_TEST_TMPDIR/out"
   done
 }
+
+# ---- fix round 1 ----
+
+# table_count FILE — how many step tables a captured stderr holds (the header line, bold or not)
+table_count() { grep -cE '^step +result +time$' "$1" || true; }
+
+@test "the step table prints exactly once: on success, on a failed apply, on INT and TERM, and once in the step summary file" {
+  fake_repo
+  local sum="$BATS_TEST_TMPDIR/summary.md" err="$BATS_TEST_TMPDIR/err"
+  : > "$sum"
+  GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$sum" bash "$FAKE_SCRIPT" all --env dev >/dev/null 2>"$err"
+  [ "$(table_count "$err")" -eq 1 ]
+  [ "$(grep -c '^| step | result | time |$' "$sum")" -eq 1 ]
+  STUB_APPLY_RC=3 bash "$FAKE_SCRIPT" deploy --env dev >/dev/null 2>"$err" || true
+  [ "$(table_count "$err")" -eq 1 ]
+  local sig pid hang="$BATS_TEST_TMPDIR/apply.pid" _
+  for sig in INT TERM; do
+    rm -f "$hang"
+    ( trap - INT; STUB_APPLY_HANG="$hang" exec bash "$FAKE_SCRIPT" deploy --env dev ) > /dev/null 2> "$err" 3>&- &
+    pid=$!
+    for _ in $(seq 100); do [ -s "$hang" ] && break; sleep 0.1; done
+    kill -"$sig" "$pid"; kill -TERM "$(cat "$hang")"
+    wait "$pid" || true
+    [ "$(table_count "$err")" -eq 1 ]
+  done
+}
+
+@test "a --set value never reaches stdout, stderr or the step summary of a real run; k8s-env.sh still gets it whole" {
+  fake_repo
+  local sum="$BATS_TEST_TMPDIR/summary.md" err="$BATS_TEST_TMPDIR/err" out="$BATS_TEST_TMPDIR/out"
+  : > "$sum"
+  GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$sum" bash "$FAKE_SCRIPT" all --env dev --set secrets.dbPassword=s3cr3t-Xq7 --set 'a=1,b=s3cr3t-Xq7' >"$out" 2>"$err"
+  run ! grep -rq 's3cr3t-Xq7' "$out" "$err" "$sum"
+  grep -q -- 'a=\*\*\*' "$err"
+  grep -q -- 'secrets.dbPassword=\*\*\*' "$err"
+  grep -q -- '--set secrets.dbPassword=s3cr3t-Xq7 --set a=1,b=s3cr3t-Xq7' "$STUB_LOG"
+  # a dry run: the banner on stderr is masked too
+  run --separate-stderr bash "$SCRIPT" deploy --env dev --dry-run --set k=s3cr3t-Xq7
+  [[ "$stderr" != *"s3cr3t-Xq7"* ]]
+  [[ "$stderr" == *'--set k=***'* ]]
+}
+
+@test "e2e.sh takes a secret value only through --set (no other flag can hold one, --set=KEY=VALUE is refused)" {
+  run bash "$SCRIPT" deploy --env dev --dry-run --set=k=v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown option: --set=k=v"* ]]
+}
+
+@test "HUP ends the run at once (status 129), as before the library's traps: it does not wait for the running child" {
+  fake_repo
+  local pid hang="$BATS_TEST_TMPDIR/apply.pid" err="$BATS_TEST_TMPDIR/err" _ alive=1
+  ( trap - INT; STUB_APPLY_HANG="$hang" exec bash "$FAKE_SCRIPT" deploy --env dev ) > /dev/null 2> "$err" 3>&- &
+  pid=$!
+  for _ in $(seq 100); do [ -s "$hang" ] && break; sleep 0.1; done
+  kill -HUP "$pid"
+  for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || { alive=0; break; }; sleep 0.1; done
+  kill -TERM "$(cat "$hang")" 2>/dev/null || true
+  status=0; wait "$pid" || status=$?
+  [ "$alive" -eq 0 ]
+  [ "$status" -eq 129 ]
+}

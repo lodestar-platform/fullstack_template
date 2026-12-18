@@ -70,8 +70,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/ci/secrets-files-lib.sh"
 trap 'lib_err_trap "e2e" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-# The library's hook runner owns EXIT (the step table of a real deploy prints from it).
-exit_hook_add summary
+# The library's hook runner owns EXIT (the step table of a real deploy prints from it: the first
+# step_begin registers `summary`). `true` only starts the runner now, before the traps below, so
+# registering `summary` here as well would print the table twice (every hook runs in its own subshell).
+exit_hook_add true
+trap - HUP   # the library's HUP trap would wait for a running child and print a table; HUP keeps its default, as before
 # standard S51: INT and TERM keep their own trap because both exit 130 today (the library's
 # TERM exits 143) and the blank line + "interrupted" message stay. The trap ends in `exit`,
 # so the library's EXIT hooks still run once.
@@ -133,7 +136,14 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
-ORIG_ARGS=("$@")   # the run banner shows the command as typed
+# The run banner shows the command as typed, with the value of every --set hidden after its first
+# `=` (--set is the only flag whose value can hold a secret; k8s-env.sh still gets it whole).
+ORIG_ARGS=()
+_prev=""
+for _a in "$@"; do
+  if [ "${_prev}" = "--set" ] && [[ "${_a}" == *=* ]]; then ORIG_ARGS+=("${_a%%=*}=***"); else ORIG_ARGS+=("${_a}"); fi
+  _prev="${_a}"
+done
 while [[ $# -gt 0 ]]; do
   case "$1" in
     deploy|verify|render|all)  ACTION="$1"; shift ;;
