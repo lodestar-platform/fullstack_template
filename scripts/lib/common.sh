@@ -17,6 +17,7 @@
 #   - confirm: 0 yes, 1 declined, 2 no terminal and no yes; answers from /dev/tty
 #   - Output (S20-S28): ok / fail / warn_line (✓ ✗ ⚠, ASCII fallback, stderr, Actions
 #     annotations), group_start / group_end, run_banner, step_begin / step_end + summary
+#   - Guards (S30-S33): need_tool (127), need_env, need_file, need_secret_file, refuse_root (exit 2)
 #   - Namespace discovery from a built Kustomize overlay
 #
 # Design rules baked in here (and expected of every script that uses it):
@@ -404,6 +405,87 @@ assert_non_root() {
   [[ "$(id -u)" -ne 0 ]] || die "refusing to run as root (drop privileges or use a user account)"
 }
 
+# need_tool NAME... (S30) — every external tool must be on PATH. A ✗ line names ALL the
+# missing ones and the fix (make tools), then exit 127. need_cmd above is unchanged (exit 1).
+need_tool() {
+  local t missing=()
+  for t in "$@"; do
+    command -v "${t}" >/dev/null 2>&1 || missing+=("${t}")
+  done
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  fail "missing tool(s): ${missing[*]}; run make tools"
+  exit 127
+}
+
+# need_env KEY... (S31) — every KEY must be a set, non-empty environment variable. One ✗
+# line names ALL the missing ones (never a value, S40), then exit 2. A KEY that is not a
+# valid variable name is misuse: exit 2 too.
+need_env() {
+  local key missing=()
+  for key in "$@"; do
+    if [[ ! "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      fail "need_env: '${key}' is not a variable name"
+      exit 2
+    fi
+    [[ -n "${!key:-}" ]] || missing+=("${key}")
+  done
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  fail "missing required variable(s): ${missing[*]}; set them in the environment"
+  exit 2
+}
+
+# need_file PATH... (S31) — every PATH must be an existing, readable, regular file (a
+# symlink to one is fine). One ✗ line per problem, with the path repo-relative (S93), and
+# the fix; exit 2 after checking them all.
+need_file() {
+  local f bad=0
+  for f in "$@"; do
+    if [[ ! -e "${f}" ]]; then
+      fail "file not found: ${f}; check the path"; bad=1
+    elif [[ ! -f "${f}" ]]; then
+      fail "not a regular file: ${f}"; bad=1
+    elif [[ ! -r "${f}" ]]; then
+      fail "file not readable: ${f}; run chmod u+r ${f}"; bad=1
+    fi
+  done
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# need_secret_file PATH (S32) — PATH holds a secret: it must exist, be a regular file (not
+# a symlink), be owned by the current user, and be mode 600 or stricter (no group/other
+# bits, no execute). One ✗ line per problem naming the fix; exit 2. It never reads or
+# prints the content.
+need_secret_file() {
+  local f="${1:-}" bad=0 mode owner
+  [[ -n "${f}" ]] || { fail "need_secret_file: a path is required"; exit 2; }
+  if [[ -L "${f}" ]]; then
+    fail "secret file is a symlink: ${f}; use the real file"; exit 2
+  elif [[ ! -e "${f}" ]]; then
+    fail "secret file not found: ${f}; create it (mode 600)"; exit 2
+  elif [[ ! -f "${f}" ]]; then
+    fail "secret file is not a regular file: ${f}"; exit 2
+  fi
+  owner="$(stat -c %u -- "${f}")"
+  if [[ "${owner}" != "${EUID}" ]]; then
+    fail "secret file is not owned by you: ${f}; run chown to your user"; bad=1
+  fi
+  mode="$(stat -c %a -- "${f}")"
+  if (( (8#${mode} & 8#177) != 0 )); then
+    fail "secret file mode is ${mode}, want 600 or stricter: ${f}; run chmod 600 ${f}"; bad=1
+  fi
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# refuse_root (S33) — for scripts that touch machines, clusters or cloud accounts: exit 2
+# (refusal) with a ✗ line when the user is root. The standard allows no override. Call it
+# from a script, never at library load (CI checkers may run as root). The user id comes
+# from `id -u`, like assert_non_root, which keeps its legacy exit 1 and ❌ message.
+refuse_root() {
+  [[ "$(id -u)" -ne 0 ]] && return 0
+  fail "refusing to run as root; use a user account"
+  exit 2
+}
+
 # ---------------------------------------------------------------------------
 # Dry-run-aware command runners. Every mutating command is wrapped so
 # `--dry-run` prints the exact argv/snippet and executes nothing.
@@ -678,13 +760,18 @@ env_get() {
   printf '%s' "${ENVV[$key]:-}"
 }
 
+# require_env_keys KEY... — every KEY must be a non-empty key of the ENVV array that
+# load_env_file filled. Same report and exit code as need_env (✗ naming ALL the missing
+# keys, never a value, exit 2). It once took its second argument for an array name and
+# never checked that key; every argument is a key now.
 require_env_keys() {
-  local arrname="${2:-ENVV}" key missing=()
+  local key missing=()
   for key in "$@"; do
-    [[ "${key}" == "$arrname" ]] && continue
-    [[ -n "${ENVV[$key]:-}" ]] || missing+=("$key")
+    [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
-  [[ ${#missing[@]} -eq 0 ]] || die "env file is missing required key(s): ${missing[*]}"
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  fail "env file is missing required key(s): ${missing[*]}; add them to the env file"
+  exit 2
 }
 
 # ---------------------------------------------------------------------------

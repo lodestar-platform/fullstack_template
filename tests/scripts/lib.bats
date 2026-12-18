@@ -485,12 +485,113 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$output" = "[v][]" ]
 }
 
-@test "require_env_keys names the missing keys, but treats its second argument as the array name and skips it (bug: fixed in T4b1)" {
+@test "require_env_keys checks its second key too (it took it for the array name and skipped it)" {
+  run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ env file is missing required key(s): E Z; add them to the env file" ]
   run lib 'declare -A ENVV=([A]=1 [B]=2); require_env_keys A B'
   [ "$status" -eq 0 ]
-  run lib 'declare -A ENVV=([A]=1 [E]=); require_env_keys A E Z'
+  run lib 'declare -A ENVV=([A]=1); require_env_keys A ENVV'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"required key(s): ENVV;"* ]]
+}
+
+@test "need_tool passes for present tools, and names every missing one with the fix, exit 127" {
+  run lib 'need_tool bash sed'
+  [ "$status" -eq 0 ]
+  run -127 lib 'need_tool bash fx-no-such-a fx-no-such-b'
+  [ "$output" = "✗ missing tool(s): fx-no-such-a fx-no-such-b; run make tools" ]
+}
+
+@test "need_env passes when every variable is set, and names ALL the missing or empty ones, exit 2, no value" {
+  FX_A=SENTINEL-one FX_B=SENTINEL-two run lib 'need_env FX_A FX_B'
+  [ "$status" -eq 0 ]
+  FX_A=SENTINEL-one FX_E='' run lib 'need_env FX_A FX_E FX_Z'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ missing required variable(s): FX_E FX_Z; set them in the environment" ]
+  [[ "$output" != *SENTINEL* ]]
+}
+
+@test "need_env refuses a name that is not a variable name, exit 2" {
+  run lib 'need_env "a b"'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ need_env: 'a b' is not a variable name" ]
+}
+
+@test "require_env_keys passes a loaded key, and is not an alias of need_env's source (ENVV, not the environment)" {
+  FX_A=1 run lib 'declare -A ENVV=(); require_env_keys FX_A'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ env file is missing required key(s): FX_A; add them to the env file" ]
+}
+
+@test "need_file passes for a readable file, and names each problem path repo-relative, exit 2" {
+  f="$BATS_TEST_TMPDIR/in.txt"; : >"$f"
+  run lib "need_file '$f'"
+  [ "$status" -eq 0 ]
+  run lib "need_file '$f' '$BATS_TEST_TMPDIR/none' '$BATS_TEST_TMPDIR'"
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == "✗ file not found: $BATS_TEST_TMPDIR/none; check the path" ]]
+  [[ "${lines[1]}" == "✗ not a regular file: $BATS_TEST_TMPDIR" ]]
+  run lib 'need_file "$LIB_REPO_ROOT/scripts/fx-none"'
+  [ "$output" = "✗ file not found: scripts/fx-none; check the path" ]
+}
+
+@test "need_file refuses an unreadable file" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads everything"
+  f="$BATS_TEST_TMPDIR/in.txt"; : >"$f"; chmod 000 "$f"
+  run lib "need_file '$f'"
+  [ "$status" -eq 2 ]
+  [[ "$output" == "✗ file not readable: $f; run chmod u+r $f" ]]
+}
+
+@test "need_secret_file passes a 600 file owned by the user, and never prints its content" {
+  f="$BATS_TEST_TMPDIR/s.env"; printf 'SENTINEL-secret\n' >"$f"; chmod 600 "$f"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  chmod 400 "$f"
+  run lib "need_secret_file '$f'"
+  [ "$status" -eq 0 ]
+}
+
+@test "need_secret_file refuses group/world access, execute, a symlink, a directory, a missing file; exit 2, no content" {
+  f="$BATS_TEST_TMPDIR/s.env"; printf 'SENTINEL-secret\n' >"$f"
+  for m in 640 604 644 700; do
+    chmod "$m" "$f"
+    run lib "need_secret_file '$f'"
+    [ "$status" -eq 2 ]
+    [ "$output" = "✗ secret file mode is $m, want 600 or stricter: $f; run chmod 600 $f" ]
+    [[ "$output" != *SENTINEL* ]]
+  done
+  chmod 600 "$f"; ln -s "$f" "$BATS_TEST_TMPDIR/link"
+  run lib "need_secret_file '$BATS_TEST_TMPDIR/link'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file is a symlink: $BATS_TEST_TMPDIR/link; use the real file" ]
+  run lib "need_secret_file '$BATS_TEST_TMPDIR'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file is not a regular file: $BATS_TEST_TMPDIR" ]
+  run lib "need_secret_file '$BATS_TEST_TMPDIR/none'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file not found: $BATS_TEST_TMPDIR/none; create it (mode 600)" ]
+  run lib 'need_secret_file'
+  [ "$status" -eq 2 ]
+}
+
+@test "need_secret_file refuses a file owned by someone else" {
+  f="$BATS_TEST_TMPDIR/s.env"; : >"$f"; chmod 600 "$f"
+  run lib "stat() { [[ \$2 == %u ]] && echo 4242 || command stat \"\$@\"; }; need_secret_file '$f'"
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ secret file is not owned by you: $f; run chown to your user" ]
+}
+
+@test "refuse_root passes for a user and refuses root with exit 2; assert_non_root keeps exit 1" {
+  run lib 'refuse_root'
+  [ "$status" -eq 0 ]
+  STUB_UID=0 run lib 'refuse_root'
+  [ "$status" -eq 2 ]
+  [ "$output" = "✗ refusing to run as root; use a user account" ]
+  STUB_UID=0 run lib 'assert_non_root'
   [ "$status" -eq 1 ]
-  [ "$output" = "❌ env file is missing required key(s): Z" ]
 }
 
 @test "mask keeps two characters of a value longer than four, and hides short and empty ones" {
