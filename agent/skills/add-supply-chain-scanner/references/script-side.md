@@ -165,17 +165,19 @@ fi
 ```
 
 `_unavailable` is defined just before it. A report-only scanner degrades to an
-honest SKIPPED; a blocking one must not pass unscanned, so it is an ERROR:
+honest SKIPPED. Use this definition for a report-only scanner:
 
 ```bash
-# report-only
 # _unavailable REASON — the tool cannot be installed. Advisory: an honest SKIPPED, exit 0.
 _unavailable() {
   _skipped_scan "$OUT_DIR" "demo" "$1"
   exit 0
 }
+```
 
-# blocking
+A blocking scanner must not pass unscanned, so it is an ERROR. Use this definition for a blocking scanner:
+
+```bash
 # _unavailable REASON — the tool cannot be installed. A gate must not pass unscanned: ERROR, exit 1.
 _unavailable() {
   _fatal "$1 — this scan gates the pipeline"

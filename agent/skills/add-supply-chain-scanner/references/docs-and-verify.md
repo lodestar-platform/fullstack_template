@@ -63,10 +63,9 @@ Run all four; a scanner is done only when all are green.
   bash). Your new `*.sh` AND its `*.bats` must be clean at default level.
 - **Real end-to-end:** `./devsec.sh <name>` (single step) and
   `DRY_RUN=true ./devsec.sh all` (dry-run, no side effects). Confirm the run writes
-  `output/<name>/report.json` with the `.status` you expect (the five states and their exit
-  codes are in [the table](script-side.md#the-five-states)). For a report-only scanner, a finding
-  exits 0; for a gate scanner, a finding (RED) exits 1, so `./devsec.sh all` stops the chain and
-  fails the `summary` gate. A scanner you have not finished exits 1 with ERROR.
+  `output/<name>/report.json` with the `.status` you expect, and the exit code of
+  [the table](script-side.md#the-five-states). For a gate scanner, a finding stops
+  `./devsec.sh all` and fails the `summary` gate.
 
 Record delivered verification as `VERIFIED:` lines in your plan or
 progress log, if you keep one: pytest N/N, bats N/N, shellcheck
@@ -78,12 +77,10 @@ status — mirroring the existing ledgers.
 A report-only scanner's CI job is a leg of the `advisory` matrix in `security.yml`
 (no `continue-on-error`; findings become a `::warning`), source-level (pull requests
 and `main`), delegates to one
-`infra/security/local/<tool>.sh`, and that script exits 0 for every verdict about the
-scanned code (GREEN, RED, INCOMPLETE, SKIPPED) — that verdict is carried in
-`output/<name>/report.json` `.status`. A tool error (status ERROR) exits 1. A
-gate scanner is instead a blocking job whose script exits 1 on
-a finding (RED) and on ERROR. All five states are in
-[the table](script-side.md#the-five-states). Documented in `.github/workflows/security.yml` (the header comment),
+`infra/security/local/<tool>.sh`. The verdict is carried in
+`output/<name>/report.json` `.status`; the exit codes of both contracts are in
+[the table](script-side.md#the-five-states). A
+gate scanner is instead a blocking job. Documented in `.github/workflows/security.yml` (the header comment),
 the scripts themselves (header docstring + explicit `exit 0`), `local/README.md`
 (REPORT class), `supply-chain-tooling-assessment.md` (§2 "Gate / advisory"), and
 and the supply-chain docs under `wiki/`.

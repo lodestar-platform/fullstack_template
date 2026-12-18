@@ -33,7 +33,7 @@ usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
 NAME=""; TOOL=""; DELIVERY="binary"; CONTRACT="advisory"; DEPS="bash jq"
 PIN=""; DISPLAY=""; REPO_ROOT=""; JOBNAME=""
 # need_value OPTION COUNT VALUE — refuse an option whose value is missing or is another option.
-need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || { echo "error: $1 needs a value (the word after it is not printed)" >&2; exit 2; }; }
+need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || { echo "error: $1 needs a value that does not start with - (the word after it is not printed)" >&2; exit 2; }; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tool|--delivery|--contract|--deps|--pin|--display-name|--display|--repo) need_value "$1" "$#" "${2-}" ;;
@@ -795,5 +795,5 @@ fi
   echo "  3. Run: bats infra/security/local/tests/scan-${NAME}.bats  &&  shellcheck ${SCAN_SH} ${BATS_FILE}"
   echo "  4. Paste the printed wiring into .github/workflows/security.yml; add its case to tests/supply_chain/test_ci_security_jobs.py."
   echo "  5. Add cmd_${NAME}() + \${${NAMEU}_SCAN_SH} seam to infra/security/local/devsec.sh."
-  echo "  6. Update wiki/security.md, wiki/supply-chain-tooling-assessment.md, infra/security/local/README.md."
+  echo "  6. Update wiki/supply-chain-security.md, wiki/supply-chain-tooling-assessment.md, infra/security/local/README.md."
 } >&2

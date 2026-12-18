@@ -550,7 +550,7 @@ EOF2
       rm -rf "${WORK:?}/infra"
       run --separate-stderr bash "$SCRIPT" demo --repo "$WORK" "$o" $rest
       [ "$status" -eq 2 ]
-      [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]]
+      [[ "$stderr" == *"$o needs a value that does not start with - (the word after it is not printed)"* ]]
       [ ! -e "$WORK/infra" ]
     done
   done

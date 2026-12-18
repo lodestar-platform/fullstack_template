@@ -22,7 +22,7 @@ they are the quality gate that makes "production-grade" real, not a claim.
    contract, changed only with the pinned blob ids and a CHANGELOG Security or Changed entry. A new scanner lives under **`infra/security/local/`** — never
    edit the eight to add scanner logic. The only edits to shared files are the ones
    this skill calls for: a pin in `config.yaml`, a `cmd_*` + module-var seam in
-   `devsec.sh`, and (if the tool is checksum-verified) a case in `tools-install.sh`.
+   `devsec.sh`, and (if the tool is checksum-verified) a case in `tools-install.sh` (frozen: AGENTS.md rule 6 says how it may change).
 2. **Advisory vs gate — decide it explicitly.** A *report-only* (advisory) scan
    writes its verdict to `report.json`; a finding (RED) exits 0 and never blocks the
    pipeline (its CI job is a leg of the advisory matrix: a `::warning`). Only an ERROR
@@ -103,7 +103,7 @@ Answer these before writing code; they select the branches below:
    (`$SEC_OUTPUT_DIR` `$REPO_ROOT`). Add the subcommand to the help/usage table.
 
 6. **Document it** (`references/docs-and-verify.md`): update the layered-scanning
-   section of `wiki/security.md`, record the tool decision / adoption outcome in
+   control table of `wiki/supply-chain-security.md`, record the tool decision / adoption outcome in
    `wiki/supply-chain-tooling-assessment.md`, and add the scanner's row to the
    `local/README.md` subcommand table + CI↔local map.
 
@@ -135,13 +135,13 @@ A scanner is "added the right way" only when all hold:
 - [ ] Advisory↔gate and the job form (matrix leg vs blocking job) agree with step 0's classification.
 - [ ] bats covers the cases in script-side.md, with a stand-in that exits as the real tool measured; the `pytest` CI-contract test passes.
 - [ ] `shellcheck` clean; real `devsec.sh <name>` run verified.
-- [ ] `wiki/security.md`, tooling-assessment, and `local/README.md` updated.
+- [ ] `wiki/supply-chain-security.md`, tooling-assessment, and `local/README.md` updated.
 
 ## Scaffolder (optional but recommended)
 
 `scripts/new-scanner.sh <name>` stamps out the scanner script, its bats file, and the
 ready-to-paste `security.yml` wiring, pre-wired to this anatomy, so you only fill in the
-scanner-specific logic. Options: `--tool`, `--delivery binary|pip`, `--gate`, `--deps`,
+scanner-specific logic. Options: `--tool`, `--delivery binary|pip`, `--gate`, `--contract`, `--deps`,
 `--pin`, `--display-name` and `--repo`; run it with `--help` for the details.
 
 The scanner it writes **reports ERROR until you finish it**: delete its two

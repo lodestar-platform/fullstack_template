@@ -4,8 +4,7 @@ Repo root: `…/your-service-name/`. The source-level scanners live in
 `.github/workflows/security.yml`, which `ci.yml` calls on every run (no paths
 gate) and which also runs weekly and by hand. The `security` job of `ci.yml`
 is behind the required `CI OK` check, so a failing job in `security.yml` blocks
-the merge. A report-only finding never fails its leg; a tool error (ERROR, exit 1) does.
-The five states and what CI makes of each are in
+the merge. The five states, their exit codes and what CI makes of each are in
 [the table in script-side.md](script-side.md#the-five-states).
 
 ## Two scanner archetypes
@@ -37,8 +36,7 @@ scanner must consume a built image digest.
 
 Each leg: installs the pinned tool (the `case "$TOOL_ID" in` in the step "Install
 the pinned tools"), runs `bash infra/security/local/${SCRIPT} "$SEC_OUTPUT_DIR" "$PWD"`,
-turns the verdict into a `::warning` plus a step-summary line (RED, INCOMPLETE and
-SKIPPED warn; GREEN adds a "no findings" line), uploads the SARIF
+turns the verdict into a `::warning` plus a step-summary line, uploads the SARIF
 to code scanning when it has runs (`continue-on-error`, so a repository without code scanning
 stays green) and uploads the whole output directory as an artifact named after
 the `id`. A non-zero wrapper exit (ERROR) is a **tool error** and fails the leg;
@@ -102,9 +100,8 @@ checksum CLIs; `.tools_pip` pip tools) and `.output.base`.
   weekly, and by hand. No `if:` limits them to a ref.
 - **Image jobs** are in `release.yml`, which triggers only on a push to `main` or a
   `v*` tag. A pull request never pushes, scans or signs an image (the `images` job only builds one into the local daemon to check it).
-- **Advisory** (report-only) = findings become `::warning` and a summary line; only a tool
-  error (ERROR) fails the leg; the job name ends in `(advisory)`.
-- **Blocking** = fails on findings (RED) and on ERROR; reachable from the `CI OK` gate.
+- **Advisory** (report-only): the job name ends in `(advisory)`; exit codes are in the table.
+- **Blocking**: reachable from the `CI OK` gate.
 
 ## The CI contract test — `tests/supply_chain/test_ci_security_jobs.py`
 
