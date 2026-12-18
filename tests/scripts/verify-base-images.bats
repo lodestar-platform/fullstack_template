@@ -225,7 +225,7 @@ SH
 }
 
 @test "a COPY --from distroless image is verified" {
-  echo "COPY --from=gcr.io/distroless/static-debian13@$D /a /b" > Dockerfile.copy
+  printf 'FROM scratch\nCOPY --from=gcr.io/distroless/static-debian13@%s /a /b\n' "$D" > Dockerfile.copy
   run bash "$SCRIPT" Dockerfile.copy
   [ "$status" -eq 0 ]
   grep -qF "gcr.io/distroless/static-debian13@$D" "$COSIGN_LOG"
@@ -258,7 +258,7 @@ SH
   [[ "$output" == *"line one"* && "$output" == *"line three"* ]]
 }
 
-@test "a persistent network failure fails with a distinct message" {
+@test "a persistent network failure fails with a distinct message and exit 3" {
   cat > "$BIN/cosign" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$COSIGN_LOG"
@@ -267,7 +267,7 @@ exit 1
 SH
   echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.bad
   run bash "$SCRIPT" Dockerfile.bad
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 3 ]
   [ "$(wc -l < "$COSIGN_LOG")" -eq 3 ]
   [[ "$output" == *"could not be reached"* ]]
   [[ "$output" != *"did not verify"* ]]
