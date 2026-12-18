@@ -163,7 +163,7 @@ These wrap [`infra/security/local/devsec.sh`](../infra/security/local/README.md)
 | `make security-report-sbom`, `-vuln`, `-osv`, `-vex`, `-license` | one section each |
 | `make security-report-origin MODE=tsv` | raw rows for the triage loop |
 | `make security-scan-search PATTERN=<regexp>` | grep a pattern across the JSON outputs |
-| `make security-clean` | remove the local scan output and the stray `scan.env` (never source, `.env.local` or images) |
+| `make security-clean` | remove the local scan output and the stray `scan.env` (never source, `.env.local` or images); it lists the paths and asks first, so an unattended run needs `make security-clean SEC_ARGS=--yes`; an output directory outside the repo is refused unless `DEVSEC_CLEAN_OUTSIDE=1` |
 
 Nothing pushes an SBOM, a signature or an attestation from a laptop: that happens only in the release workflow, on `main` and `v*` tags ([Image operations](./ci-cd.md#image-operations), [Conventions](../CONVENTIONS.md#5-image-level-ops-run-on-main-and-release-tags-only)). Treat the target as unavailable
 
@@ -184,7 +184,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | Script | Who runs it | By hand |
 |---|---|---|
 | `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE`, `--release NAME`, `--dry-run`; `--help` lists them |
-| `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all` |
+| `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |
 | `migrate-to-bootstrap.sh` | a cluster admin, once, for a release made by an older chart | [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
 | `render-admission-policy.sh` | a cluster admin | `scripts/render-admission-policy.sh <Owner>/<Repo> \| kubectl apply -f -` ([Admission control](./admission-control.md)) |

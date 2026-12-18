@@ -147,10 +147,42 @@ py_fail_at() {
   stub_called "logs -n ns1 deployment/fx-frontend --prefix --tail=100 -f"
 }
 
-@test "bug: the container name goes through eval, so shell syntax in it runs (fixed in T2e6)" {
-  run bash "$SCRIPT" -n ns1 --only backend -c "x;touch $BATS_TEST_TMPDIR/pwned;:"
+# A kubectl that records one argument per line, so word boundaries are visible.
+argv_stub() {
+  stub kubectl '
+case " $* " in
+  *" cluster-info "*) exit 0 ;;
+  *" logs "*) printf "ARG[%s]\n" "$@" >> "$BATS_TEST_TMPDIR/argv"; echo "line" ;;
+esac'
+}
+
+@test "snapshot: shell syntax in --container, --since and --namespace is one literal argument and runs nothing" {
+  argv_stub
+  run bash "$SCRIPT" -n 'ns $(touch '"$BATS_TEST_TMPDIR"'/pwned)' --only backend \
+    -c "x;touch $BATS_TEST_TMPDIR/pwned;:" --since "1h; touch $BATS_TEST_TMPDIR/pwned"
   [ "$status" -eq 0 ]
-  [ -f "$BATS_TEST_TMPDIR/pwned" ]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  grep -qxF -- "ARG[-c]" "$BATS_TEST_TMPDIR/argv"
+  grep -qxF -- "ARG[x;touch $BATS_TEST_TMPDIR/pwned;:]" "$BATS_TEST_TMPDIR/argv"
+  grep -qxF -- "ARG[--since=1h; touch $BATS_TEST_TMPDIR/pwned]" "$BATS_TEST_TMPDIR/argv"
+  grep -qxF -- 'ARG[ns $(touch '"$BATS_TEST_TMPDIR"'/pwned)]' "$BATS_TEST_TMPDIR/argv"
+}
+
+@test "follow: shell syntax in an argument is one literal argument, runs nothing, and -f reaches kubectl" {
+  argv_stub
+  run bash "$SCRIPT" -n ns1 --only backend -f -c "x;touch $BATS_TEST_TMPDIR/pwned;:" --since 'a b'
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+  grep -qxF -- "ARG[x;touch $BATS_TEST_TMPDIR/pwned;:]" "$BATS_TEST_TMPDIR/argv"
+  grep -qxF -- "ARG[--since=a b]" "$BATS_TEST_TMPDIR/argv"
+  grep -qxF -- "ARG[-f]" "$BATS_TEST_TMPDIR/argv"
+}
+
+@test "snapshot: -f is not passed to kubectl without --follow" {
+  argv_stub
+  run bash "$SCRIPT" -n ns1 --only backend
+  [ "$status" -eq 0 ]
+  run ! grep -qxF -- "ARG[-f]" "$BATS_TEST_TMPDIR/argv"
 }
 
 @test "--help prints the usage on stdout and exits 0 with no kubectl and no python3 on PATH" {

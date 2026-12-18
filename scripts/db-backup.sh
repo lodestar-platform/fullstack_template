@@ -10,6 +10,9 @@
 #     2. wait for that Job to finish (condition=complete)
 #     3. mount the backup PVC in a short-lived "fetch" pod and copy the dump out
 #     4. delete the fetch pod and the one-shot Job (unless --no-cleanup)
+#   Success: the objects are deleted. Ctrl-C / TERM: the same clean-up runs (it honours
+#   --no-cleanup), a half-copied dump is removed, exit 130 / 143. Failure: the objects are
+#   kept for debugging and the exact `kubectl delete` to remove them is printed.
 #
 # Why the fetch pod?
 #   The backup Job writes to a PVC, then exits — and `kubectl cp` cannot reach a
@@ -36,7 +39,17 @@ set -o errtrace
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
+# A signal exits 128+N (INT 130, TERM 143) after the normal clean-up and removing a dump this run was copying.
+on_signal() {
+  trap '' INT TERM   # a second signal must not cut the clean-up short
+  INTERRUPTED="true"
+  echo; log_err "interrupted — aborting"
+  if [ "${COPY_STARTED}" = "true" ]; then rm -f "${DEST_FILE}" || true; fi
+  cleanup_backup || true
+  exit "$1"
+}
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 # ---- Defaults ---------------------------------------------------------------
 DEPLOY_ENV=""
@@ -51,6 +64,14 @@ TIMEOUT_SECONDS="300"
 DRY_RUN="${DRY_RUN:-false}"
 JOB_NAME=""
 FETCH_POD=""
+DEST_FILE=""
+COPY_STARTED="false"
+JOB_MADE="false"
+POD_MADE="false"
+JOB_EXISTS="false"
+POD_EXISTS="false"
+STEP="preflight"
+INTERRUPTED="false"
 
 print_usage() {
   cat <<'EOF'
@@ -115,17 +136,37 @@ PY
 # ---- Cleanup of whatever we created (best-effort, on any exit) ----------------
 cleanup_backup() {
   [ "${CLEANUP}" = "true" ] || return 0
-  if [ -n "${FETCH_POD}" ]; then
+  if [ "${POD_MADE}" = "true" ]; then
     run kubectl delete pod -n "${NAMESPACE}" "${FETCH_POD}" >/dev/null 2>&1 || true
   fi
-  if [ -n "${JOB_NAME}" ]; then
+  if [ "${JOB_MADE}" = "true" ]; then
     run kubectl delete job -n "${NAMESPACE}" "${JOB_NAME}" >/dev/null 2>&1 || true
   fi
 }
 # Only auto-cleanup on success; on error we keep things for debugging unless the
 # trap path calls this. We gate with BACKUP_OK so a failure retains evidence.
 BACKUP_OK="false"
-trap '[ "${BACKUP_OK}" = "true" ] && cleanup_backup || log_warn "kept Job/fetch pod for debugging: ${JOB_NAME:-?}/${FETCH_POD:-?}"' EXIT
+# EXIT: success cleans up and says nothing more; a failure names the step and the exit code, and keeps the
+# evidence; the original exit code is always the one the script returns.
+on_exit() {
+  local rc=$?
+  trap - ERR
+  if [ "${BACKUP_OK}" = "true" ]; then
+    cleanup_backup || true
+  elif [ "${rc}" -ne 0 ]; then
+    [ "${INTERRUPTED}" = "true" ] || log_err "db-backup failed during step '${STEP}' (exit ${rc})"
+    # Only objects whose create/run succeeded exist; the names are free text, so print them shell-quoted.
+    local objs=""
+    [ "${JOB_EXISTS}" != "true" ] || objs="job/$(printf '%q' "${JOB_NAME}")"
+    [ "${POD_EXISTS}" != "true" ] || objs="${objs:+${objs} }pod/$(printf '%q' "${FETCH_POD}")"
+    if [ -n "${objs}" ] && [ "${INTERRUPTED}" != "true" ]; then
+      log_warn "kept for debugging: ${objs}"
+      log_meta "  remove with: kubectl -n $(printf '%q' "${NAMESPACE}") delete ${objs} --ignore-not-found"
+    fi
+  fi
+  exit "${rc}"
+}
+trap on_exit EXIT
 
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl
@@ -135,12 +176,16 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 JOB_NAME="${CRONJOB}-ondemand-${STAMP}"
 FETCH_POD="backup-fetch-${STAMP}"
 
+STEP="trigger"
 # ---- 1. trigger -------------------------------------------------------------
 lib_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
+JOB_MADE="true"
 run kubectl create job -n "${NAMESPACE}" "${JOB_NAME}" --from="cronjob/${CRONJOB}"
+JOB_EXISTS="true"
 
 # ---- 2. wait for completion -------------------------------------------------
+STEP="wait for the Job"
 log_step "waiting up to ${TIMEOUT_SECONDS}s for ${JOB_NAME} to complete"
 if ! run kubectl wait -n "${NAMESPACE}" --for=condition=complete \
         "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
@@ -158,8 +203,10 @@ if [ "${DRY_RUN}" = "true" ]; then
 fi
 
 # ---- 3. fetch the dump off the PVC via a short-lived pod ----------------------
+STEP="fetch pod"
 mkdir -p "${DEST}"
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
+POD_MADE="true"
 log_step "starting fetch pod ${FETCH_POD} (image ${FETCH_IMAGE})"
 run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
     --restart=Never --overrides="{
@@ -171,6 +218,7 @@ run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
           \"volumeMounts\":[{\"name\":\"backup\",\"mountPath\":\"${MOUNT}\"}]}],
         \"volumes\":[{\"name\":\"backup\",\"persistentVolumeClaim\":{\"claimName\":\"${PVC}\"}}]
       }}" >/dev/null
+POD_EXISTS="true"
 log_step "waiting for fetch pod to be Ready"
 run kubectl wait -n "${NAMESPACE}" --for=condition=ready "pod/${FETCH_POD}" --timeout="${TIMEOUT_SECONDS}s"
 
@@ -182,8 +230,10 @@ dump="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- \
           sh -c 'ls -1t '"${MOUNT}"'/*.sql.gz '"${MOUNT}"'/*.dump 2>/dev/null | head -n1' || true)"
 [ -n "${dump}" ] || die "no backup file found in ${MOUNT} (check the job ran)"
 log_info "fetching ${dump}"
-run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
+STEP="copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
+COPY_STARTED="true"
+run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
 if [ -f "${DEST_FILE}" ]; then
   log_ok "backup saved to ${DEST_FILE}"
 else
@@ -193,4 +243,4 @@ fi
 # ---- 4. done ---------------------------------------------------------------
 BACKUP_OK="true"   # arms the EXIT trap to clean up the Job + fetch pod
 log_ok "db-backup complete → ${DEST_FILE}"
-[ "${CLEANUP}" = "true" ] && log_meta "Job + fetch pod removed (--no-cleanup to keep them)"
+if [ "${CLEANUP}" = "true" ]; then log_meta "Job + fetch pod removed (--no-cleanup to keep them)"; fi

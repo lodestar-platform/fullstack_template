@@ -134,14 +134,14 @@ cleanup_logs() {
 trap cleanup_logs EXIT
 
 # ---- One service's logs -----------------------------------------------------
-logs_argv() {                        # echoes the kubectl logs argv for a workload
+declare -a CMD=()
+logs_cmd() {                         # sets CMD to the kubectl logs argv for a workload
   local wl="$1"
-  set -- kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix
-  [ -n "${CONTAINER}" ] && set -- "$@" -c "${CONTAINER}"
-  [ "${TAIL}" != "0" ] && set -- "$@" --tail="${TAIL}"
-  [ -n "${SINCE}" ] && set -- "$@" --since="${SINCE}"
-  [ "${FOLLOW}" = "true" ] && set -- "$@" -f
-  printf '%s\n' "$*"
+  CMD=(kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix)
+  [ -z "${CONTAINER}" ] || CMD+=(-c "${CONTAINER}")
+  [ "${TAIL}" = "0" ] || CMD+=("--tail=${TAIL}")
+  [ -z "${SINCE}" ] || CMD+=("--since=${SINCE}")
+  [ "${FOLLOW}" != "true" ] || CMD+=(-f)
 }
 
 # ---- Dispatch: snapshot vs follow ------------------------------------------
@@ -159,19 +159,18 @@ for i in "${!SVC_KEYS[@]}"; do
     log_info "skip ${key} (not in --only)"; continue
   fi
   n_targeted=$((n_targeted + 1))
-  argv="$(logs_argv "${wl}")"
+  logs_cmd "${wl}"
   if [ "${DRY_RUN}" = "true" ]; then
-    printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "${argv}" "${C_RST}"
+    printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "${CMD[*]}" "${C_RST}"
     continue
   fi
   if [ "${FOLLOW}" = "true" ]; then
     # Background each stream; the EXIT trap stops them all together.
-    ( exec ${argv} ) &
+    ( exec "${CMD[@]}" ) &
     LOG_PIDS+=("$!")
   else
     lib_sep "▶ ${key} (${wl})"
-    # shellcheck disable=SC2086
-    eval ${argv} || log_warn "[${key}] could not read logs (pod may not be running)"
+    "${CMD[@]}" || log_warn "[${key}] could not read logs (pod may not be running)"
   fi
 done
 
