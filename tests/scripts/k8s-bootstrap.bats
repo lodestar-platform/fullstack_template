@@ -141,7 +141,9 @@ case "$1 $2" in
     [[ "$ns" != "${NO_NAMESPACE:-}" ]] || { echo "Error: namespaces \"$ns\" not found" >&2; exit 1; }
     [[ ! -d "$SECRETS/$ns/$name" ]] || { echo "AlreadyExists" >&2; exit 1; }
     mkdir -p "$SECRETS/$ns/$name"
+    [[ -z "${STUB_TERM_FILE-}" ]] || kill -TERM "$(cat "$STUB_TERM_FILE")"
     for a in "$@"; do
+      [[ "$a" == --from-file=* ]] || continue
       kv="${a#--from-file=}"; cp "${kv#*=}" "$SECRETS/$ns/$name/${kv%%=*}"
       { cat "${kv#*=}"; echo; } >> "$SECRETS.values"
     done ;;
@@ -166,7 +168,7 @@ no_secret_values() {
 
 @test "--create-secrets creates the two Secrets values.preview.yaml names, with one password, never on a command line or the output" {
   secrets_kubectl
-  run bash "$SCRIPT" preview --create-secrets
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
   [ "$status" -eq 0 ]
   [ "$output" = "k8s-bootstrap: created your-service-name-preview/preview-app-secret and your-service-name-preview-db/preview-db-password" ]
   app="$SECRETS/your-service-name-preview/preview-app-secret" db="$SECRETS/your-service-name-preview-db/preview-db-password"
@@ -183,7 +185,7 @@ no_secret_values() {
   secrets_kubectl
   bash "$SCRIPT" preview --release acme --create-secrets
   password="$(cat "$SECRETS/acme-preview/preview-app-secret/DB_PASSWORD")"
-  run bash "$SCRIPT" preview --release acme --create-secrets
+  run --separate-stderr bash "$SCRIPT" preview --release acme --create-secrets
   [ "$status" -eq 0 ]
   [ "$output" = "k8s-bootstrap: kept acme-preview/preview-app-secret and acme-preview-db/preview-db-password" ]
   [ "$(cat "$SECRETS/acme-preview/preview-app-secret/DB_PASSWORD")" = "$password" ]
@@ -214,7 +216,7 @@ no_secret_values() {
   [[ "$output" == *"removed your-service-name-preview/preview-app-secret again"* ]]
   [ ! -e "$SECRETS/your-service-name-preview/preview-app-secret" ]
   no_secret_values "$output"
-  run bash "$SCRIPT" preview --create-secrets
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
   [ "$status" -eq 0 ]
   [[ "$output" == "k8s-bootstrap: created "* ]]
 }
@@ -227,4 +229,77 @@ no_secret_values() {
   [[ "$output" != *"so nothing was kept"* ]]
   [ -d "$SECRETS/your-service-name-preview/preview-app-secret" ]
   no_secret_values "$output"
+}
+
+# ---- the shared library: help, the request limit, the banner, the ERR trap, the cleanup hook ----
+
+@test "--help prints the usage on stdout and exits 0 with no tool on PATH" {
+  PATH="/usr/bin:/bin" run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: k8s-bootstrap.sh"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "a render prints no banner and no step table, and ignores DEPLOY_REQUEST_TIMEOUT_SECONDS" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run --separate-stderr bash "$SCRIPT" qa
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused with exit 2 before any kubectl call (--create-secrets)" {
+  secrets_kubectl
+  for v in 0 05 abc -3 ""; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" preview --create-secrets
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '$v'; unset it for the default 30"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" preview --create-secrets --help
+  [ "$status" -eq 0 ]
+}
+
+@test "--create-secrets puts the request limit (30 s, or the variable) on every kubectl call it makes" {
+  secrets_kubectl
+  run bash "$SCRIPT" preview --create-secrets
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl -n .* get secret .* --request-timeout=30s$" "$LOG"
+  grep -q "^kubectl -n .* create secret generic .* --request-timeout=30s$" "$LOG"
+  run ! grep -v -e "--request-timeout=30s$" -e "^kubectl config current-context" "$LOG"
+  rm -r "${SECRETS:?}"/*; : > "$LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" preview --create-secrets
+  grep -q "create secret generic .* --request-timeout=9s$" "$LOG"
+}
+
+@test "--create-secrets prints the banner and the step table on stderr, naming the environment and no secret" {
+  secrets_kubectl
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"k8s-bootstrap"*"env=preview"* ]]
+  [[ "$stderr" == *"create the app Secret"*"create the database Secret"*"2 step(s)"* ]]
+  no_secret_values "$output$stderr"
+}
+
+@test "a failing helm keeps its exit code, and the ERR trap names the line" {
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$B/helm"
+  run bash "$SCRIPT" qa
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"failed at k8s-bootstrap:"*"(exit 3): "* ]]
+}
+
+@test "the bad-argument refusals still exit 2" {
+  run bash "$SCRIPT" staging
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown environment 'staging' (dev, qa, production, local or preview)"* ]]
+  run bash "$SCRIPT" qa --release 'A_b'
+  [ "$status" -eq 2 ]
+}
+
+@test "a TERM during --create-secrets removes the temp directory holding the passwords and exits 143" {
+  secrets_kubectl
+  export TMPDIR="$BATS_TEST_TMPDIR/tmp"; mkdir -p "$TMPDIR"
+  export STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid"
+  # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
+  run bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" preview --create-secrets' "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
 }

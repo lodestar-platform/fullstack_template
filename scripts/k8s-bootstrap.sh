@@ -43,15 +43,27 @@
 #                    second cannot be created, the first is removed again
 # Needs helm and yq (scripts/tools.sh install helm4 yq), used only to render and read the config;
 # --create-secrets needs yq and kubectl.
+# Env: DEPLOY_REQUEST_TIMEOUT_SECONDS (--create-secrets only): the limit on each kubectl call (default 30; a
+#      positive whole number of seconds, no leading zero, else exit 2 before any kubectl call).
+# stdout is the YAML (or the "k8s-bootstrap: ..." line of --create-secrets), nothing else. Only --create-secrets
+#      changes anything, so only it prints the run banner and the step table (on stderr); a render prints neither.
+# Exit codes: 0 ok; 2 a bad argument, a missing helm, yq or kubectl, a failed check or kubectl call;
+#      else the exit code of a failing helm or yq; 130 / 143 / 129 stopped by INT / TERM / HUP in --create-secrets
+#      (its temporary directory is removed first).
 # ===========================================================================
 set -Eeuo pipefail
+set -o errtrace
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/common.sh"
+trap 'lib_err_trap "k8s-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+# shellcheck disable=SC2034 # read by the library's die
+LIB_EXIT=2   # every refusal of this script has always exited 2, so the library's die does too
 DIR="$REPO_ROOT/infra/k8s/bootstrap"
 CHART="$REPO_ROOT/charts/your-service-name"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
-die() { echo "k8s-bootstrap: $*" >&2; exit 2; }
 # A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm.
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'"; }
 
@@ -62,6 +74,7 @@ case "$1" in
   *) die "unknown environment '$1' (dev, qa, production, local or preview)" ;;
 esac
 
+ORIG_ARGS=("$@")   # the run banner shows the command as typed
 args=() files=("$DIR/values.yaml" "$DIR/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
 chart_files=("$CHART/values.yaml" "$CHART/values.${DEPLOY_ENV}.yaml") chart_sets=()
 while [[ $# -gt 0 ]]; do
@@ -104,6 +117,13 @@ label namespace "$namespace"
 # (the preview deployer can read every Secret of the namespace, so a password per preview would
 # separate nothing). Values go to kubectl in files only this user can read, never on a command line.
 if [[ -n "$create_secrets" ]]; then
+  # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
+  DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused
+  if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+    exit 2
+  fi
+  limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
   command -v kubectl >/dev/null 2>&1 || die "kubectl is required for --create-secrets"
   chart_value() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${chart_files[@]}"; }
   app_secret="$(chart_value secrets.existingSecret)"
@@ -116,7 +136,7 @@ if [[ -n "$create_secrets" ]]; then
       die "values.preview.yaml must name secrets.existingSecret, postgresql.existingSecret, its key and secrets.dbUser ($v is '${!v}')"
   done
   # The name if the Secret exists, nothing if not; any other kubectl error stops here.
-  have() { kubectl -n "$1" get secret "$2" --ignore-not-found -o name || die "cannot read secret $2 in $1"; }
+  have() { kubectl -n "$1" get secret "$2" --ignore-not-found -o name "$limit" || die "cannot read secret $2 in $1"; }
   found_app="$(have "$namespace" "$app_secret")"
   found_db="$(have "$db_namespace" "$db_secret")"
   if [[ -n "$found_app" && -n "$found_db" ]]; then
@@ -125,20 +145,29 @@ if [[ -n "$create_secrets" ]]; then
   fi
   [[ -z "$found_app$found_db" ]] ||
     die "only one of ${namespace}/${app_secret} and ${db_namespace}/${db_secret} exists; delete it (the preview databases then need recreating) and re-run"
+  run_banner "k8s-bootstrap" "context=$(kubectl config current-context 2>/dev/null || echo unknown) env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   secret_dir="$(umask 077 && mktemp -d)"
-  trap 'rm -rf "$secret_dir"' EXIT
+  # shellcheck disable=SC2016 # the hook expands it when it runs
+  exit_hook_add 'rm -rf "$secret_dir"'
   ( umask 077
     printf '%s' "$db_user" > "$secret_dir/user"
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/password"
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/stats" )
+  step_begin "create the app Secret"
   kubectl -n "$namespace" create secret generic "$app_secret" --from-file="DB_USER=$secret_dir/user" \
-    --from-file="DB_PASSWORD=$secret_dir/password" --from-file="STATS_PASS=$secret_dir/stats" >/dev/null
+    --from-file="DB_PASSWORD=$secret_dir/password" --from-file="STATS_PASS=$secret_dir/stats" "$limit" >/dev/null
+  step_end
   # Both or neither: a failed second create (its namespace not applied yet, say) removes the first again.
-  if ! kubectl -n "$db_namespace" create secret generic "$db_secret" --from-file="$db_key=$secret_dir/password" >/dev/null; then
-    kubectl -n "$namespace" delete secret "$app_secret" >/dev/null ||
+  step_begin "create the database Secret"
+  if ! kubectl -n "$db_namespace" create secret generic "$db_secret" --from-file="$db_key=$secret_dir/password" "$limit" >/dev/null; then
+    step_end 1
+    step_begin "remove the app Secret again"
+    kubectl -n "$namespace" delete secret "$app_secret" "$limit" >/dev/null ||
       die "cannot create ${db_namespace}/${db_secret}, nor remove ${namespace}/${app_secret} again: delete it, then re-run"
+    step_end
     die "cannot create ${db_namespace}/${db_secret} (is the bootstrap applied?); removed ${namespace}/${app_secret} again, so nothing was kept"
   fi
+  step_end
   echo "k8s-bootstrap: created ${namespace}/${app_secret} and ${db_namespace}/${db_secret}"
   exit 0
 fi
