@@ -782,7 +782,7 @@ boot_cluster_rules() {
 @test "--set and --set-string reach the bootstrap render as --chart-set and --chart-set-string" {
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --set fullnameOverride=x --set-string rbac.x=y --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"--chart-set fullnameOverride=x --chart-set-string rbac.x=y | kubectl"* ]]
+  [[ "$output" == *"--chart-set fullnameOverride=*** --chart-set-string rbac.x=*** | kubectl"* ]]
 }
 
 @test "--set images.* is still accepted and reaches the upgrade" {
@@ -790,4 +790,115 @@ boot_cluster_rules() {
   run bash "$SCRIPT" dev --context kind-x "${V[@]}" --set "images.backend.digest=$d" --yes
   [ "$status" -eq 0 ]
   grep -q "^helm upgrade .*--set images.backend.digest=$d" "$LOG"
+}
+
+@test "the plan shows KEY=*** for every --set and --set-string, in all three command lines, and helm gets the real values" {
+  run bash "$SCRIPT" qa --context kind-x --release svc "${V[@]}" --set secrets.dbPassword=pw1 \
+    --set-string tag=01234567 --set a=1,b=SENTINEL-c --yes
+  [ "$status" -eq 0 ]
+  for leak in pw1 01234567 SENTINEL-c 1,b; do [[ "$output" != *"$leak"* ]]; done
+  [[ "$output" == *"--set secrets.dbPassword=*** --set-string tag=*** --set a=*** --history-max"* ]]
+  [[ "$output" == *"--chart-set secrets.dbPassword=*** --chart-set-string tag=*** --chart-set a=*** |"* ]]
+  [ "$(grep -c -- "^helm upgrade svc .*--set secrets.dbPassword=pw1 --set-string tag=01234567 --set a=1,b=SENTINEL-c " "$LOG")" -eq 2 ]
+}
+
+@test "a dry run hides the values too" {
+  run bash "$SCRIPT" production --context kind-x --release svc "${V[@]}" --set secrets.dbPassword=pw1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" != *pw1* ]]
+  [[ "$output" == *"--set secrets.dbPassword=*** --history-max"* ]]
+}
+
+@test "a mistyped option or a stray word is refused without its value (exit 2)" {
+  while IFS='|' read -r args message; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" dev --context kind-x "${V[@]}" $args
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL-pw* && "$output" != *x9Q* ]]
+    [[ "$output" == *"$message"* ]]
+  done <<'CASES'
+--set=secrets.dbPassword=SENTINEL-pw|unknown option '--set'
+--timeout --set secrets.dbPassword=SENTINEL-pw|--timeout needs a value (the word after it is not printed)
+--set k=abc -x9Q|unexpected argument
+--set=secrets.dbPassword=SENTINEL-pw --yes|unknown option '--set'
+CASES
+  run bash "$SCRIPT" dev --context kind-x --bogus-opt=abc
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown option '--bogus-opt'"* && "$output" != *abc* ]]
+  run bash "$SCRIPT" SENTINEL-pw --context kind-x
+  [ "$status" -eq 2 ]
+  [[ "$output" != *SENTINEL-pw* ]]
+}
+
+@test "--help says the printed steps hide the values of --set and --chart-set" {
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"hide the values of --set"*"--chart-set"*"cannot be copied"* ]]
+}
+
+# ---- TSV: an option whose value was forgotten takes the next word; that word is never printed ------
+# option_names FILE — the option names in FILE's parse loop, read from its case patterns: --foo), -f|--foo) and
+# --foo=*). An option added later is covered by the tests below without a change here.
+option_names() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)?[|)]' | tr -d '=*|)' | sort -u
+}
+
+@test "the reader of the option names finds every form of a case pattern, --foo=*) too" {
+  # shellcheck disable=SC2016 # the text of a script
+  printf '%s\n' 'while [[ $# -gt 0 ]]; do' '  case "$1" in' '    -a|--one) x ;;' '    --two=*) x ;;' \
+    '    --three|--three=*) x ;;' '  esac' 'done' '    --outside) x ;;' > "$BATS_TEST_TMPDIR/loop.sh"
+  [ "$(option_names "$BATS_TEST_TMPDIR/loop.sh" | xargs)" = "$(printf '%s\n' -a --one --three --two | sort | xargs)" ]
+}
+
+@test "every option of the script: the word after it is never printed, and a missing value is refused first" {
+  opts="$(option_names "$SCRIPT")"
+  [ "$(wc -l <<<"$opts")" -ge 14 ]
+  bad=()
+  for o in $opts; do
+    case "$o" in
+      -h|--help|--dry-run|--yes|--env-values-only) takes=no ;;
+      *) takes=yes ;;
+    esac
+    run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$o=secrets.pw=SENTINEL-hunter"
+    [[ "$output$stderr" != *SENTINEL* ]] || bad+=("printed: $o=")
+    # The option as the last word, and an empty value (--set and --set-string take any word, an empty one too).
+    if [[ "$takes" == yes ]]; then
+      for last in none empty; do
+        [[ "$last$o" != empty--set* ]] || continue
+        words=("$o"); [[ "$last" == none ]] || words+=("")
+        : > "$LOG"
+        run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run "${words[@]}"
+        [ "$status" -eq 2 ] || bad+=("exit $status: $o, $last")
+        [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o, $last")
+        [ ! -s "$LOG" ] || bad+=("called a tool: $o, $last")
+      done
+    fi
+    for extra in "--yes" "--dry-run"; do
+      for form in "--set=secrets.pw=SENTINEL-hunter" "--set secrets.pw=SENTINEL-hunter"; do
+        : > "$LOG"
+        # shellcheck disable=SC2086 # $form is two words on purpose
+        run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$extra" "$o" $form
+        if [[ "$output$stderr" == *SENTINEL* ]]; then bad+=("printed: $o $extra $form"); fi
+        case "$o" in --set|--set-string) continue ;; esac
+        if [[ "$takes" == yes ]]; then
+          [ "$status" -eq 2 ] || bad+=("exit $status: $o $extra")
+          [[ "$stderr" == *"$o needs a value (the word after it is not printed)"* ]] || bad+=("message: $o $extra")
+          [ ! -s "$LOG" ] || bad+=("called a tool: $o $extra")
+        fi
+      done
+    done
+  done
+  printf '%s\n' "${bad[@]}" >&3 || true
+  [ "${#bad[@]}" -eq 0 ]
+}
+
+@test "a bad release, namespace, --allow-missing, timeout: refused naming the rule, never the text" {
+  for args in "--release SENTINEL_hunter2" "--namespace SENTINEL_hunter2" "--allow-missing SENTINEL-hunter" "--timeout SENTINEL-hunter"; do
+    # shellcheck disable=SC2086 # two words on purpose
+    run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only $args --dry-run
+    [ "$status" -eq 2 ]
+    [[ "$output$stderr" != *SENTINEL* ]]
+  done
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --release SENTINEL_hunter2
+  [[ "$stderr" == *"release must be a DNS-1123 label"* ]]
 }
