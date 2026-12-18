@@ -310,7 +310,9 @@ checks() {
 # it is never on a command line or in the output.
 public_smoke() {
   local rc=1
-  printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > "$ACCESS_HDR"
+  # The file exists (step 5 made it); once the cleanup has removed it, it is not made again.
+  [[ -f "$ACCESS_HDR" ]] || return 1
+  (umask 077 && printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > "$ACCESS_HDR")
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
     curl -fsS --max-time 5 -H "@${ACCESS_HDR}" "${PUBLIC_URL}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
     sleep "${SMOKE_WAIT_SLEEP:-2}"
@@ -334,13 +336,15 @@ if [[ -n "$PUBLIC_URL" ]]; then
   fi
 fi
 if (( checks_rc == 0 )); then
-  ( set -e; checks ) &
-  # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
-  checks_pid=$!
+  # The hook is registered before the subshell starts, so no signal falls between the two.
+  checks_pid=""
   # shellcheck disable=SC2034  # read by the cleanup hook below, which the registry evaluates at exit
   checks_running=1
   # shellcheck disable=SC2016  # expanded when the hook runs; once the checks are over it kills nothing
-  exit_hook_add '[[ -z "${checks_running:-}" ]] || kill -- "$checks_pid" 2>/dev/null'
+  exit_hook_add '[[ -z "${checks_running:-}" || -z "${checks_pid:-}" ]] || kill -- "$checks_pid" 2>/dev/null'
+  ( set -e; checks ) &
+  # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
+  checks_pid=$!
   wait "$checks_pid" || checks_rc=$?
   # shellcheck disable=SC2034  # read by the cleanup hook
   checks_running=""
