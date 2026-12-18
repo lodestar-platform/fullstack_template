@@ -1542,3 +1542,130 @@ YAML
 YAML
   url_refused 6
 }
+
+@test "a format string in a variable holds no value; a password in it or a literal argument is refused" {
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://%s:%s@%s:5432/%s" }}
+  A: {{ printf $fmt .Values.user .Values.password .Values.host .Values.name }}
+  B: {{ printf $fmt .Values.user .Values.password .Values.host .Values.name | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://app:SENTINEL-p@%s:5432/app" }}
+  A: {{ printf $fmt .Values.host }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://%s:%s@db/app" }}
+  A: {{ printf $fmt "app" "SENTINEL-p" }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://%s:%s@db/app" }}
+  {{- $pw := "SENTINEL-p" }}
+  DATABASE_PASSWORD: {{ printf $fmt "app" $pw }}
+YAML
+  url_refused 6
+}
+
+@test "a text for tpl in a variable: a password that is one action passes, a fixed one is refused" {
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://{{ .Values.u }}:{{ .Values.p }}@db/app" }}
+  A: {{ tpl $t . }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://{{ .Values.u }}:SENTINEL-p@db/app" }}
+  A: {{ tpl $t . }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://app:{{ \"SENTINEL-p\" }}@db/app" }}
+  A: {{ tpl $t . }}
+YAML
+  url_refused 5
+}
+
+@test "a looked-up Secret with a fixed fallback or a set of fixed text is not exempt" {
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" | default (dict "data" (dict "api-key" "SENTINEL-a")) }}
+  {{- $key := "api-key" }}
+  API_KEY: {{ index $secret.data $key }}
+YAML
+  url_refused 6
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- $_ := set $secret.data $key "SENTINEL-a" }}
+  password: {{ index $secret.data $key }}
+YAML
+  url_refused 7
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- $data := $secret.data }}
+  {{- $_ := set $data $key "SENTINEL-a" }}
+  password: {{ index $data $key }}
+YAML
+  url_refused 8
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- if not $secret }}
+  {{- $_ := set $secret.data $key "SENTINEL-a" }}
+  {{- end }}
+  password: {{ index $secret.data $key }}
+YAML
+  url_refused 9
+  secret secret.yaml <<'YAML'
+  {{- $data := (lookup "v1" "Secret" .Release.Namespace "x").data | default (dict "api-key" "SENTINEL-a") }}
+  {{- $key := "api-key" }}
+  API_KEY: {{ index $data $key }}
+YAML
+  url_refused 6
+}
+
+@test "the usual forms of a looked-up Secret are exempt: brackets, .data, a copy, get, default dict, a generated set" {
+  for pre in \
+    '{{- $secret := (lookup "v1" "Secret" .Release.Namespace "x") }}' \
+    '{{- $secret := lookup "v1" "Secret" .Release.Namespace "x" | default dict }}' \
+    '{{- $secret := lookup "v1" "Secret" .Release.Namespace "x" | default (dict "data" dict) }}'; do
+    secret secret.yaml <<YAML
+  $pre
+  {{- \$key := "password" }}
+  password: {{ index \$secret.data \$key }}
+YAML
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+  done
+  secret secret.yaml <<'YAML'
+  {{- $data := (lookup "v1" "Secret" .Release.Namespace "x").data }}
+  {{- $key := "password" }}
+  password: {{ index $data $key }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- $copy := $secret.data }}
+  {{- $data := get $secret "data" | default dict }}
+  A: {{ index $copy $key }}
+  password: {{ index $data $key }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- if not (hasKey $secret.data $key) }}
+  {{- $_ := set $secret.data $key (randAlphaNum 32 | b64enc) }}
+  {{- end }}
+  {{- $_ := set $secret.data "other" (.Values.password | b64enc) }}
+  password: {{ index $secret.data $key }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}

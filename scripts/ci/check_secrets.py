@@ -501,10 +501,8 @@ def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
     """The judgement of the functions with a rule of their own, None for every other one."""
     if name in _NO_VALUES or _FILES.match(name):
         return False
-    if name == "printf" and args and args[0][0] == "s":
-        return _printf_hit(args, ctx)
-    if name == "printf" and args and str(args[0][1]) in ctx.assigns:
-        return _printf_var_hit(args, ctx)
+    if name == "printf" and args and (args[0][0] == "s" or str(args[0][1]) in ctx.assigns):
+        return _printf_hit(args, ctx) if args[0][0] == "s" else _printf_var_hit(args, ctx)
     if name == "set":  # one more KEY VALUE pair of its first argument
         pair: Command = [("w", "dict"), *args[1:]]
         return any(_arg_hit(a, ctx) for a in args[:1]) or _command_hit(pair, ctx)
