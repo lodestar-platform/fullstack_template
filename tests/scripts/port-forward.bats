@@ -14,6 +14,7 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/port-forward.sh"
   stubs_init
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES
@@ -34,7 +35,7 @@ YAML
   # kubectl: a reachable cluster; a port-forward exits at once (a dead tunnel) with STUB_PF_RC (default 1).
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] ;;
+  *" --raw /version "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] && echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) exit "${STUB_PF_RC:-1}" ;;
 esac'
 }
@@ -43,7 +44,7 @@ esac'
 stub_held_tunnel() {
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) exec "$REAL_SLEEP" 30 ;;
 esac'
 }
@@ -66,6 +67,14 @@ time.sleep(30)' "$f" 3>&- &
 
 teardown() {
   [[ -z "${LISTEN_PID:-}" ]] || kill "$LISTEN_PID" 2>/dev/null || true
+}
+
+# python3 that fails (exit 7) at the STUB_PY_FAIL_AT-th call, and is the real one otherwise
+py_fail_at() {
+  PYREAL="$(PATH="${PATH#"$STUB_BIN":}" command -v python3)"
+  export PYREAL STUB_PY_FAIL_AT="$1" PYCOUNT="$BATS_TEST_TMPDIR/py.count"
+  : > "$PYCOUNT"
+  stub python3 'echo x >> "$PYCOUNT"; [[ "$(wc -l < "$PYCOUNT")" -eq "$STUB_PY_FAIL_AT" ]] && exit 7; exec "$PYREAL" "$@"'
 }
 
 @test "--help prints the usage and exits 0 before any kubectl call" {
@@ -105,10 +114,10 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"ns=ns1"* ]]
   [[ "$output" != *"nothing was started"* ]]
-  stub_called "kubectl cluster-info"
+  stub_called "kubectl --request-timeout=30s get --raw /version"
   STUB_NO_CLUSTER=1 run bash "$SCRIPT" -n ns1 --list
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ no reachable Kubernetes cluster"* ]]
+  [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
 }
 
 @test "--only and --port shape the preview" {
@@ -188,7 +197,7 @@ teardown() {
 @test "live: a tunnel that died at once is an error naming the service, the port and kubectl's message, exit 1" {
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) echo "error: services \"fx-backend\" not found" >&2; exit 1 ;;
 esac'
   stub_fastsleep
@@ -211,7 +220,7 @@ esac'
   # backend stays up (it never opens its port 1 either, a warning), frontend dies at once.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *fx-frontend*) echo "error: unable to forward port" >&2; exit 1 ;;
   *" port-forward "*) echo $$ > "$BATS_TEST_TMPDIR/pf.pid"; exec /usr/bin/sleep 30 ;;
 esac'
@@ -229,7 +238,7 @@ esac'
   # probe gave up and before the final check.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*)
     for ((i = 0; i < 300; i++)); do
       [[ "$(grep -c "^sleep " "$STUB_LOG")" -ge 20 ]] && break
@@ -251,7 +260,7 @@ esac'
   # The stub tunnel listens on its local port (arg 5 is LOCAL:REMOTE) until the script's trap kills it.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) exec python3 -I -c "
 import socket, sys, time
 s = socket.socket(); s.bind((\"127.0.0.1\", int(sys.argv[1]))); s.listen(1); time.sleep(30)" "${5%%:*}" ;;
@@ -263,4 +272,42 @@ esac'
   [[ "$output" == *"✅ [backend] forwarding (pid "* ]]
   [[ "$output" == *"▸  [backend] http://127.0.0.1:$port is open"* ]]
   [[ "$output" == *"✅ forwards are live — press Ctrl-C to stop"* ]]
+}
+
+@test "--help prints the usage on stdout and exits 0 with no kubectl and no python3 on PATH" {
+  stubs_path_without kubectl python3
+  run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: port-forward.sh [options]"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "kubectl port-forward never carries a --request-timeout" {
+  run bash "$SCRIPT" -n ns1 --no-wait
+  stub_called "kubectl port-forward -n ns1 deployment/fx-backend 8000:8000"
+  # the only line with a limit is the cluster check; a limit on a follow or a tunnel would end it
+  [ "$(grep -c -e '--request-timeout' "$STUB_LOG")" -ge 1 ]
+  other="$(grep -e '--request-timeout' "$STUB_LOG" | grep -vxF 'kubectl --request-timeout=30s get --raw /version' || true)"
+  [ -z "$other" ]
+}
+
+@test "the preview keeps the same lines on stderr and stdout: nothing new on stderr" {
+  run --separate-stderr bash "$SCRIPT" -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[backend] http://127.0.0.1:8000 -> deployment/fx-backend:8000"* ]]
+  [[ "$stderr" == *"dry-run: nothing was started"* ]]
+  [ "$(grep -c . <<<"$stderr")" -eq 1 ]
+}
+
+@test "a command that fails outside any check is reported by the ERR trap: file, line, command, exit code" {
+  py_fail_at 1   # the first call resolves the namespace
+  run bash "$SCRIPT" --dry-run
+  [ "$status" -eq 7 ]
+  [[ "$output" =~ failed\ at\ port-forward:[0-9]+\ \(exit\ 7\):\ NAMESPACE= ]]
+}
+
+@test "a missing --only match is a die, not an ERR-trap report" {
+  run bash "$SCRIPT" -n ns1 --no-wait --only nope
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"failed at port-forward"* ]]
 }

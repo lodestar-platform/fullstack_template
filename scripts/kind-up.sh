@@ -13,40 +13,68 @@
 #   --delete     delete fst and .local/kind instead
 # Files: .local/kind (scripts/lib/kind.sh; only FST_KIND_DIR, under .local/, overrides it). The pinned
 #      kind comes first on PATH (make and CI put .tools/bin there).
+# Writes: the cluster fst (a kind node container), .local/kind/kubeconfig (and .part), mode 600; --delete
+#      removes them. The run banner and the step table go to stderr; stdout is the "kind-up: ..." lines only.
+# Exit codes: 0 ok; 1 failure (a different node image already runs); 2 usage or unknown leg, or bash older than 4
+#      (macOS's own bash 3.2: the shared library needs bash 4); 127 kind missing (the shell's
+#      "command not found"). A missing docker is not checked here: `docker inspect` failing reads as "no
+#      cluster", and kind create then fails with its own exit code. 130 / 143 / 129 stopped by INT / TERM / HUP.
 # ===========================================================================
 set -Eeuo pipefail
+set -o errtrace
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/common.sh"
+trap 'lib_err_trap "kind-up" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/kind.sh"
 KUBECONFIG_FILE="$KIND_DIR/kubeconfig"
 
-die() { echo "kind-up: $*" >&2; exit "${2:-1}"; }
 usage() { sed -n '/^# Usage:/,/^# Files:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
+leg_image() { awk -F'\t' -v leg="$1" '!/^#/ && $1 == leg {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv"; }
+
+ORIG_ARGS=("$@")   # the run banner shows the command as typed
 leg=floor delete=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --node) [[ $# -ge 2 ]] || die "--node needs a leg" 2; leg="$2"; shift 2 ;;
+    --node)
+      # A value is a word that is present, not empty and does not start with "-"; the text is never printed.
+      [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--node needs a value (the word after it is not printed)"
+      # Checked here, for every --node and with --delete too: the run banner shows the command as typed.
+      [[ -n "$(leg_image "$2")" ]] || LIB_EXIT=2 die "no such leg in tools/kind-nodes.tsv (floor or newest; the text given is not printed)"
+      leg="$2"; shift 2 ;;
     --delete) delete=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) die "unknown option '$1' (try --help)" 2 ;;
+    *) refuse_arg "$1" ;;
   esac
 done
 
+exit_hook_add true   # the registry first, so the step table's hook is not the first registration
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
+# which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
+# sees 143 or 129. INT keeps the library's trap.
+trap - TERM HUP
 if [[ "$delete" == true ]]; then
+  run_banner "kind-up" "cluster=$CLUSTER" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+  step_begin "delete cluster $CLUSTER"
   kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG_FILE"
+  step_end
+  step_begin "remove the kind files"
   # Only the files the scripts create, then the directory if nothing else is in it.
   for file in "${KIND_FILES[@]}"; do rm -f "$KIND_DIR/$file"; done
   if [[ -d "$KIND_DIR" ]] && ! rmdir "$KIND_DIR" 2>/dev/null; then
     echo "kind-up: left $KIND_DIR: it holds files the kind scripts did not create"
   fi
+  step_end
   echo "kind-up: deleted $CLUSTER"
   exit 0
 fi
 
-image="$(awk -F'\t' -v leg="$leg" '!/^#/ && $1 == leg {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv")"
-[[ -n "$image" ]] || die "no leg '$leg' in tools/kind-nodes.tsv (floor or newest)" 2
+image="$(leg_image "$leg")"
+[[ -n "$image" ]] || die "no image for the $leg leg in tools/kind-nodes.tsv"
+run_banner "kind-up" "cluster=$CLUSTER leg=$leg" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 # The kubeconfig is a credential: nothing the script creates from here on is readable by others (the
 # only files are the kubeconfig and its .part). One written by an older run with a wider mode is tightened.
 umask 077
@@ -57,10 +85,14 @@ if current="$(docker inspect --format '{{.Config.Image}}' "$CLUSTER-control-plan
   [[ "$current" == "$image" ]] ||
     die "$CLUSTER already runs $current, not the $leg image $image: run make kind-down first"
   echo "kind-up: reusing $CLUSTER ($leg, $image)"
+  step_begin "reuse $CLUSTER: rewrite its kubeconfig"
   kind get kubeconfig --name "$CLUSTER" > "$KUBECONFIG_FILE.part"
   mv "$KUBECONFIG_FILE.part" "$KUBECONFIG_FILE"
+  step_end
 else
+  step_begin "create cluster $CLUSTER"
   kind create cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG_FILE" --image "$image" --wait 300s
+  step_end
 fi
 chmod 600 "$KUBECONFIG_FILE"
 echo "kind-up: $CLUSTER is up; KUBECONFIG=$KUBECONFIG_FILE"

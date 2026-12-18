@@ -155,6 +155,14 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 **Cause**: nothing was ever deployed to that environment on this cluster, or it was removed. This is not a failure: no `get` or `rollout` call is made. Any other error from the check (forbidden, cluster unreachable, no context) exits 1 and prints kubectl's own message instead; fix that first (`kubectl config current-context`, `kubectl auth can-i get namespace`).
 
+### A script says the Kubernetes cluster did not answer
+
+**Symptom**: `the Kubernetes cluster did not answer within N seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why`, exit 1 (from `logs.sh`, `port-forward.sh`, `k8s-env.sh`, `e2e.sh`, `certs-local.sh`). A second form, `the address answers but is no Kubernetes API (no gitVersion in the answer)`, means the server in the context is not a cluster (a proxy, a login page, the wrong address).
+
+**Cause**: the scripts make one `kubectl get --raw /version` and stop at `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30), plus 5 seconds where a `timeout` that knows `--foreground` exists. The message leaves out kubectl's own error because it holds the server's address. Run the command it names to read the reason: a wrong context, an expired login, a cluster that is down or not reachable from here, or an identity that may not read `/version`. A slow link needs a larger limit, for example `DEPLOY_REQUEST_TIMEOUT_SECONDS=60`. A context with no credentials fails at once, because the check never reads input (kubectl would ask for a user name).
+
+**Cause, a sign-in that needs you (browser or terminal)**: a kubeconfig plugin that opens a browser or asks in the terminal cannot answer a script that has no one to ask. Run the printed command once by hand and sign in, then run the script. A plugin that keeps no login cannot be used with these scripts.
+
 ### Pod CrashLoopBackOff
 
 **Symptom**: Pod restarts repeatedly
@@ -220,7 +228,8 @@ which mounts the backup volume read-only:
 kubectl -n your-service-name-<env>-db exec your-service-name-postgresql-0 -- ls -1t /backup
 
 # Copy one: the target is a file name
-kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./<dump>.sql.gz
+mkdir -p backups && chmod 700 backups
+(umask 077; kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./backups/<dump>.sql.gz)
 ```
 
 ### Ingress Not Working
@@ -499,6 +508,14 @@ kubectl --context=<context> get namespaces
 ```
 
 ---
+
+### Preview Cleanup Fails: `OPEN_PRS is empty`
+
+**Symptom**: `preview-cleanup.sh --sweep` stops with ``OPEN_PRS is empty: write `none` when no pull request is open`` (exit 1), or with `OPEN_PRS has a word that is not a pull request number`.
+
+**Cause**: the list of open pull requests is empty or unset, or it holds something other than whole numbers. An empty list is refused on purpose: a lost or renamed output of the `open-prs` job looks the same, and then every preview and its database volume would go.
+
+**Solution**: in the workflow, check the `open-prs` job's output and the sweep's `OPEN_PRS` (`needs.open-prs.outputs.numbers`). By hand, list the open pull requests and pass their numbers, or the word `none` when there are none. Nothing was deleted.
 
 ### Smoke Test Fails: `curl exit N`
 

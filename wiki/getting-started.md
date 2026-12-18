@@ -53,7 +53,7 @@ Complete guide to setting up, configuring, and running the service template loca
 `make tools` (or `scripts/tools.sh install [name ...]`) installs the pinned tools into `.tools/bin`, on linux x64 and
 macOS arm64. It needs `bash`, `curl`, `tar`, a `python3` (3.9 is enough: macOS's own works) and a `sha256sum` or a `shasum`
 (macOS has the latter), and nothing else: no mise, no uv, no Python of 3.12 or later. mise's own download is a bare
-executable, so nothing is extracted until uv has installed the pinned Python. It writes only inside the repository, never in your home directory.
+executable, so nothing is extracted until uv has installed the pinned Python. It writes only inside the repository, never in your home directory. Every script that loads the shared shell library (the deploy, kind, migration and check scripts) needs bash 4 or newer (on macOS: `brew install bash`; the system bash is 3.2).
 
 - **Where the versions are.** [`mise.toml`](../mise.toml) lists the tools and their versions.
   [`mise.lock`](../mise.lock) holds, for each, the exact download url and its sha256 for both platforms. A signature or
