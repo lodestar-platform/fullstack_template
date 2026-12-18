@@ -112,6 +112,8 @@ need_cmd jq
 mkdir -p "$OUT_DIR"
 sarif="${OUT_DIR}/osv.sarif.json"
 json="${OUT_DIR}/report.json"
+# An old record must never be taken for this run's: remove it before the scan (not on a dry run).
+[[ "$DRY_RUN" == "true" ]] || rm -f -- "$json"
 # OSV-Scanner renamed the exclude flag across v2 minor releases: v2.3.x exposes
 # --experimental-exclude, v2.7.x renamed it to --x-exclude (keeping the old name as
 # a deprecated alias). Probe which flag THIS binary understands so the scan works
@@ -159,7 +161,7 @@ done
 # The chain and the report read a verdict from report.json: add status GREEN or RED to
 # osv-scanner's own JSON and keep every other key (report.sh reads .results). A record that
 # is not valid JSON is left as it is, and the chain then calls it unreadable.
-if [[ -s "$json" ]]; then
+if [[ "$DRY_RUN" != "true" && -s "$json" ]]; then
   osv_status=GREEN
   [ "$osv_rc" -eq 0 ] && [ "$json_rc" -eq 0 ] || osv_status=RED
   if osv_tmp="$(jq --arg s "$osv_status" '. + {status: $s}' "$json" 2>/dev/null)"; then

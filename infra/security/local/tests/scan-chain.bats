@@ -200,7 +200,7 @@ EOF
   [[ "$output" != *"findings:"* && "$output" != *"incomplete:"* && "$output" != *"could not run:"* ]]
 }
 
-@test "summary: exit 0 and no report (license, audit) is a pass" {
+@test "summary: exit 0 and no report (license) is a pass" {
   _setup_chain
   run bash "$SCRIPT" all
   [ "$status" -eq 0 ]
@@ -313,8 +313,7 @@ EOF
     [ "$status" -eq 0 ]
   done
   # a failing STOP step still fails the chain
-  export VULN_EXIT=1
-  run bash "$SCRIPT" all
+  run env VULN_EXIT=1 bash "$SCRIPT" all
   [ "$status" -eq 1 ]
 }
 
@@ -334,7 +333,7 @@ EOF
   [[ "$output" == *"could not run: k8s (exit 7)"* ]]
   [[ "$output" == *"passed: "* ]]
   [[ "${lines[-1]}" == *"osv: $BATS_TEST_TMPDIR/osv/report.json"* ]]
-  [[ "${lines[-1]}" == *"k8s: $BATS_TEST_TMPDIR/k8s/report.json"* ]]
+  [[ "${lines[-1]}" == *"k8s: its output above"* ]]
 }
 
 # ---------- fix round: steps without a report, real osv record, details --------
@@ -347,10 +346,15 @@ _stub_step() {
 
 @test "license: exit 1 is findings, with the words for a policy" {
   _setup_chain
-  _stub_step scan-licenses.sh 1
+  cat > "$BATS_TEST_TMPDIR/bin/scan-licenses.sh" <<'EOF'
+#!/usr/bin/env bash
+mkdir -p "$SEC_OUTPUT_DIR/grant"
+: > "$SEC_OUTPUT_DIR/grant/summary.txt"
+exit 1
+EOF
   run bash "$SCRIPT" all
   [ "$status" -eq 0 ]
-  [[ "$output" == *"findings: license"* ]]
+  [[ "$output" == *"findings: license (a policy violation or a broken policy)"* ]]
   [[ "$output" != *"could not run: license"* ]]
   [[ "$output" == *"license: $BATS_TEST_TMPDIR/grant/summary.txt"* ]]
 }
@@ -362,6 +366,7 @@ _stub_step() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"could not run: license (exit 2)"* ]]
   [[ "$output" != *"findings: license"* ]]
+  [[ "$output" == *"license: its output above"* ]]       # no grant/summary.txt was written
 }
 
 @test "audit: no pip-audit or manifest is skipped, not a pass" {
@@ -379,8 +384,7 @@ _stub_step() {
   chmod +x "$BATS_TEST_TMPDIR/bin/pip-audit"
   run bash "$SCRIPT" all
   [ "$status" -eq 0 ]
-  [[ "$output" == *"findings: audit"* ]]
-  [[ "$output" == *"found something or failed, see its output"* ]]
+  [[ "$output" == *"findings: audit (pip-audit found something or failed, see its output)"* ]]
   printf '#!/usr/bin/env bash\nexit 3\n' > "$BATS_TEST_TMPDIR/bin/pip-audit"
   run bash "$SCRIPT" all
   [ "$status" -eq 0 ]
@@ -479,6 +483,9 @@ EOF
   export OSV_BIN="$BATS_TEST_TMPDIR/bin/osv-scanner" OSV_EXIT="$1"
   OSV_SCAN_SH="$(dirname "$BATS_TEST_DIRNAME")/scan-osv.sh"
   export OSV_SCAN_SH
+  # A stand-in, so a laptop with the real pip-audit never runs it here.
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/pip-audit"
+  chmod +x "$BATS_TEST_TMPDIR/bin/pip-audit"
 }
 
 @test "real scan-osv.sh: a clean scan is a pass in the chain, and keeps .results" {
@@ -497,4 +504,39 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" == *"findings: osv"* ]]
   [ "$(jq -r '.status' "$BATS_TEST_TMPDIR/osv/report.json")" = RED ]
+}
+
+@test "a stopped chain keeps the last license output" {
+  _setup_chain
+  mkdir -p "$BATS_TEST_TMPDIR/grant"
+  touch "$BATS_TEST_TMPDIR/grant/summary.txt"
+  run env VULN_EXIT=1 bash "$SCRIPT" all
+  [ "$status" -eq 1 ]
+  [ -e "$BATS_TEST_TMPDIR/grant/summary.txt" ]
+}
+
+@test "without a marker file an old report that cannot be removed is not trusted" {
+  [ "$(id -u)" -ne 0 ] || skip "root can remove it"
+  _setup_chain
+  mkdir -p "$BATS_TEST_TMPDIR/osv"
+  printf '%s' '{"status":"GREEN"}' > "$BATS_TEST_TMPDIR/osv/report.json"
+  chmod a-w "$BATS_TEST_TMPDIR/osv"            # rm fails; the file itself stays writable
+  cat > "$BATS_TEST_TMPDIR/bin/scan-osv.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s' '{"status":"GREEN"}' > "$SEC_OUTPUT_DIR/osv/report.json"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/scan-osv.sh"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/mktemp"
+  chmod +x "$BATS_TEST_TMPDIR/bin/mktemp"
+  run bash "$SCRIPT" all
+  chmod u+w "$BATS_TEST_TMPDIR/osv"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not run: osv (old report could not be removed)"* ]]
+}
+
+@test "details: a step whose file does not exist says its output above" {
+  _setup_chain
+  _stub_step scan-osv.sh 3
+  run bash "$SCRIPT" all
+  [[ "${lines[-1]}" == *"osv: its output above"* ]]
 }

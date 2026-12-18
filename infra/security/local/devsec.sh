@@ -698,18 +698,20 @@ _chain_report() {
   if [[ -e "$f" || -L "$f" ]]; then
     rm -f -- "$f" 2>/dev/null || { stale=1; warn "$name: the old report could not be removed: $f"; }
   fi
-  [[ -z "$stale" ]] || marker="$(mktemp)"
+  [[ -z "$stale" ]] || marker="$(mktemp 2>/dev/null)" || marker=""
   _invoke_ci "$@" || rc=$?
   if [[ -n "$stale" ]]; then
-    [[ -f "$f" && "$f" -nt "$marker" ]] || st="STALE"
-    rm -f -- "$marker"
+    # Without a marker nothing proves the report is new: the step could not run.
+    [[ -n "$marker" && -f "$f" && "$f" -nt "$marker" ]] || st="STALE"
+    [[ -z "$marker" ]] || rm -f -- "$marker"
   fi
   [[ -n "$st" ]] || st="$(_report_status "$name")"
+  # Name the file only when it exists (a scanner that died early may not have written it).
   local where="its output above"
-  [[ "$details" == "-" ]] || where="${SEC_OUTPUT_DIR%/}/$details"
+  [[ "$details" == "-" || ! -e "$SEC_OUTPUT_DIR/$details" ]] || where="${SEC_OUTPUT_DIR%/}/$details"
   if (( rc != 0 )); then
     if (( rc == 1 )) && [[ "$exit1" != "norun" ]]; then
-      _CHAIN_FINDINGS+=("$name"); _CHAIN_DETAILS+=("$name: $where")
+      _CHAIN_FINDINGS+=("$name ($exit1)"); _CHAIN_DETAILS+=("$name: $where")
       warn "FINDINGS  $name (exit 1: $exit1)"
     else
       _CHAIN_NORUN+=("$name (exit ${rc})"); _CHAIN_DETAILS+=("$name: $where")
@@ -892,7 +894,9 @@ _license_args() {
 # failing `grant list` (list-only mode exits 0 then) cannot leave an old result looking
 # like this run's. The script is frozen, so the chain does it. Not on a dry run.
 _clear_grant_output() {
-  [[ "$DRY_RUN" != "true" ]] || return 0
+  # Not on a dry run, and not when an earlier gate stopped the chain: the license step does
+  # not run then, so its last result must stay for `report.sh license`.
+  [[ "$DRY_RUN" != "true" && "$_CHAIN_STOPPED" != 1 ]] || return 0
   local d="${SEC_OUTPUT_DIR%/}/grant"
   rm -f -- "$d"/*.license.grant.json "$d/summary.txt" "$d/summary.json" 2>/dev/null \
     || warn "license: old output under $d could not be removed"
