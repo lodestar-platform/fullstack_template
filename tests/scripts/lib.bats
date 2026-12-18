@@ -1029,9 +1029,14 @@ need_script() {
   [[ "$output" == *"dry-run"* ]]
   unset LIB_TEST_ONLY_TTY_DEVICE
   need_script
-  # script(1) runs the string with $SHELL, or sh when it is unset: plain POSIX (a pipe, not <<<) feeds the piped stdin
-  run script -qec "printf wipe-db | bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?'" /dev/null </dev/null
+  # The answer comes from the terminal, never from the piped stdin. script(1) runs the string with $SHELL, or sh
+  # when it is unset: plain POSIX (a pipe, not <<<) feeds the piped stdin; the <<< line is typed on the terminal.
+  # Type a whole line, not just an end of file: one that arrives before `read -e` changes the terminal's mode
+  # is lost, and the read never ends. The timeout turns any such hang into a failure.
+  run timeout -k 2 20 script -qec "printf wipe-db | bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?'" /dev/null <<<"no"
   [[ "$output" == *"rc=1"* ]]
+  run timeout -k 2 20 script -qec "printf no | bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?'" /dev/null <<<"wipe-db"
+  [[ "$output" == *"rc=0"* ]]
 }
 
 # locked CODE — a script that sources the library with a private lock directory and runs CODE.
