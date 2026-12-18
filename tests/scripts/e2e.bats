@@ -81,7 +81,7 @@ esac'
 @test "a missing tool stops with the missing-command message" {
   stubs_path_without kubectl helm yq
   run bash "$SCRIPT" render --env dev
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 127 ]
   [[ "$output" == *"❌ missing required command(s): kubectl helm yq"* ]]
 }
 

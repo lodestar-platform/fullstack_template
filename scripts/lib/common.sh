@@ -384,13 +384,16 @@ summary() {
 # ---------------------------------------------------------------------------
 # Pre-flight checks
 # ---------------------------------------------------------------------------
+# Exit 127 when one is missing (the shell's "command not found").
 need_cmd() {
   local c
   local missing=()
   for c in "$@"; do
     command -v "$c" >/dev/null 2>&1 || missing+=("$c")
   done
-  [[ ${#missing[@]} -eq 0 ]] || die "missing required command(s): ${missing[*]}"
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  log_err "missing required command(s): ${missing[*]}"
+  exit 127
 }
 
 # require_kube — kubectl present AND a cluster reachable.
@@ -407,7 +410,7 @@ assert_non_root() {
 }
 
 # need_tool NAME... (S30) — every external tool must be on PATH. A ✗ line names ALL the
-# missing ones and the fix (make tools), then exit 127. need_cmd above is unchanged (exit 1).
+# missing ones and the fix (make tools), then exit 127. need_cmd above does the same with its own message.
 need_tool() {
   local t missing=()
   for t in "$@"; do
@@ -813,15 +816,16 @@ env_get() {
 }
 
 # require_env_keys KEY... — every KEY must be a non-empty key of the ENVV array that
-# load_env_file filled; names ALL the missing ones and dies (exit 1, as before: C07; the
-# move to exit 2 is T4b2). It once took its second argument for an array name and never
+# load_env_file filled; names ALL the missing ones and dies (exit 2). It once took its second argument for an array name and never
 # checked that key; every argument is a key now.
 require_env_keys() {
   local key missing=()
   for key in "$@"; do
     [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
-  [[ ${#missing[@]} -eq 0 ]] || die "env file is missing required key(s): ${missing[*]}"
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  log_err "env file is missing required key(s): ${missing[*]}"
+  exit 2
 }
 
 # ---------------------------------------------------------------------------
