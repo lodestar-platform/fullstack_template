@@ -1066,8 +1066,17 @@ def lint(docs: list[Doc]) -> list[Finding]:
 
 
 def main(argv: list[str]) -> int:
-    as_json = "--json" in argv[1:]
-    positional = [a for a in argv[1:] if a != "--json"]
+    args = argv[1:]
+    as_json = "--json" in args
+    json_file: Path | None = None
+    if "--json-file" in args:  # --json-file PATH: human report on stdout, JSON report to PATH
+        i = args.index("--json-file")
+        if i + 1 >= len(args):
+            print("ci_hardening_lint: --json-file needs a path", file=sys.stderr)
+            return USAGE_ERROR
+        json_file = Path(args[i + 1])
+        del args[i : i + 2]
+    positional = [a for a in args if a != "--json"]
     root = Path(positional[0]) if positional else Path()
     if not root.is_dir():
         print(f"ci_hardening_lint: not a directory: {root}", file=sys.stderr)
@@ -1077,18 +1086,19 @@ def main(argv: list[str]) -> int:
         print("ci_hardening_lint: no workflows or actions found under .github/", file=sys.stderr)
         return USAGE_ERROR
     findings = lint(docs)
+    report = json.dumps(
+        {
+            "scan": "ci-hardening",
+            "findings": [f.__dict__ for f in findings],
+            "errors": errors,
+            "status": "error" if errors else "red" if findings else "green",
+        },
+        indent=2,
+    )
+    if json_file is not None:
+        json_file.write_text(report + "\n")
     if as_json:
-        print(
-            json.dumps(
-                {
-                    "scan": "ci-hardening",
-                    "findings": [f.__dict__ for f in findings],
-                    "errors": errors,
-                    "status": "error" if errors else "red" if findings else "green",
-                },
-                indent=2,
-            )
-        )
+        print(report)
     else:
         for finding in findings:
             print(finding.render())
