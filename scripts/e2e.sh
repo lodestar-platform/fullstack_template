@@ -522,13 +522,33 @@ check_http_contract() {
   else                            record "GET /items → 200" FAIL "status ${items} (schema/read path not healthy)"; fi
 }
 
+# Hides credentials in text, whatever was registered: the user information of scheme://user:VALUE@ becomes
+# scheme://user:***@, and password=VALUE, passwd=VALUE, pwd=VALUE become =*** (up to a blank, closing quote, & or ;).
+e2e_hide_credentials() {
+  sed -E -e 's#([A-Za-z][A-Za-z0-9+.-]*://[^[:space:]:/@]*:)[^[:space:]]*@#\1***@#g' \
+         -e "s#(password|passwd|pwd)=([\"']?)[^[:space:]'\"&;]*#\1=\2***#gI"
+}
+
+# The other diagnostics of verify (describe pod events, quotas, HPA) hold no Secret value: describe prints env
+# values from a Secret as a reference, not the value, and only the Events section is shown.
 check_backend_engine() {
   lib_sep "verify: backend database URL + DB engine"
-  local dburl
+  local dburl rest userinfo pw
   # The backend image starts no shell: the settings (SECRETS_DIR files included) build the URL, so
   # read it through them with the image's own Python.
   dburl="$(kc exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
              -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true)"
+  # Register the password, as written in the URL and URL-decoded, before any log line is printed. One shorter than
+  # the library's minimum is not registered: e2e_hide_credentials still hides it inside a URL.
+  rest="${dburl#*://}"; rest="${rest%%/*}"; userinfo="${rest%@*}"
+  if [[ "${dburl}" == *://*@* && "${userinfo}" == *:* ]]; then
+    pw="${userinfo#*:}"
+    [[ ${#pw} -lt ${LIB_REDACT_MIN_LEN:-4} ]] || redact_add "${pw}"
+    if [[ "${pw}" == *%* ]]; then
+      pw="$(printf '%b' "${pw//%/\\x}")"
+      [[ ${#pw} -lt ${LIB_REDACT_MIN_LEN:-4} ]] || redact_add "${pw}"
+    fi
+  fi
   printf 'database URL=%s\n' "$(mask_conn "${dburl}")"
   local logs
   logs="$(kc logs -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" --tail 60 2>&1 || true)"
@@ -543,7 +563,8 @@ check_backend_engine() {
   else
     record "backend on Postgres" WARN "could not read the database URL from the backend pod"
   fi
-  printf '%s\n' "${logs}" | grep -iE "SQLiteImpl|using SQLite|postgresql|asyncpg|Connected to|Traceback|[Ee]rror" | tail -12 || true
+  printf '%s\n' "${logs}" | grep -iE "SQLiteImpl|using SQLite|postgresql|asyncpg|Connected to|Traceback|[Ee]rror" | tail -12 \
+    | redact_stream | e2e_hide_credentials || true
 }
 
 check_replicas_quota() {

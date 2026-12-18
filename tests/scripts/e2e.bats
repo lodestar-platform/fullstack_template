@@ -66,6 +66,8 @@ case " $* " in
   *"containerStatuses[0].restartCount"*) echo 0 ;;
   *"metadata.name"*"succeeded"*) echo "rel-migrate-r1|1||" ;;
   *"items[0].metadata.name"*) echo postgresql-0 ;;
+  *" logs "*) printf "%s\n" "${STUB_BACKEND_LOGS-}" ;;
+  *" describe pod "*) printf "%s\n" "${STUB_DESCRIBE-}" ;;
   *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
@@ -317,6 +319,45 @@ teardown() {
   [[ "$output" == *"database URL=postgresql+asyncpg://fxuser:****@db:5432/app"* ]]
   [[ "$output" != *"fx-pass-9"* ]]
   [[ "$output" == *"summary: 9 passed, 0 warning(s), 0 failed"* ]]
+}
+
+# The leak tests read $output and $stderr straight after the script's run: no other run in between.
+@test "verify: a backend log line with the database password (as in the URL, and URL-decoded) hides it, and the verdict still sees the text (SENTINEL)" {
+  STUB_DBURL='postgresql+asyncpg://app:zephyr%2Fquartz-pass@db:5432/app' STUB_BACKEND_LOGS=$'could not connect to postgresql+asyncpg://app:zephyr%2Fquartz-pass@db\nerror: bad password zephyr/quartz-pass for app\nSQLiteImpl fallback, postgresql lost' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"zephyr"* ]]
+  [[ "$output" == *"could not connect to postgresql+asyncpg://app:***@db"* ]]
+  [[ "$output" == *"error: bad password *** for app"* ]]
+  [[ "$output" == *"backend on Postgres"*"WARN"*"SQLiteImpl fallback appeared"* ]]
+}
+
+@test "verify: when the URL cannot be read, user:VALUE@ and password=VALUE in the logs are still hidden (SENTINEL)" {
+  STUB_DBURL='' STUB_BACKEND_LOGS=$'error postgresql://app:quartz-secret-word@db:5432/app\nasyncpg error: password=quartz-word; user=app\nerror: PASSWD=quartz-word&x=1 pwd="quartz-word" next\nerror host=db port=5432' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"quartz"* ]]
+  [[ "$output" == *"error postgresql://app:***@db:5432/app"* ]]
+  [[ "$output" == *"asyncpg error: password=***; user=app"* ]]
+  [[ "$output" == *'error: PASSWD=***&x=1 pwd="***" next'* ]]
+  [[ "$output" == *"error host=db port=5432"* ]]
+}
+
+@test "verify: a password shorter than the library's smallest length is not registered, and is still hidden in a URL (SENTINEL)" {
+  STUB_DBURL='postgresql+asyncpg://app:abc@db:5432/app' STUB_BACKEND_LOGS=$'error postgresql+asyncpg://app:abc@db:5432/app\nerror: user abc and nabcd' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output" == *"error postgresql+asyncpg://app:***@db:5432/app"* ]]
+  [[ "$output" != *":abc@"* ]]
+  [[ "$output" == *"error: user abc and nabcd"* ]]   # not registered: ordinary text stays
+  [[ "$stderr" != *"shorter than"* ]]
+}
+
+@test "verify: the pod events of a postgres that is not ready hold no Secret value, only the Events section is printed (SENTINEL)" {
+  export STUB_READY=false
+  export STUB_DESCRIBE=$'Name: postgresql-0\nEnvironment:\n  POSTGRES_PASSWORD: zephyr-quartz-pass\nEvents:\n  Warning  BackOff  pod/postgresql-0  Back-off restarting failed container'
+  run --separate-stderr bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Back-off restarting failed container"* ]]
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"zephyr"* ]]
 }
 
 @test "verify: a postgres pod that is not ready fails the run with exit 1" {
