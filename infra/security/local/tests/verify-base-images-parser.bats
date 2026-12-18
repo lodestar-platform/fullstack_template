@@ -509,3 +509,111 @@ setup() {
   [ "$status" -eq 0 ]
   run ! stub_called "cosign verify"
 }
+
+# The short list of accepted << forms, stage numbers and the nets. Measured with BuildKit v0.35.2: each "hidden" file
+# makes BuildKit fetch example.invalid/evil:1 or nosuchbase-fx. Each text follows the line `FROM scratch AS b`.
+
+# df_refused TEXT REASON: the file is refused with exit 1 and REASON. df_ok TEXT: it is accepted, and no image is found.
+df() { printf 'FROM scratch AS b\n%b' "$1" > Dockerfile.x; run bash "$SCRIPT" Dockerfile.x; echo "$1 -> $status $output"; }
+df_refused() { df "$1"; [ "$status" -eq 1 ] && [[ "$output" == *"$2"* ]]; }
+df_ok() { df "$1"; [ "$status" -eq 0 ] && [[ "$output" == *"0 verified, 0 skipped"* ]]; }
+
+@test "ONBUILD: a flag or -- before the trigger word, and an unknown trigger word, are refused" {
+  local r="Dockerfile.x:2: not read, so not checked: the word after ONBUILD is not an instruction"
+  df_refused 'ONBUILD -- RUN <<USER\nFROM scratch AS nosuchbase-fx\nUSER\nFROM nosuchbase-fx\n' "$r"
+  df_refused 'ONBUILD -- COPY --from=example.invalid/evil:1 /a /b\nFROM b\n' "$r"
+  df_refused 'ONBUILD -- RUN --mount=from=example.invalid/evil:1,target=/m true\nFROM b\n' "$r"
+  df_refused 'ONBUILD --x RUN true\n' "$r"
+  df_refused 'ONBUILD BUILD x\n' "$r"
+}
+
+@test "a heredoc word after an ONBUILD trigger that takes no heredoc, or after a JSON form, is refused" {
+  local t
+  for t in 'ONBUILD LABEL a=b <<E' 'ONBUILD ONBUILD RUN <<E' 'RUN ["true"] <<E' 'RUN -- ["true"] <<E' 'ONBUILD RUN [ ] <<E'; do
+    df_refused "$t"'\nFROM nosuchbase-fx\nLABEL b=\\\nE\n' "Dockerfile.x:2: not read, so not checked: << here"
+  done
+}
+
+@test "digits are a stage number only in COPY --from; in FROM, ADD and --mount they are an image name" {
+  df_refused 'FROM 1234\n' "Dockerfile.x:2: 1234 is not pinned by digest"
+  df_refused 'RUN --mount=from=1234,target=/m true\n' "Dockerfile.x:2: 1234 is not pinned by digest"
+  df_refused 'FROM scratch\nRUN --mount=from=0,target=/m true\n' "Dockerfile.x:3: 0 is not pinned by digest"
+  df_refused 'ADD --from=0 /a /b\n' "Dockerfile.x:2: 0 is not pinned by digest"
+  df_refused 'COPY --from=99999999999999999999 /a /b\n' "Dockerfile.x:2: 99999999999999999999 is not pinned by digest"
+}
+
+@test "COPY --from with a number: an existing stage is accepted, also 00 and 08, any other number is refused" {
+  local r="not read, so not checked: no stage has the number"
+  df_ok 'COPY a /a\nFROM scratch\nCOPY --from=0 /a /b\nCOPY --from=00 /a /b\n'
+  df_refused 'COPY a /a\nFROM scratch\nCOPY --from=7 /a /b\n' "Dockerfile.x:4: $r 7"
+  df_refused 'FROM scratch\nCOPY --from=2 /a /b\n' "$r 2"
+  df_refused 'COPY --from=08 /a /b\n' "$r 08"
+  df_ok 'FROM scratch\nFROM scratch\nFROM scratch\nFROM scratch\nFROM scratch\nFROM scratch\nFROM scratch\nFROM scratch\nCOPY --from=08 /a /b\n'
+}
+
+@test "four or more < in a row are refused" {
+  local x op
+  for op in '<<<<' '<<<<<' '<<<<<<'; do
+    for x in 'F\\\nROM example.invalid/evil:1' 'FROM nosuchbase-fx' 'FROM --platform="$BUILDPLATFORM${X:+a b}" example.invalid/evil:1'; do
+      df_refused "RUN cat $op <<E\n$x\n"'LABEL b=\\\nE\n' "Dockerfile.x:2: not read, so not checked: four or more < in a row"
+    done
+  done
+}
+
+@test "a here-string and a heredoc on one line: the heredoc body is skipped" {
+  df_ok 'RUN cat <<< <<E\nFROM nosuchbase-fx\nLABEL b=\\\nE\n'
+}
+
+@test "a \${ that is not plain is refused on every line with <<, also when no heredoc is accepted" {
+  df_refused 'RUN echo "${x:-'"'\"'"'}" << \\USER\nFROM scratch AS nosuchbase-fx\nUSER\nFROM nosuchbase-fx\n' "Dockerfile.x:2: not read, so not checked: a line with a heredoc and a \${"
+  df_refused 'RUN echo "${x:-1} << b"\n' "a line with a heredoc and a \${"
+  df_refused 'RUN echo ${x:-1} <<< b\n' "a line with a heredoc and a \${"
+  df_ok 'RUN echo ${x:-1}\n'
+}
+
+@test "an open quote and a backslash before a blank are refused on every line with <<" {
+  df_refused "RUN cat <<< don't\n" "a line with a heredoc and an open quote"
+  df_refused 'RUN cat <<< a\\ b\n' "a line with a heredoc and a backslash before a blank"
+  df_refused 'RUN echo "a\\ b << c"\n' "a line with a heredoc and a backslash before a blank"
+  df_ok "RUN echo 'a"'\\ b << c'"'\n"
+  df_ok 'RUN echo "a\\"b << c"\n'
+}
+
+@test "a << after a backslash, glued to a word, or at the end of a line is refused" {
+  local t
+  for t in 'RUN echo \\<<E' 'RUN echo <<E;' 'RUN echo <<<a<<E' 'RUN echo a <<' 'RUN echo "a"<<E' 'RUN echo "a <<"'; do
+    df_refused "$t"'\nE\n' "Dockerfile.x:2: not read, so not checked: << here"
+  done
+}
+
+@test "harmless: a redirect or a command after the heredoc word, with a quoted \${NAME} or \$NAME" {
+  df_ok 'RUN cat <<EOF >/x; echo "${HOME}"\nhi\nEOF\n'
+  df_ok 'RUN cat <<EOF >"$HOME/x"\nhi\nEOF\n'
+}
+
+@test "<< EOF is refused once: its body gives no more errors" {
+  df_refused 'RUN cat << EOF\nhello there\n[a]\nEOF\nRUN cat <<- "E"\nhello\n\tE\n' "Dockerfile.x:2: not read, so not checked: BuildKit versions read this differently"
+  [ "$(grep -c '^::error::' <<< "$output")" -eq 2 ]
+}
+
+@test "the net joins the lines of a heredoc body that end in a backslash, and tests every word after a quoted flag" {
+  local r="this line looks like a base image"
+  df_refused 'RUN cat <<E\nF\\\nROM example.invalid/evil:1\nE\n' "Dockerfile.x:4: not read, so not checked: $r"
+  df_refused 'RUN cat <<E\nFR\\\n# c\n\nO\\\nM example.invalid/evil:1\nE\n' "Dockerfile.x:7: not read, so not checked: $r"
+  df_refused 'RUN cat <<E\nFROM --platform="$BUILDPLATFORM${X:+a b}" example.invalid/evil:1\nE\n' "Dockerfile.x:3: not read, so not checked: $r"
+  df_ok 'RUN cat <<E\necho a \\\n  b/c:1\nE\n'
+}
+
+@test "the net for a << that is no heredoc: backslashes are dropped, the word ends at a non-ASCII byte, any ONBUILD counts" {
+  local r="line 2 has a << whose word <<USER"
+  df_refused 'RUN echo "a << \\USER"\nUSER\n' "$r"
+  df_refused 'RUN echo "a << USER\0302\0240b"\nUSER\n' "$r"
+  df_refused 'ONBUILD LABEL a="b << USER"\nUSER\n' "$r"
+}
+
+@test "an ARG whose name only ends in TARGETARCH is read; TARGETARCH itself, quoted too, is refused" {
+  df_ok 'ARG DEFAULT_TARGETARCH=amd64\nARG X1TARGETARCH=amd64\n'
+  df_refused 'ARG X=1,TARGETARCH=x\n' "TARGETARCH= in an ARG"
+  df_refused 'ARG "TARGETARCH=x"\n' "an ARG may not set TARGETARCH"
+  df_refused 'ARG TARGET"ARCH"=x\n' "an ARG may not set TARGETARCH"
+}

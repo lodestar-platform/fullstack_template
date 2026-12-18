@@ -9,11 +9,16 @@
 # `<stage>-${TARGETARCH}` when both <stage>-amd64 and <stage>-arm64 are earlier stages and no ARG gives TARGETARCH a value.
 # Read like BuildKit, byte by byte (LC_ALL=C): Windows line ends and a byte order mark are skipped; one trailing
 # backslash continues a line without a space (two or more do not); heredoc bodies (`<<E`, `<<-E`, `<<"E"`) of RUN, COPY and
-# ADD are skipped; `--mount` keys are read in any case. Refused (exit 1, file, line, reason): a control character or a
-# non-ASCII first byte in an instruction line; `# escape=` other than the backslash; a `<<` that is not a plain heredoc
-# word, or a heredoc line with an open quote or a `${` that is not `${NAME}`; a flag with a quote or backslash that is not a
-# whole quoted part, or a second `from` key in one --mount; ONBUILD with FROM, --from or a from key; a `# syntax=` image
-# that is not pinned and verified or listed; and a line inside a heredoc or a continued line that looks like a base image.
+# ADD are skipped; `--mount` keys are read in any case. Refused (exit 1, file, line, reason):
+#   - a control character or a non-ASCII first byte in an instruction line; a first word that is not an instruction
+#   - `# escape=` other than the backslash; a `# syntax=` image that is not pinned and verified or listed
+#   - a RUN, COPY, ADD or ONBUILD line with a `<<` outside the short list of accepted forms (so `<< EOF`: write `<<EOF`),
+#     and a heredoc without its end line
+#   - a flag with a quote or backslash that is not a whole quoted part, or a second `from` key in one --mount
+#   - a stage name outside [a-z][a-z0-9_.-]*, and a `COPY --from=<number>` that no stage has
+#   - ONBUILD with FROM, --from or a from key, or with anything but an instruction as its next word
+#   - a FROM after a line that ends in a backslash or a backtick and is not continued
+#   - a line inside a heredoc or a continued line that looks like a base image
 #
 # Usage: verify-base-images.sh [-h | --help] [--list] [--] [Dockerfile ...]
 #   default files: every tracked Dockerfile (Dockerfile, Dockerfile.*, *.Dockerfile) outside tests/
@@ -84,34 +89,21 @@ bad_re="[\"'\\\\]"
 refused=false
 refuse() { printf '%s\t%s\t~%s\n' "${file}" "${first}" "$1"; refused=true; }
 
-# True (0) when the text ends inside an open quote.
-quote_open() {
-  local s="$1" i c q=""
-  for ((i = 0; i < ${#s}; i++)); do
-    c="${s:i:1}"
-    if [[ -n "${q}" ]]; then
-      if [[ "${c}" == "${q}" ]]; then q=""; elif [[ "${q}" == '"' && "${c}" == "\\" ]]; then i=$((i + 1)); fi
-    elif [[ "${c}" == "'" || "${c}" == '"' ]]; then q="${c}"
-    elif [[ "${c}" == "\\" ]]; then i=$((i + 1))
-    fi
-  done
-  [[ -n "${q}" ]]
-}
-
-# Three nets that do not depend on what the parser believes. Each is a guarantee, whatever state the parser is in:
-#  1. looks_like_image / net: a line that is read as a heredoc body or as the continuation of another line, and that could
-#     name a base image, is never skipped in silence: it is refused.
+# Three nets for the case that the parser is wrong about a line. They look at the text only and catch the usual shapes:
+#  1. looks_like_image / net: a line that is read as a heredoc body or as the continuation of another line, and that looks
+#     like a base image, is refused. Not covered: a short name such as `FROM node`, which is also ordinary text (SQL).
 #  2. pend_words: a `<<` that was not taken as a heredoc, with a later line that is exactly its word, is refused (BuildKit
-#     may read that `<<` as a heredoc, and then the lines in between are not instructions).
+#     may read that `<<` as a heredoc, and then the lines in between are not instructions). Not covered: three or more `<`.
 #  3. dangling: a FROM after a line that ends in a backslash or a backtick that was not taken as continued is refused
-#     (BuildKit may read that line as continued, and then the FROM is not an instruction).
+#     (BuildKit may read that line as continued, and then the FROM is not an instruction). Not covered: COPY, ADD and RUN.
 #
 # True (0) when a line could name a base image: the first word (after white space and non-ASCII bytes) is FROM and the first
-# word after it that is not a flag holds a `/`, `:`, `@` or `$`; or it is COPY, ADD, RUN or ONBUILD with a `from=` value
-# like that. Quotes and backslashes are dropped first. In a heredoc body (second argument true) a line with `--from=` or
-# `--mount=...from=`, and a FROM, COPY, ADD, RUN or ONBUILD line that ends in a backslash or a backtick, are refused too.
+# word after it that is not a flag (any such word, when a flag may hold a quoted blank) holds a `/`, `:`, `@` or `$`; or it
+# is COPY, ADD, RUN or ONBUILD with a `from=` value like that. Quotes and backslashes are dropped first. In a heredoc body
+# (second argument true) a line with `--from=` or `--mount=...from=`, and a FROM, COPY, ADD, RUN or ONBUILD line that ends
+# in a backslash or a backtick, are refused too.
 looks_like_image() {
-  local l="$1" body="${2:-false}" lo=$'\x80' hi=$'\xff' kw r2 w end_re
+  local l="$1" body="${2:-false}" lo=$'\x80' hi=$'\xff' kw r2 w end_re every=false
   local IFS=$' \t\f\v'
   local -a ws
   end_re="[\\\\\`][[:space:]${lo}-${hi}]*\$"
@@ -120,7 +112,9 @@ looks_like_image() {
     if [[ "${w}" == *--from=* || "${w}" == *--mount=*from=* ]]; then return 0; fi
   fi
   [[ "${l}" =~ ^[[:space:]${lo}-${hi}]*([A-Za-z]+)(.*)$ ]] || return 1
-  kw="${BASH_REMATCH[1],,}" r2="${BASH_REMATCH[2]//[\"\'\\]/}"
+  kw="${BASH_REMATCH[1],,}" r2="${BASH_REMATCH[2]}"
+  if [[ "${r2}" =~ ^[[:space:]${lo}-${hi}]*--.*${bad_re} ]]; then every=true; fi
+  r2="${r2//[\"\'\\]/}"
   case "${kw}" in from | copy | add | run | onbuild) ;; *) return 1 ;; esac
   if [[ "${body}" == true && "${l}" =~ ${end_re} ]]; then return 0; fi
   case "${kw}" in
@@ -128,31 +122,42 @@ looks_like_image() {
       read -r -a ws <<<"${r2}" || true
       for w in "${ws[@]}"; do
         case "${w}" in --*) continue ;; esac
-        [[ "${w}" == *[/:@$]* ]]
-        return
+        if [[ "${w}" == *[/:@$]* ]]; then return 0; fi
+        if [[ "${every}" == false ]]; then return 1; fi
       done
       return 1 ;;
     *) [[ "${r2,,}" =~ from=[^[:space:],]*[/:@$] ]] ;;
   esac
 }
+# net BODY TEXT...: refuse once when one of the texts looks like a base image. Body lines are given alone and joined.
 net() {
-  local first="${n}"
-  if looks_like_image "$1" "${2:-false}"; then
+  local first="${n}" body="$1" l
+  shift
+  for l in "$@"; do
+    looks_like_image "${l}" "${body}" || continue
     refuse "this line looks like a base image inside a heredoc or a continued line: write it as its own instruction, or build that text another way"
-  fi
+    return 0
+  done
+}
+
+# Set $word to the word after a `<<` ($1 is the text after it): blanks, `-` and non-ASCII bytes before it are skipped, it
+# ends at a blank or a non-ASCII byte, and quotes and backslashes are dropped.
+heredoc_word() {
+  local lo=$'\x80' hi=$'\xff'
+  word="${1#"${1%%[![:blank:]"${lo}"-"${hi}"-]*}"}"
+  word="${word%%[[:blank:]"${lo}"-"${hi}"]*}" word="${word//[\"\'\\]/}"
 }
 
 # The `<<` of one RUN, COPY, ADD or ONBUILD line (not `<<<`) that were not queued as heredocs: remember the word after
-# each (blanks and `-` skipped, quotes dropped) with the line; the main loop refuses a later line that is exactly it.
+# each with the line; the main loop refuses a later line that is exactly it.
 # $2 is the number of queued heredocs before this line.
 pend_words() {
-  local s="$1" b="$2" i=0 pre p rest word k queued
+  local s="$1" b="$2" i=0 pre p word k queued
   while [[ "${s:i}" == *'<<'* ]]; do
     pre="${s:i}"; pre="${pre%%<<*}"; p=$((i + ${#pre}))
     i=$((p + 2))
     if [[ "${s:i:1}" == '<' ]]; then while [[ "${s:i:1}" == '<' ]]; do i=$((i + 1)); done; continue; fi
-    rest="${s:i}"; rest="${rest#"${rest%%[![:blank:]-]*}"}"
-    word="${rest%%[[:blank:]]*}" word="${word//[\"\']/}"
+    heredoc_word "${s:i}"
     [[ -n "${word}" ]] || continue
     queued=false
     for ((k = b; k < ${#hd[@]}; k++)); do if [[ "${hd[k]:1}" == "${word}" ]]; then queued=true; fi; done
@@ -160,54 +165,58 @@ pend_words() {
   done
 }
 
-# The heredocs of one RUN, COPY or ADD line (or ONBUILD of one): queue each end word in $hd ("-" or "+" for <<-, then the
-# word). A `<<` followed by a blank, the end of the line or `<` opens nothing. Any other `<<` opens a heredoc for BuildKit,
-# or may: it is accepted only as a word of its own, `[0-9]*<<-?NAME`, and is refused otherwise. On a line with a heredoc
-# an open quote anywhere and a `${` that is not a plain `${NAME}` are refused (BuildKit may drop the heredoc silently).
+# The `<<` of one RUN, COPY, ADD or ONBUILD line. A line without `<<` passes. A line with one, in quotes too, is accepted
+# only in these forms, and is refused otherwise with the first reason found:
+#  - Every run of `<` has the length 1, 2 or 3 (three is a here-string). A run of two is one of:
+#      [0-9]*<<-?NAME   a heredoc: a word of its own outside quotes, NAME bare or in one pair of quotes, after RUN, COPY or
+#                       ADD (also behind ONBUILD) and not in JSON form: BuildKit ignores text after the closing `]`
+#      "a << b"         text: inside quotes, before a blank
+#      <<-              at the end of the line outside quotes: opens nothing
+#  - Every `${` is a plain `${NAME}`, so no quote inside it can change where a string ends.
+#  - No quote is open at the end, and outside single quotes no backslash stands before a blank or at the end.
+# Each end word is queued in $hd ("-" for <<- or "+", then the word). The word of a refused `<< EOF` is queued too, so that
+# its body gives no more errors.
 scan_heredocs() {
-  local s="$1" i=0 len p pre nxt ws we word name mark json=false before="${#hd[@]}" t
-  local wre="^[0-9]*<<(-?)([A-Za-z0-9_.-]+|\"[A-Za-z0-9_.-]+\"|'[A-Za-z0-9_.-]+')\$"
-  local jre='^[[:blank:]]*[A-Za-z]+([[:blank:]]+--[^[:blank:]]+)*[[:blank:]]+\[[[:blank:]]*("|\])'
-  len="${#s}"
-  if [[ "${s}" =~ ${jre} ]]; then json=true; fi
-  while [[ "${s:i}" == *'<<'* ]]; do
-    pre="${s:i}"; pre="${pre%%<<*}"; p=$((i + ${#pre}))
-    nxt="${s:p+2:1}"
-    if [[ "${nxt}" == '<' ]]; then
-      i=$((p + 2)); while [[ "${s:i:1}" == '<' ]]; do i=$((i + 1)); done; continue
-    fi
-    if [[ -z "${nxt}" ]]; then i=$((p + 2)); continue; fi
-    if [[ "${nxt}" == [[:blank:]] || ( "${nxt}" == '-' && "${s:p+3:1}" == [[:blank:]] ) ]]; then
-      # Outside quotes, BuildKit versions read `<< E` differently. Inside quotes it is text.
-      if quote_open "${s:0:p}"; then i=$((p + 2)); continue; fi
-      refuse "BuildKit versions read this differently: write <<EOF without a blank"
-      return 0
-    fi
-    if [[ "${nxt}" == '-' && "${#s}" -le $((p + 3)) ]]; then i=$((p + 3)); continue; fi
-    ws="${p}"
-    while [[ "${ws}" -gt 0 && "${s:ws-1:1}" != [[:blank:]] ]]; do ws=$((ws - 1)); done
-    we=$((p + 2))
-    while [[ "${we}" -lt "${len}" && "${s:we:1}" != [[:blank:]] ]]; do we=$((we + 1)); done
-    word="${s:ws:we-ws}"
-    name="" mark=""
-    if [[ "${json}" == false && "${word}" =~ ${wre} ]]; then name="${BASH_REMATCH[2]//[\"\']/}" mark="${BASH_REMATCH[1]:-+}"; fi
-    if [[ "${name}" =~ [A-Za-z0-9_] ]] && ! quote_open "${s:0:ws}"; then
-      hd+=("${mark}${name}")
-      hd_line="${first}"
-      i="${we}"
-    else
-      refuse "<< here is not read as a heredoc for certain: put the text into a script file, or write the heredoc word by itself, as <<EOF"
-      return 0
-    fi
+  local s="$1" i c nxt rest run name word q="" why="" can=false
+  local lead='^[[:blank:]]*(onbuild[[:blank:]]+)?(run|copy|add)([[:blank:]]+--[^[:blank:]]*)*[[:blank:]]+'
+  local name_re='^\$\{[A-Za-z_][A-Za-z0-9_]*\}' own_re='(^|[[:blank:]])[0-9]*$'
+  local word_re="^<<(-?)([A-Za-z0-9_.-]+|\"[A-Za-z0-9_.-]+\"|'[A-Za-z0-9_.-]+')([[:blank:]]|\$)"
+  if [[ "${s}" != *'<<'* ]]; then return 0; fi
+  if [[ "${s,,}" =~ ${lead} && ! "${s,,}" =~ ${lead}\[[[:blank:]]*(\"|\]) ]]; then can=true; fi
+  for ((i = 0; i < ${#s}; i++)); do
+    c="${s:i:1}" nxt="${s:i+1:1}"
+    case "${c}" in
+      \' | \") if [[ -z "${q}" ]]; then q="${c}"; elif [[ "${q}" == "${c}" ]]; then q=""; fi ;;
+      \\)
+        if [[ "${q}" == "'" ]]; then continue; fi
+        if [[ -z "${nxt}" || "${nxt}" == [[:blank:]] ]]; then why="${why:-"a line with a heredoc and a backslash before a blank or at the end is not read (any << counts): delete the backslash or move the text into a script file"}"; fi
+        if [[ "${nxt}" == [\"\'\\] ]]; then i=$((i + 1)); fi ;;
+      '$')
+        if [[ "${nxt}" == '{' && ! "${s:i}" =~ ${name_re} ]]; then why="${why:-"a line with a heredoc and a \${ that is not a plain \${NAME} is not read (any << counts): write \${NAME} or move the text into a script file"}"; fi ;;
+      '<')
+        rest="${s:i}" run="${s:i}"; run="${run%%[!<]*}"; run="${#run}"
+        if [[ "${run}" -gt 3 ]]; then
+          why="${why:-"four or more < in a row are not read: write <<EOF for a heredoc or <<< for a here-string"}"
+        elif [[ "${run}" -eq 2 ]]; then
+          if [[ "${rest}" =~ ^'<<'-?[[:blank:]] ]]; then
+            # In quotes this is text.
+            if [[ -z "${q}" ]]; then
+              why="${why:-"BuildKit versions read this differently: write <<EOF without a blank"}"
+              heredoc_word "${rest:2}"
+              if [[ -n "${word}" ]]; then if [[ "${rest:2:1}" == - ]]; then hd+=("-${word}"); else hd+=("+${word}"); fi; hd_line="${first}"; fi
+            fi
+          elif [[ -z "${q}" && "${can}" == true && "${s:0:i}" =~ ${own_re} && "${rest}" =~ ${word_re} && "${BASH_REMATCH[2]}" == *[A-Za-z0-9_]* ]]; then
+            name="${BASH_REMATCH[2]//[\"\']/}"
+            hd+=("${BASH_REMATCH[1]:-+}${name}") hd_line="${first}"
+          elif [[ -n "${q}" || "${rest}" != '<<-' ]]; then
+            why="${why:-"<< here is not read as a heredoc for certain: put the text into a script file, or write the heredoc word by itself, as <<EOF"}"
+          fi
+        fi
+        i=$((i + run - 1)) ;;
+    esac
   done
-  if [[ ${#hd[@]} -gt "${before}" ]]; then
-    if [[ "${s}" =~ \\[[:blank:]] ]]; then refuse "a line with a heredoc and a backslash before a blank is not read: delete the backslash or move the text into a script file"; return 0; fi
-    if quote_open "${s}"; then refuse "a line with a heredoc and an open quote is not read: close the quote or move the text into a script file"; return 0; fi
-    t="${s}"
-    while [[ "${t}" =~ \$\{[A-Za-z_][A-Za-z0-9_]*\} ]]; do t="${t/"${BASH_REMATCH[0]}"/}"; done
-    # shellcheck disable=SC2016 # the literal text ${
-    if [[ "${t}" == *'${'* ]]; then refuse "a line with a heredoc and a \${ that is not a plain \${NAME} is not read: write \${NAME} or move the text into a script file"; return 0; fi
-  fi
+  if [[ -n "${q}" ]]; then why="${why:-"a line with a heredoc and an open quote is not read (any << counts): close the quote or move the text into a script file"}"; fi
+  if [[ -n "${why}" ]]; then refuse "${why}"; fi
 }
 
 parse() {
@@ -215,7 +224,7 @@ parse() {
   local bom=$'\xEF\xBB\xBF' esc_re syn_re cont_re tab=$'\t' sp=$'[:space:]\x80-\xff' hi=$'\x80'
   local -a hd=() pend_w=() pend_l=()
   local -A stages=()
-  local dangling=false hb k t
+  local dangling=false hb k t tail=""
   # After the `#`, a byte from 80 to FF counts as a blank (a pasted no-break space is invisible).
   esc_re="^[[:space:]]*#[${sp}]*[Ee][Ss][Cc][Aa][Pp][Ee][${sp}]*=[${sp}]*(.*[^${sp}])?[${sp}]*\$"
   syn_re="^[[:space:]]*#[${sp}]*[Ss][Yy][Nn][Tt][Aa][Xx][${sp}]*=[${sp}]*(.*[^${sp}])?[${sp}]*\$"
@@ -239,7 +248,11 @@ parse() {
     if [[ ${#hd[@]} -gt 0 ]]; then
       w="${raw}"
       if [[ "${hd[0]:0:1}" == "-" ]]; then w="${w#"${w%%[!"${tab}"]*}"}"; fi
-      if [[ "${w}" == "${hd[0]:1}" ]]; then hd=("${hd[@]:1}"); else net "${raw}" true; fi
+      if [[ "${w}" == "${hd[0]:1}" ]]; then hd=("${hd[@]:1}") tail=""; continue; fi
+      # $tail: the body lines before this one that end in a backslash, joined. A comment or an empty line does not end them.
+      if [[ "${raw}" =~ ^[[:blank:]]*(#|$) ]]; then net true "${raw}"; continue; fi
+      net true "${raw}" "${tail}${raw}"
+      if [[ "${raw}" =~ ^(.*)\\[[:blank:]]*$ ]]; then tail+="${BASH_REMATCH[1]}"; else tail=""; fi
       continue
     fi
     if [[ "${n}" -eq 1 ]]; then raw="${raw#"${bom}"}"; fi
@@ -269,7 +282,7 @@ parse() {
       refuse "an instruction line must start with a letter: fix or remove the line"
     fi
     # A continuation line is never skipped in silence: it may not look like a base image of its own.
-    if [[ "${cont}" == true ]]; then net "${raw}"; fi
+    if [[ "${cont}" == true ]]; then net false "${raw}"; fi
     # A FROM after a line that ends in a backslash or a backtick that was not taken as continued.
     if [[ "${cont}" == false && "${dangling}" == true && "${raw,,}" =~ ^[[:space:]${hi}-$'\xff']*from([^a-z]|$) ]]; then
       refuse "this FROM follows a line that ends in a backslash or a backtick that is not read as a continuation, and BuildKit may read it as one: end that line differently"
@@ -284,15 +297,9 @@ parse() {
     joined="" cont=false
     parse_instruction "${full}"
     read -r w0 _ <<<"${full}" || true
-    hb="${#hd[@]}" w=""
     case "${w0,,}" in
-      run | copy | add) w="${full}" ;;
-      onbuild)
-        w="${full#"${full%%[![:blank:]]*}"}" w="${w#*[[:blank:]]}"
-        read -r w0 _ <<<"${w}" || true
-        case "${w0,,}" in run | copy | add) ;; *) w="" ;; esac ;;
+      run | copy | add | onbuild) hb="${#hd[@]}"; scan_heredocs "${full}"; pend_words "${full}" "${hb}" ;;
     esac
-    if [[ -n "${w}" ]]; then scan_heredocs "${w}"; pend_words "${w}" "${hb}"; fi
   done < <(tr '\0' '\001' <"${file}")
   # The status of tr: if it died half way, the rest of the file was not read.
   wait "$!" || return 1
@@ -335,6 +342,7 @@ check_flags() {
   done
 }
 
+instr_re='^(add|arg|cmd|copy|entrypoint|env|expose|from|healthcheck|label|maintainer|onbuild|run|shell|stopsignal|user|volume|workdir)$'
 # One instruction of parse (its $file, $first and $stages).
 parse_instruction() {
   local line="$1" tok ref i amd arm var alias low onbuild=false
@@ -342,10 +350,7 @@ parse_instruction() {
   read -r -a words <<<"${line}"
   [[ ${#words[@]} -gt 0 ]] || return 0
   refs=() alias=""
-  case "${words[0],,}" in
-    add | arg | cmd | copy | entrypoint | env | expose | from | healthcheck | label | maintainer | onbuild | run | shell | stopsignal | user | volume | workdir) ;;
-    *) refuse "the first word of this line is not an instruction: fix or remove the line"; return 0 ;;
-  esac
+  if [[ ! "${words[0],,}" =~ ${instr_re} ]]; then refuse "the first word of this line is not an instruction: fix or remove the line"; return 0; fi
   # Non-ASCII bytes: anywhere in FROM and ARG; at the start of a word up to the first word that is not a flag in the others.
   case "${words[0],,}" in
     from | arg)
@@ -360,7 +365,7 @@ parse_instruction() {
     tok="${words[1]:-}"
     if [[ "${tok,,}" == from ]]; then refuse "ONBUILD FROM is not read: write the instruction into the child Dockerfile"; return 0; fi
     words=("${words[@]:1}") onbuild=true
-    [[ ${#words[@]} -gt 0 ]] || return 0
+    if [[ ! "${tok,,}" =~ ${instr_re} ]]; then refuse "the word after ONBUILD is not an instruction: write the instruction right after ONBUILD, without -- or a flag"; return 0; fi
   fi
   case "${words[0],,}" in from | run | copy | add) check_flags ;; esac
   if [[ "${onbuild}" == true ]]; then
@@ -378,9 +383,9 @@ parse_instruction() {
     arg)
       # A default for TARGETARCH would let `FROM <stage>-${TARGETARCH}` (below) name something else.
       for tok in "${words[@]:1}"; do
-        if [[ "${tok}" == TARGETARCH=* ]]; then
+        if [[ "${tok//[\"\'\\]/}" == TARGETARCH=* ]]; then
           printf '%s\t%s\t!%s\n' "${file}" "${first}" "${line}"
-        elif [[ "${tok}" == *TARGETARCH=* ]]; then
+        elif [[ "${tok}" =~ [^A-Za-z0-9_]TARGETARCH= ]]; then
           refuse "TARGETARCH= in an ARG is read only at the start of a word: write it as its own word"
         fi
       done ;;
@@ -411,7 +416,14 @@ parse_instruction() {
       if [[ -n "${ref}" ]]; then refs+=("${ref}"); fi ;;
     copy | add)
       for tok in "${words[@]:1}"; do
-        if [[ "${tok,,}" == --from=* ]]; then refs+=("${tok#*=}"); fi
+        [[ "${tok,,}" == --from=* ]] || continue
+        ref="${tok#*=}"
+        # Only COPY knows a stage by its number. More than four digits is a name.
+        if [[ "${words[0],,}" == copy && "${ref}" =~ ^[0-9]{1,4}$ ]]; then
+          if ((10#${ref} >= froms)); then refuse "no stage has the number ${ref}: use the number or the name of an earlier stage"; fi
+        else
+          refs+=("${ref}")
+        fi
       done ;;
     run)
       for tok in "${words[@]:1}"; do
@@ -419,7 +431,7 @@ parse_instruction() {
       done ;;
   esac
   for ref in "${refs[@]}"; do
-    if [[ -n "${stages[${ref,,}]:-}" || "${ref}" == "scratch" || "${ref}" =~ ^[0-9]+$ ]]; then continue; fi
+    if [[ -n "${stages[${ref,,}]:-}" || "${ref}" == "scratch" ]]; then continue; fi
     printf '%s\t%s\t%s\n' "${file}" "${first}" "${ref}"
   done
   if [[ -n "${alias}" ]]; then stages["${alias}"]=1; fi
