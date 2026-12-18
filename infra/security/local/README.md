@@ -7,8 +7,8 @@ of in CI.
 `GITHUB_REF_NAME`, `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`) from the local
 git repo, layers your per-developer registry/project/credentials on top, and then
 invokes the seven CI step scripts under `infra/security/` **verbatim** (they share
-the sourced `_helpers.sh` runtime) — none of the eight `infra/security/*.sh` scripts
-are edited by the local layer. Every local adaptation lives here, under
+the sourced `_helpers.sh` runtime) — the local layer edits none of the eight
+`infra/security/*.sh` scripts (they are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry). Every local adaptation lives here, under
 `infra/security/local/`.
 
 ```
