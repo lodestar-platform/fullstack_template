@@ -327,7 +327,8 @@ the command it would run).
 The chart in a real cluster: [`kind`](https://kind.sigs.k8s.io) with a pinned node image, the same
 sequence locally and in CI. The cluster is always named `fst` and its kubeconfig is always
 `.local/kind/kubeconfig` (gitignored): every kind call passes `--name fst` and `--kubeconfig`, so
-nothing writes `~/.kube/config` and no call lists or touches another cluster. Needs docker and the
+nothing writes `~/.kube/config` and no call lists or touches another cluster. Needs bash 4 or newer (on macOS:
+`brew install bash`), docker and the
 pinned tools (`make tools`: kind, ct, Helm, yq, both kubectl pins, the CRD sources; cosign and the Kyverno chart for the admission test).
 
 ```bash
@@ -389,7 +390,10 @@ password is generated once into `.local/kind/values.yaml` and kept with the clus
 commit's chart is installed with its own `values.local.yaml`, and only those of this run's overrides
 (the built images, the scrape peers) that its `values.yaml` knows. After the first `helm test` the
 run creates a Job from each backup CronJob, as admin: the backup must write a dump and the verify
-Job must restore that same dump.
+Job must restore that same dump. Then `scripts/db-backup.sh` runs as admin against the same database, with
+the chart's PostgreSQL client image (by digest) as its fetch Pod: it must save exactly one `.sql.gz` that `gzip -t`
+accepts and that ends with `-- PostgreSQL database dump complete`, and leave no `backup-fetch-` Pod or `-ondemand-`
+Job behind.
 
 **`helm test`** (`templates/tests/release-test.yaml`) renders only with `tests.enabled` (off by
 default; `values.local.yaml` and the kind run turn it on), so no dev, qa or production release

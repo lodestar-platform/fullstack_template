@@ -10,8 +10,13 @@
 #     2. wait for that Job to finish (condition=complete)
 #     3. mount the backup PVC in a short-lived "fetch" pod and copy the dump out
 #     4. delete the fetch pod and the one-shot Job (unless --no-cleanup)
+#   The dump is written private (mode 0600, a --dest directory made here is 0700) to a hidden temporary name in
+#   --dest, and gets its final name with one rename, only after `kubectl cp` exited 0, the file is not empty and its
+#   size equals the size in the Pod (read before the copy, under `timeout 30` in the Pod; not readable: a warning,
+#   the backup is kept). An earlier dump with the final
+#   name is replaced only by that rename. An existing --dest keeps its mode; a warning if group or others can write.
 #   Success: the objects are deleted. Ctrl-C / TERM: the same clean-up runs (it honours
-#   --no-cleanup), a half-copied dump is removed, exit 130 / 143. Failure: the objects are
+#   --no-cleanup), the temporary copy is removed (a finished or earlier dump never), exit 130 / 143. Failure: the objects are
 #   kept for debugging and the exact `kubectl delete` to remove them is printed.
 #
 # Why the fetch pod?
@@ -35,18 +40,20 @@
 #
 # Writes (a real run)
 #   a one-shot Job and a fetch pod in the DB namespace (both deleted at the end unless
-#   --no-cleanup), and the dump file under --dest (the directory is created). The banner
+#   --no-cleanup), and the dump file under --dest (the directory is created, 0700). The banner
 #   and the step table go to stderr; the banner names the namespace, context and output
 #   directory, never a connection string.
 #
 # Environment
 #   DEPLOY_RELEASE                   release name, for the default namespace
-#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the kubectl calls that create or delete the Job and the pod
-#                                    (default: 30); a positive whole number of seconds, no leading zero,
-#                                    else exit 2. The waits have --timeout; the kubectl exec calls and the
-#                                    copy of the dump have no limit (a large database may take hours).
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the short kubectl calls that create or delete the Job and the pod
+#                                    and read the CronJob's affinity (default: 30); a positive whole number of seconds, no leading zero,
+#                                    else exit 2. The waits have --timeout; the kubectl exec calls and the copy of the
+#                                    dump have no kubectl limit (a large database may take hours; kubectl does not
+#                                    limit an exec at all; the size read in the Pod runs under `timeout 30` there).
 #
-# Exit codes: 0 ok; 1 failure (a Job that does not complete, no dump, a failed copy);
+# Exit codes: 0 ok; 1 failure (a Job that does not complete, no dump, a size mismatch); a failed kubectl
+# call (the copy included) returns kubectl's own code;
 # 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl missing; 130 on INT; 143 on TERM.
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
@@ -67,11 +74,16 @@ trap - HUP   # the library's HUP trap would skip the clean-up below; HUP keeps i
 # line and the INT 130 / TERM 143 codes together with a second signal ignored for the whole clean-up.
 # Each of those is pinned by a test; the step table is the only library part used.
 # A signal exits 128+N (INT 130, TERM 143) after the normal clean-up and removing a dump this run was copying.
+# drop_partial — remove the temporary copy. Only that name: the final name is never removed here, so a finished dump
+# and an earlier dump survive any signal; a partial copy has the temporary name until the final rename.
+drop_partial() {
+  if [ "${COPY_STARTED}" = "true" ] && [ -n "${TMP_FILE}" ]; then rm -f "${TMP_FILE}" || true; fi
+}
 on_signal() {
   trap '' INT TERM   # a second signal must not cut the clean-up short
   INTERRUPTED="true"
   echo; log_err "interrupted — aborting"
-  if [ "${COPY_STARTED}" = "true" ]; then rm -f "${DEST_FILE}" || true; fi
+  drop_partial
   cleanup_backup || true
   exit "$1"
 }
@@ -95,6 +107,7 @@ STEP_OPEN="false"
 JOB_NAME=""
 FETCH_POD=""
 DEST_FILE=""
+TMP_FILE=""
 COPY_STARTED="false"
 JOB_MADE="false"
 POD_MADE="false"
@@ -196,8 +209,7 @@ BACKUP_OK="false"
 on_exit() {
   local rc=$?
   trap - ERR
-  # A copy that did not finish must not leave half a dump under the final name.
-  if [ "${COPY_STARTED}" = "true" ]; then rm -f "${DEST_FILE}" || true; fi
+  drop_partial
   if [ "${BACKUP_OK}" = "true" ]; then
     cleanup_backup || true
   elif [ "${rc}" -ne 0 ]; then
@@ -272,7 +284,17 @@ fi
 
 # ---- 3. fetch the dump off the PVC via a short-lived pod ----------------------
 next_step "fetch pod"
-mkdir -p "${DEST}"
+# A dump holds the whole database: a directory made here is 0700 (mode set, not the caller's umask); an existing one
+# keeps its mode, with a warning when group or others can write to it (ls -l fields 6 and 9; the same on Linux and macOS).
+if [ -d "${DEST}" ]; then
+  dest_mode="$(ls -ldL -- "${DEST}")"   # -L: a symlinked --dest is judged by its target; a sticky directory (t, T) is not warned about
+  if { [ "${dest_mode:5:1}" = "w" ] || [ "${dest_mode:8:1}" = "w" ]; } && [ "${dest_mode:9:1}" != "t" ] && [ "${dest_mode:9:1}" != "T" ]; then
+    log_warn "${DEST} is writable by group or others: they can replace or delete the dump (chmod go-w it)"
+  fi
+else
+  # shellcheck disable=SC2174 # -m on the deepest directory only is wanted: parents keep the caller's umask
+  mkdir -p -m 700 "${DEST}"
+fi
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
 # The backup volume is ReadWriteOnce, so the pod must run on the node that has it. The CronJob's own affinity says which
 # one (the chart puts it next to PostgreSQL): copy it. A CronJob without an affinity gives an empty answer.
@@ -306,15 +328,32 @@ dump="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- \
 log_info "fetching ${dump}"
 next_step "copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
+[ ! -d "${DEST_FILE}" ] || die "${DEST_FILE} is a directory"
+# The size in the Pod, read before the copy, with a limit inside the Pod (kubectl does not limit an exec): stat when the
+# image has it, else wc -c (busybox reads the whole file). Not readable: warn, do not fail. A dump that is still growing
+# when its size is read (tar has read the length) passes the check although it is incomplete: the chart's job renames a
+# finished .partial file, so only a custom CronJob that writes under the final name is exposed.
+# shellcheck disable=SC2016 # the Pod's shell expands $1, not this one
+remote_size="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- timeout 30 sh -c 'stat -c %s "$1" 2>/dev/null || wc -c < "$1"' sh "${dump}" 2>/dev/null || true)"
+remote_size="${remote_size//[[:space:]]/}"
+# The copy goes to a temporary name in the same directory (mktemp: 0600, unguessable, made by this run; kubectl cp opens
+# that file and keeps its mode, so no umask is needed), and the final name appears with one rename, after the copy exited
+# 0 and the size matches. An earlier dump with the final name is replaced only by that rename. The subshell ignores
+# INT and TERM so Ctrl-C cannot land between the file being made and TMP_FILE being set.
 COPY_STARTED="true"
-# The target is the file's name: kubectl cp opens it for writing, and fails on a directory ("is a directory").
-run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST_FILE}"
-if [ -f "${DEST_FILE}" ]; then
-  COPY_STARTED="false"   # the dump is finished: no signal removes it from here on
-  log_ok "backup saved to ${DEST_FILE}"
+TMP_FILE="$(trap '' INT TERM; mktemp "${DEST}/.$(basename "${dump}").XXXXXX")"
+run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${TMP_FILE}"
+[ -s "${TMP_FILE}" ] || die "copy failed"
+if [[ "${remote_size}" =~ ^[0-9]+$ ]]; then
+  local_size="$(wc -c < "${TMP_FILE}")"; local_size="$((local_size))"   # BSD wc pads with spaces
+  [ "${local_size}" -eq "$((10#${remote_size}))" ] || die "copy incomplete: ${local_size} of ${remote_size} bytes"
 else
-  die "copy failed"
+  log_warn "could not read the size of ${dump} in the Pod: the copy is not checked against it"
 fi
+[ ! -d "${DEST_FILE}" ] || die "${DEST_FILE} is a directory"   # again: one may have appeared during the copy
+mv -f -- "${TMP_FILE}" "${DEST_FILE}"
+COPY_STARTED="false"   # the dump is finished: no signal removes anything from here on
+log_ok "backup saved to ${DEST_FILE}"
 
 # ---- 4. done ---------------------------------------------------------------
 if [ "${STEP_OPEN}" = "true" ]; then step_end; STEP_OPEN="false"; fi

@@ -169,6 +169,9 @@ the app namespace's ResourceQuota and LimitRange, and the deployer's Role and Ro
 namespace. The config is `infra/k8s/bootstrap/values.<env>.yaml`. A cluster admin applies it; what it
 creates and how to set the deployer is in
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
+stdout is the YAML only. Only `--create-secrets` (preview) changes anything: it alone prints the run
+banner and step table on stderr (a `--chart-set` value shows as `KEY=***`), and puts
+`DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30) on its Secret reads and delete, never on a create.
 
 ```bash
 ./scripts/k8s-bootstrap.sh dev --values ~/platform-config/bootstrap-values-dev.yaml | kubectl diff -f -
@@ -183,6 +186,9 @@ current chart no longer renders, upgrades once keeping the namespaces and RBAC, 
 upgrades once with them off, and checks the result. `k8s-env.sh apply` runs it when needed. What it
 checks and refuses:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
+A real run prints the run banner (the context and the environment, no argument) and a step table on
+stderr; stdout is the plan and the `==> N.` lines. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30) limits
+its short kubectl calls, never the bootstrap's apply.
 
 ```bash
 ./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values charts/your-service-name/values.secret.yaml --dry-run
@@ -196,9 +202,12 @@ copied and run as they are; a mistyped option is named, never repeated with its 
 `--name fst` and the kubeconfig `.local/kind/kubeconfig`, on a node image pinned in
 `tools/kind-nodes.tsv` (`--node floor|newest`). `kind-deploy.sh` is the kind job's sequence, the one CI
 runs: images, the admin bootstrap, `ct lint` and `ct install`, the release (with `--base REF`, an
-upgrade from that commit's chart), `helm test`, the WAF and the deployer's rights. It refuses any
+upgrade from that commit's chart), `helm test`, a backup, its verification and a run of `db-backup.sh`, the WAF and the deployer's rights. It refuses any
 context but `kind-fst`. What each step checks:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#local-cluster-kind).
+Both print the run banner and a step table on stderr (stdout keeps its `kind-up: ...`, `==> ...` and
+`ok` lines). `kind-deploy.sh` takes `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30) for its short kubectl
+reads and deletes, never for an apply, a create, an exec or the port-forward.
 
 ```bash
 make kind-up && make kind-deploy KIND_BASE=origin/main && make kind-down   # KIND_BASE: no ~ or ^
@@ -313,17 +322,25 @@ throws the pod away.
 The banner moved: the old one on stdout is gone, and a run now prints the run banner (namespace, context, output
 directory, the command as typed; never a connection string) on stderr, with a step table (trigger, wait for the Job,
 fetch pod, copy the dump) on a real run. The rest of stdout is as before. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default
-`30`; a positive whole number, no leading zero, else exit 2) limits the calls that create or delete the Job and the
-pod. The waits have `--timeout`; the two `kubectl exec` calls and the copy of the dump have no limit (a large
-database may take hours). If a create does not return success (a request that hit the limit can still succeed on the
+`30`; a positive whole number, no leading zero, else exit 2) limits the short calls that create or delete the Job and the
+pod and read the CronJob's affinity. The waits have `--timeout`; the `kubectl exec` calls and the copy of the dump have no kubectl limit (a large
+database may take hours, and `--request-timeout` does not limit an exec); the one that reads the dump's size runs
+under `timeout 30` inside the Pod. If a create does not return success (a request that hit the limit can still succeed on the
 server), the run says the object may exist and prints the `kubectl get` that checks. INT exits 130 and TERM 143,
-after removing a half-copied dump and cleaning up.
+after removing the temporary copy and cleaning up.
+
+The dump is private: mode `0600` from its first byte, and a `--dest` directory the script creates is `0700` (an
+existing directory keeps its mode; a warning on stderr if group or others can write to it). The copy goes to a hidden
+temporary name (`.<dump>.XXXXXX`) in `--dest` and is renamed to `--dest/<dump>` once `kubectl cp` exited 0, the file
+is not empty and its size equals the size in the Pod (read before the copy with `stat`, else `wc -c`, under `timeout 30` in the Pod; if that cannot be read, a warning on stderr
+and the dump is kept). A failure or signal leaves no temporary file, and an earlier dump with the same name stays
+until the rename replaces it.
 
 Exit code: 0 after a successful backup (also with `--no-cleanup`), which deletes the Job and the
 fetch pod. A failure keeps them for debugging, exits with the failing command's code and prints
 `db-backup failed during step '<step>' (exit N)` plus the `kubectl delete` that removes them.
 Ctrl-C (exit 130) and TERM (exit 143) run the normal clean-up (`--no-cleanup` keeps the objects)
-and remove a half-copied dump.
+and remove the temporary copy of a dump.
 
 ### `smoke-test.sh`
 Exercises the live HTTP surface like a real client and reports pass/fail per
