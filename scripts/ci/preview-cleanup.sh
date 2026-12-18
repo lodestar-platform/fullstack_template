@@ -46,11 +46,12 @@ TIME_FORMAT="2006-01-02T15:04:05Z07:00"
 pattern="^${SERVICE_NAME//./\\.}-pr-([1-9][0-9]{0,9})$"
 
 remove() {
-  local release="$1"
+  local release="$1" gone="${2:-}"
   [[ "$release" =~ $pattern ]] || fail "refusing ${release}: not a preview release (${SERVICE_NAME}-pr-<N>)"
   local out rc=0
   out="$(helm status "$release" -n "$NAMESPACE" 2>&1)" || rc=$?
   if (( rc == 0 )); then
+    [[ -z "$gone" ]] || fail "${release}: the second read did not list it, but helm status finds it (deployed in between?); kept"
     helm uninstall "$release" -n "$NAMESPACE" --wait --timeout "$DEPLOY_TIMEOUT"
   elif [[ "$out" == *"release: not found"* ]]; then
     echo "${release}: no release in ${NAMESPACE}"
@@ -77,7 +78,8 @@ reread() {
   local out
   out="$(helm list -n "$NAMESPACE" --deployed --failed --pending --uninstalling \
     --time-format "$TIME_FORMAT" -o json --filter "^${1}\$")" || return 1
-  jq -r --arg n "$1" 'map(select(.name == $n)) | if length == 0 then "gone" else "=" + (.[0].updated // "") end' <<<"$out"
+  [[ -n "${out//[[:space:]]/}" ]] || return 1
+  jq -r --arg n "$1" 'if type != "array" then error("not a list") else . end | map(select(.name == $n)) | if length == 0 then "gone" else "=" + (.[0].updated // "") end' <<<"$out"
 }
 
 [[ $# -ge 1 ]] || usage
@@ -111,6 +113,7 @@ case "$1" in
     if [[ -n "${OPEN_PRS_LISTED_AT+set}" ]]; then
       [[ "$OPEN_PRS_LISTED_AT" =~ ^[0-9]{1,12}$ ]] || fail "OPEN_PRS_LISTED_AT must be seconds since 1970 (digits only)"
       listed_at=$((10#$OPEN_PRS_LISTED_AT))
+      (( listed_at <= $(date -u +%s) + 300 )) || fail "OPEN_PRS_LISTED_AT is more than five minutes in the future: it would keep every release"
     fi
     now="$(date -u +%s)"
     # Every release whatever its state (a stuck pending one too), its last deploy time as RFC 3339.
@@ -132,7 +135,8 @@ case "$1" in
         continue
       fi
       pr="${BASH_REMATCH[1]}"
-      if [[ -z "$updated" ]] || ! updated_epoch="$(epoch "$updated")"; then
+      if [[ ! "$updated" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] \
+        || ! updated_epoch="$(epoch "$updated")"; then
         echo "::error::${release}: cannot read its last deploy time (${updated})" >&2
         failed+=("$release")
         continue
@@ -159,9 +163,11 @@ case "$1" in
         echo "${release}: kept (deployed again while the sweep ran)"
         continue
       fi
+      gone=""
+      [[ "$again" != gone ]] || gone=gone
       # A failing remove must not stop the sweep: run it in a subshell that keeps set -e.
       set +e
-      ( set -e; remove "$release" )
+      ( set -e; remove "$release" "$gone" )
       rc=$?
       set -e
       (( rc == 0 )) || failed+=("$release")

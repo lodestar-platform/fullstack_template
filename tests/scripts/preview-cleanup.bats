@@ -261,7 +261,7 @@ rel() { printf '{"name":"%s","updated":"%s"}' "$1" "$2"; }
 path_without() {
   local d="$BATS_TEST_TMPDIR/nb" t skip
   rm -rf "${d:?}"; mkdir -p "$d"
-  for t in grep sed tail date jq helm kubectl; do
+  for t in bash env grep sed tail date jq helm kubectl; do
     for skip in "$@"; do [[ "$t" != "$skip" ]] || continue 2; done
     ln -s "$(command -v "$t")" "$d/$t"
   done
@@ -276,6 +276,10 @@ no_delete() { if grep -q -e '^helm uninstall' -e '^kubectl' "$LOG"; then return 
   PATH="$p" run -127 "$BASH_BIN" "$SCRIPT" --pr 12
   [[ "$output" == *"::error::"*"helm"* ]]
   no_delete
+  # the stand-ins run on this PATH (kubectl writes to the log), so a delete would show in it
+  PATH="$p" run kubectl get pods
+  [ "$status" -eq 0 ]
+  grep -qx "kubectl get pods" "$LOG"
 }
 
 @test "every missing tool is named, jq only for --sweep" {
@@ -435,4 +439,46 @@ no_delete() { if grep -q -e '^helm uninstall' -e '^kubectl' "$LOG"; then return 
     [ "$status" -ne 0 ]
   done
   grep -q '^helm uninstall svc-pr-4 ' "$LOG"
+}
+
+@test "a release that was not listed a moment ago but that helm status finds is kept, and the run fails" {
+  for relist in '[]' '{}'; do
+    : > "$LOG"
+    STUB_LIST="[$(rel svc-pr-1 "$fresh")]" STUB_RELIST="$relist" OPEN_PRS=none run bash "$SCRIPT" --sweep
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::"*"svc-pr-1"* ]]
+    no_delete
+  done
+}
+
+@test "a deploy time that is not a plain date is an error, the preview is kept" {
+  for t in "-" now yesterday "@0" "2026-12-18" "2026-12-18 10:00:00" "2026-12-18T10:00:00" ""; do
+    : > "$LOG"
+    STUB_LIST="[$(rel svc-pr-1 "$t")]" OPEN_PRS=none run bash "$SCRIPT" --sweep
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::svc-pr-1: cannot read its last deploy time"* ]]
+    no_delete
+  done
+  STUB_LIST="[$(rel svc-pr-1 "2026-12-18T10:00:00.123456+01:00")]" OPEN_PRS=none OPEN_PRS_LISTED_AT=1 run bash "$SCRIPT" --sweep
+  [ "$status" -eq 0 ]
+}
+
+@test "a second read that prints nothing is a failed read, not a new deploy" {
+  for relist in "" "   "; do
+    : > "$LOG"
+    STUB_LIST="[$(rel svc-pr-1 "$fresh")]" STUB_RELIST="$relist" OPEN_PRS=none run bash "$SCRIPT" --sweep
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::"*"svc-pr-1"* ]]
+    [[ "$output" != *"deployed again"* ]]
+    no_delete
+  done
+}
+
+@test "OPEN_PRS_LISTED_AT more than five minutes ahead is refused, a small skew is not" {
+  OPEN_PRS_LISTED_AT=$((NOW + 600)) OPEN_PRS=none run bash "$SCRIPT" --sweep
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OPEN_PRS_LISTED_AT"*"future"* ]]
+  [ ! -s "$LOG" ]
+  STUB_LIST="[$(rel svc-pr-1 "$fresh")]" OPEN_PRS_LISTED_AT=$((NOW + 100)) OPEN_PRS=none run bash "$SCRIPT" --sweep
+  [ "$status" -eq 0 ]
 }
