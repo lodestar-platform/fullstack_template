@@ -222,6 +222,16 @@ kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_
 **Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
 
 **Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
+### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
+
+`scripts/port-forward.sh` (`make k8s-port-forward`, `make k8s-port-forward-all`) checks each tunnel and stops with exit 1, after stopping the tunnels it already started. The message names the service and the local port.
+
+| Message | Cause and fix |
+|---------|---------------|
+| `local port 127.0.0.1:<port> is already in use` | Another process listens there. Stop it, or pick another port: `--port <service>=<port>` |
+| `port-forward to 127.0.0.1:<port> failed: <kubectl's last line>` | `kubectl` exited. Read its own line: `not found` (wrong namespace or workload: check `--env` / `--namespace` and `scripts/services.yaml`), `no pods` / `not ready` (the pod is not running: `kubectl -n <ns> get pods`), `forbidden` (RBAC), `address already in use` (a port taken between the check and the start: rerun) |
+
+`--no-wait` skips these checks.
 
 ### Database Connection Issues
 

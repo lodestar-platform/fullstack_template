@@ -236,7 +236,10 @@ PostgreSQL init creds and what `values.<env>.yaml` supplies):
 Opens `kubectl port-forward` tunnels to every service and **kills them all on
 exit / Ctrl-C** — no orphaned forwards holding a local port. Waits for each
 tunnel to accept connections before returning (so a follow-on script doesn't
-race the pod).
+race the pod). A tunnel that dies (no such service, no ready pod, RBAC) or a
+local port already in use prints `❌` with the service, the port and kubectl's
+own error line, stops the tunnels already started and exits 1
+(`--no-wait` skips these checks).
 
 ```bash
 ./scripts/port-forward.sh --env dev           # all services
