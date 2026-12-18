@@ -20,7 +20,8 @@
 #   migration_job_lib::purge_failed NAMESPACE RELEASE      delete Failed migration Jobs of THIS release (first install)
 #   migration_job_lib::events NAMESPACE JOB                the Job's conditions and the events of the Job and of each Pod
 #                                                     it created (events outlast the Pods); both reports print it
-# MIGRATION_POLL_SLEEP (3) is the seconds between polls in migration_job_lib::wait.
+# MIGRATION_POLL_SLEEP (3) is the seconds between polls in migration_job_lib::wait: a whole number (0.5 is an
+# arithmetic error there, which a caller reads as "the Job failed").
 
 migration_job_lib::name() {
   local ns="$1" release="$2" out rc=0

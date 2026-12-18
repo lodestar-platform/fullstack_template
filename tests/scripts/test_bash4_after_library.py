@@ -19,7 +19,7 @@ pytestmark = pytest.mark.tree_wide
 
 ROOT = Path(__file__).resolve().parents[2]
 LOADS_LIBRARY = re.compile(r"^\s*(?:source|\.)\s+.*lib/common\.sh")
-NAMES_LIBRARY = re.compile(r"(?:^|[;&|]\s*)(?:source|\.)\s+.*lib/common\.sh")
+NAMES_LIBRARY = re.compile(r"(?:^\s*|[;&|]\s*)(?:source|\.)\s+.*lib/common\.sh")
 BASH4 = re.compile(
     r"\bshopt\b|\bmapfile\b|\breadarray\b"
     r"|\b(?:declare|local|typeset)\s+-[a-zA-Z]*A"
