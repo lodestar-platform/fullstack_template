@@ -1068,19 +1068,20 @@ cmd_vex() {
 
 # _audit_list FILE LIST BAD — read a requirements file into LIST, one "name version" per
 # line (extras, markers, hashes and line-end backslashes dropped). A line that is not
-# name==version (an option, a URL, a range, an include) goes to BAD.
+# name==version (an option, a URL, a range, an include) goes to BAD, and its line number to BAD.lines.
 _audit_list() {
-  local f="$1" list="$2" bad="$3" l
+  local f="$1" list="$2" bad="$3" l nr=0
   local re='^([A-Za-z0-9._-]+)(\[[A-Za-z0-9._,-]+\])?==([A-Za-z0-9._+!-]+)([[:space:]]*;.*)?([[:space:]]+--hash=.*)?$'
-  : > "$list"; : > "$bad"
+  : > "$list"; : > "$bad"; : > "$bad.lines"
   while IFS= read -r l || [[ -n "$l" ]]; do
+    nr=$((nr + 1))
     l="${l%%#*}"; l="${l%\\}"
     l="${l#"${l%%[![:space:]]*}"}"; l="${l%"${l##*[![:space:]]}"}"
     [[ -n "$l" && "$l" != --hash=* ]] || continue
     if [[ "$l" =~ $re ]]; then
       printf '%s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" >> "$list"
     else
-      printf '%s\n' "$l" >> "$bad"
+      printf '%s\n' "$l" >> "$bad"; printf '%s\n' "$nr" >> "$bad.lines"
     fi
   done < "$f"
 }
@@ -1108,7 +1109,7 @@ _audit_report() {
 # INT, TERM or an error. Returns 1 only when the report cannot be written.
 _audit_scan() {
   local src="$1" file="$2" tmp="" rc=0 k ngroups=0 failed=0 npk
-  local l name ver norm res vulns unscanned badjson=""
+  local l name ver norm res vulns unscanned badjson="" reason="" nbad=0
   local -A cnt=() seen=()
   local -a okjson=()
   cd "$REPO_ROOT" || return 1
@@ -1119,18 +1120,21 @@ _audit_scan() {
   trap 'exit 143' TERM
   if [[ -z "$file" ]]; then
     file="$tmp/export.txt"
-    uv export --locked --all-groups --all-extras --no-emit-project --no-hashes \
+    uv export --locked --all-groups --all-extras --no-emit-workspace --no-hashes \
         --format requirements-txt -q -o "$file" \
       || { _audit_report ERROR "uv.lock cannot be read or does not match pyproject.toml (run: uv lock)" "$src"; return $?; }
   fi
   _audit_list "$file" "$tmp/list" "$tmp/bad" \
     || { _audit_report ERROR "could not read $src" "$src"; return $?; }
   if [[ "$src" == requirements.txt && -s "$tmp/bad" ]]; then
-    _audit_report SKIPPED "requirements.txt has $(wc -l < "$tmp/bad") line(s) that are not pinned with == (lock the dependencies with uv, or pin every line)" "$src"
-    return $?
+    reason="requirements.txt has $(wc -l < "$tmp/bad") line(s) that are not pinned with == (the first is line $(head -1 "$tmp/bad.lines"); lock the dependencies with uv, or pin every line)"
+    _audit_report SKIPPED "$reason" "$src" || return 1
+    warn "audit: SKIPPED: $reason"; return 0
   fi
   if [[ ! -s "$tmp/list" && ! -s "$tmp/bad" ]]; then
-    _audit_report SKIPPED "$src names no package" "$src"; return $?
+    reason="$src names no package"
+    _audit_report SKIPPED "$reason" "$src" || return 1
+    warn "audit: SKIPPED: $reason"; return 0
   fi
   # Groups in which every package occurs once: pip-audit refuses two versions of one name.
   : > "$tmp/list.unique"
@@ -1141,7 +1145,7 @@ _audit_scan() {
     k="${cnt[$norm]:-0}"; cnt[$norm]=$((k + 1))
     (( k < ngroups )) || ngroups=$((k + 1))
     printf '%s==%s\n' "$name" "$ver" >> "$tmp/g$k.txt"
-    printf '%s %s\n' "$name" "$ver" >> "$tmp/list.unique"
+    printf '%s %s %s\n' "$name" "$ver" "$k" >> "$tmp/list.unique"
   done < "$tmp/list"
   npk="$(wc -l < "$tmp/list.unique")"
   warn "running pip-audit on $src ($npk packages, $ngroups run(s))…"
@@ -1150,26 +1154,30 @@ _audit_scan() {
     pip-audit -r "$tmp/g$k.txt" --no-deps --disable-pip -f json -o "$tmp/out$k.json" || rc=$?
     if jq -e '.dependencies | arrays' "$tmp/out$k.json" >/dev/null 2>&1 \
        && { (( rc == 0 )) || jq -e 'any(.dependencies[]; (.vulns // []) | length > 0)' "$tmp/out$k.json" >/dev/null 2>&1; }; then
-      okjson+=("$tmp/out$k.json")
+      if jq -c --argjson g "$k" '[.dependencies[] | . + {g: $g}]' "$tmp/out$k.json" > "$tmp/tag$k.json" 2>/dev/null; then
+        okjson+=("$tmp/tag$k.json")
+      else
+        failed=$((failed + 1)); warn "audit: the result of group $((k + 1)) of $ngroups could not be read"
+      fi
     else
       failed=$((failed + 1))
       warn "audit: pip-audit exited $rc for group $((k + 1)) of $ngroups and gave no usable result"
     fi
   done
   if (( ${#okjson[@]} > 0 )); then
-    jq -c -s '[.[].dependencies[]]' "${okjson[@]}" > "$tmp/deps.json" 2>/dev/null || echo '' > "$tmp/deps.json"
+    jq -c -s 'add' "${okjson[@]}" > "$tmp/deps.json" 2>/dev/null || echo '' > "$tmp/deps.json"
   else
     echo '[]' > "$tmp/deps.json"
   fi
-  jq -R -s -c '[split("\n")[] | select(length > 0) | split(" ") | {name: .[0], version: .[1]}]' "$tmp/list.unique" > "$tmp/list.json" 2>/dev/null || : > "$tmp/list.json"
+  jq -R -s -c '[split("\n")[] | select(length > 0) | split(" ") | {name: .[0], version: .[1], g: (.[2] | tonumber)}]' "$tmp/list.unique" > "$tmp/list.json" 2>/dev/null || : > "$tmp/list.json"
   res="$(jq -c --slurpfile l "$tmp/list.json" '
     def norm: ascii_downcase | gsub("[-_.]+"; "-");
-    . as $deps | ($deps | map({n: (.name | norm), v: .version})) as $named | $l[0] as $list
+    . as $deps | $l[0] as $list
     | {vulns: ([$deps[] | select((.vulns // []) | length > 0) | .name as $n | .version as $v | .vulns[]
                 | {package: $n, version: $v, id: .id, fixed: (.fix_versions // [])}] | unique_by([.package, .version, .id])),
-       unscanned: ([$deps[] | select(.skip_reason != null) | (.name | norm) as $nn
-                    | {package: .name, version: (.version // ($list | map(select((.name | norm) == $nn)) | (.[0].version // ""))), reason: .skip_reason}]
-                   + [$list[] | select((.name | norm) as $nn | .version as $vv | ($named | any(.n == $nn and (.v == null or .v == $vv))) | not)
+       unscanned: ([$deps[] | select(.skip_reason != null) | (.name | norm) as $nn | .g as $g
+                    | {package: .name, version: (.version // ($list | map(select(.g == $g and (.name | norm) == $nn)) | (.[0].version // ""))), reason: .skip_reason}]
+                   + [$list[] | select((.name | norm) as $nn | .version as $vv | .g as $g | ($deps | any(.g == $g and (.name | norm) == $nn and (.version == null or .version == $vv))) | not)
                       | {package: .name, version: .version, reason: "pip-audit returned no result for it"}])}' \
     "$tmp/deps.json" 2>/dev/null)" || res=""
   if [[ -s "$tmp/bad" ]]; then
@@ -1180,14 +1188,17 @@ _audit_scan() {
      || ! unscanned="$(jq -c --argjson b "${badjson:-[]}" '.unscanned + $b' <<<"$res" 2>/dev/null)"; then
     _audit_report ERROR "the result of pip-audit could not be read" "$src" "$npk"; return $?
   fi
-  local nvuln nuns status reason=""
+  local nvuln nuns status checked
   nvuln="$(jq 'length' <<<"$vulns")"; nuns="$(jq 'length' <<<"$unscanned")"
+  nbad="$(wc -l < "$tmp/bad")"; checked=$((npk - (nuns - nbad)))
   if (( nvuln > 0 )); then status=RED
   elif (( failed > 0 )); then status=ERROR; reason="pip-audit failed for $failed of $ngroups run(s) (no network?)"
   elif (( nuns > 0 )); then status=INCOMPLETE
   else status=GREEN; fi
   _audit_report "$status" "$reason" "$src" "$npk" "$vulns" "$unscanned" || return 1
-  ui::info "audit: $npk packages audited from $src"
+  if (( checked >= npk )); then ui::info "audit: $npk packages audited from $src"
+  elif (( checked > 0 )); then ui::info "audit: $checked of $npk packages audited from $src"
+  fi
   if (( nvuln > 0 )); then
     jq -r '.[] | "audit: \(.package) \(.version): \(.id), fixed in \(if (.fixed | length) > 0 then (.fixed | join(", ")) else "no known version" end)"' <<<"$vulns" \
       | while IFS= read -r l; do warn "$l"; done
@@ -1227,7 +1238,7 @@ _run_audit() {
   fi
   if [[ -n "$skip" ]]; then
     _audit_report SKIPPED "$skip" "${src:-}" || return 1
-    warn "⚠ pip-audit unavailable — scan SKIPPED: $skip"
+    warn "audit: scan SKIPPED: $skip"
     return 0
   fi
   ui::show_run pip-audit "(packages from $src)"

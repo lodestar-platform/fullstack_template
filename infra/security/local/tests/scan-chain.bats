@@ -452,6 +452,8 @@ done
 [[ "${UV_EXIT:-0}" -eq 0 ]] || exit "$UV_EXIT"
 d='alpha==1.0\nbeta==2.0\n'
 printf '%b' "${UV_OUT-$d}" > "$out"
+# without --no-emit-workspace the export holds the project and its members as -e lines
+[[ " $* " == *" --no-emit-workspace "* ]] || printf -- '-e .\n-e ./member\n' >> "$out"
 EOF
   chmod +x "$bindir/pip-audit" "$bindir/uv"
 }
@@ -473,6 +475,38 @@ _hide_tools() {
 _audit_status() { jq -r '.status' "$BATS_TEST_TMPDIR/audit/report.json"; }
 _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
+@test "audit: the export leaves out the project and the workspace members" {
+  _setup_chain; _audit_stubs
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [ "$(_audit_status)" = GREEN ]
+  grep -q -- '--no-emit-workspace' "$BATS_TEST_TMPDIR/uv.log"
+}
+
+@test "audit: the log says how many packages were checked, and says nothing of the kind when none was" {
+  _setup_chain; _audit_stubs
+  export UV_OUT='alpha==1.0\nbeta==2.0\ngamma==3.0\n'
+  PA_DROP=beta run bash "$SCRIPT" audit
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 of 3 packages audited from uv.lock"* ]]
+  PA_NOJSON=1 run bash "$SCRIPT" audit
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"packages audited from"* ]]
+  run bash "$SCRIPT" audit
+  [[ "$output" == *"3 packages audited from uv.lock"* ]]
+}
+
+@test "audit: a name unknown at one version does not cover the same name at another version, which failed" {
+  _setup_chain; _audit_stubs
+  export UV_OUT='alpha==1.0\nalpha==2.0\n' PA_UNKNOWN=alpha PA_FAIL_IF='alpha==2.0'
+  run bash "$SCRIPT" audit
+  [ "$status" -eq 1 ]
+  [ "$(_audit_status)" = ERROR ]
+  [ "$(_audit_field .unscanned_count)" = 2 ]
+  [[ "$(_audit_field '.unscanned[] | select(.version == "1.0") | .reason')" == *"not found on PyPI"* ]]
+  [ "$(_audit_field '.unscanned[] | select(.version == "2.0") | .reason')" = "pip-audit returned no result for it" ]
+}
+
 @test "audit: a clean uv.lock is GREEN, from the locked versions, with the count and the file in the log" {
   _setup_chain; _audit_stubs
   run bash "$SCRIPT" audit
@@ -480,7 +514,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
   [ "$(_audit_status)" = GREEN ]
   [ "$(_audit_field .packages)" = 2 ]
   [[ "$output" == *"2 packages audited from uv.lock"* ]]
-  grep -q -- 'export --locked --all-groups --all-extras --no-emit-project' "$BATS_TEST_TMPDIR/uv.log"
+  grep -q -- 'export --locked --all-groups --all-extras --no-emit-workspace' "$BATS_TEST_TMPDIR/uv.log"
   [[ "$(cat "$BATS_TEST_TMPDIR/uv.log")" != *--frozen* ]]
   grep -q -- '--no-deps' "$BATS_TEST_TMPDIR/pip-audit.log"
   grep -q -- '--disable-pip' "$BATS_TEST_TMPDIR/pip-audit.log"
@@ -627,6 +661,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
   [ "$status" -eq 0 ]
   [ "$(_audit_status)" = SKIPPED ]
   [ "$(_audit_field .reason)" = "uv.lock names no package" ]
+  [[ "$output" == *"SKIPPED: uv.lock names no package"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/pip-audit.log" ]
   rm "$REPO_ROOT/uv.lock"
   printf '# nothing\n' > "$REPO_ROOT/requirements.txt"
@@ -672,6 +707,8 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
   [ "$status" -eq 0 ]
   [ "$(_audit_status)" = SKIPPED ]
   [[ "$(_audit_field .reason)" == *"uv not found"*"make tools"* ]]
+  [[ "$output" == *"SKIPPED: uv not found"* ]]
+  [[ "$output" != *"pip-audit unavailable"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/pip-audit.log" ]
 }
 
@@ -700,7 +737,7 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
 
 @test "audit: a requirements.txt line that is not name==version is SKIPPED (-r, -e, URL, range)" {
   local line
-  for line in '-r other.txt' '-e .' 'pkg @ https://example.invalid/pkg.whl' 'beta>=2.0'; do
+  for line in '-r other.txt' '-e .' 'pkg @ https://example.invalid/pkg.whl' 'pkg @ https://user:SECRETTOKEN@example.invalid/p.whl' 'beta>=2.0'; do
     _setup_chain; _audit_stubs
     rm "$REPO_ROOT/uv.lock"
     printf 'alpha==1.0\n%s\n' "$line" > "$REPO_ROOT/requirements.txt"
@@ -708,7 +745,10 @@ _audit_field() { jq -r "$1" "$BATS_TEST_TMPDIR/audit/report.json"; }
     [ "$status" -eq 0 ]
     [ "$(_audit_status)" = SKIPPED ]
     [[ "$(_audit_field .reason)" == *"not pinned"* ]]
+    [[ "$output" == *"SKIPPED: requirements.txt has 1 line(s) that are not pinned"*"the first is line 2"* ]]
     [ ! -e "$BATS_TEST_TMPDIR/pip-audit.log" ]
+    [[ "$output" != *SECRETTOKEN* ]]
+    [[ "$(cat "$SEC_OUTPUT_DIR/audit/report.json")" != *SECRETTOKEN* ]]
   done
 }
 
