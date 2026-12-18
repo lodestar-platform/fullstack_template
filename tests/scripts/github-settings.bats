@@ -631,6 +631,20 @@ ENVF
   [[ "$output" == *"DRY-RUN PATCH /repos/o/r/actions/variables/SERVICE_NAME"$'\n''{"name":"SERVICE_NAME","value":"***"}'* ]]
 }
 
+@test "an unknown argument with = prints only the part before it; a variable's value reaches jq on stdin, not in its arguments (SENTINEL)" {
+  run --separate-stderr "$SCRIPT" --repo o/r --zephyr-flag=quartz-value
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"unknown argument: --zephyr-flag"* && "$stderr" != *quartz-value* ]]
+  real_jq="$(command -v jq)"
+  printf '#!/usr/bin/env bash\necho "$*" >> "$STUB_DIR/jq-argv"\nexec %s "$@"\n' "$real_jq" > "$B/jq"
+  chmod +x "$B/jq"
+  printf 'GKE_CLUSTER=zephyr-cluster-value\n' >> "$VARS"
+  run --separate-stderr "$SCRIPT" --repo o/r --vars-file "$VARS"
+  [ "$status" -eq 0 ]
+  [ -s "$STUB_DIR/jq-argv" ]
+  run ! grep -q "zephyr-cluster-value" "$STUB_DIR/jq-argv"
+}
+
 @test "EDGE_API_HOST is set per environment from the vars-file" {
   printf 'ENV_production_EDGE_API_HOST=api\nENV_dev_EDGE_API_HOST=true\n' >> "$VARS"
   run "$SCRIPT" --repo o/r --vars-file "$VARS"

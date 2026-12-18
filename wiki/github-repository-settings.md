@@ -78,7 +78,7 @@ Create a GitHub App under your account (**Settings → Developer settings → Gi
 You need `gh` logged in as a repository admin, `jq` and `python3`. Keep the vars-file outside the repository.
 
 ```bash
-# 1. Dry run: prints every call (method, path, payload) and changes nothing. A variable's value prints as ***.
+# 1. Dry run: prints every call (method, path, payload) and changes nothing. A variable's value prints as ***; the ruleset and environment bodies still show two public ids (an app id and the reviewer's user id).
 scripts/github-settings.sh --repo OWNER/REPO --vars-file ~/github-vars.env
 # 2. Dry run with reads: also fetches current state, so it shows create versus update.
 scripts/github-settings.sh --repo OWNER/REPO --vars-file ~/github-vars.env --diff

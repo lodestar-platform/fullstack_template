@@ -3,7 +3,8 @@
 #
 # Usage: github-settings.sh --repo <owner>/<repo> [--vars-file <path>] [--template] [--backup-dir <dir>] [--actions-app-id <N>]
 #                           [--diff] [--dry-run | --apply]
-#   --dry-run    (default) print every call it would make, with method, path and JSON payload.
+#   --dry-run    (default) print every call it would make, with method, path and JSON payload. A variable's value
+#                prints as ***; the ruleset bodies show an app id and the environment body the reviewer's user id (public ids).
 #   --diff       with --dry-run, also do the GET reads, so the output shows create, update and delete.
 #   --apply      perform the calls. Run it after the first push (wiki/github-repository-settings.md).
 #                It refuses a repository whose variable SETTINGS_AS_CODE is true (settings managed as code elsewhere).
@@ -124,7 +125,7 @@ while (($#)); do
       [[ "$2" =~ ^[0-9]+$ ]] || misuse "--actions-app-id must be a number"
       REQUIRED_CHECK_APP_ID="$2"; shift ;;
     -h | --help) sed -n '2,/^# REST docs/{/^# REST docs/d;p}' "$0" | sed '$d'; exit 0 ;;
-    *) misuse "unknown argument: $1" ;;
+    *) misuse "unknown argument: ${1%%=*}" ;;
   esac
   shift
 done
@@ -420,7 +421,7 @@ environment() { # env
 # --- variables: https://docs.github.com/en/rest/actions/variables ---
 upsert_var() { # base-path name value  (base: /repos/R/actions/variables or /repos/R/environments/E/variables)
   local base="$1" name="$2" value="$3" payload
-  payload="$(jq -nc --arg n "$name" --arg v "$value" '{name: $n, value: $v}')"
+  payload="$(printf '%s' "$value" | jq -Rsc --arg n "$name" '{name: $n, value: .}')"   # the value goes in on stdin, never in an argument
   local have
   have="$(get "$base/$name")"
   if [[ -n "$have" ]]; then backup "$base/$name" "$have"; api PATCH "$base/$name" "$payload"; else api POST "$base" "$payload"; fi
