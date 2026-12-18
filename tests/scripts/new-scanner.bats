@@ -339,19 +339,24 @@ EOF2
 }
 
 @test "the generated bats passes as generated, and with nothing skipped but the unfinished test once filled in" {
+  before="$(ls -A)"
   for v in "" "--gate" "--delivery pip" "--delivery pip --gate"; do
     read -ra args <<<"$v"
     _generate "${args[@]}"
     _stand_in
+    # the repository's config has no pin yet (the generator does not write one)
+    printf 'output:\n  base: output/security\n' > "$WORK/infra/security/config.yaml"
     # the outer bats put its libexec first on PATH: call the real entry point
-    run env -i HOME="$BATS_TEST_TMPDIR" PATH="$PATH" CONFIG_FILE="$CONFIG_FILE" "$BATS_LIBEXEC/../../bin/bats" "$WORK/infra/security/local/tests/scan-demo.bats"
+    run env -C "$WORK" -i HOME="$BATS_TEST_TMPDIR" PATH="$PATH" "$BATS_LIBEXEC/../../bin/bats" "$WORK/infra/security/local/tests/scan-demo.bats"
     [ "$status" -eq 0 ]
     [[ "$output" == *"# skip"* ]]   # the state tests wait for the fill-in
     _fill
-    run env -i HOME="$BATS_TEST_TMPDIR" PATH="$PATH" CONFIG_FILE="$CONFIG_FILE" "$BATS_LIBEXEC/../../bin/bats" "$WORK/infra/security/local/tests/scan-demo.bats"
+    run env -C "$WORK" -i HOME="$BATS_TEST_TMPDIR" PATH="$PATH" "$BATS_LIBEXEC/../../bin/bats" "$WORK/infra/security/local/tests/scan-demo.bats"
     [ "$status" -eq 0 ]
     [[ "$output" != *"fill in the TODO parts"* ]]
   done
+  # nothing was written into the working folder
+  [ "$(ls -A)" = "$before" ]
 }
 
 # --- fix round 2 ---------------------------------------------------------------
@@ -388,6 +393,61 @@ EOF2
     if [ -z "$v" ]; then [ "$status" -eq 0 ]; [ "$(_report .status)" = "SKIPPED" ]
     else [ "$status" -eq 1 ]; [ "$(_report .status)" = "ERROR" ]; fi
   done
+}
+
+# _set_line REGEX TEXT — replace each line of scan-demo.sh that matches REGEX by TEXT (taken literally).
+_set_line() {
+  LINE="$2" awk -v re="$1" '$0 ~ re { print ENVIRON["LINE"]; next } { print }' "$SCAN" > "$SCAN.new"
+  mv "$SCAN.new" "$SCAN"
+}
+
+@test "two JSON documents in one list are ERROR with the array reason, for both lists" {
+  _generate
+  _fill
+  _go clean
+  [ "$(_report .status)" = "GREEN" ]
+  _set_line '^    findings_json=' '    findings_json=$'"'"'[]\n[{"id":"x"}]'"'"
+  _go clean
+  [ "$status" -eq 1 ]
+  [ "$(_report .status)" = "ERROR" ]
+  [[ "$(_report .reason)" == *"JSON array"* ]]
+  [ "$(_runs)" -eq 0 ]
+  _generate
+  _fill
+  _set_line '^    unscanned_json=' '    unscanned_json=$'"'"'[]\n[{"id":"x"}]'"'"
+  _go clean
+  [ "$status" -eq 1 ]
+  [[ "$(_report .reason)" == *"JSON array"* ]]
+}
+
+@test "the generated RED test notices a SARIF result without a location" {
+  _generate
+  _fill
+  _stand_in
+  read -r -d '' nolocation <<'EOF2' || true
+  if jq --arg tool "demo" '{version:"2.1.0", runs:[{tool:{driver:{name:$tool}}, results:[.findings[] | {ruleId:"demo", level:"warning", message:{text:tostring}}]}]}' \
+EOF2
+  _set_line 'locations:' "$nolocation"
+  run env -C "$WORK" -i HOME="$BATS_TEST_TMPDIR" PATH="$PATH" "$BATS_LIBEXEC/../../bin/bats" "$WORK/infra/security/local/tests/scan-demo.bats"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not ok"*"a finding: RED"* ]]
+}
+
+@test "without jq the early ERROR report is kept, not emptied" {
+  _generate
+  _fill
+  _stand_in
+  mkdir -p "$BATS_TEST_TMPDIR/nojq"
+  for f in /usr/bin/* "$(dirname "$(command -v yq)")"/*; do
+    [ "$(basename "$f")" = jq ] || ln -sf "$f" "$BATS_TEST_TMPDIR/nojq/$(basename "$f")" 2>/dev/null || true
+  done
+  echo 'tools: {}' > "$BATS_TEST_TMPDIR/no-pin.yaml"
+  run env -i HOME="$BATS_TEST_TMPDIR" "PATH=$BATS_TEST_TMPDIR/nojq" "CONFIG_FILE=$BATS_TEST_TMPDIR/no-pin.yaml" bash "$SCAN" "$OUT" "$WORK/input"
+  [ "$status" -eq 1 ]
+  [ -s "$OUT/demo/report.json" ]
+  [ "$(cat "$OUT/demo/report.json" | tr -d ' \n' | head -c 1)" = "{" ]
+  run grep -c "the scan stopped before its result" "$OUT/demo/report.json"
+  [ "$output" = "1" ]
 }
 
 @test "several JSON documents, garbage, or a scanned count that is not one whole number is ERROR" {

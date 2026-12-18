@@ -305,9 +305,10 @@ if [[ "$DRY_RUN" != "true" ]]; then
   printf '%s\n' '{"tool":"@@TOOL@@","status":"ERROR","scanned":0,"findings":[],"unscanned":[],"reason":"the scan stopped before its result"}' > "${OUT_DIR}/report.json"
 fi
 
-# _fatal REASON — stop with an ERROR report, exit 1 (a dry run writes nothing).
+# _fatal REASON — stop with an ERROR report, exit 1 (a dry run writes nothing; without jq the report stays as it is).
 _fatal() {
-  if [[ "$DRY_RUN" != "true" ]]; then
+  # Without jq the redirect would empty the early ERROR report: keep it as it is.
+  if [[ "$DRY_RUN" != "true" ]] && command -v jq >/dev/null 2>&1; then
     jq -n --arg tool "@@TOOL@@" --arg r "$1" \
       '{tool:$tool, status:"ERROR", scanned:0, findings:[], unscanned:[], reason:$r}' > "${OUT_DIR}/report.json"
   fi
@@ -428,7 +429,8 @@ fi
 # results would close them although nothing was fully scanned.
 merged_sarif="${OUT_DIR}/@@NAME@@.sarif"
 # BEGIN-NOT-FINISHED: delete this block (up to END-NOT-FINISHED) once the mapping below is yours.
-# (an untouched SARIF part is an ERROR in every state)
+# (an untouched SARIF part is an ERROR in every state this part is reached in; a run
+# without input ends SKIPPED before it)
 if [[ "$DRY_RUN" != "true" ]]; then
   _fatal "this scanner is not finished: fill in the SARIF part of scan-@@NAME@@.sh"
 fi
@@ -521,10 +523,13 @@ setup() {
   # Preserve the real PATH (carries yq/python3/jq) and just prepend the stub dir,
   # so the stub resolves first but yq/python3/jq are still found.
   BASE_PATH="$PATH"
+  # The pin lives in this test's own config, so the tests do not depend on the repository's.
+  printf 'tools:\n  @@NAME@@: v1.0.0\ntools_pip:\n  @@NAME@@: 1.0.0\n' > "$BATS_TEST_TMPDIR/config.yaml"
+  export CONFIG_FILE="$BATS_TEST_TMPDIR/config.yaml"
 }
 
-# _stub_@@NAME@@ — a stand-in @@TOOL@@: <stand-in> --output-file OUTPUT_FILE REPO. REPLACE every mode
-# with what the REAL tool did when you measured it (its exit code and its report): with
+# _stub_@@NAME@@ — a stand-in @@TOOL@@: <stand-in> --output-file OUTPUT_FILE REPO. REPLACE its flag and every
+# mode with what the REAL tool did when you measured it (its exit code and its report): with
 # a finding, without one, with one good input beside one it cannot read or download,
 # with broken input, and without network. Many tools exit 0 in all of them.
 _stub_@@NAME@@() {
@@ -602,7 +607,7 @@ _go() {
   [ "$status" -eq @@REDEXIT@@ ]
   [ "$(_field .status)" = "RED" ]
   [ "$(yq -r '.runs[0].results | length' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" -gt 0 ]
-  [ -n "$(yq -r '.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" ]
+  [ -n "$(yq -r '.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri // ""' "$SEC_OUTPUT_DIR/@@NAME@@/@@NAME@@.sarif")" ]
 }
 
 @test "a large result is RED, not a crash on the argument limit" {
