@@ -5,6 +5,8 @@
 # No real network is used.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/ci/nested-actions-check.sh"
   T="$BATS_TEST_TMPDIR/tree"
@@ -16,7 +18,10 @@ setup() {
 }
 
 # uses NAME@SHA: a workflow step that uses it. fixture OWNER/REPO[/SUB] BODY: its action.yml.
-uses() { printf '    - uses: %s@%s # v1\n' "$1" "${2:-$SHA_A}" >> "$T/.github/workflows/w.yml"; }
+uses() {
+  [[ -s "$T/.github/workflows/w.yml" ]] || printf 'jobs:\n  a:\n    steps:\n' > "$T/.github/workflows/w.yml"
+  printf '      - uses: %s@%s # v1\n' "$1" "${2:-$SHA_A}" >> "$T/.github/workflows/w.yml"
+}
 fixture() { mkdir -p "$FX/$1"; printf '%s\n' "$2" > "$FX/$1/action.yml"; }
 
 @test "a nested action that the allow-list covers passes" {
@@ -108,6 +113,24 @@ STUB
   unset NESTED_ACTIONS_FIXTURES
 }
 
+# A stub curl that serves $CURL_DIR/OWNER/REPO/PATH for https://raw.githubusercontent.com/OWNER/REPO/REF/PATH (404 otherwise)
+# and logs every request.
+stub_curl_dir() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat > "$BATS_TEST_TMPDIR/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "curl $*" >> "$CURL_LOG"
+url="${*: -1}"
+while (($#)); do case "$1" in -o) out="$2"; shift ;; esac; shift; done
+IFS=/ read -r o r _ path <<<"${url#https://raw.githubusercontent.com/}"
+if [[ -f "$CURL_DIR/$o/$r/$path" ]]; then cp "$CURL_DIR/$o/$r/$path" "$out"; printf 200; else : > "$out"; printf 404; fi
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/curl"
+  CURL_DIR="$FX"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH" CURL_LOG="$BATS_TEST_TMPDIR/curl.log" CURL_DIR
+  unset NESTED_ACTIONS_FIXTURES
+}
+
 @test "the token goes in a header file and never in the output or the command line" {
   stub_curl
   uses acme/wrap
@@ -143,6 +166,8 @@ STUB
   C="$BATS_TEST_TMPDIR/copy"
   mkdir -p "$C/scripts/ci"
   cp "$SCRIPT" "$C/scripts/ci/"
+  cp -r "$(dirname "$SCRIPT")/../lib" "$C/scripts/lib"
+  cp "$(dirname "$SCRIPT")/../../mise.toml" "$C/mise.toml"
   sed 's/^NESTED_ACTIONS=(actions\/attest)/NESTED_ACTIONS=()/' "$(dirname "$SCRIPT")/../github-settings.sh" > "$C/scripts/github-settings.sh"
   chmod +x "$C/scripts/github-settings.sh"
   ln -s "$(cd "$(dirname "$SCRIPT")/../.." && pwd)/.github" "$C/.github"
@@ -231,10 +256,248 @@ STUB
   [ "$status" -eq 0 ]
 }
 
-@test "a uses: line inside a run: block is read as a nested use and fails closed with a clear message" {
+@test "a uses: line inside a run: block is not an action" {
   uses acme/wrap
   fixture acme/wrap $'runs:\n  steps:\n    - run: |\n        echo hi\n        uses: evil/inner@'"$SHA_B"
   run "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+# ---- the YAML is read as YAML (the pinned yq), to any depth ----
+
+# nested BODY-LINE: acme/wrap calls evil/inner through the step BODY-LINE (a YAML snippet).
+nested_step() {
+  uses acme/wrap
+  fixture acme/wrap "$(printf 'runs:\n  using: composite\n  steps:\n%s' "$1")"
+  fixture evil/inner 'runs: {using: node24}'
+}
+
+@test "a nested uses is found in every YAML spelling, not only at the start of a line" {
+  local body
+  for body in \
+    "    - 'uses': evil/inner@$SHA_B" \
+    "    - \"uses\": evil/inner@$SHA_B" \
+    "    - uses : evil/inner@$SHA_B" \
+    "    - { uses: evil/inner@$SHA_B }" \
+    "    - {uses: 'evil/inner@$SHA_B', name: x}" \
+    $'    - uses: >-\n        evil/inner@'"$SHA_B" \
+    $'    - uses: |-\n        evil/inner@'"$SHA_B" \
+    "    - uses: &a evil/inner@$SHA_B" \
+    $'    - name: x\n      uses: evil/inner@'"$SHA_B"; do
+    rm -rf "$FX"
+    mkdir -p "$FX"
+    nested_step "$body"
+    run "$SCRIPT"
+    [ "$status" -eq 1 ] || { echo "passed: $body" >&2; false; }
+    [[ "$output" == *"acme/wrap calls evil/inner,"* ]]
+  done
+}
+
+@test "an alias of an anchored uses is resolved" {
+  uses acme/wrap
+  fixture acme/wrap $'runs:\n  steps:\n    - uses: &x evil/inner@'"$SHA_B"$'\n    - uses: *x'
+  fixture evil/inner 'runs: {using: node24}'
+  run "$SCRIPT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"acme/wrap calls evil/inner,"* ]]
+}
+
+@test "the workflow's own uses in a flow map or with a quoted key is read" {
+  printf 'jobs:\n  a:\n    steps:\n      - { uses: acme/wrap@%s }\n      - "uses": acme/other@%s\n' "$SHA_A" "$SHA_A" > "$T/.github/workflows/w.yml"
+  fixture acme/wrap $'runs:\n  steps:\n    - uses: evil/inner@'"$SHA_B"
+  fixture acme/other 'runs: {using: node24}'
+  fixture evil/inner 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"acme/wrap calls evil/inner,"* ]]
+}
+
+@test "a reusable workflow call at job level (jobs.*.uses) is read, a local one is skipped" {
+  printf 'jobs:\n  a:\n    uses: ./.github/workflows/other.yml\n  b:\n    uses: acme/wrap@%s\n' "$SHA_A" > "$T/.github/workflows/w.yml"
+  fixture acme/wrap $'runs:\n  steps:\n    - uses: evil/inner@'"$SHA_B"
+  fixture evil/inner 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"acme/wrap calls evil/inner,"* ]]
+}
+
+@test "a composite action of this repository is read for its pinned uses" {
+  mkdir -p "$T/.github/actions/mine"
+  printf 'runs:\n  using: composite\n  steps:\n    - uses: acme/wrap@%s\n' "$SHA_A" > "$T/.github/actions/mine/action.yml"
+  printf 'jobs: {}\n' > "$T/.github/workflows/w.yml"
+  fixture acme/wrap $'runs:\n  steps:\n    - uses: evil/inner@'"$SHA_B"
+  fixture evil/inner 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"acme/wrap calls evil/inner,"* ]]
+}
+
+@test "a uses that is not a string, or not an action reference, is an error naming the file and the value" {
+  local value
+  # shellcheck disable=SC2016 # ${{ }} is literal text here
+  for value in 5 '[a]' 'null' '"just-a-word"' '"evil/inner"' '"a b/c@d"' '"${{ matrix.action }}"' '"evil/inner@"' '"/inner@v1"'; do
+    rm -rf "$FX"
+    mkdir -p "$FX"
+    uses acme/wrap
+    fixture acme/wrap "$(printf 'runs:\n  steps:\n    - uses: %s\n' "$value")"
+    run "$SCRIPT"
+    [ "$status" -eq 1 ] || { echo "passed: $value" >&2; false; }
+    [[ "$output" == *"acme/wrap"* ]]
+    [[ "$output" == *"uses"* ]]
+  done
+}
+
+@test "a workflow uses that is not an action reference is an error naming the file and the value" {
+  printf 'jobs:\n  a:\n    steps:\n      - uses: 7\n' > "$T/.github/workflows/w.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"w.yml"* ]]
+  [[ "$output" == *"7"* ]]
+}
+
+@test "a workflow that yq cannot read is an error naming the file, not a pass" {
+  uses acme/wrap
+  fixture acme/wrap 'runs: {using: node24}'
+  printf 'jobs: [\n' > "$T/.github/workflows/broken.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"broken.yml"* ]]
+}
+
+@test "a workflow with several YAML documents is an error naming the file" {
+  uses acme/wrap
+  fixture acme/wrap 'runs: {using: node24}'
+  printf 'jobs: {}\n---\njobs: {}\n' > "$T/.github/workflows/two.yml"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"two.yml"* ]]
+  [[ "$output" == *"documents"* ]]
+}
+
+@test "an action with several YAML documents is an error naming it" {
+  uses acme/wrap
+  fixture acme/wrap $'runs: {using: node24}\n---\nruns: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"acme/wrap"*"documents"* ]]
+}
+
+@test "the third level and deeper are followed, and the message names the whole chain" {
+  uses acme/wrap
+  fixture acme/wrap $'runs:\n  steps:\n    - uses: actions/attest@'"$SHA_B"
+  fixture actions/attest $'runs:\n  steps:\n    - uses: actions/checkout@'"$SHA_B"
+  fixture actions/checkout $'runs:\n  steps:\n    - uses: evil/deep@'"$SHA_B"
+  fixture evil/deep 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"actions/checkout (called by acme/wrap -> actions/attest) calls evil/deep,"* ]]
+  [[ "$output" == *"add evil/deep to NESTED_ACTIONS"* ]]
+}
+
+@test "a call cycle ends, and a diamond reads the shared action once" {
+  uses acme/wrap
+  fixture acme/wrap $'runs:\n  steps:\n    - uses: actions/attest@'"$SHA_B"$'\n    - uses: actions/checkout@'"$SHA_B"
+  fixture actions/attest $'runs:\n  steps:\n    - uses: actions/cache@'"$SHA_B"
+  fixture actions/checkout $'runs:\n  steps:\n    - uses: actions/cache@'"$SHA_B"
+  fixture actions/cache $'runs:\n  steps:\n    - uses: actions/attest@'"$SHA_B"
+  stub_curl_dir
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'actions/cache/.*/action.yml$' "$CURL_LOG")" -eq 1 ]
+  [ "$(grep -c 'actions/attest/.*/action.yml$' "$CURL_LOG")" -eq 1 ]
+  [ "$(grep -c 'acme/wrap/.*/action.yml$' "$CURL_LOG")" -eq 1 ]
+}
+
+@test "more than 200 different actions is an error, not an endless run" {
+  uses acme/a0
+  local i
+  for ((i = 0; i < 210; i++)); do
+    fixture "acme/a$i" "$(printf 'runs:\n  steps:\n    - uses: actions/checkout@%s\n    - uses: acme/a%d@%s' "$SHA_B" "$((i + 1))" "$SHA_B")"
+  done
+  fixture actions/checkout 'runs: {using: node24}'
+  fixture acme/a210 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"more than 200"* ]]
+}
+
+# ---- nothing unreadable is a pass ----
+
+@test "an unreadable workflow file is an error naming it, not a missing pin" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads everything"
+  uses acme/wrap
+  fixture acme/wrap 'runs: {using: node24}'
+  chmod 000 "$T/.github/workflows/w.yml"
+  run "$SCRIPT"
+  chmod 600 "$T/.github/workflows/w.yml"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"w.yml"* ]]
+}
+
+@test "an unreadable .github/actions folder is an error, a missing one is not" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads everything"
+  uses acme/wrap
+  fixture acme/wrap 'runs: {using: node24}'
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  mkdir -p "$T/.github/actions/x"
+  chmod 000 "$T/.github/actions"
+  run "$SCRIPT"
+  chmod 700 "$T/.github/actions"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".github/actions"* ]]
+}
+
+@test "a missing .github/workflows folder is an error" {
+  rm -rf "$T/.github/workflows"
+  run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".github/workflows"* ]]
+}
+
+# ---- the tools, the library, the usage ----
+
+@test "a missing yq is exit 127 naming it; a yq that is not the pinned one is exit 1" {
+  uses acme/wrap
+  fixture acme/wrap 'runs: {using: node24}'
+  mkdir -p "$BATS_TEST_TMPDIR/tools" "$BATS_TEST_TMPDIR/fake"
+  for t in bash env git sed dirname cat awk grep mktemp rm id date sort head tail tr find wc cut; do
+    [ ! -e "/usr/bin/$t" ] || ln -sf "/usr/bin/$t" "$BATS_TEST_TMPDIR/tools/$t"
+  done
+  PATH="$BATS_TEST_TMPDIR/tools" run -127 "$SCRIPT"
+  [[ "$output" == *"missing tool"*"yq"* ]]
+  printf '#!/bin/sh\necho "yq (https://github.com/mikefarah/yq/) version v1.0.0"\n' > "$BATS_TEST_TMPDIR/fake/yq"
+  chmod +x "$BATS_TEST_TMPDIR/fake/yq"
+  PATH="$BATS_TEST_TMPDIR/fake:$BATS_TEST_TMPDIR/tools" run "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not the pinned"* ]]
+}
+
+@test "an argument is a usage error (2) with the usage; --help prints the usage and exits 0" {
+  run --separate-stderr "$SCRIPT" --bogus
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"usage: nested-actions-check.sh (no arguments)"* ]]
+  [[ "$stderr" == *"Usage:"* ]]
+  run "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage:"* ]]
+}
+
+@test "the script uses the library and the pinned yq: no trap of its own, no process substitution feeding mapfile" {
+  grep -q 'lib/common.sh' "$SCRIPT"
+  grep -q 'yq::require_pinned' "$SCRIPT"
+  grep -q 'exit_hook_add' "$SCRIPT"
+  [ "$(grep -E '^[[:space:]]*trap ' "$SCRIPT" | grep -vc ' ERR$')" -eq 0 ]
+  run grep -E 'mapfile .*< <\(|2>/dev/null \|\| true' "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
+
+@test "the token is in the header file only: not in the output, not in an argument, even when the run fails" {
+  stub_curl
+  uses acme/wrap
+  run env GITHUB_TOKEN=ghs_secrettoken123 CURL_BODY='<html>blocked</html>' "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *ghs_secrettoken123* ]]
+  run grep -E '^curl .*ghs_secrettoken123' "$CURL_LOG"
+  [ "$status" -eq 1 ]
 }
