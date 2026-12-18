@@ -951,11 +951,13 @@ need_script() {
 }
 
 @test "parse_common_flags consumes the common flags, keeps the rest in order, leaves -n and unknown flags" {
-  run lib 'parse_common_flags a -q --dry-run -n ns --yes --verbose --zzz b; echo "$DRY_RUN $LIB_ASSUME_YES $LIB_QUIET $LIB_VERBOSE|${LIB_ARGS[*]}"'
+  run lib 'parse_common_flags a -q --dry-run -n ns --yes --zzz b; echo "$DRY_RUN $LIB_ASSUME_YES $LIB_QUIET|${LIB_ARGS[*]}"'
   [ "$status" -eq 0 ]
-  [ "$output" = "true true true true|a -n ns --zzz b" ]
+  [ "$output" = "true true true|a -n ns --zzz b" ]
   run lib 'parse_common_flags --quiet; echo "$LIB_QUIET|${#LIB_ARGS[@]}"'
   [ "$output" = "true|0" ]
+  run lib 'parse_common_flags --verbose; echo "$LIB_VERBOSE"'
+  [ "$output" = "true" ]
 }
 
 @test "parse_common_flags: -- ends parsing and is dropped; -h calls usage and exits 0" {
@@ -1002,8 +1004,8 @@ need_script() {
   [[ "$output" == *"dry-run"* ]]
   unset LIB_TEST_ONLY_TTY_DEVICE
   need_script
-  run script -qec "bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?' <<<''" /dev/null
-  [[ "$output" == *"rc="* ]]
+  run script -qec "bash -c 'source \"$LIB\"; confirm_break_glass wipe-db; echo rc=\$?' <<<'wipe-db'" /dev/null </dev/null
+  [[ "$output" == *"rc=1"* ]]
 }
 
 # locked CODE — a script that sources the library with a private lock directory and runs CODE.
@@ -1014,13 +1016,13 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
   me="${output#me=}"; me="${me%%$'\n'*}"
   [[ "$output" == *"second=2"* ]]
   [[ "$stderr" == *"another run holds lock 't1' (pid ${me}, "* ]]
-  [ "$(stat -c %a "$BATS_TEST_TMPDIR/run/lodestar-locks-$(id -u)")" = "700" ]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/run/lodestar-locks")" = "700" ]
 }
 
 @test "run_lock: released at exit, and on TERM (exit 143), and the holder line is cleared" {
   run locked 'run_lock t2'
   [ "$status" -eq 0 ]
-  [ ! -s "$BATS_TEST_TMPDIR/run/lodestar-locks-$(id -u)/t2.lock" ]
+  [ -s "$BATS_TEST_TMPDIR/run/lodestar-locks/t2.lock" ]   # the holder line stays: information only
   run locked 'run_lock t2; echo got'
   [ "$output" = "got" ]
   run locked 'run_lock t3; kill -TERM $$; sleep 5'
@@ -1030,8 +1032,8 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
 }
 
 @test "run_lock refuses a symlinked lock file, a symlinked directory and a bad name" {
-  d="$BATS_TEST_TMPDIR/run/lodestar-locks-$(id -u)"
-  mkdir -p "$d"; ln -s "$BATS_TEST_TMPDIR/victim" "$d/t4.lock"
+  d="$BATS_TEST_TMPDIR/run/lodestar-locks"
+  mkdir -p "$d"; chmod 700 "$d"; ln -s "$BATS_TEST_TMPDIR/victim" "$d/t4.lock"
   run --separate-stderr locked 'run_lock t4'
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"symlink"* ]]
@@ -1078,4 +1080,101 @@ locked() { XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run" bash -c 'mkdir -p "$XDG_RUNTI
   [ "$status" -eq 2 ]
   run lib 'retry -n 2 true'
   [ "$status" -eq 2 ]
+}
+
+@test "parse_common_flags: --quiet with --verbose, in either order, is misuse (exit 2)" {
+  run --separate-stderr lib 'parse_common_flags -q --verbose'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--quiet"*"--verbose"* ]]
+  run lib 'parse_common_flags --verbose --quiet'
+  [ "$status" -eq 2 ]
+}
+
+@test "parse_common_flags -h falls back to print_usage, then to a header message" {
+  run lib 'print_usage() { echo PRINT-USAGE; }; parse_common_flags -h'
+  [ "$status" -eq 0 ]
+  [ "$output" = "PRINT-USAGE" ]
+  run lib 'usage() { echo U; }; print_usage() { echo P; }; parse_common_flags -h'
+  [ "$output" = "U" ]
+  run lib 'parse_common_flags -h'
+  [[ "$output" == *"script header"* ]]
+}
+
+@test "retry: -n, -d and -t without a value are misuse and do not loop" {
+  for f in -n -d -t; do
+    run timeout 5 bash -c 'source "$LIB"; retry "$1"' _ "$f"
+    [ "$status" -eq 2 ]
+    run timeout 5 bash -c 'source "$LIB"; retry -n 2 "$1"' _ "$f"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "retry masks a registered secret in its warning, before quoting" {
+  export LIB_RETRY_SLEEP=:
+  run --separate-stderr lib 'redact_add "Tok3n!x"; retry -n 2 -- bash -c "exit 1" "https://h/?t=Tok3n!x"'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" != *"Tok3n"* ]]
+  [[ "$stderr" == *"***"* ]]
+}
+
+@test "retry -t: a timed-out command is retried and returns 124 after N attempts" {
+  export LIB_RETRY_SLEEP=:
+  run --separate-stderr lib 'retry -n 2 -t 1 -- sleep 5'
+  [ "$status" -eq 124 ]
+  [[ "$stderr" == *"attempt 1/2"* && "$stderr" == *"attempt 2/2 failed (exit 124)"* ]]
+}
+
+@test "retry does not retry 126 or 127, and -t with no timeout(1) is a clear 127 up front" {
+  export LIB_RETRY_SLEEP=:
+  for c in 126 127; do
+    : >"$BATS_TEST_TMPDIR/n$c"
+    run -"$c" lib 'retry -n 5 -- bash -c "echo x >>$1; exit $2"' "$BATS_TEST_TMPDIR/n$c" "$c"
+    [ "$status" -eq "$c" ]
+    [ "$(wc -l <"$BATS_TEST_TMPDIR/n$c")" -eq 1 ]
+  done
+  run -127 bash -c 'PATH="$BATS_TEST_TMPDIR/empty2"; mkdir -p "$PATH"; source "$LIB"; retry -n 3 -t 1 -- true'
+  [[ "$output" == *"timeout"* ]]
+}
+
+@test "retry: 70 attempts with a growing delay never overflows the delay, and ends with the last code" {
+  export LIB_RETRY_SLEEP=echo
+  run lib 'retry -n 70 -d 1 -- bash -c "exit 9" 2>/dev/null'
+  [ "$status" -eq 9 ]
+  [ "$(printf '%s\n' "${lines[@]}" | sort -n | tail -1)" -eq 300 ]
+  [ "$(printf '%s\n' "${lines[@]}" | sort -n | head -1)" -eq 1 ]
+  run lib 'retry -n 70 -d 0 -- bash -c "exit 9" 2>/dev/null'
+  [ "$status" -eq 9 ]
+}
+
+@test "confirm_break_glass masks the operation, the reason and the dry-run line, and flags the test hook" {
+  answer 'sec-op'
+  run --separate-stderr lib 'redact_add "SecretValue1"; HOME=/home/u; confirm_break_glass sec-op "drop SecretValue1 in /home/u/data"'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"test hook"* ]]
+  grep -q "drop \*\*\* in ~/data" "$LIB_TEST_ONLY_TTY_DEVICE"
+  run ! grep -q SecretValue1 "$LIB_TEST_ONLY_TTY_DEVICE"
+  run lib 'redact_add "SecretValue1"; DRY_RUN=true; confirm_break_glass SecretValue1-op'
+  [[ "$output" != *SecretValue1* ]]
+}
+
+@test "run_lock: a lock still held by a child of an exited holder names the dead pid and gives the fuser hint" {
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run"; mkdir -p "$XDG_RUNTIME_DIR"
+  run bash -c 'source "$LIB"; run_lock t6; sleep 4 >/dev/null 2>&1 & disown; echo "$$"'
+  holder="$output"
+  run --separate-stderr bash -c 'source "$LIB"; run_lock t6'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"pid ${holder}"* ]]
+  [[ "$stderr" == *"child"* && "$stderr" == *"fuser -v"* ]]
+  [[ "$stderr" != *"unknown"* ]]
+}
+
+@test "run_lock: XDG_RUNTIME_DIR unset uses a per-user directory; a loose directory mode is refused; missing flock says util-linux" {
+  run bash -c 'unset XDG_RUNTIME_DIR; source "$LIB"; run_lock t7; echo "$$"; [ -d "/tmp/lodestar-lock-$(id -u)" ]'
+  [ "$status" -eq 0 ]
+  export XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/run2"; mkdir -p "$XDG_RUNTIME_DIR/lodestar-locks"; chmod 770 "$XDG_RUNTIME_DIR/lodestar-locks"
+  run --separate-stderr bash -c 'source "$LIB"; run_lock t8'
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"mode"* && "$stderr" == *"chmod 700"* ]]
+  run -127 --separate-stderr bash -c 'PATH="$BATS_TEST_TMPDIR/empty3"; mkdir -p "$PATH"; source "$LIB"; run_lock x'
+  [[ "$stderr" == *"util-linux"* ]]
 }

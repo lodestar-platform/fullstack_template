@@ -927,8 +927,8 @@ LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
 # ---------------------------------------------------------------------------
 
 # parse_common_flags "$@" (S11) — consumes the common flags wherever they stand before a `--`:
-#   -h | --help   calls the script's `usage` (if defined) and exits 0
-#   -q | --quiet  LIB_QUIET=true      --verbose  LIB_VERBOSE=true
+#   -h | --help   calls the script's `usage` (else `print_usage`, else a one-line pointer) and exits 0
+#   -q | --quiet  LIB_QUIET=true      --verbose  LIB_VERBOSE=true  (both together: exit 2, S95)
 #   --dry-run     DRY_RUN=true        --yes      LIB_ASSUME_YES=true
 # Every other argument, in order, ends up in the array LIB_ARGS (reset on each call); the caller
 # runs `set -- "${LIB_ARGS[@]}"` (guard an empty array on bash 3/4.3). `--` ends parsing and is
@@ -939,34 +939,46 @@ LIB_ARGS=()
 # shellcheck disable=SC2034  # LIB_QUIET and LIB_VERBOSE are read by the scripts that source this file
 parse_common_flags() {
   LIB_ARGS=()
+  local q=0 v=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      -h|--help)  if declare -F usage >/dev/null; then usage; else printf 'usage: see the script header\n'; fi; exit 0 ;;
-      -q|--quiet) LIB_QUIET=true ;;
-      --verbose)  LIB_VERBOSE=true ;;
+      -h|--help)
+        if declare -F usage >/dev/null; then usage
+        elif declare -F print_usage >/dev/null; then print_usage
+        else printf 'usage: see the script header\n'; fi
+        exit 0 ;;
+      -q|--quiet) LIB_QUIET=true; q=1 ;;
+      --verbose)  LIB_VERBOSE=true; v=1 ;;
       --dry-run)  DRY_RUN=true ;;
       --yes)      LIB_ASSUME_YES=true ;;
-      --)         shift; LIB_ARGS+=("$@"); return 0 ;;
+      --)         shift; LIB_ARGS+=("$@"); break ;;
       *)          LIB_ARGS+=("$1") ;;
     esac
     shift
   done
+  if [[ ${q} -eq 1 && ${v} -eq 1 ]]; then
+    fail "--quiet and --verbose contradict each other; pass one of them"
+    exit 2
+  fi
 }
 
 # confirm_break_glass OP [REASON...] (S42) — consent for an irreversible operation. `--yes` /
 # LIB_ASSUME_YES does NOT answer it. Consent is typing the exact operation name OP on the
-# terminal (read from /dev/tty, like confirm; LIB_TEST_ONLY_TTY_DEVICE is the test seam), or,
-# unattended, LIB_BREAK_GLASS=OP in the environment (the same exact name, never 1 or true).
-# Returns 0 consent, 1 declined or a wrong phrase, 2 no terminal and no override. Under
-# --dry-run it prints what it would ask and returns 0. S91: the frozen infra/security/_helpers.sh
+# terminal (read from /dev/tty, like confirm; LIB_TEST_ONLY_TTY_DEVICE is the test seam and
+# prints a ⚠ line when set), or, unattended, LIB_BREAK_GLASS=OP in the environment (the same
+# exact name, never 1 or true). Returns 0 consent, 1 declined or a wrong phrase, 2 no terminal
+# and no override. Under --dry-run it prints what it would ask and returns 0. OP and REASON are
+# shown masked and with home paths shortened (S40, S93). S91: the frozen infra/security/_helpers.sh
 # keeps its own VAR=1 / YES form.
 confirm_break_glass() {
   local op="${1:-}"
   [[ -n "${op}" ]] || { fail "confirm_break_glass: an operation name is required"; exit 2; }
   shift
-  local reason="$*" tty="${LIB_TEST_ONLY_TTY_DEVICE:-/dev/tty}" answer=""
+  local reason="$*" tty="${LIB_TEST_ONLY_TTY_DEVICE:-/dev/tty}" answer="" sop="" sreason=""
+  _lib_display "${op}"; _lib_oneline "${REPLY}"; sop="${REPLY}"
+  _lib_display "${reason}"; _lib_oneline "${REPLY}"; sreason="${REPLY}"
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
-    printf '%s%s⇢ (dry-run) would require break-glass consent: %s%s\n' "$(_lib_ts)" "${C_YEL}" "${op}" "${C_RST}"
+    printf '%s%s⇢ (dry-run) would require break-glass consent: %s%s\n' "$(_lib_ts)" "${C_YEL}" "${sop}" "${C_RST}"
     return 0
   fi
   if [[ "${LIB_BREAK_GLASS:-}" == "${op}" ]]; then
@@ -977,9 +989,10 @@ confirm_break_glass() {
     fail "no terminal for break-glass '${op}'; --yes does not cover it: set LIB_BREAK_GLASS=${op} to mean it"
     return 2
   fi
-  { printf '%s⚠  IRREVERSIBLE: %s%s\n' "${C_YEL}" "${op}" "${C_RST}"
-    [[ -z "${reason}" ]] || printf '   %s\n' "${reason}"
-    printf 'type %s to proceed: ' "${op}"; } >>"${tty}"
+  [[ -z "${LIB_TEST_ONLY_TTY_DEVICE:-}" ]] || warn_line "a test hook (LIB_TEST_ONLY_TTY_DEVICE) answers this prompt"
+  { printf '%s⚠  IRREVERSIBLE: %s%s\n' "${C_YEL}" "${sop}" "${C_RST}"
+    [[ -z "${sreason}" ]] || printf '   %s\n' "${sreason}"
+    printf 'type %s to proceed: ' "${sop}"; } >>"${tty}"
   read -r -e answer <"${tty}" || answer=""
   [[ "${answer}" == "${op}" ]] && return 0
   warn_line "aborted: not confirmed"
@@ -987,57 +1000,74 @@ confirm_break_glass() {
 }
 
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
-# The lock file is ${XDG_RUNTIME_DIR:-/tmp}/lodestar-locks-UID/NAME.lock in a private 0700 directory
-# (a symlink or foreign directory, or a symlinked lock file, is refused: exit 2). NAME is
-# letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file (data
-# only: it is read back as text, never run). When held: a ✗ line names that PID and command and
-# the call exits 2. The holder's info is cleared and the flock dropped at exit through
-# exit_hook_add (no second trap). Without flock: exit 127 (need_tool).
+# The lock file is $XDG_RUNTIME_DIR/lodestar-locks/NAME.lock, or /tmp/lodestar-lock-UID/NAME.lock
+# when XDG_RUNTIME_DIR is unset, in a private directory: after mkdir it must not be a symlink,
+# must be yours and mode 700, else exit 2 naming the fix; a symlinked lock file is refused too.
+# NAME is letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file
+# (data only: read back as text, never run). The flock is the truth and the line only
+# information, so the line is NOT cleared at release (it ends with the process). When held: a ✗
+# line names that PID and command and the call exits 2; if that PID is gone, a child of it still
+# holds the lock and the line says how to find it (fuser -v FILE). Children inherit the lock
+# while they run (intended: a background job of the holder keeps it). No exit hook is needed:
+# the kernel drops the flock when the last holder ends, on EXIT and on INT/TERM/HUP alike.
+# Without flock: exit 127.
 run_lock() {
   local name="${1:-}"
   if [[ ! "${name}" =~ ^[A-Za-z0-9._-]+$ ]]; then
     fail "run_lock: bad lock name '${name}'; use letters, digits, dot, dash, underscore"
     exit 2
   fi
-  need_tool flock
-  local dir file fd line pid cmd
-  dir="${XDG_RUNTIME_DIR:-/tmp}/lodestar-locks-$(id -u)"
+  command -v flock >/dev/null 2>&1 || { fail "missing tool: flock; install util-linux (flock)"; exit 127; }
+  local dir file fd line pid cmd q
+  if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then dir="${XDG_RUNTIME_DIR}/lodestar-locks"; else dir="/tmp/lodestar-lock-$(id -u)"; fi
   file="${dir}/${name}.lock"
-  if [[ -L "${dir}" ]]; then fail "lock directory is a symlink: ${dir}; remove it"; exit 2; fi
+  _lib_qpath "${dir}"; q="${REPLY}"
   ( umask 077; mkdir -p -- "${dir}" ) 2>/dev/null || true
-  if [[ ! -d "${dir}" || ! -O "${dir}" ]]; then fail "lock directory is not yours: ${dir}; remove it"; exit 2; fi
-  chmod 700 -- "${dir}" 2>/dev/null || true
+  if [[ -L "${dir}" || ! -d "${dir}" || ! -O "${dir}" ]]; then
+    fail "lock directory is a symlink or not yours: ${dir}; remove it and rerun"; exit 2
+  fi
+  _lib_stat_om "${dir}" || true
+  if [[ "${REPLY#* }" != "700" && "${REPLY#* }" != "0700" ]]; then
+    fail "lock directory mode is ${REPLY#* }, not 700: ${dir}; run chmod 700 ${q}"; exit 2
+  fi
   if [[ -L "${file}" ]]; then fail "lock file is a symlink: ${file}; remove it"; exit 2; fi
   exec {fd}>>"${file}" || { fail "cannot open lock file ${file}; check the directory"; exit 2; }
   if ! flock -n "${fd}"; then
     line=""; IFS= read -r line <"${file}" || true
     pid="${line%% *}"; cmd="${line#* }"
-    [[ "${pid}" =~ ^[0-9]+$ ]] || { pid="unknown"; cmd="unknown"; }
-    fail "another run holds lock '${name}' (pid ${pid}, ${cmd}); wait for it or stop it"
+    if [[ "${pid}" =~ ^[0-9]+$ ]]; then
+      if ps -p "${pid}" >/dev/null 2>&1; then
+        fail "another run holds lock '${name}' (pid ${pid}, ${cmd}); wait for it or stop it"
+      else
+        _lib_qpath "${file}"
+        fail "lock '${name}' is held by a child of pid ${pid} (${cmd}), which has exited; find it with: fuser -v ${REPLY} (or lsof ${REPLY})"
+      fi
+    else
+      fail "another run holds lock '${name}' (holder unknown); wait for it or stop it"
+    fi
     exit 2
   fi
   printf '%s %s\n' "$$" "${0##*/}" >"${file}"
-  exit_hook_add _lib_lock_release "${file}"
 }
 
-# _lib_lock_release FILE — exit hook of run_lock: clears the holder line (the flock itself
-# drops when the process ends). The file is left in place so no waiter races a delete.
-_lib_lock_release() { : >"$1"; }
-
-# retry [-n N] [-d SECONDS] [-t SECONDS] -- CMD... (S52/S53) — runs CMD up to N times (default 3;
-# long forms --attempts, --delay, --timeout). Between attempts it waits SECONDS (whole seconds,
-# default 1) doubling each time, capped at 300; LIB_RETRY_SLEEP replaces `sleep` (tests set it
-# to `:`). -t wraps each attempt in `timeout --kill-after=5 SECONDS` (CMD must be an external
-# command then). Each failed attempt is logged with warn_line. Returns CMD's last status; it
-# stops at once on 2 (misuse) and on 128+ (a signal), which a retry cannot fix. For idempotent
-# reads only (S53): never wrap an apply, create, delete, patch or upgrade. Misuse of retry: exit 2.
+# retry [-n N] [-d S] [-t S] -- CMD... (S52/S53) — runs CMD up to N times (default 3; long forms
+# --attempts, --delay, --timeout, each needing a value). Between attempts it waits S seconds
+# (whole, default 1), doubling each time with the 300 s cap applied at every step;
+# LIB_RETRY_SLEEP replaces `sleep` (tests set it to `:`). -t wraps each attempt in
+# `timeout --foreground -k 5 S` (so Ctrl-C reaches CMD; CMD must be an external command; no
+# timeout(1): exit 127 up front). Each failed attempt is logged with warn_line (arguments
+# masked, then quoted). Returns CMD's last status; it stops at once on 2 (misuse), 126, 127
+# and 128+ (a signal, including INT/TERM): a retry cannot fix them. A shell function as CMD runs
+# without errexit, so it must `return` its status explicitly. For idempotent reads only (S53):
+# never wrap an apply, create, delete, patch or upgrade. Misuse of retry itself: exit 2.
 retry() {
-  local n=3 d=1 t="" sleeper="${LIB_RETRY_SLEEP:-sleep}" i rc=0 shown
+  local n=3 d=1 t="" sleeper="${LIB_RETRY_SLEEP:-sleep}" i rc=0 rt_cmd="" arg quoted wait
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      -n|--attempts) n="${2:-}"; shift 2 || true ;;
-      -d|--delay)    d="${2:-}"; shift 2 || true ;;
-      -t|--timeout)  t="${2:-}"; shift 2 || true ;;
+      -n|--attempts|-d|--delay|-t|--timeout)
+        if [[ $# -lt 2 ]]; then fail "retry: $1 needs a value; usage: retry [-n N] [-d S] [-t S] -- CMD..."; exit 2; fi
+        case "$1" in -n|--attempts) n="$2" ;; -d|--delay) d="$2" ;; *) t="$2" ;; esac
+        shift 2 ;;
       --)            shift; break ;;
       *)             fail "retry: unexpected '$1'; usage: retry [-n N] [-d S] [-t S] -- CMD..."; exit 2 ;;
     esac
@@ -1046,21 +1076,30 @@ retry() {
     fail "retry: need whole numbers and a command; usage: retry [-n N] [-d S] [-t S] -- CMD..."
     exit 2
   fi
-  printf -v shown '%q ' "$@"
+  if [[ -n "${t}" ]]; then
+    command -v timeout >/dev/null 2>&1 || { fail "missing tool: timeout; install coreutils (timeout)"; exit 127; }
+  fi
+  for arg in "$@"; do   # mask each argument, then quote it (as lib_err_trap does)
+    if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then arg="$(printf '%s' "${arg}" | redact_stream)"; fi
+    printf -v quoted '%q' "${arg}"
+    rt_cmd+="${quoted//\\\*\\\*\\\*/***} "
+  done
+  rt_cmd="${rt_cmd% }"
+  wait=${d}; [[ ${wait} -le 300 ]] || wait=300
   for ((i = 1; i <= n; i++)); do
-    if [[ -n "${t}" ]]; then timeout --kill-after=5 "${t}" "$@" && rc=0 || rc=$?
+    if [[ -n "${t}" ]]; then timeout --foreground -k 5 "${t}" "$@" && rc=0 || rc=$?
     else "$@" && rc=0 || rc=$?; fi
     [[ ${rc} -ne 0 ]] || return 0
-    if [[ ${rc} -eq 2 || ${rc} -ge 128 ]]; then
-      warn_line "attempt ${i}/${n} failed (exit ${rc}, not retried): ${shown}"
+    if [[ ${rc} -eq 2 || ${rc} -eq 126 || ${rc} -eq 127 || ${rc} -ge 128 ]]; then
+      warn_line "attempt ${i}/${n} failed (exit ${rc}, not retried): ${rt_cmd}"
       return "${rc}"
     fi
     if [[ ${i} -lt ${n} ]]; then
-      local wait=$((d << (i - 1))); [[ ${wait} -le 300 ]] || wait=300
-      warn_line "attempt ${i}/${n} failed (exit ${rc}); retrying in ${wait}s: ${shown}"
+      warn_line "attempt ${i}/${n} failed (exit ${rc}); retrying in ${wait}s: ${rt_cmd}"
       ${sleeper} "${wait}"
+      wait=$((wait * 2)); [[ ${wait} -le 300 ]] || wait=300
     else
-      warn_line "attempt ${i}/${n} failed (exit ${rc}); giving up: ${shown}"
+      warn_line "attempt ${i}/${n} failed (exit ${rc}); giving up: ${rt_cmd}"
     fi
   done
   return "${rc}"
