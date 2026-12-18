@@ -415,6 +415,22 @@ need_request_limit() {
   exit "${LIB_EXIT:-2}"
 }
 
+# refuse_arg ARG — refuse a command-line word (exit 2; LIB_EXIT overrides). Only an option's name is
+# printed, and only when it has the form of one (--name or -x, up to the first "="): any other text
+# may be a value, or half of one.
+refuse_arg() {
+  local n="${1%%=*}"
+  [[ "${n}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT="${LIB_EXIT:-2}" die "unexpected argument (its text is not printed; try --help)"
+  LIB_EXIT="${LIB_EXIT:-2}" die "unknown option '${n}' (try --help)"
+}
+
+# need_label NAME VALUE — VALUE must be a DNS-1123 label, which also keeps a comma from smuggling an
+# extra --set key into helm. Exit 2 (LIB_EXIT overrides) naming NAME, never the text given.
+need_label() {
+  [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] && return 0
+  LIB_EXIT="${LIB_EXIT:-2}" die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"
+}
+
 # require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request
 # limit, never retried. kubectl's own error is not printed (it holds the server's address).
 require_kube() {

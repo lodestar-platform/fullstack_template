@@ -219,6 +219,33 @@ fixture() {
   [ "$status" -eq 2 ]
 }
 
+@test "refuse_arg prints an option's name when it has the form of one, never any other text; exit 2, LIB_EXIT overrides" {
+  run lib 'refuse_arg --bogus=SECRET'
+  [ "$status" -eq 2 ]
+  [ "$output" = "❌ unknown option '--bogus' (try --help)" ]
+  run lib 'refuse_arg -x'
+  [ "$output" = "❌ unknown option '-x' (try --help)" ]
+  for w in SECRET "--bad word=SECRET" -xy "" "x=--opt"; do
+    run lib 'refuse_arg "$1"' "$w"
+    [ "$status" -eq 2 ]
+    [ "$output" = "❌ unexpected argument (its text is not printed; try --help)" ]
+  done
+  LIB_EXIT=5 run lib 'refuse_arg --bogus'
+  [ "$status" -eq 5 ]
+}
+
+@test "need_label accepts a DNS-1123 label and refuses anything else without printing it; exit 2, LIB_EXIT overrides" {
+  run lib 'need_label release my-app-1; echo ok'
+  [ "$output" = ok ]
+  for w in "" My_App -x x- "a,b=SECRET" "$(printf 'a%.0s' {1..64})"; do
+    run lib 'need_label --env "$1"' "$w"
+    [ "$status" -eq 2 ]
+    [ "$output" = "❌ --env must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)" ]
+  done
+  LIB_EXIT=5 run lib 'need_label x BAD'
+  [ "$status" -eq 5 ]
+}
+
 @test "require_kube makes one bounded request: get --raw /version with the limit, never cluster-info" {
   stub kubectl 'exit 0'
   run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; require_kube'
