@@ -25,6 +25,8 @@ method=GET
 while (($#)); do [[ "$1" == "-X" ]] && method="$2"; shift; done
 for path in "${args[@]}"; do [[ "$path" == /* ]] && break; done
 path="${path%%\?*}"
+# $STUB_DIR/KILL holds a pid: the first change after that sends it TERM (a signal in the middle of --apply).
+if [[ "$method" != GET && -f "$STUB_DIR/KILL" ]]; then kill -TERM "$(cat "$STUB_DIR/KILL")"; fi
 # $STUB_DIR/FAIL: an ERE tested against "METHOD PATH BODY"; a match is refused with a 422.
 fail=""; [[ -f "$STUB_DIR/FAIL" ]] && fail="$(cat "$STUB_DIR/FAIL")"
 if [[ -n "$fail" && "$method $path${body:+ $body}" =~ $fail ]]; then
@@ -440,7 +442,7 @@ applied_state() {
 
 @test "--print-allowlist still refuses an unknown flag" {
   run "$SCRIPT" --print-allowlist --bogus
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"unknown argument: --bogus"* ]]
 }
 
@@ -710,4 +712,114 @@ ENVF
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"--repo needs a value"* ]]
   [ ! -s "$LOG" ]
+}
+
+@test "a value option with no value, an empty value or a flag as its value is misuse: exit 2, no gh" {
+  local o
+  for o in "--vars-file" "--backup-dir" "--actions-app-id"; do
+    run --separate-stderr bash "$SCRIPT" --repo o/r "$o"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"$o needs a value"* ]]
+    run --separate-stderr bash "$SCRIPT" --repo o/r "$o" ''
+    [ "$status" -eq 2 ]
+    run --separate-stderr bash "$SCRIPT" --repo o/r "$o" --apply
+    [ "$status" -eq 2 ]
+  done
+  [ ! -s "$LOG" ]
+}
+
+@test "an unknown argument, a missing or bad --repo and a bad --actions-app-id exit 2, with no gh" {
+  run --separate-stderr bash "$SCRIPT" --nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"unknown argument: --nosuch"* ]]
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--repo <owner>/<repo> is required"* ]]
+  run --separate-stderr bash "$SCRIPT" --repo 'a b/c'
+  [ "$status" -eq 2 ]
+  run --separate-stderr bash "$SCRIPT" --repo o/r --actions-app-id abc
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--actions-app-id must be a number"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "-h lists exit 2 for every misuse" {
+  run bash "$SCRIPT" -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 usage (a missing"* ]]
+}
+
+@test "the backup directory is 700 and its files 600, whatever the umask" {
+  applied_state
+  umask 022
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/one"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/bk/one")" = 700 ]
+  local f n=0
+  for f in "$BATS_TEST_TMPDIR"/bk/one/*.json; do
+    [ "$(stat -c %a "$f")" = 600 ]
+    n=$((n + 1))
+  done
+  [ "$n" -gt 0 ]
+}
+
+@test "an existing backup directory keeps its mode" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/bk/existing"
+  chmod 755 "$BATS_TEST_TMPDIR/bk/existing"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/existing"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/bk/existing")" = 755 ]
+}
+
+@test "100 rulesets in the answer stop the run: no second page is read, no second ruleset is made" {
+  jq -nc '[range(100) | {id: ., name: ("r" + tostring)}]' > "$STUB_DIR/_repos_o_r_rulesets"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"100 rulesets"* ]]
+  [ "$(count 'POST /repos/o/r/rulesets')" -eq 0 ]
+}
+
+@test "100 deployment rules in the answer stop the run before any change to them" {
+  jq -nc '{total_count: 100, branch_policies: [range(100) | {id: ., name: ("b" + tostring), type: "branch"}]}' \
+    > "$STUB_DIR/_repos_o_r_environments_dev_deployment-branch-policies"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"100 deployment rules"* ]]
+  [ "$(count 'deployment-branch-policies/')" -eq 0 ]
+  [ "$(count 'POST /repos/o/r/environments/dev/deployment-branch-policies')" -eq 0 ]
+}
+
+@test "an --apply that stops on an error says how many changes were sent, where the backup is, and that a re-run is safe" {
+  applied_state
+  echo '^PUT /repos/o/r/rulesets/7' > "$STUB_DIR/FAIL"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply --backup-dir "$BATS_TEST_TMPDIR/bk/err"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ stopped\ half-way:\ ([0-9]+)\ change ]]
+  [ "${BASH_REMATCH[1]}" -gt 0 ]
+  [[ "$output" == *"nothing is taken back"* ]]
+  [[ "$output" == *"$BATS_TEST_TMPDIR/bk/err"* ]]
+  [[ "$output" == *"safe to run again"* ]]
+}
+
+@test "an --apply stopped by TERM says the same and exits 143" {
+  applied_state
+  mkdir -p "$BATS_TEST_TMPDIR/hw"
+  run bash -c 'echo $$ > "$STUB_DIR/KILL"; exec bash "$1" --repo o/r --vars-file "$2" --apply --backup-dir "$3"' _ "$SCRIPT" "$VARS" "$BATS_TEST_TMPDIR/bk/sig"
+  [ "$status" -eq 143 ]
+  [[ "$output" == *"stopped half-way"* ]]
+  [[ "$output" == *"safe to run again"* ]]
+}
+
+@test "a finished --apply, a dry run and a refused --apply print no half-way line" {
+  applied_state
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"half-way"* ]]
+  run "$SCRIPT" --repo o/r --vars-file "$VARS"
+  [[ "$output" != *"half-way"* ]]
+  echo '{"value":"true"}' > "$STUB_DIR/_repos_o_r_actions_variables_SETTINGS_AS_CODE"
+  run "$SCRIPT" --repo o/r --vars-file "$VARS" --apply
+  [ "$status" -eq 3 ]
+  [[ "$output" != *"half-way"* ]]
 }
