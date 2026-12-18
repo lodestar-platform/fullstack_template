@@ -20,13 +20,11 @@ SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr <N>
 
 When a step fails, the script prints one `::error::` line with the step and what is still there, then one line with the command that runs it again, for example `If pull request 12 is still closed, run it again: SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr 12` (with `NAMESPACE`, `DB_SUFFIX` and `DEPLOY_TIMEOUT` when you gave them). Run that command: it asks Helm before each delete, so it never deletes the Jobs or the volume of a release that came back. After a failed uninstall it asks Helm again and names only what is left; when Helm cannot answer it says the release may still be there.
 
-Without the repository, run the single commands by hand, in this order, and only while `helm status` answers `release: not found` (a release that answers is in use: its Jobs and volume must stay, and a new deploy may have started):
+Without the repository, paste these two lines. Each one deletes only when `helm status` answers `release: not found`: a release that exists (its Jobs and volume must stay, and a new deploy may have started), a forbidden request or an unreachable cluster deletes nothing. A line that prints nothing deleted nothing.
 
 ```bash
-helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview
-kubectl -n <SERVICE_NAME>-preview delete jobs -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
-helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview
-kubectl -n <SERVICE_NAME>-preview-db delete pvc -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
+helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview 2>&1 | grep -q 'release: not found' && kubectl -n <SERVICE_NAME>-preview delete jobs -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
+helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview 2>&1 | grep -q 'release: not found' && kubectl -n <SERVICE_NAME>-preview-db delete pvc -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
 ```
 
 If `helm status` finds the release, remove it first with `helm uninstall <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview --wait --timeout 5m` (only when pull request <N> is closed).
