@@ -220,8 +220,8 @@ which mounts the backup volume read-only:
 kubectl -n your-service-name-<env>-db exec your-service-name-postgresql-0 -- ls -1t /backup
 
 # Copy one: the target is a file name
-mkdir -p -m 700 backups
-kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./backups/<dump>.sql.gz
+mkdir -p backups && chmod 700 backups
+(umask 077; kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./backups/<dump>.sql.gz)
 ```
 
 ### Ingress Not Working

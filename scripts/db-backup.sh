@@ -46,13 +46,14 @@
 #
 # Environment
 #   DEPLOY_RELEASE                   release name, for the default namespace
-#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the kubectl calls that create or delete the Job and the pod
-#                                    (default: 30); a positive whole number of seconds, no leading zero,
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the short kubectl calls that create or delete the Job and the pod
+#                                    and read the CronJob's affinity (default: 30); a positive whole number of seconds, no leading zero,
 #                                    else exit 2. The waits have --timeout; the kubectl exec calls and the copy of the
 #                                    dump have no kubectl limit (a large database may take hours; kubectl does not
 #                                    limit an exec at all; the size read in the Pod runs under `timeout 30` there).
 #
-# Exit codes: 0 ok; 1 failure (a Job that does not complete, no dump, a failed copy);
+# Exit codes: 0 ok; 1 failure (a Job that does not complete, no dump, a size mismatch); a failed kubectl
+# call (the copy included) returns kubectl's own code;
 # 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl missing; 130 on INT; 143 on TERM.
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
@@ -329,7 +330,9 @@ next_step "copy the dump"
 DEST_FILE="${DEST}/$(basename "${dump}")"
 [ ! -d "${DEST_FILE}" ] || die "${DEST_FILE} is a directory"
 # The size in the Pod, read before the copy, with a limit inside the Pod (kubectl does not limit an exec): stat when the
-# image has it, else wc -c (busybox reads the whole file). Not readable: warn, do not fail.
+# image has it, else wc -c (busybox reads the whole file). Not readable: warn, do not fail. A dump that is still growing
+# when its size is read (tar has read the length) passes the check although it is incomplete: the chart's job renames a
+# finished .partial file, so only a custom CronJob that writes under the final name is exposed.
 # shellcheck disable=SC2016 # the Pod's shell expands $1, not this one
 remote_size="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- timeout 30 sh -c 'stat -c %s "$1" 2>/dev/null || wc -c < "$1"' sh "${dump}" 2>/dev/null || true)"
 remote_size="${remote_size//[[:space:]]/}"

@@ -307,8 +307,8 @@ throws the pod away.
 The banner moved: the old one on stdout is gone, and a run now prints the run banner (namespace, context, output
 directory, the command as typed; never a connection string) on stderr, with a step table (trigger, wait for the Job,
 fetch pod, copy the dump) on a real run. The rest of stdout is as before. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default
-`30`; a positive whole number, no leading zero, else exit 2) limits the calls that create or delete the Job and the
-pod. The waits have `--timeout`; the `kubectl exec` calls and the copy of the dump have no kubectl limit (a large
+`30`; a positive whole number, no leading zero, else exit 2) limits the short calls that create or delete the Job and the
+pod and read the CronJob's affinity. The waits have `--timeout`; the `kubectl exec` calls and the copy of the dump have no kubectl limit (a large
 database may take hours, and `--request-timeout` does not limit an exec); the one that reads the dump's size runs
 under `timeout 30` inside the Pod. If a create does not return success (a request that hit the limit can still succeed on the
 server), the run says the object may exist and prints the `kubectl get` that checks. INT exits 130 and TERM 143,

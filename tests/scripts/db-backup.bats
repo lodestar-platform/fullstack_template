@@ -17,7 +17,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_FAIL_CODE STUB_AFFINITY STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
+  unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_SIG_SCRIPT STUB_FAIL_CODE STUB_AFFINITY STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
   export DEPLOY_RELEASE=demo
   # the script's own defaults, read from it so no name is spelled here
   CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "$SCRIPT")"
@@ -37,6 +37,8 @@ if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -T
 # a signal (STUB_SIG_ON_DELETE=TERM or INT) to the script inside the clean-up delete of a finished run: the stub writes
 # $STUB_MARKER first, so the test knows the signal came while the clean-up was running
 if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == *"delete pod "* ]]; then : > "$STUB_MARKER"; kill -"${STUB_SIG_ON_DELETE}" "$PPID"; exit 0; fi
+# STUB_SIG_SCRIPT=TERM or INT: a signal to the script itself from a call made inside $(...), where $PPID is only the subshell
+if [[ -n "${STUB_SIG_SCRIPT:-}" && "$*" == *"wc -c"* ]]; then kill -"${STUB_SIG_SCRIPT}" "$(ps -o ppid= -p "$PPID" | tr -d " ")"; exit 0; fi
 for a in "$@"; do case "$a" in --overrides=*) printf "%s" "${a#--overrides=}" > "$STUB_OVERRIDES" ;; esac; done
 case " $* " in
   *" config current-context "*) echo ctx-fx ;;
@@ -582,13 +584,23 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   [ "$(grep -n 'timeout 30 sh -c' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n '^kubectl cp ' "$STUB_LOG" | cut -d: -f1)" ]
 }
 
-@test "a TERM or INT during the size call leaves nothing behind and exits 143 or 130" {
+@test "a TERM or INT to the script during the size call runs on_signal: interrupted, 143 or 130, Pod and Job deleted, earlier dump kept" {
+  local sig code
   mkdir -m 700 "$DEST"; echo old > "$DEST/db-1.sql.gz"
-  STUB_TERM_MATCH="wc -c" run bash "$SCRIPT" -n fx-db --dest "$DEST"
-  [ "$status" -eq 143 ]
-  [ "$(ls -A "$DEST")" = db-1.sql.gz ]
-  [ "$(cat "$DEST/db-1.sql.gz")" = old ]
-  run ! grep -q '^kubectl cp ' "$STUB_LOG"
+  for sig in TERM INT; do
+    code=143; [ "$sig" = INT ] && code=130
+    : > "$STUB_LOG"
+    # the size call runs inside $(...): the signal goes to the script itself (the parent of the stub's parent)
+    STUB_SIG_SCRIPT="$sig" run bash "$SCRIPT" -n fx-db --dest "$DEST"
+    [ "$status" -eq "$code" ]
+    [[ "$output" == *"❌ interrupted — aborting"* ]]
+    [[ "$output" != *"failed during step"* ]]
+    [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
+    [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+    [ "$(ls -A "$DEST")" = db-1.sql.gz ]
+    [ "$(cat "$DEST/db-1.sql.gz")" = old ]
+    run ! grep -q '^kubectl cp ' "$STUB_LOG"
+  done
 }
 
 @test "a HUP during the copy leaves no temporary file and the earlier dump alone" {
