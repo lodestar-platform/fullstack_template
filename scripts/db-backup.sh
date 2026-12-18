@@ -300,6 +300,7 @@ DEST_FILE="${DEST}/$(basename "${dump}")"
 COPY_STARTED="true"
 run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${DEST}/"
 if [ -f "${DEST_FILE}" ]; then
+  COPY_STARTED="false"   # the dump is finished: no signal removes it from here on
   log_ok "backup saved to ${DEST_FILE}"
 else
   die "copy failed"

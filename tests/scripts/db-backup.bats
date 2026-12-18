@@ -24,18 +24,20 @@ setup() {
   SVC="$BATS_TEST_TMPDIR/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' > "$SVC"
   export LIB_SERVICES_YAML="$SVC"
+  export STUB_MARKER="$BATS_TEST_TMPDIR/in-cleanup"
   # kubectl: every call succeeds, except one whose arguments contain $STUB_FAIL_ON. A dump exists on the PVC
   # unless STUB_NO_DUMP is set; "cp" writes it into the destination directory (the last argument).
   stub kubectl '
 if [[ -n "${STUB_FAIL_ON:-}" && "$*" == *"$STUB_FAIL_ON"* ]]; then echo "stub: forced failure" >&2; exit 1; fi
 if [[ -n "${STUB_TERM_MATCH:-}" && "$*" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
-# STUB_SIG_ON_DELETE=TERM|INT: a second signal to the script while the clean-up deletes the fetch pod
-if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == *"delete pod"* ]]; then kill -"${STUB_SIG_ON_DELETE}" "$PPID"; fi
+# a signal (STUB_SIG_ON_DELETE=TERM or INT) to the script inside the clean-up delete of a finished run: the stub writes
+# $STUB_MARKER first, so the test knows the signal came while the clean-up was running
+if [[ -n "${STUB_SIG_ON_DELETE:-}" && "$*" == *"delete pod "* ]]; then : > "$STUB_MARKER"; kill -"${STUB_SIG_ON_DELETE}" "$PPID"; exit 0; fi
 case " $* " in
   *" config current-context "*) echo ctx-fx ;;
   *" sh -c "*) [[ -n "${STUB_NO_DUMP:-}" ]] || echo /backup/db-1.sql.gz ;;
   *" exec "*) echo db-1.sql.gz ;;
-  *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; : > "${last}db-1.sql.gz"; }
+  *" cp "*) [[ -n "${STUB_NO_COPY:-}" ]] || { for last; do :; done; echo full-dump > "${last}db-1.sql.gz"; }
      # a signal (STUB_TERM_ON_CP=TERM or INT) to the script mid-copy, after a partial file is on disk (the script is the stub'"'"'s parent)
      [[ -z "${STUB_TERM_ON_CP:-}" ]] || kill -"${STUB_TERM_ON_CP}" "$PPID" ;;
 esac'
@@ -194,6 +196,24 @@ esac'
   [ ! -e "$DEST/db-1.sql.gz" ]
   [ "$(grep -c '^kubectl delete pod -n fx-db backup-fetch-' "$STUB_LOG")" -eq 1 ]
   [ "$(grep -c "^kubectl delete job -n fx-db ${CJ}-ondemand-" "$STUB_LOG")" -eq 1 ]
+}
+
+@test "a TERM during the clean-up of a finished backup exits 143 and keeps the dump" {
+  STUB_SIG_ON_DELETE=TERM run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ -e "$STUB_MARKER" ]
+  [ "$status" -eq 143 ]
+  [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(grep -c '^kubectl delete job ' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "an INT during the clean-up of a finished backup exits 130 and keeps the dump" {
+  STUB_SIG_ON_DELETE=INT run bash "$SCRIPT" -n fx-db --dest "$DEST"
+  [ -e "$STUB_MARKER" ]
+  [ "$status" -eq 130 ]
+  [[ "$output" == *"✅ db-backup complete → $DEST/db-1.sql.gz"* ]]
+  [ "$(cat "$DEST/db-1.sql.gz")" = full-dump ]
+  [ "$(grep -c '^kubectl delete job ' "$STUB_LOG")" -eq 1 ]
 }
 
 @test "a TERM with --no-cleanup exits 143 and deletes nothing" {
