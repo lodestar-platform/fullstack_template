@@ -708,7 +708,7 @@ _chain_report() {
   [[ -n "$st" ]] || st="$(_report_status "$name")"
   # Name the file only when it exists (a scanner that died early may not have written it).
   local where="its output above"
-  [[ "$details" == "-" || ! -e "$SEC_OUTPUT_DIR/$details" ]] || where="${SEC_OUTPUT_DIR%/}/$details"
+  [[ "$details" == "-" || "$st" == "STALE" || ! -e "$SEC_OUTPUT_DIR/$details" ]] || where="${SEC_OUTPUT_DIR%/}/$details"
   if (( rc != 0 )); then
     if (( rc == 1 )) && [[ "$exit1" != "norun" ]]; then
       _CHAIN_FINDINGS+=("$name ($exit1)"); _CHAIN_DETAILS+=("$name: $where")

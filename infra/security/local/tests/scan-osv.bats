@@ -174,3 +174,18 @@ EOF
   [ "$status" -eq 0 ]
   [ ! -e "$SEC_OUTPUT_DIR/osv/report.json" ]
 }
+
+@test "an old report in a folder that is not writable is emptied, the script does not die" {
+  [ "$(id -u)" -ne 0 ] || skip "root can remove it"
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_osv 0
+  root="$(_repo)"
+  mkdir -p "$SEC_OUTPUT_DIR/osv"
+  printf '%s' '{"status":"RED"}' > "$SEC_OUTPUT_DIR/osv/report.json"
+  : > "$SEC_OUTPUT_DIR/osv/osv.sarif.json"; : > "$SEC_OUTPUT_DIR/osv/osv.sarif"
+  chmod a-w "$SEC_OUTPUT_DIR/osv"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  chmod u+w "$SEC_OUTPUT_DIR/osv"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/osv/report.json")" = GREEN ]
+}

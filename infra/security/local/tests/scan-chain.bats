@@ -540,3 +540,16 @@ EOF
   run bash "$SCRIPT" all
   [[ "${lines[-1]}" == *"osv: its output above"* ]]
 }
+
+@test "details: an old report that could not be removed is not named" {
+  [ "$(id -u)" -ne 0 ] || skip "root can remove it"
+  _setup_chain
+  mkdir -p "$BATS_TEST_TMPDIR/osv"
+  printf '%s' '{"status":"GREEN"}' > "$BATS_TEST_TMPDIR/osv/report.json"
+  chmod a-w "$BATS_TEST_TMPDIR/osv"
+  _stub_step scan-osv.sh 0
+  run bash "$SCRIPT" all
+  chmod u+w "$BATS_TEST_TMPDIR/osv"
+  [[ "$output" == *"could not run: osv (old report could not be removed)"* ]]
+  [[ "${lines[-1]}" == *"osv: its output above"* ]]
+}

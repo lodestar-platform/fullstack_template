@@ -113,7 +113,8 @@ mkdir -p "$OUT_DIR"
 sarif="${OUT_DIR}/osv.sarif.json"
 json="${OUT_DIR}/report.json"
 # An old record must never be taken for this run's: remove it before the scan (not on a dry run).
-[[ "$DRY_RUN" == "true" ]] || rm -f -- "$json"
+# In a folder that is not writable, empty the file in place instead (a failing rm would end the script).
+[[ "$DRY_RUN" == "true" ]] || rm -f -- "$json" 2>/dev/null || : > "$json"
 # OSV-Scanner renamed the exclude flag across v2 minor releases: v2.3.x exposes
 # --experimental-exclude, v2.7.x renamed it to --x-exclude (keeping the old name as
 # a deprecated alias). Probe which flag THIS binary understands so the scan works
