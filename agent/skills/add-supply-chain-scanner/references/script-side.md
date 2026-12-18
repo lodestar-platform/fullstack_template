@@ -227,7 +227,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    reports, and check them (present, not empty, valid, nothing left out).
 9. Write SARIF `<name>.sarif` (`version:"2.1.0"`, empty-doc
    fallback) for the code scanning upload.
-10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR) — what
+10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR; INCOMPLETE too in the Kubernetes and malware scanners) — what
     `_report_status`/bats assert.
 11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
 12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).

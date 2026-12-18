@@ -234,6 +234,7 @@ EOF
   [ "$status" -eq 0 ]
   [ ! -s "$KUBESCAPE_ARGV" ]
   [[ "$output" == *"dry run: nothing scanned"* ]]
+  [[ "$output" == *"scan framework nsa,mitre"* ]]
   [ "$(cat "$SEC_OUTPUT_DIR/k8s/report.json")" = "$before" ]
   [ -s "$SEC_OUTPUT_DIR/k8s/kubescape.sarif" ]
   rm -rf "$BATS_TEST_TMPDIR/fresh"
@@ -464,7 +465,31 @@ _skipped_cov() {
 }
 
 @test "policyDegradations (the exceptions did not load) is ERROR" {
-  _cov '{"skippedManifests":[],"policyDegradations":["exceptions: bad entry"],"evaluatedControls":30,"totalControls":30}'
+  _cov '{"skippedManifests":[],"policyDegradations":[{"component":"exceptions","reason":"[]armotypes.PostureExceptionPolicy: bad"}],"degraded":true,"coverageScore":95,"evaluatedControls":30,"totalControls":30}'
+  _assert_error
+  [[ "$output" == *"exceptions"* ]]
+}
+
+@test "a policyDegradation of controlInputs is INCOMPLETE when nothing was found, and the warning names the component" {
+  _cov '{"skippedManifests":[],"policyDegradations":[{"component":"controlInputs","reason":"error opening none.json file"}],"degraded":true,"coverageScore":95,"evaluatedControls":30,"totalControls":30}'
+  [ "$status" -eq 0 ]
+  r="$SEC_OUTPUT_DIR/k8s/report.json"
+  [ "$(jq -r '.status' "$r")" = "INCOMPLETE" ]
+  [ "$(jq -r '.degradations[0].component' "$r")" = "controlInputs" ]
+  jq -e '.runs == []' "$SEC_OUTPUT_DIR/k8s/k8s.sarif"
+  [[ "$output" == *"controlInputs"* ]]
+  [[ "$output" != *"exceptions file"* ]]
+  _cov '{"skippedManifests":[],"policyDegradations":[{"component":"somethingElse","reason":"x"}],"degraded":true,"evaluatedControls":30,"totalControls":30}'
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "INCOMPLETE" ]
+  [[ "$output" == *"somethingElse"* ]]
+}
+
+@test "a policyDegradation entry of an unknown shape is ERROR" {
+  _cov '{"skippedManifests":[],"policyDegradations":["a plain string"],"degraded":true,"evaluatedControls":30,"totalControls":30}'
+  _assert_error
+  _cov '{"skippedManifests":[],"policyDegradations":[{"reason":"no component"}],"degraded":true,"evaluatedControls":30,"totalControls":30}'
+  _assert_error
+  _cov '{"skippedManifests":[],"policyDegradations":[7],"degraded":true,"evaluatedControls":30,"totalControls":30}'
   _assert_error
 }
 
@@ -565,10 +590,11 @@ EOF
   n=0
   while IFS= read -r line; do
     case "$line" in ''|'#'*) continue ;; esac
-    [ -e "$root/$line" ] || { echo "missing: $line" >&2; return 1; }
     n=$((n + 1))
+    case "$line" in *'*'*|*'?'*|*'['*|'!'*) continue ;; esac     # a pattern, not a path
+    [ -e "$root/$line" ] || { echo "missing: $line" >&2; return 1; }
   done < "$root/.kubescapeignore"
-  [ "$n" -eq 3 ]
+  [ "$n" -ge 1 ]
 }
 
 @test "a .kubescapeignore at the scanned root is logged with its pattern count and put in the report" {
@@ -591,10 +617,92 @@ EOF
   _cov '{"skippedManifests":[{"path":"'"$BATS_TEST_TMPDIR"'/repo/::error::x\u001b[31m.yaml","reason":"##[error]bad\u001b[0m::warning::y"}],"evaluatedControls":30,"totalControls":30}'
   [ "$status" -eq 0 ]
   [ "$(jq -r '.unscanned_count' "$SEC_OUTPUT_DIR/k8s/report.json")" = "1" ]
-  [[ "$output" == *"errorx"*"error]bad"*"warningy"* ]]
+  [[ "$output" == *"error x"*"error]bad"*"warning y"* ]]
   for text in "$output" "$(cat "$SEC_OUTPUT_DIR/k8s/report.json")" "$(jq -r '.unscanned[0].reason' "$SEC_OUTPUT_DIR/k8s/report.json")"; do
     [[ "$text" != *"::"* ]]
     [[ "$text" != *"##["* ]]
     [[ "$text" != *"${esc}"* ]]
   done
+}
+
+@test "RED with something not scanned and an empty SARIF writes the SARIF without runs; with a SARIF result it keeps the run" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  root="$(_repo)"
+  printf '%s' '{"results":[{"resourceID":"a","controls":[{"controlID":"C-0035","status":{"status":"failed"}}]}]}' > "$BATS_TEST_TMPDIR/one.json"
+  KUBESCAPE_COVERAGE="$(_skipped_cov)" KUBESCAPE_JSON_FIXTURE="$BATS_TEST_TMPDIR/one.json" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "RED" ]
+  jq -e '.runs == []' "$SEC_OUTPUT_DIR/k8s/k8s.sarif"
+  _two_results
+  KUBESCAPE_COVERAGE="$(_skipped_cov)" KUBESCAPE_SARIF_FIXTURE="$BATS_TEST_TMPDIR/two.sarif" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "RED" ]
+  jq -e '.runs | length == 1' "$SEC_OUTPUT_DIR/k8s/k8s.sarif"
+  # nothing left out: the empty run stays, as before
+  KUBESCAPE_JSON_FIXTURE="$BATS_TEST_TMPDIR/one.json" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  jq -e '.runs | length == 1' "$SEC_OUTPUT_DIR/k8s/k8s.sarif"
+}
+
+@test "without jq the run stops with the normal message and report.json is valid JSON with ERROR" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  farm="$BATS_TEST_TMPDIR/farm"; mkdir -p "$farm"
+  for f in /usr/bin/*; do [ "${f##*/}" = jq ] || ln -sf "$f" "$farm/${f##*/}"; done
+  ln -sf "$(command -v yq)" "$farm/yq"
+  PATH="$farm" run /usr/bin/bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"missing required command"*"jq"* ]]
+  # parsed with the real jq, from outside the farm
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "ERROR" ]
+}
+
+@test "the merged SARIF is put in place last: a run that stops while the report is written leaves the empty one" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  root="$(_repo)"
+  real="$(command -v jq)"
+  cat > "$BATS_TEST_TMPDIR/bin/jq" <<EOF
+#!/usr/bin/env bash
+case "\$*" in *"--argjson unscanned_count"*) exit 1 ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+  _two_results
+  KUBESCAPE_SARIF_FIXTURE="$BATS_TEST_TMPDIR/two.sarif" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -ne 0 ]
+  jq -e '.runs == []' "$SEC_OUTPUT_DIR/k8s/k8s.sarif"
+  [ "$(jq -r '.status' "$SEC_OUTPUT_DIR/k8s/report.json")" = "ERROR" ]
+  [ "$(jq -r '.reason' "$SEC_OUTPUT_DIR/k8s/report.json")" = "the run did not finish" ]
+}
+
+@test "removing a command sequence cannot build a new one" {
+  _cov '{"skippedManifests":[{"path":"'"$BATS_TEST_TMPDIR"'/repo/####[[add-mask]x","reason":":##[:error"}],"evaluatedControls":30,"totalControls":30}'
+  [ "$status" -eq 0 ]
+  for text in "$output" "$(cat "$SEC_OUTPUT_DIR/k8s/report.json")"; do
+    [[ "$text" != *"::"* ]]
+    [[ "$text" != *"##["* ]]
+  done
+  [[ "$output" == *"add-mask"* ]]
+}
+
+@test "a control ID from the SARIF is cleaned too" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 0
+  root="$(_repo)"
+  printf '%s' '{"version":"2.1.0","runs":[{"results":[]}]}' > "$BATS_TEST_TMPDIR/e.sarif"
+  printf '%s' '{"results":[{"resourceID":"a","controls":[{"controlID":"::error::x","status":{"status":"failed"}}]}]}' > "$BATS_TEST_TMPDIR/j.json"
+  KUBESCAPE_SARIF_FIXTURE="$BATS_TEST_TMPDIR/e.sarif" KUBESCAPE_JSON_FIXTURE="$BATS_TEST_TMPDIR/j.json" run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"::"* ]]
+  [[ "$(cat "$SEC_OUTPUT_DIR/k8s/report.json")" != *"::"* ]]
+}
+
+@test "the .kubescapeignore pattern count is logged before the scan, so an error run shows it too" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_kubescape 1
+  root="$(_repo)"
+  printf '*\n' > "$root/.kubescapeignore"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"1 pattern(s)"* ]]
 }
