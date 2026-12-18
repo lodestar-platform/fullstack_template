@@ -11,6 +11,8 @@
 # versions used here. The stub package ships <prefix>/stub/<package>.so holding its version.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   umask 022
   REPO_ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
@@ -28,6 +30,11 @@ setup() {
   cat > "$STUBS/apt-get" <<'SH'
 #!/usr/bin/env bash
 echo "apt-get $*" >> "$CALLS"
+if [[ "$1" == download && -n "${STUB_BLOCK:-}" ]]; then
+  # Say that the download runs, then wait until the test ends the group.
+  echo up > "$STUB_BLOCK.ready"
+  read -r _ < "$STUB_BLOCK.hold"
+fi
 [[ "$1" != update || -z "${STUB_UPDATE_FAILS:-}" ]] || { echo "E: Failed to fetch" >&2; exit 100; }
 [[ "$1" == download ]] || exit 0
 [[ -z "${STUB_GONE:-}" ]] || { echo "E: Version not found" >&2; exit 100; }
@@ -69,6 +76,7 @@ payload() {
 }
 case "$1" in
   --fsys-tarfile)
+    [[ -z "${STUB_TAR_RC:-}" ]] || exit "$STUB_TAR_RC"
     d="$(mktemp -d)"
     chmod 755 "$d"
     payload "$2" "$d"
@@ -92,6 +100,11 @@ case "$1" in
     [[ -z "${STUB_CONFFILE:-}" ]] || printf '/etc/stub/%s.conf\n' "$pkg" > "$3/conffiles" ;;
   *) exit 2 ;;
 esac
+SH
+  cat > "$STUBS/sed" <<'SH'
+#!/usr/bin/env bash
+[[ -z "${STUB_SED_FAILS:-}" || "$*" != *"-E"* ]] || exit 4
+exec /usr/bin/sed "$@"
 SH
   chmod +x "$STUBS"/*
   export PATH="$STUBS:$PATH"
@@ -299,7 +312,104 @@ fix() {
 }
 
 @test "a base without dpkg records is refused" {
-  DEBIAN_FIXES="libc6=2.41-12+deb13u5" run bash "$SCRIPT" "$BATS_TEST_TMPDIR/nowhere" "$OUT"
-  [ "$status" -ne 0 ]
+  mkdir -p "$BATS_TEST_TMPDIR/empty-base"
+  DEBIAN_FIXES="libc6=2.41-12+deb13u5" run bash "$SCRIPT" "$BATS_TEST_TMPDIR/empty-base" "$OUT"
+  [ "$status" -eq 1 ]
   [[ "$output" == *"no dpkg records at"* ]]
+}
+
+@test "-h and --help print the usage on stdout and exit 0 before anything is read" {
+  for flag in -h --help; do
+    run --separate-stderr bash "$SCRIPT" "$flag" "$BATS_TEST_TMPDIR/nowhere"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"<base-root>"*"<out-dir>"* ]]
+    [[ "$output" == *"DEBIAN_FIXES="*"libc6="* ]]
+    [[ "$output" == *"Exit codes"* ]]
+    [ -z "$stderr" ]
+  done
+  [ ! -e "$OUT" ]
+  [ ! -s "$CALLS" ]
+}
+
+@test "a wrong number of arguments exits 2 with one line and the usage hint" {
+  for args in "" "$BASE" "$BASE $OUT extra"; do
+    # shellcheck disable=SC2086
+    run --separate-stderr bash "$SCRIPT" $args
+    [ "$status" -eq 2 ]
+    [ "${#lines[@]}" -eq 0 ]
+    [ "$(printf '%s\n' "$stderr" | wc -l)" -eq 1 ]
+    [[ "$stderr" == *"--help"* ]]
+  done
+  [ ! -s "$CALLS" ]
+}
+
+@test "an unknown option exits 2 with one line and the usage hint" {
+  run --separate-stderr bash "$SCRIPT" --frobnicate "$BASE" "$OUT"
+  [ "$status" -eq 2 ]
+  [ "$(printf '%s\n' "$stderr" | wc -l)" -eq 1 ]
+  [[ "$stderr" == *"unknown option --frobnicate"*"--help"* ]]
+  [ ! -e "$OUT" ]
+}
+
+@test "a base-root that is not a directory exits 2 with one line and the usage hint" {
+  : > "$BATS_TEST_TMPDIR/a-file"
+  for path in "$BATS_TEST_TMPDIR/nowhere" "$BATS_TEST_TMPDIR/a-file"; do
+    DEBIAN_FIXES="" run --separate-stderr bash "$SCRIPT" "$path" "$OUT"
+    [ "$status" -eq 2 ]
+    [ "$(printf '%s\n' "$stderr" | wc -l)" -eq 1 ]
+    [[ "$stderr" == *"is not a directory"*"--help"* ]]
+  done
+  [ ! -e "$OUT" ]
+}
+
+@test "an unguarded failure names the line, the command and the exit code once and keeps the code" {
+  STUB_TAR_RC=7 fix "libc6=2.41-12+deb13u5"
+  [ "$status" -eq 7 ]
+  line="$(grep -n 'dpkg-deb --fsys-tarfile' "$SCRIPT" | head -n 1 | cut -d: -f1)"
+  [[ "$output" == *"debian-fixes: line $line: "*"dpkg-deb --fsys-tarfile"*"failed (exit 7)"* ]]
+  [ "$(grep -c 'failed (exit' <<< "$output")" -eq 1 ]
+}
+
+@test "a refusal does not also print the error report" {
+  fix "libc6=2.41-12+deb13u4"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"failed (exit"* ]]
+}
+
+@test "a failing sed inside the dropped-files check fails the build instead of passing it" {
+  STUB_SED_FAILS=1 fix "libc6=2.41-12+deb13u5"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"unpacked libc6"* ]]
+}
+
+# A signal during the download: the stand-in says it runs, then waits on a fifo; the whole process group
+# gets the signal, as a terminal's Ctrl-C would send it. A background job starts with INT ignored, so perl
+# resets it before it runs the script.
+signal_during_download() {
+  local pid rc=0
+  mkdir -p "$BATS_TEST_TMPDIR/tmp"
+  mkfifo "$BATS_TEST_TMPDIR/blk.ready" "$BATS_TEST_TMPDIR/blk.hold"
+  # shellcheck disable=SC2016
+  reset='$SIG{INT} = "DEFAULT"; exec @ARGV'
+  env STUB_BLOCK="$BATS_TEST_TMPDIR/blk" TMPDIR="$BATS_TEST_TMPDIR/tmp" DEBIAN_FIXES="libc6=2.41-12+deb13u5" \
+    setsid perl -e "$reset" bash "$SCRIPT" "$BASE" "$OUT" > /dev/null 2>&1 &
+  pid=$!
+  read -r -t 10 < "$BATS_TEST_TMPDIR/blk.ready"
+  [ -n "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+  kill -"$1" -- "-$pid"
+  wait "$pid" || rc=$?
+  [ "$rc" -eq "$2" ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+@test "INT during a download ends the script with 130 and removes the temporary folder" {
+  signal_during_download INT 130
+}
+
+@test "TERM during a download ends the script with 143 and removes the temporary folder" {
+  signal_during_download TERM 143
+}
+
+@test "HUP during a download ends the script with 129 and removes the temporary folder" {
+  signal_during_download HUP 129
 }

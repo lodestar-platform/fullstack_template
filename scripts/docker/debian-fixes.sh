@@ -3,7 +3,17 @@
 #
 # Usage (the debian-fixes stage of each Dockerfile, a Debian stage of the base's release, run as root):
 #   DEBIAN_FIXES="<package>=<version> ..." debian-fixes.sh <base-root> <out-dir>
+#   debian-fixes.sh -h | --help
 # <base-root> is a copy of the runtime base's filesystem; the runtime stage copies <out-dir> over the base.
+#
+# Variables:
+#   DEBIAN_FIXES  the fixes, "<package>=<version>" separated by spaces or newlines; empty or unset means none
+#                 (example: DEBIAN_FIXES="libc6=2.41-12+deb13u5 libc-bin=2.41-12+deb13u5").
+#
+# Exit codes: 0 done (or help); 1 the build is refused (an entry, the base, a download or a check);
+# 2 wrong use (arguments, unknown option, <base-root> not a directory); 129, 130, 143 ended by HUP, INT, TERM.
+#
+# standard S04: copied alone into a bare image stage, so it sources no library
 #
 # A distroless base is rebuilt from Debian some days after Debian publishes a fix; until then the
 # vulnerability gate fails on every image built from it. DEBIAN_FIXES lists the fixed packages,
@@ -26,7 +36,22 @@
 # A path the base does not have is added and logged. (The base's record lists only the package's regular
 # files, so a symlink or conffile a fixed version drops cannot be detected; a stable-release fix does
 # not drop them.) An empty list writes an empty <out-dir> and fetches nothing.
-set -euo pipefail
+set -Eeuo pipefail
+
+main_pid=$BASHPID
+# An unguarded failure: name the line, the command and the exit code once, and keep the code.
+# A failure inside a substitution or subshell is reported by the shell that ran it.
+on_err() {
+  local rc="$1"
+  [[ "$BASHPID" == "$main_pid" ]] || exit "$rc"
+  trap - ERR
+  echo "debian-fixes: line $2: '$3' failed (exit $rc)" >&2
+  exit "$rc"
+}
+trap 'on_err "$?" "$LINENO" "$BASH_COMMAND"' ERR
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 DOC="wiki/containerization.md#debian-fixes-the-base-has-not-shipped-yet"
 
@@ -39,9 +64,42 @@ note() {
   echo "debian-fixes: $*"
 }
 
-[[ $# -eq 2 ]] || die "usage: debian-fixes.sh <base-root> <out-dir>"
+usage() {
+  cat << 'EOF'
+Usage: DEBIAN_FIXES="<package>=<version> ..." debian-fixes.sh <base-root> <out-dir>
+       debian-fixes.sh -h | --help
+
+Lay Debian's fix for a package over a distroless base that has not shipped it yet.
+
+  <base-root>   a copy of the runtime base's filesystem (a directory, read only)
+  <out-dir>     where the fixed packages are unpacked (made if missing)
+
+  DEBIAN_FIXES  the fixes, separated by spaces or newlines; empty means none
+                example: DEBIAN_FIXES="libc6=2.41-12+deb13u5"
+
+Exit codes: 0 done (or help); 1 the build is refused; 2 wrong use;
+129, 130, 143 ended by HUP, INT, TERM.
+EOF
+}
+
+misuse() {
+  echo "debian-fixes: $* (see --help)" >&2
+  exit 2
+}
+
+for arg in "$@"; do
+  if [[ "$arg" == -h || "$arg" == --help ]]; then
+    usage
+    exit 0
+  fi
+done
+for arg in "$@"; do
+  [[ "$arg" != -* ]] || misuse "unknown option $arg"
+done
+[[ $# -eq 2 ]] || misuse "expected <base-root> <out-dir>, got $# arguments"
 base="$1"
 out="$2"
+[[ -d "$base" ]] || misuse "<base-root> $base is not a directory"
 mkdir -p "$out"
 
 fixes=()
@@ -53,12 +111,12 @@ fi
 status_dir="$base/var/lib/dpkg/status.d"
 [[ -d "$status_dir" ]] || die "no dpkg records at $status_dir"
 
-# field RECORD NAME — the value of a field that the record holds exactly once.
+# field RECORD NAME VAR — set VAR to the value of a field that the record holds exactly once.
 field() {
   local value
   value="$(sed -n "s/^$2: //p" "$1")"
   [[ -n "$value" && "$value" != *$'\n'* ]] || die "the base's record $1 must hold exactly one $2 field"
-  printf '%s' "$value"
+  printf -v "$3" '%s' "$value"
 }
 
 # kind PATH — file, dir, link or none.
@@ -74,7 +132,7 @@ kind() {
 # no symlink of the base on the way, the same type, and a directory keeps the base's mode and owner.
 # WHAT names what ships the path, for the messages. PATH is relative; empty is the root.
 check_path() {
-  local what="$1" path="$2" prefix="" theirs ours i parts=()
+  local what="$1" path="$2" prefix="" theirs ours i parts=() ours_stat base_stat
   [[ -z "$path" ]] || IFS=/ read -r -a parts <<< "$path"
   for ((i = 0; i < ${#parts[@]} - 1; i++)); do
     prefix="${prefix:+$prefix/}${parts[i]}"
@@ -89,13 +147,17 @@ check_path() {
     die "$what ships the directory /$path, a symlink in the base: the copy would replace the link"
   elif [[ "$theirs" != "$ours" ]]; then
     die "$what ships /$path as a $ours, the base has a $theirs"
-  elif [[ "$ours" == dir && "$(stat -c '%a %u %g' "$out/$path")" != "$(stat -c '%a %u %g' "$base/$path")" ]]; then
-    die "$what ships /$path with another mode or owner than the base's (mode uid gid:" \
-      "$(stat -c '%a %u %g' "$out/$path") vs $(stat -c '%a %u %g' "$base/$path"))"
+  elif [[ "$ours" == dir ]]; then
+    ours_stat="$(stat -c '%a %u %g' "$out/$path")"
+    base_stat="$(stat -c '%a %u %g' "$base/$path")"
+    [[ "$ours_stat" == "$base_stat" ]] ||
+      die "$what ships /$path with another mode or owner than the base's (mode uid gid:" \
+        "$ours_stat vs $base_stat)"
   fi
 }
 
 arch="$(dpkg --print-architecture)"
+name="" have="" base_arch="" # set by field
 declare -A listed=()
 specs=()
 for fix in "${fixes[@]}"; do
@@ -107,9 +169,9 @@ for fix in "${fixes[@]}"; do
   listed[$pkg]=1
   record="$status_dir/$pkg"
   [[ -f "$record" ]] || die "the base does not ship $pkg: remove '$fix' from DEBIAN_FIXES"
-  name="$(field "$record" Package)"
-  have="$(field "$record" Version)"
-  base_arch="$(field "$record" Architecture)"
+  field "$record" Package name
+  field "$record" Version have
+  field "$record" Architecture base_arch
   [[ "$name" == "$pkg" ]] || die "the base's record $record is for $name, not $pkg"
   [[ "$base_arch" == "$arch" || "$base_arch" == all ]] ||
     die "the base's $pkg is for $base_arch, this stage is $arch"
@@ -125,7 +187,7 @@ for fix in "${fixes[@]}"; do
 done
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "${work:?}"' EXIT
 # apt downloads as its unprivileged _apt user (as Debian images have it), which needs to write the directory.
 if [[ $EUID -eq 0 ]] && id _apt > /dev/null 2>&1; then
   chown _apt "$work"
@@ -178,9 +240,10 @@ for spec in "${specs[@]}"; do
   fi
   if [[ -f "$status_dir/$pkg.md5sums" ]]; then
     [[ -f "$records/$pkg.md5sums" ]] || die "the fixed $pkg has no md5sums, the base's record has"
-    dropped="$(LC_ALL=C comm -23 \
-      <(sed -E 's/^[0-9a-f]+ +//' "$status_dir/$pkg.md5sums" | LC_ALL=C sort) \
-      <(sed -E 's/^[0-9a-f]+ +//' "$records/$pkg.md5sums" | LC_ALL=C sort))"
+    # The two sorted lists are files, not process substitutions, so a failing sed or sort stops the build.
+    sed -E 's/^[0-9a-f]+ +//' "$status_dir/$pkg.md5sums" | LC_ALL=C sort > "$work/$pkg.base-files"
+    sed -E 's/^[0-9a-f]+ +//' "$records/$pkg.md5sums" | LC_ALL=C sort > "$work/$pkg.fixed-files"
+    dropped="$(LC_ALL=C comm -23 "$work/$pkg.base-files" "$work/$pkg.fixed-files")"
     [[ -z "$dropped" ]] ||
       die "the fixed $pkg no longer ships files the base has, and copying over the base cannot remove them: $dropped"
   fi
