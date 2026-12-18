@@ -5,7 +5,9 @@
 # wheel), installed inline here. What it scans, the states and the uploaded SARIF are
 # described in wiki/ci-cd.md (Advisory vs blocking); the rule here is: anything unexpected is
 # a tool error (status ERROR, exit 1), a misconfiguration is advisory (RED, exit 0), and no
-# finding with a file not scanned is INCOMPLETE (exit 0, the files listed in report.json).
+# finding with a file not scanned is INCOMPLETE (exit 0, the files listed in report.json). The
+# check is per file: a second document in a file that Checkov did read (a Job with only
+# `generateName`, a container named `${APP}`) can be left out without a word.
 #
 # Usage: scan-iac.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 #   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
@@ -151,7 +153,7 @@ fi
 # shellcheck disable=SC2016
 _py() {
   python3 -I -c '
-import os, re, sys, urllib.parse
+import json, os, re, sys, urllib.parse
 mode, root, tmp, pats = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 regs = []
 for p in pats:
@@ -173,6 +175,19 @@ def read(path):
         return b""
 WORKLOAD = rb"(?m)^kind:\s*(Pod|Deployment|StatefulSet|DaemonSet|ReplicaSet|ReplicationController|Job|CronJob)\s*$"
 JSONWORKLOAD = rb"\"kind\"\s*:\s*\"(Pod|Deployment|StatefulSet|DaemonSet|ReplicaSet|ReplicationController|Job|CronJob)\""
+KINDS = ("Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job", "CronJob")
+def jsonworkload(body):
+    # a JSON file that parses: a workload is its own top-level kind (or an item of a List);
+    # a nested kind (a scaleTargetRef, an AdmissionReview) is not. One that does not parse
+    # is searched as text.
+    try:
+        d = json.loads(body)
+    except ValueError:
+        return bool(re.search(JSONWORKLOAD, body) and re.search(rb"\"apiVersion\"\s*:", body))
+    def one(x):
+        return isinstance(x, dict) and x.get("kind") in KINDS and "apiVersion" in x
+    items = d.get("items") if isinstance(d, dict) and d.get("kind") == "List" else None
+    return one(d) or (isinstance(items, list) and any(one(i) for i in items))
 def out(*items):
     sys.stdout.write("".join(i + "\0" for i in items))
 if mode == "prep":
@@ -200,7 +215,7 @@ if mode == "prep":
         if f.endswith((".yaml", ".yml", ".json")) and not hidden(f) and not any(t.match(f) for t in tpls):
             body = read(f) if body is None else body
             if f.endswith(".json"):
-                if re.search(JSONWORKLOAD, body) and re.search(rb"\"apiVersion\"\s*:", body):
+                if jsonworkload(body):
                     cand.append(f)
             elif re.search(WORKLOAD, body) and re.search(rb"(?m)^apiVersion:", body):
                 cand.append(f)
@@ -315,6 +330,35 @@ _norecord() {
      | ((.passed_checks // []) + (.failed_checks // []) + (.skipped_checks // []))[] | .file_path | tostring | sub("^(\\./|/)+"; "")] as $r
     | ($l | split("\u0000") | .[:-1])[] | select(. as $f | $r | index($f) | not) | ., "\u0000"' "$1"
 }
+# _unread JSON LIST BASE WHY USEYQ — add to unscanned each path of LIST (relative to BASE) that no
+# Kubernetes record of JSON names. With `quiet: true` in the repository's Checkov settings Checkov
+# writes no passed_checks: nothing can be judged by the records, so only the files yq cannot parse
+# are listed, and it is said once.
+quiet_warned=0
+_unread() {
+  local has f why
+  if ! has="$(jq -r '[if type == "array" then .[] else . end | select(.check_type? == "kubernetes") | (.results // {}) | has("passed_checks")] | all' "$1")"; then
+    tool_error=1; error "checkov tool error: its records in ${1##*/} cannot be read"; return 0
+  fi
+  if [ "$has" = true ]; then
+    _norecord "$1" "$2" > "$tmp/norecord" || { tool_error=1; error "checkov tool error: its records in ${1##*/} cannot be read"; return 0; }
+  else
+    if [ "$quiet_warned" -eq 0 ]; then
+      quiet_warned=1
+      warn "checkov: its settings hide the passed checks (quiet: true), so the files it read cannot be told: only the files yq cannot parse are listed"
+    fi
+    cp "$2" "$tmp/norecord"
+  fi
+  while IFS= read -r -d '' f; do
+    why="$4"
+    if [ "$yq_ok" -eq 1 ] && ! "$YQ_BIN" e true "$3/$f" >/dev/null 2>&1; then
+      [ "$5" -eq 0 ] || why="yq cannot parse it, so Checkov drops it"
+    elif [ "$has" != true ]; then
+      continue
+    fi
+    printf '%s\0%s\0' "$f" "$why" >> "$tmp/unscanned"
+  done < "$tmp/norecord"
+}
 # _not_cfn FILE — FILE is no CloudFormation template (no top-level Resources or AWSTemplateFormatVersion).
 _not_cfn() { [ -f "$1" ] && ! grep -Eq '^(Resources|AWSTemplateFormatVersion):|"(Resources|AWSTemplateFormatVersion)"[[:space:]]*:' "$1"; }
 
@@ -381,12 +425,16 @@ _scan() {
     # CloudFormation parsing error counts only for a CloudFormation file: Checkov also tries every
     # YAML and JSON file as one.
     local named=0 ign=0 t pth i
-    while IFS= read -r -d '' t && IFS= read -r -d '' pth; do
-      named=$((named + 1))
-      if [ "$t" = cloudformation ] && _not_cfn "$2/$pth"; then ign=$((ign + 1)); continue; fi
-      printf '%s\0%s\0' "$pth" "Checkov could not parse it${1:+ (rendered chart)}" >> "$tmp/unscanned"
-    done < <(jq -j --arg root "${2%/}/" '(if type == "array" then .[] else . end) | (.check_type // "") as $t | .results.parsing_errors[]?
-      | $t, "\u0000", (tostring | ltrimstr($root) | sub("^(\\./|/)+"; "")), "\u0000"' "$json")
+    if jq -j --arg root "${2%/}/" '(if type == "array" then .[] else . end) | (.check_type // "") as $t | .results.parsing_errors[]?
+      | $t, "\u0000", (tostring | ltrimstr($root) | sub("^(\\./|/)+"; "")), "\u0000"' "$json" > "$tmp/pe"; then
+      while IFS= read -r -d '' t && IFS= read -r -d '' pth; do
+        named=$((named + 1))
+        if [ "$t" = cloudformation ] && _not_cfn "$2/$pth"; then ign=$((ign + 1)); continue; fi
+        printf '%s\0%s\0' "$pth" "Checkov could not parse it${1:+ (rendered chart)}" >> "$tmp/unscanned"
+      done < "$tmp/pe"
+    else
+      tool_error=1; error "checkov tool error: its parsing errors in ${json##*/} cannot be read"
+    fi
     for ((i = 1; i <= p - named; i++)); do
       printf '%s\0%s\0' "(not named by Checkov) #${i}" "a parsing error that Checkov does not name${1:+ (rendered chart)}" >> "$tmp/unscanned"
     done
@@ -409,13 +457,7 @@ if [ -n "$raw_k8s" ] && ! jq -e '[if type == "array" then .[] else . end | selec
   tool_error=1; error "checkov tool error: no kubernetes result, although $(_cl "$raw_k8s") is a Kubernetes workload"
 fi
 # A raw workload file that shows in none of Checkov's records was not read.
-if [ "$tool_error" -eq 0 ]; then
-  while IFS= read -r -d '' _f; do
-    _why="Checkov read no resource in it"
-    if [ "$yq_ok" -eq 1 ] && ! "$YQ_BIN" e true "$REPO_ROOT/$_f" >/dev/null 2>&1; then _why="yq cannot parse it, so Checkov drops it"; fi
-    printf '%s\0%s\0' "$_f" "$_why" >> "$tmp/unscanned"
-  done < <(_norecord "$out_abs/checkov.json" "$tmp/candidates")
-fi
+[ "$tool_error" -ne 0 ] || _unread "$out_abs/checkov.json" "$tmp/candidates" "$REPO_ROOT" "Checkov read no resource in it" 1
 if [ "$helm_state" = "scanned" ]; then
   # No --skip-path here: the skipped files are already gone, and the patterns are about
   # repository paths.
@@ -425,9 +467,7 @@ if [ "$helm_state" = "scanned" ]; then
   if [ "$rendered_kind" = kind=1 ] && [ "$scan_r" -eq 0 ]; then
     tool_error=1; error "checkov tool error: the rendered charts hold workloads, but Checkov read 0 resources from them"
   elif [ "$tool_error" -eq 0 ]; then
-    while IFS= read -r -d '' _f; do
-      printf '%s\0%s\0' "$_f" "Checkov read no resource in this rendered file; skip its template in the repository (CK_SKIP_PATHS)" >> "$tmp/unscanned"
-    done < <(_norecord "$out_abs/checkov-charts.json" "$tmp/rendered_workloads")
+    _unread "$out_abs/checkov-charts.json" "$tmp/rendered_workloads" "$tmp/render" "Checkov read no resource in this rendered file; skip its template in the repository (CK_SKIP_PATHS)" 0
   fi
 else
   printf '%s\n' '{"runs":[]}' > "$tmp/iac-charts.sarif.json"

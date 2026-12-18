@@ -117,31 +117,36 @@ entry() { # check_type resources [passed records] [parsing errors count] [parsin
 seen="$CHECKOV_SEEN"; [ "$chart" -eq 0 ] || seen="$CHART_SEEN"
 # A record (file_path, as the real tool writes it: "/" and the path below the scanned folder) for each
 # workload file it can read. It drops a file that does not parse, one with `{{` or a custom tag, and a
-# JSON file without an apiVersion, without a word.
+# JSON or YAML file without an apiVersion, without a word. CHECKOV_QUIET (the `quiet: true` setting)
+# leaves out the passed checks; CHECKOV_PASSED_BAD / CHART_PASSED_BAD makes the records unreadable.
 passed="$(while IFS= read -r f; do
   case "$f" in *.yaml|*.yml|*.json) ;; *) continue ;; esac
   grep -qE '^kind:[[:space:]]*(Pod|Deployment|StatefulSet|DaemonSet|Job|CronJob)[[:space:]]*$|"kind"[[:space:]]*:[[:space:]]*"(Pod|Job)"' "$f" || continue
   ! grep -q '{{' "$f" || continue
   ! grep -q ': !' "$f" || continue
-  case "$f" in *.json) grep -q '"apiVersion"' "$f" || continue ;; esac
+  case "$f" in *.json) grep -q '"apiVersion"' "$f" || continue ;; *) grep -q '^apiVersion:' "$f" || continue ;; esac
   yq e true "$f" >/dev/null 2>&1 || continue
   jq -nc --arg p "/${f#./}" '{check_id:"CKV_K8S_1",file_path:$p}'
 done < "$seen" | jq -sc .)"
+if [ "$chart" -eq 0 ]; then [ -z "${CHECKOV_PASSED_BAD:-}" ] || passed='"oops"'; else [ -z "${CHART_PASSED_BAD:-}" ] || passed='"oops"'; fi
 cpe="$(jq -nc --arg p "${CHECKOV_CFN_PARSE_FILES:-}" '$p | split(" ") | map(select(length > 0))')"
 records=0; [ -z "$uris$supp" ] || records=1
 while IFS= read -r f; do
   ! grep -qE '^kind:[[:space:]]*(Pod|Deployment|StatefulSet|Job|CronJob)[[:space:]]*$' "$f" || records=1
 done < "$seen"
 [ "$records" -eq 1 ] || [[ "$mode" != list && "$mode" != object ]] || mode=flat
+[ "$mode" != flat ] || [ "$cpe" = '[]' ] || mode=cfnonly
 case "$mode" in
   list)    json="$( { entry kubernetes "$res" "$passed"; failed='[]' entry terraform 1; [ "$cpe" = '[]' ] || failed='[]' entry cloudformation 0 '[]' "$(jq length <<< "$cpe")" "$cpe"; } | jq -sc .)" ;;
   object)  json="$(entry kubernetes "$res" "$passed")" ;;
+  cfnonly) json="$(failed='[]' entry cloudformation 0 '[]' "$(jq length <<< "$cpe")" "$cpe" | jq -sc .)" ;;
   flat)    json="{\"passed\":0,\"failed\":0,\"skipped\":0,\"parsing_errors\":$parse,\"resource_count\":0,\"checkov_version\":\"0.0.0\"}" ;;
   empty)   json='{}' ;;
   newline) json='' ;;
   invalid) json='this is not json' ;;
   none)    exit "$rc" ;;
 esac
+[ -z "${CHECKOV_QUIET:-}" ] || json="$(jq -c 'if type == "array" then map(del(.results.passed_checks)) else del(.results.passed_checks) end' <<< "$json")"
 write() { # format content path
   case "$sarif_kind:$1" in
     missing:sarif) return 0 ;;
@@ -230,8 +235,8 @@ _stub_rust() {
 _chart() {
   mkdir -p "$1/$2/templates"
   printf '%s\n' "apiVersion: v2" "name: $3" "version: 0.1.0" ${4:+"type: $4"} > "$1/$2/Chart.yaml"
-  printf '%s\n' "kind: Pod" > "$1/$2/templates/a.yaml"
-  printf '%s\n' "kind: Pod" > "$1/$2/templates/b.yaml"
+  printf '%s\n' "apiVersion: v1" "kind: Pod" > "$1/$2/templates/a.yaml"
+  printf '%s\n' "apiVersion: v1" "kind: Pod" > "$1/$2/templates/b.yaml"
 }
 
 # _repo_raw — a fixture repo root with raw manifests only, among them names with a space,
@@ -1413,14 +1418,17 @@ metadata:
   [ "$(yq -r '.parsing_errors' "$SEC_OUTPUT_DIR/iac/report.json")" -eq 2 ]
 }
 
-@test "a CloudFormation parsing error on a file that is no template does not make a scan of nothing else an ERROR" {
+@test "a CloudFormation parsing error on a file that is no template counts for nothing: a repository of only a ConfigMap is SKIPPED, not an ERROR" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
-  root="$(_repo_raw)"
+  root="$BATS_TEST_TMPDIR/cm"
+  mkdir -p "$root/deploy"
+  printf '%s\n' 'apiVersion: v1' 'kind: ConfigMap' '---' 'apiVersion: v1' 'kind: ConfigMap' > "$root/deploy/cm.yaml"
   _stub_checkov 0
-  export CHECKOV_MODE=list CHECKOV_CFN_PARSE_FILES="./deploy/x.yaml"
+  export CHECKOV_CFN_PARSE_FILES="./deploy/cm.yaml"
   run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
   [ "$status" -eq 0 ]
-  [ "$(_status)" = "GREEN" ]
+  [ "$(_status)" = "SKIPPED" ]
+  [ "$(yq -r '.parsing_errors' "$SEC_OUTPUT_DIR/iac/report.json")" -eq 0 ]
 }
 
 @test "a JSON file with a comment and a kind, and no apiVersion, is no candidate (Checkov never reads it)" {
@@ -1496,4 +1504,82 @@ metadata:
   [ "$status" -eq 1 ]
   [[ "$output" == *"a error b.yaml is a Kubernetes workload"* ]]
   [[ "$output" != *"::"* ]]
+}
+
+@test "records that cannot be read are an ERROR, never 'nothing was dropped': the repository scan and the rendered charts" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/ok.yaml"
+  _stub_checkov 0
+  CHECKOV_PASSED_BAD=1 run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [ "$(_status)" = "ERROR" ]
+  [[ "$output" == *"records in checkov.json cannot be read"* ]]
+  root="$(_repo)"
+  CHART_PASSED_BAD=1 run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 1 ]
+  [ "$(_status)" = "ERROR" ]
+  [[ "$output" == *"records in checkov-charts.json cannot be read"* ]]
+}
+
+@test "a valid JSON workload-looking file with a nested kind (a HorizontalPodAutoscaler, an AdmissionReview) is no candidate" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' '{"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler", "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment"}}}' > "$root/deploy/hpa.json"
+  printf '%s\n' '{"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview", "request": {"object": {"apiVersion": "v1", "kind": "Pod"}}}' > "$root/deploy/review.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  [ "$(_unscanned)" -eq 0 ]
+}
+
+@test "a JSON file that is a List holding a workload is a candidate; one that does not parse is searched as text" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' '{"apiVersion": "v1", "kind": "List", "items": [{"apiVersion": "v1", "kind": "Pod"}' > "$root/deploy/list.json"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '.unscanned[0].path' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/list.json" ]
+}
+
+@test "quiet: true (no passed checks in the records): said once, and only a file yq cannot parse is listed" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo)"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/ok.yaml"
+  _stub_checkov 0
+  export CHECKOV_QUIET=1 CHART_URIS=
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(_status)" = "GREEN" ]
+  [ "$(_unscanned)" -eq 0 ]
+  [ "$(grep -c "quiet: true" <<< "$output")" -eq 1 ]
+  _broken "$root" deploy/broken.yaml
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '[.unscanned[].path] | join(" ")' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/broken.yaml" ]
+}
+
+@test "two candidates with the same file name in different folders: only the dropped one is listed; a blank in a path works" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  mkdir -p "$root/deploy/a" "$root/deploy/b"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/a/pod.yaml"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' 'metadata: {name: "{{ x }}"}' > "$root/deploy/b/pod.yaml"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' > "$root/deploy/good pod.yaml"
+  printf '%s\n' 'apiVersion: v1' 'kind: Pod' 'metadata: {name: "{{ x }}"}' > "$root/deploy/bad pod.yaml"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "INCOMPLETE" ]
+  [ "$(jq -r '[.unscanned[].path] | join("|")' "$SEC_OUTPUT_DIR/iac/report.json")" = "deploy/b/pod.yaml|deploy/bad pod.yaml" ]
+}
+
+@test "a YAML workload without an apiVersion is no candidate and is not listed" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  root="$(_repo_raw)"
+  printf '%s\n' 'kind: Pod' 'spec: {}' > "$root/deploy/noapi.yaml"
+  _stub_checkov 0
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$(_status)" = "GREEN" ]
 }
