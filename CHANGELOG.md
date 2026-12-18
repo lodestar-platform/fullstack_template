@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **A shell style gate that is switched on one folder at a time, and `shfmt`.** `scripts/ci/shell-lint.sh` (CI's Shellcheck step and `make shellcheck`) still shellchecks every tracked `*.sh` and `*.bats` at the default level. A file in a folder that is not in `scripts/ci/shell-lint-relaxed.txt` also gets shellcheck's `require-variable-braces` and `check-unassigned-uppercase` checks, and a `*.sh` file gets `shfmt -d -i 2 -ci`. The list starts with every folder that holds a shell file, so nothing changes yet; later releases remove one folder at a time. `shfmt` (3.15.0) joins the pinned tools (`scripts/tools.sh install shfmt`, `make tools`), and a root `.shellcheckrc` (`external-sources=true`, `source-path=SCRIPTDIR`) and an `.editorconfig` for `*.sh` and `*.bats` are added. `make shellcheck` now runs the same script as CI.
+
 ### Deprecated
 
 - **The deploy variables take `DEPLOY_` names** (`NAMING.md`, class B). The old names still work and print a ⚠ saying which name to use (the repository variable is the exception, below); they go at the next minor release, and nothing else changes. Move to the new name before then:
@@ -59,6 +63,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **`scripts/ci/check-secrets.sh` no longer prints a detected value into the CI log.** It names the file and the line (`./charts/x/secret.yaml:4: (value hidden)`) and prints nothing of the line itself, the key included: on a line inside a multi-line value, the text before a colon is part of the value. Before, the whole line, value included, went into a log that anyone who can read the run can see.
 - **The frontend runtime image moves to Node.js 26.15.1.** The distroless `nodejs26-debian13` digest in `Dockerfile.frontend` is bumped from the build that bundles Node.js 26.13.1. That build has four High CVEs fixed in 26.15.0 (CVE-2026-143941, CVE-2026-143942, CVE-2026-143943, CVE-2026-143948), and the Release workflow's blocking Grype gate (fail on high, only fixed) failed the frontend image on main. The new base already ships the fixed glibc (`libc6` 2.41-12+deb13u6) and OpenSSL (`libssl3t64` 3.5.10-1~deb13u1), so the frontend's `DEBIAN_FIXES` is empty again; the backend and WAF images keep their pins. Adopters: take the new digest, or let Renovate propose it, and empty the frontend's `DEBIAN_FIXES` with it (the build refuses a fix the base already ships)., the key included: on a line inside a multi-line value, the text before a colon is part of the value. Before, the whole line, value included, went into a log that anyone who can read the run can see.
+
+### Upgrading
+
+- **Optional: list your own shell folders in `scripts/ci/shell-lint-relaxed.local.txt`** (one directory per line, `#` comments allowed). The gate in `scripts/ci/shell-lint.sh` applies the strict checks to every folder not in the template's `scripts/ci/shell-lint-relaxed.txt`; a folder of your own that holds shell files (say `ops`) would get them as soon as the template removes its own folders from that list. Listing it there keeps it on the default-level check until you are ready. Run `scripts/tools.sh install shfmt` (or `make tools`) first, because the strict check needs `shfmt`.
 
 ## [4.6.0] — 2026-12-16
 

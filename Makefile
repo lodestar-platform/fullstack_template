@@ -333,13 +333,7 @@ frontend-deployment-id:
 
 shell-lint:
 	@command -v "$(SHELLCHECK)" >/dev/null 2>&1 || { echo "shellcheck not found on PATH — install it (e.g. 'apk add shellcheck', 'brew install shellcheck', or the VS Code extension) to run this gate locally." >&2; exit 1; }
-	@bash -c 'set -euo pipefail; \
-	  mapfile -t SH   < <(git ls-files "*.sh"); \
-	  mapfile -t BATS < <(git ls-files "*.bats"); \
-	  if (( $${#SH[@]} + $${#BATS[@]} == 0 )); then echo "no tracked shell scripts to lint" >&2; exit 1; fi; \
-	  echo "shellchecking $${#SH[@]} *.sh and $${#BATS[@]} *.bats (default level; .bats parsed as bash)"; \
-	  if (( $${#SH[@]} > 0 ));   then $(SHELLCHECK) "$${SH[@]}";   fi; \
-	  if (( $${#BATS[@]} > 0 )); then $(SHELLCHECK) -s bash "$${BATS[@]}"; fi'
+	@bash scripts/ci/shell-lint.sh "$(SHELLCHECK)"
 
 # Renovate's own validator and a read-only, lookup-only Renovate run, in the pinned container (scripts/renovate-local.sh).
 renovate-validate:
