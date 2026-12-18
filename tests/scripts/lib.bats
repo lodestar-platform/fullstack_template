@@ -195,6 +195,20 @@ fixture() {
   [ "$output" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
 }
 
+@test "need_cmd honours LIB_EXIT, and exits 127 when it is unset" {
+  LIB_EXIT=3 run lib 'need_cmd fx-no-such-a'
+  [ "$status" -eq 3 ]
+  run lib 'unset LIB_EXIT; need_cmd fx-no-such-a'
+  [ "$status" -eq 127 ]
+}
+
+@test "require_env_keys honours LIB_EXIT, and exits 2 when it is unset" {
+  LIB_EXIT=3 run lib 'declare -A ENVV=(); require_env_keys A'
+  [ "$status" -eq 3 ]
+  run lib 'unset LIB_EXIT; declare -A ENVV=(); require_env_keys A'
+  [ "$status" -eq 2 ]
+}
+
 @test "require_kube needs kubectl and a reachable cluster" {
   stub kubectl 'exit 0'
   run lib 'require_kube'
