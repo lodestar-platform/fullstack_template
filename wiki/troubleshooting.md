@@ -501,6 +501,14 @@ kubectl --context=<context> get namespaces
 
 ---
 
+### Preview Cleanup Fails: `OPEN_PRS is empty`
+
+**Symptom**: `preview-cleanup.sh --sweep` stops with ``OPEN_PRS is empty: write `none` when no pull request is open`` (exit 1), or with `OPEN_PRS has a word that is not a pull request number`.
+
+**Cause**: the list of open pull requests is empty or unset, or it holds something other than whole numbers. An empty list is refused on purpose: a lost or renamed output of the `open-prs` job looks the same, and then every preview and its database volume would go.
+
+**Solution**: in the workflow, check the `open-prs` job's output and the sweep's `OPEN_PRS` (`needs.open-prs.outputs.numbers`). By hand, list the open pull requests and pass their numbers, or the word `none` when there are none. Nothing was deleted.
+
 ### Smoke Test Fails: `curl exit N`
 
 **Symptom**: the deploy's smoke test (`scripts/smoke-test.sh`, `make smoke-test`) fails a check with `curl exit N: <curl message>` instead of an HTTP status
