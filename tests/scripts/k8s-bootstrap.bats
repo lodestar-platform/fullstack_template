@@ -8,6 +8,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # a stubbed run must never write the job summary
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/k8s-bootstrap.sh"
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
@@ -23,6 +24,30 @@ STUB
   chmod +x "$B"/*
   export PATH="$B:$PATH"
 }
+
+teardown() { hang_end; }
+
+# Run the script in the background, wait for the hanging stub child (it writes $HANG), send it SIG alone,
+# and check it ends within 5 s. The stub child is always ended again, and the script too, by hang_end.
+hang_run() { # SIG, script args...
+  local sig="$1"; shift
+  export HANG="$BATS_TEST_TMPDIR/hang"
+  rm -f "$HANG" "$HANG.child"
+  bash "$SCRIPT" "$@" > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" 3>&- &
+  SCRIPT_PID=$!
+  for _ in $(seq 100); do [ -e "$HANG" ] && break; sleep 0.1; done
+  [ -e "$HANG" ]
+  kill -"$sig" "$SCRIPT_PID"
+  for _ in $(seq 50); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$SCRIPT_PID" 2>/dev/null; then echo "the script is still running after the signal" >&2; cat "$BATS_TEST_TMPDIR/err" >&2; return 1; fi
+  rc=0; wait "$SCRIPT_PID" || rc=$?
+}
+hang_end() { # a stub child or a script still running is ended
+  [ ! -f "${HANG:-/nonexistent}.child" ] || kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+  [ -z "${SCRIPT_PID:-}" ] || kill -KILL "$SCRIPT_PID" 2>/dev/null || true
+}
+use_tmp() { TMPDIR="$BATS_TEST_TMPDIR/tmp"; export TMPDIR; mkdir -p "$TMPDIR"; }
+headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -eq 1 ]; }
 
 @test "an environment renders the bootstrap chart, then the chart's own RBAC, to stdout" {
   run bash "$SCRIPT" qa
@@ -141,6 +166,7 @@ case "$1 $2" in
     [[ "$ns" != "${NO_NAMESPACE:-}" ]] || { echo "Error: namespaces \"$ns\" not found" >&2; exit 1; }
     [[ ! -d "$SECRETS/$ns/$name" ]] || { echo "AlreadyExists" >&2; exit 1; }
     mkdir -p "$SECRETS/$ns/$name"
+    if [[ -n "${HANG-}" && ! -e "${HANG-}" ]]; then echo $$ > "$HANG.child"; : > "$HANG"; exec sleep 300; fi
     [[ -z "${STUB_TERM_FILE-}" ]] || kill -TERM "$(cat "$STUB_TERM_FILE")"
     for a in "$@"; do
       [[ "$a" == --from-file=* ]] || continue
@@ -188,6 +214,7 @@ no_secret_values() {
   run --separate-stderr bash "$SCRIPT" preview --release acme --create-secrets
   [ "$status" -eq 0 ]
   [ "$output" = "k8s-bootstrap: kept acme-preview/preview-app-secret and acme-preview-db/preview-db-password" ]
+  [ -z "$stderr" ]
   [ "$(cat "$SECRETS/acme-preview/preview-app-secret/DB_PASSWORD")" = "$password" ]
   rm -r "$SECRETS/acme-preview-db"
   : > "$LOG"
@@ -295,12 +322,12 @@ no_secret_values() {
 
 @test "a TERM during --create-secrets removes the temp directory holding the passwords and exits 143" {
   secrets_kubectl
-  export TMPDIR="$BATS_TEST_TMPDIR/tmp"; mkdir -p "$TMPDIR"
+  use_tmp
   export STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid"
   # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
   run bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" preview --create-secrets' "$SCRIPT"
   [ "$status" -eq 143 ]
-  [ -z "$(ls -A "$TMPDIR")" ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }
 
 @test "the banner shows a --chart-set value as KEY=***, never the value" {
@@ -324,4 +351,26 @@ no_secret_values() {
   STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid" run --separate-stderr bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" preview --create-secrets' "$SCRIPT"
   [ "$status" -eq 143 ]
   [ "$(headers "$stderr")" -eq 1 ]
+}
+
+@test "a TERM or a HUP to the script alone ends it at once (143, 129) while kubectl hangs; the passwords' directory is gone and the step table prints once" {
+  secrets_kubectl
+  use_tmp
+  hang_run TERM preview --create-secrets
+  [ "$rc" -eq 143 ]
+  headers_once
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+  hang_end
+  rm -rf "${SECRETS:?}"/*   # the stub made the first Secret before it hung
+  hang_run HUP preview --create-secrets
+  [ "$rc" -eq 129 ]
+  headers_once
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+@test "the banner's command names the action, and a --chart-set value stays masked" {
+  secrets_kubectl
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets --chart-set pw=hunter2
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *".sh preview --create-secrets --chart-set pw=***"* ]]
 }

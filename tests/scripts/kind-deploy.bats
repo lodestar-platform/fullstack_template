@@ -9,6 +9,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # a stubbed run must never write the job summary
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/kind-deploy.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -41,16 +42,39 @@ STUB
   cp "$B/kubectl" "$B/kubectl-floor"
   for tool in helm kind docker ct; do
     # shellcheck disable=SC2016 # expanded by the stub, not here
-    printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n[[ -z "${STUB_DOCKER_TERM-}" ]] || kill -TERM "$(cat "$STUB_DOCKER_TERM")"\nexit 99\n' "$tool" > "$B/$tool"
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\nif [[ -n "${HANG-}" && ! -e "${HANG-}" ]]; then echo $$ > "$HANG.child"; : > "$HANG"; exec sleep 300; fi\n[[ -z "${STUB_DOCKER_TERM-}" ]] || kill -TERM "$(cat "$STUB_DOCKER_TERM")"\nexit 99\n' "$tool" > "$B/$tool"
   done
   chmod +x "$B"/*
   export PATH="$B:$PATH"
 }
 
 teardown() {
+  hang_end
   rm -rf "$KIND_DIR"
   rmdir "$REPO_ROOT/.local" 2>/dev/null || true
 }
+
+# Run the script in the background, wait for the hanging stub child (it writes $HANG), send it SIG alone,
+# and check it ends within 5 s. The stub child is always ended again, and the script too, by hang_end.
+hang_run() { # SIG, script args...
+  local sig="$1"; shift
+  export HANG="$BATS_TEST_TMPDIR/hang"
+  rm -f "$HANG" "$HANG.child"
+  bash "$SCRIPT" "$@" > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" 3>&- &
+  SCRIPT_PID=$!
+  for _ in $(seq 100); do [ -e "$HANG" ] && break; sleep 0.1; done
+  [ -e "$HANG" ]
+  kill -"$sig" "$SCRIPT_PID"
+  for _ in $(seq 50); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$SCRIPT_PID" 2>/dev/null; then echo "the script is still running after the signal" >&2; cat "$BATS_TEST_TMPDIR/err" >&2; return 1; fi
+  rc=0; wait "$SCRIPT_PID" || rc=$?
+}
+hang_end() { # a stub child or a script still running is ended
+  [ ! -f "${HANG:-/nonexistent}.child" ] || kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+  [ -z "${SCRIPT_PID:-}" ] || kill -KILL "$SCRIPT_PID" 2>/dev/null || true
+}
+use_tmp() { TMPDIR="$BATS_TEST_TMPDIR/tmp"; export TMPDIR; mkdir -p "$TMPDIR"; }
+headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -eq 1 ]; }
 
 @test "an exported KIND_DIR is ignored, and an override outside .local/ is refused" {
   other="$BATS_TEST_TMPDIR/someone-elses-kind"
@@ -227,12 +251,12 @@ deploy_fn() {
 }
 
 @test "a TERM during the run removes the temp directory and exits 143" {
-  export TMPDIR="$BATS_TEST_TMPDIR/tmp"; mkdir -p "$TMPDIR"
+  use_tmp
   export STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid"
   # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
   run --separate-stderr bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0"' "$SCRIPT"
   [ "$status" -eq 143 ]
-  [ -z "$(ls -A "$TMPDIR")" ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }
 
 @test "the step table prints exactly once, on a failed step and on a TERM inside one" {
@@ -245,4 +269,17 @@ deploy_fn() {
   STUB_DOCKER_TERM="$BATS_TEST_TMPDIR/pid" run --separate-stderr bash -c 'echo $$ > "$STUB_DOCKER_TERM"; exec bash "$0"' "$SCRIPT"
   [ "$status" -eq 143 ]
   [ "$(headers "$stderr")" -eq 1 ]
+}
+
+@test "a TERM or a HUP to the script alone ends it at once (143, 129) while docker hangs; the temp directory is gone and the step table prints once" {
+  use_tmp
+  hang_run TERM
+  [ "$rc" -eq 143 ]
+  headers_once
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+  hang_end
+  hang_run HUP
+  [ "$rc" -eq 129 ]
+  headers_once
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
 }

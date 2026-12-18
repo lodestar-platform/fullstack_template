@@ -47,9 +47,10 @@
 #      positive whole number of seconds, no leading zero, else exit 2 before any kubectl call).
 # stdout is the YAML (or the "k8s-bootstrap: ..." line of --create-secrets), nothing else. Only --create-secrets
 #      changes anything, so only it prints the run banner and the step table (on stderr); a render prints neither.
-# Exit codes: 0 ok; 2 a bad argument, a missing helm, yq or kubectl, a failed check or kubectl call;
-#      else the exit code of a failing helm or yq; 130 / 143 / 129 stopped by INT / TERM / HUP in --create-secrets
-#      (its temporary directory is removed first).
+# Exit codes: 0 ok; 2 a bad argument, a missing helm, yq or kubectl, a failed check, a failed `kubectl get`,
+#      a failed second create (its first is removed again) or a bash older than 4 for --create-secrets; else
+#      the exit code of a failing helm or yq, and kubectl's own when the FIRST create fails; 130 / 143 / 129
+#      stopped by INT / TERM / HUP in --create-secrets (its temporary directory is removed first).
 # ===========================================================================
 set -Eeuo pipefail
 set -o errtrace
@@ -67,6 +68,13 @@ usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 # A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm.
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'"; }
 
+# The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
+ORIG_ARGS=() prev=""
+for a in "$@"; do
+  case "$prev" in --chart-set|--chart-set-string) a="${a%%=*}=***" ;; esac
+  ORIG_ARGS+=("$a") prev="$a"
+done
+
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
@@ -74,12 +82,6 @@ case "$1" in
   *) die "unknown environment '$1' (dev, qa, production, local or preview)" ;;
 esac
 
-# The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
-ORIG_ARGS=() prev=""
-for a in "$@"; do
-  case "$prev" in --chart-set|--chart-set-string) a="${a%%=*}=***" ;; esac
-  ORIG_ARGS+=("$a") prev="$a"
-done
 args=() files=("$DIR/values.yaml" "$DIR/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
 chart_files=("$CHART/values.yaml" "$CHART/values.${DEPLOY_ENV}.yaml") chart_sets=()
 while [[ $# -gt 0 ]]; do
@@ -130,6 +132,7 @@ if [[ -n "$create_secrets" ]]; then
   fi
   # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell
   # whether the server went on to create the Secret, and the "only one exists" refusal would then trip a re-run.
+  ((BASH_VERSINFO[0] >= 4)) || die "--create-secrets needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)"
   limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
   command -v kubectl >/dev/null 2>&1 || die "kubectl is required for --create-secrets"
   chart_value() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${chart_files[@]}"; }
@@ -156,6 +159,10 @@ if [[ -n "$create_secrets" ]]; then
   secret_dir="$(umask 077 && mktemp -d)"
   # shellcheck disable=SC2016 # the hook expands it when it runs
   exit_hook_add 'rm -rf "$secret_dir"'
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
+# which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
+# sees 143 or 129. INT keeps the library's trap.
+trap - TERM HUP
   ( umask 077
     printf '%s' "$db_user" > "$secret_dir/user"
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/password"

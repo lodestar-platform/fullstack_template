@@ -111,6 +111,10 @@ cleanup() {
   rm -rf "$WORK"
 }
 exit_hook_add cleanup
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
+# which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
+# sees 143 or 129. INT keeps the library's trap.
+trap - TERM HUP
 mkdir -p "$WORK/bin"
 ln -s "$(command -v "$pin")" "$WORK/bin/kubectl"
 export PATH="$WORK/bin:$PATH"

@@ -8,6 +8,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # a stubbed run must never write the job summary
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/kind-up.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -29,6 +30,7 @@ STUB
 #!/usr/bin/env bash
 echo "kind $*" >> "$LOG"
 [[ -z "${STUB_KIND_FAIL-}" ]] || exit "$STUB_KIND_FAIL"
+if [[ -n "${HANG-}" && ! -e "${HANG-}" ]]; then echo $$ > "$HANG.child"; : > "$HANG"; exec sleep 300; fi
 [[ -z "${STUB_KIND_TERM-}" ]] || kill -TERM "$(cat "$STUB_KIND_TERM")"
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 echo "umask $(umask)" >> "$LOG"
@@ -44,9 +46,32 @@ STUB
 }
 
 teardown() {
+  hang_end
   rm -rf "$KIND_DIR"
   rmdir "$REPO_ROOT/.local" 2>/dev/null || true
 }
+
+# Run the script in the background, wait for the hanging stub child (it writes $HANG), send it SIG alone,
+# and check it ends within 5 s. The stub child is always ended again, and the script too, by hang_end.
+hang_run() { # SIG, script args...
+  local sig="$1"; shift
+  export HANG="$BATS_TEST_TMPDIR/hang"
+  rm -f "$HANG" "$HANG.child"
+  bash "$SCRIPT" "$@" > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" 3>&- &
+  SCRIPT_PID=$!
+  for _ in $(seq 100); do [ -e "$HANG" ] && break; sleep 0.1; done
+  [ -e "$HANG" ]
+  kill -"$sig" "$SCRIPT_PID"
+  for _ in $(seq 50); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$SCRIPT_PID" 2>/dev/null; then echo "the script is still running after the signal" >&2; cat "$BATS_TEST_TMPDIR/err" >&2; return 1; fi
+  rc=0; wait "$SCRIPT_PID" || rc=$?
+}
+hang_end() { # a stub child or a script still running is ended
+  [ ! -f "${HANG:-/nonexistent}.child" ] || kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+  [ -z "${SCRIPT_PID:-}" ] || kill -KILL "$SCRIPT_PID" 2>/dev/null || true
+}
+use_tmp() { TMPDIR="$BATS_TEST_TMPDIR/tmp"; export TMPDIR; mkdir -p "$TMPDIR"; }
+headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -eq 1 ]; }
 
 @test "it creates fst with the floor node image and its own kubeconfig" {
   run bash "$SCRIPT"
@@ -228,4 +253,25 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   STUB_KIND_TERM="$BATS_TEST_TMPDIR/pid" run --separate-stderr bash -c 'echo $$ > "$STUB_KIND_TERM"; exec bash "$0"' "$SCRIPT"
   [ "$status" -eq 143 ]
   [ "$(headers "$stderr")" -eq 1 ]
+}
+
+@test "a TERM or a HUP to the script alone ends it at once (143, 129) while kind hangs, and the step table prints once" {
+  hang_run TERM
+  [ "$rc" -eq 143 ]
+  headers_once
+  hang_end
+  hang_run HUP
+  [ "$rc" -eq 129 ]
+  headers_once
+}
+
+@test "bash older than 4 gets one clear line and exit 1, before the library is read" {
+  # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2.
+  copy="$REPO_ROOT/scripts/kind-up-bash3.tmp.sh"
+  sed 's/BASH_VERSINFO\[0\] < 4/BASH_VERSINFO[0] < 99/' "$SCRIPT" > "$copy"
+  run bash "$copy"
+  rm -f "$copy"
+  [ "$status" -eq 1 ]
+  [[ "$output" == "kind-up.sh: needs bash 4 or newer, this is bash "* ]]
+  [ -z "$(cat "$LOG")" ]
 }

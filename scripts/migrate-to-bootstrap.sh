@@ -138,7 +138,8 @@ source "$REPO_ROOT/scripts/lib/yq.sh"
 yq::require_pinned "$REPO_ROOT" || exit 1
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/manifest.sh"
-kc() { kubectl --context "$context" "$@" "--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"; }
+# KC_LIMIT='' (set, empty) before a call leaves the limit off it: the listing of what was kept, which is not a check.
+kc() { local lim="${KC_LIMIT-"--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"}"; kubectl --context "$context" "$@" ${lim:+"$lim"}; }
 hc() { helm "$@" --kube-context "$context"; }
 grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null || true)" ||
   LIB_EXIT=2 die "context $context is not in the kubeconfig"
@@ -177,6 +178,10 @@ selector="migrate-to-bootstrap/release=$release,migrate-to-bootstrap/namespace=$
 work="$(mktemp -d)"
 # shellcheck disable=SC2016 # the hook expands it when it runs
 exit_hook_add 'rm -rf "$work"'
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
+# which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
+# sees 143 or 129. INT keeps the library's trap.
+trap - TERM HUP
 # objects WHAT MANIFEST DOCUMENTS FILE: the manifest's Namespace, PersistentVolumeClaim and Secret
 # objects into FILE, sorted, as kind/namespace/name. Two readers list them: DOCUMENTS (classify's
 # lines) and yq. They must give the same set, in both directions, or a reader that printed too
@@ -303,7 +308,7 @@ documents="$(classify "the release's manifest" "$stored")"
 if ! manifest::holds "$documents"; then
   echo "migrate-to-bootstrap: $release in $namespace ($where) holds no Namespace, Role or RoleBinding: nothing to do"
   # The kept list reads labelled objects cluster-wide: only for a cluster admin.
-  if lacks "${kept_checks[@]}" > /dev/null; then marked; else echo "migrate-to-bootstrap: run it as a cluster admin to list what an earlier run kept"; fi
+  if lacks "${kept_checks[@]}" > /dev/null; then KC_LIMIT='' marked; else echo "migrate-to-bootstrap: run it as a cluster admin to list what an earlier run kept"; fi
   exit 0
 fi
 # The steps create namespaces, quotas and RBAC: a cluster admin's rights, checked before any change.
@@ -389,4 +394,4 @@ documents="$(classify "the release's manifest after the switch" "$after")"
 ! manifest::holds "$documents" || die "the release $release still holds a Namespace, Role or RoleBinding"
 step_end
 echo "migrate-to-bootstrap: migrated: $release in $namespace ($where); the deployer's upgrades touch none of them"
-marked
+KC_LIMIT='' marked   # no request limit: a slow API must not turn a finished migration into exit 1

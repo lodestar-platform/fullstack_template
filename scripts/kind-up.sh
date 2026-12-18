@@ -15,11 +15,17 @@
 #      kind comes first on PATH (make and CI put .tools/bin there).
 # Writes: the cluster fst (a kind node container), .local/kind/kubeconfig (and .part), mode 600; --delete
 #      removes them. The run banner and the step table go to stderr; stdout is the "kind-up: ..." lines only.
-# Exit codes: 0 ok; 1 failure (a different node image already runs); 2 usage or unknown leg; 127 kind
-#      or docker missing, as the shell says.
+# Exit codes: 0 ok; 1 failure (a different node image already runs), or bash older than 4 (macOS's own
+#      bash 3.2: the shared library needs bash 4); 2 usage or unknown leg; 127 kind missing (the shell's
+#      "command not found"). A missing docker is not checked here: `docker inspect` failing reads as "no
+#      cluster", and kind create then fails with its own exit code. 130 / 143 / 129 stopped by INT / TERM / HUP.
 # ===========================================================================
 set -Eeuo pipefail
 set -o errtrace
+if ((BASH_VERSINFO[0] < 4)); then
+  echo "kind-up.sh: needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)" >&2
+  exit 1
+fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
@@ -42,6 +48,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+exit_hook_add true   # the registry first, so the step table's hook is not the first registration
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
+# which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
+# sees 143 or 129. INT keeps the library's trap.
+trap - TERM HUP
 if [[ "$delete" == true ]]; then
   run_banner "kind-up" "cluster=$CLUSTER" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   step_begin "delete cluster $CLUSTER"
