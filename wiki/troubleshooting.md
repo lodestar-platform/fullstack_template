@@ -441,6 +441,27 @@ docker compose up -d
 | Missing image matrix or version | Ensure the `plan` job of `release.yml` succeeded |
 | Registry auth failure | The `build` job logs in with `GITHUB_TOKEN` and needs `packages: write`; check the job's `permissions` |
 
+### deploy-verify says: revision N is failed / Pod X is in a crash loop / not Ready
+
+**Symptom**: the verify step of a deploy job (`scripts/ci/deploy-verify.sh`) fails after the Helm upgrade, with one of these messages. The deploy job then rolls back to the revision it recorded.
+
+| Message | Meaning |
+|---------|---------|
+| `ERROR: release R: its newest revision N is failed, not deployed` (or `pending-upgrade`, `pending-rollback`) | The newest Helm revision did not finish. The revision before it may still say `deployed`; that does not count |
+| `ERROR: Pod X: container C is in CrashLoopBackOff (restart count K)` (or `init container C`) | A container starts and dies again and again, although the Pod's phase is Running |
+| `ERROR: not all pods are Ready after 60s (not Ready: X Y; ...)` | A Running Pod did not become Ready within `READY_WAIT_SECONDS` (default 60; 0 means do not wait). Its readiness probe fails, or it still starts |
+| `ERROR: backend health failed (pod X)` | The health route of that Pod did not answer 2xx within 5 seconds. Every live Pod is asked, so one sick Pod fails the check |
+
+**Look further**:
+```bash
+helm history <release> -n <namespace>
+kubectl -n <namespace> describe pod <pod>
+kubectl -n <namespace> logs <pod> --previous
+```
+`helm history` shows each revision's status and description (the reason of a failed upgrade). `describe pod` shows the probe failures and events at the end. `logs --previous` shows the output of the container run that died (add `-c <container>` for a Pod with several containers; an init container is `-c <init-container>`).
+
+A slow start that is not a bug: raise `READY_WAIT_SECONDS` for the verify step.
+
 ### Frontend Tests Fail in CI
 
 **Symptom**: the `unit` or `integration` job of `reusable-frontend.yml` fails
