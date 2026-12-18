@@ -48,7 +48,7 @@
 # stdout is the YAML (or the "k8s-bootstrap: ..." line of --create-secrets), nothing else. Only --create-secrets
 #      changes anything, so only it prints the run banner and the step table (on stderr); a render prints neither.
 # Exit codes: 0 ok; 2 a bad argument, a missing helm, yq or kubectl, a failed check, a failed `kubectl get`,
-#      a failed second create (its first is removed again) or a bash older than 4 for --create-secrets; else
+#      a failed second create (its first is removed again) or a bash older than 4 (every mode stops); else
 #      the exit code of a failing helm or yq, and kubectl's own when the FIRST create fails; 130 / 143 / 129
 #      stopped by INT / TERM / HUP in --create-secrets (its temporary directory is removed first).
 # ===========================================================================

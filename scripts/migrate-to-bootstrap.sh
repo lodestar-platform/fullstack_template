@@ -71,11 +71,11 @@
 # ===========================================================================
 set -Eeuo pipefail
 set -o errtrace
-shopt -s inherit_errexit
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/common.sh"
+shopt -s inherit_errexit   # after the library: bash 3.2 has no such option, and the library says so first
 trap 'lib_err_trap "migrate-to-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 CHART="$REPO_ROOT/charts/your-service-name"
 DEPLOY_HISTORY_MAX=5

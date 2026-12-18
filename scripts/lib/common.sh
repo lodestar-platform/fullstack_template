@@ -36,7 +36,7 @@
 
 # bash 4 or newer, checked first and in syntax bash 3.2 (macOS's own) can parse. Exit 2, like a refused environment.
 if [ "${BASH_VERSINFO:-0}" -lt 4 ]; then
-  echo "${0##*/}: needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)" >&2
+  echo "${0##*/}: needs bash 4 or newer, this is ${BASH_VERSION:+bash }${BASH_VERSION:-a shell that is not bash} (on macOS: brew install bash, then run it with that bash)" >&2
   exit 2
 fi
 
@@ -91,7 +91,14 @@ log_ok()    { printf '%s%s✅ %s%s\n'  "$(_lib_ts)" "${C_GREEN}" "$*" "${C_RST}"
 log_warn()  { printf '%s%s⚠  %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}" >&2; }
 log_err()   { printf '%s%s❌ %s%s\n' "$(_lib_ts)" "${C_RED}" "$*" "${C_RST}" >&2; }
 
-die() { log_err "$*"; exit "${LIB_EXIT:-1}"; }
+# die MSG — the message, then exit LIB_EXIT (default 1). A LIB_EXIT of 0, or one that is no whole number from 1 to
+# 255, counts as 1: a refusal never exits 0.
+die() {
+  local _d_rc="${LIB_EXIT:-1}"
+  log_err "$*"
+  [[ "${_d_rc}" =~ ^[1-9][0-9]{0,2}$ ]] && (( _d_rc <= 255 )) || _d_rc=1
+  exit "${_d_rc}"
+}
 
 # ERR-trap reporter (S50): names the script, the line and the failing command.
 # The line is the first frame outside scripts/lib/*.sh (BASH_SOURCE/BASH_LINENO), so a
@@ -427,20 +434,20 @@ need_request_limit() {
   exit "${LIB_EXIT:-2}"
 }
 
-# refuse_arg ARG — refuse a command-line word (exit 2; LIB_EXIT overrides). Only an option's name is
+# refuse_arg ARG — refuse a command-line word (always exit 2). Only an option's name is
 # printed, and only when it has the form of one (--name or -x, up to the first "="): any other text
 # may be a value, or half of one.
 refuse_arg() {
   local n="${1%%=*}"
-  [[ "${n}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT="${LIB_EXIT:-2}" die "unexpected argument (its text is not printed; try --help)"
-  LIB_EXIT="${LIB_EXIT:-2}" die "unknown option '${n}' (try --help)"
+  [[ "${n}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT=2 die "unexpected argument (its text is not printed; try --help)"
+  LIB_EXIT=2 die "unknown option '${n}' (try --help)"
 }
 
 # need_label NAME VALUE — VALUE must be a DNS-1123 label, which also keeps a comma from smuggling an
-# extra --set key into helm. Exit 2 (LIB_EXIT overrides) naming NAME, never the text given.
+# extra --set key into helm. Always exit 2, naming NAME, never the text given.
 need_label() {
   [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] && return 0
-  LIB_EXIT="${LIB_EXIT:-2}" die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"
+  LIB_EXIT=2 die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"
 }
 
 # require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request limit,
@@ -1091,7 +1098,7 @@ _lib_lock_dir() {
   # need_secret_file only warns on a group-writable parent, because a refusal there breaks ordinary runs on
   # umask 002 machines. Here a refusal costs nothing: the next candidate directory is tried.
   if (( 8#${m} & 8#022 )) && (( (8#${m} & 8#1000) == 0 )); then
-    REPLY="its parent (mode ${m}) can be written by group or others; run chmod go-w on it"; return 1
+    REPLY="its parent (mode ${m}) can be written by group or others; run chmod go-w on it when no other run is active"; return 1
   fi
   REPLY="${rd}"
 }
@@ -1099,7 +1106,8 @@ _lib_lock_dir() {
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
 # The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/your-service-name-locks,
 # $TMPDIR/your-service-name-locks, $HOME/.cache/your-service-name/locks (_lib_lock_dir: resolved physically, yours,
-# mode 700, an inherited setgid bit is fine, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
+# mode 700, an inherited setgid bit is fine, real parent yours or root's with the sticky bit, and not writable by group
+# or others unless it has the sticky bit); an unsafe one is skipped with a ⚠
 # line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
 # the flock is held, the path is checked again (not a symlink, same file as the locked fd), so
 # the file checked is the file locked. Nothing in run_lock ever truncates: files are opened

@@ -38,6 +38,10 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [ -z "$output" ]
   [[ "$stderr" == "tool.sh: needs bash 4 or newer, this is bash "*"brew install bash, then run it with that bash)" ]]
   [ "$(wc -l <<<"$stderr")" -eq 1 ]
+  # a shell that has no BASH_VERSION (zsh) must not leave the version empty
+  run --separate-stderr bash -c 'BASH_VERSION=; source "$1"' tool.sh "$BATS_TEST_TMPDIR/common-bash3.sh"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == "tool.sh: needs bash 4 or newer, this is a shell that is not bash (on macOS"* ]]
 }
 
 @test "sourcing twice is idempotent and sourcing defines nothing on stdout" {
@@ -78,6 +82,16 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ\ \ x$ ]]
   LIB_TS=0 run lib 'log_info x'
   [ "$output" = "ℹ  x" ]
+}
+
+@test "die counts a LIB_EXIT of 0, or one that is no whole number from 1 to 255, as 1" {
+  local x
+  for x in 0 abc "" 256 -1 1.5 007 " 3"; do
+    LIB_EXIT="$x" run lib 'die boom'
+    [ "$status" -eq 1 ] || { echo "LIB_EXIT='$x' gave $status"; return 1; }
+  done
+  LIB_EXIT=255 run lib 'die boom'
+  [ "$status" -eq 255 ]
 }
 
 @test "die logs on stderr and exits 1, or with LIB_EXIT" {
@@ -220,7 +234,7 @@ fixture() {
   [ "$status" -eq 2 ]
 }
 
-@test "refuse_arg prints an option's name when it has the form of one, never any other text; exit 2, LIB_EXIT overrides" {
+@test "refuse_arg prints an option's name when it has the form of one, never any other text; always exit 2" {
   run lib 'refuse_arg --bogus=SECRET'
   [ "$status" -eq 2 ]
   [ "$output" = "❌ unknown option '--bogus' (try --help)" ]
@@ -231,11 +245,11 @@ fixture() {
     [ "$status" -eq 2 ]
     [ "$output" = "❌ unexpected argument (its text is not printed; try --help)" ]
   done
-  LIB_EXIT=5 run lib 'refuse_arg --bogus'
-  [ "$status" -eq 5 ]
+  local x
+  for x in 5 0 abc; do LIB_EXIT=$x run lib 'refuse_arg --bogus'; [ "$status" -eq 2 ]; done
 }
 
-@test "need_label accepts a DNS-1123 label and refuses anything else without printing it; exit 2, LIB_EXIT overrides" {
+@test "need_label accepts a DNS-1123 label and refuses anything else without printing it; always exit 2" {
   run lib 'need_label release my-app-1; echo ok'
   [ "$output" = ok ]
   for w in "" My_App -x x- "a,b=SECRET" "$(printf 'a%.0s' {1..64})"; do
@@ -243,8 +257,8 @@ fixture() {
     [ "$status" -eq 2 ]
     [ "$output" = "❌ --env must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)" ]
   done
-  LIB_EXIT=5 run lib 'need_label x BAD'
-  [ "$status" -eq 5 ]
+  local x
+  for x in 5 0 abc; do LIB_EXIT=$x run lib 'need_label x BAD'; [ "$status" -eq 2 ]; done
 }
 
 # A kubectl that answers like an API server: the version document.
@@ -1043,11 +1057,28 @@ need_script() {
   [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
 }
 
-@test "a closed pipe on stderr inside summary does not turn exit 0 into 141, and the PIPE trap is put back" {
-  printf '%s\n' 'source "$1"; step_begin a; step_end 0; sleep 0.3; summary; trap -p PIPE > "$2"; exit 0' > "$BATS_TEST_TMPDIR/pipe.sh"
-  run bash -c 'bash "$2" "$1" "$3" 2>&1 >/dev/null | true; echo "rc=${PIPESTATUS[0]}"' _ "$LIB" "$BATS_TEST_TMPDIR/pipe.sh" "$BATS_TEST_TMPDIR/trap.out"
+@test "a closed pipe on stderr inside summary does not turn exit 0 into 141, and the PIPE trap is as it was" {
+  # The child starts with the default SIGPIPE where env can set it: GitHub's runner starts jobs with it ignored,
+  # and then the 141 could not happen here at all.
+  printf '%s\n' 'source "$1"; before="$(trap -p PIPE)"; step_begin a; step_end 0; sleep 0.3; summary; [ "$before" = "$(trap -p PIPE)" ] && echo same > "$2"; exit 0' > "$BATS_TEST_TMPDIR/pipe.sh"
+  run bash -c 'sig=(); env --default-signal=PIPE true 2>/dev/null && sig=(env --default-signal=PIPE)
+    "${sig[@]}" bash "$2" "$1" "$3" 2>&1 >/dev/null | true; echo "rc=${PIPESTATUS[0]}"' _ "$LIB" "$BATS_TEST_TMPDIR/pipe.sh" "$BATS_TEST_TMPDIR/trap.out"
   [ "$output" = "rc=0" ]
-  [ ! -s "$BATS_TEST_TMPDIR/trap.out" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/trap.out")" = same ]
+}
+
+@test "summary puts back a caller's own PIPE trap, and a PIPE that was ignored" {
+  # started with the default SIGPIPE: a signal that was ignored at entry (GitHub's runner) cannot be trapped
+  printf '%s\n' 'source "$1"; eval "$2"; before="$(trap -p PIPE)"; step_begin a; step_end 0; summary 2>/dev/null' \
+    '[ "$before" = "$(trap -p PIPE)" ] && echo "$before"' > "$BATS_TEST_TMPDIR/trap.sh"
+  local sig=()
+  env --default-signal=PIPE true 2>/dev/null && sig=(env --default-signal=PIPE)
+  run "${sig[@]}" bash "$BATS_TEST_TMPDIR/trap.sh" "$LIB" 'trap "echo mine" PIPE'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"echo mine"* ]]
+  run "${sig[@]}" bash "$BATS_TEST_TMPDIR/trap.sh" "$LIB" 'trap "" PIPE'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"trap -- '' SIGPIPE"* ]]
 }
 
 @test "a TERM after a passed step ends with a ✗ closing line naming 143" {
