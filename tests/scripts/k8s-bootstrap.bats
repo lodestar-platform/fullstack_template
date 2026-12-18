@@ -403,7 +403,7 @@ no_secret_values() {
 
 @test "a --release or --namespace value the label rule refuses is never printed" {
   for opt in --release --namespace; do
-    run bash "$SCRIPT" preview "$opt" --chart-set=secrets.pw=SENTINEL-hunter2
+    run bash "$SCRIPT" preview "$opt" --chart-set=secrets.pw=SENTINEL-hunter
     [ "$status" -eq 2 ]
     [[ "$output" != *SENTINEL* ]]
     [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
