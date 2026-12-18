@@ -230,47 +230,45 @@ cmd_update() {
   fi
 
   local -a from=() fds=()
-  local fd rc=0 err=""
+  local fd rc=0
   for k in "${!ENVV[@]}"; do
     exec {fd}< <({ printf '%s' "${ENVV[$k]}"; } 2>/dev/null || :)
     fds+=("${fd}")
     from+=("--from-file=${k}=/dev/fd/${fd}")
   done
   log_step "writing secret ${SECRET_NAME} (${#ENVV[@]} keys) to ${NAMESPACE}"
-  err="$( { kubectl create secret generic "${SECRET_NAME}" -n "${NAMESPACE}" \
-      "${from[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; } 2>&1 )" || rc=$?
+  { { kubectl create secret generic "${SECRET_NAME}" -n "${NAMESPACE}" \
+      "${from[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; } 2>&1 \
+      | kubectl_err_filter >&2; } || rc=$?
   for fd in "${fds[@]}"; do exec {fd}<&-; done
-  if [ "${rc}" -ne 0 ]; then
-    print_kubectl_error "${err}"
-    die "failed to write secret ${SECRET_NAME}"
-  fi
+  [ "${rc}" -eq 0 ] || die "failed to write secret ${SECRET_NAME}"
   log_ok "secret ${SECRET_NAME} updated (${#ENVV[@]} keys)"
 }
 
-# kubectl apply's error can dump the patch and the object as one-line JSON that holds every value base64-encoded
-# (the data and the last-applied annotation). Print kubectl's other lines on stderr, minus any line that holds a
-# value (or a line of a multi-line one), and say how many were withheld. Runs in memory: printf into a pipe.
-print_kubectl_error() {
+# Filters kubectl's stderr line by line as it streams, so a credential plugin's sign-in prompt or a warning shows
+# while kubectl runs. kubectl apply's error can dump the patch and the object as one-line JSON that holds every
+# value base64-encoded (the data and the last-applied annotation): those lines, and any line holding a value of 4
+# or more characters (or such a line of a multi-line value), are withheld and counted. Always returns 0.
+kubectl_err_filter() {
   local -a needles=()
   local k v part line n held=0 json_re='^[[:space:]]*[{[]'
   for k in "${!ENVV[@]}"; do
     v="${ENVV[$k]}"
     while [ -n "${v}" ]; do
       part="${v%%$'\n'*}"
-      [ -z "${part}" ] || needles+=("${part}")
+      [ "${#part}" -lt 4 ] || needles+=("${part}")
       if [[ "${v}" == *$'\n'* ]]; then v="${v#*$'\n'}"; else v=""; fi
     done
   done
-  printf '%s\n' "$1" | {
-    while IFS= read -r line; do
-      if [[ "${line}" =~ ${json_re} ]]; then held=$((held + 1)); continue; fi
-      for n in ${needles[@]+"${needles[@]}"}; do
-        if [[ "${line}" == *"${n}"* ]]; then held=$((held + 1)); continue 2; fi
-      done
-      [ -z "${line}" ] || printf '%s\n' "${line}" >&2
+  while IFS= read -r line || [ -n "${line}" ]; do
+    if [[ "${line}" =~ ${json_re} ]]; then held=$((held + 1)); continue; fi
+    for n in ${needles[@]+"${needles[@]}"}; do
+      if [[ "${line}" == *"${n}"* ]]; then held=$((held + 1)); continue 2; fi
     done
-    [ "${held}" -eq 0 ] || log_warn "${held} line(s) of kubectl's error withheld: they can hold a value"
-  }
+    [ -z "${line}" ] || printf '%s\n' "${line}"
+  done
+  [ "${held}" -eq 0 ] || log_warn "${held} line(s) of kubectl's output withheld: they can hold a value"
+  return 0
 }
 
 cmd_show() {

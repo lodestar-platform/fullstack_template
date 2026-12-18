@@ -39,6 +39,7 @@ case " $* " in
     printf "kind: Secret\n" ;;
   *" apply -f - "*)
     cat > /dev/null
+    [[ -z "${STUB_APPLY_WARN:-}" ]] || printf "Warning: fx-warning from the API server\n" >&2
     if [[ -n "${STUB_APPLY_FAIL:-}" ]]; then
       # the shape of kubectl apply'"'"'s patch error: a one-line JSON dump that holds a value base64-encoded
       printf "error: error when applying patch:\n{\"data\":{\"TOKEN\":\"%s\"}}\nto:\n" "$(printf %s fx-token-5678 | base64)" >&2
@@ -183,11 +184,22 @@ esac'
   STUB_APPLY_FAIL=1 run bash "$SCRIPT" update -n ns1 -f "$ENVF"
   [ "$status" -eq 1 ]
   [[ "$output" == *'for: "STDIN": secrets "fx" is forbidden: cannot patch'* ]]
-  [[ "$output" == *"⚠  2 line(s) of kubectl's error withheld: they can hold a value"* ]]
+  [[ "$output" == *"⚠  2 line(s) of kubectl's output withheld: they can hold a value"* ]]
   [[ "$output" == *"❌ failed to write secret ${SEC}"* ]]
   [[ "$output" != *"$(printf %s fx-token-5678 | base64)"* ]]
   for v in fxuser fx-pass-1234 fx-token-5678; do [[ "$output" != *"$v"* ]]; done
   [[ "$output" != *"failed at"* ]]
+}
+
+@test "update shows kubectl's warnings as it runs, and a value under 4 characters withholds nothing" {
+  STUB_APPLY_WARN=1 run bash "$SCRIPT" update -n ns1 -f "$ENVF"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Warning: fx-warning from the API server"* ]]
+  [[ "$output" == *"✅ secret ${SEC} updated (3 keys)"* ]]
+  STUB_APPLY_FAIL=1 run bash "$SCRIPT" update -n ns1 -f "$ENVF" --key DEBUG=1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'Name: "fx", Namespace: "ns1"'* ]]
+  [[ "$output" == *"⚠  2 line(s) of kubectl's output withheld"* ]]
 }
 
 @test "a real update refuses the .env.example fallback and an empty set of keys; a dry run only warns" {
