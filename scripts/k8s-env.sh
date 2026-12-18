@@ -112,6 +112,7 @@ Options:
       --set KEY=VALUE   override a single value, repeatable (added after --values files);
                         this script never prints VALUE (`--set KEY=***`, so a dry-run line is not
                         runnable as printed); helm's own error for a malformed --set can
+                        show part of it
   -n, --namespace NS    target namespace (default: <release>-<env>, per the chart convention)
   -t, --timeout SECS    per-service rollout timeout (default: 240)
       --no-wait         apply but do not wait for readiness
