@@ -191,7 +191,8 @@ while read -r kind file; do
     spec_of "$value" "$file" || exit 1
     [[ -n "$SPEC" ]] || continue
     # Our own actions must be on the allow-list too: the list is built from lines, which miss a flow map or a quoted key.
-    if ! allowed "${SPEC%@*}" && [[ -z "${SEEN["own $file ${SPEC%@*}"]:-}" ]]; then
+    # (A reusable workflow, OWNER/REPO/.github/workflows/FILE.yml, is no action: it is fetched and its own uses are judged.)
+    if [[ ! "${SPEC%@*}" =~ ^[^/]+/[^/]+/\.github/workflows/[^/]+\.ya?ml$ ]] && ! allowed "${SPEC%@*}" && [[ -z "${SEEN["own $file ${SPEC%@*}"]:-}" ]]; then
       SEEN["own $file ${SPEC%@*}"]=1
       echo "error: $file uses ${SPEC%@*}, which is not in the Actions allow-list; GitHub would refuse the job." >&2
       echo "       Fix: make scripts/github-settings.sh list it (it reads uses: lines only), then re-run that script with --apply." >&2
