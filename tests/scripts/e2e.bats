@@ -510,3 +510,12 @@ table_count() { grep -cE '^step +result +time$' "$1" || true; }
   [ "$alive" -eq 0 ]
   [ "$status" -eq 129 ]
 }
+
+@test "a --set with no = is hidden in the banner as ***, and still reaches k8s-env.sh whole" {
+  fake_repo
+  local err="$BATS_TEST_TMPDIR/err"
+  bash "$FAKE_SCRIPT" deploy --env dev --set s3cr3t-Xq7 >/dev/null 2>"$err" || true
+  run ! grep -q 's3cr3t-Xq7' "$err"
+  grep -q -- '--set \*\*\*' "$err"
+  grep -q -- '--set s3cr3t-Xq7' "$STUB_LOG"
+}

@@ -137,11 +137,13 @@ EOF
 
 # ---- Flags ------------------------------------------------------------------
 # The run banner shows the command as typed, with the value of every --set hidden after its first
-# `=` (--set is the only flag whose value can hold a secret; k8s-env.sh still gets it whole).
+# `=`, or the whole value when it has none (--set is the only flag whose value can hold a secret; k8s-env.sh still gets it whole).
 ORIG_ARGS=()
 _prev=""
 for _a in "$@"; do
-  if [ "${_prev}" = "--set" ] && [[ "${_a}" == *=* ]]; then ORIG_ARGS+=("${_a%%=*}=***"); else ORIG_ARGS+=("${_a}"); fi
+  if [ "${_prev}" = "--set" ]; then
+    if [[ "${_a}" == *=* ]]; then ORIG_ARGS+=("${_a%%=*}=***"); else ORIG_ARGS+=("***"); fi
+  else ORIG_ARGS+=("${_a}"); fi
   _prev="${_a}"
 done
 while [[ $# -gt 0 ]]; do
