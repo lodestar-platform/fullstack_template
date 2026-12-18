@@ -62,7 +62,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **Guards (S30-S33).** `need_tool NAME...` (missing tool: ✗ and `make tools`, exit 127), `need_env KEY...`
   (set and non-empty; one ✗ naming all missing, never a value, exit 2), `need_file PATH...` (exists, regular,
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
-  and `refuse_root` (exit 2). `need_cmd` (exit 1), `require_env_keys` (the `ENVV` keys; exit 1)
+  and `refuse_root` (exit 2). `need_cmd` (missing command: exit 127), `require_env_keys` (the `ENVV` keys; missing or empty: exit 2)
   and `assert_non_root` (exit 1) keep working.
 - **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
   `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
@@ -196,7 +196,7 @@ copied and run as they are; a mistyped option is named, never repeated with its 
 `--name fst` and the kubeconfig `.local/kind/kubeconfig`, on a node image pinned in
 `tools/kind-nodes.tsv` (`--node floor|newest`). `kind-deploy.sh` is the kind job's sequence, the one CI
 runs: images, the admin bootstrap, `ct lint` and `ct install`, the release (with `--base REF`, an
-upgrade from that commit's chart), `helm test`, the WAF and the deployer's rights. It refuses any
+upgrade from that commit's chart), `helm test`, a backup, its verification and a run of `db-backup.sh`, the WAF and the deployer's rights. It refuses any
 context but `kind-fst`. What each step checks:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#local-cluster-kind).
 
@@ -226,6 +226,14 @@ command exits non-zero if anything FAILs, so it doubles as a CI gate.
 ./scripts/e2e.sh deploy --env dev       # secrets → apply → verify
 ./scripts/e2e.sh deploy --env dev --dry-run
 ```
+
+`deploy` and `all` are the only actions that change the cluster (through `k8s-env.sh apply`). For them the banner on
+stdout is gone: a run prints the run banner on stderr (the command as typed, with the value of each `--set` shown as
+`KEY=***`, or `***` when it has no `=`), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
+`render` only read and keep their banner on stdout, with no step table. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`;
+a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
+verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
+have none. INT and TERM exit 130.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
@@ -302,16 +310,35 @@ throws the pod away.
 ./scripts/db-backup.sh --env dev --dry-run
 ```
 
+The banner moved: the old one on stdout is gone, and a run now prints the run banner (namespace, context, output
+directory, the command as typed; never a connection string) on stderr, with a step table (trigger, wait for the Job,
+fetch pod, copy the dump) on a real run. The rest of stdout is as before. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default
+`30`; a positive whole number, no leading zero, else exit 2) limits the short calls that create or delete the Job and the
+pod and read the CronJob's affinity. The waits have `--timeout`; the `kubectl exec` calls and the copy of the dump have no kubectl limit (a large
+database may take hours, and `--request-timeout` does not limit an exec); the one that reads the dump's size runs
+under `timeout 30` inside the Pod. If a create does not return success (a request that hit the limit can still succeed on the
+server), the run says the object may exist and prints the `kubectl get` that checks. INT exits 130 and TERM 143,
+after removing the temporary copy and cleaning up.
+
+The dump is private: mode `0600` from its first byte, and a `--dest` directory the script creates is `0700` (an
+existing directory keeps its mode; a warning on stderr if group or others can write to it). The copy goes to a hidden
+temporary name (`.<dump>.XXXXXX`) in `--dest` and is renamed to `--dest/<dump>` once `kubectl cp` exited 0, the file
+is not empty and its size equals the size in the Pod (read before the copy with `stat`, else `wc -c`, under `timeout 30` in the Pod; if that cannot be read, a warning on stderr
+and the dump is kept). A failure or signal leaves no temporary file, and an earlier dump with the same name stays
+until the rename replaces it.
+
 Exit code: 0 after a successful backup (also with `--no-cleanup`), which deletes the Job and the
 fetch pod. A failure keeps them for debugging, exits with the failing command's code and prints
 `db-backup failed during step '<step>' (exit N)` plus the `kubectl delete` that removes them.
 Ctrl-C (exit 130) and TERM (exit 143) run the normal clean-up (`--no-cleanup` keeps the objects)
-and remove a half-copied dump.
+and remove the temporary copy of a dump.
 
 ### `smoke-test.sh`
 Exercises the live HTTP surface like a real client and reports pass/fail per
 check — the "did it actually deploy and is it serving?" gate. Emits text, JSON,
-or JUnit (for CI). Exit code is non-zero on any failure.
+or JUnit (for CI). Exit code is non-zero on any failure. `-t SECS` limits each request, for the
+connect and for the whole request (default 10). A live run needs `curl` and `python3`; a missing one exits 127
+before any request.
 
 ```bash
 ./scripts/port-forward.sh --only backend &            # in one terminal
@@ -325,7 +352,8 @@ or JUnit (for CI). Exit code is non-zero on any failure.
 ```
 
 Checks: `GET /health`, `GET /healthz`, `POST /echo` round-trip,
-`GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle.
+`GET /echo/history`, `GET /items`, and an `items` create → read → delete cycle. The item
+(named `smoke-item`) is removed even when a later check fails or the run is stopped.
 
 The cycle creates one item and reads and deletes the id the create returned, so a run leaves nothing
 behind. `--format` is checked first: an unknown value exits 2 and sends no request. `--dry-run` prints
@@ -346,6 +374,11 @@ TLS `secretName` + hosts, creates a matching Certificate, and waits for the secr
 ./scripts/certs-local.sh --env dev
 ./scripts/certs-local.sh --env dev --no-ca      # issuer already applied
 ```
+
+A real run writes a ClusterIssuer (unless `--no-ca`), a Certificate and its TLS secret, and no local file.
+The run banner and a step table (issuer, certificate, wait for Ready) go to stderr. `DEPLOY_REQUEST_TIMEOUT_SECONDS`
+(default `30`; a positive whole number, no leading zero, else exit 2) limits each short kubectl call; the wait for the certificate is bounded by `--timeout` only.
+A dry run prints its commands without the limit.
 
 ---
 

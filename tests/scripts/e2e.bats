@@ -10,6 +10,7 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # in CI, never the real job summary
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/e2e.sh"
   stubs_init
@@ -83,7 +84,7 @@ esac'
 @test "a missing tool stops with the missing-command message" {
   stubs_path_without kubectl helm yq
   run bash "$SCRIPT" render --env dev
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 127 ]
   [[ "$output" == *"❌ missing required command(s): kubectl helm yq"* ]]
 }
 
@@ -351,4 +352,189 @@ print(r.stdout + r.stderr); print("rc=%d port=%d" % (r.returncode, p))' "$SCRIPT
   [[ "$output" == *"postgres Running"*"WARN"*"managed DB (external)"* ]]
   [[ "$output" == *"app secret present"*"WARN"*"external"* ]]
   [[ "$output" == *"db tier: postgresql.enabled=false   secrets set=false"* ]]
+}
+
+# A copy of the repo root made of symlinks, with scripts/k8s-env.sh replaced by a stub: a real deploy can run
+# without reaching a cluster. STUB_APPLY_RC is its exit code; STUB_APPLY_HANG makes it record its pid and hang.
+fake_repo() {
+  local R="$BATS_TEST_TMPDIR/repo" e
+  mkdir -p "$R/scripts"
+  for e in "$REPO_ROOT"/* "$REPO_ROOT"/.[!.]*; do
+    [[ -e "$e" && "${e##*/}" != "scripts" && "${e##*/}" != ".git" ]] && ln -s "$e" "$R/${e##*/}"
+  done
+  for e in "$REPO_ROOT"/scripts/*; do [[ "${e##*/}" == "k8s-env.sh" ]] || ln -s "$e" "$R/scripts/${e##*/}"; done
+  cat > "$R/scripts/k8s-env.sh" <<'SH'
+#!/usr/bin/env bash
+echo "k8s-env.sh $*" >> "$STUB_LOG"
+if [[ -n "${STUB_APPLY_HANG:-}" ]]; then echo $$ > "$STUB_APPLY_HANG"; exec sleep 30; fi
+exit "${STUB_APPLY_RC:-0}"
+SH
+  chmod +x "$R/scripts/k8s-env.sh"
+  FAKE_SCRIPT="$R/scripts/e2e.sh"
+}
+
+@test "--help needs no tool: stdout, exit 0, empty stderr, even with a bad request limit" {
+  stubs_path_without kubectl helm yq curl python3
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: e2e.sh [action] [options]"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any tool call: exit 2, stdout empty, the variable named" {
+  local v
+  for v in abc "" -1 0 1.5 08; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run --separate-stderr bash "$SCRIPT" verify --env dev
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    [[ "$stderr" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"*"positive whole number of seconds"* ]]
+    [ ! -s "$STUB_LOG" ]
+  done
+}
+
+@test "a dry deploy prints the run banner on stderr (command as typed), no table, and no banner on stdout" {
+  run --separate-stderr bash "$SCRIPT" deploy --env dev --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"e2e deploy"* ]]
+  [[ "$stderr" == *"target  env=dev  app=demo-dev  db=demo-dev-db"* ]]
+  [[ "$stderr" == *"command "*"e2e.sh deploy --env dev --dry-run"* ]]
+  [[ "$stderr" != *"step(s)"* ]]
+  [[ "$output" != *"run id"* && "$output" != *"e2e deploy"* ]]
+}
+
+@test "a real deploy prints the step table on stderr: apply chart, then verify; k8s-env.sh runs once, with no retry" {
+  fake_repo
+  run --separate-stderr bash "$FAKE_SCRIPT" all --env dev
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"step"*"result"*"time"* ]]
+  [[ "$stderr" == *"apply chart "*"verify "*"2 step(s)"* ]]
+  [[ "$output" == *"e2e verify"* && "$output" == *"summary: 9 passed"* ]]
+  [[ "$output" != *"step(s)"* ]]
+  [ "$(grep -c '^k8s-env.sh ' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "a failing apply exits with its code, the table marks the step, and verify does not run" {
+  fake_repo
+  STUB_APPLY_RC=3 run --separate-stderr bash "$FAKE_SCRIPT" deploy --env dev
+  [ "$status" -eq 3 ]
+  [[ "$stderr" == *"apply chart"*"(exit "* ]]
+  [[ "$stderr" == *"failed at e2e:"*"(exit 3)"* ]]
+  [[ "$output" != *"e2e verify"* ]]
+}
+
+@test "verify and render print no run banner and no step table; their stdout banner stays" {
+  run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output" == *"e2e verify"*"env=dev  app=demo-dev"* ]]
+  [[ "$stderr" != *"run id"* && "$stderr" != *"step(s)"* ]]
+  run --separate-stderr bash "$SCRIPT" render --env dev
+  [[ "$output" == *"e2e render"* ]]
+  [[ "$stderr" != *"run id"* && "$stderr" != *"step(s)"* ]]
+}
+
+@test "every short kubectl call of the sweep carries --request-timeout (default 30s, settable); port-forward has none" {
+  run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  grep -q '^kubectl exec -n demo-dev deploy/demo-backend -c backend --request-timeout=30s -- /app/.venv/bin/python ' "$STUB_LOG"
+  [ "$(grep -cE '^kubectl (get|describe|logs) ' "$STUB_LOG")" -ge 10 ]
+  [ "$(grep -E '^kubectl (get|describe|logs) ' "$STUB_LOG" | grep -vc -- '--request-timeout=30s$')" -eq 0 ]
+  grep -q '^kubectl port-forward ' "$STUB_LOG"
+  run ! grep -E '^kubectl port-forward .*request-timeout' "$STUB_LOG"
+  : > "$STUB_LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" verify --env dev
+  [ "$(grep -E '^kubectl (get|describe|logs) ' "$STUB_LOG" | grep -vc -- '--request-timeout=9s$')" -eq 0 ]
+}
+
+@test "e2e.sh wraps no command in a retry" {
+  run ! bash -c 'grep -v "^[[:space:]]*#" "$1" | grep -nE "(^|[^a-z_])retry([^a-z_]|\$)"' _ "$SCRIPT"
+}
+
+@test "INT and TERM during the apply both exit 130, print the interrupted line and still print the step table" {
+  fake_repo
+  local sig pid hang="$BATS_TEST_TMPDIR/apply.pid" _
+  for sig in INT TERM; do
+    rm -f "$hang"
+    # trap - INT: a background job starts with INT ignored, and an ignored signal cannot be trapped
+    ( trap - INT; STUB_APPLY_HANG="$hang" exec bash "$FAKE_SCRIPT" deploy --env dev ) > "$BATS_TEST_TMPDIR/out" 2>&1 3>&- &
+    pid=$!
+    for _ in $(seq 100); do [ -s "$hang" ] && break; sleep 0.1; done
+    [ -s "$hang" ]
+    kill -"$sig" "$pid"
+    kill -TERM "$(cat "$hang")"
+    status=0
+    wait "$pid" || status=$?
+    [ "$status" -eq 130 ]
+    grep -q "interrupted — aborting" "$BATS_TEST_TMPDIR/out"
+    grep -q "apply chart" "$BATS_TEST_TMPDIR/out"
+    grep -q "script exited 130" "$BATS_TEST_TMPDIR/out"
+  done
+}
+
+# ---- fix round 1 ----
+
+# table_count FILE — how many step tables a captured stderr holds (the header line, bold or not)
+table_count() { grep -cE '^step +result +time$' "$1" || true; }
+
+@test "the step table prints exactly once: on success, on a failed apply, on INT and TERM, and once in the step summary file" {
+  fake_repo
+  local sum="$BATS_TEST_TMPDIR/summary.md" err="$BATS_TEST_TMPDIR/err"
+  : > "$sum"
+  GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$sum" bash "$FAKE_SCRIPT" all --env dev >/dev/null 2>"$err"
+  [ "$(table_count "$err")" -eq 1 ]
+  [ "$(grep -c '^| step | result | time |$' "$sum")" -eq 1 ]
+  STUB_APPLY_RC=3 bash "$FAKE_SCRIPT" deploy --env dev >/dev/null 2>"$err" || true
+  [ "$(table_count "$err")" -eq 1 ]
+  local sig pid hang="$BATS_TEST_TMPDIR/apply.pid" _
+  for sig in INT TERM; do
+    rm -f "$hang"
+    ( trap - INT; STUB_APPLY_HANG="$hang" exec bash "$FAKE_SCRIPT" deploy --env dev ) > /dev/null 2> "$err" 3>&- &
+    pid=$!
+    for _ in $(seq 100); do [ -s "$hang" ] && break; sleep 0.1; done
+    kill -"$sig" "$pid"; kill -TERM "$(cat "$hang")"
+    wait "$pid" || true
+    [ "$(table_count "$err")" -eq 1 ]
+  done
+}
+
+@test "a --set value never reaches stdout, stderr or the step summary of a real run; k8s-env.sh still gets it whole" {
+  fake_repo
+  local sum="$BATS_TEST_TMPDIR/summary.md" err="$BATS_TEST_TMPDIR/err" out="$BATS_TEST_TMPDIR/out"
+  : > "$sum"
+  GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$sum" bash "$FAKE_SCRIPT" all --env dev --set secrets.dbPassword=s3cr3t-Xq7 --set 'a=1,b=s3cr3t-Xq7' >"$out" 2>"$err"
+  run ! grep -rq 's3cr3t-Xq7' "$out" "$err" "$sum"
+  grep -q -- 'a=\*\*\*' "$err"
+  grep -q -- 'secrets.dbPassword=\*\*\*' "$err"
+  grep -q -- '--set secrets.dbPassword=s3cr3t-Xq7 --set a=1,b=s3cr3t-Xq7' "$STUB_LOG"
+  # a dry run: the banner on stderr is masked too
+  run --separate-stderr bash "$SCRIPT" deploy --env dev --dry-run --set k=s3cr3t-Xq7
+  [[ "$stderr" != *"s3cr3t-Xq7"* ]]
+  [[ "$stderr" == *'--set k=***'* ]]
+}
+
+@test "e2e.sh takes a secret value only through --set (no other flag can hold one, --set=KEY=VALUE is refused)" {
+  run bash "$SCRIPT" deploy --env dev --dry-run --set=k=v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Unknown option: --set=k=v"* ]]
+}
+
+@test "HUP ends the run at once (status 129), as before the library's traps: it does not wait for the running child" {
+  fake_repo
+  local pid hang="$BATS_TEST_TMPDIR/apply.pid" err="$BATS_TEST_TMPDIR/err" _ alive=1
+  ( trap - INT; STUB_APPLY_HANG="$hang" exec bash "$FAKE_SCRIPT" deploy --env dev ) > /dev/null 2> "$err" 3>&- &
+  pid=$!
+  for _ in $(seq 100); do [ -s "$hang" ] && break; sleep 0.1; done
+  kill -HUP "$pid"
+  for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || { alive=0; break; }; sleep 0.1; done
+  kill -TERM "$(cat "$hang")" 2>/dev/null || true
+  status=0; wait "$pid" || status=$?
+  [ "$alive" -eq 0 ]
+  [ "$status" -eq 129 ]
+}
+
+@test "a --set with no = is hidden in the banner as ***, and still reaches k8s-env.sh whole" {
+  fake_repo
+  local err="$BATS_TEST_TMPDIR/err"
+  bash "$FAKE_SCRIPT" deploy --env dev --set s3cr3t-Xq7 >/dev/null 2>"$err" || true
+  run ! grep -q 's3cr3t-Xq7' "$err"
+  grep -q -- '--set \*\*\*' "$err"
+  grep -q -- '--set s3cr3t-Xq7' "$STUB_LOG"
 }
