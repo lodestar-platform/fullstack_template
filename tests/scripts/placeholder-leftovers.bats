@@ -204,6 +204,7 @@ adopted() {
   commit_all
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   real_git="$(command -v git)"
+  # shellcheck disable=SC2016 # the stand-in body is single-quoted on purpose
   printf '#!/bin/bash\n[ "$1" != ls-files ] || { echo "fatal: stand-in ls-files failure" >&2; exit 128; }\nexec %s "$@"\n' "$real_git" > "$BATS_TEST_TMPDIR/bin/git"
   chmod +x "$BATS_TEST_TMPDIR/bin/git"
   cd "$R"

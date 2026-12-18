@@ -11,7 +11,7 @@
 # answers, so no other code ever leaves this script (not 127, not an error trap's code). Needs helm.
 # A `kind:` line counts with single or double quotes, a trailing comment and CRLF line ends.
 set -Eeuo pipefail
-# shellcheck source=../lib/common.sh
+# shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 # An unexpected failure is "cannot tell" (2), never 0 or 1.
 trap 'lib_err_trap "chart-predates-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"; exit 2' ERR

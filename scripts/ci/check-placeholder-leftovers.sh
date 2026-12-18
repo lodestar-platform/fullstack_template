@@ -20,7 +20,7 @@
 # Run from the repo root (prek does). The placeholders are spelled in two pieces so the
 # adapt tooling, which rewrites this very file, can never turn them into the new name.
 set -Eeuo pipefail
-# shellcheck source=../lib/common.sh
+# shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 trap 'lib_err_trap "check-placeholder-leftovers" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 

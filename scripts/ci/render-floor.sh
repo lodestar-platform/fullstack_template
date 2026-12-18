@@ -8,7 +8,7 @@
 # more than two arguments, is exit 2 before stdin is read.
 # Exit: 0 the render holds MIN resources or more; 1 it holds fewer; 2 misuse, or the render could not be read.
 set -Eeuo pipefail
-# shellcheck source=../lib/common.sh
+# shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 trap 'lib_err_trap "render-floor" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 

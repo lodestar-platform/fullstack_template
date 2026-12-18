@@ -10,7 +10,7 @@
 set -Eeuo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# shellcheck source=../lib/common.sh
+# shellcheck source=/dev/null
 source "$root/scripts/lib/common.sh"
 trap 'lib_err_trap "frontend-deployment-id-check" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
