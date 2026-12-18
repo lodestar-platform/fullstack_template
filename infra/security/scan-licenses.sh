@@ -59,7 +59,7 @@ Options:
   -c  Grant policy YAML (enables enforcement)
   -L  Force list-only mode
   -q  Quiet
-  -v  Verbose
+  -v  Verbose: log each grant command on stderr (credentials hidden; no shell trace)
   -h  Help
 
 Outputs:
@@ -88,8 +88,6 @@ done
 shift $((OPTIND - 1))
 [[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
 
-$VERBOSE && set -x
-
 # ---------- Pre-flight ----------
 # Shared need_cmd names every missing command at once (this script sources the
 # runtime), replacing the inline `command -v … || die` duplication.
@@ -111,6 +109,17 @@ exec 2> >(tee -a "$LOG_FILE" >&2)
 log "Starting license scan…"
 
 # ---------- Helpers ----------
+# -v: one "cmd:" line per scanner command on stderr, each argument quoted with %q. No environment
+# values; a user:password@ in an argument (an image reference, a URL) is replaced by ***@.
+vlog_cmd() {
+  $VERBOSE || return 0
+  local line
+  line="$(printf '%q ' "$@")"
+  line="$(sed -E -e 's#(://)[^/@[:space:]]*@#\1***@#g' \
+    -e 's#[^/@[:space:]:]+:[^/@[:space:]]+@([^/@[:space:]]+/)#***@\1#g' <<<"${line% }")"
+  printf 'cmd: %s\n' "$line" >&2
+}
+
 extract_component() {
   local filename="$1"
   echo "${filename%.json}" | sed -E 's/\.sbom\..*$//'
@@ -154,12 +163,14 @@ scan_one() {
   out_json="${OUT_GRANT_DIR}/${component}.license.grant.json"
 
   # ALWAYS generate inventory (guaranteed output)
+  vlog_cmd grant list "$sbom" -o json -f "$out_json"
   grant list "$sbom" -o json -f "$out_json" 2>>"$LOG_FILE" \
     || return 1
 
   # If enforcement mode: evaluate policy
   if [[ "$MODE" == "check" ]]; then
     set +e
+    vlog_cmd grant check "$sbom" -c "$GRANT_CONFIG"
     grant check "$sbom" -c "$GRANT_CONFIG" >/dev/null 2>>"$LOG_FILE"
     rc=$?
     set -e

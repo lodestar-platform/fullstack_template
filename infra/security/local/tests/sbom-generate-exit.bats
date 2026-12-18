@@ -210,3 +210,43 @@ exit "${SYFT_RC:-0}"'
   [ "$status" -eq 0 ]
   stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
 }
+
+@test "-v logs the syft command on stderr, quoted, with no xtrace and no environment value; the SBOM equals a run without -v" {
+  export SCAN_TOKEN=env-secret-value-1234
+  printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
+  run --separate-stderr bash "$SCRIPT" -q -O "$OUT"
+  [ "$status" -eq 0 ]
+  plain="$output"
+  cp "$OUT/sbom/demo.image.sbom.cdx.json" "$BATS_TEST_TMPDIR/plain.json"
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain" ]
+  cmp "$OUT/sbom/demo.image.sbom.cdx.json" "$BATS_TEST_TMPDIR/plain.json"
+  [[ "$stderr" == *"cmd: syft registry:registry.example.test/team/demo:1.0 --exclude "* ]]
+  [[ "$stderr" == *'--exclude \*\*/node_modules/\*\*/yarn.lock'* ]]
+  [[ "$stderr" != *env-secret-value* ]]
+  [[ "$stderr" != *SYFT_CHECK_FOR_APP_UPDATE* ]]
+  run grep -c '^+' <<<"$stderr"
+  [ "$output" = 0 ]
+}
+
+@test "-v hides credentials in an image reference (user:password@ in a URL or before a host)" {
+  printf 'DEMO_IMAGE=https://user:hunter2@reg.example.test/demo:1\n' > scan.env
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"cmd: syft registry:https://***@reg.example.test/demo:1 "* ]]
+  [[ "$stderr" != *hunter2* ]]
+  printf 'DEMO_IMAGE=user:hunter2@reg.example.test/demo:1\n' > scan.env
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"cmd: syft ***@reg.example.test/demo:1 "* ]]
+  [[ "$stderr" != *hunter2* ]]
+}
+
+@test "-v keeps a digest reference (repo@sha256:...) readable" {
+  printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
+  printf 'DEMO_IMAGE_DIGEST=%s\n' "$DIGEST" > image-digests.env
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"cmd: syft registry:registry.example.test/team/demo@$DIGEST "* ]]
+}

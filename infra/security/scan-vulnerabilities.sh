@@ -58,7 +58,7 @@ Options:
   -F  Only report fixable vulnerabilities
   -c  Path to Grype config file
   -q  Quiet mode (minimal output)
-  -v  Verbose mode (debug tracing)
+  -v  Verbose: log each grype command on stderr (credentials hidden; no shell trace)
   -h  Show this help message
 
 Environment:
@@ -111,7 +111,6 @@ while getopts ":s:O:l:Fc:qvh" opt; do
 done
 shift $((OPTIND - 1))
 [[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
-$VERBOSE && set -x
 
 case "${FAIL_LEVEL,,}" in negligible|low|medium|high|critical) : ;; *) die "Invalid -l ${FAIL_LEVEL}";; esac
 
@@ -141,6 +140,17 @@ if [[ ${#SBOMS[@]} -eq 0 ]]; then
 fi
 
 # ---------- Config-driven grouping ----------
+# -v: one "cmd:" line per scanner command on stderr, each argument quoted with %q. No environment
+# values; a user:password@ in an argument (an image reference, a URL) is replaced by ***@.
+vlog_cmd() {
+  $VERBOSE || return 0
+  local line
+  line="$(printf '%q ' "$@")"
+  line="$(sed -E -e 's#(://)[^/@[:space:]]*@#\1***@#g' \
+    -e 's#[^/@[:space:]:]+:[^/@[:space:]]+@([^/@[:space:]]+/)#***@\1#g' <<<"${line% }")"
+  printf 'cmd: %s\n' "$line" >&2
+}
+
 GROUPING() {
   local file="$1"
   local filename
@@ -201,12 +211,13 @@ scan_one() {
   # A failed report write is a tool error, never a clean scan: scan_one runs under `if`
   # (errexit off), so each grype exit is read here and no empty report is left behind.
   local grc=0
+  vlog_cmd grype "${json_args[@]}"
   if $QUIET; then
     grype "${json_args[@]}" > "$out_json" 2>>"$LOG_FILE" || grc=$?
-    [[ $grc -ne 0 ]] || grype "${sarif_args[@]}" > "$out_sarif" 2>>"$LOG_FILE" || grc=$?
+    [[ $grc -ne 0 ]] || { vlog_cmd grype "${sarif_args[@]}"; grype "${sarif_args[@]}" > "$out_sarif" 2>>"$LOG_FILE"; } || grc=$?
   else
     grype "${json_args[@]}" 2>>"$LOG_FILE" | tee "$out_json" >/dev/null || grc=$?
-    [[ $grc -ne 0 ]] || grype "${sarif_args[@]}" 2>>"$LOG_FILE" | tee "$out_sarif" >/dev/null || grc=$?
+    [[ $grc -ne 0 ]] || { vlog_cmd grype "${sarif_args[@]}"; grype "${sarif_args[@]}" 2>>"$LOG_FILE" | tee "$out_sarif" >/dev/null; } || grc=$?
   fi
   if [[ $grc -ne 0 ]]; then
     rm -f "$out_json" "$out_sarif"
@@ -227,6 +238,7 @@ scan_one() {
     *) fail_args+=( --add-cpes-if-none ) ;;
   esac
 
+  vlog_cmd grype "${fail_args[@]}"
   set +e
   grype "${fail_args[@]}" >/dev/null 2>>"$LOG_FILE"
   rc=$?

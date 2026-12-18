@@ -83,7 +83,7 @@ Options:
   -s  scan.env path (default: scan.env)
   -d  image-digests.env path (default: image-digests.env)
   -q  Quiet
-  -v  Verbose
+  -v  Verbose: log each syft command on stderr (credentials hidden; no shell trace)
   -h  Help
 
 Environment:
@@ -124,7 +124,6 @@ while getopts ":R:p:O:F:s:d:qvh" opt; do
 done
 shift $((OPTIND - 1))
 [[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
-$VERBOSE && set -x
 
 # The project list is built after the CLI, so -p takes effect.
 if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
@@ -158,6 +157,17 @@ exec 3>&2
 exec 2> >(tee -a "$LOG_FILE" >&2)
 
 # ---------- Helpers ----------
+# -v: one "cmd:" line per scanner command on stderr, each argument quoted with %q. No environment
+# values; a user:password@ in an argument (an image reference, a URL) is replaced by ***@.
+vlog_cmd() {
+  $VERBOSE || return 0
+  local line
+  line="$(printf '%q ' "$@")"
+  line="$(sed -E -e 's#(://)[^/@[:space:]]*@#\1***@#g' \
+    -e 's#[^/@[:space:]:]+:[^/@[:space:]]+@([^/@[:space:]]+/)#***@\1#g' <<<"${line% }")"
+  printf 'cmd: %s\n' "$line" >&2
+}
+
 validate_sbom_json() {
   local file="$1" fmt="$2"
 
@@ -186,6 +196,7 @@ run_syft_atomic() {
     -o "$fmt"
   )
 
+  vlog_cmd syft "${args[@]}"
   if $QUIET; then
     SYFT_CHECK_FOR_APP_UPDATE=false syft "${args[@]}" >"$tmp" 2>>"$LOG_FILE"
   else
