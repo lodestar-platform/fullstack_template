@@ -23,3 +23,6 @@
 
 # test stand-in passed to --set, which the script must refuse and not print; not a password
 357474cbd42f3fb3eaa4d179efc609a897478ebd:tests/scripts/migrate-to-bootstrap.bats:generic-api-key:862
+
+# test stand-in in the environment of preview-cleanup.sh, which must never print it; not a secret
+5eedc0a00eb28652729848a2c1d8c9ec36a7f976:tests/scripts/preview-cleanup.bats:generic-api-key:770

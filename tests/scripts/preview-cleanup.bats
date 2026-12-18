@@ -768,7 +768,7 @@ no_kubectl_delete() { if grep -q 'kubectl .* delete ' "$LOG"; then return 1; fi;
 @test "the error and the commands hold no value from the environment" {
   for mode in "STUB_UNINSTALL_RC=1" "STUB_DELETE_FAIL=jobs" "STUB_DELETE_FAIL=pvc" "STUB_STATUS_ERR=refused"; do
     reset_stub
-    env "$mode" GITHUB_TOKEN=SENTINEL-token-qz7 KUBECONFIG=/SENTINEL/kubeconfig-qz7 CF_ACCESS_CLIENT_SECRET=SENTINEL-cf-qz7 \
+    env "$mode" GITHUB_TOKEN=SENTINEL-token-made-up KUBECONFIG=/SENTINEL/kubeconfig-made-up CF_ACCESS_CLIENT_SECRET=SENTINEL-cf-made-up \
       bash "$SCRIPT" --pr 12 > "$BATS_TEST_TMPDIR/out" 2>&1 || true
     [ -s "$BATS_TEST_TMPDIR/out" ]
     if grep -q SENTINEL "$BATS_TEST_TMPDIR/out"; then return 1; fi
