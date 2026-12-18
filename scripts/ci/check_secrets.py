@@ -46,10 +46,13 @@ _WEBS = ("http", "https", "git+http", "git+https")
 
 
 def is_web(scheme: str) -> bool:
-    """A web scheme: one of _WEBS (any case), or a scheme with an expression whose fixed text
-    before the first one is the start of one of them."""
-    head, mark, _ = scheme.lower().partition(_MARK)
-    return any(w.startswith(head) for w in _WEBS) if mark else head in _WEBS
+    """A web scheme: one of _WEBS (any case), or a scheme with expressions that may become one: a
+    fixed piece is one (a branch of an if), or the pieces with any text between them match one."""
+    pieces = scheme.lower().split(_MARK)
+    if len(pieces) == 1:
+        return scheme.lower() in _WEBS
+    shape = re.compile(".*".join(map(re.escape, pieces)))
+    return any(p in _WEBS for p in pieces) or any(shape.fullmatch(w) for w in _WEBS)
 
 
 _GO_MYSQL = re.compile(r"^[^:@/\s]*:([^@]*)@(?:tcp|unix)\(")
@@ -314,13 +317,18 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
     return any(has_text(text[a:b].replace("/", "")) for a, b in spans), spans
 
 
-def web_marks(text: str) -> set[int]:
-    """The numbers of the marks in the authority of a web URL (before the first / ? or #)."""
+def web_marks(text: str, outer: bool = False) -> set[int]:
+    """The numbers of the marks in the authority of a web URL (before the first / ? or #), none when
+    the fixed text there holds an @ (a password follows the user name). A text that is no URL is
+    read as the start of one when OUTER, the URL it lies in, is a web URL."""
+    if outer and not _URL.match(text):
+        text = "https://" + text
     m = _URL.match(text)
     if m is None or not is_web(m.group(1)):
         return set()
     cut = _AUTH_END.search(text, m.end())
-    return set(range(text.count(_MARK, 0, cut.start() if cut else len(text))))
+    end = cut.start() if cut else len(text)
+    return set() if "@" in text[m.end() : end] else set(range(text.count(_MARK, 0, end)))
 
 
 def mark_indexes(text: str, spans: list[tuple[int, int]]) -> set[int]:
@@ -397,7 +405,7 @@ class Ctx:
     secret: bool
     dsn: bool
     assigns: Assigns = field(default_factory=dict)
-    seen: set[tuple[str, bool, bool]] = field(default_factory=set)
+    seen: set[tuple[str, bool, bool, bool]] = field(default_factory=set)
     relaxed: bool = False
     names: bool = False
     part: bool = False
@@ -444,7 +452,7 @@ def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
         return any(_arg_hit(a, ctx) for a in args[1:])
     hit, inside = places
     return hit or any(
-        _arg_hit(a, ctx.at(inside=k in inside, web=k in web_marks(masked)))
+        _arg_hit(a, ctx.at(inside=k in inside, web=k in web_marks(masked, ctx.web)))
         for k, a in enumerate(args[1:])
     )
 
@@ -463,7 +471,7 @@ def _string_hit(text: str, ctx: Ctx) -> bool:
     if places is None or places[0]:
         return places is not None
     return any(
-        body_hit(b, ctx.at(inside=k in places[1], web=k in web_marks(marked)))
+        body_hit(b, ctx.at(inside=k in places[1], web=k in web_marks(marked, ctx.web)))
         for k, b in enumerate(bodies)
     )
 
@@ -505,7 +513,7 @@ def _var_hit(word: str, ctx: Ctx) -> bool:
     For a field, a literal in a dict counts only under a password-like key or that field.
     A variable that is filled by its own printf ($u = printf $u …) holds a format."""
     name, *path = word.split(".")
-    key = (name, ctx.verbs is None, ctx.strict)
+    key = (name, ctx.verbs is None, ctx.strict, ctx.web)
     if key in ctx.seen or name not in ctx.assigns:
         return False
     if ctx.verbs is None and not ctx.strict and any(_fills(p, name) for p in ctx.assigns[name]):
@@ -626,7 +634,7 @@ def value_hit(
         return (secret and has_text(text)) or any(body_hit(b, ctx) for b in bodies)
     inside = mark_indexes(text, places[1])
     return places[0] or any(
-        body_hit(b, ctx.at(inside=k in inside, web=k in web_marks(text)))
+        body_hit(b, ctx.at(inside=k in inside, web=k in web_marks(text, ctx.web)))
         for k, b in enumerate(bodies)
     )
 
