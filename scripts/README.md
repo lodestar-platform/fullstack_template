@@ -56,6 +56,20 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
   are **never printed whole** (values are masked like `su****`), and the secret
   scripts **refuse to run as root**.
+- **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
+  with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
+  and `step_begin`/`step_end` with a `summary` table printed at exit. The `log_*` helpers stay.
+- **Guards (S30-S33).** `need_tool NAME...` (missing tool: ✗ and `make tools`, exit 127), `need_env KEY...`
+  (set and non-empty; one ✗ naming all missing, never a value, exit 2), `need_file PATH...` (exists, regular,
+  readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
+  and `refuse_root` (exit 2). `need_cmd` (exit 1), `require_env_keys` (the `ENVV` keys; exit 1)
+  and `assert_non_root` (exit 1) keep working.
+- **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
+  `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
+  `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`
+  unattended; `--yes` never answers it (2 with no terminal). `run_lock NAME` takes a non-blocking `flock` and, when
+  held, names the holder's pid and command (exit 2). `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
+  with doubling delay; it does not retry exit 2 or a signal.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).
