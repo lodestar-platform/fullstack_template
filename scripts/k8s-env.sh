@@ -35,6 +35,11 @@
 #       --dry-run                 print each helm command, execute nothing
 #   -y, --yes                     assume yes (skip the delete confirmation)
 #   -h, --help
+#
+# Exit status
+#   0 done (also: status of an environment with nothing deployed; a declined delete),
+#   1 failure, 2 refusal or misuse (delete with no terminal and no --yes; an unknown
+#   --only step).
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -151,7 +156,7 @@ PY
 # --only filter set
 if [ -n "${ONLY}" ]; then
   IFS=',' read -ra _only_arr <<< "${ONLY}"
-  for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done
+  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done  # an empty name is refused below
 fi
 
 # ---- Resolve namespace (override > chart convention) ------------------------
@@ -163,8 +168,19 @@ resolve_namespace() {
 
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl helm yq
-[ "${DRY_RUN}" = "true" ] || require_kube
 load_services
+
+# --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
+if [ -n "${ONLY}" ]; then
+  _valid="$(IFS=,; echo "${SVC_KEYS[*]}")"
+  for s in "${_only_arr[@]}"; do
+    s="${s// /}"
+    [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
+    case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
+  done
+fi
+
+[ "${DRY_RUN}" = "true" ] || require_kube
 resolve_namespace
 
 # ===========================================================================
@@ -294,6 +310,18 @@ cmd_wait() {
 cmd_status() {
   lib_banner "k8s-env status" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   log_info "namespace: ${NAMESPACE}"
+  # Nothing deployed is not a failure; any other error from this check (forbidden, unreachable,
+  # no context) is, and shows kubectl's own cause on one line.
+  if [ "${DRY_RUN}" != "true" ]; then
+    local ns_out
+    if ! ns_out="$(kubectl get namespace "${NAMESPACE}" -o name 2>&1)"; then
+      if [[ "${ns_out}" == *"Error from server (NotFound)"* ]]; then
+        log_warn "namespace ${NAMESPACE} does not exist: nothing is deployed to ${DEPLOY_ENV} (deploy with make k8s-deploy)"
+        return 0
+      fi
+      die "could not check namespace ${NAMESPACE}: ${ns_out//$'\n'/ }"
+    fi
+  fi
   echo
   log_step "kubectl -n ${NAMESPACE} get deployments"
   run kubectl -n "${NAMESPACE}" get deployment
@@ -315,7 +343,13 @@ cmd_status() {
 
 cmd_delete() {
   lib_banner "k8s-env delete" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
-  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE}?" || exit 0
+  local rc=0
+  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE}?" || rc=$?
+  if [ "${rc}" -eq 2 ]; then
+    log_err "no terminal to confirm the delete on: pass --yes (or set LIB_ASSUME_YES=true) to delete unattended"
+    exit 2
+  fi
+  [ "${rc}" -eq 0 ] || exit 0
   log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}"
   run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}"
   # The namespaces come from the bootstrap, not the release, so they persist; note how

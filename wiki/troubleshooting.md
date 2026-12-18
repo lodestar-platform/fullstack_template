@@ -149,6 +149,12 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 ## Kubernetes Issues
 
+### `make k8s-status` says the namespace does not exist
+
+**Symptom**: `⚠ namespace <ns> does not exist: nothing is deployed to <env> (deploy with make k8s-deploy)`, exit 0.
+
+**Cause**: nothing was ever deployed to that environment on this cluster, or it was removed. This is not a failure: no `get` or `rollout` call is made. Any other error from the check (forbidden, cluster unreachable, no context) exits 1 and prints kubectl's own message instead; fix that first (`kubectl config current-context`, `kubectl auth can-i get namespace`).
+
 ### Pod CrashLoopBackOff
 
 **Symptom**: Pod restarts repeatedly
@@ -195,6 +201,26 @@ kubectl -n your-service-name-<env> describe pod <pod-name>
 
 # Test registry access (the images have no curl or shell): from a machine logged in with the same credentials
 docker manifest inspect <registry>/<image>:<tag>
+```
+
+### `db-backup.sh` Saves No Dump
+
+**Symptom**: `make db-backup` ends with `pods "backup-fetch-..." is forbidden: violates PodSecurity "restricted..."`, or
+with `error: open ./backups: is a directory`
+
+**Cause**: the script in releases up to 4.6.0. Its fetch Pod lacks a setting that the `restricted` profile requires, and
+it gives `kubectl cp` a directory where kubectl needs a file name. The dump is safe in the backup volume, and the
+scheduled backups are not affected.
+
+**Solution**: take `scripts/db-backup.sh` from a release after 4.6.0. To fetch a dump by hand, use the PostgreSQL Pod,
+which mounts the backup volume read-only:
+
+```bash
+# List the dumps, the newest first
+kubectl -n your-service-name-<env>-db exec your-service-name-postgresql-0 -- ls -1t /backup
+
+# Copy one: the target is a file name
+kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./<dump>.sql.gz
 ```
 
 ### Ingress Not Working
