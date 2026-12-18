@@ -464,15 +464,30 @@ fake_charts() { rm "$BATS_TEST_TMPDIR/repo/charts"; cp -R "$REPO_ROOT/charts" "$
   done
 }
 
-@test "a bad MIGRATION_WAIT_SECONDS is refused by its rule, never with the text (exit 2, nothing called)" {
-  local v
-  for v in pw=SENTINEL SENTINEL -1 1.5 08; do
-    MIGRATION_WAIT_SECONDS="$v" run --separate-stderr bash "$SCRIPT" verify --env dev
-    [ "$status" -eq 2 ]
-    [[ "$stderr" == *"MIGRATION_WAIT_SECONDS must be a whole number of seconds"* ]]
-    [[ "$output$stderr" != *SENTINEL* && "$stderr" != *"$v"* ]]
-    [ ! -s "$STUB_LOG" ]
+@test "a bad MIGRATION_WAIT_SECONDS or MIGRATION_POLL_SLEEP is refused by its rule, never with the text (exit 2, nothing called)" {
+  local n v
+  for n in MIGRATION_WAIT_SECONDS MIGRATION_POLL_SLEEP; do
+    for v in pw=SENTINEL SENTINEL -1 0.5 99999999999999999999; do
+      run --separate-stderr env "$n=$v" bash "$SCRIPT" verify --env dev
+      [ "$status" -eq 2 ]
+      [[ "$stderr" == *"$n must be a whole number of seconds"* ]]
+      [[ "$output$stderr" != *SENTINEL* && "$stderr" != *"$v"* ]]
+      [ ! -s "$STUB_LOG" ]
+    done
   done
+}
+
+@test "leading zeros in MIGRATION_WAIT_SECONDS, MIGRATION_POLL_SLEEP and --port are decimal, never octal" {
+  local port
+  stub_nosleep
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl.healthy"   # a migration Job that never finishes
+  stub kubectl 'case "$*" in *"metadata.name"*"succeeded"*) echo "rel-migrate-r1|||" ;; *) exec "${0}.healthy" "$@" ;; esac'
+  port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  MIGRATION_WAIT_SECONDS=010 MIGRATION_POLL_SLEEP=08 run bash "$SCRIPT" verify --env dev --port "00$port"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not finish within 10s"* ]]
+  [ "$(grep -c '^sleep 8$' "$STUB_LOG")" -eq 2 ]
+  stub_called "svc/demo-backend $port:http"
 }
 
 @test "a dry deploy prints the run banner on stderr (command as typed), no table, and no banner on stdout" {
@@ -965,11 +980,11 @@ ACTIONS=(deploy render all verify "deploy --dry-run" "all --dry-run")
     [ "$status" -eq 2 ]
     [[ "$stderr" == *"a values file is meant here, a single value is given with --set KEY=VALUE (the text given is not printed)"* ]]
     [[ -z "$output" && "$stderr" != *SENTINEL* ]]
-    for w in /nonexistent/my.yaml "$BATS_TEST_TMPDIR"; do   # no file, a directory
+    for w in /nonexistent/my.yaml "$BATS_TEST_TMPDIR" https://example.com/v.yaml "$MANIFEST,$MANIFEST"; do   # no file, a directory, a URL, a list
       # shellcheck disable=SC2086 # as above
       run --separate-stderr bash "$SCRIPT" $a --env dev --values "$w"
       [ "$status" -eq 2 ]
-      [[ -z "$output" && "$stderr" == *"--values needs an existing file, not: $w"* ]]
+      [[ -z "$output" && "$stderr" == *"--values needs an existing file or a pipe, not: $w"* ]]
     done
     [ ! -s "$STUB_LOG" ]
   done
@@ -977,7 +992,45 @@ ACTIONS=(deploy render all verify "deploy --dry-run" "all --dry-run")
   : > "$BATS_TEST_TMPDIR/a=b.yaml"
   run bash "$SCRIPT" deploy --env dev --dry-run --values "$BATS_TEST_TMPDIR/a=b.yaml"
   [ "$status" -eq 0 ]
-  # stdin is refused: helm is called more than once
+  # - (stdin) is refused, as any word that starts with -
   run bash "$SCRIPT" deploy --env dev --dry-run --values -
   [ "$status" -eq 2 ]
+}
+
+@test "a repeated option: every value is checked, not only the last one, so the banner never shows a bad one" {
+  local row o good bad a
+  for row in "--release demo" "-n ns1" "--namespace ns1" "--db-ns ns1-db" "-e dev" "--env dev" "--port 8080"; do
+    read -r o good <<<"$row"
+    for bad in secrets.pw=SENTINEL SENTINEL; do
+      for a in "deploy --dry-run" deploy verify; do
+        # shellcheck disable=SC2086 # $a is an action and perhaps a flag
+        run --separate-stderr bash "$SCRIPT" $a "$o" "$bad" "$o" "$good"
+        [ "$status" -eq 2 ]
+        [[ -z "$output" && "$stderr" != *SENTINEL* ]]
+        [ ! -s "$STUB_LOG" ]
+      done
+    done
+  done
+  run --separate-stderr bash "$SCRIPT" deploy --dry-run --env sentinel-env --env dev   # a good name with no values file
+  [ "$status" -eq 2 ]
+  [[ -z "$output" && "$stderr" != *sentinel-env* ]]
+}
+
+@test "--values takes a pipe, as in <(sops -d FILE): helm reads its content in render and in a deploy" {
+  # helm keeps what it reads from a /dev/fd file; there is no such release yet
+  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" get manifest "*) cat "$MANIFEST"; exit ;; esac
+for a in "$@"; do case "$a" in /dev/fd/*|/proc/self/fd/*) cat "$a" >> "$STUB_LOG.piped" ;; esac; done
+[[ "$1" != template ]] || cat "$MANIFEST"'
+  # the real yq, except for render's Secret filter: $MANIFEST is not whole YAML
+  stub yq 'case "$*" in *checksum/secret*) cat ;; *) exec "$REAL_YQ" "$@" ;; esac'
+  mv "$STUB_BIN/kubectl" "$STUB_BIN/kubectl.healthy"
+  stub kubectl 'case "$*" in "apply -f -") cat >/dev/null ;; *) exec "${0}.healthy" "$@" ;; esac'
+  local a
+  for a in render deploy; do
+    rm -f "$STUB_LOG.piped"
+    run bash "$SCRIPT" "$a" --env dev --values <(echo "pw: SENTINEL-$a")
+    [ "$status" -eq 0 ]
+    [[ "$output" != *SENTINEL* ]]
+    [ "$(cat "$STUB_LOG.piped")" = "pw: SENTINEL-$a" ]
+  done
 }

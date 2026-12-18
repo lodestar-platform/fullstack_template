@@ -30,8 +30,10 @@
 #   -e, --env ENV       an environment with a values.<env>.yaml in the chart: local, dev, qa,
 #                       production, preview or your own (default: local)
 #       --release NAME  Helm release name       (default: your-service-name)
-#       --values FILE   extra values file, repeatable (added after values.<env>.yaml); an existing
-#                       file, not - (stdin): helm is called more than once
+#       --values FILE   extra values file, repeatable (added after values.<env>.yaml): an existing
+#                       file, or a pipe such as <(sops -d FILE). A pipe can be read only once: that is enough
+#                       for render and a normal deploy, but a deploy that first runs the one-time
+#                       migrate-to-bootstrap.sh reads the values more than once and needs a regular file
 #       --set KEY=VALUE override a single value, repeatable
 #   -n, --namespace NS  app namespace override        (default: <release>-<env>)
 #       --db-ns NS      db namespace override         (default: <release>-<env>-db)
@@ -51,11 +53,13 @@
 #   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on each short kubectl call of the verify sweep (default: 30); a
 #                                    positive whole number, no leading zero, else exit 2. The port-forward
 #                                    and the migration wait have none.
-#   MIGRATION_WAIT_SECONDS           how long to wait for the migration Job (default: 300); a whole number, no leading zero, else exit 2
+#   MIGRATION_WAIT_SECONDS           how long to wait for the migration Job (default: 300)
+#   MIGRATION_POLL_SLEEP             seconds between two looks at that Job (default: 3). Both: a whole number of at
+#                                    most 9 digits, read as decimal, else exit 2
 #
 # Exit codes: 0 ok; 1 failure (a FAIL verdict, ...); 2 misuse (an unknown or forgotten option or word on the command line, a release,
-# namespace or environment that is not a DNS-1123 label, an environment with no values file, a --values that is not a file, a bad or
-# busy --port, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, MIGRATION_WAIT_SECONDS or LIB_CHART_DIR); 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
+# namespace or environment that is not a DNS-1123 label, an environment with no values file, a --values that is no file or pipe, a bad or
+# busy --port, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, MIGRATION_WAIT_SECONDS, MIGRATION_POLL_SLEEP or LIB_CHART_DIR); 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
 #
 # Secrets now come from values.<env>.yaml: the chart renders the app secret and,
 # for local/dev/qa, the db-credentials secret. Nothing here injects credentials
@@ -171,23 +175,35 @@ usage_die() { log_err "$*"; exit 2; }
 # need_value OPTION [WORD] — an option's value is a word that does not start with "-": a forgotten value
 # would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. --set takes any word.
 need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || usage_die "$1 needs a value (the word after it is not printed)"; }
-# values_file WORD — an existing file. KEY=PASSWORD typed for --set is not one, so a word with an = is not printed.
-values_file() {
-  [ ! -f "$1" ] || return 0
-  [[ "$1" != *=* ]] || usage_die "--values needs an existing file: a values file is meant here, a single value is given with --set KEY=VALUE (the text given is not printed)"
-  usage_die "--values needs an existing file, not: $1"
+# The checks below run on each value where it is parsed: the banner prints every word, also one that a later option replaces.
+# label OPTION WORD — a DNS-1123 label, as migrate-to-bootstrap.sh checks it
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+# environment WORD — any environment that has a values file (preview, an adopter's own), by the rule of k8s-env.sh
+environment() {
+  label --env "$1"
+  [ -f "${LIB_REPO_ROOT}/charts/your-service-name/values.$1.yaml" ] || usage_die "--env must name an environment that has a values file (the text given is not printed)"
 }
-ENV_GIVEN=""
+# port WORD — sets VERIFY_PORT, without leading zeros
+port() {
+  [[ "$1" =~ ^0*([1-9][0-9]{0,4})$ ]] && [ "${BASH_REMATCH[1]}" -le 65535 ] || usage_die "--port needs a number from 1 to 65535 (the text given is not printed)"
+  VERIFY_PORT="${BASH_REMATCH[1]}"
+}
+# values_file WORD — an existing file or a pipe. KEY=PASSWORD typed for --set is not one, so a word with an = is not printed.
+values_file() {
+  if [ -f "$1" ] || [ -p "$1" ]; then return 0; fi
+  [[ "$1" != *=* ]] || usage_die "--values needs an existing file or a pipe: a values file is meant here, a single value is given with --set KEY=VALUE (the text given is not printed)"
+  usage_die "--values needs an existing file or a pipe, not: $1"
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     deploy|verify|render|all)  ACTION="$1"; shift ;;
-    -e|--env)       need_value "$@"; DEPLOY_ENV="$2"; ENV_GIVEN=1; shift 2 ;;
-    --release)      need_value "$@"; DEPLOY_RELEASE="$2"; shift 2 ;;
+    -e|--env)       need_value "$@"; environment "$2"; DEPLOY_ENV="$2"; shift 2 ;;
+    --release)      need_value "$@"; label "--release (or DEPLOY_RELEASE)" "$2"; DEPLOY_RELEASE="$2"; shift 2 ;;
     --values)       need_value "$@"; values_file "$2"; EXTRA_VALUES+=("$2"); shift 2 ;;
     --set)          [[ $# -ge 2 ]] || usage_die "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
-    -n|--namespace) need_value "$@"; NAMESPACE="$2"; shift 2 ;;
-    --db-ns)        need_value "$@"; DB_NAMESPACE="$2"; shift 2 ;;
-    --port)         need_value "$@"; VERIFY_PORT="$2"; shift 2 ;;
+    -n|--namespace) need_value "$@"; label --namespace "$2"; NAMESPACE="$2"; shift 2 ;;
+    --db-ns)        need_value "$@"; label --db-ns "$2"; DB_NAMESPACE="$2"; shift 2 ;;
+    --port)         need_value "$@"; port "$2"; shift 2 ;;
     --dry-run)      DRY_RUN="true"; shift ;;
     -h|--help)      print_usage; exit 0 ;;
     *) # Never print the word whole: it may be the second half of an unquoted --set value, or --set=KEY=VALUE.
@@ -196,21 +212,16 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# ---- Check the words of the command line and the variables (exit 2, the text is never printed) ----
-# label OPTION WORD — a DNS-1123 label, as migrate-to-bootstrap.sh checks it
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+# ---- Check the variables and the default environment (exit 2, the text is never printed) ----
 label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
-[ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
-[ -z "${DB_NAMESPACE}" ] || label --db-ns "${DB_NAMESPACE}"
-# --env: any environment that has a values file (preview, an adopter's own), by the rule of k8s-env.sh
-label --env "${DEPLOY_ENV}"
-_vf="charts/your-service-name/values.${DEPLOY_ENV}.yaml"
-if [ ! -f "${LIB_REPO_ROOT}/${_vf}" ]; then
-  [ -z "${ENV_GIVEN}" ] || usage_die "--env must name an environment that has a values file (the text given is not printed)"
-  usage_die "the default environment (${DEPLOY_ENV}) has no values file: ${_vf} is missing; restore it, or name an environment with --env"
-fi
+_vf="charts/your-service-name/values.${DEPLOY_ENV}.yaml"   # a typed --env has one: it was checked above
+[ -f "${LIB_REPO_ROOT}/${_vf}" ] || usage_die "the default environment (${DEPLOY_ENV}) has no values file: ${_vf} is missing; restore it, or name an environment with --env"
 [ -d "${LIB_CHART_DIR}" ] || usage_die "LIB_CHART_DIR must be the chart's directory (the text given is not printed); unset it for charts/your-service-name"
-[[ "${MIGRATION_WAIT_SECONDS:-300}" =~ ^(0|[1-9][0-9]*)$ ]] || usage_die "MIGRATION_WAIT_SECONDS must be a whole number of seconds (no leading zero; the text given is not printed); unset it for the default 300"
+for _v in MIGRATION_WAIT_SECONDS MIGRATION_POLL_SLEEP; do   # the second is read by ci/migration-job-lib.sh
+  [ -n "${!_v:-}" ] || continue
+  [[ "${!_v}" =~ ^[0-9]{1,9}$ ]] || usage_die "${_v} must be a whole number of seconds (at most 9 digits; the text given is not printed); unset it for the default"
+  printf -v "${_v}" '%d' "$((10#${!_v}))"   # 08 is 8, 010 is 10
+done
 
 # ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
 if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
@@ -227,12 +238,6 @@ kc() {
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do pre+=("$1"); shift; done
   kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"
 }
-
-# --port format first: a typo is exit 2 whatever tools or cluster are present.
-if [ -n "${VERIFY_PORT}" ]; then
-  [[ "${VERIFY_PORT}" =~ ^[0-9]{1,5}$ ]] && [ "${VERIFY_PORT}" -ge 1 ] && [ "${VERIFY_PORT}" -le 65535 ] \
-    || usage_die "--port needs a number from 1 to 65535 (the text given is not printed)"
-fi
 
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl helm python3 yq curl jq
