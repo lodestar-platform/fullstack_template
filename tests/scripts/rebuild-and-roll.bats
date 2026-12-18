@@ -108,3 +108,9 @@ _interval_run() {
   [[ "$stderr" == *"❌ unknown step nosuch; valid: "* ]]
   [[ "$stderr" =~ valid:\ [a-z]+(,[a-z]+)*$ ]]
 }
+
+@test "--only with an empty name exits 2 with its own message" {
+  run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only ,
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"empty step name in --only; valid: "* ]]
+}

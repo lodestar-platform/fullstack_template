@@ -70,7 +70,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Upgrading
 
 - **Pass `--yes` (or `LIB_ASSUME_YES=true`) to `k8s-env.sh delete` run without a terminal.** Automation that ran it with no terminal and no `--yes` used to exit 0, silently skipping the uninstall; it now exits 2. A `--only` with a name that is not a service key now exits 2 in `k8s-env.sh` and `rebuild-and-roll.sh`: fix the name (the error lists the valid ones).
-- **Pass `--yes` (or `LIB_ASSUME_YES=true`) where a script of yours drives `confirm` from a pipe or CI.** `confirm` now answers only from the terminal and returns 2 with none. The template's own `secrets.sh delete` and `k8s-env.sh delete` already exit 0 without a terminal, as before; nothing else to do when adopting if you call them from a terminal or with `--yes`.
+- **Pass `--yes` (or `LIB_ASSUME_YES=true`) where a script of yours drives `confirm` from a pipe or CI.** `confirm` now answers only from the terminal and returns 2 with none. The template's own `secrets.sh delete` still exits 0 without a terminal, until its own change; `k8s-env.sh delete` now exits 2 (see the next bullet); nothing else to do when adopting if you call them from a terminal or with `--yes`.
 
 ## [4.6.0] — 2026-12-16
 

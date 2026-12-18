@@ -172,7 +172,7 @@ need_cmd docker
 declare -A ONLY_SET=()
 if [ -n "${ONLY}" ]; then
   IFS=',' read -ra _only_arr <<< "${ONLY}"
-  for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done
+  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done  # an empty name is refused below
 fi
 
 # ---- Load + normalise services from YAML (python3 + PyYAML) --------------------
@@ -196,6 +196,7 @@ PY
 if [ -n "${ONLY}" ]; then
   _valid=""
   for rec in "${SERVICE_RECORDS[@]}"; do _valid+="${_valid:+,}${rec%%$'\t'*}"; done
+  case ",${ONLY// /}," in *,,*) log_err "empty step name in --only; valid: ${_valid}"; exit 2 ;; esac
   for s in "${_only_arr[@]}"; do
     s="${s// /}"
     case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac

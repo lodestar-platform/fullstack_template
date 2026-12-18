@@ -350,3 +350,19 @@ STUB
   [ "$status" -eq 0 ]
   grep -q "^helm uninstall svc -n svc-qa" "$LOG"
 }
+
+@test "--only is checked before the cluster: with no reachable cluster an unknown name exits 2, not 1" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\n[[ "$1" != cluster-info ]] || exit 1\n' > "$B/kubectl"
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"unknown step nosuch; valid: "* ]]
+}
+
+@test "--only with an empty name exits 2 with its own message" {
+  for v in "," "a,,b" ",backend" "backend,"; do
+    run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only "$v"
+    [ "$status" -eq 2 ]
+    [[ "$stderr" == *"empty step name in --only; valid: "* ]]
+  done
+}

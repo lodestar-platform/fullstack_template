@@ -156,7 +156,7 @@ PY
 # --only filter set
 if [ -n "${ONLY}" ]; then
   IFS=',' read -ra _only_arr <<< "${ONLY}"
-  for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done
+  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done  # an empty name is refused below
 fi
 
 # ---- Resolve namespace (override > chart convention) ------------------------
@@ -168,18 +168,20 @@ resolve_namespace() {
 
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl helm yq
-[ "${DRY_RUN}" = "true" ] || require_kube
 load_services
-resolve_namespace
 
-# --only names must be service keys: an unknown one is a misuse (exit 2), not a silent no-op.
+# --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
 if [ -n "${ONLY}" ]; then
   _valid="$(IFS=,; echo "${SVC_KEYS[*]}")"
+  case ",${ONLY// /}," in *,,*) log_err "empty step name in --only; valid: ${_valid}"; exit 2 ;; esac
   for s in "${_only_arr[@]}"; do
     s="${s// /}"
     case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
   done
 fi
+
+[ "${DRY_RUN}" = "true" ] || require_kube
+resolve_namespace
 
 # ===========================================================================
 # wait_for_services — roll every (filtered) service out and gate on readiness.
@@ -313,7 +315,7 @@ cmd_status() {
   if [ "${DRY_RUN}" != "true" ]; then
     local ns_out
     if ! ns_out="$(kubectl get namespace "${NAMESPACE}" -o name 2>&1)"; then
-      if [[ "${ns_out}" == *"(NotFound)"* ]]; then
+      if [[ "${ns_out}" == *"Error from server (NotFound)"* ]]; then
         log_warn "namespace ${NAMESPACE} does not exist: nothing is deployed to ${DEPLOY_ENV} (deploy with make k8s-deploy)"
         return 0
       fi
