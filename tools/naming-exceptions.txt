@@ -51,6 +51,7 @@ N5.2 infra/security/scan-vulnerabilities.sh:GROUPING  # frozen: AGENTS.md rule 6
 N2.5 wiki/ROADMAP-supply-chain.md  # frozen: scan-vulnerabilities.sh and verify-image-digest.sh name this path (AGENTS.md rule 6)
 
 # Names the platform or a tool defines.
+N3.3 scripts/lib/common.sh:LC_ALL  # upstream: the POSIX locale variable, read to choose UTF-8 or ASCII glyphs (S21)
 N2.3 .github/ISSUE_TEMPLATE  # upstream name: GitHub's issue-form folder
 N2.4 run_backend.sh  # class B alias: wrapper for run-backend.sh, kept for one minor release (CHANGELOG Deprecated)
 N2.4 infra/adapt/replace_service_name.sh  # class B alias: wrapper for infra/adapt/replace-service-name.sh, kept for one minor release (CHANGELOG Deprecated)
