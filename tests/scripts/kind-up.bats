@@ -210,7 +210,7 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   [ -z "$stderr" ]
 }
 
-@test "a missing --node value, an unknown leg and an unknown option exit 2 with their old text" {
+@test "a missing --node value, an unknown leg and an unknown option exit 2 and say what is wrong" {
   run bash "$SCRIPT" --node
   [ "$status" -eq 2 ]
   [[ "$output" == *"--node needs a value (the word after it is not printed)"* ]]
@@ -281,16 +281,16 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   [ -z "$(cat "$LOG")" ]
 }
 
-# The value options, read from the script's own parse loop: each branch that ends in "shift 2". An option added
-# later without the value check is found here, and fails the test below.
+# The value options, read from the script's own parse loop: every option but the flags named here, however its
+# branch reads the value. An option added later without the value check is found here, and fails the test below.
 value_options() {
-  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" |
-    awk 'BEGIN { RS = ";;" } /shift 2/ { if (match($0, /(^|\n) *--[A-Za-z|-]+\)/)) { l = substr($0, RSTART, RLENGTH); gsub(/[ \n)]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) print a[i] } }'
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -v '^ *#' |
+    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help|--delete'
 }
 
 @test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
   opts="$(value_options)"
-  [ "$(wc -l <<<"$opts")" -ge 1 ]
+  grep -qx -- --node <<<"$opts"
   for opt in $opts; do
     for next in "--set=secrets.x=SENTINEL" "--set" "" "-x"; do
       : > "$LOG"
@@ -306,4 +306,34 @@ value_options() {
     [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
     [ -z "$(cat "$LOG")" ]
   done
+}
+
+@test "a usage error prints an option's name at most, never a value or a stray word, and calls nothing" {
+  for args in "--set=secrets.x=SENTINEL" "secrets.x=SENTINEL" "-xSENTINEL" "--node floor secrets.x=SENTINEL" "--delete secrets.x=SENTINEL"; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" $args
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+  run bash "$SCRIPT" --set=secrets.x=SENTINEL
+  [[ "$output" == *"unknown option '--set' (try --help)"* ]]
+  run bash "$SCRIPT" secrets.x=SENTINEL
+  [[ "$output" == *"unexpected argument (its text is not printed; try --help)"* ]]
+}
+
+@test "an unknown --node leg is refused before the banner, with --delete or a second --node too, and nothing is deleted" {
+  : > "$KIND_DIR/kubeconfig"
+  for args in "--delete --node secrets.x=SENTINEL" "--node secrets.x=SENTINEL --delete" "--node secrets.x=SENTINEL --node floor"; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" $args
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"no such leg in tools/kind-nodes.tsv (floor or newest; the text given is not printed)"* ]]
+    [[ "$output" != *SENTINEL* && "$output" != *"cluster=fst"* ]]
+    [ -z "$(cat "$LOG")" ]
+    [ -e "$KIND_DIR/kubeconfig" ]
+  done
+  run bash "$SCRIPT" --delete --node newest
+  [ "$status" -eq 0 ]
+  grep -q "^kind delete cluster --name fst " "$LOG"
 }

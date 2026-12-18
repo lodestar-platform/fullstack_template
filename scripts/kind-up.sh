@@ -37,6 +37,8 @@ KUBECONFIG_FILE="$KIND_DIR/kubeconfig"
 
 usage() { sed -n '/^# Usage:/,/^# Files:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
+leg_image() { awk -F'\t' -v leg="$1" '!/^#/ && $1 == leg {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv"; }
+
 ORIG_ARGS=("$@")   # the run banner shows the command as typed
 leg=floor delete=false
 while [[ $# -gt 0 ]]; do
@@ -44,10 +46,15 @@ while [[ $# -gt 0 ]]; do
     --node)
       # A value is a word that is present, not empty and does not start with "-"; the text is never printed.
       [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--node needs a value (the word after it is not printed)"
+      # Checked here, for every --node and with --delete too: the run banner shows the command as typed.
+      [[ -n "$(leg_image "$2")" ]] || LIB_EXIT=2 die "no such leg in tools/kind-nodes.tsv (floor or newest; the text given is not printed)"
       leg="$2"; shift 2 ;;
     --delete) delete=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) LIB_EXIT=2 die "unknown option '$1' (try --help)" ;;
+    *)
+      # Only an option's name is printed, up to the first "=": any other text may be a value, or half of one.
+      [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT=2 die "unexpected argument (its text is not printed; try --help)"
+      LIB_EXIT=2 die "unknown option '${1%%=*}' (try --help)" ;;
   esac
 done
 
@@ -72,8 +79,8 @@ if [[ "$delete" == true ]]; then
   exit 0
 fi
 
-image="$(awk -F'\t' -v leg="$leg" '!/^#/ && $1 == leg {print $3}' "$REPO_ROOT/tools/kind-nodes.tsv")"
-[[ -n "$image" ]] || LIB_EXIT=2 die "no such leg in tools/kind-nodes.tsv (floor or newest; the text given is not printed)"
+image="$(leg_image "$leg")"
+[[ -n "$image" ]] || die "no image for the $leg leg in tools/kind-nodes.tsv"
 run_banner "kind-up" "cluster=$CLUSTER leg=$leg" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 # The kubeconfig is a credential: nothing the script creates from here on is readable by others (the
 # only files are the kubeconfig and its .part). One written by an older run with a wider mode is tightened.

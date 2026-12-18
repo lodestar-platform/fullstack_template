@@ -151,6 +151,8 @@ headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -
   [ "$status" -eq 2 ]
   run bash "$SCRIPT" --base 'x;y'
   [ "$status" -eq 2 ]
+  [[ "$output" == *"--base needs a commit or ref (the text given is not printed)"* ]]
+  [[ "$output" != *"x;y"* ]]
   [ -z "$(cat "$LOG")" ]
 }
 
@@ -203,7 +205,7 @@ deploy_fn() {
   [ -z "$stderr" ]
 }
 
-@test "the bad-argument messages and their exit code 2 are as before" {
+@test "a bad argument exits 2 and says what is wrong" {
   run bash "$SCRIPT" --base
   [ "$status" -eq 2 ]
   [[ "$output" == *"--base needs a value (the word after it is not printed)"* ]]
@@ -213,10 +215,11 @@ deploy_fn() {
 }
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused with exit 2 before any kubectl call" {
-  for v in 0 05 abc -3 1.5 ""; do
-    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT"
+  for v in 0 05 abc -3 1.5 "" secrets.x=SENTINEL; do
+    GITHUB_ACTIONS=true DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '$v'; unset it for the default 30"* ]]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"* ]]
+    [[ "$output" != *SENTINEL* && "$output" != *"not '"* ]]
     [ -z "$(cat "$LOG")" ]
   done
   DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" --help
@@ -417,16 +420,16 @@ STUB
   grep -qE 'kcs -n .*get jobs -o name' "$SCRIPT"
 }
 
-# The value options, read from the script's own parse loop: each branch that ends in "shift 2". An option added
-# later without the value check is found here, and fails the test below.
+# The value options, read from the script's own parse loop: every option but the flags named here, however its
+# branch reads the value. An option added later without the value check is found here, and fails the test below.
 value_options() {
-  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" |
-    awk 'BEGIN { RS = ";;" } /shift 2/ { if (match($0, /(^|\n) *--[A-Za-z|-]+\)/)) { l = substr($0, RSTART, RLENGTH); gsub(/[ \n)]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) print a[i] } }'
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -v '^ *#' |
+    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help'
 }
 
 @test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
   opts="$(value_options)"
-  [ "$(wc -l <<<"$opts")" -ge 1 ]
+  grep -qx -- --base <<<"$opts"
   for opt in $opts; do
     for next in "--set=secrets.x=SENTINEL" "--set" "" "-x"; do
       : > "$LOG"
@@ -442,4 +445,18 @@ value_options() {
     [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
     [ -z "$(cat "$LOG")" ]
   done
+}
+
+@test "a usage error prints an option's name at most, never a value or a stray word, and calls nothing" {
+  for args in "--set=secrets.x=SENTINEL" "secrets.x=SENTINEL" "-xSENTINEL" "--base main secrets.x=SENTINEL"; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" $args
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+  run bash "$SCRIPT" --set=secrets.x=SENTINEL
+  [[ "$output" == *"unknown option '--set' (try --help)"* ]]
+  run bash "$SCRIPT" secrets.x=SENTINEL
+  [[ "$output" == *"unexpected argument (its text is not printed; try --help)"* ]]
 }

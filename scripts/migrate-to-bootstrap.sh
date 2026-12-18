@@ -153,7 +153,7 @@ done
 
 # ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
 if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
   exit 2
 fi
 # helm, kubectl, jq and yq stay a local check: need_cmd / need_tool would exit 127 and change this message.

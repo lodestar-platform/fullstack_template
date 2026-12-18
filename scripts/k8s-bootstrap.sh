@@ -76,6 +76,13 @@ bad_arg() {
 # A forgotten value would otherwise take the next option (perhaps a --chart-set KEY=PASSWORD) and print it later;
 # the text is never printed.
 need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || die "$1 needs a value (the word after it is not printed)"; }
+# values_file OPTION WORD: an existing file. KEY=PASSWORD typed for --chart-set is not one, so a word with an = is
+# not printed; any other is, so that a mistyped path can be seen.
+values_file() {
+  [[ ! -f "$2" ]] || return 0
+  [[ "$2" != *=* ]] || die "$1 needs an existing file: a values file is meant here, a single chart value is given with --chart-set KEY=VALUE (the text given is not printed)"
+  die "$1 needs an existing file, not: $2"
+}
 # A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm. The text given is
 # not printed: a word after --release may be the next option, or half of a value.
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
@@ -105,7 +112,7 @@ while [[ $# -gt 0 ]]; do
       shift 2 ;;
     --chart-values)
       need_value "$1" $# "${2-}"
-      [[ -f "$2" ]] || die "--chart-values needs an existing file"
+      values_file "$1" "$2"
       chart_files+=("$2"); shift 2 ;;
     --chart-set|--chart-set-string)
       need_value "$1" $# "${2-}"
@@ -115,7 +122,7 @@ while [[ $# -gt 0 ]]; do
     --no-db) args+=(--set database.inCluster=false); shift ;;
     --values)
       need_value "$1" $# "${2-}"
-      [[ -f "$2" ]] || die "--values needs an existing file"
+      values_file "$1" "$2"
       files+=("$2"); args+=(-f "$2"); shift 2 ;;
     --create-secrets) create_secrets=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -143,7 +150,7 @@ if [[ -n "$create_secrets" ]]; then
   # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
   DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused
   if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
     exit 2
   fi
   # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell

@@ -837,10 +837,11 @@ table_headers() { grep -cE '^step +result +time' <<<"$1" || true; }
 }
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused with exit 2 before any kubectl call" {
-  for v in 0 05 abc -3 ""; do
-    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
+  for v in 0 05 abc -3 "" secrets.x=SENTINEL; do
+    GITHUB_ACTIONS=true DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
     [ "$status" -eq 2 ]
-    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '$v'; unset it for the default 30"* ]]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"* ]]
+    [[ "$output" != *SENTINEL* && "$output" != *"not '"* ]]
     [ -z "$(cat "$LOG")" ]
   done
   DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" --help

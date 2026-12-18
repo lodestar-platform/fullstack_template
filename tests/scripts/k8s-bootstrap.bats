@@ -280,10 +280,11 @@ no_secret_values() {
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused with exit 2 before any kubectl call (--create-secrets)" {
   secrets_kubectl
-  for v in 0 05 abc -3 ""; do
-    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" preview --create-secrets
+  for v in 0 05 abc -3 "" secrets.x=SENTINEL; do
+    GITHUB_ACTIONS=true DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" preview --create-secrets
     [ "$status" -eq 2 ]
-    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '$v'; unset it for the default 30"* ]]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"* ]]
+    [[ "$output" != *SENTINEL* && "$output" != *"not '"* ]]
     [ -z "$(cat "$LOG")" ]
   done
   DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" preview --create-secrets --help
@@ -432,11 +433,11 @@ no_secret_values() {
   [[ "$output" != *DEPLOY_REQUEST_TIMEOUT_SECONDS* ]]
 }
 
-# The value options, read from the script's own parse loop: each branch that ends in "shift 2". An option added
-# later without the value check is found here, and fails the test below.
+# The value options, read from the script's own parse loop: every option but the flags named here, however its
+# branch reads the value. An option added later without the value check is found here, and fails the test below.
 value_options() {
-  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" |
-    awk 'BEGIN { RS = ";;" } /shift 2/ { if (match($0, /(^|\n) *--[A-Za-z|-]+\)/)) { l = substr($0, RSTART, RLENGTH); gsub(/[ \n)]/, "", l); n = split(l, a, "|"); for (i = 1; i <= n; i++) print a[i] } }'
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -v '^ *#' |
+    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help|--db|--no-db|--create-secrets'
 }
 
 @test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
@@ -456,5 +457,22 @@ value_options() {
     [ "$status" -eq 2 ]
     [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
     [ -z "$(cat "$LOG")" ]
+  done
+}
+
+@test "--values and --chart-values name a file that does not exist, but never a word with a =" {
+  for opt in --values --chart-values; do
+    run bash "$SCRIPT" dev "$opt" vaules/typo.yaml
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs an existing file, not: vaules/typo.yaml"* ]]
+    run bash "$SCRIPT" dev "$opt" secrets.x=SENTINEL
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs an existing file: a values file is meant here, a single chart value is given with --chart-set KEY=VALUE (the text given is not printed)"* ]]
+    [[ "$output" != *SENTINEL* ]]
+    [ -z "$(cat "$LOG")" ]
+    : > "$BATS_TEST_TMPDIR/a=b.yaml"
+    run bash "$SCRIPT" dev "$opt" "$BATS_TEST_TMPDIR/a=b.yaml"
+    [ "$status" -eq 0 ]
+    : > "$LOG"
   done
 }
