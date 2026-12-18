@@ -41,10 +41,15 @@ hang_run() { # SIG, script args...
   for _ in $(seq 50); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 0.1; done
   if kill -0 "$SCRIPT_PID" 2>/dev/null; then echo "the script is still running after the signal" >&2; cat "$BATS_TEST_TMPDIR/err" >&2; return 1; fi
   rc=0; wait "$SCRIPT_PID" || rc=$?
+  SCRIPT_PID=""
 }
-hang_end() { # a stub child or a script still running is ended
-  [ ! -f "${HANG:-/nonexistent}.child" ] || kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+hang_end() { # the script first, then its stub child; neither is signalled twice, so no reused pid is hit
   [ -z "${SCRIPT_PID:-}" ] || kill -KILL "$SCRIPT_PID" 2>/dev/null || true
+  SCRIPT_PID=""
+  if [ -f "${HANG:-/nonexistent}.child" ]; then
+    kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+    rm -f "$HANG.child"
+  fi
 }
 use_tmp() { TMPDIR="$BATS_TEST_TMPDIR/tmp"; export TMPDIR; mkdir -p "$TMPDIR"; }
 headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -eq 1 ]; }
@@ -393,4 +398,32 @@ no_secret_values() {
   run bash "$SCRIPT" SENTINEL-env
   [ "$status" -eq 2 ]
   [[ "$output" != *SENTINEL* ]]
+}
+
+@test "a --release or --namespace value the label rule refuses is never printed" {
+  for opt in --release --namespace; do
+    run bash "$SCRIPT" preview "$opt" --chart-set=secrets.pw=SENTINEL-hunter2
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [[ "$output" == *"$opt must be a DNS-1123 label"* ]]
+    run bash "$SCRIPT" preview "$opt" Bad_SENTINEL_Name
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+  done
+}
+
+@test "the bash 4 check comes first in --create-secrets, before the request limit is judged" {
+  # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2,
+  # in a root of its own that borrows the real library, config and chart.
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  root="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$root/scripts"
+  ln -s "$REPO_ROOT/scripts/lib" "$root/scripts/lib"
+  ln -s "$REPO_ROOT/infra" "$root/infra"
+  ln -s "$REPO_ROOT/charts" "$root/charts"
+  sed 's/BASH_VERSINFO\[0\] >= 4/BASH_VERSINFO[0] >= 99/' "$SCRIPT" > "$root/scripts/k8s-bootstrap.sh"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run bash "$root/scripts/k8s-bootstrap.sh" preview --create-secrets
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--create-secrets needs bash 4 or newer, this is bash "* ]]
+  [[ "$output" != *DEPLOY_REQUEST_TIMEOUT_SECONDS* ]]
 }

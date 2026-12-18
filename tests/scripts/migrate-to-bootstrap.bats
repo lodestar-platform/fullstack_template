@@ -121,10 +121,15 @@ hang_run() { # SIG, script args...
   for _ in $(seq 50); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 0.1; done
   if kill -0 "$SCRIPT_PID" 2>/dev/null; then echo "the script is still running after the signal" >&2; cat "$BATS_TEST_TMPDIR/err" >&2; return 1; fi
   rc=0; wait "$SCRIPT_PID" || rc=$?
+  SCRIPT_PID=""
 }
-hang_end() { # a stub child or a script still running is ended
-  [ ! -f "${HANG:-/nonexistent}.child" ] || kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+hang_end() { # the script first, then its stub child; neither is signalled twice, so no reused pid is hit
   [ -z "${SCRIPT_PID:-}" ] || kill -KILL "$SCRIPT_PID" 2>/dev/null || true
+  SCRIPT_PID=""
+  if [ -f "${HANG:-/nonexistent}.child" ]; then
+    kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+    rm -f "$HANG.child"
+  fi
 }
 use_tmp() { TMPDIR="$BATS_TEST_TMPDIR/tmp"; export TMPDIR; mkdir -p "$TMPDIR"; }
 headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -eq 1 ]; }
@@ -908,4 +913,10 @@ table_headers() { grep -cE '^step +result +time' <<<"$1" || true; }
   grep -q "auth can-i .*--request-timeout=17s" "$LOG"
   STUB_OLD="kind: Deployment" DEPLOY_REQUEST_TIMEOUT_SECONDS=17 run bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
   run ! grep -E " -l .*--request-timeout" "$LOG"
+}
+
+@test "a KC_LIMIT in the caller's environment does not switch the request limit off" {
+  KC_LIMIT='' DEPLOY_REQUEST_TIMEOUT_SECONDS=17 run bash "$SCRIPT" dev --context kind-x "${V[@]}" --yes
+  [ "$status" -eq 0 ]
+  grep -q "auth can-i .*--request-timeout=17s" "$LOG"
 }

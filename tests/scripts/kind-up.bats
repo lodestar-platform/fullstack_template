@@ -65,10 +65,15 @@ hang_run() { # SIG, script args...
   for _ in $(seq 50); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 0.1; done
   if kill -0 "$SCRIPT_PID" 2>/dev/null; then echo "the script is still running after the signal" >&2; cat "$BATS_TEST_TMPDIR/err" >&2; return 1; fi
   rc=0; wait "$SCRIPT_PID" || rc=$?
+  SCRIPT_PID=""
 }
-hang_end() { # a stub child or a script still running is ended
-  [ ! -f "${HANG:-/nonexistent}.child" ] || kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+hang_end() { # the script first, then its stub child; neither is signalled twice, so no reused pid is hit
   [ -z "${SCRIPT_PID:-}" ] || kill -KILL "$SCRIPT_PID" 2>/dev/null || true
+  SCRIPT_PID=""
+  if [ -f "${HANG:-/nonexistent}.child" ]; then
+    kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+    rm -f "$HANG.child"
+  fi
 }
 use_tmp() { TMPDIR="$BATS_TEST_TMPDIR/tmp"; export TMPDIR; mkdir -p "$TMPDIR"; }
 headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -eq 1 ]; }
@@ -267,10 +272,9 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "bash older than 4 gets one clear line and exit 1, before the library is read" {
   # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2.
-  copy="$REPO_ROOT/scripts/kind-up-bash3.tmp.sh"
+  copy="$BATS_TEST_TMPDIR/kind-up-bash3.sh"
   sed 's/BASH_VERSINFO\[0\] < 4/BASH_VERSINFO[0] < 99/' "$SCRIPT" > "$copy"
   run bash "$copy"
-  rm -f "$copy"
   [ "$status" -eq 1 ]
   [[ "$output" == "kind-up.sh: needs bash 4 or newer, this is bash "* ]]
   [ -z "$(cat "$LOG")" ]

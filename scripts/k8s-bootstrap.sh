@@ -65,16 +65,16 @@ DIR="$REPO_ROOT/infra/k8s/bootstrap"
 CHART="$REPO_ROOT/charts/your-service-name"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
-# A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm.
 # bad_arg ARG: refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of one
-# (--name or -x, up to the first "="): any other text may be a value, or half of one. Same rule and wording
-# as bad_arg in migrate-to-bootstrap.sh.
+# (--name or -x, up to the first "="): any other text may be a value, or half of one.
 bad_arg() {
   local n="${1%%=*}"
   [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)"
   die "unknown option '$n' (try --help)"
 }
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'"; }
+# A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm. The text given is
+# not printed: a word after --release may be the next option, or half of a value.
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label (lower-case letters, digits and -, at most 63 characters, starting and ending with a letter or digit); the text given is not printed"; }
 
 # The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
 ORIG_ARGS=() prev=""
@@ -132,6 +132,7 @@ label namespace "$namespace"
 # (the preview deployer can read every Secret of the namespace, so a password per preview would
 # separate nothing). Values go to kubectl in files only this user can read, never on a command line.
 if [[ -n "$create_secrets" ]]; then
+  ((BASH_VERSINFO[0] >= 4)) || die "--create-secrets needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)"
   # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
   DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused
   if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
@@ -140,7 +141,6 @@ if [[ -n "$create_secrets" ]]; then
   fi
   # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell
   # whether the server went on to create the Secret, and the "only one exists" refusal would then trip a re-run.
-  ((BASH_VERSINFO[0] >= 4)) || die "--create-secrets needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)"
   limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
   command -v kubectl >/dev/null 2>&1 || die "kubectl is required for --create-secrets"
   chart_value() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${chart_files[@]}"; }

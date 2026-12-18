@@ -138,6 +138,7 @@ source "$REPO_ROOT/scripts/lib/yq.sh"
 yq::require_pinned "$REPO_ROOT" || exit 1
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/manifest.sh"
+unset KC_LIMIT   # the caller's environment must not switch the limit off
 # KC_LIMIT='' (set, empty) before a call leaves the limit off it: the listing of what was kept, which is not a check.
 kc() { local lim="${KC_LIMIT-"--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"}"; kubectl --context "$context" "$@" ${lim:+"$lim"}; }
 hc() { helm "$@" --kube-context "$context"; }
