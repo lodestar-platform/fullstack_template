@@ -125,6 +125,21 @@ fixture() {
   [ "$stderr" = "❌ failed at x:8 (exit 1): false" ]
 }
 
+@test "lib_err_trap keeps the caller's frame after the script cds elsewhere (started by a relative path)" {
+  fixture 'cd /' 'run false'
+  cd "$BATS_TEST_TMPDIR/fx/scripts"
+  run --separate-stderr ./x.sh
+  [ "$stderr" = "❌ failed at x:9 (exit 1): false" ]
+}
+
+@test "lib_err_trap: run fn, where fn's own run succeeds and fn then fails, never reports \"\$@\"" {
+  fixture 'set +e' 'fn() { run true; false; }' 'run fn'
+  run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
+  [[ "$stderr" == *"failed at x:9 (exit 1): false"* ]]
+  [[ "$stderr" == *"failed at x:10 (exit 1): false"* ]]
+  [[ "$stderr" != *'"$@"'* ]]
+}
+
 @test "lib_err_trap redacts each wrapper argument before quoting: a value with a space, !, \$, & and * is masked" {
   fixture "redact_add 'pa ss!w\$o&r*d'" "run false 'pa ss!w\$o&r*d' keep"
   run --separate-stderr "$BATS_TEST_TMPDIR/fx/scripts/x.sh"
@@ -322,7 +337,7 @@ answer() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/tty"; export LIB_TEST_ONLY_TT
   [[ "$output" != *survived* ]]
 }
 
-@test "exit_hook_add: a function-local registered as a string is expanded at exit, not at registration (no abort under set -u)" {
+@test "exit_hook_add: an unbound variable in a string hook (a function-local, out of scope at exit) stops only that hook; the later hooks run" {
   run libs 'f() { local d=/nonexistent; exit_hook_add "echo \"gone:\$d\""; }; exit_hook_add "echo later"; f; exit 0'
   [ "$status" -eq 0 ]
   [[ "$output" == *later* ]]

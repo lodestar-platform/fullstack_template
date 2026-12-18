@@ -113,13 +113,13 @@ lib_err_trap() {
   log_err "failed at ${script}:${line} (exit ${rc}): ${cmd}"
 }
 
-# _lib_is_lib_file FILE — true for a file in this library's directory, whatever form
-# (./scripts/lib/x.sh, scripts/lib/x.sh, absolute) the path was given in.
+# _lib_is_lib_file FILE — true for a file recorded under this library's directory, in
+# the same spelling bash recorded common.sh with when it was sourced (so it does not
+# depend on the current directory, which a script may change).
+_LIB_SRC_PREFIX="${BASH_SOURCE[0]%/*}/"
+[[ "${BASH_SOURCE[0]}" == */* ]] || _LIB_SRC_PREFIX="./"
 _lib_is_lib_file() {
-  local f="${1:-}" d
-  [[ -n "${f}" ]] || return 1
-  if [[ "${f}" == */* ]]; then d="${f%/*}"; else d="."; fi
-  [[ "${d}" -ef "${LIB_DIR}/lib" ]]
+  [[ -n "${1:-}" && "$1" == "${_LIB_SRC_PREFIX}"* ]]
 }
 
 # ---------------------------------------------------------------------------
@@ -183,10 +183,11 @@ run() {
     printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
     return 0
   fi
+  local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
   _LIB_WRAP_ARGV=("$@")  # for lib_err_trap: the argv, not the source text "$@"
   "$@"
   local rc=$?
-  _LIB_WRAP_ARGV=()
+  _LIB_WRAP_ARGV=("${prev_argv[@]}")  # restore: an outer run still owns its argv
   return "${rc}"
 }
 
@@ -195,10 +196,11 @@ run_sh() {
     printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
     return 0
   fi
+  local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
   _LIB_WRAP_ARGV=(bash -c "$*")
   bash -c "$*"
   local rc=$?
-  _LIB_WRAP_ARGV=()
+  _LIB_WRAP_ARGV=("${prev_argv[@]}")
   return "${rc}"
 }
 
