@@ -392,7 +392,8 @@ no_sha256sum_path() {
   [ ! -e "$TOOLS/bin/mise" ]
 }
 
-# curl's own --retry skips a reset connection; the script retries exit 35, 52 and 56 twice more (3 tries), 5 s apart.
+# curl's own --retry skips a reset connection and an unreachable network; the script retries exit 7, 35, 52 and 56 twice more
+# (3 tries), after 5 s, then 20 s.
 # reset_stubs: opt-in stubs, reached only through the PATH of the test's own run. The curl stub logs its arguments and exits
 # with the Nth status of CURL_EXITS (the last repeats; a failing call leaves a partial file); sleep does not wait.
 reset_stubs() {
@@ -442,8 +443,10 @@ reset_install() { # the CURL_EXITS sequence
 
 @test "curl exit 56 three times fails after 3 attempts with exit 56 and leaves nothing behind" {
   reset_stubs
+  printf '#!/bin/sh\necho "$*" >> "%s/sleeps"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/stubs/sleep"
   reset_install "56"
   [ "$status" -eq 56 ]
+  [ "$(paste -sd, "$BATS_TEST_TMPDIR/sleeps")" = "5,20" ]
   [[ "$output" == *"attempt 2 of 3"* ]]
   [[ "$output" == *"attempt 3 of 3"* ]]
   [[ "$output" == *"download of mise 9.9.9 failed (curl exit 56) after 3 attempts"* ]]
@@ -451,6 +454,27 @@ reset_install() { # the CURL_EXITS sequence
   [ ! -e "$TOOLS/bin/mise" ]
   [ ! -e "$TOOLS/opt" ]
   # TMPDIR points at the scratch directory, so an empty one proves no partial file is left
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/scratch")" ]
+}
+
+@test "curl exit 7 (could not connect) is retried once: it installs, with the retry line" {
+  reset_stubs
+  reset_install "7 0"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not connect (curl exit 7), attempt 2 of 3"* ]]
+  [ "$(curl_calls)" -eq 2 ]
+  [ -x "$TOOLS/bin/mise" ]
+}
+
+@test "curl exit 7 three times fails after 3 attempts with exit 7, waits 5 s then 20 s, leaves nothing behind" {
+  reset_stubs
+  printf '#!/bin/sh\necho "$*" >> "%s/sleeps"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/stubs/sleep"
+  reset_install "7"
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"download of mise 9.9.9 failed (curl exit 7) after 3 attempts"* ]]
+  [ "$(curl_calls)" -eq 3 ]
+  [ "$(paste -sd, "$BATS_TEST_TMPDIR/sleeps")" = "5,20" ]
+  [ ! -e "$TOOLS/opt" ]
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/scratch")" ]
 }
 
