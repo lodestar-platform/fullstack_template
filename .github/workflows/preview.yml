@@ -239,6 +239,7 @@ jobs:
       pull-requests: read # the open pull request numbers
     outputs:
       numbers: ${{ steps.list.outputs.numbers }}
+      listed_at: ${{ steps.list.outputs.listed_at }}
     steps:
       - name: List the open pull requests
         id: list
@@ -247,8 +248,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          numbers="$(gh pr list --state open --limit 1000 --json number --jq '[.[].number] | join(" ")')"
+          # The time comes first: a pull request opened after it may not be in the list.
+          listed_at="$(date -u +%s)"
+          # The expression writes none for an empty list: the sweep refuses an empty value.
+          numbers="$(gh pr list --state open --limit 1000 --json number \
+            --jq 'if length == 0 then "none" else map(.number) | join(" ") end')"
+          if [[ -z "$numbers" ]]; then
+            echo "::error::gh printed no list of open pull requests" >&2
+            exit 1
+          fi
+          read -r -a open <<<"$numbers"
+          if (( ${#open[@]} >= 1000 )); then
+            echo "::error::1000 open pull requests: the list may be cut, and a pull request beyond it would look closed" >&2
+            exit 1
+          fi
           echo "numbers=${numbers}" >> "$GITHUB_OUTPUT"
+          echo "listed_at=${listed_at}" >> "$GITHUB_OUTPUT"
 
   sweep:
     name: Sweep the previews
@@ -268,6 +283,7 @@ jobs:
     env:
       DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       OPEN_PRS: ${{ needs.open-prs.outputs.numbers }}
+      OPEN_PRS_LISTED_AT: ${{ needs.open-prs.outputs.listed_at }}
       PREVIEW_TTL_DAYS: ${{ vars.PREVIEW_TTL_DAYS || '7' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

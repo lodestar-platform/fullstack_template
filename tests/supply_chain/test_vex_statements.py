@@ -28,15 +28,17 @@ JUSTIFICATIONS = {
     "vulnerable_code_cannot_be_controlled_by_adversary",
     "inline_mitigations_already_exist",
 }
-# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Three were changed
+# Git blob ids of the seven other frozen scripts; the VEX fix did not touch them. Five were changed
 # once since, with the owner's approval (check-ci-hardening.sh: wording only;
 # tools-install.sh: download retries; scan-vulnerabilities.sh: a failed report write is an error,
-# stray options and words exit 2).
+# stray options and words exit 2; sbom-generate.sh: -p (which also turns project SBOMs on) and -F
+# take effect; scan-licenses.sh: with no policy set it uses grant.yaml or lists, a policy file that
+# is not there exits 2; both refuse stray words).
 FROZEN_BLOBS = {
     "_helpers.sh": "6e0ba1f1e1881b7b7cd4b6d8bf202b73f3aced9a",
-    "sbom-generate.sh": "35889cdaf07d3f95ac2a82e9ced6188481159e2f",
+    "sbom-generate.sh": "fcdd55d32566f771c1227c00dba2cab34c06c1f8",
     "scan-vulnerabilities.sh": "aa6eb4e31a191580906f7dea938e132d85ea661b",
-    "scan-licenses.sh": "a35e8dc10ae872be399dcb60f006e3f08b526a00",
+    "scan-licenses.sh": "ca312261d7a99ad792f0587f9007b5c88a962ca2",
     "check-ci-hardening.sh": "7ddce5a99d9bc1dc00a9ea33d93e2cb06123327e",
     "tools-install.sh": "ad7fd00f6d3f36453bbe5376192d5a8207a79ee0",
     "verify-image-digest.sh": "0c7a9740a2e5b81eff18d6a2e486c733d3161d61",
