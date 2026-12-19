@@ -10,7 +10,8 @@
 #
 #   apply    helm upgrade --install the chart (-f values.<env>.yaml)
 #            → roll out + wait Ready for each service (health-gated)
-#   delete   confirm → helm uninstall the release
+#   delete   break-glass consent → helm uninstall the release (the name k8s-delete typed on the
+#            terminal, or LIB_BREAK_GLASS=k8s-delete; --yes does not answer it)
 #   status   one-glance rollup: deployments, pods, services, rollout status
 #   wait     skip install; just wait for every service to be available/Ready
 #
@@ -44,11 +45,12 @@
 #       --no-wait                 apply without waiting for readiness
 #       --only svc1,svc2          restrict to these service keys
 #       --dry-run                 print each helm command, execute nothing
-#   -y, --yes                     assume yes (skip the delete confirmation)
+#   -y, --yes                     assume yes for every question but the delete (that one needs its own consent)
 #   -h, --help
 #
 # Before the first change the banner names the kube context, the release and the namespace (also with
 # --dry-run), and nothing more of the kubeconfig. The delete question names the context too.
+# With --dry-run the delete asks nothing.
 #
 # Environment
 #   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check and on each short kubectl read, in seconds
@@ -56,7 +58,7 @@
 #
 # Exit status
 #   0 done (also: status of an environment with nothing deployed; a declined delete),
-#   1 failure, 2 refusal or misuse (delete with no terminal and no --yes; an unknown
+#   1 failure, 2 refusal or misuse (delete with no terminal and no LIB_BREAK_GLASS=k8s-delete, --yes is not enough; an unknown
 #   option or --only step; a missing or bad value of an option or a DEPLOY_* variable).
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
@@ -119,7 +121,8 @@ Usage: k8s-env.sh [action] [options]
 
 Actions (default: apply):
   apply                 install the chart (helm upgrade --install), wait for all services healthy
-  delete                uninstall the release (asks to confirm)
+  delete                uninstall the release (type k8s-delete to confirm, or set LIB_BREAK_GLASS=k8s-delete;
+                        --yes does not answer it; with no terminal and no variable: exit 2)
   status                show deployments/pods/services + rollout status
   wait                  only wait for services to become available/Ready
 
@@ -141,7 +144,7 @@ Options:
       --no-wait         apply but do not wait for readiness
       --only svc1,svc2  restrict to these service keys (e.g. backend,frontend)
       --dry-run         print each helm command, execute nothing
-  -y, --yes             assume yes (skip the delete confirmation)
+  -y, --yes             assume yes for every question but the delete
   -h, --help            show this help
 
 Environment:
@@ -152,7 +155,8 @@ Examples:
   ./scripts/k8s-env.sh apply --env qa
   ./scripts/k8s-env.sh --env dev --only backend
   ./scripts/k8s-env.sh status --env production
-  ./scripts/k8s-env.sh delete --env dev --yes
+  ./scripts/k8s-env.sh delete --env dev           # asks you to type k8s-delete
+  LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev   # unattended
   ./scripts/k8s-env.sh apply --env dev --dry-run
 EOF
 }
@@ -441,18 +445,21 @@ cmd_status() {
 
 cmd_delete() {
   lib_banner "k8s-env delete" "context=${CONTEXT}  env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
-  local rc=0
-  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE} in context ${CONTEXT}?" || rc=$?
-  if [ "${rc}" -eq 2 ]; then
-    log_err "no terminal to confirm the delete on: pass --yes (or set LIB_ASSUME_YES=true) to delete unattended"
-    exit 2
+  # --yes does not answer this question: only the typed name or LIB_BREAK_GLASS does.
+  if [ "${LIB_ASSUME_YES:-}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${LIB_BREAK_GLASS:-}" != "k8s-delete" ]; then
+    log_warn "--yes does not answer the delete question: type k8s-delete, or set LIB_BREAK_GLASS=k8s-delete"
   fi
+  local ctx_flag=() ctx_hint=""
+  if [ "${CONTEXT}" != "unknown" ]; then ctx_flag=(--kube-context "${CONTEXT}"); ctx_hint=" --context ${CONTEXT}"; fi
+  local rc=0
+  confirm_break_glass k8s-delete "context ${CONTEXT}, namespace ${NAMESPACE}, release ${DEPLOY_RELEASE}: its objects and the chart's backup volume go" || rc=$?
+  [ "${rc}" -ne 2 ] || exit 2
   [ "${rc}" -eq 0 ] || exit 0
-  log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}"
-  run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}"
+  log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}${ctx_flag[*]:+ ${ctx_flag[*]}}"
+  run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}" ${ctx_flag[@]+"${ctx_flag[@]}"}
   # The namespaces come from the bootstrap, not the release, so they persist; note how
   # to remove them so a re-install starts clean (and a lingering -db PVC is a choice).
-  log_warn "release removed; namespaces ${NAMESPACE} and ${NAMESPACE}-db persist — delete them with: kubectl delete namespace ${NAMESPACE} ${NAMESPACE}-db"
+  log_warn "release removed; namespaces ${NAMESPACE} and ${NAMESPACE}-db persist — delete them with: kubectl delete namespace ${NAMESPACE} ${NAMESPACE}-db${ctx_hint}"
   log_ok "delete complete for env=${DEPLOY_ENV}"
 }
 

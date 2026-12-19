@@ -16,7 +16,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_UID
+  unset DRY_RUN LIB_ASSUME_YES LIB_BREAK_GLASS STUB_UID
   export DEPLOY_RELEASE=demo
   SEC="$(sed -n 's/^SECRET_NAME="\(.*\)"$/\1/p' "$SCRIPT")"
   SVC="$BATS_TEST_TMPDIR/services.yaml"
@@ -64,7 +64,13 @@ write_stub() {
   fi
 }
 case " $* " in
-  *" config current-context "*) printf "%s\n" "${STUB_CONTEXT-fx-context}" ;;
+  *" config current-context "*)
+    [[ -z "${STUB_NO_CONTEXT:-}" ]] || exit 1
+    if [[ -n "${STUB_CONTEXT_THEN:-}" && -e "$(dirname "$STUB_LOG")/context.seen" ]]; then printf "%s\n" "$STUB_CONTEXT_THEN"
+    else : > "$(dirname "$STUB_LOG")/context.seen"; printf "%s\n" "${STUB_CONTEXT-fx-context}"; fi ;;
+  *" get --raw /version "*)
+    [[ -z "${STUB_NO_CONTEXT:-}${STUB_NO_CLUSTER:-}" ]] || exit 1
+    printf "{\"gitVersion\":\"v1\"}\n" ;;
   *" get secret "*" -o json "*)
     if [[ -n "${STUB_SIGNIN:-}" ]]; then
       printf "To sign in, use the code fx-device-code\n" >&2
@@ -88,7 +94,8 @@ esac'
   STUB_UID=0 run bash "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: secrets.sh [action] [options]"* ]]
-  [[ "$output" == *"./scripts/secrets.sh delete --env dev --yes"* ]]
+  [[ "$output" == *"./scripts/secrets.sh delete --env dev"* ]]
+  [[ "$output" == *"LIB_BREAK_GLASS=secrets-delete"* ]]
   run ! grep -q "^kubectl" "$STUB_LOG"
 }
 
@@ -545,18 +552,122 @@ esac'
 @test "delete --dry-run confirms nothing and deletes nothing" {
   run bash "$SCRIPT" delete -n ns1 --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"(dry-run) would confirm: delete secret ${SEC} from ns1?"* ]]
+  [[ "$output" == *"(dry-run) would require break-glass consent: secrets-delete"* ]]
   [[ "$output" == *"⇢ kubectl delete secret ${SEC} -n ns1"* ]]
   [[ "$output" == *"dry-run: would delete secret ${SEC} from ns1; nothing was deleted"* ]]
   [[ "$output" != *"deleted"*"✅"* && "$output" != *"✅ secret"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
-@test "delete --yes skips the prompt and deletes the Secret" {
-  run bash "$SCRIPT" delete -n ns1 -s fx-s --yes
+@test "delete with the right LIB_BREAK_GLASS and --yes deletes the Secret, with no terminal" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_BREAK_GLASS=secrets-delete run setsid -w bash "$SCRIPT" delete -n ns1 -s fx-s --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"✅ secret fx-s deleted"* ]]
+  [ "$(grep -c "^kubectl delete" "$STUB_LOG")" -eq 1 ]
   stub_called "kubectl delete secret fx-s -n ns1"
+}
+
+@test "delete --yes alone, with no terminal, exits 2, names LIB_BREAK_GLASS=secrets-delete and deletes nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run --separate-stderr setsid -w bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"LIB_BREAK_GLASS=secrets-delete"* ]]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "LIB_BREAK_GLASS with 1, true or the other script's name does not consent" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  local v
+  for v in 1 true k8s-delete; do
+    LIB_BREAK_GLASS="$v" run setsid -w bash "$SCRIPT" delete -n ns1 --yes
+    [ "$status" -eq 2 ]
+  done
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "the typed operation name on the terminal deletes; yes typed deletes nothing and exits 0" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'secrets-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^kubectl delete" "$STUB_LOG")" -eq 1 ]
+  : > "$STUB_LOG"
+  printf 'yes\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 0 ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "--yes on a terminal prints one line saying it does not answer, then the question names context, namespace and Secret" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run --separate-stderr bash "$SCRIPT" delete -n ns1 -s sec1 --yes
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- "--yes does not answer" <<<"$stderr")" -eq 1 ]
+  grep -q "context fx-context" "$tty"
+  grep -q "ns1" "$tty"
+  grep -q "sec1" "$tty"
+  grep -q "type secrets-delete to proceed" "$tty"
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "the question shows no Secret value" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  STUB_SECRET_DATA='{"K":"SENTINEL"}' LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1
+  [ "$status" -eq 0 ]
+  grep -q "type secrets-delete to proceed" "$tty"
+  [[ "$output" != *SENTINEL* ]]
+  run ! grep -q SENTINEL "$tty"
+}
+
+@test "delete names the context it read once, in the question, the log and the kubectl call, though the current context changes" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  STUB_CONTEXT=dev STUB_CONTEXT_THEN=prod LIB_BREAK_GLASS=secrets-delete run setsid -w bash "$SCRIPT" delete -n ns1 -s fx-s --yes
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl delete secret fx-s -n ns1 --context dev$" "$STUB_LOG"
+  [[ "$output" == *"kubectl delete secret fx-s -n ns1 --context dev"* && "$output" == *"context=dev"* ]]
+  [[ "$output" != *prod* ]]
+}
+
+@test "delete with no current context or a cluster that does not answer stops before the question" {
+  local tty="$BATS_TEST_TMPDIR/tty" v
+  printf 'secrets-delete\n' > "$tty"
+  for v in STUB_NO_CONTEXT STUB_NO_CLUSTER; do
+    env "$v=1" LIB_TEST_ONLY_TTY_DEVICE="$tty" bash "$SCRIPT" delete -n ns1 > "$BATS_TEST_TMPDIR/out" 2>&1 && return 1
+    grep -q "Kubernetes cluster did not answer" "$BATS_TEST_TMPDIR/out"
+    run ! grep -q "to proceed" "$BATS_TEST_TMPDIR/out"
+  done
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+  [ "$(cat "$tty")" = "secrets-delete" ]
+}
+
+@test "delete --dry-run with no context leaves the context flag out" {
+  STUB_NO_CONTEXT=1 run bash "$SCRIPT" delete -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kubectl delete secret ${SEC} -n ns1"* && "$output" != *"--context"* ]]
+}
+
+@test "delete --dry-run with no terminal exits 0 and calls no delete" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run setsid -w bash "$SCRIPT" delete -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a bad namespace or a missing kubectl stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'secrets-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n Bad_NS
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  local orig="$PATH"
+  stubs_path_without kubectl
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run -127 bash "$SCRIPT" delete -n ns1
+  PATH="$orig"
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  [ "$(cat "$tty")" = "secrets-delete" ]
 }
 
 @test "delete answered no (not a terminal) aborts with exit 0 and deletes nothing" {
@@ -565,27 +676,19 @@ esac'
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
-@test "delete with no terminal and no --yes exits 2, names --yes and LIB_ASSUME_YES, and deletes nothing" {
-  command -v setsid >/dev/null || skip "setsid is missing"
-  run --separate-stderr setsid -w bash "$SCRIPT" delete -n ns1
-  [ "$status" -eq 2 ]
-  [[ "$stderr" == *"--yes"* && "$stderr" == *"LIB_ASSUME_YES=true"* ]]
-  run ! grep -q "^kubectl delete" "$STUB_LOG"
-}
-
 # ---- T2j2: exit codes of delete and of signals ----------------------------------------------------
 # A kubectl that signals its parent (the script) and then lingers, so the script gets the signal while blocked in it.
 stub_kubectl_signals() {
-  stub kubectl 'case " $* " in *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
+  stub kubectl 'case " $* " in *" get --raw /version "*) printf "{\"gitVersion\":\"v1\"}\n" ;; *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
 }
 
 @test "INT exits 130, TERM 143 and HUP 129, while the script is blocked in kubectl" {
   stub_kubectl_signals
-  STUB_SIG=INT run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=INT LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 130 ]
-  STUB_SIG=TERM run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=TERM LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 143 ]
-  STUB_SIG=HUP run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=HUP LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 129 ]
 }
 
@@ -665,9 +768,9 @@ stub_kubectl_signals() {
 
 @test "the banner names the kube context, the namespace and the Secret, in a dry run too, and nothing of the kubeconfig" {
   local cmd
-  for cmd in "update --key A=fx-a" "update --key A=fx-a --dry-run" "show" "delete --yes" "delete --dry-run"; do
+  for cmd in "update --key A=fx-a" "update --key A=fx-a --dry-run" "show" "delete" "delete --dry-run"; do
     # shellcheck disable=SC2086
-    run bash "$SCRIPT" $cmd -n ns1 -s sec1
+    LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" $cmd -n ns1 -s sec1
     [ "$status" -eq 0 ]
     [[ "$output" == *"context=fx-context"*"ns=ns1"*"secret=sec1"* ]]
   done
