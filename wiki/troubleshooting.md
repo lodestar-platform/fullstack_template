@@ -149,6 +149,12 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 ## Kubernetes Issues
 
+### `make k8s-status` says the namespace does not exist
+
+**Symptom**: `⚠ namespace <ns> does not exist: nothing is deployed to <env> (deploy with make k8s-deploy)`, exit 0.
+
+**Cause**: nothing was ever deployed to that environment on this cluster, or it was removed. This is not a failure: no `get` or `rollout` call is made. Any other error from the check (forbidden, cluster unreachable, no context) exits 1 and prints kubectl's own message instead; fix that first (`kubectl config current-context`, `kubectl auth can-i get namespace`).
+
 ### Pod CrashLoopBackOff
 
 **Symptom**: Pod restarts repeatedly
@@ -195,6 +201,27 @@ kubectl -n your-service-name-<env> describe pod <pod-name>
 
 # Test registry access (the images have no curl or shell): from a machine logged in with the same credentials
 docker manifest inspect <registry>/<image>:<tag>
+```
+
+### `db-backup.sh` Saves No Dump
+
+**Symptom**: `make db-backup` ends with `pods "backup-fetch-..." is forbidden: violates PodSecurity "restricted..."`, or
+with `error: open ./backups: is a directory`
+
+**Cause**: the script in releases up to 4.6.0. Its fetch Pod lacks a setting that the `restricted` profile requires, and
+it gives `kubectl cp` a directory where kubectl needs a file name. The dump is safe in the backup volume, and the
+scheduled backups are not affected.
+
+**Solution**: take `scripts/db-backup.sh` from a release after 4.6.0. To fetch a dump by hand, use the PostgreSQL Pod,
+which mounts the backup volume read-only:
+
+```bash
+# List the dumps, the newest first
+kubectl -n your-service-name-<env>-db exec your-service-name-postgresql-0 -- ls -1t /backup
+
+# Copy one: the target is a file name
+mkdir -p backups && chmod 700 backups
+(umask 077; kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./backups/<dump>.sql.gz)
 ```
 
 ### Ingress Not Working
@@ -473,6 +500,22 @@ kubectl --context=<context> get namespaces
 ```
 
 ---
+
+### Preview Cleanup Fails: `OPEN_PRS is empty`
+
+**Symptom**: `preview-cleanup.sh --sweep` stops with ``OPEN_PRS is empty: write `none` when no pull request is open`` (exit 1), or with `OPEN_PRS has a word that is not a pull request number`.
+
+**Cause**: the list of open pull requests is empty or unset, or it holds something other than whole numbers. An empty list is refused on purpose: a lost or renamed output of the `open-prs` job looks the same, and then every preview and its database volume would go.
+
+**Solution**: in the workflow, check the `open-prs` job's output and the sweep's `OPEN_PRS` (`needs.open-prs.outputs.numbers`). By hand, list the open pull requests and pass their numbers, or the word `none` when there are none. Nothing was deleted.
+
+### Release Fails at "Verify the signature": `no signatures found`
+
+**Symptom**: in the job "Sign and attest" (or the chart job), `cosign verify` prints `Error: no signatures found` (exit 10) right after `cosign sign` pushed the signature.
+
+**Cause**: the registry may not list a signature for a second or two after it takes it. The step looks again five times, 5 s apart, so this shows only when the registry stays behind for longer, or when the digest was never signed. A wrong identity gives a different error and still fails after the five attempts.
+
+**Solution**: re-run the failed job. Signing again is safe. If it fails again, check the registry status and that the signing step really passed.
 
 ### Smoke Test Fails: `curl exit N`
 

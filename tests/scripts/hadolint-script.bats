@@ -42,14 +42,14 @@ track() { mkdir -p "$(dirname "$1")"; echo "FROM scratch" > "$1"; git add "$1"; 
   [ "$(stub_calls)" = "hadolint Aardvark/Dockerfile Dockerfile Dockerfile.frontend sub/dir/Dockerfile.dev tools/app.Dockerfile" ]
 }
 
-# bug: fixed in T2i: the glob matches Dockerfile-*.md
-@test "an untracked Dockerfile is not linted, but a tracked docs file named Dockerfile-*.md is (the */Dockerfile* glob)" {
+@test "an untracked Dockerfile is not linted, and neither is a tracked docs file named Dockerfile-*.md or Dockerfile.md" {
   track Dockerfile
   echo "FROM scratch" > Dockerfile.untracked
   track docs/Dockerfile-notes.md
+  track Dockerfile.md
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ "$(stub_calls)" = "hadolint Dockerfile docs/Dockerfile-notes.md" ]
+  [ "$(stub_calls)" = "hadolint Dockerfile" ]
 }
 
 @test "the exit status of hadolint is the gate's verdict" {
