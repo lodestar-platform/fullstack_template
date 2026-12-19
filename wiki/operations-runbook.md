@@ -125,6 +125,8 @@ helm rollback your-service-name <N> -n your-service-name-<environment> --wait --
 kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-backend
 ```
 
+When a deploy's verify or smoke step fails, the job rolls back to the recorded revision by itself. If that rollback fails too, the job says so (`verify or smoke failed ... AND the rollback ... failed too`), prints the last five `helm history` entries and the Pods, and ends with helm's exit status: the release is then in between, and the new revision may still be running. Read `helm history` and the Pods, fix the cause of the rollback's error, then run the rollback above to the last revision that was `deployed` before this deploy.
+
 ### Database Migrations
 
 Migrations run automatically as a Kubernetes Job on each deployment: one Job per release revision,
@@ -970,6 +972,8 @@ By the script:
 cd <your-clone>
 ./scripts/secrets.sh update --env <env> --secret <secret-name> -f <env-file>
 ```
+
+The script changes only the keys the file (or `--key`) holds and leaves every other key of the Secret as it is; it says which it kept. To remove a key, run `kubectl patch secret <secret-name> -n <namespace> --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 
 Then check the keys and roll the Pods:
 

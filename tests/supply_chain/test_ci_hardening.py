@@ -192,6 +192,25 @@ def test_json_report_is_valid_and_matches_the_exit_code() -> None:
     )
 
 
+def test_json_file_option_writes_the_same_report_while_printing_the_human_one(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "report.json"
+    plain = run_lint(FIXTURES / "timeouts" / "fail")
+    filed = run_lint(FIXTURES / "timeouts" / "fail", "--json-file", str(out))
+    assert filed.returncode == plain.returncode == 1
+    assert filed.stdout == plain.stdout
+    assert json.loads(out.read_text())["status"] == "red"
+
+
+def test_json_file_that_cannot_be_written_is_a_usage_error(tmp_path: Path) -> None:
+    out = tmp_path / "no" / "r.json"
+    result = run_lint(FIXTURES / "all-good" / "pass", "--json-file", str(out))
+    assert result.returncode == USAGE_ERROR
+    assert "cannot write" in result.stderr
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
 def test_a_repo_without_workflows_is_a_usage_error(tmp_path: Path) -> None:
     assert run_lint(tmp_path).returncode == USAGE_ERROR
 
