@@ -8,6 +8,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # a stubbed run must never write the job summary
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/k8s-bootstrap.sh"
   B="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$B"
@@ -23,6 +24,35 @@ STUB
   chmod +x "$B"/*
   export PATH="$B:$PATH"
 }
+
+teardown() { hang_end; }
+
+# Run the script in the background, wait for the hanging stub child (it writes $HANG), send it SIG alone,
+# and check it ends within 5 s. The stub child is always ended again, and the script too, by hang_end.
+hang_run() { # SIG, script args...
+  local sig="$1"; shift
+  export HANG="$BATS_TEST_TMPDIR/hang"
+  rm -f "$HANG" "$HANG.child"
+  bash "$SCRIPT" "$@" > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" 3>&- &
+  SCRIPT_PID=$!
+  for _ in $(seq 100); do [ -e "$HANG" ] && break; sleep 0.1; done
+  [ -e "$HANG" ]
+  kill -"$sig" "$SCRIPT_PID"
+  for _ in $(seq 50); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$SCRIPT_PID" 2>/dev/null; then echo "the script is still running after the signal" >&2; cat "$BATS_TEST_TMPDIR/err" >&2; return 1; fi
+  rc=0; wait "$SCRIPT_PID" || rc=$?
+  SCRIPT_PID=""
+}
+hang_end() { # the script first, then its stub child; neither is signalled twice, so no reused pid is hit
+  [ -z "${SCRIPT_PID:-}" ] || kill -KILL "$SCRIPT_PID" 2>/dev/null || true
+  SCRIPT_PID=""
+  if [ -f "${HANG:-/nonexistent}.child" ]; then
+    kill -KILL "$(cat "$HANG.child")" 2>/dev/null || true
+    rm -f "$HANG.child"
+  fi
+}
+use_tmp() { TMPDIR="$BATS_TEST_TMPDIR/tmp"; export TMPDIR; mkdir -p "$TMPDIR"; }
+headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -eq 1 ]; }
 
 @test "an environment renders the bootstrap chart, then the chart's own RBAC, to stdout" {
   run bash "$SCRIPT" qa
@@ -141,7 +171,10 @@ case "$1 $2" in
     [[ "$ns" != "${NO_NAMESPACE:-}" ]] || { echo "Error: namespaces \"$ns\" not found" >&2; exit 1; }
     [[ ! -d "$SECRETS/$ns/$name" ]] || { echo "AlreadyExists" >&2; exit 1; }
     mkdir -p "$SECRETS/$ns/$name"
+    if [[ -n "${HANG-}" && ! -e "${HANG-}" ]]; then echo $$ > "$HANG.child"; : > "$HANG"; exec sleep 300; fi
+    [[ -z "${STUB_TERM_FILE-}" ]] || kill -TERM "$(cat "$STUB_TERM_FILE")"
     for a in "$@"; do
+      [[ "$a" == --from-file=* ]] || continue
       kv="${a#--from-file=}"; cp "${kv#*=}" "$SECRETS/$ns/$name/${kv%%=*}"
       { cat "${kv#*=}"; echo; } >> "$SECRETS.values"
     done ;;
@@ -166,7 +199,7 @@ no_secret_values() {
 
 @test "--create-secrets creates the two Secrets values.preview.yaml names, with one password, never on a command line or the output" {
   secrets_kubectl
-  run bash "$SCRIPT" preview --create-secrets
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
   [ "$status" -eq 0 ]
   [ "$output" = "k8s-bootstrap: created your-service-name-preview/preview-app-secret and your-service-name-preview-db/preview-db-password" ]
   app="$SECRETS/your-service-name-preview/preview-app-secret" db="$SECRETS/your-service-name-preview-db/preview-db-password"
@@ -183,9 +216,10 @@ no_secret_values() {
   secrets_kubectl
   bash "$SCRIPT" preview --release acme --create-secrets
   password="$(cat "$SECRETS/acme-preview/preview-app-secret/DB_PASSWORD")"
-  run bash "$SCRIPT" preview --release acme --create-secrets
+  run --separate-stderr bash "$SCRIPT" preview --release acme --create-secrets
   [ "$status" -eq 0 ]
   [ "$output" = "k8s-bootstrap: kept acme-preview/preview-app-secret and acme-preview-db/preview-db-password" ]
+  [ -z "$stderr" ]
   [ "$(cat "$SECRETS/acme-preview/preview-app-secret/DB_PASSWORD")" = "$password" ]
   rm -r "$SECRETS/acme-preview-db"
   : > "$LOG"
@@ -214,7 +248,7 @@ no_secret_values() {
   [[ "$output" == *"removed your-service-name-preview/preview-app-secret again"* ]]
   [ ! -e "$SECRETS/your-service-name-preview/preview-app-secret" ]
   no_secret_values "$output"
-  run bash "$SCRIPT" preview --create-secrets
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
   [ "$status" -eq 0 ]
   [[ "$output" == "k8s-bootstrap: created "* ]]
 }
@@ -227,4 +261,218 @@ no_secret_values() {
   [[ "$output" != *"so nothing was kept"* ]]
   [ -d "$SECRETS/your-service-name-preview/preview-app-secret" ]
   no_secret_values "$output"
+}
+
+# ---- the shared library: help, the request limit, the banner, the ERR trap, the cleanup hook ----
+
+@test "--help prints the usage on stdout and exits 0 with no tool on PATH" {
+  PATH="/usr/bin:/bin" run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Usage: k8s-bootstrap.sh"* ]]
+  [ -z "$stderr" ]
+}
+
+@test "a render prints no banner and no step table, and ignores DEPLOY_REQUEST_TIMEOUT_SECONDS" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run --separate-stderr bash "$SCRIPT" qa
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused with exit 2 before any kubectl call (--create-secrets)" {
+  secrets_kubectl
+  for v in 0 05 abc -3 "" secrets.x=SENTINEL; do
+    GITHUB_ACTIONS=true DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" preview --create-secrets
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"* ]]
+    [[ "$output" != *SENTINEL* && "$output" != *"not '"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" preview --create-secrets --help
+  [ "$status" -eq 0 ]
+}
+
+@test "--create-secrets puts the request limit (30 s, or the variable) on its reads, and on no create" {
+  secrets_kubectl
+  run bash "$SCRIPT" preview --create-secrets
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl -n .* get secret .* --request-timeout=30s$" "$LOG"
+  run ! grep "create secret.*--request-timeout" "$LOG"
+  rm -r "${SECRETS:?}"/*; : > "$LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" preview --create-secrets
+  grep -q "get secret .* --request-timeout=9s$" "$LOG"
+}
+
+@test "--create-secrets prints the banner and the step table on stderr, naming the environment and no secret" {
+  secrets_kubectl
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"k8s-bootstrap"*"env=preview"* ]]
+  [[ "$stderr" == *"create the app Secret"*"create the database Secret"*"2 step(s)"* ]]
+  no_secret_values "$output$stderr"
+}
+
+@test "a failing helm keeps its exit code, and the ERR trap names the line" {
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$B/helm"
+  run bash "$SCRIPT" qa
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"failed at k8s-bootstrap:"*"(exit 3): "* ]]
+}
+
+@test "the bad-argument refusals still exit 2" {
+  run bash "$SCRIPT" staging
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown environment (dev, qa, production, local or preview; the text given is not printed)"* ]]
+  [[ "$output" != *staging* ]]
+  run bash "$SCRIPT" qa --release 'A_b'
+  [ "$status" -eq 2 ]
+}
+
+@test "a TERM during --create-secrets removes the temp directory holding the passwords and exits 143" {
+  secrets_kubectl
+  use_tmp
+  export STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid"
+  # shellcheck disable=SC2016 # expanded by the inner bash: its own pid is what the stub signals
+  run bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" preview --create-secrets' "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+@test "the banner shows a --chart-set value as KEY=***, never the value" {
+  secrets_kubectl
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets --chart-set secrets.pw=hunter2-top-secret --chart-set-string a.b=another-secret
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"secrets.pw=***"*"a.b=***"* ]]
+  [[ "$stderr$output" != *"hunter2-top-secret"* && "$stderr$output" != *"another-secret"* ]]
+}
+
+@test "the step table prints exactly once: on success, on a failed second create, and on a TERM" {
+  secrets_kubectl
+  headers() { grep -cE '^step +result +time' <<<"$1" || true; }
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets
+  [ "$(headers "$stderr")" -eq 1 ]
+  rm -r "${SECRETS:?}"/*
+  NO_NAMESPACE=your-service-name-preview-db run --separate-stderr bash "$SCRIPT" preview --create-secrets
+  [ "$status" -eq 2 ]
+  [ "$(headers "$stderr")" -eq 1 ]
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  STUB_TERM_FILE="$BATS_TEST_TMPDIR/pid" run --separate-stderr bash -c 'echo $$ > "$STUB_TERM_FILE"; exec bash "$0" preview --create-secrets' "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ "$(headers "$stderr")" -eq 1 ]
+}
+
+@test "a TERM or a HUP to the script alone ends it at once (143, 129) while kubectl hangs; the passwords' directory is gone and the step table prints once" {
+  secrets_kubectl
+  use_tmp
+  hang_run TERM preview --create-secrets
+  [ "$rc" -eq 143 ]
+  headers_once
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+  hang_end
+  rm -rf "${SECRETS:?}"/*   # the stub made the first Secret before it hung
+  hang_run HUP preview --create-secrets
+  [ "$rc" -eq 129 ]
+  headers_once
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}
+
+@test "the banner's command names the action, and a --chart-set value stays masked" {
+  secrets_kubectl
+  run --separate-stderr bash "$SCRIPT" preview --create-secrets --chart-set pw=hunter2
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *".sh preview --create-secrets --chart-set pw=***"* ]]
+}
+
+@test "a usage error prints an option's name at most, never a value or a stray word" {
+  for args in "--chart-set=secrets.x=SENTINEL-v" "stray-SENTINEL-word" "-xSENTINEL" "--unknown=SENTINEL-v" "--chart-set k=v SENTINEL-extra"; do
+    # shellcheck disable=SC2086 # split on purpose: each word is an argument
+    run bash "$SCRIPT" dev $args
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [[ "$output" == *"unknown option"* || "$output" == *"unexpected argument"* ]]
+  done
+  run bash "$SCRIPT" dev --chart-set=secrets.x=SENTINEL-v
+  [[ "$output" == *"unknown option '--chart-set' (try --help)"* ]]
+  run bash "$SCRIPT" dev stray-word
+  [[ "$output" == *"unexpected argument (its text is not printed; try --help)"* ]]
+  run bash "$SCRIPT" dev -x9
+  [[ "$output" == *"unexpected argument"* ]]
+  run bash "$SCRIPT" SENTINEL-env
+  [ "$status" -eq 2 ]
+  [[ "$output" != *SENTINEL* ]]
+}
+
+@test "a --release or --namespace value the label rule refuses is never printed" {
+  for opt in --release --namespace; do
+    run bash "$SCRIPT" preview "$opt" --chart-set=secrets.pw=SENTINEL-hunter
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+    run bash "$SCRIPT" preview "$opt" Bad_SENTINEL_Name
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+    [[ "$output" == *"$opt must be a DNS-1123 label"* ]]
+    run bash "$SCRIPT" preview --create-secrets "$opt" good-name stray-SENTINEL
+    [ "$status" -eq 2 ]
+    [[ "$output" != *SENTINEL* ]]
+  done
+}
+
+@test "the bash 4 check comes first in --create-secrets, before the request limit is judged" {
+  # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2,
+  # in a root of its own that borrows the real library, config and chart.
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  root="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$root/scripts"
+  ln -s "$REPO_ROOT/scripts/lib" "$root/scripts/lib"
+  ln -s "$REPO_ROOT/infra" "$root/infra"
+  ln -s "$REPO_ROOT/charts" "$root/charts"
+  sed 's/BASH_VERSINFO\[0\] >= 4/BASH_VERSINFO[0] >= 99/' "$SCRIPT" > "$root/scripts/k8s-bootstrap.sh"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run bash "$root/scripts/k8s-bootstrap.sh" preview --create-secrets
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--create-secrets needs bash 4 or newer, this is bash "* ]]
+  [[ "$output" != *DEPLOY_REQUEST_TIMEOUT_SECONDS* ]]
+}
+
+# The value options, read from the script's own parse loop: every option but the flags named here, however its
+# branch reads the value. An option added later without the value check is found here, and fails the test below.
+value_options() {
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -v '^ *#' |
+    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help|--db|--no-db|--create-secrets'
+}
+
+@test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
+  opts="$(value_options)"
+  [ "$(wc -l <<<"$opts")" -ge 6 ]
+  for opt in $opts; do
+    for next in "--set=secrets.x=SENTINEL" "--set" "" "-x"; do
+      : > "$LOG"
+      run bash "$SCRIPT" dev "$opt" "$next" secrets.x=SENTINEL
+      [ "$status" -eq 2 ]
+      [[ "$output" != *SENTINEL* ]]
+      [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+      [ -z "$(cat "$LOG")" ]
+    done
+    : > "$LOG"
+    run bash "$SCRIPT" dev "$opt"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs a value (the word after it is not printed)"* ]]
+    [ -z "$(cat "$LOG")" ]
+  done
+}
+
+@test "--values and --chart-values name a file that does not exist, but never a word with a =" {
+  for opt in --values --chart-values; do
+    run bash "$SCRIPT" dev "$opt" vaules/typo.yaml
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs an existing file, not: vaules/typo.yaml"* ]]
+    run bash "$SCRIPT" dev "$opt" secrets.x=SENTINEL
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$opt needs an existing file: a values file is meant here, a single chart value is given with --chart-set KEY=VALUE (the text given is not printed)"* ]]
+    [[ "$output" != *SENTINEL* ]]
+    [ -z "$(cat "$LOG")" ]
+    : > "$BATS_TEST_TMPDIR/a=b.yaml"
+    run bash "$SCRIPT" dev "$opt" "$BATS_TEST_TMPDIR/a=b.yaml"
+    [ "$status" -eq 0 ]
+    : > "$LOG"
+  done
 }
