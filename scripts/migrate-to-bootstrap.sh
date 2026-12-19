@@ -107,7 +107,6 @@ case "$1" in
   dev|qa|production|local) DEPLOY_ENV="$1"; shift ;;
   *) LIB_EXIT=2 die "unknown environment (dev, qa, production or local; the text given is not printed)" ;;
 esac
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 release=your-service-name namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
 values=(-f "$CHART/values.$DEPLOY_ENV.yaml")
 allow_missing=() boot_extra=()
@@ -151,11 +150,8 @@ done
 [[ "${#values[@]}" -gt 2 || "$env_only" == true ]] ||
   LIB_EXIT=2 die "pass the values the deploy passes (--values, --set), or --env-values-only if values.$DEPLOY_ENV.yaml is all of them"
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit --no-text
 # helm, kubectl, jq and yq stay a local check: need_cmd / need_tool would exit 127 and change this message.
 for tool in helm kubectl jq yq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 # The keep set below is computed with yq: only the pinned one (mise.toml), whose output it knows.
