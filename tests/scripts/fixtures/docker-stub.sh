@@ -34,6 +34,7 @@ case "$1 $2" in
   "rmi "*) fails rmi && exit 1 ;;
   "buildx build")
     if [[ -n "${STUB_BUILD_HANG_ID-}" && "$*" == *"/${STUB_BUILD_HANG_ID}:"* ]]; then
+      : "${STUB_BUILD_HANG?set by the test with STUB_BUILD_HANG_ID}"
       : > "$STUB_BUILD_HANG"
       for _ in $(seq 1 100); do [[ -e "$STUB_BUILD_HANG.release" ]] && break; sleep 0.1; done
     fi
