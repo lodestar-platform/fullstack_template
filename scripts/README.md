@@ -134,6 +134,17 @@ services:
 
 ---
 
+## Writing a script
+
+1. Copy `scripts/_skeleton.sh` to a new name (an area word, then a verb) and delete what you do not need. It shows each convention once: the header with Usage and Exit codes, `source` of `lib/common.sh` (it refuses a bash older than 4), `parse_common_flags`, `need_tool`, `run`, `confirm`, a temp folder removed through `exit_hook_add`, and a `curl` call with `--max-time` and `--connect-timeout`.
+2. Add the file to `OWNED_RUN` (or `OWNED_LIB` for a library that is sourced, never run) at the top of `tests/scripts/shell-standard.bats`, give it a bats file that names it, and make it executable in git (a library is not).
+3. Run `bats tests/scripts/shell-standard.bats`. It prints one line per fault as `path:line: what is wrong`. Fix the script.
+4. A rule that does not fit gets a comment on one line, `# standard SNN: the reason`, in the script. The test counts these comments (`# deviations: N`); a comment without a reason fails. Use it only when the script must differ for a real reason (a checker that collects findings runs without `-e`; a file that tests source must change no option), never to skip work.
+
+Your own scripts are outside the test until you list them.
+
+---
+
 ## The scripts
 
 ### `rebuild-and-roll.sh`
