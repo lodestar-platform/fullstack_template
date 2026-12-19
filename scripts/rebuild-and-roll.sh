@@ -308,7 +308,7 @@ health_check() {                      # $1 ns  $2 key  $3 container  (the probe 
     # a Pod that is being deleted has a deletionTimestamp: it is left out
     out="$(${rr} kubectl get pod -n "${ns}" -l "app.kubernetes.io/component=${key}" \
             -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' "${KC_LIMIT[@]}" 2>"${errf}")" || rc=$?
-    rr=command
+    rr="command"
     if [ "${rc}" -ne 0 ]; then
       HEALTH_REASON="reading the Pods failed: $(lib_oneline "$(cat "${errf}")")"
       [ "${HEALTH_REASON}" != "reading the Pods failed: " ] || HEALTH_REASON="reading the Pods failed (exit ${rc}) and gave no message"

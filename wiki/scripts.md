@@ -15,7 +15,7 @@ Each script the template owns is listed in `tests/scripts/shell-standard.bats` (
 | S03 | `set -Eeuo pipefail` is the first command, after the guard that re-runs the script under bash. | the conformance test |
 | S04 | One library per folder, sourced by a path relative to the script. Scripts never source each other. | review |
 | S10 | `--help` exits 0 and calls no tool. | the conformance test |
-| S11 | The common flags (`--help`, `--dry-run`, `--yes`, `--quiet`) are read by `parse_common_flags`. | review |
+| S11 | The common flags (`--help`, `--dry-run`, `--yes`, `--quiet`, `--verbose`) are read by `parse_common_flags`. | review |
 | S12 | No `getopt` call (`getopts` is fine). | the conformance test |
 | S40 | A `source` line names a library `.sh` file, never an env file. | the conformance test |
 | S51 | Cleanup goes through `exit_hook_add`, never through the script's own EXIT, INT, TERM or HUP trap. | review; `exit_hook_add` refuses a second trap |
@@ -23,6 +23,7 @@ Each script the template owns is listed in `tests/scripts/shell-standard.bats` (
 | S82 | A bats or pytest file under `tests/` names the script. | the conformance test |
 | S91 | A deviation comment names the rule and gives a reason on the same line. | the conformance test |
 | S92 | A library does not share its file name with a script in the folder of a script that sources it. | the conformance test |
+| S95 | `-v` / `--verbose` (and `V=1` on make targets) shows each `kubectl` or `helm` read as a `▷ CMD` line on stderr, through `run_read`; it is off by default. `--verbose` with `--quiet` is a usage error (exit 2). A read that must stay bare carries a `# S95: reason` comment. | the conformance test, over the ten scripts with reads |
 
 The conformance test also runs each rule on a bad and a good fixture, so a rule that never fails is seen.
 
@@ -110,9 +111,12 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 
 | Function | What it does | Refuses with |
 |---|---|---|
-| `parse_common_flags "$@"` | Takes `-h`, `--help`, `-q`, `--quiet`, `--verbose`, `--dry-run` and `--yes`, and leaves every other argument in `LIB_ARGS` (`--` ends parsing; `-n`, `-y` and `-v` are never taken). `--help` calls the script's `usage` and exits 0. | 2 (`--quiet` with `--verbose`) |
+| `parse_common_flags "$@"` | Takes `-h`, `--help`, `-q`, `--quiet`, `-v`, `--verbose`, `--dry-run` and `--yes`, and leaves every other argument in `LIB_ARGS` (`--` ends parsing; `-n` and `-y` are never taken). `--help` calls the script's `usage` and exits 0. | 2 (`--quiet` with `--verbose`) |
 | `run CMD...` | Runs CMD; under `--dry-run` it prints `⇢ CMD` and runs nothing. It returns CMD's status. | none |
 | `run_sh SNIPPET` | The same for a shell snippet run with `bash -c`. | none |
+| `run_read CMD...` | Runs a read (`kubectl get`, `helm status`, ...) and returns its status; stdout, stderr and stdin pass through. With `LIB_VERBOSE=true` it first prints `▷ CMD` (quoted, masked, home shortened) on a copy of the script's own stderr, so a `2>/dev/null` or `2>&1` on the call neither hides the line nor captures it. A dry run still reads. Not for changes: those go through `run`. | none |
+| `lib_show_read CMD...` | Only the `▷ CMD` line of `run_read`, for a read that is started by `exec` or in the background. | none |
+| `lib_verbose_on` | What a script's own `-v` / `--verbose` does: exports `LIB_VERBOSE=true` and opens the stderr copy. | none |
 | `confirm PROMPT` | Asks on the terminal (`/dev/tty`, never stdin). `--yes` and `--dry-run` answer for you. Returns 0 yes, 1 declined. | 2 (no terminal and no `--yes`; it returns this) |
 | `confirm_break_glass OP [REASON...]` | Consent for an irreversible step: type the exact name OP on the terminal, or set `LIB_BREAK_GLASS=OP` when unattended. `--yes` never answers it. Returns 0 consent, 1 declined. | 2 (no terminal and no override: it returns this; OP is empty: it exits) |
 | `lib_deprecate_env OLD NEW` | A renamed variable keeps working for one minor release: when only OLD is set, NEW takes its value and one warning goes to stderr. | none |
