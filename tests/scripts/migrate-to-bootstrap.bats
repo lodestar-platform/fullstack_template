@@ -986,7 +986,7 @@ option_names() {
   bad=()
   for o in $opts; do
     case "$o" in
-      -h|--help|--dry-run|--yes|--env-values-only) takes=no ;;
+      -h|--help|--dry-run|--yes|--env-values-only|-v|--verbose) takes=no ;;
       *) takes=yes ;;
     esac
     run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$o=secrets.pw=SENTINEL-hunter"
@@ -1041,4 +1041,17 @@ option_names() {
     [[ "$output" == *"unexpected argument"* ]]
     [ -z "$(cat "$LOG")" ]
   done
+}
+
+@test "--verbose shows the kubectl and helm reads as ▷ lines on stderr, not a --set value; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run --set fx.key=SENTINEL-SET-VALUE
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run --set fx.key=SENTINEL-SET-VALUE --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl config get-contexts -o name"* ]]
+  [[ "$stderr" == *"▷ helm status "* ]]
+  [[ "$stderr" != *SENTINEL-SET-VALUE* ]]
 }

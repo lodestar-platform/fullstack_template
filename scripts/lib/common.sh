@@ -492,7 +492,7 @@ require_kube() {
   local probe=0
   timeout --foreground -k 5 1 true >/dev/null 2>&1 || probe=$?
   [[ "${probe}" -eq 0 || "${probe}" -eq 124 ]] && guard=(timeout --foreground -k 5 "$((DEPLOY_REQUEST_TIMEOUT_SECONDS + 5))")
-  out="$(${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
+  out="$(run_read ${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
     die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?"
   fi
@@ -676,15 +676,25 @@ run() {
 # also under --dry-run. Reads only; a change goes through run().
 _LIB_VFD=""
 _lib_verbose_open() { [[ -n "${_LIB_VFD}" ]] || exec {_LIB_VFD}>&2; }
+# lib_verbose_on — what a script's own -v/--verbose does: LIB_VERBOSE=true and the stderr copy opened now.
+lib_verbose_on() { export LIB_VERBOSE=true; _lib_verbose_open; }
 [[ "${LIB_VERBOSE:-}" != "true" ]] || _lib_verbose_open
+# lib_show_read CMD [ARG...] — only the "▷" line of run_read, for a read that is started by exec or in the background.
+lib_show_read() {
+  [[ "${LIB_VERBOSE:-}" == "true" ]] || return 0
+  _lib_verbose_open
+  local line; printf -v line '%q ' "$@"
+  _lib_display "${line% }"
+  printf '%s%s▷ %s%s\n' "$(_lib_ts)" "${C_DIM}" "${REPLY}" "${C_RST}" >&"${_LIB_VFD}"
+}
 run_read() {
-  if [[ "${LIB_VERBOSE:-}" == "true" ]]; then
-    _lib_verbose_open
-    local line; printf -v line '%q ' "$@"
-    _lib_display "${line% }"
-    printf '%s%s▷ %s%s\n' "$(_lib_ts)" "${C_DIM}" "${REPLY}" "${C_RST}" >&"${_LIB_VFD}"
-  fi
+  lib_show_read "$@"
+  local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
+  _LIB_WRAP_ARGV=("$@")  # for lib_err_trap: a failing read is named by its own argv, as with run
   "$@"
+  local rc=$?
+  _LIB_WRAP_ARGV=("${prev_argv[@]}")
+  return "${rc}"
 }
 
 run_sh() {
@@ -1162,7 +1172,7 @@ parse_common_flags() {
         else printf 'usage: see the script header\n'; fi
         exit 0 ;;
       -q|--quiet) LIB_QUIET=true; q=1 ;;
-      -v|--verbose) LIB_VERBOSE=true; v=1; _lib_verbose_open ;;
+      -v|--verbose) lib_verbose_on; v=1 ;;
       --dry-run)  DRY_RUN=true ;;
       --yes)      LIB_ASSUME_YES=true ;;
       --)         shift; LIB_ARGS+=("$@"); break ;;

@@ -46,6 +46,7 @@
 #       --only svc1,svc2          restrict to these service keys
 #       --dry-run                 print each helm command, execute nothing
 #   -y, --yes                     assume yes for every question but the delete (that one needs its own consent)
+#   -v, --verbose                 show each kubectl and helm read as a "▷ ..." line on stderr
 #   -h, --help
 #
 # Before the first change the banner names the kube context, the release and the namespace (also with
@@ -145,6 +146,7 @@ Options:
       --only svc1,svc2  restrict to these service keys (e.g. backend,frontend)
       --dry-run         print each helm command, execute nothing
   -y, --yes             assume yes for every question but the delete
+  -v, --verbose         show each kubectl and helm read (▷ lines on stderr)
   -h, --help            show this help
 
 Environment:
@@ -189,6 +191,7 @@ while [[ $# -gt 0 ]]; do
     --only)          need_value "$@"; ONLY="$2"; shift 2 ;;
     --no-wait)       NO_WAIT="true"; shift ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     # An unknown argument may be (half of) a --set value, so its text is never printed.
@@ -275,7 +278,7 @@ KC_LIMIT=()
 [ "${DRY_RUN}" = "true" ] || { KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"); require_kube; }
 resolve_namespace
 # The kube context, a local read of the kubeconfig. Never the server's address or the user.
-CONTEXT="$(kubectl config current-context 2>/dev/null)" || CONTEXT=""
+CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
 CONTEXT="${CONTEXT:-unknown}"
 
 # ===========================================================================
@@ -290,11 +293,13 @@ wait_for_services() {
     fi
     lib_sep "wait: ${key}"
     log_step "kubectl -n ${ns} rollout status deployment/${wl} --timeout=${TIMEOUT}s"
+    # S95: a rollout wait must not run in a dry run, so it stays on run
     if ! run kubectl -n "${ns}" rollout status "deployment/${wl}" --timeout="${TIMEOUT}s"; then
       log_err "rollout for [${key}] did not complete in ${TIMEOUT}s"
       return 1
     fi
     log_step "kubectl -n ${ns} wait for Ready pods (app.kubernetes.io/component=${key})"
+    # S95: a wait must not run in a dry run, so it stays on run
     if ! run kubectl -n "${ns}" wait --for=condition=ready pod \
             -l "app.kubernetes.io/component=${key}" --timeout="${TIMEOUT}s" --all; then
       log_warn "a Ready pod for [${key}] was not observed (check events with: kubectl -n ${ns} describe deploy/${wl})"
@@ -348,7 +353,7 @@ cmd_apply() {
     # The revision comes from yq: only the pinned one. The manifest is read and classified by
     # scripts/lib/manifest.sh, as the script does: one it cannot classify stops the deploy.
     local history="" manifest="" documents="" rev="" rc=0
-    history="$(helm history "${DEPLOY_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
+    history="$(run_read helm history "${DEPLOY_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
     if [ "${rc}" -ne 0 ]; then
       grep -q "release: not found" <<<"${history}" \
         || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE}: ${history}"
@@ -359,7 +364,7 @@ cmd_apply() {
       [ -n "${rev}" ] || die "release ${DEPLOY_RELEASE} in ${NAMESPACE} has a history but no revision: ${history}"
     fi
     if [ -n "${rev}" ]; then
-      manifest="$(helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
+      manifest="$(run_read helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
         || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE} (above)"
       documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" \
         || die "cannot classify the manifest of release ${DEPLOY_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
@@ -416,7 +421,7 @@ cmd_status() {
   # no context) is, and shows kubectl's own cause on one line.
   if [ "${DRY_RUN}" != "true" ]; then
     local ns_out
-    if ! ns_out="$(kubectl get namespace "${NAMESPACE}" -o name ${KC_LIMIT[@]+"${KC_LIMIT[@]}"} 2>&1)"; then
+    if ! ns_out="$(run_read kubectl get namespace "${NAMESPACE}" -o name ${KC_LIMIT[@]+"${KC_LIMIT[@]}"} 2>&1)"; then
       if [[ "${ns_out}" == *"Error from server (NotFound)"* ]]; then
         log_warn "namespace ${NAMESPACE} does not exist: nothing is deployed to ${DEPLOY_ENV} (deploy with make k8s-deploy)"
         return 0
@@ -426,12 +431,15 @@ cmd_status() {
   fi
   echo
   log_step "kubectl -n ${NAMESPACE} get deployments"
+  # S95: a dry run must not call the cluster, so this read stays on run
   run kubectl -n "${NAMESPACE}" get deployment ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   log_step "kubectl -n ${NAMESPACE} get pods"
+  # S95: a dry run must not call the cluster, so this read stays on run
   run kubectl -n "${NAMESPACE}" get pod ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   log_step "kubectl -n ${NAMESPACE} get services"
+  # S95: a dry run must not call the cluster, so this read stays on run
   run kubectl -n "${NAMESPACE}" get service ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   local i key wl
@@ -439,6 +447,7 @@ cmd_status() {
     key="${SVC_KEYS[$i]}"; wl="${SVC_WORKLOADS[$i]}"
     if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[$key]:-}" ]; then continue; fi
     lib_sep "rollout: ${key}"
+    # S95: a rollout wait must not run in a dry run, so it stays on run
     run kubectl -n "${NAMESPACE}" rollout status "deployment/${wl}" --timeout="${TIMEOUT}s"
   done
 }

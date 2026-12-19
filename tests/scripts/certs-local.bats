@@ -248,3 +248,15 @@ YAML
   [[ "$output" == *"Unable to connect to the server: fx"* && "$output" != *"not installed"* ]]
   run ! grep -qE '^kubectl (get clusterissuer|apply)' "$LOG"
 }
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr "$SCRIPT" --env dev --timeout 1 --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl get --raw /apis/cert-manager.io"* ]]
+  [[ "$stderr" == *"▷ kubectl get clusterissuer selfsigned"* ]]
+}

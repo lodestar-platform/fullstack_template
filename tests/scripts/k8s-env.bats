@@ -647,7 +647,7 @@ option_names() {
   bad=()
   for o in $opts; do
     case "$o" in
-      -h|--help|--no-wait|--dry-run|-y|--yes) takes=no ;;
+      -h|--help|--no-wait|--dry-run|-y|--yes|-v|--verbose) takes=no ;;
       *) takes=yes ;;
     esac
     run --separate-stderr bash "$SCRIPT" apply --env dev "$o=secrets.pw=SENTINEL-hunter"
@@ -869,4 +869,16 @@ load lib/stubs
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"valid: backend"* ]]
   [[ "$output$stderr" != *"fx-warning"* ]]
+}
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc -v
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl get namespace svc-qa "* || "$stderr" == *"▷ kubectl get namespace svc-qa"* ]]
+  [[ "$stderr" == *"▷ kubectl config current-context"* ]]
 }

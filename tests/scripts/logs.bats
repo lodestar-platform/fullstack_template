@@ -228,3 +228,15 @@ esac'
   [ "$status" -eq 7 ]
   [[ "$output" =~ failed\ at\ logs:[0-9]+\ \(exit\ 7\):\ NAMESPACE= ]]
 }
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" -n ns1
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" -n ns1 --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl logs -n ns1 deployment/fx-backend --prefix"* ]]
+  [[ "$stderr" == *"▷ kubectl --request-timeout="*"get --raw /version"* || "$stderr" == *"▷ timeout "* ]]
+}

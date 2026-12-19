@@ -592,3 +592,18 @@ svc_file() {
   probe="$(bash -c 'die() { exit 1; }; eval "$(sed -n "/^build_probe() {/,/^}/p" "$1")"; build_probe curl 8000 /health; printf "<%s>" "${PROBE[@]}"' _ "$SCRIPT")"
   [[ "$probe" == "<curl><-fsS><--noproxy><*><--max-time><5><http://127.0.0.1:8000/health>" ]]
 }
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr, the poll's read once; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" --no-docker-env --no-build --no-verify --no-roll --only backend
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/sleep"
+  chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
+  STUB_EXEC_FAIL=1 HEALTH_RETRIES=3 run --separate-stderr bash "$SCRIPT" --no-docker-env --no-build --no-verify --no-roll --only backend -v
+  [[ "$stderr" == *"▷ kubectl get pod -n "* ]]
+  [ "$(grep -c '▷ kubectl get pod' <<<"$stderr")" -eq 1 ]
+  run --separate-stderr bash "$SCRIPT" --no-docker-env --no-build --no-verify --no-roll --only backend --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+}

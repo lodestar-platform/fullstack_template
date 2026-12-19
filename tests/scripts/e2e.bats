@@ -1198,3 +1198,18 @@ case "$*" in *http_code*) printf 200 ;; esac'
   run ! stub_called "asked the proxy"
   stub_called "curl -s --noproxy * -o /dev/null -w %{http_code}"
 }
+
+@test "--verbose shows the kubectl and helm reads as ▷ lines on stderr; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" render --env dev
+  plain_status="$status"; plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" render --env dev --verbose
+  [ "$status" -eq "$plain_status" ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ helm template "* ]]
+}
+
+@test "--verbose on verify shows a kubectl read" {
+  run --separate-stderr bash "$SCRIPT" verify --env dev -n ns1 -v
+  [[ "$stderr" == *"▷ timeout "*"kubectl --request-timeout="*"get --raw /version"* || "$stderr" == *"▷ kubectl --request-timeout="*"get --raw /version"* ]]
+}

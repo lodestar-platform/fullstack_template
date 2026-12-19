@@ -791,3 +791,15 @@ esac'
   [ "$status" -eq 143 ]
   [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmpd")" ]
 }
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" show -n ns1
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" show -n ns1 --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl -n ns1 get secret ${SEC} -o jsonpath=\{.data\} "* ]]
+  [[ "$stderr" != *"ZmFrZQ"* ]]
+}

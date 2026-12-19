@@ -109,6 +109,7 @@ Options:
       --required K1,K2  keys that MUST be present or we refuse to write
       --dry-run         say which keys would change, be added and be kept; write nothing
   -y, --yes             assume yes for every question but the delete
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 
 Examples:
@@ -141,6 +142,7 @@ while [[ $# -gt 0 ]]; do
     --key)           need_value "$@"; KEY_ARGS+=("$2"); shift 2 ;;
     --required)      need_value "$@"; REQUIRED="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -y|--yes)
       # shellcheck disable=SC2034  # consumed by confirm()/confirm_break_glass in the sourced lib/common.sh
       LIB_ASSUME_YES="true"
@@ -160,7 +162,7 @@ exit_hook_add rm -rf -- "${WORK}"   # the one cleanup; it also arms the library'
 # current_context — the name of the kube context (a local read of the kubeconfig); "unknown" when there is none.
 # Never the server's address or the user.
 current_context() {
-  local c; c="$(kubectl config current-context 2>/dev/null)" || c=""
+  local c; c="$(run_read kubectl config current-context 2>/dev/null)" || c=""
   printf '%s' "${c:-unknown}"
 }
 
@@ -326,7 +328,7 @@ lookup_secret() {
   SECRET_KEYS=(); SECRET_KEPT=(); SECRET_CHANGED=(); SECRET_ADDED=()
   local obj errf="${WORK}/look.err" parsed line k
   : > "${errf}"
-  if obj="$({ kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json "${KC_LIMIT[@]}" 2>&1 1>&3 3>&- \
+  if obj="$({ run_read kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json "${KC_LIMIT[@]}" 2>&1 1>&3 3>&- \
               | look_err_filter "${errf}" >&2; } 3>&1)"; then
     :
   elif grep -qF "Error from server (NotFound)" "${errf}"; then
@@ -466,7 +468,7 @@ cmd_show() {
   log_step "kubectl -n ${NAMESPACE} get secret ${SECRET_NAME}"
   # Keys are not sensitive; values are. Print keys + a mask only.
   local raw keys kerr="${WORK}/show.err" rc=0
-  raw="$(kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o jsonpath='{.data}' "${KC_LIMIT[@]}" 2>"${kerr}")" || rc=$?
+  raw="$(run_read kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o jsonpath='{.data}' "${KC_LIMIT[@]}" 2>"${kerr}")" || rc=$?
   if [ "${rc}" -ne 0 ]; then
     local cause; cause="$(lib_oneline "$(cat "${kerr}")")"
     # Only the API's own NotFound is "not found": anything else (forbidden, no answer, no message) names its cause.
