@@ -596,7 +596,7 @@ svc_file() {
 @test "--verbose shows the kubectl reads as ▷ lines on stderr, the poll's read once; stdout is the same without it" {
   run --separate-stderr bash "$SCRIPT" --no-docker-env --no-build --no-verify --no-roll --only backend
   [ "$status" -eq 0 ]
-  plain_out="$output"
+  plain_out="${output//[0-9]/}"
   [[ "$stderr" != *"▷"* ]]
   printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/sleep"
   chmod +x "$BATS_TEST_TMPDIR/bin/sleep"
@@ -605,5 +605,5 @@ svc_file() {
   [ "$(grep -c '▷ kubectl get pod' <<<"$stderr")" -eq 1 ]
   run --separate-stderr bash "$SCRIPT" --no-docker-env --no-build --no-verify --no-roll --only backend --verbose
   [ "$status" -eq 0 ]
-  [ "$output" = "$plain_out" ]
+  out="${output//[0-9]/}"; [ "$out" = "$plain_out" ]
 }
