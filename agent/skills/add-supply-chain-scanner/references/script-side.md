@@ -232,6 +232,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    fallback) for the code scanning upload.
 10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR, and INCOMPLETE when an input was
     left out, see `scan-malware-heuristic.sh` and `scan-k8s.sh`) — what
+10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR; INCOMPLETE too in the Kubernetes and malware scanners) — what
     `_report_status`/bats assert.
 11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
 12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).
@@ -249,6 +250,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
 5. A fixture helper writing a lockfile/`pyproject.toml` the scanner can read;
    `mkdir -p "$BATS_TEST_TMPDIR/out"`.
 6. Cases: clean / finding / tool error→ERROR / install-fail→SKIPPED, and left-out input→INCOMPLETE for a per-input scanner (see above), with a stand-in that exits as the measured tool does.
+6. Cases: clean / finding / tool error→ERROR / left-out input→INCOMPLETE / install-fail→SKIPPED (see above), with a stand-in that exits as the measured tool does.
 7. Assert via `yq`/`jq`; assert no-hard-die via `[[ "$output" != *"ERROR @"* ]]`.
 8. Wire the CI job, the `cmd_*` in `devsec.sh`, and the module-var seam so all
    three call the same script.
