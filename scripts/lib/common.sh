@@ -17,6 +17,8 @@
 #   - confirm: 0 yes, 1 declined, 2 no terminal and no yes; answers from /dev/tty
 #   - Output (S20-S28): ok / fail / warn_line (✓ ✗ ⚠, ASCII fallback, stderr, Actions
 #     annotations), group_start / group_end, run_banner, step_begin / step_end + summary
+#   - Guards (S30-S33): need_tool (127), need_env, need_file, need_secret_file, refuse_root (exit 2)
+#   - Flags and locks (S11, S42, S46, S53): parse_common_flags, confirm_break_glass, run_lock, retry
 #   - Namespace discovery from a built Kustomize overlay
 #
 # Design rules baked in here (and expected of every script that uses it):
@@ -382,13 +384,15 @@ summary() {
 # ---------------------------------------------------------------------------
 # Pre-flight checks
 # ---------------------------------------------------------------------------
+# Exit 127 when one is missing (the shell's "command not found"); LIB_EXIT overrides.
 need_cmd() {
   local c
   local missing=()
   for c in "$@"; do
     command -v "$c" >/dev/null 2>&1 || missing+=("$c")
   done
-  [[ ${#missing[@]} -eq 0 ]] || die "missing required command(s): ${missing[*]}"
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  LIB_EXIT="${LIB_EXIT:-127}" die "missing required command(s): ${missing[*]}"
 }
 
 # require_kube — kubectl present AND a cluster reachable.
@@ -402,6 +406,138 @@ require_kube() {
 # assert_non_root — docker/kubectl ops misbehave as root; refuse loudly.
 assert_non_root() {
   [[ "$(id -u)" -ne 0 ]] || die "refusing to run as root (drop privileges or use a user account)"
+}
+
+# need_tool NAME... (S30) — every external tool must be on PATH. A ✗ line names ALL the
+# missing ones and the fix (make tools), then exit 127. need_cmd above does the same with its own message.
+need_tool() {
+  local t missing=()
+  for t in "$@"; do
+    command -v "${t}" >/dev/null 2>&1 || missing+=("${t}")
+  done
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  fail "missing tool(s): ${missing[*]}; run make tools"
+  exit 127
+}
+
+# need_env KEY... (S31) — every KEY must be a set, non-empty environment variable. One ✗
+# line names ALL the missing ones (never a value, S40), then exit 2. A KEY that is not a
+# valid variable name is misuse: exit 2 too.
+need_env() {   # locals are _ne_*: a local named like a KEY would shadow the lookup
+  local _ne_key _ne_missing=()
+  for _ne_key in "$@"; do
+    if [[ ! "${_ne_key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      fail "need_env: '${_ne_key}' is not a variable name; pass names like MY_TOKEN"
+      exit 2
+    fi
+    [[ -n "${!_ne_key:-}" ]] || _ne_missing+=("${_ne_key}")
+  done
+  [[ ${#_ne_missing[@]} -eq 0 ]] && return 0
+  fail "missing required variable(s): ${_ne_missing[*]}; set them in the environment"
+  exit 2
+}
+
+# need_file PATH... (S31) — every PATH must be an existing, readable, regular file (a
+# symlink to one is fine). One ✗ line per problem, with the path repo-relative (S93), and
+# the fix; exit 2 after checking them all.
+need_file() {
+  local f q bad=0
+  for f in "$@"; do
+    _lib_qpath "${f}"; q="${REPLY}"
+    if [[ ! -e "${f}" ]]; then
+      fail "file not found: ${f}; check the path"; bad=1
+    elif [[ ! -f "${f}" ]]; then
+      fail "not a regular file: ${f}; pass a file, not a directory or device"; bad=1
+    elif [[ ! -r "${f}" ]]; then
+      fail "file not readable: ${f}; run chmod u+r ${q}"; bad=1
+    fi
+  done
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# _lib_qpath PATH — sets REPLY to PATH as a shell word for a fix text (S28): shown the way
+# people see it first (_lib_display: repo-relative or ~/, masked, S93), then %q-quoted, so a
+# HOME with a space still matches; a leading ~/ stays unquoted so the shell expands it.
+_lib_qpath() {
+  local tilde='~'
+  _lib_display "$1"
+  if [[ "${REPLY}" == "${tilde}" ]]; then
+    :   # the home directory itself: a bare ~ stays ~ (%q would escape it to \~)
+  elif [[ "${REPLY}" == "${tilde}/"* ]]; then
+    printf -v REPLY '%s/%q' "${tilde}" "${REPLY#"${tilde}/"}"
+  else
+    printf -v REPLY '%q' "${REPLY}"
+  fi
+}
+
+# _lib_stat_om PATH — sets REPLY to "UID OCTALMODE" from ONE stat call (owner and mode
+# cannot differ between two calls). GNU `stat -c '%u %a'`; else BSD/macOS
+# `stat -f '%u %Mp%Lp'` (M: setuid/setgid/sticky digit, L: rwx digits). Returns 1 if both fail.
+_lib_stat_om() {
+  REPLY="$(stat -c '%u %a' -- "$1" 2>/dev/null)" || REPLY="$(stat -f '%u %Mp%Lp' -- "$1" 2>/dev/null)" || return 1
+}
+
+# need_secret_file PATH... (S32) — every PATH holds a secret: it must exist, be a regular
+# file (not a symlink), be owned by the current user, and be mode 600 or stricter (no
+# group/other bits, no execute, no setuid/setgid/sticky). Its parent directory (resolved
+# physically) must be owned by you or root and not world-writable unless sticky; a
+# group-writable one only draws a ⚠ (chmod g-w DIR), because umask 002 (Debian/Ubuntu
+# user-private groups) makes checkouts and home subdirectories 775 and a refusal would
+# break ordinary local runs.
+# One ✗ line per problem naming the fix, all paths checked, then exit 2. It never reads or
+# prints the content. Limits: the check and the later use of the file are two steps, and
+# shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
+# in the mode bits, so a file can pass and still be shared. Only the immediate parent is
+# checked: an ancestor that others can write (no sticky bit) still allows a later swap.
+need_secret_file() {
+  local f q dir bad=0 uid mode
+  [[ $# -gt 0 ]] || { fail "need_secret_file: a path is required"; exit 2; }
+  for f in "$@"; do
+    _lib_qpath "${f}"; q="${REPLY}"
+    if [[ -z "${f}" ]]; then
+      fail "need_secret_file: an empty path; pass the secret file's path"; bad=1; continue
+    elif [[ -L "${f}" ]]; then
+      fail "secret file is a symlink: ${f}; use the real file"; bad=1; continue
+    elif [[ ! -e "${f}" ]]; then
+      fail "secret file not found: ${f}; create it (mode 600)"; bad=1; continue
+    elif [[ ! -f "${f}" ]]; then
+      fail "secret file is not a regular file: ${f}; pass the file, not a directory or device"; bad=1; continue
+    fi
+    if ! _lib_stat_om "${f}"; then
+      fail "cannot read the owner and mode of ${f}; check that stat works"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    if [[ "${uid}" != "${EUID}" ]]; then
+      fail "secret file is not owned by you: ${f}; run chown to your user on ${q}"; bad=1
+    fi
+    if (( (8#${mode} & 8#7177) != 0 )); then
+      fail "secret file mode is ${mode}, want 600 or stricter: ${f}; run chmod 600 ${q}"; bad=1
+    fi
+    dir="$(CDPATH='' cd -P -- "$(dirname -- "${f}")" 2>/dev/null && pwd -P)" || dir=""
+    if [[ -z "${dir}" ]] || ! _lib_stat_om "${dir}"; then
+      fail "cannot read the directory of ${f}; check that it exists"; bad=1; continue
+    fi
+    read -r uid mode <<<"${REPLY}"
+    _lib_qpath "${dir}"; q="${REPLY}"
+    if [[ "${uid}" != "${EUID}" && "${uid}" != "0" ]]; then
+      fail "directory of the secret file is owned by someone else: ${dir}; move the file to your own directory"; bad=1
+    elif (( (8#${mode} & 8#002) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      fail "directory of the secret file is writable by everyone (mode ${mode}): ${dir}; run chmod o-w ${q}"; bad=1
+    elif (( (8#${mode} & 8#020) != 0 && (8#${mode} & 8#1000) == 0 )); then
+      warn_line "directory of the secret file is group-writable (mode ${mode}): ${dir}; run chmod g-w ${q}"
+    fi
+  done
+  [[ ${bad} -eq 0 ]] || exit 2
+}
+
+# refuse_root (S33) — for scripts that touch machines, clusters or cloud accounts: exit 2
+# (refusal) with a ✗ line when the user is root. The standard allows no override. Call it
+# from a script, never at library load (CI checkers may run as root). The user id comes
+# from `id -u`, like assert_non_root, which keeps its legacy exit 1 and ❌ message.
+refuse_root() {
+  [[ "$(id -u)" -ne 0 ]] && return 0
+  fail "refusing to run as root; use a user account"
+  exit 2
 }
 
 # ---------------------------------------------------------------------------
@@ -678,13 +814,17 @@ env_get() {
   printf '%s' "${ENVV[$key]:-}"
 }
 
+# require_env_keys KEY... — every KEY must be a non-empty key of the ENVV array that
+# load_env_file filled; names ALL the missing ones and dies
+# (exit 2; LIB_EXIT overrides). It once took its second argument for an array name and
+# never checked that key; every argument is a key now.
 require_env_keys() {
-  local arrname="${2:-ENVV}" key missing=()
+  local key missing=()
   for key in "$@"; do
-    [[ "${key}" == "$arrname" ]] && continue
-    [[ -n "${ENVV[$key]:-}" ]] || missing+=("$key")
+    [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
-  [[ ${#missing[@]} -eq 0 ]] || die "env file is missing required key(s): ${missing[*]}"
+  [[ ${#missing[@]} -eq 0 ]] && return 0
+  LIB_EXIT="${LIB_EXIT:-2}" die "env file is missing required key(s): ${missing[*]}"
 }
 
 # ---------------------------------------------------------------------------
@@ -784,3 +924,240 @@ LIB_REPO_ROOT="$(cd "${LIB_DIR}/.." && pwd)"
 LIB_SERVICES_YAML="${LIB_SERVICES_YAML:-${LIB_DIR}/services.yaml}"
 # The Helm chart every operations script now drives (charts/your-service-name).
 LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
+
+# ---------------------------------------------------------------------------
+# Common flags, break-glass, run lock, retry (S11, S42, S46, S53)
+# ---------------------------------------------------------------------------
+
+# parse_common_flags "$@" (S11) — consumes the common flags wherever they stand before a `--`:
+#   -h | --help   calls the script's `usage` (else `print_usage`, else a one-line pointer) and exits 0
+#   -q | --quiet  LIB_QUIET=true      --verbose  LIB_VERBOSE=true  (both together: exit 2, S95)
+#   --dry-run     DRY_RUN=true        --yes      LIB_ASSUME_YES=true
+# Every other argument, in order, ends up in the array LIB_ARGS (reset on each call); the caller
+# runs `set -- "${LIB_ARGS[@]}"` (guard an empty array on bash 3/4.3). `--` ends parsing and is
+# itself dropped. An unknown flag is NOT an error: it stays in LIB_ARGS for the script's own parser.
+# `-n` (the scripts' namespace flag, C04) and `-y`/`-v` are never consumed. A script flag whose
+# VALUE could look like a common flag (`--tag --yes`) must put it after `--`.
+LIB_ARGS=()
+# shellcheck disable=SC2034  # LIB_QUIET and LIB_VERBOSE are read by the scripts that source this file
+parse_common_flags() {
+  LIB_ARGS=()
+  local q=0 v=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h|--help)
+        if declare -F usage >/dev/null; then usage
+        elif declare -F print_usage >/dev/null; then print_usage
+        else printf 'usage: see the script header\n'; fi
+        exit 0 ;;
+      -q|--quiet) LIB_QUIET=true; q=1 ;;
+      --verbose)  LIB_VERBOSE=true; v=1 ;;
+      --dry-run)  DRY_RUN=true ;;
+      --yes)      LIB_ASSUME_YES=true ;;
+      --)         shift; LIB_ARGS+=("$@"); break ;;
+      *)          LIB_ARGS+=("$1") ;;
+    esac
+    shift
+  done
+  if [[ ${q} -eq 1 && ${v} -eq 1 ]]; then
+    fail "--quiet and --verbose contradict each other; pass one of them"
+    exit 2
+  fi
+}
+
+# confirm_break_glass OP [REASON...] (S42) — consent for an irreversible operation. `--yes` /
+# LIB_ASSUME_YES does NOT answer it. Consent is typing the exact operation name OP on the
+# terminal (read from /dev/tty, like confirm; LIB_TEST_ONLY_TTY_DEVICE is the test seam and
+# prints a ⚠ line when set), or, unattended, LIB_BREAK_GLASS=OP in the environment (the same
+# exact name, never 1 or true). Returns 0 consent, 1 declined or a wrong phrase, 2 no terminal
+# and no override. Under --dry-run it prints what it would ask and returns 0. OP and REASON are
+# shown masked and with home paths shortened (S40, S93). S91: the frozen infra/security/_helpers.sh
+# keeps its own VAR=1 / YES form.
+confirm_break_glass() {
+  local op="${1:-}"
+  [[ -n "${op}" ]] || { fail "confirm_break_glass: an operation name is required"; exit 2; }
+  shift
+  local reason="$*" tty="${LIB_TEST_ONLY_TTY_DEVICE:-/dev/tty}" answer="" sop="" sreason=""
+  _lib_display "${op}"; _lib_oneline "${REPLY}"; sop="${REPLY}"
+  _lib_display "${reason}"; _lib_oneline "${REPLY}"; sreason="${REPLY}"
+  if [[ "${DRY_RUN:-false}" == "true" ]]; then
+    printf '%s%s⇢ (dry-run) would require break-glass consent: %s%s\n' "$(_lib_ts)" "${C_YEL}" "${sop}" "${C_RST}"
+    return 0
+  fi
+  if [[ "${LIB_BREAK_GLASS:-}" == "${op}" ]]; then
+    warn_line "LIB_BREAK_GLASS=${op}: proceeding with an irreversible operation"
+    return 0
+  fi
+  if ! ( : <"${tty}" ) 2>/dev/null; then
+    fail "no terminal for break-glass '${op}'; --yes does not cover it: set LIB_BREAK_GLASS=${op} to mean it"
+    return 2
+  fi
+  [[ -z "${LIB_TEST_ONLY_TTY_DEVICE:-}" ]] || warn_line "a test hook (LIB_TEST_ONLY_TTY_DEVICE) answers this prompt"
+  { printf '%s⚠  IRREVERSIBLE: %s%s\n' "${C_YEL}" "${sop}" "${C_RST}"
+    [[ -z "${sreason}" ]] || printf '   %s\n' "${sreason}"
+    printf 'type %s to proceed: ' "${sop}"; } >>"${tty}"
+  read -r -e answer <"${tty}" || answer=""
+  [[ "${answer}" == "${op}" ]] && return 0
+  warn_line "aborted: not confirmed"
+  return 1
+}
+
+# _lib_lock_dir DIR — creates DIR (umask 077) and, if safe, sets REPLY to its physical path (0);
+# else REPLY is the reason (1). Safe: resolved with cd -P, owned by you, mode 700, and its real
+# parent owned by you, or by root with the sticky bit (so no one else can swap it).
+_lib_lock_dir() {
+  local d="$1" rd par u m
+  ( umask 077; mkdir -p -- "${d}" ) 2>/dev/null || true
+  rd="$(CDPATH='' cd -P -- "${d}" 2>/dev/null && pwd -P)" || rd=""
+  if [[ -z "${rd}" ]]; then REPLY="cannot create or enter it"; return 1; fi
+  _lib_stat_om "${rd}" || { REPLY="cannot stat it"; return 1; }
+  u="${REPLY% *}"; m="${REPLY#* }"
+  if [[ "${u}" != "${EUID}" ]]; then REPLY="not owned by you"; return 1; fi
+  # The rwx digits only: a directory made under a setgid parent inherits that bit, chmod 700 keeps it, and with no
+  # group or other rights it gives nobody anything.
+  if [[ "${m: -3}" != "700" ]]; then REPLY="mode ${m}, not 700; run chmod 700"; return 1; fi
+  par="${rd%/*}"; [[ -n "${par}" ]] || par="/"
+  _lib_stat_om "${par}" || { REPLY="cannot stat its parent"; return 1; }
+  u="${REPLY% *}"; m="${REPLY#* }"
+  if [[ "${u}" != "${EUID}" ]] && ! { [[ "${u}" == "0" ]] && (( 8#${m} & 8#1000 )); }; then
+    REPLY="its parent is not yours (or root's with the sticky bit)"; return 1
+  fi
+  REPLY="${rd}"
+}
+
+# run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
+# The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/your-service-name-locks,
+# $TMPDIR/your-service-name-locks, $HOME/.cache/your-service-name/locks (_lib_lock_dir: resolved physically, yours,
+# mode 700, an inherited setgid bit is fine, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
+# line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
+# the flock is held, the path is checked again (not a symlink, same file as the locked fd), so
+# the file checked is the file locked. Nothing in run_lock ever truncates: files are opened
+# with <> (create, read-write). The holder line goes through a NEW <> fd that must be the
+# locked file (-ef; else a ⚠ line, nothing written, the lock kept), as a fixed-width 255-byte
+# line (space padded, plus a newline) at offset 0, so a shorter line leaves no stale bytes.
+# Not through /dev/fd/N: macOS/BSD open that as a dup of N (no truncation, append). Only the
+# directory and its real parent are vetted: an ancestor above them that others can write can
+# still be swapped; at worst the lock is then not shared with your other runs, or an empty
+# file is created; no file is ever truncated or overwritten.
+# NAME is letters, digits, dot, dash, underscore. The holder writes "PID COMMAND" into the file
+# (data only: read back as text, never run). The flock is the truth and the line only
+# information, so the line is NOT cleared at release (it ends with the process). When held: a ✗
+# line names that PID and command and the call exits 2; if that PID is gone, a child of it still
+# holds the lock and the line says how to find it (fuser -v FILE). Children inherit the lock
+# while they run (intended: a background job of the holder keeps it). The liveness check is the
+# builtin `kill -0`. No exit hook is needed:
+# the kernel drops the flock when the last holder ends, on EXIT and on INT/TERM/HUP alike.
+# Without flock: exit 127.
+run_lock() {
+  local name="${1:-}"
+  if [[ ! "${name}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    fail "run_lock: bad lock name '${name}'; use letters, digits, dot, dash, underscore"
+    exit 2
+  fi
+  command -v flock >/dev/null 2>&1 || { fail "missing tool: flock; install util-linux (flock)"; exit 127; }
+  local dir file fd wfd line pid cmd cand xdg="${XDG_RUNTIME_DIR:-}"
+  dir=""
+  for cand in "${xdg:+${xdg}/your-service-name-locks}" "${TMPDIR:+${TMPDIR}/your-service-name-locks}" "${HOME:+${HOME}/.cache/your-service-name/locks}"; do
+    [[ -n "${cand}" ]] || continue
+    if _lib_lock_dir "${cand}"; then dir="${REPLY}"; break; fi
+    warn_line "lock directory skipped: ${cand}: ${REPLY}"
+  done
+  if [[ -z "${dir}" ]]; then
+    fail "no safe lock directory; set XDG_RUNTIME_DIR to a directory you own (mode 700)"; exit 2
+  fi
+  file="${dir}/${name}.lock"
+  if [[ -L "${file}" ]]; then fail "lock file is a symlink: ${file}; remove it"; exit 2; fi
+  exec {fd}<>"${file}" || { fail "cannot open lock file ${file}; check the directory"; exit 2; }
+  if ! flock -n "${fd}"; then
+    line=""; IFS= read -r line <"${file}" || true
+    line="${line%"${line##*[! ]}"}"   # drop the fixed-width padding
+    pid="${line%% *}"; cmd="${line#* }"
+    if [[ "${pid}" =~ ^[0-9]+$ ]]; then
+      if kill -0 "${pid}" 2>/dev/null; then
+        fail "another run holds lock '${name}' (pid ${pid}, ${cmd}); wait for it or stop it"
+      else
+        _lib_qpath "${file}"
+        fail "lock '${name}' is held by a child of pid ${pid} (${cmd}), which has exited; find it with: fuser -v ${REPLY} (or lsof ${REPLY})"
+      fi
+    else
+      fail "another run holds lock '${name}' (holder unknown); wait for it or stop it"
+    fi
+    exit 2
+  fi
+  if [[ -L "${file}" || ! "${file}" -ef "/dev/fd/${fd}" ]]; then
+    fail "lock file changed while opening: ${file}; remove it and rerun"; exit 2
+  fi
+  if ! exec {wfd}<>"${file}"; then warn_line "lock '${name}' held; holder line not written: cannot reopen ${file}"; return 0; fi
+  if [[ "/dev/fd/${wfd}" -ef "/dev/fd/${fd}" ]]; then
+    LC_ALL=C printf '%-255.255s\n' "$$ ${0##*/}" >&"${wfd}"
+  else
+    warn_line "lock '${name}' held; holder line not written: ${file} is no longer the locked file"
+  fi
+  exec {wfd}>&-
+}
+
+# retry [-n N] [-d S] [-t S] -- CMD... (S52/S53) — runs CMD up to N times (default 3; long forms
+# --attempts, --delay, --timeout, each needing a value). Between attempts it waits S seconds
+# (whole, default 1), doubling each time with the 300 s cap applied at every step;
+# LIB_RETRY_SLEEP replaces `sleep` (tests set it to `:`). -t wraps each attempt in
+# `timeout --foreground -k 5 S` (so Ctrl-C reaches CMD; CMD must be an external command; no
+# timeout(1): exit 127 up front). Each failed attempt is logged with warn_line (arguments
+# masked, then quoted). Returns CMD's last status; it stops at once on 2 (misuse), 126, 127
+# and 128+ (a signal, including INT/TERM): a retry cannot fix them. A shell function as CMD runs
+# without errexit, so it must `return` its status explicitly. With --foreground, grandchildren of
+# CMD can outlive -t (T6 note for retry.sh). retry arms the cleanup registry (exit_hook_add true,
+# S51) on its first call when the script has none of its own EXIT/INT/TERM/HUP traps, so an
+# INT/TERM ends the script even when CMD traps it and exits 1. A script with its own INT trap
+# already stops after the attempt; one with only an EXIT trap keeps the limit that a CMD which
+# traps INT and exits normally is retried. For idempotent reads only (S53):
+# never wrap an apply, create, delete, patch or upgrade. Misuse of retry itself: exit 2.
+retry() {
+  local n=3 d=1 t="" sleeper="${LIB_RETRY_SLEEP:-sleep}" i rc=0 rt_cmd="" arg quoted wait
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--attempts|-d|--delay|-t|--timeout)
+        if [[ $# -lt 2 ]]; then fail "retry: $1 needs a value; usage: retry [-n N] [-d S] [-t S] -- CMD..."; exit 2; fi
+        case "$1" in -n|--attempts) n="$2" ;; -d|--delay) d="$2" ;; *) t="$2" ;; esac
+        shift 2 ;;
+      --)            shift; break ;;
+      *)             fail "retry: unexpected '$1'; usage: retry [-n N] [-d S] [-t S] -- CMD..."; exit 2 ;;
+    esac
+  done
+  if [[ ! "${n}" =~ ^[1-9][0-9]*$ || ! "${d}" =~ ^[0-9]+$ || ( -n "${t}" && ! "${t}" =~ ^[1-9][0-9]*$ ) || $# -eq 0 ]]; then
+    fail "retry: need whole numbers and a command; usage: retry [-n N] [-d S] [-t S] -- CMD..."
+    exit 2
+  fi
+  if [[ ${#_LIB_EXIT_HOOKS[@]} -eq 0 ]]; then   # arm the registry only when the script has no trap of its own
+    local tr own=0
+    local traps; traps="$(trap -p EXIT INT TERM HUP)"   # in $(...) bash still lists the parent's traps
+    while IFS= read -r tr; do [[ -z "${tr}" || "${tr}" == "trap -- '' "* ]] || own=1; done <<<"${traps}"
+    [[ ${own} -eq 1 ]] || exit_hook_add true
+  fi
+  if [[ -n "${t}" ]]; then
+    command -v timeout >/dev/null 2>&1 || { fail "missing tool: timeout; install coreutils (timeout)"; exit 127; }
+  fi
+  for arg in "$@"; do   # mask each argument, then quote it (as lib_err_trap does)
+    if [[ ${#_LIB_REDACT_VALUES[@]} -gt 0 ]]; then arg="$(printf '%s' "${arg}" | redact_stream)"; fi
+    printf -v quoted '%q' "${arg}"
+    rt_cmd+="${quoted//\\\*\\\*\\\*/***} "
+  done
+  rt_cmd="${rt_cmd% }"
+  wait=${d}; [[ ${wait} -le 300 ]] || wait=300
+  for ((i = 1; i <= n; i++)); do
+    if [[ -n "${t}" ]]; then timeout --foreground -k 5 "${t}" "$@" && rc=0 || rc=$?
+    else "$@" && rc=0 || rc=$?; fi
+    [[ ${rc} -ne 0 ]] || return 0
+    if [[ ${rc} -eq 2 || ${rc} -eq 126 || ${rc} -eq 127 || ${rc} -ge 128 ]]; then
+      warn_line "attempt ${i}/${n} failed (exit ${rc}, not retried): ${rt_cmd}"
+      return "${rc}"
+    fi
+    if [[ ${i} -lt ${n} ]]; then
+      warn_line "attempt ${i}/${n} failed (exit ${rc}); retrying in ${wait}s: ${rt_cmd}"
+      ${sleeper} "${wait}"
+      wait=$((wait * 2)); [[ ${wait} -le 300 ]] || wait=300
+    else
+      warn_line "attempt ${i}/${n} failed (exit ${rc}); giving up: ${rt_cmd}"
+    fi
+  done
+  return "${rc}"
+}
