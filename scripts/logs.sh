@@ -26,6 +26,9 @@
 #   -c, --container        show only this container name (optional)
 #       --dry-run          print each kubectl command, run nothing
 #   -h, --help
+#
+# Environment
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check (default: 30); a positive whole number, else exit 2
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -61,6 +64,9 @@ Options:
   -c, --container       show only this container name (optional)
       --dry-run         print each kubectl command, run nothing
   -h, --help            show this help
+
+Environment:
+  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
 
 Examples:
   ./scripts/logs.sh --env dev                       # last 100 lines, all services

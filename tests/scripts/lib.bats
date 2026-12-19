@@ -20,6 +20,7 @@ setup() {
   export NO_COLOR=1 LIB_TS=0
   export LC_ALL=C.UTF-8
   unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
@@ -28,6 +29,20 @@ libs() { bash -c 'set -Eeuo pipefail; lib=$1; code=$2; shift 2; source "$lib"; t
 
 # lib CODE... — run bash code with the library sourced.
 lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB" "$@"; }
+
+@test "bash older than 4 gets one clear line and exit 2, before anything else in the library runs" {
+  # BASH_VERSINFO is read-only, so a copy of the library with a threshold no bash meets stands in for bash 3.2.
+  sed 's/-lt 4 \]/-lt 99 ]/' "$LIB" > "$BATS_TEST_TMPDIR/common-bash3.sh"
+  run --separate-stderr bash -c 'source "$1"; echo not-reached' tool.sh "$BATS_TEST_TMPDIR/common-bash3.sh"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [[ "$stderr" == "tool.sh: needs bash 4 or newer, this is bash "*"brew install bash, then run it with that bash)" ]]
+  [ "$(wc -l <<<"$stderr")" -eq 1 ]
+  # a shell that has no BASH_VERSION (zsh) must not leave the version empty
+  run --separate-stderr bash -c 'BASH_VERSION=; source "$1"' tool.sh "$BATS_TEST_TMPDIR/common-bash3.sh"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == "tool.sh: needs bash 4 or newer, this is a shell that is not bash (on macOS"* ]]
+}
 
 @test "sourcing twice is idempotent and sourcing defines nothing on stdout" {
   run lib 'source "$LIB"; source "$LIB"; echo ok'
@@ -67,6 +82,30 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ\ \ x$ ]]
   LIB_TS=0 run lib 'log_info x'
   [ "$output" = "ℹ  x" ]
+}
+
+@test "die counts a LIB_EXIT of 0, or one that is no whole number from 1 to 255, as 1" {
+  local x
+  for x in 0 abc "" 256 -1 1.5 007 " 3"; do
+    LIB_EXIT="$x" run lib 'die boom'
+    [ "$status" -eq 1 ] || { echo "LIB_EXIT='$x' gave $status"; return 1; }
+  done
+  LIB_EXIT=255 run lib 'die boom'
+  [ "$status" -eq 255 ]
+}
+
+@test "a LIB_EXIT of 0, 256 or a word never makes a refusal exit 0: the caller's own default stands" {
+  local x
+  for x in 0 256 abc; do
+    LIB_EXIT="$x" run lib 'die boom'
+    [ "$status" -eq 1 ] || { echo "die with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" DEPLOY_REQUEST_TIMEOUT_SECONDS=bad run lib 'need_request_limit'
+    [ "$status" -eq 2 ] || { echo "need_request_limit with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" run lib 'need_cmd fx-no-such-a'
+    [ "$status" -eq 127 ] || { echo "need_cmd with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" run lib 'declare -A ENVV=(); require_env_keys A'
+    [ "$status" -eq 2 ] || { echo "require_env_keys with LIB_EXIT=$x gave $status"; return 1; }
+  done
 }
 
 @test "die logs on stderr and exits 1, or with LIB_EXIT" {
@@ -209,18 +248,143 @@ fixture() {
   [ "$status" -eq 2 ]
 }
 
-@test "require_kube needs kubectl and a reachable cluster" {
-  stub kubectl 'exit 0'
-  run lib 'require_kube'
+@test "refuse_arg prints an option's name when it has the form of one, never any other text; always exit 2" {
+  run lib 'refuse_arg --bogus=SECRET'
+  [ "$status" -eq 2 ]
+  [ "$output" = "❌ unknown option '--bogus' (try --help)" ]
+  run lib 'refuse_arg -x'
+  [ "$output" = "❌ unknown option '-x' (try --help)" ]
+  for w in SECRET "--bad word=SECRET" -xy "" "x=--opt"; do
+    run lib 'refuse_arg "$1"' "$w"
+    [ "$status" -eq 2 ]
+    [ "$output" = "❌ unexpected argument (its text is not printed; try --help)" ]
+  done
+  local x
+  for x in 5 0 abc; do LIB_EXIT=$x run lib 'refuse_arg --bogus'; [ "$status" -eq 2 ]; done
+}
+
+@test "need_label accepts a DNS-1123 label and refuses anything else without printing it; always exit 2" {
+  run lib 'need_label release my-app-1; echo ok'
+  [ "$output" = ok ]
+  for w in "" My_App -x x- "a,b=SECRET" "$(printf 'a%.0s' {1..64})"; do
+    run lib 'need_label --env "$1"' "$w"
+    [ "$status" -eq 2 ]
+    [ "$output" = "❌ --env must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)" ]
+  done
+  local x
+  for x in 5 0 abc; do LIB_EXIT=$x run lib 'need_label x BAD'; [ "$status" -eq 2 ]; done
+}
+
+# A kubectl that answers like an API server: the version document.
+stub_kube_answer() { stub kubectl 'echo "{\"gitVersion\":\"v1.30.0\"}"'; }
+
+@test "require_kube makes one bounded request: get --raw /version with the limit, never cluster-info" {
+  stub_kube_answer
+  stub timeout 'shift 4; exec "$@"'   # logs its own arguments; the real one runs the same way
+  run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; require_kube'
   [ "$status" -eq 0 ]
-  stub_called "kubectl cluster-info"
-  stub kubectl 'exit 1'
-  run lib 'require_kube'
+  [ "$(cat "$STUB_LOG")" = "timeout --foreground -k 5 1 true
+timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version
+kubectl --request-timeout=30s get --raw /version" ]   # the probe, then the call
+  : > "$STUB_LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run lib 'require_kube'
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "timeout --foreground -k 5 12 kubectl --request-timeout=7s get --raw /version" ]
+}
+
+@test "require_kube without timeout on PATH calls kubectl as before" {
+  stub_kube_answer
+  stubs_path_without timeout
+  run bash -c 'source "$1"; require_kube; echo passed' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+}
+
+@test "require_kube with a timeout that has no --foreground (BusyBox) still passes against a healthy cluster" {
+  stub_kube_answer
+  stub timeout 'echo "timeout: unrecognized option: foreground" >&2; exit 125'
+  run lib 'require_kube; echo passed'
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  [ "$(tail -n1 "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+}
+
+@test "require_kube keeps the guard when the probe of timeout itself times out (124)" {
+  stub_kube_answer
+  stub timeout 'if [[ "$*" == *" true" ]]; then exit 124; fi; shift 4; exec "$@"'
+  run lib 'require_kube; echo passed'
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  grep -qx "timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version" "$STUB_LOG"
+}
+
+@test "require_kube ends after the limit plus 5 seconds when kubectl sits in a sign-in that ignores its limit and its input" {
+  stub kubectl 'exec sleep 60'
+  SECONDS=0
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=1 run lib 'require_kube'
   [ "$status" -eq 1 ]
-  [[ "$output" == "❌ no reachable Kubernetes cluster (kubectl cluster-info failed). Are credentials/context set?" ]]
+  [ "$SECONDS" -le 10 ]
+  [[ "$output" == *"did not answer within 1 seconds or refused the request (a sign-in that needs you also ends here)"* ]]
+}
+
+@test "require_kube refuses an answer that is no Kubernetes version document, and never prints it" {
+  local body
+  for body in ok "<html>MARK-91c2</html>" ""; do
+    stub kubectl 'printf %s "$STUB_BODY"'
+    STUB_BODY="$body" run lib 'require_kube'
+    [ "$status" -eq 1 ]
+    [[ "$output" == "❌ the address answers but is no Kubernetes API (no gitVersion in the answer); run kubectl get --raw /version to see what answers. Is the right context set?" ]]
+  done
+}
+
+@test "require_kube does not use cluster-info, and says what to run when the cluster does not answer" {
+  stub kubectl 'case "$*" in *cluster-info*) echo "{\"gitVersion\":\"v1\"}"; exit 0 ;; esac; echo "Unable to connect to the server: dial tcp 192.0.2.9:6443 (fx-secret)" >&2; exit 1'
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run lib 'require_kube'
+  [ "$status" -eq 1 ]
+  [[ "$output" == "❌ the Kubernetes cluster did not answer within 9 seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?" ]]
+  [[ "$output" != *192.0.2.9* && "$output" != *fx-secret* ]]
+  [ "$(wc -l < "$STUB_LOG")" -eq 1 ]   # one call, and the stub asked for no cluster-info
   stubs_path_without kubectl
   run bash -c 'source "$1"; require_kube' _ "$LIB"
   [ "$output" = "❌ missing required command(s): kubectl" ]
+}
+
+@test "require_kube never waits for input: a kubectl that asks a question gets an empty stdin" {
+  stub kubectl 'read -r _ || exit 1; exit 0'
+  mkfifo "$BATS_TEST_TMPDIR/silent"
+  exec 7<>"$BATS_TEST_TMPDIR/silent"
+  run timeout 10 bash -c 'source "$1"; require_kube' _ "$LIB" <&7
+  exec 7<&-
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not answer within 30 seconds"* ]]
+}
+
+@test "require_kube refuses a bad request limit before any kubectl call" {
+  stub kubectl 'exit 0'
+  local v
+  for v in abc "" -1 0 1.5 08; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run lib 'require_kube'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds"* ]]
+    [ ! -s "$STUB_LOG" ]
+  done
+}
+
+@test "need_request_limit: default 30 when unset, the value kept, the text printed or not, LIB_EXIT honoured" {
+  run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; need_request_limit; echo "$DEPLOY_REQUEST_TIMEOUT_SECONDS"'
+  [ "$status" -eq 0 ]; [ "$output" = 30 ]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=12 run lib 'need_request_limit; echo "$DEPLOY_REQUEST_TIMEOUT_SECONDS"'
+  [ "$output" = 12 ]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz run lib 'need_request_limit'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"(no leading zero), not 'zz'; unset it for the default 30" ]]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz run lib 'need_request_limit --no-text'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"(no leading zero; the text given is not printed); unset it for the default 30" ]]
+  [[ "$output" != *zz* ]]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz LIB_EXIT=5 run lib 'need_request_limit'
+  [ "$status" -eq 5 ]
 }
 
 @test "assert_non_root passes for a user and refuses root" {
@@ -487,13 +651,194 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$status" -eq 0 ]
   [ "$output" = "y 1" ]
   [[ "$stderr" == *"⚠  skipping malformed line $BATS_TEST_TMPDIR/e:1"* ]]
-  [[ "$stderr" == *"⚠  skipping invalid key $BATS_TEST_TMPDIR/e:2: 1BAD"* ]]
+  [[ "$stderr" == *"⚠  skipping invalid key $BATS_TEST_TMPDIR/e:2 (its text is not printed)"* ]]
+}
+
+@test "load_env_file does not print the text of a line whose key is invalid: it can be a pasted URL (SENTINEL)" {
+  printf 'postgresql://app:marble-pw@db/app?sslmode=require\nOK=y\n' > "$BATS_TEST_TMPDIR/e"
+  run --separate-stderr lib 'declare -A ENVV; load_env_file "$1"; echo "${ENVV[OK]}"' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  [ "$output" = "y" ]
+  [[ "$stderr" == *"skipping invalid key $BATS_TEST_TMPDIR/e:1 "* && "$stderr" != *marble* ]]
+}
+
+@test "the live questions of confirm and confirm_break_glass hide a registered value too (SENTINEL)" {
+  local q="$BATS_TEST_TMPDIR/q" b="$BATS_TEST_TMPDIR/b"
+  printf 'y\n' > "$q"; printf 'wipe-db\n' > "$b"
+  LIB_TEST_ONLY_TTY_DEVICE="$q" run lib 'redact_add quartz-pass; confirm "push to https://app:quartz-pass@reg/x?"'
+  [ "$status" -eq 0 ]
+  [[ "$(<"$q")" == *"push to https://app:***@reg/x?"* && "$(<"$q")" != *quartz* ]]
+  LIB_TEST_ONLY_TTY_DEVICE="$b" run lib 'redact_add quartz-pass; confirm_break_glass wipe-db "host quartz-pass"'
+  [ "$status" -eq 0 ]
+  [[ "$(<"$b")" == *"host ***"* && "$(<"$b")" != *quartz* ]]
+}
+
+@test "a dry run of run, run_sh and confirm hides a registered value in what it prints (SENTINEL)" {
+  run lib 'redact_add quartz-pass; DRY_RUN=true; run echo "push https://app:quartz-pass@reg/x"; run_sh "echo quartz-pass"; confirm "send quartz-pass?"'
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '⇢' <<<"$output")" -eq 3 ]
+  [[ "$output" != *quartz* && "$output" == *"push https://app:***@reg/x"* ]]
 }
 
 @test "load_env_file on a missing file exits 1" {
   run lib 'declare -A ENVV; load_env_file /fx/none'
   [ "$status" -eq 1 ]
   [ "$output" = "❌ env file not found: /fx/none" ]
+}
+
+@test "load_env_file registers the values of secret-named keys, so the library's own output hides them (SENTINEL)" {
+  cat > "$BATS_TEST_TMPDIR/e" <<'ENVF'
+DB_PASSWORD=zephyr-quartz-pass
+export API_TOKEN="falcon-amber-token"
+APP_SECRET_KEY=otter-velvet-key
+SENTRY_DSN=https://pubkeyalpha@sentry.example.test/9
+DATABASE_URL=postgresql://app:marble-lantern-pw@db.example.test:5432/app
+CACHE_URL=redis://cache.example.test:6379
+ENVF
+  run --separate-stderr lib '
+    declare -A ENVV; load_env_file "$1"
+    warn_line "a ${ENVV[DB_PASSWORD]} b ${ENVV[API_TOKEN]} c ${ENVV[APP_SECRET_KEY]} d ${ENVV[SENTRY_DSN]} e ${ENVV[DATABASE_URL]} f ${ENVV[CACHE_URL]}"
+    printf "%s %s\n" "${ENVV[DB_PASSWORD]}" "${ENVV[API_TOKEN]}" | redact_stream' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  for v in zephyr-quartz-pass falcon-amber-token otter-velvet-key marble-lantern-pw 'https://pubkeyalpha@sentry.example.test/9'; do
+    [[ "$output$stderr" != *"$v"* ]]
+  done
+  [[ "$output" == "*** ***" ]]
+  [[ "$stderr" == *"f redis://cache.example.test:6379"* ]]   # a URL with no user information stays readable
+}
+
+@test "load_env_file leaves ports, host names and true readable, and says nothing about a short secret" {
+  printf 'PORT=5432\nDB_HOST=db.example.test\nDEBUG=true\nAPI_TOKEN=ab\nPASSIVE_MODE=zephyr-quartz\nPOSTGRES_PASSWORD_FILE=/run/secrets/pgpass\n' > "$BATS_TEST_TMPDIR/e"
+  run --separate-stderr lib '
+    declare -A ENVV; load_env_file "$1"; rc=$?
+    warn_line "port ${ENVV[PORT]} host ${ENVV[DB_HOST]} debug ${ENVV[DEBUG]} short ${ENVV[API_TOKEN]} mode ${ENVV[PASSIVE_MODE]} file ${ENVV[POSTGRES_PASSWORD_FILE]}"
+    echo "rc=$rc"' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  [ "$output" = "rc=0" ]
+  [ "$(wc -l <<<"$stderr")" -eq 1 ]   # only the log line above: no warning for the short value
+  [[ "$stderr" == *"port 5432 host db.example.test debug true short ab mode zephyr-quartz file /run/secrets/pgpass"* ]]
+}
+
+# url_registered URL — what redact_add_url registers, one value per line, sorted.
+url_registered() { lib 'redact_add_url "$1"; printf "%s\n" "${_LIB_REDACT_VALUES[@]}" | LC_ALL=C sort' "$1"; }
+
+@test "redact_add_url registers the passwords a URL carries, as written and URL-decoded" {
+  run url_registered 'postgresql+asyncpg://app:aB3/xY9quartz@db/app'
+  [ "$output" = 'aB3/xY9quartz' ]
+  run url_registered 'postgresql://app:zephyr@quartz@db/app'
+  [ "$output" = $'zephyr\nzephyr@quartz' ]
+  run url_registered 'postgresql+asyncpg://:quartz-pass@db/app'
+  [ "$output" = 'quartz-pass' ]
+  run url_registered 'postgresql+asyncpg://app@db:5432/app?password=quartz-pass'
+  [ "$output" = 'quartz-pass' ]
+  run url_registered 'postgresql://app:ab\cquartz%2Fx@db/app'
+  [ "$output" = 'ab\cquartz%2Fx'$'\n''ab\cquartz/x' ]
+  run url_registered 'https://host.example.test:8443/a@b'
+  [ -z "$output" ]
+  run url_registered 'postgresql://db:5432/app'
+  [ -z "$output" ]
+}
+
+@test "redact_add_url: http and https cut the user information at / ? #, other schemes do not; a token user name; the query parameters" {
+  run url_registered 'https://app:quartz-pw@host.example.test/a@b'
+  [ "$output" = 'quartz-pw' ]
+  run url_registered 'https://abcdefghijklmnopqrstuvwx@host.example.test/a'
+  [ "$output" = 'abcdefghijklmnopqrstuvwx' ]
+  run url_registered 'https://shortuser@host.example.test/a'
+  [ -z "$output" ]
+  run url_registered 'https://abcdefghijklmnopqrstuvwx:@host.example.test/a'
+  [ "$output" = 'abcdefghijklmnopqrstuvwx' ]
+  run url_registered 'git+https://abcdefghijklmnopqrstuvwx:@host.example.test/a'
+  [ "$output" = 'abcdefghijklmnopqrstuvwx' ]
+  run url_registered 'postgresql://app@db/app?password=abcd#quartz'
+  [ "$output" = 'abcd#quartz' ]
+  run url_registered 'https://app@host.example.test/a?password=abcd#quartz'
+  [ "$output" = 'abcd' ]
+  run --separate-stderr url_registered 'postgresql://app:100%quartz%21x@db/app'
+  [ "$output" = $'100%quartz!x\n100%quartz%21x' ]
+  [ -z "$stderr" ]
+  for v in 'abquartz%' 'abquartz%z' 'abquartz%2'; do
+    run --separate-stderr url_registered "postgresql://app:$v@db/app"
+    [ "$output" = "$v" ]
+    [ -z "$stderr" ]
+  done
+  run url_registered 'postgresql://app@db/app?sslpassword=sslquartz&PWD=pwdquartz&passwd=pass%41quartz&user=app&x=nopass'
+  [ "$output" = $'pass%41quartz\npassAquartz\npwdquartz\nsslquartz' ]
+  run url_registered 'postgresql://app:abc@db/app'
+  [ -z "$output" ]
+  run url_registered 'not a url'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "mask_conn hides every form of password: no user name, a raw @ or /, the query parameters; an ordinary URL is as before" {
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app:pw-quartz@db:5432/app'
+  [ "$output" = 'postgresql+asyncpg://app:****@db:5432/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app:aB3/xY9quartz@db/app'
+  [ "$output" = 'postgresql+asyncpg://app:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql://app:zephyr@quartz@db/app'
+  [ "$output" = 'postgresql://app:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://:quartz-pass@db/app'
+  [ "$output" = 'postgresql+asyncpg://:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db:5432/app?password=quartz-pass&sslmode=require&SSLPassword=other-pass'
+  [ "$output" = 'postgresql+asyncpg://app@db:5432/app?password=****&sslmode=require&SSLPassword=****' ]
+  run lib 'mask_conn "$1"' 'postgresql://db:5432/app'
+  [ "$output" = 'postgresql://db:5432/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@tenant:quartz-pass@db/app'
+  [ "$output" = 'postgresql+asyncpg://app@tenant:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://db:5432/app?user=app&password=zephyr@quartz'
+  [ "$output" = 'postgresql+asyncpg://db:5432/app?user=app&password=****' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db/app?password=abcd#quartz'
+  [ "$output" = 'postgresql+asyncpg://app@db/app?password=****' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db/app?password=ab quartz'
+  [ "$output" = 'postgresql+asyncpg://app@db/app?password=****' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db/app?password=ab&sslmode=require'
+  [ "$output" = 'postgresql+asyncpg://app@db/app?password=****&sslmode=require' ]
+}
+
+@test "load_env_file: a URL value registers its passwords whatever the key, and the key rules, exclusions and OTLP headers hold" {
+  cat > "$BATS_TEST_TMPDIR/e" <<'ENVF'
+DATABASE_DSN=postgresql://app:marble-pw@db.example.test/app
+RATE_LIMIT_STORAGE=redis://:pw-marble@host.example.test
+DATABASE_URI=postgresql://app:aB3/xY9lantern@db.example.test/app
+OPENAI_APIKEY=amber-apikey-text
+OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer marble-token,x-team=velvet-team,x-b=Basic%20bearer-pct
+CORS_ALLOW_CREDENTIALS=true
+ACCESS_TOKEN_EXPIRE_MINUTES=1440
+SECRETS_DIR=/run/secrets/app
+SECRET_STORE_NAME=my-store
+API_KEY_HEADER=X-API-Key
+CORS_ALLOW_HEADERS=Content-Type
+ENVF
+  run --separate-stderr lib '
+    declare -A ENVV; load_env_file "$1"
+    for k in DATABASE_DSN RATE_LIMIT_STORAGE DATABASE_URI OPENAI_APIKEY OTEL_EXPORTER_OTLP_HEADERS; do warn_line "hidden ${ENVV[$k]}"; done
+    printf "%s\n" "p1 marble-pw" "p2 pw-marble" "p3 aB3/xY9lantern" "t1 marble-token" "t2 velvet-team" "t3 bearer-pct" | redact_stream
+    for k in CORS_ALLOW_CREDENTIALS ACCESS_TOKEN_EXPIRE_MINUTES SECRETS_DIR SECRET_STORE_NAME API_KEY_HEADER CORS_ALLOW_HEADERS; do warn_line "kept ${ENVV[$k]}"; done' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  for v in marble-pw pw-marble aB3/xY9lantern amber-apikey-text marble-token velvet-team bearer-pct 'postgresql://app:marble-pw@db.example.test/app'; do
+    [[ "$output$stderr" != *"$v"* ]]
+  done
+  [[ "$output" == *"p1 ***"*"p2 ***"*"p3 ***"*"t1 ***"*"t2 ***"*"t3 ***"* ]]
+  for v in true 1440 /run/secrets/app my-store X-API-Key Content-Type; do
+    [[ "$stderr" == *"kept $v"* ]]
+  done
+}
+
+@test "log_step, log_info, log_meta, log_ok, log_warn, log_err and die hide registered values, keep their stream and exit code (SENTINEL)" {
+  run --separate-stderr lib 'redact_add zephyr-quartz-pass
+    log_step "a zephyr-quartz-pass"; log_info "b zephyr-quartz-pass"; log_meta "c zephyr-quartz-pass"; log_ok "d zephyr-quartz-pass"
+    log_warn "e zephyr-quartz-pass"; log_err "f zephyr-quartz-pass"; LIB_EXIT=7 die "g zephyr-quartz-pass"'
+  [ "$status" -eq 7 ]
+  [[ "$output$stderr" != *zephyr* ]]
+  [[ "$output" == *"▶  a ***"*"ℹ  b ***"*"▸  c ***"*"✅ d ***"* ]]
+  [[ "$stderr" == *"⚠  e ***"*"❌ f ***"*"❌ g ***"* ]]
+}
+
+@test "the log functions print as before when nothing is registered" {
+  run --separate-stderr lib 'log_step "a b"; log_warn "c d"'
+  [ "$output" = "▶  a b" ]
+  [ "$stderr" = "⚠  c d" ]
 }
 
 @test "env_get returns the value, or nothing for an unset key" {
@@ -631,14 +976,14 @@ printf "abcdefg and abcde abcde" | redact_stream'
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  chmod 775 "$d"
+  chmod 775 "$d"; m="$(stat -c %a "$d")"   # 2775 where the temp directory is setgid
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
-  [ "$output" = "⚠ directory of the secret file is group-writable (mode 775): $d; run chmod g-w $d" ]
-  chmod 777 "$d"
+  [ "$output" = "⚠ directory of the secret file is group-writable (mode $m): $d; run chmod g-w $d" ]
+  chmod 777 "$d"; m="$(stat -c %a "$d")"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 2 ]
-  [ "$output" = "✗ directory of the secret file is writable by everyone (mode 777): $d; run chmod o-w $d" ]
+  [ "$output" = "✗ directory of the secret file is writable by everyone (mode $m): $d; run chmod o-w $d" ]
   chmod 1777 "$d"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
@@ -916,6 +1261,47 @@ need_script() {
   [[ "$stderr" =~ a\ +✓ ]]
   [[ "$stderr" == *"✗ script exited 1 (0 of 1 step(s) failed)"* ]]
   [[ "$stderr" != *"✓ 1 step(s)"* ]]
+}
+
+@test "summary takes the exit code as an argument: a non-zero one fails the closing line" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; summary 3'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"✗ script exited 3 (0 of 1 step(s) failed)"* ]]
+  [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
+}
+
+# need_default_pipe — skip where the child cannot be given the default SIGPIPE while this shell has it ignored
+# (GitHub's runner): the test would pass without proving anything.
+need_default_pipe() {
+  env --default-signal=PIPE true 2>/dev/null && return 0
+  [ -z "$(bash -c 'trap -p PIPE')" ] || skip "SIGPIPE is ignored here and env has no --default-signal"
+}
+
+@test "a closed pipe on stderr inside summary does not turn exit 0 into 141, and the PIPE trap is as it was" {
+  # The child starts with the default SIGPIPE where env can set it: GitHub's runner starts jobs with it ignored,
+  # and then the 141 could not happen here at all.
+  need_default_pipe
+  printf '%s\n' 'source "$1"; before="$(trap -p PIPE)"; step_begin a; step_end 0; sleep 0.3; summary; [ "$before" = "$(trap -p PIPE)" ] && echo same > "$2"; exit 0' > "$BATS_TEST_TMPDIR/pipe.sh"
+  run bash -c 'sig=(); env --default-signal=PIPE true 2>/dev/null && sig=(env --default-signal=PIPE)
+    "${sig[@]}" bash "$2" "$1" "$3" 2>&1 >/dev/null | true; echo "rc=${PIPESTATUS[0]}"' _ "$LIB" "$BATS_TEST_TMPDIR/pipe.sh" "$BATS_TEST_TMPDIR/trap.out"
+  [ "$output" = "rc=0" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/trap.out")" = same ]
+}
+
+@test "summary puts back a caller's own PIPE trap, and a PIPE that was ignored" {
+  # started with the default SIGPIPE: a signal that was ignored at entry (GitHub's runner) cannot be trapped
+  need_default_pipe
+  printf '%s\n' 'source "$1"; eval "$2"; before="$(trap -p PIPE)"; step_begin a; step_end 0; summary 2>/dev/null' \
+    '[ "$before" = "$(trap -p PIPE)" ] && echo "$before"' > "$BATS_TEST_TMPDIR/trap.sh"
+  local sig=()
+  env --default-signal=PIPE true 2>/dev/null && sig=(env --default-signal=PIPE)
+  run "${sig[@]}" bash "$BATS_TEST_TMPDIR/trap.sh" "$LIB" 'trap "echo mine" PIPE'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"echo mine"* ]]
+  run "${sig[@]}" bash "$BATS_TEST_TMPDIR/trap.sh" "$LIB" 'trap "" PIPE'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"trap -- '' SIGPIPE"* ]]
 }
 
 @test "a TERM after a passed step ends with a ✗ closing line naming 143" {
@@ -1209,7 +1595,7 @@ stat_foreign() {
 }
 
 @test "run_lock: without XDG_RUNTIME_DIR it uses TMPDIR, else HOME/.cache; a loose directory mode is refused; missing flock says util-linux" {
-  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"
+  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"; chmod 755 "$TMPDIR"   # a 775 parent (umask 002) is skipped
   run env -u XDG_RUNTIME_DIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
   [ -f "$TMPDIR/your-service-name-locks/t7.lock" ]
@@ -1226,12 +1612,24 @@ stat_foreign() {
 
 @test "run_lock asks the shell who runs it, not id: it works when id reports another user" {
   # setup stubs id as user 1000; on GitHub's runners the real user is 1001, and every lock directory was refused
-  export STUB_UID=4711
-  [ "$(id -u)" = 4711 ]
+  export STUB_UID=$((EUID + 1))
+  [ "$(id -u)" = "$STUB_UID" ]
   run --separate-stderr locked 'run_lock t13; echo got'
   [ "$status" -eq 0 ]
   [ "$output" = got ]
   [ -z "$stderr" ]
+}
+
+@test "run_lock: a parent that group or others can write is skipped unless sticky; 755 and 1777 work" {
+  local mode
+  for mode in 755 1777 775 777 2770; do
+    rm -rf "$BATS_TEST_TMPDIR/p"; mkdir "$BATS_TEST_TMPDIR/p"; chmod "$mode" "$BATS_TEST_TMPDIR/p"
+    run --separate-stderr env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/p" bash -c 'source "$LIB"; run_lock t14; echo got'
+    case "$mode" in
+      755|1777) [ "$status" -eq 0 ]; [ "$output" = got ] ;;
+      *) [ "$status" -eq 2 ]; [[ "$stderr" == *"can be written by group or others"* ]] ;;
+    esac
+  done
 }
 
 @test "run_lock: a lock directory with the setgid bit works (2700); group rights with that bit are still refused" {
