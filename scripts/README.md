@@ -296,12 +296,23 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ```
 
 ### `secrets.sh`
-Create-or-update a `generic` Secret from a `.env` or `--key VALUE` pairs, or
-inspect/delete one. Values are masked everywhere; `show` lists only key names.
+Create a `generic` Secret, or change and add keys in it, from a `.env` or
+`--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
+one. Values are masked everywhere and reach kubectl on stdin, never on its
+command line; `show` lists only key names. A `--key` value is on the script's
+own command line while it runs, where other processes can read it: keep secrets
+in the file. `update` changes only the keys it is given and leaves every other
+key as it is; it says which it kept (`kept N other key(s): A, B`), and
+`--dry-run` says which would change, be added and be kept. It warns when
+another tool owns the Secret (a `managed-by` label or an owner reference). There
+is no option to remove a key; run
+`kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
+It refuses an empty set, and never writes the `.env.example` fallback, whose
+values are placeholders.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
-./scripts/secrets.sh update --env qa --key DB_PASSWORD=hunter2 --key DB_USER=app
+./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
 ./scripts/secrets.sh delete --env dev --yes
