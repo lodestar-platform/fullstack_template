@@ -1420,6 +1420,13 @@ need_default_pipe() {
   [ "$stderr" = "▷ echo real" ]
 }
 
+@test "make V=1 exports LIB_VERBOSE to the recipes; without V it stays unset" {
+  run env -u LIB_VERBOSE make -s -C "$REPO_ROOT" V=1 --eval 'stub-show: ; @echo "[$$LIB_VERBOSE]"' stub-show
+  [ "$output" = "[true]" ]
+  run env -u LIB_VERBOSE make -s -C "$REPO_ROOT" --eval 'stub-show: ; @echo "[$$LIB_VERBOSE]"' stub-show
+  [ "$output" = "[]" ]
+}
+
 @test "parse_common_flags: -- ends parsing and is dropped; -h calls usage and exits 0" {
   run lib 'parse_common_flags x -- --yes --dry-run -h; echo "${LIB_ASSUME_YES:-false} ${DRY_RUN:-unset}|${LIB_ARGS[*]}"'
   [ "$output" = "false unset|x --yes --dry-run -h" ]

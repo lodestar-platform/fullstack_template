@@ -48,6 +48,10 @@ $(VENV_TARGETS): export UV_PYTHON_PREFERENCE := only-managed
 $(VENV_TARGETS): export UV_PYTHON_DOWNLOADS := never
 $(VENV_TARGETS): export UV_PYTHON_INSTALL_DIR := $(CURDIR)/.tools/uv/python
 SERVICE := your_service_name
+# V=1 makes every script show the kubectl and helm reads it makes (--verbose, rule S95).
+ifeq ($(V),1)
+export LIB_VERBOSE := true
+endif
 # The project venv's tools (ruff, mypy, uvicorn) first, so make finds them without activating it.
 export PATH := $(CURDIR)/.venv/bin:$(PATH)
 # COV_FAIL_UNDER intentionally absent: the 85% gate is single-sourced in
@@ -73,6 +77,7 @@ RENAMED_TARGET = $(call RENAMED_WARNING,$(1),$(2)); $(MAKE) --no-print-directory
 # -------------------------------------------------------------------
 help::
 	@echo "Available Makefile commands:"
+	@echo "  (add V=1 to a script target to show the kubectl and helm reads it makes)"
 	@echo ""
 	@echo "  python-install           Install the locked runtime dependencies (uv sync --locked --no-dev)"
 	@echo "  python-install-dev       Install the locked set with the dev group (uv sync --locked)"
