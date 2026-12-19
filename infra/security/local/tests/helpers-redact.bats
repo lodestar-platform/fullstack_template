@@ -5,6 +5,7 @@
 # _helpers.sh and lib/ui.sh, trap_err, safe_load_env and mask_conn.
 # Every value here is made up.
 # -----------------------------------------------------------------------------
+# shellcheck disable=SC2016 # stub bodies and fixtures are single-quoted on purpose
 
 bats_require_minimum_version 1.5.0
 
