@@ -186,3 +186,21 @@ esac'
   [[ "$output" != *"No vulnerabilities found"* ]]
   run ! stub_called "--fail-on"
 }
+
+@test "-v logs each grype command on stderr, quoted, with no xtrace and no environment value; the reports equal a run without -v" {
+  export SCAN_TOKEN=env-secret-value-1234
+  run --separate-stderr bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
+  [ "$status" -eq 0 ]
+  plain="$output"
+  cp "$OUT/grype/demo.image.vuln.grype.json" "$BATS_TEST_TMPDIR/plain.json"
+  run --separate-stderr bash "$SCRIPT" -q -v -s "$SBOMS" -O "$OUT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain" ]
+  cmp "$OUT/grype/demo.image.vuln.grype.json" "$BATS_TEST_TMPDIR/plain.json"
+  [[ "$stderr" == *"cmd: grype sbom:$SBOMS/demo.image.sbom.cdx.json -o json"* ]]
+  [[ "$stderr" == *"cmd: grype sbom:$SBOMS/demo.image.sbom.cdx.json -o sarif"* ]]
+  [[ "$stderr" == *"cmd: grype sbom:$SBOMS/demo.image.sbom.cdx.json --fail-on high -o table"* ]]
+  [[ "$stderr" != *env-secret-value* ]]
+  run grep -c '^+' <<<"$stderr"
+  [ "$output" = 0 ]
+}

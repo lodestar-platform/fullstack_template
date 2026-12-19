@@ -6,7 +6,11 @@ permissions per job, the environment, and that the deploy and cleanup go through
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -210,3 +214,88 @@ def test_the_workflow_is_documented_and_the_variable_listed() -> None:
     for word in ("PREVIEWS_ENABLED", "PREVIEW_DOMAIN", "PREVIEW_TTL_DAYS", "CF_ACCESS_CLIENT_ID"):
         assert word in docs, word
     assert load(PATH)["name"] == "Preview"
+
+
+def _list_open_prs(
+    tmp_path: Path, numbers: list[int], gh_rc: int = 0, *, silent: bool = False
+) -> tuple[int, str, str, list[str]]:
+    """Run the open-prs step's own text with stand-ins for gh and date.
+
+    gh applies the step's --jq expression with the real jq to the list it is given, or prints
+    nothing when silent. Returns (exit, outputs, stderr, the calls of date and gh in order).
+    """
+    step = _step("open-prs", "List the open pull requests")
+    stub = tmp_path / "bin"
+    stub.mkdir(parents=True)
+    bash = shutil.which("bash") or "/bin/bash"
+    log = tmp_path / "calls.log"
+    (stub / "jq").symlink_to(shutil.which("jq") or "jq")
+    (stub / "date").write_text(
+        f'#!{bash}\necho "date $*" >> "{log}"\nexec {shutil.which("date")} "$@"\n',
+        encoding="utf-8",
+    )
+    listing = tmp_path / "list.json"
+    listing.write_text(json.dumps([{"number": n} for n in numbers]), encoding="utf-8")
+    body = "" if silent else f'jq -r "$expr" < "{listing}"\n'
+    (stub / "gh").write_text(
+        f'#!{bash}\necho "gh $*" >> "{log}"\n'
+        'while (( $# )); do [[ "$1" != --jq ]] || expr="$2"; shift; done\n'
+        f"{body}exit {gh_rc}\n",
+        encoding="utf-8",
+    )
+    for tool in ("date", "gh"):
+        (stub / tool).chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("", encoding="utf-8")
+    env = {"PATH": str(stub), "GITHUB_OUTPUT": str(out), "GH_TOKEN": "t", "GH_REPO": "o/r"}
+    done = subprocess.run(
+        [bash, "-c", step["run"]], env=env, capture_output=True, text=True, check=False
+    )
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return done.returncode, out.read_text(encoding="utf-8"), done.stderr, calls
+
+
+def test_the_list_hands_over_the_numbers_and_the_time_it_was_asked(tmp_path: Path) -> None:
+    code, out, _, calls = _list_open_prs(tmp_path, [12, 7])
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[0] == "numbers=12 7"
+    assert re.fullmatch(r"listed_at=\d{10}", lines[1])
+    # the time is taken before gh is asked, and gh asks for up to 1000 open pull requests
+    assert [c.split()[0] for c in calls] == ["date", "gh"]
+    assert calls[0] == "date -u +%s"
+    assert "--limit 1000" in calls[1]
+    assert [ln.split("=")[0] for ln in lines] == ["numbers", "listed_at"]
+    assert _jobs()["open-prs"]["outputs"]["listed_at"] == "${{ steps.list.outputs.listed_at }}"
+    assert _jobs()["sweep"]["env"]["OPEN_PRS_LISTED_AT"] == (
+        "${{ needs.open-prs.outputs.listed_at }}"
+    )
+
+
+def test_an_empty_list_is_written_as_none(tmp_path: Path) -> None:
+    code, out, _, _ = _list_open_prs(tmp_path, [])
+    assert code == 0
+    assert out.splitlines()[0] == "numbers=none"
+
+
+def test_a_list_that_reaches_its_limit_fails_and_writes_nothing(tmp_path: Path) -> None:
+    code, out, err, _ = _list_open_prs(tmp_path, list(range(1, 1001)))
+    assert code == 1
+    assert out == ""
+    assert "::error::" in err
+    code, out, _, _ = _list_open_prs(tmp_path / "below", list(range(1, 1000)))
+    assert code == 0
+    assert out.startswith("numbers=1 2 ")
+
+
+def test_a_failing_gh_fails_the_step_and_writes_nothing(tmp_path: Path) -> None:
+    code, out, _, _ = _list_open_prs(tmp_path, [1], gh_rc=1)
+    assert code != 0
+    assert out == ""
+
+
+def test_a_gh_that_prints_nothing_is_not_an_empty_list(tmp_path: Path) -> None:
+    code, out, err, _ = _list_open_prs(tmp_path, [], silent=True)
+    assert code == 1
+    assert out == ""
+    assert "::error::" in err
