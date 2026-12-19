@@ -95,21 +95,23 @@ track() { mkdir -p "$(dirname "$1")"; echo "FROM scratch" > "$1"; git add "$1"; 
   [[ "$output" == *"missing tool"*"hadolint"* ]]
 }
 
-@test "Containerfile, a lower-case .dockerfile and a name that only contains Dockerfile are not read" {
+@test "Containerfile, Containerfile.* and a lower-case .dockerfile are read; a name that only contains Dockerfile is not" {
   track Dockerfile
   track Containerfile
+  track sub/Containerfile.prod
   track api.dockerfile
   track docker/backend.Dockerfile.j2
   track docs/my-Dockerfile
+  track Containerfile-notes.md
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ "$(stub_calls)" = "hadolint Dockerfile" ]
+  [ "$(stub_calls)" = "hadolint Containerfile Dockerfile api.dockerfile sub/Containerfile.prod" ]
 }
 
 @test "the header says which names count and which do not" {
   head -12 "$SCRIPT" | grep -q 'Dockerfile\*'
   head -12 "$SCRIPT" | grep -q '\*\.Dockerfile'
-  head -12 "$SCRIPT" | grep -q 'Containerfile'
+  head -12 "$SCRIPT" | grep -q 'Containerfile\*'
   head -12 "$SCRIPT" | grep -q '\*\.dockerfile'
 }
 

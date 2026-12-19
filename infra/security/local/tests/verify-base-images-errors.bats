@@ -296,6 +296,17 @@ setup() {
   [[ "$output" == *"1 files read"* ]]
 }
 
+@test "tracked Containerfile, Containerfile.*, a lower-case .dockerfile and Dockerfile are all read; a doc name is not" {
+  local r="$BATS_TEST_TMPDIR/repo"
+  git init -q "$r"
+  mkdir -p "$r/infra/security/local"
+  cp "$SCRIPT" "$r/infra/security/local/"
+  for f in Dockerfile Containerfile Containerfile.prod api.dockerfile notes-Containerfile.md; do echo "FROM scratch" > "$r/$f"; git -C "$r" add "$f"; done
+  run bash "$r/infra/security/local/verify-base-images.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"4 files read"* ]]
+}
+
 @test "cosign gets no input, so a wrapper that reads it cannot eat the rest of the images" {
   stub cosign 'cat >/dev/null'
   printf 'FROM gcr.io/distroless/static-debian13@%s\nCOPY --from=gcr.io/distroless/base-debian13@%s /a /b\n' "$D" "$D" > Dockerfile.two
