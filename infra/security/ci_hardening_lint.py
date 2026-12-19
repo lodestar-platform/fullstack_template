@@ -7,7 +7,8 @@ controls that protect them. Scans ``.github/workflows/*.{yml,yaml}`` and
 
 Output: one line per finding, ``file:line: CHECK-ID message``, then a summary. Exit 1 on any
 finding, 0 when clean, 2 on a usage or parse error (``file:line: parse-error ...``). ``--json``
-prints a structured report instead (used by ``check-ci-hardening.sh``).
+prints a structured report instead; ``--json-file PATH`` keeps the human report on stdout and
+writes the structured one to PATH (used by ``check-ci-hardening.sh``).
 
 Checks (ids are stable):
   pinned-uses, top-permissions, no-prt-checkout, no-inline-secrets, image-digest,
@@ -30,6 +31,7 @@ computed at run time, verified by the image-verify step); it cannot see through 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -1065,9 +1067,31 @@ def lint(docs: list[Doc]) -> list[Finding]:
     return sorted(findings, key=lambda f: (f.file, f.line, f.check))
 
 
+def _write_report(json_file: Path, report: str) -> bool:
+    """Write the JSON report in one step (a temp file, then a rename); False if it can't be."""
+    tmp_file = json_file.with_name(json_file.name + f".{os.getpid()}.tmp")
+    try:
+        tmp_file.write_text(report + "\n")
+        tmp_file.replace(json_file)
+    except OSError as exc:
+        tmp_file.unlink(missing_ok=True)
+        print(f"ci_hardening_lint: cannot write {json_file}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def main(argv: list[str]) -> int:
-    as_json = "--json" in argv[1:]
-    positional = [a for a in argv[1:] if a != "--json"]
+    args = argv[1:]
+    as_json = "--json" in args
+    json_file: Path | None = None
+    if "--json-file" in args:  # --json-file PATH: human report on stdout, JSON report to PATH
+        i = args.index("--json-file")
+        if i + 1 >= len(args):
+            print("ci_hardening_lint: --json-file needs a path", file=sys.stderr)
+            return USAGE_ERROR
+        json_file = Path(args[i + 1])
+        del args[i : i + 2]
+    positional = [a for a in args if a != "--json"]
     root = Path(positional[0]) if positional else Path()
     if not root.is_dir():
         print(f"ci_hardening_lint: not a directory: {root}", file=sys.stderr)
@@ -1077,18 +1101,19 @@ def main(argv: list[str]) -> int:
         print("ci_hardening_lint: no workflows or actions found under .github/", file=sys.stderr)
         return USAGE_ERROR
     findings = lint(docs)
+    report = json.dumps(
+        {
+            "scan": "ci-hardening",
+            "findings": [f.__dict__ for f in findings],
+            "errors": errors,
+            "status": "error" if errors else "red" if findings else "green",
+        },
+        indent=2,
+    )
+    if json_file is not None and not _write_report(json_file, report):
+        return USAGE_ERROR
     if as_json:
-        print(
-            json.dumps(
-                {
-                    "scan": "ci-hardening",
-                    "findings": [f.__dict__ for f in findings],
-                    "errors": errors,
-                    "status": "error" if errors else "red" if findings else "green",
-                },
-                indent=2,
-            )
-        )
+        print(report)
     else:
         for finding in findings:
             print(finding.render())

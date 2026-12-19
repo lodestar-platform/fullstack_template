@@ -27,7 +27,7 @@ infra/security/local/
 ├── devsec.sh                   the wrapper: derives CI env, sequences the chain, applies the fail policy
 ├── report.sh                   read-only views over the scan JSON (runs no scanner)
 ├── scan-osv.sh                 single source for the CI `osv` leg (OSV-Scanner)
-├── scan-malware-heuristic.sh   single source for the CI `guarddog` leg (GuardDog)
+├── scan-malware-heuristic.sh   single source for the CI `guarddog` leg (GuardDog) over requirements.txt (else pyproject.toml) and the npm package.json files; status GREEN, RED, INCOMPLETE (some packages not scanned, exit 0), ERROR (none scanned or a manifest it cannot parse, exit 1), SKIPPED (no GuardDog, or no manifest)
 ├── verify-base-images.sh       single source for the base-image signature check (`images` job, release build)
 ├── unsigned-base-images.tsv    the bases with no vendor signature, with the reason
 ├── scan-iac.sh                 single source for the CI `checkov` leg (Checkov, IaC policy)
@@ -123,8 +123,8 @@ Values loaded from `.env.local` are **never sourced** (parsed, not executed).
 | `osv`        | Source-level SCA + malicious (OSV-Scanner) — *report-only* |
 | `malware-heuristic` | Proactive typosquat scan (GuardDog, direct deps) — *report-only* |
 | `base-images` | Verify the distroless bases' signatures (cosign; not part of `all`) — a gate in the `images` job |
-| `iac`        | IaC misconfiguration scan (Checkov: Terraform, CloudFormation, Kubernetes, and the Helm charts rendered first, which needs the default Helm, `scripts/tools.sh install`) — *report-only*; anything unexpected (no readable result, a chart that does not render) is a tool error (exit 1) |
-| `k8s`        | K8s workload/posture scan (Kubescape, NSA+MITRE) — *report-only*; its CPU-limit control is excepted ([ADR-0012](../../../wiki/adr/0012-cpu-requests-no-cpu-limits.md#scanners); `KUBESCAPE_EXCEPTIONS` overrides the file) |
+| `iac`        | IaC misconfiguration scan (Checkov: Terraform, CloudFormation, Kubernetes, and the Helm charts rendered first, which needs the default Helm, `scripts/tools.sh install`) — *report-only*; anything unexpected (no readable result, a chart that does not render) is a tool error (exit 1); a file it could not read makes the status INCOMPLETE (exit 0) |
+| `k8s`        | K8s workload/posture scan (Kubescape, NSA+MITRE) — *report-only* for findings (RED, exit 0; the verdict is read from the reports, not Kubescape's exit code), INCOMPLETE (exit 0, nothing uploaded) when it left files out without a finding, exit 1 with status ERROR for a Kubescape error or an unreadable report, SKIPPED without manifests or Kubescape; a file that is not a manifest is left out with the `.kubescapeignore` at the repository root; its CPU-limit control is excepted ([ADR-0012](../../../wiki/adr/0012-cpu-requests-no-cpu-limits.md#scanners); `KUBESCAPE_EXCEPTIONS` overrides the file) |
 | `dast`       | Dynamic app scan (OWASP ZAP baseline) — *report-only* |
 | `license`    | Scan for license compliance (grant) against `infra/security/grant.yaml`, as the release workflow does (`license.policy_file` or `GRANT_CONFIG` overrides; a set policy that is not a file exits 2; none at all lists only) — *report-only* |
 | `vex`        | Generate / emit VEX (OpenVEX) |
@@ -145,7 +145,7 @@ and ends on the shared pass/fail `summary` gate.
 | Class | Steps | A non-zero exit… |
 |-------|-------|------------------|
 | **STOP** (must-succeed / gate-stop) | `sbom`, `vuln`, `vex`, `ci-hardening` | stops the chain **and** fails the gate |
-| **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged; the chain continues; the gate stays green. The summary lists each of these steps as `passed`, `findings` (exit 0 and status RED; for `license` also exit 1), `incomplete` (exit 0, status INCOMPLETE), `skipped`, or `could not run` (any other exit code, status ERROR, no report where the scanner always writes one, or a report that cannot be read). `license` writes no `report.json`, so no report is fine for it; `audit` writes `$SEC_OUTPUT_DIR/audit/report.json` like the scanners, and is `skipped` when pip-audit, uv or the lock file is missing (a fully `==`-pinned `requirements.txt` is audited when there is no `uv.lock`) or nothing is listed. When any step is not a plain pass, the last line, `details:`, names the file to read for each (`<scan>/report.json`, `$SEC_OUTPUT_DIR/grant/summary.txt` for `license`), or "its output above" when it has none |
+| **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged (`iac` and `k8s` exit 1 only on a tool error, status ERROR); the chain continues; the gate stays green. The summary lists each of these steps as `passed`, `findings` (exit 0 and status RED; for `license` also exit 1), `incomplete` (exit 0, status INCOMPLETE), `skipped`, or `could not run` (any other exit code, status ERROR, no report where the scanner always writes one, or a report that cannot be read). `license` writes no `report.json`, so no report is fine for it; `audit` writes `$SEC_OUTPUT_DIR/audit/report.json` like the scanners, and is `skipped` when pip-audit, uv or the lock file is missing (a fully `==`-pinned `requirements.txt` is audited when there is no `uv.lock`) or nothing is listed. When any step is not a plain pass, the last line, `details:`, names the file to read for each (`<scan>/report.json`, `$SEC_OUTPUT_DIR/grant/summary.txt` for `license`), or "its output above" when it has none |
 
 A VEX document with 0 statements is a **successful** run (exit 0), not a failure.
 Once a STOP step fires, the remaining steps are skipped ("chain already stopped").

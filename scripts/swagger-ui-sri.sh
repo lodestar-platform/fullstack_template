@@ -5,7 +5,8 @@
 # Fails (non-zero, nothing printed) when a download fails: no hash of an empty or error body.
 set -Eeuo pipefail
 
-version="${1:?usage: swagger-ui-sri.sh <swagger-ui-dist version, for example 5.35.1>}"
+[[ $# -ge 1 ]] || { echo "usage: swagger-ui-sri.sh <swagger-ui-dist version, for example 5.35.1>" >&2; exit 2; }
+version="$1"
 [[ "${version}" =~ ^5\.[0-9]+\.[0-9]+$ ]] || { echo "not an exact 5.x.y version: ${version}" >&2; exit 2; }
 
 sri() {
