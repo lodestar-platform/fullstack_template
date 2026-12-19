@@ -149,3 +149,8 @@ STUB
   run -127 env PATH="$BATS_TEST_TMPDIR/min" "$(command -v bash)" "$SCRIPT" 5.1.2
   [ "$status" -eq 127 ]
 }
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  load lib/stubs
+  help_without_tools "$SCRIPT"
+}

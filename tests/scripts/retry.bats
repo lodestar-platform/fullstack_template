@@ -227,3 +227,7 @@ os.execvp("bash", ["bash"] + sys.argv[1:])' "$SCRIPT" "$@" &
   [ $((SECONDS - start)) -lt 4 ]
   [ "$(wc -l < "$COUNT")" -eq 1 ]
 }
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  help_without_tools "$SCRIPT"
+}

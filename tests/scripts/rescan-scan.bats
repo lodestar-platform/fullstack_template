@@ -131,7 +131,7 @@ exit "${STUB_GRYPE_RC:-0}"'
   for flag in -h --help; do
     run --separate-stderr bash "$SCRIPT" "$flag"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"rescan-scan.sh"* && "$output" == *"Exit:"* ]]
+    [[ "$output" == *"rescan-scan.sh"* && "$output" == *"Exit codes:"* ]]
     [ -z "$stderr" ]
   done
   [ ! -s "$STUB_LOG" ]
