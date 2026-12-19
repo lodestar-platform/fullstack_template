@@ -66,11 +66,11 @@ gone="$(git diff --name-only --diff-filter=DR "${base}" "${head}")" || {
 
 # emit NAME PATTERN [FORCE]: NAME=true when FORCE is true or a changed path matches PATTERN, else NAME=false.
 emit() {
-  if [[ "${3:-false}" == "true" ]] || grep -Eq "$2" <<<"${changed}"; then
-    echo "$1=true"
-  else
-    echo "$1=false"
+  local hit="${3:-false}"
+  if [[ "${hit}" != "true" ]] && grep -Eq "$2" <<<"${changed}"; then
+    hit=true
   fi
+  echo "$1=${hit}"
 }
 
 emit backend '^(src/|tests/|alembic|pyproject\.toml|uv\.lock|Makefile|frontend/lib/api/|(frontend|docs-site)/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/|scripts/|infra/|tools/|deploy/|wiki/|\.devcontainer/|mise\.(toml|lock)$|renovate\.json5$|\.pr_agent\.toml$|lychee\.toml$|release-please-config\.json$|\.release-please-manifest\.json$|docker-compose\.yml$|run[-_]backend\.sh$|Dockerfile\.|\.dockerignore$|\.gitignore$|\.gitleaksignore$|\.env\.example$|\.pre-commit-config\.yaml$|(README|CHANGELOG|CONTRIBUTING|CONVENTIONS|SECURITY|CODE_OF_CONDUCT)\.md$|LICENSE$|charts/|agent/skills/|docs-site/(site\.json$|src/content/)|frontend/(\.node-version$|\.nvmrc$|static-paths\.ts$|lighthouserc\.json$|playwright\.config\.ts$|vitest(\.[a-z]+)?\.config\.ts$|e2e/a11y\.spec\.ts$))'
