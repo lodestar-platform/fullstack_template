@@ -1481,7 +1481,7 @@ YAML
   secret secret.yaml <<'YAML'
   {{- $a := "postgresql://db:5432/app" }}
   {{- $b := "postgresql://app@db:5432/app" }}
-  {{- $c := "https://SENTINEL-t@git.example.test/x" }}
+  {{- $c := "ssh://SENTINEL-t@git.example.test/x" }}
   {{- $d := printf "postgresql://%s:%s@db:5432/app" .Values.user .Values.password }}
   A: {{ $a }}
   B: {{ $b }}
@@ -1491,7 +1491,7 @@ YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   secret secret.yaml <<'YAML'
-  {{- $c := "https://SENTINEL-t@git.example.test/x" }}
+  {{- $c := "ssh://SENTINEL-t@git.example.test/x" }}
   GIT_TOKEN: {{ $c }}
 YAML
   url_refused 5
@@ -1782,5 +1782,147 @@ YAML
       run bash "$SCRIPT"
       [ "$status" -eq 0 ]
     fi
+  done
+}
+
+# A web URL takes a token as its user name: with no password after it, the user name is judged like one.
+user_token_refused() { # KEY, PRE (a variable line or empty), VALUE: refused, on line 4 or 5
+  local line=4
+  if [ -n "$2" ]; then line=$(( $(grep -c "" <<<"$2") + 4 )); fi
+  { [ -z "$2" ] || printf '  %s\n' "$2"; printf '  %s: %s\n' "$1" "$3"; } | secret secret.yaml
+  url_refused "$line"
+}
+
+@test "a token as the user name of a web URL is refused in every form" {
+  local t=SENTINEL-made-up-token h=git.example/org
+  user_token_refused REPO_URL '' "https://$t:@$h/{{ .Values.repo }}"
+  user_token_refused REPO_URL '' "https://$t@$h/{{ .Values.repo }}"
+  user_token_refused REPO_URL '' "{{ \"https://$t:@$h/repo\" | quote }}"
+  user_token_refused REPO_URL '' "{{ printf \"https://$t:@$h/%s\" .Values.repo }}"
+  user_token_refused REPO_URL "{{- \$u := \"https://$t:@$h/%s\" }}" '{{ printf $u .Values.repo }}'
+  user_token_refused REPO_URL "{{- \$u := \"https://$t@$h/repo\" }}" '{{ $u }}'
+  user_token_refused REPO_URL '' "{{ printf \"https://%s:@$h/repo\" \"$t\" }}"
+  user_token_refused REPO_URL '' "{{ printf \"https://%s@$h/repo\" (.Values.t | default \"$t\") }}"
+  user_token_refused REPO_URL '' "'https://$t: @$h/{{ .Values.repo }}'"
+}
+
+@test "a token as the user name of a format under a key that names a secret is refused" {
+  local t=SENTINEL-made-up-token
+  user_token_refused GIT_TOKEN '' "{{ printf \"https://$t:@git.example/%s\" .Values.repo }}"
+  user_token_refused GIT_TOKEN "{{- \$u := \"https://$t:@git.example/%s\" }}" '{{ printf $u .Values.repo }}'
+}
+
+@test "the other web schemes, any letter case, and a scheme from an expression are judged the same" {
+  local t=SENTINEL-made-up-token scheme
+  for scheme in http HTTPS git+https git+http jdbc:https '{{ .Values.scheme }}' 'http{{ if .Values.tls }}s{{ end }}'; do
+    user_token_refused REPO_URL '' "$scheme://$t@git.example/{{ .Values.repo }}"
+  done
+  for scheme in http HTTPS git+https git+http jdbc:https; do
+    user_token_refused REPO_URL '' "{{ printf \"$scheme://$t:@git.example/%s\" .Values.repo }}"
+  done
+  user_token_refused REPO_URL '' "{{ printf \"%s://$t@git.example/%s\" .Values.scheme .Values.repo }}"
+}
+
+@test "a token that an expression brings with its own @ in a web URL is refused" {
+  local t=SENTINEL-made-up-token
+  user_token_refused REPO_URL '' "https://{{ .Values.auth | default \"$t@git.example\" }}/repo"
+  user_token_refused REPO_URL "{{- \$a := \"$t:@\" }}" 'https://{{ $a }}git.example/repo'
+  user_token_refused REPO_URL "{{- \$a := \"$t@\" }}" 'https://{{ $a }}git.example/repo'
+  user_token_refused REPO_URL '' "{{ printf \"https://%sgit.example/repo\" \"$t@\" }}"
+}
+
+@test "a scheme with an expression is web only when it may become a web scheme" {
+  local t=SENTINEL-made-up-token scheme
+  for scheme in '{{ .Values.s }}' 'http{{ if .Values.tls }}s{{ end }}' \
+    '{{ if .Values.tls }}https{{ else }}http{{ end }}' 'git+{{ .Values.p }}' '{{ .Values.a }}+{{ .Values.b }}'; do
+    user_token_refused REPO_URL '' "$scheme://$t@git.example/{{ .Values.repo }}"
+  done
+  local -a lines=(
+    'REDIS_URL: redis{{ if .Values.tls }}s{{ end }}://default@{{ .Values.host }}:6379'
+    'REDIS_URL: {{ if .Values.tls }}rediss{{ else }}redis{{ end }}://default@{{ .Values.host }}:6379'
+    'DATABASE_URL: postgresql+{{ .Values.driver }}://app@{{ .Values.host }}/app'
+  )
+  local l
+  for l in "${lines[@]}"; do
+    printf '  %s\n' "$l" | secret secret.yaml
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "a token inside a printf or tpl that an expression holds in the authority is refused" {
+  local t=SENTINEL-made-up-token
+  user_token_refused REPO_URL '' "https://{{ printf \"%s%s\" \"$t@\" .Values.host }}/repo"
+  user_token_refused REPO_URL "{{- \$r := printf \"%s%s\" \"$t@\" .Values.host }}" 'https://{{ $r }}/repo'
+  user_token_refused REPO_URL '' "https://{{ tpl \"{{ .Values.a | default \\\"$t@\\\" }}git.example\" . }}/repo"
+}
+
+@test "an @ in the user name of a URL that has a password passes" {
+  local -a lines=(
+    'REPO_URL: https://{{ .Values.user | default "ops@example.com" }}:{{ .Values.token }}@git.example/repo'
+    'REPO_URL: {{ printf "https://%s:%s@%s/repo" (default "ops@example.com" .Values.user) .Values.token .Values.host }}'
+  )
+  local l
+  for l in "${lines[@]}"; do
+    printf '  %s\n' "$l" | secret secret.yaml
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "a variable that is wrapped from itself with a web URL keeps its token refused" {
+  local t=SENTINEL-made-up-token
+  user_token_refused REPO_URL "{{- \$a := \"$t@\" }}
+  {{- \$a = printf \"https://%sgit.example/repo\" \$a }}" '{{ $a }}'
+  user_token_refused REPO_URL "{{- \$a := \"user:$t@\" }}
+  {{- \$a = printf \"https://%sgit.example/repo\" \$a }}" '{{ $a }}'
+}
+
+@test "a variable that is wrapped from itself with another URL keeps its password refused" {
+  user_token_refused REDIS_URL "{{- \$a := \"default:SENTINEL-made-up-pass@\" }}
+  {{- \$a = printf \"redis://%sredis:6379\" \$a }}" '{{ $a }}'
+}
+
+@test "an @ from an expression in another scheme, a path or a query, and a scheme with an expression, pass" {
+  local -a lines=(
+    'REDIS_URL: redis{{ if .Values.tls }}s{{ end }}://default@{{ .Values.host }}:6379'
+    'DATABASE_URL: postgresql+{{ .Values.driver }}://app@{{ .Values.host }}/app'
+    'REPO_URL: https://git.example/{{ .Values.pkg | default "pkg@1.2" }}'
+    'REPO_URL: https://git.example/x?to={{ .Values.to | default "ops@example.com" }}'
+    'REPO_URL: {{ printf "https://%s@git.example/%s" "REPLACE_WITH_TOKEN" .Values.repo }}'
+  )
+  local l
+  for l in "${lines[@]}"; do
+    printf '  %s\n' "$l" | secret secret.yaml
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+  done
+  {
+    printf '  {{- $a := "default@" }}\n'
+    printf '  REDIS_URL: redis://{{ $a }}{{ .Values.host }}:6379\n'
+  } | secret secret.yaml
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a web URL with a user name and a password, or another scheme with a user name only, passes" {
+  local h=git.example/repo
+  local -a forms=(
+    "https://%s:@$h" "https://%s@$h" "https://x-access-token:%s@$h" "https://oauth2:%s@$h"
+    "ssh://git@$h" "postgresql://app@db/app" "redis://default@redis:6379"
+  )
+  local f
+  for f in "${forms[@]}"; do
+    secret secret.yaml <<YAML
+  REPO_URL: {{ printf "$f" .Values.token }}
+YAML
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    secret secret.yaml <<YAML
+  {{- \$u := "$f" }}
+  REPO_URL: {{ printf \$u .Values.token }}
+YAML
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
   done
 }
