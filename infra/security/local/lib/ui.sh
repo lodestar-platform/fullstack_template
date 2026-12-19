@@ -97,7 +97,8 @@ ui::run()  { _ui::mask "$*"; printf '%b%s%s %s%b\n' "$BOLD$CYAN" "$(_ui::ts)" "$
 
 # ui::show_run CMD [ARG...] — the step's command line; was the frozen _show_run
 # (blue "$ ..."). Only devsec.sh calls it, so it has no alias.
-ui::show_run() { [[ "$DRY_RUN" == "true" ]] && return 0; ui::run "$@"; }
+# S91: DRY_RUN is set by the caller
+ui::show_run() { : "${DRY_RUN?set by _helpers.sh}"; [[ "$DRY_RUN" == "true" ]] && return 0; ui::run "$@"; }
 
 # success/warn/error stay as one-line aliases: the frozen _helpers.sh functions that run in
 # this shell (pass, fail, skipped, die, confirm, the summary) call them by these names.

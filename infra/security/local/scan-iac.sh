@@ -19,6 +19,7 @@ set -Eeuo pipefail
 # This script lives in infra/security/local/, so _helpers.sh is one level up.
 # shellcheck source=/dev/null
 source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
+: "${DRY_RUN?set by _helpers.sh}"
 trap 'trap_err' ERR
 
 # --help short-circuit (usage() is defined above).

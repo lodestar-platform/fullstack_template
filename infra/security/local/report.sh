@@ -42,6 +42,7 @@ SEC_OUTPUT_DIR="${SEC_OUTPUT_DIR:-$REPO_ROOT/$OUTPUT_BASE_DIR}"
 # vocabulary instead of re-deriving it here.
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/ui.sh"
+: "${BOLD?set by lib/ui.sh}" "${RESET?set by lib/ui.sh}"
 # Origin classification (purl -> OS base / interpreter / app-dep / vendored),
 # derived at render time from the SBOM/grype purl — see infra/security/local/lib/origin.sh.
 # shellcheck source=/dev/null

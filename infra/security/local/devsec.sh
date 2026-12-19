@@ -47,6 +47,7 @@ trap 'trap_err' ERR
 # linted in their own right).
 # shellcheck source=/dev/null
 source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
+: "${DRY_RUN?set by _helpers.sh}"
 
 # ---------- local presentation layer -----------------------------------------
 # The one place the local runner decides how output looks (glyphs, the
