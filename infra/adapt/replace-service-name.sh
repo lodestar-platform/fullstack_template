@@ -48,15 +48,18 @@ Examples:
 EOF
 }
 
+# A value flag needs a value that is not another flag: usage on stderr, exit 2.
+need_value() { [[ $# -ge 2 && $2 != -* ]] || { print_usage >&2; exit 2; }; }
+
 # Parse args
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -n|--new-name) NEW_NAME="$2"; shift 2 ;;
-    -o|--old-name) OLD_NAME="$2"; shift 2 ;;
-    -r|--root)     ADAPT_ROOT="$2"; shift 2 ;;
+    -n|--new-name) need_value "$@"; NEW_NAME="$2"; shift 2 ;;
+    -o|--old-name) need_value "$@"; OLD_NAME="$2"; shift 2 ;;
+    -r|--root)     need_value "$@"; ADAPT_ROOT="$2"; shift 2 ;;
     --dry-run)     DRY_RUN="true"; shift 1 ;;
     -h|--help)     print_usage; exit 0 ;;
-    *)             echo "Unknown option: $1" >&2; print_usage; exit 1 ;;
+    *)             echo "Unknown option: $1" >&2; print_usage; exit 2 ;;
   esac
 done
 

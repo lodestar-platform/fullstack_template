@@ -327,7 +327,8 @@ the command it would run).
 The chart in a real cluster: [`kind`](https://kind.sigs.k8s.io) with a pinned node image, the same
 sequence locally and in CI. The cluster is always named `fst` and its kubeconfig is always
 `.local/kind/kubeconfig` (gitignored): every kind call passes `--name fst` and `--kubeconfig`, so
-nothing writes `~/.kube/config` and no call lists or touches another cluster. Needs docker and the
+nothing writes `~/.kube/config` and no call lists or touches another cluster. Needs bash 4 or newer (on macOS:
+`brew install bash`), docker and the
 pinned tools (`make tools`: kind, ct, Helm, yq, both kubectl pins, the CRD sources; cosign and the Kyverno chart for the admission test).
 
 ```bash
