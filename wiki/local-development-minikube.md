@@ -604,7 +604,7 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 
 In `edge.mode: ingress` the chart renders an Ingress (deploy with
 `--set edge.mode=ingress --set-json 'edge.namespaceSelector={"kubernetes.io/metadata.name":"ingress-nginx"}'`;
-the chart's default mode is gateway). For local HTTPS, `certs-local.sh` wires
+`values.local.yaml` sets `edge.mode: tunnel`, so a local deploy renders no edge object). For local HTTPS, `certs-local.sh` wires
 a cert-manager `selfsigned` ClusterIssuer (the script renders it) to the chart's Ingress TLS
 `secretName` + hosts. **Manual** for the addon; **script** for the cert wiring.
 
@@ -727,6 +727,18 @@ kubectl get deploy -n your-service-name-local your-service-name-backend \
 # Migration didn't complete? Re-apply — each upgrade creates a new per-revision Job:
 make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
 ```
+
+### `no matches for kind "HTTPRoute"` on deploy
+
+The cluster has no Gateway API, and the release asked for an HTTPRoute. `values.local.yaml` sets
+`edge.mode: tunnel`, which renders none: deploy with `-f charts/your-service-name/values.local.yaml`
+(`./scripts/k8s-env.sh apply --env local` does), or add `--set edge.mode=tunnel` to your own
+`helm` command.
+
+### `certs-local.sh`: `cert-manager is not installed in this cluster`
+
+The cluster does not know `clusterissuers.cert-manager.io`. Install cert-manager as in
+[Developer Guide, Local Cluster Setup](developer-guide.md#local-cluster-setup), then run the script again.
 
 ---
 

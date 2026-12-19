@@ -38,6 +38,9 @@ config:
 # internal Postgres password (single source), so it is the one value to provide.
 
 edge:
+  # A laptop cluster has no Gateway API, so the default (gateway) would make helm fail on the
+  # HTTPRoute. No edge object is rendered; reach the app through a port-forward.
+  mode: tunnel
   hosts:
     root: local.your-service.test
   ingress:

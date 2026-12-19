@@ -38,7 +38,8 @@
 #                             for the certificate is bounded by --timeout instead
 #
 # Exit codes: 0 ok; 1 failure (including a certificate not Ready in time), except that a failing
-#   kubectl get or apply exits with kubectl's own code; 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS;
+#   kubectl get, api-resources or apply exits with kubectl's own code; 1 also when cert-manager is
+#   not installed; 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS;
 #   127 kubectl or yq missing; 130 / 143 / 129 stopped by INT / TERM / HUP in a real run (the
 #   step table's exit hook handles the signal)
 # ===========================================================================
@@ -132,6 +133,14 @@ read_ingress_tls
 # prints the commands without it, as it always did.
 KC_LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
 if [ "${DRY_RUN}" = "true" ]; then KC_LIMIT=""; fi
+
+# ---- cert-manager must be installed (a dry run needs no cluster) -------------
+# An API that does not answer keeps kubectl's own error.
+if [ "${DRY_RUN}" != "true" ]; then
+  crds="$(kubectl api-resources --api-group=cert-manager.io -o name ${KC_LIMIT:+"${KC_LIMIT}"})"
+  grep -qx 'clusterissuers.cert-manager.io' <<<"${crds}" \
+    || die "cert-manager is not installed in this cluster; install it as in wiki/developer-guide.md (Kubernetes Development, Local Cluster Setup)"
+fi
 
 # ---- Apply the ClusterIssuer (unless --no-ca) --------------------------------
 if [ "${DO_CA}" = "true" ]; then
