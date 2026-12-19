@@ -248,7 +248,11 @@ kc() {
   local -a pre=()
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do pre+=("$1"); shift; done
   if [ "${sub}" = exec ]; then
-    kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"   # S95: exec is not a read, and its command text is not shown
+    # S95: exec is not a read, and its command text is not shown. --request-timeout does not end a hanging exec
+    # stream, so the call also runs under `timeout` where there is one.
+    local -a cap=()
+    ! command -v timeout >/dev/null 2>&1 || cap=(timeout -k 5 "${DEPLOY_REQUEST_TIMEOUT_SECONDS}")
+    ${cap[@]+"${cap[@]}"} kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"
   else
     run_read kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"
   fi
