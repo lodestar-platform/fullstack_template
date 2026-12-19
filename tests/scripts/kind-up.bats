@@ -217,6 +217,19 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   [ -z "$stderr" ]
 }
 
+@test "a tools/kind-nodes.tsv without a row for the default leg is a fault of the file: exit 2, nothing is run" {
+  local root="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$root/scripts" "$root/tools"
+  cp -R "$REPO_ROOT/scripts/lib" "$root/scripts/lib"
+  cp "$SCRIPT" "$root/scripts/kind-up.sh"
+  grep -v '^floor' "$REPO_ROOT/tools/kind-nodes.tsv" > "$root/tools/kind-nodes.tsv"
+  mkdir -p "$root/.local"
+  FST_KIND_DIR="$root/.local/kind" run bash "$root/scripts/kind-up.sh"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no image for the floor leg in tools/kind-nodes.tsv"* ]]
+  [ -z "$(cat "$LOG")" ]
+}
+
 @test "a missing --node value, an unknown leg and an unknown option exit 2 and say what is wrong" {
   run bash "$SCRIPT" --node
   [ "$status" -eq 2 ]
