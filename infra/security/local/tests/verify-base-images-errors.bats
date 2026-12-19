@@ -214,7 +214,12 @@ setup() {
 
 @test "when the loop is dropped by an unforeseen error the run fails with 'did not finish', not 0" {
   # A copy without the backoff check, so the octal error of 08 happens inside the loop.
-  sed '/BASE_IMAGES_BACKOFF must be/d' "$SCRIPT" > "$BATS_TEST_TMPDIR/v.sh"
+  # The pattern of the check is replaced by one that accepts any word, so the test does not depend on how the check is laid out.
+  local text check
+  text="$(cat "$SCRIPT")"
+  check='^(0|[1-9][0-9]{0,8})$'
+  [[ "$text" == *"$check"* ]]   # fails when the check is not found, instead of testing the unchanged script
+  printf '%s\n' "${text/"$check"/.}" > "$BATS_TEST_TMPDIR/v.sh"
   cp "$(dirname "$SCRIPT")/unsigned-base-images.tsv" "$BATS_TEST_TMPDIR/"
   stub cosign 'echo "error: something unknown" >&2; exit 1'
   echo "FROM gcr.io/distroless/static-debian13@$D" > Dockerfile.d

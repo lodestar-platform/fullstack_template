@@ -1040,8 +1040,16 @@ pf_signal() {
 
 # ---- a forgotten option value, and the names of the release and the namespaces ----
 
-# value_options — every option of the script's own parser that takes a value (a case arm ending in `shift 2`), except --set
-value_options() { sed -nE 's/^ {4}([^ )]+)\) .*shift 2.*/\1/p' "$SCRIPT" | grep -v '^--set$' | tr '|' '\n'; }
+# value_options — every option of the script's own parser that takes a value (a case arm with `shift 2`, on one line or
+# on several), except --set. The pattern is read without its blanks, so `-e | --env)` and `-e|--env)` give the same.
+value_options() {
+  awk '
+    function flush() { if (arm != "" && body ~ /shift 2/) print arm; arm = ""; body = "" }
+    /^    [-A-Za-z0-9_*| ]+\)/ { flush(); arm = $0; sub(/\).*/, "", arm); gsub(/ /, "", arm); body = $0; next }
+    /^ ? ? ?[^ ]/ { flush(); next }
+    { body = body "\n" $0 }
+    END { flush() }' "$SCRIPT" | grep -v '^--set$' | tr '|' '\n'
+}
 
 @test "an option whose value is forgotten refuses the next word and never prints it (exit 2, nothing called)" {
   local -a opts; local o n

@@ -631,7 +631,7 @@ PY
 # option_names FILE — the option names in FILE's parse loop, read from its case patterns: --foo), -f|--foo) and
 # --foo=*). An option added later is covered by the tests below without a change here.
 option_names() {
-  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)?[|)]' | tr -d '=*|)' | sort -u
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)? ?[|)]' | tr -d '=*|) ' | sort -u
 }
 
 @test "the reader of the option names finds every form of a case pattern, --foo=*) too" {
