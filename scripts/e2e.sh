@@ -507,11 +507,11 @@ check_http_contract() {
   E2E_PF_PID=$!
   local i up=0 health items
   for i in 1 2 3 4 5; do
-    if curl -s -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null; then up=1; break; fi
+    if curl -s --noproxy '*' -o /dev/null --max-time 3 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null; then up=1; break; fi
     sleep 1
   done
-  health="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null || echo 000)"
-  items="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/items 2>/dev/null || echo 000)"
+  health="$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/health 2>/dev/null || echo 000)"
+  items="$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: ${BACKEND_SERVICE}" http://127.0.0.1:"${port}"/api/v1/items 2>/dev/null || echo 000)"
   kill "${E2E_PF_PID}" >/dev/null 2>&1 || true
   wait "${E2E_PF_PID}" 2>/dev/null || true
   E2E_PF_PID="" E2E_PF_STARTED=""

@@ -265,6 +265,15 @@ kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_
 **Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
 
 **Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
+
+### A local health check fails behind a company proxy
+
+**Symptom**: on a machine with `http_proxy` set, a check of a local address (the port-forward health call of `deploy-env.sh`, `e2e.sh verify`, `kind-deploy.sh` or `smoke-test.sh`, the page fetch of `frontend-deployment-id-check.sh`) fails or reads the proxy's own page, although the service is healthy.
+
+**Cause**: curl sends calls to `127.0.0.1` and `localhost` to the proxy too, unless told not to.
+
+**Solution**: the scripts of this repo pass `--noproxy` for these calls, so update to a version that has it. Public addresses keep the proxy, and the scripts keep your `no_proxy` list. For a call of your own, add `--noproxy '127.0.0.1,localhost,::1'`, or set `no_proxy=127.0.0.1,localhost,::1`.
+
 ### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
 
 `scripts/port-forward.sh` (`make k8s-port-forward`, `make k8s-port-forward-all`) checks each tunnel and stops with exit 1, after stopping the tunnels it already started. The message names the service and the local port.

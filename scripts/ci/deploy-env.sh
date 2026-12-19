@@ -51,6 +51,10 @@
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# The shared library, for its cleanup registry (exit_hook_add): the temp files below are removed on an
+# interrupt (INT, TERM, HUP) as well as on exit.
+# shellcheck source=scripts/lib/common.sh
+source "$REPO_ROOT/scripts/lib/common.sh"
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
@@ -231,6 +235,7 @@ done
 # denied request) stops here, before an install or upgrade runs on a wrong guess. Its stdout (the JSON)
 # and stderr (warnings, errors) are kept apart, in the work dir, and removed after.
 hist_out="$(mktemp "$WORK_DIR/helm-history-out.XXXXXX")"; hist_err="$(mktemp "$WORK_DIR/helm-history-err.XXXXXX")"
+exit_hook_add rm -f -- "$hist_out" "$hist_err"
 hist_rc=0
 helm history "$RELEASE" -n "$NAMESPACE" -o json >"$hist_out" 2>"$hist_err" || hist_rc=$?
 history="$(<"$hist_out")"; hist_msg="$(<"$hist_err")"
@@ -272,41 +277,80 @@ helm history "$RELEASE" -n "$NAMESPACE" --max 5
 [[ -z "$PUBLIC_URL" || "${PREVIEW_URL_PUBLIC:-}" != true ]] || echo "url=${PUBLIC_URL}" >> "${GITHUB_OUTPUT:-/dev/null}"
 
 # 4. verify and smoke
+# The checks run in a subshell with errexit on (step 5). Called as `if ! checks`, bash turns errexit off for
+# the whole function, so a failing command inside it (the header file's write, say) did not stop it, and a
+# smoke could pass that never had its token. Any failure in the subshell, expected or not, is a failed check.
+# The subshell runs in the background and this script waits for it, so an interrupt (INT, TERM, HUP) is
+# handled at once rather than after the checks: the cleanup registry stops the subshell and removes the
+# header file. The workflows start this script with `exec`, so a cancelled job's signal reaches it.
 checks() {
   RELEASE="$RELEASE" NAMESPACE="$NAMESPACE" COMPONENTS="${components[*]}" bash "$VERIFY_SCRIPT" --name "$app_name" || return 1
-  local pf rc=0
+  local rc=0
   kubectl -n "$NAMESPACE" port-forward "svc/${BACKEND_SERVICE}" "${BACKEND_PORT}:${BACKEND_PORT}" >"$WORK_DIR/pf.log" 2>&1 &
-  pf=$!
+  # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
+  checks_pf=$!
+  # standard S51: the checks' subshell does not run this script's cleanup registry, so it stops its own
+  # port-forward; the trap is removed again below, once the port-forward is stopped.
+  trap 'kill "$checks_pf" 2>/dev/null || true' EXIT
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
-    curl -fsS --max-time 3 "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
+    curl -fsS --noproxy '*' --max-time 3 "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
     sleep "${SMOKE_WAIT_SLEEP:-2}"
   done
   bash "$SMOKE_SCRIPT" --base-url "http://127.0.0.1:${BACKEND_PORT}" --host "${BACKEND_SERVICE}" --path "/api/${API_VERSION}" \
     --format junit --out "$WORK_DIR/smoke-${DEPLOY_ENV}.xml" || rc=1
-  kill "$pf" 2>/dev/null || true
+  kill "$checks_pf" 2>/dev/null || true
+  trap - EXIT
   (( rc == 0 )) || return 1
   [[ -z "$PUBLIC_URL" ]] || public_smoke
 }
 
 # A preview with PREVIEW_DOMAIN: the smoke test again, through Cloudflare (the tunnel, Access and the
 # Gateway) to the release's own hostname. The Access service token goes in a header file that only
-# this user can read, removed on return; it is never on a command line or in the output.
+# this user can read (ACCESS_HDR, created and registered for removal in step 5, before the checks start);
+# it is never on a command line or in the output.
 public_smoke() {
-  local hdr rc=1
-  hdr="$(umask 077 && mktemp "$WORK_DIR/access-headers.XXXXXX")"
-  printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > "$hdr"
+  local rc=1
+  # The file exists (step 5 made it); once the cleanup has removed it, it is not made again.
+  [[ -f "$ACCESS_HDR" ]] || return 1
+  (umask 077 && printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > "$ACCESS_HDR")
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
-    curl -fsS --max-time 5 -H "@${hdr}" "${PUBLIC_URL}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
+    curl -fsS --max-time 5 -H "@${ACCESS_HDR}" "${PUBLIC_URL}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
     sleep "${SMOKE_WAIT_SLEEP:-2}"
   done
-  bash "$SMOKE_SCRIPT" --base-url "$PUBLIC_URL" --header-file "$hdr" --path "/api/${API_VERSION}" \
+  bash "$SMOKE_SCRIPT" --base-url "$PUBLIC_URL" --header-file "$ACCESS_HDR" --path "/api/${API_VERSION}" \
     --format junit --out "$WORK_DIR/smoke-${DEPLOY_ENV}-public.xml" && rc=0
-  rm -f "$hdr"
   return "$rc"
 }
 
-# 5. roll back to the revision recorded in step 2, only when a check failed
-if ! checks; then
+# 5. run the checks; roll back to the revision recorded in step 2, only when a check failed
+# The Access header file is created here, in this shell, so the cleanup registry removes it on an
+# interrupt as well as on exit; one that cannot be created is a failed check.
+ACCESS_HDR=""
+checks_rc=0
+if [[ -n "$PUBLIC_URL" ]]; then
+  if ACCESS_HDR="$(umask 077 && mktemp "$WORK_DIR/access-headers.XXXXXX")"; then
+    exit_hook_add rm -f -- "$ACCESS_HDR"
+  else
+    echo "::error::cannot create the private header file for the public smoke in ${WORK_DIR}" >&2
+    ACCESS_HDR=""; checks_rc=1
+  fi
+fi
+if (( checks_rc == 0 )); then
+  # The hook is registered before the subshell starts, so no signal falls between the two.
+  checks_pid=""
+  # shellcheck disable=SC2034  # read by the cleanup hook below, which the registry evaluates at exit
+  checks_running=1
+  # shellcheck disable=SC2016  # expanded when the hook runs; once the checks are over it kills nothing
+  exit_hook_add '[[ -z "${checks_running:-}" || -z "${checks_pid:-}" ]] || kill -- "$checks_pid" 2>/dev/null'
+  ( set -e; checks ) &
+  # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
+  checks_pid=$!
+  wait "$checks_pid" || checks_rc=$?
+  # shellcheck disable=SC2034  # read by the cleanup hook
+  checks_running=""
+fi
+[[ -z "$ACCESS_HDR" ]] || rm -f -- "$ACCESS_HDR"
+if (( checks_rc != 0 )); then
   if [[ -z "$recorded" ]]; then
     fail "verify or smoke failed in ${DEPLOY_ENV}, and there is no earlier deployed revision to roll back to"
   fi
