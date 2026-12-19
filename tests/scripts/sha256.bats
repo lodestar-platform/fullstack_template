@@ -39,7 +39,7 @@ kubeconform_copy() {
   P="$BATS_TEST_TMPDIR/proj"
   mkdir -p "$P/scripts/ci" "$P/scripts/lib" "$P/tools" "$P/.tools/opt/k8s-openapi-1.0.0"
   cp "$REPO_ROOT/scripts/ci/kubeconform.sh" "$P/scripts/ci/"
-  cp "$REPO_ROOT/scripts/lib/sha256.sh" "$P/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/sha256.sh" "$REPO_ROOT/scripts/lib/common.sh" "$P/scripts/lib/"
   cp "$BATS_TEST_TMPDIR/f" "$P/.tools/opt/k8s-openapi-1.0.0/k8s-openapi"
   printf 'k8s-openapi\t1.0.0\tany\thttps://example.invalid/x\t%s\n' "$ABC" > "$P/tools/pins.tsv"
 }
