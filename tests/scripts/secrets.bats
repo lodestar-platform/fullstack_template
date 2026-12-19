@@ -515,9 +515,26 @@ esac'
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
-@test "delete with no terminal and no --yes exits 0 as before and deletes nothing" {
+@test "delete with no terminal and no --yes exits 2, names --yes and LIB_ASSUME_YES, and deletes nothing" {
   command -v setsid >/dev/null || skip "setsid is missing"
-  run setsid -w bash "$SCRIPT" delete -n ns1
-  [ "$status" -eq 0 ]
+  run --separate-stderr setsid -w bash "$SCRIPT" delete -n ns1
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--yes"* && "$stderr" == *"LIB_ASSUME_YES=true"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+# ---- T2j2: exit codes of delete and of signals ----------------------------------------------------
+# A kubectl that signals its parent (the script) and then lingers, so the script gets the signal while blocked in it.
+stub_kubectl_signals() {
+  stub kubectl 'case " $* " in *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
+}
+
+@test "INT exits 130, TERM 143 and HUP 129, while the script is blocked in kubectl" {
+  stub_kubectl_signals
+  STUB_SIG=INT run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 130 ]
+  STUB_SIG=TERM run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 143 ]
+  STUB_SIG=HUP run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 129 ]
 }

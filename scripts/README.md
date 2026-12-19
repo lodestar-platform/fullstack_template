@@ -309,6 +309,8 @@ is no option to remove a key; run
 `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 It refuses an empty set, and never writes the `.env.example` fallback, whose
 values are placeholders.
+`delete` asks to confirm; with no terminal (CI, a pipe) it needs `--yes` (or
+`LIB_ASSUME_YES=true`) and otherwise exits 2.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
