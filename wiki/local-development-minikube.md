@@ -509,12 +509,12 @@ make k8s-secrets DEPLOY_ENV=local                 # update from .env (keys only;
 ./scripts/secrets.sh update --env local -f .env
 ./scripts/secrets.sh update --env local -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show  --env local                  # keys only
-./scripts/secrets.sh delete --env local --yes
+./scripts/secrets.sh delete --env local          # type secrets-delete to confirm
 ```
 
 `update` changes only the keys it is given and leaves the others as they are. To remove a key, run `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 
-`delete` asks to confirm; in automation (no terminal) pass `--yes` (or `LIB_ASSUME_YES=true`), or it exits 2.
+`delete` asks you to type `secrets-delete`; in automation (no terminal) set `LIB_BREAK_GLASS=secrets-delete` for that command, or it exits 2. `--yes` does not answer it.
 ---
 
 ## Step 12: Database backup
@@ -569,8 +569,8 @@ make k8s-delete DEPLOY_ENV=local
 ### ③ Bash script
 
 ```bash
-./scripts/k8s-env.sh delete --env local          # asks to confirm (pass --yes to skip)
-./scripts/k8s-env.sh delete --env local --yes
+./scripts/k8s-env.sh delete --env local          # type k8s-delete to confirm (--yes does not answer it)
+LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env local   # unattended
 ```
 
 ---

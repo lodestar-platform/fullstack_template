@@ -181,7 +181,8 @@ per-revision migration Job (not a hook) start, then waits for every service to b
 ./scripts/k8s-env.sh apply --env dev --no-wait
 ./scripts/k8s-env.sh status --env production
 ./scripts/k8s-env.sh wait  --env dev --only backend
-./scripts/k8s-env.sh delete --env dev --yes
+./scripts/k8s-env.sh delete --env dev                  # type k8s-delete to confirm
+LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev   # unattended
 ./scripts/k8s-env.sh apply --env dev --dry-run
 ```
 
@@ -353,15 +354,16 @@ is no option to remove a key; run
 `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 It refuses an empty set, and never writes the `.env.example` fallback, whose
 values are placeholders.
-`delete` asks to confirm; with no terminal (CI, a pipe) it needs `--yes` (or
-`LIB_ASSUME_YES=true`) and otherwise exits 2.
+`delete` asks you to type `secrets-delete`; with no terminal (CI, a pipe) it needs
+`LIB_BREAK_GLASS=secrets-delete` and otherwise exits 2. `--yes` does not answer it.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
 ./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
-./scripts/secrets.sh delete --env dev --yes
+./scripts/secrets.sh delete --env dev                  # type secrets-delete to confirm
+LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev   # unattended
 ```
 
 ### `db-backup.sh`

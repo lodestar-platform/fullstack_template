@@ -33,7 +33,9 @@
 #            pairs and leave every other key as it is. To remove a key:
 #            kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'
 #   show     list the Secret's keys (values masked) — reads live cluster state
-#   delete   delete the Secret (asks to confirm; with --dry-run it says what it would delete)
+#   delete   delete the Secret. Asks for the name secrets-delete typed on the terminal, or
+#            LIB_BREAK_GLASS=secrets-delete in the environment; --yes does not answer it (with
+#            --dry-run it asks nothing and says what it would delete)
 #
 # Before the first change the banner names the kube context, the namespace and the Secret (also with
 # --dry-run), and nothing more of the kubeconfig. Each short read of the Secret has a request limit:
@@ -48,7 +50,7 @@
 #                          value sits in this script's argv while it runs: prefer -f
 #       --required K1,K2   keys that MUST be present or we refuse to write
 #       --dry-run          say which keys would change, be added and be kept; write nothing
-#   -y, --yes              assume yes (skip the delete confirmation)
+#   -y, --yes              assume yes for every question but the delete (that one needs its own consent)
 #   -h, --help
 #
 # Exit status
@@ -56,7 +58,7 @@
 #   1 failure ("not found" only when the API says NotFound; any other failure of a read tells its reason),
 #   2 refusal or misuse (an unknown option or word, an option without its value or with an empty one, a
 #     namespace that is no DNS-1123 label, a Secret name that is no DNS-1123 subdomain, a --key without "=" or
-#     with a bad key, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, delete with no terminal and no --yes, update with no
+#     with a bad key, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, delete with no terminal and no LIB_BREAK_GLASS=secrets-delete (--yes is not enough), update with no
 #     keys or only the .env.example fallback),
 #   127 a tool is missing,
 #   130 / 143 / 129 stopped by INT / TERM / HUP.
@@ -94,7 +96,8 @@ Actions (default: update):
            leave every other key as it is. To remove a key, there is no option; run:
              kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'
   show     list the Secret's keys (values masked)
-  delete   delete the Secret (asks to confirm)
+  delete   delete the Secret (type secrets-delete to confirm, or set LIB_BREAK_GLASS=secrets-delete;
+           --yes does not answer it; with no terminal and no variable: exit 2)
 
 Options:
   -e, --env ENV         dev|qa|production — namespace from the chart convention
@@ -105,14 +108,15 @@ Options:
                         the value is visible to other processes: prefer -f)
       --required K1,K2  keys that MUST be present or we refuse to write
       --dry-run         say which keys would change, be added and be kept; write nothing
-  -y, --yes             assume yes (skip the delete confirmation)
+  -y, --yes             assume yes for every question but the delete
   -h, --help            show this help
 
 Examples:
   ./scripts/secrets.sh update --env dev -f .env
   ./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
   ./scripts/secrets.sh show --env dev
-  ./scripts/secrets.sh delete --env dev --yes
+  ./scripts/secrets.sh delete --env dev            # asks you to type secrets-delete
+  LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev   # unattended
   ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
 EOF
 }
@@ -486,12 +490,13 @@ cmd_show() {
 
 cmd_delete() {
   lib_banner "secrets delete" "context=$(current_context)  ns=${NAMESPACE}  secret=${SECRET_NAME}"
-  local rc=0
-  confirm "delete secret ${SECRET_NAME} from ${NAMESPACE}?" || rc=$?
-  if [ "${rc}" -eq 2 ]; then
-    log_err "no terminal to confirm the delete on: pass --yes (or set LIB_ASSUME_YES=true) to delete unattended"
-    exit 2
+  # --yes does not answer this question: only the typed name or LIB_BREAK_GLASS does.
+  if [ "${LIB_ASSUME_YES:-}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${LIB_BREAK_GLASS:-}" != "secrets-delete" ]; then
+    log_warn "--yes does not answer the delete question: type secrets-delete, or set LIB_BREAK_GLASS=secrets-delete"
   fi
+  local rc=0
+  confirm_break_glass secrets-delete "context $(current_context), namespace ${NAMESPACE}, Secret ${SECRET_NAME}: its values are kept nowhere else" || rc=$?
+  [ "${rc}" -ne 2 ] || exit 2
   [ "${rc}" -eq 0 ] || exit 0
   log_step "kubectl delete secret ${SECRET_NAME} -n ${NAMESPACE}"
   run kubectl delete secret "${SECRET_NAME}" -n "${NAMESPACE}"

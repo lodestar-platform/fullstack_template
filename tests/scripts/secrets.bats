@@ -88,7 +88,8 @@ esac'
   STUB_UID=0 run bash "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: secrets.sh [action] [options]"* ]]
-  [[ "$output" == *"./scripts/secrets.sh delete --env dev --yes"* ]]
+  [[ "$output" == *"./scripts/secrets.sh delete --env dev"* ]]
+  [[ "$output" == *"LIB_BREAK_GLASS=secrets-delete"* ]]
   run ! grep -q "^kubectl" "$STUB_LOG"
 }
 
@@ -545,31 +546,98 @@ esac'
 @test "delete --dry-run confirms nothing and deletes nothing" {
   run bash "$SCRIPT" delete -n ns1 --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"(dry-run) would confirm: delete secret ${SEC} from ns1?"* ]]
+  [[ "$output" == *"(dry-run) would require break-glass consent: secrets-delete"* ]]
   [[ "$output" == *"⇢ kubectl delete secret ${SEC} -n ns1"* ]]
   [[ "$output" == *"dry-run: would delete secret ${SEC} from ns1; nothing was deleted"* ]]
   [[ "$output" != *"deleted"*"✅"* && "$output" != *"✅ secret"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
-@test "delete --yes skips the prompt and deletes the Secret" {
-  run bash "$SCRIPT" delete -n ns1 -s fx-s --yes
+@test "delete with the right LIB_BREAK_GLASS and --yes deletes the Secret, with no terminal" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_BREAK_GLASS=secrets-delete run setsid -w bash "$SCRIPT" delete -n ns1 -s fx-s --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"✅ secret fx-s deleted"* ]]
+  [ "$(grep -c "^kubectl delete" "$STUB_LOG")" -eq 1 ]
   stub_called "kubectl delete secret fx-s -n ns1"
+}
+
+@test "delete --yes alone, with no terminal, exits 2, names LIB_BREAK_GLASS=secrets-delete and deletes nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run --separate-stderr setsid -w bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"LIB_BREAK_GLASS=secrets-delete"* ]]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "LIB_BREAK_GLASS with 1, true or the other script's name does not consent" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  local v
+  for v in 1 true k8s-delete; do
+    LIB_BREAK_GLASS="$v" run setsid -w bash "$SCRIPT" delete -n ns1 --yes
+    [ "$status" -eq 2 ]
+  done
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "the typed operation name on the terminal deletes; yes typed deletes nothing and exits 0" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'secrets-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^kubectl delete" "$STUB_LOG")" -eq 1 ]
+  : > "$STUB_LOG"
+  printf 'yes\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 0 ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "--yes on a terminal prints one line saying it does not answer, then the question names context, namespace and Secret" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run --separate-stderr bash "$SCRIPT" delete -n ns1 -s sec1 --yes
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- "--yes does not answer" <<<"$stderr")" -eq 1 ]
+  grep -q "context fx-context" "$tty"
+  grep -q "ns1" "$tty"
+  grep -q "sec1" "$tty"
+  grep -q "type secrets-delete to proceed" "$tty"
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "the question shows no Secret value" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  STUB_SECRET_DATA='{"K":"SENTINEL"}' LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1
+  [[ "$output" != *SENTINEL* ]]
+  run ! grep -q SENTINEL "$tty"
+}
+
+@test "delete --dry-run with no terminal exits 0 and calls no delete" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run setsid -w bash "$SCRIPT" delete -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a bad namespace or a missing kubectl stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'secrets-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n Bad_NS
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  local orig="$PATH"
+  stubs_path_without kubectl
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run -127 bash "$SCRIPT" delete -n ns1
+  PATH="$orig"
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  [ "$(cat "$tty")" = "secrets-delete" ]
 }
 
 @test "delete answered no (not a terminal) aborts with exit 0 and deletes nothing" {
   LIB_TEST_ONLY_TTY_DEVICE=/dev/null run bash "$SCRIPT" delete -n ns1
   [ "$status" -eq 0 ]
-  run ! grep -q "^kubectl delete" "$STUB_LOG"
-}
-
-@test "delete with no terminal and no --yes exits 2, names --yes and LIB_ASSUME_YES, and deletes nothing" {
-  command -v setsid >/dev/null || skip "setsid is missing"
-  run --separate-stderr setsid -w bash "$SCRIPT" delete -n ns1
-  [ "$status" -eq 2 ]
-  [[ "$stderr" == *"--yes"* && "$stderr" == *"LIB_ASSUME_YES=true"* ]]
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
@@ -581,11 +649,11 @@ stub_kubectl_signals() {
 
 @test "INT exits 130, TERM 143 and HUP 129, while the script is blocked in kubectl" {
   stub_kubectl_signals
-  STUB_SIG=INT run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=INT LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 130 ]
-  STUB_SIG=TERM run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=TERM LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 143 ]
-  STUB_SIG=HUP run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=HUP LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 129 ]
 }
 
@@ -665,9 +733,9 @@ stub_kubectl_signals() {
 
 @test "the banner names the kube context, the namespace and the Secret, in a dry run too, and nothing of the kubeconfig" {
   local cmd
-  for cmd in "update --key A=fx-a" "update --key A=fx-a --dry-run" "show" "delete --yes" "delete --dry-run"; do
+  for cmd in "update --key A=fx-a" "update --key A=fx-a --dry-run" "show" "delete" "delete --dry-run"; do
     # shellcheck disable=SC2086
-    run bash "$SCRIPT" $cmd -n ns1 -s sec1
+    LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" $cmd -n ns1 -s sec1
     [ "$status" -eq 0 ]
     [[ "$output" == *"context=fx-context"*"ns=ns1"*"secret=sec1"* ]]
   done
