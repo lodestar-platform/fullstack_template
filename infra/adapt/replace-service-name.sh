@@ -23,7 +23,7 @@
 if [ -z "${BASH_VERSION:-}" ]; then
   exec bash "$0" "$@"
 fi
-set -euo pipefail
+set -Eeuo pipefail
 
 NEW_NAME=""
 OLD_NAME="${OLD_NAME:-}"

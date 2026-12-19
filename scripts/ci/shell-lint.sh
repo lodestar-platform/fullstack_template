@@ -16,7 +16,7 @@
 # itself lintable (it is a tracked *.sh) and testable.
 #
 # Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary)
-set -euo pipefail
+set -Eeuo pipefail
 
 SHELLCHECK_BIN="${1:-shellcheck}"
 SHFMT_BIN="${SHFMT:-shfmt}"

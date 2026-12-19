@@ -11,7 +11,7 @@
 #
 # Env: GH_TOKEN (the release App's token), GH_REPO (owner/repo), RELEASE_PR (release-please-action's `pr` output,
 # a JSON string), CUT_DATE (optional, YYYY-MM-DD; default today, UTC).
-set -euo pipefail
+set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/common.sh

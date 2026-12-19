@@ -23,7 +23,7 @@
 #   report.sh search <pattern>       # grep across all *.json outputs
 #   report.sh jq <file> [expr]       # passthrough: jq '<expr>' <file>
 # =============================================================================
-set -euo pipefail
+set -Eeuo pipefail
 
 LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"   # infra/security/local
 REPO_ROOT="$(dirname "$(dirname "$(dirname "$LOCAL_DIR")")")"                     # repo root (cf devsec.sh)

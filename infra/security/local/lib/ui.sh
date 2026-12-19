@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # infra/security/local/lib/ui.sh
+# Sourced by devsec.sh and report.sh; never run.
 # =============================================================================
 # The local runner's ONE presentation layer (devsec.sh, report.sh).
 #

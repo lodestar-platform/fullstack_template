@@ -15,7 +15,7 @@
 
 # Re-exec with bash if needed
 if [[ -z "${BASH_VERSION:-}" ]]; then exec bash "$0" "$@"; fi
-set -euo pipefail
+set -Eeuo pipefail
 set -o errtrace
 trap 'echo "❌ ERR at ${BASH_SOURCE}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 

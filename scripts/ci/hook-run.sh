@@ -5,7 +5,7 @@
 # version lives in one place. When TOOL is missing this says how to get it instead of a bare
 # "command not found". A TOOL without a command is misuse (exit 2: a hook that runs nothing must not be green);
 # a missing TOOL exits 127.
-set -euo pipefail
+set -Eeuo pipefail
 
 (($# >= 2)) || {
   echo "usage: hook-run.sh TOOL CMD..." >&2

@@ -65,7 +65,7 @@
 # =============================================
 # If not running under bash (e.g. /bin/sh), re-exec with bash.
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
-set -euo pipefail
+set -Eeuo pipefail
 set -o errtrace
 
 # Shared runtime: logging, banners, dry-run runners, safe env loader, …

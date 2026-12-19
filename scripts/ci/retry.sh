@@ -15,6 +15,7 @@
 # It stays free of scripts/lib/common.sh on purpose: it runs before any tool is installed.
 #
 # Usage: retry.sh ATTEMPTS DELAY TIMEOUT COMMAND [ARG...]
+# standard S03: it runs the command and must reach its own retry and exit-status code after a failure, so it runs without -e
 set -uo pipefail
 
 (( $# >= 4 )) || { echo "usage: retry.sh ATTEMPTS DELAY TIMEOUT COMMAND [ARG...]" >&2; exit 2; }
