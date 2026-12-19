@@ -21,7 +21,8 @@
 # uv keeps its cache and its Pythons under $TOOLS_DIR/uv, so nothing is written outside the repository.
 # Env overrides (used by the tests): PINS, TOOLS_DIR, TOOLS_PROTO (curl --proto, default =https).
 # A real install holds $TOOLS_DIR/.install.lock (a directory with the holder's pid). A second run waits and says for
-# whom; the lock of a run that was killed is taken over, because its pid is gone. --dry-run, list and mise take none.
+# whom. The lock of a run that was killed is not taken over: the run stops and prints the `rm -rf` that removes it.
+# --dry-run, list and mise take none.
 # Every name is checked against the pins before anything is downloaded.
 # Exit: 0 done, 1 an error (bad checksum, unsafe archive, no pin for a name, a failed mise), 2 misuse (unknown command or
 # option; the usage is printed), 127 a tool that is needed is missing (mise, a python3), curl's own status when a
@@ -69,25 +70,23 @@ usage_error() { # [reason]
 cleanup() { rm -rf "${TMP:-}" "${PART:-}"; [[ -z "$LOCK" ]] || rm -rf "$LOCK"; }
 trap cleanup EXIT
 
-# Two installs at once would remove each other's folders: one holds the lock directory, the other waits. A lock whose
-# pid is gone (a killed run) is moved away and taken; a lock with no pid yet (its holder is between mkdir and the write)
-# is taken after 3 s. kill -0 cannot tell a gone process from one of another user; .tools is the user's own.
+# Two installs at once would remove each other's folders: one holds the lock directory, the other waits for it. A lock
+# is never taken over: two waiters that read the same dead pid could both install (git's index.lock works the same
+# way). A lock whose holder is gone, or has no pid after three looks, stops the run and names the command to remove it.
 take_lock() {
-  local lock="$TOOLS_DIR/.install.lock" pid told="" unknown=0
-  mkdir -p "$TOOLS_DIR"
-  until mkdir "$lock" 2>/dev/null; do
+  local lock="$TOOLS_DIR/.install.lock" pid told="" unknown=0 err
+  err="$(mkdir -p "$TOOLS_DIR" 2>&1)" || die "cannot create $TOOLS_DIR: ${err##*: }"
+  until err="$(mkdir "$lock" 2>&1)"; do
+    [[ -d "$lock" ]] || die "cannot create $lock: ${err##*: }"
     pid="$(cat "$lock/pid" 2>/dev/null || true)"
     if [[ "$pid" =~ ^[0-9]+$ ]]; then
-      if ! kill -0 "$pid" 2>/dev/null; then
-        mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$"
-        continue
-      fi
+      unknown=0
+      kill -0 "$pid" 2>/dev/null ||
+        die "$lock: the run of pid $pid ended without removing it (or it belongs to another user); remove it with: rm -rf $lock"
     else
       unknown=$((unknown + 1))
-      if [[ "$unknown" -ge 3 ]]; then
-        mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$"
-        continue
-      fi
+      [[ "$unknown" -lt 3 ]] ||
+        die "$lock: it has no pid, so its run ended without removing it; remove it with: rm -rf $lock"
     fi
     [[ "$told" == "${pid:-unknown}" ]] || echo "tools: waiting for another install (pid ${pid:-unknown}) to finish" >&2
     told="${pid:-unknown}"

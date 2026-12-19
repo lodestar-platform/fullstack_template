@@ -598,24 +598,59 @@ LOCK_DIR=".install.lock"
   [ "$(cat "$TOOLS/$LOCK_DIR/pid")" = "$$" ]
 }
 
-@test "a lock left by a killed run does not block the next run, and the lock is gone afterwards" {
+@test "a lock left by a killed run stops the next run with the command to remove it, and the lock stays" {
   stub_mise_archive
   local dead
   dead="$(bash -c 'echo $$')"
   mkdir -p "$TOOLS/$LOCK_DIR"
   echo "$dead" > "$TOOLS/$LOCK_DIR/pid"
   tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
-  [ "$status" -eq 0 ]
-  [ -x "$TOOLS/bin/mise" ]
-  [ ! -e "$TOOLS/$LOCK_DIR" ]
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$TOOLS/$LOCK_DIR"*"pid $dead"*"without removing it"*"rm -rf $TOOLS/$LOCK_DIR" ]]
+  [ ! -e "$TOOLS/bin/mise" ]
+  [ -d "$TOOLS/$LOCK_DIR" ]
 }
 
-@test "a lock directory with no pid is waited for a few seconds, then taken" {
+@test "a lock directory with no pid for three looks stops the run with the command to remove it" {
   stub_mise_archive
   mkdir -p "$TOOLS/$LOCK_DIR"
   tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
-  [ "$status" -eq 0 ]
-  [ ! -e "$TOOLS/$LOCK_DIR" ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$TOOLS/$LOCK_DIR"*"without removing it"*"rm -rf $TOOLS/$LOCK_DIR" ]]
+  [ -d "$TOOLS/$LOCK_DIR" ]
+}
+
+@test "a plain file named like the lock stops the run at once with mkdir's reason" {
+  stub_mise_archive
+  mkdir -p "$TOOLS"
+  : > "$TOOLS/$LOCK_DIR"
+  tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$TOOLS/$LOCK_DIR"*"File exists" ]]
+}
+
+@test "a read-only .tools stops the run at once with mkdir's reason" {
+  [ "${EUID}" -ne 0 ] || skip "root writes to a read-only folder"
+  stub_mise_archive
+  mkdir -p "$TOOLS"
+  chmod 555 "$TOOLS"
+  tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  chmod 755 "$TOOLS"
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$TOOLS/$LOCK_DIR"*"Permission denied" ]]
+}
+
+@test "a .tools that cannot be created stops the run with one line" {
+  stub_mise_archive
+  : > "$BATS_TEST_TMPDIR/afile"
+  run env PINS="$PROJ/tools/pins.tsv" TOOLS_DIR="$BATS_TEST_TMPDIR/afile/sub" TOOLS_PROTO=file \
+    timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$BATS_TEST_TMPDIR/afile/sub"* ]]
 }
 
 @test "the lock is released after a failed run too, and a dry run takes none" {
