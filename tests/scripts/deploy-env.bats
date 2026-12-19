@@ -1055,6 +1055,15 @@ jq_changes_values() {
   [ ! -s "$LOG" ]
 }
 
+@test "DEPLOY_RENDER_ONLY asks for helm, jq and python3 only: a render calls neither kubectl nor curl" {
+  mkdir "$BATS_TEST_TMPDIR/few"
+  ln -s "$(command -v dirname)" "$BATS_TEST_TMPDIR/few/dirname"
+  DEPLOY_RENDER_ONLY="$BATS_TEST_TMPDIR/render.yaml" run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
+  [[ "$output" == *"missing tool(s): helm jq python3;"* ]]
+  run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
+  [[ "$output" == *"missing tool(s): helm kubectl jq curl python3;"* ]]
+}
+
 @test "a backend that never answers on the local address is said before the smoke test starts" {
   STUB_HEALTH_DOWN=1 SMOKE_WAIT_TRIES=2 run bash "$SCRIPT"
   [ "$status" -eq 0 ]
