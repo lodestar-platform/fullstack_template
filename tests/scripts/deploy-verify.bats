@@ -740,8 +740,7 @@ STUB
     [ ! -e "/usr/bin/$t" ] || ln -sf "/usr/bin/$t" "$BATS_TEST_TMPDIR/tools/$t"
   done
   cp "$BATS_TEST_TMPDIR/bin/curl" "$BATS_TEST_TMPDIR/tools/"
-  PATH="$BATS_TEST_TMPDIR/tools" run bash "$SCRIPT"
-  [ "$status" -eq 127 ]
+  PATH="$BATS_TEST_TMPDIR/tools" run -127 bash "$SCRIPT"
   [[ "$output" == *"missing tool"*"kubectl"*"helm"* ]]
 }
 

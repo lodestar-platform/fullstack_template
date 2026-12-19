@@ -175,8 +175,7 @@ STUB
 @test "without curl it stops with the missing-command message and exit 127" {
   stubs_init
   stubs_path_without curl
-  run bash "$SCRIPT" --base-url http://127.0.0.1:9
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" --base-url http://127.0.0.1:9
   [[ "$output" == *"missing required command(s): curl"* ]]
 }
 
@@ -184,8 +183,7 @@ STUB
   stubs_init
   stub curl 'printf "{}\n200"'
   stubs_path_without python3
-  run bash "$SCRIPT" --base-url http://127.0.0.1:9
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" --base-url http://127.0.0.1:9
   [[ "$output" == *"missing required command(s): python3"* ]]
   run ! grep -q '^curl' "$STUB_LOG"
   run bash "$SCRIPT" --base-url http://127.0.0.1:9 --dry-run

@@ -113,8 +113,7 @@ py_fail_at() {
 
 @test "without kubectl on PATH it stops with the missing-command message" {
   stubs_path_without kubectl
-  run bash "$SCRIPT" -n ns1 --dry-run
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" -n ns1 --dry-run
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
 
