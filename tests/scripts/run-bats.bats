@@ -103,6 +103,21 @@ suite() {
   [[ "$output" == *"failed (bats exit 137): $D/a.bats"* ]]
 }
 
+@test "a worker that dies is a failure, and what its bats process wrote is printed" {
+  suite a 1 'echo "# last words"; kill -KILL "$(ps -o ppid= -p "$PPID" | tr -d " ")"'
+  run -1 bash "$SCRIPT" "$D"
+  [[ "$output" == *"# last words"* ]]
+  [[ "$output" == *"failed (bats exit unknown): $D/a.bats"* ]]
+}
+
+@test "a file named by itself and by its folder runs once, and a name with = is read as a file" {
+  suite a=b 1
+  cd "$D"
+  run -0 bash "$SCRIPT" a=b.bats . "$D/a=b.bats" < /dev/null
+  [ "$(cat "$STUB_LOG")" = "a=b.bats" ]
+  [[ "${lines[-1]}" == *"1 tests in 1 files passed"* ]]
+}
+
 @test "files without a test are not a pass" {
   suite a 0; suite b 0
   run -1 bash "$SCRIPT" "$D"

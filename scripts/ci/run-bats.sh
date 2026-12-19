@@ -8,7 +8,8 @@
 # Files that share something outside their temp folders carry the same line "# bats-group: NAME" near the top;
 # they run in one process, one after the other. Needs bats (scripts/tools.sh install bats).
 # Exit: 0 every test passed; 1 a test failed, a bats process ended early, or no test ran; 2 misuse, or no bats
-# file at PATH; 127 bats is missing; 130, 143 or 129 after INT, TERM or HUP.
+# file at PATH; 127 bats is missing; 130, 143 or 129 after INT, TERM or HUP (Ctrl-C also stops the files that
+# are running; a signal to this process alone takes effect when they are done).
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -33,6 +34,7 @@ need_tool bats
 [[ -n "$jobs" ]] || jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)"
 
 files=()
+declare -A seen=()
 for p in "${paths[@]}"; do
   found=()
   if [[ -d "$p" ]]; then
@@ -41,7 +43,13 @@ for p in "${paths[@]}"; do
     found=("$p")
   fi
   [[ ${#found[@]} -gt 0 ]] || { fail "no bats file at: $p"; exit 2; }
-  files+=("${found[@]}")
+  # A file named twice, by itself and by its folder, runs once.
+  for f in "${found[@]}"; do
+    key="$(realpath -- "$f")"
+    [[ -z "${seen[$key]:-}" ]] || continue
+    seen[$key]=1
+    files+=("$f")
+  done
 done
 
 # A unit is what one bats process runs: one file, or every file of a group. N.files, N.out and N.rc belong to unit N.
@@ -50,7 +58,7 @@ exit_hook_add rm -rf -- "$work"
 declare -A unit_of=()
 units=0
 for f in "${files[@]}"; do
-  group="$(awk 'NR > 20 { exit } /^# bats-group: / { print $3; exit }' "$f")"
+  group="$(awk 'NR > 20 { exit } /^# bats-group: / { print $3; exit }' < "$f")"
   unit="${group:+${unit_of[$group]:-}}"
   if [[ -z "$unit" ]]; then
     units=$((units + 1))
@@ -76,6 +84,7 @@ echo "$rc" > "$1/$2.rc"; echo "$2"'
 xargs -P "$jobs" -n 1 bash -c "$worker" _ "$work" < "$work/order" | while read -r i; do
   printf '# %s\n' "$(paste -sd' ' "$work/$i.files")"
   cat -- "$work/$i.out"
+  : > "$work/$i.shown"
 done || log_err "run-bats: a worker ended early"
 
 tests=0 skipped=0 bad=()
@@ -88,6 +97,7 @@ done
 if [[ ${#bad[@]} -gt 0 ]]; then
   for i in "${bad[@]}"; do
     log_err "failed (bats exit $(cat -- "$work/$i.rc" 2>/dev/null || echo unknown)): $(paste -sd' ' "$work/$i.files")"
+    [[ -f "$work/$i.shown" ]] || cat -- "$work/$i.out" # its worker died before the loop above printed it
     grep -E '^not ok ' "$work/$i.out" | sed 's/^/  /' >&2 || true
   done
   fail "run-bats: ${#bad[@]} of $units bats processes failed"; exit 1
