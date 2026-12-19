@@ -20,6 +20,7 @@ setup() {
   cat > "$B/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
+case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit "${STUB_CLUSTER_RC-0}" ;; esac
 case "$1 $2" in
   "get clusterissuer") printf '%s' "${STUB_ISSUER-}" ;;
   "apply -f") cat > /dev/null; exit "${STUB_APPLY_RC-0}" ;;
@@ -73,6 +74,31 @@ YAML
   [ "$status" -eq 0 ]
   [[ "$output" == *"hosts: svc.example.test (+ 127.0.0.1)"* ]]
   [[ "$output" != *"- "$'\n'* ]]
+}
+
+@test "a yq failure shows its cause as one warning and keeps the exit status and flow" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\necho "Error: fx-yq-cause: bad file" >&2\nexit 7\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-yq-cause: bad file"* ]]
+}
+
+@test "the hosts read shows its cause too; the flow still ends at 'no edge.hosts'" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {hosts: str}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\ncase "$*" in *to_entries*) echo "Error: fx-hosts-cause" >&2; exit 1 ;; esac\necho svc-tls\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-hosts-cause"* ]]
+  [[ "$output" == *"❌ no edge.hosts in "* ]]
 }
 
 @test "--help prints the usage on stdout and exits 0 with no kubectl and no yq on PATH" {
@@ -145,6 +171,7 @@ YAML
 @test "a refused issuer is a die, not an ERR-trap report" {
   STUB_ISSUER="letsencrypt-prod/" run "$SCRIPT" --env dev --issuer letsencrypt-prod
   [ "$status" -eq 1 ]
+  [[ "$output" == *"ClusterIssuer letsencrypt-prod exists and is not managed by certs-local.sh"* ]]
   [[ "$output" != *"failed at certs-local"* ]]
 }
 
@@ -152,6 +179,13 @@ YAML
   STUB_APPLY_RC=5 run "$SCRIPT" --env dev --no-ca --timeout 1
   [ "$status" -eq 5 ]
   [[ "$output" =~ failed\ at\ certs-local:[0-9]+\ \(exit\ 5\):\ kubectl\ apply\ -f\ -\ --request-timeout=30s ]]
+}
+
+@test "a cluster that does not answer stops the run with exit 1 before anything is applied" {
+  STUB_CLUSTER_RC=1 run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"the Kubernetes cluster did not answer within 30 seconds"* ]]
+  run ! grep -q '^kubectl apply' "$LOG"
 }
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any kubectl call: exit 2, stdout empty, the variable named" {

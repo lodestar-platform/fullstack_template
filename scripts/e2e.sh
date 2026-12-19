@@ -119,7 +119,6 @@ EXPLICIT_NAMESPACE=""   # NAMESPACE as the user gave it (-n), before resolve_nam
 DB_NAMESPACE=""
 VERIFY_PORT=""
 DRY_RUN="${DRY_RUN:-false}"
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 declare -a EXTRA_VALUES=()
 declare -a SET_ARGS=()
 
@@ -237,11 +236,8 @@ for _v in MIGRATION_WAIT_SECONDS MIGRATION_POLL_SLEEP; do   # the second is read
   printf -v "${_v}" '%d' "$((10#${!_v}))"   # 08 is 8, 010 is 10
 done
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit --no-text
 
 # kc SUBCOMMAND ARGS... — a short read-only kubectl call with a request limit. Never use it for
 # port-forward, wait, rollout status or logs -f. The flag goes last; for exec it goes before the `--`
@@ -486,9 +482,9 @@ check_migration() {
   case "${rc}" in
     0) record "migration completed" PASS "${msg}" ;;
     1) record "migration completed" FAIL "${msg}"
-       migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" ;;
+       { migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" 2>&1 || true; } | redact_stream | e2e_hide_credentials || true ;;
     *) record "migration completed" FAIL "${msg}"
-       migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" ;;
+       { migration_job_lib::report "${NAMESPACE}" "${DEPLOY_RELEASE}" 2>&1 || true; } | redact_stream | e2e_hide_credentials || true ;;
   esac
 }
 
@@ -526,13 +522,34 @@ check_http_contract() {
   else                            record "GET /items → 200" FAIL "status ${items} (schema/read path not healthy)"; fi
 }
 
+# Hides credentials in text, whatever was registered: the user information of scheme://user:VALUE@ becomes
+# scheme://user:***@, and the value after password, passwd or pwd (also the end of a longer word such as PGPASSWORD, any
+# case) becomes ***: password=x, password="x y", password='x y', password=\"x\", "password": "x", 'password': 'x' and
+# password: x. An unquoted value ends at a blank, quote, & or ;; text after the value stays readable.
+e2e_hide_credentials() {
+  sed -E -e 's#([A-Za-z][A-Za-z0-9+.-]*://[^[:space:]:/]*:)[^[:space:]]*@#\1***@#g' \
+         -e 's#((password|passwd|pwd)(\\")?[[:space:]]*[:=][[:space:]]*\\")([^\\]|\\[^"])*#\1***#gI' \
+         -e 's#((password|passwd|pwd)["'"'"']?[[:space:]]*[:=][[:space:]]*")([^"\\]|\\.)*#\1***#gI' \
+         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*')([^'\\\\]|\\\\.)*#\\1***#gI" \
+         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*)([^[:space:]'\"\\\\&;]|\\\\[^\"])+#\\1***#gI"
+}
+
+# e2e_read_dburl — prints the backend's database URL (empty when the Pod does not answer). The backend image starts no
+# shell: the settings (SECRETS_DIR files included) build the URL, so read it through them with the image's own Python.
+e2e_read_dburl() {
+  kc exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
+    -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true
+}
+
+# Every backend and migration log line that verify prints goes through redact_stream (the registered passwords) and
+# e2e_hide_credentials. The other diagnostics (describe pod events, quotas, HPA) hold no Secret value: describe prints
+# env values from a Secret as a reference, not the value, and only the Events section is shown.
 check_backend_engine() {
   lib_sep "verify: backend database URL + DB engine"
-  local dburl
-  # The backend image starts no shell: the settings (SECRETS_DIR files included) build the URL, so
-  # read it through them with the image's own Python.
-  dburl="$(kc exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
-             -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true)"
+  local dburl="${E2E_DBURL:-}"
+  # cmd_verify read the URL at the start; when the Pod did not answer then, ask again. Register its password
+  # before any log line is printed.
+  if [[ -z "${dburl}" ]]; then dburl="$(e2e_read_dburl)"; redact_add_url "${dburl}"; fi
   printf 'database URL=%s\n' "$(mask_conn "${dburl}")"
   local logs
   logs="$(kc logs -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" --tail 60 2>&1 || true)"
@@ -547,7 +564,8 @@ check_backend_engine() {
   else
     record "backend on Postgres" WARN "could not read the database URL from the backend pod"
   fi
-  printf '%s\n' "${logs}" | grep -iE "SQLiteImpl|using SQLite|postgresql|asyncpg|Connected to|Traceback|[Ee]rror" | tail -12 || true
+  printf '%s\n' "${logs}" | grep -iE "SQLiteImpl|using SQLite|postgresql|asyncpg|Connected to|Traceback|[Ee]rror" | tail -12 \
+    | redact_stream | e2e_hide_credentials || true
 }
 
 check_replicas_quota() {
@@ -596,6 +614,8 @@ check_secrets_present() {
 
 cmd_verify() {
   lib_banner "e2e verify" "env=${DEPLOY_ENV}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
+  # Register the database password first: every report below may print a log line that holds it.
+  E2E_DBURL="$(e2e_read_dburl)"; redact_add_url "${E2E_DBURL}"
   check_postgres
   check_deployments
   check_migration
