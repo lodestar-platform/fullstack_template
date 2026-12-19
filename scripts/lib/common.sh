@@ -431,7 +431,18 @@ need_cmd() {
     command -v "$c" >/dev/null 2>&1 || missing+=("$c")
   done
   [[ ${#missing[@]} -eq 0 ]] && return 0
-  LIB_EXIT="$(_lib_rc 127)" die "missing required command(s): ${missing[*]}"
+  log_err "missing required command(s): ${missing[*]}"
+  echo "   hint: the pinned dev tools: make tools (or scripts/tools.sh install <name>); anything else: install it with your package manager" >&2
+  exit "$(_lib_rc 127)"
+}
+
+# lib_oneline TEXT — TEXT on one line: whitespace runs (newlines too) become one space, capped at 300 characters plus "…".
+lib_oneline() {
+  local s="$*"
+  s="$(printf '%s' "${s}" | tr -s '[:space:]' ' ')"
+  s="${s# }"; s="${s% }"
+  if [[ ${#s} -gt 300 ]]; then s="${s:0:300}…"; fi
+  printf '%s' "${s}"
 }
 
 # need_request_limit [--no-text] — the limit on each short kubectl call: DEPLOY_REQUEST_TIMEOUT_SECONDS,
@@ -505,6 +516,17 @@ need_tool() {
   [[ ${#missing[@]} -eq 0 ]] && return 0
   fail "missing tool(s): ${missing[*]}; run make tools"
   exit 127
+}
+
+# yq_show_cause FILE ERRFILE YQ-ARGS... — runs yq; its stdout and exit status pass through unchanged. yq's message goes
+# to ERRFILE (a path in the caller's work folder, so an interrupt leaves nothing behind). When yq fails and FILE exists,
+# the message is shown as one warning line (the cause was discarded before).
+yq_show_cause() {
+  local f="$1" err="$2" rc=0 out; shift 2
+  out="$(yq "$@" 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ] && [ -e "${f}" ]; then log_warn "yq failed on ${f}: $(lib_oneline "$(cat "${err}")")"; fi
+  printf '%s' "${out}"
+  return "${rc}"
 }
 
 # need_env KEY... (S31) — every KEY must be a set, non-empty environment variable. One ✗

@@ -36,7 +36,7 @@ tags read from the node daemon) is used throughout.
 >
 > The `make` targets and `scripts/` are cluster-agnostic (`kubectl` / `helm`), so
 > options **② and ③ are identical on both**, except `rebuild-and-roll`, which
-> builds into Minikube's node daemon and loads nothing into a kind node (step 9).
+> builds into Minikube's node daemon on minikube and, on kind, builds on the host and loads each image into the node (step 9).
 > The **① Manual** commands differ, and each difference is flagged below.
 >
 > These are **local developer tools**, not production deployment automation. They
@@ -422,10 +422,11 @@ kubectl rollout status deployment/your-service-name-backend -n your-service-name
 curl http://localhost:8000/api/v1/health
 ```
 
-On kind, build on the host daemon with `--no-docker-env` (the script evals `minikube docker-env`
-whenever `minikube` is on `PATH`). It does not load the images into the node: build with
-`--no-docker-env --no-roll --no-health`, `kind load docker-image` each rebuilt `:local` image, then
-roll with `--no-build`.
+The script uses the output of `minikube docker-env` only on minikube's own context, when a build or a verify runs;
+on any other context, kind included, it builds on the host's Docker and says so (a missing or failing `minikube` on
+minikube's context stops it). On a `kind-NAME` context it then runs `kind load docker-image` for each image it built,
+before the restart, so you need no hand-typed `kind load` (`--no-build` loads nothing). A context that is not local
+asks first, or needs `--yes`, when the roll or the health check is on.
 
 ### ② make
 
@@ -483,8 +484,10 @@ make smoke-test SMOKE_BASE_URL=http://localhost:8000 -- smoke-test --format juni
 
 Create or update a `generic` Secret from `.env` or `--key` pairs (default name
 `your-service-name-secret`, the chart's own app Secret, so the next `helm upgrade`
-writes the chart's keys back); values are masked everywhere and `show` lists key
-names only.
+writes the chart's keys back); values are masked everywhere, reach kubectl on
+pipes rather than its command line, and `show` lists key names only. A `--key`
+value beats the file's, but it is on the script's command line, where other
+processes can read it: keep secrets in `.env`.
 
 ### ① Manual
 
@@ -504,11 +507,14 @@ make k8s-secrets DEPLOY_ENV=local                 # update from .env (keys only;
 
 ```bash
 ./scripts/secrets.sh update --env local -f .env
-./scripts/secrets.sh update --env local --key DB_PASSWORD=hunter2 --key DB_USER=app
+./scripts/secrets.sh update --env local -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show  --env local                  # keys only
 ./scripts/secrets.sh delete --env local --yes
 ```
 
+`update` changes only the keys it is given and leaves the others as they are. To remove a key, run `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
+
+`delete` asks to confirm; in automation (no terminal) pass `--yes` (or `LIB_ASSUME_YES=true`), or it exits 2.
 ---
 
 ## Step 12: Database backup
