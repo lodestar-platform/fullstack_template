@@ -216,6 +216,8 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
 | `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments (`-h` prints the usage; a stray argument is exit 2) |
 | `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments (`hadolint.sh` lints the tracked `Dockerfile*` and `*.Dockerfile`, not `Containerfile`) |
+| `check-secrets.sh` | CI only (`ci.yml`, job `repo`, not a git hook); a person may run it from the repository root | `scripts/ci/check-secrets.sh`, no arguments; it opens every `*.yaml` and `*.yml` that has `secret` in its name or a `kind: Secret` line, and reads them with `scripts/ci/check_secrets.py` (python3) |
+| `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
 | `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; needs the pinned yq, `scripts/tools.sh install yq`; it fetches the pinned composite actions and follows what they call at any depth) |
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
