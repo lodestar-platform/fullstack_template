@@ -45,7 +45,8 @@ _setup_vuln_verbose() {
   export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   export REPO_ROOT="$BATS_TEST_TMPDIR/repo"
   printf 'BACKEND_IMAGE=registry.example/backend:local-abc\n' > "$SEC_OUTPUT_DIR/scan.env"
-  cat > "$SEC_OUTPUT_DIR/grype/summary.txt" <<'SUM'
+  export STUB_SUMMARY_SEED="$BATS_TEST_TMPDIR/summary.seed"
+  cat > "$STUB_SUMMARY_SEED" <<'SUM'
 ============================================================
  Grype Summary (per component)
 ============================================================
@@ -63,7 +64,8 @@ SUM
 JSON
   cat > "$bindir/scan-vulnerabilities.sh" <<'EOF'
 #!/usr/bin/env bash
-# The real frozen script writes these artifacts; the stub just leaves them in place.
+# The real frozen script writes the summary (the runner removes the old one first); the stub copies it in.
+cp "$STUB_SUMMARY_SEED" "$SEC_OUTPUT_DIR/grype/summary.txt"
 exit 0
 EOF
   chmod +x "$bindir/scan-vulnerabilities.sh"
