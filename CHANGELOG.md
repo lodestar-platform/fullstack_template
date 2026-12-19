@@ -103,6 +103,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`scan-vulnerabilities.sh` no longer reports a clean scan when grype fails while writing a report, and it refuses stray options.** A failed `grype` run for the JSON or SARIF report left an empty report, printed "No vulnerabilities found" and exited 0; it now removes the partial report, names grype and its exit code, and exits 1 (the findings gate, from the separate `--fail-on` run, is unchanged and still exits 1). An unknown option, a missing option value and positional words now exit 2 instead of being reported or ignored while the scan went on. Release and local call sites pass none of these. **Nothing to do when adopting:** a call of your own that passes a stray option or word needs it removed.
 - **`require_env_keys` in `scripts/lib/common.sh` checks every key it is given.** It took its second argument for an array name and never checked that key, so `require_env_keys A B` passed with `B` missing. Its message is unchanged; its exit code is now 2 (see Changed).
 - **`scripts/swagger-ui-sri.sh` run with no version exits 2.** It exited 1 through the `${1:?}` expansion; it now prints the usage line and exits 2. Adopters need no change.
+- **`scripts/rebuild-and-roll.sh --env` no longer aborts when the values file has no image tag.** The last line of `resolve_env` was `[ -n "${tag}" ] && …`, which returned 1 under `set -e`; it is now an `if`. Adopters need no change.
 
 ### Security
 
