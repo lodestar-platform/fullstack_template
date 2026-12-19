@@ -66,7 +66,7 @@ Run all four; a scanner is done only when all are green.
 - **Real end-to-end:** `./devsec.sh <name>` (single step) and
   `DRY_RUN=true ./devsec.sh all` (dry-run, no side effects). For an advisory
   scanner confirm the run writes `output/<name>/report.json` with `.status`
-  GREEN/RED/INCOMPLETE/SKIPPED and the process exits 0 (ERROR, a tool error, exits 1); for a gate scanner confirm a finding
+  GREEN/RED/INCOMPLETE/SKIPPED and the process exits 0 (ERROR, a tool error or nothing scanned, exits 1); for a gate scanner confirm a finding
   makes `./devsec.sh all` stop the chain and fail the `summary` gate.
 
 Record delivered verification as `VERIFIED:` lines in your plan or

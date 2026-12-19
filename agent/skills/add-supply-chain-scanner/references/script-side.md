@@ -201,6 +201,9 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    valid: `.status`=ERROR, exit 1, an empty SARIF, never a clean or a finding.
 4. **Install-fail / no toolchain** — honest `SKIPPED` (`.status`=SKIPPED, `exit 0`,
    `[[ "$output" != *"ERROR @"* ]]`), never a false clean.
+5. **An input the tool could not scan** (per-input scanners) — not "0 issues": some
+   not scanned and no finding is `INCOMPLETE` (exit 0), none scanned or an unreadable
+   manifest is `ERROR` (exit 1, not `die`, which exits 2).
 
 ## Anatomy of a scanner script — `infra/security/local/scan-<name>.sh`
 
@@ -227,7 +230,8 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    reports, and check them (present, not empty, valid, nothing left out).
 9. Write SARIF `<name>.sarif` (`version:"2.1.0"`, empty-doc
    fallback) for the code scanning upload.
-10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR; INCOMPLETE too in the Kubernetes and malware scanners) — what
+10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR, and INCOMPLETE when an input was
+    left out, see `scan-malware-heuristic.sh` and `scan-k8s.sh`) — what
     `_report_status`/bats assert.
 11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
 12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).
@@ -244,7 +248,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    failing `TOOLS_INSTALLER`/`pip` stub → asserts degrade to SKIPPED.
 5. A fixture helper writing a lockfile/`pyproject.toml` the scanner can read;
    `mkdir -p "$BATS_TEST_TMPDIR/out"`.
-6. Cases: clean / finding / tool error→ERROR / left-out input→INCOMPLETE / install-fail→SKIPPED (see above), with a stand-in that exits as the measured tool does.
+6. Cases: clean / finding / tool error→ERROR / install-fail→SKIPPED, and left-out input→INCOMPLETE for a per-input scanner (see above), with a stand-in that exits as the measured tool does.
 7. Assert via `yq`/`jq`; assert no-hard-die via `[[ "$output" != *"ERROR @"* ]]`.
 8. Wire the CI job, the `cmd_*` in `devsec.sh`, and the module-var seam so all
    three call the same script.

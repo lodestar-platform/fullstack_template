@@ -33,7 +33,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `DEPLOY_ENV` | `dev` | every `k8s-*` target, `db-backup`: selects `charts/your-service-name/values.<DEPLOY_ENV>.yaml` |
 | `DEPLOY_RELEASE` | `your-service-name` | the same targets, except `k8s-pods` and `k8s-services` (they read the namespace `your-service-name-<DEPLOY_ENV>` as written) |
 | `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
-| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`) |
+| `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
 | `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
@@ -156,7 +156,7 @@ These wrap [`infra/security/local/devsec.sh`](../infra/security/local/README.md)
 | `make security-local` | the full chain: bootstrap, build, then every step |
 | `make security-build` | build the images locally and write `scan.env` |
 | `make security-tools` | check, and provision, the local security tooling: syft, grype and grant install into the repo's `.tools/bin` (no sudo), yq and jq from the repo's pins; `TOOLS_DEST=<dir>` installs syft, grype and grant elsewhere (a directory you can write to) |
-| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics, IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED; `security-k8s` exits 1 with status ERROR when Kubescape fails (not on findings) |
+| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics (exit 1 when nothing could be scanned or a manifest cannot be parsed; no manifest at all is SKIPPED), IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED; `security-k8s` exits 1 with status ERROR when Kubescape fails or its reports cannot be trusted (not on findings; a scan that left files out is INCOMPLETE, exit 0) |
 | `make security-sbom-quality` | score the SBOM's quality and NTIA compliance (report-only) |
 | `make security-sbom-validate` | validate the SBOM against the CycloneDX schema (report-only) |
 | `make security-report` | one screen over the scan JSON: SBOM, vulnerabilities, OSV, VEX, license (read-only, runs no scanner) |
@@ -183,7 +183,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 
 | Script | Who runs it | By hand |
 |---|---|---|
-| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE`, `--release NAME`, `--dry-run`; `--help` lists them |
+| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the script never prints the value: it shows `KEY=***`; helm's own error for a malformed one can show part of it), `--release NAME`, `--dry-run`; `--help` lists them |
 | `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |
 | `migrate-to-bootstrap.sh` | a cluster admin, once, for a release made by an older chart | [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
