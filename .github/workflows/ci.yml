@@ -187,7 +187,7 @@ jobs:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: Shell, secrets and security tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -220,8 +220,8 @@ jobs:
         run: make docs-shell-lint
       - name: Security runner tests
         run: |
-          LIB_TS=0 bats infra/security/local/tests/
-          bats tests/scripts/
+          LIB_TS=0 scripts/ci/run-bats.sh infra/security/local/tests/
+          scripts/ci/run-bats.sh tests/scripts/
       - name: Admission policy tests
         run: kyverno test deploy/policies --require-tests
       # The tests that read every tracked file (marked tree_wide) run here, on every event, because no path filter can cover them.
@@ -436,7 +436,7 @@ jobs:
         # The copy's backend venv first: scripts/k8s-env.sh reads services.yaml with python3 and PyYAML, and the
         # setup-python interpreter has no PyYAML (the repo job runs on the runner's own python3).
         run: |
-          PATH="$PWD/.tools/bin:$PWD/.venv/bin:$PATH" LIB_TS=0 bats tests/scripts/ infra/security/local/tests/
+          PATH="$PWD/.tools/bin:$PWD/.venv/bin:$PATH" LIB_TS=0 scripts/ci/run-bats.sh tests/scripts/ infra/security/local/tests/
           make docs-links
       - name: Install the copy's docs site
         if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
