@@ -133,3 +133,12 @@ track() { mkdir -p "$(dirname "$1")"; echo "FROM scratch" > "$1"; git add "$1"; 
   run grep -E 'mapfile .*< <\(' "$SCRIPT"
   [ "$status" -eq 1 ]
 }
+
+@test "documents next to a real Containerfile are not linted, and a folder name with a space is" {
+  track "my app/Containerfile"
+  track docs/Containerfile.md
+  track docs/Dockerfile.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls)" = "hadolint my app/Containerfile" ]
+}

@@ -22,7 +22,7 @@
 #
 # Usage: verify-base-images.sh [-h | --help] [--list] [--] [Dockerfile ...]
 #   default files: every tracked Dockerfile (Dockerfile, Dockerfile.*, *.Dockerfile, Containerfile, Containerfile.*,
-#   *.dockerfile) outside tests/
+#   *.dockerfile) outside tests/, and not a document (.md, .markdown, .txt, .rst, .adoc)
 # Env:   COSIGN (default cosign), BASE_IMAGES_UNSIGNED (default: the .tsv next to this script),
 #        BASE_IMAGES_ATTEMPTS (a number from 1, default 3), BASE_IMAGES_BACKOFF (whole seconds, 0 or a number
 #        without a leading zero, default 5; attempt n waits n times that). An empty value means the default.
@@ -72,7 +72,7 @@ if [[ ${#files[@]} -eq 0 ]]; then
   cd "${root}"
   # -z: git then prints a path with a letter outside ASCII as it is, not quoted.
   mapfile -d '' -t files < <(git ls-files -z -- '*Dockerfile*' '*Containerfile*' '*.dockerfile' \
-    | grep -zE '(^|/)((Docker|Container)file(\..*)?|[^/]*\.[Dd]ockerfile)$' | grep -zEv '(^|/)tests/' || true)
+    | grep -zE '(^|/)((Docker|Container)file(\..*)?|[^/]*\.[Dd]ockerfile)$' | grep -zEv '(^|/)tests/|\.(md|markdown|txt|rst|adoc)$' || true)
   [[ ${#files[@]} -gt 0 ]] || { echo "::error::no tracked Dockerfile found, nothing could be checked" >&2; exit 3; }
 fi
 
