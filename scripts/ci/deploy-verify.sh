@@ -136,6 +136,7 @@ health() {
   [[ -n "$pod" ]] || fail "no $comp pod to check"
   dir="$(mktemp -d)" # private (mode 700); removed with the forward
   log="$dir/port-forward.log"
+  : >"$log" # the background child opens it later than the first read can come
   "${K[@]}" port-forward "pod/${pod}" ":${port}" >"$log" 2>&1 &
   pf=$!
   # A run that exits or is stopped mid-check must not leave the forward running.
