@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from tests.supply_chain._pins import lock_entry, pin
+from tests.supply_chain._script_text import normal
 from tests.supply_chain._workflows import (
     ACTIONS,
     REPO,
@@ -402,40 +403,42 @@ def test_each_deploy_job_runs_the_one_deploy_script() -> None:
 
 
 def test_the_script_deploys_by_digest_and_rolls_back_to_the_recorded_revision() -> None:
-    assert "container_matrix.py" in SCRIPT
-    assert "--deploy-matrix --select" in SCRIPT
-    assert "^sha256:[0-9a-f]{64}$" in SCRIPT
-    assert "--rollback-on-failure" in SCRIPT
-    assert "--wait" in SCRIPT
+    script = normal(SCRIPT)
+    assert "container_matrix.py" in script
+    assert "--deploy-matrix --select" in script
+    assert "^sha256:[0-9a-f]{64}$" in script
+    assert "--rollback-on-failure" in script
+    assert "--wait" in script
     # The one --set is the placeholder guard; every other value comes from a values file.
-    assert SCRIPT.count("--set") == 1
-    assert 'select(.status == "deployed")' in SCRIPT
-    assert 'helm rollback "$RELEASE" "$recorded"' in SCRIPT
-    assert "helm rollback" in SCRIPT
+    assert script.count("--set") == 1
+    assert 'select(.status == "deployed")' in script
+    assert 'helm rollback "$RELEASE" "$recorded"' in script
+    assert "helm rollback" in script
     assert (
-        SCRIPT.index('recorded="$(')
-        < SCRIPT.index('helm upgrade --install "$RELEASE"')
-        < SCRIPT.index("if ! checks")
-        < SCRIPT.index('helm rollback "$RELEASE"')
+        script.index('recorded="$(')
+        < script.index('helm upgrade --install "$RELEASE"')
+        < script.index("if ! checks")
+        < script.index('helm rollback "$RELEASE"')
     )
-    assert "no earlier deployed revision" in SCRIPT
-    assert 'case "$DEPLOY_ENV" in\n  dev|qa|production)' in SCRIPT
+    assert "no earlier deployed revision" in script
+    assert re.search(r'case "\$DEPLOY_ENV" in\ndev ?\| ?qa ?\| ?production\)', script)
 
 
 def test_the_deploy_refuses_placeholder_values() -> None:
+    script = normal(SCRIPT)
     """Only the real deploy turns the chart's placeholder guard on; CI renders leave it off."""
-    upgrade = SCRIPT[SCRIPT.index('helm upgrade --install "$RELEASE"') :]
+    upgrade = script[script.index('helm upgrade --install "$RELEASE"') :]
     upgrade = upgrade[: upgrade.index("|| helm_rc=$?")]
     # The upgrade takes the discovery render's values plus the guard. The discovery render runs
     # before the release digests are set, so it leaves the guard off (it is not a deploy).
     assert '"${release_values[@]}"' in upgrade
-    values = re.search(r"^release_values=\((.*)\)$", SCRIPT, re.MULTILINE)
+    values = re.search(r"^release_values=\((.*)\)$", script, re.MULTILINE)
     assert values
     assert values.group(1) == '"${discovery_values[@]}" --set guards.rejectPlaceholders=true'
-    discovery = re.search(r"^discovery_values=\((.*)\)$", SCRIPT, re.MULTILINE)
+    discovery = re.search(r"^discovery_values=\((.*)\)$", script, re.MULTILINE)
     assert discovery
     assert "rejectPlaceholders" not in discovery.group(1)
-    assert 'helm template "$RELEASE" "$CHART_DIR" "${discovery_values[@]}"' in SCRIPT
+    assert 'helm template "$RELEASE" "$CHART_DIR" "${discovery_values[@]}"' in script
     chart_ci = (WORKFLOWS / "reusable-chart.yml").read_text(encoding="utf-8")
     assert "rejectPlaceholders" not in chart_ci
 

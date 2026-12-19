@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.supply_chain._script_text import normal
+
 pytestmark = pytest.mark.tree_wide
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,8 +76,8 @@ def test_the_migration_is_one_script_that_passes_the_current_charts_values() -> 
     section = section[: section.index("\n---")]
     assert "scripts/migrate-to-bootstrap.sh" in section
     assert not re.search(r"^helm upgrade", section, re.MULTILINE), "the doc restates the script"
-    script = (ROOT / "scripts" / "migrate-to-bootstrap.sh").read_text("utf-8")
-    code = "\n".join(ln for ln in script.splitlines() if not ln.lstrip().startswith("#"))
+    script = normal((ROOT / "scripts" / "migrate-to-bootstrap.sh").read_text("utf-8"))
+    code = "\n".join(ln for ln in script.splitlines() if not ln.startswith("#"))
     assert "reuse-values" not in code
     assert 'values=(-f "$CHART/values.$DEPLOY_ENV.yaml")' in code
 

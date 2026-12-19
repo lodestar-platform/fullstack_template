@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.supply_chain._script_text import normal
+
 ROOT = Path(__file__).resolve().parents[2]
 DEADLINE = int(
     yaml.safe_load((ROOT / "charts/your-service-name/values.yaml").read_text())["rollout"][
@@ -83,7 +85,7 @@ def test_each_wait_is_below_the_progress_deadline(where: str, duration: str) -> 
 
 def test_the_one_path_that_may_wait_as_long_rolls_back_on_failure() -> None:
     """deploy-env.sh's upgrade waits DEPLOY_TIMEOUT with --rollback-on-failure (see the module)."""
-    script = (ROOT / "scripts/ci/deploy-env.sh").read_text()
+    script = normal((ROOT / "scripts/ci/deploy-env.sh").read_text())
     flags = (
         "--rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs "
         '--timeout "$DEPLOY_TIMEOUT"'
