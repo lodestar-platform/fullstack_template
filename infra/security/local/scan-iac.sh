@@ -70,6 +70,7 @@ CHECKOV_BIN="${CHECKOV_BIN:-checkov}"                    # overridable: the test
 YQ_BIN="${YQ_BIN:-yq}"                                   # overridable: the test seam
 CARGO_BIN="${CARGO_BIN:-cargo}"                          # overridable: the test seam
 RUSTC_BIN="${RUSTC_BIN:-rustc}"                          # overridable: the test seam
+PIP_BIN="${PIP_BIN:-pip}"                                # overridable: the test seam
 # The IaC surfaces Checkov scans in the repository (array, so the words split into separate
 # argv). `kubernetes` is Checkov's accepted framework token (the old `k8s` alias was dropped
 # in Checkov 3.x — passing it aborts with "Invalid frameworks specified: k8s"). The rendered
@@ -126,16 +127,20 @@ ck_version="$(cfg '.tools_pip.checkov')"
 [[ -n "$ck_version" ]] || die "no pinned Checkov version (add .tools_pip.checkov to ${CONFIG_FILE##*/})"
 
 if ! command -v "$CHECKOV_BIN" >/dev/null 2>&1; then
+  if [[ "$DRY_RUN" != "true" ]] && ! command -v "$PIP_BIN" >/dev/null 2>&1; then
+    _skip "checkov ${ck_version} unavailable: no pip here to install it (activate a virtual environment, or put checkov on PATH)"
+    exit 0
+  fi
   warn "checkov missing — installing ${ck_version} via pip"
   # Best-effort, never a gate: a failed install degrades to SKIPPED below. Without a Rust
   # toolchain take wheels only (rustworkx would otherwise start a source build that cannot
   # succeed); with one allow the build: the CI leg's Python 3.13 has no wheel of the
   # rustworkx 0.13 that Checkov 3.2.341 pins, so the runner builds it.
   if command -v "$CARGO_BIN" >/dev/null 2>&1 || command -v "$RUSTC_BIN" >/dev/null 2>&1; then
-    run pip install --no-cache-dir --disable-pip-version-check "checkov==${ck_version}" \
+    run "$PIP_BIN" install --no-cache-dir --disable-pip-version-check "checkov==${ck_version}" \
       || warn "checkov install failed — the scan degrades to SKIPPED if the tool is still absent"
   else
-    run pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: "checkov==${ck_version}" \
+    run "$PIP_BIN" install --no-cache-dir --disable-pip-version-check --only-binary=:all: "checkov==${ck_version}" \
       || warn "checkov install failed (no Rust toolchain for the rustworkx dep, no matching wheel) — the scan degrades to SKIPPED"
   fi
 fi

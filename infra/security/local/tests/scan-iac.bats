@@ -1139,6 +1139,18 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   [[ "$output" != *"ERROR @"* ]]                                 # did not hard-die via trap_err
 }
 
+@test "no pip here: SKIPPED says so and names the way out, and nothing is installed" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stub_install_fail
+  export PIP_BIN="$BATS_TEST_TMPDIR/no-such-pip"
+  root="$(_repo)"
+  run bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  [ "$status" -eq 0 ]
+  [ "$(yq -r '.status' "$SEC_OUTPUT_DIR/iac/report.json")" = "SKIPPED" ]
+  [[ "$output" == *"checkov "*" unavailable: no pip here to install it (activate a virtual environment, or put checkov on PATH)"* ]]
+  [[ "$output" != *"Rust"* && "$output" != *"installing"* && "$output" != *"command not found"* && "$output" != *"ERROR @"* ]]
+}
+
 @test "with a Rust toolchain present, installs checkov allowing a source build (pip WITHOUT --only-binary)" {
   SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   _stub_pip 0
