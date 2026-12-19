@@ -14,6 +14,7 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/port-forward.sh"
   stubs_init
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES
@@ -34,7 +35,7 @@ YAML
   # kubectl: a reachable cluster; a port-forward exits at once (a dead tunnel) with STUB_PF_RC (default 1).
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] ;;
+  *" --raw /version "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] && echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) exit "${STUB_PF_RC:-1}" ;;
 esac'
 }
@@ -43,7 +44,7 @@ esac'
 stub_held_tunnel() {
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) exec "$REAL_SLEEP" 30 ;;
 esac'
 }
@@ -113,10 +114,10 @@ py_fail_at() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"ns=ns1"* ]]
   [[ "$output" != *"nothing was started"* ]]
-  stub_called "kubectl cluster-info"
+  stub_called "kubectl --request-timeout=30s get --raw /version"
   STUB_NO_CLUSTER=1 run bash "$SCRIPT" -n ns1 --list
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ no reachable Kubernetes cluster"* ]]
+  [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
 }
 
 @test "--only and --port shape the preview" {
@@ -196,7 +197,7 @@ py_fail_at() {
 @test "live: a tunnel that died at once is an error naming the service, the port and kubectl's message, exit 1" {
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) echo "error: services \"fx-backend\" not found" >&2; exit 1 ;;
 esac'
   stub_fastsleep
@@ -219,7 +220,7 @@ esac'
   # backend stays up (it never opens its port 1 either, a warning), frontend dies at once.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *fx-frontend*) echo "error: unable to forward port" >&2; exit 1 ;;
   *" port-forward "*) echo $$ > "$BATS_TEST_TMPDIR/pf.pid"; exec /usr/bin/sleep 30 ;;
 esac'
@@ -237,7 +238,7 @@ esac'
   # probe gave up and before the final check.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*)
     for ((i = 0; i < 300; i++)); do
       [[ "$(grep -c "^sleep " "$STUB_LOG")" -ge 20 ]] && break
@@ -259,7 +260,7 @@ esac'
   # The stub tunnel listens on its local port (arg 5 is LOCAL:REMOTE) until the script's trap kills it.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) exec python3 -I -c "
 import socket, sys, time
 s = socket.socket(); s.bind((\"127.0.0.1\", int(sys.argv[1]))); s.listen(1); time.sleep(30)" "${5%%:*}" ;;
@@ -284,7 +285,10 @@ esac'
 @test "kubectl port-forward never carries a --request-timeout" {
   run bash "$SCRIPT" -n ns1 --no-wait
   stub_called "kubectl port-forward -n ns1 deployment/fx-backend 8000:8000"
-  run ! grep -e '--request-timeout' "$STUB_LOG"
+  # the only line with a limit is the cluster check; a limit on a follow or a tunnel would end it
+  [ "$(grep -c -e '--request-timeout' "$STUB_LOG")" -ge 1 ]
+  other="$(grep -e '--request-timeout' "$STUB_LOG" | grep -vxF 'kubectl --request-timeout=30s get --raw /version' || true)"
+  [ -z "$other" ]
 }
 
 @test "the preview keeps the same lines on stderr and stdout: nothing new on stderr" {

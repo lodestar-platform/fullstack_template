@@ -425,6 +425,10 @@ def test_the_drift_job_checks_the_actions_that_pinned_actions_call() -> None:
     names = [s.get("name") for s in steps]  # type: ignore[attr-defined]
     check = next(s for s in steps if "nested-actions-check.sh" in s.get("run", ""))  # type: ignore[attr-defined]
     assert check["run"] == 'PATH="$PWD/.tools/bin:$PATH" scripts/ci/nested-actions-check.sh'
+    # The check reads the YAML with the pinned yq: the job installs it next to jq, before the check.
+    install = next(s for s in steps if s.get("run") == "scripts/tools.sh install jq yq")  # type: ignore[attr-defined]
+    assert install["name"] == "Install the pinned jq and yq"
+    assert names.index(install["name"]) < names.index(check["name"])
     # After the checksum check, with the same read-only token.
     assert names.index(check["name"]) > max(
         i for i, n in enumerate(names) if n and "checksums" in n

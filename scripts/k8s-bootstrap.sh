@@ -48,7 +48,7 @@
 # stdout is the YAML (or the "k8s-bootstrap: ..." line of --create-secrets), nothing else. Only --create-secrets
 #      changes anything, so only it prints the run banner and the step table (on stderr); a render prints neither.
 # Exit codes: 0 ok; 2 a bad argument, a missing helm, yq or kubectl, a failed check, a failed `kubectl get`,
-#      a failed second create (its first is removed again) or a bash older than 4 for --create-secrets; else
+#      a failed second create (its first is removed again) or a bash older than 4 (every mode stops); else
 #      the exit code of a failing helm or yq, and kubectl's own when the FIRST create fails; 130 / 143 / 129
 #      stopped by INT / TERM / HUP in --create-secrets (its temporary directory is removed first).
 # ===========================================================================
@@ -65,13 +65,6 @@ DIR="$REPO_ROOT/infra/k8s/bootstrap"
 CHART="$REPO_ROOT/charts/your-service-name"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
-# bad_arg ARG: refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of one
-# (--name or -x, up to the first "="): any other text may be a value, or half of one.
-bad_arg() {
-  local n="${1%%=*}"
-  [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)"
-  die "unknown option '$n' (try --help)"
-}
 # need_value OPTION COUNT WORD: an option's value is a word that is present, not empty and does not start with "-".
 # A forgotten value would otherwise take the next option (perhaps a --chart-set KEY=PASSWORD) and print it later;
 # the text is never printed.
@@ -83,9 +76,6 @@ values_file() {
   [[ "$2" != *=* ]] || die "$1 needs an existing file: a values file is meant here, a single chart value is given with --chart-set KEY=VALUE (the text given is not printed)"
   die "$1 needs an existing file, not: $2"
 }
-# A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm. The text given is
-# not printed: a word after --release may be the next option, or half of a value.
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
 
 # The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
 ORIG_ARGS=() prev=""
@@ -107,7 +97,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --release|--namespace)
       need_value "$1" $# "${2-}"
-      label "$1" "$2"
+      need_label "$1" "$2"
       if [[ "$1" == --release ]]; then release="$2"; else namespace="$2"; fi
       shift 2 ;;
     --chart-values)
@@ -126,7 +116,7 @@ while [[ $# -gt 0 ]]; do
       files+=("$2"); args+=(-f "$2"); shift 2 ;;
     --create-secrets) create_secrets=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) bad_arg "$1" ;;
+    *) refuse_arg "$1" ;;
   esac
 done
 
@@ -137,22 +127,17 @@ command -v yq >/dev/null 2>&1 || die "yq is required to read the config (scripts
 conf() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${files[@]}"; }
 
 release="${release:-$(conf release)}"
-label release "$release"
+need_label release "$release"
 namespace="${namespace:-$(conf namespace)}"
 namespace="${namespace:-${release}-$(conf environment)}"
-label namespace "$namespace"
+need_label namespace "$namespace"
 
 # --create-secrets: the previews' database password, generated here once and shared by every preview
 # (the preview deployer can read every Secret of the namespace, so a password per preview would
 # separate nothing). Values go to kubectl in files only this user can read, never on a command line.
 if [[ -n "$create_secrets" ]]; then
-  ((BASH_VERSINFO[0] >= 4)) || die "--create-secrets needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)"
   # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
-  DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused
-  if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
-    exit 2
-  fi
+  need_request_limit --no-text
   # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell
   # whether the server went on to create the Secret, and the "only one exists" refusal would then trip a re-run.
   limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
@@ -211,7 +196,7 @@ chart_args=(-f "$CHART/values.${DEPLOY_ENV}.yaml" -n "$namespace")
 for f in "${chart_files[@]:2}"; do chart_args+=(-f "$f"); done
 for key in fullname:fullnameOverride nameOverride:nameOverride serviceAccountName:serviceAccount.name; do
   value="$(conf "${key%%:*}")"
-  [[ -z "$value" ]] || { label "${key%%:*}" "$value"; chart_args+=(--set-string "${key##*:}=$value"); }
+  [[ -z "$value" ]] || { need_label "${key%%:*}" "$value"; chart_args+=(--set-string "${key##*:}=$value"); }
 done
 # The bootstrap's own sets come last: helm applies the last --set of a key, so a forwarded
 # rbac.create=false cannot drop the app's Role.
