@@ -4,7 +4,7 @@
 # shell-standard.bats: every script the template owns follows the shell standard. Each rule is a function that takes files and
 # prints "path:line: what is wrong". One test runs every rule over the owned scripts and expects no line; one test shows every rule
 # on a bad and a good fixture, so a rule that never fails is seen. A script you add is outside the lists below until you add it
-# to one (scripts/README.md, "Writing a script"); a script you delete from the tree is skipped.
+# to one (wiki/scripts.md, "Writing a script"); a script you delete from the tree is skipped.
 # -----------------------------------------------------------------------------
 
 bats_require_minimum_version 1.5.0

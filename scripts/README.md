@@ -53,37 +53,15 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   image tag from the chart's values file (`lib_helm_ns` + `lib_helm_values_file` in
   `lib/common.sh`) — so the script and the manifests can never drift. Explicit
   `--namespace` / `--tag` still win.
-- **Secret safety.** Secrets are parsed without `source` (no code execution),
-  scripts **refuse to run as root**. `load_env_file` registers for redaction the passwords inside every value that is a URL,
-  the value of a key with a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, APIKEY, DSN or CREDENTIAL, and the
-  secret parts of an `OTLP_HEADERS` value; flags (`true`), numbers of a `_MINUTES`-style key and paths or names (`_FILE`,
-  `_DIR`, `_NAME` ...) stay readable. `redact_add_url URL` registers the passwords of one URL, and `mask_conn` hides them in a
-  printed URL. `log_step`, `log_info`, `log_meta`, `log_ok`, `log_warn`, `log_err` and `die` print registered values as `***`.
-  are **never printed** (`secrets.sh` shows a key as `KEY -> ****`: nothing of the value, not its length), and the secret
-- **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
-  with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
-  and `step_begin`/`step_end` with a `summary` table printed at exit. `summary [RC]` prints it early or with a given exit code; a closed stderr cannot change the exit status. The `log_*` helpers stay.
-- **Guards (S30-S33).** `need_tool NAME...` (missing tool: ✗ and `make tools`, exit 127), `need_env KEY...`
-  (set and non-empty; one ✗ naming all missing, never a value, exit 2), `need_file PATH...` (exists, regular,
-  readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
-  and `refuse_root` (exit 2). `need_cmd` (missing command: exit 127), `require_env_keys` (the `ENVV` keys; missing or empty: exit 2)
-  and `assert_non_root` (exit 1) keep working.
-- **yq.** `yq_show_cause FILE ERRFILE YQ-ARGS...` runs yq, passes its output and exit code through, keeps yq's message in ERRFILE (a path in the caller's work folder) and prints it as one warning line when yq fails on an existing FILE.
-- **Arguments.** `refuse_arg ARG` refuses a word (exit 2) and prints it only when it has the form of an option (`--name` or `-x`, up to the `=`); `need_label NAME VALUE` wants a DNS-1123 label and never prints a refused value.
-- **Cluster check.** `need_request_limit [--no-text]` sets and checks `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30 when unset;
-  a positive whole number with no leading zero; else exit 2, `LIB_EXIT` overrides; `--no-text` keeps the refused text out
-  of the message). `require_kube` runs one `kubectl --request-timeout=Ns get --raw /version`, wants a `gitVersion` in the answer, and
-  exits 1 otherwise with a message that leaves out kubectl's own error and the answer (they hold the server's address).
-  Where a `timeout` that knows `--foreground` exists the call ends at the limit plus 5 seconds, even in a kubeconfig sign-in plugin that waits for
-  you; without one (macOS without coreutils, BusyBox) only the limit holds. The script never repeats the call, but
-  client-go repeats a request that gets a Retry-After. Its input is closed, so a context without credentials fails at once.
-- **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
-  `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
-  `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`
-  unattended; `--yes` never answers it (2 with no terminal). `run_lock NAME` takes a non-blocking `flock` and, when
-  held, names the holder's pid and command (exit 2); it skips a lock directory whose parent group or others can write (unless it has the sticky bit), and tries the next one. `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
-  with doubling delay; it does not retry exit 2 or a signal.
-- **Bash 4 or newer.** The library's first statement refuses an older bash (macOS's own is 3.2) with one line and exit 2.
+- **Secret safety.** Secrets are parsed without `source` (no code execution), scripts **refuse to run as root**, and a
+  value is **never printed** (`secrets.sh` shows a key as `KEY -> ****`: nothing of the value, not its length).
+  Values that a script has registered print as `***`.
+- **Questions and limits.** A question that is destructive is answered with `--yes`, except a break-glass one: it needs
+  the exact operation name typed on the terminal, or `LIB_BREAK_GLASS=<operation>` when unattended (`--yes` never
+  answers it; with no terminal it exits 2). `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30; a positive whole number with
+  no leading zero, else exit 2) limits each short `kubectl` call. The scripts need bash 4 or newer.
+- **For people who write a script.** The library functions, the exit codes and the rules are on
+  [Shell scripts: rules and libraries](../wiki/scripts.md).
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).
@@ -129,17 +107,6 @@ services:
 | `curl` | an image that ships curl | curl is installed |
 | `wget` | an image with busybox | busybox `wget` |
 | `node` | `node:*-slim` (frontend) | global `fetch`, no curl |
-
----
-
-## Writing a script
-
-1. Copy `scripts/skeleton.sh` to a new name (an area word, then a verb) and delete what you do not need. It shows each convention once: the header with Usage and Exit codes, `source` of `lib/common.sh` (it refuses a bash older than 4), `parse_common_flags`, `need_tool`, `run`, `confirm`, a temp folder removed through `exit_hook_add`, and a `curl` call with `--max-time` and `--connect-timeout`.
-2. Add the file to `OWNED_RUN` (or `OWNED_LIB` for a library that is sourced, never run) at the top of `tests/scripts/shell-standard.bats`, give it a bats file that names it, and make it executable in git (a library is not).
-3. Run `bats tests/scripts/shell-standard.bats`. It prints one line per fault as `path:line: what is wrong`. Fix the script.
-4. A rule that does not fit gets a comment on one line, `# standard SNN: the reason`, in the script. The test counts these comments (`# deviations: N`); a comment without a reason fails. Use it only when the script must differ for a real reason (a checker that collects findings runs without `-e`; a file that tests source must change no option), never to skip work.
-
-Your own scripts are outside the test until you list them.
 
 ---
 
@@ -516,17 +483,3 @@ carry only stable identity (`app.kubernetes.io/name` + `instance`), never
 > deployment is correct (Postgres Running, migration completed, backend on real
 > Postgres). `smoke-test.sh` is the inner gate: it exercises the live HTTP API
 > once you've port-forwarded. Run `e2e.sh` first, then `smoke-test.sh`.
-
----
-
-## Conventions for contributors
-
-When you add a script here, match the house style:
-
-1. `source …/lib/common.sh`; `set -Eeuo pipefail`; an ERR trap naming the script.
-2. Log through `log_*`, frame phases with `lib_banner` / `lib_sep`.
-3. Support `--dry-run` (route mutating commands through `run` / `run_sh`).
-4. Resolve the namespace via the standard precedence; never hard-code it.
-5. Never print a secret whole; refuse root for anything that handles secrets.
-6. Read structure from `services.yaml`; resolve env-specific namespace/tag from the
-   chart's values file via `lib/common.sh`; keep values out of code.
