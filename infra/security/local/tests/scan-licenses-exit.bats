@@ -89,12 +89,22 @@ exit "${GRANT_CHECK_RC:-0}"'
   [[ "$output" == *"Mode=check"* ]]
 }
 
-@test "a config without license.policy_file reads as the policy file 'null' and turns check mode on" { # bug: fixed in T2c3
+@test "a config without license.policy_file lists, says so on stderr and never passes a policy named null" {
   printf 'output:\n  base: out\n' > "$CONFIG_FILE"
-  run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
+  run --separate-stderr bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Mode=check"* ]]
-  stub_called "-c null"
+  [[ "$stderr" == *"No license policy (license.policy_file unset"* ]]
+  [[ "$output" == *"Mode=list"* ]]
+  run ! stub_called "grant check"
+  run ! stub_called "null"
+}
+
+@test "an empty license.policy_file also warns, and -L stays silent about it" {
+  run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
+  [[ "$output" == *"No license policy"* ]]
+  run bash "$SCRIPT" -q -L -s "$SBOMS" -O "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"No license policy"* ]]
 }
 
 @test "a missing SBOM directory exits 2" {
@@ -130,8 +140,40 @@ exit "${GRANT_CHECK_RC:-0}"'
   [[ "$output" == *"Invalid option -s"* ]]
 }
 
-@test "positional words are ignored and the scan runs" { # bug: fixed in T2c3
+@test "a positional word exits 2 and names it" {
   run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT" stray
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unexpected argument: stray"* ]]
+  [ ! -e "$OUT/grant/summary.json" ]
+}
+
+@test "a config without a license key and a ./infra/security/grant.yaml checks against that file" {
+  printf 'output:\n  base: out\n' > "$CONFIG_FILE"
+  mkdir -p infra/security
+  printf 'policy: x\n' > infra/security/grant.yaml
+  run --separate-stderr bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"License scan complete."* ]]
+  [[ "$output" == *"Mode=check"* ]]
+  [[ "$stderr" != *"No license policy"* ]]
+  stub_called "-c infra/security/grant.yaml"
+}
+
+@test "a -c file that does not exist exits 2 and names it" {
+  run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT" -c "$BATS_TEST_TMPDIR/grnt.yaml"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"License policy not found: $BATS_TEST_TMPDIR/grnt.yaml"* ]]
+  run ! stub_called "grant check"
+}
+
+@test "a license.policy_file that does not exist exits 2 and names it" {
+  printf 'license:\n  policy_file: missing.yaml\n' > "$CONFIG_FILE"
+  run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"License policy not found: missing.yaml"* ]]
+}
+
+@test "an empty -c exits 2" {
+  run bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT" -c ""
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"-c needs a policy file"* ]]
 }
