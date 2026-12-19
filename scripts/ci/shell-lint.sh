@@ -15,10 +15,54 @@
 # `mapfile` (bash-only). A script file run as `bash …` also makes the gate
 # itself lintable (it is a tracked *.sh) and testable.
 #
-# Usage: shell-lint.sh [SHELLCHECK]
+# Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary)
 set -euo pipefail
 
 SHELLCHECK_BIN="${1:-shellcheck}"
+SHFMT_BIN="${SHFMT:-shfmt}"
+OPTIONAL_CHECKS="require-variable-braces,check-unassigned-uppercase"
+
+# Folders still relaxed: they get the default-level shellcheck only. Every other folder also gets the optional
+# checks and `shfmt -d -i 2 -ci` (*.sh only). One directory per line; blank lines and `#` comments are skipped; CR,
+# surrounding spaces, a leading `./` and a trailing `/` are stripped. An entry is matched against a file's directory
+# ("." is the repo root) segment by segment, so a glob such as `charts/*/files` works and `*` never crosses a `/`.
+# The list in git only shrinks (T3.n, one folder per PR); an adopter's own folders go in the .local.txt next to it,
+# which is read when present. SHELL_LINT_RELAXED overrides the path (tests).
+RELAXED_FILE="${SHELL_LINT_RELAXED:-$(dirname "${BASH_SOURCE[0]}")/shell-lint-relaxed.txt}"
+relaxed=()
+for list in "${RELAXED_FILE}" "${RELAXED_FILE%.txt}.local.txt"; do
+  [[ -f "${list}" ]] || continue
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line//$'\r'/}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ "${line}" == ./?* ]] && line="${line#./}"
+    [[ "${line}" == ?*/ ]] && line="${line%/}"
+    [[ -z "${line}" || "${line}" == \#* ]] || relaxed+=("${line}")
+  done <"${list}"
+done
+
+# 0 when DIR ($1) matches the glob PATTERN ($2) with the same number of segments, each matched on its own.
+dir_matches() {
+  local -a d p
+  local i
+  IFS=/ read -ra d <<<"$1"
+  IFS=/ read -ra p <<<"$2"
+  ((${#d[@]} == ${#p[@]})) || return 1
+  for i in "${!d[@]}"; do
+    # shellcheck disable=SC2053 # the pattern side is a glob on purpose
+    [[ "${d[i]}" == ${p[i]} ]] || return 1
+  done
+}
+
+is_relaxed() {
+  local dir r
+  dir="$(dirname "$1")"
+  for r in ${relaxed[@]+"${relaxed[@]}"}; do
+    dir_matches "${dir}" "${r}" && return 0
+  done
+  return 1
+}
 
 # Lint every tracked shell script in a stable order. *.bats are bats/bash, so
 # they are parsed with `-s bash`; plain scripts use the default dialect.
@@ -30,11 +74,37 @@ if (( ${#sh_files[@]} + ${#bats_files[@]} == 0 )); then
   exit 1
 fi
 
-echo "shellchecking ${#sh_files[@]} *.sh and ${#bats_files[@]} *.bats (default level; .bats as bash)"
+sh_relaxed=() sh_strict=() bats_relaxed=() bats_strict=()
+for f in "${sh_files[@]}"; do
+  if is_relaxed "${f}"; then sh_relaxed+=("${f}"); else sh_strict+=("${f}"); fi
+done
+for f in "${bats_files[@]}"; do
+  if is_relaxed "${f}"; then bats_relaxed+=("${f}"); else bats_strict+=("${f}"); fi
+done
 
-if (( ${#sh_files[@]} > 0 )); then
-  "${SHELLCHECK_BIN}" "${sh_files[@]}"
+# shfmt is needed only when a file is off the relaxed list, so a missing shfmt changes nothing until a folder leaves it.
+if ((${#sh_strict[@]} > 0)) && ! command -v "${SHFMT_BIN}" >/dev/null 2>&1; then
+  echo "shell-lint: shfmt not found: run make tools" >&2
+  exit 127
 fi
-if (( ${#bats_files[@]} > 0 )); then
-  "${SHELLCHECK_BIN}" -s bash "${bats_files[@]}"
+
+echo "shellchecking ${#sh_files[@]} *.sh and ${#bats_files[@]} *.bats (default level; .bats parsed as bash)"
+if ((${#sh_strict[@]} + ${#bats_strict[@]} > 0)); then
+  echo "strict (optional checks${sh_strict[*]:+ + shfmt}): ${#sh_strict[@]} *.sh and ${#bats_strict[@]} *.bats"
+fi
+
+if ((${#sh_relaxed[@]} > 0)); then
+  "${SHELLCHECK_BIN}" "${sh_relaxed[@]}"
+fi
+if ((${#sh_strict[@]} > 0)); then
+  "${SHELLCHECK_BIN}" -o "${OPTIONAL_CHECKS}" "${sh_strict[@]}"
+fi
+if ((${#bats_relaxed[@]} > 0)); then
+  "${SHELLCHECK_BIN}" -s bash "${bats_relaxed[@]}"
+fi
+if ((${#bats_strict[@]} > 0)); then
+  "${SHELLCHECK_BIN}" -s bash -o "${OPTIONAL_CHECKS}" "${bats_strict[@]}"
+fi
+if ((${#sh_strict[@]} > 0)); then
+  "${SHFMT_BIN}" -d -i 2 -ci "${sh_strict[@]}"
 fi
