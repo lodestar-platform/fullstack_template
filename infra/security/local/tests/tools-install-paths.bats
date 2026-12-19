@@ -134,15 +134,20 @@ cp "$FIX/${url##*/}" "$out"'
   [[ "$output" == *"cosign fixture version"* ]]
 }
 
-@test "a look-alike line in the checksum file breaks a good install: the asset name is a regex" { # bug: fixed in T2i (infra B10)
-  # the dots of the asset name match any character, so grep picks up syft_1x0x0_... too and
-  # sha256sum -c then fails on its missing file (after the fix the exact line alone is checked: exit 0)
-  { cat "$FIX/syft_1.0.0_checksums.txt"
-    printf '%s  %s\n' "$(printf '0%.0s' {1..64})" "syft_1x0x0_linux_amd64.tar.gz"; } > "$FIX/sums"
+@test "a regex look-alike line before the real one is ignored: the asset name is matched as a fixed string" { # fixed in T2i (infra B10)
+  # the dots of the asset name would match any character; the decoy comes first
+  { printf '%s  %s\n' "$(printf '0%.0s' {1..64})" "syft_1x0x0_linux_amd64.tar.gz"
+    cat "$FIX/syft_1.0.0_checksums.txt"; } > "$FIX/sums"
   mv "$FIX/sums" "$FIX/syft_1.0.0_checksums.txt"
   run bash "$SCRIPT" syft v1.0.0 "$DEST"
-  [ "$status" -eq 1 ]
-  [ ! -e "$DEST/syft" ]
+  [ "$status" -eq 0 ]
+  [ -x "$DEST/syft" ]
+}
+
+@test "a binary-mode checksum line (hash, space, star, name) is accepted" {
+  (cd "$FIX" && printf '%s *%s\n' "$(sha256sum "$ASSET" | cut -d' ' -f1)" "$ASSET" > syft_1.0.0_checksums.txt)
+  run bash "$SCRIPT" syft v1.0.0 "$DEST"
+  [ "$status" -eq 0 ]
 }
 
 @test "control: a path registered with the library is removed on a normal exit" {
@@ -153,7 +158,7 @@ cp "$FIX/${url##*/}" "$out"'
   [ ! -e "$MARK" ]
 }
 
-@test "the EXIT trap replaces the library's cleanup registry: a registered path survives" { # bug: fixed in T2i (infra B9)
+@test "a path registered with the library before the install's temp dir is still removed at exit" { # fixed in T2i (infra B9)
   # Register a marker with the library the way a caller sourcing it first would (a copy of the
   # script, with one line added after the library is sourced; the original stays untouched).
   mkdir -p "$BATS_TEST_TMPDIR/copy"
@@ -164,5 +169,5 @@ cp "$FIX/${url##*/}" "$out"'
   grep -q "lib_cleanup_register" "$BATS_TEST_TMPDIR/copy/tools-install.sh"
   run bash "$BATS_TEST_TMPDIR/copy/tools-install.sh" syft v1.0.0 "$DEST"
   [ "$status" -eq 0 ]
-  [ -e "$MARK" ]
+  [ ! -e "$MARK" ]
 }

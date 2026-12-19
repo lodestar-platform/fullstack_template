@@ -238,11 +238,11 @@ command exits non-zero if anything FAILs, so it doubles as a CI gate.
 
 `deploy` and `all` are the only actions that change the cluster (through `k8s-env.sh apply`). For them the banner on
 stdout is gone: a run prints the run banner on stderr (the command as typed, with the value of each `--set` shown as
-`KEY=***`, or `***` when it has no `=`), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
+`KEY=***`, or `***` when it has no `=`; the dry run's printed `k8s-env.sh` command hides them the same way, an unknown option or word in an error is never printed with its value, and `render` prints every Secret's values, and the `checksum/secret` annotation (a hash of the Secret), as `***`; a value set on a key that is not a Secret, such as a ConfigMap, still shows in `render`, and helm's own output is not filtered), a real run adds a step table (apply chart, verify), and a dry run prints the banner only. `verify` and
 `render` only read and keep their banner on stdout, with no step table. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default `30`;
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
-have none. INT and TERM exit 130.
+have none. INT and TERM exit 130, HUP 129; the verify port-forward ends with the script on every exit.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
@@ -296,12 +296,25 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ```
 
 ### `secrets.sh`
-Create-or-update a `generic` Secret from a `.env` or `--key VALUE` pairs, or
-inspect/delete one. Values are masked everywhere; `show` lists only key names.
+Create a `generic` Secret, or change and add keys in it, from a `.env` or
+`--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
+one. Values are masked everywhere and reach kubectl on stdin, never on its
+command line; `show` lists only key names. A `--key` value is on the script's
+own command line while it runs, where other processes can read it: keep secrets
+in the file. `update` changes only the keys it is given and leaves every other
+key as it is; it says which it kept (`kept N other key(s): A, B`), and
+`--dry-run` says which would change, be added and be kept. It warns when
+another tool owns the Secret (a `managed-by` label or an owner reference). There
+is no option to remove a key; run
+`kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
+It refuses an empty set, and never writes the `.env.example` fallback, whose
+values are placeholders.
+`delete` asks to confirm; with no terminal (CI, a pipe) it needs `--yes` (or
+`LIB_ASSUME_YES=true`) and otherwise exits 2.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
-./scripts/secrets.sh update --env qa --key DB_PASSWORD=hunter2 --key DB_USER=app
+./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
 ./scripts/secrets.sh delete --env dev --yes

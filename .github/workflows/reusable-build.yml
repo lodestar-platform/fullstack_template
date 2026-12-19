@@ -436,7 +436,8 @@ jobs:
         env:
           DIGEST: ${{ steps.ref.outputs.digest }}
         run: |
-          cosign verify "${REPOSITORY}@${DIGEST}" \
+          # The registry may not list a signature it just took; look again. A wrong identity still fails, only some seconds later.
+          bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 5 5 60 cosign verify "${REPOSITORY}@${DIGEST}" \
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/reusable-build.yml@${GITHUB_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-github-workflow-repository "${GITHUB_REPOSITORY}" \

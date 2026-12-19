@@ -175,7 +175,7 @@ root; they write to the same `output/security/` shape the pipeline consumes.
 | `devsec.sh sbom` | `sbom` (release) |
 | `devsec.sh osv` | `advisory`, leg `osv` |
 | `devsec.sh malware-heuristic` | `advisory`, leg `guarddog` |
-| `devsec.sh audit` | `pip-audit` |
+| `devsec.sh audit` | `pip-audit` over the locked dependencies in `uv.lock` |
 | ~~`devsec.sh sign`~~ | — (signing runs only in `reusable-build.yml`, never locally) |
 | `devsec.sh vex` | `vex` (release) |
 

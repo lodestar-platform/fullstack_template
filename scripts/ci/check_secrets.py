@@ -14,7 +14,8 @@ Which files and documents are read is in check-secrets.sh. This file judges the 
     inside an expression is a value unless it stands where it cannot become one (a message, a
     lookup key, a comparison). Anything not known is a value.
   - A URL is judged for every key: no text in the user information after its first colon, none in
-    a query parameter that names a secret.
+    a query parameter that names a secret; in a web URL (http, https, git+http, git+https) with no
+    password, the user name is judged like one.
 
 Exit codes: 0 all clear, 10 a real value was found, 11 a file could not be read (and no real
 value), 12 no file was selected.
@@ -40,7 +41,20 @@ _KIND_OTHER_EXPR = re.compile(r"""["']?kind["']?\s*:\s*\{\{""")
 _HEADER = re.compile(r"""^(\s*)((?:-\s+)*)(["']?)(stringData|data)\3\s*:(.*)$""")
 _DASH = re.compile(r"^(\s*)-(\s+)\S")
 _BLOCK_SCALAR = re.compile(r"^[|>][-+0-9]*(\s+#.*)?$")
-_URL = re.compile(r"^(?:jdbc:)?[A-Za-z\x00][A-Za-z0-9+.\x00-]*://")
+_URL = re.compile(r"^(?:jdbc:)?([A-Za-z\x00][A-Za-z0-9+.\x00-]*)://")
+_WEBS = ("http", "https", "git+http", "git+https")
+
+
+def is_web(scheme: str) -> bool:
+    """A web scheme: one of _WEBS (any case), or a scheme with expressions that may become one: a
+    fixed piece is one (a branch of an if), or the pieces with any text between them match one."""
+    pieces = scheme.lower().split(_MARK)
+    if len(pieces) == 1:
+        return scheme.lower() in _WEBS
+    shape = re.compile(".*".join(map(re.escape, pieces)))
+    return any(p in _WEBS for p in pieces) or any(shape.fullmatch(w) for w in _WEBS)
+
+
 _GO_MYSQL = re.compile(r"^[^:@/\s]*:([^@]*)@(?:tcp|unix)\(")
 # A ; ends a part of a URL only in front of a name=value (SQL Server), not inside a password.
 _AUTH_END = re.compile(r"[/?#]|;(?=[^;=@]*=)")
@@ -100,6 +114,7 @@ _WITH_KEY = frozenset(["genCAWithKey", "genSelfSignedCertWithKey", "genSignedCer
 _MESSAGE_FIRST = frozenset(["required", "fail", "include", "template"])
 _FILES = re.compile(r"^\$?\.Files\.(Get|Glob|Lines|GetBytes)$")
 _ESCAPE = re.compile(r"\\.")
+_ESCAPED_QUOTE = re.compile(r'\\(["\\])')
 _SET_ARGS = 4  # set $d KEY VALUE, with the command name
 _SECRET_END = ("PASS", "PWD", "DSN", "KEY", "KEYS")
 _SECRET_IN = ("PASSWORD", "PASSWD", "PASSPHRASE", "TOKEN", "SECRET", "CREDENTIAL")
@@ -265,11 +280,11 @@ def _param_spans(tail: str, base: int) -> list[tuple[int, int]]:
 def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[int, int]]] | None:
     """For a URL (expressions masked), or None: whether it holds a value, and the spans where an
     expression is a value too (the password, a secret query parameter). A hit is: text in the
-    password, in a query parameter that names a secret; under a key that names a secret also text in
-    user information without a colon, and, unless the key is a DSN or URL, in the path. All
-    else (user, host, port, database) is free, whatever the key is called. The password ends at
-    the @; with no @ in the authority, a later @ makes the text after the first colon a password
-    unless it is a port."""
+    password, in a query parameter that names a secret, in the user name of a web URL with no
+    password; under a key that names a secret also text in user information without a colon, and,
+    unless the key is a DSN or URL, in the path. All else (user, host, port, database) is free,
+    whatever the key is called. The password ends at the @; with no @ in the authority, a later @
+    makes the text after the first colon a password unless it is a port."""
     m = _URL.match(text)
     if m is None:
         g = _GO_MYSQL.match(text)
@@ -282,9 +297,12 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
     spans: list[tuple[int, int]] = []
     if "@" in auth:
         at = auth.rfind("@")
-        if ":" in auth[:at]:
-            spans.append((off + auth.index(":") + 1, off + at))
-        elif secret:
+        c = auth.find(":", 0, at)
+        if c >= 0:
+            spans.append((off + c + 1, off + at))
+        if is_web(m.group(1)) and (c < 0 or not auth[c + 1 : at].strip()):
+            spans.append((off, off + (at if c < 0 else c)))  # the user name is the token
+        elif c < 0 and secret:
             spans.append((off, off + at))
     elif ":" in auth and "@" in rest[alen:]:
         c = auth.index(":")
@@ -297,6 +315,20 @@ def url_places(text: str, *, secret: bool, dsn: bool) -> tuple[bool, list[tuple[
         spans.append((off, off + len(_PATH_END.split(tail, maxsplit=1)[0])))
     spans += _param_spans(tail, off)
     return any(has_text(text[a:b].replace("/", "")) for a, b in spans), spans
+
+
+def web_marks(text: str, *, outer: bool = False) -> set[int]:
+    """The numbers of the marks in the authority of a web URL (before the first / ? or #), none when
+    the fixed text there holds an @ (a password follows the user name). A text that is no URL is
+    read as the start of one when OUTER, the URL it lies in, is a web URL."""
+    if outer and not _URL.match(text):
+        text = "https://" + text
+    m = _URL.match(text)
+    if m is None or not is_web(m.group(1)):
+        return set()
+    cut = _AUTH_END.search(text, m.end())
+    end = cut.start() if cut else len(text)
+    return set() if "@" in text[m.end() : end] else set(range(text.count(_MARK, 0, end)))
 
 
 def mark_indexes(text: str, spans: list[tuple[int, int]]) -> set[int]:
@@ -321,7 +353,10 @@ def _atom(body: str, i: int) -> tuple[Arg, int]:
     """The string or word that starts at i, and the index after it."""
     if body[i] in "\"'`":
         j = _quote_end(body, i)
-        return ("s", body[i + 1 : j]), j + 1
+        text = body[i + 1 : j]
+        if body[i] == '"' and "{{" in text:  # a text for tpl: its actions hold plain quotes
+            text = _ESCAPED_QUOTE.sub(r"\1", text)
+        return ("s", text), j + 1
     j = i
     while j < len(body) and not body[j].isspace() and body[j] not in "()|\"'`":
         j += 1
@@ -361,24 +396,31 @@ class Ctx:
     relaxed: a dict is judged by its keys (the context of include, the field of a variable).
     names: below a dict key outside the judged list, where a string is a name.
     part: in a URL, outside the place of a secret; a string may still hold user:password@host.
-    fields: the fields in use ($auth.apiKey); a dict key of that name is judged."""
+    web: part, in the authority of a web URL; a string may still hold a token@host.
+    fields: the fields in use ($auth.apiKey); a dict key of that name is judged.
+    verbs: in the format of a printf, its other arguments: a string is judged together with them.
+    seen: the variables being followed, each once per way of judging it.
+    open: the assignments being followed (by id); none is read again inside itself."""
 
     secret: bool
     dsn: bool
     assigns: Assigns = field(default_factory=dict)
-    seen: set[str] = field(default_factory=set)
+    seen: set[tuple[str, bool, bool, bool, bool]] = field(default_factory=set)
     relaxed: bool = False
     names: bool = False
     part: bool = False
+    web: bool = False
     fields: frozenset[str] = frozenset()
+    verbs: list[Arg] | None = None
+    open: frozenset[int] = frozenset()
 
     @property
     def strict(self) -> bool:
         return self.secret and not self.names
 
-    def at(self, *, inside: bool) -> Ctx:
+    def at(self, *, inside: bool, web: bool = False) -> Ctx:
         """The context of an expression in a URL: inside a place of a secret, or elsewhere."""
-        return replace(self, secret=inside, names=False, part=not inside)
+        return replace(self, secret=inside, names=False, part=not inside, web=web and not inside)
 
 
 def _mask_verbs(fmt: str) -> str:
@@ -390,7 +432,7 @@ def _url_marks(text: str, ctx: Ctx) -> tuple[bool, set[int]] | None:
     verbs in a place of a secret. A part of a URL is read as its start and as its parameters."""
     part = ctx.part and not _URL.match(text)
     hit, marks, known = False, set[int](), False
-    for start in ("x://", "x://?") if part else ("",):
+    for start in ("https://" if ctx.web else "x://", "x://?") if part else ("",):
         places = url_places(start + text, secret=ctx.strict, dsn=ctx.dsn)
         if places is not None:
             known = True
@@ -409,16 +451,29 @@ def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
             return True
         return any(_arg_hit(a, ctx) for a in args[1:])
     hit, inside = places
-    return hit or any(_arg_hit(a, ctx.at(inside=k in inside)) for k, a in enumerate(args[1:]))
+    return hit or any(
+        _arg_hit(a, ctx.at(inside=k in inside, web=k in web_marks(masked, outer=ctx.web)))
+        for k, a in enumerate(args[1:])
+    )
 
 
 def _string_hit(text: str, ctx: Ctx) -> bool:
     if is_placeholder(text):
         return False
+    if ctx.verbs is not None:
+        # Under a key that names a secret the path of such a format is judged, also for a URL key.
+        use = replace(ctx, verbs=None, dsn=ctx.dsn and not ctx.strict)
+        return _printf_hit([("s", text), *ctx.verbs], use)
     if ctx.strict:
         return True
-    places = _url_marks(text, ctx)
-    return places is not None and places[0]
+    marked, bodies = split_exprs(text)  # actions in a text for tpl
+    places = _url_marks(marked, ctx)
+    if places is None or places[0]:
+        return places is not None
+    return any(
+        body_hit(b, ctx.at(inside=k in places[1], web=k in web_marks(marked, outer=ctx.web)))
+        for k, b in enumerate(bodies)
+    )
 
 
 def _exempt(name: str, args: list[Arg]) -> tuple[set[int], set[int]]:
@@ -444,18 +499,35 @@ def _harmless(text: str) -> bool:
     return not any(c.isalnum() for c in _ESCAPE.sub("", text))
 
 
+def _fills(pipe: Pipeline, name: str) -> bool:
+    """True when the pipeline has a printf with the variable as its format."""
+    return any(
+        cmd[:2] == [("w", "printf"), ("w", name)]
+        or any(kind == "g" and _fills(sub, name) for kind, sub in cmd)  # type: ignore[arg-type]
+        for cmd in pipe
+    )
+
+
 def _var_hit(word: str, ctx: Ctx) -> bool:
-    """A use of a variable (or of a field of it): its assignments are judged under a secret key.
-    For a field, a literal in a dict counts only under a password-like key or that field."""
+    """A use of a variable (or of a field of it): its assignments are judged as a value here.
+    For a field, a literal in a dict counts only under a password-like key or that field.
+    A variable that is filled by its own printf ($u = printf $u …) holds a format."""
     name, *path = word.split(".")
-    if not (ctx.secret or ctx.part) or name in ctx.seen or name not in ctx.assigns:
+    key = (name, ctx.verbs is None, ctx.strict, ctx.part, ctx.web)
+    if key in ctx.seen or name not in ctx.assigns:
         return False
-    ctx.seen.add(name)
+    if ctx.verbs is None and not ctx.strict and any(_fills(p, name) for p in ctx.assigns[name]):
+        ctx = replace(ctx, verbs=[])
+    ctx.seen.add(key)
     try:
         use = replace(ctx, relaxed=ctx.relaxed or "." in word, fields=ctx.fields.union(path))
-        return any(_pipe_hit(p, use) for p in ctx.assigns[name])
+        return any(
+            _pipe_hit(p, replace(use, open=ctx.open | {id(p)}))
+            for p in ctx.assigns[name]
+            if id(p) not in ctx.open
+        )
     finally:
-        ctx.seen.discard(name)
+        ctx.seen.discard(key)
 
 
 def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False) -> bool:
@@ -484,8 +556,13 @@ def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
     """The judgement of the functions with a rule of their own, None for every other one."""
     if name in _NO_VALUES or _FILES.match(name):
         return False
-    if name == "printf" and args and args[0][0] == "s":
-        return _printf_hit(args, ctx)
+    if name == "printf" and args:
+        fmt, *rest = args
+        return (
+            _printf_hit(args, ctx)
+            if fmt[0] == "s"  # else an expression, which may hold formats or be unknown
+            else _arg_hit(fmt, replace(ctx, verbs=rest)) or any(_arg_hit(a, ctx) for a in rest)
+        )
     if name == "set":  # one more KEY VALUE pair of its first argument
         pair: Command = [("w", "dict"), *args[1:]]
         return any(_arg_hit(a, ctx) for a in args[:1]) or _command_hit(pair, ctx)
@@ -556,7 +633,10 @@ def value_hit(
     if places is None:
         return (secret and has_text(text)) or any(body_hit(b, ctx) for b in bodies)
     inside = mark_indexes(text, places[1])
-    return places[0] or any(body_hit(b, ctx.at(inside=k in inside)) for k, b in enumerate(bodies))
+    return places[0] or any(
+        body_hit(b, ctx.at(inside=k in inside, web=k in web_marks(text, outer=ctx.web)))
+        for k, b in enumerate(bodies)
+    )
 
 
 # --- Keys and maps -----------------------------------------------------------
