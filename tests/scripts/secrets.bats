@@ -793,13 +793,14 @@ esac'
 }
 
 @test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  export LIB_TS=0   # no clock times (the banner's own is replaced below): the two runs may fall into different seconds
   run --separate-stderr bash "$SCRIPT" show -n ns1
   [ "$status" -eq 0 ]
-  plain_out="$output"
+  plain_out="$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")"
   [[ "$stderr" != *"▷"* ]]
   run --separate-stderr bash "$SCRIPT" show -n ns1 --verbose
   [ "$status" -eq 0 ]
-  [ "$output" = "$plain_out" ]
+  [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")" = "$plain_out" ]
   [[ "$stderr" == *"▷ kubectl -n ns1 get secret ${SEC} -o jsonpath=\{.data\} "* ]]
   [[ "$stderr" != *"ZmFrZQ"* ]]
 }
