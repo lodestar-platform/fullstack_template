@@ -227,11 +227,11 @@ esac'
   [[ "$output" == *"✅ secret ${SEC} updated (3 keys)"* ]]
   grep -q "^kubectl -n ns1 get secret ${SEC} -o json" "$STUB_LOG"
   grep -q "^kubectl create -n ns1 -f -" "$STUB_LOG"
+  [[ "$output" != *"kept"* ]]
   run ! grep -q "^kubectl patch" "$STUB_LOG"
   [ "$(cat "$GOT/DB_USER")" = "fxuser" ]
   [ "$(cat "$GOT/DB_PASSWORD")" = "fx-pass-1234" ]
   [ "$(cat "$GOT/TOKEN")" = "fx-token-5678" ]
-  [[ "$output" != *"kept"* ]]
   out="$output"
   for v in fxuser fx-pass-1234 fx-token-5678; do
     [[ "$out" != *"$v"* ]]
@@ -373,8 +373,8 @@ esac'
   [ "$status" -eq 1 ]
   [[ "$output" == *'secrets "fx" is forbidden: User "fx-user" cannot get resource "secrets"'* ]]
   [ "$(grep -c 'is forbidden' <<< "$output")" -eq 1 ]
-  run ! grep -qE "^kubectl (create|patch)" "$STUB_LOG"
   [[ "$output" != *"fx-b"* ]]
+  run ! grep -qE "^kubectl (create|patch)" "$STUB_LOG"
 }
 
 @test "a Secret that another tool owns gets a warning with the owner's name" {
@@ -639,6 +639,8 @@ stub_kubectl_signals() {
 
 @test "a write carries no request limit (only the reads do)" {
   run bash "$SCRIPT" update -n ns1 --key A=fx-a
+  [ "$status" -eq 0 ]
+  [ "$(grep -cE '^kubectl (create|patch|delete)' "$STUB_LOG")" -eq 1 ]
   [ "$(grep -E '^kubectl (create|patch|delete)' "$STUB_LOG" | grep -c 'request-timeout' || true)" -eq 0 ]
 }
 
