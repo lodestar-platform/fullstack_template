@@ -70,6 +70,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/yq.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/manifest.sh"
 trap 'lib_err_trap "k8s-env" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+# The script's own temporary folder (the reader of services.yaml keeps its error text there), removed on exit.
+WORK="$(mktemp -d)"
+exit_hook_add rm -rf -- "${WORK}"
 
 # ---- Defaults ---------------------------------------------------------------
 ACTION="apply"
@@ -215,16 +218,17 @@ load_services() {
   local rec k wl out
   # The whole list is built before anything is printed, and the reader's exit code is checked: a file that
   # breaks half-way must not give a shorter list of services. A failure prints one line with the reason.
-  out="$(python3 - "${LIB_SERVICES_YAML}" 2>&1 <<'PY'
+  out="$(python3 - "${LIB_SERVICES_YAML}" 2>"${WORK}/read.err" <<'PY'
 import sys, yaml
 try:
-    data = yaml.safe_load(open(sys.argv[1])) or {}
+    with open(sys.argv[1]) as fh:
+        data = yaml.safe_load(fh) or {}
     rows = ["\t".join([str(s.get("key", "")), str(s.get("workload", ""))]) for s in (data.get("services") or [])]
 except Exception as e:
     sys.exit(type(e).__name__ + ": " + str(e))
 print("\n".join(rows))
 PY
-)" || die "cannot read ${LIB_SERVICES_YAML}: $(lib_oneline "${out}")"
+)" || die "cannot read ${LIB_SERVICES_YAML}: $(lib_oneline "$(cat "${WORK}/read.err")")"
   mapfile -t SVC_RECORDS <<< "${out}"
   for rec in "${SVC_RECORDS[@]}"; do
     IFS=$'\t' read -r k wl <<< "${rec}"

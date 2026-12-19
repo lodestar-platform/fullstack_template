@@ -15,13 +15,17 @@
 #
 # Key behaviors
 #   - Services come from scripts/services.yaml — add a row to add a service.
-#   - Builds in the node daemon with the output of `minikube docker-env` (disable with
-#     --no-docker-env to build on the host's Docker on purpose, for a registry-based flow).
-#     A failing `minikube docker-env` stops the script: nothing is built on the host by mistake.
+#   - On minikube's own context it builds in the node daemon with the output of `minikube docker-env`,
+#     when a step that uses Docker is on (build, or verify). A failing `minikube docker-env` stops the
+#     script: nothing is built on the host by mistake. On any other context it uses the host's Docker and
+#     says so. --no-docker-env builds on the host's Docker on purpose, also on minikube.
+#   - On a `kind-NAME` context it loads each image it built into the node (`kind load docker-image IMAGE
+#     --name NAME`) before the rollout; a missing `kind` is exit 127, a failed load fails that service.
 #   - Names the kube context, the namespace and the services in the banner. A context that is not
 #     local (minikube, kind-*, docker-desktop, rancher-desktop, k3d-*, colima) gets a question
-#     first, with the context, the namespace and the services in it: rebuilding and restarting
-#     there would use an image that was never pushed. With no terminal and no --yes it exits 2.
+#     first (only when the roll or the health check is on), with the context, the namespace and the
+#     services in it: restarting there would use an image that was never pushed. With no terminal and
+#     no --yes it exits 2.
 #   - Per-service health probe tool is configurable (curl / wget / node / python) because
 #     curl is not present in every base image.
 #   - Sequential by default: a controlled blast radius — we never restart every
@@ -52,11 +56,11 @@
 #
 # Exit status
 #   0 if every targeted service completed its loop (also: a declined question),
-#   1 if any step failed (also: services.yaml cannot be read or lacks a key; minikube docker-env fails),
+#   1 if any step failed (also: services.yaml cannot be read or lacks a key; minikube docker-env fails; kind load fails),
 #   2 misuse: an unknown option, an option without its value or with an empty one, a namespace or an
 #     environment that breaks its rule, a bad --tag, an unknown --only step (it names the valid ones),
 #     a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, a context that is not local with no terminal and no --yes,
-#   127 a tool is missing,
+#   127 a tool is missing (also minikube on minikube's context when it is needed, and kind on a kind context),
 #   130 / 143 / 129 stopped by INT / TERM / HUP.
 # =============================================
 # If not running under bash (e.g. /bin/sh), re-exec with bash.
@@ -144,13 +148,16 @@ Usage: rebuild-and-roll.sh [options]
       --no-roll         skip the rollout (build + verify + health)
       --no-health       skip the in-pod health check
       --no-docker-env   do not use `minikube docker-env`: build on the host's Docker (registry flow)
+                        (`minikube docker-env` is used only on minikube's context, when a build or verify runs;
+                        on a kind-NAME context each built image is loaded with `kind load docker-image`)
       --dry-run         print each command, execute nothing
   -y, --yes             assume yes (skip the question on a context that is not local)
   -h, --help            show this help
 Environment:
   DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the short kubectl read, in seconds (default 30; a bad value exits 2)
 A context that is not local (not minikube, kind-*, docker-desktop, rancher-desktop, k3d-*, colima) gets a
-question with the context, the namespace and the services; with no terminal and no --yes it exits 2.
+question with the context, the namespace and the services (only when the roll or the health check is on); with
+no terminal and no --yes it exits 2.
 Examples:
   ./scripts/rebuild-and-roll.sh                     # build+verify+roll+health, all services
   ./scripts/rebuild-and-roll.sh --env qa            # namespace + tag taken from values.qa.yaml
@@ -212,7 +219,7 @@ fi
 # that breaks half-way, or a service that lacks a key, is an error that names the cause, before the first build.
 # Line 1 of the output is the file's namespace; then one record per service, its fields apart by the control
 # character 0x1f (a TAB would merge two empty fields). A value may not hold a newline or 0x1f (it would cut the record).
-READ_OUT="$(python3 - "${CONFIG}" 2>&1 <<'PY'
+READ_OUT="$(python3 - "${CONFIG}" 2>"${WORK}/read.err" <<'PY'
 import sys, yaml
 FIELDS = ("key", "label", "dockerfile", "image", "workload", "container",
           "port", "health_path", "probe_tool", "verify", "verify_entrypoint")
@@ -222,7 +229,10 @@ try:
         data = yaml.safe_load(fh) or {}
     if not isinstance(data, dict):
         sys.exit("the file is not a mapping with a services list")
-    rows = [str(data.get("namespace") or "")]
+    ns = str(data.get("namespace") or "").strip()
+    if "\x1f" in ns or "\n" in ns:
+        sys.exit("the value of namespace holds a newline (write it on one line)")
+    rows = [ns]
     for n, s in enumerate(data.get("services") or [], 1):
         if not isinstance(s, dict):
             sys.exit("service #%d is not a mapping" % n)
@@ -239,7 +249,7 @@ except Exception as e:
     sys.exit("%s: %s" % (type(e).__name__, e))
 print("\n".join(rows))
 PY
-)" || die "cannot read ${CONFIG}: $(lib_oneline "${READ_OUT}")"
+)" || die "cannot read ${CONFIG}: $(lib_oneline "$(cat "${WORK}/read.err")")"
 mapfile -t _read_lines <<< "${READ_OUT}"
 DEFAULT_NS="${_read_lines[0]}"
 SERVICE_RECORDS=("${_read_lines[@]:1}")
@@ -362,6 +372,16 @@ process_service() {
     info "verify disabled"
   fi
 
+  # 2b. a kind node has its own daemon: load the image that was built, before the Pods are restarted
+  if [ -n "${KIND_NAME}" ]; then
+    step "load into kind: kind load docker-image ${image} --name ${KIND_NAME}"
+    if run_cmd kind load docker-image "${image}" --name "${KIND_NAME}"; then
+      ok "image loaded into ${KIND_NAME}"
+    else
+      err "kind load failed — skipping rollout for [${key}]"; FAILED+=("${key} (load)"); return
+    fi
+  fi
+
   # 3. roll out
   if [ "${DO_ROLL}" = "true" ]; then
     # kubectl rollout wants a resource type; the registry stores the bare name.
@@ -414,7 +434,7 @@ resolve_env() {
     # Every service shares one tag per env in this chart (local→local, dev→dev,
     # qa/production→latest); read it from the backend image as the rebuild tag.
     local tag
-    tag="$(yq_show_cause "${vf}" eval '.images.backend.tag // ""' "${vf}")" \
+    tag="$(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.images.backend.tag // ""' "${vf}")" \
       || die "cannot read the image tag from ${vf} (yq's reason is above)"
     if [ -n "${tag}" ]; then
       TAG_OVERRIDE="${tag}"
@@ -459,7 +479,8 @@ info "build → verify → roll → health for every selected service in ${CONFI
 
 # A cluster that is not local gets a question first: the images are built here and never pushed, so the restart
 # there would start Pods on an image the cluster cannot pull. No terminal and no --yes: exit 2, nothing done.
-if ! is_local_context "${CONTEXT}"; then
+# A run that only builds (no roll, no health check) changes nothing in the cluster and asks nothing.
+if { [ "${DO_ROLL}" = "true" ] || [ "${DO_HEALTH}" = "true" ]; } && ! is_local_context "${CONTEXT}"; then
   _rc=0
   confirm "context ${CONTEXT} is not a local cluster: rebuild and restart ${SELECTED} in namespace ${NS_SHOWN}?" || _rc=$?
   if [ "${_rc}" -eq 2 ]; then
@@ -469,19 +490,28 @@ if ! is_local_context "${CONTEXT}"; then
   [ "${_rc}" -eq 0 ] || exit 0
 fi
 
-# Build in the node daemon so the kubelet picks the new image up directly (`minikube image load` can leave a
-# stale imageID). The output of minikube docker-env is read first and its status checked: a minikube that is down
-# must not leave the build to the host's Docker, with the Pods restarting on the old image. Skipped under
-# --dry-run (nothing is executed) and --no-docker-env (build on the host on purpose).
-if [ "${DOCKER_ENV}" = "true" ] && [ "${DRY_RUN}" != "true" ]; then
-  if command -v minikube >/dev/null 2>&1; then
+# What the images are built with. The node daemon of minikube (the output of `minikube docker-env`) only on minikube's
+# own context and only when a step that uses Docker is on (build, or verify, which runs the image); everywhere else
+# the host's Docker, said in one line. The output is read first and its status checked: a minikube that is down must
+# not leave the build to the host's Docker, with the Pods restarting on the old image. Skipped under --dry-run
+# (nothing is executed) and --no-docker-env (build on the host on purpose).
+USES_DOCKER="false"
+{ [ "${DO_BUILD}" = "true" ] || [ "${DO_VERIFY}" = "true" ]; } && USES_DOCKER="true"
+# A kind cluster has its own node daemon: the built images are loaded into it, so the tool must be there before the build.
+KIND_NAME=""
+case "${CONTEXT}" in kind-*) [ "${DO_BUILD}" != "true" ] || KIND_NAME="${CONTEXT#kind-}" ;; esac
+[ -z "${KIND_NAME}" ] || need_tool kind
+if [ "${DOCKER_ENV}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${USES_DOCKER}" = "true" ]; then
+  if [ "${CONTEXT}" != "minikube" ]; then
+    info "context ${CONTEXT} is not minikube's: using the host's Docker (no minikube docker-env)" >&2
+  elif command -v minikube >/dev/null 2>&1; then
     _rc=0
     DOCKER_ENV_OUT="$(minikube docker-env 2>"${WORK}/minikube.err")" || _rc=$?
     [ "${_rc}" -eq 0 ] \
       || die "minikube docker-env failed (exit ${_rc}): $(lib_oneline "$(cat "${WORK}/minikube.err")") (nothing was built; --no-docker-env builds on the host's Docker on purpose)"
     eval "${DOCKER_ENV_OUT}"
     info "building inside the minikube node daemon (minikube docker-env)"
-  elif [ "${CONTEXT}" = "minikube" ]; then
+  else
     fail "the context is minikube's but minikube is not on PATH: install it, or pass --no-docker-env to build on the host's Docker on purpose"
     exit 127
   fi

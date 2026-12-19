@@ -510,14 +510,13 @@ need_tool() {
   exit 127
 }
 
-# yq_show_cause FILE YQ-ARGS... — runs yq; its stdout and exit status pass through unchanged. When it fails and FILE
-# exists, its message goes to stderr as one warning line (the cause was discarded before).
+# yq_show_cause FILE ERRFILE YQ-ARGS... — runs yq; its stdout and exit status pass through unchanged. yq's message goes
+# to ERRFILE (a path in the caller's work folder, so an interrupt leaves nothing behind). When yq fails and FILE exists,
+# the message is shown as one warning line (the cause was discarded before).
 yq_show_cause() {
-  local f="$1" err rc=0 out; shift
-  err="$(mktemp)"
+  local f="$1" err="$2" rc=0 out; shift 2
   out="$(yq "$@" 2>"${err}")" || rc=$?
   if [ "${rc}" -ne 0 ] && [ -e "${f}" ]; then log_warn "yq failed on ${f}: $(lib_oneline "$(cat "${err}")")"; fi
-  rm -f "${err}"
   printf '%s' "${out}"
   return "${rc}"
 }

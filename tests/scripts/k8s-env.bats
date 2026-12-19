@@ -677,7 +677,7 @@ load lib/stubs
     : > "$LOG"
     # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
     ( STUB_BIN="$B"; stubs_path_without "$t"; ln -sf "$(PATH="$ORIG_PATH" command -v yq)" "$BATS_TEST_TMPDIR/curated-path/yq"
-      run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+      run -127 --separate-stderr bash "$SCRIPT" status --env qa --release svc
       [ "$status" -eq 127 ] && [[ "$stderr" == *"missing tool(s): ${t}"* ]] ) || return 1
     [ ! -s "$LOG" ]
   done
@@ -750,4 +750,16 @@ load lib/stubs
   [[ "$output" == *"sops exec-file"* ]]
   run grep -c "visible to other processes" "$SCRIPT"
   [ "$output" -ge 2 ]
+}
+
+@test "a warning of the Python reader changes nothing: its stderr is not part of the list of services" {
+  local svc="$BATS_TEST_TMPDIR/services.yaml" real
+  printf 'namespace: svc-qa\nservices:\n  - key: backend\n    workload: be\n' > "$svc"
+  real="$(PATH="$ORIG_PATH" command -v python3)"
+  printf '#!/usr/bin/env bash\necho "fx-warning: stray" >&2\nexec "%s" "$@"\n' "$real" > "$B/python3"
+  chmod +x "$B/python3"
+  LIB_SERVICES_YAML="$svc" PYTHONWARNINGS=default run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"valid: backend"* ]]
+  [[ "$output$stderr" != *"fx-warning"* ]]
 }

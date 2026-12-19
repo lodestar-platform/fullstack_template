@@ -49,6 +49,9 @@ set -o errtrace
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "certs-local" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+# The script's own temporary folder (yq's message goes there), removed on exit.
+WORK="$(mktemp -d)"
+exit_hook_add rm -rf -- "${WORK}"
 
 # ---- Defaults ---------------------------------------------------------------
 DEPLOY_ENV="dev"
@@ -110,10 +113,10 @@ resolve_target() {
 read_ingress_tls() {                    # sets SECRET_NAME, CERT_NAME, DNS_NAMES[]
   need_cmd yq
   local vf; vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
-  SECRET_NAME="$(yq_show_cause "${vf}" eval '.edge.ingress.tlsSecretName // ""' "${vf}")"
+  SECRET_NAME="$(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.edge.ingress.tlsSecretName // ""' "${vf}")"
   [ -n "${SECRET_NAME}" ] || die "no edge.ingress.tlsSecretName in ${vf}"
   # hosts is a map (root, and api when set); take its non-empty values as the DNS names.
-  mapfile -t DNS_NAMES < <(yq_show_cause "${vf}" eval '.edge.hosts | to_entries | .[].value' "${vf}" \
+  mapfile -t DNS_NAMES < <(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.edge.hosts | to_entries | .[].value' "${vf}" \
     | grep -vE '^-$|^null$|^$')
   [ "${#DNS_NAMES[@]}" -gt 0 ] || die "no edge.hosts in ${vf}"
   CERT_NAME="${SECRET_NAME}-cert"

@@ -64,7 +64,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
   and `refuse_root` (exit 2). `need_cmd` (missing command: exit 127), `require_env_keys` (the `ENVV` keys; missing or empty: exit 2)
   and `assert_non_root` (exit 1) keep working.
-- **yq.** `yq_show_cause FILE YQ-ARGS...` runs yq, passes its output and exit code through, and prints yq's message as one warning line when it fails on an existing FILE.
+- **yq.** `yq_show_cause FILE ERRFILE YQ-ARGS...` runs yq, passes its output and exit code through, keeps yq's message in ERRFILE (a path in the caller's work folder) and prints it as one warning line when yq fails on an existing FILE.
 - **Arguments.** `refuse_arg ARG` refuses a word (exit 2) and prints it only when it has the form of an option (`--name` or `-x`, up to the `=`); `need_label NAME VALUE` wants a DNS-1123 label and never prints a refused value.
 - **Cluster check.** `need_request_limit [--no-text]` sets and checks `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30 when unset;
   a positive whole number with no leading zero; else exit 2, `LIB_EXIT` overrides; `--no-text` keeps the refused text out
@@ -139,9 +139,13 @@ namespace and the services. On a context that is not local (not `minikube`, `kin
 `docker-desktop`, `rancher-desktop`, `k3d-*` or `colima`) it asks first, with the context,
 the namespace and the services in the question: the images are built here and never pushed,
 so a restart there would use an image the cluster cannot pull. With no terminal and no
-`--yes` it exits 2 and builds and restarts nothing. It builds with the output of
-`minikube docker-env`; if that fails, it stops (exit 1), and `--no-docker-env` is the way to
-build on the host's Docker on purpose. `services.yaml` is read whole before the first build: a
+`--yes` it exits 2 and builds and restarts nothing (a run with `--no-roll --no-health` changes nothing in the
+cluster and asks nothing). On minikube's own context it builds with the output of
+`minikube docker-env` when a build or a verify runs; if that fails, it stops (exit 1), and a missing `minikube`
+there is exit 127. On any other context it builds on the host's Docker and says so in one line, and
+`--no-docker-env` does the same on minikube on purpose. On a `kind-NAME` context it then runs
+`kind load docker-image IMAGE --name NAME` for each image it built, before the restart (a missing `kind` is
+exit 127 before the first build; a failed load fails that service and restarts nothing; `--no-build` loads nothing). `services.yaml` is read whole before the first build: a
 service that lacks `key`, `dockerfile`, `image`, `workload`, `container`, `port` or
 `health_path` is named, and a broken file tells the parser's reason. A health check that
 fails says why (a forbidden read, the probe's own error); Pods that are being deleted are

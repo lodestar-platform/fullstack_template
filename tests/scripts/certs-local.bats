@@ -211,3 +211,18 @@ YAML
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: certs-local.sh"* ]]
 }
+
+@test "yq's message is kept in the script's own work folder, not as a file of its own in the temp folder" {
+  T="$BATS_TEST_TMPDIR/repo" TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  mkdir -p "$T/charts/your-service-name" "$TMPDIR"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\nreadlink /proc/$$/fd/2 > "%s"\necho "Error: fx" >&2\nexit 7\n' "$BATS_TEST_TMPDIR/yq.fd2" > "$B/yq"
+  chmod +x "$B/yq"
+  export TMPDIR
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 7 ]
+  [ -s "$BATS_TEST_TMPDIR/yq.fd2" ]
+  [ "$(dirname "$(dirname "$(cat "$BATS_TEST_TMPDIR/yq.fd2")")")" = "$TMPDIR" ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+}

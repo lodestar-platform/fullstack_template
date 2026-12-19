@@ -18,8 +18,9 @@ setup() {
   #   fails with the text STUB_GET_POD_ERR; its arguments go to $STUB_LOG.getpod.
   #   kubectl exec fails silently with STUB_EXEC_FAIL, or with the text STUB_EXEC_ERR.
   #   kubectl rollout restart sends STUB_SIG to its parent, then lingers.
+  #   kind load docker-image logs like the others; STUB_KIND_FAIL makes it fail with a reason.
   #   minikube docker-env prints "export STUB_DAEMON=fx-daemon", or fails with STUB_MINIKUBE_FAIL.
-  for tool in docker kubectl; do
+  for tool in docker kubectl kind; do
     cat > "$BATS_TEST_TMPDIR/bin/$tool" <<'STUB'
 #!/usr/bin/env bash
 name="$(basename "$0")"
@@ -33,6 +34,7 @@ if [[ "$name $1 $2" == "kubectl get pod" ]]; then
   [[ -z "${STUB_GET_POD_ERR:-}" ]] || { echo "$STUB_GET_POD_ERR" >&2; exit 1; }
   printf '%b\n' "${STUB_PODS:-pod-x}"; exit 0
 fi
+[[ "$name $1" != "kind load" || -z "${STUB_KIND_FAIL:-}" ]] || { echo "ERROR: fx-kind-reason" >&2; exit 1; }
 [[ "$name $1" != "docker build" ]] || echo "${STUB_DAEMON:-host}" >> "$STUB_LOG.daemon"
 [[ "$name $1" != "docker build" || -z "${STUB_BUILD_FAIL:-}" ]] || exit 1
 { echo "== $name"; printf '%s\n' "$@"; } >> "$STUB_LOG"
@@ -219,7 +221,7 @@ svc_file() {
   for t in docker kubectl; do
     # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
     ( STUB_BIN="$BATS_TEST_TMPDIR/bin"; stubs_path_without "$t"
-      run bash "$SCRIPT" --dry-run
+      run -127 bash "$SCRIPT" --dry-run
       [ "$status" -eq 127 ] && [[ "$output" == *"missing tool(s): ${t}"* ]] ) || return 1
   done
   [ ! -e "$STUB_LOG" ]
@@ -231,8 +233,8 @@ svc_file() {
   [[ "$output" == *"minikube docker-env failed"*"fx-reason"* ]]
   [[ "$output" == *"--no-docker-env"* ]]
   [ ! -e "$STUB_LOG.daemon" ]
-  run ! grep -q "rollout" "$STUB_LOG"
   [[ "$output" != *"passed"* ]]
+  run ! grep -q "rollout" "$STUB_LOG"
 }
 
 @test "minikube that works: the images are built in its daemon" {
@@ -245,7 +247,7 @@ svc_file() {
 @test "the context is minikube's and minikube is not on PATH: an error, exit 127, nothing built" {
   # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
   ( STUB_BIN="$BATS_TEST_TMPDIR/bin"; stubs_path_without minikube
-    run bash "$SCRIPT" "${FAST[@]}"
+    run -127 bash "$SCRIPT" "${FAST[@]}"
     [ "$status" -eq 127 ] && [[ "$output" == *"minikube"*"--no-docker-env"* ]] ) || return 1
   [ ! -e "$STUB_LOG.daemon" ]
 }
@@ -258,7 +260,7 @@ svc_file() {
   [ "$(sort -u "$STUB_LOG.daemon")" = "host" ]
 }
 
-@test "the local contexts need no question; a context that only looks like one does" {
+@test "the local contexts need no question" {
   local c
   for c in minikube kind-fst docker-desktop rancher-desktop k3d-fx colima; do
     : > "$STUB_LOG"
@@ -266,9 +268,14 @@ svc_file() {
     [ "$status" -eq 0 ]
     grep -q "^restart$" "$STUB_LOG"
   done
+}
+
+@test "a context that only looks like a local one is asked about: no terminal, exit 2, nothing built or restarted" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  local c
   for c in gke_fx_prod minikube-prod prod-kind-x colima2 docker-desktop2 unknown; do
     rm -f "$STUB_LOG" "$STUB_LOG.daemon"
-    STUB_CONTEXT="$c" run bash "$SCRIPT" "${FAST[@]}" --no-docker-env
+    STUB_CONTEXT="$c" run setsid -w bash "$SCRIPT" "${FAST[@]}" --no-docker-env
     [ "$status" -eq 2 ]
     [ ! -e "$STUB_LOG" ] && [ ! -e "$STUB_LOG.daemon" ]
   done
@@ -360,13 +367,17 @@ svc_file() {
   [[ "$output" == *"no services defined in ${f}"* ]]
 }
 
-@test "a value with a tab or a newline in services.yaml is refused, not cut in two services" {
+@test "a value with a newline in services.yaml is refused, not cut in two services; a tab is accepted" {
   local f="$BATS_TEST_TMPDIR/s.yaml"
   printf 'namespace: n\nservices:\n  - key: a\n    dockerfile: D\n    image: i\n    workload: w\n    container: c\n    port: 1\n    health_path: /\n    verify: |\n      line1\n      line2\n' > "$f"
   run bash "$SCRIPT" -c "$f" --no-docker-env
   [ "$status" -eq 1 ]
   [[ "$output" == *"service a"*"verify"*"newline"* ]]
   [ ! -e "$STUB_LOG.daemon" ]
+  printf 'namespace: n\nservices:\n  - key: a\n    dockerfile: D\n    image: i\n    workload: w\n    container: c\n    port: 1\n    health_path: /\n    verify: "x\\ty"\n' > "$f"
+  run bash "$SCRIPT" -c "$f" --dry-run --no-docker-env --no-roll --no-health
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"x"$'\t'"y"* ]]
 }
 
 @test "the health check says why: a forbidden read of the Pods is told, not shown as an unhealthy service" {
@@ -437,4 +448,142 @@ svc_file() {
   [ "$status" -eq 0 ]
   [ "$(grep -c "no image tag" <<<"$output")" -eq 1 ]
   [[ "$output" == *"the tag of services.yaml is used instead"* ]]
+}
+
+# ---- docker-env only where it is needed; a kind node gets the images that were built ---------------------------
+@test "a kind context with no build: minikube is never called, even a broken one; the rollout happens" {
+  printf '#!/usr/bin/env bash\necho ""\n' > "$BATS_TEST_TMPDIR/bin/yq"
+  chmod +x "$BATS_TEST_TMPDIR/bin/yq"
+  STUB_CONTEXT=kind-x STUB_MINIKUBE_FAIL=1 run bash "$SCRIPT" --env local --no-build
+  [ "$status" -eq 0 ]
+  [ ! -e "$STUB_LOG.minikube" ]
+  grep -q "^restart$" "$STUB_LOG"
+}
+
+@test "a kind context with a build: the images are built on the host's daemon, one line on stderr says so, minikube is never called" {
+  STUB_CONTEXT=kind-x run --separate-stderr bash "$SCRIPT" "${FAST[@]}" --no-roll
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"kind-x is not minikube's: using the host's Docker"* ]]
+  [ "$(grep -c "host's Docker" <<< "$stderr")" -eq 1 ]
+  [ ! -e "$STUB_LOG.minikube" ]
+  [ "$(sort -u "$STUB_LOG.daemon")" = "host" ]
+  [ "$(wc -l < "$STUB_LOG.daemon")" -eq 2 ]
+}
+
+@test "minikube's context with nothing that uses Docker (no build, no verify): no minikube on PATH is fine, exit 0" {
+  # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
+  ( STUB_BIN="$BATS_TEST_TMPDIR/bin"; stubs_path_without minikube
+    run bash "$SCRIPT" --no-build --no-verify --no-health
+    [ "$status" -eq 0 ] ) || return 1
+  grep -q "^restart$" "$STUB_LOG"
+}
+
+@test "minikube's context with a build and a failing minikube: still an error, nothing built or rolled" {
+  STUB_MINIKUBE_FAIL=1 run bash "$SCRIPT" --no-verify --no-health
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"minikube docker-env failed"* ]]
+  [ ! -e "$STUB_LOG.daemon" ]
+  [ ! -e "$STUB_LOG" ]
+}
+
+@test "the help and the header say that minikube docker-env is used on minikube's context only, and that kind gets the images loaded" {
+  run bash "$SCRIPT" --help
+  [[ "$output" == *"only on minikube's context"* && "$output" == *"kind load docker-image"* ]]
+}
+
+@test "a context that is not local, with --no-roll --no-health and no terminal: nothing to ask, the build runs, exit 0" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  STUB_CONTEXT="" run setsid -w bash "$SCRIPT" --no-docker-env --no-roll --no-health
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$STUB_LOG.daemon")" -eq 2 ]
+  run ! grep -q "restart" "$STUB_LOG"
+}
+
+@test "a namespace in a block scalar (one name) works; two lines are refused with the field's name" {
+  local f="$BATS_TEST_TMPDIR/s.yaml" body='services:\n  - key: a\n    dockerfile: D\n    image: i\n    workload: w\n    container: c\n    port: 1\n    health_path: /\n'
+  printf 'namespace: |\n  fx-block-ns\n%b' "$body" > "$f"
+  run bash "$SCRIPT" -c "$f" --dry-run --no-docker-env
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ns=fx-block-ns "* ]]
+  printf 'namespace: |\n  fx-one\n  fx-two\n%b' "$body" > "$f"
+  run bash "$SCRIPT" -c "$f" --dry-run --no-docker-env
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"namespace"*"newline"* ]]
+}
+
+@test "a warning that Python writes on stderr is no part of the list of services, also with PYTHONWARNINGS=default" {
+  local real
+  real="$(command -v python3)"
+  printf '#!/usr/bin/env bash\necho "fx-warning: stray" >&2\nexec "%s" "$@"\n' "$real" > "$BATS_TEST_TMPDIR/bin/python3"
+  chmod +x "$BATS_TEST_TMPDIR/bin/python3"
+  PYTHONWARNINGS=default run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only backend
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr" != *"fx-warning"* ]]
+  [[ "$output" == *"context=minikube"*"ns=your-service-name"*"services=backend"* ]]
+}
+
+@test "yq's message is kept in the script's own work folder, not as a file of its own in the temp folder" {
+  local tmp="$BATS_TEST_TMPDIR/tmp"
+  mkdir -p "$tmp"
+  printf '#!/usr/bin/env bash\nreadlink /proc/$$/fd/2 > "%s"\necho "Error: fx" >&2\nexit 1\n' "$BATS_TEST_TMPDIR/yq.fd2" > "$BATS_TEST_TMPDIR/bin/yq"
+  chmod +x "$BATS_TEST_TMPDIR/bin/yq"
+  TMPDIR="$tmp" run bash "$SCRIPT" --env dev --namespace stub-ns --no-docker-env --only backend
+  [ "$status" -eq 1 ]
+  [ -s "$BATS_TEST_TMPDIR/yq.fd2" ]
+  [ "$(dirname "$(dirname "$(cat "$BATS_TEST_TMPDIR/yq.fd2")")")" = "$tmp" ]
+  [ -z "$(ls -A "$tmp")" ]
+}
+
+@test "kind: each built image is loaded once into the node of the context, before the rollout" {
+  STUB_CONTEXT=kind-fst run bash "$SCRIPT" "${FAST[@]}" --no-docker-env
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^== kind$' "$STUB_LOG")" -eq 2 ]
+  [ "$(grep -c '^docker-image$' "$STUB_LOG")" -eq 2 ]
+  grep -qx -- "your-service-name-backend:dev" "$STUB_LOG"
+  grep -qx -- "your-service-name-frontend:dev" "$STUB_LOG"
+  [ "$(grep -c '^fst$' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "kind: the load of a service comes before its own rollout" {
+  STUB_CONTEXT=kind-fst run bash "$SCRIPT" "${FAST[@]}" --no-docker-env --only backend
+  [ "$status" -eq 0 ]
+  [ "$(grep -n '^== kind$' "$STUB_LOG" | cut -d: -f1)" -lt "$(grep -n '^restart$' "$STUB_LOG" | cut -d: -f1)" ]
+}
+
+@test "kind: a failed load is exit 1 with kind's reason, and nothing is restarted" {
+  STUB_CONTEXT=kind-fst STUB_KIND_FAIL=1 run bash "$SCRIPT" "${FAST[@]}" --no-docker-env
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"fx-kind-reason"* && "$output" == *"kind load failed"* ]]
+  [[ "$output" != *"passed"* ]]
+  run ! grep -q "restart" "$STUB_LOG"
+}
+
+@test "kind: no kind on PATH is exit 127 before anything is built" {
+  # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
+  ( STUB_BIN="$BATS_TEST_TMPDIR/bin"; stubs_path_without kind
+    STUB_CONTEXT=kind-fst run -127 bash "$SCRIPT" "${FAST[@]}" --no-docker-env
+    [ "$status" -eq 127 ] && [[ "$output" == *"missing tool(s): kind"* ]] ) || return 1
+  [ ! -e "$STUB_LOG.daemon" ]
+}
+
+@test "kind: --no-build loads nothing and needs no kind" {
+  # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
+  ( STUB_BIN="$BATS_TEST_TMPDIR/bin"; stubs_path_without kind
+    STUB_CONTEXT=kind-fst run bash "$SCRIPT" "${FAST[@]}" --no-docker-env --no-build
+    [ "$status" -eq 0 ] ) || return 1
+  grep -q "^restart$" "$STUB_LOG"
+  run ! grep -q "^== kind" "$STUB_LOG"
+}
+
+@test "kind: the dry run shows the load command and runs nothing" {
+  STUB_CONTEXT=kind-fst run bash "$SCRIPT" --dry-run --no-docker-env --only backend
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kind load docker-image your-service-name-backend:dev --name fst"* ]]
+  [ ! -e "$STUB_LOG" ]
+}
+
+@test "a context that is not kind's loads nothing" {
+  STUB_CONTEXT=minikube run bash "$SCRIPT" "${FAST[@]}" --no-docker-env
+  [ "$status" -eq 0 ]
+  run ! grep -q "^== kind" "$STUB_LOG"
 }
