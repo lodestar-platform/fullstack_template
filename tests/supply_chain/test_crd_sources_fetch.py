@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import http.server
 import importlib.util
 import io
 import ssl
 import sys
+import threading
 import time
 import urllib.error
 from pathlib import Path
@@ -225,3 +227,36 @@ def test_a_wrong_checksum_is_not_tried_again(
     with pytest.raises(SystemExit):
         module.fetch()
     assert (len(calls), sleeps) == (1, [])
+
+
+def test_a_redirect_to_plain_http_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class _Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/two":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"crd a")
+            else:
+                self.send_response(302)
+                self.send_header("Location", f"http://{self.headers['Host']}/two")
+                self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            return
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Redirect)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        module = _one(monkeypatch, tmp_path, b"crd a")
+        with pytest.raises(SystemExit) as stop:
+            module.download("a", f"http://127.0.0.1:{server.server_port}/one")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert stop.value.code == 1
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1
+    assert "non-https" in err[0]
