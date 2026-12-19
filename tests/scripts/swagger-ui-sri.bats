@@ -4,6 +4,8 @@
 # -----------------------------------------------------------------------------
 # shellcheck disable=SC2016  # the stub bodies are written verbatim into the stub script
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/swagger-ui-sri.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -58,4 +60,15 @@ STUB
   run bash "$SCRIPT" 5
   [ "$status" -eq 2 ]
   [ ! -e "$BATS_TEST_TMPDIR/called" ]
+}
+
+@test "no version prints the usage on stderr and exits 2" {
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"usage: swagger-ui-sri.sh"* ]]
+}
+
+@test "an unknown flag exits 2" {
+  run bash "$SCRIPT" --bogus
+  [ "$status" -eq 2 ]
 }
