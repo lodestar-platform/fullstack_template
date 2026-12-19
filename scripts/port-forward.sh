@@ -56,12 +56,14 @@ declare -A ONLY_SET=()
 declare -A LOCAL_PORT=()     # key -> local port override
 declare -a FW_PIDS=()        # PIDs of the port-forward processes we start
 declare -a FW_MSGS=() FW_LOGS=()   # per tunnel: failure message prefix, kubectl output file
+WATCH_SLEEP=""               # pid of the watch loop's sleep (ended on exit)
 PF_TMP=""                    # temp dir holding each tunnel's kubectl output (removed on exit)
 
 # Self-cleaning: kill every tunnel we started, on any exit path.
 cleanup_forwards() {
   local n="${#FW_PIDS[@]}" pid
   [[ -z "${PF_TMP}" ]] || rm -rf "${PF_TMP}"
+  [[ -z "${WATCH_SLEEP}" ]] || kill "${WATCH_SLEEP}" >/dev/null 2>&1 || true
   [[ "${n}" -eq 0 ]] && return 0
   log_info "stopping ${n} port-forward(s)…"
   for pid in "${FW_PIDS[@]}"; do
@@ -296,5 +298,7 @@ while :; do
     fi
   done
   [[ "${alive}" -gt 0 ]] || die "every port-forward has ended"
-  sleep 1
+  # In the background so a TERM ends the wait at once; the exit hook ends the sleep.
+  sleep 1 & WATCH_SLEEP=$!
+  wait "${WATCH_SLEEP}" || true
 done

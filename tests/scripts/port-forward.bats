@@ -40,6 +40,23 @@ case " $* " in
 esac'
 }
 
+# live_session ARGS... — the script runs in the background; once it has printed that the forwards are live the
+# test creates STUB_TRIGGER, which a stub tunnel waits for before it dies. Then it waits for the script to end
+# (at most 10 s) and ends it with TERM if it is still running. Sets status, output (stdout) and stderr.
+# The waits are for an event, never a sleep that decides the result.
+live_session() {
+  local o="$BATS_TEST_TMPDIR/live.out" e="$BATS_TEST_TMPDIR/live.err" pid i
+  export STUB_TRIGGER="$BATS_TEST_TMPDIR/die.now"
+  bash "$SCRIPT" "$@" >"$o" 2>"$e" 3>&- &
+  pid=$!
+  for ((i = 0; i < 300; i++)); do cat "$o" "$e" | grep -q "forwards are live" && break; "$REAL_SLEEP" 0.1; done
+  : > "$STUB_TRIGGER"
+  for ((i = 0; i < 100; i++)); do kill -0 "$pid" 2>/dev/null || break; "$REAL_SLEEP" 0.1; done
+  kill -TERM "$pid" 2>/dev/null || true
+  status=0; wait "$pid" || status=$?
+  output="$(cat "$o")"; stderr="$(cat "$e")"
+}
+
 # A tunnel that stays up: the stub kubectl holds until the script's trap kills it.
 stub_held_tunnel() {
   stub kubectl '
@@ -200,11 +217,11 @@ py_fail_at() {
   stub kubectl '
 case " $* " in
   *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
-  *fx-backend*) "$REAL_SLEEP" 0.3; exit 1 ;;
+  *fx-backend*) "$REAL_SLEEP" "${STUB_PF_START_SECONDS:-0}"; while [[ ! -e "$STUB_TRIGGER" ]]; do "$REAL_SLEEP" 0.05; done; exit 1 ;;
   *" port-forward "*) exec "$REAL_SLEEP" 30 ;;
 esac'
-  run --separate-stderr timeout 3 bash "$SCRIPT" -n ns1 --no-wait --port backend=1 --port frontend=2
-  [ "$status" -eq 124 ]
+  live_session -n ns1 --no-wait --port backend=1 --port frontend=2   # it ends the run with TERM: the frontend keeps running
+  [ "$status" -eq 130 ]
   [[ "$stderr" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed"* ]]
   [[ "$stderr" != *"❌ [frontend]"* ]]
 }
@@ -213,9 +230,9 @@ esac'
   stub kubectl '
 case " $* " in
   *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
-  *" port-forward "*) "$REAL_SLEEP" 0.3; exit 1 ;;
+  *" port-forward "*) "$REAL_SLEEP" "${STUB_PF_START_SECONDS:-0}"; while [[ ! -e "$STUB_TRIGGER" ]]; do "$REAL_SLEEP" 0.05; done; exit 1 ;;
 esac'
-  run --separate-stderr timeout 5 bash "$SCRIPT" -n ns1 --no-wait --only backend --port backend=1
+  live_session -n ns1 --no-wait --only backend --port backend=1
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed"* ]]
   [[ "$stderr" == *"every port-forward has ended"* ]]
@@ -337,4 +354,26 @@ esac'
   run bash "$SCRIPT" -n ns1 --no-wait --only nope
   [ "$status" -eq 1 ]
   [[ "$output" != *"failed at port-forward"* ]]
+}
+
+@test "live: a TERM from outside ends the script and its tunnels at once, exit 130, with no sleep left behind" {
+  stub kubectl '
+case " $* " in
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
+  *" port-forward "*) echo $$ > "$BATS_TEST_TMPDIR/pf.pid"; exec "$REAL_SLEEP" 30 ;;
+esac'
+  stub sleep 'echo $$ > "$BATS_TEST_TMPDIR/sleep.pid"; exec "$REAL_SLEEP" "$@"'
+  bash "$SCRIPT" -n ns1 --no-wait --only backend --port backend=1 >"$BATS_TEST_TMPDIR/o" 2>&1 3>&- &
+  local pid=$! i start
+  for ((i = 0; i < 100; i++)); do [[ -s "$BATS_TEST_TMPDIR/sleep.pid" ]] && break; "$REAL_SLEEP" 0.05; done
+  [ -s "$BATS_TEST_TMPDIR/sleep.pid" ]   # the watch loop is inside its 1 s wait
+  start="$EPOCHREALTIME"
+  kill -TERM "$pid"
+  status=0; wait "$pid" || status=$?
+  [ "$status" -eq 130 ]
+  # under 0.6 s: a foreground sleep 1 would hold the TERM for up to 1 s
+  [ "$(( (${EPOCHREALTIME/./} - ${start/./}) / 1000 ))" -lt 600 ]
+  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/pf.pid")"
+  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/sleep.pid")"
+  grep -q "all port-forwards stopped" "$BATS_TEST_TMPDIR/o"
 }
