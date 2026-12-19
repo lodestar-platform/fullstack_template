@@ -221,6 +221,9 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]`; `frontend-deployment-id-check.sh` removes its container and image on every exit, also after Ctrl-C, and prints the container's state and last 20 log lines when no page comes |
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
 | `lighthouse-assert.sh` | CI only | run from `frontend/` after `lhci collect` |
+| `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` |
+| `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them (`-h` prints the usage; exit 127 for a missing tool, 2 for misuse) | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
+| `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend/` after `lhci collect` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - |

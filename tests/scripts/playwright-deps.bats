@@ -21,9 +21,9 @@ setup() {
   export GITHUB_ACTIONS=true
 }
 
-@test "outside GitHub Actions it refuses, exit 1, before sudo or apt config" {
+@test "outside GitHub Actions it refuses, exit 2, before sudo or apt config" {
   GITHUB_ACTIONS=false run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"runs on a GitHub Actions runner only"* ]]
   [ ! -s "$STUB_LOG" ]
   [ -z "$(ls "$APT_CONF_DIR")" ]
@@ -31,7 +31,7 @@ setup() {
 
 @test "an unset GITHUB_ACTIONS refuses too" {
   run env -u GITHUB_ACTIONS bash "$SCRIPT"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [ ! -s "$STUB_LOG" ]
 }
 
@@ -67,4 +67,32 @@ setup() {
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
   cmp "$BATS_TEST_TMPDIR/first" "$APT_CONF_DIR/80-ci-network"
+}
+
+@test "-h and --help print the usage and exit 0, outside GitHub Actions too" {
+  GITHUB_ACTIONS=false run bash "$SCRIPT" -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: playwright-deps.sh"* ]]
+  GITHUB_ACTIONS=false run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "an argument is misuse, exit 2, before sudo or apt config" {
+  run bash "$SCRIPT" now
+  [ "$status" -eq 2 ]
+  [ ! -s "$STUB_LOG" ]
+  [ -z "$(ls "$APT_CONF_DIR")" ]
+}
+
+@test "a missing sudo is exit 127, before apt config" {
+  stubs_path_without sudo
+  run -127 bash "$SCRIPT"
+  [ -z "$(ls "$APT_CONF_DIR")" ]
+}
+
+@test "a missing pnpm is exit 127, before apt config" {
+  stubs_path_without pnpm
+  run -127 bash "$SCRIPT"
+  [ -z "$(ls "$APT_CONF_DIR")" ]
 }
