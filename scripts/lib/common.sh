@@ -670,6 +670,23 @@ run() {
   return "${rc}"
 }
 
+# run_read CMD [ARG...] (S95) — a read (kubectl get, helm status, ...). With LIB_VERBOSE=true it first prints
+# "▷ CMD ARG..." (%q-quoted, masked, home shortened) on a copy of the script's own stderr, so a 2>/dev/null
+# or a 2>&1 on the call neither hides the line nor captures it. It then runs the command unchanged,
+# also under --dry-run. Reads only; a change goes through run().
+_LIB_VFD=""
+_lib_verbose_open() { [[ -n "${_LIB_VFD}" ]] || exec {_LIB_VFD}>&2; }
+[[ "${LIB_VERBOSE:-}" != "true" ]] || _lib_verbose_open
+run_read() {
+  if [[ "${LIB_VERBOSE:-}" == "true" ]]; then
+    _lib_verbose_open
+    local line; printf -v line '%q ' "$@"
+    _lib_display "${line% }"
+    printf '%s%s▷ %s%s\n' "$(_lib_ts)" "${C_DIM}" "${REPLY}" "${C_RST}" >&"${_LIB_VFD}"
+  fi
+  "$@"
+}
+
 run_sh() {
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
     _lib_mask "$*"; printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "${_LM}" "${C_RST}"
@@ -1125,12 +1142,12 @@ LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
 
 # parse_common_flags "$@" (S11) — consumes the common flags wherever they stand before a `--`:
 #   -h | --help   calls the script's `usage` (else `print_usage`, else a one-line pointer) and exits 0
-#   -q | --quiet  LIB_QUIET=true      --verbose  LIB_VERBOSE=true  (both together: exit 2, S95)
+#   -q | --quiet  LIB_QUIET=true      -v | --verbose  LIB_VERBOSE=true  (both together: exit 2, S95)
 #   --dry-run     DRY_RUN=true        --yes      LIB_ASSUME_YES=true
 # Every other argument, in order, ends up in the array LIB_ARGS (reset on each call); the caller
 # runs `set -- "${LIB_ARGS[@]}"` (guard an empty array on bash 3/4.3). `--` ends parsing and is
 # itself dropped. An unknown flag is NOT an error: it stays in LIB_ARGS for the script's own parser.
-# `-n` (the scripts' namespace flag, C04) and `-y`/`-v` are never consumed. A script flag whose
+# `-n` (the scripts' namespace flag, C04) and `-y` are never consumed. A script flag whose
 # VALUE could look like a common flag (`--tag --yes`) must put it after `--`.
 LIB_ARGS=()
 # shellcheck disable=SC2034  # LIB_QUIET and LIB_VERBOSE are read by the scripts that source this file
@@ -1145,7 +1162,7 @@ parse_common_flags() {
         else printf 'usage: see the script header\n'; fi
         exit 0 ;;
       -q|--quiet) LIB_QUIET=true; q=1 ;;
-      --verbose)  LIB_VERBOSE=true; v=1 ;;
+      -v|--verbose) LIB_VERBOSE=true; v=1; _lib_verbose_open ;;
       --dry-run)  DRY_RUN=true ;;
       --yes)      LIB_ASSUME_YES=true ;;
       --)         shift; LIB_ARGS+=("$@"); break ;;
