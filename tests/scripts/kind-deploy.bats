@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# bats-group: kind
 # -----------------------------------------------------------------------------
 # kind-deploy.bats — scripts/kind-deploy.sh's guards, against stubs that record every call: it targets
 # the cluster fst through its own kubeconfig only, refuses any other context, picks the pinned kubectl
