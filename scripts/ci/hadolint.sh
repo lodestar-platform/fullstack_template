@@ -1,12 +1,51 @@
 #!/usr/bin/env bash
 # hadolint.sh — lint every tracked Dockerfile (backs the `hadolint` job in .github/workflows/ci.yml
-# and the git hook). Docs named like a Dockerfile (Dockerfile-notes.md) are not linted. Uses .hadolint.yaml at the repo root when present.
-set -euo pipefail
+# and the git hook). Uses .hadolint.yaml at the repo root when present.
+#
+# Which names count: a tracked `Dockerfile*` in any folder and `*.Dockerfile` (the base image check reads the
+# same forms). Docs named like a Dockerfile (Dockerfile-notes.md, .markdown, .txt, .rst, .adoc) are not linted.
+# `Containerfile` and a lower-case `*.dockerfile` are not read.
+#
+# Usage: hadolint.sh [-h|--help]
+# Exit codes: 0 every Dockerfile passed; 1 none is tracked, or git failed; the exit code of hadolint when it
+# fails; 2 misuse; 127 a tool is missing; 130 on INT; 143 on TERM.
+set -Eeuo pipefail
+set -o errtrace
 
-mapfile -t files < <(git ls-files 'Dockerfile*' '*/Dockerfile*' '*.Dockerfile' | grep -Ev '\.(md|markdown|txt|rst|adoc)$' | LC_ALL=C sort -u)
-if (( ${#files[@]} == 0 )); then
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+trap 'lib_err_trap "hadolint" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+
+usage() { sed -n '/^# Usage:/,/^# fails;/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+case "${1:-}" in
+  "") ;;
+  -h|--help) usage; exit 0 ;;
+  *) echo "hadolint: unexpected argument: $1" >&2; usage >&2; exit 2 ;;
+esac
+(($# <= 1)) || { echo "hadolint: unexpected argument: $2" >&2; usage >&2; exit 2; }
+
+need_tool hadolint git sort mktemp
+
+# The names come NUL-separated (-z): git would quote a name with a non-ASCII letter otherwise.
+work="$(mktemp -d)"
+exit_hook_add rm -rf "$work"
+git_rc=0
+git ls-files -z -- 'Dockerfile*' '*/Dockerfile*' '*.Dockerfile' >"$work/raw" || git_rc=$?
+if ((git_rc != 0)); then
+  echo "hadolint: git ls-files failed (exit $git_rc); is this a git checkout?" >&2
+  exit 1
+fi
+LC_ALL=C sort -zu "$work/raw" >"$work/sorted"
+mapfile -d '' -t listed <"$work/sorted"
+files=()
+for f in ${listed[@]+"${listed[@]}"}; do
+  [[ "$f" =~ \.(md|markdown|txt|rst|adoc)$ ]] || files+=("$f")
+done
+if ((${#files[@]} == 0)); then
   echo "hadolint: no tracked Dockerfiles" >&2
   exit 1
 fi
 echo "hadolint: ${#files[@]} Dockerfile(s)"
-hadolint "${files[@]}"
+lint_rc=0
+hadolint "${files[@]}" || lint_rc=$? # hadolint's own report and exit code are the verdict
+exit "$lint_rc"
