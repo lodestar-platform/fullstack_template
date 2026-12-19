@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# _skeleton.sh: copy this file to start a script (rename it; the name starts with an area word, then a verb). Every convention
+# skeleton.sh: copy this file to start a script (rename it; the name starts with an area word, then a verb). Every convention
 # shows once; delete what the new script does not need. It fetches one page into a temp folder and prints its size.
-# Usage: scripts/_skeleton.sh [--dry-run] [--yes] [--url URL]
-#        scripts/_skeleton.sh --help
+# Usage: scripts/skeleton.sh [--dry-run] [--yes] [--url URL]
+#        scripts/skeleton.sh --help
 # Environment: SKELETON_URL (the page to fetch; --url wins), NO_COLOR
 # Exit codes: 0 done (also --help and --dry-run), 1 the fetch failed or was declined, 2 wrong arguments, 127 a tool is missing
 # S03: strict mode comes first; a script that must run without -e says why in a "standard S03" comment instead.
@@ -14,10 +14,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # S10: --help prints usage on stdout and exits 0; parse_common_flags calls usage for it.
 usage() {
   cat <<'EOS'
-_skeleton.sh: fetch one page into a temp folder and print its size.
+skeleton.sh: fetch one page into a temp folder and print its size.
 
-Usage: scripts/_skeleton.sh [--dry-run] [--yes] [--url URL]
-       scripts/_skeleton.sh --help
+Usage: scripts/skeleton.sh [--dry-run] [--yes] [--url URL]
+       scripts/skeleton.sh --help
 
   --url URL   the page to fetch (default: SKELETON_URL, else https://example.com/)
   --dry-run   print the fetch and run nothing

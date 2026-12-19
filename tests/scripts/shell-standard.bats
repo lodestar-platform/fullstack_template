@@ -19,7 +19,7 @@ OWNED_RUN="
   infra/security/local/devsec.sh infra/security/local/report.sh infra/security/local/scan-dast.sh
   infra/security/local/scan-iac.sh infra/security/local/scan-k8s.sh infra/security/local/scan-malware-heuristic.sh
   infra/security/local/scan-osv.sh infra/security/local/verify-base-images.sh
-  scripts/_skeleton.sh scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
+  scripts/skeleton.sh scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
   scripts/k8s-bootstrap.sh scripts/k8s-env.sh scripts/kind-deploy.sh scripts/kind-up.sh scripts/logs.sh
   scripts/migrate-to-bootstrap.sh scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh
   scripts/render-admission-policy.sh scripts/renovate-local.sh scripts/secrets.sh scripts/smoke-test.sh
@@ -185,7 +185,7 @@ without_exempt() {
 # -- the rules: each takes files and prints "path:line: what is wrong" --------------------------------------------------------
 
 # S01: a script that is run starts with #!/usr/bin/env bash and is executable in git.
-rule_S01() {
+rule_s01() {
   local f
   for f in "$@"; do
     [ "$(head -n 1 "${f}")" = '#!/usr/bin/env bash' ] || echo "${f#"${ROOT}"/}:1: the first line is not #!/usr/bin/env bash"
@@ -193,7 +193,7 @@ rule_S01() {
   done
 }
 # S01 for a sourced library: not executable, and its header says that it is sourced.
-rule_S01_lib() {
+rule_s01_lib() {
   local f
   for f in "$@"; do
     [ "$(mode_of "${f}")" = 100644 ] || echo "${f#"${ROOT}"/}:1: a sourced library must not be executable"
@@ -202,7 +202,7 @@ rule_S01_lib() {
 }
 
 # S03: set -Eeuo pipefail is the first command (after the guard that re-runs a script under bash), or a "standard S03" comment gives the reason.
-rule_S03() {
+rule_s03() {
   local f cl before
   for f in "$@"; do
     grep -qE '# standard S03: [^[:space:]]+[[:space:]]+[^[:space:]]+' "${f}" && continue
@@ -217,7 +217,7 @@ rule_S03() {
 }
 
 # S12: no getopt call (getopts, the builtin, is fine).
-rule_S12() {
+rule_s12() {
   local f
   for f in "$@"; do
     code_lines "${f}" | grep -E '(^|[^A-Za-z_./-])getopt([[:space:]]|$)' | sed -E "s#^([0-9]+):.*#${f#"${ROOT}"/}:\1: getopt is not portable; use getopts or a while/case loop#"
@@ -225,7 +225,7 @@ rule_S12() {
 }
 
 # S40: every source line names a library file, never an env file.
-rule_S40() {
+rule_s40() {
   local f
   for f in "$@"; do
     code_lines "${f}" | grep -E '^[0-9]+:[[:space:]]*(source|\.)[[:space:]]+(["$/]|\.\.?/|[A-Za-z_-]+/)' | grep -vE '[A-Za-z0-9_-]+\.sh"?[[:space:]]*(#.*)?$' |
@@ -237,7 +237,7 @@ rule_S40() {
 
 # S54: every curl call that runs has --max-time, or --connect-timeout with --speed-time where the download is too big for one limit
 # (an options array that holds the limits counts).
-rule_S54() {
+rule_s54() {
   local f arr cl
   for f in "$@"; do
     arr=""
@@ -251,7 +251,7 @@ rule_S54() {
 }
 
 # S82: every script is named by a bats or pytest file under TESTS_DIR.
-rule_S82() {
+rule_s82() {
   local f
   for f in "$@"; do
     grep -rqF --include='*.bats' --include='*.py' -- "$(basename "${f}")" "${TESTS_DIR}" || echo "${f#"${ROOT}"/}:1: no bats or pytest file names this script"
@@ -259,7 +259,7 @@ rule_S82() {
 }
 
 # S91: a deviation comment names the rule and gives a reason on the same line.
-rule_S91() {
+rule_s91() {
   local f
   for f in "$@"; do
     grep -nE '# standard S' "${f}" | grep -vE '# standard S[0-9]{2}: [^[:space:]]+[[:space:]]+[^[:space:]]+' |
@@ -268,7 +268,7 @@ rule_S91() {
 }
 
 # S92: a library does not share its file name with a script in the folder of a script that sources it.
-rule_S92() {
+rule_s92() {
   local f line target dir
   for f in "$@"; do
     while IFS= read -r line; do
@@ -321,7 +321,7 @@ run_rule() {
     for g in ${gaps}; do [ "${f}" = "${ROOT}/${g}" ] && continue 2; done
     keep+=("${f}")
   done
-  "rule_${rule}" "${keep[@]}"
+  "rule_${rule,,}" "${keep[@]}"
 }
 
 @test "every owned script follows the standard (one line per fault)" {
@@ -368,9 +368,9 @@ run_rule() {
 bad_good() {
   local rule="$1" bad="$2" f
   shift 2
-  [ -n "$("rule_${rule}" "${bad}")" ] || { echo "${rule}: the bad fixture ${bad##*/} is not caught"; false; }
+  [ -n "$("rule_${rule,,}" "${bad}")" ] || { echo "${rule}: the bad fixture ${bad##*/} is not caught"; false; }
   for f in "$@"; do
-    [ -z "$("rule_${rule}" "${f}")" ] || { echo "${rule}: the good fixture ${f##*/} is flagged: $("rule_${rule}" "${f}")"; false; }
+    [ -z "$("rule_${rule,,}" "${f}")" ] || { echo "${rule}: the good fixture ${f##*/} is flagged: $("rule_${rule,,}" "${f}")"; false; }
   done
 }
 
@@ -388,7 +388,7 @@ bad_good() {
   printf '# Sourced by the scripts; never run.\n' >"${d}/lib/s01-good.sh"
   bad_good S01_lib "${d}/lib/s01-bad.sh" "${d}/lib/s01-good.sh"
   chmod +x "${d}/lib/s01-good.sh"
-  [ -n "$(rule_S01_lib "${d}/lib/s01-good.sh")" ]
+  [ -n "$(rule_s01_lib "${d}/lib/s01-good.sh")" ]
   # S03
   printf '#!/usr/bin/env bash\nset -euo pipefail\n' >"${d}/s03-bad.sh"
   printf '#!/usr/bin/env bash\nset -Eeuo pipefail\n' >"${d}/s03-good.sh"
@@ -436,11 +436,11 @@ bad_good() {
   [ -n "$(rule_help "${d}/p-bad2.sh")" ]
 }
 
-# -- the skeleton: scripts/_skeleton.sh, read by every rule above and run here against stubs ------------------------------------
+# -- the skeleton: scripts/skeleton.sh, read by every rule above and run here against stubs ------------------------------------
 
 skel_setup() {
   # shellcheck disable=SC2031 # each test is its own subshell and the one above changed ROOT only inside itself
-  SK="${BATS_TEST_DIRNAME}/../../scripts/_skeleton.sh"
+  SK="${BATS_TEST_DIRNAME}/../../scripts/skeleton.sh"
   STUB_BIN="${BATS_TEST_TMPDIR}/stubs"
   mkdir -p "${STUB_BIN}" "${BATS_TEST_TMPDIR}/tmp"
   printf '#!/usr/bin/env bash\necho "curl $*" >>"%s/curl.log"\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && printf abcde >"$2"; shift; done\n' "${BATS_TEST_TMPDIR}" >"${STUB_BIN}/curl"
@@ -452,7 +452,7 @@ skel_setup() {
   skel_setup
   run --separate-stderr "${SK}" --help
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"Usage: scripts/_skeleton.sh"* ]]
+  [[ "${output}" == *"Usage: scripts/skeleton.sh"* ]]
   [ ! -e "${BATS_TEST_TMPDIR}/curl.log" ]
 }
 
