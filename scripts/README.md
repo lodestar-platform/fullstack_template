@@ -174,15 +174,15 @@ Lifecycle for a whole environment — one command instead of a runbook's worth o
 namespaces, quota, LimitRange, deployer RBAC; it needs admin rights), then runs `helm upgrade --install`
 against `charts/your-service-name` with `values.<env>.yaml` (the chart creates no namespace), lets the
 per-revision migration Job (not a hook) start, then waits for every service to be Ready.
-`delete` uninstalls the release; `status` / `wait` inspect or block on readiness.
+`delete` uninstalls the release (it asks you to type `k8s-delete`; the second `delete` line below runs it unattended); `status` / `wait` inspect or block on readiness.
 
 ```bash
 ./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready
 ./scripts/k8s-env.sh apply --env dev --no-wait
 ./scripts/k8s-env.sh status --env production
 ./scripts/k8s-env.sh wait  --env dev --only backend
-./scripts/k8s-env.sh delete --env dev                  # type k8s-delete to confirm
-LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev   # unattended
+./scripts/k8s-env.sh delete --env dev
+LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
 ./scripts/k8s-env.sh apply --env dev --dry-run
 ```
 
@@ -362,8 +362,8 @@ values are placeholders.
 ./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
-./scripts/secrets.sh delete --env dev                  # type secrets-delete to confirm
-LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev   # unattended
+./scripts/secrets.sh delete --env dev
+LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev
 ```
 
 ### `db-backup.sh`
