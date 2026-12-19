@@ -93,8 +93,7 @@ py_fail_at() {
 
 @test "without kubectl on PATH it stops with the missing-command message" {
   stubs_path_without kubectl
-  run bash "$SCRIPT" --dry-run
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" --dry-run
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
 
@@ -155,8 +154,9 @@ py_fail_at() {
 }
 
 @test "live: starts one kubectl port-forward per service with the local:container ports" {
-  run bash "$SCRIPT" -n ns1 --no-wait --port backend=9000
-  [ "$status" -eq 0 ]
+  stub_held_tunnel
+  run timeout 2 bash "$SCRIPT" -n ns1 --no-wait --port backend=9000   # it blocks on its tunnels until a signal
+  [ "$status" -eq 124 ]
   [[ "$output" == *"[backend] fx-backend: http://127.0.0.1:9000 -> fx-backend:8000 (ns: ns1)"* ]]
   [[ "$output" == *"✅ [backend] forwarding (pid "* ]]
   stub_called "kubectl port-forward -n ns1 deployment/fx-backend 9000:8000"
@@ -164,8 +164,9 @@ py_fail_at() {
 }
 
 @test "live: --only skips the other services" {
-  run bash "$SCRIPT" -n ns1 --no-wait --only backend
-  [ "$status" -eq 0 ]
+  stub_held_tunnel
+  run timeout 2 bash "$SCRIPT" -n ns1 --no-wait --only backend
+  [ "$status" -eq 124 ]
   [[ "$output" == *"ℹ  skip frontend (not in --only)"* ]]
   run ! grep -q "fx-frontend" "$STUB_LOG"
 }
@@ -181,17 +182,43 @@ py_fail_at() {
   # stays alive (a held stub), so the probe ends in the warning after its 20 tries of a 10 ms sleep.
   stub_held_tunnel
   stub_fastsleep
-  run bash "$SCRIPT" -n ns1 --only backend --port backend=1
-  [ "$status" -eq 0 ]
+  run timeout 3 bash "$SCRIPT" -n ns1 --only backend --port backend=1
+  [ "$status" -eq 124 ]
   [[ "$output" == *"⚠  [backend] tunnel on 127.0.0.1:1 not accepting connections yet"* ]]
   [[ "$output" != *"is open"* ]]
 }
 
-@test "live: tunnels that died at once with --no-wait still end in 'forwards are live' and exit 0" {
-  run bash "$SCRIPT" -n ns1 --no-wait
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"✅ forwards are live — press Ctrl-C to stop"* ]]
+@test "live: tunnels that died at once with --no-wait end the run with exit 1, naming each one" {
+  run bash "$SCRIPT" -n ns1 --no-wait --port backend=1 --port frontend=2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed"* ]]
+  [[ "$output" == *"❌ [frontend] fx-frontend: port-forward to 127.0.0.1:2 failed"* ]]
   [[ "$output" == *"✅ all port-forwards stopped"* ]]
+}
+
+@test "live: a tunnel that dies in the middle of the session is named on stderr and the others keep running" {
+  stub kubectl '
+case " $* " in
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
+  *fx-backend*) "$REAL_SLEEP" 0.3; exit 1 ;;
+  *" port-forward "*) exec "$REAL_SLEEP" 30 ;;
+esac'
+  run --separate-stderr timeout 3 bash "$SCRIPT" -n ns1 --no-wait --port backend=1 --port frontend=2
+  [ "$status" -eq 124 ]
+  [[ "$stderr" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed"* ]]
+  [[ "$stderr" != *"❌ [frontend]"* ]]
+}
+
+@test "live: when the last tunnel dies in the middle of the session the run ends with exit 1" {
+  stub kubectl '
+case " $* " in
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
+  *" port-forward "*) "$REAL_SLEEP" 0.3; exit 1 ;;
+esac'
+  run --separate-stderr timeout 5 bash "$SCRIPT" -n ns1 --no-wait --only backend --port backend=1
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed"* ]]
+  [[ "$stderr" == *"every port-forward has ended"* ]]
 }
 
 @test "live: a tunnel that died at once is an error naming the service, the port and kubectl's message, exit 1" {

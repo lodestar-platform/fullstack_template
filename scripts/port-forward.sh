@@ -90,7 +90,7 @@ Environment:
   DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
 
 Exit codes: 0 done (also --help, --list, --dry-run); 1 an unknown option, no
-namespace or no service, a port in use, a tunnel that did not start or died, or the cluster does not answer;
+namespace or no service, a port in use, a tunnel that did not start, or every tunnel ended, or the cluster does not answer;
 2 a bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl or python3 is missing; 130 after INT or TERM.
 
 Examples:
@@ -280,4 +280,21 @@ if [ "${NO_WAIT}" != "true" ]; then
 fi
 
 log_ok "forwards are live — press Ctrl-C to stop"
-wait || true   # block until a signal tears everything down via the EXIT trap
+# Watch the tunnels until a signal tears everything down via the EXIT trap. A tunnel that dies is named on
+# stderr; when none is left the run ends with exit 1.
+declare -a FW_GONE=()
+while :; do
+  alive=0
+  for i in "${!FW_PIDS[@]}"; do
+    [[ -z "${FW_GONE[$i]:-}" ]] || continue
+    if kill -0 "${FW_PIDS[$i]}" 2>/dev/null; then
+      alive=$((alive + 1))
+    else
+      FW_GONE[i]=1
+      err="$(grep . "${FW_LOGS[$i]}" 2>/dev/null | tail -n 1 || true)"
+      log_err "${FW_MSGS[$i]}: ${err:-kubectl exited with no output}"
+    fi
+  done
+  [[ "${alive}" -gt 0 ]] || die "every port-forward has ended"
+  sleep 1
+done
