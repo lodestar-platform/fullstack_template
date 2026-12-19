@@ -720,6 +720,22 @@ url_registered() { lib 'redact_add_url "$1"; printf "%s\n" "${_LIB_REDACT_VALUES
   [ "$output" = 'abcdefghijklmnopqrstuvwx' ]
   run url_registered 'https://shortuser@host.example.test/a'
   [ -z "$output" ]
+  run url_registered 'https://abcdefghijklmnopqrstuvwx:@host.example.test/a'
+  [ "$output" = 'abcdefghijklmnopqrstuvwx' ]
+  run url_registered 'git+https://abcdefghijklmnopqrstuvwx:@host.example.test/a'
+  [ "$output" = 'abcdefghijklmnopqrstuvwx' ]
+  run url_registered 'postgresql://app@db/app?password=abcd#quartz'
+  [ "$output" = 'abcd#quartz' ]
+  run url_registered 'https://app@host.example.test/a?password=abcd#quartz'
+  [ "$output" = 'abcd' ]
+  run --separate-stderr url_registered 'postgresql://app:100%quartz%21x@db/app'
+  [ "$output" = $'100%quartz!x\n100%quartz%21x' ]
+  [ -z "$stderr" ]
+  for v in 'abquartz%' 'abquartz%z' 'abquartz%2'; do
+    run --separate-stderr url_registered "postgresql://app:$v@db/app"
+    [ "$output" = "$v" ]
+    [ -z "$stderr" ]
+  done
   run url_registered 'postgresql://app@db/app?sslpassword=sslquartz&PWD=pwdquartz&passwd=pass%41quartz&user=app&x=nopass'
   [ "$output" = $'pass%41quartz\npassAquartz\npwdquartz\nsslquartz' ]
   run url_registered 'postgresql://app:abc@db/app'
@@ -742,6 +758,16 @@ url_registered() { lib 'redact_add_url "$1"; printf "%s\n" "${_LIB_REDACT_VALUES
   [ "$output" = 'postgresql+asyncpg://app@db:5432/app?password=****&sslmode=require&SSLPassword=****' ]
   run lib 'mask_conn "$1"' 'postgresql://db:5432/app'
   [ "$output" = 'postgresql://db:5432/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@tenant:quartz-pass@db/app'
+  [ "$output" = 'postgresql+asyncpg://app@tenant:****@db/app' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://db:5432/app?user=app&password=zephyr@quartz'
+  [ "$output" = 'postgresql+asyncpg://db:5432/app?user=app&password=****' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db/app?password=abcd#quartz'
+  [ "$output" = 'postgresql+asyncpg://app@db/app?password=****' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db/app?password=ab quartz'
+  [ "$output" = 'postgresql+asyncpg://app@db/app?password=****' ]
+  run lib 'mask_conn "$1"' 'postgresql+asyncpg://app@db/app?password=ab&sslmode=require'
+  [ "$output" = 'postgresql+asyncpg://app@db/app?password=****&sslmode=require' ]
 }
 
 @test "load_env_file: a URL value registers its passwords whatever the key, and the key rules, exclusions and OTLP headers hold" {
@@ -750,7 +776,7 @@ DATABASE_DSN=postgresql://app:marble-pw@db.example.test/app
 RATE_LIMIT_STORAGE=redis://:pw-marble@host.example.test
 DATABASE_URI=postgresql://app:aB3/xY9lantern@db.example.test/app
 OPENAI_APIKEY=amber-apikey-text
-OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer marble-token,x-team=velvet-team
+OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer marble-token,x-team=velvet-team,x-b=Basic%20bearer-pct
 CORS_ALLOW_CREDENTIALS=true
 ACCESS_TOKEN_EXPIRE_MINUTES=1440
 SECRETS_DIR=/run/secrets/app
@@ -761,11 +787,13 @@ ENVF
   run --separate-stderr lib '
     declare -A ENVV; load_env_file "$1"
     for k in DATABASE_DSN RATE_LIMIT_STORAGE DATABASE_URI OPENAI_APIKEY OTEL_EXPORTER_OTLP_HEADERS; do warn_line "hidden ${ENVV[$k]}"; done
+    printf "%s\n" "p1 marble-pw" "p2 pw-marble" "p3 aB3/xY9lantern" "t1 marble-token" "t2 velvet-team" "t3 bearer-pct" | redact_stream
     for k in CORS_ALLOW_CREDENTIALS ACCESS_TOKEN_EXPIRE_MINUTES SECRETS_DIR SECRET_STORE_NAME API_KEY_HEADER CORS_ALLOW_HEADERS; do warn_line "kept ${ENVV[$k]}"; done' "$BATS_TEST_TMPDIR/e"
   [ "$status" -eq 0 ]
-  for v in marble-pw pw-marble aB3/xY9lantern amber-apikey-text marble-token velvet-team 'postgresql://app:marble-pw@db.example.test/app'; do
-    [[ "$stderr" != *"$v"* ]]
+  for v in marble-pw pw-marble aB3/xY9lantern amber-apikey-text marble-token velvet-team bearer-pct 'postgresql://app:marble-pw@db.example.test/app'; do
+    [[ "$output$stderr" != *"$v"* ]]
   done
+  [[ "$output" == *"p1 ***"*"p2 ***"*"p3 ***"*"t1 ***"*"t2 ***"*"t3 ***"* ]]
   for v in true 1440 /run/secrets/app my-store X-API-Key Content-Type; do
     [[ "$stderr" == *"kept $v"* ]]
   done

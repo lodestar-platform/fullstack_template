@@ -372,6 +372,13 @@ teardown() {
   done
 }
 
+@test "verify: a backslash in an unquoted value and an escaped quote in a quoted value do not end the hiding (SENTINEL)" {
+  STUB_DBURL='' STUB_BACKEND_LOGS=$'error password=ab\\cquartz next\nerror {"password": "ab\\"cdquartz", "user": "app"}\nerror pwd=\'ab\\\'efquartz\' end' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output$stderr" != *quartz* ]]
+  [[ "$output" == *'"user": "app"}'* ]]
+}
+
 @test "verify: credentials in a log line are hidden in every form of key and quote (SENTINEL)" {
   STUB_DBURL='' STUB_BACKEND_LOGS=$'error PGPASSWORD=quartz-one and Password="quartz two" then\nerror password=\'quartz three\' next\nerror {\\"password\\": \\"quartz-four\\", \\"user\\": \\"app\\"}\nerror {"password": "quartz-five", "user": "app"}\nerror {\'passwd\': \'quartz-six\'} password: quartz-seven\nerror pwd=\\"quartz-eight\\" end\nasyncpg error FATAL: password authentication failed for user "app"' \
     run --separate-stderr bash "$SCRIPT" verify --env dev

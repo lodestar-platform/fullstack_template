@@ -811,16 +811,19 @@ redact_add_url() {
   [[ "${url}" == *://* ]] || return 0
   scheme="${url%%://*}"; scheme="${scheme,,}"
   rest="${url#*://}"
-  q=""; [[ "${rest}" != *\?* ]] || { q="${rest#*\?}"; q="${q%%#*}"; }
+  q=""; [[ "${rest}" != *\?* ]] || q="${rest#*\?}"
   auth="${rest}"
   if [[ "${scheme}" == http || "${scheme}" == https ]]; then
     auth="${auth%%[/?#]*}"
+    q="${q%%#*}"
   fi
   if [[ "${auth}" == *@* ]]; then
     for ui in "${auth%%@*}" "${auth%@*}"; do
-      if [[ "${ui}" == *:* ]]; then
+      if [[ "${ui}" == *: && "${scheme}" == @(http|https|git+http|git+https) && ${#ui} -gt 16 ]]; then
+        _lib_redact_url_value "${ui%:}"
+      elif [[ "${ui}" == *:* ]]; then
         _lib_redact_url_value "${ui#*:}"
-      elif [[ ("${scheme}" == http || "${scheme}" == https) && ${#ui} -ge 16 ]]; then
+      elif [[ "${scheme}" == @(http|https|git+http|git+https) && ${#ui} -ge 16 ]]; then
         _lib_redact_url_value "${ui}"
       fi
     done
@@ -842,7 +845,7 @@ _lib_redact_url_value() {
   [[ ${#v} -lt ${min} ]] || redact_add "${v}"
   [[ "${v}" == *%* ]] || return 0
   d="${v//\\/\\\\}"
-  d="$(printf '%b' "${d//%/\\x}")"
+  d="$(printf '%b' "$(printf '%s' "${d}" | sed -E 's/%([0-9A-Fa-f]{2})/\\x\1/g')")"
   [[ ${#d} -lt ${min} ]] || redact_add "${d}"
   return 0
 }
@@ -963,7 +966,7 @@ _lib_env_register() {
       [[ ${#val} -lt ${min} ]] || redact_add "${val}"
       while IFS= read -r part; do
         [[ "${part}" == *=* ]] || continue
-        part="${part#*=}"; part="${part#Bearer }"; part="${part#Basic }"
+        part="${part#*=}"; part="${part#Bearer }"; part="${part#Basic }"; part="${part#Bearer%20}"; part="${part#Basic%20}"
         [[ ${#part} -lt ${min} ]] || redact_add "${part}"
       done <<<"${val//,/$'\n'}"
       return 0 ;;
@@ -1009,8 +1012,8 @@ mask_conn() {
   # may be empty and the password may hold @ and /), and the values of the query parameters password, passwd, pwd and
   # sslpassword.
   local s="$1"
-  printf '%s' "${s}" | sed -E -e 's,(://[^:/@]*:).*@,\1****@,' \
-    -e 's,([?&](password|passwd|pwd|sslpassword)=)[^&#[:space:]]*,\1****,gI'
+  printf '%s' "${s}" | sed -E -e 's,([?&](password|passwd|pwd|sslpassword)=)[^&]*,\1****,gI' \
+    -e 's,(://[^:/]*:).*@,\1****@,'
 }
 
 

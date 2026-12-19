@@ -529,9 +529,9 @@ check_http_contract() {
 e2e_hide_credentials() {
   sed -E -e 's#([A-Za-z][A-Za-z0-9+.-]*://[^[:space:]:/@]*:)[^[:space:]]*@#\1***@#g' \
          -e 's#((password|passwd|pwd)(\\")?[[:space:]]*[:=][[:space:]]*\\")([^\\]|\\[^"])*#\1***#gI' \
-         -e 's#((password|passwd|pwd)["'"'"']?[[:space:]]*[:=][[:space:]]*")[^"]*#\1***#gI' \
-         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*')[^']*#\\1***#gI" \
-         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*)[^[:space:]'\"\\\\&;]+#\\1***#gI"
+         -e 's#((password|passwd|pwd)["'"'"']?[[:space:]]*[:=][[:space:]]*")([^"\\]|\\.)*#\1***#gI' \
+         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*')([^'\\\\]|\\\\.)*#\\1***#gI" \
+         -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*)([^[:space:]'\"\\\\&;]|\\\\[^\"])+#\\1***#gI"
 }
 
 # e2e_read_dburl — prints the backend's database URL (empty when the Pod does not answer). The backend image starts no
