@@ -651,7 +651,22 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [ "$status" -eq 0 ]
   [ "$output" = "y 1" ]
   [[ "$stderr" == *"⚠  skipping malformed line $BATS_TEST_TMPDIR/e:1"* ]]
-  [[ "$stderr" == *"⚠  skipping invalid key $BATS_TEST_TMPDIR/e:2: 1BAD"* ]]
+  [[ "$stderr" == *"⚠  skipping invalid key $BATS_TEST_TMPDIR/e:2 (its text is not printed)"* ]]
+}
+
+@test "load_env_file does not print the text of a line whose key is invalid: it can be a pasted URL (SENTINEL)" {
+  printf 'postgresql://app:marble-pw@db/app?sslmode=require\nOK=y\n' > "$BATS_TEST_TMPDIR/e"
+  run --separate-stderr lib 'declare -A ENVV; load_env_file "$1"; echo "${ENVV[OK]}"' "$BATS_TEST_TMPDIR/e"
+  [ "$status" -eq 0 ]
+  [ "$output" = "y" ]
+  [[ "$stderr" == *"skipping invalid key $BATS_TEST_TMPDIR/e:1 "* && "$stderr" != *marble* ]]
+}
+
+@test "a dry run of run, run_sh and confirm hides a registered value in what it prints (SENTINEL)" {
+  run lib 'redact_add quartz-pass; DRY_RUN=true; run echo "push https://app:quartz-pass@reg/x"; run_sh "echo quartz-pass"; confirm "send quartz-pass?"'
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '⇢' <<<"$output")" -eq 3 ]
+  [[ "$output" != *quartz* && "$output" == *"push https://app:***@reg/x"* ]]
 }
 
 @test "load_env_file on a missing file exits 1" {
