@@ -34,6 +34,11 @@ OWNED_RUN="
   scripts/ci/preview-cleanup.sh scripts/ci/render-floor.sh scripts/ci/rescan-scan.sh scripts/ci/retry.sh
   scripts/ci/rules-test.sh scripts/ci/shell-lint.sh scripts/ci/squawk.sh scripts/ci/yamllint-values.sh
 "
+# The scripts that make kubectl or helm reads (S95).
+OWNED_READS="
+  scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/k8s-bootstrap.sh scripts/k8s-env.sh
+  scripts/kind-deploy.sh scripts/logs.sh scripts/migrate-to-bootstrap.sh scripts/rebuild-and-roll.sh scripts/secrets.sh
+"
 # Owned libraries: sourced, never run.
 OWNED_LIB="
   infra/security/_helpers.sh infra/security/local/lib/origin.sh infra/security/local/lib/ui.sh
@@ -248,6 +253,23 @@ rule_s10() {
   done
 }
 
+# S95: a script with kubectl or helm reads names --verbose in its help, and every read goes through run_read or carries a
+# "# S95: reason" comment (on its line or the line above). A message that only talks about a command is not a read.
+rule_s95() {
+  local f
+  for f in "$@"; do
+    grep -qE -- '-v, --verbose' "${f}" || echo "${f#"${ROOT}"/}:1: the help does not name -v, --verbose"
+    code_lines "${f}" | grep -vE 'run_read|\$\{rr\}|# S95:' | sed -E 's/[[:space:]]+#[[:space:]].*$//' |
+      grep -E '^[0-9]+:(.*[^[:alnum:]_./-])?(kubectl|helm)[[:space:]]+(.*[[:space:]])?(get|describe|logs|config|auth|version|api-resources|wait|status|history|list|template|show)([[:space:]]|$)' |
+      grep -vE '^[0-9]+:[[:space:]]*((\[\[.*\]\]|\[ .*\]) *(\|\||&&) *)?(log_[a-z]+|die|fail|ok|warn_line|echo|printf|step|step_begin|record|usage_die|misuse|refuse_arg|need_[a-z_]+|lib_sep|lib_banner|run_banner|cat|err|local)[[:space:]]' |
+      while IFS= read -r line; do
+        n="${line%%:*}"
+        if [ "${n}" -gt 1 ] && sed -n "$((n - 1))p" "${f}" | grep -q '# S95:'; then continue; fi
+        echo "${f#"${ROOT}"/}:${n}: a kubectl or helm read goes through run_read, or carries a '# S95: reason' comment"
+      done
+  done
+}
+
 # -- the tests ----------------------------------------------------------------------------------------------------------------
 
 # run_rule RULE LIST: the rule over the present, not exempt files of LIST.
@@ -266,6 +288,7 @@ run_rule() {
   for r in S01_lib S12 S40 S54 S82 S91; do
     out+="$(run_rule "${r}" "${OWNED_LIB}")"$'\n'
   done
+  out+="$(run_rule S95 "${OWNED_READS}")"$'\n'
   out="$(grep . <<<"${out}" || true)"
   [ -z "${out}" ] || { printf '%s\n' "${out}"; false; }
   mapfile -t files < <(present "${OWNED_RUN} ${OWNED_LIB}")
@@ -343,6 +366,14 @@ bad_good() {
   mkdir -p "${d}/g/lib"
   printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/redact.sh"\n' >"${d}/g/a.sh"
   bad_good S92 "${d}/f/a.sh" "${d}/g/a.sh"
+  # S95
+  printf '# -v, --verbose  show reads\nkubectl -n ns get pod\n' >"${d}/s95-bad.sh"
+  printf '# help\nx="$(run_read kubectl get pod)"\n' >"${d}/s95-bad2.sh"
+  printf '# -v, --verbose  show reads\nx="$(kubectl get pod)"\n' >"${d}/s95-bad3.sh"
+  printf '# -v, --verbose  show reads\nx="$(run_read kubectl get pod)"\n# S95: a dry run must not call\nrun kubectl get pod\nrun kubectl wait pod # S95: dry run\nlog_info "kubectl get pod"\n' >"${d}/s95-good.sh"
+  bad_good S95 "${d}/s95-bad.sh" "${d}/s95-good.sh"
+  [ -n "$(rule_s95 "${d}/s95-bad2.sh")" ]
+  [ -n "$(rule_s95 "${d}/s95-bad3.sh")" ]
   # S02: usage and exit codes in a long leading block, or in what --help prints; neither is a fault
   printf '#!/usr/bin/env bash\n# does a thing\n' >"${d}/h-bad.sh"
   printf '#!/usr/bin/env bash\n# Usage: h-good.sh\n# Exit codes: 0 done\n' >"${d}/h-good.sh"
