@@ -23,6 +23,8 @@
 #   <COMPONENT>_IMAGE_DIGEST          expected sha256:<64 hex> per component, env only; the name is the
 #                                     component uppercased with non-alphanumerics as _ (web-ui: WEB_UI_...)
 #   BACKEND_PORT (8000), FRONTEND_PORT (3000), API_VERSION (v1)
+#   PF_WAIT_SECONDS (30)               whole seconds (at least 1) to wait for each port-forward to print its local port;
+#                                     PF_WAIT_TRIES (0.2 s each) still works, deprecated
 set -Eeuo pipefail
 
 # shellcheck source=/dev/null
@@ -53,6 +55,16 @@ for c in $COMPONENTS; do
   [[ "${!var}" =~ ^sha256:[0-9a-f]{64}$ ]] || die_usage "$var must be sha256:<64 hex>"
   EXPECT[$c]="${!var}"
 done
+
+if [[ -n "${PF_WAIT_TRIES:-}" ]]; then
+  echo "⚠ PF_WAIT_TRIES is deprecated and goes at the next minor release: use PF_WAIT_SECONDS" >&2
+  [[ "$PF_WAIT_TRIES" =~ ^[0-9]+$ ]] || die_usage "PF_WAIT_TRIES must be a whole number"
+  [[ -n "${PF_WAIT_SECONDS:-}" ]] || PF_WAIT_SECONDS=$(((10#$PF_WAIT_TRIES + 4) / 5)) # tries of 0.2 s, rounded up
+fi
+PF_WAIT_SECONDS="${PF_WAIT_SECONDS:-30}"
+[[ "$PF_WAIT_SECONDS" =~ ^[0-9]+$ ]] || die_usage "PF_WAIT_SECONDS must be a whole number of seconds"
+PF_WAIT_SECONDS=$((10#$PF_WAIT_SECONDS)) # a leading zero is not octal
+(( PF_WAIT_SECONDS > 0 )) || die_usage "PF_WAIT_SECONDS must be at least 1"
 
 K=(kubectl -n "$NAMESPACE")
 echo "Verifying release $RELEASE in $NAMESPACE"
@@ -117,22 +129,24 @@ http_ok() {
 }
 # Forward a random local port to one live Pod of the component, ask it, then stop the forward.
 health() {
-  local comp="$1" port="$2" path="$3" pod log pf local_port="" ok=1 i
+  local comp="$1" port="$2" path="$3" pod dir log pf local_port="" ok=1 i
   pod="$("${K[@]}" get pods -l "app.kubernetes.io/component=${comp},app.kubernetes.io/instance=${RELEASE}" \
     -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"\n"}{end}' \
     | awk -F'|' '$1 != "" && $2 == "" && !n++ {print $1}')"
   [[ -n "$pod" ]] || fail "no $comp pod to check"
-  log="$(mktemp)"
+  dir="$(mktemp -d)" # private (mode 700); removed with the forward
+  log="$dir/port-forward.log"
+  : >"$log" # the background child opens it later than the first read can come
   "${K[@]}" port-forward "pod/${pod}" ":${port}" >"$log" 2>&1 &
   pf=$!
   # A run that exits or is stopped mid-check must not leave the forward running.
-  # shellcheck disable=SC2064 # expand pf and log now: they are this call's
-  trap "kill $pf 2>/dev/null; rm -f '$log'" EXIT
+  # shellcheck disable=SC2064 # expand pf and dir now: they are this call's
+  trap "kill $pf 2>/dev/null; rm -rf '$dir'" EXIT
   # shellcheck disable=SC2064
-  trap "kill $pf 2>/dev/null; rm -f '$log'; exit 130" INT
+  trap "kill $pf 2>/dev/null; rm -rf '$dir'; exit 130" INT
   # shellcheck disable=SC2064
-  trap "kill $pf 2>/dev/null; rm -f '$log'; exit 143" TERM
-  for ((i = 0; i < ${PF_WAIT_TRIES:-50}; i++)); do
+  trap "kill $pf 2>/dev/null; rm -rf '$dir'; exit 143" TERM
+  for ((i = 0; i < PF_WAIT_SECONDS * 5; i++)); do
     local_port="$(sed -n '/^Forwarding from 127\.0\.0\.1:/{s/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p;q;}' "$log")"
     [[ -z "$local_port" ]] || break
     kill -0 "$pf" 2>/dev/null || break
@@ -141,7 +155,7 @@ health() {
   if [[ -n "$local_port" ]] && http_ok "http://127.0.0.1:${local_port}${path}"; then ok=0; fi
   kill "$pf" 2>/dev/null || true
   wait "$pf" 2>/dev/null || true
-  rm -f "$log"
+  rm -rf "$dir"
   trap - EXIT INT TERM
   (( ok == 0 )) || fail "$comp health failed"
   echo "$comp health: OK"

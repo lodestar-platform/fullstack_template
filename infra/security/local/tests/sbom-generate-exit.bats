@@ -101,12 +101,21 @@ exit "${SYFT_RC:-0}"'
   [ -n "$(find "$OUT/sbom" -name "*.project.sbom.cdx.json")" ]
 }
 
-@test "-p is read after the project list is built, so it has no effect" { # bug: fixed in T2c3
+@test "-p sets the project paths and replaces the environment's list" {
+  mkdir -p "$BATS_TEST_TMPDIR/svc" "$BATS_TEST_TMPDIR/other"
+  SBOM_ENABLE_IMAGE=false SBOM_ENABLE_PROJECT=true SBOM_PROJECT_PATHS="$BATS_TEST_TMPDIR/other" \
+    run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
+  [ "$status" -eq 0 ]
+  stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
+  run ! stub_called "syft dir:$BATS_TEST_TMPDIR/other "
+}
+
+@test "-p with no environment list or config path scans the given path" {
   mkdir -p "$BATS_TEST_TMPDIR/svc"
   SBOM_ENABLE_IMAGE=false SBOM_ENABLE_PROJECT=true run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"No project paths configured"* ]]
-  run ! stub_called "syft dir:"
+  [[ "$output" != *"No project paths configured"* ]]
+  stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
 }
 
 @test "no image resolved and project mode off exits 2" {
@@ -172,9 +181,121 @@ exit "${SYFT_RC:-0}"'
   [[ "$output" == *"Option -O requires an argument"* ]]
 }
 
-@test "positional words are ignored and the run goes on" { # bug: fixed in T2c3
+@test "a positional word exits 2 and names it" {
   printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
   run bash "$SCRIPT" -q -O "$OUT" stray
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unexpected argument: stray"* ]]
+  [ ! -e "$OUT/sbom/index.json" ]
+}
+
+@test "-F sets the format before the extension is chosen: syft gets it and the file is .spdx.json" {
+  printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
+  run bash "$SCRIPT" -q -O "$OUT" -F spdx-json
   [ "$status" -eq 0 ]
-  [[ "$output" == *"SBOM generation complete"* ]]
+  stub_called "-o spdx-json"
+  [ -f "$OUT/sbom/demo.image.sbom.spdx.json" ]
+  [ ! -e "$OUT/sbom/demo.image.sbom.cdx.json" ]
+}
+
+@test "-F with an unsupported format exits 2" {
+  run bash "$SCRIPT" -q -O "$OUT" -F bogus
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Unsupported SBOM format: bogus"* ]]
+}
+
+@test "-p alone turns project SBOMs on although sbom.enable.project is false" {
+  mkdir -p "$BATS_TEST_TMPDIR/svc"
+  SBOM_ENABLE_IMAGE=false run bash "$SCRIPT" -q -O "$OUT" -p "$BATS_TEST_TMPDIR/svc"
+  [ "$status" -eq 0 ]
+  stub_called "syft dir:$BATS_TEST_TMPDIR/svc "
+}
+
+@test "-v logs the syft command on stderr, quoted, with no xtrace and no environment value; the SBOM equals a run without -v" {
+  export SCAN_TOKEN=env-secret-value-1234
+  printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
+  run --separate-stderr bash "$SCRIPT" -q -O "$OUT"
+  [ "$status" -eq 0 ]
+  plain="$output"
+  cp "$OUT/sbom/demo.image.sbom.cdx.json" "$BATS_TEST_TMPDIR/plain.json"
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain" ]
+  cmp "$OUT/sbom/demo.image.sbom.cdx.json" "$BATS_TEST_TMPDIR/plain.json"
+  [[ "$stderr" == *"cmd: syft registry:registry.example.test/team/demo:1.0 --exclude "* ]]
+  [[ "$stderr" == *'--exclude \*\*/node_modules/\*\*/yarn.lock'* ]]
+  [[ "$stderr" != *env-secret-value* ]]
+  [[ "$stderr" != *SYFT_CHECK_FOR_APP_UPDATE* ]]
+  run grep -c '^+' <<<"$stderr"
+  [ "$output" = 0 ]
+}
+
+@test "-v hides credentials in an image reference (user:password@ in a URL or before a host)" {
+  printf 'DEMO_IMAGE=https://user:hunter2@reg.example.test/demo:1\n' > scan.env
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"cmd: syft registry:***@reg.example.test/demo:1 "* ]]
+  [[ "$stderr" != *hunter2* ]]
+  printf 'DEMO_IMAGE=user:hunter2@reg.example.test/demo:1\n' > scan.env
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"cmd: syft registry:***@reg.example.test/demo:1 "* ]]
+  [[ "$stderr" != *hunter2* ]]
+}
+
+@test "-v keeps a digest reference (repo@sha256:...) readable" {
+  printf 'DEMO_IMAGE=registry.example.test/team/demo:1.0\n' > scan.env
+  printf 'DEMO_IMAGE_DIGEST=%s\n' "$DIGEST" > image-digests.env
+  run --separate-stderr bash "$SCRIPT" -q -v -O "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"cmd: syft registry:registry.example.test/team/demo@$DIGEST "* ]]
+}
+
+# vlog_cmd of the script, called on its own: each argument is shown with the credentials hidden.
+_vlog() {
+  export VERBOSE=true
+  eval "$(sed -n '/^vlog_cmd() {/,/^}/p' "$SCRIPT")"
+  vlog_cmd "$@" 2>&1
+}
+
+@test "vlog_cmd hides everything up to the last @ and after a ?, keeping the scheme" {
+  D=$(printf 'b%.0s' {1..64})
+  [ "$(_vlog syft registry:user:p@ss@reg.example.test/demo:1)" = "cmd: syft registry:***@reg.example.test/demo:1" ]
+  [ "$(_vlog syft https://user:p@ss@host/x)" = "cmd: syft https://***@host/x" ]
+  [ "$(_vlog syft user:pa/ss@host/x)" = "cmd: syft ***@host/x" ]
+  [ "$(_vlog syft https://user:pa/ss@host/x)" = "cmd: syft https://***@host/x" ]
+  [ "$(_vlog syft registry:user:pa/ss@host/x)" = "cmd: syft registry:***@host/x" ]
+  [ "$(_vlog syft 'user:pa ss@host/x')" = "cmd: syft ***@host/x" ]
+  [ "$(_vlog syft TOKEN-abc123@host/x)" = "cmd: syft ***@host/x" ]
+  [ "$(_vlog syft 'docker:tok@en@host/x')" = "cmd: syft docker:***@host/x" ]
+  [ "$(_vlog syft 'https://host/x?token=sekrit&a=b')" = "cmd: syft https://host/x\\?***" ]
+  [ "$(_vlog syft "https://u:p@ss@host/x@sha256:$D")" = "cmd: syft https://***@host/x@sha256:$D" ]
+  [ "$(_vlog syft 'https://user:PWabc?def@host/x')" = "cmd: syft https://***" ]
+  [ "$(_vlog syft 'registry:user:PWabc?def@host/x:1')" = "cmd: syft registry:***" ]
+  [ "$(_vlog syft 'user:PW?@host/x')" = "cmd: syft ***" ]
+  [ "$(_vlog syft 'https://host/x?mail=a@b&token=PW')" = "cmd: syft https://***" ]
+  [ "$(_vlog syft 'user:PW@host/x?token=PW')" = "cmd: syft ***@host/x\\?***" ]
+  run _vlog syft 'https://user:PWabc?def@host/x' 'user:PW?@host/x' 'user:PW@host/x?token=PW'
+  [[ "$output" != *PW* ]]
+  run _vlog syft registry:user:p@ss@reg.example.test/demo:1 'user:pa ss@host/x' 'h/x?token=sekrit'
+  [[ "$output" != *p@ss* && "$output" != *"pa ss"* && "$output" != *sekrit* && "$output" != *"ss@"* ]]
+}
+
+@test "vlog_cmd keeps references, options and paths readable" {
+  D=$(printf 'c%.0s' {1..64})
+  [ "$(_vlog syft "host:5000/repo@sha256:$D")" = "cmd: syft host:5000/repo@sha256:$D" ]
+  [ "$(_vlog syft "demo:1.0@sha256:$D")" = "cmd: syft demo:1.0@sha256:$D" ]
+  [ "$(_vlog syft "registry:host:5000/repo@sha256:$D")" = "cmd: syft registry:host:5000/repo@sha256:$D" ]
+  [ "$(_vlog syft registry:host:5000/repo:tag)" = "cmd: syft registry:host:5000/repo:tag" ]
+  [ "$(_vlog syft dir:node@20/app)" = "cmd: syft dir:node@20/app" ]
+  [ "$(_vlog grype sbom:/t/a@b/x.json -o json --fail-on high)" = "cmd: grype sbom:/t/a@b/x.json -o json --fail-on high" ]
+  [ "$(_vlog grant list /t/a@b/x.json -f ./o/x.json)" = "cmd: grant list /t/a@b/x.json -f ./o/x.json" ]
+}
+
+@test "the three scripts carry the same vlog_cmd" {
+  d="$(dirname "$SCRIPT")"
+  want="$(sed -n '/^vlog_cmd() {/,/^}/p' "$SCRIPT")"
+  [ -n "$want" ]
+  [ "$(sed -n '/^vlog_cmd() {/,/^}/p' "$d/scan-licenses.sh")" = "$want" ]
+  [ "$(sed -n '/^vlog_cmd() {/,/^}/p' "$d/scan-vulnerabilities.sh")" = "$want" ]
 }
