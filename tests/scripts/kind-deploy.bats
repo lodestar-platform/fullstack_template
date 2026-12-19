@@ -236,6 +236,28 @@ deploy_fn() {
   run ! grep -qE "^kubectl KUBECONFIG=[^ ]+ config .*--request-timeout" "$LOG"
 }
 
+@test "the port-forward's log exists before kubectl starts: the wait for its port never reads a missing file" {
+  local block; block="$(sed -n '/^ok "pods\/log"/,/^ok "port-forward (health 200)"/p' "$SCRIPT")"
+  [[ "$block" == *"port-forward"*"pf.log"*"sed -n"* ]]
+  mkdir -p "$BATS_TEST_TMPDIR/pf"
+  cat > "$BATS_TEST_TMPDIR/block.sh" <<'TOP'
+set -Eeuo pipefail
+NAMESPACE=ns fullname=app backend_port=8000 api_version=v1 as_deployer=()
+kc() { echo "Forwarding from 127.0.0.1:41000 -> 8000"; exec sleep 30; }
+curl() { printf 200; }
+ok() { echo "ok: $*"; }
+die() { echo "die: $*"; exit 1; }
+set -T
+trap 'case "$BASH_COMMAND" in "kc "*port-forward*) if [[ -e "$WORK/pf.log" ]]; then echo there; else echo missing; fi >> "$WORK/seen" ;; esac' DEBUG
+TOP
+  printf '%s\n' "$block" >> "$BATS_TEST_TMPDIR/block.sh"
+  WORK="$BATS_TEST_TMPDIR/pf" run bash "$BATS_TEST_TMPDIR/block.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ok: port-forward (health 200)"* ]]
+  # Bash reports the call and, inside the stand-in kc, the same command again.
+  [ "$(sort -u "$BATS_TEST_TMPDIR/pf/seen")" = "there" ]
+}
+
 @test "the limit is on short calls only: never an apply, exec, port-forward, wait or helm" {
   run ! grep -nE '^[^#]*\bkcs\b[^#]*\b(apply|create|exec|port-forward|wait|rollout|--follow| -f )' "$SCRIPT"
   grep -qE 'kc -n .* create job' "$SCRIPT"
