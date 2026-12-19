@@ -49,6 +49,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${C_YEL?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "certs-local" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # The script's own temporary folder (yq's message goes there), removed on exit.
 WORK="$(mktemp -d)"
@@ -103,6 +104,7 @@ done
 
 # ---- Check the request limit ----
 need_request_limit
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 
 # ---- Resolve namespace (override > chart convention) ------------------------
 resolve_target() {

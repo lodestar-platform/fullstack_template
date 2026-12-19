@@ -69,6 +69,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${LIB_REPO_ROOT?set by lib/common.sh}" "${LIB_SERVICES_YAML?set by lib/common.sh}"
 trap 'lib_err_trap "secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # ---- Defaults ---------------------------------------------------------------
@@ -155,6 +156,7 @@ done
 
 assert_non_root
 need_request_limit
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")
 WORK="$(mktemp -d)"
 exit_hook_add rm -rf -- "${WORK}"   # the one cleanup; it also arms the library's signal traps (a signal exits 130/143/129)

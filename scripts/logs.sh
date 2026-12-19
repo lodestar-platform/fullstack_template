@@ -36,6 +36,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${LIB_SERVICES_YAML?set by lib/common.sh}" "${C_YEL?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "logs" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_warn "interrupted — stopping log streams"; exit 130' INT TERM
 

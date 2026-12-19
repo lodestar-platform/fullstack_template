@@ -88,6 +88,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/ci/secrets-files-lib.sh"
+: "${LIB_DIR?set by lib/common.sh}" "${LIB_REPO_ROOT?set by lib/common.sh}" "${LIB_CHART_DIR?set by lib/common.sh}" "${C_RED?set by lib/common.sh}" "${C_GREEN?set by lib/common.sh}" "${C_YEL?set by lib/common.sh}" "${C_BLD?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "e2e" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # The library's hook runner owns EXIT (the step table of a real deploy prints from it: the first
 # step_begin registers `summary`). `true` only starts the runner now, before the traps below, so
@@ -239,6 +240,7 @@ done
 
 # ---- Check the request limit ----
 need_request_limit --no-text
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 
 # kc SUBCOMMAND ARGS... — a short read-only kubectl call with a request limit. Never use it for
 # port-forward, wait, rollout status or logs -f. The flag goes last; for exec it goes before the `--`

@@ -72,6 +72,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/yq.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/manifest.sh"
+: "${LIB_DIR?set by lib/common.sh}" "${LIB_SERVICES_YAML?set by lib/common.sh}"
 trap 'lib_err_trap "k8s-env" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # The script's own temporary folder (the reader of services.yaml keeps its error text there), removed on exit.
 WORK="$(mktemp -d)"
@@ -273,6 +274,7 @@ if [ -n "${ONLY}" ]; then
 fi
 
 need_request_limit --no-text
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 # A short read gets the limit; a wait, a rollout and a write never do. A dry run prints its commands without it.
 KC_LIMIT=()
 [ "${DRY_RUN}" = "true" ] || { KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"); require_kube; }

@@ -43,6 +43,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${LIB_SERVICES_YAML?set by lib/common.sh}" "${C_YEL?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "port-forward" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_warn "interrupted — cleaning up forwards"; exit 130' INT TERM
 

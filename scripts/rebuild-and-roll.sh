@@ -205,6 +205,7 @@ done
 need_tool kubectl docker python3
 [ -z "${DEPLOY_ENV}" ] || need_tool yq
 need_request_limit --no-text
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 [ "${DRY_RUN}" = "true" ] || KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")
 [ -f "${CONFIG}" ] || die "config not found: ${CONFIG}"
 [ -d "${REPO_ROOT}" ] || die "cannot resolve repo root from ${SCRIPT_DIR}"
