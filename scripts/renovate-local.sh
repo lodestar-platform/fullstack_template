@@ -26,8 +26,9 @@
 #   RENOVATE_IMAGE              overrides the pinned image, to try a newer Renovate
 #
 # Exit codes
-#   0 ok · 1 invalid config, strict failure or a Renovate error · 2 usage · 3 docker or jq missing,
-#   or docker could not run the image (pull or daemon error)
+#   0 ok · 1 invalid config, strict failure, a Renovate error or a log that cannot be written · 2 usage · 3 docker or jq missing,
+#   or docker could not run the image (pull or daemon error) · 129, 130, 143 stopped by HUP, INT or TERM
+#   (the work folder is removed first)
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -101,7 +102,7 @@ fi
 
 # ---- docker arguments ---------------------------------------------------------
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+exit_hook_add "rm -rf -- \"\$WORK\""
 
 DOCKER_ARGS=(run --rm --user "$(id -u):$(id -g)"
   -v "$REPO_ROOT:/repo:ro" -w /repo
@@ -139,7 +140,8 @@ if [[ ${#INCLUDES[@]} -gt 0 ]]; then
   DOCKER_ARGS+=(-e "RENOVATE_INCLUDE_PATHS=$("$JQ" -cn '$ARGS.positional' --args "${INCLUDES[@]}")")
 fi
 
-mkdir -p "$(dirname "$LOG_FILE")"
+{ mkdir -p "$(dirname "$LOG_FILE")" && : > "$LOG_FILE"; } 2>/dev/null \
+  || die "cannot write the Renovate log $LOG_FILE (check that the folder can be created and the file written)"
 rc=0
 docker "${DOCKER_ARGS[@]}" "$RENOVATE_IMAGE" renovate > "$LOG_FILE" || rc=$?
 [[ "$rc" -ne 125 ]] || docker_failed
