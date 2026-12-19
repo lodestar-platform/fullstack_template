@@ -662,6 +662,17 @@ printf "abcdefg and abcde abcde" | redact_stream'
   [[ "$stderr" == *"skipping invalid key $BATS_TEST_TMPDIR/e:1 "* && "$stderr" != *marble* ]]
 }
 
+@test "the live questions of confirm and confirm_break_glass hide a registered value too (SENTINEL)" {
+  local q="$BATS_TEST_TMPDIR/q" b="$BATS_TEST_TMPDIR/b"
+  printf 'y\n' > "$q"; printf 'wipe-db\n' > "$b"
+  LIB_TEST_ONLY_TTY_DEVICE="$q" run lib 'redact_add quartz-pass; confirm "push to https://app:quartz-pass@reg/x?"'
+  [ "$status" -eq 0 ]
+  [[ "$(<"$q")" == *"push to https://app:***@reg/x?"* && "$(<"$q")" != *quartz* ]]
+  LIB_TEST_ONLY_TTY_DEVICE="$b" run lib 'redact_add quartz-pass; confirm_break_glass wipe-db "host quartz-pass"'
+  [ "$status" -eq 0 ]
+  [[ "$(<"$b")" == *"host ***"* && "$(<"$b")" != *quartz* ]]
+}
+
 @test "a dry run of run, run_sh and confirm hides a registered value in what it prints (SENTINEL)" {
   run lib 'redact_add quartz-pass; DRY_RUN=true; run echo "push https://app:quartz-pass@reg/x"; run_sh "echo quartz-pass"; confirm "send quartz-pass?"'
   [ "$status" -eq 0 ]

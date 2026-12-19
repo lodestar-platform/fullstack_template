@@ -685,7 +685,7 @@ confirm() {
     log_warn "no terminal to confirm on: pass --yes to proceed unattended"
     return 2
   fi
-  printf '%s⚠  %s [y/N]%s ' "${C_YEL}" "${prompt}" "${C_RST}" >>"${tty}"
+  _lib_mask "${prompt}"; printf '%s⚠  %s [y/N]%s ' "${C_YEL}" "${_LM}" "${C_RST}" >>"${tty}"
   read -r -e answer <"${tty}" || answer="n"
   case "${answer,,}" in
     y|yes) return 0 ;;
@@ -1166,7 +1166,7 @@ confirm_break_glass() {
   fi
   [[ -z "${LIB_TEST_ONLY_TTY_DEVICE:-}" ]] || warn_line "a test hook (LIB_TEST_ONLY_TTY_DEVICE) answers this prompt"
   { printf '%s⚠  IRREVERSIBLE: %s%s\n' "${C_YEL}" "${sop}" "${C_RST}"
-    [[ -z "${sreason}" ]] || printf '   %s\n' "${sreason}"
+    [[ -z "${sreason}" ]] || { _lib_mask "${sreason}"; printf '   %s\n' "${_LM}"; }
     printf 'type %s to proceed: ' "${sop}"; } >>"${tty}"
   read -r -e answer <"${tty}" || answer=""
   [[ "${answer}" == "${op}" ]] && return 0
