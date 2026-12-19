@@ -57,7 +57,7 @@ fetch_file() {
 # action_yml SPEC (owner/repo[/sub]@ref) -> action.yml or action.yaml; an error when neither is fetched, or when the body
 # is empty or has no top-level runs: (a truncated body or a proxy page must not read as "no nested uses").
 action_yml() {
-  local spec="$1" ref path o r sub rc body
+  local spec="$1" ref path o r sub rc body name
   ref="${spec##*@}"; path="${spec%@*}"
   IFS=/ read -r o r sub <<<"$path"
   for name in action.yml action.yaml; do
