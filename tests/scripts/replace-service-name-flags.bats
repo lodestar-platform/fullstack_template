@@ -41,15 +41,27 @@ setup() {
   [ "$(cat "$R/notes.md")" = "service $OLD here" ]
 }
 
-@test "an unknown option exits 1 with the usage after the message" { # bug: fixed in T2i
-  run -1 bash "$SCRIPT" --bogus
+@test "an unknown option exits 2 with the usage after the message" {
+  run -2 bash "$SCRIPT" --bogus
   [[ "$output" == *"Unknown option: --bogus"* ]]
   [[ "$output" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
 }
 
-@test "-n with no value dies on an unbound \$2: exit 1 with bash's message" { # bug: fixed in T2i
-  run -1 bash "$SCRIPT" -n
-  [[ "$output" == *"\$2: unbound variable"* ]]
+@test "-n with no value, at the end or before another flag, prints the usage and exits 2" {
+  run -2 bash "$SCRIPT" -n
+  [[ "$output" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
+  [[ "$output" != *"unbound variable"* ]]
+  run -2 bash "$SCRIPT" -n --dry-run
+  [[ "$output" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
+  run -2 bash "$SCRIPT" --root
+  [[ "$output" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
+}
+
+@test "-o with no value, or followed by another flag, prints the usage on stderr and exits 2" {
+  run -2 --separate-stderr bash "$SCRIPT" -o
+  [[ "$stderr" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
+  run -2 --separate-stderr bash "$SCRIPT" -o --dry-run
+  [[ "$stderr" == *"Usage: infra/adapt/replace-service-name.sh"* ]]
 }
 
 @test "a real run renames the tree and backs it up under the root" {
