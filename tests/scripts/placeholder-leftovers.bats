@@ -4,6 +4,8 @@
 # The placeholders are spelled in two pieces so the adapt tooling never rewrites them.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 OLD="your_""service_name"
 DASH="your-""service-name"
 
@@ -126,6 +128,18 @@ commit_all() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"::error::"*"fatal: not a git repository"* ]]
   [[ "$output" != *"placeholder-leftovers: none"* ]]
+}
+
+@test "no git on PATH is exit 127 with the missing-tool line, not exit 1" {
+  adopted
+  commit_all
+  mkdir -p "$BATS_TEST_TMPDIR/tools"
+  for t in bash env dirname find grep mktemp rm tr sed cat id date head tail sort; do
+    [ ! -e "/usr/bin/$t" ] || ln -sf "/usr/bin/$t" "$BATS_TEST_TMPDIR/tools/$t"
+  done
+  cd "$R"
+  PATH="$BATS_TEST_TMPDIR/tools" run -127 bash "$SCRIPT"
+  [[ "$output" == *"missing tool(s): git"* ]]
 }
 
 # --- paths read NUL-separated, binary files, capitals, a failing git ls-files, one-line output ---
