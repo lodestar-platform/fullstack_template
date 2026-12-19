@@ -1200,12 +1200,13 @@ case "$*" in *http_code*) printf 200 ;; esac'
 }
 
 @test "--verbose shows the kubectl and helm reads as ▷ lines on stderr; stdout is the same without it" {
+  export LIB_TS=0   # no clock times (the banner's own is replaced below): the two runs may fall into different seconds
   run --separate-stderr bash "$SCRIPT" render --env dev
-  plain_status="$status"; plain_out="$output"
+  plain_status="$status"; plain_out="$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")"
   [[ "$stderr" != *"▷"* ]]
   run --separate-stderr bash "$SCRIPT" render --env dev --verbose
   [ "$status" -eq "$plain_status" ]
-  [ "$output" = "$plain_out" ]
+  [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")" = "$plain_out" ]
   [[ "$stderr" == *"▷ helm template "* ]]
 }
 
