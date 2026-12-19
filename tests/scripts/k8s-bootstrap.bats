@@ -472,3 +472,12 @@ value_options() {
   [[ "$stderr" == *"▷ helm template bootstrap "* ]]
   [[ "$stderr" != *SENTINEL-CHART-VALUE* ]]
 }
+
+@test "--verbose with a --chart-set value: it is nowhere in the output, and every helm call gets it unchanged" {
+  run --separate-stderr bash "$SCRIPT" qa --chart-set fx.key=SENTINEL-CHART-VALUE --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-CHART-VALUE* ]]
+  [[ "$stderr" != *SENTINEL-CHART-VALUE* ]]
+  [[ "$stderr" == *"▷ helm template "*" fx.key=***"* ]]
+  grep -qx "fx.key=SENTINEL-CHART-VALUE" "$LOG"
+}

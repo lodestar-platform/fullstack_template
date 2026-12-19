@@ -215,13 +215,11 @@ fi
 # Render both before printing either, so a failure prints nothing.
 boot="$(run_read helm template bootstrap "$DIR" -f "$DIR/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
   --set-string "release=$release" --set-string "namespace=$namespace")"
-# S95: this render carries the --chart-set values, which may be secrets
-app_rbac="$(helm template "$release" "$CHART" "${chart_args[@]}" --show-only templates/rbac.yaml)"
+app_rbac="$(run_read helm template "$release" "$CHART" "${chart_args[@]}" --show-only templates/rbac.yaml)"
 # sharedServiceAccount (preview): the ServiceAccount the namespace's releases share; the app's
 # RoleBinding above binds it. The chart there runs with serviceAccount.create false.
 if [[ "$(conf sharedServiceAccount)" == "true" ]]; then
-  # S95: same reason
-  app_rbac+=$'\n'"$(helm template "$release" "$CHART" "${chart_args[@]}" --set serviceAccount.create=true \
+  app_rbac+=$'\n'"$(run_read helm template "$release" "$CHART" "${chart_args[@]}" --set serviceAccount.create=true \
     --show-only templates/serviceaccount.yaml)"
 fi
 # gmpClusterRules: the chart's cluster-scoped ClusterRules (Google Managed Prometheus), which the
@@ -233,8 +231,7 @@ if [[ "$gmp_rules" == "true" ]]; then
   flavour="$(yq ea ". as \$i ireduce ({}; . * \$i) | .monitoring.flavour // \"prometheus-operator\"" "${chart_files[@]}")"
   [[ "$flavour" == "gmp" ]] ||
     die "gmpClusterRules is true but the chart's monitoring.flavour for ${DEPLOY_ENV} is '${flavour}', not gmp: set monitoring.flavour: gmp in values.${DEPLOY_ENV}.yaml (or --chart-values), or turn gmpClusterRules off"
-  # S95: carries the --chart-set values, which may be secrets
-  cluster_rules="$(helm template "$release" "$CHART" "${chart_args[@]}" \
+  cluster_rules="$(run_read helm template "$release" "$CHART" "${chart_args[@]}" \
     --set monitoring.gmp.clusterRules.enabled=true --show-only templates/gmp-cluster-rules.yaml)"
   # The chart's deploy guard refuses the placeholder runbook link in production, but this render is
   # not the deploy (and runs without guards.rejectPlaceholders), so refuse it here too. Like the

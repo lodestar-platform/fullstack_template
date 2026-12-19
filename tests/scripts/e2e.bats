@@ -1209,6 +1209,15 @@ case "$*" in *http_code*) printf 200 ;; esac'
   [[ "$stderr" == *"▷ helm template "* ]]
 }
 
+@test "--verbose shows no --set value on stderr or stdout, and helm still gets it whole" {
+  run --separate-stderr bash "$SCRIPT" render --env dev --set secrets.dbPassword=SENTINEL --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL* ]]
+  [[ "$stderr" != *SENTINEL* ]]
+  [[ "$stderr" == *"▷ helm template "* ]]
+  stub_called "--set secrets.dbPassword=SENTINEL"
+}
+
 @test "--verbose on verify shows a kubectl read" {
   run --separate-stderr bash "$SCRIPT" verify --env dev -n ns1 -v
   [[ "$stderr" == *"▷ timeout "*"kubectl --request-timeout="*"get --raw /version"* || "$stderr" == *"▷ kubectl --request-timeout="*"get --raw /version"* ]]

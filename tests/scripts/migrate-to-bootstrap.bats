@@ -1055,3 +1055,12 @@ option_names() {
   [[ "$stderr" == *"▷ helm status "* ]]
   [[ "$stderr" != *SENTINEL-SET-VALUE* ]]
 }
+
+@test "--verbose with a --set value: it is nowhere in the output, and helm template gets it unchanged" {
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run --set fx.key=SENTINEL-SET-VALUE --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-SET-VALUE* ]]
+  [[ "$stderr" != *SENTINEL-SET-VALUE* ]]
+  [[ "$stderr" == *"▷ helm template "*"fx.key=***"* ]]
+  grep -q "^helm template .*fx.key=SENTINEL-SET-VALUE" "$LOG"
+}

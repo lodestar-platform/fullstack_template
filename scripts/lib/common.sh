@@ -675,7 +675,12 @@ run() {
 # or a 2>&1 on the call neither hides the line nor captures it. It then runs the command unchanged,
 # also under --dry-run. Reads only; a change goes through run().
 _LIB_VFD=""
-_lib_verbose_open() { [[ -n "${_LIB_VFD}" ]] || exec {_LIB_VFD}>&2; }
+# A closed stderr (2>&-) has nothing to copy: no descriptor, no line, and the script goes on.
+_lib_verbose_open() {
+  [[ -z "${_LIB_VFD}" ]] || return 0
+  [[ -e /dev/fd/2 ]] || return 0
+  exec {_LIB_VFD}>&2 || _LIB_VFD=""
+}
 # lib_verbose_on — what a script's own -v/--verbose does: LIB_VERBOSE=true and the stderr copy opened now.
 lib_verbose_on() { export LIB_VERBOSE=true; _lib_verbose_open; }
 [[ "${LIB_VERBOSE:-}" != "true" ]] || _lib_verbose_open
@@ -683,7 +688,20 @@ lib_verbose_on() { export LIB_VERBOSE=true; _lib_verbose_open; }
 lib_show_read() {
   [[ "${LIB_VERBOSE:-}" == "true" ]] || return 0
   _lib_verbose_open
-  local line; printf -v line '%q ' "$@"
+  [[ -n "${_LIB_VFD}" ]] || return 0
+  # The value after --set, --set-string, --set-json, --set-literal (also --set=...) shows up to its first =, then ***.
+  local -a shown=("$@"); local i v
+  for ((i = 0; i < ${#shown[@]}; i++)); do
+    case "${shown[i]}" in
+      --set|--set-string|--set-json|--set-literal)
+        (( i + 1 < ${#shown[@]} )) || continue
+        v="${shown[i + 1]}"; [[ "$v" == *=* ]] && shown[i + 1]="${v%%=*}=LIBSTARMASK" || shown[i + 1]="LIBSTARMASK"; i=$((i + 1)) ;;
+      --set=*|--set-string=*|--set-json=*|--set-literal=*)
+        v="${shown[i]#*=}"; [[ "$v" == *=* ]] && shown[i]="${shown[i]%%=*}=${v%%=*}=LIBSTARMASK" || shown[i]="${shown[i]%%=*}=LIBSTARMASK" ;;
+    esac
+  done
+  local line; printf -v line '%q ' "${shown[@]}"
+  line="${line//LIBSTARMASK/***}"  # after %q, which would escape the stars
   _lib_display "${line% }"
   printf '%s%s▷ %s%s\n' "$(_lib_ts)" "${C_DIM}" "${REPLY}" "${C_RST}" >&"${_LIB_VFD}"
 }

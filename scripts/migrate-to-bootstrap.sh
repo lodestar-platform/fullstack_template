@@ -339,8 +339,7 @@ missing="$(lacks "${checks[@]}" "${kept_checks[@]}")" || die "this identity cann
 # stage is a file with its own status check, so a failure stops the run rather than empty the set.
 # (The manifests stay in memory: they hold the release's Secrets.)
 objects "the release's manifest" "$stored" "$documents" "$work/old"
-# S95: this render carries the --set values, which may be secrets
-render="$(helm template "$release" "$CHART" -n "$namespace" "${values[@]}" --set namespaces.create=true --set rbac.create=true | manifest::lf)" ||
+render="$(run_read helm template "$release" "$CHART" -n "$namespace" "${values[@]}" --set namespaces.create=true --set rbac.create=true | manifest::lf)" ||
   die "the current chart does not render with these values"
 documents="$(classify "the current chart's render" "$render")"
 objects "the current chart's render" "$render" "$documents" "$work/new"

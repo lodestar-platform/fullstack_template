@@ -1420,6 +1420,34 @@ need_default_pipe() {
   [ "$stderr" = "▷ echo real" ]
 }
 
+@test "run_read: the value after --set, --set-string, --set-json, --set-literal shows only up to its first =, then ***" {
+  LIB_VERBOSE=true run --separate-stderr lib 'run_read echo --set a=SENTINEL --set-string b=SENTINEL --set-json c={\"k\":\"SENTINEL\"} --set-literal d=SENTINEL >/dev/null'
+  [ "$stderr" = '▷ echo --set a=*** --set-string b=*** --set-json c=*** --set-literal d=***' ]
+}
+
+@test "run_read: the one-word --set=... forms are masked the same way" {
+  LIB_VERBOSE=true run --separate-stderr lib 'run_read echo --set=a=SENTINEL --set-string=b=SENTINEL --set-json=c=SENTINEL --set-literal=d=SENTINEL >/dev/null'
+  [ "$stderr" = '▷ echo --set=a=*** --set-string=b=*** --set-json=c=*** --set-literal=d=***' ]
+}
+
+@test "run_read: a --set list gets one ***, a value with a space is masked whole, and the command gets it unchanged" {
+  LIB_VERBOSE=true run --separate-stderr lib 'run_read printf "[%s]" --set a=1,b=SENTINEL --set "p=two words SENTINEL"'
+  [ "$output" = '[--set][a=1,b=SENTINEL][--set][p=two words SENTINEL]' ]
+  [ "$stderr" = '▷ printf \[%s\] --set a=*** --set p=***' ]
+}
+
+@test "common.sh sourced twice opens no second descriptor" {
+  LIB_VERBOSE=true run bash -c 'source "$1"; one=$(ls /proc/self/fd | wc -l); source "$1"; two=$(ls /proc/self/fd | wc -l); echo "$one $two"' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "${output% *}" = "${output#* }" ]
+}
+
+@test "a closed stderr does not end a set -e script under LIB_VERBOSE=true" {
+  LIB_VERBOSE=true run bash -c 'exec 2>&-; set -e; source "$1"; run_read echo ok; echo after' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'ok\nafter' ]
+}
+
 @test "make V=1 exports LIB_VERBOSE to the recipes; without V it stays unset" {
   run env -u LIB_VERBOSE make -s -C "$REPO_ROOT" V=1 --eval 'stub-show: ; @echo "[$$LIB_VERBOSE]"' stub-show
   [ "$output" = "[true]" ]
