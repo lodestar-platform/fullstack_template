@@ -38,7 +38,7 @@
 #                             for the certificate is bounded by --timeout instead
 #
 # Exit codes: 0 ok; 1 failure (including a certificate not Ready in time), except that a failing
-#   kubectl get, api-resources or apply exits with kubectl's own code; 1 also when cert-manager is
+#   kubectl get or apply exits with kubectl's own code; 1 also when cert-manager is
 #   not installed; 2 bad DEPLOY_REQUEST_TIMEOUT_SECONDS;
 #   127 kubectl or yq missing; 130 / 143 / 129 stopped by INT / TERM / HUP in a real run (the
 #   step table's exit hook handles the signal)
@@ -135,10 +135,16 @@ KC_LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
 if [ "${DRY_RUN}" = "true" ]; then KC_LIMIT=""; fi
 
 # ---- cert-manager must be installed (a dry run needs no cluster) -------------
-# An API that does not answer keeps kubectl's own error.
+# Asks for this one API group: `kubectl api-resources` also fails when an unrelated API (a metrics server that is
+# down) does not answer. Any other error keeps kubectl's own message and code.
 if [ "${DRY_RUN}" != "true" ]; then
-  crds="$(kubectl api-resources --api-group=cert-manager.io -o name ${KC_LIMIT:+"${KC_LIMIT}"})"
-  grep -qx 'clusterissuers.cert-manager.io' <<<"${crds}" \
+  _rc=0
+  kubectl get --raw /apis/cert-manager.io ${KC_LIMIT:+"${KC_LIMIT}"} >/dev/null 2>"${WORK}/kubectl.err" || _rc=$?
+  if [ "${_rc}" -ne 0 ] && ! grep -q '(NotFound)' "${WORK}/kubectl.err"; then
+    cat "${WORK}/kubectl.err" >&2
+    exit "${_rc}"
+  fi
+  [ "${_rc}" -eq 0 ] \
     || die "cert-manager is not installed in this cluster; install it as in wiki/developer-guide.md (Kubernetes Development, Local Cluster Setup)"
 fi
 

@@ -659,7 +659,7 @@ refuse_root() {
 _LIB_WRAP_ARGV=()
 run() {
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
-    printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
+    _lib_mask "$*"; printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "${_LM}" "${C_RST}"
     return 0
   fi
   local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
@@ -672,7 +672,7 @@ run() {
 
 run_sh() {
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
-    printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}"
+    _lib_mask "$*"; printf '%s%s⇢ %s%s\n' "$(_lib_ts)" "${C_YEL}" "${_LM}" "${C_RST}"
     return 0
   fi
   local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
@@ -696,7 +696,7 @@ LIB_ASSUME_YES="${LIB_ASSUME_YES:-false}"
 confirm() {
   local prompt="$1"
   if [[ "${DRY_RUN:-false}" == "true" ]]; then
-    printf '%s%s⇢ (dry-run) would confirm: %s%s\n' "$(_lib_ts)" "${C_YEL}" "${prompt}" "${C_RST}"
+    _lib_mask "${prompt}"; printf '%s%s⇢ (dry-run) would confirm: %s%s\n' "$(_lib_ts)" "${C_YEL}" "${_LM}" "${C_RST}"
     return 0
   fi
   if [[ "${LIB_ASSUME_YES}" == "true" ]]; then
@@ -961,7 +961,7 @@ load_env_file() {
     [[ "${line}" == *=* ]] || { log_warn "skipping malformed line ${file}:${lineno}"; continue; }
     key="${line%%=*}"; val="${line#*=}"
     key="${key// /}"
-    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { log_warn "skipping invalid key ${file}:${lineno}: ${key}"; continue; }
+    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { log_warn "skipping invalid key ${file}:${lineno} (its text is not printed)"; continue; }
     # Strip one layer of matching surrounding quotes.
     if [[ "${val}" == \"*\" ]]; then val="${val:1:${#val}-2}"
     elif [[ "${val}" == \'*\' ]]; then val="${val:1:${#val}-2}"; fi
