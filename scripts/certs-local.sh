@@ -57,7 +57,6 @@ ISSUER="selfsigned"
 DO_CA="true"
 TIMEOUT_SECONDS="60"
 DRY_RUN="${DRY_RUN:-false}"
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 CERT_NAME=""
 SECRET_NAME=""
 
@@ -96,11 +95,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit
 
 # ---- Resolve namespace (override > chart convention) ------------------------
 resolve_target() {
@@ -110,14 +106,26 @@ resolve_target() {
   fi
 }
 
+# yq_show_cause FILE YQ-ARGS... — runs yq; its stdout and exit status pass through unchanged. When it fails and FILE
+# exists, its message goes to stderr as one warning line (the cause was discarded before).
+yq_show_cause() {
+  local f="$1" err rc=0 out; shift
+  err="$(mktemp)"
+  out="$(yq "$@" 2>"${err}")" || rc=$?
+  if [ "${rc}" -ne 0 ] && [ -e "${f}" ]; then log_warn "yq failed on ${f}: $(lib_oneline "$(cat "${err}")")"; fi
+  rm -f "${err}"
+  printf '%s' "${out}"
+  return "${rc}"
+}
+
 # ---- Read the chart's values.<env>.yaml Ingress TLS secretName + hosts -------
 read_ingress_tls() {                    # sets SECRET_NAME, CERT_NAME, DNS_NAMES[]
   need_cmd yq
   local vf; vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
-  SECRET_NAME="$(yq eval '.edge.ingress.tlsSecretName // ""' "${vf}" 2>/dev/null)"
+  SECRET_NAME="$(yq_show_cause "${vf}" eval '.edge.ingress.tlsSecretName // ""' "${vf}")"
   [ -n "${SECRET_NAME}" ] || die "no edge.ingress.tlsSecretName in ${vf}"
   # hosts is a map (root, and api when set); take its non-empty values as the DNS names.
-  mapfile -t DNS_NAMES < <(yq eval '.edge.hosts | to_entries | .[].value' "${vf}" 2>/dev/null \
+  mapfile -t DNS_NAMES < <(yq_show_cause "${vf}" eval '.edge.hosts | to_entries | .[].value' "${vf}" \
     | grep -vE '^-$|^null$|^$')
   [ "${#DNS_NAMES[@]}" -gt 0 ] || die "no edge.hosts in ${vf}"
   CERT_NAME="${SECRET_NAME}-cert"

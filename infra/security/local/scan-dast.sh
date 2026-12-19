@@ -169,9 +169,12 @@ fi
 # makes each probe a no-op under --dry-run (returns 0 → "ready" immediately, so a
 # preview never spins). A never-ready app falls through to SKIPPED below, where
 # the EXIT trap tears the started container down.
+# --noproxy replaces no_proxy, so this machine's names come first and the user's list follows.
+user="${no_proxy:-${NO_PROXY:-}}"
+np="127.0.0.1,localhost,::1${user:+,${user}}"; [[ "${user}" != '*' ]] || np='*'
 ready=0
 for ((i = 0; i < DAST_HEALTH_RETRIES; i++)); do
-  if run "$CURL_BIN" -fsS "${DAST_TARGET_URL%/}${DAST_HEALTH_PATH}" >/dev/null 2>&1; then
+  if run "$CURL_BIN" -fsS --noproxy "$np" "${DAST_TARGET_URL%/}${DAST_HEALTH_PATH}" >/dev/null 2>&1; then
     ready=1
     break
   fi

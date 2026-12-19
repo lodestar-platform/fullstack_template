@@ -101,7 +101,6 @@ FETCH_IMAGE="busybox:1.36"
 CLEANUP="true"
 TIMEOUT_SECONDS="300"
 DRY_RUN="${DRY_RUN:-false}"
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 KC_LIMIT=""
 STEP_OPEN="false"
 JOB_NAME=""
@@ -154,11 +153,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit
 
 # next_step NAME — name the step for the failure message (STEP) and, on a real run, in the step table.
 next_step() {
@@ -236,8 +232,7 @@ on_exit() {
     fi
   fi
   # The step table: a step still open counts as failed; a non-zero exit fails the table.
-  _LIB_EXIT_RC="${rc}"
-  summary || true
+  summary "${rc}" || true
   exit "${rc}"
 }
 trap on_exit EXIT

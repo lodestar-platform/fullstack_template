@@ -9,23 +9,31 @@
 # flavour's alone (a series layout only one flavour sees). The render is release `svc` in namespace `app`, which the
 # test files' series use, with the certificate alerts (off by default) on.
 #
-# Usage: scripts/ci/rules-test.sh. Needs helm, promtool and yq:
+# Usage: scripts/ci/rules-test.sh [-h|--help]. Needs helm, promtool and yq:
 # scripts/tools.sh install helm4 promtool yq. Env: CHART (default charts/your-service-name).
+# Exit: 0 both flavours pass; 1 a render failed, holds no rule group, or there is no unit test file;
+# promtool's own status when it fails; 2 an argument; 127 a tool is missing.
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "$REPO_ROOT/scripts/lib/common.sh"
+trap 'lib_err_trap "rules-test" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+
+case "${1:-}" in
+  "") ;;
+  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+  *) fail "unknown argument: $1; run scripts/ci/rules-test.sh --help"; exit 2 ;;
+esac
+
 CHART="${CHART:-$REPO_ROOT/charts/your-service-name}"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+exit_hook_add rm -rf "$WORK"
 
-die() { echo "rules-test: $*" >&2; exit 1; }
-
-for tool in helm promtool yq; do
-  command -v "$tool" >/dev/null || die "$tool is required (scripts/tools.sh install helm4 promtool yq)"
-done
+need_tool helm promtool yq
 shopt -s nullglob
 tests=("$CHART"/tests/rules/*.test.yaml)
-(( ${#tests[@]} )) || die "no rule unit tests in $CHART/tests/rules"
+(( ${#tests[@]} )) || die "rules-test: no rule unit tests in $CHART/tests/rules"
 
 # extract FLAVOUR KINDS HELM-ARGS...: render, keep the spec.groups of the KINDS (a yq condition on .kind).
 extract() {
@@ -34,9 +42,9 @@ extract() {
   mkdir -p "$dir"
   helm template svc "$CHART" -n app --set monitoring.prometheusRule=true \
     --set monitoring.alerts.certificateExpiry.enabled=true "$@" > "$dir/render.yaml" \
-    || die "$flavour: the render failed"
+    || die "rules-test: $flavour: the render failed"
   yq ea "[select($kinds) | .spec.groups[]] | {\"groups\": .}" "$dir/render.yaml" > "$dir/rules.yaml"
-  [[ "$(yq '.groups | length' "$dir/rules.yaml")" -gt 0 ]] || die "$flavour: the render holds no rule group"
+  [[ "$(yq '.groups | length' "$dir/rules.yaml")" -gt 0 ]] || die "rules-test: $flavour: the render holds no rule group"
   echo "== $flavour: promtool check rules"
   promtool check rules "$dir/rules.yaml"
   local own=("$CHART/tests/rules/$flavour"/*.test.yaml)
