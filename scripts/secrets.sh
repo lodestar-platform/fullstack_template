@@ -489,17 +489,23 @@ cmd_show() {
 }
 
 cmd_delete() {
-  lib_banner "secrets delete" "context=$(current_context)  ns=${NAMESPACE}  secret=${SECRET_NAME}"
+  # The cluster must answer before anything is asked. The context is read once; the question,
+  # the banner and the command all use that one value.
+  [ "${DRY_RUN}" = "true" ] || require_kube
+  local ctx ctx_flag=()
+  ctx="$(current_context)"
+  [ "${ctx}" = "unknown" ] || ctx_flag=(--context "${ctx}")
+  lib_banner "secrets delete" "context=${ctx}  ns=${NAMESPACE}  secret=${SECRET_NAME}"
   # --yes does not answer this question: only the typed name or LIB_BREAK_GLASS does.
   if [ "${LIB_ASSUME_YES:-}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${LIB_BREAK_GLASS:-}" != "secrets-delete" ]; then
     log_warn "--yes does not answer the delete question: type secrets-delete, or set LIB_BREAK_GLASS=secrets-delete"
   fi
   local rc=0
-  confirm_break_glass secrets-delete "context $(current_context), namespace ${NAMESPACE}, Secret ${SECRET_NAME}: its values are kept nowhere else" || rc=$?
+  confirm_break_glass secrets-delete "context ${ctx}, namespace ${NAMESPACE}, Secret ${SECRET_NAME}: its values are kept nowhere else" || rc=$?
   [ "${rc}" -ne 2 ] || exit 2
   [ "${rc}" -eq 0 ] || exit 0
-  log_step "kubectl delete secret ${SECRET_NAME} -n ${NAMESPACE}"
-  run kubectl delete secret "${SECRET_NAME}" -n "${NAMESPACE}"
+  log_step "kubectl delete secret ${SECRET_NAME} -n ${NAMESPACE}${ctx_flag[*]:+ ${ctx_flag[*]}}"
+  run kubectl delete secret "${SECRET_NAME}" -n "${NAMESPACE}" ${ctx_flag[@]+"${ctx_flag[@]}"}
   if [ "${DRY_RUN}" = "true" ]; then
     log_warn "dry-run: would delete secret ${SECRET_NAME} from ${NAMESPACE}; nothing was deleted"
   else

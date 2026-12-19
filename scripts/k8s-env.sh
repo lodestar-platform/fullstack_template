@@ -449,15 +449,17 @@ cmd_delete() {
   if [ "${LIB_ASSUME_YES:-}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${LIB_BREAK_GLASS:-}" != "k8s-delete" ]; then
     log_warn "--yes does not answer the delete question: type k8s-delete, or set LIB_BREAK_GLASS=k8s-delete"
   fi
+  local ctx_flag=() ctx_hint=""
+  if [ "${CONTEXT}" != "unknown" ]; then ctx_flag=(--kube-context "${CONTEXT}"); ctx_hint=" --context ${CONTEXT}"; fi
   local rc=0
   confirm_break_glass k8s-delete "context ${CONTEXT}, namespace ${NAMESPACE}, release ${DEPLOY_RELEASE}: its objects and the chart's backup volume go" || rc=$?
   [ "${rc}" -ne 2 ] || exit 2
   [ "${rc}" -eq 0 ] || exit 0
-  log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}"
-  run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}"
+  log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}${ctx_flag[*]:+ ${ctx_flag[*]}}"
+  run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}" ${ctx_flag[@]+"${ctx_flag[@]}"}
   # The namespaces come from the bootstrap, not the release, so they persist; note how
   # to remove them so a re-install starts clean (and a lingering -db PVC is a choice).
-  log_warn "release removed; namespaces ${NAMESPACE} and ${NAMESPACE}-db persist — delete them with: kubectl delete namespace ${NAMESPACE} ${NAMESPACE}-db"
+  log_warn "release removed; namespaces ${NAMESPACE} and ${NAMESPACE}-db persist — delete them with: kubectl delete namespace ${NAMESPACE} ${NAMESPACE}-db${ctx_hint}"
   log_ok "delete complete for env=${DEPLOY_ENV}"
 }
 

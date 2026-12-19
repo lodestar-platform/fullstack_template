@@ -16,7 +16,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_UID
+  unset DRY_RUN LIB_ASSUME_YES LIB_BREAK_GLASS STUB_UID
   export DEPLOY_RELEASE=demo
   SEC="$(sed -n 's/^SECRET_NAME="\(.*\)"$/\1/p' "$SCRIPT")"
   SVC="$BATS_TEST_TMPDIR/services.yaml"
@@ -64,7 +64,13 @@ write_stub() {
   fi
 }
 case " $* " in
-  *" config current-context "*) printf "%s\n" "${STUB_CONTEXT-fx-context}" ;;
+  *" config current-context "*)
+    [[ -z "${STUB_NO_CONTEXT:-}" ]] || exit 1
+    if [[ -n "${STUB_CONTEXT_THEN:-}" && -e "$(dirname "$STUB_LOG")/context.seen" ]]; then printf "%s\n" "$STUB_CONTEXT_THEN"
+    else : > "$(dirname "$STUB_LOG")/context.seen"; printf "%s\n" "${STUB_CONTEXT-fx-context}"; fi ;;
+  *" get --raw /version "*)
+    [[ -z "${STUB_NO_CONTEXT:-}${STUB_NO_CLUSTER:-}" ]] || exit 1
+    printf "{\"gitVersion\":\"v1\"}\n" ;;
   *" get secret "*" -o json "*)
     if [[ -n "${STUB_SIGNIN:-}" ]]; then
       printf "To sign in, use the code fx-device-code\n" >&2
@@ -610,8 +616,37 @@ esac'
   local tty="$BATS_TEST_TMPDIR/tty"
   printf 'n\n' > "$tty"
   STUB_SECRET_DATA='{"K":"SENTINEL"}' LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1
+  [ "$status" -eq 0 ]
+  grep -q "type secrets-delete to proceed" "$tty"
   [[ "$output" != *SENTINEL* ]]
   run ! grep -q SENTINEL "$tty"
+}
+
+@test "delete names the context it read once, in the question, the log and the kubectl call, though the current context changes" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  STUB_CONTEXT=dev STUB_CONTEXT_THEN=prod LIB_BREAK_GLASS=secrets-delete run setsid -w bash "$SCRIPT" delete -n ns1 -s fx-s --yes
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl delete secret fx-s -n ns1 --context dev$" "$STUB_LOG"
+  [[ "$output" == *"kubectl delete secret fx-s -n ns1 --context dev"* && "$output" == *"context=dev"* ]]
+  [[ "$output" != *prod* ]]
+}
+
+@test "delete with no current context or a cluster that does not answer stops before the question" {
+  local tty="$BATS_TEST_TMPDIR/tty" v
+  printf 'secrets-delete\n' > "$tty"
+  for v in STUB_NO_CONTEXT STUB_NO_CLUSTER; do
+    env "$v=1" LIB_TEST_ONLY_TTY_DEVICE="$tty" bash "$SCRIPT" delete -n ns1 > "$BATS_TEST_TMPDIR/out" 2>&1 && return 1
+    grep -q "Kubernetes cluster did not answer" "$BATS_TEST_TMPDIR/out"
+    run ! grep -q "to proceed" "$BATS_TEST_TMPDIR/out"
+  done
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+  [ "$(cat "$tty")" = "secrets-delete" ]
+}
+
+@test "delete --dry-run with no context leaves the context flag out" {
+  STUB_NO_CONTEXT=1 run bash "$SCRIPT" delete -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kubectl delete secret ${SEC} -n ns1"* && "$output" != *"--context"* ]]
 }
 
 @test "delete --dry-run with no terminal exits 0 and calls no delete" {
@@ -644,7 +679,7 @@ esac'
 # ---- T2j2: exit codes of delete and of signals ----------------------------------------------------
 # A kubectl that signals its parent (the script) and then lingers, so the script gets the signal while blocked in it.
 stub_kubectl_signals() {
-  stub kubectl 'case " $* " in *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
+  stub kubectl 'case " $* " in *" get --raw /version "*) printf "{\"gitVersion\":\"v1\"}\n" ;; *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
 }
 
 @test "INT exits 130, TERM 143 and HUP 129, while the script is blocked in kubectl" {

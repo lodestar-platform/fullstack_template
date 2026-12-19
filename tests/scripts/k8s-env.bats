@@ -82,6 +82,7 @@ esac
 STUB
   chmod +x "$B"/*
   export PATH="$B:$PATH" LIB_TS=0 NO_COLOR=1
+  unset LIB_BREAK_GLASS
   # A stored Namespace document, named as Helm stores it (the migration refuses a Namespace, PVC or
   # Secret document without a name).
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
@@ -374,6 +375,60 @@ refused_unseen() {
   LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release Bad_Rel
   [ "$status" -eq 2 ]
   [[ "$output" != *"IRREVERSIBLE"* ]]
+  [ "$(cat "$tty")" = "k8s-delete" ]
+}
+
+@test "delete names the context it read once, in the question, the log and the helm call, though the current context changes" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "kubectl $*" >> "$LOG"' \
+    'case "$*" in *" --raw /version"*) echo "{\"gitVersion\":\"v1\"}" ;; *"config current-context"*)' \
+    '  if [[ -e "$STATE.seen" ]]; then echo prod; else : > "$STATE.seen"; echo dev; fi ;; esac' > "$B/kubectl"
+  LIB_BREAK_GLASS=k8s-delete run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  grep -q "^helm uninstall svc -n svc-qa --kube-context dev$" "$LOG"
+  [[ "$output" == *"helm uninstall svc -n svc-qa --kube-context dev"* ]]
+  [[ "$output" == *"kubectl delete namespace svc-qa svc-qa-db --context dev"* ]]
+  [[ "$output" != *prod* ]]
+}
+
+@test "delete in a dry run with no context leaves the context flag out" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\ncase "$*" in *"config current-context"*) exit 1 ;; esac\n' > "$B/kubectl"
+  run bash "$SCRIPT" delete --env qa --release svc --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"helm uninstall svc -n svc-qa"* ]]
+  [[ "$output" != *"--kube-context"* && "$output" != *"--context"* ]]
+}
+
+@test "an unknown --env stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'k8s-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env nosuchenv --release svc
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"to proceed"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
+  [ "$(cat "$tty")" = "k8s-delete" ]
+}
+
+@test "no helm on the PATH stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty" d p="" nohelm="$BATS_TEST_TMPDIR/nohelm"
+  printf 'k8s-delete\n' > "$tty"
+  rm -f "$B/helm"
+  # every PATH folder that holds a helm is replaced by symlinks to its other files
+  while IFS= read -r d; do
+    if [ -e "$d/helm" ]; then
+      mkdir -p "$nohelm$d"
+      find "$d" -maxdepth 1 -type f -o -maxdepth 1 -type l | while IFS= read -r f; do
+        [ "${f##*/}" = helm ] || ln -sf "$f" "$nohelm$d/"
+      done
+      d="$nohelm$d"
+    fi
+    p="$p:$d"
+  done < <(tr ':' '\n' <<<"$PATH")
+  PATH="${p#:}" LIB_TEST_ONLY_TTY_DEVICE="$tty" run -127 bash "$SCRIPT" delete --env qa --release svc
+  [[ "$output" == *"helm"* ]]
+  [[ "$output" != *"to proceed"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
   [ "$(cat "$tty")" = "k8s-delete" ]
 }
 
