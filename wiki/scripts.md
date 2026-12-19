@@ -13,7 +13,7 @@ Each script the template owns is listed in `tests/scripts/shell-standard.bats` (
 | S01 | A script that is run starts with `#!/usr/bin/env bash` and is executable in git. A library is not executable and says in its header that it is sourced. | the conformance test |
 | S02 | The leading comment block, or what `--help` prints, names Usage and Exit codes. | the conformance test |
 | S03 | `set -Eeuo pipefail` is the first command, after the guard that re-runs the script under bash. | the conformance test |
-| S04 | A script sources the shared library from its own folder. | review |
+| S04 | One library per folder, sourced by a path relative to the script. Scripts never source each other. | review |
 | S10 | `--help` exits 0 and calls no tool. | the conformance test |
 | S11 | The common flags (`--help`, `--dry-run`, `--yes`, `--quiet`) are read by `parse_common_flags`. | review |
 | S12 | No `getopt` call (`getopts` is fine). | the conformance test |
@@ -87,7 +87,7 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 | `fail MSG` | A red ✗ line on stderr, and an `::error::` annotation under Actions. It reports only and does not exit. | none |
 | `warn_line MSG` | A yellow ⚠ line on stderr, and a `::warning::` annotation under Actions. | none |
 | `group_start TITLE`, `group_end` | A section: `::group::` and `::endgroup::` under Actions, else a `== TITLE ==` header. | none |
-| `run_banner WHAT [TARGET [-- ARGV...]]` | The run banner of a mutating script, on stderr: what runs, the target, the git revision, the UTC time, the command as run and the run id. | none |
+| `run_banner WHAT [TARGET [-- ARGV...]]` | The run banner of a mutating script, on stderr: what runs, the target, the git revision, the UTC time, the command as run (as `make TARGET → …` when `LIB_MAKE_TARGET` is set) and the run id. | none |
 | `step_begin NAME`, `step_end [RC]` | Time one step at a time. The first `step_begin` registers `summary` at exit. | 1 (a second begin, or an end with no begin) |
 | `summary [RC]` | Prints the step table on stderr once, and appends it to `$GITHUB_STEP_SUMMARY` under Actions. It returns 0 and does not change the script's status. | none |
 | `lib_oneline TEXT` | TEXT on one line: whitespace runs become one space, capped at 300 characters plus `…`. | none |
@@ -114,7 +114,7 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 | `run CMD...` | Runs CMD; under `--dry-run` it prints `⇢ CMD` and runs nothing. It returns CMD's status. | none |
 | `run_sh SNIPPET` | The same for a shell snippet run with `bash -c`. | none |
 | `confirm PROMPT` | Asks on the terminal (`/dev/tty`, never stdin). `--yes` and `--dry-run` answer for you. Returns 0 yes, 1 declined. | 2 (no terminal and no `--yes`; it returns this) |
-| `confirm_break_glass OP [REASON...]` | Consent for an irreversible step: type the exact name OP on the terminal, or set `LIB_BREAK_GLASS=OP` when unattended. `--yes` never answers it. Returns 0 consent, 1 declined. | 2 (no terminal and no override; it returns this) |
+| `confirm_break_glass OP [REASON...]` | Consent for an irreversible step: type the exact name OP on the terminal, or set `LIB_BREAK_GLASS=OP` when unattended. `--yes` never answers it. Returns 0 consent, 1 declined. | 2 (no terminal and no override: it returns this; OP is empty: it exits) |
 | `lib_deprecate_env OLD NEW` | A renamed variable keeps working for one minor release: when only OLD is set, NEW takes its value and one warning goes to stderr. | none |
 
 ### Redaction
@@ -143,9 +143,9 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 
 | Function | What it does | Refuses with |
 |---|---|---|
-| `exit_hook_add CMD [ARG...]` | Registers a cleanup. Hooks run once, last registered first, on EXIT and on INT, TERM and HUP (the script then exits 130, 143 or 129; on EXIT it keeps its own status). Each hook runs in its own subshell, so a failing hook stops only itself. The first call installs the traps. | 2 (one of the four already has a trap) |
+| `exit_hook_add CMD [ARG...]` | Registers a cleanup. Hooks run once, last registered first, on EXIT and on INT, TERM and HUP (the script then exits 130, 143 or 129; on EXIT it keeps its own status). Each hook runs in its own subshell, so a failing hook stops only itself. The first call installs the traps. | 2 (one of the four already has a trap), 1 (no command given) |
 | `run_lock NAME` | A non-blocking `flock` in the first safe lock folder. When held it names the holder's pid and command. It skips a lock folder that group or others can write (unless it has the sticky bit). | 2 (held, or no safe folder); 127 (no `flock`) |
-| `retry [-n N] [-d S] [-t S] -- CMD...` | Runs CMD up to N times (default 3) with a doubling delay (default start 1 s, cap 300 s); `-t` limits each attempt. For idempotent reads only; never wrap an apply, create, delete or upgrade. It stops at once on 2, 126, 127 and a signal. | 2 (misuse of `retry` itself) |
+| `retry [-n N] [-d S] [-t S] -- CMD...` | Runs CMD up to N times (default 3) with a doubling delay (default start 1 s, cap 300 s); `-t` limits each attempt. For idempotent reads only; never wrap an apply, create, delete or upgrade. It stops at once on 2, 126, 127 and a signal. | 2 (misuse of `retry` itself), 127 (`-t` and no `timeout`) |
 
 ### Env files
 
@@ -177,7 +177,7 @@ It is one of the eight frozen scripts. The rule for changing it is rule 6 in [`A
 | `lib_cleanup_register PATH` | Removes PATH with `rm -rf` when the script exits, also on a signal. | none |
 | `mask VALUE` | `supersecret` becomes `su****`. | none |
 | `mask_conn CONN` | Hides the password of a URL. | none |
-| `safe_load_env FILE ARRAY` | Reads `KEY=VALUE` lines into the named associative array without `source`, and registers secret-looking values for hiding. | none |
+| `safe_load_env FILE [ARRAY]` | Reads `KEY=VALUE` lines into an associative array (default `ENVV`) without `source`, and registers secret-looking values for hiding. | 2 (no such file) |
 | `run CMD...` | Runs CMD; under `--dry-run` it prints the command instead. | none |
 | `run_ro CMD...` | Runs CMD even under `--dry-run`, because it only reads. | none |
 | `confirm PROMPT` | Asks on the terminal; `LIB_ASSUME_YES` and `--dry-run` answer for you. Returns 1 when declined. | 2 (stdin is not a terminal) |
@@ -187,7 +187,7 @@ It is one of the eight frozen scripts. The rule for changing it is rule 6 in [`A
 | `pass NAME`, `fail NAME` | Records a passed or a failed step and prints PASS or FAIL. | none |
 | `skipped NAME` | Records an advisory layer that did not run. It never fails the run. | none |
 | `summary` | Prints the passed, skipped and failed lists. | 1 (returned when a step failed) |
-| `cfg EXPR` | Prints a `yq` expression read from `infra/security/config.yaml` (`CONFIG_FILE`); nothing when `yq` is missing. | none |
+| `cfg EXPR` | Runs a `yq` expression on `infra/security/config.yaml` (`CONFIG_FILE`) and prints the result; nothing when `yq` is missing. | none |
 | `resolve_sec_output_dir` | Sets `SEC_OUTPUT_DIR` from the config, else `output/security`; a value you set wins. | none |
 
 ## What the checks leave out
