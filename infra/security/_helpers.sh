@@ -68,25 +68,215 @@ _ts() {
   printf '[%s] ' "$(date -u +%H:%M:%S)"
 }
 
+# ---------- Hiding registered secrets ----------------------------------------
+# A value registered with helpers_redact_add (or helpers_redact_add_url, or loaded by
+# safe_load_env under a secret-looking key) is replaced by *** in what log, warn, error,
+# success, die and trap_err print. A literal match, longest value first, with a digit
+# boundary at a numeric end (10.0.0.1 leaves 10.0.0.11 alone). With nothing registered
+# the text is printed as it is and no extra process starts. The values live only in a
+# bash array and are matched with bash string operations, so no helper process sees one
+# in its arguments. The same rules are in scripts/lib/common.sh, which an adopted copy of
+# this folder does not have, so the code is repeated here on purpose.
+_SEC_REDACT_VALUES=()   # registered secrets, longest first
+
+# helpers_redact_add VALUE — register a secret. An empty value is ignored; each line of a
+# multi-line value of at least LIB_REDACT_MIN_LEN (default 4) characters is registered; a
+# shorter single-line value prints a warning, is not registered and returns 1.
+helpers_redact_add() {
+  local v="${1:-}" min="${LIB_REDACT_MIN_LEN:-4}" part
+  [[ -n "${v}" ]] || return 0
+  if [[ "${v}" != *$'\n'* ]]; then
+    if [[ ${#v} -lt ${min} ]]; then
+      warn "helpers_redact_add: value shorter than ${min} characters not registered; it cannot be masked safely"
+      return 1
+    fi
+    _sec_redact_insert "${v}"
+    return 0
+  fi
+  while IFS= read -r part || [[ -n "${part}" ]]; do
+    [[ ${#part} -ge ${min} ]] && _sec_redact_insert "${part}"
+  done <<<"${v}"
+  return 0
+}
+
+# _sec_redact_insert V — add V to the array, keeping it longest first and without doubles.
+_sec_redact_insert() {
+  local v="$1" i
+  for ((i = 0; i < ${#_SEC_REDACT_VALUES[@]}; i++)); do
+    [[ "${_SEC_REDACT_VALUES[i]}" == "${v}" ]] && return 0
+    [[ ${#_SEC_REDACT_VALUES[i]} -lt ${#v} ]] && break
+  done
+  _SEC_REDACT_VALUES=("${_SEC_REDACT_VALUES[@]:0:i}" "${v}" "${_SEC_REDACT_VALUES[@]:i}")
+}
+
+# helpers_redact_add_url URL — register the passwords a URL carries; prints nothing, returns 0, and does nothing
+# for a text without ://. The user information ends at the first / ? or # for http and https; for any other
+# scheme it is not cut, because SQLAlchemy takes a raw / in a password. The password runs from the first : to the
+# first @ and to the last @ (both are registered when they differ). An http(s) user name with no password and 16
+# or more characters is a token. The values of the query parameters password, passwd, pwd and sslpassword are
+# registered too. Each value is registered as written and URL-decoded; one shorter than the minimum is skipped.
+helpers_redact_add_url() {
+  local url="${1:-}" scheme rest auth ui q pair k
+  [[ "${url}" == *://* ]] || return 0
+  scheme="${url%%://*}"; scheme="${scheme,,}"
+  rest="${url#*://}"
+  q=""; [[ "${rest}" != *\?* ]] || q="${rest#*\?}"
+  auth="${rest}"
+  if [[ "${scheme}" == http || "${scheme}" == https ]]; then
+    auth="${auth%%[/?#]*}"
+    q="${q%%#*}"
+  fi
+  if [[ "${auth}" == *@* ]]; then
+    for ui in "${auth%%@*}" "${auth%@*}"; do
+      if [[ "${ui}" == *: && "${scheme}" == @(http|https|git+http|git+https) && ${#ui} -gt 16 ]]; then
+        _sec_redact_url_value "${ui%:}"
+      elif [[ "${ui}" == *:* ]]; then
+        _sec_redact_url_value "${ui#*:}"
+      elif [[ "${scheme}" == @(http|https|git+http|git+https) && ${#ui} -ge 16 ]]; then
+        _sec_redact_url_value "${ui}"
+      fi
+    done
+  fi
+  while [[ -n "${q}" ]]; do
+    pair="${q%%&*}"
+    if [[ "${q}" == *\&* ]]; then q="${q#*&}"; else q=""; fi
+    k="${pair%%=*}"; k="${k,,}"
+    if [[ "${pair}" == *=* && ( "${k}" == password || "${k}" == passwd || "${k}" == pwd || "${k}" == sslpassword ) ]]; then
+      _sec_redact_url_value "${pair#*=}"
+    fi
+  done
+  return 0
+}
+
+# _sec_redact_url_value V — register V as written and URL-decoded (a % and two hex digits), each only when long enough.
+_sec_redact_url_value() {
+  local v="$1" d min="${LIB_REDACT_MIN_LEN:-4}"
+  [[ ${#v} -lt ${min} ]] || helpers_redact_add "${v}"
+  [[ "${v}" == *%* ]] || return 0
+  d="${v//\\/\\\\}"
+  d="$(printf '%s' "${d}" | sed -E 's/%([0-9A-Fa-f]{2})/\\x\1/g')"
+  d="$(printf '%b' "${d}")"
+  [[ ${#d} -lt ${min} ]] || helpers_redact_add "${d}"
+  return 0
+}
+
+# _sec_redact_line LINE — set REPLY to LINE with every registered value replaced. It finds each
+# value's valid places as (start,end) pairs, merges the pairs that overlap or touch, and builds
+# the output from slices.
+_sec_redact_line() {
+  local line="$1" v rest base pre s e first last n i j ts te
+  local -a st=() en=()
+  for v in "${_SEC_REDACT_VALUES[@]}"; do
+    [[ "${line}" == *"${v}"* ]] || continue
+    first="${v:0:1}"; last="${v: -1}"
+    base=0; rest="${line}"
+    while [[ "${rest}" == *"${v}"* ]]; do
+      pre="${rest%%"${v}"*}"
+      s=$((base + ${#pre})); e=$((s + ${#v}))
+      if ! { [[ "${first}" == [0-9] && ${s} -gt 0 && "${line:s-1:1}" == [0-9] ]] \
+          || [[ "${last}" == [0-9] && "${line:e:1}" == [0-9] ]]; }; then
+        st+=("${s}"); en+=("${e}")
+      fi
+      base=$((s + 1)); rest="${line:base}"
+    done
+  done
+  n=${#st[@]}
+  if [[ ${n} -eq 0 ]]; then REPLY="${line}"; return 0; fi
+  for ((i = 1; i < n; i++)); do   # insertion sort by start
+    ts="${st[i]}"; te="${en[i]}"; j=$((i - 1))
+    while [[ ${j} -ge 0 && ${st[j]} -gt ${ts} ]]; do
+      st[j+1]="${st[j]}"; en[j+1]="${en[j]}"; j=$((j - 1))
+    done
+    st[j+1]="${ts}"; en[j+1]="${te}"
+  done
+  local out="" pos=0 cs ce
+  cs="${st[0]}"; ce="${en[0]}"
+  for ((i = 1; i <= n; i++)); do
+    if [[ ${i} -lt ${n} && ${st[i]} -le ${ce} ]]; then
+      [[ ${en[i]} -le ${ce} ]] || ce="${en[i]}"
+      continue
+    fi
+    out+="${line:pos:cs-pos}***"
+    pos="${ce}"
+    if [[ ${i} -lt ${n} ]]; then cs="${st[i]}"; ce="${en[i]}"; fi
+  done
+  REPLY="${out}${line:pos}"
+}
+
+# _sec_redact_stream — filter stdin line by line through _sec_redact_line.
+_sec_redact_stream() {
+  local line
+  while IFS= read -r line; do
+    _sec_redact_line "${line}"
+    printf '%s\n' "${REPLY}"
+  done
+  if [[ -n "${line}" ]]; then
+    _sec_redact_line "${line}"
+    printf '%s' "${REPLY}"
+  fi
+}
+
+# _sec_mask TEXT — set _SM to TEXT with every registered value replaced. Nothing registered: no process.
+_SM=""
+_sec_mask() {
+  _SM="$1"
+  [[ ${#_SEC_REDACT_VALUES[@]} -eq 0 ]] || _SM="$(printf '%s' "$1" | _sec_redact_stream)"
+}
+
+# _sec_env_register KEY VALUE — register what a loaded .env value may hold that is secret.
+# A value that is a URL: its passwords (helpers_redact_add_url), whatever the key. A key that ends in
+# OTLP_HEADERS: the value and, per comma part, the text after the first = (without a leading Bearer or Basic).
+# A key with a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, APIKEY, DSN, CREDENTIAL: the whole value.
+# Never registered: true, false, yes, no, on, off, none, null (any case), and a key that ends in _FILE _DIR _PATH
+# _NAME _HEADER _ID _TYPE _ALGORITHM _LENGTH _ENABLED _REQUIRED _SECONDS _MINUTES _HOURS _DAYS _TTL. A value
+# shorter than the minimum is skipped, silently: a .env file holds many short values.
+_sec_env_register() {
+  local key="${1^^}" val="$2" min="${LIB_REDACT_MIN_LEN:-4}" part
+  [[ -n "${val}" ]] || return 0
+  [[ "${val}" != *://* ]] || helpers_redact_add_url "${val}"
+  case "${val,,}" in true|false|yes|no|on|off|none|null) return 0 ;; esac
+  case "${key}" in
+    *_FILE|*_DIR|*_PATH|*_NAME|*_HEADER|*_ID|*_TYPE|*_ALGORITHM|*_LENGTH|*_ENABLED|*_REQUIRED|*_SECONDS|*_MINUTES|*_HOURS|*_DAYS|*_TTL) return 0 ;;
+    *OTLP_HEADERS)
+      [[ ${#val} -lt ${min} ]] || helpers_redact_add "${val}"
+      while IFS= read -r part; do
+        [[ "${part}" == *=* ]] || continue
+        part="${part#*=}"; part="${part#Bearer }"; part="${part#Basic }"; part="${part#Bearer%20}"; part="${part#Basic%20}"
+        [[ ${#part} -lt ${min} ]] || helpers_redact_add "${part}"
+      done <<<"${val//,/$'\n'}"
+      return 0 ;;
+  esac
+  if [[ "${key}" =~ (^|_)(PASSWORD|PASSWD|PASS|PWD|TOKEN|SECRET|KEY|APIKEY|DSN|CREDENTIALS?)S?(_|$) || "${key}" =~ (PASSWORD|PASSWD|TOKEN|SECRET|APIKEY|CREDENTIALS?)S?$ ]]; then
+    [[ ${#val} -lt ${min} ]] || helpers_redact_add "${val}"
+  fi
+  return 0
+}
+
 # ---------- Logging helpers --------------------------------------------------
+# timestamp — print the UTC time as YYYY-MM-DDTHH:MM:SSZ.
 timestamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-log()     { printf '%b%s%s%b\n' "$BLUE"  "$(_ts)" "$*" "$RESET"; }
-warn()    { printf '%b%s%s%b\n' "$YELLOW" "$(_ts)" "$*" "$RESET" >&2; }
-error()   { printf '%b%s%s%b\n' "$RED"   "$(_ts)" "$*" "$RESET" >&2; }
-success() { printf '%b%s%s%b\n' "$GREEN" "$(_ts)" "$*" "$RESET"; }
+# log MSG... — an info line on stdout (blue); a registered secret in it prints as ***.
+# warn and error go to stderr (yellow, red), success to stdout (green); each hides secrets the same way.
+# die MSG... — error MSG, then exit 2.
+log()     { _sec_mask "$*"; printf '%b%s%s%b\n' "$BLUE"  "$(_ts)" "$_SM" "$RESET"; }
+warn()    { _sec_mask "$*"; printf '%b%s%s%b\n' "$YELLOW" "$(_ts)" "$_SM" "$RESET" >&2; }
+error()   { _sec_mask "$*"; printf '%b%s%s%b\n' "$RED"   "$(_ts)" "$_SM" "$RESET" >&2; }
+success() { _sec_mask "$*"; printf '%b%s%s%b\n' "$GREEN" "$(_ts)" "$_SM" "$RESET"; }
 die()     { error "$*"; exit 2; }
 
 # ---------- Error trap handler ----------------------------------------------
 # Consumers install with:  trap 'trap_err' ERR
 # Fires under `set -e`/`errtrace` when any command fails; names the failing
-# script, line and command. Uses the guarded colour vars, so it is CI-clean too.
+# script, line and command (a registered secret in the command prints as ***).
+# Uses the guarded colour vars, so it is CI-clean too.
 trap_err() {
-  local rc=$?
+  local rc=$? cmd="${BASH_COMMAND:-<unknown>}"
+  _sec_mask "$cmd"
   printf '%b[%s] ERROR @ %s:%d: %s (exit %d)%b\n' \
     "$RED" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     "${BASH_SOURCE[1]:-}" "${BASH_LINENO[0]}" \
-    "${BASH_COMMAND:-<unknown>}" "$rc" "$RESET" >&2
+    "$_SM" "$rc" "$RESET" >&2
   exit "$rc"
 }
 
@@ -141,8 +331,10 @@ assert_non_root() {
 # registered here, covers every exit including a signal.
 declare -a _LIB_CLEANUP=()
 
+# lib_cleanup_register PATH — remove PATH (rm -rf) when the script exits, even on a signal.
 lib_cleanup_register() { _LIB_CLEANUP+=("$1"); }
 
+# _lib_cleanup_run — the EXIT trap: remove every registered path, then forget them.
 _lib_cleanup_run() {
   local path
   for path in "${_LIB_CLEANUP[@]:-}"; do
@@ -159,10 +351,14 @@ mask() {
   if [[ -z "$s" || ${#s} -le 4 ]]; then printf '****'; else printf '%s****' "${s:0:2}"; fi
 }
 
-# mask_conn CONN — mask the password in a URL:
+# mask_conn CONN — hide the password in a URL:
 #   "postgresql://u:p@host/db" -> "postgresql://u:****@host/db"
+# The password runs from the first colon of the user information (the user name may be empty)
+# to the last @, so it may hold @ and /; the values of the query parameters password, passwd,
+# pwd and sslpassword are hidden too. Same result as mask_conn in scripts/lib/common.sh.
 mask_conn() {
-  printf '%s' "$1" | sed -E 's#(://[^:/@]+:)[^@]*(@)#\1****\2#'
+  printf '%s' "$1" | sed -E -e 's,([?&](password|passwd|pwd|sslpassword)=)[^&]*,\1****,gI' \
+    -e 's,(://[^:/]*:).*@,\1****@,'
 }
 
 # ---------- Safe .env parser -------------------------------------------------
@@ -175,6 +371,11 @@ mask_conn() {
 #
 #   declare -A ENVV=()
 #   safe_load_env .env.production ENVV
+#
+# A value that may be secret is registered for hiding (helpers_redact_add): the passwords of a URL value,
+# and the whole value of a key with a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, APIKEY,
+# DSN or CREDENTIAL. Flags (true, false...) and keys that end in _FILE, _DIR, _PATH, _NAME, _ID and the like
+# are never registered. REGISTRY and GITHUB_REPOSITORY stay readable.
 safe_load_env() {
   local file="$1" arrname="${2:-ENVV}"
   [[ -f "$file" ]] || die "env file not found: ${file}"
@@ -191,11 +392,12 @@ safe_load_env() {
     key="${line%%=*}"; val="${line#*=}"
     key="${key// /}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
-      || { warn "skipping invalid key ${file}:${lineno}: ${key}"; continue; }
+      || { warn "skipping invalid key ${file}:${lineno} (its text is not printed)"; continue; }
     if   [[ "$val" == \"*\" ]]; then val="${val:1:${#val}-2}"
     elif [[ "$val" == \'*\' ]]; then val="${val:1:${#val}-2}"
     fi
     _target_arr["$key"]="$val"
+    _sec_env_register "$key" "$val"
   done < "$file"
 }
 
@@ -205,14 +407,16 @@ safe_load_env() {
 # inspecting state is exactly what a dry run needs to do, so it always executes.
 DRY_RUN="${DRY_RUN:-false}"
 
+# run CMD [ARG...] — run CMD; under --dry-run (DRY_RUN=true) print it instead and run nothing.
 run() {
   if [[ "$DRY_RUN" == "true" ]]; then
-    printf '%s⇢ %s\n' "$(_ts)" "$*"
+    _sec_mask "$*"; printf '%s⇢ %s\n' "$(_ts)" "$_SM"
     return 0
   fi
   "$@"
 }
 
+# run_ro CMD [ARG...] — run CMD even under --dry-run (it only reads).
 run_ro() { "$@"; }
 
 # _show_run CMD [ARG...] — print, under a step banner, the *actual* tool command
@@ -226,7 +430,7 @@ run_ro() { "$@"; }
 # execute. Colours degrade to clean text on CI (see the ANSI block above).
 _show_run() {
   [[ "$DRY_RUN" == "true" ]] && return 0
-  printf '%b%s$ %s%b\n' "$BLUE" "$(_ts)" "$*" "$RESET"
+  _sec_mask "$*"; printf '%b%s$ %s%b\n' "$BLUE" "$(_ts)" "$_SM" "$RESET"
 }
 
 # ---------- Interactive confirmation -----------------------------------------
@@ -238,7 +442,7 @@ LIB_ASSUME_YES="${LIB_ASSUME_YES:-false}"
 confirm() {
   local prompt="$1"
   if [[ "$DRY_RUN" == "true" ]]; then
-    printf '%s⇢ (dry-run) would confirm: %s\n' "$(_ts)" "$prompt"
+    _sec_mask "$prompt"; printf '%s⇢ (dry-run) would confirm: %s\n' "$(_ts)" "$_SM"
     return 0
   fi
   [[ "$LIB_ASSUME_YES" == "true" ]] && return 0
@@ -246,7 +450,7 @@ confirm() {
     die "refusing to proceed without confirmation on a non-interactive stdin (pass --yes)."
   fi
   local answer=""
-  printf '⚠  %s [y/N] ' "$prompt" >&2
+  _sec_mask "$prompt"; printf '⚠  %s [y/N] ' "$_SM" >&2
   read -r answer <&2 || answer="n"
   case "${answer,,}" in
     y|yes) return 0 ;;
@@ -262,7 +466,7 @@ confirm() {
 confirm_break_glass() {
   local var="$1" prompt="$2"
   if [[ "$DRY_RUN" == "true" ]]; then
-    printf '%s⇢ (dry-run) would require break-glass consent: %s\n' "$(_ts)" "$prompt"
+    _sec_mask "$prompt"; printf '%s⇢ (dry-run) would require break-glass consent: %s\n' "$(_ts)" "$_SM"
     return 0
   fi
   if [[ "${!var:-}" == "1" ]]; then
@@ -273,7 +477,7 @@ confirm_break_glass() {
     die "refusing on a non-interactive stdin. --yes does not cover this; set ${var}=1 to mean it."
   fi
   local answer=""
-  printf '⚠  %s\n' "$prompt" >&2
+  _sec_mask "$prompt"; printf '⚠  %s\n' "$_SM" >&2
   printf 'type YES to proceed: ' >&2
   read -r answer <&2 || answer=""
   [[ "$answer" == "YES" ]] && return 0
@@ -312,6 +516,8 @@ lib_sep() {
 # the lists and returns non-zero if anything failed — so it composes into a CI gate.
 declare -a _LIB_PASSED=() _LIB_FAILED=() _LIB_SKIPPED=()
 
+# pass NAME — record a passed step and print PASS.
+# fail NAME — record a failed step and print FAIL (summary returns non-zero).
 pass()    { _LIB_PASSED+=("$1");  success "PASS     $1"; }
 fail()    { _LIB_FAILED+=("$1");   error  "FAIL     $1"; }
 # skipped — an advisory layer did not run (its tool was unavailable). It is neither a
@@ -331,6 +537,7 @@ _skipped_scan() {
   warn "⚠ $tool unavailable — scan SKIPPED: $reason"
 }
 
+# summary — print the passed, skipped and failed lists; return 1 when a step failed.
 summary() {
   lib_sep "summary"
   if (( ${#_LIB_PASSED[@]} > 0 )); then
