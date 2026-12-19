@@ -527,7 +527,7 @@ check_http_contract() {
 # case) becomes ***: password=x, password="x y", password='x y', password=\"x\", "password": "x", 'password': 'x' and
 # password: x. An unquoted value ends at a blank, quote, & or ;; text after the value stays readable.
 e2e_hide_credentials() {
-  sed -E -e 's#([A-Za-z][A-Za-z0-9+.-]*://[^[:space:]:/@]*:)[^[:space:]]*@#\1***@#g' \
+  sed -E -e 's#([A-Za-z][A-Za-z0-9+.-]*://[^[:space:]:/]*:)[^[:space:]]*@#\1***@#g' \
          -e 's#((password|passwd|pwd)(\\")?[[:space:]]*[:=][[:space:]]*\\")([^\\]|\\[^"])*#\1***#gI' \
          -e 's#((password|passwd|pwd)["'"'"']?[[:space:]]*[:=][[:space:]]*")([^"\\]|\\.)*#\1***#gI' \
          -e "s#((password|passwd|pwd)[\"']?[[:space:]]*[:=][[:space:]]*')([^'\\\\]|\\\\.)*#\\1***#gI" \

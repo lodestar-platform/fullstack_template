@@ -372,8 +372,8 @@ teardown() {
   done
 }
 
-@test "verify: a backslash in an unquoted value and an escaped quote in a quoted value do not end the hiding (SENTINEL)" {
-  STUB_DBURL='' STUB_BACKEND_LOGS=$'error password=ab\\cquartz next\nerror {"password": "ab\\"cdquartz", "user": "app"}\nerror pwd=\'ab\\\'efquartz\' end' \
+@test "verify: a backslash, an escaped quote or an @ in the user name does not end the hiding (SENTINEL)" {
+  STUB_DBURL='' STUB_BACKEND_LOGS=$'error postgresql+asyncpg://app@tenant:quartz-pass@db/app\nerror password=ab\\cquartz next\nerror {"password": "ab\\"cdquartz", "user": "app"}\nerror pwd=\'ab\\\'efquartz\' end' \
     run --separate-stderr bash "$SCRIPT" verify --env dev
   [[ "$output$stderr" != *quartz* ]]
   [[ "$output" == *'"user": "app"}'* ]]
