@@ -6,7 +6,8 @@
 # "command not found".
 set -euo pipefail
 
-cd "$(git rev-parse --show-toplevel)"
+top="$(git rev-parse --show-toplevel)" || exit 1 # git says why; an empty top would make cd "" succeed on bash before 5.3
+cd "$top"
 PATH="$PWD/.venv/bin:$PWD/.tools/bin:$PATH"
 # pnpm's state file (its update check) under .tools, never under $HOME (as the Makefile runs it).
 XDG_STATE_HOME="$PWD/.tools/pnpm/state"
