@@ -22,7 +22,7 @@ setup() {
 echo "kubectl $*" >> "$LOG"
 case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit "${STUB_CLUSTER_RC-0}" ;; esac
 case "$1 $2" in
-  "api-resources --api-group=cert-manager.io") echo "${STUB_CRDS-clusterissuers.cert-manager.io}"; exit "${STUB_APIRES_RC-0}" ;;
+  "get --raw") [ "${STUB_CM_RC:-0}" = 0 ] || { echo "${STUB_CM_ERR:-Error from server (NotFound): the server could not find the requested resource}" >&2; exit "$STUB_CM_RC"; }; echo '{"kind":"APIGroup"}' ;;
   "get clusterissuer") printf '%s' "${STUB_ISSUER-}" ;;
   "apply -f") cat > /dev/null; exit "${STUB_APPLY_RC-0}" ;;
   "wait -n") exit "${STUB_WAIT_RC-0}" ;;
@@ -229,7 +229,7 @@ YAML
 }
 
 @test "a cluster without cert-manager stops with one clear line, before any issuer call" {
-  STUB_CRDS="" run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  STUB_CM_RC=1 run --separate-stderr "$SCRIPT" --env dev --timeout 1
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"cert-manager is not installed in this cluster"*"wiki/developer-guide.md"* ]]
   [[ "$stderr" != *"ERR"* ]]
@@ -237,14 +237,14 @@ YAML
 }
 
 @test "a dry run needs no cluster, so it does not look for cert-manager" {
-  STUB_CRDS="" run "$SCRIPT" --env dev --dry-run
+  STUB_CM_RC=1 run "$SCRIPT" --env dev --dry-run
   [ "$status" -eq 0 ]
-  run ! grep -q '^kubectl api-resources' "$LOG"
+  run ! grep -q '/apis/cert-manager.io' "$LOG"
 }
 
-@test "an API that does not answer the cert-manager question keeps its own exit code" {
-  STUB_APIRES_RC=7 run "$SCRIPT" --env dev --timeout 1
+@test "an API that does not answer the cert-manager question keeps kubectl's message and exit code" {
+  STUB_CM_RC=7 STUB_CM_ERR="Unable to connect to the server: fx" run "$SCRIPT" --env dev --timeout 1
   [ "$status" -eq 7 ]
-  [[ "$output" != *"not installed"* ]]
+  [[ "$output" == *"Unable to connect to the server: fx"* && "$output" != *"not installed"* ]]
   run ! grep -qE '^kubectl (get clusterissuer|apply)' "$LOG"
 }

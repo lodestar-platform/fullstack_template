@@ -737,7 +737,7 @@ The cluster has no Gateway API, and the release asked for an HTTPRoute. `values.
 
 ### `certs-local.sh`: `cert-manager is not installed in this cluster`
 
-The cluster does not know `clusterissuers.cert-manager.io`. Install cert-manager as in
+The cluster has no `cert-manager.io` API. Install cert-manager as in
 [Developer Guide, Local Cluster Setup](developer-guide.md#local-cluster-setup), then run the script again.
 
 ---
