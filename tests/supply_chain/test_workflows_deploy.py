@@ -392,7 +392,8 @@ def test_each_deploy_job_runs_the_one_deploy_script() -> None:
         job = _jobs()[name]
         scripts = [s for s in job["steps"] if "deploy-env.sh" in s.get("run", "")]
         assert len(scripts) == 1, name
-        assert scripts[0]["run"].strip() == "bash scripts/ci/deploy-env.sh"
+        # exec: a cancelled job's signal reaches the script, and its cleanup runs.
+        assert scripts[0]["run"].strip() == "exec bash scripts/ci/deploy-env.sh"
         # The body is not repeated per job any more.
         assert "helm upgrade" not in _runs(job)
         assert "helm rollback" not in _runs(job)

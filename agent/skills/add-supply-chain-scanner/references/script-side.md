@@ -119,7 +119,7 @@ Usage: `tools-install.sh <tool> <version> [dest]`
 - `version` = release tag (leading `v` accepted); `dest` default `/usr/local/bin` (needs root); scanner scripts pass `"$TOOLS_DEST"`, which defaults to the repo's `.tools/bin`.
 
 It downloads the asset + `checksums.txt` to files (never pipes into a shell),
-verifies `grep "  <asset>$" checksums.txt | sha256sum -c -`, extracts, and
+verifies the `checksums.txt` line whose name field equals `<asset>` or `*<asset>` (a fixed-string `awk` match, not a regex) with `sha256sum -c -`, extracts, and
 `install -m 755` into `$dest`. Every external command is wrapped in `run`.
 
 How a scanner script calls it:

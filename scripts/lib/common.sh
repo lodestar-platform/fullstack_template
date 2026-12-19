@@ -431,7 +431,18 @@ need_cmd() {
     command -v "$c" >/dev/null 2>&1 || missing+=("$c")
   done
   [[ ${#missing[@]} -eq 0 ]] && return 0
-  LIB_EXIT="$(_lib_rc 127)" die "missing required command(s): ${missing[*]}"
+  log_err "missing required command(s): ${missing[*]}"
+  echo "   hint: the pinned dev tools: make tools (or scripts/tools.sh install <name>); anything else: install it with your package manager" >&2
+  exit "$(_lib_rc 127)"
+}
+
+# lib_oneline TEXT — TEXT on one line: whitespace runs (newlines too) become one space, capped at 300 characters plus "…".
+lib_oneline() {
+  local s="$*"
+  s="$(printf '%s' "${s}" | tr -s '[:space:]' ' ')"
+  s="${s# }"; s="${s% }"
+  if [[ ${#s} -gt 300 ]]; then s="${s:0:300}…"; fi
+  printf '%s' "${s}"
 }
 
 # need_request_limit [--no-text] — the limit on each short kubectl call: DEPLOY_REQUEST_TIMEOUT_SECONDS,

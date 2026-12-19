@@ -27,7 +27,7 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 ### Hot Reload
 
-- **Backend**: `./run-backend.sh` runs the same launcher as the image (`python -m your_service_name.backend.serve`) with `BACKEND_RELOAD=true` (its default there), so Uvicorn restarts the app when its code changes; the reload child starts the metrics server too. `BACKEND_RELOAD=false` turns it off. The launcher refuses reload when `ENV` is production
+- **Backend**: `./run-backend.sh` runs the same launcher as the image (`python -m your_service_name.backend.serve`) with `BACKEND_RELOAD=true` (its default there), so Uvicorn restarts the app when its code changes; the reload child starts the metrics server too. `BACKEND_RELOAD=false` turns it off. It listens on `127.0.0.1` unless `--host ADDRESS` (or `BACKEND_HOST`) says otherwise: `./run-backend.sh --host 0.0.0.0` for all interfaces. It works from any directory. The launcher refuses reload when `ENV` is production
 - **Frontend**: `pnpm run dev` includes hot module replacement (HMR) by default
 
 ---
