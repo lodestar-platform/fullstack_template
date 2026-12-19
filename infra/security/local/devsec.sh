@@ -869,7 +869,8 @@ cmd_vuln() {
     --fail-on high -o table --only-fixed -c "${GRYPE_CONFIG:-infra/security/grype.yaml}"
   local rc=0
   # An early exit of the scan writes no summary: the one of the last run must not be shown as this run's.
-  [[ "$DRY_RUN" == "true" ]] || rm -f -- "${SEC_OUTPUT_DIR%/}/grype/summary.txt" "${SEC_OUTPUT_DIR%/}/grype/vuln-by-package.txt"
+  [[ "$DRY_RUN" == "true" ]] || rm -f -- "${SEC_OUTPUT_DIR%/}/grype/summary.txt" "${SEC_OUTPUT_DIR%/}/grype/vuln-by-package.txt" \
+    "${SEC_OUTPUT_DIR%/}"/grype/*.vuln.grype.json
   _invoke_ci bash "$VULN_SCAN_SH" -q -c "$GRYPE_CONFIG" \
     -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" || rc=$?
   _report_scan_results "$rc"

@@ -223,3 +223,13 @@ EOF
   [[ "$output" == *"actionable findings"* ]]
   [[ "$output" == *"python (3.13.18)"* ]]
 }
+
+@test "vuln that ends early with DEVSEC_VERBOSE=1 shows no per-component file of an earlier run" {
+  _setup_vuln
+  printf '%s' '{"matches":[{"vulnerability":{"id":"STALE-CVE","severity":"High"}}]}' > "$SEC_OUTPUT_DIR/grype/backend.vuln.grype.json"
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$VULN_SCAN_SH"
+  DEVSEC_VERBOSE=1 run bash "$SCRIPT" vuln
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"STALE-"* ]]
+  [[ "$output" != *"backend ("* ]]
+}
