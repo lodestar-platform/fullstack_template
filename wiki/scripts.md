@@ -20,6 +20,7 @@ Each script the template owns is listed in `tests/scripts/shell-standard.bats` (
 | S40 | A `source` line names a library `.sh` file, never an env file. | the conformance test |
 | S51 | Cleanup goes through `exit_hook_add`, never through the script's own EXIT, INT, TERM or HUP trap. | review; `exit_hook_add` refuses a second trap |
 | S54 | Every `curl` call has `--max-time`, or `--connect-timeout` with `--speed-time` for a big download. | the conformance test |
+| S80 | Every upper-case variable a script reads is assigned in that file, or declared there with `: "${NAME?set by …}"`: after the `source` line when a library sets it, after the check when the workflow or the Pod does. | the conformance test |
 | S82 | A bats or pytest file under `tests/` names the script. | the conformance test |
 | S91 | A deviation comment names the rule and gives a reason on the same line. | the conformance test |
 | S92 | A library does not share its file name with a script in the folder of a script that sources it. | the conformance test |
