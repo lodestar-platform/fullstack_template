@@ -515,8 +515,9 @@ cmd_build() {
 # and applies the fail policy, which mirrors CI's gate:
 #   STOP    — must-succeed / gate-stop (sbom, vuln, vex, ci-hardening):
 #             a non-zero exit stops the chain and fails the gate.
-#   REPORT  — warn-continue / report-only (license, audit): a non-zero exit is
-#             logged, the chain keeps going, and it never fails the gate.
+#   REPORT  — warn-continue / report-only (osv, iac, license, audit, ...): a non-zero
+#             exit or a RED / INCOMPLETE / ERROR report is logged and listed in its own
+#             group of the summary, the chain keeps going, and it never fails the gate.
 
 # _SEC_DIR — absolute path to infra/security (one level above local/), the home
 # of the eight CI scripts this runner invokes verbatim.
@@ -561,11 +562,22 @@ SBOMQS_BIN="${SBOMQS_BIN:-sbomqs}"
 SBOM_UTILITY_BIN="${SBOM_UTILITY_BIN:-sbom-utility}"
 
 # Config-file paths the scanners read. GRYPE_CONFIG is repo-relative (present);
-# GRANT_CONFIG comes from config.yaml and is empty when the repo carries no
-# license policy file (then scan-licenses.sh runs with its built-in defaults).
+# GRANT_CONFIG is resolved once, the way CI uses it: an explicit GRANT_CONFIG env
+# value wins (a relative one stays relative to the current directory), else
+# config.yaml license.policy_file (yq's null and "" mean unset; a relative path is
+# repo-root relative), else infra/security/grant.yaml when present,
+# else empty (the license step then lists with -L and warns). A policy that was set
+# but is not a file is an error in _license_args (exit 2), never a silent -L.
 CONFIG_FILE="${CONFIG_FILE:-$_DEVSEC_CONFIG}"
 GRYPE_CONFIG="${GRYPE_CONFIG:-$_DEVSEC_REPO_ROOT/infra/security/grype.yaml}"
-GRANT_CONFIG="${GRANT_CONFIG:-$(cfg '.license.policy_file')}"
+if [[ -z "${GRANT_CONFIG:-}" ]]; then
+  GRANT_CONFIG="$(cfg '.license.policy_file')"
+  [[ "$GRANT_CONFIG" == null ]] && GRANT_CONFIG=""
+  [[ -n "$GRANT_CONFIG" && "$GRANT_CONFIG" != /* ]] && GRANT_CONFIG="$_DEVSEC_REPO_ROOT/$GRANT_CONFIG"
+fi
+if [[ -z "$GRANT_CONFIG" && -f "$_DEVSEC_REPO_ROOT/infra/security/grant.yaml" ]]; then
+  GRANT_CONFIG="$_DEVSEC_REPO_ROOT/infra/security/grant.yaml"
+fi
 # The ZAP image itself (the one delivery deviation from the checksum-binary model):
 # a pinned Docker image, not a tools-install.sh binary. Defaulted here so `cmd_dast`
 # can name it in its canonical-command display without tripping `set -u`; the pin is
@@ -634,38 +646,108 @@ _chain_stop() {
   return 0
 }
 
-# _report_status NAME — the verdict status the step's scanner wrote to
-# $SEC_OUTPUT_DIR/<name>/report.json (GREEN / RED / SKIPPED), or empty when the step
-# wrote no such record. An advisory source scan exits 0 for a finding (a tool error exits
-# non-zero), so its real verdict is carried in the report, not the exit code — this lets the
-# chain tell a SKIPPED layer (tool unavailable) apart from a clean pass.
+# The groups the final summary lists besides the shared passed / skipped / failed ones.
+# They are kept here, not in the frozen _helpers.sh. None of them gates the chain.
+# _CHAIN_DETAILS holds where to read more for each step that is not a plain pass.
+_CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=() _CHAIN_DETAILS=()
+
+# _report_status NAME — the status the step's scanner wrote to $SEC_OUTPUT_DIR/<name>/report.json:
+# GREEN, RED, INCOMPLETE, SKIPPED or ERROR. Empty when there is no report. UNREADABLE when
+# the file cannot be read or holds another status.
 _report_status() {
-  local f="$SEC_OUTPUT_DIR/$1/report.json"
-  [[ -f "$f" ]] || return 0
-  jq -r '.status // ""' "$f" 2>/dev/null || true
+  local f="$SEC_OUTPUT_DIR/$1/report.json" st
+  [[ -e "$f" ]] || return 0
+  st="$(jq -er '.status | strings' "$f" 2>/dev/null)" || st=""
+  case "$st" in
+    GREEN|RED|INCOMPLETE|SKIPPED|ERROR) printf '%s' "$st" ;;
+    *) printf 'UNREADABLE' ;;
+  esac
 }
 
-# _chain_report NAME CMD... — run a REPORT step; a non-zero exit is recorded as a
-# warning and the chain continues. Never fails the gate. A SKIPPED verdict (the scanner
-# could not run) is rendered distinctly — yellow, listed as "skipped" — so a "no
-# coverage" gap is never buried as a green pass.
+# _chain_report NAME REPORT EXIT1 DETAILS CMD... — run a REPORT step; it never stops the
+# chain or fails the gate.
+#   REPORT   "must" when the scanner always writes <name>/report.json, "may" when it can
+#            run without one (license).
+#   EXIT1    "norun" when exit 1 means the scanner failed; any other text says what exit 1
+#            means for this step and lists it under findings (license).
+#   DETAILS  the file to read more in, relative to the output folder, or "-" for "its
+#            output above".
+# An old report.json is removed first (not on a dry run), so only this run's verdict counts.
+# The step lands in one group of the summary:
+#   exit 0, GREEN                passed (also no report when REPORT is "may")
+#   exit 0, RED                  findings
+#   exit 0, INCOMPLETE           incomplete (something was not scanned)
+#   exit 0, SKIPPED              skipped
+#   exit 1 and EXIT1 not norun   findings
+#   any other exit, ERROR, no report when REPORT is "must", an unreadable report   could not run
+# A dry run executes nothing: as before, only a SKIPPED report changes the line.
 _chain_report() {
-  local name="$1"; shift
+  local name="$1" must="$2" exit1="$3" details="$4"; shift 4
   if [[ "$_CHAIN_STOPPED" == 1 ]]; then
     ui::info "skipped  $name (chain already stopped by an earlier gate)"
     return 0
   fi
-  local rc=0
-  _invoke_ci "$@" || rc=$?
-  if [[ "$(_report_status "$name")" == "SKIPPED" ]]; then
-    skipped "$name"
-  elif (( rc == 0 )); then
-    pass "$name"
-  else
-    warn "report-only: $name exited ${rc} — recorded, not gating"
-    pass "$name (report-only)"
+  local f="$SEC_OUTPUT_DIR/$name/report.json" rc=0 st="" stale="" marker=""
+  if [[ "$DRY_RUN" == "true" ]]; then
+    _invoke_ci "$@" || true
+    if [[ "$(_report_status "$name")" == "SKIPPED" ]]; then skipped "$name"; else pass "$name"; fi
+    return 0
   fi
+  # A report that cannot be removed (a directory, a folder of another user) must not stop
+  # the chain: it only means the old verdict cannot be trusted.
+  if [[ -e "$f" || -L "$f" ]]; then
+    rm -f -- "$f" 2>/dev/null || { stale=1; warn "$name: the old report could not be removed: $f"; }
+  fi
+  [[ -z "$stale" ]] || marker="$(mktemp 2>/dev/null)" || marker=""
+  _invoke_ci "$@" || rc=$?
+  if [[ -n "$stale" ]]; then
+    # Without a marker nothing proves the report is new: the step could not run.
+    [[ -n "$marker" && -f "$f" && "$f" -nt "$marker" ]] || st="STALE"
+    [[ -z "$marker" ]] || rm -f -- "$marker"
+  fi
+  [[ -n "$st" ]] || st="$(_report_status "$name")"
+  # Name the file only when it exists (a scanner that died early may not have written it).
+  local where="its output above"
+  [[ "$details" == "-" || "$st" == "STALE" || ! -e "$SEC_OUTPUT_DIR/$details" ]] || where="${SEC_OUTPUT_DIR%/}/$details"
+  if (( rc != 0 )); then
+    if (( rc == 1 )) && [[ "$exit1" != "norun" ]]; then
+      _CHAIN_FINDINGS+=("$name ($exit1)"); _CHAIN_DETAILS+=("$name: $where")
+      warn "FINDINGS  $name (exit 1: $exit1)"
+    else
+      _CHAIN_NORUN+=("$name (exit ${rc})"); _CHAIN_DETAILS+=("$name: $where")
+      warn "COULD NOT RUN  $name (exit ${rc}) — recorded, not gating"
+    fi
+    return 0
+  fi
+  case "$st" in
+    GREEN)      pass "$name" ;;
+    "")         if [[ "$must" == "must" ]]; then
+                  _CHAIN_NORUN+=("$name (no report)"); _CHAIN_DETAILS+=("$name: $where")
+                  warn "COULD NOT RUN  $name (no report)"
+                else
+                  pass "$name"
+                fi ;;
+    RED)        _CHAIN_FINDINGS+=("$name");   _CHAIN_DETAILS+=("$name: $where"); warn "FINDINGS  $name (see its report)" ;;
+    INCOMPLETE) _CHAIN_INCOMPLETE+=("$name"); _CHAIN_DETAILS+=("$name: $where"); warn "INCOMPLETE  $name (something was not scanned)" ;;
+    SKIPPED)    skipped "$name"; _CHAIN_DETAILS+=("$name: $where") ;;
+    ERROR)      _CHAIN_NORUN+=("$name (status ERROR)"); _CHAIN_DETAILS+=("$name: $where"); warn "COULD NOT RUN  $name (status ERROR)" ;;
+    STALE)      _CHAIN_NORUN+=("$name (old report could not be removed)"); _CHAIN_DETAILS+=("$name: $where")
+                warn "COULD NOT RUN  $name (old report could not be removed)" ;;
+    *)          _CHAIN_NORUN+=("$name (unreadable report)"); _CHAIN_DETAILS+=("$name: $where")
+                warn "COULD NOT RUN  $name (unreadable report)" ;;
+  esac
   return 0
+}
+
+# _chain_groups — print the groups above, after the shared summary, and the places to read
+# more for every step that was not a plain pass (also a skipped one). Prints nothing when
+# every step passed.
+_chain_groups() {
+  (( ${#_CHAIN_DETAILS[@]} > 0 )) || return 0
+  (( ${#_CHAIN_FINDINGS[@]} == 0 )) || warn "findings: $(_join "${_CHAIN_FINDINGS[@]}")"
+  (( ${#_CHAIN_INCOMPLETE[@]} == 0 )) || warn "incomplete: $(_join "${_CHAIN_INCOMPLETE[@]}")"
+  (( ${#_CHAIN_NORUN[@]} == 0 )) || warn "could not run: $(_join "${_CHAIN_NORUN[@]}")"
+  ui::info "details: $(_join "${_CHAIN_DETAILS[@]}")"
 }
 
 # ---------- scan / audit subcommands -----------------------------------------
@@ -793,6 +875,33 @@ cmd_vuln() {
   return "$rc"
 }
 
+# _license_args ARRAY_NAME — append the policy flag to the named array: -c FILE when a
+# policy resolved, -L (with a warning) when none is set, die (exit 2) when one is set
+# but is not a file.
+_license_args() {
+  local -n _la="$1"
+  if [[ -z "$GRANT_CONFIG" ]]; then
+    warn "no license policy (license.policy_file unset, no infra/security/grant.yaml): listing licenses only"
+    _la+=( -L )
+  elif [[ -f "$GRANT_CONFIG" ]]; then
+    _la+=( -c "$GRANT_CONFIG" )
+  else
+    die "license policy not found: $GRANT_CONFIG (license.policy_file or GRANT_CONFIG)"
+  fi
+}
+
+# _clear_grant_output — remove the files scan-licenses.sh writes under <out>/grant, so a
+# failing `grant list` (list-only mode exits 0 then) cannot leave an old result looking
+# like this run's. The script is frozen, so the chain does it. Not on a dry run.
+_clear_grant_output() {
+  # Not on a dry run, and not when an earlier gate stopped the chain: the license step does
+  # not run then, so its last result must stay for `report.sh license`.
+  [[ "$DRY_RUN" != "true" && "$_CHAIN_STOPPED" != 1 ]] || return 0
+  local d="${SEC_OUTPUT_DIR%/}/grant"
+  rm -f -- "$d"/*.license.grant.json "$d/summary.txt" "$d/summary.json" 2>/dev/null \
+    || warn "license: old output under $d could not be removed"
+}
+
 # cmd_license — local stand-in for the CI license job: invoke
 # scan-licenses.sh verbatim. Report-only by policy — a non-zero result is
 # recorded, it never gates the chain (see cmd_all / _chain_report).
@@ -801,11 +910,7 @@ cmd_license() {
   _bootstrap
   _prep_scan_env
   local -a args=( -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" )
-  if [[ -n "$GRANT_CONFIG" && -f "$GRANT_CONFIG" ]]; then
-    args+=( -c "$GRANT_CONFIG" )
-  else
-    args+=( -L )
-  fi
+  _license_args args
   # Canonical command (frozen scan-licenses.sh): `grant list` per <component>.cdx.json
   # in the SBOM dir, written to <component>.license.grant.json; -c enforces the policy
   # file, otherwise -L is list-only. This job stays report-only.
@@ -961,39 +1066,200 @@ cmd_vex() {
   return "$rc"
 }
 
-# _run_audit — report-only known-CVE audit over the repo's PYTHON dependencies:
-# pip-audit over requirements.txt / pyproject.toml / Pipfile. Python SCA is the
-# one supply-chain axis OSV-Scanner does NOT cover — it reads resolved JS/Go/Rust
-# lockfiles, not PEP 621 pyproject.toml — so pip-audit stays the Python auditor
-# (the local counterpart to the CI pip_audit job). npm SCA belongs to osv_scan /
-# devsec.sh osv, so it is deliberately not duplicated here (smallest complementary
-# set). pip-audit needs network, so when the tool or a manifest is absent it skips
-# with a warning (exit 0). A non-zero result is the caller's to weigh — audit
-# never gates the chain (report-only).
-_run_audit() {
-  local rc=0 ran=0
-  if command -v pip-audit >/dev/null 2>&1; then
-    if [[ -f "$REPO_ROOT/requirements.txt" || -f "$REPO_ROOT/pyproject.toml" || -f "$REPO_ROOT/Pipfile" ]]; then
-      warn "running pip-audit (report-only)…"
-      # Canonical command: pip-audit over the Python manifest in the repo root
-      # (requirements.txt / pyproject.toml / Pipfile) — the one SCA axis OSV-Scanner
-      # does not cover. Needs network; skips cleanly when no manifest is present.
-      ui::show_run pip-audit "(repo root: requirements.txt / pyproject.toml / Pipfile)"
-      ( cd "$REPO_ROOT" && pip-audit ) || rc=1
-      ran=1
+# _audit_list FILE LIST BAD — read a requirements file into LIST, one "name version" per
+# line (extras, markers, hashes and line-end backslashes dropped). A line that is not
+# name==version (an option, a URL, a range, an include) goes to BAD, and its line number to BAD.lines.
+_audit_list() {
+  local f="$1" list="$2" bad="$3" l nr=0
+  local re='^([A-Za-z0-9._-]+)(\[[A-Za-z0-9._,-]+\])?==([A-Za-z0-9._+!-]+)([[:space:]]*;.*)?([[:space:]]+--hash=.*)?$'
+  : > "$list"; : > "$bad"; : > "$bad.lines"
+  while IFS= read -r l || [[ -n "$l" ]]; do
+    nr=$((nr + 1))
+    l="${l%%#*}"; l="${l%\\}"
+    l="${l#"${l%%[![:space:]]*}"}"; l="${l%"${l##*[![:space:]]}"}"
+    [[ -n "$l" && "$l" != --hash=* ]] || continue
+    if [[ "$l" =~ $re ]]; then
+      printf '%s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" >> "$list"
+    else
+      printf '%s\n' "$l" >> "$bad"; printf '%s\n' "$nr" >> "$bad.lines"
     fi
+  done < "$f"
+}
+
+# _audit_report STATUS REASON SOURCE PACKAGES VULNS UNSCANNED — write audit/report.json.
+# Text that came from a tool has its control characters replaced by a space and is cut
+# to 200 characters. Returns 1 when the report cannot be written.
+_audit_report() {
+  local out="$SEC_OUTPUT_DIR/audit" json
+  json="$(jq -n --arg status "$1" --arg reason "$2" --arg source "$3" --argjson packages "${4:-0}" \
+        --argjson vulns "${5:-[]}" --argjson unscanned "${6:-[]}" '
+    def c: if type == "string" then gsub("[\u0000-\u001f\u007f-\u009f]"; " ") | .[0:200] else . end;
+    {tool: "pip-audit", status: $status, source: $source, packages: $packages,
+     vulnerabilities: ($vulns | walk(c)), unscanned: ($unscanned | walk(c)), unscanned_count: ($unscanned | length)}
+    + (if $reason == "" then {} else {reason: ($reason | c)} end)' 2>/dev/null)" || json=""
+  if [[ -n "$json" ]] && mkdir -p "$out" 2>/dev/null && printf '%s\n' "$json" > "$out/report.json" 2>/dev/null; then
+    return 0
   fi
-  [[ "$ran" == 1 ]] || { warn "audit skipped: no pip-audit or Python manifest found (report-only)"; return 0; }
+  warn "audit: could not write $out/report.json"
+  return 1
+}
+
+# _audit_scan SOURCE FILE — audit the versions in FILE (name==version lines) from SOURCE.
+# Runs in a subshell of its own, which removes its temporary folder when it ends, also on
+# INT, TERM or an error. Returns 1 only when the report cannot be written.
+_audit_scan() {
+  local src="$1" file="$2" tmp="" rc=0 k ngroups=0 failed=0 npk
+  local l name ver norm res vulns unscanned badjson="" reason="" nbad=0
+  local -A cnt=() seen=()
+  local -a okjson=()
+  cd "$REPO_ROOT" || return 1
+  tmp="$(mktemp -d 2>/dev/null)" || { _audit_report ERROR "could not create a temporary folder" "$src"; return $?; }
+  # shellcheck disable=SC2064
+  trap "rm -rf -- '$tmp'" EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [[ -z "$file" ]]; then
+    file="$tmp/export.txt"
+    uv export --locked --all-groups --all-extras --no-emit-workspace --no-hashes \
+        --format requirements-txt -q -o "$file" \
+      || { _audit_report ERROR "uv.lock cannot be read or does not match pyproject.toml (run: uv lock)" "$src"; return $?; }
+  fi
+  _audit_list "$file" "$tmp/list" "$tmp/bad" \
+    || { _audit_report ERROR "could not read $src" "$src"; return $?; }
+  if [[ "$src" == requirements.txt && -s "$tmp/bad" ]]; then
+    reason="requirements.txt has $(wc -l < "$tmp/bad") line(s) that are not pinned with == (the first is line $(head -1 "$tmp/bad.lines"); lock the dependencies with uv, or pin every line)"
+    _audit_report SKIPPED "$reason" "$src" || return 1
+    warn "audit: SKIPPED: $reason"; return 0
+  fi
+  if [[ ! -s "$tmp/list" && ! -s "$tmp/bad" ]]; then
+    reason="$src names no package"
+    _audit_report SKIPPED "$reason" "$src" || return 1
+    warn "audit: SKIPPED: $reason"; return 0
+  fi
+  # Groups in which every package occurs once: pip-audit refuses two versions of one name.
+  : > "$tmp/list.unique"
+  while read -r name ver; do
+    norm="$(printf '%s' "${name,,}" | tr -s '._-' '---')"
+    [[ -z "${seen[$norm==$ver]:-}" ]] || continue
+    seen[$norm==$ver]=1
+    k="${cnt[$norm]:-0}"; cnt[$norm]=$((k + 1))
+    (( k < ngroups )) || ngroups=$((k + 1))
+    printf '%s==%s\n' "$name" "$ver" >> "$tmp/g$k.txt"
+    printf '%s %s %s\n' "$name" "$ver" "$k" >> "$tmp/list.unique"
+  done < "$tmp/list"
+  npk="$(wc -l < "$tmp/list.unique")"
+  warn "running pip-audit on $src ($npk packages, $ngroups run(s))…"
+  for ((k = 0; k < ngroups; k++)); do
+    rc=0
+    pip-audit -r "$tmp/g$k.txt" --no-deps --disable-pip -f json -o "$tmp/out$k.json" || rc=$?
+    if jq -e '.dependencies | arrays' "$tmp/out$k.json" >/dev/null 2>&1 \
+       && { (( rc == 0 )) || jq -e 'any(.dependencies[]; (.vulns // []) | length > 0)' "$tmp/out$k.json" >/dev/null 2>&1; }; then
+      if jq -c --argjson g "$k" '[.dependencies[] | . + {g: $g}]' "$tmp/out$k.json" > "$tmp/tag$k.json" 2>/dev/null; then
+        okjson+=("$tmp/tag$k.json")
+      else
+        failed=$((failed + 1)); warn "audit: the result of group $((k + 1)) of $ngroups could not be read"
+      fi
+    else
+      failed=$((failed + 1))
+      warn "audit: pip-audit exited $rc for group $((k + 1)) of $ngroups and gave no usable result"
+    fi
+  done
+  if (( ${#okjson[@]} > 0 )); then
+    jq -c -s 'add' "${okjson[@]}" > "$tmp/deps.json" 2>/dev/null || echo '' > "$tmp/deps.json"
+  else
+    echo '[]' > "$tmp/deps.json"
+  fi
+  jq -R -s -c '[split("\n")[] | select(length > 0) | split(" ") | {name: .[0], version: .[1], g: (.[2] | tonumber)}]' "$tmp/list.unique" > "$tmp/list.json" 2>/dev/null || : > "$tmp/list.json"
+  res="$(jq -c --slurpfile l "$tmp/list.json" '
+    def norm: ascii_downcase | gsub("[-_.]+"; "-");
+    . as $deps | $l[0] as $list
+    | {vulns: ([$deps[] | select((.vulns // []) | length > 0) | .name as $n | .version as $v | .vulns[]
+                | {package: $n, version: $v, id: .id, fixed: (.fix_versions // [])}] | unique_by([.package, .version, .id])),
+       unscanned: ([$deps[] | select(.skip_reason != null) | (.name | norm) as $nn | .g as $g
+                    | {package: .name, version: (.version // ($list | map(select(.g == $g and (.name | norm) == $nn)) | (.[0].version // ""))), reason: .skip_reason}]
+                   + [$list[] | select((.name | norm) as $nn | .version as $vv | .g as $g | ($deps | any(.g == $g and (.name | norm) == $nn and (.version == null or .version == $vv))) | not)
+                      | {package: .name, version: .version, reason: "pip-audit returned no result for it"}])}' \
+    "$tmp/deps.json" 2>/dev/null)" || res=""
+  if [[ -s "$tmp/bad" ]]; then
+    badjson="$(jq -R -s -c '[split("\n")[] | select(length > 0) | {package: ., version: "", reason: "not a name==version line in the export"}]' "$tmp/bad" 2>/dev/null)" || res=""
+  fi
+  if [[ -z "$res" ]] \
+     || ! vulns="$(jq -c '.vulns' <<<"$res" 2>/dev/null)" \
+     || ! unscanned="$(jq -c --argjson b "${badjson:-[]}" '.unscanned + $b' <<<"$res" 2>/dev/null)"; then
+    _audit_report ERROR "the result of pip-audit could not be read" "$src" "$npk"; return $?
+  fi
+  local nvuln nuns status checked
+  nvuln="$(jq 'length' <<<"$vulns")"; nuns="$(jq 'length' <<<"$unscanned")"
+  nbad="$(wc -l < "$tmp/bad")"; checked=$((npk - (nuns - nbad)))
+  if (( nvuln > 0 )); then status=RED
+  elif (( failed > 0 )); then status=ERROR; reason="pip-audit failed for $failed of $ngroups run(s) (no network?)"
+  elif (( nuns > 0 )); then status=INCOMPLETE
+  else status=GREEN; fi
+  _audit_report "$status" "$reason" "$src" "$npk" "$vulns" "$unscanned" || return 1
+  if (( checked >= npk )); then ui::info "audit: $npk packages audited from $src"
+  elif (( checked > 0 )); then ui::info "audit: $checked of $npk packages audited from $src"
+  fi
+  if (( nvuln > 0 )); then
+    jq -r '.[] | "audit: \(.package) \(.version): \(.id), fixed in \(if (.fixed | length) > 0 then (.fixed | join(", ")) else "no known version" end)"' <<<"$vulns" \
+      | while IFS= read -r l; do warn "$l"; done
+  fi
+  (( nuns == 0 )) || warn "audit: $nuns package(s) were not checked, see $SEC_OUTPUT_DIR/audit/report.json"
+  case "$status" in
+    ERROR) warn "audit: $reason" ;;
+    GREEN) success "audit: no known vulnerabilities" ;;
+  esac
+  return 0
+}
+
+# _run_audit — report-only known-CVE audit over the repo's PYTHON dependencies: the
+# versions in uv.lock (read with `uv export --locked` into a private temporary file, no
+# network), else a requirements.txt whose every line is pinned with ==. Every locked
+# version is audited by pip-audit, whatever the platform (markers and hashes are dropped),
+# and the result is compared with the list. It writes audit/report.json with the status
+# of the other scanners: RED (a known vulnerability), INCOMPLETE (a package that was not
+# checked), GREEN, SKIPPED (a tool, the lock file or any package is missing) or ERROR
+# (a run without a usable result). The verdict comes from pip-audit's JSON, not its exit
+# code. Python SCA is the one axis OSV-Scanner does NOT cover; npm belongs to
+# devsec.sh osv. Returns 0 whatever the verdict (cmd_audit reads the status), 1 only when
+# the report cannot be written. The local counterpart to the CI pip-audit job.
+_run_audit() {
+  local out="$SEC_OUTPUT_DIR/audit" src="" reqs="" skip="" rc=0
+  # An old report never stands for this run: remove it, or empty it in place.
+  [[ "$DRY_RUN" == "true" ]] || rm -f -- "$out/report.json" 2>/dev/null || : > "$out/report.json" 2>/dev/null || :
+  if ! command -v pip-audit >/dev/null 2>&1; then
+    skip="pip-audit not found (run: make tools)"
+  elif [[ -f "$REPO_ROOT/uv.lock" ]]; then
+    command -v uv >/dev/null 2>&1 || skip="uv not found, needed to read uv.lock (run: make tools)"
+    src="uv.lock"
+  elif [[ -f "$REPO_ROOT/requirements.txt" ]]; then
+    src="requirements.txt"; reqs="$REPO_ROOT/requirements.txt"
+  else
+    skip="no uv.lock or requirements.txt found in the repository"
+  fi
+  if [[ -n "$skip" ]]; then
+    _audit_report SKIPPED "$skip" "${src:-}" || return 1
+    warn "audit: scan SKIPPED: $skip"
+    return 0
+  fi
+  ui::show_run pip-audit "(packages from $src)"
+  [[ "$DRY_RUN" != "true" ]] || return 0
+  ( _audit_scan "$src" "$reqs" ) || rc=$?
   return "$rc"
 }
 
-# cmd_audit — run the report-only Python known-CVE audit (pip-audit).
+# cmd_audit — run the report-only Python known-CVE audit (pip-audit). Exit 1 for a
+# finding, an error or a report that cannot be written; 0 for a clean, incomplete or
+# skipped audit.
 cmd_audit() {
-  lib_banner "audit" "Python known-CVE audit (pip-audit, report-only)"
+  lib_banner "audit" "Python known-CVE audit of the locked dependencies (pip-audit, report-only)"
   _bootstrap
   _prep_scan_env
   local rc=0
   _invoke_ci _run_audit || rc=$?
+  if (( rc == 0 )) && [[ "$DRY_RUN" != "true" ]]; then
+    case "$(_report_status audit)" in GREEN|INCOMPLETE|SKIPPED) ;; *) rc=1 ;; esac
+  fi
+  (( rc == 0 )) || rc=1
   return "$rc"
 }
 
@@ -1147,30 +1413,31 @@ cmd_all() {
   [[ -f "$SCAN_ENV" ]] || die "scan.env not found at ${SCAN_ENV} — run 'devsec.sh build' first"
 
   local -a license_args=( -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" )
-  if [[ -n "$GRANT_CONFIG" && -f "$GRANT_CONFIG" ]]; then
-    license_args+=( -c "$GRANT_CONFIG" )
-  else
-    license_args+=( -L )
-  fi
+  _license_args license_args
 
   _CHAIN_STOPPED=0
+  _CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=() _CHAIN_DETAILS=()
   _chain_stop  sbom         bash "$SBOM_GEN_SH"    -O "$SEC_OUTPUT_DIR" -s "$SCAN_ENV"
   _chain_stop  vuln         bash "$VULN_SCAN_SH"   -q -c "$GRYPE_CONFIG" -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR"
   # Source-level advisory scans (OSV-Scanner SCA + GuardDog typosquat): report-only,
   # they never gate the chain (see the fail-policy note above cmd_all).
-  _chain_report osv              bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report malware-heuristic bash "$MALWARE_HEURISTIC_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report osv              must norun osv/report.json bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report malware-heuristic must norun malware-heuristic/report.json bash "$MALWARE_HEURISTIC_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
   # App/infra advisory scans (IaC + K8s workload-posture + dynamic ZAP): report-only,
   # they never gate the chain (see the fail-policy note above cmd_all).
-  _chain_report iac               bash "$IAC_SCAN_SH"       "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report k8s               bash "$KUBESCAPE_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report dast              bash "$DAST_SCAN_SH"      "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report license     bash "$LICENSE_SCAN_SH" "${license_args[@]}"
+  _chain_report iac               must norun iac/report.json bash "$IAC_SCAN_SH"       "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report k8s               must norun k8s/report.json bash "$KUBESCAPE_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report dast              must norun dast/report.json bash "$DAST_SCAN_SH"      "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _clear_grant_output
+  _chain_report license     may "a policy violation or a broken policy" grant/summary.txt bash "$LICENSE_SCAN_SH" "${license_args[@]}"
   _chain_stop  vex          bash "$VEX_GEN_SH"     "$SEC_OUTPUT_DIR" "$SCAN_ENV" "$DIGEST_ENV"
-  _chain_report audit       _run_audit
+  _chain_report audit       must norun audit/report.json _run_audit
   _chain_stop  ci-hardening bash "$CI_HARDEN_SH"   "$REPO_ROOT" "$SEC_OUTPUT_DIR"
 
-  summary
+  local rc=0
+  summary || rc=$?
+  _chain_groups
+  return "$rc"
 }
 
 # ---------- clean (remove local security artifacts) --------------------------
@@ -1324,7 +1591,7 @@ Subcommands:
   vex            Generate / emit VEX
   sbomqs         Score SBOM quality + NTIA compliance (sbomqs) — report-only (extra args pass through)
   sbom-utility   Validate the SBOM schema (CycloneDX sbom-utility) — report-only (extra args pass through)
-  audit          Run the security audit
+  audit          Audit the locked Python dependencies (uv.lock) for known CVEs (pip-audit) — report-only
   ci-hardening   Check CI supply-chain hardening
   all            Run every step
   clean          Remove local security artifacts; asks first (--yes/-y answers; no TTY needs --yes);

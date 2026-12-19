@@ -213,17 +213,18 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `drift-render.sh` | CI (`drift.yml`); a person to see what the live-drift check compares against | `DRIFT_ENV=<env> DEPLOYED_DIR=<checkout of the deployed commit> DEPLOYED_REF=<main or v tag> DEPLOYED_SHA=<sha> DIGESTS='<json>' SERVICE_NAME=<name> PYTHON=<python with PyYAML> DRIFT_RENDER_FILE=<render file> scripts/ci/drift-render.sh`; reads no cluster ([CI/CD, Live drift](./ci-cd.md#live-drift)) |
 | `adopted-copy.sh` | CI (`adopted` job); a person to prove adoption locally | `scripts/ci/adopted-copy.sh <empty-directory>` (needs the pinned ruff and helm; [CI/CD](./ci-cd.md#the-adopted-copy)) |
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
-| `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments (`hadolint.sh` lints the tracked `Dockerfile*` and `*.Dockerfile`, not `Containerfile`) |
+| `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments (`-h` prints the usage; a stray argument is exit 2; `hadolint.sh` lints the tracked `Dockerfile*` and `*.Dockerfile`, not `Containerfile`) |
 | `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; needs the pinned yq, `scripts/tools.sh install yq`; it fetches the pinned composite actions and follows what they call at any depth) |
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
-| `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` (needs docker, jq and git; removes its images also after Ctrl-C) |
+| `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` (needs docker, jq and git; removes its images also after Ctrl-C); `frontend-deployment-id-check.sh` removes its container and image on every exit, also after Ctrl-C, and prints the container's state and last 20 log lines when no page comes |
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them (`-h` prints the usage; exit 127 for a missing tool, 2 for misuse) | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
 | `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend/` after `lhci collect` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - |
-| `chart-predates-bootstrap.sh`, `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source) | - |
+| `render-floor.sh` | CI (the chart render checks) | `helm template ... \| scripts/ci/render-floor.sh MIN [NAME]`; MIN is a whole number from 1 to 9999, anything else is exit 2 |
+| `chart-predates-bootstrap.sh`, `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source); `chart-predates-bootstrap.sh <chart-dir>` answers 0 (it predates the bootstrap), 1 (it does not) or 2 (it cannot tell: no helm, no render, no `kind:` line) | - |
 
 ## Renamed targets
 

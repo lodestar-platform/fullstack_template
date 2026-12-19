@@ -689,3 +689,25 @@ ENVF
   [ "$status" -eq 0 ]
   [ "$(count 'SETTINGS_AS_CODE')" -eq 0 ]
 }
+
+@test "-h lists the exit codes: 0, 1, 2 and 3" {
+  run bash "$SCRIPT" -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Exit codes:"* ]]
+  [[ "$output" == *"2 usage"* ]]
+}
+
+@test "--repo with no value exits 2 with the usage on stderr, and calls no gh" {
+  run --separate-stderr bash "$SCRIPT" --repo
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--repo needs a value"* ]]
+  [[ "$stderr" == *"Usage: github-settings.sh"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "--repo followed by a flag takes no flag as its value: exit 2" {
+  run --separate-stderr bash "$SCRIPT" --repo --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"--repo needs a value"* ]]
+  [ ! -s "$LOG" ]
+}

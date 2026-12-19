@@ -57,7 +57,7 @@ setup() {
   [ "$status" -eq 4 ]
   [ "$(grep -c '^pnpm ' "$STUB_LOG")" -eq 2 ]
   [ "$(grep -c '^sleep 30$' "$STUB_LOG")" -eq 1 ]
-  [[ "$output" == *"::error::'pnpm exec playwright install-deps chromium' failed after 2 attempts"* ]]
+  [[ "$output" == *"::error::'pnpm' failed after 2 attempts"* ]]
 }
 
 @test "running it twice rewrites the same drop-in" {

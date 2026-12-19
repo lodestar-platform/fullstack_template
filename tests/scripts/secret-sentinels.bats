@@ -49,7 +49,8 @@ forms() {
 
 # leaks VALUE...: print every place a value shows, plain or as base64 (stdout, stderr, a file under the sandbox, stdin
 # of a stand-in); status 1 when there is one. leaks_argv does the same for the arguments of every stand-in.
-# The stdin of kubectl apply (secrets.sh) may legally hold base64: that stand-in keeps it in $EVID, which is not searched.
+# leaks reads $output and $stderr of the last `run`: call it before any other `run`.
+# The stdin of kubectl create and patch (secrets.sh) holds base64 on purpose: that stand-in keeps it in $EVID, which is not searched.
 leaks() {
   local v f hit=0
   [[ $# -gt 0 ]] || { echo "leaks: no value to search for" >&2; return 2; }
@@ -112,9 +113,9 @@ saw() { grep -qF -e "$2" "$EVID/$1"; }
 
 # ---------------------------------------------------------------------------------------------------------------
 # scripts/secrets.sh: the .env file (-f, or .env in the repository root) and --key pairs
-# Two findings stay out of these tests; their tests come with the fix of the script (no skip here):
-#   scripts/secrets.sh:190 and :205: every value is on the command line of kubectl (--from-literal=KEY=VALUE);
-#   scripts/secrets.sh:135: `--key VALUE` without `=` prints the value in its error ("--key expects KEY=VALUE, got: ...").
+# What holds: kubectl's arguments never hold a value. The script looks at the Secret (get secret), then sends one
+# JSON document with base64 values on the stdin of create (Secret missing) or patch (Secret there). A dry run only
+# looks. A `--key` without `=` is refused and its text is not printed.
 # ---------------------------------------------------------------------------------------------------------------
 
 secrets_init() {
@@ -125,11 +126,19 @@ secrets_init() {
   printf 'namespace: fx-app\nservices: []\n' > "$LIB_SERVICES_YAML"
   ENVF="$SRC/secrets.env"
   { printf '# secrets\n'; for k in $SECRET_KEYS; do printf '%s=%s\n' "$k" "$(sentinel "$k")"; done; } > "$ENVF"
-  # kubectl: keeps its arguments and the stdin of apply as evidence; STUB_KUBECTL_FAILS makes apply fail.
+  # kubectl: one line per call in kubectl.seen. "get secret" says NotFound, or prints STUB_SECRET_JSON. create and
+  # patch keep their stdin in kubectl.stdin (not searched); with STUB_KUBECTL_FAILS they fail and echo that stdin,
+  # as a real API error can. Any other call exits 99.
   stub kubectl '
-printf "%s\n" "$@" >> "$EVID/kubectl.seen"
+echo "$*" >> "$EVID/kubectl.seen"
 case " $* " in
-  *" apply "*) [[ -z "${STUB_KUBECTL_FAILS:-}" ]] || { echo "Error: forbidden" >&2; exit 1; }; cat >> "$EVID/kubectl.stdin" ;;
+  *" get secret "*)
+    [[ -z "${STUB_SECRET_JSON:-}" ]] || { printf "%s" "$STUB_SECRET_JSON"; exit 0; }
+    echo "Error from server (NotFound): secrets \"fx\" not found" >&2; exit 1 ;;
+  *" create "*|*" patch "*)
+    doc="$(cat)"; printf "%s\n" "$doc" >> "$EVID/kubectl.stdin"
+    [[ -z "${STUB_KUBECTL_FAILS:-}" ]] || { echo "Error: forbidden: $doc" >&2; exit 1; } ;;
+  *) echo "unexpected kubectl call: $*" >&2; exit 99 ;;
 esac'
 }
 
@@ -140,20 +149,56 @@ secrets_proof_dry() { # every key was read: the masked line names it
   for k in $SECRET_KEYS; do [[ "$output" == *"$k -> SE****"* ]]; done
 }
 
-@test "secrets.sh update -f: no value in the output or a file (kubectl saw every value)" {
+# sent_is KEY VALUE...: the one document on kubectl's stdin has exactly these keys, each the base64 of its value.
+sent_is() {
+  [ "$(wc -l < "$EVID/kubectl.stdin")" -eq 1 ]
+  python3 -I -c '
+import base64, json, sys
+data = json.load(open(sys.argv[1]))["data"]
+want = dict(zip(sys.argv[2::2], sys.argv[3::2]))
+assert set(data) == set(want), (sorted(data), sorted(want))
+for k, v in want.items():
+    assert base64.b64decode(data[k]).decode() == v, k
+' "$EVID/kubectl.stdin" "$@"
+}
+
+# every key of SECRET_KEYS with its sentinel, for sent_is
+sent_all() { local k; for k in $SECRET_KEYS; do printf '%s\n%s\n' "$k" "$(sentinel "$k")"; done; }
+
+@test "secrets.sh update -f, the Secret does not exist: created from stdin, no value in the output, a file or an argument" {
   secrets_init
   run --separate-stderr bash "$SCRIPT" update -n ns1 -f "$ENVF"
   [ "$status" -eq 0 ]
-  for k in $SECRET_KEYS; do saw kubectl.seen "$(sentinel "$k")"; done
+  [ "$(grep -c '^create ' "$EVID/kubectl.seen")" -eq 1 ]
+  mapfile -t kv < <(sent_all)
+  sent_is "${kv[@]}"
   leaks $(secret_values)
+  leaks_argv $(secret_values)
+  run ! grep -qE '^(patch|apply|delete) ' "$EVID/kubectl.seen"
 }
 
-@test "secrets.sh update -f --dry-run (and LIB_VERBOSE): no value anywhere, kubectl never called" {
+@test "secrets.sh update -f, the Secret exists with another key: patched from stdin, the other key stays unseen" {
+  secrets_init
+  old="$(sentinel OLD_KEEP)"
+  json="{\"metadata\":{\"name\":\"fx\"},\"data\":{\"OLD_KEEP\":\"$(printf '%s' "$old" | base64 -w0)\"}}"
+  STUB_SECRET_JSON="$json" run --separate-stderr bash "$SCRIPT" update -n ns1 -f "$ENVF"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^patch ' "$EVID/kubectl.seen")" -eq 1 ]
+  mapfile -t kv < <(sent_all)
+  sent_is "${kv[@]}"
+  leaks $(secret_values) "$old"
+  leaks_argv $(secret_values) "$old"
+  run ! grep -qE '^(create|apply|delete) ' "$EVID/kubectl.seen"
+}
+
+@test "secrets.sh update -f --dry-run (and LIB_VERBOSE): only the read, nothing on stdin, no value anywhere" {
   secrets_init
   LIB_VERBOSE=true run --separate-stderr bash "$SCRIPT" update -n ns1 -f "$ENVF" --dry-run
   [ "$status" -eq 0 ]
   secrets_proof_dry
-  [ ! -e "$EVID/kubectl.seen" ]
+  [ "$(wc -l < "$EVID/kubectl.seen")" -eq 1 ]
+  grep -q '^-n ns1 get secret ' "$EVID/kubectl.seen"
+  [ ! -e "$EVID/kubectl.stdin" ]
   leaks $(secret_values)
   leaks_argv $(secret_values)
 }
@@ -164,16 +209,29 @@ secrets_proof_dry() { # every key was read: the masked line names it
     --key "DB_PASSWORD=$(sentinel DB_PASSWORD)" --key "API_TOKEN=$(sentinel API_TOKEN)" --key "SIGNING_KEY=$(sentinel SIGNING_KEY)"
   [ "$status" -eq 0 ]
   secrets_proof_dry
+  [ ! -e "$EVID/kubectl.stdin" ]
   leaks $(secret_values)
   leaks_argv $(secret_values)
 }
 
-@test "secrets.sh update --key: no value in the output or a file (kubectl saw it)" {
+@test "secrets.sh update --key: created from stdin, no value in the output, a file or an argument" {
   secrets_init
   run --separate-stderr bash "$SCRIPT" update -n ns1 --key "DB_PASSWORD=$(sentinel DB_PASSWORD)"
   [ "$status" -eq 0 ]
-  saw kubectl.seen "$(sentinel DB_PASSWORD)"
+  [ "$(grep -c '^create ' "$EVID/kubectl.seen")" -eq 1 ]
+  sent_is DB_PASSWORD "$(sentinel DB_PASSWORD)"
   leaks "$(sentinel DB_PASSWORD)"
+  leaks_argv "$(sentinel DB_PASSWORD)"
+}
+
+@test "secrets.sh update --key without '=': refused, the text is not printed" {
+  secrets_init
+  run --separate-stderr bash "$SCRIPT" update -n ns1 --key "$(sentinel X)"
+  [ "$status" -eq 1 ]
+  [[ "$output$stderr" == *"--key #1 expects KEY=VALUE"* ]]
+  [ ! -e "$EVID/kubectl.seen" ]
+  leaks "$(sentinel X)"
+  leaks_argv "$(sentinel X)"
 }
 
 @test "secrets.sh with the .env of the repository root (a copy of the tree): no value in the output or a file" {
@@ -189,13 +247,15 @@ secrets_proof_dry() { # every key was read: the masked line names it
   leaks_argv $(secret_values)
 }
 
-@test "secrets.sh when kubectl fails: no value in the output or a file" {
+@test "secrets.sh when kubectl fails and echoes the document: the error is shown, no value is" {
   secrets_init
   STUB_KUBECTL_FAILS=1 run --separate-stderr bash "$SCRIPT" update -n ns1 -f "$ENVF"
   [ "$status" -eq 1 ]
   [[ "$output$stderr" == *"failed to write secret"* ]]
-  for k in $SECRET_KEYS; do saw kubectl.seen "$(sentinel "$k")"; done
+  # the stand-in did receive the document and echo it
+  sent_is $(sent_all)
   leaks $(secret_values)
+  leaks_argv $(secret_values)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
