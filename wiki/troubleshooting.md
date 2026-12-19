@@ -536,6 +536,14 @@ kubectl --context=<context> get namespaces
 
 **Solution**: in the workflow, check the `open-prs` job's output and the sweep's `OPEN_PRS` (`needs.open-prs.outputs.numbers`). By hand, list the open pull requests and pass their numbers, or the word `none` when there are none. Nothing was deleted.
 
+### Release Fails at "Verify the signature": `no signatures found`
+
+**Symptom**: in the job "Sign and attest" (or the chart job), `cosign verify` prints `Error: no signatures found` (exit 10) right after `cosign sign` pushed the signature.
+
+**Cause**: the registry may not list a signature for a second or two after it takes it. The step looks again five times, 5 s apart, so this shows only when the registry stays behind for longer, or when the digest was never signed. A wrong identity gives a different error and still fails after the five attempts.
+
+**Solution**: re-run the failed job. Signing again is safe. If it fails again, check the registry status and that the signing step really passed.
+
 ### Smoke Test Fails: `curl exit N`
 
 **Symptom**: the deploy's smoke test (`scripts/smoke-test.sh`, `make smoke-test`) fails a check with `curl exit N: <curl message>` instead of an HTTP status
