@@ -28,6 +28,12 @@ _row() {
     6) URL='https://host.example.test:8443/a@b'; WANT='-'; MASKED='https://host.example.test:****@b' ;;
     7) URL='postgresql://db:5432/app'; WANT='-'; MASKED='postgresql://db:5432/app' ;;
     8) URL='postgresql://app:marble-pw@db/app'; WANT='marble-pw'; MASKED='postgresql://app:****@db/app' ;;
+    9) URL='postgresql+asyncpg://app@tenant:quartz-pass@db/app'; WANT='quartz-pass'; MASKED='postgresql+asyncpg://app@tenant:****@db/app' ;;
+    10) URL='https://abcdefghijklmnopqrstuvwx:@host/a'; WANT='abcdefghijklmnopqrstuvwx'; MASKED='https://abcdefghijklmnopqrstuvwx:****@host/a' ;;
+    11) URL='postgresql://app@db/a?password=abcd#quartz'; WANT='abcd#quartz'; MASKED='postgresql://app@db/a?password=****' ;;
+    12) URL='postgresql://db:5432/app?user=app&password=zephyr@quartz'; WANT='5432/app?user=app&password=zephyr|zephyr@quartz'; MASKED='postgresql://db:5432/app?user=app&password=****' ;;
+    13) URL='postgresql://app:100%quartz%21x@db/a'; WANT='100%quartz%21x|100%quartz!x'; MASKED='postgresql://app:****@db/a' ;;
+    14) URL='postgresql://app@db/a?SSLPassword=quartz-pass'; WANT='quartz-pass'; MASKED='postgresql://app@db/a?SSLPassword=****' ;;
   esac
 }
 
@@ -169,12 +175,13 @@ ENV
   [[ "$output" == *"rc=0"* ]]
   [[ "$output" == *"one-two-three|quoted-secret-5"* ]]
   [[ "$stderr" == *"skipping malformed line"* ]]
-  [[ "$stderr" == *"skipping invalid key"*"9BAD"* ]]
+  [[ "$stderr" == *"skipping invalid key"*"/e:3 (its text is not printed)"* ]]
+  [[ "$stderr" != *9BAD* ]]
 }
 
 @test "helpers_redact_add_url registers what T8a's table lists, for every row" {
   local n
-  for n in 1 2 3 4 5 6 7 8; do
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
     _row "$n"
     run bash -c '
       source "$1"; helpers_redact_add_url "$2"
@@ -199,7 +206,7 @@ ENV
 
 @test "mask_conn gives T8a's output for every row" {
   local n
-  for n in 1 2 3 4 5 6 7 8; do
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
     _row "$n"
     run bash -c 'source "$1"; mask_conn "$2"' _ "$H" "$URL"
     [ "$output" = "$MASKED" ] || { echo "row $n: got [$output] want [$MASKED]"; return 1; }
@@ -218,10 +225,48 @@ ENV
   local common="${STUB_COMMON_SH:-${ROOT}/scripts/lib/common.sh}"
   grep -q '^redact_add_url()' "$common" || skip "scripts/lib/common.sh has no redact_add_url yet (it comes with its own change)"
   local n a b
-  for n in 1 2 3 4 5 6 7 8; do
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
     _row "$n"
     a="$(bash -c 'source "$1"; helpers_redact_add_url "$2"; printf "[%s]" "${_SEC_REDACT_VALUES[@]}"; mask_conn "$2"' _ "$H" "$URL")"
     b="$(env LIB_REPO_ROOT="$ROOT" bash -c 'source "$1"; redact_add_url "$2"; printf "[%s]" "${_LIB_REDACT_VALUES[@]}"; mask_conn "$2"' _ "$common" "$URL")"
     [ "$a" = "$b" ] || { echo "row $n: helpers [$a] common [$b]"; return 1; }
   done
+}
+
+@test "the invalid-key warning names the file and the line, never the key" {
+  printf 'postgresql://app:marble-pw@db/app?sslmode=require\n' > "$BATS_TEST_TMPDIR/e"
+  run --separate-stderr bash -c 'source "$1"; declare -A E=(); safe_load_env "$2" E' _ "$H" "$BATS_TEST_TMPDIR/e"
+  [[ "$stderr" == *"skipping invalid key ${BATS_TEST_TMPDIR}/e:1 (its text is not printed)"* ]]
+  [[ "$stderr" != *marble-pw* ]]
+}
+
+@test "run, _show_run and confirm hide a registered value in a dry run" {
+  run bash -c '
+    source "$1"; DRY_RUN=true; helpers_redact_add quartz-secret-77
+    run docker login quartz-secret-77; confirm "push quartz-secret-77?"' _ "$H"
+  [[ "$output" == *"docker login ***"* ]]
+  [[ "$output" == *"would confirm: push ***?"* ]]
+  [[ "$output" != *quartz* ]]
+  run bash -c '
+    source "$1"; helpers_redact_add quartz-secret-77; _show_run docker login quartz-secret-77' _ "$H"
+  [[ "$output" == *"docker login ***"* ]]
+  [[ "$output" != *quartz* ]]
+}
+
+@test "the dry run of devsec.sh build hides a password in REGISTRY" {
+  printf 'REGISTRY=https://app:quartz-pass@reg.example.test\n' > "$BATS_TEST_TMPDIR/.env.local"
+  mkdir -p "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/ctx"
+  printf '#!/usr/bin/env bash\ncase "$1|$*" in\n  "rev-parse|rev-parse HEAD") echo abc123def456 ;;\n  "rev-parse|rev-parse --short HEAD") echo abc123d ;;\n  "rev-parse|rev-parse --abbrev-ref HEAD") echo main ;;\nesac\n' > "$BATS_TEST_TMPDIR/bin/git"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$BATS_TEST_TMPDIR/bin/docker"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git" "$BATS_TEST_TMPDIR/bin/docker"
+  : > "$BATS_TEST_TMPDIR/ctx/Dockerfile"
+  printf 'images:\n  - id: app\n    dockerfile: Dockerfile\n    context: %s/ctx\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/images.yml"
+  local tools; tools="$(dirname "$(command -v yq)")"
+  run env PATH="$BATS_TEST_TMPDIR/bin:${tools}:/usr/bin:/bin" DEVSEC_TOOLS_BIN="$BATS_TEST_TMPDIR/rt" TOOLS_DEST="$BATS_TEST_TMPDIR/dest" \
+    CONTAINER_IMAGES_YML="$BATS_TEST_TMPDIR/images.yml" bash -c '
+    source "$1" >/dev/null 2>&1
+    DRY_RUN=true; derive_ci_env; _DEVSEC_LOCAL_DIR="$2"; _bootstrap >/dev/null
+    build_images' _ "${SEC}/local/devsec.sh" "$BATS_TEST_TMPDIR"
+  [[ "$output" == *"docker build"*"-t"*"***"* ]]
+  [[ "$output" != *quartz* ]]
 }

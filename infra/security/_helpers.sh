@@ -392,7 +392,7 @@ safe_load_env() {
     key="${line%%=*}"; val="${line#*=}"
     key="${key// /}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
-      || { warn "skipping invalid key ${file}:${lineno}: ${key}"; continue; }
+      || { warn "skipping invalid key ${file}:${lineno} (its text is not printed)"; continue; }
     if   [[ "$val" == \"*\" ]]; then val="${val:1:${#val}-2}"
     elif [[ "$val" == \'*\' ]]; then val="${val:1:${#val}-2}"
     fi
@@ -410,7 +410,7 @@ DRY_RUN="${DRY_RUN:-false}"
 # run CMD [ARG...] — run CMD; under --dry-run (DRY_RUN=true) print it instead and run nothing.
 run() {
   if [[ "$DRY_RUN" == "true" ]]; then
-    printf '%s⇢ %s\n' "$(_ts)" "$*"
+    _sec_mask "$*"; printf '%s⇢ %s\n' "$(_ts)" "$_SM"
     return 0
   fi
   "$@"
@@ -430,7 +430,7 @@ run_ro() { "$@"; }
 # execute. Colours degrade to clean text on CI (see the ANSI block above).
 _show_run() {
   [[ "$DRY_RUN" == "true" ]] && return 0
-  printf '%b%s$ %s%b\n' "$BLUE" "$(_ts)" "$*" "$RESET"
+  _sec_mask "$*"; printf '%b%s$ %s%b\n' "$BLUE" "$(_ts)" "$_SM" "$RESET"
 }
 
 # ---------- Interactive confirmation -----------------------------------------
@@ -442,7 +442,7 @@ LIB_ASSUME_YES="${LIB_ASSUME_YES:-false}"
 confirm() {
   local prompt="$1"
   if [[ "$DRY_RUN" == "true" ]]; then
-    printf '%s⇢ (dry-run) would confirm: %s\n' "$(_ts)" "$prompt"
+    _sec_mask "$prompt"; printf '%s⇢ (dry-run) would confirm: %s\n' "$(_ts)" "$_SM"
     return 0
   fi
   [[ "$LIB_ASSUME_YES" == "true" ]] && return 0
@@ -450,7 +450,7 @@ confirm() {
     die "refusing to proceed without confirmation on a non-interactive stdin (pass --yes)."
   fi
   local answer=""
-  printf '⚠  %s [y/N] ' "$prompt" >&2
+  _sec_mask "$prompt"; printf '⚠  %s [y/N] ' "$_SM" >&2
   read -r answer <&2 || answer="n"
   case "${answer,,}" in
     y|yes) return 0 ;;
@@ -466,7 +466,7 @@ confirm() {
 confirm_break_glass() {
   local var="$1" prompt="$2"
   if [[ "$DRY_RUN" == "true" ]]; then
-    printf '%s⇢ (dry-run) would require break-glass consent: %s\n' "$(_ts)" "$prompt"
+    _sec_mask "$prompt"; printf '%s⇢ (dry-run) would require break-glass consent: %s\n' "$(_ts)" "$_SM"
     return 0
   fi
   if [[ "${!var:-}" == "1" ]]; then
@@ -477,7 +477,7 @@ confirm_break_glass() {
     die "refusing on a non-interactive stdin. --yes does not cover this; set ${var}=1 to mean it."
   fi
   local answer=""
-  printf '⚠  %s\n' "$prompt" >&2
+  _sec_mask "$prompt"; printf '⚠  %s\n' "$_SM" >&2
   printf 'type YES to proceed: ' >&2
   read -r answer <&2 || answer=""
   [[ "$answer" == "YES" ]] && return 0

@@ -42,7 +42,7 @@ JUSTIFICATIONS = {
 # print their usage for -h and --help (_helpers.sh gained a comment). Then _helpers.sh once more: a
 # secret loaded from .env.local is hidden in its messages; mask_conn hides every URL password form.
 FROZEN_BLOBS = {
-    "_helpers.sh": "410c6ea9b3ec5a5549bcb18c5b10df34a723f212",
+    "_helpers.sh": "538b1142b0f4f31505b17caa3875587c37aa3a34",
     "sbom-generate.sh": "cf5af25e4315e6cc2bba486154e658c9200f820a",
     "scan-vulnerabilities.sh": "d6ea6436c31d8899434cfe5b38974764848cf395",
     "scan-licenses.sh": "a91911042fc0996171da90ab1600d26d6bcae9dc",
