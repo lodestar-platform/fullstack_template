@@ -20,10 +20,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import http.client
 import json
 import os
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -162,6 +165,36 @@ def cached(sha: str) -> bytes:
     return data
 
 
+FETCH_ATTEMPTS = 3
+FETCH_WAITS = (5, 20)  # seconds before the second and the third attempt
+
+
+def _transient(err: Exception) -> bool:
+    """Every network failure is tried again; an HTTP answer only for 429 and 5xx."""
+    if isinstance(err, urllib.error.HTTPError):
+        return err.code == 429 or err.code >= 500  # noqa: PLR2004 (HTTP status classes)
+    return True
+
+
+def download(name: str, url: str) -> bytes:
+    """The body of an https url; a network failure is tried 3 times (5 s, then 20 s apart)."""
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            # 30 s, not 60: three attempts multiply it, and the chart job ends after 10 minutes.
+            with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310 (https only, checked by the caller)
+                data: bytes = response.read()
+        except (OSError, http.client.HTTPException) as err:
+            why = " ".join(str(err).split())  # one line, even if the reason has line breaks
+            if not _transient(err):
+                die(f"{name}: download of {url} failed: {why}")
+            if attempt == FETCH_ATTEMPTS:
+                die(f"{name}: download of {url} failed after {attempt} attempts: {why}")
+            time.sleep(FETCH_WAITS[attempt - 1])
+        else:
+            return data
+    raise AssertionError  # unreachable: the last attempt returns or dies
+
+
 def fetch() -> int:
     CACHE.mkdir(parents=True, exist_ok=True)
     for name, version, url, sha, _kinds in read_sources():
@@ -169,8 +202,7 @@ def fetch() -> int:
             continue
         if not url.startswith("https://"):
             die(f"{name}: only https sources are fetched: {url}")
-        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (https only, above)
-            data = response.read()
+        data = download(name, url)
         got = _sha256(data)
         if got != sha:
             die(f"{name} {version}: checksum mismatch for {url}: expected {sha}, got {got}")
