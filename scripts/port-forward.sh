@@ -301,4 +301,5 @@ while :; do
   # In the background so a TERM ends the wait at once; the exit hook ends the sleep.
   sleep 1 & WATCH_SLEEP=$!
   wait "${WATCH_SLEEP}" || true
+  WATCH_SLEEP=""
 done

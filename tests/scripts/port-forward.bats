@@ -41,8 +41,8 @@ esac'
 }
 
 # live_session ARGS... — the script runs in the background; once it has printed that the forwards are live the
-# test creates STUB_TRIGGER, which a stub tunnel waits for before it dies. Then it waits for the script to end
-# (at most 10 s) and ends it with TERM if it is still running. Sets status, output (stdout) and stderr.
+# test creates STUB_TRIGGER, which a stub tunnel waits for before it dies. Then it waits for the script to end, or
+# for the text LIVE_UNTIL on stderr (at most 10 s), and ends the script with TERM if it is still running. Sets status, output (stdout) and stderr.
 # The waits are for an event, never a sleep that decides the result.
 live_session() {
   local o="$BATS_TEST_TMPDIR/live.out" e="$BATS_TEST_TMPDIR/live.err" pid i
@@ -51,7 +51,11 @@ live_session() {
   pid=$!
   for ((i = 0; i < 300; i++)); do cat "$o" "$e" | grep -q "forwards are live" && break; "$REAL_SLEEP" 0.1; done
   : > "$STUB_TRIGGER"
-  for ((i = 0; i < 100; i++)); do kill -0 "$pid" 2>/dev/null || break; "$REAL_SLEEP" 0.1; done
+  for ((i = 0; i < 100; i++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    [[ -z "${LIVE_UNTIL:-}" ]] || ! grep -qF -- "$LIVE_UNTIL" "$e" || break
+    "$REAL_SLEEP" 0.1
+  done
   kill -TERM "$pid" 2>/dev/null || true
   status=0; wait "$pid" || status=$?
   output="$(cat "$o")"; stderr="$(cat "$e")"
@@ -220,7 +224,8 @@ case " $* " in
   *fx-backend*) "$REAL_SLEEP" "${STUB_PF_START_SECONDS:-0}"; while [[ ! -e "$STUB_TRIGGER" ]]; do "$REAL_SLEEP" 0.05; done; exit 1 ;;
   *" port-forward "*) exec "$REAL_SLEEP" 30 ;;
 esac'
-  live_session -n ns1 --no-wait --port backend=1 --port frontend=2   # it ends the run with TERM: the frontend keeps running
+  LIVE_UNTIL="[backend] fx-backend: port-forward to 127.0.0.1:1 failed"   # the frontend keeps running: TERM ends the run
+  live_session -n ns1 --no-wait --port backend=1 --port frontend=2
   [ "$status" -eq 130 ]
   [[ "$stderr" == *"❌ [backend] fx-backend: port-forward to 127.0.0.1:1 failed"* ]]
   [[ "$stderr" != *"❌ [frontend]"* ]]
@@ -362,18 +367,20 @@ case " $* " in
   *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) echo $$ > "$BATS_TEST_TMPDIR/pf.pid"; exec "$REAL_SLEEP" 30 ;;
 esac'
-  stub sleep 'echo $$ > "$BATS_TEST_TMPDIR/sleep.pid"; exec "$REAL_SLEEP" "$@"'
+  # the watch loop's "sleep 1" takes 30 s here, so a script that waits for it is far over the limit below
+  stub sleep '[ "$1" = 1 ] || exec "$REAL_SLEEP" "$@"; echo $$ > "$BATS_TEST_TMPDIR/sleep.pid"; exec "$REAL_SLEEP" 30'
   bash "$SCRIPT" -n ns1 --no-wait --only backend --port backend=1 >"$BATS_TEST_TMPDIR/o" 2>&1 3>&- &
-  local pid=$! i start
+  local pid=$! i start p
   for ((i = 0; i < 100; i++)); do [[ -s "$BATS_TEST_TMPDIR/sleep.pid" ]] && break; "$REAL_SLEEP" 0.05; done
-  [ -s "$BATS_TEST_TMPDIR/sleep.pid" ]   # the watch loop is inside its 1 s wait
+  [ -s "$BATS_TEST_TMPDIR/sleep.pid" ]   # the watch loop is inside its wait
   start="$EPOCHREALTIME"
   kill -TERM "$pid"
   status=0; wait "$pid" || status=$?
   [ "$status" -eq 130 ]
-  # under 0.6 s: a foreground sleep 1 would hold the TERM for up to 1 s
-  [ "$(( (${EPOCHREALTIME/./} - ${start/./}) / 1000 ))" -lt 600 ]
-  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/pf.pid")"
-  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/sleep.pid")"
+  [ "$(( (${EPOCHREALTIME/./} - ${start/./}) / 1000000 ))" -lt 10 ]
+  for p in pf sleep; do   # a signalled process may need a moment to be gone
+    for ((i = 0; i < 100; i++)); do kill -0 "$(cat "$BATS_TEST_TMPDIR/$p.pid")" 2>/dev/null || break; "$REAL_SLEEP" 0.05; done
+    [ "$i" -lt 100 ] || { echo "$p is still running"; return 1; }
+  done
   grep -q "all port-forwards stopped" "$BATS_TEST_TMPDIR/o"
 }
