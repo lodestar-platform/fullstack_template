@@ -75,7 +75,7 @@ Options:
       --no-ca           assume the ClusterIssuer already exists
       --timeout SECS    wait timeout (default: 60)
       --dry-run         print each command, execute nothing
-  -v, --verbose     show each kubectl read (▷ lines on stderr)
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 
 Examples:

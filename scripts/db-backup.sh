@@ -130,7 +130,7 @@ Options:
       --no-cleanup      keep the one-shot Job + fetch pod for debugging
       --timeout SECS    wait timeout (default: 300)
       --dry-run         print each command, execute nothing
-  -v, --verbose     show each kubectl read (▷ lines on stderr)
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 EOF
 }

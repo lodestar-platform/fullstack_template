@@ -159,7 +159,7 @@ Options:
       --port N        local port for the verify port-forward (default: a free one;
                       exit 2 if N is busy)
       --dry-run       print mutating commands, execute nothing
-  -v, --verbose   show each kubectl and helm read (▷ lines on stderr)
+  -v, --verbose       show each kubectl and helm read (▷ lines on stderr)
   -h, --help          show this help
 
 Examples:

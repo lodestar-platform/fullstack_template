@@ -38,6 +38,7 @@ OWNED_RUN="
 OWNED_READS="
   scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/k8s-bootstrap.sh scripts/k8s-env.sh
   scripts/kind-deploy.sh scripts/logs.sh scripts/migrate-to-bootstrap.sh scripts/rebuild-and-roll.sh scripts/secrets.sh
+  scripts/ci/migration-job-lib.sh
 "
 # Owned libraries: sourced, never run.
 OWNED_LIB="
@@ -254,19 +255,50 @@ rule_s10() {
 }
 
 # S95: a script with kubectl or helm reads names --verbose in its help, and every read goes through run_read or carries a
-# "# S95: reason" comment (on its line or the line above). A message that only talks about a command is not a read.
+# "# S95: reason" comment (on its line or the line above). The rule looks at each kubectl or helm on a line: one that stands
+# where a command stands (after ; & | $( <( ` then do run timeout ...) is a command; one inside a message text is not.
+S95_VERBS='get|describe|logs|config|auth|version|api-resources|wait|status|history|list|template|show'
+S95_RE='(^|[^[:alnum:]_./-])(kubectl|helm)[[:space:]]+([^[:space:];|&)]+[[:space:]]+)*('"${S95_VERBS}"')([[:space:]]|$)'
+S95_CMDWORD='(^|[^[:alnum:]_])command$'
+S95_BEHIND='(^|[[:space:];&|(])(run_read|\$\{rr\})([[:space:]]+timeout([[:space:]]+-[^[:space:]]+)*[[:space:]]+[^[:space:]]+)?$'
+S95_AFTER_OP='(;|&|\||\{|!|`|\$\(|<\(|>\()$'
+S95_AFTER_KW='(^|[[:space:]])(then|do|else|elif|if|while|until|run|exec)$'
+S95_AFTER_TIMEOUT='(^|[[:space:];&|(])timeout([[:space:]]+-[^[:space:]]+)*[[:space:]]+[^[:space:]]+$'
+# s95_bare TEXT: succeeds when TEXT holds a kubectl or helm read that is not behind run_read.
+s95_bare() {
+  local t="$1" off=0 rest="$1" m before pre p q
+  while [[ "${rest}" =~ ${S95_RE} ]]; do
+    m="${BASH_REMATCH[0]}"
+    before="${rest%%"${m}"*}"
+    pre="${t:0:off}${before}${BASH_REMATCH[1]}"
+    off=$((off + ${#before} + ${#BASH_REMATCH[1]} + ${#BASH_REMATCH[2]}))
+    rest="${t:off}"
+    p="${pre%"${pre##*[![:space:]]}"}"
+    if [[ "${p}" =~ ${S95_CMDWORD} ]]; then p="${p%command}"; p="${p%"${p##*[![:space:]]}"}"; fi
+    [[ "${p}" =~ ${S95_BEHIND} ]] && continue   # run_read, also run_read timeout [opts] N
+    # inside an open "..." after a plain ; & | : message text, not a command
+    q="${pre//\\\"/}"; q="${q//[^\"]/}"
+    if (( ${#q} % 2 == 1 )) && [[ "${p}" =~ [\;\&\|\{\!]$ ]]; then continue; fi
+    # where a command stands: bare
+    if [ -z "${p}" ] || [[ "${p}" =~ ${S95_AFTER_OP} ]] || [[ "${p}" == "(" ]] ||
+      [[ "${p}" =~ ${S95_AFTER_KW} ]] || [[ "${p}" =~ ${S95_AFTER_TIMEOUT} ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
 rule_s95() {
-  local f
+  local f line n text
   for f in "$@"; do
-    grep -qE -- '-v, --verbose' "${f}" || echo "${f#"${ROOT}"/}:1: the help does not name -v, --verbose"
-    code_lines "${f}" | grep -vE 'run_read|\$\{rr\}|# S95:' | sed -E 's/[[:space:]]+#[[:space:]].*$//' |
-      grep -E '^[0-9]+:(.*[^[:alnum:]_./-])?(kubectl|helm)[[:space:]]+(.*[[:space:]])?(get|describe|logs|config|auth|version|api-resources|wait|status|history|list|template|show)([[:space:]]|$)' |
-      grep -vE '^[0-9]+:[[:space:]]*((\[\[.*\]\]|\[ .*\]) *(\|\||&&) *)?(log_[a-z]+|die|fail|ok|warn_line|echo|printf|step|step_begin|record|usage_die|misuse|refuse_arg|need_[a-z_]+|lib_sep|lib_banner|run_banner|cat|err|local)[[:space:]]' |
-      while IFS= read -r line; do
-        n="${line%%:*}"
-        if [ "${n}" -gt 1 ] && sed -n "$((n - 1))p" "${f}" | grep -q '# S95:'; then continue; fi
-        echo "${f#"${ROOT}"/}:${n}: a kubectl or helm read goes through run_read, or carries a '# S95: reason' comment"
-      done
+    [[ "${f}" == *-lib.sh ]] || grep -qE -- '-v, --verbose' "${f}" || echo "${f#"${ROOT}"/}:1: the help does not name -v, --verbose"
+    while IFS= read -r line; do
+      n="${line%%:*}"; text="${line#*:}"
+      [[ "${text}" != *'# S95:'* ]] || continue
+      text="$(sed -E 's/[[:space:]]+#[[:space:]].*$//' <<<"${text}")"
+      s95_bare "${text}" || continue
+      if [ "${n}" -gt 1 ] && sed -n "$((n - 1))p" "${f}" | grep -q '# S95:'; then continue; fi
+      echo "${f#"${ROOT}"/}:${n}: a kubectl or helm read goes through run_read, or carries a '# S95: reason' comment"
+    done < <(code_lines "${f}")
   done
 }
 
@@ -374,6 +406,24 @@ bad_good() {
   bad_good S95 "${d}/s95-bad.sh" "${d}/s95-good.sh"
   [ -n "$(rule_s95 "${d}/s95-bad2.sh")" ]
   [ -n "$(rule_s95 "${d}/s95-bad3.sh")" ]
+  # S95: each kubectl or helm on a line is looked at, not the whole line
+  local i=0 bad
+  for bad in \
+    'run_read kubectl get a; kubectl get b' \
+    'local out="$(kubectl get pod)"' \
+    'printf "%s" "$(helm status rel)"' \
+    'die "$(kubectl get pod)"' \
+    'cat <(kubectl get pod)' \
+    "kubectl -n ns \\" \
+    'command kubectl get pod' \
+    'timeout 5 kubectl get pod'; do
+    i=$((i + 1))
+    printf '# -v, --verbose  show reads\n%s\n' "${bad}" >"${d}/s95-line${i}.sh"
+    [[ "${bad}" != *"ns \\" ]] || printf '  get pod\n' >>"${d}/s95-line${i}.sh"
+    [ -n "$(rule_s95 "${d}/s95-line${i}.sh")" ] || { echo "S95 missed: ${bad}"; false; }
+  done
+  printf '# -v, --verbose  show reads\ndie "see kubectl get pod and helm status rel"\necho "(kubectl get pod)"\nfix="roll back (helm rollback r 1; helm history lists them)"\nx="$(run_read kubectl get a)" y="$(run_read timeout 5 helm status r)"\n' >"${d}/s95-good2.sh"
+  [ -z "$(rule_s95 "${d}/s95-good2.sh")" ]
   # S02: usage and exit codes in a long leading block, or in what --help prints; neither is a fault
   printf '#!/usr/bin/env bash\n# does a thing\n' >"${d}/h-bad.sh"
   printf '#!/usr/bin/env bash\n# Usage: h-good.sh\n# Exit codes: 0 done\n' >"${d}/h-good.sh"

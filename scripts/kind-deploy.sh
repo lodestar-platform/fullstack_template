@@ -27,7 +27,7 @@
 # onto the bootstrap run as cluster admin, as such a release was deployed then. Secrets are generated once into .local/kind (gitignored).
 #
 # Usage: kind-deploy.sh [--base REF] [-v|--verbose]
-#   --base REF   install the chart at REF first, then upgrade to this checkout's (the upgrade test)
+#   --base REF     install the chart at REF first, then upgrade to this checkout's (the upgrade test)
 #   -v, --verbose  show each kubectl and helm read as a "▷ ..." line on stderr
 # Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/lib/kind.sh).
 #      DEPLOY_REQUEST_TIMEOUT_SECONDS: the limit on each short kubectl call (default 30; a positive whole
