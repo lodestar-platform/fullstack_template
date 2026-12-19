@@ -43,23 +43,62 @@
 #                    second cannot be created, the first is removed again
 # Needs helm and yq (scripts/tools.sh install helm4 yq), used only to render and read the config;
 # --create-secrets needs yq and kubectl.
+# Env: DEPLOY_REQUEST_TIMEOUT_SECONDS (--create-secrets only): the limit on each kubectl get and delete (never on a create; default 30; a
+#      positive whole number of seconds, no leading zero, else exit 2 before any kubectl call).
+# stdout is the YAML (or the "k8s-bootstrap: ..." line of --create-secrets), nothing else. Only --create-secrets
+#      changes anything, so only it prints the run banner and the step table (on stderr); a render prints neither.
+# Exit codes: 0 ok; 2 a bad argument, a missing helm, yq or kubectl, a failed check, a failed `kubectl get`,
+#      a failed second create (its first is removed again) or a bash older than 4 for --create-secrets; else
+#      the exit code of a failing helm or yq, and kubectl's own when the FIRST create fails; 130 / 143 / 129
+#      stopped by INT / TERM / HUP in --create-secrets (its temporary directory is removed first).
 # ===========================================================================
 set -Eeuo pipefail
+set -o errtrace
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/scripts/lib/common.sh"
+trap 'lib_err_trap "k8s-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+# shellcheck disable=SC2034 # read by the library's die
+LIB_EXIT=2   # every refusal of this script has always exited 2, so the library's die does too
 DIR="$REPO_ROOT/infra/k8s/bootstrap"
 CHART="$REPO_ROOT/charts/your-service-name"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
-die() { echo "k8s-bootstrap: $*" >&2; exit 2; }
-# A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm.
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label, got '$2'"; }
+# bad_arg ARG: refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of one
+# (--name or -x, up to the first "="): any other text may be a value, or half of one.
+bad_arg() {
+  local n="${1%%=*}"
+  [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || die "unexpected argument (its text is not printed; try --help)"
+  die "unknown option '$n' (try --help)"
+}
+# need_value OPTION COUNT WORD: an option's value is a word that is present, not empty and does not start with "-".
+# A forgotten value would otherwise take the next option (perhaps a --chart-set KEY=PASSWORD) and print it later;
+# the text is never printed.
+need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || die "$1 needs a value (the word after it is not printed)"; }
+# values_file OPTION WORD: an existing file. KEY=PASSWORD typed for --chart-set is not one, so a word with an = is
+# not printed; any other is, so that a mistyped path can be seen.
+values_file() {
+  [[ ! -f "$2" ]] || return 0
+  [[ "$2" != *=* ]] || die "$1 needs an existing file: a values file is meant here, a single chart value is given with --chart-set KEY=VALUE (the text given is not printed)"
+  die "$1 needs an existing file, not: $2"
+}
+# A DNS-1123 label: also keeps the value from smuggling extra --set keys (a comma) into helm. The text given is
+# not printed: a word after --release may be the next option, or half of a value.
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+
+# The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
+ORIG_ARGS=() prev=""
+for a in "$@"; do
+  case "$prev" in --chart-set|--chart-set-string) a="${a%%=*}=***" ;; esac
+  ORIG_ARGS+=("$a") prev="$a"
+done
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
   -h|--help) usage; exit 0 ;;
   dev|qa|production|local|preview) DEPLOY_ENV="$1"; shift ;;
-  *) die "unknown environment '$1' (dev, qa, production, local or preview)" ;;
+  *) die "unknown environment (dev, qa, production, local or preview; the text given is not printed)" ;;
 esac
 
 args=() files=("$DIR/values.yaml" "$DIR/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
@@ -67,24 +106,27 @@ chart_files=("$CHART/values.yaml" "$CHART/values.${DEPLOY_ENV}.yaml") chart_sets
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --release|--namespace)
-      [[ $# -ge 2 ]] || die "$1 needs a value"
+      need_value "$1" $# "${2-}"
       label "$1" "$2"
       if [[ "$1" == --release ]]; then release="$2"; else namespace="$2"; fi
       shift 2 ;;
     --chart-values)
-      [[ $# -ge 2 && -f "$2" ]] || die "--chart-values needs an existing file"
+      need_value "$1" $# "${2-}"
+      values_file "$1" "$2"
       chart_files+=("$2"); shift 2 ;;
     --chart-set|--chart-set-string)
-      [[ $# -ge 2 && "$2" == *=* ]] || die "$1 needs KEY=VALUE"
+      need_value "$1" $# "${2-}"
+      [[ "$2" == *=* ]] || die "$1 needs KEY=VALUE"
       chart_sets+=("--${1#--chart-}" "$2"); shift 2 ;;
     --db) args+=(--set database.inCluster=true); shift ;;
     --no-db) args+=(--set database.inCluster=false); shift ;;
     --values)
-      [[ $# -ge 2 && -f "$2" ]] || die "--values needs an existing file"
+      need_value "$1" $# "${2-}"
+      values_file "$1" "$2"
       files+=("$2"); args+=(-f "$2"); shift 2 ;;
     --create-secrets) create_secrets=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) die "unknown option '$1' (try --help)" ;;
+    *) bad_arg "$1" ;;
   esac
 done
 
@@ -104,6 +146,16 @@ label namespace "$namespace"
 # (the preview deployer can read every Secret of the namespace, so a password per preview would
 # separate nothing). Values go to kubectl in files only this user can read, never on a command line.
 if [[ -n "$create_secrets" ]]; then
+  ((BASH_VERSINFO[0] >= 4)) || die "--create-secrets needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)"
+  # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
+  DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused
+  if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
+    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
+    exit 2
+  fi
+  # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell
+  # whether the server went on to create the Secret, and the "only one exists" refusal would then trip a re-run.
+  limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
   command -v kubectl >/dev/null 2>&1 || die "kubectl is required for --create-secrets"
   chart_value() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${chart_files[@]}"; }
   app_secret="$(chart_value secrets.existingSecret)"
@@ -116,7 +168,7 @@ if [[ -n "$create_secrets" ]]; then
       die "values.preview.yaml must name secrets.existingSecret, postgresql.existingSecret, its key and secrets.dbUser ($v is '${!v}')"
   done
   # The name if the Secret exists, nothing if not; any other kubectl error stops here.
-  have() { kubectl -n "$1" get secret "$2" --ignore-not-found -o name || die "cannot read secret $2 in $1"; }
+  have() { kubectl -n "$1" get secret "$2" --ignore-not-found -o name "$limit" || die "cannot read secret $2 in $1"; }
   found_app="$(have "$namespace" "$app_secret")"
   found_db="$(have "$db_namespace" "$db_secret")"
   if [[ -n "$found_app" && -n "$found_db" ]]; then
@@ -125,20 +177,33 @@ if [[ -n "$create_secrets" ]]; then
   fi
   [[ -z "$found_app$found_db" ]] ||
     die "only one of ${namespace}/${app_secret} and ${db_namespace}/${db_secret} exists; delete it (the preview databases then need recreating) and re-run"
+  run_banner "k8s-bootstrap" "context=$(kubectl config current-context 2>/dev/null || echo unknown) env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   secret_dir="$(umask 077 && mktemp -d)"
-  trap 'rm -rf "$secret_dir"' EXIT
+  # shellcheck disable=SC2016 # the hook expands it when it runs
+  exit_hook_add 'rm -rf "$secret_dir"'
+# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
+# which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
+# sees 143 or 129. INT keeps the library's trap.
+trap - TERM HUP
   ( umask 077
     printf '%s' "$db_user" > "$secret_dir/user"
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/password"
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/stats" )
+  step_begin "create the app Secret"
   kubectl -n "$namespace" create secret generic "$app_secret" --from-file="DB_USER=$secret_dir/user" \
     --from-file="DB_PASSWORD=$secret_dir/password" --from-file="STATS_PASS=$secret_dir/stats" >/dev/null
+  step_end
   # Both or neither: a failed second create (its namespace not applied yet, say) removes the first again.
+  step_begin "create the database Secret"
   if ! kubectl -n "$db_namespace" create secret generic "$db_secret" --from-file="$db_key=$secret_dir/password" >/dev/null; then
-    kubectl -n "$namespace" delete secret "$app_secret" >/dev/null ||
+    step_end 1
+    step_begin "remove the app Secret again"
+    kubectl -n "$namespace" delete secret "$app_secret" "$limit" >/dev/null ||
       die "cannot create ${db_namespace}/${db_secret}, nor remove ${namespace}/${app_secret} again: delete it, then re-run"
+    step_end
     die "cannot create ${db_namespace}/${db_secret} (is the bootstrap applied?); removed ${namespace}/${app_secret} again, so nothing was kept"
   fi
+  step_end
   echo "k8s-bootstrap: created ${namespace}/${app_secret} and ${db_namespace}/${db_secret}"
   exit 0
 fi
