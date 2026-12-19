@@ -60,6 +60,8 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   secret parts of an `OTLP_HEADERS` value; flags (`true`), numbers of a `_MINUTES`-style key and paths or names (`_FILE`,
   `_DIR`, `_NAME` ...) stay readable. `redact_add_url URL` registers the passwords of one URL, and `mask_conn` hides them in a
   printed URL. `log_step`, `log_info`, `log_meta`, `log_ok`, `log_warn`, `log_err` and `die` print registered values as `***`.
+  are **never printed** (`secrets.sh` shows a key as `KEY -> ****`: nothing of the value, not its length), and the secret
+  scripts **refuse to run as root**.
 - **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
   with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
   and `step_begin`/`step_end` with a `summary` table printed at exit. `summary [RC]` prints it early or with a given exit code; a closed stderr cannot change the exit status. The `log_*` helpers stay.
@@ -68,6 +70,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
   and `refuse_root` (exit 2). `need_cmd` (missing command: exit 127), `require_env_keys` (the `ENVV` keys; missing or empty: exit 2)
   and `assert_non_root` (exit 1) keep working.
+- **yq.** `yq_show_cause FILE ERRFILE YQ-ARGS...` runs yq, passes its output and exit code through, keeps yq's message in ERRFILE (a path in the caller's work folder) and prints it as one warning line when yq fails on an existing FILE.
 - **Arguments.** `refuse_arg ARG` refuses a word (exit 2) and prints it only when it has the form of an option (`--name` or `-x`, up to the `=`); `need_label NAME VALUE` wants a DNS-1123 label and never prints a refused value.
 - **Cluster check.** `need_request_limit [--no-text]` sets and checks `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30 when unset;
   a positive whole number with no leading zero; else exit 2, `LIB_EXIT` overrides; `--no-text` keeps the refused text out
@@ -137,7 +140,22 @@ services:
 The core deploy loop. For every service in `services.yaml`: **build** the image
 into the node daemon → **verify** the fix is baked in → **rollout restart** the
 workload → **health-check** a fresh pod from inside. A failure on one service is
-recorded and reported, not fatal to the others.
+recorded and reported, not fatal to the others. The banner names the kube context, the
+namespace and the services. On a context that is not local (not `minikube`, `kind-*`,
+`docker-desktop`, `rancher-desktop`, `k3d-*` or `colima`) it asks first, with the context,
+the namespace and the services in the question: the images are built here and never pushed,
+so a restart there would use an image the cluster cannot pull. With no terminal and no
+`--yes` it exits 2 and builds and restarts nothing (a run with `--no-roll --no-health` changes nothing in the
+cluster and asks nothing). On minikube's own context it builds with the output of
+`minikube docker-env` when a build or a verify runs; if that fails, it stops (exit 1), and a missing `minikube`
+there is exit 127. On any other context it builds on the host's Docker and says so in one line, and
+`--no-docker-env` does the same on minikube on purpose. On a `kind-NAME` context it then runs
+`kind load docker-image IMAGE --name NAME` for each image it built, before the restart (a missing `kind` is
+exit 127 before the first build; a failed load fails that service and restarts nothing; `--no-build` loads nothing). `services.yaml` is read whole before the first build: a
+service that lacks `key`, `dockerfile`, `image`, `workload`, `container`, `port` or
+`health_path` is named, and a broken file tells the parser's reason. A health check that
+fails says why (a forbidden read, the probe's own error); Pods that are being deleted are
+left out. The names in `services.yaml` reach kubectl as arguments, never through a shell.
 
 ```bash
 ./scripts/rebuild-and-roll.sh                 # build+verify+roll+health, all services
@@ -145,6 +163,7 @@ recorded and reported, not fatal to the others.
 ./scripts/rebuild-and-roll.sh --only backend,frontend
 ./scripts/rebuild-and-roll.sh --no-health --tag "$(date +%Y%m%d)"
 ./scripts/rebuild-and-roll.sh --no-docker-env # registry-based build flow
+./scripts/rebuild-and-roll.sh --env production --yes   # a cluster that is not local, unattended
 ./scripts/rebuild-and-roll.sh --dry-run
 ```
 
@@ -170,6 +189,10 @@ per-revision migration Job (not a hook) start, then waits for every service to b
 
 > This script never prints the value of `--set` (it may be a password): the commands it prints show `--set KEY=***`, so a
 > dry-run line is not runnable as printed. Helm still gets the real value, and helm's own error for a malformed `--set` can show part of it.
+> The value is in helm's arguments while helm runs, where other processes on the machine can read it: pass a secret with
+> `--values` instead, for example `sops exec-file FILE 'scripts/k8s-env.sh apply --env dev --values {}'`.
+> The banner and the `delete` question name the kube context. A `services.yaml` that cannot be read is an error with the
+> parser's reason, and `status` puts `DEPLOY_REQUEST_TIMEOUT_SECONDS` on its short reads.
 
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
 > App + db-credentials secrets render from `values.<env>.yaml`; every release
@@ -316,8 +339,13 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ### `secrets.sh`
 Create a `generic` Secret, or change and add keys in it, from a `.env` or
 `--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
-one. Values are masked everywhere and reach kubectl on stdin, never on its
-command line; `show` lists only key names. A `--key` value is on the script's
+one. Nothing of a value is shown (a key reads `KEY -> ****`) and values reach kubectl on
+stdin, never on its command line; `show` lists only key names. The banner names the kube
+context, the namespace and the Secret, also with `--dry-run`. A value that is empty is
+written, with a warning that names its key. `show` says "not found" only when the API
+says NotFound; any other failure (forbidden, no answer) tells its reason. A misuse (an
+option without its value, an unknown option, a namespace that is no DNS-1123 label, a
+bad `--key`) exits 2. A `--key` value is on the script's
 own command line while it runs, where other processes can read it: keep secrets
 in the file. `update` changes only the keys it is given and leaves every other
 key as it is; it says which it kept (`kept N other key(s): A, B`), and

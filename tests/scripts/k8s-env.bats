@@ -9,6 +9,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  ORIG_PATH="$PATH"
   export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # a stubbed run must never write the job summary
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/k8s-env.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -665,4 +666,100 @@ option_names() {
   run bash "$SCRIPT" apply --env dev --release svc --no-wait --values a=b.yaml
   [ "$status" -eq 0 ]
   grep -q "^helm upgrade --install svc .*-f a=b.yaml " "$LOG"
+}
+
+# ---- the shell standard: tools, the reader of services.yaml, the context, the request limit ----------------------
+load lib/stubs
+
+@test "a missing tool exits 127 and names it, with no cluster call" {
+  local t
+  for t in helm kubectl; do
+    : > "$LOG"
+    # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
+    ( STUB_BIN="$B"; stubs_path_without "$t"; ln -sf "$(PATH="$ORIG_PATH" command -v yq)" "$BATS_TEST_TMPDIR/curated-path/yq"
+      run -127 --separate-stderr bash "$SCRIPT" status --env qa --release svc
+      [ "$status" -eq 127 ] && [[ "$stderr" == *"missing tool(s): ${t}"* ]] ) || return 1
+    [ ! -s "$LOG" ]
+  done
+}
+
+@test "a services.yaml that breaks half-way is an error with the parser's reason, not a shorter list of services" {
+  local svc="$BATS_TEST_TMPDIR/services.yaml"
+  printf 'namespace: svc-qa\nservices:\n  - key: backend\n    workload: be\n  - just-a-word\n' > "$svc"
+  LIB_SERVICES_YAML="$svc" run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"cannot read ${svc}: "*"AttributeError"* ]]
+  [[ "$stderr" != *"Traceback"* ]]
+  run ! grep -qE "^(kubectl|helm) " "$LOG"
+  printf 'services: [\n' > "$svc"
+  LIB_SERVICES_YAML="$svc" run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"cannot read ${svc}: "* && "$stderr" != *"no services defined"* ]]
+}
+
+@test "the banner of every action names the kube context, the release and the namespace, in a dry run too" {
+  local a
+  for a in "apply --no-wait" "apply --dry-run" "wait" "status" "status --dry-run" "delete --yes" "delete --dry-run"; do
+    # shellcheck disable=SC2086
+    run bash "$SCRIPT" $a --env qa --release svc
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"context=stub-ctx"*"ns=svc-qa"* ]]
+    [[ "$output" != *"stub.invalid"* ]]
+  done
+  run bash "$SCRIPT" delete --yes --env qa --release svc
+  [[ "$output" == *"release=svc"* ]]
+}
+
+@test "the context is 'unknown' when kubectl has none" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\ncase "$*" in *"config current-context"*) exit 1 ;; *"--raw /version"*) echo "{\\"gitVersion\\":\\"v1\\"}" ;; esac\n' > "$B/kubectl"
+  run bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"context=unknown"* ]]
+}
+
+@test "delete asks its question with the context named, and a decline is exit 0 with nothing uninstalled" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  grep -q "uninstall release svc (env=qa) from svc-qa in context stub-ctx?" "$tty"
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "the short reads of status carry the request limit; the rollout wait does not" {
+  run bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [ "$(grep -cE "^kubectl (.* )?get .*--request-timeout=30s" "$LOG")" -eq 4 ]
+  run ! grep -q "rollout status.*request-timeout" "$LOG"
+  : > "$LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" status --env qa --release svc
+  grep -q "get namespace svc-qa -o name --request-timeout=9s" "$LOG"
+  run bash "$SCRIPT" status --env qa --release svc --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kubectl -n svc-qa get deployment"* ]]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused in a dry run too" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=SENTINEL refused_unseen "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds" status --env qa --release svc --dry-run
+}
+
+@test "the help and the header say that a --set value is visible to other processes, and name --values for a secret" {
+  run bash "$SCRIPT" --help
+  [[ "$output" == *"--set"*"visible to other processes"*"--values"* ]]
+  [[ "$output" == *"sops exec-file"* ]]
+  run grep -c "visible to other processes" "$SCRIPT"
+  [ "$output" -ge 2 ]
+}
+
+@test "a warning of the Python reader changes nothing: its stderr is not part of the list of services" {
+  local svc="$BATS_TEST_TMPDIR/services.yaml" real
+  printf 'namespace: svc-qa\nservices:\n  - key: backend\n    workload: be\n' > "$svc"
+  real="$(PATH="$ORIG_PATH" command -v python3)"
+  printf '#!/usr/bin/env bash\necho "fx-warning: stray" >&2\nexec "%s" "$@"\n' "$real" > "$B/python3"
+  chmod +x "$B/python3"
+  LIB_SERVICES_YAML="$svc" PYTHONWARNINGS=default run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"valid: backend"* ]]
+  [[ "$output$stderr" != *"fx-warning"* ]]
 }

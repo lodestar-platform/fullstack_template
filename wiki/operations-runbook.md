@@ -973,7 +973,7 @@ cd <your-clone>
 ./scripts/secrets.sh update --env <env> --secret <secret-name> -f <env-file>
 ```
 
-The script changes only the keys the file (or `--key`) holds and leaves every other key of the Secret as it is; it says which it kept. To remove a key, run `kubectl patch secret <secret-name> -n <namespace> --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
+The script changes only the keys the file (or `--key`) holds and leaves every other key of the Secret as it is; it says which it kept. The banner names the kube context, the namespace and the Secret: check them before you go on. A key shows as `KEY -> ****`, nothing of its value; a key with an empty value is written, with a warning that names it. To remove a key, run `kubectl patch secret <secret-name> -n <namespace> --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 
 Then check the keys and roll the Pods:
 

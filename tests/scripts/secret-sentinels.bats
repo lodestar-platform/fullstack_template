@@ -130,6 +130,7 @@ secrets_init() {
   # patch keep their stdin in kubectl.stdin (not searched); with STUB_KUBECTL_FAILS they fail and echo that stdin,
   # as a real API error can. Any other call exits 99.
   stub kubectl '
+[[ "$*" != "config current-context" ]] || { echo fx-context; exit 0; }
 echo "$*" >> "$EVID/kubectl.seen"
 case " $* " in
   *" get secret "*)
@@ -146,7 +147,8 @@ secret_values() { local k; for k in $SECRET_KEYS; do sentinel "$k"; echo; done; 
 
 secrets_proof_dry() { # every key was read: the masked line names it
   local k
-  for k in $SECRET_KEYS; do [[ "$output" == *"$k -> SE****"* ]]; done
+  for k in $SECRET_KEYS; do [[ "$output" == *"$k -> ****"* ]]; done
+  [[ "$output" != *"SE****"* ]]
 }
 
 # sent_is KEY VALUE...: the one document on kubectl's stdin has exactly these keys, each the base64 of its value.
@@ -227,7 +229,7 @@ sent_all() { local k; for k in $SECRET_KEYS; do printf '%s\n%s\n' "$k" "$(sentin
 @test "secrets.sh update --key without '=': refused, the text is not printed" {
   secrets_init
   run --separate-stderr bash "$SCRIPT" update -n ns1 --key "$(sentinel X)"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output$stderr" == *"--key #1 expects KEY=VALUE"* ]]
   [ ! -e "$EVID/kubectl.seen" ]
   leaks "$(sentinel X)"
