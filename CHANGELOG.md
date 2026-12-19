@@ -104,6 +104,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`require_env_keys` in `scripts/lib/common.sh` checks every key it is given.** It took its second argument for an array name and never checked that key, so `require_env_keys A B` passed with `B` missing. Its message is unchanged; its exit code is now 2 (see Changed).
 - **`scripts/swagger-ui-sri.sh` run with no version exits 2.** It exited 1 through the `${1:?}` expansion; it now prints the usage line and exits 2. Adopters need no change.
 - **`scripts/rebuild-and-roll.sh --env` no longer aborts when the values file has no image tag.** The last line of `resolve_env` was `[ -n "${tag}" ] && …`, which returned 1 under `set -e`; it is now an `if`. Adopters need no change.
+- **`scripts/github-settings.sh -h` lists the exit codes, and `--repo` without a value exits 2.** The list is 0 done, 1 error, 2 usage, 3 skipped settings or a refused `--apply`. `--repo` with no value, or followed by another flag, printed "--repo <owner>/<repo> is required" and exited 1 (an empty value included); it now prints the usage and exits 2. Adopters need no change.
 
 ### Security
 
