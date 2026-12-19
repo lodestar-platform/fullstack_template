@@ -54,14 +54,12 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   `lib/common.sh`) — so the script and the manifests can never drift. Explicit
   `--namespace` / `--tag` still win.
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
-  are **never printed whole** (values are masked like `su****`), and the secret
   scripts **refuse to run as root**. `load_env_file` registers for redaction the passwords inside every value that is a URL,
   the value of a key with a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, APIKEY, DSN or CREDENTIAL, and the
   secret parts of an `OTLP_HEADERS` value; flags (`true`), numbers of a `_MINUTES`-style key and paths or names (`_FILE`,
   `_DIR`, `_NAME` ...) stay readable. `redact_add_url URL` registers the passwords of one URL, and `mask_conn` hides them in a
   printed URL. `log_step`, `log_info`, `log_meta`, `log_ok`, `log_warn`, `log_err` and `die` print registered values as `***`.
   are **never printed** (`secrets.sh` shows a key as `KEY -> ****`: nothing of the value, not its length), and the secret
-  scripts **refuse to run as root**.
 - **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
   with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
   and `step_begin`/`step_end` with a `summary` table printed at exit. `summary [RC]` prints it early or with a given exit code; a closed stderr cannot change the exit status. The `log_*` helpers stay.

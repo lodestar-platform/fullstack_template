@@ -236,17 +236,6 @@ _demo_toolchain_ok() {
   `[[ "$output" != *"ERROR @"* ]]`.
 
 ### Cases every scanner test must cover
-1. **Clean** — reports written, correct `.status` (GREEN), argv flags present.
-2. **Finding** — reports still written, exit per contract (0 for advisory). The stand-in
-   exits as the real tool does: look up and measure the tool's exit codes (some tools exit 0
-   with findings, some non-zero), never assume "a finding exits non-zero".
-3. **Tool error** — an exit code that is an error, or a report that is missing, empty or not
-   valid: `.status`=ERROR, exit 1, an empty SARIF, never a clean or a finding.
-4. **Install-fail / no toolchain** — honest `SKIPPED` (`.status`=SKIPPED, `exit 0`,
-   `[[ "$output" != *"ERROR @"* ]]`), never a false clean.
-5. **An input the tool could not scan** (per-input scanners) — not "0 issues": some
-   not scanned and no finding is `INCOMPLETE` (exit 0), none scanned or an unreadable
-   manifest is `ERROR` (exit 1, not `die`, which exits 2).
 The stand-in must exit as the real tool does: look up and measure the tool's exit
 codes, never assume "a finding exits non-zero". The states are in
 [the table above](#the-five-states).
@@ -280,27 +269,6 @@ you fill in the parts marked TODO.
 5. Defaults: `SCRIPT_DIR`, `SEC_DIR` (`infra/security`),
    `SEC_OUTPUT_DIR="${1:-${SEC_OUTPUT_DIR:-}}"; resolve_sec_output_dir`,
    `OUT_DIR="${SEC_OUTPUT_DIR%/}/<name>"`, `REPO_ROOT="${2:-…}"`, the `*_BIN` seam,
-   `TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"`, `lib_banner`.
-6. Pin + install-if-missing: `ver="$(cfg '.tools.<name>'|.tools_pip.<name>')"`;
-   `die` if empty; install (checksum via `run bash "$TOOLS_INSTALLER" …` OR pip
-   with toolchain probe); if still absent (and not `--dry-run`) →
-   `_skipped_scan "$OUT_DIR" "<Tool>" "…"; exit 0`; then `need_cmd <deps>`.
-7. Enumerate inputs (manifests/lockfiles) — a missing manifest skips that
-   ecosystem cleanly, never fatal.
-8. Run the tool, capturing its exit code via
-   `if run "$BIN" …; then rc=0; else rc=$?; fi` — so `set -e`/ERR can't abort
-   before the reports exist. Look up and measure what the tool exits with for
-   a finding, an error and a partial scan; do not assume a finding exits non-zero
-   (Kubescape exits 0 with findings and 1 on an error). Read the verdict from the
-   reports, and check them (present, not empty, valid, nothing left out).
-9. Write SARIF `<name>.sarif` (`version:"2.1.0"`, empty-doc
-   fallback) for the code scanning upload.
-10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR, and INCOMPLETE when an input was
-    left out, see `scan-malware-heuristic.sh` and `scan-k8s.sh`) — what
-10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR; INCOMPLETE too in the Kubernetes and malware scanners) — what
-    `_report_status`/bats assert.
-11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
-12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).
    `TOOLS_INSTALLER="${TOOLS_INSTALLER:-${SEC_DIR}/tools-install.sh}"`.
 6. An early ERROR result: unless it is a dry run, the report says ERROR and the SARIF has
    no runs. A crash or early stop therefore never leaves an old result.
@@ -331,11 +299,6 @@ you fill in the parts marked TODO.
    (c) exit as the measured tool does, by `STUB_MODE`; `chmod +x`,
    `export <TOOL>_BIN=…`, `export PATH="$bindir:$BASE_PATH"`.
 4. A `_stub_install_fail` helper: point `<TOOL>_BIN` at a nonexistent path + a
-   failing `TOOLS_INSTALLER`/`pip` stub → asserts degrade to SKIPPED.
-5. A fixture helper writing a lockfile/`pyproject.toml` the scanner can read;
-   `mkdir -p "$BATS_TEST_TMPDIR/out"`.
-6. Cases: clean / finding / tool error→ERROR / install-fail→SKIPPED, and left-out input→INCOMPLETE for a per-input scanner (see above), with a stand-in that exits as the measured tool does.
-6. Cases: clean / finding / tool error→ERROR / left-out input→INCOMPLETE / install-fail→SKIPPED (see above), with a stand-in that exits as the measured tool does.
    failing `TOOLS_INSTALLER` → asserts the tool-unavailable state.
 5. An input helper (`_inputs`) writing what the scanner reads; `mkdir -p "$BATS_TEST_TMPDIR/out"`.
 6. The cases above, with a stand-in that exits as the measured tool does.
