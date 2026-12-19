@@ -16,7 +16,8 @@
 #    too, it says so, prints the last helm history entries and the Pods, and exits with helm's status)
 #
 # Exit codes: 1 a failed check or deploy; helm's own status for a failed upgrade or a failed rollback; 127 a missing
-# tool (helm, kubectl, jq, curl, python3); 130, 143 or 129 after INT, TERM or HUP.
+# tool (helm, kubectl, jq, curl, python3; a render needs only helm, jq and python3); 130, 143 or 129 after INT, TERM
+# or HUP.
 #
 # Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
 # DEPLOY_IMAGES (comma list of image ids) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
@@ -59,8 +60,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # interrupt (INT, TERM, HUP) as well as on exit.
 # shellcheck source=scripts/lib/common.sh
 source "$REPO_ROOT/scripts/lib/common.sh"
-# The tools the deploy calls, named before the first call (exit 127). It runs before `fail` below is redefined.
-need_tool helm kubectl jq curl python3
+# The tools the deploy calls, named before the first call (exit 127). A render (DEPLOY_RENDER_ONLY) calls no cluster
+# and no registry, so it needs neither kubectl nor curl. It runs before `fail` below is redefined.
+if [[ -n "${DEPLOY_RENDER_ONLY:-}" ]]; then need_tool helm jq python3; else need_tool helm kubectl jq curl python3; fi
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
