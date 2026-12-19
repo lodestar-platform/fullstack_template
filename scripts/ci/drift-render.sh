@@ -44,6 +44,7 @@ fi
 for v in DRIFT_ENV DEPLOYED_DIR DEPLOYED_REF DEPLOYED_SHA DIGESTS SERVICE_NAME PYTHON DRIFT_RENDER_FILE; do
   [[ -n "${!v:-}" ]] || { fail "$v is required"; exit 2; }
 done
+: "${DRIFT_ENV?set by the workflow}" "${DEPLOYED_DIR?set by the workflow}" "${DEPLOYED_REF?set by the workflow}" "${DEPLOYED_SHA?set by the workflow}" "${PYTHON?set by the workflow}"
 [[ "$DRIFT_ENV" =~ ^(dev|qa|production)$ ]] || { fail "DRIFT_ENV must be dev, qa or production"; exit 2; }
 [[ "$DEPLOYED_SHA" =~ ^[0-9a-f]{40}$ ]] || { fail "DEPLOYED_SHA must be a full commit id"; exit 2; }
 case "$DEPLOYED_REF" in

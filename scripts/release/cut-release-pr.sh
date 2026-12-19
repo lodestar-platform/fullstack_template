@@ -23,6 +23,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/common.sh
 source "$here/../lib/common.sh"
 need_tool gh jq python3
+if [[ -z "${GH_REPO:-}" ]]; then
+  echo "::error::GH_REPO is required (owner/repo; the workflow sets it)" >&2
+  exit 2
+fi
+: "${GH_REPO?set by the workflow}"
 tmp="$(mktemp -d)"
 exit_hook_add rm -rf -- "$tmp"
 
