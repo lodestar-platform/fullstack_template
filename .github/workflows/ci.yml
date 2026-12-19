@@ -199,16 +199,16 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools
-          key: tools-repo-shellcheck-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
+          key: tools-repo-shellcheck-shfmt-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
       - name: Install the pinned tools
         run: |
-          scripts/tools.sh install shellcheck bats yq kyverno squawk oasdiff lychee helm4 promtool jq mise
+          scripts/tools.sh install shellcheck shfmt bats yq kyverno squawk oasdiff lychee helm4 promtool jq mise
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools
-          key: tools-repo-shellcheck-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
+          key: tools-repo-shellcheck-shfmt-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
       - name: Shellcheck
         run: bash scripts/ci/shell-lint.sh
       - name: Secret templates
@@ -356,7 +356,7 @@ jobs:
       - name: Install the pinned tools
         if: steps.detect.outputs.template == 'true'
         run: |
-          scripts/tools.sh install uv helm4 helm-unittest yq jq node pnpm promtool crd-sources bats shellcheck
+          scripts/tools.sh install uv helm4 helm-unittest yq jq node pnpm promtool crd-sources bats shellcheck shfmt
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       # The adoption sorts and formats the renamed Python with this tree's ruff, from the lock.
       - name: Install this tree's backend from its lock

@@ -26,18 +26,33 @@ setup() {
   export CHART
 }
 
-@test "a missing tool is named with the install hint, exit 1" {
+@test "a missing tool is named with the install hint, exit 127" {
   stubs_path_without promtool
-  run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ "$output" = "rules-test: promtool is required (scripts/tools.sh install helm4 promtool yq)" ]
+  run -127 bash "$SCRIPT"
+  [[ "$output" == *"missing tool(s): promtool; run make tools"* ]]
+}
+
+@test "--help prints the usage on stdout and exits 0 before any tool is needed" {
+  stubs_path_without helm promtool yq
+  run --separate-stderr bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rules-test.sh"* ]]
+  [ -z "$stderr" ]
+  run -0 bash "$SCRIPT" -h
+}
+
+@test "a stray argument exits 2 and runs nothing" {
+  run --separate-stderr bash "$SCRIPT" extra
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"extra"* ]]
+  run ! stub_called "helm"
 }
 
 @test "a chart without rule unit tests is refused, naming the directory" {
   rm "$CHART"/tests/rules/a.test.yaml
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [ "$output" = "rules-test: no rule unit tests in $CHART/tests/rules" ]
+  [[ "$output" == *"rules-test: no rule unit tests in $CHART/tests/rules" ]]
   run ! stub_called "helm"
 }
 
@@ -64,14 +79,14 @@ setup() {
 @test "a failed render names the flavour, exit 1" {
   STUB_HELM_FAIL=1 run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [ "$output" = "rules-test: prometheus-operator: the render failed" ]
+  [[ "$output" == *"rules-test: prometheus-operator: the render failed" ]]
   [ -z "$(ls -A "$TMPDIR")" ]
 }
 
 @test "a render with no rule group is refused" {
   STUB_GROUPS=0 run bash "$SCRIPT"
   [ "$status" -eq 1 ]
-  [ "$output" = "rules-test: prometheus-operator: the render holds no rule group" ]
+  [[ "$output" == *"rules-test: prometheus-operator: the render holds no rule group" ]]
   run ! stub_called "promtool"
 }
 
@@ -79,4 +94,31 @@ setup() {
   STUB_PROMTOOL_FAIL="check rules" run bash "$SCRIPT"
   [ "$status" -eq 3 ]
   [ "$(grep -c '^helm template' "$STUB_LOG")" -eq 1 ]
+}
+
+@test "a promtool that fails in the second flavour ends the run with its status, after the first passed" {
+  stub promtool '[[ "$*" != *"/gmp/"* ]] || exit 3'
+  run bash "$SCRIPT"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"== prometheus-operator: promtool test rules"* ]]
+  [[ "$output" == *"== gmp: promtool check rules"* ]]
+  [[ "$output" != *"the rules of both flavours pass"* ]]
+  [[ "$output" == *"rules-test"*"(exit 3)"* ]]
+}
+
+@test "a yq that fails on the rule extraction ends the run with its status, before promtool" {
+  stub yq '[[ "$1" != ea ]] || exit 4
+if [[ "$*" == *"groups | length"* ]]; then echo 2; else echo "groups: []"; fi'
+  run bash "$SCRIPT"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"rules-test"*"(exit 4)"* ]]
+  run ! stub_called "promtool"
+}
+
+@test "the stdout lines are the == lines and the closing line only" {
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "== prometheus-operator: promtool check rules" ]
+  [ "${lines[-1]}" = "rules-test: the rules of both flavours pass promtool check and 3 unit-test file runs" ]
+  [ "${#lines[@]}" -eq 5 ]
 }
