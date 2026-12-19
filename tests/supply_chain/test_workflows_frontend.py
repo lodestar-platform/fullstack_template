@@ -220,10 +220,8 @@ def _run_filter(
         "HEAD_SHA": head,
         "GITHUB_OUTPUT": str(out),
     }
-    # As in the job: the checkout holds the retry script that the step starts.
-    (work / "scripts" / "ci").mkdir(parents=True, exist_ok=True)
-    retry = Path("scripts", "ci", "retry.sh")
-    shutil.copy2(WORKFLOWS.parents[1] / retry, work / retry)
+    # As in the job: the checkout holds the scripts that the step starts.
+    (work / "scripts").symlink_to(WORKFLOWS.parents[1] / "scripts")
     subprocess.run(
         [BASH, "-e", "-c", _filter_script()], cwd=work, env=env, check=True, capture_output=True
     )

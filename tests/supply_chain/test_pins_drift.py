@@ -21,6 +21,7 @@ from types import ModuleType
 
 import pytest
 
+from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._workflows import WORKFLOWS, workflow
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -380,16 +381,13 @@ def _pins_job() -> dict[str, object]:
     return workflow("reusable-pins.yml")["jobs"]["pins"]  # type: ignore[no-any-return]
 
 
-def test_the_drift_job_is_blocking_and_filtered_on_pull_requests() -> None:
+def test_the_drift_job_is_blocking_and_filtered_on_pull_requests(tmp_path: Path) -> None:
     ci = workflow("ci.yml")
     assert "pins" in ci["jobs"]["ci-ok"]["needs"]
     job = ci["jobs"]["pins"]
     assert job["uses"] == "./.github/workflows/reusable-pins.yml"
     assert job["permissions"] == {"contents": "read"}
-    steps = ci["jobs"]["changes"]["steps"]
-    run = next(s["run"] for s in steps if s.get("id") == "filter")
-    pattern = next(m for m in re.findall(r"grep -Eq '([^']+)'", run) if "pins" in m)
-    for path in (
+    pinned = (
         "tools/pins.tsv",
         "mise.toml",
         "mise.lock",
@@ -404,9 +402,11 @@ def test_the_drift_job_is_blocking_and_filtered_on_pull_requests() -> None:
         "scripts/github-settings.sh",
         "scripts/ci/nested-actions-check.sh",
         "charts/your-service-name/ci/crds/sources.tsv",
-    ):
-        assert re.search(pattern, path), f"the pins filter misses {path}"
-    assert not re.search(pattern, "src/app.py")
+    )
+    answers = outputs_for(tmp_path, [*pinned, "src/app.py"])
+    for path in pinned:
+        assert answers[path]["pins"] == "true", f"the pins filter misses {path}"
+    assert answers["src/app.py"]["pins"] == "false"
 
 
 def test_the_drift_job_is_read_only_pinned_and_runs_the_check() -> None:

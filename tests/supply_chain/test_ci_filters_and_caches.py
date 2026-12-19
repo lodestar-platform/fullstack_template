@@ -8,6 +8,7 @@ import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._workflows import ACTIONS, REPO, WORKFLOWS, all_files, load, workflow
 
 if TYPE_CHECKING:
@@ -43,16 +44,22 @@ def test_no_job_installs_a_uv_tool_without_provisioning_uv() -> None:
             assert not bad or provisioned, f"{path.name}:{key} installs {sorted(bad)} without uv"
 
 
-def test_the_backend_path_filter_covers_every_ruff_root() -> None:
+def test_the_backend_path_filter_covers_every_ruff_root(tmp_path: Path) -> None:
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     roots = re.search(r"^RUFF_PATHS := (.+)$", makefile, re.MULTILINE)
     assert roots
+    probes = {root: root.removeprefix("./") + "x.py" for root in roots.group(1).split()}
+    answers = outputs_for(tmp_path, list(probes.values()))
+    for root, probe in probes.items():
+        assert answers[probe]["backend"] == "true", f"the backend filter misses {root}"
+
+
+def test_ci_calls_the_changes_script_and_holds_no_filter_of_its_own() -> None:
     steps = workflow("ci.yml")["jobs"]["changes"]["steps"]
     run = next(s["run"] for s in steps if s.get("id") == "filter")
-    pattern = next(m for m in re.findall(r"grep -Eq '([^']+)'", run) if "pyproject" in m)
-    for root in roots.group(1).split():
-        probe = root.removeprefix("./") + "x.py"
-        assert re.search(pattern, probe), f"the backend filter misses {root}"
+    assert 'scripts/ci/changes.sh --all >> "$GITHUB_OUTPUT"' in run
+    assert 'scripts/ci/changes.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"' in run
+    assert not re.search(r"grep|git diff|\.\*|\^\(", run)
 
 
 def test_jobs_that_save_a_tools_cache_use_distinct_keys_per_tool_set() -> None:

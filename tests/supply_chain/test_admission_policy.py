@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import yaml
 
+from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._pins import pin
 from tests.supply_chain._workflows import REPO, workflow
 
@@ -183,14 +184,11 @@ def test_kyverno_test_runs_in_the_blocking_repo_job() -> None:
     assert any(s.get("run") == "kyverno test deploy/policies --require-tests" for s in steps)
 
 
-def test_policy_changes_trigger_the_tests_on_pull_requests() -> None:
+def test_policy_changes_trigger_the_tests_on_pull_requests(tmp_path: Path) -> None:
     # The structure tests run in the backend job; its path filter must see these files.
-    run = next(
-        s["run"] for s in workflow("ci.yml")["jobs"]["changes"]["steps"] if s.get("id") == "filter"
-    )
-    backend = next(line for line in run.splitlines() if "grep -Eq" in line and "src/" in line)
-    assert "deploy/" in backend
-    assert "wiki/" in backend
+    answers = outputs_for(tmp_path, ["deploy/policies/x.yaml", "wiki/x.md"])
+    for path, answer in answers.items():
+        assert answer["backend"] == "true", path
 
 
 def test_repo_job_tool_cache_key_names_the_tool_list() -> None:
