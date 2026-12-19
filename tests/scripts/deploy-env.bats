@@ -132,6 +132,20 @@ STUB
   [ "$(jq -r .images.backend.repository "$WORK_DIR/image-values.json")" = "o/r/backend" ]
 }
 
+@test "behind a proxy the local health check does not ask the proxy" {
+  # a local call that does not skip the proxy fails, as it would behind a dead proxy; GHCR calls keep the proxy
+  cat > "$B/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "curl $*" >> "$LOG"
+[[ -z "${http_proxy:-}" || "$*" != *"//127.0.0.1"* || "$*" == *"--noproxy"* ]] || { echo "asked the proxy" >> "$LOG"; exit 7; }
+case "$*" in *"ghcr.io/token"*) echo '{"token":"anon"}' ;; *"/manifests/"*) printf 200 ;; esac
+STUB
+  http_proxy=http://127.0.0.1:9 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q -- "--noproxy \* .*127.0.0.1:8000" "$LOG"
+  run ! grep -q "asked the proxy" "$LOG"
+}
+
 @test "HELM_TIMEOUT alone still sets the wait, with one warning" {
   unset DEPLOY_TIMEOUT
   HELM_TIMEOUT=7m run --separate-stderr bash "$SCRIPT"
