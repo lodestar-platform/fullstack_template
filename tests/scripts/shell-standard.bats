@@ -1,0 +1,489 @@
+#!/usr/bin/env bats
+# shellcheck shell=bats disable=SC2154,SC2016 # BATS_* are bats's; single quotes hold script text
+# -----------------------------------------------------------------------------
+# shell-standard.bats: every script the template owns follows the shell standard. Each rule is a function that takes files and
+# prints "path:line: what is wrong". One test runs every rule over the owned scripts and expects no line; one test shows every rule
+# on a bad and a good fixture, so a rule that never fails is seen. A script you add is outside the lists below until you add it
+# to one (scripts/README.md, "Writing a script"); a script you delete from the tree is skipped.
+# -----------------------------------------------------------------------------
+
+bats_require_minimum_version 1.5.0
+
+# Owned scripts that are run (people, CI or a container start them).
+OWNED_RUN="
+  infra/adapt/adopt.sh infra/adapt/replace-service-name.sh infra/adapt/replace_service_name.sh
+  infra/runtime/entrypoint.sh
+  infra/security/check-ci-hardening.sh infra/security/generate-vex.sh infra/security/sbom-generate.sh
+  infra/security/scan-licenses.sh infra/security/scan-vulnerabilities.sh infra/security/tools-install.sh
+  infra/security/verify-image-digest.sh
+  infra/security/local/devsec.sh infra/security/local/report.sh infra/security/local/scan-dast.sh
+  infra/security/local/scan-iac.sh infra/security/local/scan-k8s.sh infra/security/local/scan-malware-heuristic.sh
+  infra/security/local/scan-osv.sh infra/security/local/verify-base-images.sh
+  scripts/_skeleton.sh scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
+  scripts/k8s-bootstrap.sh scripts/k8s-env.sh scripts/kind-deploy.sh scripts/kind-up.sh scripts/logs.sh
+  scripts/migrate-to-bootstrap.sh scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh
+  scripts/render-admission-policy.sh scripts/renovate-local.sh scripts/secrets.sh scripts/smoke-test.sh
+  scripts/swagger-ui-sri.sh scripts/tools.sh
+  scripts/docker/debian-fixes.sh scripts/release/cut-release-pr.sh
+  scripts/ci/adopted-copy.sh scripts/ci/build-image.sh scripts/ci/chart-predates-bootstrap.sh
+  scripts/ci/check-placeholder-leftovers.sh scripts/ci/check-secrets.sh scripts/ci/deploy-env.sh
+  scripts/ci/deploy-verify.sh scripts/ci/drift-render.sh scripts/ci/frontend-deployment-id-check.sh
+  scripts/ci/grype-findings.sh scripts/ci/hadolint.sh scripts/ci/hook-run.sh scripts/ci/image-checks-local.sh
+  scripts/ci/image-checks.sh scripts/ci/kind-forward.sh scripts/ci/kubeconform.sh scripts/ci/lighthouse-assert.sh
+  scripts/ci/mask-derived.sh scripts/ci/nested-actions-check.sh scripts/ci/oasdiff.sh scripts/ci/playwright-deps.sh
+  scripts/ci/preview-cleanup.sh scripts/ci/render-floor.sh scripts/ci/rescan-scan.sh scripts/ci/retry.sh
+  scripts/ci/rules-test.sh scripts/ci/shell-lint.sh scripts/ci/squawk.sh scripts/ci/yamllint-values.sh
+"
+# Owned libraries: sourced, never run.
+OWNED_LIB="
+  infra/security/_helpers.sh infra/security/local/lib/origin.sh infra/security/local/lib/ui.sh
+  scripts/lib/common.sh scripts/lib/kind.sh scripts/lib/manifest.sh scripts/lib/sha256.sh scripts/lib/yq.sh
+  scripts/ci/deploy-settings-lib.sh scripts/ci/edge-api-host-lib.sh scripts/ci/migration-job-lib.sh
+  scripts/ci/secrets-files-lib.sh
+"
+# Scripts that do not follow the header rule or the help rule yet. This list only shrinks: a script that now follows the rule must be
+# taken out (a test fails until it is), and a script that is not listed must follow the rule. Never add a script here.
+GAP_HEADER="
+  infra/adapt/adopt.sh
+  infra/adapt/replace_service_name.sh
+  infra/adapt/replace-service-name.sh
+  infra/runtime/entrypoint.sh
+  infra/security/check-ci-hardening.sh
+  infra/security/generate-vex.sh
+  infra/security/local/devsec.sh
+  infra/security/local/report.sh
+  infra/security/local/scan-dast.sh
+  infra/security/local/scan-iac.sh
+  infra/security/local/scan-osv.sh
+  infra/security/sbom-generate.sh
+  infra/security/scan-licenses.sh
+  infra/security/scan-vulnerabilities.sh
+  infra/security/tools-install.sh
+  infra/security/verify-image-digest.sh
+  scripts/certs-local.sh
+  scripts/ci/adopted-copy.sh
+  scripts/ci/build-image.sh
+  scripts/ci/chart-predates-bootstrap.sh
+  scripts/ci/check-placeholder-leftovers.sh
+  scripts/ci/check-secrets.sh
+  scripts/ci/deploy-env.sh
+  scripts/ci/grype-findings.sh
+  scripts/ci/hook-run.sh
+  scripts/ci/image-checks.sh
+  scripts/ci/kubeconform.sh
+  scripts/ci/lighthouse-assert.sh
+  scripts/ci/mask-derived.sh
+  scripts/ci/preview-cleanup.sh
+  scripts/ci/render-floor.sh
+  scripts/ci/rescan-scan.sh
+  scripts/ci/retry.sh
+  scripts/ci/rules-test.sh
+  scripts/ci/shell-lint.sh
+  scripts/ci/yamllint-values.sh
+  scripts/db-backup.sh
+  scripts/e2e.sh
+  scripts/k8s-env.sh
+  scripts/logs.sh
+  scripts/migrate-to-bootstrap.sh
+  scripts/pins-refresh.sh
+  scripts/port-forward.sh
+  scripts/rebuild-and-roll.sh
+  scripts/release/cut-release-pr.sh
+  scripts/secrets.sh
+  scripts/smoke-test.sh
+  scripts/tools.sh
+"
+GAP_HELP="
+  infra/adapt/replace_service_name.sh
+  infra/security/local/report.sh
+  infra/security/local/verify-base-images.sh
+  infra/security/sbom-generate.sh
+  infra/security/scan-licenses.sh
+  infra/security/scan-vulnerabilities.sh
+  scripts/ci/adopted-copy.sh
+  scripts/ci/build-image.sh
+  scripts/ci/deploy-env.sh
+  scripts/ci/deploy-verify.sh
+  scripts/ci/drift-render.sh
+  scripts/ci/grype-findings.sh
+  scripts/ci/hadolint.sh
+  scripts/ci/hook-run.sh
+  scripts/ci/image-checks-local.sh
+  scripts/ci/image-checks.sh
+  scripts/ci/kind-forward.sh
+  scripts/ci/kubeconform.sh
+  scripts/ci/nested-actions-check.sh
+  scripts/ci/rescan-scan.sh
+  scripts/ci/retry.sh
+  scripts/ci/rules-test.sh
+  scripts/ci/shell-lint.sh
+  scripts/ci/yamllint-values.sh
+  scripts/github-settings.sh
+  scripts/k8s-bootstrap.sh
+  scripts/kind-deploy.sh
+  scripts/kind-up.sh
+  scripts/migrate-to-bootstrap.sh
+  scripts/pins-refresh.sh
+  scripts/release/cut-release-pr.sh
+  scripts/swagger-ui-sri.sh
+  scripts/tools.sh
+"
+# Owned scripts that are not held to a rule, each with the reason ("path RULE reason"). The eight frozen infra/security scripts are
+# never edited, so what they lack is named here and nowhere else.
+EXEMPT=(
+  "infra/security/check-ci-hardening.sh S03 frozen script; it collects every finding before it fails, so it runs without -e"
+)
+
+setup() {
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
+  TESTS_DIR="${ROOT}/tests"
+}
+
+# -- helpers ------------------------------------------------------------------------------------------------------------------
+
+# mode_of FILE: the git mode (100755 or 100644) when git tracks the file, else what the file system says.
+mode_of() {
+  local m
+  m="$(git -C "$(dirname "$1")" ls-files -s -- "$(basename "$1")" 2>/dev/null | cut -d' ' -f1)"
+  if [ -n "${m}" ]; then printf '%s' "${m}"; elif [ -x "$1" ]; then printf 100755; else printf 100644; fi
+}
+
+# code_lines FILE: "N:text" for each command line (a continued line is joined; comments, blank lines and heredoc bodies are left out).
+code_lines() {
+  awk -v q="'" '
+    hd != "" { l = $0; sub(/^[ \t]+/, "", l); if (l == hd) hd = ""; next }
+    cont == "" && $0 ~ /^[ \t]*(#|$)/ { next }
+    { if (cont == "") start = NR; line = $0; cont = ""
+      if (line ~ /\\$/) { sub(/\\$/, "", line); acc = acc line; cont = 1; next }
+      acc = acc line
+      print start ":" acc
+      if (match(acc, /<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z_0-9]*/)) {
+        d = substr(acc, RSTART, RLENGTH); sub(/^<<-?[ \t]*["\047]?/, "", d); hd = d }
+      acc = "" }' "$1"
+}
+
+# present LIST: the listed files that exist in this tree, one per line (an adopter may have deleted one).
+present() {
+  local f
+  for f in ${1}; do [ -f "${ROOT}/${f}" ] && printf '%s\n' "${ROOT}/${f}"; done
+  return 0
+}
+
+# without_exempt RULE FILE...: the files that are not exempt from RULE.
+without_exempt() {
+  local rule="$1" f e skip
+  shift
+  for f in "$@"; do
+    skip=""
+    for e in "${EXEMPT[@]}"; do
+      [[ "${e}" == "${f#"${ROOT}"/} ${rule} "* ]] && skip=1
+    done
+    [ -n "${skip}" ] || printf '%s\n' "${f}"
+  done
+}
+
+# -- the rules: each takes files and prints "path:line: what is wrong" --------------------------------------------------------
+
+# S01: a script that is run starts with #!/usr/bin/env bash and is executable in git.
+rule_S01() {
+  local f
+  for f in "$@"; do
+    [ "$(head -n 1 "${f}")" = '#!/usr/bin/env bash' ] || echo "${f#"${ROOT}"/}:1: the first line is not #!/usr/bin/env bash"
+    [ "$(mode_of "${f}")" = 100755 ] || echo "${f#"${ROOT}"/}:1: a script that is run must be executable in git"
+  done
+}
+# S01 for a sourced library: not executable, and its header says that it is sourced.
+rule_S01_lib() {
+  local f
+  for f in "$@"; do
+    [ "$(mode_of "${f}")" = 100644 ] || echo "${f#"${ROOT}"/}:1: a sourced library must not be executable"
+    head -n 15 "${f}" | grep -qiE '^#.*(\bsourced\b|source me)' || echo "${f#"${ROOT}"/}:1: the header must say that the library is sourced"
+  done
+}
+
+# S03: set -Eeuo pipefail is the first command (after the guard that re-runs a script under bash), or a "standard S03" comment gives the reason.
+rule_S03() {
+  local f cl before
+  for f in "$@"; do
+    grep -qE '# standard S03: [^[:space:]]+[[:space:]]+[^[:space:]]+' "${f}" && continue
+    cl="$(code_lines "${f}")"
+    before="$(awk -F: '$2 ~ /^set / { exit } { print }' <<<"${cl}" | grep -vE 'BASH_VERSION|exec bash "\$0"|^[0-9]+:fi$' || true)"
+    if [ -n "${before}" ]; then
+      echo "${f#"${ROOT}"/}:${before%%:*}: a command comes before set -Eeuo pipefail"
+    elif ! grep -qE '^[0-9]+:set -Eeuo pipefail' <<<"${cl}"; then
+      echo "${f#"${ROOT}"/}:1: no set -Eeuo pipefail"
+    fi
+  done
+}
+
+# S12: no getopt call (getopts, the builtin, is fine).
+rule_S12() {
+  local f
+  for f in "$@"; do
+    code_lines "${f}" | grep -E '(^|[^A-Za-z_./-])getopt([[:space:]]|$)' | sed -E "s#^([0-9]+):.*#${f#"${ROOT}"/}:\1: getopt is not portable; use getopts or a while/case loop#"
+  done
+}
+
+# S40: every source line names a library file, never an env file.
+rule_S40() {
+  local f
+  for f in "$@"; do
+    code_lines "${f}" | grep -E '^[0-9]+:[[:space:]]*(source|\.)[[:space:]]+(["$/]|\.\.?/|[A-Za-z_-]+/)' | grep -vE '[A-Za-z0-9_-]+\.sh"?[[:space:]]*(#.*)?$' |
+      sed -E "s#^([0-9]+):.*#${f#"${ROOT}"/}:\1: a source line must name a library .sh file#"
+    code_lines "${f}" | grep -E '^[0-9]+:[[:space:]]*(source|\.)[[:space:]].*\.env' |
+      sed -E "s#^([0-9]+):.*#${f#"${ROOT}"/}:\1: an env file is read as data, never sourced#"
+  done
+}
+
+# S54: every curl call that runs has --max-time, or --connect-timeout with --speed-time where the download is too big for one limit
+# (an options array that holds the limits counts).
+rule_S54() {
+  local f arr cl
+  for f in "$@"; do
+    arr=""
+    cl="$(code_lines "${f}")"
+    grep -qE '=\(.*--max-time' <<<"${cl}" && arr=1
+    grep -E '(^[0-9]+:|[;&|(`]|\$\(|\b(run|retry|command|exec|sudo|timeout [0-9a-z]+)[[:space:]]+)[[:space:]]*curl[[:space:]]' <<<"${cl}" |
+      grep -vE '^[0-9]+:[[:space:]]*(echo|printf|log_[a-z]+|die|warn|fail|ok|cat)[[:space:]]' | grep -v -- '--max-time' | grep -vE -- '--connect-timeout.*--speed-time|--speed-time.*--connect-timeout' |
+      { if [ -n "${arr}" ]; then grep -vE '\[@\]' || true; else cat; fi; } |
+      sed -E "s#^([0-9]+):.*#${f#"${ROOT}"/}:\1: a curl call needs --max-time#"
+  done
+}
+
+# S82: every script is named by a bats or pytest file under TESTS_DIR.
+rule_S82() {
+  local f
+  for f in "$@"; do
+    grep -rqF --include='*.bats' --include='*.py' -- "$(basename "${f}")" "${TESTS_DIR}" || echo "${f#"${ROOT}"/}:1: no bats or pytest file names this script"
+  done
+}
+
+# S91: a deviation comment names the rule and gives a reason on the same line.
+rule_S91() {
+  local f
+  for f in "$@"; do
+    grep -nE '# standard S' "${f}" | grep -vE '# standard S[0-9]{2}: [^[:space:]]+[[:space:]]+[^[:space:]]+' |
+      sed -E "s#^([0-9]+):.*#${f#"${ROOT}"/}:\1: a deviation comment needs a rule id and a reason on the same line#"
+  done
+}
+
+# S92: a library does not share its file name with a script in the folder of a script that sources it.
+rule_S92() {
+  local f line target dir
+  for f in "$@"; do
+    while IFS= read -r line; do
+      target="$(sed -E 's/.*[/"]([A-Za-z0-9_.-]+\.sh)"?[[:space:]]*(#.*)?$/\1/' <<<"${line#*:}")"
+      dir="$(dirname "${f}")"
+      [ -e "${dir}/${target}" ] && [ "$(mode_of "${dir}/${target}")" = 100755 ] && echo "${f#"${ROOT}"/}:${line%%:*}: ${target} is also a script in ${dir#"${ROOT}"/}; the library needs another name"
+    done < <(code_lines "${f}" | grep -E '^[0-9]+:[[:space:]]*(source|\.)[[:space:]]')
+  done
+  return 0
+}
+
+# Header: a script people run names Usage and Exit codes in the comment block at its top.
+rule_header() {
+  local f hdr
+  for f in "$@"; do
+    hdr="$(head -n 60 "${f}" | grep -E '^#')"
+    grep -qiE 'usage' <<<"${hdr}" || echo "${f#"${ROOT}"/}:1: the header does not name Usage"
+    grep -qiE 'exit codes?' <<<"${hdr}" || echo "${f#"${ROOT}"/}:1: the header does not name Exit codes"
+  done
+}
+
+# Help: --help exits 0 and calls no tool (a PATH with coreutils and bash only, HOME in a temp folder).
+rule_help() {
+  local f bin home t out rc
+  bin="${BATS_TEST_TMPDIR}/sandbox-bin"
+  home="${BATS_TEST_TMPDIR}/sandbox-home"
+  mkdir -p "${bin}" "${home}"
+  for t in seq expr tac comm paste fold nproc bash env cat date dirname basename readlink realpath mkdir rm mktemp tr head tail cut wc sort uniq printf id uname ls ln chmod cp mv touch tee tty true false sleep stat timeout; do
+    [ -e "${bin}/${t}" ] || ln -s "$(command -v "${t}")" "${bin}/${t}" 2>/dev/null || true
+  done
+  for f in "$@"; do
+    if ! grep -qE -- '--help|-h\)|-h\|' "${f}"; then
+      echo "${f#"${ROOT}"/}:1: the script has no --help"
+      continue
+    fi
+    out="$(cd "${home}" && env -i HOME="${home}" PATH="${bin}" LC_ALL=C timeout 20 "${bin}/bash" "${f}" --help 2>&1 </dev/null)" && rc=0 || rc=$?
+    [ "${rc}" -eq 0 ] || echo "${f#"${ROOT}"/}:1: --help exits ${rc}, not 0: $(head -n 1 <<<"${out}")"
+    [[ "${out}" != *"command not found"* ]] || echo "${f#"${ROOT}"/}:1: --help calls a tool: $(grep -m1 'command not found' <<<"${out}")"
+  done
+}
+
+# -- the tests ----------------------------------------------------------------------------------------------------------------
+
+# run_rule RULE LIST [GAPS]: the rule over the present, not exempt files of LIST that are not in GAPS.
+run_rule() {
+  local rule="$1" list="$2" gaps="${3:-}" files f g keep=()
+  mapfile -t files < <(present "${list}")
+  mapfile -t files < <(without_exempt "${rule%%_*}" "${files[@]}")
+  for f in "${files[@]}"; do
+    for g in ${gaps}; do [ "${f}" = "${ROOT}/${g}" ] && continue 2; done
+    keep+=("${f}")
+  done
+  "rule_${rule}" "${keep[@]}"
+}
+
+@test "every owned script follows the standard (one line per fault)" {
+  local out="" r files
+  for r in S01 S03 S12 S40 S54 S82 S91 S92; do
+    out+="$(run_rule "${r}" "${OWNED_RUN}")"$'\n'
+  done
+  out+="$(run_rule header "${OWNED_RUN}" "${GAP_HEADER}")"$'\n'
+  out+="$(run_rule help "${OWNED_RUN}" "${GAP_HELP}")"$'\n'
+  for r in S01_lib S12 S40 S54 S82 S91; do
+    out+="$(run_rule "${r}" "${OWNED_LIB}")"$'\n'
+  done
+  out="$(grep . <<<"${out}" || true)"
+  [ -z "${out}" ] || { printf '%s\n' "${out}"; false; }
+  mapfile -t files < <(present "${OWNED_RUN} ${OWNED_LIB}")
+  echo "# deviations: $(cat "${files[@]}" | grep -cE '# standard S[0-9]{2}:' || true)" >&3
+}
+
+@test "a script listed as a header or help gap still has the gap (take it out of the list when it is closed)" {
+  local g out="" f
+  for g in ${GAP_HEADER}; do
+    [ -f "${ROOT}/${g}" ] || continue
+    [ -n "$(rule_header "${ROOT}/${g}")" ] || out+="${g}: follows the header rule now; take it out of GAP_HEADER"$'\n'
+  done
+  for g in ${GAP_HELP}; do
+    [ -f "${ROOT}/${g}" ] || continue
+    [ -n "$(rule_help "${ROOT}/${g}")" ] || out+="${g}: follows the help rule now; take it out of GAP_HELP"$'\n'
+  done
+  [ -z "${out}" ] || { printf '%s' "${out}"; false; }
+}
+
+# In a template tree (not an adopted copy) a script under scripts or infra that no list names is a fault: add it to a list above.
+@test "the template names every script it tracks under scripts and infra" {
+  local pkg="your_""service_name" f missing=""
+  compgen -G "${ROOT}/src/${pkg}/*.py" >/dev/null || skip "an adopted copy: its own scripts are outside the lists"
+  git -C "${ROOT}" rev-parse --git-dir >/dev/null 2>&1 || skip "no git history to list the tracked scripts from"
+  while IFS= read -r f; do
+    [[ " ${OWNED_RUN} ${OWNED_LIB} " == *[[:space:]]"${f}"[[:space:]]* ]] || missing+="${f}: not in OWNED_RUN or OWNED_LIB of tests/scripts/shell-standard.bats"$'\n'
+  done < <(git -C "${ROOT}" ls-files -- 'scripts/*.sh' 'infra/*.sh')
+  [ -z "${missing}" ] || { printf '%s' "${missing}"; false; }
+}
+
+# bad_good RULE BADFILE GOODFILE...: the rule prints a line for the bad file and nothing for the good ones.
+bad_good() {
+  local rule="$1" bad="$2" f
+  shift 2
+  [ -n "$("rule_${rule}" "${bad}")" ] || { echo "${rule}: the bad fixture ${bad##*/} is not caught"; false; }
+  for f in "$@"; do
+    [ -z "$("rule_${rule}" "${f}")" ] || { echo "${rule}: the good fixture ${f##*/} is flagged: $("rule_${rule}" "${f}")"; false; }
+  done
+}
+
+@test "every rule fails on a bad fixture and passes a good one" {
+  local d="${BATS_TEST_TMPDIR}/fx"
+  mkdir -p "${d}/lib" "${d}/t"
+  # shellcheck disable=SC2030 # the rules read ROOT and TESTS_DIR; this test points them at the fixtures
+  ROOT="${d}" TESTS_DIR="${d}/t"
+  # S01
+  printf '#!/bin/sh\n' >"${d}/s01-bad.sh"
+  printf '#!/usr/bin/env bash\n' >"${d}/s01-good.sh"
+  chmod +x "${d}/s01-good.sh"
+  bad_good S01 "${d}/s01-bad.sh" "${d}/s01-good.sh"
+  printf '# a library\n' >"${d}/lib/s01-bad.sh"
+  printf '# Sourced by the scripts; never run.\n' >"${d}/lib/s01-good.sh"
+  bad_good S01_lib "${d}/lib/s01-bad.sh" "${d}/lib/s01-good.sh"
+  chmod +x "${d}/lib/s01-good.sh"
+  [ -n "$(rule_S01_lib "${d}/lib/s01-good.sh")" ]
+  # S03
+  printf '#!/usr/bin/env bash\nset -euo pipefail\n' >"${d}/s03-bad.sh"
+  printf '#!/usr/bin/env bash\nset -Eeuo pipefail\n' >"${d}/s03-good.sh"
+  printf '#!/usr/bin/env bash\n# standard S03: it collects every finding first\nset -uo pipefail\n' >"${d}/s03-good2.sh"
+  bad_good S03 "${d}/s03-bad.sh" "${d}/s03-good.sh" "${d}/s03-good2.sh"
+  # S12
+  printf 'x=$(getopt -o a -- "$@")\n' >"${d}/s12-bad.sh"
+  printf 'while getopts a o; do :; done\n# getopt is not used\n' >"${d}/s12-good.sh"
+  bad_good S12 "${d}/s12-bad.sh" "${d}/s12-good.sh"
+  # S40
+  printf 'source "${HOME}/app.env"\n' >"${d}/s40-bad.sh"
+  printf 'source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"\n' >"${d}/s40-good.sh"
+  bad_good S40 "${d}/s40-bad.sh" "${d}/s40-good.sh"
+  # S54
+  printf 'curl -fsS "${u}"\n' >"${d}/s54-bad.sh"
+  printf 'curl -fsS --max-time 5 "${u}"\n# curl http://x is only a comment\ncat <<EOS\ncurl "${u}" in help text\nEOS\n' >"${d}/s54-good.sh"
+  printf 'opts=(--max-time 5)\ncurl "${opts[@]}" "${u}"\n' >"${d}/s54-good2.sh"
+  bad_good S54 "${d}/s54-bad.sh" "${d}/s54-good.sh" "${d}/s54-good2.sh"
+  # S82
+  printf '#!/usr/bin/env bash\n' >"${d}/s82-bad.sh"
+  printf '#!/usr/bin/env bash\n' >"${d}/s82-good.sh"
+  printf 'run s82-good.sh\n' >"${d}/t/x.bats"
+  bad_good S82 "${d}/s82-bad.sh" "${d}/s82-good.sh"
+  # S91
+  printf '# standard S03: \n' >"${d}/s91-bad.sh"
+  printf '# standard S03: it runs without -e on purpose\n' >"${d}/s91-good.sh"
+  bad_good S91 "${d}/s91-bad.sh" "${d}/s91-good.sh"
+  # S92: a script named like the library the folder sources
+  mkdir -p "${d}/f/lib"
+  printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/redact.sh"\n' >"${d}/f/a.sh"
+  printf '#!/usr/bin/env bash\n' >"${d}/f/redact.sh"
+  chmod +x "${d}/f/redact.sh"
+  mkdir -p "${d}/g/lib"
+  printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/redact.sh"\n' >"${d}/g/a.sh"
+  bad_good S92 "${d}/f/a.sh" "${d}/g/a.sh"
+  # header
+  printf '#!/usr/bin/env bash\n# does a thing\n' >"${d}/h-bad.sh"
+  printf '#!/usr/bin/env bash\n# Usage: h-good.sh\n# Exit codes: 0 done\n' >"${d}/h-good.sh"
+  bad_good header "${d}/h-bad.sh" "${d}/h-good.sh"
+  # help: one script with no --help, one that needs a tool, one that is fine
+  printf '#!/usr/bin/env bash\necho hi\n' >"${d}/p-bad.sh"
+  printf '#!/usr/bin/env bash\nkubectl version\nif [ "$1" = --help ]; then echo usage; fi\n' >"${d}/p-bad2.sh"
+  printf '#!/usr/bin/env bash\nif [ "$1" = --help ]; then echo usage; exit 0; fi\n' >"${d}/p-good.sh"
+  bad_good help "${d}/p-bad.sh" "${d}/p-good.sh"
+  [ -n "$(rule_help "${d}/p-bad2.sh")" ]
+}
+
+# -- the skeleton: scripts/_skeleton.sh, read by every rule above and run here against stubs ------------------------------------
+
+skel_setup() {
+  # shellcheck disable=SC2031 # each test is its own subshell and the one above changed ROOT only inside itself
+  SK="${BATS_TEST_DIRNAME}/../../scripts/_skeleton.sh"
+  STUB_BIN="${BATS_TEST_TMPDIR}/stubs"
+  mkdir -p "${STUB_BIN}" "${BATS_TEST_TMPDIR}/tmp"
+  printf '#!/usr/bin/env bash\necho "curl $*" >>"%s/curl.log"\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && printf abcde >"$2"; shift; done\n' "${BATS_TEST_TMPDIR}" >"${STUB_BIN}/curl"
+  chmod +x "${STUB_BIN}/curl"
+  export PATH="${STUB_BIN}:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/tmp" HOME="${BATS_TEST_TMPDIR}" NO_COLOR=1
+}
+
+@test "skeleton: --help prints usage and exits 0 without a tool" {
+  skel_setup
+  run --separate-stderr "${SK}" --help
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage: scripts/_skeleton.sh"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/curl.log" ]
+}
+
+@test "skeleton: an unknown option prints usage on stderr and exits 2" {
+  skel_setup
+  run --separate-stderr "${SK}" --nope
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"Usage:"* ]]
+}
+
+@test "skeleton: --dry-run prints the fetch, runs no curl and leaves no temp folder" {
+  skel_setup
+  run --separate-stderr "${SK}" --dry-run --url https://example.test/x
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"curl --fail --silent --show-error --max-time 30 --connect-timeout 10"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/curl.log" ]
+  [ -z "$(ls -A "${BATS_TEST_TMPDIR}/tmp")" ]
+}
+
+@test "skeleton: a real run with --yes fetches through curl with its limits and cleans up" {
+  skel_setup
+  run --separate-stderr "${SK}" --yes --url https://example.test/x
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"fetched 5 bytes"* ]]
+  grep -q -- '--max-time 30 --connect-timeout 10' "${BATS_TEST_TMPDIR}/curl.log"
+  [ -z "$(ls -A "${BATS_TEST_TMPDIR}/tmp")" ]
+}
+
+@test "skeleton: no terminal and no --yes declines with exit 2 and runs no curl" {
+  skel_setup
+  run --separate-stderr "${SK}" --url https://example.test/x </dev/null
+  [ "${status}" -eq 2 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/curl.log" ]
+}
