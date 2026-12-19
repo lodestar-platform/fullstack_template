@@ -131,7 +131,7 @@ Values loaded from `.env.local` are **never sourced** (parsed, not executed).
 | `vex`        | Generate / emit VEX (OpenVEX) |
 | `sbomqs`       | Score SBOM quality + NTIA compliance (sbomqs) — *report-only* |
 | `sbom-utility` | Validate the SBOM schema (CycloneDX sbom-utility) — *report-only* |
-| `audit`      | `pip-audit` over the repo's Python deps — *report-only* |
+| `audit`      | `pip-audit` over the locked Python dependencies (`uv.lock` read with `uv export --locked`; else a fully `==`-pinned `requirements.txt`; every version is audited whatever the platform) — *report-only*; `$SEC_OUTPUT_DIR/audit/report.json` has RED, INCOMPLETE, GREEN, SKIPPED or ERROR |
 | `ci-hardening` | Check CI supply-chain hardening |
 | `all`        | Run the whole chain in CI order + apply the fail policy |
 | `clean`      | Remove local security artifacts (never source, `.env.local`, or images). Lists the paths and asks first; `--yes`/`-y` answers, and with no terminal it exits 2 without `--yes`. A `SEC_OUTPUT_DIR` that resolves outside the repo is refused (exit 2) unless `DEVSEC_CLEAN_OUTSIDE=1` |
@@ -148,6 +148,7 @@ and ends on the shared pass/fail `summary` gate.
 | **STOP** (must-succeed / gate-stop) | `sbom`, `vuln`, `vex`, `ci-hardening` | stops the chain **and** fails the gate |
 | **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged (`iac` and `k8s` exit 1 only on a tool error, status ERROR); the chain continues; the gate stays green |
 | **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged; the chain continues; the gate stays green. The summary lists each of these steps as `passed`, `findings` (exit 0 and status RED; for `license` and `audit` also exit 1), `incomplete` (exit 0, status INCOMPLETE), `skipped`, or `could not run` (any other exit code, status ERROR, no report where the scanner always writes one, or a report that cannot be read). `license` writes no `report.json` and `audit` writes one only when it is skipped, so no report is fine for both; `audit` is `skipped` when pip-audit or a Python manifest is missing. When any step is not a plain pass, the last line, `details:`, names the file to read for each (`<scan>/report.json`, `$SEC_OUTPUT_DIR/grant/summary.txt` for `license`), or "its output above" when it has none (always for `audit`) |
+| **REPORT** (warn-continue / report-only) | `osv`, `malware-heuristic`, `iac`, `k8s`, `dast`, `license`, `audit` | is logged; the chain continues; the gate stays green. The summary lists each of these steps as `passed`, `findings` (exit 0 and status RED; for `license` also exit 1), `incomplete` (exit 0, status INCOMPLETE), `skipped`, or `could not run` (any other exit code, status ERROR, no report where the scanner always writes one, or a report that cannot be read). `license` writes no `report.json`, so no report is fine for it; `audit` writes `$SEC_OUTPUT_DIR/audit/report.json` like the scanners, and is `skipped` when pip-audit, uv or the lock file is missing (a fully `==`-pinned `requirements.txt` is audited when there is no `uv.lock`) or nothing is listed. When any step is not a plain pass, the last line, `details:`, names the file to read for each (`<scan>/report.json`, `$SEC_OUTPUT_DIR/grant/summary.txt` for `license`), or "its output above" when it has none |
 
 A VEX document with 0 statements is a **successful** run (exit 0), not a failure.
 Once a STOP step fires, the remaining steps are skipped ("chain already stopped").
@@ -171,7 +172,7 @@ never from a laptop, so there are no `sign`/`attest`/`publish` subcommands.
 | `devsec.sh license`      | `grant` (release.yml) |
 | `devsec.sh vex`          | `vex` (release.yml) |
 | `devsec.sh ci-hardening` | `workflows` job of ci.yml (via `check-ci-hardening.sh`) |
-| `devsec.sh audit`        | `pip-audit` (Python SCA; advisory) |
+| `devsec.sh audit`        | `pip-audit` over the locked dependencies in `uv.lock` (Python SCA; advisory) |
 | `devsec.sh build`        | release.yml `build` (from `.github/container-images.yml`) |
 
 `devsec.sh sbomqs` and `devsec.sh sbom-utility` are **local-only** SBOM-analysis
