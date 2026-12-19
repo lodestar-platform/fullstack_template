@@ -43,7 +43,7 @@ Usage: infra/adapt/replace-service-name.sh [options]
       --dry-run         Show planned changes only
   -h, --help            Show help
 Exit codes: 0 done (also --help); 1 --new-name is missing or invalid; 2 an unknown option or a missing value;
-            a failing adapter ends the run with its own code.
+            127 python3 is missing; a failing adapter ends the run with its own code.
 Examples:
   ./replace-service-name.sh -n awesome_solution
   ./replace-service-name.sh -n awesome_solution --dry-run

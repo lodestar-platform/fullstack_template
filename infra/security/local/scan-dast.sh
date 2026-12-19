@@ -40,7 +40,7 @@ health-checks it, scans, and always tears the app container down. Advisory: a
 finding is reported, not a hard gate (exit 0).
 
 Exit codes: 0 done, skipped (no Docker, no target image, target not ready), or findings (advisory; also --help);
-1 a ZAP tool error or no report; 2 a missing health path or ZAP image, or running as root; 130 and 143 after INT
+1 a ZAP tool error or no report; 2 a missing jq, a missing health path or ZAP image, or running as root; 130 and 143 after INT
 and TERM.
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)

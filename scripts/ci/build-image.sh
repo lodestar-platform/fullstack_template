@@ -37,7 +37,8 @@ context="$(entry_key context)" || exit
 build_args="$(jq -r '(.build_args // {}) | to_entries[] | "\(.key)=\(.value)"' <<<"${entry}")" \
   || die "build-image: jq failed reading build_args of the matrix entry"
 
-created="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "${VCS_REF}")"
+created="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "${VCS_REF}")" \
+  || die "build-image: git cannot show the commit ${VCS_REF}"
 args=()
 if [[ -n "${build_args}" ]]; then
   while IFS= read -r arg; do args+=(--build-arg "${arg}"); done <<<"${build_args}"

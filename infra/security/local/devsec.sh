@@ -1575,7 +1575,7 @@ Local runner for the project's CI supply-chain security steps.
 The CI scripts under infra/security/*.sh are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry; all local
 adaptation lives under infra/security/local/ (this file included).
 
-Exit codes: 0 done (also help); 1 a scan step failed the gate (the summary names it); 2 an unknown subcommand, or a
+Exit codes: 0 done (also help); 1 a scan step failed the gate (the summary names it), or `clean` was answered with no; 2 an unknown subcommand, or a
 refusal (a bad input, a missing tool); any other code is the failing command's own.
 
 Subcommands:

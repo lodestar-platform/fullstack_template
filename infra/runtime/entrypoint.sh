@@ -79,8 +79,8 @@ usage() {
 Usage: entrypoint.sh [--mode backend|frontend|all] [--frontend-impl react|streamlit] [--no-wait]
 
 Exit codes: 0 every server ended with 0 (also --help); 1 a bad .env line, an unknown SERVICE_MODE, a missing tool or
-file; 2 an unknown option or a missing value; 130 and 143 after INT and TERM; a server that ends non-zero ends the run
-with its own code.
+file, or a server that does not answer healthy in time; 2 an unknown option or a missing value; 130 and 143 after INT
+and TERM; a server that ends non-zero ends the run with its own code.
 
 Environment (overridable via .env or -e):
   SERVICE_MODE         backend|frontend|all (default: backend)

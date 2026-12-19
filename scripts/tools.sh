@@ -26,7 +26,7 @@
 # Every name is checked against the pins before anything is downloaded.
 # Exit codes: 0 done (also --help, -h, which print this text), 1 an error (bad checksum, unsafe archive, no pin for a name, a failed mise), 2 misuse (unknown command or
 # option; the usage is printed), 127 a tool that is needed is missing (mise, a python3), curl's own status when a
-# download fails. Callers only test for zero, except the Makefile, which stops on any other.
+# download fails; `mise ARGS` ends with mise's own code. Callers only test for zero, except the Makefile, which stops on any other.
 set -Eeuo pipefail
 case "${1:-}" in -h | --help) sed -n '2,29p' "$0"; exit 0 ;; esac
 

@@ -17,7 +17,7 @@
 # [Unreleased], or the cut result failed its check; 2 RELEASE_PR is no JSON or has no headBranchName; 127 gh, jq or
 # python3 is missing; a failed gh call ends the run with gh's own code.
 set -Eeuo pipefail
-case "${1:-}" in -h | --help) sed -n '2,19p' "$0"; exit 0 ;; esac
+case "${1:-}" in -h | --help) sed -n '2,18p' "$0"; exit 0 ;; esac
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/common.sh

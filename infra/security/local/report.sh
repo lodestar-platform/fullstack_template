@@ -72,7 +72,7 @@ Env:  SEC_OUTPUT_DIR   override the output dir (defaults to config output.base)
       NO_COLOR         disable ANSI colour
 
 Exit codes: 0 done (also --help); 1 no output dir for search, or no such file for jq; 2 an unknown command or a
-missing argument; 127 jq is not on PATH (--help needs no jq); the jq command ends with jq's own code.
+missing argument; 127 jq is not on PATH (--help needs no jq); every view and the jq command end with jq's own code when a report is not valid JSON.
 EOF
 }
 

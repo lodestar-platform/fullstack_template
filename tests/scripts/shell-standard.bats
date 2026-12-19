@@ -244,6 +244,7 @@ rule_s10() {
     help_run "${f}"
     [ "${HELP_RC}" -eq 0 ] || echo "${f#"${ROOT}"/}:1: S10: --help exits ${HELP_RC}, not 0: $(head -n 1 <<<"${HELP_OUT}")"
     [[ "${HELP_OUT}" != *"command not found"* ]] || echo "${f#"${ROOT}"/}:1: S10: --help calls a tool: $(grep -m1 'command not found' <<<"${HELP_OUT}")"
+    ! grep -qE '^ *set -' <<<"${HELP_OUT}" || echo "${f#"${ROOT}"/}:1: S10: the --help text holds a set - line"
   done
 }
 
@@ -357,6 +358,9 @@ bad_good() {
   printf '#!/usr/bin/env bash\nif [ "$1" = --help ]; then sed -n 1p "$0" | grep . | awk 1; exit 0; fi\n' >"${d}/p-good2.sh"
   bad_good S10 "${d}/p-bad.sh" "${d}/p-good.sh" "${d}/p-good2.sh"
   [ -n "$(rule_s10 "${d}/p-bad2.sh")" ]
+  # S10: a help text that runs on into the set -Eeuo line is a fault
+  printf '#!/usr/bin/env bash\n# Usage: p\nset -Eeuo pipefail\nif [ "$1" = --help ]; then sed -n 2,3p "$0"; exit 0; fi\n' >"${d}/p-bad3.sh"
+  [[ "$(rule_s10 "${d}/p-bad3.sh")" == *"set - line"* ]]
 }
 
 # -- the skeleton: scripts/skeleton.sh, read by every rule above and run here against stubs ------------------------------------
