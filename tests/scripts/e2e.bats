@@ -73,7 +73,7 @@ esac'
   stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7
 for _ in $(seq 50); do
   grep -q "^kubectl port-forward" "$STUB_LOG" && [[ -z "${STUB_PF_PID:-}" || -s "$STUB_PF_PID" ]] && break
-  sleep 0.1
+  command -p sleep 0.1 # the real one: some tests replace sleep
 done
 case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
 }
