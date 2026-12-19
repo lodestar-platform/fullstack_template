@@ -1,4 +1,4 @@
-"""The `repo` job runs the bats files of `tests/scripts/`: it must install every pinned tool those tests use, but
+"""The `repo` job runs the bats suites: it must install every pinned tool those tests use, but
 for a bats file that skips there and runs in another job, which must install them instead."""
 
 from __future__ import annotations
