@@ -41,97 +41,18 @@ OWNED_LIB="
   scripts/ci/deploy-settings-lib.sh scripts/ci/edge-api-host-lib.sh scripts/ci/migration-job-lib.sh
   scripts/ci/secrets-files-lib.sh
 "
-# Scripts that do not follow the header rule or the help rule yet. This list only shrinks: a script that now follows the rule must be
-# taken out (a test fails until it is), and a script that is not listed must follow the rule. Never add a script here.
-GAP_HEADER="
-  infra/adapt/adopt.sh
-  infra/adapt/replace_service_name.sh
-  infra/adapt/replace-service-name.sh
-  infra/runtime/entrypoint.sh
-  infra/security/check-ci-hardening.sh
-  infra/security/generate-vex.sh
-  infra/security/local/devsec.sh
-  infra/security/local/report.sh
-  infra/security/local/scan-dast.sh
-  infra/security/local/scan-iac.sh
-  infra/security/local/scan-osv.sh
-  infra/security/sbom-generate.sh
-  infra/security/scan-licenses.sh
-  infra/security/scan-vulnerabilities.sh
-  infra/security/tools-install.sh
-  infra/security/verify-image-digest.sh
-  scripts/certs-local.sh
-  scripts/ci/adopted-copy.sh
-  scripts/ci/build-image.sh
-  scripts/ci/chart-predates-bootstrap.sh
-  scripts/ci/check-placeholder-leftovers.sh
-  scripts/ci/check-secrets.sh
-  scripts/ci/deploy-env.sh
-  scripts/ci/grype-findings.sh
-  scripts/ci/hook-run.sh
-  scripts/ci/image-checks.sh
-  scripts/ci/kubeconform.sh
-  scripts/ci/lighthouse-assert.sh
-  scripts/ci/mask-derived.sh
-  scripts/ci/preview-cleanup.sh
-  scripts/ci/render-floor.sh
-  scripts/ci/rescan-scan.sh
-  scripts/ci/retry.sh
-  scripts/ci/rules-test.sh
-  scripts/ci/shell-lint.sh
-  scripts/ci/yamllint-values.sh
-  scripts/db-backup.sh
-  scripts/e2e.sh
-  scripts/k8s-env.sh
-  scripts/logs.sh
-  scripts/migrate-to-bootstrap.sh
-  scripts/pins-refresh.sh
-  scripts/port-forward.sh
-  scripts/rebuild-and-roll.sh
-  scripts/release/cut-release-pr.sh
-  scripts/secrets.sh
-  scripts/smoke-test.sh
-  scripts/tools.sh
-"
-GAP_HELP="
-  infra/adapt/replace_service_name.sh
-  infra/security/local/report.sh
-  infra/security/local/verify-base-images.sh
-  infra/security/sbom-generate.sh
-  infra/security/scan-licenses.sh
-  infra/security/scan-vulnerabilities.sh
-  scripts/ci/adopted-copy.sh
-  scripts/ci/build-image.sh
-  scripts/ci/deploy-env.sh
-  scripts/ci/deploy-verify.sh
-  scripts/ci/drift-render.sh
-  scripts/ci/grype-findings.sh
-  scripts/ci/hadolint.sh
-  scripts/ci/hook-run.sh
-  scripts/ci/image-checks-local.sh
-  scripts/ci/image-checks.sh
-  scripts/ci/kind-forward.sh
-  scripts/ci/kubeconform.sh
-  scripts/ci/nested-actions-check.sh
-  scripts/ci/rescan-scan.sh
-  scripts/ci/retry.sh
-  scripts/ci/rules-test.sh
-  scripts/ci/shell-lint.sh
-  scripts/ci/yamllint-values.sh
-  scripts/github-settings.sh
-  scripts/k8s-bootstrap.sh
-  scripts/kind-deploy.sh
-  scripts/kind-up.sh
-  scripts/migrate-to-bootstrap.sh
-  scripts/pins-refresh.sh
-  scripts/release/cut-release-pr.sh
-  scripts/swagger-ui-sri.sh
-  scripts/tools.sh
-"
 # Owned scripts that are not held to a rule, each with the reason ("path RULE reason"). The eight frozen infra/security scripts are
 # never edited, so what they lack is named here and nowhere else.
 EXEMPT=(
   "infra/security/check-ci-hardening.sh S03 frozen script; it collects every finding before it fails, so it runs without -e"
+  "infra/security/check-ci-hardening.sh S02 frozen script; it names no exit codes"
+  "infra/security/generate-vex.sh S02 frozen script; it names no exit codes"
+  "infra/security/sbom-generate.sh S02 frozen script; it names no usage and no exit codes"
+  "infra/security/sbom-generate.sh S10 frozen script; --help exits 2"
+  "infra/security/scan-licenses.sh S02 frozen script; it names no usage and no exit codes"
+  "infra/security/scan-licenses.sh S10 frozen script; --help exits 2"
+  "infra/security/scan-vulnerabilities.sh S02 frozen script; it names no usage and no exit codes"
+  "infra/security/scan-vulnerabilities.sh S10 frozen script; --help exits 2"
 )
 
 setup() {
@@ -280,57 +201,67 @@ rule_s92() {
   return 0
 }
 
-# Header: a script people run names Usage and Exit codes in the comment block at its top.
-rule_header() {
-  local f hdr
-  for f in "$@"; do
-    hdr="$(head -n 60 "${f}" | grep -E '^#')"
-    grep -qiE 'usage' <<<"${hdr}" || echo "${f#"${ROOT}"/}:1: the header does not name Usage"
-    grep -qiE 'exit codes?' <<<"${hdr}" || echo "${f#"${ROOT}"/}:1: the header does not name Exit codes"
+# sandbox: a PATH with the system tools every machine has (coreutils, bash, sed, grep, awk) and none of the template's tools, and a HOME
+# in a temp folder. Sets SBOX_BIN and SBOX_HOME.
+sandbox() {
+  local t
+  SBOX_BIN="${BATS_TEST_TMPDIR}/sandbox-bin"
+  SBOX_HOME="${BATS_TEST_TMPDIR}/sandbox-home"
+  mkdir -p "${SBOX_BIN}" "${SBOX_HOME}"
+  for t in seq expr tac comm paste fold nproc bash env cat date dirname basename readlink realpath mkdir rm mktemp tr head tail cut wc sort uniq printf id uname ls ln chmod cp mv touch tee tty true false sleep stat timeout sed grep awk; do
+    [ -e "${SBOX_BIN}/${t}" ] || ln -s "$(command -v "${t}")" "${SBOX_BIN}/${t}" 2>/dev/null || true
   done
 }
 
-# Help: --help exits 0 and calls no tool (a PATH with coreutils and bash only, HOME in a temp folder).
-rule_help() {
-  local f bin home t out rc
-  bin="${BATS_TEST_TMPDIR}/sandbox-bin"
-  home="${BATS_TEST_TMPDIR}/sandbox-home"
-  mkdir -p "${bin}" "${home}"
-  for t in seq expr tac comm paste fold nproc bash env cat date dirname basename readlink realpath mkdir rm mktemp tr head tail cut wc sort uniq printf id uname ls ln chmod cp mv touch tee tty true false sleep stat timeout; do
-    [ -e "${bin}/${t}" ] || ln -s "$(command -v "${t}")" "${bin}/${t}" 2>/dev/null || true
+# help_run FILE: runs FILE --help in the sandbox; sets HELP_OUT (stdout and stderr) and HELP_RC.
+help_run() {
+  sandbox
+  HELP_OUT="$(cd "${SBOX_HOME}" && env -i HOME="${SBOX_HOME}" PATH="${SBOX_BIN}" LC_ALL=C timeout 20 "${SBOX_BIN}/bash" "$1" --help 2>&1 </dev/null)" && HELP_RC=0 || HELP_RC=$?
+}
+
+# S02: a script people run names Usage and Exit codes in its whole leading comment block (up to the first command) or in what --help prints.
+rule_s02() {
+  local f hdr
+  for f in "$@"; do
+    hdr="$(awk 'NR > 1 && /^[ \t]*[^# \t]/ { exit } /^#/' "${f}")"
+    if grep -qE -- '--help|-h\)|-h\|' "${f}"; then
+      help_run "${f}"
+      [ "${HELP_RC}" -eq 0 ] && hdr+=$'\n'"${HELP_OUT}"
+    fi
+    grep -qiE 'usage' <<<"${hdr}" || echo "${f#"${ROOT}"/}:1: S02: neither the header nor --help names Usage"
+    grep -qiE 'exit (codes?|status)' <<<"${hdr}" || echo "${f#"${ROOT}"/}:1: S02: neither the header nor --help names Exit codes"
   done
+}
+
+# S10: --help exits 0 and calls no tool (a PATH with the system tools only, HOME in a temp folder).
+rule_s10() {
+  local f
   for f in "$@"; do
     if ! grep -qE -- '--help|-h\)|-h\|' "${f}"; then
-      echo "${f#"${ROOT}"/}:1: the script has no --help"
+      echo "${f#"${ROOT}"/}:1: S10: the script has no --help"
       continue
     fi
-    out="$(cd "${home}" && env -i HOME="${home}" PATH="${bin}" LC_ALL=C timeout 20 "${bin}/bash" "${f}" --help 2>&1 </dev/null)" && rc=0 || rc=$?
-    [ "${rc}" -eq 0 ] || echo "${f#"${ROOT}"/}:1: --help exits ${rc}, not 0: $(head -n 1 <<<"${out}")"
-    [[ "${out}" != *"command not found"* ]] || echo "${f#"${ROOT}"/}:1: --help calls a tool: $(grep -m1 'command not found' <<<"${out}")"
+    help_run "${f}"
+    [ "${HELP_RC}" -eq 0 ] || echo "${f#"${ROOT}"/}:1: S10: --help exits ${HELP_RC}, not 0: $(head -n 1 <<<"${HELP_OUT}")"
+    [[ "${HELP_OUT}" != *"command not found"* ]] || echo "${f#"${ROOT}"/}:1: S10: --help calls a tool: $(grep -m1 'command not found' <<<"${HELP_OUT}")"
   done
 }
 
 # -- the tests ----------------------------------------------------------------------------------------------------------------
 
-# run_rule RULE LIST [GAPS]: the rule over the present, not exempt files of LIST that are not in GAPS.
+# run_rule RULE LIST: the rule over the present, not exempt files of LIST.
 run_rule() {
-  local rule="$1" list="$2" gaps="${3:-}" files f g keep=()
+  local rule="$1" list="$2" files
   mapfile -t files < <(present "${list}")
   mapfile -t files < <(without_exempt "${rule%%_*}" "${files[@]}")
-  for f in "${files[@]}"; do
-    for g in ${gaps}; do [ "${f}" = "${ROOT}/${g}" ] && continue 2; done
-    keep+=("${f}")
-  done
-  "rule_${rule,,}" "${keep[@]}"
+  "rule_${rule,,}" "${files[@]}"
 }
 
 @test "every owned script follows the standard (one line per fault)" {
   local out="" r files
-  for r in S01 S03 S12 S40 S54 S82 S91 S92; do
+  for r in S01 S02 S03 S10 S12 S40 S54 S82 S91 S92; do
     out+="$(run_rule "${r}" "${OWNED_RUN}")"$'\n'
   done
-  out+="$(run_rule header "${OWNED_RUN}" "${GAP_HEADER}")"$'\n'
-  out+="$(run_rule help "${OWNED_RUN}" "${GAP_HELP}")"$'\n'
   for r in S01_lib S12 S40 S54 S82 S91; do
     out+="$(run_rule "${r}" "${OWNED_LIB}")"$'\n'
   done
@@ -338,19 +269,6 @@ run_rule() {
   [ -z "${out}" ] || { printf '%s\n' "${out}"; false; }
   mapfile -t files < <(present "${OWNED_RUN} ${OWNED_LIB}")
   echo "# deviations: $(cat "${files[@]}" | grep -cE '# standard S[0-9]{2}:' || true)" >&3
-}
-
-@test "a script listed as a header or help gap still has the gap (take it out of the list when it is closed)" {
-  local g out="" f
-  for g in ${GAP_HEADER}; do
-    [ -f "${ROOT}/${g}" ] || continue
-    [ -n "$(rule_header "${ROOT}/${g}")" ] || out+="${g}: follows the header rule now; take it out of GAP_HEADER"$'\n'
-  done
-  for g in ${GAP_HELP}; do
-    [ -f "${ROOT}/${g}" ] || continue
-    [ -n "$(rule_help "${ROOT}/${g}")" ] || out+="${g}: follows the help rule now; take it out of GAP_HELP"$'\n'
-  done
-  [ -z "${out}" ] || { printf '%s' "${out}"; false; }
 }
 
 # In a template tree (not an adopted copy) a script under scripts or infra that no list names is a fault: add it to a list above.
@@ -424,16 +342,21 @@ bad_good() {
   mkdir -p "${d}/g/lib"
   printf '#!/usr/bin/env bash\nsource "$(dirname "$0")/lib/redact.sh"\n' >"${d}/g/a.sh"
   bad_good S92 "${d}/f/a.sh" "${d}/g/a.sh"
-  # header
+  # S02: usage and exit codes in a long leading block, or in what --help prints; neither is a fault
   printf '#!/usr/bin/env bash\n# does a thing\n' >"${d}/h-bad.sh"
   printf '#!/usr/bin/env bash\n# Usage: h-good.sh\n# Exit codes: 0 done\n' >"${d}/h-good.sh"
-  bad_good header "${d}/h-bad.sh" "${d}/h-good.sh"
-  # help: one script with no --help, one that needs a tool, one that is fine
+  { printf '#!/usr/bin/env bash\n'; printf '# line\n%.0s' {1..70}; printf '# Usage: h-long.sh\n# Exit codes: 0 done\nset -e\n'; } >"${d}/h-long.sh"
+  printf '#!/usr/bin/env bash\nset -e\nif [ "$1" = --help ]; then echo "Usage: h-help.sh; Exit codes: 0 done"; exit 0; fi\n' >"${d}/h-help.sh"
+  printf '#!/usr/bin/env bash\nset -e\n# Usage: after the first command\n# Exit codes: 0\n' >"${d}/h-late.sh"
+  bad_good S02 "${d}/h-bad.sh" "${d}/h-good.sh" "${d}/h-long.sh" "${d}/h-help.sh"
+  [ -n "$(rule_s02 "${d}/h-late.sh")" ]
+  # S10: one script with no --help, one that needs a tool, one that is fine, one that uses sed, grep and awk (on the sandbox PATH)
   printf '#!/usr/bin/env bash\necho hi\n' >"${d}/p-bad.sh"
   printf '#!/usr/bin/env bash\nkubectl version\nif [ "$1" = --help ]; then echo usage; fi\n' >"${d}/p-bad2.sh"
   printf '#!/usr/bin/env bash\nif [ "$1" = --help ]; then echo usage; exit 0; fi\n' >"${d}/p-good.sh"
-  bad_good help "${d}/p-bad.sh" "${d}/p-good.sh"
-  [ -n "$(rule_help "${d}/p-bad2.sh")" ]
+  printf '#!/usr/bin/env bash\nif [ "$1" = --help ]; then sed -n 1p "$0" | grep . | awk 1; exit 0; fi\n' >"${d}/p-good2.sh"
+  bad_good S10 "${d}/p-bad.sh" "${d}/p-good.sh" "${d}/p-good2.sh"
+  [ -n "$(rule_s10 "${d}/p-bad2.sh")" ]
 }
 
 # -- the skeleton: scripts/skeleton.sh, read by every rule above and run here against stubs ------------------------------------
@@ -445,6 +368,7 @@ skel_setup() {
   mkdir -p "${STUB_BIN}" "${BATS_TEST_TMPDIR}/tmp"
   printf '#!/usr/bin/env bash\necho "curl $*" >>"%s/curl.log"\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && printf abcde >"$2"; shift; done\n' "${BATS_TEST_TMPDIR}" >"${STUB_BIN}/curl"
   chmod +x "${STUB_BIN}/curl"
+  unset DRY_RUN LIB_ASSUME_YES LIB_BREAK_GLASS GITHUB_ACTIONS GITHUB_STEP_SUMMARY
   export PATH="${STUB_BIN}:${PATH}" TMPDIR="${BATS_TEST_TMPDIR}/tmp" HOME="${BATS_TEST_TMPDIR}" NO_COLOR=1
 }
 
@@ -482,8 +406,9 @@ skel_setup() {
 }
 
 @test "skeleton: no terminal and no --yes declines with exit 2 and runs no curl" {
+  command -v setsid >/dev/null || skip "setsid is missing"
   skel_setup
-  run --separate-stderr "${SK}" --url https://example.test/x </dev/null
+  run --separate-stderr setsid -w "${SK}" --url https://example.test/x </dev/null
   [ "${status}" -eq 2 ]
   [ ! -e "${BATS_TEST_TMPDIR}/curl.log" ]
 }
