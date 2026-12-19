@@ -1,4 +1,4 @@
-"""The `repo` job runs `bats tests/scripts/`: it must install every pinned tool those tests use, but
+"""The `repo` job runs the bats suites: it must install every pinned tool those tests use, but
 for a bats file that skips there and runs in another job, which must install them instead."""
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ STUBBED = {
     "pnpm": "named in image-checks.sh's list of binaries an image must not hold; nothing runs it",
     "kubeconform": "in kubeconform.sh's install hint; sha256.bats stops it at its pin check",
     "hadolint": "the hadolint-script tests put a stub hadolint on PATH",
+    "yamllint": "the yamllint-values tests put a stub yamllint on PATH",
     "k8s-openapi": "sha256.bats gives kubeconform.sh a fixture spec in place of the pinned one",
 }
 # Bats files that skip in the `repo` job and run in another one, named here with its reason.
@@ -109,7 +110,7 @@ def test_a_bats_file_run_elsewhere_is_run_by_that_job() -> None:
 
 
 def test_the_adopted_job_installs_every_tool_the_copys_bats_suites_use() -> None:
-    """The `adopted` job runs the copy's `bats tests/scripts/` off pull requests."""
+    """The `adopted` job runs the bats files of the copy's `tests/scripts/` off pull requests."""
     tools = pinned_tools()
     installed = repo_job_tools("adopted")
     for bats in sorted((REPO / "tests" / "scripts").glob("*.bats")):

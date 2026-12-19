@@ -248,15 +248,15 @@ and the values its deploy passes, run `scripts/migrate-to-bootstrap.sh` once per
 
 ```bash
 # Check everything and print the steps and what it would keep; changes nothing.
-scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values values.secret.yaml --dry-run
+scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/your-service-name/values.secret.yaml --dry-run
 # Migrate, with the deploy's own values (yours: the secret values and the image digests).
-scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values values.secret.yaml
+scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/your-service-name/values.secret.yaml
 ```
 
 `--context` is required: every helm and kubectl call gets it, and the confirmation and the dry run
 name it with its cluster's server. Pass the values the deploy of this chart version passes after the
 env's values file: your secret values (or `secrets.existingSecret`) and the images it deploys, for
-example `--values values.secret.yaml --set images.backend.digest=sha256:…`. `--set` and `--set-string` reach the bootstrap render too (as `--chart-set` and `--chart-set-string`), so it renders the app's RBAC from the values the upgrades use. Without any it refuses
+example `--values charts/your-service-name/values.secret.yaml --set images.backend.digest=sha256:…`. `--set` and `--set-string` reach the bootstrap render too (as `--chart-set` and `--chart-set-string`), so it renders the app's RBAC from the values the upgrades use. Without any it refuses
 (an upgrade without the secret values would empty the app's Secrets), unless `--env-values-only` says
 `values.<env>.yaml` is all the deploy passes. Its bootstrap render takes each `--values` as `--chart-values`, and the files you pass to `scripts/k8s-bootstrap.sh --values` (for example `gmpClusterRules`, the deployer's name) go in with `--bootstrap-values`, repeatable: pass the same ones, or step 2 applies other RBAC than your own bootstrap run. The script:
 1. refuses unless the context is in the kubeconfig, the namespace is not another env's, the release
@@ -327,7 +327,8 @@ the command it would run).
 The chart in a real cluster: [`kind`](https://kind.sigs.k8s.io) with a pinned node image, the same
 sequence locally and in CI. The cluster is always named `fst` and its kubeconfig is always
 `.local/kind/kubeconfig` (gitignored): every kind call passes `--name fst` and `--kubeconfig`, so
-nothing writes `~/.kube/config` and no call lists or touches another cluster. Needs docker and the
+nothing writes `~/.kube/config` and no call lists or touches another cluster. Needs bash 4 or newer (on macOS:
+`brew install bash`), docker and the
 pinned tools (`make tools`: kind, ct, Helm, yq, both kubectl pins, the CRD sources; cosign and the Kyverno chart for the admission test).
 
 ```bash
@@ -389,7 +390,10 @@ password is generated once into `.local/kind/values.yaml` and kept with the clus
 commit's chart is installed with its own `values.local.yaml`, and only those of this run's overrides
 (the built images, the scrape peers) that its `values.yaml` knows. After the first `helm test` the
 run creates a Job from each backup CronJob, as admin: the backup must write a dump and the verify
-Job must restore that same dump.
+Job must restore that same dump. Then `scripts/db-backup.sh` runs as admin against the same database, with
+the chart's PostgreSQL client image (by digest) as its fetch Pod: it must save exactly one `.sql.gz` that `gzip -t`
+accepts and that ends with `-- PostgreSQL database dump complete`, and leave no `backup-fetch-` Pod or `-ondemand-`
+Job behind.
 
 **`helm test`** (`templates/tests/release-test.yaml`) renders only with `tests.enabled` (off by
 default; `values.local.yaml` and the kind run turn it on), so no dev, qa or production release
@@ -500,7 +504,11 @@ to be gone and for its replacement to be ready while the load runs. The deleted 
 connections (from the load Pod, or from the WAF), so it served load: kube-proxy picks a Pod per
 connection, and the WAF's two or three upstream connections can all land on the other Pod. If the
 first ready Pod has none, the other is deleted instead; if neither has, the run fails as inconclusive. A connection the server closes
-cleanly is replaced; a refused or reset one, a 5xx answer or a timeout fails the test, as do too few
+cleanly is replaced. One thing is resent: a `GET` reset on a keep-alive connection that had answered before, with no byte of
+its answer read, is sent again once on a new connection and counted, with the time from its write to the reset (a server closing its idle connections on SIGTERM
+resets a request written at that instant; the cause is the [WAF upstream paragraph](./security.md#runtime-application-protection-dast--waf)).
+The test fails on more than two resends in a run, one earlier than the delete plus the victim's `preStop` seconds minus 1 s or later than the moment the Pod was gone plus 1 s, one through the WAF (its Pod is not deleted) and one of a write. It cannot tell this race from a server that drops a request it is handling at that same moment. Any other refused or reset connection (a new one, a second
+failure, a reset after part of an answer, a write's), a 5xx answer or a timeout fails the test, as do too few
 answers (every answer below 500 counts, 429 included) before the delete or after the Pod was gone,
 and a Pod never seen Terminating. Through the WAF the load Pod also sends `POST`s (5 a second, each a new
 item with a unique name, over two keep-alive connections) to the API route, which the WAF sends to its writes
@@ -514,9 +522,11 @@ Job's Pod (the backend image, restricted), admitted by the same two test Network
 the test's duration and deleted after. It needs `kubectl exec` (it reads the Pods' sockets), so it runs
 with the kind cluster's admin kubeconfig: the deployer role cannot exec. `make test` never collects `tests/k8s`.
 
-What it proves on kind: no `GET` fails across a normal Pod deletion, through the Service and
-through the WAF, with keep-alive clients, and no `POST` fails through the WAF's writes cluster. Its WAF
-case found Envoy reusing a connection the backend was closing; `GET` is resent on that reset and writes
+A failing run's message has the deleted Pod's log (followed from before the delete, as it cannot be read afterwards), and the WAF's (through the WAF) and the backend's log lines from the delete to 10 s after the Pod was gone, 200 lines of each, sorted by time and centred on the first failure or resend (else on the delete plus the `preStop` seconds); a line that may hold a secret or a header is withheld, and a log that cannot be read is said so.
+
+What it proves on kind: no `GET` is lost across a normal Pod deletion, through the Service and
+through the WAF, with keep-alive clients (through the Service, up to two are resent after a reset on a reused connection, each reported; through the WAF none), and no `POST` fails through the WAF's writes cluster. Its WAF
+case found Envoy reusing a connection the backend was closing; the WAF resends a `GET` on that reset and writes
 take their own path ([the WAF's upstream](./security.md#runtime-application-protection-dast--waf)). With
 the raised limit every answer is the backend's own: in our runs 800 of 800 reads answered `200` in each
 case and 200 of 200 writes `201`, no `429` (under the default limit 70 to 75% of the answers were the

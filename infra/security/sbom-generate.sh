@@ -41,12 +41,6 @@ OUT_LOG_DIR="${SEC_OUTPUT_DIR}/logs"
 SBOM_FORMAT="${SBOM_FORMAT:-$(cfg '.sbom.format')}"
 [[ -z "$SBOM_FORMAT" ]] && SBOM_FORMAT="cyclonedx-json"
 
-if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
-  IFS=', ' read -r -a PROJECTS <<< "$SBOM_PROJECT_PATHS"
-else
-  mapfile -t PROJECTS < <(cfg '.paths.projects[]')
-fi
-
 SBOM_ENABLE_ROOT="${SBOM_ENABLE_ROOT:-$(cfg '.sbom.enable.root')}"
 SBOM_ENABLE_PROJECT="${SBOM_ENABLE_PROJECT:-$(cfg '.sbom.enable.project')}"
 SBOM_ENABLE_IMAGE="${SBOM_ENABLE_IMAGE:-$(cfg '.sbom.enable.image')}"
@@ -69,13 +63,6 @@ VERBOSE=false
 
 export SYFT_CHECK_FOR_APP_UPDATE="${SYFT_CHECK_FOR_APP_UPDATE:-false}"
 
-case "$SBOM_FORMAT" in
-  cyclonedx-json) SBOM_EXT="cdx" ;;
-  spdx-json)      SBOM_EXT="spdx" ;;
-  syft-json)      SBOM_EXT="syft" ;;
-  *) die "Unsupported SBOM format: $SBOM_FORMAT" ;;
-esac
-
 # ---------- Usage ----------
 usage() {
   cat <<'USAGE'
@@ -90,13 +77,13 @@ Description:
 
 Options:
   -R  Root directory (default: .)
-  -p  Project paths (CSV/space-separated)
+  -p  Project paths (CSV/space-separated); turns project SBOMs on
   -O  Output directory (default: output/security)
   -F  SBOM format (cyclonedx-json|spdx-json|syft-json)
   -s  scan.env path (default: scan.env)
   -d  image-digests.env path (default: image-digests.env)
   -q  Quiet
-  -v  Verbose
+  -v  Verbose: log each syft command on stderr (credentials hidden in these lines only; no shell trace)
   -h  Help
 
 Environment:
@@ -123,7 +110,7 @@ lib_banner "sbom-generate" "Portable SBOM generation (image-first, config-driven
 while getopts ":R:p:O:F:s:d:qvh" opt; do
   case "$opt" in
     R) ROOT_DIR="$OPTARG" ;;
-    p) SBOM_PROJECT_PATHS="$OPTARG" ;;
+    p) SBOM_PROJECT_PATHS="$OPTARG"; SBOM_ENABLE_PROJECT=true ;;  # an explicit -p turns project SBOMs on
     O) SEC_OUTPUT_DIR="$OPTARG"; OUT_SBOM_DIR="$SEC_OUTPUT_DIR/sbom"; OUT_LOG_DIR="$SEC_OUTPUT_DIR/logs" ;;
     F) SBOM_FORMAT="$OPTARG" ;;
     s) SCAN_ENV_PATH="$OPTARG" ;;
@@ -135,7 +122,23 @@ while getopts ":R:p:O:F:s:d:qvh" opt; do
     :)  die "Option -$OPTARG requires an argument" ;;
   esac
 done
-$VERBOSE && set -x
+shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
+
+# The project list is built after the CLI, so -p takes effect.
+if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
+  IFS=', ' read -r -a PROJECTS <<< "$SBOM_PROJECT_PATHS"
+else
+  mapfile -t PROJECTS < <(cfg '.paths.projects[]')
+fi
+
+# -F is parsed above, so the extension follows it.
+case "$SBOM_FORMAT" in
+  cyclonedx-json) SBOM_EXT="cdx" ;;
+  spdx-json)      SBOM_EXT="spdx" ;;
+  syft-json)      SBOM_EXT="syft" ;;
+  *) die "Unsupported SBOM format: $SBOM_FORMAT" ;;
+esac
 
 # ---------- Pre-flight ----------
 # Use the shared runtime's need_cmd (names every missing command at once)
@@ -154,6 +157,36 @@ exec 3>&2
 exec 2> >(tee -a "$LOG_FILE" >&2)
 
 # ---------- Helpers ----------
+# -v: one "cmd:" line per scanner command on stderr, each argument quoted with %q. No environment
+# values. In an argument that is not an option, a path or a dir:/file:/sbom: source, everything up to
+# the last @ (user:password@, a token) and everything after a ? is hidden (***); when a ? comes
+# before an @ only the scheme and *** are shown. A trailing @sha256:<digest> and a leading scheme
+# (https://, registry:, docker:) stay readable.
+vlog_cmd() {
+  $VERBOSE || return 0
+  local a d q out="" m=__REDACTED__ s
+  for a in "$@"; do
+    d=""
+    if [[ "$a" =~ ^(.*)(@sha256:[0-9a-f]{64})$ ]]; then a="${BASH_REMATCH[1]}" d="${BASH_REMATCH[2]}"; fi
+    case "$a" in
+      -* | /* | ./* | ../* | dir:* | file:* | sbom:*) ;;
+      *)
+        s=""
+        [[ "$a" =~ ^([A-Za-z][A-Za-z0-9+.-]*://|registry:|docker:) ]] && s="${BASH_REMATCH[1]}"
+        if [[ "$a" == *\?*@* ]]; then
+          a="${s}${m}"
+        else
+          [[ "$a" == *\?* ]] && a="${a%%\?*}?${m}"
+          [[ "$a" == *@* ]] && a="${s}${m}@${a##*@}"
+        fi
+        ;;
+    esac
+    q="$(printf '%q' "$a")"
+    out+="${q//"$m"/***}${d} "
+  done
+  printf 'cmd: %s\n' "${out% }" >&2
+}
+
 validate_sbom_json() {
   local file="$1" fmt="$2"
 
@@ -182,6 +215,7 @@ run_syft_atomic() {
     -o "$fmt"
   )
 
+  vlog_cmd syft "${args[@]}"
   if $QUIET; then
     SYFT_CHECK_FOR_APP_UPDATE=false syft "${args[@]}" >"$tmp" 2>>"$LOG_FILE"
   else
