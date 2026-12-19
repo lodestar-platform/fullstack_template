@@ -46,6 +46,14 @@ N5.3 infra/security/_helpers.sh:summary  # frozen: AGENTS.md rule 6
 N5.3 infra/security/_helpers.sh:timestamp  # frozen: AGENTS.md rule 6
 N5.3 infra/security/_helpers.sh:trap_err  # frozen: AGENTS.md rule 6
 N5.3 infra/security/_helpers.sh:warn  # frozen: AGENTS.md rule 6
+N5.3 infra/security/_helpers.sh:_sec_env_register  # frozen: AGENTS.md rule 6; the file keeps flat names
+N5.3 infra/security/_helpers.sh:_sec_mask  # frozen: AGENTS.md rule 6; the file keeps flat names
+N5.3 infra/security/_helpers.sh:_sec_redact_insert  # frozen: AGENTS.md rule 6; the file keeps flat names
+N5.3 infra/security/_helpers.sh:_sec_redact_line  # frozen: AGENTS.md rule 6; the file keeps flat names
+N5.3 infra/security/_helpers.sh:_sec_redact_stream  # frozen: AGENTS.md rule 6; the file keeps flat names
+N5.3 infra/security/_helpers.sh:_sec_redact_url_value  # frozen: AGENTS.md rule 6; the file keeps flat names
+N5.3 infra/security/_helpers.sh:helpers_redact_add  # frozen: AGENTS.md rule 6; the file keeps flat names
+N5.3 infra/security/_helpers.sh:helpers_redact_add_url  # frozen: AGENTS.md rule 6; the file keeps flat names
 N3.6 infra/security/sbom-generate.sh:SBOM_ENABLE_*  # frozen: AGENTS.md rule 6
 N5.2 infra/security/scan-vulnerabilities.sh:GROUPING  # frozen: AGENTS.md rule 6
 N2.5 wiki/ROADMAP-supply-chain.md  # frozen: scan-vulnerabilities.sh and verify-image-digest.sh name this path (AGENTS.md rule 6)
