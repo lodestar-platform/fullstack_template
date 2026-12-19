@@ -41,7 +41,7 @@ jobs:
         run: |
           args=(--check)
           if [[ -n "$BASE_SHA" ]]; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            scripts/ci/retry.sh 3 5 60 git fetch --no-tags --depth=1 origin "$BASE_SHA"
             args+=(--base "$BASE_SHA")
           fi
           scripts/pins-refresh.sh "${args[@]}"
