@@ -16,6 +16,10 @@ setup() {
   # exits with STUB_SC_SH_RC for a plain-script run, STUB_SC_BATS_RC for the "-s bash" run
   stub shellcheck 'if [[ "${1:-}" == -s ]]; then exit "${STUB_SC_BATS_RC:-0}"; else exit "${STUB_SC_SH_RC:-0}"; fi'
   export GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR"
+  # every folder the tests track is relaxed, unless a test says otherwise (day one in the real repo)
+  printf '%s\n' . dir tests > "$BATS_TEST_TMPDIR/relaxed.txt"
+  export SHELL_LINT_RELAXED="$BATS_TEST_TMPDIR/relaxed.txt"
+  stub shfmt ':'
   R="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$R"
   git -C "$R" init -q
@@ -40,7 +44,7 @@ track() { mkdir -p "$(dirname "$1")"; echo "echo hi" > "$1"; git add "$1"; }
   echo "echo hi" > untracked.sh
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "shellchecking 3 *.sh and 2 *.bats (default level; .bats as bash)" ]
+  [ "${lines[0]}" = "shellchecking 3 *.sh and 2 *.bats (default level; .bats parsed as bash)" ]
   [ "$(sed -n 1p "$STUB_LOG")" = "shellcheck B.sh b.sh dir/a.sh" ]
   [ "$(sed -n 2p "$STUB_LOG")" = "shellcheck -s bash tests/a.bats z.bats" ]
   [ "$(wc -l < "$STUB_LOG")" -eq 2 ]
@@ -82,4 +86,91 @@ track() { mkdir -p "$(dirname "$1")"; echo "echo hi" > "$1"; git add "$1"; }
   run bash "$SCRIPT" "$BATS_TEST_TMPDIR/sc2"
   [ "$status" -eq 0 ]
   [ "$(stub_calls)" = "custom a.sh" ]
+}
+
+# --- the strict gate: folders off the relaxed list get the optional checks and shfmt ---------------
+
+@test "a file outside the relaxed list gets the optional checks and shfmt; the rest is unchanged" {
+  track a.sh
+  track other/b.sh
+  track other/c.bats
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$STUB_LOG")" = "shellcheck a.sh" ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "shellcheck -o require-variable-braces,check-unassigned-uppercase other/b.sh" ]
+  [ "$(sed -n 3p "$STUB_LOG")" = "shellcheck -s bash -o require-variable-braces,check-unassigned-uppercase other/c.bats" ]
+  [ "$(sed -n 4p "$STUB_LOG")" = "shfmt -d -i 2 -ci other/b.sh" ]
+  [ "$(wc -l < "$STUB_LOG")" -eq 4 ]
+}
+
+@test "everything relaxed: shfmt is not called and a missing shfmt changes nothing" {
+  track a.sh
+  SHFMT=/nonexistent/shfmt run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls)" = "shellcheck a.sh" ]
+}
+
+@test "a file outside the relaxed list and no shfmt: the hint and exit 127" {
+  track other/b.sh
+  SHFMT=/nonexistent/shfmt run -127 bash "$SCRIPT"
+  [[ "$output" == *"shfmt not found: run make tools"* ]]
+}
+
+@test "a shfmt diff is the verdict" {
+  track other/b.sh
+  stub shfmt 'exit 1'
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
+
+@test "the local list adds relaxed folders and comments are ignored" {
+  track other/b.sh
+  printf '# adopter\nother\n' > "$BATS_TEST_TMPDIR/relaxed.local.txt"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls)" = "shellcheck other/b.sh" ]
+}
+
+@test "the relaxed list only shrinks: every path is in the initial set" {
+  initial="$BATS_TEST_TMPDIR/initial.txt"
+  printf '%s\n' . agent/skills/add-supply-chain-scanner/scripts "charts/*/files" infra/adapt \
+    infra/runtime infra/security infra/security/local infra/security/local/lib infra/security/local/tests \
+    scripts scripts/ci scripts/docker scripts/lib scripts/release tests/scripts tests/scripts/fixtures > "$initial"
+  # the adopter's scripts/ci/shell-lint-relaxed.local.txt is not read here
+  [ -f "$REPO_ROOT/scripts/ci/shell-lint-relaxed.txt" ]
+  run grep -v -x -F -f "$initial" <(grep -v -e '^#' -e '^$' "$REPO_ROOT/scripts/ci/shell-lint-relaxed.txt")
+  [ -z "$output" ]
+}
+
+@test "a glob entry relaxes a renamed folder, and * never crosses a slash" {
+  track charts/acme-orders/files/x.sh
+  track charts/a/b/files/y.sh
+  printf 'charts/*/files\n' > "$BATS_TEST_TMPDIR/relaxed.txt"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$STUB_LOG")" = "shellcheck charts/acme-orders/files/x.sh" ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "shellcheck -o require-variable-braces,check-unassigned-uppercase charts/a/b/files/y.sh" ]
+}
+
+@test "list lines are trimmed: CR, spaces, a leading ./ and a trailing /" {
+  track one/a.sh
+  track two/b.sh
+  track three/c.sh
+  printf 'one/\r\n  ./two  \n\n   \n# note\nthree\r\n' > "$BATS_TEST_TMPDIR/relaxed.txt"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls)" = "shellcheck one/a.sh three/c.sh two/b.sh" ]
+}
+
+@test "no list file at all: every file is strict, no unbound variable" {
+  track other/b.sh
+  SHELL_LINT_RELAXED="$BATS_TEST_TMPDIR/missing.txt" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "shfmt -d -i 2 -ci other/b.sh" ]
+}
+
+@test "the banner has one wording, for make and CI alike" {
+  track a.sh
+  run bash "$SCRIPT"
+  [ "${lines[0]}" = "shellchecking 1 *.sh and 0 *.bats (default level; .bats parsed as bash)" ]
 }

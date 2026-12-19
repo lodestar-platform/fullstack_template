@@ -194,9 +194,16 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
 
 ### Cases every scanner test must cover
 1. **Clean** — reports written, correct `.status` (GREEN), argv flags present.
-2. **Finding** — reports still written, exit per contract (0 for advisory).
-3. **Install-fail / no toolchain** — honest `SKIPPED` (`.status`=SKIPPED, `exit 0`,
+2. **Finding** — reports still written, exit per contract (0 for advisory). The stand-in
+   exits as the real tool does: look up and measure the tool's exit codes (some tools exit 0
+   with findings, some non-zero), never assume "a finding exits non-zero".
+3. **Tool error** — an exit code that is an error, or a report that is missing, empty or not
+   valid: `.status`=ERROR, exit 1, an empty SARIF, never a clean or a finding.
+4. **Install-fail / no toolchain** — honest `SKIPPED` (`.status`=SKIPPED, `exit 0`,
    `[[ "$output" != *"ERROR @"* ]]`), never a false clean.
+5. **An input the tool could not scan** (per-input scanners) — not "0 issues": some
+   not scanned and no finding is `INCOMPLETE` (exit 0), none scanned or an unreadable
+   manifest is `ERROR` (exit 1, not `die`, which exits 2).
 
 ## Anatomy of a scanner script — `infra/security/local/scan-<name>.sh`
 
@@ -215,12 +222,16 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    `_skipped_scan "$OUT_DIR" "<Tool>" "…"; exit 0`; then `need_cmd <deps>`.
 7. Enumerate inputs (manifests/lockfiles) — a missing manifest skips that
    ecosystem cleanly, never fatal.
-8. Run the tool, capturing non-zero exit into a verdict var via
+8. Run the tool, capturing its exit code via
    `if run "$BIN" …; then rc=0; else rc=$?; fi` — so `set -e`/ERR can't abort
-   before the reports exist (a finding exits non-zero → it's the verdict).
+   before the reports exist. Look up and measure what the tool exits with for
+   a finding, an error and a partial scan; do not assume a finding exits non-zero
+   (Kubescape exits 0 with findings and 1 on an error). Read the verdict from the
+   reports, and check them (present, not empty, valid, nothing left out).
 9. Write SARIF `<name>.sarif` (`version:"2.1.0"`, empty-doc
    fallback) for the code scanning upload.
-10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED) — what
+10. Write `report.json` with a `.status` (GREEN/RED/SKIPPED/ERROR, and INCOMPLETE when an input was
+    left out, see `scan-malware-heuristic.sh` and `scan-k8s.sh`) — what
     `_report_status`/bats assert.
 11. Verdict: `warn`/`success` on the finding signal; confirm reports written.
 12. Exit: advisory → `exit 0`; gate → `exit <rc>` (or let `summary`/caller gate).
@@ -237,7 +248,7 @@ _gd_toolchain_ok() {                       # both probes overridable for tests
    failing `TOOLS_INSTALLER`/`pip` stub → asserts degrade to SKIPPED.
 5. A fixture helper writing a lockfile/`pyproject.toml` the scanner can read;
    `mkdir -p "$BATS_TEST_TMPDIR/out"`.
-6. Cases: clean / finding / install-fail→SKIPPED (see above).
+6. Cases: clean / finding / tool error→ERROR / install-fail→SKIPPED, and left-out input→INCOMPLETE for a per-input scanner (see above), with a stand-in that exits as the measured tool does.
 7. Assert via `yq`/`jq`; assert no-hard-die via `[[ "$output" != *"ERROR @"* ]]`.
 8. Wire the CI job, the `cmd_*` in `devsec.sh`, and the module-var seam so all
    three call the same script.
