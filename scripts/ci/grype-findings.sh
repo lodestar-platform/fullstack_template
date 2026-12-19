@@ -8,7 +8,7 @@
 #   CONFIG  the Grype config (infra/security/grype.yaml): fail-on and only-fixed are read from it
 #   TITLE   the heading text, e.g. "backend (linux-amd64)"
 # Needs jq and yq. Only the Markdown goes to stdout (the job summary); every message goes to stderr.
-# Exit: 0 on success or a missing report; 1 for a report that is not a JSON object, or whose `matches` is
+# Exit codes: 0 on success or a missing report; 1 for a report that is not a JSON object, or whose `matches` is
 # present and not an array (a report with no `matches` is empty), or a config that cannot be read;
 # 2 wrong arguments; 127 jq or yq is missing.
 set -Eeuo pipefail

@@ -6,7 +6,7 @@
 # Usage: helm template ... | render-floor.sh MIN [NAME]
 # MIN is a whole number from 1, at most four digits, read as decimal (08 is 8). Anything else, and
 # more than two arguments, is exit 2 before stdin is read.
-# Exit: 0 the render holds MIN resources or more; 1 it holds fewer; 2 misuse, or the render could not be read.
+# Exit codes: 0 the render holds MIN resources or more; 1 it holds fewer; 2 misuse, or the render could not be read.
 set -Eeuo pipefail
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"

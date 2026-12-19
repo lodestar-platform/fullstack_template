@@ -38,6 +38,9 @@ Usage: scan-osv.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 Source-level SCA + known-malicious (OSV-Scanner / OSV.dev). Advisory: a finding
 is reported, not a hard gate (exit 0).
 
+Exit codes: 0 done, skipped, or findings (advisory; also --help); 1 an OSV-Scanner tool error; 2 no pinned
+OSV-Scanner version.
+
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
   REPO_ROOT       repo root            (default: this script's ../..)
 USAGE

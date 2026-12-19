@@ -4,7 +4,7 @@
 #
 # Usage: scripts/ci/yamllint-values.sh [-h|--help]. Works from any folder: it lints the values files
 # git tracks in the repository this script is in. Needs yamllint (scripts/tools.sh install yamllint).
-# Exit: 0 clean; 1 a finding, git failed, or no values file is tracked; 2 an argument; 127 yamllint is missing.
+# Exit codes: 0 clean; 1 a finding, git failed, or no values file is tracked; 2 an argument; 127 yamllint is missing.
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

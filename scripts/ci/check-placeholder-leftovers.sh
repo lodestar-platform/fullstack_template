@@ -17,6 +17,7 @@
 # A failing git is exit 1 with git's message, never "none".
 #
 # Usage: check-placeholder-leftovers.sh (no arguments; -h prints this usage)
+# Exit codes: 0 no leftover, or a template tree (also -h); 1 a leftover, or a failing git; 2 an argument is given.
 # Run from the repo root (prek does). The placeholders are spelled in two pieces so the
 # adapt tooling, which rewrites this very file, can never turn them into the new name.
 set -Eeuo pipefail

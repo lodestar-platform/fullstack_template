@@ -7,7 +7,7 @@
 #   matrix-entry-json  one entry of `container_matrix.py --matrix` (id, dockerfile, context, build_args)
 # Env: SOURCE_URL, VCS_REF (a commit; its commit time is BUILD_DATE) and VCS_BRANCH, the label values the
 #      release build passes too; PLATFORM (optional) builds that platform. Needs docker, git and jq.
-# Exit: 0 built; 1 a variable is unset, the entry is not a JSON object or has no dockerfile or context,
+# Exit codes: 0 built; 1 a variable is unset, the entry is not a JSON object or has no dockerfile or context,
 # or jq or git failed; 2 wrong arguments; 127 a tool is missing; otherwise docker's own status.
 set -Eeuo pipefail
 

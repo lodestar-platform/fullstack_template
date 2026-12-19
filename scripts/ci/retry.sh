@@ -18,6 +18,9 @@
 # standard S03: it runs the command and must reach its own retry and exit-status code after a failure, so it runs without -e
 set -uo pipefail
 
+case "${1:-}" in
+  -h|--help) sed -n '2,/^# Usage:/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
 (( $# >= 4 )) || { echo "usage: retry.sh ATTEMPTS DELAY TIMEOUT COMMAND [ARG...]" >&2; exit 2; }
 attempts="$1" delay="$2" limit="$3"
 for v in "${attempts}" "${delay}" "${limit}"; do

@@ -75,7 +75,7 @@ set -o errtrace
 usage() {
   printf '%s\n' 'usage: check-secrets.sh [-h]' \
     '  Checks the secret templates under the current folder for real values; takes no other argument.' \
-    '  Exit: 0 all placeholders (or no secret file), 1 a real value, an unreadable file or a failed run,' \
+    '  Exit codes: 0 all placeholders (or no secret file), 1 a real value, an unreadable file or a failed run,' \
     '  2 wrong use, 127 python3 is missing.'
 }
 if (( $# > 0 )); then

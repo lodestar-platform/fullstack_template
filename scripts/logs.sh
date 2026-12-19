@@ -68,6 +68,9 @@ Options:
 Environment:
   DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
 
+Exit codes: 0 done (also --help); 1 an unknown option, no namespace or no service found, or the cluster does not
+answer; 2 a bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl or python3 is missing; 130 after INT or TERM.
+
 Examples:
   ./scripts/logs.sh --env dev                       # last 100 lines, all services
   ./scripts/logs.sh --env dev --only backend --tail 300

@@ -59,6 +59,7 @@ absent() { ui::absent "not run yet — missing $1; run: make $2"; }
 
 usage() {
   cat <<EOF
+Usage: report.sh [COMMAND [ARG...]]
 report.sh — views over the scan outputs in $SEC_OUTPUT_DIR
 
   summary                one screen across every axis (default)
@@ -69,6 +70,9 @@ report.sh — views over the scan outputs in $SEC_OUTPUT_DIR
 
 Env:  SEC_OUTPUT_DIR   override the output dir (defaults to config output.base)
       NO_COLOR         disable ANSI colour
+
+Exit codes: 0 done (also --help); 1 no output dir for search, or no such file for jq; 2 an unknown command or a
+missing argument; 127 jq is not on PATH (--help needs no jq); the jq command ends with jq's own code.
 EOF
 }
 
@@ -303,6 +307,7 @@ cmd_jq() {
 }
 
 # --- dispatch ----------------------------------------------------------------
+case "${1:-}" in -h|--help|help) usage; exit 0 ;; esac   # before the jq check: help needs no tool
 need jq
 cmd="${1:-summary}"; shift || true
 case "$cmd" in
@@ -311,6 +316,5 @@ case "$cmd" in
   origin)             cmd_origin "$@" ;;
   search)             cmd_search "$@" ;;
   jq)                 cmd_jq "$@" ;;
-  -h|--help|help)     usage ;;
   *) echo "unknown command: $cmd" >&2; echo >&2; usage >&2; exit 2 ;;
 esac

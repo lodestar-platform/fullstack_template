@@ -6,7 +6,7 @@
 # then moved with scripts/migrate-to-bootstrap.sh.
 #
 # Usage: chart-predates-bootstrap.sh <chart-dir> [helm template args...]
-# Exit: 0 it predates the bootstrap; 1 it does not; 2 it cannot tell (misuse, no helm, the chart does
+# Exit codes: 0 it predates the bootstrap; 1 it does not; 2 it cannot tell (misuse, no helm, the chart does
 # not render, the render holds no `kind:` line, any other failure). kind-deploy.sh reads these three
 # answers and treats everything but 0 and 1 as an error, so no other failure code leaves this script (not 127,
 # not an error trap's code). The one exception is a signal: INT, TERM and HUP end it with 130, 143 and 129

@@ -8,7 +8,7 @@
 # Usage: rescan-scan.sh [-h|--help]   (any other argument is wrong use)
 # Env: IMAGE_REPOSITORY, IMAGE_DIGEST and IMAGE_SHORT (required); GRYPE_CONFIG (default
 #      infra/security/grype.yaml). Needs docker, grype and jq; writes parts/ and findings/ in the current folder.
-# Exit: 0 scanned (a grype finding, exit 2, is not an error); 1 a variable is unset, the platforms cannot be
+# Exit codes: 0 scanned (a grype finding, exit 2, is not an error); 1 a variable is unset, the platforms cannot be
 # read or listed, or grype or jq failed; 2 an argument other than -h or --help; 127 a tool is missing.
 set -Eeuo pipefail
 

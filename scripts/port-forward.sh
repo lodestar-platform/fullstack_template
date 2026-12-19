@@ -89,6 +89,10 @@ Options:
 Environment:
   DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
 
+Exit codes: 0 done (also --help, --list, --dry-run); 1 an unknown option, no
+namespace or no service, a port in use, a tunnel that did not start or died, or the cluster does not answer;
+2 a bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl or python3 is missing; 130 after INT or TERM.
+
 Examples:
   ./scripts/port-forward.sh --env dev                 # all services, ns from the chart convention
   ./scripts/port-forward.sh --only backend            # just the backend
