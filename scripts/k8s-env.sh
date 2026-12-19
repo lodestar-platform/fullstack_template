@@ -24,10 +24,18 @@
 #   inject and no migration Job to delete-recreate by hand.
 #
 # Inputs (flags)
-#   -e, --env local|dev|qa|production   environment      (default: dev)
+#   -e, --env ENV                 environment (default: dev). apply takes local, dev, qa, production and
+#                                 preview (scripts/k8s-bootstrap.sh knows these); status, wait and delete
+#                                 take every environment with a values.<env>.yaml in the chart
 #       --release NAME            Helm release name       (default: your-service-name)
-#       --values FILE             extra values file, repeatable (added after values.<env>.yaml)
-#       --set KEY=VALUE           override a single value, repeatable
+#       --values FILE             extra values file or pipe, repeatable (added after values.<env>.yaml). For encrypted
+#                                 values: sops exec-file FILE 'scripts/k8s-env.sh apply --env local --values {}'. It does
+#                                 not start the deploy when decryption fails; with <(sops -d FILE) helm then reads an
+#                                 empty file as "no values" and removes the chart's own Secret (local and kind)
+#       --set KEY=VALUE           override a single value, repeatable. The script never prints VALUE
+#                                 (it may be a password): a printed command, a dry-run line and
+#                                 an error show `--set KEY=***`, so a dry-run line is not runnable as
+#                                 printed. Helm's own error for a malformed --set can show part of it.
 #   -n, --namespace NS            target namespace (default: <release>-<env>, per the chart convention)
 #   -t, --timeout SECONDS         per-service rollout/wait timeout   (default: 240)
 #       --no-wait                 apply without waiting for readiness
@@ -35,6 +43,11 @@
 #       --dry-run                 print each helm command, execute nothing
 #   -y, --yes                     assume yes (skip the delete confirmation)
 #   -h, --help
+#
+# Exit status
+#   0 done (also: status of an environment with nothing deployed; a declined delete),
+#   1 failure, 2 refusal or misuse (delete with no terminal and no --yes; an unknown
+#   option or --only step; a missing or bad value of an option or a DEPLOY_* variable).
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -71,6 +84,22 @@ declare -a SET_ARGS=()
 # Chart + per-env values, resolved from the repo root (set by lib/common.sh).
 LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
 
+# show_args ARGS... — ARGS as one line for display: the value of each --set* flag is hidden, everything
+# after its first "=" (`a=1,b=2` shows as `a=***`), or all of it when it has no "=".
+show_args() {
+  local a out="" hide=0
+  for a in "$@"; do
+    if [ "${hide}" -eq 1 ]; then
+      hide=0
+      case "${a}" in *=*) a="${a%%=*}=***" ;; *) a="***" ;; esac
+    else
+      case "${a}" in --set|--set-string|--set-json|--set-file|--set-literal) hide=1 ;; esac
+    fi
+    out+="${out:+ }${a}"
+  done
+  printf '%s' "${out}"
+}
+
 print_usage() {
   cat <<'EOF'
 Usage: k8s-env.sh [action] [options]
@@ -82,10 +111,16 @@ Actions (default: apply):
   wait                  only wait for services to become available/Ready
 
 Options:
-  -e, --env ENV         environment: local | dev | qa | production (default: dev)
+  -e, --env ENV         environment (default: dev). apply takes local, dev, qa,
+                        production and preview (scripts/k8s-bootstrap.sh knows these);
+                        status, wait and delete take every environment with a
+                        values.<env>.yaml in the chart
       --release NAME    Helm release name (default: your-service-name)
       --values FILE     extra values file, repeatable (added after values.<env>.yaml)
-      --set KEY=VALUE   override a single value, repeatable (added after --values files)
+      --set KEY=VALUE   override a single value, repeatable (added after --values files);
+                        this script never prints VALUE (`--set KEY=***`, so a dry-run line is not
+                        runnable as printed); helm's own error for a malformed --set can
+                        show part of it
   -n, --namespace NS    target namespace (default: <release>-<env>, per the chart convention)
   -t, --timeout SECS    per-service rollout timeout (default: 240)
       --no-wait         apply but do not wait for readiness
@@ -104,25 +139,55 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
+# misuse MESSAGE — a refused word of the command line or DEPLOY_* value: exit 2.
+misuse() { LIB_EXIT=2 die "$*"; }
+# need_value OPTION [WORD] — an option's value is a word that does not start with "-": a forgotten
+# value would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. The text is
+# never printed. --set takes any word: its value is masked wherever it is shown.
+need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || misuse "$1 needs a value (the word after it is not printed)"; }
+# label OPTION WORD — the rule of migrate-to-bootstrap.sh for a name; the text is never printed.
+label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || misuse "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
+# need_file WORD — the word after --values is a file. One that is not and has a "=" is taken for a misplaced
+# --set value: its text is not printed. A pipe (<(command)) is a file here.
+need_file() {
+  [[ ! -e "$1" || -d "$1" ]] || return 0
+  [[ "$1" != *=* ]] || misuse "--values takes a values file; give a single value with --set KEY=VALUE (the text given is not printed)"
+  misuse "--values: not a file: $1"
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     apply|delete|status|wait)  ACTION="$1"; shift ;;
-    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
-    --release)       DEPLOY_RELEASE="$2"; shift 2 ;;
-    --values)        EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)           SET_ARGS+=("$2"); shift 2 ;;
-    -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
-    -t|--timeout)    TIMEOUT="$2"; shift 2 ;;
-    --only)          ONLY="$2"; shift 2 ;;
+    -e|--env)        need_value "$@"; DEPLOY_ENV="$2"; shift 2 ;;
+    --release)       need_value "$@"; DEPLOY_RELEASE="$2"; shift 2 ;;
+    --values)        need_value "$@"; need_file "$2"; EXTRA_VALUES+=("$2"); shift 2 ;;
+    --set)           [[ $# -ge 2 ]] || misuse "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
+    -n|--namespace)  need_value "$@"; NAMESPACE="$2"; shift 2 ;;
+    -t|--timeout)    need_value "$@"; TIMEOUT="$2"; shift 2 ;;
+    --only)          need_value "$@"; ONLY="$2"; shift 2 ;;
     --no-wait)       NO_WAIT="true"; shift ;;
     --dry-run)       DRY_RUN="true"; shift ;;
     -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
-    *) die "Unknown option: $1 (try --help)" ;;
+    # An unknown argument may be (half of) a --set value, so its text is never printed.
+    *)
+      # Only a name with the form of an option (--name or -x, up to the first "=") is printed.
+      [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] \
+        || misuse "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"
+      misuse "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)" ;;
   esac
 done
 
 # ---- Resolve values file, chart dir + namespace -----------------------------
+# A refused value is named by its rule, never printed: it may be half of a --set value.
+label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
+[ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
+label --env "${DEPLOY_ENV}"
+# values.secret.yaml holds the local secrets: it is not an environment.
+if [ "${DEPLOY_ENV}" = secret ] || [ ! -f "${LIB_REPO_ROOT}/charts/your-service-name/values.${DEPLOY_ENV}.yaml" ]; then
+  _envs="$(cd "${LIB_REPO_ROOT}/charts/your-service-name" && printf '%s\n' values.*.yaml | sed '/^values\.secret\.yaml$/d; s/^values\.//; s/\.yaml$//' | paste -sd, -)"
+  misuse "unknown environment in --env (the text given is not printed); these have a values file: ${_envs//,/, }"
+fi
+[[ "${TIMEOUT}" =~ ^[0-9]+$ ]] || misuse "--timeout (or DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be a whole number of seconds (the text given is not printed)"
 [ -d "${LIB_CHART_DIR}" ] || die "chart not found: ${LIB_CHART_DIR}"
 VALUES_FILE="$(lib_helm_values_file "${DEPLOY_ENV}")"
 log_meta "chart  : ${VALUES_FILE%/*}"
@@ -151,7 +216,7 @@ PY
 # --only filter set
 if [ -n "${ONLY}" ]; then
   IFS=',' read -ra _only_arr <<< "${ONLY}"
-  for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done
+  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done  # an empty name is refused below
 fi
 
 # ---- Resolve namespace (override > chart convention) ------------------------
@@ -163,8 +228,19 @@ resolve_namespace() {
 
 # ---- Preflight --------------------------------------------------------------
 need_cmd kubectl helm yq
-[ "${DRY_RUN}" = "true" ] || require_kube
 load_services
+
+# --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
+if [ -n "${ONLY}" ]; then
+  _valid="$(IFS=,; echo "${SVC_KEYS[*]}")"
+  for s in "${_only_arr[@]}"; do
+    s="${s// /}"
+    [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
+    case ",${_valid}," in *",${s},"*) ;; *) misuse "unknown step in --only (the text given is not printed); valid: ${_valid}" ;; esac
+  done
+fi
+
+[ "${DRY_RUN}" = "true" ] || require_kube
 resolve_namespace
 
 # ===========================================================================
@@ -231,7 +307,7 @@ cmd_apply() {
   if [ "${DRY_RUN}" = "true" ]; then
     # A dry run needs no cluster, so it doesn't look the release up: it shows the migration too.
     log_info "dry run: this migration would run if the release holds Namespace objects (or the app's Role or RoleBinding), before the others"
-    log_step "${migrate[*]}"
+    log_step "$(show_args "${migrate[@]}")"
   else
     # The deployed revision, as the script reads it: a later failed revision may lack the objects.
     # A release never deployed is read at its last revision: if that holds them, the script refuses
@@ -257,7 +333,7 @@ cmd_apply() {
     fi
     if manifest::holds "${documents}"; then
       log_warn "release ${DEPLOY_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
-      log_step "${migrate[*]}"
+      log_step "$(show_args "${migrate[@]}")"
       "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
     fi
   fi
@@ -273,8 +349,17 @@ cmd_apply() {
     "${boot[@]}" | kubectl apply -f -
   fi
 
-  log_step "helm ${helm[*]}"
-  run helm "${helm[@]}"
+  # The ERR trap would print the failing argv, values and all: the real run is guarded, so it
+  # does not fire, and the failure is reported here with helm's own status. Helm keeps the
+  # terminal's own stdin, stdout and stderr (no pipe: a Ctrl-C must reach helm alone, to cancel).
+  log_step "helm $(show_args "${helm[@]}")"
+  if [ "${DRY_RUN}" = "true" ]; then
+    run helm "$(show_args "${helm[@]}")"
+  else
+    local helm_rc=0
+    helm "${helm[@]}" || helm_rc=$?
+    [ "${helm_rc}" -eq 0 ] || { log_err "helm upgrade failed (exit ${helm_rc}): helm $(show_args "${helm[@]}")"; exit "${helm_rc}"; }
+  fi
 
   if [ "${NO_WAIT}" = "true" ]; then
     log_info "--no-wait: not gating on readiness"
@@ -294,6 +379,18 @@ cmd_wait() {
 cmd_status() {
   lib_banner "k8s-env status" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   log_info "namespace: ${NAMESPACE}"
+  # Nothing deployed is not a failure; any other error from this check (forbidden, unreachable,
+  # no context) is, and shows kubectl's own cause on one line.
+  if [ "${DRY_RUN}" != "true" ]; then
+    local ns_out
+    if ! ns_out="$(kubectl get namespace "${NAMESPACE}" -o name 2>&1)"; then
+      if [[ "${ns_out}" == *"Error from server (NotFound)"* ]]; then
+        log_warn "namespace ${NAMESPACE} does not exist: nothing is deployed to ${DEPLOY_ENV} (deploy with make k8s-deploy)"
+        return 0
+      fi
+      die "could not check namespace ${NAMESPACE}: ${ns_out//$'\n'/ }"
+    fi
+  fi
   echo
   log_step "kubectl -n ${NAMESPACE} get deployments"
   run kubectl -n "${NAMESPACE}" get deployment
@@ -315,7 +412,13 @@ cmd_status() {
 
 cmd_delete() {
   lib_banner "k8s-env delete" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
-  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE}?" || exit 0
+  local rc=0
+  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE}?" || rc=$?
+  if [ "${rc}" -eq 2 ]; then
+    log_err "no terminal to confirm the delete on: pass --yes (or set LIB_ASSUME_YES=true) to delete unattended"
+    exit 2
+  fi
+  [ "${rc}" -eq 0 ] || exit 0
   log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}"
   run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}"
   # The namespaces come from the bootstrap, not the release, so they persist; note how
