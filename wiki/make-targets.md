@@ -214,6 +214,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `adopted-copy.sh` | CI (`adopted` job); a person to prove adoption locally | `scripts/ci/adopted-copy.sh <empty-directory>` (needs the pinned ruff and helm; [CI/CD](./ci-cd.md#the-adopted-copy)) |
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
 | `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
+| `run-bats.sh` | CI (the `repo` and `adopted` jobs); a person may run it | `scripts/ci/run-bats.sh [-j JOBS] PATH...`: the bats files at PATH side by side, one process per file; files with the same `# bats-group: NAME` line run one after the other |
 | `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; it fetches the pinned composite actions) |
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
