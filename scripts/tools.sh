@@ -293,7 +293,7 @@ install_uv() { # pkg
 }
 
 install_pin() { # uses NAME VER URL SHA
-  local dest file rc attempt
+  local dest file rc attempt why
   case "$URL" in
     uv:python)
       run env UV_PYTHON_BIN_DIR="$TOOLS_DIR/bin" uv python install "$VER"; return ;;
@@ -310,9 +310,10 @@ install_pin() { # uses NAME VER URL SHA
     else
       TMP="$(mktemp -d)"
       file="$TMP/${URL##*/}"
-      # curl's own --retry skips a reset connection (exit 35, 52, 56); those get 2 more tries here, 5 s apart. Any other exit fails
-      # at once, with curl's status. A partial file from a failed try is overwritten by the next (-o) and removed with $TMP by the
-      # EXIT trap; verify never sees it.
+      # curl's own --retry skips a reset connection (exit 35, 52, 56) and an unreachable network (7; --retry-connrefused covers only a
+      # refused connection). Those four get 2 more tries here, after 5 s and after 20 s. curl repeats a name that cannot be
+      # resolved (6) and a timeout (28) by itself. Any other exit fails at once, with curl's status. A partial file from a failed
+      # try is overwritten by the next (-o) and removed with $TMP by the EXIT trap; verify never sees it.
       attempt=1
       while :; do
         rc=0
@@ -320,7 +321,7 @@ install_pin() { # uses NAME VER URL SHA
           --proto "${TOOLS_PROTO:-=https}" --proto-redir =https -o "$file" "$URL" || rc=$?
         [[ "$rc" -ne 0 ]] || break
         case "$rc" in
-          35 | 52 | 56) ;;
+          7 | 35 | 52 | 56) ;;
           *)
             # echo and exit "$rc", not die: die always exits 1, and the status must stay curl's.
             echo "tools: download of $NAME $VER failed (curl exit $rc)" >&2
@@ -332,8 +333,12 @@ install_pin() { # uses NAME VER URL SHA
           exit "$rc"
         fi
         attempt=$((attempt + 1))
-        echo "⚠ download of $NAME reset (curl exit $rc), attempt $attempt of 3" >&2
-        sleep 5
+        case "$rc" in
+          7) why="could not connect" ;;
+          *) why="reset" ;;
+        esac
+        echo "⚠ download of $NAME $why (curl exit $rc), attempt $attempt of 3" >&2
+        if [[ "$attempt" -eq 2 ]]; then sleep 5; else sleep 20; fi
       done
       verify "$file" "$SHA"
       PART="$dest.part"

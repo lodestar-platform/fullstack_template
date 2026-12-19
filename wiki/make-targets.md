@@ -156,7 +156,7 @@ These wrap [`infra/security/local/devsec.sh`](../infra/security/local/README.md)
 | `make security-local` | the full chain: bootstrap, build, then every step |
 | `make security-build` | build the images locally and write `scan.env` |
 | `make security-tools` | check, and provision, the local security tooling: syft, grype and grant install into the repo's `.tools/bin` (no sudo), yq and jq from the repo's pins; `TOOLS_DEST=<dir>` installs syft, grype and grant elsewhere (a directory you can write to) |
-| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics, IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED |
+| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics (exit 1 when nothing could be scanned or a manifest cannot be parsed; no manifest at all is SKIPPED), IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED; `security-k8s` exits 1 with status ERROR when Kubescape fails or its reports cannot be trusted (not on findings; a scan that left files out is INCOMPLETE, exit 0) |
 | `make security-sbom-quality` | score the SBOM's quality and NTIA compliance (report-only) |
 | `make security-sbom-validate` | validate the SBOM against the CycloneDX schema (report-only) |
 | `make security-report` | one screen over the scan JSON: SBOM, vulnerabilities, OSV, VEX, license (read-only, runs no scanner) |
@@ -214,6 +214,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `adopted-copy.sh` | CI (`adopted` job); a person to prove adoption locally | `scripts/ci/adopted-copy.sh <empty-directory>` (needs the pinned ruff and helm; [CI/CD](./ci-cd.md#the-adopted-copy)) |
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
 | `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments |
+| `run-bats.sh` | CI (the `repo` and `adopted` jobs); a person may run it | `scripts/ci/run-bats.sh [-j JOBS] PATH...`: the bats files at PATH side by side, one process per file; files with the same `# bats-group: NAME` line run one after the other |
 | `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; it fetches the pinned composite actions) |
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |

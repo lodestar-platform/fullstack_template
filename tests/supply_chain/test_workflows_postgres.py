@@ -80,7 +80,7 @@ def test_the_lint_job_runs_squawk_on_the_pinned_binary() -> None:
 def test_the_repo_job_installs_squawk_for_its_bats_test() -> None:
     runs = "\n".join(str(s.get("run", "")) for s in workflow("ci.yml")["jobs"]["repo"]["steps"])
     assert "install shellcheck bats yq kyverno squawk oasdiff" in runs
-    assert "bats tests/scripts/" in runs
+    assert "scripts/ci/run-bats.sh tests/scripts/" in runs
 
 
 def test_integration_runs_on_sqlite_and_on_postgres_with_separate_reports() -> None:
