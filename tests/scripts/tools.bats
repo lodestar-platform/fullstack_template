@@ -621,6 +621,38 @@ LOCK_DIR=".install.lock"
   [ -d "$TOOLS/$LOCK_DIR" ]
 }
 
+@test "a holder that finishes between two looks never counts as a leftover lock" {
+  stub_mise_archive
+  local dead real
+  dead="$(bash -c 'echo $$')"
+  real="$(command -v cat)"
+  mkdir -p "$TOOLS/$LOCK_DIR" "$BATS_TEST_TMPDIR/race"
+  echo "$dead" > "$TOOLS/$LOCK_DIR/pid"
+  # The first look reads the pid; the holder then removes its lock and ends.
+  # shellcheck disable=SC2016 # the stand-in expands them itself
+  printf '#!/usr/bin/env bash\n"%s" "$@"; rc=$?\n[[ "${1:-}" != */pid ]] || rm -rf -- "${1%%/pid}"\nexit "$rc"\n' "$real" > "$BATS_TEST_TMPDIR/race/cat"
+  chmod +x "$BATS_TEST_TMPDIR/race/cat"
+  PATH="$BATS_TEST_TMPDIR/race:$PATH" tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 0 ]
+  [ -e "$TOOLS/bin/mise" ]
+}
+
+@test "a lock released right after mkdir failed is taken, not reported as a path that cannot be created" {
+  stub_mise_archive
+  local real
+  real="$(command -v mkdir)"
+  "$real" -p "$BATS_TEST_TMPDIR/race"
+  # The first mkdir of the lock fails as if another run held it, and that run is gone at once.
+  # shellcheck disable=SC2016 # the stand-in expands them itself
+  printf '#!/usr/bin/env bash\nif [[ "${*: -1}" == */.install.lock && ! -e "%s/once" ]]; then : > "%s/once"; echo "mkdir: File exists" >&2; exit 1; fi\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/race" "$BATS_TEST_TMPDIR/race" "$real" > "$BATS_TEST_TMPDIR/race/mkdir"
+  chmod +x "$BATS_TEST_TMPDIR/race/mkdir"
+  PATH="$BATS_TEST_TMPDIR/race:$PATH" tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 0 ]
+  [ -e "$BATS_TEST_TMPDIR/race/once" ]
+  [ -e "$TOOLS/bin/mise" ]
+}
+
 @test "a plain file named like the lock stops the run at once with mkdir's reason" {
   stub_mise_archive
   mkdir -p "$TOOLS"

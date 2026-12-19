@@ -74,15 +74,25 @@ trap cleanup EXIT
 # is never taken over: two waiters that read the same dead pid could both install (git's index.lock works the same
 # way). A lock whose holder is gone, or has no pid after three looks, stops the run and names the command to remove it.
 take_lock() {
-  local lock="$TOOLS_DIR/.install.lock" pid told="" unknown=0 err
+  local lock="$TOOLS_DIR/.install.lock" pid told="" unknown=0 gone=0 err
   err="$(mkdir -p "$TOOLS_DIR" 2>&1)" || die "cannot create $TOOLS_DIR: ${err##*: }"
   until err="$(mkdir "$lock" 2>&1)"; do
-    [[ -d "$lock" ]] || die "cannot create $lock: ${err##*: }"
+    if [[ ! -d "$lock" ]]; then
+      # The holder may have let go right after mkdir failed, so only a third failure in a row is an error.
+      gone=$((gone + 1))
+      [[ "$gone" -lt 3 ]] || die "cannot create $lock: ${err##*: }"
+      continue
+    fi
+    gone=0
     pid="$(cat "$lock/pid" 2>/dev/null || true)"
     if [[ "$pid" =~ ^[0-9]+$ ]]; then
       unknown=0
-      kill -0 "$pid" 2>/dev/null ||
-        die "$lock: the run of pid $pid ended without removing it (or it belongs to another user); remove it with: rm -rf $lock"
+      if ! kill -0 "$pid" 2>/dev/null; then
+        # A run removes its lock before it ends: only a lock that still names this pid is a leftover.
+        [[ "$(cat "$lock/pid" 2>/dev/null || true)" != "$pid" ]] ||
+          die "$lock: the run of pid $pid ended without removing it (or it belongs to another user); remove it with: rm -rf $lock"
+        continue
+      fi
     else
       unknown=$((unknown + 1))
       [[ "$unknown" -lt 3 ]] ||
