@@ -323,7 +323,9 @@ _TEST_RUN = re.compile(
     r"(?:make[ \t]+(?:test|(?:unit|integration|e2e|contract|live)-test)\b"
     r"|(?:\S*python3?[ \t]+-m[ \t]+)?pytest\b(?![^\n]*\btests/\w))"
 )
-_BATS_CALL = re.compile(r"(?m)(?:^|[|;&(])[ \t]*(?:\w+=\S*[ \t]+)*(?:\S*/)?(?:run-bats\.sh|bats)[ \t]")
+_BATS_CALL = re.compile(
+    r"(?m)(?:^|[|;&(])[ \t]*(?:\w+=\S*[ \t]+)*(?:\S*/)?(?:run-bats\.sh|bats)[ \t]"
+)
 _SOURCE = re.compile(r"(?m)^[ \t]*(?:source|\.)[ \t].*$")
 
 
