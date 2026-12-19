@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.7.0] — 2026-12-19
+
 ### Added
 
 - **`scripts/lib/common.sh` gains flags, break-glass, a run lock and retry (S11, S42, S46, S53).** `parse_common_flags "$@"` consumes `-h`, `-q`, `--verbose` (both together: exit 2), `--dry-run` and `--yes` and leaves every other argument in `LIB_ARGS` (`-n` stays the namespace flag; `--` ends parsing). `confirm_break_glass OP [REASON...]` needs the exact operation name typed on the terminal, or `LIB_BREAK_GLASS=OP` unattended; `--yes` never answers it, and with no terminal it returns 2. `run_lock NAME` takes a non-blocking `flock` in a private directory, refuses symlinks, names the holder's pid and command when held (exit 2; a child that outlived the holder is named by its dead parent with a `fuser -v` hint), and is released when the process ends. `retry [-n N] [-d S] [-t S] -- CMD...` retries with doubling delay and never retries exit 2 or a signal. `_lib_qpath` keeps a bare `~` as `~`. No script is moved yet.
