@@ -71,11 +71,11 @@
 # ===========================================================================
 set -Eeuo pipefail
 set -o errtrace
-shopt -s inherit_errexit
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/common.sh"
+shopt -s inherit_errexit   # after the library: bash 3.2 has no such option, and the library says so first
 trap 'lib_err_trap "migrate-to-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 CHART="$REPO_ROOT/charts/your-service-name"
 DEPLOY_HISTORY_MAX=5
@@ -92,14 +92,6 @@ masked() {
   done
   printf '%s' "$out"
 }
-# bad_arg ARG — refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of
-# one (--name or -x, up to the first "="): any other text may be a value, or half of one.
-bad_arg() {
-  local n="${1%%=*}"
-  [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT=2 die "unexpected argument (its text is not printed; try --help)"
-  LIB_EXIT=2 die "unknown option '$n' (try --help)"
-}
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || LIB_EXIT=2 die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
@@ -121,8 +113,8 @@ while [[ $# -gt 0 ]]; do
       esac || LIB_EXIT=2 die "$1 needs a value (the word after it is not printed)"
       case "$1" in
         --context) context="$2" ;;
-        --release) label release "$2"; release="$2" ;;
-        --namespace) label namespace "$2"; namespace="$2" ;;
+        --release) need_label release "$2"; release="$2" ;;
+        --namespace) need_label namespace "$2"; namespace="$2" ;;
         --timeout) [[ "$2" =~ ^([0-9]+[smh])+$ ]] || LIB_EXIT=2 die "--timeout must be a duration such as 9m or 1h30m (the text given is not printed)"
           timeout="$2" ;;
         --allow-missing)
@@ -138,7 +130,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) dry_run=true; shift ;;
     --yes) yes=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) bad_arg "$1" ;;
+    *) refuse_arg "$1" ;;
   esac
 done
 [[ -n "$context" ]] || LIB_EXIT=2 die "--context NAME is required: the kube context to migrate in"

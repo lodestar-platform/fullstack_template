@@ -232,8 +232,7 @@ on_exit() {
     fi
   fi
   # The step table: a step still open counts as failed; a non-zero exit fails the table.
-  _LIB_EXIT_RC="${rc}"
-  summary || true
+  summary "${rc}" || true
   exit "${rc}"
 }
 trap on_exit EXIT
