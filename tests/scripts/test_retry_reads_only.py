@@ -568,7 +568,7 @@ def test_the_scan_reports_a_mutated_copy(tmp_path: Path) -> None:
     (tmp_path / "playwright-deps.sh").write_text(mutated, "utf-8")
     problems, _ = scan_files(tmp_path, ["playwright-deps.sh"], SAFE_TO_REPEAT)
     assert problems == [
-        "playwright-deps.sh:32: retry wraps `kubectl apply -f x.yaml`: not a known read"
+        "playwright-deps.sh:47: retry wraps `kubectl apply -f x.yaml`: not a known read"
     ]
 
 
