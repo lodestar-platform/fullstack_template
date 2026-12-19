@@ -66,6 +66,7 @@ jobs:
         run: '"$RUNNER_TEMP/pyyaml/bin/python" -I scripts/ci/kube_schemas.py crds check'
       - name: kubeconform every render (strict, offline)
         run: |
+          set -o pipefail
           scripts/ci/kubeconform.sh | tee "${RUNNER_TEMP}/kubeconform.txt"
           echo "- $(tail -n 1 "${RUNNER_TEMP}/kubeconform.txt")" >> "$GITHUB_STEP_SUMMARY"
       - name: promtool checks the rules of both flavours and runs their unit tests (offline)

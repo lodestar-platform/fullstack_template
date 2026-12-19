@@ -101,3 +101,22 @@ _interval_run() {
   HEALTH_INTERVAL=9 DEPLOY_HEALTH_INTERVAL_SECONDS=7 _interval_run
   [[ "$stderr" != *"is deprecated"* ]]
 }
+
+@test "--only with an unknown step name: an error naming it and the valid keys on stderr, exit 2" {
+  run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only backend,nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"❌ unknown step nosuch; valid: "* ]]
+  [[ "$stderr" =~ valid:\ [a-z]+(,[a-z]+)*$ ]]
+}
+
+@test "--only with an empty name exits 2 with its own message" {
+  run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only ,
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"empty step name in --only; valid: "* ]]
+}
+
+@test "--only backend, (one trailing comma) still works and runs only backend" {
+  run bash "$SCRIPT" --dry-run --no-docker-env --only backend,
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skip frontend (not in --only)"* ]]
+}
