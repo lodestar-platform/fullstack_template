@@ -38,8 +38,17 @@ USAGE
   exit 0
 }
 
-# --help short-circuit (usage() is defined above).
-case "${1:-}" in -h|--help) usage ;; esac
+# --help short-circuit (usage() is defined above); any other option, or a third word, is a usage error.
+for _arg in "$@"; do
+  case "${_arg}" in -h|--help) usage ;; esac
+done
+for _arg in "$@"; do
+  case "${_arg}" in -*) error "unknown option: ${_arg} (usage: check-ci-hardening.sh [REPO_ROOT] [SEC_OUTPUT_DIR])"; exit 2 ;; esac
+done
+if [ "$#" -gt 2 ]; then
+  error "too many arguments (usage: check-ci-hardening.sh [REPO_ROOT] [SEC_OUTPUT_DIR])"
+  exit 2
+fi
 
 # ---------- Defaults ----------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,6 +56,7 @@ ROOT="${1:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
 SEC_OUTPUT_DIR="${2:-${SEC_OUTPUT_DIR:-output/security}}"
 OUT_DIR="${SEC_OUTPUT_DIR}/ci-hardening"
 OUT="${OUT_DIR}/report.json"
+[[ -d "${ROOT}" ]] || { error "REPO_ROOT is not a directory: ${ROOT}"; exit 2; }
 
 lib_banner "check-ci-hardening" "CI's-own supply-chain hardening self-check"
 
@@ -57,13 +67,15 @@ mkdir -p "${OUT_DIR}"
 
 log "Linting committed workflows in: ${ROOT}"
 
-python3 "${SCRIPT_DIR}/ci_hardening_lint.py" "${ROOT}"; rc=$?
-# Write the machine-readable report. The linter exits non-zero on a RED gate,
-# which is a *verdict* we propagate via $rc below (see the header note) — not a
-# write error. So only a genuine linter failure (exit >=2) or a missing/empty
-# report file is fatal here; a RED verdict (exit 1) must still write and pass.
-python3 "${SCRIPT_DIR}/ci_hardening_lint.py" --json "${ROOT}" > "${OUT}"; json_rc=$?
-{ [ "${json_rc}" -le 1 ] && [ -s "${OUT}" ]; } || die "failed to write report: ${OUT} (linter exit ${json_rc})"
+# One linter run: it prints the human report and writes the JSON report to ${OUT}, so the
+# printed result and the JSON come from the same run. The linter exits non-zero on a RED
+# gate, which is a *verdict* we propagate via $rc below (see the header note) — not a
+# write error. So only a genuine linter failure (exit >=2) or a missing/empty report
+# file is fatal here; a RED verdict (exit 1) must still write and pass.
+# A report left by an earlier run must never stand in for this one (a linter crash exits 1 too).
+rm -f -- "${OUT}"
+python3 "${SCRIPT_DIR}/ci_hardening_lint.py" --json-file "${OUT}" "${ROOT}"; rc=$?
+{ [ "${rc}" -le 1 ] && [ -s "${OUT}" ]; } || die "failed to write report: ${OUT} (linter exit ${rc})"
 
 success "ci-hardening report written: ${OUT}"
 

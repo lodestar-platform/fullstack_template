@@ -8,6 +8,7 @@ HTTP server.
 from __future__ import annotations
 
 import http.server
+import os
 import shutil
 import socket
 import subprocess
@@ -51,12 +52,13 @@ def base() -> Iterator[str]:
     server.shutdown()
 
 
-def _http_ok(url: str) -> int:
+def _http_ok(url: str, env: dict[str, str] | None = None) -> int:
     assert shutil.which("curl"), "the runner's curl is required"
     return subprocess.run(
         ["bash", "-c", _function("http_ok") + 'http_ok "$1"', "probe", url],  # noqa: S607
         check=False,
         timeout=20,
+        env=env,
     ).returncode
 
 
@@ -70,6 +72,37 @@ def test_only_a_2xx_is_healthy_and_a_redirect_is_not_followed(
     base: str, path: str, code: int
 ) -> None:
     assert (_http_ok(base + path) == 0) == (code == 0)
+
+
+class _Proxy(http.server.BaseHTTPRequestHandler):
+    """A proxy that answers 200 to everything: a sick Pod must not look healthy through it."""
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *_: object) -> None:
+        return
+
+
+def test_a_proxy_in_the_environment_never_answers_for_the_pod(base: str) -> None:
+    proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Proxy)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{proxy.server_port}"
+    env = {
+        **os.environ,
+        "http_proxy": url,
+        "HTTP_PROXY": url,
+        "all_proxy": url,
+        "ALL_PROXY": url,
+    }
+    env.pop("no_proxy", None)
+    env.pop("NO_PROXY", None)
+    try:
+        assert _http_ok(base + "/boom", env) != 0
+        assert _http_ok(base + "/ok", env) == 0
+    finally:
+        proxy.shutdown()
 
 
 def test_no_answer_within_five_seconds_is_unhealthy(base: str) -> None:

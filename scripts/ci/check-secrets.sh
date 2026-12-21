@@ -30,25 +30,39 @@
 # replace without letters or digits are harmless, and so is the message of required and fail. A
 # variable ($p := ...) used by such a key is judged the same way. A URL is judged under every key: no text between the first colon
 # of its user information and the @, none in a parameter (?name= or ;name=) that names a secret; the
-# user, host, port and database are free. What to write
+# user, host, port and database are free. The one exception: in a web URL (http, https, git+http,
+# git+https, or a scheme that may become one, such as `{{ .Values.scheme }}`) with no password (or a
+# blank one), the user name is a token and is judged like a password: an expression, or a
+# REPLACE_WITH_* placeholder as an argument or default, passes. With a password the user name stays
+# free. A literal password such as `https://{{ token }}:x-oauth-basic@host` is refused: write
+# `https://x-access-token:{{ token }}@host`. What to write
 # instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
 # per line.
 #
 # Not seen: a value in values.yaml (gitleaks reads it), a number without quotes, a value that another
 # template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
 # a plain string in a list handed to include, a literal, a default or a variable below a dict key outside
-# the list above (`dict "text" $p`, also when a variable holds that dict), a variable that holds a whole
-# URL with its password (`$url := ... | default "postgres://user:VALUE@db"`) under a key that names no
-# secret, a token in the path of a URL, `set $conf.auth "password" "VALUE"`,
-# `default "user:VALUE"` in front of the @ of a URL under a key that names no secret,
+# the list above (`dict "text" $p`, also when a variable holds that dict), a token in the path of a URL
+# under a key that names no secret, or beside an expression in a URL (or a printf format) written in
+# place under a URL or DSN key that does (`SLACK_TOKEN_URL: https://hooks.example/VALUE/{{ .Values.x }}`), `set $conf.auth "password" "VALUE"`,
+# `default "user:VALUE"` in front of the @ of another URL under a key that names no secret, a web
+# URL password that is an expression which is always empty (`%s` filled with ""), a token as the user name
+# when one branch of the scheme is fixed and no web scheme (`{{ if .Values.ssh }}ssh{{ else }}{{ .Values.scheme }}{{ end }}://VALUE@host`),
 # `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
 # followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
 # nested over 64 levels, a NUL byte) fails the check with its file name; the other files are still read.
 # Only a value of a Secret, or a variable set in a file that has one, is read as an expression: anything
 # else cannot fail the check that way.
 #
+# A variable that holds a URL with a password is read like the URL written under the key.
+#
 # Refused although it is harmless: a variable that holds only the name of a key (`$key := "password"`,
-# then `index $secret.data $key` under such a key). Write the name in place: `index $secret.data "password"`.
+# then `index $secret.data $key` under such a key). Write the entry's name in place:
+# `index $secret.data "password"`. Under a key that names a secret, a format in a variable with a fixed
+# path or a literal argument (`DB_DSN: {{ printf $fmt ... }}` with the database name in $fmt): write the
+# format in place. A text that goes through both printf and tpl in one variable: use one of the two.
+# A variable that is wrapped with printf from itself more than once, also in the two branches of an
+# if/else (`$auth = printf "default:%s@" $auth`): give the result a name of its own.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
 # a line inside a multi-line value even the text before a colon is part of the value. A file that
