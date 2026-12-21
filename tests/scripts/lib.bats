@@ -20,6 +20,7 @@ setup() {
   export NO_COLOR=1 LIB_TS=0
   export LC_ALL=C.UTF-8
   unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   unset DRY_RUN HELM_RELEASE DEPLOY_RELEASE LIB_ASSUME_YES LIB_SERVICES_YAML LIB_CHART_DIR _LIB_SOURCED
 }
 
@@ -209,18 +210,116 @@ fixture() {
   [ "$status" -eq 2 ]
 }
 
-@test "require_kube needs kubectl and a reachable cluster" {
-  stub kubectl 'exit 0'
-  run lib 'require_kube'
+# A kubectl that answers like an API server: the version document.
+stub_kube_answer() { stub kubectl 'echo "{\"gitVersion\":\"v1.30.0\"}"'; }
+
+@test "require_kube makes one bounded request: get --raw /version with the limit, never cluster-info" {
+  stub_kube_answer
+  stub timeout 'shift 4; exec "$@"'   # logs its own arguments; the real one runs the same way
+  run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; require_kube'
   [ "$status" -eq 0 ]
-  stub_called "kubectl cluster-info"
-  stub kubectl 'exit 1'
-  run lib 'require_kube'
+  [ "$(cat "$STUB_LOG")" = "timeout --foreground -k 5 1 true
+timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version
+kubectl --request-timeout=30s get --raw /version" ]   # the probe, then the call
+  : > "$STUB_LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run lib 'require_kube'
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 2p "$STUB_LOG")" = "timeout --foreground -k 5 12 kubectl --request-timeout=7s get --raw /version" ]
+}
+
+@test "require_kube without timeout on PATH calls kubectl as before" {
+  stub_kube_answer
+  stubs_path_without timeout
+  run bash -c 'source "$1"; require_kube; echo passed' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  [ "$(cat "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+}
+
+@test "require_kube with a timeout that has no --foreground (BusyBox) still passes against a healthy cluster" {
+  stub_kube_answer
+  stub timeout 'echo "timeout: unrecognized option: foreground" >&2; exit 125'
+  run lib 'require_kube; echo passed'
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  [ "$(tail -n1 "$STUB_LOG")" = "kubectl --request-timeout=30s get --raw /version" ]
+}
+
+@test "require_kube keeps the guard when the probe of timeout itself times out (124)" {
+  stub_kube_answer
+  stub timeout 'if [[ "$*" == *" true" ]]; then exit 124; fi; shift 4; exec "$@"'
+  run lib 'require_kube; echo passed'
+  [ "$status" -eq 0 ]
+  [ "$output" = passed ]
+  grep -qx "timeout --foreground -k 5 35 kubectl --request-timeout=30s get --raw /version" "$STUB_LOG"
+}
+
+@test "require_kube ends after the limit plus 5 seconds when kubectl sits in a sign-in that ignores its limit and its input" {
+  stub kubectl 'exec sleep 60'
+  SECONDS=0
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=1 run lib 'require_kube'
   [ "$status" -eq 1 ]
-  [[ "$output" == "❌ no reachable Kubernetes cluster (kubectl cluster-info failed). Are credentials/context set?" ]]
+  [ "$SECONDS" -le 10 ]
+  [[ "$output" == *"did not answer within 1 seconds or refused the request (a sign-in that needs you also ends here)"* ]]
+}
+
+@test "require_kube refuses an answer that is no Kubernetes version document, and never prints it" {
+  local body
+  for body in ok "<html>MARK-91c2</html>" ""; do
+    stub kubectl 'printf %s "$STUB_BODY"'
+    STUB_BODY="$body" run lib 'require_kube'
+    [ "$status" -eq 1 ]
+    [[ "$output" == "❌ the address answers but is no Kubernetes API (no gitVersion in the answer); run kubectl get --raw /version to see what answers. Is the right context set?" ]]
+  done
+}
+
+@test "require_kube does not use cluster-info, and says what to run when the cluster does not answer" {
+  stub kubectl 'case "$*" in *cluster-info*) echo "{\"gitVersion\":\"v1\"}"; exit 0 ;; esac; echo "Unable to connect to the server: dial tcp 192.0.2.9:6443 (fx-secret)" >&2; exit 1'
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run lib 'require_kube'
+  [ "$status" -eq 1 ]
+  [[ "$output" == "❌ the Kubernetes cluster did not answer within 9 seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?" ]]
+  [[ "$output" != *192.0.2.9* && "$output" != *fx-secret* ]]
+  [ "$(wc -l < "$STUB_LOG")" -eq 1 ]   # one call, and the stub asked for no cluster-info
   stubs_path_without kubectl
   run bash -c 'source "$1"; require_kube' _ "$LIB"
   [ "$output" = "❌ missing required command(s): kubectl" ]
+}
+
+@test "require_kube never waits for input: a kubectl that asks a question gets an empty stdin" {
+  stub kubectl 'read -r _ || exit 1; exit 0'
+  mkfifo "$BATS_TEST_TMPDIR/silent"
+  exec 7<>"$BATS_TEST_TMPDIR/silent"
+  run timeout 10 bash -c 'source "$1"; require_kube' _ "$LIB" <&7
+  exec 7<&-
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"did not answer within 30 seconds"* ]]
+}
+
+@test "require_kube refuses a bad request limit before any kubectl call" {
+  stub kubectl 'exit 0'
+  local v
+  for v in abc "" -1 0 1.5 08; do
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run lib 'require_kube'
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds"* ]]
+    [ ! -s "$STUB_LOG" ]
+  done
+}
+
+@test "need_request_limit: default 30 when unset, the value kept, the text printed or not, LIB_EXIT honoured" {
+  run lib 'unset DEPLOY_REQUEST_TIMEOUT_SECONDS; need_request_limit; echo "$DEPLOY_REQUEST_TIMEOUT_SECONDS"'
+  [ "$status" -eq 0 ]; [ "$output" = 30 ]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=12 run lib 'need_request_limit; echo "$DEPLOY_REQUEST_TIMEOUT_SECONDS"'
+  [ "$output" = 12 ]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz run lib 'need_request_limit'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"(no leading zero), not 'zz'; unset it for the default 30" ]]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz run lib 'need_request_limit --no-text'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"(no leading zero; the text given is not printed); unset it for the default 30" ]]
+  [[ "$output" != *zz* ]]
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=zz LIB_EXIT=5 run lib 'need_request_limit'
+  [ "$status" -eq 5 ]
 }
 
 @test "assert_non_root passes for a user and refuses root" {

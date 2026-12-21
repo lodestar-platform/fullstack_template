@@ -44,6 +44,9 @@
 #   -y, --yes                     assume yes (skip the delete confirmation)
 #   -h, --help
 #
+# Environment
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check (default: 30); a positive whole number, else exit 2
+#
 # Exit status
 #   0 done (also: status of an environment with nothing deployed; a declined delete),
 #   1 failure, 2 refusal or misuse (delete with no terminal and no --yes; an unknown
@@ -128,6 +131,9 @@ Options:
       --dry-run         print each helm command, execute nothing
   -y, --yes             assume yes (skip the delete confirmation)
   -h, --help            show this help
+
+Environment:
+  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
 
 Examples:
   ./scripts/k8s-env.sh apply --env qa
@@ -240,7 +246,7 @@ if [ -n "${ONLY}" ]; then
   done
 fi
 
-[ "${DRY_RUN}" = "true" ] || require_kube
+[ "${DRY_RUN}" = "true" ] || { need_request_limit --no-text; require_kube; }
 resolve_namespace
 
 # ===========================================================================

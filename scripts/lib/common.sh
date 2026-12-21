@@ -395,11 +395,43 @@ need_cmd() {
   LIB_EXIT="${LIB_EXIT:-127}" die "missing required command(s): ${missing[*]}"
 }
 
-# require_kube — kubectl present AND a cluster reachable.
+# need_request_limit [--no-text] — the limit on each short kubectl call: DEPLOY_REQUEST_TIMEOUT_SECONDS,
+# 30 when unset, else a positive whole number with no leading zero (the same pattern as retry). A bad
+# value exits 2 (LIB_EXIT overrides). --no-text keeps the refused text out of the message.
+need_request_limit() {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused
+  [[ "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]] && return 0
+  if [[ "${1:-}" == --no-text ]]; then
+    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
+  else
+    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
+  fi
+  exit "${LIB_EXIT:-2}"
+}
+
+# require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request limit,
+# and the answer must be a Kubernetes version document. This script never repeats it (client-go itself repeats a
+# request that gets a Retry-After). kubectl's own error and the answer are never printed (they hold the server's
+# address). --request-timeout does not cover a kubeconfig sign-in plugin, so where `timeout` exists the call runs
+# under it, ending at the limit plus 5 seconds (the plugin itself is left running until its own limit); without
+# a `timeout` that takes --foreground (macOS without coreutils, BusyBox) a plugin that waits for a browser can hold
+# the check longer. --foreground keeps Ctrl-C working. The input is closed: a context without
+# credentials makes kubectl ask for a user name, and the limit does not cover that either.
 require_kube() {
   need_cmd kubectl
-  if ! kubectl cluster-info >/dev/null 2>&1; then
-    die "no reachable Kubernetes cluster (kubectl cluster-info failed). Are credentials/context set?"
+  need_request_limit
+  local out rc=0 guard=()
+  # probed once: a timeout without --foreground (BusyBox) would end every call with an option error. 124 (the
+  # probe itself timed out on a stalled machine) means the option is known; any other code drops the guard.
+  local probe=0
+  timeout --foreground -k 5 1 true >/dev/null 2>&1 || probe=$?
+  [[ "${probe}" -eq 0 || "${probe}" -eq 124 ]] && guard=(timeout --foreground -k 5 "$((DEPLOY_REQUEST_TIMEOUT_SECONDS + 5))")
+  out="$(${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?"
+  fi
+  if [[ "${out}" != *'"gitVersion"'* ]]; then
+    die "the address answers but is no Kubernetes API (no gitVersion in the answer); run kubectl get --raw /version to see what answers. Is the right context set?"
   fi
 }
 

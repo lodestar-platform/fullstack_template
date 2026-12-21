@@ -15,6 +15,7 @@ setup() {
   SCRIPT="$REPO_ROOT/scripts/e2e.sh"
   REAL_YQ="$(command -v yq || true)"; export REAL_YQ   # before stubs_init: the Secret filter tests run the real one
   stubs_init
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
   unset DRY_RUN LIB_ASSUME_YES
@@ -58,7 +59,7 @@ esac'
   # `get deploy -o json` returns; STUB_DBURL what the backend pod prints for its database URL.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) [[ -z "${STUB_PF_PID:-}" ]] || { echo $$ > "$STUB_PF_PID"; exec sleep 60; } ;;
   *" get deploy "*" -o json"*) [[ -z "${STUB_DEPLOY_FAIL:-}" ]] || { echo "boom: forbidden" >&2; exit 1; }; printf "%s" "$STUB_DEPLOY_JSON" ;;
   *"containerStatuses[0].ready"*) echo "${STUB_READY:-true}" ;;
@@ -256,7 +257,7 @@ teardown() {
   stub kubectl 'exit 1'
   run bash "$SCRIPT" verify --env dev
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ no reachable Kubernetes cluster"* ]]
+  [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
 }
 
 @test "render: a manifest with every invariant passes and exits 0" {

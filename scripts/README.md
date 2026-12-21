@@ -64,6 +64,13 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
   and `refuse_root` (exit 2). `need_cmd` (missing command: exit 127), `require_env_keys` (the `ENVV` keys; missing or empty: exit 2)
   and `assert_non_root` (exit 1) keep working.
+- **Cluster check.** `need_request_limit [--no-text]` sets and checks `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30 when unset;
+  a positive whole number with no leading zero; else exit 2, `LIB_EXIT` overrides; `--no-text` keeps the refused text out
+  of the message). `require_kube` runs one `kubectl --request-timeout=Ns get --raw /version`, wants a `gitVersion` in the answer, and
+  exits 1 otherwise with a message that leaves out kubectl's own error and the answer (they hold the server's address).
+  Where a `timeout` that knows `--foreground` exists the call ends at the limit plus 5 seconds, even in a kubeconfig sign-in plugin that waits for
+  you; without one (macOS without coreutils, BusyBox) only the limit holds. The script never repeats the call, but
+  client-go repeats a request that gets a Retry-After. Its input is closed, so a context without credentials fails at once.
 - **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
   `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
   `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`

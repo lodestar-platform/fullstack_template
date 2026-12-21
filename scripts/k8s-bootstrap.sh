@@ -148,11 +148,7 @@ label namespace "$namespace"
 if [[ -n "$create_secrets" ]]; then
   ((BASH_VERSINFO[0] >= 4)) || die "--create-secrets needs bash 4 or newer, this is bash $BASH_VERSION (on macOS: brew install bash, then run it with that bash)"
   # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
-  DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused
-  if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-    fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
-    exit 2
-  fi
+  need_request_limit --no-text
   # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell
   # whether the server went on to create the Secret, and the "only one exists" refusal would then trip a re-run.
   limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
