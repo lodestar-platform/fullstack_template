@@ -194,6 +194,24 @@ refused() {
   [ -n "${stderr}" ]
 }
 
+@test "a failing grep is exit 1 naming the filter, never a false answer" {
+  changes_for src/a.py
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  local body
+  # a broken pattern (exit 2), a grep that is killed (exit 130) and one that says nothing and fails like a lost here-string (exit 1)
+  for body in 'exit 2' 'exit 130' 'exit 1'; do
+    printf '%s\n' '#!/usr/bin/env bash' "${body}" >"${BATS_TEST_TMPDIR}/bin/grep"
+    chmod +x "${BATS_TEST_TMPDIR}/bin/grep"
+    PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run --separate-stderr bash "${SCRIPT}" "${BASE}" "${HEAD}"
+    [ "${status}" -eq 1 ] || {
+      echo "${body}: exit ${status}"
+      false
+    }
+    [[ "${output}" != *=false* ]]
+    [[ "${stderr}" == *"backend"* ]]
+  done
+}
+
 @test "under GitHub Actions the messages still stay off stdout" {
   GITHUB_ACTIONS=true refused HEAD
 }

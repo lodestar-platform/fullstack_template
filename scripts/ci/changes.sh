@@ -9,7 +9,7 @@
 # Usage: scripts/ci/changes.sh BASE HEAD
 #        scripts/ci/changes.sh --all        (every line true, for pushes, tags and manual runs)
 #        scripts/ci/changes.sh -h|--help
-# Exit codes: 0 done; 1 git diff failed; 2 wrong arguments, or BASE or HEAD is no commit here; 127 git is missing.
+# Exit codes: 0 done; 1 git diff or a filter's grep failed; 2 wrong arguments, or BASE or HEAD is no commit here; 127 git is missing.
 set -Eeuo pipefail
 set -o errtrace
 
@@ -64,11 +64,17 @@ gone="$(git diff --name-only --diff-filter=DR "${base}" "${head}")" || {
   exit 1
 }
 
-# emit NAME PATTERN [FORCE]: NAME=true when FORCE is true or a changed path matches PATTERN, else NAME=false.
+# emit NAME PATTERN [FORCE]: NAME=true when FORCE is true or a changed path matches PATTERN, else NAME=false. The matches are
+# counted: grep's exit must be 0 or 1 and it must print a number, or the filter is exit 1 (a failing grep is no "no match").
 emit() {
-  local hit="${3:-false}"
-  if [[ "${hit}" != "true" ]] && grep -Eq "$2" <<<"${changed}"; then
-    hit=true
+  local hit="${3:-false}" n rc=0
+  if [[ "${hit}" != "true" ]]; then
+    n="$(grep -Ec "$2" <<<"${changed}")" || rc=$?
+    if [[ "${rc}" -gt 1 || ! "${n}" =~ ^[0-9]+$ ]]; then
+      fail "the filter ${1} failed (grep exit ${rc}, answer '${n}')"
+      exit 1
+    fi
+    [[ "${n}" -eq 0 ]] || hit=true
   fi
   echo "$1=${hit}"
 }
