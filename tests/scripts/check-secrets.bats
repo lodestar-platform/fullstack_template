@@ -1414,3 +1414,373 @@ YAML
   run bash "$SCRIPT"
   [ "$status" -eq 0 ]
 }
+
+# A URL with a password reaches a key through a template variable.
+url_refused() { # LINE: the check fails on that line of ./secret.yaml and prints no part of the value
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  only_hits "$1"
+  [[ "$output" != *SENTINEL* ]]
+}
+
+@test "a variable that holds a URL with a password is refused under a key that names no secret" {
+  secret secret.yaml <<'YAML'
+  {{- $u := "postgresql://app:SENTINEL-p@db:5432/app" }}
+  DATABASE_URL: {{ $u }}
+YAML
+  url_refused 5
+}
+
+@test "a URL variable is refused through quote, b64enc, printf and quotes around it" {
+  for use in '{{ $u | quote }}' '{{ $u | b64enc }}' '{{ quote $u }}' '{{ printf "%s" $u }}' "'{{ \$u }}'"; do
+    secret secret.yaml <<YAML
+  {{- \$u := "postgresql://app:SENTINEL-p@db:5432/app" }}
+  DATABASE_URL: $use
+YAML
+    url_refused 5
+  done
+}
+
+@test "a URL variable is refused when it has a second assignment or one branch of an if" {
+  secret secret.yaml <<'YAML'
+  {{- $u := "" }}
+  {{- $u = "postgresql://app:SENTINEL-p@db:5432/app" }}
+  DATABASE_URL: {{ $u }}
+YAML
+  url_refused 6
+  secret secret.yaml <<'YAML'
+  {{- $u := .Values.url }}
+  {{- if not $u }}
+  {{- $u = "postgresql://app:SENTINEL-p@db:5432/app" }}
+  {{- end }}
+  DATABASE_URL: {{ $u }}
+YAML
+  url_refused 8
+}
+
+@test "a URL variable is refused as the default of a value and as a copy" {
+  secret secret.yaml <<'YAML'
+  {{- $u := .Values.url | default "postgresql://app:SENTINEL-p@db:5432/app" }}
+  DATABASE_URL: {{ $u }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $u := "postgresql://app:SENTINEL-p@db:5432/app" }}
+  DATABASE_URL: {{ .Values.url | default $u }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $u := "postgresql://app:SENTINEL-p@db:5432/app" }}
+  {{- $w := $u }}
+  DATABASE_URL: {{ $w }}
+YAML
+  url_refused 6
+}
+
+@test "a URL variable without a password passes, user information without a colon only under a secret key" {
+  secret secret.yaml <<'YAML'
+  {{- $a := "postgresql://db:5432/app" }}
+  {{- $b := "postgresql://app@db:5432/app" }}
+  {{- $c := "https://SENTINEL-t@git.example.test/x" }}
+  {{- $d := printf "postgresql://%s:%s@db:5432/app" .Values.user .Values.password }}
+  A: {{ $a }}
+  B: {{ $b }}
+  C: {{ $c }}
+  D: {{ $d }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $c := "https://SENTINEL-t@git.example.test/x" }}
+  GIT_TOKEN: {{ $c }}
+YAML
+  url_refused 5
+}
+
+@test "the name of an entry in a variable is refused under a secret key, the same name in place passes" {
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  password: {{ index $secret.data $key }}
+YAML
+  url_refused 6
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  password: {{ index $secret.data "password" }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a variable that is the value, a default of dig and a dict of literals stay refused" {
+  secret secret.yaml <<'YAML'
+  {{- $pw := "SENTINEL-a" }}
+  password: {{ $pw }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  password: {{ dig "data" $key "SENTINEL-a" $secret }}
+YAML
+  url_refused 6
+  secret secret.yaml <<'YAML'
+  {{- $secret := lookup "v1" "Secret" .Release.Namespace "x" }}
+  {{- $key := "password" }}
+  {{- $pw := "SENTINEL-a" }}
+  password: {{ dig "data" $key $pw $secret }}
+YAML
+  url_refused 7
+  secret secret.yaml <<'YAML'
+  {{- $d := dict "a" "SENTINEL-a" }}
+  {{- $k := "a" }}
+  password: {{ index $d $k }}
+YAML
+  url_refused 6
+}
+
+@test "a format string in a variable holds no value; a password in it or a literal argument is refused" {
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://%s:%s@%s:5432/%s" }}
+  A: {{ printf $fmt .Values.user .Values.password .Values.host .Values.name }}
+  B: {{ printf $fmt .Values.user .Values.password .Values.host .Values.name | quote }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://app:SENTINEL-p@%s:5432/app" }}
+  A: {{ printf $fmt .Values.host }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://%s:%s@db/app" }}
+  A: {{ printf $fmt "app" "SENTINEL-p" }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $fmt := "postgresql://%s:%s@db/app" }}
+  {{- $pw := "SENTINEL-p" }}
+  DATABASE_PASSWORD: {{ printf $fmt "app" $pw }}
+YAML
+  url_refused 6
+}
+
+@test "a text for tpl in a variable: a password that is one action passes, a fixed one is refused" {
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://{{ .Values.u }}:{{ .Values.p }}@db/app" }}
+  A: {{ tpl $t . }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://{{ .Values.u }}:SENTINEL-p@db/app" }}
+  A: {{ tpl $t . }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://app:{{ \"SENTINEL-p\" }}@db/app" }}
+  A: {{ tpl $t . }}
+YAML
+  url_refused 5
+}
+
+@test "a format that is not one plain string: the other arguments of printf are judged" {
+  secret secret.yaml <<'YAML'
+  {{- $fmt := .Values.fmt }}
+  password: {{ printf $fmt "SENTINEL-p" }}
+YAML
+  url_refused 5
+  secret secret.yaml <<'YAML'
+  {{- $fmt := .Values.fmt }}
+  password: {{ printf $fmt .Values.password }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a text for tpl: each action in the password place is judged, a long chart value passes (time limit)" {
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://app:{{ .Values.postgresql.auth.password | trunc 32 }}@db/app" }}
+  A: {{ tpl $t . }}
+  {{- $r := `postgresql://app:{{ required "set a password" .Values.p }}@db/app` }}
+  B: {{ tpl $r . }}
+YAML
+  run timeout 10 bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $t := `postgresql://app:{{ .Values.p | default "SENTINEL-p" }}@db/app` }}
+  A: {{ tpl $t . }}
+YAML
+  run timeout 10 bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *SENTINEL* ]]
+  only_hits 5
+}
+
+@test "a variable made from itself, and two formats that name each other, can be read" {
+  secret secret.yaml <<'YAML'
+  {{- $host := .Values.host }}
+  {{- $host = printf $host .Release.Namespace }}
+  A: {{ $host }}
+  {{- $f := .Values.f }}
+  {{- $g := printf $f }}
+  {{- $f = printf $g }}
+  B: {{ printf $f }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"cannot be read"* ]]
+}
+
+@test "a literal argument is refused when the format variable is filled by its own printf" {
+  secret secret.yaml <<'YAML'
+  {{- $pw := .Values.format }}
+  {{- $pw = printf $pw "SENTINEL-p" }}
+  password: {{ $pw }}
+YAML
+  url_refused 6
+  secret secret.yaml <<'YAML'
+  {{- $url := "postgresql://%s:%s@db/app" }}
+  {{- $url = printf $url "app" "SENTINEL-p" }}
+  DATABASE_URL: {{ $url }}
+YAML
+  url_refused 6
+}
+
+@test "a format that is a default: a literal password is refused, whatever the key is called" {
+  for key in DATABASE_URL DATABASE_PASSWORD; do
+    secret secret.yaml <<YAML
+  {{- \$fmt := .Values.fmt | default "postgresql://%s:%s@db/app" }}
+  $key: {{ printf \$fmt .Values.user "SENTINEL-p" }}
+YAML
+    url_refused 5
+  done
+  secret secret.yaml <<'YAML'
+  {{- $fmt := .Values.fmt | default "postgresql://%s:SENTINEL-%s@db/app" }}
+  DATABASE_URL: {{ printf $fmt .Values.user .Values.password }}
+YAML
+  url_refused 5
+}
+
+@test "a literal password is refused when a variable is made into its own URL" {
+  secret secret.yaml <<'YAML'
+  {{- $p := "SENTINEL-p" }}
+  {{- $p = printf "postgresql://app:%s@db/app" $p }}
+  DATABASE_URL: {{ $p }}
+YAML
+  url_refused 6
+}
+
+@test "a literal in escaped quotes in a text for tpl is refused" {
+  for action in '\"SENTINEL-p\"' '.Values.p | default \"SENTINEL-p\"'; do
+    secret secret.yaml <<YAML
+  {{- \$t := "postgresql://app:{{ $action }}@db/app" }}
+  A: {{ tpl \$t . }}
+YAML
+    url_refused 5
+  done
+}
+
+@test "URL formats filled with chart values pass, and a message in escaped quotes in a text for tpl" {
+  secret secret.yaml <<'YAML'
+  {{- $fmt := ternary "rediss://:%s@%s:6379" "redis://:%s@%s:6379" .Values.tls }}
+  REDIS_URL: {{ printf $fmt .Values.password .Values.host }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $fmt := .Values.fmt | default "postgresql://%s:%s@db/app" }}
+  DATABASE_URL: {{ printf $fmt "app" .Values.password }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $url := "postgresql://%s:%s@db/app" }}
+  {{- $url = printf $url .Values.user .Values.password }}
+  DATABASE_URL: {{ $url }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  secret secret.yaml <<'YAML'
+  {{- $t := "postgresql://app:{{ required \"set a password\" .Values.p }}@db/app" }}
+  DATABASE_URL: {{ tpl $t . }}
+YAML
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a variable that wraps its own chart value passes, an earlier literal in it is refused" {
+  for value in '.Values.password' '"SENTINEL-p"' '.Values.password | default "SENTINEL-p"'; do
+    secret secret.yaml <<YAML
+  {{- \$auth := $value }}
+  {{- \$auth = printf "default:%s@" \$auth }}
+  REDIS_URL: redis://{{ \$auth }}{{ .Values.redis.host }}:6379
+YAML
+    if [[ "$value" == *SENTINEL* ]]; then
+      url_refused 6
+    else
+      run bash "$SCRIPT"
+      [ "$status" -eq 0 ]
+    fi
+    secret secret.yaml <<YAML
+  {{- \$c := $value }}
+  {{- \$c = printf "postgresql://app:%s@db/app" \$c }}
+  MONGODB_URI: {{ \$c }}
+YAML
+    if [[ "$value" == *SENTINEL* ]]; then
+      url_refused 6
+    else
+      run bash "$SCRIPT"
+      [ "$status" -eq 0 ]
+    fi
+  done
+}
+
+@test "a variable extended many times is read in time" {
+  {
+    echo '  {{- $c := .Values.password }}'
+    for _ in {1..40}; do echo '  {{- $c = printf "%s%s" $c .Values.x }}'; done
+    echo '  {{- $c = printf "postgresql://app:%s@db/app" $c }}'
+    echo '  MONGODB_URI: {{ $c }}'
+  } | secret secret.yaml
+  run timeout 10 bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a token in the path of a format in a variable is refused under a key that names a secret" {
+  local url='"https://hooks.example/T0/SENTINEL-t/%s"'
+  for value in "$url" ".Values.url | default $url" "ternary $url \"https://hooks.example/%s\" .Values.x"; do
+    secret secret.yaml <<YAML
+  {{- \$u := $value }}
+  SLACK_TOKEN_URL: {{ printf \$u .Values.channel }}
+YAML
+    url_refused 5
+  done
+  secret secret.yaml <<YAML
+  {{- \$v := $url }}
+  {{- \$u := \$v }}
+  SLACK_TOKEN_URL: {{ printf \$u .Values.channel }}
+YAML
+  url_refused 6
+}
+
+@test "a variable wrapped from itself in both branches of an if/else is refused, a name of its own passes" {
+  for name in auth info; do
+    secret secret.yaml <<YAML
+  {{- \$auth := .Values.password }}
+  {{- \$info := "" }}
+  {{- if .Values.user }}
+  {{- \$$name = printf "%s:%s@" .Values.user \$auth }}
+  {{- else }}
+  {{- \$$name = printf "default:%s@" \$auth }}
+  {{- end }}
+  REDIS_URL: redis://{{ \$$name }}{{ .Values.host }}:6379
+YAML
+    if [ "$name" = auth ]; then
+      url_refused 11
+    else
+      run bash "$SCRIPT"
+      [ "$status" -eq 0 ]
+    fi
+  done
+}

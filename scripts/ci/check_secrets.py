@@ -100,6 +100,7 @@ _WITH_KEY = frozenset(["genCAWithKey", "genSelfSignedCertWithKey", "genSignedCer
 _MESSAGE_FIRST = frozenset(["required", "fail", "include", "template"])
 _FILES = re.compile(r"^\$?\.Files\.(Get|Glob|Lines|GetBytes)$")
 _ESCAPE = re.compile(r"\\.")
+_ESCAPED_QUOTE = re.compile(r'\\(["\\])')
 _SET_ARGS = 4  # set $d KEY VALUE, with the command name
 _SECRET_END = ("PASS", "PWD", "DSN", "KEY", "KEYS")
 _SECRET_IN = ("PASSWORD", "PASSWD", "PASSPHRASE", "TOKEN", "SECRET", "CREDENTIAL")
@@ -321,7 +322,10 @@ def _atom(body: str, i: int) -> tuple[Arg, int]:
     """The string or word that starts at i, and the index after it."""
     if body[i] in "\"'`":
         j = _quote_end(body, i)
-        return ("s", body[i + 1 : j]), j + 1
+        text = body[i + 1 : j]
+        if body[i] == '"' and "{{" in text:  # a text for tpl: its actions hold plain quotes
+            text = _ESCAPED_QUOTE.sub(r"\1", text)
+        return ("s", text), j + 1
     j = i
     while j < len(body) and not body[j].isspace() and body[j] not in "()|\"'`":
         j += 1
@@ -361,16 +365,21 @@ class Ctx:
     relaxed: a dict is judged by its keys (the context of include, the field of a variable).
     names: below a dict key outside the judged list, where a string is a name.
     part: in a URL, outside the place of a secret; a string may still hold user:password@host.
-    fields: the fields in use ($auth.apiKey); a dict key of that name is judged."""
+    fields: the fields in use ($auth.apiKey); a dict key of that name is judged.
+    verbs: in the format of a printf, its other arguments: a string is judged together with them.
+    seen: the variables being followed, each once per way of judging it.
+    open: the assignments being followed (by id); none is read again inside itself."""
 
     secret: bool
     dsn: bool
     assigns: Assigns = field(default_factory=dict)
-    seen: set[str] = field(default_factory=set)
+    seen: set[tuple[str, bool, bool]] = field(default_factory=set)
     relaxed: bool = False
     names: bool = False
     part: bool = False
     fields: frozenset[str] = frozenset()
+    verbs: list[Arg] | None = None
+    open: frozenset[int] = frozenset()
 
     @property
     def strict(self) -> bool:
@@ -415,10 +424,17 @@ def _printf_hit(args: list[Arg], ctx: Ctx) -> bool:
 def _string_hit(text: str, ctx: Ctx) -> bool:
     if is_placeholder(text):
         return False
+    if ctx.verbs is not None:
+        # Under a key that names a secret the path of such a format is judged, also for a URL key.
+        use = replace(ctx, verbs=None, dsn=ctx.dsn and not ctx.strict)
+        return _printf_hit([("s", text), *ctx.verbs], use)
     if ctx.strict:
         return True
-    places = _url_marks(text, ctx)
-    return places is not None and places[0]
+    marked, bodies = split_exprs(text)  # actions in a text for tpl
+    places = _url_marks(marked, ctx)
+    if places is None or places[0]:
+        return places is not None
+    return any(body_hit(b, ctx.at(inside=k in places[1])) for k, b in enumerate(bodies))
 
 
 def _exempt(name: str, args: list[Arg]) -> tuple[set[int], set[int]]:
@@ -444,18 +460,35 @@ def _harmless(text: str) -> bool:
     return not any(c.isalnum() for c in _ESCAPE.sub("", text))
 
 
+def _fills(pipe: Pipeline, name: str) -> bool:
+    """True when the pipeline has a printf with the variable as its format."""
+    return any(
+        cmd[:2] == [("w", "printf"), ("w", name)]
+        or any(kind == "g" and _fills(sub, name) for kind, sub in cmd)  # type: ignore[arg-type]
+        for cmd in pipe
+    )
+
+
 def _var_hit(word: str, ctx: Ctx) -> bool:
-    """A use of a variable (or of a field of it): its assignments are judged under a secret key.
-    For a field, a literal in a dict counts only under a password-like key or that field."""
+    """A use of a variable (or of a field of it): its assignments are judged as a value here.
+    For a field, a literal in a dict counts only under a password-like key or that field.
+    A variable that is filled by its own printf ($u = printf $u …) holds a format."""
     name, *path = word.split(".")
-    if not (ctx.secret or ctx.part) or name in ctx.seen or name not in ctx.assigns:
+    key = (name, ctx.verbs is None, ctx.strict)
+    if key in ctx.seen or name not in ctx.assigns:
         return False
-    ctx.seen.add(name)
+    if ctx.verbs is None and not ctx.strict and any(_fills(p, name) for p in ctx.assigns[name]):
+        ctx = replace(ctx, verbs=[])
+    ctx.seen.add(key)
     try:
         use = replace(ctx, relaxed=ctx.relaxed or "." in word, fields=ctx.fields.union(path))
-        return any(_pipe_hit(p, use) for p in ctx.assigns[name])
+        return any(
+            _pipe_hit(p, replace(use, open=ctx.open | {id(p)}))
+            for p in ctx.assigns[name]
+            if id(p) not in ctx.open
+        )
     finally:
-        ctx.seen.discard(name)
+        ctx.seen.discard(key)
 
 
 def _arg_hit(arg: Arg, ctx: Ctx, *, soft: bool = False) -> bool:
@@ -484,8 +517,13 @@ def _special_hit(name: str, args: list[Arg], ctx: Ctx) -> bool | None:
     """The judgement of the functions with a rule of their own, None for every other one."""
     if name in _NO_VALUES or _FILES.match(name):
         return False
-    if name == "printf" and args and args[0][0] == "s":
-        return _printf_hit(args, ctx)
+    if name == "printf" and args:
+        fmt, *rest = args
+        return (
+            _printf_hit(args, ctx)
+            if fmt[0] == "s"  # else an expression, which may hold formats or be unknown
+            else _arg_hit(fmt, replace(ctx, verbs=rest)) or any(_arg_hit(a, ctx) for a in rest)
+        )
     if name == "set":  # one more KEY VALUE pair of its first argument
         pair: Command = [("w", "dict"), *args[1:]]
         return any(_arg_hit(a, ctx) for a in args[:1]) or _command_hit(pair, ctx)
