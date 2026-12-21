@@ -102,6 +102,13 @@ _interval_run() {
   [[ "$stderr" != *"is deprecated"* ]]
 }
 
+@test "--env with a values file that has no image tag still runs (an empty tag is not an error)" {
+  printf '#!/usr/bin/env bash\necho ""\n' > "$BATS_TEST_TMPDIR/bin/yq"
+  chmod +x "$BATS_TEST_TMPDIR/bin/yq"
+  run bash "$SCRIPT" --env dev --namespace stub-ns --no-docker-env --no-build --no-verify --no-roll --only backend
+  [ "$status" -eq 0 ]
+}
+
 @test "--only with an unknown step name: an error naming it and the valid keys on stderr, exit 2" {
   run --separate-stderr bash "$SCRIPT" --dry-run --no-docker-env --only backend,nosuch
   [ "$status" -eq 2 ]

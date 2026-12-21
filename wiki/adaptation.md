@@ -122,7 +122,7 @@ The production OIDC issuer and audience are placeholders of their own, which the
 copy's deploy guard still refuses each until you set your provider's issuer and the API's audience.
 
 `excludes.txt` is the one list of what keeps the placeholder, each group with its reason; the leftover check
-(`scripts/ci/check-placeholder-leftovers.sh`) allows exactly those paths:
+(`scripts/ci/check-placeholder-leftovers.sh`) allows exactly those paths. It finds the placeholder in a path (a dangling link too), in a text file, in a binary file (its path is printed) and in capitals (the adapter rewrites `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_<NAME>`), and stops with exit 1 when `git` itself fails:
 
 - caches, tool installs and build output (`.venv`, `node_modules`, `.tools`, …): not the adopter's text;
 - the adapter and its tests (`infra/adapt`, its two test files): they hold the forms they replace;

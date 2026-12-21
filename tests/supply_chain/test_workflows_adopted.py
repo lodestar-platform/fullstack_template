@@ -97,7 +97,7 @@ def test_the_copy_runs_its_bats_suites_and_doc_links_off_pull_requests() -> None
     step = next(s for s in STEPS if s.get("name") == "The copy's bats suites and doc links")
     assert step["if"] == OFF_PULL_REQUESTS
     assert step["working-directory"] == "${{ runner.temp }}/adopted"
-    assert "bats tests/scripts/ infra/security/local/tests/" in step["run"]
+    assert "scripts/ci/run-bats.sh tests/scripts/ infra/security/local/tests/" in step["run"]
     assert "make docs-links" in step["run"]
 
 
