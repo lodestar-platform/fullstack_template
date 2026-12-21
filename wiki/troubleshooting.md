@@ -441,6 +441,33 @@ docker compose up -d
 | Missing image matrix or version | Ensure the `plan` job of `release.yml` succeeded |
 | Registry auth failure | The `build` job logs in with `GITHUB_TOKEN` and needs `packages: write`; check the job's `permissions` |
 
+### deploy-verify says: revision N is failed / Pod X is in a crash loop / not Ready
+
+**Symptom**: the verify step of a deploy job (`scripts/ci/deploy-verify.sh`) fails after the Helm upgrade, with one of these messages. The deploy job then rolls back to the revision it recorded.
+
+| Message | Meaning |
+|---------|---------|
+| `ERROR: release R: its newest revision N is failed, not deployed` (or `pending-upgrade`, `pending-rollback`) | The newest Helm revision did not finish. The revision before it may still say `deployed`; that does not count |
+| `ERROR: Pod X: container C is in CrashLoopBackOff (restart count K)` (or `init container C`) | A container starts and dies again and again, although the Pod's phase is Running |
+| `ERROR: not all pods are Ready after 60s (not Ready: X Y; ...)` | A Running Pod did not become Ready within `READY_WAIT_SECONDS` (default 60; 0 means do not wait). Its readiness probe fails, or it still starts |
+| `ERROR: not all pods are Running (X is Pending: ImagePullBackOff)` (or `ErrImagePull`, `ContainerCreating`, another phase) | A Pod that was scheduled did not start within `READY_WAIT_SECONDS`; the reason is the one its container gives. Look at `describe pod` (events) and the image name and digest |
+| `ERROR: not all pods are Running (X is Failed: Error)` | A Pod failed for a reason other than removal by the cluster. A Pod that was evicted or lost with its node (Evicted, Terminated, NodeShutdown, NodeLost, NodeAffinity, Preempting, Shutdown, UnexpectedAdmissionError, or a kubelet refusal such as OutOfcpu, OutOfmemory, OutOfpods) is only a warning and does not count |
+| warning `Pod(s) X still starting after Ns; the others of their component are Ready: not judged` | An extra Pod has its node and is still in its start (image pull, ContainerCreating, PodInitializing, or Running with a container that has not started and no restart) while the others of its component are Ready. The run goes on. A Pod that has started and is not Ready, or has restarted, or shows ImagePullBackOff, still fails |
+| warning `no node can take Pod(s) X yet` | A Pod is Pending because no node fits it, while the others of its component are Ready. The run goes on; the cluster may be adding a node. If it stays, look at `kubectl get nodes` and the events of the Pod |
+| warning `Pod(s) X appeared after check 3 and were not judged` | The autoscaler (or a restart) added a Pod while the checks ran. Checks 4 and 5 judge only the Pods that check 3 saw Ready |
+| `ERROR: migration job lookup failed: ... no answer to kubectl get job (...) within 30s` (or `helm get manifest R`) | The API server did not answer that question within `DEPLOY_REQUEST_TIMEOUT_SECONDS`. Check the cluster's reachability, then re-run the deploy |
+| `ERROR: backend health failed (pod X)` | The health route of that Pod did not answer 2xx within 5 seconds. Every live Pod is asked, so one sick Pod fails the check |
+
+**Look further**:
+```bash
+helm history <release> -n <namespace>
+kubectl -n <namespace> describe pod <pod>
+kubectl -n <namespace> logs <pod> --previous
+```
+`kubectl -n <namespace> get events --sort-by=.lastTimestamp` and `kubectl get nodes` help with Pods that wait for a node. `helm history` shows each revision's status and description (the reason of a failed upgrade). `describe pod` shows the probe failures and events at the end. `logs --previous` shows the output of the container run that died (add `-c <container>` for a Pod with several containers; an init container is `-c <init-container>`).
+
+A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes it, so set it in the `env` of the deploy step in `.github/workflows/deploy.yml`.
+
 ### Frontend Tests Fail in CI
 
 **Symptom**: the `unit` or `integration` job of `reusable-frontend.yml` fails

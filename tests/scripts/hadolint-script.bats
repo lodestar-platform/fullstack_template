@@ -57,3 +57,77 @@ track() { mkdir -p "$(dirname "$1")"; echo "FROM scratch" > "$1"; git add "$1"; 
   STUB_HADOLINT_RC=3 run bash "$SCRIPT"
   [ "$status" -eq 3 ]
 }
+
+@test "a name with a non-ASCII letter or a blank reaches hadolint as it is" {
+  track "Dockerfile.é"
+  track "my dir/Dockerfile"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "hadolint: 2 Dockerfile(s)" ]
+  [ "$(stub_calls)" = "hadolint Dockerfile.é my dir/Dockerfile" ]
+}
+
+@test "a name with a newline is one argument" {
+  track $'odd\nname/Dockerfile'
+  stub hadolint 'printf "<%s>" "$@" > "$STUB_LOG.args"'
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$STUB_LOG.args")" = $'<odd\nname/Dockerfile>' ]
+}
+
+@test "a failing git is its own message, not 'no tracked Dockerfiles'" {
+  mkdir "$BATS_TEST_TMPDIR/plain"
+  cd "$BATS_TEST_TMPDIR/plain"
+  run --separate-stderr bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"git ls-files failed"* ]]
+  [[ "$stderr" != *"no tracked Dockerfiles"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "a missing hadolint is exit 127 and names the tool" {
+  track Dockerfile
+  mkdir -p "$BATS_TEST_TMPDIR/tools"
+  for t in bash env git sed dirname cat awk grep mktemp rm id date sort head tail tr; do
+    [ ! -e "/usr/bin/$t" ] || ln -sf "/usr/bin/$t" "$BATS_TEST_TMPDIR/tools/$t"
+  done
+  PATH="$BATS_TEST_TMPDIR/tools" run -127 bash "$SCRIPT"
+  [[ "$output" == *"missing tool"*"hadolint"* ]]
+}
+
+@test "Containerfile, a lower-case .dockerfile and a name that only contains Dockerfile are not read" {
+  track Dockerfile
+  track Containerfile
+  track api.dockerfile
+  track docker/backend.Dockerfile.j2
+  track docs/my-Dockerfile
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(stub_calls)" = "hadolint Dockerfile" ]
+}
+
+@test "the header says which names count and which do not" {
+  head -12 "$SCRIPT" | grep -q 'Dockerfile\*'
+  head -12 "$SCRIPT" | grep -q '\*\.Dockerfile'
+  head -12 "$SCRIPT" | grep -q 'Containerfile'
+  head -12 "$SCRIPT" | grep -q '\*\.dockerfile'
+}
+
+@test "an argument is a usage error (2) with the usage; --help prints the usage and exits 0" {
+  track Dockerfile
+  run --separate-stderr bash "$SCRIPT" --bogus
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"Usage:"* ]]
+  [ ! -s "$STUB_LOG" ]
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage:"* ]]
+}
+
+@test "the script uses the library: no trap of its own and no process substitution feeding mapfile" {
+  grep -q 'lib/common.sh' "$SCRIPT"
+  grep -q 'need_tool' "$SCRIPT"
+  [ "$(grep -E '^[[:space:]]*trap ' "$SCRIPT" | grep -vc ' ERR$')" -eq 0 ]
+  run grep -E 'mapfile .*< <\(' "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
