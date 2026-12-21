@@ -47,7 +47,7 @@ OS="linux"
 VCMD="version"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+lib_cleanup_register "$tmp"
 
 # Per-tool release coordinates. BASE/ASSET/CHECKSUMS name the download; the
 # extraction step pulls the binary out of whatever the release ships: a bare
@@ -150,7 +150,7 @@ if [ "$kind" = "md5" ]; then
 else
   # The vendor checksums file lists "<sha256>  <asset>"; verify the one we pulled.
   # Pass $tmp/$ASSET as positionals so the inner script stays single-quoted.
-  run bash -c 'cd "$1" && grep "  $2$" checksums.txt | sha256sum -c -' _ "$tmp" "$ASSET"
+  run bash -c 'cd "$1" && awk -v n="$2" '"'"'$2 == n || $2 == "*" n'"'"' checksums.txt | sha256sum -c -' _ "$tmp" "$ASSET"
 fi
 
 run install -d -m 755 "$DEST"
