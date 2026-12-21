@@ -14,7 +14,8 @@
 #   --backup-dir where --apply saves what it is about to overwrite (default: under ~/.local/state).
 # Needs: gh (authenticated as a repository admin), jq, python3. Idempotent: it reads current state and updates in
 # place (PUT/PATCH by id or name), creates only what is missing and deletes stale deployment rules.
-# Exit codes: 0 done, 1 error, 3 done but some settings were skipped (the summary lists them).
+# Exit codes: 0 done, 1 error, 2 usage (--repo without a value), 3 done but some settings were skipped (the summary
+# lists them), or --apply refused because the repository sets SETTINGS_AS_CODE=true.
 #
 # REST docs, by area:
 #   rulesets      https://docs.github.com/en/rest/repos/rules
@@ -91,11 +92,13 @@ while (($#)); do
     --diff) DIFF=1 ;;
     --template) TEMPLATE=1 ;;
     --print-allowlist) PRINT_ALLOWLIST=1 ;;
-    --repo) REPO="${2:-}"; shift ;;
+    --repo)
+      if [[ -z "${2:-}" || "$2" == -* ]]; then { echo "error: --repo needs a value"; sed -n '4,5p' "$0"; } >&2; exit 2; fi
+      REPO="$2"; shift ;;
     --vars-file) VARS_FILE="${2:-}"; shift ;;
     --backup-dir) BACKUP_DIR="${2:-}"; shift ;;
     --actions-app-id) REQUIRED_CHECK_APP_ID="${2:-}"; shift ;;
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,18p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift

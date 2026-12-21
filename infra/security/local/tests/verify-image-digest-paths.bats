@@ -87,23 +87,61 @@ setup() {
   [[ "$output" == *"unknown argument: -h"* ]]
 }
 
-@test "--digest with no value dies in shift under errexit: exit 1 and an ERROR line" { # bug: fixed in T2f2
-  run bash "$SCRIPT" --actual "$A" --digest
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"ERROR @"* ]]
-  [[ "$output" == *"shift 2"* ]]
+@test "a flag with no value is a usage error naming the flag: exit 2" {
+  for flag in --digest --actual --env; do
+    run bash "$SCRIPT" --actual "$A" --digest DEMO_IMAGE_DIGEST "$flag"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"${flag} needs a value"* ]]
+    [[ "$output" != *"ERROR @"* ]]
+  done
 }
 
-@test "the env file is sourced, so any code in it runs" { # bug: fixed in T2f2 (infra B6: a parser, exit 2 naming the line)
+@test "the env file is read as data: a line that is not KEY=VALUE exits 2 naming its line, and nothing in it runs" {
   MARK="$BATS_TEST_TMPDIR/ran"
-  printf 'touch %q\nDEMO_IMAGE_DIGEST=%s\n' "$MARK" "$A" > image-digests.env
+  printf '# captured digests\n\nDEMO_IMAGE_DIGEST=%s\ntouch %q\n' "$A" "$MARK" > image-digests.env
+  run bash "$SCRIPT" --digest DEMO_IMAGE_DIGEST --actual "$A"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"image-digests.env:4: not a KEY=VALUE line"* ]]
+  [[ "$output" != *"touch"* ]]
+  [ ! -e "$MARK" ]
+}
+
+@test "a value outside the allowed characters (quotes, \$, spaces) exits 2 naming its line" {
+  for bad in 'DEMO_IMAGE_DIGEST="x"' 'DEMO_IMAGE_DIGEST=$(id)' 'DEMO_IMAGE_DIGEST=a b' 'export DEMO_IMAGE_DIGEST=x' 'DEMO_IMAGE_DIGEST='; do
+    printf '%s\n' "$bad" > image-digests.env
+    run bash "$SCRIPT" --digest DEMO_IMAGE_DIGEST --actual "$A"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"image-digests.env:1: not a KEY=VALUE line"* ]]
+  done
+}
+
+@test "comments, blank lines and other keys are accepted; the last line for the key wins" {
+  printf '  # comment\n\t\nOTHER_IMAGE_DIGEST=%s\nDEMO_IMAGE_DIGEST=%s\nDEMO_IMAGE_DIGEST=ghcr.io/o/r@%s\n' "$B" "$B" "$A" > image-digests.env
   run bash "$SCRIPT" --digest DEMO_IMAGE_DIGEST --actual "$A"
   [ "$status" -eq 0 ]
-  [ -e "$MARK" ]
+  [[ "$output" == *"OK: DEMO_IMAGE_DIGEST digest matches"* ]]
 }
 
-@test "a KEY that is not a variable name is expanded unchecked and aborts with exit 1" { # bug: fixed in T2f2 (infra B6: the key is validated)
+@test "a KEY that is not a variable name is refused before the file is read: exit 2" {
+  MARK="$BATS_TEST_TMPDIR/pwned"
+  for key in 'BAD-KEY' '1KEY' 'x[$(touch '"$MARK"')]' ''; do
+    run bash "$SCRIPT" --digest "$key" --actual "$A"
+    [ "$status" -eq 2 ]
+  done
   run bash "$SCRIPT" --digest 'BAD-KEY' --actual "$A"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"invalid variable name"* ]]
+  [[ "$output" == *"--digest must be a variable name"* ]]
+  [ ! -e "$MARK" ]
+}
+
+@test "a last line with no trailing newline is still read" {
+  printf 'DEMO_IMAGE_DIGEST=%s' "$A" > image-digests.env
+  run bash "$SCRIPT" --digest DEMO_IMAGE_DIGEST --actual "$A"
+  [ "$status" -eq 0 ]
+}
+
+@test "a CRLF file is refused at its first line, naming the line ending as the fix" {
+  printf 'DEMO_IMAGE_DIGEST=%s\r\n' "$A" > image-digests.env
+  run bash "$SCRIPT" --digest DEMO_IMAGE_DIGEST --actual "$A"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"image-digests.env:1: not a KEY=VALUE line"*"(CRLF): convert the file to LF line endings"* ]]
 }
