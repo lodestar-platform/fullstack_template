@@ -65,7 +65,7 @@ These are enforced by the gates and the pipeline, not by politeness:
    [`CONVENTIONS.md`](./CONVENTIONS.md#5-image-level-ops-run-on-main-and-release-tags-only).
 4. **No secrets** — not in code, tests, docs, examples, or CI YAML. Real internal URLs and project
    IDs are redacted. [`wiki/security.md`](wiki/security.md) (secret scanning runs in CI via
-   `scripts/ci/check-secrets.sh`).
+   `scripts/ci/check-secrets.sh`, which reads every Secret template, whatever the file is called).
 
 ## Set up a dev environment
 
