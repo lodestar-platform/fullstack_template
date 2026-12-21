@@ -68,10 +68,13 @@ case " $* " in
   *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
-  # With STUB_PF_PID set the curl stub first waits (at most 5 s) for the port-forward stub to write its pid file, so a test
-  # that reads the file never races the script.
+  # The curl stub first waits (at most 5 s) until the port-forward stub has written its log line and, with STUB_PF_PID set,
+  # its pid file. In real life nothing answers before that, and a test that reads either one never races the script.
   stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7
-if [[ -n "${STUB_PF_PID:-}" ]]; then for _ in $(seq 50); do [[ -s "$STUB_PF_PID" ]] && break; sleep 0.1; done; fi
+for _ in $(seq 50); do
+  grep -q "^kubectl port-forward" "$STUB_LOG" && [[ -z "${STUB_PF_PID:-}" || -s "$STUB_PF_PID" ]] && break
+  command -p sleep 0.1 # the real one: some tests replace sleep
+done
 case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
 }
 
