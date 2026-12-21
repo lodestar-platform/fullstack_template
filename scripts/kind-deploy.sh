@@ -78,10 +78,7 @@ while [[ $# -gt 0 ]]; do
       [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || LIB_EXIT=2 die "--base needs a commit or ref (the text given is not printed)"
       base="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
-    *)
-      # Only an option's name is printed, up to the first "=": any other text may be a value, or half of one.
-      [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT=2 die "unexpected argument (its text is not printed; try --help)"
-      LIB_EXIT=2 die "unknown option '${1%%=*}' (try --help)" ;;
+    *) refuse_arg "$1" ;;
   esac
 done
 

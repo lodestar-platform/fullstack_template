@@ -34,6 +34,12 @@
 #   trap 'lib_err_trap "${BASH_SOURCE[0]##*}"' ERR
 # =============================================================================
 
+# bash 4 or newer, checked first and in syntax bash 3.2 (macOS's own) can parse. Exit 2, like a refused environment.
+if [ "${BASH_VERSINFO:-0}" -lt 4 ]; then
+  echo "${0##*/}: needs bash 4 or newer, this is ${BASH_VERSION:+bash }${BASH_VERSION:-a shell that is not bash} (on macOS: brew install bash, then run it with that bash)" >&2
+  exit 2
+fi
+
 # Guard against double-sourcing (keeps re-source idempotent).
 if [[ -n "${_LIB_SOURCED:-}" ]]; then
   # shellcheck disable=SC2317  # reachable on re-source (this is the idempotent-sourcing guard)
@@ -85,7 +91,20 @@ log_ok()    { printf '%s%s✅ %s%s\n'  "$(_lib_ts)" "${C_GREEN}" "$*" "${C_RST}"
 log_warn()  { printf '%s%s⚠  %s%s\n' "$(_lib_ts)" "${C_YEL}" "$*" "${C_RST}" >&2; }
 log_err()   { printf '%s%s❌ %s%s\n' "$(_lib_ts)" "${C_RED}" "$*" "${C_RST}" >&2; }
 
-die() { log_err "$*"; exit "${LIB_EXIT:-1}"; }
+# _lib_rc DEFAULT — prints LIB_EXIT when it is a whole number from 1 to 255, else DEFAULT. A refusal never
+# exits 0, and a word or 256 is no exit code: the caller's own default stands.
+_lib_rc() {
+  local c="${LIB_EXIT:-$1}"
+  if [[ "${c}" =~ ^[1-9][0-9]{0,2}$ ]] && (( c <= 255 )); then printf '%s' "${c}"; else printf '%s' "$1"; fi
+}
+
+# die MSG — the message, then exit LIB_EXIT (default 1; a LIB_EXIT that is not 1 to 255 counts as 1).
+die() {
+  local _d_rc
+  _d_rc="$(_lib_rc 1)"
+  log_err "$*"
+  exit "${_d_rc}"
+}
 
 # ERR-trap reporter (S50): names the script, the line and the failing command.
 # The line is the first frame outside scripts/lib/*.sh (BASH_SOURCE/BASH_LINENO), so a
@@ -345,13 +364,25 @@ _lib_step_record() {
 
 _lib_dur() { if [[ $1 -lt 60 ]]; then printf '%ss' "$1"; else printf '%sm%02ds' "$(($1 / 60))" "$(($1 % 60))"; fi; }
 
+# summary [RC] — print the step table once; RC (default: the exit runner's code) is the script's exit
+# status, and a non-zero one fails the closing line. A closed pipe on stderr is ignored while it prints, so
+# the script's own exit status stays what it was.
 summary() {
+  local _sm_old
+  _sm_old="$(trap -p PIPE)"
+  trap '' PIPE
+  _lib_summary "$@" || true
+  if [[ -n "${_sm_old}" ]]; then eval "${_sm_old}"; else trap - PIPE; fi
+  return 0
+}
+
+_lib_summary() {
   [[ "${_LIB_SUMMARY_DONE}" -eq 0 ]] || return 0
   _LIB_SUMMARY_DONE=1
   [[ -z "${_LIB_STEP_OPEN}" ]] || _lib_step_record "?"
   local n="${#_LIB_STEP_NAMES[@]}" i res failed=0 width=4 name md="" q
   [[ ${n} -gt 0 ]] || return 0
-  local xrc="${_LIB_EXIT_RC:-0}"   # set by the exit runner: a non-zero script status fails the table (S26)
+  local xrc="${1:-${_LIB_EXIT_RC:-0}}"   # the argument, else set by the exit runner: a non-zero script status fails the table (S26)
   local -a shown=()
   for ((i = 0; i < n; i++)); do
     _lib_display "${_LIB_STEP_NAMES[i]}"; _lib_oneline "${REPLY}"; shown+=("${REPLY//$'\n'/ }")
@@ -392,7 +423,7 @@ need_cmd() {
     command -v "$c" >/dev/null 2>&1 || missing+=("$c")
   done
   [[ ${#missing[@]} -eq 0 ]] && return 0
-  LIB_EXIT="${LIB_EXIT:-127}" die "missing required command(s): ${missing[*]}"
+  LIB_EXIT="$(_lib_rc 127)" die "missing required command(s): ${missing[*]}"
 }
 
 # need_request_limit [--no-text] — the limit on each short kubectl call: DEPLOY_REQUEST_TIMEOUT_SECONDS,
@@ -406,7 +437,23 @@ need_request_limit() {
   else
     fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
   fi
-  exit "${LIB_EXIT:-2}"
+  exit "$(_lib_rc 2)"
+}
+
+# refuse_arg ARG — refuse a command-line word (always exit 2). Only an option's name is
+# printed, and only when it has the form of one (--name or -x, up to the first "="): any other text
+# may be a value, or half of one.
+refuse_arg() {
+  local n="${1%%=*}"
+  [[ "${n}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT=2 die "unexpected argument (its text is not printed; try --help)"
+  LIB_EXIT=2 die "unknown option '${n}' (try --help)"
+}
+
+# need_label NAME VALUE — VALUE must be a DNS-1123 label, which also keeps a comma from smuggling an
+# extra --set key into helm. Always exit 2, naming NAME, never the text given.
+need_label() {
+  [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] && return 0
+  LIB_EXIT=2 die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"
 }
 
 # require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request limit,
@@ -521,6 +568,9 @@ _lib_stat_om() {
 # shell cannot make them one (a race stays possible); macOS ACLs (chmod +a) do not show
 # in the mode bits, so a file can pass and still be shared. Only the immediate parent is
 # checked: an ancestor that others can write (no sticky bit) still allows a later swap.
+# Ownership is read from ${EUID}, not `id -u`. An exported EUID survives `sudo -E` in bash
+# (the variable is read-only only when the shell sets it), so the check then compares with the
+# exported value; this is recorded here, with no change of behaviour.
 need_secret_file() {
   local f q dir bad=0 uid mode
   [[ $# -gt 0 ]] || { fail "need_secret_file: a path is required"; exit 2; }
@@ -856,7 +906,7 @@ require_env_keys() {
     [[ -n "${ENVV[$key]:-}" ]] || missing+=("${key}")
   done
   [[ ${#missing[@]} -eq 0 ]] && return 0
-  LIB_EXIT="${LIB_EXIT:-2}" die "env file is missing required key(s): ${missing[*]}"
+  LIB_EXIT="$(_lib_rc 2)" die "env file is missing required key(s): ${missing[*]}"
 }
 
 # ---------------------------------------------------------------------------
@@ -1036,7 +1086,8 @@ confirm_break_glass() {
 
 # _lib_lock_dir DIR — creates DIR (umask 077) and, if safe, sets REPLY to its physical path (0);
 # else REPLY is the reason (1). Safe: resolved with cd -P, owned by you, mode 700, and its real
-# parent owned by you, or by root with the sticky bit (so no one else can swap it).
+# parent owned by you, or by root with the sticky bit (so no one else can swap it), and not writable by group
+# or others unless it has the sticky bit.
 _lib_lock_dir() {
   local d="$1" rd par u m
   ( umask 077; mkdir -p -- "${d}" ) 2>/dev/null || true
@@ -1054,13 +1105,20 @@ _lib_lock_dir() {
   if [[ "${u}" != "${EUID}" ]] && ! { [[ "${u}" == "0" ]] && (( 8#${m} & 8#1000 )); }; then
     REPLY="its parent is not yours (or root's with the sticky bit)"; return 1
   fi
+  # Others who can write the parent can swap the directory, and a second run would then lock a file of its own.
+  # need_secret_file only warns on a group-writable parent, because a refusal there breaks ordinary runs on
+  # umask 002 machines. Here a refusal costs nothing: the next candidate directory is tried.
+  if (( 8#${m} & 8#022 )) && (( (8#${m} & 8#1000) == 0 )); then
+    REPLY="its parent (mode ${m}) can be written by group or others; run chmod go-w on it when no other run is active"; return 1
+  fi
   REPLY="${rd}"
 }
 
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
 # The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/your-service-name-locks,
 # $TMPDIR/your-service-name-locks, $HOME/.cache/your-service-name/locks (_lib_lock_dir: resolved physically, yours,
-# mode 700, an inherited setgid bit is fine, real parent yours or root's with the sticky bit); an unsafe one is skipped with a ⚠
+# mode 700, an inherited setgid bit is fine, real parent yours or root's with the sticky bit, and not writable by group
+# or others unless it has the sticky bit); an unsafe one is skipped with a ⚠
 # line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
 # the flock is held, the path is checked again (not a symlink, same file as the locked fd), so
 # the file checked is the file locked. Nothing in run_lock ever truncates: files are opened

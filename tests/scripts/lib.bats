@@ -30,6 +30,20 @@ libs() { bash -c 'set -Eeuo pipefail; lib=$1; code=$2; shift 2; source "$lib"; t
 # lib CODE... — run bash code with the library sourced.
 lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB" "$@"; }
 
+@test "bash older than 4 gets one clear line and exit 2, before anything else in the library runs" {
+  # BASH_VERSINFO is read-only, so a copy of the library with a threshold no bash meets stands in for bash 3.2.
+  sed 's/-lt 4 \]/-lt 99 ]/' "$LIB" > "$BATS_TEST_TMPDIR/common-bash3.sh"
+  run --separate-stderr bash -c 'source "$1"; echo not-reached' tool.sh "$BATS_TEST_TMPDIR/common-bash3.sh"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [[ "$stderr" == "tool.sh: needs bash 4 or newer, this is bash "*"brew install bash, then run it with that bash)" ]]
+  [ "$(wc -l <<<"$stderr")" -eq 1 ]
+  # a shell that has no BASH_VERSION (zsh) must not leave the version empty
+  run --separate-stderr bash -c 'BASH_VERSION=; source "$1"' tool.sh "$BATS_TEST_TMPDIR/common-bash3.sh"
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == "tool.sh: needs bash 4 or newer, this is a shell that is not bash (on macOS"* ]]
+}
+
 @test "sourcing twice is idempotent and sourcing defines nothing on stdout" {
   run lib 'source "$LIB"; source "$LIB"; echo ok'
   [ "$status" -eq 0 ]
@@ -68,6 +82,30 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
   [[ "$output" =~ ^[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ ℹ\ \ x$ ]]
   LIB_TS=0 run lib 'log_info x'
   [ "$output" = "ℹ  x" ]
+}
+
+@test "die counts a LIB_EXIT of 0, or one that is no whole number from 1 to 255, as 1" {
+  local x
+  for x in 0 abc "" 256 -1 1.5 007 " 3"; do
+    LIB_EXIT="$x" run lib 'die boom'
+    [ "$status" -eq 1 ] || { echo "LIB_EXIT='$x' gave $status"; return 1; }
+  done
+  LIB_EXIT=255 run lib 'die boom'
+  [ "$status" -eq 255 ]
+}
+
+@test "a LIB_EXIT of 0, 256 or a word never makes a refusal exit 0: the caller's own default stands" {
+  local x
+  for x in 0 256 abc; do
+    LIB_EXIT="$x" run lib 'die boom'
+    [ "$status" -eq 1 ] || { echo "die with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" DEPLOY_REQUEST_TIMEOUT_SECONDS=bad run lib 'need_request_limit'
+    [ "$status" -eq 2 ] || { echo "need_request_limit with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" run lib 'need_cmd fx-no-such-a'
+    [ "$status" -eq 127 ] || { echo "need_cmd with LIB_EXIT=$x gave $status"; return 1; }
+    LIB_EXIT="$x" run lib 'declare -A ENVV=(); require_env_keys A'
+    [ "$status" -eq 2 ] || { echo "require_env_keys with LIB_EXIT=$x gave $status"; return 1; }
+  done
 }
 
 @test "die logs on stderr and exits 1, or with LIB_EXIT" {
@@ -208,6 +246,33 @@ fixture() {
   [ "$status" -eq 3 ]
   run lib 'unset LIB_EXIT; declare -A ENVV=(); require_env_keys A'
   [ "$status" -eq 2 ]
+}
+
+@test "refuse_arg prints an option's name when it has the form of one, never any other text; always exit 2" {
+  run lib 'refuse_arg --bogus=SECRET'
+  [ "$status" -eq 2 ]
+  [ "$output" = "❌ unknown option '--bogus' (try --help)" ]
+  run lib 'refuse_arg -x'
+  [ "$output" = "❌ unknown option '-x' (try --help)" ]
+  for w in SECRET "--bad word=SECRET" -xy "" "x=--opt"; do
+    run lib 'refuse_arg "$1"' "$w"
+    [ "$status" -eq 2 ]
+    [ "$output" = "❌ unexpected argument (its text is not printed; try --help)" ]
+  done
+  local x
+  for x in 5 0 abc; do LIB_EXIT=$x run lib 'refuse_arg --bogus'; [ "$status" -eq 2 ]; done
+}
+
+@test "need_label accepts a DNS-1123 label and refuses anything else without printing it; always exit 2" {
+  run lib 'need_label release my-app-1; echo ok'
+  [ "$output" = ok ]
+  for w in "" My_App -x x- "a,b=SECRET" "$(printf 'a%.0s' {1..64})"; do
+    run lib 'need_label --env "$1"' "$w"
+    [ "$status" -eq 2 ]
+    [ "$output" = "❌ --env must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)" ]
+  done
+  local x
+  for x in 5 0 abc; do LIB_EXIT=$x run lib 'need_label x BAD'; [ "$status" -eq 2 ]; done
 }
 
 # A kubectl that answers like an API server: the version document.
@@ -730,14 +795,14 @@ printf "abcdefg and abcde abcde" | redact_stream'
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  chmod 775 "$d"
+  chmod 775 "$d"; m="$(stat -c %a "$d")"   # 2775 where the temp directory is setgid
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
-  [ "$output" = "⚠ directory of the secret file is group-writable (mode 775): $d; run chmod g-w $d" ]
-  chmod 777 "$d"
+  [ "$output" = "⚠ directory of the secret file is group-writable (mode $m): $d; run chmod g-w $d" ]
+  chmod 777 "$d"; m="$(stat -c %a "$d")"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 2 ]
-  [ "$output" = "✗ directory of the secret file is writable by everyone (mode 777): $d; run chmod o-w $d" ]
+  [ "$output" = "✗ directory of the secret file is writable by everyone (mode $m): $d; run chmod o-w $d" ]
   chmod 1777 "$d"
   run lib "need_secret_file '$f'"
   [ "$status" -eq 0 ]
@@ -1015,6 +1080,47 @@ need_script() {
   [[ "$stderr" =~ a\ +✓ ]]
   [[ "$stderr" == *"✗ script exited 1 (0 of 1 step(s) failed)"* ]]
   [[ "$stderr" != *"✓ 1 step(s)"* ]]
+}
+
+@test "summary takes the exit code as an argument: a non-zero one fails the closing line" {
+  export LC_ALL=C.UTF-8
+  run --separate-stderr lib 'step_begin a; step_end 0; summary 3'
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"✗ script exited 3 (0 of 1 step(s) failed)"* ]]
+  [ "$(grep -c 'result' <<<"$stderr")" -eq 1 ]
+}
+
+# need_default_pipe — skip where the child cannot be given the default SIGPIPE while this shell has it ignored
+# (GitHub's runner): the test would pass without proving anything.
+need_default_pipe() {
+  env --default-signal=PIPE true 2>/dev/null && return 0
+  [ -z "$(bash -c 'trap -p PIPE')" ] || skip "SIGPIPE is ignored here and env has no --default-signal"
+}
+
+@test "a closed pipe on stderr inside summary does not turn exit 0 into 141, and the PIPE trap is as it was" {
+  # The child starts with the default SIGPIPE where env can set it: GitHub's runner starts jobs with it ignored,
+  # and then the 141 could not happen here at all.
+  need_default_pipe
+  printf '%s\n' 'source "$1"; before="$(trap -p PIPE)"; step_begin a; step_end 0; sleep 0.3; summary; [ "$before" = "$(trap -p PIPE)" ] && echo same > "$2"; exit 0' > "$BATS_TEST_TMPDIR/pipe.sh"
+  run bash -c 'sig=(); env --default-signal=PIPE true 2>/dev/null && sig=(env --default-signal=PIPE)
+    "${sig[@]}" bash "$2" "$1" "$3" 2>&1 >/dev/null | true; echo "rc=${PIPESTATUS[0]}"' _ "$LIB" "$BATS_TEST_TMPDIR/pipe.sh" "$BATS_TEST_TMPDIR/trap.out"
+  [ "$output" = "rc=0" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/trap.out")" = same ]
+}
+
+@test "summary puts back a caller's own PIPE trap, and a PIPE that was ignored" {
+  # started with the default SIGPIPE: a signal that was ignored at entry (GitHub's runner) cannot be trapped
+  need_default_pipe
+  printf '%s\n' 'source "$1"; eval "$2"; before="$(trap -p PIPE)"; step_begin a; step_end 0; summary 2>/dev/null' \
+    '[ "$before" = "$(trap -p PIPE)" ] && echo "$before"' > "$BATS_TEST_TMPDIR/trap.sh"
+  local sig=()
+  env --default-signal=PIPE true 2>/dev/null && sig=(env --default-signal=PIPE)
+  run "${sig[@]}" bash "$BATS_TEST_TMPDIR/trap.sh" "$LIB" 'trap "echo mine" PIPE'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"echo mine"* ]]
+  run "${sig[@]}" bash "$BATS_TEST_TMPDIR/trap.sh" "$LIB" 'trap "" PIPE'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"trap -- '' SIGPIPE"* ]]
 }
 
 @test "a TERM after a passed step ends with a ✗ closing line naming 143" {
@@ -1308,7 +1414,7 @@ stat_foreign() {
 }
 
 @test "run_lock: without XDG_RUNTIME_DIR it uses TMPDIR, else HOME/.cache; a loose directory mode is refused; missing flock says util-linux" {
-  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"
+  export HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR/tmpd"; mkdir -p "$HOME" "$TMPDIR"; chmod 755 "$TMPDIR"   # a 775 parent (umask 002) is skipped
   run env -u XDG_RUNTIME_DIR bash -c 'source "$LIB"; run_lock t7'
   [ "$status" -eq 0 ]
   [ -f "$TMPDIR/your-service-name-locks/t7.lock" ]
@@ -1325,12 +1431,24 @@ stat_foreign() {
 
 @test "run_lock asks the shell who runs it, not id: it works when id reports another user" {
   # setup stubs id as user 1000; on GitHub's runners the real user is 1001, and every lock directory was refused
-  export STUB_UID=4711
-  [ "$(id -u)" = 4711 ]
+  export STUB_UID=$((EUID + 1))
+  [ "$(id -u)" = "$STUB_UID" ]
   run --separate-stderr locked 'run_lock t13; echo got'
   [ "$status" -eq 0 ]
   [ "$output" = got ]
   [ -z "$stderr" ]
+}
+
+@test "run_lock: a parent that group or others can write is skipped unless sticky; 755 and 1777 work" {
+  local mode
+  for mode in 755 1777 775 777 2770; do
+    rm -rf "$BATS_TEST_TMPDIR/p"; mkdir "$BATS_TEST_TMPDIR/p"; chmod "$mode" "$BATS_TEST_TMPDIR/p"
+    run --separate-stderr env -u TMPDIR -u HOME XDG_RUNTIME_DIR="$BATS_TEST_TMPDIR/p" bash -c 'source "$LIB"; run_lock t14; echo got'
+    case "$mode" in
+      755|1777) [ "$status" -eq 0 ]; [ "$output" = got ] ;;
+      *) [ "$status" -eq 2 ]; [[ "$stderr" == *"can be written by group or others"* ]] ;;
+    esac
+  done
 }
 
 @test "run_lock: a lock directory with the setgid bit works (2700); group rights with that bit are still refused" {
