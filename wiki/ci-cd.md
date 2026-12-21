@@ -404,7 +404,9 @@ short step. Keep it there: the copy's own supply-chain tests read the job. In th
 checkout's backend from its lock, whose ruff the adoption uses to sort and format the renamed Python.
 [`scripts/ci/adopted-copy.sh`](../scripts/ci/adopted-copy.sh), which refuses to run without that ruff and the pinned
 helm, copies the checkout to `$RUNNER_TEMP/adopted` and runs `infra/adapt/adopt.sh` on it with a test identity and
-every optional value set ([Adaptation](./adaptation.md#what-the-adapters-stamp-and-what-they-leave)). The end-to-end
+every optional value set ([Adaptation](./adaptation.md#what-the-adapters-stamp-and-what-they-leave)). The two commits
+ignore the runner's or the user's git settings (no signing, no hooks, a fixed author). After a failure the half-made copy
+stays for reading and the script says where; the next run needs an empty folder. The end-to-end
 adoption test (`tests/scripts/adopt-e2e.bats`) then checks that copy, and in the copy the job installs the backend
 from its lock (`uv sync --locked`, so a lock the rename left stale fails) and runs the copy's own suites, the
 tree-wide guards (`pytest -m tree_wide`, the names check among them) included. Which suites run on a pull request, and
