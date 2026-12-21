@@ -3,7 +3,7 @@
 #
 # Each attempt is cut off after TIMEOUT seconds, then killed 10 s later if it ignores the signal (a stalled download then retries instead of using up
 # the step's budget); the command runs again after DELAY seconds, up to ATTEMPTS runs in all. Every
-# failed attempt prints its number and exit status; the last failure's status is the script's.
+# failed attempt prints its number and exit status (the command's name only, never its arguments, which may hold a secret); the last failure's status is the script's.
 # Retry only an idempotent command.
 # Hazard: a retried command that starts children through sudo can leave them running past the timeout (sudo gives them
 # their own session); scripts/ci/playwright-deps.sh is the pattern: make the child wait or bound itself.
@@ -22,8 +22,8 @@ shift 3
 for (( n = 1; n <= attempts; n++ )); do
   timeout -k 10 "${limit}" "$@" && exit 0
   rc=$?
-  echo "::warning::attempt ${n}/${attempts} of '$*' failed with status ${rc}" >&2
+  echo "::warning::attempt ${n}/${attempts} of '${1}' failed with status ${rc}" >&2
   (( n < attempts )) && sleep "${delay}"
 done
-echo "::error::'$*' failed after ${attempts} attempts" >&2
+echo "::error::'${1}' failed after ${attempts} attempts" >&2
 exit "${rc}"
