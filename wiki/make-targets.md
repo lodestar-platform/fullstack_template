@@ -156,7 +156,7 @@ These wrap [`infra/security/local/devsec.sh`](../infra/security/local/README.md)
 | `make security-local` | the full chain: bootstrap, build, then every step |
 | `make security-build` | build the images locally and write `scan.env` |
 | `make security-tools` | check, and provision, the local security tooling: syft, grype and grant install into the repo's `.tools/bin` (no sudo), yq and jq from the repo's pins; `TOOLS_DEST=<dir>` installs syft, grype and grant elsewhere (a directory you can write to) |
-| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics, IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED |
+| `make security-sbom`, `security-vuln`, `security-license`, `security-malware`, `security-iac`, `security-k8s`, `security-dast`, `security-vex`, `security-audit` | one step each (`security-<step>`): SBOM, vulnerabilities, licenses, typosquat heuristics (exit 1 when nothing could be scanned or a manifest cannot be parsed; no manifest at all is SKIPPED), IaC misconfiguration, Kubernetes posture, a ZAP baseline, VEX, the Python audit. No input present gives an honest SKIPPED; `security-k8s` exits 1 with status ERROR when Kubescape fails or its reports cannot be trusted (not on findings; a scan that left files out is INCOMPLETE, exit 0) |
 | `make security-sbom-quality` | score the SBOM's quality and NTIA compliance (report-only) |
 | `make security-sbom-validate` | validate the SBOM against the CycloneDX schema (report-only) |
 | `make security-report` | one screen over the scan JSON: SBOM, vulnerabilities, OSV, VEX, license (read-only, runs no scanner) |
@@ -213,17 +213,19 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `drift-render.sh` | CI (`drift.yml`); a person to see what the live-drift check compares against | `DRIFT_ENV=<env> DEPLOYED_DIR=<checkout of the deployed commit> DEPLOYED_REF=<main or v tag> DEPLOYED_SHA=<sha> DIGESTS='<json>' SERVICE_NAME=<name> PYTHON=<python with PyYAML> DRIFT_RENDER_FILE=<render file> scripts/ci/drift-render.sh`; reads no cluster ([CI/CD, Live drift](./ci-cd.md#live-drift)) |
 | `adopted-copy.sh` | CI (`adopted` job); a person to prove adoption locally | `scripts/ci/adopted-copy.sh <empty-directory>` (needs the pinned ruff and helm; [CI/CD](./ci-cd.md#the-adopted-copy)) |
 | `rescan-scan.sh` | CI only (`rescan.yml`) | - |
-| `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments (`hadolint.sh` lints the tracked `Dockerfile*` and `*.Dockerfile`, not `Containerfile`) |
+| `check-secrets.sh`, `hadolint.sh`, `yamllint-values.sh`, `check-placeholder-leftovers.sh` | CI and the git hooks (`make hooks-run`); a person may run them | `scripts/ci/<name>.sh`, no arguments (`-h` prints the usage; a stray argument is exit 2; `hadolint.sh` lints the tracked `Dockerfile*` and `*.Dockerfile`, not `Containerfile`) |
+| `run-bats.sh` | CI (the `repo` and `adopted` jobs); a person may run it | `scripts/ci/run-bats.sh [-j JOBS] PATH...`: the bats files at PATH side by side, one process per file; files with the same `# bats-group: NAME` line run one after the other |
 | `shell-lint.sh` | CI and the git hooks; `make shell-lint` is the short way | `scripts/ci/shell-lint.sh [shellcheck]` |
 | `nested-actions-check.sh` | CI (the pins check); a person may run it | `scripts/ci/nested-actions-check.sh` (no arguments; needs the pinned yq, `scripts/tools.sh install yq`; it fetches the pinned composite actions and follows what they call at any depth) |
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
-| `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` (needs docker, jq and git; removes its images also after Ctrl-C) |
+| `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` (needs docker, jq and git; removes its images also after Ctrl-C); `frontend-deployment-id-check.sh` removes its container and image on every exit, also after Ctrl-C, and prints the container's state and last 20 log lines when no page comes |
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them (`-h` prints the usage; exit 127 for a missing tool, 2 for misuse) | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
 | `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend/` after `lhci collect` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - |
-| `chart-predates-bootstrap.sh`, `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source) | - |
+| `render-floor.sh` | CI (the chart render checks) | `helm template ... \| scripts/ci/render-floor.sh MIN [NAME]`; MIN is a whole number from 1 to 9999, anything else is exit 2 |
+| `chart-predates-bootstrap.sh`, `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source); `chart-predates-bootstrap.sh <chart-dir>` answers 0 (it predates the bootstrap), 1 (it does not) or 2 (it cannot tell: no helm, no render, no `kind:` line) | - |
 
 ## Renamed targets
 
