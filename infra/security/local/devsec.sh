@@ -63,14 +63,16 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/ui.sh"
 # the server URL is always https even when the remote is ssh.
 _remote_host() {
   local u="${1:-}"
-  [[ -n "$u" ]] || { printf 'localhost'; return 0; }
-  if [[ "$u" == *"://"* ]]; then
+  [[ -n "${u}" ]] || {
+    printf 'localhost'; return 0
+  }
+  if [[ "${u}" == *"://"* ]]; then
     local rest="${u#*://}"        # [user@]host[:port]/path
     local authority="${rest%%/*}" # [user@]host[:port]
     authority="${authority##*@}"  # host[:port]
     printf '%s' "${authority%%:*}"
-  elif [[ "$u" == *":"* ]]; then
-    local hostpart="${u%%:*}"     # [user@]host
+  elif [[ "${u}" == *":"* ]]; then
+    local hostpart="${u%%:*}" # [user@]host
     printf '%s' "${hostpart##*@}"
   else
     printf '%s' "${u%%/*}"
@@ -82,19 +84,21 @@ _remote_host() {
 # carries no path component (so the caller can apply its own fallback).
 _remote_path() {
   local u="${1:-}"
-  [[ -n "$u" ]] || { printf ''; return 0; }
+  [[ -n "${u}" ]] || {
+    printf ''; return 0
+  }
   local path=""
-  if [[ "$u" == *"://"* ]]; then
-    local rest="${u#*://}"        # [user@]host[:port]/path (or host if no '/')
-    if [[ "$rest" == *"/"* ]]; then
-      path="${rest#*/}"           # everything after the first '/'
+  if [[ "${u}" == *"://"* ]]; then
+    local rest="${u#*://}" # [user@]host[:port]/path (or host if no '/')
+    if [[ "${rest}" == *"/"* ]]; then
+      path="${rest#*/}" # everything after the first '/'
     fi
-  elif [[ "$u" == *":"* ]]; then
-    path="${u#*:}"                # scp-like: everything after the ':'
+  elif [[ "${u}" == *":"* ]]; then
+    path="${u#*:}" # scp-like: everything after the ':'
   fi
   path="${path%.git}"
   path="${path#/}"
-  printf '%s' "$path"
+  printf '%s' "${path}"
 }
 
 # derive_ci_env — set (and export) the GitHub Actions variables (GITHUB_SHA,
@@ -114,8 +118,8 @@ derive_ci_env() {
   SECURITY_GIT_SHORT_SHA="${GITHUB_SHA:0:7}"
   GITHUB_REF_NAME="${ref:-unknown}"
 
-  host="$(_remote_host "$remote")"
-  path="$(_remote_path "$remote")"
+  host="$(_remote_host "${remote}")"
+  path="$(_remote_path "${remote}")"
 
   GITHUB_REPOSITORY="${path:-unknown}"
   GITHUB_SERVER_URL="https://${host:-localhost}"
@@ -131,7 +135,7 @@ _selftest_env() {
   derive_ci_env
   local v
   for v in GITHUB_SHA SECURITY_GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL; do
-    printf '%s=%s\n' "$v" "${!v}"
+    printf '%s=%s\n' "${v}" "${!v}"
   done
 }
 
@@ -150,7 +154,7 @@ _DEVSEC_LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)
 # _DEVSEC_CONFIG — absolute path to infra/security/config.yaml (one directory
 # level above _DEVSEC_LOCAL_DIR), so cmd_tools can read pinned tool versions
 # from it regardless of the caller's working directory.
-_DEVSEC_CONFIG="$(dirname "$_DEVSEC_LOCAL_DIR")/config.yaml"
+_DEVSEC_CONFIG="$(dirname "${_DEVSEC_LOCAL_DIR}")/config.yaml"
 
 # LOCAL_ENV — the parsed contents of .env.local (empty until load_local_env
 # runs). Recognised keys: REGISTRY, GITHUB_REPOSITORY (build coordinates). Stored, never sourced, so no
@@ -181,8 +185,8 @@ LOCAL_IMAGE_REPO=""
 load_local_env() {
   local file="${1:-${_DEVSEC_LOCAL_DIR}/.env.local}"
   LOCAL_ENV=()
-  [[ -f "$file" ]] || return 0
-  safe_load_env "$file" LOCAL_ENV
+  [[ -f "${file}" ]] || return 0
+  safe_load_env "${file}" LOCAL_ENV
 }
 
 # resolve_registry — set LOCAL_REGISTRY: the .env.local REGISTRY override when
@@ -205,7 +209,10 @@ resolve_project_slug() {
 # empty it falls back to "local-dev".
 local_image_tag() {
   # GIT_SHORT_SHA is the old name of SECURITY_GIT_SHORT_SHA; it is read for one minor release.
-  [[ -n "${SECURITY_GIT_SHORT_SHA:-}" || -z "${GIT_SHORT_SHA:-}" ]] || { echo "⚠ GIT_SHORT_SHA is deprecated and goes at the next minor release: use SECURITY_GIT_SHORT_SHA" >&2; SECURITY_GIT_SHORT_SHA="$GIT_SHORT_SHA"; }
+  [[ -n "${SECURITY_GIT_SHORT_SHA:-}" || -z "${GIT_SHORT_SHA:-}" ]] || {
+    echo "⚠ GIT_SHORT_SHA is deprecated and goes at the next minor release: use SECURITY_GIT_SHORT_SHA" >&2
+    SECURITY_GIT_SHORT_SHA="${GIT_SHORT_SHA}"
+  }
   printf 'local-%s' "${SECURITY_GIT_SHORT_SHA:-dev}"
 }
 
@@ -246,7 +253,7 @@ _bootstrap() {
 # _DEVSEC_REPO_ROOT — absolute path to the repository root: three directory
 # levels above infra/security/local (…/infra/security/local -> up three -> root),
 # so scan.env can be written to a stable place regardless of the caller's cwd.
-_DEVSEC_REPO_ROOT="$(dirname "$(dirname "$(dirname "$_DEVSEC_LOCAL_DIR")")")"
+_DEVSEC_REPO_ROOT="$(dirname "$(dirname "$(dirname "${_DEVSEC_LOCAL_DIR}")")")"
 
 # REQUIRED_TOOLS — every tool the local security steps need, in check order. The
 # repo-pinned tools come first: _tool_version reads the other pins with yq.
@@ -255,26 +262,26 @@ REQUIRED_TOOLS=(yq jq syft grype grant docker git)
 # DEVSEC_TOOLS_BIN — the repo's tool directory: the one `make tools` fills and the
 # Makefile puts first on PATH. Overridable only so a test can point it at a temp
 # directory (the same reason as TOOLS_INSTALLER).
-DEVSEC_TOOLS_BIN="${DEVSEC_TOOLS_BIN:-$_DEVSEC_REPO_ROOT/.tools/bin}"
+DEVSEC_TOOLS_BIN="${DEVSEC_TOOLS_BIN:-${_DEVSEC_REPO_ROOT}/.tools/bin}"
 
 # TOOLS_DEST — directory tools-install.sh installs into; defaults to the repo's
 # .tools/bin, so no sudo is needed. Setting it is an explicit opt-in to install
 # elsewhere: the directory must be writable by you. Exported so scan-k8s.sh and
 # scan-osv.sh, run from here, install into the same place.
-TOOLS_DEST="${TOOLS_DEST:-$DEVSEC_TOOLS_BIN}"
-[[ "$TOOLS_DEST" == /* ]] || TOOLS_DEST="$PWD/$TOOLS_DEST"   # a relative PATH entry would resolve against the cwd at lookup time
+TOOLS_DEST="${TOOLS_DEST:-${DEVSEC_TOOLS_BIN}}"
+[[ "${TOOLS_DEST}" == /* ]] || TOOLS_DEST="${PWD}/${TOOLS_DEST}" # a relative PATH entry would resolve against the cwd at lookup time
 export TOOLS_DEST
 
 # TOOLS_INSTALLER — path to the pinned, checksum-verifying installer. Defaults
 # to the co-located infra/security/tools-install.sh (the brief's
 # "$SCRIPT_DIR/../tools-install.sh" form); overridable so a test can point it at
 # a stub recorder instead of the real downloader.
-TOOLS_INSTALLER="${TOOLS_INSTALLER:-$_DEVSEC_LOCAL_DIR/../tools-install.sh}"
+TOOLS_INSTALLER="${TOOLS_INSTALLER:-${_DEVSEC_LOCAL_DIR}/../tools-install.sh}"
 
 # DEVSEC_REPO_TOOLS — the repo's mise-pin installer (scripts/tools.sh), used for
 # yq and jq. Overridable so a test can point it at a stub recorder instead of
 # the real downloader.
-DEVSEC_REPO_TOOLS="${DEVSEC_REPO_TOOLS:-$_DEVSEC_REPO_ROOT/scripts/tools.sh}"
+DEVSEC_REPO_TOOLS="${DEVSEC_REPO_TOOLS:-${_DEVSEC_REPO_ROOT}/scripts/tools.sh}"
 
 # LOCAL_TOOL_VERSIONS — fallback pins, never floating. The single source of
 # truth is infra/security/config.yaml (`.tools.<tool>`, the SAME flat key the CI
@@ -288,7 +295,7 @@ declare -A LOCAL_TOOL_VERSIONS=(
   [grant]="v0.6.8"
   # SBOM-analysis tools (report-only quality/validation over the SBOM the chain produced).
   [sbomqs]="v2.1.3"
-  [sbom-utility]="v0.19.2"
+  [sbom - utility]="v0.19.2"
 )
 
 # _tool_is_installable TOOL — true for the subset of REQUIRED_TOOLS we provision
@@ -296,7 +303,7 @@ declare -A LOCAL_TOOL_VERSIONS=(
 # (_tool_is_repo_pinned); docker and git are checked only.
 _tool_is_installable() {
   case "$1" in
-    syft|grype|grant) return 0 ;;
+    syft | grype | grant) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -304,7 +311,7 @@ _tool_is_installable() {
 # _tool_is_repo_pinned TOOL — true for the tools installed from the repo's mise pins.
 _tool_is_repo_pinned() {
   case "$1" in
-    yq|jq) return 0 ;;
+    yq | jq) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -313,10 +320,10 @@ _tool_is_repo_pinned() {
 # and its nearest existing ancestor is a writable directory; 1 otherwise.
 _tools_dest_writable() {
   local d="$1"
-  while [[ ! -e "$d" ]]; do
-    d="$(dirname "$d")"
+  while [[ ! -e "${d}" ]]; do
+    d="$(dirname "${d}")"
   done
-  [[ -d "$d" && -w "$d" && -x "$d" ]]
+  [[ -d "${d}" && -w "${d}" && -x "${d}" ]]
 }
 
 # _tool_version TOOL — print the pinned version for TOOL: config.yaml wins (the
@@ -331,12 +338,16 @@ _tools_dest_writable() {
 # CI, so the portable form keeps config-first actually working everywhere.
 _tool_version() {
   local tool="$1" val
-  if [[ -f "$_DEVSEC_CONFIG" ]] && command -v yq >/dev/null 2>&1; then
-    val="$(yq -r ".tools.${tool} // \"\"" "$_DEVSEC_CONFIG" 2>/dev/null || true)"
-    [[ -n "$val" ]] && { printf '%s' "$val"; return 0; }
+  if [[ -f "${_DEVSEC_CONFIG}" ]] && command -v yq >/dev/null 2>&1; then
+    val="$(yq -r ".tools.${tool} // \"\"" "${_DEVSEC_CONFIG}" 2>/dev/null || true)"
+    [[ -n "${val}" ]] && {
+      printf '%s' "${val}"; return 0
+    }
   fi
-  val="${LOCAL_TOOL_VERSIONS[$tool]:-}"
-  [[ -n "$val" ]] && { printf '%s' "$val"; return 0; }
+  val="${LOCAL_TOOL_VERSIONS[${tool}]:-}"
+  [[ -n "${val}" ]] && {
+    printf '%s' "${val}"; return 0
+  }
   die "no pinned version for tool '${tool}' (add it to ${_DEVSEC_CONFIG##*/} or LOCAL_TOOL_VERSIONS)"
 }
 
@@ -348,35 +359,35 @@ cmd_tools() {
   lib_banner "tools" "Check / provision local security tooling"
   local tool version missing=() need_dest_check=false
   for tool in "${REQUIRED_TOOLS[@]}"; do
-    _tool_is_installable "$tool" && ! command -v "$tool" >/dev/null 2>&1 && need_dest_check=true
+    _tool_is_installable "${tool}" && ! command -v "${tool}" >/dev/null 2>&1 && need_dest_check=true
   done
-  if [[ "$need_dest_check" == "true" ]] && ! _tools_dest_writable "$TOOLS_DEST"; then
+  if [[ "${need_dest_check}" == "true" ]] && ! _tools_dest_writable "${TOOLS_DEST}"; then
     local msg="cannot write to ${TOOLS_DEST} — unset TOOLS_DEST to install into the repo's .tools/bin (no sudo needed), or set it to a directory you can write to"
-    if [[ "$DRY_RUN" == "true" ]]; then
+    if [[ "${DRY_RUN}" == "true" ]]; then
       warn "dry-run: ${msg}"
     else
-      die "$msg"
+      die "${msg}"
     fi
   fi
   for tool in "${REQUIRED_TOOLS[@]}"; do
-    if command -v "$tool" >/dev/null 2>&1; then
-      ui::info "present  ${tool} -> $(command -v "$tool")"
-    elif _tool_is_installable "$tool"; then
-      version="$(_tool_version "$tool")"
+    if command -v "${tool}" >/dev/null 2>&1; then
+      ui::info "present  ${tool} -> $(command -v "${tool}")"
+    elif _tool_is_installable "${tool}"; then
+      version="$(_tool_version "${tool}")"
       warn "missing  ${tool} — installing ${version} via tools-install.sh"
-      run bash "$TOOLS_INSTALLER" "$tool" "$version" "$TOOLS_DEST"
-    elif _tool_is_repo_pinned "$tool"; then
+      run bash "${TOOLS_INSTALLER}" "${tool}" "${version}" "${TOOLS_DEST}"
+    elif _tool_is_repo_pinned "${tool}"; then
       warn "missing  ${tool} — installing the repo's pinned version via scripts/tools.sh"
-      run bash "$DEVSEC_REPO_TOOLS" install "$tool"
+      run bash "${DEVSEC_REPO_TOOLS}" install "${tool}"
     else
-      missing+=("$tool")
+      missing+=("${tool}")
       warn "missing  ${tool} — install it manually (not provisioned here)"
     fi
   done
   # In a dry run nothing is installed, so a still-missing tool is expected there —
   # report it, do not gate on it.
-  if [[ "$DRY_RUN" == "true" ]]; then
-    if (( ${#missing[@]} > 0 )); then
+  if [[ "${DRY_RUN}" == "true" ]]; then
+    if ((${#missing[@]} > 0)); then
       warn "dry-run: ${missing[*]} would remain to install (nothing was installed)"
     fi
     return 0
@@ -384,9 +395,9 @@ cmd_tools() {
   # Verify after installing: an installer may report success without placing the tool.
   missing=()
   for tool in "${REQUIRED_TOOLS[@]}"; do
-    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+    command -v "${tool}" >/dev/null 2>&1 || missing+=("${tool}")
   done
-  if (( ${#missing[@]} > 0 )); then
+  if ((${#missing[@]} > 0)); then
     die "required tool(s) still missing: $(_join "${missing[@]}")"
   fi
   success "all required tools present"
@@ -402,7 +413,7 @@ cmd_tools() {
 # CONTAINER_IMAGES_YML — the single source of image build coordinates
 # (id -> dockerfile/context). Overridable so tests point it at a fixture instead
 # of the committed .github/container-images.yml.
-CONTAINER_IMAGES_YML="${CONTAINER_IMAGES_YML:-$_DEVSEC_REPO_ROOT/.github/container-images.yml}"
+CONTAINER_IMAGES_YML="${CONTAINER_IMAGES_YML:-${_DEVSEC_REPO_ROOT}/.github/container-images.yml}"
 
 # _BUILT_IMAGES — id -> "<repo>:<tag>" for the images build_images just built;
 # write_scan_env (and cmd_build) consume it. Reset at the start of build_images,
@@ -420,14 +431,14 @@ build_images() {
   assert_non_root
   need_docker_daemon
 
-  local yml="$CONTAINER_IMAGES_YML"
-  [[ -f "$yml" ]] || die "image manifest not found: $yml"
-  command -v yq >/dev/null 2>&1 || die "yq is required to read $yml"
+  local yml="${CONTAINER_IMAGES_YML}"
+  [[ -f "${yml}" ]] || die "image manifest not found: ${yml}"
+  command -v yq >/dev/null 2>&1 || die "yq is required to read ${yml}"
 
   local -a ids dockerfiles contexts
-  mapfile -t ids         < <(yq '.images[].id'         "$yml")
-  mapfile -t dockerfiles < <(yq '.images[].dockerfile' "$yml")
-  mapfile -t contexts    < <(yq '.images[].context'    "$yml")
+  mapfile -t ids < <(yq '.images[].id' "${yml}")
+  mapfile -t dockerfiles < <(yq '.images[].dockerfile' "${yml}")
+  mapfile -t contexts < <(yq '.images[].context' "${yml}")
 
   _BUILT_IMAGES=()
   local i id dockerfile context df_path ref
@@ -436,13 +447,13 @@ build_images() {
     dockerfile="${dockerfiles[i]}"
     context="${contexts[i]:-.}"
     df_path="${context%/}/${dockerfile}"
-    if [[ ! -f "$df_path" ]]; then
+    if [[ ! -f "${df_path}" ]]; then
       warn "skipping ${id}: ${dockerfile} not found at ${df_path} — continuing with the other images"
       continue
     fi
     ref="${LOCAL_IMAGE_REPO}/${id}:${LOCAL_TAG}"
-    run docker build -f "$dockerfile" -t "$ref" "$context"
-    _BUILT_IMAGES["$id"]="$ref"
+    run docker build -f "${dockerfile}" -t "${ref}" "${context}"
+    _BUILT_IMAGES["${id}"]="${ref}"
   done
   return 0
 }
@@ -473,27 +484,28 @@ _scan_env_path() {
 # same map + same path always yield the same bytes.
 write_scan_env() {
   local mapname="$1"
-  local -n _wmap="$mapname"
+  local -n _wmap="${mapname}"
   local out="${2:-$(_scan_env_path)}"
-  local dir; dir="$(dirname "$out")"
-  [[ -d "$dir" ]] || mkdir -p "$dir"
+  local dir
+  dir="$(dirname "${out}")"
+  [[ -d "${dir}" ]] || mkdir -p "${dir}"
 
   local -a ids_sorted=()
-  if (( ${#_wmap[@]} )); then
+  if ((${#_wmap[@]})); then
     mapfile -t ids_sorted < <(printf '%s\n' "${!_wmap[@]}" | LC_ALL=C sort)
   fi
 
   local id ref
   {
     for id in "${ids_sorted[@]}"; do
-      ref="${_wmap[$id]}"
-      printf '%s_IMAGE=%s\n' "${id^^}" "$ref"
-      printf '%s_IMAGE_DOCKER=docker:%s\n' "${id^^}" "$ref"
+      ref="${_wmap[${id}]}"
+      printf '%s_IMAGE=%s\n' "${id^^}" "${ref}"
+      printf '%s_IMAGE_DOCKER=docker:%s\n' "${id^^}" "${ref}"
     done
     printf 'IMAGE_TAG=%s\n' "${LOCAL_TAG:-}"
-  } > "$out"
+  } >"${out}"
 
-  printf '%s' "$out"
+  printf '%s' "${out}"
 }
 
 # cmd_build — local stand-in for the CI build job: bootstrap the CI env + local
@@ -503,7 +515,8 @@ cmd_build() {
   lib_banner "build" "Build local images + emit scan.env"
   _bootstrap
   build_images
-  local out; out="$(write_scan_env _BUILT_IMAGES)"
+  local out
+  out="$(write_scan_env _BUILT_IMAGES)"
   success "wrote scan.env -> ${out}"
   return 0
 }
@@ -522,38 +535,38 @@ cmd_build() {
 
 # _SEC_DIR — absolute path to infra/security (one level above local/), the home
 # of the eight CI scripts this runner invokes verbatim.
-_SEC_DIR="$(dirname "$_DEVSEC_LOCAL_DIR")"
+_SEC_DIR="$(dirname "${_DEVSEC_LOCAL_DIR}")"
 
 # CI script paths (absolute, so the invocation is cwd-independent). Each is
 # overridable — the test seam: point it at a stub recorder instead of the real
 # script, so the chain is unit-tested without running a scanner.
-SBOM_GEN_SH="${SBOM_GEN_SH:-$_SEC_DIR/sbom-generate.sh}"
-VULN_SCAN_SH="${VULN_SCAN_SH:-$_SEC_DIR/scan-vulnerabilities.sh}"
-LICENSE_SCAN_SH="${LICENSE_SCAN_SH:-$_SEC_DIR/scan-licenses.sh}"
-VEX_GEN_SH="${VEX_GEN_SH:-$_SEC_DIR/generate-vex.sh}"
-CI_HARDEN_SH="${CI_HARDEN_SH:-$_SEC_DIR/check-ci-hardening.sh}"
+SBOM_GEN_SH="${SBOM_GEN_SH:-${_SEC_DIR}/sbom-generate.sh}"
+VULN_SCAN_SH="${VULN_SCAN_SH:-${_SEC_DIR}/scan-vulnerabilities.sh}"
+LICENSE_SCAN_SH="${LICENSE_SCAN_SH:-${_SEC_DIR}/scan-licenses.sh}"
+VEX_GEN_SH="${VEX_GEN_SH:-${_SEC_DIR}/generate-vex.sh}"
+CI_HARDEN_SH="${CI_HARDEN_SH:-${_SEC_DIR}/check-ci-hardening.sh}"
 
 # Source-level scanners (OSV-Scanner known-CVE SCA + GuardDog typosquat). Absolute,
 # overridable — the same test seam as the scanner vars: point at a stub recorder in
 # tests so the commands are unit-tested without running a scanner.
-OSV_SCAN_SH="${OSV_SCAN_SH:-$_SEC_DIR/local/scan-osv.sh}"
-MALWARE_HEURISTIC_SH="${MALWARE_HEURISTIC_SH:-$_SEC_DIR/local/scan-malware-heuristic.sh}"
-BASE_IMAGES_SH="${BASE_IMAGES_SH:-$_SEC_DIR/local/verify-base-images.sh}"
+OSV_SCAN_SH="${OSV_SCAN_SH:-${_SEC_DIR}/local/scan-osv.sh}"
+MALWARE_HEURISTIC_SH="${MALWARE_HEURISTIC_SH:-${_SEC_DIR}/local/scan-malware-heuristic.sh}"
+BASE_IMAGES_SH="${BASE_IMAGES_SH:-${_SEC_DIR}/local/verify-base-images.sh}"
 
 # IaC misconfiguration scanner (Checkov). Absolute, overridable — the same test
 # seam as the scanner vars: point at a stub recorder in tests so the command is
 # unit-tested without running the scanner.
-IAC_SCAN_SH="${IAC_SCAN_SH:-$_SEC_DIR/local/scan-iac.sh}"
+IAC_SCAN_SH="${IAC_SCAN_SH:-${_SEC_DIR}/local/scan-iac.sh}"
 
 # Kubernetes workload/posture scanner (Kubescape). Absolute, overridable — the same
 # test seam.
-KUBESCAPE_SCAN_SH="${KUBESCAPE_SCAN_SH:-$_SEC_DIR/local/scan-k8s.sh}"
+KUBESCAPE_SCAN_SH="${KUBESCAPE_SCAN_SH:-${_SEC_DIR}/local/scan-k8s.sh}"
 
 # Dynamic app scanner (OWASP ZAP baseline). Absolute, overridable — the same test
 # seam. Delivered as a pinned Docker image (DAST_ZAP_IMAGE), not a tools-install.sh
 # binary; scan-dast.sh starts the target app, health-checks it, scans, and tears it
 # down, so DAST_TARGET_IMAGE / DAST_TARGET_URL configure what it scans.
-DAST_SCAN_SH="${DAST_SCAN_SH:-$_SEC_DIR/local/scan-dast.sh}"
+DAST_SCAN_SH="${DAST_SCAN_SH:-${_SEC_DIR}/local/scan-dast.sh}"
 # SBOM-analysis tools (sbomqs quality scoring + CycloneDX sbom-utility validation). These
 # are their own CLIs, not scanners, so there is no scan-*.sh single source — the thin
 # cmd_sbomqs / cmd_sbom_utility subcommands below invoke them directly. The binary names are
@@ -569,15 +582,15 @@ SBOM_UTILITY_BIN="${SBOM_UTILITY_BIN:-sbom-utility}"
 # repo-root relative), else infra/security/grant.yaml when present,
 # else empty (the license step then lists with -L and warns). A policy that was set
 # but is not a file is an error in _license_args (exit 2), never a silent -L.
-CONFIG_FILE="${CONFIG_FILE:-$_DEVSEC_CONFIG}"
-GRYPE_CONFIG="${GRYPE_CONFIG:-$_DEVSEC_REPO_ROOT/infra/security/grype.yaml}"
+CONFIG_FILE="${CONFIG_FILE:-${_DEVSEC_CONFIG}}"
+GRYPE_CONFIG="${GRYPE_CONFIG:-${_DEVSEC_REPO_ROOT}/infra/security/grype.yaml}"
 if [[ -z "${GRANT_CONFIG:-}" ]]; then
   GRANT_CONFIG="$(cfg '.license.policy_file')"
-  [[ "$GRANT_CONFIG" == null ]] && GRANT_CONFIG=""
-  [[ -n "$GRANT_CONFIG" && "$GRANT_CONFIG" != /* ]] && GRANT_CONFIG="$_DEVSEC_REPO_ROOT/$GRANT_CONFIG"
+  [[ "${GRANT_CONFIG}" == null ]] && GRANT_CONFIG=""
+  [[ -n "${GRANT_CONFIG}" && "${GRANT_CONFIG}" != /* ]] && GRANT_CONFIG="${_DEVSEC_REPO_ROOT}/${GRANT_CONFIG}"
 fi
-if [[ -z "$GRANT_CONFIG" && -f "$_DEVSEC_REPO_ROOT/infra/security/grant.yaml" ]]; then
-  GRANT_CONFIG="$_DEVSEC_REPO_ROOT/infra/security/grant.yaml"
+if [[ -z "${GRANT_CONFIG}" && -f "${_DEVSEC_REPO_ROOT}/infra/security/grant.yaml" ]]; then
+  GRANT_CONFIG="${_DEVSEC_REPO_ROOT}/infra/security/grant.yaml"
 fi
 # The ZAP image itself (the one delivery deviation from the checksum-binary model):
 # a pinned Docker image, not a tools-install.sh binary. Defaulted here so `cmd_dast`
@@ -587,7 +600,7 @@ DAST_ZAP_IMAGE="${DAST_ZAP_IMAGE:-$(cfg '.dast.zap_image')}"
 
 # REPO_ROOT — the local stand-in for the CI workspace ($GITHUB_WORKSPACE), which the scanners
 # and check-ci-hardening.sh take as their repo-root argument.
-REPO_ROOT="$_DEVSEC_REPO_ROOT"
+REPO_ROOT="${_DEVSEC_REPO_ROOT}"
 
 # DEVSEC_VERBOSE (opt-in, off by default): when =1 the local runner surfaces the
 # scanners' own per-finding / per-component detail on the terminal AFTER the
@@ -608,7 +621,7 @@ _prep_scan_env() {
   resolve_sec_output_dir
   SCAN_ENV="${SEC_OUTPUT_DIR%/}/scan.env"
   DIGEST_ENV="${SEC_OUTPUT_DIR%/}/image-digests.env"
-  GITHUB_WORKSPACE="$REPO_ROOT"
+  GITHUB_WORKSPACE="${REPO_ROOT}"
   export SEC_OUTPUT_DIR SCAN_ENV DIGEST_ENV GITHUB_WORKSPACE
 }
 
@@ -619,7 +632,7 @@ _prep_scan_env() {
 _invoke_ci() {
   local rc=0
   run "$@" || rc=$?
-  return "$rc"
+  return "${rc}"
 }
 
 # ---------- scan-chain fail policy -------------------------------------------
@@ -632,16 +645,16 @@ _CHAIN_STOPPED=0
 # on failure. Always returns 0 (the gate is `summary`, not this return value).
 _chain_stop() {
   local name="$1"; shift
-  if [[ "$_CHAIN_STOPPED" == 1 ]]; then
-    ui::info "skipped  $name (chain already stopped by an earlier gate)"
+  if [[ "${_CHAIN_STOPPED}" == 1 ]]; then
+    ui::info "skipped  ${name} (chain already stopped by an earlier gate)"
     return 0
   fi
   local rc=0
   _invoke_ci "$@" || rc=$?
-  if (( rc == 0 )); then
-    pass "$name"
+  if ((rc == 0)); then
+    pass "${name}"
   else
-    fail "$name"
+    fail "${name}"
     _CHAIN_STOPPED=1
   fi
   return 0
@@ -656,11 +669,11 @@ _CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=() _CHAIN_DETAILS=()
 # GREEN, RED, INCOMPLETE, SKIPPED or ERROR. Empty when there is no report. UNREADABLE when
 # the file cannot be read or holds another status.
 _report_status() {
-  local f="$SEC_OUTPUT_DIR/$1/report.json" st
-  [[ -e "$f" ]] || return 0
-  st="$(jq -er '.status | strings' "$f" 2>/dev/null)" || st=""
-  case "$st" in
-    GREEN|RED|INCOMPLETE|SKIPPED|ERROR) printf '%s' "$st" ;;
+  local f="${SEC_OUTPUT_DIR}/$1/report.json" st
+  [[ -e "${f}" ]] || return 0
+  st="$(jq -er '.status | strings' "${f}" 2>/dev/null)" || st=""
+  case "${st}" in
+    GREEN | RED | INCOMPLETE | SKIPPED | ERROR) printf '%s' "${st}" ;;
     *) printf 'UNREADABLE' ;;
   esac
 }
@@ -684,58 +697,85 @@ _report_status() {
 # A dry run executes nothing: as before, only a SKIPPED report changes the line.
 _chain_report() {
   local name="$1" must="$2" exit1="$3" details="$4"; shift 4
-  if [[ "$_CHAIN_STOPPED" == 1 ]]; then
-    ui::info "skipped  $name (chain already stopped by an earlier gate)"
+  if [[ "${_CHAIN_STOPPED}" == 1 ]]; then
+    ui::info "skipped  ${name} (chain already stopped by an earlier gate)"
     return 0
   fi
-  local f="$SEC_OUTPUT_DIR/$name/report.json" rc=0 st="" stale="" marker=""
-  if [[ "$DRY_RUN" == "true" ]]; then
+  local f="${SEC_OUTPUT_DIR}/${name}/report.json" rc=0 st="" stale="" marker=""
+  if [[ "${DRY_RUN}" == "true" ]]; then
     _invoke_ci "$@" || true
-    if [[ "$(_report_status "$name")" == "SKIPPED" ]]; then skipped "$name"; else pass "$name"; fi
+    if [[ "$(_report_status "${name}")" == "SKIPPED" ]]; then skipped "${name}"; else pass "${name}"; fi
     return 0
   fi
   # A report that cannot be removed (a directory, a folder of another user) must not stop
   # the chain: it only means the old verdict cannot be trusted.
-  if [[ -e "$f" || -L "$f" ]]; then
-    rm -f -- "$f" 2>/dev/null || { stale=1; warn "$name: the old report could not be removed: $f"; }
+  if [[ -e "${f}" || -L "${f}" ]]; then
+    rm -f -- "${f}" 2>/dev/null || {
+      stale=1
+      warn "${name}: the old report could not be removed: ${f}"
+    }
   fi
-  [[ -z "$stale" ]] || marker="$(mktemp 2>/dev/null)" || marker=""
+  [[ -z "${stale}" ]] || marker="$(mktemp 2>/dev/null)" || marker=""
   _invoke_ci "$@" || rc=$?
-  if [[ -n "$stale" ]]; then
+  if [[ -n "${stale}" ]]; then
     # Without a marker nothing proves the report is new: the step could not run.
-    [[ -n "$marker" && -f "$f" && "$f" -nt "$marker" ]] || st="STALE"
-    [[ -z "$marker" ]] || rm -f -- "$marker"
+    [[ -n "${marker}" && -f "${f}" && "${f}" -nt "${marker}" ]] || st="STALE"
+    [[ -z "${marker}" ]] || rm -f -- "${marker}"
   fi
-  [[ -n "$st" ]] || st="$(_report_status "$name")"
+  [[ -n "${st}" ]] || st="$(_report_status "${name}")"
   # Name the file only when it exists (a scanner that died early may not have written it).
   local where="its output above"
-  [[ "$details" == "-" || "$st" == "STALE" || ! -e "$SEC_OUTPUT_DIR/$details" ]] || where="${SEC_OUTPUT_DIR%/}/$details"
-  if (( rc != 0 )); then
-    if (( rc == 1 )) && [[ "$exit1" != "norun" ]]; then
-      _CHAIN_FINDINGS+=("$name ($exit1)"); _CHAIN_DETAILS+=("$name: $where")
-      warn "FINDINGS  $name (exit 1: $exit1)"
+  [[ "${details}" == "-" || "${st}" == "STALE" || ! -e "${SEC_OUTPUT_DIR}/${details}" ]] || where="${SEC_OUTPUT_DIR%/}/${details}"
+  if ((rc != 0)); then
+    if ((rc == 1)) && [[ "${exit1}" != "norun" ]]; then
+      _CHAIN_FINDINGS+=("${name} (${exit1})")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "FINDINGS  ${name} (exit 1: ${exit1})"
     else
-      _CHAIN_NORUN+=("$name (exit ${rc})"); _CHAIN_DETAILS+=("$name: $where")
-      warn "COULD NOT RUN  $name (exit ${rc}) — recorded, not gating"
+      _CHAIN_NORUN+=("${name} (exit ${rc})")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "COULD NOT RUN  ${name} (exit ${rc}) — recorded, not gating"
     fi
     return 0
   fi
-  case "$st" in
-    GREEN)      pass "$name" ;;
-    "")         if [[ "$must" == "must" ]]; then
-                  _CHAIN_NORUN+=("$name (no report)"); _CHAIN_DETAILS+=("$name: $where")
-                  warn "COULD NOT RUN  $name (no report)"
-                else
-                  pass "$name"
-                fi ;;
-    RED)        _CHAIN_FINDINGS+=("$name");   _CHAIN_DETAILS+=("$name: $where"); warn "FINDINGS  $name (see its report)" ;;
-    INCOMPLETE) _CHAIN_INCOMPLETE+=("$name"); _CHAIN_DETAILS+=("$name: $where"); warn "INCOMPLETE  $name (something was not scanned)" ;;
-    SKIPPED)    skipped "$name"; _CHAIN_DETAILS+=("$name: $where") ;;
-    ERROR)      _CHAIN_NORUN+=("$name (status ERROR)"); _CHAIN_DETAILS+=("$name: $where"); warn "COULD NOT RUN  $name (status ERROR)" ;;
-    STALE)      _CHAIN_NORUN+=("$name (old report could not be removed)"); _CHAIN_DETAILS+=("$name: $where")
-                warn "COULD NOT RUN  $name (old report could not be removed)" ;;
-    *)          _CHAIN_NORUN+=("$name (unreadable report)"); _CHAIN_DETAILS+=("$name: $where")
-                warn "COULD NOT RUN  $name (unreadable report)" ;;
+  case "${st}" in
+    GREEN) pass "${name}" ;;
+    "") if [[ "${must}" == "must" ]]; then
+      _CHAIN_NORUN+=("${name} (no report)")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "COULD NOT RUN  ${name} (no report)"
+    else
+      pass "${name}"
+    fi ;;
+    RED)
+      _CHAIN_FINDINGS+=("${name}")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "FINDINGS  ${name} (see its report)"
+      ;;
+    INCOMPLETE)
+      _CHAIN_INCOMPLETE+=("${name}")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "INCOMPLETE  ${name} (something was not scanned)"
+      ;;
+    SKIPPED)
+      skipped "${name}"
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      ;;
+    ERROR)
+      _CHAIN_NORUN+=("${name} (status ERROR)")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "COULD NOT RUN  ${name} (status ERROR)"
+      ;;
+    STALE)
+      _CHAIN_NORUN+=("${name} (old report could not be removed)")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "COULD NOT RUN  ${name} (old report could not be removed)"
+      ;;
+    *)
+      _CHAIN_NORUN+=("${name} (unreadable report)")
+      _CHAIN_DETAILS+=("${name}: ${where}")
+      warn "COULD NOT RUN  ${name} (unreadable report)"
+      ;;
   esac
   return 0
 }
@@ -744,10 +784,10 @@ _chain_report() {
 # more for every step that was not a plain pass (also a skipped one). Prints nothing when
 # every step passed.
 _chain_groups() {
-  (( ${#_CHAIN_DETAILS[@]} > 0 )) || return 0
-  (( ${#_CHAIN_FINDINGS[@]} == 0 )) || warn "findings: $(_join "${_CHAIN_FINDINGS[@]}")"
-  (( ${#_CHAIN_INCOMPLETE[@]} == 0 )) || warn "incomplete: $(_join "${_CHAIN_INCOMPLETE[@]}")"
-  (( ${#_CHAIN_NORUN[@]} == 0 )) || warn "could not run: $(_join "${_CHAIN_NORUN[@]}")"
+  ((${#_CHAIN_DETAILS[@]} > 0)) || return 0
+  ((${#_CHAIN_FINDINGS[@]} == 0)) || warn "findings: $(_join "${_CHAIN_FINDINGS[@]}")"
+  ((${#_CHAIN_INCOMPLETE[@]} == 0)) || warn "incomplete: $(_join "${_CHAIN_INCOMPLETE[@]}")"
+  ((${#_CHAIN_NORUN[@]} == 0)) || warn "could not run: $(_join "${_CHAIN_NORUN[@]}")"
   ui::info "details: $(_join "${_CHAIN_DETAILS[@]}")"
 }
 
@@ -762,9 +802,9 @@ cmd_sbom() {
   ui::show_run syft "${LOCAL_IMAGE_REPO}:${LOCAL_TAG}" \
     -o "cyclonedx-json=${SEC_OUTPUT_DIR%/}/sbom/backend.image.sbom.cdx.json"
   local rc=0
-  _invoke_ci bash "$SBOM_GEN_SH" -O "$SEC_OUTPUT_DIR" -s "$SCAN_ENV" || rc=$?
-  if _verbose; then _syft_summary; fi           # opt-in: syft summary from the artifacts
-  return "$rc"
+  _invoke_ci bash "${SBOM_GEN_SH}" -O "${SEC_OUTPUT_DIR}" -s "${SCAN_ENV}" || rc=$?
+  if _verbose; then _syft_summary; fi # opt-in: syft summary from the artifacts
+  return "${rc}"
 }
 
 # _report_scan_results RC — local visibility over a grype scan: print the
@@ -775,13 +815,16 @@ cmd_sbom() {
 # drives the command's result.
 _report_scan_results() {
   local rc="$1"
-  local base="$SEC_OUTPUT_DIR/grype"
-  local summary="$base/summary.txt" bypkg="$base/vuln-by-package.txt"
-  [[ -f "$summary" ]] || return 0
+  local base="${SEC_OUTPUT_DIR}/grype"
+  local summary="${base}/summary.txt" bypkg="${base}/vuln-by-package.txt"
+  [[ -f "${summary}" ]] || return 0
   ui::info "scan results (per image, ${base}/summary.txt):"
-  cat "$summary"
-  if (( rc != 0 )); then
-    [[ -f "$bypkg" ]] && { ui::info "actionable findings (highest severity first):"; cat "$bypkg"; }
+  cat "${summary}"
+  if ((rc != 0)); then
+    [[ -f "${bypkg}" ]] && {
+      ui::info "actionable findings (highest severity first):"
+      cat "${bypkg}"
+    }
   fi
   return 0
 }
@@ -793,15 +836,16 @@ _report_scan_results() {
 # scanned without a second scan. The JSON carries CVSS baseScore, not grype's EPSS/RISK,
 # so CVSS stands in for those two columns (labeled honestly, not as EPSS/RISK).
 _grype_native_table() {
-  local dir="$SEC_OUTPUT_DIR/grype" file name count
-  for file in "$dir"/*.vuln.grype.json; do
-    [ -e "$file" ] || continue                 # nullglob-off safe: literal glob when no match
-    name="$(basename "$file" .vuln.grype.json)"
-    count="$(jq '.matches | length' "$file" 2>/dev/null || echo 0)"
-    [[ "$count" =~ ^[0-9]+$ ]] || count=0        # empty/0-byte artifact -> 0
+  local dir="${SEC_OUTPUT_DIR}/grype" file name count
+  for file in "${dir}"/*.vuln.grype.json; do
+    [ -e "${file}" ] || continue # nullglob-off safe: literal glob when no match
+    name="$(basename "${file}" .vuln.grype.json)"
+    count="$(jq '.matches | length' "${file}" 2>/dev/null || echo 0)"
+    [[ "${count}" =~ ^[0-9]+$ ]] || count=0 # empty/0-byte artifact -> 0
     ui::info "grype findings — ${name} (${count})"
-    if [[ "$count" -eq 0 ]]; then
-      echo "  (no findings)"; echo; continue
+    if [[ "${count}" -eq 0 ]]; then
+      echo "  (no findings)"
+      echo; continue
     fi
     printf '%s\n' "NAME  INSTALLED  FIXED-IN  VULNERABILITY  SEVERITY  CVSS"
     jq -r '
@@ -815,9 +859,9 @@ _grype_native_table() {
              | (if length > 0 then max else null end) // "-")
         ]
       | @tsv
-    ' "$file" \
-      | if command -v column >/dev/null 2>&1; then column -t -s "$(printf '\t')" 2>/dev/null; else cat; fi \
-      || true
+    ' "${file}" |
+      if command -v column >/dev/null 2>&1; then column -t -s "$(printf '\t')" 2>/dev/null; else cat; fi ||
+      true
     echo
   done
   return 0
@@ -829,19 +873,22 @@ _grype_native_table() {
 # rendered from each CycloneDX JSON. syft's own stdout IS the SBOM, so there is no
 # richer native report than these artifacts to surface.
 _syft_summary() {
-  local sbom_dir="$SEC_OUTPUT_DIR/sbom" logf="" f file name n
+  local sbom_dir="${SEC_OUTPUT_DIR}/sbom" logf="" f file name n
   # timestamp-named logs (syft-YYYYMMDD-HHMMSS) sort chronologically, so the last
   # glob match is the latest — no ls/find needed (portable across Linux + macOS).
-  for f in "$SEC_OUTPUT_DIR"/logs/syft-*.log; do [ -e "$f" ] && logf="$f"; done
-  [[ -s "$logf" ]] && { ui::info "syft run log (${logf##*/}):"; cat "$logf"; }
+  for f in "${SEC_OUTPUT_DIR}"/logs/syft-*.log; do [ -e "${f}" ] && logf="${f}"; done
+  [[ -s "${logf}" ]] && {
+    ui::info "syft run log (${logf##*/}):"
+    cat "${logf}"
+  }
   # The *.cdx.json glob already excludes index.json, so no explicit skip is needed.
   # Strip .sbom.cdx.json (parallel to the grype loop's .vuln.grype.json) so the
   # component id reads "backend.image", matching the grype artifacts.
-  for file in "$sbom_dir"/*.cdx.json; do
-    [ -e "$file" ] || continue
-    name="$(basename "$file" .sbom.cdx.json)"
-    n="$(jq '(.components // []) | length' "$file" 2>/dev/null || echo 0)"
-    [[ "$n" =~ ^[0-9]+$ ]] || n=0                # empty/0-byte artifact -> 0
+  for file in "${sbom_dir}"/*.cdx.json; do
+    [ -e "${file}" ] || continue
+    name="$(basename "${file}" .sbom.cdx.json)"
+    n="$(jq '(.components // []) | length' "${file}" 2>/dev/null || echo 0)"
+    [[ "${n}" =~ ^[0-9]+$ ]] || n=0 # empty/0-byte artifact -> 0
     ui::info "SBOM ${name}: ${n} components (${file##*/})"
   done
   return 0
@@ -855,13 +902,13 @@ cmd_vuln() {
   _prep_scan_env
   # The -q scan won't say which images it covers; name them up front (from the
   # scan.env the sbom/build step wrote) so the final verdict is legible.
-  if [[ -f "$SCAN_ENV" ]]; then
+  if [[ -f "${SCAN_ENV}" ]]; then
     local -a imgs=()
     local k v
     while IFS='=' read -r k v; do
-      [[ "$k" == *_IMAGE && "$k" != *_IMAGE_DOCKER && -n "$v" ]] && imgs+=("$v")
-    done < "$SCAN_ENV"
-    (( ${#imgs[@]} )) && ui::info "scanning ${#imgs[@]} image(s): ${imgs[*]}"
+      [[ "${k}" == *_IMAGE && "${k}" != *_IMAGE_DOCKER && -n "${v}" ]] && imgs+=("${v}")
+    done <"${SCAN_ENV}"
+    ((${#imgs[@]})) && ui::info "scanning ${#imgs[@]} image(s): ${imgs[*]}"
   fi
   # Canonical gate command (assembled inside the frozen scan-vulnerabilities.sh):
   # grype over each <component>.cdx.json in the SBOM dir, fixable-only, failing at
@@ -870,13 +917,13 @@ cmd_vuln() {
     --fail-on high -o table --only-fixed -c "${GRYPE_CONFIG:-infra/security/grype.yaml}"
   local rc=0
   # An early exit of the scan writes no summary: the one of the last run must not be shown as this run's.
-  [[ "$DRY_RUN" == "true" ]] || rm -f -- "${SEC_OUTPUT_DIR%/}/grype/summary.txt" "${SEC_OUTPUT_DIR%/}/grype/vuln-by-package.txt" \
+  [[ "${DRY_RUN}" == "true" ]] || rm -f -- "${SEC_OUTPUT_DIR%/}/grype/summary.txt" "${SEC_OUTPUT_DIR%/}/grype/vuln-by-package.txt" \
     "${SEC_OUTPUT_DIR%/}"/grype/*.vuln.grype.json
-  _invoke_ci bash "$VULN_SCAN_SH" -q -c "$GRYPE_CONFIG" \
-    -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" || rc=$?
-  _report_scan_results "$rc"
-  if _verbose; then _grype_native_table; fi   # opt-in: native per-vuln table from the artifacts
-  return "$rc"
+  _invoke_ci bash "${VULN_SCAN_SH}" -q -c "${GRYPE_CONFIG}" \
+    -s "${SEC_OUTPUT_DIR}/sbom" -O "${SEC_OUTPUT_DIR}" || rc=$?
+  _report_scan_results "${rc}"
+  if _verbose; then _grype_native_table; fi # opt-in: native per-vuln table from the artifacts
+  return "${rc}"
 }
 
 # _license_args ARRAY_NAME — append the policy flag to the named array: -c FILE when a
@@ -884,13 +931,13 @@ cmd_vuln() {
 # but is not a file.
 _license_args() {
   local -n _la="$1"
-  if [[ -z "$GRANT_CONFIG" ]]; then
+  if [[ -z "${GRANT_CONFIG}" ]]; then
     warn "no license policy (license.policy_file unset, no infra/security/grant.yaml): listing licenses only"
-    _la+=( -L )
-  elif [[ -f "$GRANT_CONFIG" ]]; then
-    _la+=( -c "$GRANT_CONFIG" )
+    _la+=(-L)
+  elif [[ -f "${GRANT_CONFIG}" ]]; then
+    _la+=(-c "${GRANT_CONFIG}")
   else
-    die "license policy not found: $GRANT_CONFIG (license.policy_file or GRANT_CONFIG)"
+    die "license policy not found: ${GRANT_CONFIG} (license.policy_file or GRANT_CONFIG)"
   fi
 }
 
@@ -900,10 +947,10 @@ _license_args() {
 _clear_grant_output() {
   # Not on a dry run, and not when an earlier gate stopped the chain: the license step does
   # not run then, so its last result must stay for `report.sh license`.
-  [[ "$DRY_RUN" != "true" && "$_CHAIN_STOPPED" != 1 ]] || return 0
+  [[ "${DRY_RUN}" != "true" && "${_CHAIN_STOPPED}" != 1 ]] || return 0
   local d="${SEC_OUTPUT_DIR%/}/grant"
-  rm -f -- "$d"/*.license.grant.json "$d/summary.txt" "$d/summary.json" 2>/dev/null \
-    || warn "license: old output under $d could not be removed"
+  rm -f -- "${d}"/*.license.grant.json "${d}/summary.txt" "${d}/summary.json" 2>/dev/null ||
+    warn "license: old output under ${d} could not be removed"
 }
 
 # cmd_license — local stand-in for the CI license job: invoke
@@ -913,7 +960,7 @@ cmd_license() {
   lib_banner "license" "Scan for license compliance (grant)"
   _bootstrap
   _prep_scan_env
-  local -a args=( -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" )
+  local -a args=(-s "${SEC_OUTPUT_DIR}/sbom" -O "${SEC_OUTPUT_DIR}")
   _license_args args
   # Canonical command (frozen scan-licenses.sh): `grant list` per <component>.cdx.json
   # in the SBOM dir, written to <component>.license.grant.json; -c enforces the policy
@@ -921,8 +968,8 @@ cmd_license() {
   ui::show_run grant list "${SEC_OUTPUT_DIR%/}/sbom/*.cdx.json" -o json \
     -f "<component>.license.grant.json" "(-c policy | -L)"
   local rc=0
-  _invoke_ci bash "$LICENSE_SCAN_SH" "${args[@]}" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${LICENSE_SCAN_SH}" "${args[@]}" || rc=$?
+  return "${rc}"
 }
 
 # cmd_osv — local stand-in for the CI osv job: invoke scan-osv.sh verbatim.
@@ -936,17 +983,17 @@ cmd_osv() {
   # offline snapshot (--download-offline-databases --offline-vulnerabilities
   # --allow-no-lockfiles), node_modules + .git excluded, SARIF + JSON reports.
   ui::show_run osv-scanner scan source --download-offline-databases --offline-vulnerabilities \
-    --allow-no-lockfiles -r "$REPO_ROOT" "(-f sarif | json)"
+    --allow-no-lockfiles -r "${REPO_ROOT}" "(-f sarif | json)"
   local rc=0
-  _invoke_ci bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${OSV_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}" || rc=$?
+  return "${rc}"
 }
 
 # cmd_base_images — verify the distroless bases' signatures (the PR `images` job and the release build run
 # the same script). A read; needs the network (registry, Rekor, TUF) and cosign on PATH.
 cmd_base_images() {
   lib_banner "base-images" "Base image signatures (cosign, distroless keyless identity)"
-  (cd "$REPO_ROOT" && bash "$BASE_IMAGES_SH")
+  (cd "${REPO_ROOT}" && bash "${BASE_IMAGES_SH}")
 }
 
 # cmd_malware_heuristic — local stand-in for the CI malware-heuristic job: invoke
@@ -961,8 +1008,8 @@ cmd_malware_heuristic() {
   ui::show_run guarddog "{pypi,npm}" scan "<dep>" --rules typosquatting \
     --output-format json "(per direct dep)"
   local rc=0
-  _invoke_ci bash "$MALWARE_HEURISTIC_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${MALWARE_HEURISTIC_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}" || rc=$?
+  return "${rc}"
 }
 
 # cmd_iac — local stand-in for the CI `checkov` leg: invoke scan-iac.sh verbatim
@@ -977,8 +1024,8 @@ cmd_iac() {
   ui::show_run checkov -d . --framework terraform cloudformation kubernetes \
     "(-o sarif -o json --output-file-path <sarif>,<json>; then --framework kubernetes over the rendered charts)"
   local rc=0
-  _invoke_ci bash "$IAC_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${IAC_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}" || rc=$?
+  return "${rc}"
 }
 
 # cmd_k8s — local stand-in for the CI `kubescape` leg: invoke scan-k8s.sh verbatim
@@ -990,10 +1037,10 @@ cmd_k8s() {
   _prep_scan_env
   # Canonical command (editable scan-k8s.sh): Kubescape offline workload scan over
   # the repo tree, NSA-CISA + MITRE frameworks, SARIF + JSON.
-  ui::show_run kubescape scan framework nsa,mitre --input "$REPO_ROOT" "(-f sarif | json)"
+  ui::show_run kubescape scan framework nsa,mitre --input "${REPO_ROOT}" "(-f sarif | json)"
   local rc=0
-  _invoke_ci bash "$KUBESCAPE_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${KUBESCAPE_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}" || rc=$?
+  return "${rc}"
 }
 
 # cmd_dast — local stand-in for the CI dast_scan job: invoke scan-dast.sh verbatim
@@ -1007,11 +1054,11 @@ cmd_dast() {
   _prep_scan_env
   # Canonical command (editable scan-dast.sh): start the target app, health-check it,
   # run zap-baseline.py against DAST_TARGET_URL, tear the app down, SARIF + JSON.
-  ui::show_run "$DAST_ZAP_IMAGE" "zap-baseline.py -t ${DAST_TARGET_URL:-http://localhost:8000}" \
+  ui::show_run "${DAST_ZAP_IMAGE}" "zap-baseline.py -t ${DAST_TARGET_URL:-http://localhost:8000}" \
     "(-J json report, converted to SARIF)"
   local rc=0
-  _invoke_ci bash "$DAST_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${DAST_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}" || rc=$?
+  return "${rc}"
 }
 
 # _capture_local_digests OUTFILE — write <SVC>_IMAGE_DIGEST=sha256:… for each
@@ -1025,25 +1072,31 @@ cmd_dast() {
 # env that verify:registry captures only on a push: it lets VEX emit a faithful
 # preview pinned to the local build (the shipped CI doc pins the registry digest).
 _capture_local_digests() {
-  local out="$1" env="$SCAN_ENV" id ref svc digest wrote=0
+  local out="$1" env="${SCAN_ENV}" id ref svc digest wrote=0
   command -v docker >/dev/null 2>&1 || {
-    warn "docker unavailable — cannot capture local image digests (VEX needs an immutable digest)"; return 1; }
-  [[ -f "$env" ]] || {
-    warn "scan env not found: ${env} — cannot capture local image digests"; return 1; }
-  : > "$out"
+    warn "docker unavailable — cannot capture local image digests (VEX needs an immutable digest)"; return 1
+  }
+  [[ -f "${env}" ]] || {
+    warn "scan env not found: ${env} — cannot capture local image digests"; return 1
+  }
+  : >"${out}"
   while IFS='=' read -r id ref; do
-    [[ "$id" == *_IMAGE && "$id" != *_IMAGE_DOCKER ]] || continue
-    [[ -n "$ref" ]] || { warn "empty ref for ${id} — skip"; continue; }
+    [[ "${id}" == *_IMAGE && "${id}" != *_IMAGE_DOCKER ]] || continue
+    [[ -n "${ref}" ]] || {
+      warn "empty ref for ${id} — skip"; continue
+    }
     svc="${id%_IMAGE}"
-    if digest="$(docker inspect --format '{{.Id}}' "$ref" 2>/dev/null)"; then
-      printf '%s=%s\n' "${svc}_IMAGE_DIGEST" "$digest" >> "$out"
+    if digest="$(docker inspect --format '{{.Id}}' "${ref}" 2>/dev/null)"; then
+      printf '%s=%s\n' "${svc}_IMAGE_DIGEST" "${digest}" >>"${out}"
       ui::info "captured ${svc} digest ${digest#sha256:}… (local build)"
       wrote=1
     else
       warn "image not in local daemon: ${ref} — skip (cannot pin by digest)"
     fi
-  done < "$env"
-  (( wrote )) || { warn "no local image digests captured — VEX will emit 0 statements"; return 1; }
+  done <"${env}"
+  ((wrote)) || {
+    warn "no local image digests captured — VEX will emit 0 statements"; return 1
+  }
   return 0
 }
 
@@ -1061,13 +1114,13 @@ cmd_vex() {
   _bootstrap
   _prep_scan_env
   local rc=0 digest_env="${DIGEST_ENV}"
-  if [[ ! -f "$digest_env" ]] \
-     && _capture_local_digests "${SEC_OUTPUT_DIR%/}/image-digests.local.env"; then
+  if [[ ! -f "${digest_env}" ]] &&
+    _capture_local_digests "${SEC_OUTPUT_DIR%/}/image-digests.local.env"; then
     digest_env="${SEC_OUTPUT_DIR%/}/image-digests.local.env"
     ui::info "using local image digests: ${digest_env}"
   fi
-  _invoke_ci bash "$VEX_GEN_SH" "$SEC_OUTPUT_DIR" "$SCAN_ENV" "$digest_env" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${VEX_GEN_SH}" "${SEC_OUTPUT_DIR}" "${SCAN_ENV}" "${digest_env}" || rc=$?
+  return "${rc}"
 }
 
 # _audit_list FILE LIST BAD — read a requirements file into LIST, one "name version" per
@@ -1076,35 +1129,40 @@ cmd_vex() {
 _audit_list() {
   local f="$1" list="$2" bad="$3" l nr=0
   local re='^([A-Za-z0-9._-]+)(\[[A-Za-z0-9._,-]+\])?==([A-Za-z0-9._+!-]+)([[:space:]]*;.*)?([[:space:]]+--hash=.*)?$'
-  : > "$list"; : > "$bad"; : > "$bad.lines"
-  while IFS= read -r l || [[ -n "$l" ]]; do
+  : >"${list}"
+  : >"${bad}"
+  : >"${bad}.lines"
+  while IFS= read -r l || [[ -n "${l}" ]]; do
     nr=$((nr + 1))
-    l="${l%%#*}"; l="${l%\\}"
-    l="${l#"${l%%[![:space:]]*}"}"; l="${l%"${l##*[![:space:]]}"}"
-    [[ -n "$l" && "$l" != --hash=* ]] || continue
-    if [[ "$l" =~ $re ]]; then
-      printf '%s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" >> "$list"
+    l="${l%%#*}"
+    l="${l%\\}"
+    l="${l#"${l%%[![:space:]]*}"}"
+    l="${l%"${l##*[![:space:]]}"}"
+    [[ -n "${l}" && "${l}" != --hash=* ]] || continue
+    if [[ "${l}" =~ ${re} ]]; then
+      printf '%s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" >>"${list}"
     else
-      printf '%s\n' "$l" >> "$bad"; printf '%s\n' "$nr" >> "$bad.lines"
+      printf '%s\n' "${l}" >>"${bad}"
+      printf '%s\n' "${nr}" >>"${bad}.lines"
     fi
-  done < "$f"
+  done <"${f}"
 }
 
 # _audit_report STATUS REASON SOURCE PACKAGES VULNS UNSCANNED — write audit/report.json.
 # Text that came from a tool has its control characters replaced by a space and is cut
 # to 200 characters. Returns 1 when the report cannot be written.
 _audit_report() {
-  local out="$SEC_OUTPUT_DIR/audit" json
+  local out="${SEC_OUTPUT_DIR}/audit" json
   json="$(jq -n --arg status "$1" --arg reason "$2" --arg source "$3" --argjson packages "${4:-0}" \
-        --argjson vulns "${5:-[]}" --argjson unscanned "${6:-[]}" '
+    --argjson vulns "${5:-[]}" --argjson unscanned "${6:-[]}" '
     def c: if type == "string" then gsub("[\u0000-\u001f\u007f-\u009f]"; " ") | .[0:200] else . end;
     {tool: "pip-audit", status: $status, source: $source, packages: $packages,
      vulnerabilities: ($vulns | walk(c)), unscanned: ($unscanned | walk(c)), unscanned_count: ($unscanned | length)}
     + (if $reason == "" then {} else {reason: ($reason | c)} end)' 2>/dev/null)" || json=""
-  if [[ -n "$json" ]] && mkdir -p "$out" 2>/dev/null && printf '%s\n' "$json" > "$out/report.json" 2>/dev/null; then
+  if [[ -n "${json}" ]] && mkdir -p "${out}" 2>/dev/null && printf '%s\n' "${json}" >"${out}/report.json" 2>/dev/null; then
     return 0
   fi
-  warn "audit: could not write $out/report.json"
+  warn "audit: could not write ${out}/report.json"
   return 1
 }
 
@@ -1116,65 +1174,73 @@ _audit_scan() {
   local l name ver norm res vulns unscanned badjson="" reason="" nbad=0
   local -A cnt=() seen=()
   local -a okjson=()
-  cd "$REPO_ROOT" || return 1
-  tmp="$(mktemp -d 2>/dev/null)" || { _audit_report ERROR "could not create a temporary folder" "$src"; return $?; }
+  cd "${REPO_ROOT}" || return 1
+  tmp="$(mktemp -d 2>/dev/null)" || {
+    _audit_report ERROR "could not create a temporary folder" "${src}"; return $?
+  }
   # shellcheck disable=SC2064
-  trap "rm -rf -- '$tmp'" EXIT
+  trap "rm -rf -- '${tmp}'" EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  if [[ -z "$file" ]]; then
-    file="$tmp/export.txt"
+  if [[ -z "${file}" ]]; then
+    file="${tmp}/export.txt"
     uv export --locked --all-groups --all-extras --no-emit-workspace --no-hashes \
-        --format requirements-txt -q -o "$file" \
-      || { _audit_report ERROR "uv.lock cannot be read or does not match pyproject.toml (run: uv lock)" "$src"; return $?; }
+      --format requirements-txt -q -o "${file}" ||
+      {
+        _audit_report ERROR "uv.lock cannot be read or does not match pyproject.toml (run: uv lock)" "${src}"; return $?
+      }
   fi
-  _audit_list "$file" "$tmp/list" "$tmp/bad" \
-    || { _audit_report ERROR "could not read $src" "$src"; return $?; }
-  if [[ "$src" == requirements.txt && -s "$tmp/bad" ]]; then
-    reason="requirements.txt has $(wc -l < "$tmp/bad") line(s) that are not pinned with == (the first is line $(head -1 "$tmp/bad.lines"); lock the dependencies with uv, or pin every line)"
-    _audit_report SKIPPED "$reason" "$src" || return 1
-    warn "audit: SKIPPED: $reason"; return 0
+  _audit_list "${file}" "${tmp}/list" "${tmp}/bad" ||
+    {
+      _audit_report ERROR "could not read ${src}" "${src}"; return $?
+    }
+  if [[ "${src}" == requirements.txt && -s "${tmp}/bad" ]]; then
+    reason="requirements.txt has $(wc -l <"${tmp}/bad") line(s) that are not pinned with == (the first is line $(head -1 "${tmp}/bad.lines"); lock the dependencies with uv, or pin every line)"
+    _audit_report SKIPPED "${reason}" "${src}" || return 1
+    warn "audit: SKIPPED: ${reason}"; return 0
   fi
-  if [[ ! -s "$tmp/list" && ! -s "$tmp/bad" ]]; then
-    reason="$src names no package"
-    _audit_report SKIPPED "$reason" "$src" || return 1
-    warn "audit: SKIPPED: $reason"; return 0
+  if [[ ! -s "${tmp}/list" && ! -s "${tmp}/bad" ]]; then
+    reason="${src} names no package"
+    _audit_report SKIPPED "${reason}" "${src}" || return 1
+    warn "audit: SKIPPED: ${reason}"; return 0
   fi
   # Groups in which every package occurs once: pip-audit refuses two versions of one name.
-  : > "$tmp/list.unique"
+  : >"${tmp}/list.unique"
   while read -r name ver; do
     norm="$(printf '%s' "${name,,}" | tr -s '._-' '---')"
-    [[ -z "${seen[$norm==$ver]:-}" ]] || continue
-    seen[$norm==$ver]=1
-    k="${cnt[$norm]:-0}"; cnt[$norm]=$((k + 1))
-    (( k < ngroups )) || ngroups=$((k + 1))
-    printf '%s==%s\n' "$name" "$ver" >> "$tmp/g$k.txt"
-    printf '%s %s %s\n' "$name" "$ver" "$k" >> "$tmp/list.unique"
-  done < "$tmp/list"
-  npk="$(wc -l < "$tmp/list.unique")"
-  warn "running pip-audit on $src ($npk packages, $ngroups run(s))…"
+    [[ -z "${seen[${norm} == ${ver}]:-}" ]] || continue
+    seen[${norm} == ${ver}]=1
+    k="${cnt[${norm}]:-0}"
+    cnt[${norm}]=$((k + 1))
+    ((k < ngroups)) || ngroups=$((k + 1))
+    printf '%s==%s\n' "${name}" "${ver}" >>"${tmp}/g${k}.txt"
+    printf '%s %s %s\n' "${name}" "${ver}" "${k}" >>"${tmp}/list.unique"
+  done <"${tmp}/list"
+  npk="$(wc -l <"${tmp}/list.unique")"
+  warn "running pip-audit on ${src} (${npk} packages, ${ngroups} run(s))…"
   for ((k = 0; k < ngroups; k++)); do
     rc=0
-    pip-audit -r "$tmp/g$k.txt" --no-deps --disable-pip -f json -o "$tmp/out$k.json" || rc=$?
-    if jq -e '.dependencies | arrays' "$tmp/out$k.json" >/dev/null 2>&1 \
-       && { (( rc == 0 )) || jq -e 'any(.dependencies[]; (.vulns // []) | length > 0)' "$tmp/out$k.json" >/dev/null 2>&1; }; then
-      if jq -c --argjson g "$k" '[.dependencies[] | . + {g: $g}]' "$tmp/out$k.json" > "$tmp/tag$k.json" 2>/dev/null; then
-        okjson+=("$tmp/tag$k.json")
+    pip-audit -r "${tmp}/g${k}.txt" --no-deps --disable-pip -f json -o "${tmp}/out${k}.json" || rc=$?
+    if jq -e '.dependencies | arrays' "${tmp}/out${k}.json" >/dev/null 2>&1 &&
+      { ((rc == 0)) || jq -e 'any(.dependencies[]; (.vulns // []) | length > 0)' "${tmp}/out${k}.json" >/dev/null 2>&1; }; then
+      if jq -c --argjson g "${k}" '[.dependencies[] | . + {g: $g}]' "${tmp}/out${k}.json" >"${tmp}/tag${k}.json" 2>/dev/null; then
+        okjson+=("${tmp}/tag${k}.json")
       else
-        failed=$((failed + 1)); warn "audit: the result of group $((k + 1)) of $ngroups could not be read"
+        failed=$((failed + 1))
+        warn "audit: the result of group $((k + 1)) of ${ngroups} could not be read"
       fi
     else
       failed=$((failed + 1))
-      warn "audit: pip-audit exited $rc for group $((k + 1)) of $ngroups and gave no usable result"
+      warn "audit: pip-audit exited ${rc} for group $((k + 1)) of ${ngroups} and gave no usable result"
     fi
   done
-  if (( ${#okjson[@]} > 0 )); then
-    jq -c -s 'add' "${okjson[@]}" > "$tmp/deps.json" 2>/dev/null || echo '' > "$tmp/deps.json"
+  if ((${#okjson[@]} > 0)); then
+    jq -c -s 'add' "${okjson[@]}" >"${tmp}/deps.json" 2>/dev/null || echo '' >"${tmp}/deps.json"
   else
-    echo '[]' > "$tmp/deps.json"
+    echo '[]' >"${tmp}/deps.json"
   fi
-  jq -R -s -c '[split("\n")[] | select(length > 0) | split(" ") | {name: .[0], version: .[1], g: (.[2] | tonumber)}]' "$tmp/list.unique" > "$tmp/list.json" 2>/dev/null || : > "$tmp/list.json"
-  res="$(jq -c --slurpfile l "$tmp/list.json" '
+  jq -R -s -c '[split("\n")[] | select(length > 0) | split(" ") | {name: .[0], version: .[1], g: (.[2] | tonumber)}]' "${tmp}/list.unique" >"${tmp}/list.json" 2>/dev/null || : >"${tmp}/list.json"
+  res="$(jq -c --slurpfile l "${tmp}/list.json" '
     def norm: ascii_downcase | gsub("[-_.]+"; "-");
     . as $deps | $l[0] as $list
     | {vulns: ([$deps[] | select((.vulns // []) | length > 0) | .name as $n | .version as $v | .vulns[]
@@ -1183,33 +1249,41 @@ _audit_scan() {
                     | {package: .name, version: (.version // ($list | map(select(.g == $g and (.name | norm) == $nn)) | (.[0].version // ""))), reason: .skip_reason}]
                    + [$list[] | select((.name | norm) as $nn | .version as $vv | .g as $g | ($deps | any(.g == $g and (.name | norm) == $nn and (.version == null or .version == $vv))) | not)
                       | {package: .name, version: .version, reason: "pip-audit returned no result for it"}])}' \
-    "$tmp/deps.json" 2>/dev/null)" || res=""
-  if [[ -s "$tmp/bad" ]]; then
-    badjson="$(jq -R -s -c '[split("\n")[] | select(length > 0) | {package: ., version: "", reason: "not a name==version line in the export"}]' "$tmp/bad" 2>/dev/null)" || res=""
+    "${tmp}/deps.json" 2>/dev/null)" || res=""
+  if [[ -s "${tmp}/bad" ]]; then
+    badjson="$(jq -R -s -c '[split("\n")[] | select(length > 0) | {package: ., version: "", reason: "not a name==version line in the export"}]' "${tmp}/bad" 2>/dev/null)" || res=""
   fi
-  if [[ -z "$res" ]] \
-     || ! vulns="$(jq -c '.vulns' <<<"$res" 2>/dev/null)" \
-     || ! unscanned="$(jq -c --argjson b "${badjson:-[]}" '.unscanned + $b' <<<"$res" 2>/dev/null)"; then
-    _audit_report ERROR "the result of pip-audit could not be read" "$src" "$npk"; return $?
+  if [[ -z "${res}" ]] ||
+    ! vulns="$(jq -c '.vulns' <<<"${res}" 2>/dev/null)" ||
+    ! unscanned="$(jq -c --argjson b "${badjson:-[]}" '.unscanned + $b' <<<"${res}" 2>/dev/null)"; then
+    _audit_report ERROR "the result of pip-audit could not be read" "${src}" "${npk}"; return $?
   fi
   local nvuln nuns status checked
-  nvuln="$(jq 'length' <<<"$vulns")"; nuns="$(jq 'length' <<<"$unscanned")"
-  nbad="$(wc -l < "$tmp/bad")"; checked=$((npk - (nuns - nbad)))
-  if (( nvuln > 0 )); then status=RED
-  elif (( failed > 0 )); then status=ERROR; reason="pip-audit failed for $failed of $ngroups run(s) (no network?)"
-  elif (( nuns > 0 )); then status=INCOMPLETE
+  nvuln="$(jq 'length' <<<"${vulns}")"
+  nuns="$(jq 'length' <<<"${unscanned}")"
+  nbad="$(wc -l <"${tmp}/bad")"
+  checked=$((npk - (nuns - nbad)))
+  if ((nvuln > 0)); then
+    status=RED
+  elif ((failed > 0)); then
+    status=ERROR
+    reason="pip-audit failed for ${failed} of ${ngroups} run(s) (no network?)"
+  elif ((nuns > 0)); then
+    status=INCOMPLETE
   else status=GREEN; fi
-  _audit_report "$status" "$reason" "$src" "$npk" "$vulns" "$unscanned" || return 1
-  if (( checked >= npk )); then ui::info "audit: $npk packages audited from $src"
-  elif (( checked > 0 )); then ui::info "audit: $checked of $npk packages audited from $src"
+  _audit_report "${status}" "${reason}" "${src}" "${npk}" "${vulns}" "${unscanned}" || return 1
+  if ((checked >= npk)); then
+    ui::info "audit: ${npk} packages audited from ${src}"
+  elif ((checked > 0)); then
+    ui::info "audit: ${checked} of ${npk} packages audited from ${src}"
   fi
-  if (( nvuln > 0 )); then
-    jq -r '.[] | "audit: \(.package) \(.version): \(.id), fixed in \(if (.fixed | length) > 0 then (.fixed | join(", ")) else "no known version" end)"' <<<"$vulns" \
-      | while IFS= read -r l; do warn "$l"; done
+  if ((nvuln > 0)); then
+    jq -r '.[] | "audit: \(.package) \(.version): \(.id), fixed in \(if (.fixed | length) > 0 then (.fixed | join(", ")) else "no known version" end)"' <<<"${vulns}" |
+      while IFS= read -r l; do warn "${l}"; done
   fi
-  (( nuns == 0 )) || warn "audit: $nuns package(s) were not checked, see $SEC_OUTPUT_DIR/audit/report.json"
-  case "$status" in
-    ERROR) warn "audit: $reason" ;;
+  ((nuns == 0)) || warn "audit: ${nuns} package(s) were not checked, see ${SEC_OUTPUT_DIR}/audit/report.json"
+  case "${status}" in
+    ERROR) warn "audit: ${reason}" ;;
     GREEN) success "audit: no known vulnerabilities" ;;
   esac
   return 0
@@ -1227,28 +1301,29 @@ _audit_scan() {
 # devsec.sh osv. Returns 0 whatever the verdict (cmd_audit reads the status), 1 only when
 # the report cannot be written. The local counterpart to the CI pip-audit job.
 _run_audit() {
-  local out="$SEC_OUTPUT_DIR/audit" src="" reqs="" skip="" rc=0
+  local out="${SEC_OUTPUT_DIR}/audit" src="" reqs="" skip="" rc=0
   # An old report never stands for this run: remove it, or empty it in place.
-  [[ "$DRY_RUN" == "true" ]] || rm -f -- "$out/report.json" 2>/dev/null || : > "$out/report.json" 2>/dev/null || :
+  [[ "${DRY_RUN}" == "true" ]] || rm -f -- "${out}/report.json" 2>/dev/null || : >"${out}/report.json" 2>/dev/null || :
   if ! command -v pip-audit >/dev/null 2>&1; then
     skip="pip-audit not found (run: make tools)"
-  elif [[ -f "$REPO_ROOT/uv.lock" ]]; then
+  elif [[ -f "${REPO_ROOT}/uv.lock" ]]; then
     command -v uv >/dev/null 2>&1 || skip="uv not found, needed to read uv.lock (run: make tools)"
     src="uv.lock"
-  elif [[ -f "$REPO_ROOT/requirements.txt" ]]; then
-    src="requirements.txt"; reqs="$REPO_ROOT/requirements.txt"
+  elif [[ -f "${REPO_ROOT}/requirements.txt" ]]; then
+    src="requirements.txt"
+    reqs="${REPO_ROOT}/requirements.txt"
   else
     skip="no uv.lock or requirements.txt found in the repository"
   fi
-  if [[ -n "$skip" ]]; then
-    _audit_report SKIPPED "$skip" "${src:-}" || return 1
-    warn "audit: scan SKIPPED: $skip"
+  if [[ -n "${skip}" ]]; then
+    _audit_report SKIPPED "${skip}" "${src:-}" || return 1
+    warn "audit: scan SKIPPED: ${skip}"
     return 0
   fi
-  ui::show_run pip-audit "(packages from $src)"
-  [[ "$DRY_RUN" != "true" ]] || return 0
-  ( _audit_scan "$src" "$reqs" ) || rc=$?
-  return "$rc"
+  ui::show_run pip-audit "(packages from ${src})"
+  [[ "${DRY_RUN}" != "true" ]] || return 0
+  (_audit_scan "${src}" "${reqs}") || rc=$?
+  return "${rc}"
 }
 
 # cmd_audit — run the report-only Python known-CVE audit (pip-audit). Exit 1 for a
@@ -1260,11 +1335,11 @@ cmd_audit() {
   _prep_scan_env
   local rc=0
   _invoke_ci _run_audit || rc=$?
-  if (( rc == 0 )) && [[ "$DRY_RUN" != "true" ]]; then
-    case "$(_report_status audit)" in GREEN|INCOMPLETE|SKIPPED) ;; *) rc=1 ;; esac
+  if ((rc == 0)) && [[ "${DRY_RUN}" != "true" ]]; then
+    case "$(_report_status audit)" in GREEN | INCOMPLETE | SKIPPED) ;; *) rc=1 ;; esac
   fi
-  (( rc == 0 )) || rc=1
-  return "$rc"
+  ((rc == 0)) || rc=1
+  return "${rc}"
 }
 
 # ---------- SBOM analysis (report-only quality + validation) -----------------
@@ -1285,11 +1360,11 @@ cmd_audit() {
 # subcommands read this artifact; they never generate it (that is cmd_sbom / the CI SBOM job).
 _resolve_sbom() {
   local d="${SEC_OUTPUT_DIR%/}/sbom" f
-  if [ -f "$d/backend.image.sbom.cdx.json" ]; then
-    printf '%s' "$d/backend.image.sbom.cdx.json"
-  elif f="$(find "$d" -maxdepth 1 -type f -name '*.cdx.json' -print -quit 2>/dev/null)" \
-       && [ -n "$f" ]; then
-    printf '%s' "$f"
+  if [ -f "${d}/backend.image.sbom.cdx.json" ]; then
+    printf '%s' "${d}/backend.image.sbom.cdx.json"
+  elif f="$(find "${d}" -maxdepth 1 -type f -name '*.cdx.json' -print -quit 2>/dev/null)" &&
+    [ -n "${f}" ]; then
+    printf '%s' "${f}"
   fi
 }
 
@@ -1300,13 +1375,13 @@ _resolve_sbom() {
 # usable, 1 otherwise; prints the SKIPPED warning itself so callers just `|| return 0`.
 _ensure_sbom_tool() {
   local tool="$1" bin="$2" version
-  version="$(_tool_version "$tool")"
-  if ! command -v "$bin" >/dev/null 2>&1; then
+  version="$(_tool_version "${tool}")"
+  if ! command -v "${bin}" >/dev/null 2>&1; then
     warn "${tool} missing — installing ${version} via tools-install.sh"
-    run bash "$TOOLS_INSTALLER" "$tool" "$version" "$TOOLS_DEST" \
-      || warn "${tool} install failed — the report degrades to SKIPPED if the tool is still absent"
+    run bash "${TOOLS_INSTALLER}" "${tool}" "${version}" "${TOOLS_DEST}" ||
+      warn "${tool} install failed — the report degrades to SKIPPED if the tool is still absent"
   fi
-  if [[ "$DRY_RUN" != "true" ]] && ! command -v "$bin" >/dev/null 2>&1; then
+  if [[ "${DRY_RUN}" != "true" ]] && ! command -v "${bin}" >/dev/null 2>&1; then
     warn "⚠ ${tool} unavailable — SKIPPED: ${tool} ${version} not present and install failed"
     return 1
   fi
@@ -1324,13 +1399,14 @@ _sbom_analysis_setup() {
   local tool="$1" bin="$2"
   _bootstrap
   _prep_scan_env
-  _ensure_sbom_tool "$tool" "$bin" || return 1
-  local bom; bom="$(_resolve_sbom)"
-  if [[ -z "$bom" ]]; then
-    warn "no SBOM under ${SEC_OUTPUT_DIR%/}/sbom — run 'devsec.sh sbom' first ($tool skipped)"
+  _ensure_sbom_tool "${tool}" "${bin}" || return 1
+  local bom
+  bom="$(_resolve_sbom)"
+  if [[ -z "${bom}" ]]; then
+    warn "no SBOM under ${SEC_OUTPUT_DIR%/}/sbom — run 'devsec.sh sbom' first (${tool} skipped)"
     return 1
   fi
-  _SBOM_ANALYSIS_BOM="$bom"
+  _SBOM_ANALYSIS_BOM="${bom}"
   return 0
 }
 
@@ -1342,13 +1418,13 @@ _sbom_analysis_setup() {
 # with the resolved SBOM path appended.
 cmd_sbomqs() {
   lib_banner "sbom-quality" "SBOM quality + NTIA compliance (sbomqs)"
-  _sbom_analysis_setup sbomqs "$SBOMQS_BIN" || return 0
+  _sbom_analysis_setup sbomqs "${SBOMQS_BIN}" || return 0
   success "SBOM: ${_SBOM_ANALYSIS_BOM##*/}"
-  local argv=( "$SBOMQS_BIN" score --profile ntia )
-  (( $# )) && argv=( "$SBOMQS_BIN" "$@" )
-  argv+=( "$_SBOM_ANALYSIS_BOM" )
+  local argv=("${SBOMQS_BIN}" score --profile ntia)
+  (($#)) && argv=("${SBOMQS_BIN}" "$@")
+  argv+=("${_SBOM_ANALYSIS_BOM}")
   ui::show_run "${argv[@]}"
-  run "${argv[@]}" || true   # report-only: never gate
+  run "${argv[@]}" || true # report-only: never gate
   return 0
 }
 
@@ -1362,11 +1438,11 @@ cmd_sbomqs() {
 # sbomqs, which takes a positional — so the two subcommands append differently).
 cmd_sbom_utility() {
   lib_banner "sbom-validate" "SBOM schema validation (CycloneDX sbom-utility)"
-  _sbom_analysis_setup sbom-utility "$SBOM_UTILITY_BIN" || return 0
+  _sbom_analysis_setup sbom-utility "${SBOM_UTILITY_BIN}" || return 0
   success "SBOM: ${_SBOM_ANALYSIS_BOM##*/}"
-  local argv=( "$SBOM_UTILITY_BIN" validate )
-  (( $# )) && argv=( "$SBOM_UTILITY_BIN" "$@" )
-  argv+=( -i "$_SBOM_ANALYSIS_BOM" )
+  local argv=("${SBOM_UTILITY_BIN}" validate)
+  (($#)) && argv=("${SBOM_UTILITY_BIN}" "$@")
+  argv+=(-i "${_SBOM_ANALYSIS_BOM}")
   ui::show_run "${argv[@]}"
   # Capture the non-zero exit as the verdict WITHOUT tripping set -e / the ERR trap (a schema
   # error is the verdict, and the report must still be readable), exactly as the advisory
@@ -1374,7 +1450,7 @@ cmd_sbom_utility() {
   # are validate-specific; other sub-commands (license/component/…) just run.
   local rc=0
   if run "${argv[@]}"; then rc=0; else rc=$?; fi
-  if (( rc != 0 )); then
+  if ((rc != 0)); then
     if [ "${argv[1]:-}" = "validate" ]; then
       warn "sbom-utility reported validation errors (exit ${rc}) — advisory, not blocking"
     else
@@ -1393,8 +1469,8 @@ cmd_ci_hardening() {
   _bootstrap
   _prep_scan_env
   local rc=0
-  _invoke_ci bash "$CI_HARDEN_SH" "$REPO_ROOT" "$SEC_OUTPUT_DIR" || rc=$?
-  return "$rc"
+  _invoke_ci bash "${CI_HARDEN_SH}" "${REPO_ROOT}" "${SEC_OUTPUT_DIR}" || rc=$?
+  return "${rc}"
 }
 
 # cmd_all — run the whole local DevSecOps chain in CI order and apply the fail
@@ -1409,39 +1485,39 @@ cmd_all() {
 
   # The scanners read the build's scan.env; if it does not exist yet, build the
   # images first so the chain has its input (needs the Docker daemon).
-  if [[ ! -f "$SCAN_ENV" ]]; then
+  if [[ ! -f "${SCAN_ENV}" ]]; then
     warn "scan.env not found at ${SCAN_ENV} — building the images first"
     build_images
     write_scan_env _BUILT_IMAGES >/dev/null
   fi
-  [[ -f "$SCAN_ENV" ]] || die "scan.env not found at ${SCAN_ENV} — run 'devsec.sh build' first"
+  [[ -f "${SCAN_ENV}" ]] || die "scan.env not found at ${SCAN_ENV} — run 'devsec.sh build' first"
 
-  local -a license_args=( -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR" )
+  local -a license_args=(-s "${SEC_OUTPUT_DIR}/sbom" -O "${SEC_OUTPUT_DIR}")
   _license_args license_args
 
   _CHAIN_STOPPED=0
   _CHAIN_FINDINGS=() _CHAIN_INCOMPLETE=() _CHAIN_NORUN=() _CHAIN_DETAILS=()
-  _chain_stop  sbom         bash "$SBOM_GEN_SH"    -O "$SEC_OUTPUT_DIR" -s "$SCAN_ENV"
-  _chain_stop  vuln         bash "$VULN_SCAN_SH"   -q -c "$GRYPE_CONFIG" -s "$SEC_OUTPUT_DIR/sbom" -O "$SEC_OUTPUT_DIR"
+  _chain_stop sbom bash "${SBOM_GEN_SH}" -O "${SEC_OUTPUT_DIR}" -s "${SCAN_ENV}"
+  _chain_stop vuln bash "${VULN_SCAN_SH}" -q -c "${GRYPE_CONFIG}" -s "${SEC_OUTPUT_DIR}/sbom" -O "${SEC_OUTPUT_DIR}"
   # Source-level advisory scans (OSV-Scanner SCA + GuardDog typosquat): report-only,
   # they never gate the chain (see the fail-policy note above cmd_all).
-  _chain_report osv              must norun osv/report.json bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report malware-heuristic must norun malware-heuristic/report.json bash "$MALWARE_HEURISTIC_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report osv must norun osv/report.json bash "${OSV_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}"
+  _chain_report malware-heuristic must norun malware-heuristic/report.json bash "${MALWARE_HEURISTIC_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}"
   # App/infra advisory scans (IaC + K8s workload-posture + dynamic ZAP): report-only,
   # they never gate the chain (see the fail-policy note above cmd_all).
-  _chain_report iac               must norun iac/report.json bash "$IAC_SCAN_SH"       "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report k8s               must norun k8s/report.json bash "$KUBESCAPE_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"
-  _chain_report dast              must norun dast/report.json bash "$DAST_SCAN_SH"      "$SEC_OUTPUT_DIR" "$REPO_ROOT"
+  _chain_report iac must norun iac/report.json bash "${IAC_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}"
+  _chain_report k8s must norun k8s/report.json bash "${KUBESCAPE_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}"
+  _chain_report dast must norun dast/report.json bash "${DAST_SCAN_SH}" "${SEC_OUTPUT_DIR}" "${REPO_ROOT}"
   _clear_grant_output
-  _chain_report license     may "a policy violation or a broken policy" grant/summary.txt bash "$LICENSE_SCAN_SH" "${license_args[@]}"
-  _chain_stop  vex          bash "$VEX_GEN_SH"     "$SEC_OUTPUT_DIR" "$SCAN_ENV" "$DIGEST_ENV"
-  _chain_report audit       must norun audit/report.json _run_audit
-  _chain_stop  ci-hardening bash "$CI_HARDEN_SH"   "$REPO_ROOT" "$SEC_OUTPUT_DIR"
+  _chain_report license may "a policy violation or a broken policy" grant/summary.txt bash "${LICENSE_SCAN_SH}" "${license_args[@]}"
+  _chain_stop vex bash "${VEX_GEN_SH}" "${SEC_OUTPUT_DIR}" "${SCAN_ENV}" "${DIGEST_ENV}"
+  _chain_report audit must norun audit/report.json _run_audit
+  _chain_stop ci-hardening bash "${CI_HARDEN_SH}" "${REPO_ROOT}" "${SEC_OUTPUT_DIR}"
 
   local rc=0
   summary || rc=$?
   _chain_groups
-  return "$rc"
+  return "${rc}"
 }
 
 # ---------- clean (remove local security artifacts) --------------------------
@@ -1466,9 +1542,11 @@ cmd_all() {
 cmd_clean() {
   local a
   for a in "$@"; do
-    case "$a" in
-      --yes|-y) LIB_ASSUME_YES=true ;;
-      *) error "clean: unknown argument: $a (only --yes/-y)"; return 2 ;;
+    case "${a}" in
+      --yes | -y) LIB_ASSUME_YES=true ;;
+      *)
+        error "clean: unknown argument: ${a} (only --yes/-y)"; return 2
+        ;;
     esac
   done
   lib_banner "clean" "Remove local security artifacts"
@@ -1487,10 +1565,10 @@ cmd_clean() {
   fi
 
   # Refuse a directory that resolves (.. and symlinks followed) outside the repo.
-  if [[ -n "$sec_dir" && "${DEVSEC_CLEAN_OUTSIDE:-}" != "1" ]]; then
+  if [[ -n "${sec_dir}" && "${DEVSEC_CLEAN_OUTSIDE:-}" != "1" ]]; then
     local real_dir real_root
-    real_dir="$(realpath -m -- "$sec_dir")"
-    real_root="$(realpath -m -- "$REPO_ROOT")"
+    real_dir="$(realpath -m -- "${sec_dir}")"
+    real_root="$(realpath -m -- "${REPO_ROOT}")"
     if [[ "${real_dir}/" != "${real_root%/}/"* ]]; then
       error "clean: refusing '${sec_dir}' (resolves to '${real_dir}', outside the repo); set DEVSEC_CLEAN_OUTSIDE=1 to allow it"
       return 2
@@ -1498,19 +1576,21 @@ cmd_clean() {
   fi
 
   local -a targets=()
-  [[ -n "$sec_dir" ]] && targets+=("$sec_dir")
+  [[ -n "${sec_dir}" ]] && targets+=("${sec_dir}")
   [[ -f "${REPO_ROOT%/}/scan.env" ]] && targets+=("${REPO_ROOT%/}/scan.env")
 
-  (( ${#targets[@]} > 0 )) || { success "nothing to clean (no local security artifacts found)"; return 0; }
+  ((${#targets[@]} > 0)) || {
+    success "nothing to clean (no local security artifacts found)"; return 0
+  }
 
   # List what exists (and is not an unsafe path), then confirm before removing.
   local -a present=()
   local t
   for t in "${targets[@]}"; do
-    [[ -z "$t" || "$t" == "/" || "$t" == "${REPO_ROOT%/}" ]] && continue
-    [[ -e "$t" || -L "$t" ]] && present+=("$t")
+    [[ -z "${t}" || "${t}" == "/" || "${t}" == "${REPO_ROOT%/}" ]] && continue
+    [[ -e "${t}" || -L "${t}" ]] && present+=("${t}")
   done
-  if (( ${#present[@]} > 0 )) && [[ "$DRY_RUN" != "true" ]]; then
+  if ((${#present[@]} > 0)) && [[ "${DRY_RUN}" != "true" ]]; then
     for t in "${present[@]}"; do ui::info "will remove ${t}"; done
     if [[ "${LIB_ASSUME_YES}" != "true" && ! -t 2 ]]; then
       error "clean: not a terminal and no confirmation; pass --yes to remove the paths above"
@@ -1523,20 +1603,20 @@ cmd_clean() {
   for t in "${targets[@]}"; do
     # Refuse empty / root / repo-root targets — defense against a mis-resolved
     # `rm -rf` taking something far bigger than the scan artifacts.
-    if [[ -z "$t" || "$t" == "/" || "$t" == "${REPO_ROOT%/}" ]]; then
+    if [[ -z "${t}" || "${t}" == "/" || "${t}" == "${REPO_ROOT%/}" ]]; then
       warn "refusing to clean unsafe path: '${t:-<empty>}'"
       continue
     fi
-    if [[ ! -e "$t" && ! -L "$t" ]]; then
+    if [[ ! -e "${t}" && ! -L "${t}" ]]; then
       ui::info "absent    ${t} (nothing to remove)"
       continue
     fi
-    if [[ "$DRY_RUN" == "true" ]]; then
+    if [[ "${DRY_RUN}" == "true" ]]; then
       ui::info "would-remove ${t}"
       would=$((would + 1))
       continue
     fi
-    if rm -rf -- "$t"; then
+    if rm -rf -- "${t}"; then
       ui::info "removed    ${t}"
       removed=$((removed + 1))
     else
@@ -1545,12 +1625,12 @@ cmd_clean() {
     fi
   done
 
-  if [[ "$DRY_RUN" == "true" ]]; then
+  if [[ "${DRY_RUN}" == "true" ]]; then
     success "dry-run: would remove ${would} path(s) (nothing removed)"
     return 0
   fi
-  (( failed > 0 )) && die "clean: ${failed} path(s) failed to remove"
-  if (( removed > 0 )); then
+  ((failed > 0)) && die "clean: ${failed} path(s) failed to remove"
+  if ((removed > 0)); then
     success "removed ${removed} path(s)"
   else
     # Every target was already absent — running `clean` on an empty slate.
@@ -1623,30 +1703,32 @@ USAGE
 
 main() {
   local cmd="${1:-help}"
-  case "$cmd" in
-    help|-h|--help) lib_banner "devsec" "Local supply-chain security runner (the CI scans on your laptop)"
-                    usage ;;
-    bootstrap)      _bootstrap ;;
-    build)          cmd_build ;;
-    tools)          cmd_tools ;;
-    sbom)           cmd_sbom         || exit $? ;;
-    vuln)           cmd_vuln         || exit $? ;;
-    osv)            cmd_osv          || exit $? ;;
+  case "${cmd}" in
+    help | -h | --help)
+      lib_banner "devsec" "Local supply-chain security runner (the CI scans on your laptop)"
+      usage
+      ;;
+    bootstrap) _bootstrap ;;
+    build) cmd_build ;;
+    tools) cmd_tools ;;
+    sbom) cmd_sbom || exit $? ;;
+    vuln) cmd_vuln || exit $? ;;
+    osv) cmd_osv || exit $? ;;
     malware-heuristic) cmd_malware_heuristic || exit $? ;;
-    base-images)    cmd_base_images  || exit $? ;;
-    iac)            cmd_iac          || exit $? ;;
-    k8s)            cmd_k8s          || exit $? ;;
-    dast)           cmd_dast         || exit $? ;;
-    license)        cmd_license      || exit $? ;;
-    vex)            cmd_vex          || exit $? ;;
-    sbomqs)         cmd_sbomqs       "${@:2}" || exit $? ;;
-    sbom-utility)   cmd_sbom_utility "${@:2}" || exit $? ;;
-    audit)          cmd_audit        || exit $? ;;
-    ci-hardening)   cmd_ci_hardening || exit $? ;;
-    all)            cmd_all || exit $? ;;
-    clean)          cmd_clean "${@:2}" || exit $? ;;
-    _selftest_env)  _selftest_env ;;
-    *)              die "unknown subcommand: $cmd (try 'devsec.sh help')" ;;
+    base-images) cmd_base_images || exit $? ;;
+    iac) cmd_iac || exit $? ;;
+    k8s) cmd_k8s || exit $? ;;
+    dast) cmd_dast || exit $? ;;
+    license) cmd_license || exit $? ;;
+    vex) cmd_vex || exit $? ;;
+    sbomqs) cmd_sbomqs "${@:2}" || exit $? ;;
+    sbom-utility) cmd_sbom_utility "${@:2}" || exit $? ;;
+    audit) cmd_audit || exit $? ;;
+    ci-hardening) cmd_ci_hardening || exit $? ;;
+    all) cmd_all || exit $? ;;
+    clean) cmd_clean "${@:2}" || exit $? ;;
+    _selftest_env) _selftest_env ;;
+    *) die "unknown subcommand: ${cmd} (try 'devsec.sh help')" ;;
   esac
 }
 
@@ -1655,8 +1737,8 @@ main() {
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   # Executed (never at source time): see the same tools whether make or you run this.
   # Order after this: TOOLS_DEST, DEVSEC_TOOLS_BIN, the rest. Each only if absent.
-  for _d in "$DEVSEC_TOOLS_BIN" "$TOOLS_DEST"; do
-    [[ ":$PATH:" == *":$_d:"* ]] || PATH="$_d:$PATH"
+  for _d in "${DEVSEC_TOOLS_BIN}" "${TOOLS_DEST}"; do
+    [[ ":${PATH}:" == *":${_d}:"* ]] || PATH="${_d}:${PATH}"
   done
   unset _d
   export PATH
