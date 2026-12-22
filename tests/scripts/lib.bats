@@ -1538,7 +1538,7 @@ locked() { env -u TMPDIR -u HOME XDG_RUNTIME_DIR="${BATS_TEST_TMPDIR}/run" bash 
   [[ "${stderr}" == *"symlink"* ]]
   [ ! -e "${BATS_TEST_TMPDIR}/victim" ]
   # a symlinked directory is resolved physically; this target is mode 775, so it is refused (no fallback here)
-  rm -rf "${BATS_TEST_TMPDIR}/run"; mkdir -p "${BATS_TEST_TMPDIR}/elsewhere" "${BATS_TEST_TMPDIR}/run"; chmod 700 "${BATS_TEST_TMPDIR}/run"
+  rm -rf "${BATS_TEST_TMPDIR:?}/run"; mkdir -p "${BATS_TEST_TMPDIR}/elsewhere" "${BATS_TEST_TMPDIR:?}/run"; chmod 700 "${BATS_TEST_TMPDIR:?}/run"
   chmod 775 "${BATS_TEST_TMPDIR}/elsewhere"
   ln -s "${BATS_TEST_TMPDIR}/elsewhere" "${d}"
   run --separate-stderr locked 'run_lock t5'
