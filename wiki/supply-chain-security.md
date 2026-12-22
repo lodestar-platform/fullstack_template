@@ -155,6 +155,14 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 > OSV-Scanner's `MAL-*` coverage — has been **retired**, leaving OSV-Scanner the single `MAL-*`
 > source. The full ledger is in the [tooling assessment](./supply-chain-tooling-assessment.md).
 
+### Licence exceptions
+
+| Package family | Licence | Why it is allowed | Enforced in |
+|---|---|---|---|
+| `@img/sharp-*` (sharp's prebuilt libvips and wrappers) | LGPL-3.0-or-later (wrappers also Apache-2.0, `wasm32` also MIT) | sharp is an optional dependency of `next` that the app never calls (`images.unoptimized`), and libvips loads as a separate shared library, which the LGPL permits | the `allow-dependencies-licenses` list of the dependency-review step in `security.yml`, decided 2026-12-22 by the owner |
+
+Every new exception needs the owner's decision, an exact package list (no wildcard, no version) and a test like `test_dependency_review_exempts_only_sharps_prebuilt_libvips`.
+
 ## Delivered vs roadmap
 
 Everything in the control table above is **delivered**, and the image-touching jobs run only on

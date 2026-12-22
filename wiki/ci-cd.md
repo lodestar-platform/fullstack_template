@@ -437,7 +437,7 @@ Pull requests and tags restore caches and never save them, so a pull request can
 | Security tools (syft, grype, grant, osv-scanner, kubescape, ...) | `infra/security/config.yaml`, installed by `infra/security/tools-install.sh` |
 | The ZAP image | `infra/security/config.yaml` (`dast.zap_image`), by tag and digest |
 | Container base images | the `FROM` lines of the Dockerfiles, by `@sha256:` digest |
-| Licence allowlist | `infra/security/grant.yaml` |
+| Licence allowlist | `infra/security/grant.yaml` (named exceptions: [Licence exceptions](./supply-chain-security.md#licence-exceptions)) |
 
 `infra/security/check-ci-hardening.sh` (run by the `workflows` job) fails when a workflow regresses on these rules.
 

@@ -13,7 +13,7 @@
 import { Home, List, BookOpen, Moon, Sun } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import React, { type JSX } from 'react';
+import { type JSX } from 'react';
 
 import { API_BASE } from '@/lib/config';
 import { DOCS_PATH } from '@/static-paths';

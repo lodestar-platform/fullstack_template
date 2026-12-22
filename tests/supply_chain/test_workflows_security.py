@@ -246,6 +246,37 @@ def test_dependency_review_is_pr_only_and_has_no_literal_licence_list() -> None:
     assert "infra/security/grant.yaml" in runs
 
 
+def test_dependency_review_exempts_only_sharps_prebuilt_libvips() -> None:
+    job = _jobs()["dependency-review"]
+    (step,) = [
+        s
+        for s in job["steps"]
+        if str(s.get("uses", "")).startswith("actions/dependency-review-action@")
+    ]
+    entries = [e.strip() for e in str(step["with"]["allow-dependencies-licenses"]).split(",")]
+    assert all(entries), "no empty entry"
+    for entry in entries:
+        assert re.fullmatch(r"pkg:npm/%40img/sharp-[a-z0-9-]+", entry), entry
+    assert entries == sorted(entries), "sorted"
+    assert len(entries) == len(set(entries)), "no duplicates"
+    assert set(entries) == {
+        "pkg:npm/%40img/sharp-libvips-darwin-arm64",
+        "pkg:npm/%40img/sharp-libvips-darwin-x64",
+        "pkg:npm/%40img/sharp-libvips-linux-arm",
+        "pkg:npm/%40img/sharp-libvips-linux-arm64",
+        "pkg:npm/%40img/sharp-libvips-linux-ppc64",
+        "pkg:npm/%40img/sharp-libvips-linux-riscv64",
+        "pkg:npm/%40img/sharp-libvips-linux-s390x",
+        "pkg:npm/%40img/sharp-libvips-linux-x64",
+        "pkg:npm/%40img/sharp-libvips-linuxmusl-arm64",
+        "pkg:npm/%40img/sharp-libvips-linuxmusl-x64",
+        "pkg:npm/%40img/sharp-wasm32",
+        "pkg:npm/%40img/sharp-win32-arm64",
+        "pkg:npm/%40img/sharp-win32-ia32",
+        "pkg:npm/%40img/sharp-win32-x64",
+    }
+
+
 def test_gitleaks_scans_pr_range_or_full_history() -> None:
     job = _jobs()["gitleaks"]
     checkout = next(
