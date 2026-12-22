@@ -24,10 +24,11 @@
 # whom. The lock of a run that was killed is not taken over: the run stops and prints the `rm -rf` that removes it.
 # --dry-run, list and mise take none.
 # Every name is checked against the pins before anything is downloaded.
-# Exit: 0 done, 1 an error (bad checksum, unsafe archive, no pin for a name, a failed mise), 2 misuse (unknown command or
+# Exit codes: 0 done (also --help, -h, which print this text), 1 an error (bad checksum, unsafe archive, no pin for a name, a failed mise), 2 misuse (unknown command or
 # option; the usage is printed), 127 a tool that is needed is missing (mise, a python3), curl's own status when a
-# download fails. Callers only test for zero, except the Makefile, which stops on any other.
+# download fails; `mise ARGS` ends with mise's own code. Callers only test for zero, except the Makefile, which stops on any other.
 set -Eeuo pipefail
+case "${1:-}" in -h | --help) sed -n '2,29p' "$0"; exit 0 ;; esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PINS="${PINS:-$REPO_ROOT/tools/pins.tsv}"

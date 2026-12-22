@@ -3,6 +3,8 @@
 # adopter does: infra/adapt/adopt.sh with a test identity and every optional value set. The copy is a git
 # repository with two commits, the template and the adoption, so a test can diff the two.
 #
+# Usage: scripts/ci/adopted-copy.sh [-h|--help] DEST
+#
 # Run from the repo root. Used by tests/scripts/adopt-e2e.bats and the CI job that runs the copy's own suites.
 # The two commits and the git init do not read the user's git settings: no signing, no hooks, no init
 # template, and the author and committer are adopted-copy <adopted-copy@example.test>.

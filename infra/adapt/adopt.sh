@@ -39,6 +39,9 @@ then the domain, the registry and, when set, the repository and the code owner.
   -h, --help  this help
 
 A real run backs up every file it touches to .adapt-backup/<timestamp>/ first.
+
+Exit codes: 0 done (also --help); 1 the config is missing or invalid, or the chart's unit tests fail;
+2 an unknown argument; 127 python3 is missing; a failing adapter step ends the run with its own code.
 EOF
 }
 

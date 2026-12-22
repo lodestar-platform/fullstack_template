@@ -15,9 +15,11 @@
 # 5. when verify or smoke fails: helm rollback to the recorded revision, then exit 1 (when the rollback fails
 #    too, it says so, prints the last helm history entries and the Pods, and exits with helm's status)
 #
-# Exit codes: 1 a failed check or deploy; helm's own status for a failed upgrade or a failed rollback; 127 a missing
-# tool (helm, kubectl, jq, curl, python3; a render needs only helm, jq and python3); 130, 143 or 129 after INT, TERM
-# or HUP.
+# Usage: scripts/ci/deploy-env.sh [-h|--help]   (no other argument; it reads the environment below)
+#
+# Exit codes: 0 deployed, verified and smoke tested, or the render written (DEPLOY_RENDER_ONLY); 1 a failed check or
+# deploy; helm's own status for a failed upgrade or a failed rollback; 127 a missing tool (helm, kubectl, jq, curl,
+# python3; a render needs only helm, jq and python3); 130, 143 or 129 after INT, TERM or HUP.
 #
 # Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
 # DEPLOY_IMAGES (comma list of image ids) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
@@ -54,6 +56,9 @@
 # PREVIEW_PR is refused with dev, qa and production; the test-only kind seam takes it too (the same
 # release and namespace names, the kind values instead of values.preview.yaml).
 set -Eeuo pipefail
+case "${1:-}" in
+  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The shared library, for its cleanup registry (exit_hook_add): the temp files below are removed on an

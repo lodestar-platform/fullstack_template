@@ -106,3 +106,7 @@ mktool() { # DIR NAME OUTPUT
   [[ "$output" == *"not a git repository"* ]]
   [[ "$output" != *"ran"* ]]
 }
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  help_without_tools "$SCRIPT"
+}

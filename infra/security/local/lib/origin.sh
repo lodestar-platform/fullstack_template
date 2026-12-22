@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # infra/security/local/lib/origin.sh
+# Sourced by report.sh: its one source of the origin of a finding.
 # =============================================================================
 # ORIGIN classification for supply-chain findings — DERIVED, never stored.
 #

@@ -131,3 +131,10 @@ jq_fails_on_build_args() {
   run -127 bash "$SCRIPT" "$ENTRY" img:t
   [[ "$output" == *"jq"* ]]
 }
+
+@test "a VCS_REF that git cannot show ends with exit 1 and names the revision, not git's 128" {
+  VCS_REF=0000000000000000000000000000000000000000 run bash "$SCRIPT" "$ENTRY" img:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"build-image: git cannot show the commit 0000000000000000000000000000000000000000"* ]]
+  run ! grep -q "^docker " "$STUB_LOG"
+}

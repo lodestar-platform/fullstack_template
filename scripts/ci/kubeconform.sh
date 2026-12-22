@@ -18,7 +18,7 @@
 # Usage: scripts/ci/kubeconform.sh [-h|--help]. Needs helm, kubeconform, yq (the bootstrap) and
 # python3 >= 3.10: scripts/tools.sh install helm4 kubeconform yq k8s-openapi.
 # Env: TOOLS_DIR (default ./.tools).
-# Exit: 0 every render valid; 1 a render or a validation failed, a canary validated, the render is below
+# Exit codes: 0 every render valid; 1 a render or a validation failed, a canary validated, the render is below
 # its floor, or the pin row or the spec is missing or wrong; 2 an argument; 127 a tool is missing.
 set -Eeuo pipefail
 

@@ -3,10 +3,17 @@
 #
 # Every hook calls the tool the CI jobs use (the project venv, or .tools from mise.toml and tools/pins.tsv), so a
 # version lives in one place. When TOOL is missing this says how to get it instead of a bare
-# "command not found". A TOOL without a command is misuse (exit 2: a hook that runs nothing must not be green);
+# shell error. A TOOL without a command is misuse (exit 2: a hook that runs nothing must not be green);
 # a missing TOOL exits 127.
-set -euo pipefail
+#
+# Usage: hook-run.sh TOOL CMD...   (-h or --help as the only argument prints this text)
+# Exit codes: 0 or the command's own status (it runs by exec in the end); 1 git cannot name the repository root;
+# 2 TOOL has no command; 127 TOOL is missing.
+set -Eeuo pipefail
 
+case "${1:-}" in
+  -h|--help) [[ $# -eq 1 ]] && { sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0; } ;;
+esac
 (($# >= 2)) || {
   echo "usage: hook-run.sh TOOL CMD..." >&2
   exit 2

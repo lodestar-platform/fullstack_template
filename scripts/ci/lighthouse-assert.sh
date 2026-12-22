@@ -11,7 +11,9 @@
 #   - no failed entry and lhci's code 0: "all budgets met" in the step summary, exit 0;
 #   - anything else (no failed entry, lhci failed): a tool error, the script exits with lhci's code;
 #   - a results file jq cannot read: exit 1 when lhci ended with 0, lhci's code otherwise.
-# The annotation text is escaped as GitHub asks (percent, carriage return, line break). A missing jq is exit 127.
+# The annotation text is escaped as GitHub asks (percent, carriage return, line break).
+# Exit codes: 0 the budgets are met, or only advisory findings; 1 no report, or an unreadable results file when lhci ended
+# with 0; 2 more than one argument; 127 jq or pnpm is missing; otherwise lhci's own code.
 set -Eeuo pipefail
 set -o errtrace
 

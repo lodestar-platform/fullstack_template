@@ -15,8 +15,13 @@
 # `mapfile` (bash-only). A script file run as `bash …` also makes the gate
 # itself lintable (it is a tracked *.sh) and testable.
 #
-# Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary)
-set -euo pipefail
+# Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary); -h or --help as the first argument prints this text
+# Exit codes: 0 every script is clean; 1 git ls-files failed or no shell script is tracked; 127 shellcheck, or shfmt when
+# a folder is not relaxed, is missing; otherwise the status of the shellcheck or shfmt run that found something.
+set -Eeuo pipefail
+case "${1:-}" in
+  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+esac
 
 SHELLCHECK_BIN="${1:-shellcheck}"
 SHFMT_BIN="${SHFMT:-shfmt}"

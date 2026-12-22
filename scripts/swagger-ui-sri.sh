@@ -5,8 +5,9 @@
 # Fails (non-zero, nothing printed) when a download fails or a hash is empty: no hash of an empty or error body.
 # stdout is exactly three lines, printed only after both downloads are done; every message goes to stderr.
 # Exit codes: 0 done, 1 a download or a hash failed, 2 usage (no version, a second argument, not an exact 5.x.y),
-# 127 curl or openssl is missing, 129/130/143 stopped by HUP, INT or TERM.
+# 127 curl or openssl is missing, 129/130/143 stopped by HUP, INT or TERM. --help (or -h) as the only argument: this text, exit 0.
 set -Eeuo pipefail
+[[ $# -eq 1 && ( "$1" == -h || "$1" == --help ) ]] && { sed -n '2,8p' "$0"; exit 0; }
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 

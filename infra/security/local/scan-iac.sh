@@ -35,6 +35,9 @@ exit 1). A file that was not scanned (one Checkov could not parse, a rendered fi
 read, a manifest that yq cannot parse) is listed in report.json (unscanned, unscanned_count):
 with no finding the status is INCOMPLETE (exit 0, nothing uploaded).
 
+Exit codes: 0 done, skipped, incomplete, or findings (advisory; also --help); 1 a tool error (status ERROR);
+2 a missing jq or python3, no pinned Checkov version, a bad CK_SKIP_PATHS, or a comma in the output dir path.
+
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
   REPO_ROOT       repo root            (default: this script's ../..)
 USAGE

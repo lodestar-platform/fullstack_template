@@ -1091,3 +1091,8 @@ jq_changes_values() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"https://svc-pr-7.preview.example.org did not answer after 1 tries; the smoke test starts anyway"* ]]
 }
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  load lib/stubs
+  help_without_tools "$SCRIPT"
+}

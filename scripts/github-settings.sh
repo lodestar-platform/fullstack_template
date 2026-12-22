@@ -42,7 +42,7 @@
 #   pages         https://docs.github.com/en/rest/pages/pages
 # One value is not in those pages: the id of the GitHub Actions app (15368) that must produce the required check.
 # It is verified against GitHub in the pre-flight (and can be set with --actions-app-id).
-set -euo pipefail
+set -Eeuo pipefail
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 

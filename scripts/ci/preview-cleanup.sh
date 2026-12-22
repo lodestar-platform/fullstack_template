@@ -71,7 +71,7 @@ usage() {
     '            PREVIEW_TTL_DAYS, and the Jobs and volume claims left behind by an earlier removal' \
     'env: SERVICE_NAME (required); NAMESPACE; DB_SUFFIX (db); DEPLOY_TIMEOUT (5m);' \
     '     --sweep: OPEN_PRS (required, "none" when none is open), OPEN_PRS_LISTED_AT, PREVIEW_TTL_DAYS (7)' \
-    'exit: 0 done, 1 a step failed, 2 wrong use, 127 a tool is missing'
+    'exit codes: 0 done, 1 a step failed, 2 wrong use, 127 a tool is missing'
 }
 
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac

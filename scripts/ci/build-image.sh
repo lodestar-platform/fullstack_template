@@ -7,7 +7,7 @@
 #   matrix-entry-json  one entry of `container_matrix.py --matrix` (id, dockerfile, context, build_args)
 # Env: SOURCE_URL, VCS_REF (a commit; its commit time is BUILD_DATE) and VCS_BRANCH, the label values the
 #      release build passes too; PLATFORM (optional) builds that platform. Needs docker, git and jq.
-# Exit: 0 built; 1 a variable is unset, the entry is not a JSON object or has no dockerfile or context,
+# Exit codes: 0 built; 1 a variable is unset, the entry is not a JSON object or has no dockerfile or context,
 # or jq or git failed; 2 wrong arguments; 127 a tool is missing; otherwise docker's own status.
 set -Eeuo pipefail
 
@@ -37,7 +37,8 @@ context="$(entry_key context)" || exit
 build_args="$(jq -r '(.build_args // {}) | to_entries[] | "\(.key)=\(.value)"' <<<"${entry}")" \
   || die "build-image: jq failed reading build_args of the matrix entry"
 
-created="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "${VCS_REF}")"
+created="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "${VCS_REF}")" \
+  || die "build-image: git cannot show the commit ${VCS_REF}"
 args=()
 if [[ -n "${build_args}" ]]; then
   while IFS= read -r arg; do args+=(--build-arg "${arg}"); done <<<"${build_args}"

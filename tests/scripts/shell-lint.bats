@@ -198,3 +198,7 @@ track() { mkdir -p "$(dirname "$1")"; echo "echo hi" > "$1"; git add "$1"; }
   [ "$status" -eq 127 ]
   [[ "$output" == *"shell-lint: nosuch-shellcheck not found: run make tools"* ]]
 }
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  help_without_tools "$SCRIPT"
+}

@@ -11,7 +11,13 @@
 #
 # Env: GH_TOKEN (the release App's token), GH_REPO (owner/repo), RELEASE_PR (release-please-action's `pr` output,
 # a JSON string), CUT_DATE (optional, YYYY-MM-DD; default today, UTC).
-set -euo pipefail
+#
+# Usage: scripts/release/cut-release-pr.sh [-h|--help]   (no other argument; it reads the environment above)
+# Exit codes: 0 cut and written, or already cut; 1 the manifest or the CHANGELOG cannot be read, nothing under
+# [Unreleased], or the cut result failed its check; 2 RELEASE_PR is no JSON or has no headBranchName; 127 gh, jq or
+# python3 is missing; a failed gh call ends the run with gh's own code.
+set -Eeuo pipefail
+case "${1:-}" in -h | --help) sed -n '2,18p' "$0"; exit 0 ;; esac
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/common.sh

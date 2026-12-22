@@ -289,3 +289,8 @@ PY
   [ "$status" -eq 0 ]
   [ "$(puts)" -eq 1 ]
 }
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  load lib/stubs
+  help_without_tools "$SCRIPT"
+}

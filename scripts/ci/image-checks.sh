@@ -24,6 +24,7 @@
 # they are fenced with ::stop-commands::TOKEN, so a log line of the container cannot act as a workflow command.
 # Exit: 0 every check passed; 1 a check failed, the manifest cannot be read, or the image id is unknown;
 # 2 wrong arguments; 127 a tool is missing; 130 or 143 after INT or TERM (the containers are removed first).
+# standard S03: a test sources this file and it must change no shell option, so -E is set in main, not here
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

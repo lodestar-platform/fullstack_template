@@ -11,7 +11,7 @@
 #
 # Usage: scripts/ci/rules-test.sh [-h|--help]. Needs helm, promtool and yq:
 # scripts/tools.sh install helm4 promtool yq. Env: CHART (default charts/your-service-name).
-# Exit: 0 both flavours pass; 1 a render failed, holds no rule group, or there is no unit test file;
+# Exit codes: 0 both flavours pass; 1 a render failed, holds no rule group, or there is no unit test file;
 # promtool's own status when it fails; 2 an argument; 127 a tool is missing.
 set -Eeuo pipefail
 

@@ -6,6 +6,8 @@
 # installs a fixture tool from a local server, locked, or refuses it when a checksum has changed.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   export HOME="$BATS_TEST_TMPDIR/home"
@@ -768,4 +770,9 @@ uv_install() {
   tools env REQS="$BATS_TEST_TMPDIR/reqs" bash "$PROJ/scripts/tools.sh" --dry-run install fixture
   [ "$status" -eq 1 ]
   [[ "$output" == *"no pin for python"* ]]
+}
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  load lib/stubs
+  help_without_tools "$REPO_ROOT/scripts/tools.sh"
 }

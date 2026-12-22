@@ -38,7 +38,7 @@
 #   exception is a missing cosign, which stops the run at once with 127.
 #   Every image the script finds is verified, listed in the unsigned file, or ends the run with an error. It reads the
 #   common Dockerfile syntax, not all of BuildKit's: what it does not read is refused (see above).
-set -euo pipefail
+set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cosign_bin="${COSIGN:-cosign}"
