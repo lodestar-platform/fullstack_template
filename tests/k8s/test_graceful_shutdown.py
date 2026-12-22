@@ -47,6 +47,7 @@ from tests.k8s._kube import (
     CONTEXT,
     KUBECONFIG,
     NAMESPACE,
+    NODE,
     RELEASE,
     Kube,
     _run,
@@ -91,13 +92,22 @@ LOG_AFTER = 10.0  # seconds of the WAF's and the backend's logs after the Pod is
 # (a unique name), counted apart; after the load, each failed write's name is looked up, so the
 # summary says whether the backend stored it anyway. Then one JSON summary line.
 LOAD = r"""
-import http.client, io, json, os, select, socket, threading, time, urllib.parse
+import http.client, io, json, os, re, select, socket, threading, time, urllib.parse
 
 url = urllib.parse.urlsplit(os.environ["TARGET"])
 rate, duration = float(os.environ["RATE"]), float(os.environ["DURATION"])
 timeout, clients = float(os.environ["TIMEOUT"]), int(os.environ["CLIENTS"])
 write_rate, writers = float(os.environ["WRITE_RATE"]), int(os.environ["WRITERS"])
 path = url.path + (f"?{url.query}" if url.query else "")
+paths = [path]
+if os.environ.get("ASSET") == "1":
+    # A hashed asset the page names, so the load covers files as well as the page.
+    first = http.client.HTTPConnection(url.hostname, url.port, timeout=timeout)
+    first.request("GET", path)
+    found = re.search(r'"(/_astro/[^"]+\.(?:css|js))"', first.getresponse().read().decode())
+    first.close()
+    assert found, "the page names no hashed asset"
+    paths.append(found[1])
 items, prefix = os.environ["WRITE_PATH"], os.environ["WRITE_PREFIX"]
 lock = threading.Lock()
 RESETS = (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected)
@@ -234,7 +244,8 @@ def client(st, c, n, every, t0, request, resend):
             break
 
 def get(conn, name):
-    conn.request("GET", path)
+    # Each client alternates between the paths.
+    conn.request("GET", paths[int(name.rsplit("-", 1)[1]) // clients % len(paths)])
 
 def post(conn, name):
     conn.request("POST", items, json.dumps({"name": name}), {"Content-Type": "application/json"})
@@ -269,7 +280,8 @@ def summary(st):
             "resends": sorted(st["resends"], key=lambda f: f["at"])[:20],
             "failures": sorted(st["failures"], key=lambda f: f["at"])[:20]}
 
-print(json.dumps({**summary(reads), "writes": summary(writes) if write_rate else None}), flush=True)
+print(json.dumps({**summary(reads), "paths": paths,
+                  "writes": summary(writes) if write_rate else None}), flush=True)
 """
 
 
@@ -369,8 +381,8 @@ def two_ready(kube: Kube, tier: str) -> Iterator[None]:
         kube("rollout", "status", "deployment", name, "--timeout=300s", check=False)
 
 
-def _load_pod(
-    job: dict[str, Any], target: str, name: str, write_rate: float, via: str
+def _load_pod(  # noqa: PLR0913
+    job: dict[str, Any], target: str, name: str, write_rate: float, via: str, *, asset: bool = False
 ) -> dict[str, Any]:
     """The helm test Job's Pod template, renamed, running the load generator instead."""
     template = job["spec"]["template"]
@@ -380,6 +392,7 @@ def _load_pod(
     env["WRITE_PATH"] = urlsplit(target).path  # the API route, tests.apiPath: the items collection
     # Through the WAF no Pod of its own is deleted, so its connections have no reason to reset.
     env |= {"RESEND": "0" if via == "waf" else "1", "MAX_RESENDS": MAX_RESENDS}
+    env["ASSET"] = "1" if asset else "0"
     load = {
         **container,
         "name": "load",
@@ -418,15 +431,38 @@ READ_TCP = {
 }
 
 
+KIND_LABEL = "app.kubernetes.io/frontend-kind"
+
+
+def _static(obj: dict[str, Any]) -> bool:
+    """Whether a frontend Pod, or a Deployment's Pod template, is the static site's."""
+    return bool(obj.get("metadata", {}).get("labels", {}).get(KIND_LABEL) == "astro")
+
+
+def _node_tcp(pod: dict[str, Any]) -> str:
+    """The Pod's TCP tables, read on its kind node: the static server's image has nothing that
+    could print them."""
+    status = pod["status"]["containerStatuses"][0]
+    docker = [_tool("docker"), "exec", NODE]
+    inspect = [*docker, "crictl", "inspect", "-o", "go-template", "--template", "{{.info.pid}}"]
+    pid = int(_run([*inspect, status["containerID"].removeprefix("containerd://")]))
+    return _run([*docker, "cat", f"/proc/{pid}/net/tcp", f"/proc/{pid}/net/tcp6"])
+
+
 def _load_connections(kube: Kube, tier: str, pod: str, sources: list[str]) -> int:
     """Established connections to the Pod's http port from the load's sources (the load Pod, or
     the WAF Pods). A client connects only to send a request, so one means the Pod served load."""
-    spec = kube.get("pod", pod)["spec"]["containers"][0]
+    obj = kube.get("pod", pod)
+    spec = obj["spec"]["containers"][0]
     port = next(p["containerPort"] for p in spec["ports"] if p["name"] == "http")
     # /proc/net/tcp{,6}: hex addresses, an IPv4 one little-endian (also the tail of a mapped IPv6).
     peers = {"".join(f"{int(b):02X}" for b in reversed(ip.split("."))) for ip in sources}
     count = 0
-    for line in kube("exec", pod, "-c", spec["name"], "--", *READ_TCP[tier]).splitlines():
+    if tier == "frontend" and _static(obj):
+        tables = _node_tcp(obj)
+    else:
+        tables = kube("exec", pod, "-c", spec["name"], "--", *READ_TCP[tier])
+    for line in tables.splitlines():
         fields = line.split()
         if fields[3:4] != ["01"]:  # 01: ESTABLISHED
             continue
@@ -648,7 +684,10 @@ def _delete_under_load(
     write_rate = WRITE_RATE if via == "waf" else 0.0
     terminating, follow = False, None
     try:
-        pod = _load_pod(job, target, load, write_rate, via)
+        asset = tier == "frontend" and _static(
+            kube.get("deployment", f"{RELEASE}-frontend")["spec"]["template"]
+        )
+        pod = _load_pod(job, target, load, write_rate, via, asset=asset)
         kube("create", "-f", "-", stdin=json.dumps(pod))
         kube("wait", "--for=condition=Ready", f"pod/{load}", "--timeout=120s")
         time.sleep(LEAD)
@@ -729,6 +768,8 @@ def _assert_run(run: dict[str, Any], via: str) -> None:
     assert run["answered_after_gone"] >= RATE, f"too few answers after the Pod was gone: {report}"
     assert summary["first"] <= run["deleted"] - LEAD / 2, f"no load before the delete: {report}"
     assert summary["last"] >= max(run["gone"], run["replacement_ready"]), f"ended early: {report}"
+    if len(summary.get("paths", [])) > 1:  # the page and its asset: a 404 is a failure here
+        assert set(summary["statuses"]) == {"200"}, f"not only 200: {report}"
     assert run["terminating"], f"{run['victim']} was never seen Terminating: {report}"
     writes = run["writes"]
     if via != "waf":

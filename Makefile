@@ -14,7 +14,7 @@
     tools-list tools-outdated tools-upgrade version-check \
     k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
     k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
-    kind-up kind-deploy kind-down kind-shutdown-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
+    kind-up kind-deploy kind-down kind-shutdown-test kind-rolling-update-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
     kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap \
     k8s-secrets db-backup k8s-certs \
     security-local security-build security-tools \
@@ -160,9 +160,10 @@ help::
 	@echo "  k8s-certs                Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
 	@echo "  (DEPLOY_ARGS=... passes extra flags through to the operational scripts)"
 	@echo "  kind-up                  Create (or reuse) the local kind cluster fst (KIND_NODE=floor|newest)"
-	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>)"
+	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro)"
 	@echo "  kind-down                Delete the kind cluster fst and .local/kind"
 	@echo "  kind-shutdown-test       Delete a backend and a frontend Pod under load on fst: no request may fail"
+	@echo "  kind-rolling-update-test The static frontend's rolling update on fst (after KIND_FRONTEND=astro): a missing asset is a 404, not cached"
 	@echo "  kind-migration-test      The migration lifecycle on fst (install, upgrade, rollbacks, failures, TLS)"
 	@echo "  kind-first-install-test  The failed first install and its retry on fst (the one lifecycle test the target above leaves out)"
 	@echo "  kind-deploy-env-test     scripts/ci/deploy-env.sh itself on fst: install, upgrade, rollbacks, failed first install"
@@ -174,7 +175,7 @@ help::
 	@echo "  kind-csp-report-test     A browser CSP violation on the release reaches the backend's log (Playwright)"
 	@echo "  kind-live                The live suites against the release on fst (port-forwards as the deployer)"
 	@echo "  kind-smoke               The smoke test against the release's public forward on fst"
-	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst"
+	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst (KIND_FRONTEND=astro)"
 	@echo "  kind-zap                 A ZAP baseline against the release's public forward on fst (advisory)"
 	@echo ""
 	@echo "Supply-chain security (wraps infra/security/local/devsec.sh; extra flags via SEC_ARGS=...):"
@@ -735,12 +736,13 @@ db-backup:
 # (a commit id, branch or tag; no ~ or ^).
 KIND_NODE ?= floor
 KIND_BASE ?=
+KIND_FRONTEND ?=
 
 kind-up:
 	scripts/kind-up.sh --node $(KIND_NODE)
 
 kind-deploy:
-	scripts/kind-deploy.sh $(if $(KIND_BASE),--base $(KIND_BASE))
+	scripts/kind-deploy.sh $(if $(KIND_BASE),--base $(KIND_BASE)) $(if $(KIND_FRONTEND),--frontend $(KIND_FRONTEND))
 
 kind-down:
 	scripts/kind-up.sh --delete
@@ -748,6 +750,10 @@ kind-down:
 # After kind-deploy: tests/k8s/test_graceful_shutdown.py (make test never collects tests/k8s).
 kind-shutdown-test:
 	$(PYTHON) -m pytest tests/k8s/test_graceful_shutdown.py -o addopts="" -v -s
+
+# After kind-deploy KIND_FRONTEND=astro: tests/k8s/test_rolling_update.py (it builds a second frontend image).
+kind-rolling-update-test:
+	$(PYTHON) -m pytest tests/k8s/test_rolling_update.py -o addopts="" -v -s
 
 # After kind-deploy: tests/k8s/test_migrations.py, the migration lifecycle on a release of its own
 # (one sequence, so it stops at the first failure). Every test but the failed first install, which resets its
@@ -791,7 +797,7 @@ kind-external-secrets-test:
 	$(PYTHON) -m pytest tests/k8s/test_external_secrets.py tests/k8s/test_external_secrets_switch.py -o addopts="" -v -s -x
 
 # After kind-deploy and the frontend's Playwright install: tests/k8s/test_csp_report.py (it runs
-# frontend/e2e/csp-report.spec.ts through scripts/ci/kind-forward.sh; wiki/security.md, CSP Violation Reports).
+# the release's frontend's e2e/csp-report.spec.ts through scripts/ci/kind-forward.sh; wiki/security.md, CSP Violation Reports).
 kind-csp-report-test:
 	$(PYTHON) -m pytest tests/k8s/test_csp_report.py -o addopts="" -v -s
 
@@ -804,7 +810,7 @@ kind-smoke:
 	scripts/ci/kind-forward.sh $(MAKE) smoke-test
 
 kind-e2e:
-	cd frontend && ../scripts/ci/kind-forward.sh $(PNPM) run test:e2e
+	cd $(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend) && ../scripts/ci/kind-forward.sh $(PNPM) run test:e2e
 
 kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \

@@ -31,6 +31,8 @@ SITES = [
 WORKDIR = {
     "reusable-docs-site.yml": "docs-site",
     "ci.yml": "${{ runner.temp }}/adopted/docs-site",
+    # The frontend of the job's kind (tests/supply_chain/test_workflows_kind.py).
+    "reusable-kind.yml": "${{ env.FRONTEND_DIR }}",
 }
 STEP_MINUTES = 5
 DEPS_STEP_MINUTES = 22

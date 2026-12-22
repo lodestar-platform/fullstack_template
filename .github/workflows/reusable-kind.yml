@@ -59,9 +59,19 @@ jobs:
           - leg: newest
             group: operations
             suites: [drift, tracing-redis, external-secrets]
+          # The static frontend (frontend.kind astro, `frontend: astro` here): the suites that differ by
+          # frontend. The legs above keep Next.js.
+          - leg: newest
+            group: astro
+            frontend: astro
+            suites: [live, e2e, csp, shutdown, rolling]
     env:
       LEG: ${{ matrix.leg }}
       BASE_SHA: ${{ inputs.base-sha }}
+      # nextjs unless the job says otherwise; make passes it to scripts/kind-deploy.sh and picks the
+      # browser suite's folder.
+      KIND_FRONTEND: ${{ matrix.frontend || 'nextjs' }}
+      FRONTEND_DIR: ${{ matrix.frontend == 'astro' && 'frontend-astro' || 'frontend' }}
     steps:
       # The full history: the project's environment (uv sync) takes its version from the tags (setuptools_scm).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,7 +101,7 @@ jobs:
           VCS_BRANCH: ${{ github.ref_name }}
         run: |
           PATH="$RUNNER_TEMP/yamllint/bin:$RUNNER_TEMP/yamale/bin:$PATH" PYTHON="$RUNNER_TEMP/pyyaml/bin/python" \
-            scripts/kind-deploy.sh --base "${BASE_SHA}"
+            scripts/kind-deploy.sh --base "${BASE_SHA}" --frontend "${KIND_FRONTEND}"
       # The project's environment from uv.lock with the pinned uv and the runner's Python, as setup-backend
       # installs it but without its cache: this job restores no cache.
       - name: Install the project's environment
@@ -116,21 +126,21 @@ jobs:
         run: make kind-smoke
       - name: Install the frontend dependencies
         if: contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')
-        working-directory: frontend
+        working-directory: ${{ env.FRONTEND_DIR }}
         run: |
-          node scripts/check-pnpm-version.mjs
+          node ../frontend/scripts/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
       # As reusable-live.yml installs it: the version comes from the lockfile because pnpm exec runs the
       # locally installed Playwright.
       - name: Install the Playwright system deps
         if: contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')
         timeout-minutes: 22
-        working-directory: frontend
+        working-directory: ${{ env.FRONTEND_DIR }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
       - name: Download the Playwright browser
         if: contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')
         timeout-minutes: 5
-        working-directory: frontend
+        working-directory: ${{ env.FRONTEND_DIR }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
       - name: Frontend live suite (Playwright, public forward)
         if: contains(matrix.suites, 'e2e')
@@ -153,6 +163,12 @@ jobs:
         if: contains(matrix.suites, 'shutdown')
         timeout-minutes: 20
         run: make kind-shutdown-test
+      # The static frontend's rolling update (tests/k8s/test_rolling_update.py): it builds a second image
+      # with a changed stylesheet, upgrades to it beside an old Pod and rolls the release back.
+      - name: Rolling update (static frontend; a missing hashed asset is a 404 with no-store)
+        if: contains(matrix.suites, 'rolling')
+        timeout-minutes: 15
+        run: make kind-rolling-update-test
       # The migration lifecycle (tests/k8s/test_migrations.py; wiki/database.md, "Proven on kind") on a
       # release and namespaces of its own, created and removed by the test, so it never touches the
       # release the steps above check, and it runs after them. Floor leg only, in a group of its

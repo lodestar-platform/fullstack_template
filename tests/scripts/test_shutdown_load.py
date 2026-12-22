@@ -84,6 +84,15 @@ class _Server:
                     time.sleep(0.2)
                     conn.sendall(b'{"items": []}')
                     return
+                if action == "page":
+                    body = b'<link href="/_astro/a.css">'
+                    conn.sendall(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: "
+                        + str(len(body)).encode()
+                        + b"\r\n\r\n"
+                        + body
+                    )
+                    continue
                 if action in ("reset", "partial"):
                     if action == "partial":
                         conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Le")
@@ -116,13 +125,14 @@ def serve() -> Iterator[Callable[[Plan], _Server]]:
         s.sock.close()
 
 
-def _load(
+def _load(  # noqa: PLR0913
     server: _Server,
     *,
     write_rate: float = 0,
     timeout: float = 5,
     resend: str = "1",
     fault: str = "",
+    asset: bool = False,
 ) -> dict[str, Any]:
     """The client script, run for a second. ``fault`` is Python placed before the threads start,
     to make the request function raise on cue (a BrokenPipeError cannot be made to arrive between
@@ -139,6 +149,7 @@ def _load(
         "WRITERS": "1",
         "WRITE_PATH": "/api/items",
         "WRITE_PREFIX": "t",
+        "ASSET": "1" if asset else "0",
     }
     done = subprocess.run(
         [
@@ -155,6 +166,29 @@ def _load(
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.strip().splitlines()[-1])  # type: ignore[no-any-return]
+
+
+def test_with_an_asset_the_load_asks_for_the_page_and_the_file_it_names(
+    serve: Callable[[Plan], _Server],
+) -> None:
+    seen: list[str] = []
+    out = _load(serve(lambda _m, _n, _i: "page"), asset=True)
+    assert out["paths"][1] == "/_astro/a.css", seen
+    assert out["statuses"] == {"200": out["total"]}
+
+
+def test_the_runs_assertions_refuse_a_404_of_the_asset() -> None:
+    run: dict[str, Any] = {
+        "failed": 0, "via": "service", "victim": "p", "deleted": 0.0, "gone": 1.0, "prestop": 0,
+        "writes": None,
+        "summary": {"resent": 0, "resends": [], "total": 1, "expected": 1, "first": 0, "last": 0,
+                    "paths": ["/", "/_astro/a.css"], "statuses": {"200": 1, "404": 1}},
+        "answered": 10**6, "answered_before_delete": 10**6, "answered_after_gone": 10**6,
+        "replacement_ready": 0.0, "terminating": True,
+    }  # fmt: skip
+    run["summary"]["first"], run["summary"]["last"] = -gs.LEAD, 10.0
+    with pytest.raises(AssertionError, match="not only 200"):
+        gs._assert_run(run, "service")
 
 
 def test_a_reset_on_a_reused_connection_is_resent_once_and_counted(
