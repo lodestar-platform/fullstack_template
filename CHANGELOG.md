@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **The release retries the chart push when GHCR cannot yet find the chart it accepted.** The v4.7.0 chart push failed twice with `failed to perform "Tag" on destination: …: not found`, and a job re-run meets the same delay with a new digest. `scripts/release/push-chart.sh` now pushes the same package up to 4 times; a permission refusal still fails at once with the package-settings hint.
+
 ## [4.7.0] — 2026-12-22
 
 ### Added

@@ -24,7 +24,7 @@ OWNED_RUN="
   scripts/migrate-to-bootstrap.sh scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh
   scripts/render-admission-policy.sh scripts/renovate-local.sh scripts/secrets.sh scripts/smoke-test.sh
   scripts/swagger-ui-sri.sh scripts/tools.sh
-  scripts/docker/debian-fixes.sh scripts/release/cut-release-pr.sh
+  scripts/docker/debian-fixes.sh scripts/release/cut-release-pr.sh scripts/release/push-chart.sh
   scripts/ci/adopted-copy.sh scripts/ci/build-image.sh scripts/ci/chart-predates-bootstrap.sh
   scripts/ci/check-placeholder-leftovers.sh scripts/ci/check-secrets.sh scripts/ci/deploy-env.sh
   scripts/ci/deploy-verify.sh scripts/ci/drift-render.sh scripts/ci/frontend-deployment-id-check.sh
