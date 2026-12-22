@@ -177,3 +177,20 @@ exit "${GRANT_CHECK_RC:-0}"'
   [ "$status" -eq 2 ]
   [[ "$output" == *"-c needs a policy file"* ]]
 }
+
+@test "-v logs each grant command on stderr, quoted, with no xtrace and no environment value; the reports equal a run without -v" {
+  export SCAN_TOKEN=env-secret-value-1234
+  run --separate-stderr bash "$SCRIPT" -q -s "$SBOMS" -O "$OUT" -c "$BATS_TEST_TMPDIR/grant.yaml"
+  [ "$status" -eq 0 ]
+  plain="$output"
+  cp "$OUT/grant/demo.image.license.grant.json" "$BATS_TEST_TMPDIR/plain.json"
+  run --separate-stderr bash "$SCRIPT" -q -v -s "$SBOMS" -O "$OUT" -c "$BATS_TEST_TMPDIR/grant.yaml"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain" ]
+  cmp "$OUT/grant/demo.image.license.grant.json" "$BATS_TEST_TMPDIR/plain.json"
+  [[ "$stderr" == *"cmd: grant list $SBOMS/demo.image.sbom.cdx.json -o json -f $OUT/grant/demo.image.license.grant.json"* ]]
+  [[ "$stderr" == *"cmd: grant check $SBOMS/demo.image.sbom.cdx.json -c $BATS_TEST_TMPDIR/grant.yaml"* ]]
+  [[ "$stderr" != *env-secret-value* ]]
+  run grep -c '^+' <<<"$stderr"
+  [ "$output" = 0 ]
+}

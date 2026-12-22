@@ -323,7 +323,9 @@ _TEST_RUN = re.compile(
     r"(?:make[ \t]+(?:test|(?:unit|integration|e2e|contract|live)-test)\b"
     r"|(?:\S*python3?[ \t]+-m[ \t]+)?pytest\b(?![^\n]*\btests/\w))"
 )
-_BATS_CALL = re.compile(r"(?m)(?:^|[|;&(])[ \t]*(?:\w+=\S*[ \t]+)*(?:\S*/)?bats[ \t]")
+_BATS_CALL = re.compile(
+    r"(?m)(?:^|[|;&(])[ \t]*(?:\w+=\S*[ \t]+)*(?:\S*/)?(?:run-bats\.sh|bats)[ \t]"
+)
 _SOURCE = re.compile(r"(?m)^[ \t]*(?:source|\.)[ \t].*$")
 
 
@@ -457,6 +459,7 @@ def test_a_jq_step_without_the_install_is_caught() -> None:
     assert jq_setup_problems(_job("jq . f", "scripts/tools.sh install jq"), set(), bats=False)
     assert jq_setup_problems(_job("bash scripts/x.sh"), {"scripts/x.sh"}, bats=False)
     assert jq_setup_problems(_job("bats tests/scripts/"), set(), bats=True)
+    assert jq_setup_problems(_job("A=1 scripts/ci/run-bats.sh tests/scripts/"), set(), bats=True)
 
 
 def test_the_install_needs_the_path_and_passes_with_it() -> None:
