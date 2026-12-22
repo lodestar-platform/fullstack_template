@@ -15,6 +15,7 @@ setup() {
   SCRIPT="$REPO_ROOT/scripts/e2e.sh"
   REAL_YQ="$(command -v yq || true)"; export REAL_YQ   # before stubs_init: the Secret filter tests run the real one
   stubs_init
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
   unset DRY_RUN LIB_ASSUME_YES
@@ -58,20 +59,26 @@ esac'
   # `get deploy -o json` returns; STUB_DBURL what the backend pod prints for its database URL.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) [[ -z "${STUB_PF_PID:-}" ]] || { echo $$ > "$STUB_PF_PID"; exec sleep 60; } ;;
   *" get deploy "*" -o json"*) [[ -z "${STUB_DEPLOY_FAIL:-}" ]] || { echo "boom: forbidden" >&2; exit 1; }; printf "%s" "$STUB_DEPLOY_JSON" ;;
   *"containerStatuses[0].ready"*) echo "${STUB_READY:-true}" ;;
   *"containerStatuses[0].restartCount"*) echo 0 ;;
-  *"metadata.name"*"succeeded"*) echo "rel-migrate-r1|1||" ;;
+  *"metadata.name"*"succeeded"*) echo "${STUB_MIGRATION_ROW-rel-migrate-r1|1||}" ;;
+  *" logs "*"job-name"*) printf "%s\n" "${STUB_MIGRATION_LOGS-}" ;;
   *"items[0].metadata.name"*) echo postgresql-0 ;;
+  *" logs "*) printf "%s\n" "${STUB_BACKEND_LOGS-}" ;;
+  *" describe pod "*) printf "%s\n" "${STUB_DESCRIBE-}" ;;
   *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
-  # With STUB_PF_PID set the curl stub first waits (at most 5 s) for the port-forward stub to write its pid file, so a test
-  # that reads the file never races the script.
+  # The curl stub first waits (at most 5 s) until the port-forward stub has written its log line and, with STUB_PF_PID set,
+  # its pid file. In real life nothing answers before that, and a test that reads either one never races the script.
   stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7
-if [[ -n "${STUB_PF_PID:-}" ]]; then for _ in $(seq 50); do [[ -s "$STUB_PF_PID" ]] && break; sleep 0.1; done; fi
+for _ in $(seq 50); do
+  grep -q "^kubectl port-forward" "$STUB_LOG" && [[ -z "${STUB_PF_PID:-}" || -s "$STUB_PF_PID" ]] && break
+  command -p sleep 0.1 # the real one: some tests replace sleep
+done
 case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
 }
 
@@ -253,7 +260,7 @@ teardown() {
   stub kubectl 'exit 1'
   run bash "$SCRIPT" verify --env dev
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ no reachable Kubernetes cluster"* ]]
+  [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
 }
 
 @test "render: a manifest with every invariant passes and exits 0" {
@@ -316,6 +323,83 @@ teardown() {
   [[ "$output" == *"database URL=postgresql+asyncpg://fxuser:****@db:5432/app"* ]]
   [[ "$output" != *"fx-pass-9"* ]]
   [[ "$output" == *"summary: 9 passed, 0 warning(s), 0 failed"* ]]
+}
+
+# The leak tests read $output and $stderr straight after the script's run: no other run in between.
+@test "verify: a backend log line with the database password (as in the URL, and URL-decoded) hides it, and the verdict still sees the text (SENTINEL)" {
+  STUB_DBURL='postgresql+asyncpg://app:zephyr%2Fquartz-pass@db:5432/app' STUB_BACKEND_LOGS=$'could not connect to postgresql+asyncpg://app:zephyr%2Fquartz-pass@db\nerror: bad password zephyr/quartz-pass for app\nSQLiteImpl fallback, postgresql lost' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"zephyr"* ]]
+  [[ "$output" == *"could not connect to postgresql+asyncpg://app:***@db"* ]]
+  [[ "$output" == *"error: bad password *** for app"* ]]
+  [[ "$output" == *"backend on Postgres"*"WARN"*"SQLiteImpl fallback appeared"* ]]
+}
+
+@test "verify: when the URL cannot be read, user:VALUE@ and password=VALUE in the logs are still hidden (SENTINEL)" {
+  STUB_DBURL='' STUB_BACKEND_LOGS=$'error postgresql://app:quartz-secret-word@db:5432/app\nasyncpg error: password=quartz-word; user=app\nerror: PASSWD=quartz-word&x=1 pwd="quartz-word" next\nerror host=db port=5432' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"quartz"* ]]
+  [[ "$output" == *"error postgresql://app:***@db:5432/app"* ]]
+  [[ "$output" == *"asyncpg error: password=***; user=app"* ]]
+  [[ "$output" == *'error: PASSWD=***&x=1 pwd="***" next'* ]]
+  [[ "$output" == *"error host=db port=5432"* ]]
+}
+
+@test "verify: a password shorter than the library's smallest length is not registered, and is still hidden in a URL (SENTINEL)" {
+  STUB_DBURL='postgresql+asyncpg://app:abc@db:5432/app' STUB_BACKEND_LOGS=$'error postgresql+asyncpg://app:abc@db:5432/app\nerror: user abc and nabcd' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output" == *"error postgresql+asyncpg://app:***@db:5432/app"* ]]
+  [[ "$output" != *":abc@"* ]]
+  [[ "$output" == *"error: user abc and nabcd"* ]]   # not registered: ordinary text stays
+  [[ "$stderr" != *"shorter than"* ]]
+}
+
+@test "verify: the pod events of a postgres that is not ready hold no Secret value, only the Events section is printed (SENTINEL)" {
+  export STUB_READY=false
+  export STUB_DESCRIBE=$'Name: postgresql-0\nEnvironment:\n  POSTGRES_PASSWORD: zephyr-quartz-pass\nEvents:\n  Warning  BackOff  pod/postgresql-0  Back-off restarting failed container'
+  run --separate-stderr bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Back-off restarting failed container"* ]]
+  [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"zephyr"* ]]
+}
+
+@test "verify: the database URL line hides every form of password, on both lines that print the URL (SENTINEL)" {
+  local scheme url
+  for scheme in postgresql+asyncpg mysql; do   # a URL that is not postgresql is printed a second time, in the FAIL detail
+    for url in "$scheme://app:aB3/xY9quartz@db/app" "$scheme://app:zephyr@quartz@db/app" "$scheme://:quartz-pass@db/app" "$scheme://app@db:5432/app?password=quartz-pass"; do
+      STUB_DBURL="$url" run --separate-stderr bash "$SCRIPT" verify --env dev
+      [[ "$output$stderr$(cat "$GITHUB_STEP_SUMMARY" 2>/dev/null)" != *"quartz"* && "$output$stderr" != *"zephyr"* ]]
+      [[ "$output" == *"database URL="* ]]
+    done
+  done
+}
+
+@test "verify: a backslash, an escaped quote or an @ in the user name does not end the hiding (SENTINEL)" {
+  STUB_DBURL='' STUB_BACKEND_LOGS=$'error postgresql+asyncpg://app@tenant:quartz-pass@db/app\nerror password=ab\\cquartz next\nerror {"password": "ab\\"cdquartz", "user": "app"}\nerror pwd=\'ab\\\'efquartz\' end' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output$stderr" != *quartz* ]]
+  [[ "$output" == *'"user": "app"}'* ]]
+}
+
+@test "verify: credentials in a log line are hidden in every form of key and quote (SENTINEL)" {
+  STUB_DBURL='' STUB_BACKEND_LOGS=$'error PGPASSWORD=quartz-one and Password="quartz two" then\nerror password=\'quartz three\' next\nerror {\\"password\\": \\"quartz-four\\", \\"user\\": \\"app\\"}\nerror {"password": "quartz-five", "user": "app"}\nerror {\'passwd\': \'quartz-six\'} password: quartz-seven\nerror pwd=\\"quartz-eight\\" end\nasyncpg error FATAL: password authentication failed for user "app"' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [[ "$output$stderr" != *quartz* ]]
+  [[ "$output" == *'error PGPASSWORD=*** and Password="***" then'* ]]
+  [[ "$output" == *"error password='***' next"* ]]
+  [[ "$output" == *'"user": "app"}'* ]]
+  [[ "$output" == *'FATAL: password authentication failed for user "app"'* ]]
+}
+
+@test "verify: the migration reports hide the database password, which is read before the first check (SENTINEL)" {
+  STUB_DBURL='postgresql+asyncpg://app:zephyr-quartz-pass@db:5432/app' STUB_MIGRATION_ROW='rel-migrate-r1||1|True' \
+    STUB_MIGRATION_LOGS=$'alembic: connect failed zephyr-quartz-pass\nsqlalchemy.url=postgresql+asyncpg://app:other-pass-word@db password=third-quartz' \
+    run --separate-stderr bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"migration job logs"*"alembic: connect failed ***"* ]]
+  [[ "$output" == *"app:***@db password=***"* ]]
+  [[ "$output$stderr" != *zephyr* && "$output$stderr" != *"other-pass-word"* && "$output$stderr" != *"third-quartz"* ]]
 }
 
 @test "verify: a postgres pod that is not ready fails the run with exit 1" {
@@ -1104,4 +1188,15 @@ for a in "$@"; do case "$a" in /dev/fd/*|/proc/self/fd/*) cat "$a" >> "$STUB_LOG
     [[ "$output" != *SENTINEL* ]]
     [ "$(cat "$STUB_LOG.piped")" = "pw: SENTINEL-$a" ]
   done
+}
+
+@test "verify: behind a proxy the health calls skip the proxy" {
+  # a curl that answers 000 and logs, as a dead proxy would, unless the call skips the proxy for this machine
+  # shellcheck disable=SC2016 # the stub body is expanded by the stub
+  stub curl '[[ -z "${http_proxy:-}" || "$*" == *"--noproxy"* ]] || { echo "asked the proxy" >> "$STUB_LOG"; exit 7; }
+case "$*" in *http_code*) printf 200 ;; esac'
+  http_proxy=http://127.0.0.1:9 run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  run ! stub_called "asked the proxy"
+  stub_called "curl -s --noproxy * -o /dev/null -w %{http_code}"
 }

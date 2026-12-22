@@ -55,21 +55,34 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   `--namespace` / `--tag` still win.
 - **Secret safety.** Secrets are parsed without `source` (no code execution),
   are **never printed whole** (values are masked like `su****`), and the secret
-  scripts **refuse to run as root**.
+  scripts **refuse to run as root**. `load_env_file` registers for redaction the passwords inside every value that is a URL,
+  the value of a key with a word of PASSWORD, PASSWD, PASS, PWD, TOKEN, SECRET, KEY, APIKEY, DSN or CREDENTIAL, and the
+  secret parts of an `OTLP_HEADERS` value; flags (`true`), numbers of a `_MINUTES`-style key and paths or names (`_FILE`,
+  `_DIR`, `_NAME` ...) stay readable. `redact_add_url URL` registers the passwords of one URL, and `mask_conn` hides them in a
+  printed URL. `log_step`, `log_info`, `log_meta`, `log_ok`, `log_warn`, `log_err` and `die` print registered values as `***`.
 - **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
   with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
-  and `step_begin`/`step_end` with a `summary` table printed at exit. The `log_*` helpers stay.
+  and `step_begin`/`step_end` with a `summary` table printed at exit. `summary [RC]` prints it early or with a given exit code; a closed stderr cannot change the exit status. The `log_*` helpers stay.
 - **Guards (S30-S33).** `need_tool NAME...` (missing tool: ✗ and `make tools`, exit 127), `need_env KEY...`
   (set and non-empty; one ✗ naming all missing, never a value, exit 2), `need_file PATH...` (exists, regular,
   readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
   and `refuse_root` (exit 2). `need_cmd` (missing command: exit 127), `require_env_keys` (the `ENVV` keys; missing or empty: exit 2)
   and `assert_non_root` (exit 1) keep working.
+- **Arguments.** `refuse_arg ARG` refuses a word (exit 2) and prints it only when it has the form of an option (`--name` or `-x`, up to the `=`); `need_label NAME VALUE` wants a DNS-1123 label and never prints a refused value.
+- **Cluster check.** `need_request_limit [--no-text]` sets and checks `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30 when unset;
+  a positive whole number with no leading zero; else exit 2, `LIB_EXIT` overrides; `--no-text` keeps the refused text out
+  of the message). `require_kube` runs one `kubectl --request-timeout=Ns get --raw /version`, wants a `gitVersion` in the answer, and
+  exits 1 otherwise with a message that leaves out kubectl's own error and the answer (they hold the server's address).
+  Where a `timeout` that knows `--foreground` exists the call ends at the limit plus 5 seconds, even in a kubeconfig sign-in plugin that waits for
+  you; without one (macOS without coreutils, BusyBox) only the limit holds. The script never repeats the call, but
+  client-go repeats a request that gets a Retry-After. Its input is closed, so a context without credentials fails at once.
 - **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
   `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
   `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`
   unattended; `--yes` never answers it (2 with no terminal). `run_lock NAME` takes a non-blocking `flock` and, when
-  held, names the holder's pid and command (exit 2). `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
+  held, names the holder's pid and command (exit 2); it skips a lock directory whose parent group or others can write (unless it has the sticky bit), and tries the next one. `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
   with doubling delay; it does not retry exit 2 or a signal.
+- **Bash 4 or newer.** The library's first statement refuses an older bash (macOS's own is 3.2) with one line and exit 2.
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).
@@ -243,6 +256,11 @@ stdout is gone: a run prints the run banner on stderr (the command as typed, wit
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
 have none. INT and TERM exit 130, HUP 129; the verify port-forward ends with the script on every exit.
+`verify` reads the backend's database URL first and registers its password. The backend log lines and the migration Job
+reports it prints go through a filter: the registered password (as written in the URL and URL-decoded) is hidden, and so are
+`scheme://user:VALUE@` and the value after `password`, `passwd` or `pwd` (`=` or `:`, plain, quoted or JSON-escaped), also
+when the URL could not be read. The printed database URL hides its password in every form. The pod events, quotas and HPA
+hold no Secret value.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
@@ -296,12 +314,25 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ```
 
 ### `secrets.sh`
-Create-or-update a `generic` Secret from a `.env` or `--key VALUE` pairs, or
-inspect/delete one. Values are masked everywhere; `show` lists only key names.
+Create a `generic` Secret, or change and add keys in it, from a `.env` or
+`--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
+one. Values are masked everywhere and reach kubectl on stdin, never on its
+command line; `show` lists only key names. A `--key` value is on the script's
+own command line while it runs, where other processes can read it: keep secrets
+in the file. `update` changes only the keys it is given and leaves every other
+key as it is; it says which it kept (`kept N other key(s): A, B`), and
+`--dry-run` says which would change, be added and be kept. It warns when
+another tool owns the Secret (a `managed-by` label or an owner reference). There
+is no option to remove a key; run
+`kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
+It refuses an empty set, and never writes the `.env.example` fallback, whose
+values are placeholders.
+`delete` asks to confirm; with no terminal (CI, a pipe) it needs `--yes` (or
+`LIB_ASSUME_YES=true`) and otherwise exits 2.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
-./scripts/secrets.sh update --env qa --key DB_PASSWORD=hunter2 --key DB_USER=app
+./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
 ./scripts/secrets.sh delete --env dev --yes

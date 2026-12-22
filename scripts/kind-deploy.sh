@@ -56,7 +56,6 @@ RELEASE=your-service-name
 NAMESPACE="$RELEASE-$DEPLOY_ENV"
 CT_NS="$RELEASE-ct"
 GROUP=system:authenticated
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 
 # The step table's rows are named by the caller, never by the title, which can hold the deployer's identity.
 step_open=false
@@ -79,18 +78,12 @@ while [[ $# -gt 0 ]]; do
       [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || LIB_EXIT=2 die "--base needs a commit or ref (the text given is not printed)"
       base="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
-    *)
-      # Only an option's name is printed, up to the first "=": any other text may be a value, or half of one.
-      [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT=2 die "unexpected argument (its text is not printed; try --help)"
-      LIB_EXIT=2 die "unknown option '${1%%=*}' (try --help)" ;;
+    *) refuse_arg "$1" ;;
   esac
 done
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit --no-text
 LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
 
 # ---- The guards: fst's kubeconfig only, its one context, a kubectl within one minor ----------
@@ -430,6 +423,7 @@ helm_as status "$RELEASE" -n "$NAMESPACE" >/dev/null
 ok "helm status"
 kcs -n "$NAMESPACE" logs "deployment/$fullname-backend" --tail 1 "${as_deployer[@]}" >/dev/null
 ok "pods/log"
+: > "$WORK/pf.log" # the background child opens it later than the first read can come
 kc -n "$NAMESPACE" port-forward "svc/$fullname-backend" ":$backend_port" "${as_deployer[@]}" > "$WORK/pf.log" 2>&1 &
 pf_pid=$!
 port=""
@@ -439,7 +433,7 @@ for _ in $(seq 50); do
   sleep 0.2
 done
 [[ -n "$port" ]] || die "the port-forward did not start: $(cat "$WORK/pf.log")"
-code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$port/api/$api_version/health")"
+code="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$port/api/$api_version/health")"
 kill "$pf_pid"; wait "$pf_pid" 2>/dev/null || true; pf_pid=""
 [[ "$code" == 200 ]] || die "the health check over the port-forward answered $code"
 ok "port-forward (health 200)"
