@@ -351,7 +351,7 @@ resolve_env() {
     # qa/production→latest); read it from the backend image as the rebuild tag.
     local tag
     tag="$(yq eval '.images.backend.tag // ""' "${vf}" 2>/dev/null)"
-    [ -n "${tag}" ] && TAG_OVERRIDE="${tag}"
+    if [ -n "${tag}" ]; then TAG_OVERRIDE="${tag}"; fi
   fi
 }
 

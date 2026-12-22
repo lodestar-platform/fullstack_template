@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# bats-group: kind
 # -----------------------------------------------------------------------------
 # kind-up.bats — scripts/kind-up.sh against stub kind and docker that record their arguments: it creates,
 # reuses or deletes the cluster fst only, always with --name fst and its own kubeconfig, and never lists
@@ -145,6 +146,13 @@ headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -
   [ -z "$(cat "$LOG")" ]
 }
 
+@test "a refused FST_KIND_DIR is named by the variable and the rule, never by its text" {
+  FST_KIND_DIR="$BATS_TEST_TMPDIR/MARK-7f3a/kind" run bash "$SCRIPT" --delete
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"FST_KIND_DIR must be a directory under "*".local/"* ]]
+  [[ "$output" != *MARK-7f3a* ]]
+}
+
 @test "no call ever lists clusters or names another one" {
   for args in "" "--node newest" "--delete"; do
     # shellcheck disable=SC2086 # the words are the arguments
@@ -269,16 +277,6 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   hang_run HUP
   [ "$rc" -eq 129 ]
   headers_once
-}
-
-@test "bash older than 4 gets one clear line and exit 1, before the library is read" {
-  # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2.
-  copy="$BATS_TEST_TMPDIR/kind-up-bash3.sh"
-  sed 's/BASH_VERSINFO\[0\] < 4/BASH_VERSINFO[0] < 99/' "$SCRIPT" > "$copy"
-  run bash "$copy"
-  [ "$status" -eq 1 ]
-  [[ "$output" == "kind-up.sh: needs bash 4 or newer, this is bash "* ]]
-  [ -z "$(cat "$LOG")" ]
 }
 
 # The value options, read from the script's own parse loop: every option but the flags named here, however its

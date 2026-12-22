@@ -33,6 +33,9 @@
 #       --list             print the planned forwards and exit
 #       --dry-run          print each command, start nothing
 #   -h, --help
+#
+# Environment
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check (default: 30); a positive whole number, else exit 2
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -82,6 +85,9 @@ Options:
       --list            print the planned forwards and exit
       --dry-run         print each command, start nothing
   -h, --help            show this help
+
+Environment:
+  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
 
 Examples:
   ./scripts/port-forward.sh --env dev                 # all services, ns from the chart convention

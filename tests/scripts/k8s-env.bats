@@ -60,6 +60,7 @@ STUB
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
 [[ "$*" != *"apply -f -" ]] || sed 's/^/stdin: /' >> "$LOG"
+case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit 0 ;; esac
 [[ "$1" != --context ]] || shift 2
 [[ "$1" != -n ]] || shift 2
 case "$1 $2" in
@@ -121,9 +122,11 @@ refused_unseen() {
 
 @test "a failed bootstrap apply stops before the chart is installed" {
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "kubectl $*" >> "$LOG"\n[[ "$1" != apply ]] || exit 1\n' > "$B/kubectl"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "kubectl $*" >> "$LOG"' \
+    'case "$*" in *" --raw /version"*) echo "{\"gitVersion\":\"v1.30.0\"}"; exit 0 ;; esac' '[[ "$1" != apply ]] || exit 1' > "$B/kubectl"
   run bash "$SCRIPT" apply --env dev --no-wait
   [ "$status" -ne 0 ]
+  grep -q "^kubectl apply -f -" "$LOG"   # it got as far as the bootstrap apply, which is what failed
   run ! grep -q "^helm upgrade" "$LOG"
 }
 
@@ -374,9 +377,13 @@ refused_unseen() {
   grep -q "^helm uninstall svc -n svc-qa" "$LOG"
 }
 
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any call, and its text is never printed" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=SENTINEL refused_unseen "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds" status --env qa --release svc
+}
+
 @test "--only is checked before the cluster: with no reachable cluster an unknown name exits 2, not 1" {
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\n[[ "$1" != cluster-info ]] || exit 1\n' > "$B/kubectl"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"get --raw"*) exit 1 ;; esac\n' > "$B/kubectl"
   run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"unknown step in --only "*"; valid: "* ]]

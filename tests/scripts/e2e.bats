@@ -15,6 +15,7 @@ setup() {
   SCRIPT="$REPO_ROOT/scripts/e2e.sh"
   REAL_YQ="$(command -v yq || true)"; export REAL_YQ   # before stubs_init: the Secret filter tests run the real one
   stubs_init
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
   unset DRY_RUN LIB_ASSUME_YES
@@ -58,7 +59,7 @@ esac'
   # `get deploy -o json` returns; STUB_DBURL what the backend pod prints for its database URL.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" port-forward "*) [[ -z "${STUB_PF_PID:-}" ]] || { echo $$ > "$STUB_PF_PID"; exec sleep 60; } ;;
   *" get deploy "*" -o json"*) [[ -z "${STUB_DEPLOY_FAIL:-}" ]] || { echo "boom: forbidden" >&2; exit 1; }; printf "%s" "$STUB_DEPLOY_JSON" ;;
   *"containerStatuses[0].ready"*) echo "${STUB_READY:-true}" ;;
@@ -68,10 +69,13 @@ case " $* " in
   *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
-  # With STUB_PF_PID set the curl stub first waits (at most 5 s) for the port-forward stub to write its pid file, so a test
-  # that reads the file never races the script.
+  # The curl stub first waits (at most 5 s) until the port-forward stub has written its log line and, with STUB_PF_PID set,
+  # its pid file. In real life nothing answers before that, and a test that reads either one never races the script.
   stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7
-if [[ -n "${STUB_PF_PID:-}" ]]; then for _ in $(seq 50); do [[ -s "$STUB_PF_PID" ]] && break; sleep 0.1; done; fi
+for _ in $(seq 50); do
+  grep -q "^kubectl port-forward" "$STUB_LOG" && [[ -z "${STUB_PF_PID:-}" || -s "$STUB_PF_PID" ]] && break
+  command -p sleep 0.1 # the real one: some tests replace sleep
+done
 case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
 }
 
@@ -253,7 +257,7 @@ teardown() {
   stub kubectl 'exit 1'
   run bash "$SCRIPT" verify --env dev
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ no reachable Kubernetes cluster"* ]]
+  [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
 }
 
 @test "render: a manifest with every invariant passes and exits 0" {

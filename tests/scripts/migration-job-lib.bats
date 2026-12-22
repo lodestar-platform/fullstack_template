@@ -95,6 +95,14 @@ STUB
   [ "$output" = "rel-migrate-r2|1||" ]
 }
 
+@test "a wait with a poll sleep of 0 still ends after the seconds given, counted in real time" {
+  export STUB_JOBS=$'rel-migrate-r1|||'
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  run timeout 10 bash -c 'source "$1"; migration_job_lib::wait ns rel 1' _ "$LIB"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"did not finish within 1s"* ]]
+}
+
 @test "with no release the result is a clear no-release message and status 3" {
   STUB_NO_RELEASE=1 run migration_job_lib::status ns rel
   [ "$status" -eq 3 ]

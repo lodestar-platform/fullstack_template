@@ -5,6 +5,8 @@
 # reports and configs are small synthetic fixtures; no real report is read.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/ci/grype-findings.sh"
@@ -156,6 +158,86 @@ run_script() { run bash "$SCRIPT" "$REPORT" "$CONFIG" "backend (linux-amd64)"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"- total: 0"* ]]
   [[ "$output" == *"only-fixed: true): none" ]]
+}
+
+@test "-h and --help print the header on stdout and exit 0" {
+  for flag in -h --help; do
+    run --separate-stderr bash "$SCRIPT" "$flag"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Usage: grype-findings.sh"* ]]
+    [ -z "$stderr" ]
+  done
+}
+
+@test "wrong arguments print the usage on stderr and exit 2" {
+  run --separate-stderr bash "$SCRIPT" "$REPORT"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"usage: grype-findings.sh REPORT CONFIG TITLE"* ]]
+}
+
+# yq_fails_on PATTERN: a yq in front of PATH that fails when its arguments hold PATTERN, otherwise the real yq.
+yq_fails_on() {
+  local real
+  real="$(command -v yq)"
+  mkdir -p "$BATS_TEST_TMPDIR/stubbin"
+  printf '%s\n' '#!/usr/bin/env bash' "[[ \"\$*\" != *'$1'* ]] || exit 1" "exec \"$real\" \"\$@\"" > "$BATS_TEST_TMPDIR/stubbin/yq"
+  chmod +x "$BATS_TEST_TMPDIR/stubbin/yq"
+  PATH="$BATS_TEST_TMPDIR/stubbin:$PATH"
+}
+
+@test "a yq that fails reading only-fixed gives the same message as one that fails reading fail-on" {
+  config high true
+  report
+  yq_fails_on 'only-fixed'
+  run --separate-stderr bash "$SCRIPT" "$REPORT" "$CONFIG" t
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"grype-findings: cannot read $CONFIG"* ]]
+  [ "$output" = "### Grype: t" ]
+  yq_fails_on 'fail-on'
+  run --separate-stderr bash "$SCRIPT" "$REPORT" "$CONFIG" t
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"grype-findings: cannot read $CONFIG"* ]]
+}
+
+@test "a report whose matches is not an array is not a Grype report" {
+  config high true
+  for body in '{"matches":"x"}' '{"matches":{}}' '{"matches":null}' '{"matches":3}'; do
+    echo "$body" > "$REPORT"
+    run --separate-stderr bash "$SCRIPT" "$REPORT" "$CONFIG" t
+    [ "$status" -eq 1 ] || { echo "$body: status $status"; return 1; }
+    [[ "$stderr" == *"$REPORT is not a JSON Grype report"* ]] || { echo "$body: $stderr"; return 1; }
+    [ "$output" = "### Grype: t" ]
+  done
+}
+
+# path_with TOOL...: PATH is a folder of the system tools plus TOOL... (real ones), nothing else.
+path_with() {
+  local t
+  mkdir -p "$BATS_TEST_TMPDIR/sys"
+  for t in bash env sed dirname cat tr date "$@"; do ln -sf "$(command -v "$t")" "$BATS_TEST_TMPDIR/sys/$t"; done
+}
+
+@test "a missing jq exits 127 and names jq only" {
+  config high true
+  report
+  path_with yq
+  run -127 env PATH="$BATS_TEST_TMPDIR/sys" "$(command -v bash)" "$SCRIPT" "$REPORT" "$CONFIG" t
+  [[ "$output" == *"jq"* && "$output" != *"yq"* ]]
+}
+
+@test "a missing yq exits 127 and names yq only" {
+  config high true
+  report
+  path_with jq
+  run -127 env PATH="$BATS_TEST_TMPDIR/sys" "$(command -v bash)" "$SCRIPT" "$REPORT" "$CONFIG" t
+  [[ "$output" == *"yq"* && "$output" != *"jq"* ]]
+}
+
+@test "the help says a report without matches is empty and a matches that is no array fails" {
+  run bash "$SCRIPT" --help
+  [[ "$output" == *"present and not an array"* ]]
+  [[ "$output" == *"a report with no \`matches\` is empty"* ]]
 }
 
 @test "the Findings summary step runs grype-findings and tees it to the step summary" {
