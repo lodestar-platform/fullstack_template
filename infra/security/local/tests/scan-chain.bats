@@ -399,7 +399,7 @@ _audit_stubs() {
   local bindir="${BATS_TEST_TMPDIR}/bin"
   REPO_ROOT="${BATS_TEST_TMPDIR}/fake"
   mkdir -p "${REPO_ROOT}/infra"
-  cp -r "$(dirname "$(dirname "${BATS_TEST_DIRNAME}")")" "${REPO_ROOT}/infra/security"
+  cp -R "$(dirname "$(dirname "${BATS_TEST_DIRNAME}")")" "${REPO_ROOT}/infra/security"
   rm -rf "${REPO_ROOT}/infra/security/local/tests"
   SCRIPT="${REPO_ROOT}/infra/security/local/devsec.sh"
   export REPO_ROOT

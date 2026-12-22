@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tomllib
 import urllib.error
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
@@ -1125,42 +1126,71 @@ def test_every_real_lock_url_sits_under_the_origin_its_key_implies() -> None:
     assert pr.mise_url_problems(MISE_TOML.read_text(), MISE_LOCK.read_text()) == []
 
 
+def _release_version(url: str) -> str:
+    match = re.search(r"v(\d+\.\d+\.\d+)", url)
+    assert match, url
+    return match.group(1)
+
+
 @pytest.mark.parametrize(
-    ("old", "new"),
+    ("key", "field", "swap"),
     [
         # A look-alike owner, with the checksum swapped too: the sha256 alone would pass.
         (
-            "https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64",
-            "https://github.com/kubernetes-sigz/kind/releases/download/v0.33.0/kind-linux-amd64",
+            "aqua:kubernetes-sigs/kind",
+            "url",
+            lambda u: u.replace("kubernetes-sigs/kind", "kubernetes-sigz/kind"),
         ),
         # Another release of the right repository.
         (
-            "https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64",
-            "https://github.com/kubernetes-sigs/kind/releases/download/v0.32.0/kind-linux-amd64",
+            "aqua:kubernetes-sigs/kind",
+            "url",
+            lambda u: u.replace(f"/v{_release_version(u)}/", "/v-other/"),
         ),
         # A vendor host for a key that downloads from GitHub, and GitHub for a vendor-host key.
         (
-            "https://get.helm.sh/helm-v3.22.1-linux-amd64.tar.gz",
-            "https://github.com/helm/helm/releases/download/v3.22.1/helm-v3.22.1-linux-amd64.tar.gz",
+            "helm3",
+            "url",
+            lambda u: (
+                f"https://github.com/helm/helm/releases/download/v{_release_version(u)}"
+                f"/helm-v{_release_version(u)}-linux-amd64.tar.gz"
+            ),
         ),
         (
-            "https://dl.k8s.io/v1.37.2/bin/linux/amd64/kubectl",
-            "https://dl.k8s.io.example.org/v1.37.2/bin/linux/amd64/kubectl",
+            "aqua:kubernetes/kubernetes/kubectl",
+            "url",
+            lambda u: u.replace("dl.k8s.io/", "dl.k8s.io.example.org/"),
         ),
         (
-            "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.gz",
-            "https://nodejs.org/dist/v26.13.1/../v26.0.0/node-v26.0.0-linux-x64.tar.gz",
+            "node",
+            "url",
+            lambda u: u.replace(
+                f"dist/v{_release_version(u)}/",
+                f"dist/v{_release_version(u)}/../v0.0.1/",
+            ).replace(f"node-v{_release_version(u)}", "node-v0.0.1"),
         ),
         # The API url is anchored as well.
         (
-            "https://api.github.com/repos/kubernetes-sigs/kind/releases/assets/",
-            "https://api.github.com/repos/kubernetes-sigz/kind/releases/assets/",
+            "aqua:kubernetes-sigs/kind",
+            "url_api",
+            lambda u: u.replace("kubernetes-sigs/kind", "kubernetes-sigz/kind"),
         ),
     ],
+    ids=[
+        "kind-look-alike-owner",
+        "kind-other-release",
+        "helm-github-for-vendor-host",
+        "kubectl-look-alike-host",
+        "node-path-traversal",
+        "kind-api-look-alike-owner",
+    ],
 )
-def test_a_swapped_lock_url_is_a_problem(old: str, new: str) -> None:
+def test_a_swapped_lock_url_is_a_problem(key: str, field: str, swap: Callable[[str], str]) -> None:
     lock = MISE_LOCK.read_text()
+    old = tomllib.loads(lock)["tools"][key][0]["platforms.linux-x64"][field]
+    new = swap(old)
     assert old in lock
+    assert new != old
     swapped = lock.replace(old, new, 1).replace(
         re.findall(r'checksum = "(sha256:[0-9a-f]{64})"', lock)[0], "sha256:" + "0" * 64, 1
     )

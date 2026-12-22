@@ -37,10 +37,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
+    "@axe-core/playwright": "4.14.1",
     "@eslint/compat": "^2.1.1",
     "@hookform/resolvers": "^7.0.7",
-    "@lhci/cli": "0.16.1",
+    "@lhci/cli": "0.17.0",
     "@next/eslint-plugin-next": "^16.4.6",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
@@ -52,7 +52,7 @@
     "@types/react-dom": "^19.3.0",
     "@typescript-eslint/eslint-plugin": "^8.73.0",
     "@typescript-eslint/parser": "^8.73.0",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "@vitest/eslint-plugin": "^1.6.28",
     "eslint": "^10.0.0",
     "eslint-import-resolver-typescript": "^4.4.5",

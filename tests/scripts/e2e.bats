@@ -1227,8 +1227,8 @@ ACTIONS=(deploy render all verify "deploy --dry-run" "all --dry-run")
 @test "--env secret is refused although values.secret.yaml exists: it holds the local secrets" {
   root="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${root}/charts"
-  cp -r "$(dirname "${SCRIPT}")" "${root}/scripts"
-  cp -r "$(dirname "${SCRIPT}")/../charts/your-service-name" "${root}/charts/"
+  cp -R "$(dirname "${SCRIPT}")" "${root}/scripts"
+  cp -R "$(dirname "${SCRIPT}")/../charts/your-service-name" "${root}/charts/"
   : >"${root}/charts/your-service-name/values.secret.yaml"
   run --separate-stderr bash "${root}/scripts/e2e.sh" render --env secret
   [ "${status}" -eq 2 ]

@@ -18,6 +18,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **A failing pattern stops the change filter instead of answering `false`.** `scripts/ci/changes.sh` counts the matches of each filter with `grep -Ec` and accepts only exit 0 or 1 and a number; a broken pattern or a here-string that cannot be written is exit 1 naming the filter, so CI no longer skips jobs on it.
 - **The rename and the stamp now reach `.txt` files.** `infra/adapt` left them out, so an adopted copy kept the placeholder in the paths that the change filter's test cases name, and its leftover check failed. A `.txt` file of your own that holds a placeholder form is rewritten too; list it in `infra/adapt/excludes.txt` to keep it.
 
+## [4.7.2] — 2026-12-22
+
+### Security
+
+- **Dependency review allows sharp's prebuilt libvips by name, and the unused `React` imports are gone.** The 14 `@img/sharp-*` packages (LGPL-3.0-or-later; optional dependencies of `next` that the app never calls) are listed in the `allow-dependencies-licenses` input of the dependency-review step, because the libvips 1.3.5 bump made the check report them; the list is exact and a test pins it. The frontend drops the default `React` import in 11 files, which the new typescript-eslint reports as unused.
+
 ## [4.7.1] — 2026-12-22
 
 ### Fixed

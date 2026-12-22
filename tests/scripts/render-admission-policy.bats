@@ -95,9 +95,9 @@ expected() {
 copy() {
   d="${BATS_TEST_TMPDIR}/copy"
   mkdir -p "${d}/scripts" "${d}/deploy"
-  cp -r "${REPO_ROOT}/scripts/lib" "${d}/scripts/"
+  cp -R "${REPO_ROOT}/scripts/lib" "${d}/scripts/"
   cp "${SCRIPT}" "${d}/scripts/"
-  cp -r "${POL}" "${d}/deploy/policies"
+  cp -R "${POL}" "${d}/deploy/policies"
 }
 
 @test "a missing policy file: one message naming it, exit 1, nothing on stdout" {

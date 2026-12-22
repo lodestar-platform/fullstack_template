@@ -178,7 +178,7 @@ STUB
   unset NESTED_ACTIONS_SETTINGS
   mkdir -p "${C}/scripts/ci"
   cp "${SCRIPT}" "${C}/scripts/ci/"
-  cp -r "$(dirname "${SCRIPT}")/../lib" "${C}/scripts/lib"
+  cp -R "$(dirname "${SCRIPT}")/../lib" "${C}/scripts/lib"
   cp "$(dirname "${SCRIPT}")/../../mise.toml" "${C}/mise.toml"
   sed 's/^NESTED_ACTIONS=(actions\/attest)/NESTED_ACTIONS=()/' "$(dirname "${SCRIPT}")/../github-settings.sh" >"${C}/scripts/github-settings.sh"
   chmod +x "${C}/scripts/github-settings.sh"

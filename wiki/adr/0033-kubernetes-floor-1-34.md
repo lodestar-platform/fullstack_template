@@ -23,7 +23,7 @@ sidecars, the preStop `sleep` action).
 ## Consequences
 
 - Good: the floor is a fact, re-proven on every pull request.
-- Bad: a cluster on 1.31 to 1.33 (provider extended support) refuses the install; upgrade the cluster first.
+- Bad: a cluster below the 1.34 floor (a provider's extended support) refuses the install; upgrade the cluster first.
 
 ## Alternatives considered
 

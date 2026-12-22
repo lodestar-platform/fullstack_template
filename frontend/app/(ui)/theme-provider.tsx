@@ -12,7 +12,7 @@
 'use client';
 
 import type { ReactNode, JSX } from 'react';
-import React, { createContext, useContext, useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 
 type Theme = 'light' | 'dark';
 
