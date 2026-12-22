@@ -22,16 +22,22 @@
 #   --gate               this scanner GATES the pipeline on a finding (default: advisory)
 #   --deps "<pkgs>"      runtime deps the script needs (default: "bash jq")
 #   --pin <ver>          the config.yaml pin (default: v0.0.0 binary / 0.0.0 pip)
-#   --display "<text>"   one-line what-it-does (for the banner / CI comment)
+#   --display-name "<text>"  one-line what-it-does (for the banner / CI comment)
+#                        (--display is the old name: it still works, with a warning)
 #   --repo <dir>         the repo root to write into (default: the current directory)
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
 
 NAME=""; TOOL=""; DELIVERY="binary"; CONTRACT="advisory"; DEPS="bash jq"
 PIN=""; DISPLAY=""; REPO_ROOT=""; JOBNAME=""
+# need_value OPTION COUNT VALUE — refuse an option whose value is missing or is another option.
+need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || { echo "error: $1 needs a value that does not start with - (the word after it is not printed)" >&2; exit 2; }; }
 while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --tool|--delivery|--contract|--deps|--pin|--display-name|--display|--repo) need_value "$1" "$#" "${2-}" ;;
+  esac
   case "$1" in
     --tool) TOOL="$2"; shift 2 ;;
     --delivery) DELIVERY="$2"; shift 2 ;;
@@ -39,7 +45,10 @@ while [[ $# -gt 0 ]]; do
     --contract) CONTRACT="$2"; shift 2 ;;
     --deps) DEPS="$2"; shift 2 ;;
     --pin) PIN="$2"; shift 2 ;;
-    --display) DISPLAY="$2"; shift 2 ;;
+    --display-name) DISPLAY="$2"; shift 2 ;;
+    --display)
+      echo "⚠ --display is deprecated and goes at the next minor release: use --display-name" >&2
+      DISPLAY="$2"; shift 2 ;;
     --repo) REPO_ROOT="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) if [[ -z "$NAME" ]]; then NAME="$1"; shift; else echo "unknown arg: $1" >&2; usage; exit 2; fi ;;
@@ -51,12 +60,12 @@ done
 case "$DELIVERY" in binary|pip) ;; *) echo "error: --delivery must be binary|pip" >&2; exit 2 ;; esac
 [[ "$CONTRACT" == advisory || "$CONTRACT" == gate ]] || { echo "error: --gate/--contract must be advisory|gate" >&2; exit 2; }
 
-# --tool and --display land in generated code: refuse anything that could break out of it.
+# --tool and --display-name land in generated code: refuse anything that could break out of it.
 if [[ -n "$TOOL" && ! "$TOOL" =~ ^[A-Za-z0-9._-]+$ ]]; then
   echo "error: --tool may only contain letters, digits, '.', '_' and '-'" >&2; exit 2
 fi
 if [[ "$DISPLAY" == *[\"\'\\\`\$]* || "$DISPLAY" =~ [[:cntrl:]] ]]; then
-  echo "error: --display may not contain a quote, backslash, backtick, dollar sign or control character" >&2; exit 2
+  echo "error: --display-name may not contain a quote, backslash, backtick, dollar sign or control character" >&2; exit 2
 fi
 # --deps lands in `need_cmd` and --pin in a printed line: plain words only. jq is always needed.
 if [[ ! "$DEPS" =~ ^[A-Za-z0-9._+-]+( [A-Za-z0-9._+-]+)*$ ]]; then
@@ -786,5 +795,5 @@ fi
   echo "  3. Run: bats infra/security/local/tests/scan-${NAME}.bats  &&  shellcheck ${SCAN_SH} ${BATS_FILE}"
   echo "  4. Paste the printed wiring into .github/workflows/security.yml; add its case to tests/supply_chain/test_ci_security_jobs.py."
   echo "  5. Add cmd_${NAME}() + \${${NAMEU}_SCAN_SH} seam to infra/security/local/devsec.sh."
-  echo "  6. Update wiki/security.md, wiki/supply-chain-tooling-assessment.md, infra/security/local/README.md."
+  echo "  6. Update wiki/supply-chain-security.md, wiki/supply-chain-tooling-assessment.md, infra/security/local/README.md."
 } >&2

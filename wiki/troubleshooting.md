@@ -155,6 +155,14 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 **Cause**: nothing was ever deployed to that environment on this cluster, or it was removed. This is not a failure: no `get` or `rollout` call is made. Any other error from the check (forbidden, cluster unreachable, no context) exits 1 and prints kubectl's own message instead; fix that first (`kubectl config current-context`, `kubectl auth can-i get namespace`).
 
+### A script says the Kubernetes cluster did not answer
+
+**Symptom**: `the Kubernetes cluster did not answer within N seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why`, exit 1 (from `logs.sh`, `port-forward.sh`, `k8s-env.sh`, `e2e.sh`, `certs-local.sh`). A second form, `the address answers but is no Kubernetes API (no gitVersion in the answer)`, means the server in the context is not a cluster (a proxy, a login page, the wrong address).
+
+**Cause**: the scripts make one `kubectl get --raw /version` and stop at `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30), plus 5 seconds where a `timeout` that knows `--foreground` exists. The message leaves out kubectl's own error because it holds the server's address. Run the command it names to read the reason: a wrong context, an expired login, a cluster that is down or not reachable from here, or an identity that may not read `/version`. A slow link needs a larger limit, for example `DEPLOY_REQUEST_TIMEOUT_SECONDS=60`. A context with no credentials fails at once, because the check never reads input (kubectl would ask for a user name).
+
+**Cause, a sign-in that needs you (browser or terminal)**: a kubeconfig plugin that opens a browser or asks in the terminal cannot answer a script that has no one to ask. Run the printed command once by hand and sign in, then run the script. A plugin that keeps no login cannot be used with these scripts.
+
 ### Pod CrashLoopBackOff
 
 **Symptom**: Pod restarts repeatedly
@@ -257,6 +265,15 @@ kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_
 **Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
 
 **Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
+
+### A local health check fails behind a company proxy
+
+**Symptom**: on a machine with `http_proxy` set, a check of a local address (the port-forward health call of `deploy-env.sh`, `e2e.sh verify`, `kind-deploy.sh` or `smoke-test.sh`, the page fetch of `frontend-deployment-id-check.sh`) fails or reads the proxy's own page, although the service is healthy.
+
+**Cause**: curl sends calls to `127.0.0.1` and `localhost` to the proxy too, unless told not to.
+
+**Solution**: the scripts of this repo pass `--noproxy` for these calls, so update to a version that has it. Public addresses keep the proxy, and the scripts keep your `no_proxy` list. For a call of your own, add `--noproxy '127.0.0.1,localhost,::1'`, or set `no_proxy=127.0.0.1,localhost,::1`.
+
 ### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
 
 `scripts/port-forward.sh` (`make k8s-port-forward`, `make k8s-port-forward-all`) checks each tunnel and stops with exit 1, after stopping the tunnels it already started. The message names the service and the local port.
@@ -441,6 +458,33 @@ docker compose up -d
 | Missing image matrix or version | Ensure the `plan` job of `release.yml` succeeded |
 | Registry auth failure | The `build` job logs in with `GITHUB_TOKEN` and needs `packages: write`; check the job's `permissions` |
 
+### deploy-verify says: revision N is failed / Pod X is in a crash loop / not Ready
+
+**Symptom**: the verify step of a deploy job (`scripts/ci/deploy-verify.sh`) fails after the Helm upgrade, with one of these messages. The deploy job then rolls back to the revision it recorded.
+
+| Message | Meaning |
+|---------|---------|
+| `ERROR: release R: its newest revision N is failed, not deployed` (or `pending-upgrade`, `pending-rollback`) | The newest Helm revision did not finish. The revision before it may still say `deployed`; that does not count |
+| `ERROR: Pod X: container C is in CrashLoopBackOff (restart count K)` (or `init container C`) | A container starts and dies again and again, although the Pod's phase is Running |
+| `ERROR: not all pods are Ready after 60s (not Ready: X Y; ...)` | A Running Pod did not become Ready within `READY_WAIT_SECONDS` (default 60; 0 means do not wait). Its readiness probe fails, or it still starts |
+| `ERROR: not all pods are Running (X is Pending: ImagePullBackOff)` (or `ErrImagePull`, `ContainerCreating`, another phase) | A Pod that was scheduled did not start within `READY_WAIT_SECONDS`; the reason is the one its container gives. Look at `describe pod` (events) and the image name and digest |
+| `ERROR: not all pods are Running (X is Failed: Error)` | A Pod failed for a reason other than removal by the cluster. A Pod that was evicted or lost with its node (Evicted, Terminated, NodeShutdown, NodeLost, NodeAffinity, Preempting, Shutdown, UnexpectedAdmissionError, or a kubelet refusal such as OutOfcpu, OutOfmemory, OutOfpods) is only a warning and does not count |
+| warning `Pod(s) X still starting after Ns; the others of their component are Ready: not judged` | An extra Pod has its node and is still in its start (image pull, ContainerCreating, PodInitializing, or Running with a container that has not started and no restart) while the others of its component are Ready. The run goes on. A Pod that has started and is not Ready, or has restarted, or shows ImagePullBackOff, still fails |
+| warning `no node can take Pod(s) X yet` | A Pod is Pending because no node fits it, while the others of its component are Ready. The run goes on; the cluster may be adding a node. If it stays, look at `kubectl get nodes` and the events of the Pod |
+| warning `Pod(s) X appeared after check 3 and were not judged` | The autoscaler (or a restart) added a Pod while the checks ran. Checks 4 and 5 judge only the Pods that check 3 saw Ready |
+| `ERROR: migration job lookup failed: ... no answer to kubectl get job (...) within 30s` (or `helm get manifest R`) | The API server did not answer that question within `DEPLOY_REQUEST_TIMEOUT_SECONDS`. Check the cluster's reachability, then re-run the deploy |
+| `ERROR: backend health failed (pod X)` | The health route of that Pod did not answer 2xx within 5 seconds. Every live Pod is asked, so one sick Pod fails the check |
+
+**Look further**:
+```bash
+helm history <release> -n <namespace>
+kubectl -n <namespace> describe pod <pod>
+kubectl -n <namespace> logs <pod> --previous
+```
+`kubectl -n <namespace> get events --sort-by=.lastTimestamp` and `kubectl get nodes` help with Pods that wait for a node. `helm history` shows each revision's status and description (the reason of a failed upgrade). `describe pod` shows the probe failures and events at the end. `logs --previous` shows the output of the container run that died (add `-c <container>` for a Pod with several containers; an init container is `-c <init-container>`).
+
+A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes it, so set it in the `env` of the deploy step in `.github/workflows/deploy.yml`.
+
 ### Frontend Tests Fail in CI
 
 **Symptom**: the `unit` or `integration` job of `reusable-frontend.yml` fails
@@ -503,7 +547,7 @@ kubectl --context=<context> get namespaces
 
 ### Preview Cleanup Fails: `OPEN_PRS is empty`
 
-**Symptom**: `preview-cleanup.sh --sweep` stops with ``OPEN_PRS is empty: write `none` when no pull request is open`` (exit 1), or with `OPEN_PRS has a word that is not a pull request number`.
+**Symptom**: `preview-cleanup.sh --sweep` stops with ``OPEN_PRS is empty: write `none` when no pull request is open`` (exit 2), or with `OPEN_PRS has a word that is not a pull request number`.
 
 **Cause**: the list of open pull requests is empty or unset, or it holds something other than whole numbers. An empty list is refused on purpose: a lost or renamed output of the `open-prs` job looks the same, and then every preview and its database volume would go.
 

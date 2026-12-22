@@ -82,3 +82,59 @@ setup() {
   STUB_DOCKER_FAIL=1 run bash "$SCRIPT" "$ENTRY" img:t
   [ "$status" -eq 9 ]
 }
+
+# A jq stand-in that fails on the build_args read and passes everything else to the real jq.
+jq_fails_on_build_args() {
+  local real
+  real="$(command -v jq)"
+  # shellcheck disable=SC2016 # the stub body is expanded by the stub
+  stub jq "[[ \"\$*\" != *build_args* ]] || exit 5; exec \"$real\" \"\$@\""
+}
+
+@test "-h and --help print the header on stdout and exit 0" {
+  for flag in -h --help; do
+    run --separate-stderr bash "$SCRIPT" "$flag"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Usage: build-image.sh"* ]]
+    [ -z "$stderr" ]
+  done
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "a jq that fails on the build arguments stops the build before docker" {
+  jq_fails_on_build_args
+  run bash "$SCRIPT" "$ENTRY" img:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"build_args"* ]]
+  run ! grep -q "^docker " "$STUB_LOG"
+}
+
+@test "an entry without dockerfile or context names the missing key and stops before docker" {
+  run bash "$SCRIPT" '{"context":"."}' img:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"dockerfile"* ]]
+  run bash "$SCRIPT" '{"dockerfile":"Dockerfile.x"}' img:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"context"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "an entry that is not JSON stops before docker" {
+  run bash "$SCRIPT" 'not json' img:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not a JSON object"* ]]
+  [ ! -s "$STUB_LOG" ]
+}
+
+@test "a missing jq exits 127 with the install hint" {
+  stubs_path_without jq
+  run -127 bash "$SCRIPT" "$ENTRY" img:t
+  [[ "$output" == *"jq"* ]]
+}
+
+@test "a VCS_REF that git cannot show ends with exit 1 and names the revision, not git's 128" {
+  VCS_REF=0000000000000000000000000000000000000000 run bash "$SCRIPT" "$ENTRY" img:t
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"build-image: git cannot show the commit 0000000000000000000000000000000000000000"* ]]
+  run ! grep -q "^docker " "$STUB_LOG"
+}

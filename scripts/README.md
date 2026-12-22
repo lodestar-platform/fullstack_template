@@ -46,6 +46,9 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **`--dry-run` everywhere.** Prints the exact command (`⇢ …`) and executes
   nothing. If a script would touch the cluster, `--dry-run` shows you what it
   would do first. (`port-forward --list` and `secrets show` are read-only.)
+- **`--verbose` (or `-v`; `V=1` on a make target) shows the reads.** Each `kubectl` or `helm` query the script makes
+  (a `get`, `describe`, `logs`, `status`, ...) is printed first as a `▷ command` line on stderr, with secrets masked;
+  stdout stays the data. It is off by default, so a report stays short. Use it to see which query stands behind a result.
 - **Config-driven, not hard-coded.** Namespaces, image tags, and ingress hosts
   come from the **Helm values file** (`charts/your-service-name/values.<env>.yaml`),
   never from inside the scripts. `services.yaml` holds only structure.
@@ -53,23 +56,15 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   image tag from the chart's values file (`lib_helm_ns` + `lib_helm_values_file` in
   `lib/common.sh`) — so the script and the manifests can never drift. Explicit
   `--namespace` / `--tag` still win.
-- **Secret safety.** Secrets are parsed without `source` (no code execution),
-  are **never printed whole** (values are masked like `su****`), and the secret
-  scripts **refuse to run as root**.
-- **Output helpers.** `lib/common.sh` also offers `ok`, `fail`, `warn_line` (✓ ✗ ⚠ on stderr, ASCII
-  with `LIB_ASCII=1`, `::error::`/`::warning::` under Actions), `group_start`/`group_end`, `run_banner`,
-  and `step_begin`/`step_end` with a `summary` table printed at exit. The `log_*` helpers stay.
-- **Guards (S30-S33).** `need_tool NAME...` (missing tool: ✗ and `make tools`, exit 127), `need_env KEY...`
-  (set and non-empty; one ✗ naming all missing, never a value, exit 2), `need_file PATH...` (exists, regular,
-  readable; exit 2), `need_secret_file PATH` (regular file, not a symlink, yours, mode 600 or stricter; exit 2)
-  and `refuse_root` (exit 2). `need_cmd` (missing command: exit 127), `require_env_keys` (the `ENVV` keys; missing or empty: exit 2)
-  and `assert_non_root` (exit 1) keep working.
-- **Flags, break-glass, lock, retry (S11, S42, S46, S53).** `parse_common_flags "$@"` takes `-h`, `-q`,
-  `--verbose`, `--dry-run`, `--yes` and leaves the rest in `LIB_ARGS` (`-n` stays yours; `--` ends parsing).
-  `confirm_break_glass OP [REASON...]` needs the exact name OP typed on the terminal, or `LIB_BREAK_GLASS=OP`
-  unattended; `--yes` never answers it (2 with no terminal). `run_lock NAME` takes a non-blocking `flock` and, when
-  held, names the holder's pid and command (exit 2). `retry [-n N] [-d S] [-t S] -- CMD...` retries idempotent reads
-  with doubling delay; it does not retry exit 2 or a signal.
+- **Secret safety.** Secrets are parsed without `source` (no code execution), scripts **refuse to run as root**, and a
+  value is **never printed** (`secrets.sh` shows a key as `KEY -> ****`: nothing of the value, not its length).
+  Values that a script has registered print as `***`.
+- **Questions and limits.** A question that is destructive is answered with `--yes`, except a break-glass one: it needs
+  the exact operation name typed on the terminal, or `LIB_BREAK_GLASS=<operation>` when unattended (`--yes` never
+  answers it; with no terminal it exits 2). `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30; a positive whole number with
+  no leading zero, else exit 2) limits each short `kubectl` call. The scripts need bash 4 or newer.
+- **For people who write a script.** The library functions, the exit codes and the rules are on
+  [Shell scripts: rules and libraries](../wiki/scripts.md).
 - **Fail loudly.** `set -euo pipefail` + an ERR trap that names the failing line.
 - **`--only key1,key2`** on the loop scripts restricts the run to a subset
   (controlled blast radius).
@@ -124,7 +119,22 @@ services:
 The core deploy loop. For every service in `services.yaml`: **build** the image
 into the node daemon → **verify** the fix is baked in → **rollout restart** the
 workload → **health-check** a fresh pod from inside. A failure on one service is
-recorded and reported, not fatal to the others.
+recorded and reported, not fatal to the others. The banner names the kube context, the
+namespace and the services. On a context that is not local (not `minikube`, `kind-*`,
+`docker-desktop`, `rancher-desktop`, `k3d-*` or `colima`) it asks first, with the context,
+the namespace and the services in the question: the images are built here and never pushed,
+so a restart there would use an image the cluster cannot pull. With no terminal and no
+`--yes` it exits 2 and builds and restarts nothing (a run with `--no-roll --no-health` changes nothing in the
+cluster and asks nothing). On minikube's own context it builds with the output of
+`minikube docker-env` when a build or a verify runs; if that fails, it stops (exit 1), and a missing `minikube`
+there is exit 127. On any other context it builds on the host's Docker and says so in one line, and
+`--no-docker-env` does the same on minikube on purpose. On a `kind-NAME` context it then runs
+`kind load docker-image IMAGE --name NAME` for each image it built, before the restart (a missing `kind` is
+exit 127 before the first build; a failed load fails that service and restarts nothing; `--no-build` loads nothing). `services.yaml` is read whole before the first build: a
+service that lacks `key`, `dockerfile`, `image`, `workload`, `container`, `port` or
+`health_path` is named, and a broken file tells the parser's reason. A health check that
+fails says why (a forbidden read, the probe's own error); Pods that are being deleted are
+left out. The names in `services.yaml` reach kubectl as arguments, never through a shell.
 
 ```bash
 ./scripts/rebuild-and-roll.sh                 # build+verify+roll+health, all services
@@ -132,6 +142,7 @@ recorded and reported, not fatal to the others.
 ./scripts/rebuild-and-roll.sh --only backend,frontend
 ./scripts/rebuild-and-roll.sh --no-health --tag "$(date +%Y%m%d)"
 ./scripts/rebuild-and-roll.sh --no-docker-env # registry-based build flow
+./scripts/rebuild-and-roll.sh --env production --yes   # a cluster that is not local, unattended
 ./scripts/rebuild-and-roll.sh --dry-run
 ```
 
@@ -144,19 +155,24 @@ Lifecycle for a whole environment — one command instead of a runbook's worth o
 namespaces, quota, LimitRange, deployer RBAC; it needs admin rights), then runs `helm upgrade --install`
 against `charts/your-service-name` with `values.<env>.yaml` (the chart creates no namespace), lets the
 per-revision migration Job (not a hook) start, then waits for every service to be Ready.
-`delete` uninstalls the release; `status` / `wait` inspect or block on readiness.
+`delete` uninstalls the release (it asks you to type `k8s-delete`; the second `delete` line below runs it unattended); `status` / `wait` inspect or block on readiness.
 
 ```bash
 ./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready
 ./scripts/k8s-env.sh apply --env dev --no-wait
 ./scripts/k8s-env.sh status --env production
 ./scripts/k8s-env.sh wait  --env dev --only backend
-./scripts/k8s-env.sh delete --env dev --yes
+./scripts/k8s-env.sh delete --env dev
+LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
 ./scripts/k8s-env.sh apply --env dev --dry-run
 ```
 
 > This script never prints the value of `--set` (it may be a password): the commands it prints show `--set KEY=***`, so a
 > dry-run line is not runnable as printed. Helm still gets the real value, and helm's own error for a malformed `--set` can show part of it.
+> The value is in helm's arguments while helm runs, where other processes on the machine can read it: pass a secret with
+> `--values` instead, for example `sops exec-file FILE 'scripts/k8s-env.sh apply --env dev --values {}'`.
+> The banner and the `delete` question name the kube context. A `services.yaml` that cannot be read is an error with the
+> parser's reason, and `status` puts `DEPLOY_REQUEST_TIMEOUT_SECONDS` on its short reads.
 
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
 > App + db-credentials secrets render from `values.<env>.yaml`; every release
@@ -243,6 +259,11 @@ stdout is gone: a run prints the run banner on stderr (the command as typed, wit
 a positive whole number, no leading zero, else exit 2) limits each `kubectl get`, `describe` and `logs` call of the
 verify sweep and the one `kubectl exec` that reads the backend's database URL; the port-forward and the migration wait
 have none. INT and TERM exit 130, HUP 129; the verify port-forward ends with the script on every exit.
+`verify` reads the backend's database URL first and registers its password. The backend log lines and the migration Job
+reports it prints go through a filter: the registered password (as written in the URL and URL-decoded) is hidden, and so are
+`scheme://user:VALUE@` and the value after `password`, `passwd` or `pwd` (`=` or `:`, plain, quoted or JSON-escaped), also
+when the URL could not be read. The printed database URL hides its password in every form. The pod events, quotas and HPA
+hold no Secret value.
 
 **What `deploy` does, step by step** (all read from `values.<env>.yaml` — nothing hard-coded):
 
@@ -298,8 +319,13 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ### `secrets.sh`
 Create a `generic` Secret, or change and add keys in it, from a `.env` or
 `--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
-one. Values are masked everywhere and reach kubectl on stdin, never on its
-command line; `show` lists only key names. A `--key` value is on the script's
+one. Nothing of a value is shown (a key reads `KEY -> ****`) and values reach kubectl on
+stdin, never on its command line; `show` lists only key names. The banner names the kube
+context, the namespace and the Secret, also with `--dry-run`. A value that is empty is
+written, with a warning that names its key. `show` says "not found" only when the API
+says NotFound; any other failure (forbidden, no answer) tells its reason. A misuse (an
+option without its value, an unknown option, a namespace that is no DNS-1123 label, a
+bad `--key`) exits 2. A `--key` value is on the script's
 own command line while it runs, where other processes can read it: keep secrets
 in the file. `update` changes only the keys it is given and leaves every other
 key as it is; it says which it kept (`kept N other key(s): A, B`), and
@@ -309,15 +335,16 @@ is no option to remove a key; run
 `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 It refuses an empty set, and never writes the `.env.example` fallback, whose
 values are placeholders.
-`delete` asks to confirm; with no terminal (CI, a pipe) it needs `--yes` (or
-`LIB_ASSUME_YES=true`) and otherwise exits 2.
+`delete` asks you to type `secrets-delete`; with no terminal (CI, a pipe) it needs
+`LIB_BREAK_GLASS=secrets-delete` and otherwise exits 2. `--yes` does not answer it.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
 ./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
-./scripts/secrets.sh delete --env dev --yes
+./scripts/secrets.sh delete --env dev
+LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev
 ```
 
 ### `db-backup.sh`
@@ -459,17 +486,3 @@ carry only stable identity (`app.kubernetes.io/name` + `instance`), never
 > deployment is correct (Postgres Running, migration completed, backend on real
 > Postgres). `smoke-test.sh` is the inner gate: it exercises the live HTTP API
 > once you've port-forwarded. Run `e2e.sh` first, then `smoke-test.sh`.
-
----
-
-## Conventions for contributors
-
-When you add a script here, match the house style:
-
-1. `source …/lib/common.sh`; `set -Eeuo pipefail`; an ERR trap naming the script.
-2. Log through `log_*`, frame phases with `lib_banner` / `lib_sep`.
-3. Support `--dry-run` (route mutating commands through `run` / `run_sh`).
-4. Resolve the namespace via the standard precedence; never hard-code it.
-5. Never print a secret whole; refuse root for anything that handles secrets.
-6. Read structure from `services.yaml`; resolve env-specific namespace/tag from the
-   chart's values file via `lib/common.sh`; keep values out of code.

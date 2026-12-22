@@ -9,6 +9,7 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
+  ORIG_PATH="$PATH"
   export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"   # a stubbed run must never write the job summary
   SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/k8s-env.sh"
   B="$BATS_TEST_TMPDIR/bin"
@@ -60,6 +61,7 @@ STUB
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
 [[ "$*" != *"apply -f -" ]] || sed 's/^/stdin: /' >> "$LOG"
+case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit 0 ;; esac
 [[ "$1" != --context ]] || shift 2
 [[ "$1" != -n ]] || shift 2
 case "$1 $2" in
@@ -80,6 +82,7 @@ esac
 STUB
   chmod +x "$B"/*
   export PATH="$B:$PATH" LIB_TS=0 NO_COLOR=1
+  unset LIB_BREAK_GLASS
   # A stored Namespace document, named as Helm stores it (the migration refuses a Namespace, PVC or
   # Secret document without a name).
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
@@ -121,9 +124,11 @@ refused_unseen() {
 
 @test "a failed bootstrap apply stops before the chart is installed" {
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "kubectl $*" >> "$LOG"\n[[ "$1" != apply ]] || exit 1\n' > "$B/kubectl"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "kubectl $*" >> "$LOG"' \
+    'case "$*" in *" --raw /version"*) echo "{\"gitVersion\":\"v1.30.0\"}"; exit 0 ;; esac' '[[ "$1" != apply ]] || exit 1' > "$B/kubectl"
   run bash "$SCRIPT" apply --env dev --no-wait
   [ "$status" -ne 0 ]
+  grep -q "^kubectl apply -f -" "$LOG"   # it got as far as the bootstrap apply, which is what failed
   run ! grep -q "^helm upgrade" "$LOG"
 }
 
@@ -133,6 +138,26 @@ refused_unseen() {
   [[ "$output" == *"k8s-bootstrap.sh dev --release your-service-name --namespace your-service-name-dev | kubectl apply -f -"* ]]
   [[ "$output" == *"helm upgrade --install"* ]]
   run ! grep -q "apply\|upgrade" "$LOG"
+}
+
+@test "apply --env local sets edge.mode=tunnel for helm only, and says there is no route" {
+  run bash "$SCRIPT" apply --env local --release svc --no-wait
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"port-forward"* ]]
+  grep "^helm upgrade --install svc" "$LOG" | grep -q -- "--set edge.mode=tunnel"
+  run ! grep -q "^helm template.*edge.mode" "$LOG"
+}
+
+@test "apply for another environment sets no edge.mode" {
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait
+  [ "$status" -eq 0 ]
+  run ! grep -q "edge.mode" "$LOG"
+}
+
+@test "apply --env local: a caller's --set edge.mode comes after ours, so it wins" {
+  run bash "$SCRIPT" apply --env local --release svc --no-wait --set edge.mode=ingress
+  [ "$status" -eq 0 ]
+  grep "^helm upgrade --install svc" "$LOG" | grep -q -- "--set edge.mode=tunnel --set edge.mode=ingress"
 }
 
 @test "a release that still owns its Namespaces is first moved with migrate-to-bootstrap.sh" {
@@ -316,10 +341,115 @@ refused_unseen() {
   run ! grep -q "^helm uninstall" "$LOG"
 }
 
-@test "delete --yes uninstalls the release" {
-  run bash "$SCRIPT" delete --env qa --release svc --yes
+@test "delete with LIB_BREAK_GLASS=k8s-delete and --yes uninstalls the release, with no terminal" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_BREAK_GLASS=k8s-delete run setsid -w bash "$SCRIPT" delete --env qa --release svc --yes
   [ "$status" -eq 0 ]
+  [ "$(grep -c "^helm uninstall" "$LOG")" -eq 1 ]
   grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
+
+@test "LIB_BREAK_GLASS with 1, true or the other script's name does not consent" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  local v
+  for v in 1 true secrets-delete; do
+    LIB_BREAK_GLASS="$v" run setsid -w bash "$SCRIPT" delete --env qa --release svc --yes
+    [ "$status" -eq 2 ]
+  done
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "the typed operation name on the terminal uninstalls; yes typed uninstalls nothing and exits 0" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'k8s-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^helm uninstall" "$LOG")" -eq 1 ]
+  : > "$LOG"
+  printf 'yes\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release svc --yes
+  [ "$status" -eq 0 ]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "--yes on a terminal prints one line saying it does not answer, then asks" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run --separate-stderr bash "$SCRIPT" delete --env qa --release svc --yes
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- "--yes does not answer" <<<"$stderr")" -eq 1 ]
+  grep -q "type k8s-delete to proceed" "$tty"
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "delete --dry-run with no terminal exits 0 and uninstalls nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run setsid -w bash "$SCRIPT" delete --env qa --release svc --dry-run
+  [ "$status" -eq 0 ]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "a bad release stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'k8s-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release Bad_Rel
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  [ "$(cat "$tty")" = "k8s-delete" ]
+}
+
+@test "delete names the context it read once, in the question, the log and the helm call, though the current context changes" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "kubectl $*" >> "$LOG"' \
+    'case "$*" in *" --raw /version"*) echo "{\"gitVersion\":\"v1\"}" ;; *"config current-context"*)' \
+    '  if [[ -e "$STATE.seen" ]]; then echo prod; else : > "$STATE.seen"; echo dev; fi ;; esac' > "$B/kubectl"
+  LIB_BREAK_GLASS=k8s-delete run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  grep -q "^helm uninstall svc -n svc-qa --kube-context dev$" "$LOG"
+  [[ "$output" == *"helm uninstall svc -n svc-qa --kube-context dev"* ]]
+  [[ "$output" == *"kubectl delete namespace svc-qa svc-qa-db --context dev"* ]]
+  [[ "$output" != *prod* ]]
+}
+
+@test "delete in a dry run with no context leaves the context flag out" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\ncase "$*" in *"config current-context"*) exit 1 ;; esac\n' > "$B/kubectl"
+  run bash "$SCRIPT" delete --env qa --release svc --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"helm uninstall svc -n svc-qa"* ]]
+  [[ "$output" != *"--kube-context"* && "$output" != *"--context"* ]]
+}
+
+@test "an unknown --env stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'k8s-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env nosuchenv --release svc
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"to proceed"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
+  [ "$(cat "$tty")" = "k8s-delete" ]
+}
+
+@test "no helm on the PATH stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty" d p="" nohelm="$BATS_TEST_TMPDIR/nohelm"
+  printf 'k8s-delete\n' > "$tty"
+  rm -f "$B/helm"
+  # every PATH folder that holds a helm is replaced by symlinks to its other files
+  while IFS= read -r d; do
+    if [ -e "$d/helm" ]; then
+      mkdir -p "$nohelm$d"
+      find "$d" -maxdepth 1 -type f -o -maxdepth 1 -type l | while IFS= read -r f; do
+        [ "${f##*/}" = helm ] || ln -sf "$f" "$nohelm$d/"
+      done
+      d="$nohelm$d"
+    fi
+    p="$p:$d"
+  done < <(tr ':' '\n' <<<"$PATH")
+  PATH="${p#:}" LIB_TEST_ONLY_TTY_DEVICE="$tty" run -127 bash "$SCRIPT" delete --env qa --release svc
+  [[ "$output" == *"helm"* ]]
+  [[ "$output" != *"to proceed"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
+  [ "$(cat "$tty")" = "k8s-delete" ]
 }
 
 # ---- T2k1: status on an empty environment, and the exit codes of the refusals --------------------
@@ -359,24 +489,28 @@ refused_unseen() {
   run ! grep -q "^kubectl -n" "$LOG"
 }
 
-@test "delete with no terminal and no --yes exits 2 naming --yes and LIB_ASSUME_YES, and uninstalls nothing" {
+@test "delete with no terminal exits 2 naming LIB_BREAK_GLASS=k8s-delete (--yes does not cover it), and uninstalls nothing" {
   command -v setsid >/dev/null || skip "setsid is missing"
-  run --separate-stderr setsid -w bash "$SCRIPT" delete --env qa --release svc
+  run --separate-stderr setsid -w bash "$SCRIPT" delete --env qa --release svc --yes
   [ "$status" -eq 2 ]
-  [[ "$stderr" == *"❌ "*"--yes"*"LIB_ASSUME_YES=true"* ]]
+  [[ "$stderr" == *"LIB_BREAK_GLASS=k8s-delete"* ]]
   run ! grep -q "^helm uninstall" "$LOG"
 }
 
-@test "delete with LIB_ASSUME_YES=true and no terminal uninstalls" {
+@test "delete with LIB_ASSUME_YES=true and no terminal still uninstalls nothing" {
   command -v setsid >/dev/null || skip "setsid is missing"
   LIB_ASSUME_YES=true run setsid -w bash "$SCRIPT" delete --env qa --release svc
-  [ "$status" -eq 0 ]
-  grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+  [ "$status" -eq 2 ]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any call, and its text is never printed" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=SENTINEL refused_unseen "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds" status --env qa --release svc
 }
 
 @test "--only is checked before the cluster: with no reachable cluster an unknown name exits 2, not 1" {
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\n[[ "$1" != cluster-info ]] || exit 1\n' > "$B/kubectl"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"get --raw"*) exit 1 ;; esac\n' > "$B/kubectl"
   run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
   [ "$status" -eq 2 ]
   [[ "$stderr" == *"unknown step in --only "*"; valid: "* ]]
@@ -517,7 +651,7 @@ PY
 # option_names FILE — the option names in FILE's parse loop, read from its case patterns: --foo), -f|--foo) and
 # --foo=*). An option added later is covered by the tests below without a change here.
 option_names() {
-  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)?[|)]' | tr -d '=*|)' | sort -u
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)? ?[|)]' | tr -d '=*|) ' | sort -u
 }
 
 @test "the reader of the option names finds every form of a case pattern, --foo=*) too" {
@@ -533,7 +667,7 @@ option_names() {
   bad=()
   for o in $opts; do
     case "$o" in
-      -h|--help|--no-wait|--dry-run|-y|--yes) takes=no ;;
+      -h|--help|--no-wait|--dry-run|-y|--yes|-v|--verbose) takes=no ;;
       *) takes=yes ;;
     esac
     run --separate-stderr bash "$SCRIPT" apply --env dev "$o=secrets.pw=SENTINEL-hunter"
@@ -658,4 +792,114 @@ option_names() {
   run bash "$SCRIPT" apply --env dev --release svc --no-wait --values a=b.yaml
   [ "$status" -eq 0 ]
   grep -q "^helm upgrade --install svc .*-f a=b.yaml " "$LOG"
+}
+
+# ---- the shell standard: tools, the reader of services.yaml, the context, the request limit ----------------------
+load lib/stubs
+
+@test "a missing tool exits 127 and names it, with no cluster call" {
+  local t
+  for t in helm kubectl; do
+    : > "$LOG"
+    # shellcheck disable=SC2034 # read by stubs_path_without in lib/stubs.bash
+    ( STUB_BIN="$B"; stubs_path_without "$t"; ln -sf "$(PATH="$ORIG_PATH" command -v yq)" "$BATS_TEST_TMPDIR/curated-path/yq"
+      run -127 --separate-stderr bash "$SCRIPT" status --env qa --release svc
+      [ "$status" -eq 127 ] && [[ "$stderr" == *"missing tool(s): ${t}"* ]] ) || return 1
+    [ ! -s "$LOG" ]
+  done
+}
+
+@test "a services.yaml that breaks half-way is an error with the parser's reason, not a shorter list of services" {
+  local svc="$BATS_TEST_TMPDIR/services.yaml"
+  printf 'namespace: svc-qa\nservices:\n  - key: backend\n    workload: be\n  - just-a-word\n' > "$svc"
+  LIB_SERVICES_YAML="$svc" run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"cannot read ${svc}: "*"AttributeError"* ]]
+  [[ "$stderr" != *"Traceback"* ]]
+  run ! grep -qE "^(kubectl|helm) " "$LOG"
+  printf 'services: [\n' > "$svc"
+  LIB_SERVICES_YAML="$svc" run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"cannot read ${svc}: "* && "$stderr" != *"no services defined"* ]]
+}
+
+@test "the banner of every action names the kube context, the release and the namespace, in a dry run too" {
+  local a
+  for a in "apply --no-wait" "apply --dry-run" "wait" "status" "status --dry-run" "delete" "delete --dry-run"; do
+    # shellcheck disable=SC2086
+    LIB_BREAK_GLASS=k8s-delete run bash "$SCRIPT" $a --env qa --release svc
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"context=stub-ctx"*"ns=svc-qa"* ]]
+    [[ "$output" != *"stub.invalid"* ]]
+  done
+  LIB_BREAK_GLASS=k8s-delete run bash "$SCRIPT" delete --yes --env qa --release svc
+  [[ "$output" == *"release=svc"* ]]
+}
+
+@test "the context is 'unknown' when kubectl has none" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\ncase "$*" in *"config current-context"*) exit 1 ;; *"--raw /version"*) echo "{\\"gitVersion\\":\\"v1\\"}" ;; esac\n' > "$B/kubectl"
+  run bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"context=unknown"* ]]
+}
+
+@test "delete asks its break-glass question with the context named, and a decline is exit 0 with nothing uninstalled" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  grep -q "context stub-ctx" "$tty"
+  grep -q "svc-qa" "$tty"
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "the short reads of status carry the request limit; the rollout wait does not" {
+  run bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  [ "$(grep -cE "^kubectl (.* )?get .*--request-timeout=30s" "$LOG")" -eq 4 ]
+  run ! grep -q "rollout status.*request-timeout" "$LOG"
+  : > "$LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" status --env qa --release svc
+  grep -q "get namespace svc-qa -o name --request-timeout=9s" "$LOG"
+  run bash "$SCRIPT" status --env qa --release svc --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kubectl -n svc-qa get deployment"* ]]
+}
+
+@test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused in a dry run too" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=SENTINEL refused_unseen "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds" status --env qa --release svc --dry-run
+}
+
+@test "the help and the header say that a --set value is visible to other processes, and name --values for a secret" {
+  run bash "$SCRIPT" --help
+  [[ "$output" == *"--set"*"visible to other processes"*"--values"* ]]
+  [[ "$output" == *"sops exec-file"* ]]
+  run grep -c "visible to other processes" "$SCRIPT"
+  [ "$output" -ge 2 ]
+}
+
+@test "a warning of the Python reader changes nothing: its stderr is not part of the list of services" {
+  local svc="$BATS_TEST_TMPDIR/services.yaml" real
+  printf 'namespace: svc-qa\nservices:\n  - key: backend\n    workload: be\n' > "$svc"
+  real="$(PATH="$ORIG_PATH" command -v python3)"
+  printf '#!/usr/bin/env bash\necho "fx-warning: stray" >&2\nexec "%s" "$@"\n' "$real" > "$B/python3"
+  chmod +x "$B/python3"
+  LIB_SERVICES_YAML="$svc" PYTHONWARNINGS=default run --separate-stderr bash "$SCRIPT" status --env qa --release svc --only nosuch
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"valid: backend"* ]]
+  [[ "$output$stderr" != *"fx-warning"* ]]
+}
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  export LIB_TS=0   # no clock times (the banner's own is replaced below): the two runs may fall into different seconds
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc
+  [ "$status" -eq 0 ]
+  plain_out="$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" status --env qa --release svc -v
+  [ "$status" -eq 0 ]
+  [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl get namespace svc-qa "* || "$stderr" == *"▷ kubectl get namespace svc-qa"* ]]
+  [[ "$stderr" == *"▷ kubectl config current-context"* ]]
 }

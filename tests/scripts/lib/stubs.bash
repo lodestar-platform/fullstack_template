@@ -57,3 +57,16 @@ stub_nosleep() { stub sleep 'exit 0'; }
 stub_calls() { cat "$STUB_LOG"; }
 
 stub_called() { grep -qF -- "$1" "$STUB_LOG"; }
+
+# help_without_tools SCRIPT — SCRIPT --help under a PATH of bash, sed, grep, awk, cat, dirname and basename only (no
+# other tool is reachable, so none can be called): it exits 0 and prints the usage on stdout. Needs bats 1.5 (--separate-stderr).
+# shellcheck disable=SC2154 # run sets status and output
+help_without_tools() {
+  local sb="$BATS_TEST_TMPDIR/help-path" t ln
+  ln="$(PATH=/usr/bin:/bin command -v ln)"
+  mkdir -p "$sb"
+  for t in bash sed grep awk cat dirname basename; do "$ln" -sf "$(PATH=/usr/bin:/bin command -v "$t")" "$sb/$t"; done
+  run --separate-stderr env -i HOME="$BATS_TEST_TMPDIR" PATH="$sb" "$sb/bash" "$1" --help
+  [ "$status" -eq 0 ]
+  [[ "${output,,}" == *usage* ]]
+}

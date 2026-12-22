@@ -6,16 +6,30 @@
 # apt wait for the lock and bound its own downloads, and (2) gives each attempt a limit that fits a slow mirror, so the
 # limit only guards a real hang. Run it from the directory whose Playwright is installed.
 #
-# Usage: playwright-deps.sh      (CI only: it writes an apt drop-in)
-set -euo pipefail
+# Usage: playwright-deps.sh      (CI only: it writes an apt drop-in; -h or --help prints the usage)
+#
+# Exit codes: 2 outside GitHub Actions or with an argument, 127 a missing tool, otherwise the install's own code.
+set -Eeuo pipefail
+set -o errtrace
 
 ATTEMPTS=2
 DELAY_SECONDS=30
 LIMIT=600
 
-[[ "${GITHUB_ACTIONS:-}" == "true" ]] || { echo "playwright-deps.sh: runs on a GitHub Actions runner only; it changes apt's configuration" >&2; exit 1; }
-
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+source "${here}/../lib/common.sh"
+trap 'lib_err_trap "playwright-deps" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+
+case "${1:-}" in
+  -h|--help) echo "Usage: playwright-deps.sh      (CI only: writes an apt drop-in, then installs Playwright's Chromium system dependencies)"; exit 0 ;;
+esac
+if (( $# > 0 )); then
+  fail "playwright-deps.sh takes no argument"
+  exit 2
+fi
+[[ "${GITHUB_ACTIONS:-}" == "true" ]] || { fail "playwright-deps.sh: runs on a GitHub Actions runner only; it changes apt's configuration"; exit 2; }
+need_tool sudo pnpm
 conf_dir="${APT_CONF_DIR:-/etc/apt/apt.conf.d}"
 
 # Rewriting the same file is harmless.
@@ -29,4 +43,6 @@ Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";
 CONF
 
-exec bash "${here}/retry.sh" "${ATTEMPTS}" "${DELAY_SECONDS}" "${LIMIT}" pnpm exec playwright install-deps chromium
+status=0
+bash "${here}/retry.sh" "${ATTEMPTS}" "${DELAY_SECONDS}" "${LIMIT}" pnpm exec playwright install-deps chromium || status=$?
+exit "${status}"

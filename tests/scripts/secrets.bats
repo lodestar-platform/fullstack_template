@@ -16,7 +16,7 @@ setup() {
   stubs_init
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
-  unset DRY_RUN LIB_ASSUME_YES STUB_UID
+  unset DRY_RUN LIB_ASSUME_YES LIB_BREAK_GLASS STUB_UID
   export DEPLOY_RELEASE=demo
   SEC="$(sed -n 's/^SECRET_NAME="\(.*\)"$/\1/p' "$SCRIPT")"
   SVC="$BATS_TEST_TMPDIR/services.yaml"
@@ -30,6 +30,7 @@ setup() {
   #   STUB_GET_ERR makes that look fail with the given text instead (forbidden, no answer).
   #   "create -f -" and "patch secret" decode the JSON on stdin into got/KEY, byte for byte, and keep it as
   #   got/create.json or got/patch.json, so a test can check what kubectl received. Their argv is in $STUB_LOG.
+  #   "config current-context" prints STUB_CONTEXT (default fx-context).
   #   STUB_CREATE_ERR makes create fail with that text; STUB_PATCH_ERR does the same for patch.
   #   STUB_WRITE_FAIL / STUB_WRITE_WARN make a write fail with a value-bearing dump, or warn.
   GOT="$BATS_TEST_TMPDIR/got"
@@ -63,6 +64,13 @@ write_stub() {
   fi
 }
 case " $* " in
+  *" config current-context "*)
+    [[ -z "${STUB_NO_CONTEXT:-}" ]] || exit 1
+    if [[ -n "${STUB_CONTEXT_THEN:-}" && -e "$(dirname "$STUB_LOG")/context.seen" ]]; then printf "%s\n" "$STUB_CONTEXT_THEN"
+    else : > "$(dirname "$STUB_LOG")/context.seen"; printf "%s\n" "${STUB_CONTEXT-fx-context}"; fi ;;
+  *" get --raw /version "*)
+    [[ -z "${STUB_NO_CONTEXT:-}${STUB_NO_CLUSTER:-}" ]] || exit 1
+    printf "{\"gitVersion\":\"v1\"}\n" ;;
   *" get secret "*" -o json "*)
     if [[ -n "${STUB_SIGNIN:-}" ]]; then
       printf "To sign in, use the code fx-device-code\n" >&2
@@ -86,14 +94,57 @@ esac'
   STUB_UID=0 run bash "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: secrets.sh [action] [options]"* ]]
-  [[ "$output" == *"./scripts/secrets.sh delete --env dev --yes"* ]]
+  [[ "$output" == *"./scripts/secrets.sh delete --env dev"* ]]
+  [[ "$output" == *"LIB_BREAK_GLASS=secrets-delete"* ]]
   run ! grep -q "^kubectl" "$STUB_LOG"
 }
 
-@test "an unknown option exits 1 and names it" {
+@test "an unknown option exits 2 and names it; an unknown word exits 2 and is not printed" {
   run bash "$SCRIPT" --bogus
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ Unknown option: --bogus (try --help)"* ]]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"❌ unknown option '--bogus' (try --help)"* ]]
+  run bash "$SCRIPT" fx-nosuch-action
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unexpected argument"* && "$output" != *"fx-nosuch-action"* ]]
+  run ! grep -q "^kubectl" "$STUB_LOG"
+}
+
+@test "an option without its value or with an empty one exits 2, names the option and never calls kubectl" {
+  local o
+  for o in -e -n -s -f --key --required; do
+    run bash "$SCRIPT" update "$o"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"${o} needs a value"* ]]
+    run bash "$SCRIPT" update "$o" ''
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"${o} needs a value"* ]]
+  done
+  run ! grep -q "^kubectl" "$STUB_LOG"
+}
+
+@test "a value that looks like an option is refused, so the next option's value is not taken: its text is not printed" {
+  run bash "$SCRIPT" update --key --dry-run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--key needs a value"* ]]
+}
+
+@test "a namespace that is no DNS-1123 label and a Secret name that is no subdomain exit 2 before kubectl, text unprinted" {
+  local bad
+  for bad in Bad_Name 'a b' "$(printf 'a%.0s' $(seq 1 64))"; do
+    run bash "$SCRIPT" show -n "$bad"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"--namespace must be a DNS-1123 label"* && "$output" != *"Bad_Name"* ]]
+  done
+  for bad in Bad_Name 'a b' .a a. a..b "$(printf 'a%.0s' $(seq 1 254))"; do
+    run bash "$SCRIPT" show -n ns1 -s "$bad"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"--secret must be a DNS-1123 subdomain"* && "$output" != *"Bad_Name"* ]]
+  done
+  run bash "$SCRIPT" show -n ns1 -e Bad_Name
+  [ "$status" -eq 2 ]
+  run ! grep -q "^kubectl" "$STUB_LOG"
+  run bash "$SCRIPT" show -n ns1 -s tls.fx-a.b
+  [ "$status" -eq 0 ]
 }
 
 @test "as root it refuses before any kubectl call" {
@@ -120,7 +171,8 @@ esac'
   run bash "$SCRIPT" update -n ns1 --key DB_PASSWORD=fx-secret-value --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"ns=ns1  secret=${SEC}  keys=1"* ]]
-  [[ "$output" == *"DB_PASSWORD -> fx****"* ]]
+  [[ "$output" == *"DB_PASSWORD -> ****"* ]]
+  [[ "$output" != *"fx****"* ]]
   [[ "$output" == *"dry-run: the Secret ${SEC} does not exist in ns1: it would be created with DB_PASSWORD"* ]]
   [[ "$output" == *"⚠  --key: the value is visible to other processes; use -f FILE"* ]]
   [[ "$output" == *"⚠  dry-run: nothing was written"* ]]
@@ -132,9 +184,10 @@ esac'
   run bash "$SCRIPT" update -n ns1 -s my-secret -f "$ENVF" --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"secret=my-secret  keys=3"* ]]
-  [[ "$output" == *"DB_USER -> fx****"* ]]
-  [[ "$output" == *"DB_PASSWORD -> fx****"* ]]
-  [[ "$output" == *"TOKEN -> fx****"* ]]
+  [[ "$output" == *"DB_USER -> ****"* ]]
+  [[ "$output" == *"DB_PASSWORD -> ****"* ]]
+  [[ "$output" == *"TOKEN -> ****"* ]]
+  [[ "$output" != *"fx****"* ]]
   for v in fxuser fx-pass-1234 fx-token-5678; do [[ "$output" != *"$v"* ]]; done
 }
 
@@ -155,16 +208,16 @@ esac'
   [ "$status" -eq 0 ]
 }
 
-@test "update rejects a --key without '=' and a key that is not an identifier" {
+@test "update rejects a --key without '=' and a key that is not an identifier with exit 2" {
   run bash "$SCRIPT" update -n ns1 --key fx-pasted-value --dry-run
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"❌ --key #1 expects KEY=VALUE and has no '='"* ]]
   [[ "$output" != *"fx-pasted-value"* ]]
   run bash "$SCRIPT" update -n ns1 --key A=fx-a --key 1bad=x --dry-run
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"❌ --key #2: the key must be a letter or _, then letters, digits or _"* ]]
   run bash "$SCRIPT" update -n ns1 --key 'postgres://app:fx-pw@db/app?sslmode=require' --dry-run
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"❌ --key #1: the key must be"* ]]
   [[ "$output" != *"fx-pw"* ]]
 }
@@ -181,11 +234,11 @@ esac'
   [[ "$output" == *"✅ secret ${SEC} updated (3 keys)"* ]]
   grep -q "^kubectl -n ns1 get secret ${SEC} -o json" "$STUB_LOG"
   grep -q "^kubectl create -n ns1 -f -" "$STUB_LOG"
+  [[ "$output" != *"kept"* ]]
   run ! grep -q "^kubectl patch" "$STUB_LOG"
   [ "$(cat "$GOT/DB_USER")" = "fxuser" ]
   [ "$(cat "$GOT/DB_PASSWORD")" = "fx-pass-1234" ]
   [ "$(cat "$GOT/TOKEN")" = "fx-token-5678" ]
-  [[ "$output" != *"kept"* ]]
   out="$output"
   for v in fxuser fx-pass-1234 fx-token-5678; do
     [[ "$out" != *"$v"* ]]
@@ -277,13 +330,13 @@ esac'
   done
 }
 
-@test "a missing base64 or tr ends with exit 127 and no kubectl call" {
+@test "a missing base64, tr, python3 or kubectl ends with exit 127 and no kubectl call" {
   local t orig="$PATH"
-  for t in base64 tr python3; do
+  for t in base64 tr python3 kubectl; do
     PATH="$orig"
     stubs_path_without "$t"
     run -127 bash "$SCRIPT" update -n ns1 --key A=fx-a
-    [[ "$output" == *"missing required command(s): ${t}"* ]]
+    [[ "$output" == *"missing tool(s): ${t}"* ]]
     run ! grep -q "^kubectl" "$STUB_LOG"
   done
 }
@@ -327,8 +380,8 @@ esac'
   [ "$status" -eq 1 ]
   [[ "$output" == *'secrets "fx" is forbidden: User "fx-user" cannot get resource "secrets"'* ]]
   [ "$(grep -c 'is forbidden' <<< "$output")" -eq 1 ]
-  run ! grep -qE "^kubectl (create|patch)" "$STUB_LOG"
   [[ "$output" != *"fx-b"* ]]
+  run ! grep -qE "^kubectl (create|patch)" "$STUB_LOG"
 }
 
 @test "a Secret that another tool owns gets a warning with the owner's name" {
@@ -479,11 +532,13 @@ esac'
   [[ "$output" == *"- A -> ****"* ]]
   [[ "$output" == *"- B -> ****"* ]]
   [[ "$output" != *"ZmFrZQ"* ]]
+  grep -q "get secret ${SEC} -o jsonpath={.data} --request-timeout=30s" "$STUB_LOG"
   stub_called "kubectl -n ns1 get secret ${SEC} -o jsonpath={.data}"
 }
 
 @test "show on a missing Secret exits 1 and points at update" {
-  STUB_GET_FAIL=1 run bash "$SCRIPT" show -n ns1 -s gone
+  stub kubectl 'case " $* " in *" get secret "*) echo "Error from server (NotFound): secrets \"gone\" not found" >&2; exit 1 ;; esac'
+  run bash "$SCRIPT" show -n ns1 -s gone
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ secret gone not found in ns1 (create it with: secrets.sh update)"* ]]
 }
@@ -497,16 +552,122 @@ esac'
 @test "delete --dry-run confirms nothing and deletes nothing" {
   run bash "$SCRIPT" delete -n ns1 --dry-run
   [ "$status" -eq 0 ]
-  [[ "$output" == *"(dry-run) would confirm: delete secret ${SEC} from ns1?"* ]]
+  [[ "$output" == *"(dry-run) would require break-glass consent: secrets-delete"* ]]
   [[ "$output" == *"⇢ kubectl delete secret ${SEC} -n ns1"* ]]
-  run ! grep -q "^kubectl" "$STUB_LOG"
+  [[ "$output" == *"dry-run: would delete secret ${SEC} from ns1; nothing was deleted"* ]]
+  [[ "$output" != *"deleted"*"✅"* && "$output" != *"✅ secret"* ]]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
-@test "delete --yes skips the prompt and deletes the Secret" {
-  run bash "$SCRIPT" delete -n ns1 -s fx-s --yes
+@test "delete with the right LIB_BREAK_GLASS and --yes deletes the Secret, with no terminal" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_BREAK_GLASS=secrets-delete run setsid -w bash "$SCRIPT" delete -n ns1 -s fx-s --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"✅ secret fx-s deleted"* ]]
+  [ "$(grep -c "^kubectl delete" "$STUB_LOG")" -eq 1 ]
   stub_called "kubectl delete secret fx-s -n ns1"
+}
+
+@test "delete --yes alone, with no terminal, exits 2, names LIB_BREAK_GLASS=secrets-delete and deletes nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run --separate-stderr setsid -w bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"LIB_BREAK_GLASS=secrets-delete"* ]]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "LIB_BREAK_GLASS with 1, true or the other script's name does not consent" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  local v
+  for v in 1 true k8s-delete; do
+    LIB_BREAK_GLASS="$v" run setsid -w bash "$SCRIPT" delete -n ns1 --yes
+    [ "$status" -eq 2 ]
+  done
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "the typed operation name on the terminal deletes; yes typed deletes nothing and exits 0" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'secrets-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^kubectl delete" "$STUB_LOG")" -eq 1 ]
+  : > "$STUB_LOG"
+  printf 'yes\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1 --yes
+  [ "$status" -eq 0 ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "--yes on a terminal prints one line saying it does not answer, then the question names context, namespace and Secret" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run --separate-stderr bash "$SCRIPT" delete -n ns1 -s sec1 --yes
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- "--yes does not answer" <<<"$stderr")" -eq 1 ]
+  grep -q "context fx-context" "$tty"
+  grep -q "ns1" "$tty"
+  grep -q "sec1" "$tty"
+  grep -q "type secrets-delete to proceed" "$tty"
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "the question shows no Secret value" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  STUB_SECRET_DATA='{"K":"SENTINEL"}' LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n ns1
+  [ "$status" -eq 0 ]
+  grep -q "type secrets-delete to proceed" "$tty"
+  [[ "$output" != *SENTINEL* ]]
+  run ! grep -q SENTINEL "$tty"
+}
+
+@test "delete names the context it read once, in the question, the log and the kubectl call, though the current context changes" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  STUB_CONTEXT=dev STUB_CONTEXT_THEN=prod LIB_BREAK_GLASS=secrets-delete run setsid -w bash "$SCRIPT" delete -n ns1 -s fx-s --yes
+  [ "$status" -eq 0 ]
+  grep -q "^kubectl delete secret fx-s -n ns1 --context dev$" "$STUB_LOG"
+  [[ "$output" == *"kubectl delete secret fx-s -n ns1 --context dev"* && "$output" == *"context=dev"* ]]
+  [[ "$output" != *prod* ]]
+}
+
+@test "delete with no current context or a cluster that does not answer stops before the question" {
+  local tty="$BATS_TEST_TMPDIR/tty" v
+  printf 'secrets-delete\n' > "$tty"
+  for v in STUB_NO_CONTEXT STUB_NO_CLUSTER; do
+    env "$v=1" LIB_TEST_ONLY_TTY_DEVICE="$tty" bash "$SCRIPT" delete -n ns1 > "$BATS_TEST_TMPDIR/out" 2>&1 && return 1
+    grep -q "Kubernetes cluster did not answer" "$BATS_TEST_TMPDIR/out"
+    run ! grep -q "to proceed" "$BATS_TEST_TMPDIR/out"
+  done
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+  [ "$(cat "$tty")" = "secrets-delete" ]
+}
+
+@test "delete --dry-run with no context leaves the context flag out" {
+  STUB_NO_CONTEXT=1 run bash "$SCRIPT" delete -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"kubectl delete secret ${SEC} -n ns1"* && "$output" != *"--context"* ]]
+}
+
+@test "delete --dry-run with no terminal exits 0 and calls no delete" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run setsid -w bash "$SCRIPT" delete -n ns1 --dry-run
+  [ "$status" -eq 0 ]
+  run ! grep -q "^kubectl delete" "$STUB_LOG"
+}
+
+@test "a bad namespace or a missing kubectl stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'secrets-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete -n Bad_NS
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  local orig="$PATH"
+  stubs_path_without kubectl
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run -127 bash "$SCRIPT" delete -n ns1
+  PATH="$orig"
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  [ "$(cat "$tty")" = "secrets-delete" ]
 }
 
 @test "delete answered no (not a terminal) aborts with exit 0 and deletes nothing" {
@@ -515,26 +676,131 @@ esac'
   run ! grep -q "^kubectl delete" "$STUB_LOG"
 }
 
-@test "delete with no terminal and no --yes exits 2, names --yes and LIB_ASSUME_YES, and deletes nothing" {
-  command -v setsid >/dev/null || skip "setsid is missing"
-  run --separate-stderr setsid -w bash "$SCRIPT" delete -n ns1
-  [ "$status" -eq 2 ]
-  [[ "$stderr" == *"--yes"* && "$stderr" == *"LIB_ASSUME_YES=true"* ]]
-  run ! grep -q "^kubectl delete" "$STUB_LOG"
-}
-
 # ---- T2j2: exit codes of delete and of signals ----------------------------------------------------
 # A kubectl that signals its parent (the script) and then lingers, so the script gets the signal while blocked in it.
 stub_kubectl_signals() {
-  stub kubectl 'case " $* " in *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
+  stub kubectl 'case " $* " in *" get --raw /version "*) printf "{\"gitVersion\":\"v1\"}\n" ;; *" delete secret "*) kill -s "$STUB_SIG" "$PPID"; sleep 1 ;; esac'
 }
 
 @test "INT exits 130, TERM 143 and HUP 129, while the script is blocked in kubectl" {
   stub_kubectl_signals
-  STUB_SIG=INT run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=INT LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 130 ]
-  STUB_SIG=TERM run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=TERM LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 143 ]
-  STUB_SIG=HUP run bash "$SCRIPT" delete -n ns1 --yes
+  STUB_SIG=HUP LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" delete -n ns1 --yes
   [ "$status" -eq 129 ]
+}
+
+@test "show names the cause when the read fails for a reason other than not found, on one capped line" {
+  stub kubectl 'case " $* " in *" get secret "*) printf "Error from server (Forbidden): secrets is forbidden\n%s\n" "$(printf "x%.0s" $(seq 1 400))" >&2; exit 1 ;; esac'
+  run bash "$SCRIPT" show -n ns1 -s sec1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ could not read secret sec1 in ns1: Error from server (Forbidden): secrets is forbidden xxx"*"…" ]]
+  [ "${#lines[@]}" -le 6 ]
+  [[ "$output" != *"not found in ns1"* ]]
+}
+
+@test "show keeps the not-found message when the cluster says NotFound" {
+  stub kubectl 'case " $* " in *" get secret "*) echo "Error from server (NotFound): secrets \"sec1\" not found" >&2; exit 1 ;; esac'
+  run bash "$SCRIPT" show -n ns1 -s sec1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ secret sec1 not found in ns1 (create it with: secrets.sh update)"* ]]
+}
+
+@test "show: no answer at all (an empty message) is not called not found" {
+  stub kubectl 'case " $* " in *" get secret "*) exit 1 ;; esac'
+  run bash "$SCRIPT" show -n ns1 -s sec1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not read secret sec1 in ns1"* ]]
+  [[ "$output" != *"not found in ns1"* ]]
+}
+
+@test "show: a plugin that is not found, a timeout and a refusal are not called not found" {
+  local m
+  for m in 'error: exec plugin: executable fx-login not found in $PATH' 'Unable to connect to the server: net/http: request canceled (Client.Timeout exceeded)' 'error: You must be logged in to the server (Unauthorized)'; do
+    STUB_MSG="$m" stub kubectl 'case " $* " in *" get secret "*) printf "%s\n" "$STUB_MSG" >&2; exit 1 ;; esac'
+    STUB_MSG="$m" run bash "$SCRIPT" show -n ns1 -s sec1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"could not read secret sec1 in ns1: "* ]]
+    [[ "$output" != *"not found in ns1"* ]]
+  done
+}
+
+@test "the look and the show carry the request limit; a bad limit exits 2 before any kubectl call" {
+  run bash "$SCRIPT" update -n ns1 --key A=fx-a
+  [ "$status" -eq 0 ]
+  grep -qE "^kubectl -n ns1 get secret ${SEC} -o json .*--request-timeout=30s" "$STUB_LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT" show -n ns1
+  grep -q "get secret ${SEC} -o jsonpath={.data} --request-timeout=7s" "$STUB_LOG"
+  : > "$STUB_LOG"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=0 run bash "$SCRIPT" show -n ns1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* ]]
+  run ! grep -q "^kubectl" "$STUB_LOG"
+}
+
+@test "a write carries no request limit (only the reads do)" {
+  run bash "$SCRIPT" update -n ns1 --key A=fx-a
+  [ "$status" -eq 0 ]
+  [ "$(grep -cE '^kubectl (create|patch|delete)' "$STUB_LOG")" -eq 1 ]
+  [ "$(grep -E '^kubectl (create|patch|delete)' "$STUB_LOG" | grep -c 'request-timeout' || true)" -eq 0 ]
+}
+
+@test "the mask shows nothing of a value: not its first characters, not its length" {
+  run bash "$SCRIPT" update -n ns1 --key LONGV=fx-long-secret-value-1234 --key SHORTV=ab --key ONE=z --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"LONGV -> ****"* && "$output" == *"SHORTV -> ****"* && "$output" == *"ONE -> ****"* ]]
+  [[ "$output" != *"fx****"* && "$output" != *"ab****"* && "$output" != *"z****"* ]]
+}
+
+@test "an empty value is written, with a warning that names the key and never a value" {
+  run bash "$SCRIPT" update -n ns1 --key EMPTY= --key FULL=fx-full-value
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"⚠  the value of EMPTY is empty: it is written as an empty value"* ]]
+  [[ "$output" != *"FULL is empty"* ]]
+  [ -e "$GOT/EMPTY" ] && [ ! -s "$GOT/EMPTY" ]
+  printf 'FROMFILE=\nOTHER=fx-o\n' > "$BATS_TEST_TMPDIR/e.env"
+  run bash "$SCRIPT" update -n ns1 -f "$BATS_TEST_TMPDIR/e.env" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the value of FROMFILE is empty"* ]]
+}
+
+@test "the banner names the kube context, the namespace and the Secret, in a dry run too, and nothing of the kubeconfig" {
+  local cmd
+  for cmd in "update --key A=fx-a" "update --key A=fx-a --dry-run" "show" "delete" "delete --dry-run"; do
+    # shellcheck disable=SC2086
+    LIB_BREAK_GLASS=secrets-delete run bash "$SCRIPT" $cmd -n ns1 -s sec1
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"context=fx-context"*"ns=ns1"*"secret=sec1"* ]]
+  done
+  STUB_CONTEXT='' run bash "$SCRIPT" show -n ns1
+  [[ "$output" == *"context=unknown"* ]]
+  run ! grep -qE "config view|--minify|server" "$STUB_LOG"
+}
+
+@test "a signal during the look removes the script's own temporary files" {
+  mkdir -p "$BATS_TEST_TMPDIR/tmpd"
+  stub kubectl 'case " $* " in
+  *" get secret "*" -o json "*)
+    p=$PPID
+    while q="$(awk "{print \$4}" "/proc/$p/stat")"; tr "\0" " " < "/proc/$q/cmdline" | grep -q "secrets.sh"; do p=$q; done
+    kill -s TERM "$p"; sleep 1 ;;
+esac'
+  TMPDIR="$BATS_TEST_TMPDIR/tmpd" run bash "$SCRIPT" update -n ns1 --key A=fx-a
+  [ "$status" -eq 143 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmpd")" ]
+}
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  export LIB_TS=0   # no clock times (the banner's own is replaced below): the two runs may fall into different seconds
+  run --separate-stderr bash "$SCRIPT" show -n ns1
+  [ "$status" -eq 0 ]
+  plain_out="$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" show -n ns1 --verbose
+  [ "$status" -eq 0 ]
+  [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl -n ns1 get secret ${SEC} -o jsonpath=\{.data\} "* ]]
+  [[ "$stderr" != *"ZmFrZQ"* ]]
 }

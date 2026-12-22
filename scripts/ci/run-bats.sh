@@ -7,7 +7,7 @@
 #   -j JOBS  how many run at the same time, 1 to 99 (default: the number of processors)
 # Files that share something outside their temp folders carry the same line "# bats-group: NAME" near the top;
 # they run in one process, one after the other. Needs bats (scripts/tools.sh install bats).
-# Exit: 0 every test passed; 1 a test failed, a bats process ended early, or no test ran; 2 misuse, or no bats
+# Exit codes: 0 every test passed; 1 a test failed, a bats process ended early, or no test ran; 2 misuse, or no bats
 # file at PATH; 127 bats is missing; 130, 143 or 129 after INT, TERM or HUP (Ctrl-C also stops the files that
 # are running; a signal to this process alone takes effect when they are done).
 set -Eeuo pipefail

@@ -174,3 +174,31 @@ track() { mkdir -p "$(dirname "$1")"; echo "echo hi" > "$1"; git add "$1"; }
   run bash "$SCRIPT"
   [ "${lines[0]}" = "shellchecking 1 *.sh and 0 *.bats (default level; .bats parsed as bash)" ]
 }
+
+@test "a name with an umlaut or a blank reaches shellcheck whole, not quoted by git" {
+  track "grün.sh"
+  track "a b.sh"
+  stub shellcheck 'for a; do [[ "$a" == -* || -f "$a" ]] || { echo "no such file: $a" >&2; exit 2; }; done'
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$STUB_LOG")" = "shellcheck a b.sh grün.sh" ]
+}
+
+@test "git failing after a part of the list: exit 1, nothing is linted" {
+  stub git 'printf "a.sh\0"; exit 128'
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"git ls-files failed"* ]]
+  run ! stub_called "shellcheck"
+}
+
+@test "a shellcheck that is not there: the tool named, the install hint, exit 127" {
+  track a.sh
+  run -127 bash "$SCRIPT" nosuch-shellcheck
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"shell-lint: nosuch-shellcheck not found: run make tools"* ]]
+}
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  help_without_tools "$SCRIPT"
+}

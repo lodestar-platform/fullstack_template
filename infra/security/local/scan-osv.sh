@@ -28,6 +28,7 @@ set -Eeuo pipefail
 # This script lives in infra/security/local/, so _helpers.sh is one level up.
 # shellcheck source=/dev/null
 source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
+: "${DRY_RUN?set by _helpers.sh}"
 trap 'trap_err' ERR
 
 # --help short-circuit (usage() is defined above).
@@ -37,6 +38,9 @@ Usage: scan-osv.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 
 Source-level SCA + known-malicious (OSV-Scanner / OSV.dev). Advisory: a finding
 is reported, not a hard gate (exit 0).
+
+Exit codes: 0 done, skipped, or findings (advisory; also --help); 1 an OSV-Scanner tool error; 2 a missing jq, or no
+pinned OSV-Scanner version.
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
   REPO_ROOT       repo root            (default: this script's ../..)
@@ -112,6 +116,9 @@ need_cmd jq
 mkdir -p "$OUT_DIR"
 sarif="${OUT_DIR}/osv.sarif.json"
 json="${OUT_DIR}/report.json"
+# An old record must never be taken for this run's: remove it before the scan (not on a dry run).
+# In a folder that is not writable, empty the file in place instead (a failing rm would end the script).
+[[ "$DRY_RUN" == "true" ]] || rm -f -- "$json" 2>/dev/null || : > "$json"
 # OSV-Scanner renamed the exclude flag across v2 minor releases: v2.3.x exposes
 # --experimental-exclude, v2.7.x renamed it to --x-exclude (keeping the old name as
 # a deprecated alias). Probe which flag THIS binary understands so the scan works
@@ -156,6 +163,16 @@ for rc in "$osv_rc" "$json_rc"; do
     exit 1
   fi
 done
+# The chain and the report read a verdict from report.json: add status GREEN or RED to
+# osv-scanner's own JSON and keep every other key (report.sh reads .results). A record that
+# is not valid JSON is left as it is, and the chain then calls it unreadable.
+if [[ "$DRY_RUN" != "true" && -s "$json" ]]; then
+  osv_status=GREEN
+  [ "$osv_rc" -eq 0 ] && [ "$json_rc" -eq 0 ] || osv_status=RED
+  if osv_tmp="$(jq --arg s "$osv_status" '. + {status: $s}' "$json" 2>/dev/null)"; then
+    printf '%s\n' "$osv_tmp" > "$json"
+  fi
+fi
 if [ "$osv_rc" -ne 0 ]; then
   warn "osv-scan reported findings (exit ${osv_rc}) — advisory, not blocking"
 else

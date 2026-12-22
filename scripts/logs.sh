@@ -26,6 +26,9 @@
 #   -c, --container        show only this container name (optional)
 #       --dry-run          print each kubectl command, run nothing
 #   -h, --help
+#
+# Environment
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check (default: 30); a positive whole number, else exit 2
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -33,6 +36,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${LIB_SERVICES_YAML?set by lib/common.sh}" "${C_YEL?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "logs" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_warn "interrupted — stopping log streams"; exit 130' INT TERM
 
@@ -60,7 +64,14 @@ Options:
       --since DUR       only logs newer than DUR (e.g. 30m, 2h)
   -c, --container       show only this container name (optional)
       --dry-run         print each kubectl command, run nothing
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
+
+Environment:
+  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
+
+Exit codes: 0 done (also --help); 1 an unknown option, no namespace or no service found, or the cluster does not
+answer; 2 a bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl or python3 is missing; 130 after INT or TERM.
 
 Examples:
   ./scripts/logs.sh --env dev                       # last 100 lines, all services
@@ -81,6 +92,7 @@ while [[ $# -gt 0 ]]; do
     --since)         SINCE="$2"; shift 2 ;;
     -c|--container)  CONTAINER="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
@@ -137,7 +149,7 @@ trap cleanup_logs EXIT
 declare -a CMD=()
 logs_cmd() {                         # sets CMD to the kubectl logs argv for a workload
   local wl="$1"
-  CMD=(kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix)
+  CMD=(kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix)   # S95: builds the argv; run_read or lib_show_read shows it
   [ -z "${CONTAINER}" ] || CMD+=(-c "${CONTAINER}")
   [ "${TAIL}" = "0" ] || CMD+=("--tail=${TAIL}")
   [ -z "${SINCE}" ] || CMD+=("--since=${SINCE}")
@@ -166,11 +178,11 @@ for i in "${!SVC_KEYS[@]}"; do
   fi
   if [ "${FOLLOW}" = "true" ]; then
     # Background each stream; the EXIT trap stops them all together.
-    ( exec "${CMD[@]}" ) &
+    ( lib_show_read "${CMD[@]}"; exec "${CMD[@]}" ) &
     LOG_PIDS+=("$!")
   else
     lib_sep "▶ ${key} (${wl})"
-    "${CMD[@]}" || log_warn "[${key}] could not read logs (pod may not be running)"
+    run_read "${CMD[@]}" || log_warn "[${key}] could not read logs (pod may not be running)"
   fi
 done
 

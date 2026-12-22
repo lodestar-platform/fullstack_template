@@ -10,7 +10,11 @@
 #
 #   apply    helm upgrade --install the chart (-f values.<env>.yaml)
 #            → roll out + wait Ready for each service (health-gated)
-#   delete   confirm → helm uninstall the release
+#            For --env local it adds --set edge.mode=tunnel (a laptop cluster has no Gateway
+#            API): no HTTPRoute and no Ingress, so reach the app with kubectl port-forward.
+#            A --set edge.mode=... of your own wins. The other environments keep their values.
+#   delete   break-glass consent → helm uninstall the release (the name k8s-delete typed on the
+#            terminal, or LIB_BREAK_GLASS=k8s-delete; --yes does not answer it)
 #   status   one-glance rollup: deployments, pods, services, rollout status
 #   wait     skip install; just wait for every service to be available/Ready
 #
@@ -36,17 +40,29 @@
 #                                 (it may be a password): a printed command, a dry-run line and
 #                                 an error show `--set KEY=***`, so a dry-run line is not runnable as
 #                                 printed. Helm's own error for a malformed --set can show part of it.
+#                                 VALUE is in helm's arguments while helm runs, visible to other processes
+#                                 on this machine: pass a secret through --values (with sops exec-file,
+#                                 above), never through --set.
 #   -n, --namespace NS            target namespace (default: <release>-<env>, per the chart convention)
 #   -t, --timeout SECONDS         per-service rollout/wait timeout   (default: 240)
 #       --no-wait                 apply without waiting for readiness
 #       --only svc1,svc2          restrict to these service keys
 #       --dry-run                 print each helm command, execute nothing
-#   -y, --yes                     assume yes (skip the delete confirmation)
+#   -y, --yes                     assume yes for every question but the delete (that one needs its own consent)
+#   -v, --verbose                 show each kubectl and helm read as a "▷ ..." line on stderr
 #   -h, --help
+#
+# Before the first change the banner names the kube context, the release and the namespace (also with
+# --dry-run), and nothing more of the kubeconfig. The delete question names the context too.
+# With --dry-run the delete asks nothing.
+#
+# Environment
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check and on each short kubectl read, in seconds
+#                                    (default: 30); a positive whole number, else exit 2. A rollout wait has none.
 #
 # Exit status
 #   0 done (also: status of an environment with nothing deployed; a declined delete),
-#   1 failure, 2 refusal or misuse (delete with no terminal and no --yes; an unknown
+#   1 failure, 2 refusal or misuse (delete with no terminal and no LIB_BREAK_GLASS=k8s-delete, --yes is not enough; an unknown
 #   option or --only step; a missing or bad value of an option or a DEPLOY_* variable).
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
@@ -59,7 +75,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/yq.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/manifest.sh"
+: "${LIB_DIR?set by lib/common.sh}" "${LIB_SERVICES_YAML?set by lib/common.sh}"
 trap 'lib_err_trap "k8s-env" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+# The script's own temporary folder (the reader of services.yaml keeps its error text there), removed on exit.
+WORK="$(mktemp -d)"
+exit_hook_add rm -rf -- "${WORK}"
 
 # ---- Defaults ---------------------------------------------------------------
 ACTION="apply"
@@ -105,8 +125,11 @@ print_usage() {
 Usage: k8s-env.sh [action] [options]
 
 Actions (default: apply):
-  apply                 install the chart (helm upgrade --install), wait for all services healthy
-  delete                uninstall the release (asks to confirm)
+  apply                 install the chart (helm upgrade --install), wait for all services healthy.
+                        --env local adds --set edge.mode=tunnel (no Gateway API on a laptop): no route,
+                        so reach the app with kubectl port-forward; your own --set edge.mode wins
+  delete                uninstall the release (type k8s-delete to confirm, or set LIB_BREAK_GLASS=k8s-delete;
+                        --yes does not answer it; with no terminal and no variable: exit 2)
   status                show deployments/pods/services + rollout status
   wait                  only wait for services to become available/Ready
 
@@ -120,20 +143,28 @@ Options:
       --set KEY=VALUE   override a single value, repeatable (added after --values files);
                         this script never prints VALUE (`--set KEY=***`, so a dry-run line is not
                         runnable as printed); helm's own error for a malformed --set can
-                        show part of it
+                        show part of it. VALUE is in helm's arguments and visible to other processes
+                        on this machine: pass a secret with --values, not --set
+                        (sops exec-file FILE 'scripts/k8s-env.sh apply --values {}')
   -n, --namespace NS    target namespace (default: <release>-<env>, per the chart convention)
   -t, --timeout SECS    per-service rollout timeout (default: 240)
       --no-wait         apply but do not wait for readiness
       --only svc1,svc2  restrict to these service keys (e.g. backend,frontend)
       --dry-run         print each helm command, execute nothing
-  -y, --yes             assume yes (skip the delete confirmation)
+  -y, --yes             assume yes for every question but the delete
+  -v, --verbose         show each kubectl and helm read (▷ lines on stderr)
   -h, --help            show this help
+
+Environment:
+  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check and each short kubectl read, in seconds
+                                  (default 30; a bad value exits 2; a rollout wait has none)
 
 Examples:
   ./scripts/k8s-env.sh apply --env qa
   ./scripts/k8s-env.sh --env dev --only backend
   ./scripts/k8s-env.sh status --env production
-  ./scripts/k8s-env.sh delete --env dev --yes
+  ./scripts/k8s-env.sh delete --env dev           # asks you to type k8s-delete
+  LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev   # unattended
   ./scripts/k8s-env.sh apply --env dev --dry-run
 EOF
 }
@@ -166,6 +197,7 @@ while [[ $# -gt 0 ]]; do
     --only)          need_value "$@"; ONLY="$2"; shift 2 ;;
     --no-wait)       NO_WAIT="true"; shift ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     # An unknown argument may be (half of) a --set value, so its text is never printed.
@@ -196,15 +228,21 @@ log_meta "values : ${VALUES_FILE#"${LIB_REPO_ROOT}"/}"
 # ---- Load + normalise services from services.yaml ---------------------------
 declare -a SVC_KEYS=() SVC_WORKLOADS=()
 load_services() {
-  need_cmd python3
-  local rec k wl
-  mapfile -t SVC_RECORDS < <(python3 - "${LIB_SERVICES_YAML}" <<'PY'
+  local rec k wl out
+  # The whole list is built before anything is printed, and the reader's exit code is checked: a file that
+  # breaks half-way must not give a shorter list of services. A failure prints one line with the reason.
+  out="$(python3 - "${LIB_SERVICES_YAML}" 2>"${WORK}/read.err" <<'PY'
 import sys, yaml
-data = yaml.safe_load(open(sys.argv[1])) or {}
-for s in (data.get("services") or []):
-    print("\t".join([str(s.get("key", "")), str(s.get("workload", ""))]))
+try:
+    with open(sys.argv[1]) as fh:
+        data = yaml.safe_load(fh) or {}
+    rows = ["\t".join([str(s.get("key", "")), str(s.get("workload", ""))]) for s in (data.get("services") or [])]
+except Exception as e:
+    sys.exit(type(e).__name__ + ": " + str(e))
+print("\n".join(rows))
 PY
-)
+)" || die "cannot read ${LIB_SERVICES_YAML}: $(lib_oneline "$(cat "${WORK}/read.err")")"
+  mapfile -t SVC_RECORDS <<< "${out}"
   for rec in "${SVC_RECORDS[@]}"; do
     IFS=$'\t' read -r k wl <<< "${rec}"
     [ -n "${k}" ] || continue
@@ -227,7 +265,7 @@ resolve_namespace() {
 }
 
 # ---- Preflight --------------------------------------------------------------
-need_cmd kubectl helm yq
+need_tool kubectl helm yq python3
 load_services
 
 # --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
@@ -240,8 +278,15 @@ if [ -n "${ONLY}" ]; then
   done
 fi
 
-[ "${DRY_RUN}" = "true" ] || require_kube
+need_request_limit --no-text
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
+# A short read gets the limit; a wait, a rollout and a write never do. A dry run prints its commands without it.
+KC_LIMIT=()
+[ "${DRY_RUN}" = "true" ] || { KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"); require_kube; }
 resolve_namespace
+# The kube context, a local read of the kubeconfig. Never the server's address or the user.
+CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
+CONTEXT="${CONTEXT:-unknown}"
 
 # ===========================================================================
 # wait_for_services — roll every (filtered) service out and gate on readiness.
@@ -255,11 +300,13 @@ wait_for_services() {
     fi
     lib_sep "wait: ${key}"
     log_step "kubectl -n ${ns} rollout status deployment/${wl} --timeout=${TIMEOUT}s"
+    # S95: a rollout wait must not run in a dry run, so it stays on run
     if ! run kubectl -n "${ns}" rollout status "deployment/${wl}" --timeout="${TIMEOUT}s"; then
       log_err "rollout for [${key}] did not complete in ${TIMEOUT}s"
       return 1
     fi
     log_step "kubectl -n ${ns} wait for Ready pods (app.kubernetes.io/component=${key})"
+    # S95: a wait must not run in a dry run, so it stays on run
     if ! run kubectl -n "${ns}" wait --for=condition=ready pod \
             -l "app.kubernetes.io/component=${key}" --timeout="${TIMEOUT}s" --all; then
       log_warn "a Ready pod for [${key}] was not observed (check events with: kubectl -n ${ns} describe deploy/${wl})"
@@ -277,7 +324,7 @@ wait_for_services() {
 # Actions
 # ===========================================================================
 cmd_apply() {
-  lib_banner "k8s-env apply" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
+  lib_banner "k8s-env apply" "context=${CONTEXT}  env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
   log_info "values   : ${VALUES_FILE#"$LIB_REPO_ROOT"/}"
   log_info "namespace: ${NAMESPACE}"
 
@@ -288,6 +335,12 @@ cmd_apply() {
   local -a helm=(upgrade --install "${DEPLOY_RELEASE}" "${LIB_CHART_DIR}" -f "${VALUES_FILE}" --history-max "${DEPLOY_HISTORY_MAX}" --server-side=true --force-conflicts)
   local vf s
   for vf in "${EXTRA_VALUES[@]}"; do helm+=(-f "${vf}"); done
+  # A laptop cluster has no Gateway API, so local renders no edge object (the chart's tunnel mode).
+  # It comes before the caller's --set, so a --set edge.mode=... of their own wins.
+  if [ "${DEPLOY_ENV}" = "local" ]; then
+    helm+=(--set edge.mode=tunnel)
+    log_info "edge     : local gets no HTTPRoute and no Ingress; reach the app with kubectl port-forward (wiki/local-development-minikube.md)"
+  fi
   for s in "${SET_ARGS[@]}"; do helm+=(--set "${s}"); done
   helm+=(-n "${NAMESPACE}")
 
@@ -297,9 +350,7 @@ cmd_apply() {
   # migration), with this deploy's values, in the current context. The manifest is captured first
   # (a pipe into grep -q could die of SIGPIPE under pipefail and skip this); a failed lookup is an
   # error, except "not found".
-  local ctx
-  ctx="$(kubectl config current-context 2>/dev/null || echo "<current-context>")"
-  local -a migrate=("${LIB_DIR}/migrate-to-bootstrap.sh" "${DEPLOY_ENV}" --context "${ctx}" --release "${DEPLOY_RELEASE}" --namespace "${NAMESPACE}")
+  local -a migrate=("${LIB_DIR}/migrate-to-bootstrap.sh" "${DEPLOY_ENV}" --context "${CONTEXT}" --release "${DEPLOY_RELEASE}" --namespace "${NAMESPACE}")
   for vf in "${EXTRA_VALUES[@]}"; do migrate+=(--values "${vf}"); done
   for s in "${SET_ARGS[@]}"; do migrate+=(--set "${s}"); done
   [ "${#migrate[@]}" -gt 9 ] || migrate+=(--env-values-only)
@@ -315,7 +366,7 @@ cmd_apply() {
     # The revision comes from yq: only the pinned one. The manifest is read and classified by
     # scripts/lib/manifest.sh, as the script does: one it cannot classify stops the deploy.
     local history="" manifest="" documents="" rev="" rc=0
-    history="$(helm history "${DEPLOY_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
+    history="$(run_read helm history "${DEPLOY_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
     if [ "${rc}" -ne 0 ]; then
       grep -q "release: not found" <<<"${history}" \
         || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE}: ${history}"
@@ -326,7 +377,7 @@ cmd_apply() {
       [ -n "${rev}" ] || die "release ${DEPLOY_RELEASE} in ${NAMESPACE} has a history but no revision: ${history}"
     fi
     if [ -n "${rev}" ]; then
-      manifest="$(helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
+      manifest="$(run_read helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
         || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE} (above)"
       documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" \
         || die "cannot classify the manifest of release ${DEPLOY_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
@@ -371,19 +422,19 @@ cmd_apply() {
 }
 
 cmd_wait() {
-  lib_banner "k8s-env wait" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
+  lib_banner "k8s-env wait" "context=${CONTEXT}  env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   wait_for_services "${NAMESPACE}" || die "environment did not become ready"
   log_ok "all targeted services available"
 }
 
 cmd_status() {
-  lib_banner "k8s-env status" "env=${DEPLOY_ENV}  ns=${NAMESPACE}"
+  lib_banner "k8s-env status" "context=${CONTEXT}  env=${DEPLOY_ENV}  ns=${NAMESPACE}"
   log_info "namespace: ${NAMESPACE}"
   # Nothing deployed is not a failure; any other error from this check (forbidden, unreachable,
   # no context) is, and shows kubectl's own cause on one line.
   if [ "${DRY_RUN}" != "true" ]; then
     local ns_out
-    if ! ns_out="$(kubectl get namespace "${NAMESPACE}" -o name 2>&1)"; then
+    if ! ns_out="$(run_read kubectl get namespace "${NAMESPACE}" -o name ${KC_LIMIT[@]+"${KC_LIMIT[@]}"} 2>&1)"; then
       if [[ "${ns_out}" == *"Error from server (NotFound)"* ]]; then
         log_warn "namespace ${NAMESPACE} does not exist: nothing is deployed to ${DEPLOY_ENV} (deploy with make k8s-deploy)"
         return 0
@@ -393,37 +444,44 @@ cmd_status() {
   fi
   echo
   log_step "kubectl -n ${NAMESPACE} get deployments"
-  run kubectl -n "${NAMESPACE}" get deployment
+  # S95: a dry run must not call the cluster, so this read stays on run
+  run kubectl -n "${NAMESPACE}" get deployment ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   log_step "kubectl -n ${NAMESPACE} get pods"
-  run kubectl -n "${NAMESPACE}" get pod
+  # S95: a dry run must not call the cluster, so this read stays on run
+  run kubectl -n "${NAMESPACE}" get pod ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   log_step "kubectl -n ${NAMESPACE} get services"
-  run kubectl -n "${NAMESPACE}" get service
+  # S95: a dry run must not call the cluster, so this read stays on run
+  run kubectl -n "${NAMESPACE}" get service ${KC_LIMIT[@]+"${KC_LIMIT[@]}"}
   echo
   local i key wl
   for i in "${!SVC_KEYS[@]}"; do
     key="${SVC_KEYS[$i]}"; wl="${SVC_WORKLOADS[$i]}"
     if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[$key]:-}" ]; then continue; fi
     lib_sep "rollout: ${key}"
+    # S95: a rollout wait must not run in a dry run, so it stays on run
     run kubectl -n "${NAMESPACE}" rollout status "deployment/${wl}" --timeout="${TIMEOUT}s"
   done
 }
 
 cmd_delete() {
-  lib_banner "k8s-env delete" "env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
-  local rc=0
-  confirm "uninstall release ${DEPLOY_RELEASE} (env=${DEPLOY_ENV}) from ${NAMESPACE}?" || rc=$?
-  if [ "${rc}" -eq 2 ]; then
-    log_err "no terminal to confirm the delete on: pass --yes (or set LIB_ASSUME_YES=true) to delete unattended"
-    exit 2
+  lib_banner "k8s-env delete" "context=${CONTEXT}  env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
+  # --yes does not answer this question: only the typed name or LIB_BREAK_GLASS does.
+  if [ "${LIB_ASSUME_YES:-}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${LIB_BREAK_GLASS:-}" != "k8s-delete" ]; then
+    log_warn "--yes does not answer the delete question: type k8s-delete, or set LIB_BREAK_GLASS=k8s-delete"
   fi
+  local ctx_flag=() ctx_hint=""
+  if [ "${CONTEXT}" != "unknown" ]; then ctx_flag=(--kube-context "${CONTEXT}"); ctx_hint=" --context ${CONTEXT}"; fi
+  local rc=0
+  confirm_break_glass k8s-delete "context ${CONTEXT}, namespace ${NAMESPACE}, release ${DEPLOY_RELEASE}: its objects and the chart's backup volume go" || rc=$?
+  [ "${rc}" -ne 2 ] || exit 2
   [ "${rc}" -eq 0 ] || exit 0
-  log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}"
-  run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}"
+  log_step "helm uninstall ${DEPLOY_RELEASE} -n ${NAMESPACE}${ctx_flag[*]:+ ${ctx_flag[*]}}"
+  run helm uninstall "${DEPLOY_RELEASE}" -n "${NAMESPACE}" ${ctx_flag[@]+"${ctx_flag[@]}"}
   # The namespaces come from the bootstrap, not the release, so they persist; note how
   # to remove them so a re-install starts clean (and a lingering -db PVC is a choice).
-  log_warn "release removed; namespaces ${NAMESPACE} and ${NAMESPACE}-db persist — delete them with: kubectl delete namespace ${NAMESPACE} ${NAMESPACE}-db"
+  log_warn "release removed; namespaces ${NAMESPACE} and ${NAMESPACE}-db persist — delete them with: kubectl delete namespace ${NAMESPACE} ${NAMESPACE}-db${ctx_hint}"
   log_ok "delete complete for env=${DEPLOY_ENV}"
 }
 

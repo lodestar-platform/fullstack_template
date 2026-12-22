@@ -28,6 +28,7 @@ pg_client_lib_read_cred() {
 for _v in DB_USER_FILE DB_NAME_FILE DB_PASSWORD_FILE; do
   eval "[ -n \"\${$_v:-}\" ]" || { echo "db-credentials: $_v is not set" >&2; unset _v; return 1; }
 done
+: "${DB_USER_FILE?set by the CronJob}" "${DB_NAME_FILE?set by the CronJob}" "${DB_PASSWORD_FILE?set by the CronJob}"
 DB_USER=$(pg_client_lib_read_cred DB_USER_FILE "$DB_USER_FILE") || { unset _cred _v; return 1; }
 DB_NAME=$(pg_client_lib_read_cred DB_NAME_FILE "$DB_NAME_FILE") || { unset _cred _v; return 1; }
 pg_client_lib_read_cred DB_PASSWORD_FILE "$DB_PASSWORD_FILE" > /dev/null || { unset _cred _v; return 1; }

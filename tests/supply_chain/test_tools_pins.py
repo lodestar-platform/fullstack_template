@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from tests.supply_chain._pins import listing, pin
+from tests.supply_chain._script_text import normal
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = ROOT / "scripts/tools.sh"
@@ -187,7 +188,8 @@ def test_dry_run_env_does_not_enable_dry_run(tmp_path: Path) -> None:
     env, tools = sandbox(tmp_path, "0" * 64)
     env["DRY_RUN"] = "true"
     assert run(["install", "fixture"], env).returncode != 0  # real run: mismatch refused
-    assert not tools.exists()
+    assert not (tools / "bin").exists()  # (a real run makes .tools for its lock)
+    assert not (tools / "opt").exists()
 
 
 def test_malformed_pins_are_refused(tmp_path: Path) -> None:
@@ -241,14 +243,15 @@ def test_pipe_to_shell_detector_catches_the_known_forms() -> None:
 
 
 def test_never_pipes_into_a_shell() -> None:
-    assert not pipes_into_shell(SRC)
-    code = "\n".join(ln for ln in SRC.splitlines() if not ln.lstrip().startswith("#"))
+    src = normal(SRC)
+    assert not pipes_into_shell(src)
+    code = "\n".join(ln for ln in src.splitlines() if not ln.startswith("#"))
     # The checksum helper tools.sh sources (shared with kubeconform.sh and kind-deploy.sh).
-    assert 'source "$REPO_ROOT/scripts/lib/sha256.sh"' in SRC
+    assert 'source "$REPO_ROOT/scripts/lib/sha256.sh"' in src
     assert "sha256sum" in (ROOT / "scripts" / "lib/sha256.sh").read_text()
     assert "helm plugin install" not in code
-    assert "set -Eeuo pipefail" in SRC
-    assert "--proto-redir =https" in SRC
+    assert "set -Eeuo pipefail" in src
+    assert "--proto-redir =https" in src
 
 
 def test_pins_hold_only_the_rows_mise_does_not_manage_each_with_a_checksum() -> None:
@@ -458,7 +461,7 @@ def test_the_pinned_uv_is_the_one_used_and_keeps_its_cache_and_pythons_in_the_re
     reqs.mkdir()
     (reqs / "yamllint.txt").write_text("yamllint==1.0.0 \\\n    --hash=sha256:" + "0" * 64 + "\n")
     pins = tmp_path / "pins.tsv"
-    pins.write_text("yamllint\t1.0.0\tany\tuv:yamllint\t-\n")
+    pins.write_text("python\t3.13\tany\tuv:python\t-\nyamllint\t1.0.0\tany\tuv:yamllint\t-\n")
     env = {
         **os.environ,
         "PINS": str(pins),

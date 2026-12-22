@@ -33,6 +33,9 @@
 #       --list             print the planned forwards and exit
 #       --dry-run          print each command, start nothing
 #   -h, --help
+#
+# Environment
+#   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check (default: 30); a positive whole number, else exit 2
 # ===========================================================================
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -Eeuo pipefail
@@ -40,6 +43,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${LIB_SERVICES_YAML?set by lib/common.sh}" "${C_YEL?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "port-forward" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 trap 'echo; log_warn "interrupted — cleaning up forwards"; exit 130' INT TERM
 
@@ -53,12 +57,14 @@ declare -A ONLY_SET=()
 declare -A LOCAL_PORT=()     # key -> local port override
 declare -a FW_PIDS=()        # PIDs of the port-forward processes we start
 declare -a FW_MSGS=() FW_LOGS=()   # per tunnel: failure message prefix, kubectl output file
+WATCH_SLEEP=""               # pid of the watch loop's sleep (ended on exit)
 PF_TMP=""                    # temp dir holding each tunnel's kubectl output (removed on exit)
 
 # Self-cleaning: kill every tunnel we started, on any exit path.
 cleanup_forwards() {
   local n="${#FW_PIDS[@]}" pid
   [[ -z "${PF_TMP}" ]] || rm -rf "${PF_TMP}"
+  [[ -z "${WATCH_SLEEP}" ]] || kill "${WATCH_SLEEP}" >/dev/null 2>&1 || true
   [[ "${n}" -eq 0 ]] && return 0
   log_info "stopping ${n} port-forward(s)…"
   for pid in "${FW_PIDS[@]}"; do
@@ -82,6 +88,13 @@ Options:
       --list            print the planned forwards and exit
       --dry-run         print each command, start nothing
   -h, --help            show this help
+
+Environment:
+  DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check, in seconds (default 30; a bad value exits 2)
+
+Exit codes: 0 done (also --help, --list, --dry-run); 1 an unknown option, no
+namespace or no service, a port in use, a tunnel that did not start, or every tunnel ended, or the cluster does not answer;
+2 a bad DEPLOY_REQUEST_TIMEOUT_SECONDS; 127 kubectl or python3 is missing; 130 after INT or TERM.
 
 Examples:
   ./scripts/port-forward.sh --env dev                 # all services, ns from the chart convention
@@ -270,4 +283,24 @@ if [ "${NO_WAIT}" != "true" ]; then
 fi
 
 log_ok "forwards are live — press Ctrl-C to stop"
-wait || true   # block until a signal tears everything down via the EXIT trap
+# Watch the tunnels until a signal tears everything down via the EXIT trap. A tunnel that dies is named on
+# stderr; when none is left the run ends with exit 1.
+declare -a FW_GONE=()
+while :; do
+  alive=0
+  for i in "${!FW_PIDS[@]}"; do
+    [[ -z "${FW_GONE[$i]:-}" ]] || continue
+    if kill -0 "${FW_PIDS[$i]}" 2>/dev/null; then
+      alive=$((alive + 1))
+    else
+      FW_GONE[i]=1
+      err="$(grep . "${FW_LOGS[$i]}" 2>/dev/null | tail -n 1 || true)"
+      log_err "${FW_MSGS[$i]}: ${err:-kubectl exited with no output}"
+    fi
+  done
+  [[ "${alive}" -gt 0 ]] || die "every port-forward has ended"
+  # In the background so a TERM ends the wait at once; the exit hook ends the sleep.
+  sleep 1 & WATCH_SLEEP=$!
+  wait "${WATCH_SLEEP}" || true
+  WATCH_SLEEP=""
+done

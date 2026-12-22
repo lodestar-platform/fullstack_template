@@ -20,7 +20,15 @@
 # Sibling of infra/security/tools-install.sh (security scanners); this one is for developer tools.
 # uv keeps its cache and its Pythons under $TOOLS_DIR/uv, so nothing is written outside the repository.
 # Env overrides (used by the tests): PINS, TOOLS_DIR, TOOLS_PROTO (curl --proto, default =https).
+# A real install holds $TOOLS_DIR/.install.lock (a directory with the holder's pid). A second run waits and says for
+# whom. The lock of a run that was killed is not taken over: the run stops and prints the `rm -rf` that removes it.
+# --dry-run, list and mise take none.
+# Every name is checked against the pins before anything is downloaded.
+# Exit codes: 0 done (also --help, -h, which print this text), 1 an error (bad checksum, unsafe archive, no pin for a name, a failed mise), 2 misuse (unknown command or
+# option; the usage is printed), 127 a tool that is needed is missing (mise, a python3), curl's own status when a
+# download fails; `mise ARGS` ends with mise's own code. Callers only test for zero, except the Makefile, which stops on any other.
 set -Eeuo pipefail
+case "${1:-}" in -h | --help) sed -n '2,29p' "$0"; exit 0 ;; esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PINS="${PINS:-$REPO_ROOT/tools/pins.tsv}"
@@ -30,7 +38,7 @@ DRY_RUN=false # only --dry-run sets it
 # The tools mise installs, in install order (uv before the Python tools that use it).
 MISE_TOOLS="node pnpm uv zizmor prek helm3 helm4 kubectl kubectl-floor kind kubeconform promtool ct helm-unittest actionlint hadolint
   gitleaks squawk oasdiff cosign kyverno yq jq bats shellcheck shfmt lychee"
-TMP="" PART=""
+TMP="" PART="" LOCK=""
 
 # The environment every mise run gets; it overrides whatever the caller has set. No other MISE_ variable gets
 # through (MISE_NODE_VERSION, MISE_<TOOL>_VERSION and the like would change what is installed).
@@ -51,9 +59,53 @@ export UV_PYTHON_DOWNLOADS=manual
 unset UV_PYTHON UV_PYTHON_PREFERENCE
 unset GITHUB_TOKEN GITHUB_API_TOKEN GH_TOKEN MISE_GITHUB_TOKEN MISE_GITHUB_ENTERPRISE_TOKEN
 
+# Not scripts/lib/common.sh: that library needs bash 4 and flock, and this script runs first, on a stock macOS (bash 3.2,
+# no flock) before any tool is installed. So it keeps its own die, cleanup and lock.
 die() { echo "tools: $*" >&2; exit 1; }
-cleanup() { rm -rf "${TMP:-}" "${PART:-}"; }
+die_missing() { echo "tools: $*" >&2; exit 127; }
+usage_error() { # [reason]
+  [[ $# -eq 0 ]] || echo "tools: $*" >&2
+  echo "usage: tools.sh [--dry-run] install [name...] | list | mise [args...]" >&2
+  exit 2
+}
+cleanup() { rm -rf "${TMP:-}" "${PART:-}"; [[ -z "$LOCK" ]] || rm -rf "$LOCK"; }
 trap cleanup EXIT
+
+# Two installs at once would remove each other's folders: one holds the lock directory, the other waits for it. A lock
+# is never taken over: two waiters that read the same dead pid could both install (git's index.lock works the same
+# way). A lock whose holder is gone, or has no pid after three looks, stops the run and names the command to remove it.
+take_lock() {
+  local lock="$TOOLS_DIR/.install.lock" pid told="" unknown=0 gone=0 err
+  err="$(mkdir -p "$TOOLS_DIR" 2>&1)" || die "cannot create $TOOLS_DIR: ${err##*: }"
+  until err="$(mkdir "$lock" 2>&1)"; do
+    if [[ ! -d "$lock" ]]; then
+      # The holder may have let go right after mkdir failed, so only a third failure in a row is an error.
+      gone=$((gone + 1))
+      [[ "$gone" -lt 3 ]] || die "cannot create $lock: ${err##*: }"
+      continue
+    fi
+    gone=0
+    pid="$(cat "$lock/pid" 2>/dev/null || true)"
+    if [[ "$pid" =~ ^[0-9]+$ ]]; then
+      unknown=0
+      if ! kill -0 "$pid" 2>/dev/null; then
+        # A run removes its lock before it ends: only a lock that still names this pid is a leftover.
+        [[ "$(cat "$lock/pid" 2>/dev/null || true)" != "$pid" ]] ||
+          die "$lock: the run of pid $pid ended without removing it (or it belongs to another user); remove it with: rm -rf $lock"
+        continue
+      fi
+    else
+      unknown=$((unknown + 1))
+      [[ "$unknown" -lt 3 ]] ||
+        die "$lock: it has no pid, so its run ended without removing it; remove it with: rm -rf $lock"
+    fi
+    [[ "$told" == "${pid:-unknown}" ]] || echo "tools: waiting for another install (pid ${pid:-unknown}) to finish" >&2
+    told="${pid:-unknown}"
+    sleep 1
+  done
+  LOCK="$lock"
+  echo "$$" > "$lock/pid"
+}
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) PLATFORM=linux-amd64 ;;
@@ -111,6 +163,14 @@ mise_spec() {
   esac
 }
 
+# spec_of NAME: set key and exes (the caller's locals) from the name's mise_spec; stop when it has none. A failure
+# inside "$(...)" in a here-string is lost, so the status is read first.
+spec_of() {
+  local spec
+  spec="$(mise_spec "$1")" || die "$1: no mise recipe in tools.sh"
+  read -r key exes <<<"$spec"
+}
+
 is_mise_tool() { [[ " ${MISE_TOOLS//$'\n'/ } " == *" $1 "* ]]; }
 
 mise_version() { # tool key -> its version in mise.toml [tools]
@@ -154,9 +214,9 @@ unlink_and_remove() { # name key exes install-dir
 # Install the named tools with the pinned mise, locked; check each installed tree; only then link anything.
 # A tool whose lock entry or mise.toml entry differs from the one it was installed with is removed first.
 install_mise_tools() { # names...
-  local name key exes pair exe link bp found dir keys=() dirs=()
+  local name key exes pair exe link bp bps found dir keys=() dirs=()
   for name in "$@"; do
-    read -r key exes <<<"$(mise_spec "$name")"
+    spec_of "$name"
     keys+=("$key")
     echo "==> $name $(mise_version "$key") (mise, locked)"
   done
@@ -165,10 +225,10 @@ install_mise_tools() { # names...
     echo "  -> check each installed tree, then link into $TOOLS_DIR/bin"
     return
   fi
-  [[ -x "$TOOLS_DIR/bin/mise" ]] || die "mise is not installed; run: scripts/tools.sh install mise"
+  [[ -x "$TOOLS_DIR/bin/mise" ]] || die_missing "mise is not installed; run: scripts/tools.sh install mise"
   NAME=mise-tools
   for name in "$@"; do
-    read -r key exes <<<"$(mise_spec "$name")"
+    spec_of "$name"
     dir="$(mise_run where "$key" 2>/dev/null || true)"
     [[ -n "$dir" && -d "$dir" ]] || continue
     [[ "$(cat "$TOOLS_DIR/mise/stamps/$name" 2>/dev/null || true)" != "$(stamp_of "$key")" ]] || continue
@@ -184,14 +244,15 @@ install_mise_tools() { # names...
   "$(tree_python)" -I "$REPO_ROOT/scripts/safe_extract.py" --check "$INSTALLS" "${dirs[@]}" || die "an installed tool failed the tree check; nothing was linked"
   mkdir -p "$TOOLS_DIR/bin" "$TOOLS_DIR/mise/stamps"
   for name in "$@"; do
-    read -r key exes <<<"$(mise_spec "$name")"
+    spec_of "$name"
     if [[ "$exes" == "-" ]]; then
       mkdir -p "$TOOLS_DIR/helm-plugins"
       ln -sfn "$(mise_run where "$key")" "$TOOLS_DIR/helm-plugins/$name"
     else
+      bps="$(mise_run bin-paths "$key")" || die "$name: mise bin-paths $key failed (mise's message is above)"
       for pair in $exes; do
         exe="${pair%%:*}"; link="${pair##*:}"; found=""
-        for bp in $(mise_run bin-paths "$key"); do
+        for bp in $bps; do
           [[ -x "$bp/$exe" ]] && { found="$bp/$exe"; break; }
         done
         [[ -n "$found" ]] || die "$name: '$exe' not found in what mise installed"
@@ -224,7 +285,7 @@ safe_python() {
   elif uv python find --managed-python "$(pin_version python)" 2>/dev/null; then
     :
   else
-    die "$NAME: extracting an archive needs python 3.12 or newer (the system python3 is older); run: scripts/tools.sh install python"
+    die_missing "$NAME: extracting an archive needs python 3.12 or newer (the system python3 is older); run: scripts/tools.sh install python"
   fi
 }
 
@@ -237,7 +298,7 @@ tree_python() {
   elif uv python find --managed-python "$(pin_version python)" 2>/dev/null; then
     :
   else
-    die "$NAME: checking an installed tree needs python 3.9 or newer, and there is none; install a python3 (3.9 or newer)"
+    die_missing "$NAME: checking an installed tree needs python 3.9 or newer, and there is none; install a python3 (3.9 or newer)"
   fi
 }
 
@@ -272,16 +333,17 @@ install_uv() { # pkg
   grep -qiE "^${pkg//./\\.}==${VER//./\\.}([[:space:]\\]|\$)" "$req" || die "$NAME: $req does not pin $pkg==$VER; refusing to install"
   grep -q -- '--hash=sha256:' "$req" || die "$NAME: $req has no hashes; refusing to install"
   py="$(pin_version python)"
+  [[ -n "$py" ]] || die "$NAME: no pin for python in $PINS (a row 'python <version> any uv:python -'); refusing to guess one"
   venv="$TOOLS_DIR/uv-tools/$NAME"
-  echo "==> $NAME $VER (uv, --require-hashes, python ${py:-default})"
+  echo "==> $NAME $VER (uv, --require-hashes, python $py)"
   # The uv-managed interpreter by path, never a system python that happens to match 3.13.
   if [[ "$DRY_RUN" == "true" ]]; then
-    pybin="<uv-managed python ${py:-3.13}>"
+    pybin="<uv-managed python $py>"
   else
-    pybin="$(uv python find --managed-python "${py:-3.13}" 2>/dev/null || true)"
+    pybin="$(uv python find --managed-python "$py" 2>/dev/null || true)"
     if [[ -z "$pybin" ]]; then
-      UV_PYTHON_BIN_DIR="$TOOLS_DIR/bin" uv python install "${py:-3.13}"
-      pybin="$(uv python find --managed-python "${py:-3.13}")" || die "$NAME: no uv-managed python ${py:-3.13}"
+      UV_PYTHON_BIN_DIR="$TOOLS_DIR/bin" uv python install "$py"
+      pybin="$(uv python find --managed-python "$py")" || die "$NAME: no uv-managed python $py"
     fi
   fi
   run rm -rf "$venv"
@@ -374,8 +436,15 @@ split_row() {
 }
 
 cmd_install() {
-  local wanted=" $* " found=" " line helm_default n pass NAME VER PLAT URL SHA tools=()
+  local wanted=" $* " line helm_default n pass NAME VER PLAT URL SHA tools=()
   [[ -r "$PINS" ]] || die "cannot read $PINS"
+  # Every name is checked before anything is downloaded (or locked): a typo found last would cost a whole install.
+  for n in "$@"; do
+    is_mise_tool "$n" || [[ "$n" == crd-sources ]] \
+      || [[ "$(awk -F'\t' -v n="$n" -v p="$PLATFORM" '!/^#/ && $1==n && ($3=="any" || $3==p) {f=1} END {print f+0}' "$PINS")" == 1 ]] \
+      || die "no pin named '$n' for $PLATFORM"
+  done
+  [[ "$DRY_RUN" == "true" ]] || take_lock
   use_pinned_uv
   # A named Python tool needs the pinned uv: install it first when it is not there yet.
   if [[ $# -gt 0 && ! -x "$TOOLS_DIR/bin/uv" ]] \
@@ -387,7 +456,6 @@ cmd_install() {
   done
   # Installing a mise tool installs mise first, from its row.
   [[ ${#tools[@]} -eq 0 ]] || wanted+="mise "
-  found+="${tools[*]} "
   # The mise row (a bare executable: nothing to extract), then the mise tools (uv among them), then Python, then the other
   # rows: an archive is extracted only with Python 3.12, which a stock macOS gets from uv here, and the uv tools need uv.
   for pass in mise python rest; do
@@ -401,7 +469,6 @@ cmd_install() {
       [[ "$PLAT" == any || "$PLAT" == "$PLATFORM" ]] || continue
       case "$NAME" in mise) [[ "$pass" == mise ]] ;; python) [[ "$pass" == python ]] ;; *) [[ "$pass" == rest ]] ;; esac || continue
       [[ $# -eq 0 || "$wanted" == *" $NAME "* ]] || continue
-      found+="$NAME "
       [[ "$URL" == uv:* || "$SHA" =~ ^[0-9a-f]{64}$ ]] || die "$NAME: pin has no sha256"
       install_pin
     done < "$PINS"
@@ -412,11 +479,9 @@ cmd_install() {
   # bare install fetches nothing but the pins.
   if [[ "$wanted" == *" crd-sources "* ]]; then
     NAME=crd-sources
-    found+="crd-sources "
     echo "==> crd-sources (charts/your-service-name/ci/crds/sources.tsv)"
     run env CRD_CACHE="$TOOLS_DIR/crd-sources" "$(safe_python)" -I "$REPO_ROOT/scripts/ci/kube_schemas.py" crds fetch
   fi
-  for n in "$@"; do [[ "$found" == *" $n "* ]] || die "no pin named '$n' for $PLATFORM"; done
   helm_default="$(sed -n 's/^#default-helm: *//p' "$PINS")"
   if [[ -n "$helm_default" && ( $# -eq 0 || "$wanted" == *" helm$helm_default "* ) ]]; then
     run ln -sfn "helm$helm_default" "$TOOLS_DIR/bin/helm"
@@ -425,10 +490,10 @@ cmd_install() {
 }
 
 cmd_list() { # name version [mise tool]
-  local n key
+  local n key exes
   awk -F'\t' -v p="$PLATFORM" '!/^#/ && NF && ($3=="any" || $3==p) {print $1, $2}' "$PINS"
   for n in $MISE_TOOLS; do
-    read -r key _ <<<"$(mise_spec "$n")"
+    spec_of "$n"
     echo "$n $(mise_version "$key") $key"
   done
 }
@@ -436,7 +501,7 @@ cmd_list() { # name version [mise tool]
 # mise gets every argument as given (its own --dry-run included), so it is handled before the filter below.
 if [[ "${1:-}" == mise ]]; then
   shift
-  [[ -x "$TOOLS_DIR/bin/mise" ]] || die "mise is not installed; run: scripts/tools.sh install mise"
+  [[ -x "$TOOLS_DIR/bin/mise" ]] || die_missing "mise is not installed; run: scripts/tools.sh install mise"
   cd "$REPO_ROOT"
   exec "$TOOLS_DIR/bin/mise" "$@"
 fi
@@ -446,7 +511,12 @@ for a in "$@"; do
 done
 set -- "${args[@]:-}"
 case "${1:-}" in
-  install) shift; cmd_install "$@" ;;
-  list) cmd_list ;;
-  *) die "usage: tools.sh [--dry-run] install [name...] | list | mise [args...]" ;;
+  install)
+    shift
+    for a in "$@"; do [[ "$a" != -* ]] || usage_error "unknown option $a"; done
+    cmd_install "$@"
+    ;;
+  list) shift; [[ $# -eq 0 ]] || usage_error "list takes no arguments"; cmd_list ;;
+  "") usage_error ;;
+  *) usage_error "unknown command or option ${1}" ;;
 esac

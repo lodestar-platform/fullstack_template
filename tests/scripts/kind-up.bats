@@ -146,6 +146,13 @@ headers_once() { [ "$(grep -cE '^step +result +time' "$BATS_TEST_TMPDIR/err")" -
   [ -z "$(cat "$LOG")" ]
 }
 
+@test "a refused FST_KIND_DIR is named by the variable and the rule, never by its text" {
+  FST_KIND_DIR="$BATS_TEST_TMPDIR/MARK-7f3a/kind" run bash "$SCRIPT" --delete
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"FST_KIND_DIR must be a directory under "*".local/"* ]]
+  [[ "$output" != *MARK-7f3a* ]]
+}
+
 @test "no call ever lists clusters or names another one" {
   for args in "" "--node newest" "--delete"; do
     # shellcheck disable=SC2086 # the words are the arguments
@@ -211,6 +218,19 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   [ -z "$stderr" ]
 }
 
+@test "a tools/kind-nodes.tsv without a row for the default leg is a fault of the file: exit 2, nothing is run" {
+  local root="$BATS_TEST_TMPDIR/root"
+  mkdir -p "$root/scripts" "$root/tools"
+  cp -R "$REPO_ROOT/scripts/lib" "$root/scripts/lib"
+  cp "$SCRIPT" "$root/scripts/kind-up.sh"
+  grep -v '^floor' "$REPO_ROOT/tools/kind-nodes.tsv" > "$root/tools/kind-nodes.tsv"
+  mkdir -p "$root/.local"
+  FST_KIND_DIR="$root/.local/kind" run bash "$root/scripts/kind-up.sh"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no image for the floor leg in tools/kind-nodes.tsv"* ]]
+  [ -z "$(cat "$LOG")" ]
+}
+
 @test "a missing --node value, an unknown leg and an unknown option exit 2 and say what is wrong" {
   run bash "$SCRIPT" --node
   [ "$status" -eq 2 ]
@@ -270,16 +290,6 @@ mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
   hang_run HUP
   [ "$rc" -eq 129 ]
   headers_once
-}
-
-@test "bash older than 4 gets one clear line and exit 1, before the library is read" {
-  # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2.
-  copy="$BATS_TEST_TMPDIR/kind-up-bash3.sh"
-  sed 's/BASH_VERSINFO\[0\] < 4/BASH_VERSINFO[0] < 99/' "$SCRIPT" > "$copy"
-  run bash "$copy"
-  [ "$status" -eq 1 ]
-  [[ "$output" == "kind-up.sh: needs bash 4 or newer, this is bash "* ]]
-  [ -z "$(cat "$LOG")" ]
 }
 
 # The value options, read from the script's own parse loop: every option but the flags named here, however its

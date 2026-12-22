@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.supply_chain._script_text import normal
 from tests.supply_chain._workflows import REPO, steps_of, workflow
 
 SCRIPT = REPO / "infra/security/scan-vulnerabilities.sh"
@@ -46,7 +47,7 @@ def _workflow_call() -> str:
 
 
 def _devsec_calls() -> list[str]:
-    text = DEVSEC.read_text(encoding="utf-8").replace("\\\n", " ")
+    text = normal(DEVSEC.read_text(encoding="utf-8"))
     calls = re.findall(r'bash "\$VULN_SCAN_SH"[^\n]*', text)
     return [re.sub(r"\s*\|\|\s*rc=\$\?\s*$", "", c) for c in calls]
 

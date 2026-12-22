@@ -20,7 +20,9 @@ setup() {
   cat > "$B/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
+case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit "${STUB_CLUSTER_RC-0}" ;; esac
 case "$1 $2" in
+  "get --raw") [ "${STUB_CM_RC:-0}" = 0 ] || { echo "${STUB_CM_ERR:-Error from server (NotFound): the server could not find the requested resource}" >&2; exit "$STUB_CM_RC"; }; echo '{"kind":"APIGroup"}' ;;
   "get clusterissuer") printf '%s' "${STUB_ISSUER-}" ;;
   "apply -f") cat > /dev/null; exit "${STUB_APPLY_RC-0}" ;;
   "wait -n") exit "${STUB_WAIT_RC-0}" ;;
@@ -75,6 +77,31 @@ YAML
   [[ "$output" != *"- "$'\n'* ]]
 }
 
+@test "a yq failure shows its cause as one warning and keeps the exit status and flow" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\necho "Error: fx-yq-cause: bad file" >&2\nexit 7\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-yq-cause: bad file"* ]]
+}
+
+@test "the hosts read shows its cause too; the flow still ends at 'no edge.hosts'" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {hosts: str}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\ncase "$*" in *to_entries*) echo "Error: fx-hosts-cause" >&2; exit 1 ;; esac\necho svc-tls\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-hosts-cause"* ]]
+  [[ "$output" == *"❌ no edge.hosts in "* ]]
+}
+
 @test "--help prints the usage on stdout and exits 0 with no kubectl and no yq on PATH" {
   stubs_init
   stubs_path_without kubectl yq
@@ -87,8 +114,7 @@ YAML
 @test "without kubectl it stops with the missing-command message and exit 127" {
   stubs_init
   stubs_path_without kubectl
-  run bash "$SCRIPT" --env dev --dry-run
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" --env dev --dry-run
   [[ "$output" == *"missing required command(s): kubectl"* ]]
 }
 
@@ -145,6 +171,7 @@ YAML
 @test "a refused issuer is a die, not an ERR-trap report" {
   STUB_ISSUER="letsencrypt-prod/" run "$SCRIPT" --env dev --issuer letsencrypt-prod
   [ "$status" -eq 1 ]
+  [[ "$output" == *"ClusterIssuer letsencrypt-prod exists and is not managed by certs-local.sh"* ]]
   [[ "$output" != *"failed at certs-local"* ]]
 }
 
@@ -152,6 +179,13 @@ YAML
   STUB_APPLY_RC=5 run "$SCRIPT" --env dev --no-ca --timeout 1
   [ "$status" -eq 5 ]
   [[ "$output" =~ failed\ at\ certs-local:[0-9]+\ \(exit\ 5\):\ kubectl\ apply\ -f\ -\ --request-timeout=30s ]]
+}
+
+@test "a cluster that does not answer stops the run with exit 1 before anything is applied" {
+  STUB_CLUSTER_RC=1 run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"the Kubernetes cluster did not answer within 30 seconds"* ]]
+  run ! grep -q '^kubectl apply' "$LOG"
 }
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any kubectl call: exit 2, stdout empty, the variable named" {
@@ -176,4 +210,52 @@ YAML
   DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: certs-local.sh"* ]]
+}
+
+@test "yq's message is kept in the script's own work folder, not as a file of its own in the temp folder" {
+  T="$BATS_TEST_TMPDIR/repo" TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  mkdir -p "$T/charts/your-service-name" "$TMPDIR"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\nreadlink /proc/$$/fd/2 > "%s"\necho "Error: fx" >&2\nexit 7\n' "$BATS_TEST_TMPDIR/yq.fd2" > "$B/yq"
+  chmod +x "$B/yq"
+  export TMPDIR
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 7 ]
+  [ -s "$BATS_TEST_TMPDIR/yq.fd2" ]
+  [ "$(dirname "$(dirname "$(cat "$BATS_TEST_TMPDIR/yq.fd2")")")" = "$TMPDIR" ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "a cluster without cert-manager stops with one clear line, before any issuer call" {
+  STUB_CM_RC=1 run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"cert-manager is not installed in this cluster"*"wiki/developer-guide.md"* ]]
+  [[ "$stderr" != *"ERR"* ]]
+  run ! grep -qE '^kubectl (get clusterissuer|apply|wait)' "$LOG"
+}
+
+@test "a dry run needs no cluster, so it does not look for cert-manager" {
+  STUB_CM_RC=1 run "$SCRIPT" --env dev --dry-run
+  [ "$status" -eq 0 ]
+  run ! grep -q '/apis/cert-manager.io' "$LOG"
+}
+
+@test "an API that does not answer the cert-manager question keeps kubectl's message and exit code" {
+  STUB_CM_RC=7 STUB_CM_ERR="Unable to connect to the server: fx" run "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"Unable to connect to the server: fx"* && "$output" != *"not installed"* ]]
+  run ! grep -qE '^kubectl (get clusterissuer|apply)' "$LOG"
+}
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  run --separate-stderr "$SCRIPT" --env dev --timeout 1
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr "$SCRIPT" --env dev --timeout 1 --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl get --raw /apis/cert-manager.io"* ]]
+  [[ "$stderr" == *"▷ kubectl get clusterissuer selfsigned"* ]]
 }

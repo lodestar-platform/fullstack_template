@@ -16,15 +16,30 @@ helm list -n <SERVICE_NAME>-preview
 SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr <N>
 ```
 
-`--pr <N>` uninstalls the release, then deletes what Helm keeps: its migration Jobs and its PostgreSQL volume (the claim in `<SERVICE_NAME>-preview-db`). **That volume's data is lost.** The script refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`. It takes `DEPLOY_TIMEOUT` (default `5m`) and `DB_SUFFIX` (default `db`) from the environment.
+`--pr <N>` uninstalls the release, then deletes what Helm keeps: its migration Jobs and its PostgreSQL volume (the claim in `<SERVICE_NAME>-preview-db`). **That volume's data is lost.** The script refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`. It takes `DEPLOY_TIMEOUT` (default `5m`; also the `--timeout` of each `kubectl delete`) and `DB_SUFFIX` (default `db`) from the environment. After the uninstall, and again before the volume is deleted, it asks Helm whether the release exists: if a new deploy brought it back, the Jobs and the volume that are left stay, a warning says so, and the script exits 0. If Helm cannot answer, nothing more is deleted and it exits 1. `scripts/ci/preview-cleanup.sh -h` prints the usage.
 
-To remove every preview whose pull request is not open, or that is older than `PREVIEW_TTL_DAYS` (default 7), give it the open pull request numbers in `OPEN_PRS`: whole numbers from 1, separated by commas, blanks, tabs or line breaks. **Write the word `none` when no pull request is open, and every preview goes.** An empty or unset `OPEN_PRS` is refused (exit 1), and so is any word that is not a number (`[12,13]`, `#12`): a lost or misread list must never look like an empty one.
+When a step fails, the script prints one `::error::` line with the step and what is still there, then one line with the command that runs it again, for example `If this preview should still go, run it again: SERVICE_NAME=<SERVICE_NAME> scripts/ci/preview-cleanup.sh --pr 12` (with `NAMESPACE`, `DB_SUFFIX` and `DEPLOY_TIMEOUT` when you gave them). Run it only while the preview should still go: it uninstalls a release that is there, a new deploy included, and deletes its volume. Only a deploy that starts during the run is kept. After a failed uninstall it asks Helm again and names only what is left; when Helm cannot answer it says the release may still be there.
+
+Without the repository, paste these two lines. Each one deletes only when `helm status` answers `release: not found`: a release that exists (its Jobs and volume must stay, and a new deploy may have started), a forbidden request or an unreachable cluster deletes nothing. A line that prints nothing deleted nothing.
+
+```bash
+helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview 2>&1 | grep -q 'release: not found' && kubectl -n <SERVICE_NAME>-preview delete jobs -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
+helm status <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview 2>&1 | grep -q 'release: not found' && kubectl -n <SERVICE_NAME>-preview-db delete pvc -l app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N> --ignore-not-found --timeout 5m
+```
+
+If `helm status` finds the release, remove it first with `helm uninstall <SERVICE_NAME>-pr-<N> -n <SERVICE_NAME>-preview --wait --timeout 5m` (only when pull request <N> is closed).
+
+It prints `Removed the preview` only when something was removed, else `nothing to remove`.
+
+To remove every preview whose pull request is not open, or that is older than `PREVIEW_TTL_DAYS` (default 7), give it the open pull request numbers in `OPEN_PRS`: whole numbers from 1, separated by commas, blanks, tabs or line breaks. **Write the word `none` when no pull request is open, and every preview goes.** An empty or unset `OPEN_PRS` is refused (exit 2), and so is any word that is not a number (`[12,13]`, `#12`): a lost or misread list must never look like an empty one.
 
 ```bash
 SERVICE_NAME=<SERVICE_NAME> OPEN_PRS="<N> <M>" PREVIEW_TTL_DAYS=7 scripts/ci/preview-cleanup.sh --sweep
 ```
 
 `PREVIEW_TTL_DAYS` is one to four digits, read as decimal (`0` removes every preview). Optionally set `OPEN_PRS_LISTED_AT` to the time you read the list, in seconds since 1970 (`date -u +%s`): a preview deployed at or after that time is kept, because its pull request may have been opened after the list; a time more than five minutes in the future is refused. The sweep also reads each release again just before it removes it, and keeps it if it was deployed meanwhile. It needs `helm`, `kubectl` and `jq` on the PATH (exit 127 if not), and a `helm status` failure other than `release: not found` stops that preview and deletes nothing.
+
+**Leftovers.** If an uninstall worked and a later delete failed, no release is left to find and the Jobs or the volume would stay for ever (the quota allows three claims). So the sweep also reads the Jobs (in `<SERVICE_NAME>-preview`) and the volume claims (in `<SERVICE_NAME>-preview-db`) that carry `app.kubernetes.io/instance=<SERVICE_NAME>-pr-<N>`, before it lists the releases. Those of a pull request that is not open, with no release in the list, older than `OPEN_PRS_LISTED_AT` (when set), and with no release when Helm is asked again right before the delete, are removed. A failed read ends that part with exit 1 and deletes nothing; the releases are still handled. An object whose label is not `<SERVICE_NAME>-pr-<N>` is never touched.
 
 To turn previews off for good, follow the order in [Pull request previews, Turn them off](./ci-cd.md#pull-request-previews); the admin then deletes the preview bootstrap as in the next section.
 
@@ -34,7 +49,7 @@ Four things make an environment: the Helm release, the volumes, the namespaces w
 
 **1. Switch the pipeline off for it,** so the next release does not recreate it: remove the environment from the repository variable `DEPLOY_ENVS` (`dev` always deploys while `DEPLOY_ENABLED` is `true`; [Platform setup](./platform-setup.md#switching-deploys-off)).
 
-**2. Uninstall the release.** `make k8s-delete` and the script ask you to confirm; `helm uninstall` does not. With no terminal the script exits 2 and removes nothing: pass `--yes` (or set `LIB_ASSUME_YES=true`). A declined answer exits 0.
+**2. Uninstall the release.** `make k8s-delete` and the script ask you to type `k8s-delete`; `helm uninstall` does not ask. `--yes` does not answer this question. With no terminal the script exits 2 and removes nothing, unless you set `LIB_BREAK_GLASS=k8s-delete` for that command (`make` passes it on). A declined answer exits 0.
 
 Run one of these.
 

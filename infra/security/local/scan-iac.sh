@@ -19,6 +19,7 @@ set -Eeuo pipefail
 # This script lives in infra/security/local/, so _helpers.sh is one level up.
 # shellcheck source=/dev/null
 source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
+: "${DRY_RUN?set by _helpers.sh}"
 trap 'trap_err' ERR
 
 # --help short-circuit (usage() is defined above).
@@ -34,6 +35,9 @@ leaves no readable result, or a chart that does not render, is a tool error (sta
 exit 1). A file that was not scanned (one Checkov could not parse, a rendered file it does not
 read, a manifest that yq cannot parse) is listed in report.json (unscanned, unscanned_count):
 with no finding the status is INCOMPLETE (exit 0, nothing uploaded).
+
+Exit codes: 0 done, skipped, incomplete, or findings (advisory; also --help); 1 a tool error (status ERROR);
+2 a missing jq or python3, no pinned Checkov version, a bad CK_SKIP_PATHS, or a comma in the output dir path.
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
   REPO_ROOT       repo root            (default: this script's ../..)
@@ -66,6 +70,7 @@ CHECKOV_BIN="${CHECKOV_BIN:-checkov}"                    # overridable: the test
 YQ_BIN="${YQ_BIN:-yq}"                                   # overridable: the test seam
 CARGO_BIN="${CARGO_BIN:-cargo}"                          # overridable: the test seam
 RUSTC_BIN="${RUSTC_BIN:-rustc}"                          # overridable: the test seam
+PIP_BIN="${PIP_BIN:-pip}"                                # overridable: the test seam
 # The IaC surfaces Checkov scans in the repository (array, so the words split into separate
 # argv). `kubernetes` is Checkov's accepted framework token (the old `k8s` alias was dropped
 # in Checkov 3.x — passing it aborts with "Invalid frameworks specified: k8s"). The rendered
@@ -122,16 +127,20 @@ ck_version="$(cfg '.tools_pip.checkov')"
 [[ -n "$ck_version" ]] || die "no pinned Checkov version (add .tools_pip.checkov to ${CONFIG_FILE##*/})"
 
 if ! command -v "$CHECKOV_BIN" >/dev/null 2>&1; then
+  if [[ "$DRY_RUN" != "true" ]] && ! command -v "$PIP_BIN" >/dev/null 2>&1; then
+    _skip "checkov ${ck_version} unavailable: no pip here to install it (activate a virtual environment, or put checkov on PATH)"
+    exit 0
+  fi
   warn "checkov missing — installing ${ck_version} via pip"
   # Best-effort, never a gate: a failed install degrades to SKIPPED below. Without a Rust
   # toolchain take wheels only (rustworkx would otherwise start a source build that cannot
   # succeed); with one allow the build: the CI leg's Python 3.13 has no wheel of the
   # rustworkx 0.13 that Checkov 3.2.341 pins, so the runner builds it.
   if command -v "$CARGO_BIN" >/dev/null 2>&1 || command -v "$RUSTC_BIN" >/dev/null 2>&1; then
-    run pip install --no-cache-dir --disable-pip-version-check "checkov==${ck_version}" \
+    run "$PIP_BIN" install --no-cache-dir --disable-pip-version-check "checkov==${ck_version}" \
       || warn "checkov install failed — the scan degrades to SKIPPED if the tool is still absent"
   else
-    run pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: "checkov==${ck_version}" \
+    run "$PIP_BIN" install --no-cache-dir --disable-pip-version-check --only-binary=:all: "checkov==${ck_version}" \
       || warn "checkov install failed (no Rust toolchain for the rustworkx dep, no matching wheel) — the scan degrades to SKIPPED"
   fi
 fi

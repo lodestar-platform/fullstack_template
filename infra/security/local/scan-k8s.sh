@@ -8,7 +8,7 @@
 # over the templates (see wiki/supply-chain-tooling-assessment.md for the
 # Checkov<->Kubescape division + the one deliberate overlap). Kubescape is a Go
 # static binary, so it installs via the checksum-verifying tools-install.sh (a
-# new `kubescape` case there — the one sanctioned edit to a frozen script).
+# new `kubescape` case there).
 #
 # CI has no cluster, so this is an offline *workload* scan over the Helm charts +
 # K8s manifests in the repo (`scan framework … <dir>`, path positional), NOT
@@ -49,6 +49,7 @@ set -Eeuo pipefail
 # This script lives in infra/security/local/, so _helpers.sh is one level up.
 # shellcheck source=/dev/null
 source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
+: "${DRY_RUN?set by _helpers.sh}"
 trap 'trap_err' ERR
 
 # --help short-circuit (usage() is defined above).

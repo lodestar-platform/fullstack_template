@@ -62,6 +62,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${LIB_SERVICES_YAML?set by lib/common.sh}"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # The step table (step_begin) registers `summary` with the library's cleanup registry, and that registry
 # refuses to start when EXIT, INT or TERM already hold a trap. So start it now with a no-op hook, before
@@ -101,7 +102,6 @@ FETCH_IMAGE="busybox:1.36"
 CLEANUP="true"
 TIMEOUT_SECONDS="300"
 DRY_RUN="${DRY_RUN:-false}"
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 KC_LIMIT=""
 STEP_OPEN="false"
 JOB_NAME=""
@@ -131,6 +131,7 @@ Options:
       --no-cleanup      keep the one-shot Job + fetch pod for debugging
       --timeout SECS    wait timeout (default: 300)
       --dry-run         print each command, execute nothing
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 EOF
 }
@@ -149,16 +150,15 @@ while [[ $# -gt 0 ]]; do
     --no-cleanup)    CLEANUP="false"; shift ;;
     --timeout)       TIMEOUT_SECONDS="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero), not '${DEPLOY_REQUEST_TIMEOUT_SECONDS}'; unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 
 # next_step NAME — name the step for the failure message (STEP) and, on a real run, in the step table.
 next_step() {
@@ -236,8 +236,7 @@ on_exit() {
     fi
   fi
   # The step table: a step still open counts as failed; a non-zero exit fails the table.
-  _LIB_EXIT_RC="${rc}"
-  summary || true
+  summary "${rc}" || true
   exit "${rc}"
 }
 trap on_exit EXIT
@@ -256,7 +255,7 @@ FETCH_POD="backup-fetch-${STAMP}"
 # ---- 1. trigger -------------------------------------------------------------
 # The context is read on a live run only (a dry run calls no kubectl). Never a user or a connection string.
 CONTEXT="(dry run)"
-if [ "${DRY_RUN}" != "true" ]; then CONTEXT="$(kubectl config current-context 2>/dev/null || true)"; CONTEXT="${CONTEXT:-unknown}"; fi
+if [ "${DRY_RUN}" != "true" ]; then CONTEXT="$(run_read kubectl config current-context 2>/dev/null || true)"; CONTEXT="${CONTEXT:-unknown}"; fi
 run_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}  context=${CONTEXT}  out=${DEST}" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 next_step "trigger"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
@@ -267,6 +266,7 @@ JOB_EXISTS="true"
 # ---- 2. wait for completion -------------------------------------------------
 next_step "wait for the Job"
 log_step "waiting up to ${TIMEOUT_SECONDS}s for ${JOB_NAME} to complete"
+# S95: a wait must not run in a dry run, so it stays on run
 if ! run kubectl wait -n "${NAMESPACE}" --for=condition=complete \
         "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
   log_err "backup job ${JOB_NAME} did not complete — inspect with:"
@@ -298,6 +298,7 @@ fi
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
 # The backup volume is ReadWriteOnce, so the pod must run on the node that has it. The CronJob's own affinity says which
 # one (the chart puts it next to PostgreSQL): copy it. A CronJob without an affinity gives an empty answer.
+# S95: a dry run must not call the cluster, so this read stays on run
 affinity="$(run kubectl get cronjob -n "${NAMESPACE}" "${CRONJOB}" ${KC_LIMIT:+"${KC_LIMIT}"} -o jsonpath='{.spec.jobTemplate.spec.template.spec.affinity}')"
 affinity_field=""
 [ -z "${affinity}" ] || affinity_field="\"affinity\":${affinity},"
@@ -316,6 +317,7 @@ run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
       }}" >/dev/null
 POD_EXISTS="true"
 log_step "waiting for fetch pod to be Ready"
+# S95: a wait must not run in a dry run, so it stays on run
 run kubectl wait -n "${NAMESPACE}" --for=condition=ready "pod/${FETCH_POD}" --timeout="${TIMEOUT_SECONDS}s"
 
 log_step "listing backups in ${MOUNT}"

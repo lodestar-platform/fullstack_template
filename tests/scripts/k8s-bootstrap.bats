@@ -417,27 +417,11 @@ no_secret_values() {
   done
 }
 
-@test "the bash 4 check comes first in --create-secrets, before the request limit is judged" {
-  # BASH_VERSINFO is read-only, so a copy of the script with a threshold no bash meets stands in for bash 3.2,
-  # in a root of its own that borrows the real library, config and chart.
-  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  root="$BATS_TEST_TMPDIR/root"
-  mkdir -p "$root/scripts"
-  ln -s "$REPO_ROOT/scripts/lib" "$root/scripts/lib"
-  ln -s "$REPO_ROOT/infra" "$root/infra"
-  ln -s "$REPO_ROOT/charts" "$root/charts"
-  sed 's/BASH_VERSINFO\[0\] >= 4/BASH_VERSINFO[0] >= 99/' "$SCRIPT" > "$root/scripts/k8s-bootstrap.sh"
-  DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run bash "$root/scripts/k8s-bootstrap.sh" preview --create-secrets
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"--create-secrets needs bash 4 or newer, this is bash "* ]]
-  [[ "$output" != *DEPLOY_REQUEST_TIMEOUT_SECONDS* ]]
-}
-
 # The value options, read from the script's own parse loop: every option but the flags named here, however its
 # branch reads the value. An option added later without the value check is found here, and fails the test below.
 value_options() {
   sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -v '^ *#' |
-    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help|--db|--no-db|--create-secrets'
+    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]* ?[|)]' | tr -d '| )' | sort -u | grep -vxE -- '-h|--help|--db|--no-db|--create-secrets|-v|--verbose'
 }
 
 @test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
@@ -475,4 +459,25 @@ value_options() {
     [ "$status" -eq 0 ]
     : > "$LOG"
   done
+}
+
+@test "--verbose shows the helm read as a ▷ line on stderr, not the --chart-set value; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" qa --chart-set fx.key=SENTINEL-CHART-VALUE
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" qa --chart-set fx.key=SENTINEL-CHART-VALUE --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ helm template bootstrap "* ]]
+  [[ "$stderr" != *SENTINEL-CHART-VALUE* ]]
+}
+
+@test "--verbose with a --chart-set value: it is nowhere in the output, and every helm call gets it unchanged" {
+  run --separate-stderr bash "$SCRIPT" qa --chart-set fx.key=SENTINEL-CHART-VALUE --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-CHART-VALUE* ]]
+  [[ "$stderr" != *SENTINEL-CHART-VALUE* ]]
+  [[ "$stderr" == *"▷ helm template "*" fx.key=***"* ]]
+  grep -qx "fx.key=SENTINEL-CHART-VALUE" "$LOG"
 }

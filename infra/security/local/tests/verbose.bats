@@ -45,7 +45,8 @@ _setup_vuln_verbose() {
   export SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
   export REPO_ROOT="$BATS_TEST_TMPDIR/repo"
   printf 'BACKEND_IMAGE=registry.example/backend:local-abc\n' > "$SEC_OUTPUT_DIR/scan.env"
-  cat > "$SEC_OUTPUT_DIR/grype/summary.txt" <<'SUM'
+  export STUB_SUMMARY_SEED="$BATS_TEST_TMPDIR/summary.seed"
+  cat > "$STUB_SUMMARY_SEED" <<'SUM'
 ============================================================
  Grype Summary (per component)
 ============================================================
@@ -53,7 +54,8 @@ _setup_vuln_verbose() {
 SBOM: backend.image.sbom.cdx.json
 Status: FAIL
 SUM
-  cat > "$SEC_OUTPUT_DIR/grype/backend.image.vuln.grype.json" <<'JSON'
+  export STUB_GRYPE_SEED="$BATS_TEST_TMPDIR/grype.seed"
+  cat > "$STUB_GRYPE_SEED" <<'JSON'
 {
   "matches": [
     {"vulnerability":{"id":"CVE-2026-999001","severity":"High","cvss":[{"metrics":{"baseScore":8.1}}]},"artifact":{"name":"libssl3","version":"3.5.9-r0"},"fixVersions":["3.5.9-r1"]},
@@ -63,7 +65,9 @@ SUM
 JSON
   cat > "$bindir/scan-vulnerabilities.sh" <<'EOF'
 #!/usr/bin/env bash
-# The real frozen script writes these artifacts; the stub just leaves them in place.
+# The real frozen script writes both files (the runner removes the old ones first); the stub copies them in.
+cp "$STUB_SUMMARY_SEED" "$SEC_OUTPUT_DIR/grype/summary.txt"
+cp "$STUB_GRYPE_SEED" "$SEC_OUTPUT_DIR/grype/backend.image.vuln.grype.json"
 exit 0
 EOF
   chmod +x "$bindir/scan-vulnerabilities.sh"
@@ -117,7 +121,8 @@ EOF
   [ "$status" -eq 0 ]
   # the derived digest the runner always surfaces…
   [[ "$output" == *"scan results"* ]]
-  # …but NOT the native per-finding detail (that is opt-in).
+  # …but NOT the native per-finding detail (that is opt-in), although the scan wrote it.
+  [ -s "$SEC_OUTPUT_DIR/grype/backend.image.vuln.grype.json" ]
   [[ "$output" != *"CVE-2026-999001"* ]]
   [[ "$output" != *"VULNERABILITY"* ]]
 }
@@ -144,7 +149,7 @@ EOF
 
 @test "vuln: an empty (0-byte) grype artifact renders '(no findings)' with a 0 count, no error" {
   _setup_vuln_verbose
-  : > "$SEC_OUTPUT_DIR/grype/backend.image.vuln.grype.json"    # truncate to 0 bytes
+  : > "$STUB_GRYPE_SEED"                                       # the scan writes 0 bytes
   DEVSEC_VERBOSE=1 run bash "$SCRIPT" vuln
   [ "$status" -eq 0 ]                                          # no hard-die on the empty artifact
   # Empty artifact -> 0 count + honest "(no findings)". grep -F (fixed string), not a

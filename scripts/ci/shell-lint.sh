@@ -15,8 +15,13 @@
 # `mapfile` (bash-only). A script file run as `bash …` also makes the gate
 # itself lintable (it is a tracked *.sh) and testable.
 #
-# Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary)
-set -euo pipefail
+# Usage: shell-lint.sh [SHELLCHECK]   (env: SHFMT = the shfmt binary); -h or --help as the first argument prints this text
+# Exit codes: 0 every script is clean; 1 git ls-files failed or no shell script is tracked; 127 shellcheck, or shfmt when
+# a folder is not relaxed, is missing; otherwise the status of the shellcheck or shfmt run that found something.
+set -Eeuo pipefail
+case "${1:-}" in
+  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+esac
 
 SHELLCHECK_BIN="${1:-shellcheck}"
 SHFMT_BIN="${SHFMT:-shfmt}"
@@ -66,8 +71,21 @@ is_relaxed() {
 
 # Lint every tracked shell script in a stable order. *.bats are bats/bash, so
 # they are parsed with `-s bash`; plain scripts use the default dialect.
-mapfile -t sh_files   < <(git ls-files '*.sh'   | LC_ALL=C sort)
-mapfile -t bats_files < <(git ls-files '*.bats' | LC_ALL=C sort)
+# The list is read first and git's status checked: a half-read list must not pass. -z keeps a name with an umlaut or a blank whole.
+tracked="$(mktemp)"
+trap 'rm -f "${tracked}"' EXIT
+git ls-files -z -- '*.sh' '*.bats' | LC_ALL=C sort -z >"${tracked}" || {
+  echo "shell-lint: git ls-files failed" >&2
+  exit 1
+}
+mapfile -d '' -t all_files <"${tracked}"
+sh_files=() bats_files=()
+for f in ${all_files[@]+"${all_files[@]}"}; do
+  case "${f}" in
+    *.bats) bats_files+=("${f}") ;;
+    *) sh_files+=("${f}") ;;
+  esac
+done
 
 if (( ${#sh_files[@]} + ${#bats_files[@]} == 0 )); then
   echo "no shell scripts tracked by git" >&2
@@ -81,6 +99,11 @@ done
 for f in "${bats_files[@]}"; do
   if is_relaxed "${f}"; then bats_relaxed+=("${f}"); else bats_strict+=("${f}"); fi
 done
+
+if ! command -v "${SHELLCHECK_BIN}" >/dev/null 2>&1; then
+  echo "shell-lint: ${SHELLCHECK_BIN} not found: run make tools" >&2
+  exit 127
+fi
 
 # shfmt is needed only when a file is off the relaxed list, so a missing shfmt changes nothing until a folder leaves it.
 if ((${#sh_strict[@]} > 0)) && ! command -v "${SHFMT_BIN}" >/dev/null 2>&1; then

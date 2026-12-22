@@ -57,6 +57,6 @@ edge_case() {
     TRUSTED_PROXY_CIDRS=$'10.1.2.3, 192.0.2.0/24\n2001:db8::1,not-an-ip,1.2.3' \
     run --separate-stderr bash "$REPO_ROOT/scripts/ci/mask-derived.sh"
   [ "$status" -eq 0 ]
-  [ -z "$stderr" ]
+  [ "$stderr" = "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS has 2 item(s) that give no mask (not an IP network, or too short)" ]
   golden mask-derived.txt
 }

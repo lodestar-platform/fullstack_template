@@ -970,7 +970,7 @@ CASES
 # option_names FILE — the option names in FILE's parse loop, read from its case patterns: --foo), -f|--foo) and
 # --foo=*). An option added later is covered by the tests below without a change here.
 option_names() {
-  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)?[|)]' | tr -d '=*|)' | sort -u
+  sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$1" | grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*(=\*)? ?[|)]' | tr -d '=*|) ' | sort -u
 }
 
 @test "the reader of the option names finds every form of a case pattern, --foo=*) too" {
@@ -986,7 +986,7 @@ option_names() {
   bad=()
   for o in $opts; do
     case "$o" in
-      -h|--help|--dry-run|--yes|--env-values-only) takes=no ;;
+      -h|--help|--dry-run|--yes|--env-values-only|-v|--verbose) takes=no ;;
       *) takes=yes ;;
     esac
     run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only "$o=secrets.pw=SENTINEL-hunter"
@@ -1041,4 +1041,26 @@ option_names() {
     [[ "$output" == *"unexpected argument"* ]]
     [ -z "$(cat "$LOG")" ]
   done
+}
+
+@test "--verbose shows the kubectl and helm reads as ▷ lines on stderr, not a --set value; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run --set fx.key=SENTINEL-SET-VALUE
+  [ "$status" -eq 0 ]
+  plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run --set fx.key=SENTINEL-SET-VALUE --verbose
+  [ "$status" -eq 0 ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl config get-contexts -o name"* ]]
+  [[ "$stderr" == *"▷ helm status "* ]]
+  [[ "$stderr" != *SENTINEL-SET-VALUE* ]]
+}
+
+@test "--verbose with a --set value: it is nowhere in the output, and helm template gets it unchanged" {
+  run --separate-stderr bash "$SCRIPT" dev --context kind-x --env-values-only --dry-run --set fx.key=SENTINEL-SET-VALUE --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL-SET-VALUE* ]]
+  [[ "$stderr" != *SENTINEL-SET-VALUE* ]]
+  [[ "$stderr" == *"▷ helm template "*"fx.key=***"* ]]
+  grep -q "^helm template .*fx.key=SENTINEL-SET-VALUE" "$LOG"
 }

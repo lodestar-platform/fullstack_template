@@ -65,7 +65,7 @@ These are enforced by the gates and the pipeline, not by politeness:
    [`CONVENTIONS.md`](./CONVENTIONS.md#5-image-level-ops-run-on-main-and-release-tags-only).
 4. **No secrets** — not in code, tests, docs, examples, or CI YAML. Real internal URLs and project
    IDs are redacted. [`wiki/security.md`](wiki/security.md) (secret scanning runs in CI via
-   `scripts/ci/check-secrets.sh`).
+   `scripts/ci/check-secrets.sh`, which reads every Secret template, whatever the file is called).
 
 ## Set up a dev environment
 
@@ -246,7 +246,7 @@ Correctness / conventions
 Gates
 - [ ] Backend:  make check && make test   → green
 - [ ] Frontend: pnpm run format-check && pnpm run lint && pnpm run typecheck && pnpm run test → green
-- [ ] shellcheck clean.
+- [ ] shellcheck clean; a new or changed shell script follows the rules in [`wiki/scripts.md`](wiki/scripts.md) (`bats tests/scripts/shell-standard.bats`).
 
 Safety / hygiene
 - [ ] No secrets, real internal URLs, or project IDs in code, tests, docs, or examples.

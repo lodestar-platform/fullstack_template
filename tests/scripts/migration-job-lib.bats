@@ -6,6 +6,8 @@
 # per line; STUB_LEFTOVER holds "instance|name|failedCond" rows for the first-install purge.
 # -----------------------------------------------------------------------------
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   LIB="$(dirname "$BATS_TEST_DIRNAME")/../scripts/ci/migration-job-lib.sh"
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -93,6 +95,23 @@ STUB
   STUB_JOBS=$'rel-migrate-r2|1||\nrel-migrate-r3||4|True' run migration_job_lib::status ns rel
   [ "$status" -eq 0 ]
   [ "$output" = "rel-migrate-r2|1||" ]
+}
+
+@test "a wait with a poll sleep of 0 still ends after the seconds given, counted in real time" {
+  export STUB_JOBS=$'rel-migrate-r1|||'
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  run timeout 10 bash -c 'source "$1"; migration_job_lib::wait ns rel 1' _ "$LIB"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"did not finish within 1s"* ]]
+}
+
+@test "--verbose: a wait over several rounds shows its reads on the first round only" {
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  STUB_JOBS=$'rel-migrate-r1|||' LIB_TS=0 LIB_VERBOSE=true MIGRATION_POLL_SLEEP=1 run --separate-stderr timeout 10 bash -c 'source "$2/scripts/lib/common.sh"; source "$1"; migration_job_lib::wait ns rel 2' _ "$LIB" "$(dirname "$BATS_TEST_DIRNAME")/.."
+  [ "$status" -eq 2 ]
+  [ "$(grep -c '^▷ helm get manifest' <<<"$stderr")" -eq 1 ]
+  [ "$(grep -c '^▷ kubectl .* get job ' <<<"$stderr")" -eq 1 ]
+  [ "$(grep -c '^helm get manifest' "$STUB_LOG")" -ge 2 ]
 }
 
 @test "with no release the result is a clear no-release message and status 3" {

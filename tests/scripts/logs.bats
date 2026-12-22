@@ -13,6 +13,7 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/logs.sh"
   stubs_init
+  unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES
@@ -30,7 +31,7 @@ YAML
   # kubectl: a reachable cluster; "logs" prints one line per call, or fails when STUB_LOGS_FAIL is set.
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] ;;
+  *" --raw /version "*) [[ -z "${STUB_NO_CLUSTER:-}" ]] && echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" logs "*) [[ -z "${STUB_LOGS_FAIL:-}" ]] && echo "line from $*" ;;
 esac'
 }
@@ -112,15 +113,15 @@ py_fail_at() {
 
 @test "without kubectl on PATH it stops with the missing-command message" {
   stubs_path_without kubectl
-  run bash "$SCRIPT" -n ns1 --dry-run
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" -n ns1 --dry-run
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
 
 @test "a live run needs a reachable cluster" {
   STUB_NO_CLUSTER=1 run bash "$SCRIPT" -n ns1
   [ "$status" -eq 1 ]
-  [[ "$output" == *"❌ no reachable Kubernetes cluster"* ]]
+  [[ "$output" == *"❌ the Kubernetes cluster did not answer within 30 seconds"* ]]
+  [[ "$output" != *"failed at"* ]]   # a refusal, not an ERR-trap report
   run ! grep -q "^kubectl logs" "$STUB_LOG"
 }
 
@@ -151,7 +152,7 @@ py_fail_at() {
 argv_stub() {
   stub kubectl '
 case " $* " in
-  *" cluster-info "*) exit 0 ;;
+  *" --raw /version "*) echo "{\"gitVersion\":\"v1.30.0\"}" ;;
   *" logs "*) printf "ARG[%s]\n" "$@" >> "$BATS_TEST_TMPDIR/argv"; echo "line" ;;
 esac'
 }
@@ -205,7 +206,10 @@ esac'
   run bash "$SCRIPT" -n ns1
   run bash "$SCRIPT" -n ns1 -f
   stub_called "logs -n ns1 deployment/fx-backend --prefix --tail=100 -f"
-  run ! grep -e '--request-timeout' "$STUB_LOG"
+  # the only line with a limit is the cluster check; a limit on a follow or a tunnel would end it
+  [ "$(grep -c -e '--request-timeout' "$STUB_LOG")" -ge 1 ]
+  other="$(grep -e '--request-timeout' "$STUB_LOG" | grep -vxF 'kubectl --request-timeout=30s get --raw /version' || true)"
+  [ -z "$other" ]
 }
 
 @test "an unreadable log and a missing --only match are not ERR-trap reports" {
@@ -222,4 +226,17 @@ esac'
   run bash "$SCRIPT" --dry-run
   [ "$status" -eq 7 ]
   [[ "$output" =~ failed\ at\ logs:[0-9]+\ \(exit\ 7\):\ NAMESPACE= ]]
+}
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  export LIB_TS=0   # no clock times (the banner's own is replaced below): the two runs may fall into different seconds
+  run --separate-stderr bash "$SCRIPT" -n ns1
+  [ "$status" -eq 0 ]
+  plain_out="$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" -n ns1 --verbose
+  [ "$status" -eq 0 ]
+  [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl logs -n ns1 deployment/fx-backend --prefix"* ]]
+  [[ "$stderr" == *"▷ kubectl --request-timeout="*"get --raw /version"* || "$stderr" == *"▷ timeout "* ]]
 }

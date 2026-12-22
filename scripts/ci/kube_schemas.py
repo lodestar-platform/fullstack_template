@@ -176,6 +176,28 @@ def _transient(err: Exception) -> bool:
     return True
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is followed only to an https address, as scripts/tools.sh does."""
+
+    def redirect_request(  # noqa: PLR0913, PLR0917 (the signature of the base class)
+        self,
+        req: urllib.request.Request,
+        fp: Any,  # noqa: ANN401
+        code: int,
+        msg: str,
+        headers: Any,  # noqa: ANN401
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if not newurl.lower().startswith("https://"):
+            raise urllib.error.HTTPError(
+                req.full_url, code, "redirect to a non-https address refused", headers, fp
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+urllib.request.install_opener(urllib.request.build_opener(_HttpsOnlyRedirect))
+
+
 def download(name: str, url: str) -> bytes:
     """The body of an https url; a network failure is tried 3 times (5 s, then 20 s apart)."""
     for attempt in range(1, FETCH_ATTEMPTS + 1):

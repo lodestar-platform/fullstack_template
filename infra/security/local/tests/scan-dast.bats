@@ -127,6 +127,7 @@ _repo() {
   # app started, health probed, ZAP invoked against the target.
   grep -qF -- '-d' "$DOCKER_ARGV"
   grep -qF 'http://localhost:8000/api/v1/healthz' "$CURL_ARGV"
+  grep -qF -- "--noproxy 127.0.0.1,localhost,::1" "$CURL_ARGV"   # a local target skips a proxy
   grep -qF 'zap-baseline.py' "$DOCKER_ARGV"
   grep -qF 'http://localhost:8000' "$DOCKER_ARGV"
   # both records written; the merged SARIF is a 2.1.0 SARIF doc.
@@ -136,6 +137,31 @@ _repo() {
   # teardown ran on the running container.
   grep -qF 'rm -f' "$DOCKER_ARGV"
   [[ "$output" == *"clean"* ]]
+}
+
+@test "the health probe skips a proxy for this machine, and keeps the user's no_proxy list" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 0 0
+  root="$(_repo)"
+  env -u NO_PROXY -u no_proxy bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qE -- '--noproxy 127\.0\.0\.1,localhost,::1 ' "$CURL_ARGV"
+  : > "$CURL_ARGV"; : > "$CURL_CALLS"
+  env -u NO_PROXY no_proxy=.corp.example bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qF -- '--noproxy 127.0.0.1,localhost,::1,.corp.example ' "$CURL_ARGV"
+  : > "$CURL_ARGV"; : > "$CURL_CALLS"
+  env -u no_proxy NO_PROXY=other.example bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qF -- '--noproxy 127.0.0.1,localhost,::1,other.example ' "$CURL_ARGV"
+}
+
+@test "no_proxy='*' alone is passed as *, NO_PROXY too" {
+  SEC_OUTPUT_DIR="$BATS_TEST_TMPDIR/out"
+  _stubs 0 0
+  root="$(_repo)"
+  env -u NO_PROXY no_proxy='*' bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qF -- "--noproxy * " "$CURL_ARGV"
+  : > "$CURL_ARGV"; : > "$CURL_CALLS"
+  env -u no_proxy NO_PROXY='*' bash "$SCRIPT" "$SEC_OUTPUT_DIR" "$root"
+  grep -qF -- "--noproxy * " "$CURL_ARGV"
 }
 
 @test "a finding (ZAP exits non-zero) still writes the reports, tears down, and exits 0 — advisory, not a gate" {

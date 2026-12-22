@@ -33,6 +33,13 @@ ELSEWHERE = {
         "needs the backend's ruff and the pinned helm, which `adopted` installs",
     ),
 }
+# Bats files that name many scripts but run none of their tools, each with its reason: only
+# their own calls count.
+READS_ONLY = {
+    "shell-standard.bats": (
+        "reads the owned scripts as text and runs their --help on a PATH without our tools"
+    ),
+}
 # A tool name in command position: line start, after a pipe, `;`, `&&`, `$(`, a backtick, or a
 # keyword that runs its argument (`run`, `command -v`, `need_cmd`, ...).
 _PREFIX = (
@@ -58,10 +65,10 @@ def _scripts_of(text: str, root: Path) -> set[Path]:
 def tools_used(bats: Path, root: Path, tools: set[str]) -> set[str]:
     """Tools run by a bats file or the scripts it runs (directly or one script deep)."""
     text = _code(bats)
-    scripts = _scripts_of(text, root)
+    scripts = set() if bats.name in READS_ONLY else _scripts_of(text, root)
     for script in set(scripts):
         scripts |= _scripts_of(_code(script), root)
-    text += "\n".join(_code(s) for s in sorted(scripts) if s.name != "tools.sh")
+    text += "\n" + "\n".join(_code(s) for s in sorted(scripts) if s.name != "tools.sh")
     called = {
         t
         for t in tools
@@ -116,6 +123,20 @@ def test_the_adopted_job_installs_every_tool_the_copys_bats_suites_use() -> None
     for bats in sorted((REPO / "tests" / "scripts").glob("*.bats")):
         missing = not_installed(tools_used(bats, REPO, tools), installed)
         assert not missing, (bats.name, sorted(missing))
+
+
+def test_of_a_file_that_only_reads_scripts_its_own_calls_count(tmp_path: Path) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "audit.sh").write_text("uv sync\n", encoding="utf-8")
+    body = 'OWNED="\n  scripts/audit.sh\n"\n@test "x" {\n  run oasdiff diff\n}\n'
+    for name, expected in (("shell-standard.bats", {"oasdiff"}), ("a.bats", {"oasdiff", "uv"})):
+        bats = tmp_path / name
+        bats.write_text(body, encoding="utf-8")
+        assert tools_used(bats, tmp_path, {"uv", "oasdiff"}) == expected
+
+
+def test_every_file_that_only_reads_scripts_exists() -> None:
+    assert all((REPO / "tests" / "scripts" / name).is_file() for name in READS_ONLY)
 
 
 def test_the_found_tools_include_the_known_ones() -> None:

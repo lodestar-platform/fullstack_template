@@ -28,6 +28,7 @@ set -Eeuo pipefail
 # This script lives in infra/security/local/, so _helpers.sh is one level up.
 # shellcheck source=/dev/null
 source "$(dirname "$(dirname "${BASH_SOURCE[0]}")")/_helpers.sh"
+: "${DRY_RUN?set by _helpers.sh}"
 trap 'trap_err' ERR
 
 # --help short-circuit (usage() is defined above).
@@ -38,6 +39,10 @@ Usage: scan-dast.sh [SEC_OUTPUT_DIR] [REPO_ROOT]
 Dynamic app scan (OWASP ZAP baseline). Needs a running app: starts the target,
 health-checks it, scans, and always tears the app container down. Advisory: a
 finding is reported, not a hard gate (exit 0).
+
+Exit codes: 0 done, skipped (no Docker, no target image, target not ready), or findings (advisory; also --help);
+1 a ZAP tool error or no report; 2 a missing jq, a missing health path or ZAP image, or running as root; 130 and 143 after INT
+and TERM.
 
   SEC_OUTPUT_DIR  security output dir  (default: config.yaml output.base)
   REPO_ROOT       repo root            (default: this script's ../..)
@@ -169,9 +174,12 @@ fi
 # makes each probe a no-op under --dry-run (returns 0 → "ready" immediately, so a
 # preview never spins). A never-ready app falls through to SKIPPED below, where
 # the EXIT trap tears the started container down.
+# --noproxy replaces no_proxy, so this machine's names come first and the user's list follows.
+user="${no_proxy:-${NO_PROXY:-}}"
+np="127.0.0.1,localhost,::1${user:+,${user}}"; [[ "${user}" != '*' ]] || np='*'
 ready=0
 for ((i = 0; i < DAST_HEALTH_RETRIES; i++)); do
-  if run "$CURL_BIN" -fsS "${DAST_TARGET_URL%/}${DAST_HEALTH_PATH}" >/dev/null 2>&1; then
+  if run "$CURL_BIN" -fsS --noproxy "$np" "${DAST_TARGET_URL%/}${DAST_HEALTH_PATH}" >/dev/null 2>&1; then
     ready=1
     break
   fi

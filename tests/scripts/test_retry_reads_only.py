@@ -567,8 +567,10 @@ def test_the_scan_reports_a_mutated_copy(tmp_path: Path) -> None:
     assert mutated != src
     (tmp_path / "playwright-deps.sh").write_text(mutated, "utf-8")
     problems, _ = scan_files(tmp_path, ["playwright-deps.sh"], SAFE_TO_REPEAT)
+    # The line the replaced call is on, whatever the layout of the script.
+    (line,) = (n for n, ln in enumerate(mutated.splitlines(), 1) if "kubectl apply" in ln)
     assert problems == [
-        "playwright-deps.sh:32: retry wraps `kubectl apply -f x.yaml`: not a known read"
+        f"playwright-deps.sh:{line}: retry wraps `kubectl apply -f x.yaml`: not a known read"
     ]
 
 

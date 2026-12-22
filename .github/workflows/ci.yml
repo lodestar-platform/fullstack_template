@@ -275,8 +275,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Install oasdiff
-        run: scripts/tools.sh install oasdiff
+      - name: Install oasdiff and the pinned jq
+        run: |
+          scripts/tools.sh install oasdiff jq
+          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       - name: Compare the OpenAPI snapshot with the base branch
         env:
           EVENT_NAME: ${{ github.event_name }}

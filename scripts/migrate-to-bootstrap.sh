@@ -37,7 +37,8 @@
 #                                [--set K=V]...
 #                                [--set-string K=V]... [--env-values-only]
 #                                [--allow-missing KIND/NAMESPACE/NAME]...
-#                                [--timeout DURATION] [--dry-run] [--yes]
+#                                [--timeout DURATION] [--dry-run] [--yes] [-v|--verbose]
+#   -v, --verbose    show each kubectl and helm read as a "▷ ..." line on stderr (the render with --set values is not shown: a value may be a secret)
 #   --context NAME   the kube context to act on (required; every helm and kubectl call gets it)
 #   --release NAME   the Helm release (default your-service-name)
 #   --namespace NS   the app namespace (default <release>-<env>; not one ending in another env)
@@ -71,11 +72,11 @@
 # ===========================================================================
 set -Eeuo pipefail
 set -o errtrace
-shopt -s inherit_errexit
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/common.sh"
+shopt -s inherit_errexit   # after the library: bash 3.2 has no such option, and the library says so first
 trap 'lib_err_trap "migrate-to-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 CHART="$REPO_ROOT/charts/your-service-name"
 DEPLOY_HISTORY_MAX=5
@@ -92,14 +93,6 @@ masked() {
   done
   printf '%s' "$out"
 }
-# bad_arg ARG — refuse ARG (exit 2). Only an option's name is printed, and only when it has the form of
-# one (--name or -x, up to the first "="): any other text may be a value, or half of one.
-bad_arg() {
-  local n="${1%%=*}"
-  [[ "$n" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] || LIB_EXIT=2 die "unexpected argument (its text is not printed; try --help)"
-  LIB_EXIT=2 die "unknown option '$n' (try --help)"
-}
-label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || LIB_EXIT=2 die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 case "$1" in
@@ -107,7 +100,6 @@ case "$1" in
   dev|qa|production|local) DEPLOY_ENV="$1"; shift ;;
   *) LIB_EXIT=2 die "unknown environment (dev, qa, production or local; the text given is not printed)" ;;
 esac
-DEPLOY_REQUEST_TIMEOUT_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}"   # set but empty is refused below
 release=your-service-name namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
 values=(-f "$CHART/values.$DEPLOY_ENV.yaml")
 allow_missing=() boot_extra=()
@@ -122,8 +114,8 @@ while [[ $# -gt 0 ]]; do
       esac || LIB_EXIT=2 die "$1 needs a value (the word after it is not printed)"
       case "$1" in
         --context) context="$2" ;;
-        --release) label release "$2"; release="$2" ;;
-        --namespace) label namespace "$2"; namespace="$2" ;;
+        --release) need_label release "$2"; release="$2" ;;
+        --namespace) need_label namespace "$2"; namespace="$2" ;;
         --timeout) [[ "$2" =~ ^([0-9]+[smh])+$ ]] || LIB_EXIT=2 die "--timeout must be a duration such as 9m or 1h30m (the text given is not printed)"
           timeout="$2" ;;
         --allow-missing)
@@ -138,8 +130,9 @@ while [[ $# -gt 0 ]]; do
     --env-values-only) env_only=true; shift ;;
     --dry-run) dry_run=true; shift ;;
     --yes) yes=true; shift ;;
+    -v|--verbose) lib_verbose_on; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) bad_arg "$1" ;;
+    *) refuse_arg "$1" ;;
   esac
 done
 [[ -n "$context" ]] || LIB_EXIT=2 die "--context NAME is required: the kube context to migrate in"
@@ -151,11 +144,8 @@ done
 [[ "${#values[@]}" -gt 2 || "$env_only" == true ]] ||
   LIB_EXIT=2 die "pass the values the deploy passes (--values, --set), or --env-values-only if values.$DEPLOY_ENV.yaml is all of them"
 
-# ---- Check the request limit (same pattern as retry in lib/common.sh: no zero, no leading zero) ----
-if [[ ! "${DEPLOY_REQUEST_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  fail "DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero; the text given is not printed); unset it for the default 30"
-  exit 2
-fi
+# ---- Check the request limit ----
+need_request_limit --no-text
 # helm, kubectl, jq and yq stay a local check: need_cmd / need_tool would exit 127 and change this message.
 for tool in helm kubectl jq yq; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 # The keep set below is computed with yq: only the pinned one (mise.toml), whose output it knows.
@@ -168,23 +158,25 @@ unset KC_LIMIT   # the caller's environment must not switch the limit off
 # KC_LIMIT='' (set, empty) before a call leaves the limit off it: the listing of what was kept, which is not a check.
 kc() { local lim="${KC_LIMIT-"--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"}"; kubectl --context "$context" "$@" ${lim:+"$lim"}; }
 hc() { helm "$@" --kube-context "$context"; }
-grep -qxF -- "$context" <<<"$(kubectl config get-contexts -o name 2>/dev/null || true)" ||
+kr() { local lim="${KC_LIMIT-"--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"}"; run_read kubectl --context "$context" "$@" ${lim:+"$lim"}; }   # a read, shown under --verbose
+hr() { run_read helm "$@" --kube-context "$context"; }
+grep -qxF -- "$context" <<<"$(run_read kubectl config get-contexts -o name 2>/dev/null || true)" ||
   LIB_EXIT=2 die "context $context is not in the kubeconfig"
-server="$(kc config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+server="$(kr config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
 where="context $context ($server)"
 upgrade=(helm upgrade "$release" "$CHART" -n "$namespace" "${values[@]}" --history-max "$DEPLOY_HISTORY_MAX" --server-side=true --force-conflicts --wait --timeout "$timeout" --kube-context "$context")
 boot=("$REPO_ROOT/scripts/k8s-bootstrap.sh" "$DEPLOY_ENV" --release "$release" --namespace "$namespace" "${boot_extra[@]}")
 
 deployed() { # the release's status must be deployed; prints its revision
   local out rc=0 status rev last
-  out="$(hc status "$release" -n "$namespace" -o json 2>&1)" || rc=$?
+  out="$(hr status "$release" -n "$namespace" -o json 2>&1)" || rc=$?
   if [[ "$rc" -ne 0 ]]; then
     grep -q "release: not found" <<<"$out" && die "no release $release in $namespace ($where): nothing to migrate"
     die "could not read release $release in $namespace ($where): $out"
   fi
   status="$(jq -r '.info.status' <<<"$out")" rev="$(jq -r '.version' <<<"$out")"
   if [[ "$status" != deployed ]]; then
-    last="$(hc history "$release" -n "$namespace" -o json | jq -r '[.[] | select(.status == "deployed" or .status == "superseded")] | last | .revision // empty')"
+    last="$(hr history "$release" -n "$namespace" -o json | jq -r '[.[] | select(.status == "deployed" or .status == "superseded")] | last | .revision // empty')"
     local fix="roll it back to its last good revision first (helm rollback $release $last -n $namespace --server-side=true --force-conflicts --kube-context $context; helm history lists them), then run this again"
     [[ -n "$last" ]] || fix="it has never been deployed, so there is no revision to roll back to: fix the cause and upgrade it with the chart it was installed with until it is deployed, then run this again (an uninstall would delete its namespaces)"
     case "$status" in
@@ -195,7 +187,7 @@ deployed() { # the release's status must be deployed; prints its revision
   echo "$rev"
 }
 # Every manifest is read through manifest::lf, and classified by manifest::objects (scripts/lib/manifest.sh).
-stored_manifest() { hc get manifest "$release" -n "$namespace" --revision "$1" | manifest::lf; }
+stored_manifest() { hr get manifest "$release" -n "$namespace" --revision "$1" | manifest::lf; }
 classify() { # what it is, the manifest: a kind/namespace/name line per document, or the run stops
   printf '%s\n' "$2" | manifest::objects "$namespace" ||
     die "cannot classify $1 (above): refusing to take it as holding nothing"
@@ -238,7 +230,7 @@ marked() { # what an earlier or this run kept for this release: only the objects
   : > "$work/marked"
   for kind in "${kinds[@]}"; do
     local -a all=(-A); [[ "${kind%%:*}" != Namespace ]] || all=()
-    kc get "${kind#*:}" "${all[@]}" -l "$selector" --no-headers \
+    kr get "${kind#*:}" "${all[@]}" -l "$selector" --no-headers \
       -o "custom-columns=NS:.metadata.namespace,N:.metadata.name" > "$work/list" ||
       die "could not list the kept ${kind#*:} in $where"
     awk -v k="${kind%%:*}" '{ print k " " (k == "Namespace" ? $2 : $1 "/" $2) }' "$work/list" >> "$work/marked" ||
@@ -253,7 +245,7 @@ lacks() { # checks (kubectl auth can-i arguments): prints the first the identity
   local check
   for check in "$@"; do
     # shellcheck disable=SC2086 # the words are kubectl's arguments
-    [[ "$(kc auth can-i $check 2>/dev/null || true)" == yes ]] || { echo "$check"; return 1; }
+    [[ "$(kr auth can-i $check 2>/dev/null || true)" == yes ]] || { echo "$check"; return 1; }
   done
 }
 # Keeping, reading back and listing: the Namespaces, and the PersistentVolumeClaims and Secrets of any namespace.
@@ -299,17 +291,17 @@ owned() { # out file: "kind/namespace/name<TAB>resource policy" per object
       print k "/" (k == "Namespace" ? "-" : $1) "/" $2 "\t" $5 }' "$out.rows" >> "$out" || die "could not read the live $1 list"
   }
   : > "$out"
-  kc get namespaces -o "jsonpath=$cols" > "$out.rows" || die "could not list the namespaces in $where"
+  kr get namespaces -o "jsonpath=$cols" > "$out.rows" || die "could not list the namespaces in $where"
   mine Namespace
   { echo "$namespace" && awk -F'[/\t]' '{ print $3 }' "$out" &&
     awk -F/ '{ print ($1 == "Namespace" ? $3 : $2) }' "$work/old" "$work/new"; } > "$out.ns.unsorted" ||
     die "could not list the release's namespaces"
   LC_ALL=C sort -u "$out.ns.unsorted" > "$out.ns" || die "could not sort the release's namespaces"
   while read -r ns; do
-    kc get persistentvolumeclaims -n "$ns" -o "jsonpath=$cols" > "$out.rows" ||
+    kr get persistentvolumeclaims -n "$ns" -o "jsonpath=$cols" > "$out.rows" ||
       die "could not list the PersistentVolumeClaims of $ns in $where"
     mine PersistentVolumeClaim
-    kc get secrets -n "$ns" --field-selector 'type!=helm.sh/release.v1' -o "jsonpath=$cols" > "$out.rows" ||
+    kr get secrets -n "$ns" --field-selector 'type!=helm.sh/release.v1' -o "jsonpath=$cols" > "$out.rows" ||
       die "could not list the Secrets of $ns in $where"
     mine Secret
   done < "$out.ns"
@@ -347,7 +339,7 @@ missing="$(lacks "${checks[@]}" "${kept_checks[@]}")" || die "this identity cann
 # stage is a file with its own status check, so a failure stops the run rather than empty the set.
 # (The manifests stay in memory: they hold the release's Secrets.)
 objects "the release's manifest" "$stored" "$documents" "$work/old"
-render="$(helm template "$release" "$CHART" -n "$namespace" "${values[@]}" --set namespaces.create=true --set rbac.create=true | manifest::lf)" ||
+render="$(run_read helm template "$release" "$CHART" -n "$namespace" "${values[@]}" --set namespaces.create=true --set rbac.create=true | manifest::lf)" ||
   die "the current chart does not render with these values"
 documents="$(classify "the current chart's render" "$render")"
 objects "the current chart's render" "$render" "$documents" "$work/new"
@@ -395,7 +387,7 @@ for obj in "${keep[@]}"; do
   kc label "$kind_lc" "$name" "${ns_arg[@]}" "migrate-to-bootstrap/release=$release" \
     "migrate-to-bootstrap/namespace=$namespace" --overwrite > /dev/null || die "could not label $k $name"
   # Read it back: no upgrade runs unless the live object carries keep and both labels.
-  got="$(kc get "$kind_lc" "$name" "${ns_arg[@]}" -o 'jsonpath={.metadata.annotations.helm\.sh/resource-policy}|{.metadata.labels.migrate-to-bootstrap/release}|{.metadata.labels.migrate-to-bootstrap/namespace}')" ||
+  got="$(kr get "$kind_lc" "$name" "${ns_arg[@]}" -o 'jsonpath={.metadata.annotations.helm\.sh/resource-policy}|{.metadata.labels.migrate-to-bootstrap/release}|{.metadata.labels.migrate-to-bootstrap/namespace}')" ||
     die "could not read back $k $name"
   [[ "$got" == "keep|$release|$namespace" ]] || die "$k $name is not marked keep after the annotate (read back '$got'): stopping before any upgrade"
 done

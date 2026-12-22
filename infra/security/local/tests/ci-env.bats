@@ -45,6 +45,17 @@ EOF
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
 }
 
+@test "a GitHub variable the caller exports is replaced by the repository's own, and the help says so" {
+  _setup_git
+  export GITHUB_REPOSITORY=caller/other GITHUB_SHA=0000000
+  run bash -c 'source "$1"; derive_ci_env; echo "$GITHUB_REPOSITORY $GITHUB_SHA"' _ "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "acme/service-template abc123def456" ]
+  run bash "$SCRIPT" help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Environment (always set from the local git repository; a value you export is replaced):"*GITHUB_SHA*GITHUB_REPOSITORY* ]]
+}
+
 @test "derive_ci_env maps git HEAD to GITHUB_SHA/GITHUB_REF_NAME and a short sha" {
   _setup_git
   run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; echo \$GITHUB_SHA \$SECURITY_GIT_SHORT_SHA \$GITHUB_REF_NAME"

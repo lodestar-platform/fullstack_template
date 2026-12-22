@@ -3,14 +3,24 @@
 # the gate blocks on. The "Findings summary" step of reusable-build.yml prints it to the job log and appends
 # it to the run's Summary page, so a failed gate names its advisories without downloading the artifact.
 #
-# Usage: grype-findings.sh REPORT CONFIG TITLE
+# Usage: grype-findings.sh [-h|--help] REPORT CONFIG TITLE
 #   REPORT  a Grype JSON report (<id>.image.vuln.grype.json); a missing file prints "no report produced"
 #   CONFIG  the Grype config (infra/security/grype.yaml): fail-on and only-fixed are read from it
 #   TITLE   the heading text, e.g. "backend (linux-amd64)"
-# Exit: 0 on success or a missing report; non-zero (message on stderr) for a report that is not JSON or a
-# config that cannot be read. Needs jq and yq.
-set -euo pipefail
+# Needs jq and yq. Only the Markdown goes to stdout (the job summary); every message goes to stderr.
+# Exit codes: 0 on success or a missing report; 1 for a report that is not a JSON object, or whose `matches` is
+# present and not an array (a report with no `matches` is empty), or a config that cannot be read;
+# 2 wrong arguments; 127 jq or yq is missing.
+set -Eeuo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "$REPO_ROOT/scripts/lib/common.sh"
+trap 'lib_err_trap "grype-findings" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+
+case "${1:-}" in
+  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+esac
 if (( $# != 3 )); then
   echo "usage: grype-findings.sh REPORT CONFIG TITLE" >&2
   exit 2
@@ -23,16 +33,17 @@ if [[ ! -f "${report}" ]]; then
   echo "- no report produced"
   exit 0
 fi
-if ! jq -e 'type == "object"' "${report}" >/dev/null 2>&1; then
-  echo "grype-findings: ${report} is not a JSON Grype report" >&2
-  exit 1
+need_tool jq yq
+# An object whose `matches`, when it has one, is an array. (A report without the key counts as empty.)
+if ! jq -e 'type == "object" and ((has("matches") | not) or (.matches | type == "array"))' "${report}" >/dev/null 2>&1; then
+  die "grype-findings: ${report} is not a JSON Grype report"
 fi
 
-fail_on="$(yq -r '.["fail-on"]' "${config}")" || { echo "grype-findings: cannot read ${config}" >&2; exit 1; }
-only_fixed="$(yq -r '.["only-fixed"] // false' "${config}")"
+fail_on="$(yq -r '.["fail-on"]' "${config}")" || die "grype-findings: cannot read ${config}"
+only_fixed="$(yq -r '.["only-fixed"] // false' "${config}")" || die "grype-findings: cannot read ${config}"
 case "${fail_on,,}" in
   negligible | low | medium | high | critical) ;;
-  *) echo "grype-findings: no valid fail-on in ${config}: '${fail_on}'" >&2; exit 1 ;;
+  *) die "grype-findings: no valid fail-on in ${config}: '${fail_on}'" ;;
 esac
 
 jq -r --arg failon "${fail_on}" --arg onlyfixed "${only_fixed}" '

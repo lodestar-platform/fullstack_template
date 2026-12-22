@@ -23,7 +23,7 @@
 if [ -z "${BASH_VERSION:-}" ]; then
   exec bash "$0" "$@"
 fi
-set -euo pipefail
+set -Eeuo pipefail
 
 NEW_NAME=""
 OLD_NAME="${OLD_NAME:-}"
@@ -42,21 +42,26 @@ Usage: infra/adapt/replace-service-name.sh [options]
   -r, --root PATH       Repo root (default: the current directory)
       --dry-run         Show planned changes only
   -h, --help            Show help
+Exit codes: 0 done (also --help); 1 --new-name is missing or invalid; 2 an unknown option or a missing value;
+            127 python3 is missing; a failing adapter ends the run with its own code.
 Examples:
   ./replace-service-name.sh -n awesome_solution
   ./replace-service-name.sh -n awesome_solution --dry-run
 EOF
 }
 
+# A value flag needs a value that is not another flag: usage on stderr, exit 2.
+need_value() { [[ $# -ge 2 && $2 != -* ]] || { print_usage >&2; exit 2; }; }
+
 # Parse args
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -n|--new-name) NEW_NAME="$2"; shift 2 ;;
-    -o|--old-name) OLD_NAME="$2"; shift 2 ;;
-    -r|--root)     ADAPT_ROOT="$2"; shift 2 ;;
+    -n|--new-name) need_value "$@"; NEW_NAME="$2"; shift 2 ;;
+    -o|--old-name) need_value "$@"; OLD_NAME="$2"; shift 2 ;;
+    -r|--root)     need_value "$@"; ADAPT_ROOT="$2"; shift 2 ;;
     --dry-run)     DRY_RUN="true"; shift 1 ;;
     -h|--help)     print_usage; exit 0 ;;
-    *)             echo "Unknown option: $1" >&2; print_usage; exit 1 ;;
+    *)             echo "Unknown option: $1" >&2; print_usage; exit 2 ;;
   esac
 done
 

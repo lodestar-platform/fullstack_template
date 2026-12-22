@@ -80,8 +80,7 @@ esac'
 
 @test "without kubectl on PATH it stops with the missing-command message" {
   stubs_path_without kubectl
-  run bash "$SCRIPT" --env dev --dry-run
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" --env dev --dry-run
   [[ "$output" == *"❌ missing required command(s): kubectl"* ]]
 }
 
@@ -666,4 +665,16 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   run bash "$SCRIPT" -n fx-db --dest "$DEST"
   [ "$status" -eq 0 ]
   jq -e '.spec | has("affinity") | not' "$STUB_OVERRIDES"
+}
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it (time stamps aside)" {
+  export LIB_TS=0   # no clock times: the two runs may fall into different seconds
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST/xa"
+  [ "$status" -eq 0 ]
+  plain_out="$(sed -E 's/[0-9]{8}-[0-9]{6}/STAMP/g' <<<"${output//xa/x}")"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" -n fx-db --dest "$DEST/xb" -v
+  [ "$status" -eq 0 ]
+  out="$(sed -E 's/[0-9]{8}-[0-9]{6}/STAMP/g' <<<"${output//xb/x}")"; [ "$out" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl config current-context"* ]]
 }

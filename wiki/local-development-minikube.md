@@ -36,7 +36,7 @@ tags read from the node daemon) is used throughout.
 >
 > The `make` targets and `scripts/` are cluster-agnostic (`kubectl` / `helm`), so
 > options **② and ③ are identical on both**, except `rebuild-and-roll`, which
-> builds into Minikube's node daemon and loads nothing into a kind node (step 9).
+> builds into Minikube's node daemon on minikube and, on kind, builds on the host and loads each image into the node (step 9).
 > The **① Manual** commands differ, and each difference is flagged below.
 >
 > These are **local developer tools**, not production deployment automation. They
@@ -422,10 +422,11 @@ kubectl rollout status deployment/your-service-name-backend -n your-service-name
 curl http://localhost:8000/api/v1/health
 ```
 
-On kind, build on the host daemon with `--no-docker-env` (the script evals `minikube docker-env`
-whenever `minikube` is on `PATH`). It does not load the images into the node: build with
-`--no-docker-env --no-roll --no-health`, `kind load docker-image` each rebuilt `:local` image, then
-roll with `--no-build`.
+The script uses the output of `minikube docker-env` only on minikube's own context, when a build or a verify runs;
+on any other context, kind included, it builds on the host's Docker and says so (a missing or failing `minikube` on
+minikube's context stops it). On a `kind-NAME` context it then runs `kind load docker-image` for each image it built,
+before the restart, so you need no hand-typed `kind load` (`--no-build` loads nothing). A context that is not local
+asks first, or needs `--yes`, when the roll or the health check is on.
 
 ### ② make
 
@@ -508,12 +509,14 @@ make k8s-secrets DEPLOY_ENV=local                 # update from .env (keys only;
 ./scripts/secrets.sh update --env local -f .env
 ./scripts/secrets.sh update --env local -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show  --env local                  # keys only
-./scripts/secrets.sh delete --env local --yes
+./scripts/secrets.sh delete --env local
 ```
+
+The `delete` line asks you to type `secrets-delete` to confirm.
 
 `update` changes only the keys it is given and leaves the others as they are. To remove a key, run `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 
-`delete` asks to confirm; in automation (no terminal) pass `--yes` (or `LIB_ASSUME_YES=true`), or it exits 2.
+`delete` asks you to type `secrets-delete`; in automation (no terminal) set `LIB_BREAK_GLASS=secrets-delete` for that command, or it exits 2. `--yes` does not answer it.
 ---
 
 ## Step 12: Database backup
@@ -567,9 +570,11 @@ make k8s-delete DEPLOY_ENV=local
 
 ### ③ Bash script
 
+The first `delete` line asks you to type `k8s-delete` to confirm (`--yes` does not answer it); the second runs unattended.
+
 ```bash
-./scripts/k8s-env.sh delete --env local          # asks to confirm (pass --yes to skip)
-./scripts/k8s-env.sh delete --env local --yes
+./scripts/k8s-env.sh delete --env local
+LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env local
 ```
 
 ---
@@ -603,7 +608,7 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 
 In `edge.mode: ingress` the chart renders an Ingress (deploy with
 `--set edge.mode=ingress --set-json 'edge.namespaceSelector={"kubernetes.io/metadata.name":"ingress-nginx"}'`;
-the chart's default mode is gateway). For local HTTPS, `certs-local.sh` wires
+`k8s-env.sh apply --env local` sets `edge.mode: tunnel`, so a local deploy renders no edge object). For local HTTPS, `certs-local.sh` wires
 a cert-manager `selfsigned` ClusterIssuer (the script renders it) to the chart's Ingress TLS
 `secretName` + hosts. **Manual** for the addon; **script** for the cert wiring.
 
@@ -726,6 +731,17 @@ kubectl get deploy -n your-service-name-local your-service-name-backend \
 # Migration didn't complete? Re-apply — each upgrade creates a new per-revision Job:
 make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
 ```
+
+### `no matches for kind "HTTPRoute"` on deploy
+
+The cluster has no Gateway API, and the release asked for an HTTPRoute. `./scripts/k8s-env.sh apply --env local`
+(and `make k8s-apply DEPLOY_ENV=local`) adds `--set edge.mode=tunnel`, which renders none. There is then no
+route: reach the app with `kubectl port-forward`. With your own `helm` command, add `--set edge.mode=tunnel`.
+
+### `certs-local.sh`: `cert-manager is not installed in this cluster`
+
+The cluster has no `cert-manager.io` API. Install cert-manager as in
+[Developer Guide, Local Cluster Setup](developer-guide.md#local-cluster-setup), then run the script again.
 
 ---
 

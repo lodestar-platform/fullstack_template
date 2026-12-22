@@ -15,7 +15,7 @@
 
 # Re-exec with bash if needed
 if [[ -z "${BASH_VERSION:-}" ]]; then exec bash "$0" "$@"; fi
-set -euo pipefail
+set -Eeuo pipefail
 set -o errtrace
 trap 'echo "❌ ERR at ${BASH_SOURCE}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 
@@ -77,6 +77,10 @@ FRONTEND_ROOT="${FRONTEND_ROOT:-/app/frontend}"
 usage() {
   cat <<'EOF'
 Usage: entrypoint.sh [--mode backend|frontend|all] [--frontend-impl react|streamlit] [--no-wait]
+
+Exit codes: 0 every server ended with 0 (also --help); 1 a bad .env line, an unknown SERVICE_MODE, a missing tool or
+file, or a server that does not answer healthy in time; 2 an unknown option or a missing value; 130 and 143 after INT
+and TERM; a server that ends non-zero ends the run with its own code.
 
 Environment (overridable via .env or -e):
   SERVICE_MODE         backend|frontend|all (default: backend)
@@ -142,10 +146,13 @@ connect_host() {
 wait_for_200() {
   local url="$1" name="${2:-service}" curl_opts="${3:-}" timeout="${4:-60}"
   local deadline=$(( $(date +%s) + timeout ))
+  # --noproxy replaces no_proxy, so this machine's names come first and the user's list follows.
+  local user="${no_proxy:-${NO_PROXY:-}}" np
+  np="127.0.0.1,localhost,::1${user:+,${user}}"; [[ "${user}" != '*' ]] || np='*'
   echo "⏳ Waiting for ${name} at ${url} ..."
   while [[ $(date +%s) -lt $deadline ]]; do
     # shellcheck disable=SC2086  # curl_opts is a space-separated flag list; word-splitting is intentional
-    if curl -fsS ${curl_opts} --max-time 3 "$url" >/dev/null 2>&1; then
+    if curl -fsS --noproxy "$np" ${curl_opts} --max-time 3 "$url" >/dev/null 2>&1; then
       echo "✅ ${name} is healthy."; return 0
     fi
     sleep 1

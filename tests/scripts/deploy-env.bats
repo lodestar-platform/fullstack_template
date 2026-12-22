@@ -19,13 +19,19 @@ setup() {
 echo "helm $*" >> "$LOG"
 case "$1" in
   history)
-    [[ "$*" == *--max* ]] && exit 0
+    if [[ "$*" == *--max* ]]; then
+      [[ -z "${STUB_STATE_FAIL-}" || ! -f "$BATS_TEST_TMPDIR/rolled" ]] || { echo "history unavailable" >&2; exit 1; }
+      echo "HISTORY-LINE"; exit 0
+    fi
+    # STUB_HISTORY_TERM: the deploy is interrupted (TERM) while helm history runs.
+    [[ -z "${STUB_HISTORY_TERM-}" ]] || kill -TERM "$PPID"
     # STUB_HISTORY_ERR: helm history fails with that message (a transient error); STUB_HISTORY_WARN: it warns on stderr.
     [[ -z "${STUB_HISTORY_ERR-}" ]] || { echo "Error: $STUB_HISTORY_ERR" >&2; exit 1; }
     [[ -z "${STUB_HISTORY_WARN-}" ]] || echo "WARNING: $STUB_HISTORY_WARN" >&2
     [[ -n "${STUB_HISTORY-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
     echo "$STUB_HISTORY" ;;
   upgrade) exit "${STUB_UPGRADE_RC:-0}" ;;
+  rollback) touch "$BATS_TEST_TMPDIR/rolled"; exit "${STUB_ROLLBACK_RC:-0}" ;;
   template|get) [[ "$1" == template || -z "${STUB_NO_RELEASE-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
        rel="$2"; [[ "$1" == template ]] || rel="$3"  # the release: helm template REL, helm get manifest REL
        printf -- '---\nkind: Job\nmetadata:\n  name: svc-migrate-r2\n  labels:\n    app.kubernetes.io/component: migration\n'
@@ -53,6 +59,7 @@ case "$*" in
   "config current-context") echo "${STUB_CONTEXT-kind-fst}" ;;
   *"get job -l"*"--sort-by"*) printf '%s\n' "${STUB_NEWEST-}" | awk -F'|' '$1=="svc" {print $2"|"$3"|"$4"|"$5}' ;;
   *"get job -l"*) printf '%s\n' "${STUB_LEFTOVER-}" | awk -F'|' '$1=="svc" {print $2"|"$3}' ;;
+  *"get pods"*) [[ -z "${STUB_STATE_FAIL-}" || ! -f "$BATS_TEST_TMPDIR/rolled" ]] || { echo "pods unavailable" >&2; exit 1; }; echo "PODS-LINE" ;;
   *"get job svc-migrate-r2"*jsonpath*) echo "svc-migrate-r2||4|True" ;;
   *"get job"*) echo "job summary" ;;
   *logs*) echo "migration log" ;;
@@ -62,8 +69,17 @@ STUB
   # STUB_PULL ("<image id>=<status>" entries, 200 by default); any other call (the health wait) succeeds.
   cat > "$B/curl" <<'STUB'
 #!/usr/bin/env bash
+# The health wait asks 127.0.0.1, which answers only while the port-forward runs. Without this wait the script could
+# be done, and stop the port-forward, before that stand-in has written its line to the log.
+if [[ "$*" == *"http://127.0.0.1:"*"/health"* ]]; then
+  for _ in $(seq 1 100); do
+    grep -q "port-forward" "$LOG" && break
+    sleep 0.05
+  done
+fi
 echo "curl $*" >> "$LOG"
 case "$*" in
+  *"/health"*) [[ -z "${STUB_HEALTH_DOWN-}" ]] || exit 7 ;;&
   *"https://ghcr.io/token?scope=repository:"*) echo '{"token":"anon"}' ;;
   *"https://ghcr.io/v2/"*/manifests/*)
     code=200
@@ -122,6 +138,20 @@ STUB
   [ "$(jq -r .images.backend.digest "$WORK_DIR/image-values.json")" = "$D" ]
   [ "$(jq -r .images.backend.registry "$WORK_DIR/image-values.json")" = "ghcr.io" ]
   [ "$(jq -r .images.backend.repository "$WORK_DIR/image-values.json")" = "o/r/backend" ]
+}
+
+@test "behind a proxy the local health check does not ask the proxy" {
+  # a local call that does not skip the proxy fails, as it would behind a dead proxy; GHCR calls keep the proxy
+  cat > "$B/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "curl $*" >> "$LOG"
+[[ -z "${http_proxy:-}" || "$*" != *"//127.0.0.1"* || "$*" == *"--noproxy"* ]] || { echo "asked the proxy" >> "$LOG"; exit 7; }
+case "$*" in *"ghcr.io/token"*) echo '{"token":"anon"}' ;; *"/manifests/"*) printf 200 ;; esac
+STUB
+  http_proxy=http://127.0.0.1:9 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q -- "--noproxy \* .*127.0.0.1:8000" "$LOG"
+  run ! grep -q "asked the proxy" "$LOG"
 }
 
 @test "HELM_TIMEOUT alone still sets the wait, with one warning" {
@@ -881,37 +911,188 @@ api_hosts() { jq -c .edge.hosts "$WORK_DIR/edge-hosts.json"; }
   [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
 }
 
-@test "bug: an interrupt during the public smoke leaves the Access token header file behind (fixed in T2l)" {
-  [ "$(id -u)" -ne 0 ] || skip "root: unaffected by the permission setup"
+@test "an interrupt during the public smoke is handled at once: the header file goes while the smoke still runs, exit 143, no rollback" {
   sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  # TERM goes to the deploy script itself; the checks run in its subshell, which has the same command line,
+  # so the stub walks up to the topmost deploy-env.sh process. It then waits (5 s at most) for the header
+  # file to go, which happens only if the script handles the signal while the checks still run.
   cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
-[[ "$*" != *--header-file* ]] || kill -TERM "$PPID"
+hdr=""; prev=""
+for a in "$@"; do [[ "$prev" != --header-file ]] || hdr="$a"; prev="$a"; done
+if [[ -n "$hdr" ]]; then
+  p=$PPID
+  while q="$(ps -o ppid= -p "$p" | tr -d ' ')" && [[ "$(ps -o args= -p "$q")" == *deploy-env.sh* ]]; do p=$q; done
+  kill -TERM "$p"
+  for _ in $(seq 1 50); do [[ -e "$hdr" ]] || break; sleep 0.1; done
+  [[ -e "$hdr" ]] || echo "header file gone while the smoke ran" >> "$LOG"
+  # a failing check: the interrupt, not the failure, decides the exit (no rollback)
+  exit 1
+fi
 exit 0
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
     CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
   [ "$status" -eq 143 ]
-  run bash -c 'cat "$1"/access-headers.*' _ "$WORK_DIR"
-  [[ "$output" == *"CF-Access-Client-Secret: s3cr3t-value"* ]]
+  [[ "$output" != *s3cr3t-value* ]]
+  grep -q -- "--header-file $WORK_DIR/access-headers\." "$LOG"
+  grep -qx "header file gone while the smoke ran" "$LOG"
+  [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
+  run grep -q "helm rollback" "$LOG"
+  [ "$status" -ne 0 ]
 }
 
-@test "bug: checks() runs inside 'if !', so errexit is off: a failed header-file creation does not stop the public smoke (fixed in T2l)" {
+@test "an interrupt while helm history runs removes its temp files: exit 143" {
+  STUB_HISTORY_TERM=1 run bash "$SCRIPT"
+  [ "$status" -eq 143 ]
+  [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
+  run grep -q "helm upgrade" "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a header file that cannot be created is a failed check: the release rolls back, and no smoke runs without its token" {
+  sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  real_mktemp="$(command -v mktemp)"
+  cat > "$B/mktemp" <<STUB
+#!/usr/bin/env bash
+[[ "\$*" != *access-headers* ]] || { echo "mktemp: cannot create" >&2; exit 1; }
+exec "$real_mktemp" "\$@"
+STUB
+  chmod +x "$B/mktemp"
+  DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::cannot create the private header file for the public smoke in $WORK_DIR"* ]]
+  [[ "$output" != *s3cr3t-value* ]]
+  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
+  run grep -q -- "--header-file" "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a command that fails inside the checks stops them: an unwritable header file rolls the release back" {
   [ "$(id -u)" -ne 0 ] || skip "root: unaffected by the permission setup"
   sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
-  # the first smoke run (through the port-forward) makes the work directory read-only, so mktemp fails
+  # the first smoke run (through the port-forward) makes the header file read-only, so its write fails
   cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
-[[ "$*" == *--header-file* ]] || chmod 555 "$WORK_DIR"
+[[ "$*" == *--header-file* ]] || chmod 400 "$WORK_DIR"/access-headers.* 2>/dev/null || true
 exit 0
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
     CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  chmod 755 "$WORK_DIR"
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Deployed, verified and smoke tested"* ]]
+  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
+  run grep -q -- "--header-file" "$LOG"
+  [ "$status" -ne 0 ]
+  [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
+}
+
+@test "a failed rollback after a failed check says both failed, what runs and where the runbook page is" {
+  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 run -9 bash "$SCRIPT"
+  [ "$status" -eq 9 ]
+  [[ "$output" == *"verify or smoke failed in dev AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
+  [[ "$output" == *"the new revision may still be running"* ]]
+  [[ "$output" == *"wiki/operations-runbook.md#rolling-back-a-deployment"* ]]
+  # what runs: the last history entries and the Pods, no node names or addresses
+  [[ "$output" == *"helm history svc (last 5):"*HISTORY-LINE* ]]
+  [[ "$output" == *"Pods in svc-dev:"*PODS-LINE* ]]
+  grep -q "^kubectl -n svc-dev get pods --request-timeout" "$LOG"
+  run ! grep -e "get pods.* -o wide" -e "get pods.*--output" "$LOG"
+}
+
+@test "a failed rollback, and the history and Pods calls failing too: the same exit status and message" {
+  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 STUB_STATE_FAIL=1 run -9 bash "$SCRIPT"
+  [ "$status" -eq 9 ]
+  [[ "$output" == *"AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
+  [[ "$output" == *"history unavailable"* ]]
+  [[ "$output" == *"pods unavailable"* ]]
+}
+
+@test "a warning says a rollback is under way, before helm rollback starts" {
+  STUB_VERIFY_RC=1 run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::warning::verify or smoke failed in dev; rolling svc back to revision 2"* ]]
+}
+
+# A jq that changes the image values file with the filter $1 right before the pull check reads it.
+jq_changes_values() {
+  local real; real="$(command -v jq)"
+  # shellcheck disable=SC2016 # the text of the stand-in, not of this test
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *".registry"* ]]; then "%s" '"'%s'"' "${@: -1}" > "${@: -1}.new" && mv "${@: -1}.new" "${@: -1}"; fi\nexec "%s" "$@"\n' "$real" "$1" "$real" > "$B/jq"
+  chmod +x "$B/jq"
+}
+
+@test "an image without a digest or a registry in the values stops the deploy at the pull check" {
+  for gone in digest registry; do
+    jq_changes_values "del(.images[].$gone)"
+    run bash "$SCRIPT"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"lack a registry, a repository or a digest"* ]]
+    rm "$B/jq"
+  done
+}
+
+@test "an image whose name holds the letters null is not taken for a missing value" {
+  jq_changes_values '.images[].repository = "nullpoint/app"'
+  run bash "$SCRIPT"
+  [[ "$output" != *"lack a registry"* ]]
   [ "$status" -eq 0 ]
-  [[ "$output" == *"access-headers."*"Permission denied"* || "$output" == *"mktemp: "* ]]
-  grep -q "^smoke --base-url https://svc-pr-7.preview.example.org --header-file  --path" "$LOG"
-  [[ "$output" == *"Deployed, verified and smoke tested"* ]]
+}
+
+@test "jq failing while the pull check reads the image values stops the deploy, with a message" {
+  real_jq="$(command -v jq)"
+  printf '#!/usr/bin/env bash\ncase "$*" in *".registry"*) exit 5 ;; esac\nexec "%s" "$@"\n' "$real_jq" > "$B/jq"
+  chmod +x "$B/jq"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot read the image values of backend"* ]]
+  [[ "$output" != *"its pull is not checked"* ]]
+  run ! grep -q "helm upgrade" "$LOG"
+}
+
+@test "a missing tool is named with exit 127 before any call" {
+  mkdir "$BATS_TEST_TMPDIR/few"
+  ln -s "$(command -v dirname)" "$BATS_TEST_TMPDIR/few/dirname"
+  for t in helm kubectl curl; do ln -s "$BATS_TEST_TMPDIR/bin/$t" "$BATS_TEST_TMPDIR/few/$t"; done
+  run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"missing tool(s): jq python3"* ]]
+  [ ! -s "$LOG" ]
+}
+
+@test "DEPLOY_RENDER_ONLY asks for helm, jq and python3 only: a render calls neither kubectl nor curl" {
+  mkdir "$BATS_TEST_TMPDIR/few"
+  ln -s "$(command -v dirname)" "$BATS_TEST_TMPDIR/few/dirname"
+  DEPLOY_RENDER_ONLY="$BATS_TEST_TMPDIR/render.yaml" run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
+  [[ "$output" == *"missing tool(s): helm jq python3;"* ]]
+  run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
+  [[ "$output" == *"missing tool(s): helm kubectl jq curl python3;"* ]]
+}
+
+@test "a backend that never answers on the local address is said before the smoke test starts" {
+  STUB_HEALTH_DOWN=1 SMOKE_WAIT_TRIES=2 run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the backend did not answer on 127.0.0.1:8000 after 2 tries; the smoke test starts anyway"* ]]
+  grep -q "^smoke --base-url http://127.0.0.1:8000" "$LOG"
+}
+
+@test "a backend that answers is not warned about" {
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"did not answer"* ]]
+}
+
+@test "a public address that never answers is said before the public smoke test starts" {
+  STUB_HEALTH_DOWN=1 DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org \
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"https://svc-pr-7.preview.example.org did not answer after 1 tries; the smoke test starts anyway"* ]]
+}
+
+@test "--help prints the usage on stdout, exits 0 and calls no tool" {
+  load lib/stubs
+  help_without_tools "$SCRIPT"
 }
