@@ -11,23 +11,23 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  SCRIPT="$REPO_ROOT/scripts/ci/kind-forward.sh"
-  B="$BATS_TEST_TMPDIR/bin"
-  mkdir -p "$B"
-  export LOG="$BATS_TEST_TMPDIR/calls.log" PIDS="$BATS_TEST_TMPDIR/forward.pids"
-  : > "$LOG"
-  : > "$PIDS"
-  mkdir -p "$REPO_ROOT/.local"
-  KIND_DIR="$(mktemp -d "$REPO_ROOT/.local/bats-kind.XXXXXX")"
-  export FST_KIND_DIR="$KIND_DIR"
-  : > "$KIND_DIR/kubeconfig"
+  REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
+  SCRIPT="${REPO_ROOT}/scripts/ci/kind-forward.sh"
+  B="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${B}"
+  export LOG="${BATS_TEST_TMPDIR}/calls.log" PIDS="${BATS_TEST_TMPDIR}/forward.pids"
+  : >"${LOG}"
+  : >"${PIDS}"
+  mkdir -p "${REPO_ROOT}/.local"
+  KIND_DIR="$(mktemp -d "${REPO_ROOT}/.local/bats-kind.XXXXXX")"
+  export FST_KIND_DIR="${KIND_DIR}"
+  : >"${KIND_DIR}/kubeconfig"
   unset RUNNER_TEMP
   # kubectl: the context and version questions, the Services' ports, the ConfigMap, the frontend's
   # image and node; a port-forward prints kubectl's line with a port of its own (40000 + n) and
   # stays up, its pid recorded. STUB_PF_SILENT: the forward never prints its line; STUB_PF_DELAY_SECONDS: seconds
   # before it does (kubectl needs API round trips first).
-  cat > "$B/kubectl" <<'STUB'
+  cat >"${B}/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
 case "$*" in
@@ -65,330 +65,347 @@ esac
 STUB
   # timeout: records the limit it was given, then runs the command.
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "timeout $*" >> "$LOG"\n[[ -z "${STUB_TIMEOUT_EXPIRES:-}" ]] || exit 124\nshift\nexec "$@"\n' > "$B/timeout"
+  printf '#!/usr/bin/env bash\necho "timeout $*" >> "$LOG"\n[[ -z "${STUB_TIMEOUT_EXPIRES:-}" ]] || exit 124\nshift\nexec "$@"\n' >"${B}/timeout"
   # curl: the health probe answers unless STUB_CURL_FAIL is set.
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "curl $*" >> "$LOG"\n[[ -z "${STUB_CURL_FAIL:-}" ]]\n' > "$B/curl"
+  printf '#!/usr/bin/env bash\necho "curl $*" >> "$LOG"\n[[ -z "${STUB_CURL_FAIL:-}" ]]\n' >"${B}/curl"
   # docker exec … crictl inspecti: the image's labels.
-  cat > "$B/docker" <<'STUB'
+  cat >"${B}/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$LOG"
 echo '{"info":{"imageSpec":{"config":{"Labels":{"org.opencontainers.image.version":"1.2.3","org.opencontainers.image.revision":"0123456789abcdef"}}}}}'
 STUB
   # node scripts/deployment-id.mjs VERSION REVISION
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "node $*" >> "$LOG"\nprintf "dpl-%%s-%%s" "$2" "$3"\n' > "$B/node"
-  chmod +x "$B"/*
-  export PATH="$B:$PATH"
+  printf '#!/usr/bin/env bash\necho "node $*" >> "$LOG"\nprintf "dpl-%%s-%%s" "$2" "$3"\n' >"${B}/node"
+  chmod +x "${B}"/*
+  export PATH="${B}:${PATH}"
   # The command run under the forwards: prints what it was given.
-  SHOW="$BATS_TEST_TMPDIR/show.sh"
+  SHOW="${BATS_TEST_TMPDIR}/show.sh"
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\nenv | grep -E "^(API_VERSION|BACKEND_|PUBLIC_|FRONTEND_|SMOKE_|DAST_|NEXT_|LIVE_)" | sort\nexit "${1:-0}"\n' > "$SHOW"
-  chmod +x "$SHOW"
+  printf '#!/usr/bin/env bash\nenv | grep -E "^(API_VERSION|BACKEND_|PUBLIC_|FRONTEND_|SMOKE_|DAST_|NEXT_|LIVE_)" | sort\nexit "${1:-0}"\n' >"${SHOW}"
+  chmod +x "${SHOW}"
 }
 
 teardown() {
-  while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$PIDS"
-  rm -f "$REPO_ROOT"/scripts/ci/kf-cut.*.sh
-  rm -rf "$KIND_DIR"
-  rmdir "$REPO_ROOT/.local" 2>/dev/null || true
+  while read -r pid; do kill "${pid}" 2>/dev/null || true; done <"${PIDS}"
+  rm -f "${REPO_ROOT}"/scripts/ci/kf-cut.*.sh
+  rm -rf "${KIND_DIR}"
+  rmdir "${REPO_ROOT}/.local" 2>/dev/null || true
 }
 
 all_stopped() {
-  [ "$(wc -l < "$PIDS")" -gt 0 ]
+  [ "$(wc -l <"${PIDS}")" -gt 0 ]
   while read -r pid; do
-    if kill -0 "$pid" 2>/dev/null; then echo "forward $pid still runs"; return 1; fi
-  done < "$PIDS"
+    if kill -0 "${pid}" 2>/dev/null; then
+      echo "forward ${pid} still runs"; return 1
+    fi
+  done <"${PIDS}"
 }
 
 @test "it forwards both Services on run-time ports as the deployer and exports the URLs" {
-  run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"BACKEND_PORT=40001"* ]]
-  [[ "$output" == *"PUBLIC_PORT=40002"* && "$output" == *"FRONTEND_PORT=40002"* ]]
-  [[ "$output" == *"PUBLIC_URL=http://127.0.0.1:40002"* ]]
-  [[ "$output" == *"SMOKE_BASE_URL=http://127.0.0.1:40002"* && "$output" == *"DAST_TARGET_URL=http://127.0.0.1:40002"* ]]
-  [[ "$output" == *"API_VERSION=v1"* && "$output" == *"LIVE_TARGET=deployed"* ]]
-  [[ "$output" == *"NEXT_DEPLOYMENT_ID=dpl-1.2.3-0123456789abcdef"* ]]
-  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-backend :8000" "$LOG"
-  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-frontend :8000" "$LOG"
+  run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"BACKEND_PORT=40001"* ]]
+  [[ "${output}" == *"PUBLIC_PORT=40002"* && "${output}" == *"FRONTEND_PORT=40002"* ]]
+  [[ "${output}" == *"PUBLIC_URL=http://127.0.0.1:40002"* ]]
+  [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40002"* && "${output}" == *"DAST_TARGET_URL=http://127.0.0.1:40002"* ]]
+  [[ "${output}" == *"API_VERSION=v1"* && "${output}" == *"LIVE_TARGET=deployed"* ]]
+  [[ "${output}" == *"NEXT_DEPLOYMENT_ID=dpl-1.2.3-0123456789abcdef"* ]]
+  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-backend :8000" "${LOG}"
+  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-frontend :8000" "${LOG}"
   while read -r line; do
-    [[ "$line" == *"--as your-deployer-local --as-group system:authenticated"* ]]
-  done < <(grep "^kubectl --context" "$LOG")
-  grep -q "curl .*http://127.0.0.1:40001/api/v1/health" "$LOG"
-  grep -q "curl .*http://127.0.0.1:40002/api/healthz" "$LOG"
-  grep -q "docker exec fst-control-plane crictl inspecti -o json kind-fst/frontend:kind-1" "$LOG"
+    [[ "${line}" == *"--as your-deployer-local --as-group system:authenticated"* ]]
+  done < <(grep "^kubectl --context" "${LOG}")
+  grep -q "curl .*http://127.0.0.1:40001/api/v1/health" "${LOG}"
+  grep -q "curl .*http://127.0.0.1:40002/api/healthz" "${LOG}"
+  grep -q "docker exec fst-control-plane crictl inspecti -o json kind-fst/frontend:kind-1" "${LOG}"
   all_stopped
 }
 
 @test "two runs in a row with RUNNER_TEMP set each export their own ports" {
-  export RUNNER_TEMP="$BATS_TEST_TMPDIR/runner" STUB_PF_DELAY_SECONDS=0.5
-  run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"PUBLIC_PORT=40002"* ]]
-  run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"BACKEND_PORT=40003"* ]]
-  [[ "$output" == *"PUBLIC_PORT=40004"* ]]
-  logs=("$RUNNER_TEMP"/kind-forward/*.log)
+  export RUNNER_TEMP="${BATS_TEST_TMPDIR}/runner" STUB_PF_DELAY_SECONDS=0.5
+  run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"PUBLIC_PORT=40002"* ]]
+  run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"BACKEND_PORT=40003"* ]]
+  [[ "${output}" == *"PUBLIC_PORT=40004"* ]]
+  logs=("${RUNNER_TEMP}"/kind-forward/*.log)
   [ "${#logs[@]}" -eq 4 ]
   all_stopped
 }
 
 @test "a failing command keeps its exit code, the forwards stop and their logs are printed" {
-  run bash "$SCRIPT" "$SHOW" 3
-  [ "$status" -eq 3 ]
-  [[ "$output" == *"Forwarding from 127.0.0.1:40001"* ]]
+  run bash "${SCRIPT}" "${SHOW}" 3
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"Forwarding from 127.0.0.1:40001"* ]]
   all_stopped
 }
 
 @test "a forward that never answers fails within the timeout and stops every forward" {
-  STUB_CURL_FAIL=1 KIND_FORWARD_TIMEOUT_SECONDS=2 run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"backend did not answer"* ]]
-  [[ "$output" != *"BACKEND_PORT="* ]]
+  STUB_CURL_FAIL=1 KIND_FORWARD_TIMEOUT_SECONDS=2 run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"backend did not answer"* ]]
+  [[ "${output}" != *"BACKEND_PORT="* ]]
   all_stopped
 }
 
 @test "a forward that never starts fails within the timeout" {
-  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT_SECONDS=1 run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"did not start in 1 s"* ]]
+  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT_SECONDS=1 run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"did not start in 1 s"* ]]
   all_stopped
 }
 
 @test "the old KIND_FORWARD_TIMEOUT alone still works, with one warning to use KIND_FORWARD_TIMEOUT_SECONDS" {
-  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT=1 run --separate-stderr bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$stderr" == *"did not start in 1 s"* ]]
-  [ "$(grep -c '⚠ KIND_FORWARD_TIMEOUT is deprecated and goes at the next minor release: use KIND_FORWARD_TIMEOUT_SECONDS' <<<"$stderr")" -eq 1 ]
+  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT=1 run --separate-stderr bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"did not start in 1 s"* ]]
+  [ "$(grep -c '⚠ KIND_FORWARD_TIMEOUT is deprecated and goes at the next minor release: use KIND_FORWARD_TIMEOUT_SECONDS' <<<"${stderr}")" -eq 1 ]
   all_stopped
 }
 
 @test "with both KIND_FORWARD_TIMEOUT and KIND_FORWARD_TIMEOUT_SECONDS set, the new one wins and nothing warns" {
-  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT_SECONDS=1 KIND_FORWARD_TIMEOUT=30 run --separate-stderr bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$stderr" == *"did not start in 1 s"* ]]
-  [[ "$stderr" != *"is deprecated"* ]]
+  STUB_PF_SILENT=1 KIND_FORWARD_TIMEOUT_SECONDS=1 KIND_FORWARD_TIMEOUT=30 run --separate-stderr bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"did not start in 1 s"* ]]
+  [[ "${stderr}" != *"is deprecated"* ]]
   all_stopped
 }
 
 @test "a TERM while the command runs stops the command and the forwards" {
-  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "$BATS_TEST_TMPDIR/cmd.pid" > "$SHOW"
-  bash "$SCRIPT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "${BATS_TEST_TMPDIR}/cmd.pid" >"${SHOW}"
+  bash "${SCRIPT}" "${SHOW}" >"${BATS_TEST_TMPDIR}/out" 2>&1 &
   helper=$!
-  for _ in $(seq 100); do grep -q "deployment id" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
-  grep -q "deployment id" "$BATS_TEST_TMPDIR/out"
-  kill -TERM "$helper"
+  for _ in $(seq 100); do
+    grep -q "deployment id" "${BATS_TEST_TMPDIR}/out" && break
+    sleep 0.1
+  done
+  grep -q "deployment id" "${BATS_TEST_TMPDIR}/out"
+  kill -TERM "${helper}"
   rc=0
-  wait "$helper" || rc=$?
-  [ "$rc" -eq 143 ]
+  wait "${helper}" || rc=$?
+  [ "${rc}" -eq 143 ]
   all_stopped
-  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/cmd.pid")"
+  run ! kill -0 "$(cat "${BATS_TEST_TMPDIR}/cmd.pid")"
 }
 
 @test "another context, a missing kubeconfig or no command is refused before any forward" {
-  STUB_CONTEXTS=$'kind-fst\nkind-other' run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"refusing"* ]]
-  run bash "$SCRIPT"
-  [ "$status" -eq 2 ]
-  rm "$KIND_DIR/kubeconfig"
-  run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"make kind-up"* ]]
-  run ! grep -q "port-forward" "$LOG"
+  STUB_CONTEXTS=$'kind-fst\nkind-other' run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"refusing"* ]]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 2 ]
+  rm "${KIND_DIR}/kubeconfig"
+  run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"make kind-up"* ]]
+  run ! grep -q "port-forward" "${LOG}"
 }
 
 @test "an INT while the command runs stops the command and the forwards and exits 130" {
-  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "$BATS_TEST_TMPDIR/cmd.pid" > "$SHOW"
+  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "${BATS_TEST_TMPDIR}/cmd.pid" >"${SHOW}"
   # A background job starts with SIGINT ignored, which a trap cannot undo; env restores the default.
-  env --default-signal=INT bash "$SCRIPT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  env --default-signal=INT bash "${SCRIPT}" "${SHOW}" >"${BATS_TEST_TMPDIR}/out" 2>&1 &
   helper=$!
-  for _ in $(seq 100); do grep -q "deployment id" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
-  grep -q "deployment id" "$BATS_TEST_TMPDIR/out"
-  kill -INT "$helper"
+  for _ in $(seq 100); do
+    grep -q "deployment id" "${BATS_TEST_TMPDIR}/out" && break
+    sleep 0.1
+  done
+  grep -q "deployment id" "${BATS_TEST_TMPDIR}/out"
+  kill -INT "${helper}"
   rc=0
-  wait "$helper" || rc=$?
-  [ "$rc" -eq 130 ]
+  wait "${helper}" || rc=$?
+  [ "${rc}" -eq 130 ]
   all_stopped
-  run ! kill -0 "$(cat "$BATS_TEST_TMPDIR/cmd.pid")"
+  run ! kill -0 "$(cat "${BATS_TEST_TMPDIR}/cmd.pid")"
 }
 
 @test "after a stop the forwards have ended before their logs are printed" {
-  printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$SHOW"
+  printf '#!/usr/bin/env bash\nexec sleep 300\n' >"${SHOW}"
   export STUB_PF_TRAP=1
-  bash "$SCRIPT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  bash "${SCRIPT}" "${SHOW}" >"${BATS_TEST_TMPDIR}/out" 2>&1 &
   helper=$!
-  for _ in $(seq 100); do grep -q "deployment id" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
-  kill -TERM "$helper"
+  for _ in $(seq 100); do
+    grep -q "deployment id" "${BATS_TEST_TMPDIR}/out" && break
+    sleep 0.1
+  done
+  kill -TERM "${helper}"
   rc=0
-  wait "$helper" || rc=$?
-  [ "$rc" -eq 143 ]
-  [ "$(grep -c '^forward-stopped$' "$BATS_TEST_TMPDIR/out")" -eq 2 ]
+  wait "${helper}" || rc=$?
+  [ "${rc}" -eq 143 ]
+  [ "$(grep -c '^forward-stopped$' "${BATS_TEST_TMPDIR}/out")" -eq 2 ]
   all_stopped
 }
 
 @test "the command's output and error pass through untouched, and its exit code is kept" {
-  printf '#!/usr/bin/env bash\nprintf "out-without-newline"\necho "err-line" >&2\nexit 4\n' > "$SHOW"
-  run --separate-stderr bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 4 ]
-  [[ "$output" == *"out-without-newline" ]]
-  [[ "$stderr" == *"err-line"* ]]
+  printf '#!/usr/bin/env bash\nprintf "out-without-newline"\necho "err-line" >&2\nexit 4\n' >"${SHOW}"
+  run --separate-stderr bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 4 ]
+  [[ "${output}" == *"out-without-newline" ]]
+  [[ "${stderr}" == *"err-line"* ]]
 }
 
 @test "a server that does not answer is reported with kubectl's last line" {
-  STUB_VERSION_FAIL=1 run --separate-stderr bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$stderr" == *"stub: the server refused the connection"* ]]
-  run ! grep -q "port-forward" "$LOG"
+  STUB_VERSION_FAIL=1 run --separate-stderr bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"stub: the server refused the connection"* ]]
+  run ! grep -q "port-forward" "${LOG}"
 }
 
 @test "the short kubectl reads carry the request limit, the port-forwards never do" {
-  run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 0 ]
-  grep -q "^kubectl version -o json --request-timeout=30s" "$LOG"
-  [ "$(grep -c -- "^kubectl --context .* get .* --request-timeout=30s$" "$LOG")" -eq 5 ]
-  [ "$(grep -c -- "--request-timeout" "$LOG")" -eq 6 ]
-  run ! grep -- "port-forward.*--request-timeout" "$LOG"
-  grep -q "^timeout 30 docker exec fst-control-plane crictl inspecti" "$LOG"
-  : > "$LOG"
-  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 0 ]
-  grep -q "^kubectl version -o json --request-timeout=7s" "$LOG"
-  grep -q "^timeout 7 docker exec" "$LOG"
+  run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 0 ]
+  grep -q "^kubectl version -o json --request-timeout=30s" "${LOG}"
+  [ "$(grep -c -- "^kubectl --context .* get .* --request-timeout=30s$" "${LOG}")" -eq 5 ]
+  [ "$(grep -c -- "--request-timeout" "${LOG}")" -eq 6 ]
+  run ! grep -- "port-forward.*--request-timeout" "${LOG}"
+  grep -q "^timeout 30 docker exec fst-control-plane crictl inspecti" "${LOG}"
+  : >"${LOG}"
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=7 run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 0 ]
+  grep -q "^kubectl version -o json --request-timeout=7s" "${LOG}"
+  grep -q "^timeout 7 docker exec" "${LOG}"
 }
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is exit 2 before any kubectl call" {
   for v in 0 07 abc "" -1; do
-    DEPLOY_REQUEST_TIMEOUT_SECONDS="$v" run bash "$SCRIPT" "$SHOW"
-    [ "$status" -eq 2 ]
-    [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* ]]
+    DEPLOY_REQUEST_TIMEOUT_SECONDS="${v}" run bash "${SCRIPT}" "${SHOW}"
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* ]]
   done
-  [ ! -s "$LOG" ]
+  [ ! -s "${LOG}" ]
 }
 
 @test "-h and --help print the usage; the flag of a command is the command's" {
-  run bash "$SCRIPT" --help
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"kind-forward.sh [--] COMMAND"* ]]
-  run bash "$SCRIPT" -h
-  [ "$status" -eq 0 ]
-  run bash "$SCRIPT" "$SHOW" -h
-  [[ "$output" != *"kind-forward.sh [--] COMMAND"* ]]
+  run bash "${SCRIPT}" --help
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"kind-forward.sh [--] COMMAND"* ]]
+  run bash "${SCRIPT}" -h
+  [ "${status}" -eq 0 ]
+  run bash "${SCRIPT}" "${SHOW}" -h
+  [[ "${output}" != *"kind-forward.sh [--] COMMAND"* ]]
 }
 
 @test "a missing tool is exit 127 naming it, before any forward" {
-  mini="$BATS_TEST_TMPDIR/mini"
-  mkdir -p "$mini"
+  mini="${BATS_TEST_TMPDIR}/mini"
+  mkdir -p "${mini}"
   for t in bash env dirname date mktemp rm cat sed tail tr grep ps sleep kill head wc realpath id uname sort seq jq yq; do
-    ln -s "$(command -v "$t")" "$mini/$t"
+    ln -s "$(command -v "${t}")" "${mini}/${t}"
   done
-  for t in kubectl curl node timeout; do ln -s "$B/$t" "$mini/$t"; done
-  PATH="$mini" run -127 "$(command -v bash)" "$SCRIPT" "$SHOW"
-  [[ "$output" == *"docker"* ]]
-  run ! grep -q "port-forward" "$LOG"
+  for t in kubectl curl node timeout; do ln -s "${B}/${t}" "${mini}/${t}"; done
+  PATH="${mini}" run -127 "$(command -v bash)" "${SCRIPT}" "${SHOW}"
+  [[ "${output}" == *"docker"* ]]
+  run ! grep -q "port-forward" "${LOG}"
 }
 
 @test "the health probe ignores a proxy from the environment" {
-  run env http_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c "^curl " "$LOG")" -eq 2 ]
-  [ "$(grep "^curl " "$LOG" | grep -c -- "--noproxy \*")" -eq 2 ]
+  run env http_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "^curl " "${LOG}")" -eq 2 ]
+  [ "$(grep "^curl " "${LOG}" | grep -c -- "--noproxy \*")" -eq 2 ]
 }
 
 @test "a docker exec over the limit is exit 1 and names the limit" {
-  STUB_TIMEOUT_EXPIRES=1 DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* && "$output" == *"9 s"* ]]
+  STUB_TIMEOUT_EXPIRES=1 DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"DEPLOY_REQUEST_TIMEOUT_SECONDS"* && "${output}" == *"9 s"* ]]
   all_stopped
 }
 
 @test "a forward that ignores TERM is killed after the wait, and the run still ends" {
-  STUB_PF_IGNORE_TERM=1 run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 0 ]
+  STUB_PF_IGNORE_TERM=1 run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 0 ]
   all_stopped
 }
 
 @test "a second TERM to the whole process group does not cut the cleanup short" {
-  printf '#!/usr/bin/env bash\nexec sleep 300\n' > "$SHOW"
+  printf '#!/usr/bin/env bash\nexec sleep 300\n' >"${SHOW}"
   export STUB_PF_IGNORE_TERM=1
-  setsid bash "$SCRIPT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 &
+  setsid bash "${SCRIPT}" "${SHOW}" >"${BATS_TEST_TMPDIR}/out" 2>&1 &
   helper=$!
-  for _ in $(seq 100); do grep -q "deployment id" "$BATS_TEST_TMPDIR/out" && break; sleep 0.1; done
-  grep -q "deployment id" "$BATS_TEST_TMPDIR/out"
-  kill -TERM -- "-$helper"
+  for _ in $(seq 100); do
+    grep -q "deployment id" "${BATS_TEST_TMPDIR}/out" && break
+    sleep 0.1
+  done
+  grep -q "deployment id" "${BATS_TEST_TMPDIR}/out"
+  kill -TERM -- "-${helper}"
   sleep 0.5
-  kill -TERM -- "-$helper" 2>/dev/null || true
+  kill -TERM -- "-${helper}" 2>/dev/null || true
   rc=0
-  wait "$helper" || rc=$?
-  [ "$rc" -eq 143 ]
-  grep -q -- "^--- .*backend-" "$BATS_TEST_TMPDIR/out"
+  wait "${helper}" || rc=$?
+  [ "${rc}" -eq 143 ]
+  grep -q -- "^--- .*backend-" "${BATS_TEST_TMPDIR}/out"
   all_stopped
 }
 
 # A stop between the start of a process and the note of its pid (a copy of the script that stops itself there).
 cut_at() { # the pattern of the line to stop before
-  CUT="$(mktemp "$REPO_ROOT/scripts/ci/kf-cut.XXXXXX.sh")"
-  sed "s/^\( *\)$1/\1sleep 0.3; kill -TERM \$\$; &/" "$SCRIPT" > "$CUT"
-  grep -q "kill -TERM" "$CUT"
+  CUT="$(mktemp "${REPO_ROOT}/scripts/ci/kf-cut.XXXXXX.sh")"
+  sed "s/^\( *\)$1/\1sleep 0.3; kill -TERM \$\$; &/" "${SCRIPT}" >"${CUT}"
+  grep -q "kill -TERM" "${CUT}"
 }
 
 @test "a TERM between the start of a forward and the note of its pid leaves it running nowhere" {
   cut_at 'pids+=(\$!)'
-  run bash "$CUT" "$SHOW"
-  [ "$status" -eq 143 ]
+  run bash "${CUT}" "${SHOW}"
+  [ "${status}" -eq 143 ]
   all_stopped
 }
 
 @test "a TERM between the start of the command and the note of its pid stops the command" {
-  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "$BATS_TEST_TMPDIR/cmd.pid" > "$SHOW"
+  printf '#!/usr/bin/env bash\necho "$$" > "%s"\nexec sleep 300\n' "${BATS_TEST_TMPDIR}/cmd.pid" >"${SHOW}"
   cut_at 'cmd_pid=\$!'
   # Not under run: a command left running would hold run's pipe for its whole life, and the test would wait for it.
   rc=0
-  bash "$CUT" "$SHOW" > "$BATS_TEST_TMPDIR/out" 2>&1 || rc=$?
+  bash "${CUT}" "${SHOW}" >"${BATS_TEST_TMPDIR}/out" 2>&1 || rc=$?
   left=0
-  kill -0 "$(cat "$BATS_TEST_TMPDIR/cmd.pid")" 2>/dev/null && left=1
-  [ "$left" -eq 0 ] || kill "$(cat "$BATS_TEST_TMPDIR/cmd.pid")"
-  [ "$rc" -eq 143 ]
-  [ "$left" -eq 0 ]
+  kill -0 "$(cat "${BATS_TEST_TMPDIR}/cmd.pid")" 2>/dev/null && left=1
+  [ "${left}" -eq 0 ] || kill "$(cat "${BATS_TEST_TMPDIR}/cmd.pid")"
+  [ "${rc}" -eq 143 ]
+  [ "${left}" -eq 0 ]
   all_stopped
 }
 
 # The cleanup runs before the first background command, where $! is unset.
 early_stop_leaves_nothing() { # the folder the script made in TMPDIR is gone, nothing says unbound
-  [[ "$output" != *"unbound"* ]]
-  [ -z "$(ls -A "$TMPDIR")" ]
+  [[ "${output}" != *"unbound"* ]]
+  [ -z "$(ls -A "${TMPDIR}")" ]
 }
 
 @test "a missing kubeconfig leaves no temporary folder and no unbound variable" {
-  export TMPDIR="$BATS_TEST_TMPDIR/tmp1"; mkdir "$TMPDIR"
-  rm "$KIND_DIR/kubeconfig"
-  run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
+  export TMPDIR="${BATS_TEST_TMPDIR}/tmp1"
+  mkdir "${TMPDIR}"
+  rm "${KIND_DIR}/kubeconfig"
+  run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
   early_stop_leaves_nothing
 }
 
 @test "a server that does not answer leaves no temporary folder and no unbound variable" {
-  export TMPDIR="$BATS_TEST_TMPDIR/tmp2"; mkdir "$TMPDIR"
-  STUB_VERSION_FAIL=1 run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
+  export TMPDIR="${BATS_TEST_TMPDIR}/tmp2"
+  mkdir "${TMPDIR}"
+  STUB_VERSION_FAIL=1 run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
   early_stop_leaves_nothing
 }
 
 @test "a TERM before the first forward leaves no temporary folder and no unbound variable" {
-  export TMPDIR="$BATS_TEST_TMPDIR/tmp3"; mkdir "$TMPDIR"
+  export TMPDIR="${BATS_TEST_TMPDIR}/tmp3"
+  mkdir "${TMPDIR}"
   # shellcheck disable=SC2016 # a pattern for sed, not for the shell
   cut_at 'API_VERSION="\$(kcs get'
-  run bash "$CUT" "$SHOW"
-  [ "$status" -eq 143 ]
+  run bash "${CUT}" "${SHOW}"
+  [ "${status}" -eq 143 ]
   early_stop_leaves_nothing
 }
 
 @test "under RUNNER_TEMP a failure before the first forward leaves no error file" {
-  export RUNNER_TEMP="$BATS_TEST_TMPDIR/runner"
-  STUB_VERSION_FAIL=1 run bash "$SCRIPT" "$SHOW"
-  [ "$status" -eq 1 ]
-  [[ "$output" != *"unbound"* ]]
-  [ -z "$(find "$RUNNER_TEMP" -name 'version-*.err')" ]
+  export RUNNER_TEMP="${BATS_TEST_TMPDIR}/runner"
+  STUB_VERSION_FAIL=1 run bash "${SCRIPT}" "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"unbound"* ]]
+  [ -z "$(find "${RUNNER_TEMP}" -name 'version-*.err')" ]
 }
