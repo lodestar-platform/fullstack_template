@@ -40,6 +40,7 @@ class _Server:
         self.sock.listen(64)
         self.port = self.sock.getsockname()[1]
         self.count = 0
+        self.seen: list[str] = []  # the path of each request
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self) -> None:
@@ -69,7 +70,8 @@ class _Server:
                 while len(buf) < length:
                     buf += conn.recv(4096)
                 buf = buf[length:]
-                method = lines[0].split()[0]
+                method, path = lines[0].split()[:2]
+                self.seen.append(path)
                 action = self.plan(method, n, idx)
                 n += 1
                 if action == "hang":
@@ -171,9 +173,11 @@ def _load(  # noqa: PLR0913
 def test_with_an_asset_the_load_asks_for_the_page_and_the_file_it_names(
     serve: Callable[[Plan], _Server],
 ) -> None:
-    seen: list[str] = []
-    out = _load(serve(lambda _m, _n, _i: "page"), asset=True)
-    assert out["paths"][1] == "/_astro/a.css", seen
+    server = serve(lambda _m, _n, _i: "page")
+    out = _load(server, asset=True)
+    assert out["paths"][1] == "/_astro/a.css"
+    # What was sent, not only what was planned; the first page request finds the asset's name.
+    assert min(server.seen[1:].count("/api/items"), server.seen.count("/_astro/a.css")) > 1
     assert out["statuses"] == {"200": out["total"]}
 
 
