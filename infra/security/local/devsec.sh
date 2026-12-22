@@ -1605,7 +1605,7 @@ Subcommands:
                  a SEC_OUTPUT_DIR outside the repo is refused unless DEVSEC_CLEAN_OUTSIDE=1
   help           Show this help
 
-Environment (derived from git when unset):
+Environment (always set from the local git repository; a value you export is replaced):
   GITHUB_SHA SECURITY_GIT_SHORT_SHA GITHUB_REF_NAME GITHUB_REPOSITORY GITHUB_SERVER_URL
 
 Local build coordinates (.env.local may override REGISTRY / GITHUB_REPOSITORY):

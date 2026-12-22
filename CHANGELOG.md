@@ -201,6 +201,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`hadolint.sh` and `verify-base-images.sh` also read `Containerfile`, `Containerfile.*` and `*.dockerfile`.** `verify-base-images.sh` leaves out documents (`.md`, `.markdown`, `.txt`, `.rst`, `.adoc`) as `hadolint.sh` does.
 - **`port-forward.sh` ends at once on TERM.** The watch loop waits on a background sleep, so a TERM from outside no longer waits up to a second; the exit code is the same (130).
 - **`scripts/release/cut-release-pr.sh` stops with exit 2 when `GH_REPO` is not set.** Before, the failing `gh` call was swallowed and the script ended with exit 1 and no reason. The release workflow always sets it.
+- **The local Checkov and GuardDog scans say why they were skipped when there is no `pip`.** `scan-iac.sh` blamed a missing Rust toolchain. Both now name the missing `pip` and the way out: a virtual environment, or the tool on `PATH`. `devsec.sh help` also said that the GitHub variables are derived only when unset; they are always set from the local repository.
 
 ### Security
 
