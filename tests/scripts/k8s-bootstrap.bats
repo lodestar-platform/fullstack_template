@@ -421,7 +421,7 @@ no_secret_values() {
 # branch reads the value. An option added later without the value check is found here, and fails the test below.
 value_options() {
   sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -v '^ *#' |
-    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help|--db|--no-db|--create-secrets|-v|--verbose'
+    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]* ?[|)]' | tr -d '| )' | sort -u | grep -vxE -- '-h|--help|--db|--no-db|--create-secrets|-v|--verbose'
 }
 
 @test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {

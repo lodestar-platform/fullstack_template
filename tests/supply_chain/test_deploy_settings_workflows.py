@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import pytest
 
+from tests.supply_chain._script_text import normal
 from tests.supply_chain._workflows import WORKFLOWS, steps_of, workflow
 
 IDENTIFYING = (
@@ -148,7 +149,7 @@ def test_a_preview_gets_none_of_the_four_settings() -> None:
 
 def test_the_deploy_script_and_the_drift_render_share_the_settings_lib() -> None:
     text = (WORKFLOWS.parent.parent / "scripts/ci/deploy-env.sh").read_text(encoding="utf-8")
-    assert 'source "$REPO_ROOT/scripts/ci/deploy-settings-lib.sh"' in text
+    assert 'source "$REPO_ROOT/scripts/ci/deploy-settings-lib.sh"' in normal(text)
 
 
 @pytest.mark.parametrize(

@@ -22,6 +22,7 @@ import yaml
 from tests.backend.test_chart_monitoring import APP_GROUPS
 from tests.backend.test_chart_pod_security import ALL_ON, VALUES_FILES
 from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, require_helm
+from tests.supply_chain._script_text import normal
 
 SCRIPT = ROOT / "scripts" / "k8s-bootstrap.sh"
 BOOTSTRAP = ROOT / "infra" / "k8s" / "bootstrap"
@@ -494,14 +495,13 @@ def test_the_secrets_quota_covers_the_helm_history_the_chart_and_headroom(
     helm: str, env: str
 ) -> None:
     # Every helm upgrade and rollback, in CI and locally, passes one explicit --history-max.
-    script, ops, local = DEPLOY_ENV.read_text(), DEPLOY_OPS.read_text(), K8S_ENV.read_text()
+    script, ops, local = (normal(f.read_text()) for f in (DEPLOY_ENV, DEPLOY_OPS, K8S_ENV))
     for text, calls in (
         (script, ("helm upgrade", "helm rollback")),
         (ops, ("helm rollback",)),
         (local, ("local -a helm=(upgrade",)),
     ):
-        joined = text.replace("\\\n", " ")
-        lines = [ln for ln in joined.splitlines() if ln.lstrip().startswith(calls)]
+        lines = [ln for ln in text.splitlines() if ln.startswith(calls)]
         assert lines, calls
         for line in lines:
             assert "--history-max" in line, line
@@ -526,7 +526,9 @@ def test_the_secrets_quota_covers_the_helm_history_the_chart_and_headroom(
     # The Secrets the releases share: in the preview namespace, the app Secret that
     # k8s-bootstrap.sh preview --create-secrets creates there.
     shared = (
-        SCRIPT.read_text().count('kubectl -n "$namespace" create secret') if env == "preview" else 0
+        normal(SCRIPT.read_text()).count('kubectl -n "$namespace" create secret')
+        if env == "preview"
+        else 0
     )
     assert shared == (1 if env == "preview" else 0)
     # One more release Secret exists while an upgrade runs, before Helm prunes the oldest; the
