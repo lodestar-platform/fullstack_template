@@ -1,0 +1,11 @@
+# Commits that only reformat by tool; `git blame` skips them.
+# GitHub's blame view reads this file by itself. For a local `git blame`, run once in your clone:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# In a repository made from this template these commits do not exist, and git skips them.
+
+# style(scripts): format the scripts by tool (#208)
+39d98761840fed63b95042e4751a9b49acf3e1c9
+# style(security): format the local security scripts by tool (#209)
+883f70d39acace9516695430b3f04ad53b466a4e
+# style(tests): format the bats files by tool (#210)
+3e284780a835858b8f18ba5e2143fc4661b3aced
