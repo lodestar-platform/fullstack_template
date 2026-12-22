@@ -394,7 +394,7 @@ jobs:
         if: steps.detect.outputs.template == 'true'
         working-directory: ${{ runner.temp }}/adopted/frontend
         run: |
-          node scripts/check-pnpm-version.mjs
+          node ../scripts/ci/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
           pnpm run lint
           pnpm run typecheck
@@ -416,7 +416,7 @@ jobs:
         if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
         working-directory: ${{ runner.temp }}/adopted/docs-site
         run: |
-          node ../frontend/scripts/check-pnpm-version.mjs
+          node ../scripts/ci/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
       - name: Install the Playwright system deps
         if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'

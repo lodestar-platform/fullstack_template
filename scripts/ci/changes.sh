@@ -81,7 +81,7 @@ emit() {
 
 emit backend '^(src/|tests/|alembic|pyproject\.toml|uv\.lock|Makefile|frontend/lib/api/|frontend-astro/src/lib/api/|frontend-astro/scripts/server-config\.mjs$|frontend-astro/server/|(frontend|frontend-astro|docs-site)/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/|scripts/|infra/|tools/|deploy/|wiki/|\.devcontainer/|mise\.(toml|lock)$|renovate\.json5$|\.pr_agent\.toml$|lychee\.toml$|release-please-config\.json$|\.release-please-manifest\.json$|docker-compose\.yml$|run[-_]backend\.sh$|Dockerfile\.|\.dockerignore$|\.gitignore$|\.gitleaksignore$|\.env\.example$|\.pre-commit-config\.yaml$|(README|CHANGELOG|CONTRIBUTING|CONVENTIONS|SECURITY|CODE_OF_CONDUCT)\.md$|LICENSE$|charts/|agent/skills/|docs-site/(site\.json$|src/content/)|frontend/(\.node-version$|\.nvmrc$|static-paths\.ts$|lighthouserc\.json$|playwright\.config\.ts$|vitest(\.[a-z]+)?\.config\.ts$|e2e/a11y\.spec\.ts$))'
 emit frontend '^(frontend/|Makefile|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
-emit frontend_astro '^(frontend-astro/|Dockerfile\.frontend-astro$|tests/contracts/frontend\.yaml$|tests/utils/wait_for_service\.py$|frontend/scripts/check-pnpm-version\.mjs$|Makefile|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
+emit frontend_astro '^(frontend-astro/|Dockerfile\.frontend-astro$|tests/contracts/frontend\.yaml$|tests/utils/wait_for_service\.py$|Makefile|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
 emit pins '^(tools/pins\.tsv|mise\.(toml|lock)$|tools/requirements/|infra/security/config\.yaml|charts/[^/]+/ci/crds/sources\.tsv|scripts/pins[-_]refresh\.|Dockerfile\.frontend(-astro)?$|\.github/(workflows|actions)/|scripts/github-settings\.sh$|scripts/ci/nested-actions-check\.sh$)'
 # What the two Dockerfiles copy in, the Dockerfiles themselves and the check script.
 emit images '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|frontend-astro/|tests/contracts/frontend\.yaml$|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
@@ -89,6 +89,6 @@ emit images '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic
 emit kind '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|frontend-astro/|tests/contracts/frontend\.yaml$|charts/|infra/k8s/|deploy/policies/|tests/(k8s|live|utils)/|tests/conftest\.py$|\.github/|scripts/|tools/|mise\.(toml|lock)$|Makefile)'
 # The docs site: its own inputs and every Markdown file (a loaded page links into any of them, #anchors
 # included), plus any deleted or renamed file, since a page may link a tracked file anywhere.
-emit docs '^(docs-site/|tools/pins\.tsv|mise\.(toml|lock)$|frontend/scripts/check-pnpm-version\.mjs|\.github/|scripts/)|\.md$' "$([[ -n "${gone}" ]] && echo true || echo false)"
+emit docs '^(docs-site/|tools/pins\.tsv|mise\.(toml|lock)$|\.github/|scripts/)|\.md$' "$([[ -n "${gone}" ]] && echo true || echo false)"
 # The Renovate config and the script and test that check it.
 emit renovate '^(renovate\.json5|scripts/renovate-local\.sh|tests/scripts/renovate-local\.bats)$'

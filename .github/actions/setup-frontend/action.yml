@@ -33,7 +33,7 @@ runs:
     - name: Check the pnpm version
       shell: bash
       working-directory: ${{ inputs.directory }}
-      run: node ../frontend/scripts/check-pnpm-version.mjs
+      run: node ../scripts/ci/check-pnpm-version.mjs
     # The store is the projects' shared storeDir (see pnpm-workspace.yaml). Restored everywhere, saved only from a push
     # to main (never from a pull request or a tag).
     - id: restore

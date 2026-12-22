@@ -276,7 +276,7 @@ def _check_pnpm(tmp_path: Path, version: str) -> subprocess.CompletedProcess[str
     fake.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
     fake.chmod(0o755)
     return subprocess.run(
-        [str(node), "scripts/check-pnpm-version.mjs"],
+        [str(node), "../scripts/ci/check-pnpm-version.mjs"],
         cwd=ROOT / "frontend",
         env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
         capture_output=True,
@@ -356,7 +356,7 @@ def test_every_ci_install_runs_the_version_check_first() -> None:
             for step in steps:
                 checked = checked or step.get("uses") == "./.github/actions/setup-frontend"
                 for line in str(step.get("run", "")).splitlines():
-                    checked = checked or "scripts/check-pnpm-version.mjs" in line
+                    checked = checked or "check-pnpm-version.mjs" in line
                     if "pnpm install" in line:
                         seen += 1
                         assert checked, (path.name, step.get("name"))

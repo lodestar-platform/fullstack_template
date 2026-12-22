@@ -12,9 +12,9 @@ on:
       - CONTRIBUTING.md
       - mise.toml
       - mise.lock
-      - frontend/scripts/check-pnpm-version.mjs
       - .github/workflows/docs-site.yml
       - .github/workflows/reusable-docs-site.yml
+      - scripts/ci/check-pnpm-version.mjs
   workflow_dispatch:
 
 permissions: {}

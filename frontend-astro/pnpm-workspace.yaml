@@ -20,7 +20,7 @@ trustPolicyExclude:
 
 # Never download another pnpm, and keep pnpm's own record out of pnpm-lock.yaml: a lock with that record is two YAML
 # documents, which GitHub's dependency graph (and so Dependabot's alerts) cannot read. The version is enforced by
-# scripts/check-pnpm-version.mjs, which every CI job and the image build run before they install (a local install
+# scripts/ci/check-pnpm-version.mjs, which every CI job and the image build run before they install (a local install
 # is not checked; make tools links only the pinned pnpm).
 pmOnFail: ignore
 

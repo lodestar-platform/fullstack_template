@@ -262,3 +262,7 @@ M frontend-astro/astro.config.mjs
 
 case true false true false true true false false
 M tests/contracts/frontend.yaml
+
+# The pnpm version check, shared by every project, lives under scripts/ci (answers by hand from the path).
+case true true true false true true true false
+M scripts/ci/check-pnpm-version.mjs

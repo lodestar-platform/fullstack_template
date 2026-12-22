@@ -159,10 +159,10 @@ def test_the_builder_checks_pnpm_installs_from_the_lockfile_and_builds_the_site(
     body = _instructions(_stage("builder"))
     check = next(i for i, ln in enumerate(body) if "check-pnpm-version.mjs &&" in ln)
     assert (
-        "node ../frontend/scripts/check-pnpm-version.mjs && pnpm install --frozen-lockfile"
+        "node ../scripts/ci/check-pnpm-version.mjs && pnpm install --frozen-lockfile"
         in (body[check])
     )
-    assert "COPY frontend/scripts/check-pnpm-version.mjs /app/frontend/scripts/" in body
+    assert "COPY scripts/ci/check-pnpm-version.mjs /app/scripts/ci/" in body
     build = next(i for i, ln in enumerate(body) if ln.startswith("RUN pnpm run build"))
     assert check < build
     assert "COPY frontend-astro/ ./" in body[:build]

@@ -128,7 +128,7 @@ jobs:
         if: contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')
         working-directory: ${{ env.FRONTEND_DIR }}
         run: |
-          node ../frontend/scripts/check-pnpm-version.mjs
+          node ../scripts/ci/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
       # As reusable-live.yml installs it: the version comes from the lockfile because pnpm exec runs the
       # locally installed Playwright.

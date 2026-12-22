@@ -286,5 +286,5 @@ store() {
   done <"${fixtures}"
   check_case "${answers}" "${paths[@]+"${paths[@]}"}"
   n=$((n + 1))
-  [ "${n}" -eq 32 ]
+  [ "${n}" -eq 33 ]
 }

@@ -40,7 +40,7 @@ CONTEXT_FILES = (
     DOCKERFILE,
     ".dockerignore",
     "scripts/docker/debian-fixes.sh",
-    "frontend/scripts/check-pnpm-version.mjs",
+    "scripts/ci/check-pnpm-version.mjs",
     "tests/contracts/frontend.yaml",
 )
 STYLES = "frontend-astro/src/styles/globals.css"
