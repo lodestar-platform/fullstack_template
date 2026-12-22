@@ -30,73 +30,127 @@ set -euo pipefail
 
 usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
 
-NAME=""; TOOL=""; DELIVERY="binary"; CONTRACT="advisory"; DEPS="bash jq"
-PIN=""; DISPLAY=""; REPO_ROOT=""; JOBNAME=""
+NAME=""
+TOOL=""
+DELIVERY="binary"
+CONTRACT="advisory"
+DEPS="bash jq"
+PIN=""
+DISPLAY=""
+REPO_ROOT=""
+JOBNAME=""
 # need_value OPTION COUNT VALUE — refuse an option whose value is missing or is another option.
-need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || { echo "error: $1 needs a value that does not start with - (the word after it is not printed)" >&2; exit 2; }; }
+need_value() { [[ "$2" -ge 2 && -n "${3-}" && "$3" != -* ]] || {
+  echo "error: $1 needs a value that does not start with - (the word after it is not printed)" >&2; exit 2
+}; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --tool|--delivery|--contract|--deps|--pin|--display-name|--display|--repo) need_value "$1" "$#" "${2-}" ;;
+    --tool | --delivery | --contract | --deps | --pin | --display-name | --display | --repo) need_value "$1" "$#" "${2-}" ;;
   esac
   case "$1" in
-    --tool) TOOL="$2"; shift 2 ;;
-    --delivery) DELIVERY="$2"; shift 2 ;;
-    --gate) CONTRACT="gate"; shift ;;
-    --contract) CONTRACT="$2"; shift 2 ;;
-    --deps) DEPS="$2"; shift 2 ;;
-    --pin) PIN="$2"; shift 2 ;;
-    --display-name) DISPLAY="$2"; shift 2 ;;
+    --tool)
+      TOOL="$2"; shift 2
+      ;;
+    --delivery)
+      DELIVERY="$2"; shift 2
+      ;;
+    --gate)
+      CONTRACT="gate"; shift
+      ;;
+    --contract)
+      CONTRACT="$2"; shift 2
+      ;;
+    --deps)
+      DEPS="$2"; shift 2
+      ;;
+    --pin)
+      PIN="$2"; shift 2
+      ;;
+    --display-name)
+      DISPLAY="$2"; shift 2
+      ;;
     --display)
       echo "⚠ --display is deprecated and goes at the next minor release: use --display-name" >&2
-      DISPLAY="$2"; shift 2 ;;
-    --repo) REPO_ROOT="$2"; shift 2 ;;
-    -h|--help) usage; exit 0 ;;
-    *) if [[ -z "$NAME" ]]; then NAME="$1"; shift; else echo "unknown arg: $1" >&2; usage; exit 2; fi ;;
+      DISPLAY="$2"; shift 2
+      ;;
+    --repo)
+      REPO_ROOT="$2"; shift 2
+      ;;
+    -h | --help)
+      usage; exit 0
+      ;;
+    *) if [[ -z "${NAME}" ]]; then
+      NAME="$1"; shift
+    else
+      echo "unknown arg: $1" >&2
+      usage; exit 2
+    fi ;;
   esac
 done
 
-[[ -n "$NAME" ]] || { echo "error: a <name> slug is required" >&2; usage; exit 2; }
-[[ "$NAME" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "error: <name> must be a lowercase slug (e.g. semgrep, sbom-tools)" >&2; exit 2; }
-case "$DELIVERY" in binary|pip) ;; *) echo "error: --delivery must be binary|pip" >&2; exit 2 ;; esac
-[[ "$CONTRACT" == advisory || "$CONTRACT" == gate ]] || { echo "error: --gate/--contract must be advisory|gate" >&2; exit 2; }
+[[ -n "${NAME}" ]] || {
+  echo "error: a <name> slug is required" >&2
+  usage; exit 2
+}
+[[ "${NAME}" =~ ^[a-z][a-z0-9-]*$ ]] || {
+  echo "error: <name> must be a lowercase slug (e.g. semgrep, sbom-tools)" >&2; exit 2
+}
+case "${DELIVERY}" in binary | pip) ;; *)
+  echo "error: --delivery must be binary|pip" >&2; exit 2
+  ;;
+esac
+[[ "${CONTRACT}" == advisory || "${CONTRACT}" == gate ]] || {
+  echo "error: --gate/--contract must be advisory|gate" >&2; exit 2
+}
 
 # --tool and --display-name land in generated code: refuse anything that could break out of it.
-if [[ -n "$TOOL" && ! "$TOOL" =~ ^[A-Za-z0-9._-]+$ ]]; then
+if [[ -n "${TOOL}" && ! "${TOOL}" =~ ^[A-Za-z0-9._-]+$ ]]; then
   echo "error: --tool may only contain letters, digits, '.', '_' and '-'" >&2; exit 2
 fi
-if [[ "$DISPLAY" == *[\"\'\\\`\$]* || "$DISPLAY" =~ [[:cntrl:]] ]]; then
+if [[ "${DISPLAY}" == *[\"\'\\\`\$]* || "${DISPLAY}" =~ [[:cntrl:]] ]]; then
   echo "error: --display-name may not contain a quote, backslash, backtick, dollar sign or control character" >&2; exit 2
 fi
 # --deps lands in `need_cmd` and --pin in a printed line: plain words only. jq is always needed.
-if [[ ! "$DEPS" =~ ^[A-Za-z0-9._+-]+( [A-Za-z0-9._+-]+)*$ ]]; then
+if [[ ! "${DEPS}" =~ ^[A-Za-z0-9._+-]+( [A-Za-z0-9._+-]+)*$ ]]; then
   echo "error: --deps must be command names separated by single spaces (letters, digits, '.', '_', '+', '-')" >&2; exit 2
 fi
-if [[ -n "$PIN" && ! "$PIN" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+if [[ -n "${PIN}" && ! "${PIN}" =~ ^[A-Za-z0-9._+-]+$ ]]; then
   echo "error: --pin may only contain letters, digits, '.', '_', '+' and '-'" >&2; exit 2
 fi
-[[ " $DEPS " == *" jq "* ]] || DEPS="$DEPS jq"
-TOOL="${TOOL:-$NAME}"
-REDEXIT=0; UNAVAILSTATUS=SKIPPED
-if [[ "$CONTRACT" == gate ]]; then REDEXIT=1; UNAVAILSTATUS=ERROR; fi
-NAMEU="$(printf '%s' "$NAME" | tr '[:lower:]-' '[:upper:]_')"
-JOBNAME="${NAME//-/_}_scan"   # names the scanner in the banner and the docs
+[[ " ${DEPS} " == *" jq "* ]] || DEPS="${DEPS} jq"
+TOOL="${TOOL:-${NAME}}"
+REDEXIT=0
+UNAVAILSTATUS=SKIPPED
+if [[ "${CONTRACT}" == gate ]]; then
+  REDEXIT=1
+  UNAVAILSTATUS=ERROR
+fi
+NAMEU="$(printf '%s' "${NAME}" | tr '[:lower:]-' '[:upper:]_')"
+JOBNAME="${NAME//-/_}_scan" # names the scanner in the banner and the docs
 PINVAR="${NAMEU}_VERSION"
-case "$DELIVERY" in
-  binary) PINKEY=".tools.${NAME}"; PIN="${PIN:-v0.0.0}" ;;
-  pip)    PINKEY=".tools_pip.${NAME}"; PIN="${PIN:-0.0.0}" ;;
+case "${DELIVERY}" in
+  binary)
+    PINKEY=".tools.${NAME}"
+    PIN="${PIN:-v0.0.0}"
+    ;;
+  pip)
+    PINKEY=".tools_pip.${NAME}"
+    PIN="${PIN:-0.0.0}"
+    ;;
 esac
 DISPLAY="${DISPLAY:-<what the ${TOOL} scan does>}"
 REPO_ROOT="${REPO_ROOT:-$(pwd)}"
 # Refuse a name the security workflow already uses (a leg id, a category, an artifact or a job key).
 SEC_WF="${REPO_ROOT}/.github/workflows/security.yml"
-if [[ -f "$SEC_WF" ]] && grep -Eq "^[[:space:]]*(- )?(id|category|name): ${NAME}[[:space:]]*$|^  ${NAME}:[[:space:]]*$" "$SEC_WF"; then
+if [[ -f "${SEC_WF}" ]] && grep -Eq "^[[:space:]]*(- )?(id|category|name): ${NAME}[[:space:]]*$|^  ${NAME}:[[:space:]]*$" "${SEC_WF}"; then
   echo "error: '${NAME}' is already used in .github/workflows/security.yml (an id, category, artifact name or job key); pick another name" >&2
   exit 2
 fi
 SCAN_SH="${REPO_ROOT}/infra/security/local/scan-${NAME}.sh"
 BATS_FILE="${REPO_ROOT}/infra/security/local/tests/scan-${NAME}.bats"
 
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 
 # _splice FILE MARKER BLOCKFILE — replace the single line in FILE that exactly
 # equals MARKER with the contents of BLOCKFILE; leave FILE untouched if MARKER is
@@ -104,14 +158,16 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 # can parse the scaffolder itself, and so the spliced block is never silently lost.
 _splice() {
   local file="$1" marker="$2" block="$3"
-  [[ -f "$file" && -f "$block" ]] || return 0
-  local tmp="$work/splice.tmp" line found=0
-  : > "$tmp"
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" == "$marker" ]]; then cat "$block" >> "$tmp"; found=1
-    else printf '%s\n' "$line" >> "$tmp"; fi
-  done < "$file"
-  if [[ "$found" -eq 1 ]]; then mv "$tmp" "$file"; else rm -f "$tmp"; fi
+  [[ -f "${file}" && -f "${block}" ]] || return 0
+  local tmp="${work}/splice.tmp" line found=0
+  : >"${tmp}"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    if [[ "${line}" == "${marker}" ]]; then
+      cat "${block}" >>"${tmp}"
+      found=1
+    else printf '%s\n' "${line}" >>"${tmp}"; fi
+  done <"${file}"
+  if [[ "${found}" -eq 1 ]]; then mv "${tmp}" "${file}"; else rm -f "${tmp}"; fi
 }
 
 # _gsub STRING TOKEN REPL — print STRING with every occurrence of TOKEN replaced
@@ -120,38 +176,42 @@ _splice() {
 # on a line that also contains '&' (e.g. `command -v "$X" >/dev/null 2>&1`, which
 # the install block uses) is silently left un-replaced — and to sed/awk choking on
 # the same sed-hostile text. Pure bash, no external tool.
-_gsub(){ local s="$1"; while [[ "$s" == *"$2"* ]]; do s="${s%%"$2"*}$3${s#*"$2"}"; done; printf '%s' "$s"; }
+_gsub() {
+  local s="$1"
+  while [[ "${s}" == *"$2"* ]]; do s="${s%%"$2"*}$3${s#*"$2"}"; done
+  printf '%s' "${s}"
+}
 
 # _subst FILE — replace every @@PLACEHOLDER@@ token in FILE with its value, in
 # place, using _gsub (see why above).
 _subst() {
-  local file="$1" tmp="$work/subst.tmp" line
-  : > "$tmp"
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line="$(_gsub "$line" '@@NAME@@'     "$NAME")"
-    line="$(_gsub "$line" '@@NAMEU@@'    "$NAMEU")"
-    line="$(_gsub "$line" '@@TOOL@@'     "$TOOL")"
-    line="$(_gsub "$line" '@@BINENV@@'   "${NAMEU}_BIN")"
-    line="$(_gsub "$line" '@@PINVAR@@'   "$PINVAR")"
-    line="$(_gsub "$line" '@@PINKEY@@'   "$PINKEY")"
-    line="$(_gsub "$line" '@@PIN@@'      "$PIN")"
-    line="$(_gsub "$line" '@@DEPS@@'     "$DEPS")"
-    line="$(_gsub "$line" '@@DISPLAY@@'  "$DISPLAY")"
-    line="$(_gsub "$line" '@@JOBNAME@@'  "$JOBNAME")"
-    line="$(_gsub "$line" '@@CONTRACT@@' "$CONTRACT")"
-    line="$(_gsub "$line" '@@REDEXIT@@'  "$REDEXIT")"
-    line="$(_gsub "$line" '@@UNAVAILSTATUS@@' "$UNAVAILSTATUS")"
-    line="$(_gsub "$line" '@@UNAVAILEXIT@@' "$REDEXIT")"
-    printf '%s\n' "$line" >> "$tmp"
-  done < "$file"
-  mv "$tmp" "$file"
+  local file="$1" tmp="${work}/subst.tmp" line
+  : >"${tmp}"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="$(_gsub "${line}" '@@NAME@@' "${NAME}")"
+    line="$(_gsub "${line}" '@@NAMEU@@' "${NAMEU}")"
+    line="$(_gsub "${line}" '@@TOOL@@' "${TOOL}")"
+    line="$(_gsub "${line}" '@@BINENV@@' "${NAMEU}_BIN")"
+    line="$(_gsub "${line}" '@@PINVAR@@' "${PINVAR}")"
+    line="$(_gsub "${line}" '@@PINKEY@@' "${PINKEY}")"
+    line="$(_gsub "${line}" '@@PIN@@' "${PIN}")"
+    line="$(_gsub "${line}" '@@DEPS@@' "${DEPS}")"
+    line="$(_gsub "${line}" '@@DISPLAY@@' "${DISPLAY}")"
+    line="$(_gsub "${line}" '@@JOBNAME@@' "${JOBNAME}")"
+    line="$(_gsub "${line}" '@@CONTRACT@@' "${CONTRACT}")"
+    line="$(_gsub "${line}" '@@REDEXIT@@' "${REDEXIT}")"
+    line="$(_gsub "${line}" '@@UNAVAILSTATUS@@' "${UNAVAILSTATUS}")"
+    line="$(_gsub "${line}" '@@UNAVAILEXIT@@' "${REDEXIT}")"
+    printf '%s\n' "${line}" >>"${tmp}"
+  done <"${file}"
+  mv "${tmp}" "${file}"
 }
 
 # ---------------------------------------------------------------------------
 # Build the install block (binary vs pip). Written to $work/install.block.
 # ---------------------------------------------------------------------------
-if [[ "$DELIVERY" == binary ]]; then
-  cat > "$work/install.block" <<'BLK'
+if [[ "${DELIVERY}" == binary ]]; then
+  cat >"${work}/install.block" <<'BLK'
 # default: the repo's .tools/bin (no sudo), the same directory devsec.sh uses
 TOOLS_DEST="${TOOLS_DEST:-$(cd "${SEC_DIR}/../.." && pwd)/.tools/bin}"
 @@PINVAR@@="$(cfg '@@PINKEY@@ // ""')"
@@ -168,7 +228,7 @@ if [[ "$DRY_RUN" != "true" ]] && ! command -v "$@@BINENV@@" >/dev/null 2>&1; the
 fi
 BLK
 else
-  cat > "$work/install.block" <<'BLK'
+  cat >"${work}/install.block" <<'BLK'
 @@PINVAR@@="$(cfg '@@PINKEY@@ // ""')"
 [[ -n "$@@PINVAR@@" ]] || _fatal "no pinned @@TOOL@@ version (add @@PINKEY@@ to ${CONFIG_FILE##*/})"
 if ! command -v "$@@BINENV@@" >/dev/null 2>&1; then
@@ -191,9 +251,9 @@ fi
 # ---------------------------------------------------------------------------
 # Toolchain probe (pip only) -> $work/toolchain.block (empty for binary).
 # ---------------------------------------------------------------------------
-: > "$work/toolchain.block"
-if [[ "$DELIVERY" == pip ]]; then
-  cat > "$work/toolchain.block" <<'BLK'
+: >"${work}/toolchain.block"
+if [[ "${DELIVERY}" == pip ]]; then
+  cat >"${work}/toolchain.block" <<'BLK'
 
 # _@@NAME@@_toolchain_ok — can pip build @@TOOL@@ here? Needs a C compiler + the
 # Python dev headers (Python.h). Both probes are overridable for tests
@@ -212,8 +272,8 @@ fi
 # ---------------------------------------------------------------------------
 # Exit block (advisory vs gate) -> $work/exit.block
 # ---------------------------------------------------------------------------
-if [[ "$CONTRACT" == gate ]]; then
-  cat > "$work/exit.block" <<'BLK'
+if [[ "${CONTRACT}" == gate ]]; then
+  cat >"${work}/exit.block" <<'BLK'
 # Gate: a RED report (findings) fails the job. ERROR already exited 1 above.
 if [[ "$status" == RED ]]; then
   error "@@TOOL@@ reported findings — this scan gates the pipeline"
@@ -222,7 +282,7 @@ fi
 exit 0
 BLK
 else
-  cat > "$work/exit.block" <<'BLK'
+  cat >"${work}/exit.block" <<'BLK'
 # Advisory: a finding is a red in the report, never a pipeline block. Exit 0
 # (an ERROR already exited 1 above).
 exit 0
@@ -233,15 +293,15 @@ fi
 # What a missing tool means (-> $work/unavail.block): advisory = SKIPPED, exit 0;
 # gate = ERROR, exit 1 (a blocking scan must not pass without having scanned).
 # ---------------------------------------------------------------------------
-if [[ "$CONTRACT" == gate ]]; then
-  cat > "$work/unavail.block" <<'BLK'
+if [[ "${CONTRACT}" == gate ]]; then
+  cat >"${work}/unavail.block" <<'BLK'
 # _unavailable REASON — the tool cannot be installed. A gate must not pass unscanned: ERROR, exit 1.
 _unavailable() {
   _fatal "$1 — this scan gates the pipeline"
 }
 BLK
 else
-  cat > "$work/unavail.block" <<'BLK'
+  cat >"${work}/unavail.block" <<'BLK'
 # _unavailable REASON — the tool cannot be installed. Advisory: an honest SKIPPED, exit 0.
 _unavailable() {
   _skipped_scan "$OUT_DIR" "@@TOOL@@" "$1"
@@ -253,7 +313,7 @@ fi
 # ---------------------------------------------------------------------------
 # Write scan-<name>.sh : skeleton (quoted heredoc, placeholders) + spliced blocks.
 # ---------------------------------------------------------------------------
-cat > "$work/scan.skel" <<'SKEL'
+cat >"${work}/scan.skel" <<'SKEL'
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # scan-@@NAME@@.sh — @@DISPLAY@@
@@ -462,22 +522,22 @@ success "@@NAME@@: reports written: ${report}, ${merged_sarif}"
 SKEL
 
 # Splice the three blocks into their markers, then resolve the small placeholders.
-_splice "$work/scan.skel" "@@INSTALL_BLOCK_MARKER@@"   "$work/install.block"
-_splice "$work/scan.skel" "@@TOOLCHAIN_BLOCK_MARKER@@" "$work/toolchain.block"
-_splice "$work/scan.skel" "@@UNAVAIL_BLOCK_MARKER@@"   "$work/unavail.block"
-_splice "$work/scan.skel" "@@EXIT_BLOCK_MARKER@@"      "$work/exit.block"
-_subst "$work/scan.skel"
-mkdir -p "$(dirname "$SCAN_SH")"
-mv "$work/scan.skel" "$SCAN_SH"
-chmod +x "$SCAN_SH"
+_splice "${work}/scan.skel" "@@INSTALL_BLOCK_MARKER@@" "${work}/install.block"
+_splice "${work}/scan.skel" "@@TOOLCHAIN_BLOCK_MARKER@@" "${work}/toolchain.block"
+_splice "${work}/scan.skel" "@@UNAVAIL_BLOCK_MARKER@@" "${work}/unavail.block"
+_splice "${work}/scan.skel" "@@EXIT_BLOCK_MARKER@@" "${work}/exit.block"
+_subst "${work}/scan.skel"
+mkdir -p "$(dirname "${SCAN_SH}")"
+mv "${work}/scan.skel" "${SCAN_SH}"
+chmod +x "${SCAN_SH}"
 
 # ---------------------------------------------------------------------------
 # Write scan-<name>.bats
 # ---------------------------------------------------------------------------
 # install-fail helper: binary -> failing TOOLS_INSTALLER stub; pip -> failing pip
 # stub + forced-missing toolchain (so it short-circuits to SKIPPED without pip).
-if [[ "$DELIVERY" == binary ]]; then
-  cat > "$work/instfail.block" <<'BLK'
+if [[ "${DELIVERY}" == binary ]]; then
+  cat >"${work}/instfail.block" <<'BLK'
 # _stub_install_fail — "@@TOOL@@ absent AND install fails": point @@BINENV@@ at a
 # nonexistent path and put a failing tools-install.sh on PATH. The advisory script
 # must degrade to an honest SKIPPED — never hard-die (trap_err), never false clean.
@@ -496,7 +556,7 @@ EOF
 }
 BLK
 else
-  cat > "$work/instfail.block" <<'BLK'
+  cat >"${work}/instfail.block" <<'BLK'
 # _stub_install_fail — "@@TOOL@@ absent AND pip cannot build it": point @@BINENV@@ at
 # a nonexistent path, force the toolchain probe to miss (@@NAMEU@@_CC -> absent), and
 # put a failing pip on PATH. The advisory script short-circuits to an honest SKIPPED
@@ -517,7 +577,7 @@ EOF
 BLK
 fi
 
-cat > "$work/bats.skel" <<'SKEL'
+cat >"${work}/bats.skel" <<'SKEL'
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # scan-@@NAME@@.bats — unit tests for scan-@@NAME@@.sh (the single source shared
@@ -702,15 +762,15 @@ _go() {
 }
 SKEL
 
-_splice "$work/bats.skel" "@@INSTFAIL_BLOCK_MARKER@@" "$work/instfail.block"
-_subst "$work/bats.skel"
-mkdir -p "$(dirname "$BATS_FILE")"
-mv "$work/bats.skel" "$BATS_FILE"
+_splice "${work}/bats.skel" "@@INSTFAIL_BLOCK_MARKER@@" "${work}/instfail.block"
+_subst "${work}/bats.skel"
+mkdir -p "$(dirname "${BATS_FILE}")"
+mv "${work}/bats.skel" "${BATS_FILE}"
 
 # ---------------------------------------------------------------------------
 # Print the GitHub Actions wiring for .github/workflows/security.yml.
 # ---------------------------------------------------------------------------
-if [[ "$DELIVERY" == binary ]]; then
+if [[ "${DELIVERY}" == binary ]]; then
   INSTALL_NOTE=""
   INSTALL_CMD="bash infra/security/tools-install.sh ${TOOL} \"\$(yq -r '${PINKEY}' infra/security/config.yaml)\" \"\${RUNNER_TEMP}/bin\""
 else
@@ -718,7 +778,7 @@ else
   INSTALL_NOTE="# REPLACE: the OS packages the pip build needs"
 fi
 
-if [[ "$CONTRACT" == advisory ]]; then
+if [[ "${CONTRACT}" == advisory ]]; then
   cat <<JOB
 # ---------------------------------------------------------------------------
 # ${NAME} - ${DISPLAY}  (contract: advisory)
@@ -733,14 +793,16 @@ if [[ "$CONTRACT" == advisory ]]; then
 ${INSTALL_NOTE:+            ${INSTALL_NOTE}
 }            ${NAME}) ${INSTALL_CMD} ;;
 JOB
-  if [[ "$DELIVERY" == pip ]]; then
+  if [[ "${DELIVERY}" == pip ]]; then
     echo "# 3. add \`|| matrix.id == '${NAME}'\` to the \`if:\` of the setup-python step (the wrapper pip-installs ${TOOL})."
   fi
 else
-  _pin_of() { grep -ho "$1@[0-9a-f]\{40\} # v[0-9][0-9.]*" "$REPO_ROOT/.github/workflows/security.yml" 2>/dev/null | head -n 1 || true; }
-  CHECKOUT_USES="$(_pin_of actions/checkout)"; CHECKOUT_USES="${CHECKOUT_USES:-actions/checkout@<40-char sha> # vX.Y.Z}"
-  PYTHON_USES="$(_pin_of actions/setup-python)"; PYTHON_USES="${PYTHON_USES:-actions/setup-python@<40-char sha> # vX.Y.Z}"
-  if [[ "$DELIVERY" == pip ]]; then
+  _pin_of() { grep -ho "$1@[0-9a-f]\{40\} # v[0-9][0-9.]*" "${REPO_ROOT}/.github/workflows/security.yml" 2>/dev/null | head -n 1 || true; }
+  CHECKOUT_USES="$(_pin_of actions/checkout)"
+  CHECKOUT_USES="${CHECKOUT_USES:-actions/checkout@<40-char sha> # vX.Y.Z}"
+  PYTHON_USES="$(_pin_of actions/setup-python)"
+  PYTHON_USES="${PYTHON_USES:-actions/setup-python@<40-char sha> # vX.Y.Z}"
+  if [[ "${DELIVERY}" == pip ]]; then
     SETUP_PY="      - uses: ${PYTHON_USES}
         with:
           python-version: \"3.13\"
@@ -786,8 +848,8 @@ fi
 {
   echo
   echo "Generated:"
-  echo "  $SCAN_SH"
-  echo "  $BATS_FILE"
+  echo "  ${SCAN_SH}"
+  echo "  ${BATS_FILE}"
   echo
   echo "Next steps (see the skill's 10-step path):"
   echo "  1. Fill the TODO sections in scan-${NAME}.sh (inputs, run logic, real SARIF), then delete its two BEGIN-NOT-FINISHED blocks (the run part and the SARIF part). Until then it reports ERROR."

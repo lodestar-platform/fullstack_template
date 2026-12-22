@@ -48,14 +48,14 @@ EOF
 # ---- Arguments (before anything is read or written) -------------------------
 DRY_RUN="false"
 for arg in "$@"; do
-  case "$arg" in
+  case "${arg}" in
     --dry-run) DRY_RUN="true" ;;
     -h | --help)
       usage
       exit 0
       ;;
     *)
-      echo "ERROR: unknown argument: $arg" >&2
+      echo "ERROR: unknown argument: ${arg}" >&2
       usage >&2
       exit 2
       ;;
@@ -63,10 +63,10 @@ for arg in "$@"; do
 done
 
 # ---- Load the config (the single edit point) -------------------------------
-CONF="${ADOPT_CONF:-$SCRIPT_DIR/adopt.conf}"
-if [ ! -f "$CONF" ]; then
-  echo "ERROR: adoption config not found: $CONF" >&2
-  echo "       create it (copy $SCRIPT_DIR/adopt.conf) and set SERVICE_NAME / DOMAIN / REGISTRY" >&2
+CONF="${ADOPT_CONF:-${SCRIPT_DIR}/adopt.conf}"
+if [ ! -f "${CONF}" ]; then
+  echo "ERROR: adoption config not found: ${CONF}" >&2
+  echo "       create it (copy ${SCRIPT_DIR}/adopt.conf) and set SERVICE_NAME / DOMAIN / REGISTRY" >&2
   exit 1
 fi
 # The config is read as data, never run (sourcing it would run any command planted in it, even under
@@ -84,28 +84,28 @@ re_double='^"([^"$`\\]*)"([[:space:]]+#.*)?[[:space:]]*$'
 re_single="^${sq}([^${sq}\$\`${bs}]*)${sq}([[:space:]]+#.*)?[[:space:]]*\$"
 re_bare='^([A-Za-z0-9@%+=:,./_-]*)([[:space:]]+#.*)?[[:space:]]*$'
 line_no=0
-while IFS= read -r line || [ -n "$line" ]; do
+while IFS= read -r line || [ -n "${line}" ]; do
   line_no=$((line_no + 1))
   line="${line%$'\r'}"
-  [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-  if ! [[ "$line" =~ $re_assign ]]; then
-    echo "ERROR: $CONF:$line_no: not a KEY=value line (the file is read as data, not run)" >&2
+  [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+  if ! [[ "${line}" =~ ${re_assign} ]]; then
+    echo "ERROR: ${CONF}:${line_no}: not a KEY=value line (the file is read as data, not run)" >&2
     exit 1
   fi
   key="${BASH_REMATCH[1]}"
   rest="${BASH_REMATCH[2]}"
-  if [[ " ${ADOPT_KEYS[*]} " != *" $key "* ]]; then
-    echo "ERROR: $CONF:$line_no: unknown key $key (known: ${ADOPT_KEYS[*]})" >&2
+  if [[ " ${ADOPT_KEYS[*]} " != *" ${key} "* ]]; then
+    echo "ERROR: ${CONF}:${line_no}: unknown key ${key} (known: ${ADOPT_KEYS[*]})" >&2
     exit 1
   fi
-  if [[ "$rest" =~ $re_double || "$rest" =~ $re_single || "$rest" =~ $re_bare ]]; then
-    printf -v "$key" '%s' "${BASH_REMATCH[1]}"
+  if [[ "${rest}" =~ ${re_double} || "${rest}" =~ ${re_single} || "${rest}" =~ ${re_bare} ]]; then
+    printf -v "${key}" '%s' "${BASH_REMATCH[1]}"
   else
-    echo "ERROR: $CONF:$line_no: $key: write the value as \"text\", 'text' or a bare word, without \$, \` or \\" >&2
+    echo "ERROR: ${CONF}:${line_no}: ${key}: write the value as \"text\", 'text' or a bare word, without \$, \` or \\" >&2
     echo "       (the file is read as data, not run, so nothing in it is expanded)" >&2
     exit 1
   fi
-done <"$CONF"
+done <"${CONF}"
 
 # ---- Validate the config ----------------------------------------------------
 if [ -z "${SERVICE_NAME:-}" ] || [ -z "${DOMAIN:-}" ] || [ -z "${REGISTRY:-}" ]; then
@@ -116,7 +116,7 @@ if ! [[ "${SERVICE_NAME}" =~ ^[a-z][a-z0-9_]*$ ]]; then
   echo "❌ Invalid SERVICE_NAME '${SERVICE_NAME}' (use lowercase letters, digits, underscores; start with a letter)" >&2
   exit 1
 fi
-if ! command -v "$PYTHON" >/dev/null 2>&1; then
+if ! command -v "${PYTHON}" >/dev/null 2>&1; then
   echo "ERROR: python3 is required to run the adapter (install Python 3.8+)" >&2
   exit 127
 fi
@@ -136,10 +136,10 @@ fi
 # excluded paths come from _common.py and infra/adapt/excludes.txt, read by both Python scripts).
 
 common_args=(
-  --backup-dir   "${BACKUP_DIR}"
+  --backup-dir "${BACKUP_DIR}"
 )
-[ -n "${ADAPT_ROOT}" ] && common_args+=( --root "${ADAPT_ROOT}" )
-[[ "${DRY_RUN}" == "true" ]] && common_args+=( --dry-run )
+[ -n "${ADAPT_ROOT}" ] && common_args+=(--root "${ADAPT_ROOT}")
+[[ "${DRY_RUN}" == "true" ]] && common_args+=(--dry-run)
 
 echo "[adopt] SERVICE_NAME=${SERVICE_NAME}  DOMAIN=${DOMAIN}  REGISTRY=${REGISTRY}"
 [[ "${DRY_RUN}" == "true" ]] && echo "[adapt] (dry-run — no files will be modified)"
@@ -152,9 +152,9 @@ echo
 
 # ---- 2) Deployment: domain + registry --------------------------------------
 echo "==> [2/2] Domain (${DOMAIN}) + registry (${REGISTRY})${REPOSITORY:+ + repository (${REPOSITORY})}…"
-stamp_args=( --domain "${DOMAIN}" --registry "${REGISTRY}" )
-[ -n "${REPOSITORY:-}" ] && stamp_args+=( --repository "${REPOSITORY}" )
-[ -n "${CODEOWNER:-}" ] && stamp_args+=( --codeowner "${CODEOWNER}" )
+stamp_args=(--domain "${DOMAIN}" --registry "${REGISTRY}")
+[ -n "${REPOSITORY:-}" ] && stamp_args+=(--repository "${REPOSITORY}")
+[ -n "${CODEOWNER:-}" ] && stamp_args+=(--codeowner "${CODEOWNER}")
 python3 "${SCRIPT_DIR}/adopt_stamp.py" "${stamp_args[@]}" "${common_args[@]}"
 echo
 
@@ -162,7 +162,7 @@ echo
 # The steps above stamp the names inside them, but a renamed host changes the width of a padded
 # column (NOTES' route table), so the snapshots are rendered again from the adopted chart with the
 # pinned helm and plugin (scripts/tools.sh install helm4 helm-unittest), when they are installed.
-ROOT_DIR="${ADAPT_ROOT:-$PWD}"
+ROOT_DIR="${ADAPT_ROOT:-${PWD}}"
 CHART_DIR="charts/${SERVICE_NAME//_/-}"
 HELM="${ROOT_DIR}/.tools/bin/helm"
 if [ "${DRY_RUN}" != "true" ] && [ -d "${ROOT_DIR}/${CHART_DIR}/tests/__snapshot__" ]; then
