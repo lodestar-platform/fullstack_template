@@ -633,6 +633,14 @@ kubectl --context=<context> get namespaces
 
 **Solution**: if the directory is the scan output you meant, run `DEVSEC_CLEAN_OUTSIDE=1 make security-clean SEC_ARGS=--yes`. Otherwise fix `SEC_OUTPUT_DIR`.
 
+### The base image check fails once with "could not parse the Dockerfile" (exit 3)
+
+**Symptom**: a CI run or `make` target fails once with `::error::<file>: could not parse the Dockerfile` and "could not be checked: 1" (exit 3) for a Dockerfile that normally fails with exit 1 or passes; a rerun passes.
+
+**Cause**: before this fix the check read the file through a process substitution and checked `tr` with `wait "$!"`. bash 5.2 sometimes loses that status (`wait` returns -1, about 1 run in 25,000 under load).
+
+**Solution**: use a version with this fix (see the CHANGELOG). In your own scripts, don't `wait "$!"` for a process substitution: read into a variable with the `&& printf x` sentinel shown in `verify-base-images.sh`, or into a temporary file, and check the command's own status.
+
 ---
 
 ## Dependency updates (Renovate)
