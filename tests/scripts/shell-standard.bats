@@ -202,8 +202,8 @@ rule_s91() {
 # S80: every upper-case variable a script reads is assigned in that file, or declared there with : "${NAME?set by ...}". shellcheck's
 # own messages go to the output too, so a missing or failing shellcheck is a fault and not a pass.
 rule_s80() {
-  printf '%s\0' "$@" | xargs -0 -r -n 8 -P 4 shellcheck -f gcc -i SC2154 -o check-unassigned-uppercase 2>&1 \
-    | sed -E "s|^${ROOT}/||; s/:[0-9]+: [a-z]+: ([A-Za-z0-9_]+) is referenced but not assigned.*/: \1 is read but never assigned: assign it, or declare it with : \"\${\1?set by ...}\"/"
+  printf '%s\0' "$@" | xargs -0 -r -n 8 -P 4 shellcheck -f gcc -i SC2154 -o check-unassigned-uppercase 2>&1 |
+    sed -E "s|^${ROOT}/||; s/:[0-9]+: [a-z]+: ([A-Za-z0-9_]+) is referenced but not assigned.*/: \1 is read but never assigned: assign it, or declare it with : \"\${\1?set by ...}\"/"
   return 0
 }
 
@@ -287,11 +287,15 @@ s95_bare() {
     off=$((off + ${#before} + ${#BASH_REMATCH[1]} + ${#BASH_REMATCH[2]}))
     rest="${t:off}"
     p="${pre%"${pre##*[![:space:]]}"}"
-    if [[ "${p}" =~ ${S95_CMDWORD} ]]; then p="${p%command}"; p="${p%"${p##*[![:space:]]}"}"; fi
-    [[ "${p}" =~ ${S95_BEHIND} ]] && continue   # run_read, also run_read timeout [opts] N
+    if [[ "${p}" =~ ${S95_CMDWORD} ]]; then
+      p="${p%command}"
+      p="${p%"${p##*[![:space:]]}"}"
+    fi
+    [[ "${p}" =~ ${S95_BEHIND} ]] && continue # run_read, also run_read timeout [opts] N
     # inside an open "..." after a plain ; & | : message text, not a command
-    q="${pre//\\\"/}"; q="${q//[^\"]/}"
-    if (( ${#q} % 2 == 1 )) && [[ "${p}" =~ [\;\&\|\{\!]$ ]]; then continue; fi
+    q="${pre//\\\"/}"
+    q="${q//[^\"]/}"
+    if ((${#q} % 2 == 1)) && [[ "${p}" =~ [\;\&\|\{\!]$ ]]; then continue; fi
     # where a command stands: bare
     if [ -z "${p}" ] || [[ "${p}" =~ ${S95_AFTER_OP} ]] || [[ "${p}" == "(" ]] ||
       [[ "${p}" =~ ${S95_AFTER_KW} ]] || [[ "${p}" =~ ${S95_AFTER_TIMEOUT} ]]; then
@@ -305,7 +309,8 @@ rule_s95() {
   for f in "$@"; do
     [[ "${f}" == *-lib.sh ]] || grep -qE -- '-v, --verbose' "${f}" || echo "${f#"${ROOT}"/}:1: the help does not name -v, --verbose"
     while IFS= read -r line; do
-      n="${line%%:*}"; text="${line#*:}"
+      n="${line%%:*}"
+      text="${line#*:}"
       [[ "${text}" != *'# S95:'* ]] || continue
       text="$(sed -E 's/[[:space:]]+#[[:space:]].*$//' <<<"${text}")"
       s95_bare "${text}" || continue
@@ -338,7 +343,10 @@ run_rule() {
   for f in ${OWNED_RUN} ${OWNED_LIB} ${OWNED_CHART}; do [[ "${f}" =~ ^infra/security/[^/]+$ ]] || s80+="${f} "; done
   out+="$(run_rule S80 "${s80}")"$'\n'
   out="$(grep . <<<"${out}" || true)"
-  [ -z "${out}" ] || { printf '%s\n' "${out}"; false; }
+  [ -z "${out}" ] || {
+    printf '%s\n' "${out}"
+    false
+  }
   mapfile -t files < <(present "${OWNED_RUN} ${OWNED_LIB}")
   echo "# deviations: $(cat "${files[@]}" | grep -cE '# standard S[0-9]{2}:' || true)" >&3
 }
@@ -351,16 +359,25 @@ run_rule() {
   while IFS= read -r f; do
     [[ " ${OWNED_RUN} ${OWNED_LIB} " == *[[:space:]]"${f}"[[:space:]]* ]] || missing+="${f}: not in OWNED_RUN or OWNED_LIB of tests/scripts/shell-standard.bats"$'\n'
   done < <(git -C "${ROOT}" ls-files -- 'scripts/*.sh' 'infra/*.sh')
-  [ -z "${missing}" ] || { printf '%s' "${missing}"; false; }
+  [ -z "${missing}" ] || {
+    printf '%s' "${missing}"
+    false
+  }
 }
 
 # bad_good RULE BADFILE GOODFILE...: the rule prints a line for the bad file and nothing for the good ones.
 bad_good() {
   local rule="$1" bad="$2" f
   shift 2
-  [ -n "$("rule_${rule,,}" "${bad}")" ] || { echo "${rule}: the bad fixture ${bad##*/} is not caught"; false; }
+  [ -n "$("rule_${rule,,}" "${bad}")" ] || {
+    echo "${rule}: the bad fixture ${bad##*/} is not caught"
+    false
+  }
   for f in "$@"; do
-    [ -z "$("rule_${rule,,}" "${f}")" ] || { echo "${rule}: the good fixture ${f##*/} is flagged: $("rule_${rule,,}" "${f}")"; false; }
+    [ -z "$("rule_${rule,,}" "${f}")" ] || {
+      echo "${rule}: the good fixture ${f##*/} is flagged: $("rule_${rule,,}" "${f}")"
+      false
+    }
   done
 }
 
@@ -436,14 +453,21 @@ bad_good() {
     i=$((i + 1))
     printf '# -v, --verbose  show reads\n%s\n' "${bad}" >"${d}/s95-line${i}.sh"
     [[ "${bad}" != *"ns \\" ]] || printf '  get pod\n' >>"${d}/s95-line${i}.sh"
-    [ -n "$(rule_s95 "${d}/s95-line${i}.sh")" ] || { echo "S95 missed: ${bad}"; false; }
+    [ -n "$(rule_s95 "${d}/s95-line${i}.sh")" ] || {
+      echo "S95 missed: ${bad}"
+      false
+    }
   done
   printf '# -v, --verbose  show reads\ndie "see kubectl get pod and helm status rel"\necho "(kubectl get pod)"\nfix="roll back (helm rollback r 1; helm history lists them)"\nx="$(run_read kubectl get a)" y="$(run_read timeout 5 helm status r)"\n' >"${d}/s95-good2.sh"
   [ -z "$(rule_s95 "${d}/s95-good2.sh")" ]
   # S02: usage and exit codes in a long leading block, or in what --help prints; neither is a fault
   printf '#!/usr/bin/env bash\n# does a thing\n' >"${d}/h-bad.sh"
   printf '#!/usr/bin/env bash\n# Usage: h-good.sh\n# Exit codes: 0 done\n' >"${d}/h-good.sh"
-  { printf '#!/usr/bin/env bash\n'; printf '# line\n%.0s' {1..70}; printf '# Usage: h-long.sh\n# Exit codes: 0 done\nset -e\n'; } >"${d}/h-long.sh"
+  {
+    printf '#!/usr/bin/env bash\n'
+    printf '# line\n%.0s' {1..70}
+    printf '# Usage: h-long.sh\n# Exit codes: 0 done\nset -e\n'
+  } >"${d}/h-long.sh"
   printf '#!/usr/bin/env bash\nset -e\nif [ "$1" = --help ]; then echo "Usage: h-help.sh; Exit codes: 0 done"; exit 0; fi\n' >"${d}/h-help.sh"
   printf '#!/usr/bin/env bash\nset -e\n# Usage: after the first command\n# Exit codes: 0\n' >"${d}/h-late.sh"
   bad_good S02 "${d}/h-bad.sh" "${d}/h-good.sh" "${d}/h-long.sh" "${d}/h-help.sh"
@@ -453,7 +477,7 @@ bad_good() {
   printf '#!/usr/bin/env bash\n: "${GIVEN_NAME?set by the caller}"\necho "${GIVEN_NAME}"\n' >"${d}/u-good.sh"
   bad_good S80 "${d}/u-bad.sh" "${d}/u-good.sh"
   [ "$(rule_s80 "${d}/u-bad.sh")" = 'u-bad.sh:2: GIVEN_NAME is read but never assigned: assign it, or declare it with : "${GIVEN_NAME?set by ...}"' ]
-  [ -n "$(rule_s80 "${d}/missing.sh")" ]   # a file shellcheck cannot read is a fault, not a pass
+  [ -n "$(rule_s80 "${d}/missing.sh")" ] # a file shellcheck cannot read is a fault, not a pass
   # S10: one script with no --help, one that needs a tool, one that is fine, one that uses sed, grep and awk (on the sandbox PATH)
   printf '#!/usr/bin/env bash\necho hi\n' >"${d}/p-bad.sh"
   printf '#!/usr/bin/env bash\nkubectl version\nif [ "$1" = --help ]; then echo usage; fi\n' >"${d}/p-bad2.sh"

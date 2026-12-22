@@ -128,7 +128,8 @@ if ((${#bats_relaxed[@]} > 0)); then
   "${SHELLCHECK_BIN}" -s bash "${bats_relaxed[@]}"
 fi
 if ((${#bats_strict[@]} > 0)); then
-  "${SHELLCHECK_BIN}" -s bash -o "${OPTIONAL_CHECKS}" "${bats_strict[@]}"
+  # bats sets BATS_* and a test file reads many of them, so an unassigned name is no finding here
+  "${SHELLCHECK_BIN}" -s bash -o "require-variable-braces" "${bats_strict[@]}"
 fi
 if ((${#sh_strict[@]} > 0)); then
   "${SHFMT_BIN}" -d -i 2 -ci "${sh_strict[@]}"

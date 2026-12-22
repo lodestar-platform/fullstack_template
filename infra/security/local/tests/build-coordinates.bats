@@ -18,9 +18,9 @@ setup() {
   # $BATS_TEST_DIRNAME is this file's dir (.../tests); devsec.sh is its parent.
   # Absolute path, no "..", so devsec.sh's own dirname(dirname(BASH_SOURCE[0]))
   # helper-resolution lands in infra/security/ (not in tests/).
-  SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/devsec.sh"
+  SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/devsec.sh"
   # Isolation: the executed devsec.sh puts these dirs first on PATH; never the ambient repo .tools/bin.
-  export DEVSEC_TOOLS_BIN="$BATS_TEST_TMPDIR/repo-tools-bin" TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
+  export DEVSEC_TOOLS_BIN="${BATS_TEST_TMPDIR}/repo-tools-bin" TOOLS_DEST="${BATS_TEST_TMPDIR}/dest"
 }
 
 # _setup_git [SHA SHORT REF REMOTE] — put a stub `git` on PATH returning fixed
@@ -32,8 +32,8 @@ _setup_git() {
   # ${4-...} (no colon): an explicit empty arg must stay empty (the no-remote
   # case), while a truly omitted arg falls back to the default.
   local remote="${4-https://github.com/acme/service-template.git}"
-  mkdir -p "$BATS_TEST_TMPDIR/bin"
-  cat > "$BATS_TEST_TMPDIR/bin/git" <<EOF
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  cat >"${BATS_TEST_TMPDIR}/bin/git" <<EOF
 #!/usr/bin/env bash
 cmd="\$1"; shift
 case "\$cmd|\$*" in
@@ -43,8 +43,8 @@ case "\$cmd|\$*" in
   "config|--get remote.origin.url") echo "${remote}" ;;
 esac
 EOF
-  chmod +x "$BATS_TEST_TMPDIR/bin/git"
-  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/git"
+  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
 }
 
 # RED anchor: with the resolvers not yet implemented, sourcing devsec.sh and
@@ -52,90 +52,90 @@ EOF
 # is empty and the assertion fails.
 @test "resolve_registry prefers the .env.local REGISTRY override" {
   _setup_git "abc123def456" "abc123d" "main" "https://github.com/acme/service-template.git"
-  local envfile="$BATS_TEST_TMPDIR/.env.local"
-  printf 'REGISTRY=registry.example.com:5050\n' > "$envfile"
+  local envfile="${BATS_TEST_TMPDIR}/.env.local"
+  printf 'REGISTRY=registry.example.com:5050\n' >"${envfile}"
   run bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     derive_ci_env
-    load_local_env '$envfile'
+    load_local_env '${envfile}'
     resolve_registry
     printf '%s\n' \"\$LOCAL_REGISTRY\"
   "
-  [ "$output" = "registry.example.com:5050" ]
+  [ "${output}" = "registry.example.com:5050" ]
 }
 
 @test "resolve_registry defaults to ghcr.io whatever the git remote" {
   _setup_git "abc123def456" "abc123d" "main" "https://github.com/acme/service-template.git"
   run bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     derive_ci_env
-    load_local_env '$BATS_TEST_TMPDIR/absent.env.local'
+    load_local_env '${BATS_TEST_TMPDIR}/absent.env.local'
     resolve_registry
     printf '%s\n' \"\$LOCAL_REGISTRY\"
   "
-  [ "$output" = "ghcr.io" ]
+  [ "${output}" = "ghcr.io" ]
 }
 
 @test "local_image_tag is deterministic for a given SHA" {
   run bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     SECURITY_GIT_SHORT_SHA=abc123d
     printf '%s %s\n' \"\$(local_image_tag)\" \"\$(local_image_tag)\"
   "
-  [ "$output" = "local-abc123d local-abc123d" ]
+  [ "${output}" = "local-abc123d local-abc123d" ]
 }
 
 @test "local_image_tag falls back to local-dev with no commit available" {
   run bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     SECURITY_GIT_SHORT_SHA=
     printf '%s\n' \"\$(local_image_tag)\"
   "
-  [ "$output" = "local-dev" ]
+  [ "${output}" = "local-dev" ]
 }
 
 @test "local_image_tag still takes the old GIT_SHORT_SHA, with one warning" {
   run --separate-stderr bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     GIT_SHORT_SHA=abc123d
     printf '%s\n' \"\$(local_image_tag)\"
   "
-  [ "$output" = "local-abc123d" ]
-  [ "$(grep -c '⚠ GIT_SHORT_SHA is deprecated and goes at the next minor release: use SECURITY_GIT_SHORT_SHA' <<<"$stderr")" -eq 1 ]
+  [ "${output}" = "local-abc123d" ]
+  [ "$(grep -c '⚠ GIT_SHORT_SHA is deprecated and goes at the next minor release: use SECURITY_GIT_SHORT_SHA' <<<"${stderr}")" -eq 1 ]
 }
 
 @test "local_image_tag: the new name wins over the old one and prints no warning" {
   run --separate-stderr bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     GIT_SHORT_SHA=old1234 SECURITY_GIT_SHORT_SHA=abc123d
     printf '%s\n' \"\$(local_image_tag)\"
   "
-  [ "$output" = "local-abc123d" ]
-  [[ "$stderr" != *"is deprecated"* ]]
+  [ "${output}" = "local-abc123d" ]
+  [[ "${stderr}" != *"is deprecated"* ]]
 }
 
 @test "LOCAL_PROJECT is the lowercased GITHUB_REPOSITORY without a .env.local override" {
   _setup_git "abc123def456" "abc123d" "main" "https://github.com/Acme/Service-Template.git"
   run bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     derive_ci_env
-    load_local_env '$BATS_TEST_TMPDIR/absent.env.local'
+    load_local_env '${BATS_TEST_TMPDIR}/absent.env.local'
     resolve_project_slug
     printf '%s\n' \"\$LOCAL_PROJECT\"
   "
-  [ "$output" = "acme/service-template" ]
+  [ "${output}" = "acme/service-template" ]
 }
 
 @test "LOCAL_PROJECT honours the .env.local GITHUB_REPOSITORY override, lowercased" {
   _setup_git "abc123def456" "abc123d" "main" "https://github.com/acme/service-template.git"
-  local envfile="$BATS_TEST_TMPDIR/.env.local"
-  printf 'GITHUB_REPOSITORY=Team/Other-Project\n' > "$envfile"
+  local envfile="${BATS_TEST_TMPDIR}/.env.local"
+  printf 'GITHUB_REPOSITORY=Team/Other-Project\n' >"${envfile}"
   run bash -c "
-    source '$SCRIPT' >/dev/null 2>&1
+    source '${SCRIPT}' >/dev/null 2>&1
     derive_ci_env
-    load_local_env '$envfile'
+    load_local_env '${envfile}'
     resolve_project_slug
     printf '%s\n' \"\$LOCAL_PROJECT\"
   "
-  [ "$output" = "team/other-project" ]
+  [ "${output}" = "team/other-project" ]
 }

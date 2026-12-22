@@ -9,9 +9,9 @@ bats_require_minimum_version 1.5.0
 load lib/stubs
 
 setup() {
-  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 }
 
 @test "--help prints the usage on stdout, exits 0 and calls no tool" {
-  help_without_tools "$ROOT/scripts/pins-refresh.sh"
+  help_without_tools "${ROOT}/scripts/pins-refresh.sh"
 }

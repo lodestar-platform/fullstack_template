@@ -6,21 +6,21 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
 }
 
 @test "the jq on PATH is the pinned one" {
-  pin="$("$REPO_ROOT/scripts/tools.sh" list | awk '$1 == "jq" {print $2}' || true)"
-  if [ -z "$pin" ]; then
+  pin="$("${REPO_ROOT}/scripts/tools.sh" list | awk '$1 == "jq" {print $2}' || true)"
+  if [ -z "${pin}" ]; then
     msg="no jq pin found: scripts/tools.sh list names none (an unsupported platform, or no jq row)"
-    if [ -z "${CI:-}" ]; then skip "$msg"; fi
-    echo "$msg" >&2
+    if [ -z "${CI:-}" ]; then skip "${msg}"; fi
+    echo "${msg}" >&2
     return 1
   fi
   found="$(jq --version 2>/dev/null || echo "no jq")"
-  [ "$found" = "jq-$pin" ] && return 0
-  msg="jq on PATH is '$found', the pinned one is jq-$pin; install it with: scripts/tools.sh install jq (and put .tools/bin first on PATH)"
-  if [ -z "${CI:-}" ]; then skip "$msg"; fi
-  echo "$msg" >&2
+  [ "${found}" = "jq-${pin}" ] && return 0
+  msg="jq on PATH is '${found}', the pinned one is jq-${pin}; install it with: scripts/tools.sh install jq (and put .tools/bin first on PATH)"
+  if [ -z "${CI:-}" ]; then skip "${msg}"; fi
+  echo "${msg}" >&2
   return 1
 }
