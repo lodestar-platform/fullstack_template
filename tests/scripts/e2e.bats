@@ -72,10 +72,13 @@ case " $* " in
   *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
-  # With STUB_PF_PID set the curl stub first waits (at most 5 s) for the port-forward stub to write its pid file, so a test
-  # that reads the file never races the script.
+  # The curl stub first waits (at most 5 s) until the port-forward stub has written its log line and, with STUB_PF_PID set,
+  # its pid file. In real life nothing answers before that, and a test that reads either one never races the script.
   stub curl '[[ -z "${STUB_CURL_DOWN:-}" ]] || exit 7
-if [[ -n "${STUB_PF_PID:-}" ]]; then for _ in $(seq 50); do [[ -s "$STUB_PF_PID" ]] && break; sleep 0.1; done; fi
+for _ in $(seq 50); do
+  grep -q "^kubectl port-forward" "$STUB_LOG" && [[ -z "${STUB_PF_PID:-}" || -s "$STUB_PF_PID" ]] && break
+  command -p sleep 0.1 # the real one: some tests replace sleep
+done
 case "$*" in *http_code*) printf "%s" "${STUB_HTTP:-200}" ;; esac'
 }
 
@@ -1185,4 +1188,15 @@ for a in "$@"; do case "$a" in /dev/fd/*|/proc/self/fd/*) cat "$a" >> "$STUB_LOG
     [[ "$output" != *SENTINEL* ]]
     [ "$(cat "$STUB_LOG.piped")" = "pw: SENTINEL-$a" ]
   done
+}
+
+@test "verify: behind a proxy the health calls skip the proxy" {
+  # a curl that answers 000 and logs, as a dead proxy would, unless the call skips the proxy for this machine
+  # shellcheck disable=SC2016 # the stub body is expanded by the stub
+  stub curl '[[ -z "${http_proxy:-}" || "$*" == *"--noproxy"* ]] || { echo "asked the proxy" >> "$STUB_LOG"; exit 7; }
+case "$*" in *http_code*) printf 200 ;; esac'
+  http_proxy=http://127.0.0.1:9 run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  run ! stub_called "asked the proxy"
+  stub_called "curl -s --noproxy * -o /dev/null -w %{http_code}"
 }

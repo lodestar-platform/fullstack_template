@@ -27,8 +27,11 @@ Three pin sources are covered:
 SOURCES is the one place that says where each tool's checksum comes from. With --base REF only rows
 that differ from REF are checked (a pull request); without it every row is (main, schedule).
 Env: PINS, SECURITY_CONFIG, REQS, CRD_SOURCES, MISE_TOML, MISE_LOCK, PNPM_DOCKERFILE (paths, used by
-the tests; the mise and pnpm checks are skipped when their file is missing), GITHUB_TOKEN
-(read-only, API only).
+the tests; the mise and pnpm checks are skipped when a variable names a file that is missing, and
+are an error when it is empty), GITHUB_TOKEN (read-only, API only).
+Every file it writes is written to a temporary file in the same folder and renamed, so a stop
+leaves the old file. (uv writes a regenerated lock itself, in place.)
+Exit: 0 all pins match, 1 a difference or an error, 2 a bad command line, 127 uv is missing.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -148,6 +152,10 @@ class PinError(Exception):
     """A pin could not be verified (fetch failed, asset not listed, malformed vendor file)."""
 
 
+class MissingToolError(Exception):
+    """A tool the run needs is not installed (exit 127)."""
+
+
 def fail(message: str) -> NoReturn:
     raise PinError(message)
 
@@ -181,6 +189,22 @@ class Pin:
 
 def out(text: str) -> None:
     sys.stdout.write(text + "\n")
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write `text` to a temporary file in the same folder, then rename it over `path`."""
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "w") as stream:
+            stream.write(text)
+        if path.exists():
+            shutil.copymode(path, name)
+        else:
+            Path(name).chmod(0o644)
+        Path(name).replace(path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 class HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
@@ -242,6 +266,15 @@ def exclude_newer(now: datetime) -> str:
     return (now - MIN_AGE).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def base_known(base: str) -> bool:
+    """True when git knows the ref (a commit)."""
+    run = subprocess.run(  # noqa: S603
+        ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    return run.returncode == 0
+
+
 def git_show(base: str, rel: str) -> str:
     run = subprocess.run(  # noqa: S603
         ["git", "show", f"{base}:{rel}"],  # noqa: S607
@@ -254,24 +287,30 @@ def norm(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def parse_pins(text: str) -> list[Pin]:
+def parse_pins(text: str, source: str = "pins") -> list[Pin]:
     pins = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         if line and not line.startswith("#"):
             fields = line.split("\t")
             if len(fields) != PIN_FIELDS:
-                fail(f"malformed pin row: {line}")
+                got = len(fields)
+                fail(
+                    f"{source}:{number}: need {PIN_FIELDS} tab-separated fields, not {got}: {line}"
+                )
             pins.append(Pin(*fields))
     return pins
 
 
-def parse_crd_sources(text: str) -> list[CrdSource]:
+def parse_crd_sources(text: str, source: str = "sources") -> list[CrdSource]:
     rows = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         if line and not line.startswith("#"):
             fields = line.split("\t")
             if len(fields) != CRD_FIELDS:
-                fail(f"malformed CRD source row: {line}")
+                got = len(fields)
+                fail(
+                    f"{source}:{number}: need {CRD_FIELDS} tab-separated fields, not {got}: {line}"
+                )
             rows.append(CrdSource(*fields))
     return rows
 
@@ -541,17 +580,21 @@ def regenerate_lock(pin: Pin) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         constraint_file = Path(tmp) / "constraints.txt"
         constraint_file.write_text(constraints)
-        result = subprocess.run(  # noqa: S603
-            compile_command(lock, constraint_file, utcnow()),
-            input=f"{pin.url.removeprefix('uv:')}=={pin.version}\n", text=True, check=False,
-            cwd=lock.parent,
-        )  # fmt: skip
+        try:
+            result = subprocess.run(  # noqa: S603
+                compile_command(lock, constraint_file, utcnow()),
+                input=f"{pin.url.removeprefix('uv:')}=={pin.version}\n", text=True, check=False,
+                cwd=lock.parent,
+            )  # fmt: skip
+        except FileNotFoundError as exc:
+            msg = "uv"
+            raise MissingToolError(msg) from exc
     if result.returncode:
         fail(f"uv pip compile failed for {pin.name}")
     tidy = tidy_annotations(lock.read_text())
     if re.search(r"^\s*#.*\s-[rc]\s+/", tidy, re.MULTILINE):
         fail(f"{pin.name}: the regenerated lock still names an absolute path")
-    lock.write_text(tidy)
+    write_atomic(lock, tidy)
 
 
 # When the checker itself changes, every row is checked: a row diff would hide a broken checker.
@@ -810,11 +853,12 @@ def mise_lock(platforms: list[str]) -> bool:
 
 def missing_input(label: str, paths: dict[str, Path]) -> bool:
     """True (a problem) when a default input file is missing; a missing file that its env override
-    names is skipped, so a test can point the check at nothing. False when every file is there."""
+    names is skipped, so a test can point the check at nothing; an empty variable is no override.
+    False when every file is there."""
     absent = [env for env, path in paths.items() if not path.is_file()]
     if not absent:
         return False
-    if any(env in os.environ for env in absent):
+    if any(os.environ.get(env) for env in absent):
         out(f"ok {label}: skipped (override points at a missing file)")
         return False
     out(f"ERROR {label}: missing {', '.join(str(paths[env]) for env in absent)}")
@@ -898,7 +942,7 @@ def run_pnpm_image(*, check: bool) -> bool:
         out(f"ERROR Dockerfile.frontend pnpm: {exc}")
         return True
     if drift and not check and not vendor and new != text:
-        PNPM_DOCKERFILE.write_text(new)
+        write_atomic(PNPM_DOCKERFILE, new)
         out(f"UPDATED Dockerfile.frontend pnpm: {'; '.join(drift)}")
         drift = [d for d in drift if d.startswith("no ARG")]
     for line in vendor + drift:
@@ -914,7 +958,7 @@ def run_crds(names: list[str], base: str, *, check: bool) -> tuple[bool, int]:
     checker itself changed."""
     path = Path(os.environ.get("CRD_SOURCES", str(CRD_SOURCES_PATH)))
     text = path.read_text() if path.is_file() else ""
-    rows = [c for c in parse_crd_sources(text) if not names or c.name in names]
+    rows = [c for c in parse_crd_sources(text, path.name) if not names or c.name in names]
     if base and all(
         git_show(base, rel) == ((ROOT / rel).read_text() if (ROOT / rel).is_file() else "")
         for rel in WATCHED
@@ -926,7 +970,7 @@ def run_crds(names: list[str], base: str, *, check: bool) -> tuple[bool, int]:
         bad, new = run_crd(row, new, check=check)
         failed = failed or bad
     if new != text:
-        path.write_text(new)
+        write_atomic(path, new)
     return failed, len(rows)
 
 
@@ -936,10 +980,24 @@ def main(argv: list[str]) -> int:
     except ValueError as exc:
         sys.stderr.write(f"pins-refresh: {exc}\n{USAGE}\n")
         return 2
+    try:
+        return run(check=check, base=base, names=names)
+    except MissingToolError as exc:
+        sys.stderr.write(f"pins-refresh: missing tool: {exc}; run scripts/tools.sh install {exc}\n")
+        return 127
+    except PinError as exc:  # a malformed row: the file, the row and the reason
+        sys.stderr.write(f"pins-refresh: {exc}\n")
+        return 1
+    except FileNotFoundError as exc:
+        sys.stderr.write(f"pins-refresh: cannot read {exc.filename}: {exc.strerror}\n")
+        return 1
+
+
+def run(*, check: bool, base: str, names: list[str]) -> int:
     pins_path = Path(os.environ.get("PINS", str(ROOT / "tools/pins.tsv")))
     config_path = Path(os.environ.get("SECURITY_CONFIG", str(ROOT / "infra/security/config.yaml")))
     text = pins_path.read_text()
-    pins = parse_pins(text)
+    pins = parse_pins(text, pins_path.name)
     tools = parse_config_tools(config_path.read_text()) if config_path.is_file() else {}
     unknown = [p.name for p in pins if p.name not in SOURCES]
     unknown += [n for n in tools if n not in CONFIG_SOURCES]
@@ -951,6 +1009,8 @@ def main(argv: list[str]) -> int:
         pins = [p for p in pins if p.name in names]
         tools = {n: v for n, v in tools.items() if n in names}
         locks = [path for path in locks if path.stem in names]
+    if base and not base_known(base):
+        out(f"base {base} is not known to git: every row is checked")
     if base:
         rels = (os.path.relpath(pins_path, ROOT), os.path.relpath(config_path, ROOT))
         pins, tools, locks = changed(base, (pins, tools, locks), rels)
@@ -968,7 +1028,7 @@ def main(argv: list[str]) -> int:
     if names and not pins and not tools and not locks and not crds:
         out("no pins to check")
     if new_text != text:
-        pins_path.write_text(new_text)
+        write_atomic(pins_path, new_text)
     return 1 if failed else 0
 
 

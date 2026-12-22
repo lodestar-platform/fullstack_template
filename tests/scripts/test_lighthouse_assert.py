@@ -1,9 +1,13 @@
-"""The Lighthouse budget check turns a budget miss into warnings, and fails only on a tool error."""
+"""The Lighthouse budget check turns a budget miss into warnings, and fails only on a tool error.
+
+A run that looked at nothing is a tool error too: no report, a results file jq cannot read.
+"""
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci" / "lighthouse-assert.sh"
 
 TOOL_ERROR_CODE = 3
+MISUSE_CODE = 2
+MISSING_TOOL_CODE = 127
 
 MISS = {
     "name": "maxNumericValue",
@@ -26,18 +32,34 @@ MISS = {
 }
 
 
-def _run(
-    tmp_path: Path, *, exit_code: int, results: list[dict[str, object]] | None
+def _run(  # noqa: PLR0913 - one helper, keyword options
+    tmp_path: Path,
+    *,
+    exit_code: int,
+    results: list[dict[str, object]] | None,
+    raw: str | None = None,
+    reports: bool = True,
+    path: str | None = None,
+    args: tuple[str, ...] = (),
 ) -> tuple[subprocess.CompletedProcess[str], str]:
-    """Run the script with a fake ``pnpm``: write ``results``, then exit with ``exit_code``."""
+    """Run the script with a fake ``pnpm``: write ``results``, then exit with ``exit_code``.
+
+    ``raw`` is written as the results file as it is; ``reports`` puts one lhr report in place;
+    ``path`` replaces the search path after the fake's folder. The fake leaves ``ran`` when it runs.
+    """
     work = tmp_path / "frontend"
     work.mkdir()
+    if reports:
+        (work / ".lighthouseci").mkdir()
+        (work / ".lighthouseci" / "lhr-1.json").write_text("{}", encoding="utf-8")
     fake = tmp_path / "pnpm"
-    payload = json.dumps(results) if results is not None else ""
+    write = "yes" if raw is not None or results is not None else ""
+    payload = raw if raw is not None else (json.dumps(results) if results is not None else "")
     fake.write_text(
         "#!/usr/bin/env bash\n"
+        f"touch '{tmp_path}/ran'\n"
         "mkdir -p .lighthouseci\n"
-        f"if [[ -n '{payload}' ]]; then\n"
+        f"if [[ -n '{write}' ]]; then\n"
         f"  printf '%s' '{payload}' > .lighthouseci/assertion-results.json\n"
         "fi\n"
         f"exit {exit_code}\n",
@@ -46,13 +68,13 @@ def _run(
     fake.chmod(0o755)
     summary = tmp_path / "summary.md"
     result = subprocess.run(
-        ["bash", str(SCRIPT)],  # noqa: S607 - bash from PATH, as CI does
+        ["bash", str(SCRIPT), *args],  # noqa: S607 - bash from PATH, as CI does
         cwd=work,
         capture_output=True,
         text=True,
         check=False,
         env={
-            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "PATH": f"{tmp_path}:{path if path is not None else os.environ['PATH']}",
             "GITHUB_STEP_SUMMARY": str(summary),
         },
     )
@@ -89,3 +111,108 @@ def test_a_tool_error_fails_the_job(
 def test_the_exit_code_of_a_tool_error_is_kept(tmp_path: Path) -> None:
     result, _ = _run(tmp_path, exit_code=TOOL_ERROR_CODE, results=None)
     assert result.returncode == TOOL_ERROR_CODE
+
+
+def test_no_report_is_a_tool_error_and_lhci_does_not_run(tmp_path: Path) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=[], reports=False)
+    assert result.returncode == 1
+    assert "lhr-" in result.stderr
+    assert not (tmp_path / "ran").exists()
+    assert "all budgets met" not in summary
+
+
+def test_a_warn_level_miss_with_lhci_exit_0_is_reported_and_not_met(tmp_path: Path) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=[MISS, {**MISS, "passed": True}])
+    assert result.returncode == 0, result.stderr
+    assert "::warning title=Lighthouse (advisory)::" in result.stdout
+    assert "1 budget finding(s)" in summary
+    assert "all budgets met" not in summary
+
+
+def test_passed_entries_with_lhci_exit_0_are_all_met(tmp_path: Path) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=[{**MISS, "passed": True}])
+    assert result.returncode == 0
+    assert "all budgets met" in summary
+    assert "::warning" not in result.stdout
+
+
+def test_the_annotation_escapes_percent_and_line_breaks(tmp_path: Path) -> None:
+    miss = {**MISS, "url": "http://127.0.0.1:3419/a%20b", "auditId": "one\ntwo\rthree"}
+    result, _ = _run(tmp_path, exit_code=1, results=[miss])
+    assert result.returncode == 0, result.stderr
+    lines = [line for line in result.stdout.splitlines() if "::warning" in line]
+    assert len(lines) == 1
+    assert "/a%2520b one%0Atwo%0Dthree" in lines[0]
+    assert "\r" not in result.stdout
+
+
+def test_a_missing_jq_is_127(tmp_path: Path) -> None:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in ("bash", "env", "dirname", "date", "cat", "rm", "mkdir", "touch", "tr", "sed"):
+        found = shutil.which(name)
+        assert found is not None
+        (tools / name).symlink_to(found)
+    result, _ = _run(tmp_path, exit_code=0, results=[], path=str(tools))
+    assert result.returncode == MISSING_TOOL_CODE
+    assert "jq" in result.stderr
+    assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.parametrize(("lhci_code", "expected"), [(0, 1), (TOOL_ERROR_CODE, TOOL_ERROR_CODE)])
+def test_a_results_file_jq_cannot_read_fails_with_that_reason(
+    tmp_path: Path, lhci_code: int, expected: int
+) -> None:
+    result, summary = _run(tmp_path, exit_code=lhci_code, results=None, raw="{not json")
+    assert result.returncode == expected
+    assert "assertion-results.json" in result.stderr
+    assert "all budgets met" not in summary
+    assert "::warning" not in result.stdout
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_help_prints_the_usage(tmp_path: Path, flag: str) -> None:
+    result, _ = _run(tmp_path, exit_code=0, results=[], args=(flag,))
+    assert result.returncode == 0
+    assert "Usage: lighthouse-assert.sh" in result.stdout
+    assert not (tmp_path / "ran").exists()
+
+
+def test_two_arguments_are_misuse(tmp_path: Path) -> None:
+    result, _ = _run(tmp_path, exit_code=0, results=[], args=("a.json", "b.json"))
+    assert result.returncode == MISUSE_CODE
+    assert not (tmp_path / "ran").exists()
+
+
+@pytest.mark.parametrize(("lhci_code", "expected"), [(0, 1), (TOOL_ERROR_CODE, TOOL_ERROR_CODE)])
+def test_an_empty_results_file_is_not_all_met(
+    tmp_path: Path, lhci_code: int, expected: int
+) -> None:
+    result, summary = _run(tmp_path, exit_code=lhci_code, results=None, raw="")
+    assert result.returncode == expected
+    assert "assertion-results.json" in result.stderr
+    assert "all budgets met" not in summary
+
+
+def test_no_results_file_after_lhci_exit_0_is_a_tool_error(tmp_path: Path) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=None)
+    assert result.returncode == 1
+    assert "assertion-results.json" in result.stderr
+    assert "all budgets met" not in summary
+
+
+def test_an_empty_list_after_lhci_exit_0_is_all_met(tmp_path: Path) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=[])
+    assert result.returncode == 0
+    assert "all budgets met" in summary
+
+
+@pytest.mark.parametrize("raw", ["{}", '{"a":{"passed":false}}', "[1]", "[] []"])
+def test_a_results_file_that_is_not_a_list_of_results_is_not_all_met(
+    tmp_path: Path, raw: str
+) -> None:
+    result, summary = _run(tmp_path, exit_code=0, results=None, raw=raw)
+    assert result.returncode == 1
+    assert "assertion-results.json" in result.stderr
+    assert "all budgets met" not in summary
+    assert "::warning" not in result.stdout

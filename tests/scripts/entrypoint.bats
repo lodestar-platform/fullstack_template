@@ -273,3 +273,33 @@ signal_entrypoint() { # SIGNAL
   grep -q "Stopping..." "$BATS_TEST_TMPDIR/ep.out"
   run ! kill -0 "$CHILD_PID"
 }
+
+# wait_for_200 on its own: the function is cut out of the script and run with a stub curl that logs its arguments.
+# $@ sets the proxy variables for the call (the others are unset).
+wait_probe() {
+  stub curl 'exit 0'
+  env -u no_proxy -u NO_PROXY "$@" bash -c \
+    'eval "$(sed -n "/^wait_for_200() {/,/^}/p" "$1")"; wait_for_200 http://127.0.0.1:9/h backend' _ "$SCRIPT"
+}
+
+@test "the readiness wait skips a proxy for this machine, and keeps the user's no_proxy list" {
+  run -0 wait_probe http_proxy=http://127.0.0.1:9
+  stub_called "curl -fsS --noproxy 127.0.0.1,localhost,::1 --max-time 3 http://127.0.0.1:9/h"
+  : > "$STUB_LOG"
+  run -0 wait_probe no_proxy=.corp.example
+  stub_called "curl -fsS --noproxy 127.0.0.1,localhost,::1,.corp.example --max-time 3 "
+  : > "$STUB_LOG"
+  run -0 wait_probe NO_PROXY=other.example
+  stub_called "curl -fsS --noproxy 127.0.0.1,localhost,::1,other.example --max-time 3 "
+  : > "$STUB_LOG"
+  run -0 wait_probe no_proxy=a.example NO_PROXY=b.example
+  stub_called "--noproxy 127.0.0.1,localhost,::1,a.example --max-time 3 "
+}
+
+@test "the readiness wait passes no_proxy='*' alone as *, NO_PROXY too" {
+  run -0 wait_probe no_proxy='*'
+  stub_called "curl -fsS --noproxy * --max-time 3 "
+  : > "$STUB_LOG"
+  run -0 wait_probe NO_PROXY='*'
+  stub_called "curl -fsS --noproxy * --max-time 3 "
+}

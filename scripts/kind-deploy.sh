@@ -423,6 +423,7 @@ helm_as status "$RELEASE" -n "$NAMESPACE" >/dev/null
 ok "helm status"
 kcs -n "$NAMESPACE" logs "deployment/$fullname-backend" --tail 1 "${as_deployer[@]}" >/dev/null
 ok "pods/log"
+: > "$WORK/pf.log" # the background child opens it later than the first read can come
 kc -n "$NAMESPACE" port-forward "svc/$fullname-backend" ":$backend_port" "${as_deployer[@]}" > "$WORK/pf.log" 2>&1 &
 pf_pid=$!
 port=""
@@ -432,7 +433,7 @@ for _ in $(seq 50); do
   sleep 0.2
 done
 [[ -n "$port" ]] || die "the port-forward did not start: $(cat "$WORK/pf.log")"
-code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$port/api/$api_version/health")"
+code="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$port/api/$api_version/health")"
 kill "$pf_pid"; wait "$pf_pid" 2>/dev/null || true; pf_pid=""
 [[ "$code" == 200 ]] || die "the health check over the port-forward answered $code"
 ok "port-forward (health 200)"
