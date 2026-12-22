@@ -17,31 +17,31 @@
 deploy_settings_lib::render_values() {
   local out="$1" mode="${EDGE_MODE:-}" cidrs="${TRUSTED_PROXY_CIDRS:-}" cf="${TRUST_CF_CONNECTING_IP:-}" store="${SECRET_STORE_NAME:-}"
   local normalized=""
-  [[ -n "$mode$cidrs$cf$store" ]] || return 0
-  if [[ -n "$mode" && ! "$mode" =~ ^(gateway|ingress|tunnel)$ ]]; then
+  [[ -n "${mode}${cidrs}${cf}${store}" ]] || return 0
+  if [[ -n "${mode}" && ! "${mode}" =~ ^(gateway|ingress|tunnel)$ ]]; then
     echo "::error::EDGE_MODE is not accepted: use empty, gateway, ingress or tunnel" >&2
     return 1
   fi
-  if [[ -n "$cf" && ! "$cf" =~ ^(true|false)$ ]]; then
+  if [[ -n "${cf}" && ! "${cf}" =~ ^(true|false)$ ]]; then
     echo "::error::TRUST_CF_CONNECTING_IP is not accepted: use empty, true or false" >&2
     return 1
   fi
-  if [[ -n "$store" ]]; then
-    if [[ ! "$store" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
+  if [[ -n "${store}" ]]; then
+    if [[ ! "${store}" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
       echo "::error::SECRET_STORE_NAME is not accepted: use empty or one lower-case DNS label" >&2
       return 1
     fi
-    if [[ "$store" == your-secret-store ]]; then
+    if [[ "${store}" == your-secret-store ]]; then
       echo "::error::SECRET_STORE_NAME is the template's placeholder; set the environment's store name" >&2
       return 1
     fi
   fi
-  if [[ -n "$cidrs" ]]; then
-    command -v python3 > /dev/null || {
+  if [[ -n "${cidrs}" ]]; then
+    command -v python3 >/dev/null || {
       echo "::error::TRUSTED_PROXY_CIDRS is checked with python3, which is not installed here" >&2
       return 1
     }
-    normalized="$(CIDRS="$cidrs" python3 -I -c '
+    normalized="$(CIDRS="${cidrs}" python3 -I -c '
 import ipaddress, os, sys
 try:
     nets = [ipaddress.ip_network(i.strip()) for i in os.environ["CIDRS"].split(",") if i.strip()]
@@ -54,20 +54,20 @@ for version in (4, 6):
     if any(n.prefixlen == 0 for n in ipaddress.collapse_addresses(same)):
         sys.exit(1)
 print(",".join(str(n) for n in nets))
-' 2> /dev/null)" || normalized=""
+' 2>/dev/null)" || normalized=""
   fi
-  if [[ -n "$cidrs" && -z "$normalized" ]]; then
+  if [[ -n "${cidrs}" && -z "${normalized}" ]]; then
     echo "::error::TRUSTED_PROXY_CIDRS is not accepted: use comma-separated CIDRs in network form (no host bits, and not a default route that trusts every address)" >&2
     return 1
   fi
-  if [[ "$cf" == true && ( "$mode" != tunnel || -z "$cidrs" ) ]]; then
+  if [[ "${cf}" == true && ("${mode}" != tunnel || -z "${cidrs}") ]]; then
     echo "::error::TRUST_CF_CONNECTING_IP=true needs EDGE_MODE=tunnel and TRUSTED_PROXY_CIDRS set" >&2
     return 1
   fi
-  jq -n --arg mode "$mode" --arg cidrs "$normalized" --arg cf "$cf" --arg store "$store" '
+  jq -n --arg mode "${mode}" --arg cidrs "${normalized}" --arg cf "${cf}" --arg store "${store}" '
     (if $mode == "" then {} else {edge: {mode: $mode}} end)
     + (if $cidrs == "" and $cf == "" then {} else {config:
         ((if $cidrs == "" then {} else {TRUSTED_PROXY_CIDRS: $cidrs} end)
         + (if $cf == "" then {} else {TRUST_CF_CONNECTING_IP: $cf} end))} end)
-    + (if $store == "" then {} else {secrets: {externalSecret: {secretStoreRef: {name: $store}}}} end)' > "$out"
+    + (if $store == "" then {} else {secrets: {externalSecret: {secretStoreRef: {name: $store}}}} end)' >"${out}"
 }

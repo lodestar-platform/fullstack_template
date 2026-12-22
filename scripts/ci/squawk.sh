@@ -19,9 +19,9 @@ set -o errtrace
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
-source "$root/scripts/lib/common.sh"
+source "${root}/scripts/lib/common.sh"
 trap 'lib_err_trap "squawk" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-export PATH="$root/.venv/bin:$root/.tools/bin:$PATH"
+export PATH="${root}/.venv/bin:${root}/.tools/bin:${PATH}"
 
 usage() {
   cat <<'USAGE'
@@ -33,41 +33,43 @@ USAGE
 }
 
 case "${1:-}" in
-  -h|--help) usage; exit 0 ;;
+  -h | --help)
+    usage; exit 0
+    ;;
 esac
 for f in "$@"; do
-  if [[ "$f" == -* ]]; then
-    fail "squawk.sh takes SQL files, not the option $f"
+  if [[ "${f}" == -* ]]; then
+    fail "squawk.sh takes SQL files, not the option ${f}"
     usage >&2
     exit 2
   fi
 done
 need_tool squawk
 
-if (( $# > 0 )); then
+if (($# > 0)); then
   for f in "$@"; do
-    if [[ ! -f "$f" ]]; then
-      fail "squawk: $f does not exist"
+    if [[ ! -f "${f}" ]]; then
+      fail "squawk: ${f} does not exist"
       exit 1
     fi
-    if [[ ! -s "$f" ]]; then
-      fail "squawk: $f is empty; squawk would pass it without checking anything"
+    if [[ ! -s "${f}" ]]; then
+      fail "squawk: ${f} is empty; squawk would pass it without checking anything"
       exit 1
     fi
   done
   status=0
-  squawk --config "$root/.squawk.toml" "$@" || status=$?
-  exit "$status"
+  squawk --config "${root}/.squawk.toml" "$@" || status=$?
+  exit "${status}"
 fi
 
 need_tool python
 tmp="$(mktemp -d)"
-exit_hook_add rm -rf "$tmp"
-cd "$root"
+exit_hook_add rm -rf "${tmp}"
+cd "${root}"
 # The two ranges are rendered offline: only the dialect matters, the PostgreSQL URL has no host and is never
 # connected to. The alembic output buffer keeps Alembic's log lines out of the SQL. SQUAWK_SCRIPT_LOCATION
 # points at another script directory (the tests add a revision to a copy).
-python - "$tmp" <<'PY'
+python - "${tmp}" <<'PY'
 import io
 import os
 import sys
@@ -96,12 +98,12 @@ PY
 has_version_row() {
   grep -Eiq '^[[:space:]]*(INSERT INTO|UPDATE|CREATE TABLE)[[:space:]]+alembic_version' "$1" 2>/dev/null
 }
-if ! has_version_row "$tmp/legacy.sql"; then
+if ! has_version_row "${tmp}/legacy.sql"; then
   fail "squawk: the legacy range (base to 0001) has no statement on alembic_version; the render is empty or wrong"
   exit 1
 fi
-if [[ -f "$tmp/current.sql" ]]; then
-  if ! has_version_row "$tmp/current.sql"; then
+if [[ -f "${tmp}/current.sql" ]]; then
+  if ! has_version_row "${tmp}/current.sql"; then
     fail "squawk: the current range (0001 to head) has no statement on alembic_version; the render is empty or wrong"
     exit 1
   fi
@@ -111,10 +113,10 @@ fi
 echo "squawk: linting the offline PostgreSQL SQL (base to head)"
 # prefer-text-field is excluded for revision 0001 only (.squawk.toml says why); every later revision gets the defaults.
 status=0
-squawk --config "$root/.squawk.toml" --exclude prefer-text-field "$tmp/legacy.sql" || status=$?
-if [[ -f "$tmp/current.sql" ]]; then
+squawk --config "${root}/.squawk.toml" --exclude prefer-text-field "${tmp}/legacy.sql" || status=$?
+if [[ -f "${tmp}/current.sql" ]]; then
   rc=0
-  squawk --config "$root/.squawk.toml" "$tmp/current.sql" || rc=$?
-  if (( status == 0 )); then status=$rc; fi
+  squawk --config "${root}/.squawk.toml" "${tmp}/current.sql" || rc=$?
+  if ((status == 0)); then status=${rc}; fi
 fi
-exit "$status"
+exit "${status}"

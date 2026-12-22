@@ -79,16 +79,18 @@ exit_hook_add rm -rf -- "${WORK}"
 
 # ---- Logging shim — thin wrappers over lib/common.sh so the loop body reads cleanly -
 # (die() and need_tool() are provided by lib/common.sh.)
-sep()   { lib_sep "$*"; }
-step()  { log_step "$*"; }
-info()  { log_info "$*"; }
-ok()    { log_ok "$*"; }
-warn()  { log_warn "$*"; }
-err()   { log_err "$*"; }
+sep() { lib_sep "$*"; }
+step() { log_step "$*"; }
+info() { log_info "$*"; }
+ok() { log_ok "$*"; }
+warn() { log_warn "$*"; }
+err() { log_err "$*"; }
 
 # Command runners that honour --dry-run -----------------------------------------
-run_cmd() {                       # simple argv command
-  if [ "${DRY_RUN}" = "true" ]; then printf '    ↪  %s\n' "$*"; return 0; fi
+run_cmd() { # simple argv command
+  if [ "${DRY_RUN}" = "true" ]; then
+    printf '    ↪  %s\n' "$*"; return 0
+  fi
   "$@"
 }
 
@@ -103,7 +105,7 @@ run_cmd() {                       # simple argv command
 # runs through the image's own interpreter: `docker run --entrypoint <ep> <image> -c|-e '<snippet>'`.
 # The flag follows the entrypoint's basename: `sh` and `python*` get `-c`, any other entrypoint
 # (Node, the frontend) gets `-e`. So `bash` as a verify_entrypoint would get `-e`: use `sh`.
-run_in_image() {                  # $1 image  $2 snippet  $3 entrypoint (default sh)
+run_in_image() { # $1 image  $2 snippet  $3 entrypoint (default sh)
   local image="$1" snippet="$2" entrypoint="${3:-sh}" flag="-e"
   case "${entrypoint##*/}" in sh | python*) flag="-c" ;; esac
   if [ "${DRY_RUN}" = "true" ]; then
@@ -117,13 +119,17 @@ run_in_image() {                  # $1 image  $2 snippet  $3 entrypoint (default
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CONFIG="${SCRIPT_DIR}/services.yaml"
-DEPLOY_ENV=""           # --env: local|dev|qa|production
-NAMESPACE=""          # empty → use the YAML default (or, with --env, the values file)
-TAG_OVERRIDE=""       # empty → keep each image's tag (or, with --env, the values file's)
+DEPLOY_ENV=""   # --env: local|dev|qa|production
+NAMESPACE=""    # empty → use the YAML default (or, with --env, the values file)
+TAG_OVERRIDE="" # empty → keep each image's tag (or, with --env, the values file's)
 ONLY=""
-DO_BUILD="true"; DO_VERIFY="true"; DO_ROLL="true"; DO_HEALTH="true"
-DOCKER_ENV="true"; DRY_RUN="false"
-KC_LIMIT=()             # --request-timeout for the short kubectl read (set after the flags)
+DO_BUILD="true"
+DO_VERIFY="true"
+DO_ROLL="true"
+DO_HEALTH="true"
+DOCKER_ENV="true"
+DRY_RUN="false"
+KC_LIMIT=() # --request-timeout for the short kubectl read (set after the flags)
 VERIFY_WARN="false"
 lib_deprecate_env ROLLOUT_TIMEOUT DEPLOY_ROLLOUT_TIMEOUT_SECONDS
 TIMEOUT="${DEPLOY_ROLLOUT_TIMEOUT_SECONDS:-240}"
@@ -131,7 +137,9 @@ HEALTH_RETRIES="${HEALTH_RETRIES:-6}"
 lib_deprecate_env HEALTH_INTERVAL DEPLOY_HEALTH_INTERVAL_SECONDS
 DEPLOY_HEALTH_INTERVAL_SECONDS="${DEPLOY_HEALTH_INTERVAL_SECONDS:-3}"
 
-PASSED=(); FAILED=(); PROBE=()
+PASSED=()
+FAILED=()
+PROBE=()
 
 # ---- Usage -------------------------------------------------------------------
 print_usage() {
@@ -178,25 +186,61 @@ need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || misuse "$1 needs a val
 need_tag() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || misuse "--tag must match [A-Za-z0-9_][A-Za-z0-9_.-]{0,127} (the text given is not printed)"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -c|--config)      need_value "$@"; CONFIG="$2"; shift 2 ;;
-    -e|--env)         need_value "$@"; need_label --env "$2"; DEPLOY_ENV="$2"; shift 2 ;;
-    -n|--namespace)   need_value "$@"; need_label --namespace "$2"; NAMESPACE="$2"; shift 2 ;;
-    -T|--tag)         need_value "$@"; need_tag "$2"; TAG_OVERRIDE="$2"; shift 2 ;;
-    --only)           need_value "$@"; ONLY="$2"; shift 2 ;;
-    --no-build)       DO_BUILD="false"; shift 1 ;;
-    --no-verify)      DO_VERIFY="false"; shift 1 ;;
-    --verify-warn)    VERIFY_WARN="true"; shift 1 ;;
-    --no-roll)        DO_ROLL="false"; shift 1 ;;
-    --no-health)      DO_HEALTH="false"; shift 1 ;;
-    --no-docker-env)  DOCKER_ENV="false"; shift 1 ;;
-    --dry-run)        DRY_RUN="true"; shift 1 ;;
-    -y|--yes)
+    -c | --config)
+      need_value "$@"
+      CONFIG="$2"; shift 2
+      ;;
+    -e | --env)
+      need_value "$@"
+      need_label --env "$2"
+      DEPLOY_ENV="$2"; shift 2
+      ;;
+    -n | --namespace)
+      need_value "$@"
+      need_label --namespace "$2"
+      NAMESPACE="$2"; shift 2
+      ;;
+    -T | --tag)
+      need_value "$@"
+      need_tag "$2"
+      TAG_OVERRIDE="$2"; shift 2
+      ;;
+    --only)
+      need_value "$@"
+      ONLY="$2"; shift 2
+      ;;
+    --no-build)
+      DO_BUILD="false"; shift 1
+      ;;
+    --no-verify)
+      DO_VERIFY="false"; shift 1
+      ;;
+    --verify-warn)
+      VERIFY_WARN="true"; shift 1
+      ;;
+    --no-roll)
+      DO_ROLL="false"; shift 1
+      ;;
+    --no-health)
+      DO_HEALTH="false"; shift 1
+      ;;
+    --no-docker-env)
+      DOCKER_ENV="false"; shift 1
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift 1
+      ;;
+    -y | --yes)
       # shellcheck disable=SC2034  # consumed by confirm() in the sourced lib/common.sh
       LIB_ASSUME_YES="true"
       shift 1
       ;;
-    -v|--verbose)     lib_verbose_on; shift 1 ;;
-    -h|--help)        print_usage; exit 0 ;;
+    -v | --verbose)
+      lib_verbose_on; shift 1
+      ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
     *) refuse_arg "$1" ;;
   esac
 done
@@ -213,8 +257,8 @@ need_request_limit --no-text
 # Build a set for --only filtering
 declare -A ONLY_SET=()
 if [ -n "${ONLY}" ]; then
-  IFS=',' read -ra _only_arr <<< "${ONLY}"
-  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done  # an empty name is refused below
+  IFS=',' read -ra _only_arr <<<"${ONLY}"
+  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done # an empty name is refused below
 fi
 
 # ---- Load + normalise services from YAML (python3 + PyYAML) --------------------
@@ -253,7 +297,7 @@ except Exception as e:
 print("\n".join(rows))
 PY
 )" || die "cannot read ${CONFIG}: $(lib_oneline "$(cat "${WORK}/read.err")")"
-mapfile -t _read_lines <<< "${READ_OUT}"
+mapfile -t _read_lines <<<"${READ_OUT}"
 DEFAULT_NS="${_read_lines[0]}"
 SERVICE_RECORDS=("${_read_lines[@]:1}")
 [ "${#SERVICE_RECORDS[@]}" -gt 0 ] || die "no services defined in ${CONFIG}"
@@ -264,8 +308,13 @@ if [ -n "${ONLY}" ]; then
   for rec in "${SERVICE_RECORDS[@]}"; do _valid+="${_valid:+,}${rec%%$'\x1f'*}"; done
   for s in "${_only_arr[@]}"; do
     s="${s// /}"
-    [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
-    case ",${_valid}," in *",${s},"*) ;; *) log_err "unknown step ${s}; valid: ${_valid}"; exit 2 ;; esac
+    [ -n "${s}" ] || {
+      log_err "empty step name in --only; valid: ${_valid}"; exit 2
+    }
+    case ",${_valid}," in *",${s},"*) ;; *)
+      log_err "unknown step ${s}; valid: ${_valid}"; exit 2
+      ;;
+    esac
   done
 fi
 
@@ -286,14 +335,14 @@ build_probe() {
     curl) PROBE=(curl -fsS --noproxy '*' --max-time 5 "${url}") ;;
     # the backend image has no curl and starts no shell: its own interpreter (a non-2xx raises)
     python) PROBE=(/app/.venv/bin/python -c "import urllib.request; urllib.request.urlopen('${url}', timeout=5)") ;;
-    *)    die "unknown probe_tool '${tool}' (use curl | wget | node | python)" ;;
+    *) die "unknown probe_tool '${tool}' (use curl | wget | node | python)" ;;
   esac
 }
 
 # ---- Per-pod health check (retries while the fresh pod warms up) ---------------
 # Sets HEALTH_REASON to the last reason a try failed, so the failure line can say why.
 HEALTH_REASON=""
-health_check() {                      # $1 ns  $2 key  $3 container  (the probe is PROBE)
+health_check() { # $1 ns  $2 key  $3 container  (the probe is PROBE)
   local ns="$1" key="$2" container="$3" attempt out pod name deleted rc errf="${WORK}/health.err"
   # Under --dry-run we must not touch the cluster: we can't know a fresh pod's
   # name, so print the probe we *would* exec and return success.
@@ -303,12 +352,12 @@ health_check() {                      # $1 ns  $2 key  $3 container  (the probe 
     return 0
   fi
   HEALTH_REASON=""
-  local rr=run_read   # S95: only the first round shows its read; later rounds run it as `command kubectl`
+  local rr=run_read # S95: only the first round shows its read; later rounds run it as `command kubectl`
   for ((attempt = 1; attempt <= HEALTH_RETRIES; attempt++)); do
     rc=0
     # a Pod that is being deleted has a deletionTimestamp: it is left out
     out="$(${rr} kubectl get pod -n "${ns}" -l "app.kubernetes.io/component=${key}" \
-            -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' "${KC_LIMIT[@]}" 2>"${errf}")" || rc=$?
+      -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' "${KC_LIMIT[@]}" 2>"${errf}")" || rc=$?
     rr="command"
     if [ "${rc}" -ne 0 ]; then
       HEALTH_REASON="reading the Pods failed: $(lib_oneline "$(cat "${errf}")")"
@@ -317,8 +366,10 @@ health_check() {                      # $1 ns  $2 key  $3 container  (the probe 
     fi
     pod=""
     while IFS=$'\t' read -r name deleted; do
-      if [ -n "${name}" ] && [ -z "${deleted}" ]; then pod="${name}"; break; fi
-    done <<< "${out}"
+      if [ -n "${name}" ] && [ -z "${deleted}" ]; then
+        pod="${name}"; break
+      fi
+    done <<<"${out}"
     if [ -z "${pod}" ]; then
       HEALTH_REASON="no Pod of ${key} that is not being deleted"
       sleep "${DEPLOY_HEALTH_INTERVAL_SECONDS}"; continue
@@ -336,8 +387,8 @@ health_check() {                      # $1 ns  $2 key  $3 container  (the probe 
 # ---- One service through the whole loop --------------------------------------
 process_service() {
   local key="$1" label="$2" dockerfile="$3" image="$4" workload="$5" \
-        container="$6" port="$7" health_path="$8" probe_tool="$9" \
-        verify="${10}" verify_entrypoint="${11:-sh}"
+    container="$6" port="$7" health_path="$8" probe_tool="$9" \
+    verify="${10}" verify_entrypoint="${11:-sh}"
   local ns="${NAMESPACE:-${DEFAULT_NS}}"
   [ -n "${probe_tool}" ] || probe_tool="curl"
   if [ -n "${TAG_OVERRIDE}" ]; then image="${image%:*}:${TAG_OVERRIDE}"; fi
@@ -353,7 +404,8 @@ process_service() {
     if run_cmd docker build -t "${image}" -f "${dockerfile}" .; then
       ok "image built: ${image}"
     else
-      err "build failed — skipping rollout for [${key}]"; FAILED+=("${key} (build)"); return
+      err "build failed — skipping rollout for [${key}]"
+      FAILED+=("${key} (build)"); return
     fi
   else
     info "build skipped"
@@ -368,7 +420,8 @@ process_service() {
       elif [ "${VERIFY_WARN}" = "true" ]; then
         warn "image verification failed — proceeding (--verify-warn)"
       else
-        err "image verification FAILED — skipping rollout for [${key}]"; FAILED+=("${key} (verify)"); return
+        err "image verification FAILED — skipping rollout for [${key}]"
+        FAILED+=("${key} (verify)"); return
       fi
     else
       info "verify skipped (no check defined for this service)"
@@ -383,7 +436,8 @@ process_service() {
     if run_cmd kind load docker-image "${image}" --name "${KIND_NAME}"; then
       ok "image loaded into ${KIND_NAME}"
     else
-      err "kind load failed — skipping rollout for [${key}]"; FAILED+=("${key} (load)"); return
+      err "kind load failed — skipping rollout for [${key}]"
+      FAILED+=("${key} (load)"); return
     fi
   fi
 
@@ -398,10 +452,12 @@ process_service() {
       if run_cmd kubectl rollout status "${deployment}" -n "${ns}" --timeout="${TIMEOUT}s"; then
         ok "rollout complete"
       else
-        err "rollout did not complete in ${TIMEOUT}s — [${key}]"; FAILED+=("${key} (rollout)"); return
+        err "rollout did not complete in ${TIMEOUT}s — [${key}]"
+        FAILED+=("${key} (rollout)"); return
       fi
     else
-      err "rollout restart failed — [${key}]"; FAILED+=("${key} (restart)"); return
+      err "rollout restart failed — [${key}]"
+      FAILED+=("${key} (restart)"); return
     fi
   else
     info "rollout skipped"
@@ -413,7 +469,8 @@ process_service() {
     if health_check "${ns}" "${key}" "${container}"; then
       ok "healthy (${health_path} → ok)"
     else
-      err "health check failed after ${HEALTH_RETRIES} attempts — [${key}]: ${HEALTH_REASON}"; FAILED+=("${key} (health)"); return
+      err "health check failed after ${HEALTH_RETRIES} attempts — [${key}]: ${HEALTH_REASON}"
+      FAILED+=("${key} (health)"); return
     fi
   else
     info "health skipped"
@@ -429,7 +486,8 @@ process_service() {
 # stays pure structure — no env-specific values in it.
 resolve_env() {
   [ -n "${DEPLOY_ENV}" ] || return 0
-  local vf; vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
+  local vf
+  vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
 
   if [ -z "${NAMESPACE}" ]; then
     NAMESPACE="$(lib_helm_ns app "${DEPLOY_ENV}")"
@@ -440,8 +498,8 @@ resolve_env() {
     # Every service shares one tag per env in this chart (local→local, dev→dev,
     # qa/production→latest); read it from the backend image as the rebuild tag.
     local tag
-    tag="$(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.images.backend.tag // ""' "${vf}")" \
-      || die "cannot read the image tag from ${vf} (yq's reason is above)"
+    tag="$(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.images.backend.tag // ""' "${vf}")" ||
+      die "cannot read the image tag from ${vf} (yq's reason is above)"
     if [ -n "${tag}" ]; then
       TAG_OVERRIDE="${tag}"
     else
@@ -513,8 +571,8 @@ if [ "${DOCKER_ENV}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${USES_DOCKE
   elif command -v minikube >/dev/null 2>&1; then
     _rc=0
     DOCKER_ENV_OUT="$(minikube docker-env 2>"${WORK}/minikube.err")" || _rc=$?
-    [ "${_rc}" -eq 0 ] \
-      || die "minikube docker-env failed (exit ${_rc}): $(lib_oneline "$(cat "${WORK}/minikube.err")") (nothing was built; --no-docker-env builds on the host's Docker on purpose)"
+    [ "${_rc}" -eq 0 ] ||
+      die "minikube docker-env failed (exit ${_rc}): $(lib_oneline "$(cat "${WORK}/minikube.err")") (nothing was built; --no-docker-env builds on the host's Docker on purpose)"
     eval "${DOCKER_ENV_OUT}"
     info "building inside the minikube node daemon (minikube docker-env)"
   else
@@ -524,10 +582,12 @@ if [ "${DOCKER_ENV}" = "true" ] && [ "${DRY_RUN}" != "true" ] && [ "${USES_DOCKE
 fi
 
 for rec in "${SERVICE_RECORDS[@]}"; do
-  IFS=$'\x1f' read -r f_key f_label f_df f_img f_wl f_cont f_port f_path f_tool f_verify f_verify_ep <<< "${rec}"
-  [ "${#ONLY_SET[@]}" -eq 0 ] || [ -n "${ONLY_SET[$f_key]:-}" ] || { info "skip ${f_key} (not in --only)"; continue; }
+  IFS=$'\x1f' read -r f_key f_label f_df f_img f_wl f_cont f_port f_path f_tool f_verify f_verify_ep <<<"${rec}"
+  [ "${#ONLY_SET[@]}" -eq 0 ] || [ -n "${ONLY_SET[${f_key}]:-}" ] || {
+    info "skip ${f_key} (not in --only)"; continue
+  }
   process_service "${f_key}" "${f_label}" "${f_df}" "${f_img}" "${f_wl}" "${f_cont}" \
-                  "${f_port}" "${f_path}" "${f_tool}" "${f_verify}" "${f_verify_ep}"
+    "${f_port}" "${f_path}" "${f_tool}" "${f_verify}" "${f_verify_ep}"
 done
 
 # ---- Summary -----------------------------------------------------------------

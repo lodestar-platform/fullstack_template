@@ -55,31 +55,50 @@ list=false
 files=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -h | --help) sed -n '2,${/^#/!q;s/^# \{0,1\}//;p}' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h | --help)
+      sed -n '2,${/^#/!q;s/^# \{0,1\}//;p}' "${BASH_SOURCE[0]}"; exit 0
+      ;;
     --list) list=true ;;
-    --) shift; files+=("$@"); break ;;
-    -?*) echo "::error::unknown option (see --help)" >&2; exit 2 ;;
+    --)
+      shift
+      files+=("$@"); break
+      ;;
+    -?*)
+      echo "::error::unknown option (see --help)" >&2; exit 2
+      ;;
     *) files+=("$1") ;;
   esac
   shift
 done
 # Up to nine digits keep attempt * backoff far from an arithmetic overflow. No leading zero: bash reads 08 as octal.
-[[ "${attempts}" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "::error::BASE_IMAGES_ATTEMPTS must be a whole number from 1" >&2; exit 2; }
-[[ "${backoff}" =~ ^(0|[1-9][0-9]{0,8})$ ]] || { echo "::error::BASE_IMAGES_BACKOFF must be a whole number of seconds, 0 or more" >&2; exit 2; }
+[[ "${attempts}" =~ ^[1-9][0-9]{0,8}$ ]] || {
+  echo "::error::BASE_IMAGES_ATTEMPTS must be a whole number from 1" >&2; exit 2
+}
+[[ "${backoff}" =~ ^(0|[1-9][0-9]{0,8})$ ]] || {
+  echo "::error::BASE_IMAGES_BACKOFF must be a whole number of seconds, 0 or more" >&2; exit 2
+}
 
 if [[ ${#files[@]} -eq 0 ]]; then
   root="$(cd "${here}/../../.." && pwd)"
   cd "${root}"
   # -z: git then prints a path with a letter outside ASCII as it is, not quoted.
-  mapfile -d '' -t files < <(git ls-files -z -- '*Dockerfile*' '*Containerfile*' '*.dockerfile' \
-    | grep -zE '(^|/)((Docker|Container)file(\..*)?|[^/]*\.[Dd]ockerfile)$' | grep -zEv '(^|/)tests/|\.(md|markdown|txt|rst|adoc)$' || true)
-  [[ ${#files[@]} -gt 0 ]] || { echo "::error::no tracked Dockerfile found, nothing could be checked" >&2; exit 3; }
+  mapfile -d '' -t files < <(git ls-files -z -- '*Dockerfile*' '*Containerfile*' '*.dockerfile' |
+    grep -zE '(^|/)((Docker|Container)file(\..*)?|[^/]*\.[Dd]ockerfile)$' | grep -zEv '(^|/)tests/|\.(md|markdown|txt|rst|adoc)$' || true)
+  [[ ${#files[@]} -gt 0 ]] || {
+    echo "::error::no tracked Dockerfile found, nothing could be checked" >&2; exit 3
+  }
 fi
 
 # failures: policy failures (exit 1). unchecked: images or files that could not be checked (exit 3).
 failures=0 unchecked=0 verified=0 skipped=0
-fail() { echo "::error::$*" >&2; failures=$((failures + 1)); }
-cant() { echo "::error::$*" >&2; unchecked=$((unchecked + 1)); }
+fail() {
+  echo "::error::$*" >&2
+  failures=$((failures + 1))
+}
+cant() {
+  echo "::error::$*" >&2
+  unchecked=$((unchecked + 1))
+}
 
 # Print "<file>\t<line number>\t<ref>" for every image a Dockerfile pulls: FROM, COPY/ADD --from and RUN --mount=...from=;
 # "<file>\t<line number>\t!<instruction>" for a FROM that does not parse; "<file>\t<line number>\t~<reason>" for syntax
@@ -88,7 +107,10 @@ cant() { echo "::error::$*" >&2; unchecked=$((unchecked + 1)); }
 # A quote or a backslash, in a flag name or in the value that names an image:
 bad_re="[\"'\\\\]"
 refused=false
-refuse() { printf '%s\t%s\t~%s\n' "${file}" "${first}" "$1"; refused=true; }
+refuse() {
+  printf '%s\t%s\t~%s\n' "${file}" "${first}" "$1"
+  refused=true
+}
 
 # Three nets for the case that the parser is wrong about a line. They look at the text only and catch the usual shapes:
 #  1. looks_like_image / net: a line that is read as a heredoc body or as the continuation of another line, and that looks
@@ -126,7 +148,8 @@ looks_like_image() {
         if [[ "${w}" == *[/:@$]* ]]; then return 0; fi
         if [[ "${every}" == false ]]; then return 1; fi
       done
-      return 1 ;;
+      return 1
+      ;;
     *) [[ "${r2,,}" =~ from=[^[:space:],]*[/:@$] ]] ;;
   esac
 }
@@ -155,9 +178,13 @@ heredoc_word() {
 pend_words() {
   local s="$1" b="$2" i=0 pre p word k queued
   while [[ "${s:i}" == *'<<'* ]]; do
-    pre="${s:i}"; pre="${pre%%<<*}"; p=$((i + ${#pre}))
+    pre="${s:i}"
+    pre="${pre%%<<*}"
+    p=$((i + ${#pre}))
     i=$((p + 2))
-    if [[ "${s:i:1}" == '<' ]]; then while [[ "${s:i:1}" == '<' ]]; do i=$((i + 1)); done; continue; fi
+    if [[ "${s:i:1}" == '<' ]]; then
+      while [[ "${s:i:1}" == '<' ]]; do i=$((i + 1)); done; continue
+    fi
     heredoc_word "${s:i}"
     [[ -n "${word}" ]] || continue
     queued=false
@@ -193,11 +220,15 @@ scan_heredocs() {
         if [[ "${q}" == "'" ]]; then continue; fi
         if [[ -z "${nxt}" || "${nxt}" == [[:blank:]] ]]; then why="${why:-"a line with a heredoc and a backslash before a blank or at the end is not read (any << counts): delete the backslash or move the text into a script file"}"; fi
         if [[ -z "${q}" && "${nxt}" == '<' ]]; then why="${why:-"a line with a heredoc and a backslash before a < is not read (any << counts): put the word with the < in quotes"}"; fi
-        if [[ "${nxt}" == [\"\'\\] ]]; then i=$((i + 1)); fi ;;
+        if [[ "${nxt}" == [\"\'\\] ]]; then i=$((i + 1)); fi
+        ;;
       '$')
-        if [[ "${nxt}" == '{' && ! "${s:i}" =~ ${name_re} ]]; then why="${why:-"a line with a heredoc and a \${ that is not a plain \${NAME} is not read (any << counts): write \${NAME} or move the text into a script file"}"; fi ;;
+        if [[ "${nxt}" == '{' && ! "${s:i}" =~ ${name_re} ]]; then why="${why:-"a line with a heredoc and a \${ that is not a plain \${NAME} is not read (any << counts): write \${NAME} or move the text into a script file"}"; fi
+        ;;
       '<')
-        rest="${s:i}" run="${s:i}"; run="${run%%[!<]*}"; run="${#run}"
+        rest="${s:i}" run="${s:i}"
+        run="${run%%[!<]*}"
+        run="${#run}"
         if [[ "${run}" -gt 3 ]]; then
           why="${why:-"four or more < in a row are not read: write <<EOF for a heredoc or <<< for a here-string"}"
         elif [[ "${run}" -eq 2 ]]; then
@@ -206,7 +237,10 @@ scan_heredocs() {
             if [[ -z "${q}" ]]; then
               why="${why:-"BuildKit versions read this differently: write <<EOF without a blank"}"
               heredoc_word "${rest:2}"
-              if [[ -n "${word}" ]]; then if [[ "${rest:2:1}" == - ]]; then hd+=("-${word}"); else hd+=("+${word}"); fi; hd_line="${first}"; fi
+              if [[ -n "${word}" ]]; then
+                if [[ "${rest:2:1}" == - ]]; then hd+=("-${word}"); else hd+=("+${word}"); fi
+                hd_line="${first}"
+              fi
             fi
           elif [[ -z "${q}" && "${can}" == true && "${s:0:i}" =~ ${own_re} && "${rest}" =~ ${word_re} && "${BASH_REMATCH[2]}" == *[A-Za-z0-9_]* ]]; then
             name="${BASH_REMATCH[2]//[\"\']/}"
@@ -215,7 +249,8 @@ scan_heredocs() {
             why="${why:-"<< here is not read as a heredoc for certain: put the text into a script file, or write the heredoc word by itself, as <<EOF"}"
           fi
         fi
-        i=$((i + run - 1)) ;;
+        i=$((i + run - 1))
+        ;;
     esac
   done
   if [[ -n "${q}" ]]; then why="${why:-"a line with a heredoc and an open quote is not read (any << counts): close the quote or move the text into a script file"}"; fi
@@ -248,7 +283,8 @@ parse() {
     t="${raw#"${raw%%[![:blank:]]*}"}" t="${t%"${t##*[![:blank:]]}"}"
     for k in "${!pend_w[@]}"; do
       if [[ -n "${pend_w[k]}" && "${t}" == "${pend_w[k]}" ]]; then
-        first="${n}"; refuse "line ${pend_l[k]} has a << whose word <<${pend_w[k]} is not read as a heredoc here, but BuildKit may read it as one, and this line is that word: write the text without <<"
+        first="${n}"
+        refuse "line ${pend_l[k]} has a << whose word <<${pend_w[k]} is not read as a heredoc here, but BuildKit may read it as one, and this line is that word: write the text without <<"
         pend_w[k]=""
       fi
     done
@@ -256,9 +292,13 @@ parse() {
     if [[ ${#hd[@]} -gt 0 ]]; then
       w="${raw}"
       if [[ "${hd[0]:0:1}" == "-" ]]; then w="${w#"${w%%[!"${tab}"]*}"}"; fi
-      if [[ "${w}" == "${hd[0]:1}" ]]; then hd=("${hd[@]:1}") tail=""; continue; fi
+      if [[ "${w}" == "${hd[0]:1}" ]]; then
+        hd=("${hd[@]:1}") tail=""; continue
+      fi
       # $tail: the body lines before this one that end in a backslash, joined. A comment or an empty line does not end them.
-      if [[ "${raw}" =~ ^[[:blank:]]*(#|$) ]]; then net true "${raw}"; continue; fi
+      if [[ "${raw}" =~ ^[[:blank:]]*(#|$) ]]; then
+        net true "${raw}"; continue
+      fi
       net true "${raw}" "${tail}${raw}"
       if [[ "${raw}" =~ ^(.*)\\[[:blank:]]*$ ]]; then tail+="${BASH_REMATCH[1]}"; else tail=""; fi
       continue
@@ -298,7 +338,8 @@ parse() {
     dangling=false
     # Exactly one trailing backslash continues the line, without a space. Two or more do not.
     if [[ "${raw}" =~ ${cont_re} && "${#BASH_REMATCH[2]}" -eq 1 ]]; then
-      joined+="${BASH_REMATCH[1]}"; cont=true; continue
+      joined+="${BASH_REMATCH[1]}"
+      cont=true; continue
     fi
     if [[ "${raw}" =~ [\\\`][[:space:]${hi}-$'\xff']*$ ]]; then dangling=true; fi
     full="${joined}${raw}"
@@ -306,11 +347,18 @@ parse() {
     parse_instruction "${full}"
     read -r w0 _ <<<"${full}" || true
     case "${w0,,}" in
-      run | copy | add | onbuild) hb="${#hd[@]}"; scan_heredocs "${full}"; pend_words "${full}" "${hb}" ;;
+      run | copy | add | onbuild)
+        hb="${#hd[@]}"
+        scan_heredocs "${full}"
+        pend_words "${full}" "${hb}"
+        ;;
     esac
   done < <(printf '%s' "${text}")
   if [[ "${cont}" == true ]]; then parse_instruction "${joined}"; fi
-  if [[ ${#hd[@]} -gt 0 ]]; then first="${hd_line}"; refuse "<<${hd[0]:1} is read as a heredoc and no line ${hd[0]:1} follows: add the end line, or write the text without <<"; fi
+  if [[ ${#hd[@]} -gt 0 ]]; then
+    first="${hd_line}"
+    refuse "<<${hd[0]:1} is read as a heredoc and no line ${hd[0]:1} follows: add the end line, or write the text without <<"
+  fi
   # A Dockerfile without any FROM names no image: that is an error, not a pass (unless a refusal already failed it).
   if [[ "${froms}" -eq 0 && "${refused}" == false ]]; then printf '%s\t%s\t?nofrom\n' "${file}" "${n}"; fi
 }
@@ -326,24 +374,34 @@ check_flags() {
     [[ "${tok}" == --* ]] || break
     name="${tok%%=*}" val=""
     if [[ "${tok}" == *=* ]]; then val="${tok#*=}"; fi
-    if [[ "${tok}" =~ [${hi}-$'\xff'] ]]; then refuse "a flag with a non-ASCII byte is not read: delete the invisible character, often a pasted no-break space"; continue; fi
-    if [[ ! "${tok}" =~ ${flag_re} ]]; then refuse "a flag with an open quote, a backslash or a quote inside a quote is not read: write the flag without quotes"; continue; fi
-    if [[ "${name}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in a flag name is not read: write the flag name without quotes"; continue; fi
+    if [[ "${tok}" =~ [${hi}-$'\xff'] ]]; then
+      refuse "a flag with a non-ASCII byte is not read: delete the invisible character, often a pasted no-break space"; continue
+    fi
+    if [[ ! "${tok}" =~ ${flag_re} ]]; then
+      refuse "a flag with an open quote, a backslash or a quote inside a quote is not read: write the flag without quotes"; continue
+    fi
+    if [[ "${name}" =~ ${bad_re} ]]; then
+      refuse "a quote or a backslash in a flag name is not read: write the flag name without quotes"; continue
+    fi
     case "${name,,}" in
       --from | --platform)
-        if [[ "${val}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in the value of ${name,,} is not read: write the value without quotes"; fi ;;
+        if [[ "${val}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in the value of ${name,,} is not read: write the value without quotes"; fi
+        ;;
       --mount)
         IFS=, read -r -a parts <<<"${val}" || true
         nfrom=0
         for part in "${parts[@]}"; do
           key="${part%%=*}"
-          if [[ "${key}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in a --mount key is not read: write the key without quotes"; continue; fi
+          if [[ "${key}" =~ ${bad_re} ]]; then
+            refuse "a quote or a backslash in a --mount key is not read: write the key without quotes"; continue
+          fi
           if [[ "${key,,}" == from ]]; then
             nfrom=$((nfrom + 1))
             if [[ "${part}" =~ ${bad_re} ]]; then refuse "a quote or a backslash in the from value of --mount is not read: write the value without quotes"; fi
           fi
         done
-        if [[ "${nfrom}" -gt 1 ]]; then refuse "a second from key in one --mount is not read: keep one from key"; fi ;;
+        if [[ "${nfrom}" -gt 1 ]]; then refuse "a second from key in one --mount is not read: keep one from key"; fi
+        ;;
     esac
   done
 }
@@ -356,22 +414,32 @@ parse_instruction() {
   read -r -a words <<<"${line}"
   [[ ${#words[@]} -gt 0 ]] || return 0
   refs=() alias=""
-  if [[ ! "${words[0],,}" =~ ${instr_re} ]]; then refuse "the first word of this line is not an instruction: fix or remove the line"; return 0; fi
+  if [[ ! "${words[0],,}" =~ ${instr_re} ]]; then
+    refuse "the first word of this line is not an instruction: fix or remove the line"; return 0
+  fi
   # Non-ASCII bytes: anywhere in FROM and ARG; at the start of a word up to the first word that is not a flag in the others.
   case "${words[0],,}" in
     from | arg)
-      if [[ "${line}" =~ [$'\x80'-$'\xff'] ]]; then refuse "a non-ASCII byte in this ${words[0]^^} line is not read: delete the invisible character, often a pasted no-break space"; fi ;;
+      if [[ "${line}" =~ [$'\x80'-$'\xff'] ]]; then refuse "a non-ASCII byte in this ${words[0]^^} line is not read: delete the invisible character, often a pasted no-break space"; fi
+      ;;
     run | copy | add | onbuild)
       for ((i = 1; i < ${#words[@]}; i++)); do
-        if [[ "${words[i]}" =~ ^[$'\x80'-$'\xff'] ]]; then refuse "a word that starts with a non-ASCII byte is not read: delete the invisible character, often a pasted no-break space"; break; fi
-        if [[ "${words[i]}" != --* && ( "${words[0],,}" != onbuild || i -gt 1 ) ]]; then break; fi
-      done ;;
+        if [[ "${words[i]}" =~ ^[$'\x80'-$'\xff'] ]]; then
+          refuse "a word that starts with a non-ASCII byte is not read: delete the invisible character, often a pasted no-break space"; break
+        fi
+        if [[ "${words[i]}" != --* && ("${words[0],,}" != onbuild || i -gt 1) ]]; then break; fi
+      done
+      ;;
   esac
   if [[ "${words[0],,}" == onbuild ]]; then
     tok="${words[1]:-}"
-    if [[ "${tok,,}" == from ]]; then refuse "ONBUILD FROM is not read: write the instruction into the child Dockerfile"; return 0; fi
+    if [[ "${tok,,}" == from ]]; then
+      refuse "ONBUILD FROM is not read: write the instruction into the child Dockerfile"; return 0
+    fi
     words=("${words[@]:1}") onbuild=true
-    if [[ ! "${tok,,}" =~ ${instr_re} ]]; then refuse "the word after ONBUILD is not an instruction: write the instruction right after ONBUILD, without -- or a flag"; return 0; fi
+    if [[ ! "${tok,,}" =~ ${instr_re} ]]; then
+      refuse "the word after ONBUILD is not an instruction: write the instruction right after ONBUILD, without -- or a flag"; return 0
+    fi
   fi
   case "${words[0],,}" in from | run | copy | add) check_flags ;; esac
   if [[ "${onbuild}" == true ]]; then
@@ -379,7 +447,7 @@ parse_instruction() {
     for tok in "${words[@]:1}"; do
       [[ "${tok}" == --* ]] || break
       low="${tok,,}"
-      if [[ "${low}" == --from || "${low}" == --from=* || ( "${low}" == --mount=* && ",${low#*=}," == *,from=* ) ]]; then
+      if [[ "${low}" == --from || "${low}" == --from=* || ("${low}" == --mount=* && ",${low#*=}," == *,from=*) ]]; then
         refuse "ONBUILD with --from or a from key of --mount is not read: write the instruction into the child Dockerfile"; break
       fi
     done
@@ -394,7 +462,8 @@ parse_instruction() {
         elif [[ "${tok}" =~ [^A-Za-z0-9_]TARGETARCH= ]]; then
           refuse "TARGETARCH= in an ARG is read only at the start of a word: write it as its own word"
         fi
-      done ;;
+      done
+      ;;
     from)
       froms=$((froms + 1))
       ref=""
@@ -408,7 +477,10 @@ parse_instruction() {
       for ((i = 2; i < ${#words[@]}; i++)); do
         if [[ "${words[i]}" =~ ^[Aa][Ss]$ && -n "${words[i + 1]:-}" ]]; then alias="${words[i + 1],,}"; fi
       done
-      if [[ -n "${alias}" && ! "${alias}" =~ ^[a-z][a-z0-9_.-]*$ ]]; then refuse "a stage name must be letters, digits, _, . and -, starting with a letter: rename the stage"; alias=""; fi
+      if [[ -n "${alias}" && ! "${alias}" =~ ^[a-z][a-z0-9_.-]*$ ]]; then
+        refuse "a stage name must be letters, digits, _, . and -, starting with a letter: rename the stage"
+        alias=""
+      fi
       # One variable is allowed, as `<stage>-${TARGETARCH}`, and only when both of its values (amd64, arm64)
       # name an earlier stage: the build then picks one of those stages, never an image.
       # shellcheck disable=SC2016 # the literal text ${TARGETARCH}, not an expansion
@@ -417,9 +489,11 @@ parse_instruction() {
       if [[ "${ref}" =~ ^[a-z][a-z0-9_.-]*-\$\{TARGETARCH\}$ && -n "${stages[${amd,,}]:-}" && -n "${stages[${arm,,}]:-}" ]]; then
         ref=""
       elif [[ -z "${ref}" || "${ref}" == *'$'* ]]; then
-        printf '%s\t%s\t!%s\n' "${file}" "${first}" "${line}"; ref=""
+        printf '%s\t%s\t!%s\n' "${file}" "${first}" "${line}"
+        ref=""
       fi
-      if [[ -n "${ref}" ]]; then refs+=("${ref}"); fi ;;
+      if [[ -n "${ref}" ]]; then refs+=("${ref}"); fi
+      ;;
     copy | add)
       for tok in "${words[@]:1}"; do
         [[ "${tok,,}" == --from=* ]] || continue
@@ -430,11 +504,13 @@ parse_instruction() {
         else
           refs+=("${ref}")
         fi
-      done ;;
+      done
+      ;;
     run)
       for tok in "${words[@]:1}"; do
         if [[ "${tok,,}" == --mount=* && ",${tok#*=}," =~ ,[Ff][Rr][Oo][Mm]=([^,]+), ]]; then refs+=("${BASH_REMATCH[1]}"); fi
-      done ;;
+      done
+      ;;
   esac
   for ref in "${refs[@]}"; do
     if [[ -n "${stages[${ref,,}]:-}" || "${ref}" == "scratch" ]]; then continue; fi
@@ -466,7 +542,9 @@ verify() {
     if ((n < attempts)); then sleep "$((n * backoff))"; fi
   done
   # Keep the first no-signature text and code: the later texts are not the reason.
-  if [[ "${seen_sig}" == true ]]; then out="${sig_out}" cosign_rc="${sig_rc}"; return 2; fi
+  if [[ "${seen_sig}" == true ]]; then
+    out="${sig_out}" cosign_rc="${sig_rc}"; return 2
+  fi
   return 1
 }
 
@@ -486,20 +564,41 @@ need_cosign() {
 
 check_file() {
   local f="$1"
-  [[ -f "${f}" ]] || { cant "${f}: no such Dockerfile"; return 0; }
-  if ! parsed="$(parse "${f}")"; then cant "${f}: could not parse the Dockerfile"; return 0; fi
+  [[ -f "${f}" ]] || {
+    cant "${f}: no such Dockerfile"; return 0
+  }
+  if ! parsed="$(parse "${f}")"; then
+    cant "${f}: could not parse the Dockerfile"; return 0
+  fi
   [[ -n "${parsed}" ]] || return 0
   while IFS=$'\t' read -r file num ref; do
-    if [[ "${ref}" == '?nofrom' ]]; then cant "${file}: no FROM found, so no image was checked"; continue; fi
-    if [[ "${ref}" == '~'* ]]; then fail "${file}:${num}: not read, so not checked: ${ref#\~}"; continue; fi
-    if [[ "${ref}" == '!ARG'* || "${ref}" == '!arg'* ]]; then fail "${file}:${num}: an ARG may not set TARGETARCH: ${ref#!}"; continue; fi
-    if [[ "${ref}" == '!'* ]]; then fail "${file}:${num}: unparsable FROM: ${ref#!}"; continue; fi
+    if [[ "${ref}" == '?nofrom' ]]; then
+      cant "${file}: no FROM found, so no image was checked"; continue
+    fi
+    if [[ "${ref}" == '~'* ]]; then
+      fail "${file}:${num}: not read, so not checked: ${ref#\~}"; continue
+    fi
+    if [[ "${ref}" == '!ARG'* || "${ref}" == '!arg'* ]]; then
+      fail "${file}:${num}: an ARG may not set TARGETARCH: ${ref#!}"; continue
+    fi
+    if [[ "${ref}" == '!'* ]]; then
+      fail "${file}:${num}: unparsable FROM: ${ref#!}"; continue
+    fi
     hint=""
-    if [[ "${ref}" == '@'* ]]; then ref="${ref#@}"; hint=" (a # syntax= line: BuildKit pulls and runs this image to read the file; remove the line, BuildKit has the standard syntax built in)"; fi
-    if [[ "${list}" == true ]]; then printf '%s\t%s\n' "${file}" "${ref}"; continue; fi
-    if [[ ! "${ref}" =~ ^([^@]+)@sha256:[0-9a-f]{64}$ ]]; then fail "${file}:${num}: ${ref} is not pinned by digest${hint}"; continue; fi
+    if [[ "${ref}" == '@'* ]]; then
+      ref="${ref#@}"
+      hint=" (a # syntax= line: BuildKit pulls and runs this image to read the file; remove the line, BuildKit has the standard syntax built in)"
+    fi
+    if [[ "${list}" == true ]]; then
+      printf '%s\t%s\n' "${file}" "${ref}"; continue
+    fi
+    if [[ ! "${ref}" =~ ^([^@]+)@sha256:[0-9a-f]{64}$ ]]; then
+      fail "${file}:${num}: ${ref} is not pinned by digest${hint}"; continue
+    fi
     name="${BASH_REMATCH[1]}"
-    if [[ ! "${name}" =~ ^[A-Za-z0-9._/:-]+$ ]]; then fail "${file}:${num}: ${ref} has a character an image name may not hold${hint}"; continue; fi
+    if [[ ! "${name}" =~ ^[A-Za-z0-9._/:-]+$ ]]; then
+      fail "${file}:${num}: ${ref} has a character an image name may not hold${hint}"; continue
+    fi
     # A tag is a colon in the last path component only (a registry port, host:5000/img, is not one).
     repo="${name}"
     if [[ "${name##*/}" == *:* ]]; then repo="${name%:*}"; fi
@@ -522,7 +621,10 @@ check_file() {
       rc=0
       is_unsigned "${repo}" || rc=$?
       case "${rc}" in
-        0) echo "skipped (no vendor signature, see $(basename "${unsigned_file}")): ${ref}"; skipped=$((skipped + 1)) ;;
+        0)
+          echo "skipped (no vendor signature, see $(basename "${unsigned_file}")): ${ref}"
+          skipped=$((skipped + 1))
+          ;;
         1) fail "${file}:${num}: ${ref} is neither distroless nor listed in $(basename "${unsigned_file}"): classify it${hint}" ;;
         *) cant "${file}:${num}: ${ref} could not be classified, the list of unsigned bases $(basename "${unsigned_file}") is missing or unreadable" ;;
       esac

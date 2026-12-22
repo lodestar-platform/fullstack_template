@@ -9,18 +9,22 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "yamllint-values" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
   "") ;;
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
-  *) fail "unknown argument: $1; run scripts/ci/yamllint-values.sh --help"; exit 2 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
+  *)
+    fail "unknown argument: $1; run scripts/ci/yamllint-values.sh --help"; exit 2
+    ;;
 esac
 
 need_tool yamllint
-tracked="$(git -C "$REPO_ROOT" ls-files 'charts/*/values*.yaml')" || die "yamllint-values: git ls-files failed in $REPO_ROOT"
-[[ -n "$tracked" ]] || die "yamllint-values: no chart values file is tracked (charts/*/values*.yaml)"
-mapfile -t files <<< "$tracked"
-cd "$REPO_ROOT"
+tracked="$(git -C "${REPO_ROOT}" ls-files 'charts/*/values*.yaml')" || die "yamllint-values: git ls-files failed in ${REPO_ROOT}"
+[[ -n "${tracked}" ]] || die "yamllint-values: no chart values file is tracked (charts/*/values*.yaml)"
+mapfile -t files <<<"${tracked}"
+cd "${REPO_ROOT}"
 yamllint -c .github/ct-lintconf.yaml "${files[@]}"

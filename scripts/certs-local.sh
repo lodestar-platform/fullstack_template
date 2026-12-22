@@ -87,17 +87,33 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
-ORIG_ARGS=("$@")   # the run banner shows the command as typed
+ORIG_ARGS=("$@") # the run banner shows the command as typed
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
-    -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
-    --issuer)        ISSUER="$2"; shift 2 ;;
-    --no-ca)         DO_CA="false"; shift ;;
-    --timeout)       TIMEOUT_SECONDS="$2"; shift 2 ;;
-    --dry-run)       DRY_RUN="true"; shift ;;
-    -v|--verbose)    lib_verbose_on; shift ;;
-    -h|--help)       print_usage; exit 0 ;;
+    -e | --env)
+      DEPLOY_ENV="$2"; shift 2
+      ;;
+    -n | --namespace)
+      NAMESPACE="$2"; shift 2
+      ;;
+    --issuer)
+      ISSUER="$2"; shift 2
+      ;;
+    --no-ca)
+      DO_CA="false"; shift
+      ;;
+    --timeout)
+      TIMEOUT_SECONDS="$2"; shift 2
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift
+      ;;
+    -v | --verbose)
+      lib_verbose_on; shift
+      ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
@@ -115,14 +131,15 @@ resolve_target() {
 }
 
 # ---- Read the chart's values.<env>.yaml Ingress TLS secretName + hosts -------
-read_ingress_tls() {                    # sets SECRET_NAME, CERT_NAME, DNS_NAMES[]
+read_ingress_tls() { # sets SECRET_NAME, CERT_NAME, DNS_NAMES[]
   need_cmd yq
-  local vf; vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
+  local vf
+  vf="$(lib_helm_values_file "${DEPLOY_ENV}")"
   SECRET_NAME="$(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.edge.ingress.tlsSecretName // ""' "${vf}")"
   [ -n "${SECRET_NAME}" ] || die "no edge.ingress.tlsSecretName in ${vf}"
   # hosts is a map (root, and api when set); take its non-empty values as the DNS names.
-  mapfile -t DNS_NAMES < <(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.edge.hosts | to_entries | .[].value' "${vf}" \
-    | grep -vE '^-$|^null$|^$')
+  mapfile -t DNS_NAMES < <(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.edge.hosts | to_entries | .[].value' "${vf}" |
+    grep -vE '^-$|^null$|^$')
   [ "${#DNS_NAMES[@]}" -gt 0 ] || die "no edge.hosts in ${vf}"
   CERT_NAME="${SECRET_NAME}-cert"
 }
@@ -148,8 +165,8 @@ if [ "${DRY_RUN}" != "true" ]; then
     cat "${WORK}/kubectl.err" >&2
     exit "${_rc}"
   fi
-  [ "${_rc}" -eq 0 ] \
-    || die "cert-manager is not installed in this cluster; install it as in wiki/developer-guide.md (Kubernetes Development, Local Cluster Setup)"
+  [ "${_rc}" -eq 0 ] ||
+    die "cert-manager is not installed in this cluster; install it as in wiki/developer-guide.md (Kubernetes Development, Local Cluster Setup)"
 fi
 
 # ---- Apply the ClusterIssuer (unless --no-ca) --------------------------------
@@ -172,8 +189,8 @@ spec:
     # Never overwrite a ClusterIssuer this script did not create (an ACME issuer, say).
     owner="$(run_read kubectl get clusterissuer "${ISSUER}" --ignore-not-found ${KC_LIMIT:+"${KC_LIMIT}"} \
       -o 'jsonpath={.metadata.name}/{.metadata.labels.app\.kubernetes\.io/managed-by}')"
-    [ -z "${owner}" ] || [ "${owner}" = "${ISSUER}/certs-local.sh" ] \
-      || die "ClusterIssuer ${ISSUER} exists and is not managed by certs-local.sh; use --no-ca to sign with it, or pick another --issuer"
+    [ -z "${owner}" ] || [ "${owner}" = "${ISSUER}/certs-local.sh" ] ||
+      die "ClusterIssuer ${ISSUER} exists and is not managed by certs-local.sh; use --no-ca to sign with it, or pick another --issuer"
     printf '%s\n' "${issuer_yaml}" | kubectl apply -f - ${KC_LIMIT:+"${KC_LIMIT}"}
     step_end
   fi
@@ -185,7 +202,7 @@ fi
 lib_sep "certificate → secret ${SECRET_NAME}"
 log_info "hosts: ${DNS_NAMES[*]} (+ 127.0.0.1)"
 
-apply_certificate() {                    # renders the Certificate to stdout
+apply_certificate() { # renders the Certificate to stdout
   local d dns_yaml="      - 127.0.0.1"
   for d in "${DNS_NAMES[@]}"; do dns_yaml+=$'\n'"      - ${d}"; done
   cat <<EOF
@@ -231,7 +248,7 @@ log_step "waiting up to ${TIMEOUT_SECONDS}s for secret/${SECRET_NAME}"
 step_begin "wait for Ready"
 # S95: a wait must not run in a dry run, so it stays on run
 if run kubectl wait -n "${NAMESPACE}" --for=condition=Ready \
-      "certificate/${CERT_NAME}" --timeout="${TIMEOUT_SECONDS}s" >/dev/null; then
+  "certificate/${CERT_NAME}" --timeout="${TIMEOUT_SECONDS}s" >/dev/null; then
   step_end
   log_ok "certificate issued → TLS secret ${SECRET_NAME} ready in ${NAMESPACE}"
   log_meta "trust the CA for these hosts, then add them to /etc/hosts → 127.0.0.1:"

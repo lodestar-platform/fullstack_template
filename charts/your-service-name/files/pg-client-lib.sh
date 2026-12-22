@@ -19,39 +19,60 @@
 
 # pg_client_lib_read_cred NAME FILE: prints the file's content, or says why it cannot.
 pg_client_lib_read_cred() {
-  [ -r "$2" ] || { echo "db-credentials: cannot read $1 ($2)" >&2; return 1; }
-  _cred=$(cat "$2") || { echo "db-credentials: cannot read $1 ($2)" >&2; return 1; }
-  [ -n "$_cred" ] || { echo "db-credentials: $1 ($2) is empty" >&2; return 1; }
-  printf '%s' "$_cred"
+  [ -r "$2" ] || {
+    echo "db-credentials: cannot read $1 ($2)" >&2; return 1
+  }
+  _cred=$(cat "$2") || {
+    echo "db-credentials: cannot read $1 ($2)" >&2; return 1
+  }
+  [ -n "${_cred}" ] || {
+    echo "db-credentials: $1 ($2) is empty" >&2; return 1
+  }
+  printf '%s' "${_cred}"
 }
 
 for _v in DB_USER_FILE DB_NAME_FILE DB_PASSWORD_FILE; do
-  eval "[ -n \"\${$_v:-}\" ]" || { echo "db-credentials: $_v is not set" >&2; unset _v; return 1; }
+  eval "[ -n \"\${${_v}:-}\" ]" || {
+    echo "db-credentials: ${_v} is not set" >&2
+    unset _v; return 1
+  }
 done
 : "${DB_USER_FILE?set by the CronJob}" "${DB_NAME_FILE?set by the CronJob}" "${DB_PASSWORD_FILE?set by the CronJob}"
-DB_USER=$(pg_client_lib_read_cred DB_USER_FILE "$DB_USER_FILE") || { unset _cred _v; return 1; }
-DB_NAME=$(pg_client_lib_read_cred DB_NAME_FILE "$DB_NAME_FILE") || { unset _cred _v; return 1; }
-pg_client_lib_read_cred DB_PASSWORD_FILE "$DB_PASSWORD_FILE" > /dev/null || { unset _cred _v; return 1; }
+DB_USER=$(pg_client_lib_read_cred DB_USER_FILE "${DB_USER_FILE}") || {
+  unset _cred _v; return 1
+}
+DB_NAME=$(pg_client_lib_read_cred DB_NAME_FILE "${DB_NAME_FILE}") || {
+  unset _cred _v; return 1
+}
+pg_client_lib_read_cred DB_PASSWORD_FILE "${DB_PASSWORD_FILE}" >/dev/null || {
+  unset _cred _v; return 1
+}
 PGPASSFILE="${PGPASSFILE:-/tmp/.pgpass}"
 # pg_client_lib_write_pgpass: writes the entry to a new file beside PGPASSFILE, then moves it over the name.
 pg_client_lib_write_pgpass() {
-  [ ! -d "$PGPASSFILE" ] || return 1   # mv would put the file inside it
+  [ ! -d "${PGPASSFILE}" ] || return 1 # mv would put the file inside it
   _new=$(mktemp "${PGPASSFILE}.XXXXXX") || return 1
-  if { printf '*:*:*:*:' && sed 's/[\\:]/\\&/g' "$DB_PASSWORD_FILE"; } > "$_new"; then
+  if { printf '*:*:*:*:' && sed 's/[\\:]/\\&/g' "${DB_PASSWORD_FILE}"; } >"${_new}"; then
     # The entry is the 8-byte prefix, the password and one more byte for each `\` or `:` in it. Another
     # size means a write that failed without an error (a full disk): a failure like the others.
-    _size=$(wc -c < "$_new")
-    _want=$({ cat "$DB_PASSWORD_FILE"; tr -cd '\\:' < "$DB_PASSWORD_FILE"; } | wc -c)
-    if [ "$_size" -eq $((_want + 8)) ]; then
-      mv -f "$_new" "$PGPASSFILE" && return 0
+    _size=$(wc -c <"${_new}")
+    _want=$({
+      cat "${DB_PASSWORD_FILE}"
+      tr -cd '\\:' <"${DB_PASSWORD_FILE}"
+    } | wc -c)
+    if [ "${_size}" -eq $((_want + 8)) ]; then
+      mv -f "${_new}" "${PGPASSFILE}" && return 0
     else
-      echo "db-credentials: the new password file has $_size bytes, not $((_want + 8))" >&2
+      echo "db-credentials: the new password file has ${_size} bytes, not $((_want + 8))" >&2
     fi
   fi
-  rm -f "$_new"
+  rm -f "${_new}"
   return 1
 }
 pg_client_lib_write_pgpass ||
-  { echo "db-credentials: cannot write the password file $PGPASSFILE" >&2; unset _cred _v _new _size _want; return 1; }
+  {
+    echo "db-credentials: cannot write the password file ${PGPASSFILE}" >&2
+    unset _cred _v _new _size _want; return 1
+  }
 export DB_USER DB_NAME PGPASSFILE
-unset _cred _v _new _size _want   # the password must not stay in a variable of the sourcing shell
+unset _cred _v _new _size _want # the password must not stay in a variable of the sourcing shell

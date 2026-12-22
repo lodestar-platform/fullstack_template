@@ -58,12 +58,12 @@ set -o errtrace
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "k8s-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # shellcheck disable=SC2034 # read by the library's die
-LIB_EXIT=2   # every refusal of this script has always exited 2, so the library's die does too
-DIR="$REPO_ROOT/infra/k8s/bootstrap"
-CHART="$REPO_ROOT/charts/your-service-name"
+LIB_EXIT=2 # every refusal of this script has always exited 2, so the library's die does too
+DIR="${REPO_ROOT}/infra/k8s/bootstrap"
+CHART="${REPO_ROOT}/charts/your-service-name"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 # need_value OPTION COUNT WORD: an option's value is a word that is present, not empty and does not start with "-".
@@ -81,63 +81,84 @@ values_file() {
 # The run banner shows the command as typed, except the value of a --chart-set (it may be a secret): KEY=***.
 ORIG_ARGS=() prev=""
 for a in "$@"; do
-  case "$prev" in --chart-set|--chart-set-string) a="${a%%=*}=***" ;; esac
-  ORIG_ARGS+=("$a") prev="$a"
+  case "${prev}" in --chart-set | --chart-set-string) a="${a%%=*}=***" ;; esac
+  ORIG_ARGS+=("${a}") prev="${a}"
 done
 
-[[ $# -ge 1 ]] || { usage >&2; exit 2; }
+[[ $# -ge 1 ]] || {
+  usage >&2; exit 2
+}
 case "$1" in
-  -h|--help) usage; exit 0 ;;
-  dev|qa|production|local|preview) DEPLOY_ENV="$1"; shift ;;
+  -h | --help)
+    usage; exit 0
+    ;;
+  dev | qa | production | local | preview)
+    DEPLOY_ENV="$1"; shift
+    ;;
   *) die "unknown environment (dev, qa, production, local or preview; the text given is not printed)" ;;
 esac
 
-args=() files=("$DIR/values.yaml" "$DIR/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
-chart_files=("$CHART/values.yaml" "$CHART/values.${DEPLOY_ENV}.yaml") chart_sets=()
+args=() files=("${DIR}/values.yaml" "${DIR}/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
+chart_files=("${CHART}/values.yaml" "${CHART}/values.${DEPLOY_ENV}.yaml") chart_sets=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --release|--namespace)
+    --release | --namespace)
       need_value "$1" $# "${2-}"
       need_label "$1" "$2"
       if [[ "$1" == --release ]]; then release="$2"; else namespace="$2"; fi
-      shift 2 ;;
+      shift 2
+      ;;
     --chart-values)
       need_value "$1" $# "${2-}"
       values_file "$1" "$2"
-      chart_files+=("$2"); shift 2 ;;
-    --chart-set|--chart-set-string)
+      chart_files+=("$2"); shift 2
+      ;;
+    --chart-set | --chart-set-string)
       need_value "$1" $# "${2-}"
       [[ "$2" == *=* ]] || die "$1 needs KEY=VALUE"
-      chart_sets+=("--${1#--chart-}" "$2"); shift 2 ;;
-    --db) args+=(--set database.inCluster=true); shift ;;
-    --no-db) args+=(--set database.inCluster=false); shift ;;
+      chart_sets+=("--${1#--chart-}" "$2"); shift 2
+      ;;
+    --db)
+      args+=(--set database.inCluster=true); shift
+      ;;
+    --no-db)
+      args+=(--set database.inCluster=false); shift
+      ;;
     --values)
       need_value "$1" $# "${2-}"
       values_file "$1" "$2"
-      files+=("$2"); args+=(-f "$2"); shift 2 ;;
-    --create-secrets) create_secrets=1; shift ;;
-    -v|--verbose) lib_verbose_on; shift ;;
-    -h|--help) usage; exit 0 ;;
+      files+=("$2")
+      args+=(-f "$2"); shift 2
+      ;;
+    --create-secrets)
+      create_secrets=1; shift
+      ;;
+    -v | --verbose)
+      lib_verbose_on; shift
+      ;;
+    -h | --help)
+      usage; exit 0
+      ;;
     *) refuse_arg "$1" ;;
   esac
 done
 
-[[ -z "$create_secrets" || "$DEPLOY_ENV" == preview ]] || die "--create-secrets is for preview only"
-[[ -n "$create_secrets" ]] || command -v helm >/dev/null 2>&1 || die "helm is required to render (scripts/tools.sh install helm4)"
+[[ -z "${create_secrets}" || "${DEPLOY_ENV}" == preview ]] || die "--create-secrets is for preview only"
+[[ -n "${create_secrets}" ]] || command -v helm >/dev/null 2>&1 || die "helm is required to render (scripts/tools.sh install helm4)"
 command -v yq >/dev/null 2>&1 || die "yq is required to read the config (scripts/tools.sh install yq)"
 # One config value: the bootstrap files merged in order (values.yaml, values.<env>.yaml, --values).
 conf() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${files[@]}"; }
 
 release="${release:-$(conf release)}"
-need_label release "$release"
+need_label release "${release}"
 namespace="${namespace:-$(conf namespace)}"
 namespace="${namespace:-${release}-$(conf environment)}"
-need_label namespace "$namespace"
+need_label namespace "${namespace}"
 
 # --create-secrets: the previews' database password, generated here once and shared by every preview
 # (the preview deployer can read every Secret of the namespace, so a password per preview would
 # separate nothing). Values go to kubectl in files only this user can read, never on a command line.
-if [[ -n "$create_secrets" ]]; then
+if [[ -n "${create_secrets}" ]]; then
   # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
   need_request_limit --no-text
   : "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
@@ -153,40 +174,42 @@ if [[ -n "$create_secrets" ]]; then
   db_namespace="${namespace}-$(conf dbSuffix)"
   for v in app_secret db_secret db_key db_user; do
     [[ "${!v}" =~ ^[A-Za-z0-9]([-._A-Za-z0-9]{0,251}[A-Za-z0-9])?$ ]] ||
-      die "values.preview.yaml must name secrets.existingSecret, postgresql.existingSecret, its key and secrets.dbUser ($v is '${!v}')"
+      die "values.preview.yaml must name secrets.existingSecret, postgresql.existingSecret, its key and secrets.dbUser (${v} is '${!v}')"
   done
   # The name if the Secret exists, nothing if not; any other kubectl error stops here.
-  have() { run_read kubectl -n "$1" get secret "$2" --ignore-not-found -o name "$limit" || die "cannot read secret $2 in $1"; }
-  found_app="$(have "$namespace" "$app_secret")"
-  found_db="$(have "$db_namespace" "$db_secret")"
-  if [[ -n "$found_app" && -n "$found_db" ]]; then
+  have() { run_read kubectl -n "$1" get secret "$2" --ignore-not-found -o name "${limit}" || die "cannot read secret $2 in $1"; }
+  found_app="$(have "${namespace}" "${app_secret}")"
+  found_db="$(have "${db_namespace}" "${db_secret}")"
+  if [[ -n "${found_app}" && -n "${found_db}" ]]; then
     echo "k8s-bootstrap: kept ${namespace}/${app_secret} and ${db_namespace}/${db_secret}"
     exit 0
   fi
-  [[ -z "$found_app$found_db" ]] ||
+  [[ -z "${found_app}${found_db}" ]] ||
     die "only one of ${namespace}/${app_secret} and ${db_namespace}/${db_secret} exists; delete it (the preview databases then need recreating) and re-run"
-  run_banner "k8s-bootstrap" "context=$(run_read kubectl config current-context 2>/dev/null || echo unknown) env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+  run_banner "k8s-bootstrap" "context=$(run_read kubectl config current-context 2>/dev/null || echo unknown) env=${DEPLOY_ENV}" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   secret_dir="$(umask 077 && mktemp -d)"
   # shellcheck disable=SC2016 # the hook expands it when it runs
   exit_hook_add 'rm -rf "$secret_dir"'
-# TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
-# which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
-# sees 143 or 129. INT keeps the library's trap.
-trap - TERM HUP
-  ( umask 077
-    printf '%s' "$db_user" > "$secret_dir/user"
-    od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/password"
-    od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$secret_dir/stats" )
+  # TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (kind, helm) ends,
+  # which can be minutes. The default action ends this script at once, still runs the EXIT hooks, and the caller
+  # sees 143 or 129. INT keeps the library's trap.
+  trap - TERM HUP
+  (
+    umask 077
+    printf '%s' "${db_user}" >"${secret_dir}/user"
+    od -An -N24 -tx1 /dev/urandom | tr -d ' \n' >"${secret_dir}/password"
+    od -An -N24 -tx1 /dev/urandom | tr -d ' \n' >"${secret_dir}/stats"
+  )
   step_begin "create the app Secret"
-  kubectl -n "$namespace" create secret generic "$app_secret" --from-file="DB_USER=$secret_dir/user" \
-    --from-file="DB_PASSWORD=$secret_dir/password" --from-file="STATS_PASS=$secret_dir/stats" >/dev/null
+  kubectl -n "${namespace}" create secret generic "${app_secret}" --from-file="DB_USER=${secret_dir}/user" \
+    --from-file="DB_PASSWORD=${secret_dir}/password" --from-file="STATS_PASS=${secret_dir}/stats" >/dev/null
   step_end
   # Both or neither: a failed second create (its namespace not applied yet, say) removes the first again.
   step_begin "create the database Secret"
-  if ! kubectl -n "$db_namespace" create secret generic "$db_secret" --from-file="$db_key=$secret_dir/password" >/dev/null; then
+  if ! kubectl -n "${db_namespace}" create secret generic "${db_secret}" --from-file="${db_key}=${secret_dir}/password" >/dev/null; then
     step_end 1
     step_begin "remove the app Secret again"
-    kubectl -n "$namespace" delete secret "$app_secret" "$limit" >/dev/null ||
+    kubectl -n "${namespace}" delete secret "${app_secret}" "${limit}" >/dev/null ||
       die "cannot create ${db_namespace}/${db_secret}, nor remove ${namespace}/${app_secret} again: delete it, then re-run"
     step_end
     die "cannot create ${db_namespace}/${db_secret} (is the bootstrap applied?); removed ${namespace}/${app_secret} again, so nothing was kept"
@@ -195,18 +218,21 @@ trap - TERM HUP
   echo "k8s-bootstrap: created ${namespace}/${app_secret} and ${db_namespace}/${db_secret}"
   exit 0
 fi
-chart_args=(-f "$CHART/values.${DEPLOY_ENV}.yaml" -n "$namespace")
-for f in "${chart_files[@]:2}"; do chart_args+=(-f "$f"); done
+chart_args=(-f "${CHART}/values.${DEPLOY_ENV}.yaml" -n "${namespace}")
+for f in "${chart_files[@]:2}"; do chart_args+=(-f "${f}"); done
 for key in fullname:fullnameOverride nameOverride:nameOverride serviceAccountName:serviceAccount.name; do
   value="$(conf "${key%%:*}")"
-  [[ -z "$value" ]] || { need_label "${key%%:*}" "$value"; chart_args+=(--set-string "${key##*:}=$value"); }
+  [[ -z "${value}" ]] || {
+    need_label "${key%%:*}" "${value}"
+    chart_args+=(--set-string "${key##*:}=${value}")
+  }
 done
 # The bootstrap's own sets come last: helm applies the last --set of a key, so a forwarded
 # rbac.create=false cannot drop the app's Role.
 chart_args+=("${chart_sets[@]}" --set rbac.create=true)
 gmp_rules="$(conf gmpClusterRules)"
 # The flavour is read from the chart values files below; a --set of it is not, so refuse one.
-if [[ "$gmp_rules" == "true" ]]; then
+if [[ "${gmp_rules}" == "true" ]]; then
   for ((i = 1; i < ${#chart_sets[@]}; i += 2)); do
     [[ ! "${chart_sets[i]}" =~ (^|,)monitoring\.flavour= ]] ||
       die "monitoring.flavour cannot be a --chart-set: the bootstrap reads it from the chart values files, so pass it in one with --chart-values"
@@ -214,34 +240,34 @@ if [[ "$gmp_rules" == "true" ]]; then
 fi
 
 # Render both before printing either, so a failure prints nothing.
-boot="$(run_read helm template bootstrap "$DIR" -f "$DIR/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
-  --set-string "release=$release" --set-string "namespace=$namespace")"
-app_rbac="$(run_read helm template "$release" "$CHART" "${chart_args[@]}" --show-only templates/rbac.yaml)"
+boot="$(run_read helm template bootstrap "${DIR}" -f "${DIR}/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
+  --set-string "release=${release}" --set-string "namespace=${namespace}")"
+app_rbac="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" --show-only templates/rbac.yaml)"
 # sharedServiceAccount (preview): the ServiceAccount the namespace's releases share; the app's
 # RoleBinding above binds it. The chart there runs with serviceAccount.create false.
 if [[ "$(conf sharedServiceAccount)" == "true" ]]; then
-  app_rbac+=$'\n'"$(run_read helm template "$release" "$CHART" "${chart_args[@]}" --set serviceAccount.create=true \
+  app_rbac+=$'\n'"$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" --set serviceAccount.create=true \
     --show-only templates/serviceaccount.yaml)"
 fi
 # gmpClusterRules: the chart's cluster-scoped ClusterRules (Google Managed Prometheus), which the
 # deployer cannot apply. Same pattern as the app's Role: rendered from the chart, applied here.
 cluster_rules=""
-if [[ "$gmp_rules" == "true" ]]; then
+if [[ "${gmp_rules}" == "true" ]]; then
   # Only for an environment whose chart flavour is gmp: with the operator flavour the PrometheusRule
   # already holds these alerts, and forcing gmp here would run them twice.
   flavour="$(yq ea ". as \$i ireduce ({}; . * \$i) | .monitoring.flavour // \"prometheus-operator\"" "${chart_files[@]}")"
-  [[ "$flavour" == "gmp" ]] ||
+  [[ "${flavour}" == "gmp" ]] ||
     die "gmpClusterRules is true but the chart's monitoring.flavour for ${DEPLOY_ENV} is '${flavour}', not gmp: set monitoring.flavour: gmp in values.${DEPLOY_ENV}.yaml (or --chart-values), or turn gmpClusterRules off"
-  cluster_rules="$(run_read helm template "$release" "$CHART" "${chart_args[@]}" \
+  cluster_rules="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" \
     --set monitoring.gmp.clusterRules.enabled=true --show-only templates/gmp-cluster-rules.yaml)"
   # The chart's deploy guard refuses the placeholder runbook link in production, but this render is
   # not the deploy (and runs without guards.rejectPlaceholders), so refuse it here too. Like the
   # guard, the placeholder is built in pieces (infra/adapt/adopt.sh stamps every whole copy) and
   # matched in any case.
   placeholder_repo="your-org/""your-repo"
-  if [[ "$DEPLOY_ENV" == production ]] && grep -Eiq "runbook_url: \"[^\"]*github\\.com/${placeholder_repo}/" <<<"$cluster_rules"; then
+  if [[ "${DEPLOY_ENV}" == production ]] && grep -Eiq "runbook_url: \"[^\"]*github\\.com/${placeholder_repo}/" <<<"${cluster_rules}"; then
     die "the ClusterRules' runbook links still use the placeholder monitoring.runbookUrl (github.com/${placeholder_repo}/...): set it in values.production.yaml (or --chart-values / --chart-set)"
   fi
 fi
-printf '%s\n%s\n' "$boot" "$app_rbac"
-[[ -z "$cluster_rules" ]] || printf '%s\n' "$cluster_rules"
+printf '%s\n%s\n' "${boot}" "${app_rbac}"
+[[ -z "${cluster_rules}" ]] || printf '%s\n' "${cluster_rules}"

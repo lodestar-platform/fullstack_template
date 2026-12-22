@@ -19,12 +19,12 @@ trap 'lib_err_trap "render-admission-policy" "${LINENO}" "${BASH_COMMAND}" "$?"'
 USAGE="usage: ${0##*/} <Owner>/<Repo>   (the repository exactly as GitHub spells it)"
 
 usage() {
-  echo "$USAGE" >&2
+  echo "${USAGE}" >&2
   exit 2
 }
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  echo "$USAGE"
+  echo "${USAGE}"
   exit 0
 fi
 
@@ -40,12 +40,14 @@ for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
   part="$(sed \
     -e "s|github\\\\.com/<Owner>/<Repo>/|github\\\\.com/${escaped}/|g" \
     -e "s|<Owner>/<Repo>|${slug}|g" \
-    -e "s|<owner>/<repo>|${lower}|g" "$dir/$f" 2>/dev/null)" \
-    || { echo "render-admission-policy: cannot read deploy/policies/$f" >&2; exit 1; }
-  out+="$part"$'\n---\n'
+    -e "s|<owner>/<repo>|${lower}|g" "${dir}/${f}" 2>/dev/null)" ||
+    {
+      echo "render-admission-policy: cannot read deploy/policies/${f}" >&2; exit 1
+    }
+  out+="${part}"$'\n---\n'
 done
 
-if grep -Eq '<([Oo]wner|[Rr]epo)>' <<<"$out"; then
+if grep -Eq '<([Oo]wner|[Rr]epo)>' <<<"${out}"; then
   echo "render-admission-policy: a placeholder is left unfilled" >&2
   exit 1
 fi

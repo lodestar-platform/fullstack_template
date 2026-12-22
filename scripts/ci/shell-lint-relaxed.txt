@@ -1,19 +1,7 @@
 # Folders that still get only the default-level shellcheck (see scripts/ci/shell-lint.sh).
 # Strict checks (optional shellcheck checks + shfmt) apply to every folder NOT listed. This list only shrinks:
 # remove a folder when its files pass; never add one (adopters use shell-lint-relaxed.local.txt).
-.
-agent/skills/add-supply-chain-scanner/scripts
-charts/*/files
-infra/adapt
-infra/runtime
 infra/security
-infra/security/local
-infra/security/local/lib
 infra/security/local/tests
-scripts
-scripts/ci
-scripts/docker
-scripts/lib
-scripts/release
 tests/scripts
 tests/scripts/fixtures

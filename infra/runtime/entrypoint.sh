@@ -38,12 +38,14 @@ if [[ -f ".env" && -z "${KUBERNETES_SERVICE_HOST:-}" ]]; then
   env_line=0
   while IFS='=' read -r key value; do
     env_line=$((env_line + 1))
-    [[ -z "$key" || "$key" =~ ^[[:space:]]*# ]] && continue
+    [[ -z "${key}" || "${key}" =~ ^[[:space:]]*# ]] && continue
     key="${key%%[[:space:]]*}"
     # Name the line, never its text: a .env line can hold a secret.
-    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "❌ .env:${env_line}: invalid variable name" >&2; exit 1; }
-    [[ -z "${!key+x}" ]] && export "$key=$value"
-  done < .env
+    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || {
+      echo "❌ .env:${env_line}: invalid variable name" >&2; exit 1
+    }
+    [[ -z "${!key+x}" ]] && export "${key}=${value}"
+  done <.env
 elif [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
   echo "[entrypoint] Running in Kubernetes — skipping .env file (using K8s env vars)." >&2
 fi
@@ -63,7 +65,7 @@ fi
 BACKEND_GRACEFUL_TIMEOUT_SECONDS="${BACKEND_GRACEFUL_TIMEOUT_SECONDS:-30}"
 BACKEND_RELOAD="${BACKEND_RELOAD:-false}"
 
-FRONTEND_IMPL="${FRONTEND_IMPL:-react}"   # frontend implementation (react)
+FRONTEND_IMPL="${FRONTEND_IMPL:-react}" # frontend implementation (react)
 FRONTEND_HOST="${FRONTEND_HOST:-127.0.0.1}"
 FRONTEND_BIND="${FRONTEND_BIND:-${FRONTEND_HOST}}"
 FRONTEND_PORT="${FRONTEND_PORT:-3000}"
@@ -110,19 +112,33 @@ SHOW_HELP=false
 NO_WAIT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -h|--help) SHOW_HELP=true; shift ;;
-    -m|--mode)
-      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; usage >&2; exit 2; }
-      SERVICE_MODE="$2"; shift 2 ;;
-    --no-wait) NO_WAIT=true; shift ;;
+    -h | --help)
+      SHOW_HELP=true; shift
+      ;;
+    -m | --mode)
+      [[ $# -ge 2 ]] || {
+        echo "Missing value for $1" >&2
+        usage >&2; exit 2
+      }
+      SERVICE_MODE="$2"; shift 2
+      ;;
+    --no-wait)
+      NO_WAIT=true; shift
+      ;;
     --frontend-impl)
-      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; usage >&2; exit 2; }
-      FRONTEND_IMPL="$2"; shift 2 ;;
-    *) echo "Unknown option: $1" >&2; exit 2 ;;
+      [[ $# -ge 2 ]] || {
+        echo "Missing value for $1" >&2
+        usage >&2; exit 2
+      }
+      FRONTEND_IMPL="$2"; shift 2
+      ;;
+    *)
+      echo "Unknown option: $1" >&2; exit 2
+      ;;
   esac
 done
 
-if $SHOW_HELP; then
+if ${SHOW_HELP}; then
   usage
   exit 0
 fi
@@ -134,25 +150,30 @@ if [[ "${SERVICE_MODE}" == "all" ]]; then
 fi
 
 # ---- Utilities --------------------------------------------------------
-need_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "❌ Missing '$1'"; exit 1; }; }
+need_cmd() { command -v "$1" >/dev/null 2>&1 || {
+  echo "❌ Missing '$1'"; exit 1
+}; }
 
 connect_host() {
   local h="${1:-}"
-  if [[ -z "$h" || "$h" == "0.0.0.0" ]]; then echo "127.0.0.1"
-  elif [[ "$h" == "::" ]]; then echo "[::1]"
-  else echo "$h"; fi
+  if [[ -z "${h}" || "${h}" == "0.0.0.0" ]]; then
+    echo "127.0.0.1"
+  elif [[ "${h}" == "::" ]]; then
+    echo "[::1]"
+  else echo "${h}"; fi
 }
 
 wait_for_200() {
   local url="$1" name="${2:-service}" curl_opts="${3:-}" timeout="${4:-60}"
-  local deadline=$(( $(date +%s) + timeout ))
+  local deadline=$(($(date +%s) + timeout))
   # --noproxy replaces no_proxy, so this machine's names come first and the user's list follows.
   local user="${no_proxy:-${NO_PROXY:-}}" np
-  np="127.0.0.1,localhost,::1${user:+,${user}}"; [[ "${user}" != '*' ]] || np='*'
+  np="127.0.0.1,localhost,::1${user:+,${user}}"
+  [[ "${user}" != '*' ]] || np='*'
   echo "⏳ Waiting for ${name} at ${url} ..."
-  while [[ $(date +%s) -lt $deadline ]]; do
+  while [[ $(date +%s) -lt ${deadline} ]]; do
     # shellcheck disable=SC2086  # curl_opts is a space-separated flag list; word-splitting is intentional
-    if curl -fsS --noproxy "$np" ${curl_opts} --max-time 3 "$url" >/dev/null 2>&1; then
+    if curl -fsS --noproxy "${np}" ${curl_opts} --max-time 3 "${url}" >/dev/null 2>&1; then
       echo "✅ ${name} is healthy."; return 0
     fi
     sleep 1
@@ -168,31 +189,38 @@ wait_for_200() {
 # a different container, a deploy), which 404s every /_next/static client chunk.
 _is_unresolved() {
   local p="$1"
-  if [[ -L "$p" ]]; then [[ -e "$p" ]] || return 0; return 1; fi
-  [[ ! -d "$p" ]]
+  if [[ -L "${p}" ]]; then
+    [[ -e "${p}" ]] || return 0; return 1
+  fi
+  [[ ! -d "${p}" ]]
 }
 resolve_ca_bundle() {
   local p="${EXTRA_CA_PEM:-}"
-  [[ -z "$p" ]] && return 0
-  if   [[ -f "$p" ]]; then :;
-  elif [[ -f "/app/${p#./}" ]]; then p="/app/${p#./}";
-  elif [[ -f "./${p#./}" ]]; then p="./${p#./}";
-  else echo "⚠️ EXTRA_CA_PEM set but file not found: ${EXTRA_CA_PEM}" >&2; return 0; fi
-  export SSL_CERT_FILE="$p" REQUESTS_CA_BUNDLE="$p" NODE_EXTRA_CA_CERTS="$p"
-  echo "[entrypoint] Using custom CA bundle: $p"
+  [[ -z "${p}" ]] && return 0
+  if [[ -f "${p}" ]]; then
+    :
+  elif [[ -f "/app/${p#./}" ]]; then
+    p="/app/${p#./}"
+  elif [[ -f "./${p#./}" ]]; then
+    p="./${p#./}"
+  else
+    echo "⚠️ EXTRA_CA_PEM set but file not found: ${EXTRA_CA_PEM}" >&2; return 0
+  fi
+  export SSL_CERT_FILE="${p}" REQUESTS_CA_BUNDLE="${p}" NODE_EXTRA_CA_CERTS="${p}"
+  echo "[entrypoint] Using custom CA bundle: ${p}"
 }
 
 # Autodetect standalone server path (search multiple locations). Only the modes that start the
 # frontend need it: a backend-only run must not depend on a frontend build existing.
-if [[ "${FRONTEND_IMPL}" == "react" && ( "${SERVICE_MODE}" == "frontend" || "${SERVICE_MODE}" == "all" ) ]]; then
+if [[ "${FRONTEND_IMPL}" == "react" && ("${SERVICE_MODE}" == "frontend" || "${SERVICE_MODE}" == "all") ]]; then
   if [[ ! -f "${FRONTEND_REACT_SERVER}" ]]; then
     # Search order: explicit path, container path, local path, find in common locations
     for candidate in \
       "/app/frontend/.next/standalone/server.js" \
       "./frontend/.next/standalone/server.js" \
       "${FRONTEND_ROOT:-/app/frontend}/.next/standalone/server.js"; do
-      if [[ -f "$candidate" ]]; then
-        FRONTEND_REACT_SERVER="$candidate"
+      if [[ -f "${candidate}" ]]; then
+        FRONTEND_REACT_SERVER="${candidate}"
         break
       fi
     done
@@ -201,8 +229,8 @@ if [[ "${FRONTEND_IMPL}" == "react" && ( "${SERVICE_MODE}" == "frontend" || "${S
     if [[ ! -f "${FRONTEND_REACT_SERVER}" ]]; then
       # `|| true`: find exits non-zero when /app is absent, which pipefail and the ERR trap would turn into an abort
       local_found="$(find . /app -name "server.js" -path "*/.next/standalone/*" -type f 2>/dev/null | head -n1 || true)"
-      if [[ -n "$local_found" ]]; then
-        FRONTEND_REACT_SERVER="$local_found"
+      if [[ -n "${local_found}" ]]; then
+        FRONTEND_REACT_SERVER="${local_found}"
       fi
     fi
   fi
@@ -211,39 +239,40 @@ fi
 # ---- Next runtime validator ---------------------------------------------------
 check_next_runtime() {
   local server_path="$1"
-  local root; root="$(cd "$(dirname "$server_path")/../.." && pwd)"
+  local root
+  root="$(cd "$(dirname "${server_path}")/../.." && pwd)"
   local missing=0
   local warn_only=0
 
   for f in \
-    "$root/.next/build-manifest.json" \
-    "$root/.next/BUILD_ID" \
-    "$root/.next/routes-manifest.json" \
-    "$root/.next/prerender-manifest.json" \
-    "$root/.next/app-build-manifest.json" \
-    "$root/.next/app-path-routes-manifest.json" \
-    "$root/.next/images-manifest.json" \
-    "$root/.next/required-server-files.json" \
-    "$root/.next/standalone/server.js" \
-    "$root/.next/static" \
-    "$root/.next/server" \
-    "$root/public"
+    "${root}/.next/build-manifest.json" \
+    "${root}/.next/BUILD_ID" \
+    "${root}/.next/routes-manifest.json" \
+    "${root}/.next/prerender-manifest.json" \
+    "${root}/.next/app-build-manifest.json" \
+    "${root}/.next/app-path-routes-manifest.json" \
+    "${root}/.next/images-manifest.json" \
+    "${root}/.next/required-server-files.json" \
+    "${root}/.next/standalone/server.js" \
+    "${root}/.next/static" \
+    "${root}/.next/server" \
+    "${root}/public"
   do
-    if [[ ! -e "$f" ]]; then
-      case "$f" in
-        "$root/.next/app-build-manifest.json"|"$root/.next/app-path-routes-manifest.json")
-          echo "ℹ️ (warn) Missing optional App Router manifest: $f" >&2
-          warn_only=$((warn_only+1))
+    if [[ ! -e "${f}" ]]; then
+      case "${f}" in
+        "${root}/.next/app-build-manifest.json" | "${root}/.next/app-path-routes-manifest.json")
+          echo "ℹ️ (warn) Missing optional App Router manifest: ${f}" >&2
+          warn_only=$((warn_only + 1))
           ;;
         *)
-          echo "⚠️ Missing Next runtime artifact: $f" >&2
-          missing=$((missing+1))
+          echo "⚠️ Missing Next runtime artifact: ${f}" >&2
+          missing=$((missing + 1))
           ;;
       esac
     fi
   done
 
-  if [[ $missing -gt 0 ]]; then
+  if [[ ${missing} -gt 0 ]]; then
     echo "❌ Next runtime is incomplete; ensure 'next build' ran and artifacts were copied." >&2
     return 1
   fi
@@ -252,16 +281,20 @@ check_next_runtime() {
 
 # ---- Banners ------------------------------------------------------------------
 print_backend_banner() {
-  local host="$1" port="$2" c; c="$(connect_host "$host")"
-  echo; echo "▶️ Backend bind: http://${host}:${port}"
+  local host="$1" port="$2" c
+  c="$(connect_host "${host}")"
+  echo
+  echo "▶️ Backend bind: http://${host}:${port}"
   echo " - API    : http://${c}:${port}/api/${API_VERSION}"
   echo " - Docs   : http://${c}:${port}/api/docs"
   echo " - Health : http://${c}:${port}/api/${API_VERSION}/health"
 }
 
 print_frontend_banner() {
-  local host="$1" port="$2" c; c="$(connect_host "$host")"
-  echo; echo "▶️ Frontend bind: http://${host}:${port} (impl=${FRONTEND_IMPL})"
+  local host="$1" port="$2" c
+  c="$(connect_host "${host}")"
+  echo
+  echo "▶️ Frontend bind: http://${host}:${port} (impl=${FRONTEND_IMPL})"
   echo " - UI     : http://${c}:${port}/"
 }
 
@@ -322,7 +355,7 @@ pids=()
 # trap stops them and waits, so a stopped stack leaves no server (and no listening port) behind.
 stop_children() {
   echo "Stopping..."
-  for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null || true; done
+  for p in "${pids[@]:-}"; do [[ -n "${p}" ]] && kill "${p}" 2>/dev/null || true; done
   wait
 }
 trap stop_children EXIT
@@ -351,7 +384,8 @@ start_frontend_react() {
   export NEXT_TELEMETRY_DISABLED=1
 
   local server_path="${FRONTEND_REACT_SERVER}"
-  local app_root; app_root="$(cd "$(dirname "$server_path")/../.." && pwd)"
+  local app_root
+  app_root="$(cd "$(dirname "${server_path}")/../.." && pwd)"
 
   echo "[entrypoint] React app root: ${app_root}"
   check_next_runtime "${server_path}"
@@ -378,7 +412,8 @@ start_frontend_react() {
   # client-only E2E assertions fail. The Dockerfile is unaffected because COPY
   # dereferences the symlink into real files (Dockerfile.frontend 85-87); replicate
   # that here so the bundle serves its chunks wherever it was built or restored.
-  local standalone_dir; standalone_dir="$(cd "$(dirname "$server_path")" && pwd)"
+  local standalone_dir
+  standalone_dir="$(cd "$(dirname "${server_path}")" && pwd)"
   local bundle_next="${standalone_dir}/.next"
   if _is_unresolved "${bundle_next}/static"; then
     rm -f "${bundle_next}/static"
@@ -394,7 +429,7 @@ start_frontend_react() {
   # Launch from app root so the relative `.next/standalone/server.js` path resolves;
   # the server then chdir()s into its own dir and serves the (now real) assets.
   (
-    cd "$app_root"
+    cd "${app_root}"
     HOSTNAME="${FRONTEND_BIND:-${FRONTEND_HOST}}" PORT="${FRONTEND_PORT}" \
       exec node .next/standalone/server.js
   ) &
@@ -407,13 +442,13 @@ case "${SERVICE_MODE}" in
     print_backend_banner "${BACKEND_HOST}" "${BACKEND_PORT}"
     run_migrations
     start_backend
-    $NO_WAIT || wait_for_200 "http://$(connect_host "${BACKEND_HOST}"):${BACKEND_PORT}/api/${API_VERSION}/health" "backend"
+    ${NO_WAIT} || wait_for_200 "http://$(connect_host "${BACKEND_HOST}"):${BACKEND_PORT}/api/${API_VERSION}/health" "backend"
     ;;
 
   frontend)
     print_frontend_banner "${FRONTEND_HOST}" "${FRONTEND_PORT}"
     start_frontend_react
-    $NO_WAIT || wait_for_200 "http://$(connect_host "${FRONTEND_HOST}"):${FRONTEND_PORT}/" "frontend"
+    ${NO_WAIT} || wait_for_200 "http://$(connect_host "${FRONTEND_HOST}"):${FRONTEND_PORT}/" "frontend"
     ;;
 
   all)
@@ -431,8 +466,8 @@ case "${SERVICE_MODE}" in
     start_frontend_react
 
     # Health checks
-    $NO_WAIT || wait_for_200 "http://$(connect_host "${BACKEND_HOST}"):${BACKEND_PORT}/api/${API_VERSION}/health" "backend"
-    $NO_WAIT || wait_for_200 "http://$(connect_host "${FRONTEND_HOST}"):${FRONTEND_PORT}/" "frontend"
+    ${NO_WAIT} || wait_for_200 "http://$(connect_host "${BACKEND_HOST}"):${BACKEND_PORT}/api/${API_VERSION}/health" "backend"
+    ${NO_WAIT} || wait_for_200 "http://$(connect_host "${FRONTEND_HOST}"):${FRONTEND_PORT}/" "frontend"
     ;;
   *)
     echo "❌ Unknown SERVICE_MODE=${SERVICE_MODE}" >&2
@@ -445,12 +480,12 @@ set +e
 # Reap exactly one `wait -n` per child: a child that exited earlier is still reported (bash keeps its status),
 # and a real exit 127 is told apart from "no children left" because the count, not the status, ends the loop.
 remaining=${#pids[@]}
-while (( remaining > 0 )); do
+while ((remaining > 0)); do
   wait -n
   code=$?
   remaining=$((remaining - 1))
-  if [[ $code -ne 0 ]]; then
-    echo "❌ Child process exited with code $code" >&2
-    exit $code
+  if [[ ${code} -ne 0 ]]; then
+    echo "❌ Child process exited with code ${code}" >&2
+    exit ${code}
   fi
 done

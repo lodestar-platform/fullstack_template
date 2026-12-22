@@ -51,17 +51,35 @@ EOF
 }
 
 # A value flag needs a value that is not another flag: usage on stderr, exit 2.
-need_value() { [[ $# -ge 2 && $2 != -* ]] || { print_usage >&2; exit 2; }; }
+need_value() { [[ $# -ge 2 && $2 != -* ]] || {
+  print_usage >&2; exit 2
+}; }
 
 # Parse args
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -n|--new-name) need_value "$@"; NEW_NAME="$2"; shift 2 ;;
-    -o|--old-name) need_value "$@"; OLD_NAME="$2"; shift 2 ;;
-    -r|--root)     need_value "$@"; ADAPT_ROOT="$2"; shift 2 ;;
-    --dry-run)     DRY_RUN="true"; shift 1 ;;
-    -h|--help)     print_usage; exit 0 ;;
-    *)             echo "Unknown option: $1" >&2; print_usage; exit 2 ;;
+    -n | --new-name)
+      need_value "$@"
+      NEW_NAME="$2"; shift 2
+      ;;
+    -o | --old-name)
+      need_value "$@"
+      OLD_NAME="$2"; shift 2
+      ;;
+    -r | --root)
+      need_value "$@"
+      ADAPT_ROOT="$2"; shift 2
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift 1
+      ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      print_usage; exit 2
+      ;;
   esac
 done
 
@@ -89,18 +107,18 @@ fi
 
 # Resolve script paths
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PY="${SCRIPT_DIR}/replace_service_name.py"   # your Ruff-clean Python
+PY="${SCRIPT_DIR}/replace_service_name.py" # your Ruff-clean Python
 
 # Build args array and append conditionally
 args=(
-  --new          "${NEW_NAME}"
-  --old          "${OLD_NAME}"
-  --backup-dir   "${BACKUP_DIR}"
+  --new "${NEW_NAME}"
+  --old "${OLD_NAME}"
+  --backup-dir "${BACKUP_DIR}"
 )
-[ -n "${INCLUDE_EXTS}" ] && args+=( --include-exts "${INCLUDE_EXTS}" )
-[ -n "${EXCLUDE_DIRS}" ] && args+=( --exclude-dirs "${EXCLUDE_DIRS}" )
-[ -n "${ADAPT_ROOT}" ] && args+=( --root "${ADAPT_ROOT}" )
-[[ "${DRY_RUN}" == "true" ]] && args+=( --dry-run )
+[ -n "${INCLUDE_EXTS}" ] && args+=(--include-exts "${INCLUDE_EXTS}")
+[ -n "${EXCLUDE_DIRS}" ] && args+=(--exclude-dirs "${EXCLUDE_DIRS}")
+[ -n "${ADAPT_ROOT}" ] && args+=(--root "${ADAPT_ROOT}")
+[[ "${DRY_RUN}" == "true" ]] && args+=(--dry-run)
 
 # Run Python
 python3 "${PY}" "${args[@]}"

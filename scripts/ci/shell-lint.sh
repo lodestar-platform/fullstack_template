@@ -20,7 +20,9 @@
 # a folder is not relaxed, is missing; otherwise the status of the shellcheck or shfmt run that found something.
 set -Eeuo pipefail
 case "${1:-}" in
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
 esac
 
 SHELLCHECK_BIN="${1:-shellcheck}"
@@ -87,7 +89,7 @@ for f in ${all_files[@]+"${all_files[@]}"}; do
   esac
 done
 
-if (( ${#sh_files[@]} + ${#bats_files[@]} == 0 )); then
+if ((${#sh_files[@]} + ${#bats_files[@]} == 0)); then
   echo "no shell scripts tracked by git" >&2
   exit 1
 fi

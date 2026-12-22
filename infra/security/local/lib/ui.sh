@@ -39,27 +39,40 @@
 # CI), or on a "dumb" terminal — so piped logs stay clean text everywhere.
 if [[ -z "${RESET:-}" ]]; then
   if [[ -n "${NO_COLOR:-}" || ! -t 1 || "${TERM:-dumb}" == "dumb" ]]; then
-    RED=""; GREEN=""; YELLOW=""; BLUE=""; DIM=""; RESET=""
+    RED=""
+    GREEN=""
+    YELLOW=""
+    BLUE=""
+    DIM=""
+    RESET=""
   else
-    RED="$(printf '\033[31m')";  GREEN="$(printf '\033[32m')"
-    YELLOW="$(printf '\033[33m')"; BLUE="$(printf '\033[34m')"
-    DIM="$(printf '\033[2m')";    RESET="$(printf '\033[0m')"
+    RED="$(printf '\033[31m')"
+    GREEN="$(printf '\033[32m')"
+    YELLOW="$(printf '\033[33m')"
+    BLUE="$(printf '\033[34m')"
+    DIM="$(printf '\033[2m')"
+    RESET="$(printf '\033[0m')"
   fi
 fi
 
 # Extra emphasis, derived from the palette above: when colour is off, RESET is
 # "" and these become "" too (clean text on CI).
-if [[ -n "$RESET" ]]; then
+if [[ -n "${RESET}" ]]; then
   BOLD="$(printf '\033[1m')"
   CYAN="$(printf '\033[36m')"
 else
-  BOLD=""; CYAN=""
+  BOLD=""
+  CYAN=""
 fi
 
 # Glyphs. UTF-8 (the runner already emits box-drawing + ⇢ / ⚠ elsewhere), kept
 # as variables so the set lives in one place. Plain by construction (rendered
 # via %s, never colourized) so each is legible with the colour stripped.
-G_INFO="•"; G_OK="✓"; G_WARN="!"; G_FAIL="✗"; G_RUN="▶"
+G_INFO="•"
+G_OK="✓"
+G_WARN="!"
+G_FAIL="✗"
+G_RUN="▶"
 
 # _ui::ts — the frozen runtime's "[HH:MM:SS] " prefix when it was sourced before
 # us (devsec.sh has it); nothing otherwise (a standalone sourcer such as
@@ -75,21 +88,36 @@ _ui::mask() { if declare -F _sec_mask >/dev/null; then _sec_mask "$1"; else _SM=
 # so the status is visible without colour. warn/error go to stderr (as before).
 
 # ui::info MSG — context line (blue, no glyph: it is background, not a verdict).
-ui::info() { _ui::mask "$*"; printf '%b%s%s%b\n' "$BLUE"  "$(_ui::ts)" "$_SM" "$RESET"; }
+ui::info() {
+  _ui::mask "$*"
+  printf '%b%s%s%b\n' "${BLUE}" "$(_ui::ts)" "${_SM}" "${RESET}"
+}
 
 # ui::ok MSG — a positive status / verdict. Every ui:: print function hides a registered secret.
-ui::ok()   { _ui::mask "$*"; printf '%b%s%s %s%b\n' "$GREEN" "$(_ui::ts)" "$G_OK" "$_SM" "$RESET"; }
+ui::ok() {
+  _ui::mask "$*"
+  printf '%b%s%s %s%b\n' "${GREEN}" "$(_ui::ts)" "${G_OK}" "${_SM}" "${RESET}"
+}
 
 # ui::warn MSG — a warning or advisory gap (SKIPPED, no-SBOM, validation error).
-ui::warn() { _ui::mask "$*"; printf '%b%s%s %s%b\n' "$YELLOW" "$(_ui::ts)" "$G_WARN" "$_SM" "$RESET" >&2; }
+ui::warn() {
+  _ui::mask "$*"
+  printf '%b%s%s %s%b\n' "${YELLOW}" "$(_ui::ts)" "${G_WARN}" "${_SM}" "${RESET}" >&2
+}
 
 # ui::err MSG — an error.
-ui::err()  { _ui::mask "$*"; printf '%b%s%s %s%b\n' "$RED"   "$(_ui::ts)" "$G_FAIL" "$_SM" "$RESET" >&2; }
+ui::err() {
+  _ui::mask "$*"
+  printf '%b%s%s %s%b\n' "${RED}" "$(_ui::ts)" "${G_FAIL}" "${_SM}" "${RESET}" >&2
+}
 
 # ui::run CMD [ARG...] — the command about to execute (ui::show_run is the restyled run echo devsec.sh uses,
 # not an override). Bold + distinct colour + glyph so it is the easiest line to find in
 # a long run. Suppressed under --dry-run, where `run` already echoes the argv.
-ui::run()  { _ui::mask "$*"; printf '%b%s%s %s%b\n' "$BOLD$CYAN" "$(_ui::ts)" "$G_RUN" "$_SM" "$RESET"; }
+ui::run() {
+  _ui::mask "$*"
+  printf '%b%s%s %s%b\n' "${BOLD}${CYAN}" "$(_ui::ts)" "${G_RUN}" "${_SM}" "${RESET}"
+}
 
 # ---------- overrides (local process only) ------------------------------------
 # Sourced after _helpers.sh, so these win for the rest of this process. The CI
@@ -98,23 +126,33 @@ ui::run()  { _ui::mask "$*"; printf '%b%s%s %s%b\n' "$BOLD$CYAN" "$(_ui::ts)" "$
 # ui::show_run CMD [ARG...] — the step's command line; was the frozen _show_run
 # (blue "$ ..."). Only devsec.sh calls it, so it has no alias.
 # S91: DRY_RUN is set by the caller
-ui::show_run() { : "${DRY_RUN?set by _helpers.sh}"; [[ "$DRY_RUN" == "true" ]] && return 0; ui::run "$@"; }
+ui::show_run() {
+  : "${DRY_RUN?set by _helpers.sh}"
+  [[ "${DRY_RUN}" == "true" ]] && return 0
+  ui::run "$@"
+}
 
 # success/warn/error stay as one-line aliases: the frozen _helpers.sh functions that run in
 # this shell (pass, fail, skipped, die, confirm, the summary) call them by these names.
 # success MSG — same as ui::ok.
-success()   { ui::ok   "$*"; }
+success() { ui::ok "$*"; }
 # warn MSG — same as ui::warn.
-warn()      { ui::warn "$*"; }
+warn() { ui::warn "$*"; }
 # error MSG — same as ui::err.
-error()     { ui::err  "$*"; }
+error() { ui::err "$*"; }
 # die() is left as the frozen `error "$*"; exit 2` — it now calls our ui::err, so
 # a fatal error prints the ✗ glyph and still exits 2.
 
 # ui::hdr LABEL — a section header for the read-only views (report.sh). Reuses the
 # runner's colour + degradation so the two surfaces share one vocabulary.
-ui::hdr() { _ui::mask "$1"; printf '\n%s%s== %s ==%s\n' "$BOLD$CYAN" "$RESET" "$_SM" "$RESET"; }
+ui::hdr() {
+  _ui::mask "$1"
+  printf '\n%s%s== %s ==%s\n' "${BOLD}${CYAN}" "${RESET}" "${_SM}" "${RESET}"
+}
 
 # ui::absent MSG — a muted placeholder for an output the pipeline has not produced
 # yet (report.sh). Dim, so "not run yet" is visibly quieter than a verdict.
-ui::absent() { _ui::mask "$1"; printf '  %s%s %s%s\n' "$DIM" "$G_INFO" "$_SM" "$RESET"; }
+ui::absent() {
+  _ui::mask "$1"
+  printf '  %s%s %s%s\n' "${DIM}" "${G_INFO}" "${_SM}" "${RESET}"
+}

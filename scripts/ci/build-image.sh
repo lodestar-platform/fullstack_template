@@ -13,13 +13,17 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "build-image" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
 esac
-[[ $# -eq 2 ]] || { echo "usage: build-image.sh <matrix-entry-json> <tag>" >&2; exit 2; }
+[[ $# -eq 2 ]] || {
+  echo "usage: build-image.sh <matrix-entry-json> <tag>" >&2; exit 2
+}
 entry="$1" ref="$2"
 : "${SOURCE_URL:?SOURCE_URL is required}" "${VCS_REF:?VCS_REF is required}" "${VCS_BRANCH:?VCS_BRANCH is required}"
 need_tool docker git jq
@@ -27,23 +31,23 @@ need_tool docker git jq
 jq -e 'type == "object"' <<<"${entry}" >/dev/null 2>&1 || die "build-image: the matrix entry is not a JSON object"
 entry_key() { # entry_key KEY — a non-empty string of the entry, or the end of the script
   local value
-  value="$(jq -r --arg key "$1" '.[$key] | if type == "string" and length > 0 then . else empty end' <<<"${entry}")" \
-    || die "build-image: jq failed reading '$1' of the matrix entry"
+  value="$(jq -r --arg key "$1" '.[$key] | if type == "string" and length > 0 then . else empty end' <<<"${entry}")" ||
+    die "build-image: jq failed reading '$1' of the matrix entry"
   [[ -n "${value}" ]] || die "build-image: the matrix entry has no '$1'"
   printf '%s' "${value}"
 }
 dockerfile="$(entry_key dockerfile)" || exit
 context="$(entry_key context)" || exit
-build_args="$(jq -r '(.build_args // {}) | to_entries[] | "\(.key)=\(.value)"' <<<"${entry}")" \
-  || die "build-image: jq failed reading build_args of the matrix entry"
+build_args="$(jq -r '(.build_args // {}) | to_entries[] | "\(.key)=\(.value)"' <<<"${entry}")" ||
+  die "build-image: jq failed reading build_args of the matrix entry"
 
-created="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "${VCS_REF}")" \
-  || die "build-image: git cannot show the commit ${VCS_REF}"
+created="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "${VCS_REF}")" ||
+  die "build-image: git cannot show the commit ${VCS_REF}"
 args=()
 if [[ -n "${build_args}" ]]; then
   while IFS= read -r arg; do args+=(--build-arg "${arg}"); done <<<"${build_args}"
 fi
-args+=(--build-arg "SOURCE_URL=${SOURCE_URL}" --build-arg "VCS_REF=${VCS_REF}" \
+args+=(--build-arg "SOURCE_URL=${SOURCE_URL}" --build-arg "VCS_REF=${VCS_REF}"
   --build-arg "VCS_BRANCH=${VCS_BRANCH}" --build-arg "BUILD_DATE=${created}")
 if [[ -n "${PLATFORM:-}" ]]; then args+=(--platform "${PLATFORM}"); fi
 docker buildx build --load --file "${dockerfile}" --tag "${ref}" "${args[@]}" "${context}"

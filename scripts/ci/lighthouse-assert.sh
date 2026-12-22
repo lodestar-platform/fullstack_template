@@ -19,15 +19,16 @@ set -o errtrace
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
-source "$root/scripts/lib/common.sh"
+source "${root}/scripts/lib/common.sh"
 trap 'lib_err_trap "lighthouse-assert" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
-  -h|--help)
+  -h | --help)
     echo "Usage: lighthouse-assert.sh [CONFIG]    (run from frontend/ after lhci collect; CONFIG defaults to lighthouserc.json)"
-    exit 0 ;;
+    exit 0
+    ;;
 esac
-if (( $# > 1 )); then
+if (($# > 1)); then
   fail "lighthouse-assert.sh takes at most one argument (CONFIG), not $#"
   exit 2
 fi
@@ -42,40 +43,40 @@ if ! compgen -G '.lighthouseci/lhr-*.json' >/dev/null; then
   exit 1
 fi
 
-rm -f "$results"
+rm -f "${results}"
 code=0
-pnpm exec lhci assert --config="$config" || code=$?
+pnpm exec lhci assert --config="${config}" || code=$?
 
 # lhci 0.16.1 always writes the results file. It lists the failed assertions only (passed ones are left out by
 # default), so `[]` is what "all met" looks like. A missing file, an empty one or one jq cannot count is no result.
 failed=""
 reason=""
-if [[ ! -f "$results" ]]; then
-  reason="$results was not written"
-elif ! failed="$(jq 'if type == "array" and all(.[]; type == "object") then [.[] | select(.passed == false)] | length else error("not a list of results") end' "$results" 2>&1)"; then
-  reason="$results cannot be read by jq: $failed"
-elif [[ ! "$failed" =~ ^[0-9]+$ ]]; then
-  reason="$results holds no assertion list (jq printed: ${failed:-nothing})"
+if [[ ! -f "${results}" ]]; then
+  reason="${results} was not written"
+elif ! failed="$(jq 'if type == "array" and all(.[]; type == "object") then [.[] | select(.passed == false)] | length else error("not a list of results") end' "${results}" 2>&1)"; then
+  reason="${results} cannot be read by jq: ${failed}"
+elif [[ ! "${failed}" =~ ^[0-9]+$ ]]; then
+  reason="${results} holds no assertion list (jq printed: ${failed:-nothing})"
 fi
-if [[ -n "$reason" ]]; then
-  echo "lighthouse-assert: $reason" >&2
-  if (( code == 0 )); then exit 1; fi
-  echo "lighthouse-assert: lhci assert failed (exit $code) without a budget finding: a tool error" >&2
-  exit "$code"
+if [[ -n "${reason}" ]]; then
+  echo "lighthouse-assert: ${reason}" >&2
+  if ((code == 0)); then exit 1; fi
+  echo "lighthouse-assert: lhci assert failed (exit ${code}) without a budget finding: a tool error" >&2
+  exit "${code}"
 fi
 
-if (( failed > 0 )); then
+if ((failed > 0)); then
   jq -r 'def esc: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
     .[] | select(.passed == false)
-    | "::warning title=Lighthouse (advisory)::" + ("\(.url) \(.auditId) \(.auditProperty // "") \(.name): expected \(.operator) \(.expected), found \(.actual)" | esc)' "$results"
-  echo "Lighthouse CI (advisory): $failed budget finding(s); see the lighthouse-reports artifact" >> "$summary"
+    | "::warning title=Lighthouse (advisory)::" + ("\(.url) \(.auditId) \(.auditProperty // "") \(.name): expected \(.operator) \(.expected), found \(.actual)" | esc)' "${results}"
+  echo "Lighthouse CI (advisory): ${failed} budget finding(s); see the lighthouse-reports artifact" >>"${summary}"
   exit 0
 fi
 
-if (( code == 0 )); then
-  echo 'Lighthouse CI: all budgets met' >> "$summary"
+if ((code == 0)); then
+  echo 'Lighthouse CI: all budgets met' >>"${summary}"
   exit 0
 fi
 
-echo "lighthouse-assert: lhci assert failed (exit $code) without a budget finding: a tool error" >&2
-exit "$code"
+echo "lighthouse-assert: lhci assert failed (exit ${code}) without a budget finding: a tool error" >&2
+exit "${code}"

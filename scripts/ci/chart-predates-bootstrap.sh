@@ -19,34 +19,41 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 trap 'lib_err_trap "chart-predates-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"; exit 2' ERR
 
 usage() { echo "usage: chart-predates-bootstrap.sh <chart-dir> [helm args...]"; }
-case "${1:-}" in -h | --help) usage; exit 0 ;; esac
-[[ $# -ge 1 && -f "$1/Chart.yaml" ]] || { usage >&2; exit 2; }
+case "${1:-}" in -h | --help)
+  usage; exit 0
+  ;;
+esac
+[[ $# -ge 1 && -f "$1/Chart.yaml" ]] || {
+  usage >&2; exit 2
+}
 chart="$1"; shift
-command -v helm >/dev/null 2>&1 || { echo "chart-predates-bootstrap: helm is not installed (run make tools)" >&2; exit 2; }
+command -v helm >/dev/null 2>&1 || {
+  echo "chart-predates-bootstrap: helm is not installed (run make tools)" >&2; exit 2
+}
 
 work="$(mktemp -d)"
-exit_hook_add rm -rf "$work"
+exit_hook_add rm -rf "${work}"
 args=()
-[[ ! -f "$chart/values.local.yaml" ]] || args+=(-f "$chart/values.local.yaml")
+[[ ! -f "${chart}/values.local.yaml" ]] || args+=(-f "${chart}/values.local.yaml")
 # helm's warnings stay out of the render: only its stdout is read.
-if ! helm template probe "$chart" -n probe "${args[@]}" "$@" >"$work/render" 2>"$work/err"; then
-  cat "$work/err" >&2
+if ! helm template probe "${chart}" -n probe "${args[@]}" "$@" >"${work}/render" 2>"${work}/err"; then
+  cat "${work}/err" >&2
   exit 2
 fi
-tr -d '\r' <"$work/render" >"$work/clean"
+tr -d '\r' <"${work}/render" >"${work}/clean"
 rc=0
-grep -Eq '^kind:' "$work/clean" || rc=$?
-if (( rc != 0 )); then
-  echo "chart-predates-bootstrap: the render of $chart holds no kind: line; cannot tell" >&2
+grep -Eq '^kind:' "${work}/clean" || rc=$?
+if ((rc != 0)); then
+  echo "chart-predates-bootstrap: the render of ${chart} holds no kind: line; cannot tell" >&2
   exit 2
 fi
 rc=0
-grep -Eq "^kind:[[:space:]]*[\"']?(Namespace|Role|RoleBinding)[\"']?[[:space:]]*(#.*)?\$" "$work/clean" || rc=$?
-if (( rc > 1 )); then
+grep -Eq "^kind:[[:space:]]*[\"']?(Namespace|Role|RoleBinding)[\"']?[[:space:]]*(#.*)?\$" "${work}/clean" || rc=$?
+if ((rc > 1)); then
   exit 2
-elif (( rc == 0 )); then
-  echo "$chart predates the bootstrap: it renders Namespace, Role or RoleBinding objects"
+elif ((rc == 0)); then
+  echo "${chart} predates the bootstrap: it renders Namespace, Role or RoleBinding objects"
   exit 0
 fi
-echo "$chart renders no Namespace, Role or RoleBinding"
+echo "${chart} renders no Namespace, Role or RoleBinding"
 exit 1

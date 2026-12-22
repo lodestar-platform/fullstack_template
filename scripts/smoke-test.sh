@@ -64,8 +64,9 @@ DRY_RUN="${DRY_RUN:-false}"
 
 # Results accumulators
 declare -a R_NAME=() R_STATUS=() R_OK=() R_DETAIL=()
-PASS=0; FAIL=0
-CREATED_ID=""     # the item this run created, until a DELETE for it has answered 204 or 404
+PASS=0
+FAIL=0
+CREATED_ID="" # the item this run created, until a DELETE for it has answered 204 or 404
 
 print_usage() {
   cat <<'EOF'
@@ -100,27 +101,48 @@ EOF
 # ---- Flags ------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -b|--base-url)   BASE_URL="$2"; shift 2 ;;
-    --host)          HOST_HEADER="$2"; shift 2 ;;
-    --header-file)   HEADER_FILE="$2"; shift 2 ;;
-    --format)        FORMAT="$2"; shift 2 ;;
-    --out)           OUT_FILE="$2"; shift 2 ;;
-    -k|--insecure)   INSECURE="true"; shift ;;
-    -t|--timeout)    TIMEOUT_SECONDS="$2"; shift 2 ;;
-    -p|--path)       PREFIX="$2"; shift 2 ;;
-    --dry-run)       DRY_RUN="true"; shift ;;
-    -h|--help)       print_usage; exit 0 ;;
+    -b | --base-url)
+      BASE_URL="$2"; shift 2
+      ;;
+    --host)
+      HOST_HEADER="$2"; shift 2
+      ;;
+    --header-file)
+      HEADER_FILE="$2"; shift 2
+      ;;
+    --format)
+      FORMAT="$2"; shift 2
+      ;;
+    --out)
+      OUT_FILE="$2"; shift 2
+      ;;
+    -k | --insecure)
+      INSECURE="true"; shift
+      ;;
+    -t | --timeout)
+      TIMEOUT_SECONDS="$2"; shift 2
+      ;;
+    -p | --path)
+      PREFIX="$2"; shift 2
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift
+      ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
 
-case "${FORMAT}" in txt|json|junit) ;; *) LIB_EXIT=2 die "unknown --format ${FORMAT} (use txt|json|junit)" ;; esac
+case "${FORMAT}" in txt | json | junit) ;; *) LIB_EXIT=2 die "unknown --format ${FORMAT} (use txt|json|junit)" ;; esac
 
-BASE_URL="${BASE_URL%/}"   # strip trailing slash
+BASE_URL="${BASE_URL%/}" # strip trailing slash
 # No -f: we inspect status codes ourselves, so a 4xx/5xx must not abort curl.
 # --noproxy replaces no_proxy, so this machine's names come first and the user's list follows.
 user="${no_proxy:-${NO_PROXY:-}}"
-np="127.0.0.1,localhost,::1${user:+,${user}}"; [[ "${user}" != '*' ]] || np='*'
+np="127.0.0.1,localhost,::1${user:+,${user}}"
+[[ "${user}" != '*' ]] || np='*'
 CURL_OPTS=(-sS --noproxy "${np}" --max-time "${TIMEOUT_SECONDS}" -o - -w $'\n%{http_code}')
 # A dry run prints CURL_OPTS and sends nothing, so it shows no connect limit.
 [ "${DRY_RUN}" = "true" ] || CURL_OPTS+=(--connect-timeout "${TIMEOUT_SECONDS}")
@@ -133,9 +155,11 @@ fi
 
 # One request. Sets API_BODY and API_STATUS (no subshell, so the caller can read them). A curl
 # failure gives API_STATUS "-" and API_ERR "curl exit N: <curl's message>", never a fake HTTP code.
-api() {                           # $1 method  $2 path  [$3 data]
+api() { # $1 method  $2 path  [$3 data]
   local method="$1" path="$2" data="${3:-}" out rc=0 err_file msg
-  API_BODY=""; API_STATUS=""; API_ERR=""
+  API_BODY=""
+  API_STATUS=""
+  API_ERR=""
   if [ "${DRY_RUN}" = "true" ]; then
     printf '    ⇢ curl %s -X %s %s%s\n' "${CURL_OPTS[*]}" "${method}" "${BASE_URL}${path}" \
       "${data:+ -d ${data}}"
@@ -144,14 +168,16 @@ api() {                           # $1 method  $2 path  [$3 data]
   err_file="$(mktemp)"
   if [ -n "${data}" ]; then
     out="$(curl "${CURL_OPTS[@]}" -X "${method}" \
-            -H 'Content-Type: application/json' -d "${data}" "${BASE_URL}${path}" 2>"${err_file}")" || rc=$?
+      -H 'Content-Type: application/json' -d "${data}" "${BASE_URL}${path}" 2>"${err_file}")" || rc=$?
   else
     out="$(curl "${CURL_OPTS[@]}" -X "${method}" "${BASE_URL}${path}" 2>"${err_file}")" || rc=$?
   fi
-  msg="$(head -c 300 "${err_file}" | tr '\n' ' ')"; rm -f "${err_file}"
+  msg="$(head -c 300 "${err_file}" | tr '\n' ' ')"
+  rm -f "${err_file}"
   if [ "${rc}" -ne 0 ]; then
     msg="${msg#curl: ("${rc}") }"
-    API_STATUS="-"; API_ERR="curl exit ${rc}: ${msg%% }"
+    API_STATUS="-"
+    API_ERR="curl exit ${rc}: ${msg%% }"
     return 0
   fi
   API_STATUS="$(printf '%s' "${out}" | tail -n1)"
@@ -159,21 +185,29 @@ api() {                           # $1 method  $2 path  [$3 data]
 }
 
 # ---- Escaping for the reports -------------------------------------------------
-json_esc() {                      # JSON string content: \ " and every control character
+json_esc() { # JSON string content: \ " and every control character
   local s="$1" i ch esc
-  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"
-  s="${s//$'\n'/\\n}"; s="${s//$'\r'/\\r}"; s="${s//$'\t'/\\t}"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
   for i in {1..31}; do
-    case "${i}" in 9|10|13) continue ;; esac
-    printf -v ch '%b' "\\0$(printf '%03o' "${i}")"; printf -v esc '\\u%04x' "${i}"
+    case "${i}" in 9 | 10 | 13) continue ;; esac
+    printf -v ch '%b' "\\0$(printf '%03o' "${i}")"
+    printf -v esc '\\u%04x' "${i}"
     s="${s//"${ch}"/${esc}}"
   done
   printf '%s' "${s}"
 }
-xml_esc() {                       # XML text/attribute content; XML 1.0 has no control characters
+xml_esc() { # XML text/attribute content; XML 1.0 has no control characters
   local s
   s="$(printf '%s' "$1" | tr -d '\000-\010\013\014\016-\037')"
-  s="${s//&/"&amp;"}"; s="${s//</"&lt;"}"; s="${s//>/"&gt;"}"; s="${s//\"/"&quot;"}"; s="${s//\'/"&apos;"}"
+  s="${s//&/"&amp;"}"
+  s="${s//</"&lt;"}"
+  s="${s//>/"&gt;"}"
+  s="${s//\"/"&quot;"}"
+  s="${s//\'/"&apos;"}"
   printf '%s' "${s}"
 }
 
@@ -187,16 +221,19 @@ record() {
   local status="${API_STATUS}" body="${API_BODY}"
   local ok="PASS" detail="status ${status}"
   if [ -n "${API_ERR}" ]; then
-    ok="FAIL"; detail="${API_ERR}"
+    ok="FAIL"
+    detail="${API_ERR}"
   elif [ "${status}" != "$5" ]; then
-    ok="FAIL"; detail="expected ${5}, got ${status}; ${body:0:120}"
+    ok="FAIL"
+    detail="expected ${5}, got ${status}; ${body:0:120}"
   elif [ -n "$6" ] && [[ "${body}" != *"$6"* ]]; then
-    ok="FAIL"; detail="status ${status}, body missing '${6}'; ${body:0:120}"
+    ok="FAIL"
+    detail="status ${status}, body missing '${6}'; ${body:0:120}"
   fi
   R_STATUS+=("${status}")
   R_OK+=("${ok}")
   R_DETAIL+=("${detail}")
-  [[ "${ok}" == "PASS" ]] && PASS=$((PASS+1)) || FAIL=$((FAIL+1))
+  [[ "${ok}" == "PASS" ]] && PASS=$((PASS + 1)) || FAIL=$((FAIL + 1))
 }
 
 # Cleanup hook: the created item is removed whatever happens after the create. It runs once
@@ -212,22 +249,22 @@ run_checks() {
   # Dry-run: preview the requests we *would* send, then stop (no pass/fail).
   if [ "${DRY_RUN}" = "true" ]; then
     log_info "planned requests against ${BASE_URL}${PREFIX}${HOST_HEADER:+ (Host: ${HOST_HEADER})} (dry-run — nothing will be sent):"
-    api GET  "${PREFIX}/health"      ""
-    api GET  "${PREFIX}/healthz"     ""
-    api POST "${PREFIX}/echo"        '{"text":"smoke"}'
-    api GET  "${PREFIX}/echo/history" ""
-    api GET  "${PREFIX}/items"       ""
-    api POST "${PREFIX}/items"       '{"name":"smoke-item","description":"ci smoke","is_active":true}'
+    api GET "${PREFIX}/health" ""
+    api GET "${PREFIX}/healthz" ""
+    api POST "${PREFIX}/echo" '{"text":"smoke"}'
+    api GET "${PREFIX}/echo/history" ""
+    api GET "${PREFIX}/items" ""
+    api POST "${PREFIX}/items" '{"name":"smoke-item","description":"ci smoke","is_active":true}'
     exit 0
   fi
   local p="${PREFIX}"
-  record "health (live)"      GET  "${p}/health"     "" 200 ""
-  record "healthz (always ok)" GET "${p}/healthz"    "" 200 ""
-  record "echo roundtrip"     POST "${p}/echo"       '{"text":"smoke"}' 201 "smoke"
-  record "echo history"       GET  "${p}/echo/history" "" 200 ""
-  record "items list"         GET  "${p}/items"      "" 200 ""
+  record "health (live)" GET "${p}/health" "" 200 ""
+  record "healthz (always ok)" GET "${p}/healthz" "" 200 ""
+  record "echo roundtrip" POST "${p}/echo" '{"text":"smoke"}' 201 "smoke"
+  record "echo history" GET "${p}/echo/history" "" 200 ""
+  record "items list" GET "${p}/items" "" 200 ""
   # items round-trip: create → read back → delete
-  record "item create"        POST "${p}/items" \
+  record "item create" POST "${p}/items" \
     '{"name":"smoke-item","description":"ci smoke","is_active":true}' 201 ""
   # If create succeeded, walk the returned id; otherwise skip the follow-ups.
   if [ "${R_OK[-1]}" = "PASS" ]; then
@@ -239,13 +276,17 @@ try:
     if type(i) in (str,int) and re.fullmatch(r"[A-Za-z0-9_-]+", str(i)): print(i)
 except Exception: pass' 2>/dev/null)"
     if [ -n "${id}" ]; then
-      CREATED_ID="${id}"; exit_hook_add smoke_cleanup
-      record "item get"        GET  "${p}/items/${id}" "" 200 "${id}"
-      record "item delete"     DELETE "${p}/items/${id}" "" 204 ""
-      case "${R_STATUS[-1]}" in 204|404) CREATED_ID="" ;; esac
+      CREATED_ID="${id}"
+      exit_hook_add smoke_cleanup
+      record "item get" GET "${p}/items/${id}" "" 200 "${id}"
+      record "item delete" DELETE "${p}/items/${id}" "" 204 ""
+      case "${R_STATUS[-1]}" in 204 | 404) CREATED_ID="" ;; esac
     else
-      R_NAME+=("item create id"); R_STATUS+=("-"); R_OK+=("FAIL")
-      R_DETAIL+=("item create: no usable id in the response"); FAIL=$((FAIL+1))
+      R_NAME+=("item create id")
+      R_STATUS+=("-")
+      R_OK+=("FAIL")
+      R_DETAIL+=("item create: no usable id in the response")
+      FAIL=$((FAIL + 1))
     fi
   fi
 }
@@ -255,9 +296,10 @@ report_txt() {
   printf '%s%-30s %-8s %-8s %s%s\n' "${C_BLD}" "CHECK" "STATUS" "RESULT" "DETAIL" "${C_RST}"
   local i
   for i in "${!R_NAME[@]}"; do
-    local color="${C_GREEN}"; [[ "${R_OK[$i]}" == "FAIL" ]] && color="${C_RED}"
-    printf '  %-28s %-8s %s%-8s%s %s\n' "${R_NAME[$i]}" "${R_STATUS[$i]}" \
-      "${color}" "${R_OK[$i]}" "${C_RST}" "${R_DETAIL[$i]}"
+    local color="${C_GREEN}"
+    [[ "${R_OK[${i}]}" == "FAIL" ]] && color="${C_RED}"
+    printf '  %-28s %-8s %s%-8s%s %s\n' "${R_NAME[${i}]}" "${R_STATUS[${i}]}" \
+      "${color}" "${R_OK[${i}]}" "${C_RST}" "${R_DETAIL[${i}]}"
   done
   echo
   log_info "summary: ${PASS} passed, ${FAIL} failed (base: ${BASE_URL}${PREFIX})"
@@ -268,9 +310,10 @@ report_json() {
   printf '{\n  "base_url": "%s",\n  "prefix": "%s",\n  "passed": %d, "failed": %d,\n  "checks": [\n' \
     "$(json_esc "${BASE_URL}")" "$(json_esc "${PREFIX}")" "${PASS}" "${FAIL}"
   for i in "${!R_NAME[@]}"; do
-    [[ "${first}" == "true" ]] || printf ',\n'; first="false"
+    [[ "${first}" == "true" ]] || printf ',\n'
+    first="false"
     printf '    {"name": "%s", "status": "%s", "result": "%s", "detail": "%s"}' \
-      "$(json_esc "${R_NAME[$i]}")" "$(json_esc "${R_STATUS[$i]}")" "${R_OK[$i]}" "$(json_esc "${R_DETAIL[$i]}")"
+      "$(json_esc "${R_NAME[${i}]}")" "$(json_esc "${R_STATUS[${i}]}")" "${R_OK[${i}]}" "$(json_esc "${R_DETAIL[${i}]}")"
   done
   printf '\n  ]\n}\n'
 }
@@ -280,10 +323,10 @@ report_junit() {
   printf '<?xml version="1.0" encoding="UTF-8"?>\n'
   printf '<testsuite name="smoke-test" tests="%d" failures="%d" errors="0">\n' "${total}" "${FAIL}"
   for i in "${!R_NAME[@]}"; do
-    printf '  <testcase name="%s" time="0">\n' "$(xml_esc "${R_NAME[$i]}")"
-    if [ "${R_OK[$i]}" = "FAIL" ]; then
+    printf '  <testcase name="%s" time="0">\n' "$(xml_esc "${R_NAME[${i}]}")"
+    if [ "${R_OK[${i}]}" = "FAIL" ]; then
       printf '    <failure message="%s">expected status %s</failure>\n' \
-        "$(xml_esc "${R_DETAIL[$i]}")" "$(xml_esc "${R_STATUS[$i]}")"
+        "$(xml_esc "${R_DETAIL[${i}]}")" "$(xml_esc "${R_STATUS[${i}]}")"
     fi
     printf '  </testcase>\n'
   done
@@ -292,10 +335,10 @@ report_junit() {
 
 emit_report() {
   case "${FORMAT}" in
-    json)  report_json ;;
+    json) report_json ;;
     junit) report_junit ;;
-    txt)   report_txt ;;
-    *)     die "unknown --format ${FORMAT} (use txt|json|junit)" ;;
+    txt) report_txt ;;
+    *) die "unknown --format ${FORMAT} (use txt|json|junit)" ;;
   esac
 }
 
@@ -308,12 +351,15 @@ else
   lib_banner "smoke-test" "base=${BASE_URL}  prefix=${PREFIX}  format=${FORMAT}"
 fi
 need_cmd curl
-[ "${DRY_RUN}" = "true" ] || need_cmd python3   # the item round-trip reads the created id with it
+[ "${DRY_RUN}" = "true" ] || need_cmd python3 # the item round-trip reads the created id with it
 run_checks
 
 report="$(emit_report)"
 echo "${report}"
-[ -n "${OUT_FILE}" ] && { printf '%s\n' "${report}" > "${OUT_FILE}"; log_ok "report written to ${OUT_FILE}"; }
+[ -n "${OUT_FILE}" ] && {
+  printf '%s\n' "${report}" >"${OUT_FILE}"
+  log_ok "report written to ${OUT_FILE}"
+}
 
 [ "${FAIL}" -eq 0 ] || exit 1
 exit 0
