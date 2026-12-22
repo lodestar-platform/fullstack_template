@@ -36,14 +36,20 @@ EOS
 
 parse_common_flags "$@"
 set -- "${LIB_ARGS[@]+"${LIB_ARGS[@]}"}"
-[[ $# -ge 1 ]] || { usage >&2; exit 2; }
+[[ $# -ge 1 ]] || {
+  usage >&2; exit 2
+}
 pidfile="$1"
 shift
 for port in "$@"; do
-  [[ "${port}" =~ ^[0-9]+$ ]] || { usage >&2; exit 2; }
+  [[ "${port}" =~ ^[0-9]+$ ]] || {
+    usage >&2; exit 2
+  }
 done
 wait_seconds="${STOP_STACK_WAIT_SECONDS:-60}"
-[[ "${wait_seconds}" =~ ^[0-9]+$ ]] || { usage >&2; exit 2; }
+[[ "${wait_seconds}" =~ ^[0-9]+$ ]] || {
+  usage >&2; exit 2
+}
 need_tool ss ps
 kill_cmd="${STOP_STACK_KILL:-kill}"
 

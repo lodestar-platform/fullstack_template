@@ -87,15 +87,15 @@ switches() {
   switches renovate renovate.json5 renovate.json
 }
 
-@test "a change that matches no pattern prints seven lines, all false" {
+@test "a change that matches no pattern prints eight lines, all false" {
   changes_for notes.txt
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate)" ]
+  [ "${output}" = "$(printf '%s=false\n' backend frontend frontend_astro pins images kind docs renovate)" ]
 }
 
-@test "the seven lines come in the order backend frontend pins images kind docs renovate" {
+@test "the eight lines come in the order backend frontend frontend_astro pins images kind docs renovate" {
   changes_for src/a.py
-  [ "$(cut -d= -f1 <<<"${output}" | tr '\n' ' ')" = "backend frontend pins images kind docs renovate " ]
+  [ "$(cut -d= -f1 <<<"${output}" | tr '\n' ' ')" = "backend frontend frontend_astro pins images kind docs renovate " ]
 }
 
 @test "a deleted file starts the docs job, and only it" {
@@ -120,16 +120,16 @@ switches() {
   [ "$(answer backend)" = false ]
 }
 
-@test "an empty diff prints seven times false and exits 0" {
+@test "an empty diff prints eight times false and exits 0" {
   changes_for
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate)" ]
+  [ "${output}" = "$(printf '%s=false\n' backend frontend frontend_astro pins images kind docs renovate)" ]
 }
 
-@test "--all prints seven times true" {
+@test "--all prints eight times true" {
   run --separate-stderr bash "${SCRIPT}" --all
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=true\n' backend frontend pins images kind docs renovate)" ]
+  [ "${output}" = "$(printf '%s=true\n' backend frontend frontend_astro pins images kind docs renovate)" ]
   [ -z "${stderr}" ]
 }
 
@@ -230,8 +230,8 @@ check_case() {
   for line in "$@"; do
     mark="${line%% *}" path="${line#? }"
     case "${mark}" in
-      M | D) store "${repo}" "${path}" "old ${path}" ;;
-      R) store "${repo}" "${path%%$'\t'*}" "moved ${path%%$'\t'*}" ;;
+    M | D) store "${repo}" "${path}" "old ${path}" ;;
+    R) store "${repo}" "${path%%$'\t'*}" "moved ${path%%$'\t'*}" ;;
     esac
   done
   printf 'readme\n' >"${repo}/README.txt"
@@ -240,13 +240,13 @@ check_case() {
   for line in "$@"; do
     mark="${line%% *}" path="${line#? }"
     case "${mark}" in
-      M | A) store "${repo}" "${path}" "new ${path}" ;;
-      D) rm "${repo}/${path}" ;;
-      R)
-        old="${path%%$'\t'*}" new="${path#*$'\t'}"
-        mkdir -p "${repo}/$(dirname "${new}")"
-        git -C "${repo}" mv "${old}" "${new}"
-        ;;
+    M | A) store "${repo}" "${path}" "new ${path}" ;;
+    D) rm "${repo}/${path}" ;;
+    R)
+      old="${path%%$'\t'*}" new="${path#*$'\t'}"
+      mkdir -p "${repo}/$(dirname "${new}")"
+      git -C "${repo}" mv "${old}" "${new}"
+      ;;
     esac
   done
   git -C "${repo}" add .
@@ -272,16 +272,16 @@ store() {
   local -a paths=()
   while IFS= read -r line || [[ -n "${line}" ]]; do
     case "${line}" in
-      "#"* | "") continue ;;
-      "case "*)
-        if [[ -n "${answers}" ]]; then
-          check_case "${answers}" "${paths[@]+"${paths[@]}"}"
-          n=$((n + 1))
-        fi
-        answers="${line#case }"
-        paths=()
-        ;;
-      *) paths+=("${line}") ;;
+    "#"* | "") continue ;;
+    "case "*)
+      if [[ -n "${answers}" ]]; then
+        check_case "${answers}" "${paths[@]+"${paths[@]}"}"
+        n=$((n + 1))
+      fi
+      answers="${line#case }"
+      paths=()
+      ;;
+    *) paths+=("${line}") ;;
     esac
   done <"${fixtures}"
   check_case "${answers}" "${paths[@]+"${paths[@]}"}"

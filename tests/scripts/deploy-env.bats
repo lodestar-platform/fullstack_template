@@ -1116,97 +1116,97 @@ jq_changes_values() {
 astro_env() {
   export STUB_FRONTEND_KIND=astro STUB_RENDERED="backend frontend=frontend-astro"
   export DEPLOY_IMAGES=backend,frontend-astro
-  export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"$D\"}"
+  export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"${D}\"}"
 }
 
 @test "a deploy whose image list lacks the chosen kind's image stops before it changes anything" {
   astro_env
-  DEPLOY_IMAGES=backend,frontend run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"frontend.kind astro"* && "$output" == *"frontend-astro"* ]]
-  run grep -E "^(kubectl|curl)|helm (upgrade|history|rollback)" "$LOG"
-  [ "$status" -ne 0 ]
-  [ ! -e "$WORK_DIR/image-values.json.tmp" ]
+  DEPLOY_IMAGES=backend,frontend run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"frontend.kind astro"* && "${output}" == *"frontend-astro"* ]]
+  run grep -E "^(kubectl|curl)|helm (upgrade|history|rollback)" "${LOG}"
+  [ "${status}" -ne 0 ]
+  [ ! -e "${WORK_DIR}/image-values.json.tmp" ]
 }
 
 @test "the same stop applies to a render only" {
   astro_env
-  DEPLOY_IMAGES=backend DEPLOY_RENDER_ONLY="$BATS_TEST_TMPDIR/render.yaml" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"frontend-astro"* ]]
-  [ ! -e "$BATS_TEST_TMPDIR/render.yaml" ]
+  DEPLOY_IMAGES=backend DEPLOY_RENDER_ONLY="${BATS_TEST_TMPDIR}/render.yaml" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"frontend-astro"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/render.yaml" ]
 }
 
 @test "astro: frontend-astro is deployed by digest, pulled, and verified as the frontend component" {
   astro_env
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.images["frontend-astro"].digest' "$WORK_DIR/image-values.json")" = "$D" ]
-  [ "$(jq -r '.images["frontend-astro"].repository' "$WORK_DIR/image-values.json")" = "o/r/frontend-astro" ]
-  grep -q "^verify COMPONENTS=backend frontend " "$LOG"
-  grep -q "^verify-env FRONTEND=$D" "$LOG"
-  grep -q "manifests/$D" <(grep "frontend-astro" "$LOG")
-  grep -q "helm upgrade --install svc charts/x" "$LOG"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.images["frontend-astro"].digest' "${WORK_DIR}/image-values.json")" = "${D}" ]
+  [ "$(jq -r '.images["frontend-astro"].repository' "${WORK_DIR}/image-values.json")" = "o/r/frontend-astro" ]
+  grep -q "^verify COMPONENTS=backend frontend " "${LOG}"
+  grep -q "^verify-env FRONTEND=${D}" "${LOG}"
+  grep -q "manifests/${D}" <(grep "frontend-astro" "${LOG}")
+  grep -q "helm upgrade --install svc charts/x" "${LOG}"
 }
 
 @test "astro: the Next.js image in the list is neither deployed nor verified" {
   astro_env
   DEPLOY_IMAGES=backend,frontend,frontend-astro \
-    DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.images.frontend.digest // "none"' "$WORK_DIR/image-values.json")" = "none" ]
-  [[ "$output" == *"frontend: not run by this release"* ]]
-  grep -q "^verify COMPONENTS=backend frontend " "$LOG"
-  [ "$(grep -c "^verify COMPONENTS" "$LOG")" -eq 1 ]
+    DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.images.frontend.digest // "none"' "${WORK_DIR}/image-values.json")" = "none" ]
+  [[ "${output}" == *"frontend: not run by this release"* ]]
+  grep -q "^verify COMPONENTS=backend frontend " "${LOG}"
+  [ "$(grep -c "^verify COMPONENTS" "${LOG}")" -eq 1 ]
 }
 
 @test "astro: its digest is still required" {
   astro_env
-  DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"FRONTEND_ASTRO_IMAGE_DIGEST"* ]]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FRONTEND_ASTRO_IMAGE_DIGEST"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "nextjs: frontend-astro in the list is deployed by digest as an optional image, not verified" {
   DEPLOY_IMAGES=backend,frontend,frontend-astro \
-    DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"frontend-astro: not rendered by this release (feature off)"* ]]
-  grep -q "^verify COMPONENTS=backend frontend " "$LOG"
+    DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"frontend-astro: not rendered by this release (feature off)"* ]]
+  grep -q "^verify COMPONENTS=backend frontend " "${LOG}"
 }
 
 @test "nextjs: a list without frontend-astro still deploys, as before" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
 }
 
 @test "nextjs: a list with frontend-astro but without frontend stops before it changes anything" {
   DEPLOY_IMAGES=backend,frontend-astro \
-    DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"frontend.kind nextjs"* && "$output" == *"must list frontend"* ]]
-  run grep -E "^(kubectl|curl)|helm (upgrade|history|rollback)" "$LOG"
-  [ "$status" -ne 0 ]
+    DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"frontend.kind nextjs"* && "${output}" == *"must list frontend"* ]]
+  run grep -E "^(kubectl|curl)|helm (upgrade|history|rollback)" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "nextjs: a list that names neither frontend id is unchanged (backend only)" {
-  DEPLOY_IMAGES=backend DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q "helm upgrade --install svc charts/x" "$LOG"
+  DEPLOY_IMAGES=backend DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "helm upgrade --install svc charts/x" "${LOG}"
 }
 
 @test "both ids listed: a switch in either direction needs no list edit, the other id is skipped" {
   export DEPLOY_IMAGES=backend,frontend,frontend-astro
-  export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"$D\"}"
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q "^verify COMPONENTS=backend frontend " "$LOG"
-  [ "$(jq -r '.images.frontend.digest' "$WORK_DIR/image-values.json")" = "$D" ]
-  : > "$LOG"
-  STUB_FRONTEND_KIND=astro STUB_RENDERED="backend frontend=frontend-astro" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"frontend: not run by this release"* ]]
-  grep -q "^verify-env FRONTEND=$D" "$LOG"
+  export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_ASTRO_IMAGE_DIGEST\":\"${D}\"}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "^verify COMPONENTS=backend frontend " "${LOG}"
+  [ "$(jq -r '.images.frontend.digest' "${WORK_DIR}/image-values.json")" = "${D}" ]
+  : >"${LOG}"
+  STUB_FRONTEND_KIND=astro STUB_RENDERED="backend frontend=frontend-astro" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"frontend: not run by this release"* ]]
+  grep -q "^verify-env FRONTEND=${D}" "${LOG}"
 }

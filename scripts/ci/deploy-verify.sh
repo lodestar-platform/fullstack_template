@@ -113,14 +113,15 @@ SERVICE_NAME="${SERVICE_NAME:-${RELEASE}}"
 # The default list: backend and frontend, but the backend alone for a release that renders no frontend
 # (frontend.kind none). The release's manifest tells; FRONTEND_KIND (none or nextjs) overrides it, and
 # a manifest that cannot be read keeps the default (check 1 and 2 then report the release).
-if [[ -z "$COMPONENTS" ]]; then
+if [[ -z "${COMPONENTS}" ]]; then
   COMPONENTS="backend frontend"
   kind="${FRONTEND_KIND:-}"
-  if [[ -z "$kind" ]]; then
-    manifest="$(timeout --kill-after=2 "${DEPLOY_REQUEST_TIMEOUT_SECONDS:-30}" helm get manifest "$RELEASE" -n "$NAMESPACE" 2>/dev/null)" || manifest=""
-    if [[ -n "$manifest" ]] && ! manifest::has_component frontend <<<"$manifest"; then kind=none; fi
+  if [[ -z "${kind}" ]]; then
+    # shellcheck disable=SC2033  # the real helm: the wrapper of that name lives in a later subshell
+    manifest="$(timeout --kill-after=2 "${DEPLOY_REQUEST_TIMEOUT_SECONDS:-30}" helm get manifest "${RELEASE}" -n "${NAMESPACE}" 2>/dev/null)" || manifest=""
+    if [[ -n "${manifest}" ]] && ! manifest::has_component frontend <<<"${manifest}"; then kind=none; fi
   fi
-  [[ "$kind" != none ]] || COMPONENTS="backend"
+  [[ "${kind}" != none ]] || COMPONENTS="backend"
 fi
 
 # The list is split on blanks, tabs and newlines: read -a does no pathname expansion.
@@ -215,7 +216,7 @@ migs="$(
     if ((rc == 124 || rc == 137)); then echo "no answer to ${question} within ${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" >&2; fi
     return "${rc}"
   }
-  # shellcheck disable=SC2329  # called by migration-job-lib.sh
+  # shellcheck disable=SC2329,SC2032  # called by migration-job-lib.sh; the timeout above runs the real helm
   helm() { limited "helm get manifest ${RELEASE}" helm "$@"; }
   # shellcheck disable=SC2329  # called by migration-job-lib.sh
   kubectl() { limited "kubectl get job (${NAMESPACE})" kubectl "$@"; }

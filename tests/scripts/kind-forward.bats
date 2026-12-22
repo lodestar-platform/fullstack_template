@@ -67,7 +67,7 @@ esac
 STUB
   # helm get manifest: the release's objects, with the component labels the chart renders. STUB_NO_FRONTEND:
   # no frontend in it (frontend.kind none); STUB_WAF: a WAF; STUB_HELM_FAIL: it cannot be read.
-  cat > "$B/helm" <<'STUB'
+  cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
 echo "helm $*" >> "$LOG"
 [[ -z "${STUB_HELM_FAIL:-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
@@ -136,50 +136,50 @@ all_stopped() {
 }
 
 @test "a release without a frontend forwards the backend alone and the smoke URL is the API's" {
-  STUB_NO_FRONTEND=1 run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"BACKEND_PORT=40001"* ]]
-  [[ "$output" == *"PUBLIC_PORT=40001"* && "$output" == *"PUBLIC_URL=http://127.0.0.1:40001"* ]]
-  [[ "$output" == *"SMOKE_BASE_URL=http://127.0.0.1:40001"* && "$output" == *"DAST_TARGET_URL=http://127.0.0.1:40001"* ]]
-  [[ "$output" != *"FRONTEND_PORT"* && "$output" != *"NEXT_DEPLOYMENT_ID"* ]]
-  run grep -E "service/your-service-name-frontend|crictl|^node " "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_NO_FRONTEND=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"BACKEND_PORT=40001"* ]]
+  [[ "${output}" == *"PUBLIC_PORT=40001"* && "${output}" == *"PUBLIC_URL=http://127.0.0.1:40001"* ]]
+  [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40001"* && "${output}" == *"DAST_TARGET_URL=http://127.0.0.1:40001"* ]]
+  [[ "${output}" != *"FRONTEND_PORT"* && "${output}" != *"NEXT_DEPLOYMENT_ID"* ]]
+  run grep -E "service/your-service-name-frontend|crictl|^node " "${LOG}"
+  [ "${status}" -ne 0 ]
   all_stopped
 }
 
 @test "a release without a frontend but with a WAF makes the WAF forward public" {
-  STUB_NO_FRONTEND=1 STUB_WAF=1 run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"BACKEND_PORT=40001"* && "$output" == *"PUBLIC_PORT=40002"* ]]
-  [[ "$output" == *"SMOKE_BASE_URL=http://127.0.0.1:40002"* ]]
-  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-waf :8000" "$LOG"
-  grep -q "curl .*http://127.0.0.1:40002/api/v1/health" "$LOG"
+  STUB_NO_FRONTEND=1 STUB_WAF=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"BACKEND_PORT=40001"* && "${output}" == *"PUBLIC_PORT=40002"* ]]
+  [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40002"* ]]
+  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-waf :8000" "${LOG}"
+  grep -q "curl .*http://127.0.0.1:40002/api/v1/health" "${LOG}"
   all_stopped
 }
 
 @test "a release whose manifest has a frontend but whose frontend Deployment is gone fails and runs nothing against the API alone" {
-  STUB_FRONTEND_GONE=1 run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -ne 0 ]
-  [[ "$output" != *"BACKEND_PORT"* && "$output" != *"SMOKE_BASE_URL"* ]]
+  STUB_FRONTEND_GONE=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"BACKEND_PORT"* && "${output}" != *"SMOKE_BASE_URL"* ]]
   all_stopped
 }
 
 @test "a manifest that cannot be read is an error naming the release, before any forward" {
-  STUB_HELM_FAIL=1 run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"your-service-name"*"manifest"* ]]
-  [[ "$output" != *"BACKEND_PORT"* ]]
-  run grep -q "port-forward" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_HELM_FAIL=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"your-service-name"*"manifest"* ]]
+  [[ "${output}" != *"BACKEND_PORT"* ]]
+  run grep -q "port-forward" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "the manifest is read once, as the deployer, in the app namespace, with the request limit" {
-  run bash "$SCRIPT" -- "$SHOW"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c "^helm " "$LOG")" -eq 1 ]
-  grep -q "^helm .*--kube-as your-deployer-local --kube-as-group system:authenticated.* get manifest your-service-name" "$LOG"
-  grep -q -- "-n your-service-name-local" "$LOG"
-  grep -q "^timeout 30 helm " "$LOG"
+  run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "^helm " "${LOG}")" -eq 1 ]
+  grep -q "^helm .*--kube-as your-deployer-local --kube-as-group system:authenticated.* get manifest your-service-name" "${LOG}"
+  grep -q -- "-n your-service-name-local" "${LOG}"
+  grep -q "^timeout 30 helm " "${LOG}"
 }
 
 @test "two runs in a row with RUNNER_TEMP set each export their own ports" {

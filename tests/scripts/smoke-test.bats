@@ -32,12 +32,12 @@ STUB
 }
 
 @test "the smoke test asks the API only, so a release with no frontend passes against the API's own URL" {
-  run bash "$SCRIPT" --base-url http://127.0.0.1:9
-  calls="$(grep -c -- '%{http_code}' "$LOG")"
-  [ "$calls" -ge 6 ]
-  [ "$(grep -c -- 'http://127.0.0.1:9/api/' "$LOG")" -eq "$calls" ]
-  run grep -ci frontend "$LOG"
-  [ "$output" = "0" ]
+  run bash "${SCRIPT}" --base-url http://127.0.0.1:9
+  calls="$(grep -c -- '%{http_code}' "${LOG}")"
+  [ "${calls}" -ge 6 ]
+  [ "$(grep -c -- 'http://127.0.0.1:9/api/' "${LOG}")" -eq "${calls}" ]
+  run grep -ci frontend "${LOG}"
+  [ "${output}" = "0" ]
 }
 
 @test "without --host no Host header is set" {
