@@ -246,7 +246,7 @@ Correctness / conventions
 Gates
 - [ ] Backend:  make check && make test   → green
 - [ ] Frontend: pnpm run format-check && pnpm run lint && pnpm run typecheck && pnpm run test → green
-- [ ] shellcheck clean.
+- [ ] shellcheck clean; a new or changed shell script follows the rules in [`wiki/scripts.md`](wiki/scripts.md) (`bats tests/scripts/shell-standard.bats`).
 
 Safety / hygiene
 - [ ] No secrets, real internal URLs, or project IDs in code, tests, docs, or examples.
