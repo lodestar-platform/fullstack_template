@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# bats-group: kind
 # -----------------------------------------------------------------------------
 # kind-up.bats — scripts/kind-up.sh against stub kind and docker that record their arguments: it creates,
 # reuses or deletes the cluster fst only, always with --name fst and its own kubeconfig, and never lists
