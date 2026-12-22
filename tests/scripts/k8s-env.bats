@@ -140,6 +140,26 @@ refused_unseen() {
   run ! grep -q "apply\|upgrade" "$LOG"
 }
 
+@test "apply --env local sets edge.mode=tunnel for helm only, and says there is no route" {
+  run bash "$SCRIPT" apply --env local --release svc --no-wait
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"port-forward"* ]]
+  grep "^helm upgrade --install svc" "$LOG" | grep -q -- "--set edge.mode=tunnel"
+  run ! grep -q "^helm template.*edge.mode" "$LOG"
+}
+
+@test "apply for another environment sets no edge.mode" {
+  run bash "$SCRIPT" apply --env dev --release svc --no-wait
+  [ "$status" -eq 0 ]
+  run ! grep -q "edge.mode" "$LOG"
+}
+
+@test "apply --env local: a caller's --set edge.mode comes after ours, so it wins" {
+  run bash "$SCRIPT" apply --env local --release svc --no-wait --set edge.mode=ingress
+  [ "$status" -eq 0 ]
+  grep "^helm upgrade --install svc" "$LOG" | grep -q -- "--set edge.mode=tunnel --set edge.mode=ingress"
+}
+
 @test "a release that still owns its Namespaces is first moved with migrate-to-bootstrap.sh" {
   STUB_MANIFEST=$'---\nkind: Namespace\nmetadata:\n  name: svc-qa\n---\nkind: Role' run bash "$SCRIPT" apply --env qa --release svc --no-wait
   [ "$status" -eq 0 ]
