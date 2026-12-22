@@ -195,6 +195,10 @@ Run these before every commit / PR. The exact commands (verified against this re
 (formats, fixes lint, regenerates the env-docs block); run it first. `mypy` runs with no path args (config-driven). Full table + raw commands + marker
 model: [`wiki/code-quality.md`](wiki/code-quality.md).
 
+After a commit that only reformats by tool merges, add its full SHA, with a comment line naming it, to
+[`.git-blame-ignore-revs`](.git-blame-ignore-revs). For a local `git blame` to skip those commits, run
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your clone.
+
 **Frontend (from `frontend/`):**
 
 | Gate | Command | CI job |
