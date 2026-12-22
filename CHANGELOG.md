@@ -20,6 +20,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **The pnpm version check moved to `scripts/ci/check-pnpm-version.mjs`,** because every project uses it, not only `frontend/`. Run it from a project folder: `node ../scripts/ci/check-pnpm-version.mjs`.
 - **The path filter of `ci.yml` is a script you can run here.** `scripts/ci/changes.sh BASE HEAD` prints which jobs the change starts (`backend=`, `frontend=`, `pins=`, `images=`, `kind=`, `docs=`, `renovate=`, each `true` or `false`), and `scripts/ci/changes.sh --all` prints every line true. The answers are the same as before, and a test replays the last 30 merged changes against the old ones.
 
 ### Fixed
