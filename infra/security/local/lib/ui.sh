@@ -10,6 +10,9 @@
 # command and every view shares one vocabulary instead of each site inventing an
 # ad-hoc printf. That is the "centralized" goal: change the look in one file.
 #
+# Why a library of its own, not scripts/lib/common.sh: the frozen _helpers.sh is a contract that
+# adopted services carry, so the folder's code builds on it and sources nothing outside the folder.
+#
 # It only affects the LOCAL process. The seven CI scripts run as their own
 # subprocesses (invoked verbatim) and keep the frozen styling byte-for-byte —
 # the CI log must not change just because the laptop experience is prettier.

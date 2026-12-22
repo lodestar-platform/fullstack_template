@@ -53,7 +53,7 @@ local adaptation lives under `infra/security/local/`.
 Run all four; a scanner is done only when all are green.
 
 - **bats (runner behavior):**
-  - all: `LIB_TS=0 bats infra/security/local/tests/` (the CI form, the `repo` job of `ci.yml`) — or locally `bats infra/security/local/tests/`.
+  - all: `LIB_TS=0 scripts/ci/run-bats.sh infra/security/local/tests/` (the CI form, the `repo` job of `ci.yml`) — or locally `bats infra/security/local/tests/`.
   - one file: `bats infra/security/local/tests/scan-<name>.bats`.
 - **pytest (config/artifact contract):** `pytest tests/supply_chain/test_ci_security_jobs.py`
   (whole suite: `make test`, unit + integration + e2e; its exact command is in the Makefile;

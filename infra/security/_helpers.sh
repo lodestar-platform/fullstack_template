@@ -26,6 +26,9 @@
 #
 # Usage:
 #   source "$(dirname "$0")/_helpers.sh"
+#
+# Why not scripts/lib/common.sh: this library is a frozen contract that adopted services carry
+# with the scripts in this folder, so it must not depend on anything outside the folder.
 # -----------------------------------------------------------------------------
 
 # Guard against double-sourcing so re-sourcing stays idempotent.
