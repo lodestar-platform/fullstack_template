@@ -882,7 +882,7 @@ reads_refused() {
 @test "the upload stand-in prints each path with its count, and fails on no file only with if-no-files-found error" {
   local scratch="${BATS_TEST_TMPDIR}/sc"
   mkdir -p "${scratch}/clone/.github" "${scratch}/up"
-  cp -r "${WORK}/.github/workflows" "${scratch}/clone/.github/"
+  cp -R "${WORK}/.github/workflows" "${scratch}/clone/.github/"
   run bash -c 'source "$1"; SCRATCH="$2"; upload_stand_in "$3"; printf "%s\n" "${UPLOAD_REFS[@]}"' _ "${SCRIPT}" "${scratch}" "${scratch}/up"
   [ "${status}" -eq 0 ]
   [ "${output}" = "$(grep -rhoE 'actions/upload-artifact@[A-Za-z0-9._-]+' "${WORK}/.github" | sort -u)" ]
@@ -2224,7 +2224,7 @@ commit_file() {
     git -C "${WORK}" reset -q --hard "${orig}"
     f="$(basename "${d}")"
     mkdir -p "${WORK}/elsewhere"
-    cp -r "${WORK}/${d}/." "${WORK}/elsewhere/"
+    cp -R "${WORK}/${d}/." "${WORK}/elsewhere/"
     printf 'touch %q\n' "${marker}" >>"${WORK}/elsewhere/$([[ "${f}" == ci ]] && echo changes.sh || echo common.sh)"
     git -C "${WORK}" rm -rq "${d}"
     ln -s ../../elsewhere "${WORK}/${d}"
