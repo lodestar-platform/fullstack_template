@@ -31,3 +31,9 @@ overrides:
   # svgo 4.1 asks for css-what 7, which has three advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
   # GHSA-9j36-46c5-8qff). 8.1 fixes them. Remove this entry when svgo depends on css-what 8.
   css-what: '>=8.1.0 <9'
+  # svgo 4.1 asks for css-select 6, which keeps domutils on 3.x, and domutils up to 4.0.2 has six advisories
+  # (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf, GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj,
+  # GHSA-pvqx-4ghw-x6gp). css-select 7 accepts domutils 4, and 4.1 fixes them. Remove the css-select entry when svgo
+  # depends on css-select 7, and the domutils entry when css-select itself requires 4.1 or newer.
+  css-select: '>=7.0.0 <8'
+  domutils: '>=4.1.0 <5'
