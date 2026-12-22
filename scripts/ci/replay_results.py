@@ -70,7 +70,7 @@ _TAIL = 15
 _NOT_FOUND_EXIT = 127
 _KILLED_EXIT = 137
 _EXIT = re.compile(r"exitcode '(\d+)'")
-_NOT_FOUND = re.compile(r"([^\s:]+): command not found")
+_NOT_FOUND = re.compile(r"(?<![^\s:])([^\s:]+): command not found")
 _PLATFORM = re.compile(r"-P ([^=\s]+)=")
 _CONDITION = re.compile(r"due to '(.*)'")
 _NO_RESULT = "act gave no result for the job"
@@ -405,7 +405,7 @@ def _port_taken(e: dict[str, Any]) -> str:
 
 
 _COLOUR = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_PYTEST = re.compile(r"^(?:=+ )?((?:\d+ \w+(?:, )?)+|no tests ran) in [\d.]+s\b")
+_PYTEST = re.compile(r"^(?:=+ )?(\d+ [a-z]+(?:, \d+ [a-z]+)*|no tests ran) in [\d.]+s\b")
 _PYTEST_WORDS = {
     "passed",
     "failed",

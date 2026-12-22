@@ -511,6 +511,20 @@ def test_counts_read_the_lines_of_each_scanner(lines: list[str], want: dict[str,
     assert rr.counts(output(*lines)) == want
 
 
+def test_a_long_line_of_numbers_is_read_at_once() -> None:
+    """A pattern that can split digits in many ways never ends on such a line (py/redos)."""
+    code = (
+        "import sys\nsys.path.insert(0, sys.argv[1])\n"
+        "from replay_results import _line_counts\n"
+        "print(_line_counts('0 ' + '000 ' * 5000 + 'x'))"
+    )
+    folder = str(Path(rr.__file__).parent)
+    done = subprocess.run(
+        [sys.executable, "-c", code, folder], capture_output=True, text=True, timeout=20, check=True
+    )
+    assert done.stdout.strip() == "[]"
+
+
 def test_counts_add_up_over_several_steps_and_ignore_other_events() -> None:
     events = [*output("Tests  2 passed (2)"), {"msg": "Tests  9 passed (9)"}]
     events += output("Tests  3 passed (3)")
