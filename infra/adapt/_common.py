@@ -46,9 +46,11 @@ def norm_rel(p: Path) -> str:
 
 
 # The file types the adapters rewrite (the default of every --include-exts flag). .lock is uv.lock,
-# which names the project; .snap is a helm-unittest snapshot, which names the chart's objects.
+# which names the project; .snap is a helm-unittest snapshot, which names the chart's objects. .txt
+# holds lists and test fixtures, which name paths of the package and the chart.
 DEFAULT_INCLUDE_EXTS: Final = (
     ".py,.sh,.yml,.yaml,.toml,.cfg,.ini,.env,.def,.json,.json5,.ts,.tsx,.bats,.md,.mdx,.lock,.snap"
+    ",.txt"
 )
 EXCLUDES_FILE: Final = Path(__file__).with_name("excludes.txt")
 
