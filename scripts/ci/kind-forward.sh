@@ -175,7 +175,7 @@ backend_port="" frontend_port="" waf_port=""
 # The release's own manifest says what it has (frontend.kind none renders no frontend): a frontend the
 # manifest has but the cluster lost is an error below, never an API-only run. Without a frontend the public
 # forward is what serves the API (the WAF when the manifest has one, else the backend); no deployment id.
-manifest="$(limited helm --kube-context "${CONTEXT}" --kube-as "${deployer}" --kube-as-group "${GROUP}" -n "${NAMESPACE}" get manifest "${RELEASE}")" ||
+manifest="$(limited helm --kube-context "${CONTEXT}" --kube-as-user "${deployer}" --kube-as-group "${GROUP}" -n "${NAMESPACE}" get manifest "${RELEASE}")" ||
   die "kind-forward: cannot read the manifest of release ${RELEASE} in ${NAMESPACE} (helm get manifest)"
 forward backend "/api/${API_VERSION}/health"
 if ! manifest::has_component frontend <<<"${manifest}"; then

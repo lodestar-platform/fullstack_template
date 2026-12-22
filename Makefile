@@ -810,7 +810,8 @@ kind-smoke:
 	scripts/ci/kind-forward.sh $(MAKE) smoke-test
 
 kind-e2e:
-	cd $(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend) && ../scripts/ci/kind-forward.sh $(PNPM) run test:e2e
+	cd $(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend) && ../scripts/ci/kind-forward.sh \
+	  $(if $(filter astro,$(KIND_FRONTEND)),sh -c ': "$${E2E_TARGET_URL:?the release on fst does not run the static frontend}"; exec "$$@"' sh) $(PNPM) run test:e2e
 
 kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \

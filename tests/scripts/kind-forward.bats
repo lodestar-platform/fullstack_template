@@ -70,6 +70,13 @@ STUB
   cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
 echo "helm $*" >> "$LOG"
+# Like the real helm: an unknown flag is an error (a wrong one passed the stand-in once).
+for a in "$@"; do
+  case "$a" in
+    --kube-context | --kube-as-user | --kube-as-group) ;;
+    --*) echo "Error: unknown flag: $a" >&2; exit 1 ;;
+  esac
+done
 [[ -z "${STUB_HELM_FAIL:-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
 for c in backend ${STUB_NO_FRONTEND:-frontend} ${STUB_WAF:+waf}; do
   printf -- '---\nkind: Deployment\nmetadata:\n  name: x-%s\n  labels:\n    app.kubernetes.io/component: %s\n' "$c" "$c"
@@ -177,7 +184,7 @@ all_stopped() {
   run bash "${SCRIPT}" -- "${SHOW}"
   [ "${status}" -eq 0 ]
   [ "$(grep -c "^helm " "${LOG}")" -eq 1 ]
-  grep -q "^helm .*--kube-as your-deployer-local --kube-as-group system:authenticated.* get manifest your-service-name" "${LOG}"
+  grep -q "^helm .*--kube-as-user your-deployer-local --kube-as-group system:authenticated.* get manifest your-service-name" "${LOG}"
   grep -q -- "-n your-service-name-local" "${LOG}"
   grep -q "^timeout 30 helm " "${LOG}"
 }
