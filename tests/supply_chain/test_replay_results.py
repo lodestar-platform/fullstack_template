@@ -518,7 +518,7 @@ def test_a_long_line_of_numbers_is_read_at_once() -> None:
         "from replay_results import _line_counts\n"
         "print(_line_counts('0 ' + '000 ' * 5000 + 'x'))"
     )
-    folder = str(Path(rr.__file__).parent)
+    folder = str(SCRIPT.parent)
     done = subprocess.run(
         [sys.executable, "-c", code, folder], capture_output=True, text=True, timeout=20, check=True
     )
