@@ -369,6 +369,7 @@ ask_pod() {
   local pod="$1" port="$2" path="$3" log local_port="" ok=1 i
   PF_DIR="$(mktemp -d)" # private (mode 700); removed with the forward
   log="$PF_DIR/port-forward.log"
+  : >"$log" # the background child opens it later than the first read can come
   "${KP[@]}" port-forward "pod/${pod}" ":${port}" >"$log" 2>&1 &
   PF_PID=$!
   for ((i = 0; i < PF_WAIT_SECONDS * 5; i++)); do
