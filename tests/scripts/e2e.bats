@@ -242,9 +242,10 @@ teardown() {
   run ! stub_called "ns1-db"
 }
 
-@test "deploy to local adds --set edge.mode=tunnel unless --set edge.mode= is given" {
+@test "deploy to local passes no edge.mode of its own (values.local.yaml sets it); a caller's --set stays" {
   run bash "$SCRIPT" deploy --env local --dry-run
-  [[ "$output" == *"apply --env local --release demo --set edge.mode=tunnel --dry-run"* ]]
+  [[ "$output" == *"apply --env local --release demo --dry-run"* ]]
+  [[ "$output" != *"edge.mode"* ]]
   run bash "$SCRIPT" deploy --env local --set edge.mode=ingress --dry-run
   [[ "$output" == *"apply --env local --release demo --set edge.mode=*** --dry-run"* ]]
   [[ "$output" != *"edge.mode=tunnel"* ]]

@@ -166,7 +166,6 @@ Examples:
   ./scripts/e2e.sh verify --env dev
   ./scripts/e2e.sh render --env production
   ./scripts/e2e.sh deploy --env dev --dry-run
-  ./scripts/e2e.sh deploy --env local --set edge.mode=tunnel   # coexistence: no edge object clash
 EOF
 }
 
@@ -647,11 +646,6 @@ cmd_deploy() {
     args+=("--set" "${s}")
     if [[ "${s}" == *=* ]]; then shown+=("--set" "${s%%=*}=***"); else shown+=("--set" "***"); fi
   done
-  # Coexistence window: `local` renders no edge object so its host/path can't collide
-  # with the still-live Kustomize `local` deploy. Drop this after Stage C (k8s/ gone).
-  if [ "${DEPLOY_ENV}" = "local" ] && ! grep -q "edge.mode=" <<<" ${SET_ARGS[*]} "; then
-    args+=("--set" "edge.mode=tunnel"); shown+=("--set" "edge.mode=tunnel")
-  fi
   [ "${DRY_RUN}" = "true" ] && { args+=("--dry-run"); shown+=("--dry-run"); }
 
   lib_sep "apply chart (k8s-env.sh)"
