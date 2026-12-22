@@ -10,34 +10,34 @@
 bats_require_minimum_version 1.5.0
 
 setup() {
-  REPO_ROOT="$(dirname "$BATS_TEST_DIRNAME")/.."
-  SCRIPT="$REPO_ROOT/scripts/ci/squawk.sh"
-  FIX="$BATS_TEST_DIRNAME/fixtures"
+  REPO_ROOT="$(dirname "${BATS_TEST_DIRNAME}")/.."
+  SCRIPT="${REPO_ROOT}/scripts/ci/squawk.sh"
+  FIX="${BATS_TEST_DIRNAME}/fixtures"
 }
 
 @test "a blocking-index migration fails" {
-  run bash "$SCRIPT" "$FIX/squawk-violation.sql"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"require-concurrent-index-creation"* ]]
+  run bash "${SCRIPT}" "${FIX}/squawk-violation.sql"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"require-concurrent-index-creation"* ]]
 }
 
 @test "a clean migration passes" {
-  run bash "$SCRIPT" "$FIX/squawk-clean.sql"
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}" "${FIX}/squawk-clean.sql"
+  [ "${status}" -eq 0 ]
 }
 
 @test "the repository's migrations pass (no arguments: rendered offline, base to head)" {
-  [ -x "$REPO_ROOT/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  [ -x "${REPO_ROOT}/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
 }
 
 # The exception for prefer-text-field covers revision 0001 only: a later revision is linted with the defaults.
 @test "a new revision adding a VARCHAR column is flagged" {
-  [ -x "$REPO_ROOT/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
-  scripts="$BATS_TEST_TMPDIR/migrations"
-  cp -r "$REPO_ROOT/src/your_service_name/backend/db/migrations" "$scripts"
-  cat > "$scripts/versions/0002_add_tag.py" <<'PY'
+  [ -x "${REPO_ROOT}/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
+  scripts="${BATS_TEST_TMPDIR}/migrations"
+  cp -r "${REPO_ROOT}/src/your_service_name/backend/db/migrations" "${scripts}"
+  cat >"${scripts}/versions/0002_add_tag.py" <<'PY'
 import sqlalchemy as sa
 from alembic import op
 
@@ -54,132 +54,135 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column("items", "tag")
 PY
-  SQUAWK_SCRIPT_LOCATION="$scripts" run bash "$SCRIPT"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"prefer-text-field"* ]]
+  SQUAWK_SCRIPT_LOCATION="${scripts}" run bash "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"prefer-text-field"* ]]
 }
 
 # ---- a check that checked nothing fails ----
 
 # fake_root: a copy of the script without .venv or .tools, so a stand-in python (written by fake_python) is the one used.
 fake_root() {
-  FR="$BATS_TEST_TMPDIR/root"
-  mkdir -p "$FR/scripts/ci" "$FR/scripts/lib" "$BATS_TEST_TMPDIR/pybin"
-  cp "$SCRIPT" "$FR/scripts/ci/squawk.sh"
-  cp "$REPO_ROOT/scripts/lib/common.sh" "$FR/scripts/lib/common.sh"
-  cp "$REPO_ROOT/.squawk.toml" "$FR/.squawk.toml"
+  FR="${BATS_TEST_TMPDIR}/root"
+  mkdir -p "${FR}/scripts/ci" "${FR}/scripts/lib" "${BATS_TEST_TMPDIR}/pybin"
+  cp "${SCRIPT}" "${FR}/scripts/ci/squawk.sh"
+  cp "${REPO_ROOT}/scripts/lib/common.sh" "${FR}/scripts/lib/common.sh"
+  cp "${REPO_ROOT}/.squawk.toml" "${FR}/.squawk.toml"
   printf '%s\n' '#!/usr/bin/env bash' 'cat > /dev/null' \
     '[[ -z "${STUB_LEGACY_SQL:-}" ]] || cp "$STUB_LEGACY_SQL" "$2/legacy.sql"' \
-    '[[ -z "${STUB_CURRENT_SQL:-}" ]] || cp "$STUB_CURRENT_SQL" "$2/current.sql"' > "$BATS_TEST_TMPDIR/pybin/python"
-  chmod +x "$BATS_TEST_TMPDIR/pybin/python"
-  PATH="$BATS_TEST_TMPDIR/pybin:$REPO_ROOT/.tools/bin:$PATH"
+    '[[ -z "${STUB_CURRENT_SQL:-}" ]] || cp "$STUB_CURRENT_SQL" "$2/current.sql"' >"${BATS_TEST_TMPDIR}/pybin/python"
+  chmod +x "${BATS_TEST_TMPDIR}/pybin/python"
+  PATH="${BATS_TEST_TMPDIR}/pybin:${REPO_ROOT}/.tools/bin:${PATH}"
   VERSION_ROW="INSERT INTO alembic_version (version_num) VALUES ('0001');"
 }
 
 # sql FILE BODY...: write a file with BODY, one line each.
-sql() { local f="$BATS_TEST_TMPDIR/$1"; shift; printf '%s\n' "$@" > "$f"; }
+sql() {
+  local f="${BATS_TEST_TMPDIR}/$1"; shift
+  printf '%s\n' "$@" >"${f}"
+}
 
 @test "-h and --help print the usage and exit 0" {
-  run bash "$SCRIPT" -h
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Usage: squawk.sh"* ]]
-  run bash "$SCRIPT" --help
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}" -h
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage: squawk.sh"* ]]
+  run bash "${SCRIPT}" --help
+  [ "${status}" -eq 0 ]
 }
 
 @test "a file that does not exist is exit 1 and is named, before squawk runs" {
-  run bash "$SCRIPT" "$FIX/squawk-clean.sql" "$BATS_TEST_TMPDIR/missing.sql"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"missing.sql"* ]]
-  [[ "$output" == *"does not exist"* ]]
+  run bash "${SCRIPT}" "${FIX}/squawk-clean.sql" "${BATS_TEST_TMPDIR}/missing.sql"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"missing.sql"* ]]
+  [[ "${output}" == *"does not exist"* ]]
 }
 
 @test "an empty file is exit 1 and is named" {
-  : > "$BATS_TEST_TMPDIR/blank.sql"
-  run bash "$SCRIPT" "$BATS_TEST_TMPDIR/blank.sql"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"blank.sql"* ]]
-  [[ "$output" == *"is empty"* ]]
+  : >"${BATS_TEST_TMPDIR}/blank.sql"
+  run bash "${SCRIPT}" "${BATS_TEST_TMPDIR}/blank.sql"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"blank.sql"* ]]
+  [[ "${output}" == *"is empty"* ]]
 }
 
 @test "a missing squawk is exit 127" {
   fake_root
-  mkdir "$BATS_TEST_TMPDIR/bin"
-  for t in bash dirname date cat rm mkdir mktemp; do ln -s "$(command -v "$t")" "$BATS_TEST_TMPDIR/bin/$t"; done
-  PATH="$BATS_TEST_TMPDIR/bin" run -127 bash "$FR/scripts/ci/squawk.sh" "$FIX/squawk-clean.sql"
+  mkdir "${BATS_TEST_TMPDIR}/bin"
+  for t in bash dirname date cat rm mkdir mktemp; do ln -s "$(command -v "${t}")" "${BATS_TEST_TMPDIR}/bin/${t}"; done
+  PATH="${BATS_TEST_TMPDIR}/bin" run -127 bash "${FR}/scripts/ci/squawk.sh" "${FIX}/squawk-clean.sql"
 }
 
 @test "rendered: two clean ranges pass" {
   fake_root
-  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "$VERSION_ROW" 'COMMIT;'
+  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "${VERSION_ROW}" 'COMMIT;'
   sql current.sql 'BEGIN;' 'CREATE TABLE b (id bigint);' "UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';" 'COMMIT;'
-  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" STUB_CURRENT_SQL="$BATS_TEST_TMPDIR/current.sql" run bash "$FR/scripts/ci/squawk.sh"
-  [ "$status" -eq 0 ]
+  STUB_LEGACY_SQL="${BATS_TEST_TMPDIR}/legacy.sql" STUB_CURRENT_SQL="${BATS_TEST_TMPDIR}/current.sql" run bash "${FR}/scripts/ci/squawk.sh"
+  [ "${status}" -eq 0 ]
 }
 
 @test "rendered: a range with no alembic_version statement is exit 1 and names the range" {
   fake_root
-  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "$VERSION_ROW" 'COMMIT;'
-  : > "$BATS_TEST_TMPDIR/current.sql"
-  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" STUB_CURRENT_SQL="$BATS_TEST_TMPDIR/current.sql" run bash "$FR/scripts/ci/squawk.sh"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"current"* ]]
-  [[ "$output" == *"alembic_version"* ]]
+  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "${VERSION_ROW}" 'COMMIT;'
+  : >"${BATS_TEST_TMPDIR}/current.sql"
+  STUB_LEGACY_SQL="${BATS_TEST_TMPDIR}/legacy.sql" STUB_CURRENT_SQL="${BATS_TEST_TMPDIR}/current.sql" run bash "${FR}/scripts/ci/squawk.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"current"* ]]
+  [[ "${output}" == *"alembic_version"* ]]
   sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' 'COMMIT;'
   sql current.sql 'BEGIN;' 'CREATE TABLE b (id bigint);' "UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';" 'COMMIT;'
-  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" STUB_CURRENT_SQL="$BATS_TEST_TMPDIR/current.sql" run bash "$FR/scripts/ci/squawk.sh"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"legacy"* ]]
+  STUB_LEGACY_SQL="${BATS_TEST_TMPDIR}/legacy.sql" STUB_CURRENT_SQL="${BATS_TEST_TMPDIR}/current.sql" run bash "${FR}/scripts/ci/squawk.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"legacy"* ]]
 }
 
 @test "rendered: no file at all is exit 1" {
   fake_root
-  run bash "$FR/scripts/ci/squawk.sh"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"legacy"* ]]
+  run bash "${FR}/scripts/ci/squawk.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"legacy"* ]]
 }
 
 @test "rendered: a head of 0001 is one range, and the script says so" {
   fake_root
-  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "$VERSION_ROW" 'COMMIT;'
-  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" run bash "$FR/scripts/ci/squawk.sh"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"one range"* ]]
+  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "${VERSION_ROW}" 'COMMIT;'
+  STUB_LEGACY_SQL="${BATS_TEST_TMPDIR}/legacy.sql" run bash "${FR}/scripts/ci/squawk.sh"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"one range"* ]]
 }
 
 @test "rendered: both ranges are linted when the first has findings, and the first failing code is the exit" {
   fake_root
-  sql legacy.sql 'CREATE INDEX idx_a ON a (id);' "$VERSION_ROW"
+  sql legacy.sql 'CREATE INDEX idx_a ON a (id);' "${VERSION_ROW}"
   sql current.sql 'CREATE INDEX idx_b ON b (id);' "UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';"
-  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" STUB_CURRENT_SQL="$BATS_TEST_TMPDIR/current.sql" run bash "$FR/scripts/ci/squawk.sh"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"legacy.sql"* ]]
-  [[ "$output" == *"current.sql"* ]]
+  STUB_LEGACY_SQL="${BATS_TEST_TMPDIR}/legacy.sql" STUB_CURRENT_SQL="${BATS_TEST_TMPDIR}/current.sql" run bash "${FR}/scripts/ci/squawk.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"legacy.sql"* ]]
+  [[ "${output}" == *"current.sql"* ]]
 }
 
 @test "rendered: a clean first range does not hide findings in the second" {
   fake_root
-  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "$VERSION_ROW" 'COMMIT;'
+  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "${VERSION_ROW}" 'COMMIT;'
   sql current.sql 'CREATE INDEX idx_b ON b (id);' "UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';"
-  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" STUB_CURRENT_SQL="$BATS_TEST_TMPDIR/current.sql" run bash "$FR/scripts/ci/squawk.sh"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"current.sql"* ]]
+  STUB_LEGACY_SQL="${BATS_TEST_TMPDIR}/legacy.sql" STUB_CURRENT_SQL="${BATS_TEST_TMPDIR}/current.sql" run bash "${FR}/scripts/ci/squawk.sh"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"current.sql"* ]]
 }
 
 @test "an argument that starts with a dash is misuse, exit 2, with the usage" {
-  run bash "$SCRIPT" --nope "$FIX/squawk-clean.sql"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"Usage: squawk.sh"* ]]
+  run bash "${SCRIPT}" --nope "${FIX}/squawk-clean.sql"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Usage: squawk.sh"* ]]
 }
 
 @test "rendered: the exit code is the first one that is not 0 (3 from the first range, 1 from the second)" {
   fake_root
   printf '%s\n' '#!/usr/bin/env bash' 'echo "squawk $*" >> "$STUB_SQUAWK_LOG"' \
-    'case "$*" in *legacy.sql*) exit 3 ;; *) exit 1 ;; esac' > "$BATS_TEST_TMPDIR/pybin/squawk"
-  chmod +x "$BATS_TEST_TMPDIR/pybin/squawk"
-  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "$VERSION_ROW" 'COMMIT;'
+    'case "$*" in *legacy.sql*) exit 3 ;; *) exit 1 ;; esac' >"${BATS_TEST_TMPDIR}/pybin/squawk"
+  chmod +x "${BATS_TEST_TMPDIR}/pybin/squawk"
+  sql legacy.sql 'BEGIN;' 'CREATE TABLE a (id bigint);' "${VERSION_ROW}" 'COMMIT;'
   sql current.sql 'BEGIN;' 'CREATE TABLE b (id bigint);' "UPDATE alembic_version SET version_num='0002' WHERE alembic_version.version_num = '0001';" 'COMMIT;'
-  export STUB_SQUAWK_LOG="$BATS_TEST_TMPDIR/squawk.log"
-  STUB_LEGACY_SQL="$BATS_TEST_TMPDIR/legacy.sql" STUB_CURRENT_SQL="$BATS_TEST_TMPDIR/current.sql" run -3 bash "$FR/scripts/ci/squawk.sh"
-  [ "$(wc -l < "$STUB_SQUAWK_LOG")" -eq 2 ]
+  export STUB_SQUAWK_LOG="${BATS_TEST_TMPDIR}/squawk.log"
+  STUB_LEGACY_SQL="${BATS_TEST_TMPDIR}/legacy.sql" STUB_CURRENT_SQL="${BATS_TEST_TMPDIR}/current.sql" run -3 bash "${FR}/scripts/ci/squawk.sh"
+  [ "$(wc -l <"${STUB_SQUAWK_LOG}")" -eq 2 ]
 }

@@ -57,7 +57,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make fmt` | format, lint fixes and env-docs (rewrites files) | [Developer guide](./developer-guide.md#code-quality) |
 | `make check` | tool drift check, format-check, lint, mypy and env-docs-check, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |
 | `make hooks-run` | every git hook on all files, with the pinned prek | [Code quality](./code-quality.md) |
-| `make shell-lint` | ShellCheck on every tracked `*.sh` and `*.bats` | [Code quality](./code-quality.md) |
+| `make shell-lint` | ShellCheck on every tracked `*.sh` and `*.bats`, and the `shfmt` layout of the `*.sh` files (the frozen `infra/security/*.sh` get ShellCheck only) | [Code quality](./code-quality.md) |
 | `make renovate-validate` | Renovate's own validator on `renovate.json5`, in the pinned container | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make renovate-dry-run` | what Renovate would propose, read-only and lookup-only (`INCLUDE='glob …'`, `STRICT=1`) | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make docs-links` | every file link and anchor in the Markdown, offline | [Developer guide](./developer-guide.md#code-quality) |

@@ -9,12 +9,12 @@ D="sha256:$(printf 'a%.0s' {1..64})"
 bats_require_minimum_version 1.5.0
 
 setup() {
-  SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/../scripts/ci/deploy-env.sh"
-  B="$BATS_TEST_TMPDIR/bin"
-  mkdir -p "$B"
-  export LOG="$BATS_TEST_TMPDIR/calls.log"
-  : > "$LOG"
-  cat > "$B/helm" <<'STUB'
+  SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/../scripts/ci/deploy-env.sh"
+  B="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${B}"
+  export LOG="${BATS_TEST_TMPDIR}/calls.log"
+  : >"${LOG}"
+  cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
 echo "helm $*" >> "$LOG"
 case "$1" in
@@ -50,7 +50,7 @@ case "$1" in
        [[ -z "${STUB_EXTRA_NAME-}" ]] || printf -- '---\nkind: Deployment\nmetadata:\n  name: svc-extra\n  labels:\n    app.kubernetes.io/name: %s\n    app.kubernetes.io/instance: %s\n' "$STUB_EXTRA_NAME" "$rel" ;;
 esac
 STUB
-  cat > "$B/kubectl" <<'STUB'
+  cat >"${B}/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
 case "$*" in
@@ -67,7 +67,7 @@ esac
 STUB
   # curl: GHCR's anonymous token endpoint answers a token; a manifest HEAD answers the HTTP status of
   # STUB_PULL ("<image id>=<status>" entries, 200 by default); any other call (the health wait) succeeds.
-  cat > "$B/curl" <<'STUB'
+  cat >"${B}/curl" <<'STUB'
 #!/usr/bin/env bash
 # The health wait asks 127.0.0.1, which answers only while the port-forward runs. Without this wait the script could
 # be done, and stop the port-forward, before that stand-in has written its line to the log.
@@ -87,7 +87,7 @@ case "$*" in
     printf '%s' "$code" ;;
 esac
 STUB
-  cat > "$BATS_TEST_TMPDIR/matrix.sh" <<'STUB'
+  cat >"${BATS_TEST_TMPDIR}/matrix.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "matrix $*" >> "$LOG"
 ids="${@: -1}"
@@ -95,12 +95,12 @@ out=""
 for i in ${ids//,/ }; do out+="{\"id\":\"$i\",\"repository\":\"ghcr.io/o/r/$i\"},"; done
 echo "{\"include\":[${out%,}]}"
 STUB
-  cat > "$BATS_TEST_TMPDIR/verify.sh" <<'STUB'
+  cat >"${BATS_TEST_TMPDIR}/verify.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "verify COMPONENTS=$COMPONENTS WEB_UI=${WEB_UI_IMAGE_DIGEST-} RELEASE=$RELEASE NAMESPACE=$NAMESPACE ARGS=$*" >> "$LOG"
 exit "${STUB_VERIFY_RC:-0}"
 STUB
-  cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
+  cat >"${BATS_TEST_TMPDIR}/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
 # A header file: its mode and lines, as the smoke test would send them.
@@ -113,810 +113,820 @@ while [[ $# -gt 0 ]]; do
 done
 exit "${STUB_SMOKE_RC:-0}"
 STUB
-  chmod +x "$B"/* "$BATS_TEST_TMPDIR"/*.sh
-  export PATH="$B:$PATH"
-  export MATRIX_CMD="$BATS_TEST_TMPDIR/matrix.sh" VERIFY_SCRIPT="$BATS_TEST_TMPDIR/verify.sh" SMOKE_SCRIPT="$BATS_TEST_TMPDIR/smoke.sh"
-  export WORK_DIR="$BATS_TEST_TMPDIR" SMOKE_WAIT_TRIES=1 SMOKE_WAIT_SLEEP=0
+  chmod +x "${B}"/* "${BATS_TEST_TMPDIR}"/*.sh
+  export PATH="${B}:${PATH}"
+  export MATRIX_CMD="${BATS_TEST_TMPDIR}/matrix.sh" VERIFY_SCRIPT="${BATS_TEST_TMPDIR}/verify.sh" SMOKE_SCRIPT="${BATS_TEST_TMPDIR}/smoke.sh"
+  export WORK_DIR="${BATS_TEST_TMPDIR}" SMOKE_WAIT_TRIES=1 SMOKE_WAIT_SLEEP=0
   export SERVICE_NAME=svc DEPLOY_ENV=dev CHART_DIR=charts/x DEPLOY_TIMEOUT=5m IMAGE_TAG=t1
   export DEPLOY_IMAGES=backend,frontend BACKEND_PORT=8000 API_VERSION=v1
-  export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\"}"
+  export DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_IMAGE_DIGEST\":\"${D}\"}"
   export STUB_HISTORY='[{"revision":1,"status":"superseded"},{"revision":2,"status":"deployed"}]'
 }
 
 @test "happy path: upgrade by digest, verify, smoke, no rollback" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q "helm upgrade --install svc charts/x" "$LOG"
-  grep "helm upgrade --install svc charts/x" "$LOG" | grep -q -- "--set guards.rejectPlaceholders=true"
-  grep -q -- "--rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs --timeout 5m" "$LOG"
-  grep -q -- "-n svc-dev" "$LOG"
-  grep -q "^verify COMPONENTS=backend frontend" "$LOG"
-  grep -q "^smoke --base-url http://127.0.0.1:8000 --host svc-backend --path /api/v1" "$LOG"
-  grep -q "port-forward svc/svc-backend 8000:8000" "$LOG"
-  run grep -q "helm rollback" "$LOG"
-  [ "$status" -ne 0 ]
-  [ "$(jq -r .images.backend.digest "$WORK_DIR/image-values.json")" = "$D" ]
-  [ "$(jq -r .images.backend.registry "$WORK_DIR/image-values.json")" = "ghcr.io" ]
-  [ "$(jq -r .images.backend.repository "$WORK_DIR/image-values.json")" = "o/r/backend" ]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "helm upgrade --install svc charts/x" "${LOG}"
+  grep "helm upgrade --install svc charts/x" "${LOG}" | grep -q -- "--set guards.rejectPlaceholders=true"
+  grep -q -- "--rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs --timeout 5m" "${LOG}"
+  grep -q -- "-n svc-dev" "${LOG}"
+  grep -q "^verify COMPONENTS=backend frontend" "${LOG}"
+  grep -q "^smoke --base-url http://127.0.0.1:8000 --host svc-backend --path /api/v1" "${LOG}"
+  grep -q "port-forward svc/svc-backend 8000:8000" "${LOG}"
+  run grep -q "helm rollback" "${LOG}"
+  [ "${status}" -ne 0 ]
+  [ "$(jq -r .images.backend.digest "${WORK_DIR}/image-values.json")" = "${D}" ]
+  [ "$(jq -r .images.backend.registry "${WORK_DIR}/image-values.json")" = "ghcr.io" ]
+  [ "$(jq -r .images.backend.repository "${WORK_DIR}/image-values.json")" = "o/r/backend" ]
 }
 
 @test "behind a proxy the local health check does not ask the proxy" {
   # a local call that does not skip the proxy fails, as it would behind a dead proxy; GHCR calls keep the proxy
-  cat > "$B/curl" <<'STUB'
+  cat >"${B}/curl" <<'STUB'
 #!/usr/bin/env bash
 echo "curl $*" >> "$LOG"
 [[ -z "${http_proxy:-}" || "$*" != *"//127.0.0.1"* || "$*" == *"--noproxy"* ]] || { echo "asked the proxy" >> "$LOG"; exit 7; }
 case "$*" in *"ghcr.io/token"*) echo '{"token":"anon"}' ;; *"/manifests/"*) printf 200 ;; esac
 STUB
-  http_proxy=http://127.0.0.1:9 run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q -- "--noproxy \* .*127.0.0.1:8000" "$LOG"
-  run ! grep -q "asked the proxy" "$LOG"
+  http_proxy=http://127.0.0.1:9 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q -- "--noproxy \* .*127.0.0.1:8000" "${LOG}"
+  run ! grep -q "asked the proxy" "${LOG}"
 }
 
 @test "HELM_TIMEOUT alone still sets the wait, with one warning" {
   unset DEPLOY_TIMEOUT
-  HELM_TIMEOUT=7m run --separate-stderr bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q -- "--wait-for-jobs --timeout 7m" "$LOG"
-  [ "$(grep -c '⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT' <<<"$stderr")" -eq 1 ]
+  HELM_TIMEOUT=7m run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q -- "--wait-for-jobs --timeout 7m" "${LOG}"
+  [ "$(grep -c '⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT' <<<"${stderr}")" -eq 1 ]
 }
 
 @test "DEPLOY_TIMEOUT wins over HELM_TIMEOUT, without a warning" {
-  DEPLOY_TIMEOUT=6m HELM_TIMEOUT=7m run --separate-stderr bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q -- "--wait-for-jobs --timeout 6m" "$LOG"
-  [[ "$stderr" != *"⚠"* ]]
+  DEPLOY_TIMEOUT=6m HELM_TIMEOUT=7m run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q -- "--wait-for-jobs --timeout 6m" "${LOG}"
+  [[ "${stderr}" != *"⚠"* ]]
 }
 
 @test "with neither timeout the deploy is refused" {
   unset DEPLOY_TIMEOUT HELM_TIMEOUT
-  run bash "$SCRIPT"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"DEPLOY_TIMEOUT is required"* ]]
+  run bash "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"DEPLOY_TIMEOUT is required"* ]]
 }
 
 @test "the image-pull preflight: every image the release runs answers 200 anonymously from GHCR" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
   for i in backend frontend; do
-    grep -q "^curl .*https://ghcr.io/token?scope=repository:o/r/${i}:pull" "$LOG"
-    grep "^curl .*https://ghcr.io/v2/o/r/${i}/manifests/${D}" "$LOG" | grep -q -- "application/vnd.oci.image.index.v1+json"
+    grep -q "^curl .*https://ghcr.io/token?scope=repository:o/r/${i}:pull" "${LOG}"
+    grep "^curl .*https://ghcr.io/v2/o/r/${i}/manifests/${D}" "${LOG}" | grep -q -- "application/vnd.oci.image.index.v1+json"
   done
-  [[ "$output" == *"pullable: ghcr.io/o/r/backend@${D}"* ]]
+  [[ "${output}" == *"pullable: ghcr.io/o/r/backend@${D}"* ]]
 }
 
 @test "the image-pull preflight fails fast on 401, 403 and 404, naming the image and the status, before any cluster call" {
   for code in 401 403 404; do
-    : > "$LOG"
-    STUB_PULL="frontend=$code" run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"ghcr.io/o/r/frontend@${D}"* ]]
-    [[ "$output" == *"HTTP ${code}"* ]]
-    run grep -Eq "^(helm (history|upgrade|rollback)|kubectl)" "$LOG"
-    [ "$status" -ne 0 ]
+    : >"${LOG}"
+    STUB_PULL="frontend=${code}" run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"ghcr.io/o/r/frontend@${D}"* ]]
+    [[ "${output}" == *"HTTP ${code}"* ]]
+    run grep -Eq "^(helm (history|upgrade|rollback)|kubectl)" "${LOG}"
+    [ "${status}" -ne 0 ]
   done
 }
 
 @test "the image-pull preflight runs before the first helm or kubectl cluster call" {
-  STUB_HISTORY="" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  last_pull="$(grep -n "^curl .*/manifests/" "$LOG" | tail -1 | cut -d: -f1)"
-  first_cluster="$(grep -En "^(helm (history|upgrade|get)|kubectl)" "$LOG" | head -1 | cut -d: -f1)"
-  [ -n "$last_pull" ]
-  [ -n "$first_cluster" ]
-  [ "$last_pull" -lt "$first_cluster" ]
+  STUB_HISTORY="" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  last_pull="$(grep -n "^curl .*/manifests/" "${LOG}" | tail -1 | cut -d: -f1)"
+  first_cluster="$(grep -En "^(helm (history|upgrade|get)|kubectl)" "${LOG}" | head -1 | cut -d: -f1)"
+  [ -n "${last_pull}" ]
+  [ -n "${first_cluster}" ]
+  [ "${last_pull}" -lt "${first_cluster}" ]
 }
 
 @test "the image-pull preflight only warns when the release pulls with a pull secret (a private package)" {
-  STUB_PULL_SECRETS=1 STUB_PULL="backend=401" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"::warning::"*"ghcr.io/o/r/backend@${D}"*"HTTP 401"* ]]
-  grep -q "helm upgrade --install" "$LOG"
+  STUB_PULL_SECRETS=1 STUB_PULL="backend=401" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"::warning::"*"ghcr.io/o/r/backend@${D}"*"HTTP 401"* ]]
+  grep -q "helm upgrade --install" "${LOG}"
 }
 
 @test "the image-pull preflight skips an image outside GHCR" {
-  MATRIX_CMD="$BATS_TEST_TMPDIR/matrix-other.sh"
-  sed 's#ghcr.io/o/r/#registry.example/o/r/#' "$BATS_TEST_TMPDIR/matrix.sh" > "$MATRIX_CMD" && chmod +x "$MATRIX_CMD"
-  STUB_PULL="backend=404" run bash "$SCRIPT"
-  [[ "$output" == *"not on ghcr.io"* ]]
-  run grep -q "/manifests/" "$LOG"
-  [ "$status" -ne 0 ]
+  MATRIX_CMD="${BATS_TEST_TMPDIR}/matrix-other.sh"
+  sed 's#ghcr.io/o/r/#registry.example/o/r/#' "${BATS_TEST_TMPDIR}/matrix.sh" >"${MATRIX_CMD}" && chmod +x "${MATRIX_CMD}"
+  STUB_PULL="backend=404" run bash "${SCRIPT}"
+  [[ "${output}" == *"not on ghcr.io"* ]]
+  run grep -q "/manifests/" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a verify failure rolls back to the recorded deployed revision" {
-  STUB_VERIFY_RC=1 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  grep -q "helm rollback svc 2 -n svc-dev --server-side=true --force-conflicts --wait --timeout 5m" "$LOG"
-  run grep -q "^smoke" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_VERIFY_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  grep -q "helm rollback svc 2 -n svc-dev --server-side=true --force-conflicts --wait --timeout 5m" "${LOG}"
+  run grep -q "^smoke" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a smoke failure also rolls back to the recorded revision" {
-  STUB_SMOKE_RC=1 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  grep -q "helm rollback svc 2 -n svc-dev" "$LOG"
+  STUB_SMOKE_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  grep -q "helm rollback svc 2 -n svc-dev" "${LOG}"
 }
 
 @test "the recorded revision is the last deployed one, not the last entry" {
-  STUB_HISTORY='[{"revision":3,"status":"deployed"},{"revision":4,"status":"failed"}]' STUB_VERIFY_RC=1 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  grep -q "helm rollback svc 3 " "$LOG"
+  STUB_HISTORY='[{"revision":3,"status":"deployed"},{"revision":4,"status":"failed"}]' STUB_VERIFY_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  grep -q "helm rollback svc 3 " "${LOG}"
 }
 
 @test "first install: a failed check fails clearly and rolls nothing back" {
-  STUB_HISTORY="" STUB_VERIFY_RC=1 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"no earlier deployed revision"* ]]
-  run grep -q "helm rollback" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_HISTORY="" STUB_VERIFY_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"no earlier deployed revision"* ]]
+  run grep -q "helm rollback" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a failed upgrade is left to helm's own rollback" {
-  STUB_UPGRADE_RC=1 run bash "$SCRIPT"
-  [ "$status" -ne 0 ]
-  run grep -q "helm rollback" "$LOG"
-  [ "$status" -ne 0 ]
-  run grep -q "^verify" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_UPGRADE_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  run grep -q "helm rollback" "${LOG}"
+  [ "${status}" -ne 0 ]
+  run grep -q "^verify" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a failed upgrade prints the newest migration job's status and logs, then fails" {
-  STUB_UPGRADE_RC=1 STUB_NEWEST=$'svc|svc-migrate-r2||4|True' run bash "$SCRIPT"
-  [ "$status" -ne 0 ]
-  grep -q "kubectl .*logs -l job-name=svc-migrate-r2 --tail" "$LOG"
+  STUB_UPGRADE_RC=1 STUB_NEWEST=$'svc|svc-migrate-r2||4|True' run bash "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  grep -q "kubectl .*logs -l job-name=svc-migrate-r2 --tail" "${LOG}"
 }
 
 @test "a failed first install (release gone) still prints the failed migration job and its logs" {
-  STUB_HISTORY="" STUB_UPGRADE_RC=1 STUB_NO_RELEASE=1 STUB_NEWEST=$'svc|svc-migrate-r1||4|True' run bash "$SCRIPT"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"svc-migrate-r1"* ]]
-  grep -q "kubectl .*logs -l job-name=svc-migrate-r1 --tail" "$LOG"
+  STUB_HISTORY="" STUB_UPGRADE_RC=1 STUB_NO_RELEASE=1 STUB_NEWEST=$'svc|svc-migrate-r1||4|True' run bash "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"svc-migrate-r1"* ]]
+  grep -q "kubectl .*logs -l job-name=svc-migrate-r1 --tail" "${LOG}"
 }
 
 @test "a failed upgrade prints the newest (failed) job, not the one the rolled-back manifest names" {
-  STUB_UPGRADE_RC=1 STUB_NEWEST=$'svc|svc-migrate-r2|1||\nsvc|svc-migrate-r3||4|True' run bash "$SCRIPT"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"svc-migrate-r3"* ]]
-  grep -q "kubectl .*logs -l job-name=svc-migrate-r3 --tail" "$LOG"
+  STUB_UPGRADE_RC=1 STUB_NEWEST=$'svc|svc-migrate-r2|1||\nsvc|svc-migrate-r3||4|True' run bash "${SCRIPT}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"svc-migrate-r3"* ]]
+  grep -q "kubectl .*logs -l job-name=svc-migrate-r3 --tail" "${LOG}"
 }
 
 @test "a first install deletes a leftover Failed migration job of this release before installing" {
-  STUB_HISTORY="" STUB_LEFTOVER=$'svc|svc-migrate-r1|True' run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"svc-migrate-r1"* ]]
-  grep -q "kubectl delete job svc-migrate-r1 -n svc-dev" "$LOG"
-  [ "$(grep -n "delete job" "$LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n "helm upgrade" "$LOG" | head -1 | cut -d: -f1)" ]
+  STUB_HISTORY="" STUB_LEFTOVER=$'svc|svc-migrate-r1|True' run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"svc-migrate-r1"* ]]
+  grep -q "kubectl delete job svc-migrate-r1 -n svc-dev" "${LOG}"
+  [ "$(grep -n "delete job" "${LOG}" | head -1 | cut -d: -f1)" -lt "$(grep -n "helm upgrade" "${LOG}" | head -1 | cut -d: -f1)" ]
 }
 
 @test "a first install with no leftover job deletes nothing" {
-  STUB_HISTORY="" STUB_LEFTOVER=$'svc|svc-migrate-r1|' run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  run grep -q "delete job" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_HISTORY="" STUB_LEFTOVER=$'svc|svc-migrate-r1|' run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  run grep -q "delete job" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "an upgrade deletes no migration job" {
-  STUB_LEFTOVER=$'svc|svc-migrate-r1|True' run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  run grep -q "delete job" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_LEFTOVER=$'svc|svc-migrate-r1|True' run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  run grep -q "delete job" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "another release's failed job is never deleted on a first install" {
-  STUB_HISTORY="" STUB_LEFTOVER=$'other|other-migrate-r1|True' run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  run grep -q "delete job" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_HISTORY="" STUB_LEFTOVER=$'other|other-migrate-r1|True' run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  run grep -q "delete job" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a non-sha256 digest is refused before any helm upgrade" {
-  DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"latest\",\"FRONTEND_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"sha256"* ]]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"latest\",\"FRONTEND_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"sha256"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a missing digest is refused" {
-  DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "an environment outside the allowlist is refused" {
-  DEPLOY_ENV="dev;x" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ ! -s "$LOG" ]
+  DEPLOY_ENV="dev;x" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ ! -s "${LOG}" ]
 }
 
 @test "a hyphenated image id gets a sanitised digest variable and a component" {
-  DEPLOY_IMAGES=backend,web-ui DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"WEB_UI_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q "^verify COMPONENTS=backend web-ui WEB_UI=$D" "$LOG"
+  DEPLOY_IMAGES=backend,web-ui DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"WEB_UI_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "^verify COMPONENTS=backend web-ui WEB_UI=${D}" "${LOG}"
 }
 
 @test "an optional image the release does not run (the WAF, off) is deployed by digest but not verified" {
-  DEPLOY_IMAGES=backend,frontend,waf DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\",\"WAF_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r .images.waf.digest "$WORK_DIR/image-values.json")" = "$D" ]
-  grep -q "^verify COMPONENTS=backend frontend " "$LOG"
-  [[ "$output" == *"waf: not rendered by this release"* ]]
+  DEPLOY_IMAGES=backend,frontend,waf DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_IMAGE_DIGEST\":\"${D}\",\"WAF_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r .images.waf.digest "${WORK_DIR}/image-values.json")" = "${D}" ]
+  grep -q "^verify COMPONENTS=backend frontend " "${LOG}"
+  [[ "${output}" == *"waf: not rendered by this release"* ]]
 }
 
 @test "an optional image the release runs (the WAF, on) is verified too" {
-  STUB_RENDERED="backend frontend waf" DEPLOY_IMAGES=backend,frontend,waf DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"$D\",\"FRONTEND_IMAGE_DIGEST\":\"$D\",\"WAF_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q "^verify COMPONENTS=backend frontend waf " "$LOG"
+  STUB_RENDERED="backend frontend waf" DEPLOY_IMAGES=backend,frontend,waf DIGESTS="{\"BACKEND_IMAGE_DIGEST\":\"${D}\",\"FRONTEND_IMAGE_DIGEST\":\"${D}\",\"WAF_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "^verify COMPONENTS=backend frontend waf " "${LOG}"
 }
 
 @test "an optional image the release runs still needs its digest" {
-  STUB_RENDERED="backend frontend waf" DEPLOY_IMAGES=backend,frontend,waf run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"WAF_IMAGE_DIGEST"* ]]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_RENDERED="backend frontend waf" DEPLOY_IMAGES=backend,frontend,waf run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"WAF_IMAGE_DIGEST"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "an optional image the release does not run deploys without its digest (an older release)" {
-  DEPLOY_IMAGES=backend,frontend,waf run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.images.waf.digest // "none"' "$WORK_DIR/image-values.json")" = "none" ]
-  grep -q "^verify COMPONENTS=backend frontend " "$LOG"
+  DEPLOY_IMAGES=backend,frontend,waf run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.images.waf.digest // "none"' "${WORK_DIR}/image-values.json")" = "none" ]
+  grep -q "^verify COMPONENTS=backend frontend " "${LOG}"
 }
 
 @test "the components are read from a render before the upgrade, with the deploy's own values" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep "^helm template svc charts/x" "$LOG" | grep -q -- "-f charts/x/values.dev.yaml -f $WORK_DIR/image-values.json"
-  [ "$(grep -n "^helm template" "$LOG" | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "$LOG" | cut -d: -f1)" ]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep "^helm template svc charts/x" "${LOG}" | grep -q -- "-f charts/x/values.dev.yaml -f ${WORK_DIR}/image-values.json"
+  [ "$(grep -n "^helm template" "${LOG}" | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "${LOG}" | cut -d: -f1)" ]
 }
 
 @test "the discovery render runs without the placeholder guard, and the upgrade adds it to the same values" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  discovery="$(grep "^helm template svc charts/x" "$LOG")"
-  [[ "$discovery" != *rejectPlaceholders* ]]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  discovery="$(grep "^helm template svc charts/x" "${LOG}")"
+  [[ "${discovery}" != *rejectPlaceholders* ]]
   args="${discovery#helm template svc charts/x }"
   args="${args% --namespace svc-dev}"
-  grep "^helm upgrade --install svc charts/x" "$LOG" | grep -qF -- "charts/x $args --set guards.rejectPlaceholders=true --namespace svc-dev"
+  grep "^helm upgrade --install svc charts/x" "${LOG}" | grep -qF -- "charts/x ${args} --set guards.rejectPlaceholders=true --namespace svc-dev"
 }
 
 @test "an image the values file already runs by digest is still found, so it still needs its release digest" {
-  STUB_REF=digest STUB_RENDERED="backend frontend jobs=worker" DEPLOY_IMAGES=backend,frontend,worker run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"WORKER_IMAGE_DIGEST"* ]]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_REF=digest STUB_RENDERED="backend frontend jobs=worker" DEPLOY_IMAGES=backend,frontend,worker run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"WORKER_IMAGE_DIGEST"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "an optional image is not found by digest when it does not render" {
-  STUB_REF=digest DEPLOY_IMAGES=backend,frontend,waf run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"waf: not rendered by this release (feature off) and no WAF_IMAGE_DIGEST"* ]]
+  STUB_REF=digest DEPLOY_IMAGES=backend,frontend,waf run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"waf: not rendered by this release (feature off) and no WAF_IMAGE_DIGEST"* ]]
 }
 
 @test "a backend digest is still required, whatever renders" {
-  DIGESTS="{\"FRONTEND_IMAGE_DIGEST\":\"$D\"}" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"BACKEND_IMAGE_DIGEST"* ]]
+  DIGESTS="{\"FRONTEND_IMAGE_DIGEST\":\"${D}\"}" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"BACKEND_IMAGE_DIGEST"* ]]
 }
 
 @test "an image whose component label differs from its id, without a digest, fails closed" {
-  STUB_RENDERED="backend frontend jobs=worker" DEPLOY_IMAGES=backend,frontend,worker run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"WORKER_IMAGE_DIGEST"* ]]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_RENDERED="backend frontend jobs=worker" DEPLOY_IMAGES=backend,frontend,worker run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"WORKER_IMAGE_DIGEST"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "missing inputs are refused" {
   unset SERVICE_NAME
-  run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
 }
 
 @test "verify finds the Pods by the chart's name label, not the release name" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -q "^verify .*RELEASE=svc NAMESPACE=svc-dev ARGS=--name svc-chart$" "$LOG"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "^verify .*RELEASE=svc NAMESPACE=svc-dev ARGS=--name svc-chart$" "${LOG}"
 }
 
 @test "a render without the release's name label is refused before any upgrade" {
-  STUB_NAME="" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"app.kubernetes.io/name"* ]]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_NAME="" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"app.kubernetes.io/name"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a render with more than one name label for the release is refused before any upgrade" {
-  STUB_EXTRA_NAME=other-chart run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"app.kubernetes.io/name"* ]]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_EXTRA_NAME=other-chart run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"app.kubernetes.io/name"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 # ---- DEPLOY_ENV=kind: test-only, refused without the flag and outside the kind context ----------
 
 @test "kind is refused without DEPLOY_ENV_KIND_TEST" {
-  DEPLOY_ENV=kind run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"test-only"* ]]
-  [ ! -s "$LOG" ]
+  DEPLOY_ENV=kind run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"test-only"* ]]
+  [ ! -s "${LOG}" ]
 }
 
 @test "kind is refused with the flag set to anything but 1" {
-  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=true run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ ! -s "$LOG" ]
+  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=true run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ ! -s "${LOG}" ]
 }
 
 @test "kind with the flag is refused outside the kind context" {
-  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 STUB_CONTEXTS=prod STUB_CONTEXT=prod run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"kind-fst"* ]]
-  run grep -q "^helm" "$LOG"
-  [ "$status" -ne 0 ]
+  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 STUB_CONTEXTS=prod STUB_CONTEXT=prod run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"kind-fst"* ]]
+  run grep -q "^helm" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "kind with the flag is refused when the kubeconfig holds another context too" {
-  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 STUB_CONTEXTS=$'kind-fst\nprod' run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  run grep -q "^helm" "$LOG"
-  [ "$status" -ne 0 ]
+  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 STUB_CONTEXTS=$'kind-fst\nprod' run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  run grep -q "^helm" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "kind with the flag is refused when helm is pointed at another context or server" {
   for v in HELM_KUBECONTEXT=prod HELM_KUBEAPISERVER=https://192.0.2.1 HELM_KUBETOKEN=t; do
-    : > "$LOG"
-    run env "$v" DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    run grep -q "^helm" "$LOG"
-    [ "$status" -ne 0 ]
+    : >"${LOG}"
+    run env "${v}" DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    run grep -q "^helm" "${LOG}"
+    [ "${status}" -ne 0 ]
   done
 }
 
 @test "kind in the kind context: values.local.yaml and the KIND_VALUES files, its own namespace, the guard on" {
-  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 KIND_VALUES="/k/a.yaml:/k/b.yaml" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep "^helm upgrade --install svc charts/x" "$LOG" |
-    grep -qF -- "-f charts/x/values.local.yaml -f /k/a.yaml -f /k/b.yaml -f $WORK_DIR/image-values.json --set guards.rejectPlaceholders=true --namespace svc-kind"
-  run grep -q "values.kind.yaml" "$LOG"
-  [ "$status" -ne 0 ]
-  grep -q "^verify .*NAMESPACE=svc-kind" "$LOG"
+  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 KIND_VALUES="/k/a.yaml:/k/b.yaml" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep "^helm upgrade --install svc charts/x" "${LOG}" |
+    grep -qF -- "-f charts/x/values.local.yaml -f /k/a.yaml -f /k/b.yaml -f ${WORK_DIR}/image-values.json --set guards.rejectPlaceholders=true --namespace svc-kind"
+  run grep -q "values.kind.yaml" "${LOG}"
+  [ "${status}" -ne 0 ]
+  grep -q "^verify .*NAMESPACE=svc-kind" "${LOG}"
 }
 
 # ---- DEPLOY_ENV=preview: a pull request's release in the one preview namespace ----------------
 
 @test "preview: the release <service>-pr-<N> in <service>-preview, values.preview.yaml, its own hosts, the guard on" {
-  DEPLOY_ENV=preview PREVIEW_PR=42 run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep "^helm upgrade --install svc-pr-42 charts/x" "$LOG" |
-    grep -qF -- "-f charts/x/values.preview.yaml -f $WORK_DIR/preview-hosts.json -f $WORK_DIR/image-values.json --set guards.rejectPlaceholders=true --namespace svc-preview"
-  [ "$(jq -c .edge.hosts "$WORK_DIR/preview-hosts.json")" = '{"root":"svc-pr-42.invalid"}' ]
-  grep -q "^helm template svc-pr-42 charts/x" "$LOG"
-  grep -q "^helm history svc-pr-42 -n svc-preview" "$LOG"
-  grep -q "^verify .*RELEASE=svc-pr-42 NAMESPACE=svc-preview ARGS=--name svc-chart$" "$LOG"
-  grep -q "port-forward svc/svc-pr-42-backend 8000:8000" "$LOG"
-  grep -q "^smoke --base-url http://127.0.0.1:8000 --host svc-pr-42-backend " "$LOG"
-  run grep -q -- "--header-file" "$LOG"
-  [ "$status" -ne 0 ]
-  [[ "$output" != *"url="* ]]
+  DEPLOY_ENV=preview PREVIEW_PR=42 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep "^helm upgrade --install svc-pr-42 charts/x" "${LOG}" |
+    grep -qF -- "-f charts/x/values.preview.yaml -f ${WORK_DIR}/preview-hosts.json -f ${WORK_DIR}/image-values.json --set guards.rejectPlaceholders=true --namespace svc-preview"
+  [ "$(jq -c .edge.hosts "${WORK_DIR}/preview-hosts.json")" = '{"root":"svc-pr-42.invalid"}' ]
+  grep -q "^helm template svc-pr-42 charts/x" "${LOG}"
+  grep -q "^helm history svc-pr-42 -n svc-preview" "${LOG}"
+  grep -q "^verify .*RELEASE=svc-pr-42 NAMESPACE=svc-preview ARGS=--name svc-chart$" "${LOG}"
+  grep -q "port-forward svc/svc-pr-42-backend 8000:8000" "${LOG}"
+  grep -q "^smoke --base-url http://127.0.0.1:8000 --host svc-pr-42-backend " "${LOG}"
+  run grep -q -- "--header-file" "${LOG}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"url="* ]]
 }
 
 @test "preview: a failed check rolls the pull request's release back, in the preview namespace" {
-  DEPLOY_ENV=preview PREVIEW_PR=42 STUB_VERIFY_RC=1 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  grep -q "helm rollback svc-pr-42 2 -n svc-preview --server-side=true --force-conflicts --wait --timeout 5m" "$LOG"
+  DEPLOY_ENV=preview PREVIEW_PR=42 STUB_VERIFY_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  grep -q "helm rollback svc-pr-42 2 -n svc-preview --server-side=true --force-conflicts --wait --timeout 5m" "${LOG}"
 }
 
 @test "preview with PREVIEW_DOMAIN: the public hosts, the URL output, and the smoke through Access from a private header file" {
-  export GITHUB_OUTPUT="$BATS_TEST_TMPDIR/out"
+  export GITHUB_OUTPUT="${BATS_TEST_TMPDIR}/out"
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
-    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r .edge.hosts.root "$WORK_DIR/preview-hosts.json")" = svc-pr-7.preview.example.org ]
-  [ "$(jq -c .edge.hosts "$WORK_DIR/preview-hosts.json")" = '{"root":"svc-pr-7.preview.example.org"}' ]
-  grep -qx "url=https://svc-pr-7.preview.example.org" "$GITHUB_OUTPUT"
-  grep -q "^smoke --base-url https://svc-pr-7.preview.example.org --header-file $WORK_DIR/access-headers\.[^ ]* --path /api/v1 --format junit --out $WORK_DIR/smoke-preview-public.xml$" "$LOG"
-  grep -qx "header-file mode 600" "$LOG"
-  grep -qx "header-file: CF-Access-Client-Id: id-123.access" "$LOG"
-  grep -qx "header-file: CF-Access-Client-Secret: s3cr3t-value" "$LOG"
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r .edge.hosts.root "${WORK_DIR}/preview-hosts.json")" = svc-pr-7.preview.example.org ]
+  [ "$(jq -c .edge.hosts "${WORK_DIR}/preview-hosts.json")" = '{"root":"svc-pr-7.preview.example.org"}' ]
+  grep -qx "url=https://svc-pr-7.preview.example.org" "${GITHUB_OUTPUT}"
+  grep -q "^smoke --base-url https://svc-pr-7.preview.example.org --header-file ${WORK_DIR}/access-headers\.[^ ]* --path /api/v1 --format junit --out ${WORK_DIR}/smoke-preview-public.xml$" "${LOG}"
+  grep -qx "header-file mode 600" "${LOG}"
+  grep -qx "header-file: CF-Access-Client-Id: id-123.access" "${LOG}"
+  grep -qx "header-file: CF-Access-Client-Secret: s3cr3t-value" "${LOG}"
   # The secret is on no command line and in no output, and the header file is gone.
-  run grep -c "s3cr3t-value" "$LOG"
-  [ "$output" = 1 ]
-  [[ "$(bash -c 'cat "$1"' _ "$LOG" | grep -v '^header-file: ')" != *s3cr3t-value* ]]
-  run bash -c 'ls "$1"/access-headers.* 2>/dev/null' _ "$WORK_DIR"
-  [ -z "$output" ]
+  run grep -c "s3cr3t-value" "${LOG}"
+  [ "${output}" = 1 ]
+  [[ "$(bash -c 'cat "$1"' _ "${LOG}" | grep -v '^header-file: ')" != *s3cr3t-value* ]]
+  run bash -c 'ls "$1"/access-headers.* 2>/dev/null' _ "${WORK_DIR}"
+  [ -z "${output}" ]
 }
 
 @test "preview with PREVIEW_DOMAIN: a failed public smoke fails the checks and rolls back" {
-  cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
+  cat >"${BATS_TEST_TMPDIR}/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
 [[ "$*" != *--header-file* ]]
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org \
-    CF_ACCESS_CLIENT_ID=i CF_ACCESS_CLIENT_SECRET=s run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
-  run bash -c 'ls "$1"/access-headers.* 2>/dev/null' _ "$WORK_DIR"
-  [ -z "$output" ]
+    CF_ACCESS_CLIENT_ID=i CF_ACCESS_CLIENT_SECRET=s run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "${LOG}"
+  run bash -c 'ls "$1"/access-headers.* 2>/dev/null' _ "${WORK_DIR}"
+  [ -z "${output}" ]
 }
 
 @test "preview with PREVIEW_DOMAIN but without the Access service token is refused before any call" {
   for v in CF_ACCESS_CLIENT_ID=i CF_ACCESS_CLIENT_SECRET=s; do
-    : > "$LOG"
-    run env "$v" DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET"* ]]
-    [ ! -s "$LOG" ]
+    : >"${LOG}"
+    run env "${v}" DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET"* ]]
+    [ ! -s "${LOG}" ]
   done
 }
 
 @test "preview is refused without PREVIEW_PR, and PREVIEW_PR without preview (or kind)" {
-  DEPLOY_ENV=preview run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"needs PREVIEW_PR"* ]]
+  DEPLOY_ENV=preview run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"needs PREVIEW_PR"* ]]
   for e in dev qa production; do
-    DEPLOY_ENV="$e" PREVIEW_PR=7 run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"PREVIEW_PR is for DEPLOY_ENV=preview only"* ]]
+    DEPLOY_ENV="${e}" PREVIEW_PR=7 run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"PREVIEW_PR is for DEPLOY_ENV=preview only"* ]]
   done
-  [ ! -s "$LOG" ]
+  [ ! -s "${LOG}" ]
 }
 
 @test "preview refuses a PREVIEW_PR that is not a pull request number, and a bad PREVIEW_DOMAIN" {
   for pr in 0 07 -1 "7,x=1" "7 8" abc; do
-    DEPLOY_ENV=preview PREVIEW_PR="$pr" run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"PREVIEW_PR must be a pull request number"* ]]
+    DEPLOY_ENV=preview PREVIEW_PR="${pr}" run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"PREVIEW_PR must be a pull request number"* ]]
   done
   for d in "Example.org" "a..b" "x/y" "-a.org" "a.org,edge.mode=x"; do
-    DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN="$d" CF_ACCESS_CLIENT_ID=i CF_ACCESS_CLIENT_SECRET=s run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"PREVIEW_DOMAIN must be a lower-case DNS name"* ]]
+    DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN="${d}" CF_ACCESS_CLIENT_ID=i CF_ACCESS_CLIENT_SECRET=s run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"PREVIEW_DOMAIN must be a lower-case DNS name"* ]]
   done
-  [ ! -s "$LOG" ]
+  [ ! -s "${LOG}" ]
 }
 
 # ---- EDGE_DOMAIN: the one host of dev, qa and production, composed at deploy time ---------------
 @test "EDGE_DOMAIN: dev and qa get <service>-<env>.<domain>, production <service>.<domain>, after the committed values" {
   for e in dev qa production; do
-    : > "$LOG"
-    DEPLOY_ENV="$e" EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-    [ "$status" -eq 0 ]
-    want="svc-$e.lab.example.org"; [ "$e" != production ] || want=svc.lab.example.org
-    [ "$(jq -c .edge.hosts "$WORK_DIR/edge-hosts.json")" = "{\"root\":\"$want\"}" ]
-    grep "helm upgrade --install svc charts/x" "$LOG" |
-      grep -qF -- "-f charts/x/values.$e.yaml -f $WORK_DIR/edge-hosts.json -f $WORK_DIR/image-values.json --set guards.rejectPlaceholders=true --namespace svc-$e"
+    : >"${LOG}"
+    DEPLOY_ENV="${e}" EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+    [ "${status}" -eq 0 ]
+    want="svc-${e}.lab.example.org"
+    [ "${e}" != production ] || want=svc.lab.example.org
+    [ "$(jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json")" = "{\"root\":\"${want}\"}" ]
+    grep "helm upgrade --install svc charts/x" "${LOG}" |
+      grep -qF -- "-f charts/x/values.${e}.yaml -f ${WORK_DIR}/edge-hosts.json -f ${WORK_DIR}/image-values.json --set guards.rejectPlaceholders=true --namespace svc-${e}"
   done
 }
 
 @test "EDGE_DOMAIN unset or empty: the committed hosts apply, no hosts file" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  EDGE_DOMAIN='' run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ ! -e "$WORK_DIR/edge-hosts.json" ]
-  run grep -q "edge-hosts" "$LOG"
-  [ "$status" -ne 0 ]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  EDGE_DOMAIN='' run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${WORK_DIR}/edge-hosts.json" ]
+  run grep -q "edge-hosts" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "EDGE_DOMAIN must be a lower-case DNS name, refused before any call" {
   for d in "Example.org" "a..b" "x/y" "-a.org" "a.org,edge.mode=x" "a b"; do
-    EDGE_DOMAIN="$d" run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"EDGE_DOMAIN must be a lower-case DNS name"* ]]
+    EDGE_DOMAIN="${d}" run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"EDGE_DOMAIN must be a lower-case DNS name"* ]]
   done
-  [ ! -s "$LOG" ]
+  [ ! -s "${LOG}" ]
 }
 
 @test "EDGE_DOMAIN does not touch a preview: its hosts stay under PREVIEW_DOMAIN" {
-  DEPLOY_ENV=preview PREVIEW_PR=7 EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -c .edge.hosts "$WORK_DIR/preview-hosts.json")" = '{"root":"svc-pr-7.invalid"}' ]
-  [ ! -e "$WORK_DIR/edge-hosts.json" ]
+  DEPLOY_ENV=preview PREVIEW_PR=7 EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -c .edge.hosts "${WORK_DIR}/preview-hosts.json")" = '{"root":"svc-pr-7.invalid"}' ]
+  [ ! -e "${WORK_DIR}/edge-hosts.json" ]
 }
 
 # ---- EDGE_API_HOST: the optional backend-only host, composed from EDGE_DOMAIN ---------------------
-api_hosts() { jq -c .edge.hosts "$WORK_DIR/edge-hosts.json"; }
+api_hosts() { jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json"; }
 
 @test "EDGE_API_HOST unset or empty: no api host, the hosts file is byte-identical" {
-  EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  unset_out="$(cat "$WORK_DIR/edge-hosts.json")"
-  EDGE_API_HOST='' EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(cat "$WORK_DIR/edge-hosts.json")" = "$unset_out" ]
+  EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  unset_out="$(cat "${WORK_DIR}/edge-hosts.json")"
+  EDGE_API_HOST='' EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${WORK_DIR}/edge-hosts.json")" = "${unset_out}" ]
   [ "$(api_hosts)" = '{"root":"svc-dev.lab.example.org"}' ]
 }
 
 @test "EDGE_API_HOST alone does nothing without a value: unset with no EDGE_DOMAIN writes no hosts file" {
-  EDGE_API_HOST='' run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ ! -e "$WORK_DIR/edge-hosts.json" ]
+  EDGE_API_HOST='' run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${WORK_DIR}/edge-hosts.json" ]
 }
 
 @test "EDGE_API_HOST=true: <service>-api-<env> in dev and qa, <service>-api in production" {
   for e in dev qa production; do
-    DEPLOY_ENV="$e" EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-    [ "$status" -eq 0 ]
-    root="svc-$e.lab.example.org" api="svc-api-$e.lab.example.org"
-    if [ "$e" = production ]; then root=svc.lab.example.org api=svc-api.lab.example.org; fi
-    [ "$(api_hosts)" = "{\"root\":\"$root\",\"api\":\"$api\"}" ]
+    DEPLOY_ENV="${e}" EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+    [ "${status}" -eq 0 ]
+    root="svc-${e}.lab.example.org" api="svc-api-${e}.lab.example.org"
+    if [ "${e}" = production ]; then root=svc.lab.example.org api=svc-api.lab.example.org; fi
+    [ "$(api_hosts)" = "{\"root\":\"${root}\",\"api\":\"${api}\"}" ]
   done
 }
 
 @test "EDGE_API_HOST=<label>: <label>.<domain>, in every environment" {
   for e in dev production; do
-    DEPLOY_ENV="$e" EDGE_API_HOST=api EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-    [ "$status" -eq 0 ]
-    [ "$(jq -r .edge.hosts.api "$WORK_DIR/edge-hosts.json")" = api.lab.example.org ]
+    DEPLOY_ENV="${e}" EDGE_API_HOST=api EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+    [ "${status}" -eq 0 ]
+    [ "$(jq -r .edge.hosts.api "${WORK_DIR}/edge-hosts.json")" = api.lab.example.org ]
   done
-  EDGE_API_HOST=api-v2 EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$(jq -r .edge.hosts.api "$WORK_DIR/edge-hosts.json")" = api-v2.lab.example.org ]
-  EDGE_API_HOST="$(printf 'a%.0s' {1..63})" EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  EDGE_API_HOST=api-v2 EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "$(jq -r .edge.hosts.api "${WORK_DIR}/edge-hosts.json")" = api-v2.lab.example.org ]
+  EDGE_API_HOST="$(printf 'a%.0s' {1..63})" EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
 }
 
 @test "EDGE_API_HOST: any other value is refused before any call, naming the variable and the forms, never the value" {
   for v in api.v2 API TRUE " true" "   " -api api- "$(printf 'a%.0s' {1..64})" "a_b" "true " "a b"; do
-    EDGE_API_HOST="$v" EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"EDGE_API_HOST"* ]]
-    [[ "$output" != *"'$v'"* ]]
-    [[ "$output" == *"empty, true, or one lower-case DNS label without a dot"* ]]
+    EDGE_API_HOST="${v}" EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"EDGE_API_HOST"* ]]
+    [[ "${output}" != *"'${v}'"* ]]
+    [[ "${output}" == *"empty, true, or one lower-case DNS label without a dot"* ]]
   done
-  [ ! -s "$LOG" ]
+  [ ! -s "${LOG}" ]
 }
 
 @test "EDGE_API_HOST without EDGE_DOMAIN is refused" {
   for v in true api; do
-    EDGE_API_HOST="$v" run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"EDGE_API_HOST needs EDGE_DOMAIN"* ]]
+    EDGE_API_HOST="${v}" run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"EDGE_API_HOST needs EDGE_DOMAIN"* ]]
   done
-  EDGE_API_HOST=true EDGE_DOMAIN='' run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ ! -s "$LOG" ]
+  EDGE_API_HOST=true EDGE_DOMAIN='' run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ ! -s "${LOG}" ]
 }
 
 @test "EDGE_API_HOST equal to the root host is refused" {
-  EDGE_API_HOST=svc-dev EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"EDGE_API_HOST"* && "$output" == *"same host as the root"* && "$output" != *"svc-dev.lab.example.org"* ]]
-  DEPLOY_ENV=production EDGE_API_HOST=svc EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"same host as the root"* ]]
-  [ ! -s "$LOG" ]
+  EDGE_API_HOST=svc-dev EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"EDGE_API_HOST"* && "${output}" == *"same host as the root"* && "${output}" != *"svc-dev.lab.example.org"* ]]
+  DEPLOY_ENV=production EDGE_API_HOST=svc EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"same host as the root"* ]]
+  [ ! -s "${LOG}" ]
 }
 
 @test "EDGE_API_HOST=true with a composed first label over 63 characters is refused" {
   long="$(printf 'a%.0s' {1..60})"
-  SERVICE_NAME="$long" EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"EDGE_API_HOST=true"* && "$output" == *"63 characters"* ]]
-  [ ! -s "$LOG" ]
+  SERVICE_NAME="${long}" EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"EDGE_API_HOST=true"* && "${output}" == *"63 characters"* ]]
+  [ ! -s "${LOG}" ]
 }
 
 @test "EDGE_API_HOST=true on a preview: <service>-api-pr-<N> under the preview domain; a label is refused" {
-  DEPLOY_ENV=preview PREVIEW_PR=7 EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.edge.hosts | keys | join(" ")' "$WORK_DIR/preview-hosts.json")" = 'api root' ]
-  [ "$(jq -r .edge.hosts.root "$WORK_DIR/preview-hosts.json")" = svc-pr-7.invalid ]
-  [ "$(jq -r .edge.hosts.api "$WORK_DIR/preview-hosts.json")" = svc-api-pr-7.invalid ]
-  DEPLOY_ENV=preview PREVIEW_PR=8 PREVIEW_DOMAIN=pv.example.org CF_ACCESS_CLIENT_ID=i CF_ACCESS_CLIENT_SECRET=s EDGE_API_HOST=true run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r .edge.hosts.api "$WORK_DIR/preview-hosts.json")" = svc-api-pr-8.pv.example.org ]
-  : > "$LOG"
-  DEPLOY_ENV=preview PREVIEW_PR=7 EDGE_API_HOST=api run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"EDGE_API_HOST"* && "$output" == *"preview"* && "$output" == *"every preview would share that host"* && "$output" == *"set it per environment, or use true"* ]]
-  [ ! -s "$LOG" ]
+  DEPLOY_ENV=preview PREVIEW_PR=7 EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.edge.hosts | keys | join(" ")' "${WORK_DIR}/preview-hosts.json")" = 'api root' ]
+  [ "$(jq -r .edge.hosts.root "${WORK_DIR}/preview-hosts.json")" = svc-pr-7.invalid ]
+  [ "$(jq -r .edge.hosts.api "${WORK_DIR}/preview-hosts.json")" = svc-api-pr-7.invalid ]
+  DEPLOY_ENV=preview PREVIEW_PR=8 PREVIEW_DOMAIN=pv.example.org CF_ACCESS_CLIENT_ID=i CF_ACCESS_CLIENT_SECRET=s EDGE_API_HOST=true run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r .edge.hosts.api "${WORK_DIR}/preview-hosts.json")" = svc-api-pr-8.pv.example.org ]
+  : >"${LOG}"
+  DEPLOY_ENV=preview PREVIEW_PR=7 EDGE_API_HOST=api run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"EDGE_API_HOST"* && "${output}" == *"preview"* && "${output}" == *"every preview would share that host"* && "${output}" == *"set it per environment, or use true"* ]]
+  [ ! -s "${LOG}" ]
 }
 
 @test "EDGE_API_HOST is passed through DEPLOY_RENDER_ONLY like the other hosts" {
-  DEPLOY_RENDER_ONLY="$BATS_TEST_TMPDIR/r.yaml" EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep -qF -- "-f $WORK_DIR/edge-hosts.json" "$LOG"
-  [ "$(jq -r .edge.hosts.api "$WORK_DIR/edge-hosts.json")" = svc-api-dev.lab.example.org ]
+  DEPLOY_RENDER_ONLY="${BATS_TEST_TMPDIR}/r.yaml" EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qF -- "-f ${WORK_DIR}/edge-hosts.json" "${LOG}"
+  [ "$(jq -r .edge.hosts.api "${WORK_DIR}/edge-hosts.json")" = svc-api-dev.lab.example.org ]
 }
 
 @test "kind with PREVIEW_PR: the preview's release and namespace, the kind values (the test-only seam)" {
-  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 KIND_VALUES="/k/a.yaml" PREVIEW_PR=3 run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  grep "^helm upgrade --install svc-pr-3 charts/x" "$LOG" |
-    grep -qF -- "-f charts/x/values.local.yaml -f /k/a.yaml -f $WORK_DIR/preview-hosts.json -f $WORK_DIR/image-values.json --set guards.rejectPlaceholders=true --namespace svc-preview"
-  run grep -q "values.preview.yaml" "$LOG"
-  [ "$status" -ne 0 ]
+  DEPLOY_ENV=kind DEPLOY_ENV_KIND_TEST=1 KIND_VALUES="/k/a.yaml" PREVIEW_PR=3 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep "^helm upgrade --install svc-pr-3 charts/x" "${LOG}" |
+    grep -qF -- "-f charts/x/values.local.yaml -f /k/a.yaml -f ${WORK_DIR}/preview-hosts.json -f ${WORK_DIR}/image-values.json --set guards.rejectPlaceholders=true --namespace svc-preview"
+  run grep -q "values.preview.yaml" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "kind with PREVIEW_PR is still refused without the flag" {
-  DEPLOY_ENV=kind PREVIEW_PR=3 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"test-only"* ]]
-  [ ! -s "$LOG" ]
+  DEPLOY_ENV=kind PREVIEW_PR=3 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"test-only"* ]]
+  [ ! -s "${LOG}" ]
 }
 
 @test "DEPLOY_RENDER_ONLY renders the release with the upgrade's own values and flags, and touches no cluster" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  upgrade="$(grep "^helm upgrade --install svc charts/x" "$LOG")"
-  : > "$LOG"
-  DEPLOY_RENDER_ONLY="$BATS_TEST_TMPDIR/render.yaml" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"nothing deployed"* ]]
-  grep -q "^kind: Deployment" "$BATS_TEST_TMPDIR/render.yaml"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  upgrade="$(grep "^helm upgrade --install svc charts/x" "${LOG}")"
+  : >"${LOG}"
+  DEPLOY_RENDER_ONLY="${BATS_TEST_TMPDIR}/render.yaml" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"nothing deployed"* ]]
+  grep -q "^kind: Deployment" "${BATS_TEST_TMPDIR}/render.yaml"
   # The second render is the release's: the upgrade's arguments, less its cluster-only flags.
-  render="$(grep "^helm template" "$LOG" | tail -n 1)"
+  render="$(grep "^helm template" "${LOG}" | tail -n 1)"
   want="${upgrade/helm upgrade --install/helm template}"
   want="${want%% --rollback-on-failure*}"
-  [ "$render" = "$want" ]
-  [[ "$render" == *"--set guards.rejectPlaceholders=true"* ]]
-  run grep -E "^kubectl|^helm (upgrade|history|rollback)|^verify|^smoke" "$LOG"
-  [ "$status" -ne 0 ]
+  [ "${render}" = "${want}" ]
+  [[ "${render}" == *"--set guards.rejectPlaceholders=true"* ]]
+  run grep -E "^kubectl|^helm (upgrade|history|rollback)|^verify|^smoke" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "DEPLOY_RENDER_ONLY still refuses a release image without its digest" {
-  DIGESTS='{}' DEPLOY_RENDER_ONLY="$BATS_TEST_TMPDIR/render.yaml" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ ! -s "$BATS_TEST_TMPDIR/render.yaml" ]
+  DIGESTS='{}' DEPLOY_RENDER_ONLY="${BATS_TEST_TMPDIR}/render.yaml" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ ! -s "${BATS_TEST_TMPDIR}/render.yaml" ]
 }
 
 @test "every upgrade and rollback the script runs takes ownership of conflicting fields (a hand edit never blocks it)" {
-  STUB_VERIFY_RC=1 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ "$(grep -cE "^helm (upgrade|rollback)" "$LOG")" -eq 2 ]
-  run grep -E "^helm (upgrade|rollback)" "$LOG"
-  for line in "${lines[@]}"; do [[ "$line" == *" --server-side=true --force-conflicts "* ]]; done
+  STUB_VERIFY_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -cE "^helm (upgrade|rollback)" "${LOG}")" -eq 2 ]
+  run grep -E "^helm (upgrade|rollback)" "${LOG}"
+  for line in "${lines[@]}"; do [[ "${line}" == *" --server-side=true --force-conflicts "* ]]; done
 }
 
 @test "preview with PREVIEW_DOMAIN but without PREVIEW_URL_PUBLIC (a secret domain): no URL output" {
-  out="$BATS_TEST_TMPDIR/out-private"
-  : > "$out"
-  GITHUB_OUTPUT="$out" DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org \
-    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ ! -s "$out" ]
+  out="${BATS_TEST_TMPDIR}/out-private"
+  : >"${out}"
+  GITHUB_OUTPUT="${out}" DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org \
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ ! -s "${out}" ]
 }
 
 @test "deploy settings: none set, the upgrade's values files are exactly as before" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ ! -e "$WORK_DIR/deploy-settings.json" ]
-  grep "^helm upgrade --install svc charts/x" "$LOG" |
-    grep -qF -- "-f charts/x/values.dev.yaml -f $WORK_DIR/image-values.json --set guards.rejectPlaceholders=true"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${WORK_DIR}/deploy-settings.json" ]
+  grep "^helm upgrade --install svc charts/x" "${LOG}" |
+    grep -qF -- "-f charts/x/values.dev.yaml -f ${WORK_DIR}/image-values.json --set guards.rejectPlaceholders=true"
 }
 
 @test "deploy settings: the generated file sits between values.<env>.yaml and edge-hosts.json, in discovery and upgrade" {
   EDGE_MODE=tunnel TRUSTED_PROXY_CIDRS=10.0.0.0/8 TRUST_CF_CONNECTING_IP=true SECRET_STORE_NAME=store-dev \
-    EDGE_DOMAIN=lab.example.org run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r .edge.mode "$WORK_DIR/deploy-settings.json")" = tunnel ]
-  [ "$(jq -r .secrets.externalSecret.secretStoreRef.name "$WORK_DIR/deploy-settings.json")" = store-dev ]
-  grep "^helm template svc charts/x" "$LOG" |
-    grep -qF -- "-f charts/x/values.dev.yaml -f $WORK_DIR/deploy-settings.json -f $WORK_DIR/edge-hosts.json -f $WORK_DIR/image-values.json"
-  grep "^helm upgrade --install svc charts/x" "$LOG" |
-    grep -qF -- "-f charts/x/values.dev.yaml -f $WORK_DIR/deploy-settings.json -f $WORK_DIR/edge-hosts.json -f $WORK_DIR/image-values.json"
+    EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r .edge.mode "${WORK_DIR}/deploy-settings.json")" = tunnel ]
+  [ "$(jq -r .secrets.externalSecret.secretStoreRef.name "${WORK_DIR}/deploy-settings.json")" = store-dev ]
+  grep "^helm template svc charts/x" "${LOG}" |
+    grep -qF -- "-f charts/x/values.dev.yaml -f ${WORK_DIR}/deploy-settings.json -f ${WORK_DIR}/edge-hosts.json -f ${WORK_DIR}/image-values.json"
+  grep "^helm upgrade --install svc charts/x" "${LOG}" |
+    grep -qF -- "-f charts/x/values.dev.yaml -f ${WORK_DIR}/deploy-settings.json -f ${WORK_DIR}/edge-hosts.json -f ${WORK_DIR}/image-values.json"
 }
 
 @test "deploy settings: a refused value stops before any call and prints no value" {
-  TRUSTED_PROXY_CIDRS=203.0.113.9/8 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"TRUSTED_PROXY_CIDRS"* && "$output" != *"203.0.113"* ]]
-  [ ! -s "$LOG" ]
+  TRUSTED_PROXY_CIDRS=203.0.113.9/8 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"TRUSTED_PROXY_CIDRS"* && "${output}" != *"203.0.113"* ]]
+  [ ! -s "${LOG}" ]
 }
 
 @test "deploy settings: a preview ignores them" {
-  EDGE_MODE=tunnel SECRET_STORE_NAME=store-dev TRUSTED_PROXY_CIDRS=bad DEPLOY_ENV=preview PREVIEW_PR=5 run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [ ! -e "$WORK_DIR/deploy-settings.json" ]
+  EDGE_MODE=tunnel SECRET_STORE_NAME=store-dev TRUSTED_PROXY_CIDRS=bad DEPLOY_ENV=preview PREVIEW_PR=5 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${WORK_DIR}/deploy-settings.json" ]
 }
 
 @test "deploy settings: EDGE_MODE other than tunnel is refused while the render still trusts CF-Connecting-IP" {
   for m in gateway ingress; do
-    STUB_TRUST_CF=true EDGE_MODE=$m run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"TRUST_CF_CONNECTING_IP"* && "$output" == *"EDGE_MODE"* ]]
+    STUB_TRUST_CF=true EDGE_MODE=${m} run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"TRUST_CF_CONNECTING_IP"* && "${output}" == *"EDGE_MODE"* ]]
   done
-  run grep -q "^helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  run grep -q "^helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "deploy settings: that check reads the render, so tunnel, an unset mode and a false value pass" {
-  STUB_TRUST_CF=true EDGE_MODE=tunnel run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  STUB_TRUST_CF=true run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  STUB_TRUST_CF=false EDGE_MODE=gateway run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  STUB_TRUST_CF=true EDGE_MODE=tunnel run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  STUB_TRUST_CF=true run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  STUB_TRUST_CF=false EDGE_MODE=gateway run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
 }
 
 @test "deploy settings: a preview is not checked for it" {
-  STUB_TRUST_CF=true EDGE_MODE=gateway DEPLOY_ENV=preview PREVIEW_PR=5 run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  STUB_TRUST_CF=true EDGE_MODE=gateway DEPLOY_ENV=preview PREVIEW_PR=5 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
 }
 
 @test "deploy settings: every spelling the backend reads as true is caught, in any case" {
   for v in 1 on t true y yes ON T True Y YES Yes; do
-    STUB_TRUST_CF="$v" EDGE_MODE=gateway run bash "$SCRIPT"
-    [ "$status" -eq 1 ] || { echo "spelling $v passed"; false; }
-    [[ "$output" == *"TRUST_CF_CONNECTING_IP"* ]]
+    STUB_TRUST_CF="${v}" EDGE_MODE=gateway run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ] || {
+      echo "spelling ${v} passed"
+      false
+    }
+    [[ "${output}" == *"TRUST_CF_CONNECTING_IP"* ]]
   done
 }
 
 @test "deploy settings: the false spellings and an empty value pass" {
   for v in 0 off f false n no False OFF "" nonsense; do
-    STUB_TRUST_CF="$v" EDGE_MODE=gateway run bash "$SCRIPT"
-    [ "$status" -eq 0 ] || { echo "spelling '$v' refused"; false; }
+    STUB_TRUST_CF="${v}" EDGE_MODE=gateway run bash "${SCRIPT}"
+    [ "${status}" -eq 0 ] || {
+      echo "spelling '${v}' refused"
+      false
+    }
   done
 }
 
 @test "a warning on helm history's stderr does not hide its JSON: the deployed revision is still recorded" {
-  STUB_HISTORY_WARN="Kubernetes configuration file is group-readable" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"last deployed revision before this deploy: 2"* ]]
-  grep -q "helm upgrade --install svc charts/x" "$LOG"
+  STUB_HISTORY_WARN="Kubernetes configuration file is group-readable" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"last deployed revision before this deploy: 2"* ]]
+  grep -q "helm upgrade --install svc charts/x" "${LOG}"
 }
 
 @test "a transient helm history failure stops with ::error:: naming helm history, its exit code and stderr, before any install" {
-  STUB_HISTORY_ERR="Kubernetes cluster unreachable: connection refused" run --separate-stderr bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$stderr" == *"::error::helm history svc -n svc-dev failed (exit 1)"*"cluster unreachable: connection refused"* ]]
-  [[ "$output" != *"first install"* ]]
-  run grep -q "helm upgrade" "$LOG"; [ "$status" -ne 0 ]
-  run grep -q "^kubectl" "$LOG"; [ "$status" -ne 0 ]
+  STUB_HISTORY_ERR="Kubernetes cluster unreachable: connection refused" run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"::error::helm history svc -n svc-dev failed (exit 1)"*"cluster unreachable: connection refused"* ]]
+  [[ "${output}" != *"first install"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
+  run grep -q "^kubectl" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a genuine first install (release: not found) still installs" {
-  STUB_HISTORY="" run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"last deployed revision before this deploy: none (first install)"* ]]
-  grep -q "helm upgrade --install svc charts/x" "$LOG"
+  STUB_HISTORY="" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"last deployed revision before this deploy: none (first install)"* ]]
+  grep -q "helm upgrade --install svc charts/x" "${LOG}"
 }
 
 @test "a genuine first install in preview mode still installs" {
-  STUB_HISTORY="" DEPLOY_ENV=preview PREVIEW_PR=42 run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"none (first install)"* ]]
-  grep -q "helm upgrade --install svc-pr-42 charts/x" "$LOG"
+  STUB_HISTORY="" DEPLOY_ENV=preview PREVIEW_PR=42 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"none (first install)"* ]]
+  grep -q "helm upgrade --install svc-pr-42 charts/x" "${LOG}"
 }
 
 @test "a transient helm history failure in preview mode stops before the install" {
-  STUB_HISTORY_ERR="connection refused" DEPLOY_ENV=preview PREVIEW_PR=42 run --separate-stderr bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$stderr" == *"::error::helm history svc-pr-42"* ]]
-  run grep -q "helm upgrade" "$LOG"; [ "$status" -ne 0 ]
+  STUB_HISTORY_ERR="connection refused" DEPLOY_ENV=preview PREVIEW_PR=42 run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"::error::helm history svc-pr-42"* ]]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a multi-line helm history stderr becomes one capped ::error:: line with no second workflow command" {
   long="$(printf 'x%.0s' {1..1000})"
-  STUB_HISTORY_ERR="$(printf 'first\t\tline\n::warning::injected\n%s' "$long")" run --separate-stderr bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ "$(grep -c '::' <<<"$stderr")" -eq 1 ]
-  [[ "$stderr" == "::error::helm history svc -n svc-dev failed (exit 1): "* ]]
-  [[ "$stderr" == *"first line : :warning: :injected"* ]]
-  [[ "$stderr" == *"…; nothing deployed" ]]
-  [ "$(wc -l <<<"$stderr")" -eq 1 ]
+  STUB_HISTORY_ERR="$(printf 'first\t\tline\n::warning::injected\n%s' "${long}")" run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c '::' <<<"${stderr}")" -eq 1 ]
+  [[ "${stderr}" == "::error::helm history svc -n svc-dev failed (exit 1): "* ]]
+  [[ "${stderr}" == *"first line : :warning: :injected"* ]]
+  [[ "${stderr}" == *"…; nothing deployed" ]]
+  [ "$(wc -l <<<"${stderr}")" -eq 1 ]
   [ "${#stderr}" -lt 420 ]
 }
 
 @test "helm history's temp files are removed after the run" {
-  STUB_HISTORY_ERR="boom" run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
+  STUB_HISTORY_ERR="boom" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ -z "$(compgen -G "${WORK_DIR}/helm-history-*" || true)" ]
 }
 
 @test "an interrupt during the public smoke is handled at once: the header file goes while the smoke still runs, exit 143, no rollback" {
-  sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  sed -i 's/exec sleep 30/exit 0/' "${B}/kubectl"
   # TERM goes to the deploy script itself; the checks run in its subshell, which has the same command line,
   # so the stub walks up to the topmost deploy-env.sh process. It then waits (5 s at most) for the header
   # file to go, which happens only if the script handles the signal while the checks still run.
-  cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
+  cat >"${BATS_TEST_TMPDIR}/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
 hdr=""; prev=""
@@ -933,166 +943,167 @@ fi
 exit 0
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
-    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  [ "$status" -eq 143 ]
-  [[ "$output" != *s3cr3t-value* ]]
-  grep -q -- "--header-file $WORK_DIR/access-headers\." "$LOG"
-  grep -qx "header file gone while the smoke ran" "$LOG"
-  [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
-  run grep -q "helm rollback" "$LOG"
-  [ "$status" -ne 0 ]
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "${SCRIPT}"
+  [ "${status}" -eq 143 ]
+  [[ "${output}" != *s3cr3t-value* ]]
+  grep -q -- "--header-file ${WORK_DIR}/access-headers\." "${LOG}"
+  grep -qx "header file gone while the smoke ran" "${LOG}"
+  [ -z "$(compgen -G "${WORK_DIR}/access-headers.*" || true)" ]
+  run grep -q "helm rollback" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "an interrupt while helm history runs removes its temp files: exit 143" {
-  STUB_HISTORY_TERM=1 run bash "$SCRIPT"
-  [ "$status" -eq 143 ]
-  [ -z "$(compgen -G "$WORK_DIR/helm-history-*" || true)" ]
-  run grep -q "helm upgrade" "$LOG"
-  [ "$status" -ne 0 ]
+  STUB_HISTORY_TERM=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 143 ]
+  [ -z "$(compgen -G "${WORK_DIR}/helm-history-*" || true)" ]
+  run grep -q "helm upgrade" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a header file that cannot be created is a failed check: the release rolls back, and no smoke runs without its token" {
-  sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  sed -i 's/exec sleep 30/exit 0/' "${B}/kubectl"
   real_mktemp="$(command -v mktemp)"
-  cat > "$B/mktemp" <<STUB
+  cat >"${B}/mktemp" <<STUB
 #!/usr/bin/env bash
 [[ "\$*" != *access-headers* ]] || { echo "mktemp: cannot create" >&2; exit 1; }
-exec "$real_mktemp" "\$@"
+exec "${real_mktemp}" "\$@"
 STUB
-  chmod +x "$B/mktemp"
+  chmod +x "${B}/mktemp"
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
-    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"::error::cannot create the private header file for the public smoke in $WORK_DIR"* ]]
-  [[ "$output" != *s3cr3t-value* ]]
-  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
-  run grep -q -- "--header-file" "$LOG"
-  [ "$status" -ne 0 ]
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"::error::cannot create the private header file for the public smoke in ${WORK_DIR}"* ]]
+  [[ "${output}" != *s3cr3t-value* ]]
+  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "${LOG}"
+  run grep -q -- "--header-file" "${LOG}"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a command that fails inside the checks stops them: an unwritable header file rolls the release back" {
   [ "$(id -u)" -ne 0 ] || skip "root: unaffected by the permission setup"
-  sed -i 's/exec sleep 30/exit 0/' "$B/kubectl"
+  sed -i 's/exec sleep 30/exit 0/' "${B}/kubectl"
   # the first smoke run (through the port-forward) makes the header file read-only, so its write fails
-  cat > "$BATS_TEST_TMPDIR/smoke.sh" <<'STUB'
+  cat >"${BATS_TEST_TMPDIR}/smoke.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "smoke $*" >> "$LOG"
 [[ "$*" == *--header-file* ]] || chmod 400 "$WORK_DIR"/access-headers.* 2>/dev/null || true
 exit 0
 STUB
   DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org PREVIEW_URL_PUBLIC=true \
-    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" != *"Deployed, verified and smoke tested"* ]]
-  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "$LOG"
-  run grep -q -- "--header-file" "$LOG"
-  [ "$status" -ne 0 ]
-  [ -z "$(compgen -G "$WORK_DIR/access-headers.*" || true)" ]
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"Deployed, verified and smoke tested"* ]]
+  grep -q "helm rollback svc-pr-7 2 -n svc-preview" "${LOG}"
+  run grep -q -- "--header-file" "${LOG}"
+  [ "${status}" -ne 0 ]
+  [ -z "$(compgen -G "${WORK_DIR}/access-headers.*" || true)" ]
 }
 
 @test "a failed rollback after a failed check says both failed, what runs and where the runbook page is" {
-  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 run -9 bash "$SCRIPT"
-  [ "$status" -eq 9 ]
-  [[ "$output" == *"verify or smoke failed in dev AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
-  [[ "$output" == *"the new revision may still be running"* ]]
-  [[ "$output" == *"wiki/operations-runbook.md#rolling-back-a-deployment"* ]]
+  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 run -9 bash "${SCRIPT}"
+  [ "${status}" -eq 9 ]
+  [[ "${output}" == *"verify or smoke failed in dev AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
+  [[ "${output}" == *"the new revision may still be running"* ]]
+  [[ "${output}" == *"wiki/operations-runbook.md#rolling-back-a-deployment"* ]]
   # what runs: the last history entries and the Pods, no node names or addresses
-  [[ "$output" == *"helm history svc (last 5):"*HISTORY-LINE* ]]
-  [[ "$output" == *"Pods in svc-dev:"*PODS-LINE* ]]
-  grep -q "^kubectl -n svc-dev get pods --request-timeout" "$LOG"
-  run ! grep -e "get pods.* -o wide" -e "get pods.*--output" "$LOG"
+  [[ "${output}" == *"helm history svc (last 5):"*HISTORY-LINE* ]]
+  [[ "${output}" == *"Pods in svc-dev:"*PODS-LINE* ]]
+  grep -q "^kubectl -n svc-dev get pods --request-timeout" "${LOG}"
+  run ! grep -e "get pods.* -o wide" -e "get pods.*--output" "${LOG}"
 }
 
 @test "a failed rollback, and the history and Pods calls failing too: the same exit status and message" {
-  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 STUB_STATE_FAIL=1 run -9 bash "$SCRIPT"
-  [ "$status" -eq 9 ]
-  [[ "$output" == *"AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
-  [[ "$output" == *"history unavailable"* ]]
-  [[ "$output" == *"pods unavailable"* ]]
+  STUB_VERIFY_RC=1 STUB_ROLLBACK_RC=9 STUB_STATE_FAIL=1 run -9 bash "${SCRIPT}"
+  [ "${status}" -eq 9 ]
+  [[ "${output}" == *"AND the rollback of svc to revision 2 failed too (helm exit 9)"* ]]
+  [[ "${output}" == *"history unavailable"* ]]
+  [[ "${output}" == *"pods unavailable"* ]]
 }
 
 @test "a warning says a rollback is under way, before helm rollback starts" {
-  STUB_VERIFY_RC=1 run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"::warning::verify or smoke failed in dev; rolling svc back to revision 2"* ]]
+  STUB_VERIFY_RC=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"::warning::verify or smoke failed in dev; rolling svc back to revision 2"* ]]
 }
 
 # A jq that changes the image values file with the filter $1 right before the pull check reads it.
 jq_changes_values() {
-  local real; real="$(command -v jq)"
+  local real
+  real="$(command -v jq)"
   # shellcheck disable=SC2016 # the text of the stand-in, not of this test
-  printf '#!/usr/bin/env bash\nif [[ "$*" == *".registry"* ]]; then "%s" '"'%s'"' "${@: -1}" > "${@: -1}.new" && mv "${@: -1}.new" "${@: -1}"; fi\nexec "%s" "$@"\n' "$real" "$1" "$real" > "$B/jq"
-  chmod +x "$B/jq"
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *".registry"* ]]; then "%s" '"'%s'"' "${@: -1}" > "${@: -1}.new" && mv "${@: -1}.new" "${@: -1}"; fi\nexec "%s" "$@"\n' "${real}" "$1" "${real}" >"${B}/jq"
+  chmod +x "${B}/jq"
 }
 
 @test "an image without a digest or a registry in the values stops the deploy at the pull check" {
   for gone in digest registry; do
-    jq_changes_values "del(.images[].$gone)"
-    run bash "$SCRIPT"
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"lack a registry, a repository or a digest"* ]]
-    rm "$B/jq"
+    jq_changes_values "del(.images[].${gone})"
+    run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"lack a registry, a repository or a digest"* ]]
+    rm "${B}/jq"
   done
 }
 
 @test "an image whose name holds the letters null is not taken for a missing value" {
   jq_changes_values '.images[].repository = "nullpoint/app"'
-  run bash "$SCRIPT"
-  [[ "$output" != *"lack a registry"* ]]
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}"
+  [[ "${output}" != *"lack a registry"* ]]
+  [ "${status}" -eq 0 ]
 }
 
 @test "jq failing while the pull check reads the image values stops the deploy, with a message" {
   real_jq="$(command -v jq)"
-  printf '#!/usr/bin/env bash\ncase "$*" in *".registry"*) exit 5 ;; esac\nexec "%s" "$@"\n' "$real_jq" > "$B/jq"
-  chmod +x "$B/jq"
-  run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cannot read the image values of backend"* ]]
-  [[ "$output" != *"its pull is not checked"* ]]
-  run ! grep -q "helm upgrade" "$LOG"
+  printf '#!/usr/bin/env bash\ncase "$*" in *".registry"*) exit 5 ;; esac\nexec "%s" "$@"\n' "${real_jq}" >"${B}/jq"
+  chmod +x "${B}/jq"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot read the image values of backend"* ]]
+  [[ "${output}" != *"its pull is not checked"* ]]
+  run ! grep -q "helm upgrade" "${LOG}"
 }
 
 @test "a missing tool is named with exit 127 before any call" {
-  mkdir "$BATS_TEST_TMPDIR/few"
-  ln -s "$(command -v dirname)" "$BATS_TEST_TMPDIR/few/dirname"
-  for t in helm kubectl curl; do ln -s "$BATS_TEST_TMPDIR/bin/$t" "$BATS_TEST_TMPDIR/few/$t"; done
-  run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
-  [ "$status" -eq 127 ]
-  [[ "$output" == *"missing tool(s): jq python3"* ]]
-  [ ! -s "$LOG" ]
+  mkdir "${BATS_TEST_TMPDIR}/few"
+  ln -s "$(command -v dirname)" "${BATS_TEST_TMPDIR}/few/dirname"
+  for t in helm kubectl curl; do ln -s "${BATS_TEST_TMPDIR}/bin/${t}" "${BATS_TEST_TMPDIR}/few/${t}"; done
+  run -127 env PATH="${BATS_TEST_TMPDIR}/few" "$(command -v bash)" "${SCRIPT}"
+  [ "${status}" -eq 127 ]
+  [[ "${output}" == *"missing tool(s): jq python3"* ]]
+  [ ! -s "${LOG}" ]
 }
 
 @test "DEPLOY_RENDER_ONLY asks for helm, jq and python3 only: a render calls neither kubectl nor curl" {
-  mkdir "$BATS_TEST_TMPDIR/few"
-  ln -s "$(command -v dirname)" "$BATS_TEST_TMPDIR/few/dirname"
-  DEPLOY_RENDER_ONLY="$BATS_TEST_TMPDIR/render.yaml" run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
-  [[ "$output" == *"missing tool(s): helm jq python3;"* ]]
-  run -127 env PATH="$BATS_TEST_TMPDIR/few" "$(command -v bash)" "$SCRIPT"
-  [[ "$output" == *"missing tool(s): helm kubectl jq curl python3;"* ]]
+  mkdir "${BATS_TEST_TMPDIR}/few"
+  ln -s "$(command -v dirname)" "${BATS_TEST_TMPDIR}/few/dirname"
+  DEPLOY_RENDER_ONLY="${BATS_TEST_TMPDIR}/render.yaml" run -127 env PATH="${BATS_TEST_TMPDIR}/few" "$(command -v bash)" "${SCRIPT}"
+  [[ "${output}" == *"missing tool(s): helm jq python3;"* ]]
+  run -127 env PATH="${BATS_TEST_TMPDIR}/few" "$(command -v bash)" "${SCRIPT}"
+  [[ "${output}" == *"missing tool(s): helm kubectl jq curl python3;"* ]]
 }
 
 @test "a backend that never answers on the local address is said before the smoke test starts" {
-  STUB_HEALTH_DOWN=1 SMOKE_WAIT_TRIES=2 run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"the backend did not answer on 127.0.0.1:8000 after 2 tries; the smoke test starts anyway"* ]]
-  grep -q "^smoke --base-url http://127.0.0.1:8000" "$LOG"
+  STUB_HEALTH_DOWN=1 SMOKE_WAIT_TRIES=2 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"the backend did not answer on 127.0.0.1:8000 after 2 tries; the smoke test starts anyway"* ]]
+  grep -q "^smoke --base-url http://127.0.0.1:8000" "${LOG}"
 }
 
 @test "a backend that answers is not warned about" {
-  run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" != *"did not answer"* ]]
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"did not answer"* ]]
 }
 
 @test "a public address that never answers is said before the public smoke test starts" {
   STUB_HEALTH_DOWN=1 DEPLOY_ENV=preview PREVIEW_PR=7 PREVIEW_DOMAIN=preview.example.org \
-    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"https://svc-pr-7.preview.example.org did not answer after 1 tries; the smoke test starts anyway"* ]]
+    CF_ACCESS_CLIENT_ID=id-123.access CF_ACCESS_CLIENT_SECRET=s3cr3t-value run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"https://svc-pr-7.preview.example.org did not answer after 1 tries; the smoke test starts anyway"* ]]
 }
 
 @test "--help prints the usage on stdout, exits 0 and calls no tool" {
   load lib/stubs
-  help_without_tools "$SCRIPT"
+  help_without_tools "${SCRIPT}"
 }

@@ -2,6 +2,3 @@
 # Strict checks (optional shellcheck checks + shfmt) apply to every folder NOT listed. This list only shrinks:
 # remove a folder when its files pass; never add one (adopters use shell-lint-relaxed.local.txt).
 infra/security
-infra/security/local/tests
-tests/scripts
-tests/scripts/fixtures

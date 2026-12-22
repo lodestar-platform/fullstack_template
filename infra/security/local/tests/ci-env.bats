@@ -12,9 +12,9 @@ setup() {
   # devsec.sh is its parent dir. Build an absolute path with no ".." so the
   # script's own `dirname(dirname(BASH_SOURCE[0]))` helper-resolution lands in
   # infra/security/ (a literal ".." in the path would make it land in tests/).
-  SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/devsec.sh"
+  SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/devsec.sh"
   # Isolation: the executed devsec.sh puts these dirs first on PATH; never the ambient repo .tools/bin.
-  export DEVSEC_TOOLS_BIN="$BATS_TEST_TMPDIR/repo-tools-bin" TOOLS_DEST="$BATS_TEST_TMPDIR/dest"
+  export DEVSEC_TOOLS_BIN="${BATS_TEST_TMPDIR}/repo-tools-bin" TOOLS_DEST="${BATS_TEST_TMPDIR}/dest"
 }
 
 # _setup_git [SHA SHORT REF REMOTE] — put a stub `git` on PATH returning the
@@ -30,8 +30,8 @@ _setup_git() {
   # ${4-...} (no colon): an explicit empty arg must stay empty (the no-remote
   # case), while a truly omitted arg falls back to the default.
   local remote="${4-https://github.com/acme/service-template.git}"
-  mkdir -p "$BATS_TEST_TMPDIR/bin"
-  cat > "$BATS_TEST_TMPDIR/bin/git" <<EOF
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  cat >"${BATS_TEST_TMPDIR}/bin/git" <<EOF
 #!/usr/bin/env bash
 cmd="\$1"; shift
 case "\$cmd|\$*" in
@@ -41,47 +41,47 @@ case "\$cmd|\$*" in
   "config|--get remote.origin.url") echo "${remote}" ;;
 esac
 EOF
-  chmod +x "$BATS_TEST_TMPDIR/bin/git"
-  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/git"
+  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
 }
 
 @test "a GitHub variable the caller exports is replaced by the repository's own, and the help says so" {
   _setup_git
   export GITHUB_REPOSITORY=caller/other GITHUB_SHA=0000000
-  run bash -c 'source "$1"; derive_ci_env; echo "$GITHUB_REPOSITORY $GITHUB_SHA"' _ "$SCRIPT"
-  [ "$status" -eq 0 ]
+  run bash -c 'source "$1"; derive_ci_env; echo "$GITHUB_REPOSITORY $GITHUB_SHA"' _ "${SCRIPT}"
+  [ "${status}" -eq 0 ]
   [ "${lines[-1]}" = "acme/service-template abc123def456" ]
-  run bash "$SCRIPT" help
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Environment (always set from the local git repository; a value you export is replaced):"*GITHUB_SHA*GITHUB_REPOSITORY* ]]
+  run bash "${SCRIPT}" help
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Environment (always set from the local git repository; a value you export is replaced):"*GITHUB_SHA*GITHUB_REPOSITORY* ]]
 }
 
 @test "derive_ci_env maps git HEAD to GITHUB_SHA/GITHUB_REF_NAME and a short sha" {
   _setup_git
-  run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; echo \$GITHUB_SHA \$SECURITY_GIT_SHORT_SHA \$GITHUB_REF_NAME"
-  [ "$output" = "abc123def456 abc123d feature/x" ]
+  run bash -c "source '${SCRIPT}' >/dev/null 2>&1; derive_ci_env; echo \$GITHUB_SHA \$SECURITY_GIT_SHORT_SHA \$GITHUB_REF_NAME"
+  [ "${output}" = "abc123def456 abc123d feature/x" ]
 }
 
 @test "derive_ci_env derives GITHUB_REPOSITORY and GITHUB_SERVER_URL from the remote" {
   _setup_git "abc123def456" "abc123d" "main" "https://github.com/Acme/Service-Template.git"
-  run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; printf '%s|%s\n' \"\$GITHUB_REPOSITORY\" \"\$GITHUB_SERVER_URL\""
-  [ "$output" = "Acme/Service-Template|https://github.com" ]
+  run bash -c "source '${SCRIPT}' >/dev/null 2>&1; derive_ci_env; printf '%s|%s\n' \"\$GITHUB_REPOSITORY\" \"\$GITHUB_SERVER_URL\""
+  [ "${output}" = "Acme/Service-Template|https://github.com" ]
 }
 
 @test "derive_ci_env handles an scp-like ssh remote" {
   _setup_git "abc123def456" "abc123d" "main" "git@github.com:acme/svc.git"
-  run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; printf '%s|%s\n' \"\$GITHUB_REPOSITORY\" \"\$GITHUB_SERVER_URL\""
-  [ "$output" = "acme/svc|https://github.com" ]
+  run bash -c "source '${SCRIPT}' >/dev/null 2>&1; derive_ci_env; printf '%s|%s\n' \"\$GITHUB_REPOSITORY\" \"\$GITHUB_SERVER_URL\""
+  [ "${output}" = "acme/svc|https://github.com" ]
 }
 
 @test "derive_ci_env falls back to sentinels when the repo has no remote" {
   _setup_git "deadbeefcafe" "deadbeef" "main" ""
-  run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; printf '%s|%s\n' \"\$GITHUB_REPOSITORY\" \"\$GITHUB_SERVER_URL\""
-  [ "$output" = "unknown|https://localhost" ]
+  run bash -c "source '${SCRIPT}' >/dev/null 2>&1; derive_ci_env; printf '%s|%s\n' \"\$GITHUB_REPOSITORY\" \"\$GITHUB_SERVER_URL\""
+  [ "${output}" = "unknown|https://localhost" ]
 }
 
 @test "derive_ci_env sets no CI_* variable" {
   _setup_git
-  run bash -c "source '$SCRIPT' >/dev/null 2>&1; derive_ci_env; env | grep -c '^CI_' || true"
-  [ "$output" = "0" ]
+  run bash -c "source '${SCRIPT}' >/dev/null 2>&1; derive_ci_env; env | grep -c '^CI_' || true"
+  [ "${output}" = "0" ]
 }

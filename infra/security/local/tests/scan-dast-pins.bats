@@ -14,12 +14,12 @@ bats_require_minimum_version 1.5.0
 load ../../../../tests/scripts/lib/stubs
 
 setup() {
-  SCRIPT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)/scan-dast.sh"
+  SCRIPT="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)/scan-dast.sh"
   stubs_init
   export LIB_TS=0 NO_COLOR=1
   stub_nosleep
-  OUT="$BATS_TEST_TMPDIR/out"
-  mkdir -p "$OUT"
+  OUT="${BATS_TEST_TMPDIR}/out"
+  mkdir -p "${OUT}"
   export DAST_TARGET_IMAGE="demo:1" SECURITY_DAST_HEALTH_DELAY_SECONDS=0
   unset DAST_PORT DAST_TARGET_RUNNING DAST_ZAP_CONTAINER
   stub curl
@@ -50,70 +50,70 @@ esac'
 _mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 @test "the output dir is mode 750, never world-writable" {
-  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
-  [ "$(_mode "$OUT/dast")" = "750" ]
+  run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
+  [ "$(_mode "${OUT}/dast")" = "750" ]
 }
 
 @test "an output dir left at 777 by an older run is tightened to 750" {
-  mkdir -p "$OUT/dast"
-  chmod 777 "$OUT/dast"
-  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
-  [ "$(_mode "$OUT/dast")" = "750" ]
+  mkdir -p "${OUT}/dast"
+  chmod 777 "${OUT}/dast"
+  run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
+  [ "$(_mode "${OUT}/dast")" = "750" ]
 }
 
 @test "the script no longer opens the dir with a+rwx" {
-  run ! grep -Eq 'chmod[[:space:]]+(a\+rwx|777|0777)' "$SCRIPT"
+  run ! grep -Eq 'chmod[[:space:]]+(a\+rwx|777|0777)' "${SCRIPT}"
 }
 
 @test "ZAP runs as the caller's uid:gid" {
-  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   stub_called "--user $(id -u):$(id -g) "
   stub_called "-e HOME=/tmp "
 }
 
 @test "the target app is published on 127.0.0.1 only" {
-  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   stub_called "docker run -d --name dast-target -p 127.0.0.1:8000:8000 demo:1"
 }
 
 @test "DAST_PORT only changes the host side of the published port" {
-  DAST_PORT=9123 run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  DAST_PORT=9123 run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   stub_called "-p 127.0.0.1:9123:8000 demo:1"
 }
 
 @test "control: a path registered with the library is removed on a normal exit" {
-  MARK="$BATS_TEST_TMPDIR/marker"
-  : > "$MARK"
-  run bash -c 'source "$1/_helpers.sh"; lib_cleanup_register "$2"' _ "$(dirname "$SCRIPT")$([[ "$SCRIPT" == */local/* ]] && echo /..)" "$MARK"
-  [ "$status" -eq 0 ]
-  [ ! -e "$MARK" ]
+  MARK="${BATS_TEST_TMPDIR}/marker"
+  : >"${MARK}"
+  run bash -c 'source "$1/_helpers.sh"; lib_cleanup_register "$2"' _ "$(dirname "${SCRIPT}")$([[ "${SCRIPT}" == */local/* ]] && echo /..)" "${MARK}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${MARK}" ]
 }
 
 # _marked_copy — a copy of the script with one line added after the library is sourced: it registers a marker
 # path the way a library caller would. The original stays untouched. Sets $COPY and $MARK.
 _marked_copy() {
-  local c="$BATS_TEST_TMPDIR/copy" sec
-  mkdir -p "$c/local"
-  sec="$(dirname "$SCRIPT")/.."
-  ln -s "$sec/_helpers.sh" "$c/_helpers.sh"
-  ln -s "$sec/config.yaml" "$c/config.yaml"
-  MARK="$BATS_TEST_TMPDIR/marker"
-  : > "$MARK"
-  sed "s#^trap 'trap_err' ERR\$#&\nlib_cleanup_register \"$MARK\"#" "$SCRIPT" > "$c/local/scan-dast.sh"
-  grep -q "lib_cleanup_register" "$c/local/scan-dast.sh"
-  COPY="$c/local/scan-dast.sh"
+  local c="${BATS_TEST_TMPDIR}/copy" sec
+  mkdir -p "${c}/local"
+  sec="$(dirname "${SCRIPT}")/.."
+  ln -s "${sec}/_helpers.sh" "${c}/_helpers.sh"
+  ln -s "${sec}/config.yaml" "${c}/config.yaml"
+  MARK="${BATS_TEST_TMPDIR}/marker"
+  : >"${MARK}"
+  sed "s#^trap 'trap_err' ERR\$#&\nlib_cleanup_register \"${MARK}\"#" "${SCRIPT}" >"${c}/local/scan-dast.sh"
+  grep -q "lib_cleanup_register" "${c}/local/scan-dast.sh"
+  COPY="${c}/local/scan-dast.sh"
 }
 
 @test "the EXIT teardown joins the library's cleanup registry: a registered path is removed" {
   _marked_copy
-  run bash "$COPY" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
-  [ ! -e "$MARK" ]
+  run bash "${COPY}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${MARK}" ]
   stub_called "docker rm -f dast-target"
 }
 
@@ -124,10 +124,10 @@ case "$1" in
   run) for a in "$@"; do [ "$a" = --rm ] && exit 3; done; exit 0 ;;
 esac'
   _marked_copy
-  run bash "$COPY" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 1 ]
-  [ "$(grep -cF 'docker rm -f dast-target' "$STUB_LOG")" -eq 1 ]
-  [ ! -e "$MARK" ]
+  run bash "${COPY}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 1 ]
+  [ "$(grep -cF 'docker rm -f dast-target' "${STUB_LOG}")" -eq 1 ]
+  [ ! -e "${MARK}" ]
 }
 
 @test "TERM: exit 143, the app container is removed once, the registry is cleaned" {
@@ -137,100 +137,100 @@ case "$1" in
   run) for a in "$@"; do [ "$a" = --rm ] && kill -TERM "$PPID"; done; exit 0 ;;
 esac'
   _marked_copy
-  run bash "$COPY" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 143 ]
-  [ "$(grep -cF 'docker rm -f dast-target' "$STUB_LOG")" -eq 1 ]
-  [ ! -e "$MARK" ]
+  run bash "${COPY}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 143 ]
+  [ "$(grep -cF 'docker rm -f dast-target' "${STUB_LOG}")" -eq 1 ]
+  [ ! -e "${MARK}" ]
 }
 
 @test "an ERR in the script (the report write fails) still tears down and cleans the registry" {
   _marked_copy
-  mkdir -p "$OUT/dast/report.json"          # a directory where report.json goes: the jq redirect fails (ERR trap)
-  run bash "$COPY" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -ne 0 ]
-  [ "$(grep -cF 'docker rm -f dast-target' "$STUB_LOG")" -eq 1 ]
-  [ ! -e "$MARK" ]
+  mkdir -p "${OUT}/dast/report.json" # a directory where report.json goes: the jq redirect fails (ERR trap)
+  run bash "${COPY}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -ne 0 ]
+  [ "$(grep -cF 'docker rm -f dast-target' "${STUB_LOG}")" -eq 1 ]
+  [ ! -e "${MARK}" ]
 }
 
-_zap_line() { grep -F -- 'zap-baseline.py' "$STUB_LOG" | head -1; }
+_zap_line() { grep -F -- 'zap-baseline.py' "${STUB_LOG}" | head -1; }
 
 @test "ZAP argv: a rootful daemon gets --user uid:gid, a writable home for Java" {
-  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   line="$(_zap_line)"
-  [[ "$line" == *"--user $(id -u):$(id -g) -e HOME=/tmp -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp --network host"* ]]
-  [[ "$line" != *userns* ]]
+  [[ "${line}" == *"--user $(id -u):$(id -g) -e HOME=/tmp -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp --network host"* ]]
+  [[ "${line}" != *userns* ]]
 }
 
 @test "ZAP argv: rootless Docker (SecurityOptions name=rootless) runs ZAP as container root" {
-  STUB_SECOPTS='["name=seccomp,profile=builtin","name=rootless"]' run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  STUB_SECOPTS='["name=seccomp,profile=builtin","name=rootless"]' run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   [[ "$(_zap_line)" == *"--user 0:0 -e HOME=/tmp"* ]]
 }
 
 @test "ZAP argv: rootless Podman (Host.Security.Rootless true) runs ZAP as container root" {
-  STUB_ROOTLESS=true run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  STUB_ROOTLESS=true run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   [[ "$(_zap_line)" == *"--user 0:0 -e HOME=/tmp"* ]]
 }
 
 @test "ZAP argv: rootful Podman (Rootless false) keeps --user uid:gid" {
-  STUB_ROOTLESS=false run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  STUB_ROOTLESS=false run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   [[ "$(_zap_line)" == *"--user $(id -u):$(id -g) -e HOME=/tmp"* ]]
 }
 
 @test "ZAP argv: a userns-remap daemon adds --userns=host" {
-  STUB_SECOPTS='["name=seccomp,profile=builtin","name=userns"]' run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  STUB_SECOPTS='["name=seccomp,profile=builtin","name=userns"]' run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   [[ "$(_zap_line)" == *"--user $(id -u):$(id -g) --userns=host -e HOME=/tmp"* ]]
 }
 
 @test "ZAP argv: a failing detection falls back to --user uid:gid and does not abort" {
-  STUB_INFO_FAIL=1 run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  STUB_INFO_FAIL=1 run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   [[ "$(_zap_line)" == *"--user $(id -u):$(id -g) -e HOME=/tmp"* ]]
 }
 
 @test "--dry-run shows the plain --user path and makes no daemon-mode probe" {
-  STUB_ROOTLESS=true DRY_RUN=true run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"--user $(id -u):$(id -g) -e HOME=/tmp"* ]]
+  STUB_ROOTLESS=true DRY_RUN=true run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"--user $(id -u):$(id -g) -e HOME=/tmp"* ]]
   run ! stub_called "info --format"
 }
 
 @test "a root caller is refused before any docker call or directory change" {
   stub id 'echo 0'
-  rm -rf "$OUT"
-  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"refusing to run as root"* ]]
-  [ ! -e "$OUT" ]
+  rm -rf "${OUT}"
+  run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"refusing to run as root"* ]]
+  [ ! -e "${OUT}" ]
   run ! stub_called "docker "
 }
 
 @test "ALLOW_ROOT=1 lets a root caller run, as --user 0:0" {
   stub id 'echo 0'
-  ALLOW_ROOT=1 run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
+  ALLOW_ROOT=1 run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
   [[ "$(_zap_line)" == *"--user 0:0 -e HOME=/tmp"* ]]
 }
 
 @test "a ZAP report left by an older run is removed before the ZAP run" {
-  mkdir -p "$OUT/dast"
-  printf STALE > "$OUT/dast/zap.json"
-  printf STALE > "$OUT/dast/zap.yaml"
+  mkdir -p "${OUT}/dast"
+  printf STALE >"${OUT}/dast/zap.json"
+  printf STALE >"${OUT}/dast/zap.yaml"
   stub docker '
 case "$1" in
   info) exit 0 ;;
   run)
     for a in "$@"; do [ "$a" = --rm ] || continue
-      [ ! -e "'"$OUT"'/dast/zap.json" ] && [ ! -e "'"$OUT"'/dast/zap.yaml" ] && : > "'"$BATS_TEST_TMPDIR"'/was-clean"
-      printf "{\"site\":[]}" > "'"$OUT"'/dast/zap.json"
+      [ ! -e "'"${OUT}"'/dast/zap.json" ] && [ ! -e "'"${OUT}"'/dast/zap.yaml" ] && : > "'"${BATS_TEST_TMPDIR}"'/was-clean"
+      printf "{\"site\":[]}" > "'"${OUT}"'/dast/zap.json"
     done
     exit 0 ;;
 esac'
-  run bash "$SCRIPT" "$OUT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ]
-  [ -e "$BATS_TEST_TMPDIR/was-clean" ]
+  run bash "${SCRIPT}" "${OUT}" "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 0 ]
+  [ -e "${BATS_TEST_TMPDIR}/was-clean" ]
 }
