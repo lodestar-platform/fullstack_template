@@ -36,7 +36,7 @@ tags read from the node daemon) is used throughout.
 >
 > The `make` targets and `scripts/` are cluster-agnostic (`kubectl` / `helm`), so
 > options **② and ③ are identical on both**, except `rebuild-and-roll`, which
-> builds into Minikube's node daemon and loads nothing into a kind node (step 9).
+> builds into Minikube's node daemon on minikube and, on kind, builds on the host and loads each image into the node (step 9).
 > The **① Manual** commands differ, and each difference is flagged below.
 >
 > These are **local developer tools**, not production deployment automation. They
@@ -422,10 +422,11 @@ kubectl rollout status deployment/your-service-name-backend -n your-service-name
 curl http://localhost:8000/api/v1/health
 ```
 
-On kind, build on the host daemon with `--no-docker-env` (the script evals `minikube docker-env`
-whenever `minikube` is on `PATH`). It does not load the images into the node: build with
-`--no-docker-env --no-roll --no-health`, `kind load docker-image` each rebuilt `:local` image, then
-roll with `--no-build`.
+The script uses the output of `minikube docker-env` only on minikube's own context, when a build or a verify runs;
+on any other context, kind included, it builds on the host's Docker and says so (a missing or failing `minikube` on
+minikube's context stops it). On a `kind-NAME` context it then runs `kind load docker-image` for each image it built,
+before the restart, so you need no hand-typed `kind load` (`--no-build` loads nothing). A context that is not local
+asks first, or needs `--yes`, when the roll or the health check is on.
 
 ### ② make
 

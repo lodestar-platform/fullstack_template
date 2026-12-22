@@ -183,7 +183,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 
 | Script | Who runs it | By hand |
 |---|---|---|
-| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the script never prints the value: it shows `KEY=***`; helm's own error for a malformed one can show part of it), `--release NAME`, `--dry-run`; `--help` lists them |
+| `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the script never prints the value: it shows `KEY=***`; helm's own error for a malformed one can show part of it; the value is in helm's arguments, visible to other processes, so a secret goes in `--values`), `--release NAME`, `--dry-run`; `--help` lists them |
 | `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |
 | `migrate-to-bootstrap.sh` | a cluster admin, once, for a release made by an older chart | [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
@@ -194,7 +194,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `secrets.sh` | a person, `make k8s-secrets` | `./scripts/secrets.sh update --env <env> -f <env-file>`, `show`, `delete`; `--secret <name>`, `--dry-run` |
 | `certs-local.sh` | a person, `make k8s-certs` | `./scripts/certs-local.sh --env <env>`; `--issuer <name>`, `--no-ca`, `--dry-run` |
 | `db-backup.sh` | a person, `make db-backup` | `./scripts/db-backup.sh --env <env>` |
-| `port-forward.sh`, `logs.sh`, `rebuild-and-roll.sh`, `smoke-test.sh` | a person, the `k8s-port-forward*`, `k8s-logs`, `k8s-rebuild-and-roll`, `smoke-test` targets | each takes `--env <env>` and `--help` ([`scripts/README.md`](../scripts/README.md)) |
+| `port-forward.sh`, `logs.sh`, `rebuild-and-roll.sh`, `smoke-test.sh` | a person, the `k8s-port-forward*`, `k8s-logs`, `k8s-rebuild-and-roll`, `smoke-test` targets | each takes `--env <env>` and `--help` ([`scripts/README.md`](../scripts/README.md)); `rebuild-and-roll.sh` asks first on a context that is not local, or takes `--yes` |
 | `kind-up.sh`, `kind-deploy.sh` | a person, `make kind-up`, `kind-deploy`, `kind-down` | `scripts/kind-up.sh --node floor`, `scripts/kind-up.sh --delete`, `scripts/kind-deploy.sh` |
 | `swagger-ui-sri.sh` | a person, after bumping the Swagger UI | `scripts/swagger-ui-sri.sh <version>` ([Backend architecture](./backend-architecture.md)) |
 | `gen_env_docs.py` | `make env-docs` | - |

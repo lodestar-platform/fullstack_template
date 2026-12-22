@@ -10,7 +10,8 @@
 #
 # Secret-safety rules enforced here:
 #   - Values are parsed with lib/common.sh's safe loader (no `source`, no code exec).
-#   - Values are NEVER printed — not in logs, not in --dry-run output (masked).
+#   - Values are NEVER printed — not in logs, not in --dry-run output. A key is shown as
+#     `KEY -> ****`: nothing of the value, not its first characters, not its length.
 #   - Values never reach kubectl's argv (which other processes can read), a file or the
 #     output: kubectl reads one JSON document on stdin, written by the printf builtin.
 #   - `update` changes only the keys it is given. It creates the Secret when the API says
@@ -18,6 +19,7 @@
 #     The patch also drops kubectl's last-applied note, which holds a copy of old values.
 #   - Refuses to run as root (secrets on disk + root = bad idea).
 #   - `show` lists only key names, each value shown as a mask.
+#   - A value that is empty is written as an empty value, with a warning that names its key.
 #
 # Decoupled from the deploy flow
 #   A standard deploy (k8s-env.sh → helm upgrade --install) now takes its secrets
@@ -31,7 +33,11 @@
 #            pairs and leave every other key as it is. To remove a key:
 #            kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'
 #   show     list the Secret's keys (values masked) — reads live cluster state
-#   delete   delete the Secret (asks to confirm)
+#   delete   delete the Secret (asks to confirm; with --dry-run it says what it would delete)
+#
+# Before the first change the banner names the kube context, the namespace and the Secret (also with
+# --dry-run), and nothing more of the kubeconfig. Each short read of the Secret has a request limit:
+# DEPLOY_REQUEST_TIMEOUT_SECONDS seconds (default 30). A write has none.
 #
 # Inputs (flags)
 #   -e, --env ENV          dev|qa|production — namespace from the chart convention
@@ -47,8 +53,11 @@
 #
 # Exit status
 #   0 done (also: a declined delete),
-#   1 failure,
-#   2 refusal or misuse (delete with no terminal and no --yes, update with no keys or only the .env.example fallback),
+#   1 failure ("not found" only when the API says NotFound; any other failure of a read tells its reason),
+#   2 refusal or misuse (an unknown option or word, an option without its value or with an empty one, a
+#     namespace that is no DNS-1123 label, a Secret name that is no DNS-1123 subdomain, a --key without "=" or
+#     with a bad key, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, delete with no terminal and no --yes, update with no
+#     keys or only the .env.example fallback),
 #   127 a tool is missing,
 #   130 / 143 / 129 stopped by INT / TERM / HUP.
 # ===========================================================================
@@ -59,7 +68,6 @@ set -o errtrace
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 trap 'lib_err_trap "secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-exit_hook_add true  # arms the library's EXIT/INT/TERM/HUP traps: a signal exits 130/143/129 (S51)
 
 # ---- Defaults ---------------------------------------------------------------
 ACTION="update"
@@ -74,6 +82,8 @@ declare -a KEY_ARGS=()       # literal "K=V" strings from --key
 declare -A ENVV=()           # loaded secrets (associative: key -> value)
 declare -A ENC=()            # the same values, base64-encoded (encode_values)
 DATA_JSON=""                 # the "KEY":"base64" pairs of the JSON document (encode_values)
+WORK=""                      # the script's own temporary folder (made after the flags, removed on exit)
+KC_LIMIT=()                  # --request-timeout for the short reads (set after the flags)
 
 print_usage() {
   cat <<'EOF'
@@ -108,15 +118,24 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
+# misuse MESSAGE — a refused word of the command line: exit 2. The word itself is never printed (it may be a pasted value).
+misuse() { LIB_EXIT=2 die "$*"; }
+# need_value OPTION [WORD] — an option's value is a word that is not empty and does not start with "-".
+need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || misuse "$1 needs a value (the word after it is not printed)"; }
+# need_subdomain OPTION WORD — a DNS-1123 subdomain: dot-separated labels, at most 253 characters in all.
+need_subdomain() {
+  [[ "$2" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$ && ${#2} -le 253 ]] \
+    || misuse "$1 must be a DNS-1123 subdomain (lowercase letters, digits, - and ., at most 253; the text given is not printed)"
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     update|show|delete)  ACTION="$1"; shift ;;
-    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
-    -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
-    -s|--secret)     SECRET_NAME="$2"; shift 2 ;;
-    -f|--from)       ENV_FILE="$2"; shift 2 ;;
-    --key)           KEY_ARGS+=("$2"); shift 2 ;;
-    --required)      REQUIRED="$2"; shift 2 ;;
+    -e|--env)        need_value "$@"; need_label --env "$2"; DEPLOY_ENV="$2"; shift 2 ;;
+    -n|--namespace)  need_value "$@"; need_label --namespace "$2"; NAMESPACE="$2"; shift 2 ;;
+    -s|--secret)     need_value "$@"; need_subdomain --secret "$2"; SECRET_NAME="$2"; shift 2 ;;
+    -f|--from)       need_value "$@"; ENV_FILE="$2"; shift 2 ;;
+    --key)           need_value "$@"; KEY_ARGS+=("$2"); shift 2 ;;
+    --required)      need_value "$@"; REQUIRED="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
     -y|--yes)
       # shellcheck disable=SC2034  # consumed by confirm()/confirm_break_glass in the sourced lib/common.sh
@@ -124,11 +143,22 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)       print_usage; exit 0 ;;
-    *) die "Unknown option: $1 (try --help)" ;;
+    *) refuse_arg "$1" ;;
   esac
 done
 
 assert_non_root
+need_request_limit
+KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")
+WORK="$(mktemp -d)"
+exit_hook_add rm -rf -- "${WORK}"   # the one cleanup; it also arms the library's signal traps (a signal exits 130/143/129)
+
+# current_context — the name of the kube context (a local read of the kubeconfig); "unknown" when there is none.
+# Never the server's address or the user.
+current_context() {
+  local c; c="$(kubectl config current-context 2>/dev/null)" || c=""
+  printf '%s' "${c:-unknown}"
+}
 
 # ---- Resolve namespace (override > chart convention > services.yaml) ---------
 resolve_namespace() {
@@ -138,7 +168,7 @@ resolve_namespace() {
     [ -n "${NAMESPACE}" ] || die "could not resolve namespace for env '${DEPLOY_ENV}'"
     return 0
   fi
-  need_cmd python3
+  need_tool python3
   NAMESPACE="$(python3 - "${LIB_SERVICES_YAML}" <<'PY'
 import sys, yaml
 print((yaml.safe_load(open(sys.argv[1])) or {}).get("namespace", "") or "")
@@ -157,10 +187,10 @@ gather_secrets() {
   if [ "${#KEY_ARGS[@]}" -gt 0 ]; then
     for kv in "${KEY_ARGS[@]}"; do
       i=$((i + 1))
-      [[ "${kv}" == *=* ]] || die "--key #${i} expects KEY=VALUE and has no '='"
+      [[ "${kv}" == *=* ]] || misuse "--key #${i} expects KEY=VALUE and has no '='"
       k="${kv%%=*}"; v="${kv#*=}"
       [[ "${k}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
-        || die "--key #${i}: the key must be a letter or _, then letters, digits or _"
+        || misuse "--key #${i}: the key must be a letter or _, then letters, digits or _"
       cli["${k}"]="${v}"
       have_keys="true"
     done
@@ -189,6 +219,14 @@ gather_secrets() {
   fi
 }
 
+# ---- Empty values: written as they are, with a warning that names the key ----------------------------
+warn_empty_values() {
+  local k
+  for k in "${!ENVV[@]}"; do
+    [ -n "${ENVV[$k]}" ] || log_warn "the value of ${k} is empty: it is written as an empty value"
+  done
+}
+
 # ---- Required-key check -----------------------------------------------------
 check_required() {
   [ -n "${REQUIRED}" ] || return 0
@@ -202,18 +240,18 @@ check_required() {
 }
 
 # ---- Masked display of the keys we are about to write ------------------------
-log_secret_keys() {                     # prints "KEY -> su****" per key
+log_secret_keys() {                     # prints "KEY -> ****" per key: nothing of the value
   local k
   for k in "${!ENVV[@]}"; do
-    log_meta "  ${k} -> $(mask "${ENVV[$k]}")"
+    log_meta "  ${k} -> ****"
   done
 }
 
 # ---- Actions ----------------------------------------------------------------
 cmd_update() {
-  LIB_EXIT=127 need_cmd python3 base64 tr kubectl
   gather_secrets
   check_required
+  warn_empty_values
   # A real write refuses the .env.example fallback (placeholders would overwrite real values) and an empty
   # set of keys (there is nothing to write). A dry run only warns.
   if [[ "${ENV_FALLBACK}" == */.env.example ]]; then
@@ -226,7 +264,7 @@ cmd_update() {
       || { log_err "no keys to write: an update with no keys changes nothing"; exit 2; }
     log_warn "no keys to write"
   fi
-  lib_banner "secrets update" "ns=${NAMESPACE}  secret=${SECRET_NAME}  keys=${#ENVV[@]}"
+  lib_banner "secrets update" "context=$(current_context)  ns=${NAMESPACE}  secret=${SECRET_NAME}  keys=${#ENVV[@]}"
   log_info "the following keys will be written (values masked):"
   log_secret_keys
 
@@ -282,9 +320,9 @@ join_names() { local IFS=,; printf '%s' "$*" | sed 's/,/, /g'; }
 lookup_secret() {
   SECRET_STATE="found"; SECRET_ERR=""; SECRET_OWNERS=""
   SECRET_KEYS=(); SECRET_KEPT=(); SECRET_CHANGED=(); SECRET_ADDED=()
-  local obj errf parsed line k
-  errf="$(mktemp)"
-  if obj="$({ kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json 2>&1 1>&3 3>&- \
+  local obj errf="${WORK}/look.err" parsed line k
+  : > "${errf}"
+  if obj="$({ kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json "${KC_LIMIT[@]}" 2>&1 1>&3 3>&- \
               | look_err_filter "${errf}" >&2; } 3>&1)"; then
     :
   elif grep -qF "Error from server (NotFound)" "${errf}"; then
@@ -292,7 +330,6 @@ lookup_secret() {
   else
     SECRET_STATE="unreadable"; SECRET_ERR="kubectl's reason is above"
   fi
-  rm -f "${errf}"
   if [ "${SECRET_STATE}" = "found" ]; then
     # shellcheck disable=SC2016  # python source
     parsed="$(printf '%s' "${obj}" | python3 -c '
@@ -421,20 +458,20 @@ kubectl_err_filter() {
 }
 
 cmd_show() {
-  lib_banner "secrets show" "ns=${NAMESPACE}  secret=${SECRET_NAME}"
+  lib_banner "secrets show" "context=$(current_context)  ns=${NAMESPACE}  secret=${SECRET_NAME}"
   log_step "kubectl -n ${NAMESPACE} get secret ${SECRET_NAME}"
   # Keys are not sensitive; values are. Print keys + a mask only.
-  local raw keys kerr
-  kerr="$(mktemp)"
-  if ! raw="$(kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o jsonpath='{.data}' 2>"${kerr}")"; then
-    local cause; cause="$(lib_oneline "$(cat "${kerr}")")"; rm -f "${kerr}"
-    # Only a NotFound is "not found": anything else (forbidden, unreachable) names its cause.
+  local raw keys kerr="${WORK}/show.err" rc=0
+  raw="$(kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o jsonpath='{.data}' "${KC_LIMIT[@]}" 2>"${kerr}")" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    local cause; cause="$(lib_oneline "$(cat "${kerr}")")"
+    # Only the API's own NotFound is "not found": anything else (forbidden, no answer, no message) names its cause.
     case "${cause}" in
-      ""|*NotFound*|*"not found"*) die "secret ${SECRET_NAME} not found in ${NAMESPACE} (create it with: secrets.sh update)" ;;
+      *"Error from server (NotFound)"*) die "secret ${SECRET_NAME} not found in ${NAMESPACE} (create it with: secrets.sh update)" ;;
+      "") die "could not read secret ${SECRET_NAME} in ${NAMESPACE}: kubectl failed (exit ${rc}) and gave no message" ;;
       *) die "could not read secret ${SECRET_NAME} in ${NAMESPACE}: ${cause}" ;;
     esac
   fi
-  rm -f "${kerr}"
   keys="$(printf '%s' "${raw}" \
             | python3 -c 'import sys,json;print(" ".join(json.load(sys.stdin).keys()))' 2>/dev/null || true)"
   if [ -z "${keys}" ]; then
@@ -443,12 +480,12 @@ cmd_show() {
   log_ok "keys present in ${SECRET_NAME}:"
   local key
   for key in ${keys}; do
-    log_meta "  - ${key} -> $(mask "x")"
+    log_meta "  - ${key} -> ****"
   done
 }
 
 cmd_delete() {
-  lib_banner "secrets delete" "ns=${NAMESPACE}  secret=${SECRET_NAME}"
+  lib_banner "secrets delete" "context=$(current_context)  ns=${NAMESPACE}  secret=${SECRET_NAME}"
   local rc=0
   confirm "delete secret ${SECRET_NAME} from ${NAMESPACE}?" || rc=$?
   if [ "${rc}" -eq 2 ]; then
@@ -458,14 +495,22 @@ cmd_delete() {
   [ "${rc}" -eq 0 ] || exit 0
   log_step "kubectl delete secret ${SECRET_NAME} -n ${NAMESPACE}"
   run kubectl delete secret "${SECRET_NAME}" -n "${NAMESPACE}"
-  log_ok "secret ${SECRET_NAME} deleted"
+  if [ "${DRY_RUN}" = "true" ]; then
+    log_warn "dry-run: would delete secret ${SECRET_NAME} from ${NAMESPACE}; nothing was deleted"
+  else
+    log_ok "secret ${SECRET_NAME} deleted"
+  fi
 }
 
 # ---- Dispatch ---------------------------------------------------------------
+case "${ACTION}" in
+  update) need_tool kubectl python3 base64 tr ;;
+  show)   need_tool kubectl python3 ;;
+  delete) need_tool kubectl ;;
+esac
 resolve_namespace
 case "${ACTION}" in
   update) cmd_update ;;
   show)   cmd_show ;;
   delete) cmd_delete ;;
-  *)      die "unknown action: ${ACTION} (use update | show | delete)" ;;
 esac
