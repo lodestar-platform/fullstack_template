@@ -18,6 +18,9 @@ locally is in [Testing](./testing.md#postgresql-contract-tests-and-the-two-gates
   commit the job checks out, which GitHub rebuilds on the current base branch), and fails on any
   error-level breaking change (`oasdiff breaking BASE REVISION --fail-on ERR`, see the
   [breaking-changes catalogue](https://github.com/oasdiff/oasdiff/blob/main/docs/BREAKING-CHANGES.md)).
+  A gate that compared nothing fails: a snapshot path in neither commit, a base tree git cannot read, or a file that
+  is not an OpenAPI object with at least one path is exit 1, label or not. Only a snapshot that is new (the base has
+  none, the revision has one) is skipped.
 - **The label.** A deliberate breaking change passes the gate when the pull request carries the `breaking-change`
   label (`scripts/github-settings.sh` creates it). Only users with triage permission or above can
   add or remove a label, so the author of a fork's pull request cannot wave their own change through. Adding or

@@ -187,7 +187,8 @@ def test_dry_run_env_does_not_enable_dry_run(tmp_path: Path) -> None:
     env, tools = sandbox(tmp_path, "0" * 64)
     env["DRY_RUN"] = "true"
     assert run(["install", "fixture"], env).returncode != 0  # real run: mismatch refused
-    assert not tools.exists()
+    assert not (tools / "bin").exists()  # (a real run makes .tools for its lock)
+    assert not (tools / "opt").exists()
 
 
 def test_malformed_pins_are_refused(tmp_path: Path) -> None:
@@ -458,7 +459,7 @@ def test_the_pinned_uv_is_the_one_used_and_keeps_its_cache_and_pythons_in_the_re
     reqs.mkdir()
     (reqs / "yamllint.txt").write_text("yamllint==1.0.0 \\\n    --hash=sha256:" + "0" * 64 + "\n")
     pins = tmp_path / "pins.tsv"
-    pins.write_text("yamllint\t1.0.0\tany\tuv:yamllint\t-\n")
+    pins.write_text("python\t3.13\tany\tuv:python\t-\nyamllint\t1.0.0\tany\tuv:yamllint\t-\n")
     env = {
         **os.environ,
         "PINS": str(pins),
