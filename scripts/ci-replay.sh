@@ -199,6 +199,7 @@ NO_TABLE=(
   "renovate|starts the Renovate container (Docker)"
   "images|builds the images with Docker"
   "kind|runs a kind cluster (Docker)"
+  "local-loop|runs a kind cluster (Docker)"
   "ci-ok|only sums up the other jobs"
 )
 

@@ -29,7 +29,7 @@ OWNED_RUN="
   scripts/ci/check-placeholder-leftovers.sh scripts/ci/changes.sh scripts/ci/check-secrets.sh scripts/ci-replay.sh scripts/ci/deploy-env.sh
   scripts/ci/deploy-verify.sh scripts/ci/drift-render.sh scripts/ci/frontend-deployment-id-check.sh
   scripts/ci/grype-findings.sh scripts/ci/hadolint.sh scripts/ci/hook-run.sh scripts/ci/image-checks-local.sh
-  scripts/ci/image-checks.sh scripts/ci/kind-forward.sh scripts/ci/kubeconform.sh scripts/ci/lighthouse-assert.sh
+  scripts/ci/image-checks.sh scripts/ci/kind-forward.sh scripts/ci/kubeconform.sh scripts/ci/lighthouse-assert.sh scripts/ci/local-loop-check.sh
   scripts/ci/mask-derived.sh scripts/ci/nested-actions-check.sh scripts/ci/oasdiff.sh scripts/ci/playwright-deps.sh
   scripts/ci/preview-cleanup.sh scripts/ci/render-floor.sh scripts/ci/rescan-scan.sh scripts/ci/retry.sh
   scripts/ci/rules-test.sh scripts/ci/run-bats.sh scripts/ci/shell-lint.sh scripts/ci/squawk.sh
@@ -39,7 +39,7 @@ OWNED_RUN="
 OWNED_READS="
   scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/k8s-bootstrap.sh scripts/k8s-env.sh
   scripts/kind-deploy.sh scripts/logs.sh scripts/migrate-to-bootstrap.sh scripts/rebuild-and-roll.sh scripts/secrets.sh
-  scripts/ci/migration-job-lib.sh
+  scripts/ci/local-loop-check.sh scripts/ci/migration-job-lib.sh
 "
 # Owned scripts of the chart: they run in a Pod under sh, so only S80 reads them.
 OWNED_CHART="

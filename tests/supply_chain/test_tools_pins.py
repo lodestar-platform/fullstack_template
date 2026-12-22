@@ -35,7 +35,7 @@ REQUIRED = {
     "pip-audit",
 }
 # What stays in pins.tsv.
-LEFT = REQUIRED | {"k8s-openapi", "kyverno-chart", "external-secrets-chart"}
+LEFT = REQUIRED | {"k8s-openapi", "kyverno-chart", "external-secrets-chart", "cert-manager"}
 
 
 def rows() -> list[list[str]]:

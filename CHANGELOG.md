@@ -12,6 +12,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Added
 
 - **You can replay a CI job on your own computer before you push.** `make ci-replay-plan` shows which jobs a pull request would start and which of them can be replayed; `make ci-replay JOB=backend/lint` (or `JOB=all`) runs them with `act` in an image shaped like GitHub's runner. Only `passed` and `skipped` give exit 0: a job that needs a secret, skips a step or checks nothing is named as such, never as passed. A job gets no token, no `gh` and no Docker socket, and `images` and `kind` cannot be replayed. This is no sandbox: replay only code you would also run with `make test`. `make tools` now installs `act`. See [CI/CD](wiki/ci-cd.md#replay-a-ci-job-locally) and [ADR-0048](wiki/adr/0048-replay-ci-with-act.md).
+- **`make kind-loop-check` runs the documented local loop for real.** `scripts/ci/local-loop-check.sh` exports `LOOP_REF`, creates a kind cluster of its own (`LOOP_CLUSTER`, its own kubeconfig and an empty HOME), builds, deploys, verifies, forwards, handles secrets and certificates, deletes, and checks `k8s-bootstrap.sh --create-secrets`, each step with an expected exit code. It deletes only the cluster and images it made. CI runs it for the pull requests that touch the loop (`local-loop`, behind `CI OK`) and every Monday. cert-manager is pinned in `tools/pins.tsv`, and `scripts/ci/changes.sh` prints an eighth line, `loop=`.
 
 ### Changed
 

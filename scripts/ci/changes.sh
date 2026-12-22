@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # changes.sh — which jobs a pull request starts: what ci.yml's `changes` job decides, as a script you can run here too.
 #
-# Prints seven lines on stdout, always in this order: backend=, frontend=, pins=, images=, kind=, docs=, renovate=, each
-# true or false. A job runs when a path in `git diff --name-only BASE HEAD` matches its pattern below. The docs job also
-# runs when any file was deleted or renamed. An empty diff gives seven times false. Messages go to stderr.
+# Prints eight lines on stdout, always in this order: backend=, frontend=, pins=, images=, kind=, docs=, renovate=,
+# loop=, each true or false. A job runs when a path in `git diff --name-only BASE HEAD` matches its pattern below. The docs job also
+# runs when any file was deleted or renamed. An empty diff gives eight times false. Messages go to stderr.
 # The script does not fetch: both commits must be in the repository (the workflow fetches them first).
 #
 # Usage: scripts/ci/changes.sh BASE HEAD
@@ -38,7 +38,7 @@ if [[ "${1:-}" == "--all" ]]; then
     fail "--all takes no other argument (try --help)"
     exit 2
   }
-  printf '%s=true\n' backend frontend pins images kind docs renovate
+  printf '%s=true\n' backend frontend pins images kind docs renovate loop
   exit 0
 fi
 [[ $# -eq 2 ]] || {
@@ -91,3 +91,5 @@ emit kind '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.
 emit docs '^(docs-site/|tools/pins\.tsv|mise\.(toml|lock)$|frontend/scripts/check-pnpm-version\.mjs|\.github/|scripts/)|\.md$' "$([[ -n "${gone}" ]] && echo true || echo false)"
 # The Renovate config and the script and test that check it.
 emit renovate '^(renovate\.json5|scripts/renovate-local\.sh|tests/scripts/renovate-local\.bats)$'
+# The local loop check (reusable-local-loop.yml): the script, what it deploys and runs, and the guide it follows.
+emit loop '^(scripts/|charts/|Makefile$|Dockerfile\.(backend|frontend)$|tools/kind-nodes|wiki/local-development-minikube\.md$|tests/scripts/local-loop-check\.bats$|\.github/workflows/(reusable-local-loop|local-loop-weekly)\.yml$)'

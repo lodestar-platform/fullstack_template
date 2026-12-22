@@ -131,8 +131,8 @@ run() {
 # Executable path(s) inside the unpacked artifact of a pins.tsv row: "<relpath>:<link name>".
 exes_for() {
   case "$1" in
-    mise) echo "mise:mise" ;;                                        # the release asset is the bare executable
-    k8s-openapi | kyverno-chart | external-secrets-chart) echo "" ;; # data (kubeconform.sh and the kind tests read them)
+    mise) echo "mise:mise" ;;                                                       # the release asset is the bare executable
+    k8s-openapi | kyverno-chart | external-secrets-chart | cert-manager) echo "" ;; # data (kubeconform.sh, the kind tests and local-loop-check.sh)
     *) echo "$1:$1" ;;
   esac
 }

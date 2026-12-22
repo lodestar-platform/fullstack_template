@@ -14,6 +14,14 @@ STARTS_CONTAINER = re.compile(
     r"\bdocker\s+(run|build|buildx|compose|pull)\b|\bkind\s+(create|load)\b|\bkind-up\.sh\b|\bkind-deploy\.sh\b"
 )
 RUNS_SCRIPT = re.compile(r"(?:scripts|infra)/[\w./-]+\.sh")
+RUNS_MAKE = re.compile(r"\bmake\s+([a-z][\w-]*)")
+
+
+def _recipe(target: str) -> str:
+    """The recipe lines of a Makefile target ("" when it has none)."""
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8")
+    found = re.search(rf"^{re.escape(target)}:[^\n]*\n((?:\t[^\n]*\n)+)", makefile, re.MULTILINE)
+    return found[1] if found else ""
 
 
 def _no_table() -> set[str]:
@@ -25,11 +33,13 @@ def _no_table() -> set[str]:
 def _starts_container(step: dict[str, Any]) -> bool:
     if DOCKER_ACTIONS.match(str(step.get("uses", ""))):
         return True
-    for script in RUNS_SCRIPT.findall(str(step.get("run", ""))):
+    run = str(step.get("run", ""))
+    run += "".join(_recipe(target) for target in RUNS_MAKE.findall(run))
+    for script in RUNS_SCRIPT.findall(run):
         path = REPO / script
         if path.is_file() and STARTS_CONTAINER.search(path.read_text(encoding="utf-8")):
             return True
-    return bool(STARTS_CONTAINER.search(str(step.get("run", ""))))
+    return bool(STARTS_CONTAINER.search(run))
 
 
 def _steps(job: dict[str, Any]) -> list[dict[str, Any]]:

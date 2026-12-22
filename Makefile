@@ -16,6 +16,7 @@
     k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
     kind-up kind-deploy kind-down kind-shutdown-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
     kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap \
+    kind-loop-check \
     k8s-secrets db-backup k8s-certs \
     security-local security-build security-tools \
     security-sbom security-vuln security-license security-malware security-iac security-k8s security-dast security-vex security-audit \
@@ -178,6 +179,7 @@ help::
 	@echo "  kind-smoke               The smoke test against the release's public forward on fst"
 	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst"
 	@echo "  kind-zap                 A ZAP baseline against the release's public forward on fst (advisory)"
+	@echo "  kind-loop-check          The documented local loop on a kind cluster of its own (LOOP_REF=<ref>)"
 	@echo ""
 	@echo "Supply-chain security (wraps infra/security/local/devsec.sh; extra flags via SEC_ARGS=...):"
 	@echo "  security-local           Run the full chain (bootstrap + build + all)"
@@ -811,6 +813,10 @@ kind-e2e:
 kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \
 	  scripts/ci/kind-forward.sh bash infra/security/local/scan-dast.sh
+
+# The documented local loop on a kind cluster of its own (LOOP_REF, LOOP_CLUSTER, ...: the script's --help).
+kind-loop-check:
+	@./scripts/ci/local-loop-check.sh $(LOOP_ARGS)
 
 k8s-certs:
 	@echo "Wiring local self-signed TLS (cert-manager)…"
