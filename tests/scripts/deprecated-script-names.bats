@@ -84,6 +84,12 @@ WARN="⚠ run_backend.sh is deprecated and goes at the next minor release: use r
   [ "${stderr%%$'\n'*}" = "⚠ infra/adapt/replace_service_name.sh is deprecated and goes at the next minor release: use infra/adapt/replace-service-name.sh" ]
 }
 
+@test "replace_service_name.sh reaches bash before its first bash-only option" {
+  run -0 grep -nE 'BASH_VERSION|^set -E' "$ROOT/infra/adapt/replace_service_name.sh"
+  [[ "${lines[0]}" == *BASH_VERSION*"exec bash"* ]]
+  [[ "${lines[1]}" == *"set -Eeuo pipefail" ]]
+}
+
 @test "an adapt run in a temp copy leaves both script names and both wrappers intact" {
   C="$BATS_TEST_TMPDIR/copy"
   mkdir -p "$C/infra/adapt"

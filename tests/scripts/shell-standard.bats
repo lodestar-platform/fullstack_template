@@ -32,7 +32,8 @@ OWNED_RUN="
   scripts/ci/image-checks.sh scripts/ci/kind-forward.sh scripts/ci/kubeconform.sh scripts/ci/lighthouse-assert.sh
   scripts/ci/mask-derived.sh scripts/ci/nested-actions-check.sh scripts/ci/oasdiff.sh scripts/ci/playwright-deps.sh
   scripts/ci/preview-cleanup.sh scripts/ci/render-floor.sh scripts/ci/rescan-scan.sh scripts/ci/retry.sh
-  scripts/ci/rules-test.sh scripts/ci/shell-lint.sh scripts/ci/squawk.sh scripts/ci/yamllint-values.sh
+  scripts/ci/rules-test.sh scripts/ci/run-bats.sh scripts/ci/shell-lint.sh scripts/ci/squawk.sh
+  scripts/ci/yamllint-values.sh
 "
 # The scripts that make kubectl or helm reads (S95).
 OWNED_READS="
