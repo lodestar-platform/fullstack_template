@@ -889,7 +889,7 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   root="$(_repo)"
   _chart "${root}" deploy/skipped/chart skipped
   # \d and the lookahead: the regexes are Python's, as in Checkov
-  _edit -e "$(_empty PATHS)" -e '/^CK_SKIP_PATHS=(/a\  "^\\./deploy/skip\\w+$|a reason that is long enough"\n  "^\\./charts/my-app/templates/(?!a)[a-z]\\.yaml$|a reason that is long enough"\n  "^\\./\\d+/app$|a rendered path must not match"'
+  _edit -e "$(_empty PATHS)" -e '/^CK_SKIP_PATHS=(/a\  "^\\./deploy/skip\\w+$|a reason that is long enough"\n  "^\\./charts/my-app/templates/(?!a)\\w\\.yaml$|a reason that is long enough"\n  "^\\./\\d+/app$|a rendered path must not match"'
   _stub_checkov 0
   run bash "${SCRIPT}" "${SEC_OUTPUT_DIR}" "${root}"
   [ "${status}" -eq 0 ]
@@ -1041,7 +1041,7 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   _stub_checkov 0
   export STUB_HELM_FAIL=ab2
   run bash "${SCRIPT}" "${SEC_OUTPUT_DIR}" "${root}"
-  grep -qF -- '--skip-path ^\./charts/a\.b\ \(1\)/(charts/[^/]+/)*templates$ ' "${CHECKOV_ARGV}"
+  grep -qF -- '--skip-path ^\./charts/a\.b\ \(1\)/(charts/((?!/).)+/)*templates$ ' "${CHECKOV_ARGV}"
   _nomatch '/(my-app|a\.b \(1\)|sub)/templates/' <"${CHECKOV_SEEN}"
   grep -qxF './charts/my-app/charts/sub/Chart.yaml' "${CHECKOV_SEEN}"
   grep -qxF './charts/axb/templates/a.yaml' "${CHECKOV_SEEN}"
@@ -1053,8 +1053,41 @@ _empty() { printf '/^CK_SKIP_%s=(/,/^)/{//!d}' "$1"; }
   _stub_checkov 0
   run bash "${SCRIPT}" "${SEC_OUTPUT_DIR}" "${root2}"
   [ "${status}" -eq 0 ]
-  grep -qF -- '--skip-path ^\./(charts/[^/]+/)*templates$ ' "${CHECKOV_ARGV}"
+  grep -qF -- '--skip-path ^\./(charts/((?!/).)+/)*templates$ ' "${CHECKOV_ARGV}"
   _nomatch templates <"${CHECKOV_SEEN}"
+}
+
+@test "the generated skip paths of a nested subchart, and of a chart with ] in its name, compile as Checkov 3.4 joins them" {
+  SEC_OUTPUT_DIR="${BATS_TEST_TMPDIR}/out"
+  root="$(_repo)"
+  _chart "${root}" charts/a a
+  _chart "${root}" charts/a/charts/b b
+  _chart "${root}" 'charts/c[1]' c
+  _stub_checkov 0
+  run bash "${SCRIPT}" "${SEC_OUTPUT_DIR}" "${root}"
+  [ "${status}" -eq 0 ]
+  _nomatch '/templates/' <"${CHECKOV_SEEN}"
+  grep -qxF './charts/a/charts/b/Chart.yaml' "${CHECKOV_SEEN}"
+  # the expression of Checkov 3.4's module finder, over the values of --skip-path
+  python3 -I -W ignore -c 'import re, sys
+a = open(sys.argv[1]).read().split()
+paths = [a[i + 1] for i, w in enumerate(a) if w == "--skip-path"]
+assert any("charts/a/" in p for p in paths)
+re.compile("|".join(f"({paths})"))' "${CHECKOV_ARGV}"
+}
+
+@test "a skip path that Checkov 3.4 cannot compile stops the scan before Checkov, in a dry run too" {
+  SEC_OUTPUT_DIR="${BATS_TEST_TMPDIR}/out"
+  root="$(_repo)"
+  _edit -e "$(_empty PATHS)" -e '/^CK_SKIP_PATHS=(/a\  "^\\./x/[^/]*\\.yaml$|a reason that is long enough"'
+  for dry in false true; do
+    _stub_checkov 0
+    run env DRY_RUN="${dry}" bash "${SCRIPT}" "${SEC_OUTPUT_DIR}" "${root}"
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *"CK_SKIP_PATHS: Checkov 3.4 cannot compile this skip-path list"*"write [^/] as ((?!/).)"*"nothing to repeat"* ]]
+    [ ! -s "${CHECKOV_ARGV}" ]
+    [ ! -s "${CHART_ARGV}" ]
+  done
 }
 
 @test "a path entry is split at its last |, and an entry that is no anchored Python regex stops the scan" {

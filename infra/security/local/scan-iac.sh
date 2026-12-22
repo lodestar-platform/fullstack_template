@@ -88,7 +88,9 @@ SKIP_RES=('/node_modules$' '/\.git$')
 # directory, a chart, and the rendered files of a template by the template's path. A check is
 # left out of both scans. CKV_K8S_43 (image by digest) is NOT here: Checkov 3.2.341 ignores a
 # path-scoped skip (`CKV_K8S_43:<regex>`), and a global skip would also hide a tag-only image
-# anywhere else in a repository.
+# anywhere else in a repository. Write no `]`: Checkov 3.4
+# cannot compile a list with a quantifier anywhere after one (the chart paths added below have
+# them). For one path segment write ((?!/).)* instead of [^/]*.
 CK_SKIP_PATHS=(
   '^\./deploy/policies/tests$|Kyverno policy test resources: minimal by design, never deployed'
 )
@@ -119,6 +121,18 @@ ck_skip_checks=()
 [[ -z "${_ids}" ]] || ck_skip_checks=(--skip-check "${_ids}")
 ck_skip_paths=()
 for _e in "${SKIP_RES[@]}"; do ck_skip_paths+=(--skip-path "${_e}"); done
+# _ck_compiles --skip-path RE... — stop if Checkov 3.4 could not compile these paths: it builds
+# one regex from the characters of the list, and hangs when that fails.
+_ck_compiles() {
+  local why
+  why="$(python3 -I -c 'import re, sys
+try:
+    re.compile("|".join(f"({sys.argv[2::2]})"))
+except re.error as e:
+    print(e)
+    sys.exit(1)' "$@" 2>/dev/null)" ||
+    die "CK_SKIP_PATHS: Checkov 3.4 cannot compile this skip-path list (its Terraform module finder joins the list's characters, and a quantifier after a \"]\" fails; write [^/] as ((?!/).)): ${why}"
+}
 
 # ---------- Tool: pin + install if missing (the pip_audit / GuardDog pattern) --
 # The pin is the single source of truth in config.yaml (.tools_pip.checkov).
@@ -166,6 +180,9 @@ _py() {
   python3 -I -c '
 import json, os, re, sys, urllib.parse
 mode, root, tmp, pats = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+# the subcharts below a chart. Not [^/]+: Checkov 3.4 joins the characters of the skip-path
+# list into one regex, so a generated path holds no "]".
+SUBCHARTS = r"(charts/((?!/).)+/)*"
 regs = []
 for p in pats:
     try:
@@ -235,8 +252,8 @@ if mode == "prep":
         for d in dirs:
             if hidden(d) or skipped(d + "Chart.yaml") or any(d.startswith(o + "charts/") for o in dirs if o != d):
                 continue
-            c.write(d + "\0" + "^\\./" + re.escape(d) + "(charts/[^/]+/)*templates$\0")
-    tpls = [re.compile(re.escape(d) + r"(charts/[^/]+/)*templates/") for d in dirs]
+            c.write(d + "\0" + "^\\./" + re.escape(d).replace("\\]", r"\x5d") + SUBCHARTS + "templates$\0")
+    tpls = [re.compile(re.escape(d) + SUBCHARTS + "templates/") for d in dirs]
     iac, k8s, cand, cfn = "0", "", [], []
     for f in known:
         if skipped(f):
@@ -346,6 +363,7 @@ _ck_args() {
 }
 _ck_args "" "${CK_FRAMEWORKS[@]}" "${ck_skip_paths[@]}"
 if [[ "${DRY_RUN}" == "true" ]]; then
+  _ck_compiles "${ck_skip_paths[@]}"
   run "${CHECKOV_BIN}" "${ck_args[@]}"
   warn "dry-run: Checkov was not executed, no chart was rendered, no report written"
   exit 0
@@ -548,6 +566,7 @@ _scan() {
   failed_count=$((failed_count + f))
   parse_count=$((parse_count + p))
 }
+_ck_compiles "${ck_skip_paths[@]}" ${tpl_skips[@]+"${tpl_skips[@]}"}
 _ck_args "" "${CK_FRAMEWORKS[@]}" "${ck_skip_paths[@]}" ${tpl_skips[@]+"${tpl_skips[@]}"}
 _scan "" "${REPO_ROOT}"
 # Checkov runs each framework in a worker and leaves out, with exit 0, one that died.

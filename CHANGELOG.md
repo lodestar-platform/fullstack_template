@@ -11,6 +11,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **The IaC scan no longer hangs under Checkov 3.4.** The skip paths that `scan-iac.sh` generates for chart templates made Checkov 3.4 raise in a worker and wait until the job timed out. They are now written without `[^/]`, and a skip path that Checkov 3.4 cannot compile (a `CK_SKIP_PATHS` entry with a `]` and a quantifier anywhere after it) fails in seconds with the fix named.
 - **The release retries the chart push when GHCR cannot yet find the chart it accepted.** The v4.7.0 chart push failed twice with `failed to perform "Tag" on destination: …: not found`, and a job re-run meets the same delay with a new digest. `scripts/release/push-chart.sh` now pushes the same package up to 4 times; a permission refusal still fails at once with the package-settings hint.
 
 ## [4.7.0] — 2026-12-22
