@@ -392,6 +392,29 @@ setup() {
   [[ "$output" == *"Dockerfile.x: could not parse the Dockerfile"* ]]
 }
 
+@test "the file is read before it is parsed: no wait on a process substitution, whose status bash can lose" {
+  run grep -nE '(^|[;&|[:space:]])wait([[:space:]]|$)' "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
+
+@test "trailing newlines are kept: blank lines at the end, or no newline after the last line, read as the plain file" {
+  local d
+  for d in a b c; do mkdir "$d"; done
+  printf 'FROM %s\n' "$G" > a/Dockerfile
+  printf 'FROM %s\n\n\n' "$G" > b/Dockerfile
+  printf 'FROM %s' "$G" > c/Dockerfile
+  run --separate-stderr bash "$SCRIPT" --list a/Dockerfile
+  local want_status="$status" want_out="${output//a\/Dockerfile/F}"
+  [ "$want_status" -eq 0 ]
+  [[ "$output" == *"$G"* ]]
+  [ "$(grep -c -F "$G" <<<"$output")" -eq 1 ]
+  for d in b c; do
+    run --separate-stderr bash "$SCRIPT" --list "$d/Dockerfile"
+    [ "$status" -eq "$want_status" ]
+    [ "${output//$d\/Dockerfile/F}" == "$want_out" ]
+  done
+}
+
 # Fix round 3: measured with BuildKit v0.35.2. E is an image name (a distroless digest), S a stage name.
 
 @test "outside quotes << or <<- before a blank, a tab or a quote is refused: BuildKit reads it as a heredoc" {

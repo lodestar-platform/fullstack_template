@@ -227,7 +227,7 @@ parse() {
   local bom=$'\xEF\xBB\xBF' esc_re syn_re cont_re tab=$'\t' sp=$'[:space:]\x80-\xff' hi=$'\x80'
   local -a hd=() pend_w=() pend_l=()
   local -A stages=()
-  local dangling=false hb k t tail=""
+  local dangling=false hb k t tail="" text
   # After the `#`, a byte from 80 to FF counts as a blank (a pasted no-break space is invisible).
   esc_re="^[[:space:]]*#[${sp}]*[Ee][Ss][Cc][Aa][Pp][Ee][${sp}]*=[${sp}]*(.*[^${sp}])?[${sp}]*\$"
   syn_re="^[[:space:]]*#[${sp}]*[Ss][Yy][Nn][Tt][Aa][Xx][${sp}]*=[${sp}]*(.*[^${sp}])?[${sp}]*\$"
@@ -235,6 +235,11 @@ parse() {
   ctl_re='[[:cntrl:]]'
   [[ -r "${file}" ]] || return 1
   # tr: bash drops a NUL byte; a byte that is a control character is refused below.
+  # The whole file is read first, so tr's own status is checked: if it died half way, the rest of the file was not read.
+  # Not `wait "$!"` after a process substitution: bash 5.2 loses that status now and then (wait returns -1), which made a
+  # refused file exit 3. The x keeps the file's trailing newlines, which a command substitution strips.
+  text="$(tr '\0' '\001' <"${file}" && printf x)" || return 1
+  text="${text%x}"
   while IFS= read -r raw || [[ -n "${raw}" ]]; do
     n=$((n + 1))
     # Windows line ends: every CR at the end of a line goes, heredoc bodies included.
@@ -303,9 +308,7 @@ parse() {
     case "${w0,,}" in
       run | copy | add | onbuild) hb="${#hd[@]}"; scan_heredocs "${full}"; pend_words "${full}" "${hb}" ;;
     esac
-  done < <(tr '\0' '\001' <"${file}")
-  # The status of tr: if it died half way, the rest of the file was not read.
-  wait "$!" || return 1
+  done < <(printf '%s' "${text}")
   if [[ "${cont}" == true ]]; then parse_instruction "${joined}"; fi
   if [[ ${#hd[@]} -gt 0 ]]; then first="${hd_line}"; refuse "<<${hd[0]:1} is read as a heredoc and no line ${hd[0]:1} follows: add the end line, or write the text without <<"; fi
   # A Dockerfile without any FROM names no image: that is an error, not a pass (unless a refusal already failed it).
