@@ -275,7 +275,7 @@ sent_all() {
   secrets_init
   mkdir -p "${BATS_TEST_TMPDIR}/repo/scripts"
   cp "${SCRIPT}" "${BATS_TEST_TMPDIR}/repo/scripts/"
-  cp -r "${REPO_ROOT}/scripts/lib" "${BATS_TEST_TMPDIR}/repo/scripts/"
+  cp -R "${REPO_ROOT}/scripts/lib" "${BATS_TEST_TMPDIR}/repo/scripts/"
   cp "${ENVF}" "${BATS_TEST_TMPDIR}/repo/.env"
   run --separate-stderr bash "${BATS_TEST_TMPDIR}/repo/scripts/secrets.sh" update -n ns1 --dry-run
   [ "${status}" -eq 0 ]

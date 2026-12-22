@@ -36,7 +36,7 @@ setup() {
 @test "a new revision adding a VARCHAR column is flagged" {
   [ -x "${REPO_ROOT}/.venv/bin/python" ] || skip "needs the backend virtualenv (alembic)"
   scripts="${BATS_TEST_TMPDIR}/migrations"
-  cp -r "${REPO_ROOT}/src/your_service_name/backend/db/migrations" "${scripts}"
+  cp -R "${REPO_ROOT}/src/your_service_name/backend/db/migrations" "${scripts}"
   cat >"${scripts}/versions/0002_add_tag.py" <<'PY'
 import sqlalchemy as sa
 from alembic import op

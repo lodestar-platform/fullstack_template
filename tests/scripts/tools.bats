@@ -188,7 +188,7 @@ write_lock() { # sha256 of the kind artifact the lock records
   # The moved paths reach only the one call (a prefix), so no test-wide variable is reassigned.
   local proj="${BATS_TEST_TMPDIR}/yq-node-kind/proj"
   mkdir -p "${BATS_TEST_TMPDIR}/yq-node-kind"
-  cp -r "${PROJ}" "${proj}"
+  cp -R "${PROJ}" "${proj}"
   : >"${proj}/tools/pins.tsv"
   PROJ="${proj}" TOOLS="${proj}/.tools" tools bash "${proj}/scripts/tools.sh" --dry-run install helm4 kubeconform
   [ "${status}" -eq 0 ]

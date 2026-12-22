@@ -580,7 +580,7 @@ EOF2
   run --separate-stderr bash "${SCRIPT}" demo --repo "${WORK}" --display-name "scan things"
   [ "${status}" -eq 0 ]
   [[ "${stderr}" != *deprecated* ]]
-  cp -r "${WORK}/infra" "${BATS_TEST_TMPDIR}/new"
+  cp -R "${WORK}/infra" "${BATS_TEST_TMPDIR}/new"
   rm -rf "${WORK:?}/infra"
   run --separate-stderr bash "${SCRIPT}" demo --repo "${WORK}" --display "scan things"
   [ "${status}" -eq 0 ]

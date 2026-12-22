@@ -27,7 +27,7 @@ allowBuilds:
 
 # mermaid (through mermaid-isomorphic and rehype-mermaid) pins katex to a 0.16 release with a known advisory; this takes the fixed 0.18 line. Drop the override once mermaid itself requires katex 0.18.2 or newer.
 overrides:
-  katex: '>=0.18.2 <0.19'
+  katex: '>=0.18.2 <0.20'
   # svgo 4.1 asks for css-what 7, which has three advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
   # GHSA-9j36-46c5-8qff). 8.1 fixes them. Remove this entry when svgo depends on css-what 8.
   css-what: '>=8.1.0 <9'

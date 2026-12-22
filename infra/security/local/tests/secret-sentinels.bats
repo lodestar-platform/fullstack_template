@@ -22,7 +22,7 @@ setup() {
   mkdir -p "${TREE}/infra/security/local" "${SANDBOX}/tmp" "${BATS_TEST_TMPDIR}/bin"
   cp "${SRC_ROOT}/infra/security/_helpers.sh" "${TREE}/infra/security/"
   cp "${SRC_ROOT}/infra/security/local/devsec.sh" "${TREE}/infra/security/local/"
-  cp -r "${SRC_ROOT}/infra/security/local/lib" "${TREE}/infra/security/local/"
+  cp -R "${SRC_ROOT}/infra/security/local/lib" "${TREE}/infra/security/local/"
   SCRIPT="${TREE}/infra/security/local/devsec.sh"
   : >"${STUB_LOG}"
   local k

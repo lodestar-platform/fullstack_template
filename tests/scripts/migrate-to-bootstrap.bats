@@ -714,9 +714,9 @@ boot_rbac() {
 boot_cluster_rules() {
   local copy="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${copy}/infra/k8s"
-  cp -r "${BATS_TEST_DIRNAME}/../../scripts" "${copy}/scripts"
-  cp -r "${BATS_TEST_DIRNAME}/../../infra/k8s/bootstrap" "${copy}/infra/k8s/bootstrap"
-  cp -r "${BATS_TEST_DIRNAME}/../../charts" "${copy}/charts"
+  cp -R "${BATS_TEST_DIRNAME}/../../scripts" "${copy}/scripts"
+  cp -R "${BATS_TEST_DIRNAME}/../../infra/k8s/bootstrap" "${copy}/infra/k8s/bootstrap"
+  cp -R "${BATS_TEST_DIRNAME}/../../charts" "${copy}/charts"
   cp "${BATS_TEST_DIRNAME}/../../mise.toml" "${copy}/mise.toml"
   sed -i 's/^gmpClusterRules: false/gmpClusterRules: true/' "${copy}/infra/k8s/bootstrap/values.yaml"
   sed -i 's/^  flavour: prometheus-operator/  flavour: gmp/' "${copy}/charts/your-service-name/values.yaml"

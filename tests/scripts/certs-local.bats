@@ -65,7 +65,7 @@ STUB
 @test "an empty host in the values is skipped, not written as a certificate name" {
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/charts/your-service-name"
-  cp -r "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
   cat >"${T}/charts/your-service-name/values.dev.yaml" <<'YAML'
 edge:
   hosts: {root: svc.example.test, api: ""}
@@ -80,7 +80,7 @@ YAML
 @test "a yq failure shows its cause as one warning and keeps the exit status and flow" {
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/charts/your-service-name"
-  cp -r "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
   printf 'edge: {}\n' >"${T}/charts/your-service-name/values.dev.yaml"
   printf '#!/usr/bin/env bash\necho "Error: fx-yq-cause: bad file" >&2\nexit 7\n' >"${B}/yq"
   chmod +x "${B}/yq"
@@ -92,7 +92,7 @@ YAML
 @test "the hosts read shows its cause too; the flow still ends at 'no edge.hosts'" {
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/charts/your-service-name"
-  cp -r "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
   printf 'edge: {hosts: str}\n' >"${T}/charts/your-service-name/values.dev.yaml"
   printf '#!/usr/bin/env bash\ncase "$*" in *to_entries*) echo "Error: fx-hosts-cause" >&2; exit 1 ;; esac\necho svc-tls\n' >"${B}/yq"
   chmod +x "${B}/yq"
@@ -215,7 +215,7 @@ YAML
 @test "yq's message is kept in the script's own work folder, not as a file of its own in the temp folder" {
   T="${BATS_TEST_TMPDIR}/repo" TMPDIR="${BATS_TEST_TMPDIR}/tmp"
   mkdir -p "${T}/charts/your-service-name" "${TMPDIR}"
-  cp -r "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
   printf 'edge: {}\n' >"${T}/charts/your-service-name/values.dev.yaml"
   printf '#!/usr/bin/env bash\nreadlink /proc/$$/fd/2 > "%s"\necho "Error: fx" >&2\nexit 7\n' "${BATS_TEST_TMPDIR}/yq.fd2" >"${B}/yq"
   chmod +x "${B}/yq"

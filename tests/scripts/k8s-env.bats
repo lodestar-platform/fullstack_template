@@ -763,8 +763,8 @@ option_names() {
 @test "an adopter's own environment is taken; values.secret.yaml is not an environment, in the list or as --env" {
   root="${BATS_TEST_TMPDIR}/copy"
   mkdir -p "${root}/charts"
-  cp -r "$(dirname "${SCRIPT}")" "${root}/scripts"
-  cp -r "$(dirname "${SCRIPT}")/../charts/your-service-name" "${root}/charts/"
+  cp -R "$(dirname "${SCRIPT}")" "${root}/scripts"
+  cp -R "$(dirname "${SCRIPT}")/../charts/your-service-name" "${root}/charts/"
   : >"${root}/charts/your-service-name/values.staging.yaml"
   : >"${root}/charts/your-service-name/values.secret.yaml"
   run bash "${root}/scripts/k8s-env.sh" status --env staging --release svc

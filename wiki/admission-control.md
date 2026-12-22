@@ -178,12 +178,12 @@ Sigstore services. What covers them instead is narrower:
 
 | Tool | Version | Source |
 |---|---|---|
-| cosign (signs and verifies in CI) | 3.1.4 | `mise.toml` |
+| cosign (signs and verifies in CI) | 3.1.6 | `mise.toml` |
 | Kyverno CLI (runs the offline tests) | 1.20.0 | `mise.toml` |
 | Kyverno in the cluster | 1.20.x | run the same minor as the CLI |
 
 cosign 3 writes signatures and attestations in the Sigstore bundle format, so the signing and the
-verifying side must be tested together. This pair is tested with cosign 3.1.4 and Kyverno 1.20.x;
+verifying side must be tested together. This pair is tested with cosign 3.1.6 and Kyverno 1.20.x;
 other versions are untested here. When you bump cosign or Kyverno in `mise.toml` (and the chart row in `tools/pins.tsv`), bump the
 numbers above in the same change; a test fails if they differ.
 
