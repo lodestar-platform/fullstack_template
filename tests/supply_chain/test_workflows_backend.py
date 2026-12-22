@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._expr import Unsupported, condition, evaluate, interpolate
 from tests.supply_chain._workflows import (
     ACTIONS,
@@ -292,11 +294,8 @@ def test_setup_backend_caches_the_uv_cache_keyed_on_the_lock_and_python() -> Non
         assert "github.event_name == 'push'" in step["if"]
 
 
-def test_the_backend_path_filter_includes_the_lock() -> None:
-    steps = workflow("ci.yml")["jobs"]["changes"]["steps"]
-    run = next(s["run"] for s in steps if s.get("id") == "filter")
-    pattern = next(m for m in re.findall(r"grep -Eq '([^']+)'", run) if "pyproject" in m)
-    assert re.search(pattern, "uv.lock")
+def test_the_backend_path_filter_includes_the_lock(tmp_path: Path) -> None:
+    assert outputs_for(tmp_path, ["uv.lock"])["uv.lock"]["backend"] == "true"
 
 
 def test_every_workflow_has_permissions_and_concurrency() -> None:

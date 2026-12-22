@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
+from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._workflows import REPO, workflow
 
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
@@ -49,16 +50,13 @@ def test_ci_calls_it_on_pull_requests_behind_its_path_filter_with_the_base_commi
     assert _ci()["changes"]["outputs"]["kind"] == "${{ steps.filter.outputs.kind }}"
 
 
-def test_the_path_filter_covers_the_chart_the_bootstrap_and_the_images() -> None:
-    step = next(s for s in _ci()["changes"]["steps"] if s.get("id") == "filter")
-    pattern = re.search(
-        r"grep -Eq '([^']+)' <<<\"\$changed\"; then\n\s+echo \"kind=true\"", step["run"]
-    )
-    assert pattern
+def test_the_path_filter_covers_the_chart_the_bootstrap_and_the_images(tmp_path: Path) -> None:
     deployed = ("charts/x", "infra/k8s/bootstrap/x", "scripts/kind-deploy.sh", "Dockerfile.waf")
-    for path in (*deployed, "src/x.py", "frontend/x", "tools/kind-nodes.tsv", ".github/ci.yml"):
-        assert re.search(pattern[1], path), path
-    assert not re.search(pattern[1], "wiki/infrastructure.md")
+    hits = (*deployed, "src/x.py", "frontend/x", "tools/kind-nodes.tsv", ".github/ci.yml")
+    answers = outputs_for(tmp_path, [*hits, "wiki/infrastructure.md"])
+    for path in hits:
+        assert answers[path]["kind"] == "true", path
+    assert answers["wiki/infrastructure.md"]["kind"] == "false"
 
 
 def test_the_job_is_hardened() -> None:

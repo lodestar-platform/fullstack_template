@@ -9,6 +9,15 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The path filter of `ci.yml` is a script you can run here.** `scripts/ci/changes.sh BASE HEAD` prints which jobs the change starts (`backend=`, `frontend=`, `pins=`, `images=`, `kind=`, `docs=`, `renovate=`, each `true` or `false`), and `scripts/ci/changes.sh --all` prints every line true. The answers are the same as before, and a test replays the last 30 merged changes against the old ones.
+
+### Fixed
+
+- **A failing pattern stops the change filter instead of answering `false`.** `scripts/ci/changes.sh` counts the matches of each filter with `grep -Ec` and accepts only exit 0 or 1 and a number; a broken pattern or a here-string that cannot be written is exit 1 naming the filter, so CI no longer skips jobs on it.
+- **The rename and the stamp now reach `.txt` files.** `infra/adapt` left them out, so an adopted copy kept the placeholder in the paths that the change filter's test cases name, and its leftover check failed. A `.txt` file of your own that holds a placeholder form is rewritten too; list it in `infra/adapt/excludes.txt` to keep it.
+
 ### Security
 
 - **The documentation site uses `domutils` 4.1.** `svgo` still asks for `css-select` 6, which keeps `domutils` on 3.x, and `domutils` up to 4.0.2 has six advisories (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf, GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, GHSA-pvqx-4ghw-x6gp). Only the site's build used it. Two entries under `overrides` in `docs-site/pnpm-workspace.yaml` take `css-select` 7 and the fixed `domutils`.

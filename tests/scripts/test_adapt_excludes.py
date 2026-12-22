@@ -72,6 +72,26 @@ def test_the_adapter_rewrites_uv_lock_so_the_locked_project_name_follows_the_ren
     assert ".lock" in exts
 
 
+def test_a_rename_reaches_the_paths_a_text_fixture_names(tmp_path: Path) -> None:
+    """The change filter's cases are a .txt file of paths; an adopted copy names its own."""
+    under, dash = "your_" + "service_name", "your-" + "service-name"
+    (tmp_path / "src" / under).mkdir(parents=True)
+    (tmp_path / "src" / under / "__init__.py").write_text("")
+    cases = tmp_path / "cases.txt"
+    cases.write_text(f"M src/{under}/serve.py\nM charts/{dash}/values.yaml\n", encoding="utf-8")
+    result = subprocess.run(
+        [  # noqa: S607
+            "bash", str(ADAPT / "replace-service-name.sh"),
+            "-n", "my_svc", "-o", under, "-r", str(tmp_path),
+        ],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert cases.read_text(encoding="utf-8") == (
+        "M src/my_svc/serve.py\nM charts/my-svc/values.yaml\n"
+    )
+
+
 def test_a_rename_keeps_pyproject_and_uv_lock_consistent(tmp_path: Path) -> None:
     """From the current name: the placeholder in the template, the adopter's name in a copy."""
     old = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["name"]
