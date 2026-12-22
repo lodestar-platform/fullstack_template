@@ -1,0 +1,45 @@
+JOB                                      REPLAY   WHY
+changes                                  no       answered by scripts/ci/changes.sh, not run
+backend/lint                             yes      backend
+backend/unit (3.12)                      yes      backend
+backend/unit (3.13)                      yes      backend
+backend/unit (3.14)                      yes      backend
+backend/integration                      yes      backend
+backend/e2e                              yes      backend
+frontend/eslint                          yes      backend, frontend
+frontend/prettier                        yes      backend, frontend
+frontend/type-check                      yes      backend, frontend
+frontend/openapi-drift                   yes      backend, frontend
+frontend/build                           yes      backend, frontend
+frontend/unit                            yes      backend, frontend
+frontend/integration                     yes      backend, frontend
+frontend/playwright-list                 yes      backend, frontend
+frontend/a11y                            yes      backend, frontend
+frontend/lighthouse                      yes      backend, frontend
+pins/pins                                partly   reads github.token
+renovate                                 no       starts the Renovate container (Docker)
+chart/chart                              yes      always
+docs-site/build                          yes      docs
+docs-site/guards                         yes      docs
+live/live                                yes      backend, frontend
+security/codeql (python)                 partly   uses github/codeql-action/analyze, github/codeql-action/init
+security/codeql (javascript-typescript)  partly   uses github/codeql-action/analyze, github/codeql-action/init
+security/dependency-review               partly   uses actions/dependency-review-action
+security/code-security-off               skipped  vars.CODE_SECURITY == 'off'
+security/gitleaks                        yes      always
+security/pip-audit                       partly   uses github/codeql-action/upload-sarif
+security/advisory (osv-scanner)          partly   uses github/codeql-action/upload-sarif
+security/advisory (guarddog)             partly   uses github/codeql-action/upload-sarif
+security/advisory (checkov)              partly   uses github/codeql-action/upload-sarif
+security/advisory (kubescape)            partly   uses github/codeql-action/upload-sarif
+repo                                     yes      always
+hadolint                                 yes      always
+api-compat                               yes      always
+workflows                                partly   reads github.token
+adopted                                  yes      always
+image-plan                               yes      images
+images                                   no       builds the images with Docker
+kind                                     no       runs a kind cluster (Docker)
+ci-ok                                    no       only sums up the other jobs
+
+42 jobs: 26 yes, 10 partly, 5 no, 1 skipped

@@ -1,0 +1,20 @@
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "⭐ Run Set up job", "step": "Set up job", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "⭐ Run Set up job", "step": "Set up job", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "  ✅  Success - Set up job", "step": "Set up job", "stepResult": "success", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "  ✅  Success - Set up job", "step": "Set up job", "stepResult": "success", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "🧪  Matrix: map[v:one]", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "🧪  Matrix: map[v:two]", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "⭐ Run Main echo \"v=two\"", "stage": "Main", "step": "echo \"v=two\"", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "⭐ Run Main echo \"v=one\"", "stage": "Main", "step": "echo \"v=one\"", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "v=one\n", "raw_output": true, "stage": "Main", "step": "echo \"v=one\"", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "v=two\n", "raw_output": true, "stage": "Main", "step": "echo \"v=two\"", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "  ✅  Success - Main echo \"v=one\" [59.244315ms]", "stage": "Main", "step": "echo \"v=one\"", "stepResult": "success", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "  ✅  Success - Main echo \"v=two\" [60.525292ms]", "stage": "Main", "step": "echo \"v=two\"", "stepResult": "success", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "⭐ Run Complete job", "step": "Complete job", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "Cleaning up container for job mat", "step": "Complete job", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "⭐ Run Complete job", "step": "Complete job", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "Cleaning up container for job mat", "step": "Complete job", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "level": "info", "matrix": {"v": "one"}, "msg": "  ✅  Success - Complete job", "step": "Complete job", "stepResult": "success", "time": "2026-12-19T09:58:20+01:00"}
+{"job": "fixture2/mat-1", "jobID": "mat", "jobResult": "success", "level": "info", "matrix": {"v": "one"}, "msg": "🏁  Job succeeded", "time": "2026-12-19T09:58:20+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "level": "info", "matrix": {"v": "two"}, "msg": "  ✅  Success - Complete job", "step": "Complete job", "stepResult": "success", "time": "2026-12-19T09:58:20+01:00"}
+{"job": "fixture2/mat-2", "jobID": "mat", "jobResult": "success", "level": "info", "matrix": {"v": "two"}, "msg": "🏁  Job succeeded", "time": "2026-12-19T09:58:20+01:00"}

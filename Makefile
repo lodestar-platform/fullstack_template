@@ -3,7 +3,7 @@
     lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
     openapi-gen openapi-drift-check env-docs env-docs-check \
-    shell-lint renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
+    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
     test unit-test integration-test e2e-test contract-test live-test unit-test-file unit-test-failed unit-test-html unit-test-report \
     lock-outdated python-toml-check \
@@ -94,6 +94,8 @@ help::
 	@echo "  renovate-dry-run         Show what Renovate would propose, read-only (INCLUDE='glob …', STRICT=1)"
 	@echo "  docs-links               Check every file link and #anchor in the docs, offline (pinned lychee, lychee.toml)"
 	@echo "  docs-shell-lint          Check the setup guides paste safely into zsh and bash (no comments, no echo, braced vars)"
+	@echo "  ci-replay-plan           Which CI jobs a pull request would start, and which of them a replay can run (BASE=<ref>)"
+	@echo "  ci-replay                Run one CI job locally with act: JOB=backend/lint or JOB=all (BASE=<ref>, ARGS='--port 5432=55432', split into words)"
 	@echo "  image-checks             Build the images (throwaway tags) and run the CI structure checks (IDS=...)"
 	@echo "  frontend-deployment-id   Build the frontend image and check the page carries the deployment id"
 	@echo "  fmt                      Rewrite files: ruff format, ruff lint fixes, the env-var docs"
@@ -359,6 +361,18 @@ docs-links:
 # rules and the guides are in scripts/ci/docs_shell_lint.py; the repo job in ci.yml runs this target).
 docs-shell-lint:
 	$(PYTHON) -I scripts/ci/docs_shell_lint.py
+
+# A CI job on your computer, in act (scripts/ci-replay.sh; wiki/ci-cd.md#replay-a-ci-job-locally). Without JOB it prints the usage and exits 2.
+# JOB and BASE go through the environment, so a quote in them stays text. ARGS is split into words by the shell, on purpose.
+ci-replay-plan: export BASE := $(BASE)
+ci-replay-plan:
+	scripts/ci-replay.sh plan $${BASE:+--base "$$BASE"}
+
+ci-replay: export JOB := $(JOB)
+ci-replay: export BASE := $(BASE)
+ci-replay:
+	@test -n "$$JOB" || { scripts/ci-replay.sh --help >&2; echo "ci-replay: JOB is needed, e.g. make ci-replay JOB=backend/lint (or JOB=all)" >&2; exit 2; }
+	if [ "$$JOB" = all ]; then set -- --all; else set -- "$$JOB"; fi; scripts/ci-replay.sh run "$$@" $${BASE:+--base "$$BASE"} $(ARGS)
 
 # Pinned, checksum-verified dev toolchain in ./.tools (see mise.toml, tools/pins.tsv, scripts/tools.sh).
 # Put it first on PATH so every target uses the pinned tools when they are installed; helm finds

@@ -289,6 +289,31 @@ def test_the_envoy_distroless_tag_is_versioned_so_new_releases_are_proposed() ->
         assert not pattern.fullmatch(other), other
 
 
+def test_the_replay_runner_image_tag_is_versioned_by_its_date_and_keeps_its_digest() -> None:
+    """`act-24.04-YYYYMMDD` is not a version docker versioning can order: the eight digits are."""
+    dockerfile = (ROOT / "scripts" / "ci" / "ci-replay.Dockerfile").read_text(encoding="utf-8")
+    found = re.search(
+        r"^FROM ghcr\.io/catthehacker/ubuntu:(\S+)@sha256:[0-9a-f]{64}$", dockerfile, re.MULTILINE
+    )
+    assert found
+    rule = next(
+        r
+        for r in renovate()["packageRules"]
+        if r.get("matchPackageNames") == ["ghcr.io/catthehacker/ubuntu"]
+    )
+    assert rule["pinDigests"] is True
+    assert "minimumReleaseAge" not in rule
+    assert renovate()["minimumReleaseAge"] == "7 days"
+    versioning = re.fullmatch(r"regex:(.+)", rule["versioning"])
+    assert versioning
+    pattern = _compile(versioning[1])
+    match = pattern.fullmatch(found[1])
+    assert match
+    assert match.group("patch") == found[1].rsplit("-", 1)[1]
+    for other in ("act-24.04", "latest", "act-24.04-2026", "full-24.04-20261208"):
+        assert not pattern.fullmatch(other), other
+
+
 def test_every_other_new_pin_has_a_tag_renovate_versions_by_default() -> None:
     """The other new pins use plain semver or a version-suffix tag (docker versioning reads it)."""
     values = (ROOT / "charts" / "your-service-name" / "values.yaml").read_text(encoding="utf-8")

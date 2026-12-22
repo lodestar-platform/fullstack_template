@@ -1,0 +1,9 @@
+{"job": "CI/changes", "jobID": "changes", "level": "info", "matrix": {}, "msg": "⭐ Run Set up job", "step": "Set up job", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/changes", "jobID": "changes", "level": "info", "matrix": {}, "msg": "  ✅  Success - Set up job", "step": "Set up job", "stepResult": "success", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/changes", "jobID": "changes", "level": "info", "matrix": {}, "msg": "⭐ Run Main true", "stage": "Main", "step": "true", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/changes", "jobID": "changes", "level": "info", "matrix": {}, "msg": "  ✅  Success - Main true [62.896806ms]", "stage": "Main", "step": "true", "stepResult": "success", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/changes", "jobID": "changes", "level": "info", "matrix": {}, "msg": "⭐ Run Complete job", "step": "Complete job", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/changes", "jobID": "changes", "level": "info", "matrix": {}, "msg": "Cleaning up container for job changes", "step": "Complete job", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/changes", "jobID": "changes", "level": "info", "matrix": {}, "msg": "  ✅  Success - Complete job", "step": "Complete job", "stepResult": "success", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/changes", "jobID": "changes", "jobResult": "success", "level": "info", "matrix": {}, "msg": "🏁  Job succeeded", "time": "2026-12-19T10:14:34+01:00"}
+{"job": "CI/backend", "jobID": "backend", "jobResult": "skipped", "level": "debug", "matrix": {}, "msg": "Skipping job 'backend' due to 'needs.changes.outputs.backend == 'true''", "time": "2026-12-19T10:14:34+01:00"}

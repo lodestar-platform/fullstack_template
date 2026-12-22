@@ -1,0 +1,12 @@
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "⭐ Run Set up job", "step": "Set up job", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "  ✅  Success - Set up job", "step": "Set up job", "stepResult": "success", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "⭐ Run Main exit 4", "stage": "Main", "step": "exit 4", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "Failed but continue next step", "stage": "Main", "step": "exit 4", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "  ❌  Failure - Main exit 4 [70.184766ms]", "stage": "Main", "step": "exit 4", "stepResult": "failure", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "⭐ Run Main echo fine", "stage": "Main", "step": "echo fine", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "fine\n", "raw_output": true, "stage": "Main", "step": "echo fine", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "  ✅  Success - Main echo fine [54.827642ms]", "stage": "Main", "step": "echo fine", "stepResult": "success", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "⭐ Run Complete job", "step": "Complete job", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "Cleaning up container for job soft", "step": "Complete job", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "level": "info", "matrix": {}, "msg": "  ✅  Success - Complete job", "step": "Complete job", "stepResult": "success", "time": "2026-12-19T09:52:15+01:00"}
+{"job": "fixture/soft", "jobID": "soft", "jobResult": "success", "level": "info", "matrix": {}, "msg": "🏁  Job succeeded", "time": "2026-12-19T09:52:15+01:00"}

@@ -1,0 +1,1 @@
+{"job": "fixture/platform", "jobID": "platform", "level": "info", "matrix": {}, "msg": "🚧  Skipping unsupported platform -- Try running with `-P macos-15=...`", "time": "2026-12-19T09:52:13+01:00"}

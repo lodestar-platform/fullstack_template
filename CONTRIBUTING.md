@@ -141,6 +141,8 @@ actions under `.github/actions/`, so each concern stays in one file.
 - A blocking job fails on findings and joins the `CI OK` gate (`needs:` of the `ci-ok` job); an
   advisory job turns findings into `::warning` annotations and is never required.
 - Lint your change: `infra/security/check-ci-hardening.sh`, `actionlint` and `zizmor .github/`.
+- Look at the plan before you push (`make ci-replay-plan`), and replay the job that failed (`make ci-replay JOB=backend/lint`):
+  [Replay a CI job locally](wiki/ci-cd.md#replay-a-ci-job-locally).
 - Depth: [`wiki/ci-cd.md`](wiki/ci-cd.md).
 
 ### Add or extend a supply-chain scanner

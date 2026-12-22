@@ -577,6 +577,70 @@ kubectl --context=<context> get namespaces
 
 **Solution**: read the response of `POST /items` by hand, fix the API or the proxy, and delete the stray `smoke-item`.
 
+### Permission denied below /opt/hostedtoolcache
+
+**Symptom**: a `scripts/ci-replay.sh run` job fails with "Permission denied" for a path below `/opt/hostedtoolcache`
+
+**Cause**: `act` keeps the Docker volume `act-toolcache` between runs. An earlier run as `root` wrote files there, and the job now runs as the user `runner`, which cannot write them.
+
+**Solution**: remove the volume and run again: `docker volume rm act-toolcache`. It only holds downloaded tools.
+
+### act crashed with a Go stack trace
+
+**Symptom**: `scripts/ci-replay.sh plan` or `run` exits 1, and stderr shows `panic:` and a goroutine stack trace from `act`
+
+**Cause**: a rare crash inside `act` itself. It was seen once, with `act` 0.2.99, while `act` planned the jobs. It is not the replay and not your workflow.
+
+**Solution**: run the same command again. If it repeats, report it to `act` with its version (`act --version`) and the trace. The script does not retry by itself, because a retry would also hide a real fault.
+
+### ci-replay says: another run holds lock 'ci-replay'
+
+**Symptom**: `scripts/ci-replay.sh run` exits 2 with "another run holds lock 'ci-replay'", naming a process id
+
+**Cause**: only one run at a time is allowed, because `act` names its containers after the workflow and the job, so two runs would collide. The lock is released when that run ends.
+
+**Solution**: wait for the other run, or stop it with Ctrl-C in its terminal. Do not delete the lock file.
+
+### ci-replay says: port-taken
+
+**Symptom**: a job ends `port-taken`, naming the job, the service and the port, with a hint such as `--port 5432=55432`
+
+**Cause**: a job with `services` runs on the host's network, so the host port of a service must be free. Another program on your computer (often a local PostgreSQL) holds it. `act` was not started.
+
+**Solution**: stop the program, or run again with the hint: `make ci-replay JOB=backend/integration ARGS='--port 5432=55432'`. The option changes the generated workflow, never your files. If a `run:` or `with:` text of the job names the old port too, the script refuses with exit 2 and names the step; free the port instead.
+
+### ci-replay says: image-gap
+
+**Symptom**: a job ends `image-gap`, and the reason says the runner image lacks a command
+
+**Cause**: the step ran a program that is on GitHub's hosted runner and not in the local image (exit 127, or the shell's `command not found`). It is a gap in the image, not a failure of your change.
+
+**Solution**: add the package to [`scripts/ci/ci-replay.Dockerfile`](../scripts/ci/ci-replay.Dockerfile) (its `apt-get install` line), and run again; the changed file builds a new image. If the program is something the job should install itself, the missing install step is the real finding.
+
+### ci-replay says: zero-count
+
+**Symptom**: a job that would be `passed` ends `zero-count`; the reason names a counter (`pytest`, `gitleaks`, ...) with its old and new number, for example "counter pytest was 412 last time and is 0 now"
+
+**Cause**: a counter that was above 0 last time is 0 or missing now. A suite that is skipped, a path filter that matches nothing, or a scanner that scanned no commit looks green but checked nothing.
+
+**Solution**: read the log in the report folder for why the number fell. If the check really went away (a suite was removed on purpose), run again with `--accept-counts`: `make ci-replay JOB=backend/unit ARGS=--accept-counts`.
+
+### ci-replay says: HEAD does not merge into the base
+
+**Symptom**: `scripts/ci-replay.sh` exits 2 with "HEAD does not merge into main: conflict in <files>"
+
+**Cause**: a replay runs on the merge commit of the base and `HEAD`, as GitHub does for a pull request. With a conflict, GitHub starts no pull request workflow either.
+
+**Solution**: merge or rebase the base into your branch and fix the conflict, then run again. `--base REF` names another base.
+
+### A container is left after a crash or Ctrl-C
+
+**Symptom**: `docker ps -a` shows a container whose name begins with `act-`, after a replay that was killed
+
+**Cause**: `act` removes its own container when it ends. A `kill -9`, a power cut or a Docker restart can leave one. The script never removes a container itself.
+
+**Solution**: look first: `docker ps -a --filter 'name=^/act-'`. A real name is `act-frontend-CI-ESLint-<hash>`: `act-`, the calling job, the workflow, the job and a hash. A container of another program can also begin with `act-`, so look at its image too: ours is `ci-replay-runner`. Remove only the ones that are ours, by name: `docker rm -f <name>`.
+
 ---
 
 ## Adoption (adopt.sh)
