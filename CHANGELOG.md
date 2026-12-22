@@ -9,6 +9,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **The IaC scan no longer hangs under Checkov 3.4.** The skip paths that `scan-iac.sh` generates for chart templates made Checkov 3.4 raise in a worker and wait until the job timed out. They are now written without `[^/]`, and a skip path that Checkov 3.4 cannot compile (a `CK_SKIP_PATHS` entry with a `]` and a quantifier anywhere after it) fails in seconds with the fix named.
+- **The release retries the chart push when GHCR cannot yet find the chart it accepted.** The v4.7.0 chart push failed twice with `failed to perform "Tag" on destination: …: not found`, and a job re-run meets the same delay with a new digest. `scripts/release/push-chart.sh` now pushes the same package up to 4 times; a permission refusal still fails at once with the package-settings hint.
+
 ### Security
 
 - **Dependency review allows sharp's prebuilt libvips by name, and the unused `React` imports are gone.** The 14 `@img/sharp-*` packages (LGPL-3.0-or-later; optional dependencies of `next` that the app never calls) are listed in the `allow-dependencies-licenses` input of the dependency-review step, because the libvips 1.3.5 bump made the check report them; the list is exact and a test pins it. The frontend drops the default `React` import in 11 files, which the new typescript-eslint reports as unused.

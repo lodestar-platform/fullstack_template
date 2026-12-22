@@ -62,18 +62,8 @@ jobs:
         run: |
           set -euo pipefail
           export HELM_REGISTRY_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
-          # Print helm's output on failure too: a v* run cannot be re-run with more logging.
-          if ! out="$(helm push "${PACKAGE}" "oci://${REGISTRY}/${GITHUB_REPOSITORY,,}/charts" 2>&1)"; then
-            echo "${out}"
-            echo "::error::helm push failed: if the chart package exists without write access for this repository, grant it in the package settings, then re-run the failed jobs (wiki/releasing.md, The chart)"
-            exit 1
-          fi
-          echo "${out}"
-          digest="$(sed -n 's/^Digest: //p' <<<"${out}")"
-          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::helm push reported no valid digest: ${digest}"
-            exit 1
-          fi
+          # The script pushes the same package again when the registry is late, and prints helm's output.
+          digest="$(bash scripts/release/push-chart.sh "${PACKAGE}" "oci://${REGISTRY}/${GITHUB_REPOSITORY,,}/charts")"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - name: Sign the chart digest (keyless)
         env:
