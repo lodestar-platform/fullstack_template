@@ -9,6 +9,17 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The path filter of `ci.yml` is a script you can run here.** `scripts/ci/changes.sh BASE HEAD` prints which jobs the change starts (`backend=`, `frontend=`, `pins=`, `images=`, `kind=`, `docs=`, `renovate=`, each `true` or `false`), and `scripts/ci/changes.sh --all` prints every line true. The answers are the same as before, and a test replays the last 30 merged changes against the old ones.
+
+### Fixed
+
+- **A failing pattern stops the change filter instead of answering `false`.** `scripts/ci/changes.sh` counts the matches of each filter with `grep -Ec` and accepts only exit 0 or 1 and a number; a broken pattern or a here-string that cannot be written is exit 1 naming the filter, so CI no longer skips jobs on it.
+- **The rename and the stamp now reach `.txt` files.** `infra/adapt` left them out, so an adopted copy kept the placeholder in the paths that the change filter's test cases name, and its leftover check failed. A `.txt` file of your own that holds a placeholder form is rewritten too; list it in `infra/adapt/excludes.txt` to keep it.
+
+## [4.7.1] — 2026-12-22
+
 ### Fixed
 
 - **The IaC scan no longer hangs under Checkov 3.4.** The skip paths that `scan-iac.sh` generates for chart templates made Checkov 3.4 raise in a worker and wait until the job timed out. They are now written without `[^/]`, and a skip path that Checkov 3.4 cannot compile (a `CK_SKIP_PATHS` entry with a `]` and a quantifier anywhere after it) fails in seconds with the fix named.
@@ -28,7 +39,6 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
-- **The path filter of `ci.yml` is a script you can run here.** `scripts/ci/changes.sh BASE HEAD` prints which jobs the change starts (`backend=`, `frontend=`, `pins=`, `images=`, `kind=`, `docs=`, `renovate=`, each `true` or `false`), and `scripts/ci/changes.sh --all` prints every line true. The answers are the same as before, and a test replays the last 30 merged changes against the old ones.
 - **CI runs the bats suites side by side.** `scripts/ci/run-bats.sh` starts one bats process per file, as many as the runner has processors, and prints each file's result in one piece with the failed tests again at the end. In one process the suites took up to 14 minutes and hit the 15-minute limit of the job `Shell, secrets and security tests` on a slow runner; that limit is 25 minutes now. **Adopting:** bats files of yours that write to the same folder of the checkout need a common line `# bats-group: NAME` near the top; they then run one after the other.
 - **`scripts/renovate-local.sh` ends an interrupted run with the library's exit codes, and says so when the log cannot be written.** The work folder is removed by an exit hook, so a run stopped by INT now ends with exit 130 (before, it could carry on after the signal and exit 0; TERM ended with 143 already). A `--log` whose folder cannot be created, or a log that cannot be written, now prints one clear message and exits 1 instead of a bare ERR-trap line, or running on with an empty log. Exit 3 for a missing docker or jq is kept.
 - **`scripts/render-admission-policy.sh` uses the shared library.** Its output is unchanged and is now pinned byte for byte by a test; a missing policy file or a failed `sed` still prints nothing on stdout and exits non-zero. One exit code changes: `-h` and `--help` print the usage on stdout and exit 0 (they exited 2 with the usage on stderr). A policy file that is missing or cannot be read now gives one message naming it and exit 1 (it was sed's exit 2, the code of misuse).
@@ -110,8 +120,6 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Fixed
 
 - **The base image check no longer, now and then, reports a refused Dockerfile as not checked (exit 3).** `verify-base-images.sh` checked `tr` with `wait "$!"` after a process substitution, and bash 5.2 sometimes loses that status. A file that should fail with exit 1 then failed with exit 3 and "could not parse the Dockerfile". The file is now read first, and `tr`'s own status is checked.
-- **A failing pattern stops the change filter instead of answering `false`.** `scripts/ci/changes.sh` counts the matches of each filter with `grep -Ec` and accepts only exit 0 or 1 and a number; a broken pattern or a here-string that cannot be written is exit 1 naming the filter, so CI no longer skips jobs on it.
-- **The rename and the stamp now reach `.txt` files.** `infra/adapt` left them out, so an adopted copy kept the placeholder in the paths that the change filter's test cases name, and its leftover check failed. A `.txt` file of your own that holds a placeholder form is rewritten too; list it in `infra/adapt/excludes.txt` to keep it.
 - **Two downloads of ours bridge a short network outage.** `scripts/tools.sh` repeats a download that ends with curl exit 7 (could not connect), as it already did for 35, 52 and 56. `scripts/ci/kube_schemas.py crds fetch` had a single try; it repeats after any network failure, an HTTP 429 or a 5xx, and ends with one line instead of a traceback. Both make up to three attempts and wait 5 s, then 20 s. Any other HTTP status, any other curl exit and a wrong checksum still stop at once.
 - **A `git fetch` in a workflow no longer waits until the job's time limit.** The fetches of `ci.yml` (Changed paths), `reusable-kind.yml` and `reusable-pins.yml` run through `scripts/ci/retry.sh`: three attempts of at most 60 seconds. One without an answer had cancelled a whole pull request run after five minutes. `tests/supply_chain/test_workflows_git_network.py` refuses a bare one.
 - Scripts: the documented exit codes now match what the scripts do (the release cut help no longer prints `set -Eeuo pipefail`; `build-image.sh` ends with 1 when git cannot show the commit; the entrypoint, scanners, `devsec.sh clean`, `tools.sh mise`, `report.sh` and the rename script name the codes they were missing).
