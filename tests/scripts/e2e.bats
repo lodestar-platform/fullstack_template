@@ -1189,3 +1189,14 @@ for a in "$@"; do case "$a" in /dev/fd/*|/proc/self/fd/*) cat "$a" >> "$STUB_LOG
     [ "$(cat "$STUB_LOG.piped")" = "pw: SENTINEL-$a" ]
   done
 }
+
+@test "verify: behind a proxy the health calls skip the proxy" {
+  # a curl that answers 000 and logs, as a dead proxy would, unless the call skips the proxy for this machine
+  # shellcheck disable=SC2016 # the stub body is expanded by the stub
+  stub curl '[[ -z "${http_proxy:-}" || "$*" == *"--noproxy"* ]] || { echo "asked the proxy" >> "$STUB_LOG"; exit 7; }
+case "$*" in *http_code*) printf 200 ;; esac'
+  http_proxy=http://127.0.0.1:9 run bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  run ! stub_called "asked the proxy"
+  stub_called "curl -s --noproxy * -o /dev/null -w %{http_code}"
+}

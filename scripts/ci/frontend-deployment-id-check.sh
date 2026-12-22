@@ -55,7 +55,7 @@ fi
 
 page=""
 for _ in $(seq 1 60); do
-  if page="$(curl -fsS --max-time 3 "http://127.0.0.1:${port}/" 2> /dev/null)"; then break; fi
+  if page="$(curl -fsS --noproxy '*' --max-time 3 "http://127.0.0.1:${port}/" 2> /dev/null)"; then break; fi
   sleep 1
 done
 [[ -n "$page" ]] || { diagnose; echo "ERROR: the frontend image did not serve a page" >&2; exit 1; }

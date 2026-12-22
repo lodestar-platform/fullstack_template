@@ -309,3 +309,65 @@ STUB
   [ "$status" -eq 1 ]
   [ "$(grep -c '^DELETE ' "$LOG")" -eq 1 ]
 }
+
+# A stand-in curl that decides as curl does: a call goes to the proxy unless its host is in the --noproxy list
+# (or the list is *). It logs "direct <list>" or "proxy <list>" and answers the stand-in page.
+proxy_curl() {
+  cat > "$B/curl" <<'STUB'
+#!/usr/bin/env bash
+list="" url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in --noproxy) list="$2"; shift ;; http*) url="$1" ;; esac
+  shift
+done
+host="${url#*://}"; host="${host%%[:/]*}"
+route=proxy
+[[ "$list" == "*" || ",$list," == *",$host,"* ]] && route=direct
+echo "$route $list" >> "$LOG"
+printf '{}\n200'
+STUB
+  chmod +x "$B/curl"
+}
+
+@test "behind a proxy a local base URL goes direct, with no no_proxy the list has no trailing comma" {
+  proxy_curl
+  run env -u no_proxy -u NO_PROXY http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  [ -s "$LOG" ]
+  run ! grep -v '^direct 127.0.0.1,localhost,::1$' "$LOG"
+}
+
+@test "no_proxy is appended to the list, and NO_PROXY is read when no_proxy is unset" {
+  proxy_curl
+  run env -u NO_PROXY no_proxy=.corp.example http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  run ! grep -v '^direct 127.0.0.1,localhost,::1,.corp.example$' "$LOG"
+  : > "$LOG"
+  run env -u no_proxy NO_PROXY=other.example http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  run ! grep -v '^direct 127.0.0.1,localhost,::1,other.example$' "$LOG"
+  : > "$LOG"
+  run env no_proxy=a.example NO_PROXY=b.example http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url http://127.0.0.1:9
+  [ "$status" -eq 1 ]
+  run ! grep -v '^direct 127.0.0.1,localhost,::1,a.example$' "$LOG"
+}
+
+@test "a public base URL keeps the proxy" {
+  proxy_curl
+  run env -u no_proxy -u NO_PROXY http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url https://example.test
+  [ "$status" -eq 1 ]
+  [ -s "$LOG" ]
+  run ! grep -v '^proxy ' "$LOG"
+}
+
+@test "no_proxy='*' (or NO_PROXY='*') alone is passed as * so every host goes direct" {
+  proxy_curl
+  run env -u NO_PROXY no_proxy='*' http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url https://example.test
+  [ "$status" -eq 1 ]
+  [ -s "$LOG" ]
+  run ! grep -v '^direct [*]$' "$LOG"
+  : > "$LOG"
+  run env -u no_proxy NO_PROXY='*' http_proxy=http://127.0.0.1:9 bash "$SCRIPT" --base-url https://example.test
+  run ! grep -v '^direct [*]$' "$LOG"
+  [ -s "$LOG" ]
+}
