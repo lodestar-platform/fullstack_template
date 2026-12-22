@@ -255,3 +255,10 @@ M frontend/src/test/mocks/handlers.ts
 case true false false false false false false true
 M renovate.json5
 M tests/supply_chain/test_renovate_config.py
+
+# The static site's inputs start the kind job too (answers by hand from the paths).
+case false false true false true true false false
+M frontend-astro/astro.config.mjs
+
+case true false true false true true false false
+M tests/contracts/frontend.yaml

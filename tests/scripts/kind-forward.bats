@@ -468,3 +468,54 @@ early_stop_leaves_nothing() { # the folder the script made in TMPDIR is gone, no
   [[ "${output}" != *"unbound"* ]]
   [ -z "$(find "${RUNNER_TEMP}" -name 'version-*.err')" ]
 }
+
+# The static frontend: the manifest carries the chart's frontend-kind label, and a python3 stub stands in
+# for the edge router (tests/utils/edge_router.py): it records its arguments and prints its port line.
+# STUB_EDGE_EXIT: it ends at once, without the line.
+static_stubs() {
+  cat >>"${B}/helm" <<'STUB'
+printf -- '---\nkind: Deployment\nmetadata:\n  labels:\n    app.kubernetes.io/frontend-kind: astro\n'
+STUB
+  cat >"${B}/python3" <<'STUB'
+#!/usr/bin/env bash
+echo "python3 PYTHONPATH=${PYTHONPATH} $*" >> "$LOG"
+[[ -z "${STUB_EDGE_EXIT:-}" ]] || { echo "stub: no port" >&2; exit 1; }
+echo "$$" >> "$PIDS"
+echo "Listening on 127.0.0.1:41000"
+exec sleep 300
+STUB
+  chmod +x "${B}/python3"
+}
+
+@test "the static frontend: public is the edge router with the chart's routes, and there is no deployment id" {
+  static_stubs
+  printf '#!/usr/bin/env bash\nenv | grep -E "^(FRONTEND_|PUBLIC_|E2E_|NEXT_)" | sort\n' >"${SHOW}"
+  NEXT_DEPLOYMENT_ID=inherited run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"FRONTEND_KIND=astro"* && "${output}" == *"FRONTEND_PORT=41000"* ]]
+  [[ "${output}" == *"PUBLIC_PORT=41000"* && "${output}" == *"E2E_TARGET_URL=http://127.0.0.1:41000"* ]]
+  [[ "${output}" != *"NEXT_DEPLOYMENT_ID"* ]]
+  grep -q "^python3 PYTHONPATH=${REPO_ROOT} -P -m tests.utils.edge_router 0 /api=127.0.0.1:40001 /=127.0.0.1:40002\$" "${LOG}"
+  grep -q "curl .*http://127.0.0.1:40002/healthz" "${LOG}"
+  grep -q "curl .*http://127.0.0.1:41000/api/v1/health" "${LOG}"
+  run grep -E "crictl|^node |/api/healthz" "${LOG}"
+  [ "${status}" -ne 0 ]
+  all_stopped
+}
+
+@test "the static frontend with a WAF: the router sends the API to the WAF forward" {
+  static_stubs
+  STUB_WAF=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  grep -q "edge_router 0 /api=127.0.0.1:40003 /=127.0.0.1:40002\$" "${LOG}"
+  all_stopped
+}
+
+@test "an edge router that exits is an error with its log, and the forwards stop" {
+  static_stubs
+  STUB_EDGE_EXIT=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the edge router exited"*"stub: no port"* ]]
+  [[ "${output}" != *"BACKEND_PORT="* ]]
+  all_stopped
+}

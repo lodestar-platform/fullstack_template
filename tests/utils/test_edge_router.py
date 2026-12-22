@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import re
 import socket
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -188,3 +191,14 @@ def test_the_router_adds_no_header_of_its_own(router_url: str) -> None:
     res = httpx.get(router_url + "/items", trust_env=False)
     assert len(res.headers.get_list("server")) == 1
     assert len(res.headers.get_list("date")) == 1
+
+
+def test_port_0_prints_the_port_it_picked() -> None:
+    """scripts/ci/kind-forward.sh reads this line."""
+    cmd = [sys.executable, "-m", "tests.utils.edge_router", "0", "/=127.0.0.1:1"]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            assert proc.stdout is not None
+            assert re.fullmatch(r"Listening on 127\.0\.0\.1:[1-9]\d*\n", proc.stdout.readline())
+        finally:
+            proc.terminate()

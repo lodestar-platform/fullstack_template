@@ -510,3 +510,38 @@ value_options() {
   [[ "${stderr}" == *"▷ kubectl config current-context"* ]]
   [[ "${stderr}" == *"▷ kubectl version -o json --request-timeout="* ]]
 }
+
+# kind_args on its own (the full sequence needs a cluster): a chart whose values know frontend.kind, and
+# one from before it.
+kind_args_for() { # frontend, values text
+  local chart="${BATS_TEST_TMPDIR}/chart"
+  mkdir -p "${chart}"
+  printf '%s\n' "$2" >"${chart}/values.yaml"
+  bash -c 'set -Eeuo pipefail
+    image_ids=() frontend="$1" CLUSTER=fst tag=t
+    eval "$(sed -n "/^kind_args() {/,/^}/p" "$2")"
+    kind_args "$3" ns' _ "$1" "${SCRIPT}" "${chart}"
+}
+
+@test "--frontend astro sets frontend.kind on a chart that knows it; nextjs and an older chart get nothing" {
+  run kind_args_for astro $'frontend:\n  kind: nextjs'
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *$'--set-string\nfrontend.kind=astro'* ]]
+  run kind_args_for nextjs $'frontend:\n  kind: nextjs'
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"frontend.kind"* ]]
+  run kind_args_for astro 'images: {}'
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"frontend.kind"* ]]
+}
+
+@test "--frontend takes nextjs or astro only, refused before anything runs" {
+  run bash "${SCRIPT}" --frontend none
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"--frontend needs nextjs or astro"* && "${output}" != *" none"* ]]
+  run bash "${SCRIPT}" --frontend
+  [ "${status}" -eq 2 ]
+  [ -z "$(cat "${LOG}")" ]
+  run bash "${SCRIPT}" --frontend astro
+  grep -q "^kubectl" "${LOG}"
+}

@@ -86,7 +86,7 @@ emit pins '^(tools/pins\.tsv|mise\.(toml|lock)$|tools/requirements/|infra/securi
 # What the two Dockerfiles copy in, the Dockerfiles themselves and the check script.
 emit images '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|frontend-astro/|tests/contracts/frontend\.yaml$|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
 # What the kind job deploys and runs: the images' inputs, the chart, the bootstrap, the admission policies, its tests and the scripts and pins it runs.
-emit kind '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|charts/|infra/k8s/|deploy/policies/|tests/(k8s|live|utils)/|tests/conftest\.py$|\.github/|scripts/|tools/|mise\.(toml|lock)$|Makefile)'
+emit kind '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|frontend-astro/|tests/contracts/frontend\.yaml$|charts/|infra/k8s/|deploy/policies/|tests/(k8s|live|utils)/|tests/conftest\.py$|\.github/|scripts/|tools/|mise\.(toml|lock)$|Makefile)'
 # The docs site: its own inputs and every Markdown file (a loaded page links into any of them, #anchors
 # included), plus any deleted or renamed file, since a page may link a tracked file anywhere.
 emit docs '^(docs-site/|tools/pins\.tsv|mise\.(toml|lock)$|frontend/scripts/check-pnpm-version\.mjs|\.github/|scripts/)|\.md$' "$([[ -n "${gone}" ]] && echo true || echo false)"

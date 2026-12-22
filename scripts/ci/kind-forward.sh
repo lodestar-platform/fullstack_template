@@ -11,6 +11,12 @@
 # chart renders there: it serves the pages and forwards /api/v1, /api/docs and /api/openapi.json to BACKEND_URL,
 # the WAF when it is on (kind-deploy.sh leaves it on). So the public forward goes frontend, WAF, backend.
 #
+# A release whose frontend is the static site (frontend.kind astro, read from the manifest) never proxies the
+# API, so public is a test-only edge router (tests/utils/edge_router.py) with the chart's edge.routes: the
+# backend routes go to the WAF forward (the backend forward without a WAF), the rest to the frontend forward.
+# It exports FRONTEND_KIND=astro and E2E_TARGET_URL (= PUBLIC_URL) and no NEXT_DEPLOYMENT_ID; FRONTEND_HOST
+# and FRONTEND_PORT are the router's, as the public address.
+#
 # A release whose manifest (`helm get manifest`, read once) has no frontend (frontend.kind none): public is the WAF forward
 # when the manifest has a WAF, else the backend forward; FRONTEND_HOST/FRONTEND_PORT and NEXT_DEPLOYMENT_ID are not set.
 # Exports: API_VERSION (the release's ConfigMap), BACKEND_HOST/BACKEND_PORT (the backend forward),
@@ -183,6 +189,49 @@ if ! manifest::has_component frontend <<<"${manifest}"; then
   export PUBLIC_HOST=127.0.0.1 PUBLIC_PORT="${public_port}" PUBLIC_URL="http://127.0.0.1:${public_port}"
   export SMOKE_BASE_URL="${PUBLIC_URL}" DAST_TARGET_URL="${PUBLIC_URL}"
   echo "kind-forward: backend http://127.0.0.1:${backend_port}, public ${PUBLIC_URL} (no frontend)"
+elif grep -Eq '^[[:space:]]*app\.kubernetes\.io/frontend-kind:[[:space:]]*"?astro"?[[:space:]]*$' <<<"${manifest}"; then
+  need_tool python3
+  forward frontend /healthz
+  api_port="${backend_port}"
+  if manifest::has_component waf <<<"${manifest}"; then
+    forward waf "/api/${API_VERSION}/health"
+    api_port="${waf_port}"
+  fi
+  # The chart's edge.routes, as the Gateway would apply them.
+  routes="$(yq '.edge.routes[] | .path + " " + .service' "${REPO_ROOT}/charts/${RELEASE}/values.yaml")"
+  args=()
+  while read -r path service; do
+    case "${service}" in
+      backend) args+=("${path}=127.0.0.1:${api_port}") ;;
+      frontend) args+=("${path}=127.0.0.1:${frontend_port}") ;;
+      *) die "kind-forward: the chart's edge.routes name a service this script does not forward: '${service}'" ;;
+    esac
+  done <<<"${routes}"
+  log="${LOGS}/edge-$$.log"
+  echo "== $(date -u +%FT%TZ) edge: $*" >>"${log}"
+  # -P: the command's directory is never on the module path.
+  PYTHONPATH="${REPO_ROOT}" python3 -P -m tests.utils.edge_router 0 "${args[@]}" >>"${log}" 2>&1 &
+  pids+=($!)
+  edge_port="" end=$((SECONDS + TIMEOUT))
+  until [[ -n "${edge_port}" ]]; do
+    edge_port="$(sed -n 's/^Listening on 127\.0\.0\.1:\([0-9]*\)$/\1/p' "${log}" | tail -n 1)"
+    [[ -n "${edge_port}" ]] && break
+    kill -0 "${pids[-1]}" 2>/dev/null || die "kind-forward: the edge router exited: $(tail -n 5 "${log}")"
+    ((SECONDS < end)) || die "kind-forward: the edge router did not start in ${TIMEOUT} s"
+    sleep 0.2
+  done
+  for path in /healthz "/api/${API_VERSION}/health"; do
+    curl --noproxy '*' -fsS -o /dev/null --max-time 5 "http://127.0.0.1:${edge_port}${path}" 2>>"${log}" ||
+      die "kind-forward: the edge router did not answer ${path}"
+  done
+
+  unset NEXT_DEPLOYMENT_ID # Next.js only
+  export API_VERSION LIVE_TARGET=deployed FRONTEND_KIND=astro
+  export BACKEND_HOST=127.0.0.1 BACKEND_PORT="${backend_port}"
+  export PUBLIC_HOST=127.0.0.1 PUBLIC_PORT="${edge_port}" FRONTEND_HOST=127.0.0.1 FRONTEND_PORT="${edge_port}"
+  export PUBLIC_URL="http://127.0.0.1:${edge_port}"
+  export SMOKE_BASE_URL="${PUBLIC_URL}" DAST_TARGET_URL="${PUBLIC_URL}" E2E_TARGET_URL="${PUBLIC_URL}"
+  echo "kind-forward: backend http://127.0.0.1:${backend_port}, public ${PUBLIC_URL} (edge router, static frontend)"
 else
   forward frontend /api/healthz
 

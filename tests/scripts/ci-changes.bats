@@ -267,7 +267,7 @@ store() {
   printf '%s\n' "$3" >"$1/$2"
 }
 
-@test "the last 30 merged changes give the answers the old step gave" {
+@test "the last 30 merged changes and the static site's cases give the recorded answers" {
   local fixtures="${BATS_TEST_DIRNAME}/fixtures/ci-changes/cases.txt" line answers="" n=0
   local -a paths=()
   while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -286,5 +286,5 @@ store() {
   done <"${fixtures}"
   check_case "${answers}" "${paths[@]+"${paths[@]}"}"
   n=$((n + 1))
-  [ "${n}" -eq 30 ]
+  [ "${n}" -eq 32 ]
 }

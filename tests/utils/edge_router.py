@@ -89,5 +89,7 @@ def parse_args(argv: list[str]) -> tuple[int, dict[str, str], dict[str, str]]:
 
 if __name__ == "__main__":
     _port, _routes, _upstreams = parse_args(sys.argv[1:])
-    serve(_routes, _upstreams, _port)
+    _server = serve(_routes, _upstreams, _port)
+    # Port 0 picks a free one: the caller reads it here (scripts/ci/kind-forward.sh).
+    print(f"Listening on 127.0.0.1:{_server.server_port}", flush=True)
     threading.Event().wait()
