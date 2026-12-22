@@ -15,8 +15,8 @@
 # checking either needs a minisign or gpg binary that the toolchain does not have before it has installed mise.
 # The mise row is first and is installed first; .tools/bin/mise runs with the repo-local settings in mise.toml (see scripts/tools.sh).
 # The rows are the release's bare executables, not its archives: nothing is extracted before the pinned Python exists.
-mise	2026.12.9	linux-amd64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-linux-x64	f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
-mise	2026.12.9	darwin-arm64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-macos-arm64	f3bb0e8cbe0217a0b52444ecc0042364563ddd1de0490313bb7e702ecab41a14
+mise	2026.12.9	linux-amd64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-linux-x64	36e459756b4bbd30597f8218d87accd675a1ce41fc3494d9e7bb751966cf0d03
+mise	2026.12.9	darwin-arm64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-macos-arm64	39cca66e14c44bdb6611dad32b44ae8c8dfd1c35302998af969c325118d08acd
 
 # Rows with url uv:<pkg> are Python tools. Each is installed into its own venv,
 # .tools/uv-tools/<name>, with `uv pip install --require-hashes -r tools/requirements/<name>.txt`
