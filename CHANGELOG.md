@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.7.0] — 2026-12-22
+
 ### Added
 
 - **`--verbose` (`-v`, or `V=1` on a make target) shows every `kubectl` and `helm` read a script makes.** The ten scripts with reads (`certs-local.sh`, `db-backup.sh`, `e2e.sh`, `k8s-bootstrap.sh`, `k8s-env.sh`, `kind-deploy.sh`, `logs.sh`, `migrate-to-bootstrap.sh`, `rebuild-and-roll.sh`, `secrets.sh`) print `▷ command` on stderr before each read, quoted and with registered secrets masked; a polling read is shown on its first round only, and a read that carries a `--set` value is not shown. stdout is unchanged and nothing changes without the flag. The library gains `run_read`, `lib_show_read` and `lib_verbose_on`, and `parse_common_flags` takes `-v`; `tests/scripts/shell-standard.bats` checks rule S95 (the help names `--verbose`; no bare read without a `# S95: reason` comment).
