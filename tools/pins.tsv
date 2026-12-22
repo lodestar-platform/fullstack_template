@@ -15,8 +15,8 @@
 # checking either needs a minisign or gpg binary that the toolchain does not have before it has installed mise.
 # The mise row is first and is installed first; .tools/bin/mise runs with the repo-local settings in mise.toml (see scripts/tools.sh).
 # The rows are the release's bare executables, not its archives: nothing is extracted before the pinned Python exists.
-mise	2026.11.9	linux-amd64	https://github.com/jdx/mise/releases/download/v2026.11.9/mise-v2026.11.9-linux-x64	f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
-mise	2026.11.9	darwin-arm64	https://github.com/jdx/mise/releases/download/v2026.11.9/mise-v2026.11.9-macos-arm64	f3bb0e8cbe0217a0b52444ecc0042364563ddd1de0490313bb7e702ecab41a14
+mise	2026.12.9	linux-amd64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-linux-x64	f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+mise	2026.12.9	darwin-arm64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-macos-arm64	f3bb0e8cbe0217a0b52444ecc0042364563ddd1de0490313bb7e702ecab41a14
 
 # Rows with url uv:<pkg> are Python tools. Each is installed into its own venv,
 # .tools/uv-tools/<name>, with `uv pip install --require-hashes -r tools/requirements/<name>.txt`
@@ -54,7 +54,7 @@ k8s-openapi	1.34.13	any	https://raw.githubusercontent.com/kubernetes/kubernetes/
 kyverno-chart	3.10.0	any	https://kyverno.github.io/kyverno/kyverno-3.10.0.tgz	55961392dc0821eb367323f0e9585c061dd4407ef7ada921bd56ea1642c2a301
 external-secrets-chart	2.15.0	any	https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz	ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d
 python	3.13	any	uv:python	-
-schemathesis	4.33.4	any	uv:schemathesis	-
+schemathesis	4.36.1	any	uv:schemathesis	-
 yamale	6.1.0	any	uv:yamale	-
 yamllint	1.38.0	any	uv:yamllint	-
 pip-audit	2.10.1	any	uv:pip-audit	-

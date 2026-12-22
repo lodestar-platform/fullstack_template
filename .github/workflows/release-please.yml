@@ -52,7 +52,7 @@ jobs:
       # revoked when the job ends. Only the next step and the changelog cut read it.
       - name: Mint the release App token
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           # `app-id` is deprecated at this version; `client-id` is the JWT issuer, which GitHub accepts as
           # the App ID too. One variable, since the release-tags ruleset needs the numeric App ID.
@@ -63,7 +63,7 @@ jobs:
           permission-issues: write
       - name: Open the release pull request, or tag and draft the release
         id: rp
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
           token: ${{ steps.app.outputs.token }}
           config-file: release-please-config.json

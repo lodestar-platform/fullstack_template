@@ -39,12 +39,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
 
   # Blocking, pull requests only. The licence allowlist is derived from infra/security/grant.yaml (the one
   # source): its SPDX identifiers only, because the action rejects the free-text names that file also lists.
@@ -70,7 +70,7 @@ jobs:
           list="$(yq -r '.allow[] | select(test("^[A-Za-z0-9.+-]+$"))' infra/security/grant.yaml | paste -sd, -)"
           [[ -n "$list" ]] || { echo "::error::no SPDX licences derived from infra/security/grant.yaml"; exit 1; }
           echo "allow=${list}" >> "$GITHUB_OUTPUT"
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           allow-licenses: ${{ steps.licences.outputs.allow }}
@@ -172,7 +172,7 @@ jobs:
         id: sarif
         if: always() && hashFiles('output/security/pip-audit/pip-audit.sarif') != ''
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ env.SEC_OUTPUT_DIR }}/pip-audit/pip-audit.sarif
           category: pip-audit
@@ -232,7 +232,7 @@ jobs:
       - if: matrix.id == 'guarddog' || matrix.id == 'checkov'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
       - name: Install the pinned tools
         env:
           TOOL_ID: ${{ matrix.id }}
@@ -302,7 +302,7 @@ jobs:
         id: sarif
         if: always() && steps.runs.outputs.has_runs == 'true' && hashFiles(format('{0}/{1}', env.SEC_OUTPUT_DIR, matrix.sarif)) != ''
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ env.SEC_OUTPUT_DIR }}/${{ matrix.sarif }}
           category: ${{ matrix.category }}
