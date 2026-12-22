@@ -82,6 +82,7 @@ esac
 STUB
   chmod +x "$B"/*
   export PATH="$B:$PATH" LIB_TS=0 NO_COLOR=1
+  unset LIB_BREAK_GLASS
   # A stored Namespace document, named as Helm stores it (the migration refuses a Namespace, PVC or
   # Secret document without a name).
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
@@ -340,10 +341,115 @@ refused_unseen() {
   run ! grep -q "^helm uninstall" "$LOG"
 }
 
-@test "delete --yes uninstalls the release" {
-  run bash "$SCRIPT" delete --env qa --release svc --yes
+@test "delete with LIB_BREAK_GLASS=k8s-delete and --yes uninstalls the release, with no terminal" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  LIB_BREAK_GLASS=k8s-delete run setsid -w bash "$SCRIPT" delete --env qa --release svc --yes
   [ "$status" -eq 0 ]
+  [ "$(grep -c "^helm uninstall" "$LOG")" -eq 1 ]
   grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+}
+
+@test "LIB_BREAK_GLASS with 1, true or the other script's name does not consent" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  local v
+  for v in 1 true secrets-delete; do
+    LIB_BREAK_GLASS="$v" run setsid -w bash "$SCRIPT" delete --env qa --release svc --yes
+    [ "$status" -eq 2 ]
+  done
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "the typed operation name on the terminal uninstalls; yes typed uninstalls nothing and exits 0" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'k8s-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^helm uninstall" "$LOG")" -eq 1 ]
+  : > "$LOG"
+  printf 'yes\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release svc --yes
+  [ "$status" -eq 0 ]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "--yes on a terminal prints one line saying it does not answer, then asks" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'n\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run --separate-stderr bash "$SCRIPT" delete --env qa --release svc --yes
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- "--yes does not answer" <<<"$stderr")" -eq 1 ]
+  grep -q "type k8s-delete to proceed" "$tty"
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "delete --dry-run with no terminal exits 0 and uninstalls nothing" {
+  command -v setsid >/dev/null || skip "setsid is missing"
+  run setsid -w bash "$SCRIPT" delete --env qa --release svc --dry-run
+  [ "$status" -eq 0 ]
+  run ! grep -q "^helm uninstall" "$LOG"
+}
+
+@test "a bad release stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'k8s-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release Bad_Rel
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"IRREVERSIBLE"* ]]
+  [ "$(cat "$tty")" = "k8s-delete" ]
+}
+
+@test "delete names the context it read once, in the question, the log and the helm call, though the current context changes" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "kubectl $*" >> "$LOG"' \
+    'case "$*" in *" --raw /version"*) echo "{\"gitVersion\":\"v1\"}" ;; *"config current-context"*)' \
+    '  if [[ -e "$STATE.seen" ]]; then echo prod; else : > "$STATE.seen"; echo dev; fi ;; esac' > "$B/kubectl"
+  LIB_BREAK_GLASS=k8s-delete run bash "$SCRIPT" delete --env qa --release svc
+  [ "$status" -eq 0 ]
+  grep -q "^helm uninstall svc -n svc-qa --kube-context dev$" "$LOG"
+  [[ "$output" == *"helm uninstall svc -n svc-qa --kube-context dev"* ]]
+  [[ "$output" == *"kubectl delete namespace svc-qa svc-qa-db --context dev"* ]]
+  [[ "$output" != *prod* ]]
+}
+
+@test "delete in a dry run with no context leaves the context flag out" {
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\ncase "$*" in *"config current-context"*) exit 1 ;; esac\n' > "$B/kubectl"
+  run bash "$SCRIPT" delete --env qa --release svc --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"helm uninstall svc -n svc-qa"* ]]
+  [[ "$output" != *"--kube-context"* && "$output" != *"--context"* ]]
+}
+
+@test "an unknown --env stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty"
+  printf 'k8s-delete\n' > "$tty"
+  LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env nosuchenv --release svc
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"to proceed"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
+  [ "$(cat "$tty")" = "k8s-delete" ]
+}
+
+@test "no helm on the PATH stops before the delete question" {
+  local tty="$BATS_TEST_TMPDIR/tty" d p="" nohelm="$BATS_TEST_TMPDIR/nohelm"
+  printf 'k8s-delete\n' > "$tty"
+  rm -f "$B/helm"
+  # every PATH folder that holds a helm is replaced by symlinks to its other files
+  while IFS= read -r d; do
+    if [ -e "$d/helm" ]; then
+      mkdir -p "$nohelm$d"
+      find "$d" -maxdepth 1 -type f -o -maxdepth 1 -type l | while IFS= read -r f; do
+        [ "${f##*/}" = helm ] || ln -sf "$f" "$nohelm$d/"
+      done
+      d="$nohelm$d"
+    fi
+    p="$p:$d"
+  done < <(tr ':' '\n' <<<"$PATH")
+  PATH="${p#:}" LIB_TEST_ONLY_TTY_DEVICE="$tty" run -127 bash "$SCRIPT" delete --env qa --release svc
+  [[ "$output" == *"helm"* ]]
+  [[ "$output" != *"to proceed"* ]]
+  run ! grep -q "^helm uninstall" "$LOG"
+  [ "$(cat "$tty")" = "k8s-delete" ]
 }
 
 # ---- T2k1: status on an empty environment, and the exit codes of the refusals --------------------
@@ -383,19 +489,19 @@ refused_unseen() {
   run ! grep -q "^kubectl -n" "$LOG"
 }
 
-@test "delete with no terminal and no --yes exits 2 naming --yes and LIB_ASSUME_YES, and uninstalls nothing" {
+@test "delete with no terminal exits 2 naming LIB_BREAK_GLASS=k8s-delete (--yes does not cover it), and uninstalls nothing" {
   command -v setsid >/dev/null || skip "setsid is missing"
-  run --separate-stderr setsid -w bash "$SCRIPT" delete --env qa --release svc
+  run --separate-stderr setsid -w bash "$SCRIPT" delete --env qa --release svc --yes
   [ "$status" -eq 2 ]
-  [[ "$stderr" == *"❌ "*"--yes"*"LIB_ASSUME_YES=true"* ]]
+  [[ "$stderr" == *"LIB_BREAK_GLASS=k8s-delete"* ]]
   run ! grep -q "^helm uninstall" "$LOG"
 }
 
-@test "delete with LIB_ASSUME_YES=true and no terminal uninstalls" {
+@test "delete with LIB_ASSUME_YES=true and no terminal still uninstalls nothing" {
   command -v setsid >/dev/null || skip "setsid is missing"
   LIB_ASSUME_YES=true run setsid -w bash "$SCRIPT" delete --env qa --release svc
-  [ "$status" -eq 0 ]
-  grep -q "^helm uninstall svc -n svc-qa" "$LOG"
+  [ "$status" -eq 2 ]
+  run ! grep -q "^helm uninstall" "$LOG"
 }
 
 @test "a bad DEPLOY_REQUEST_TIMEOUT_SECONDS is refused before any call, and its text is never printed" {
@@ -719,14 +825,14 @@ load lib/stubs
 
 @test "the banner of every action names the kube context, the release and the namespace, in a dry run too" {
   local a
-  for a in "apply --no-wait" "apply --dry-run" "wait" "status" "status --dry-run" "delete --yes" "delete --dry-run"; do
+  for a in "apply --no-wait" "apply --dry-run" "wait" "status" "status --dry-run" "delete" "delete --dry-run"; do
     # shellcheck disable=SC2086
-    run bash "$SCRIPT" $a --env qa --release svc
+    LIB_BREAK_GLASS=k8s-delete run bash "$SCRIPT" $a --env qa --release svc
     [ "$status" -eq 0 ]
     [[ "$output" == *"context=stub-ctx"*"ns=svc-qa"* ]]
     [[ "$output" != *"stub.invalid"* ]]
   done
-  run bash "$SCRIPT" delete --yes --env qa --release svc
+  LIB_BREAK_GLASS=k8s-delete run bash "$SCRIPT" delete --yes --env qa --release svc
   [[ "$output" == *"release=svc"* ]]
 }
 
@@ -738,12 +844,13 @@ load lib/stubs
   [[ "$output" == *"context=unknown"* ]]
 }
 
-@test "delete asks its question with the context named, and a decline is exit 0 with nothing uninstalled" {
+@test "delete asks its break-glass question with the context named, and a decline is exit 0 with nothing uninstalled" {
   local tty="$BATS_TEST_TMPDIR/tty"
   printf 'n\n' > "$tty"
   LIB_TEST_ONLY_TTY_DEVICE="$tty" run bash "$SCRIPT" delete --env qa --release svc
   [ "$status" -eq 0 ]
-  grep -q "uninstall release svc (env=qa) from svc-qa in context stub-ctx?" "$tty"
+  grep -q "context stub-ctx" "$tty"
+  grep -q "svc-qa" "$tty"
   run ! grep -q "^helm uninstall" "$LOG"
 }
 

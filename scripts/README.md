@@ -174,14 +174,15 @@ Lifecycle for a whole environment — one command instead of a runbook's worth o
 namespaces, quota, LimitRange, deployer RBAC; it needs admin rights), then runs `helm upgrade --install`
 against `charts/your-service-name` with `values.<env>.yaml` (the chart creates no namespace), lets the
 per-revision migration Job (not a hook) start, then waits for every service to be Ready.
-`delete` uninstalls the release; `status` / `wait` inspect or block on readiness.
+`delete` uninstalls the release (it asks you to type `k8s-delete`; the second `delete` line below runs it unattended); `status` / `wait` inspect or block on readiness.
 
 ```bash
 ./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready
 ./scripts/k8s-env.sh apply --env dev --no-wait
 ./scripts/k8s-env.sh status --env production
 ./scripts/k8s-env.sh wait  --env dev --only backend
-./scripts/k8s-env.sh delete --env dev --yes
+./scripts/k8s-env.sh delete --env dev
+LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
 ./scripts/k8s-env.sh apply --env dev --dry-run
 ```
 
@@ -353,15 +354,16 @@ is no option to remove a key; run
 `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 It refuses an empty set, and never writes the `.env.example` fallback, whose
 values are placeholders.
-`delete` asks to confirm; with no terminal (CI, a pipe) it needs `--yes` (or
-`LIB_ASSUME_YES=true`) and otherwise exits 2.
+`delete` asks you to type `secrets-delete`; with no terminal (CI, a pipe) it needs
+`LIB_BREAK_GLASS=secrets-delete` and otherwise exits 2. `--yes` does not answer it.
 
 ```bash
 ./scripts/secrets.sh update --env dev -f .env
 ./scripts/secrets.sh update --env qa -f .env --key DB_USER=app   # --key: values that are not secret
 ./scripts/secrets.sh show --env dev                       # keys only, values masked
 ./scripts/secrets.sh update --env dev -f .env --required DB_PASSWORD,DB_USER --dry-run
-./scripts/secrets.sh delete --env dev --yes
+./scripts/secrets.sh delete --env dev
+LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev
 ```
 
 ### `db-backup.sh`

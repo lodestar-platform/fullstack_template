@@ -113,7 +113,7 @@ These drive the Helm chart through the scripts in [`scripts/`](../scripts/README
 | Command | What it does | Details |
 |---|---|---|
 | `make k8s-apply DEPLOY_ENV=<env>` | `helm upgrade --install` of the environment, then wait for the services (`scripts/k8s-env.sh apply`). On a cluster where you are the admin it applies the bootstrap first; add `DEPLOY_VALUES=<file>` for a values file | [Operations runbook](./operations-runbook.md#standard-deployment), [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
-| `make k8s-delete DEPLOY_ENV=<env>` | uninstall the release (asks to confirm; **destructive**) | [Teardown](./teardown.md) |
+| `make k8s-delete DEPLOY_ENV=<env>` | uninstall the release (you type `k8s-delete`, or set `LIB_BREAK_GLASS=k8s-delete`; `--yes` is not enough; **destructive**) | [Teardown](./teardown.md) |
 | `make k8s-build DEPLOY_ENV=<env>` | render the manifests (`helm template`), no cluster | [Infrastructure](./infrastructure.md#kubernetes-resources) |
 | `make k8s-status DEPLOY_ENV=<env>` | deployments, pods, services and rollout status | [Local development on minikube](./local-development-minikube.md#step-6-verify-the-deployment) |
 | `make k8s-pods DEPLOY_ENV=<env>`, `make k8s-services DEPLOY_ENV=<env>` | list the pods, or the services, in `your-service-name-<env>` | [Operations runbook](./operations-runbook.md#pod-health) |
