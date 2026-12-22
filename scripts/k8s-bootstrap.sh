@@ -140,6 +140,7 @@ need_label namespace "$namespace"
 if [[ -n "$create_secrets" ]]; then
   # The limit on each short kubectl call (same pattern as retry in lib/common.sh: no zero, no leading zero).
   need_request_limit --no-text
+  : "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
   # On the reads and the delete only. A create is left without a limit: a client that gave up could not tell
   # whether the server went on to create the Secret, and the "only one exists" refusal would then trip a re-run.
   limit="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"

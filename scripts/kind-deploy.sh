@@ -51,6 +51,7 @@ source "$REPO_ROOT/scripts/lib/kind.sh"
 source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/sha256.sh"
+: "${CLUSTER?set by lib/kind.sh}" "${CONTEXT?set by lib/kind.sh}" "${KIND_DIR?set by lib/kind.sh}"
 CHART="$REPO_ROOT/charts/your-service-name"
 DEPLOY_ENV=local
 RELEASE=your-service-name
@@ -86,6 +87,7 @@ done
 
 # ---- Check the request limit ----
 need_request_limit --no-text
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
 
 # ---- The guards: fst's kubeconfig only, its one context, a kubectl within one minor ----------

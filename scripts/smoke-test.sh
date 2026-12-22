@@ -48,6 +48,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${C_RED?set by lib/common.sh}" "${C_GREEN?set by lib/common.sh}" "${C_BLD?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "smoke-test" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # ---- Defaults ---------------------------------------------------------------

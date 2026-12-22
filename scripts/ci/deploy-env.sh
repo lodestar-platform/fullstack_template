@@ -81,6 +81,8 @@ fail() { echo "::error::$*" >&2; exit 1; }
 for v in SERVICE_NAME DEPLOY_ENV CHART_DIR DEPLOY_IMAGES DIGESTS IMAGE_TAG DEPLOY_TIMEOUT BACKEND_PORT API_VERSION; do
   [[ -n "${!v:-}" ]] || fail "$v is required"
 done
+: "${SERVICE_NAME?set by the workflow}" "${DEPLOY_ENV?set by the workflow}" "${CHART_DIR?set by the workflow}" "${DEPLOY_IMAGES?set by the workflow}"
+: "${DIGESTS?set by the workflow}" "${IMAGE_TAG?set by the workflow}" "${BACKEND_PORT?set by the workflow}" "${API_VERSION?set by the workflow}"
 env_values=(-f "$CHART_DIR/values.${DEPLOY_ENV}.yaml")
 PREVIEW_PR="${PREVIEW_PR:-}"
 case "$DEPLOY_ENV" in

@@ -19,6 +19,7 @@ BACKUP_DIR="${BACKUP_DIR:-/backup}"
 MAX_AGE_HOURS="${VERIFY_MAX_AGE_HOURS:?VERIFY_MAX_AGE_HOURS is required (postgresql.backup.verifyMaxAgeHours)}"
 TABLES="${VERIFY_TABLES:?VERIFY_TABLES is required and must name at least one table (postgresql.backup.verifyTables)}"
 STALE_AFTER="${VERIFY_STALE_AFTER_SECONDS:?VERIFY_STALE_AFTER_SECONDS is required (the verify CronJob sets it)}"
+: "${DB_HOST?set by the CronJob}" "${DB_USER?set by pg-client-lib.sh}" "${DB_NAME?set by pg-client-lib.sh}"
 TEMP_DB=""
 STEPS=""
 

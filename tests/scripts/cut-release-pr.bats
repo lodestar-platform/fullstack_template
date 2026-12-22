@@ -294,3 +294,14 @@ PY
   load lib/stubs
   help_without_tools "$SCRIPT"
 }
+
+@test "no GH_REPO, or an empty one: exit 2, the name in the error, no gh call" {
+  for v in unset empty; do
+    : > "$LOG"
+    if [ "$v" = unset ]; then unset GH_REPO; else export GH_REPO=; fi
+    run bash "$SCRIPT"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"::error::GH_REPO is required"* ]]
+    [ ! -s "$LOG" ]
+  done
+}

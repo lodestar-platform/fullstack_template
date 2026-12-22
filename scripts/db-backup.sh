@@ -62,6 +62,7 @@ set -o errtrace
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+: "${LIB_SERVICES_YAML?set by lib/common.sh}"
 trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # The step table (step_begin) registers `summary` with the library's cleanup registry, and that registry
 # refuses to start when EXIT, INT or TERM already hold a trap. So start it now with a no-op hook, before
@@ -157,6 +158,7 @@ done
 
 # ---- Check the request limit ----
 need_request_limit
+: "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 
 # next_step NAME — name the step for the failure message (STEP) and, on a real run, in the step table.
 next_step() {

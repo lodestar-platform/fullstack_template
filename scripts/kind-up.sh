@@ -29,6 +29,7 @@ source "$REPO_ROOT/scripts/lib/common.sh"
 trap 'lib_err_trap "kind-up" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # shellcheck source=/dev/null
 source "$REPO_ROOT/scripts/lib/kind.sh"
+: "${CLUSTER?set by lib/kind.sh}" "${KIND_DIR?set by lib/kind.sh}" "${KIND_FILES?set by lib/kind.sh}"
 KUBECONFIG_FILE="$KIND_DIR/kubeconfig"
 
 usage() { sed -n '/^# Usage:/,/^# Files:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
