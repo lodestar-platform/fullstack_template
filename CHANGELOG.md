@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.7.2] — 2026-12-22
+
 ### Security
 
 - **Dependency review allows sharp's prebuilt libvips by name, and the unused `React` imports are gone.** The 14 `@img/sharp-*` packages (LGPL-3.0-or-later; optional dependencies of `next` that the app never calls) are listed in the `allow-dependencies-licenses` input of the dependency-review step, because the libvips 1.3.5 bump made the check report them; the list is exact and a test pins it. The frontend drops the default `React` import in 11 files, which the new typescript-eslint reports as unused.
