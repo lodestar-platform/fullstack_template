@@ -2,149 +2,107 @@
 # =============================================================================
 # CI Check: Validate Secret Templates
 # =============================================================================
-# Ensures that secret template files contain only placeholder values and not
-# real secrets. Fails the CI job if a real value is detected.
+# Ensures that Secret templates contain only placeholder values and not real secrets. Fails the CI job
+# if a real value is detected. Run it from the repository root; it scans the current folder.
 #
-# What is read: every *secret*.yaml and *secret*.yml (any letter case) outside VCS and build caches;
-# in each, every YAML document whose kind is Secret or that names no kind (an ExternalSecret, a
-# SecretStore or a ConfigMap is skipped); in it, every value under the top-level stringData: and data:
-# maps. A value passes when it is empty, null or ~, a REPLACE_WITH_* placeholder, or holds a Helm
-# template expression ({{ … }}) that renders it from the chart's values. Anything else is a real
-# value, whatever its first character. Each line of a multi-line value is checked on its own.
+# This script lists every *.yaml, *.yml and *.tpl file (any letter case) outside VCS, build caches,
+# .tools and .worktrees, and prints the summary. scripts/ci/check_secrets.py reads them (python3 -I,
+# standard library only; no python3 is exit 127). It reads text by lines and indentation, and renders
+# nothing. A file that is not UTF-8 fails the check with its name.
+#
+# What is read: a file whose name holds "secret", or that names the kind Secret or SecretList. In it, a
+# document is checked when a kind: line at its lowest indentation is Secret (another kind beside it in
+# an if/else does not take it out) or when it names no kind; in a kind List, an item whose own kind is
+# Secret; in a SecretList, every item. A document in flow style or JSON that names such a kind is a
+# hit: write it as block YAML. Checked: every value under its stringData: and data: maps, at the
+# indentation of kind:. A flow map passes only when empty or only placeholders.
+#
+# The rule: under a key that names a secret no fixed text may be part of the value. A key names a secret
+# by its words (split at _ - . and camel case): a word that holds PASSWORD, PASSWD, PASSPHRASE, TOKEN,
+# SECRET or CREDENTIAL, or ends with PASS, PWD, DSN, KEY or KEYS. The value is read with every {{ ... }} masked and
+# the outer quotes off; what is left must be empty, null, ~ or a REPLACE_WITH_* word, or only
+# expressions. Inside an expression every quoted string is a value, unless it is a message, a lookup
+# key or a comparison (required, include, index, eq ...), a printf format with no text, or empty or a
+# placeholder; a function this check does not know counts as a value. In a dict or list handed to
+# include or template only a value under a password-like key (PASSWORD, PASSWD, PWD, PASS, TOKEN,
+# CREDENTIAL, or exactly value, default or defaultValue) counts, and so it is in a dict whose field is
+# used ($auth.password), where the key of that field counts too; a .Files path and the new text of a
+# replace without letters or digits are harmless, and so is the message of required and fail. A
+# variable ($p := ...) used by such a key is judged the same way. A URL is judged under every key: no text between the first colon
+# of its user information and the @, none in a parameter (?name= or ;name=) that names a secret; the
+# user, host, port and database are free. The one exception: in a web URL (http, https, git+http,
+# git+https, or a scheme that may become one, such as `{{ .Values.scheme }}`) with no password (or a
+# blank one), the user name is a token and is judged like a password: an expression, or a
+# REPLACE_WITH_* placeholder as an argument or default, passes. With a password the user name stays
+# free. A literal password such as `https://{{ token }}:x-oauth-basic@host` is refused: write
+# `https://x-access-token:{{ token }}@host`. What to write
+# instead: {{ .Values.x }}, {{ required "set it" .Values.x }}, a REPLACE_WITH_* placeholder, or one key
+# per line.
+#
+# Not seen: a value in values.yaml (gitleaks reads it), a number without quotes, a value that another
+# template file defines, an expression with a default inside a block scalar such as `config.yaml: |`,
+# a plain string in a list handed to include, a literal, a default or a variable below a dict key outside
+# the list above (`dict "text" $p`, also when a variable holds that dict), a token in the path of a URL
+# under a key that names no secret, or beside an expression in a URL (or a printf format) written in
+# place under a URL or DSN key that does (`SLACK_TOKEN_URL: https://hooks.example/VALUE/{{ .Values.x }}`), `set $conf.auth "password" "VALUE"`,
+# `default "user:VALUE"` in front of the @ of another URL under a key that names no secret, a web
+# URL password that is an expression which is always empty (`%s` filled with ""), a token as the user name
+# when one branch of the scheme is fixed and no web scheme (`{{ if .Values.ssh }}ssh{{ else }}{{ .Values.scheme }}{{ end }}://VALUE@host`),
+# `{{- with .Values.p | default "VALUE" }}` above `{{ . }}`, and a URL password that starts with digits
+# followed by /, ?, # or ;name=. A template this check cannot read (an empty command in a pipe, brackets
+# nested over 64 levels, a NUL byte) fails the check with its file name; the other files are still read.
+# Only a value of a Secret, or a variable set in a file that has one, is read as an expression: anything
+# else cannot fail the check that way.
+#
+# A variable that holds a URL with a password is read like the URL written under the key.
+#
+# Refused although it is harmless: a variable that holds only the name of a key (`$key := "password"`,
+# then `index $secret.data $key` under such a key). Write the entry's name in place:
+# `index $secret.data "password"`. Under a key that names a secret, a format in a variable with a fixed
+# path or a literal argument (`DB_DSN: {{ printf $fmt ... }}` with the database name in $fmt): write the
+# format in place. A text that goes through both printf and tpl in one variable: use one of the two.
+# A variable that is wrapped with printf from itself more than once, also in the two branches of an
+# if/else (`$auth = printf "default:%s@" $auth`): give the result a name of its own.
 #
 # A hit is reported by file and line only. The CI log is public to anyone who can read the run, and on
-# a line inside a multi-line value even the text before a colon is part of the value.
+# a line inside a multi-line value even the text before a colon is part of the value. A file that
+# cannot be read fails the check with its name.
 # =============================================================================
 
-set -euo pipefail
+set -Eeuo pipefail
+set -o errtrace
+
+usage() {
+  printf '%s\n' 'usage: check-secrets.sh [-h]' \
+    '  Checks the secret templates under the current folder for real values; takes no other argument.' \
+    '  Exit: 0 all placeholders (or no secret file), 1 a real value, an unreadable file or a failed run,' \
+    '  2 wrong use, 127 python3 is missing.'
+}
+if (( $# > 0 )); then
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+fi
 
 echo "== Checking secret templates for real values =="
 
-FOUND=0
-FAILED=0
-
-# is_placeholder VALUE: 0 when VALUE (unquoted, trimmed) may stay in a committed template. A placeholder
-# is one word (REPLACE_WITH_DB_PASSWORD): text after it would be a real value.
-is_placeholder() {
-  local value="$1"
-  [[ -z "$value" || "$value" == "null" || "$value" == "~" ]] && return 0
-  [[ "$value" =~ ^REPLACE_WITH_[A-Za-z0-9_.-]*$ ]] && return 0
-  [[ "$value" == *"{{"*"}}"* ]] && return 0
-  return 1
-}
-
-# trim TEXT: TEXT without leading and trailing whitespace.
-trim() {
-  local text="$1"
-  text="${text#"${text%%[![:space:]]*}"}"
-  printf '%s' "${text%"${text##*[![:space:]]}"}"
-}
-
-# unquote VALUE: the text inside a "…" or '…' value (up to its first closing quote, so a quote in a
-# trailing comment cannot extend it), or a plain value without a trailing " # comment", trimmed. Anything
-# else (an unterminated quote, an escaped quote, text after the closing quote) comes back as it is,
-# quote included, and is never a placeholder.
-unquote() {
-  local value re_double re_single
-  value="$(trim "$1")"
-  re_double='^"([^"]*)"[[:space:]]*(#.*)?$'
-  re_single="^'([^']*)'[[:space:]]*(#.*)?\$"
-  if [[ "$value" =~ $re_double || "$value" =~ $re_single ]]; then
-    value="${BASH_REMATCH[1]}"
-  elif [[ "$value" == \#* ]]; then
-    value=""
-  elif [[ "$value" != [\"\']* ]]; then
-    value="${value%%[[:space:]]#*}"
-  fi
-  trim "$value"
-}
-
-# report FILE LINE: one real value, named by its file and line only.
-report() {
-  echo "❌ ERROR: Real value detected in $1:"
-  echo "   $1:$2: (value hidden)"
-  echo "   Secrets must use placeholder pattern: REPLACE_WITH_*"
-  echo "   Or use sealed-secrets/External Secrets Operator."
-}
-
-# check_file FILE: report every real value in FILE's Secret documents; returns 1 when there is one,
-# and 2 when FILE cannot be read (a file the check cannot read is not a file it has checked).
-check_file() {
-  local file="$1" lines=() line n i kind="" block=0 key_indent=-1 lead value hits=() hit failed=0
-  local re_kind="^kind:[[:space:]]*[\"']?([A-Za-z]+)"
-  local re_map='^(stringData|data):(.*)$'
-  local re_key='^[[:space:]]*[^[:space:]#][^:]*:([[:space:]]+(.*))?$'
-  local re_block_scalar='^[|>][-+0-9]*([[:space:]]+#.*)?$'
-  if ! mapfile -t lines 2>/dev/null <"$file"; then
-    echo "::error::check-secrets: cannot read $file, so it was not checked" >&2
-    return 2
-  fi
-  for ((i = 0; i <= ${#lines[@]}; i++)); do
-    # The end of the file ends the last document, like a --- line.
-    if ((i == ${#lines[@]})); then line="---"; else line="${lines[i]%$'\r'}"; fi
-    n=$((i + 1))
-
-    # A document ends at ---: its hits count only if it is a Secret or names no kind.
-    if [[ "$line" =~ ^---([[:space:]]|$) ]]; then
-      if [[ -z "$kind" || "$kind" == "Secret" ]] && ((${#hits[@]} > 0)); then
-        for hit in "${hits[@]}"; do report "$file" "$hit"; done
-        failed=1
-      fi
-      kind="" block=0 key_indent=-1 hits=()
-      continue
-    fi
-    [[ "$line" =~ $re_kind ]] && kind="${BASH_REMATCH[1]}"
-
-    # The top-level stringData: and data: maps. An inline map ({K: v}) on the same line is checked as one
-    # value: only an empty one ({}), null or ~ passes.
-    if [[ "$line" =~ $re_map ]]; then
-      value="$(unquote "${BASH_REMATCH[2]}")"
-      if [[ -z "$value" ]]; then
-        block=1 key_indent=-1
-      else
-        block=0
-        [[ "$value" =~ ^\{[[:space:]]*\}$ ]] || is_placeholder "$value" || hits+=("$n")
-      fi
-      continue
-    fi
-    ((block)) || continue
-
-    # The map ends at the next top-level key; a template line ({{- end }}) or a comment does not end it.
-    if [[ "$line" =~ ^[^[:space:]#{] ]]; then
-      block=0
-      continue
-    fi
-    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
-    [[ "$line" =~ ^[[:space:]]*\{\{.*\}\}[[:space:]]*$ ]] && continue
-
-    # The map's keys sit at the indent of its first entry. A deeper line belongs to a multi-line value
-    # (a block scalar or a continuation) and is checked whole; there a # starts text, not a comment.
-    lead="${line%%[![:space:]]*}"
-    if ((key_indent >= 0 && ${#lead} > key_indent)); then
-      is_placeholder "$(trim "$line")" || hits+=("$n")
-      continue
-    fi
-    [[ "$line" =~ ^[[:space:]]*# ]] && continue
-    ((key_indent < 0)) && key_indent=${#lead}
-
-    # One of the map's own keys: KEY: VALUE. A block scalar's lines follow it and are checked above.
-    # Anything else is not a value a Secret can hold, so it is not trusted.
-    if [[ "$line" =~ $re_key ]]; then
-      value="${BASH_REMATCH[2]}"
-      [[ "$value" =~ $re_block_scalar ]] && continue
-      is_placeholder "$(unquote "$value")" || hits+=("$n")
-    else
-      hits+=("$n")
-    fi
-  done
-  return "$failed"
-}
+# The tool check comes before the library, which needs `dirname`: a PATH without tools still ends with 127.
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "::error::check-secrets: python3 is missing, so nothing was checked" >&2
+  exit 127
+fi
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+trap 'lib_err_trap "check-secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+reader="$(dirname "${BASH_SOURCE[0]}")/check_secrets.py"
 
 # The file list is written to a temp file first, so a find failure (an unreadable directory) is seen
 # and fails the check instead of leaving files unread. NUL-separated names are whitespace-safe (P-L4).
 list="$(mktemp)"
+exit_hook_add rm -f "$list"
 find_err="$(mktemp)"
-trap 'rm -f "$list" "$find_err"' EXIT
+exit_hook_add rm -f "$find_err"
 find_rc=0
 find . \
   \( \
@@ -153,32 +111,41 @@ find . \
      -name .venv -o \
      -name .ruff_cache -o \
      -name .pytest_cache -o \
-     -name .mypy_cache \
+     -name .mypy_cache -o \
+     -name .tools -o \
+     -name .worktrees \
   \) -prune -o \
-  -type f \( -iname '*secret*.yaml' -o -iname '*secret*.yml' \) -print0 >"$list" 2>"$find_err" || find_rc=$?
+  -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.tpl' \) -print0 >"$list" 2>"$find_err" || find_rc=$?
 if ((find_rc != 0)); then
   msg="$(tr '\n' ' ' <"$find_err")"
   echo "::error::check-secrets: find failed (exit $find_rc), so not every file was checked: ${msg% }" >&2
   exit 1
 fi
 
-while IFS= read -r -d '' secret_file; do
-  FOUND=1
-  echo "Checking: $secret_file"
-  check_file "$secret_file" || FAILED=1
-done <"$list"
+rc=0
+python3 -I "$reader" <"$list" || rc=$?
 
-if [[ "$FOUND" -eq 0 ]]; then
-  echo "No secret files found. Skipping check."
-  exit 0
-fi
-
-if [[ $FAILED -eq 1 ]]; then
-  echo ""
-  echo "❌ Secret validation FAILED. Real values detected in secret templates."
-  echo "   Please use placeholder values (REPLACE_WITH_*) or sealed-secrets/ESO."
-  exit 1
-fi
-
-echo "✅ All secret templates contain only placeholder values."
+case "$rc" in
+  0)
+    echo "✅ All secret templates contain only placeholder values."
+    ;;
+  12)
+    echo "No secret files found. Skipping check."
+    ;;
+  10)
+    echo ""
+    echo "❌ Secret validation FAILED. Real values detected in secret templates."
+    echo "   Please use placeholder values (REPLACE_WITH_*) or sealed-secrets/ESO."
+    exit 1
+    ;;
+  11)
+    echo ""
+    echo "❌ Secret validation FAILED. A file could not be read, so it was not checked."
+    exit 1
+    ;;
+  *)
+    echo "::error::check-secrets: the reader failed (exit $rc), so nothing was checked" >&2
+    exit 1
+    ;;
+esac
 exit 0

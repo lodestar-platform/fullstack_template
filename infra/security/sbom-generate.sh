@@ -83,7 +83,7 @@ Options:
   -s  scan.env path (default: scan.env)
   -d  image-digests.env path (default: image-digests.env)
   -q  Quiet
-  -v  Verbose
+  -v  Verbose: log each syft command on stderr (credentials hidden in these lines only; no shell trace)
   -h  Help
 
 Environment:
@@ -124,7 +124,6 @@ while getopts ":R:p:O:F:s:d:qvh" opt; do
 done
 shift $((OPTIND - 1))
 [[ $# -eq 0 ]] || die "Unexpected argument: $1 (see -h)"
-$VERBOSE && set -x
 
 # The project list is built after the CLI, so -p takes effect.
 if [[ -n "${SBOM_PROJECT_PATHS:-}" ]]; then
@@ -158,6 +157,36 @@ exec 3>&2
 exec 2> >(tee -a "$LOG_FILE" >&2)
 
 # ---------- Helpers ----------
+# -v: one "cmd:" line per scanner command on stderr, each argument quoted with %q. No environment
+# values. In an argument that is not an option, a path or a dir:/file:/sbom: source, everything up to
+# the last @ (user:password@, a token) and everything after a ? is hidden (***); when a ? comes
+# before an @ only the scheme and *** are shown. A trailing @sha256:<digest> and a leading scheme
+# (https://, registry:, docker:) stay readable.
+vlog_cmd() {
+  $VERBOSE || return 0
+  local a d q out="" m=__REDACTED__ s
+  for a in "$@"; do
+    d=""
+    if [[ "$a" =~ ^(.*)(@sha256:[0-9a-f]{64})$ ]]; then a="${BASH_REMATCH[1]}" d="${BASH_REMATCH[2]}"; fi
+    case "$a" in
+      -* | /* | ./* | ../* | dir:* | file:* | sbom:*) ;;
+      *)
+        s=""
+        [[ "$a" =~ ^([A-Za-z][A-Za-z0-9+.-]*://|registry:|docker:) ]] && s="${BASH_REMATCH[1]}"
+        if [[ "$a" == *\?*@* ]]; then
+          a="${s}${m}"
+        else
+          [[ "$a" == *\?* ]] && a="${a%%\?*}?${m}"
+          [[ "$a" == *@* ]] && a="${s}${m}@${a##*@}"
+        fi
+        ;;
+    esac
+    q="$(printf '%q' "$a")"
+    out+="${q//"$m"/***}${d} "
+  done
+  printf 'cmd: %s\n' "${out% }" >&2
+}
+
 validate_sbom_json() {
   local file="$1" fmt="$2"
 
@@ -186,6 +215,7 @@ run_syft_atomic() {
     -o "$fmt"
   )
 
+  vlog_cmd syft "${args[@]}"
   if $QUIET; then
     SYFT_CHECK_FOR_APP_UPDATE=false syft "${args[@]}" >"$tmp" 2>>"$LOG_FILE"
   else

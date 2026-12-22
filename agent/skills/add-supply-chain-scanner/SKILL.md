@@ -22,11 +22,13 @@ they are the quality gate that makes "production-grade" real, not a claim.
    contract, changed only with the pinned blob ids and a CHANGELOG Security or Changed entry. A new scanner lives under **`infra/security/local/`** — never
    edit the eight to add scanner logic. The only edits to shared files are the ones
    this skill calls for: a pin in `config.yaml`, a `cmd_*` + module-var seam in
-   `devsec.sh`, and (if the tool is checksum-verified) a case in `tools-install.sh`.
+   `devsec.sh`, and (if the tool is checksum-verified) a case in `tools-install.sh` (frozen: AGENTS.md rule 6 says how it may change).
 2. **Advisory vs gate — decide it explicitly.** A *report-only* (advisory) scan
-   writes its verdict to `report.json` and **always `exit 0`** — a finding is a
-   red in the report, never a pipeline block (its CI job is a leg of the advisory matrix: a `::warning`, never a required check).
-   A *gate* fails the job on a finding. Most supply-chain discovery scanners are
+   writes its verdict to `report.json`; a finding (RED) exits 0 and never blocks the
+   pipeline (its CI job is a leg of the advisory matrix: a `::warning`). Only an ERROR
+   (a tool error, exit 1) fails its leg.
+   A *gate* fails the job on a finding (RED exits 1). Both are described in
+   [the five states](references/script-side.md#the-five-states). Most supply-chain discovery scanners are
    advisory; SBOM/provenance/signing correctness is usually a gate. Get this
    wrong and you either block merges on noise or silently report green.
 
@@ -36,7 +38,7 @@ Answer these before writing code; they select the branches below:
 
 - **Delivery:** checksum-verified release binary (goes in `config.yaml` → `tools:`
   and installs via `tools-install.sh`) **or** pip-only (→ `tools_pip:`, `pip install`)?
-- **Contract:** advisory (report + `exit 0`, a leg of the advisory matrix) or gate (a blocking job)?
+- **Contract:** advisory (a finding exits 0, a leg of the advisory matrix) or gate (a blocking job)?
 - **Input:** source/lockfile (per-dep, offline snapshot) or container image?
 - **Language scope:** single-language lockfile or multi-language repo tree?
 
@@ -62,24 +64,24 @@ Answer these before writing code; they select the branches below:
    script"): shebang + docstring, `set -Eeuo pipefail`, source `_helpers.sh` +
    `trap 'trap_err' ERR`, `--help`, defaults (the `*_BIN` test seam,
    `resolve_sec_output_dir`, `OUT_DIR`), pin + install-if-missing, enumerate
-   inputs (missing manifest = skip cleanly, never fatal), run the tool with its
+   inputs (a missing manifest skips cleanly, never fatal), run the tool with its
    exit code captured into a variable (so `set -e`/ERR can't abort before
-   reports are written), write a SARIF (`<name>.sarif`) for
-   the code scanning upload, write `report.json` with a `.status` (GREEN/RED/SKIPPED, INCOMPLETE for a scan
-   that left some input out, ERROR for one that scanned nothing, whose manifest cannot be read, or whose result cannot be trusted),
-   then exit per the contract. An input the tool could not scan is never "0 issues" (see
+   reports are written), write a SARIF (`<name>.sarif`) for the code scanning
+   upload, write `report.json` with a `.status` (one of the
+   [five states](references/script-side.md#the-five-states)), then exit per the contract.
+   An input the tool could not scan is never "0 issues" (see
    `scan-malware-heuristic.sh` and `scan-k8s.sh`). **Look up and measure each tool's exit codes** (a finding, a
    tool error, an unreadable input): they differ per tool (Kubescape exits 0 with findings and
    1 on an error), so read the verdict from the reports. An exit code you did not expect,
    or a report that is missing, empty or not valid, is a scan that did not happen, never a finding: ERROR (exit 1)
-   when nothing was scanned (`scan-k8s.sh`), INCOMPLETE when only some inputs were not (`scan-malware-heuristic.sh`). **Installs are checksum-verified only** — never
-   `curl | bash`; a failed install must degrade to an honest `SKIPPED`, never
-   hard-die (`trap_err`) and never falsely report green.
+   when nothing was scanned, INCOMPLETE when only some inputs were not. **Installs are checksum-verified only** — never
+   `curl | bash`; a tool that cannot be installed is an honest `SKIPPED` for a report-only
+   scanner and an `ERROR` for a gate (never a hard-die with `trap_err`, never a false green).
 
 3. **TDD the script with bats** (`references/script-side.md`, § "anatomy of its
    bats test"): create `infra/security/local/tests/scan-<name>.bats`, stub the
    real tool on `PATH` (preserving `BASE_PATH` so `yq`/`python3`/`jq` still
-   resolve), and cover clean / finding / tool error → ERROR / install-fail(-or-no-toolchain) → SKIPPED (and, for the Kubernetes and malware scanners, left-out input → INCOMPLETE).
+   resolve), and cover the cases listed in [script-side.md](references/script-side.md#cases-every-scanner-test-must-cover): clean, finding, left-out input, tool error, no input, tool unavailable.
    The stand-in must exit as the real tool does (measure it), or the tests pass on a bug.
    Watch the failing test first (RED), then implement (GREEN). Assert `.status`
    with `yq`, argv with `grep -qF` on the stub's argv log, and "no hard-die" with
@@ -101,7 +103,7 @@ Answer these before writing code; they select the branches below:
    (`$SEC_OUTPUT_DIR` `$REPO_ROOT`). Add the subcommand to the help/usage table.
 
 6. **Document it** (`references/docs-and-verify.md`): update the layered-scanning
-   section of `wiki/security.md`, record the tool decision / adoption outcome in
+   control table of `wiki/supply-chain-security.md`, record the tool decision / adoption outcome in
    `wiki/supply-chain-tooling-assessment.md`, and add the scanner's row to the
    `local/README.md` subcommand table + CI↔local map.
 
@@ -128,15 +130,21 @@ A scanner is "added the right way" only when all hold:
 - [ ] The job is a matrix leg (advisory) or a blocking job; permissions, timeout and SHA-pinned `uses:` set.
 - [ ] Install is checksum-verified (binary) or pinned-wheel (pip); no `curl|bash`.
 - [ ] The tool's exit code is captured, not assumed: look up and measure what each tool exits with for a finding, an error and a partial scan. The verdict is read from the reports; a tool error, or a report that is missing or not valid, is not a finding: ERROR (exit 1) when nothing was scanned, INCOMPLETE when only part was left out; a scan that left something out is not GREEN.
-- [ ] `report.json` has `.status` (INCOMPLETE too, in the Kubernetes and malware scanners); SARIF written for code scanning.
+- [ ] `report.json` has `.status` (one of the five states); SARIF written for code scanning.
+- [ ] Both `BEGIN-NOT-FINISHED` blocks are deleted from the generated script: until then it reports ERROR.
 - [ ] Advisory↔gate and the job form (matrix leg vs blocking job) agree with step 0's classification.
-- [ ] bats covers clean / finding / ERROR / SKIPPED, with a stand-in that exits as the real tool measured, and an input left out (INCOMPLETE) for a scanner that can leave one out; `pytest` CI-contract test passes.
+- [ ] bats covers the cases in script-side.md, with a stand-in that exits as the real tool measured; the `pytest` CI-contract test passes.
 - [ ] `shellcheck` clean; real `devsec.sh <name>` run verified.
-- [ ] `wiki/security.md`, tooling-assessment, and `local/README.md` updated.
+- [ ] `wiki/supply-chain-security.md`, tooling-assessment, and `local/README.md` updated.
 
 ## Scaffolder (optional but recommended)
 
-`scripts/new-scanner.sh` stamps out the three boilerplate files (the scanner
-script, its bats file, and the ready-to-paste `security.yml` wiring) pre-wired
-to this anatomy, so you only fill in the scanner-specific logic. Run it, then work
-the 10 steps — it removes the copy-paste, not the judgment.
+`scripts/new-scanner.sh <name>` stamps out the scanner script, its bats file, and the
+ready-to-paste `security.yml` wiring, pre-wired to this anatomy, so you only fill in the
+scanner-specific logic. Options: `--tool`, `--delivery binary|pip`, `--gate`, `--contract`, `--deps`,
+`--pin`, `--display-name` and `--repo`; run it with `--help` for the details.
+
+The scanner it writes **reports ERROR until you finish it**: delete its two
+`BEGIN-NOT-FINISHED` blocks (the run part and the SARIF part) once the TODO parts are
+filled in. It has the [five states](references/script-side.md#the-five-states) built in. It
+removes the copy-paste, not the judgment; work the 10 steps.

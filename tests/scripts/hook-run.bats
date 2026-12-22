@@ -31,27 +31,33 @@ mktool() { # DIR NAME OUTPUT
   "$CHMOD" +x "$1/$2"
 }
 
-@test "no tool argument fails with the usage text" {
+@test "no tool argument fails with the usage text, exit 2" {
   run bash "$SCRIPT"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"usage: hook-run.sh TOOL CMD..."* ]]
 }
 
-@test "a missing tool says how to get it, exit 1" {
-  run bash "$SCRIPT" nosuchtool nosuchtool --version
-  [ "$status" -eq 1 ]
+@test "a tool without a command is misuse, exit 2, and runs nothing" {
+  run bash "$SCRIPT" sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"usage: hook-run.sh TOOL CMD..."* ]]
+}
+
+@test "a missing tool says how to get it, exit 127" {
+  run -127 bash "$SCRIPT" nosuchtool nosuchtool --version
+  [ "$status" -eq 127 ]
   [ "$output" = "hook: nosuchtool not found; run: scripts/tools.sh install nosuchtool" ]
 }
 
 @test "a missing ruff points at make python-install-dev" {
-  run bash "$SCRIPT" ruff ruff check
-  [ "$status" -eq 1 ]
+  run -127 bash "$SCRIPT" ruff ruff check
+  [ "$status" -eq 127 ]
   [ "$output" = "hook: ruff not found; run: make python-install-dev" ]
 }
 
 @test "a missing pnpm points at the node and pnpm install" {
-  run bash "$SCRIPT" pnpm pnpm lint
-  [ "$status" -eq 1 ]
+  run -127 bash "$SCRIPT" pnpm pnpm lint
+  [ "$status" -eq 127 ]
   [[ "$output" == "hook: pnpm not found; run: scripts/tools.sh install node pnpm, then pnpm --dir frontend install --frozen-lockfile" ]]
 }
 
@@ -90,19 +96,13 @@ mktool() { # DIR NAME OUTPUT
   [ "${lines[1]}" = "$R/.tools/pnpm/state" ]
 }
 
-# bug: fixed in T2i: outside a git tree the hook still runs in the current directory (bash before 5.3: cd "" succeeds)
-@test "outside a git tree: git's message, and the hook still runs on bash before 5.3 (bug, T2i)" {
+# the empty substitution must not reach cd: bash before 5.3 accepts cd "" and would run the hook in the current directory
+@test "outside a git tree: git's message, exit 1, and the hook never runs" {
   d="$BATS_TEST_TMPDIR/plain"
   mkdir -p "$d"
   cd "$d" || return 1
-  v="$(bash -c 'echo $(( BASH_VERSINFO[0]*100 + BASH_VERSINFO[1] ))')"
   run bash "$SCRIPT" sh sh -c 'echo ran'
+  [ "$status" -eq 1 ]
   [[ "$output" == *"not a git repository"* ]]
-  if (( v < 503 )); then
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"ran"* ]]
-  else
-    [ "$status" -ne 0 ]
-    [[ "$output" != *"ran"* ]]
-  fi
+  [[ "$output" != *"ran"* ]]
 }
