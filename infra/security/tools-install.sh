@@ -18,6 +18,37 @@
 #   dest    install directory (default /usr/local/bin)
 set -Eeuo pipefail
 
+# -h or --help as the only argument: print the usage and stop. This runs before the library is
+# sourced, so it needs no other command, no trap and no network.
+if [ "$#" -eq 1 ]; then
+  case "$1" in
+    -h|--help)
+      printf '%s\n' \
+        'tools-install.sh: download a pinned tool release, check its checksum, install the binary.' \
+        '' \
+        'Usage: tools-install.sh <tool> <version> [dest]' \
+        '  tool     syft | grype | grant | cosign | trivy | osv-scanner | sbomqs | sbom-utility | kubescape' \
+        '  version  the release tag as published, with its leading v, for example v1.2.3' \
+        '  dest     install directory (default /usr/local/bin)' \
+        '' \
+        'Environment:' \
+        '  DRY_RUN=true  print each step and run none of them' \
+        '  NO_COLOR      switch colour off' \
+        '  LIB_TS=0      no time stamp on log lines' \
+        '  TMPDIR        where the download directory is made' \
+        '' \
+        'Exit codes:' \
+        '  0  installed (a dry run installs nothing)' \
+        '  1  unsupported tool or architecture, a failed checksum, or no binary in the archive' \
+        '  2  fewer than two arguments' \
+        '  other  the exit code of the command that failed (curl: 22 for an HTTP error)' \
+        '' \
+        'Example:' \
+        '  tools-install.sh syft v1.0.0 ./bin'
+      exit 0 ;;
+  esac
+fi
+
 # Shared security runtime: CI-clean logging/banners, the ERR trap, and the
 # DRY_RUN-aware `run` runner (⇢ prints the argv and executes nothing). Sourcing
 # it keeps this installer on the same house style as the scanner scripts.

@@ -23,6 +23,36 @@
 # without a digest) — each with a clear message.
 set -Eeuo pipefail
 
+# -h or --help as the only argument: print the usage and stop. This runs before the library is
+# sourced, so it needs no other command, no trap and no banner.
+if [ "$#" -eq 1 ]; then
+  case "$1" in
+    -h|--help)
+      printf '%s\n' \
+        'verify-image-digest.sh: check that an image reference carries the digest captured at build time.' \
+        '' \
+        'Usage: verify-image-digest.sh --digest <KEY> --actual <repository@sha256:...> [--env <file>]' \
+        '  --digest KEY   the variable to read from the digest env (letters, digits, _)' \
+        '  --actual REF   the image reference to check (repository@sha256:... or a bare sha256:...)' \
+        '  --env FILE     the digest env, KEY=VALUE lines read as data (default: image-digests.env)' \
+        '' \
+        'Environment:' \
+        '  DIGEST_ENV  the digest env when --env is not given (default: image-digests.env)' \
+        '  NO_COLOR    switch colour off' \
+        '  LIB_TS=0    no time stamp on log lines' \
+        '' \
+        'Exit codes:' \
+        '  0  the digests match' \
+        '  1  a mismatch, a missing key, or a captured value without a digest' \
+        '  2  misuse: a missing value or argument, an unknown argument, a bad KEY, a missing or' \
+        '     malformed digest env, or an --actual without a digest' \
+        '' \
+        'Example:' \
+        '  verify-image-digest.sh --digest BACKEND_IMAGE_DIGEST --actual '"'"'registry.example.test/app@sha256:<64 hex digits>'"'"''
+      exit 0 ;;
+  esac
+fi
+
 # Shared security runtime: CI-clean logging/banners (colour degrades off on a
 # non-TTY, so piped CI logs stay clean text) and the ERR trap. This is a
 # read-only verification *aid* — it compares the captured digest against a
