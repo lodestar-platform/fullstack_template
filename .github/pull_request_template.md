@@ -10,7 +10,7 @@ reads it). The allowed types and when `!` is required: wiki/releasing.md, "Pull 
 ## How it was tested
 
 <!-- The commands you ran and their result, for example `make check && make test`, the frontend gates,
-     `bats tests/scripts/`. Say what you did not run, and why. -->
+     `scripts/ci/run-bats.sh tests/scripts/`. Say what you did not run, and why. -->
 
 ## Checklist
 

@@ -76,6 +76,31 @@ YAML
   [[ "$output" != *"- "$'\n'* ]]
 }
 
+@test "a yq failure shows its cause as one warning and keeps the exit status and flow" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\necho "Error: fx-yq-cause: bad file" >&2\nexit 7\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-yq-cause: bad file"* ]]
+}
+
+@test "the hosts read shows its cause too; the flow still ends at 'no edge.hosts'" {
+  T="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$T/charts/your-service-name"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {hosts: str}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\ncase "$*" in *to_entries*) echo "Error: fx-hosts-cause" >&2; exit 1 ;; esac\necho svc-tls\n' > "$B/yq"
+  chmod +x "$B/yq"
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"⚠  yq failed on "*"values.dev.yaml: Error: fx-hosts-cause"* ]]
+  [[ "$output" == *"❌ no edge.hosts in "* ]]
+}
+
 @test "--help prints the usage on stdout and exits 0 with no kubectl and no yq on PATH" {
   stubs_init
   stubs_path_without kubectl yq
@@ -185,4 +210,19 @@ YAML
   DEPLOY_REQUEST_TIMEOUT_SECONDS=abc run "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [[ "$output" == "Usage: certs-local.sh"* ]]
+}
+
+@test "yq's message is kept in the script's own work folder, not as a file of its own in the temp folder" {
+  T="$BATS_TEST_TMPDIR/repo" TMPDIR="$BATS_TEST_TMPDIR/tmp"
+  mkdir -p "$T/charts/your-service-name" "$TMPDIR"
+  cp -r "$(dirname "$SCRIPT")" "$T/scripts"
+  printf 'edge: {}\n' > "$T/charts/your-service-name/values.dev.yaml"
+  printf '#!/usr/bin/env bash\nreadlink /proc/$$/fd/2 > "%s"\necho "Error: fx" >&2\nexit 7\n' "$BATS_TEST_TMPDIR/yq.fd2" > "$B/yq"
+  chmod +x "$B/yq"
+  export TMPDIR
+  run "$T/scripts/certs-local.sh" --env dev --no-ca --dry-run
+  [ "$status" -eq 7 ]
+  [ -s "$BATS_TEST_TMPDIR/yq.fd2" ]
+  [ "$(dirname "$(dirname "$(cat "$BATS_TEST_TMPDIR/yq.fd2")")")" = "$TMPDIR" ]
+  [ -z "$(ls -A "$TMPDIR")" ]
 }

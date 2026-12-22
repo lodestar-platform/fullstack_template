@@ -265,6 +265,15 @@ kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_
 **Symptom**: `scripts/e2e.sh verify --port N` (or `make k8s-deploy DEPLOY_ARGS="--port N"`) stops with `port N is busy on 127.0.0.1` and exit code 2.
 
 **Solution**: something already listens on that local port. Pick another with `--port`, or leave `--port` out: the script then picks a free port itself.
+
+### A local health check fails behind a company proxy
+
+**Symptom**: on a machine with `http_proxy` set, a check of a local address (the port-forward health call of `deploy-env.sh`, `e2e.sh verify`, `kind-deploy.sh` or `smoke-test.sh`, the page fetch of `frontend-deployment-id-check.sh`) fails or reads the proxy's own page, although the service is healthy.
+
+**Cause**: curl sends calls to `127.0.0.1` and `localhost` to the proxy too, unless told not to.
+
+**Solution**: the scripts of this repo pass `--noproxy` for these calls, so update to a version that has it. Public addresses keep the proxy, and the scripts keep your `no_proxy` list. For a call of your own, add `--noproxy '127.0.0.1,localhost,::1'`, or set `no_proxy=127.0.0.1,localhost,::1`.
+
 ### `port-forward.sh` Prints `❌ [service] … failed` or `… already in use`
 
 `scripts/port-forward.sh` (`make k8s-port-forward`, `make k8s-port-forward-all`) checks each tunnel and stops with exit 1, after stopping the tunnels it already started. The message names the service and the local port.
@@ -538,11 +547,19 @@ kubectl --context=<context> get namespaces
 
 ### Preview Cleanup Fails: `OPEN_PRS is empty`
 
-**Symptom**: `preview-cleanup.sh --sweep` stops with ``OPEN_PRS is empty: write `none` when no pull request is open`` (exit 1), or with `OPEN_PRS has a word that is not a pull request number`.
+**Symptom**: `preview-cleanup.sh --sweep` stops with ``OPEN_PRS is empty: write `none` when no pull request is open`` (exit 2), or with `OPEN_PRS has a word that is not a pull request number`.
 
 **Cause**: the list of open pull requests is empty or unset, or it holds something other than whole numbers. An empty list is refused on purpose: a lost or renamed output of the `open-prs` job looks the same, and then every preview and its database volume would go.
 
 **Solution**: in the workflow, check the `open-prs` job's output and the sweep's `OPEN_PRS` (`needs.open-prs.outputs.numbers`). By hand, list the open pull requests and pass their numbers, or the word `none` when there are none. Nothing was deleted.
+
+### Release Fails at "Verify the signature": `no signatures found`
+
+**Symptom**: in the job "Sign and attest" (or the chart job), `cosign verify` prints `Error: no signatures found` (exit 10) right after `cosign sign` pushed the signature.
+
+**Cause**: the registry may not list a signature for a second or two after it takes it. The step looks again five times, 5 s apart, so this shows only when the registry stays behind for longer, or when the digest was never signed. A wrong identity gives a different error and still fails after the five attempts.
+
+**Solution**: re-run the failed job. Signing again is safe. If it fails again, check the registry status and that the signing step really passed.
 
 ### Smoke Test Fails: `curl exit N`
 

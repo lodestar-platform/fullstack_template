@@ -303,7 +303,7 @@ checks() {
   # port-forward; the trap is removed again below, once the port-forward is stopped.
   trap 'kill "$checks_pf" 2>/dev/null || true' EXIT
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
-    curl -fsS --max-time 3 "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
+    curl -fsS --noproxy '*' --max-time 3 "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
     sleep "${SMOKE_WAIT_SLEEP:-2}"
     misses=$((misses + 1))
   done

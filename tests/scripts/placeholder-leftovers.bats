@@ -127,3 +127,99 @@ commit_all() {
   [[ "$output" == *"::error::"*"fatal: not a git repository"* ]]
   [[ "$output" != *"placeholder-leftovers: none"* ]]
 }
+
+# --- paths read NUL-separated, binary files, capitals, a failing git ls-files, one-line output ---
+
+adopted() {
+  mkdir -p "$R/src/acme"
+  echo "x = 1" > "$R/src/acme/a.py"
+}
+
+@test "-h and --help print the usage and exit 0; any other argument is exit 2" {
+  cd "$BATS_TEST_TMPDIR"
+  run bash "$SCRIPT" -h
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"usage: check-placeholder-leftovers.sh"* ]]
+  run bash "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" extra
+  [ "$status" -eq 2 ]
+}
+
+@test "a path with a non-ASCII letter that holds the placeholder is found" {
+  adopted
+  echo x > "$R/é-$OLD.txt"
+  commit_all
+  cd "$R"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"path: é-$OLD.txt"* ]]
+}
+
+@test "a dangling link with the placeholder in its name is found" {
+  adopted
+  ln -s nowhere "$R/$OLD-link"
+  commit_all
+  cd "$R"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"path: $OLD-link"* ]]
+}
+
+@test "a path with a newline stays on one line" {
+  adopted
+  echo x > "$R/$(printf 'a\nb')-$OLD.txt"
+  commit_all
+  cd "$R"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'path: $'* ]]
+  [[ "$output" == *"\\n"* ]]
+  [[ "$output" != *$'path: a\n'* ]]
+}
+
+@test "the placeholder inside a binary file is a hit, printed as its path only" {
+  adopted
+  printf 'x\0%s\n' "$OLD" > "$R/data.bin"
+  commit_all
+  cd "$R"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"data.bin"* ]]
+  [[ "$output" != *"$OLD"* ]]
+}
+
+@test "the placeholder in capitals (the adapter rewrites that form) is a hit" {
+  adopted
+  printf 'ENV X_%s=1\n' "${OLD^^}" > "$R/Dockerfile"
+  commit_all
+  cd "$R"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Dockerfile:1"* ]]
+}
+
+@test "a failing git ls-files is exit 1 with git's message, never 'none'" {
+  adopted
+  commit_all
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  real_git="$(command -v git)"
+  # shellcheck disable=SC2016 # the stand-in body is single-quoted on purpose
+  printf '#!/bin/bash\n[ "$1" != ls-files ] || { echo "fatal: stand-in ls-files failure" >&2; exit 128; }\nexec %s "$@"\n' "$real_git" > "$BATS_TEST_TMPDIR/bin/git"
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  cd "$R"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error::"*"git ls-files failed (exit 128)"*"stand-in ls-files failure"* ]]
+  [[ "$output" != *"placeholder-leftovers: none"* ]]
+}
+
+@test "the temporary file of the git error is removed" {
+  adopted
+  commit_all
+  cd "$R"
+  mkdir -p "$BATS_TEST_TMPDIR/tmp"
+  TMPDIR="$BATS_TEST_TMPDIR/tmp" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/tmp")" ]
+}

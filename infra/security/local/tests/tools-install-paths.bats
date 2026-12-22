@@ -45,10 +45,10 @@ cp "$FIX/${url##*/}" "$out"'
   [[ "$output" == *"usage: tools-install.sh <tool> <version> [dest]"* ]]
 }
 
-@test "--help is not a help flag: alone it is a usage error" {
+@test "--help alone prints the usage and exits 0" {
   run bash "$SCRIPT" --help
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"usage: tools-install.sh"* ]]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Usage: tools-install.sh"* ]]
 }
 
 @test "--help followed by a word is taken as the tool name: exit 1, unsupported" { # bug: fixed in T2i (S10, no -h)
