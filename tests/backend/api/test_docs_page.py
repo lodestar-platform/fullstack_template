@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from http import HTTPStatus
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -14,6 +15,13 @@ from your_service_name.backend.main import create_app
 from your_service_name.backend.settings import Settings
 
 SCRIPT_OR_LINK = re.compile(r"<(?:script|link)\b[^>]*>", re.IGNORECASE)
+CDN = "cdn.jsdelivr.net"
+
+
+def _host(tag: str) -> str | None:
+    """Return the host a script or link tag loads from; None for the page's own files."""
+    address = re.search(r'\b(?:src|href)="([^"]+)"', tag)
+    return urlsplit(address[1]).hostname if address else None
 
 
 async def _get(path: str, **settings: object) -> httpx.Response:
@@ -27,7 +35,9 @@ async def test_the_page_has_no_inline_script() -> None:
     res = await _get("/api/docs")
     assert res.status_code == HTTPStatus.OK
     assert "text/html" in res.headers["content-type"]
-    bodies = re.findall(r"<script\b[^>]*>(.*?)</script>", res.text, re.DOTALL | re.IGNORECASE)
+    bodies = re.findall(
+        r"<script\b[^>]*>(.*?)</script\b[^>]*>", res.text, re.DOTALL | re.IGNORECASE
+    )
     assert all(not body.strip() for body in bodies), bodies
     assert not re.search(r"\son\w+\s*=", res.text), "an inline event handler"
     assert "fastapi.tiangolo.com" not in res.text
@@ -37,7 +47,8 @@ async def test_the_page_has_no_inline_script() -> None:
 @pytest.mark.asyncio
 async def test_every_external_script_and_stylesheet_is_pinned_with_sri() -> None:
     res = await _get("/api/docs")
-    tags = [t for t in SCRIPT_OR_LINK.findall(res.text) if "cdn.jsdelivr.net" in t]
+    tags = [t for t in SCRIPT_OR_LINK.findall(res.text) if _host(t)]
+    assert {_host(t) for t in tags} == {CDN}
     assert len(tags) == len(("stylesheet", "bundle"))
     for tag in tags:
         assert re.search(r'integrity="sha384-[A-Za-z0-9+/]{64}"', tag), tag
