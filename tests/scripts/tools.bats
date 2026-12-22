@@ -496,3 +496,276 @@ reset_install() { # the CURL_EXITS sequence
   [ "$(sort -u "$BATS_TEST_TMPDIR/calls" | wc -l)" -eq 1 ]
   grep -qF -- 'curl -fsSL --retry 3 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 --proto file --proto-redir =https -o ' "$BATS_TEST_TMPDIR/calls"
 }
+
+# --- the names, the lock, mise's own errors, the exit codes, the Python pin ---
+
+@test "an unknown name stops the run before anything is downloaded, also with --dry-run" {
+  stub_mise_archive
+  tools bash "$PROJ/scripts/tools.sh" install mise nosuch
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no pin named 'nosuch'"* ]]
+  [[ "$output" != *"==>"* ]]
+  [ ! -e "$TOOLS/bin/mise" ] && [ ! -e "$TOOLS/opt" ]
+  tools bash "$PROJ/scripts/tools.sh" --dry-run install mise nosuch
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no pin named 'nosuch'"* ]]
+  [[ "$output" != *"==>"* ]]
+}
+
+@test "an install with no name is still all, and crd-sources and the pin rows are known names" {
+  stub_mise_archive
+  tools bash "$PROJ/scripts/tools.sh" --dry-run install mise crd-sources kind
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"==> mise 9.9.9"* ]]
+  [[ "$output" == *"==> crd-sources"* ]]
+  [[ "$output" == *"==> kind"* ]]
+}
+
+@test "misuse exits 2 with the usage: no command, an unknown command, an unknown option" {
+  local args
+  for args in "" "bogus" "--bogus" "install --bogus" "list --bogus"; do
+    # shellcheck disable=SC2086 # the words are separate arguments
+    tools bash "$PROJ/scripts/tools.sh" $args
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"usage: tools.sh"* ]]
+  done
+}
+
+@test "mise asked for before it is installed exits 127" {
+  tools bash "$PROJ/scripts/tools.sh" mise --version
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"install mise"* ]]
+}
+
+@test "a tool installed with no mise exits 127" {
+  : > "$PROJ/tools/pins.tsv"
+  mkdir -p "$TOOLS/bin"
+  tools bash "$PROJ/scripts/tools.sh" install kind
+  [ "$status" -eq 127 ]
+  [[ "$output" == *"mise is not installed"* ]]
+}
+
+@test "a failed mise check or a bad pin still exits 1" {
+  stub_mise_archive
+  sed -i 's/\t[0-9a-f]\{64\}$/\t0000000000000000000000000000000000000000000000000000000000000000/' "$PROJ/tools/pins.tsv"
+  tools bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"checksum mismatch"* ]]
+}
+
+# A mise whose `bin-paths` fails with its own message; `where` names a directory that `install` creates.
+stub_failing_bin_paths() {
+  # shellcheck disable=SC2016 # the stub expands its own variables
+  printf '%s\n' '#!/bin/sh' 'case "$1" in' \
+    '  where) echo "$MISE_DATA_DIR/installs/kind/1" ;;' \
+    '  install) mkdir -p "$MISE_DATA_DIR/installs/kind/1" ;;' \
+    '  bin-paths) echo "mise: bin-paths exploded" >&2; exit 3 ;;' \
+    'esac' > "$BATS_TEST_TMPDIR/mise-linux-x64"
+  chmod +x "$BATS_TEST_TMPDIR/mise-linux-x64"
+  SHA="$(sha256sum "$BATS_TEST_TMPDIR/mise-linux-x64" | cut -d' ' -f1)"
+  printf 'mise\t9.9.9\tlinux-amd64\tfile://%s\t%s\n' "$BATS_TEST_TMPDIR/mise-linux-x64" "$SHA" > "$PROJ/tools/pins.tsv"
+  : > "$PROJ/mise.lock"
+}
+
+@test "mise bin-paths failing shows mise's own error, not 'not found in what mise installed'" {
+  stub_failing_bin_paths
+  tools bash "$PROJ/scripts/tools.sh" install kind
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise: bin-paths exploded"* ]]
+  [[ "$output" == *"kind: mise bin-paths"*"failed"* ]]
+  [[ "$output" != *"not found in what mise installed"* ]]
+  [ ! -e "$TOOLS/bin/kind" ]
+}
+
+@test "a mise tool with no recipe in mise_spec stops the run with a message" {
+  stub_mise_archive
+  sed -i '/^    kind) echo /d' "$PROJ/scripts/tools.sh"
+  tools bash "$PROJ/scripts/tools.sh" --dry-run install kind
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kind: no mise recipe"* ]]
+}
+
+LOCK_DIR=".install.lock"
+
+@test "a second run waits for a live holder and says for whom; it leaves the holder's lock alone" {
+  stub_mise_archive
+  mkdir -p "$TOOLS/$LOCK_DIR"
+  echo "$$" > "$TOOLS/$LOCK_DIR/pid"
+  tools timeout 4 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 124 ]
+  [[ "$output" == *"waiting for another install (pid $$)"* ]]
+  [ ! -e "$TOOLS/bin/mise" ]
+  [ "$(cat "$TOOLS/$LOCK_DIR/pid")" = "$$" ]
+}
+
+@test "a lock left by a killed run stops the next run with the command to remove it, and the lock stays" {
+  stub_mise_archive
+  local dead
+  dead="$(bash -c 'echo $$')"
+  mkdir -p "$TOOLS/$LOCK_DIR"
+  echo "$dead" > "$TOOLS/$LOCK_DIR/pid"
+  tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$TOOLS/$LOCK_DIR"*"pid $dead"*"without removing it"*"rm -rf $TOOLS/$LOCK_DIR" ]]
+  [ ! -e "$TOOLS/bin/mise" ]
+  [ -d "$TOOLS/$LOCK_DIR" ]
+}
+
+@test "a lock directory with no pid for three looks stops the run with the command to remove it" {
+  stub_mise_archive
+  mkdir -p "$TOOLS/$LOCK_DIR"
+  tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$TOOLS/$LOCK_DIR"*"without removing it"*"rm -rf $TOOLS/$LOCK_DIR" ]]
+  [ -d "$TOOLS/$LOCK_DIR" ]
+}
+
+@test "a holder that finishes between two looks never counts as a leftover lock" {
+  stub_mise_archive
+  local dead real
+  dead="$(bash -c 'echo $$')"
+  real="$(command -v cat)"
+  mkdir -p "$TOOLS/$LOCK_DIR" "$BATS_TEST_TMPDIR/race"
+  echo "$dead" > "$TOOLS/$LOCK_DIR/pid"
+  # The first look reads the pid; the holder then removes its lock and ends.
+  # shellcheck disable=SC2016 # the stand-in expands them itself
+  printf '#!/usr/bin/env bash\n"%s" "$@"; rc=$?\n[[ "${1:-}" != */pid ]] || rm -rf -- "${1%%/pid}"\nexit "$rc"\n' "$real" > "$BATS_TEST_TMPDIR/race/cat"
+  chmod +x "$BATS_TEST_TMPDIR/race/cat"
+  PATH="$BATS_TEST_TMPDIR/race:$PATH" tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 0 ]
+  [ -e "$TOOLS/bin/mise" ]
+}
+
+@test "a lock released right after mkdir failed is taken, not reported as a path that cannot be created" {
+  stub_mise_archive
+  local real
+  real="$(command -v mkdir)"
+  "$real" -p "$BATS_TEST_TMPDIR/race"
+  # The first mkdir of the lock fails as if another run held it, and that run is gone at once.
+  # shellcheck disable=SC2016 # the stand-in expands them itself
+  printf '#!/usr/bin/env bash\nif [[ "${*: -1}" == */.install.lock && ! -e "%s/once" ]]; then : > "%s/once"; echo "mkdir: File exists" >&2; exit 1; fi\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/race" "$BATS_TEST_TMPDIR/race" "$real" > "$BATS_TEST_TMPDIR/race/mkdir"
+  chmod +x "$BATS_TEST_TMPDIR/race/mkdir"
+  PATH="$BATS_TEST_TMPDIR/race:$PATH" tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 0 ]
+  [ -e "$BATS_TEST_TMPDIR/race/once" ]
+  [ -e "$TOOLS/bin/mise" ]
+}
+
+@test "a plain file named like the lock stops the run at once with mkdir's reason" {
+  stub_mise_archive
+  mkdir -p "$TOOLS"
+  : > "$TOOLS/$LOCK_DIR"
+  tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$TOOLS/$LOCK_DIR"*"File exists" ]]
+}
+
+@test "a read-only .tools stops the run at once with mkdir's reason" {
+  [ "${EUID}" -ne 0 ] || skip "root writes to a read-only folder"
+  stub_mise_archive
+  mkdir -p "$TOOLS"
+  chmod 555 "$TOOLS"
+  tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  chmod 755 "$TOOLS"
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$TOOLS/$LOCK_DIR"*"Permission denied" ]]
+}
+
+@test "a .tools that cannot be created stops the run with one line" {
+  stub_mise_archive
+  : > "$BATS_TEST_TMPDIR/afile"
+  run env PINS="$PROJ/tools/pins.tsv" TOOLS_DIR="$BATS_TEST_TMPDIR/afile/sub" TOOLS_PROTO=file \
+    timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == "tools: "*"$BATS_TEST_TMPDIR/afile/sub"* ]]
+}
+
+@test "the lock is released after a failed run too, and a dry run takes none" {
+  stub_mise_archive
+  tools bash "$PROJ/scripts/tools.sh" --dry-run install mise
+  [ "$status" -eq 0 ]
+  [ ! -e "$TOOLS" ]
+  printf 'x' >> "$BATS_TEST_TMPDIR/mise-linux-x64"
+  tools bash "$PROJ/scripts/tools.sh" install mise
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"checksum mismatch"* ]]
+  [ ! -e "$TOOLS/$LOCK_DIR" ]
+}
+
+@test "two runs at once install one after the other" {
+  stub_mise_archive
+  mkdir -p "$TOOLS/$LOCK_DIR"
+  echo "$$" > "$TOOLS/$LOCK_DIR/pid"
+  # the holder (this shell) lets go after the second run has started waiting
+  (sleep 2; rm -rf "${TOOLS:?}/$LOCK_DIR") &
+  tools timeout 30 bash "$PROJ/scripts/tools.sh" install mise
+  wait
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"waiting for another install"* ]]
+  [ -x "$TOOLS/bin/mise" ]
+}
+
+# A uv that builds a venv by hand: `pip install` fails while STUB_PIP_FAIL is 1.
+uv_fixture() {
+  mkdir -p "$TOOLS/bin" "$BATS_TEST_TMPDIR/reqs"
+  cat > "$TOOLS/bin/uv" <<'STUB'
+#!/bin/bash
+case "$1 $2" in
+  "python find") echo /stub/python; exit 0 ;;
+  "python install") exit 0 ;;
+esac
+if [ "$1" = venv ]; then mkdir -p "${@: -1}/bin"; : > "${@: -1}/bin/python"; exit 0; fi
+if [ "$1 $2" = "pip install" ]; then
+  [ "${STUB_PIP_FAIL:-0}" != 1 ] || { echo "uv: build failed" >&2; exit 1; }
+  while [ $# -gt 0 ]; do [ "$1" = --python ] && venv="$(dirname "$(dirname "$2")")"; shift; done
+  printf '#!/bin/sh\necho fixture\n' > "$venv/bin/fixture"; chmod +x "$venv/bin/fixture"; exit 0
+fi
+exit 1
+STUB
+  chmod +x "$TOOLS/bin/uv"
+  printf 'fixture==1.0.0 \\\n    --hash=sha256:%064d\n' 0 > "$BATS_TEST_TMPDIR/reqs/fixture.txt"
+  printf 'python\t3.13\tany\tuv:python\t-\nfixture\t1.0.0\tany\tuv:fixture\t-\n' > "$PROJ/tools/pins.tsv"
+}
+
+uv_install() {
+  tools env REQS="$BATS_TEST_TMPDIR/reqs" "$@" bash "$PROJ/scripts/tools.sh" install fixture
+}
+
+@test "a Python tool whose build failed is built again by the next run" {
+  uv_fixture
+  mkdir -p "$TOOLS/uv-tools/fixture/bin"
+  printf 'old\n' > "$TOOLS/uv-tools/fixture/bin/fixture"
+  uv_install STUB_PIP_FAIL=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"build failed"* ]]
+  [ ! -x "$TOOLS/uv-tools/fixture/bin/fixture" ]
+  uv_install STUB_PIP_FAIL=0
+  [ "$status" -eq 0 ]
+  [ "$("$TOOLS/bin/fixture")" = "fixture" ]
+}
+
+@test "a half-built Python tool environment (stopped after uv venv) is replaced by the next run" {
+  uv_fixture
+  mkdir -p "$TOOLS/uv-tools/fixture/bin"
+  : > "$TOOLS/uv-tools/fixture/bin/python"
+  uv_install STUB_PIP_FAIL=0
+  [ "$status" -eq 0 ]
+  [ "$("$TOOLS/bin/fixture")" = "fixture" ]
+}
+
+@test "no Python pin in pins.tsv is an error, with --dry-run too, not a silent 3.13" {
+  uv_fixture
+  sed -i '/^python\t/d' "$PROJ/tools/pins.tsv"
+  uv_install STUB_PIP_FAIL=0
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no pin for python"* ]]
+  [ ! -e "$TOOLS/uv-tools/fixture" ]
+  tools env REQS="$BATS_TEST_TMPDIR/reqs" bash "$PROJ/scripts/tools.sh" --dry-run install fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no pin for python"* ]]
+}

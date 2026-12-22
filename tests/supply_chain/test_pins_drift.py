@@ -1454,3 +1454,150 @@ def test_a_lock_that_is_not_the_release_digest_is_refused_and_nothing_is_written
     _stub(monkeypatch, {})
     assert PNPM_CHECK(check=True) is True
     assert "ERROR Dockerfile.frontend pnpm: 404" in capsys.readouterr().out
+
+
+# --- a stopped write, a malformed row, the odd command lines ---
+
+
+def _stopped_replace(*_args: object, **_kw: object) -> None:
+    msg = "stopped here"
+    raise OSError(msg)
+
+
+def _names(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir())
+
+
+def test_a_write_stopped_at_the_rename_leaves_the_old_pins_file_and_no_temp_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sums = "https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz.sha256sum"
+    _stub(monkeypatch, {sums: f"{'a' * 64}  helm-v4.3.2-linux-amd64.tar.gz\n".encode()})
+    pins = _scratch(tmp_path, "b" * 64)
+    _env(monkeypatch, tmp_path, pins)
+    old, before = pins.read_text(), _names(tmp_path)
+    monkeypatch.setattr(pr.os, "replace", _stopped_replace)
+    with pytest.raises(OSError, match="stopped here"):
+        pr.main([])
+    assert pins.read_text() == old
+    assert _names(tmp_path) == before
+
+
+def test_a_write_stopped_at_the_rename_leaves_the_old_crd_sources(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path, tmp_path / "pins.tsv")
+    (tmp_path / "pins.tsv").write_text("# none\n")
+    _stub(monkeypatch, {CRD_URL: b"crds"})
+    sources = _crd_sources(tmp_path, "b" * 64)
+    monkeypatch.setenv("CRD_SOURCES", str(sources))
+    old, before = sources.read_text(), _names(tmp_path)
+    monkeypatch.setattr(pr.os, "replace", _stopped_replace)
+    with pytest.raises(OSError, match="stopped here"):
+        pr.main([])
+    assert sources.read_text() == old
+    assert _names(tmp_path) == before
+
+
+def test_a_write_stopped_at_the_rename_leaves_the_old_dockerfile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dockerfile = tmp_path / "Dockerfile.frontend"
+    old = "ARG PNPM_VERSION=0.0.1\nARG PNPM_SHA256_AMD64=x\nARG PNPM_SHA256_ARM64=y\n"
+    dockerfile.write_text(old)
+    monkeypatch.setattr(pr, "PNPM_DOCKERFILE", dockerfile)
+    _pnpm_release(monkeypatch, _lock_amd64(), "c" * 64)
+    before = _names(tmp_path)
+    monkeypatch.setattr(pr.os, "replace", _stopped_replace)
+    with pytest.raises(OSError, match="stopped here"):
+        PNPM_CHECK(check=False)
+    assert dockerfile.read_text() == old
+    assert _names(tmp_path) == before
+
+
+def test_a_write_keeps_the_file_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sums = "https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz.sha256sum"
+    _stub(monkeypatch, {sums: f"{'a' * 64}  helm-v4.3.2-linux-amd64.tar.gz\n".encode()})
+    pins = _scratch(tmp_path, "b" * 64)
+    pins.chmod(0o640)
+    _env(monkeypatch, tmp_path, pins)
+    assert pr.main([]) == 0
+    assert pins.read_text().endswith(f"\t{'a' * 64}\n")
+    assert oct(pins.stat().st_mode & 0o777) == oct(0o640)
+
+
+def test_a_malformed_pins_row_is_one_line_with_file_row_and_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pins = tmp_path / "pins.tsv"
+    pins.write_text("# header\nhelm4\t4.3.2\tlinux-amd64\n")
+    _env(monkeypatch, tmp_path, pins)
+    assert pr.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1
+    assert "pins.tsv:2" in err
+    assert "5 tab-separated fields" in err
+    assert "helm4" in err
+
+
+def test_a_malformed_crd_sources_row_is_one_line_with_file_row_and_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _env(monkeypatch, tmp_path, tmp_path / "pins.tsv")
+    (tmp_path / "pins.tsv").write_text("# none\n")
+    sources = tmp_path / "sources.tsv"
+    sources.write_text("# header\n# more\ngateway-api\t1.7.0\n")
+    monkeypatch.setenv("CRD_SOURCES", str(sources))
+    assert pr.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1
+    assert "sources.tsv:3" in err
+    assert "5 tab-separated fields" in err
+
+
+def test_a_missing_pins_file_is_one_line_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _env(monkeypatch, tmp_path, tmp_path / "gone.tsv")
+    assert pr.main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1
+    assert "gone.tsv" in err
+
+
+def test_an_empty_override_is_a_problem_not_a_skip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MISE_TOML", "")
+    monkeypatch.setattr(pr, "MISE_TOML", tmp_path / "gone.toml")
+    assert pr.run_mise(check=True) is True
+    out = capsys.readouterr().out
+    assert "ERROR mise.lock: missing" in out
+    assert "skipped" not in out
+
+
+def test_a_base_that_git_does_not_know_says_so_and_checks_every_row(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sums = "https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz.sha256sum"
+    seen = _stub(monkeypatch, {sums: f"{'a' * 64}  helm-v4.3.2-linux-amd64.tar.gz\n".encode()})
+    _env(monkeypatch, tmp_path, _scratch(tmp_path, "a" * 64))
+    assert pr.main(["--check", "--base", "no-such-ref-for-the-test"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("no-such-ref-for-the-test") == 1
+    assert "not known to git" in out
+    assert "every row" in out
+    assert seen == [sums]
+
+
+def test_uv_missing_is_a_missing_tool_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pr, "UV_COMPILE", [str(tmp_path / "no-such-uv"), "pip", "compile"])
+    pins = tmp_path / "pins.tsv"
+    pins.write_text("yamllint\t1.0.1\tany\tuv:yamllint\t-\n")
+    _env(monkeypatch, tmp_path, pins)
+    _lock_dir(monkeypatch, tmp_path, {"yamllint.txt": _lock("yamllint", "1.0.0", ["1" * 64])})
+    assert pr.main([]) == 127  # noqa: PLR2004
+    err = capsys.readouterr().err
+    assert "missing tool: uv; run scripts/tools.sh install uv" in err
