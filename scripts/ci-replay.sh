@@ -96,6 +96,8 @@ unset $(git rev-parse --local-env-vars 2>/dev/null) 2>/dev/null || true
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
 source "${REPO_ROOT}/scripts/lib/common.sh"
+# shellcheck source=scripts/lib/sha256.sh
+source "${REPO_ROOT}/scripts/lib/sha256.sh"
 trap 'lib_err_trap "ci-replay" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; }
@@ -105,7 +107,7 @@ usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; }
 DOCKERFILE="${REPO_ROOT}/scripts/ci/ci-replay.Dockerfile"
 REPLAY_IMAGE=""
 set_replay_image() {
-  [[ -n "${REPLAY_IMAGE}" ]] || REPLAY_IMAGE="ci-replay-runner:$(sha256sum "${DOCKERFILE}" | cut -c1-12)"
+  [[ -n "${REPLAY_IMAGE}" ]] || REPLAY_IMAGE="ci-replay-runner:$(sha256::hash "${DOCKERFILE}" | cut -c1-12)"
 }
 
 # The event act replays: pull_request (GitHub's merge commit of base and head) or push (HEAD itself).
@@ -848,7 +850,7 @@ cmd_plan() {
     fail "--var-file ${var_file}: no such file"
     exit 2
   }
-  need_cmd git jq yq act sha256sum
+  need_cmd git jq yq act
   set_replay_image
   prepare_replay "${base_ref}" "${var_file}"
   dry_run_plan
@@ -1426,7 +1428,7 @@ cmd_run() {
     fail "--out ${out} is not empty; old logs must not stand beside new results. Use a new folder."
     exit 2
   fi
-  need_cmd git jq yq act sha256sum docker flock timeout python3
+  need_cmd git jq yq act docker flock timeout python3
   set_replay_image
   take_lock
   prepare_replay "${base_ref}" "${var_file}"
