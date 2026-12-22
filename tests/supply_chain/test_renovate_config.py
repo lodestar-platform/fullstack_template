@@ -23,7 +23,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 PINS = (ROOT / "tools" / "pins.tsv").read_text(encoding="utf-8")
 CONFIG = (ROOT / "infra" / "security" / "config.yaml").read_text(encoding="utf-8")
 DEPENDABOT = ROOT / ".github" / "dependabot.yml"
-MAX_PINS_MANAGERS = 6  # mise, k8s-openapi, the Kyverno and External Secrets charts, cert-manager, PyPI
+MAX_PINS_MANAGERS = (
+    6  # mise, k8s-openapi, the Kyverno and External Secrets charts, cert-manager, PyPI
+)
 MISE = (ROOT / "mise.toml").read_text(encoding="utf-8")
 # Read by the regex managers below, not by Renovate's mise manager: the aqua recipes for Helm and
 # kubectl are `http` packages (the manager cannot read them), and helm3, helm4 and kubectl-floor are

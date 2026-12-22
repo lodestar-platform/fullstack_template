@@ -40,6 +40,7 @@ adopted                                  yes      always
 image-plan                               yes      images
 images                                   no       builds the images with Docker
 kind                                     no       runs a kind cluster (Docker)
+local-loop                               no       runs a kind cluster (Docker)
 ci-ok                                    no       only sums up the other jobs
 
-42 jobs: 26 yes, 10 partly, 5 no, 1 skipped
+43 jobs: 26 yes, 10 partly, 6 no, 1 skipped

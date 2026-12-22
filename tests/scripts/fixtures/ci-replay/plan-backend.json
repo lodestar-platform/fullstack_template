@@ -17,6 +17,7 @@
 {"job":"security/CI/advisory-4       ","jobID":"advisory","matrix":{"category":"kubescape","id":"kubescape","sarif":"k8s/k8s.sarif","script":"scan-k8s.sh"},"jobResult":"success"}
 {"job":"CI/image-plan","jobID":"image-plan","matrix":{},"jobResult":"skipped"}
 {"job":"CI/kind      ","jobID":"kind","matrix":{},"jobResult":"skipped"}
+{"job":"CI/local-loop","jobID":"local-loop","matrix":{},"jobResult":"skipped"}
 {"job":"CI/renovate  ","jobID":"renovate","matrix":{},"jobResult":"skipped"}
 {"job":"CI/pins      ","jobID":"pins","matrix":{},"jobResult":"skipped"}
 {"job":"CI/docs-site ","jobID":"docs-site","matrix":{},"jobResult":"skipped"}
