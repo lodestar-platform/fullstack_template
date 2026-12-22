@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.7.1] — 2026-12-22
+
 ### Fixed
 
 - **The IaC scan no longer hangs under Checkov 3.4.** The skip paths that `scan-iac.sh` generates for chart templates made Checkov 3.4 raise in a worker and wait until the job timed out. They are now written without `[^/]`, and a skip path that Checkov 3.4 cannot compile (a `CK_SKIP_PATHS` entry with a `]` and a quantifier anywhere after it) fails in seconds with the fix named.
