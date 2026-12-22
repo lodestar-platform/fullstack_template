@@ -231,7 +231,9 @@ fixture() {
   [ "$status" -eq 0 ]
   run lib 'need_cmd bash fx-no-such-a fx-no-such-b'
   [ "$status" -eq 127 ]
-  [ "$output" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
+  [ "${lines[0]}" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[1]}" == *"scripts/tools.sh install <name>"*"package manager"* ]]
 }
 
 @test "need_cmd honours LIB_EXIT, and exits 127 when it is unset" {
@@ -239,6 +241,13 @@ fixture() {
   [ "$status" -eq 3 ]
   run lib 'unset LIB_EXIT; need_cmd fx-no-such-a'
   [ "$status" -eq 127 ]
+  local x
+  for x in 0 256 abc; do
+    LIB_EXIT="$x" run lib 'need_cmd fx-no-such-a'
+    [ "$status" -eq 127 ] || { echo "LIB_EXIT=$x gave $status"; return 1; }
+    [ "${lines[0]}" = "❌ missing required command(s): fx-no-such-a" ]
+    [[ "${lines[1]}" == *"package manager"* ]]
+  done
 }
 
 @test "require_env_keys honours LIB_EXIT, and exits 2 when it is unset" {
@@ -347,7 +356,7 @@ kubectl --request-timeout=30s get --raw /version" ]   # the probe, then the call
   [ "$(wc -l < "$STUB_LOG")" -eq 1 ]   # one call, and the stub asked for no cluster-info
   stubs_path_without kubectl
   run bash -c 'source "$1"; require_kube' _ "$LIB"
-  [ "$output" = "❌ missing required command(s): kubectl" ]
+  [ "${lines[0]}" = "❌ missing required command(s): kubectl" ]
 }
 
 @test "require_kube never waits for input: a kubectl that asks a question gets an empty stdin" {
