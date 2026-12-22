@@ -15,29 +15,41 @@
 # by scripts/ci/kube_schemas.py core), the CRDs from charts/your-service-name/ci/crds (committed;
 # `make crd-schemas` regenerates them). A kind with no schema fails (no -ignore-missing-schemas).
 #
-# Usage: scripts/ci/kubeconform.sh. Needs helm, kubeconform, yq (the bootstrap) and python3 >= 3.10:
-# scripts/tools.sh install helm4 kubeconform yq k8s-openapi. Env: TOOLS_DIR (default ./.tools).
+# Usage: scripts/ci/kubeconform.sh [-h|--help]. Needs helm, kubeconform, yq (the bootstrap) and
+# python3 >= 3.10: scripts/tools.sh install helm4 kubeconform yq k8s-openapi.
+# Env: TOOLS_DIR (default ./.tools).
+# Exit: 0 every render valid; 1 a render or a validation failed, a canary validated, the render is below
+# its floor, or the pin row or the spec is missing or wrong; 2 an argument; 127 a tool is missing.
 set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "$REPO_ROOT/scripts/lib/common.sh"
+# shellcheck source=scripts/lib/sha256.sh
+source "$REPO_ROOT/scripts/lib/sha256.sh"
+trap 'lib_err_trap "kubeconform" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
+
+case "${1:-}" in
+  "") ;;
+  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+  *) fail "unknown argument: $1; run scripts/ci/kubeconform.sh --help"; exit 2 ;;
+esac
+
 CHART="$REPO_ROOT/charts/your-service-name"
 TOOLS_DIR="${TOOLS_DIR:-$REPO_ROOT/.tools}"
 RELEASE=your-service-name
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-
-die() { echo "kubeconform: $*" >&2; exit 1; }
-# shellcheck source=/dev/null
-source "$REPO_ROOT/scripts/lib/sha256.sh"
+exit_hook_add rm -rf "$WORK"
 
 # The pinned Kubernetes OpenAPI spec (the chart's kubeVersion floor), checked against its pin.
-read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$REPO_ROOT/tools/pins.tsv")
-[[ -n "${KUBERNETES_VERSION:-}" ]] || die "tools/pins.tsv has no k8s-openapi row"
+# No row: read fails at once, so `|| true` lets the next line say why.
+read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$REPO_ROOT/tools/pins.tsv") || true
+[[ -n "${KUBERNETES_VERSION:-}" ]] || die "kubeconform: tools/pins.tsv has no k8s-openapi row"
 SPEC="$TOOLS_DIR/opt/k8s-openapi-$KUBERNETES_VERSION/k8s-openapi"
-[[ -f "$SPEC" ]] || die "$SPEC is missing: run scripts/tools.sh install k8s-openapi"
-[[ "$(sha256::hash "$SPEC")" == "$SPEC_SHA" ]] || die "$SPEC does not match its pin; reinstall it"
+[[ -f "$SPEC" ]] || die "kubeconform: $SPEC is missing: run scripts/tools.sh install k8s-openapi"
+[[ "$(sha256::hash "$SPEC")" == "${SPEC_SHA:-}" ]] || die "kubeconform: $SPEC does not match its pin; reinstall it"
 for tool in helm kubeconform yq python3; do
-  command -v "$tool" >/dev/null || die "$tool is required (scripts/tools.sh install helm4 kubeconform yq)"
+  command -v "$tool" >/dev/null || LIB_EXIT=127 die "kubeconform: $tool is required (scripts/tools.sh install helm4 kubeconform yq)"
 done
 
 # The Kubernetes schemas, generated once per spec and generator (the stamp holds both hashes).
@@ -79,7 +91,7 @@ check() {
 canary() {
   printf '%s\n' "$2" > "$WORK/canary.yaml"
   if kubeconform "${KUBECONFORM_ARGS[@]}" "$WORK/canary.yaml" > /dev/null 2>&1; then
-    die "the $1 canary validated; the schemas are not strict"
+    die "kubeconform: the $1 canary validated; the schemas are not strict"
   fi
 }
 canary "core kind" $'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: c}\ndata: {a: b}\nunknownField: 1'
@@ -91,7 +103,7 @@ canary "missing schema" $'apiVersion: example.test/v1\nkind: Widget\nmetadata: {
 #   helm template your-service-name charts/your-service-name | grep -c '^kind:'
 DEFAULT_RENDER_FLOOR=27
 helm template "$RELEASE" "$CHART" | "$REPO_ROOT/scripts/ci/render-floor.sh" "$DEFAULT_RENDER_FLOOR" "the default render" \
-  || die "the default render is below its resource floor"
+  || die "kubeconform: the default render is below its resource floor"
 
 monitors=(--set monitoring.serviceMonitor=true --set monitoring.prometheusRule=true)
 # The secret sources are exclusive: the ExternalSecret replaces the preview's existingSecret, and the
@@ -141,6 +153,6 @@ for f in "$REPO_ROOT"/deploy/external-secrets/secretstore-*.yaml "$REPO_ROOT"/de
 done
 
 if (( ${#failed[@]} )); then
-  die "${#failed[@]} of $renders renders failed: ${failed[*]}"
+  die "kubeconform: ${#failed[@]} of $renders renders failed: ${failed[*]}"
 fi
 echo "kubeconform: all $renders renders valid (strict, offline, Kubernetes $KUBERNETES_VERSION)"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# bats-group: kind
 # -----------------------------------------------------------------------------
 # kind-forward.bats — scripts/ci/kind-forward.sh against stubs: it forwards to the release's Services
 # as the deployer on ports kubectl picks at run time, waits until each answers (bounded), exports the

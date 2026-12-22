@@ -246,7 +246,9 @@ Deterministic: Hypothesis `derandomize` and 50 examples per operation. A failure
 
 - **squawk** lints the migrations rendered offline for PostgreSQL (`alembic upgrade base:head --sql`, no database) with
   the pinned [squawk](https://squawkhq.com/): `bash scripts/ci/squawk.sh`. Every revision gets the default rules,
-  except that `prefer-text-field` is excluded for revision `0001` alone (the reason is in `.squawk.toml`).
+  except that `prefer-text-field` is excluded for revision `0001` alone (the reason is in `.squawk.toml`). Both
+  ranges are linted, and a missing or empty file or a range without an `alembic_version` statement fails, because
+  squawk itself passes on nothing.
 - **oasdiff** compares the OpenAPI snapshot with the base branch's and blocks breaking changes unless the pull
   request has the `breaking-change` label. It reads the base snapshot from the first parent of the merge commit, so
   locally run `EVENT_NAME=pull_request bash scripts/ci/oasdiff.sh` on a merge commit. See
@@ -343,7 +345,7 @@ every link fully visible, and the items list at 390 to 1280 px: no sideways scro
 **Lighthouse CI** (advisory) builds the app, runs Lighthouse three times on `/` and `/items` in the Playwright Chromium,
 and checks the budgets in `frontend/lighthouserc.json`: a minimum score for performance, accessibility, best practices
 and SEO, and a ceiling on script and stylesheet bytes. A miss is a `::warning` annotation and a summary line, never a
-failed check. To change a budget, run `pnpm exec lhci collect --config=lighthouserc.json` on a build and set the value a little
+failed check; a run that wrote no report is a tool error and fails. To change a budget, run `pnpm exec lhci collect --config=lighthouserc.json` on a build and set the value a little
 above (or below) the measured one.
 
 ### Deployment Tests
