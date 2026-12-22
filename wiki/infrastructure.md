@@ -335,6 +335,8 @@ pinned tools (`make tools`: kind, ct, Helm, yq, both kubectl pins, the CRD sourc
 make kind-up                     # create fst (or reuse it) on the floor node image; KIND_NODE=newest for the other
 make kind-deploy                 # the full sequence below; KIND_BASE=<ref> adds the upgrade test from that commit
                                  # (a commit id, branch or tag; no ~ or ^)
+make kind-deploy KIND_FRONTEND=astro   # the same with the static frontend (frontend.kind astro); default nextjs
+make kind-rolling-update-test     # after that: a rolling update of the static frontend (below)
 make kind-shutdown-test         # after kind-deploy: Pods deleted under load fail no request (Workloads, below)
 make kind-migration-test        # after kind-deploy: the migration lifecycle on a release of its own (database.md)
 make kind-first-install-test    # its last case, a failed first install and its retry, alone (database.md)
@@ -343,7 +345,7 @@ make kind-preview-test          # after kind-deploy: pull request previews in na
 make kind-admission-test        # after kind-up: the image admission policy with its own Kyverno (admission-control.md)
 make kind-live                   # after kind-deploy: the live suites (make live-test) against the release
 make kind-smoke                  # after kind-deploy: the smoke test against the public forward
-make kind-e2e                    # after kind-deploy: the Playwright suite (frontend: pnpm install --frozen-lockfile, browsers installed)
+make kind-e2e                    # after kind-deploy: the Playwright suite (KIND_FRONTEND=astro: frontend-astro's; frontend: pnpm install --frozen-lockfile, browsers installed)
 make kind-zap                    # after kind-deploy: an advisory ZAP baseline (pulls the pinned ZAP image)
 make kind-down                   # delete fst and .local/kind
 ```
@@ -425,6 +427,19 @@ suites. The suites are split across the jobs as that table shows: `make kind-shu
 [the Redis rate limit](./security.md#backend-rate-limiting), on a release of its own). Each job always
 deletes its cluster at the end, and on a failure prints the cluster's state with the leg's own kubectl.
 It is blocking, behind `CI OK`.
+
+**With the static frontend** (`make kind-deploy KIND_FRONTEND=astro`, or `scripts/kind-deploy.sh --frontend astro`)
+the release runs `frontend.kind: astro` with the `frontend-astro` image, built and loaded with the others.
+The static server never proxies, so `kind-forward.sh` forwards the backend, the WAF and the frontend and
+makes a test-only edge router ([`tests/utils/edge_router.py`](../tests/utils/edge_router.py)) with the
+chart's `edge.routes` the public address; it exports `FRONTEND_KIND=astro` and `E2E_TARGET_URL`, and no
+`NEXT_DEPLOYMENT_ID`. `make kind-live`, `make kind-e2e KIND_FRONTEND=astro` (frontend-astro's suite, after
+`pnpm install --frozen-lockfile` and the browser install there), `make kind-csp-report-test` and
+`make kind-shutdown-test` then check that release; the shutdown check loads the page and a hashed asset,
+and reads the Pod's connections on the node, as the image can print nothing.
+`make kind-rolling-update-test` builds a second image with one more CSS rule, keeps one old Pod by taking
+its component label away, upgrades, and asks the old Pod for the new stylesheet: 404 with the contract's
+`no-store`, and the reloaded page finds every file it names. It rolls the release back.
 
 **The suites against the release.** Between the deploy and the shutdown check, so they see the release as
 deployed, the job runs the repository's own suites through `scripts/ci/kind-forward.sh`. As the deployer

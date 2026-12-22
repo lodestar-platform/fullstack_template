@@ -115,7 +115,7 @@ tests:
     asserts:
       - equal: {path: 'spec.template.spec.containers[0].resources.requests.memory', value: 1Gi}
   - it: astro gets no shared ConfigMap, no backend URL and no identity header names
-    set: {frontend: {kind: astro}, config: {AUTH_PROXY_CIDRS: "10.0.0.0/8", AUTH_USER_HEADER: x-user}}
+    set: {frontend: {kind: astro}, config: {AUTH_PROXY_CIDRS: "10.0.0.0/8", AUTH_USER_ID_HEADER: x-user, AUTH_ROLES_HEADER: x-roles}}
     asserts:
       - notExists: {path: 'spec.template.spec.containers[0].envFrom'}
         template: frontend-deployment.yaml

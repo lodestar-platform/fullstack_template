@@ -453,3 +453,9 @@ cd frontend && pnpm run test:e2e
 # Frontend — whole suite with the coverage thresholds (what CI runs)
 cd frontend && pnpm run test:coverage
 ```
+
+## The static frontend on kind
+
+After `make kind-up kind-deploy KIND_FRONTEND=astro`, the suites run against the static site: `make kind-live`,
+`make kind-e2e KIND_FRONTEND=astro`, `make kind-csp-report-test`, `make kind-shutdown-test` and
+`make kind-rolling-update-test`. See [Infrastructure, Local cluster](./infrastructure.md#local-cluster-kind).

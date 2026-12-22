@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lighthouse-assert.sh — check the Lighthouse CI budgets (advisory; backs the lighthouse job in reusable-frontend.yml).
 #
-#   scripts/ci/lighthouse-assert.sh [CONFIG]    run from frontend/ after `lhci collect`; CONFIG defaults to lighthouserc.json
+#   scripts/ci/lighthouse-assert.sh [CONFIG]    run from the frontend's folder after `lhci collect`; CONFIG defaults to lighthouserc.json
 #   scripts/ci/lighthouse-assert.sh -h | --help print the usage
 #
 # `lhci assert` exits 1 both for a failed budget and for a tool error, and exits 0 when only budgets of level `warn`
@@ -24,7 +24,7 @@ trap 'lib_err_trap "lighthouse-assert" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
   -h | --help)
-    echo "Usage: lighthouse-assert.sh [CONFIG]    (run from frontend/ after lhci collect; CONFIG defaults to lighthouserc.json)"
+    echo "Usage: lighthouse-assert.sh [CONFIG]    (run from the frontend's folder after lhci collect; CONFIG defaults to lighthouserc.json)"
     exit 0
     ;;
 esac

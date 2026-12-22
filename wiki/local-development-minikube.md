@@ -133,7 +133,8 @@ minikube start --cpus=4 --memory=4096 --disk-size=20g --driver=docker
 limit first (Docker Desktop → Settings → Resources, or the daemon defaults); then
 (or `make kind-up`: the repository's own cluster `fst`, a pinned node image and its own
 kubeconfig, used by `make kind-deploy`; see [Infrastructure, Local cluster](./infrastructure.md#local-cluster-kind).
-With it, export `KUBECONFIG=.local/kind/kubeconfig` and pass `--name fst` to `kind load` below):
+With it, export `KUBECONFIG=.local/kind/kubeconfig` and pass `--name fst` to `kind load` below;
+`make kind-deploy KIND_FRONTEND=astro` deploys the static frontend instead of Next.js):
 ```bash
 kind create cluster --name your-service-name
 # Multi-node / custom resources: kind create cluster --config kind.yaml
