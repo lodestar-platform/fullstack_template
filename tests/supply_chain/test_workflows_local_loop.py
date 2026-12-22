@@ -1,4 +1,4 @@
-"""The local loop check in CI: the path filter, the call, the reusable workflow and the weekly run."""
+"""The local loop check in CI: the path filter, the call, the reusable and the weekly workflow."""
 
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ LIMIT_MINUTES = 45
 
 
 def _ci() -> dict[str, Any]:
-    return workflow("ci.yml")["jobs"]
+    jobs: dict[str, Any] = workflow("ci.yml")["jobs"]
+    return jobs
 
 
 def test_the_loop_output_covers_the_listed_paths(tmp_path: Path) -> None:
