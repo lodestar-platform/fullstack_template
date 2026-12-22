@@ -229,7 +229,7 @@ def test_repo_job_runs_its_three_gates() -> None:
     runs = _runs(workflow("ci.yml")["jobs"]["repo"])
     assert "bash scripts/ci/shell-lint.sh" in runs
     assert "bash scripts/ci/check-secrets.sh" in runs
-    assert "bats infra/security/local/tests/" in runs
+    assert "scripts/ci/run-bats.sh infra/security/local/tests/" in runs
     assert "scripts/tools.sh install shellcheck shfmt bats" in runs
 
 

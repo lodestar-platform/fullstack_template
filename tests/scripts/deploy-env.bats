@@ -69,6 +69,14 @@ STUB
   # STUB_PULL ("<image id>=<status>" entries, 200 by default); any other call (the health wait) succeeds.
   cat > "$B/curl" <<'STUB'
 #!/usr/bin/env bash
+# The health wait asks 127.0.0.1, which answers only while the port-forward runs. Without this wait the script could
+# be done, and stop the port-forward, before that stand-in has written its line to the log.
+if [[ "$*" == *"http://127.0.0.1:"*"/health"* ]]; then
+  for _ in $(seq 1 100); do
+    grep -q "port-forward" "$LOG" && break
+    sleep 0.05
+  done
+fi
 echo "curl $*" >> "$LOG"
 case "$*" in
   *"/health"*) [[ -z "${STUB_HEALTH_DOWN-}" ]] || exit 7 ;;&

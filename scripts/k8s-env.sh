@@ -10,6 +10,9 @@
 #
 #   apply    helm upgrade --install the chart (-f values.<env>.yaml)
 #            → roll out + wait Ready for each service (health-gated)
+#            For --env local it adds --set edge.mode=tunnel (a laptop cluster has no Gateway
+#            API): no HTTPRoute and no Ingress, so reach the app with kubectl port-forward.
+#            A --set edge.mode=... of your own wins. The other environments keep their values.
 #   delete   break-glass consent → helm uninstall the release (the name k8s-delete typed on the
 #            terminal, or LIB_BREAK_GLASS=k8s-delete; --yes does not answer it)
 #   status   one-glance rollup: deployments, pods, services, rollout status
@@ -122,7 +125,9 @@ print_usage() {
 Usage: k8s-env.sh [action] [options]
 
 Actions (default: apply):
-  apply                 install the chart (helm upgrade --install), wait for all services healthy
+  apply                 install the chart (helm upgrade --install), wait for all services healthy.
+                        --env local adds --set edge.mode=tunnel (no Gateway API on a laptop): no route,
+                        so reach the app with kubectl port-forward; your own --set edge.mode wins
   delete                uninstall the release (type k8s-delete to confirm, or set LIB_BREAK_GLASS=k8s-delete;
                         --yes does not answer it; with no terminal and no variable: exit 2)
   status                show deployments/pods/services + rollout status
@@ -330,6 +335,12 @@ cmd_apply() {
   local -a helm=(upgrade --install "${DEPLOY_RELEASE}" "${LIB_CHART_DIR}" -f "${VALUES_FILE}" --history-max "${DEPLOY_HISTORY_MAX}" --server-side=true --force-conflicts)
   local vf s
   for vf in "${EXTRA_VALUES[@]}"; do helm+=(-f "${vf}"); done
+  # A laptop cluster has no Gateway API, so local renders no edge object (the chart's tunnel mode).
+  # It comes before the caller's --set, so a --set edge.mode=... of their own wins.
+  if [ "${DEPLOY_ENV}" = "local" ]; then
+    helm+=(--set edge.mode=tunnel)
+    log_info "edge     : local gets no HTTPRoute and no Ingress; reach the app with kubectl port-forward (wiki/local-development-minikube.md)"
+  fi
   for s in "${SET_ARGS[@]}"; do helm+=(--set "${s}"); done
   helm+=(-n "${NAMESPACE}")
 
