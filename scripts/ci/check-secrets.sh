@@ -78,10 +78,14 @@ usage() {
     '  Exit codes: 0 all placeholders (or no secret file), 1 a real value, an unreadable file or a failed run,' \
     '  2 wrong use, 127 python3 is missing.'
 }
-if (( $# > 0 )); then
+if (($# > 0)); then
   case "$1" in
-    -h|--help) usage; exit 0 ;;
-    *) usage >&2; exit 2 ;;
+    -h | --help)
+      usage; exit 0
+      ;;
+    *)
+      usage >&2; exit 2
+      ;;
   esac
 fi
 
@@ -100,32 +104,32 @@ reader="$(dirname "${BASH_SOURCE[0]}")/check_secrets.py"
 # The file list is written to a temp file first, so a find failure (an unreadable directory) is seen
 # and fails the check instead of leaving files unread. NUL-separated names are whitespace-safe (P-L4).
 list="$(mktemp)"
-exit_hook_add rm -f "$list"
+exit_hook_add rm -f "${list}"
 find_err="$(mktemp)"
-exit_hook_add rm -f "$find_err"
+exit_hook_add rm -f "${find_err}"
 find_rc=0
 find . \
   \( \
-     -name .git -o \
-     -name node_modules -o \
-     -name .venv -o \
-     -name .ruff_cache -o \
-     -name .pytest_cache -o \
-     -name .mypy_cache -o \
-     -name .tools -o \
-     -name .worktrees \
+  -name .git -o \
+  -name node_modules -o \
+  -name .venv -o \
+  -name .ruff_cache -o \
+  -name .pytest_cache -o \
+  -name .mypy_cache -o \
+  -name .tools -o \
+  -name .worktrees \
   \) -prune -o \
-  -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.tpl' \) -print0 >"$list" 2>"$find_err" || find_rc=$?
+  -type f \( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.tpl' \) -print0 >"${list}" 2>"${find_err}" || find_rc=$?
 if ((find_rc != 0)); then
-  msg="$(tr '\n' ' ' <"$find_err")"
-  echo "::error::check-secrets: find failed (exit $find_rc), so not every file was checked: ${msg% }" >&2
+  msg="$(tr '\n' ' ' <"${find_err}")"
+  echo "::error::check-secrets: find failed (exit ${find_rc}), so not every file was checked: ${msg% }" >&2
   exit 1
 fi
 
 rc=0
-python3 -I "$reader" <"$list" || rc=$?
+python3 -I "${reader}" <"${list}" || rc=$?
 
-case "$rc" in
+case "${rc}" in
   0)
     echo "✅ All secret templates contain only placeholder values."
     ;;
@@ -144,7 +148,7 @@ case "$rc" in
     exit 1
     ;;
   *)
-    echo "::error::check-secrets: the reader failed (exit $rc), so nothing was checked" >&2
+    echo "::error::check-secrets: the reader failed (exit ${rc}), so nothing was checked" >&2
     exit 1
     ;;
 esac

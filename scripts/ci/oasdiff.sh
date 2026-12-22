@@ -34,9 +34,9 @@ set -o errtrace
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
-source "$root/scripts/lib/common.sh"
+source "${root}/scripts/lib/common.sh"
 trap 'lib_err_trap "oasdiff" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-export PATH="$root/.tools/bin:$PATH"
+export PATH="${root}/.tools/bin:${PATH}"
 snapshot="${OPENAPI_SNAPSHOT:-frontend/lib/api/openapi.json}"
 
 usage() {
@@ -51,32 +51,34 @@ USAGE
 # say TEXT: a result line, on stdout and in the step summary.
 say() {
   echo "oasdiff: $*"
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then echo "oasdiff: $*" >> "$GITHUB_STEP_SUMMARY"; fi
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then echo "oasdiff: $*" >>"${GITHUB_STEP_SUMMARY}"; fi
 }
 
 # check_spec ROLE FILE: the file is an OpenAPI object with at least one path, or the check stops with exit 1.
 check_spec() {
   local role="$1" file="$2"
-  if [[ ! -f "$file" ]]; then
-    fail "oasdiff: the $role spec $file does not exist; the label does not apply"
+  if [[ ! -f "${file}" ]]; then
+    fail "oasdiff: the ${role} spec ${file} does not exist; the label does not apply"
     exit 1
   fi
-  if ! jq -e 'type == "object" and (.openapi | type == "string") and (.paths | type == "object" and length > 0)' "$file" >/dev/null 2>&1; then
-    fail "oasdiff: the $role spec $file is not an OpenAPI object with an openapi version and at least one path; the label does not apply"
+  if ! jq -e 'type == "object" and (.openapi | type == "string") and (.paths | type == "object" and length > 0)' "${file}" >/dev/null 2>&1; then
+    fail "oasdiff: the ${role} spec ${file} is not an OpenAPI object with an openapi version and at least one path; the label does not apply"
     exit 1
   fi
 }
 
 case "${1:-}" in
-  -h|--help) usage; exit 0 ;;
+  -h | --help)
+    usage; exit 0
+    ;;
 esac
-if (( $# != 0 && $# != 2 )); then
+if (($# != 0 && $# != 2)); then
   fail "oasdiff.sh takes no argument or two (BASE REVISION), not $#"
   usage >&2
   exit 2
 fi
 
-if (( $# == 2 )); then
+if (($# == 2)); then
   base="$1"
   revision="$2"
 else
@@ -84,40 +86,40 @@ else
     say "skipped: the API compatibility check runs on pull requests only (event: ${EVENT_NAME})"
     exit 0
   fi
-  cd "$root"
+  cd "${root}"
   if ! git rev-parse --verify --quiet HEAD^2 >/dev/null; then
     echo "oasdiff: HEAD is not a merge commit (expected the pull request's merge commit with fetch-depth 2)" >&2
     exit 2
   fi
   tmp="$(mktemp -d)"
-  exit_hook_add rm -rf "$tmp"
-  base="$tmp/base-openapi.json"
+  exit_hook_add rm -rf "${tmp}"
+  base="${tmp}/base-openapi.json"
   # ls-tree: exit 0 with no output means "not in that commit"; any other exit means the tree cannot be read.
   rc=0
-  entry="$(git ls-tree HEAD^1 -- "$snapshot" 2>"$tmp/git.err")" || rc=$?
-  if (( rc != 0 )); then
-    fail "oasdiff: git cannot read the base tree (exit $rc): $(cat "$tmp/git.err")"
+  entry="$(git ls-tree HEAD^1 -- "${snapshot}" 2>"${tmp}/git.err")" || rc=$?
+  if ((rc != 0)); then
+    fail "oasdiff: git cannot read the base tree (exit ${rc}): $(cat "${tmp}/git.err")"
     exit 1
   fi
-  if [[ -z "$entry" ]]; then
-    if [[ ! -e "$snapshot" ]]; then
-      fail "oasdiff: $snapshot is in neither the base nor the checked revision; check OPENAPI_SNAPSHOT"
+  if [[ -z "${entry}" ]]; then
+    if [[ ! -e "${snapshot}" ]]; then
+      fail "oasdiff: ${snapshot} is in neither the base nor the checked revision; check OPENAPI_SNAPSHOT"
       exit 1
     fi
-    say "skipped: the base revision has no $snapshot yet"
+    say "skipped: the base revision has no ${snapshot} yet"
     exit 0
   fi
-  git show "HEAD^1:$snapshot" > "$base"
-  revision="$snapshot"
+  git show "HEAD^1:${snapshot}" >"${base}"
+  revision="${snapshot}"
 fi
 
 need_tool oasdiff jq
-check_spec base "$base"
-check_spec revision "$revision"
+check_spec base "${base}"
+check_spec revision "${revision}"
 
 status=0
-oasdiff breaking "$base" "$revision" --fail-on ERR || status=$?
-case "$status" in
+oasdiff breaking "${base}" "${revision}" --fail-on ERR || status=$?
+case "${status}" in
   0)
     say "no breaking change"
     exit 0
@@ -131,7 +133,7 @@ case "$status" in
     exit 1
     ;;
   *)
-    say "oasdiff failed (exit $status), for example on a spec that does not load; the label does not apply"
-    exit "$status"
+    say "oasdiff failed (exit ${status}), for example on a spec that does not load; the label does not apply"
+    exit "${status}"
     ;;
 esac

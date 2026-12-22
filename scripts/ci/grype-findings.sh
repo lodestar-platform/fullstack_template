@@ -15,19 +15,21 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "grype-findings" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
 esac
-if (( $# != 3 )); then
+if (($# != 3)); then
   echo "usage: grype-findings.sh REPORT CONFIG TITLE" >&2
   exit 2
 fi
 report="$1" config="$2" title="$3"
 
-title="$(printf '%s' "${title}" | tr '[:cntrl:]' ' ')"  # the job log reads a line starting with :: as a command
+title="$(printf '%s' "${title}" | tr '[:cntrl:]' ' ')" # the job log reads a line starting with :: as a command
 echo "### Grype: ${title}"
 if [[ ! -f "${report}" ]]; then
   echo "- no report produced"

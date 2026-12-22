@@ -28,9 +28,9 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-export PATH="$root/.tools/bin:$PATH"
+export PATH="${root}/.tools/bin:${PATH}"
 # shellcheck source=scripts/lib/common.sh
-source "$root/scripts/lib/common.sh"
+source "${root}/scripts/lib/common.sh"
 
 USER_RE='^[1-9][0-9]*(:[0-9]+)?$'
 FORBIDDEN='sh|bash|ash|dash|zsh|busybox|apt|apt-get|dpkg|apk|pip|pip3|npm|npx|pnpm|curl|wget'
@@ -56,7 +56,7 @@ check_fail() {
 cleanup() {
   local name
   for name in "${containers[@]}"; do
-    docker rm -f "$name" > /dev/null 2>&1 || true
+    docker rm -f "${name}" >/dev/null 2>&1 || true
   done
 }
 
@@ -72,20 +72,24 @@ wait_bound() {
 }
 
 manifest_get() { # manifest_get YQ-EXPRESSION — evaluated on the image entry with id $id
-  ID="$id" yq -r ".images[] | select(.id == strenv(ID)) | $1" "$manifest"
+  ID="${id}" yq -r ".images[] | select(.id == strenv(ID)) | $1" "${manifest}"
 }
 
 # read_setting VAR NAME YQ-EXPRESSION — VAR gets the setting once; a yq that fails ends the run.
 read_setting() {
   local out
-  out="$(manifest_get "$3")" || { check_fail "cannot read ${2} of '${id}' in ${manifest} (yq failed)"; exit 1; }
-  printf -v "$1" '%s' "$out"
+  out="$(manifest_get "$3")" || {
+    check_fail "cannot read ${2} of '${id}' in ${manifest} (yq failed)"; exit 1
+  }
+  printf -v "$1" '%s' "${out}"
 }
 
 check_user() {
   local user
-  user="$(docker image inspect --format '{{.Config.User}}' "$ref")" || { check_fail "docker image inspect failed reading the user of ${ref}"; return; }
-  if [[ "$user" =~ $USER_RE ]]; then
+  user="$(docker image inspect --format '{{.Config.User}}' "${ref}")" || {
+    check_fail "docker image inspect failed reading the user of ${ref}"; return
+  }
+  if [[ "${user}" =~ ${USER_RE} ]]; then
     echo "user: ok (${user})"
   else
     check_fail "user is '${user}'; the image must run as a numeric, non-zero user (USER 10001)"
@@ -93,27 +97,37 @@ check_user() {
 }
 
 check_no_shell() {
-  case "$distroless" in
+  case "${distroless}" in
     true) ;;
     false | null)
       echo "no shell: skipped (not a distroless image)"
-      return ;;
+      return
+      ;;
     *)
       check_fail "distroless of '${id}' in ${manifest} is '${distroless}'; it must be true or false"
-      return ;;
+      return
+      ;;
   esac
   local name="image-checks-fs-${id}-$$-${RANDOM}" found listing trimmed rc=0
-  containers+=("$name")
-  docker create --name "$name" "$ref" > /dev/null || { check_fail "docker create failed for ${ref}"; return; }
-  listing="$(docker export "$name" | tar -t)" || { check_fail "docker export failed for ${ref}"; return; }
-  docker rm -f "$name" > /dev/null || true
-  [[ -n "$listing" ]] || { check_fail "docker export of ${ref} listed no file; there is nothing to search for a shell"; return; }
-  trimmed="$(sed 's|^\./||; s|/$||' <<<"$listing")" || { check_fail "sed failed reading the file list of ${ref}"; return; }
+  containers+=("${name}")
+  docker create --name "${name}" "${ref}" >/dev/null || {
+    check_fail "docker create failed for ${ref}"; return
+  }
+  listing="$(docker export "${name}" | tar -t)" || {
+    check_fail "docker export failed for ${ref}"; return
+  }
+  docker rm -f "${name}" >/dev/null || true
+  [[ -n "${listing}" ]] || {
+    check_fail "docker export of ${ref} listed no file; there is nothing to search for a shell"; return
+  }
+  trimmed="$(sed 's|^\./||; s|/$||' <<<"${listing}")" || {
+    check_fail "sed failed reading the file list of ${ref}"; return
+  }
   # grep exits 1 for "found nothing"; any higher status is a failure of grep itself.
-  found="$(grep -E "^(${BIN_DIRS})/(${FORBIDDEN})$" <<<"$trimmed")" || rc=$?
+  found="$(grep -E "^(${BIN_DIRS})/(${FORBIDDEN})$" <<<"${trimmed}")" || rc=$?
   if ((rc > 1)); then
     check_fail "grep failed searching the file list of ${ref} (exit ${rc})"
-  elif [[ -n "$found" ]]; then
+  elif [[ -n "${found}" ]]; then
     check_fail "a distroless image must have no shell, package manager or fetcher; found: /${found//$'\n'/ /}"
   else
     echo "no shell: ok"
@@ -123,12 +137,12 @@ check_no_shell() {
 fence_token=""
 # close_fence — ends the ::stop-commands:: fence, once. The end token must start a line.
 close_fence() {
-  [[ -z "$fence_token" ]] || echo "::${fence_token}::"
+  [[ -z "${fence_token}" ]] || echo "::${fence_token}::"
   fence_token=""
 }
 # close_fence_hook — the exit hook: the output may stop in the middle of a line, so it starts a new one.
 close_fence_hook() {
-  [[ -z "$fence_token" ]] || echo
+  [[ -z "${fence_token}" ]] || echo
   close_fence
 }
 
@@ -137,7 +151,7 @@ close_fence_hook() {
 show_diagnostics() {
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     fence_token="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" || fence_token=""
-    if [[ -z "$fence_token" ]]; then
+    if [[ -z "${fence_token}" ]]; then
       echo "--- diagnostics left out: no random token for ::stop-commands::"
       return
     fi
@@ -151,18 +165,20 @@ show_diagnostics() {
     echo "--- last container log lines"
     docker logs --tail 20 "$1" 2>&1 || true
   } | redact_stream || true)"
-  printf '%s\n' "$diag"
+  printf '%s\n' "${diag}"
   close_fence
 }
 
 check_healthcheck() {
   local test times start interval timeout retries bound
-  test="$(docker image inspect --format '{{if .Config.Healthcheck}}{{.Config.Healthcheck.Test}}{{end}}' "$ref")" \
-    || { check_fail "docker image inspect failed reading the HEALTHCHECK of ${ref}"; return; }
-  if [[ -n "$exempt" ]]; then
+  test="$(docker image inspect --format '{{if .Config.Healthcheck}}{{.Config.Healthcheck.Test}}{{end}}' "${ref}")" ||
+    {
+      check_fail "docker image inspect failed reading the HEALTHCHECK of ${ref}"; return
+    }
+  if [[ -n "${exempt}" ]]; then
     if [[ " ${HEALTHCHECK_EXEMPT_IDS[*]} " != *" ${id} "* ]]; then
       check_fail "healthcheck_exempt is allowed only for ${HEALTHCHECK_EXEMPT_IDS[*]}, not ${id}; the HEALTHCHECK is checked"
-    elif [[ -n "$test" && "$test" != "[NONE]" ]]; then
+    elif [[ -n "${test}" && "${test}" != "[NONE]" ]]; then
       check_fail "the image declares a HEALTHCHECK, so it may not be healthcheck_exempt"
       return
     else
@@ -170,41 +186,50 @@ check_healthcheck() {
       return
     fi
   fi
-  if [[ -z "$test" || "$test" == "[NONE]" ]]; then
+  if [[ -z "${test}" || "${test}" == "[NONE]" ]]; then
     check_fail "the image declares no HEALTHCHECK"
     return
   fi
-  times="$(docker image inspect --format '{{json .Config.Healthcheck.StartPeriod}} {{json .Config.Healthcheck.Interval}} {{json .Config.Healthcheck.Timeout}} {{json .Config.Healthcheck.Retries}}' "$ref")" \
-    || { check_fail "docker image inspect failed reading the HEALTHCHECK timings of ${ref}"; return; }
-  read -r start interval timeout retries <<<"$times"
-  bound="$(wait_bound "$start" "$interval" "$timeout" "$retries")"
+  times="$(docker image inspect --format '{{json .Config.Healthcheck.StartPeriod}} {{json .Config.Healthcheck.Interval}} {{json .Config.Healthcheck.Timeout}} {{json .Config.Healthcheck.Retries}}' "${ref}")" ||
+    {
+      check_fail "docker image inspect failed reading the HEALTHCHECK timings of ${ref}"; return
+    }
+  read -r start interval timeout retries <<<"${times}"
+  bound="$(wait_bound "${start}" "${interval}" "${timeout}" "${retries}")"
 
   local name="image-checks-${id}-$$-${RANDOM}" args=() line state
-  containers+=("$name")
-  while IFS= read -r line; do [[ -z "$line" ]] || args+=(-e "$line"); done <<<"$run_env"
-  while IFS= read -r line; do [[ -z "$line" ]] || args+=("$line"); done <<<"$run_args"
-  docker run -d --name "$name" "${args[@]}" "$ref" > /dev/null || { check_fail "docker run failed for ${ref}"; return; }
+  containers+=("${name}")
+  while IFS= read -r line; do [[ -z "${line}" ]] || args+=(-e "${line}"); done <<<"${run_env}"
+  while IFS= read -r line; do [[ -z "${line}" ]] || args+=("${line}"); done <<<"${run_args}"
+  docker run -d --name "${name}" "${args[@]}" "${ref}" >/dev/null || {
+    check_fail "docker run failed for ${ref}"; return
+  }
 
   SECONDS=0
   while true; do
-    state="$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$name")" \
-      || { check_fail "docker inspect failed for the health-check container of ${ref}"; return; }
-    case "$state" in
+    state="$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "${name}")" ||
+      {
+        check_fail "docker inspect failed for the health-check container of ${ref}"; return
+      }
+    case "${state}" in
       *" healthy")
         echo "healthcheck: ok (healthy after ${SECONDS}s, bound ${bound}s)"
-        return ;;
+        return
+        ;;
       exited* | dead*)
         check_fail "the container exited before it became healthy (${state%% *})"
-        show_diagnostics "$name"
-        return ;;
+        show_diagnostics "${name}"
+        return
+        ;;
       *" unhealthy")
         check_fail "the container became unhealthy"
-        show_diagnostics "$name"
-        return ;;
+        show_diagnostics "${name}"
+        return
+        ;;
     esac
     if ((SECONDS >= bound)); then
       check_fail "the container was not healthy within ${bound}s (start period + interval x retries + timeout); state: ${state}"
-      show_diagnostics "$name"
+      show_diagnostics "${name}"
       return
     fi
     sleep "${IMAGE_CHECKS_POLL:-1}"
@@ -214,19 +239,23 @@ check_healthcheck() {
 check_labels() {
   local placeholder="" label value bad=0
   if ((strict)); then
-    placeholder="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import adopt_stamp; print(adopt_stamp.OLD_SOURCE_URL)' "$root/infra/adapt")" \
-      || { check_fail "cannot read the placeholder source URL (OLD_SOURCE_URL) from infra/adapt/adopt_stamp.py"; return; }
+    placeholder="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import adopt_stamp; print(adopt_stamp.OLD_SOURCE_URL)' "${root}/infra/adapt")" ||
+      {
+        check_fail "cannot read the placeholder source URL (OLD_SOURCE_URL) from infra/adapt/adopt_stamp.py"; return
+      }
   fi
   for label in "${LABELS[@]}"; do
-    value="$(docker image inspect --format "{{index .Config.Labels \"org.opencontainers.image.${label}\"}}" "$ref")" \
-      || { check_fail "docker image inspect failed reading the labels of ${ref}"; return; }
-    if [[ -z "$value" ]]; then
+    value="$(docker image inspect --format "{{index .Config.Labels \"org.opencontainers.image.${label}\"}}" "${ref}")" ||
+      {
+        check_fail "docker image inspect failed reading the labels of ${ref}"; return
+      }
+    if [[ -z "${value}" ]]; then
       check_fail "label org.opencontainers.image.${label} is missing or empty"
       bad=1
-    elif ((strict)) && [[ "$value" == "unknown" ]]; then
+    elif ((strict)) && [[ "${value}" == "unknown" ]]; then
       check_fail "label org.opencontainers.image.${label} is 'unknown' (strict): pass the build argument"
       bad=1
-    elif ((strict)) && [[ "$label" == "source" && "$value" == "$placeholder" ]]; then
+    elif ((strict)) && [[ "${label}" == "source" && "${value}" == "${placeholder}" ]]; then
       check_fail "label org.opencontainers.image.source is the template placeholder (strict): pass SOURCE_URL"
       bad=1
     fi
@@ -236,7 +265,9 @@ check_labels() {
 
 main() {
   case "${1:-}" in
-    -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help)
+      sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+      ;;
   esac
   set -E
   trap 'lib_err_trap "image-checks" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
@@ -251,13 +282,15 @@ main() {
   fi
   id="$1"
   ref="$2"
-  manifest="${IMAGE_CHECKS_MANIFEST:-$root/.github/container-images.yml}"
+  manifest="${IMAGE_CHECKS_MANIFEST:-${root}/.github/container-images.yml}"
   need_tool docker yq tar
   if ((strict)); then need_tool python3; fi
   local count line name
-  count="$(ID="$id" yq -r '[.images[] | select(.id == strenv(ID))] | length' "$manifest")" \
-    || { check_fail "cannot read the image manifest ${manifest} (yq failed)"; exit 1; }
-  if [[ "$count" != "1" ]]; then
+  count="$(ID="${id}" yq -r '[.images[] | select(.id == strenv(ID))] | length' "${manifest}")" ||
+    {
+      check_fail "cannot read the image manifest ${manifest} (yq failed)"; exit 1
+    }
+  if [[ "${count}" != "1" ]]; then
     check_fail "no image '${id}' in ${manifest}"
     exit 1
   fi
@@ -271,14 +304,14 @@ main() {
     case "${name^^}" in
       *PASSWORD* | *TOKEN* | *SECRET* | *KEY* | *DSN* | *CREDENTIAL* | *URL*) redact_add "${line#*=}" || true ;;
     esac
-  done <<<"$run_env"
+  done <<<"${run_env}"
   exit_hook_add cleanup
   echo "image-checks: ${id} (${ref})$( ((strict)) && echo ' [strict]')"
   check_user
   check_no_shell
   check_healthcheck
   check_labels
-  exit "$failed"
+  exit "${failed}"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

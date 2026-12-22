@@ -12,31 +12,31 @@
 
 edge_api_host_lib::compose_host() {
   local service="$1" suffix="$2" domain="$3" root="$4" preview="${5:-}" value="${EDGE_API_HOST:-}" label host
-  [[ -n "$value" ]] || return 0
-  if [[ -z "$domain" ]]; then
+  [[ -n "${value}" ]] || return 0
+  if [[ -z "${domain}" ]]; then
     echo "::error::EDGE_API_HOST needs EDGE_DOMAIN (the zone the api host is composed under)" >&2
     return 1
   fi
-  if [[ "$value" == true ]]; then
+  if [[ "${value}" == true ]]; then
     label="${service}-api${suffix}"
-    if (( ${#label} > 63 )); then
+    if ((${#label} > 63)); then
       echo "::error::EDGE_API_HOST=true composes the label '${label}' (${#label} characters); a DNS label is at most 63 characters" >&2
       return 1
     fi
-  elif [[ "$value" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
-    if [[ -n "$preview" ]]; then
+  elif [[ "${value}" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+    if [[ -n "${preview}" ]]; then
       echo "::error::EDGE_API_HOST is a DNS label, refused for a preview: every preview would share that host. It is probably set at the repository level; set it per environment, or use true so previews compose <service>-api-pr-<N>" >&2
       return 1
     fi
-    label="$value"
+    label="${value}"
   else
     echo "::error::EDGE_API_HOST is not accepted: use empty, true, or one lower-case DNS label without a dot" >&2
     return 1
   fi
   host="${label}.${domain}"
-  if [[ "$host" == "$root" ]]; then
+  if [[ "${host}" == "${root}" ]]; then
     echo "::error::EDGE_API_HOST composes the same host as the root; choose another label" >&2
     return 1
   fi
-  printf '%s\n' "$host"
+  printf '%s\n' "${host}"
 }

@@ -19,27 +19,35 @@ trap 'lib_err_trap "hadolint" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 usage() { sed -n '/^# Usage:/,/^# fails;/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 case "${1:-}" in
   "") ;;
-  -h|--help) usage; exit 0 ;;
-  *) echo "hadolint: unexpected argument: $1" >&2; usage >&2; exit 2 ;;
+  -h | --help)
+    usage; exit 0
+    ;;
+  *)
+    echo "hadolint: unexpected argument: $1" >&2
+    usage >&2; exit 2
+    ;;
 esac
-(($# <= 1)) || { echo "hadolint: unexpected argument: $2" >&2; usage >&2; exit 2; }
+(($# <= 1)) || {
+  echo "hadolint: unexpected argument: $2" >&2
+  usage >&2; exit 2
+}
 
 need_tool hadolint git sort mktemp
 
 # The names come NUL-separated (-z): git would quote a name with a non-ASCII letter otherwise.
 work="$(mktemp -d)"
-exit_hook_add rm -rf "$work"
+exit_hook_add rm -rf "${work}"
 git_rc=0
-git ls-files -z -- 'Dockerfile*' '*/Dockerfile*' 'Containerfile*' '*/Containerfile*' '*.Dockerfile' '*.dockerfile' >"$work/raw" || git_rc=$?
+git ls-files -z -- 'Dockerfile*' '*/Dockerfile*' 'Containerfile*' '*/Containerfile*' '*.Dockerfile' '*.dockerfile' >"${work}/raw" || git_rc=$?
 if ((git_rc != 0)); then
-  echo "hadolint: git ls-files failed (exit $git_rc); is this a git checkout?" >&2
+  echo "hadolint: git ls-files failed (exit ${git_rc}); is this a git checkout?" >&2
   exit 1
 fi
-LC_ALL=C sort -zu "$work/raw" >"$work/sorted"
-mapfile -d '' -t listed <"$work/sorted"
+LC_ALL=C sort -zu "${work}/raw" >"${work}/sorted"
+mapfile -d '' -t listed <"${work}/sorted"
 files=()
 for f in ${listed[@]+"${listed[@]}"}; do
-  [[ "$f" =~ \.(md|markdown|txt|rst|adoc)$ ]] || files+=("$f")
+  [[ "${f}" =~ \.(md|markdown|txt|rst|adoc)$ ]] || files+=("${f}")
 done
 if ((${#files[@]} == 0)); then
   echo "hadolint: no tracked Dockerfiles" >&2
@@ -48,4 +56,4 @@ fi
 echo "hadolint: ${#files[@]} Dockerfile(s)"
 lint_rc=0
 hadolint "${files[@]}" || lint_rc=$? # hadolint's own report and exit code are the verdict
-exit "$lint_rc"
+exit "${lint_rc}"

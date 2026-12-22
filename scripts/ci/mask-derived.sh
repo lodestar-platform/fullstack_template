@@ -29,49 +29,56 @@ trap 'echo "::error::mask-derived.sh: failed at line ${LINENO} (exit $?)" >&2' E
 usage() { printf '%s\n' 'usage: mask-derived.sh [-h]' \
   '  prints ::add-mask:: lines for what GCP_WIF_PROVIDER, DRIFT_WIF_PROVIDER, GCP_DEPLOYER_SA, DRIFT_SA' \
   '  (with GCP_PROJECT_ID) and TRUSTED_PROXY_CIDRS derive from a secret; takes no other argument'; }
-if (( $# > 0 )); then
+if (($# > 0)); then
   case "$1" in
-    -h|--help) usage; exit 0 ;;
-    *) usage >&2; exit 2 ;;
+    -h | --help)
+      usage; exit 0
+      ;;
+    *)
+      usage >&2; exit 2
+      ;;
   esac
 fi
 
 # Prints a mask; returns 1 (and prints nothing) for a value shorter than 5 characters.
-emit() { (( ${#1} >= 5 )) || return 1; echo "::add-mask::$1"; }
+emit() {
+  ((${#1} >= 5)) || return 1
+  echo "::add-mask::$1"
+}
 unknown() { echo "::warning::mask-derived.sh: ${1} is set but holds no part this script can mask" >&2; }
 
 for v in GCP_WIF_PROVIDER DRIFT_WIF_PROVIDER; do
   [[ -n "${!v:-}" ]] || continue
   if [[ "${!v}" =~ projects/([0-9]+)/ ]]; then
-    emit "${BASH_REMATCH[1]}" || unknown "$v"
+    emit "${BASH_REMATCH[1]}" || unknown "${v}"
   else
-    unknown "$v"
+    unknown "${v}"
   fi
 done
 for v in GCP_DEPLOYER_SA DRIFT_SA; do
   [[ -n "${!v:-}" ]] || continue
   sa="${!v}" handled=0 agent=0
   # A name that is exactly service-<number> gives the number, and the part after the @ is masked as well.
-  if [[ "$sa" =~ (^|[^-a-z0-9._])service-([0-9]+)@ ]]; then
+  if [[ "${sa}" =~ (^|[^-a-z0-9._])service-([0-9]+)@ ]]; then
     agent=1
     ! emit "${BASH_REMATCH[2]}" || handled=1
   fi
-  if [[ "$sa" =~ @([a-z][-a-z0-9.:]*[a-z0-9])\.iam\.gserviceaccount\.com ]] \
-    || [[ "$sa" =~ (^|[^-a-z0-9.:])([a-z][-a-z0-9.:]*[a-z0-9])@appspot\.gserviceaccount\.com ]]; then
+  if [[ "${sa}" =~ @([a-z][-a-z0-9.:]*[a-z0-9])\.iam\.gserviceaccount\.com ]] ||
+    [[ "${sa}" =~ (^|[^-a-z0-9.:])([a-z][-a-z0-9.:]*[a-z0-9])@appspot\.gserviceaccount\.com ]]; then
     project="${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}"
-    if [[ "$project" == "${GCP_PROJECT_ID:-}" ]]; then
+    if [[ "${project}" == "${GCP_PROJECT_ID:-}" ]]; then
       handled=1
-    elif (( ! agent )) || [[ "$project" != gcp-sa-* ]]; then
-      ! emit "$project" || handled=1
+    elif ((! agent)) || [[ "${project}" != gcp-sa-* ]]; then
+      ! emit "${project}" || handled=1
     fi
-  elif [[ "$sa" =~ ([0-9]+)-compute@developer\.gserviceaccount\.com ]] \
-    || [[ "$sa" =~ ([0-9]+)@cloudservices\.gserviceaccount\.com ]]; then
+  elif [[ "${sa}" =~ ([0-9]+)-compute@developer\.gserviceaccount\.com ]] ||
+    [[ "${sa}" =~ ([0-9]+)@cloudservices\.gserviceaccount\.com ]]; then
     ! emit "${BASH_REMATCH[1]}" || handled=1
   fi
-  (( handled )) || unknown "$v"
+  ((handled)) || unknown "${v}"
 done
 if [[ -n "${TRUSTED_PROXY_CIDRS:-}" ]]; then
-  command -v python3 > /dev/null || {
+  command -v python3 >/dev/null || {
     echo "::error::TRUSTED_PROXY_CIDRS cannot be masked: python3 is not installed here" >&2
     exit 127
   }
@@ -102,15 +109,15 @@ for raw in re.split(r"[,\r\n]+", os.environ["TRUSTED_PROXY_CIDRS"]):
   }
   skipped=0 count=0
   while IFS= read -r item; do
-    case "$item" in
+    case "${item}" in
       =) count=$((count + 1)) ;;
       +*) emit "${item:1}" || true ;;
       -) skipped=$((skipped + 1)) ;;
     esac
-  done <<< "$items"
-  if (( count == 0 )); then
+  done <<<"${items}"
+  if ((count == 0)); then
     unknown TRUSTED_PROXY_CIDRS
-  elif (( skipped > 0 )); then
+  elif ((skipped > 0)); then
     echo "::warning::mask-derived.sh: TRUSTED_PROXY_CIDRS has ${skipped} item(s) that give no mask (not an IP network, or too short)" >&2
   fi
 fi

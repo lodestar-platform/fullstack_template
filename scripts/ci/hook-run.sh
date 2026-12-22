@@ -12,7 +12,9 @@
 set -Eeuo pipefail
 
 case "${1:-}" in
-  -h|--help) [[ $# -eq 1 ]] && { sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0; } ;;
+  -h | --help) [[ $# -eq 1 ]] && {
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+  } ;;
 esac
 (($# >= 2)) || {
   echo "usage: hook-run.sh TOOL CMD..." >&2
@@ -20,21 +22,21 @@ esac
 }
 
 top="$(git rev-parse --show-toplevel)" || exit 1 # git says why; an empty top would make cd "" succeed on bash before 5.3
-cd "$top"
-PATH="$PWD/.venv/bin:$PWD/.tools/bin:$PATH"
+cd "${top}"
+PATH="${PWD}/.venv/bin:${PWD}/.tools/bin:${PATH}"
 # pnpm's state file (its update check) under .tools, never under $HOME (as the Makefile runs it).
-XDG_STATE_HOME="$PWD/.tools/pnpm/state"
+XDG_STATE_HOME="${PWD}/.tools/pnpm/state"
 export PATH XDG_STATE_HOME
 
 tool="$1"
 shift
-if ! command -v "$tool" >/dev/null 2>&1; then
-  case "$tool" in
+if ! command -v "${tool}" >/dev/null 2>&1; then
+  case "${tool}" in
     ruff) hint="make python-install-dev" ;;
     pnpm) hint="scripts/tools.sh install node pnpm, then pnpm --dir frontend install --frozen-lockfile" ;;
-    *) hint="scripts/tools.sh install $tool" ;;
+    *) hint="scripts/tools.sh install ${tool}" ;;
   esac
-  echo "hook: $tool not found; run: $hint" >&2
+  echo "hook: ${tool} not found; run: ${hint}" >&2
   exit 127
 fi
 exec "$@"

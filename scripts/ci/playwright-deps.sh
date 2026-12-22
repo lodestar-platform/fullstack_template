@@ -22,18 +22,22 @@ source "${here}/../lib/common.sh"
 trap 'lib_err_trap "playwright-deps" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
-  -h|--help) echo "Usage: playwright-deps.sh      (CI only: writes an apt drop-in, then installs Playwright's Chromium system dependencies)"; exit 0 ;;
+  -h | --help)
+    echo "Usage: playwright-deps.sh      (CI only: writes an apt drop-in, then installs Playwright's Chromium system dependencies)"; exit 0
+    ;;
 esac
-if (( $# > 0 )); then
+if (($# > 0)); then
   fail "playwright-deps.sh takes no argument"
   exit 2
 fi
-[[ "${GITHUB_ACTIONS:-}" == "true" ]] || { fail "playwright-deps.sh: runs on a GitHub Actions runner only; it changes apt's configuration"; exit 2; }
+[[ "${GITHUB_ACTIONS:-}" == "true" ]] || {
+  fail "playwright-deps.sh: runs on a GitHub Actions runner only; it changes apt's configuration"; exit 2
+}
 need_tool sudo pnpm
 conf_dir="${APT_CONF_DIR:-/etc/apt/apt.conf.d}"
 
 # Rewriting the same file is harmless.
-sudo tee "${conf_dir}/80-ci-network" > /dev/null <<'CONF'
+sudo tee "${conf_dir}/80-ci-network" >/dev/null <<'CONF'
 // A retry waits for the previous attempt's apt-get (it may outlive its timeout) instead of failing on the dpkg lock.
 DPkg::Lock::Timeout "600";
 // A mirror that drops a download gets retried by apt itself.

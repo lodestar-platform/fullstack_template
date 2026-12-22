@@ -68,7 +68,7 @@ trap 'lib_err_trap "db-backup" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # refuses to start when EXIT, INT or TERM already hold a trap. So start it now with a no-op hook, before
 # the traps below, which then replace the library's. on_exit calls `summary` itself.
 exit_hook_add true
-trap - HUP   # the library's HUP trap would skip the clean-up below; HUP keeps its default, as before
+trap - HUP # the library's HUP trap would skip the clean-up below; HUP keeps its default, as before
 # standard S51: INT, TERM and EXIT keep their own traps instead of exit_hook_add's. The library runs a hook
 # in a subshell after the fact, which cannot (1) name the failing STEP and print the `kubectl delete` that
 # removes the kept objects, (2) remove the half-copied dump before the clean-up, (3) keep the "interrupted"
@@ -81,9 +81,10 @@ drop_partial() {
   if [ "${COPY_STARTED}" = "true" ] && [ -n "${TMP_FILE}" ]; then rm -f "${TMP_FILE}" || true; fi
 }
 on_signal() {
-  trap '' INT TERM   # a second signal must not cut the clean-up short
+  trap '' INT TERM # a second signal must not cut the clean-up short
   INTERRUPTED="true"
-  echo; log_err "interrupted — aborting"
+  echo
+  log_err "interrupted — aborting"
   drop_partial
   cleanup_backup || true
   exit "$1"
@@ -137,21 +138,45 @@ EOF
 }
 
 # ---- Flags ------------------------------------------------------------------
-ORIG_ARGS=("$@")   # the run banner shows the command as typed
+ORIG_ARGS=("$@") # the run banner shows the command as typed
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
-    -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
-    --cronjob)       CRONJOB="$2"; shift 2 ;;
-    --pvc)           PVC="$2"; shift 2 ;;
-    --mount)         MOUNT="$2"; shift 2 ;;
-    --dest)          DEST="$2"; shift 2 ;;
-    --fetch-image)   FETCH_IMAGE="$2"; shift 2 ;;
-    --no-cleanup)    CLEANUP="false"; shift ;;
-    --timeout)       TIMEOUT_SECONDS="$2"; shift 2 ;;
-    --dry-run)       DRY_RUN="true"; shift ;;
-    -v|--verbose)    lib_verbose_on; shift ;;
-    -h|--help)       print_usage; exit 0 ;;
+    -e | --env)
+      DEPLOY_ENV="$2"; shift 2
+      ;;
+    -n | --namespace)
+      NAMESPACE="$2"; shift 2
+      ;;
+    --cronjob)
+      CRONJOB="$2"; shift 2
+      ;;
+    --pvc)
+      PVC="$2"; shift 2
+      ;;
+    --mount)
+      MOUNT="$2"; shift 2
+      ;;
+    --dest)
+      DEST="$2"; shift 2
+      ;;
+    --fetch-image)
+      FETCH_IMAGE="$2"; shift 2
+      ;;
+    --no-cleanup)
+      CLEANUP="false"; shift
+      ;;
+    --timeout)
+      TIMEOUT_SECONDS="$2"; shift 2
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift
+      ;;
+    -v | --verbose)
+      lib_verbose_on; shift
+      ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
@@ -165,7 +190,8 @@ next_step() {
   STEP="$1"
   [ "${DRY_RUN}" != "true" ] || return 0
   if [ "${STEP_OPEN}" = "true" ]; then step_end; fi
-  step_begin "$1"; STEP_OPEN="true"
+  step_begin "$1"
+  STEP_OPEN="true"
 }
 
 # ---- Resolve namespace (override > chart convention > services.yaml) ---------
@@ -185,7 +211,7 @@ resolve_namespace() {
 import sys, yaml
 print((yaml.safe_load(open(sys.argv[1])) or {}).get("namespace", "") or "")
 PY
-)"
+  )"
   [ -n "${base}" ] || die "no namespace: pass --namespace or --env"
   [[ "${base}" == *-db ]] || base="${base}-db"
   NAMESPACE="${base}"
@@ -255,7 +281,10 @@ FETCH_POD="backup-fetch-${STAMP}"
 # ---- 1. trigger -------------------------------------------------------------
 # The context is read on a live run only (a dry run calls no kubectl). Never a user or a connection string.
 CONTEXT="(dry run)"
-if [ "${DRY_RUN}" != "true" ]; then CONTEXT="$(run_read kubectl config current-context 2>/dev/null || true)"; CONTEXT="${CONTEXT:-unknown}"; fi
+if [ "${DRY_RUN}" != "true" ]; then
+  CONTEXT="$(run_read kubectl config current-context 2>/dev/null || true)"
+  CONTEXT="${CONTEXT:-unknown}"
+fi
 run_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}  context=${CONTEXT}  out=${DEST}" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 next_step "trigger"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
@@ -268,7 +297,7 @@ next_step "wait for the Job"
 log_step "waiting up to ${TIMEOUT_SECONDS}s for ${JOB_NAME} to complete"
 # S95: a wait must not run in a dry run, so it stays on run
 if ! run kubectl wait -n "${NAMESPACE}" --for=condition=complete \
-        "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
+  "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
   log_err "backup job ${JOB_NAME} did not complete — inspect with:"
   log_meta "  kubectl -n ${NAMESPACE} logs job/${JOB_NAME}"
   die "backup job failed"
@@ -287,7 +316,7 @@ next_step "fetch pod"
 # A dump holds the whole database: a directory made here is 0700 (mode set, not the caller's umask); an existing one
 # keeps its mode, with a warning when group or others can write to it (ls -l fields 6 and 9; the same on Linux and macOS).
 if [ -d "${DEST}" ]; then
-  dest_mode="$(ls -ldL -- "${DEST}")"   # -L: a symlinked --dest is judged by its target; a sticky directory (t, T) is not warned about
+  dest_mode="$(ls -ldL -- "${DEST}")" # -L: a symlinked --dest is judged by its target; a sticky directory (t, T) is not warned about
   if { [ "${dest_mode:5:1}" = "w" ] || [ "${dest_mode:8:1}" = "w" ]; } && [ "${dest_mode:9:1}" != "t" ] && [ "${dest_mode:9:1}" != "T" ]; then
     log_warn "${DEST} is writable by group or others: they can replace or delete the dump (chmod go-w it)"
   fi
@@ -305,7 +334,7 @@ affinity_field=""
 POD_MADE="true"
 log_step "starting fetch pod ${FETCH_POD} (image ${FETCH_IMAGE})"
 run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
-    --restart=Never ${KC_LIMIT:+"${KC_LIMIT}"} --overrides="{
+  --restart=Never ${KC_LIMIT:+"${KC_LIMIT}"} --overrides="{
       \"spec\":{${affinity_field}
         \"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":10001,\"runAsGroup\":999,\"fsGroup\":999,
           \"seccompProfile\":{\"type\":\"RuntimeDefault\"}},
@@ -325,7 +354,7 @@ run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- ls -1 "${MOUNT}" || true
 
 # Copy the newest .sql.gz (or .dump) out of the volume.
 dump="$(run kubectl exec -n "${NAMESPACE}" "${FETCH_POD}" -- \
-          sh -c 'ls -1t '"${MOUNT}"'/*.sql.gz '"${MOUNT}"'/*.dump 2>/dev/null | head -n1' || true)"
+  sh -c 'ls -1t '"${MOUNT}"'/*.sql.gz '"${MOUNT}"'/*.dump 2>/dev/null | head -n1' || true)"
 [ -n "${dump}" ] || die "no backup file found in ${MOUNT} (check the job ran)"
 log_info "fetching ${dump}"
 next_step "copy the dump"
@@ -343,22 +372,29 @@ remote_size="${remote_size//[[:space:]]/}"
 # 0 and the size matches. An earlier dump with the final name is replaced only by that rename. The subshell ignores
 # INT and TERM so Ctrl-C cannot land between the file being made and TMP_FILE being set.
 COPY_STARTED="true"
-TMP_FILE="$(trap '' INT TERM; mktemp "${DEST}/.$(basename "${dump}").XXXXXX")"
+TMP_FILE="$(
+  trap '' INT TERM
+  mktemp "${DEST}/.$(basename "${dump}").XXXXXX"
+)"
 run kubectl cp -n "${NAMESPACE}" "${FETCH_POD}:${dump}" "${TMP_FILE}"
 [ -s "${TMP_FILE}" ] || die "copy failed"
 if [[ "${remote_size}" =~ ^[0-9]+$ ]]; then
-  local_size="$(wc -c < "${TMP_FILE}")"; local_size="$((local_size))"   # BSD wc pads with spaces
+  local_size="$(wc -c <"${TMP_FILE}")"
+  local_size="$((local_size))" # BSD wc pads with spaces
   [ "${local_size}" -eq "$((10#${remote_size}))" ] || die "copy incomplete: ${local_size} of ${remote_size} bytes"
 else
   log_warn "could not read the size of ${dump} in the Pod: the copy is not checked against it"
 fi
-[ ! -d "${DEST_FILE}" ] || die "${DEST_FILE} is a directory"   # again: one may have appeared during the copy
+[ ! -d "${DEST_FILE}" ] || die "${DEST_FILE} is a directory" # again: one may have appeared during the copy
 mv -f -- "${TMP_FILE}" "${DEST_FILE}"
-COPY_STARTED="false"   # the dump is finished: no signal removes anything from here on
+COPY_STARTED="false" # the dump is finished: no signal removes anything from here on
 log_ok "backup saved to ${DEST_FILE}"
 
 # ---- 4. done ---------------------------------------------------------------
-if [ "${STEP_OPEN}" = "true" ]; then step_end; STEP_OPEN="false"; fi
-BACKUP_OK="true"   # arms the EXIT trap to clean up the Job + fetch pod
+if [ "${STEP_OPEN}" = "true" ]; then
+  step_end
+  STEP_OPEN="false"
+fi
+BACKUP_OK="true" # arms the EXIT trap to clean up the Job + fetch pod
 log_ok "db-backup complete → ${DEST_FILE}"
 if [ "${CLEANUP}" = "true" ]; then log_meta "Job + fetch pod removed (--no-cleanup to keep them)"; fi
