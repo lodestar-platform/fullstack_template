@@ -39,9 +39,10 @@ JUSTIFICATIONS = {
 # cleanup registry, fixed-string checksum match. Three more: sbom-generate.sh,
 # scan-vulnerabilities.sh and scan-licenses.sh: -v logs the scanner commands (arguments quoted,
 # credentials hidden) instead of set -x. Two more: tools-install.sh and verify-image-digest.sh
-# print their usage for -h and --help (_helpers.sh gained a comment).
+# print their usage for -h and --help (_helpers.sh gained a comment). Then _helpers.sh once more: a
+# secret loaded from .env.local is hidden in its messages; mask_conn hides every URL password form.
 FROZEN_BLOBS = {
-    "_helpers.sh": "89abd4fc310ef5cee3184bd983563341519defc4",
+    "_helpers.sh": "538b1142b0f4f31505b17caa3875587c37aa3a34",
     "sbom-generate.sh": "cf5af25e4315e6cc2bba486154e658c9200f820a",
     "scan-vulnerabilities.sh": "d6ea6436c31d8899434cfe5b38974764848cf395",
     "scan-licenses.sh": "a91911042fc0996171da90ab1600d26d6bcae9dc",

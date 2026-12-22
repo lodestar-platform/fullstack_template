@@ -111,6 +111,19 @@ cp .env.local.example .env.local
 
 Values loaded from `.env.local` are **never sourced** (parsed, not executed).
 
+A value that may be secret is **hidden** in the runner's messages: it prints as `***` in `log`, `warn`,
+`error`, `success`, `die`, the `ui::` functions and the line the error trap prints for a failed command.
+It is hidden when its key has a word of `PASSWORD`, `PASSWD`, `PASS`, `PWD`, `TOKEN`, `SECRET`, `KEY`,
+`APIKEY`, `DSN` or `CREDENTIAL` (`API_TOKEN`, `DB_PASSWORD`), and for any value that is a URL, the
+password in it (`postgresql://app:pw@db/app`, or `?password=pw`). A value of `true`, `false`, `yes`,
+`no`, `on`, `off`, `none` or `null`, a value shorter than 4 characters, and a key that ends in `_FILE`,
+`_DIR`, `_PATH`, `_NAME`, `_ID`, `_TYPE` or the like are never hidden. `REGISTRY` and
+`GITHUB_REPOSITORY` are not hidden because of their key; text in them that equals a hidden secret, and a
+password inside a URL, are still hidden. A dry run hides them in the commands it prints, and the warning for
+an invalid line names the file and the line number, never the text. A script of your own that sources `_helpers.sh` can hide more with
+`helpers_redact_add VALUE` and `helpers_redact_add_url URL`; `mask_conn URL` prints a URL with its
+password as `****`.
+
 ## Subcommands
 
 | Subcommand | What it does |
