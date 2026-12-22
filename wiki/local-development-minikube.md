@@ -608,7 +608,7 @@ kubectl port-forward -n monitoring svc/monitoring-kube-prometheus-prometheus 909
 
 In `edge.mode: ingress` the chart renders an Ingress (deploy with
 `--set edge.mode=ingress --set-json 'edge.namespaceSelector={"kubernetes.io/metadata.name":"ingress-nginx"}'`;
-`values.local.yaml` sets `edge.mode: tunnel`, so a local deploy renders no edge object). For local HTTPS, `certs-local.sh` wires
+`k8s-env.sh apply --env local` sets `edge.mode: tunnel`, so a local deploy renders no edge object). For local HTTPS, `certs-local.sh` wires
 a cert-manager `selfsigned` ClusterIssuer (the script renders it) to the chart's Ingress TLS
 `secretName` + hosts. **Manual** for the addon; **script** for the cert wiring.
 
@@ -734,10 +734,9 @@ make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/your-service-name/
 
 ### `no matches for kind "HTTPRoute"` on deploy
 
-The cluster has no Gateway API, and the release asked for an HTTPRoute. `values.local.yaml` sets
-`edge.mode: tunnel`, which renders none: deploy with `-f charts/your-service-name/values.local.yaml`
-(`./scripts/k8s-env.sh apply --env local` does), or add `--set edge.mode=tunnel` to your own
-`helm` command.
+The cluster has no Gateway API, and the release asked for an HTTPRoute. `./scripts/k8s-env.sh apply --env local`
+(and `make k8s-apply DEPLOY_ENV=local`) adds `--set edge.mode=tunnel`, which renders none. There is then no
+route: reach the app with `kubectl port-forward`. With your own `helm` command, add `--set edge.mode=tunnel`.
 
 ### `certs-local.sh`: `cert-manager is not installed in this cluster`
 

@@ -217,6 +217,19 @@ one_second_sleeps() { grep -cx 1 "$BATS_TEST_TMPDIR/sleeps" || true; }
   [[ "$output" == *"ERROR: backend health failed"* ]]
 }
 
+@test "check 5 creates the port-forward's log before kubectl starts: the wait never reads a missing file" {
+  # The shell opens a background command's log in the child, so a busy machine could read it too early.
+  # The DEBUG trap looks at the moment the forward is started, before that child exists.
+  export STUB_SEEN="$BATS_TEST_TMPDIR/seen"; : > "$STUB_SEEN"
+  cat > "$BATS_TEST_TMPDIR/debug.sh" <<'TRAP'
+set -T
+trap 'case "$BASH_COMMAND" in *port-forward*) if [[ -n "${log-}" ]]; then if [[ -e "$log" ]]; then echo there; else echo missing; fi >> "$STUB_SEEN"; fi ;; esac' DEBUG
+TRAP
+  BASH_ENV="$BATS_TEST_TMPDIR/debug.sh" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$(sort "$STUB_SEEN" | uniq -c | tr -s ' ')" = " 2 there" ]
+}
+
 @test "check 5 fails when the frontend health route fails" {
   STUB_HTTP_500="pod-frontend" run bash "$SCRIPT"
   [ "$status" -eq 1 ]
