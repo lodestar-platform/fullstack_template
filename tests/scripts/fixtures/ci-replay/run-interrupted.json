@@ -1,0 +1,12 @@
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "⭐ Run Set up job", "step": "Set up job", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "  ✅  Success - Set up job", "step": "Set up job", "stepResult": "success", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "⭐ Run Main echo started; sleep 60", "stage": "Main", "step": "echo started; sleep 60", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "started\n", "raw_output": true, "stage": "Main", "step": "echo started; sleep 60", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "Reevaluate condition  due to cancellation", "stage": "Main", "step": "echo started; sleep 60", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "Result condition keepStepRunning=false", "stage": "Main", "step": "echo started; sleep 60", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "  ❌  Failure - Main echo started; sleep 60 [68.132444ms]", "stage": "Main", "step": "echo started; sleep 60", "stepResult": "failure", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "error", "matrix": {}, "msg": "context canceled", "stage": "Main", "step": "echo started; sleep 60", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "⭐ Run Complete job", "step": "Complete job", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "Cleaning up container for job long", "step": "Complete job", "time": "2026-12-19T09:58:18+01:00"}
+{"job": "fixture2/long", "jobID": "long", "level": "info", "matrix": {}, "msg": "  ✅  Success - Complete job", "step": "Complete job", "stepResult": "success", "time": "2026-12-19T09:58:19+01:00"}
+{"job": "fixture2/long", "jobID": "long", "jobResult": "failure", "level": "info", "matrix": {}, "msg": "🏁  Job failed", "time": "2026-12-19T09:58:19+01:00"}

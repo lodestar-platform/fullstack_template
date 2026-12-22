@@ -9,6 +9,7 @@ GitHub Actions workflows: what runs when, what blocks a merge, how an image is b
 - [Overview](#overview)
 - [Workflow map](#workflow-map)
 - [Triggers and gates](#triggers-and-gates)
+- [Replay a CI job locally](#replay-a-ci-job-locally)
 - [Advisory vs blocking](#advisory-vs-blocking)
 - [Image operations](#image-operations)
 - [Deploy chain](#deploy-chain)
@@ -85,6 +86,103 @@ flowchart LR
 - **The required checks are `CI OK` and `PR title (Conventional Commits)`.** `CI OK` depends on every blocking job and fails on any result other than success. On a pull request `backend`, `frontend`, `pins` and `docs-site` may be skipped (their path filter), `image-plan`, `images` and `kind` may be skipped on any event (they run on pull requests only, behind their path filters), and `live`'s result is ignored (it is advisory there). See [GitHub repository settings](./github-repository-settings.md#required-status-checks).
 - **A fork's pull request** gets a read-only token and no secrets, never pushes an image and never reaches a deploy job. Workflows never use `pull_request_target`, and every workflow starts from `permissions: {}` with job-level grants.
 - **Concurrency.** A pull request run cancels the previous run of the same pull request (its group is the pull request number, never shared with a push, a tag or a manual run); an event on a pull request merged into the default branch, such as the release bot relabelling the release pull request, runs no job and has a group of its own (the number plus `-merged`), so it cancels no open run, and `CI OK` ends skipped (a closed, unmerged pull request, or one merged into another branch, still runs everything: it can be reopened, and its head commit may be another pull request's head); release, deploy and DAST runs are never cancelled mid-flight.
+
+## Replay a CI job locally
+
+You can run a job of `ci.yml` on your computer before you push. [`act`](https://github.com/nektos/act) reads the workflow and runs the job in a Docker container; [`scripts/ci-replay.sh`](../scripts/ci-replay.sh) adds the plan, the checks around the run and an honest result. Why `act`, and which flags are always on: [ADR-0048](./adr/0048-replay-ci-with-act.md).
+
+What you need: Docker (running), `act` (pinned in `mise.toml`; `make tools` installs it into `.tools/bin`), `git`, `jq`, `yq` (mikefarah, v4), and for `run` also `flock`, `timeout` and `python3`. The runner image takes about 2 GB, and a run needs 10 GB free in Docker's data folder (see "Disk space" below). The first `run` builds the image once, from a local file, so it needs the network; it is named by the content of [`scripts/ci/ci-replay.Dockerfile`](../scripts/ci/ci-replay.Dockerfile), so a changed file builds a new one. `plan` needs no image and starts no container.
+
+The `make` targets are short forms: `make ci-replay-plan [BASE=ref]` is `plan --base ref`; `make ci-replay JOB=backend/lint [BASE=ref] [ARGS='--port 5432=55432']` is `run backend/lint --base ref --port 5432=55432`, and `JOB=all` is `run --all`. Without `JOB` the target prints the usage and exits 2.
+
+### Which jobs would my pull request start?
+
+```bash
+scripts/ci-replay.sh plan                 # HEAD against the tip of origin's default branch
+scripts/ci-replay.sh plan --base REF      # against another commit
+```
+
+`plan` prints one line per job in `ci.yml`'s order, so you know before you push which jobs GitHub starts and which of them `act` could replay on your computer. It starts no container and pulls no image. `act`'s dry run judges every condition on a copy of `ci.yml` whose steps are emptied and whose `changes` job holds the answers of [`scripts/ci/changes.sh`](../scripts/ci/changes.sh) for your change; both files are read from a throwaway clone at the merge commit of the base and `HEAD` (what GitHub checks out for a pull request), so uncommitted changes are not in the plan (it says so). `plan` runs the `scripts/ci/changes.sh` and `scripts/lib/common.sh` of that clone on your computer, with your rights; when one of them is neither the base's version nor this tool's own copy, it stops with exit 2 and the file's name (read the file, then run again with `--trust-head`; `plan` and `run` take the option, and `make` passes it in `ARGS`). A job of a reusable workflow is `caller/job`; a matrix leg ends in its first matrix value.
+
+```text
+JOB                     REPLAY   WHY
+changes                 no       answered by scripts/ci/changes.sh, not run
+backend/lint            yes      backend
+backend/unit (3.12)     yes      backend
+security/gitleaks       yes      always
+pins                    skipped  needs.changes.outputs.pins == 'true'
+workflows               partly   reads github.token
+hadolint                yes      always
+images                  skipped  github.event_name == 'pull_request' && needs.changes.outputs.images...
+ci-ok                   no       only sums up the other jobs
+```
+
+- `yes`: a replay can run it; WHY names the path filters that chose it, or `always`.
+- `partly`: it reads `secrets.*` (also `secrets['X']`, `secrets[matrix.key]`, `toJSON(secrets)`, in any case of letters, a workflow-level `env:`, or the `with:` and `secrets:` of the job that calls it) or `github.token`, or uses CodeQL or dependency review, which talk to GitHub.
+- `no`: it needs Docker (`renovate`, `images`, `kind`), only sums up the others (`ci-ok`), is answered by the script (`changes`), or is refused: a `container`, `services` or single service that is one `fromJSON`, any `volumes` key of a container or a service that is not empty, a job of a called workflow that has `uses` (it calls another workflow, which nobody checks), or `options` that are not only words `--health-NAME VALUE` or `--health-NAME=VALUE` (VALUE: a bare word of letters, digits and `_ . / : = @ , -` that does not begin with `-`, or a quoted text without backslash, backtick, `$` or inner quote). Only what is known to be harmless is allowed; anything else would give the job a folder, a Docker volume (a named one is the developer's own data) or more rights than GitHub gives it. WHY names the key and the first word that does not fit. `run JOB` exits 2 with the job and the key; a job that `plan` calls `skipped` is checked in the same way, because `run GROUP` may run it after all.
+- `skipped`: its condition is false for this change; WHY is the condition.
+
+The script refuses to start when a token or cloud credential is set in your environment (it names the variable, never the value), and `act` gets an empty `GITHUB_TOKEN`, a stand-in `gh` and a sandbox `HOME`. Exit codes: 0 done; 1 `act` failed or a job has no result; 2 wrong use, an unsafe environment, REF is no commit, no difference between REF and HEAD, or a merge conflict; 127 a tool is missing.
+
+`plan` and `run` read the workflows from the **merge commit** of the base and `HEAD` (GitHub's `github.sha` for a pull request; `api-compat` stops without it). A workflow file (`ci.yml` or one it calls) that is not a regular file in the merge commit, such as a link, stops it with exit 2. A merge conflict stops the script with exit 2, as GitHub starts no pull request workflow then either. `--event push` runs `HEAD` itself with every answer true.
+
+### Run one job
+
+```bash
+scripts/ci-replay.sh run hadolint                # a top job
+scripts/ci-replay.sh run backend/lint            # one job of a reusable workflow
+scripts/ci-replay.sh run backend                 # all of its jobs
+scripts/ci-replay.sh run backend/unit --matrix python-version:3.13
+scripts/ci-replay.sh run --all                   # every yes and partly job, one after the other
+```
+
+Options: `--base REF`, `--var-file FILE`, `--matrix KEY:VALUE` (the key and the value must both fit a leg, else exit 2; values are written as JSON, so `experimental:false`; several `--matrix` options keep the legs that fit all of them), `--event pull_request|push`, `--timeout MINUTES` (default 60), `--port OLD=NEW` (repeatable) and `--out DIR` (default: a new folder below your state folder; the script prints it; a folder that is not empty is refused with exit 2). It needs `docker`, `flock`, `timeout` and `python3` as well. The first run builds the runner image from [`scripts/ci/ci-replay.Dockerfile`](../scripts/ci/ci-replay.Dockerfile) (the network is needed once); it is named by the content of the file. The image is GitHub's runner as far as real jobs showed: the user `runner` (uid 1001, sudo without a password), `jq` 1.7, PyYAML for the system Python, `column`, `ss` and a UTF-8 locale. As `root` the tests that check a refusal for root would fail or skip themselves, and a green run would have checked less than GitHub.
+
+Ports: a job with `services` runs on the host's network (so it reaches everything on your computer that listens on 127.0.0.1), because its steps reach the service at `127.0.0.1:PORT`; every other job stays on the bridge network, and the script says which one it used. Before `act` starts, the host port of each service of the job (and of every nested job of a group) is tried on `127.0.0.1` and on all addresses (a range such as `5000-5002:5000-5002` port by port, and `[::1]:5432:5432` as well; `127.0.0.1::5432` has a random host port and is not tried). A port that cannot be tried (no right to it, or a form the script does not read, such as `${{ … }}`) is never called free: the job runs, and its reason says `port N of service S not checked`; Docker itself refuses a taken port. A taken port gives the result `port-taken` with the job, the service and the port, and the hint `--port 5432=55432`; `act` does not start and the exit is 1 (with `--all` the other jobs go on). `--port OLD=NEW` changes the generated workflow only, never the clone: the host side in `services.*.ports`, and `127.0.0.1:OLD` and `localhost:OLD` in `env` values of the workflow, the job and its steps. A `run:` or `with:` text of the job that names `:OLD` too is refused with exit 2 and the step's name, because the change would be incomplete; so is an `OLD` that no service of the chosen job uses (with `--all`: that no job to be run uses; the exit is 2 before the first run).
+
+Disk space: before the image is built, Docker's data folder (`docker info --format '{{.DockerRootDir}}'`) needs 10 GB free and the scratch folder 2 GB, or the exit is 2 and the message names the place, what is free and what is needed. `--min-free GB` changes the first number only. While `act` runs the script looks at both places every 5 seconds; below 1 GB it stops `act` with SIGINT (`act` removes its container) and the result is `no-result` with the place. `No space left on device` in the output is `no-result` as well. One helper process does the looking; it ends with `act`, and also after Ctrl-C, TERM, a timeout or a normal end.
+
+`act` always mounts its own Docker volume `act-toolcache`, which stays between replays; after replaying code you do not trust, remove it with `docker volume rm act-toolcache`. `--dry-run`, `--yes` and `-q` are refused with exit 2 (nothing reads them).
+
+The limit of all these refusals: they catch mistakes and simple tricks, and they are no sandbox against someone who wants to do harm. The replayed code runs in a container with network access, in `act`'s own tool cache, and a job with `services` on the host's network. Replay a commit only when you would also run `make test` on it, and leave the pull request of a stranger to GitHub's runners. When you check such a pull request out, the script itself is theirs as well. A workflow with a merge key (`<<`) is refused with exit 2, because `yq`, `jq` and `act` read it in different ways and GitHub's syntax has none; a call of a workflow of another repository (`owner/repo/path@ref`) is refused with exit 2, because `act` would fetch it and run it unchecked.
+
+Counts: a scanner that scanned nothing must not be green, so the output of each job is read for the numbers the tools print: `pytest` (passed plus failed), `vitest` (the number in brackets of `Tests`), `helm-unittest` (total), `bats` (the `ok N` and `not ok N` lines), `playwright` (the N of `Running N tests using`, added up over runs), `node-test` (`ℹ tests N` or `# tests N`), `ruff-format` (files formatted plus files that would change), `mypy` (source files), `gitleaks` (commits scanned), `chart-testing` (charts linted) and `docs-shell-lint` (files checked). They are kept for each repository, job and matrix leg in `${XDG_STATE_HOME:-$HOME/.local/state}/ci-replay/counts.json` (a repository without an origin is kept under its path; written by rename, after the report; a damaged file is a warning and starts anew, and a file that cannot be written is a warning too), and only a run that ended `passed` or `partial` updates them. A job that would be `passed` or `partial`, but has a counter that was above 0 last time and is 0 or missing now, is `zero-count`; the report names the counter and both numbers. `--accept-counts` takes the new numbers, for a check that really went away. The first run of a job only records its numbers; a counter that is 0 is named in the reason of every run (`counter X is 0`), and the result stays. `no counter` in the report means that the job printed none of these lines, as `hadolint` does; the job stays `passed`. `zero-count` ranks after `image-gap` and before `partial`, and it is not green: the exit is 1.
+
+The jobs that the chosen job needs are one-step stand-ins in order only (`changes` carries the answers). A job that reads `needs.X.outputs` of another job than `changes`, or downloads an artifact, is refused with exit 2: run the group that holds them. `actions/upload-artifact` is a stand-in that prints each path and how many files match, and fails when none match and `if-no-files-found` is `error`; nothing is uploaded. Only one run at a time (a lock in the user's private lock folder, whatever `TMPDIR` says; exit 2 for the second). Ctrl-C, TERM and HUP reach `act` at once (as INT, TERM and TERM: `act` handles only INT and TERM, so it is started with HUP ignored and a closed terminal cannot kill it before it removes its container) and end with exit 130, 143 and 129 after `act` has ended, and so does a timeout (it prints the same note): `act` removes its own container; the script says what may be left (names that begin with `act-`: `docker ps -a --filter 'name=^/act-'`; a real name is `act-frontend-CI-ESLint-<hash>`, that is `act-`, the calling job, the workflow, the job and a hash; a container of another program can also begin with `act-`, so look at its image too: ours is `ci-replay-runner`) and never touches a container.
+
+The table has `JOB`, `RESULT`, `SECONDS` and `REASON`; `results.json` and one log per job are in the folder. Only `passed` and `skipped` give exit 0.
+
+| Result | When |
+|---|---|
+| `passed` | the job ran and succeeded |
+| `failed` | a step failed; the first failed step and its last 15 lines of output are shown |
+| `skipped` | `plan` says `skipped` and `act` agrees with exit 0. If `act` skips a job that the plan says runs (often because a job it needs failed), the result is `no-result` |
+| `partial` | it succeeded but `plan` calls it `partly`, or a `continue-on-error` step failed, or the failed step reads `github.token` or a secret, which a replay never has (also a step of CodeQL or dependency review, or one whose output says `Input required and not supplied: token`) |
+| `image-gap` | a command is missing in the runner image (exit 127, or `command not found`) |
+| `port-taken` | a host port of a service is in use; the hint is `--port OLD=NEW` |
+| `zero-count` | it would be `passed` or `partial`, but a counter that was above 0 last time is 0 or missing now |
+| `not-replayable` | `plan` says `no`; the job was not run. `run --all` lists each such job (not `changes` and `ci-ok`) |
+| `no-result` | `act` gave no result, the timeout came, the disk was full, or the run was cancelled; also a matrix leg beside a failed leg that has no failed step (`act` gives one result for the whole matrix: run that leg alone with `--matrix KEY:VALUE`) |
+
+`act` keeps a volume `act-toolcache` between runs. If a run fails with "Permission denied" below `/opt/hostedtoolcache`, see [Troubleshooting](./troubleshooting.md#permission-denied-below-opthostedtoolcache).
+
+If `plan` or `run` shows a Go `panic:` from `act`, see [Troubleshooting](./troubleshooting.md#act-crashed-with-a-go-stack-trace).
+
+### What a replay cannot show
+
+A replay is a close copy of GitHub's run, not GitHub's run. It cannot show:
+
+- **Permissions.** The job gets no token at all; `permissions:` is not checked, so a job that needs a right it was not given passes here and fails there.
+- **OIDC and secrets.** No identity token and no secret exist here; a step that reads one cannot succeed (`partial`), and `actions/checkout` shows as skipped because `act` copies the clone instead.
+- **Concurrency.** `concurrency:` groups and cancelling an older run are not applied.
+- **Required checks.** Whether a job is required, and what `CI OK` makes of a skipped one, is a setting of the repository.
+- **`on.*.paths`.** The workflow's own path filters are not read; `plan` uses the answers of [`scripts/ci/changes.sh`](../scripts/ci/changes.sh) for the jobs that filter.
+- **Hosted scanners.** CodeQL and dependency review talk to GitHub (`partly`).
+- **The `images` and `kind` jobs.** They need Docker inside the job, which a replay never gives (`no`).
+- **The runner's exact tool versions.** The image is `act`'s image plus the gaps that real jobs showed, not the hosted runner's.
+- **A checkout that is not a merge commit.** A replay always builds a merge commit of the base and `HEAD`. A job that fails on GitHub because the checkout there is no merge commit passes here.
+- **Variables you did not give.** A variable that `--var-file` does not set is an empty text here; the report names each `vars.NAME` that the job reads and the file lacks.
+- **A runner label other than `ubuntu-24.04`.** `act` skips such a job without a result; the message names the label and the jobs that use it. This holds for `ubuntu-latest`, `ubuntu-22.04`, `ubuntu-20.04` and `ubuntu-18.04` too: they are given an empty image on purpose, because `act` would start an old image of its own for them.
 
 ## Advisory vs blocking
 

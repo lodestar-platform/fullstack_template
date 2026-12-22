@@ -26,7 +26,11 @@ OWNED_RUN="
   scripts/swagger-ui-sri.sh scripts/tools.sh
   scripts/docker/debian-fixes.sh scripts/release/cut-release-pr.sh scripts/release/push-chart.sh
   scripts/ci/adopted-copy.sh scripts/ci/build-image.sh scripts/ci/chart-predates-bootstrap.sh
+<<<<<<< 62b20151d87a30a33454b7f39b3cd4af85f8ab5d
   scripts/ci/check-placeholder-leftovers.sh scripts/ci/changes.sh scripts/ci/check-secrets.sh scripts/ci/deploy-env.sh
+=======
+  scripts/ci/check-placeholder-leftovers.sh scripts/ci/changes.sh scripts/ci/check-secrets.sh scripts/ci-replay.sh scripts/ci/deploy-env.sh
+>>>>>>> old-replay
   scripts/ci/deploy-verify.sh scripts/ci/drift-render.sh scripts/ci/frontend-deployment-id-check.sh
   scripts/ci/grype-findings.sh scripts/ci/hadolint.sh scripts/ci/hook-run.sh scripts/ci/image-checks-local.sh
   scripts/ci/image-checks.sh scripts/ci/kind-forward.sh scripts/ci/kubeconform.sh scripts/ci/lighthouse-assert.sh

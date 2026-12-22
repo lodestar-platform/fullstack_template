@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **You can replay a CI job on your own computer before you push.** `make ci-replay-plan` shows which jobs a pull request would start and which of them can be replayed; `make ci-replay JOB=backend/lint` (or `JOB=all`) runs them with `act` in an image shaped like GitHub's runner. Only `passed` and `skipped` give exit 0: a job that needs a secret, skips a step or checks nothing is named as such, never as passed. A job gets no token, no `gh` and no Docker socket, and `images` and `kind` cannot be replayed. This is no sandbox: replay only code you would also run with `make test`. `make tools` now installs `act`. See [CI/CD](wiki/ci-cd.md#replay-a-ci-job-locally) and [ADR-0048](wiki/adr/0048-replay-ci-with-act.md).
+
 ### Changed
 
 - **The path filter of `ci.yml` is a script you can run here.** `scripts/ci/changes.sh BASE HEAD` prints which jobs the change starts (`backend=`, `frontend=`, `pins=`, `images=`, `kind=`, `docs=`, `renovate=`, each `true` or `false`), and `scripts/ci/changes.sh --all` prints every line true. The answers are the same as before, and a test replays the last 30 merged changes against the old ones.

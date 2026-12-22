@@ -39,6 +39,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
+| `JOB`, `BASE`, `ARGS` | none | `ci-replay`: the job (or `all`), the base ref, extra options of `scripts/ci-replay.sh run`; `ci-replay-plan`: `BASE` |
 | `IDS`, `FILE`, `FUNC`, `SERVICE`, `REQUIREMENTS` | none, none, none, none, `requirements.txt` | `image-checks`, `unit-test-file` and `unit-test-report`, `unit-test-file`, `compose-logs`, `lock-export` |
 
 The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still work until the next minor release: the new name wins when both are set, and an old name alone prints a warning.
@@ -62,6 +63,8 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make renovate-dry-run` | what Renovate would propose, read-only and lookup-only (`INCLUDE='glob …'`, `STRICT=1`) | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make docs-links` | every file link and anchor in the Markdown, offline | [Developer guide](./developer-guide.md#code-quality) |
 | `make docs-shell-lint` | the setup guides' shell blocks paste safely into zsh and bash | [Developer guide](./developer-guide.md#code-quality) |
+| `make ci-replay-plan [BASE=ref]` | which jobs a pull request would start, and which of them a replay can run; no container starts | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
+| `make ci-replay JOB=backend/lint [BASE=ref] [ARGS='--port 5432=55432']` | run one CI job locally with `act`, in the runner image (`JOB=all` runs every job the plan marks `yes` or `partly`; without `JOB` it prints the usage and exits 2) | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
 | `make image-checks IDS="backend frontend"` | build the images with throwaway tags and run CI's structure checks (`IDS` limits it) | [Containerization](./containerization.md) |
 | `make frontend-deployment-id` | build the frontend image and check the page carries the deployment id | [Frontend deployment](./frontend-deployment.md) |
 | `make python-build` | build the Python package for distribution | [Developer guide](./developer-guide.md#build) |

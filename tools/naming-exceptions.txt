@@ -62,6 +62,7 @@ N2.5 wiki/ROADMAP-supply-chain.md  # frozen: scan-vulnerabilities.sh and verify-
 N3.3 scripts/lib/common.sh:LC_ALL  # upstream: the POSIX locale variable, read to choose UTF-8 or ASCII glyphs (S21)
 N3.3 scripts/lib/common.sh:XDG_RUNTIME_DIR  # upstream: the per-user runtime directory, read to place the run lock (S46)
 N3.3 scripts/release/cut-release-pr.sh:GH_REPO  # upstream: the repository gh reads, checked before the first gh call
+N3.3 scripts/ci-replay.sh:DOCKER_HOST  # upstream: the Docker socket address, passed on to act when the caller has set it
 N2.3 .github/ISSUE_TEMPLATE  # upstream name: GitHub's issue-form folder
 N2.4 run_backend.sh  # class B alias: wrapper for run-backend.sh, kept for one minor release (CHANGELOG Deprecated)
 N2.4 infra/adapt/replace_service_name.sh  # class B alias: wrapper for infra/adapt/replace-service-name.sh, kept for one minor release (CHANGELOG Deprecated)

@@ -359,6 +359,14 @@
       "pinDigests": true
     },
     {
+      // The replay runner image (scripts/ci/ci-replay.Dockerfile) is tagged act-24.04-YYYYMMDD, which docker versioning
+      // cannot order: the eight digits are the version.
+      "description": "The replay runner image follows its act-24.04-YYYYMMDD tags",
+      "matchPackageNames": ["ghcr.io/catthehacker/ubuntu"],
+      "versioning": "regex:^act-(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d{8})$",
+      "pinDigests": true
+    },
+    {
       // .github/workflows/pr-agent.yml runs the PR-Agent image by tag and digest from the `IMAGE` env value (the custom manager above, datasource docker).
       // Only the `<X.Y.Z>-github_action` tags are versions: the rolling `github_action` tag and the other image variants
       // are never proposed. Read the release notes: a new version can change what is sent to the model provider.

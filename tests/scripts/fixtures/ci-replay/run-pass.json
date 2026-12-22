@@ -1,0 +1,9 @@
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "⭐ Run Set up job", "step": "Set up job", "time": "2026-12-19T09:52:13+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "  ✅  Success - Set up job", "step": "Set up job", "stepResult": "success", "time": "2026-12-19T09:52:13+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "⭐ Run Main echo fine", "stage": "Main", "step": "echo fine", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "fine\n", "raw_output": true, "stage": "Main", "step": "echo fine", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "  ✅  Success - Main echo fine [57.942749ms]", "stage": "Main", "step": "echo fine", "stepResult": "success", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "⭐ Run Complete job", "step": "Complete job", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "Cleaning up container for job pass", "step": "Complete job", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "level": "info", "matrix": {}, "msg": "  ✅  Success - Complete job", "step": "Complete job", "stepResult": "success", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/pass", "jobID": "pass", "jobResult": "success", "level": "info", "matrix": {}, "msg": "🏁  Job succeeded", "time": "2026-12-19T09:52:14+01:00"}

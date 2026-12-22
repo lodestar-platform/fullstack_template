@@ -40,7 +40,7 @@ TOOLS_DIR="${TOOLS_DIR:-${REPO_ROOT}/.tools}"
 DRY_RUN=false # only --dry-run sets it
 # The tools mise installs, in install order (uv before the Python tools that use it).
 MISE_TOOLS="node pnpm uv zizmor prek helm3 helm4 kubectl kubectl-floor kind kubeconform promtool ct helm-unittest actionlint hadolint
-  gitleaks squawk oasdiff cosign kyverno yq jq bats shellcheck shfmt lychee"
+  gitleaks squawk oasdiff cosign kyverno yq jq bats shellcheck shfmt lychee act"
 TMP="" PART="" LOCK=""
 
 # The environment every mise run gets; it overrides whatever the caller has set. No other MISE_ variable gets
@@ -169,6 +169,7 @@ mise_spec() {
     shellcheck) echo "aqua:koalaman/shellcheck shellcheck" ;;
     shfmt) echo "aqua:mvdan/sh shfmt" ;;
     lychee) echo "aqua:lycheeverse/lychee lychee" ;;
+    act) echo "aqua:nektos/act act" ;;
     *) return 1 ;;
   esac
 }
