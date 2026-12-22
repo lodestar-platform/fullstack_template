@@ -596,6 +596,30 @@ the optional api host the `backend` route only; there is no frontend-only host. 
 Service, or the WAF Service when `waf.enabled`. Gateway mode renders it into the HTTPRoutes, ingress mode into
 the Ingress rules.
 
+With `frontend.kind: none` the release runs the API alone: the chart leaves out the `frontend` routes (the `/api` route stays),
+the frontend Deployment, Service, autoscaler, disruption budget and network policies, its alert and its release-test check,
+and production asks for no frontend digest. The default is `nextjs`.
+
+With `frontend.kind: astro` the frontend Pods run the static site's image, `images.frontend-astro` (the same keys as
+`images.frontend`), and production asks for its digest only, not the Next.js one. What changes against `nextjs`:
+
+- The server listens on the same port (`config.FRONTEND_PORT`, passed as `PORT`) and answers `GET /healthz`, which all three
+  probes use. The image has no shell, so there is no exec probe.
+- It never calls the backend: no `BACKEND_URL`, no shared ConfigMap (so none of the identity header names), and no network
+  policy from the frontend to the backend or the WAF. The browser calls `/api`, which the edge routes.
+- `cspReporting.enabled` starts it with `run --config /etc/caddy/caddy.reporting.json` (the image has no shell, so the
+  chart sets the arguments, not an environment variable).
+- The root file system is read-only, and the Caddy folders live in the `/tmp` memory volume, which is 16Mi here.
+- Its resources come from `resources.frontendAstro` (50m CPU, 64Mi memory: the bootstrap LimitRange's minimum, which refuses a smaller request; the server measured 12.7 MiB), not from
+  `resources.frontend`. Set both when you switch between kinds.
+- The Deployment's name and selector are the same for every kind, so a switch is a rolling update and `helm rollback`
+  works across it. The Pods carry a `app.kubernetes.io/frontend-kind: astro` label (not part of the selector).
+  Switching also removes `BACKEND_URL` from the ConfigMap, which rolls the backend once.
+- List both `frontend` and `frontend-astro` in `DEPLOY_IMAGES` (`deploy.yml` and `preview.yml`: add `frontend-astro`, keep
+  `frontend`). `scripts/ci/deploy-env.sh` skips the id the release does not run, so a switch between kinds needs no edit of
+  the list. It stops before any cluster call when `astro` lacks `frontend-astro`, and when `nextjs` has `frontend-astro`
+  but not `frontend`.
+
 In tunnel mode the same list is the tunnel's route table. `helm install` prints it in NOTES (print it
 again with `helm get notes <release> -n <namespace>`), one line per hostname and route, with the path
 as cloudflared matches it and the in-cluster URL to point the tunnel at. cloudflared reads a published

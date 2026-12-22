@@ -52,7 +52,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make ruff-format`, `make ruff-format-check` | format the code, or check the format (read-only) | [Code quality](./code-quality.md) |
 | `make ruff-lint`, `make ruff-lint-fix`, `make ruff-imports-fix` | lint, lint and fix, fix imports | [Code quality](./code-quality.md) |
 | `make mypy-check` | the MyPy type check | [Code quality](./code-quality.md) |
-| `make openapi-gen`, `make openapi-drift-check` | regenerate `openapi.json` and the TypeScript types; fail if the committed copies are stale | [API lifecycle](./api-lifecycle.md) |
+| `make openapi-gen`, `make openapi-drift-check` | regenerate `openapi.json` and the TypeScript types; fail if the committed copies are stale (`frontend/` and `frontend-astro/` each hold a copy; the drift check names the stale one) | [API lifecycle](./api-lifecycle.md) |
 | `make env-docs`, `make env-docs-check` | regenerate the settings block of the environment-variable page; fail if it is stale | [Environment variables](./environment-variables.md) |
 | `make fmt` | format, lint fixes and env-docs (rewrites files) | [Developer guide](./developer-guide.md#code-quality) |
 | `make check` | tool drift check, format-check, lint, mypy and env-docs-check, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |

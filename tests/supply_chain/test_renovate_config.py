@@ -168,10 +168,19 @@ def test_every_name_based_rule_is_scoped_to_the_file_that_names_it() -> None:
         ("custom.regex", "tools/pins.tsv"),
         ("custom.regex", "mise.toml"),
         ("mise", "mise.toml"),
+        ("gomod", "frontend-astro/server/go.mod"),
     }
-    # The one group across managers: pnpm in mise.toml and in both packageManager fields.
+    # The one group across managers: pnpm in mise.toml and in every packageManager field.
     across = {
-        "pnpm": ({"mise", "npm"}, {"mise.toml", "frontend/package.json", "docs-site/package.json"})
+        "pnpm": (
+            {"mise", "npm"},
+            {
+                "mise.toml",
+                "frontend/package.json",
+                "frontend-astro/package.json",
+                "docs-site/package.json",
+            },
+        )
     }
     for rule in renovate()["packageRules"]:
         if rule.get("groupName") in across:
@@ -619,6 +628,7 @@ def test_pnpm_moves_in_one_pull_request_with_a_note_for_the_image_and_the_locks(
     note = " ".join(rule["prBodyNotes"])
     assert "make pins-refresh" in note
     assert "Dockerfile.frontend" in note
+    assert "Dockerfile.frontend-astro" in note
     assert "pnpm-lock.yaml" in note
 
 
@@ -670,7 +680,12 @@ def test_no_package_name_match_spells_a_mise_backend_prefix() -> None:
 
 
 # Debian fixes: the Dockerfiles' DEBIAN_FIXES pins are read from packages.debian.org.
-DOCKERFILES = ("Dockerfile.backend", "Dockerfile.frontend", "Dockerfile.waf")
+DOCKERFILES = (
+    "Dockerfile.backend",
+    "Dockerfile.frontend",
+    "Dockerfile.frontend-astro",
+    "Dockerfile.waf",
+)
 CODENAMES = {"12": "bookworm", "13": "trixie", "14": "forky"}
 
 
@@ -761,3 +776,27 @@ def test_the_debian_datasource_is_named_in_one_place_only() -> None:
     assert json.dumps(cfg).count("custom.debian-packages") == 1
     assert _debian_manager()["datasourceTemplate"] == "custom.debian-packages"
     assert not [r for r in cfg["packageRules"] if "matchDepTypes" in r and "matchDatasources" in r]
+
+
+def test_the_static_frontends_go_module_follows_go_sum_and_the_toolchain_moves_as_one() -> None:
+    assert (ROOT / "frontend-astro/server/go.mod").is_file()
+    rules = renovate()["packageRules"]
+    tidy = next(r for r in rules if r.get("matchManagers") == ["gomod"])
+    assert tidy["postUpdateOptions"] == ["gomodTidy"]
+    indirect = next(r for r in rules if r.get("matchDepTypes") == ["indirect"])
+    assert indirect["matchManagers"] == ["gomod"]
+    assert indirect["enabled"] is True
+    assert indirect["groupName"] == "go indirect modules"
+    assert indirect["schedule"] == ["before 6am on monday"]
+    line = next(r for r in rules if r.get("matchDepTypes") == ["golang"])
+    assert line["matchManagers"] == ["gomod"]
+    assert line["matchDepNames"] == ["go"]
+    assert line["rangeStrategy"] == "bump"
+    # They sit after the weekly group, which would otherwise rename the group.
+    weekly = next(i for i, r in enumerate(rules) if r.get("groupName") == "minor and patch updates")
+    assert weekly < rules.index(indirect)
+    toolchain = next(r for r in rules if r.get("groupName") == "go toolchain")
+    assert set(toolchain["matchManagers"]) == {"gomod", "dockerfile"}
+    assert set(toolchain["matchPackageNames"]) == {"go", "golang"}
+    # The Dockerfile's images are read by Renovate's dockerfile manager: no custom regex is needed.
+    assert "enabledManagers" not in renovate()

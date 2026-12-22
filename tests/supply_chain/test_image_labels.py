@@ -10,7 +10,12 @@ import pytest
 
 from tests.supply_chain._workflows import REPO, workflow
 
-DOCKERFILES = ("Dockerfile.backend", "Dockerfile.frontend", "Dockerfile.waf")
+DOCKERFILES = (
+    "Dockerfile.backend",
+    "Dockerfile.frontend",
+    "Dockerfile.frontend-astro",
+    "Dockerfile.waf",
+)
 ARGS = {
     "version": "VERSION",
     "revision": "VCS_REF",

@@ -28,7 +28,7 @@ import yaml
 from tests.supply_chain._pins import pin
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-PROJECTS = ("frontend", "docs-site")
+PROJECTS = ("frontend", "frontend-astro", "docs-site")
 DOC = (ROOT / "wiki/frontend-deployment.md").read_text(encoding="utf-8")
 NAME = r"(?:@[a-z0-9~._-]+/)?[a-z0-9~._-]+"
 EXACT = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
@@ -36,7 +36,11 @@ BARE = re.compile(NAME)
 PINNED = re.compile(rf"({NAME})@({EXACT})")
 # Reviewed trust-policy exceptions, each with its reason in the project's pnpm-workspace.yaml and in
 # wiki/frontend-deployment.md. A new entry is a review: add it here too.
-REVIEWED_TRUST = {"frontend": ["chromium-bidi@157.0.8090-0"], "docs-site": []}
+REVIEWED_TRUST = {
+    "frontend": ["chromium-bidi@157.0.8090-0"],
+    "frontend-astro": ["chromium-bidi@157.0.8090-0"],  # the same reviewed line, via @lhci/cli
+    "docs-site": [],
+}
 # An exclusion from the 7-day floor: "- name@x.y.z  # published YYYY-MM-DD; <reason>".
 AGE_EXCLUDE = re.compile(
     rf"^\s+- '?({NAME}@{EXACT})'?\s+# published (\d{{4}}-\d{{2}}-\d{{2}}); (\S.*)$"

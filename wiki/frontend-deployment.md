@@ -113,7 +113,7 @@ Trust-policy exceptions (`trustPolicyExclude`, each exact; the test holds the li
 
 | Package | Why |
 |---|---|
-| `chromium-bidi@157.0.8090-0` | Published without provenance while the earlier line had it. The frontend gets it through `@lhci/cli` (Lighthouse, Puppeteer); from 157 on, the package is a Chrome-versioned prerelease line published by Google's `chrome-devtools-npm` account, none with provenance. |
+| `chromium-bidi@157.0.8090-0` | Published without provenance while the earlier line had it. The frontend and `frontend-astro` get it through `@lhci/cli` (Lighthouse, Puppeteer); from 157 on, the package is a Chrome-versioned prerelease line published by Google's `chrome-devtools-npm` account, none with provenance. |
 
 ### Build Output
 

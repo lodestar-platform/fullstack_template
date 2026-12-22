@@ -322,7 +322,7 @@ def test_bad_manifest_refused(run: Runner, manifest: str, needle: str) -> None:
 
 
 @pytest.mark.parametrize("image_id", ["backend", "frontend", "a"])
-def test_only_the_waf_may_be_exempt_from_the_healthcheck(run: Runner, image_id: str) -> None:
+def test_only_listed_images_may_be_exempt_from_the_healthcheck(run: Runner, image_id: str) -> None:
     manifest = (
         f"images:\n  - {{id: {image_id}, repository: r, dockerfile: d,"
         " healthcheck_exempt: flaky}\n"
@@ -337,7 +337,14 @@ def test_the_two_exemption_allowlists_agree() -> None:
     shell = (REPO_ROOT / "scripts/ci/image-checks.sh").read_text(encoding="utf-8")
     match = re.search(r"^HEALTHCHECK_EXEMPT_IDS=\((.*)\)$", shell, re.MULTILINE)
     assert match
-    assert set(match[1].split()) == set(container_matrix.HEALTHCHECK_EXEMPT_IDS) == {"waf"}
+    assert (
+        set(match[1].split())
+        == set(container_matrix.HEALTHCHECK_EXEMPT_IDS)
+        == {
+            "frontend-astro",
+            "waf",
+        }
+    )
 
 
 def test_image_check_settings_are_accepted_and_not_rendered(run: Runner) -> None:
@@ -367,7 +374,7 @@ def test_repo_manifest_renders() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     ids = [i["id"] for i in json.loads(proc.stdout.splitlines()[0])["include"]]
-    assert ids == ["backend", "frontend", "waf"]
+    assert ids == ["backend", "frontend", "frontend-astro", "waf"]
 
 
 FORBIDDEN_RUN_ARGS = [
@@ -483,6 +490,6 @@ def test_the_repo_manifest_lists_both_platforms_and_its_runner_map() -> None:
     legs = json.loads(out["platform_matrix"])["include"]
     assert {(e["id"], e["platform"], e["runner"]) for e in legs} == {
         (i, p, r)
-        for i in ("backend", "frontend", "waf")
+        for i in ("backend", "frontend", "frontend-astro", "waf")
         for p, r in (("linux/amd64", "ubuntu-24.04"), ("linux/arm64", "ubuntu-24.04-arm"))
     }

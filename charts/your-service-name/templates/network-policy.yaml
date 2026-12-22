@@ -20,6 +20,7 @@ spec:
 ---
 {{- $peers := include "chart.edgePeers" . | fromJsonArray }}
 {{- $backendPort := include "chart.backendPort" . }}
+{{- if include "chart.frontendEnabled" . }}
 # ---- 2. Allow the edge -> frontend (peers per edge.mode, chart.edgePeers) ----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -44,6 +45,7 @@ spec:
           port: {{ include "chart.frontendPort" . }}
 {{- end }}
 ---
+{{- end }}
 # ---- 3. Allow -> backend: the frontend's server-side calls and the edge, or, with the WAF on,
 #         only the WAF; plus networkPolicy.backendExtraIngressPeers (the only way around the WAF) and
 #         the metrics scrape ----
@@ -70,6 +72,7 @@ spec:
         - protocol: TCP
           port: {{ $backendPort }}
 {{- else }}
+{{- if include "chart.frontendCallsBackend" . }}
     - from:
         - podSelector:
             matchLabels:
@@ -77,6 +80,7 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $backendPort }}
+{{- end }}
 {{- if $peers }}
     - from:
 {{- toYaml $peers | nindent 8 }}
@@ -136,6 +140,7 @@ spec:
     - Ingress
     - Egress
   ingress:
+{{- if include "chart.frontendCallsBackend" . }}
     - from:
         - podSelector:
             matchLabels:
@@ -143,6 +148,7 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.waf.service.port }}
+{{- end }}
 {{- if $peers }}
     - from:
 {{- toYaml $peers | nindent 8 }}
@@ -275,6 +281,7 @@ spec:
 {{- with .Values.networkPolicy.migrationExtraEgress }}
 {{ toYaml . | indent 4 }}
 {{- end }}
+{{- if include "chart.frontendCallsBackend" . }}
 ---
 # ---- 6. Allow Frontend -> Backend API (the WAF when it is on) + DNS ----
 apiVersion: networking.k8s.io/v1
@@ -299,3 +306,4 @@ spec:
         - protocol: TCP
           port: {{ include "chart.apiBackendPort" . }}
 {{- include "chart.dnsEgress" . | nindent 4 }}
+{{- end }}

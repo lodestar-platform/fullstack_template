@@ -43,8 +43,9 @@
 #   --release R        RELEASE        Helm release name
 #   --namespace N      NAMESPACE      app namespace of the release
 #   --name L           SERVICE_NAME   value of the app.kubernetes.io/name label (default: RELEASE)
-#   --components "a b" COMPONENTS     components to check (default: "backend frontend"); each a lower-case DNS label,
+#   --components "a b" COMPONENTS     components to check (default: "backend frontend"; "backend" when the release renders no frontend); each a lower-case DNS label,
 #                                     split on blanks (no pattern is expanded)
+#   FRONTEND_KIND     FRONTEND_KIND  none or nextjs: the default list without reading the release manifest
 #   <COMPONENT>_IMAGE_DIGEST          expected sha256:<64 hex> per component, env only; the name is the
 #                                     component uppercased with non-alphanumerics as _ (web-ui: WEB_UI_...)
 #   BACKEND_PORT (8000), FRONTEND_PORT (3000)   1 to 65535
@@ -64,6 +65,8 @@ set -o errtrace
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/migration-job-lib.sh"
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/manifest.sh"
 trap 'lib_err_trap "deploy-verify" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 usage() { sed -n '/^# Usage:/,/^# Exit codes:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
@@ -78,7 +81,7 @@ abort() {
 need_value() { [[ $# -ge 2 && -n "$2" ]] || die_usage "$1 needs a value"; }
 
 RELEASE="${RELEASE:-}" NAMESPACE="${NAMESPACE:-}" SERVICE_NAME="${SERVICE_NAME:-}"
-COMPONENTS="${COMPONENTS:-backend frontend}"
+COMPONENTS="${COMPONENTS:-}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --release)
@@ -106,6 +109,19 @@ done
 [[ -n "${RELEASE}" ]] || die_usage "RELEASE (or --release) is required"
 [[ -n "${NAMESPACE}" ]] || die_usage "NAMESPACE (or --namespace) is required"
 SERVICE_NAME="${SERVICE_NAME:-${RELEASE}}"
+
+# The default list: backend and frontend, but the backend alone for a release that renders no frontend
+# (frontend.kind none). The release's manifest tells; FRONTEND_KIND (none or nextjs) overrides it, and
+# a manifest that cannot be read keeps the default (check 1 and 2 then report the release).
+if [[ -z "$COMPONENTS" ]]; then
+  COMPONENTS="backend frontend"
+  kind="${FRONTEND_KIND:-}"
+  if [[ -z "$kind" ]]; then
+    manifest="$(timeout --kill-after=2 "${DEPLOY_REQUEST_TIMEOUT_SECONDS:-30}" helm get manifest "$RELEASE" -n "$NAMESPACE" 2>/dev/null)" || manifest=""
+    if [[ -n "$manifest" ]] && ! manifest::has_component frontend <<<"$manifest"; then kind=none; fi
+  fi
+  [[ "$kind" != none ]] || COMPONENTS="backend"
+fi
 
 # The list is split on blanks, tabs and newlines: read -a does no pathname expansion.
 # (-d '' reads the whole text, so a list on several lines is split too; read then returns 1 at the end of input).

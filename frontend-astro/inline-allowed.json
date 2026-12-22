@@ -1,0 +1,20 @@
+[
+  {
+    "name": "island-style",
+    "kind": "style",
+    "contains": "astro-island,astro-slot",
+    "reason": "Astro writes this rule once before the first React island, so the island elements do not change the layout."
+  },
+  {
+    "name": "island-load",
+    "kind": "script",
+    "contains": "astro:load",
+    "reason": "Astro's client:load directive script: it lets the island start once the page has loaded."
+  },
+  {
+    "name": "island-element",
+    "kind": "script",
+    "contains": "customElements.define",
+    "reason": "Astro's island script: it defines the astro-island element that hydrates the React island."
+  }
+]

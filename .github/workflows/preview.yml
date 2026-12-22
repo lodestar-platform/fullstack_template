@@ -31,7 +31,7 @@ env:
   SERVICE_NAME: ${{ vars.SERVICE_NAME || 'your-service-name' }}
   CHART_DIR: charts/your-service-name
   # deploy.yml's images and ports (the release builds these; the WAF's renders only with waf.enabled).
-  DEPLOY_IMAGES: backend,frontend,waf
+  DEPLOY_IMAGES: backend,frontend,frontend-astro,waf
   BACKEND_PORT: "8000"
   FRONTEND_PORT: "3000"
   API_VERSION: v1

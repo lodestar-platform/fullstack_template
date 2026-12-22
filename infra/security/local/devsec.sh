@@ -497,10 +497,13 @@ write_scan_env() {
 
   local id ref
   {
+    local key
     for id in "${ids_sorted[@]}"; do
       ref="${_wmap[${id}]}"
-      printf '%s_IMAGE=%s\n' "${id^^}" "${ref}"
-      printf '%s_IMAGE_DOCKER=docker:%s\n' "${id^^}" "${ref}"
+      key="${id^^}"
+      key="${key//-/_}" # a hyphen is not valid in a variable name
+      printf '%s_IMAGE=%s\n' "${key}" "${ref}"
+      printf '%s_IMAGE_DOCKER=docker:%s\n' "${key}" "${ref}"
     done
     printf 'IMAGE_TAG=%s\n' "${LOCAL_TAG:-}"
   } >"${out}"

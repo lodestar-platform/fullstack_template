@@ -36,9 +36,9 @@ USER_RE='^[1-9][0-9]*(:[0-9]+)?$'
 FORBIDDEN='sh|bash|ash|dash|zsh|busybox|apt|apt-get|dpkg|apk|pip|pip3|npm|npx|pnpm|curl|wget'
 BIN_DIRS='bin|sbin|usr/bin|usr/sbin|usr/local/bin|usr/local/sbin'
 LABELS=(source version revision created title)
-# The only images that may skip the HEALTHCHECK run (the WAF has no binary to probe with);
-# .github/scripts/container_matrix.py holds the same list (a test keeps the two equal).
-HEALTHCHECK_EXEMPT_IDS=(waf)
+# The only images that may skip the HEALTHCHECK run (the WAF and the static frontend have no binary to probe
+# with); .github/scripts/container_matrix.py holds the same list (a test keeps the two equal).
+HEALTHCHECK_EXEMPT_IDS=(frontend-astro waf)
 NS=1000000000
 
 failed=0

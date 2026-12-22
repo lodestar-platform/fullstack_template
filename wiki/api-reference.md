@@ -394,3 +394,5 @@ pnpm run openapi-gen
 # Reads: frontend/lib/api/openapi.json
 # Writes: frontend/lib/api/types.gen.d.ts
 ```
+
+The static Astro site (`frontend-astro/`) keeps its own copy in `frontend-astro/src/lib/api/`. `make openapi-gen` writes both, and `make openapi-drift-check` fails when either is stale.

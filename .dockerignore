@@ -39,6 +39,11 @@ playwright-report/
 frontend/test-results/
 frontend/playwright-report/
 frontend/.lighthouseci/
+frontend-astro/dist
+frontend-astro/server-config
+frontend-astro/.astro
+frontend-astro/test-results/
+frontend-astro/playwright-report/
 
 # Every env file (secrets stay out of the build context; no Dockerfile copies `.env.example`)
 .env

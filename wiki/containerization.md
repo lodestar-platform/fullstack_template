@@ -10,6 +10,7 @@ Per-service Dockerfiles, buildx builds in GitHub Actions, container runtime, and
 - [Per-Service Dockerfiles](#per-service-dockerfiles)
 - [Dockerfile.backend](#dockerfilebackend)
 - [Dockerfile.frontend](#dockerfilefrontend)
+- [Dockerfile.frontend-astro](#dockerfilefrontend-astro)
 - [Dockerfile.waf](#dockerfilewaf)
 - [Debian fixes the base has not shipped yet](#debian-fixes-the-base-has-not-shipped-yet)
 - [Image builds in CI](#image-builds-in-ci)
@@ -53,6 +54,7 @@ flowchart TB
 |------------|---------|-----------|------|
 | `Dockerfile.backend` | FastAPI + Uvicorn | `debian:13-slim` (build), distroless `python3-debian13` (runtime) | 8000 |
 | `Dockerfile.frontend` | Next.js standalone | `node:26-trixie-slim` (build), distroless `nodejs26-debian13` (runtime) | 3000 |
+| `Dockerfile.frontend-astro` | static Astro site served by a small Caddy (not deployed by the chart yet) | `node:26-trixie-slim` (site), `golang` (server), distroless `static-debian13` (runtime) | 3000 (`PORT`, set from `FRONTEND_PORT`), health `/healthz` |
 | `Dockerfile.waf` | Envoy + Coraza Wasm (optional) | `debian:13-slim` (fetch and check the Wasm), distroless `envoyproxy/envoy` (runtime) | `waf.service.port` (8080), health `waf.health.port` (8090) |
 
 Each Dockerfile declares its distroless runtime base once (`runtime-base`, by digest), and its runtime stage
@@ -161,6 +163,32 @@ CMD ["server.js"]   # the image's ENTRYPOINT is /nodejs/bin/node
 - **Health check** — fetches `/api/healthz` with the bundled Node (no shell or curl), every 10 s with a 5 s timeout
 - **Static assets** — the Next.js server serves `/_next/static` and the `public/` files itself; there is no separate static image. The cache policy is in [Frontend Deployment](./frontend-deployment.md#static-assets).
 - **Deployment id** — the builder stage sets `NEXT_DEPLOYMENT_ID` from the `VERSION` and `VCS_REF` build arguments (`frontend/scripts/deployment-id.mjs`), so a client caught mid-rollout reloads instead of loading a chunk that is gone
+
+---
+
+## Dockerfile.frontend-astro
+
+The static Astro site in `frontend-astro/`, served by a Caddy built from this repository
+([ADR-0049](./adr/0049-small-caddy-build-for-the-static-frontend.md)). Four stages:
+
+- **`server`** (a pinned `golang` image) compiles `frontend-astro/server/` from its `go.mod` and `go.sum` only
+  (`-mod=readonly`, `CGO_ENABLED=0`, no toolchain download). The binary has the file server, headers, rewrite, precompressed
+  files and logging, and no proxy.
+- **`builder`** (the same Node image and checksum-pinned pnpm as `Dockerfile.frontend`) runs `pnpm run build`: the pages,
+  and the server configuration `caddy.json` and `caddy.reporting.json` with the Content-Security-Policy
+  ([the site's CSP](./frontend-architecture.md#the-static-astro-sites-csp-and-server-configuration)). It also writes the
+  lockfile pruned to the packages the pages carry (`frontend-astro/scripts/prune-lockfile.mjs`); a package it cannot follow
+  fails the build.
+- **`runtime`** (distroless `static-debian13`, user 10001, no shell, no package manager, no Node) holds `/usr/bin/caddy`, the
+  pages in `/site`, the configuration in `/etc/caddy/` and the lockfile in `/usr/share/sbom/site/` for the SBOM.
+- **Port and configuration.** The server listens on `PORT` (default 3000, as the Next.js image). The default command runs
+  `caddy run --config /etc/caddy/caddy.json`; to report CSP violations run it with the arguments
+  `run --config /etc/caddy/caddy.reporting.json`. It writes nothing while it runs (admin API off, configuration not saved),
+  so a read-only root file system works.
+- **No `HEALTHCHECK`.** The server has no command that probes itself and the image has no other binary, so the manifest marks
+  it `healthcheck_exempt` and Kubernetes probes `/healthz`.
+
+Build it with `docker build -f Dockerfile.frontend-astro -t your-service-name-frontend-astro:local .`.
 
 ---
 

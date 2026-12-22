@@ -59,6 +59,16 @@ serviceAccount:
   name: your-service-name
   automountServiceAccountToken: false
 
+# ---- Frontend --------------------------------------------------------------
+# nextjs: the Next.js frontend (the default). astro: the static Astro site, served by a small Caddy
+# build (images.frontend-astro, resources.frontendAstro); it never calls the backend, so it gets no
+# BACKEND_URL, no shared ConfigMap and no NetworkPolicy path to the backend, and it listens on the
+# same port and answers GET /healthz. none: no frontend Deployment, Service, HPA, PDB or route, and
+# no frontend NetworkPolicy, alert or release-test check; the release is the API alone. The
+# Deployment's name and selector are the same for every kind, so a switch is a rolling update.
+frontend:
+  kind: nextjs
+
 # ---- Images ---------------------------------------------------------------
 # registry: "" => bare `repository:tag` (the local overlay trick: kubelet finds
 # the node-daemon image with imagePullPolicy: IfNotPresent). Set a registry for
@@ -76,6 +86,12 @@ images:
     digest: ""
   frontend:
     repository: your-service-name-frontend
+    tag: dev
+    registry: ""
+    digest: ""
+  # The static Astro frontend (Dockerfile.frontend-astro), used only with frontend.kind astro.
+  frontend-astro:
+    repository: your-service-name-frontend-astro
     tag: dev
     registry: ""
     digest: ""
@@ -201,6 +217,13 @@ resources:
     limits: {}
   frontend:
     requests: {cpu: 100m, memory: 1Gi}
+    limits: {}
+  # The static frontend (frontend.kind astro). Both numbers are the bootstrap LimitRange's floor
+  # (infra/k8s/bootstrap limitRange.container.min: 50m CPU, 64Mi memory), not a measurement: a
+  # request below it makes the API refuse the Pod. The server itself measured 12.7 MiB after a run
+  # of 48 requests and idles near zero CPU, so the floor leaves room for the /tmp volume (16Mi).
+  frontendAstro:
+    requests: {cpu: 50m, memory: 64Mi}
     limits: {}
   # The migration Job: its wait-for-db init container and the migrate container.
   waitForDb:

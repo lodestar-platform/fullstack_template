@@ -216,6 +216,7 @@ _UNTRACKED = {
     r"(frontend/)?\.next(/.*)?": "the Next.js build output",
     r"\.local/.*": "written by make kind-up, ignored",
     r"frontend/node_modules": "installed by pnpm install",
+    r"frontend-astro/server-config(/.*)?": "written by the static site's build, ignored",
     r"charts/your-service-name/values\.secret\.yaml": "a local secrets file, ignored",
     r"path/to/.*": "a placeholder path",
     r".*your-feature.*": "the developer guide's example of a feature to add",

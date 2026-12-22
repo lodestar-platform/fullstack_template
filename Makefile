@@ -296,22 +296,34 @@ mypy-check:
 openapi-gen:
 	$(PYTHON) -m your_service_name.backend.openapi dump --output frontend/lib/api/openapi.json
 	cd frontend && $(PNPM) run openapi-gen
+	cp frontend/lib/api/openapi.json frontend-astro/src/lib/api/openapi.json
+	cd frontend-astro && $(PNPM) run openapi-gen
 
 # Local mirror of the blocking CI `openapi-drift` job: regenerate the snapshot from the
-# backend and the types from the snapshot, and fail if either committed file is stale.
+# backend and the types from the snapshot, and fail if a committed file is stale, in either
+# frontend (each holds its own copy of both files).
 openapi-drift-check:
 	@tmp=$$(mktemp -d); \
-	$(PYTHON) -m your_service_name.backend.openapi dump --output "$$tmp/openapi.json"; \
-	if ! diff -u frontend/lib/api/openapi.json "$$tmp/openapi.json"; then \
-		echo "OpenAPI drift: frontend/lib/api/openapi.json is out of date." >&2; \
-		echo "Run 'make openapi-gen' to regenerate it from the backend." >&2; exit 1; \
-	fi; \
-	cd frontend; \
-	node_modules/.bin/openapi-typescript ./lib/api/openapi.json --output "$$tmp/types.gen.d.ts" >/dev/null 2>&1; \
-	if ! diff -u lib/api/types.gen.d.ts "$$tmp/types.gen.d.ts"; then \
-		echo "OpenAPI drift: lib/api/types.gen.d.ts is out of date." >&2; \
-		echo "Run 'pnpm run openapi-gen' to regenerate it." >&2; exit 1; \
-	fi; \
+	for project in frontend frontend-astro; do \
+		if [ ! -x "$$project/node_modules/.bin/openapi-typescript" ]; then \
+			echo "OpenAPI drift check: $$project has no openapi-typescript. Run 'pnpm install' in $$project." >&2; exit 1; \
+		fi; \
+	done; \
+	$(PYTHON) -m your_service_name.backend.openapi dump --output "$$tmp/openapi.json" || exit 1; \
+	for project in frontend frontend-astro; do \
+		if [ "$$project" = frontend ]; then api=lib/api; else api=src/lib/api; fi; \
+		if ! diff -u "$$project/$$api/openapi.json" "$$tmp/openapi.json"; then \
+			echo "OpenAPI drift: $$project/$$api/openapi.json is out of date." >&2; \
+			echo "Run 'make openapi-gen' to regenerate it from the backend." >&2; exit 1; \
+		fi; \
+		if ! ( cd "$$project" && node_modules/.bin/openapi-typescript "./$$api/openapi.json" --output "$$tmp/types.gen.d.ts" >/dev/null ); then \
+			echo "OpenAPI drift check: generating the types for $$project failed (output above)." >&2; exit 1; \
+		fi; \
+		if ! diff -u "$$project/$$api/types.gen.d.ts" "$$tmp/types.gen.d.ts"; then \
+			echo "OpenAPI drift: $$project/$$api/types.gen.d.ts is out of date." >&2; \
+			echo "Run 'pnpm run openapi-gen' in $$project to regenerate it." >&2; exit 1; \
+		fi; \
+	done; \
 	echo "OpenAPI snapshot and generated types are in sync with the backend."
 
 # -------------------------------------------------------------------

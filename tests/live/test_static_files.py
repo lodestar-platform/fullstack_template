@@ -30,16 +30,22 @@ import pytest
 from fastapi import status
 
 from tests.live.test_header_set import (
-    _FRONTEND_LAYER,
-    _IMMUTABLE,
-    _NEXT_CSP,
     _STATIC_LAYER,
+    FRONTEND_KIND,
+    FRONTEND_LAYER,
+    IMMUTABLE,
     _assert_final_set,
+    page_csp,
 )
 from tests.utils.standalone_copy import copy_standalone
 from tests.utils.static_paths import parse_backend_paths
 
-pytestmark = pytest.mark.live
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(
+        FRONTEND_KIND != "nextjs", reason="starts the Next.js standalone server from its build"
+    ),
+]
 
 _ROOT = Path(os.getenv("FRONTEND_ROOT", Path(__file__).resolve().parents[2] / "frontend"))
 _SVG = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
@@ -156,7 +162,7 @@ def _chunk(client: httpx.Client) -> str:
 def test_a_build_chunk_is_immutable_and_locked_down(server: httpx.Client) -> None:
     res = server.get(_chunk(server))
     assert res.status_code == status.HTTP_200_OK
-    _assert_final_set(res, _STATIC_LAYER, exact_transport={"cache-control": _IMMUTABLE})
+    _assert_final_set(res, _STATIC_LAYER, exact_transport={"cache-control": IMMUTABLE})
 
 
 @pytest.mark.parametrize(
@@ -176,7 +182,7 @@ def test_a_public_file_the_proxy_skips_is_locked_down(
 def test_a_proxied_text_file_is_revalidated(server: httpx.Client, path: str) -> None:
     res = server.get(path)
     assert res.status_code == status.HTTP_200_OK
-    page = {**_FRONTEND_LAYER, "content-security-policy": _NEXT_CSP}
+    page = {**FRONTEND_LAYER, "content-security-policy": page_csp(FRONTEND_KIND)}
     _assert_final_set(res, page, exact_transport={"cache-control": "no-cache"})
 
 
@@ -226,8 +232,8 @@ def test_every_response_has_nosniff_no_framing_and_exactly_one_policy(
 ) -> None:
     res = server.get(path)
     assert res.status_code == code
-    policy = "default-src 'none'" if kind == _STATIC else _NEXT_CSP
-    _assert_final_set(res, {**_FRONTEND_LAYER, "content-security-policy": policy})
+    policy = "default-src 'none'" if kind == _STATIC else page_csp(FRONTEND_KIND)
+    _assert_final_set(res, {**FRONTEND_LAYER, "content-security-policy": policy})
 
 
 def test_a_chunk_response_is_one_policy_too(server: httpx.Client) -> None:

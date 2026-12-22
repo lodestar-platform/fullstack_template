@@ -11,8 +11,10 @@
 {{- $fullname := include "chart.fullname" . }}
 {{- $backendPort := include "chart.apiBackendPort" . }}
 {{- $targets := list
-      (dict "name" (include "chart.apiBackendService" .) "port" $backendPort "path" (include "chart.backendReadyPath" .))
-      (dict "name" (printf "%s-frontend" $fullname) "port" (include "chart.frontendPort" .) "path" (include "chart.frontendReadyPath" .)) }}
+      (dict "name" (include "chart.apiBackendService" .) "port" $backendPort "path" (include "chart.backendReadyPath" .)) }}
+{{- if include "chart.frontendEnabled" . }}
+{{- $targets = append $targets (dict "name" (printf "%s-frontend" $fullname) "port" (include "chart.frontendPort" .) "path" (include "chart.frontendReadyPath" .)) }}
+{{- end }}
 {{- range $targets }}
 ---
 apiVersion: networking.gke.io/v1

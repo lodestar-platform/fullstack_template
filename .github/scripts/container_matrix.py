@@ -50,9 +50,10 @@ IMAGE_KEYS = {
     "healthcheck_exempt",
 }
 ID_RE = re.compile(r"[a-z0-9-]+")
-# The only images that may skip the HEALTHCHECK run (healthcheck_exempt): the WAF has no binary to
-# probe with. scripts/ci/image-checks.sh holds the same list (a test keeps the two equal).
-HEALTHCHECK_EXEMPT_IDS = ("waf",)
+# The only images that may skip the HEALTHCHECK run (healthcheck_exempt): the WAF and the static
+# frontend have no binary to probe with. scripts/ci/image-checks.sh holds the same list (a test
+# keeps the two equal).
+HEALTHCHECK_EXEMPT_IDS = ("frontend-astro", "waf")
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
 TAG_RE = re.compile(r"v(\d+\.\d+\.\d+(?P<pre>-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)")
 SHA_RE = re.compile(r"[0-9a-f]{7,64}")

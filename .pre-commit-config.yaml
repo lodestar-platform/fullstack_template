@@ -35,6 +35,18 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: prettier-astro
+        name: prettier --check (frontend-astro)
+        entry: scripts/ci/hook-run.sh pnpm pnpm --dir frontend-astro run format-check
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: eslint-astro
+        name: eslint (frontend-astro)
+        entry: scripts/ci/hook-run.sh pnpm pnpm --dir frontend-astro run lint
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: shellcheck
         name: shellcheck
         entry: scripts/ci/hook-run.sh shellcheck bash scripts/ci/shell-lint.sh

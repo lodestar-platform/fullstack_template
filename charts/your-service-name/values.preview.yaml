@@ -10,6 +10,7 @@ imagePullPolicy: Always
 images:
   backend: {repository: your-service-name-backend, tag: dev, registry: registry.your-domain.example}
   frontend: {repository: your-service-name-frontend, tag: dev, registry: registry.your-domain.example}
+  frontend-astro: {repository: your-service-name-frontend-astro, tag: dev, registry: registry.your-domain.example}
   waf: {repository: your-service-name-waf, tag: dev, registry: registry.your-domain.example}
 
 # The bootstrap stamps this tier on the preview namespace (infra/k8s/bootstrap/values.preview.yaml),

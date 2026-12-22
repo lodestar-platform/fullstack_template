@@ -143,6 +143,21 @@ affinity:
 {{- define "chart.backendPort" -}}{{ .Values.config.BACKEND_PORT }}{{- end -}}
 {{- define "chart.frontendPort" -}}{{ .Values.config.FRONTEND_PORT }}{{- end -}}
 
+{{/* The frontend kind (frontend.kind): nextjs, astro or none. */}}
+{{- define "chart.frontendKind" -}}{{ .Values.frontend.kind }}{{- end -}}
+
+{{/* "true" when the release runs a frontend, an empty string when it does not (frontend.kind none). */}}
+{{- define "chart.frontendEnabled" -}}{{ if ne (include "chart.frontendKind" .) "none" }}true{{ end }}{{- end -}}
+
+{{/* "true" when the frontend server calls the backend (Next.js proxies /api); the static server never does. */}}
+{{- define "chart.frontendCallsBackend" -}}{{ if eq (include "chart.frontendKind" .) "nextjs" }}true{{ end }}{{- end -}}
+
+{{/* The values key of the frontend image the kind runs: images.frontend, or images.frontend-astro. */}}
+{{- define "chart.frontendImageKey" -}}{{ if eq (include "chart.frontendKind" .) "astro" }}frontend-astro{{ else }}frontend{{ end }}{{- end -}}
+
+{{/* The frontend image reference of the kind. */}}
+{{- define "chart.frontendImage" -}}{{ include "chart.image" (dict "image" (get .Values.images (include "chart.frontendImageKey" .))) }}{{- end -}}
+
 {{/* The backend's metrics port (config.METRICS_PORT): its own container and Service port, never the API's. */}}
 {{- define "chart.metricsPort" -}}{{ .Values.config.METRICS_PORT }}{{- end -}}
 
@@ -156,7 +171,7 @@ affinity:
 */}}
 {{- define "chart.backendReadyPath" -}}/api/v1/health{{- end -}}
 {{- define "chart.backendLivePath" -}}/api/v1/healthz{{- end -}}
-{{- define "chart.frontendReadyPath" -}}/api/healthz{{- end -}}
+{{- define "chart.frontendReadyPath" -}}{{ if eq (include "chart.frontendKind" .) "astro" }}/healthz{{ else }}/api/healthz{{ end }}{{- end -}}
 
 {{/*
    A memory quantity in bytes (Kubernetes suffixes Ki Mi Gi Ti, K M G T, or plain bytes), so that
@@ -313,7 +328,8 @@ limits:
 {{- $ctx := .ctx -}}
 {{- $out := list -}}
 {{- range $ctx.Values.edge.routes -}}
-{{- if or (eq $role "root") (and (eq $role "api") (eq .service "backend")) -}}
+{{- /* A route to the frontend is left out when there is none (a Helm list can't be changed in part by an override). */ -}}
+{{- if and (or (eq $role "root") (and (eq $role "api") (eq .service "backend"))) (or (eq .service "backend") (include "chart.frontendEnabled" $ctx)) -}}
 {{- $name := printf "%s-frontend" (include "chart.fullname" $ctx) -}}
 {{- $port := include "chart.frontendPort" $ctx -}}
 {{- if eq .service "backend" -}}
@@ -739,6 +755,7 @@ projected:
         summary: "Backend service has no ready endpoints"
         description: "Backend service {{ include "chart.fullname" . }}-backend has 0 ready endpoints."
         runbook_url: "{{ $.Values.monitoring.runbookUrl }}#backendendpointsdown"
+{{- if include "chart.frontendEnabled" . }}
     - alert: FrontendEndpointsDown
       expr: |
         kube_endpoint_address_available{{ "{" }}{{ $kns }}="{{ .Release.Namespace }}", endpoint="{{ include "chart.fullname" . }}-frontend"} == 0
@@ -749,6 +766,7 @@ projected:
         summary: "Frontend service has no ready endpoints"
         description: "Frontend service {{ include "chart.fullname" . }}-frontend has 0 ready endpoints."
         runbook_url: "{{ $.Values.monitoring.runbookUrl }}#frontendendpointsdown"
+{{- end }}
     - alert: MigrationJobFailed
       # A failed migration blocks its revision's rollout; the old version keeps serving (not a page).
       expr: |

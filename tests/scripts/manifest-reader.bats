@@ -49,3 +49,11 @@ objects() { printf '%s\n' "$1" | manifest::lf | manifest::objects rel-ns; }
   run ! manifest::holds $'ClusterRole/n/x\nSecret/n/Role'
   run ! manifest::holds ""
 }
+
+@test "manifest::has_component is true only for an object labelled with that component" {
+  m=$'kind: Deployment\nmetadata:\n  labels:\n    app.kubernetes.io/component: frontend\n---\nkind: Service\nmetadata:\n  labels:\n    app.kubernetes.io/component: "backend"\n'
+  printf '%s\n' "$m" | manifest::has_component frontend
+  printf '%s\n' "$m" | manifest::has_component backend
+  run ! manifest::has_component waf <<<"$m"
+  run ! manifest::has_component front <<<"$m"
+}

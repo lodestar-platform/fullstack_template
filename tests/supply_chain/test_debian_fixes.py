@@ -66,7 +66,12 @@ def _backend_debian() -> str:
 
 
 def test_every_distroless_image_is_covered() -> None:
-    assert sorted(DISTROLESS) == ["Dockerfile.backend", "Dockerfile.frontend", "Dockerfile.waf"]
+    assert sorted(DISTROLESS) == [
+        "Dockerfile.backend",
+        "Dockerfile.frontend",
+        "Dockerfile.frontend-astro",
+        "Dockerfile.waf",
+    ]
 
 
 @pytest.mark.parametrize("name", DISTROLESS)

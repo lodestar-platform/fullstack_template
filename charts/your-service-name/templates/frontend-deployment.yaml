@@ -1,3 +1,4 @@
+{{- if include "chart.frontendEnabled" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,6 +7,9 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: frontend
+    {{- if eq (include "chart.frontendKind" .) "astro" }}
+    app.kubernetes.io/frontend-kind: astro
+    {{- end }}
 spec:
   # Omit replicas when the HPA owns scaling — a static value would be
   # three-way-merged back on `helm upgrade` and clobber the live count (C-M4).
@@ -30,8 +34,13 @@ spec:
       labels:
 {{- include "chart.labels" . | nindent 8 }}
         app.kubernetes.io/component: frontend
+        {{- if eq (include "chart.frontendKind" .) "astro" }}
+        app.kubernetes.io/frontend-kind: astro
+        {{- end }}
+      {{- if include "chart.frontendCallsBackend" . }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      {{- end }}
     spec:
       serviceAccountName: {{ include "chart.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
@@ -44,8 +53,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: frontend
-          image: {{ include "chart.image" (dict "image" .Values.images.frontend) }}
+          image: {{ include "chart.frontendImage" . }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- if include "chart.frontendCallsBackend" . }}
           command:
             # Distroless frontend: node lives under /nodejs/bin and is NOT on PATH,
             # so the binary is pinned absolutely (same path the Dockerfile healthcheck
@@ -57,9 +67,18 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "chart.fullname" . }}-config
+          {{- else if .Values.cspReporting.enabled }}
+          # The static server has no shell and no per-request code: the reporting CSP is a second
+          # configuration file in the image, so the arguments pick it.
+          args:
+            - run
+            - --config
+            - /etc/caddy/caddy.reporting.json
+          {{- end }}
           env:
             - name: PORT
               value: {{ include "chart.frontendPort" . | quote }}
+            {{- if include "chart.frontendCallsBackend" . }}
             - name: HOSTNAME
               value: "0.0.0.0"
             # The browser calls same-origin /api/v1; the Next.js server proxies
@@ -77,12 +96,13 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.hostIP
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ include "chart.frontendPort" . }}
               protocol: TCP
           resources:
-{{- include "chart.resources" .Values.resources.frontend | nindent 12 }}
+{{- include "chart.resources" (ternary .Values.resources.frontendAstro .Values.resources.frontend (eq (include "chart.frontendKind" .) "astro")) | nindent 12 }}
           startupProbe:
             httpGet:
               path: {{ include "chart.frontendReadyPath" . }}
@@ -126,7 +146,7 @@ spec:
         - name: tmp
           emptyDir:
             medium: Memory
-            sizeLimit: 128Mi
+            sizeLimit: {{ ternary "16Mi" "128Mi" (eq (include "chart.frontendKind" .) "astro") }}
       terminationGracePeriodSeconds: {{ include "chart.frontendTerminationGrace" . }}
       topologySpreadConstraints:
         - maxSkew: 1
@@ -145,3 +165,4 @@ spec:
                   matchLabels:
                     app.kubernetes.io/component: frontend
                 topologyKey: kubernetes.io/hostname
+{{- end }}

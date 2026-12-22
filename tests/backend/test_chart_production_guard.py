@@ -93,6 +93,8 @@ def test_production_without_an_auth_mode_is_refused(helm: str, tmp_path: Path) -
 
 
 PRODUCTION_IMAGES = ("backend", "frontend", "waf", "clientImage", "cloudSqlProxy")
+# The static frontend's image renders only with frontend.kind astro, in place of frontend.
+ASTRO = ("--set", "frontend.kind=astro")
 # Every image mapping in values.yaml, found by the same walker that checks the third-party pins.
 VALUES_IMAGES = {
     path: value
@@ -107,6 +109,7 @@ DISTINCT = tuple(
 )
 EVERY_IMAGE_RENDERS = (
     ("--set", "waf.enabled=true", "--set", "postgresql.backup.enabled=true", *DISTINCT),
+    (*ASTRO, *DISTINCT),
     (
         *("--set", "postgresql.enabled=false", "--set", "config.DB_SSLMODE=disable"),
         *("--set", "cloudSqlProxy.enabled=true"),
@@ -140,6 +143,7 @@ def test_the_values_walker_finds_every_image_including_the_proxy() -> None:
     assert set(VALUES_IMAGES) == {
         "images.backend",
         "images.frontend",
+        "images.frontend-astro",
         "images.waf",
         "postgresql.image",
         "postgresql.clientImage",
@@ -158,7 +162,10 @@ def test_the_digest_rule_lists_every_values_image() -> None:
     list would deploy by tag in production."""
     rules = (CHART / "templates" / "validate-values.yaml").read_text(encoding="utf-8")
     for path in sorted(VALUES_IMAGES):
-        assert f'"{path}" .Values.{path}' in rules, path
+        parent, _, name = path.rpartition(".")
+        assert f'"{path}" .Values.{path}' in rules or (
+            f'"{path}" (index .Values.{parent} "{name}")' in rules
+        ), path
 
 
 def test_every_container_of_a_production_render_runs_by_digest(helm: str) -> None:

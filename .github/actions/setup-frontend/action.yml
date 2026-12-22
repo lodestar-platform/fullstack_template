@@ -1,8 +1,13 @@
 name: Set up the frontend
 description: >-
-  Set up Node, the pinned pnpm and the frontend dependencies. The Node and pnpm versions are read from
+  Set up Node, the pinned pnpm and the dependencies of one project. The Node and pnpm versions are read from
   mise.toml, the single source of tool versions (pnpm is checksum-verified against mise.lock); the pnpm
-  store is keyed on frontend/pnpm-lock.yaml. No inputs. Output node-version is the version installed.
+  store is keyed on the project's pnpm-lock.yaml. Input directory names the project (default frontend).
+  Output node-version is the version installed.
+inputs:
+  directory:
+    description: The project to install, a folder of the repository with its own package.json and lockfile.
+    default: frontend
 outputs:
   node-version:
     description: The Node version taken from mise.toml.
@@ -24,20 +29,21 @@ runs:
       run: | # zizmor: ignore[github-env]
         scripts/tools.sh install pnpm
         echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+    # One script for every project: it checks the package.json of the directory it runs in.
     - name: Check the pnpm version
       shell: bash
-      working-directory: frontend
-      run: node scripts/check-pnpm-version.mjs
-    # The store is frontend/pnpm-workspace.yaml's storeDir. Restored everywhere, saved only from a push to main
-    # (never from a pull request or a tag).
+      working-directory: ${{ inputs.directory }}
+      run: node ../frontend/scripts/check-pnpm-version.mjs
+    # The store is the projects' shared storeDir (see pnpm-workspace.yaml). Restored everywhere, saved only from a push
+    # to main (never from a pull request or a tag).
     - id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .tools/pnpm/store
-        key: pnpm-${{ runner.os }}-${{ steps.pin.outputs.node-version }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
-    - name: Install the frontend dependencies
+        key: pnpm-${{ runner.os }}-${{ steps.pin.outputs.node-version }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.directory)) }}
+    - name: Install the dependencies
       shell: bash
-      working-directory: frontend
+      working-directory: ${{ inputs.directory }}
       run: pnpm install --frozen-lockfile
     - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

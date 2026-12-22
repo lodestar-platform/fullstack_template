@@ -137,7 +137,7 @@ def _job_runs(jobs: dict[str, Any], name: str, context: dict[str, Any]) -> bool:
     return all(ran.values()) and condition(cond, ctx)
 
 
-_OUTPUTS = ("backend", "frontend", "pins", "images", "kind", "docs", "renovate")
+_OUTPUTS = ("backend", "frontend", "frontend_astro", "pins", "images", "kind", "docs", "renovate")
 
 
 def test_ci_jobs_run_or_skip_by_scenario() -> None:
@@ -445,7 +445,8 @@ def test_setup_frontend_reads_the_node_pin() -> None:
     action = load(ACTIONS / "setup-frontend" / "action.yml")
     text = (ACTIONS / "setup-frontend" / "action.yml").read_text(encoding="utf-8")
     assert "mise.toml" in text
-    assert "frontend/pnpm-lock.yaml" in text
+    assert "{0}/pnpm-lock.yaml" in text
+    assert "inputs.directory" in text
     assert "pnpm install --frozen-lockfile" in text
     assert "scripts/tools.sh install pnpm" in text
     assert action["description"]

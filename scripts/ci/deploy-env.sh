@@ -22,7 +22,8 @@
 # python3; a render needs only helm, jq and python3); 130, 143 or 129 after INT, TERM or HUP.
 #
 # Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
-# DEPLOY_IMAGES (comma list of image ids) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
+# DEPLOY_IMAGES (comma list of image ids; with frontend.kind astro it lists frontend-astro, and the script stops before
+# any cluster call when it does not; with nextjs it must list frontend) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
 # BACKEND_PORT API_VERSION; FRONTEND_PORT (3000); WORK_DIR (RUNNER_TEMP); SMOKE_WAIT_TRIES (30), SMOKE_WAIT_SLEEP (2).
 # MATRIX_CMD (the matrix helper command; deploy.yml points it at a PyYAML venv) and, for tests only,
 # VERIFY_SCRIPT and SMOKE_SCRIPT are overridable. DEPLOY_RENDER_ONLY=<file> writes the release render
@@ -204,20 +205,41 @@ app_name="$(awk -v rel="${RELEASE}" '/^[[:space:]]*app\.kubernetes\.io\/name:/ {
   /^[[:space:]]*app\.kubernetes\.io\/instance:/ && n != "" && $2 == rel { print n } { n = "" }' <<<"${manifest}" | tr -d '"' | sort -u)"
 [[ -n "${app_name}" && "${app_name}" != *$'\n'* ]] || fail "cannot tell the app.kubernetes.io/name of ${RELEASE} from its render"
 renders() { grep -qE "^[[:space:]]*app\.kubernetes\.io/component: \"?${1}\"?[[:space:]]*$" <<<"${manifest}"; }
+# frontend.kind astro: the chart marks the frontend Deployment, and the image to deploy is frontend-astro, not
+# frontend. A list without it stops here, before any cluster call, so the release never runs a stale image.
+frontend_id=frontend
+grep -qE '^[[:space:]]*app\.kubernetes\.io/frontend-kind:[[:space:]]*"?astro"?[[:space:]]*$' <<<"${manifest}" && frontend_id=frontend-astro
+if [[ "${frontend_id}" != frontend && " ${DEPLOY_IMAGES//,/ } " != *" ${frontend_id} "* ]]; then
+  fail "this release runs frontend.kind astro, so DEPLOY_IMAGES must list ${frontend_id}; nothing deployed"
+fi
+# The other way round: frontend.kind nextjs with only frontend-astro listed would deploy the chart's placeholder
+# image of frontend. A list that names neither frontend id keeps working as before.
+if [[ "${frontend_id}" == frontend ]] && renders frontend && [[ " ${DEPLOY_IMAGES//,/ } " == *" frontend-astro "* && " ${DEPLOY_IMAGES//,/ } " != *" frontend "* ]]; then
+  fail "this release runs frontend.kind nextjs, so DEPLOY_IMAGES must list frontend (it lists frontend-astro only); nothing deployed"
+fi
 components=() pulled=()
 for id in ${DEPLOY_IMAGES//,/ }; do
   var="$(digest_var "${id}")"
   dg="$(jq -r --arg k "${var}" '.[$k] // ""' <<<"${DIGESTS}")"
-  if [[ -z "${dg}" ]] && ! used "${id}" && ! renders "${id}"; then
+  # The component label of an image: its id, except the static frontend, whose Pods are labelled frontend.
+  comp="${id}"
+  if [[ "${frontend_id}" == frontend-astro ]]; then
+    [[ "${id}" != frontend ]] || {
+      echo "frontend: not run by this release (frontend.kind astro runs frontend-astro); not deployed, not checked"; continue
+    }
+    [[ "${id}" != frontend-astro ]] || comp=frontend
+  fi
+  if [[ -z "${dg}" ]] && ! used "${id}" && ! renders "${comp}"; then
     echo "${id}: not rendered by this release (feature off) and no ${var}; deployed without it, not checked"
     continue
   fi
   [[ "${dg}" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "${var} must be sha256:<64 hex>; refusing to deploy ${id} by tag"
   jq --arg id "${id}" --arg dg "${dg}" '.images[$id].digest = $dg' "${VALUES}" >"${VALUES}.tmp" && mv "${VALUES}.tmp" "${VALUES}"
   export "${var}=${dg}"
-  if used "${id}" || renders "${id}"; then pulled+=("${id}"); fi
-  if renders "${id}"; then
-    components+=("${id}")
+  [[ "${comp}" == "${id}" ]] || export "$(digest_var "${comp}")=${dg}" # deploy-verify reads the digest by component
+  if used "${id}" || renders "${comp}"; then pulled+=("${id}"); fi
+  if renders "${comp}"; then
+    components+=("${comp}")
   else
     echo "${id}: not rendered by this release (feature off); its digest is set, its Pods are not checked"
   fi

@@ -1,8 +1,9 @@
 # .github/container-images.yml — the image manifest (SSOT for which images build).
 # .github/scripts/container_matrix.py renders it for the workflows, and
-# infra/security/local/devsec.sh (local build) reads the same file. The template ships two app
-# images (backend, frontend) and the optional WAF image (Envoy with the Coraza Wasm, deployed only
-# with the chart's waf.enabled); add ids here to build more.
+# infra/security/local/devsec.sh (local build) reads the same file. The template ships three app
+# images (backend, frontend, and frontend-astro, the static alternative to frontend, deployed only with the chart's
+# frontend.kind: astro) and the optional WAF image (Envoy with the Coraza Wasm, deployed only with the chart's
+# waf.enabled); add ids here to build more.
 # Per image, scripts/ci/image-checks.sh also reads:
 #   distroless: true  the image has no shell, package manager or fetcher (the check fails if one is found)
 #   platforms         the platforms the image supports (default: linux/amd64 only); the repository
@@ -47,6 +48,16 @@ images:
     dockerfile: Dockerfile.frontend
     distroless: true
     platforms: [linux/amd64, linux/arm64]
+    context: .
+    dockerfile_context: .
+    build_args:
+      VERSION: "${VERSION}"
+  - id: frontend-astro
+    repository: "ghcr.io/${OWNER}/${REPO}/frontend-astro"
+    dockerfile: Dockerfile.frontend-astro
+    distroless: true
+    platforms: [linux/amd64, linux/arm64]
+    healthcheck_exempt: "the static server has no command that probes itself and the distroless image has no other binary; Kubernetes probes /healthz"
     context: .
     dockerfile_context: .
     build_args:

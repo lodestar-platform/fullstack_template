@@ -11,7 +11,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from tests.live.test_header_set import _FRONTEND_LAYER, _assert_final_set
+from tests.live.test_header_set import FRONTEND_LAYER, _assert_final_set
 
 _WIRE = [
     ("Date", "x"),
@@ -33,7 +33,7 @@ def _canned(extra: list[tuple[str, str]] | None = None, drop: str | None = None)
 def test_the_helper_accepts_the_frontend_set_plus_transport_headers() -> None:
     _assert_final_set(
         _canned([("Cache-Control", "no-cache")]),
-        _FRONTEND_LAYER,
+        FRONTEND_LAYER,
         exact_transport={"cache-control": "no-cache"},
     )
 
@@ -49,25 +49,23 @@ def test_the_helper_accepts_the_frontend_set_plus_transport_headers() -> None:
 )
 def test_the_helper_fails_on_any_other_header(extra: list[tuple[str, str]]) -> None:
     with pytest.raises(AssertionError):
-        _assert_final_set(_canned(extra), _FRONTEND_LAYER)
+        _assert_final_set(_canned(extra), FRONTEND_LAYER)
 
 
 def test_the_helper_fails_when_a_security_header_is_missing() -> None:
     with pytest.raises(AssertionError):
-        _assert_final_set(_canned(drop="X-Content-Type-Options"), _FRONTEND_LAYER)
+        _assert_final_set(_canned(drop="X-Content-Type-Options"), FRONTEND_LAYER)
 
 
 def test_the_helper_fails_when_an_exact_transport_value_differs() -> None:
     with pytest.raises(AssertionError):
         _assert_final_set(
             _canned([("Cache-Control", "no-store")]),
-            _FRONTEND_LAYER,
+            FRONTEND_LAYER,
             exact_transport={"cache-control": "no-cache"},
         )
 
 
 def test_the_helper_fails_on_a_repeated_header() -> None:
     with pytest.raises(AssertionError, match="more than once"):
-        _assert_final_set(
-            _canned([("Cache-Control", "a"), ("Cache-Control", "b")]), _FRONTEND_LAYER
-        )
+        _assert_final_set(_canned([("Cache-Control", "a"), ("Cache-Control", "b")]), FRONTEND_LAYER)

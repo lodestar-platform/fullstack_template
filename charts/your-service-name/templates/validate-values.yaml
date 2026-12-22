@@ -32,7 +32,8 @@
   the rules and the guard below check them on their own (<repository>[:<tag>]@sha256:<64 hex>).
   The production rules and the placeholder guard below both read it.
 */ -}}
-{{- $images := dict "images.backend" .Values.images.backend "images.frontend" .Values.images.frontend "postgresql.clientImage" .Values.postgresql.clientImage }}
+{{- $images := dict "images.backend" .Values.images.backend "postgresql.clientImage" .Values.postgresql.clientImage }}
+{{- if include "chart.frontendEnabled" . }}{{- if eq (include "chart.frontendKind" .) "astro" }}{{- $_ := set $images "images.frontend-astro" (index .Values.images "frontend-astro") }}{{- else }}{{- $_ := set $images "images.frontend" .Values.images.frontend }}{{- end }}{{- end }}
 {{- if .Values.waf.enabled }}{{- $_ := set $images "images.waf" .Values.images.waf }}{{- end }}
 {{- if .Values.postgresql.enabled }}{{- $_ := set $images "postgresql.image" .Values.postgresql.image }}{{- end }}
 {{- if .Values.cloudSqlProxy.enabled }}{{- $_ := set $images "cloudSqlProxy.image" .Values.cloudSqlProxy.image }}{{- end }}
@@ -76,7 +77,7 @@
 {{- if and (eq $authMode "none") (not $anonymous) }}
 {{- fail (printf "%s: environment is production but config.AUTH_MODE is \"none\" (unset means none), which serves every endpoint anonymously and the backend refuses it. Set config.AUTH_MODE (oidc or cloudflare-access; wiki/security.md), or set config.ALLOW_ANONYMOUS to \"true\" to accept that explicitly." (include "chart.fullname" .)) }}
 {{- end }}
-{{- range $c := list "backend" "frontend" }}
+{{- range $c := ternary (list "backend" "frontend") (list "backend") (eq (include "chart.frontendEnabled" .) "true") }}
 {{- $hpa := get $.Values.hpa $c }}
 {{- if $hpa.enabled }}
 {{- if lt (int $hpa.minReplicas) 2 }}

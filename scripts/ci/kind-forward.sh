@@ -11,6 +11,8 @@
 # chart renders there: it serves the pages and forwards /api/v1, /api/docs and /api/openapi.json to BACKEND_URL,
 # the WAF when it is on (kind-deploy.sh leaves it on). So the public forward goes frontend, WAF, backend.
 #
+# A release whose manifest (`helm get manifest`, read once) has no frontend (frontend.kind none): public is the WAF forward
+# when the manifest has a WAF, else the backend forward; FRONTEND_HOST/FRONTEND_PORT and NEXT_DEPLOYMENT_ID are not set.
 # Exports: API_VERSION (the release's ConfigMap), BACKEND_HOST/BACKEND_PORT (the backend forward),
 #   PUBLIC_HOST/PUBLIC_PORT/PUBLIC_URL and FRONTEND_HOST/FRONTEND_PORT (the frontend forward),
 #   SMOKE_BASE_URL and DAST_TARGET_URL (= PUBLIC_URL), NEXT_DEPLOYMENT_ID (derived, as Dockerfile.frontend
@@ -39,6 +41,8 @@ source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "kind-forward" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/kind.sh"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/scripts/lib/manifest.sh"
 : "${CLUSTER?set by lib/kind.sh}" "${CONTEXT?set by lib/kind.sh}" "${KIND_DIR?set by lib/kind.sh}"
 RELEASE=your-service-name
 NAMESPACE="${RELEASE}-local"
@@ -62,7 +66,7 @@ REQUEST_SECONDS="${DEPLOY_REQUEST_TIMEOUT_SECONDS-30}" # set but empty is refuse
 [[ "${TIMEOUT}" =~ ^[1-9][0-9]*$ ]] || LIB_EXIT=2 die "kind-forward: KIND_FORWARD_TIMEOUT_SECONDS must be a positive number of seconds"
 [[ "${REQUEST_SECONDS}" =~ ^[1-9][0-9]*$ ]] || LIB_EXIT=2 die "kind-forward: DEPLOY_REQUEST_TIMEOUT_SECONDS must be a positive whole number of seconds (no leading zero); unset it for the default 30"
 LIMIT="--request-timeout=${REQUEST_SECONDS}s"
-need_tool kubectl jq yq curl docker node ps
+need_tool kubectl helm jq yq curl docker node ps
 
 # The temporary folder and the forwards end through one exit hook (it runs in a subshell: it reads these
 # variables as they are when it runs, and it cannot wait for a child of the script, so it polls).
@@ -161,31 +165,49 @@ forward() { # name, health path: starts the forward and sets the port variable <
 
 API_VERSION="$(kcs get "configmap/${RELEASE}-config" -o jsonpath='{.data.API_VERSION}')"
 [[ -n "${API_VERSION}" ]] || die "kind-forward: the ${RELEASE}-config ConfigMap has no API_VERSION"
-backend_port="" frontend_port=""
+backend_port="" frontend_port="" waf_port=""
+# The release's own manifest says what it has (frontend.kind none renders no frontend): a frontend the
+# manifest has but the cluster lost is an error below, never an API-only run. Without a frontend the public
+# forward is what serves the API (the WAF when the manifest has one, else the backend); no deployment id.
+manifest="$(limited helm --kube-context "${CONTEXT}" --kube-as "${deployer}" --kube-as-group "${GROUP}" -n "${NAMESPACE}" get manifest "${RELEASE}")" ||
+  die "kind-forward: cannot read the manifest of release ${RELEASE} in ${NAMESPACE} (helm get manifest)"
 forward backend "/api/${API_VERSION}/health"
-forward frontend /api/healthz
+if ! manifest::has_component frontend <<<"${manifest}"; then
+  public_port="${backend_port}"
+  if manifest::has_component waf <<<"${manifest}"; then
+    forward waf "/api/${API_VERSION}/health"
+    public_port="${waf_port}"
+  fi
+  export API_VERSION LIVE_TARGET=deployed
+  export BACKEND_HOST=127.0.0.1 BACKEND_PORT="${backend_port}"
+  export PUBLIC_HOST=127.0.0.1 PUBLIC_PORT="${public_port}" PUBLIC_URL="http://127.0.0.1:${public_port}"
+  export SMOKE_BASE_URL="${PUBLIC_URL}" DAST_TARGET_URL="${PUBLIC_URL}"
+  echo "kind-forward: backend http://127.0.0.1:${backend_port}, public ${PUBLIC_URL} (no frontend)"
+else
+  forward frontend /api/healthz
 
-# The deployment id of the running frontend image: its labels, on the kind node the Pod runs on.
-image="$(kcs get "deployment/${RELEASE}-frontend" -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}')"
-node="$(kcs get pods -l app.kubernetes.io/component=frontend -o jsonpath='{.items[0].spec.nodeName}')"
-[[ "${node}" == "${CLUSTER}"-* ]] || die "kind-forward: the frontend Pod's node '${node}' is not a node of ${CLUSTER}"
-inspect="$(limited docker exec "${node}" crictl inspecti -o json "${image}")" || {
-  drc=$?
-  ((drc != 124)) || die "kind-forward: docker exec on ${node} took longer than ${REQUEST_SECONDS} s (DEPLOY_REQUEST_TIMEOUT_SECONDS)"
-  die "kind-forward: docker exec crictl inspecti on ${node} failed (exit ${drc})"
-}
-labels="$(jq -c '.info.imageSpec.config.Labels // {}' <<<"${inspect}")"
-version="$(jq -r '."org.opencontainers.image.version" // ""' <<<"${labels}")"
-revision="$(jq -r '."org.opencontainers.image.revision" // ""' <<<"${labels}")"
-[[ -n "${version}${revision}" ]] || die "kind-forward: the image ${image} has no version or revision label"
-NEXT_DEPLOYMENT_ID="$(node "${REPO_ROOT}/frontend/scripts/deployment-id.mjs" "${version}" "${revision}")"
+  # The deployment id of the running frontend image: its labels, on the kind node the Pod runs on.
+  image="$(kcs get "deployment/${RELEASE}-frontend" -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}')"
+  node="$(kcs get pods -l app.kubernetes.io/component=frontend -o jsonpath='{.items[0].spec.nodeName}')"
+  [[ "${node}" == "${CLUSTER}"-* ]] || die "kind-forward: the frontend Pod's node '${node}' is not a node of ${CLUSTER}"
+  inspect="$(limited docker exec "${node}" crictl inspecti -o json "${image}")" || {
+    drc=$?
+    ((drc != 124)) || die "kind-forward: docker exec on ${node} took longer than ${REQUEST_SECONDS} s (DEPLOY_REQUEST_TIMEOUT_SECONDS)"
+    die "kind-forward: docker exec crictl inspecti on ${node} failed (exit ${drc})"
+  }
+  labels="$(jq -c '.info.imageSpec.config.Labels // {}' <<<"${inspect}")"
+  version="$(jq -r '."org.opencontainers.image.version" // ""' <<<"${labels}")"
+  revision="$(jq -r '."org.opencontainers.image.revision" // ""' <<<"${labels}")"
+  [[ -n "${version}${revision}" ]] || die "kind-forward: the image ${image} has no version or revision label"
+  NEXT_DEPLOYMENT_ID="$(node "${REPO_ROOT}/frontend/scripts/deployment-id.mjs" "${version}" "${revision}")"
 
-export API_VERSION NEXT_DEPLOYMENT_ID LIVE_TARGET=deployed
-export BACKEND_HOST=127.0.0.1 BACKEND_PORT="${backend_port}"
-export PUBLIC_HOST=127.0.0.1 PUBLIC_PORT="${frontend_port}" FRONTEND_HOST=127.0.0.1 FRONTEND_PORT="${frontend_port}"
-export PUBLIC_URL="http://127.0.0.1:${frontend_port}"
-export SMOKE_BASE_URL="${PUBLIC_URL}" DAST_TARGET_URL="${PUBLIC_URL}"
-echo "kind-forward: backend http://127.0.0.1:${backend_port}, public ${PUBLIC_URL}, deployment id ${NEXT_DEPLOYMENT_ID}"
+  export API_VERSION NEXT_DEPLOYMENT_ID LIVE_TARGET=deployed
+  export BACKEND_HOST=127.0.0.1 BACKEND_PORT="${backend_port}"
+  export PUBLIC_HOST=127.0.0.1 PUBLIC_PORT="${frontend_port}" FRONTEND_HOST=127.0.0.1 FRONTEND_PORT="${frontend_port}"
+  export PUBLIC_URL="http://127.0.0.1:${frontend_port}"
+  export SMOKE_BASE_URL="${PUBLIC_URL}" DAST_TARGET_URL="${PUBLIC_URL}"
+  echo "kind-forward: backend http://127.0.0.1:${backend_port}, public ${PUBLIC_URL}, deployment id ${NEXT_DEPLOYMENT_ID}"
+fi
 "$@" &
 cmd_pid=$!
 wait "${cmd_pid}" || rc=$?

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # changes.sh — which jobs a pull request starts: what ci.yml's `changes` job decides, as a script you can run here too.
 #
-# Prints seven lines on stdout, always in this order: backend=, frontend=, pins=, images=, kind=, docs=, renovate=, each
+# Prints eight lines on stdout, always in this order: backend=, frontend=, frontend_astro=, pins=, images=, kind=, docs=, renovate=, each
 # true or false. A job runs when a path in `git diff --name-only BASE HEAD` matches its pattern below. The docs job also
-# runs when any file was deleted or renamed. An empty diff gives seven times false. Messages go to stderr.
+# runs when any file was deleted or renamed. An empty diff gives eight times false. Messages go to stderr.
 # The script does not fetch: both commits must be in the repository (the workflow fetches them first).
 #
 # Usage: scripts/ci/changes.sh BASE HEAD
@@ -38,7 +38,7 @@ if [[ "${1:-}" == "--all" ]]; then
     fail "--all takes no other argument (try --help)"
     exit 2
   }
-  printf '%s=true\n' backend frontend pins images kind docs renovate
+  printf '%s=true\n' backend frontend frontend_astro pins images kind docs renovate
   exit 0
 fi
 [[ $# -eq 2 ]] || {
@@ -79,11 +79,12 @@ emit() {
   echo "$1=${hit}"
 }
 
-emit backend '^(src/|tests/|alembic|pyproject\.toml|uv\.lock|Makefile|frontend/lib/api/|(frontend|docs-site)/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/|scripts/|infra/|tools/|deploy/|wiki/|\.devcontainer/|mise\.(toml|lock)$|renovate\.json5$|\.pr_agent\.toml$|lychee\.toml$|release-please-config\.json$|\.release-please-manifest\.json$|docker-compose\.yml$|run[-_]backend\.sh$|Dockerfile\.|\.dockerignore$|\.gitignore$|\.gitleaksignore$|\.env\.example$|\.pre-commit-config\.yaml$|(README|CHANGELOG|CONTRIBUTING|CONVENTIONS|SECURITY|CODE_OF_CONDUCT)\.md$|LICENSE$|charts/|agent/skills/|docs-site/(site\.json$|src/content/)|frontend/(\.node-version$|\.nvmrc$|static-paths\.ts$|lighthouserc\.json$|playwright\.config\.ts$|vitest(\.[a-z]+)?\.config\.ts$|e2e/a11y\.spec\.ts$))'
+emit backend '^(src/|tests/|alembic|pyproject\.toml|uv\.lock|Makefile|frontend/lib/api/|frontend-astro/src/lib/api/|frontend-astro/scripts/server-config\.mjs$|frontend-astro/server/|(frontend|frontend-astro|docs-site)/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/|scripts/|infra/|tools/|deploy/|wiki/|\.devcontainer/|mise\.(toml|lock)$|renovate\.json5$|\.pr_agent\.toml$|lychee\.toml$|release-please-config\.json$|\.release-please-manifest\.json$|docker-compose\.yml$|run[-_]backend\.sh$|Dockerfile\.|\.dockerignore$|\.gitignore$|\.gitleaksignore$|\.env\.example$|\.pre-commit-config\.yaml$|(README|CHANGELOG|CONTRIBUTING|CONVENTIONS|SECURITY|CODE_OF_CONDUCT)\.md$|LICENSE$|charts/|agent/skills/|docs-site/(site\.json$|src/content/)|frontend/(\.node-version$|\.nvmrc$|static-paths\.ts$|lighthouserc\.json$|playwright\.config\.ts$|vitest(\.[a-z]+)?\.config\.ts$|e2e/a11y\.spec\.ts$))'
 emit frontend '^(frontend/|Makefile|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
-emit pins '^(tools/pins\.tsv|mise\.(toml|lock)$|tools/requirements/|infra/security/config\.yaml|charts/[^/]+/ci/crds/sources\.tsv|scripts/pins[-_]refresh\.|Dockerfile\.frontend$|\.github/(workflows|actions)/|scripts/github-settings\.sh$|scripts/ci/nested-actions-check\.sh$)'
+emit frontend_astro '^(frontend-astro/|Dockerfile\.frontend-astro$|tests/contracts/frontend\.yaml$|tests/utils/wait_for_service\.py$|frontend/scripts/check-pnpm-version\.mjs$|Makefile|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
+emit pins '^(tools/pins\.tsv|mise\.(toml|lock)$|tools/requirements/|infra/security/config\.yaml|charts/[^/]+/ci/crds/sources\.tsv|scripts/pins[-_]refresh\.|Dockerfile\.frontend(-astro)?$|\.github/(workflows|actions)/|scripts/github-settings\.sh$|scripts/ci/nested-actions-check\.sh$)'
 # What the two Dockerfiles copy in, the Dockerfiles themselves and the check script.
-emit images '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
+emit images '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|frontend-astro/|tests/contracts/frontend\.yaml$|mise\.(toml|lock)$|\.github/|scripts/|tools/)'
 # What the kind job deploys and runs: the images' inputs, the chart, the bootstrap, the admission policies, its tests and the scripts and pins it runs.
 emit kind '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|charts/|infra/k8s/|deploy/policies/|tests/(k8s|live|utils)/|tests/conftest\.py$|\.github/|scripts/|tools/|mise\.(toml|lock)$|Makefile)'
 # The docs site: its own inputs and every Markdown file (a loaded page links into any of them, #anchors

@@ -77,6 +77,15 @@ def _no_mise_cross_check(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pr, "run_pnpm_image", lambda **_: False)
 
 
+@pytest.fixture(autouse=True)
+def _astro_dockerfile_copy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A refresh writes both image Dockerfiles: a test must never write the real one."""
+    copy = tmp_path / "astro" / "Dockerfile.frontend-astro"
+    copy.parent.mkdir()
+    copy.write_text((ROOT / "Dockerfile.frontend-astro").read_text())
+    monkeypatch.setattr(pr, "PNPM_DOCKERFILE_ASTRO", copy)
+
+
 def rows() -> list[list[str]]:
     lines = [ln for ln in PINS.read_text().splitlines() if ln and not ln.startswith("#")]
     return [ln.split("\t") for ln in lines]
@@ -338,6 +347,7 @@ def test_wrapper_check_with_no_rows_needs_no_network(tmp_path: Path) -> None:
         MISE_TOML=str(tmp_path / "none.toml"),
         MISE_LOCK=str(tmp_path / "none.lock"),
         PNPM_DOCKERFILE=str(tmp_path / "none.Dockerfile"),
+        PNPM_DOCKERFILE_ASTRO=str(tmp_path / "none-astro.Dockerfile"),
         # every fetch (urllib honours these) is refused, so a network use fails the run
         **dict.fromkeys(
             ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"), "http://127.0.0.1:9"
@@ -351,7 +361,7 @@ def test_wrapper_check_with_no_rows_needs_no_network(tmp_path: Path) -> None:
 def test_a_missing_default_input_is_a_problem_not_a_skip(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for var in ("MISE_TOML", "MISE_LOCK", "PNPM_DOCKERFILE"):
+    for var in ("MISE_TOML", "MISE_LOCK", "PNPM_DOCKERFILE", "PNPM_DOCKERFILE_ASTRO"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(pr, "MISE_TOML", tmp_path / "gone.toml")
     assert PNPM_CHECK(check=True) is True
@@ -1469,6 +1479,44 @@ def test_a_pnpm_bump_rewrites_the_image_args_and_check_reports_them(
     assert f"ARG PNPM_SHA256_AMD64={_lock_amd64()}" in dockerfile.read_text()
     assert "ARG PNPM_SHA256_ARM64=" + "c" * 64 in dockerfile.read_text()
     assert pr.run_pnpm_image(check=True) is False
+
+
+def test_both_image_dockerfiles_are_checked_and_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Dockerfile.frontend-astro copies the pnpm ARGs: the refresh writes it, the check names it."""
+    stale = "ARG PNPM_VERSION=0.0.1\nARG PNPM_SHA256_AMD64=x\nARG PNPM_SHA256_ARM64=y\n"
+    nextjs, astro = tmp_path / "Dockerfile.frontend", tmp_path / "Dockerfile.frontend-astro"
+    nextjs.write_text((ROOT / "Dockerfile.frontend").read_text())
+    astro.write_text(stale)
+    monkeypatch.setattr(pr, "PNPM_DOCKERFILE", nextjs)
+    monkeypatch.setattr(pr, "PNPM_DOCKERFILE_ASTRO", astro)
+    arm64 = re.search(r"^ARG PNPM_SHA256_ARM64=(\S+)$", nextjs.read_text(), re.MULTILINE)
+    assert arm64
+    _pnpm_release(monkeypatch, _lock_amd64(), arm64[1])
+    assert PNPM_CHECK(check=True) is True
+    out = capsys.readouterr().out
+    assert "ok Dockerfile.frontend pnpm" in out
+    assert "DRIFT Dockerfile.frontend-astro pnpm: PNPM_VERSION is 0.0.1" in out
+    assert astro.read_text() == stale
+    assert PNPM_CHECK(check=False) is False
+    assert "UPDATED Dockerfile.frontend-astro pnpm" in capsys.readouterr().out
+    args = re.findall(r"^ARG PNPM_\w+=\S+$", nextjs.read_text(), re.MULTILINE)
+    assert re.findall(r"^ARG PNPM_\w+=\S+$", astro.read_text(), re.MULTILINE) == args
+    assert PNPM_CHECK(check=True) is False
+
+
+def test_the_real_astro_dockerfile_is_in_step_with_the_lock_and_the_release() -> None:
+    dockerfile = (ROOT / "Dockerfile.frontend-astro").read_text()
+    arm64 = re.search(r"^ARG PNPM_SHA256_ARM64=(\S+)$", dockerfile, re.MULTILINE)
+    assert arm64
+    with pytest.MonkeyPatch.context() as mp:
+        _pnpm_release(mp, _lock_amd64(), arm64[1])
+        assert pr.pnpm_image_problems(dockerfile, MISE_TOML.read_text(), MISE_LOCK.read_text()) == (
+            [],
+            [],
+            dockerfile,
+        )
 
 
 def test_a_lock_that_is_not_the_release_digest_is_refused_and_nothing_is_written(
