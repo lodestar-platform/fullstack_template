@@ -52,52 +52,11 @@ jobs:
         run: |
           # Everything runs on main, on tags and on a manual run; only pull requests are filtered.
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            printf '%s\n' backend=true frontend=true pins=true images=true kind=true docs=true renovate=true >> "$GITHUB_OUTPUT"
+            scripts/ci/changes.sh --all >> "$GITHUB_OUTPUT"
             exit 0
           fi
           scripts/ci/retry.sh 3 5 60 git fetch --no-tags --depth=1 origin "$BASE_SHA" "$HEAD_SHA"
-          changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
-          if grep -Eq '^(src/|tests/|alembic|pyproject\.toml|uv\.lock|Makefile|frontend/lib/api/|(frontend|docs-site)/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/|scripts/|infra/|tools/|deploy/|wiki/|\.devcontainer/|mise\.(toml|lock)$|renovate\.json5$|\.pr_agent\.toml$|lychee\.toml$|release-please-config\.json$|\.release-please-manifest\.json$|docker-compose\.yml$|run[-_]backend\.sh$|Dockerfile\.|\.dockerignore$|\.gitignore$|\.gitleaksignore$|\.env\.example$|\.pre-commit-config\.yaml$|(README|CHANGELOG|CONTRIBUTING|CONVENTIONS|SECURITY|CODE_OF_CONDUCT)\.md$|LICENSE$|charts/|agent/skills/|docs-site/(site\.json$|src/content/)|frontend/(\.node-version$|\.nvmrc$|static-paths\.ts$|lighthouserc\.json$|playwright\.config\.ts$|vitest(\.[a-z]+)?\.config\.ts$|e2e/a11y\.spec\.ts$))' <<<"$changed"; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "backend=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -Eq '^(frontend/|Makefile|mise\.(toml|lock)$|\.github/|scripts/|tools/)' <<<"$changed"; then
-            echo "frontend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "frontend=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -Eq '^(tools/pins\.tsv|mise\.(toml|lock)$|tools/requirements/|infra/security/config\.yaml|charts/[^/]+/ci/crds/sources\.tsv|scripts/pins[-_]refresh\.|Dockerfile\.frontend$|\.github/(workflows|actions)/|scripts/github-settings\.sh$|scripts/ci/nested-actions-check\.sh$)' <<<"$changed"; then
-            echo "pins=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "pins=false" >> "$GITHUB_OUTPUT"
-          fi
-          # What the two Dockerfiles copy in, the Dockerfiles themselves and the check script.
-          if grep -Eq '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|mise\.(toml|lock)$|\.github/|scripts/|tools/)' <<<"$changed"; then
-            echo "images=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "images=false" >> "$GITHUB_OUTPUT"
-          fi
-          # What the kind job deploys and runs: the images' inputs, the chart, the bootstrap, the admission policies, its tests and the scripts and pins it runs.
-          if grep -Eq '^(Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend/|charts/|infra/k8s/|deploy/policies/|tests/(k8s|live|utils)/|tests/conftest\.py$|\.github/|scripts/|tools/|mise\.(toml|lock)$|Makefile)' <<<"$changed"; then
-            echo "kind=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "kind=false" >> "$GITHUB_OUTPUT"
-          fi
-          # The docs site: its own inputs and every Markdown file (a loaded page links into any of them, #anchors
-          # included), plus any deleted or renamed file, since a page may link a tracked file anywhere.
-          gone="$(git diff --name-only --diff-filter=DR "$BASE_SHA" "$HEAD_SHA")"
-          if [[ -n "$gone" ]] || grep -Eq '^(docs-site/|tools/pins\.tsv|mise\.(toml|lock)$|frontend/scripts/check-pnpm-version\.mjs|\.github/|scripts/)|\.md$' <<<"$changed"; then
-            echo "docs=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "docs=false" >> "$GITHUB_OUTPUT"
-          fi
-          # The Renovate config and the script and test that check it.
-          if grep -Eq '^(renovate\.json5|scripts/renovate-local\.sh|tests/scripts/renovate-local\.bats)$' <<<"$changed"; then
-            echo "renovate=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "renovate=false" >> "$GITHUB_OUTPUT"
-          fi
+          scripts/ci/changes.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   backend:
     needs: changes
