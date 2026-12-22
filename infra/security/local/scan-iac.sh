@@ -88,9 +88,9 @@ SKIP_RES=('/node_modules$' '/\.git$')
 # directory, a chart, and the rendered files of a template by the template's path. A check is
 # left out of both scans. CKV_K8S_43 (image by digest) is NOT here: Checkov 3.2.341 ignores a
 # path-scoped skip (`CKV_K8S_43:<regex>`), and a global skip would also hide a tag-only image
-# anywhere else in a repository. Write no `]`: Checkov 3.4
-# cannot compile a list with a quantifier anywhere after one (the chart paths added below have
-# them). For one path segment write ((?!/).)* instead of [^/]*.
+# anywhere else in a repository. Write no `]`: Checkov 3.4 cannot compile a list with a
+# quantifier anywhere after one (the chart paths added below have them). For one path segment
+# write ((?!/).)* instead of [^/]*.
 CK_SKIP_PATHS=(
   '^\./deploy/policies/tests$|Kyverno policy test resources: minimal by design, never deployed'
 )
