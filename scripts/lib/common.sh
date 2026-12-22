@@ -492,7 +492,7 @@ require_kube() {
   local probe=0
   timeout --foreground -k 5 1 true >/dev/null 2>&1 || probe=$?
   [[ "${probe}" -eq 0 || "${probe}" -eq 124 ]] && guard=(timeout --foreground -k 5 "$((DEPLOY_REQUEST_TIMEOUT_SECONDS + 5))")
-  out="$(${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
+  out="$(run_read ${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
     die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?"
   fi
@@ -667,6 +667,51 @@ run() {
   "$@"
   local rc=$?
   _LIB_WRAP_ARGV=("${prev_argv[@]}")  # restore: an outer run still owns its argv
+  return "${rc}"
+}
+
+# run_read CMD [ARG...] (S95) — a read (kubectl get, helm status, ...). With LIB_VERBOSE=true it first prints
+# "▷ CMD ARG..." (%q-quoted, masked, home shortened) on a copy of the script's own stderr, so a 2>/dev/null
+# or a 2>&1 on the call neither hides the line nor captures it. It then runs the command unchanged,
+# also under --dry-run. Reads only; a change goes through run().
+_LIB_VFD=""
+# A closed stderr (2>&-) has nothing to copy: no descriptor, no line, and the script goes on.
+_lib_verbose_open() {
+  [[ -z "${_LIB_VFD}" ]] || return 0
+  [[ -e /dev/fd/2 ]] || return 0
+  exec {_LIB_VFD}>&2 || _LIB_VFD=""
+}
+# lib_verbose_on — what a script's own -v/--verbose does: LIB_VERBOSE=true and the stderr copy opened now.
+lib_verbose_on() { export LIB_VERBOSE=true; _lib_verbose_open; }
+[[ "${LIB_VERBOSE:-}" != "true" ]] || _lib_verbose_open
+# lib_show_read CMD [ARG...] — only the "▷" line of run_read, for a read that is started by exec or in the background.
+lib_show_read() {
+  [[ "${LIB_VERBOSE:-}" == "true" ]] || return 0
+  _lib_verbose_open
+  [[ -n "${_LIB_VFD}" ]] || return 0
+  # The value after --set, --set-string, --set-json, --set-literal (also --set=...) shows up to its first =, then ***.
+  local -a shown=("$@"); local i v
+  for ((i = 0; i < ${#shown[@]}; i++)); do
+    case "${shown[i]}" in
+      --set|--set-string|--set-json|--set-literal)
+        (( i + 1 < ${#shown[@]} )) || continue
+        v="${shown[i + 1]}"; [[ "$v" == *=* ]] && shown[i + 1]="${v%%=*}=LIBSTARMASK" || shown[i + 1]="LIBSTARMASK"; i=$((i + 1)) ;;
+      --set=*|--set-string=*|--set-json=*|--set-literal=*)
+        v="${shown[i]#*=}"; [[ "$v" == *=* ]] && shown[i]="${shown[i]%%=*}=${v%%=*}=LIBSTARMASK" || shown[i]="${shown[i]%%=*}=LIBSTARMASK" ;;
+    esac
+  done
+  local line; printf -v line '%q ' "${shown[@]}"
+  line="${line//LIBSTARMASK/***}"  # after %q, which would escape the stars
+  _lib_display "${line% }"
+  printf '%s%s▷ %s%s\n' "$(_lib_ts)" "${C_DIM}" "${REPLY}" "${C_RST}" >&"${_LIB_VFD}"
+}
+run_read() {
+  lib_show_read "$@"
+  local -a prev_argv=("${_LIB_WRAP_ARGV[@]}")
+  _LIB_WRAP_ARGV=("$@")  # for lib_err_trap: a failing read is named by its own argv, as with run
+  "$@"
+  local rc=$?
+  _LIB_WRAP_ARGV=("${prev_argv[@]}")
   return "${rc}"
 }
 
@@ -1125,12 +1170,12 @@ LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
 
 # parse_common_flags "$@" (S11) — consumes the common flags wherever they stand before a `--`:
 #   -h | --help   calls the script's `usage` (else `print_usage`, else a one-line pointer) and exits 0
-#   -q | --quiet  LIB_QUIET=true      --verbose  LIB_VERBOSE=true  (both together: exit 2, S95)
+#   -q | --quiet  LIB_QUIET=true      -v | --verbose  LIB_VERBOSE=true  (both together: exit 2, S95)
 #   --dry-run     DRY_RUN=true        --yes      LIB_ASSUME_YES=true
 # Every other argument, in order, ends up in the array LIB_ARGS (reset on each call); the caller
 # runs `set -- "${LIB_ARGS[@]}"` (guard an empty array on bash 3/4.3). `--` ends parsing and is
 # itself dropped. An unknown flag is NOT an error: it stays in LIB_ARGS for the script's own parser.
-# `-n` (the scripts' namespace flag, C04) and `-y`/`-v` are never consumed. A script flag whose
+# `-n` (the scripts' namespace flag, C04) and `-y` are never consumed. A script flag whose
 # VALUE could look like a common flag (`--tag --yes`) must put it after `--`.
 LIB_ARGS=()
 # shellcheck disable=SC2034  # LIB_QUIET and LIB_VERBOSE are read by the scripts that source this file
@@ -1145,7 +1190,7 @@ parse_common_flags() {
         else printf 'usage: see the script header\n'; fi
         exit 0 ;;
       -q|--quiet) LIB_QUIET=true; q=1 ;;
-      --verbose)  LIB_VERBOSE=true; v=1 ;;
+      -v|--verbose) lib_verbose_on; v=1 ;;
       --dry-run)  DRY_RUN=true ;;
       --yes)      LIB_ASSUME_YES=true ;;
       --)         shift; LIB_ARGS+=("$@"); break ;;

@@ -75,6 +75,7 @@ Options:
       --no-ca           assume the ClusterIssuer already exists
       --timeout SECS    wait timeout (default: 60)
       --dry-run         print each command, execute nothing
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 
 Examples:
@@ -94,6 +95,7 @@ while [[ $# -gt 0 ]]; do
     --no-ca)         DO_CA="false"; shift ;;
     --timeout)       TIMEOUT_SECONDS="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
@@ -139,7 +141,7 @@ if [ "${DRY_RUN}" = "true" ]; then KC_LIMIT=""; fi
 # down) does not answer. Any other error keeps kubectl's own message and code.
 if [ "${DRY_RUN}" != "true" ]; then
   _rc=0
-  kubectl get --raw /apis/cert-manager.io ${KC_LIMIT:+"${KC_LIMIT}"} >/dev/null 2>"${WORK}/kubectl.err" || _rc=$?
+  run_read kubectl get --raw /apis/cert-manager.io ${KC_LIMIT:+"${KC_LIMIT}"} >/dev/null 2>"${WORK}/kubectl.err" || _rc=$?
   if [ "${_rc}" -ne 0 ] && ! grep -q '(NotFound)' "${WORK}/kubectl.err"; then
     cat "${WORK}/kubectl.err" >&2
     exit "${_rc}"
@@ -166,7 +168,7 @@ spec:
   else
     step_begin "issuer ${ISSUER}"
     # Never overwrite a ClusterIssuer this script did not create (an ACME issuer, say).
-    owner="$(kubectl get clusterissuer "${ISSUER}" --ignore-not-found ${KC_LIMIT:+"${KC_LIMIT}"} \
+    owner="$(run_read kubectl get clusterissuer "${ISSUER}" --ignore-not-found ${KC_LIMIT:+"${KC_LIMIT}"} \
       -o 'jsonpath={.metadata.name}/{.metadata.labels.app\.kubernetes\.io/managed-by}')"
     [ -z "${owner}" ] || [ "${owner}" = "${ISSUER}/certs-local.sh" ] \
       || die "ClusterIssuer ${ISSUER} exists and is not managed by certs-local.sh; use --no-ca to sign with it, or pick another --issuer"
@@ -225,6 +227,7 @@ step_end
 # ---- Wait for cert-manager to populate the secret ---------------------------
 log_step "waiting up to ${TIMEOUT_SECONDS}s for secret/${SECRET_NAME}"
 step_begin "wait for Ready"
+# S95: a wait must not run in a dry run, so it stays on run
 if run kubectl wait -n "${NAMESPACE}" --for=condition=Ready \
       "certificate/${CERT_NAME}" --timeout="${TIMEOUT_SECONDS}s" >/dev/null; then
   step_end

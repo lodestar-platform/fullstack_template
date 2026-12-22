@@ -63,6 +63,7 @@ Options:
       --since DUR       only logs newer than DUR (e.g. 30m, 2h)
   -c, --container       show only this container name (optional)
       --dry-run         print each kubectl command, run nothing
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 
 Environment:
@@ -90,6 +91,7 @@ while [[ $# -gt 0 ]]; do
     --since)         SINCE="$2"; shift 2 ;;
     -c|--container)  CONTAINER="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
@@ -146,7 +148,7 @@ trap cleanup_logs EXIT
 declare -a CMD=()
 logs_cmd() {                         # sets CMD to the kubectl logs argv for a workload
   local wl="$1"
-  CMD=(kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix)
+  CMD=(kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix)   # S95: builds the argv; run_read or lib_show_read shows it
   [ -z "${CONTAINER}" ] || CMD+=(-c "${CONTAINER}")
   [ "${TAIL}" = "0" ] || CMD+=("--tail=${TAIL}")
   [ -z "${SINCE}" ] || CMD+=("--since=${SINCE}")
@@ -175,11 +177,11 @@ for i in "${!SVC_KEYS[@]}"; do
   fi
   if [ "${FOLLOW}" = "true" ]; then
     # Background each stream; the EXIT trap stops them all together.
-    ( exec "${CMD[@]}" ) &
+    ( lib_show_read "${CMD[@]}"; exec "${CMD[@]}" ) &
     LOG_PIDS+=("$!")
   else
     lib_sep "▶ ${key} (${wl})"
-    "${CMD[@]}" || log_warn "[${key}] could not read logs (pod may not be running)"
+    run_read "${CMD[@]}" || log_warn "[${key}] could not read logs (pod may not be running)"
   fi
 done
 

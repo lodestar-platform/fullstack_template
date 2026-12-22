@@ -159,6 +159,7 @@ Options:
       --port N        local port for the verify port-forward (default: a free one;
                       exit 2 if N is busy)
       --dry-run       print mutating commands, execute nothing
+  -v, --verbose       show each kubectl and helm read (▷ lines on stderr)
   -h, --help          show this help
 
 Examples:
@@ -217,6 +218,7 @@ while [[ $# -gt 0 ]]; do
     --db-ns)        need_value "$@"; label --db-ns "$2"; DB_NAMESPACE="$2"; shift 2 ;;
     --port)         need_value "$@"; port "$2"; shift 2 ;;
     --dry-run)      DRY_RUN="true"; shift ;;
+    -v|--verbose)   lib_verbose_on; shift ;;
     -h|--help)      print_usage; exit 0 ;;
     *) # Never print the word whole: it may be the second half of an unquoted --set value, or --set=KEY=VALUE.
        if [[ "${1%%=*}" =~ ^(--[A-Za-z][A-Za-z0-9-]*|-[A-Za-z])$ ]]; then usage_die "Unknown option: ${1%%=*} (try --help)"; fi
@@ -245,7 +247,11 @@ kc() {
   local sub="$1" lim="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"; shift
   local -a pre=()
   while [ $# -gt 0 ] && [ "$1" != "--" ]; do pre+=("$1"); shift; done
-  kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"
+  if [ "${sub}" = exec ]; then
+    kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"   # S95: exec is not a read, and its command text is not shown
+  else
+    run_read kubectl "${sub}" ${pre[@]+"${pre[@]}"} "${lim}" "$@"
+  fi
 }
 
 # ---- Preflight --------------------------------------------------------------
@@ -326,7 +332,7 @@ render_manifests() {
   args+=(-n "${NAMESPACE}")
   tmp="$(mktemp)"
   local rc=0
-  RENDER_STDOUT="$(helm "${args[@]}" 2>"${tmp}")" || rc=$?
+  RENDER_STDOUT="$(run_read helm "${args[@]}" 2>"${tmp}")" || rc=$?
   RENDER_STDERR="$(cat "${tmp}")"; rm -f "${tmp}"
   if [ "${rc}" -ne 0 ]; then
     log_err "helm template failed (exit ${rc}):"

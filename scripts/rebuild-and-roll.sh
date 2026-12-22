@@ -152,6 +152,7 @@ Usage: rebuild-and-roll.sh [options]
                         on a kind-NAME context each built image is loaded with `kind load docker-image`)
       --dry-run         print each command, execute nothing
   -y, --yes             assume yes (skip the question on a context that is not local)
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 Environment:
   DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the short kubectl read, in seconds (default 30; a bad value exits 2)
@@ -194,6 +195,7 @@ while [[ $# -gt 0 ]]; do
       LIB_ASSUME_YES="true"
       shift 1
       ;;
+    -v|--verbose)     lib_verbose_on; shift 1 ;;
     -h|--help)        print_usage; exit 0 ;;
     *) refuse_arg "$1" ;;
   esac
@@ -300,11 +302,13 @@ health_check() {                      # $1 ns  $2 key  $3 container  (the probe 
     return 0
   fi
   HEALTH_REASON=""
+  local rr=run_read   # S95: only the first round shows its read; later rounds run it as `command kubectl`
   for ((attempt = 1; attempt <= HEALTH_RETRIES; attempt++)); do
     rc=0
     # a Pod that is being deleted has a deletionTimestamp: it is left out
-    out="$(kubectl get pod -n "${ns}" -l "app.kubernetes.io/component=${key}" \
+    out="$(${rr} kubectl get pod -n "${ns}" -l "app.kubernetes.io/component=${key}" \
             -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.metadata.deletionTimestamp}{"\n"}{end}' "${KC_LIMIT[@]}" 2>"${errf}")" || rc=$?
+    rr="command"
     if [ "${rc}" -ne 0 ]; then
       HEALTH_REASON="reading the Pods failed: $(lib_oneline "$(cat "${errf}")")"
       [ "${HEALTH_REASON}" != "reading the Pods failed: " ] || HEALTH_REASON="reading the Pods failed (exit ${rc}) and gave no message"
@@ -389,6 +393,7 @@ process_service() {
     step "rollout: kubectl rollout restart ${deployment} -n ${ns}"
     if run_cmd kubectl rollout restart "${deployment}" -n "${ns}"; then
       step "wait for rollout (timeout ${TIMEOUT}s)"
+      # S95: a rollout wait must not run in a dry run, so it stays on run_cmd
       if run_cmd kubectl rollout status "${deployment}" -n "${ns}" --timeout="${TIMEOUT}s"; then
         ok "rollout complete"
       else
@@ -460,7 +465,7 @@ resolve_env
 NS_SHOWN="${NAMESPACE:-${DEFAULT_NS}}"
 [ -n "${NS_SHOWN}" ] || die "no namespace: set it in ${CONFIG} or pass --namespace"
 # The kube context, a local read of the kubeconfig. Never the server's address or the user.
-CONTEXT="$(kubectl config current-context 2>/dev/null)" || CONTEXT=""
+CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
 CONTEXT="${CONTEXT:-unknown}"
 # The services this run covers, as the banner and the question name them.
 SELECTED=""

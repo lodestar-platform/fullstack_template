@@ -46,6 +46,9 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **`--dry-run` everywhere.** Prints the exact command (`⇢ …`) and executes
   nothing. If a script would touch the cluster, `--dry-run` shows you what it
   would do first. (`port-forward --list` and `secrets show` are read-only.)
+- **`--verbose` (or `-v`; `V=1` on a make target) shows the reads.** Each `kubectl` or `helm` query the script makes
+  (a `get`, `describe`, `logs`, `status`, ...) is printed first as a `▷ command` line on stderr, with secrets masked;
+  stdout stays the data. It is off by default, so a report stays short. Use it to see which query stands behind a result.
 - **Config-driven, not hard-coded.** Namespaces, image tags, and ingress hosts
   come from the **Helm values file** (`charts/your-service-name/values.<env>.yaml`),
   never from inside the scripts. `services.yaml` holds only structure.

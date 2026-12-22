@@ -130,6 +130,7 @@ Options:
       --no-cleanup      keep the one-shot Job + fetch pod for debugging
       --timeout SECS    wait timeout (default: 300)
       --dry-run         print each command, execute nothing
+  -v, --verbose         show each kubectl read (▷ lines on stderr)
   -h, --help            show this help
 EOF
 }
@@ -148,6 +149,7 @@ while [[ $# -gt 0 ]]; do
     --no-cleanup)    CLEANUP="false"; shift ;;
     --timeout)       TIMEOUT_SECONDS="$2"; shift 2 ;;
     --dry-run)       DRY_RUN="true"; shift ;;
+    -v|--verbose)    lib_verbose_on; shift ;;
     -h|--help)       print_usage; exit 0 ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
@@ -251,7 +253,7 @@ FETCH_POD="backup-fetch-${STAMP}"
 # ---- 1. trigger -------------------------------------------------------------
 # The context is read on a live run only (a dry run calls no kubectl). Never a user or a connection string.
 CONTEXT="(dry run)"
-if [ "${DRY_RUN}" != "true" ]; then CONTEXT="$(kubectl config current-context 2>/dev/null || true)"; CONTEXT="${CONTEXT:-unknown}"; fi
+if [ "${DRY_RUN}" != "true" ]; then CONTEXT="$(run_read kubectl config current-context 2>/dev/null || true)"; CONTEXT="${CONTEXT:-unknown}"; fi
 run_banner "db-backup" "ns=${NAMESPACE}  cronjob=${CRONJOB}  job=${JOB_NAME}  context=${CONTEXT}  out=${DEST}" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 next_step "trigger"
 log_step "kubectl create job -n ${NAMESPACE} ${JOB_NAME} --from=cronjob/${CRONJOB}"
@@ -262,6 +264,7 @@ JOB_EXISTS="true"
 # ---- 2. wait for completion -------------------------------------------------
 next_step "wait for the Job"
 log_step "waiting up to ${TIMEOUT_SECONDS}s for ${JOB_NAME} to complete"
+# S95: a wait must not run in a dry run, so it stays on run
 if ! run kubectl wait -n "${NAMESPACE}" --for=condition=complete \
         "job/${JOB_NAME}" --timeout="${TIMEOUT_SECONDS}s"; then
   log_err "backup job ${JOB_NAME} did not complete — inspect with:"
@@ -293,6 +296,7 @@ fi
 lib_sep "fetch from PVC ${PVC} @ ${MOUNT}"
 # The backup volume is ReadWriteOnce, so the pod must run on the node that has it. The CronJob's own affinity says which
 # one (the chart puts it next to PostgreSQL): copy it. A CronJob without an affinity gives an empty answer.
+# S95: a dry run must not call the cluster, so this read stays on run
 affinity="$(run kubectl get cronjob -n "${NAMESPACE}" "${CRONJOB}" ${KC_LIMIT:+"${KC_LIMIT}"} -o jsonpath='{.spec.jobTemplate.spec.template.spec.affinity}')"
 affinity_field=""
 [ -z "${affinity}" ] || affinity_field="\"affinity\":${affinity},"
@@ -311,6 +315,7 @@ run kubectl run "${FETCH_POD}" -n "${NAMESPACE}" --image="${FETCH_IMAGE}" \
       }}" >/dev/null
 POD_EXISTS="true"
 log_step "waiting for fetch pod to be Ready"
+# S95: a wait must not run in a dry run, so it stays on run
 run kubectl wait -n "${NAMESPACE}" --for=condition=ready "pod/${FETCH_POD}" --timeout="${TIMEOUT_SECONDS}s"
 
 log_step "listing backups in ${MOUNT}"

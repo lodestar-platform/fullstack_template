@@ -1201,3 +1201,28 @@ case "$*" in *http_code*) printf 200 ;; esac'
   run ! stub_called "asked the proxy"
   stub_called "curl -s --noproxy * -o /dev/null -w %{http_code}"
 }
+
+@test "--verbose shows the kubectl and helm reads as ▷ lines on stderr; stdout is the same without it" {
+  export LIB_TS=0   # no clock times (the banner's own is replaced below): the two runs may fall into different seconds
+  run --separate-stderr bash "$SCRIPT" render --env dev
+  plain_status="$status"; plain_out="$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" render --env dev --verbose
+  [ "$status" -eq "$plain_status" ]
+  [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"$output")" = "$plain_out" ]
+  [[ "$stderr" == *"▷ helm template "* ]]
+}
+
+@test "--verbose shows no --set value on stderr or stdout, and helm still gets it whole" {
+  run --separate-stderr bash "$SCRIPT" render --env dev --set secrets.dbPassword=SENTINEL --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" != *SENTINEL* ]]
+  [[ "$stderr" != *SENTINEL* ]]
+  [[ "$stderr" == *"▷ helm template "* ]]
+  stub_called "--set secrets.dbPassword=SENTINEL"
+}
+
+@test "--verbose on verify shows a kubectl read" {
+  run --separate-stderr bash "$SCRIPT" verify --env dev -n ns1 -v
+  [[ "$stderr" == *"▷ timeout "*"kubectl --request-timeout="*"get --raw /version"* || "$stderr" == *"▷ kubectl --request-timeout="*"get --raw /version"* ]]
+}

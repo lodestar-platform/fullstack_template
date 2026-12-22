@@ -26,8 +26,9 @@
 # --kube-as-group), except a base chart's that predates the bootstrap: that install and its move
 # onto the bootstrap run as cluster admin, as such a release was deployed then. Secrets are generated once into .local/kind (gitignored).
 #
-# Usage: kind-deploy.sh [--base REF]
-#   --base REF   install the chart at REF first, then upgrade to this checkout's (the upgrade test)
+# Usage: kind-deploy.sh [--base REF] [-v|--verbose]
+#   --base REF     install the chart at REF first, then upgrade to this checkout's (the upgrade test)
+#   -v, --verbose  show each kubectl and helm read as a "▷ ..." line on stderr
 # Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/lib/kind.sh).
 #      DEPLOY_REQUEST_TIMEOUT_SECONDS: the limit on each short kubectl call (default 30; a positive whole
 #      number of seconds, no leading zero, else exit 2 before any kubectl call). It is never put on an
@@ -77,6 +78,7 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--base needs a value (the word after it is not printed)"
       [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || LIB_EXIT=2 die "--base needs a commit or ref (the text given is not printed)"
       base="$2"; shift 2 ;;
+    -v|--verbose) lib_verbose_on; shift ;;
     -h|--help) usage; exit 0 ;;
     *) refuse_arg "$1" ;;
   esac
@@ -90,14 +92,14 @@ LIMIT="--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"
 [[ -f "$KIND_DIR/kubeconfig" ]] || die "no $KIND_DIR/kubeconfig: run make kind-up first"
 export KUBECONFIG="$KIND_DIR/kubeconfig"
 unset HELM_KUBECONTEXT HELM_KUBEAPISERVER HELM_KUBETOKEN HELM_KUBEASUSER HELM_KUBEASGROUPS
-current="$(kubectl config current-context)"
+current="$(run_read kubectl config current-context)"
 [[ "$current" == "$CONTEXT" ]] || die "refusing: the current context is '$current', not $CONTEXT"
-contexts="$(kubectl config get-contexts -o name)"
+contexts="$(run_read kubectl config get-contexts -o name)"
 [[ "$contexts" == "$CONTEXT" ]] || die "refusing: $KUBECONFIG holds other contexts than $CONTEXT"
 
 minor() { jq -r ".$1.minor" <<<"$2" | tr -cd '0-9'; }
 # Any kubectl reads the server's version (its skew warning is moot here: the leg's own is picked next).
-server="$(minor serverVersion "$(kubectl version -o json "$LIMIT" 2>/dev/null)")"
+server="$(minor serverVersion "$(run_read kubectl version -o json "$LIMIT" 2>/dev/null)")"
 pin="$(kind::kubectl_pin "$server")"
 [[ -n "$pin" ]] || die "no pinned kubectl for a 1.$server server (tools/kind-nodes.tsv)"
 WORK="$(mktemp -d)"
@@ -117,7 +119,7 @@ trap - TERM HUP
 mkdir -p "$WORK/bin"
 ln -s "$(command -v "$pin")" "$WORK/bin/kubectl"
 export PATH="$WORK/bin:$PATH"
-client="$(minor clientVersion "$(kubectl version -o json "$LIMIT")")"
+client="$(minor clientVersion "$(run_read kubectl version -o json "$LIMIT")")"
 (( client - server <= 1 && server - client <= 1 )) ||
   die "version skew: $pin is 1.$client, the server 1.$server (more than one minor apart)"
 echo "kind-deploy: using $pin (1.$client client, 1.$server server)"
@@ -126,13 +128,16 @@ run_banner "kind-deploy" "cluster=$CLUSTER env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"$
 # ---- The identities ---------------------------------------------------------------------------
 cd "$REPO_ROOT"
 kc() { kubectl --context "$CONTEXT" "$@"; }
-# A short call: a read, a delete, can-i, logs (not -f). Never an apply, an exec, a port-forward, or a create (a client that
-# gave up could not tell whether the server went on to create the object).
-kcs() { kc "$@" "$LIMIT"; }
+# A short read: get, can-i, logs (not -f), shown under --verbose. Never an apply, an exec, a port-forward, or a create (a client
+# that gave up could not tell whether the server went on to create the object). A delete is kc ... "$LIMIT".
+kcs() { run_read kubectl --context "$CONTEXT" "$@" "$LIMIT"; }
+# kcs_quiet: the same read, not shown (a polling round after the first).
+kcs_quiet() { kc "$@" "$LIMIT"; }
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
 deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.$DEPLOY_ENV.yaml")"
 as_deployer=(--as "$deployer" --as-group "$GROUP")
 helm_as() { helm --kube-context "$CONTEXT" --kube-as-user "$deployer" --kube-as-group "$GROUP" "$@"; }
+helm_r() { run_read helm --kube-context "$CONTEXT" --kube-as-user "$deployer" --kube-as-group "$GROUP" "$@"; }
 fullname="$RELEASE"
 backend_port="$(yq '.config.BACKEND_PORT' "$CHART/values.yaml")"
 api_version="$(yq '.config.API_VERSION' "$CHART/values.yaml")"
@@ -203,7 +208,7 @@ ok "bootstrap applied; Gateway API CRDs applied"
 step "ct lint and ct install (the deployer, in $CT_NS)" "ct lint and install"
 ct lint --config .github/ct.yaml --charts "$CHART"
 # A release an earlier, interrupted run left behind would clash with ct's (the fixed ServiceAccount name).
-leftovers="$(helm_as list -n "$CT_NS" -q --deployed --failed --pending)"
+leftovers="$(helm_r list -n "$CT_NS" -q --deployed --failed --pending)"
 for leftover in $leftovers; do helm_as uninstall "$leftover" -n "$CT_NS" --wait; done
 mapfile -t ct_set < <(kind_args "$CHART" "$CT_NS")
 # --debug prints each helm call ct makes, so the run checks that ct's own helm install, test and
@@ -237,8 +242,8 @@ deploy() { # chart dir, extra helm args...
 }
 migrated() { # the migration Job of the current revision succeeded; --admin: read it as cluster admin
   local rev job
-  local -a h=(helm_as)
-  [[ "${1-}" != --admin ]] || h=(helm --kube-context "$CONTEXT")
+  local -a h=(helm_r)
+  [[ "${1-}" != --admin ]] || h=(run_read helm --kube-context "$CONTEXT")
   rev="$("${h[@]}" history "$RELEASE" -n "$NAMESPACE" --max 1 -o json | jq -r '.[0].revision')"
   job="$(kcs -n "$NAMESPACE" get jobs -l app.kubernetes.io/component=migration -o json |
     jq -r --arg r "-r$rev" '.items[] | select(.metadata.name | endswith($r)) | select(.status.succeeded == 1) | .metadata.name')"
@@ -266,7 +271,7 @@ if [[ -n "$base" ]]; then
   # the first backup on a WaitForFirstConsumer class, so its --wait would time out: install it
   # without backups (the upgrade below turns them on).
   base_extra=()
-  base_db="$(helm template "$RELEASE" "$base_chart" -n "$NAMESPACE" -f "$base_chart/values.local.yaml" -f "$values" \
+  base_db="$(run_read helm template "$RELEASE" "$base_chart" -n "$NAMESPACE" -f "$base_chart/values.local.yaml" -f "$values" \
     --show-only templates/postgresql-statefulset.yaml 2>/dev/null || true)"
   if ! grep -q 'claimName: .*-pg-backup-pvc' <<<"$base_db"; then
     echo "kind-deploy: the base chart does not bind its backup PVC at install: installing it without backups"
@@ -349,18 +354,19 @@ step "a backup, then its verification (Jobs from the two CronJobs, as admin)" "b
 # writes a dump on that node and the verify Job restores the newest one into a scratch database.
 db_ns="$NAMESPACE-db"
 run_job() { # name, cronjob, the log line it must print
-  kcs -n "$db_ns" delete job "$1" --ignore-not-found >/dev/null
+  kc -n "$db_ns" delete job "$1" --ignore-not-found "$LIMIT" >/dev/null
   kc -n "$db_ns" create job "$1" --from="cronjob/$2" >/dev/null
   # Until Complete or Failed (at most 300 s). The Job controller deletes a failed Job's Pod, so
   # each poll keeps the newest log: the running or last attempt's, or the one before it
   # (--previous) while a restarted container has printed nothing yet.
-  local end=$((SECONDS + 300)) state=""
+  local end=$((SECONDS + 300)) state="" rd=kcs   # S95: the first round shows its reads, a later one runs them bare
   while (( SECONDS < end )); do
-    state="$(kcs -n "$db_ns" get "job/$1" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')"
-    kcs -n "$db_ns" logs "job/$1" > "$WORK/$1.log.new" 2>/dev/null || true
+    state="$($rd -n "$db_ns" get "job/$1" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')"
+    $rd -n "$db_ns" logs "job/$1" > "$WORK/$1.log.new" 2>/dev/null || true
     [[ -s "$WORK/$1.log.new" ]] ||
-      kcs -n "$db_ns" logs "job/$1" --previous > "$WORK/$1.log.new" 2>/dev/null || true
+      $rd -n "$db_ns" logs "job/$1" --previous > "$WORK/$1.log.new" 2>/dev/null || true
     [[ ! -s "$WORK/$1.log.new" ]] || mv "$WORK/$1.log.new" "$WORK/$1.failed.log"
+    rd=kcs_quiet
     [[ " $state" != *" Complete "* && " $state" != *" Failed "* ]] || break
     sleep 0.5
   done
@@ -375,7 +381,7 @@ run_job kind-backup "$fullname-pg-backup" "Backup created: /backup/"
 dump="$(sed -n 's/^Backup created: //p' "$WORK/kind-backup.log")"
 run_job kind-backup-verify "$fullname-pg-backup-verify" "Backup verification completed successfully."
 grep -qx "Latest backup: $dump" "$WORK/kind-backup-verify.log" || die "the verify Job did not read $dump"
-kcs -n "$db_ns" delete job kind-backup kind-backup-verify >/dev/null
+kc -n "$db_ns" delete job kind-backup kind-backup-verify "$LIMIT" >/dev/null
 ok "backup Job wrote $dump; the verify Job restored it"
 
 step "db-backup.sh against the chart's database (its fetch Pod and copy, as admin)" "db-backup.sh"
@@ -419,7 +425,7 @@ ok "helm test passed with the WAF: a benign request 200, an XSS probe 403"
 
 # ---- 6. The deploy-ops checks of the deployer ----------------------------------------------------
 step "the deployer's deploy-ops rights ($deployer)" "deploy-ops rights"
-helm_as status "$RELEASE" -n "$NAMESPACE" >/dev/null
+helm_r status "$RELEASE" -n "$NAMESPACE" >/dev/null
 ok "helm status"
 kcs -n "$NAMESPACE" logs "deployment/$fullname-backend" --tail 1 "${as_deployer[@]}" >/dev/null
 ok "pods/log"

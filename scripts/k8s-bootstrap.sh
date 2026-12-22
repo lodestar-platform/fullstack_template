@@ -36,6 +36,7 @@
 #   --chart-set K=V, --chart-set-string K=V  a --set / --set-string the deploy passes to the chart,
 #                    rendered after the chart values files, as helm applies them (repeatable);
 #                    with gmpClusterRules, monitoring.flavour is refused here: use --chart-values
+#   -v, --verbose    show each kubectl and helm read as a "▷ ..." line on stderr (the chart --set reads are not shown: a value may be a secret)
 #   --create-secrets (preview only, after the apply) create the Secrets the chart's values.preview.yaml
 #                    names (secrets.existingSecret in the app namespace, postgresql.existingSecret in
 #                    the database namespace) with one random password, never printed; both kept when
@@ -115,6 +116,7 @@ while [[ $# -gt 0 ]]; do
       values_file "$1" "$2"
       files+=("$2"); args+=(-f "$2"); shift 2 ;;
     --create-secrets) create_secrets=1; shift ;;
+    -v|--verbose) lib_verbose_on; shift ;;
     -h|--help) usage; exit 0 ;;
     *) refuse_arg "$1" ;;
   esac
@@ -153,7 +155,7 @@ if [[ -n "$create_secrets" ]]; then
       die "values.preview.yaml must name secrets.existingSecret, postgresql.existingSecret, its key and secrets.dbUser ($v is '${!v}')"
   done
   # The name if the Secret exists, nothing if not; any other kubectl error stops here.
-  have() { kubectl -n "$1" get secret "$2" --ignore-not-found -o name "$limit" || die "cannot read secret $2 in $1"; }
+  have() { run_read kubectl -n "$1" get secret "$2" --ignore-not-found -o name "$limit" || die "cannot read secret $2 in $1"; }
   found_app="$(have "$namespace" "$app_secret")"
   found_db="$(have "$db_namespace" "$db_secret")"
   if [[ -n "$found_app" && -n "$found_db" ]]; then
@@ -162,7 +164,7 @@ if [[ -n "$create_secrets" ]]; then
   fi
   [[ -z "$found_app$found_db" ]] ||
     die "only one of ${namespace}/${app_secret} and ${db_namespace}/${db_secret} exists; delete it (the preview databases then need recreating) and re-run"
-  run_banner "k8s-bootstrap" "context=$(kubectl config current-context 2>/dev/null || echo unknown) env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+  run_banner "k8s-bootstrap" "context=$(run_read kubectl config current-context 2>/dev/null || echo unknown) env=$DEPLOY_ENV" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
   secret_dir="$(umask 077 && mktemp -d)"
   # shellcheck disable=SC2016 # the hook expands it when it runs
   exit_hook_add 'rm -rf "$secret_dir"'
@@ -211,13 +213,13 @@ if [[ "$gmp_rules" == "true" ]]; then
 fi
 
 # Render both before printing either, so a failure prints nothing.
-boot="$(helm template bootstrap "$DIR" -f "$DIR/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
+boot="$(run_read helm template bootstrap "$DIR" -f "$DIR/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
   --set-string "release=$release" --set-string "namespace=$namespace")"
-app_rbac="$(helm template "$release" "$CHART" "${chart_args[@]}" --show-only templates/rbac.yaml)"
+app_rbac="$(run_read helm template "$release" "$CHART" "${chart_args[@]}" --show-only templates/rbac.yaml)"
 # sharedServiceAccount (preview): the ServiceAccount the namespace's releases share; the app's
 # RoleBinding above binds it. The chart there runs with serviceAccount.create false.
 if [[ "$(conf sharedServiceAccount)" == "true" ]]; then
-  app_rbac+=$'\n'"$(helm template "$release" "$CHART" "${chart_args[@]}" --set serviceAccount.create=true \
+  app_rbac+=$'\n'"$(run_read helm template "$release" "$CHART" "${chart_args[@]}" --set serviceAccount.create=true \
     --show-only templates/serviceaccount.yaml)"
 fi
 # gmpClusterRules: the chart's cluster-scoped ClusterRules (Google Managed Prometheus), which the
@@ -229,7 +231,7 @@ if [[ "$gmp_rules" == "true" ]]; then
   flavour="$(yq ea ". as \$i ireduce ({}; . * \$i) | .monitoring.flavour // \"prometheus-operator\"" "${chart_files[@]}")"
   [[ "$flavour" == "gmp" ]] ||
     die "gmpClusterRules is true but the chart's monitoring.flavour for ${DEPLOY_ENV} is '${flavour}', not gmp: set monitoring.flavour: gmp in values.${DEPLOY_ENV}.yaml (or --chart-values), or turn gmpClusterRules off"
-  cluster_rules="$(helm template "$release" "$CHART" "${chart_args[@]}" \
+  cluster_rules="$(run_read helm template "$release" "$CHART" "${chart_args[@]}" \
     --set monitoring.gmp.clusterRules.enabled=true --show-only templates/gmp-cluster-rules.yaml)"
   # The chart's deploy guard refuses the placeholder runbook link in production, but this render is
   # not the deploy (and runs without guards.rejectPlaceholders), so refuse it here too. Like the

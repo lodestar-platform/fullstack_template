@@ -447,7 +447,7 @@ STUB
 # branch reads the value. An option added later without the value check is found here, and fails the test below.
 value_options() {
   sed -n '/^while \[\[ \$# -gt 0 \]\]/,/^done/p' "$SCRIPT" | grep -v '^ *#' |
-    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help'
+    grep -oE -- '--?[A-Za-z][A-Za-z0-9-]*[|)]' | tr -d '|)' | sort -u | grep -vxE -- '-h|--help|-v|--verbose'
 }
 
 @test "every option that takes a value refuses a missing, empty or dash-led word, without printing it" {
@@ -482,4 +482,15 @@ value_options() {
   [[ "$output" == *"unknown option '--set' (try --help)"* ]]
   run bash "$SCRIPT" secrets.x=SENTINEL
   [[ "$output" == *"unexpected argument (its text is not printed; try --help)"* ]]
+}
+
+@test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {
+  run --separate-stderr bash "$SCRIPT"
+  plain_status="$status"; plain_out="$output"
+  [[ "$stderr" != *"▷"* ]]
+  run --separate-stderr bash "$SCRIPT" --verbose
+  [ "$status" -eq "$plain_status" ]
+  [ "$output" = "$plain_out" ]
+  [[ "$stderr" == *"▷ kubectl config current-context"* ]]
+  [[ "$stderr" == *"▷ kubectl version -o json --request-timeout="* ]]
 }

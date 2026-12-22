@@ -1380,6 +1380,81 @@ need_default_pipe() {
   [ "$output" = "true" ]
 }
 
+@test "run_read: off by default it runs the command, prints nothing and opens no extra descriptor" {
+  run --separate-stderr lib 'x=$(run_read printf "%s" data); echo "$x"; [[ -z "${_LIB_VFD:-}" ]] && echo nofd'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'data\nnofd' ]
+  [ -z "$stderr" ]
+}
+
+@test "run_read: --verbose prints a hollow-triangle line, %q-quoted, on stderr; stdout stays data" {
+  run --separate-stderr lib 'parse_common_flags --verbose; x=$(run_read printf "%s" "a b"); echo "[$x]"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "[a b]" ]
+  [ "$stderr" = '▷ printf %s a\ b' ]
+  run --separate-stderr lib 'parse_common_flags -v; run_read true'
+  [ "$stderr" = '▷ true' ]
+}
+
+@test "run_read: the line reaches the person past 2>/dev/null and is not in text captured with 2>&1" {
+  LIB_VERBOSE=true run --separate-stderr lib 'run_read echo hi 2>/dev/null; y=$(run_read echo cap 2>&1); echo "[$y]"'
+  [ "$output" = $'hi\n[cap]' ]
+  [ "$stderr" = $'▷ echo hi\n▷ echo cap' ]
+}
+
+@test "run_read: exit status and stdin pass through, in a pipe and in an if" {
+  LIB_VERBOSE=true run --separate-stderr lib 'echo in | run_read cat; run_read false || echo "rc=$?"; if run_read test 1 -eq 2; then echo yes; else echo no; fi'
+  [ "$output" = $'in\nrc=1\nno' ]
+}
+
+@test "run_read: a registered value shows as ***, home is shortened" {
+  LIB_VERBOSE=true run --separate-stderr lib 'redact_add hunter22; run_read echo pw=hunter22 "$HOME/x" >/dev/null'
+  [[ "$stderr" == *"pw=***"* ]]
+  [[ "$stderr" != *hunter22* ]]
+  [[ "$stderr" == *'~/x'* ]]
+}
+
+@test "run_read: a dry run still reads" {
+  LIB_VERBOSE=true run --separate-stderr lib 'DRY_RUN=true; run_read echo real'
+  [ "$output" = "real" ]
+  [ "$stderr" = "▷ echo real" ]
+}
+
+@test "run_read: the value after --set, --set-string, --set-json, --set-literal shows only up to its first =, then ***" {
+  LIB_VERBOSE=true run --separate-stderr lib 'run_read echo --set a=SENTINEL --set-string b=SENTINEL --set-json c={\"k\":\"SENTINEL\"} --set-literal d=SENTINEL >/dev/null'
+  [ "$stderr" = '▷ echo --set a=*** --set-string b=*** --set-json c=*** --set-literal d=***' ]
+}
+
+@test "run_read: the one-word --set=... forms are masked the same way" {
+  LIB_VERBOSE=true run --separate-stderr lib 'run_read echo --set=a=SENTINEL --set-string=b=SENTINEL --set-json=c=SENTINEL --set-literal=d=SENTINEL >/dev/null'
+  [ "$stderr" = '▷ echo --set=a=*** --set-string=b=*** --set-json=c=*** --set-literal=d=***' ]
+}
+
+@test "run_read: a --set list gets one ***, a value with a space is masked whole, and the command gets it unchanged" {
+  LIB_VERBOSE=true run --separate-stderr lib 'run_read printf "[%s]" --set a=1,b=SENTINEL --set "p=two words SENTINEL"'
+  [ "$output" = '[--set][a=1,b=SENTINEL][--set][p=two words SENTINEL]' ]
+  [ "$stderr" = '▷ printf \[%s\] --set a=*** --set p=***' ]
+}
+
+@test "common.sh sourced twice opens no second descriptor" {
+  LIB_VERBOSE=true run bash -c 'source "$1"; one=$(ls /proc/self/fd | wc -l); source "$1"; two=$(ls /proc/self/fd | wc -l); echo "$one $two"' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "${output% *}" = "${output#* }" ]
+}
+
+@test "a closed stderr does not end a set -e script under LIB_VERBOSE=true" {
+  LIB_VERBOSE=true run bash -c 'exec 2>&-; set -e; source "$1"; run_read echo ok; echo after' _ "$LIB"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'ok\nafter' ]
+}
+
+@test "make V=1 exports LIB_VERBOSE to the recipes; without V it stays unset" {
+  run env -u LIB_VERBOSE make -s -C "$REPO_ROOT" V=1 --eval 'stub-show: ; @echo "[$$LIB_VERBOSE]"' stub-show
+  [ "$output" = "[true]" ]
+  run env -u LIB_VERBOSE make -s -C "$REPO_ROOT" --eval 'stub-show: ; @echo "[$$LIB_VERBOSE]"' stub-show
+  [ "$output" = "[]" ]
+}
+
 @test "parse_common_flags: -- ends parsing and is dropped; -h calls usage and exits 0" {
   run lib 'parse_common_flags x -- --yes --dry-run -h; echo "${LIB_ASSUME_YES:-false} ${DRY_RUN:-unset}|${LIB_ARGS[*]}"'
   [ "$output" = "false unset|x --yes --dry-run -h" ]
