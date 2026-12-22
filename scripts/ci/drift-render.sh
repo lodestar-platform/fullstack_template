@@ -29,54 +29,74 @@ set -o errtrace
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=/dev/null
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "drift-render" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 # The library's fail only reports: every use below is followed by its own exit.
 usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; }
-case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+case "${1:-}" in -h | --help)
+  usage; exit 0
+  ;;
+esac
 if [[ $# -gt 0 ]]; then
   fail "unexpected argument '$1'; this script takes none (try --help)"
   exit 2
 fi
 # OUT is the old name of DRIFT_RENDER_FILE; it is read for one minor release.
-[[ -n "${DRIFT_RENDER_FILE:-}" || -z "${OUT:-}" ]] || { echo "⚠ OUT is deprecated and goes at the next minor release: use DRIFT_RENDER_FILE" >&2; DRIFT_RENDER_FILE="$OUT"; }
+[[ -n "${DRIFT_RENDER_FILE:-}" || -z "${OUT:-}" ]] || {
+  echo "⚠ OUT is deprecated and goes at the next minor release: use DRIFT_RENDER_FILE" >&2
+  DRIFT_RENDER_FILE="${OUT}"
+}
 for v in DRIFT_ENV DEPLOYED_DIR DEPLOYED_REF DEPLOYED_SHA DIGESTS SERVICE_NAME PYTHON DRIFT_RENDER_FILE; do
-  [[ -n "${!v:-}" ]] || { fail "$v is required"; exit 2; }
+  [[ -n "${!v:-}" ]] || {
+    fail "${v} is required"; exit 2
+  }
 done
 : "${DRIFT_ENV?set by the workflow}" "${DEPLOYED_DIR?set by the workflow}" "${DEPLOYED_REF?set by the workflow}" "${DEPLOYED_SHA?set by the workflow}" "${PYTHON?set by the workflow}"
-[[ "$DRIFT_ENV" =~ ^(dev|qa|production)$ ]] || { fail "DRIFT_ENV must be dev, qa or production"; exit 2; }
-[[ "$DEPLOYED_SHA" =~ ^[0-9a-f]{40}$ ]] || { fail "DEPLOYED_SHA must be a full commit id"; exit 2; }
-case "$DEPLOYED_REF" in
+[[ "${DRIFT_ENV}" =~ ^(dev|qa|production)$ ]] || {
+  fail "DRIFT_ENV must be dev, qa or production"; exit 2
+}
+[[ "${DEPLOYED_SHA}" =~ ^[0-9a-f]{40}$ ]] || {
+  fail "DEPLOYED_SHA must be a full commit id"; exit 2
+}
+case "${DEPLOYED_REF}" in
   main) ref_type=branch ;;
   v[0-9]*) ref_type=tag ;;
-  *) fail "DEPLOYED_REF must be main or a v* tag"; exit 2 ;;
+  *)
+    fail "DEPLOYED_REF must be main or a v* tag"; exit 2
+    ;;
 esac
 WORK_DIR="${WORK_DIR:-${RUNNER_TEMP:-}}"
-[[ -n "$WORK_DIR" ]] || { fail "WORK_DIR or RUNNER_TEMP is required"; exit 2; }
-need_tool "$PYTHON" git
-deployed="$(cd "$DEPLOYED_DIR" && pwd)"
-[[ "$(git -C "$deployed" rev-parse HEAD)" == "$DEPLOYED_SHA" ]] || { fail "DEPLOYED_DIR is not a checkout of $DEPLOYED_SHA"; exit 1; }
+[[ -n "${WORK_DIR}" ]] || {
+  fail "WORK_DIR or RUNNER_TEMP is required"; exit 2
+}
+need_tool "${PYTHON}" git
+deployed="$(cd "${DEPLOYED_DIR}" && pwd)"
+[[ "$(git -C "${deployed}" rev-parse HEAD)" == "${DEPLOYED_SHA}" ]] || {
+  fail "DEPLOYED_DIR is not a checkout of ${DEPLOYED_SHA}"; exit 1
+}
 
 # mentions NAME: 0 if the deployed commit's deploy-env.sh holds NAME, 1 if not. grep's exit 2 (a file that
 # is missing or cannot be read) is a failure, not "an older commit". With a second argument, comment
 # lines and what follows a # do not count: `mentions DEPLOY_TIMEOUT code` asks whether the code reads it.
-deploy_env="$deployed/scripts/ci/deploy-env.sh"
+deploy_env="${deployed}/scripts/ci/deploy-env.sh"
 mentions() {
   local rc=0
-  if [[ -n "${2:-}" ]]; then grep -Eq -- "^[^#]*$1" "$deploy_env" || rc=$?; else grep -q -- "$1" "$deploy_env" || rc=$?; fi
-  case "$rc" in
+  if [[ -n "${2:-}" ]]; then grep -Eq -- "^[^#]*$1" "${deploy_env}" || rc=$?; else grep -q -- "$1" "${deploy_env}" || rc=$?; fi
+  case "${rc}" in
     0) return 0 ;;
     1) return 1 ;;
-    *) fail "cannot read the deployed commit's scripts/ci/deploy-env.sh"; exit 1 ;;
+    *)
+      fail "cannot read the deployed commit's scripts/ci/deploy-env.sh"; exit 1
+      ;;
   esac
 }
 
 if ! mentions DEPLOY_RENDER_ONLY; then
   msg="${DRIFT_ENV}: not compared: the deployed commit's deploy script predates the drift render; the next deploy makes it comparable"
-  echo "::notice::$msg"
-  echo "- $msg" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  echo "rendered=false" >> "${GITHUB_OUTPUT:-/dev/null}"
+  echo "::notice::${msg}"
+  echo "- ${msg}" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "rendered=false" >>"${GITHUB_OUTPUT:-/dev/null}"
   exit 0
 fi
 
@@ -85,7 +105,7 @@ fi
 declare -A consts=()
 for name in CHART_DIR DEPLOY_IMAGES BACKEND_PORT FRONTEND_PORT API_VERSION; do
   rc=0
-  value="$("$PYTHON" -c '
+  value="$("${PYTHON}" -c '
 import sys, yaml
 env = yaml.safe_load(open(sys.argv[1]))
 env = env.get("env") if isinstance(env, dict) else None
@@ -93,46 +113,53 @@ if not isinstance(env, dict):
     sys.exit(4)
 if sys.argv[2] not in env:
     sys.exit(3)
-print(env[sys.argv[2]])' "$deployed/.github/workflows/deploy.yml" "$name")" || rc=$?
-  case "$rc" in
+print(env[sys.argv[2]])' "${deployed}/.github/workflows/deploy.yml" "${name}")" || rc=$?
+  case "${rc}" in
     0) ;;
     3)
-      if mentions "$name"; then fail "deploy.yml of the deployed commit has no env.$name, which its deploy-env.sh uses"; exit 1; fi
-      value="" ;;
-    *) fail "cannot read env.$name from the deployed commit's .github/workflows/deploy.yml"; exit 1 ;;
+      if mentions "${name}"; then
+        fail "deploy.yml of the deployed commit has no env.${name}, which its deploy-env.sh uses"; exit 1
+      fi
+      value=""
+      ;;
+    *)
+      fail "cannot read env.${name} from the deployed commit's .github/workflows/deploy.yml"; exit 1
+      ;;
   esac
-  consts[$name]="$value"
+  consts[${name}]="${value}"
 done
 # The last release's deploy-env.sh asks for HELM_TIMEOUT; a current one reads it as the old name of DEPLOY_TIMEOUT.
 old_timeout=""
 mentions DEPLOY_TIMEOUT code || old_timeout=5m
 # The ref the release ran on: the matrix helper reads it for the repositories and the image tag.
-export GITHUB_REF_NAME="$DEPLOYED_REF" GITHUB_REF_TYPE="$ref_type" GITHUB_SHA="$DEPLOYED_SHA"
-plan="$(mktemp "$WORK_DIR/drift-plan-${DRIFT_ENV}.XXXXXX")"
-exit_hook_add rm -f -- "$plan"
+export GITHUB_REF_NAME="${DEPLOYED_REF}" GITHUB_REF_TYPE="${ref_type}" GITHUB_SHA="${DEPLOYED_SHA}"
+plan="$(mktemp "${WORK_DIR}/drift-plan-${DRIFT_ENV}.XXXXXX")"
+exit_hook_add rm -f -- "${plan}"
 # TERM and HUP: the library traps them, and bash runs a trap only after the foreground child (deploy-env.sh)
 # ends. The default action ends this script at once, still runs the exit hook, and the caller sees 143 or 129.
 trap - TERM HUP
-(cd "$deployed" && GITHUB_OUTPUT="$plan" "$PYTHON" .github/scripts/container_matrix.py --matrix >/dev/null)
-image_tag="$(sed -n 's/^image_tag=//p' "$plan")"
-[[ -n "$image_tag" ]] || { fail "cannot compute the image tag of ${DEPLOYED_REF}"; exit 1; }
+(cd "${deployed}" && GITHUB_OUTPUT="${plan}" "${PYTHON}" .github/scripts/container_matrix.py --matrix >/dev/null)
+image_tag="$(sed -n 's/^image_tag=//p' "${plan}")"
+[[ -n "${image_tag}" ]] || {
+  fail "cannot compute the image tag of ${DEPLOYED_REF}"; exit 1
+}
 
-run="$WORK_DIR/drift-${DRIFT_ENV}"
-mkdir -p "$run"
+run="${WORK_DIR}/drift-${DRIFT_ENV}"
+mkdir -p "${run}"
 # An older render must never be taken for this one.
-rm -f -- "$DRIFT_RENDER_FILE"
+rm -f -- "${DRIFT_RENDER_FILE}"
 (
-  cd "$deployed"
-  [[ -z "$old_timeout" ]] || export HELM_TIMEOUT="$old_timeout"
-  DEPLOY_ENV="$DRIFT_ENV" CHART_DIR="${consts[CHART_DIR]}" DEPLOY_IMAGES="${consts[DEPLOY_IMAGES]}" \
+  cd "${deployed}"
+  [[ -z "${old_timeout}" ]] || export HELM_TIMEOUT="${old_timeout}"
+  DEPLOY_ENV="${DRIFT_ENV}" CHART_DIR="${consts[CHART_DIR]}" DEPLOY_IMAGES="${consts[DEPLOY_IMAGES]}" \
     BACKEND_PORT="${consts[BACKEND_PORT]}" FRONTEND_PORT="${consts[FRONTEND_PORT]}" \
-    API_VERSION="${consts[API_VERSION]}" IMAGE_TAG="$image_tag" DEPLOY_TIMEOUT=5m WORK_DIR="$run" \
-    MATRIX_CMD="$PYTHON $deployed/.github/scripts/container_matrix.py" DEPLOY_RENDER_ONLY="$DRIFT_RENDER_FILE" \
+    API_VERSION="${consts[API_VERSION]}" IMAGE_TAG="${image_tag}" DEPLOY_TIMEOUT=5m WORK_DIR="${run}" \
+    MATRIX_CMD="${PYTHON} ${deployed}/.github/scripts/container_matrix.py" DEPLOY_RENDER_ONLY="${DRIFT_RENDER_FILE}" \
     bash scripts/ci/deploy-env.sh
 )
-if ! grep -q '^kind:' -- "$DRIFT_RENDER_FILE" 2>/dev/null; then
-  rm -f -- "$DRIFT_RENDER_FILE"
-  fail "the render file $DRIFT_RENDER_FILE is missing or holds no object (no line starting with kind:)"
+if ! grep -q '^kind:' -- "${DRIFT_RENDER_FILE}" 2>/dev/null; then
+  rm -f -- "${DRIFT_RENDER_FILE}"
+  fail "the render file ${DRIFT_RENDER_FILE} is missing or holds no object (no line starting with kind:)"
   exit 1
 fi
-echo "rendered=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+echo "rendered=true" >>"${GITHUB_OUTPUT:-/dev/null}"

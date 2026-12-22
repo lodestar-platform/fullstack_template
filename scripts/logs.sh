@@ -84,16 +84,37 @@ EOF
 # ---- Flags ------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -e|--env)        DEPLOY_ENV="$2"; shift 2 ;;
-    -n|--namespace)  NAMESPACE="$2"; shift 2 ;;
-    --only)          IFS=',' read -ra _only_arr <<< "$2"; for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done; shift 2 ;;
-    -f|--follow)     FOLLOW="true"; shift ;;
-    -t|--tail)       TAIL="$2"; shift 2 ;;
-    --since)         SINCE="$2"; shift 2 ;;
-    -c|--container)  CONTAINER="$2"; shift 2 ;;
-    --dry-run)       DRY_RUN="true"; shift ;;
-    -v|--verbose)    lib_verbose_on; shift ;;
-    -h|--help)       print_usage; exit 0 ;;
+    -e | --env)
+      DEPLOY_ENV="$2"; shift 2
+      ;;
+    -n | --namespace)
+      NAMESPACE="$2"; shift 2
+      ;;
+    --only)
+      IFS=',' read -ra _only_arr <<<"$2"
+      for s in "${_only_arr[@]}"; do ONLY_SET["${s// /}"]="1"; done; shift 2
+      ;;
+    -f | --follow)
+      FOLLOW="true"; shift
+      ;;
+    -t | --tail)
+      TAIL="$2"; shift 2
+      ;;
+    --since)
+      SINCE="$2"; shift 2
+      ;;
+    -c | --container)
+      CONTAINER="$2"; shift 2
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift
+      ;;
+    -v | --verbose)
+      lib_verbose_on; shift
+      ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
@@ -111,7 +132,7 @@ resolve_namespace() {
 import sys, yaml
 print((yaml.safe_load(open(sys.argv[1])) or {}).get("namespace", "") or "")
 PY
-)"
+  )"
   [ -n "${NAMESPACE}" ] || die "no namespace: pass --namespace or --env"
 }
 
@@ -126,11 +147,12 @@ data = yaml.safe_load(open(sys.argv[1])) or {}
 for s in (data.get("services") or []):
     print("\t".join([str(s.get("key", "")), str(s.get("workload", ""))]))
 PY
-)
+  )
   for rec in "${SVC_RECORDS[@]}"; do
-    IFS=$'\t' read -r k wl <<< "${rec}"
+    IFS=$'\t' read -r k wl <<<"${rec}"
     [ -n "${k}" ] || continue
-    SVC_KEYS+=("${k}"); SVC_WORKLOADS+=("${wl}")
+    SVC_KEYS+=("${k}")
+    SVC_WORKLOADS+=("${wl}")
   done
   [ "${#SVC_KEYS[@]}" -gt 0 ] || die "no services defined in ${LIB_SERVICES_YAML}"
 }
@@ -147,9 +169,9 @@ trap cleanup_logs EXIT
 
 # ---- One service's logs -----------------------------------------------------
 declare -a CMD=()
-logs_cmd() {                         # sets CMD to the kubectl logs argv for a workload
+logs_cmd() { # sets CMD to the kubectl logs argv for a workload
   local wl="$1"
-  CMD=(kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix)   # S95: builds the argv; run_read or lib_show_read shows it
+  CMD=(kubectl logs -n "${NAMESPACE}" "deployment/${wl}" --prefix) # S95: builds the argv; run_read or lib_show_read shows it
   [ -z "${CONTAINER}" ] || CMD+=(-c "${CONTAINER}")
   [ "${TAIL}" = "0" ] || CMD+=("--tail=${TAIL}")
   [ -z "${SINCE}" ] || CMD+=("--since=${SINCE}")
@@ -161,13 +183,15 @@ resolve_namespace
 need_cmd kubectl
 [ "${DRY_RUN}" = "true" ] || require_kube
 
-MODE="snapshot"; [ "${FOLLOW}" = "true" ] && MODE="follow"
+MODE="snapshot"
+[ "${FOLLOW}" = "true" ] && MODE="follow"
 lib_banner "logs" "ns=${NAMESPACE}  mode=${MODE}  tail=${TAIL}${SINCE:+  since=${SINCE}}"
 
 n_targeted=0
 for i in "${!SVC_KEYS[@]}"; do
-  key="${SVC_KEYS[$i]}"; wl="${SVC_WORKLOADS[$i]}"
-  if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[$key]:-}" ]; then
+  key="${SVC_KEYS[${i}]}"
+  wl="${SVC_WORKLOADS[${i}]}"
+  if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[${key}]:-}" ]; then
     log_info "skip ${key} (not in --only)"; continue
   fi
   n_targeted=$((n_targeted + 1))
@@ -178,7 +202,10 @@ for i in "${!SVC_KEYS[@]}"; do
   fi
   if [ "${FOLLOW}" = "true" ]; then
     # Background each stream; the EXIT trap stops them all together.
-    ( lib_show_read "${CMD[@]}"; exec "${CMD[@]}" ) &
+    (
+      lib_show_read "${CMD[@]}"
+      exec "${CMD[@]}"
+    ) &
     LOG_PIDS+=("$!")
   else
     lib_sep "▶ ${key} (${wl})"

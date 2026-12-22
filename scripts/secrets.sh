@@ -78,15 +78,15 @@ DEPLOY_ENV=""
 NAMESPACE=""
 SECRET_NAME="your-service-name-secret"
 ENV_FILE=""
-ENV_FALLBACK=""              # the .env / .env.example used when neither -f nor --key was given
+ENV_FALLBACK="" # the .env / .env.example used when neither -f nor --key was given
 REQUIRED=""
-DRY_RUN="${DRY_RUN:-false}"  # --dry-run, or DRY_RUN=true in the environment
-declare -a KEY_ARGS=()       # literal "K=V" strings from --key
-declare -A ENVV=()           # loaded secrets (associative: key -> value)
-declare -A ENC=()            # the same values, base64-encoded (encode_values)
-DATA_JSON=""                 # the "KEY":"base64" pairs of the JSON document (encode_values)
-WORK=""                      # the script's own temporary folder (made after the flags, removed on exit)
-KC_LIMIT=()                  # --request-timeout for the short reads (set after the flags)
+DRY_RUN="${DRY_RUN:-false}" # --dry-run, or DRY_RUN=true in the environment
+declare -a KEY_ARGS=()      # literal "K=V" strings from --key
+declare -A ENVV=()          # loaded secrets (associative: key -> value)
+declare -A ENC=()           # the same values, base64-encoded (encode_values)
+DATA_JSON=""                # the "KEY":"base64" pairs of the JSON document (encode_values)
+WORK=""                     # the script's own temporary folder (made after the flags, removed on exit)
+KC_LIMIT=()                 # --request-timeout for the short reads (set after the flags)
 
 print_usage() {
   cat <<'EOF'
@@ -130,26 +130,55 @@ misuse() { LIB_EXIT=2 die "$*"; }
 need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || misuse "$1 needs a value (the word after it is not printed)"; }
 # need_subdomain OPTION WORD — a DNS-1123 subdomain: dot-separated labels, at most 253 characters in all.
 need_subdomain() {
-  [[ "$2" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$ && ${#2} -le 253 ]] \
-    || misuse "$1 must be a DNS-1123 subdomain (lowercase letters, digits, - and ., at most 253; the text given is not printed)"
+  [[ "$2" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$ && ${#2} -le 253 ]] ||
+    misuse "$1 must be a DNS-1123 subdomain (lowercase letters, digits, - and ., at most 253; the text given is not printed)"
 }
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    update|show|delete)  ACTION="$1"; shift ;;
-    -e|--env)        need_value "$@"; need_label --env "$2"; DEPLOY_ENV="$2"; shift 2 ;;
-    -n|--namespace)  need_value "$@"; need_label --namespace "$2"; NAMESPACE="$2"; shift 2 ;;
-    -s|--secret)     need_value "$@"; need_subdomain --secret "$2"; SECRET_NAME="$2"; shift 2 ;;
-    -f|--from)       need_value "$@"; ENV_FILE="$2"; shift 2 ;;
-    --key)           need_value "$@"; KEY_ARGS+=("$2"); shift 2 ;;
-    --required)      need_value "$@"; REQUIRED="$2"; shift 2 ;;
-    --dry-run)       DRY_RUN="true"; shift ;;
-    -v|--verbose)    lib_verbose_on; shift ;;
-    -y|--yes)
+    update | show | delete)
+      ACTION="$1"; shift
+      ;;
+    -e | --env)
+      need_value "$@"
+      need_label --env "$2"
+      DEPLOY_ENV="$2"; shift 2
+      ;;
+    -n | --namespace)
+      need_value "$@"
+      need_label --namespace "$2"
+      NAMESPACE="$2"; shift 2
+      ;;
+    -s | --secret)
+      need_value "$@"
+      need_subdomain --secret "$2"
+      SECRET_NAME="$2"; shift 2
+      ;;
+    -f | --from)
+      need_value "$@"
+      ENV_FILE="$2"; shift 2
+      ;;
+    --key)
+      need_value "$@"
+      KEY_ARGS+=("$2"); shift 2
+      ;;
+    --required)
+      need_value "$@"
+      REQUIRED="$2"; shift 2
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift
+      ;;
+    -v | --verbose)
+      lib_verbose_on; shift
+      ;;
+    -y | --yes)
       # shellcheck disable=SC2034  # consumed by confirm()/confirm_break_glass in the sourced lib/common.sh
       LIB_ASSUME_YES="true"
       shift
       ;;
-    -h|--help)       print_usage; exit 0 ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
     *) refuse_arg "$1" ;;
   esac
 done
@@ -159,12 +188,13 @@ need_request_limit
 : "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")
 WORK="$(mktemp -d)"
-exit_hook_add rm -rf -- "${WORK}"   # the one cleanup; it also arms the library's signal traps (a signal exits 130/143/129)
+exit_hook_add rm -rf -- "${WORK}" # the one cleanup; it also arms the library's signal traps (a signal exits 130/143/129)
 
 # current_context — the name of the kube context (a local read of the kubeconfig); "unknown" when there is none.
 # Never the server's address or the user.
 current_context() {
-  local c; c="$(run_read kubectl config current-context 2>/dev/null)" || c=""
+  local c
+  c="$(run_read kubectl config current-context 2>/dev/null)" || c=""
   printf '%s' "${c:-unknown}"
 }
 
@@ -181,7 +211,7 @@ resolve_namespace() {
 import sys, yaml
 print((yaml.safe_load(open(sys.argv[1])) or {}).get("namespace", "") or "")
 PY
-)"
+  )"
   [ -n "${NAMESPACE}" ] || die "no namespace: pass --namespace or --env"
 }
 
@@ -196,9 +226,10 @@ gather_secrets() {
     for kv in "${KEY_ARGS[@]}"; do
       i=$((i + 1))
       [[ "${kv}" == *=* ]] || misuse "--key #${i} expects KEY=VALUE and has no '='"
-      k="${kv%%=*}"; v="${kv#*=}"
-      [[ "${k}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
-        || misuse "--key #${i}: the key must be a letter or _, then letters, digits or _"
+      k="${kv%%=*}"
+      v="${kv#*=}"
+      [[ "${k}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
+        misuse "--key #${i}: the key must be a letter or _, then letters, digits or _"
       cli["${k}"]="${v}"
       have_keys="true"
     done
@@ -215,15 +246,18 @@ gather_secrets() {
   if [ "${have_file}" = "false" ] && [ "${have_keys}" = "false" ]; then
     for cand in "${LIB_REPO_ROOT}/.env" "${LIB_REPO_ROOT}/.env.example"; do
       if [ -f "${cand}" ]; then
-        ENV_FILE="${cand}"; ENV_FALLBACK="${cand}"; load_env_file "${cand}" ENVV; have_file="true"; break
+        ENV_FILE="${cand}"
+        ENV_FALLBACK="${cand}"
+        load_env_file "${cand}" ENVV
+        have_file="true"; break
       fi
     done
   fi
-  [ "${have_file}" = "true" ] || [ "${have_keys}" = "true" ] \
-    || die "no secrets supplied: pass -f FILE and/or --key K=V"
+  [ "${have_file}" = "true" ] || [ "${have_keys}" = "true" ] ||
+    die "no secrets supplied: pass -f FILE and/or --key K=V"
   # 3. the --key values over the file's
   if [ "${have_keys}" = "true" ]; then
-    for k in "${!cli[@]}"; do ENVV["${k}"]="${cli[$k]}"; done
+    for k in "${!cli[@]}"; do ENVV["${k}"]="${cli[${k}]}"; done
   fi
 }
 
@@ -231,7 +265,7 @@ gather_secrets() {
 warn_empty_values() {
   local k
   for k in "${!ENVV[@]}"; do
-    [ -n "${ENVV[$k]}" ] || log_warn "the value of ${k} is empty: it is written as an empty value"
+    [ -n "${ENVV[${k}]}" ] || log_warn "the value of ${k} is empty: it is written as an empty value"
   done
 }
 
@@ -239,16 +273,16 @@ warn_empty_values() {
 check_required() {
   [ -n "${REQUIRED}" ] || return 0
   local k missing=()
-  IFS=',' read -ra _req <<< "${REQUIRED}"
+  IFS=',' read -ra _req <<<"${REQUIRED}"
   for k in "${_req[@]}"; do
     k="${k// /}"
-    [ -n "${ENVV[$k]:-}" ] || missing+=("${k}")
+    [ -n "${ENVV[${k}]:-}" ] || missing+=("${k}")
   done
   [ "${#missing[@]}" -eq 0 ] || die "missing required secret key(s): ${missing[*]}"
 }
 
 # ---- Masked display of the keys we are about to write ------------------------
-log_secret_keys() {                     # prints "KEY -> ****" per key: nothing of the value
+log_secret_keys() { # prints "KEY -> ****" per key: nothing of the value
   local k
   for k in "${!ENVV[@]}"; do
     log_meta "  ${k} -> ****"
@@ -263,13 +297,17 @@ cmd_update() {
   # A real write refuses the .env.example fallback (placeholders would overwrite real values) and an empty
   # set of keys (there is nothing to write). A dry run only warns.
   if [[ "${ENV_FALLBACK}" == */.env.example ]]; then
-    [ "${DRY_RUN}" = "true" ] \
-      || { log_err "no .env: .env.example holds placeholders and is never written to a cluster; pass -f FILE"; exit 2; }
+    [ "${DRY_RUN}" = "true" ] ||
+      {
+        log_err "no .env: .env.example holds placeholders and is never written to a cluster; pass -f FILE"; exit 2
+      }
     log_warn "no .env: reading .env.example, whose values are placeholders; a real update refuses it"
   fi
   if [ "${#ENVV[@]}" -eq 0 ]; then
-    [ "${DRY_RUN}" = "true" ] \
-      || { log_err "no keys to write: an update with no keys changes nothing"; exit 2; }
+    [ "${DRY_RUN}" = "true" ] ||
+      {
+        log_err "no keys to write: an update with no keys changes nothing"; exit 2
+      }
     log_warn "no keys to write"
   fi
   lib_banner "secrets update" "context=$(current_context)  ns=${NAMESPACE}  secret=${SECRET_NAME}  keys=${#ENVV[@]}"
@@ -315,7 +353,10 @@ cmd_update() {
   fi
 }
 
-join_names() { local IFS=,; printf '%s' "$*" | sed 's/,/, /g'; }
+join_names() {
+  local IFS=,
+  printf '%s' "$*" | sed 's/,/, /g'
+}
 
 # Looks at the Secret before a write. Sets SECRET_STATE (found | missing | unreadable), SECRET_ERR (what to say
 # when unreadable), SECRET_OWNERS, and the sorted lists SECRET_KEYS (all its keys), SECRET_KEPT (the ones
@@ -326,17 +367,23 @@ join_names() { local IFS=,; printf '%s' "$*" | sed 's/,/, /g'; }
 # The look ends when kubectl's stderr closes: a process that a sign-in plugin leaves running with stderr open
 # keeps the look waiting.
 lookup_secret() {
-  SECRET_STATE="found"; SECRET_ERR=""; SECRET_OWNERS=""
-  SECRET_KEYS=(); SECRET_KEPT=(); SECRET_CHANGED=(); SECRET_ADDED=()
+  SECRET_STATE="found"
+  SECRET_ERR=""
+  SECRET_OWNERS=""
+  SECRET_KEYS=()
+  SECRET_KEPT=()
+  SECRET_CHANGED=()
+  SECRET_ADDED=()
   local obj errf="${WORK}/look.err" parsed line k
-  : > "${errf}"
-  if obj="$({ run_read kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json "${KC_LIMIT[@]}" 2>&1 1>&3 3>&- \
-              | look_err_filter "${errf}" >&2; } 3>&1)"; then
+  : >"${errf}"
+  if obj="$({ run_read kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o json "${KC_LIMIT[@]}" 2>&1 1>&3 3>&- |
+    look_err_filter "${errf}" >&2; } 3>&1)"; then
     :
   elif grep -qF "Error from server (NotFound)" "${errf}"; then
     SECRET_STATE="missing"
   else
-    SECRET_STATE="unreadable"; SECRET_ERR="kubectl's reason is above"
+    SECRET_STATE="unreadable"
+    SECRET_ERR="kubectl's reason is above"
   fi
   if [ "${SECRET_STATE}" = "found" ]; then
     # shellcheck disable=SC2016  # python source
@@ -351,18 +398,21 @@ if v:
 names += [(r.get("kind") or "?") + "/" + (r.get("name") or "?") for r in m.get("ownerReferences") or []]
 print("owner=" + ", ".join(names))
 for k in sorted(o.get("data") or {}):
-    print("key=" + k)' 2>/dev/null)" || { SECRET_STATE="unreadable"; SECRET_ERR="the answer could not be read"; }
+    print("key=" + k)' 2>/dev/null)" || {
+      SECRET_STATE="unreadable"
+      SECRET_ERR="the answer could not be read"
+    }
   fi
   obj=""
   [ "${SECRET_STATE}" = "found" ] || return 0
   while IFS= read -r line; do
     case "${line}" in
       owner=*) SECRET_OWNERS="${line#owner=}" ;;
-      key=*)   SECRET_KEYS+=("${line#key=}") ;;
+      key=*) SECRET_KEYS+=("${line#key=}") ;;
     esac
-  done <<< "${parsed}"
+  done <<<"${parsed}"
   for k in "${SECRET_KEYS[@]+"${SECRET_KEYS[@]}"}"; do
-    if [ -n "${ENVV[$k]+x}" ]; then SECRET_CHANGED+=("${k}"); else SECRET_KEPT+=("${k}"); fi
+    if [ -n "${ENVV[${k}]+x}" ]; then SECRET_CHANGED+=("${k}"); else SECRET_KEPT+=("${k}"); fi
   done
   while IFS= read -r k; do
     [ -z "${k}" ] || [[ " ${SECRET_KEYS[*]-} " == *" ${k} "* ]] || SECRET_ADDED+=("${k}")
@@ -373,7 +423,7 @@ for k in sorted(o.get("data") or {}):
 look_err_filter() {
   local line
   while IFS= read -r line || [ -n "${line}" ]; do
-    printf '%s\n' "${line}" >> "$1"
+    printf '%s\n' "${line}" >>"$1"
     [[ "${line}" == "Error from server (NotFound)"* ]] || printf '%s\n' "${line}"
   done
 }
@@ -387,12 +437,12 @@ report_dry_run() {
   all="$(printf '%s\n' "${!ENVV[@]}" | sort | paste -sd, - | sed 's/,/, /g')"
   case "${SECRET_STATE}" in
     unreadable) log_warn "dry-run: could not read the Secret (${SECRET_ERR}); cannot say which keys change" ;;
-    missing)    log_info "dry-run: the Secret ${SECRET_NAME} does not exist in ${NAMESPACE}: it would be created with ${all}" ;;
+    missing) log_info "dry-run: the Secret ${SECRET_NAME} does not exist in ${NAMESPACE}: it would be created with ${all}" ;;
     *)
       warn_if_owned
       [ "${#SECRET_CHANGED[@]}" -eq 0 ] || log_info "dry-run: would change: $(join_names "${SECRET_CHANGED[@]}")"
-      [ "${#SECRET_ADDED[@]}" -eq 0 ]   || log_info "dry-run: would add: $(join_names "${SECRET_ADDED[@]}")"
-      [ "${#SECRET_KEPT[@]}" -eq 0 ]    || log_info "dry-run: would keep: $(join_names "${SECRET_KEPT[@]}")"
+      [ "${#SECRET_ADDED[@]}" -eq 0 ] || log_info "dry-run: would add: $(join_names "${SECRET_ADDED[@]}")"
+      [ "${#SECRET_KEPT[@]}" -eq 0 ] || log_info "dry-run: would keep: $(join_names "${SECRET_KEPT[@]}")"
       ;;
   esac
 }
@@ -405,11 +455,12 @@ encode_values() {
   local k b n blocks LC_ALL=C
   DATA_JSON=""
   for k in "${!ENVV[@]}"; do
-    b="$(printf '%s' "${ENVV[$k]}" | base64 | tr -d '\n')" \
-      || die "cannot encode the value of ${k} (base64 or tr failed): nothing was written"
-    n="${#ENVV[$k]}"; blocks=$(((n + 2) / 3))
-    [ "${#b}" -eq $((blocks * 4)) ] \
-      || die "the encoded value of ${k} has the wrong length (a cut-off encoder?): nothing was written"
+    b="$(printf '%s' "${ENVV[${k}]}" | base64 | tr -d '\n')" ||
+      die "cannot encode the value of ${k} (base64 or tr failed): nothing was written"
+    n="${#ENVV[${k}]}"
+    blocks=$(((n + 2) / 3))
+    [ "${#b}" -eq $((blocks * 4)) ] ||
+      die "the encoded value of ${k} has the wrong length (a cut-off encoder?): nothing was written"
     ENC["${k}"]="${b}"
     DATA_JSON+="${DATA_JSON:+,}\"${k}\":\"${b}\""
   done
@@ -427,8 +478,8 @@ write_create() {
 write_patch() {
   local doc
   doc="{\"metadata\":{\"annotations\":{\"kubectl.kubernetes.io/last-applied-configuration\":null}},\"data\":{${DATA_JSON}}}"
-  { printf '%s' "${doc}"; } 2>/dev/null \
-    | kubectl patch secret "${SECRET_NAME}" -n "${NAMESPACE}" --type=merge --patch-file=/dev/stdin >/dev/null || return 1
+  { printf '%s' "${doc}"; } 2>/dev/null |
+    kubectl patch secret "${SECRET_NAME}" -n "${NAMESPACE}" --type=merge --patch-file=/dev/stdin >/dev/null || return 1
 }
 
 # Filters kubectl's stderr line by line as it streams, so a credential plugin's sign-in prompt or a warning shows
@@ -443,20 +494,26 @@ kubectl_err_filter() {
   local -a needles=()
   local k v part line n held=0 exists=0 json_re='^[[:space:]]*[{[]'
   for k in "${!ENVV[@]}"; do
-    v="${ENVV[$k]}"
+    v="${ENVV[${k}]}"
     while [ -n "${v}" ]; do
       part="${v%%$'\n'*}"
       [ "${#part}" -lt 4 ] || needles+=("${part}")
       if [[ "${v}" == *$'\n'* ]]; then v="${v#*$'\n'}"; else v=""; fi
     done
     # the base64 form of the whole value (any non-empty one), which an error can show inside a text line
-    [ -z "${ENC[$k]:-}" ] || needles+=("${ENC[$k]}")
+    [ -z "${ENC[${k}]:-}" ] || needles+=("${ENC[${k}]}")
   done
   while IFS= read -r line || [ -n "${line}" ]; do
-    if [[ "${line}" == *"(AlreadyExists)"* ]]; then exists=1; continue; fi
-    if [[ "${line}" =~ ${json_re} ]]; then held=$((held + 1)); continue; fi
+    if [[ "${line}" == *"(AlreadyExists)"* ]]; then
+      exists=1; continue
+    fi
+    if [[ "${line}" =~ ${json_re} ]]; then
+      held=$((held + 1)); continue
+    fi
     for n in ${needles[@]+"${needles[@]}"}; do
-      if [[ "${line}" == *"${n}"* ]]; then held=$((held + 1)); continue 2; fi
+      if [[ "${line}" == *"${n}"* ]]; then
+        held=$((held + 1)); continue 2
+      fi
     done
     [ -z "${line}" ] || printf '%s\n' "${line}"
   done
@@ -472,7 +529,8 @@ cmd_show() {
   local raw keys kerr="${WORK}/show.err" rc=0
   raw="$(run_read kubectl -n "${NAMESPACE}" get secret "${SECRET_NAME}" -o jsonpath='{.data}' "${KC_LIMIT[@]}" 2>"${kerr}")" || rc=$?
   if [ "${rc}" -ne 0 ]; then
-    local cause; cause="$(lib_oneline "$(cat "${kerr}")")"
+    local cause
+    cause="$(lib_oneline "$(cat "${kerr}")")"
     # Only the API's own NotFound is "not found": anything else (forbidden, no answer, no message) names its cause.
     case "${cause}" in
       *"Error from server (NotFound)"*) die "secret ${SECRET_NAME} not found in ${NAMESPACE} (create it with: secrets.sh update)" ;;
@@ -480,8 +538,8 @@ cmd_show() {
       *) die "could not read secret ${SECRET_NAME} in ${NAMESPACE}: ${cause}" ;;
     esac
   fi
-  keys="$(printf '%s' "${raw}" \
-            | python3 -c 'import sys,json;print(" ".join(json.load(sys.stdin).keys()))' 2>/dev/null || true)"
+  keys="$(printf '%s' "${raw}" |
+    python3 -c 'import sys,json;print(" ".join(json.load(sys.stdin).keys()))' 2>/dev/null || true)"
   if [ -z "${keys}" ]; then
     die "secret ${SECRET_NAME} has no keys (or could not be parsed)"
   fi
@@ -520,12 +578,12 @@ cmd_delete() {
 # ---- Dispatch ---------------------------------------------------------------
 case "${ACTION}" in
   update) need_tool kubectl python3 base64 tr ;;
-  show)   need_tool kubectl python3 ;;
+  show) need_tool kubectl python3 ;;
   delete) need_tool kubectl ;;
 esac
 resolve_namespace
 case "${ACTION}" in
   update) cmd_update ;;
-  show)   cmd_show ;;
+  show) cmd_show ;;
   delete) cmd_delete ;;
 esac

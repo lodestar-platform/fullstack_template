@@ -14,18 +14,22 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "rescan-scan" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
   "") ;;
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
-  *) echo "rescan-scan: unknown argument: $1; run scripts/ci/rescan-scan.sh --help" >&2; exit 2 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
+  *)
+    echo "rescan-scan: unknown argument: $1; run scripts/ci/rescan-scan.sh --help" >&2; exit 2
+    ;;
 esac
 
 : "${IMAGE_REPOSITORY:?}" "${IMAGE_DIGEST:?}" "${IMAGE_SHORT:?}"
 mkdir -p findings
-rm -f "findings/${IMAGE_SHORT}.json"  # a failed run must leave no result of an earlier one
+rm -f "findings/${IMAGE_SHORT}.json" # a failed run must leave no result of an earlier one
 need_tool docker grype jq
 ref="${IMAGE_REPOSITORY}@${IMAGE_DIGEST}"
 config="${GRYPE_CONFIG:-infra/security/grype.yaml}"
@@ -65,7 +69,7 @@ for platform in "${platforms[@]}"; do
   out="parts/${IMAGE_SHORT}.${platform//\//_}.json"
   args=()
   if [[ -n "${platform}" ]]; then args=(--platform "${platform}"); fi
-  rm -f "${out}"  # a report of an earlier run must not stand for this one
+  rm -f "${out}" # a report of an earlier run must not stand for this one
   rc=0
   grype "registry:${ref}" "${args[@]}" -c "${config}" -o json --file "${out}" || rc=$?
   if ((rc != 0 && rc != 2)) || ! jq -e '.matches | type == "array"' "${out}" >/dev/null 2>&1; then

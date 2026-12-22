@@ -57,37 +57,44 @@
 # release and namespace names, the kind values instead of values.preview.yaml).
 set -Eeuo pipefail
 case "${1:-}" in
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
 esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The shared library, for its cleanup registry (exit_hook_add): the temp files below are removed on an
 # interrupt (INT, TERM, HUP) as well as on exit.
 # shellcheck source=scripts/lib/common.sh
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 # The tools the deploy calls, named before the first call (exit 127). A render (DEPLOY_RENDER_ONLY) calls no cluster
 # and no registry, so it needs neither kubectl nor curl. It runs before `fail` below is redefined.
 if [[ -n "${DEPLOY_RENDER_ONLY:-}" ]]; then need_tool helm jq python3; else need_tool helm kubectl jq curl python3; fi
 # shellcheck source=/dev/null
-source "$REPO_ROOT/scripts/ci/migration-job-lib.sh"
+source "${REPO_ROOT}/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
-source "$REPO_ROOT/scripts/ci/edge-api-host-lib.sh"
+source "${REPO_ROOT}/scripts/ci/edge-api-host-lib.sh"
 # shellcheck source=/dev/null
-source "$REPO_ROOT/scripts/ci/deploy-settings-lib.sh"
-fail() { echo "::error::$*" >&2; exit 1; }
+source "${REPO_ROOT}/scripts/ci/deploy-settings-lib.sh"
+fail() {
+  echo "::error::$*" >&2; exit 1
+}
 
 # HELM_TIMEOUT is the old name of DEPLOY_TIMEOUT; it is read for one minor release.
-[[ -n "${DEPLOY_TIMEOUT:-}" || -z "${HELM_TIMEOUT:-}" ]] || { echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2; DEPLOY_TIMEOUT="$HELM_TIMEOUT"; }
+[[ -n "${DEPLOY_TIMEOUT:-}" || -z "${HELM_TIMEOUT:-}" ]] || {
+  echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2
+  DEPLOY_TIMEOUT="${HELM_TIMEOUT}"
+}
 for v in SERVICE_NAME DEPLOY_ENV CHART_DIR DEPLOY_IMAGES DIGESTS IMAGE_TAG DEPLOY_TIMEOUT BACKEND_PORT API_VERSION; do
-  [[ -n "${!v:-}" ]] || fail "$v is required"
+  [[ -n "${!v:-}" ]] || fail "${v} is required"
 done
 : "${SERVICE_NAME?set by the workflow}" "${DEPLOY_ENV?set by the workflow}" "${CHART_DIR?set by the workflow}" "${DEPLOY_IMAGES?set by the workflow}"
 : "${DIGESTS?set by the workflow}" "${IMAGE_TAG?set by the workflow}" "${BACKEND_PORT?set by the workflow}" "${API_VERSION?set by the workflow}"
-env_values=(-f "$CHART_DIR/values.${DEPLOY_ENV}.yaml")
+env_values=(-f "${CHART_DIR}/values.${DEPLOY_ENV}.yaml")
 PREVIEW_PR="${PREVIEW_PR:-}"
-case "$DEPLOY_ENV" in
-  dev|qa|production) [[ -z "$PREVIEW_PR" ]] || fail "PREVIEW_PR is for DEPLOY_ENV=preview only" ;;
-  preview) [[ -n "$PREVIEW_PR" ]] || fail "DEPLOY_ENV=preview needs PREVIEW_PR (the pull request number)" ;;
+case "${DEPLOY_ENV}" in
+  dev | qa | production) [[ -z "${PREVIEW_PR}" ]] || fail "PREVIEW_PR is for DEPLOY_ENV=preview only" ;;
+  preview) [[ -n "${PREVIEW_PR}" ]] || fail "DEPLOY_ENV=preview needs PREVIEW_PR (the pull request number)" ;;
   kind)
     [[ "${DEPLOY_ENV_KIND_TEST:-}" == 1 ]] || fail "DEPLOY_ENV=kind is test-only: it needs DEPLOY_ENV_KIND_TEST=1"
     [[ -z "${HELM_KUBEAPISERVER:-}${HELM_KUBETOKEN:-}" && "${HELM_KUBECONTEXT:-kind-fst}" == kind-fst ]] ||
@@ -95,71 +102,75 @@ case "$DEPLOY_ENV" in
     [[ "$(kubectl config get-contexts -o name 2>/dev/null || true)" == kind-fst &&
       "$(kubectl config current-context 2>/dev/null || true)" == kind-fst ]] ||
       fail "DEPLOY_ENV=kind runs only with a kubeconfig whose one context is kind-fst"
-    env_values=(-f "$CHART_DIR/values.local.yaml")
+    env_values=(-f "${CHART_DIR}/values.local.yaml")
     IFS=: read -ra kind_files <<<"${KIND_VALUES:-}"
-    for f in "${kind_files[@]}"; do env_values+=(-f "$f"); done ;;
+    for f in "${kind_files[@]}"; do env_values+=(-f "${f}"); done
+    ;;
   *) fail "DEPLOY_ENV must be dev, qa, production or preview" ;;
 esac
 WORK_DIR="${WORK_DIR:-${RUNNER_TEMP:-}}"
-[[ -n "$WORK_DIR" ]] || fail "WORK_DIR or RUNNER_TEMP is required"
-MATRIX_CMD="${MATRIX_CMD:-python3 $REPO_ROOT/.github/scripts/container_matrix.py}"
-VERIFY_SCRIPT="${VERIFY_SCRIPT:-$REPO_ROOT/scripts/ci/deploy-verify.sh}"
-SMOKE_SCRIPT="${SMOKE_SCRIPT:-$REPO_ROOT/scripts/smoke-test.sh}"
-RELEASE="$SERVICE_NAME" NAMESPACE="${SERVICE_NAME}-${DEPLOY_ENV}" PUBLIC_URL=""
-if [[ -n "$PREVIEW_PR" ]]; then
-  [[ "$PREVIEW_PR" =~ ^[1-9][0-9]{0,9}$ ]] || fail "PREVIEW_PR must be a pull request number"
+[[ -n "${WORK_DIR}" ]] || fail "WORK_DIR or RUNNER_TEMP is required"
+MATRIX_CMD="${MATRIX_CMD:-python3 ${REPO_ROOT}/.github/scripts/container_matrix.py}"
+VERIFY_SCRIPT="${VERIFY_SCRIPT:-${REPO_ROOT}/scripts/ci/deploy-verify.sh}"
+SMOKE_SCRIPT="${SMOKE_SCRIPT:-${REPO_ROOT}/scripts/smoke-test.sh}"
+RELEASE="${SERVICE_NAME}" NAMESPACE="${SERVICE_NAME}-${DEPLOY_ENV}" PUBLIC_URL=""
+if [[ -n "${PREVIEW_PR}" ]]; then
+  [[ "${PREVIEW_PR}" =~ ^[1-9][0-9]{0,9}$ ]] || fail "PREVIEW_PR must be a pull request number"
   RELEASE="${SERVICE_NAME}-pr-${PREVIEW_PR}" NAMESPACE="${SERVICE_NAME}-preview"
   domain="${PREVIEW_DOMAIN:-invalid}"
-  [[ "$domain" =~ ^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
+  [[ "${domain}" =~ ^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
     fail "PREVIEW_DOMAIN must be a lower-case DNS name"
-  api_host="$(edge_api_host_lib::compose_host "$SERVICE_NAME" "-pr-${PREVIEW_PR}" "$domain" "${RELEASE}.${domain}" preview)" || exit 1
-  jq -n --arg r "$RELEASE" --arg d "$domain" --arg a "$api_host" \
-    '{edge: {hosts: ({root: "\($r).\($d)"} + (if $a == "" then {} else {api: $a} end))}}' > "$WORK_DIR/preview-hosts.json"
-  env_values+=(-f "$WORK_DIR/preview-hosts.json")
+  api_host="$(edge_api_host_lib::compose_host "${SERVICE_NAME}" "-pr-${PREVIEW_PR}" "${domain}" "${RELEASE}.${domain}" preview)" || exit 1
+  jq -n --arg r "${RELEASE}" --arg d "${domain}" --arg a "${api_host}" \
+    '{edge: {hosts: ({root: "\($r).\($d)"} + (if $a == "" then {} else {api: $a} end))}}' >"${WORK_DIR}/preview-hosts.json"
+  env_values+=(-f "${WORK_DIR}/preview-hosts.json")
   if [[ -n "${PREVIEW_DOMAIN:-}" ]]; then
     [[ -n "${CF_ACCESS_CLIENT_ID:-}" && -n "${CF_ACCESS_CLIENT_SECRET:-}" ]] ||
       fail "PREVIEW_DOMAIN needs CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET (the Access service token)"
     PUBLIC_URL="https://${RELEASE}.${domain}"
   fi
 fi
-if [[ -z "$PREVIEW_PR" && "$DEPLOY_ENV" != kind ]]; then
-  rm -f "$WORK_DIR/deploy-settings.json"
-  deploy_settings_lib::render_values "$WORK_DIR/deploy-settings.json" || exit 1
-  [[ ! -e "$WORK_DIR/deploy-settings.json" ]] || env_values+=(-f "$WORK_DIR/deploy-settings.json")
+if [[ -z "${PREVIEW_PR}" && "${DEPLOY_ENV}" != kind ]]; then
+  rm -f "${WORK_DIR}/deploy-settings.json"
+  deploy_settings_lib::render_values "${WORK_DIR}/deploy-settings.json" || exit 1
+  [[ ! -e "${WORK_DIR}/deploy-settings.json" ]] || env_values+=(-f "${WORK_DIR}/deploy-settings.json")
 fi
-if [[ -z "$PREVIEW_PR" && -n "${EDGE_DOMAIN:-}" && "$DEPLOY_ENV" != kind ]]; then
-  [[ "$EDGE_DOMAIN" =~ ^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
+if [[ -z "${PREVIEW_PR}" && -n "${EDGE_DOMAIN:-}" && "${DEPLOY_ENV}" != kind ]]; then
+  [[ "${EDGE_DOMAIN}" =~ ^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
     fail "EDGE_DOMAIN must be a lower-case DNS name"
   suffix="-${DEPLOY_ENV}"
-  [[ "$DEPLOY_ENV" != production ]] || suffix=""
+  [[ "${DEPLOY_ENV}" != production ]] || suffix=""
   host="${SERVICE_NAME}${suffix}.${EDGE_DOMAIN}"
-  api_host="$(edge_api_host_lib::compose_host "$SERVICE_NAME" "$suffix" "$EDGE_DOMAIN" "$host")" || exit 1
-  jq -n --arg h "$host" --arg a "$api_host" \
-    '{edge: {hosts: ({root: $h} + (if $a == "" then {} else {api: $a} end))}}' > "$WORK_DIR/edge-hosts.json"
-  env_values+=(-f "$WORK_DIR/edge-hosts.json")
-elif [[ -z "$PREVIEW_PR" && -n "${EDGE_API_HOST:-}" && "$DEPLOY_ENV" != kind ]]; then
-  edge_api_host_lib::compose_host "$SERVICE_NAME" "" "" "" > /dev/null || exit 1  # EDGE_API_HOST needs EDGE_DOMAIN
+  api_host="$(edge_api_host_lib::compose_host "${SERVICE_NAME}" "${suffix}" "${EDGE_DOMAIN}" "${host}")" || exit 1
+  jq -n --arg h "${host}" --arg a "${api_host}" \
+    '{edge: {hosts: ({root: $h} + (if $a == "" then {} else {api: $a} end))}}' >"${WORK_DIR}/edge-hosts.json"
+  env_values+=(-f "${WORK_DIR}/edge-hosts.json")
+elif [[ -z "${PREVIEW_PR}" && -n "${EDGE_API_HOST:-}" && "${DEPLOY_ENV}" != kind ]]; then
+  edge_api_host_lib::compose_host "${SERVICE_NAME}" "" "" "" >/dev/null || exit 1 # EDGE_API_HOST needs EDGE_DOMAIN
 fi
 # The backend Service. The port-forwarded checks send its name as Host, as the frontend does
 # in-cluster: the backend refuses a Host that is not in the ALLOWED_HOSTS the chart renders.
 BACKEND_SERVICE="${RELEASE}-backend"
-VALUES="$WORK_DIR/image-values.json"
+VALUES="${WORK_DIR}/image-values.json"
 # Helm keeps this many release revisions (Secrets in the namespace). 5 is enough to roll back past a
 # few bad deploys, and it bounds the Secrets the namespace quota must allow (infra/k8s/bootstrap,
 # quota.hard.secrets; a test checks the two together). deploy-ops.yml's rollback passes the same.
 DEPLOY_HISTORY_MAX=5
 
 # The digest variable of an image id: uppercase, non-alphanumerics to _ (as release.yml writes them).
-digest_var() { local v="${1^^}"; echo "${v//[^A-Z0-9_]/_}_IMAGE_DIGEST"; }
+digest_var() {
+  local v="${1^^}"
+  echo "${v//[^A-Z0-9_]/_}_IMAGE_DIGEST"
+}
 
 # 1. image values
 # shellcheck disable=SC2086 # MATRIX_CMD is a command plus optional arguments
-matrix="$($MATRIX_CMD --deploy-matrix --select "$DEPLOY_IMAGES")"
-jq -n --argjson m "$matrix" --argjson d "$DIGESTS" --arg tag "$IMAGE_TAG" '
+matrix="$(${MATRIX_CMD} --deploy-matrix --select "${DEPLOY_IMAGES}")"
+jq -n --argjson m "${matrix}" --argjson d "${DIGESTS}" --arg tag "${IMAGE_TAG}" '
   {images: ($m.include | map({key: .id, value: {
     registry: (.repository | split("/")[0]),
     repository: (.repository | split("/")[1:] | join("/")),
-    tag: $tag}}) | from_entries)}' > "$VALUES"
+    tag: $tag}}) | from_entries)}' >"${VALUES}"
 # 1b. Which images this release runs: a render with the deploy's own values files, before anything
 # changes. An optional image (the WAF, off unless waf.enabled) renders no Pod when its feature is off,
 # so it needs no digest then (an older release's digest file may have none) and its Pods are not
@@ -167,14 +178,14 @@ jq -n --argjson m "$matrix" --argjson d "$DIGESTS" --arg tag "$IMAGE_TAG" '
 # the release digests are not set yet (values.production.yaml holds placeholder digests until then).
 # The upgrade takes the same values plus the guard, which refuses the chart's placeholder hosts,
 # Gateway, digests and auth settings.
-discovery_values=("${env_values[@]}" -f "$VALUES")
+discovery_values=("${env_values[@]}" -f "${VALUES}")
 release_values=("${discovery_values[@]}" --set guards.rejectPlaceholders=true)
-manifest="$(helm template "$RELEASE" "$CHART_DIR" "${discovery_values[@]}" --namespace "$NAMESPACE")" || fail "cannot render ${RELEASE} for ${DEPLOY_ENV}"
+manifest="$(helm template "${RELEASE}" "${CHART_DIR}" "${discovery_values[@]}" --namespace "${NAMESPACE}")" || fail "cannot render ${RELEASE} for ${DEPLOY_ENV}"
 # A mode other than tunnel with CF-Connecting-IP still trusted: whatever sets it (a committed value or
 # TRUST_CF_CONNECTING_IP), the render decides, so it is read from the render, not from the settings. Every
 # spelling the backend reads as true counts (1, on, t, true, y, yes, any case), as validate-values.yaml does.
-if [[ -z "$PREVIEW_PR" && "$DEPLOY_ENV" != kind && -n "${EDGE_MODE:-}" && "$EDGE_MODE" != tunnel ]] &&
-  grep -Eiq '^[[:space:]]*TRUST_CF_CONNECTING_IP:[[:space:]]*["'"'"']?(1|on|t|true|y|yes)["'"'"']?[[:space:]]*$' <<<"$manifest"; then
+if [[ -z "${PREVIEW_PR}" && "${DEPLOY_ENV}" != kind && -n "${EDGE_MODE:-}" && "${EDGE_MODE}" != tunnel ]] &&
+  grep -Eiq '^[[:space:]]*TRUST_CF_CONNECTING_IP:[[:space:]]*["'"'"']?(1|on|t|true|y|yes)["'"'"']?[[:space:]]*$' <<<"${manifest}"; then
   fail "EDGE_MODE is not tunnel but the render still has TRUST_CF_CONNECTING_IP true; set TRUST_CF_CONNECTING_IP to false"
 fi
 # An image is used when a rendered container runs its repository, by tag or by digest (a values file
@@ -182,41 +193,41 @@ fi
 # checked when a Pod carries the id as label.
 used() {
   local repo images
-  repo="$(jq -r --arg id "$1" '.images[$id] | "\(.registry)/\(.repository)"' "$VALUES")"
-  images="$(grep -E '^[[:space:]]*(- )?image:' <<<"$manifest" || true)"
-  grep -qF -e "image: ${repo}:" -e "image: ${repo}@" -e "image: \"${repo}:" -e "image: \"${repo}@" <<<"$images"
+  repo="$(jq -r --arg id "$1" '.images[$id] | "\(.registry)/\(.repository)"' "${VALUES}")"
+  images="$(grep -E '^[[:space:]]*(- )?image:' <<<"${manifest}" || true)"
+  grep -qF -e "image: ${repo}:" -e "image: ${repo}@" -e "image: \"${repo}:" -e "image: \"${repo}@" <<<"${images}"
 }
 # deploy-verify.sh finds the Pods by their app.kubernetes.io/name, the chart's name (the label above
 # the release's app.kubernetes.io/instance), which differs from the release name when that only
 # contains the chart's.
-app_name="$(awk -v rel="$RELEASE" '/^[[:space:]]*app\.kubernetes\.io\/name:/ { n = $2; next }
-  /^[[:space:]]*app\.kubernetes\.io\/instance:/ && n != "" && $2 == rel { print n } { n = "" }' <<<"$manifest" | tr -d '"' | sort -u)"
-[[ -n "$app_name" && "$app_name" != *$'\n'* ]] || fail "cannot tell the app.kubernetes.io/name of ${RELEASE} from its render"
-renders() { grep -qE "^[[:space:]]*app\.kubernetes\.io/component: \"?${1}\"?[[:space:]]*$" <<<"$manifest"; }
+app_name="$(awk -v rel="${RELEASE}" '/^[[:space:]]*app\.kubernetes\.io\/name:/ { n = $2; next }
+  /^[[:space:]]*app\.kubernetes\.io\/instance:/ && n != "" && $2 == rel { print n } { n = "" }' <<<"${manifest}" | tr -d '"' | sort -u)"
+[[ -n "${app_name}" && "${app_name}" != *$'\n'* ]] || fail "cannot tell the app.kubernetes.io/name of ${RELEASE} from its render"
+renders() { grep -qE "^[[:space:]]*app\.kubernetes\.io/component: \"?${1}\"?[[:space:]]*$" <<<"${manifest}"; }
 components=() pulled=()
 for id in ${DEPLOY_IMAGES//,/ }; do
-  var="$(digest_var "$id")"
-  dg="$(jq -r --arg k "$var" '.[$k] // ""' <<<"$DIGESTS")"
-  if [[ -z "$dg" ]] && ! used "$id" && ! renders "$id"; then
+  var="$(digest_var "${id}")"
+  dg="$(jq -r --arg k "${var}" '.[$k] // ""' <<<"${DIGESTS}")"
+  if [[ -z "${dg}" ]] && ! used "${id}" && ! renders "${id}"; then
     echo "${id}: not rendered by this release (feature off) and no ${var}; deployed without it, not checked"
     continue
   fi
-  [[ "$dg" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$var must be sha256:<64 hex>; refusing to deploy $id by tag"
-  jq --arg id "$id" --arg dg "$dg" '.images[$id].digest = $dg' "$VALUES" > "$VALUES.tmp" && mv "$VALUES.tmp" "$VALUES"
-  export "$var=$dg"
-  if used "$id" || renders "$id"; then pulled+=("$id"); fi
-  if renders "$id"; then
-    components+=("$id")
+  [[ "${dg}" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "${var} must be sha256:<64 hex>; refusing to deploy ${id} by tag"
+  jq --arg id "${id}" --arg dg "${dg}" '.images[$id].digest = $dg' "${VALUES}" >"${VALUES}.tmp" && mv "${VALUES}.tmp" "${VALUES}"
+  export "${var}=${dg}"
+  if used "${id}" || renders "${id}"; then pulled+=("${id}"); fi
+  if renders "${id}"; then
+    components+=("${id}")
   else
     echo "${id}: not rendered by this release (feature off); its digest is set, its Pods are not checked"
   fi
-  echo "- \`$id\`: $dg" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "- \`${id}\`: ${dg}" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 done
 
 # 1c. DEPLOY_RENDER_ONLY=<file>: the release's render, with exactly the upgrade's values and flags, into
 # the file, then stop before any cluster call (the live-drift check, scripts/ci/drift-render.sh).
 if [[ -n "${DEPLOY_RENDER_ONLY:-}" ]]; then
-  helm template "$RELEASE" "$CHART_DIR" "${release_values[@]}" --namespace "$NAMESPACE" > "$DEPLOY_RENDER_ONLY" ||
+  helm template "${RELEASE}" "${CHART_DIR}" "${release_values[@]}" --namespace "${NAMESPACE}" >"${DEPLOY_RENDER_ONLY}" ||
     fail "cannot render ${RELEASE} for ${DEPLOY_ENV}"
   echo "Rendered ${RELEASE} for ${DEPLOY_ENV} into ${DEPLOY_RENDER_ONLY}; nothing deployed"
   exit 0
@@ -231,19 +242,25 @@ fi
 # credentials this job does not hold (a private package, wiki/gke-cluster-setup.md), so a failed anonymous
 # pull is a warning only.
 pull_mode=fail
-grep -qE '^[[:space:]]*imagePullSecrets:' <<<"$manifest" && pull_mode=warn
+grep -qE '^[[:space:]]*imagePullSecrets:' <<<"${manifest}" && pull_mode=warn
 for id in "${pulled[@]}"; do
-  pull_ref="$(jq -r --arg id "$id" '.images[$id] | "\(.registry // "") \(.repository // "") \(.digest // "")"' "$VALUES")" || fail "cannot read the image values of ${id} from ${VALUES}"
-  read -r reg repo dg <<<"$pull_ref"
-  [[ -n "$dg" ]] || fail "the image values of ${id} in ${VALUES} lack a registry, a repository or a digest"
-  if [[ "$reg" != ghcr.io ]]; then echo "${reg}/${repo}: not on ghcr.io, its pull is not checked"; continue; fi
+  pull_ref="$(jq -r --arg id "${id}" '.images[$id] | "\(.registry // "") \(.repository // "") \(.digest // "")"' "${VALUES}")" || fail "cannot read the image values of ${id} from ${VALUES}"
+  read -r reg repo dg <<<"${pull_ref}"
+  [[ -n "${dg}" ]] || fail "the image values of ${id} in ${VALUES} lack a registry, a repository or a digest"
+  if [[ "${reg}" != ghcr.io ]]; then
+    echo "${reg}/${repo}: not on ghcr.io, its pull is not checked"; continue
+  fi
   token="$(curl -sS --retry 2 --max-time 10 "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r '.token // empty' 2>/dev/null)" || token=""
   code="$(curl -sS -o /dev/null -w '%{http_code}' -I --retry 2 --max-time 10 -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
     "https://ghcr.io/v2/${repo}/manifests/${dg}")" || true
-  if [[ "$code" == 200 ]]; then echo "pullable: ${reg}/${repo}@${dg}"; continue; fi
+  if [[ "${code}" == 200 ]]; then
+    echo "pullable: ${reg}/${repo}@${dg}"; continue
+  fi
   msg="cannot pull ${reg}/${repo}@${dg} anonymously: HTTP ${code:-000}"
-  [[ "$pull_mode" == fail ]] || { echo "::warning::${msg} (the release pulls with imagePullSecrets, so it may still pull)"; continue; }
+  [[ "${pull_mode}" == fail ]] || {
+    echo "::warning::${msg} (the release pulls with imagePullSecrets, so it may still pull)"; continue
+  }
   fail "${msg}; nothing deployed"
 done
 
@@ -251,47 +268,51 @@ done
 # Only helm's "release: not found" is a first install; any other failure (an unreachable cluster, a
 # denied request) stops here, before an install or upgrade runs on a wrong guess. Its stdout (the JSON)
 # and stderr (warnings, errors) are kept apart, in the work dir, and removed after.
-hist_out="$(mktemp "$WORK_DIR/helm-history-out.XXXXXX")"; hist_err="$(mktemp "$WORK_DIR/helm-history-err.XXXXXX")"
-exit_hook_add rm -f -- "$hist_out" "$hist_err"
+hist_out="$(mktemp "${WORK_DIR}/helm-history-out.XXXXXX")"
+hist_err="$(mktemp "${WORK_DIR}/helm-history-err.XXXXXX")"
+exit_hook_add rm -f -- "${hist_out}" "${hist_err}"
 hist_rc=0
-helm history "$RELEASE" -n "$NAMESPACE" -o json >"$hist_out" 2>"$hist_err" || hist_rc=$?
-history="$(<"$hist_out")"; hist_msg="$(<"$hist_err")"
-rm -f "$hist_out" "$hist_err"
-if (( hist_rc != 0 )); then
-  [[ "$hist_msg" == *"release: not found"* ]] || {
+helm history "${RELEASE}" -n "${NAMESPACE}" -o json >"${hist_out}" 2>"${hist_err}" || hist_rc=$?
+history="$(<"${hist_out}")"
+hist_msg="$(<"${hist_err}")"
+rm -f "${hist_out}" "${hist_err}"
+if ((hist_rc != 0)); then
+  [[ "${hist_msg}" == *"release: not found"* ]] || {
     # One annotation line: whitespace runs collapse to a space, "::" is broken so no workflow command forms, 300 characters at most.
-    hist_msg="${hist_msg//$'\n'/ }"; hist_msg="${hist_msg//$'\t'/ }"; hist_msg="${hist_msg//::/: :}"
-    while [[ "$hist_msg" == *"  "* ]]; do hist_msg="${hist_msg//  / }"; done
-    (( ${#hist_msg} <= 300 )) || hist_msg="${hist_msg:0:300}…"
+    hist_msg="${hist_msg//$'\n'/ }"
+    hist_msg="${hist_msg//$'\t'/ }"
+    hist_msg="${hist_msg//::/: :}"
+    while [[ "${hist_msg}" == *"  "* ]]; do hist_msg="${hist_msg//  / }"; done
+    ((${#hist_msg} <= 300)) || hist_msg="${hist_msg:0:300}…"
     fail "helm history ${RELEASE} -n ${NAMESPACE} failed (exit ${hist_rc}): ${hist_msg:-no output}; nothing deployed"
   }
   history='[]'
 fi
-recorded="$(jq -r '[.[] | select(.status == "deployed")] | last | .revision // empty' <<<"$history")"
+recorded="$(jq -r '[.[] | select(.status == "deployed")] | last | .revision // empty' <<<"${history}")"
 echo "last deployed revision before this deploy: ${recorded:-none (first install)}"
 
 # 2b. A failed FIRST install is uninstalled and the retry is revision 1 again, with the same Job name;
 # Helm would adopt the kept, Failed Job and fail at once. Remove this release's Failed migration Jobs.
-if [[ -z "$recorded" ]]; then
-  migration_job_lib::purge_failed "$NAMESPACE" "$RELEASE" || echo "warning: could not clear old migration Jobs" >&2
+if [[ -z "${recorded}" ]]; then
+  migration_job_lib::purge_failed "${NAMESPACE}" "${RELEASE}" || echo "warning: could not clear old migration Jobs" >&2
 fi
 
 # 3. deploy. The migration Job carries helm.sh/resource-policy keep, so Helm's own rollback leaves
 # a failed Job (and its Pods) in place: print its status and logs before failing.
 helm_rc=0
-helm upgrade --install "$RELEASE" "$CHART_DIR" "${release_values[@]}" \
-  --namespace "$NAMESPACE" \
-  --rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs --timeout "$DEPLOY_TIMEOUT" \
-  --history-max "$DEPLOY_HISTORY_MAX" || helm_rc=$?
-if (( helm_rc != 0 )); then
+helm upgrade --install "${RELEASE}" "${CHART_DIR}" "${release_values[@]}" \
+  --namespace "${NAMESPACE}" \
+  --rollback-on-failure --server-side=true --force-conflicts --wait --wait-for-jobs --timeout "${DEPLOY_TIMEOUT}" \
+  --history-max "${DEPLOY_HISTORY_MAX}" || helm_rc=$?
+if ((helm_rc != 0)); then
   echo "::group::migration Job of ${RELEASE} in ${DEPLOY_ENV} (the deploy failed)"
-  migration_job_lib::report_newest "$NAMESPACE" "$RELEASE" || true
+  migration_job_lib::report_newest "${NAMESPACE}" "${RELEASE}" || true
   echo "::endgroup::"
-  exit "$helm_rc"
+  exit "${helm_rc}"
 fi
-helm history "$RELEASE" -n "$NAMESPACE" --max 5
+helm history "${RELEASE}" -n "${NAMESPACE}" --max 5
 # A preview's public URL, for the deployment record (preview.yml's environment url).
-[[ -z "$PUBLIC_URL" || "${PREVIEW_URL_PUBLIC:-}" != true ]] || echo "url=${PUBLIC_URL}" >> "${GITHUB_OUTPUT:-/dev/null}"
+[[ -z "${PUBLIC_URL}" || "${PREVIEW_URL_PUBLIC:-}" != true ]] || echo "url=${PUBLIC_URL}" >>"${GITHUB_OUTPUT:-/dev/null}"
 
 # 4. verify and smoke
 # The checks run in a subshell with errexit on (step 5). Called as `if ! checks`, bash turns errexit off for
@@ -301,9 +322,9 @@ helm history "$RELEASE" -n "$NAMESPACE" --max 5
 # handled at once rather than after the checks: the cleanup registry stops the subshell and removes the
 # header file. The workflows start this script with `exec`, so a cancelled job's signal reaches it.
 checks() {
-  RELEASE="$RELEASE" NAMESPACE="$NAMESPACE" COMPONENTS="${components[*]}" bash "$VERIFY_SCRIPT" --name "$app_name" || return 1
+  RELEASE="${RELEASE}" NAMESPACE="${NAMESPACE}" COMPONENTS="${components[*]}" bash "${VERIFY_SCRIPT}" --name "${app_name}" || return 1
   local rc=0 misses=0
-  kubectl -n "$NAMESPACE" port-forward "svc/${BACKEND_SERVICE}" "${BACKEND_PORT}:${BACKEND_PORT}" >"$WORK_DIR/pf.log" 2>&1 &
+  kubectl -n "${NAMESPACE}" port-forward "svc/${BACKEND_SERVICE}" "${BACKEND_PORT}:${BACKEND_PORT}" >"${WORK_DIR}/pf.log" 2>&1 &
   # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
   checks_pf=$!
   # standard S51: the checks' subshell does not run this script's cleanup registry, so it stops its own
@@ -314,13 +335,13 @@ checks() {
     sleep "${SMOKE_WAIT_SLEEP:-2}"
     misses=$((misses + 1))
   done
-  (( misses < ${SMOKE_WAIT_TRIES:-30} )) || echo "::warning::the backend did not answer on 127.0.0.1:${BACKEND_PORT} after ${misses} tries; the smoke test starts anyway" >&2
-  bash "$SMOKE_SCRIPT" --base-url "http://127.0.0.1:${BACKEND_PORT}" --host "${BACKEND_SERVICE}" --path "/api/${API_VERSION}" \
-    --format junit --out "$WORK_DIR/smoke-${DEPLOY_ENV}.xml" || rc=1
-  kill "$checks_pf" 2>/dev/null || true
+  ((misses < ${SMOKE_WAIT_TRIES:-30})) || echo "::warning::the backend did not answer on 127.0.0.1:${BACKEND_PORT} after ${misses} tries; the smoke test starts anyway" >&2
+  bash "${SMOKE_SCRIPT}" --base-url "http://127.0.0.1:${BACKEND_PORT}" --host "${BACKEND_SERVICE}" --path "/api/${API_VERSION}" \
+    --format junit --out "${WORK_DIR}/smoke-${DEPLOY_ENV}.xml" || rc=1
+  kill "${checks_pf}" 2>/dev/null || true
   trap - EXIT
-  (( rc == 0 )) || return 1
-  [[ -z "$PUBLIC_URL" ]] || public_smoke
+  ((rc == 0)) || return 1
+  [[ -z "${PUBLIC_URL}" ]] || public_smoke
 }
 
 # A preview with PREVIEW_DOMAIN: the smoke test again, through Cloudflare (the tunnel, Access and the
@@ -330,17 +351,17 @@ checks() {
 public_smoke() {
   local rc=1 misses=0
   # The file exists (step 5 made it); once the cleanup has removed it, it is not made again.
-  [[ -f "$ACCESS_HDR" ]] || return 1
-  (umask 077 && printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET" > "$ACCESS_HDR")
+  [[ -f "${ACCESS_HDR}" ]] || return 1
+  (umask 077 && printf 'CF-Access-Client-Id: %s\nCF-Access-Client-Secret: %s\n' "${CF_ACCESS_CLIENT_ID}" "${CF_ACCESS_CLIENT_SECRET}" >"${ACCESS_HDR}")
   for _ in $(seq 1 "${SMOKE_WAIT_TRIES:-30}"); do
     curl -fsS --max-time 5 -H "@${ACCESS_HDR}" "${PUBLIC_URL}/api/${API_VERSION}/health" >/dev/null 2>&1 && break
     sleep "${SMOKE_WAIT_SLEEP:-2}"
     misses=$((misses + 1))
   done
-  (( misses < ${SMOKE_WAIT_TRIES:-30} )) || echo "::warning::${PUBLIC_URL} did not answer after ${misses} tries; the smoke test starts anyway" >&2
-  bash "$SMOKE_SCRIPT" --base-url "$PUBLIC_URL" --header-file "$ACCESS_HDR" --path "/api/${API_VERSION}" \
-    --format junit --out "$WORK_DIR/smoke-${DEPLOY_ENV}-public.xml" && rc=0
-  return "$rc"
+  ((misses < ${SMOKE_WAIT_TRIES:-30})) || echo "::warning::${PUBLIC_URL} did not answer after ${misses} tries; the smoke test starts anyway" >&2
+  bash "${SMOKE_SCRIPT}" --base-url "${PUBLIC_URL}" --header-file "${ACCESS_HDR}" --path "/api/${API_VERSION}" \
+    --format junit --out "${WORK_DIR}/smoke-${DEPLOY_ENV}-public.xml" && rc=0
+  return "${rc}"
 }
 
 # 5. run the checks; roll back to the revision recorded in step 2, only when a check failed
@@ -348,49 +369,53 @@ public_smoke() {
 # interrupt as well as on exit; one that cannot be created is a failed check.
 ACCESS_HDR=""
 checks_rc=0
-if [[ -n "$PUBLIC_URL" ]]; then
-  if ACCESS_HDR="$(umask 077 && mktemp "$WORK_DIR/access-headers.XXXXXX")"; then
-    exit_hook_add rm -f -- "$ACCESS_HDR"
+if [[ -n "${PUBLIC_URL}" ]]; then
+  if ACCESS_HDR="$(umask 077 && mktemp "${WORK_DIR}/access-headers.XXXXXX")"; then
+    exit_hook_add rm -f -- "${ACCESS_HDR}"
   else
     echo "::error::cannot create the private header file for the public smoke in ${WORK_DIR}" >&2
-    ACCESS_HDR=""; checks_rc=1
+    ACCESS_HDR=""
+    checks_rc=1
   fi
 fi
-if (( checks_rc == 0 )); then
+if ((checks_rc == 0)); then
   # The hook is registered before the subshell starts, so no signal falls between the two.
   checks_pid=""
   # shellcheck disable=SC2034  # read by the cleanup hook below, which the registry evaluates at exit
   checks_running=1
   # shellcheck disable=SC2016  # expanded when the hook runs; once the checks are over it kills nothing
   exit_hook_add '[[ -z "${checks_running:-}" || -z "${checks_pid:-}" ]] || kill -- "$checks_pid" 2>/dev/null'
-  ( set -e; checks ) &
+  (
+    set -e
+    checks
+  ) &
   # shellcheck disable=SC2128  # $! is a PID; shellcheck takes it for an array once it follows common.sh
   checks_pid=$!
-  wait "$checks_pid" || checks_rc=$?
+  wait "${checks_pid}" || checks_rc=$?
   # shellcheck disable=SC2034  # read by the cleanup hook
   checks_running=""
 fi
-[[ -z "$ACCESS_HDR" ]] || rm -f -- "$ACCESS_HDR"
-if (( checks_rc != 0 )); then
-  if [[ -z "$recorded" ]]; then
+[[ -z "${ACCESS_HDR}" ]] || rm -f -- "${ACCESS_HDR}"
+if ((checks_rc != 0)); then
+  if [[ -z "${recorded}" ]]; then
     fail "verify or smoke failed in ${DEPLOY_ENV}, and there is no earlier deployed revision to roll back to"
   fi
   echo "::warning::verify or smoke failed in ${DEPLOY_ENV}; rolling ${RELEASE} back to revision ${recorded}" >&2
   rollback_rc=0
-  helm rollback "$RELEASE" "$recorded" -n "$NAMESPACE" --server-side=true --force-conflicts --wait --timeout "$DEPLOY_TIMEOUT" \
-    --history-max "$DEPLOY_HISTORY_MAX" || rollback_rc=$?
-  if (( rollback_rc != 0 )); then
-    echo "- Verify or smoke failed in ${DEPLOY_ENV} AND the rollback of $RELEASE to revision $recorded failed too (helm exit ${rollback_rc}): the release is in between" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  helm rollback "${RELEASE}" "${recorded}" -n "${NAMESPACE}" --server-side=true --force-conflicts --wait --timeout "${DEPLOY_TIMEOUT}" \
+    --history-max "${DEPLOY_HISTORY_MAX}" || rollback_rc=$?
+  if ((rollback_rc != 0)); then
+    echo "- Verify or smoke failed in ${DEPLOY_ENV} AND the rollback of ${RELEASE} to revision ${recorded} failed too (helm exit ${rollback_rc}): the release is in between" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
     echo "::error::verify or smoke failed in ${DEPLOY_ENV} AND the rollback of ${RELEASE} to revision ${recorded} failed too (helm exit ${rollback_rc}). The release is in between: the new revision may still be running, so check it with helm history and kubectl, and see wiki/operations-runbook.md#rolling-back-a-deployment" >&2
     # What runs now: the last revisions and the Pods (no -o wide: no node names or addresses in the log). Neither call
     # changes the exit status or waits for long.
     echo "helm history ${RELEASE} (last 5):" >&2
-    timeout 30 helm history "$RELEASE" -n "$NAMESPACE" --max 5 >&2 || echo "(helm history failed)" >&2
+    timeout 30 helm history "${RELEASE}" -n "${NAMESPACE}" --max 5 >&2 || echo "(helm history failed)" >&2
     echo "Pods in ${NAMESPACE}:" >&2
-    timeout 30 kubectl -n "$NAMESPACE" get pods --request-timeout=20s >&2 || echo "(kubectl get pods failed)" >&2
-    exit "$rollback_rc"
+    timeout 30 kubectl -n "${NAMESPACE}" get pods --request-timeout=20s >&2 || echo "(kubectl get pods failed)" >&2
+    exit "${rollback_rc}"
   fi
-  echo "- Rolled $RELEASE back to revision $recorded in ${DEPLOY_ENV} after a failed verify or smoke" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "- Rolled ${RELEASE} back to revision ${recorded} in ${DEPLOY_ENV} after a failed verify or smoke" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
   fail "verify or smoke failed; rolled ${RELEASE} back to revision ${recorded} in ${DEPLOY_ENV}"
 fi
 echo "Deployed, verified and smoke tested: ${RELEASE} in ${DEPLOY_ENV}"

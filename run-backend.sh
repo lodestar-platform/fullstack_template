@@ -28,14 +28,24 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 host_flag=""
-host_value() { [ -n "$1" ] || { echo "run-backend.sh: --host needs a value (try --help)" >&2; exit 2; }; host_flag="$1"; }
+host_value() {
+  [ -n "$1" ] || {
+    echo "run-backend.sh: --host needs a value (try --help)" >&2; exit 2
+  }
+  host_flag="$1"
+}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host=*) host_value "${1#--host=}" ;;
     --host)
-      [ "$#" -ge 2 ] || { echo "run-backend.sh: --host needs a value (try --help)" >&2; exit 2; }
-      host_value "$2"; shift ;;
-    -h|--help) sed -n '/^# Usage:/,/^#   BACKEND_BIND/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+      [ "$#" -ge 2 ] || {
+        echo "run-backend.sh: --host needs a value (try --help)" >&2; exit 2
+      }
+      host_value "$2"; shift
+      ;;
+    -h | --help)
+      sed -n '/^# Usage:/,/^#   BACKEND_BIND/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0
+      ;;
   esac
   shift
 done
@@ -47,7 +57,7 @@ echo "=========================================="
 if [ ! -f ".venv/.deps_installed" ]; then
   echo "Installing the locked dependencies..."
   # the pinned uv (scripts/tools.sh install uv) when present, else the one on PATH
-  if [ -x .tools/bin/uv ]; then PATH="$PWD/.tools/bin:$PATH"; fi
+  if [ -x .tools/bin/uv ]; then PATH="${PWD}/.tools/bin:${PATH}"; fi
   uv sync --locked
   touch .venv/.deps_installed
 fi
@@ -55,7 +65,7 @@ fi
 # --- load .env if present ---
 if [ -f ".env" ]; then
   set -a
-# shellcheck source=/dev/null
+  # shellcheck source=/dev/null
   . ./.env
   set +a
 fi

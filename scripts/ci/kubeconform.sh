@@ -24,73 +24,81 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 # shellcheck source=scripts/lib/sha256.sh
-source "$REPO_ROOT/scripts/lib/sha256.sh"
+source "${REPO_ROOT}/scripts/lib/sha256.sh"
 trap 'lib_err_trap "kubeconform" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
   "") ;;
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
-  *) fail "unknown argument: $1; run scripts/ci/kubeconform.sh --help"; exit 2 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
+  *)
+    fail "unknown argument: $1; run scripts/ci/kubeconform.sh --help"; exit 2
+    ;;
 esac
 
-CHART="$REPO_ROOT/charts/your-service-name"
-TOOLS_DIR="${TOOLS_DIR:-$REPO_ROOT/.tools}"
+CHART="${REPO_ROOT}/charts/your-service-name"
+TOOLS_DIR="${TOOLS_DIR:-${REPO_ROOT}/.tools}"
 RELEASE=your-service-name
 WORK="$(mktemp -d)"
-exit_hook_add rm -rf "$WORK"
+exit_hook_add rm -rf "${WORK}"
 
 # The pinned Kubernetes OpenAPI spec (the chart's kubeVersion floor), checked against its pin.
 # No row: read fails at once, so `|| true` lets the next line say why.
-read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "$REPO_ROOT/tools/pins.tsv") || true
+read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "${REPO_ROOT}/tools/pins.tsv") || true
 [[ -n "${KUBERNETES_VERSION:-}" ]] || die "kubeconform: tools/pins.tsv has no k8s-openapi row"
-SPEC="$TOOLS_DIR/opt/k8s-openapi-$KUBERNETES_VERSION/k8s-openapi"
-[[ -f "$SPEC" ]] || die "kubeconform: $SPEC is missing: run scripts/tools.sh install k8s-openapi"
-[[ "$(sha256::hash "$SPEC")" == "${SPEC_SHA:-}" ]] || die "kubeconform: $SPEC does not match its pin; reinstall it"
+SPEC="${TOOLS_DIR}/opt/k8s-openapi-${KUBERNETES_VERSION}/k8s-openapi"
+[[ -f "${SPEC}" ]] || die "kubeconform: ${SPEC} is missing: run scripts/tools.sh install k8s-openapi"
+[[ "$(sha256::hash "${SPEC}")" == "${SPEC_SHA:-}" ]] || die "kubeconform: ${SPEC} does not match its pin; reinstall it"
 for tool in helm kubeconform yq python3; do
-  command -v "$tool" >/dev/null || LIB_EXIT=127 die "kubeconform: $tool is required (scripts/tools.sh install helm4 kubeconform yq)"
+  command -v "${tool}" >/dev/null || LIB_EXIT=127 die "kubeconform: ${tool} is required (scripts/tools.sh install helm4 kubeconform yq)"
 done
 
 # The Kubernetes schemas, generated once per spec and generator (the stamp holds both hashes).
-SCHEMAS="$TOOLS_DIR/k8s-schemas"
-CORE="$SCHEMAS/v${KUBERNETES_VERSION}-standalone-strict"
-stamp="$(cat "$SPEC" "$REPO_ROOT/scripts/ci/kube_schemas.py" | sha256::hash)"
-if [[ "$(cat "$CORE/.stamp" 2>/dev/null || true)" != "$stamp" ]]; then
-  rm -rf "$CORE" "$CORE.part"
-  python3 -I "$REPO_ROOT/scripts/ci/kube_schemas.py" core "$SPEC" "$CORE.part"
-  echo "$stamp" > "$CORE.part/.stamp"
-  mv "$CORE.part" "$CORE"
+SCHEMAS="${TOOLS_DIR}/k8s-schemas"
+CORE="${SCHEMAS}/v${KUBERNETES_VERSION}-standalone-strict"
+stamp="$(cat "${SPEC}" "${REPO_ROOT}/scripts/ci/kube_schemas.py" | sha256::hash)"
+if [[ "$(cat "${CORE}/.stamp" 2>/dev/null || true)" != "${stamp}" ]]; then
+  rm -rf "${CORE}" "${CORE}.part"
+  python3 -I "${REPO_ROOT}/scripts/ci/kube_schemas.py" core "${SPEC}" "${CORE}.part"
+  echo "${stamp}" >"${CORE}.part/.stamp"
+  mv "${CORE}.part" "${CORE}"
 fi
 
 # The only schema locations: two local path templates. Never `default` or a URL.
 KUBECONFORM_ARGS=(
-  -strict -summary -output text -kubernetes-version "$KUBERNETES_VERSION"
-  -schema-location "$SCHEMAS/{{ .NormalizedKubernetesVersion }}-standalone{{ .StrictSuffix }}/{{ .ResourceKind }}{{ .KindSuffix }}.json"
-  -schema-location "$CHART/ci/crds/{{ .Group }}/{{ .ResourceKind }}_{{ .ResourceAPIVersion }}.json"
+  -strict -summary -output text -kubernetes-version "${KUBERNETES_VERSION}"
+  -schema-location "${SCHEMAS}/{{ .NormalizedKubernetesVersion }}-standalone{{ .StrictSuffix }}/{{ .ResourceKind }}{{ .KindSuffix }}.json"
+  -schema-location "${CHART}/ci/crds/{{ .Group }}/{{ .ResourceKind }}_{{ .ResourceAPIVersion }}.json"
 )
 
 renders=0 failed=()
 # check NAME COMMAND...: render with COMMAND, then validate the output.
 check() {
-  local name="$1" out="$WORK/render.yaml" summary
+  local name="$1" out="${WORK}/render.yaml" summary
   shift
   renders=$((renders + 1))
-  if ! "$@" > "$out" 2> "$WORK/render.err"; then
-    echo "FAIL $name: the render failed"; cat "$WORK/render.err"; failed+=("$name"); return 0
+  if ! "$@" >"${out}" 2>"${WORK}/render.err"; then
+    echo "FAIL ${name}: the render failed"
+    cat "${WORK}/render.err"
+    failed+=("${name}"); return 0
   fi
-  if summary="$(kubeconform "${KUBECONFORM_ARGS[@]}" "$out" 2>&1)"; then
-    echo "ok   $name: ${summary##*- }"
+  if summary="$(kubeconform "${KUBECONFORM_ARGS[@]}" "${out}" 2>&1)"; then
+    echo "ok   ${name}: ${summary##*- }"
   else
-    echo "FAIL $name"; echo "$summary"; failed+=("$name")
+    echo "FAIL ${name}"
+    echo "${summary}"
+    failed+=("${name}")
   fi
 }
 
 # The schemas must catch a mistake: an unknown field in a core kind and in a CRD, and a kind
 # without a schema, each fail. Otherwise every pass below would mean nothing.
 canary() {
-  printf '%s\n' "$2" > "$WORK/canary.yaml"
-  if kubeconform "${KUBECONFORM_ARGS[@]}" "$WORK/canary.yaml" > /dev/null 2>&1; then
+  printf '%s\n' "$2" >"${WORK}/canary.yaml"
+  if kubeconform "${KUBECONFORM_ARGS[@]}" "${WORK}/canary.yaml" >/dev/null 2>&1; then
     die "kubeconform: the $1 canary validated; the schemas are not strict"
   fi
 }
@@ -102,8 +110,8 @@ canary "missing schema" $'apiVersion: example.test/v1\nkind: Widget\nmetadata: {
 # When the default render gains or loses objects on purpose, set the floor to the new count:
 #   helm template your-service-name charts/your-service-name | grep -c '^kind:'
 DEFAULT_RENDER_FLOOR=27
-helm template "$RELEASE" "$CHART" | "$REPO_ROOT/scripts/ci/render-floor.sh" "$DEFAULT_RENDER_FLOOR" "the default render" \
-  || die "kubeconform: the default render is below its resource floor"
+helm template "${RELEASE}" "${CHART}" | "${REPO_ROOT}/scripts/ci/render-floor.sh" "${DEFAULT_RENDER_FLOOR}" "the default render" ||
+  die "kubeconform: the default render is below its resource floor"
 
 monitors=(--set monitoring.serviceMonitor=true --set monitoring.prometheusRule=true)
 # The secret sources are exclusive: the ExternalSecret replaces the preview's existingSecret, and the
@@ -122,37 +130,39 @@ proxy=(
   --set "cloudSqlProxy.egressCIDRs[0]=199.36.153.8/30" "${monitors[@]}"
 )
 envs=()
-for f in "$CHART"/values.*.yaml; do
-  env="${f##*/values.}"; envs+=("${env%.yaml}")
+for f in "${CHART}"/values.*.yaml; do
+  env="${f##*/values.}"
+  envs+=("${env%.yaml}")
 done
 modes=()
-for f in "$CHART"/ci/*-values.yaml; do
-  mode="${f##*/}"; modes+=("${mode%-values.yaml}")
+for f in "${CHART}"/ci/*-values.yaml; do
+  mode="${f##*/}"
+  modes+=("${mode%-values.yaml}")
 done
 
 for env in "${envs[@]}"; do
-  t=(helm template "$RELEASE" "$CHART" -n "$RELEASE-$env" -f "$CHART/values.$env.yaml")
+  t=(helm template "${RELEASE}" "${CHART}" -n "${RELEASE}-${env}" -f "${CHART}/values.${env}.yaml")
   for mode in "${modes[@]}"; do
-    check "$env $mode prometheus-operator" "${t[@]}" -f "$CHART/ci/$mode-values.yaml" "${monitors[@]}"
-    check "$env $mode gmp" "${t[@]}" -f "$CHART/ci/$mode-values.yaml" "${monitors[@]}" \
+    check "${env} ${mode} prometheus-operator" "${t[@]}" -f "${CHART}/ci/${mode}-values.yaml" "${monitors[@]}"
+    check "${env} ${mode} gmp" "${t[@]}" -f "${CHART}/ci/${mode}-values.yaml" "${monitors[@]}" \
       --set monitoring.flavour=gmp --set monitoring.gmp.clusterRules.enabled=true
   done
-  check "$env every optional object" "${t[@]}" -f "$CHART/ci/gateway-values.yaml" "${features[@]}"
-  check "$env cloud sql proxy" "${t[@]}" "${proxy[@]}"
-  check "$env bootstrap" "$REPO_ROOT/scripts/k8s-bootstrap.sh" "$env"
+  check "${env} every optional object" "${t[@]}" -f "${CHART}/ci/gateway-values.yaml" "${features[@]}"
+  check "${env} cloud sql proxy" "${t[@]}" "${proxy[@]}"
+  check "${env} bootstrap" "${REPO_ROOT}/scripts/k8s-bootstrap.sh" "${env}"
 done
-printf 'gmpClusterRules: true\n' > "$WORK/bootstrap-gmp.yaml"
+printf 'gmpClusterRules: true\n' >"${WORK}/bootstrap-gmp.yaml"
 # A stand-in runbook URL (no scheme: this script names no URL): the production bootstrap refuses
 # ClusterRules with the placeholder one.
 printf 'monitoring: {flavour: gmp, runbookUrl: "git.svc.test/ops/runbook.md"}\n' \
-  > "$WORK/chart-gmp.yaml"
-check "production bootstrap with the gmp ClusterRules" "$REPO_ROOT/scripts/k8s-bootstrap.sh" production \
-  --values "$WORK/bootstrap-gmp.yaml" --chart-values "$WORK/chart-gmp.yaml"
-for f in "$REPO_ROOT"/deploy/external-secrets/secretstore-*.yaml "$REPO_ROOT"/deploy/cloudflared/*.yaml; do
-  check "manifest ${f#"$REPO_ROOT"/}" cat "$f"
+  >"${WORK}/chart-gmp.yaml"
+check "production bootstrap with the gmp ClusterRules" "${REPO_ROOT}/scripts/k8s-bootstrap.sh" production \
+  --values "${WORK}/bootstrap-gmp.yaml" --chart-values "${WORK}/chart-gmp.yaml"
+for f in "${REPO_ROOT}"/deploy/external-secrets/secretstore-*.yaml "${REPO_ROOT}"/deploy/cloudflared/*.yaml; do
+  check "manifest ${f#"${REPO_ROOT}"/}" cat "${f}"
 done
 
-if (( ${#failed[@]} )); then
-  die "kubeconform: ${#failed[@]} of $renders renders failed: ${failed[*]}"
+if ((${#failed[@]})); then
+  die "kubeconform: ${#failed[@]} of ${renders} renders failed: ${failed[*]}"
 fi
-echo "kubeconform: all $renders renders valid (strict, offline, Kubernetes $KUBERNETES_VERSION)"
+echo "kubeconform: all ${renders} renders valid (strict, offline, Kubernetes ${KUBERNETES_VERSION})"

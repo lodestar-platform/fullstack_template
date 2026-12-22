@@ -89,7 +89,7 @@ NAMESPACE=""
 ONLY=""
 lib_deprecate_env ROLLOUT_TIMEOUT DEPLOY_ROLLOUT_TIMEOUT_SECONDS
 TIMEOUT="${DEPLOY_ROLLOUT_TIMEOUT_SECONDS:-240}"
-WAIT_TRIES="${WAIT_TRIES:-1}"          # rollout status already blocks; 1 pass
+WAIT_TRIES="${WAIT_TRIES:-1}" # rollout status already blocks; 1 pass
 NO_WAIT="false"
 # Helm keeps this many release revisions, as the deploy does (scripts/ci/deploy-env.sh); the bootstrap's
 # Secrets quota allows them.
@@ -113,7 +113,7 @@ show_args() {
       hide=0
       case "${a}" in *=*) a="${a%%=*}=***" ;; *) a="***" ;; esac
     else
-      case "${a}" in --set|--set-string|--set-json|--set-file|--set-literal) hide=1 ;; esac
+      case "${a}" in --set | --set-string | --set-json | --set-file | --set-literal) hide=1 ;; esac
     fi
     out+="${out:+ }${a}"
   done
@@ -187,25 +187,60 @@ need_file() {
 }
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    apply|delete|status|wait)  ACTION="$1"; shift ;;
-    -e|--env)        need_value "$@"; DEPLOY_ENV="$2"; shift 2 ;;
-    --release)       need_value "$@"; DEPLOY_RELEASE="$2"; shift 2 ;;
-    --values)        need_value "$@"; need_file "$2"; EXTRA_VALUES+=("$2"); shift 2 ;;
-    --set)           [[ $# -ge 2 ]] || misuse "--set needs a value (the word after it is not printed)"; SET_ARGS+=("$2"); shift 2 ;;
-    -n|--namespace)  need_value "$@"; NAMESPACE="$2"; shift 2 ;;
-    -t|--timeout)    need_value "$@"; TIMEOUT="$2"; shift 2 ;;
-    --only)          need_value "$@"; ONLY="$2"; shift 2 ;;
-    --no-wait)       NO_WAIT="true"; shift ;;
-    --dry-run)       DRY_RUN="true"; shift ;;
-    -v|--verbose)    lib_verbose_on; shift ;;
-    -y|--yes)        LIB_ASSUME_YES="true"; shift ;;
-    -h|--help)       print_usage; exit 0 ;;
+    apply | delete | status | wait)
+      ACTION="$1"; shift
+      ;;
+    -e | --env)
+      need_value "$@"
+      DEPLOY_ENV="$2"; shift 2
+      ;;
+    --release)
+      need_value "$@"
+      DEPLOY_RELEASE="$2"; shift 2
+      ;;
+    --values)
+      need_value "$@"
+      need_file "$2"
+      EXTRA_VALUES+=("$2"); shift 2
+      ;;
+    --set)
+      [[ $# -ge 2 ]] || misuse "--set needs a value (the word after it is not printed)"
+      SET_ARGS+=("$2"); shift 2
+      ;;
+    -n | --namespace)
+      need_value "$@"
+      NAMESPACE="$2"; shift 2
+      ;;
+    -t | --timeout)
+      need_value "$@"
+      TIMEOUT="$2"; shift 2
+      ;;
+    --only)
+      need_value "$@"
+      ONLY="$2"; shift 2
+      ;;
+    --no-wait)
+      NO_WAIT="true"; shift
+      ;;
+    --dry-run)
+      DRY_RUN="true"; shift
+      ;;
+    -v | --verbose)
+      lib_verbose_on; shift
+      ;;
+    -y | --yes)
+      LIB_ASSUME_YES="true"; shift
+      ;;
+    -h | --help)
+      print_usage; exit 0
+      ;;
     # An unknown argument may be (half of) a --set value, so its text is never printed.
     *)
       # Only a name with the form of an option (--name or -x, up to the first "=") is printed.
-      [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] \
-        || misuse "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"
-      misuse "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)" ;;
+      [[ "${1%%=*}" =~ ^(--[A-Za-z0-9-]+|-[A-Za-z])$ ]] ||
+        misuse "unexpected argument (its text is not printed; try --help; a value is given as: --set KEY=VALUE, as two words)"
+      misuse "Unknown option: ${1%%=*} (try --help; a value is given as: --set KEY=VALUE)"
+      ;;
   esac
 done
 
@@ -241,20 +276,21 @@ except Exception as e:
     sys.exit(type(e).__name__ + ": " + str(e))
 print("\n".join(rows))
 PY
-)" || die "cannot read ${LIB_SERVICES_YAML}: $(lib_oneline "$(cat "${WORK}/read.err")")"
-  mapfile -t SVC_RECORDS <<< "${out}"
+  )" || die "cannot read ${LIB_SERVICES_YAML}: $(lib_oneline "$(cat "${WORK}/read.err")")"
+  mapfile -t SVC_RECORDS <<<"${out}"
   for rec in "${SVC_RECORDS[@]}"; do
-    IFS=$'\t' read -r k wl <<< "${rec}"
+    IFS=$'\t' read -r k wl <<<"${rec}"
     [ -n "${k}" ] || continue
-    SVC_KEYS+=("${k}"); SVC_WORKLOADS+=("${wl}")
+    SVC_KEYS+=("${k}")
+    SVC_WORKLOADS+=("${wl}")
   done
   [ "${#SVC_KEYS[@]}" -gt 0 ] || die "no services defined in ${LIB_SERVICES_YAML}"
 }
 
 # --only filter set
 if [ -n "${ONLY}" ]; then
-  IFS=',' read -ra _only_arr <<< "${ONLY}"
-  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done  # an empty name is refused below
+  IFS=',' read -ra _only_arr <<<"${ONLY}"
+  for s in "${_only_arr[@]}"; do [ -z "${s// /}" ] || ONLY_SET["${s// /}"]="1"; done # an empty name is refused below
 fi
 
 # ---- Resolve namespace (override > chart convention) ------------------------
@@ -270,10 +306,15 @@ load_services
 
 # --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
 if [ -n "${ONLY}" ]; then
-  _valid="$(IFS=,; echo "${SVC_KEYS[*]}")"
+  _valid="$(
+    IFS=,
+    echo "${SVC_KEYS[*]}"
+  )"
   for s in "${_only_arr[@]}"; do
     s="${s// /}"
-    [ -n "${s}" ] || { log_err "empty step name in --only; valid: ${_valid}"; exit 2; }
+    [ -n "${s}" ] || {
+      log_err "empty step name in --only; valid: ${_valid}"; exit 2
+    }
     case ",${_valid}," in *",${s},"*) ;; *) misuse "unknown step in --only (the text given is not printed); valid: ${_valid}" ;; esac
   done
 fi
@@ -282,7 +323,10 @@ need_request_limit --no-text
 : "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 # A short read gets the limit; a wait, a rollout and a write never do. A dry run prints its commands without it.
 KC_LIMIT=()
-[ "${DRY_RUN}" = "true" ] || { KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s"); require_kube; }
+[ "${DRY_RUN}" = "true" ] || {
+  KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")
+  require_kube
+}
 resolve_namespace
 # The kube context, a local read of the kubeconfig. Never the server's address or the user.
 CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
@@ -294,8 +338,9 @@ CONTEXT="${CONTEXT:-unknown}"
 wait_for_services() {
   local ns="$1" i key wl
   for i in "${!SVC_KEYS[@]}"; do
-    key="${SVC_KEYS[$i]}"; wl="${SVC_WORKLOADS[$i]}"
-    if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[$key]:-}" ]; then
+    key="${SVC_KEYS[${i}]}"
+    wl="${SVC_WORKLOADS[${i}]}"
+    if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[${key}]:-}" ]; then
       log_info "skip ${key} (not in --only)"; continue
     fi
     lib_sep "wait: ${key}"
@@ -308,7 +353,7 @@ wait_for_services() {
     log_step "kubectl -n ${ns} wait for Ready pods (app.kubernetes.io/component=${key})"
     # S95: a wait must not run in a dry run, so it stays on run
     if ! run kubectl -n "${ns}" wait --for=condition=ready pod \
-            -l "app.kubernetes.io/component=${key}" --timeout="${TIMEOUT}s" --all; then
+      -l "app.kubernetes.io/component=${key}" --timeout="${TIMEOUT}s" --all; then
       log_warn "a Ready pod for [${key}] was not observed (check events with: kubectl -n ${ns} describe deploy/${wl})"
     fi
   done
@@ -325,7 +370,7 @@ wait_for_services() {
 # ===========================================================================
 cmd_apply() {
   lib_banner "k8s-env apply" "context=${CONTEXT}  env=${DEPLOY_ENV}  release=${DEPLOY_RELEASE}  ns=${NAMESPACE}"
-  log_info "values   : ${VALUES_FILE#"$LIB_REPO_ROOT"/}"
+  log_info "values   : ${VALUES_FILE#"${LIB_REPO_ROOT}"/}"
   log_info "namespace: ${NAMESPACE}"
 
   # helm upgrade --install is idempotent: the first install and every later deploy
@@ -368,19 +413,19 @@ cmd_apply() {
     local history="" manifest="" documents="" rev="" rc=0
     history="$(run_read helm history "${DEPLOY_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
     if [ "${rc}" -ne 0 ]; then
-      grep -q "release: not found" <<<"${history}" \
-        || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE}: ${history}"
+      grep -q "release: not found" <<<"${history}" ||
+        die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE}: ${history}"
     else
       yq::require_pinned "${LIB_REPO_ROOT}" || die "the release gate needs the pinned yq"
-      rev="$(yq -p json '([.[] | select(.status == "deployed")] | reverse | .[0].revision) // (reverse | .[0].revision) // ""' <<<"${history}")" \
-        || die "could not read the history of release ${DEPLOY_RELEASE}"
+      rev="$(yq -p json '([.[] | select(.status == "deployed")] | reverse | .[0].revision) // (reverse | .[0].revision) // ""' <<<"${history}")" ||
+        die "could not read the history of release ${DEPLOY_RELEASE}"
       [ -n "${rev}" ] || die "release ${DEPLOY_RELEASE} in ${NAMESPACE} has a history but no revision: ${history}"
     fi
     if [ -n "${rev}" ]; then
-      manifest="$(run_read helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" \
-        || die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE} (above)"
-      documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" \
-        || die "cannot classify the manifest of release ${DEPLOY_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
+      manifest="$(run_read helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" ||
+        die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE} (above)"
+      documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" ||
+        die "cannot classify the manifest of release ${DEPLOY_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
     fi
     if manifest::holds "${documents}"; then
       log_warn "release ${DEPLOY_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
@@ -409,7 +454,9 @@ cmd_apply() {
   else
     local helm_rc=0
     helm "${helm[@]}" || helm_rc=$?
-    [ "${helm_rc}" -eq 0 ] || { log_err "helm upgrade failed (exit ${helm_rc}): helm $(show_args "${helm[@]}")"; exit "${helm_rc}"; }
+    [ "${helm_rc}" -eq 0 ] || {
+      log_err "helm upgrade failed (exit ${helm_rc}): helm $(show_args "${helm[@]}")"; exit "${helm_rc}"
+    }
   fi
 
   if [ "${NO_WAIT}" = "true" ]; then
@@ -457,8 +504,9 @@ cmd_status() {
   echo
   local i key wl
   for i in "${!SVC_KEYS[@]}"; do
-    key="${SVC_KEYS[$i]}"; wl="${SVC_WORKLOADS[$i]}"
-    if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[$key]:-}" ]; then continue; fi
+    key="${SVC_KEYS[${i}]}"
+    wl="${SVC_WORKLOADS[${i}]}"
+    if [ "${#ONLY_SET[@]}" -gt 0 ] && [ -z "${ONLY_SET[${key}]:-}" ]; then continue; fi
     lib_sep "rollout: ${key}"
     # S95: a rollout wait must not run in a dry run, so it stays on run
     run kubectl -n "${NAMESPACE}" rollout status "deployment/${wl}" --timeout="${TIMEOUT}s"
@@ -472,7 +520,10 @@ cmd_delete() {
     log_warn "--yes does not answer the delete question: type k8s-delete, or set LIB_BREAK_GLASS=k8s-delete"
   fi
   local ctx_flag=() ctx_hint=""
-  if [ "${CONTEXT}" != "unknown" ]; then ctx_flag=(--kube-context "${CONTEXT}"); ctx_hint=" --context ${CONTEXT}"; fi
+  if [ "${CONTEXT}" != "unknown" ]; then
+    ctx_flag=(--kube-context "${CONTEXT}")
+    ctx_hint=" --context ${CONTEXT}"
+  fi
   local rc=0
   confirm_break_glass k8s-delete "context ${CONTEXT}, namespace ${NAMESPACE}, release ${DEPLOY_RELEASE}: its objects and the chart's backup volume go" || rc=$?
   [ "${rc}" -ne 2 ] || exit 2
@@ -487,9 +538,9 @@ cmd_delete() {
 
 # ---- Dispatch ---------------------------------------------------------------
 case "${ACTION}" in
-  apply)  cmd_apply ;;
-  wait)   cmd_wait ;;
+  apply) cmd_apply ;;
+  wait) cmd_wait ;;
   status) cmd_status ;;
   delete) cmd_delete ;;
-  *)      die "unknown action: ${ACTION} (use apply | delete | status | wait)" ;;
+  *) die "unknown action: ${ACTION} (use apply | delete | status | wait)" ;;
 esac

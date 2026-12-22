@@ -17,40 +17,44 @@ set -Eeuo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/common.sh
-source "$REPO_ROOT/scripts/lib/common.sh"
+source "${REPO_ROOT}/scripts/lib/common.sh"
 trap 'lib_err_trap "rules-test" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
 case "${1:-}" in
   "") ;;
-  -h|--help) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
-  *) fail "unknown argument: $1; run scripts/ci/rules-test.sh --help"; exit 2 ;;
+  -h | --help)
+    sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
+    ;;
+  *)
+    fail "unknown argument: $1; run scripts/ci/rules-test.sh --help"; exit 2
+    ;;
 esac
 
-CHART="${CHART:-$REPO_ROOT/charts/your-service-name}"
+CHART="${CHART:-${REPO_ROOT}/charts/your-service-name}"
 WORK="$(mktemp -d)"
-exit_hook_add rm -rf "$WORK"
+exit_hook_add rm -rf "${WORK}"
 
 need_tool helm promtool yq
 shopt -s nullglob
-tests=("$CHART"/tests/rules/*.test.yaml)
-(( ${#tests[@]} )) || die "rules-test: no rule unit tests in $CHART/tests/rules"
+tests=("${CHART}"/tests/rules/*.test.yaml)
+((${#tests[@]})) || die "rules-test: no rule unit tests in ${CHART}/tests/rules"
 
 # extract FLAVOUR KINDS HELM-ARGS...: render, keep the spec.groups of the KINDS (a yq condition on .kind).
 extract() {
-  local flavour="$1" kinds="$2" dir="$WORK/$1"
+  local flavour="$1" kinds="$2" dir="${WORK}/$1"
   shift 2
-  mkdir -p "$dir"
-  helm template svc "$CHART" -n app --set monitoring.prometheusRule=true \
-    --set monitoring.alerts.certificateExpiry.enabled=true "$@" > "$dir/render.yaml" \
-    || die "rules-test: $flavour: the render failed"
-  yq ea "[select($kinds) | .spec.groups[]] | {\"groups\": .}" "$dir/render.yaml" > "$dir/rules.yaml"
-  [[ "$(yq '.groups | length' "$dir/rules.yaml")" -gt 0 ]] || die "rules-test: $flavour: the render holds no rule group"
-  echo "== $flavour: promtool check rules"
-  promtool check rules "$dir/rules.yaml"
-  local own=("$CHART/tests/rules/$flavour"/*.test.yaml)
-  cp "${tests[@]}" "${own[@]}" "$dir/"
-  echo "== $flavour: promtool test rules"
-  (cd "$dir" && promtool test rules ./*.test.yaml)
+  mkdir -p "${dir}"
+  helm template svc "${CHART}" -n app --set monitoring.prometheusRule=true \
+    --set monitoring.alerts.certificateExpiry.enabled=true "$@" >"${dir}/render.yaml" ||
+    die "rules-test: ${flavour}: the render failed"
+  yq ea "[select(${kinds}) | .spec.groups[]] | {\"groups\": .}" "${dir}/render.yaml" >"${dir}/rules.yaml"
+  [[ "$(yq '.groups | length' "${dir}/rules.yaml")" -gt 0 ]] || die "rules-test: ${flavour}: the render holds no rule group"
+  echo "== ${flavour}: promtool check rules"
+  promtool check rules "${dir}/rules.yaml"
+  local own=("${CHART}/tests/rules/${flavour}"/*.test.yaml)
+  cp "${tests[@]}" "${own[@]}" "${dir}/"
+  echo "== ${flavour}: promtool test rules"
+  (cd "${dir}" && promtool test rules ./*.test.yaml)
   count=$((count + ${#tests[@]} + ${#own[@]}))
 }
 
@@ -58,4 +62,4 @@ count=0
 extract prometheus-operator '.kind == "PrometheusRule"'
 extract gmp '.kind == "Rules" or .kind == "ClusterRules"' \
   --set monitoring.flavour=gmp --set monitoring.gmp.clusterRules.enabled=true
-echo "rules-test: the rules of both flavours pass promtool check and $count unit-test file runs"
+echo "rules-test: the rules of both flavours pass promtool check and ${count} unit-test file runs"
