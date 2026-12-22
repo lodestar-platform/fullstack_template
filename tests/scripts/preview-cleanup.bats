@@ -311,9 +311,8 @@ no_delete() { if grep -q -e '^helm uninstall' -e '^kubectl .* delete ' "$LOG"; t
 @test "without helm the run stops with exit 127, and nothing is deleted" {
   BASH_BIN="$(command -v bash)"
   p="$(path_without helm)"
-  PATH="$p" run "$BASH_BIN" "$SCRIPT" --pr 12
+  PATH="$p" run -127 "$BASH_BIN" "$SCRIPT" --pr 12
   no_delete
-  [ "$status" -eq 127 ]
   [[ "$output" == *"::error::"*"helm"* ]]
   # the stand-ins run on this PATH (kubectl writes to the log), so a delete would show in it
   PATH="$p" run kubectl get pods

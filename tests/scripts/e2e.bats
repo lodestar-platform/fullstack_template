@@ -69,7 +69,7 @@ case " $* " in
   *"items[0].metadata.name"*) echo postgresql-0 ;;
   *" logs "*) printf "%s\n" "${STUB_BACKEND_LOGS-}" ;;
   *" describe pod "*) printf "%s\n" "${STUB_DESCRIBE-}" ;;
-  *" exec "*) printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
+  *" exec "*) [[ -z "${STUB_EXEC_HANG:-}" ]] || exec sleep 30; printf "%s" "${STUB_DBURL-postgresql+asyncpg://fxuser:fx-pass-9@db:5432/app}" ;;
   *" get secret "*"jsonpath"*) printf "%s" "${STUB_SECRET_DATA-{\"A\":\"eA==\"}}" ;;
 esac'
   # The curl stub first waits (at most 5 s) until the port-forward stub has written its log line and, with STUB_PF_PID set,
@@ -108,8 +108,7 @@ teardown() {
 
 @test "a missing tool stops with the missing-command message" {
   stubs_path_without kubectl helm yq
-  run bash "$SCRIPT" render --env dev
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" render --env dev
   [[ "$output" == *"❌ missing required command(s): kubectl helm yq"* ]]
 }
 
@@ -686,6 +685,12 @@ fake_charts() { rm "$BATS_TEST_TMPDIR/repo/charts"; cp -R "$REPO_ROOT/charts" "$
   : > "$STUB_LOG"
   DEPLOY_REQUEST_TIMEOUT_SECONDS=9 run bash "$SCRIPT" verify --env dev
   [ "$(grep -E '^kubectl (get|describe|logs) ' "$STUB_LOG" | grep -vc -- '--request-timeout=9s$')" -eq 0 ]
+}
+
+@test "a kubectl exec that hangs ends at the request limit and counts as a Pod that does not answer" {
+  DEPLOY_REQUEST_TIMEOUT_SECONDS=1 STUB_EXEC_HANG=1 run timeout 15 bash "$SCRIPT" verify --env dev
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"could not read the database URL from the backend pod"* ]]
 }
 
 @test "e2e.sh wraps no command in a retry" {

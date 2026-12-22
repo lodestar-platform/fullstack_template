@@ -196,6 +196,16 @@ EOF
   [[ "$output" == *"Grype Summary"* ]]
 }
 
+@test "vuln that ends early prints no summary of an earlier run" {
+  _setup_vuln
+  printf '%s\n' "STALE-SUMMARY" > "$SEC_OUTPUT_DIR/grype/summary.txt"
+  printf '%s\n' "STALE-FINDINGS" > "$SEC_OUTPUT_DIR/grype/vuln-by-package.txt"
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$VULN_SCAN_SH"
+  run bash "$SCRIPT" vuln
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"STALE-"* ]]
+}
+
 # --- _report_scan_results ----------------------------------------------------
 
 @test "report_scan_results prints actionable findings only when the scan failed its threshold" {
@@ -212,4 +222,14 @@ EOF
   [[ "$output" == *"scan results"* ]]
   [[ "$output" == *"actionable findings"* ]]
   [[ "$output" == *"python (3.13.18)"* ]]
+}
+
+@test "vuln that ends early with DEVSEC_VERBOSE=1 shows no per-component file of an earlier run" {
+  _setup_vuln
+  printf '%s' '{"matches":[{"vulnerability":{"id":"STALE-CVE","severity":"High"}}]}' > "$SEC_OUTPUT_DIR/grype/backend.vuln.grype.json"
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$VULN_SCAN_SH"
+  DEVSEC_VERBOSE=1 run bash "$SCRIPT" vuln
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"STALE-"* ]]
+  [[ "$output" != *"backend ("* ]]
 }

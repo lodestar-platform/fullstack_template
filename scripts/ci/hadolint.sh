@@ -2,9 +2,9 @@
 # hadolint.sh — lint every tracked Dockerfile (backs the `hadolint` job in .github/workflows/ci.yml
 # and the git hook). Uses .hadolint.yaml at the repo root when present.
 #
-# Which names count: a tracked `Dockerfile*` in any folder and `*.Dockerfile` (the base image check reads the
-# same forms). Docs named like a Dockerfile (Dockerfile-notes.md, .markdown, .txt, .rst, .adoc) are not linted.
-# `Containerfile` and a lower-case `*.dockerfile` are not read.
+# Which names count: a tracked `Dockerfile*` or `Containerfile*` in any folder, `*.Dockerfile` and `*.dockerfile`
+# (the base image check reads the same forms). Docs named like a Dockerfile (Dockerfile-notes.md, .markdown, .txt,
+# .rst, .adoc) are not linted.
 #
 # Usage: hadolint.sh [-h|--help]
 # Exit codes: 0 every Dockerfile passed; 1 none is tracked, or git failed; the exit code of hadolint when it
@@ -30,7 +30,7 @@ need_tool hadolint git sort mktemp
 work="$(mktemp -d)"
 exit_hook_add rm -rf "$work"
 git_rc=0
-git ls-files -z -- 'Dockerfile*' '*/Dockerfile*' '*.Dockerfile' >"$work/raw" || git_rc=$?
+git ls-files -z -- 'Dockerfile*' '*/Dockerfile*' 'Containerfile*' '*/Containerfile*' '*.Dockerfile' '*.dockerfile' >"$work/raw" || git_rc=$?
 if ((git_rc != 0)); then
   echo "hadolint: git ls-files failed (exit $git_rc); is this a git checkout?" >&2
   exit 1

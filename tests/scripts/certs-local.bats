@@ -114,8 +114,7 @@ YAML
 @test "without kubectl it stops with the missing-command message and exit 127" {
   stubs_init
   stubs_path_without kubectl
-  run bash "$SCRIPT" --env dev --dry-run
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT" --env dev --dry-run
   [[ "$output" == *"missing required command(s): kubectl"* ]]
 }
 

@@ -15,7 +15,7 @@
 #      kind comes first on PATH (make and CI put .tools/bin there).
 # Writes: the cluster fst (a kind node container), .local/kind/kubeconfig (and .part), mode 600; --delete
 #      removes them. The run banner and the step table go to stderr; stdout is the "kind-up: ..." lines only.
-# Exit codes: 0 ok; 1 failure (a different node image already runs); 2 usage or unknown leg, or bash older than 4
+# Exit codes: 0 ok; 1 failure (a different node image already runs); 2 usage, an unknown leg or a leg with no row, or bash older than 4
 #      (macOS's own bash 3.2: the shared library needs bash 4); 127 kind missing (the shell's
 #      "command not found"). A missing docker is not checked here: `docker inspect` failing reads as "no
 #      cluster", and kind create then fails with its own exit code. 130 / 143 / 129 stopped by INT / TERM / HUP.
@@ -73,7 +73,7 @@ if [[ "$delete" == true ]]; then
 fi
 
 image="$(leg_image "$leg")"
-[[ -n "$image" ]] || die "no image for the $leg leg in tools/kind-nodes.tsv"
+[[ -n "$image" ]] || LIB_EXIT=2 die "no image for the $leg leg in tools/kind-nodes.tsv"
 run_banner "kind-up" "cluster=$CLUSTER leg=$leg" -- ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 # The kubeconfig is a credential: nothing the script creates from here on is readable by others (the
 # only files are the kubeconfig and its .part). One written by an older run with a wider mode is tightened.

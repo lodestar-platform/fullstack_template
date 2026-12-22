@@ -38,6 +38,8 @@ if [[ -n "$(find "src/${under}" -type f -not -path '*/__pycache__/*' -print -qui
   exit 0
 fi
 
+need_tool git
+
 # The paths the adapter never rewrites: the one list infra/adapt/excludes.txt, read by the adapter too.
 allow=()
 while IFS= read -r line; do

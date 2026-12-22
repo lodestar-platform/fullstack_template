@@ -100,7 +100,6 @@ write_conf() { # NAME
 
 @test "no python exits 127 before anything is written" {
   PYTHON=no-such-python run -127 bash "$REPO/infra/adapt/adopt.sh"
-  [ "$status" -eq 127 ]
   [[ "$output" == *"python3 is required to run the adapter"* ]]
   [ ! -e "$R/.adapt-backup" ]
 }

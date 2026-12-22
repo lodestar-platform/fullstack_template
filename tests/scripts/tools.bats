@@ -109,8 +109,7 @@ tools() {
 }
 
 @test "mise before it is installed says so" {
-  tools bash "$PROJ/scripts/tools.sh" mise --version
-  [ "$status" -ne 0 ]
+  run -127 env PINS="$PROJ/tools/pins.tsv" TOOLS_DIR="$TOOLS" TOOLS_PROTO=file bash "$PROJ/scripts/tools.sh" mise --version
   [[ "$output" == *"mise is not installed"*"install mise"* ]]
 }
 
@@ -534,16 +533,14 @@ reset_install() { # the CURL_EXITS sequence
 }
 
 @test "mise asked for before it is installed exits 127" {
-  tools bash "$PROJ/scripts/tools.sh" mise --version
-  [ "$status" -eq 127 ]
+  run -127 env PINS="$PROJ/tools/pins.tsv" TOOLS_DIR="$TOOLS" TOOLS_PROTO=file bash "$PROJ/scripts/tools.sh" mise --version
   [[ "$output" == *"install mise"* ]]
 }
 
 @test "a tool installed with no mise exits 127" {
   : > "$PROJ/tools/pins.tsv"
   mkdir -p "$TOOLS/bin"
-  tools bash "$PROJ/scripts/tools.sh" install kind
-  [ "$status" -eq 127 ]
+  run -127 env PINS="$PROJ/tools/pins.tsv" TOOLS_DIR="$TOOLS" TOOLS_PROTO=file bash "$PROJ/scripts/tools.sh" install kind
   [[ "$output" == *"mise is not installed"* ]]
 }
 

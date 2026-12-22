@@ -285,8 +285,7 @@ all_stopped() {
     ln -s "$(command -v "$t")" "$mini/$t"
   done
   for t in kubectl curl node timeout; do ln -s "$B/$t" "$mini/$t"; done
-  PATH="$mini" run "$(command -v bash)" "$SCRIPT" "$SHOW"
-  [ "$status" -eq 127 ]
+  PATH="$mini" run -127 "$(command -v bash)" "$SCRIPT" "$SHOW"
   [[ "$output" == *"docker"* ]]
   run ! grep -q "port-forward" "$LOG"
 }

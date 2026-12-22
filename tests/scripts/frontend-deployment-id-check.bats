@@ -114,8 +114,7 @@ esac'
 
 @test "a missing docker is exit 127" {
   stubs_path_without docker
-  run bash "$SCRIPT"
-  [ "$status" -eq 127 ]
+  run -127 bash "$SCRIPT"
   [[ "$output" == *"docker"* ]]
 }
 

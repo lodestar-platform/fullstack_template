@@ -101,7 +101,7 @@ lib() { bash -c 'lib=$1; code=$2; shift 2; source "$lib"; eval "$code"' _ "$LIB"
     [ "$status" -eq 1 ] || { echo "die with LIB_EXIT=$x gave $status"; return 1; }
     LIB_EXIT="$x" DEPLOY_REQUEST_TIMEOUT_SECONDS=bad run lib 'need_request_limit'
     [ "$status" -eq 2 ] || { echo "need_request_limit with LIB_EXIT=$x gave $status"; return 1; }
-    LIB_EXIT="$x" run lib 'need_cmd fx-no-such-a'
+    LIB_EXIT="$x" run -127 lib 'need_cmd fx-no-such-a'
     [ "$status" -eq 127 ] || { echo "need_cmd with LIB_EXIT=$x gave $status"; return 1; }
     LIB_EXIT="$x" run lib 'declare -A ENVV=(); require_env_keys A'
     [ "$status" -eq 2 ] || { echo "require_env_keys with LIB_EXIT=$x gave $status"; return 1; }
@@ -229,8 +229,7 @@ fixture() {
 @test "need_cmd passes for present commands and names every missing one" {
   run lib 'need_cmd bash sed'
   [ "$status" -eq 0 ]
-  run lib 'need_cmd bash fx-no-such-a fx-no-such-b'
-  [ "$status" -eq 127 ]
+  run -127 lib 'need_cmd bash fx-no-such-a fx-no-such-b'
   [ "${lines[0]}" = "❌ missing required command(s): fx-no-such-a fx-no-such-b" ]
   [ "${#lines[@]}" -eq 2 ]
   [[ "${lines[1]}" == *"scripts/tools.sh install <name>"*"package manager"* ]]
@@ -239,11 +238,10 @@ fixture() {
 @test "need_cmd honours LIB_EXIT, and exits 127 when it is unset" {
   LIB_EXIT=3 run lib 'need_cmd fx-no-such-a'
   [ "$status" -eq 3 ]
-  run lib 'unset LIB_EXIT; need_cmd fx-no-such-a'
-  [ "$status" -eq 127 ]
+  run -127 lib 'unset LIB_EXIT; need_cmd fx-no-such-a'
   local x
   for x in 0 256 abc; do
-    LIB_EXIT="$x" run lib 'need_cmd fx-no-such-a'
+    LIB_EXIT="$x" run -127 lib 'need_cmd fx-no-such-a'
     [ "$status" -eq 127 ] || { echo "LIB_EXIT=$x gave $status"; return 1; }
     [ "${lines[0]}" = "❌ missing required command(s): fx-no-such-a" ]
     [[ "${lines[1]}" == *"package manager"* ]]
@@ -355,7 +353,7 @@ kubectl --request-timeout=30s get --raw /version" ]   # the probe, then the call
   [[ "$output" != *192.0.2.9* && "$output" != *fx-secret* ]]
   [ "$(wc -l < "$STUB_LOG")" -eq 1 ]   # one call, and the stub asked for no cluster-info
   stubs_path_without kubectl
-  run bash -c 'source "$1"; require_kube' _ "$LIB"
+  run -127 bash -c 'source "$1"; require_kube' _ "$LIB"
   [ "${lines[0]}" = "❌ missing required command(s): kubectl" ]
 }
 

@@ -282,3 +282,18 @@ SH
   [ -n "$want" ]
   [ "$got" = "$want" ]
 }
+
+@test "the default list leaves out documents named like a Dockerfile and reads a folder name with a space" {
+  R="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$R/infra/security/local" "$R/my app" "$R/docs"
+  cp "$SCRIPT" "$R/infra/security/local/verify-base-images.sh"
+  git -C "$R" init -q
+  printf 'FROM debian:13-slim@%s\n' "$D" > "$R/my app/Containerfile"
+  for f in Containerfile.md Dockerfile.txt Dockerfile.rst Dockerfile.adoc Dockerfile.markdown; do
+    printf 'FROM debian:13-slim@%s\n' "$D" > "$R/docs/$f"
+  done
+  git -C "$R" add .
+  run bash "$R/infra/security/local/verify-base-images.sh" --list
+  [ "$status" -eq 0 ]
+  [ "$(cut -f1 <<<"$output" | sort -u)" = "my app/Containerfile" ]
+}
