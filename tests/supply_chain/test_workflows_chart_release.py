@@ -83,7 +83,7 @@ def test_package_push_sign_verify_attest_in_order() -> None:
     order = [
         _index("scripts/tools.sh install helm4 cosign"),
         _index("helm package"),
-        _index("helm push"),
+        _index("scripts/release/push-chart.sh"),
         _index("cosign sign --yes"),
         _index("cosign verify"),
         _index("actions/attest-build-provenance@"),
@@ -196,16 +196,19 @@ def _push(tmp_path: Path, digest: str, *, fails: bool = False) -> tuple[int, str
         "REGISTRY": "ghcr.io",
         "GITHUB_REPOSITORY": "O/R",
         "GITHUB_OUTPUT": str(tmp_path / "out"),
+        "GITHUB_ACTIONS": "true",
+        "PUSH_CHART_WAIT_SECONDS": "0 0 0",
     }
     done = subprocess.run(
         [BASH, "-e", "-c", _step("Push the chart")["run"]],
+        cwd=REPO,
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
     out = tmp_path / "out"
-    return done.returncode, out.read_text() if out.exists() else "", done.stdout
+    return done.returncode, out.read_text() if out.exists() else "", done.stderr
 
 
 def test_the_push_goes_to_the_repositorys_charts_namespace_and_outputs_the_digest(
@@ -221,16 +224,16 @@ def test_the_push_goes_to_the_repositorys_charts_namespace_and_outputs_the_diges
 
 
 def test_a_push_without_a_valid_digest_fails(tmp_path: Path) -> None:
-    code, outputs, stdout = _push(tmp_path, "sha256:short")
+    code, outputs, stderr = _push(tmp_path, "sha256:short")
     assert code != 0
-    assert "::error::" in stdout
+    assert "::error::" in stderr
     assert outputs == ""
 
 
 def test_a_failing_push_prints_helms_error_before_failing(tmp_path: Path) -> None:
-    code, outputs, stdout = _push(tmp_path, DIGEST, fails=True)
+    code, outputs, stderr = _push(tmp_path, DIGEST, fails=True)
     assert code != 0
-    assert "denied: permission_denied: write_package" in stdout
-    assert "::error::helm push failed" in stdout
-    assert "re-run the failed jobs (wiki/releasing.md, The chart)" in stdout  # the recovery
+    assert "denied: permission_denied: write_package" in stderr
+    assert "::error::helm push failed" in stderr
+    assert "re-run the failed jobs (wiki/releasing.md, The chart)" in stderr  # the recovery
     assert outputs == ""
