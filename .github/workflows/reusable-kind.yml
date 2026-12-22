@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+        run: scripts/ci/retry.sh 3 5 60 git fetch --no-tags --depth=1 origin "${BASE_SHA}"
       # kind, ct, Helm, yq, Node, both kubectl pins, cosign, the Kyverno chart (the admission test) and the
       # External Secrets Operator chart (the External Secrets test),
       # checksum-verified; the Gateway API CRDs by their pinned sha256 (crd-sources). Node derives the release's deployment id and runs Playwright. ct shells out to yamllint and yamale, and the image matrix helper imports
