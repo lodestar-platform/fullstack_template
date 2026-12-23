@@ -160,6 +160,7 @@ for gj in "${GRYPE_DIR}"/*.image.vuln.grype.json; do
   base_name="$(basename "${gj}")"
   svc="${base_name%.image.vuln.grype.json}"          # e.g. backend
   up="$(printf '%s' "${svc}" | tr '[:lower:]' '[:upper:]')"
+  up="${up//[^A-Z0-9_]/_}"   # frontend-astro → FRONTEND_ASTRO, as reusable-build.yml writes the keys
   digest_key="${up}_IMAGE_DIGEST"
   ref_key="${up}_IMAGE"
   digest="${!digest_key:-}"

@@ -379,7 +379,7 @@ flowchart LR
 | `postcss` `^8.5.32` | Next.js pins its own older `postcss` (8.5.23); the override moves that copy to the override floor and keeps one version in the tree. |
 | `openapi-typescript>typescript` `catalog:` | TypeScript 6 is outside openapi-typescript's `^5.x` peer range; it gets the project's TypeScript from the catalog (`catalog.typescript`, which `devDependencies.typescript` names too), and the generated types are byte-identical. |
 
-`frontend-astro/pnpm-workspace.yaml` has the same two and two more. `sentry` `'-'` leaves out the Sentry command line (licence FSL-1.1, not open source), which Lighthouse's error reporter brings and nothing here runs. `domutils` is `^4.1.0`: svgo (through Astro) still brings 3.2.2, which has two high-severity advisories (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf) fixed only in 4.1. Remove it once svgo brings a fixed version.
+`frontend-astro/pnpm-workspace.yaml` has the same two and three more. `sentry` `'-'` leaves out the Sentry command line (licence FSL-1.1, not open source), which Lighthouse's error reporter brings and nothing here runs. `domutils` is `^4.1.0`: svgo (through Astro) still brings 3.2.2, which has two high-severity advisories (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf) fixed only in 4.1. `css-what` is `^8.1.0` for the same reason: svgo brings 7.0.0, which has three moderate ones (GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4). Remove both once svgo brings fixed versions.
 
 Vite 8 verified with the suites; the next lock refresh may move to it.
 
