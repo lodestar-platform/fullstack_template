@@ -25,8 +25,8 @@ The Astro requests are the bootstrap LimitRange's floor, not a measured need.
 
 ## Switching a running release
 
-The Deployment keeps its name and selector, so a switch is a rolling update. The release builds both images, and
-the deploy workflows list both in `DEPLOY_IMAGES`.
+The Deployment keeps its name and selector, so a switch is a rolling update. The release builds the image of
+each kind, and the deploy workflows list them all in `DEPLOY_IMAGES`.
 
 1. Set `frontend.kind: astro` in `charts/your-service-name/values.<environment>.yaml`, and merge it.
 2. Deploy as usual. The deploy stops before it changes anything when `DEPLOY_IMAGES` lacks the image the kind needs.
