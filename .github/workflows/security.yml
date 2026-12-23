@@ -103,6 +103,8 @@ jobs:
             pkg:npm/%40img/sharp-win32-x64,
             pkg:npm/argparse,
             pkg:npm/caniuse-lite,
+            pkg:npm/parse-statements,
+            pkg:npm/spdx-exceptions,
             pkg:npm/uri-js,
             pkg:npm/vscode-css-languageservice,
             pkg:npm/vscode-html-languageservice
