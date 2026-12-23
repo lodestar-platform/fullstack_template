@@ -61,7 +61,7 @@ This is the single list. Every `vars.*` and `secrets.*` that a template workflow
 | `DEPLOY_MODE` | variable | environment | `gke` (the default, Workload Identity Federation) or `kubeconfig` (see below) | you |
 | `DEPLOY_URL` | variable | environment | optional: the URL the environment's deployment record links (its public app URL); GitHub shows it on the run and in the environment's deployment history, with each deploy's status ([Deploy chain](./ci-cd.md#deploy-chain)). Unset records the deployment without a link | you |
 | `KUBECONFIG_B64` | **secret** | environment, only for `DEPLOY_MODE=kubeconfig` | the base64 kubeconfig; the job decodes it into a 0600 file and deletes it | you |
-| `SERVICE_NAME` | variable | repository | the Helm release name (default: the chart name) **and** the namespace prefix: the app namespace is `<SERVICE_NAME>-<env>` | you |
+| `SERVICE_NAME` | variable | repository | the Helm release name (default: `name` in [`project.yaml`](../project.yaml); lowercase letters, digits and `-`, starting with a letter, at most 41 characters; a longer one, up to Helm's 53, or a leading digit only warns) **and** the namespace prefix: the app namespace is `<SERVICE_NAME>-<env>` | you |
 | `DEPLOY_TIMEOUT` | variable | repository | optional: the Helm wait timeout (default `5m`) | you |
 | `HELM_TIMEOUT` | variable | repository | the old name of `DEPLOY_TIMEOUT`: still read, after it, until the next minor release, with no warning in the workflows (`scripts/github-settings.sh` warns when the vars file has it); rename it | you |
 | `HISTORY_KEEP` | variable | repository | optional: the revision count that the `cleanup` report flags (default `5`) | you |

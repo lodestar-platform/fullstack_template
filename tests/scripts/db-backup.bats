@@ -19,9 +19,10 @@ setup() {
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_SIG_SCRIPT STUB_FAIL_CODE STUB_AFFINITY STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
   export DEPLOY_RELEASE=demo
-  # the script's own defaults, read from it so no name is spelled here
-  CJ="$(sed -n 's/^CRONJOB="\(.*\)"$/\1/p' "${SCRIPT}")"
-  PVCD="$(sed -n 's/^PVC="\(.*\)"$/\1/p' "${SCRIPT}")"
+  # the defaults, from the release name
+  CHART="$(sed -n 's/^name: *//p' "${BATS_TEST_DIRNAME}/../../charts/your-service-name/Chart.yaml")"
+  CJ="${CHART}-pg-backup" # the chart's names, whatever the release is called
+  PVCD="${CHART}-pg-backup-pvc"
   DEST="${BATS_TEST_TMPDIR}/dumps"
   SVC="${BATS_TEST_TMPDIR}/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' >"${SVC}"
@@ -691,4 +692,13 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   out="$(sed -E 's/[0-9]{8}-[0-9]{6}/STAMP/g' <<<"${output//xb/x}")"
   [ "${out}" = "${plain_out}" ]
   [[ "${stderr}" == *"▷ kubectl config current-context"* ]]
+}
+
+@test "a release called shop still gets the chart's CronJob and PVC, and --help says so" {
+  DEPLOY_RELEASE=shop run bash "${SCRIPT}" --env dev --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ns=shop-dev-db  cronjob=${CHART}-pg-backup  "* ]]
+  [[ "${output}" == *"would mount ${CHART}-pg-backup-pvc in "* ]]
+  run bash "${SCRIPT}" --help
+  [[ "${output}" == *"default: <chart name>-pg-backup)"* && "${output}" == *"default: <chart name>-pg-backup-pvc)"* ]]
 }

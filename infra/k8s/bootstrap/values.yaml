@@ -1,7 +1,8 @@
 # Defaults for every environment; values.<env>.yaml overrides only what differs.
 
 # The Helm release name of the app (SERVICE_NAME in CI). The app namespace is <release>-<environment>.
-release: your-service-name
+# "" => DEPLOY_RELEASE, else the name in project.yaml (scripts/k8s-bootstrap.sh).
+release: ""
 # The app chart's fullnameOverride and nameOverride, when the release sets them (they name the app's
 # Role and RoleBinding, which this bootstrap renders from the chart). "" lets the chart derive the
 # name as it always does; an override in the chart's values.<env>.yaml is read too.

@@ -98,6 +98,8 @@ make k8s-apply DEPLOY_ENV=<env> DEPLOY_VALUES=charts/your-service-name/values.se
 
 For a cluster you reach through a named context, pass it to the script instead (`./scripts/k8s-env.sh apply --env <env>` honours the current context; switch with `kubectl config use-context <context>`). The Secret the app reads and the local TLS certificate have their own targets, `make k8s-secrets DEPLOY_ENV=<env>` (reads `./.env`, never prints a value; [Rotate secrets](#rotate-secrets)) and `make k8s-certs DEPLOY_ENV=<env>` (self-signed TLS through cert-manager, for a local cluster; [Local development on minikube](./local-development-minikube.md)).
 
+**The release name** is `--release` or `DEPLOY_RELEASE` when given, else `name` in [`project.yaml`](../project.yaml); it is also the namespace prefix (`<release>-<env>`). In CI the repository variable `SERVICE_NAME` wins over the file. To see which name a workflow would use: `scripts/ci/release-name.sh`. A missing or malformed file, or a name in it that does not contain the chart's name, stops a script with exit 2 before anything is contacted, naming the file: put the name of the running release into it, or set `DEPLOY_RELEASE` (in CI: `SERVICE_NAME`).
+
 ### Deployment with CI/CD
 
 The release workflow handles deployment automatically — **Helm-native** (see [`wiki/ci-cd.md`](./ci-cd.md)), when the repository variable `DEPLOY_ENABLED` is `true`:
@@ -132,7 +134,7 @@ When a deploy's verify or smoke step fails, the job rolls back to the recorded r
 
 On a release that already exists, the deploy (`deploy-env.sh` in CI, and `k8s-env.sh apply`, so `make k8s-deploy` and `make k8s-apply`) compares the manifest of the last `deployed` revision (`helm get manifest`) with what this upgrade would apply, before it changes anything. It stops when a StatefulSet or a PersistentVolumeClaim is gone (renamed or removed), or a StatefulSet lost or renamed a claim template: Kubernetes would leave the data in the old volume and start an empty one, so the app would come up with an empty database. The message names each lost object (`this deploy would lose StatefulSet ...; nothing deployed`) and the objects of that kind in the new manifest. A first install is not compared; a manifest that cannot be read or rendered, or that holds a `List`, stops the deploy too. A failed render does not show Helm's message, which can quote a value: `k8s-env.sh` prints the `helm template` command to run yourself, and in CI run `deploy-env.sh` with the same environment and `DEPLOY_RENDER_ONLY=<file>`.
 
-**The limit:** the check sees one release. Another release name (`SERVICE_NAME` in CI; `--release` or `DEPLOY_RELEASE` for `k8s-env.sh`) is a new install in new namespaces: there is nothing to compare, it starts with an empty database while the old release keeps its data, and `fullnameOverride` cannot join them. Keep the release name, or move the data ([Backup & Recovery](#backup--recovery)).
+**The limit:** the check sees one release. Another release name (`SERVICE_NAME` in CI; `--release` or `DEPLOY_RELEASE` for `k8s-env.sh`; `name` in `project.yaml` when neither is given) is a new install in new namespaces: there is nothing to compare, it starts with an empty database while the old release keeps its data, and `fullnameOverride` cannot join them. Keep the release name, or move the data ([Backup & Recovery](#backup--recovery)).
 
 Look first at what the cluster holds (the database's namespace is `<release>-<environment>-db`):
 

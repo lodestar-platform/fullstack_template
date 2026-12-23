@@ -1803,3 +1803,122 @@ stat_foreign() {
   [ "${status}" -eq 130 ]
   [ "$(wc -l <"${BATS_TEST_TMPDIR}/att")" -eq 1 ]
 }
+
+# ---- project.yaml: the project's name (lib_project_name) --------------------------------------------------------
+# project TEXT... — writes TEXT (printf format) as a project.yaml of the test's own; its path is in $P.
+project() {
+  P="${BATS_TEST_TMPDIR}/project.yaml"
+  # shellcheck disable=SC2059 # the format is the file's text
+  printf -- "$1" >"${P}"
+}
+
+@test "lib_project_name prints the name, from a bare, quoted, commented or CRLF line" {
+  local text
+  for text in 'name: acme-orders\n' 'name: "acme-orders"\n' "name: 'acme-orders'\n" \
+    '# comment\n\nname: acme-orders # after\n' 'name: "acme-orders"  # after\r\n' '# c\r\nname: acme-orders\r\n' 'name: acme-orders'; do
+    project "${text}"
+    run --separate-stderr lib 'lib_project_name "$1"' "${P}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "acme-orders" ]
+    [ -z "${stderr}" ]
+  done
+}
+
+@test "lib_project_name reads the repository's project.yaml when no file is given" {
+  run lib 'lib_project_name'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "$(sed -n 's/^name: *//p' "${REPO_ROOT}/project.yaml")" ]
+}
+
+@test "a missing or malformed name stops with exit 2, and the message names the file" {
+  local text long
+  long="a$(printf '%041d' 0)"
+  for text in '' '# only a comment\n' 'name:\n' 'name:acme\n' '  name: acme\n' 'name: acme\nname: acme\n' \
+    'name: acme\nowner: me\n' 'title: acme\n' 'name: "acme\n' "name: 'acme\"\n" 'name: a b\n' 'name: acme#x\n' \
+    'name: Acme\n' 'name: acme_orders\n' 'name: 1acme\n' 'name: -acme\n' 'name: acme-\n' 'name: ""\n' 'name: a.b\n' \
+    '---\nname: acme\n' "name: ${long}\n"; do
+    project "${text}"
+    run --separate-stderr libs 'x="$(lib_project_name "$1")" || exit; echo "not-reached $x"' "${P}"
+    [ "${status}" -eq 2 ]
+    [ -z "${output}" ]
+    [[ "${stderr}" == *"${P}"* ]]
+  done
+  run --separate-stderr lib 'lib_project_name "$1"' "${BATS_TEST_TMPDIR}/none.yaml"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"${BATS_TEST_TMPDIR}/none.yaml"* ]]
+}
+
+@test "a name has at most 41 characters: <name>-postgresql is a StatefulSet's name (52)" {
+  local n
+  n="a$(printf '%040d' 0)"
+  project "name: ${n}\n"
+  run lib 'lib_project_name "$1"' "${P}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${n}" ]
+}
+
+# name_tree CHART — a tree of the test's own with the library and a chart called CHART; $T is its root, $LIB its library.
+name_tree() {
+  T="${BATS_TEST_TMPDIR}/tree"
+  mkdir -p "${T}/scripts" "${T}/charts/your-service-name"
+  cp -R "${REPO_ROOT}/scripts/lib" "${T}/scripts/"
+  printf 'apiVersion: v2\nname: %s # the chart\ndependencies:\n  - name: other\n' "$1" >"${T}/charts/your-service-name/Chart.yaml"
+  export LIB="${T}/scripts/lib/common.sh"
+}
+
+@test "lib_chart_name prints the name of the chart, and exits 2 naming the file when it cannot" {
+  name_tree zeta-billing
+  run lib 'lib_chart_name'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = zeta-billing ]
+  printf 'name: "quoted-one"\r\n' >"${T}/charts/your-service-name/Chart.yaml"
+  run lib 'lib_chart_name'
+  [ "${output}" = quoted-one ]
+  local text
+  for text in 'version: 1\n' 'name:\n' '  name: indented\n'; do
+    # shellcheck disable=SC2059 # the format is the file's text
+    printf "${text}" >"${T}/charts/your-service-name/Chart.yaml"
+    run --separate-stderr lib 'lib_chart_name'
+    [ "${status}" -eq 2 ]
+    [[ "${stderr}" == *"${T}/charts/your-service-name/Chart.yaml"* ]]
+  done
+  rm "${T}/charts/your-service-name/Chart.yaml"
+  run --separate-stderr lib 'lib_chart_name'
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"Chart.yaml"* ]]
+}
+
+@test "a name from project.yaml must contain the chart's name: an adopted chart with our placeholder stops, naming both" {
+  name_tree zeta-billing
+  printf 'name: your-service-name\n' >"${T}/project.yaml"
+  local call
+  for call in 'lib_default_release' 'x="$(lib_helm_ns app dev)"' 'x="$(lib_release_from_project)"'; do
+    run --separate-stderr libs "${call}; echo not-reached"
+    [ "${status}" -eq 2 ]
+    [ -z "${output}" ]
+    [[ "${stderr}" == *your-service-name*zeta-billing* && "${stderr}" == *"${T}/project.yaml"* ]]
+    [[ "${stderr}" == *"name of the running release"* && "${stderr}" == *DEPLOY_RELEASE* && "${stderr}" == *SERVICE_NAME* ]]
+  done
+  DEPLOY_RELEASE=your-service-name run lib 'lib_default_release; lib_helm_ns app dev'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = your-service-name-dev ]
+  printf 'name: zeta-billing-prod\n' >"${T}/project.yaml"
+  run lib 'lib_release_from_project'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = zeta-billing-prod ]
+}
+
+@test "DEPLOY_RELEASE wins without reading the file; without it the file gives the release" {
+  name_tree file
+  DEPLOY_RELEASE=acme run --separate-stderr lib 'lib_helm_ns app dev; lib_default_release; echo "$DEPLOY_RELEASE"'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'acme-dev\nacme' ]
+  [ -z "${stderr}" ]
+  run --separate-stderr libs 'x="$(lib_helm_ns app dev)"; echo "not-reached $x"'
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"${T}/project.yaml"* ]]
+  printf 'name: from-file\n' >"${T}/project.yaml"
+  run lib 'lib_helm_ns db qa; lib_default_release; echo "$DEPLOY_RELEASE"'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'from-file-qa-db\nfrom-file' ]
+}

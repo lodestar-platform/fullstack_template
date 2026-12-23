@@ -31,7 +31,7 @@
 #   -e, --env ENV                 environment (default: dev). apply takes local, dev, qa, production and
 #                                 preview (scripts/k8s-bootstrap.sh knows these); status, wait and delete
 #                                 take every environment with a values.<env>.yaml in the chart
-#       --release NAME            Helm release name       (default: your-service-name)
+#       --release NAME            Helm release name       (default: the name in project.yaml)
 #       --values FILE             extra values file or pipe, repeatable (added after values.<env>.yaml). For encrypted
 #                                 values: sops exec-file FILE 'scripts/k8s-env.sh apply --env local --values {}'. It does
 #                                 not start the deploy when decryption fails; with <(sops -d FILE) helm then reads an
@@ -89,7 +89,7 @@ exit_hook_add rm -rf -- "${WORK}"
 # ---- Defaults ---------------------------------------------------------------
 ACTION="apply"
 DEPLOY_ENV="dev"
-DEPLOY_RELEASE="${DEPLOY_RELEASE:-your-service-name}"
+DEPLOY_RELEASE="${DEPLOY_RELEASE:-}" # empty: the name in project.yaml, read after the flags
 NAMESPACE=""
 ONLY=""
 lib_deprecate_env ROLLOUT_TIMEOUT DEPLOY_ROLLOUT_TIMEOUT_SECONDS
@@ -143,7 +143,7 @@ Options:
                         production and preview (scripts/k8s-bootstrap.sh knows these);
                         status, wait and delete take every environment with a
                         values.<env>.yaml in the chart
-      --release NAME    Helm release name (default: your-service-name)
+      --release NAME    Helm release name (default: the name in project.yaml)
       --values FILE     extra values file, repeatable (added after values.<env>.yaml)
       --set KEY=VALUE   override a single value, repeatable (added after --values files);
                         this script never prints VALUE (`--set KEY=***`, so a dry-run line is not
@@ -253,6 +253,7 @@ done
 
 # ---- Resolve values file, chart dir + namespace -----------------------------
 # A refused value is named by its rule, never printed: it may be half of a --set value.
+lib_default_release
 label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
 [ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
 label --env "${DEPLOY_ENV}"

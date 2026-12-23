@@ -672,7 +672,18 @@ endif
 DEPLOY_ARGS ?= $(HELM_ARGS)
 endif
 DEPLOY_ENV ?= dev
-DEPLOY_RELEASE ?= your-service-name
+# Unset or empty: HELM_RELEASE, else the name in project.yaml, read only when a recipe uses it (and not
+# exported, or every recipe would read it). RELEASE_NAME is for the recipes that call helm and kubectl
+# themselves, which stop without one.
+ifeq ($(strip $(DEPLOY_RELEASE)),)
+ifneq ($(strip $(HELM_RELEASE)),)
+override DEPLOY_RELEASE = $(HELM_RELEASE)
+else
+unexport DEPLOY_RELEASE
+override DEPLOY_RELEASE = $(shell bash -c '. scripts/lib/common.sh && lib_release_from_project')
+endif
+endif
+RELEASE_NAME = $(or $(DEPLOY_RELEASE),$(error no release name (see the message above)))
 DEPLOY_VALUES ?=
 K8S_PORT ?= 8000
 # DEPLOY_ARGS is a pass-through for extra flags on the operational scripts
@@ -694,17 +705,17 @@ k8s-delete:
 
 k8s-build:
 	@echo "Rendering the manifests..."
-	@helm template $(DEPLOY_RELEASE) charts/your-service-name -f charts/your-service-name/values.$(DEPLOY_ENV).yaml
+	@helm template $(RELEASE_NAME) charts/your-service-name -f charts/your-service-name/values.$(DEPLOY_ENV).yaml
 
 k8s-status:
 	@echo "Checking rollout status..."
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh status --env $(DEPLOY_ENV)
 
 k8s-pods:
-	@kubectl -n your-service-name-$(DEPLOY_ENV) get pods
+	@kubectl -n $(RELEASE_NAME)-$(DEPLOY_ENV) get pods
 
 k8s-services:
-	@kubectl -n your-service-name-$(DEPLOY_ENV) get services
+	@kubectl -n $(RELEASE_NAME)-$(DEPLOY_ENV) get services
 
 k8s-port-forward:
 	@echo "Port-forwarding backend on port $(K8S_PORT)..."

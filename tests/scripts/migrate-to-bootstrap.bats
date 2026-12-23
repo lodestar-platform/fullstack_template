@@ -617,7 +617,9 @@ both_readers_hide() {
   mkdir -p "${root}/scripts/lib"
   cp "$(dirname "${SCRIPT}")"/*.sh "${root}/scripts/"
   cp "$(dirname "${SCRIPT}")"/lib/*.sh "${root}/scripts/lib/"
-  cp "$(dirname "${SCRIPT}")/../mise.toml" "${root}/"
+  cp "$(dirname "${SCRIPT}")/../mise.toml" "$(dirname "${SCRIPT}")/../project.yaml" "${root}/"
+  mkdir -p "${root}/charts/your-service-name"
+  cp "$(dirname "${SCRIPT}")/../charts/your-service-name/Chart.yaml" "${root}/charts/your-service-name/"
   cat >>"${root}/scripts/lib/manifest.sh" <<'PATCH'
 eval "$(declare -f manifest::objects | sed '1s/.*/real_manifest_objects ()/')"
 manifest::objects() { real_manifest_objects "$@" | sed '/^Namespace\/-\/app-ns-logging$/d'; }
@@ -718,6 +720,7 @@ boot_cluster_rules() {
   cp -R "${BATS_TEST_DIRNAME}/../../infra/k8s/bootstrap" "${copy}/infra/k8s/bootstrap"
   cp -R "${BATS_TEST_DIRNAME}/../../charts" "${copy}/charts"
   cp "${BATS_TEST_DIRNAME}/../../mise.toml" "${copy}/mise.toml"
+  cp "${BATS_TEST_DIRNAME}/../../project.yaml" "${copy}/"
   sed -i 's/^gmpClusterRules: false/gmpClusterRules: true/' "${copy}/infra/k8s/bootstrap/values.yaml"
   sed -i 's/^  flavour: prometheus-operator/  flavour: gmp/' "${copy}/charts/your-service-name/values.yaml"
   SCRIPT="${copy}/scripts/migrate-to-bootstrap.sh"

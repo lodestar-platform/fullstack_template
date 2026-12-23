@@ -137,6 +137,13 @@ jobs:
           ref: ${{ fromJSON(needs.collect.outputs.deployments)[matrix.environment].sha }}
           path: deployed
           persist-credentials: false
+      # The repository variable SERVICE_NAME, else the deployed commit's project.yaml (this checkout's when
+      # that commit has none): the release name that deploy used.
+      - name: Resolve the release name
+        if: steps.gate.outputs.run == 'true'
+        env:
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+        run: bash scripts/ci/release-name.sh deployed
       - name: Mask values derived from secrets
         if: steps.gate.outputs.run == 'true'
         env:
@@ -166,7 +173,6 @@ jobs:
           DEPLOYED_REF: ${{ fromJSON(needs.collect.outputs.deployments)[matrix.environment].ref }}
           DEPLOYED_SHA: ${{ fromJSON(needs.collect.outputs.deployments)[matrix.environment].sha }}
           DIGESTS: ${{ toJSON(fromJSON(needs.collect.outputs.deployments)[matrix.environment].digests) }}
-          SERVICE_NAME: ${{ vars.SERVICE_NAME || 'your-service-name' }}
           EDGE_DOMAIN: ${{ secrets.EDGE_DOMAIN || vars.EDGE_DOMAIN }}
           EDGE_API_HOST: ${{ vars.EDGE_API_HOST }}
           EDGE_MODE: ${{ vars.EDGE_MODE }}
@@ -190,7 +196,6 @@ jobs:
         if: steps.gate.outputs.run == 'true' && steps.render.outputs.rendered == 'true'
         env:
           DRIFT_ENV: ${{ matrix.environment }}
-          SERVICE_NAME: ${{ vars.SERVICE_NAME || 'your-service-name' }}
           PYTHON: ${{ runner.temp }}/pyyaml/bin/python
         run: |
           set -euo pipefail

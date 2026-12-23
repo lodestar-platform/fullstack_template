@@ -49,9 +49,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-# The service name is the placeholder the adapter rewrites.
-APP=your-service-name
-NS="${APP}-local"
+# The chart's folder and its local images' prefix (values.local.yaml), which the adapter rewrites.
+CHART_NAME=your-service-name
 ref="${LOOP_REF:-HEAD}"
 cluster="${LOOP_CLUSTER:-loop}"
 min_gb="${LOOP_MIN_MEMORY_GB:-10}"
@@ -78,7 +77,7 @@ sha="$(git -C "${REPO_ROOT}" rev-parse --verify --quiet --end-of-options "${ref}
 # One run at a time: two would build the same image tags.
 run_lock local-loop-check
 # Only tags that are not there yet are built, so every one the cleanup removes is this run's.
-image_refs=("${APP}-backend:local" "${APP}-frontend:local")
+image_refs=("${CHART_NAME}-backend:local" "${CHART_NAME}-frontend:local")
 devsec_filter="localhost/loop-check/${cluster}/*"
 for image in "${image_refs[@]}"; do
   found="$(docker image ls -q "${image}")" || die "docker does not answer; is the daemon running?"
@@ -168,6 +167,14 @@ run_banner "local-loop-check" "cluster=${cluster}  ref=${sha:0:12}" -- ${ORIG_AR
 python3 -c 'import yaml' 2>/dev/null || LIB_EXIT=127 die "the system python3 has no PyYAML (the tree's scripts read services.yaml with it)"
 git -C "${REPO_ROOT}" archive "${sha}" | tar -x -C "${tree}"
 cd "${tree}"
+# The release is the checked tree's project's name (a ref without project.yaml: its chart's), never the caller's
+# DEPLOY_RELEASE: like the rest of the caller's setup it does not reach the run.
+if [[ -f project.yaml ]]; then
+  APP="$(lib_release_from_project "${tree}/project.yaml" "${tree}/charts/${CHART_NAME}")" || exit 2
+else
+  APP="$(lib_chart_name "${tree}/charts/${CHART_NAME}")" || exit 2
+fi
+NS="${APP}-local"
 
 # ---- Steps -------------------------------------------------------------------
 count=0 wrong=0 last_ok=true says=""
@@ -231,7 +238,7 @@ odd_value='x y=z$w'
 secrets=("${db_password}" "${stats_password}" "${sentinel}" "${odd_value}")
 for value in "${db_password}" "${stats_password}" "${sentinel}"; do secrets+=("$(printf '%s' "${value}" | base64)"); done
 for value in "${secrets[@]}"; do redact_add "${value}"; done
-values="charts/${APP}/values.secret.yaml"
+values="charts/${CHART_NAME}/values.secret.yaml"
 (
   umask 077
   content="$(<"${values}.example")"
@@ -251,7 +258,7 @@ create_cluster() {
 setup cluster-create create_cluster
 
 build() {
-  local image="${APP}-$1:local" found
+  local image="${CHART_NAME}-$1:local" found
   # Minutes have passed since the first check: a tag that appeared since is not this run's.
   found="$(docker image ls -q "${image}")" || {
     echo "docker does not answer"; return 1
@@ -264,8 +271,8 @@ build() {
 }
 setup build-backend build backend
 setup build-frontend build frontend
-step load-backend 0 limit 600 kind load docker-image --name "${cluster}" "${APP}-backend:local"
-step load-frontend 0 limit 600 kind load docker-image --name "${cluster}" "${APP}-frontend:local"
+step load-backend 0 limit 600 kind load docker-image --name "${cluster}" "${CHART_NAME}-backend:local"
+step load-frontend 0 limit 600 kind load docker-image --name "${cluster}" "${CHART_NAME}-frontend:local"
 
 step deploy 0 limit 900 make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values ${values}"
 step status 0 limit 120 make k8s-status DEPLOY_ENV=local
@@ -414,7 +421,7 @@ new_code_runs() {
   [[ "${out}" == True ]]
 }
 step mark-source 0 mark_source
-old_backend="$(docker image ls -q "${APP}-backend:local")" || old_backend=""
+old_backend="$(docker image ls -q "${CHART_NAME}-backend:local")" || old_backend=""
 step rebuild-and-roll 0 limit 1500 make k8s-rebuild-and-roll DEPLOY_ENV=local
 step new-code-runs 0 new_code_runs
 

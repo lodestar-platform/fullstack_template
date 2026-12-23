@@ -1236,8 +1236,8 @@ mask_conn() {
 # (charts/your-service-name) with `helm upgrade --install`, so there is no
 # overlay to render; namespaces follow a deterministic convention instead:
 #
-#   DEPLOY_RELEASE (default: your-service-name) is the release name. It is chosen
-#     to equal the chart name, so chart.fullname collapses to it and every
+#   DEPLOY_RELEASE (default: the name in project.yaml) is the release name. That name
+#     equals the chart name, so chart.fullname collapses to it and every
 #     rendered resource keeps its retired-Kustomize name (your-service-name-backend,
 #     -secret, -db-credentials, -migration, …) — the e2e checks and
 #     services.yaml need no name changes.
@@ -1252,12 +1252,79 @@ mask_conn() {
 lib_helm_ns() {
   local role="${1:-}" env="${2:-}"
   [ -n "${env}" ] || die "lib_helm_ns: environment required (call: lib_helm_ns app|db <env>)"
-  local base="${DEPLOY_RELEASE:-your-service-name}-${env}"
+  local release="${DEPLOY_RELEASE:-}" base
+  [ -n "${release}" ] || release="$(lib_release_from_project "${LIB_REPO_ROOT}/project.yaml")" || exit 2
+  base="${release}-${env}"
   case "${role}" in
     app) printf '%s\n' "${base}" ;;
     db) printf '%s-db\n' "${base}" ;;
     *) die "lib_helm_ns: role must be 'app' or 'db', got '${role:-}'" ;;
   esac
+}
+
+# ---------------------------------------------------------------------------
+# The project's name: project.yaml at the repository root, the default release name.
+#   lib_release_name_ok NAME   0 when NAME may be one: lowercase letters, digits and -, starts with a letter, does
+#     not end in -, at most 41 characters. <name>-postgresql names a StatefulSet, which may have 52.
+#   lib_project_name [FILE]    prints the name. A reader of exactly that one-key file, so no caller needs yq:
+#     blank lines, # comments, CRLF endings and `name: value` (bare, "quoted" or 'quoted', then an optional
+#     comment). Anything else, a missing file or a name that may not be one: exit 2, naming the file.
+#   lib_chart_name [CHART_DIR] prints the chart's name (the top-level name: of its Chart.yaml; no yq). Exit 2,
+#     naming the file, when it cannot.
+#   lib_release_from_project [FILE] [CHART_DIR]  lib_project_name, and exit 2 unless that name contains the chart's:
+#     until the chart takes every name from the release, another name is another set of objects, and a repository
+#     that merged the template's file would start an empty release in new namespaces. A name given by the caller
+#     (DEPLOY_RELEASE, --release, SERVICE_NAME) is never held against it.
+#   lib_default_release        sets DEPLOY_RELEASE by it when it is unset or empty; else reads nothing.
+# ---------------------------------------------------------------------------
+lib_release_name_ok() { [[ "$1" =~ ^[a-z]([-a-z0-9]{0,39}[a-z0-9])?$ ]]; }
+
+lib_project_name() {
+  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" line value name="" number=0 sq="'"
+  local skip='^[[:space:]]*(#.*)?$' after='([[:space:]]+#.*)?[[:space:]]*$'
+  local key="^name:[[:space:]]+(\"[^\"]*\"|${sq}[^${sq}]*${sq}|[^[:space:]\"${sq}#]+)${after}"
+  [[ -f "${file}" && -r "${file}" ]] ||
+    LIB_EXIT=2 die "${file}: not found or not readable; it holds the project's name, one line: name: <release name>"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    number=$((number + 1))
+    line="${line%$'\r'}"
+    [[ ! "${line}" =~ ${skip} ]] || continue
+    [[ -z "${name}" && "${line}" =~ ${key} ]] ||
+      LIB_EXIT=2 die "${file}:${number}: not understood; the file holds one line, name: <release name>"
+    value="${BASH_REMATCH[1]}"
+    case "${value}" in \"* | "${sq}"*) value="${value:1:${#value}-2}" ;; esac
+    lib_release_name_ok "${value}" ||
+      LIB_EXIT=2 die "${file}:${number}: the name must be lowercase letters, digits and -, start with a letter, not end in -, at most 41 characters"
+    name="${value}"
+  done <"${file}"
+  [[ -n "${name}" ]] || LIB_EXIT=2 die "${file}: no name: line"
+  printf '%s\n' "${name}"
+}
+
+lib_chart_name() {
+  local file="${1:-${LIB_CHART_DIR}}/Chart.yaml" line sq="'"
+  local key="^name:[[:space:]]+[\"${sq}]?([a-z0-9]([-a-z0-9]*[a-z0-9])?)[\"${sq}]?([[:space:]]+#.*)?[[:space:]]*\$"
+  [[ -f "${file}" && -r "${file}" ]] || LIB_EXIT=2 die "${file}: not found or not readable; it holds the chart's name"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    [[ "${line%$'\r'}" =~ ${key} ]] || continue
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    return 0
+  done <"${file}"
+  LIB_EXIT=2 die "${file}: no name: line with a chart name"
+}
+
+lib_release_from_project() {
+  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" name chart
+  name="$(lib_project_name "${file}")" || exit 2
+  chart="$(lib_chart_name ${2:+"$2"})" || exit 2
+  [[ "${name}" == *"${chart}"* ]] ||
+    LIB_EXIT=2 die "${file}: the name ${name} does not contain the chart's name ${chart}: put the name of the running release into project.yaml if it contains ${chart}, else set DEPLOY_RELEASE (in workflows: the variable SERVICE_NAME)"
+  printf '%s\n' "${name}"
+}
+
+lib_default_release() {
+  [[ -z "${DEPLOY_RELEASE:-}" ]] || return 0
+  DEPLOY_RELEASE="$(lib_release_from_project "${LIB_REPO_ROOT}/project.yaml")" || exit 2
 }
 
 # lib_helm_values_file ENV — path to the chart's per-env values file (used by

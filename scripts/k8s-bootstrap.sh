@@ -27,7 +27,8 @@
 #                         [--values FILE]... [--chart-values FILE]...
 #                         [--chart-set K=V]... [--chart-set-string K=V]...
 #        k8s-bootstrap.sh preview [--release NAME] [--namespace NS] --create-secrets
-#   --release NAME   the Helm release name (SERVICE_NAME; default your-service-name)
+#   --release NAME   the Helm release name (SERVICE_NAME; default: the config's release, else DEPLOY_RELEASE,
+#                    else the name in project.yaml)
 #   --namespace NS   the app namespace (default <release>-<env>)
 #   --db / --no-db   create the database namespace or not (default: the env config)
 #   --values FILE    an extra bootstrap config file, layered last (repeatable)
@@ -150,6 +151,11 @@ command -v yq >/dev/null 2>&1 || die "yq is required to read the config (scripts
 conf() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${files[@]}"; }
 
 release="${release:-$(conf release)}"
+if [[ -z "${release}" ]]; then
+  lib_default_release
+  : "${DEPLOY_RELEASE?set by lib_default_release}"
+  release="${DEPLOY_RELEASE}"
+fi
 need_label release "${release}"
 namespace="${namespace:-$(conf namespace)}"
 namespace="${namespace:-${release}-$(conf environment)}"

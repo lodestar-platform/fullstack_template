@@ -28,8 +28,8 @@
 # Inputs (flags)
 #   -e, --env ENV          dev|qa|production — DB namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env>-db / services.yaml)
-#       --cronjob NAME     CronJob to trigger (default: your-service-name-pg-backup)
-#       --pvc NAME         backup PVC (default: your-service-name-pg-backup-pvc)
+#       --cronjob NAME     CronJob to trigger (default: <chart name>-pg-backup)
+#       --pvc NAME         backup PVC (default: <chart name>-pg-backup-pvc)
 #       --mount PATH        PVC mount path inside the fetch pod (default: /backup)
 #       --dest DIR          where to write the dump (default: ./backups)
 #       --fetch-image IMG   image for the fetch pod (default: busybox:1.36)
@@ -95,8 +95,8 @@ trap 'on_signal 143' TERM
 # ---- Defaults ---------------------------------------------------------------
 DEPLOY_ENV=""
 NAMESPACE=""
-CRONJOB="your-service-name-pg-backup"
-PVC="your-service-name-pg-backup-pvc"
+CRONJOB="" # empty: from the chart's name, after the flags
+PVC=""
 MOUNT="/backup"
 DEST="./backups"
 FETCH_IMAGE="busybox:1.36"
@@ -124,8 +124,8 @@ Usage: db-backup.sh [options]
 Options:
   -e, --env ENV         dev|qa|production — DB namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env>-db / services.yaml)
-      --cronjob NAME    CronJob to trigger (default: your-service-name-pg-backup)
-      --pvc NAME        backup PVC (default: your-service-name-pg-backup-pvc)
+      --cronjob NAME    CronJob to trigger (default: <chart name>-pg-backup)
+      --pvc NAME        backup PVC (default: <chart name>-pg-backup-pvc)
       --mount PATH      PVC mount path in the fetch pod (default: /backup)
       --dest DIR        where to write the dump (default: ./backups)
       --fetch-image IMG image for the fetch pod (default: busybox:1.36)
@@ -180,6 +180,12 @@ while [[ $# -gt 0 ]]; do
     *) die "Unknown option: $1 (try --help)" ;;
   esac
 done
+
+if [ -z "${CRONJOB}" ] || [ -z "${PVC}" ]; then
+  chart="$(lib_chart_name)" || exit 2
+  [ -n "${CRONJOB}" ] || CRONJOB="${chart}-pg-backup"
+  [ -n "${PVC}" ] || PVC="${chart}-pg-backup-pvc"
+fi
 
 # ---- Check the request limit ----
 need_request_limit

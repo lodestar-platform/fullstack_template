@@ -40,7 +40,7 @@
 #                                [--timeout DURATION] [--dry-run] [--yes] [-v|--verbose]
 #   -v, --verbose    show each kubectl and helm read as a "▷ ..." line on stderr (the render with --set values is not shown: a value may be a secret)
 #   --context NAME   the kube context to act on (required; every helm and kubectl call gets it)
-#   --release NAME   the Helm release (default your-service-name)
+#   --release NAME   the Helm release (default DEPLOY_RELEASE, else the name in project.yaml)
 #   --namespace NS   the app namespace (default <release>-<env>; not one ending in another env)
 #   --values, --set, --set-string  the deploy's own values after values.<env>.yaml: the secret
 #                    values (or secrets.existingSecret) and the images it deploys (repeatable).
@@ -108,7 +108,7 @@ case "$1" in
     ;;
   *) LIB_EXIT=2 die "unknown environment (dev, qa, production or local; the text given is not printed)" ;;
 esac
-release=your-service-name namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
+release="" namespace="" context="" timeout=9m dry_run=false yes=false env_only=false
 values=(-f "${CHART}/values.${DEPLOY_ENV}.yaml")
 allow_missing=() boot_extra=()
 while [[ $# -gt 0 ]]; do
@@ -174,6 +174,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ -n "${context}" ]] || LIB_EXIT=2 die "--context NAME is required: the kube context to migrate in"
+if [[ -z "${release}" ]]; then
+  lib_default_release
+  : "${DEPLOY_RELEASE?set by lib_default_release}"
+  release="${DEPLOY_RELEASE}"
+  need_label DEPLOY_RELEASE "${release}"
+fi
 namespace="${namespace:-${release}-${DEPLOY_ENV}}"
 for other in dev qa production local; do
   [[ "${other}" == "${DEPLOY_ENV}" || "${namespace}" != *"-${other}" ]] ||

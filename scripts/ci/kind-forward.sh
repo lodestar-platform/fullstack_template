@@ -50,7 +50,9 @@ source "${REPO_ROOT}/scripts/lib/kind.sh"
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/manifest.sh"
 : "${CLUSTER?set by lib/kind.sh}" "${CONTEXT?set by lib/kind.sh}" "${KIND_DIR?set by lib/kind.sh}"
-RELEASE=your-service-name
+lib_default_release
+: "${DEPLOY_RELEASE?set by lib_default_release}"
+RELEASE="${DEPLOY_RELEASE}"
 NAMESPACE="${RELEASE}-local"
 GROUP=system:authenticated
 usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; }
@@ -198,7 +200,7 @@ elif grep -Eq '^[[:space:]]*app\.kubernetes\.io/frontend-kind:[[:space:]]*"?astr
     api_port="${waf_port}"
   fi
   # The chart's edge.routes, as the Gateway would apply them.
-  routes="$(yq '.edge.routes[] | .path + " " + .service' "${REPO_ROOT}/charts/${RELEASE}/values.yaml")"
+  routes="$(yq '.edge.routes[] | .path + " " + .service' "${REPO_ROOT}/charts/your-service-name/values.yaml")"
   args=()
   while read -r path service; do
     case "${service}" in

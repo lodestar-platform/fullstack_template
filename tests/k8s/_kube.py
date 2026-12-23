@@ -25,7 +25,11 @@ ROOT = Path(__file__).resolve().parents[2]
 KUBECONFIG = ROOT / ".local" / "kind" / "kubeconfig"
 CONTEXT = "kind-fst"
 # The release and namespace scripts/kind-deploy.sh installs.
-RELEASE = "your-service-name"
+# The release kind-deploy.sh installs: DEPLOY_RELEASE, else the name in project.yaml.
+RELEASE: str = (
+    os.environ.get("DEPLOY_RELEASE")
+    or yaml.safe_load((Path(__file__).parents[2] / "project.yaml").read_text("utf-8"))["name"]
+)
 NAMESPACE = f"{RELEASE}-local"
 GROUP = "system:authenticated"
 # The throwaway TLS registry the kind tests push to: fst-registry on the kind network, published on
