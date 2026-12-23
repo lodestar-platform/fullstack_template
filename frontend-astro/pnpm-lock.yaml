@@ -14,6 +14,7 @@ overrides:
   postcss: ^8.5.32
   openapi-typescript>typescript: ~6.0.3
   domutils: ^4.1.0
+  sentry: '-'
 
 importers:
 
@@ -3805,11 +3806,6 @@ packages:
     resolution: {integrity: sha512-VMbMxbDeehAxpOtWJXlcUS5E8iXh6QmN+BkRX1GARS3wRaXEEgzCcB10gTQazO42tpNIya8xIyNx8fll1OFPrg==}
     engines: {node: '>= 0.8.0'}
 
-  sentry@0.50.0:
-    resolution: {integrity: sha512-2BCdoK4xO3mN4c0QTXaMtJBJ9rjL5v1VawaV7Wd605hVWVrpZTipLbjGHEFavS8IliI0W68TGi8CuScbHALPjA==}
-    engines: {node: '>=20.0'}
-    hasBin: true
-
   serve-static@1.16.3:
     resolution: {integrity: sha512-x0RTqQel6g5SY7Lg6ZreMmsOzncHFU7nhnRWkKgWuMTu5NN0DR5oruckMqRvacAN9d5w6ARnRBXl9xhDCgfMeA==}
     engines: {node: '>= 0.8.0'}
@@ -5659,7 +5655,6 @@ snapshots:
       glob: 14.0.9
       magic-string: 1.4.5
       oxc-parser: 0.152.0
-      sentry: 0.50.0
 
   '@sentry/conventions@0.38.0': {}
 
@@ -8505,8 +8500,6 @@ snapshots:
       statuses: 2.0.2
     transitivePeerDependencies:
       - supports-color
-
-  sentry@0.50.0: {}
 
   serve-static@1.16.3(supports-color@10.2.2):
     dependencies:

@@ -39,6 +39,9 @@ overrides:
   # svgo (through astro) asks css-select 6, which asks domutils ^3.2.2; the fixes for GHSA-67qx-9g9r-35qr and
   # GHSA-42h4-gpjh-8xhf are only in 4.1. Remove the entry once svgo brings a fixed one.
   domutils: ^4.1.0
+  # The Sentry command line (licence FSL-1.1, not open source) comes with Lighthouse's error reporter, which only
+  # uses it in a bundler build. Nothing here runs it, so it is left out.
+  sentry: '-'
 
 # ESLint 10 is not in this plugin's peer range yet; it runs through @eslint/compat (see eslint.config.mjs).
 # Remove the entry once the plugin supports ESLint 10.
