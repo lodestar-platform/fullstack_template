@@ -174,7 +174,7 @@ class TestDatabaseUrlFromParts:
 class TestProductionWithParts:
     def _production(self, monkeypatch: pytest.MonkeyPatch, **env: str) -> None:
         for name, value in {
-            "ENV": "production",
+            "ENV": "prod",
             "DB_SSLMODE": "verify-full",
             "AUTH_MODE": "gateway",
             "AUTH_PROXY_CIDRS": "10.20.0.0/16",

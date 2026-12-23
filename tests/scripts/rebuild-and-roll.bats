@@ -301,9 +301,9 @@ svc_file() {
   done
 }
 
-@test "a context that is not local, no terminal and no --yes: exit 2 naming --yes, nothing built or restarted, also with --env production" {
+@test "a context that is not local, no terminal and no --yes: exit 2 naming --yes, nothing built or restarted, also with --env prod" {
   command -v setsid >/dev/null || skip "setsid is missing"
-  STUB_CONTEXT=gke_fx_prod run --separate-stderr setsid -w bash "${SCRIPT}" --env production --no-docker-env
+  STUB_CONTEXT=gke_fx_prod run --separate-stderr setsid -w bash "${SCRIPT}" --env prod --no-docker-env
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"--yes"* ]]
   [ ! -e "${STUB_LOG}" ] && [ ! -e "${STUB_LOG}.daemon" ] && [ ! -e "${STUB_LOG}.minikube" ]

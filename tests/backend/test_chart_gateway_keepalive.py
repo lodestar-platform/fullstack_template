@@ -40,13 +40,13 @@ def _gateway_idle(env: str | None = None) -> int:
     return idle
 
 
-@pytest.mark.parametrize("env", [None, "dev", "qa", "production", "local"])
+@pytest.mark.parametrize("env", [None, "dev", "qa", "prod", "local"])
 def test_the_gateway_idle_timeout_is_shorter_than_the_backend_keep_alive(env: str | None) -> None:
     """Checked for the default and for every values file, which may override the chart default."""
     assert _gateway_idle(env) < _backend_keepalive()
 
 
-@pytest.mark.parametrize("env", [None, "dev", "qa", "production", "local"])
+@pytest.mark.parametrize("env", [None, "dev", "qa", "prod", "local"])
 def test_the_backend_keep_alive_is_above_googles_fixed_600_seconds(env: str | None) -> None:
     """Google's load balancer may send straight to the backend Service; it reuses for 600 s."""
     config = {
@@ -56,7 +56,7 @@ def test_the_backend_keep_alive_is_above_googles_fixed_600_seconds(env: str | No
     assert int(config.get("BACKEND_KEEPALIVE_TIMEOUT", _backend_keepalive())) > 600  # noqa: PLR2004
 
 
-@pytest.mark.parametrize("env", ["dev", "qa", "production", "local"])
+@pytest.mark.parametrize("env", ["dev", "qa", "prod", "local"])
 def test_no_environment_sets_a_keep_alive_below_the_gateway_timeout(env: str) -> None:
     """A BACKEND_KEEPALIVE_TIMEOUT in any values file still has to clear the gateway's."""
     config = {**_load("values.yaml")["config"], **_load(f"values.{env}.yaml").get("config", {})}

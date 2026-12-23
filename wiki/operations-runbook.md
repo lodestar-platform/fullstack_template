@@ -109,7 +109,7 @@ The release workflow handles deployment automatically — **Helm-native** (see [
 1. A push to `main` or a `v*` tag triggers `release.yml`
 2. Images are built and pushed to `ghcr.io`, and their digests are verified
 3. `helm-checks` lints and renders the chart (validation gate)
-4. `deploy-dev`, `deploy-qa` and (on a `v*` tag, after approval) `deploy-production` run `helm upgrade --install` by image digest, with migrations through the per-revision Job (`--wait-for-jobs`)
+4. `deploy-dev`, `deploy-qa` and (on a `v*` tag, after approval) `deploy-prod` run `helm upgrade --install` by image digest, with migrations through the per-revision Job (`--wait-for-jobs`)
 5. Each deploy job then verifies the rollout and runs the smoke test, and **rolls back to the recorded revision** if either fails
 
 Monitor the run in the repository's **Actions** tab.
@@ -1026,7 +1026,7 @@ Owner-only: each step changes a credential the service or the pipeline uses, so 
 
 The backend and the migration Job read `DB_USER`, `DB_PASSWORD` and `STATS_PASS` from one Secret, with one source per environment ([Security, Secret sources](./security.md#secret-sources)). Replace the value at its source, then make the Pods read it: a running Pod reads the Secret's files when it starts.
 
-**External Secrets (dev, qa, production).** Add a new version of the secret in the store ([GKE Cluster Setup, 14.4](./gke-cluster-setup.md#144-create-the-secrets) has the commands for Secret Manager). **To change `db-password`, change the database first**, then the store: the same section orders the steps, because nothing in the chart runs `ALTER ROLE`. Then sync now rather than within the refresh interval, wait for the time to change, and roll the Pods:
+**External Secrets (dev, qa, prod).** Add a new version of the secret in the store ([GKE Cluster Setup, 14.4](./gke-cluster-setup.md#144-create-the-secrets) has the commands for Secret Manager). **To change `db-password`, change the database first**, then the store: the same section orders the steps, because nothing in the chart runs `ALTER ROLE`. Then sync now rather than within the refresh interval, wait for the time to change, and roll the Pods:
 
 ```bash
 kubectl -n your-service-name-<environment> get externalsecrets -o jsonpath='{.items[*].status.refreshTime}'
@@ -1073,7 +1073,7 @@ A Sealed Secret is re-sealed with `kubeseal` and applied ([Security, Sealed Secr
 
 With the default `DEPLOY_MODE=gke` there is no stored token: each job gets a short-lived Google token through Workload Identity Federation as the environment's deployer service account, which has no key to rotate ([Platform setup](./platform-setup.md#variables-and-secrets)). To cut a deployer off, remove its binding ([GKE Cluster Setup, 12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment)).
 
-With `DEPLOY_MODE=kubeconfig`, `KUBECONFIG_B64` is a long-lived credential, per environment (`dev`, `qa`, `production`, `preview`). Rotate it in this order, so the old one still works until the new one is proven:
+With `DEPLOY_MODE=kubeconfig`, `KUBECONFIG_B64` is a long-lived credential, per environment (`dev`, `qa`, `prod`, `preview`). Rotate it in this order, so the old one still works until the new one is proven:
 
 1. Create a new credential for the same deployer identity on the cluster (a new ServiceAccount token, client certificate or your platform's equivalent) and write a kubeconfig that holds it, with a user that can act only in that environment's namespaces ([Platform setup, Kubeconfig mode](./platform-setup.md#kubeconfig-mode)). Keep the file outside the clone, mode `0600`.
 2. Set the environment secret from it:

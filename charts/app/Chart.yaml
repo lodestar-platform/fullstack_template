@@ -3,7 +3,7 @@ name: app
 description: >-
   Helm chart of the application stack (FastAPI backend + Next.js
   frontend) with a gated in-cluster PostgreSQL tier (external DB
-  for production). Per-environment, per-tier namespaces.
+  for prod). Per-environment, per-tier namespaces.
 type: application
 version: 0.1.0
 appVersion: "1.0.0"

@@ -357,7 +357,7 @@ WRITE_ALLOWLIST = {
     ("release.yml", "deploy", "id-token"),
     ("deploy.yml", "deploy-dev", "id-token"),
     ("deploy.yml", "deploy-qa", "id-token"),
-    ("deploy.yml", "deploy-production", "id-token"),
+    ("deploy.yml", "deploy-prod", "id-token"),
     ("deploy-ops.yml", "ops", "id-token"),
     ("preview.yml", "deploy", "id-token"),
     ("preview.yml", "cleanup", "id-token"),
@@ -386,6 +386,8 @@ READ_ALLOWLIST = {
     ("dast.yml", "dast", "packages", "read"),
     ("scorecard.yml", "analysis", "actions", "read"),
     ("rescan.yml", "collect", "actions", "read"),
+    ("release.yml", "deploy", "actions", "read"),
+    ("deploy.yml", "prod-gate", "actions", "read"),
     ("rescan.yml", "collect", "deployments", "read"),
     ("rescan.yml", "scan", "packages", "read"),
     # The live drift: what each environment's deployment applied (as rescan_collect.py reads it).

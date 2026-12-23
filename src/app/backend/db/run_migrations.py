@@ -22,7 +22,7 @@ Operational:
   the application does not migrate at startup.
 - Timeouts: ``lock_timeout`` from ``DB_MIGRATION_LOCK_TIMEOUT_MS``; no ``statement_timeout``.
 - Test-only hooks: ``MIGRATION_TEST_DELAY_SECONDS`` and ``MIGRATION_TEST_FAIL`` (refused in
-  production).
+  prod).
 - Logging: Attempts and states; never the database URL.
 
 Usage

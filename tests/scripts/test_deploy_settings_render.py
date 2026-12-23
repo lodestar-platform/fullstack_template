@@ -15,7 +15,7 @@ from tests.backend.test_chart_production_guard import find_helm, require_helm
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "app"
 LIB = ROOT / "scripts" / "ci" / "deploy-settings-lib.sh"
-ENVS = ("dev", "qa", "production")
+ENVS = ("dev", "qa", "prod")
 SETTINGS = {
     "EDGE_MODE": "tunnel",
     "TRUSTED_PROXY_CIDRS": "10.8.0.0/14,fd00:10::/48",

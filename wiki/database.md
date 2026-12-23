@@ -252,7 +252,7 @@ the ConfigMap (so they cannot drift), plus `DB_SSLROOTCERT` when `database.tls.c
 and `DB_PASSWORD` from the app Secret, whichever of the three [secret sources](./security.md#secret-sources)
 holds it. These are the settings the runner reads (`db/run_migrations.py`, `db/connect.py`). The Job does not get
 the app's other settings, so the runner (`Settings.for_migration`) loads `Settings` with `ENV` set to development and,
-when the real `ENV` is production, runs only the database checks (`Settings.database_problems`): SQLite and a missing
+when the real `ENV` is prod, runs only the database checks (`Settings.database_problems`): SQLite and a missing
 URL are refused, and so are `DB_SSLMODE` `disable` or `require` to a remote host, **before any connection**. A
 loopback host with `disable` (the Auth Proxy) passes, as in the app.
 
@@ -553,13 +553,13 @@ stringData:
   database: "service_template"
 ```
 
-Point the chart at the managed database via `values.production.yaml` — the chart renders `DB_HOST`
+Point the chart at the managed database via `values.prod.yaml` — the chart renders `DB_HOST`
 (and the `:5432` egress allow when `externalDatabase.egressCIDR` is set) from these values; the
 backend builds its database URL at runtime from `DB_HOST`, `DB_PORT` and `DB_NAME` (ConfigMap) and
 the `DB_USER` and `DB_PASSWORD` files of the app Secret:
 
 ```yaml
-# charts/app/values.production.yaml
+# charts/app/values.prod.yaml
 postgresql:
   enabled: false                 # use the managed DB, not the in-cluster StatefulSet
 externalDatabase:

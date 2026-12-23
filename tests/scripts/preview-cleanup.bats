@@ -149,7 +149,7 @@ rel() { printf '{"name":"%s","updated":"%s"}' "$1" "$2"; }
 }
 
 @test "any namespace but <service>-preview is refused before any call" {
-  for ns in svc-dev svc-production kube-system svc-preview-db; do
+  for ns in svc-dev svc-prod kube-system svc-preview-db; do
     NAMESPACE="${ns}" run bash "${SCRIPT}" --pr 1
     [ "${status}" -eq 2 ]
     [[ "${output}" == *"refusing namespace ${ns}"* ]]

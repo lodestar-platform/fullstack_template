@@ -42,7 +42,7 @@
 # DEPLOY_REQUEST_TIMEOUT_SECONDS seconds (default 30). A write has none.
 #
 # Inputs (flags)
-#   -e, --env ENV          dev|qa|production — namespace from the chart convention
+#   -e, --env ENV          dev|qa|prod — namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env> / services.yaml)
 #   -s, --secret NAME      secret name (default: <fullname>-secret)
 #   -f, --from FILE        .env file to read KEY=VALUE from (update)
@@ -101,7 +101,7 @@ Actions (default: update):
            --yes does not answer it; with no terminal and no variable: exit 2)
 
 Options:
-  -e, --env ENV         dev|qa|production — namespace from the chart convention
+  -e, --env ENV         dev|qa|prod — namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env> / services.yaml)
   -s, --secret NAME     secret name (default: <fullname>-secret)
   -f, --from FILE       .env file to read KEY=VALUE from (update)
@@ -141,6 +141,7 @@ while [[ $# -gt 0 ]]; do
     -e | --env)
       need_value "$@"
       need_label --env "$2"
+      lib_refuse_old_env "$2"
       DEPLOY_ENV="$2"; shift 2
       ;;
     -n | --namespace)

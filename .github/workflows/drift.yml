@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: [dev, qa, production]
+        environment: [dev, qa, prod]
     # The read-only identity of this environment: no required reviewers, its own variables. No
     # deployment record: the run deploys nothing, and the environment's history stays empty.
     environment:

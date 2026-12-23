@@ -98,7 +98,7 @@ RENDERS = (
     [(f, ()) for f in VALUES_FILES]
     + [(f, ALL_ON) for f in VALUES_FILES]
     + [(f, PROXY_ON) for f in VALUES_FILES]
-    + [(f, TESTS_ON) for f in VALUES_FILES if f != "values.production.yaml"]
+    + [(f, TESTS_ON) for f in VALUES_FILES if f != "values.prod.yaml"]
 )
 RENDER_IDS = [
     f"{v}{ {ALL_ON: '+all', PROXY_ON: '+proxy', TESTS_ON: '+tests'}.get(a, '') }"

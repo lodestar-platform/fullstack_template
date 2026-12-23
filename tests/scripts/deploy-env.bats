@@ -696,7 +696,7 @@ STUB
   DEPLOY_ENV=preview run bash "${SCRIPT}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"needs PREVIEW_PR"* ]]
-  for e in dev qa production; do
+  for e in dev qa prod; do
     DEPLOY_ENV="${e}" PREVIEW_PR=7 run bash "${SCRIPT}"
     [ "${status}" -eq 1 ]
     [[ "${output}" == *"PREVIEW_PR is for DEPLOY_ENV=preview only"* ]]
@@ -718,14 +718,14 @@ STUB
   [ ! -s "${LOG}" ]
 }
 
-# ---- EDGE_DOMAIN: the one host of dev, qa and production, composed at deploy time ---------------
+# ---- EDGE_DOMAIN: the one host of dev, qa and prod, composed at deploy time ---------------
 @test "EDGE_DOMAIN: dev and qa get <service>-<env>.<domain>, production <service>.<domain>, after the committed values" {
-  for e in dev qa production; do
+  for e in dev qa prod; do
     : >"${LOG}"
     DEPLOY_ENV="${e}" EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
     [ "${status}" -eq 0 ]
     want="svc-${e}.lab.example.org"
-    [ "${e}" != production ] || want=svc.lab.example.org
+    [ "${e}" != prod ] || want=svc.lab.example.org
     [ "$(jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json")" = "{\"root\":\"${want}\"}" ]
     grep "helm upgrade --install svc charts/x" "${LOG}" |
       grep -qF -- "-f charts/x/values.${e}.yaml -f ${WORK_DIR}/edge-hosts.json -f ${WORK_DIR}/image-values.json --set guards.rejectPlaceholders=true --namespace svc-${e}"
@@ -778,17 +778,17 @@ api_hosts() { jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json"; }
 }
 
 @test "EDGE_API_HOST=true: <service>-api-<env> in dev and qa, <service>-api in production" {
-  for e in dev qa production; do
+  for e in dev qa prod; do
     DEPLOY_ENV="${e}" EDGE_API_HOST=true EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
     [ "${status}" -eq 0 ]
     root="svc-${e}.lab.example.org" api="svc-api-${e}.lab.example.org"
-    if [ "${e}" = production ]; then root=svc.lab.example.org api=svc-api.lab.example.org; fi
+    if [ "${e}" = prod ]; then root=svc.lab.example.org api=svc-api.lab.example.org; fi
     [ "$(api_hosts)" = "{\"root\":\"${root}\",\"api\":\"${api}\"}" ]
   done
 }
 
 @test "EDGE_API_HOST=<label>: <label>.<domain>, in every environment" {
-  for e in dev production; do
+  for e in dev prod; do
     DEPLOY_ENV="${e}" EDGE_API_HOST=api EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
     [ "${status}" -eq 0 ]
     [ "$(jq -r .edge.hosts.api "${WORK_DIR}/edge-hosts.json")" = api.lab.example.org ]
@@ -825,7 +825,7 @@ api_hosts() { jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json"; }
   EDGE_API_HOST=svc-dev EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"EDGE_API_HOST"* && "${output}" == *"same host as the root"* && "${output}" != *"svc-dev.lab.example.org"* ]]
-  DEPLOY_ENV=production EDGE_API_HOST=svc EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+  DEPLOY_ENV=prod EDGE_API_HOST=svc EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"same host as the root"* ]]
   [ ! -s "${LOG}" ]

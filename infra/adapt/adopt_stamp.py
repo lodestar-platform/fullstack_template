@@ -6,7 +6,7 @@ project, and hosts are in the environments' values files.
 
 What is replaced is the template's placeholder, or the value the files hold now: the name in
 project.yaml and the production images, the domain of the production host (never of an address,
-which may be one you chose), the registries of the dev and production images, the repository of
+which may be one you chose), the registries of the dev and prod images, the repository of
 docs-site/site.json and the runbook link, and the owner in CODEOWNERS. So a second run with other
 values replaces the first ones, and a value of your own (another host, another registry) stays.
 
@@ -30,7 +30,7 @@ PROJECT_FILE: Final = "project.yaml"
 README: Final = "README.md"
 CODEOWNERS: Final = ".github/CODEOWNERS"
 SITE: Final = "docs-site/site.json"
-PRODUCTION: Final = "charts/app/values.production.yaml"
+PRODUCTION: Final = "charts/app/values.prod.yaml"
 DEV: Final = "charts/app/values.dev.yaml"
 
 # The placeholders the template ships.
@@ -68,7 +68,7 @@ _SHAPES: Final = {
 }
 _REQUIRED: Final = ("domain", "registry")
 # The segments that follow the name in an image, namespace or secret name.
-_SEGMENT: Final = r"(?:-(?:backend|frontend-astro|frontend|waf|dev|qa|production|local|db|tls))"
+_SEGMENT: Final = r"(?:-(?:backend|frontend-astro|frontend|waf|dev|qa|prod|local|db|tls))"
 # The repository inside the README's badge URLs, whatever it names now.
 _REPO: Final = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
 _BADGES: Final = re.compile(

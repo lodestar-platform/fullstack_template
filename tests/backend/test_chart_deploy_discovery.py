@@ -1,7 +1,7 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
 """deploy-env.sh's discovery render, against the real chart: it finds exactly the images that run.
 
-values.production.yaml pins every app image to the placeholder digest, so the discovery render shows
+values.prod.yaml pins every app image to the placeholder digest, so the discovery render shows
 them by digest, not by tag. Only `helm template` is real here; the cluster calls are stubbed.
 """
 
@@ -57,9 +57,9 @@ def _deploy(helm: str, tmp: Path, *, waf: bool, digests: list[str]) -> tuple[int
     chart = tmp / "chart"
     shutil.copytree(CHART, chart)
     if waf:
-        with (chart / "values.production.yaml").open("a", encoding="utf-8") as f:
+        with (chart / "values.prod.yaml").open("a", encoding="utf-8") as f:
             f.write("\nwaf: {enabled: true}\n")
-    return _run(helm, tmp, chart, env="production", digests=digests)
+    return _run(helm, tmp, chart, env="prod", digests=digests)
 
 
 def _run(  # noqa: PLR0913 - the script's inputs

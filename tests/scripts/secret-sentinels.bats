@@ -563,7 +563,7 @@ case "$path" in
   /user/*) echo '{"id":7,"login":"alice"}' ;;
   /apps/github-actions) echo '{"id":15368,"slug":"github-actions"}' ;;
   /repos/o/r) echo '{"private":false,"default_branch":"main"}' ;;
-  */environments/production) echo '{"protection_rules":[{"type":"required_reviewers","reviewers":[{"reviewer":{"login":"o"}}]}]}' ;;
+  */environments/prod) echo '{"protection_rules":[{"type":"required_reviewers","reviewers":[{"reviewer":{"login":"o"}}]}]}' ;;
   */actions/runners) echo '{"total_count":0,"runners":[]}' ;;
   */variables/* | */labels/* | */pages) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *) echo '{}' ;;

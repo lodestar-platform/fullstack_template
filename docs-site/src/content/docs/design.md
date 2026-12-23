@@ -13,7 +13,7 @@ flowchart TB
   tpl["The template<br/>placeholders, one chart, the pipeline"] -->|"write the identity: infra/adapt"| svc["Your service's repository"]
   svc --> settings["Repository settings<br/>a script: rulesets, environments, policies"]
   svc --> pipe["The pipeline<br/>checks, signed releases, deploys by digest"]
-  pipe --> envs["dev, qa, production<br/>one deployer each"]
+  pipe --> envs["dev, qa, prod<br/>one deployer each"]
   iac["Your platform IaC<br/>cluster, edge, identities"] --> envs
 ```
 
@@ -57,7 +57,7 @@ replace it on purpose.
   [an admin bootstrap and a scoped deployer](../../../../wiki/adr/0011-namespace-bootstrap-scoped-deployer.md),
   [deploy by digest](../../../../wiki/adr/0020-deploy-by-digest.md),
   [keyless deploys per environment](../../../../wiki/adr/0021-keyless-deploys-per-environment.md),
-  [dev, qa and production](../../../../wiki/adr/0030-environments-dev-qa-production.md),
+  [dev, qa and prod](../../../../wiki/adr/0030-environments-dev-qa-production.md),
   [optional previews](../../../../wiki/adr/0031-optional-pr-previews.md), [the Kubernetes floor](../../../../wiki/adr/0033-kubernetes-floor-1-34.md),
   [Helm for deploys](../../../../wiki/adr/0034-helm-4.md), [kind as the local cluster](../../../../wiki/adr/0035-kind-default-local-cluster.md),
   [two monitoring flavours](../../../../wiki/adr/0036-two-monitoring-flavours.md),

@@ -718,10 +718,10 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   local chart="${BATS_TEST_TMPDIR}/chart"
   mkdir -p "${chart}"
   : >"${chart}/values.yaml"
-  printf 'fullnameOverride: kept-name\n' >"${chart}/values.production.yaml"
+  printf 'fullnameOverride: kept-name\n' >"${chart}/values.prod.yaml"
   LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" -n fx-db --cronjob only-one
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"values.production.yaml sets fullnameOverride"*"--env"*"--cronjob and --pvc"* ]]
+  [[ "${output}" == *"values.prod.yaml sets fullnameOverride"*"--env"*"--cronjob and --pvc"* ]]
   [ ! -s "${STUB_LOG}" ]
   LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" -n fx-db --cronjob cj --pvc pv --dest "${DEST}" --dry-run
   [ "${status}" -eq 0 ]

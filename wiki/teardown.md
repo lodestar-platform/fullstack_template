@@ -43,7 +43,7 @@ SERVICE_NAME=<SERVICE_NAME> OPEN_PRS="<N> <M>" PREVIEW_TTL_DAYS=7 scripts/ci/pre
 
 To turn previews off for good, follow the order in [Pull request previews, Turn them off](./ci-cd.md#pull-request-previews); the admin then deletes the preview bootstrap as in the next section.
 
-## Delete an environment (dev, qa, production)
+## Delete an environment (dev, qa, prod)
 
 Four things make an environment: the Helm release, the volumes, the namespaces with their quota and deployer RBAC (the admin bootstrap), and the credentials. Remove them in this order, and stop after any step you do not need.
 

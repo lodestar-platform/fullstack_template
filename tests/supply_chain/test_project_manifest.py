@@ -269,7 +269,7 @@ def test_the_jobs_that_need_the_name_resolve_it() -> None:
     assert found == {
         ("deploy.yml", "deploy-dev"),
         ("deploy.yml", "deploy-qa"),
-        ("deploy.yml", "deploy-production"),
+        ("deploy.yml", "deploy-prod"),
         ("deploy-ops.yml", "ops"),
         ("preview.yml", "deploy"),
         ("preview.yml", "cleanup"),

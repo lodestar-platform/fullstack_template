@@ -186,7 +186,7 @@ def test_a_deployed_commit_without_the_render_mode_is_not_run(tmp_path: Path) ->
     [
         ({"DEPLOYED_REF": "feature/x"}, "DEPLOYED_REF must be main or a v* tag", MISUSE),
         ({"DEPLOYED_SHA": "f" * 40}, "is not a checkout of", 1),
-        ({"DRIFT_ENV": "preview"}, "DRIFT_ENV must be dev, qa or production", MISUSE),
+        ({"DRIFT_ENV": "preview"}, "DRIFT_ENV must be dev, qa or prod", MISUSE),
         ({"DIGESTS": ""}, "DIGESTS is required", MISUSE),
     ],
 )

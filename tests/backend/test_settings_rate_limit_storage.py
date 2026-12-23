@@ -10,7 +10,7 @@ from app.backend.settings import Settings
 
 PASSWORD = "fake-redis-password-not-real"  # noqa: S105
 PROD = {
-    "ENV": "production",
+    "ENV": "prod",
     "DATABASE_URL": "postgresql+asyncpg://u:p@db.example:5432/app",
     "DB_SSLMODE": "verify-full",
     "ALLOWED_HOSTS": "api.example.com",

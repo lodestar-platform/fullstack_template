@@ -3,7 +3,7 @@
 
 The chart's Job passes ENV and the database settings but not the app's other settings, so the full
 production check set of ``Settings`` cannot run there. ``Settings.for_migration`` runs the database
-checks alone when ENV is production, so a weak TLS mode to a remote host is refused before any
+checks alone when ENV is prod, so a weak TLS mode to a remote host is refused before any
 connection (and in development nothing is checked).
 """
 
@@ -42,14 +42,14 @@ def _env(monkeypatch: pytest.MonkeyPatch, **values: str) -> None:
 def test_production_refuses_weak_tls_to_a_remote_host(
     monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
-    _env(monkeypatch, ENV="production", DATABASE_URL=REMOTE, DB_SSLMODE=mode)
+    _env(monkeypatch, ENV="prod", DATABASE_URL=REMOTE, DB_SSLMODE=mode)
     with pytest.raises(ValueError, match=f"DB_SSLMODE={mode}"):
         Settings.for_migration()
 
 
 @pytest.mark.parametrize("mode", ["verify-full", "verify-ca"])
 def test_production_with_verified_tls_proceeds(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    _env(monkeypatch, ENV="production", DATABASE_URL=REMOTE, DB_SSLMODE=mode)
+    _env(monkeypatch, ENV="prod", DATABASE_URL=REMOTE, DB_SSLMODE=mode)
     assert mode == Settings.for_migration().DB_SSLMODE
 
 
@@ -73,13 +73,13 @@ def test_production_accepts_disable_to_loopback_the_proxy_case(
 def test_production_refuses_the_test_only_migration_hooks(
     monkeypatch: pytest.MonkeyPatch, hook: dict[str, str]
 ) -> None:
-    _env(monkeypatch, ENV="production", DATABASE_URL=REMOTE, DB_SSLMODE="verify-full", **hook)
+    _env(monkeypatch, ENV="prod", DATABASE_URL=REMOTE, DB_SSLMODE="verify-full", **hook)
     with pytest.raises(ValueError, match="test-only"):
         Settings.for_migration()
 
 
 def test_production_refuses_a_missing_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    _env(monkeypatch, ENV="production", DB_SSLMODE="verify-full")
+    _env(monkeypatch, ENV="prod", DB_SSLMODE="verify-full")
     with pytest.raises(ValueError, match="DATABASE_URL"):
         Settings.for_migration()
 
@@ -92,8 +92,8 @@ def test_development_checks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_apps_other_production_checks_do_not_trip_the_runner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ENV=production with no auth, hosts or proxy settings: only the database matters here."""
-    _env(monkeypatch, ENV="production", DATABASE_URL=REMOTE, DB_SSLMODE="verify-full")
+    """ENV=prod with no auth, hosts or proxy settings: only the database matters here."""
+    _env(monkeypatch, ENV="prod", DATABASE_URL=REMOTE, DB_SSLMODE="verify-full")
     Settings.for_migration()
     with pytest.raises(ValueError, match="invalid configuration"):
         Settings()
@@ -105,7 +105,7 @@ def test_the_job_entry_point_exits_non_zero_before_connecting(
     _env(monkeypatch)
     env = {
         **os.environ,
-        "ENV": "production",
+        "ENV": "prod",
         "DATABASE_URL": REMOTE,
         "DB_SSLMODE": "require",
     }

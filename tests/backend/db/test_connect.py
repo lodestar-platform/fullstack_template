@@ -186,7 +186,7 @@ class TestProductionTlsRule:
 
 def _production(mode: str, host: str) -> Settings:
     return _s(
-        ENV="production",
+        ENV="prod",
         DATABASE_URL=SecretStr(f"postgresql+asyncpg://app:fake@{host}:5432/app"),
         AUTH_MODE="gateway",
         AUTH_PROXY_CIDRS="10.20.0.0/16",
@@ -197,7 +197,7 @@ def _production(mode: str, host: str) -> Settings:
 
 def _production_url(mode: str, url: str) -> Settings:
     return _s(
-        ENV="production",
+        ENV="prod",
         DATABASE_URL=SecretStr(url),
         AUTH_MODE="gateway",
         AUTH_PROXY_CIDRS="10.20.0.0/16",
@@ -207,7 +207,7 @@ def _production_url(mode: str, url: str) -> Settings:
 
 
 @pytest.mark.parametrize("query", ["ssl=require", "sslmode=verify-full", "ssl=true&x=1"])
-@pytest.mark.parametrize("env", ["dev", "production"])
+@pytest.mark.parametrize("env", ["dev", "prod"])
 def test_tls_in_the_database_url_conflicts_with_db_sslmode(env: str, query: str) -> None:
     url = f"postgresql+asyncpg://app:fake@127.0.0.1:5432/app?{query}"
     with pytest.raises(ValueError, match="DB_SSLMODE") as excinfo:

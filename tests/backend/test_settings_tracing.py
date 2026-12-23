@@ -71,7 +71,7 @@ def test_parse_header_list() -> None:
 
 
 PROD = {
-    "ENV": "production",
+    "ENV": "prod",
     "DATABASE_URL": "postgresql+asyncpg://u:p@db.example:5432/app",
     "DB_SSLMODE": "verify-full",
     "ALLOWED_HOSTS": "api.example.com",
@@ -130,12 +130,12 @@ def test_outside_production_headers_over_http_are_fine(monkeypatch: pytest.Monke
         ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"),
     ],
 )
-@pytest.mark.parametrize("env", ["dev", "production"])
+@pytest.mark.parametrize("env", ["dev", "prod"])
 def test_the_per_signal_variables_are_refused(
     monkeypatch: pytest.MonkeyPatch, name: str, use_instead: str, env: str
 ) -> None:
     monkeypatch.setenv("ENV", env)
-    if env == "production":
+    if env == "prod":
         for key, value in PROD.items():
             monkeypatch.setenv(key, value)
         monkeypatch.setenv("TRACING_ENABLED", "false")

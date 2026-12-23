@@ -70,7 +70,7 @@ flowchart TB
     Tag --> Plan["plan<br/>version + image matrix"]
     Plan --> Img["images (reusable-build.yml)<br/>build + push, sbom, grype (blocking), sign + attest"]
     Img --> Dig["digests"]
-    Dig --> Deploy["deploy.yml<br/>dev, qa, production by digest"]
+    Dig --> Deploy["deploy.yml<br/>dev, qa, prod by digest"]
     Img --> Vex["vex, grant (advisory)"]
     Img --> Chart["chart (reusable-chart-release.yml)<br/>package, push, sign + attest"]
     Vex --> Assets["release-assets<br/>v* tags: draft release"]
@@ -84,7 +84,7 @@ flowchart TB
 |--------|-----------|---------------|
 | **Grype scan** | blocking | blocking |
 | **Image tags** | immutable `<version>-main-<sha>` | immutable `<version>-prod-<sha>` plus `latest` (a final release only, never a pre-release) |
-| **Deploy** | `dev`, then `qa` (when `DEPLOY_ENABLED` is `true`) | + `production`, behind the environment's reviewer; not for a pre-release tag |
+| **Deploy** | `dev`, then `qa` (when `DEPLOY_ENABLED` is `true`) | + `prod`, behind the environment's reviewer; not for a pre-release tag |
 
 On a `v*` tag, `release-assets` reuses the **draft** GitHub Release that release-please made for the tag (it creates a draft only if none exists), and uploads the SBOMs, the OpenVEX document, the licence report, the image digests (`image-digests.env`, `scan.env`; the weekly re-scan reads them), the chart's reference (`chart.env`) and `provenance.md` (each signed digest, a link to the repository's attestations and the verify commands) to it. The workflow never publishes it: edit the notes and publish by hand once the run is green (immutable releases reject assets added after publication, so the draft must be complete first; if the release is already published the job fails with a message). To check a released image, see [Verifying an image](./security.md#verifying-an-image).
 
@@ -99,7 +99,7 @@ helm install <release> oci://ghcr.io/<owner>/<repo>/charts/app --version 1.2.3 -
 The published chart holds no host: `my-values.yaml` sets at least `edge.hosts.root` and the images
 ([Infrastructure](./infrastructure.md#kubernetes-resources)).
 
-Only `release-assets` waits for the chart: the digests, the deploys (dev, qa, production) and the VEX do not, so a failed chart job holds back only the draft release's assets. **When the chart job fails** (most likely on the first release, when `helm push` is refused because the chart package already exists without write access for this repository): in the package's settings on GitHub, under Manage Actions access, give this repository the Write role; then re-run the failed jobs of the release run (`gh run rerun <run-id> --failed`), which runs the chart job and then `release-assets`.
+Only `release-assets` waits for the chart: the digests, the deploys (dev, qa, prod) and the VEX do not, so a failed chart job holds back only the draft release's assets. **When the chart job fails** (most likely on the first release, when `helm push` is refused because the chart package already exists without write access for this repository): in the package's settings on GitHub, under Manage Actions access, give this repository the Write role; then re-run the failed jobs of the release run (`gh run rerun <run-id> --failed`), which runs the chart job and then `release-assets`.
 
 The push is tried up to 4 times in the job ([`push-chart.sh`](../scripts/release/push-chart.sh), waits of 10, 30 and 60 seconds): GHCR can answer "not found" for a chart it has just accepted, and only the same package pushed again gets past it, because a new run packages a new digest. A permission refusal (`denied`, `unauthorized`, `forbidden`) is not retried; fix the access as above. When all 4 attempts fail, read helm's output in the step log, then re-run the failed jobs.
 
@@ -167,14 +167,14 @@ The release run's "Write the release notes from the changelog" step fills the dr
 `release.yml` calls [`deploy.yml`](../.github/workflows/deploy.yml) when the repository variable `DEPLOY_ENABLED` is `true`:
 
 1. **helm-checks** — lints and renders the chart (validation gate)
-2. **deploy-dev**, **deploy-qa**, **deploy-production** — `helm upgrade --install` by image digest, migrations through the per-revision Job, verify, smoke test, and a rollback to the recorded revision if verify or smoke fails
+2. **deploy-dev**, **deploy-qa**, **deploy-prod** — `helm upgrade --install` by image digest, migrations through the per-revision Job, verify, smoke test, and a rollback to the recorded revision if verify or smoke fails
 
 ### Deploys and their switches
 
 - **A push to `main` and a `v*` tag push deploy dev, then qa, while `DEPLOY_ENABLED` is `true`.** The merge of a release pull request is a push to `main`, so it deploys too, and so does every later merge until you switch it off.
 - **A change needs a deploy** when it touches the app's code, the chart or its values, a database migration, the deploy workflow or its scripts, or fixes a security finding in the running images. A change to CI, docs or tests only does not.
 - **If a merge needs a deploy, have `DEPLOY_ENABLED` on (`true`) before you merge, and switch it off (unset, the default) once its deploys are done.** Do not count on a change reaching a run that already exists; in the one case seen, it did not ([Platform Setup](./platform-setup.md#switching-deploys-off)). If you do not want a deploy, switch it off before the merge. To stop a run that exists, cancel it.
-- **A final-release `v*` tag with deploys on reaches the production job.** (An immutable tag with no pre-release suffix; a pre-release tag does not, and production starts only after dev, and qa if it runs, succeeded.) It waits for the `production` environment's reviewer, unless `DEPLOY_ENVS` is set and leaves out `production`, in which case the job is skipped and the deploy notice says so. Otherwise, if you do not want production, reject the deployment there. The run then ends as failed, although the release files (images, signatures, assets) are complete.
+- **A final-release `v*` tag with deploys on reaches the production job.** (An immutable tag with no pre-release suffix; a pre-release tag does not, and production starts only after dev, and qa if it runs, succeeded.) It waits for the `prod` environment's reviewer, unless `DEPLOY_ENVS` is set and leaves out `prod`, in which case the job is skipped and the deploy notice says so. Otherwise, if you do not want production, reject the deployment there. The run then ends as failed, although the release files (images, signatures, assets) are complete.
 - **Run one `deploy-ops` operation at a time** for an environment ([CI/CD](./ci-cd.md#one-operation-at-a-time)).
 
 ### Manual Deployment (if needed)
@@ -187,18 +187,18 @@ docker push <registry>/your-service-name-backend:1.2.3-prod-abc1234
 docker push <registry>/your-service-name-frontend:1.2.3-prod-abc1234
 
 # Deploy to production (Helm; production uses an external DB). The namespaces come from the admin
-# bootstrap, applied once (scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml;
+# bootstrap, applied once (scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml;
 # wiki/infrastructure.md).
 # An auth mode must be set first: wiki/getting-started.md#production-needs-an-auth-mode
 helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
-  -f charts/app/values.production.yaml \
-  -n your-service-name-production \
+  -f charts/app/values.prod.yaml \
+  -n your-service-name-prod \
   --set images.backend.tag=1.2.3-prod-abc1234 \
   --set images.frontend.tag=1.2.3-prod-abc1234
 
 # Verify rollout
-kubectl -n your-service-name-production rollout status deployment/your-service-name-backend
-kubectl -n your-service-name-production rollout status deployment/your-service-name-frontend
+kubectl -n your-service-name-prod rollout status deployment/your-service-name-backend
+kubectl -n your-service-name-prod rollout status deployment/your-service-name-frontend
 ```
 
 ### Deployment Verification

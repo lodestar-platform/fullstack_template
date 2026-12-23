@@ -73,8 +73,8 @@ finds and fails once, naming each field, so one refused render lists them all. C
 rendering; so does the deploy's first render, which only finds the images that run, before the
 release digests are set. Pass the same `--set` to a `helm upgrade` you run by hand.
 
-**Production rules.** With `environment: production` the render fails unless:
-- `config.ENV` is `production`, so the backend's own production checks run;
+**Production rules.** With `environment: prod` the render fails unless:
+- `config.ENV` is `prod`, so the backend's own production checks run;
 - every image the release renders has a digest (the backend and the migration Job, the frontend,
   the database client; the WAF and the Cloud SQL proxy while they are on). Your own
   `backend.extraInitContainers` too: each `image` must be `<repository>[:<tag>]@sha256:<64 hex>`;
@@ -107,7 +107,7 @@ The images' `registry` is empty in `values.yaml` too (a bare local name); the en
 the deploy set it. The renders that test `values.yaml` alone or a `ci/` file (CI's chart job,
 kubeconform, the rule tests, the unit tests) add `charts/app/ci/identity.yaml`, which no deploy reads.
 
-**Before the first production deploy**, replace what `values.production.yaml` holds as a
+**Before the first production deploy**, replace what `values.prod.yaml` holds as a
 placeholder. The deploy sets the image digests itself, so in the file:
 - `edge.hosts` (and, in gateway mode, `edge.gateway.parentRefs`): your hostnames and Gateway;
 - `config.OIDC_ISSUER` and `config.OIDC_AUDIENCE`: your identity provider's issuer (https) and the
@@ -187,7 +187,7 @@ the deployer needs no cluster-scoped rights and no RBAC rights at all.
 
 **Pull request previews** (optional, off by default; [CI/CD](./ci-cd.md#pull-request-previews)) are the environment `preview`, rendered only when you ask for it (`scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml`, on the dev cluster): one namespace `<release>-preview` for every preview release, its database namespace, a quota sized for three previews (`quotaReleases`), a quota and LimitRange in its database namespace too, for exactly three databases (`dbQuota`, `dbLimitRange`: empty, so not rendered, in every other environment), a deployer of its own, and the ServiceAccount the releases share (`sharedServiceAccount`; the chart there runs with `serviceAccount.create: false`). Its app namespace's `tier` is `preview-app` (`appTier`, equal to the chart's `namespaces.appTier`; a test keeps them equal), so the other environments' databases, which admit `app-ns`, never admit a preview's Pods. After the apply, `scripts/k8s-bootstrap.sh preview --create-secrets` (the one mode that contacts the cluster, through your kubectl) creates the database Secrets the chart's `values.preview.yaml` names, with one random password the previews share, never printed or committed; a re-run keeps them ([Pull request previews](./ci-cd.md#pull-request-previews)).
 
-**Render and apply it,** per environment (`dev`, `qa`, `production`, `preview`, or `local` for a local cluster):
+**Render and apply it,** per environment (`dev`, `qa`, `prod`, `preview`, or `local` for a local cluster):
 
 ```bash
 cd <your-clone>
@@ -340,7 +340,7 @@ accepts and that ends with `-- PostgreSQL database dump complete`, and leave no 
 Job behind.
 
 **`helm test`** (`templates/tests/release-test.yaml`) renders only with `tests.enabled` (off by
-default; `values.local.yaml` and the kind run turn it on), so no dev, qa or production release
+default; `values.local.yaml` and the kind run turn it on), so no dev, qa or prod release
 carries it. Its Jobs run the backend image's Python, restricted, as the deployer can create Jobs but
 no Pods: the backend's readiness path, `tests.apiPath` and the frontend answer 200; with the WAF on a
 benign request through it answers 200 and an XSS probe 403; and the backend's metrics port refuses
@@ -787,7 +787,7 @@ The `infra/runtime/entrypoint.sh` script is retained **only for local developmen
 - Runs the database migrations first (`python -m app.backend.db.run_migrations`; the app does not migrate itself)
 - Starts the one launcher, `python -m app.backend.serve` (Uvicorn, one process per container; Kubernetes scales pods; the same fixed options, graceful timeout and metrics server as the image)
 - Binds to `${BACKEND_HOST}:${BACKEND_PORT}`; the metrics are on `${METRICS_PORT}` (`9102`)
-- `BACKEND_RELOAD=true` turns on hot reload (a developer option; default `false` here; the launcher refuses it when `ENV` is production)
+- `BACKEND_RELOAD=true` turns on hot reload (a developer option; default `false` here; the launcher refuses it when `ENV` is prod)
 
 ### Frontend Entry
 

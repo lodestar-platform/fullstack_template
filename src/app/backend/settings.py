@@ -71,7 +71,12 @@ RATE_LIMIT_STORAGE_SCHEMES: Final[frozenset[str]] = frozenset(
     {"memory", "redis", "rediss", "redis+unix"}
 )
 
-PRODUCTION_ENVS: Final[frozenset[str]] = frozenset({"production", "prod"})
+PRODUCTION_ENVS: Final[frozenset[str]] = frozenset({"prod"})
+# The name before 5.0. It is refused: taken as any other value, it would leave the checks off.
+OLD_ENV: Final[str] = "production"
+OLD_ENV_MESSAGE: Final[str] = (
+    "ENV: the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)"
+)
 
 # A bare origin: scheme://host[:port], no path, query or trailing slash.
 _BARE_ORIGIN: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#\s]+$")
@@ -325,7 +330,7 @@ class Settings(BaseSettings):
     # --- General --------------------------------------------------------------
     ENV: str = Field(
         default="dev",
-        description="Deployment environment. `production` (or `prod`) turns on the production "
+        description="Deployment environment. `prod` turns on the production "
         "checks below; any other value leaves them off.",
     )
     LOG_LEVEL: str = Field(
@@ -334,7 +339,7 @@ class Settings(BaseSettings):
     )
     LOG_FORMAT: str = Field(
         default="",
-        description="`json` emits structured JSON logs; they are also on when ENV is production.",
+        description="`json` emits structured JSON logs; they are also on when ENV is prod.",
     )
     LOG_REQUESTS: bool = Field(
         default=False,
@@ -364,7 +369,7 @@ class Settings(BaseSettings):
     OPENAPI_URL: str | None = Field(
         default=None,
         description="Path of the OpenAPI JSON. Unset means `/api/openapi.json` (off in "
-        "production); an empty value turns it off.",
+        "prod); an empty value turns it off.",
         json_schema_extra={
             "production": "Off unless ALLOW_PRODUCTION_DOCS=true; setting it to a path "
             "without that flag is refused."
@@ -746,7 +751,11 @@ class Settings(BaseSettings):
         connection.
         """
         settings = cls(ENV="development")
-        if _EnvName().ENV.strip().lower() in PRODUCTION_ENVS:
+        env = _EnvName().ENV.strip().lower()
+        if env == OLD_ENV:
+            msg = f"invalid configuration:\n  - {OLD_ENV_MESSAGE}"
+            raise ValueError(msg)
+        if env in PRODUCTION_ENVS:
             problems = settings.database_problems()
             if problems:
                 lines = "\n".join(f"  - {p}" for p in problems)
@@ -756,7 +765,7 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        """True when ``ENV`` is ``production`` (or ``prod``), case-insensitive."""
+        """True when ``ENV`` is ``prod``, case-insensitive."""
         return self.ENV.strip().lower() in PRODUCTION_ENVS
 
     @property
@@ -1018,6 +1027,8 @@ class Settings(BaseSettings):
                     f"{name}: carries ssl or sslmode in its query, which conflicts with "
                     "DB_SSLMODE; remove it from the URL and set DB_SSLMODE (and DB_SSLROOTCERT)"
                 )
+        if self.ENV.strip().lower() == OLD_ENV:
+            problems.append(OLD_ENV_MESSAGE)
         if self.is_production:
             problems += self._production_problems()
         if problems:
@@ -1106,7 +1117,7 @@ class Settings(BaseSettings):
         return problems
 
     def _production_auth_problems(self) -> list[str]:
-        """The auth checks that apply only when ENV is production."""
+        """The auth checks that apply only when ENV is prod."""
         problems: list[str] = []
         if self.AUTH_MODE == "gateway" and not self.AUTH_PROXY_CIDRS:
             problems.append(
@@ -1123,7 +1134,7 @@ class Settings(BaseSettings):
         return problems
 
     def _tracing_problems(self) -> list[str]:
-        """The tracing checks that apply only when ENV is production."""
+        """The tracing checks that apply only when ENV is prod."""
         endpoint = self.OTEL_EXPORTER_OTLP_ENDPOINT
         if (
             self.OTEL_EXPORTER_OTLP_HEADERS is not None
@@ -1140,7 +1151,7 @@ class Settings(BaseSettings):
         return []
 
     def _production_problems(self) -> list[str]:
-        """The checks that apply only when ENV is production."""
+        """The checks that apply only when ENV is prod."""
         problems: list[str] = []
 
         problems += self.database_problems()

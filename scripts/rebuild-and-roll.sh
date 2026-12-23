@@ -33,7 +33,7 @@
 #
 # Inputs (flags)
 #   -c, --config FILE        services.yaml path   (default: alongside this script)
-#   -e, --env ENV            local|dev|qa|production — resolve namespace + image tag from
+#   -e, --env ENV            local|dev|qa|prod — resolve namespace + image tag from
 #                           the chart's values.<env>.yaml; overrides the YAML
 #                           namespace and each image's tag. services.yaml stays
 #                           pure structure — no env-specific values in it.
@@ -119,7 +119,7 @@ run_in_image() { # $1 image  $2 snippet  $3 entrypoint (default sh)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 CONFIG="${SCRIPT_DIR}/services.yaml"
-DEPLOY_ENV=""   # --env: local|dev|qa|production
+DEPLOY_ENV=""   # --env: local|dev|qa|prod
 NAMESPACE=""    # empty → use the YAML default (or, with --env, the values file)
 TAG_OVERRIDE="" # empty → keep each image's tag (or, with --env, the values file's)
 ONLY=""
@@ -146,7 +146,7 @@ print_usage() {
   cat <<'EOF'
 Usage: rebuild-and-roll.sh [options]
   -c, --config FILE     services.yaml path (default: alongside this script)
-  -e, --env ENV         local|dev|qa|production — namespace + image tag from values.<env>.yaml
+  -e, --env ENV         local|dev|qa|prod — namespace + image tag from values.<env>.yaml
   -n, --namespace NS    k8s namespace (default: from the YAML)
   -T, --tag TAG         override the image tag of every service
       --only svc1,svc2  restrict to these service keys (e.g. backend,frontend)
@@ -193,6 +193,7 @@ while [[ $# -gt 0 ]]; do
     -e | --env)
       need_value "$@"
       need_label --env "$2"
+      lib_refuse_old_env "$2"
       DEPLOY_ENV="$2"; shift 2
       ;;
     -n | --namespace)
@@ -469,7 +470,7 @@ resolve_env() {
 
   if [ -z "${TAG_OVERRIDE}" ]; then
     # Every service shares one tag per env in this chart (local→local, dev→dev,
-    # qa/production→latest); read it from the backend image as the rebuild tag.
+    # qa/prod→latest); read it from the backend image as the rebuild tag.
     local tag
     tag="$(yq_show_cause "${vf}" "${WORK}/yq.err" eval '.images.backend.tag // ""' "${vf}")" ||
       die "cannot read the image tag from ${vf} (yq's reason is above)"

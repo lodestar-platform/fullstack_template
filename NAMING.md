@@ -35,7 +35,7 @@ Dots separate the segments of a file name (`values.prod.yaml`, `.test.ts`). Each
 
 | Concept | Write | Not |
 |---|---|---|
-| deployment environment | `env` in names (`DEPLOY_ENV`). Values: `local`, `dev`, `qa`, `prod`, `preview` | `stage`, `ENV_NAME`, `HELM_ENV`, `production`, `laptop` |
+| deployment environment | `env` in names (`DEPLOY_ENV`). Values: `local`, `dev`, `qa`, `prod`, `preview` | `stage`, `ENV_NAME`, `HELM_ENV`, `prod`, `laptop` |
 | take secrets out of output | `redact` | `mask`, `scrub` (GitHub's own `::add-mask::` keeps its name) |
 | delete secret files from disk | `remove` | `scrub`, `wipe`, `redact` |
 | create / destroy the whole thing | `up` / `down` | `create`, `delete`, `teardown` as target names |

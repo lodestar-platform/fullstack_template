@@ -127,7 +127,7 @@ def api() -> Api:
     a = Api()
     a.no_release()
     a.routes[f"repos/{REPO}/releases/tags/"] = _mod().NotFoundError("HTTP 404")
-    for env in ("dev", "qa", "production"):
+    for env in ("dev", "qa", "prod", "production"):
         a.routes[f"repos/{REPO}/deployments?environment={env}"] = []
     return a
 
@@ -159,13 +159,11 @@ def test_the_latest_deployment_whose_latest_status_is_success_is_used(api: Api) 
 
 def test_any_ops_deployment_is_a_rollback_whatever_its_jobs_are_called(api: Api) -> None:
     m = _mod()
-    api.deploy(
-        "production", (9, "main", "x", f"{URL}/200/job/2"), (8, "v1", "tag", f"{URL}/100/job/1")
-    )
+    api.deploy("prod", (9, "main", "x", f"{URL}/200/job/2"), (8, "v1", "tag", f"{URL}/100/job/1"))
     api.run(200, OPS_PATH)
     images, bad, _ = m.collect(api, REPO)
     assert images == {}
-    assert bad[0]["where"] == "production"
+    assert bad[0]["where"] == "prod"
     assert ROLLBACK in bad[0]["reason"]
     assert "redeploy or inspect the cluster" in bad[0]["reason"]
     assert not any("/runs/100" in p for p in api.paths)
@@ -185,7 +183,7 @@ def test_a_rerun_of_failed_jobs_still_finds_the_artifact_of_the_first_attempt(ap
 
 def test_a_rerun_of_all_jobs_does_not_hand_new_digests_to_an_older_deployment(api: Api) -> None:
     m = _mod()
-    api.deploy("production", (7, "v1", "aaa", f"{URL}/100/job/5"))
+    api.deploy("prod", (7, "v1", "aaa", f"{URL}/100/job/5"))
     api.job(5, 100, started=T1)  # the success record is from the first attempt
     api.run(100, RELEASE_PATH)
     api.artifact(100, 1001, _digests(D1), created=T0)  # the first attempt
@@ -257,11 +255,11 @@ def test_a_release_tag_deployment_prefers_the_release_assets_over_any_artifact(a
     d = _digests(D1)
     api.routes[f"repos/{REPO}/releases/assets/1"] = d["image-digests.env"].encode()
     api.routes[f"repos/{REPO}/releases/assets/2"] = d["scan.env"].encode()
-    api.deploy("production", (5, "v1.0.0", "sss", f"{URL}/100/job/1001"))
+    api.deploy("prod", (5, "v1.0.0", "sss", f"{URL}/100/job/1001"))
     api.run(100, RELEASE_PATH)
     images, bad, _ = m.collect(api, REPO)
     assert bad == []
-    assert images[D1]["where"] == ["production"]
+    assert images[D1]["where"] == ["prod"]
     assert not any("/artifacts" in p for p in api.paths)
     assert not any(p.endswith("releases?per_page=30") for p in api.paths)  # no list of releases
 
@@ -430,3 +428,46 @@ def test_a_run_on_another_commit_or_ref_than_the_deployment_is_reported(
             "reason": "not scannable: the deploying run's commit or ref is not the deployment's",
         }
     ]
+
+
+OLD = "production (old name of prod)"
+
+
+def test_a_release_still_under_production_is_scanned_until_prod_has_one(
+    api: Api, capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.deploy("production", (7, "main", "aaa", f"{URL}/100/job/1001"))
+    api.run(100, RELEASE_PATH)
+    api.artifact(100, 1000, _digests(D1))
+    images, bad, notes = _mod().collect(api, REPO)
+    assert images[D1]["where"] == [OLD]
+    assert not bad
+    assert any(n.startswith("WARNING: ") and "wiki/upgrade-to-v5.md" in n for n in notes)
+    monkeypatch.setenv("GH_REPO", REPO)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert _mod().main(["x", str(tmp_path)], api) == 0
+    assert "::warning::prod has no successful deployment" in capsys.readouterr().out
+
+
+def test_an_unscannable_production_is_reported_under_its_old_name(api: Api) -> None:
+    api.deploy("production", (9, "main", "x", f"{URL}/200/job/2"))
+    api.run(200, OPS_PATH)
+    _, bad, _ = _mod().collect(api, REPO)
+    assert [b["where"] for b in bad] == [OLD]
+
+
+def test_production_is_ignored_once_prod_has_a_deployment(api: Api) -> None:
+    api.deploy("prod", (8, "main", "bbb", f"{URL}/101/job/1002"))
+    api.run(101, RELEASE_PATH)
+    api.artifact(101, 1001, _digests(D2))
+    images, bad, notes = _mod().collect(api, REPO)
+    assert images[D2]["where"] == ["prod"]
+    assert not bad
+    assert not any("production" in n for n in notes)
+    assert not any("environment=production" in p for p in api.paths)
+
+
+def test_with_neither_environment_deployed_nothing_is_warned(api: Api) -> None:
+    _, _, notes = _mod().collect(api, REPO)
+    assert "prod: no successful release deployment" in notes
+    assert not any("production" in n for n in notes)

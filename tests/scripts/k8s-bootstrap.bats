@@ -101,7 +101,7 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
 }
 
 @test "the release, namespace and database flags become values" {
-  run bash "${SCRIPT}" production --release acme --namespace team-a --db
+  run bash "${SCRIPT}" prod --release acme --namespace team-a --db
   [ "${status}" -eq 0 ]
   grep -qx "release=acme" "${LOG}"
   grep -qx "namespace=team-a" "${LOG}"
@@ -342,7 +342,7 @@ no_secret_values() {
 @test "the bad-argument refusals still exit 2" {
   run bash "${SCRIPT}" staging
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"unknown environment (dev, qa, production, local or preview; the text given is not printed)"* ]]
+  [[ "${output}" == *"unknown environment (dev, qa, prod, local or preview; the text given is not printed)"* ]]
   [[ "${output}" != *staging* ]]
   run bash "${SCRIPT}" qa --release 'A_b'
   [ "${status}" -eq 2 ]

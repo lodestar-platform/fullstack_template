@@ -23,7 +23,7 @@
 # The app chart then runs with namespaces.create=false and rbac.create=false (its defaults).
 # See wiki/infrastructure.md.
 #
-# Usage: k8s-bootstrap.sh <dev|qa|production|local|preview> [--release NAME] [--namespace NS] [--db|--no-db]
+# Usage: k8s-bootstrap.sh <dev|qa|prod|local|preview> [--release NAME] [--namespace NS] [--db|--no-db]
 #                         [--values FILE]... [--chart-values FILE]...
 #                         [--chart-set K=V]... [--chart-set-string K=V]...
 #        k8s-bootstrap.sh preview [--release NAME] [--namespace NS] --create-secrets
@@ -93,10 +93,11 @@ case "$1" in
   -h | --help)
     usage; exit 0
     ;;
-  dev | qa | production | local | preview)
+  dev | qa | prod | local | preview)
     DEPLOY_ENV="$1"; shift
     ;;
-  *) die "unknown environment (dev, qa, production, local or preview; the text given is not printed)" ;;
+  production) die "the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)" ;;
+  *) die "unknown environment (dev, qa, prod, local or preview; the text given is not printed)" ;;
 esac
 
 args=() files=("${DIR}/values.yaml" "${DIR}/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
@@ -271,8 +272,8 @@ if [[ "${gmp_rules}" == "true" ]]; then
   # guard, the placeholder is built in pieces (infra/adapt/adopt.sh stamps every whole copy) and
   # matched in any case.
   placeholder_repo="your-org/""your-repo"
-  if [[ "${DEPLOY_ENV}" == production ]] && grep -Eiq "runbook_url: \"[^\"]*github\\.com/${placeholder_repo}/" <<<"${cluster_rules}"; then
-    die "the ClusterRules' runbook links still use the placeholder monitoring.runbookUrl (github.com/${placeholder_repo}/...): set it in values.production.yaml (or --chart-values / --chart-set)"
+  if [[ "${DEPLOY_ENV}" == prod ]] && grep -Eiq "runbook_url: \"[^\"]*github\\.com/${placeholder_repo}/" <<<"${cluster_rules}"; then
+    die "the ClusterRules' runbook links still use the placeholder monitoring.runbookUrl (github.com/${placeholder_repo}/...): set it in values.prod.yaml (or --chart-values / --chart-set)"
   fi
 fi
 printf '%s\n%s\n' "${boot}" "${app_rbac}"

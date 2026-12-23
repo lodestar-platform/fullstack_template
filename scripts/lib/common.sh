@@ -553,6 +553,11 @@ need_label() {
   LIB_EXIT=2 die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"
 }
 
+# lib_refuse_old_env ENV — the third environment was renamed; its old name stops before anything runs.
+lib_refuse_old_env() {
+  [[ "${1:-}" != production ]] || LIB_EXIT=2 die "the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)"
+}
+
 # require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request limit,
 # and the answer must be a Kubernetes version document. This script never repeats it (client-go itself repeats a
 # request that gets a Retry-After). kubectl's own error and the answer are never printed (they hold the server's

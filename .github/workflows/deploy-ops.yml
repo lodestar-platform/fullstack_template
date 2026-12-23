@@ -9,7 +9,7 @@ on:
       environment:
         description: The environment to operate on
         type: choice
-        options: [dev, qa, production]
+        options: [dev, qa, prod]
         required: true
       operation:
         description: What to do
@@ -75,7 +75,11 @@ jobs:
         run: bash scripts/ci/mask-derived.sh
       - name: Check the environment
         run: |
-          case "${DEPLOY_ENV}" in dev|qa|production) ;; *) echo "::error::unknown environment"; exit 1 ;; esac
+          case "${DEPLOY_ENV}" in
+            dev|qa|prod) ;;
+            production) echo "::error::the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)"; exit 1 ;;
+            *) echo "::error::unknown environment"; exit 1 ;;
+          esac
       - name: Validate the rollback request
         if: inputs.operation == 'rollback'
         env:

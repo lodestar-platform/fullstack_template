@@ -157,7 +157,7 @@ failures on any new build script.
 ## 3. The cluster configuration: Helm values and `values.schema.json`
 
 **Today.** One chart, [`charts/app`](../charts/app), with one values file per environment
-(`values.dev.yaml`, `values.qa.yaml`, `values.production.yaml`, `values.preview.yaml`, `values.local.yaml`) over
+(`values.dev.yaml`, `values.qa.yaml`, `values.prod.yaml`, `values.preview.yaml`, `values.local.yaml`) over
 `values.yaml`. [`values.schema.json`](../charts/app/values.schema.json) (JSON Schema draft-07, closed objects) makes Helm refuse an unknown key or a wrong type on every `lint`, `template` and
 `install`. `templates/validate-values.yaml` refuses invalid combinations and placeholders, and CI runs `ct lint`,
 `helm lint`, helm-unittest, and kubeconform (strict, offline) over every environment's render
@@ -178,12 +178,12 @@ release lifecycle. A switch would rewrite the chart, the deploy workflow, the bo
 
 ## 4. Secrets
 
-**Decided: External Secrets with Google Secret Manager is the default for dev, qa and production.** The app Secret
+**Decided: External Secrets with Google Secret Manager is the default for dev, qa and prod.** The app Secret
 has exactly one of three sources, and two at once fail the render ([Secret sources](./security.md#secret-sources)):
 
 1. `secrets.externalSecret.enabled`: an `external-secrets.io/v1` `ExternalSecret`
    ([`templates/externalsecret.yaml`](../charts/app/templates/externalsecret.yaml)) per namespace,
-   synced from the environment's store: dev, qa and production. Each namespace has its own `SecretStore` and
+   synced from the environment's store: dev, qa and prod. Each namespace has its own `SecretStore` and
    identity, which reads only its environment's secrets
    ([GKE Cluster Setup, External Secrets](./gke-cluster-setup.md#14-the-apps-secrets-external-secrets-with-secret-manager));
 2. `secrets.existingSecret`, a Secret managed outside the chart: previews, whose bootstrap makes it;
@@ -220,10 +220,10 @@ the operator.
 
 ## 5. Deploy settings: GitHub environments and variables
 
-**Today.** [`deploy.yml`](../.github/workflows/deploy.yml) deploys through the `dev`, `qa` and `production`
+**Today.** [`deploy.yml`](../.github/workflows/deploy.yml) deploys through the `dev`, `qa` and `prod`
 environments:
 
-- Deploy rules: `dev` and `qa` take branch `main` and tag `v*`; `production` takes tag `v*` only, with a required
+- Deploy rules: `dev` and `qa` take branch `main` and tag `v*`; `prod` takes tag `v*` only, with a required
   reviewer.
 - The cloud login is Workload Identity Federation, with one deployer service account per environment and
   `id-token: write` only on the deploy jobs.
@@ -345,7 +345,7 @@ out of mise. Noted only; not assessed.
 | Python packages | uv, `uv.lock` (hashes, `exclude-newer` 7 days, hashed build backend) | keep | Already the strongest option: frozen hashed installs and a release-age span in the lock |
 | Frontend and docs-site packages | pnpm, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (was npm, `package-lock.json`, `--ignore-scripts`, `allowScripts`) | pnpm (maintainers' decision, [ADR-0045](./adr/0045-pnpm.md)); the npm-only adopt-now item is superseded | The frontend lock had no release-age floor; pnpm checks it against the lock, fails on an unreviewed build script and on a trust downgrade |
 | Cluster configuration | Helm values per environment, `values.schema.json`, strict offline renders | keep | Schema-validated chart linted per environment; the typed alternatives are pre-1.0 |
-| Secrets | three exclusive sources; External Secrets with Secret Manager in dev, qa and production | decided: External Secrets the default, OpenBao and Infisical documented (done); the docs agree, and the Sealed Secrets URL is the current one (done) | The shape was right; the docs disagreed and one install URL was dead |
+| Secrets | three exclusive sources; External Secrets with Secret Manager in dev, qa and prod | decided: External Secrets the default, OpenBao and Infisical documented (done); the docs agree, and the Sealed Secrets URL is the current one (done) | The shape was right; the docs disagreed and one install URL was dead |
 | Deploy settings | GitHub environments, variables, OIDC Workload Identity | keep | Per-environment rules and no stored cloud key |
 | Task runner | make | keep | Preinstalled, plain, and a switch would touch every file that names a target, for no security gain |
 | Git hooks | prek, local system hooks | prek (maintainers' decision, [ADR-0044](./adr/0044-prek-for-git-hooks.md)) | One locked, attested binary and no Python venv; prek is pre-1.0 |

@@ -41,7 +41,7 @@ if [[ "$method" == GET ]]; then
   elif [[ "$path" == /user/* ]]; then echo '{"id":7,"login":"alice"}'
   elif [[ "$path" == /apps/github-actions ]]; then echo '{"id":15368,"slug":"github-actions"}'
   elif [[ "$path" == /repos/o/r ]]; then echo '{"private":false,"default_branch":"main"}'
-  elif [[ "$path" == */environments/production ]]; then echo '{"protection_rules":[{"type":"required_reviewers","reviewers":[{"reviewer":{"login":"o"}}]}]}'
+  elif [[ "$path" == */environments/prod ]]; then echo '{"protection_rules":[{"type":"required_reviewers","reviewers":[{"reviewer":{"login":"o"}}]}]}'
   elif [[ "$path" == */actions/runners ]]; then echo '{"total_count":0,"runners":[]}'
   elif [[ "$path" == */variables/* || "$path" == */labels/* || "$path" == */pages ]]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1
   else echo '{}'; fi
@@ -59,7 +59,7 @@ RELEASE_APP_ID=12345
 DEPLOY_ENABLED=true
 SERVICE_NAME=demo
 ENV_dev_GCP_DEPLOYER_SA=dev-sa
-ENV_production_GCP_DEPLOYER_SA=prod-sa
+ENV_prod_GCP_DEPLOYER_SA=prod-sa
 ENVF
 }
 
@@ -102,7 +102,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   grep -q 'gh api -X POST .*/repos/o/r/rulesets' "${LOG}"
   grep -q 'BODY .*"context":"CI OK"' "${LOG}"
   grep -q 'BODY .*"actor_type":"Integration".*"actor_id":12345\|BODY .*"actor_id":12345.*"actor_type":"Integration"' "${LOG}"
-  grep -q 'gh api -X PUT .*/repos/o/r/environments/production' "${LOG}"
+  grep -q 'gh api -X PUT .*/repos/o/r/environments/prod' "${LOG}"
   grep -q 'BODY .*"prevent_self_review":false' "${LOG}"
   grep -q 'BODY .*"id":4242' "${LOG}"
   grep -q 'gh api -X POST .*/environments/dev/deployment-branch-policies' "${LOG}"
@@ -174,7 +174,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
 
 @test "the reviewer is resolved and printed; an organisation owner needs REVIEWER_USER_ID" {
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --diff
-  [[ "${output}" == *"production reviewer: o (id 4242)"* ]]
+  [[ "${output}" == *"prod reviewer: o (id 4242)"* ]]
   echo '{"id":1,"login":"o","type":"Organization"}' >"${STUB_DIR}/_users_o"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -ne 0 ]
@@ -183,7 +183,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   echo 'REVIEWER_USER_ID=7' >>"${VARS}"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"production reviewer: alice (id 7)"* ]]
+  [[ "${output}" == *"prod reviewer: alice (id 7)"* ]]
 }
 
 @test "self-hosted runners fail --apply and warn otherwise" {
@@ -224,14 +224,14 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
 
 @test "a 422 on the production reviewers degrades to a skip on a private repo" {
   echo '{"private":true,"default_branch":"main"}' >"${STUB_DIR}/_repos_o_r"
-  echo 'PUT /repos/o/r/environments/production .*reviewers' >"${STUB_DIR}/FAIL"
+  echo 'PUT /repos/o/r/environments/prod .*reviewers' >"${STUB_DIR}/FAIL"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"required reviewers on production"* ]]
+  [[ "${output}" == *"required reviewers on prod"* ]]
 }
 
 @test "a 422 on the production reviewers is an error on a public repo" {
-  echo 'PUT /repos/o/r/environments/production .*reviewers' >"${STUB_DIR}/FAIL"
+  echo 'PUT /repos/o/r/environments/prod .*reviewers' >"${STUB_DIR}/FAIL"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -eq 1 ]
   [ "$(count '"reviewers"')" -eq 1 ]
@@ -240,21 +240,21 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
 @test "a 5xx on the production reviewers never falls back to a reviewer-less PUT" {
   echo '{"private":true,"default_branch":"main"}' >"${STUB_DIR}/_repos_o_r"
   echo "gh: Server Error (HTTP 502)" >"${STUB_DIR}/FAIL_MSG"
-  echo 'PUT /repos/o/r/environments/production .*reviewers' >"${STUB_DIR}/FAIL"
+  echo 'PUT /repos/o/r/environments/prod .*reviewers' >"${STUB_DIR}/FAIL"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -eq 1 ]
-  [ "$(count 'gh api -X PUT .*environments/production')" -eq 1 ] # the one PUT, with reviewers
+  [ "$(count 'gh api -X PUT .*environments/prod')" -eq 1 ] # the one PUT, with reviewers
   [ "$(count 'gh api -X [A-Z]* .*environments/release')" -eq 0 ]
 }
 
 @test "the reviewers are read back and printed" {
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"production reviewers: o"* ]]
+  [[ "${output}" == *"prod reviewers: o"* ]]
 }
 
 @test "no reviewers on read-back: an error on a public repo, a skip on a private one" {
-  echo '{"protection_rules":[]}' >"${STUB_DIR}/_repos_o_r_environments_production"
+  echo '{"protection_rules":[]}' >"${STUB_DIR}/_repos_o_r_environments_prod"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"no required reviewers"* ]]
@@ -356,7 +356,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   [ "$(rules release)" = 'BODY {"name":"main","type":"branch"}' ]
   [ "$(rules github-pages)" = 'BODY {"name":"main","type":"branch"}' ]
   grep -qE 'gh api -X PUT .*/repos/o/r/environments/github-pages( |$)' "${LOG}"
-  [ "$(rules production)" = 'BODY {"name":"v*","type":"tag"}' ]
+  [ "$(rules prod)" = 'BODY {"name":"v*","type":"tag"}' ]
   want="$(printf '%s\n' 'BODY {"name":"main","type":"branch"}' 'BODY {"name":"v*","type":"tag"}' | sort)"
   [ "$(rules qa)" = "${want}" ]
   [ "$(rules dev)" = "${want}" ]
@@ -364,13 +364,13 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
 
 @test "environments and stale rules are backed up before they are overwritten or deleted" {
   applied_state
-  echo '{"protection_rules":[{"type":"required_reviewers","reviewers":[{"reviewer":{"login":"o"}}]}]}' >"${STUB_DIR}/_repos_o_r_environments_production"
+  echo '{"protection_rules":[{"type":"required_reviewers","reviewers":[{"reviewer":{"login":"o"}}]}]}' >"${STUB_DIR}/_repos_o_r_environments_prod"
   echo '{"branch_policies":[{"id":2,"name":"v*","type":"tag"},{"id":9,"name":"v*","type":"branch"}]}' \
-    >"${STUB_DIR}/_repos_o_r_environments_production_deployment-branch-policies"
+    >"${STUB_DIR}/_repos_o_r_environments_prod_deployment-branch-policies"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
   [ "${status}" -eq 0 ]
-  [ -n "$(find "${XDG_STATE_HOME}/github-settings-backups" -name 'repos_o_r_environments_production.json')" ]
-  [ -n "$(find "${XDG_STATE_HOME}/github-settings-backups" -name '*production_deployment-branch-policies.json')" ]
+  [ -n "$(find "${XDG_STATE_HOME}/github-settings-backups" -name 'repos_o_r_environments_prod.json')" ]
+  [ -n "$(find "${XDG_STATE_HOME}/github-settings-backups" -name '*prod_deployment-branch-policies.json')" ]
 }
 
 applied_state() {
@@ -380,11 +380,11 @@ applied_state() {
   echo '{"build_type":"workflow"}' >"${STUB_DIR}/_repos_o_r_pages"
   for v in DEPLOY_ENABLED SERVICE_NAME RELEASE_APP_ID; do echo "{\"name\":\"${v}\"}" >"${STUB_DIR}/_repos_o_r_actions_variables_${v}"; done
   echo '{"name":"GCP_DEPLOYER_SA"}' >"${STUB_DIR}/_repos_o_r_environments_dev_variables_GCP_DEPLOYER_SA"
-  echo '{"name":"GCP_DEPLOYER_SA"}' >"${STUB_DIR}/_repos_o_r_environments_production_variables_GCP_DEPLOYER_SA"
-  for e in dev qa production release github-pages; do
+  echo '{"name":"GCP_DEPLOYER_SA"}' >"${STUB_DIR}/_repos_o_r_environments_prod_variables_GCP_DEPLOYER_SA"
+  for e in dev qa prod release github-pages; do
     case "${e}" in
       dev | qa) p='[{"id":1,"name":"main","type":"branch"},{"id":2,"name":"v*","type":"tag"}]' ;;
-      production) p='[{"id":2,"name":"v*","type":"tag"}]' ;;
+      prod) p='[{"id":2,"name":"v*","type":"tag"}]' ;;
       release | github-pages) p='[{"id":1,"name":"main","type":"branch"}]' ;;
     esac
     echo "{\"branch_policies\":${p}}" >"${STUB_DIR}/_repos_o_r_environments_${e}_deployment-branch-policies"
@@ -407,15 +407,15 @@ applied_state() {
 @test "stale deployment rules are deleted, and shown as DRY-RUN DELETE under --diff" {
   applied_state
   echo '{"branch_policies":[{"id":2,"name":"v*","type":"tag"},{"id":9,"name":"v*","type":"branch"},{"id":10,"name":"*","type":"branch"}]}' \
-    >"${STUB_DIR}/_repos_o_r_environments_production_deployment-branch-policies"
+    >"${STUB_DIR}/_repos_o_r_environments_prod_deployment-branch-policies"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --diff
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"DRY-RUN DELETE /repos/o/r/environments/production/deployment-branch-policies/9"* ]]
-  [[ "${output}" == *"DRY-RUN DELETE /repos/o/r/environments/production/deployment-branch-policies/10"* ]]
+  [[ "${output}" == *"DRY-RUN DELETE /repos/o/r/environments/prod/deployment-branch-policies/9"* ]]
+  [[ "${output}" == *"DRY-RUN DELETE /repos/o/r/environments/prod/deployment-branch-policies/10"* ]]
   [[ "${output}" != *"deployment-branch-policies/2"* ]]
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
-  grep -q 'gh api -X DELETE .*/production/deployment-branch-policies/9' "${LOG}"
-  grep -q 'gh api -X DELETE .*/production/deployment-branch-policies/10' "${LOG}"
+  grep -q 'gh api -X DELETE .*/prod/deployment-branch-policies/9' "${LOG}"
+  grep -q 'gh api -X DELETE .*/prod/deployment-branch-policies/10' "${LOG}"
 }
 
 @test "the allowlist is derived from the workflows' uses lines" {
@@ -593,10 +593,10 @@ applied_state() {
 GCP_PROJECT_ID=np-project
 GKE_CLUSTER=apps-dev
 GKE_LOCATION=europe-west1
-ENV_production_GCP_PROJECT_ID=prod-project
-ENV_production_GKE_CLUSTER=apps-prod
-ENV_production_GKE_LOCATION=europe-west3
-ENV_production_GCP_WIF_PROVIDER=prod-provider
+ENV_prod_GCP_PROJECT_ID=prod-project
+ENV_prod_GKE_CLUSTER=apps-prod
+ENV_prod_GKE_LOCATION=europe-west3
+ENV_prod_GCP_WIF_PROVIDER=prod-provider
 ENV_dev_GCP_WIF_PROVIDER=np-provider
 ENVF
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}"
@@ -605,7 +605,7 @@ ENVF
     [[ "${output}" == *"DRY-RUN POST /repos/o/r/actions/variables"$'\n''{"name":"'"${pair%%=*}"'","value":"***"}'* ]]
   done
   for pair in GCP_PROJECT_ID=prod-project GKE_CLUSTER=apps-prod GKE_LOCATION=europe-west3 GCP_WIF_PROVIDER=prod-provider GCP_DEPLOYER_SA=prod-sa; do
-    [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"'"${pair%%=*}"'","value":"***"}'* ]]
+    [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/prod/variables"$'\n''{"name":"'"${pair%%=*}"'","value":"***"}'* ]]
   done
   # dev and qa get none of the production values, and qa gets no cluster variable at all
   [[ "${output}" != *"environments/dev/variables"$'\n''{"name":"GKE_CLUSTER"'* ]]
@@ -645,21 +645,21 @@ ENVF
 }
 
 @test "EDGE_API_HOST is set per environment from the vars-file" {
-  printf 'ENV_production_EDGE_API_HOST=api\nENV_dev_EDGE_API_HOST=true\n' >>"${VARS}"
+  printf 'ENV_prod_EDGE_API_HOST=api\nENV_dev_EDGE_API_HOST=true\n' >>"${VARS}"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"EDGE_API_HOST","value":"***"}'* ]]
+  [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/prod/variables"$'\n''{"name":"EDGE_API_HOST","value":"***"}'* ]]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_API_HOST","value":"***"}'* ]]
 }
 
 @test "the four deploy settings are environment variables, set from the vars-file" {
-  printf 'ENV_dev_EDGE_MODE=tunnel\nENV_dev_TRUSTED_PROXY_CIDRS=10.0.0.0/8\nENV_qa_TRUST_CF_CONNECTING_IP=false\nENV_production_SECRET_STORE_NAME=store-prod\n' >>"${VARS}"
+  printf 'ENV_dev_EDGE_MODE=tunnel\nENV_dev_TRUSTED_PROXY_CIDRS=10.0.0.0/8\nENV_qa_TRUST_CF_CONNECTING_IP=false\nENV_prod_SECRET_STORE_NAME=store-prod\n' >>"${VARS}"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_MODE","value":"***"}'* ]]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"TRUSTED_PROXY_CIDRS","value":"***"}'* ]]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/qa/variables"$'\n''{"name":"TRUST_CF_CONNECTING_IP","value":"***"}'* ]]
-  [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/production/variables"$'\n''{"name":"SECRET_STORE_NAME","value":"***"}'* ]]
+  [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/prod/variables"$'\n''{"name":"SECRET_STORE_NAME","value":"***"}'* ]]
 }
 
 @test "the printed secrets list names the identifying values that can be secrets instead" {
@@ -670,11 +670,11 @@ ENVF
   done
 }
 
-@test "an unknown ENV_production_ name is refused" {
-  echo 'ENV_production_GKE_CLUSTR=apps-prod' >>"${VARS}"
+@test "an unknown ENV_prod_ name is refused" {
+  echo 'ENV_prod_GKE_CLUSTR=apps-prod' >>"${VARS}"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"unknown environment variable ENV_production_GKE_CLUSTR"* ]]
+  [[ "${output}" == *"unknown environment variable ENV_prod_GKE_CLUSTR"* ]]
 }
 
 @test "--apply refuses a repository with SETTINGS_AS_CODE=true, before any write" {

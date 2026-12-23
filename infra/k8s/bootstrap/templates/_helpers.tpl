@@ -1,5 +1,6 @@
 {{/* The app namespace: values.namespace, else <release>-<environment> (the deploy's convention). */}}
 {{- define "bootstrap.appNamespace" -}}
+{{- if eq (toString .Values.environment) "production" }}{{- fail "the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)" }}{{- end }}
 {{- .Values.namespace | default (printf "%s-%s" .Values.release .Values.environment) -}}
 {{- end -}}
 

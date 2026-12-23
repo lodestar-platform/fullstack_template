@@ -16,7 +16,7 @@ from app.backend.settings import Settings
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
 # An environment that is invalid for the app but must not matter to a bare import.
-BAD_PRODUCTION = {"ENV": "production", "DATABASE_URL": "sqlite:///x.db", "AUTH_MODE": "ldap"}
+BAD_PRODUCTION = {"ENV": "prod", "DATABASE_URL": "sqlite:///x.db", "AUTH_MODE": "ldap"}
 
 
 def _clean_env(extra: dict[str, str]) -> dict[str, str]:
@@ -63,7 +63,7 @@ def test_importing_main_under_a_bad_environment_fails_loudly() -> None:
     assert "AUTH_MODE" in result.stderr
 
 
-@pytest.mark.parametrize("extra", [{}, {"ENV": "production"}])
+@pytest.mark.parametrize("extra", [{}, {"ENV": "prod"}])
 def test_env_docs_check_passes_whatever_the_environment(extra: dict[str, str]) -> None:
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "gen_env_docs.py"), "--check"],

@@ -108,6 +108,7 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 | `assert_non_root` | The older form of `refuse_root`, with a ❌ message. | 1 |
 | `refuse_arg ARG` | Refuses a command-line word. It prints the word only when it has the form of an option (up to the first `=`). | 2 |
 | `need_label NAME VALUE` | VALUE must be a DNS-1123 label. The message names NAME and never the refused value. | 2 |
+| `lib_refuse_old_env ENV` | Stops when ENV is `production`, the name `prod` had before 5.0. The message names `prod` and the upgrade guide. | 2 |
 
 ### Flags and questions
 

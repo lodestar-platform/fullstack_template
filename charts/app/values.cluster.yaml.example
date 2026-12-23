@@ -24,7 +24,7 @@
 #   scripts/k8s-bootstrap.sh dev | kubectl apply -f -   # once, as a cluster admin: the namespaces
 #   helm upgrade --install your-service-name charts/app \
 #     --server-side=true --force-conflicts \
-#     -f charts/app/values.dev.yaml \            # or qa / production
+#     -f charts/app/values.dev.yaml \            # or qa / prod
 #     -f charts/app/values.<your-cluster>.yaml \
 #     -n your-service-name-dev
 #   # the app Secret: External Secrets, from the store named in values.dev.yaml (wiki/gke-cluster-setup.md, §14)

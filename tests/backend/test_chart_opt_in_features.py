@@ -14,7 +14,7 @@ import yaml
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
 
 ENDPOINT = "http://collector.monitoring.svc:4318"
-ENVS = ["dev", "qa", "local", "production"]
+ENVS = ["dev", "qa", "local", "prod"]
 BACKEND = "svc-backend"
 FRONTEND = "svc-frontend"
 NEW_NAMES = ("TRACING_ENABLED", "OTEL_", "CSP_REPORT", "RATE_LIMIT_STORAGE")

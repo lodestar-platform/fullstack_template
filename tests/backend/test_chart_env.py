@@ -44,8 +44,8 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 def test_production_values_set_env_production() -> None:
-    """Without ENV=production the production validators would silently stay off."""
-    assert _config("production")["ENV"] == "production"
+    """Without ENV=prod the production validators would silently stay off."""
+    assert _config("prod")["ENV"] == "prod"
 
 
 @pytest.mark.parametrize("env", ["dev", "qa", "local"])
@@ -69,9 +69,9 @@ def test_non_production_configuration_starts_the_backend(env: str) -> None:
 
 
 def test_production_values_choose_oidc_and_pass_the_backend_checks() -> None:
-    """values.production.yaml sets oidc with a placeholder issuer and audience (the deploy guard
+    """values.prod.yaml sets oidc with a placeholder issuer and audience (the deploy guard
     refuses those); nothing else in it fails the backend's production checks."""
-    settings = _chart_settings("production")
+    settings = _chart_settings("prod")
     assert settings.AUTH_MODE == "oidc"
     assert settings.OIDC_ISSUER
     assert settings.OIDC_AUDIENCE
@@ -80,7 +80,7 @@ def test_production_values_choose_oidc_and_pass_the_backend_checks() -> None:
 def test_production_without_its_auth_mode_refuses_to_start_on_auth_alone() -> None:
     """Never anonymous by default: dropping AUTH_MODE fails, and only because of auth."""
     with pytest.raises(ValidationError) as excinfo:
-        _chart_settings("production", drop=("AUTH_MODE", "OIDC_ISSUER", "OIDC_AUDIENCE"))
+        _chart_settings("prod", drop=("AUTH_MODE", "OIDC_ISSUER", "OIDC_AUDIENCE"))
     text = str(excinfo.value)
     assert "AUTH_MODE" in text
     assert "ALLOW_ANONYMOUS" in text
@@ -89,7 +89,7 @@ def test_production_without_its_auth_mode_refuses_to_start_on_auth_alone() -> No
 
 
 def test_production_starts_once_an_auth_mode_is_added() -> None:
-    settings = _chart_settings("production", AUTH_MODE="gateway", AUTH_PROXY_CIDRS="10.20.0.0/16")
+    settings = _chart_settings("prod", AUTH_MODE="gateway", AUTH_PROXY_CIDRS="10.20.0.0/16")
     assert settings.AUTH_MODE == "gateway"
 
 
@@ -103,4 +103,4 @@ def test_the_chart_configuration_builds_a_postgres_url_from_its_parts() -> None:
 
 
 def test_production_values_do_not_opt_in_to_anonymous() -> None:
-    assert "ALLOW_ANONYMOUS" not in _config("production")
+    assert "ALLOW_ANONYMOUS" not in _config("prod")

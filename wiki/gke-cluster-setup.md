@@ -47,7 +47,7 @@ Each section starts with a tag (**Do now**, **Planned change**, or **Managed as 
         │     and a workflow file that is deploy.yml or deploy-ops.yml on main or a v* tag
         ▼
  One service account per environment    (no key file exists, ever)
-   gh-deployer-dev / -qa / -production  (each only for its own GitHub environment)
+   gh-deployer-dev / -qa / -prod        (each only for its own GitHub environment)
         ├──► GKE cluster "apps"     reach the control plane through the DNS-based endpoint;
         │                                deploy rights are Kubernetes RBAC, one Role per app namespace
         └──► Artifact Registry "apps"   optional: push images, only if you don't use GHCR
@@ -96,7 +96,7 @@ If you installed the CLI some months ago, update it with `gcloud components upda
 | Cluster name | `apps` | It hosts the template's environments, and later your other services. A neutral name, because one cluster can carry several environments; the split of 2.4 uses `apps-dev` and `apps-prod`. |
 | GitHub repository | `<you>/fullstack-template` | Created in [step 11](#11-the-github-repository). |
 | Repository visibility | **public** (recommended) | See [11.1](#111-public-or-private). It changes which GitHub security features you get for free. |
-| One cluster for every environment | yes: `dev`, `qa` and `production` are namespaces of `apps` | The cheapest setup: one zonal cluster, whose management fee the free tier covers. The trade-offs: one blast radius; a zonal control plane is briefly unavailable while it upgrades (workloads keep running); a zone outage stops all three environments. For a production cluster of its own, in the same project, repeat 6 to 9 for it and set `GKE_CLUSTER` and `GKE_LOCATION` on the `production` environment ([13.1](#131-variables-and-secrets)); a second cluster pays the management fee, about $73 a month. A cluster in the same project shares its Workload Identity pool, so read [14.2](#142-one-identity-per-namespace-limited-to-its-environment) first, and prefer the next row. |
+| One cluster for every environment | yes: `dev`, `qa` and `prod` are namespaces of `apps` | The cheapest setup: one zonal cluster, whose management fee the free tier covers. The trade-offs: one blast radius; a zonal control plane is briefly unavailable while it upgrades (workloads keep running); a zone outage stops all three environments. For a production cluster of its own, in the same project, repeat 6 to 9 for it and set `GKE_CLUSTER` and `GKE_LOCATION` on the `prod` environment ([13.1](#131-variables-and-secrets)); a second cluster pays the management fee, about $73 a month. A cluster in the same project shares its Workload Identity pool, so read [14.2](#142-one-identity-per-namespace-limited-to-its-environment) first, and prefer the next row. |
 | Production in its own project | no | The strongest split: its own Workload Identity pool, Secret Manager, deployers and tunnel, so nothing in the non-production project can reach production's secrets. See [2.4](#24-production-in-its-own-project). |
 | Spot nodes | off | Spot costs about 60 to 70 % less, but Google can reclaim a node at any time. That's fine for dev, but not for production. |
 
@@ -104,22 +104,22 @@ If you installed the CLI some months ago, update it with `gcloud components upda
 
 > **Do now,** only if you choose it in 2.3.
 
-Same-project clusters share one Workload Identity pool, and 14.2 grants Secret Manager access per namespace name. A `production` namespace anywhere in the project, even in another cluster, would therefore read production's secrets. A project of its own has a pool of its own, so that cannot happen. The two projects are built with the same guide, one after the other (the GitHub side, environment-level variables for production, is in [Platform Setup](./platform-setup.md#production-in-its-own-project)):
+Same-project clusters share one Workload Identity pool, and 14.2 grants Secret Manager access per namespace name. A `prod` namespace anywhere in the project, even in another cluster, would therefore read production's secrets. A project of its own has a pool of its own, so that cannot happen. The two projects are built with the same guide, one after the other (the GitHub side, environment-level variables for production, is in [Platform Setup](./platform-setup.md#production-in-its-own-project)):
 
 1. **Build the non-production project as written,** with the cluster named `apps-dev` (set `CLUSTER`, `SUBNET` and `KUBECONFIG` to match in 3) and only `dev` and `qa` in every loop.
-2. **Start a new terminal session for the production project** with its own variables file, so the first project's file is not overwritten: `export GKE_SETUP_FILE="${HOME}/gke-setup-production.env"`. Then repeat 3 to 10, 12 and 14 with that file. In 3, use a new `GCP_PROJECT_ID` (and the same billing account), `CLUSTER="apps-prod"`, `SUBNET="apps-prod-subnet"` and `KUBECONFIG="${HOME}/.kube/gke-apps-prod.yaml"`; the GitHub values stay. Its cluster, network, node identity, Workload Identity pool and provider, deployer, External Secrets Operator, grants and secrets are all new. The node service account is `gke-nodes@PRODUCTION_PROJECT_ID.iam.gserviceaccount.com`, with the production project's ID spelled out.
+2. **Start a new terminal session for the production project** with its own variables file, so the first project's file is not overwritten: `export GKE_SETUP_FILE="${HOME}/gke-setup-prod.env"`. Then repeat 3 to 10, 12 and 14 with that file. In 3, use a new `GCP_PROJECT_ID` (and the same billing account), `CLUSTER="apps-prod"`, `SUBNET="apps-prod-subnet"` and `KUBECONFIG="${HOME}/.kube/gke-apps-prod.yaml"`; the GitHub values stay. Its cluster, network, node identity, Workload Identity pool and provider, deployer, External Secrets Operator, grants and secrets are all new. The node service account is `gke-nodes@PRODUCTION_PROJECT_ID.iam.gserviceaccount.com`, with the production project's ID spelled out.
 3. **Edit the environment lists** of the loops that name environments, so each project holds only its own:
 
 | Where | Non-production project | Production project |
 |---|---|---|
-| 12.3, deployers and their checks | `dev qa` | `production` |
-| 12.6, the drift providers, readers and checks | `dev qa` | `production` |
-| 13.2, the bootstrap and its checks | `dev qa`, against the non-production cluster | `production`, against the production cluster |
-| 14.2, grants (and the database grants) | `dev qa` (and `dev qa` for the database namespaces) | `production` only |
-| 14.3, stores | the four `dev` and `qa` namespaces | the `production` namespace |
+| 12.3, deployers and their checks | `dev qa` | `prod` |
+| 12.6, the drift providers, readers and checks | `dev qa` | `prod` |
+| 13.2, the bootstrap and its checks | `dev qa`, against the non-production cluster | `prod`, against the production cluster |
+| 14.2, grants (and the database grants) | `dev qa` (and `dev qa` for the database namespaces) | `prod` only |
+| 14.3, stores | the four `dev` and `qa` namespaces | the `prod` namespace |
 | 14.4, secrets | the `dev` and `qa` ones | production's `stats-pass`; its `db-user` and `db-password` later |
 
-- **Point the `production` GitHub environment at it.** Set `GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`, `GCP_WIF_PROVIDER` and `GCP_DEPLOYER_SA` on the `production` environment ([13.1](#131-variables-and-secrets)); the workflows already read them per environment, so an environment value overrides the repository's. The non-production project's values stay the repository's.
+- **Point the `prod` GitHub environment at it.** Set `GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`, `GCP_WIF_PROVIDER` and `GCP_DEPLOYER_SA` on the `prod` environment ([13.1](#131-variables-and-secrets)); the workflows already read them per environment, so an environment value overrides the repository's. The non-production project's values stay the repository's.
 - **Let production pull the same images.** Production promotes the signed digest that dev and qa already ran, so its nodes must be able to read the registry the images live in. With GHCR and public images nothing is needed. With a private registry or Artifact Registry in the non-production project, grant the production project's node service account (its full email, above) the reader role on that registry, and keep the images immutable.
 - **A tunnel per cluster.** A Cloudflare Tunnel belongs to one cluster: [Cloudflare, which tunnel carries production](./cloudflare-setup.md#91-production-stays-behind-access-until-launch) says what to repeat there.
 
@@ -367,7 +367,7 @@ In a new terminal, run the [load block](#31-sign-in) first.
 |---|---|
 | the cluster name; the location type (zonal or regional); the network, subnet and secondary ranges; VPC-native networking (alias IPs); Dataplane V2 | the autoscaling limits, labels and cost allocation (in place); the machine type, the disk and spot (by adding a node pool with the new settings and removing the old one); the release channel and the maintenance window |
 
-**Sizing.** The template's own resource requests come to about 6 GiB of memory for each environment. A node has less memory for Pods than its machine type says (Google and the system Pods keep a share), so one `e2-standard-2` node (8 GiB) hosts well under one environment. The default layout puts `dev`, `qa` and `production` on this cluster: about 18 GiB for the three, plus about 2 GiB of system Pods, so about 4 to 5 such nodes once all three are deployed. 8.2 therefore starts with two nodes and lets the autoscaler grow the pool to `--max-nodes=6` as the environments deploy; the cost grows with it (section 15). Each further project or environment adds about 6 GiB, so raise `--max-nodes` (or `--machine-type`) for it first. Spot nodes cut the cost of the non-production part; production stays on regular nodes, so if you run production on this cluster, leave `--spot` off or give production a node pool of its own.
+**Sizing.** The template's own resource requests come to about 6 GiB of memory for each environment. A node has less memory for Pods than its machine type says (Google and the system Pods keep a share), so one `e2-standard-2` node (8 GiB) hosts well under one environment. The default layout puts `dev`, `qa` and `prod` on this cluster: about 18 GiB for the three, plus about 2 GiB of system Pods, so about 4 to 5 such nodes once all three are deployed. 8.2 therefore starts with two nodes and lets the autoscaler grow the pool to `--max-nodes=6` as the environments deploy; the cost grows with it (section 15). Each further project or environment adds about 6 GiB, so raise `--max-nodes` (or `--machine-type`) for it first. Spot nodes cut the cost of the non-production part; production stays on regular nodes, so if you run production on this cluster, leave `--spot` off or give production a node pool of its own.
 
 ### 8.1 Check that your gcloud knows every flag
 
@@ -509,7 +509,7 @@ kubectl delete namespace np-test
 
 Decide how traffic reaches the chart. The two modes:
 
-- **`tunnel`, this platform's choice.** Cloudflare Tunnel ([Cloudflare §8](./cloudflare-setup.md#8-cloudflare-tunnel-into-gke)): no load balancer and no public origin. Set `edge.mode: tunnel` in `charts/app/values.dev.yaml`, `values.qa.yaml` and `values.production.yaml`. Leave their hostnames (`edge.hosts`; [Infrastructure, Edge](./infrastructure.md#edge)) as the placeholders: the real domain is never committed. The deploy composes it from the GitHub environment variable `EDGE_DOMAIN` ([Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings)). The chart's default is `gateway`, and a deploy that still names the placeholder Gateway is refused. Nothing else to do on GKE now: skip the rest of 9.4. **Check:** `grep -H 'mode: tunnel' charts/app/values.{dev,qa,production}.yaml` prints three lines. (Pull request previews still use a Gateway, an internal one: [12.5](#125-optional-pull-request-previews).)
+- **`tunnel`, this platform's choice.** Cloudflare Tunnel ([Cloudflare §8](./cloudflare-setup.md#8-cloudflare-tunnel-into-gke)): no load balancer and no public origin. Set `edge.mode: tunnel` in `charts/app/values.dev.yaml`, `values.qa.yaml` and `values.prod.yaml`. Leave their hostnames (`edge.hosts`; [Infrastructure, Edge](./infrastructure.md#edge)) as the placeholders: the real domain is never committed. The deploy composes it from the GitHub environment variable `EDGE_DOMAIN` ([Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings)). The chart's default is `gateway`, and a deploy that still names the placeholder Gateway is refused. Nothing else to do on GKE now: skip the rest of 9.4. **Check:** `grep -H 'mode: tunnel' charts/app/values.{dev,qa,prod}.yaml` prints three lines. (Pull request previews still use a Gateway, an internal one: [12.5](#125-optional-pull-request-previews).)
 - **`gateway`.** A public GKE Gateway: an external load balancer (about $18 to $20 a month, see [15](#15-costs-pausing-and-teardown)), a listener certificate you manage, and Cloudflare in front as a proxied DNS record ([Cloudflare §1](./cloudflare-setup.md#1-what-you-will-build)). Do the steps below at the platform rollout, after the bootstrap ([13.2](#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) has created the namespaces; the chart isn't deployed before then.
 
 The `gateway` steps:
@@ -641,9 +641,9 @@ Sources: [Managing environments for deployment](https://docs.github.com/en/actio
      - choose **Read repository contents and packages permissions**, so each workflow asks for anything more itself;
      - untick **Allow GitHub Actions to create and approve pull requests**.
 3. **Rulesets: not now.** The `main` branch ruleset and a `v*` tag ruleset are applied by the `scripts/github-settings.sh` script *after* the first push. A hand-made `main` ruleset (a pull request required, no bypass) would refuse that first push, and a pull request isn't possible because the template history and GitHub's own commit are unrelated. The settings script also owns the required status checks (an aggregate gate job, so the names match the jobs).
-4. Under **Settings → Environments**, create `dev`, `qa` and `production`. This needs a public repo, or a private one on Pro or Team (11.1). For each, under **Deployment branches and tags**, choose **Selected branches and tags** and add the rules. GitHub's dialog defaults to the type **Branch**, so pick the type for each rule:
+4. Under **Settings → Environments**, create `dev`, `qa` and `prod`. This needs a public repo, or a private one on Pro or Team (11.1). For each, under **Deployment branches and tags**, choose **Selected branches and tags** and add the rules. GitHub's dialog defaults to the type **Branch**, so pick the type for each rule:
    - **`dev` and `qa`:** a **branch** rule `main` and a **tag** rule `v*`;
-   - **`production`:** a **tag** rule `v*` only; also add yourself as a required reviewer (public repo or Enterprise, see 11.1).
+   - **`prod`:** a **tag** rule `v*` only; also add yourself as a required reviewer (public repo or Enterprise, see 11.1).
 
    Production operations (`deploy-ops`) are dispatched from a `v*` tag ref. The settings script adds a fourth environment, `release`, for the release GitHub App key.
 5. **Public repos:** under **Settings → Code security**, turn on secret scanning, push protection and Dependabot alerts.
@@ -779,7 +779,7 @@ The member of a binding is the prefix, then `:environment:` and the environment 
 Then create the accounts and grant. Only the job of one environment, in this one repository, may act as that environment's account (the `workloadIdentityUser` binding); the second binding lets the account reach the cluster's DNS-based endpoint, which is not the right to deploy:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   sa="gh-deployer-${env}"
   gcloud iam service-accounts create "${sa}" --display-name="GitHub Actions deployer (${env})"
   gcloud iam service-accounts add-iam-policy-binding "${sa}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
@@ -805,7 +805,7 @@ Don't write these by hand: render them (13.2).
 **Check:** until the bootstrap is applied, each deployer can do nothing in the cluster. Run the check as an admin, once per environment:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   printf '%s: %s\n' "${env}" "$(kubectl auth can-i create deployments --namespace default --as="gh-deployer-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com")"
 done
 ```
@@ -1006,7 +1006,7 @@ The weekly `drift.yml` compares each environment with the render of its latest d
 One provider per environment, in the same pool, with the issuer and attribute mapping of 12.2. Each admits only `drift.yml` on `main`, in that environment's `drift-<env>` GitHub environment:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   condition="assertion.repository_owner_id=='${GH_OWNER_ID}' && assertion.repository_id=='${GH_REPO_ID}' && assertion.environment=='drift-${env}' && assertion.job_workflow_ref.matches('^${GH_REPO}/\\\\.github/workflows/drift\\\\.yml@refs/heads/main\$')"
   gcloud iam workload-identity-pools providers create-oidc "github-oidc-drift-${env}" \
     --location=global --workload-identity-pool=github \
@@ -1026,7 +1026,7 @@ assertion.repository_owner_id=='<OWNER_ID>' && assertion.repository_id=='<REPO_I
 **Check:** each stored condition names its own environment and `drift.yml` only:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   actual="$(gcloud iam workload-identity-pools providers describe "github-oidc-drift-${env}" \
     --location=global --workload-identity-pool=github --format='value(state,attributeCondition)')"
   [[ "${actual}" == ACTIVE*"environment=='drift-${env}'"*"drift\\\\.yml@refs/heads/main"* ]] \
@@ -1034,14 +1034,14 @@ for env in dev qa production; do
 done
 ```
 
-Each environment prints `condition matches` (dev, qa and production).
+Each environment prints `condition matches` (dev, qa and prod).
 
 #### 2. The drift readers
 
 A service account per environment, which only that environment's `drift-<env>` job may act as, with only the role that connects to the cluster (`$DEPLOYER_CLUSTER_ROLE`, 12.3), never `roles/container.viewer` or `roles/container.developer`:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   sa="gh-drift-${env}"
   gcloud iam service-accounts create "${sa}" --display-name="GitHub Actions drift reader (${env})"
   gcloud iam service-accounts add-iam-policy-binding "${sa}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
@@ -1055,14 +1055,14 @@ done
 **Check:** each account holds one project role, the connect role:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   printf '%s: %s\n' "${env}" "$(gcloud projects get-iam-policy "${GCP_PROJECT_ID}" --flatten=bindings \
     --filter="bindings.members:serviceAccount:gh-drift-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
     --format='value(bindings.role)' | tr '\n' ' ')"
 done
 ```
 
-Each line shows the `DEPLOYER_CLUSTER_ROLE` value and nothing else (dev, qa and production).
+Each line shows the `DEPLOYER_CLUSTER_ROLE` value and nothing else (dev, qa and prod).
 
 #### 3. The drift Role comes from the bootstrap
 
@@ -1072,7 +1072,7 @@ Set each environment's drift reader in the same file outside the repository as t
 
 ```bash
 SERVICE_NAME="your-service-name"
-for env in dev qa production; do
+for env in dev qa prod; do
   who="gh-drift-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" ns="${SERVICE_NAME}-${env}"
   printf '%s: %s %s %s %s %s\n' "${env}" \
     "$(kubectl auth can-i list deployments.apps -n "${ns}" --as="${who}")" \
@@ -1101,12 +1101,12 @@ Both lines end with `yes no no no no`.
 
 #### 4. The GitHub environments and their variables
 
-Create the environments `drift-dev`, `drift-qa` and `drift-production` (**Settings → Environments → New environment**; the settings script doesn't, as with `preview`): **no required reviewers**, so the weekly run never waits, and deployment branches limited to `main`, the one ref the providers admit. Each needs its own copy of what the render and the login read:
+Create the environments `drift-dev`, `drift-qa` and `drift-prod` (**Settings → Environments → New environment**; the settings script doesn't, as with `preview`): **no required reviewers**, so the weekly run never waits, and deployment branches limited to `main`, the one ref the providers admit. Each needs its own copy of what the render and the login read:
 
 - `DRIFT_WIF_PROVIDER` and `DRIFT_SA`, set below as variables. On a public repository, make either an environment secret instead (`gh secret set NAME --env drift-<env>`); the workflow reads `secrets.NAME || vars.NAME` ([Platform Setup](./platform-setup.md#secret-or-variable)).
 - The values the deploy of the environment it checks renders with: `EDGE_DOMAIN`, `EDGE_API_HOST`, `EDGE_MODE`, `TRUSTED_PROXY_CIDRS`, `TRUST_CF_CONNECTING_IP` and `SECRET_STORE_NAME`. The block copies each one that is a variable and lists the rest. **A value that is a secret in `<env>` cannot be read back, and a secret of `<env>` is not visible to `drift-<env>`**: set it again as a secret there (`gh secret set NAME --env drift-<env>`), for `EDGE_DOMAIN` and `TRUSTED_PROXY_CIDRS`; the other four are variables only.
 - Without `EDGE_DOMAIN` or, where the store is named by `SECRET_STORE_NAME`, without that, the render refuses the placeholder and the `Drift (<env>)` job **fails**. `TRUST_CF_CONNECTING_IP=true` without `TRUSTED_PROXY_CIDRS` and `EDGE_MODE=tunnel`, or a non-tunnel `EDGE_MODE` while the render still trusts `CF-Connecting-IP`, also fails the job. Without `EDGE_API_HOST`, `EDGE_MODE`, `TRUSTED_PROXY_CIDRS` or `TRUST_CF_CONNECTING_IP` it renders the committed values, and reports the differences (the `api` host's route and `ALLOWED_HOSTS`, the edge, the client-IP settings) every week.
-- The cluster values (`GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`) come from the repository variables, which `drift-<env>` inherits. If you made them environment secrets on `dev`, `qa` and `production`, set them as secrets on `drift-<env>` too (the login fails without them), and if production has its own project, see below.
+- The cluster values (`GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`) come from the repository variables, which `drift-<env>` inherits. If you made them environment secrets on `dev`, `qa` and `prod`, set them as secrets on `drift-<env>` too (the login fails without them), and if production has its own project, see below.
 
 With the GitHub CLI, in the lab project's session (`GKE_SETUP_FILE` names the lab project's file, not the production one from 2.4):
 
@@ -1114,7 +1114,7 @@ With the GitHub CLI, in the lab project's session (`GKE_SETUP_FILE` names the la
 source "${GKE_SETUP_FILE}"
 export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 
-for env in dev qa production; do
+for env in dev qa prod; do
   gh api -X PUT "repos/${GH_REPO}/environments/drift-${env}" \
     -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true' >/dev/null
   gh api -X POST "repos/${GH_REPO}/environments/drift-${env}/deployment-branch-policies" -f name=main -f type=branch >/dev/null
@@ -1133,13 +1133,13 @@ done
 gh variable set DRIFT_ENABLED -R "${GH_REPO}" --body true
 ```
 
-If production has a project of its own (2.4), the repository's cluster variables name the non-production cluster, so `drift-production` would log in to the wrong one. Also set its own three, with the production project's values:
+If production has a project of its own (2.4), the repository's cluster variables name the non-production cluster, so `drift-prod` would log in to the wrong one. Also set its own three, with the production project's values:
 
 ```bash
 source "${GKE_SETUP_FILE}"
 export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 for pair in "GCP_PROJECT_ID=${GCP_PROJECT_ID}" "GKE_CLUSTER=${CLUSTER}" "GKE_LOCATION=${ZONE}"; do
-  gh variable set "${pair%%=*}" --env drift-production -R "${GH_REPO}" --body "${pair#*=}"
+  gh variable set "${pair%%=*}" --env drift-prod -R "${GH_REPO}" --body "${pair#*=}"
 done
 ```
 
@@ -1149,7 +1149,7 @@ The last command turns the check on. It is a repository variable: until it is se
 
 **Check:** run **Actions → Live drift → Run workflow** from `main`. The run is green; each `Drift (<env>)` job logs in, and its summary lists the findings or says `no drift`, with what it didn't compare and why (Jobs, Helm hooks, Secrets). An environment you skipped says `skipped` and which variable is missing. Findings open or update one issue per environment, labelled `drift`.
 
-If a `Drift (<env>)` job's login is refused on the provider's attribute condition, remove `deployment: false` from the drift job's `environment:` in `drift.yml` (the jobs declare it so a drift run records no deployment). The run then records its deployments under `drift-<env>`, which no deployment lookup reads (the re-scan and the drift check ask for `dev`, `qa` and `production` by name), and the workflow's tests allow the change.
+If a `Drift (<env>)` job's login is refused on the provider's attribute condition, remove `deployment: false` from the drift job's `environment:` in `drift.yml` (the jobs declare it so a drift run records no deployment). The run then records its deployments under `drift-<env>`, which no deployment lookup reads (the re-scan and the drift check ask for `dev`, `qa` and `prod` by name), and the workflow's tests allow the change.
 
 ## 13. The end-to-end check from GitHub
 
@@ -1178,12 +1178,12 @@ source "${GKE_SETUP_FILE}"
 export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
 printf '%s\n' "GCP_PROJECT_ID=${GCP_PROJECT_ID}" "GKE_CLUSTER=${CLUSTER}" "GKE_LOCATION=${ZONE}" \
  "GCP_WIF_PROVIDER=projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github/providers/github-oidc"
-for env in dev qa production; do printf 'GCP_DEPLOYER_SA (%s)=gh-deployer-%s@%s.iam.gserviceaccount.com\n' "${env}" "${env}" "${GCP_PROJECT_ID}"; done
+for env in dev qa prod; do printf 'GCP_DEPLOYER_SA (%s)=gh-deployer-%s@%s.iam.gserviceaccount.com\n' "${env}" "${env}" "${GCP_PROJECT_ID}"; done
 ```
 
 Set them with `gh variable set NAME --env ENVIRONMENT --body VALUE -R "${GH_REPO}"`, or with the settings script's vars file ([GitHub repository settings](./github-repository-settings.md)).
 
-Also set `SERVICE_NAME` (repository variable) to your service's name. It decides the Helm release name, and the namespaces are `<SERVICE_NAME>-<env>`: `<SERVICE_NAME>-dev`, `<SERVICE_NAME>-qa` and `<SERVICE_NAME>-production`. A database namespace `<SERVICE_NAME>-<env>-db` exists only where the chart's in-cluster PostgreSQL is used (dev and qa by default); the bootstrap of 13.2 creates it. The deploy and ops workflows compute the namespace the same way, so the value must be the same everywhere.
+Also set `SERVICE_NAME` (repository variable) to your service's name. It decides the Helm release name, and the namespaces are `<SERVICE_NAME>-<env>`: `<SERVICE_NAME>-dev`, `<SERVICE_NAME>-qa` and `<SERVICE_NAME>-prod`. A database namespace `<SERVICE_NAME>-<env>-db` exists only where the chart's in-cluster PostgreSQL is used (dev and qa by default); the bootstrap of 13.2 creates it. The deploy and ops workflows compute the namespace the same way, so the value must be the same everywhere.
 
 ### 13.2 The namespaces and the deployer RBAC come from the bootstrap
 
@@ -1193,7 +1193,7 @@ Also set `SERVICE_NAME` (repository variable) to your service's name. It decides
 
 ```bash
 mkdir -p ~/platform-config
-for env in dev qa production; do
+for env in dev qa prod; do
   printf 'deployer:\n  name: gh-deployer-%s@%s.iam.gserviceaccount.com\n' "${env}" "${GCP_PROJECT_ID}" > ~/platform-config/bootstrap-values-${env}.yaml
 done
 ```
@@ -1202,7 +1202,7 @@ Then, as a cluster admin, render each environment. The command only renders:
 
 ```bash
 SERVICE_NAME="your-service-name"
-for env in dev qa production; do
+for env in dev qa prod; do
   scripts/k8s-bootstrap.sh "${env}" --release "${SERVICE_NAME}" --values "${HOME}/platform-config/bootstrap-values-${env}.yaml" > "${HOME}/platform-config/rendered-${env}.yaml"
 done
 ```
@@ -1210,7 +1210,7 @@ done
 Set `SERVICE_NAME` to the repository variable of 13.1. A server-side dry run of the file answers `NotFound` while its namespaces do not exist, because the Roles are checked inside them. **The one exception to "don't create the namespaces by hand":** to dry-run before the real apply, create them first (the apply then adds the labels):
 
 ```bash
-for ns in "${SERVICE_NAME}-dev" "${SERVICE_NAME}-dev-db" "${SERVICE_NAME}-qa" "${SERVICE_NAME}-qa-db" "${SERVICE_NAME}-production"; do
+for ns in "${SERVICE_NAME}-dev" "${SERVICE_NAME}-dev-db" "${SERVICE_NAME}-qa" "${SERVICE_NAME}-qa-db" "${SERVICE_NAME}-prod"; do
   kubectl create namespace "${ns}"
 done
 ```
@@ -1218,10 +1218,10 @@ done
 Then dry-run, and apply:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   kubectl apply --dry-run=server -f "${HOME}/platform-config/rendered-${env}.yaml"
 done
-for env in dev qa production; do
+for env in dev qa prod; do
   kubectl apply -f "${HOME}/platform-config/rendered-${env}.yaml"
 done
 ```
@@ -1231,7 +1231,7 @@ The dry run prints each object with `(server dry run)`. If you skipped the names
 Each deployer can then deploy only in its own environment's namespaces:
 
 ```bash
-for env in dev qa production; do
+for env in dev qa prod; do
   printf '%s: %s %s\n' "${env}" \
     "$(kubectl auth can-i create deployments -n "${SERVICE_NAME}-${env}" --as="gh-deployer-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com")" \
     "$(kubectl auth can-i create resourcequotas -n "${SERVICE_NAME}-${env}" --as="gh-deployer-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com")"
@@ -1248,7 +1248,7 @@ What it creates and why: [Infrastructure: namespace bootstrap](./infrastructure.
 
 There is no separate check workflow. The `check` operation of `deploy-ops.yml` does it: it checks the environment name, logs in through Workload Identity Federation, gets the cluster credentials through the DNS-based endpoint, then runs `kubectl version` and `kubectl auth can-i --list -n <SERVICE_NAME>-<env>`. It's read-only, needs no confirmation, and holds the same lock as the deploys.
 
-Run it from **Actions → Deploy operations → Run workflow**, with `operation: check` and the environment. For `production`, run it from a `v*` tag ref (the environment's branch policy refuses `main`); its first `check` therefore waits for the first `v*` tag that contains the operation, with `DEPLOY_ENABLED` still unset.
+Run it from **Actions → Deploy operations → Run workflow**, with `operation: check` and the environment. For `prod`, run it from a `v*` tag ref (the environment's branch policy refuses `main`); its first `check` therefore waits for the first `v*` tag that contains the operation, with `DEPLOY_ENABLED` still unset.
 
 **Check:** the run is green, and its log shows:
 - a server version from `kubectl version`;
@@ -1267,7 +1267,7 @@ If your images in GHCR are private, each app namespace needs a pull secret. Crea
 ```bash
 export GH_USER="your-github-user" SERVICE_NAME="your-service-name"
 read -rs GHCR_PULL_TOKEN && export GHCR_PULL_TOKEN
-for env in dev qa production; do
+for env in dev qa prod; do
   jq -n '{auths:{"ghcr.io":{auth:((env.GH_USER+":"+env.GHCR_PULL_TOKEN)|@base64)}}}' \
     | kubectl -n "${SERVICE_NAME}-${env}" create secret generic registry-credentials \
         --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson=/dev/stdin
@@ -1297,14 +1297,14 @@ In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-th
 
 > **Do now** for 14.1 to 14.5, after the bootstrap of 13.2. **Managed as code** for the IAM bindings of 14.2: you can do them by hand, or leave them to your infrastructure-as-code repository. **After the first push:** the check of 14.6.
 
-In dev, qa and production the app's Secret (`DB_USER`, `DB_PASSWORD`, `STATS_PASS`) comes from the [External Secrets Operator](https://external-secrets.io/), which reads it from Google Secret Manager and writes it into the namespace. In dev and qa, a second `ExternalSecret` writes the same `DB_PASSWORD` into the database namespace for the in-cluster PostgreSQL, so the app and the database share one value. The chart renders the `ExternalSecret`s; this section sets up what they read from. The chart's values are described in [Security, External Secrets Operator](./security.md#external-secrets-operator).
+In dev, qa and prod the app's Secret (`DB_USER`, `DB_PASSWORD`, `STATS_PASS`) comes from the [External Secrets Operator](https://external-secrets.io/), which reads it from Google Secret Manager and writes it into the namespace. In dev and qa, a second `ExternalSecret` writes the same `DB_PASSWORD` into the database namespace for the in-cluster PostgreSQL, so the app and the database share one value. The chart renders the `ExternalSecret`s; this section sets up what they read from. The chart's values are described in [Security, External Secrets Operator](./security.md#external-secrets-operator).
 
 ```text
  namespace your-service-name-dev                         Google Secret Manager
    ExternalSecret ──► SecretStore "secret-manager"           your-service-name-dev-db-user       ✓
                         │ uses the namespace's own            your-service-name-dev-db-password   ✓
                         │ ServiceAccount "external-secrets"   your-service-name-dev-stats-pass    ✓
-                        ▼                                     your-service-name-production-…      ✗
+                        ▼                                     your-service-name-prod-…      ✗
    Workload Identity principal ns/your-service-name-dev/sa/external-secrets:
    Secret Accessor only on names that start with "your-service-name-dev-" (an IAM condition)
 ```
@@ -1357,7 +1357,7 @@ grant() {
     --condition="expression=resource.name.startsWith(\"projects/${PROJECT_NUMBER}/secrets/$2\"),title=eso-$1" \
     --format=none
 }
-for env in dev qa production; do grant "${SERVICE_NAME}-${env}" "${SERVICE_NAME}-${env}-"; done
+for env in dev qa prod; do grant "${SERVICE_NAME}-${env}" "${SERVICE_NAME}-${env}-"; done
 for env in dev qa; do grant "${SERVICE_NAME}-${env}-db" "${SERVICE_NAME}-${env}-db-password"; done
 ```
 
@@ -1373,25 +1373,25 @@ gcloud projects get-iam-policy "${GCP_PROJECT_ID}" --flatten=bindings \
   --format='table(bindings.condition.title,bindings.condition.expression)'
 ```
 
-The first row is `eso-` and the namespace (for example `eso-<service>-dev`), with the condition `resource.name.startsWith("projects/<number>/secrets/<service>-dev-")`. There is one row each for qa, production, dev-db and qa-db, and no row without a condition.
+The first row is `eso-` and the namespace (for example `eso-<service>-dev`), with the condition `resource.name.startsWith("projects/<number>/secrets/<service>-dev-")`. There is one row each for qa, prod, dev-db and qa-db, and no row without a condition.
 
 ### 14.3 A store in each namespace
 
 The same manifest in every namespace of every environment: a `ServiceAccount` named `external-secrets` (the identity of 14.2; no Pod runs as it) and a `SecretStore` named `secret-manager` that uses it ([`deploy/external-secrets/secretstore-secret-manager.yaml`](../deploy/external-secrets/secretstore-secret-manager.yaml); `make k8s-schemas-check` validates it against the operator's CRDs).
 
 ```bash
-for ns in "${SERVICE_NAME}-dev" "${SERVICE_NAME}-dev-db" "${SERVICE_NAME}-qa" "${SERVICE_NAME}-qa-db" "${SERVICE_NAME}-production"; do
+for ns in "${SERVICE_NAME}-dev" "${SERVICE_NAME}-dev-db" "${SERVICE_NAME}-qa" "${SERVICE_NAME}-qa-db" "${SERVICE_NAME}-prod"; do
   kubectl apply -n "${ns}" -f deploy/external-secrets/secretstore-secret-manager.yaml
 done
 ```
 
-Then name the store in each environment's values: in `charts/app/values.dev.yaml`, `values.qa.yaml` and `values.production.yaml`, replace the placeholder `name: your-secret-store` under `secrets.externalSecret.secretStoreRef` with `secret-manager`. The deploy refuses the placeholder. A public copy that commits no store name sets the environment variable `SECRET_STORE_NAME` to `secret-manager` instead (per environment, and on `drift-<env>`); empty, the committed value decides.
+Then name the store in each environment's values: in `charts/app/values.dev.yaml`, `values.qa.yaml` and `values.prod.yaml`, replace the placeholder `name: your-secret-store` under `secrets.externalSecret.secretStoreRef` with `secret-manager`. The deploy refuses the placeholder. A public copy that commits no store name sets the environment variable `SECRET_STORE_NAME` to `secret-manager` instead (per environment, and on `drift-<env>`); empty, the committed value decides.
 
 **Check:**
 
 ```bash
 kubectl get secretstores --all-namespaces
-for ns in dev dev-db qa qa-db production; do
+for ns in dev dev-db qa qa-db prod; do
   as="gh-deployer-${ns%-db}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
   printf '%s: %s %s\n' "${ns}" \
     "$(kubectl auth can-i create externalsecrets.external-secrets.io -n "${SERVICE_NAME}-${ns}" --as="${as}")" \
@@ -1418,7 +1418,7 @@ for env in dev qa; do
     openssl rand -hex 24 | tr -d '\n' | new_secret "${SERVICE_NAME}-${env}-${key}"
   done
 done
-openssl rand -hex 24 | tr -d '\n' | new_secret "${SERVICE_NAME}-production-stats-pass"
+openssl rand -hex 24 | tr -d '\n' | new_secret "${SERVICE_NAME}-prod-stats-pass"
 ```
 
 **To change `stats-pass`,** add a version the same way (`openssl rand -hex 24 | tr -d '\n' | gcloud secrets versions add <name> --data-file=-`); the operator picks it up within the `refreshInterval` (1 hour), and the Pods read it when they next start.
@@ -1472,7 +1472,7 @@ The list runs from `<service>-dev-db-password` to `<service>-qa-stats-pass` (7 l
 
 ### 14.5 Dev cannot read a production secret
 
-Prove the conditions before a deploy relies on them: one `ExternalSecret` in the dev namespace reads a dev secret, and one asks for a production secret. The production secret must exist already, so the probe uses `production-stats-pass` (14.4), not a database secret that waits for Cloud SQL. `probe` takes a name and a remote key.
+Prove the conditions before a deploy relies on them: one `ExternalSecret` in the dev namespace reads a dev secret, and one asks for a production secret. The production secret must exist already, so the probe uses `prod-stats-pass` (14.4), not a database secret that waits for Cloud SQL. `probe` takes a name and a remote key.
 
 ```bash
 probe() {
@@ -1491,16 +1491,16 @@ spec:
 EOF
 }
 probe probe-own "${SERVICE_NAME}-dev-db-user"
-probe probe-production "${SERVICE_NAME}-production-stats-pass"
+probe probe-prod "${SERVICE_NAME}-prod-stats-pass"
 kubectl -n "${SERVICE_NAME}-dev" wait externalsecret/probe-own --for=condition=Ready --timeout=60s
-kubectl -n "${SERVICE_NAME}-dev" wait externalsecret/probe-production --for=condition=Ready=false --timeout=60s
-kubectl -n "${SERVICE_NAME}-dev" get externalsecrets probe-own probe-production
+kubectl -n "${SERVICE_NAME}-dev" wait externalsecret/probe-prod --for=condition=Ready=false --timeout=60s
+kubectl -n "${SERVICE_NAME}-dev" get externalsecrets probe-own probe-prod
 kubectl -n external-secrets logs deployment/external-secrets --tail=500 \
-  | grep '"name":"probe-production"' | grep -m1 -o 'PermissionDenied'
-kubectl -n "${SERVICE_NAME}-dev" delete externalsecret probe-own probe-production
+  | grep '"name":"probe-prod"' | grep -m1 -o 'PermissionDenied'
+kubectl -n "${SERVICE_NAME}-dev" delete externalsecret probe-own probe-prod
 ```
 
-**Check:** `probe-own` shows `SecretSynced`, READY `True`; `probe-production` shows `SecretSyncedError`, READY `False`, and the operator's log line prints `PermissionDenied` (its event only says it could not get the data). The `delete` removes both, and the Secret `probe-own` made with them (it held only the dev database user name). If `probe-own` is not `Ready` within the 60 seconds, the bindings of 14.2 may still be propagating: wait up to 7 minutes and repeat. If `probe-production` synced, a binding of 14.2 has no condition or a wrong one: fix it before any deploy.
+**Check:** `probe-own` shows `SecretSynced`, READY `True`; `probe-prod` shows `SecretSyncedError`, READY `False`, and the operator's log line prints `PermissionDenied` (its event only says it could not get the data). The `delete` removes both, and the Secret `probe-own` made with them (it held only the dev database user name). If `probe-own` is not `Ready` within the 60 seconds, the bindings of 14.2 may still be propagating: wait up to 7 minutes and repeat. If `probe-prod` synced, a binding of 14.2 has no condition or a wrong one: fix it before any deploy.
 
 ### 14.6 After the first deploy: every ExternalSecret is ready
 
@@ -1581,7 +1581,7 @@ gcloud compute networks subnets delete "${SUBNET}" --region="${REGION}" --quiet
 gcloud compute networks subnets delete apps-proxy-only --region="${REGION}" --quiet
 gcloud compute networks delete "${NETWORK}" --quiet
 gcloud iam workload-identity-pools delete github --location=global --quiet
-for env in dev qa production; do gcloud iam service-accounts delete "gh-deployer-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" --quiet; done
+for env in dev qa prod; do gcloud iam service-accounts delete "gh-deployer-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" --quiet; done
 gcloud secrets list --filter="name~/secrets/${SERVICE_NAME}-" --format='value(name.basename())' \
   | while read -r name; do gcloud secrets delete "${name}" --quiet; done
 gcloud iam service-accounts delete "${NODE_SA}" --quiet
@@ -1611,7 +1611,7 @@ Remove the project-level role bindings too (the Secret Accessor bindings of 14.2
 | 10 | Repository hardened | Settings → Actions | SHA pinning, read-only token |
 | 11 | Provider is active, with the three-part condition | step 12.2 check | `ACTIVE` |
 | 12 | CI can't deploy yet, for each of the three deployers | step 12.3 check | `no`, three times |
-| 13 | Dev can't read a production secret | step 14.5 check | `probe-production` `SecretSyncedError` |
+| 13 | Dev can't read a production secret | step 14.5 check | `probe-prod` `SecretSyncedError` |
 | 14 | End-to-end from GitHub, **after the first push** | step 13.3 | green `deploy-ops` `check` |
 | 15 | Every `ExternalSecret` synced, **after the first deploy** | step 14.6 check | `SecretSynced`, READY `True` |
 

@@ -85,13 +85,13 @@ jobs:
         run: |
           : "${CHART_DIR:?CHART_DIR is required}"
           err="${RUNNER_TEMP}/production-guard.err"
-          if helm template "${SERVICE_NAME}" "${CHART_DIR}" -f "${CHART_DIR}/values.production.yaml" --set environment=production --set config.ENV=dev > /dev/null 2> "${err}"; then
-            echo "::error::the production guard did not fire: environment=production rendered with config.ENV=dev"
+          if helm template "${SERVICE_NAME}" "${CHART_DIR}" -f "${CHART_DIR}/values.prod.yaml" --set environment=prod --set config.ENV=dev > /dev/null 2> "${err}"; then
+            echo "::error::the production guard did not fire: environment=prod rendered with config.ENV=dev"
             exit 1
           fi
-          if ! grep -q "environment is production but config.ENV" "${err}"; then
+          if ! grep -q "environment is prod but config.ENV" "${err}"; then
             echo "::error::the render failed, but not with the production guard's message:"
             cat "${err}"
             exit 1
           fi
-          echo "- production guard: a dev ENV under environment=production is refused" >> "$GITHUB_STEP_SUMMARY"
+          echo "- production guard: a dev ENV under environment=prod is refused" >> "$GITHUB_STEP_SUMMARY"

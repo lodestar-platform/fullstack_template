@@ -99,7 +99,7 @@ def test_astro_and_nextjs_have_the_same_deployment_name_and_selector(
 @pytest.mark.parametrize("extra", [(), TESTS_ON], ids=["plain", "tests-on"])
 @pytest.mark.parametrize("values", VALUES_FILES)
 def test_astro_never_calls_the_backend(helm: str, values: str, extra: tuple[str, ...]) -> None:
-    if extra and values == "values.production.yaml":
+    if extra and values == "values.prod.yaml":
         pytest.skip("production refuses the helm test hooks")
     docs = render(helm, values, *ASTRO, *extra)
     pod = frontend_deployment(docs)["spec"]["template"]

@@ -44,9 +44,9 @@ the Helm chart mounts the app Secret at `/run/secrets/app`). A real environment 
 wins over a file. A path that is not a directory stops the backend at startup, so a deploy that
 mounted nothing cannot fall back to SQLite. Unset, nothing changes.
 
-`ENV` selects the deployment environment. When it is `production` (or `prod`, case-insensitive) the
+`ENV` selects the deployment environment. When it is `prod` (case-insensitive) the
 rules in the last column are enforced at startup, and a violation stops the backend. Any other value
-leaves them off, and an unset `ENV` is `dev`. The chart's production values set `ENV=production`, so
+leaves them off, and an unset `ENV` is `dev`. The chart's production values set `ENV=prod`, so
 the rules are on there.
 
 `TRUSTED_PROXY_CIDRS` and `TRUST_CF_CONNECTING_IP` decide which forwarding headers the backend

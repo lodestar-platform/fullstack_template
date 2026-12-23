@@ -48,5 +48,5 @@ def test_the_docs_explain_production_in_its_own_project() -> None:
         "GCP_WIF_PROVIDER",
         "GCP_DEPLOYER_SA",
     ):
-        assert f"ENV_production_{name}=" in PLATFORM
+        assert f"ENV_prod_{name}=" in PLATFORM
     assert "platform-setup.md#production-in-its-own-project" in GKE

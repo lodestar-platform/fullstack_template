@@ -18,7 +18,7 @@
 #   mkcert -install && mkcert api.local app.local 127.0.0.1
 #
 # Inputs (flags)
-#   -e, --env ENV          dev|qa|production — namespace + Ingress from values.<env>.yaml
+#   -e, --env ENV          dev|qa|prod — namespace + Ingress from values.<env>.yaml
 #   -n, --namespace NS     app namespace (default: <release>-<env>)
 #       --issuer NAME      ClusterIssuer to use (default: selfsigned)
 #       --ca               also create the selfsigned ClusterIssuer (default: on)
@@ -70,7 +70,7 @@ print_usage() {
 Usage: certs-local.sh [options]
 
 Options:
-  -e, --env ENV         dev|qa|production — namespace + Ingress from values.<env>.yaml
+  -e, --env ENV         dev|qa|prod — namespace + Ingress from values.<env>.yaml
   -n, --namespace NS    app namespace (default: <release>-<env>)
       --issuer NAME     ClusterIssuer to use (default: selfsigned)
       --no-ca           assume the ClusterIssuer already exists
@@ -91,6 +91,7 @@ ORIG_ARGS=("$@") # the run banner shows the command as typed
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -e | --env)
+      lib_refuse_old_env "$2"
       DEPLOY_ENV="$2"; shift 2
       ;;
     -n | --namespace)

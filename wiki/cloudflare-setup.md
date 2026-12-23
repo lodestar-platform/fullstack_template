@@ -55,7 +55,7 @@ Every step ends with a **Check**, with the expected result in the text below it.
     │
     └── service hostnames ───►  Cloudflare Tunnel "<cluster>" ◄── outbound only ── cloudflared (2 Pods)
           dev, qa, previews: <lab-domain>                                          in the cluster
-          production: <prod-domain>                                                     │ in-cluster
+          prod: <prod-domain>                                                           │ in-cluster
                                                                                         ▼
                                                                                   app Services
 
@@ -121,7 +121,7 @@ Always **one label** under the zone. The free Universal SSL certificate covers `
 | `<SERVICE_NAME>.<prod-domain>` | the production environment | its own Access application until you launch | when the pipeline deploys it |
 | `<SERVICE_NAME>-pr-<N>.<lab-domain>` | optional pull request previews | the previews' application (9.2) | only if you turn previews on ([CI/CD, Pull request previews](./ci-cd.md#pull-request-previews)) |
 
-The deploy composes the dev, qa and production host from the `EDGE_DOMAIN` of each GitHub environment (9.3), so no real domain is ever committed.
+The deploy composes the dev, qa and prod host from the `EDGE_DOMAIN` of each GitHub environment (9.3), so no real domain is ever committed.
 
 Pages such as `/about` are paths on the app's host, never hosts of their own.
 
@@ -481,7 +481,7 @@ Cloudflare doesn't yet offer keyless login from GitHub Actions the way Google's 
 1. **One token per job.** A token can do one thing, on one account or zone.
 2. **Every token expires.** Set a TTL of, for example, 12 months, and put a renewal reminder in your calendar a week before it.
 3. **Prove each token against the endpoint it will actually call.** A token can verify as "active" and still be refused (`403`) by the API it was made for, depending on its owner type and permissions.
-4. **Keep tokens in GitHub as environment secrets.** Each token belongs to the GitHub environment that uses it, for example `production`, so only jobs that passed that environment's approval can read it. A repository-wide secret would be readable by every workflow.
+4. **Keep tokens in GitHub as environment secrets.** Each token belongs to the GitHub environment that uses it, for example `prod`, so only jobs that passed that environment's approval can read it. A repository-wide secret would be readable by every workflow.
 
 ### 7.1 The tokens you need
 
@@ -605,7 +605,7 @@ export GKE_SETUP_FILE="${GKE_SETUP_FILE:-${GKE_SETUP_ENV:-${HOME}/gke-setup.env}
 printf '%s\n' "${GKE_SETUP_FILE}"
 ```
 
-For the production cluster in its own project (9.1), the line must print the production file, for example `gke-setup-production.env`: if it prints the lab file, stop, set the right one with `export GKE_SETUP_FILE=...`, and print it again. Otherwise the token would be stored in the wrong project.
+For the production cluster in its own project (9.1), the line must print the production file, for example `gke-setup-prod.env`: if it prints the lab file, stop, set the right one with `export GKE_SETUP_FILE=...`, and print it again. Otherwise the token would be stored in the wrong project.
 
 **First check whether the secret and the grant exist already.** The first command prints the secret's name, or an error that it is not found. The second prints the condition of every grant that gives this service account access to secrets, and nothing if there is none. Any grant whose expression holds `cloudflared-` will do, whatever its title:
 
@@ -970,7 +970,7 @@ On a Spot lab cluster you can accept it: the alert tells you, and the tunnel ret
 
 ### 9.1 Production stays behind Access until launch
 
-Dev and qa are covered by the lab wildcard (8.4). Production lives on the production domain, which has no wildcard, so give its host its own application **before** its route exists. **Zero Trust → Access controls → Applications → Create new application → Self-hosted and private → Add public hostname**: destination **Public DNS**, subdomain `<SERVICE_NAME>`, domain `<prod-domain>`, policy `owner` (the dropdown reads **Add current policies** on a new application), and under **Details** the name `<service>-production` (the field defaults to the subdomain: set it). Fill the subdomain: an empty one is the apex. At launch, delete this application and only this one (9.6). Skip this step if you use only the lab domain. Open the saved application, copy the address of its page, and record the ID after `/self-hosted/` (as in 8.4: not an ID from the policies table):
+Dev and qa are covered by the lab wildcard (8.4). Production lives on the production domain, which has no wildcard, so give its host its own application **before** its route exists. **Zero Trust → Access controls → Applications → Create new application → Self-hosted and private → Add public hostname**: destination **Public DNS**, subdomain `<SERVICE_NAME>`, domain `<prod-domain>`, policy `owner` (the dropdown reads **Add current policies** on a new application), and under **Details** the name `<service>-prod` (the field defaults to the subdomain: set it). Fill the subdomain: an empty one is the apex. At launch, delete this application and only this one (9.6). Skip this step if you use only the lab domain. Open the saved application, copy the address of its page, and record the ID after `/self-hosted/` (as in 8.4: not an ID from the policies table):
 
 ```bash
 source ~/cloudflare-setup.env
@@ -1061,9 +1061,9 @@ The first prints `302` and a `cloudflareaccess.com` URL: anonymous visitors go t
 |---|---|---|
 | `dev` | `<lab-domain>` | `<SERVICE_NAME>-dev.<lab-domain>` |
 | `qa` | `<lab-domain>` | `<SERVICE_NAME>-qa.<lab-domain>` |
-| `production` | `<prod-domain>` | `<SERVICE_NAME>.<prod-domain>` |
+| `prod` | `<prod-domain>` | `<SERVICE_NAME>.<prod-domain>` |
 
-Set it once per environment. With only the lab domain, the blocks below skip the `production` line by themselves, because `DOMAIN` is empty. The `drift-<env>` environments of the optional live-drift check don't exist yet; [GKE 12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity) sets the same value in them when you create them. Pass the repository explicitly.
+Set it once per environment. With only the lab domain, the blocks below skip the `prod` line by themselves, because `DOMAIN` is empty. The `drift-<env>` environments of the optional live-drift check don't exist yet; [GKE 12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity) sets the same value in them when you create them. Pass the repository explicitly.
 
 **On a public repository, set it as a secret.** Anyone can read the logs there, and a variable is printed in clear; GitHub masks a secret ([Secret or variable](./platform-setup.md#secret-or-variable)):
 
@@ -1073,7 +1073,7 @@ if gke_load && [ -n "${GH_REPO}" ] && [ -n "${LAB_DOMAIN}" ]; then
   gh secret set EDGE_DOMAIN --env dev --body "${LAB_DOMAIN}" -R "${GH_REPO}"
   gh secret set EDGE_DOMAIN --env qa --body "${LAB_DOMAIN}" -R "${GH_REPO}"
   if [ -n "${DOMAIN}" ]; then
-    gh secret set EDGE_DOMAIN --env production --body "${DOMAIN}" -R "${GH_REPO}"
+    gh secret set EDGE_DOMAIN --env prod --body "${DOMAIN}" -R "${GH_REPO}"
   fi
 fi
 ```
@@ -1086,12 +1086,12 @@ if gke_load && [ -n "${GH_REPO}" ] && [ -n "${LAB_DOMAIN}" ]; then
   gh variable set EDGE_DOMAIN --env dev --body "${LAB_DOMAIN}" -R "${GH_REPO}"
   gh variable set EDGE_DOMAIN --env qa --body "${LAB_DOMAIN}" -R "${GH_REPO}"
   if [ -n "${DOMAIN}" ]; then
-    gh variable set EDGE_DOMAIN --env production --body "${DOMAIN}" -R "${GH_REPO}"
+    gh variable set EDGE_DOMAIN --env prod --body "${DOMAIN}" -R "${GH_REPO}"
   fi
 fi
 ```
 
-Each command prints a confirmation line. Set only one of the two: a secret wins over a variable of the same name. If you set the variable first on a public repository, delete it once the secret is set (`gh variable delete EDGE_DOMAIN --env dev -R "${GH_REPO}"`, and the same for `qa` and `production`), and delete the logs of the runs that printed it.
+Each command prints a confirmation line. Set only one of the two: a secret wins over a variable of the same name. If you set the variable first on a public repository, delete it once the secret is set (`gh variable delete EDGE_DOMAIN --env dev -R "${GH_REPO}"`, and the same for `qa` and `prod`), and delete the logs of the runs that printed it.
 
 The settings script can set the variables from its vars file, as `ENV_dev_EDGE_DOMAIN` and so on ([GitHub repository settings](./github-repository-settings.md)); it never sets a secret. The optional backend-only `api` host has its own variable, `EDGE_API_HOST`: see [9.5](#95-optional-the-api-host). Leave it empty for now.
 
@@ -1119,7 +1119,7 @@ fi
 - `TRUST_CF_CONNECTING_IP: "true"` only because `cloudflared` is the only way in.
 - The same four settings can come from GitHub environment variables instead of the committed values, so a public copy commits none of them: `EDGE_MODE` (`tunnel`), `TRUSTED_PROXY_CIDRS` (the range above), `TRUST_CF_CONNECTING_IP` (`true`) and `SECRET_STORE_NAME` ([GKE 14.3](./gke-cluster-setup.md#143-a-store-in-each-namespace)). Set them per environment (`gh variable set EDGE_MODE --env dev --body tunnel -R "${GH_REPO}"`), and on `drift-<env>` too. Empty, the committed values decide, exactly as before. The deploy refuses a value that is not one of the forms (it names the variable, never the value), `TRUST_CF_CONNECTING_IP=true` without `EDGE_MODE=tunnel` and `TRUSTED_PROXY_CIDRS`, a range with host bits, a `/0`, or ranges that together cover a whole address family, and an `EDGE_MODE` other than `tunnel` while the rendered configuration still trusts `CF-Connecting-IP` (any spelling of true; set `TRUST_CF_CONNECTING_IP` to `false`) ([`deploy-settings-lib.sh`](../scripts/ci/deploy-settings-lib.sh)). Committing the values stays the way for an adopter whose repository is private. On a public repository, make `TRUSTED_PROXY_CIDRS` an environment secret as well (`gh secret set TRUSTED_PROXY_CIDRS --env dev -R "${GH_REPO}"` asks for the value); with `EDGE_DOMAIN` a secret, leave `DEPLOY_URL` unset, since the deployments page shows it to everyone and it holds the host.
 - Unless its `EDGE_DOMAIN` is an environment secret (then leave `DEPLOY_URL` unset: the URL holds the host and the deployments page shows it to everyone), set the `DEPLOY_URL` variable of each environment to `https://` and its host, so GitHub links the deployment ([Platform Setup](./platform-setup.md#variables-and-secrets)).
-- The dev, qa and production smoke tests run through a port-forward, so they need no Access token. Only previews do, because they test through the public URL (9.2).
+- The dev, qa and prod smoke tests run through a port-forward, so they need no Access token. Only previews do, because they test through the public URL (9.2).
 
 ### 9.4 Route the service through the tunnel
 
@@ -1133,7 +1133,7 @@ EDGE_HOST="${SERVICE_NAME}-${ENVIRONMENT}.${LAB_DOMAIN}"
 .tools/bin/helm install "${SERVICE_NAME}" charts/app --dry-run=client --namespace "${SERVICE_NAME}-${ENVIRONMENT}" -f "charts/app/values.${ENVIRONMENT}.yaml" --set edge.mode=tunnel --set "edge.hosts.root=${EDGE_HOST}" | sed -n '/^NOTES:/,$p'
 ```
 
-For production, set `ENVIRONMENT="production"` and `EDGE_HOST="${SERVICE_NAME}.${DOMAIN}"`. After a deploy, `helm get notes <release> -n <namespace>` prints the same table.
+For production, set `ENVIRONMENT="prod"` and `EDGE_HOST="${SERVICE_NAME}.${DOMAIN}"`. After a deploy, `helm get notes <release> -n <namespace>` prints the same table.
 
 For the default values, the NOTES for dev read as follows (the ports are the chart's defaults, `config.BACKEND_PORT` and `config.FRONTEND_PORT`; always copy yours from NOTES):
 
@@ -1158,11 +1158,11 @@ The pipe inside the table cell is escaped for Markdown only: enter `^/api(/|$)`.
 |---|---|---|
 | dev | `<SERVICE_NAME>-dev.<lab-domain>` | `^/api(/\|$)` to the backend; empty to the frontend |
 | qa | `<SERVICE_NAME>-qa.<lab-domain>` | the same two, in the namespace `<SERVICE_NAME>-qa` |
-| production | `<SERVICE_NAME>.<prod-domain>` | the same two, in the namespace `<SERVICE_NAME>-production` |
+| prod | `<SERVICE_NAME>.<prod-domain>` | the same two, in the namespace `<SERVICE_NAME>-prod` |
 
 The Service URL of each is `http://<release>-backend.<namespace>.svc.cluster.local:<port>` or `http://<release>-frontend.<namespace>.svc.cluster.local:<port>`; with the WAF on (`waf.enabled`), the backend routes point at the WAF Service instead, and NOTES prints that.
 
-**Add them,** after the host's Access application exists (8.4 for dev and qa, 9.1 for production). In the tunnel's **Routes** tab, **Add route → Published application**, once per line of NOTES, in NOTES' order and the catch-all last:
+**Add them,** after the host's Access application exists (8.4 for dev and qa, 9.1 for prod). In the tunnel's **Routes** tab, **Add route → Published application**, once per line of NOTES, in NOTES' order and the catch-all last:
 
 The form has these fields (the names may differ a little):
 
@@ -1279,8 +1279,8 @@ If the deploy fails with `403` or `Authentication error`, the token lacks a perm
 
 > This is your **site repository's** setting, not the template's: no template workflow reads `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID` (see [Platform Setup](./platform-setup.md#used-by-a-site-repository-not-by-the-template)).
 
-1. In your site repository on GitHub, create an environment named `production`. On a public repository this is free, with an approval gate. A private repository needs GitHub Pro or Team for environments, and Enterprise for required reviewers; see [GKE guide 11.1](./gke-cluster-setup.md#111-public-or-private).
-2. Add `CLOUDFLARE_API_TOKEN` as an **environment secret** of `production`, and `CLOUDFLARE_ACCOUNT_ID` as a repository **variable** (it isn't a secret). Pass the repository to `gh` explicitly with `-R <owner>/<repo>` if you use it, never through the `GH_REPO` variable of another guide.
+1. In your site repository on GitHub, create an environment named `prod`. On a public repository this is free, with an approval gate. A private repository needs GitHub Pro or Team for environments, and Enterprise for required reviewers; see [GKE guide 11.1](./gke-cluster-setup.md#111-public-or-private).
+2. Add `CLOUDFLARE_API_TOKEN` as an **environment secret** of `prod`, and `CLOUDFLARE_ACCOUNT_ID` as a repository **variable** (it isn't a secret). Pass the repository to `gh` explicitly with `-R <owner>/<repo>` if you use it, never through the `GH_REPO` variable of another guide.
 
 ## 11. HSTS, once everything is HTTPS
 
@@ -1364,7 +1364,7 @@ unset CF_API_TOKEN
 
 The first prints `false`, the second `0`.
 
-Store the two keys as `production` environment secrets in whichever repository runs the backup job (optional, and not used by any template workflow). The pipeline work wires that up.
+Store the two keys as `prod` environment secrets in whichever repository runs the backup job (optional, and not used by any template workflow). The pipeline work wires that up.
 
 ## 13. Final checklist and the values to hand over
 

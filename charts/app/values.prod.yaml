@@ -1,13 +1,13 @@
 # Production. Managed DB (internal Postgres disabled), the app Secret from the External Secrets
 # Operator (secrets below).
-environment: production
+environment: prod
 
 global:
   # Pull images from the private registry. Create a docker-registry secret of this
   # name in the production namespace first, e.g.:
   #   kubectl create secret docker-registry registry-credentials \
   #     --docker-server=registry.your-domain.example --docker-username=<user> \
-  #     --docker-password=<token> -n your-service-name-production
+  #     --docker-password=<token> -n your-service-name-prod
   imagePullSecrets:
     - registry-credentials
 
@@ -27,7 +27,7 @@ images:
   waf: {repository: your-service-name-waf, tag: latest, registry: registry.your-domain.example, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
 
 config:
-  ENV: production
+  ENV: prod
   DEBUG: "false"
   LOG_LEVEL: WARNING
   # TLS to the managed database. Production refuses disable/require unless the DB host is loopback
@@ -36,7 +36,7 @@ config:
   # set database.tls.caSecret (an existing Secret with the CA certificate) below. It is left empty
   # here on purpose, so a missing CA fails loudly at the first connection. See wiki/database.md.
   DB_SSLMODE: verify-full
-  # An auth mode is REQUIRED in production: with ENV=production the backend refuses to start on
+  # An auth mode is REQUIRED in production: with ENV=prod the backend refuses to start on
   # AUTH_MODE=none, and the chart refuses to render it (unless ALLOW_ANONYMOUS is "true"). oidc is
   # set here because it works behind every edge mode (cloudflare-access needs Cloudflare Access in
   # front); oidc and cloudflare-access are the production modes, gateway and bearer reference modes
@@ -95,5 +95,5 @@ secrets:
   externalSecret:
     enabled: true
     secretStoreRef: {name: your-secret-store, kind: SecretStore}
-    remoteKeyTemplate: "your-service-name-production-{key}"   # Secret Manager: <service>-<env>-<key>
+    remoteKeyTemplate: "your-service-name-prod-{key}"   # Secret Manager: <service>-<env>-<key>
     remoteProperty: ""

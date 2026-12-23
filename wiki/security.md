@@ -129,7 +129,7 @@ the backend's own `/api/docs/init.js`. The backend sends this page's CSP itself,
 and `style-src`, with no `'unsafe-inline'` anywhere; every other page keeps the nonce-only policy.
 `/api/docs` can be disabled with `API_DOCS_URL=` (empty). The machine-readable schema at `/api/openapi.json` is
 unaffected by that and stays available for non-browser consumers regardless of the interactive page.
-With `ENV=production` both are
+With `ENV=prod` both are
 off unless `ALLOW_PRODUCTION_DOCS=true` (see
 [Environment Variables](./environment-variables.md#backend-settings)).
 
@@ -146,8 +146,8 @@ FastAPI dependency, which resolves a `Principal` per request.
 |-------------|-----------|-------------|
 | `oidc` | **Production mode.** `Authorization: Bearer <jwt>` from an OpenID Connect provider, verified against the provider's JWKS. | The service verifies every token itself; see [OIDC](#oidc-mode). |
 | `cloudflare-access` | **Production mode.** The Cloudflare Access application token in the `Cf-Access-Jwt-Assertion` header, verified against the team's keys and the application's AUD tag. | The service verifies every token itself; see [Cloudflare Access](#cloudflare-access-mode). |
-| `none` *(default)* | Auth disabled; the dependency yields an anonymous principal. Reference CRUD is open. With `ENV=production` it is refused unless `ALLOW_ANONYMOUS=true`. | N/A — opt-in only. |
-| `gateway` *(reference)* | Identity is read from a header injected by the auth proxy (`AUTH_USER_ID_HEADER`, default `X-Authenticated-User-Id`; roles from `AUTH_ROLES_HEADER`, default `X-Authenticated-User-Roles`, comma-separated), and only when the direct TCP peer is inside `AUTH_PROXY_CIDRS`. Any other peer, a missing or blank header, or a header sent twice → `401`. | Who sent the header decides, not who can reach the port. API requests must reach the backend through the auth proxy, which must strip client copies: see [the identity trust boundary](#the-identity-trust-boundary). With `ENV=production` an empty `AUTH_PROXY_CIDRS` is refused at startup. |
+| `none` *(default)* | Auth disabled; the dependency yields an anonymous principal. Reference CRUD is open. With `ENV=prod` it is refused unless `ALLOW_ANONYMOUS=true`. | N/A — opt-in only. |
+| `gateway` *(reference)* | Identity is read from a header injected by the auth proxy (`AUTH_USER_ID_HEADER`, default `X-Authenticated-User-Id`; roles from `AUTH_ROLES_HEADER`, default `X-Authenticated-User-Roles`, comma-separated), and only when the direct TCP peer is inside `AUTH_PROXY_CIDRS`. Any other peer, a missing or blank header, or a header sent twice → `401`. | Who sent the header decides, not who can reach the port. API requests must reach the backend through the auth proxy, which must strip client copies: see [the identity trust boundary](#the-identity-trust-boundary). With `ENV=prod` an empty `AUTH_PROXY_CIDRS` is refused at startup. |
 | `bearer` *(reference)* | Identity from an HMAC-signed JWT bearer token verified with a shared secret (`AUTH_JWT_SECRET`, algorithm `AUTH_JWT_ALGORITHM`, default `HS256`, subject claim `AUTH_JWT_USER_ID_CLAIM`, default `sub`). Missing/invalid → `401`. | A shared secret for internal or test use, **not** end-user identity: whoever holds it can mint any identity. |
 
 `gateway` and `bearer` are **reference modes**; use `oidc` or `cloudflare-access` in production.
@@ -860,7 +860,7 @@ Sensitive data is stored in Kubernetes Secrets:
 
 | Secret | Contents |
 |--------|----------|
-| `your-service-name-secret` (app namespace; synced by the External Secrets Operator in dev, qa and production, the chart's own locally) | DB_USER, DB_PASSWORD, STATS_PASS |
+| `your-service-name-secret` (app namespace; synced by the External Secrets Operator in dev, qa and prod, the chart's own locally) | DB_USER, DB_PASSWORD, STATS_PASS |
 | `your-service-name-db-password` (database namespace, with the in-cluster PostgreSQL and the External Secrets Operator: dev and qa) | password (the app's DB_PASSWORD, synced from the same remote key) |
 | `your-service-name-db-credentials` (database namespace, with the in-cluster PostgreSQL) | username, database, and the password with the chart's own Secret (local) |
 
@@ -870,7 +870,7 @@ The app Secret (`DB_USER`, `DB_PASSWORD`, `STATS_PASS`) has exactly one source, 
 
 | Source | Set | Renders | Used by |
 |---|---|---|---|
-| External Secrets Operator | `secrets.externalSecret.enabled` | an `ExternalSecret` (and the database's, with the in-cluster PostgreSQL) | dev, qa and production |
+| External Secrets Operator | `secrets.externalSecret.enabled` | an `ExternalSecret` (and the database's, with the in-cluster PostgreSQL) | dev, qa and prod |
 | a Secret you manage | `secrets.existingSecret` (one made by hand, [Sealed Secrets](#sealed-secrets), SOPS) | nothing | previews (the preview bootstrap creates it) |
 | the chart's own Secret | `secrets.dbPassword` or `secrets.statsPass` (from the gitignored `values.secret.yaml`) | a `Secret` | local and kind |
 
@@ -905,7 +905,7 @@ secrets:
       STATS_PASS: stats-pass
 ```
 
-`values.dev.yaml`, `values.qa.yaml` and `values.production.yaml` turn it on with the store name as a placeholder,
+`values.dev.yaml`, `values.qa.yaml` and `values.prod.yaml` turn it on with the store name as a placeholder,
 `your-secret-store`, which `guards.rejectPlaceholders` refuses at deploy time. Add a key (for example
 `RATE_LIMIT_STORAGE: rate-limit-storage`) to sync it too.
 
@@ -954,14 +954,14 @@ role() {   # role <namespace> <path it may read>; the role and the policy are na
   bao write "auth/kubernetes/role/$1" bound_service_account_names=external-secrets \
     bound_service_account_namespaces="$1" token_policies="$1" audience=openbao token_ttl=10m
 }
-for env in dev qa production; do role "$SERVICE_NAME-$env" "$SERVICE_NAME/$env/*"; done
+for env in dev qa prod; do role "$SERVICE_NAME-$env" "$SERVICE_NAME/$env/*"; done
 for env in dev qa; do role "$SERVICE_NAME-$env-db" "$SERVICE_NAME/$env/db-password"; done
 ```
 
 Set the namespace's role in its store (`role: your-service-name-<env>`, or `your-service-name-<env>-db` in a database
 namespace). **Check:** `kubectl get secretstores
 --all-namespaces` shows `openbao` READY `True` in each namespace; an `ExternalSecret` in dev that names
-`your-service-name/production/db-user`, or one in `your-service-name-dev-db` that names `your-service-name/dev/db-user`,
+`your-service-name/prod/db-user`, or one in `your-service-name-dev-db` that names `your-service-name/dev/db-user`,
 shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the kind test proves.
 
 **Migrating from Secret Manager**, one environment at a time, dev first:
@@ -1000,7 +1000,7 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    }
    revoke "$SERVICE_NAME-$env" "$SERVICE_NAME-$env-"
    kubectl -n "$SERVICE_NAME-$env" delete secretstore secret-manager
-   if [ "$env" != production ]; then
+   if [ "$env" != prod ]; then
      revoke "$SERVICE_NAME-$env-db" "$SERVICE_NAME-$env-db-password"
      kubectl -n "$SERVICE_NAME-$env-db" delete secretstore secret-manager
    fi
@@ -1054,7 +1054,7 @@ printf '%s' "$CLIENT_SECRET" | kubectl -n "$ns" create secret generic infisical-
 unset CLIENT_SECRET
 ```
 
-**Check:** the store is READY `True`; a copy of it with `environmentSlug: production` and dev's client does not
+**Check:** the store is READY `True`; a copy of it with `environmentSlug: prod` and dev's client does not
 sync (the identity has no access there).
 
 ### Sealed Secrets
@@ -1079,7 +1079,7 @@ kubectl apply -f sealed-secret.yaml
 - **Never commit secrets** — use the External Secrets Operator (or a Secret you manage), and GitHub environment secrets for the deploy's own credentials
 - **Rotate regularly** — Especially `STATS_PASS`, database passwords
 - **Use environment-scoped secrets** — For deployment secrets, on the GitHub Environment of the job that needs them, never repository-wide
-- **Gate the environments** — `production` is limited to `v*` tags and needs a reviewer (see [GitHub repository settings](./github-repository-settings.md))
+- **Gate the environments** — `prod` is limited to `v*` tags and needs a reviewer (see [GitHub repository settings](./github-repository-settings.md))
 
 ---
 

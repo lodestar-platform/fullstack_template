@@ -26,7 +26,7 @@ OVERRIDES = {
 }
 # What every render gets: each optional object, and the objects the bootstrap also makes.
 EVERYTHING = (*ALL_ON, "--set", "serviceAccount.create=true", "--set", "rbac.create=true")
-VALUES = ("values.dev.yaml", "values.production.yaml", "values.preview.yaml")
+VALUES = ("values.dev.yaml", "values.prod.yaml", "values.preview.yaml")
 INSTANCE = "app.kubernetes.io/instance"
 WORKLOADS = ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob")
 
@@ -35,7 +35,7 @@ def external(values: str, fullname: str) -> set[tuple[str, str]]:
     """The objects the chart expects from outside: who makes them is in the comment."""
     return {
         # production's app Secret: the operator, secrets.sh or External Secrets
-        *([("Secret", f"{fullname}-secret")] if values == "values.production.yaml" else []),
+        *([("Secret", f"{fullname}-secret")] if values == "values.prod.yaml" else []),
         # the previews' two Secrets: k8s-bootstrap.sh preview --create-secrets
         *(
             [("Secret", "preview-app-secret"), ("Secret", "preview-db-password")]
@@ -207,7 +207,7 @@ def test_every_reference_points_into_the_render(
     ("values", "releases"),
     [
         ("values.dev.yaml", ("shop", "other")),
-        ("values.production.yaml", ("shop", "shop-api")),
+        ("values.prod.yaml", ("shop", "shop-api")),
         ("values.preview.yaml", (f"{TODAY}-pr-7", f"{TODAY}-pr-8")),
     ],
 )
@@ -239,7 +239,7 @@ def _selects(selector: dict[str, Any], labels: dict[str, str]) -> bool:
     ("values", "releases"),
     [
         ("values.dev.yaml", ("shop", "other")),
-        ("values.production.yaml", ("shop", "shop-api")),
+        ("values.prod.yaml", ("shop", "shop-api")),
         ("values.preview.yaml", (f"{TODAY}-pr-7", f"{TODAY}-pr-8")),
     ],
 )
@@ -248,7 +248,7 @@ def test_the_network_policies_of_one_release_select_no_pod_of_another(
 ) -> None:
     # Every selector of a policy: the Pods it guards and the peers it admits. default-deny alone
     # selects every Pod of the namespace, the other release's too.
-    tests = "false" if values == "values.production.yaml" else "true"  # production refuses them
+    tests = "false" if values == "values.prod.yaml" else "true"  # production refuses them
     args = (*ALL_ON, "--set", f"waf.enabled={waf}", "--set", f"tests.enabled={tests}")
     renders = [(r, render(helm, values, r, *args)) for r in releases]
     for (release, mine), (_, theirs) in (renders, renders[::-1]):
@@ -268,7 +268,7 @@ def test_the_network_policies_of_one_release_select_no_pod_of_another(
 def test_every_pod_carries_its_release_as_instance(helm: str, values: str) -> None:
     # The NetworkPolicies select by it: a Pod without it would get the default-deny and no allow.
     args = list(EVERYTHING)
-    if values != "values.production.yaml":
+    if values != "values.prod.yaml":
         # helm test's two Jobs, the second with a peer's own instance label, which must not win
         args += [
             "--set",

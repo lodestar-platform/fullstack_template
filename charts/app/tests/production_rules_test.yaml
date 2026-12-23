@@ -1,4 +1,4 @@
-suite: production rules (environment production) and the placeholder digests and auth the deploy guard refuses
+suite: production rules (environment prod) and the placeholder digests and auth the deploy guard refuses
 release:
   name: svc
   namespace: app
@@ -6,10 +6,10 @@ templates:
   - validate-values.yaml
 values:
   - ../ci/identity.yaml
-  - ../values.production.yaml
+  - ../values.prod.yaml
 tests:
   # ---- the production values as committed ----
-  - it: values.production.yaml renders without the deploy guard (CI, the bootstrap)
+  - it: values.prod.yaml renders without the deploy guard (CI, the bootstrap)
     asserts:
       - notFailedTemplate: {}
 
@@ -18,7 +18,7 @@ tests:
     set: {images: {backend: {digest: ""}}}
     asserts:
       - failedTemplate:
-          errorPattern: 'environment is production but images\.backend\.digest is empty'
+          errorPattern: 'environment is prod but images\.backend\.digest is empty'
 
   - it: a frontend image without a digest is refused
     set: {images: {frontend: {digest: ""}}}
@@ -56,7 +56,7 @@ tests:
     set: {backend: {extraInitContainers: [{name: own-sidecar, image: "busybox:1.36"}]}}
     asserts:
       - failedTemplate:
-          errorPattern: 'environment is production but backend\.extraInitContainers\[0\]\.image \("busybox:1\.36"\) has no digest'
+          errorPattern: 'environment is prod but backend\.extraInitContainers\[0\]\.image \("busybox:1\.36"\) has no digest'
 
   - it: an extra init container without an image is refused
     set: {backend: {extraInitContainers: [{name: own-sidecar}]}}
@@ -110,7 +110,7 @@ tests:
     set: {postgresql: {enabled: true}, secrets: {existingSecret: ""}, externalDatabase: {enabled: false}}
     asserts:
       - failedTemplate:
-          errorPattern: 'environment is production but postgresql\.enabled is true'
+          errorPattern: 'environment is prod but postgresql\.enabled is true'
 
   - it: no managed database at all is refused
     set: {externalDatabase: {enabled: false}}
@@ -185,8 +185,8 @@ tests:
       - failedTemplate:
           errorPattern: 'config\.AUTH_MODE is "magic", which is not one of none, gateway, bearer, oidc, cloudflare-access'
 
-  - it: ENV is read as the backend reads it (trimmed, lower-cased), so " Production " is production
-    set: {config: {ENV: " Production "}}
+  - it: ENV is read as the backend reads it (trimmed, lower-cased), so " PROD " is prod
+    set: {config: {ENV: " PROD "}}
     asserts:
       - notFailedTemplate: {}
 
@@ -406,7 +406,7 @@ tests:
     set: {tests: {enabled: true}}
     asserts:
       - failedTemplate:
-          errorPattern: 'environment is production but tests\.enabled is true\. The helm test hooks .* set tests\.enabled=false'
+          errorPattern: 'environment is prod but tests\.enabled is true\. The helm test hooks .* set tests\.enabled=false'
 
   # ---- the runbook link under the deploy guard (the rules render) ----
   # The placeholder link is set in mixed case (owner and repository names ignore case, and so does the

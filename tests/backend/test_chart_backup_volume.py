@@ -25,9 +25,7 @@ from tests.backend.test_chart_production_guard import CHART, find_helm, require_
 CLAIM = "svc-pg-backup-pvc"
 # The values files that run the backups: production's database is managed, and a preview's is a
 # throwaway one (values.preview.yaml turns the backups off).
-BACKUP_VALUES = [
-    v for v in VALUES_FILES if v not in {"values.production.yaml", "values.preview.yaml"}
-]
+BACKUP_VALUES = [v for v in VALUES_FILES if v not in {"values.prod.yaml", "values.preview.yaml"}]
 
 
 @pytest.fixture(scope="module")

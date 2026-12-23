@@ -366,7 +366,7 @@ property: {{ . | quote }}
 {{/*
    Name of the app DB secret the backend + migration consume (DB_USER / DB_PASSWORD
    / STATS_PASS): chart.fullname-secret, which the chart creates from the values (local)
-   or the ExternalSecret syncs (dev, qa, production), else secrets.existingSecret, a
+   or the ExternalSecret syncs (dev, qa, prod), else secrets.existingSecret, a
    Secret managed outside the chart with the same keys (previews) — so the reference
    is always satisfied.
 */}}

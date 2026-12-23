@@ -56,7 +56,7 @@ identity.
 | File | Why |
 |---|---|
 | `project.yaml` | the project's name, the default release name of the scripts, `make` and the workflows |
-| `charts/app/values.dev.yaml`, `values.qa.yaml`, `values.production.yaml` | images, registry, hosts, secret names; in production also the database host and the runbook link |
+| `charts/app/values.dev.yaml`, `values.qa.yaml`, `values.prod.yaml` | images, registry, hosts, secret names; in production also the database host and the runbook link |
 | `charts/app/values.preview.yaml` | images, registry, host and ServiceAccount of the previews |
 | `charts/app/values.cluster.yaml.example` | the start of your own environment file |
 | `deploy/external-secrets/secretstore-openbao.yaml` | the store's role is the namespace's name |
@@ -73,7 +73,7 @@ refuses each until you set your provider's issuer and the API's audience.
 
 **Running it again** with other values replaces the earlier ones. What it replaces is the placeholder, or the value the
 files hold now: the name in `project.yaml` and in the production images, the domain of the
-production host (a conduct address under another domain stays), the registries of the dev and production images, the repository of `docs-site/site.json` and of the
+production host (a conduct address under another domain stays), the registries of the dev and prod images, the repository of `docs-site/site.json` and of the
 runbook link, and the owner in `CODEOWNERS`. A value of your own that differs from those (another host, another
 registry for one environment) stays. `project.yaml` always takes `SERVICE_NAME`.
 

@@ -10,9 +10,9 @@
     "fullnameOverride": { "type": "string", "description": "Replaces the release name in object names (chart.fullname). Set the bootstrap's fullname to the same value (infra/k8s/bootstrap). Refused for a pull request preview." },
 
     "environment": {
-      "description": "Deploy environment. Drives ENV, config, and which value-set is in force.",
+      "description": "Deploy environment. Drives ENV, config, and which value-set is in force. production is the old name of prod: listed so that the guard refuses it with its own message.",
       "type": "string",
-      "enum": ["dev", "qa", "production", "local", "preview"]
+      "enum": ["dev", "qa", "prod", "local", "preview", "production"]
     },
 
     "global": {

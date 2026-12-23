@@ -21,7 +21,7 @@ It ensures:
 ## Features
 
 - **Consistent Architecture**: Backend (FastAPI), Frontend (Next.js 16, which serves its own static assets), and an edge in one of three modes (Gateway API, Ingress or a tunnel)
-- **Kubernetes Deployment**: Helm chart with per-env values (dev/qa/production/local), HPA, PDB, NetworkPolicy
+- **Kubernetes Deployment**: Helm chart with per-env values (dev/qa/prod/local), HPA, PDB, NetworkPolicy
 - **Developer Experience**: Makefile shortcuts, run scripts, `.env` support, local K8s via kind/minikube
 - **Code Quality & Security**: Ruff, Mypy, Pytest, CodeQL, gitleaks, supply-chain (digest-pin, typosquat scan, OpenVEX, CI self-check; keyless image signing + SLSA provenance), and on `main` and `v*` tags a CycloneDX SBOM per image (Syft), a blocking vulnerability scan (Grype) and a licence check (Grant)
 - **Containerization**: Docker, Podman, buildx builds
@@ -39,7 +39,7 @@ It ensures:
 ├── Dockerfile.frontend     # Frontend image (Next.js standalone)
 ├── Dockerfile.frontend-astro  # Static frontend image (Astro site, served by a small Caddy build)
 ├── Dockerfile.waf          # Optional WAF image (Envoy + the pinned Coraza Wasm)
-├── charts/app/  # Helm chart (dev/qa/production/local via values.<env>.yaml)
+├── charts/app/  # Helm chart (dev/qa/prod/local via values.<env>.yaml)
 ├── .github/                # GitHub Actions workflows, composite actions, helper scripts
 ├── Makefile
 ├── pyproject.toml
@@ -132,17 +132,17 @@ step by step, in [Local Deployment (minikube)](wiki/local-development-minikube.m
 # Production needs an auth mode first: wiki/getting-started.md#production-needs-an-auth-mode
 # Once per environment, as a cluster admin: the namespaces, quota and deployer RBAC (wiki/infrastructure.md).
 # The values file keeps your deployer's name outside the clone: wiki/gke-cluster-setup.md#132
-scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl diff -f -
-scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl apply -f -
+scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml | kubectl diff -f -
+scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml | kubectl apply -f -
 # Production refuses an image without a digest (the release's image-digests.env has them)
 helm upgrade --install your-service-name ./charts/app --server-side=true --force-conflicts \
-  -f ./charts/app/values.production.yaml \
-  --namespace your-service-name-production --wait --wait-for-jobs \
+  -f ./charts/app/values.prod.yaml \
+  --namespace your-service-name-prod --wait --wait-for-jobs \
   --set images.backend.digest=sha256:<backend digest> --set images.frontend.digest=sha256:<frontend digest>
 
 # Verify rollout
-kubectl -n your-service-name-production rollout status deployment/your-service-name-backend
-kubectl -n your-service-name-production rollout status deployment/your-service-name-frontend
+kubectl -n your-service-name-prod rollout status deployment/your-service-name-backend
+kubectl -n your-service-name-prod rollout status deployment/your-service-name-frontend
 ```
 
 ### D) Docker Compose (full local stack)

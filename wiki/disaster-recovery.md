@@ -109,7 +109,7 @@ The template has no maintenance mode: writes stop when the backend loses its dat
    run the bad migration again on the clone. Ship a release that reverts the migration (and the code that needs it),
    or the last good release's code; under the [expand/contract policy](./database.md#expandcontract-policy) the
    previous release's code runs on the older schema.
-4. **Prepare the cutover.** In `values.production.yaml`, change the values that name the database
+4. **Prepare the cutover.** In `values.prod.yaml`, change the values that name the database
    ([Database, TLS to the database](./database.md#tls-to-the-database)): `cloudSqlProxy.instanceConnectionName`
    with the Auth Proxy, or `externalDatabase.host` (and `externalDatabase.egressCIDR` if the range differs) for a
    direct or Private Service Connect connection; a new server CA in `database.tls.caSecret` for the direct paths.

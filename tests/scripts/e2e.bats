@@ -95,8 +95,8 @@ teardown() {
   run bash "${SCRIPT}" --help
   [ "${status}" -eq 0 ]
   [[ "${output}" == "Usage: e2e.sh [action] [options]"* ]]
-  [[ "${output}" == *"./scripts/e2e.sh render --env production"* ]]
-  [[ "${output}" == *"deploy and all take local, dev, qa, production"* ]]
+  [[ "${output}" == *"./scripts/e2e.sh render --env prod"* ]]
+  [[ "${output}" == *"deploy and all take local, dev, qa, prod"* ]]
   [[ "${output}" == *"render and verify take every environment with a values file"* ]]
   [ ! -s "${STUB_LOG}" ]
 }
@@ -303,11 +303,11 @@ teardown() {
 }
 
 @test "render with a managed database expects no StatefulSet" {
-  STUB_PG=false run bash "${SCRIPT}" render --env production
+  STUB_PG=false run bash "${SCRIPT}" render --env prod
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"StatefulSet absent (managed DB)"*"FAIL"*"unexpected StatefulSet count=1"* ]]
   sed -i '/StatefulSet/d;/runAsUser/d' "${MANIFEST}"
-  STUB_PG=false run bash "${SCRIPT}" render --env production
+  STUB_PG=false run bash "${SCRIPT}" render --env prod
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"StatefulSet absent (managed DB)"*"PASS"* ]]
   [[ "${output}" == *"non-root Postgres (999)"*"WARN"*"managed DB"* ]]
@@ -535,7 +535,7 @@ print(r.stdout + r.stderr); print("rc=%d port=%d" % (r.returncode, p))' "${SCRIP
 }
 
 @test "verify with a managed database skips the postgres pod and warns about the external secret" {
-  STUB_PG=false STUB_PW="" run bash "${SCRIPT}" verify --env production
+  STUB_PG=false STUB_PW="" run bash "${SCRIPT}" verify --env prod
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"postgres Running"*"WARN"*"managed DB (external)"* ]]
   [[ "${output}" == *"app secret present"*"WARN"*"external"* ]]

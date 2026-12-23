@@ -77,7 +77,7 @@ frontend:
 # ---- Images ---------------------------------------------------------------
 # registry: "" => bare `repository:tag` (the local overlay trick: kubelet finds
 # the node-daemon image with imagePullPolicy: IfNotPresent). Set a registry for
-# dev/qa/production, in values.<env>.yaml.
+# dev/qa/prod, in values.<env>.yaml.
 #
 # digest: optional immutable pin. When set (production, via CI) the ref renders as
 # `repository@sha256:<digest>` instead of `repository:tag` (see chart.image). Keep
@@ -315,7 +315,7 @@ config:
   AUTH_PROXY_CIDRS: ""
 
 # ---- Secret (app) -> DB_USER / DB_PASSWORD / STATS_PASS -------------------
-# dev, qa and production take it from the External Secrets Operator (externalSecret below, on in
+# dev, qa and prod take it from the External Secrets Operator (externalSecret below, on in
 # their values.<env>.yaml); local and kind take the chart's own Secret; previews take the Secret the
 # preview bootstrap creates (secrets.existingSecret). wiki/security.md, Secret sources.
 #
@@ -756,7 +756,7 @@ monitoring:
     excludeHandlers: '.*/(health|healthz|readyz|livez|metrics)$'
   # Every alert's runbook_url is <runbookUrl>#<the alert's section>: one `### <AlertName>` per
   # alert under "Alerts" in wiki/operations-runbook.md. Required while the alert rules render: set
-  # your repository's copy in values.<env>.yaml. values.production.yaml holds the placeholder, which
+  # your repository's copy in values.<env>.yaml. values.prod.yaml holds the placeholder, which
   # infra/adapt/adopt.sh stamps with REPOSITORY and guards.rejectPlaceholders refuses in production.
   runbookUrl: ""
   alerts:

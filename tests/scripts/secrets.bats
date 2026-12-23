@@ -854,12 +854,12 @@ esac'
   local chart="${BATS_TEST_TMPDIR}/chart" action
   mkdir -p "${chart}"
   printf 'fullnameOverride: ""\n' >"${chart}/values.yaml"
-  printf 'fullnameOverride: kept-name\n' >"${chart}/values.production.yaml"
+  printf 'fullnameOverride: kept-name\n' >"${chart}/values.prod.yaml"
   for action in "delete -n ns1 --yes" "update -n ns1 --key A=b" "show -n ns1"; do
     # shellcheck disable=SC2086 # the words of one command line
     LIB_BREAK_GLASS=secrets-delete LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" ${action}
     [ "${status}" -eq 2 ]
-    [[ "${output}" == *"values.production.yaml sets fullnameOverride"*"--env"*"--secret"* ]]
+    [[ "${output}" == *"values.prod.yaml sets fullnameOverride"*"--env"*"--secret"* ]]
     run ! grep -q "^kubectl" "${STUB_LOG}"
   done
   LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" update -n ns1 -s named --key A=b --dry-run
