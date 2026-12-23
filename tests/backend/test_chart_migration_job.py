@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The migration Job is a plain release resource, one per revision: not a Helm hook."""
 
 from __future__ import annotations
@@ -159,7 +159,7 @@ def test_the_job_is_kept_when_a_rollback_removes_the_revision() -> None:
 
 
 def test_a_release_named_like_the_chart_gives_the_documented_job_name() -> None:
-    assert _job(release="your-service-name")["metadata"]["name"] == "your-service-name-migrate-r1"
+    assert _job(release="myservice")["metadata"]["name"] == "myservice-migrate-r1"
 
 
 def test_notes_use_the_same_name_helper_as_the_job() -> None:

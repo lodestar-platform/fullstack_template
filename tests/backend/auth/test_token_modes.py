@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The token-verifying auth modes (``oidc``) end to end, against a local JWKS.
 
 Every rejection is a 401 problem with a generic detail and ``WWW-Authenticate`` carrying

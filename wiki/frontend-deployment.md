@@ -1,5 +1,7 @@
 # Frontend Deployment
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 How the Next.js frontend is built, served, and deployed in production. For the static Astro site, and for switching
 a release between the two, see [Choosing a frontend](./frontend-choice.md).
 
@@ -284,7 +286,7 @@ These are read at server startup:
 - [ ] Build succeeds (`pnpm run build`)
 - [ ] Environment variables are configured
 - [ ] `NEXT_PUBLIC_API_URL` points to the correct backend (Ingress host)
-- [ ] Helm chart renders for the target env (`helm template your-service-name charts/app -f charts/app/values.<env>.yaml`)
+- [ ] Helm chart renders for the target env (`helm template <release> charts/app -f charts/app/values.<env>.yaml`)
 
 ### Post-Deploy (Kubernetes)
 

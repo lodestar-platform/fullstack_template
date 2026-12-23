@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """deploy-env.sh's discovery render, against the real chart: it finds exactly the images that run.
 
 values.prod.yaml pins every app image to the placeholder digest, so the discovery render shows
@@ -94,7 +94,7 @@ def _run(  # noqa: PLR0913 - the script's inputs
         "WORK_DIR": str(tmp),
         "SMOKE_WAIT_TRIES": "1",
         "SMOKE_WAIT_SLEEP": "0",
-        "SERVICE_NAME": "your-service-name",
+        "SERVICE_NAME": "myservice",
         "DEPLOY_ENV": env,
         "STUB_HISTORY": history,
         "STUB_OLD": str(tmp / "old.yaml"),
@@ -152,7 +152,7 @@ def test_a_renamed_chart_deploys_and_other_object_names_stop_naming_the_database
 ) -> None:
     """The real helm: the release holds this chart's dev render, the new chart is named `app`, which
     renames nothing. Other object names (fullnameOverride) stop the deploy."""
-    release = "your-service-name"
+    release = "myservice"
     dev = ["-f", str(CHART / "values.dev.yaml"), "--namespace", f"{release}-dev"]
     old = subprocess.run(
         [helm, "template", release, str(CHART), *dev],

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The probe and metrics paths the limiter and the host check skip are the ones the chart uses."""
 
 from __future__ import annotations

@@ -110,7 +110,7 @@ canary "missing schema" $'apiVersion: example.test/v1\nkind: Widget\nmetadata: {
 
 # A floor on the default render's resource count: a render that produced nothing validates clean.
 # When the default render gains or loses objects on purpose, set the floor to the new count:
-#   helm template your-service-name charts/app -f charts/app/ci/identity.yaml | grep -c '^kind:'
+#   helm template myservice charts/app -f charts/app/ci/identity.yaml | grep -c '^kind:'
 DEFAULT_RENDER_FLOOR=27
 # values.yaml and the ci/ files hold no host or repository: ci/identity.yaml gives the placeholder ones.
 # It goes first, so an environment's own values win over it.

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The migration runner's four states: at head, behind, ahead of this release, multiple heads."""
 
 from __future__ import annotations

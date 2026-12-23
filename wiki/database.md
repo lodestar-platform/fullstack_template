@@ -1,5 +1,7 @@
 # Database
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 PostgreSQL setup, SQLAlchemy models, Alembic migrations, soft-delete pattern, and Kubernetes database deployment.
 
 ---
@@ -542,8 +544,8 @@ For production, use a managed PostgreSQL service (AWS RDS, GCP Cloud SQL, Azure 
 apiVersion: v1
 kind: Secret
 metadata:
-  name: your-service-name-db-external
-  namespace: your-service-name-db
+  name: <release>-db-external
+  namespace: <release>-<environment>
 type: Opaque
 stringData:
   host: "your-rds-endpoint.rds.amazonaws.com"
@@ -658,16 +660,16 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-backend-to-db
-  namespace: your-service-name-db
+  namespace: <release>-<environment>-db
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: your-service-name-postgresql
+      app.kubernetes.io/name: <release>-postgresql
   ingress:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: your-service-name
+              kubernetes.io/metadata.name: <release>
       ports:
         - protocol: TCP
           port: 5432

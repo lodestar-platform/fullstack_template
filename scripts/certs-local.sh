@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # ===========================================================================
 # certs-local.sh — wire self-signed TLS for local HTTPS (cert-manager)
 # ===========================================================================

@@ -1,5 +1,7 @@
 # Troubleshooting
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Common issues and solutions for local development, Kubernetes, Docker, and CI/CD.
 
 ---
@@ -195,13 +197,13 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 **Debug**:
 ```bash
 # Check pod status and events
-kubectl -n your-service-name-<env> describe pod <pod-name>
+kubectl -n <release>-<env> describe pod <pod-name>
 
 # Check logs
-kubectl -n your-service-name-<env> logs <pod-name>
+kubectl -n <release>-<env> logs <pod-name>
 
 # Check previous container logs (if restarted)
-kubectl -n your-service-name-<env> logs <pod-name> --previous
+kubectl -n <release>-<env> logs <pod-name> --previous
 ```
 
 ### ImagePullBackOff
@@ -220,7 +222,7 @@ kubectl -n your-service-name-<env> logs <pod-name> --previous
 **Debug**:
 ```bash
 # Check pod events
-kubectl -n your-service-name-<env> describe pod <pod-name>
+kubectl -n <release>-<env> describe pod <pod-name>
 
 # Test registry access (the images have no curl or shell): from a machine logged in with the same credentials
 docker manifest inspect <registry>/<image>:<tag>
@@ -240,11 +242,11 @@ which mounts the backup volume read-only:
 
 ```bash
 # List the dumps, the newest first
-kubectl -n your-service-name-<env>-db exec your-service-name-postgresql-0 -- ls -1t /backup
+kubectl -n <release>-<env>-db exec <release>-postgresql-0 -- ls -1t /backup
 
 # Copy one: the target is a file name
 mkdir -p backups && chmod 700 backups
-(umask 077; kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./backups/<dump>.sql.gz)
+(umask 077; kubectl -n <release>-<env>-db cp <release>-postgresql-0:/backup/<dump>.sql.gz ./backups/<dump>.sql.gz)
 ```
 
 ### The upgrade to v5 conflicts in hundreds of files
@@ -298,13 +300,13 @@ removes the cluster.
 kubectl -n <edge-namespace> get pods
 
 # Check the edge object (HTTPRoutes in gateway mode, the Ingress in ingress mode)
-kubectl -n your-service-name-<env> describe httproute,ingress
+kubectl -n <release>-<env> describe httproute,ingress
 
 # Check services
-kubectl -n your-service-name-<env> get svc
+kubectl -n <release>-<env> get svc
 
 # Test the backend directly (its image has no curl: the stdlib probe of its HEALTHCHECK, which calls /healthz)
-kubectl -n your-service-name-<env> exec <backend-pod> -- python -m app.backend.healthcheck
+kubectl -n <release>-<env> exec <backend-pod> -- python -m app.backend.healthcheck
 ```
 
 ### `e2e.sh`: port is busy (exit 2)
@@ -341,20 +343,20 @@ kubectl -n your-service-name-<env> exec <backend-pod> -- python -m app.backend.h
 | Issue | Solution |
 |-------|----------|
 | Secret missing | Create or update the database credentials secret |
-| Wrong hostname | Use Kubernetes DNS: `your-service-name-postgresql.your-service-name-<env>-db.svc.cluster.local` |
+| Wrong hostname | Use Kubernetes DNS: `<release>-postgresql.<release>-<env>-db.svc.cluster.local` |
 | NetworkPolicy blocking | Check NetworkPolicy allows backend → database |
 | PostgreSQL not ready | Check PostgreSQL pod status and logs |
 
 **Debug**:
 ```bash
 # Check database pod
-kubectl -n your-service-name-<env>-db get pods
+kubectl -n <release>-<env>-db get pods
 
 # Check secret
-kubectl -n your-service-name-<env> get secret your-service-name-secret   # or secrets.existingSecret
+kubectl -n <release>-<env> get secret <release>-secret   # or secrets.existingSecret
 
 # Test connectivity from backend
-kubectl -n your-service-name-<env> exec <backend-pod> -- \
+kubectl -n <release>-<env> exec <backend-pod> -- \
   python -c "import asyncpg; print('OK')"
 ```
 
@@ -373,13 +375,13 @@ kubectl -n your-service-name-<env> exec <backend-pod> -- \
 **Debug**:
 ```bash
 # Check HPA
-kubectl -n your-service-name-<env> describe hpa your-service-name-backend
+kubectl -n <release>-<env> describe hpa <release>-backend
 
 # Check metrics server
 kubectl -n kube-system get pods -l k8s-app=metrics-server
 
 # Check pod metrics
-kubectl -n your-service-name-<env> top pods
+kubectl -n <release>-<env> top pods
 ```
 
 ### Rollout Stuck
@@ -397,13 +399,13 @@ kubectl -n your-service-name-<env> top pods
 **Debug**:
 ```bash
 # Check rollout status
-kubectl -n your-service-name-<env> rollout status deployment/your-service-name-backend
+kubectl -n <release>-<env> rollout status deployment/<release>-backend
 
 # Check pod events
-kubectl -n your-service-name-<env> get events --sort-by='.lastTimestamp'
+kubectl -n <release>-<env> get events --sort-by='.lastTimestamp'
 
 # Roll back the release if stuck (Helm owns the Deployments: see the operations runbook's rollback)
-helm rollback your-service-name <N> -n your-service-name-<env> --wait --server-side=true --force-conflicts
+helm rollback <release> <N> -n <release>-<env> --wait --server-side=true --force-conflicts
 ```
 
 ---
@@ -584,7 +586,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 ```bash
 # Check the deploy job logs in the repository's Actions tab
 # Render the chart to inspect what will be applied (Helm-native)
-helm template your-service-name charts/app -f charts/app/values.<environment>.yaml
+helm template <release> charts/app -f charts/app/values.<environment>.yaml
 
 # Test kubectl access
 kubectl --context=<context> get namespaces
@@ -830,16 +832,16 @@ pnpm --version
 
 ```bash
 # Check all resources in namespace
-kubectl -n your-service-name-<env> get all
+kubectl -n <release>-<env> get all
 
 # Check pod status
-kubectl -n your-service-name-<env> get pods -o wide
+kubectl -n <release>-<env> get pods -o wide
 
 # Check events (last 10)
-kubectl -n your-service-name-<env> get events --sort-by='.lastTimestamp' | tail -10
+kubectl -n <release>-<env> get events --sort-by='.lastTimestamp' | tail -10
 
 # Check resource usage
-kubectl -n your-service-name-<env> top pods
+kubectl -n <release>-<env> top pods
 ```
 
 ### Clean Start
@@ -863,8 +865,8 @@ docker compose build --no-cache
 docker compose up -d
 
 # Kubernetes
-kubectl -n your-service-name-<env> delete pods --all
-kubectl -n your-service-name-<env> rollout status deployment/your-service-name-backend
+kubectl -n <release>-<env> delete pods --all
+kubectl -n <release>-<env> rollout status deployment/<release>-backend
 ```
 
 ### Getting Help

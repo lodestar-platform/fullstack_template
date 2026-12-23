@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 SAMPLE/REFERENCE: Unit tests for ItemService with a fake in-memory repository.
 

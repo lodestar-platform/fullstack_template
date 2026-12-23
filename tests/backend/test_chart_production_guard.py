@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """A production release must not render with ``ENV`` left at its dev default (validators off)."""
 
 from __future__ import annotations

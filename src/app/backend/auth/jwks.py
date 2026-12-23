@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 JWKS cache: the signing keys of an identity provider, fetched and kept fresh.
 

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """A database password must neither break the Alembic config nor reach a log or an error."""
 
 from __future__ import annotations

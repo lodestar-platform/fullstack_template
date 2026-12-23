@@ -280,33 +280,13 @@ def test_the_jobs_that_need_the_name_resolve_it() -> None:
 
 
 # The files whose lines could hold a default name, and the forms in them that name something else:
-# the chart's folder, the placeholder release's images and workloads, and the lock folder of the
-# scripts.
+# the chart's folder, and the placeholder release's images and workloads.
 SCOPE = ("scripts/", ".github/", "Makefile", "infra/k8s/", "tests/k8s/")
 NOT_THE_RELEASE = (
     rf"charts/{CHART_DIR}",
     rf'"charts" / "{CHART_DIR}"',
     rf"{PLACEHOLDER}-(backend|frontend-astro|frontend)\b",
-    rf"{PLACEHOLDER}(-|/)locks",
 )
-# (file, a text of the line): why it stays
-ALLOWED = {
-    # A chart's description, prose.
-    ("infra/k8s/bootstrap/Chart.yaml", f"environment of {PLACEHOLDER}."),
-    # Releases of the kind tests' own, one each; SERVICE is the service of the fake secret keys.
-    *(
-        (f"tests/k8s/{f}", f'"{PLACEHOLDER}{s}"')
-        for f, s in (
-            ("test_deploy_env.py", "-dep"),
-            ("test_drift.py", "-drift"),
-            ("test_external_secrets.py", "-eso"),
-            ("test_external_secrets.py", ""),
-            ("test_migrations.py", "-mig"),
-            ("test_previews.py", "-pv"),
-            ("test_previews.py", ""),
-        )
-    ),
-}
 
 
 def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
@@ -314,7 +294,7 @@ def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
         ["git", "ls-files", "-z", "--", *SCOPE],  # noqa: S607
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.split("\0")  # fmt: skip
-    found, used = [], set()
+    found = []
     for file in filter(None, files):
         if file.endswith(".md"):
             continue
@@ -326,9 +306,5 @@ def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
                 rest = re.sub(form, "", rest)
             if PLACEHOLDER not in rest and PROJECT not in rest:
                 continue
-            allowed = {(f, text) for f, text in ALLOWED if f == file and text in line}
-            used |= allowed
-            if not allowed:
-                found.append(f"{file}:{number}: {line.strip()}")
+            found.append(f"{file}:{number}: {line.strip()}")
     assert found == []
-    assert used == ALLOWED, "an allowed line is gone: take it off the list"

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Every error is an RFC 9457 problem body, and none of them leaks internals."""
 
 from __future__ import annotations

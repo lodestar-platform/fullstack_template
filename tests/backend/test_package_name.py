@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The backend's package is ``app``: nothing else answers that name, the old one answers nothing,
 and the chart asks only for metrics the backend exports."""
 

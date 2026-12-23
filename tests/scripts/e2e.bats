@@ -522,7 +522,8 @@ print(r.stdout + r.stderr); print("rc=%d port=%d" % (r.returncode, p))' "${SCRIP
   stub_called "logs -n acme-dev deploy/acme-backend"
   stub_called "get secret -n acme-dev-db acme-db-credentials"
   stub_called "get secret -n acme-dev acme-secret"
-  run ! grep -E "^kubectl .*your-service-name" "${STUB_LOG}"
+  # The default release, the name in project.yaml, is not read.
+  run ! grep -E "^kubectl .*$(sed -n 's/^name: //p' "${BATS_TEST_DIRNAME}/../../project.yaml")" "${STUB_LOG}"
 }
 
 @test "verify: a database URL that is not postgresql is a failure, an unreadable one a warning" {

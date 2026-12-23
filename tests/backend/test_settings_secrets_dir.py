@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Settings read a mounted secrets folder (``SECRETS_DIR``); the database URL builds from parts."""
 
 from __future__ import annotations

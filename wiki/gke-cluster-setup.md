@@ -1,5 +1,7 @@
 # GKE cluster setup for the fullstack template
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 This guide builds the Google Kubernetes Engine (GKE) cluster that the template's GitHub pipeline deploys to. It's steps 1 and 2 of [Platform Setup](./platform-setup.md). It also sets up the keyless link between GitHub Actions and Google Cloud.
 
 Each section starts with a tag (**Do now**, **Planned change**, or **Managed as code**); [How to read this guide](./platform-setup.md#how-to-read-this-guide) explains them. Work through it top to bottom. Every step ends with a **Check** that tells you what you should see. Don't go on to the next step until the check passes.
@@ -1071,7 +1073,7 @@ Set each environment's drift reader in the same file outside the repository as t
 **Check:** the drift identity can read the app's objects, cannot write, and cannot read a Secret. As an admin:
 
 ```bash
-SERVICE_NAME="your-service-name"
+SERVICE_NAME="<release>"
 for env in dev qa prod; do
   who="gh-drift-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com" ns="${SERVICE_NAME}-${env}"
   printf '%s: %s %s %s %s %s\n' "${env}" \
@@ -1201,7 +1203,7 @@ done
 Then, as a cluster admin, render each environment. The command only renders:
 
 ```bash
-SERVICE_NAME="your-service-name"
+SERVICE_NAME="<release>"
 for env in dev qa prod; do
   scripts/k8s-bootstrap.sh "${env}" --release "${SERVICE_NAME}" --values "${HOME}/platform-config/bootstrap-values-${env}.yaml" > "${HOME}/platform-config/rendered-${env}.yaml"
 done
@@ -1265,7 +1267,7 @@ If a step fails, see [Troubleshooting](#17-troubleshooting).
 If your images in GHCR are private, each app namespace needs a pull secret. Create a read-only credential yourself: a token with the `read:packages` scope only, owned by an account that can read the package. Never reuse a write token. Then, per namespace:
 
 ```bash
-export GH_USER="your-github-user" SERVICE_NAME="your-service-name"
+export GH_USER="your-github-user" SERVICE_NAME="<release>"
 read -rs GHCR_PULL_TOKEN && export GHCR_PULL_TOKEN
 for env in dev qa prod; do
   jq -n '{auths:{"ghcr.io":{auth:((env.GH_USER+":"+env.GHCR_PULL_TOKEN)|@base64)}}}' \
@@ -1300,13 +1302,13 @@ In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-th
 In dev, qa and prod the app's Secret (`DB_USER`, `DB_PASSWORD`, `STATS_PASS`) comes from the [External Secrets Operator](https://external-secrets.io/), which reads it from Google Secret Manager and writes it into the namespace. In dev and qa, a second `ExternalSecret` writes the same `DB_PASSWORD` into the database namespace for the in-cluster PostgreSQL, so the app and the database share one value. The chart renders the `ExternalSecret`s; this section sets up what they read from. The chart's values are described in [Security, External Secrets Operator](./security.md#external-secrets-operator).
 
 ```text
- namespace your-service-name-dev                         Google Secret Manager
-   ExternalSecret ──► SecretStore "secret-manager"           your-service-name-dev-db-user       ✓
-                        │ uses the namespace's own            your-service-name-dev-db-password   ✓
-                        │ ServiceAccount "external-secrets"   your-service-name-dev-stats-pass    ✓
-                        ▼                                     your-service-name-prod-…      ✗
-   Workload Identity principal ns/your-service-name-dev/sa/external-secrets:
-   Secret Accessor only on names that start with "your-service-name-dev-" (an IAM condition)
+ namespace <release>-dev                         Google Secret Manager
+   ExternalSecret ──► SecretStore "secret-manager"           <release>-dev-db-user       ✓
+                        │ uses the namespace's own            <release>-dev-db-password   ✓
+                        │ ServiceAccount "external-secrets"   <release>-dev-stats-pass    ✓
+                        ▼                                     <release>-prod-…      ✗
+   Workload Identity principal ns/<release>-dev/sa/external-secrets:
+   Secret Accessor only on names that start with "<release>-dev-" (an IAM condition)
 ```
 
 **Why this design:**
@@ -1346,7 +1348,7 @@ Turn on the Secret Manager API, then grant each namespace's `external-secrets` s
 ```bash
 source "${GKE_SETUP_FILE}"
 export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
-export SERVICE_NAME="your-service-name"
+export SERVICE_NAME="<release>"
 printf 'export SERVICE_NAME="%s"\n' "${SERVICE_NAME}" >> "${GKE_SETUP_FILE}"
 gcloud services enable secretmanager.googleapis.com
 

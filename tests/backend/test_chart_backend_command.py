@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The backend Pod runs the Python launcher directly: the image has no shell to wrap it in."""
 
 from __future__ import annotations

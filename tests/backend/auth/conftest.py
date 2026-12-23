@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Shared fixtures for the JWKS/OIDC/Cloudflare Access tests: generated keys and a fake IdP.
 
 Keys are generated per test session with ``cryptography``; the JWKS is served through

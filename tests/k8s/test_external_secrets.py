@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 The app Secret from the External Secrets Operator on the kind cluster fst (wiki/security.md,
 OpenBao; wiki/gke-cluster-setup.md, External Secrets).
@@ -59,7 +59,7 @@ CHART = ROOT / "charts" / "app"
 VALUES = yaml.safe_load((CHART / "values.yaml").read_text())
 STORES = ROOT / "deploy" / "external-secrets"
 OPERATOR_VALUES = STORES / "external-secrets-values.yaml"
-RELEASE = "your-service-name-eso"
+RELEASE = "myservice-eso"
 NAMES = _kube.fullname(RELEASE)
 ENV = "local"
 NAMESPACE = f"{RELEASE}-{ENV}"
@@ -77,7 +77,7 @@ OPENBAO_TAG = "2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce
 STORE = "openbao"  # the store's name in deploy/external-secrets/secretstore-openbao.yaml
 CLUSTER_STORE = "fst-cluster-store"
 SKIP_WAIT = 30  # seconds a synced ExternalSecret would have needed (a few) to show it
-SERVICE = "your-service-name"
+SERVICE = "myservice"
 # The values the switch to OpenBao changes, and nothing else (wiki/security.md, OpenBao).
 STORE_VALUES = {
     "secrets": {

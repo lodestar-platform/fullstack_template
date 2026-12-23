@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Guard: every ``Depends(get_session...)`` in the package must be function-scoped."""
 
 from __future__ import annotations

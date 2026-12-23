@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """scripts/ci/docs_shell_lint.py: the rules, on small documents, and the real setup guides."""
 
 from __future__ import annotations

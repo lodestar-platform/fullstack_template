@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """A pull request preview renders as preview.yml deploys it: values.preview.yaml, the hosts and the
 digests scripts/ci/deploy-env.sh passes, and the placeholder guard on. The only item the guard may
 name is the owner's one documented edit (the Gateway); the database password comes from the Secrets
@@ -20,8 +20,8 @@ from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, re
 if TYPE_CHECKING:
     from pathlib import Path
 
-RELEASE = "your-service-name-pr-1"
-NAMESPACE = "your-service-name-preview"
+RELEASE = "myservice-pr-1"
+NAMESPACE = "myservice-preview"
 PREVIEW = CHART / "values.preview.yaml"
 DIGEST = "sha256:" + "b" * 64
 GATEWAY_ITEM = "edge.gateway.parentRefs names the placeholder Gateway"

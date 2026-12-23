@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The app does not migrate at startup, so every entry point that serves it migrates first."""
 
 from __future__ import annotations

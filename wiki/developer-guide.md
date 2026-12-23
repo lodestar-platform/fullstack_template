@@ -1,5 +1,7 @@
 # Developer Guide
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Local development workflow, Makefile commands, code quality tools, Kubernetes development, and debugging tips.
 
 ---
@@ -154,7 +156,7 @@ All frontend commands are run from the `frontend-nextjs/` directory:
 
 ```bash
 # Create a kind cluster
-kind create cluster --name your-service-name
+kind create cluster --name <release>
 
 # Optional: an Ingress controller, for edge.mode=ingress (the chart's default is gateway). Deploy the
 # chart with --set edge.mode=ingress and edge.namespaceSelector set to this namespace.
@@ -176,14 +178,14 @@ helm install cert-manager cert-manager \
 make compose-build-backend compose-build-frontend
 
 # kind: load each :local image into the cluster (minikube builds straight into the node)
-kind load docker-image backend:local --name your-service-name
-kind load docker-image frontend:local --name your-service-name
+kind load docker-image backend:local --name <release>
+kind load docker-image frontend:local --name <release>
 ```
 
 ### Deploy to Local Cluster
 
 > Deployed with the Helm chart (`charts/app/`). Namespaces are per-env
-> (`your-service-name-local` app + `your-service-name-local-db` db); the
+> (`<release>-local` app + `<release>-local-db` db); the
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates them (`k8s-env.sh apply` applies it). For
 > `local`, images are read from the node daemon (bare `:local` tags) and secrets come from
 > `values.local.yaml` — nothing is created by hand.
@@ -195,18 +197,18 @@ kind load docker-image frontend:local --name your-service-name
 
 # Or the raw calls: the admin bootstrap (the namespaces; wiki/infrastructure.md), then Helm:
 scripts/k8s-bootstrap.sh local | kubectl apply -f -
-helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
-  -f charts/app/values.local.yaml -n your-service-name-local
+helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.local.yaml -n <release>-local
 ```
 
 ### Access the Service
 
 ```bash
 # Port-forward to frontend
-kubectl -n your-service-name-local port-forward svc/your-service-name-frontend 3000:3000
+kubectl -n <release>-local port-forward svc/<release>-frontend 3000:3000
 
 # Or access via Ingress (if DNS is configured)
-# http://your-service-name-dev.your-domain.example
+# http://<release>-dev.your-domain.example
 ```
 
 ### Iterative Development
@@ -220,28 +222,28 @@ make compose-build-backend   # if backend changed
 make compose-build-frontend  # if frontend changed
 
 # 3. Reload into cluster (kind; minikube builds straight into the node)
-kind load docker-image backend:local --name your-service-name
-kind load docker-image frontend:local --name your-service-name
+kind load docker-image backend:local --name <release>
+kind load docker-image frontend:local --name <release>
 
 # 4. Trigger rollout
-kubectl -n your-service-name-local rollout restart deployment/your-service-name-backend
-kubectl -n your-service-name-local rollout restart deployment/your-service-name-frontend
+kubectl -n <release>-local rollout restart deployment/<release>-backend
+kubectl -n <release>-local rollout restart deployment/<release>-frontend
 
 # 5. Wait for rollout
-kubectl -n your-service-name-local rollout status deployment/your-service-name-backend
+kubectl -n <release>-local rollout status deployment/<release>-backend
 ```
 
 ### Debugging in Kubernetes
 
 ```bash
 # A shell beside the backend container (the images are distroless: no shell; see the operations runbook)
-kubectl -n your-service-name-local debug -it <pod-name> --image=busybox:stable --target=backend -- sh
+kubectl -n <release>-local debug -it <pod-name> --image=busybox:stable --target=backend -- sh
 
 # View logs
-kubectl -n your-service-name-local logs -f <pod-name>
+kubectl -n <release>-local logs -f <pod-name>
 
 # Port-forward to backend
-kubectl -n your-service-name-local port-forward svc/your-service-name-backend 8000:8000
+kubectl -n <release>-local port-forward svc/<release>-backend 8000:8000
 ```
 
 ---
@@ -284,19 +286,19 @@ pnpm exec vitest
 
 ```bash
 # Check pod status
-kubectl -n your-service-name-local get pods
+kubectl -n <release>-local get pods
 
 # Describe pod (check events)
-kubectl -n your-service-name-local describe pod <pod-name>
+kubectl -n <release>-local describe pod <pod-name>
 
 # Check logs
-kubectl -n your-service-name-local logs <pod-name>
+kubectl -n <release>-local logs <pod-name>
 
 # Check previous container logs (if restarted)
-kubectl -n your-service-name-local logs <pod-name> --previous
+kubectl -n <release>-local logs <pod-name> --previous
 
 # Test backend health from within the Pod (the image has no curl: its HEALTHCHECK probe)
-kubectl -n your-service-name-local exec <backend-pod> -- python -m app.backend.healthcheck
+kubectl -n <release>-local exec <backend-pod> -- python -m app.backend.healthcheck
 ```
 
 ---

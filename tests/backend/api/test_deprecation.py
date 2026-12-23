@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The Deprecation and Sunset header helper: exact header formats (RFC 9745, RFC 8594)."""
 
 from __future__ import annotations

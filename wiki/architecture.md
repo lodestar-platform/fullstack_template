@@ -1,5 +1,7 @@
 # System Architecture
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 High-level overview of the service template architecture, component roles, and data flow.
 
 ---
@@ -154,12 +156,12 @@ flowchart TB
             IC["Gateway, Ingress controller or cloudflared"]
         end
 
-        subgraph AppNS["your-service-name"]
+        subgraph AppNS["app"]
             BE["Backend Deployment"]
             FE["Frontend Deployment"]
         end
 
-        subgraph DBNS["your-service-name-db"]
+        subgraph DBNS["app-db"]
             PG[("PostgreSQL")]
         end
     end
@@ -224,9 +226,9 @@ flowchart LR
 
 | Environment | Replicas | Debug | Log Level | Hosts |
 |-------------|----------|-------|-----------|-------|
-| **dev** | 1 | true | DEBUG | your-service-name-dev |
-| **qa** | 2 | false | INFO | your-service-name-qa |
-| **production** | 3 | false | WARNING | your-service-name |
+| **dev** | 1 | true | DEBUG | `<release>-dev` |
+| **qa** | 2 | false | INFO | `<release>-qa` |
+| **production** | 3 | false | WARNING | `<release>` |
 
 ---
 

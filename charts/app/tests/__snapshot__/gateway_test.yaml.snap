@@ -42,7 +42,7 @@ the root host serves every route, in list order, and no other host renders:
       namespace: app
     spec:
       hostnames:
-        - your-service-name.your-domain.example
+        - myservice.your-domain.example
       parentRefs:
         - name: your-gateway
           namespace: gateway-system

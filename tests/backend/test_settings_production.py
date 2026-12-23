@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Production validators: with ``ENV=prod`` an unsafe configuration refuses to start."""
 
 from __future__ import annotations

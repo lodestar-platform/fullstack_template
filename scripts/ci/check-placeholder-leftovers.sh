@@ -8,8 +8,7 @@
 # infra/adapt/adopt.sh did not write over: a merge from the template can bring one in. README.md is skipped:
 # its text explains the placeholder. Also checked: any other charts/app/values.*.yaml, a values file of the
 # adopter's own (values.<cluster>.yaml, values.staging.yaml), outside its comments; values.local.yaml is the
-# template's (it names its local TLS Secret after the placeholder) and is skipped. Every other file is the
-# template's own and may name it.
+# template's and is skipped. Every other file is the template's own.
 #
 # The match ignores case. A listed file that is gone (the adopter removed it) is skipped. A failing git is
 # exit 1 with git's message, never "none".

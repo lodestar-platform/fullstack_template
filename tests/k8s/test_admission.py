@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 The image admission policy on the kind cluster fst (wiki/admission-control.md, "Proven on kind").
 

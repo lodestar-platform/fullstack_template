@@ -35,12 +35,12 @@ tests:
       - equal: {path: spec.replicas, value: 3}
   - it: with External Secrets, the chart renders no Secret the operator writes (it owns their data)
     values: [../values.dev.yaml]
-    release: {name: your-service-name, namespace: your-service-name-dev}
+    release: {name: myservice, namespace: myservice-dev}
     asserts:
       - hasDocuments: {count: 0}
         template: secret.yaml
-      - equal: {path: spec.target.name, value: your-service-name-db-password}
+      - equal: {path: spec.target.name, value: myservice-db-password}
         template: externalsecret.yaml
         documentIndex: 1
-      - equal: {path: metadata.name, value: your-service-name-db-credentials}
+      - equal: {path: metadata.name, value: myservice-db-credentials}
         template: db-secret.yaml

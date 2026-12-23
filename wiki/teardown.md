@@ -1,5 +1,7 @@
 # Teardown
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 How to remove what the template put in place, smallest first: one preview, one environment, a local cluster, the cloud cluster. For each step, what is lost.
 
 > **Owner-only, destructive.** Every step here deletes workloads, volumes or credentials, and most cannot be undone. Take a backup first ([Operations runbook, PostgreSQL Backup](./operations-runbook.md#postgresql-backup), [Disaster Recovery](./disaster-recovery.md)), check the kubectl context before each command (`kubectl config current-context`), and never run a step against a cluster you did not mean to touch. Deleting a namespace deletes everything in it, with no confirmation.
@@ -70,18 +72,18 @@ cd <your-clone>
 By Helm:
 
 ```bash
-helm uninstall your-service-name -n your-service-name-<environment>
+helm uninstall <release> -n <release>-<environment>
 ```
 
-What this removes: the Deployments, Services, HPA, Ingress or routes, ConfigMaps and the chart's own Secret. **What is lost:** the chart's backup volume (`your-service-name-pg-backup-pvc`) goes with the release, and with it the dumps on it; copy them out first. What stays: the PostgreSQL data volume (a StatefulSet's claim), the kept migration Jobs, and the namespaces, which the bootstrap owns.
+What this removes: the Deployments, Services, HPA, Ingress or routes, ConfigMaps and the chart's own Secret. **What is lost:** the chart's backup volume (`<release>-pg-backup-pvc`) goes with the release, and with it the dumps on it; copy them out first. What stays: the PostgreSQL data volume (a StatefulSet's claim), the kept migration Jobs, and the namespaces, which the bootstrap owns.
 
-**3. The database volume.** The in-cluster PostgreSQL's data is on a claim in `your-service-name-<environment>-db` that outlives the release. **Deleting it destroys the database.** Production uses an external database, so there is nothing here: Cloud SQL has its own deletion protection and its own backups ([Disaster Recovery](./disaster-recovery.md)).
+**3. The database volume.** The in-cluster PostgreSQL's data is on a claim in `<release>-<environment>-db` that outlives the release. **Deleting it destroys the database.** Production uses an external database, so there is nothing here: Cloud SQL has its own deletion protection and its own backups ([Disaster Recovery](./disaster-recovery.md)).
 
 List the claims, then delete the database's by the name from the list:
 
 ```bash
-kubectl -n your-service-name-<environment>-db get pvc
-kubectl -n your-service-name-<environment>-db delete pvc <claim-name>
+kubectl -n <release>-<environment>-db get pvc
+kubectl -n <release>-<environment>-db delete pvc <claim-name>
 ```
 
 **4. The namespaces, quota and deployer RBAC.** Deleting the bootstrap's objects deletes both namespaces and **everything left in them**: the volumes, the Secrets (an `ExternalSecret`'s copy included), the kept Jobs. Render the same bootstrap you applied ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) and delete it, as the cluster admin:

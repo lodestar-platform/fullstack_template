@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The developer launchers keep the client-IP and header handling of the image launcher."""
 
 from __future__ import annotations

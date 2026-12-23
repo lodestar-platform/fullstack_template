@@ -101,7 +101,7 @@ _repo() {
   local root="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${root}" "${BATS_TEST_TMPDIR}/out"
   printf '%s\n' "apiVersion: v2" >"${root}/Chart.yaml"
-  printf '%s\n' "name: your-service-name" >>"${root}/Chart.yaml"
+  printf '%s\n' "name: myservice" >>"${root}/Chart.yaml"
   printf '%s' "${root}"
 }
 

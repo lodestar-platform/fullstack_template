@@ -46,7 +46,7 @@ tests:
       - equal:
           path: spec.rules
           value:
-            - host: your-service-name.your-domain.example
+            - host: myservice.your-domain.example
               http:
                 paths:
                   - {path: /api, pathType: Prefix, backend: {service: {name: svc-backend, port: {number: 8000}}}}
@@ -107,7 +107,7 @@ tests:
       - equal:
           path: spec.tls
           value:
-            - hosts: [your-service-name.your-domain.example]
+            - hosts: [myservice.your-domain.example]
               secretName: my-tls
 
   - it: the TLS hosts add the api host when it is set
@@ -120,7 +120,7 @@ tests:
       - equal:
           path: spec.tls
           value:
-            - hosts: [your-service-name.your-domain.example, svc-api.example.org]
+            - hosts: [myservice.your-domain.example, svc-api.example.org]
               secretName: my-tls
 
   - it: a custom route shows up on the root and api hosts
@@ -166,7 +166,7 @@ tests:
           count: 2
       - equal:
           path: spec.rules[0].host
-          value: your-service-name.your-domain.example
+          value: myservice.your-domain.example
       - equal:
           path: spec.rules[1].host
           value: svc-api.example.org
@@ -184,7 +184,7 @@ tests:
           count: 1
       - equal:
           path: spec.rules[0].host
-          value: your-service-name.your-domain.example
+          value: myservice.your-domain.example
 
   - it: an empty routes list renders no Ingress
     template: ingress.yaml

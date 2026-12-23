@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 The database-migration lifecycle on the kind cluster fst (wiki/database.md, "Proven on kind").
 
@@ -48,7 +48,7 @@ from tests.k8s._kube import RELEASE as MAIN_RELEASE
 
 CHART = ROOT / "charts" / "app"
 SECRETS = ROOT / ".local" / "kind" / "values.yaml"
-RELEASE = "your-service-name-mig"
+RELEASE = "myservice-mig"
 NAMES = _kube.fullname(RELEASE)
 # deploy-env.sh's <SERVICE_NAME>-<DEPLOY_ENV> for its DEPLOY_ENV=kind (the last case runs it).
 NAMESPACE = f"{RELEASE}-kind"

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Every Kubernetes name comes from the release, never from the chart's own name, so renaming the
 chart or the package changes nothing that runs. fixtures/names-of-today.json holds what a running
 release is tied to (names, selectors, ServiceAccounts, volume claims), taken from the renders of the

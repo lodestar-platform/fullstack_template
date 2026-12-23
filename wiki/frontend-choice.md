@@ -1,5 +1,7 @@
 # Choosing a frontend
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 The template ships two frontends with the same items page. The chart's `frontend.kind` picks the one a release
 runs: `nextjs` (the default), `astro`, or `none` (the API alone).
 
@@ -30,7 +32,7 @@ each kind, and the deploy workflows list them all in `DEPLOY_IMAGES`.
 
 1. Set `frontend.kind: astro` in `charts/app/values.<environment>.yaml`, and merge it.
 2. Deploy as usual. The deploy stops before it changes anything when `DEPLOY_IMAGES` lacks the image the kind needs.
-3. Check: `kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-frontend`, then open `/`.
+3. Check: `kubectl -n <release>-<environment> rollout status deployment/<release>-frontend`, then open `/`.
 
 **To go back**, set `frontend.kind: nextjs` and deploy again. In a hurry, roll the release back to the previous
 revision ([Rolling back](./operations-runbook.md#rolling-back-a-deployment)), then fix the values file, or the next

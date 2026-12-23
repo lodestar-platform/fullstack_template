@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Schemathesis property tests: the app's live OpenAPI document against the app, in process (ASGI).
 

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 scripts/ci/deploy-env.sh itself on the kind cluster fst (wiki/ci-cd.md, "Deploy chain").
 
@@ -33,7 +33,7 @@ import pytest
 from tests.k8s import _kube
 from tests.k8s._kube import KUBECONFIG, ROOT, Kube, Pushed, _run, _tool, deploy_env
 
-RELEASE = "your-service-name-dep"
+RELEASE = "myservice-dep"
 NAMES = _kube.fullname(RELEASE)
 NAMESPACE = f"{RELEASE}-kind"  # the script's <SERVICE_NAME>-<DEPLOY_ENV>
 DB_NAMESPACE = f"{NAMESPACE}-db"

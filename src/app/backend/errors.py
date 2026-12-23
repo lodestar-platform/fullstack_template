@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """RFC 9457 problem details: one builder and the handlers that make every error use it.
 
 Every error the API returns is ``application/problem+json`` with ``type``, ``title``, ``status``,

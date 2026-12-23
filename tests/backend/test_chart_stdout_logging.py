@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Logs go to stdout only: no collector tier, no log volume, no LOG_DIR, request log on."""
 
 from __future__ import annotations

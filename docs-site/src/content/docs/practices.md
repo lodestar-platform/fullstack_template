@@ -9,7 +9,7 @@ Each practice below is enforced by a gate, a script or a test, not by goodwill. 
 
 | Practice | Why | Where |
 |---|---|---|
-| The service name stays a placeholder | a literal name or port breaks the next adopter | [Conventions §1](../../../../CONVENTIONS.md#1-the-service-name-is-a-placeholder-never-a-literal) |
+| Code uses fixed names, not the project's | a literal name or port breaks the next adopter | [Conventions §1](../../../../CONVENTIONS.md#1-code-uses-the-fixed-names-identity-lives-in-a-few-files) |
 | One concern per layer | reaching past a layer makes the service hard to swap | [Conventions §2](../../../../CONVENTIONS.md#2-one-concern-per-layer-backend) |
 | One source of truth per fact | a copied version or command drifts from the original | [Conventions §3](../../../../CONVENTIONS.md#3-one-source-of-truth-single-source--dry) |
 | Configuration, not constants | ports, hosts and URLs differ per environment | [Conventions §4](../../../../CONVENTIONS.md#4-config-driven-not-hard-coded) |

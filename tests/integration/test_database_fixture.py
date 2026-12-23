@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The shared fixtures pick the database: PostgreSQL if the environment asks for it, else SQLite."""
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 [
-  {"query": "add Trivy to the your-service-name supply-chain scanning, wired the same way as osv-scanner", "should_trigger": true},
+  {"query": "add Trivy to the myservice supply-chain scanning, wired the same way as osv-scanner", "should_trigger": true},
   {"query": "our docker images aren't scanned for secrets or misconfig before deploy - plug that gap in the security pipeline the usual way, we already scan lockfiles and sboms", "should_trigger": true},
   {"query": "following the convention in infra/security/local/, scaffold a grype scanner that gates the pipeline on high/critical findings", "should_trigger": true},
   {"query": "why isn't there a CI job for the npm typosquat scan? can you add one like the other scanners", "should_trigger": true},
@@ -17,6 +17,6 @@
   {"query": "there's a CVE in lodash in our pnpm-lock.yaml, investigate if we're exposed", "should_trigger": false},
   {"query": "add a generic CI job that runs our pytest suite on every PR", "should_trigger": false},
   {"query": "the osv-scanner security job started failing this morning, figure out why the pipeline broke", "should_trigger": false},
-  {"query": "create a new service project from your-service-name and point it at our registry", "should_trigger": false},
+  {"query": "create a new service project from myservice and point it at our registry", "should_trigger": false},
   {"query": "add gitleaks as a git hook so secrets are caught before i push", "should_trigger": false}
 ]

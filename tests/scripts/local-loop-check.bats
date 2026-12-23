@@ -565,22 +565,22 @@ commit_tree() {
 }
 
 @test "the release name comes from the checked tree, not from the working one" {
-  printf 'name: your-service-name-ref\n' >"${REPO}/project.yaml"
+  printf 'name: myservice-ref\n' >"${REPO}/project.yaml"
   commit_tree other
-  printf 'name: your-service-name-worktree\n' >"${REPO}/project.yaml"
+  printf 'name: myservice-worktree\n' >"${REPO}/project.yaml"
   check
-  grep -q ' your-service-name-ref-local\b' "${STUB_LOG}"
-  run ! grep -q 'your-service-name-worktree' "${STUB_LOG}"
+  grep -q ' myservice-ref-local\b' "${STUB_LOG}"
+  run ! grep -q 'myservice-worktree' "${STUB_LOG}"
 }
 
 @test "a ref without project.yaml takes its chart's name, from the chart's former folder" {
-  git -C "${REPO}" mv charts/app charts/your-service-name
-  sed -i 's/^name: .*/name: your-service-name/' "${REPO}/charts/your-service-name/Chart.yaml"
+  git -C "${REPO}" mv charts/app charts/myservice
+  sed -i 's/^name: .*/name: myservice/' "${REPO}/charts/myservice/Chart.yaml"
   git -C "${REPO}" add -u
   git -C "${REPO}" rm -q project.yaml
   commit_tree without
-  printf 'name: your-service-name-worktree\n' >"${REPO}/project.yaml"
+  printf 'name: myservice-worktree\n' >"${REPO}/project.yaml"
   check
-  grep -q ' your-service-name-local\b' "${STUB_LOG}"
-  run ! grep -q 'your-service-name-worktree' "${STUB_LOG}"
+  grep -q ' myservice-local\b' "${STUB_LOG}"
+  run ! grep -q 'myservice-worktree' "${STUB_LOG}"
 }

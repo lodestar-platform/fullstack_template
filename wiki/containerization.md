@@ -1,5 +1,7 @@
 # Containerization
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Per-service Dockerfiles, buildx builds in GitHub Actions, container runtime, and Kubernetes deployment.
 
 ---
@@ -421,8 +423,8 @@ Each Dockerfile includes a built-in health check:
 ### Per-Service Build
 
 ```bash
-docker build -t your-service-name:backend  -f Dockerfile.backend  .
-docker build -t your-service-name:frontend -f Dockerfile.frontend .
+docker build -t <release>:backend  -f Dockerfile.backend  .
+docker build -t <release>:frontend -f Dockerfile.frontend .
 ```
 
 ### Docker Compose (full stack, local)
@@ -483,7 +485,7 @@ exists, a build-time signature is assurance the runtime never checks. The harden
 ### Deploying to Kubernetes
 
 After building and pushing the images, deploy with the Helm chart. Namespaces are per-env
-(`your-service-name-<env>` app + `<app-ns>-db` db); the [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates them.
+(`<release>-<env>` app + `<app-ns>-db` db); the [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates them.
 
 ```bash
 # Deploy + verify the whole stack for the target environment (one command).
@@ -493,9 +495,9 @@ After building and pushing the images, deploy with the Helm chart. Namespaces ar
 # Or the raw calls: the admin bootstrap once (the namespaces; wiki/infrastructure.md), then Helm:
 scripts/k8s-bootstrap.sh <environment> --values ~/platform-config/bootstrap-values-<environment>.yaml | kubectl diff -f -
 scripts/k8s-bootstrap.sh <environment> --values ~/platform-config/bootstrap-values-<environment>.yaml | kubectl apply -f -
-helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.<environment>.yaml \
-  -n your-service-name-<environment>
+  -n <release>-<environment>
 ```
 
 ### CI/CD Deployment
@@ -514,10 +516,10 @@ To deploy a new image version, set the tag in the env's values file (or via `--s
 
 ```bash
 # Via Helm --set (image tag + registry), then roll out:
-helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.<environment>.yaml \
   --set images.backend.tag=<new-tag> --set images.backend.registry=<registry> \
-  -n your-service-name-<environment>
+  -n <release>-<environment>
 ```
 
 ### Rolling Back
@@ -526,6 +528,6 @@ A failed verify or smoke step rolls back to the recorded revision by itself. By 
 `deploy-ops` workflow (see [Operations runbook](./operations-runbook.md#rolling-back-a-deployment)) or Helm:
 
 ```bash
-helm history your-service-name -n your-service-name-<environment>
-helm rollback your-service-name <N> -n your-service-name-<environment> --wait --server-side=true --force-conflicts
+helm history <release> -n <release>-<environment>
+helm rollback <release> <N> -n <release>-<environment> --wait --server-side=true --force-conflicts
 ```

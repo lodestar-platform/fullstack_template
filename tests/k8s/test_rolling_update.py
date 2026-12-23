@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 A rolling update of the static frontend, on the kind cluster fst: a browser that holds the new page
 and asks a Pod of the old version for the new hashed asset gets a 404 that nothing may cache, and

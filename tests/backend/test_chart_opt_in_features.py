@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Chart wiring of the opt-in features: tracing, CSP reporting, extra backend egress."""
 
 from __future__ import annotations

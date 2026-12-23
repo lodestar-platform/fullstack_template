@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The frontend contract file, and the live header test's use of it, checked without a stack."""
 
 from __future__ import annotations

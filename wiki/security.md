@@ -1,5 +1,7 @@
 # Security
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Security headers, CORS, rate limiting, supply-chain scanning, container hardening, and Kubernetes security.
 
 ---
@@ -860,9 +862,9 @@ Sensitive data is stored in Kubernetes Secrets:
 
 | Secret | Contents |
 |--------|----------|
-| `your-service-name-secret` (app namespace; synced by the External Secrets Operator in dev, qa and prod, the chart's own locally) | DB_USER, DB_PASSWORD, STATS_PASS |
-| `your-service-name-db-password` (database namespace, with the in-cluster PostgreSQL and the External Secrets Operator: dev and qa) | password (the app's DB_PASSWORD, synced from the same remote key) |
-| `your-service-name-db-credentials` (database namespace, with the in-cluster PostgreSQL) | username, database, and the password with the chart's own Secret (local) |
+| `<release>-secret` (app namespace; synced by the External Secrets Operator in dev, qa and prod, the chart's own locally) | DB_USER, DB_PASSWORD, STATS_PASS |
+| `<release>-db-password` (database namespace, with the in-cluster PostgreSQL and the External Secrets Operator: dev and qa) | password (the app's DB_PASSWORD, synced from the same remote key) |
+| `<release>-db-credentials` (database namespace, with the in-cluster PostgreSQL) | username, database, and the password with the chart's own Secret (local) |
 
 ### Secret sources
 
@@ -897,7 +899,7 @@ secrets:
     enabled: true
     refreshInterval: 1h
     secretStoreRef: {name: secret-manager, kind: SecretStore}   # the environment's store
-    remoteKeyTemplate: "your-service-name-dev-{key}"            # OpenBao: "your-service-name/dev/{key}"
+    remoteKeyTemplate: "<release>-dev-{key}"            # OpenBao: "<release>/dev/{key}"
     remoteProperty: ""                                          # OpenBao: "value"
     keys:                                                       # the Secret key -> {key}
       DB_USER: db-user
@@ -936,7 +938,7 @@ values of each environment:
 secrets:
   externalSecret:
     secretStoreRef: {name: openbao, kind: SecretStore}
-    remoteKeyTemplate: "your-service-name/dev/{key}"
+    remoteKeyTemplate: "<release>/dev/{key}"
     remoteProperty: value
 ```
 
@@ -947,7 +949,7 @@ own service account needs `system:auth-delegator` to review the tokens):
 
 ```bash
 export BAO_ADDR="https://openbao.example.internal:8200"   # your OpenBao; log in first (bao login)
-export SERVICE_NAME="your-service-name"
+export SERVICE_NAME="<release>"
 bao auth enable kubernetes   # once; then bao write auth/kubernetes/config kubernetes_host=<the API server>
 role() {   # role <namespace> <path it may read>; the role and the policy are named for the namespace
   printf 'path "secret/data/%s" { capabilities = ["read"] }\n' "$2" | bao policy write "$1" -
@@ -958,10 +960,10 @@ for env in dev qa prod; do role "$SERVICE_NAME-$env" "$SERVICE_NAME/$env/*"; don
 for env in dev qa; do role "$SERVICE_NAME-$env-db" "$SERVICE_NAME/$env/db-password"; done
 ```
 
-Set the namespace's role in its store (`role: your-service-name-<env>`, or `your-service-name-<env>-db` in a database
+Set the namespace's role in its store (`role: <release>-<env>`, or `<release>-<env>-db` in a database
 namespace). **Check:** `kubectl get secretstores
 --all-namespaces` shows `openbao` READY `True` in each namespace; an `ExternalSecret` in dev that names
-`your-service-name/prod/db-user`, or one in `your-service-name-dev-db` that names `your-service-name/dev/db-user`,
+`<release>/prod/db-user`, or one in `<release>-dev-db` that names `<release>/dev/db-user`,
 shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the kind test proves.
 
 **Migrating from Secret Manager**, one environment at a time, dev first:
@@ -1037,7 +1039,7 @@ environment):
 secrets:
   externalSecret:
     secretStoreRef: {name: infisical, kind: SecretStore}
-    remoteKeyTemplate: "/your-service-name/{key}"
+    remoteKeyTemplate: "/<release>/{key}"
     remoteProperty: ""
 ```
 
@@ -1047,7 +1049,7 @@ Infisical reads a service account token from a path in the operator's Pod (its o
 the namespaces apart: use Universal Auth. Create the credentials Secret without showing the secret:
 
 ```bash
-ns="your-service-name-dev"   # and its database namespace
+ns="<release>-dev"   # and its database namespace
 read -r CLIENT_ID; IFS= read -rs CLIENT_SECRET && echo
 printf '%s' "$CLIENT_SECRET" | kubectl -n "$ns" create secret generic infisical-universal-auth \
   --from-literal=clientId="$CLIENT_ID" --from-file=clientSecret=/dev/stdin

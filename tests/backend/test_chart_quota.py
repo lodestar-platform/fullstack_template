@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The app namespace's ResourceQuota (infra/k8s/bootstrap) is sized from the chart's worst case.
 
 The worst case is computed from the render of each environment with every optional workload on:

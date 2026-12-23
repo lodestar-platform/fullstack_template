@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # ===========================================================================
 # kind-up.sh — create (or reuse, or delete) the local kind cluster `fst`
 # ===========================================================================

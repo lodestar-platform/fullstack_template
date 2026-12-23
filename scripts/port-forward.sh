@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # ===========================================================================
 # port-forward.sh — self-cleaning multi-service port forwarding
 # ===========================================================================

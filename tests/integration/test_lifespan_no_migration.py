@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The application never migrates: startup leaves an empty database empty."""
 
 from __future__ import annotations

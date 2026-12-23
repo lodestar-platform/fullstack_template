@@ -76,9 +76,9 @@ from); `lib_helm_ns` in `lib/common.sh` computes it:
 ```
 --namespace  (explicit, wins)
    ↓
---env → <release>-<env>               (app ns, e.g. your-service-name-dev;
+--env → <release>-<env>               (app ns, e.g. <release>-dev;
         <release>: DEPLOY_RELEASE, else project.yaml's name)
-        <app-ns>-db                 (db ns, e.g. your-service-name-dev-db)
+        <app-ns>-db                 (db ns, e.g. <release>-dev-db)
    ↓
 services.yaml `namespace:`  (fallback)
 ```
@@ -423,16 +423,15 @@ policy can differ between them. The **Helm chart** creates both — no Kustomize
 
 The convention is deterministic (`lib_helm_ns` in `lib/common.sh`), derived from the
 release name (`DEPLOY_RELEASE`, else `name` in [`project.yaml`](../project.yaml)) and the environment.
-The examples use the template's name:
+`<release>` stands for that name:
 
-- app ns = `<release>-<env>` — e.g. `your-service-name-dev`
-- db  ns = `<app-ns>-db`     — e.g. `your-service-name-dev-db`
+- app ns = `<release>-<env>` — e.g. `<release>-dev`
+- db  ns = `<app-ns>-db`     — e.g. `<release>-dev-db`
 
 Both carry a stable `tier` label (`tier: app-ns` / `tier: db`) that the
 NetworkPolicies select on, so the policies need no per-env editing. Result:
-`--env dev` puts the app in `your-service-name-dev` and the database in
-`your-service-name-dev-db`; production uses the bare `your-service-name` app ns with
-an external DB. Switching env on one cluster is idempotent because the selectors
+`--env dev` puts the app in `<release>-dev` and the database in
+`<release>-dev-db`; production uses `<release>-prod` with an external DB. Switching env on one cluster is idempotent because the selectors
 carry only stable identity (`app.kubernetes.io/name` + `instance`), never
 `environment`.
 

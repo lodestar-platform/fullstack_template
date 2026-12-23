@@ -1,6 +1,6 @@
 # Script side — the single-source scanner
 
-Repo root: `…/your-service-name/`. Security root: `infra/security/`.
+Repo root: the folder that holds `project.yaml`. Security root: `infra/security/`.
 
 A new scanner is **one** bash script under `infra/security/local/`. It is the
 single source of truth: the CI job, `devsec.sh <name>`, and the bats test all

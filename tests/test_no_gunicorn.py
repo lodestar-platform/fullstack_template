@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The backend is served by Uvicorn only: no tracked file names the old server, except the
 changelog and the decision records."""
 

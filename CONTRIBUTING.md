@@ -50,15 +50,15 @@ service-template-react/
 └── CONTRIBUTING.md / CONVENTIONS.md  # this guide / the cross-cutting standard
 ```
 
-The placeholder `your-service-name` is **not** this service's real name — it is
-the seam every adopter sets, in `project.yaml` and the environments' values. See [`wiki/adaptation.md`](wiki/adaptation.md).
+`project.yaml` holds a placeholder name, **not** this service's real one. Code
+uses the fixed names `app` and `charts/app`; the name is set in `project.yaml` and the environments' values. See [`wiki/adaptation.md`](wiki/adaptation.md).
 
 ## Non-negotiable principles
 
 These are enforced by the gates and the pipeline, not by politeness:
 
 1. **The template is the source of truth** — a change that only works for one concrete service
-   (a hard-coded name, a fixed port, a real URL) is a regression. [`CONVENTIONS.md`](./CONVENTIONS.md#1-the-service-name-is-a-placeholder-never-a-literal).
+   (a hard-coded name, a fixed port, a real URL) is a regression. [`CONVENTIONS.md`](./CONVENTIONS.md#1-code-uses-the-fixed-names-identity-lives-in-a-few-files).
 2. **One source of truth per fact** — never duplicate a command, version, or path.
    [`CONVENTIONS.md`](./CONVENTIONS.md#3-one-source-of-truth-single-source--dry).
 3. **Image ops are gated to `main` and `v*` tags** — push/sign/attest/digest-resolve never run in a pull request (a PR job may only build into the local daemon: `contents: read`, no push, login, secret or cache).

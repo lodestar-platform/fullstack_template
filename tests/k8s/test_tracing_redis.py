@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Tracing and the Redis rate-limit storage on the kind cluster fst, through the chart's own values and
 the backend's NetworkPolicy (wiki/backend-architecture.md, Tracing; wiki/security.md, Backend

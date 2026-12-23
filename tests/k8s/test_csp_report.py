@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Browser CSP reports from the built frontend reach the backend's log, on the kind cluster fst
 (wiki/security.md, CSP Violation Reports).

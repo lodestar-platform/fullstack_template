@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The chart names each release's limits and traces after its objects, so that two releases that
 share a Redis or a trace backend do not mix."""
 

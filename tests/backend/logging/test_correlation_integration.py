@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 End-to-end: the correlation id set from the inbound ``X-Request-Id`` header reaches the log
 records emitted while handling the request, through the real FastAPI stack.

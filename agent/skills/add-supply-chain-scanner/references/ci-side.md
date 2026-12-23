@@ -1,6 +1,6 @@
 # CI side — wiring the scanner in GitHub Actions
 
-Repo root: `…/your-service-name/`. The source-level scanners live in
+Repo root: the folder that holds `project.yaml`. The source-level scanners live in
 `.github/workflows/security.yml`, which `ci.yml` calls on every run (no paths
 gate) and which also runs weekly and by hand. The `security` job of `ci.yml`
 is behind the required `CI OK` check, so a failing job in `security.yml` blocks

@@ -1,5 +1,7 @@
 # Infrastructure
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Kubernetes resources, the edge, Docker Compose for local development, and the entrypoint system.
 
 ---
@@ -54,7 +56,7 @@ flowchart TB
 > **Deployed with the Helm chart** `charts/app/` (deploy pipeline in
 > [`wiki/ci-cd.md`](./ci-cd.md)). The operational
 > surface (`Makefile`, `scripts/`, [`deploy.yml`](../.github/workflows/deploy.yml)) drives `helm upgrade --install`; namespaces are
-> per-env (`your-service-name-<env>` app + `<app-ns>-db` db). The resource set below maps 1:1 into the
+> per-env (`<release>-<env>` app + `<app-ns>-db` db). The resource set below maps 1:1 into the
 > chart's `templates/`; the pre-Helm `k8s/` Kustomize tree was **removed** (recoverable
 > from git history) and is no longer part of the deploy flow.
 
@@ -204,7 +206,7 @@ difference, which is the expected answer on a first apply. The file lives outsid
 reaches Git; [GKE Cluster Setup, 13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)
 shows how to write it. A local cluster (`local`) binds a throwaway name and needs no values file.
 
-`--release NAME` sets the release (`SERVICE_NAME` in CI; default `your-service-name`), `--namespace`
+`--release NAME` sets the release (`SERVICE_NAME` in CI; default `<release>`), `--namespace`
 the app namespace, and `--db` / `--no-db` overrides whether the database namespace is created.
 `scripts/k8s-env.sh apply` (and `make k8s-apply`) applies it for you before the chart, on a cluster
 where you are the admin. Re-applying is safe. Each environment's settings are in
@@ -589,8 +591,8 @@ full table for the default values, release `svc` in namespace `app`, with no api
 `edge.hosts.api` set, the `backend` line repeats on that host and the frontend line does not):
 
 ```text
-your-service-name.your-domain.example   ^/api(/|$)        http://svc-your-service-name-backend.app.svc.cluster.local:8000
-your-service-name.your-domain.example   (empty)           http://svc-your-service-name-frontend.app.svc.cluster.local:3000
+<release>.your-domain.example   ^/api(/|$)        http://svc-backend.app.svc.cluster.local:8000
+<release>.your-domain.example   (empty)           http://svc-frontend.app.svc.cluster.local:3000
 ```
 
 Configure the tunnel from that table: [Cloudflare setup](./cloudflare-setup.md#94-route-the-service-through-the-tunnel).

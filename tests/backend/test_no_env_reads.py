@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """``Settings`` is the only reader of the environment: nothing else in ``src/`` may touch it."""
 
 from __future__ import annotations

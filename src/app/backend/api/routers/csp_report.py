@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Opt-in CSP violation report endpoint: ``POST /api/v1/csp-report`` (``CSP_REPORT_ENABLED``).
 

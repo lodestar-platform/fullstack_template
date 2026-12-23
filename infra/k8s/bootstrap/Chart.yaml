@@ -2,6 +2,6 @@
 # scripts/k8s-bootstrap.sh <env> and apply it as a cluster admin (wiki/infrastructure.md).
 apiVersion: v2
 name: k8s-bootstrap
-description: Namespaces, quota, LimitRange and the deployer's RBAC for one environment of your-service-name.
+description: Namespaces, quota, LimitRange and the deployer's RBAC for one environment of one release.
 type: application
 version: 0.1.0

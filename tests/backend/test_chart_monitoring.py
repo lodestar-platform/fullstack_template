@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The chart's monitoring: both flavours, one set of rule groups, and the dedicated metrics port.
 Offline: the chart is rendered with helm and the objects are checked."""
 

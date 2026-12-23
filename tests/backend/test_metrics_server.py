@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The metrics are served on their own port, with the names the dashboards already use."""
 
 from __future__ import annotations

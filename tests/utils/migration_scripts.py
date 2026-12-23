@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Build throwaway Alembic script directories, and read or write a database's revision."""
 
 from __future__ import annotations

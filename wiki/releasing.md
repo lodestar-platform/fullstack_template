@@ -1,5 +1,7 @@
 # Releasing
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Git tag policy, the release workflow, GitHub release notes, Kubernetes deployment, and version management.
 
 ---
@@ -181,47 +183,47 @@ The release run's "Write the release notes from the changelog" step fills the dr
 
 ```bash
 # Build and push per-service images
-docker build -f Dockerfile.backend -t <registry>/your-service-name-backend:1.2.3-prod-abc1234 .
-docker build -f Dockerfile.frontend -t <registry>/your-service-name-frontend:1.2.3-prod-abc1234 .
-docker push <registry>/your-service-name-backend:1.2.3-prod-abc1234
-docker push <registry>/your-service-name-frontend:1.2.3-prod-abc1234
+docker build -f Dockerfile.backend -t <registry>/<release>-backend:1.2.3-prod-abc1234 .
+docker build -f Dockerfile.frontend -t <registry>/<release>-frontend:1.2.3-prod-abc1234 .
+docker push <registry>/<release>-backend:1.2.3-prod-abc1234
+docker push <registry>/<release>-frontend:1.2.3-prod-abc1234
 
 # Deploy to production (Helm; production uses an external DB). The namespaces come from the admin
 # bootstrap, applied once (scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml;
 # wiki/infrastructure.md).
 # An auth mode must be set first: wiki/getting-started.md#production-needs-an-auth-mode
-helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.prod.yaml \
-  -n your-service-name-prod \
+  -n <release>-prod \
   --set images.backend.tag=1.2.3-prod-abc1234 \
   --set images.frontend.tag=1.2.3-prod-abc1234
 
 # Verify rollout
-kubectl -n your-service-name-prod rollout status deployment/your-service-name-backend
-kubectl -n your-service-name-prod rollout status deployment/your-service-name-frontend
+kubectl -n <release>-prod rollout status deployment/<release>-backend
+kubectl -n <release>-prod rollout status deployment/<release>-frontend
 ```
 
 ### Deployment Verification
 
 ```bash
 # Check pods are running
-kubectl -n your-service-name get pods
+kubectl -n <release>-<environment> get pods
 
 # Check services
-kubectl -n your-service-name get svc
+kubectl -n <release>-<environment> get svc
 
 # Check ingress
-kubectl -n your-service-name get ingress
+kubectl -n <release>-<environment> get ingress
 
 # Test health endpoints
-curl -fsS https://your-service-name.your-domain.example/api/v1/health
-curl -fsS https://your-service-name.your-domain.example/
+curl -fsS https://<release>.your-domain.example/api/v1/health
+curl -fsS https://<release>.your-domain.example/
 
 # Check HPA
-kubectl -n your-service-name get hpa
+kubectl -n <release>-<environment> get hpa
 
 # Check PDB
-kubectl -n your-service-name get pdb
+kubectl -n <release>-<environment> get pdb
 ```
 
 ---
@@ -235,8 +237,8 @@ kubectl -n your-service-name get pdb
 docker buildx imagetools inspect ghcr.io/<owner>/<repo>/backend:1.2.3-prod-abc1234
 
 # Verify Kubernetes deployments (backend and frontend)
-kubectl -n your-service-name get deployments
-kubectl -n your-service-name get pods
+kubectl -n <release>-<environment> get deployments
+kubectl -n <release>-<environment> get pods
 ```
 
 ### Monitor

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The image launcher hands Uvicorn the options the client-IP and keep-alive design relies on."""
 
 from __future__ import annotations

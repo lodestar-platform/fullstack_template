@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Every ADR in wiki/adr has the required sections and a valid status, and the index lists each.
 
 The seven ADRs of the minimum set (GitHub only, IaC placement, one Uvicorn process, migrations

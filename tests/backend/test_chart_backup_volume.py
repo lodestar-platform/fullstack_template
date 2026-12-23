@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The backup volume and the restore check, as rendered.
 
 - Every Pod that mounts the backup volume (PostgreSQL, the backup and the verify jobs) has the same

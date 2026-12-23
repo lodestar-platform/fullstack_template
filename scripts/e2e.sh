@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # ===========================================================================
 # e2e.sh — deploy + verify the stack end-to-end (the "did it actually come up?"
 #          gate), then assert the rendered chart is internally consistent.
