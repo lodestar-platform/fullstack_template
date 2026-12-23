@@ -360,10 +360,12 @@ deploy_init() {
 echo "helm $*" >> "$STUB_LOG"
 case "$1" in
   history) [[ "$*" == *--max* ]] && exit 0; echo "$STUB_HISTORY" ;;
-  upgrade) exit 0 ;;
+  upgrade | rollback) exit 0 ;;
+  get) [[ "$2" == manifest ]] || { echo "stub helm: unexpected: $*" >&2; exit 99; } ;;
   template) for c in backend frontend; do
     printf -- '---\nkind: Deployment\nmetadata:\n  name: svc-%s\n  labels:\n    app.kubernetes.io/name: svc-chart\n    app.kubernetes.io/instance: %s\n    app.kubernetes.io/component: %s\nspec:\n  template:\n    spec:\n      containers:\n        - name: %s\n          image: ghcr.io/o/r/%s:t1\n' "$c" "$2" "$c" "$c" "$c"
   done ;;
+  *) echo "stub helm: unexpected: $*" >&2; exit 99 ;;
 esac
 STUB
   cat >"${b}/kubectl" <<'STUB'

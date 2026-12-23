@@ -75,6 +75,10 @@ esac'
 data() { printf "{\"data\":{%s}}\n" "$1"; }
 b64() { printf %s "$1" | base64; }
 case "$*" in
+  "get statefulset -n your-service-name-local-db -o json")
+    [[ ! -e "$STATE/no-statefulset" ]] || { echo "{\"items\":[]}"; exit 0; }
+    printf "{\"items\":[{\"metadata\":{\"name\":\"your-service-name-postgresql\",\"uid\":\"%s\"}}]}\n" \
+      "$(cat "$STATE/uid" 2>/dev/null || echo uid-1)" ;;
   *"loop-secret -o jsonpath"*) b64 "x y=z\$w" ;;
   *"preview-app -o json"*) data "\"DB_USER\":\"$(b64 app)\",\"DB_PASSWORD\":\"$(b64 "$(cat "$STATE/generated")")\",\"STATS_PASS\":\"$(b64 "$(cat "$STATE/generated")")\"" ;;
   *"preview-db -o json"*) data "\"password\":\"$(b64 "$(cat "$STATE/generated")")\"" ;;
@@ -88,6 +92,10 @@ case "$*" in
   "rollout status"*) : ;;
   *) exit 9 ;;
 esac'
+  stub helm '
+[[ "$*" == "history your-service-name -n your-service-name-local -o json" ]] || exit 9
+rev="$(cat "$STATE/revision" 2>/dev/null || echo 2)"
+printf "[{\"revision\":1},{\"revision\":%s}]\n" "$rev"'
   stub make '
 target="$1"
 case "$target" in
@@ -125,7 +133,12 @@ fixture_repo() {
 mkdir -p .tools/opt/cert-manager-1.2.3 && echo "the manifest" >.tools/opt/cert-manager-1.2.3/cert-manager
 echo "$KUBECONFIG $HOME" >"$STATE/env"'
   tree_script scripts/e2e.sh 'exit 0'
-  tree_script scripts/k8s-env.sh '[[ ! -e "$STATE/leak-password" ]] || grep dbPassword charts/your-service-name/values.secret.yaml
+  tree_script scripts/k8s-env.sh 'if [[ "$*" == *"--set fullnameOverride=renamed"* && ! -e "$STATE/rename-deploys" ]]; then
+  [[ ! -e "$STATE/rename-upgrades" ]] || echo 3 >"$STATE/revision"
+  [[ ! -e "$STATE/rename-replaces" ]] || echo uid-2 >"$STATE/uid"
+  echo "this deploy would lose StatefulSet your-service-name-postgresql; nothing deployed" >&2; exit 1
+fi
+[[ ! -e "$STATE/leak-password" ]] || grep dbPassword charts/your-service-name/values.secret.yaml
 pw="$(sed -n "s/^ *dbPassword: //p" charts/your-service-name/values.secret.yaml)"
 [[ ! -e "$STATE/leak-encoded" ]] || { printf %s "$pw" | base64; }
 [[ ! -e "$STATE/leak-digit" ]] || echo n=LOOPSENTINEL17
@@ -225,6 +238,9 @@ nothing_touched() {
   [[ "${output}" == *"ok    logs-follow: exit 130 (wanted 130)"* ]]
   [[ "${output}" == *"ok    create-secrets-only-one: exit 2 (wanted 2)"* ]]
   [[ "${output}" == *"ok    app-secret-kept: exit 0"* ]]
+  [[ "${output}" == *"ok    deploy-renamed-stops: exit 1 (wanted 1)"* ]]
+  [[ "${output}" == *"ok    database-kept: exit 0"* ]]
+  grep -q '^k8s-env.sh apply --env local --values .* --set fullnameOverride=renamed$' "${STUB_LOG}"
   [[ "${output}" == *"left after the delete"*"pod/your-service-name-backend-x"* ]]
   # its own cluster and images only
   [ "$(cat "${STATE}/clusters")" = other ]
@@ -504,4 +520,33 @@ nothing_touched() {
   check --with-devsec
   [ "${status}" -eq 2 ]
   nothing_touched
+}
+
+@test "a renaming deploy that is not stopped is WRONG" {
+  touch "${STATE}/rename-deploys"
+  check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"WRONG deploy-renamed-stops: exit 0 (wanted 1)"* ]]
+}
+
+@test "a stopped deploy that left a new Helm revision is WRONG" {
+  touch "${STATE}/rename-upgrades"
+  check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"ok    deploy-renamed-stops"* ]]
+  [[ "${output}" == *"WRONG database-kept: exit 1"* ]]
+}
+
+@test "a stopped deploy that replaced a StatefulSet is WRONG" {
+  touch "${STATE}/rename-replaces"
+  check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"WRONG database-kept: exit 1"* ]]
+}
+
+@test "no StatefulSet in the database namespace is WRONG, never the same" {
+  touch "${STATE}/no-statefulset"
+  check
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"WRONG database-kept: exit 1"* ]]
 }

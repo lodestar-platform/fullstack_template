@@ -155,6 +155,7 @@ Lifecycle for a whole environment — one command instead of a runbook's worth o
 namespaces, quota, LimitRange, deployer RBAC; it needs admin rights), then runs `helm upgrade --install`
 against `charts/your-service-name` with `values.<env>.yaml` (the chart creates no namespace), lets the
 per-revision migration Job (not a hook) start, then waits for every service to be Ready.
+On an existing release, `apply` first stops if the upgrade would drop or rename a StatefulSet or a volume claim, before it changes anything; `ALLOW_STATEFUL_REMOVAL=<name>` allows a wanted removal ([Operations runbook](../wiki/operations-runbook.md#a-deploy-stops-before-it-would-lose-data)). It needs the pinned `yq` and `jq`.
 `delete` uninstalls the release (it asks you to type `k8s-delete`; the second `delete` line below runs it unattended); `status` / `wait` inspect or block on readiness.
 
 ```bash
