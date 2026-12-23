@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING, Final
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.api import build_api_router
-from your_service_name.backend.settings import Settings
-from your_service_name.utils.versioning_api import (
+from app.backend.api import build_api_router
+from app.backend.settings import Settings
+from app.utils.versioning_api import (
     DEFAULT_API_VERSION,
     MSG_ERROR_UNSUPPORTED_VERSION,
     SUPPORTED_VERSIONS,

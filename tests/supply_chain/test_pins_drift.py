@@ -415,7 +415,7 @@ def test_the_drift_job_is_blocking_and_filtered_on_pull_requests(tmp_path: Path)
         ".github/actions/setup-backend/action.yml",
         "scripts/github-settings.sh",
         "scripts/ci/nested-actions-check.sh",
-        "charts/your-service-name/ci/crds/sources.tsv",
+        "charts/app/ci/crds/sources.tsv",
     )
     answers = outputs_for(tmp_path, [*pinned, "src/app.py"])
     for path in pinned:
@@ -1008,7 +1008,7 @@ def test_pyyaml_lock_pins_only_pyyaml() -> None:
     assert list(pr.lock_entries((REQS / "pyyaml.txt").read_text())) == ["pyyaml"]
 
 
-# --- the pinned CRD sources (charts/your-service-name/ci/crds/sources.tsv) ---
+# --- the pinned CRD sources (charts/app/ci/crds/sources.tsv) ---
 
 CRD_URL = (
     "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml"

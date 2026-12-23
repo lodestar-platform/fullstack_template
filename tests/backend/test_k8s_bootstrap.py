@@ -21,7 +21,14 @@ import yaml
 
 from tests.backend.test_chart_monitoring import APP_GROUPS
 from tests.backend.test_chart_pod_security import ALL_ON, VALUES_FILES
-from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, require_helm
+from tests.backend.test_chart_production_guard import (
+    CHART,
+    IDENTITY,
+    ROOT,
+    find_helm,
+    require_helm,
+    values_args,
+)
 from tests.supply_chain._script_text import normal
 
 SCRIPT = ROOT / "scripts" / "k8s-bootstrap.sh"
@@ -101,7 +108,7 @@ def _docs(text: str) -> list[dict[str, Any]]:
 
 def chart(helm: str, *args: str, release: str = "svc", ns: str = "svc-dev") -> list[dict[str, Any]]:
     result = subprocess.run(
-        [helm, "template", release, str(CHART), "-n", ns, *args],
+        [helm, "template", release, str(CHART), *IDENTITY, "-n", ns, *args],
         capture_output=True,
         text=True,
         check=False,
@@ -144,7 +151,7 @@ def _one(docs: list[dict[str, Any]], kind: str, ns: str | None = None) -> dict[s
 def test_the_chart_creates_no_namespace_quota_or_limitrange_by_default(
     helm: str, values: str
 ) -> None:
-    kinds = {d["kind"] for d in chart(helm, "-f", str(CHART / values), *ALL_ON)}
+    kinds = {d["kind"] for d in chart(helm, *values_args(values), *ALL_ON)}
     assert not kinds & {"Namespace", "ResourceQuota", "LimitRange"}
 
 
@@ -319,7 +326,7 @@ def chart_resources(helm: str, release: str, ns: str) -> dict[str, set[tuple[str
                 'edge.namespaceSelector={"kubernetes.io/metadata.name":"x"}',
             ),
         ):
-            for d in chart(helm, "-f", str(CHART / values), *args, release=release, ns=ns):
+            for d in chart(helm, *values_args(values), *args, release=release, ns=ns):
                 kind = d["kind"]
                 assert kind in KIND_TO_RESOURCE, (
                     f"{kind}: add it to KIND_TO_RESOURCE and the deployer Role"
@@ -375,7 +382,7 @@ def test_the_deployer_never_gets_wildcards_escalation_rbac_or_namespace_rights(
             assert "rbac.authorization.k8s.io" not in rule["apiGroups"]
     # The chart never uses the bootstrap's names.
     for values in VALUES_FILES:
-        names = {d["metadata"]["name"] for d in chart(helm, "-f", str(CHART / values), *ALL_ON)}
+        names = {d["metadata"]["name"] for d in chart(helm, *values_args(values), *ALL_ON)}
         assert BOOTSTRAP_NAME not in names
 
 
@@ -395,6 +402,7 @@ def test_the_bootstraps_app_rbac_is_the_charts_own_render(helm: str, env: str) -
             "template",
             "your-service-name",
             str(CHART),
+            *IDENTITY,
             "-n",
             app,
             "-f",
@@ -424,9 +432,9 @@ def test_the_bootstraps_app_rbac_is_the_charts_own_render(helm: str, env: str) -
 
 @pytest.mark.parametrize("values", VALUES_FILES)
 def test_with_rbac_create_false_the_chart_renders_no_role(helm: str, values: str) -> None:
-    kinds = {d["kind"] for d in chart(helm, "-f", str(CHART / values), *ALL_ON)}
+    kinds = {d["kind"] for d in chart(helm, *values_args(values), *ALL_ON)}
     assert not kinds & {"Role", "RoleBinding"}
-    on = chart(helm, "-f", str(CHART / values), "--set", "rbac.create=true")
+    on = chart(helm, *values_args(values), "--set", "rbac.create=true")
     assert {"Role", "RoleBinding"} <= {d["kind"] for d in on}
     schema = json.loads((CHART / "values.schema.json").read_text())
     assert schema["properties"]["rbac"]["properties"]["create"] == {"type": "boolean"}
@@ -516,7 +524,7 @@ def test_the_secrets_quota_covers_the_helm_history_the_chart_and_headroom(
     chart_secrets = max(
         sum(1 for d in docs if d["kind"] == "Secret" and d["metadata"]["namespace"] == app)
         for docs in (
-            chart(helm, "-f", str(CHART / values), *args, release="your-service-name", ns=app)
+            chart(helm, *values_args(values), *args, release="your-service-name", ns=app)
             for values in VALUES_FILES
             for args in ((), ALL_ON)
         )
@@ -550,8 +558,9 @@ def _extra(tmp_path: Path, config: dict[str, Any]) -> str:
             ("fullnameOverride=acme-api",),
             {"acme-api-role", "acme-api-binding"},
         ),
-        ({"nameOverride": "api"}, ("nameOverride=api",), {"svc-api-role", "svc-api-binding"}),
-        ({}, (), {"svc-your-service-name-role", "svc-your-service-name-binding"}),
+        # nameOverride is the name label alone: the objects keep the release's name.
+        ({"nameOverride": "api"}, ("nameOverride=api",), {"svc-role", "svc-binding"}),
+        ({}, (), {"svc-role", "svc-binding"}),
     ],
 )
 def test_the_bootstrap_names_the_charts_rbac_like_the_chart(
@@ -593,8 +602,8 @@ def test_the_app_rolebinding_names_the_configured_service_account(
         d for d in docs if d["kind"] == "RoleBinding" and d["metadata"]["name"] != BOOTSTRAP_NAME
     )
     # Unset, the chart's own serviceAccount.name (values.yaml) is used, as the chart does.
-    chart_sa = _merged(CHART / "values.yaml", CHART / "values.dev.yaml")["serviceAccount"]["name"]
-    sa = subject or chart_sa
+    # The chart's own is the release name, unless its values set one.
+    sa = subject or "your-service-name"
     assert binding["subjects"] == [
         {"kind": "ServiceAccount", "name": sa, "namespace": "your-service-name-dev"}
     ]
@@ -619,6 +628,12 @@ def test_the_app_rolebinding_names_the_configured_service_account(
 def test_the_bootstrap_renders_no_clusterrules_by_default(helm: str) -> None:
     assert not [d for d in bootstrap(helm, "dev") if d["kind"] == "ClusterRules"]
     assert "gmpClusterRules: false" in (BOOTSTRAP / "values.yaml").read_text(encoding="utf-8")
+
+
+# A dev environment has no runbook link of its own, and the chart's alert rules need one.
+def _dev_runbook() -> tuple[str, str]:
+    identity = yaml.safe_load((CHART / "ci" / "identity.yaml").read_text(encoding="utf-8"))
+    return ("--chart-set", f"monitoring.runbookUrl={identity['monitoring']['runbookUrl']}")
 
 
 def _gmp_args(tmp_path: Path, *, flavour: str = "gmp") -> list[str]:
@@ -649,7 +664,7 @@ def test_the_bootstraps_clusterrules_are_the_operators_kube_rules_rule_by_rule(
     helm: str, tmp_path: Path
 ) -> None:
     """One source: nothing but the namespace label differs between the flavours' cluster rules."""
-    cluster = _one(bootstrap(helm, "dev", *_gmp_args(tmp_path)), "ClusterRules")
+    cluster = _one(bootstrap(helm, "dev", *_gmp_args(tmp_path), *_dev_runbook()), "ClusterRules")
     operator = _one(
         chart(
             helm,
@@ -728,6 +743,7 @@ def test_a_forwarded_rbac_create_false_still_renders_the_role_and_clusterrules(
         "rbac.create=false",
         "--chart-set",
         "monitoring.gmp.clusterRules.enabled=false",
+        *_dev_runbook(),
     )
     docs = bootstrap(helm, "dev", *args)
     app = [d for d in docs if d["kind"] == "Role" and d["metadata"]["name"] != BOOTSTRAP_NAME]
@@ -747,7 +763,7 @@ def test_production_clusterrules_with_a_real_runbook_url_render(helm: str, tmp_p
 def test_the_bootstrap_renders_the_charts_clusterrules_when_asked(
     helm: str, tmp_path: Path
 ) -> None:
-    docs = bootstrap(helm, "dev", *_gmp_args(tmp_path))
+    docs = bootstrap(helm, "dev", *_gmp_args(tmp_path), *_dev_runbook())
     rules = [d for d in docs if d["kind"] == "ClusterRules"]
     assert len(rules) == 1
     assert rules[0]["apiVersion"] == "monitoring.googleapis.com/v1"

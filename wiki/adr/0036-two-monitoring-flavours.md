@@ -34,6 +34,6 @@ schemas, and promtool tests the rules.
 ## Links
 
 - [Infrastructure: metrics port and monitoring flavours](../infrastructure.md#metrics-port-and-monitoring-flavours)
-- [`charts/your-service-name/templates/gmp-rules.yaml`](../../charts/your-service-name/templates/gmp-rules.yaml),
-  [`charts/your-service-name/templates/prometheusrule.yaml`](../../charts/your-service-name/templates/prometheusrule.yaml)
+- [`charts/app/templates/gmp-rules.yaml`](../../charts/app/templates/gmp-rules.yaml),
+  [`charts/app/templates/prometheusrule.yaml`](../../charts/app/templates/prometheusrule.yaml)
 - [Operations runbook: alerts](../operations-runbook.md#alerts)

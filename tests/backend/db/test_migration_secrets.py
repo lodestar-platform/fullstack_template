@@ -12,8 +12,8 @@ import pytest
 from alembic import command
 from pydantic import SecretStr
 
-from your_service_name.backend.db import run_migrations as migrations
-from your_service_name.backend.settings import Settings
+from app.backend.db import run_migrations as migrations
+from app.backend.settings import Settings
 
 if TYPE_CHECKING:
     from alembic.config import Config

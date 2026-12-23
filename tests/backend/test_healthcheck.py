@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from your_service_name.backend import healthcheck
+from app.backend import healthcheck
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 FORBIDDEN = (
@@ -24,7 +24,7 @@ FORBIDDEN = (
     "sqlalchemy",
     "pydantic",
     "uvicorn",
-    "your_service_name.backend.main",
+    "app.backend.main",
 )
 
 
@@ -118,7 +118,7 @@ def test_the_timeout_is_below_the_dockerfile_healthcheck_timeout() -> None:
 def test_importing_it_loads_no_framework() -> None:
     code = (
         f"import sys, json; sys.path.insert(0, {str(SRC)!r}); "
-        "import your_service_name.backend.healthcheck; "
+        "import app.backend.healthcheck; "
         "print(json.dumps(sorted(sys.modules)))"
     )
     result = subprocess.run(

@@ -44,7 +44,7 @@
 # Inputs (flags)
 #   -e, --env ENV          dev|qa|production — namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env> / services.yaml)
-#   -s, --secret NAME      secret name (default: <chart name>-secret)
+#   -s, --secret NAME      secret name (default: <fullname>-secret)
 #   -f, --from FILE        .env file to read KEY=VALUE from (update)
 #       --key K=V          add a literal KEY=VALUE (repeatable; update; beats -f). The
 #                          value sits in this script's argv while it runs: prefer -f
@@ -103,7 +103,7 @@ Actions (default: update):
 Options:
   -e, --env ENV         dev|qa|production — namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env> / services.yaml)
-  -s, --secret NAME     secret name (default: <chart name>-secret)
+  -s, --secret NAME     secret name (default: <fullname>-secret)
   -f, --from FILE       .env file to read KEY=VALUE from (update)
       --key K=V         add a literal KEY=VALUE (repeatable; update; beats -f;
                         the value is visible to other processes: prefer -f)
@@ -185,7 +185,8 @@ done
 
 assert_non_root
 if [ -z "${SECRET_NAME}" ]; then
-  SECRET_NAME="$(lib_chart_name)" || exit 2
+  lib_need_env_for_names "${DEPLOY_ENV}" "--secret"
+  SECRET_NAME="$(lib_release_fullname "${DEPLOY_ENV}")" || exit 2
   SECRET_NAME="${SECRET_NAME}-secret"
 fi
 need_request_limit
@@ -211,11 +212,9 @@ resolve_namespace() {
     return 0
   fi
   need_tool python3
-  NAMESPACE="$(python3 - "${LIB_SERVICES_YAML}" <<'PY'
-import sys, yaml
-print((yaml.safe_load(open(sys.argv[1])) or {}).get("namespace", "") or "")
-PY
-  )"
+  lib_services "${LIB_SERVICES_YAML}" "${DEPLOY_ENV}"
+  : "${LIB_SERVICES_OUT?set by lib_services in lib/common.sh}"
+  NAMESPACE="${LIB_SERVICES_OUT%%$'\n'*}"
   [ -n "${NAMESPACE}" ] || die "no namespace: pass --namespace or --env"
 }
 
@@ -321,6 +320,7 @@ cmd_update() {
   # The whole document is built and checked before kubectl starts: a failed encoder must not write a short value.
   [ "${DRY_RUN}" = "true" ] || encode_values
   lookup_secret
+  warn_if_unread
   if [ "${DRY_RUN}" = "true" ]; then
     report_dry_run
     log_warn "dry-run: nothing was written"
@@ -434,6 +434,22 @@ look_err_filter() {
 
 warn_if_owned() {
   [ -z "${SECRET_OWNERS}" ] || log_warn "secret ${SECRET_NAME} belongs to ${SECRET_OWNERS}: the next deploy or sync can overwrite this"
+}
+
+# warn_if_unread — before a create: the namespace's Deployments read other Secrets and not this one, so writing it
+# would change nothing they run (a release whose objects keep other names). Only names are read and printed; a failed
+# read says nothing.
+warn_if_unread() {
+  [ "${SECRET_STATE}" = "missing" ] || return 0
+  local refs name
+  local -A seen=()
+  refs="$(run_read kubectl -n "${NAMESPACE}" get deployments "${KC_LIMIT[@]}" -o jsonpath='{range .items[*].spec.template.spec.containers[*]}{range .envFrom[*]}{.secretRef.name}{"\n"}{end}{range .env[*]}{.valueFrom.secretKeyRef.name}{"\n"}{end}{end}{range .items[*].spec.template.spec.volumes[*]}{.secret.secretName}{"\n"}{end}' 2>/dev/null)" || return 0
+  while IFS= read -r name; do
+    [ -z "${name}" ] || seen["${name}"]=1
+  done <<<"${refs}"
+  [ "${#seen[@]}" -gt 0 ] && [ -z "${seen[${SECRET_NAME}]:-}" ] || return 0
+  refs="$(printf '%s\n' "${!seen[@]}" | sort | paste -sd, -)"
+  log_warn "no Deployment of ${NAMESPACE} reads ${SECRET_NAME}: they read ${refs//,/, }. To change what runs, pass --secret NAME"
 }
 
 report_dry_run() {

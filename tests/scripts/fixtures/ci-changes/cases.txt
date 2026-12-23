@@ -124,8 +124,8 @@ M tests/scripts/renovate-local.bats
 
 case true false false false false true true false
 M CHANGELOG.md
-M charts/your-service-name/files/pg-client-lib.sh
-M charts/your-service-name/tests/db_secret_files_test.yaml
+M charts/app/files/pg-client-lib.sh
+M charts/app/tests/db_secret_files_test.yaml
 M tests/scripts/pg-client-lib.bats
 
 case true true true false false true true false
@@ -189,14 +189,14 @@ M wiki/testing.md
 case true false false false true true true false
 M .env.example
 M CHANGELOG.md
-M charts/your-service-name/templates/NOTES.txt
-M charts/your-service-name/templates/_helpers.tpl
-M charts/your-service-name/templates/backend-deployment.yaml
-M charts/your-service-name/templates/configmap.yaml
-M charts/your-service-name/values.schema.json
-M charts/your-service-name/values.yaml
+M charts/app/templates/NOTES.txt
+M charts/app/templates/_helpers.tpl
+M charts/app/templates/backend-deployment.yaml
+M charts/app/templates/configmap.yaml
+M charts/app/values.schema.json
+M charts/app/values.yaml
 M infra/runtime/entrypoint.sh
-M src/your_service_name/backend/serve.py
+M src/app/backend/serve.py
 M tests/backend/test_chart_workloads.py
 M tests/backend/test_serve.py
 M tests/scripts/entrypoint.bats
@@ -214,7 +214,7 @@ M tests/k8s/_kube.py
 M tests/supply_chain/test_kind_platform.py
 
 case true false false false true true false false
-M src/your_service_name/backend/db/run_migrations.py
+M src/app/backend/db/run_migrations.py
 M tests/backend/db/test_run_migrations_states.py
 
 case true true true false false true false false

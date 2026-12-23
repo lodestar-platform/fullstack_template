@@ -19,7 +19,7 @@ import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, status
 
-from your_service_name.backend.main import create_app
+from app.backend.main import create_app
 
 API_BASE: Final[str] = "/api/v1"
 ITEMS_PATH: Final[str] = f"{API_BASE}/items"

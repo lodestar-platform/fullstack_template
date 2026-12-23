@@ -19,12 +19,12 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from app.backend.auth import Principal, get_current_user
+from app.backend.auth.dependencies import _jwks_cache
+from app.backend.auth.jwks import JwksCache
+from app.backend.errors import install_error_handling
+from app.backend.settings import Settings
 from tests.backend.auth.conftest import FakeClock, FakeIdP, KeyPair, sign
-from your_service_name.backend.auth import Principal, get_current_user
-from your_service_name.backend.auth.dependencies import _jwks_cache
-from your_service_name.backend.auth.jwks import JwksCache
-from your_service_name.backend.errors import install_error_handling
-from your_service_name.backend.settings import Settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable

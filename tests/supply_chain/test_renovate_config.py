@@ -210,7 +210,7 @@ def test_the_node_cap_covers_every_manager_that_tracks_node_and_follows_the_pin(
 
 
 def test_the_split_values_format_is_matched_once_a_digest_is_set() -> None:
-    values = (ROOT / "charts" / "your-service-name" / "values.yaml").read_text(encoding="utf-8")
+    values = (ROOT / "charts" / "app" / "values.yaml").read_text(encoding="utf-8")
     manager = next(
         m
         for m in _managers("values")
@@ -329,7 +329,7 @@ def test_the_replay_runner_image_tag_is_versioned_by_its_date_and_keeps_its_dige
 
 def test_every_other_new_pin_has_a_tag_renovate_versions_by_default() -> None:
     """The other new pins use plain semver or a version-suffix tag (docker versioning reads it)."""
-    values = (ROOT / "charts" / "your-service-name" / "values.yaml").read_text(encoding="utf-8")
+    values = (ROOT / "charts" / "app" / "values.yaml").read_text(encoding="utf-8")
     dockerfile = (ROOT / "Dockerfile.waf").read_text(encoding="utf-8")
     tags = re.findall(r"^\s+tag: [\"']?(\S+?)[\"']?\n\s+digest: \"sha256:", values, re.MULTILINE)
     tags += re.findall(r"^FROM debian:(\S+)@", dockerfile, re.MULTILINE)
@@ -338,7 +338,7 @@ def test_every_other_new_pin_has_a_tag_renovate_versions_by_default() -> None:
         assert re.fullmatch(r"\d+(\.\d+)*(-[a-z]+)?", tag), tag
 
 
-CRD_SOURCES = ROOT / "charts" / "your-service-name" / "ci" / "crds" / "sources.tsv"
+CRD_SOURCES = ROOT / "charts" / "app" / "ci" / "crds" / "sources.tsv"
 
 
 def test_every_crd_source_row_is_seen_once_and_its_url_follows_the_version() -> None:
@@ -374,7 +374,7 @@ def test_the_drift_note_covers_the_crd_sources() -> None:
         for r in renovate()["packageRules"]
         if "tools/pins.tsv" in r.get("matchFileNames", ()) and "prBodyNotes" in r
     )
-    assert "charts/your-service-name/ci/crds/sources.tsv" in rule["matchFileNames"]
+    assert "charts/app/ci/crds/sources.tsv" in rule["matchFileNames"]
     notes = {
         tuple(r["matchManagers"]): r
         for r in renovate()["packageRules"]

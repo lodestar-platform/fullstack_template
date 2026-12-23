@@ -784,9 +784,9 @@ option_names() {
   root="${BATS_TEST_TMPDIR}/copy"
   mkdir -p "${root}/charts"
   cp -R "$(dirname "${SCRIPT}")" "${root}/scripts"
-  cp -R "$(dirname "${SCRIPT}")/../charts/your-service-name" "${root}/charts/"
-  : >"${root}/charts/your-service-name/values.staging.yaml"
-  : >"${root}/charts/your-service-name/values.secret.yaml"
+  cp -R "$(dirname "${SCRIPT}")/../charts/app" "${root}/charts/"
+  : >"${root}/charts/app/values.staging.yaml"
+  : >"${root}/charts/app/values.secret.yaml"
   run bash "${root}/scripts/k8s-env.sh" status --env staging --release svc
   [ "${status}" -eq 0 ]
   grep -q "^kubectl -n svc-staging get " "${LOG}"
@@ -975,6 +975,21 @@ unchanged() { run ! grep -Eq '^(helm (upgrade|template bootstrap)|kubectl apply)
   unchanged
 }
 
+@test "ALLOW_SERVICE_ACCOUNT_CHANGE lets apply change the account to that name only" {
+  local sa=$'---\nkind: Deployment\nmetadata:\n  name: svc-backend\nspec:\n  template:\n    spec:\n      serviceAccountName: '
+  ALLOW_SERVICE_ACCOUNT_CHANGE=new-sa STUB_MANIFEST="${sa}old-sa" STUB_NEW="${sa}new-sa" apply
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"allowed by ALLOW_SERVICE_ACCOUNT_CHANGE: Deployment svc-backend"* ]]
+  grep -q '^helm upgrade' "${LOG}"
+  : >"${LOG}"
+  ALLOW_SERVICE_ACCOUNT_CHANGE=other-sa STUB_MANIFEST="${sa}old-sa" STUB_NEW="${sa}new-sa" apply
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"ALLOW_SERVICE_ACCOUNT_CHANGE names other-sa"* ]]
+  unchanged
+  ALLOW_SERVICE_ACCOUNT_CHANGE='a,b' apply
+  [ "${status}" -eq 2 ]
+}
+
 @test "the first install passes the guard, but not with an unused name in ALLOW_STATEFUL_REMOVAL" {
   apply
   [ "${status}" -eq 0 ]
@@ -1033,4 +1048,14 @@ unchanged() { run ! grep -Eq '^(helm (upgrade|template bootstrap)|kubectl apply)
     'exec bash "$1" apply --env dev --release svc --no-wait --values <(echo "a: piped")' _ "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [ "$(cat "${LOG}.values")" = "upgrade: a: piped" ]
+}
+
+@test "apply and wait ask for the release's own Deployments, as the shipped services.yaml names them" {
+  run bash "${SCRIPT}" apply --env qa --release shop
+  [ "${status}" -eq 0 ]
+  grep -q "^kubectl -n shop-qa rollout status deployment/shop-backend " "${LOG}"
+  : >"${LOG}"
+  run bash "${SCRIPT}" wait --env qa --release shop
+  [ "${status}" -eq 0 ]
+  grep -q "^kubectl -n shop-qa rollout status deployment/shop-frontend " "${LOG}"
 }

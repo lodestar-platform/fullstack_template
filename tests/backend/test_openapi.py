@@ -14,8 +14,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from your_service_name.backend.main import create_app
-from your_service_name.backend.openapi import build_openapi_schema, dump, main
+from app.backend.main import create_app
+from app.backend.openapi import build_openapi_schema, dump, main
 
 
 def test_build_openapi_schema_has_the_openapi_contract_shape() -> None:

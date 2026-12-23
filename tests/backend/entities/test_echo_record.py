@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from your_service_name.backend.entities.echo_record import EchoRecord
+from app.backend.entities.echo_record import EchoRecord
 
 
 def test_echo_record_fields_and_values() -> None:

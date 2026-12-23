@@ -10,8 +10,8 @@ from alembic.autogenerate import render_python_code
 from alembic.operations import ops
 from sqlalchemy import Column, MetaData, Table
 
-from your_service_name.backend.db.migrations_render import render_item
-from your_service_name.backend.db.models import UTCDateTime
+from app.backend.db.migrations_render import render_item
+from app.backend.db.models import UTCDateTime
 
 
 def test_utc_datetime_renders_as_a_plain_timezone_aware_datetime() -> None:

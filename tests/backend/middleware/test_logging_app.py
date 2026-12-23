@@ -12,12 +12,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from your_service_name.backend import paths
-from your_service_name.backend.logging.correlation import RequestIdFilter
-from your_service_name.backend.logging.json_formatter import JsonLogFormatter
-from your_service_name.backend.main import create_app
-from your_service_name.backend.middleware import logging as request_logging
-from your_service_name.backend.settings import Settings
+from app.backend import paths
+from app.backend.logging.correlation import RequestIdFilter
+from app.backend.logging.json_formatter import JsonLogFormatter
+from app.backend.main import create_app
+from app.backend.middleware import logging as request_logging
+from app.backend.settings import Settings
 
 TEXT = "%(levelname)s %(message)s"
 TOKENS = ("zq-query", "zq-bearer", "zq-cookie", "zq-ident", "zq-agent")

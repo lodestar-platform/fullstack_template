@@ -1,0 +1,59 @@
+suite: pull request previews (values.preview.yaml) share a namespace and keep their database to themselves
+release:
+  name: svc-pr-7
+  namespace: svc-preview
+# values.yaml holds no host or repository: ci/identity.yaml gives the placeholder ones.
+values:
+  - ../ci/identity.yaml
+templates:
+  - serviceaccount.yaml
+  - db-network-policy.yaml
+  - namespace-app.yaml
+  - validate-values.yaml
+tests:
+  - it: renders the ServiceAccount by default
+    template: serviceaccount.yaml
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: metadata.name, value: svc-pr-7}
+  - it: the preview values name the account the releases of the namespace share, not the release
+    template: serviceaccount.yaml
+    values: [../values.preview.yaml]
+    set: {serviceAccount: {create: true}}
+    asserts:
+      - equal: {path: metadata.name, value: your-service-name}
+  - it: serviceAccount.create false renders none (the preview namespace's releases share the bootstrap's)
+    template: serviceaccount.yaml
+    values: [../values.preview.yaml]
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: the database admits the app-ns tier by default
+    template: db-network-policy.yaml
+    asserts:
+      - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
+      - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
+  - it: a preview's database admits only the preview tier, never another environment's app namespace
+    template: db-network-policy.yaml
+    values: [../values.preview.yaml]
+    asserts:
+      - equal: {path: metadata.namespace, value: svc-preview-db}
+      - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: preview-app}}
+      - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {tier: preview-app}}
+  - it: the chart's own app namespace (namespaces.create) carries the same tier
+    template: namespace-app.yaml
+    values: [../values.preview.yaml]
+    set: {namespaces: {create: true}}
+    asserts:
+      - equal: {path: metadata.labels.tier, value: preview-app}
+  - it: the app namespace keeps app-ns by default
+    template: namespace-app.yaml
+    set: {namespaces: {create: true}}
+    asserts:
+      - equal: {path: metadata.labels.tier, value: app-ns}
+  - it: fullnameOverride is refused in a preview, whose releases share one namespace
+    template: validate-values.yaml
+    values: [../values.preview.yaml]
+    set: {fullnameOverride: fixed}
+    asserts:
+      - failedTemplate:
+          errorPattern: "fullnameOverride cannot be set for a pull request preview"

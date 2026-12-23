@@ -15,10 +15,10 @@ import pytest
 from alembic import command
 from alembic.util.exc import CommandError
 
+from app.backend.db import run_migrations as runner
+from app.backend.db import schema
+from app.backend.settings import Settings
 from tests.utils.migration_scripts import make_script_dir, revision_of, stamp
-from your_service_name.backend.db import run_migrations as runner
-from your_service_name.backend.db import schema
-from your_service_name.backend.settings import Settings
 
 AHEAD_MESSAGE = "database is ahead of this release; nothing to do"
 ROOT = Path(__file__).resolve().parents[3]
@@ -155,7 +155,7 @@ def test_the_module_exits_zero_when_the_database_is_ahead(url: str) -> None:
     stamp(url, "9999_from_a_newer_release")
     env = {**os.environ, "TEST_DATABASE_URL": url}
     done = subprocess.run(
-        [sys.executable, "-m", "your_service_name.backend.db.run_migrations"],
+        [sys.executable, "-m", "app.backend.db.run_migrations"],
         capture_output=True,
         text=True,
         check=False,
@@ -167,7 +167,7 @@ def test_the_module_exits_zero_when_the_database_is_ahead(url: str) -> None:
 
 
 async def test_lock_timeout_is_set_and_statement_timeout_is_not() -> None:
-    from your_service_name.backend.db.connect import migration_connect_args  # noqa: PLC0415
+    from app.backend.db.connect import migration_connect_args  # noqa: PLC0415
 
     args = migration_connect_args(Settings(DB_MIGRATION_LOCK_TIMEOUT_MS=4321))
     assert args["server_settings"] == {"lock_timeout": "4321"}
@@ -176,7 +176,7 @@ async def test_lock_timeout_is_set_and_statement_timeout_is_not() -> None:
 
 
 async def test_the_migration_connection_has_the_lock_timeout_and_tls_on_postgresql_only() -> None:
-    from your_service_name.backend.db.connect import migration_connect_args  # noqa: PLC0415
+    from app.backend.db.connect import migration_connect_args  # noqa: PLC0415
 
     args = migration_connect_args(Settings(DB_SSLMODE="require", DB_CONNECT_TIMEOUT_SECONDS=3))
     assert args["timeout"] == 3  # noqa: PLR2004

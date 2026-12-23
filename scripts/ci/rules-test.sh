@@ -10,7 +10,7 @@
 # test files' series use, with the certificate alerts (off by default) on.
 #
 # Usage: scripts/ci/rules-test.sh [-h|--help]. Needs helm, promtool and yq:
-# scripts/tools.sh install helm4 promtool yq. Env: CHART (default charts/your-service-name).
+# scripts/tools.sh install helm4 promtool yq. Env: CHART (default charts/app).
 # Exit codes: 0 both flavours pass; 1 a render failed, holds no rule group, or there is no unit test file;
 # promtool's own status when it fails; 2 an argument; 127 a tool is missing.
 set -Eeuo pipefail
@@ -30,7 +30,7 @@ case "${1:-}" in
     ;;
 esac
 
-CHART="${CHART:-${REPO_ROOT}/charts/your-service-name}"
+CHART="${CHART:-${REPO_ROOT}/charts/app}"
 WORK="$(mktemp -d)"
 exit_hook_add rm -rf "${WORK}"
 
@@ -44,7 +44,8 @@ extract() {
   local flavour="$1" kinds="$2" dir="${WORK}/$1"
   shift 2
   mkdir -p "${dir}"
-  helm template svc "${CHART}" -n app --set monitoring.prometheusRule=true \
+  # ci/identity.yaml: the host and the runbook link values.yaml does not hold.
+  helm template svc "${CHART}" -n app -f "${CHART}/ci/identity.yaml" --set monitoring.prometheusRule=true \
     --set monitoring.alerts.certificateExpiry.enabled=true "$@" >"${dir}/render.yaml" ||
     die "rules-test: ${flavour}: the render failed"
   yq ea "[select(${kinds}) | .spec.groups[]] | {\"groups\": .}" "${dir}/render.yaml" >"${dir}/rules.yaml"

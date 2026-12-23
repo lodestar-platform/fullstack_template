@@ -1,0 +1,334 @@
+{{/*
+   App-namespace NetworkPolicies: default-deny, then least-privilege allows.
+   The db namespace is referenced by its templated name (kubernetes.io/metadata.name
+   is auto-added to every namespace) — the one cross-namespace string that was a
+   hard-coded literal in Kustomize and is now drift-proof.
+
+   Every selector of this release's Pods (guarded or admitted) names the release too
+   (app.kubernetes.io/instance), so releases sharing a namespace (previews) open nothing to each
+   other. Not app.kubernetes.io/name: the instance never changes for a running release, so an
+   in-place upgrade cannot cut traffic. default-deny alone selects every Pod of the namespace: it
+   only denies, and a Pod no allow names (another release's, or one made by hand) must stay closed.
+*/}}
+# ---- 1. Default deny all ingress and egress ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-default-deny
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+{{- $peers := include "chart.edgePeers" . | fromJsonArray }}
+{{- $backendPort := include "chart.backendPort" . }}
+{{- if include "chart.frontendEnabled" . }}
+# ---- 2. Allow the edge -> frontend (peers per edge.mode, chart.edgePeers) ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-allow-to-frontend
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: frontend
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+{{- /* No peer => no rule: an empty `from` would admit every source. */}}
+{{- if $peers }}
+  ingress:
+    - from:
+{{- toYaml $peers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.frontendPort" . }}
+{{- end }}
+---
+{{- end }}
+# ---- 3. Allow -> backend: the frontend's server-side calls and the edge, or, with the WAF on,
+#         only the WAF; plus networkPolicy.backendExtraIngressPeers (the only way around the WAF) and
+#         the metrics scrape ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-allow-to-backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: backend
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+{{- if .Values.waf.enabled }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: waf
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ $backendPort }}
+{{- else }}
+{{- if include "chart.frontendCallsBackend" . }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: frontend
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ $backendPort }}
+{{- end }}
+{{- if $peers }}
+    - from:
+{{- toYaml $peers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $backendPort }}
+{{- end }}
+{{- end }}
+{{- $np := .Values.networkPolicy }}
+{{- /* Extra peers (an auth proxy), with the WAF on or off. */}}
+{{- with $np.backendExtraIngressPeers }}
+    - from:
+{{- toYaml . | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $backendPort }}
+{{- end }}
+{{- /* The metrics scrape: only with a scrape target; a null namespace selector disables it. The
+       defaults follow monitoring.flavour; explicit selectors replace them. The metrics port only:
+       the collector is never admitted to the API port. */}}
+{{- $gmp := eq .Values.monitoring.flavour "gmp" }}
+{{- /* networkPolicy.monitoringExtraPeers (a node range, another collector source) join the
+       collector peer in this rule: the metrics port only, never the API port. */}}
+{{- $collector := not (kindIs "invalid" $np.monitoringNamespaceSelector) }}
+{{- if and (or .Values.monitoring.scrapeAnnotations .Values.monitoring.serviceMonitor) (or $collector $np.monitoringExtraPeers) }}
+    - from:
+{{- if $collector }}
+        - namespaceSelector:
+            matchLabels:
+{{- toYaml ($np.monitoringNamespaceSelector | default (dict "kubernetes.io/metadata.name" (ternary "gmp-system" "monitoring" $gmp))) | nindent 14 }}
+          podSelector:
+            matchLabels:
+{{- toYaml ($np.monitoringPodSelector | default (dict "app.kubernetes.io/name" (ternary "collector" "prometheus" $gmp))) | nindent 14 }}
+{{- end }}
+{{- with $np.monitoringExtraPeers }}
+{{- toYaml . | nindent 8 }}
+{{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.metricsPort" . }}
+{{- end }}
+---
+{{- if .Values.waf.enabled }}
+# ---- 3b. Allow the frontend and the edge -> WAF, and WAF -> its upstream + DNS ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-allow-waf
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: waf
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+{{- if include "chart.frontendCallsBackend" . }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: frontend
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.waf.service.port }}
+{{- end }}
+{{- if $peers }}
+    - from:
+{{- toYaml $peers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.waf.service.port }}
+{{- end }}
+  # The upstream only: the backend Pods, or waf.upstreamPeers (an auth proxy) on the upstream port.
+  # The health port (waf.health.port) is admitted to nobody: kubelet probes are exempt.
+  egress:
+    - to:
+{{- with .Values.waf.upstreamPeers }}
+{{- toYaml . | nindent 8 }}
+{{- else }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: backend
+              app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.wafUpstreamPort" . }}
+{{- include "chart.dnsEgress" . | nindent 4 }}
+---
+{{- end }}
+# ---- 4. Allow Backend -> PostgreSQL (cross-namespace) + DNS ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-allow-backend-to-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: backend
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+{{- /* The chart's own database: with an external one there is no such Pod. */}}
+{{- if .Values.postgresql.enabled }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "chart.dbNamespace" . }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: postgresql
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.dbPort" . }}
+{{- end }}
+{{- if and (not .Values.postgresql.enabled) .Values.externalDatabase.egressCIDR }}
+    # Managed DB (postgresql.enabled=false): allow egress to its subnet on config.DB_PORT.
+    # NetworkPolicy is IP-based; set externalDatabase.egressCIDR to the DB subnet.
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.externalDatabase.egressCIDR | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.dbPort" . }}
+{{- end }}
+{{- if .Values.cloudSqlProxy.enabled }}
+    # Cloud SQL Auth Proxy sidecar: the instance (3307) and Google APIs (443), on cloudSqlProxy.egressCIDRs.
+    - to:
+{{- range .Values.cloudSqlProxy.egressCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+{{- end }}
+      ports:
+        - protocol: TCP
+          port: 3307
+        - protocol: TCP
+          port: 443
+{{- include "chart.cloudSqlProxyMetadataEgress" . }}
+{{- end }}
+{{- include "chart.dnsEgress" . | nindent 4 }}
+{{- /* backend.networkPolicy.extraEgress: an OTLP collector (4318), a Redis (6379), ... */}}
+{{- with .Values.backend.networkPolicy.extraEgress }}
+{{ toYaml . | indent 4 }}
+{{- end }}
+---
+# ---- 5. Allow Migration Job -> PostgreSQL (cross-namespace) + DNS ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-allow-migration-to-db
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: migration
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+{{- /* The chart's own database: with an external one there is no such Pod. */}}
+{{- if .Values.postgresql.enabled }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ include "chart.dbNamespace" . }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: postgresql
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.dbPort" . }}
+{{- end }}
+{{- if and (not .Values.postgresql.enabled) .Values.externalDatabase.egressCIDR }}
+    # Managed DB (postgresql.enabled=false): allow egress to its subnet on config.DB_PORT.
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.externalDatabase.egressCIDR | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.dbPort" . }}
+{{- end }}
+{{- if .Values.cloudSqlProxy.enabled }}
+    # Cloud SQL Auth Proxy sidecar: the instance (3307) and Google APIs (443), on cloudSqlProxy.egressCIDRs.
+    - to:
+{{- range .Values.cloudSqlProxy.egressCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+{{- end }}
+      ports:
+        - protocol: TCP
+          port: 3307
+        - protocol: TCP
+          port: 443
+{{- include "chart.cloudSqlProxyMetadataEgress" . }}
+{{- end }}
+{{- include "chart.dnsEgress" . | nindent 4 }}
+{{- /* networkPolicy.migrationExtraEgress: anything else the Job must reach. */}}
+{{- with .Values.networkPolicy.migrationExtraEgress }}
+{{ toYaml . | indent 4 }}
+{{- end }}
+{{- if include "chart.frontendCallsBackend" . }}
+---
+# ---- 6. Allow Frontend -> Backend API (the WAF when it is on) + DNS ----
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-allow-frontend-to-backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: frontend
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: {{ ternary "waf" "backend" .Values.waf.enabled }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.apiBackendPort" . }}
+{{- include "chart.dnsEgress" . | nindent 4 }}
+{{- end }}

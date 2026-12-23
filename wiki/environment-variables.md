@@ -45,7 +45,7 @@ cp .env.example .env
 ## Backend settings
 
 Every variable the Python backend reads is declared once, in `Settings`
-(`src/your_service_name/backend/settings.py`), and validated at startup: an invalid value stops
+(`src/app/backend/settings.py`), and validated at startup: an invalid value stops
 the backend with one error naming each problem. Names are case-sensitive.
 
 `SECRETS_DIR` is not a setting: it says where settings come from. When it is set, each setting
@@ -78,6 +78,7 @@ believes when it resolves the client IP; the model is in [Client IP](security.md
 | `CORS_ALLOW_CREDENTIALS` | bool | `false` | Allow credentialed cross-origin requests. Outside production a `*` origin is dropped (with a warning) when this is on. | — |
 | `CORS_ALLOW_METHODS` | comma-separated list | `GET,POST,PUT,PATCH,DELETE,OPTIONS` | Comma-separated allowed methods. | — |
 | `CORS_ALLOW_HEADERS` | comma-separated list | `Authorization,Content-Type,X-Requested-With` | Comma-separated allowed request headers. | — |
+| `SERVICE_NAME` | str | `app` | This service's name in what it shares with others: the prefix of the rate-limit keys (RATE_LIMIT_STORAGE) and the default tracing `service.name`. The chart sets the name of the release's objects. | — |
 | `RATE_LIMIT_DEFAULT` | str | `100/minute` | Per-IP rate limit in `limits` format, for example `100/minute`. | — |
 | `RATE_LIMIT_STORAGE` | SecretStr | (secret) | Where the rate-limit counters live. The default `memory://` counts per replica (the limit is per Pod); Redis, shared by every replica (`redis://`, `rediss://` or `redis+unix://`; the URL can hold a password, so it is a secret). When Redis is down or slow the request is allowed (fail open). | Plaintext `redis://` is refused unless every host is loopback; use `rediss://`, a unix socket or `memory://`. |
 | `RATE_LIMIT_STORAGE_TIMEOUT_SECONDS` | float | `0.2` | Redis connect and socket timeout (and the cap on one limiter call), in seconds. Short on purpose: it is added to a request while Redis is unreachable. | — |
@@ -90,7 +91,7 @@ believes when it resolves the client IP; the model is in [Client IP](security.md
 | `OTEL_EXPORTER_OTLP_HEADERS` | secret | (secret) | Tracing: headers for the collector, `name=value,name2=value2` (for example its auth token). A secret. | — |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | str | (unset) | Refused when set: the SDK would take it over OTEL_EXPORTER_OTLP_ENDPOINT. Use OTEL_EXPORTER_OTLP_ENDPOINT. | — |
 | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | secret | (secret) | Refused when set: the SDK would take it over OTEL_EXPORTER_OTLP_HEADERS and skip the production check on cleartext headers. Use OTEL_EXPORTER_OTLP_HEADERS. | — |
-| `OTEL_SERVICE_NAME` | str | `your_service_name` | Tracing: the `service.name` resource attribute. | — |
+| `OTEL_SERVICE_NAME` | str | (empty) | Tracing: the `service.name` resource attribute; empty takes SERVICE_NAME. | — |
 | `TRACING_SAMPLE_RATIO` | float | `1.0` | Tracing: the share of new traces recorded (0 to 1). A caller's sampled `traceparent` is always honoured, whatever this says. | — |
 | `MAX_REQUEST_BODY_BYTES` | int | `10485760` | Largest accepted request body in bytes; more is a 413. The default is 10 MiB; the chart sets no edge limit, so this is the one place the limit lives. | — |
 | `ALLOWED_HOSTS` | comma-separated list | `*` | Comma-separated `Host` values the service answers (`*.example.com` matches subdomains, `*` anything; an entry never carries a port). Anything else is a 400; the probe paths are exempt. The chart sets it from the edge hosts and the backend Service names. | Must be set and must not contain `*`. |
@@ -151,14 +152,14 @@ believes when it resolves the client IP; the model is in [Client IP](security.md
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BACKEND_ENTRY` | `your_service_name.backend.main:app` | ASGI entry point for Uvicorn |
+| `BACKEND_ENTRY` | `app.backend.main:app` | ASGI entry point for Uvicorn |
 | `BACKEND_HOST` | `127.0.0.1` | Backend bind host |
 | `BACKEND_PORT` | `8000` | Backend bind port |
 | `BACKEND_URL` | `http://localhost:${BACKEND_PORT}` | Full backend URL |
 | `BACKEND_BIND` | — | Override bind address (set to `0.0.0.0` in containers) |
-| `BACKEND_KEEPALIVE_TIMEOUT` | `620` | Launcher-level (`python -m your_service_name.backend.serve`; the app itself never reads it): seconds Uvicorn keeps an idle connection open. Keep it longer than every proxy's idle timeout toward the server, or the proxy can reuse a connection just closed and return a 502: Envoy 60 s (`waf.upstreamIdleTimeoutSeconds` in the chart), ingress-nginx 60 s (`upstream-keepalive-timeout`; never raise it past this value) and Google's load balancer 600 s (fixed, cannot be changed; Google recommends 620 s). |
+| `BACKEND_KEEPALIVE_TIMEOUT` | `620` | Launcher-level (`python -m app.backend.serve`; the app itself never reads it): seconds Uvicorn keeps an idle connection open. Keep it longer than every proxy's idle timeout toward the server, or the proxy can reuse a connection just closed and return a 502: Envoy 60 s (`waf.upstreamIdleTimeoutSeconds` in the chart), ingress-nginx 60 s (`upstream-keepalive-timeout`; never raise it past this value) and Google's load balancer 600 s (fixed, cannot be changed; Google recommends 620 s). |
 | `BACKEND_GRACEFUL_TIMEOUT_SECONDS` | `30` | Launcher-level: seconds Uvicorn drains in-flight requests after SIGTERM before it exits. The old name `BACKEND_GRACEFUL_TIMEOUT` works until the next minor release (with a ⚠). |
-| `METRICS_PORT` | `9102` | Launcher-level (`python -m your_service_name.backend.serve`): the port of the Prometheus metrics server, bound on `BACKEND_BIND`. The API app serves no `/metrics`; a scraper must target this port. Must differ from `BACKEND_PORT` and from every other container port in the Pod (the chart's Cloud SQL proxy uses `9090`). Every launcher (the image, `run-backend.sh`, `infra/runtime/entrypoint.sh`) runs the serve module, so every one starts it. |
+| `METRICS_PORT` | `9102` | Launcher-level (`python -m app.backend.serve`): the port of the Prometheus metrics server, bound on `BACKEND_BIND`. The API app serves no `/metrics`; a scraper must target this port. Must differ from `BACKEND_PORT` and from every other container port in the Pod (the chart's Cloud SQL proxy uses `9090`). Every launcher (the image, `run-backend.sh`, `infra/runtime/entrypoint.sh`) runs the serve module, so every one starts it. |
 | `HOST_IP` | — | Set by the chart on the backend and the frontend (downward API `status.hostIP`), not an application setting and not in `.env`: the IP of the node the Pod runs on, so an app can reach a node-local agent, for example an OpenTelemetry collector on the node (`OTEL_EXPORTER_OTLP_ENDPOINT=http://$(HOST_IP):4318`, expanded by Kubernetes because `HOST_IP` comes first in the Pod's env). The node must run the agent on a host port, and the NetworkPolicy must allow the egress (`backend.networkPolicy.extraEgress`). |
 | `CUDA_VISIBLE_DEVICES` | _(empty)_ | Listed in `.env.example` only; nothing in the template reads it (for an adopter's GPU code) |
 
@@ -263,13 +264,13 @@ These variables are managed via Kubernetes ConfigMap and Secret resources:
 ### Per-environment configuration (`values.<env>.yaml`)
 
 > The pre-Helm Kustomize overlays (`k8s/overlays/<env>`) are gone — per-env config now lives in
-> `charts/your-service-name/values.<env>.yaml`, applied with `helm upgrade --install -f
-> charts/your-service-name/values.<env>.yaml` (the `k8s/` tree was removed). The
+> `charts/app/values.<env>.yaml`, applied with `helm upgrade --install -f
+> charts/app/values.<env>.yaml` (the `k8s/` tree was removed). The
 > non-secret settings below live under `config:` (rendered into the ConfigMap); see
-> [`values.yaml`](../charts/your-service-name/values.yaml) for the full schema.
+> [`values.yaml`](../charts/app/values.yaml) for the full schema.
 
-Each environment's settings are in its own file: [`values.dev.yaml`](../charts/your-service-name/values.dev.yaml),
-[`values.qa.yaml`](../charts/your-service-name/values.qa.yaml), [`values.production.yaml`](../charts/your-service-name/values.production.yaml)
+Each environment's settings are in its own file: [`values.dev.yaml`](../charts/app/values.dev.yaml),
+[`values.qa.yaml`](../charts/app/values.qa.yaml), [`values.production.yaml`](../charts/app/values.production.yaml)
 (production also needs an auth mode: see [Backend settings](#backend-settings)).
 
 ---

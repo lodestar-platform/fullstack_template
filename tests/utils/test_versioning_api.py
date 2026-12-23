@@ -8,7 +8,7 @@ Resolving the ``API_VERSION`` variable is covered with the other settings in
 
 from __future__ import annotations
 
-from your_service_name.utils.versioning_api import (
+from app.utils.versioning_api import (
     DEFAULT_API_VERSION,
     MSG_ERROR_UNSUPPORTED_VERSION,
     SUPPORTED_VERSIONS,

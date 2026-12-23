@@ -40,5 +40,5 @@ The auth layer trusts identity headers by the direct peer (`AUTH_PROXY_CIDRS`), 
 
 ## Links
 
-- [`src/your_service_name/backend/middleware/client_ip.py`](../../src/your_service_name/backend/middleware/client_ip.py)
+- [`src/app/backend/middleware/client_ip.py`](../../src/app/backend/middleware/client_ip.py)
 - [Security: client IP](../security.md#client-ip), [Infrastructure: client IP behind the edge](../infrastructure.md#client-ip-behind-the-edge)

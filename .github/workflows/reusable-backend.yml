@@ -68,14 +68,14 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools
-          key: tools-unit-helm4-helm-unittest-yq-jq-node-promtool-crd-sources-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock', 'charts/your-service-name/ci/crds/sources.tsv') }}
+          key: tools-unit-helm4-helm-unittest-yq-jq-node-promtool-crd-sources-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock', 'charts/app/ci/crds/sources.tsv') }}
       - name: Install the pinned Helm, helm-unittest, yq, jq, Node, promtool and the CRD sources
         run: scripts/tools.sh install helm4 helm-unittest yq jq node promtool crd-sources
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools
-          key: tools-unit-helm4-helm-unittest-yq-jq-node-promtool-crd-sources-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock', 'charts/your-service-name/ci/crds/sources.tsv') }}
+          key: tools-unit-helm4-helm-unittest-yq-jq-node-promtool-crd-sources-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock', 'charts/app/ci/crds/sources.tsv') }}
       # The coverage floor (85 percent) is set in pyproject.toml, under [tool.coverage.report].
       - name: Unit tests with coverage
         run: |
@@ -144,9 +144,9 @@ jobs:
           export PATH="$PWD/.venv/bin:$PATH"
           port="${BACKEND_PORT:-8000}"
           # The app does not migrate at startup; readiness stays 503 until the schema is at head.
-          python -m your_service_name.backend.db.run_migrations
+          python -m app.backend.db.run_migrations
           # The one launcher, as the image runs it.
-          BACKEND_BIND=127.0.0.1 BACKEND_PORT="$port" python -m your_service_name.backend.serve &
+          BACKEND_BIND=127.0.0.1 BACKEND_PORT="$port" python -m app.backend.serve &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           python tests/utils/wait_for_service.py "http://127.0.0.1:$port/api/${API_VERSION:-v1}/health" 45 0.5 Backend

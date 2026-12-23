@@ -12,7 +12,7 @@ import pytest
 pytestmark = pytest.mark.tree_wide
 
 ROOT = Path(__file__).resolve().parents[2]
-SERVE = "your_service_name.backend.serve"
+SERVE = "app.backend.serve"
 RE_SERVE = re.escape(SERVE)
 # Each way of starting the backend, and the text that runs the serve module.
 LAUNCH_PATHS = {
@@ -22,7 +22,7 @@ LAUNCH_PATHS = {
     ".github/workflows/reusable-backend.yml": rf"^[^#\n]*python -m {RE_SERVE}\b",
     "Dockerfile.backend": rf'^CMD \[.*"-m", "{RE_SERVE}"',
     # The container command, a list item.
-    "charts/your-service-name/templates/backend-deployment.yaml": rf"^\s+- {RE_SERVE}$",
+    "charts/app/templates/backend-deployment.yaml": rf"^\s+- {RE_SERVE}$",
 }
 # A command that starts Uvicorn directly: `uvicorn app`, `exec uvicorn`, `python -m uvicorn`.
 BARE_UVICORN = re.compile(

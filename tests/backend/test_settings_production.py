@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
+from app.backend.main import create_app
+from app.backend.settings import Settings
 
 FAKE_DB_PASSWORD = "fake-db-password-not-real"  # noqa: S105
 POSTGRES_URL = "postgresql+asyncpg://app:fake@db.example.test:5432/app"
@@ -252,7 +252,7 @@ class TestCors:
         monkeypatch.setenv("CORS_ALLOW_CREDENTIALS", "true")
         monkeypatch.setenv("CORS_ORIGINS", "*, https://a.example.test")
         # Alembic's fileConfig (run by other tests' startup) can leave app loggers disabled.
-        monkeypatch.setattr(logging.getLogger("your_service_name.backend.main"), "disabled", False)
+        monkeypatch.setattr(logging.getLogger("app.backend.main"), "disabled", False)
         with caplog.at_level(logging.WARNING):
             app = create_app()
         assert any("'*'" in r.getMessage() for r in caplog.records)

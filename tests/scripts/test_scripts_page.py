@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.utils.template_tree import is_template
+
 pytestmark = pytest.mark.tree_wide
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,8 +34,7 @@ DEVIATION = re.compile(r"# standard (S\d\d):")
 
 
 def skip_in_adopted_copy() -> None:
-    package = "your_" + "service_name"
-    if not list((ROOT / "src" / package).glob("*.py")):
+    if not is_template(ROOT):
         pytest.skip("an adopted copy: its own scripts are outside the lists")
 
 

@@ -13,10 +13,10 @@ from fastapi import FastAPI
 from sqlalchemy import pool, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from your_service_name.backend.db.models import Base
-from your_service_name.backend.db.run_migrations import run_migrations
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
+from app.backend.db.models import Base
+from app.backend.db.run_migrations import run_migrations
+from app.backend.main import create_app
+from app.backend.settings import Settings
 
 TEST_BASE_URL: Final[str] = "http://test"
 

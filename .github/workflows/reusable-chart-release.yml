@@ -24,7 +24,7 @@ jobs:
       id-token: write  # the GitHub OIDC token that Sigstore turns into a signing certificate
       attestations: write  # record the chart's build provenance
     env:
-      CHART_DIR: charts/your-service-name
+      CHART_DIR: charts/app
       REGISTRY: ghcr.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

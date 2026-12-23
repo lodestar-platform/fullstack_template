@@ -57,7 +57,7 @@ def test_the_edge_sends_every_ui_path_to_the_frontend_and_nothing_to_a_static_po
     backends = _gateway_backends(docs) if mode == "gateway" else _ingress_backends(docs)
     assert STATIC_TIER_PORT not in {port for _, _, port in backends}
     assert not [b for b in backends if b[1].endswith("-nginx")]
-    assert ("/", "svc-your-service-name-frontend", 3000) in backends
+    assert ("/", "svc-frontend", 3000) in backends
 
 
 @pytest.mark.parametrize("env", ENVS)

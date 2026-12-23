@@ -32,7 +32,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 | Missing dependencies | `make python-install-dev` (uv sync --locked) |
 | Database not available | Check `DATABASE_URL` (or `DB_HOST`); SQLite fallback works without PostgreSQL |
 | Port already in use | Change `BACKEND_PORT` in `.env` |
-| Migration failure | Run `python -m your_service_name.backend.db.run_migrations` (or `alembic upgrade head`) manually |
+| Migration failure | Run `python -m app.backend.db.run_migrations` (or `alembic upgrade head`) manually |
 
 **Start-up errors from `infra/runtime/entrypoint.sh`**:
 
@@ -272,7 +272,7 @@ kubectl -n your-service-name-<env> describe httproute,ingress
 kubectl -n your-service-name-<env> get svc
 
 # Test the backend directly (its image has no curl: the stdlib probe of its HEALTHCHECK, which calls /healthz)
-kubectl -n your-service-name-<env> exec <backend-pod> -- python -m your_service_name.backend.healthcheck
+kubectl -n your-service-name-<env> exec <backend-pod> -- python -m app.backend.healthcheck
 ```
 
 ### `e2e.sh`: port is busy (exit 2)
@@ -552,7 +552,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 ```bash
 # Check the deploy job logs in the repository's Actions tab
 # Render the chart to inspect what will be applied (Helm-native)
-helm template your-service-name charts/your-service-name -f charts/your-service-name/values.<environment>.yaml
+helm template your-service-name charts/app -f charts/app/values.<environment>.yaml
 
 # Test kubectl access
 kubectl --context=<context> get namespaces

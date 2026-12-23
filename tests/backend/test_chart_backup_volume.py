@@ -17,12 +17,12 @@ import pytest
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.backend.db.run_migrations import run_migrations
+from app.backend.settings import Settings
 from tests.backend.test_chart_pod_security import VALUES_FILES, pod_specs, render
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
-from your_service_name.backend.db.run_migrations import run_migrations
-from your_service_name.backend.settings import Settings
 
-CLAIM = "svc-your-service-name-pg-backup-pvc"
+CLAIM = "svc-pg-backup-pvc"
 # The values files that run the backups: production's database is managed, and a preview's is a
 # throwaway one (values.preview.yaml turns the backups off).
 BACKUP_VALUES = [
@@ -46,15 +46,15 @@ def test_every_pod_mounting_the_backup_volume_has_one_fs_group(helm: str, values
         )
     }
     assert set(mounting) == {
-        "StatefulSet/svc-your-service-name-postgresql",
-        "CronJob/svc-your-service-name-pg-backup",
-        "CronJob/svc-your-service-name-pg-backup-verify",
+        "StatefulSet/svc-postgresql",
+        "CronJob/svc-pg-backup",
+        "CronJob/svc-pg-backup-verify",
     }
     assert {ctx.get("fsGroup") for ctx in mounting.values()} == {999}
     assert {ctx.get("fsGroupChangePolicy") for ctx in mounting.values()} == {"OnRootMismatch"}
     # Each Pod keeps its own uid: the jobs are not PostgreSQL.
-    assert mounting["CronJob/svc-your-service-name-pg-backup"]["runAsUser"] == 10001  # noqa: PLR2004
-    assert mounting["StatefulSet/svc-your-service-name-postgresql"]["runAsUser"] == 999  # noqa: PLR2004
+    assert mounting["CronJob/svc-pg-backup"]["runAsUser"] == 10001  # noqa: PLR2004
+    assert mounting["StatefulSet/svc-postgresql"]["runAsUser"] == 999  # noqa: PLR2004
 
 
 def test_the_verify_config_map_holds_the_script_byte_for_byte(helm: str) -> None:
@@ -62,8 +62,7 @@ def test_the_verify_config_map_holds_the_script_byte_for_byte(helm: str) -> None
     (cm,) = [
         d
         for d in render(helm, "values.yaml")
-        if d["kind"] == "ConfigMap"
-        and d["metadata"]["name"] == "svc-your-service-name-pg-backup-verify"
+        if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "svc-pg-backup-verify"
     ]
     assert (
         cm["data"]["pg-backup-verify.sh"] == (CHART / "files" / "pg-backup-verify.sh").read_text()
@@ -79,8 +78,7 @@ async def test_every_table_the_restore_check_requires_is_one_the_migrations_crea
     (job,) = [
         d
         for d in render(helm, values)
-        if d["kind"] == "CronJob"
-        and d["metadata"]["name"] == "svc-your-service-name-pg-backup-verify"
+        if d["kind"] == "CronJob" and d["metadata"]["name"] == "svc-pg-backup-verify"
     ]
     (container,) = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
     env = {e["name"]: e.get("value") for e in container["env"]}

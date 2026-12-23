@@ -304,8 +304,9 @@ an optional limit at the edge:
 **Storage.** `memory://` keeps the counters in the process, so the limit is **per replica**: with
 two Pods a client can make twice the configured rate. `redis://`, `rediss://` and `redis+unix://`
 share the counters across replicas (`limits.aio.storage.RedisStorage` with the redis-py asyncio
-client; see the `limits` documentation, "Async Storage"). Counter keys start with the service name, so several services can share one
-Redis, and the CSP report limit has its own namespace. Anything else is refused at startup, and the
+client; see the `limits` documentation, "Async Storage"). Counter keys start with `SERVICE_NAME` (the chart sets it to the name of the
+release's objects; default `app`), so several releases and services can share one
+Redis when their names differ, and the CSP report limit has its own namespace. Anything else is refused at startup, and the
 URL never appears in a log or an error. In production a plaintext `redis://` URL is refused unless
 every host is loopback (use `rediss://`, a unix socket, or `memory://`), the same rule as the
 database TLS, and a `rediss://` query that switches verification off (`ssl_cert_reqs` other
@@ -674,7 +675,7 @@ ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 ### Minimal Base Image
 
 - The backend runtime is distroless Python (`gcr.io/distroless/python3-debian13`, by digest); the build stage is Debian 13
-- The backend image has **no shell, no `curl`, no package manager and no `pip`**: an attacker who reaches the container finds no `sh`, `bash`, `apt`, `dpkg` or `pip` to use. Its command (`python -m your_service_name.backend.serve`) and its HEALTHCHECK (`python -m your_service_name.backend.healthcheck`, standard library only) are Python, and no shell script is copied in. Do not run `kubectl exec` with a shell on it; use the interpreter (`/app/.venv/bin/python -c ...`) for a probe
+- The backend image has **no shell, no `curl`, no package manager and no `pip`**: an attacker who reaches the container finds no `sh`, `bash`, `apt`, `dpkg` or `pip` to use. Its command (`python -m app.backend.serve`) and its HEALTHCHECK (`python -m app.backend.healthcheck`, standard library only) are Python, and no shell script is copied in. Do not run `kubectl exec` with a shell on it; use the interpreter (`/app/.venv/bin/python -c ...`) for a probe
 - No build tools in the runtime image (build happens in a separate stage), and the runtime stage has no `RUN`
 - `tini` is copied from the Debian package with its dpkg record, so an SBOM lists it like the base's own packages
 
@@ -710,6 +711,12 @@ spec:
     - Egress
 ```
 
+**Releases that share a namespace** (pull request previews) stay apart: every selector of the release's Pods, the ones a
+policy guards and the ones it admits, names the component and the release (`app.kubernetes.io/component` and
+`app.kubernetes.io/instance`), so one release's rules open nothing to another's Pods. `default-deny` alone selects every
+Pod of the namespace: it only denies. Peers outside the release (the gateway, DNS, the collector, your extra peers) are
+not tied to a release. A policy of your own that selects by component alone reaches every release of the namespace.
+
 **Allow rules** (each name is prefixed with the release's full name, `<fullname>-`; in the database
 namespace `<fullname>-postgresql-access` admits only the backend and the migration Job):
 
@@ -741,7 +748,7 @@ securityContext:
 ### RBAC
 
 Minimal permissions via ServiceAccount, Role, and RoleBinding
-([`templates/rbac.yaml`](../charts/your-service-name/templates/rbac.yaml), applied by the admin
+([`templates/rbac.yaml`](../charts/app/templates/rbac.yaml), applied by the admin
 bootstrap). The Role grants no Secrets: the kubelet mounts the Secret volumes the Pods name (and resolves any `secretKeyRef`) itself.
 
 ```yaml
@@ -778,7 +785,7 @@ operational steps in
 - **WAF — Coraza (runtime).** An in-cluster **Coraza** proxy (Go, CNCF) runs as an
   Envoy wasm plugin with the **OWASP Core Rule Set**, fronting the API surface
   (`/api`) and filtering requests live. It is rendered by
-  the Helm chart (`charts/your-service-name/templates/waf-proxy.yaml`) and is
+  the Helm chart (`charts/app/templates/waf-proxy.yaml`) and is
   **off by default** (`waf.enabled: false`) — no side effect until you enable it.
   The frontend's pages bypass it (they are not an injection target); with the WAF on, the
   frontend's same-origin API proxy and server-side calls go through it.
@@ -1104,7 +1111,7 @@ helm install cert-manager cert-manager \
 The frontend does not set `Strict-Transport-Security`: a header from every layer would give the browser
 several competing `max-age` values, so each deployment has one source, picked by the chart's
 `edge.hsts`. The values and their reasons are in the `edge:` block of
-[`values.yaml`](../charts/your-service-name/values.yaml); the default turns the backend's copy off in
+[`values.yaml`](../charts/app/values.yaml); the default turns the backend's copy off in
 tunnel mode, where Cloudflare sets HSTS
 ([Cloudflare setup, section 11](./cloudflare-setup.md#11-hsts-once-everything-is-https)).
 

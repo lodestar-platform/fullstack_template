@@ -24,7 +24,7 @@ Kubernetes operational procedures for deploying, scaling, debugging, and maintai
 
 ## Overview
 
-This runbook covers day-to-day operational tasks for running the service on Kubernetes. It assumes familiarity with `kubectl` and the Helm chart (`charts/your-service-name/`); per-env config lives in `values.<env>.yaml`.
+This runbook covers day-to-day operational tasks for running the service on Kubernetes. It assumes familiarity with `kubectl` and the Helm chart (`charts/app/`); per-env config lives in `values.<env>.yaml`.
 
 ### Key Contacts
 
@@ -49,7 +49,7 @@ This runbook covers day-to-day operational tasks for running the service on Kube
 
 ### Standard Deployment
 
-> **Deployed with the Helm chart** (`charts/your-service-name/`), not `kubectl apply -k`. Namespaces
+> **Deployed with the Helm chart** (`charts/app/`), not `kubectl apply -k`. Namespaces
 > are per-env: app `your-service-name-<environment>`, db `<app-ns>-db`. The
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates both, once per environment; the chart creates none.
 
@@ -58,7 +58,7 @@ This runbook covers day-to-day operational tasks for running the service on Kube
 docker pull <registry>/your-service-name:<tag>
 
 # 2. Deploy + verify the whole stack (secrets → apply → wait → in-cluster checks) in one command.
-#    Reads charts/your-service-name/values.<environment>.yaml; the migration runs as a per-revision Job.
+#    Reads charts/app/values.<environment>.yaml; the migration runs as a per-revision Job.
 ./scripts/e2e.sh --env <environment>                 # deploy (helm upgrade --install) then verify
 ./scripts/e2e.sh verify --env <environment>          # verify only — read-only, safe to re-run
 
@@ -93,12 +93,14 @@ make k8s-apply DEPLOY_ENV=<env>
 Install with an extra values file:
 
 ```bash
-make k8s-apply DEPLOY_ENV=<env> DEPLOY_VALUES=charts/your-service-name/values.secret.yaml
+make k8s-apply DEPLOY_ENV=<env> DEPLOY_VALUES=charts/app/values.secret.yaml
 ```
 
 For a cluster you reach through a named context, pass it to the script instead (`./scripts/k8s-env.sh apply --env <env>` honours the current context; switch with `kubectl config use-context <context>`). The Secret the app reads and the local TLS certificate have their own targets, `make k8s-secrets DEPLOY_ENV=<env>` (reads `./.env`, never prints a value; [Rotate secrets](#rotate-secrets)) and `make k8s-certs DEPLOY_ENV=<env>` (self-signed TLS through cert-manager, for a local cluster; [Local development on minikube](./local-development-minikube.md)).
 
-**The release name** is `--release` or `DEPLOY_RELEASE` when given, else `name` in [`project.yaml`](../project.yaml); it is also the namespace prefix (`<release>-<env>`). In CI the repository variable `SERVICE_NAME` wins over the file. To see which name a workflow would use: `scripts/ci/release-name.sh`. A missing or malformed file, or a name in it that does not contain the chart's name, stops a script with exit 2 before anything is contacted, naming the file: put the name of the running release into it, or set `DEPLOY_RELEASE` (in CI: `SERVICE_NAME`).
+**The release name** is `--release` or `DEPLOY_RELEASE` when given, else `name` in [`project.yaml`](../project.yaml); it is also the namespace prefix (`<release>-<env>`). In CI the repository variable `SERVICE_NAME` wins over the file. To see which name a workflow would use: `scripts/ci/release-name.sh`. A missing or malformed file, or the template's placeholder in an adopted repository (one with `.template-version`), stops a script with exit 2 before anything is contacted, naming the file: put the name of the running release into it, or set `DEPLOY_RELEASE` (in CI: `SERVICE_NAME`).
+
+**The object names** come from the release: `<release>-backend`, `-frontend`, `-postgresql`, `-secret`, `-db-credentials`, the label `app.kubernetes.io/name` and the ServiceAccount the release name. `fullnameOverride`, `nameOverride` and `serviceAccount.name` in `values.<env>.yaml` replace them. `secrets.sh` and `db-backup.sh` follow `fullnameOverride` of the values files of `--env`; without `--env` they stop (exit 2) when any `values.<env>.yaml` sets it; a flag (`--secret`, `--cronjob`, `--pvc`) wins, and `secrets.sh update` warns when it is about to create a Secret that no Deployment of the namespace reads.
 
 ### Deployment with CI/CD
 
@@ -132,7 +134,7 @@ When a deploy's verify or smoke step fails, the job rolls back to the recorded r
 
 ### A deploy stops before it would lose data
 
-On a release that already exists, the deploy (`deploy-env.sh` in CI, and `k8s-env.sh apply`, so `make k8s-deploy` and `make k8s-apply`) compares the manifest of the last `deployed` revision (`helm get manifest`) with what this upgrade would apply, before it changes anything. It stops when a StatefulSet or a PersistentVolumeClaim is gone (renamed or removed), or a StatefulSet lost or renamed a claim template: Kubernetes would leave the data in the old volume and start an empty one, so the app would come up with an empty database. The message names each lost object (`this deploy would lose StatefulSet ...; nothing deployed`) and the objects of that kind in the new manifest. A first install is not compared; a manifest that cannot be read or rendered, or that holds a `List`, stops the deploy too. A failed render does not show Helm's message, which can quote a value: `k8s-env.sh` prints the `helm template` command to run yourself, and in CI run `deploy-env.sh` with the same environment and `DEPLOY_RENDER_ONLY=<file>`.
+On a release that already exists, the deploy (`deploy-env.sh` in CI, and `k8s-env.sh apply`, so `make k8s-deploy` and `make k8s-apply`) compares the manifest of the last `deployed` revision (`helm get manifest`) with what this upgrade would apply, before it changes anything. It stops when a StatefulSet or a PersistentVolumeClaim is gone (renamed or removed), or a StatefulSet lost or renamed a claim template: Kubernetes would leave the data in the old volume and start an empty one, so the app would come up with an empty database. The message names each lost object (`this deploy would lose StatefulSet ...; nothing deployed`) and the objects of that kind in the new manifest. It also stops when a Deployment, StatefulSet or DaemonSet would change `spec.selector` (Kubernetes refuses that in the middle of the upgrade; `ALLOW_STATEFUL_REMOVAL` does not lift it), or a workload that keeps its name would run as another ServiceAccount (cloud bindings and RBAC name it; `ALLOW_STATEFUL_REMOVAL` does not lift it, `ALLOW_SERVICE_ACCOUNT_CHANGE` does), or a Deployment or DaemonSet would get another name (the variable, with the old name, lifts that). It then prints the values that keep what runs: `nameOverride`, `fullnameOverride`, `serviceAccount.name`. A first install is not compared; a manifest that cannot be read or rendered, or that holds a `List`, stops the deploy too. A failed render does not show Helm's message, which can quote a value: `k8s-env.sh` prints the `helm template` command to run yourself, and in CI run `deploy-env.sh` with the same environment and `DEPLOY_RENDER_ONLY=<file>`.
 
 **The limit:** the check sees one release. Another release name (`SERVICE_NAME` in CI; `--release` or `DEPLOY_RELEASE` for `k8s-env.sh`; `name` in `project.yaml` when neither is given) is a new install in new namespaces: there is nothing to compare, it starts with an empty database while the old release keeps its data, and `fullnameOverride` cannot join them. Keep the release name, or move the data ([Backup & Recovery](#backup--recovery)).
 
@@ -143,16 +145,20 @@ helm history your-service-name -n your-service-name-<environment>
 kubectl -n your-service-name-<environment>-db get statefulset,pvc
 ```
 
-**Keep the names** (a changed chart name or name override): put the old names into `values.<env>.yaml` and deploy again. `fullnameOverride` is the old prefix of the object names (the StatefulSet's name without `-postgresql`); `nameOverride` is the old value of the Pods' `app.kubernetes.io/name` label, which a StatefulSet's selector holds and Kubernetes does not let change.
+**Keep the names** (a changed chart name or name override): put the old names into each deployed environment's `values.<env>.yaml` and deploy again. Not into `values.preview.yaml`, whose releases share one namespace (a preview render refuses `fullnameOverride`), nor into `values.yaml`, which previews read too. `fullnameOverride` is the old prefix of the object names (the StatefulSet's name without `-postgresql`); `nameOverride` is the old value of the Pods' `app.kubernetes.io/name` label, which every workload's selector holds and Kubernetes does not let change; `serviceAccount.name` is the old account, which cloud identity bindings name.
 
 ```yaml
 fullnameOverride: your-service-name
 nameOverride: your-service-name
+serviceAccount:
+  name: your-service-name
 ```
 
 **Remove it on purpose** (the database switched off, a volume no longer used): back up first ([PostgreSQL Backup](#postgresql-backup)), then, for a CI deploy, set the variable `ALLOW_STATEFUL_REMOVAL` on the GitHub **environment** that deploys (Settings, Environments, the environment, Variables) to the exact object name, or several separated by commas, and re-run the deploy job. No pattern is accepted (exit 2), and a name the deploy does not remove stops it, so **delete the variable right after that deploy**. By hand: `ALLOW_STATEFUL_REMOVAL=<name> ./scripts/k8s-env.sh apply --env <environment>`. The variable only lets the deploy go on: it deletes no volume, and the claims of a removed StatefulSet stay until you delete them. Kubernetes refuses to change the claim templates of an existing StatefulSet, so a changed template also needs the StatefulSet removed first.
 
-A preview takes no such variable: remove the `preview` label and add it again, which installs the release afresh.
+**Change the ServiceAccount on purpose** (a new cloud identity for the workloads): first bind the new account as the old one is bound (cloud bindings, RBAC), then, for a CI deploy, set the variable `ALLOW_SERVICE_ACCOUNT_CHANGE` on the GitHub **environment** that deploys to the new account's exact name and re-run the deploy job. By hand: `ALLOW_SERVICE_ACCOUNT_CHANGE=<new account> ./scripts/k8s-env.sh apply --env <environment>`. It lifts that stop only, and only when every workload that changes its account changes to this name; a list or a pattern is refused (exit 2), and a name no workload changes to stops the deploy, so **delete the variable right after that deploy**.
+
+A preview keeps no old names and takes no such variable: the message says to remove the `preview` label and add it again, which installs the release afresh.
 
 ### Switching the Frontend
 
@@ -316,7 +322,7 @@ kubectl -n your-service-name-<environment> get endpoints
 
 # The images are distroless (no shell, no curl): each one's own HEALTHCHECK probe
 # Test backend health (calls /api/v1/healthz)
-kubectl -n your-service-name-<environment> exec <backend-pod> -- python -m your_service_name.backend.healthcheck
+kubectl -n your-service-name-<environment> exec <backend-pod> -- python -m app.backend.healthcheck
 
 # Test frontend health
 kubectl -n your-service-name-<environment> exec <frontend-pod> -- /nodejs/bin/node -e \
@@ -346,7 +352,7 @@ The backend serves these on the metrics port (`METRICS_PORT`, default registry, 
 - `http_request_duration_highr_seconds` — latency histogram, no labels, 21 buckets (0.01 s to 60 s), for percentiles.
 - `http_request_size_bytes{handler}` / `http_response_size_bytes{handler}` — Summaries of the `Content-Length` header values (count and sum only).
 - `process_*` and `python_*` — the Prometheus client's default process and runtime series (CPU, memory, file descriptors, GC).
-- `your_service_name_build_info{version}` — constant 1 from start; `version` is the package version (the Git tag). The dashboards' variables list its labels.
+- `app_build_info{version}` — constant 1 from start; `version` is the package version (the Git tag). The dashboards' variables list its labels.
 - `rate_limit_rejections_total` — requests answered 429 by the default per-IP limit (the CSP report limit is not counted).
 - `rate_limit_storage_failures_total{reason}` — limiter storage failures let through (fail open; `error|timeout`).
 - `db_pool_size` — configured pool size.
@@ -405,12 +411,12 @@ an alert clears soon after the problem stops.
 
 `HighErrorRate` (5xx above 5% for 10 minutes) is the older single-threshold alert and stays as a
 backstop: when it fires with an SLO alert, act on the SLO alert first. `make rules-test` checks every
-rule with the pinned `promtool` and runs the unit tests in `charts/your-service-name/tests/rules`
+rule with the pinned `promtool` and runs the unit tests in `charts/app/tests/rules`
 (each alert fires just over its thresholds and stays quiet just under them).
 
 ### Grafana Dashboards
 
-The chart ships four dashboards as JSON files in `charts/your-service-name/dashboards/`, delivered by one
+The chart ships four dashboards as JSON files in `charts/app/dashboards/`, delivered by one
 ConfigMap for Grafana's dashboard sidecar (kube-prometheus-stack's `grafana.sidecar.dashboards`). Off by
 default; turn it on in `values.<env>.yaml`:
 
@@ -422,9 +428,9 @@ monitoring:
 
 The sidecar label, the folder annotation (`grafana_folder`, read when the sidecar sets
 `folderAnnotation: grafana_folder`) and the target namespace are the other `monitoring.dashboards`
-keys, documented with their defaults in [`values.yaml`](../charts/your-service-name/values.yaml).
+keys, documented with their defaults in [`values.yaml`](../charts/app/values.yaml).
 
-- **One release per Grafana.** Each ConfigMap key is `<chart>-<file>` (`your-service-name-slo.json`), so two
+- **One release per Grafana.** Each ConfigMap key is `<name>-<file>` (`your-service-name-slo.json`; the release name, else `nameOverride`), so two
   services never collide, but two environments of one service do: the sidecar writes every key into one
   folder, and uninstalling one release removes the files the other's dashboards were loaded from. Enable
   the dashboards in one release per Grafana (the `namespace` variable reaches the others), or give each
@@ -434,11 +440,11 @@ keys, documented with their defaults in [`values.yaml`](../charts/your-service-n
   the deploy fails with "configmaps is forbidden".
 - **Variables.** `datasource` (a Prometheus data source), `cluster` (All by default; a series without a
   `cluster` label matches All, so GMP's multi-cluster data is not summed when you pick one) and
-  `namespace` (the namespaces where the backend exports `your_service_name_build_info`, a gauge it
-  serves at 1 from start, so the list does not depend on the release's or the scrape job's name). The
-  metric is named with the service name, so two services on one Prometheus each list only their own
-  namespaces: a series every service built from the template exports would list another service's
-  namespaces under this one's title.
+  `namespace` (the namespaces where the backend exports `app_build_info`, a gauge it
+  serves at 1 from start, so the list does not depend on the release's or the scrape job's name). Every
+  project of the template exports the metric under this name, so on a Prometheus that two of them share,
+  the list holds the namespaces of both. Tell them apart by `namespace` (`<release>-<environment>`), which every
+  panel is scoped to: pick yours.
 - **What the chart fills in.** The probe and scrape handlers are left out as the SLOs leave them out: the
   render writes `monitoring.slo.excludeHandlers` into the queries. The SLO dashboard divides by the
   release's own objective, recorded as `slo:objective:ratio{namespace, slo}`, so it is right in every
@@ -498,13 +504,13 @@ task boundary.
 Text format (`LOG_FORMAT` unset, non-production; `trace_id` appears only when the request carried a `traceparent`):
 
 ```
-2026-11-11 10:02:14,123 INFO your_service_name.backend.api.echo [request_id=req-abc trace_id=4bf92f3577b34da6a3ce929d0e0e4736]: echo requested
+2026-11-11 10:02:14,123 INFO app.backend.api.echo [request_id=req-abc trace_id=4bf92f3577b34da6a3ce929d0e0e4736]: echo requested
 ```
 
 Structured JSON (production, or `LOG_FORMAT=json`):
 
 ```json
-{"@timestamp": "2026-11-11T10:02:14.123456+00:00", "level": "INFO", "logger": "your_service_name.backend.api.echo", "message": "echo requested", "request_id": "req-abc", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}
+{"@timestamp": "2026-11-11T10:02:14.123456+00:00", "level": "INFO", "logger": "app.backend.api.echo", "message": "echo requested", "request_id": "req-abc", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}
 ```
 
 Request-logging is opt-in (`LOG_REQUESTS=true`; the Helm chart sets it, the app default stays off
@@ -628,7 +634,7 @@ kubectl -n your-service-name-<environment> debug -it <pod-name> --image=busybox:
 ### Run it
 
 Needs Docker, git, make, curl, a `python3` with PyYAML, 10 GB of available memory (`LOOP_MIN_MEMORY_GB`) and no
-`your-service-name-backend:local` or `your-service-name-frontend:local` image (the check builds them and removes them).
+`backend:local` or `frontend:local` image (the check builds them and removes them).
 
 ```bash
 cd <your-clone>
@@ -661,7 +667,7 @@ cluster and images behind:
 
 ```bash
 kind delete cluster --name loop
-docker image rm your-service-name-backend:local your-service-name-frontend:local
+docker image rm backend:local frontend:local
 docker image ls --filter dangling=true
 ```
 
@@ -743,7 +749,8 @@ velero backup describe your-service-name-manual
 
 One section per alert the chart renders (`templates/_helpers.tpl`, groups in this order). Every alert's
 `runbook_url` annotation links its section here: `monitoring.runbookUrl` + `#<alertname in lower case>`
-(set `monitoring.runbookUrl` to your repository's copy of this file; production refuses the placeholder).
+(set `monitoring.runbookUrl` in `values.<env>.yaml` to your repository's copy of this file; production
+refuses the placeholder).
 A test fails when an alert has no section or a section names no alert. Severity: `critical` pages,
 `warning` is a ticket for working hours ([Severity Levels](#severity-levels)). `<ns>` is the release
 namespace and `<db-ns>` the database namespace (`<ns>-db`).
@@ -995,7 +1002,7 @@ kubectl -n your-service-name-<environment> top pods
 
 # Check database connections
 kubectl -n your-service-name-<environment> exec <backend-pod> -- \
-  python -c "from your_service_name.backend.db.engine import ...; print('OK')"
+  python -c "from app.backend.db.engine import ...; print('OK')"
 ```
 
 ### P3 — Non-Critical Issue
@@ -1060,7 +1067,7 @@ kubectl -n your-service-name-<environment> rollout restart deployment -l app.kub
 
 A Sealed Secret is re-sealed with `kubeseal` and applied ([Security, Sealed Secrets](./security.md#sealed-secrets)); then roll the Pods the same way. The previews' shared database Secrets are made once by `scripts/k8s-bootstrap.sh preview --create-secrets` and kept on a re-run ([CI/CD](./ci-cd.md#pull-request-previews)).
 
-**The chart's own Secret (local and kind).** Change the value in your gitignored `values.secret.yaml`, then `make k8s-apply DEPLOY_ENV=local DEPLOY_VALUES=charts/your-service-name/values.secret.yaml` and the `rollout restart` above.
+**The chart's own Secret (local and kind).** Change the value in your gitignored `values.secret.yaml`, then `make k8s-apply DEPLOY_ENV=local DEPLOY_VALUES=charts/app/values.secret.yaml` and the `rollout restart` above.
 
 ### Deploy tokens and `KUBECONFIG_B64`
 
@@ -1301,7 +1308,7 @@ The images are distroless: no shell, no curl. Run a binary the image has, or att
 
 ```bash
 # Run a command in the backend pod (its Python)
-kubectl -n your-service-name-<environment> exec <backend-pod> -- python -m your_service_name.backend.healthcheck
+kubectl -n your-service-name-<environment> exec <backend-pod> -- python -m app.backend.healthcheck
 
 # A shell beside the app container, sharing its process namespace (a throwaway debug image)
 kubectl -n your-service-name-<environment> debug -it <backend-pod> --image=busybox:stable --target=backend -- sh

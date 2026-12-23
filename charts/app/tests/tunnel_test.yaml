@@ -1,0 +1,110 @@
+suite: edge mode tunnel
+release:
+  name: svc
+  namespace: app
+set:
+  edge:
+    mode: tunnel
+# values.yaml holds no host or repository: ci/identity.yaml gives the placeholder ones.
+values:
+  - ../ci/identity.yaml
+templates:
+  - httproute.yaml
+  - ingress.yaml
+  - NOTES.txt
+tests:
+  - it: renders neither an HTTPRoute nor an Ingress
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: httproute.yaml
+      - hasDocuments:
+          count: 0
+        template: ingress.yaml
+
+  - it: NOTES prints the tunnel route table on the root host only
+    template: NOTES.txt
+    asserts:
+      - matchRegexRaw:
+          pattern: 'your-service-name\.your-domain\.example\s+\^/api\(/\|\$\)\s+http://svc-backend.app.svc.cluster.local:8000'
+      - matchRegexRaw:
+          pattern: 'your-service-name\.your-domain\.example\s+\(empty\)\s+http://svc-frontend.app.svc.cluster.local:3000'
+      - notMatchRegexRaw:
+          pattern: '\^/(docs|openapi)'
+      - matchRegexRaw:
+          pattern: '(?s)your-service-name\.your-domain\.example\s+\^/api\(/\|\$\)\s.*\(empty\)\s+http://svc-frontend'
+      - notMatchRegexRaw:
+          pattern: '(?s)\(empty\)\s+http://[^\n]*\n\s*your-service-name\.your-domain\.example\s'
+      - notMatchRegexRaw:
+          pattern: 'svc-api\.example\.org'
+      - matchSnapshotRaw: {}
+
+  - it: an api host adds the backend routes on it, and no frontend route
+    template: NOTES.txt
+    set:
+      edge:
+        hosts: {api: svc-api.example.org}
+    asserts:
+      - matchRegexRaw:
+          pattern: 'svc-api\.example\.org\s+\^/api\(/\|\$\)\s+http://svc-backend.app.svc.cluster.local:8000'
+      - notMatchRegexRaw:
+          pattern: 'svc-api\.example\.org\s+\(empty\)'
+      - matchSnapshotRaw: {}
+
+  - it: the api host prints one route line only, root keeps its two, and the WAF takes the api one when on
+    template: NOTES.txt
+    set:
+      waf: {enabled: true}
+      edge:
+        hosts: {api: svc-api.example.org}
+    asserts:
+      - matchRegexRaw:
+          pattern: 'svc-api\.example\.org\s+\^/api\(/\|\$\)\s+http://svc-waf\.app\.svc\.cluster\.local:8080\n'
+      - notMatchRegexRaw:
+          pattern: 'svc-api\.example\.org[^\n]*\n[^\n]*svc-api\.example\.org'
+      - matchRegexRaw:
+          pattern: 'your-service-name\.your-domain\.example\s+\(empty\)\s+http://svc-frontend'
+
+  - it: a custom route shows up in the route table, and the WAF switch moves it
+    template: NOTES.txt
+    set:
+      waf:
+        enabled: true
+      edge:
+        hosts: {api: svc-api.example.org}
+        routes:
+          - {path: /healthz, match: Exact, service: backend}
+          - {path: /, match: PathPrefix, service: frontend}
+    asserts:
+      - matchRegexRaw:
+          pattern: 'svc-api\.example\.org\s+\^/healthz\$\s+http://svc-waf.app.svc.cluster.local:8080'
+
+  - it: the paths are the anchored regexes cloudflared matches, the catch-all last on each host
+    template: NOTES.txt
+    set:
+      edge:
+        hosts: {api: svc-api.example.org}
+        routes:
+          - {path: /, match: PathPrefix, service: frontend}
+          - {path: /api/v1, match: PathPrefix, service: backend}
+          - {path: /openapi.json, match: Exact, service: backend}
+    asserts:
+      - matchRegexRaw:
+          pattern: '(?s)your-service-name\.your-domain\.example\s+\^/openapi\\\.json\$\s.*\^/api/v1\(/\|\$\)\s.*\(empty\)\s+http://svc-frontend'
+      - notMatchRegexRaw:
+          pattern: '(?s)\(empty\)\s+http://svc-frontend[^\n]*\n\s*your-service-name\.your-domain\.example\s+\^'
+      - matchRegexRaw:
+          pattern: 'first match wins'
+
+  - it: overlapping prefixes print the longest first, the exact path before them, as the Gateway matches
+    template: NOTES.txt
+    set:
+      edge:
+        routes:
+          - {path: /api, match: PathPrefix, service: backend}
+          - {path: /, match: PathPrefix, service: frontend}
+          - {path: /api/admin, match: PathPrefix, service: frontend}
+          - {path: /api/v1/health, match: Exact, service: backend}
+    asserts:
+      - matchRegexRaw:
+          pattern: '(?s)\^/api/v1/health\$\s.*\^/api/admin\(/\|\$\)\s.*\^/api\(/\|\$\)\s.*\(empty\)\s'

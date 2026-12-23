@@ -49,7 +49,7 @@ def test_no_doc_lets_the_app_chart_create_its_namespace() -> None:
     offenders = []
     for p in _docs():
         commands = p.read_text("utf-8").replace("\\\n", " ").splitlines()
-        if [c for c in commands if "charts/your-service-name" in c and "--create-namespace" in c]:
+        if [c for c in commands if "charts/app" in c and "--create-namespace" in c]:
             offenders.append(str(p.relative_to(ROOT)))
     assert offenders == []
 
@@ -213,12 +213,12 @@ _CODE_PATH = re.compile(r"(?<![\w./@:$\\-])((?:[\w.-]+/)+[\w.-]*\w)(?![\w<*{$/.\
 _FILE = re.compile(r"\.(ya?ml|sh|py|md|toml|json|tsx?|mjs|js|bats|tpl|txt|cfg|ini)$")
 # Paths the docs name on purpose that are not tracked, each with its reason.
 _UNTRACKED = {
-    r"src/your_service_name/_version\.py": "written by setuptools-scm at build time, ignored",
+    r"src/app/_version\.py": "written by setuptools-scm at build time, ignored",
     r"(frontend/)?\.next(/.*)?": "the Next.js build output",
     r"\.local/.*": "written by make kind-up, ignored",
     r"frontend/node_modules": "installed by pnpm install",
     r"frontend-astro/server-config(/.*)?": "written by the static site's build, ignored",
-    r"charts/your-service-name/values\.secret\.yaml": "a local secrets file, ignored",
+    r"charts/app/values\.secret\.yaml": "a local secrets file, ignored",
     r"path/to/.*": "a placeholder path",
     r".*your-feature.*": "the developer guide's example of a feature to add",
     r"[\w-]+(\.[\w-]+)*\.example/.*": "a URL on a placeholder host, not a path",

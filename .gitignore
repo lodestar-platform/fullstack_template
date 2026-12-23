@@ -27,7 +27,7 @@ __pycache__/
 /report.xml
 /htmlcov/
 # setuptools_scm writes the version file at build time (version comes from Git tags).
-# A wildcard instead of the package name, because infra/adapt renames the package.
+# A wildcard, so a copy that renamed its package before 5.0 is covered too.
 /src/*/_version.py
 
 # --- Local data, logs and runtime output ---

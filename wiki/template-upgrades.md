@@ -82,13 +82,11 @@ them, so a template change to one of those lines conflicts, and a new file arriv
   Resolve every file before the next step.
 - **Then re-run the adapter** over what came in. `infra/adapt/adopt.sh` re-stamps the domain, registry, repository and
   code owner from your `adopt.conf` (it skips files that hold none), and keeps `.template-version`. The service name
-  needs the old name given, because the adapter detects your current one:
+  needs the old name given:
   `infra/adapt/replace-service-name.sh --new-name <your_name> --old-name your_service_name --dry-run` first, then
-  without `--dry-run`. A renamed path (`src/your_service_name/…`, the chart directory) comes in under the
-  placeholder name: the rename moves it.
-- **Check the placeholder package is gone:** `src/your_service_name/` must not exist after the rename. While it exists
-  the next check takes the repository for the template and passes without checking anything, which is exactly what a
-  skipped rename leaves.
+  without `--dry-run`. The Python package is `src/app` and the chart `charts/app` in every project.
+- **Check that the repository is seen as your copy:** `.template-version` exists, or `name` in `project.yaml` is yours.
+  Otherwise the next check takes the repository for the template and passes without checking anything.
 - **Check that nothing is left:** `.tools/bin/prek run placeholder-leftovers --all-files` runs
   `scripts/ci/check-placeholder-leftovers.sh`, which fails while any file outside `infra/adapt/excludes.txt` still names
   the placeholder.

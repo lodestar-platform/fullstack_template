@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql.base import PGDialect
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.schema import CreateTable
 
-from your_service_name.backend.db.models import Base, Item, UTCDateTime
+from app.backend.db.models import Base, Item, UTCDateTime
 
 ROOT = Path(__file__).resolve().parents[3]
 DATETIME_COLUMNS = ("created_at", "updated_at", "deleted_at")
@@ -90,9 +90,7 @@ def test_autogenerate_sees_no_change_after_upgrade_head(tmp_path: Path) -> None:
     """The decorator keeps the column type, so no new migration is needed."""
     url = f"sqlite:///{tmp_path / 'auto.db'}"
     cfg = Config(str(ROOT / "alembic.ini"))
-    cfg.set_main_option(
-        "script_location", str(ROOT / "src/your_service_name/backend/db/migrations")
-    )
+    cfg.set_main_option("script_location", str(ROOT / "src/app/backend/db/migrations"))
     cfg.set_main_option("sqlalchemy.url", url.replace("sqlite:", "sqlite+aiosqlite:"))
     command.upgrade(cfg, "head")
     with create_engine(url).connect() as conn:

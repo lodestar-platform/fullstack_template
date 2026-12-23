@@ -7,8 +7,8 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
-from your_service_name.backend.api.routers.v1 import health
-from your_service_name.backend.db import engine as engine_module
+from app.backend.api.routers.v1 import health
+from app.backend.db import engine as engine_module
 
 if TYPE_CHECKING:
     import pytest

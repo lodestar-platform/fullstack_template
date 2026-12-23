@@ -50,7 +50,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
   (a `get`, `describe`, `logs`, `status`, ...) is printed first as a `▷ command` line on stderr, with secrets masked;
   stdout stays the data. It is off by default, so a report stays short. Use it to see which query stands behind a result.
 - **Config-driven, not hard-coded.** Namespaces, image tags, and ingress hosts
-  come from the **Helm values file** (`charts/your-service-name/values.<env>.yaml`),
+  come from the **Helm values file** (`charts/app/values.<env>.yaml`),
   never from inside the scripts. `services.yaml` holds only structure.
 - **`--env local|dev|qa|production`** on the loop scripts resolves the namespace *and*
   image tag from the chart's values file (`lib_helm_ns` + `lib_helm_values_file` in
@@ -92,10 +92,10 @@ The single service registry. The loop scripts (`rebuild-and-roll`,
 `port-forward`, `logs`) read it — **add a row to add a service; edit no script.**
 
 ```yaml
-namespace: your-service-name          # global default namespace
+namespace: "{release}"                # global default namespace: the release name
 services:
   - key: backend                      # MUST match app.kubernetes.io/component
-    workload: your-service-name-backend
+    workload: "{fullname}-backend"      # fullnameOverride of the values, else the release name
     port: 8000
     health_path: /api/v1/health
     probe_tool: python                # curl | wget | node | python — see below
@@ -154,9 +154,9 @@ chart's values file (`values.<env>.yaml`). Explicit `--namespace` / `--tag` stil
 Lifecycle for a whole environment — one command instead of a runbook's worth of
 `kubectl`. `apply` first applies the admin bootstrap ([`k8s-bootstrap.sh`](#k8s-bootstrapsh): both
 namespaces, quota, LimitRange, deployer RBAC; it needs admin rights), then runs `helm upgrade --install`
-against `charts/your-service-name` with `values.<env>.yaml` (the chart creates no namespace), lets the
+against `charts/app` with `values.<env>.yaml` (the chart creates no namespace), lets the
 per-revision migration Job (not a hook) start, then waits for every service to be Ready.
-On an existing release, `apply` first stops if the upgrade would drop or rename a StatefulSet or a volume claim, before it changes anything; `ALLOW_STATEFUL_REMOVAL=<name>` allows a wanted removal ([Operations runbook](../wiki/operations-runbook.md#a-deploy-stops-before-it-would-lose-data)). It needs the pinned `yq` and `jq`.
+On an existing release, `apply` first stops if the upgrade would drop or rename a StatefulSet or a volume claim, before it changes anything; `ALLOW_STATEFUL_REMOVAL=<name>` allows a wanted removal, and `ALLOW_SERVICE_ACCOUNT_CHANGE=<new account>` a wanted change of ServiceAccount ([Operations runbook](../wiki/operations-runbook.md#a-deploy-stops-before-it-would-lose-data)). It needs the pinned `yq` and `jq`.
 `delete` uninstalls the release (it asks you to type `k8s-delete`; the second `delete` line below runs it unattended); `status` / `wait` inspect or block on readiness.
 
 ```bash
@@ -209,7 +209,7 @@ stderr; stdout is the plan and the `==> N.` lines. `DEPLOY_REQUEST_TIMEOUT_SECON
 its short kubectl calls, never the bootstrap's apply.
 
 ```bash
-./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values charts/your-service-name/values.secret.yaml --dry-run
+./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values charts/app/values.secret.yaml --dry-run
 ```
 
 The steps it prints hide the values of `--set`, `--set-string` and `--chart-set` (`--set KEY=***`), so those lines cannot be
@@ -290,7 +290,7 @@ PostgreSQL init creds and what `values.<env>.yaml` supplies):
 | `DEV_DB_USER` | `app` | db-credentials / `username` |
 | `DEV_DB_PASSWORD` | `devpassword` | db-credentials / `password` |
 | `DEV_DB_NAME` | `service_template` | db-credentials / `database` |
-| `DEV_DB_HOST` / `DEV_DB_PORT` | `your-service-name-postgresql` / `5432` | backend/migration `DB_HOST` and `DB_PORT` |
+| `DEV_DB_HOST` / `DEV_DB_PORT` | `<fullname>-postgresql` / `5432` | backend/migration `DB_HOST` and `DB_PORT` |
 
 ### `port-forward.sh`
 Opens `kubectl port-forward` tunnels to every service and **kills them all on

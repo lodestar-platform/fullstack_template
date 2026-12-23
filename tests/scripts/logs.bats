@@ -225,7 +225,7 @@ esac'
   py_fail_at 2 # the first call loads services; the second resolves the namespace
   run bash "${SCRIPT}" --dry-run
   [ "${status}" -eq 7 ]
-  [[ "${output}" =~ failed\ at\ logs:[0-9]+\ \(exit\ 7\):\ NAMESPACE= ]]
+  [[ "${output}" =~ failed\ at\ logs:[0-9]+\ \(exit\ 7\):\ return ]]
 }
 
 @test "--verbose shows the kubectl reads as ▷ lines on stderr; stdout is the same without it" {

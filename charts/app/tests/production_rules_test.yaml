@@ -1,0 +1,464 @@
+suite: production rules (environment production) and the placeholder digests and auth the deploy guard refuses
+release:
+  name: svc
+  namespace: app
+templates:
+  - validate-values.yaml
+values:
+  - ../ci/identity.yaml
+  - ../values.production.yaml
+tests:
+  # ---- the production values as committed ----
+  - it: values.production.yaml renders without the deploy guard (CI, the bootstrap)
+    asserts:
+      - notFailedTemplate: {}
+
+  # ---- every rendered image has a digest ----
+  - it: a backend image without a digest is refused
+    set: {images: {backend: {digest: ""}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'environment is production but images\.backend\.digest is empty'
+
+  - it: a frontend image without a digest is refused
+    set: {images: {frontend: {digest: ""}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'images\.frontend\.digest is empty'
+
+  - it: the database client image (the migration wait and the backups) without a digest is refused
+    set: {postgresql: {clientImage: {digest: ""}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'postgresql\.clientImage\.digest is empty'
+
+  - it: the WAF image needs a digest when the WAF renders
+    set: {waf: {enabled: true}, images: {waf: {digest: ""}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'images\.waf\.digest is empty'
+
+  - it: the WAF image needs no digest when the WAF is off
+    set: {images: {waf: {digest: ""}}}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: the Cloud SQL proxy image needs a digest when the proxy renders
+    set:
+      externalDatabase: {enabled: false}
+      config: {DB_SSLMODE: disable}
+      cloudSqlProxy: {enabled: true, egressCIDRs: [199.36.153.8/30], image: {digest: ""}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'cloudSqlProxy\.image\.digest is empty'
+
+  - it: an extra init container's image without a digest is refused
+    set: {backend: {extraInitContainers: [{name: own-sidecar, image: "busybox:1.36"}]}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'environment is production but backend\.extraInitContainers\[0\]\.image \("busybox:1\.36"\) has no digest'
+
+  - it: an extra init container without an image is refused
+    set: {backend: {extraInitContainers: [{name: own-sidecar}]}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'backend\.extraInitContainers\[0\]\.image \(""\) has no digest'
+
+  - it: an extra init container pinned by digest is accepted
+    set: {backend: {extraInitContainers: [{name: own-sidecar, image: "busybox:1.36@sha256:1111111111111111111111111111111111111111111111111111111111111111"}]}}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: with the guard, an extra init container on the placeholder digest is refused
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      backend: {extraInitContainers: [{name: own-sidecar, image: "busybox@sha256:0000000000000000000000000000000000000000000000000000000000000000"}]}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: {OIDC_ISSUER: "https://idp.svc.test", OIDC_AUDIENCE: "api://svc"}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: '^\s*- backend\.extraInitContainers\[0\]\.image still holds the placeholder digest'
+
+  - it: a digest in another algorithm is refused by the schema
+    set: {images: {backend: {digest: "sha512:0000000000000000000000000000000000000000000000000000000000000000"}}}
+    asserts:
+      - failedTemplate: {}
+
+  - it: a short digest is refused by the schema
+    set: {images: {frontend: {digest: "sha256:abc"}}}
+    asserts:
+      - failedTemplate: {}
+
+  - it: an upper-case digest is refused by the schema
+    set: {images: {waf: {digest: "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}}
+    asserts:
+      - failedTemplate: {}
+
+  - it: a digest without its algorithm is refused by the schema
+    set: {postgresql: {clientImage: {digest: "f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"}}}
+    asserts:
+      - failedTemplate: {}
+
+  # ---- the managed database ----
+  - it: the in-cluster PostgreSQL is refused
+    set: {postgresql: {enabled: true}, secrets: {existingSecret: ""}, externalDatabase: {enabled: false}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'environment is production but postgresql\.enabled is true'
+
+  - it: no managed database at all is refused
+    set: {externalDatabase: {enabled: false}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'needs a managed database: set externalDatabase\.enabled or cloudSqlProxy\.enabled'
+
+  - it: the Cloud SQL proxy alone is a managed database
+    set:
+      externalDatabase: {enabled: false}
+      config: {DB_SSLMODE: disable}
+      cloudSqlProxy: {enabled: true, egressCIDRs: [199.36.153.8/30]}
+    asserts:
+      - notFailedTemplate: {}
+
+  # ---- the auth mode (the backend's own production rule) ----
+  - it: AUTH_MODE none is refused
+    set: {config: {AUTH_MODE: none}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "none"'
+
+  - it: an empty AUTH_MODE counts as none, and is refused
+    set: {config: {AUTH_MODE: ""}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "none"'
+
+  - it: AUTH_MODE none with ALLOW_ANONYMOUS true is accepted, as the backend accepts it
+    set: {config: {AUTH_MODE: none, ALLOW_ANONYMOUS: "true"}}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: AUTH_MODE none with ALLOW_ANONYMOUS false is refused
+    set: {config: {AUTH_MODE: none, ALLOW_ANONYMOUS: "false"}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "none"'
+
+  - it: AUTH_MODE NONE is none, as the backend reads it (trimmed, lower-cased), and refused
+    set: {config: {AUTH_MODE: NONE}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "none"'
+
+  - it: AUTH_MODE " none " is none, and refused
+    set: {config: {AUTH_MODE: " none "}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "none"'
+
+  - it: AUTH_MODE None is none, and refused
+    set: {config: {AUTH_MODE: None}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "none"'
+
+  - it: a blank AUTH_MODE is none, and refused
+    set: {config: {AUTH_MODE: "   "}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "none"'
+
+  - it: a valid auth mode in mixed case and with spaces is accepted, as the backend accepts it
+    set: {config: {AUTH_MODE: " OIDC "}}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: an auth mode the backend does not know is refused
+    set: {config: {AUTH_MODE: magic}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.AUTH_MODE is "magic", which is not one of none, gateway, bearer, oidc, cloudflare-access'
+
+  - it: ENV is read as the backend reads it (trimmed, lower-cased), so " Production " is production
+    set: {config: {ENV: " Production "}}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: the Cloud SQL proxy refuses a verifying DB_SSLMODE in any case and spacing, as the backend reads it
+    set:
+      externalDatabase: {enabled: false}
+      config: {DB_SSLMODE: " VERIFY-FULL "}
+      cloudSqlProxy: {enabled: true, egressCIDRs: [199.36.153.8/30]}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.DB_SSLMODE is " VERIFY-FULL " with cloudSqlProxy\.enabled'
+
+  - it: another auth mode is accepted
+    set: {config: {AUTH_MODE: cloudflare-access}}
+    asserts:
+      - notFailedTemplate: {}
+
+  # ---- at least two replicas ----
+  - it: a backend HPA with one minimum replica is refused
+    set: {hpa: {backend: {minReplicas: 1}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hpa\.backend\.minReplicas is 1'
+
+  - it: a frontend HPA with one minimum replica is refused
+    set: {hpa: {frontend: {minReplicas: 1}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'hpa\.frontend\.minReplicas is 1'
+
+  - it: without the HPA, one backend replica is refused
+    set: {hpa: {backend: {enabled: false}}, replicas: {backend: 1}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'replicas\.backend is 1'
+
+  - it: without the HPA, one frontend replica is refused
+    set: {hpa: {frontend: {enabled: false}}, replicas: {frontend: 1}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'replicas\.frontend is 1'
+
+  - it: without the HPA, two replicas are accepted
+    set: {hpa: {backend: {enabled: false}, frontend: {enabled: false}}, replicas: {backend: 2, frontend: 2}}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: with the HPA, its minimum decides (a static replica count of one is ignored)
+    set: {replicas: {backend: 1, frontend: 1}}
+    asserts:
+      - notFailedTemplate: {}
+
+  # ---- the PDB is on ----
+  - it: a backend PDB with minAvailable 0 is refused
+    set: {pdb: {backend: {minAvailable: 0}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'pdb\.backend\.minAvailable is 0'
+
+  - it: a frontend PDB with minAvailable 0 is refused
+    set: {pdb: {frontend: {minAvailable: 0}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'pdb\.frontend\.minAvailable is 0'
+
+  # ---- the deploy guard (guards.rejectPlaceholders) ----
+  - it: with the guard, the placeholder digests are refused, each named
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'images\.backend\.digest, images\.frontend\.digest still hold the placeholder digest sha256:0{64}'
+
+  - it: with the guard, a placeholder digest on an image that renders is refused (the WAF on)
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      waf: {enabled: true}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: '\s- images\.waf\.digest still holds the placeholder digest'
+
+  - it: with the guard, a placeholder third-party digest is refused too
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      postgresql: {clientImage: {digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'postgresql\.clientImage\.digest still holds the placeholder digest'
+
+  - it: with the guard and real digests, the placeholder OIDC issuer and audience are refused, each named
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      config: {OIDC_ISSUER: "https://idp.Your-Domain.Example"}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.OIDC_ISSUER, config\.OIDC_AUDIENCE still hold placeholders'
+
+  - it: with the guard and real-format stand-ins for every placeholder, production renders
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: {OIDC_ISSUER: "https://idp.svc.test", OIDC_AUDIENCE: "api://svc"}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: without the guard the placeholder digest and auth render (not a deploy)
+    set: {waf: {enabled: true}}
+    asserts:
+      - notFailedTemplate: {}
+
+  # The header line and its count are asserted by tests/backend/test_chart_production_guard.py: this
+  # plugin's error matcher drops the first line of a multi-line message.
+  # The hosts and the issuer are set in mixed case, which infra/adapt/adopt.sh does not stamp (guards_test.yaml).
+  - it: with the guard, every placeholder is named in one refusal (production values, the placeholder hosts and issuer, the proxy and the ExternalSecret on)
+    set:
+      guards: {rejectPlaceholders: true}
+      externalDatabase: {enabled: false}
+      config: {DB_SSLMODE: disable, OIDC_ISSUER: "https://idp.Your-Domain.Example"}
+      edge: {hosts: {api: "api.your-domain\x2eexample", root: "your-domain\x2eexample"}}
+      cloudSqlProxy: {enabled: true, egressCIDRs: [199.36.153.8/30]}
+      secrets: {existingSecret: "", externalSecret: {enabled: true}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'edge\.gateway\.parentRefs names the placeholder Gateway "your-gateway"'
+      - failedTemplate:
+          errorPattern: 'secrets\.externalSecret\.secretStoreRef\.name is the placeholder "your-secret-store"'
+      - failedTemplate:
+          errorPattern: 'cloudSqlProxy\.instanceConnectionName is the placeholder "your-project:your-region:your-instance"'
+      - failedTemplate:
+          errorPattern: 'edge\.hosts\.api is "api\.your-domain[.]example"'
+      - failedTemplate:
+          errorPattern: 'edge\.hosts\.root is "your-domain[.]example"'
+      - failedTemplate:
+          errorPattern: 'images\.backend\.digest, images\.frontend\.digest still hold the placeholder digest'
+      - failedTemplate:
+          errorPattern: 'config\.OIDC_ISSUER, config\.OIDC_AUDIENCE still hold placeholders'
+
+  - it: with the guard, a placeholder issuer in upper case is still refused
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: {OIDC_ISSUER: "https://IDP.Your-Domain.Example", OIDC_AUDIENCE: "api://svc"}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: '^\s*- config\.OIDC_ISSUER still holds a placeholder'
+
+  # The committed issuer and audience, each on its own: they stay placeholders in an adopted copy.
+  - it: with the guard, the committed issuer is refused with a real audience
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: {OIDC_AUDIENCE: "api://svc"}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: '^\s*- config\.OIDC_ISSUER still holds a placeholder'
+
+  - it: with the guard, the committed audience is refused with a real issuer
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: {OIDC_ISSUER: "https://idp.svc.test"}
+      edge:
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: '^\s*- config\.OIDC_AUDIENCE still holds a placeholder'
+
+  # ---- no helm test objects in production ----
+  - it: tests.enabled is refused in production, naming the switch
+    set: {tests: {enabled: true}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'environment is production but tests\.enabled is true\. The helm test hooks .* set tests\.enabled=false'
+
+  # ---- the runbook link under the deploy guard (the rules render) ----
+  # The placeholder link is set in mixed case (owner and repository names ignore case, and so does the
+  # guard): infra/adapt/adopt.sh stamps the adopter's repository over the lower-case form.
+  - it: with the guard and the rules on, the placeholder runbook URL, in any case, is refused
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      monitoring: {prometheusRule: true, runbookUrl: &placeholder_runbook "https://github.com/Your-Org/Your-Repo/blob/main/wiki/operations-runbook.md"}
+      images: &real_digests
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: &real_oidc {OIDC_ISSUER: "https://idp.svc.test", OIDC_AUDIENCE: "api://svc"}
+      edge: &real_edge
+        hosts: {root: svc.test}
+        gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}
+    asserts:
+      - failedTemplate:
+          errorPattern: '^\s*- monitoring\.runbookUrl is the placeholder "https://github\.com/Your-Org/Your-Repo/blob/main/wiki/operations-runbook\.md"'
+
+  # The deploy never sets clusterRules.enabled, so the gmp flavour alone counts: the deploy's render
+  # refuses what the admin bootstrap's ClusterRules would carry.
+  - it: with the guard, the placeholder runbook URL is refused for the gmp flavour (its ClusterRules carry it)
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      monitoring: {flavour: gmp, runbookUrl: *placeholder_runbook}
+      images: *real_digests
+      config: *real_oidc
+      edge: *real_edge
+    asserts:
+      - failedTemplate:
+          errorPattern: 'monitoring\.runbookUrl is the placeholder'
+
+  - it: with the guard and the rules off, the placeholder runbook URL is not a refusal
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      monitoring: {runbookUrl: *placeholder_runbook}
+      images: *real_digests
+      config: *real_oidc
+      edge: *real_edge
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: with the guard, the rules on and a real runbook URL, production renders
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      monitoring: {prometheusRule: true, runbookUrl: "https://git.svc.test/ops/runbook.md"}
+      images: *real_digests
+      config: *real_oidc
+      edge: *real_edge
+    asserts:
+      - notFailedTemplate: {}

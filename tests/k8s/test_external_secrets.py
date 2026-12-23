@@ -39,6 +39,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.k8s import _kube
 from tests.k8s._kube import (
     CONTEXT,
     KUBECONFIG,
@@ -54,12 +55,12 @@ from tests.k8s._kube import NAMESPACE as MAIN_NAMESPACE
 from tests.k8s._kube import RELEASE as MAIN_RELEASE
 from tests.supply_chain._pins import pin
 
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 VALUES = yaml.safe_load((CHART / "values.yaml").read_text())
 STORES = ROOT / "deploy" / "external-secrets"
 OPERATOR_VALUES = STORES / "external-secrets-values.yaml"
-# Contains the chart's name, so the fullname is the release name.
 RELEASE = "your-service-name-eso"
+NAMES = _kube.fullname(RELEASE)
 ENV = "local"
 NAMESPACE = f"{RELEASE}-{ENV}"
 DB_NAMESPACE = f"{NAMESPACE}-db"
@@ -383,7 +384,7 @@ def setup(request: pytest.FixtureRequest) -> Iterator[Setup]:
 
 
 def test_both_external_secrets_sync_from_the_environments_store(setup: Setup) -> None:
-    for kube, name in ((setup.app, f"{RELEASE}-secret"), (setup.db, f"{RELEASE}-db-password")):
+    for kube, name in ((setup.app, f"{NAMES}-secret"), (setup.db, f"{RELEASE}-db-password")):
         es = kube.get("externalsecret", name)
         assert es["spec"]["secretStoreRef"] == {"name": STORE, "kind": "SecretStore"}, es["spec"]
         assert _ready(es) == ("True", "SecretSynced"), es.get("status")
@@ -391,7 +392,7 @@ def test_both_external_secrets_sync_from_the_environments_store(setup: Setup) ->
 
 def test_the_synced_secrets_hold_the_stores_values(setup: Setup) -> None:
     # Each comparison first, then a boolean: a failed comparison in an assert prints both sides.
-    app = setup.secret_data(setup.app, f"{RELEASE}-secret")
+    app = setup.secret_data(setup.app, f"{NAMES}-secret")
     same_keys = sorted(app) == sorted(setup.values)
     assert same_keys, f"the app Secret's keys are {sorted(app)}"
     same = all(app[k] == v for k, v in setup.values.items())
@@ -401,7 +402,7 @@ def test_the_synced_secrets_hold_the_stores_values(setup: Setup) -> None:
     assert same_keys, f"the database's Secret's keys are {sorted(db)}"
     same = db["password"] == setup.values["DB_PASSWORD"]
     assert same, "the database's password differs from the app's"
-    owner = setup.app.get("secret", f"{RELEASE}-secret")["metadata"]["ownerReferences"][0]
+    owner = setup.app.get("secret", f"{NAMES}-secret")["metadata"]["ownerReferences"][0]
     assert owner["kind"] == "ExternalSecret", owner
 
 
@@ -415,7 +416,7 @@ def test_the_app_pods_start_with_the_value(setup: Setup) -> None:
         ready = {c["type"]: c["status"] for c in pod["status"]["conditions"]}
         assert ready.get("Ready") == "True", pod["status"]
         refs = {v["secret"]["secretName"] for v in pod["spec"]["volumes"] if "secret" in v}
-        assert f"{RELEASE}-secret" in refs, refs
+        assert f"{NAMES}-secret" in refs, refs
     jobs = setup.app.get("jobs", "-l", f"app.kubernetes.io/instance={RELEASE}")["items"]
     assert jobs, "no migration Job"
     assert all(j["status"].get("succeeded") == 1 for j in jobs), [j["status"] for j in jobs]

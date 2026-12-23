@@ -12,10 +12,10 @@ import pytest
 from tests.backend.test_chart_production_guard import ROOT
 from tests.backend.test_chart_request_limits import ENVS, rendered_config
 
-# script -> the variable that names the release, as the script defines it
+# script -> the variable that names the release's objects (the release name without an override)
 SCRIPTS = {
-    "scripts/ci/deploy-env.sh": "RELEASE",
-    "scripts/e2e.sh": "DEPLOY_RELEASE",
+    "scripts/ci/deploy-env.sh": "fullname",
+    "scripts/e2e.sh": "FULLNAME",
 }
 RELEASE = "your-service-name"
 

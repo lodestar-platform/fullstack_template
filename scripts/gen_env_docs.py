@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Literal, Union, get_args, get_origin
 
 from pydantic import SecretStr
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
@@ -35,7 +35,7 @@ HEADER = """\
 ## Backend settings
 
 Every variable the Python backend reads is declared once, in `Settings`
-(`src/your_service_name/backend/settings.py`), and validated at startup: an invalid value stops
+(`src/app/backend/settings.py`), and validated at startup: an invalid value stops
 the backend with one error naming each problem. Names are case-sensitive.
 
 `SECRETS_DIR` is not a setting: it says where settings come from. When it is set, each setting

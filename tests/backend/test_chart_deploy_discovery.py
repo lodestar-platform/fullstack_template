@@ -30,9 +30,15 @@ STUBS = {
     '  get) [[ "$2" == manifest ]] || exit 99; cat "$STUB_OLD" ;;\n'
     "  upgrade) exit 0 ;;\n"
     '  *) echo "stub helm: unexpected: $*" >&2; exit 99 ;; esac\n',
-    "kubectl": '#!/usr/bin/env bash\ncase "$*" in *port-forward*) exec sleep 30 ;; esac\n',
+    "kubectl": '#!/usr/bin/env bash\necho "kubectl $*" >> "$LOG"\n'
+    'case "$*" in *port-forward*) exec sleep 30 ;; esac\n',
     # curl: GHCR answers the anonymous manifest HEAD with 200.
-    "curl": '#!/usr/bin/env bash\ncase "$*" in *"/manifests/"*) printf 200 ;; esac\n',
+    "curl": "#!/usr/bin/env bash\n"
+    "# the health wait answers once the port-forward runs, so its line is in the log\n"
+    'if [[ "$*" == *"/health"* ]]; then\n'
+    '  for _ in $(seq 100); do grep -q port-forward "$LOG" && break; sleep 0.05; done\n'
+    "fi\n"
+    'case "$*" in *"/manifests/"*) printf 200 ;; esac\n',
     "matrix": '#!/usr/bin/env bash\nids="${*: -1}"\nout=""\nfor i in ${ids//,/ }; do '
     'out+="{\\"id\\":\\"$i\\",\\"repository\\":\\"ghcr.io/o/r/$i\\"},"; done\n'
     'echo "{\\"include\\":[${out%,}]}"\n',
@@ -141,10 +147,11 @@ def test_the_discovery_render_has_no_guard_and_the_upgrade_has_it(
     assert "--set guards.rejectPlaceholders=true" in upgrade
 
 
-def test_a_renamed_chart_stops_the_deploy_and_names_the_database_it_would_lose(
+def test_a_renamed_chart_deploys_and_other_object_names_stop_naming_the_database(
     helm: str, tmp_path: Path
 ) -> None:
-    """The real helm: the release holds this chart's dev render, the new chart is named `app`."""
+    """The real helm: the release holds this chart's dev render, the new chart is named `app`, which
+    renames nothing. Other object names (fullnameOverride) stop the deploy."""
     release = "your-service-name"
     dev = ["-f", str(CHART / "values.dev.yaml"), "--namespace", f"{release}-dev"]
     old = subprocess.run(
@@ -179,17 +186,44 @@ def test_a_renamed_chart_stops_the_deploy_and_names_the_database_it_would_lose(
             extra={"EDGE_DOMAIN": "apps.test", "SECRET_STORE_NAME": "store"},
         )
 
+    rc, out, log = deploy(tmp_path / "chart-renamed")
+    assert "would " not in out
+    assert "helm upgrade" in log
+
+    subprocess.run([yq, "-i", '.fullnameOverride = "renamed"', values], check=True)
     rc, out, log = deploy(tmp_path / "renamed")
 
     assert rc == 1, out
     lost = f"(namespace {release}-dev-db)"
     assert f"would lose StatefulSet {release}-postgresql {lost}" in out
-    assert f"StatefulSets of the new manifest: {release}-app-postgresql" in out
+    assert "StatefulSets of the new manifest: renamed-postgresql" in out
+    assert f"fullnameOverride: {release}" in out
     assert "helm upgrade" not in log
 
     # What the message says to do keeps the old names, and the deploy goes on.
-    for key in ("fullnameOverride", "nameOverride"):
-        subprocess.run([yq, "-i", f'.{key} = "{release}"', values], check=True)
+    subprocess.run([yq, "-i", f'.fullnameOverride = "{release}"', values], check=True)
     rc, out, log = deploy(tmp_path / "kept")
     assert "would lose" not in out
     assert "helm upgrade" in log
+
+
+def test_a_release_with_other_object_names_is_checked_by_those_names(
+    helm: str, tmp_path: Path
+) -> None:
+    """Release shop with fullnameOverride, the real render: verify asks for the old names."""
+    chart = tmp_path / "chart"
+    shutil.copytree(CHART, chart)
+    yq = shutil.which("yq")
+    assert yq, "yq is not installed (scripts/tools.sh install yq)"
+    edit = '.edge.gateway.parentRefs[0].name = "edge" | .fullnameOverride = "shop-old"'
+    subprocess.run([yq, "-i", edit, str(chart / "values.dev.yaml")], check=True)
+    rc, out, log = _run(
+        helm,
+        tmp_path,
+        chart,
+        env="dev",
+        digests=["backend", "frontend"],
+        extra={"SERVICE_NAME": "shop", "EDGE_DOMAIN": "apps.test", "SECRET_STORE_NAME": "store"},
+    )
+    assert rc == 0, out
+    assert "port-forward svc/shop-old-backend " in log

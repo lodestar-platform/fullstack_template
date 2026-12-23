@@ -144,8 +144,8 @@ the adapter replaces.
 
 The name the scripts, `make` and the workflows deploy under (the Helm release, and the namespaces
 `<name>-<env>`) is `name` in [`project.yaml`](../project.yaml). The rename below sets it; to change only that name,
-use `DEPLOY_RELEASE` (scripts and `make`) or the repository variable `SERVICE_NAME` (CI). Until 5.0 the name
-in `project.yaml` must contain the chart's name.
+use `DEPLOY_RELEASE` (scripts and `make`) or the repository variable `SERVICE_NAME` (CI). Every Kubernetes
+object, the `app.kubernetes.io/name` label and the ServiceAccount take that name, not the chart's.
 
 ### Rename the Service
 
@@ -203,7 +203,7 @@ DB_NAME=service_template
 ### Kubernetes-Specific Configuration
 
 For Kubernetes deployments, environment variables are managed by the Helm chart's ConfigMap and
-Secret, with per-environment values selected from `charts/your-service-name/values.<env>.yaml`. See
+Secret, with per-environment values selected from `charts/app/values.<env>.yaml`. See
 [Infrastructure](./infrastructure.md) for details.
 
 ---
@@ -304,7 +304,7 @@ what to do when it changed only the dev group.
 
 ```bash
 # Run the migrations (the app does not migrate at startup)
-python -m your_service_name.backend.db.run_migrations
+python -m app.backend.db.run_migrations
 ```
 
 > If `DATABASE_URL` is not set, the backend falls back to SQLite (`sqlite+aiosqlite:///./data/items.db`).
@@ -312,7 +312,7 @@ python -m your_service_name.backend.db.run_migrations
 ### 4. (Optional) Seed Sample Data
 
 ```bash
-python -m your_service_name.scripts.seed
+python -m app.scripts.seed
 ```
 
 ---
@@ -455,13 +455,13 @@ make compose-build-backend compose-build-frontend
 
 # kind: build into the host daemon, then load each :local image into the cluster
 make compose-build-backend compose-build-frontend
-kind load docker-image your-service-name-backend:local --name your-service-name
-kind load docker-image your-service-name-frontend:local --name your-service-name
+kind load docker-image backend:local --name your-service-name
+kind load docker-image frontend:local --name your-service-name
 ```
 
 #### 4. Deploy with Helm
 
-> The stack is deployed with the Helm chart (`charts/your-service-name/`). Namespaces are per-env
+> The stack is deployed with the Helm chart (`charts/app/`). Namespaces are per-env
 > (`your-service-name-local` app + `your-service-name-local-db` db); the
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates both (`k8s-env.sh apply` applies it). For
 > `local`, images are read from the node daemon (bare `:local` tags) and secrets come from
@@ -473,8 +473,8 @@ kind load docker-image your-service-name-frontend:local --name your-service-name
 
 # Or the raw calls: the admin bootstrap (the namespaces; wiki/infrastructure.md), then Helm
 scripts/k8s-bootstrap.sh local | kubectl apply -f -
-helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.local.yaml \
+helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.local.yaml \
   -n your-service-name-local
 ```
 
@@ -540,15 +540,15 @@ scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-
 scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl apply -f -
 # Deploy with Helm by digest. values.production.yaml holds placeholder digests, which the guard refuses;
 # with waf.enabled, also pass --set images.waf.digest=sha256:<waf digest>.
-helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.production.yaml \
+helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.production.yaml \
   --namespace your-service-name-production --wait --wait-for-jobs \
   --set guards.rejectPlaceholders=true \
   --set images.backend.digest=sha256:<backend digest> --set images.frontend.digest=sha256:<frontend digest>
 ```
 
 <a id="production-needs-an-auth-mode"></a>
-> **Production needs an auth mode.** [`values.production.yaml`](../charts/your-service-name/values.production.yaml)
+> **Production needs an auth mode.** [`values.production.yaml`](../charts/app/values.production.yaml)
 > ships `AUTH_MODE: oidc` with a placeholder issuer and audience, which the placeholder guard
 > (`guards.rejectPlaceholders=true`, set by the CI deploy and in the command above) refuses, so the render fails before
 > any Pod exists. Set your provider's issuer and the API's audience, or another production auth

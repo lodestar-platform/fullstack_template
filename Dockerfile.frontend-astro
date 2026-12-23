@@ -123,6 +123,8 @@ ARG VCS_BRANCH=unknown
 ARG BUILD_DATE=unknown
 # The repository the image belongs to; GHCR links the package to it. CI passes the real URL.
 ARG SOURCE_URL=https://github.com/your-org/your-repo
+# The project's web address (the OCI url label). Empty unless the build passes it.
+ARG IMAGE_URL=""
 
 LABEL org.opencontainers.image.title="Your Service Name — Frontend (static)" \
       org.opencontainers.image.version="${VERSION}" \
@@ -131,7 +133,7 @@ LABEL org.opencontainers.image.title="Your Service Name — Frontend (static)" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.vendor="YourOrg" \
-      org.opencontainers.image.url="https://your-domain.example/" \
+      org.opencontainers.image.url="${IMAGE_URL}" \
       org.opencontainers.image.authors="YourOrg"
 
 # The server, the pages (its root), and its configuration outside the served folder. Everything is root-owned and

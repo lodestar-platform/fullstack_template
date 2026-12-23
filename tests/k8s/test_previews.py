@@ -12,6 +12,9 @@ requests' previews (its test-only DEPLOY_ENV=kind with PREVIEW_PR and the chart'
 values.preview.yaml; the kind job's images by digest from the throwaway registry), redeploys one,
 and scripts/ci/preview-cleanup.sh removes them. Everything is removed at the end, the registry too.
 
+Between them, the NetworkPolicies keep each preview's frontend and backend away from the other's
+backend and database.
+
 One lifecycle, in file order (the make target stops at the first failure).
 """
 
@@ -32,13 +35,28 @@ import pytest
 from tests.k8s import _kube
 from tests.k8s._kube import CHART, KUBECONFIG, ROOT, Kube, Pushed, _run, _tool, deploy_env
 
-SERVICE = "your-service-name-pv"  # contains the chart's name, so each fullname is its release name
+SERVICE = "your-service-name-pv"
 NAMESPACE = f"{SERVICE}-preview"  # deploy-env.sh's and preview-cleanup.sh's preview namespace
 DB_NAMESPACE = f"{NAMESPACE}-db"
 PREVIEW_VALUES = CHART / "values.preview.yaml"
 CLEANUP = ROOT / "scripts" / "ci" / "preview-cleanup.sh"
 INSTANCE = "app.kubernetes.io/instance"
 ANY_STATE = ("--deployed", "--failed", "--pending", "--uninstalling")  # helm 4 has no --all
+PYTHON = "/app/.venv/bin/python"  # the backend image's
+# Prints "<host:port> open|timeout|error ..." per argument: a NetworkPolicy drops, so a refusal is a
+# timeout; a server that is down answers "error" (or times out for its own release too).
+CONNECT = """
+import socket, sys
+for target in sys.argv[1:]:
+    host, port = target.rsplit(":", 1)
+    try:
+        socket.create_connection((host, int(port)), timeout=5).close()
+        print(target, "open")
+    except TimeoutError:
+        print(target, "timeout")
+    except OSError as e:
+        print(target, "error", e)
+"""
 
 
 def release(pr: int) -> str:
@@ -108,6 +126,54 @@ class Previews:
         found = self.app.get("jobs,pods,services,deployments", "-l", sel).get("items", [])
         found += self.db.get("pvc,statefulsets", "-l", sel).get("items", [])
         return [f"{i['kind']}/{i['metadata']['name']}" for i in found]
+
+
+def _frontend_probe(previews: Previews, pr: int) -> str:
+    """A bare Pod that the NetworkPolicies take for preview ``pr``'s frontend (component and
+    instance, and no name label, so no Service or Deployment of the release selects it). It runs the
+    backend image, for its Python."""
+    name = f"probe-frontend-pr-{pr}"
+    backend = previews.app.get("deployment", f"{release(pr)}-backend")["spec"]["template"]["spec"]
+    spec = {
+        "serviceAccountName": backend["serviceAccountName"],
+        "automountServiceAccountToken": False,
+        "imagePullSecrets": backend.get("imagePullSecrets", []),
+        "securityContext": {
+            "runAsNonRoot": True,
+            "runAsUser": 10001,
+            "seccompProfile": {"type": "RuntimeDefault"},
+        },
+        "containers": [
+            {
+                "name": "probe",
+                "image": backend["containers"][0]["image"],
+                "command": [PYTHON, "-I", "-c", "import time; time.sleep(900)"],
+                "securityContext": {
+                    "allowPrivilegeEscalation": False,
+                    "capabilities": {"drop": ["ALL"]},
+                },
+            }
+        ],
+    }
+    labels = {"app.kubernetes.io/component": "frontend", INSTANCE: release(pr)}
+    pod = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name, "labels": labels}}
+    previews.app("apply", "-f", "-", stdin=json.dumps(pod | {"spec": spec}))
+    previews.app("wait", "--for=condition=Ready", f"pod/{name}", "--timeout=120s")
+    return name
+
+
+def _assert_reaches(kube: Kube, pod: str, expected: dict[str, str]) -> None:
+    """From ``pod``'s first container, one connection per ``expected`` address, all in one exec.
+    Retried for a while: a new Pod's policies take a moment to apply."""
+    deadline = time.time() + 60
+    while True:
+        out = kube("exec", pod, "--", PYTHON, "-I", "-c", CONNECT, *expected)
+        got = dict(line.split(" ", 1) for line in out.splitlines())
+        if got == expected or time.time() > deadline:
+            break
+        time.sleep(2)
+    print(f"from {pod}: {got}")
+    assert got == expected, pod
 
 
 def _ready(pod: dict[str, Any]) -> bool:
@@ -208,6 +274,40 @@ def test_two_previews_deploy_into_the_one_namespace_and_each_serves_on_its_own_s
     assert "meta.helm.sh/release-name" not in sa["metadata"].get("annotations", {})
 
 
+def test_a_preview_reaches_its_own_backend_and_database_and_never_the_other_previews(
+    previews: Previews,
+) -> None:
+    """The NetworkPolicies of two releases in one namespace: preview A's frontend reaches A's
+    backend and not B's, A's backend reaches A's database and not B's. Each refusal is measured
+    beside the other preview's own connection to the same address, so it is not a server down."""
+    backends, databases, backend_pods = {}, {}, {}
+    for pr in (1, 2):
+        port = previews.app.get("service", f"{release(pr)}-backend")["spec"]["ports"][0]["port"]
+        backends[pr] = f"{release(pr)}-backend:{port}"
+        service = f"{release(pr)}-postgresql"
+        port = previews.db.get("service", service)["spec"]["ports"][0]["port"]
+        databases[pr] = f"{service}.{DB_NAMESPACE}.svc.cluster.local:{port}"
+        backend_pods[pr] = next(
+            p["metadata"]["name"]
+            for p in previews.pods(pr).values()
+            if p["metadata"]["labels"]["app.kubernetes.io/component"] == "backend"
+        )
+    probes: dict[int, str] = {}
+    try:
+        for pr in (1, 2):
+            probes[pr] = _frontend_probe(previews, pr)
+        for pr in (1, 2):
+            other = 3 - pr
+            expected = {backends[pr]: "open", backends[other]: "timeout"}
+            _assert_reaches(previews.app, probes[pr], expected)
+            expected = {databases[pr]: "open", databases[other]: "timeout"}
+            _assert_reaches(previews.app, backend_pods[pr], expected)
+    finally:
+        # gone before the later tests count each preview's Pods
+        for pr in (1, 2):
+            previews.app("delete", "pod", f"probe-frontend-pr-{pr}", "--ignore-not-found", "--wait")
+
+
 def test_a_synchronize_redeploys_one_preview_and_leaves_the_other_alone(
     previews: Previews,
 ) -> None:
@@ -276,7 +376,7 @@ def test_the_preview_deployer_is_refused_outside_the_preview_namespaces(previews
             main_ns,
             "delete",
             "deployment",
-            f"{_kube.RELEASE}-backend",
+            f"{_kube.NAMES}-backend",
             "--dry-run=server",
         ),
         ("helm", "list", "-n", main_ns),

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from your_service_name.backend.repositories.base import EchoItem, EchoRepository
+from app.backend.repositories.base import EchoItem, EchoRepository
 
 
 class _DummyRepo(EchoRepository):

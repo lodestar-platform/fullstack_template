@@ -17,7 +17,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 VALUES_FILES = [CHART / "values.yaml", *sorted(CHART.glob("values.*.yaml"))]
 RELEASE_IMAGES = {"images.backend", "images.frontend", "images.frontend-astro", "images.waf"}
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")

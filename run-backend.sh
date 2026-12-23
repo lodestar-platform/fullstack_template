@@ -7,13 +7,13 @@
 # - Creates/uses a local venv (.venv)
 # - Loads .env if present
 # - Runs the database migrations before serving (the app never migrates itself)
-# - Developer launcher: the same launcher as the image, `python -m your_service_name.backend.serve`
+# - Developer launcher: the same launcher as the image, `python -m app.backend.serve`
 #   (Uvicorn with hot reload by default, BACKEND_RELOAD=false to turn it off; serves the metrics on METRICS_PORT)
 # ---------------------------------------------
 # Usage: run-backend.sh [--host ADDRESS]   (from any directory: it works from the repository root)
 #   --host ADDRESS   the address to listen on (default 127.0.0.1; 0.0.0.0 listens on all interfaces)
 # Env (via .env or defaults):
-#   APP="your_service_name.backend.main:app"
+#   APP="app.backend.main:app"
 #   BACKEND_BIND / BACKEND_HOST   the address; the order is --host, then BACKEND_BIND, then BACKEND_HOST, then 127.0.0.1
 #   BACKEND_PORT=8000
 #   CUDA_VISIBLE_DEVICES (optional; unset by default)
@@ -72,7 +72,7 @@ fi
 
 # --- config defaults ---
 API_VERSION="${API_VERSION:-v1}"
-BACKEND_ENTRY="${BACKEND_ENTRY:-your_service_name.backend.main:app}"
+BACKEND_ENTRY="${BACKEND_ENTRY:-app.backend.main:app}"
 BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
 BACKEND_BIND="${host_flag:-${BACKEND_BIND:-${BACKEND_HOST}}}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
@@ -87,7 +87,7 @@ source .venv/bin/activate
 
 # The app does not migrate at startup: bring the database to head first (a no-op when current).
 echo "Applying database migrations..."
-python -m your_service_name.backend.db.run_migrations
+python -m app.backend.db.run_migrations
 
 echo "Host: ${BACKEND_BIND} | Port: ${BACKEND_PORT} | Metrics: ${METRICS_PORT:-9102}"
 
@@ -97,7 +97,7 @@ echo "🔗 Docs     : http://localhost:${BACKEND_PORT}/api/docs"
 echo "🔗 Health   : http://localhost:${BACKEND_PORT}/api/${API_VERSION}/health"
 echo "Press Ctrl+C to stop the server (hot reload: ${BACKEND_RELOAD:-true})"
 
-# The same launcher as the image (python -m your_service_name.backend.serve): the fixed Uvicorn
+# The same launcher as the image (python -m app.backend.serve): the fixed Uvicorn
 # options, the graceful timeout and the Prometheus metrics server (METRICS_PORT). It reads its
 # settings from the environment.
 # Hot reload is on by default here (a developer option of the serve module; BACKEND_RELOAD=false
@@ -105,4 +105,4 @@ echo "Press Ctrl+C to stop the server (hot reload: ${BACKEND_RELOAD:-true})"
 BACKEND_RELOAD="${BACKEND_RELOAD:-true}"
 export BACKEND_ENTRY BACKEND_PORT BACKEND_RELOAD
 export BACKEND_BIND
-exec python -m your_service_name.backend.serve
+exec python -m app.backend.serve

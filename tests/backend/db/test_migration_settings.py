@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 REMOTE = "postgresql+asyncpg://u:p@db.example.test:5432/app"
 LOOPBACK = "postgresql+asyncpg://u:p@127.0.0.1:5432/app"
@@ -111,7 +111,7 @@ def test_the_job_entry_point_exits_non_zero_before_connecting(
     }
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "your_service_name.backend.db.run_migrations"],
+            [sys.executable, "-m", "app.backend.db.run_migrations"],
             capture_output=True,
             text=True,
             check=False,

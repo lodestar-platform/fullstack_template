@@ -1,0 +1,78 @@
+# promtool smoke tests for the older alerts: HighErrorRate (the app group) and PodFailed (the cluster
+# group), so a broken extraction of either set fails. The kube series carry both namespace labels:
+# the operator flavour selects `namespace`, gmp the object namespace label (exported_namespace).
+rule_files: [rules.yaml]
+# promtool otherwise orders the groups at random; the alerts read this step's recordings.
+group_eval_order: [slo-recording, slo-alerts]
+evaluation_interval: 1m
+
+tests:
+  - name: HighErrorRate fires on 10% 5xx held for 10m
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{namespace="app", handler="/api/v1/items", method="GET", status="2xx"}'
+        values: '0+900x30'
+      - series: 'http_requests_total{namespace="app", handler="/api/v1/items", method="GET", status="5xx"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HighErrorRate
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "High error rate detected (10%)"
+              description: "More than 5% of requests are returning 5xx errors."
+              runbook_url: "https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md#higherrorrate"
+
+  - name: HighErrorRate leaves out the probe and scrape handlers, as the SLOs do
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{namespace="app", handler="/api/v1/items", method="GET", status="2xx"}'
+        values: '0+900x30'
+      - series: 'http_requests_total{namespace="app", handler="/api/v1/health", method="GET", status="5xx"}'
+        values: '0+100x30'
+      - series: 'http_requests_total{namespace="app", handler="/metrics", method="GET", status="5xx"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - name: PodFailed fires on a Failed pod held for 5m
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app", exported_namespace="app", pod="p1", phase="Failed"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PodFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: app, exported_namespace: app, pod: p1, phase: Failed}
+            exp_annotations:
+              summary: "Pod p1 has failed"
+              description: "Pod p1 is in Failed state."
+              runbook_url: "https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md#podfailed"
+
+  - name: PodFailed skips a failed Job Pod (the Job alerts cover it) and still fires for a Deployment's
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_phase{namespace="app", exported_namespace="app", pod="svc-migrate-r3-abcde", phase="Failed"}'
+        values: '1x20'
+      - series: 'kube_pod_owner{namespace="app", exported_namespace="app", pod="svc-migrate-r3-abcde", owner_kind="Job", owner_name="svc-migrate-r3", owner_is_controller="true"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{namespace="app", exported_namespace="app", pod="svc-backend-5d4f8-xyz12", phase="Failed"}'
+        values: '1x20'
+      - series: 'kube_pod_owner{namespace="app", exported_namespace="app", pod="svc-backend-5d4f8-xyz12", owner_kind="ReplicaSet", owner_name="svc-backend-5d4f8", owner_is_controller="true"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PodFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: app, exported_namespace: app, pod: svc-backend-5d4f8-xyz12, phase: Failed}
+            exp_annotations:
+              summary: "Pod svc-backend-5d4f8-xyz12 has failed"
+              description: "Pod svc-backend-5d4f8-xyz12 is in Failed state."
+              runbook_url: "https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md#podfailed"

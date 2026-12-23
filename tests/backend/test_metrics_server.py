@@ -12,9 +12,9 @@ import urllib.request
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY, generate_latest, start_http_server
 
-from your_service_name import __version__
-from your_service_name.backend.build_info import BUILD_INFO_METRIC
-from your_service_name.backend.main import LATENCY_BUCKETS, create_app
+from app import __version__
+from app.backend.build_info import BUILD_INFO_METRIC
+from app.backend.main import LATENCY_BUCKETS, create_app
 
 
 def _free_port() -> int:
@@ -73,7 +73,7 @@ def test_the_info_metric_is_served_from_import_with_no_request() -> None:
     """A fresh process importing only the app module: no request, no startup, no collector."""
     code = (
         "from prometheus_client import REGISTRY, generate_latest\n"
-        "import your_service_name.backend.main\n"
+        "import app.backend.main\n"
         "print(generate_latest(REGISTRY).decode())\n"
     )
     out = subprocess.run(

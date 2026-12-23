@@ -46,6 +46,7 @@ import yaml
 from tests.k8s._kube import (
     CONTEXT,
     KUBECONFIG,
+    NAMES,
     NAMESPACE,
     NODE,
     RELEASE,
@@ -304,10 +305,10 @@ def test_job(kube: Kube) -> Iterator[dict[str, Any]]:
     helm = [_tool("helm"), "--kubeconfig", str(KUBECONFIG), "--kube-context", CONTEXT]
     hooks = _run([*helm, "get", "hooks", RELEASE, "-n", NAMESPACE])
     docs = [d for d in yaml.safe_load_all(hooks) if d]
-    job = next(d for d in docs if d["kind"] == "Job" and d["metadata"]["name"] == f"{RELEASE}-test")
+    job = next(d for d in docs if d["kind"] == "Job" and d["metadata"]["name"] == f"{NAMES}-test")
     policies = [d for d in docs if d["kind"] == "NetworkPolicy"]
     names = sorted(p["metadata"]["name"] for p in policies)
-    assert names == [f"{RELEASE}-test-egress", f"{RELEASE}-test-ingress"], names
+    assert names == [f"{NAMES}-test-egress", f"{NAMES}-test-ingress"], names
     manifest = json.dumps({"apiVersion": "v1", "kind": "List", "items": policies})
     try:
         kube("apply", "-f", "-", stdin=manifest)
@@ -685,7 +686,7 @@ def _delete_under_load(
     terminating, follow = False, None
     try:
         asset = tier == "frontend" and _static(
-            kube.get("deployment", f"{RELEASE}-frontend")["spec"]["template"]
+            kube.get("deployment", f"{NAMES}-frontend")["spec"]["template"]
         )
         pod = _load_pod(job, target, load, write_rate, via, asset=asset)
         kube("create", "-f", "-", stdin=json.dumps(pod))
@@ -784,3 +785,22 @@ def _assert_run(run: dict[str, Any], via: str) -> None:
     )
     assert writes["answered_before_delete"] >= WRITE_RATE, f"too few writes before: {report}"
     assert writes["answered_after_gone"] >= WRITE_RATE, f"too few writes after: {report}"
+
+
+def test_the_image_imports_app_from_its_venv_and_nothing_under_the_old_name(kube: Kube) -> None:
+    """The image works in /app and the package is ``app``: from there and from /, ``import app`` is
+    the installed package, never the folder."""
+    code = (
+        "import os, sys, importlib.util as u; os.chdir(sys.argv[1]); import app;"
+        "print(app.__file__, u.find_spec(sys.argv[2]) is None)"
+    )
+    old = "your_" + "service_name"
+    for cwd in ("/app", "/"):
+        out = kube(
+            *("exec", f"deploy/{NAMES}-backend", "-c", "backend", "--"),
+            *("/app/.venv/bin/python", "-c", code, cwd, old),
+        )
+        origin, absent = out.split()
+        assert origin.startswith("/app/.venv/lib/python"), (cwd, out)
+        assert origin.endswith("/site-packages/app/__init__.py"), (cwd, out)
+        assert absent == "True", (cwd, out)

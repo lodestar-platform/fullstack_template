@@ -20,7 +20,7 @@ def _jobs() -> dict[str, Any]:
 
 
 def _chart_image() -> str:
-    values = yaml.safe_load((REPO / "charts/your-service-name/values.yaml").read_text("utf-8"))
+    values = yaml.safe_load((REPO / "charts/app/values.yaml").read_text("utf-8"))
     image = values["postgresql"]["image"]
     return f"{image['repository']}:{image['tag']}"
 

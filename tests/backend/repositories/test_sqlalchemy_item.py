@@ -17,9 +17,9 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-from your_service_name.backend.db.models import Base
-from your_service_name.backend.entities.item import ItemEntity
-from your_service_name.backend.repositories.sqlalchemy_item import SqlAlchemyItemRepository
+from app.backend.db.models import Base
+from app.backend.entities.item import ItemEntity
+from app.backend.repositories.sqlalchemy_item import SqlAlchemyItemRepository
 
 EXPECTED_ITEMS_COUNT: int = 2
 EXPECTED_TOTAL_COUNT: int = 5

@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 import pytest
 from asgi_lifespan import LifespanManager
 
+from app.backend.db import engine as engine_module
+from app.backend.main import create_app
+from app.backend.settings import Settings
 from tests.utils.migration_scripts import db_file
-from your_service_name.backend.db import engine as engine_module
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

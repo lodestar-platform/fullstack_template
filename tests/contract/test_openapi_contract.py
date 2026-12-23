@@ -27,9 +27,9 @@ from schemathesis.specs.openapi.checks import (
     status_code_conformance,
 )
 
+from app.backend.main import create_app
+from app.backend.settings import Settings
 from tests.conftest import POSTGRES_TEST_URL, migrate_database
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
 
 if TYPE_CHECKING:
     from pathlib import Path

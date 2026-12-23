@@ -18,7 +18,7 @@ from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from your_service_name.backend.main import create_app
+from app.backend.main import create_app
 
 ITEMS_PATH: Final[str] = "/api/v1/items"
 

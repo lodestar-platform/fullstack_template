@@ -28,13 +28,13 @@ def test_the_frontend_image_keeps_idle_connections_for_620_seconds() -> None:
 
 
 def test_the_frontend_keep_alive_is_above_the_gateway_idle_timeout() -> None:
-    values = yaml.safe_load((ROOT / "charts/your-service-name/values.yaml").read_text("utf-8"))
+    values = yaml.safe_load((ROOT / "charts/app/values.yaml").read_text("utf-8"))
     assert _keepalive_ms() > values["waf"]["upstreamIdleTimeoutSeconds"] * 1000
 
 
 def test_compose_and_the_chart_do_not_override_it_with_seconds() -> None:
     """A value below 1000 would be read as milliseconds, shorter than Node's own default."""
-    values = (ROOT / "charts/your-service-name/values.yaml").read_text(encoding="utf-8")
+    values = (ROOT / "charts/app/values.yaml").read_text(encoding="utf-8")
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     for text in (values, compose):
         for found in re.findall(r"KEEP_ALIVE_TIMEOUT\"?:\s*\"?(\d+)", text):

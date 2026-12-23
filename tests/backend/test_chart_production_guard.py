@@ -7,18 +7,28 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import get_args
 
 import pytest
 import yaml
 
+from app.backend.settings import PRODUCTION_ENVS, AuthMode
 from tests.supply_chain.test_chart_image_digests import _images
 from tests.utils.template_tree import is_template
-from your_service_name.backend.settings import PRODUCTION_ENVS, AuthMode
 
 ROOT = Path(__file__).resolve().parents[2]
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
+# values.yaml holds no host or repository, so a render of it (or a ci/ file) takes the placeholder
+# ones from here. It goes before any other -f, which then wins.
+IDENTITY = ("-f", str(CHART / "ci" / "identity.yaml"))
+
+
+def values_args(name: str, chart: Path = CHART) -> tuple[str, ...]:
+    """``-f`` for one of the chart's values files, to follow IDENTITY. None for values.yaml, the
+    chart's own default: passed again, its empty hosts would replace the placeholder ones."""
+    return () if name == "values.yaml" else ("-f", str(chart / name))
 
 
 def find_helm(root: Path = ROOT) -> str | None:
@@ -122,7 +132,7 @@ def _rendered_image_paths(helm: str) -> set[str]:
     """The values path of every container image the chart renders, from the rendered output."""
     found: set[str] = set()
     for args in EVERY_IMAGE_RENDERS:
-        result = _template(helm, "--set", "secrets.dbPassword=x", *args)
+        result = _template(helm, *IDENTITY, "--set", "secrets.dbPassword=x", *args)
         assert result.returncode == 0, result.stderr
         refs = re.findall(r"^\s*(?:- )?image: \"?([^\"\s]+)", result.stdout, re.MULTILINE)
         for ref in refs:
@@ -188,9 +198,63 @@ def test_every_container_of_a_production_render_runs_by_digest(helm: str) -> Non
     assert all(re.search(r"@sha256:[0-9a-f]{64}$", ref) for ref in images), images
 
 
-@pytest.mark.parametrize("values", ["values.dev.yaml", "values.qa.yaml", "values.local.yaml"])
-def test_other_environments_render(helm: str, values: str) -> None:
-    assert _template(helm, "-f", str(CHART / values)).returncode == 0
+@pytest.mark.parametrize("env", ["local", "dev", "qa", "production", "preview"])
+def test_each_environment_renders_with_its_own_values_file_alone(helm: str, env: str) -> None:
+    result = _template(helm, "-f", str(CHART / f"values.{env}.yaml"))
+    assert result.returncode == 0, result.stderr
+
+
+def _leaves(node: object, path: str = "") -> Iterator[tuple[str, str]]:
+    """Every string of a values tree, by its dotted path."""
+    if isinstance(node, dict):
+        for key, child in node.items():
+            yield from _leaves(child, f"{path}.{key}" if path else str(key))
+    elif isinstance(node, list):
+        for index, child in enumerate(node):
+            yield from _leaves(child, f"{path}[{index}]")
+    elif isinstance(node, str):
+        yield path, node
+
+
+# Third-party images, pinned by digest: they name their publisher, not this project.
+THIRD_PARTY_IMAGES = ("postgresql.image", "postgresql.clientImage", "cloudSqlProxy.image")
+# A URL, a registry, an example domain, or a dotted DNS name standing on its own.
+_HOST = re.compile(
+    r"://|ghcr\.io|[.]example\b|^(?=.*[a-z])([a-z0-9-]+[.])+[a-z]{2,}(/.*)?$", re.IGNORECASE
+)
+
+
+def test_values_yaml_holds_no_host_and_no_registry() -> None:
+    values = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    found = {path: value for path, value in _leaves(values) if _HOST.search(value)}
+    assert found.pop("cloudSqlProxy.image.repository").startswith("gcr.io/cloud-sql-connectors/")
+    assert not found, found
+    for path, image in _images(values):
+        if path in THIRD_PARTY_IMAGES:
+            assert str(image["digest"]).startswith("sha256:"), path
+        else:
+            assert image["registry"] == "", path
+            assert "/" not in str(image["repository"]), path
+
+
+@pytest.mark.parametrize(
+    ("args", "value", "env"),
+    [
+        ((), "edge.hosts.root", "dev"),
+        (("--set", "edge.hosts.root=app.svc.test", "--set", "monitoring.prometheusRule=true"),
+         "monitoring.runbookUrl", "dev"),
+        (("--set", "edge.hosts.root=app.svc.test", "--set", "environment=qa",
+          "--set", "postgresql.enabled=false", "--set", "externalDatabase.enabled=true",
+          "--set", "externalDatabase.egressCIDR=10.0.0.0/16"),
+         "externalDatabase.host", "qa"),
+    ],
+)  # fmt: skip
+def test_a_missing_value_is_named_with_the_file_to_set_it_in(
+    helm: str, args: tuple[str, ...], value: str, env: str
+) -> None:
+    result = _template(helm, *args)
+    assert result.returncode != 0
+    assert f"svc: {value} is empty; set it in values.{env}.yaml" in result.stderr, result.stderr
 
 
 def _template_list(name: str) -> set[str]:
@@ -247,7 +311,7 @@ def test_the_committed_runbook_link_is_refused_exactly_while_it_holds_the_placeh
     helm: str,
 ) -> None:
     """The same for the runbook link every alert carries, in production with the rules on."""
-    default = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    default = yaml.safe_load((CHART / "values.production.yaml").read_text(encoding="utf-8"))
     held = PLACEHOLDER_REPO in default["monitoring"]["runbookUrl"]
     template = is_template(ROOT)
     assert held or not template, "the template's monitoring.runbookUrl lost its placeholder"

@@ -27,7 +27,7 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 ### Hot Reload
 
-- **Backend**: `./run-backend.sh` runs the same launcher as the image (`python -m your_service_name.backend.serve`) with `BACKEND_RELOAD=true` (its default there), so Uvicorn restarts the app when its code changes; the reload child starts the metrics server too. `BACKEND_RELOAD=false` turns it off. It listens on `127.0.0.1` unless `--host ADDRESS` (or `BACKEND_HOST`) says otherwise: `./run-backend.sh --host 0.0.0.0` for all interfaces. It works from any directory. The launcher refuses reload when `ENV` is production
+- **Backend**: `./run-backend.sh` runs the same launcher as the image (`python -m app.backend.serve`) with `BACKEND_RELOAD=true` (its default there), so Uvicorn restarts the app when its code changes; the reload child starts the metrics server too. `BACKEND_RELOAD=false` turns it off. It listens on `127.0.0.1` unless `--host ADDRESS` (or `BACKEND_HOST`) says otherwise: `./run-backend.sh --host 0.0.0.0` for all interfaces. It works from any directory. The launcher refuses reload when `ENV` is production
 - **Frontend**: `pnpm run dev` includes hot module replacement (HMR) by default
 
 ---
@@ -176,13 +176,13 @@ helm install cert-manager cert-manager \
 make compose-build-backend compose-build-frontend
 
 # kind: load each :local image into the cluster (minikube builds straight into the node)
-kind load docker-image your-service-name-backend:local --name your-service-name
-kind load docker-image your-service-name-frontend:local --name your-service-name
+kind load docker-image backend:local --name your-service-name
+kind load docker-image frontend:local --name your-service-name
 ```
 
 ### Deploy to Local Cluster
 
-> Deployed with the Helm chart (`charts/your-service-name/`). Namespaces are per-env
+> Deployed with the Helm chart (`charts/app/`). Namespaces are per-env
 > (`your-service-name-local` app + `your-service-name-local-db` db); the
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates them (`k8s-env.sh apply` applies it). For
 > `local`, images are read from the node daemon (bare `:local` tags) and secrets come from
@@ -195,8 +195,8 @@ kind load docker-image your-service-name-frontend:local --name your-service-name
 
 # Or the raw calls: the admin bootstrap (the namespaces; wiki/infrastructure.md), then Helm:
 scripts/k8s-bootstrap.sh local | kubectl apply -f -
-helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.local.yaml -n your-service-name-local
+helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.local.yaml -n your-service-name-local
 ```
 
 ### Access the Service
@@ -220,8 +220,8 @@ make compose-build-backend   # if backend changed
 make compose-build-frontend  # if frontend changed
 
 # 3. Reload into cluster (kind; minikube builds straight into the node)
-kind load docker-image your-service-name-backend:local --name your-service-name
-kind load docker-image your-service-name-frontend:local --name your-service-name
+kind load docker-image backend:local --name your-service-name
+kind load docker-image frontend:local --name your-service-name
 
 # 4. Trigger rollout
 kubectl -n your-service-name-local rollout restart deployment/your-service-name-backend
@@ -252,16 +252,16 @@ kubectl -n your-service-name-local port-forward svc/your-service-name-backend 80
 
 ```bash
 # Enable debug logging
-DEBUG=TRUE LOG_LEVEL=DEBUG python -m your_service_name.backend.main
+DEBUG=TRUE LOG_LEVEL=DEBUG python -m app.backend.main
 
 # Migrate, then serve with auto-reload (the image launcher, BACKEND_RELOAD=true)
 ./run-backend.sh
 
 # Check database connectivity
-python -c "from your_service_name.backend.db.engine import get_session; print('OK')"
+python -c "from app.backend.db.engine import get_session; print('OK')"
 
 # Inspect API routes
-python -c "from your_service_name.backend.main import create_app; app = create_app(); print([r.path for r in app.routes])"
+python -c "from app.backend.main import create_app; app = create_app(); print([r.path for r in app.routes])"
 ```
 
 ### Frontend
@@ -296,7 +296,7 @@ kubectl -n your-service-name-local logs <pod-name>
 kubectl -n your-service-name-local logs <pod-name> --previous
 
 # Test backend health from within the Pod (the image has no curl: its HEALTHCHECK probe)
-kubectl -n your-service-name-local exec <backend-pod> -- python -m your_service_name.backend.healthcheck
+kubectl -n your-service-name-local exec <backend-pod> -- python -m app.backend.healthcheck
 ```
 
 ---
@@ -305,7 +305,7 @@ kubectl -n your-service-name-local exec <backend-pod> -- python -m your_service_
 
 ### Backend
 
-1. **Create router** in `src/your_service_name/backend/api/routers/v1/`:
+1. **Create router** in `src/app/backend/api/routers/v1/`:
 
 ```python
 # new_feature.py
@@ -326,9 +326,9 @@ from .api.routers.v1 import new_feature
 app.include_router(new_feature.router, prefix=f"/api/{API_VERSION}")
 ```
 
-3. **Add schemas** in `src/your_service_name/backend/schemas/`
-4. **Add service** in `src/your_service_name/backend/services/`
-5. **Add repository** in `src/your_service_name/backend/repositories/`
+3. **Add schemas** in `src/app/backend/schemas/`
+4. **Add service** in `src/app/backend/services/`
+5. **Add repository** in `src/app/backend/repositories/`
 6. **Add tests** in `tests/`
 
 ### Frontend

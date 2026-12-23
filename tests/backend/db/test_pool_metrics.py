@@ -10,8 +10,8 @@ from prometheus_client import CollectorRegistry
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool, StaticPool
 
-from your_service_name.backend.db import pool_metrics
-from your_service_name.backend.db.pool_metrics import PoolCollector, register_pool_metrics
+from app.backend.db import pool_metrics
+from app.backend.db.pool_metrics import PoolCollector, register_pool_metrics
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -23,14 +23,31 @@ commit_all() {
   git -C "${R}" add -A
 }
 
-@test "template repo (placeholder package still tracked): passes even with placeholder text" {
-  mkdir -p "${R}/src/${OLD}"
-  echo "x = 1" >"${R}/src/${OLD}/a.py"
+# The template: project.yaml names the placeholder and there is no .template-version.
+template() {
+  mkdir -p "${R}/src/app"
+  echo "x = 1" >"${R}/src/app/a.py"
+  echo "name: ${DASH}" >"${R}/project.yaml"
+}
+
+@test "template repo (project.yaml names the placeholder): passes even with placeholder text" {
+  template
   echo "name: ${OLD}" >"${R}/README.md"
   commit_all
   cd "${R}"
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
+  [[ "${output}" == *"template repo"* ]]
+}
+
+@test "an adopted repo that kept the placeholder name is checked: .template-version says it was adopted" {
+  template
+  echo "v4.7.3" >"${R}/.template-version"
+  commit_all
+  cd "${R}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"project.yaml:1"* ]]
 }
 
 @test "adopted repo with no placeholder: passes" {
@@ -93,25 +110,22 @@ commit_all() {
 }
 
 @test "a rename that is not staged or committed is still checked (working tree, not the index)" {
-  mkdir -p "${R}/src/${OLD}"
-  echo "x = 1" >"${R}/src/${OLD}/a.py"
+  template
   commit_all
   git -C "${R}" -c user.email=t@t -c user.name=t commit -qm init
-  mv "${R}/src/${OLD}" "${R}/src/acme"
+  echo "name: acme" >"${R}/project.yaml"
   echo "deploy ${DASH}" >"${R}/notes.txt"
   cd "${R}"
   run bash "${SCRIPT}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"notes.txt:1"* ]]
-  [[ "${output}" != *"src/${OLD}"* ]]
 }
 
 @test "an unstaged rename with no leftover passes" {
-  mkdir -p "${R}/src/${OLD}"
-  echo "x = 1" >"${R}/src/${OLD}/a.py"
+  template
   commit_all
   git -C "${R}" -c user.email=t@t -c user.name=t commit -qm init
-  mv "${R}/src/${OLD}" "${R}/src/acme"
+  echo "name: acme" >"${R}/project.yaml"
   cd "${R}"
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]

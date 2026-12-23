@@ -18,8 +18,9 @@ How to rename the service using the adaptation script.
 
 ## Overview
 
-The template ships with a placeholder name (`your_service_name`). Before using it for a real
-service, rename it to your actual service name.
+The template ships with a placeholder name (`your-service-name`, `your_service_name` as an identifier). Before using it
+for a real service, rename it to your actual service name. The Python package is `app` in every project and keeps
+its name.
 
 The rename script has **dry-run mode** and **backup creation** for safety. Ports are configured
 separately (environment-driven, no script) — see [Configuring Ports](#configuring-ports).
@@ -31,8 +32,7 @@ separately (environment-driven, no script) — see [Configuring Ports](#configur
 For Kubernetes deployments the template is adapted in one config-driven pass from a single file,
 [`infra/adapt/adopt.conf`](../infra/adapt/adopt.conf). It covers two independent axes:
 
-- **Identity** — the service name → the Python package `src/<name>`, the image-name suffix, the
-  k8s name prefix, `BACKEND_ENTRY`, and the CI `package_name`. Handled by `replace_service_name.py`.
+- **Identity** — the service name → the image-name suffix, the k8s name prefix and the display name. Handled by `replace_service_name.py`.
 - **The project's name** — `name` in [`project.yaml`](../project.yaml), the default release name of the scripts,
   `make` and the workflows: the service name with `-` for `_`. It may have at most 41 characters and not end in
   `-`, or `adopt.sh` refuses it before it writes anything. It writes the name only while the file holds the
@@ -49,7 +49,7 @@ infra/adapt/adopt.sh             # 3. apply (backs up every touched file to .ada
 
 `adopt.sh` is a thin wrapper that runs the name adapter and then the stamping step — both read the
 same `adopt.conf`, so one edit applies everywhere — forwarding `--dry-run`. The stamping replaces
-`your-domain.example` / `registry.your-domain.example` in every file that carries them: the `Dockerfile*`,
+`your-domain.example` / `registry.your-domain.example` in every file that carries them:
 `pyproject.toml`, the chart's `values.*.yaml` and `Chart.yaml`, and the conduct contact in `CODE_OF_CONDUCT.md`,
 among others. The stamp, with the name, gives each environment one hostname, `<name>[-dev|-qa].<domain>` (production is `<name>.<domain>`); `edge.hosts.api` stays empty unless you want a backend-only host ([Infrastructure, edge hostnames](./infrastructure.md#edge-hostnames)). The optional `REPOSITORY` (`owner/name`) replaces `your-org/your-repo` in the `SOURCE_URL` default of
 the three Dockerfiles (the image's OCI `source` label for local and kind builds; CI passes the real URL), the README
@@ -64,7 +64,7 @@ Right after that first write it resets the manifest (and `.release-please-versio
 **Cluster structure is a separate, per-cluster layer.** The values that depend on *which cluster*
 you run on — the ingress controller class, the StorageClass, the TLS mode, the CI short image
 names, the pull secret — are not derivable from the name or domain, so the adapter does not set
-them. Start from the committed skeleton `charts/your-service-name/values.cluster.yaml.example`,
+them. Start from the committed skeleton `charts/app/values.cluster.yaml.example`,
 copy it to `values.<cluster>.yaml`, and fill the `<ALL-CAPS>` blanks (`adopt.sh` has already
 stamped your real domain + registry into the copy). `.gitignore` does not cover it: once it holds real values, add
 it there or keep it out of the repository.
@@ -97,15 +97,10 @@ infra/adapt/replace-service-name.sh -n awesome_solution
 
 ### What Gets Renamed
 
+The Helm chart and the Python package are not renamed: they are `charts/app` and `src/app` in every project.
+
 | Location | Before | After |
 |----------|--------|-------|
-| `src/your_service_name/` | `your_service_name` | `awesome_solution` |
-| `pyproject.toml` | `name = "your_service_name"` | `name = "awesome_solution"` |
-| `Dockerfile.backend` | `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_YOUR_SERVICE_NAME` | `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AWESOME_SOLUTION` |
-| Run scripts, entrypoint & CI (`BACKEND_ENTRY`) | `your_service_name.backend.main:app` | `awesome_solution.backend.main:app` |
-| `Dockerfile.backend` | `your_service_name` references | `awesome_solution` references |
-| `Dockerfile.frontend` | `your_service_name` references | `awesome_solution` references |
-| All Python imports | `from your_service_name...` | `from awesome_solution...` |
 | The display name (page title, image title labels) | `Your Service Name` | `Awesome Solution` |
 | Any other mention (a path, a test's allow-list) | `your_service_name` / `your-service-name` | `awesome_solution` / `awesome-solution` |
 
@@ -146,7 +141,7 @@ turns it against the adopter's own values.
 
 **The end-to-end check.** [`tests/scripts/adopt-e2e.bats`](../tests/scripts/adopt-e2e.bats) adopts a copy of the
 working tree as `acme_orders` with every optional value set, and fails if any placeholder form is left outside the
-list, if a listed path no longer holds one (a stale exclusion), if the chart directory or the package is not renamed,
+list, if a listed path no longer holds one (a stale exclusion), if the package is not renamed or the chart (`charts/app`, which keeps its name) is,
 if a file's mode or a binary file changed, or if a second run changes anything. The `Adopted copy` CI job runs it,
 then the copy's own suites ([CI/CD](./ci-cd.md#the-adopted-copy)). Both check the template only: in an adopted
 repository the test skips, and the job succeeds at once with a notice, one short step. Keep both there: the copy's own
@@ -167,7 +162,7 @@ the remaining ports are environment-driven. Change them by editing the relevant 
 
 > **Note**: In Kubernetes the container ports are fixed (`backend :8000`, `frontend :3000`);
 > external access goes through the Ingress and per-env differences
-> live in `charts/your-service-name/values.<env>.yaml`. Changing the local-development ports does not
+> live in `charts/app/values.<env>.yaml`. Changing the local-development ports does not
 > require rebuilding images.
 
 ---

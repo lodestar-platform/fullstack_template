@@ -32,11 +32,12 @@ COPY = (
     "scripts/lib/common.sh",
     "scripts/lib/yq.sh",
     "scripts/lib/stateful.sh",
+    "scripts/lib/manifest.sh",
     ".github/workflows/deploy.yml",
     ".github/scripts/container_matrix.py",
     ".github/container-images.yml",
     "VERSION",
-    "charts/your-service-name",
+    "charts/app",
 )
 # An adopter's dev values: what the placeholder guard asks for.
 ADOPTED = {
@@ -70,7 +71,7 @@ def _deployed(
             shutil.copytree(src, dst)
         elif src.exists():
             shutil.copy2(src, dst)
-    values = repo / "charts" / "your-service-name" / "values.dev.yaml"
+    values = repo / "charts" / "app" / "values.dev.yaml"
     values.write_text(yaml.safe_dump(_merge(yaml.safe_load(values.read_text()), ADOPTED)))
     if old:  # a deploy script from before the render-only mode
         script = repo / "scripts" / "ci" / "deploy-env.sh"
@@ -251,7 +252,7 @@ def test_a_mode_other_than_tunnel_is_refused_while_the_render_trusts_cf_connecti
     tmp_path: Path,
 ) -> None:
     repo, sha = _deployed(tmp_path)
-    values = repo / "charts" / "your-service-name" / "values.dev.yaml"
+    values = repo / "charts" / "app" / "values.dev.yaml"
     committed = {"config": {"TRUST_CF_CONNECTING_IP": "true", "TRUSTED_PROXY_CIDRS": "10.8.0.0/14"}}
     values.write_text(yaml.safe_dump(_merge(yaml.safe_load(values.read_text()), committed)))
     _git(repo, "add", "-A")

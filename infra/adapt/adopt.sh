@@ -2,8 +2,8 @@
 # infra/adapt/adopt.sh
 # =============================================================================
 # Config-driven template adoption. THIN wrapper over the two Python adapters:
-#   * replace_service_name.py -- the service NAME (identity: package, image
-#     suffix, k8s name prefix, BACKEND_ENTRY, CI package_name)
+#   * replace_service_name.py -- the service NAME (identity: image
+#     suffix, k8s name prefix, display name)
 #   * adopt_stamp.py          -- the deployment COORDINATES (ingress domain +
 #     image registry), and .template-version: the template release this copy
 #     was made from (written once; wiki/template-upgrades.md)
@@ -176,7 +176,7 @@ echo
 # column (NOTES' route table), so the snapshots are rendered again from the adopted chart with the
 # pinned helm and plugin (scripts/tools.sh install helm4 helm-unittest), when they are installed.
 ROOT_DIR="${ADAPT_ROOT:-${PWD}}"
-CHART_DIR="charts/${PROJECT_NAME}"
+CHART_DIR="charts/app" # the chart keeps its name; an adoption renames no folder
 HELM="${ROOT_DIR}/.tools/bin/helm"
 if [ "${DRY_RUN}" != "true" ] && [ -d "${ROOT_DIR}/${CHART_DIR}/tests/__snapshot__" ]; then
   if [ -x "${HELM}" ] && [ -d "${ROOT_DIR}/.tools/helm-plugins" ]; then

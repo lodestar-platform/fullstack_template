@@ -6,7 +6,7 @@
 # -----------------------------------------------------------------------------
 
 setup() {
-  SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/../charts/your-service-name/files/pg-backup-verify.sh"
+  SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/../charts/app/files/pg-backup-verify.sh"
   B="${BATS_TEST_TMPDIR}/bin"
   mkdir -p "${B}"
   export LOG="${BATS_TEST_TMPDIR}/psql.log"

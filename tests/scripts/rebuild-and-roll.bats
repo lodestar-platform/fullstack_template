@@ -75,16 +75,23 @@ STUB
   [ "${status}" -ne 0 ]
 }
 
+@test "the workloads and the namespace of services.yaml follow the release" {
+  DEPLOY_RELEASE=shop run bash "${SCRIPT}" --dry-run --no-docker-env --only backend,frontend
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"workload : shop-backend  (ns: shop)"* ]]
+  [[ "${output}" == *"deployment/shop-frontend -n shop"* ]]
+}
+
 @test "the dry run shows the Python verify command for the backend" {
   run bash "${SCRIPT}" --dry-run --no-docker-env --only backend
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"--entrypoint /app/.venv/bin/python your-service-name-backend:dev -c import "* ]]
+  [[ "${output}" == *"--entrypoint /app/.venv/bin/python backend:dev -c import "* ]]
 }
 
 @test "the frontend image is still verified with its own interpreter, passed with -e" {
   run bash "${SCRIPT}" --dry-run --no-docker-env --only frontend
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"--entrypoint /nodejs/bin/node your-service-name-frontend:dev -e "* ]]
+  [[ "${output}" == *"--entrypoint /nodejs/bin/node frontend:dev -e "* ]]
 }
 
 # The rollout timeout and the health interval take DEPLOY_..._SECONDS names; the old ones
@@ -551,8 +558,8 @@ svc_file() {
   [ "${status}" -eq 0 ]
   [ "$(grep -c '^== kind$' "${STUB_LOG}")" -eq 2 ]
   [ "$(grep -c '^docker-image$' "${STUB_LOG}")" -eq 2 ]
-  grep -qx -- "your-service-name-backend:dev" "${STUB_LOG}"
-  grep -qx -- "your-service-name-frontend:dev" "${STUB_LOG}"
+  grep -qx -- "backend:dev" "${STUB_LOG}"
+  grep -qx -- "frontend:dev" "${STUB_LOG}"
   [ "$(grep -c '^fst$' "${STUB_LOG}")" -eq 2 ]
 }
 
@@ -596,7 +603,7 @@ svc_file() {
 @test "kind: the dry run shows the load command and runs nothing" {
   STUB_CONTEXT=kind-fst run bash "${SCRIPT}" --dry-run --no-docker-env --only backend
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"kind load docker-image your-service-name-backend:dev --name fst"* ]]
+  [[ "${output}" == *"kind load docker-image backend:dev --name fst"* ]]
   [ ! -e "${STUB_LOG}" ]
 }
 

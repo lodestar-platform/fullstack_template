@@ -89,14 +89,14 @@ flowchart TB
 ├── tools/pins.tsv              # What mise does not install: mise itself, Python and its tools, two data files
 ├── deploy/policies/            # Example Kyverno admission policies, with their tests
 │
-├── charts/your-service-name/   # Helm chart (the deploy mechanism; values.<env>.yaml per environment)
+├── charts/app/   # Helm chart (the deploy mechanism; values.<env>.yaml per environment)
 ├── infra/                      # Infrastructure scripts & configs
 │   ├── runtime/                # Entrypoint for local dev: starts backend and frontend (--mode all)
 │   ├── k8s/bootstrap/          # The one-time admin bootstrap chart (namespaces, quota, deployer RBAC)
 │   ├── adapt/                  # Service name adaptation
 │   └── security/               # SBOM, Grype, Grant scan scripts
 │
-├── src/your_service_name/      # Python source (src-layout)
+├── src/app/      # Python source (src-layout)
 │   ├── backend/
 │   │   ├── main.py             # create_app() factory with lifespan
 │   │   ├── api/routers/v1/     # Health, Echo, Items endpoints

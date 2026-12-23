@@ -16,11 +16,14 @@ import yaml
 from tests.supply_chain._workflows import WORKFLOWS, load
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-# The one chart's folder and name (an adopter's in a copy). A name from project.yaml contains it.
+# The one chart's folder and name.
 CHART_FILE = next((ROOT / "charts").glob("*/Chart.yaml"))
 CHART_DIR = CHART_FILE.parent.name
-CHART: str = yaml.safe_load(CHART_FILE.read_text("utf-8"))["name"]
-OTHER = f"orbit-{CHART}"
+OTHER = "orbit"  # any release name: it does not have to contain the chart's
+# Spelled in two pieces, so the rename of an adoption leaves it.
+PLACEHOLDER = "your-" + "service-name"
+# The project's own name (an adopter's in a copy): the default no script may hold.
+PROJECT: str = yaml.safe_load((ROOT / "project.yaml").read_text("utf-8"))["name"]
 RESOLVE = "scripts/ci/release-name.sh"
 # What reads SERVICE_NAME from the job's environment, so needs the resolve step before it.
 USES = re.compile(r"SERVICE_NAME|deploy-env\.sh|preview-cleanup\.sh|drift-render\.sh")
@@ -104,8 +107,8 @@ def test_every_script_takes_the_default_release_name_from_project_yaml(
     seen = done.stdout + done.stderr + (calls.read_text("utf-8") if calls.exists() else "")
     assert shows.format(release or OTHER) in seen, seen
     rest = seen.replace(release or OTHER, "")
-    rest = re.sub(rf"charts/{CHART_DIR}|{CHART}-(backend|frontend|secret|pg-backup)", "", rest)
-    assert CHART not in rest, seen
+    rest = re.sub(rf"charts/{CHART_DIR}|{PROJECT}-(backend|frontend|secret|pg-backup)", "", rest)
+    assert PROJECT not in rest, seen
 
 
 def test_a_missing_file_stops_a_script_before_any_call(tree: Path, tmp_path: Path) -> None:
@@ -130,14 +133,12 @@ def test_a_missing_file_stops_a_script_before_any_call(tree: Path, tmp_path: Pat
 def test_the_templates_placeholder_in_an_adopted_tree_stops_before_any_call(
     tree: Path, tmp_path: Path, argv: tuple[str, ...]
 ) -> None:
-    chart = tree / "charts" / CHART_DIR / "Chart.yaml"
-    chart.write_text(
-        chart.read_text("utf-8").replace(f"\nname: {CHART}\n", "\nname: zeta-billing\n")
-    )
-    (tree / "project.yaml").write_text(f"name: {CHART}\n", "utf-8")
+    # Adopted: adopt.sh recorded the template's version. The chart's folder and name say nothing.
+    (tree / ".template-version").write_text("v5.0.0\n", "utf-8")
+    (tree / "project.yaml").write_text(f"name: {PLACEHOLDER}\n", "utf-8")
     done = run(tree, tmp_path, *argv)
     assert done.returncode == 2, done.stdout + done.stderr  # noqa: PLR2004
-    for text in (CHART, "zeta-billing", "name of the running release", "DEPLOY_RELEASE"):
+    for text in (PLACEHOLDER, "name of the running release", "DEPLOY_RELEASE"):
         assert text in done.stderr
     assert not (tmp_path / "calls").exists()
 
@@ -198,17 +199,14 @@ def test_the_resolve_step_prefers_the_variable_then_the_file(tree: Path, tmp_pat
     (tree / "deployed").mkdir()
     done, written = resolve(tree, tmp_path, "deployed")  # an older commit without the file
     assert written == f"SERVICE_NAME={OTHER}\n", done.stderr
-    # the deployed commit's name is held against the deployed commit's chart, not this checkout's
-    chart = tree / "deployed" / "charts" / CHART_DIR / "Chart.yaml"
-    chart.parent.mkdir(parents=True)
-    chart.write_text("name: then-chart\n", "utf-8")
-    (tree / "deployed" / "project.yaml").write_text("name: then-chart-x\n", "utf-8")
+    (tree / "deployed").mkdir(exist_ok=True)
+    (tree / "deployed" / "project.yaml").write_text("name: then-name\n", "utf-8")
     done, written = resolve(tree, tmp_path, "deployed")
-    assert written == "SERVICE_NAME=then-chart-x\n", done.stderr
-    (tree / "deployed" / "project.yaml").write_text(f"name: {OTHER}\n", "utf-8")
+    assert written == "SERVICE_NAME=then-name\n", done.stderr
+    (tree / "deployed" / ".template-version").write_text("v4.0.0\n", "utf-8")
+    (tree / "deployed" / "project.yaml").write_text(f"name: {PLACEHOLDER}\n", "utf-8")
     done, written = resolve(tree, tmp_path, "deployed")
     assert (done.returncode, written) == (2, ""), done.stderr
-    assert "then-chart" in done.stderr
 
 
 @pytest.mark.parametrize(
@@ -293,28 +291,24 @@ def test_the_jobs_that_need_the_name_resolve_it() -> None:
 
 
 # The files whose lines could hold a default name, and the forms in them that name something else:
-# the chart's folder, the images and workloads (the chart's names until the chart is renamed) and
-# the lock folder of the scripts.
+# the chart's folder, the placeholder release's images and workloads, and the lock folder of the
+# scripts.
 SCOPE = ("scripts/", ".github/", "Makefile", "infra/k8s/", "tests/k8s/")
 NOT_THE_RELEASE = (
     rf"charts/{CHART_DIR}",
     rf'"charts" / "{CHART_DIR}"',
-    rf"{CHART}-(backend|frontend-astro|frontend)\b",
-    rf"{CHART}(-|/)locks",
+    rf"{PROJECT}-(backend|frontend-astro|frontend)\b",
+    rf"{PROJECT}(-|/)locks",
 )
 # (file, a text of the line): why it stays
 ALLOWED = {
     # A chart's description, prose.
-    ("infra/k8s/bootstrap/Chart.yaml", f"environment of {CHART}."),
-    # The registry of the images, workloads and default namespace; adoption rewrites it.
-    ("scripts/services.yaml", f"namespace: {CHART}"),
-    # The images' prefix and the chart's folder in the local loop check.
-    ("scripts/ci/local-loop-check.sh", f"CHART_NAME={CHART}"),
+    ("infra/k8s/bootstrap/Chart.yaml", f"environment of {PROJECT}."),
     # A preview-like release of the kind job's own, in the namespace its test makes.
-    (".github/workflows/reusable-kind.yml", f"{CHART}-feat-local"),
+    (".github/workflows/reusable-kind.yml", f"{PROJECT}-feat-local"),
     # Releases of the kind tests' own, one each; SERVICE is the service of the fake secret keys.
     *(
-        (f"tests/k8s/{f}", f'"{CHART}{s}"')
+        (f"tests/k8s/{f}", f'"{PROJECT}{s}"')
         for f, s in (
             ("test_deploy_env.py", "-dep"),
             ("test_drift.py", "-drift"),
@@ -344,7 +338,7 @@ def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
             rest = line
             for form in NOT_THE_RELEASE:
                 rest = re.sub(form, "", rest)
-            if CHART not in rest:
+            if PROJECT not in rest:
                 continue
             allowed = {(f, text) for f, text in ALLOWED if f == file and text in line}
             used |= allowed

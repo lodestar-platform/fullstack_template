@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Response, status
 from fastapi.testclient import TestClient
 
-from your_service_name.backend.middleware.security import register_security_middleware
+from app.backend.middleware.security import register_security_middleware
 
 
 def _make_app(*, hsts: bool = True) -> FastAPI:

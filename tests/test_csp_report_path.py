@@ -6,8 +6,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from your_service_name.backend.paths import csp_report_path
-from your_service_name.utils.versioning_api import DEFAULT_API_VERSION
+from app.backend.paths import csp_report_path
+from app.utils.versioning_api import DEFAULT_API_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 

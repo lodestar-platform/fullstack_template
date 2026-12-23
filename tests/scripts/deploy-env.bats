@@ -57,6 +57,8 @@ case "$1" in
          [[ "$c" != frontend || -z "${STUB_FRONTEND_KIND-}" ]] || kind_label="    app.kubernetes.io/frontend-kind: ${STUB_FRONTEND_KIND}"$'\n'
          printf -- '---\nkind: Deployment\nmetadata:\n  name: svc-%s\n  labels:\n    app.kubernetes.io/name: '"${STUB_NAME-svc-chart}"'\n    app.kubernetes.io/instance: %s\n    app.kubernetes.io/component: %s\n%sspec:\n  template:\n    spec:\n      containers:\n        - name: %s\n          image: ghcr.io/o/r/%s%s\n' "$c" "$rel" "$c" "$kind_label" "$c" "$i" "$ref"
        done
+       # The backend Service, whose name says what the chart named the objects with (STUB_FULLNAME: an override).
+       printf -- '---\nkind: Service\nmetadata:\n  name: %s-backend\n  labels:\n    app.kubernetes.io/component: backend\n' "${STUB_FULLNAME-$rel}"
        # STUB_PULL_SECRETS: the release's Pods carry a pull secret (global.imagePullSecrets).
        [[ -z "${STUB_PULL_SECRETS-}" ]] || printf -- '---\nkind: Job\nspec:\n  template:\n    spec:\n      imagePullSecrets:\n        - name: registry-credentials\n'
        # STUB_TRUST_CF: a ConfigMap whose TRUST_CF_CONNECTING_IP is that value, as the committed values render it.
@@ -155,6 +157,13 @@ STUB
   [ "$(jq -r .images.backend.digest "${WORK_DIR}/image-values.json")" = "${D}" ]
   [ "$(jq -r .images.backend.registry "${WORK_DIR}/image-values.json")" = "ghcr.io" ]
   [ "$(jq -r .images.backend.repository "${WORK_DIR}/image-values.json")" = "o/r/backend" ]
+}
+
+@test "the checks ask for the backend Service the render names (fullnameOverride), not <release>-backend" {
+  STUB_FULLNAME=kept-name run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "port-forward svc/kept-name-backend 8000:8000" "${LOG}"
+  grep -q "^smoke --base-url http://127.0.0.1:8000 --host kept-name-backend " "${LOG}"
 }
 
 @test "behind a proxy the local health check does not ask the proxy" {
@@ -1262,6 +1271,131 @@ untouched() { # no upgrade, no change to the cluster, and the guard's files are 
   [ "${status}" -eq 1 ]
   [[ "${stderr}" == *"PersistentVolumeClaim svc-uploads"* ]]
   [[ "${stderr}" == *"PersistentVolumeClaims of the new manifest: none"* ]]
+  untouched
+}
+
+# workload KIND NAME APPNAME [COMPONENT] [ACCOUNT]: a workload whose selector holds app.kubernetes.io/name: APPNAME.
+workload() {
+  printf -- '---\napiVersion: apps/v1\nkind: %s\nmetadata:\n  name: %s\nspec:\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: %s\n' "$1" "$2" "$3"
+  printf '  template:\n    metadata:\n      labels:\n        app.kubernetes.io/component: %s\n    spec:\n      serviceAccountName: %s\n' "${4:-backend}" "${5:-sa}"
+  printf '      containers:\n        - name: c\n          env: [{name: TOKEN, value: s3ntinel}]\n'
+}
+
+@test "a changed selector stops the deploy, naming the object, both values and nameOverride" {
+  local kind
+  for kind in Deployment StatefulSet DaemonSet; do
+    manifests "$(workload "${kind}" svc-db old-name db)" "$(workload "${kind}" svc-db new-name db)"
+    ALLOW_STATEFUL_REMOVAL="" run --separate-stderr bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *"spec.selector of ${kind} svc-db"*"app.kubernetes.io/name: old-name -> new-name"*"set nameOverride: old-name"* ]]
+    [[ "${stderr}${output}" != *s3ntinel* ]]
+    untouched
+  done
+}
+
+@test "ALLOW_STATEFUL_REMOVAL does not lift a changed selector" {
+  manifests "$(workload StatefulSet svc-db old-name db)" "$(workload StatefulSet svc-db new-name db)"
+  ALLOW_STATEFUL_REMOVAL=svc-db run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"spec.selector of StatefulSet svc-db"* ]]
+  untouched
+}
+
+@test "a renamed Deployment stops the deploy and prints the values that keep the old names" {
+  manifests "$(workload Deployment shop-chart-backend chart backend old-sa)" "$(workload Deployment shop-backend shop backend shop)"
+  run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"would rename Deployment shop-chart-backend"*"to shop-backend"* ]]
+  [[ "${stderr}" == *"fullnameOverride: shop-chart, nameOverride: chart, serviceAccount.name: old-sa"* ]]
+  untouched
+  ALLOW_STATEFUL_REMOVAL=shop-chart-backend run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "a changed ServiceAccount alone stops the deploy and prints the value; ALLOW_STATEFUL_REMOVAL does not lift it" {
+  local kind
+  for kind in Deployment StatefulSet DaemonSet; do
+    manifests "$(workload "${kind}" svc-db svc db old-sa)" "$(workload "${kind}" svc-db svc db new-sa)"
+    ALLOW_STATEFUL_REMOVAL="" run --separate-stderr bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *"would change the ServiceAccount of ${kind} svc-db"*"old-sa -> new-sa"*"set serviceAccount.name: old-sa"* ]]
+    untouched
+  done
+  ALLOW_STATEFUL_REMOVAL=svc-db run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+}
+
+@test "ALLOW_SERVICE_ACCOUNT_CHANGE=<new account> lets the deploy change every workload's account to it" {
+  manifests "$(workload Deployment svc-api svc backend old-sa; workload StatefulSet svc-db svc db other-sa)" \
+    "$(workload Deployment svc-api svc backend new-sa; workload StatefulSet svc-db svc db new-sa)"
+  run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"set ALLOW_SERVICE_ACCOUNT_CHANGE=new-sa for this one deploy"* ]]
+  untouched
+  ALLOW_SERVICE_ACCOUNT_CHANGE=new-sa run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"allowed by ALLOW_SERVICE_ACCOUNT_CHANGE: Deployment svc-api"*"old-sa -> new-sa"* ]]
+  [[ "${output}" == *"allowed by ALLOW_SERVICE_ACCOUNT_CHANGE: StatefulSet svc-db"*"other-sa -> new-sa"* ]]
+  grep -q "^helm upgrade --install svc" "${LOG}"
+}
+
+@test "ALLOW_SERVICE_ACCOUNT_CHANGE lifts nothing when one workload would get another account" {
+  manifests "$(workload Deployment svc-api svc backend old-sa; workload StatefulSet svc-db svc db old-sa)" \
+    "$(workload Deployment svc-api svc backend new-sa; workload StatefulSet svc-db svc db odd-sa)"
+  ALLOW_SERVICE_ACCOUNT_CHANGE=new-sa run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"ServiceAccount of Deployment svc-api"* && "${stderr}" == *"ServiceAccount of StatefulSet svc-db"* ]]
+  untouched
+}
+
+@test "ALLOW_SERVICE_ACCOUNT_CHANGE lifts that stop only: not a lost object, not a changed selector" {
+  manifests "$(workload Deployment svc-api old backend old-sa; pvc svc-uploads)" "$(workload Deployment svc-api new backend new-sa)"
+  ALLOW_SERVICE_ACCOUNT_CHANGE=new-sa run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"spec.selector of Deployment svc-api"* && "${stderr}" == *"PersistentVolumeClaim svc-uploads"* ]]
+  [[ "${stderr}" != *"change the ServiceAccount"* && "${stderr}" != *"serviceAccount.name: old-sa"* ]]
+  untouched
+}
+
+@test "an ALLOW_SERVICE_ACCOUNT_CHANGE that matches no change stops the deploy, also on a first install" {
+  manifests "$(workload Deployment svc-api svc backend old-sa)" "$(workload Deployment svc-api svc backend new-sa)"
+  for name in old-sa new new-sa-2; do
+    : >"${LOG}"
+    ALLOW_SERVICE_ACCOUNT_CHANGE="${name}" run --separate-stderr bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *"ALLOW_SERVICE_ACCOUNT_CHANGE names ${name}, which no workload of this deploy changes to"* ]]
+    untouched
+  done
+  : >"${LOG}"
+  STUB_HISTORY="" ALLOW_SERVICE_ACCOUNT_CHANGE=new-sa run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"names new-sa"* ]]
+  untouched
+}
+
+@test "a malformed ALLOW_SERVICE_ACCOUNT_CHANGE exits 2 before the cluster is touched: one name, no list" {
+  for value in '*' 'sa-*' 'a,b' 'a b' 'A' $'a\nb'; do
+    : >"${LOG}"
+    ALLOW_SERVICE_ACCOUNT_CHANGE="${value}" run --separate-stderr bash "${SCRIPT}"
+    [ "${status}" -eq 2 ]
+    [[ "${stderr}" == *"::error::ALLOW_SERVICE_ACCOUNT_CHANGE must be"* ]]
+    run ! grep -Eq "^(helm (history|get|upgrade)|kubectl)" "${LOG}"
+  done
+}
+
+@test "the values that keep the old names go into each values.<env>.yaml, never into the preview's" {
+  manifests "$(workload Deployment old-backend svc backend)" "$(workload Deployment new-backend svc backend)"
+  run --separate-stderr bash "${SCRIPT}"
+  [[ "${stderr}" == *"set in each deployed environment's values.<env>.yaml (not in values.preview.yaml"*"fullnameOverride: old"* ]]
+}
+
+@test "a preview release is removed and made again: no override values are printed" {
+  manifests "$(workload Deployment svc-pr-42-old-backend old backend old-sa; workload StatefulSet svc-db old db)" \
+    "$(workload Deployment svc-pr-42-backend new backend new-sa; workload StatefulSet svc-db new db)"
+  DEPLOY_ENV=preview PREVIEW_PR=42 run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"spec.selector of StatefulSet svc-db"*"remove this preview"*"preview label"* ]]
+  [[ "${stderr}${output}" != *Override* && "${stderr}${output}" != *"serviceAccount.name"* && "${stderr}" != *ALLOW_STATEFUL_REMOVAL* && "${stderr}" != *ALLOW_SERVICE_ACCOUNT_CHANGE* ]]
   untouched
 }
 

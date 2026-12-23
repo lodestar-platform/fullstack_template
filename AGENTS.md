@@ -31,7 +31,7 @@ Adapt the placeholder before running the app for real:
 
 ## Mandatory rules (each with a why)
 
-1. **Never hard-code the service name or ports** — use `your_service_name` and env/Helm values. A
+1. **Never hard-code the service name or ports** — use `your-service-name` and env/Helm values (the Python package is `app`, fixed). A
    literal name or port is a landmine for the next adopter. [`CONVENTIONS.md`](./CONVENTIONS.md#1-the-service-name-is-a-placeholder-never-a-literal)
 2. **Put each concern in its layer** (backend: routers → schemas → services → models → repos). Reach
    past a layer and you make the service un-swappable. [`CONVENTIONS.md`](./CONVENTIONS.md#2-one-concern-per-layer-backend)
@@ -57,7 +57,7 @@ Adapt the placeholder before running the app for real:
 
 ## Known pitfalls
 
-- **Leftover `your_service_name`** in a new file/path/doc — the placeholder must stay a placeholder.
+- **A real name in a new file/path/doc** — `your-service-name` must stay a placeholder; the Python package is `app`.
 - **Hard-coded ports/hosts** (`:8000`, `localhost`) in code or CI — read them from the env var.
 - **Editing the eight frozen `infra/security/*.sh` scripts** (incl. `_helpers.sh`) to add a scanner — use `infra/security/local/`; a fix to one is made only with the pinned blob ids and a CHANGELOG Security or Changed entry.
 - **Putting a push/sign/attest CI job in a PR run** — gate it to `main` and `v*` tags. (The `images` check job builds into the local daemon only and must stay on pull requests; gating it away drops the gate silently.)

@@ -13,14 +13,14 @@ import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import status
 
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
+from app.backend.main import create_app
+from app.backend.settings import Settings
 
 ECHO_PATH = "/api/v1/echo"
 GATEWAY = "10.1.2.3"  # inside TRUSTED_PROXY_CIDRS
 STRANGER = "198.51.100.9"  # outside it
 CLIENT_A, CLIENT_B, FORGED = "203.0.113.5", "203.0.113.6", "192.0.2.66"
-LOG_NAME = "your_service_name.backend.middleware.logging"
+LOG_NAME = "app.backend.middleware.logging"
 
 Connect = Callable[[str], AbstractAsyncContextManager[httpx.AsyncClient]]
 

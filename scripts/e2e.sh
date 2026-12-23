@@ -87,6 +87,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/manifest.sh"
+# shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/ci/secrets-files-lib.sh"
 : "${LIB_DIR?set by lib/common.sh}" "${LIB_REPO_ROOT?set by lib/common.sh}" "${LIB_CHART_DIR?set by lib/common.sh}" "${C_RED?set by lib/common.sh}" "${C_GREEN?set by lib/common.sh}" "${C_YEL?set by lib/common.sh}" "${C_BLD?set by lib/common.sh}" "${C_RST?set by lib/common.sh}"
 trap 'lib_err_trap "e2e" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
@@ -199,7 +201,7 @@ label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 mu
 environment() {
   label --env "$1"
   # values.secret.yaml holds the local secrets: it is not an environment
-  { [ "$1" != secret ] && [ -f "${LIB_REPO_ROOT}/charts/your-service-name/values.$1.yaml" ]; } || usage_die "--env must name an environment that has a values file (the text given is not printed)"
+  { [ "$1" != secret ] && [ -f "${LIB_REPO_ROOT}/charts/app/values.$1.yaml" ]; } || usage_die "--env must name an environment that has a values file (the text given is not printed)"
 }
 # port WORD — sets VERIFY_PORT, without leading zeros
 port() {
@@ -269,9 +271,9 @@ done
 # ---- Check the variables and the default environment (exit 2, the text is never printed) ----
 lib_default_release
 label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
-_vf="charts/your-service-name/values.${DEPLOY_ENV}.yaml" # a typed --env has one: it was checked above
+_vf="charts/app/values.${DEPLOY_ENV}.yaml" # a typed --env has one: it was checked above
 [ -f "${LIB_REPO_ROOT}/${_vf}" ] || usage_die "the default environment (${DEPLOY_ENV}) has no values file: ${_vf} is missing; restore it, or name an environment with --env"
-[ -d "${LIB_CHART_DIR}" ] || usage_die "LIB_CHART_DIR must be the chart's directory (the text given is not printed); unset it for charts/your-service-name"
+[ -d "${LIB_CHART_DIR}" ] || usage_die "LIB_CHART_DIR must be the chart's directory (the text given is not printed); unset it for charts/app"
 for _v in MIGRATION_WAIT_SECONDS MIGRATION_POLL_SLEEP; do # the second is read by ci/migration-job-lib.sh
   [ -n "${!_v:-}" ] || continue
   [[ "${!_v}" =~ ^[0-9]{1,9}$ ]] || usage_die "${_v} must be a whole number of seconds (at most 9 digits; the text given is not printed); unset it for the default"
@@ -577,7 +579,7 @@ check_http_contract() {
   lib_sep "verify: backend HTTP contract (port-forward :${port})"
   # Send the Service name as Host, as the frontend does in-cluster: the backend refuses a Host that
   # is not in the ALLOWED_HOSTS the chart renders (127.0.0.1 is not).
-  local BACKEND_SERVICE="${DEPLOY_RELEASE}-backend"
+  local BACKEND_SERVICE="${FULLNAME}-backend"
   trap 'exit 129' HUP # only while the port-forward runs: HUP then ends it (129, as its default did) instead of leaving it
   E2E_PF_NOTED="${!:-}"
   E2E_PF_STARTED=1
@@ -619,8 +621,8 @@ e2e_hide_credentials() {
 # e2e_read_dburl — prints the backend's database URL (empty when the Pod does not answer). The backend image starts no
 # shell: the settings (SECRETS_DIR files included) build the URL, so read it through them with the image's own Python.
 e2e_read_dburl() {
-  kc exec -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" -c backend \
-    -- /app/.venv/bin/python -c 'from your_service_name.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true
+  kc exec -n "${NAMESPACE}" "deploy/${FULLNAME}-backend" -c backend \
+    -- /app/.venv/bin/python -c 'from app.backend.settings import Settings; print(Settings().database_url or "")' 2>/dev/null || true
 }
 
 # Every backend and migration log line that verify prints goes through redact_stream (the registered passwords) and
@@ -637,7 +639,7 @@ check_backend_engine() {
   fi
   printf 'database URL=%s\n' "$(mask_conn "${dburl}")"
   local logs
-  logs="$(kc logs -n "${NAMESPACE}" "deploy/${DEPLOY_RELEASE}-backend" --tail 60 2>&1 || true)"
+  logs="$(kc logs -n "${NAMESPACE}" "deploy/${FULLNAME}-backend" --tail 60 2>&1 || true)"
   if [[ "${dburl}" == *"postgresql"* ]]; then
     if grep -qi "SQLiteImpl" <<<"${logs}"; then
       record "backend on Postgres" WARN "the database URL is postgresql but a SQLiteImpl fallback appeared in logs"
@@ -673,9 +675,9 @@ check_secrets_present() {
     log_step "app ns (${NAMESPACE})"
     kc get secret -n "${NAMESPACE}" 2>&1 || true
     local db_keys app_keys
-    db_keys="$(kc get secret -n "${DB_NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
+    db_keys="$(kc get secret -n "${DB_NAMESPACE}" "${FULLNAME}-db-credentials" \
       -o jsonpath='{.data}' 2>/dev/null || true)"
-    app_keys="$(kc get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-secret" \
+    app_keys="$(kc get secret -n "${NAMESPACE}" "${FULLNAME}-secret" \
       -o jsonpath='{.data}' 2>/dev/null || true)"
     if [ -n "${db_keys}" ] && [ "${db_keys}" != "{}" ]; then
       record "db-credentials present" PASS "keys loaded"
@@ -691,7 +693,7 @@ check_secrets_present() {
     log_step "app ns (${NAMESPACE}) — db-credentials rendered here for the managed DB"
     kc get secret -n "${NAMESPACE}" 2>&1 || true
     local ext_keys
-    ext_keys="$(kc get secret -n "${NAMESPACE}" "${DEPLOY_RELEASE}-db-credentials" \
+    ext_keys="$(kc get secret -n "${NAMESPACE}" "${FULLNAME}-db-credentials" \
       -o jsonpath='{.data}' 2>/dev/null || true)"
     if [ -n "${ext_keys}" ] && [ "${ext_keys}" != "{}" ]; then
       record "managed-db credentials present" PASS "host/port/username/database loaded"
@@ -700,8 +702,20 @@ check_secrets_present() {
   fi
 }
 
+# resolve_fullname — sets FULLNAME, what the release's objects are called: from its manifest, which holds what was
+# deployed (a --set or another values file may have renamed them), else from the environment's values.
+FULLNAME=""
+resolve_fullname() {
+  local manifest
+  manifest="$(run_read helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" 2>/dev/null)" || manifest=""
+  FULLNAME="$(manifest::fullname <<<"${manifest}")" && return 0
+  FULLNAME="$(lib_release_fullname "${DEPLOY_ENV}")" || exit 2
+  log_warn "the manifest of release ${DEPLOY_RELEASE} names no backend Service: looking for ${FULLNAME}-*"
+}
+
 cmd_verify() {
   lib_banner "e2e verify" "env=${DEPLOY_ENV}  app=${NAMESPACE}  db=${DB_NAMESPACE}"
+  resolve_fullname
   # Register the database password first: every report below may print a log line that holds it.
   E2E_DBURL="$(e2e_read_dburl)"
   redact_add_url "${E2E_DBURL}"

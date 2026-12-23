@@ -31,7 +31,7 @@ sidecars, the preStop `sleep` action).
 
 ## Links
 
-- [`charts/your-service-name/Chart.yaml`](../../charts/your-service-name/Chart.yaml),
+- [`charts/app/Chart.yaml`](../../charts/app/Chart.yaml),
   [`tools/kind-nodes.tsv`](../../tools/kind-nodes.tsv),
   [`.github/workflows/reusable-kind.yml`](../../.github/workflows/reusable-kind.yml)
 - [Infrastructure: local cluster (kind)](../infrastructure.md#local-cluster-kind)

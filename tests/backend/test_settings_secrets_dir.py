@@ -9,8 +9,8 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
-from your_service_name.backend.db.run_migrations import _redact
-from your_service_name.backend.settings import Settings
+from app.backend.db.run_migrations import _redact
+from app.backend.settings import Settings
 
 if TYPE_CHECKING:
     from pathlib import Path

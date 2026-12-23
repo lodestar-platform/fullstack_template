@@ -17,10 +17,10 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind
 from pydantic import SecretStr
 
-from your_service_name.backend.logging.correlation import RequestIdFilter
-from your_service_name.backend.main import create_app
-from your_service_name.backend.observability import tracing
-from your_service_name.backend.settings import Settings
+from app.backend.logging.correlation import RequestIdFilter
+from app.backend.main import create_app
+from app.backend.observability import tracing
+from app.backend.settings import Settings
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -34,7 +34,7 @@ SENTINEL = "SENTINEL-value-42"
 ENDPOINT = "http://collector.invalid:4318"
 
 
-def _settings(*, ratio: float = 1.0, name: str = "your_service_name") -> Settings:
+def _settings(*, ratio: float = 1.0, name: str = "app") -> Settings:
     return Settings(
         TRACING_ENABLED=True,
         OTEL_EXPORTER_OTLP_ENDPOINT=ENDPOINT,
@@ -52,7 +52,7 @@ def _reset_tracing_state() -> Iterator[None]:
         TraceContextTextMapPropagator,
     )
 
-    from your_service_name.backend.logging import correlation  # noqa: PLC0415
+    from app.backend.logging import correlation  # noqa: PLC0415
 
     def reset() -> None:
         tracing._active_handles = 0
@@ -80,7 +80,7 @@ def captured() -> Iterator[LogCaptureHandler]:
     handler.setLevel(logging.DEBUG)
     handler.addFilter(RequestIdFilter())
     root.addHandler(handler)
-    for name in ("your_service_name.backend.middleware.logging",):
+    for name in ("app.backend.middleware.logging",):
         logging.getLogger(name).disabled = False
         logging.getLogger(name).setLevel(logging.DEBUG)
     try:
@@ -115,7 +115,7 @@ class TestServerSpans:
         assert response.status_code == httpx.codes.OK
         servers = [s for s in _spans(exporter, app) if s.kind == SpanKind.SERVER]
         assert len(servers) == 1
-        assert servers[0].resource.attributes["service.name"] == "your_service_name"
+        assert servers[0].resource.attributes["service.name"] == "app"
 
     @pytest.mark.parametrize("path", ["/api/v1/health", "/api/v1/healthz"])
     async def test_probes_are_not_traced(self, exporter: InMemorySpanExporter, path: str) -> None:
@@ -210,7 +210,7 @@ class TestProcessWideState:
         second_exporter = InMemorySpanExporter()
         exporters = iter([InMemorySpanExporter(), second_exporter])
         monkeypatch.setattr(tracing, "build_exporter", lambda _settings: next(exporters))
-        from your_service_name.backend.logging import correlation  # noqa: PLC0415
+        from app.backend.logging import correlation  # noqa: PLC0415
 
         first, second = create_app(_settings()), create_app(_settings())
         assert correlation._span_ids_provider is None  # built, not started: nothing installed
@@ -229,7 +229,7 @@ class TestProcessWideState:
 
     @pytest.mark.usefixtures("exporter")
     def test_an_app_built_but_never_started_leaves_no_process_state(self) -> None:
-        from your_service_name.backend.logging import correlation  # noqa: PLC0415
+        from app.backend.logging import correlation  # noqa: PLC0415
 
         create_app(_settings())
         create_app(_settings())
@@ -303,7 +303,7 @@ class TestOneTraceId:
     async def test_the_forwarded_traceparent_names_the_active_span(
         self, exporter: InMemorySpanExporter
     ) -> None:
-        from your_service_name.backend.logging.correlation import (  # noqa: PLC0415
+        from app.backend.logging.correlation import (  # noqa: PLC0415
             outgoing_trace_headers,
         )
 

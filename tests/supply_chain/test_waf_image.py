@@ -16,9 +16,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DOCKERFILE = (ROOT / "Dockerfile.waf").read_text(encoding="utf-8")
-WAF_TEMPLATE = (ROOT / "charts/your-service-name/templates/waf-proxy.yaml").read_text(
-    encoding="utf-8"
-)
+WAF_TEMPLATE = (ROOT / "charts/app/templates/waf-proxy.yaml").read_text(encoding="utf-8")
 MANIFEST = yaml.safe_load((ROOT / ".github/container-images.yml").read_text(encoding="utf-8"))
 SECURITY_CONFIG = yaml.safe_load((ROOT / "infra/security/config.yaml").read_text(encoding="utf-8"))
 DIGEST = r"@sha256:[0-9a-f]{64}"

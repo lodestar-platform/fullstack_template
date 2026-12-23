@@ -310,16 +310,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The template's placeholder package still holds Python (tests/utils/template_tree.py), spelled in pieces
-      # so the adapter never rewrites it. Every later step runs only in the template.
+      # The template's project.yaml names the placeholder and it holds no .template-version
+      # (tests/utils/template_tree.py), spelled in pieces so the adapter never rewrites it. Every later step runs
+      # only in the template.
       - id: detect
         name: Is this the template
         run: |
-          if compgen -G "src/your_""service_name/*.py" > /dev/null; then
+          if [[ ! -e .template-version ]] && grep -qx "name: your-""service-name" project.yaml; then
             echo "template=true" >> "$GITHUB_OUTPUT"
           else
             echo "template=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::not the template (src/your_""service_name/ holds no Python): the adopted-copy check is the template's own, so this job passes here at once; keep it, the supply-chain tests read it"
+            echo "::notice::not the template (adopted: project.yaml or .template-version): the adopted-copy check is the template's own, so this job passes here at once; keep it, the supply-chain tests read it"
           fi
       - if: steps.detect.outputs.template == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

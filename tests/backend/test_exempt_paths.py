@@ -8,10 +8,10 @@ import re
 
 import pytest
 
+from app.backend import paths
+from app.utils.versioning_api import DEFAULT_API_VERSION
 from tests.backend.test_chart_pod_security import pod_specs, render
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
-from your_service_name.backend import paths
-from your_service_name.utils.versioning_api import DEFAULT_API_VERSION
 
 
 def _paths(template: str) -> list[str]:
@@ -23,7 +23,7 @@ def test_the_chart_probe_paths_are_exempt() -> None:
     """The rendered probes: the deployment takes its paths from the chart's helpers."""
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
     pods = pod_specs(render(helm, "values.yaml"))
-    container = pods["Deployment/svc-your-service-name-backend"][0]["containers"][0]
+    container = pods["Deployment/svc-backend"][0]["containers"][0]
     probes = [
         container[k]["httpGet"]["path"] for k in ("startupProbe", "readinessProbe", "livenessProbe")
     ]

@@ -59,7 +59,7 @@ Package version is **automatically derived from Git tags**:
 ```toml
 # pyproject.toml
 [tool.setuptools_scm]
-version_file = "src/your_service_name/_version.py"
+version_file = "src/app/_version.py"
 ```
 
 | Scenario | Version |
@@ -74,7 +74,7 @@ version_file = "src/your_service_name/_version.py"
 `setuptools_scm` generates `_version.py` at build time:
 
 ```python
-# src/your_service_name/_version.py (auto-generated)
+# src/app/_version.py (auto-generated)
 __version__ = "1.2.3"
 ```
 
@@ -91,7 +91,7 @@ API_VERSION=v1
 
 ### Supported Versions
 
-`SUPPORTED_VERSIONS` in [`utils/versioning_api.py`](../src/your_service_name/utils/versioning_api.py) maps each
+`SUPPORTED_VERSIONS` in [`utils/versioning_api.py`](../src/app/utils/versioning_api.py) maps each
 version to the routers it mounts; it is the one list of versions.
 
 ### Usage
@@ -164,9 +164,9 @@ Example: `1.2.3-prod-abc1234`
 
 ### Kubernetes Image Reference
 
-The Helm chart takes the image tag from `charts/your-service-name/values.<env>.yaml` (`images.<svc>.tag`), or via `--set images.<svc>.tag=<tag>` at deploy; the release workflow passes the
+The Helm chart takes the image tag from `charts/app/values.<env>.yaml` (`images.<svc>.tag`), or via `--set images.<svc>.tag=<tag>` at deploy; the release workflow passes the
 git-derived version and pins each image by digest. The pre-Helm per-image `newTag` overlay block is gone — the `k8s/` Kustomize tree
-was removed. See `charts/your-service-name/values.yaml` for the authoritative schema.
+was removed. See `charts/app/values.yaml` for the authoritative schema.
 
 ---
 

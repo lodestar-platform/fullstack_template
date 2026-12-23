@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 # Obviously fake; never a real credential.
 FAKE_SECRET = "fake-secret-value-not-real"  # noqa: S105

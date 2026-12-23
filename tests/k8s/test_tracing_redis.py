@@ -37,6 +37,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -48,9 +49,8 @@ from tests.k8s._kube import KUBECONFIG, ROOT, Kube, _run, helm_as_deployer
 from tests.k8s._kube import NAMESPACE as MAIN_NAMESPACE
 from tests.k8s._kube import RELEASE as MAIN_RELEASE
 
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 VALUES = yaml.safe_load((CHART / "values.yaml").read_text())
-# Contains the chart's name, so the fullname is the release name.
 RELEASE = "your-service-name-feat"
 NAMESPACE = f"{RELEASE}-local"
 DB_NAMESPACE = f"{NAMESPACE}-db"
@@ -304,6 +304,9 @@ class Release:
     def flush_redis(self) -> None:
         self.app("exec", f"deployment/{REDIS}", "--", "redis-cli", "FLUSHALL")
 
+    def redis_keys(self) -> int:
+        return int(self.app("exec", f"deployment/{REDIS}", "--", "redis-cli", "DBSIZE").split()[-1])
+
     def restart(self, name: str) -> None:
         """A new Pod of the throwaway (its old connections reset), ready."""
         self.app("delete", "pod", "-l", f"app.kubernetes.io/name={name}", "--wait=true")
@@ -458,7 +461,10 @@ def test_the_limit_is_shared_by_both_replicas(release: Release) -> None:
     statuses = _burst(release, pods)
     print(f"shared limit: {statuses}")
     ok = [s for pod in pods for s in statuses[pod] if s == HTTPStatus.OK]
-    assert len(ok) == LIMIT, f"{len(ok)} of {BURST} answered 200, the limit is {LIMIT}: {statuses}"
+    assert len(ok) == LIMIT, (
+        f"{len(ok)} of {BURST} answered 200, the limit is {LIMIT}: {statuses}\n"
+        f"{_storage_warnings(release, pods)}"
+    )
     for pod in pods:  # each Pod refused once the other had used the shared count up
         assert HTTPStatus.TOO_MANY_REQUESTS in statuses[pod], statuses
         assert set(statuses[pod]) <= {HTTPStatus.OK, HTTPStatus.TOO_MANY_REQUESTS}, statuses
@@ -473,6 +479,28 @@ def _burst(release: Release, pods: list[str]) -> dict[str, list[int]]:
             pod = pods[k % 2]
             statuses[pod].append(_get(f"{bases[pod]}{API}/items")[0])
     return statuses
+
+
+def _storage_warnings(release: Release, pods: list[str]) -> str:
+    """What the Pods logged about the limit's storage: a request it let through is not counted."""
+    lines = [
+        f"{pod}: {line}"
+        for pod in pods
+        for line in release.app("logs", pod, "-c", "backend", "--timestamps").splitlines()
+        if "Rate-limit storage" in line
+    ]
+    return "\n".join(lines) or "no Pod logged a failure of the limit's storage"
+
+
+def _is_counted(release: Release, base: str) -> bool:
+    """One request, which must be let through; whether it left a count in the emptied Redis."""
+    release.flush_redis()
+    assert _get(f"{base}{API}/items")[0] == HTTPStatus.OK
+    counted = release.redis_keys() > 0
+    print(
+        f"after Redis came back: a request was {'counted' if counted else 'let through uncounted'}"
+    )
+    return counted
 
 
 def test_with_redis_gone_the_api_fails_open_and_the_limit_returns_with_it(release: Release) -> None:
@@ -492,15 +520,17 @@ def test_with_redis_gone_the_api_fails_open_and_the_limit_returns_with_it(releas
     finally:
         release.app("scale", f"deployment/{REDIS}", "--replicas=1")
     _wait("Redis back", lambda: release.ready(REDIS), 120)
-    # Each Pod's first request after the return still fails open (its pooled connection was to
-    # the old Redis Pod; redis-py drops it and reconnects on the next call), then a fresh count.
+    # A Pod fails open until it reaches the new Redis Pod: its pooled connection was to the old one,
+    # and the Service needs a moment to follow. Wait until each Pod's requests count again, then
+    # start a fresh count.
     for pod in pods:
         with _forward(release, pod) as base:
-            assert _get(f"{base}{API}/items")[0] == HTTPStatus.OK
+            _wait(f"{pod} counts in Redis again", partial(_is_counted, release, base), 30)
     release.flush_redis()
     back = _burst(release, pods)
     print(f"Redis back: {back}")
-    assert sum(s == HTTPStatus.OK for codes in back.values() for s in codes) == LIMIT, back
+    ok = sum(s == HTTPStatus.OK for codes in back.values() for s in codes)
+    assert ok == LIMIT, f"{back}\n{_storage_warnings(release, pods)}"
 
 
 def test_without_the_extra_egress_rule_no_span_arrives_and_requests_still_answer(

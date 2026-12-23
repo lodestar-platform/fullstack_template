@@ -8,7 +8,7 @@
 #        scripts/ci/release-name.sh -h|--help
 #   TREE  another checkout whose project.yaml is read instead, when it has one (the live-drift job: the
 #         deployed commit; an older commit has none)
-# A name from the file must contain the chart's name, the chart of the same tree (lib_release_from_project).
+# A name from the file is refused when it is the template's placeholder in an adopted tree (lib_release_from_project).
 # The variable is what runs today, so it is refused only when it cannot work: not a DNS label, or longer than
 # Helm's 53. Past 41 characters, or starting with a digit, it goes on with a ::warning::.
 # Exit codes: 0 done; 2 too many arguments, a project.yaml that is refused, or a variable that cannot work.
@@ -29,7 +29,6 @@ esac
   usage >&2; exit 2
 }
 
-: "${LIB_CHART_DIR?set by lib/common.sh}"
 name="${SERVICE_NAME:-}"
 if [[ -n "${name}" ]]; then
   # The value is never printed.
@@ -44,7 +43,7 @@ if [[ -n "${name}" ]]; then
 else
   tree="${REPO_ROOT}"
   if [[ -n "${1:-}" && -f "$1/project.yaml" ]]; then tree="$1"; fi
-  name="$(lib_release_from_project "${tree}/project.yaml" "${tree}/charts/${LIB_CHART_DIR##*/}")" || exit 2
+  name="$(lib_release_from_project "${tree}/project.yaml")" || exit 2
 fi
 if [[ -n "${GITHUB_ENV:-}" ]]; then printf 'SERVICE_NAME=%s\n' "${name}" >>"${GITHUB_ENV}"; fi
 printf '%s\n' "${name}"

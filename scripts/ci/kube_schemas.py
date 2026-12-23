@@ -6,10 +6,10 @@
       standalone (every $ref inlined) and strict (no unknown field), in kubeconform's
       `<kind>[-<group>]-<version>.json` layout. Standard library only.
   kube_schemas.py crds fetch
-      download each pinned CRD source (charts/your-service-name/ci/crds/sources.tsv) into the
+      download each pinned CRD source (charts/app/ci/crds/sources.tsv) into the
       cache (.tools/crd-sources), refusing a sha256 mismatch. The only step that uses the network.
   kube_schemas.py crds generate | check
-      from the cache only: write the CRD schemas to charts/your-service-name/ci/crds/<group>/
+      from the cache only: write the CRD schemas to charts/app/ci/crds/<group>/
       <kind>_<version>.json (every served version of each listed kind), or compare them with the
       committed files and exit 1 on a difference. Needs PyYAML.
 
@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-CRD_DIR = Path(os.environ.get("CRD_DIR", ROOT / "charts" / "your-service-name" / "ci" / "crds"))
+CRD_DIR = Path(os.environ.get("CRD_DIR", ROOT / "charts" / "app" / "ci" / "crds"))
 SOURCES = Path(os.environ.get("CRD_SOURCES", CRD_DIR / "sources.tsv"))
 CACHE = Path(os.environ.get("CRD_CACHE", ROOT / ".tools" / "crd-sources"))
 SOURCE_FIELDS = 5  # name version url sha256 kinds

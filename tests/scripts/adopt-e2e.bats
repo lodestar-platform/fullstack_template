@@ -2,7 +2,7 @@
 # -----------------------------------------------------------------------------
 # adopt-e2e.bats — infra/adapt/adopt.sh on a copy of this working tree (scripts/ci/adopted-copy.sh), end to end: no placeholder
 # form is left outside infra/adapt/excludes.txt, each listed path still holds one, the chart and the
-# package are renamed, scripts stay executable, binary files are untouched and a second run is a no-op.
+# package keep their names, scripts stay executable, binary files are untouched and a second run is a no-op.
 # The placeholders are spelled in pieces so the adapt tooling never rewrites them.
 # -----------------------------------------------------------------------------
 
@@ -22,8 +22,8 @@ setup_file() {
   REPO="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   # The template only, detected as tests/utils/template_tree.py does: an adopted repository has renamed
   # the package, and re-adopting it under the test name is no check of its own service.
-  compgen -G "${REPO}/src/${UNDER}/*.py" >/dev/null ||
-    skip "not the template (src/${UNDER}/ holds no Python): this check is the template's own"
+  { [[ ! -e "${REPO}/.template-version" ]] && grep -qx "name: ${DASH}" "${REPO}/project.yaml"; } ||
+    skip "not the template (project.yaml or .template-version): this check is the template's own"
   # adopted-copy.sh needs this tree's ruff and the pinned helm; the Adopted copy CI job installs both.
   [[ -x "${REPO}/.venv/bin/ruff" && -x "${REPO}/.tools/bin/helm" ]] ||
     skip "needs this tree's backend (.venv/bin/ruff) and the pinned helm (the Adopted copy CI job runs it)"
@@ -84,12 +84,13 @@ hits() {
   }
 }
 
-@test "the chart directory and the package are renamed" {
-  [ -f "${C}/charts/${SLUG}/Chart.yaml" ]
-  [ -f "${C}/src/${NAME}/__init__.py" ]
-  [ ! -e "${C}/charts/${DASH}" ]
+@test "the package stays app, and the chart keeps its folder and name" {
+  [ -f "${C}/charts/app/Chart.yaml" ]
+  [ -f "${C}/src/app/__init__.py" ]
+  [ ! -e "${C}/src/${NAME}" ]
+  [ ! -e "${C}/charts/${SLUG}" ]
   [ ! -e "${C}/src/${UNDER}" ]
-  grep -qx "name: ${SLUG}" "${C}/charts/${SLUG}/Chart.yaml"
+  grep -qx "name: app" "${C}/charts/app/Chart.yaml"
 }
 
 @test "every rewritten file keeps its mode, and no binary file changes" {

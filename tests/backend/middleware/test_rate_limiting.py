@@ -17,14 +17,14 @@ from fastapi import FastAPI, Request, status
 from fastapi.testclient import TestClient
 from starlette.datastructures import Address
 
-from your_service_name.backend import paths
-from your_service_name.backend.middleware.rate_limiting import (
+from app.backend import paths
+from app.backend.middleware.rate_limiting import (
     RateLimitMiddleware,
     _client_ip,
     _parse_limit,
     register_rate_limiting,
 )
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 LIMIT_SPEC: str = "100/minute"
 LIMIT_AMOUNT: int = 100

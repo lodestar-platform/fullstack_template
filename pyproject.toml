@@ -5,9 +5,11 @@ requires = ["setuptools>=80", "setuptools-scm[simple]>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "your_service_name"
+# The distribution is app-backend while the import package is app: a public package called app exists on PyPI,
+# and scanners or a dependency review could report it as this project.
+name = "app-backend"
 dynamic = ["version"]
-description = "Description of your_service_name"
+description = "Backend API service"
 authors = [{ name = "Your Name", email = "you@your-domain.example" }]
 keywords = ["cli", "template", "python", "packaging"]
 readme = "README.md"
@@ -93,15 +95,15 @@ package-dir = { "" = "src" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["your_service_name*"]
+include = ["app*"]
 
 [tool.setuptools.package-data]
 # py.typed marks the package as typed. The interactive docs page loads Swagger UI from the
 # jsDelivr CDN (SRI-pinned, api/docs_page.py), so there are no vendored assets to ship.
-your_service_name = ["py.typed"]
+app = ["py.typed"]
 
 [tool.setuptools_scm]
-version_file = "src/your_service_name/_version.py"
+version_file = "src/app/_version.py"
 
 # ----------------------------
 # Sonar Configuration
@@ -138,6 +140,8 @@ exclude = [
   "**/_version.py",
 ]
 [tool.ruff.lint]
+# "app" is also the name of folders (/app in the image, charts/app): say that it is ours.
+isort.known-first-party = ["app"]
 select = ["ALL"]
 ignore = [
   "D",
@@ -196,10 +200,10 @@ filterwarnings = [
 [tool.coverage.run]
 # Limit measurement strictly to your backend package
 # (use the path form to avoid ambiguity)
-source = ["src/your_service_name/backend", "src/your_service_name/utils"]
+source = ["src/app/backend", "src/app/utils"]
 
 # Optionally belt-and-suspenders: omit frontend explicitly
-omit = ["src/your_service_name/frontend/*"]
+omit = ["src/app/frontend/*"]
 
 [tool.coverage.report]
 exclude_lines = [

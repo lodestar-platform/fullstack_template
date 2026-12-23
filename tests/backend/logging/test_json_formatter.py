@@ -15,8 +15,8 @@ from __future__ import annotations
 import json
 import logging
 
-from your_service_name.backend.logging.correlation import NO_REQUEST_ID
-from your_service_name.backend.logging.json_formatter import JsonLogFormatter
+from app.backend.logging.correlation import NO_REQUEST_ID
+from app.backend.logging.json_formatter import JsonLogFormatter
 
 _ITEM_ID = 7
 

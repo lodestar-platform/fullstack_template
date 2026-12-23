@@ -56,9 +56,9 @@ Use the chart's env values so namespace/image/secret resolve from one source
 ```bash
 scripts/k8s-bootstrap.sh qa --release your-service-name --values ~/platform-config/bootstrap-values-qa.yaml | kubectl diff -f -   # the namespaces (admin, once)
 scripts/k8s-bootstrap.sh qa --release your-service-name --values ~/platform-config/bootstrap-values-qa.yaml | kubectl apply -f -
-helm install your-service-name ./charts/your-service-name \
+helm install your-service-name ./charts/app \
   --namespace your-service-name-qa \
-  -f charts/your-service-name/values.qa.yaml
+  -f charts/app/values.qa.yaml
 helm status your-service-name -n your-service-name-qa          # wait for READY (migration Job + workloads)
 ```
 
@@ -112,8 +112,8 @@ It is **off by default** — enable it and confirm it protects without breaking 
 traffic:
 
 ```bash
-helm upgrade your-service-name ./charts/your-service-name -n your-service-name-qa --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.qa.yaml --set waf.enabled=true
+helm upgrade your-service-name ./charts/app -n your-service-name-qa --server-side=true --force-conflicts \
+  -f charts/app/values.qa.yaml --set waf.enabled=true
 helm status your-service-name -n your-service-name-qa        # wait for the WAF pod to be READY
 ```
 

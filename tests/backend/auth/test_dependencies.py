@@ -30,13 +30,13 @@ from fastapi import Depends, FastAPI, status
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
-from your_service_name.backend.auth import (
+from app.backend.auth import (
     Principal,
     get_current_user,
     require_roles,
 )
-from your_service_name.backend.middleware.client_ip import ClientIpMiddleware
-from your_service_name.backend.settings import Settings
+from app.backend.middleware.client_ip import ClientIpMiddleware
+from app.backend.settings import Settings
 
 ME_PATH: str = "/me"
 ADMIN_PATH: str = "/admin"

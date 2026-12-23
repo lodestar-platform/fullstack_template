@@ -1,6 +1,7 @@
-"""Whether a tree is the template itself or a copy adopted from it: the template's placeholder
-package still holds Python. The one test-side check; scripts/ci/check-placeholder-leftovers.sh,
-the `Adopted copy` CI job and tests/scripts/adopt-e2e.bats ask it of the same directory."""
+"""Whether a tree is the template itself or a copy adopted from it: project.yaml still names the
+template's placeholder and infra/adapt/adopt.sh left no .template-version. The one test-side check;
+scripts/ci/check-placeholder-leftovers.sh, the `Adopted copy` CI job and the bats suites ask the
+same."""
 
 from __future__ import annotations
 
@@ -12,11 +13,20 @@ import pytest
 
 # In pieces, so the adapter never rewrites it.
 PLACEHOLDER_PACKAGE = "your_" + "service_name"
+PLACEHOLDER_NAME = "your-" + "service-name"
 
 
 def is_template(root: Path) -> bool:
-    """True in the template, False in an adopted copy (the package was renamed)."""
-    return any((root / "src" / PLACEHOLDER_PACKAGE).glob("*.py"))
+    """True in the template, False in an adopted copy."""
+    project = root / "project.yaml"
+    return (
+        project.is_file()
+        and re.search(
+            f"^name: {PLACEHOLDER_NAME}$", project.read_text(encoding="utf-8"), re.MULTILINE
+        )
+        is not None
+        and not (root / ".template-version").exists()
+    )
 
 
 # An adopter may remove the static frontend (wiki/frontend-choice.md). Only the folder's absence

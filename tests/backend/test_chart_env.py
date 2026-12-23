@@ -11,10 +11,10 @@ import yaml
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
+from app.backend.settings import Settings
 from tests.backend.test_chart_request_limits import rendered_config
-from your_service_name.backend.settings import Settings
 
-CHART = Path(__file__).resolve().parents[2] / "charts" / "your-service-name"
+CHART = Path(__file__).resolve().parents[2] / "charts" / "app"
 # The backend builds its URL from DB_HOST/DB_PORT/DB_NAME (the ConfigMap) and the user and password
 # files of the mounted app Secret (SECRETS_DIR); the fixture below stands in for the mount.
 # Obviously fake.

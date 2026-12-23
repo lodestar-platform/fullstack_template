@@ -1860,9 +1860,9 @@ project() {
 # name_tree CHART — a tree of the test's own with the library and a chart called CHART; $T is its root, $LIB its library.
 name_tree() {
   T="${BATS_TEST_TMPDIR}/tree"
-  mkdir -p "${T}/scripts" "${T}/charts/your-service-name"
+  mkdir -p "${T}/scripts" "${T}/charts/app"
   cp -R "${REPO_ROOT}/scripts/lib" "${T}/scripts/"
-  printf 'apiVersion: v2\nname: %s # the chart\ndependencies:\n  - name: other\n' "$1" >"${T}/charts/your-service-name/Chart.yaml"
+  printf 'apiVersion: v2\nname: %s # the chart\ndependencies:\n  - name: other\n' "$1" >"${T}/charts/app/Chart.yaml"
   export LIB="${T}/scripts/lib/common.sh"
 }
 
@@ -1871,41 +1871,144 @@ name_tree() {
   run lib 'lib_chart_name'
   [ "${status}" -eq 0 ]
   [ "${output}" = zeta-billing ]
-  printf 'name: "quoted-one"\r\n' >"${T}/charts/your-service-name/Chart.yaml"
+  printf 'name: "quoted-one"\r\n' >"${T}/charts/app/Chart.yaml"
   run lib 'lib_chart_name'
   [ "${output}" = quoted-one ]
   local text
   for text in 'version: 1\n' 'name:\n' '  name: indented\n'; do
     # shellcheck disable=SC2059 # the format is the file's text
-    printf "${text}" >"${T}/charts/your-service-name/Chart.yaml"
+    printf "${text}" >"${T}/charts/app/Chart.yaml"
     run --separate-stderr lib 'lib_chart_name'
     [ "${status}" -eq 2 ]
-    [[ "${stderr}" == *"${T}/charts/your-service-name/Chart.yaml"* ]]
+    [[ "${stderr}" == *"${T}/charts/app/Chart.yaml"* ]]
   done
-  rm "${T}/charts/your-service-name/Chart.yaml"
+  rm "${T}/charts/app/Chart.yaml"
   run --separate-stderr lib 'lib_chart_name'
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"Chart.yaml"* ]]
 }
 
-@test "a name from project.yaml must contain the chart's name: an adopted chart with our placeholder stops, naming both" {
-  name_tree zeta-billing
-  printf 'name: your-service-name\n' >"${T}/project.yaml"
-  local call
-  for call in 'lib_default_release' 'x="$(lib_helm_ns app dev)"' 'x="$(lib_release_from_project)"'; do
+# chart_commit DIR... — commits a repository at $T whose charts are the folders DIR under charts/.
+chart_commit() {
+  local d
+  rm -rf "${T}/charts"
+  for d in "$@"; do
+    mkdir -p "${T}/charts/${d}"
+    printf 'name: %s\n' "${d}" >"${T}/charts/${d}/Chart.yaml"
+  done
+  [[ -d "${T}/.git" ]] || git -c init.defaultBranch=main init -q "${T}"
+  git -C "${T}" add -A charts
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "${T}" -c user.name=t -c user.email=t@example.test \
+    -c commit.gpgsign=false commit -q -m "$*"
+}
+
+@test "lib_chart_of_commit finds an older commit's chart under charts/app or under its former folder" {
+  name_tree app
+  local dir out
+  for dir in app former-name; do
+    chart_commit "${dir}"
+    rm -rf "${T}/charts" # the commit is read, not the working tree
+    out="${BATS_TEST_TMPDIR}/out-${dir}"
+    mkdir -p "${out}"
+    run lib 'lib_chart_of_commit HEAD "$1"' "${out}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "${out}/charts/${dir}" ]
+    grep -qx "name: ${dir}" "${output}/Chart.yaml"
+  done
+}
+
+@test "lib_chart_dir_in takes charts/app beside another chart, and exits 2 when it cannot tell which one" {
+  name_tree app
+  mkdir -p "${T}/charts/other"
+  : >"${T}/charts/other/Chart.yaml"
+  run lib 'lib_chart_dir_in "$1"' "${T}"
+  [ "${output}" = "${T}/charts/app" ]
+  rm "${T}/charts/app/Chart.yaml"
+  mkdir -p "${T}/charts/third"
+  : >"${T}/charts/third/Chart.yaml"
+  run --separate-stderr lib 'lib_chart_dir_in "$1"' "${T}"
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"${T}/charts"* ]]
+  rm -rf "${T}/charts"
+  run --separate-stderr lib 'lib_chart_dir_in "$1"' "${T}"
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
+}
+
+@test "lib_chart_of_commit fails for a commit without a chart" {
+  name_tree app
+  chart_commit app
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "${T}" -c user.name=t -c user.email=t@example.test \
+    -c commit.gpgsign=false commit -q --allow-empty -m empty
+  git -C "${T}" rm -rq charts
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "${T}" -c user.name=t -c user.email=t@example.test \
+    -c commit.gpgsign=false commit -q -m gone
+  mkdir -p "${BATS_TEST_TMPDIR}/out"
+  run --separate-stderr lib 'lib_chart_of_commit HEAD "$1"' "${BATS_TEST_TMPDIR}/out"
+  [ "${status}" -ne 0 ]
+  [ -z "${output}" ]
+}
+
+@test "an adopted tree whose project.yaml still holds the template's placeholder stops with exit 2" {
+  name_tree app
+  local placeholder call
+  placeholder="your-""service-name"
+  printf 'name: %s\n' "${placeholder}" >"${T}/project.yaml"
+  run lib 'lib_release_from_project' # the template itself: no record of an adoption
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${placeholder}" ]
+  echo v5.0.0 >"${T}/.template-version"
+  for call in 'lib_default_release' 'x="$(lib_helm_ns app dev)"' 'x="$(lib_release_from_project)"' 'x="$(lib_release_fullname dev)"'; do
     run --separate-stderr libs "${call}; echo not-reached"
     [ "${status}" -eq 2 ]
     [ -z "${output}" ]
-    [[ "${stderr}" == *your-service-name*zeta-billing* && "${stderr}" == *"${T}/project.yaml"* ]]
+    [[ "${stderr}" == *"${T}/project.yaml"* && "${stderr}" == *"${placeholder}"* ]]
     [[ "${stderr}" == *"name of the running release"* && "${stderr}" == *DEPLOY_RELEASE* && "${stderr}" == *SERVICE_NAME* ]]
   done
-  DEPLOY_RELEASE=your-service-name run lib 'lib_default_release; lib_helm_ns app dev'
+  DEPLOY_RELEASE="${placeholder}" run lib 'lib_default_release; lib_helm_ns app dev'
   [ "${status}" -eq 0 ]
-  [ "${output}" = your-service-name-dev ]
-  printf 'name: zeta-billing-prod\n' >"${T}/project.yaml"
+  [ "${output}" = "${placeholder}-dev" ]
+  printf 'name: zeta\n' >"${T}/project.yaml"
   run lib 'lib_release_from_project'
   [ "${status}" -eq 0 ]
-  [ "${output}" = zeta-billing-prod ]
+  [ "${output}" = zeta ]
+}
+
+# values FILE TEXT — a values file of the test tree's chart (printf format).
+values() {
+  # shellcheck disable=SC2059 # the format is the file's text
+  printf -- "$2" >"${T}/charts/app/$1"
+}
+
+@test "lib_release_fullname is fullnameOverride of the environment's values, else of values.yaml, else the release" {
+  name_tree app
+  export DEPLOY_RELEASE=shop
+  values values.yaml 'fullnameOverride: ""\nnested:\n  fullnameOverride: no\n'
+  run lib 'lib_release_fullname; lib_release_fullname dev'
+  [ "${output}" = $'shop\nshop' ]
+  values values.yaml 'fullnameOverride: base-name # why\n'
+  values values.qa.yaml 'fullnameOverride: "qa-name"\r\n'
+  values values.production.yaml "fullnameOverride: ''\n" # empty in the environment's file: the release again
+  run lib 'lib_release_fullname dev; lib_release_fullname qa; lib_release_fullname production'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'base-name\nqa-name\nshop' ]
+  values values.yaml "fullnameOverride: a$(printf '%061d' 0)-tail\n" # cut at 63, then one - dropped, as the chart does
+  run lib 'lib_release_fullname'
+  [ "${output}" = "a$(printf '%061d' 0)" ]
+  values values.yaml 'fullnameOverride: &x name\n'
+  run --separate-stderr lib 'lib_release_fullname'
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"values.yaml"* ]]
+}
+
+@test "lib_expand_names fills {release} and {fullname}, and reads nothing for a text without them" {
+  name_tree app
+  run lib 'lib_expand_names "plain text" dev'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "plain text" ]
+  values values.dev.yaml 'fullnameOverride: old\n'
+  DEPLOY_RELEASE=shop run lib 'lib_expand_names "{release} {fullname}-backend {fullname}" dev'
+  [ "${output}" = "shop old-backend old" ]
 }
 
 @test "DEPLOY_RELEASE wins without reading the file; without it the file gives the release" {

@@ -60,6 +60,8 @@
 #   ALLOW_STATEFUL_REMOVAL   apply stops before it would drop or rename a StatefulSet, a volume claim or a claim
 #                            template (scripts/lib/stateful.sh); this names the objects it may remove, exact names
 #                            separated by commas. A name it does not remove stops it (1); a malformed one exits 2.
+#   ALLOW_SERVICE_ACCOUNT_CHANGE     apply stops too before a workload would run as another ServiceAccount; this names
+#                                    the new account, one exact name. A name no workload changes to stops it (1).
 #   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check and on each short kubectl read, in seconds
 #                                    (default: 30); a positive whole number, else exit 2. A rollout wait has none.
 #
@@ -107,7 +109,7 @@ declare -a EXTRA_VALUES=()
 declare -a SET_ARGS=()
 
 # Chart + per-env values, resolved from the repo root (set by lib/common.sh).
-LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
+LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/app}"
 
 # show_args ARGS... — ARGS as one line for display: the value of each --set* flag is hidden, everything
 # after its first "=" (`a=1,b=2` shows as `a=***`), or all of it when it has no "=".
@@ -163,6 +165,8 @@ Options:
 Environment:
   ALLOW_STATEFUL_REMOVAL          objects apply may remove (exact names, comma separated); else apply stops
                                   before it would drop a StatefulSet, a volume claim or a claim template
+  ALLOW_SERVICE_ACCOUNT_CHANGE    the new ServiceAccount apply may move workloads to (one exact name); else
+                                  apply stops before a workload would run as another account
   DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check and each short kubectl read, in seconds
                                   (default 30; a bad value exits 2; a rollout wait has none)
 
@@ -258,8 +262,8 @@ label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
 [ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
 label --env "${DEPLOY_ENV}"
 # values.secret.yaml holds the local secrets: it is not an environment.
-if [ "${DEPLOY_ENV}" = secret ] || [ ! -f "${LIB_REPO_ROOT}/charts/your-service-name/values.${DEPLOY_ENV}.yaml" ]; then
-  _envs="$(cd "${LIB_REPO_ROOT}/charts/your-service-name" && printf '%s\n' values.*.yaml | sed '/^values\.secret\.yaml$/d; s/^values\.//; s/\.yaml$//' | paste -sd, -)"
+if [ "${DEPLOY_ENV}" = secret ] || [ ! -f "${LIB_REPO_ROOT}/charts/app/values.${DEPLOY_ENV}.yaml" ]; then
+  _envs="$(cd "${LIB_REPO_ROOT}/charts/app" && printf '%s\n' values.*.yaml | sed '/^values\.secret\.yaml$/d; s/^values\.//; s/\.yaml$//' | paste -sd, -)"
   misuse "unknown environment in --env (the text given is not printed); these have a values file: ${_envs//,/, }"
 fi
 [[ "${TIMEOUT}" =~ ^[0-9]+$ ]] || misuse "--timeout (or DEPLOY_ROLLOUT_TIMEOUT_SECONDS) must be a whole number of seconds (the text given is not printed)"
@@ -271,23 +275,13 @@ log_meta "values : ${VALUES_FILE#"${LIB_REPO_ROOT}"/}"
 # ---- Load + normalise services from services.yaml ---------------------------
 declare -a SVC_KEYS=() SVC_WORKLOADS=()
 load_services() {
-  local rec k wl out
-  # The whole list is built before anything is printed, and the reader's exit code is checked: a file that
-  # breaks half-way must not give a shorter list of services. A failure prints one line with the reason.
-  out="$(python3 - "${LIB_SERVICES_YAML}" 2>"${WORK}/read.err" <<'PY'
-import sys, yaml
-try:
-    with open(sys.argv[1]) as fh:
-        data = yaml.safe_load(fh) or {}
-    rows = ["\t".join([str(s.get("key", "")), str(s.get("workload", ""))]) for s in (data.get("services") or [])]
-except Exception as e:
-    sys.exit(type(e).__name__ + ": " + str(e))
-print("\n".join(rows))
-PY
-  )" || die "cannot read ${LIB_SERVICES_YAML}: $(lib_oneline "$(cat "${WORK}/read.err")")"
-  mapfile -t SVC_RECORDS <<<"${out}"
+  local rec k wl
+  # Read and filled in whole before anything is printed: a file that breaks half-way is not a shorter list.
+  lib_services "${LIB_SERVICES_YAML}" "${DEPLOY_ENV}" key workload
+  : "${LIB_SERVICES_OUT?set by lib_services in lib/common.sh}"
+  mapfile -t SVC_RECORDS < <(tail -n +2 <<<"${LIB_SERVICES_OUT}")
   for rec in "${SVC_RECORDS[@]}"; do
-    IFS=$'\t' read -r k wl <<<"${rec}"
+    IFS=$'\x1f' read -r k wl <<<"${rec}"
     [ -n "${k}" ] || continue
     SVC_KEYS+=("${k}")
     SVC_WORKLOADS+=("${wl}")

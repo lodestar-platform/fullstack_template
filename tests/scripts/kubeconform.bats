@@ -17,17 +17,17 @@ setup() {
   ABC=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
   P="${BATS_TEST_TMPDIR}/proj"
   mkdir -p "${P}/scripts/ci" "${P}/scripts/lib" "${P}/tools" "${P}/.tools/opt/k8s-openapi-1.0.0" \
-    "${P}/charts/your-service-name/ci/crds" "${P}/deploy/external-secrets" "${P}/deploy/cloudflared"
+    "${P}/charts/app/ci/crds" "${P}/deploy/external-secrets" "${P}/deploy/cloudflared"
   cp "${REPO_ROOT}/scripts/ci/kubeconform.sh" "${REPO_ROOT}/scripts/ci/render-floor.sh" "${P}/scripts/ci/"
   cp "${REPO_ROOT}/scripts/lib/common.sh" "${REPO_ROOT}/scripts/lib/sha256.sh" "${P}/scripts/lib/"
   cp "${REPO_ROOT}/project.yaml" "${P}/"
-  mkdir -p "${P}/charts/your-service-name"
-  cp "${REPO_ROOT}/charts/your-service-name/Chart.yaml" "${P}/charts/your-service-name/"
+  mkdir -p "${P}/charts/app"
+  cp "${REPO_ROOT}/charts/app/Chart.yaml" "${P}/charts/app/"
   echo '# generator' >"${P}/scripts/ci/kube_schemas.py"
   cp "${BATS_TEST_TMPDIR}/spec" "${P}/.tools/opt/k8s-openapi-1.0.0/k8s-openapi"
   printf 'k8s-openapi\t1.0.0\tany\thttps://example.invalid/x\t%s\n' "${ABC}" >"${P}/tools/pins.tsv"
-  : >"${P}/charts/your-service-name/values.dev.yaml"
-  : >"${P}/charts/your-service-name/ci/edge-values.yaml"
+  : >"${P}/charts/app/values.dev.yaml"
+  : >"${P}/charts/app/ci/edge-values.yaml"
   : >"${P}/deploy/external-secrets/secretstore-a.yaml"
   : >"${P}/deploy/cloudflared/c.yaml"
   printf '#!/usr/bin/env bash\necho "kind: ConfigMap"\n' >"${P}/scripts/k8s-bootstrap.sh"
@@ -106,7 +106,7 @@ path_without() {
   run ! grep -E 'ignore-missing-schemas|://|schema-location default' <(grep '^kubeconform ' "${STUB_LOG}")
   [ "$(grep -c '^kubeconform .*-strict' "${STUB_LOG}")" -ge 8 ]
   grep -q -- "-schema-location ${P}/.tools/k8s-schemas/" "${STUB_LOG}"
-  grep -q -- "-schema-location ${P}/charts/your-service-name/ci/crds/" "${STUB_LOG}"
+  grep -q -- "-schema-location ${P}/charts/app/ci/crds/" "${STUB_LOG}"
 }
 
 @test "every missing tool is named with the install hint, exit 127" {

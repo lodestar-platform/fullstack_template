@@ -28,7 +28,7 @@ defaults:
     shell: bash
 
 env:
-  CHART_DIR: charts/your-service-name
+  CHART_DIR: charts/app
   # deploy.yml's images and ports (the release builds these; the WAF's renders only with waf.enabled).
   DEPLOY_IMAGES: backend,frontend,frontend-astro,waf
   BACKEND_PORT: "8000"

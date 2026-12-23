@@ -6,8 +6,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
+from app.backend.main import create_app
+from app.backend.settings import Settings
 
 
 @pytest.fixture(autouse=True)

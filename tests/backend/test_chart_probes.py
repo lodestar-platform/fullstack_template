@@ -10,10 +10,10 @@ from typing import Any
 
 import yaml
 
+from app.backend import paths
+from app.utils.versioning_api import DEFAULT_API_VERSION
 from tests.backend.test_chart_pod_security import pod_specs, render
 from tests.backend.test_chart_production_guard import find_helm, require_helm
-from your_service_name.backend import paths
-from your_service_name.utils.versioning_api import DEFAULT_API_VERSION
 
 BASE = f"{paths.API_PREFIX}/{DEFAULT_API_VERSION}"
 ROOT = Path(__file__).resolve().parents[2]

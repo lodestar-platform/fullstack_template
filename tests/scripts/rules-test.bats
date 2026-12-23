@@ -60,7 +60,7 @@ setup() {
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [ "${lines[-1]}" = "rules-test: the rules of both flavours pass promtool check and 3 unit-test file runs" ]
-  stub_called "helm template svc ${CHART} -n app --set monitoring.prometheusRule=true --set monitoring.alerts.certificateExpiry.enabled=true"
+  stub_called "helm template svc ${CHART} -n app -f ${CHART}/ci/identity.yaml --set monitoring.prometheusRule=true --set monitoring.alerts.certificateExpiry.enabled=true"
   stub_called "--set monitoring.flavour=gmp --set monitoring.gmp.clusterRules.enabled=true"
   [ "$(grep -c '^helm template' "${STUB_LOG}")" -eq 2 ]
   [ "$(grep -c '^promtool check rules ' "${STUB_LOG}")" -eq 2 ]

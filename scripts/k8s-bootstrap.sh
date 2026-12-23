@@ -64,7 +64,7 @@ trap 'lib_err_trap "k8s-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # shellcheck disable=SC2034 # read by the library's die
 LIB_EXIT=2 # every refusal of this script has always exited 2, so the library's die does too
 DIR="${REPO_ROOT}/infra/k8s/bootstrap"
-CHART="${REPO_ROOT}/charts/your-service-name"
+CHART="${REPO_ROOT}/charts/app"
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 # need_value OPTION COUNT WORD: an option's value is a word that is present, not empty and does not start with "-".

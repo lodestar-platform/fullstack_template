@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULE = "your_service_name.backend.db.run_migrations"
+MODULE = "app.backend.db.run_migrations"
 
 
 def _text(path: str) -> str:
@@ -18,9 +18,7 @@ def _text(path: str) -> str:
 def test_the_dev_launcher_migrates_before_serving() -> None:
     script = _text("run-backend.sh")
     assert f"python -m {MODULE}" in script
-    assert script.index(f"python -m {MODULE}") < script.index(
-        "exec python -m your_service_name.backend.serve"
-    )
+    assert script.index(f"python -m {MODULE}") < script.index("exec python -m app.backend.serve")
 
 
 def test_the_runtime_entrypoint_migrates_with_the_module() -> None:
@@ -29,7 +27,7 @@ def test_the_runtime_entrypoint_migrates_with_the_module() -> None:
 
 def test_the_image_launcher_does_not_migrate() -> None:
     """The chart's Job (and compose's migrate service) migrates; Pods only serve."""
-    assert "run_migrations" not in _text("src/your_service_name/backend/serve.py")
+    assert "run_migrations" not in _text("src/app/backend/serve.py")
 
 
 def test_compose_runs_a_migration_before_the_backend() -> None:
@@ -42,6 +40,4 @@ def test_compose_runs_a_migration_before_the_backend() -> None:
 
 def test_the_ci_job_that_boots_the_backend_migrates_first() -> None:
     workflow = _text(".github/workflows/reusable-backend.yml")
-    assert workflow.index(f"python -m {MODULE}") < workflow.index(
-        "python -m your_service_name.backend.serve"
-    )
+    assert workflow.index(f"python -m {MODULE}") < workflow.index("python -m app.backend.serve")

@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 PASSWORD = "fake-redis-password-not-real"  # noqa: S105
 PROD = {

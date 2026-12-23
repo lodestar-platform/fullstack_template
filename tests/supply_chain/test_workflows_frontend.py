@@ -231,7 +231,7 @@ def _run_filter(
 @pytest.mark.parametrize(
     ("path", "backend", "frontend"),
     [
-        ("src/your_service_name/backend/main.py", True, False),
+        ("src/app/backend/main.py", True, False),
         ("tests/unit/test_x.py", True, False),
         ("pyproject.toml", True, False),
         ("frontend/lib/api/openapi.json", True, True),
@@ -251,7 +251,7 @@ def _run_filter(
         ("README.md", True, False),
         ("CHANGELOG.md", True, False),
         (".env.example", True, False),
-        ("charts/your-service-name/templates/pdb.yaml", True, False),
+        ("charts/app/templates/pdb.yaml", True, False),
         ("agent/skills/quality-gates/SKILL.md", True, False),
         ("docs-site/site.json", True, False),
         ("docs-site/src/content/docs/architecture.md", True, False),
@@ -322,7 +322,7 @@ def test_pull_request_paths_map_to_the_astro_output(
     ("path", "images"),
     [
         ("Dockerfile.backend", True),
-        ("src/your_service_name/main.py", True),
+        ("src/app/main.py", True),
         ("frontend/app/page.tsx", True),
         ("frontend-astro/server/go.mod", True),
         ("frontend-astro/server/go.sum", True),
@@ -347,11 +347,11 @@ def test_pull_request_paths_map_to_the_images_output(
 @pytest.mark.parametrize(
     ("path", "kind"),
     [
-        ("charts/your-service-name/values.yaml", True),
+        ("charts/app/values.yaml", True),
         ("infra/k8s/bootstrap/values.yaml", True),
         ("infra/security/config.yaml", False),
         ("Dockerfile.waf", True),
-        ("src/your_service_name/main.py", True),
+        ("src/app/main.py", True),
         ("scripts/kind-deploy.sh", True),
         ("tools/kind-nodes.tsv", True),
         ("mise.toml", True),

@@ -76,7 +76,7 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
   # The app's Role and RoleBinding: the chart's rbac.yaml, its qa values, in the qa namespace.
   app="$(awk '/^== helm$/ {n++} n == 2' "${LOG}")"
   [ "$(sed -n 2,3p <<<"${app}" | tr '\n' ' ')" = "template your-service-name " ]
-  grep -q "/charts/your-service-name/values.qa.yaml$" <<<"${app}"
+  grep -q "/charts/app/values.qa.yaml$" <<<"${app}"
   grep -qx "your-service-name-qa" <<<"${app}"
   grep -qx "rbac.create=true" <<<"${app}"
   grep -qx "templates/rbac.yaml" <<<"${app}"

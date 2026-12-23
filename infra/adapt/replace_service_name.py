@@ -65,6 +65,13 @@ class ServiceNameConfig:
 
 
 def detect_old_name(root: Path) -> str:
+    """The service name to replace: the package name from pyproject or src/. ``app``, the package's
+    fixed name, is no service name, so such a tree still holds the placeholder."""
+    name = _package_name(root)
+    return "your_service_name" if name == "app" else name
+
+
+def _package_name(root: Path) -> str:
     """Try to infer the current package name from pyproject or src/."""
     # 1) project name in pyproject.toml
     pp = root / "pyproject.toml"
@@ -73,6 +80,8 @@ def detect_old_name(root: Path) -> str:
             with pp.open(encoding="utf-8") as f:
                 for line in f:
                     m = re.search(r'^\s*name\s*=\s*"([^"]+)"', line)
+                    if m and m.group(1) == "app-backend":  # the fixed package's distribution
+                        return "app"
                     if m and re.match(r"^[a-z][a-z0-9_]*$", m.group(1)):
                         return m.group(1)
         except OSError as exc:
@@ -448,8 +457,9 @@ def rename_chart_dir(root: Path, old: str, new: str, backup: Path, *, dry: bool)
     The Helm chart lives under the hyphenated slug, so the slug -- not the
     underscore package name -- is what moves here. The chart's internal ``name:``
     (Chart.yaml) is a text rewrite handled by the tree walk's slug pattern, so
-    this step only moves the directory. Absent charts/ (already adapted, or a
-    tree without the chart) is a no-op -- chart wiring is optional like images.
+    this step only moves the directory. The template's own chart is charts/app,
+    so only a folder an older copy kept moves; no folder of that name is a no-op
+    -- chart wiring is optional like images.
     """
     old_slug = old.replace("_", "-")
     new_slug = new.replace("_", "-")
@@ -601,6 +611,12 @@ def main() -> int:
     root: Path = Path(args.root) if args.root else Path.cwd()
     if not old:
         old = detect_old_name(root)
+
+    if old == "app":
+        print(
+            "❌ 'app' is the fixed name of the Python package: it is never renamed", file=sys.stderr
+        )
+        return 2
 
     # No-op case
     if old == new:

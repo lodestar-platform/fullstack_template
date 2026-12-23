@@ -179,7 +179,7 @@
       ]
     },
     {
-      // charts/your-service-name/ci/crds/sources.tsv: the upstream CRDs kubeconform's schemas are generated from, each a
+      // charts/app/ci/crds/sources.tsv: the upstream CRDs kubeconform's schemas are generated from, each a
       // GitHub release asset or a file at a v<version> tag. Only the version column and the url move; the sha256 column is
       // not matched (make pins-refresh writes it, the pins check fails until it does). Chart releases such as
       // helm-chart-X.Y.Z are not CRD versions: only vX.Y.Z tags count.
@@ -349,7 +349,7 @@
     },
     {
       // The External Secrets Operator is one release: its chart (tools/pins.tsv), its image (deploy/external-secrets/
-      // external-secrets-values.yaml) and the CRDs kubeconform validates against (charts/your-service-name/ci/crds/sources.tsv)
+      // external-secrets-values.yaml) and the CRDs kubeconform validates against (charts/app/ci/crds/sources.tsv)
       // move in one pull request. The chart row's checksum and the CRD schemas still come from make pins-refresh and make crd-schemas.
       "description": "External Secrets: the chart pin, its image and the CRD source move together",
       "matchPackageNames": ["external-secrets", "external-secrets/external-secrets", "ghcr.io/external-secrets/external-secrets"],
@@ -436,7 +436,7 @@
     },
     {
       "description": "Tell the reviewer why pin drift is red",
-      "matchFileNames": ["tools/pins.tsv", "infra/security/config.yaml", "charts/your-service-name/ci/crds/sources.tsv"],
+      "matchFileNames": ["tools/pins.tsv", "infra/security/config.yaml", "charts/app/ci/crds/sources.tsv"],
       "prBodyNotes": ["The `pins` check is red until `make pins-refresh` has written the vendor checksums and the hashed locks. Run it and push."]
     },
     {

@@ -36,5 +36,5 @@ choices: GKE Cloud Logging, or an OpenTelemetry Collector or Fluent Bit chart in
 ## Links
 
 - [Infrastructure: collecting logs](../infrastructure.md#collecting-logs)
-- [`src/your_service_name/backend/logging/json_formatter.py`](../../src/your_service_name/backend/logging/json_formatter.py)
+- [`src/app/backend/logging/json_formatter.py`](../../src/app/backend/logging/json_formatter.py)
 - [`tests/backend/test_chart_stdout_logging.py`](../../tests/backend/test_chart_stdout_logging.py)

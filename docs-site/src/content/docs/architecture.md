@@ -89,7 +89,7 @@ flowchart LR
 - [System architecture](../../../../wiki/architecture.md): components, layers and the Kubernetes topology.
 - [Infrastructure, Edge](../../../../wiki/infrastructure.md#edge): the modes, the routes list, the NetworkPolicy per
   mode, TLS and the client IP; the values themselves are in
-  [`values.yaml`](../../../../charts/your-service-name/values.yaml).
+  [`values.yaml`](../../../../charts/app/values.yaml).
 - [Security, Authentication & Authorization](../../../../wiki/security.md#authentication--authorization): the auth
   modes.
 - [Database](../../../../wiki/database.md) and [Disaster recovery](../../../../wiki/disaster-recovery.md): the data

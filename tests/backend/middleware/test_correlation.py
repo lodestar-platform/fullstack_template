@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from your_service_name.backend.logging.correlation import NO_REQUEST_ID, get_request_id
-from your_service_name.backend.middleware.correlation import CorrelationIdMiddleware
+from app.backend.logging.correlation import NO_REQUEST_ID, get_request_id
+from app.backend.middleware.correlation import CorrelationIdMiddleware
 
 if TYPE_CHECKING:
     from starlette.types import Message, Receive, Scope, Send

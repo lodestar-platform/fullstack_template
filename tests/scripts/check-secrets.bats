@@ -675,14 +675,14 @@ YAML
 }
 
 @test "the Secrets of the real chart are all opened and pass" {
-  mkdir -p charts/your-service-name/templates
+  mkdir -p charts/app/templates
   for f in database-external db-secret secret; do
-    cp "${REPO_ROOT}/charts/your-service-name/templates/${f}.yaml" charts/your-service-name/templates/
+    cp "${REPO_ROOT}/charts/app/templates/${f}.yaml" charts/app/templates/
   done
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
   for f in database-external db-secret secret; do
-    [[ "${output}" == *"Checking: ./charts/your-service-name/templates/${f}.yaml"* ]]
+    [[ "${output}" == *"Checking: ./charts/app/templates/${f}.yaml"* ]]
   done
 }
 

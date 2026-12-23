@@ -9,7 +9,7 @@
 # shellcheck disable=SC2016 # the `$1` in each `sh -c '. "$1"'` is the inner shell's
 
 setup() {
-  SNIPPET="$(dirname "${BATS_TEST_DIRNAME}")/../charts/your-service-name/files/pg-client-lib.sh"
+  SNIPPET="$(dirname "${BATS_TEST_DIRNAME}")/../charts/app/files/pg-client-lib.sh"
   D="${BATS_TEST_TMPDIR}"
   printf '%s' 'app_user' >"${D}/username"
   printf '%s' 'app_db' >"${D}/database"
@@ -117,7 +117,7 @@ setup() {
   command -v yq >/dev/null || skip "yq is not installed"
   export HELM_CONFIG_HOME="${D}/h/config" HELM_CACHE_HOME="${D}/h/cache" HELM_DATA_HOME="${D}/h/data"
   chart="$(dirname "${SNIPPET}")/.."
-  helm template svc "${chart}" --set postgresql.enabled=true,postgresql.backup.enabled=true \
+  helm template svc "${chart}" -f "${chart}/ci/identity.yaml" --set postgresql.enabled=true,postgresql.backup.enabled=true \
     -s templates/pg-client-lib-configmap.yaml >"${D}/cm.yaml"
   yq '.data["pg-client-lib.sh"]' "${D}/cm.yaml" >"${D}/rendered.sh"
   run sh -c '. "$1"' _ "${D}/rendered.sh"

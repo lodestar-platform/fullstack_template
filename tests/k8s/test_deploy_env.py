@@ -33,10 +33,11 @@ import pytest
 from tests.k8s import _kube
 from tests.k8s._kube import KUBECONFIG, ROOT, Kube, Pushed, _run, _tool, deploy_env
 
-RELEASE = "your-service-name-dep"  # contains the chart's name, so the fullname is the release name
+RELEASE = "your-service-name-dep"
+NAMES = _kube.fullname(RELEASE)
 NAMESPACE = f"{RELEASE}-kind"  # the script's <SERVICE_NAME>-<DEPLOY_ENV>
 DB_NAMESPACE = f"{NAMESPACE}-db"
-JOB_PREFIX = f"{RELEASE}-migrate-r"
+JOB_PREFIX = f"{NAMES}-migrate-r"
 BACKEND = "app.kubernetes.io/component=backend"
 DONE = f"Deployed, verified and smoke tested: {RELEASE} in kind"
 

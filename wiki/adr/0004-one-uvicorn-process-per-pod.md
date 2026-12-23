@@ -38,7 +38,7 @@ proxy-header handling off ([ADR-0005](./0005-client-ip-from-trusted-proxies.md))
 
 ## Links
 
-- [`src/your_service_name/backend/serve.py`](../../src/your_service_name/backend/serve.py)
+- [`src/app/backend/serve.py`](../../src/app/backend/serve.py)
 - [`tests/test_no_gunicorn.py`](../../tests/test_no_gunicorn.py)
 - [Infrastructure: backend entry](../infrastructure.md#backend-entry),
   [Workloads: rollout, resources and shutdown](../infrastructure.md#workloads-rollout-resources-and-shutdown)

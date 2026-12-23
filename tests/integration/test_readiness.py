@@ -16,11 +16,11 @@ import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 
+from app.backend.db import run_migrations as runner
+from app.backend.db import schema
+from app.backend.main import create_app
+from app.backend.settings import Settings
 from tests.utils.migration_scripts import make_script_dir, revision_of, stamp
-from your_service_name.backend.db import run_migrations as runner
-from your_service_name.backend.db import schema
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
 
 HEALTH = "/api/v1/health"
 HEALTHZ = "/api/v1/healthz"

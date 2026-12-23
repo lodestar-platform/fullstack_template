@@ -39,14 +39,14 @@ It ensures:
 ├── Dockerfile.frontend     # Frontend image (Next.js standalone)
 ├── Dockerfile.frontend-astro  # Static frontend image (Astro site, served by a small Caddy build)
 ├── Dockerfile.waf          # Optional WAF image (Envoy + the pinned Coraza Wasm)
-├── charts/your-service-name/  # Helm chart (dev/qa/production/local via values.<env>.yaml)
+├── charts/app/  # Helm chart (dev/qa/production/local via values.<env>.yaml)
 ├── .github/                # GitHub Actions workflows, composite actions, helper scripts
 ├── Makefile
 ├── pyproject.toml
 ├── .env.example
 ├── frontend/               # Next.js 16 app
 ├── src/
-│   └── your_service_name/
+│   └── app/
 │       ├── backend/        # routers/schemas/services/models/repos/entities/middleware
 │       ├── scripts/        # the sample-data seed
 │       ├── utils/          # validators, API versioning
@@ -56,7 +56,7 @@ It ensures:
 └── wiki                    # extended documentation
 ```
 
-> ℹ️ The stack is deployed with the **Helm** chart (`charts/your-service-name/`); environment-specific configuration lives in `values.<env>.yaml`, not separate overlays. No ports/hosts are hard-coded; change behavior via environment variables and the values file.
+> ℹ️ The stack is deployed with the **Helm** chart (`charts/app/`); environment-specific configuration lives in `values.<env>.yaml`, not separate overlays. No ports/hosts are hard-coded; change behavior via environment variables and the values file.
 
 ---
 
@@ -85,7 +85,7 @@ cp .env.example .env
 ### 3) (Optional) Adapt the service name
 
 ```bash
-# Dry-run rename 'your_service_name' -> 'awesome_solution'
+# Dry-run rename 'your-service-name' -> 'awesome-solution' (the Python package stays app)
 infra/adapt/replace-service-name.sh -n awesome_solution --dry-run
 # Apply
 infra/adapt/replace-service-name.sh -n awesome_solution
@@ -136,8 +136,8 @@ step by step, in [Local Deployment (minikube)](wiki/local-development-minikube.m
 scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl diff -f -
 scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl apply -f -
 # Production refuses an image without a digest (the release's image-digests.env has them)
-helm upgrade --install your-service-name ./charts/your-service-name --server-side=true --force-conflicts \
-  -f ./charts/your-service-name/values.production.yaml \
+helm upgrade --install your-service-name ./charts/app --server-side=true --force-conflicts \
+  -f ./charts/app/values.production.yaml \
   --namespace your-service-name-production --wait --wait-for-jobs \
   --set images.backend.digest=sha256:<backend digest> --set images.frontend.digest=sha256:<frontend digest>
 

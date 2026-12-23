@@ -22,7 +22,7 @@ from tests.supply_chain._script_text import normal
 
 ROOT = Path(__file__).resolve().parents[2]
 DEADLINE = int(
-    yaml.safe_load((ROOT / "charts/your-service-name/values.yaml").read_text())["rollout"][
+    yaml.safe_load((ROOT / "charts/app/values.yaml").read_text())["rollout"][
         "progressDeadlineSeconds"
     ]
 )

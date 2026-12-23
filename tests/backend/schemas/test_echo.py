@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.schemas.echo import EchoRequest, EchoResponse
+from app.backend.schemas.echo import EchoRequest, EchoResponse
 
 
 def test_echo_request_happy_path_and_defaults() -> None:

@@ -136,7 +136,7 @@ teardown() {
   d="${BATS_TEST_TMPDIR}/repo/charts"
   fake_charts
   for w in eu_west EU ../dev 'a b' secrets.pw=SENTINEL; do
-    [[ "${w}" == */* ]] || cp "${REPO_ROOT}/charts/your-service-name/values.dev.yaml" "${d}/your-service-name/values.${w}.yaml"
+    [[ "${w}" == */* ]] || cp "${REPO_ROOT}/charts/app/values.dev.yaml" "${d}/app/values.${w}.yaml"
     run bash "${FAKE_SCRIPT}" deploy --env "${w}" --dry-run
     [ "${status}" -eq 2 ]
     [[ "${output}" == *"--env must be a DNS-1123 label"* && "${output}" != *"${w}"* ]]
@@ -150,10 +150,10 @@ teardown() {
 @test "a missing values file of the default environment is named, and no --env is blamed; a typed one is" {
   fake_repo
   fake_charts
-  rm "${BATS_TEST_TMPDIR}/repo/charts/your-service-name/values.local.yaml"
+  rm "${BATS_TEST_TMPDIR}/repo/charts/app/values.local.yaml"
   run bash "${FAKE_SCRIPT}" render
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"the default environment (local) has no values file: charts/your-service-name/values.local.yaml is missing"* ]]
+  [[ "${output}" == *"the default environment (local) has no values file: charts/app/values.local.yaml is missing"* ]]
   [[ "${output}" != *"--env must"* ]]
   run bash "${FAKE_SCRIPT}" render --env local
   [ "${status}" -eq 2 ]
@@ -1228,8 +1228,8 @@ ACTIONS=(deploy render all verify "deploy --dry-run" "all --dry-run")
   root="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${root}/charts"
   cp -R "$(dirname "${SCRIPT}")" "${root}/scripts"
-  cp -R "$(dirname "${SCRIPT}")/../charts/your-service-name" "${root}/charts/"
-  : >"${root}/charts/your-service-name/values.secret.yaml"
+  cp -R "$(dirname "${SCRIPT}")/../charts/app" "${root}/charts/"
+  : >"${root}/charts/app/values.secret.yaml"
   run --separate-stderr bash "${root}/scripts/e2e.sh" render --env secret
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"--env must name an environment that has a values file (the text given is not printed)"* ]]
@@ -1289,4 +1289,14 @@ case "$*" in *http_code*) printf 200 ;; esac'
 @test "--verbose on verify shows a kubectl read" {
   run --separate-stderr bash "${SCRIPT}" verify --env dev -n ns1 -v
   [[ "${stderr}" == *"▷ timeout "*"kubectl --request-timeout="*"get --raw /version"* || "${stderr}" == *"▷ kubectl --request-timeout="*"get --raw /version"* ]]
+}
+
+@test "verify finds the objects by the name the release's manifest gives them (fullnameOverride)" {
+  printf -- '---\nkind: Service\nmetadata:\n  name: kept-name-backend\n  labels:\n    app.kubernetes.io/component: backend\n' >>"${MANIFEST}"
+  run bash "${SCRIPT}" verify --env dev
+  [ "${status}" -eq 0 ]
+  stub_called "svc/kept-name-backend "
+  stub_called "exec -n demo-dev deploy/kept-name-backend"
+  stub_called "get secret -n demo-dev-db kept-name-db-credentials"
+  stub_called "get secret -n demo-dev kept-name-secret"
 }

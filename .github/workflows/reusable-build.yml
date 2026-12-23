@@ -88,6 +88,7 @@ jobs:
             echo "build_args<<BUILD_ARGS_EOF"
             jq -r '(.build_args // {}) | to_entries[] | "\(.key)=\(.value)"' <<<"${ENTRY}"
             echo "SOURCE_URL=${SOURCE_URL}"
+            echo "IMAGE_URL=${SOURCE_URL}"
             echo "VCS_REF=${VCS_REF}"
             echo "VCS_BRANCH=${VCS_BRANCH}"
             echo "BUILD_DATE=${created}"

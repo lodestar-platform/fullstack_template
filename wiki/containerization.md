@@ -91,7 +91,7 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM runtime-base AS runtime
 COPY --from=debian-fixes /out/ /                        # first, so every later layer sits on the fixed base
 LABEL org.opencontainers.image.title="Your Service Name"
-LABEL org.opencontainers.image.source="${SOURCE_URL}"   # plus version, revision, ref.name and created
+LABEL org.opencontainers.image.source="${SOURCE_URL}"   # plus url, version, revision, ref.name and created
 
 COPY --from=py-builder /usr/bin/tini /usr/bin/tini      # and its dpkg record and licence, for the SBOM
 COPY --from=py-builder /out/etc/passwd /out/etc/group /etc/
@@ -101,11 +101,11 @@ COPY --from=py-builder --chown=10001:10001 /out/app/data /app/data   # the only 
 ENV PATH="/app/.venv/bin:$PATH"
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
-  CMD ["/app/.venv/bin/python", "-m", "your_service_name.backend.healthcheck"]
+  CMD ["/app/.venv/bin/python", "-m", "app.backend.healthcheck"]
 
 USER 10001
 ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
-CMD ["/app/.venv/bin/python", "-m", "your_service_name.backend.serve"]
+CMD ["/app/.venv/bin/python", "-m", "app.backend.serve"]
 ```
 
 The runtime is **distroless**: no shell, no `curl`, no package manager and no `pip`, and the runtime stage has no `RUN`.
@@ -115,12 +115,12 @@ is asyncpg, so no `libpq` is installed. A test pins the digests, the Debian majo
 absence of `RUN`.
 
 **Key features**:
-- **OCI metadata labels** — version, revision, branch, build date, vendor, and `source` (the repository URL, from the `SOURCE_URL` build argument; GHCR links the package to it). Every image carries them, and the build workflow fills each one: the commit SHA, the branch or tag, the commit time (UTC, RFC 3339) and `${{ github.server_url }}/${{ github.repository }}`
+- **OCI metadata labels** — version, revision, branch, build date, vendor, and `source` (the repository URL, from the `SOURCE_URL` build argument; GHCR links the package to it) and `url` (the `IMAGE_URL` build argument, empty when a build passes none; the workflows and `scripts/ci/build-image.sh` pass the repository URL). Every image carries them, and the build workflow fills each one: the commit SHA, the branch or tag, the commit time (UTC, RFC 3339) and `${{ github.server_url }}/${{ github.repository }}`
 - **Non-root user** — runs as `appuser` (UID 10001, with a passwd and group entry and a home directory)
 - **Tini init** — proper PID 1 for signal handling
-- **Health check** — a stdlib Python probe (`python -m your_service_name.backend.healthcheck`) of `/api/${API_VERSION}/healthz` (process only, no database check), every 10 s with a 5 s timeout; it reads `HEALTHCHECK_SCHEME`, `BACKEND_PORT` and `API_VERSION`, and treats a redirect or a TLS failure as unhealthy
-- **Launcher** — `python -m your_service_name.backend.serve` starts Uvicorn in-process (no shell, no curl); see [Environment Variables](./environment-variables.md)
-- **Migrations** — run by the chart's Job (and compose's `migrate` service) with `python -m your_service_name.backend.db.run_migrations`; the image ships no shell script and no shell
+- **Health check** — a stdlib Python probe (`python -m app.backend.healthcheck`) of `/api/${API_VERSION}/healthz` (process only, no database check), every 10 s with a 5 s timeout; it reads `HEALTHCHECK_SCHEME`, `BACKEND_PORT` and `API_VERSION`, and treats a redirect or a TLS failure as unhealthy
+- **Launcher** — `python -m app.backend.serve` starts Uvicorn in-process (no shell, no curl); see [Environment Variables](./environment-variables.md)
+- **Migrations** — run by the chart's Job (and compose's `migrate` service) with `python -m app.backend.db.run_migrations`; the image ships no shell script and no shell
 
 ---
 
@@ -188,7 +188,7 @@ The static Astro site in `frontend-astro/`, served by a Caddy built from this re
 - **No `HEALTHCHECK`.** The server has no command that probes itself and the image has no other binary, so the manifest marks
   it `healthcheck_exempt` and Kubernetes probes `/healthz`.
 
-Build it with `docker build -f Dockerfile.frontend-astro -t your-service-name-frontend-astro:local .`.
+Build it with `docker build -f Dockerfile.frontend-astro -t frontend-astro:local .`.
 
 ---
 
@@ -232,7 +232,7 @@ the [Debian fixes](#debian-fixes-the-base-has-not-shipped-yet) over it, then onl
 - **Runtime:** Envoy loads the module from that file (`vm_config.code.local.filename`), so nothing is fetched at
   runtime; the admin interface is disabled, a separate listener answers the probes, and the root filesystem
   is read-only. Build it locally with
-  `docker build -t your-service-name-waf:local -f Dockerfile.waf .` (it downloads the pinned asset).
+  `docker build -t waf:local -f Dockerfile.waf .` (it downloads the pinned asset).
 
 ---
 
@@ -380,7 +380,7 @@ Each container starts its service directly via `CMD`:
 
 | Service | Init | Command | User |
 |---------|------|---------|------|
-| **Backend** | `tini` | `python -m your_service_name.backend.serve` (one Uvicorn process) | `appuser` (10001) |
+| **Backend** | `tini` | `python -m app.backend.serve` (one Uvicorn process) | `appuser` (10001) |
 | **Frontend** | — | `node server.js` | `appuser` (10001) |
 
 There is no `SERVICE_MODE` variable. Each Dockerfile has a single `CMD` that starts its service.
@@ -487,14 +487,14 @@ After building and pushing the images, deploy with the Helm chart. Namespaces ar
 
 ```bash
 # Deploy + verify the whole stack for the target environment (one command).
-# Image tag + registry come from charts/your-service-name/values.<environment>.yaml.
+# Image tag + registry come from charts/app/values.<environment>.yaml.
 ./scripts/e2e.sh --env <environment>                 # helm upgrade --install then verify
 
 # Or the raw calls: the admin bootstrap once (the namespaces; wiki/infrastructure.md), then Helm:
 scripts/k8s-bootstrap.sh <environment> --values ~/platform-config/bootstrap-values-<environment>.yaml | kubectl diff -f -
 scripts/k8s-bootstrap.sh <environment> --values ~/platform-config/bootstrap-values-<environment>.yaml | kubectl apply -f -
-helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.<environment>.yaml \
+helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.<environment>.yaml \
   -n your-service-name-<environment>
 ```
 
@@ -514,8 +514,8 @@ To deploy a new image version, set the tag in the env's values file (or via `--s
 
 ```bash
 # Via Helm --set (image tag + registry), then roll out:
-helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.<environment>.yaml \
+helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.<environment>.yaml \
   --set images.backend.tag=<new-tag> --set images.backend.registry=<registry> \
   -n your-service-name-<environment>
 ```

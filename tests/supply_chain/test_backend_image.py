@@ -82,15 +82,13 @@ def _instruction(name: str) -> str:
 
 def test_the_healthcheck_is_the_python_probe_in_exec_form() -> None:
     check = _instruction("HEALTHCHECK")
-    assert '["/app/.venv/bin/python", "-m", "your_service_name.backend.healthcheck"]' in check
+    assert '["/app/.venv/bin/python", "-m", "app.backend.healthcheck"]' in check
     assert "curl" not in check
     assert "--interval=10s --timeout=5s --start-period=30s --retries=5" in check
 
 
 def test_the_command_is_the_python_launcher() -> None:
-    assert _instruction("CMD") == (
-        'CMD ["/app/.venv/bin/python", "-m", "your_service_name.backend.serve"]'
-    )
+    assert _instruction("CMD") == ('CMD ["/app/.venv/bin/python", "-m", "app.backend.serve"]')
 
 
 def test_the_runtime_stage_has_no_curl_and_no_bash() -> None:
@@ -110,7 +108,7 @@ def test_the_compose_healthcheck_runs_the_same_probe_as_the_image() -> None:
         "CMD",
         "/app/.venv/bin/python",
         "-m",
-        "your_service_name.backend.healthcheck",
+        "app.backend.healthcheck",
     ]
 
 

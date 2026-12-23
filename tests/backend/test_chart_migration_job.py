@@ -14,7 +14,7 @@ import yaml
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
 
 RELEASE = "svc"
-FULLNAME = "svc-your-service-name"
+FULLNAME = "svc"
 
 
 def _render(template: str, env: str = "dev", *extra: str, release: str = RELEASE) -> dict[str, Any]:
@@ -124,7 +124,7 @@ def test_the_job_runs_the_migration_module_with_the_backend_image() -> None:
     assert container["command"][-3:] == [
         "/app/.venv/bin/python",
         "-m",
-        "your_service_name.backend.db.run_migrations",
+        "app.backend.db.run_migrations",
     ]
     assert "sh" not in {c.rsplit("/", 1)[-1] for c in container["command"]}, (
         "the image has no shell"
@@ -309,7 +309,7 @@ def test_the_app_never_migrates_at_startup() -> None:
     """Only the Job and the local entry points run migrations: nothing the app imports does."""
     import pathlib  # noqa: PLC0415
 
-    root = pathlib.Path(__file__).resolve().parents[2] / "src" / "your_service_name"
+    root = pathlib.Path(__file__).resolve().parents[2] / "src" / "app"
     runner = root / "backend" / "db" / "run_migrations.py"
     for source in root.rglob("*.py"):
         if source == runner:

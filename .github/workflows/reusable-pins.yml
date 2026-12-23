@@ -6,7 +6,7 @@ name: Pin drift
 # sha256 of each tools/pins.tsv pin must equal the vendor's published one for that
 # exact version; every entry of every hashed lock must match PyPI's published hashes and be at least 7 days old;
 # the security scanners' release checksums must exist; and each pinned CRD source
-# (charts/your-service-name/ci/crds/sources.tsv) must hash to its recorded sha256. Fetches retry briefly on timeouts, 429 and 5xx.
+# (charts/app/ci/crds/sources.tsv) must hash to its recorded sha256. Fetches retry briefly on timeouts, 429 and 5xx.
 # Every action a pinned composite action calls must be in the allow-list (scripts/ci/nested-actions-check.sh).
 # Read-only on purpose: a bump the bot could not lock is refreshed by a maintainer with `make pins-refresh`.
 on:

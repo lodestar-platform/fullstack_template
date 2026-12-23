@@ -361,7 +361,7 @@ esac'
   py_fail_at 1 # the first call resolves the namespace
   run bash "${SCRIPT}" --dry-run
   [ "${status}" -eq 7 ]
-  [[ "${output}" =~ failed\ at\ port-forward:[0-9]+\ \(exit\ 7\):\ NAMESPACE= ]]
+  [[ "${output}" =~ failed\ at\ port-forward:[0-9]+\ \(exit\ 7\):\ return ]]
 }
 
 @test "a missing --only match is a die, not an ERR-trap report" {

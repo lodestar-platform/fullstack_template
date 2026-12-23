@@ -78,7 +78,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${REPO_ROOT}/scripts/lib/common.sh"
 shopt -s inherit_errexit # after the library: bash 3.2 has no such option, and the library says so first
 trap 'lib_err_trap "migrate-to-bootstrap" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
-CHART="${REPO_ROOT}/charts/your-service-name"
+CHART="${REPO_ROOT}/charts/app"
 DEPLOY_HISTORY_MAX=5
 
 usage() { sed -n '/^# Usage:/,/^# Needs/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }

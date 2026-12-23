@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src"
@@ -38,29 +38,27 @@ def _import(code: str, extra: dict[str, str]) -> subprocess.CompletedProcess[str
 @pytest.mark.parametrize(
     "module",
     [
-        "your_service_name.backend.settings",
-        "your_service_name.backend.db.run_migrations",
-        "your_service_name.backend.db.engine",
-        "your_service_name.backend",
+        "app.backend.settings",
+        "app.backend.db.run_migrations",
+        "app.backend.db.engine",
+        "app.backend",
     ],
 )
 def test_importing_does_not_build_the_app(module: str) -> None:
-    code = f"import sys, {module}; assert 'your_service_name.backend.main' not in sys.modules"
+    code = f"import sys, {module}; assert 'app.backend.main' not in sys.modules"
     result = _import(code, BAD_PRODUCTION)
     assert result.returncode == 0, result.stderr
     assert "Rate limiting enabled" not in result.stderr
 
 
 def test_importing_main_still_provides_the_asgi_app() -> None:
-    result = _import(
-        "from your_service_name.backend.main import app; print(app.title)", {"API_TITLE": "T"}
-    )
+    result = _import("from app.backend.main import app; print(app.title)", {"API_TITLE": "T"})
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "T"
 
 
 def test_importing_main_under_a_bad_environment_fails_loudly() -> None:
-    result = _import("import your_service_name.backend.main", BAD_PRODUCTION)
+    result = _import("import app.backend.main", BAD_PRODUCTION)
     assert result.returncode != 0
     assert "AUTH_MODE" in result.stderr
 
@@ -119,7 +117,7 @@ def test_features_off_import_no_tracing_sdk_or_redis() -> None:
     the semantic conventions, the protobuf definitions and ``redis``.
     """
     code = (
-        "import sys; from your_service_name.backend.main import create_app; create_app();"
+        "import sys; from app.backend.main import create_app; create_app();"
         "banned = ('opentelemetry.sdk', 'opentelemetry.exporter', 'opentelemetry.instrumentation',"
         " 'opentelemetry.semconv', 'opentelemetry.proto', 'opentelemetry.util.http', 'redis');"
         "bad = sorted(m for m in sys.modules if m == 'redis' or m.startswith(banned));"

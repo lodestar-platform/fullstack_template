@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.k8s._kube import KUBECONFIG, RELEASE, ROOT, Kube, _run, _tool, upgraded
+from tests.k8s._kube import KUBECONFIG, NAMES, RELEASE, ROOT, Kube, _run, _tool, upgraded
 
 DOCKERFILE = "Dockerfile.frontend-astro"
 # What the Dockerfile copies from the repository.
@@ -103,7 +103,7 @@ def kube() -> Kube:
 
 
 def test_a_missing_hashed_asset_is_a_404_with_no_store(kube: Kube, tmp_path: Path) -> None:
-    name = f"{RELEASE}-frontend"
+    name = f"{NAMES}-frontend"
     template = kube.get("deployment", name)["spec"]["template"]
     labels = template["metadata"]["labels"]
     assert labels.get("app.kubernetes.io/frontend-kind") == "astro", (

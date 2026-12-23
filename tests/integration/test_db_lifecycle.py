@@ -16,7 +16,7 @@ import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, status
 
-from your_service_name.backend.main import create_app
+from app.backend.main import create_app
 
 EXPECTED_STATUS_CODE: int = 200
 EXPECTED_CREATED_CODE: int = 201
@@ -120,7 +120,7 @@ async def test_lifespan_shutdown_disposes_the_db_engine(app: FastAPI) -> None:
     makes this fail if shutdown ever degrades to a no-op.
     """
 
-    from your_service_name.backend.db import engine  # noqa: PLC0415 — scoped import so we read the module-level state shutdown must clear
+    from app.backend.db import engine  # noqa: PLC0415 — scoped import so we read the module-level state shutdown must clear
 
     async with LifespanManager(app):
         # Startup ran migrations and initialized the shared engine.

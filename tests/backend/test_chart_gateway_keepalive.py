@@ -16,8 +16,8 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, require_helm
-from your_service_name.backend import serve
+from app.backend import serve
+from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
 
 
 def _backend_keepalive() -> int:
@@ -66,7 +66,7 @@ def test_no_environment_sets_a_keep_alive_below_the_gateway_timeout(env: str) ->
 def test_the_rendered_envoy_cluster_carries_the_idle_timeout() -> None:
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
     out = subprocess.run(
-        [helm, "template", "svc", str(CHART), "--set", "waf.enabled=true"],
+        [helm, "template", "svc", str(CHART), *IDENTITY, "--set", "waf.enabled=true"],
         capture_output=True,
         text=True,
         check=False,
@@ -81,7 +81,7 @@ def test_the_envoy_config_leaves_the_trusted_hops_at_the_default() -> None:
     Pod and hide the client from Coraza and Envoy's logs. Do not add it without that trade-off."""
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
     out = subprocess.run(
-        [helm, "template", "svc", str(CHART), "--set", "waf.enabled=true"],
+        [helm, "template", "svc", str(CHART), *IDENTITY, "--set", "waf.enabled=true"],
         capture_output=True,
         text=True,
         check=False,
@@ -107,7 +107,7 @@ def _envoy_config() -> dict[str, Any]:
     """The rendered WAF Envoy's bootstrap (passed in --config-yaml)."""
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
     out = subprocess.run(
-        [helm, "template", "svc", str(CHART), "--set", "waf.enabled=true"],
+        [helm, "template", "svc", str(CHART), *IDENTITY, "--set", "waf.enabled=true"],
         capture_output=True,
         text=True,
         check=False,

@@ -105,8 +105,8 @@ def test_the_gate_lets_docs_site_skip_on_a_pull_request_only() -> None:
         ("mise.lock", True),
         (".github/workflows/docs-site.yml", True),
         ("scripts/ci/retry.sh", True),
-        ("src/your_service_name/main.py", False),
-        ("charts/your-service-name/values.yaml", False),
+        ("src/app/main.py", False),
+        ("charts/app/values.yaml", False),
         ("frontend/app/page.tsx", False),
     ],
 )

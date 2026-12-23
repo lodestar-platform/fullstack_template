@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 
-from your_service_name.backend.logging.correlation import (
+from app.backend.logging.correlation import (
     NO_REQUEST_ID,
     RequestIdFilter,
     generate_request_id,
