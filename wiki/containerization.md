@@ -54,7 +54,7 @@ flowchart TB
 |------------|---------|-----------|------|
 | `Dockerfile.backend` | FastAPI + Uvicorn | `debian:13-slim` (build), distroless `python3-debian13` (runtime) | 8000 |
 | `Dockerfile.frontend` | Next.js standalone | `node:26-trixie-slim` (build), distroless `nodejs26-debian13` (runtime) | 3000 |
-| `Dockerfile.frontend-astro` | static Astro site served by a small Caddy (not deployed by the chart yet) | `node:26-trixie-slim` (site), `golang` (server), distroless `static-debian13` (runtime) | 3000 (`PORT`, set from `FRONTEND_PORT`), health `/healthz` |
+| `Dockerfile.frontend-astro` | static Astro site served by a small Caddy (deployed with `frontend.kind: astro`) | `node:26-trixie-slim` (site), `golang` (server), distroless `static-debian13` (runtime) | 3000 (`PORT`, set from `FRONTEND_PORT`), health `/healthz` |
 | `Dockerfile.waf` | Envoy + Coraza Wasm (optional) | `debian:13-slim` (fetch and check the Wasm), distroless `envoyproxy/envoy` (runtime) | `waf.service.port` (8080), health `waf.health.port` (8090) |
 
 Each Dockerfile declares its distroless runtime base once (`runtime-base`, by digest), and its runtime stage
