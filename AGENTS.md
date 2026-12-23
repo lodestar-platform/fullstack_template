@@ -31,8 +31,8 @@ Adapt the placeholder before running the app for real:
 
 ## Mandatory rules (each with a why)
 
-1. **Never hard-code the service name or ports** — use `your-service-name` and env/Helm values (the Python package is `app`, fixed). A
-   literal name or port is a landmine for the next adopter. [`CONVENTIONS.md`](./CONVENTIONS.md#1-the-service-name-is-a-placeholder-never-a-literal)
+1. **Never hard-code a real name, host or port** — code uses the fixed internal names (`app`, `charts/app`); identity lives in `project.yaml`, the environment values and the GitHub settings. A
+   literal name or port is a landmine for the next adopter. [`CONVENTIONS.md`](./CONVENTIONS.md#1-code-uses-the-fixed-names-identity-lives-in-a-few-files)
 2. **Put each concern in its layer** (backend: routers → schemas → services → models → repos). Reach
    past a layer and you make the service un-swappable. [`CONVENTIONS.md`](./CONVENTIONS.md#2-one-concern-per-layer-backend)
 3. **One source of truth per fact** — never duplicate a command, version, or path; a doc links, it
@@ -57,7 +57,7 @@ Adapt the placeholder before running the app for real:
 
 ## Known pitfalls
 
-- **A real name in a new file/path/doc** — `your-service-name` must stay a placeholder; the Python package is `app`.
+- **A real name in a new file/path/doc** — use `app` in code and `<release>` in docs; the name belongs in `project.yaml`.
 - **Hard-coded ports/hosts** (`:8000`, `localhost`) in code or CI — read them from the env var.
 - **Editing the eight frozen `infra/security/*.sh` scripts** (incl. `_helpers.sh`) to add a scanner — use `infra/security/local/`; a fix to one is made only with the pinned blob ids and a CHANGELOG Security or Changed entry.
 - **Putting a push/sign/attest CI job in a PR run** — gate it to `main` and `v*` tags. (The `images` check job builds into the local daemon only and must stay on pull requests; gating it away drops the gate silently.)

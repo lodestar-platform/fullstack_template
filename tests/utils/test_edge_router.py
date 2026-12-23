@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The test-only edge router: longest-prefix routing, 404 without a route, headers unchanged."""
 
 from __future__ import annotations

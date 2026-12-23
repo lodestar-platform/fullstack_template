@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Graceful shutdown on the kind cluster fst: delete a backend or frontend Pod under steady load and
 no request fails (wiki/infrastructure.md, Workloads: rollout, resources and shutdown).

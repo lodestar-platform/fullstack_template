@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Trusted client-IP resolution: one resolver, one trust list, outermost in the stack.
 
 Behind the gateway (and, in the Tunnel edge mode, ``cloudflared``) the TCP peer is a proxy Pod, so

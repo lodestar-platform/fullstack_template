@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """docs_shell_lint.py: the shell blocks of the setup guides must paste safely into zsh and bash.
 
 Checks every fenced ```bash, ```sh, ```zsh and ```shell block of the given Markdown files

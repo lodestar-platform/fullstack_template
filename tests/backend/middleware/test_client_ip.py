@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Client-IP resolution: every branch of the algorithm, and the ASGI wiring around it."""
 
 from __future__ import annotations

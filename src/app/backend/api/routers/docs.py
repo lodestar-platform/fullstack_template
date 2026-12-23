@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 The interactive API docs (Swagger UI): the page at ``docs_url`` and its init script beside it.
 

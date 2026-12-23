@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """RATE_LIMIT_STORAGE: schemes, the secret URL, the timeout and the production plaintext rule."""
 
 from __future__ import annotations

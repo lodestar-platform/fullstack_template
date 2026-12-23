@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Verify a JWT against a JWKS: the checks the ``oidc`` mode relies on.
 

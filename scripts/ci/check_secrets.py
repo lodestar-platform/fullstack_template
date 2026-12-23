@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """check_secrets.py: find real values in the Secrets of a chart's templates.
 
 Called by check-secrets.sh, which lists the YAML and .tpl files (NUL-separated, on stdin) and

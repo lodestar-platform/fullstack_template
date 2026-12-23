@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. The first step is in place (`project.yaml`); the code names change in 5.0.
+Accepted. Both steps are in place: `project.yaml` since a 4.x release, the fixed internal names in 5.0.
 
 ## Date
 
@@ -28,13 +28,17 @@ It comes in two steps.
    taken from `project.yaml` must contain the chart's name, because the chart builds its object names from both;
    another one stops before anything is contacted.
 2. In 5.0: Kubernetes names come from the release name alone, the package and the chart are renamed to `app`, and
-   adoption stops renaming files. The first part is in place: object names, the `app.kubernetes.io/name` label and
+   adoption stops renaming files. Object names, the `app.kubernetes.io/name` label and
    an unset `serviceAccount.name` are the release name (`fullnameOverride`, `nameOverride` and
    `serviceAccount.name` override them), and local images are `backend`, `frontend`, `frontend-astro` and `waf`.
    A name from `project.yaml` no longer has to contain the chart's; only the template's placeholder in an adopted
    repository (`.template-version`) is refused. The upgrade guard of the deploy also stops on a changed selector or ServiceAccount.
    Adoption moves and renames no file: it writes the identity into the files of
-   [`infra/adapt/identity-files.txt`](../../infra/adapt/identity-files.txt).
+   [`infra/adapt/identity-files.txt`](../../infra/adapt/identity-files.txt). Code and docs do not name the project
+   (docs write `<release>`), and a test holds that.
+
+5.0 makes two more renames while it is a major release anyway: the environment `production` is `prod`, with no
+alias, and the Next.js source folder is `frontend-nextjs/`, beside `frontend-astro/`.
 
 ## Consequences
 
@@ -43,7 +47,10 @@ It comes in two steps.
 - Bad: a value that identifies the project (a host, an image name) is written into each environment's values file.
 - Bad: each workflow job that needs the name resolves it in a step after its checkout, because a workflow's `env`
   cannot read a file.
-- Bad: 5.0 is a major upgrade with a guide of its own.
+- Bad: 5.0 is a major upgrade with [a guide of its own](../upgrade-to-v5.md). A copy adopted with 4.x renamed
+  files, so [`infra/adapt/upgrade-merge.sh`](../../infra/adapt/upgrade-merge.sh) adopts the old and the new release
+  on branches of their own before the merge.
+- Bad: the renamed environment starts in a new, empty namespace, so its data is moved first.
 
 ## Alternatives considered
 

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The opt-in CSP report endpoint: formats, limits, problems, and what reaches the log."""
 
 from __future__ import annotations

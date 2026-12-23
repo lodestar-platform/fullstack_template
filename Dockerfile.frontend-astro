@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # Frontend — static Astro site, served by a small Caddy built from source (wiki/adr/0049-small-caddy-build-for-the-static-frontend.md)
 # ===================================================================
 

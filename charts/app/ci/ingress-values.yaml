@@ -2,6 +2,6 @@
 edge:
   mode: ingress
   ingress:
-    tlsSecretName: your-service-name-tls
+    tlsSecretName: myservice-tls
   # Required in this mode: the namespace the Ingress controller runs in (the NetworkPolicy peer).
   namespaceSelector: {kubernetes.io/metadata.name: ingress-controller}

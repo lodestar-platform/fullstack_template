@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """replay_results.py: what act's log says about each job of a replay, said honestly.
 
 `classify` reads the events of act's `--json` log and the jobs that `ci-replay.sh plan` names, and

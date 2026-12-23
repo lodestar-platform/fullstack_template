@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """No script or kind test builds an object's name from the release's: fullnameOverride changes what
 the chart calls its objects, so they take the name from the release's manifest or from
 lib_release_fullname."""

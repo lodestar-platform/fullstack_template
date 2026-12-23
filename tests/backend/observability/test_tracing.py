@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Opt-in tracing: spans, exclusions, what is (not) captured, one trace id, failing exporters."""
 
 from __future__ import annotations

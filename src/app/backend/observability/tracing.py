@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Opt-in OpenTelemetry tracing over OTLP/HTTP (``TRACING_ENABLED``, default off).
 

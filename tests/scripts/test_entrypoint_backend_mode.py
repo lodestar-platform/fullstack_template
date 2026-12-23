@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """`entrypoint.sh --mode backend` (the default mode) starts without a frontend build."""
 
 from __future__ import annotations

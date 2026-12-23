@@ -1,5 +1,7 @@
 # DAST + WAF — OpenShift Local Deploy/Test Runbook
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 > **When to use:** to go beyond the advisory OWASP ZAP baseline that
 > [`dast.yml`](../.github/workflows/dast.yml) runs after each release.
 > This runbook stands up the service on a local OpenShift (via `openshift-local`
@@ -54,20 +56,20 @@ Use the chart's env values so namespace/image/secret resolve from one source
 (see `wiki/local-development-minikube.md` for the `make`/script equivalents):
 
 ```bash
-scripts/k8s-bootstrap.sh qa --release your-service-name --values ~/platform-config/bootstrap-values-qa.yaml | kubectl diff -f -   # the namespaces (admin, once)
-scripts/k8s-bootstrap.sh qa --release your-service-name --values ~/platform-config/bootstrap-values-qa.yaml | kubectl apply -f -
-helm install your-service-name ./charts/app \
-  --namespace your-service-name-qa \
+scripts/k8s-bootstrap.sh qa --release <release> --values ~/platform-config/bootstrap-values-qa.yaml | kubectl diff -f -   # the namespaces (admin, once)
+scripts/k8s-bootstrap.sh qa --release <release> --values ~/platform-config/bootstrap-values-qa.yaml | kubectl apply -f -
+helm install <release> ./charts/app \
+  --namespace <release>-qa \
   -f charts/app/values.qa.yaml
-helm status your-service-name -n your-service-name-qa          # wait for READY (migration Job + workloads)
+helm status <release> -n <release>-qa          # wait for READY (migration Job + workloads)
 ```
 
 Get a reachable URL:
-- **minikube/kind (Ingress):** `minikube service your-service-name-backend -n your-service-name-qa --url`
+- **minikube/kind (Ingress):** `minikube service <release>-backend -n <release>-qa --url`
   or `minikube tunnel` + the ingress host; or `kubectl port-forward
-  svc/your-service-name-backend -n your-service-name-qa 8000:8000` for API-only.
-- **openshift-local (Route):** `oc create route edge --service=your-service-name-backend
-  -n your-service-name-qa` then `oc get route` for the host.
+  svc/<release>-backend -n <release>-qa 8000:8000` for API-only.
+- **openshift-local (Route):** `oc create route edge --service=<release>-backend
+  -n <release>-qa` then `oc get route` for the host.
 
 Smoke-check the target first:
 ```bash
@@ -112,9 +114,9 @@ It is **off by default** — enable it and confirm it protects without breaking 
 traffic:
 
 ```bash
-helm upgrade your-service-name ./charts/app -n your-service-name-qa --server-side=true --force-conflicts \
+helm upgrade <release> ./charts/app -n <release>-qa --server-side=true --force-conflicts \
   -f charts/app/values.qa.yaml --set waf.enabled=true
-helm status your-service-name -n your-service-name-qa        # wait for the WAF pod to be READY
+helm status <release> -n <release>-qa        # wait for the WAF pod to be READY
 ```
 
 > The WAF runs this repository's own image (`images.waf`, built from `Dockerfile.waf`:
@@ -167,7 +169,7 @@ Validate each with `kubectl get pol` / `helm test` and a deliberate violation.
 ## 6. Teardown
 
 ```bash
-helm uninstall your-service-name -n your-service-name-qa
+helm uninstall <release> -n <release>-qa
 openshift-local stop        # or: minikube delete / kind delete cluster
 ```
 

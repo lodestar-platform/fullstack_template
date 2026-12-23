@@ -19,8 +19,8 @@ NOTES prints the tunnel route table on the root host only:
       Gateway and Ingress modes match (exact paths first, then the longest prefix, the catch-all last), so keep
       each host's lines in this order, and create the host's Access application first.
       Cloudflare terminates TLS for the public hostnames; the hop from cloudflared to the Service is http:
-        your-service-name.your-domain.example        ^/api(/|$)               http://svc-backend.app.svc.cluster.local:8000
-        your-service-name.your-domain.example        (empty)                  http://svc-frontend.app.svc.cluster.local:3000
+        myservice.your-domain.example                ^/api(/|$)               http://svc-backend.app.svc.cluster.local:8000
+        myservice.your-domain.example                (empty)                  http://svc-frontend.app.svc.cluster.local:3000
 
       Port-forward the backend API locally:
         kubectl -n app port-forward svc/svc-backend 8000:8000
@@ -46,8 +46,8 @@ an api host adds the backend routes on it, and no frontend route:
       Gateway and Ingress modes match (exact paths first, then the longest prefix, the catch-all last), so keep
       each host's lines in this order, and create the host's Access application first.
       Cloudflare terminates TLS for the public hostnames; the hop from cloudflared to the Service is http:
-        your-service-name.your-domain.example        ^/api(/|$)               http://svc-backend.app.svc.cluster.local:8000
-        your-service-name.your-domain.example        (empty)                  http://svc-frontend.app.svc.cluster.local:3000
+        myservice.your-domain.example                ^/api(/|$)               http://svc-backend.app.svc.cluster.local:8000
+        myservice.your-domain.example                (empty)                  http://svc-frontend.app.svc.cluster.local:3000
         svc-api.example.org                          ^/api(/|$)               http://svc-backend.app.svc.cluster.local:8000
 
       Port-forward the backend API locally:

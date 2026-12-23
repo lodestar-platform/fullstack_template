@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # WAF — Envoy with the Coraza proxy-wasm filter (OWASP CRS embedded), the optional third image
 # ===================================================================
 # Every input is pinned: the two base images by digest, the Coraza release asset by version and

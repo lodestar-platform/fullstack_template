@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Single source for the SQLite fallback location.
 
 The template's SQLite fallback (used when neither ``TEST_DATABASE_URL`` nor

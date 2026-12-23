@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """project_root in an installed layout: no marker above the module, so fall back to the cwd."""
 
 from __future__ import annotations

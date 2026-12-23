@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The spelling check of the live header test, on stub servers (no stack needed)."""
 
 from __future__ import annotations

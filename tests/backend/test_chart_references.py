@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Every reference in a render points to an object of the same render, whatever the release is
 called and whichever name is overridden; what comes from outside is listed here by name. Two
 releases of one namespace share no object and select none of each other's Pods. Offline: helm

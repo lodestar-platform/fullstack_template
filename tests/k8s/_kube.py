@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The helpers the kind tests share: fst's kubeconfig only, its one context, and a kubectl pinned
 for the server (tools/kind-nodes.tsv). Not a test module (pytest collects test_*.py only)."""
 

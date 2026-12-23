@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The migration runner keeps the production database checks, and only those.
 
 The chart's Job passes ENV and the database settings but not the app's other settings, so the full

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Every timestamp is timezone-aware UTC: loaded values carry UTC, naive binds are refused."""
 
 from __future__ import annotations

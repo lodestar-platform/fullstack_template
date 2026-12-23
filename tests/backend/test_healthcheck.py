@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The container's HEALTHCHECK probe: stdlib only, 0 on a 2xx and 1 on anything else."""
 
 from __future__ import annotations

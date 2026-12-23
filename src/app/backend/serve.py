@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Backend launcher: serve the FastAPI app with Uvicorn, in this one process.
 
 Run as ``python -m app.backend.serve`` (the container's command). One process per

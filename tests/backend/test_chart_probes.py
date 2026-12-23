@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Liveness and startup are process-only; only readiness checks the database schema."""
 
 from __future__ import annotations

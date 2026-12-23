@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """`make test` runs the unit, integration and e2e suites, not the live or the contract one."""
 
 from __future__ import annotations

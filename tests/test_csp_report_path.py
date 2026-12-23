@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The CSP report path is spelt in three places; they must agree."""
 
 from __future__ import annotations

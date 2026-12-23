@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """frontend.kind=none: the chart renders no frontend and nothing that points at one.
 
 Every values file and every edge mode is rendered with the kind set to none, with the options

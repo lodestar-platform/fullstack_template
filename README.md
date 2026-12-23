@@ -126,6 +126,8 @@ step by step, in [Local Deployment (minikube)](wiki/local-development-minikube.m
 
 ### C) Kubernetes deployment (production)
 
+`<release>` is the project's release name, `name` in [`project.yaml`](project.yaml): put yours in its place.
+
 ```bash
 # The release workflow builds, signs and pushes the images (ghcr.io/<owner>/<repo>/backend, …/frontend, …/waf)
 # and deploys them by digest with scripts/ci/deploy-env.sh (wiki/ci-cd.md#deploy-chain). By hand:
@@ -135,14 +137,14 @@ step by step, in [Local Deployment (minikube)](wiki/local-development-minikube.m
 scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml | kubectl diff -f -
 scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml | kubectl apply -f -
 # Production refuses an image without a digest (the release's image-digests.env has them)
-helm upgrade --install your-service-name ./charts/app --server-side=true --force-conflicts \
+helm upgrade --install <release> ./charts/app --server-side=true --force-conflicts \
   -f ./charts/app/values.prod.yaml \
-  --namespace your-service-name-prod --wait --wait-for-jobs \
+  --namespace <release>-prod --wait --wait-for-jobs \
   --set images.backend.digest=sha256:<backend digest> --set images.frontend.digest=sha256:<frontend digest>
 
 # Verify rollout
-kubectl -n your-service-name-prod rollout status deployment/your-service-name-backend
-kubectl -n your-service-name-prod rollout status deployment/your-service-name-frontend
+kubectl -n <release>-prod rollout status deployment/<release>-backend
+kubectl -n <release>-prod rollout status deployment/<release>-frontend
 ```
 
 ### D) Docker Compose (full local stack)
@@ -183,14 +185,14 @@ flowchart TB
       IC["Gateway, Ingress controller or cloudflared"]
     end
 
-    subgraph AppNS["your-service-name"]
+    subgraph AppNS["app"]
       BE["Backend Deployment<br/>2-10 replicas (HPA)"]
       FE["Frontend Deployment<br/>2-5 replicas (HPA)"]
       BS["Backend Service :8000"]
       FS["Frontend Service :3000"]
     end
 
-    subgraph DBNS["your-service-name-db"]
+    subgraph DBNS["app-db"]
       PG[("PostgreSQL<br/>StatefulSet or External")]
     end
   end

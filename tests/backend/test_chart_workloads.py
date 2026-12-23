@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The chart's workloads: one source for ports and probe paths, rolling updates, resources and
 graceful shutdown. Offline: the chart is rendered with helm and the objects are checked."""
 

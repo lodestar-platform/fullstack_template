@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # The response headers and cache rules every frontend must meet. The live header test reads it.
 # `headers`: name to exact value. `csp`: the directives both frontends share; each frontend adds
 # its own `script-src` and `style-src`. `cache`: Cache-Control values by kind of response.

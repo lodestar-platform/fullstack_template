@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Body-size limit and trusted hosts: problem bodies, request ids, probe exemptions."""
 
 from __future__ import annotations

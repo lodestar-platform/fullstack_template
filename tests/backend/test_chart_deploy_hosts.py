@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The Host the deploy scripts send through a port-forward is one the rendered chart accepts."""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ SCRIPTS = {
     "scripts/ci/deploy-env.sh": "fullname",
     "scripts/e2e.sh": "FULLNAME",
 }
-RELEASE = "your-service-name"
+RELEASE = "myservice"
 
 
 def _backend_service(script: str, release_var: str) -> str:

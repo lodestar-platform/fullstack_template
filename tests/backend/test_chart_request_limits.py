@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The chart renders ALLOWED_HOSTS; the body limit lives in the backend, not at the edge."""
 
 from __future__ import annotations

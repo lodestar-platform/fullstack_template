@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """X-Request-Id validation, traceparent parsing and propagation into the logs."""
 
 from __future__ import annotations

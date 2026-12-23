@@ -14,7 +14,7 @@ an api host adds a rule with the backend routes only:
       namespace: app
     spec:
       rules:
-        - host: your-service-name.your-domain.example
+        - host: myservice.your-domain.example
           http:
             paths:
               - backend:
@@ -57,7 +57,7 @@ derives the one host rule from the routes list:
       namespace: app
     spec:
       rules:
-        - host: your-service-name.your-domain.example
+        - host: myservice.your-domain.example
           http:
             paths:
               - backend:

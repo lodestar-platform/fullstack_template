@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The helm test hooks (templates/tests) render only with tests.enabled: no dev, qa or prod
 release carries them, local does, and with every option on they meet the restricted profile."""
 

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The Makefile's deploy variables (DEPLOY_ENV, DEPLOY_RELEASE, DEPLOY_VALUES, DEPLOY_ARGS) and the
 HELM_* names that still work for one minor release (NAMING.md class B): the new name wins, an old
 name alone is used and prints one warning, neither gives the default."""

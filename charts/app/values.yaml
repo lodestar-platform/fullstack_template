@@ -1,5 +1,5 @@
 # =============================================================================
-# values.yaml — single source of truth for the your-service-name chart.
+# values.yaml — single source of truth for the <release> chart.
 #
 # Every environment overrides only what differs, via `values.<env>.yaml` (`helm upgrade --install
 # --server-side=true --force-conflicts -f charts/app/values.dev.yaml`).
@@ -38,7 +38,7 @@ global:
 
 namespaces:
   # App namespace is .Release.Namespace; the db namespace is derived:
-  #   db namespace = <.Release.Namespace>-<dbSuffix> (e.g. your-service-name-dev-db)
+  #   db namespace = <.Release.Namespace>-<dbSuffix> (e.g. <release>-dev-db)
   dbSuffix: db
   # The app namespace's `tier` label, which the database's NetworkPolicy admits
   # (db-network-policy.yaml). The bootstrap stamps the same value (infra/k8s/bootstrap, appTier; a
@@ -772,7 +772,7 @@ monitoring:
     # metrics backend (the chart renders no Certificate). `namespaces` is a regex on the
     # Certificate's namespace, empty for the release namespace; in gateway mode the TLS
     # Certificates often live in the Gateway's namespace, so add it (for example
-    # "your-service-name-prod|gateway-system"). The series come from cert-manager's own scrape,
+    # "<release>-prod|gateway-system"). The series come from cert-manager's own scrape,
     # so the Certificate's namespace is in exported_namespace (gmp:
     # monitoring.gmp.objectNamespaceLabel), or in `namespace` when the scrape honours the series'
     # labels: the alerts read either, with cert-manager as installed. The regex must not match

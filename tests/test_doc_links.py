@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Every relative link in the wiki resolves: its file exists and its #anchor names a heading there
 (GitHub's anchor, with -1, -2, ... for a repeated heading). Links inside code are not links."""
 

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The make targets renamed to their NAMING.md names (class B): each old name prints one warning,
 then runs the new target; the new name prints none; plain `make` prints the help."""
 

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Readiness checks, read-only, that the database schema matches the release; liveness never does.
 
 Real Alembic revisions on SQLite: the script directory is a throwaway one, so a database can be

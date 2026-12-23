@@ -173,8 +173,9 @@ forms, because an identifier cannot hold a hyphen and a Kubernetes name cannot h
 | `your-service-name` (kebab) | the Helm release name (and so the Kubernetes objects), published image names, config `match:` values, slugs (the chart and its folder are `app` in every project) | `HELM_RELEASE` default |
 
 The adapter derives the kebab form from the snake form (`_` becomes `-`), so the adopter picks one name. A name
-that identifies a project goes into one of the listed files, in the kebab form; code, scripts and other docs never need
-it (they read `project.yaml` or the release name). There is no repository prefix on variables, targets or functions
+that identifies a project goes into one of the listed files, in the kebab form. Code uses the fixed internal names;
+identity lives in `project.yaml`, the environment values and the GitHub settings. Scripts read `project.yaml` or the
+release name, and other docs write `<release>`. There is no repository prefix on variables, targets or functions
 (no `TEMPLATE_`): the service name is not a prefix either.
 
 ## Names that stay as they are, and why

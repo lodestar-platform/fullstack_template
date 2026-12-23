@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The backend's keep-alive must outlive the gateway's upstream idle timeout.
 
 If Uvicorn closes an idle connection first, the proxy can reuse it in the same instant and

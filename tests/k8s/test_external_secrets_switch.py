@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 A live release switched from the chart's own Secret to the External Secrets Operator, on the kind
 cluster fst (CHANGELOG.md, Upgrading; wiki/gke-cluster-setup.md, External Secrets).

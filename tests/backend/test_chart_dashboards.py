@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The chart's Grafana dashboards (charts/app/dashboards/*.json).
 
 Each parses, has a stable unique uid, takes its datasource from the `datasource` variable, carries

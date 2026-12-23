@@ -1244,13 +1244,13 @@ mask_conn() {
 #   DEPLOY_RELEASE (default: the name in project.yaml) is the release name, and the
 #     chart names every object after it (<release>-backend, -secret, -db-credentials,
 #     …) unless fullnameOverride is set (lib_release_fullname).
-#   app namespace = <DEPLOY_RELEASE>-<env>      (e.g. your-service-name-dev)
-#   db  namespace = <DEPLOY_RELEASE>-<env>-db   (e.g. your-service-name-dev-db)
+#   app namespace = <DEPLOY_RELEASE>-<env>      (e.g. <release>-dev)
+#   db  namespace = <DEPLOY_RELEASE>-<env>-db   (e.g. <release>-dev-db)
 #
 # The chart derives the db namespace as <.Release.Namespace>-db (namespaces.dbSuffix),
 # so these match exactly the namespaces scripts/k8s-bootstrap.sh creates for <env>.
-#   lib_helm_ns app dev   ->   your-service-name-dev
-#   lib_helm_ns db  dev   ->   your-service-name-dev-db
+#   lib_helm_ns app dev   ->   <release>-dev
+#   lib_helm_ns db  dev   ->   <release>-dev-db
 # ---------------------------------------------------------------------------
 lib_helm_ns() {
   local role="${1:-}" env="${2:-}"
@@ -1675,8 +1675,9 @@ _lib_lock_dir() {
 }
 
 # run_lock NAME (S46) — a non-blocking per-target lock for a script that changes shared state.
-# The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/your-service-name-locks,
-# $TMPDIR/your-service-name-locks, $HOME/.cache/your-service-name/locks (_lib_lock_dir: resolved physically, yours,
+# The lock file is NAME.lock in the first safe directory of $XDG_RUNTIME_DIR/<release>-locks,
+# $TMPDIR/<release>-locks, $HOME/.cache/<release>/locks (<release> is the name in project.yaml,
+# app when it cannot be read; _lib_lock_dir: resolved physically, yours,
 # mode 700, an inherited setgid bit is fine, real parent yours or root's with the sticky bit, and not writable by group
 # or others unless it has the sticky bit); an unsafe one is skipped with a ⚠
 # line, and if none is safe: exit 2 naming the fix. A symlinked lock file is refused too. Once
@@ -1707,9 +1708,11 @@ run_lock() {
   command -v flock >/dev/null 2>&1 || {
     fail "missing tool: flock; install util-linux (flock)"; exit 127
   }
-  local dir file fd wfd line pid cmd cand xdg="${XDG_RUNTIME_DIR:-}"
+  local dir file fd wfd line pid cmd cand xdg="${XDG_RUNTIME_DIR:-}" project
+  # A lock never fails on project.yaml: without a readable name the directory is app's.
+  project="$(lib_project_name "${LIB_REPO_ROOT}/project.yaml" 2>/dev/null)" || project=app
   dir=""
-  for cand in "${xdg:+${xdg}/your-service-name-locks}" "${TMPDIR:+${TMPDIR}/your-service-name-locks}" "${HOME:+${HOME}/.cache/your-service-name/locks}"; do
+  for cand in "${xdg:+${xdg}/${project}-locks}" "${TMPDIR:+${TMPDIR}/${project}-locks}" "${HOME:+${HOME}/.cache/${project}/locks}"; do
     [[ -n "${cand}" ]] || continue
     if _lib_lock_dir "${cand}"; then
       dir="${REPLY}"; break

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The chart ships two workloads, backend and frontend: the Next.js server serves its own assets."""
 
 from __future__ import annotations

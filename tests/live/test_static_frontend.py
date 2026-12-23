@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Live tests of the static frontend (FRONTEND_KIND=astro), through the edge router.
 

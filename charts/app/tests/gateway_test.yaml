@@ -37,7 +37,7 @@ tests:
           value: app
       - equal:
           path: spec.hostnames
-          value: [your-service-name.your-domain.example]
+          value: [myservice.your-domain.example]
       - equal:
           path: spec.parentRefs
           value:
@@ -237,7 +237,7 @@ tests:
         template: httproute.yaml
       - equal:
           path: spec.hostnames
-          value: [your-service-name.your-domain.example]
+          value: [myservice.your-domain.example]
         template: httproute.yaml
         documentIndex: 0
       - equal:
@@ -258,7 +258,7 @@ tests:
         template: httproute.yaml
       - equal:
           path: spec.hostnames
-          value: [your-service-name.your-domain.example]
+          value: [myservice.your-domain.example]
         template: httproute.yaml
         documentIndex: 0
 

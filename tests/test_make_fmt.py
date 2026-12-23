@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """`make fmt` is the rewriting half of `make check`: each read-only check swapped for its twin."""
 
 from __future__ import annotations

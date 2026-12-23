@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 SAMPLE/REFERENCE: SQLAlchemy 2.0 declarative base and Item model.
 

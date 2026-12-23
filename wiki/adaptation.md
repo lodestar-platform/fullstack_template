@@ -17,7 +17,7 @@ How to adopt the template for your own service.
 
 ## Overview
 
-The template ships with placeholders (the name `your-service-name`, the domain `your-domain.example`). Adoption writes
+The template ships with placeholders (a name in `project.yaml`, the domain `your-domain.example`). Adoption writes
 your own values into the few files that hold them; the Python package is `app`, the chart `charts/app`, and both keep
 their names. Ports are configured separately (environment-driven, no script), see [Configuring Ports](#configuring-ports).
 
@@ -99,8 +99,8 @@ The images' vendor, authors, source and URL labels come from the build: the rele
 `scripts/ci/build-image.sh` pass the repository's owner and URL. `charts/app/Chart.yaml` names no home, source or
 maintainer. The dashboards take their names from the release.
 
-The template's own files still say `your-service-name` in comments and examples. That is the template's text, so an
-upgrade does not conflict on it.
+The rest of the repository does not name the project: code uses the fixed name `app`, and the docs write
+`<release>` for the name in `project.yaml`. That is the template's text, so an upgrade does not conflict on it.
 
 **Cluster structure is a separate, per-cluster layer.** The values that depend on *which cluster*
 you run on — the ingress controller class, the StorageClass, the TLS mode, the CI short image

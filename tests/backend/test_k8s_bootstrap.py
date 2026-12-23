@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The one-time admin bootstrap (scripts/k8s-bootstrap.sh, infra/k8s/bootstrap); the chart's side.
 
 The chart creates no namespace by default (namespaces.create: false) and carries no ResourceQuota or

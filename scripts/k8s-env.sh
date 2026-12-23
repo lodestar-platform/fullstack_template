@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # ===========================================================================
 # k8s-env.sh — Environment lifecycle for the 3-image stack (config-driven)
 # ===========================================================================

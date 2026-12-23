@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Tests for the OpenAPI single-source export (backend/openapi.py).
 
 The committed ``frontend-nextjs/lib/api/openapi.json`` is a generated snapshot of

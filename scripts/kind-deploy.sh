@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # ===========================================================================
 # kind-deploy.sh — deploy and test the chart in the local kind cluster `fst`
 # ===========================================================================

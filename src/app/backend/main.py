@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Minimal FastAPI application wiring routers, middleware, and lifecycle hooks.
 

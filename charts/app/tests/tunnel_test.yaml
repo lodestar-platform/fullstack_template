@@ -26,15 +26,15 @@ tests:
     template: NOTES.txt
     asserts:
       - matchRegexRaw:
-          pattern: 'your-service-name\.your-domain\.example\s+\^/api\(/\|\$\)\s+http://svc-backend.app.svc.cluster.local:8000'
+          pattern: 'myservice\.your-domain\.example\s+\^/api\(/\|\$\)\s+http://svc-backend.app.svc.cluster.local:8000'
       - matchRegexRaw:
-          pattern: 'your-service-name\.your-domain\.example\s+\(empty\)\s+http://svc-frontend.app.svc.cluster.local:3000'
+          pattern: 'myservice\.your-domain\.example\s+\(empty\)\s+http://svc-frontend.app.svc.cluster.local:3000'
       - notMatchRegexRaw:
           pattern: '\^/(docs|openapi)'
       - matchRegexRaw:
-          pattern: '(?s)your-service-name\.your-domain\.example\s+\^/api\(/\|\$\)\s.*\(empty\)\s+http://svc-frontend'
+          pattern: '(?s)myservice\.your-domain\.example\s+\^/api\(/\|\$\)\s.*\(empty\)\s+http://svc-frontend'
       - notMatchRegexRaw:
-          pattern: '(?s)\(empty\)\s+http://[^\n]*\n\s*your-service-name\.your-domain\.example\s'
+          pattern: '(?s)\(empty\)\s+http://[^\n]*\n\s*myservice\.your-domain\.example\s'
       - notMatchRegexRaw:
           pattern: 'svc-api\.example\.org'
       - matchSnapshotRaw: {}
@@ -63,7 +63,7 @@ tests:
       - notMatchRegexRaw:
           pattern: 'svc-api\.example\.org[^\n]*\n[^\n]*svc-api\.example\.org'
       - matchRegexRaw:
-          pattern: 'your-service-name\.your-domain\.example\s+\(empty\)\s+http://svc-frontend'
+          pattern: 'myservice\.your-domain\.example\s+\(empty\)\s+http://svc-frontend'
 
   - it: a custom route shows up in the route table, and the WAF switch moves it
     template: NOTES.txt
@@ -90,9 +90,9 @@ tests:
           - {path: /openapi.json, match: Exact, service: backend}
     asserts:
       - matchRegexRaw:
-          pattern: '(?s)your-service-name\.your-domain\.example\s+\^/openapi\\\.json\$\s.*\^/api/v1\(/\|\$\)\s.*\(empty\)\s+http://svc-frontend'
+          pattern: '(?s)myservice\.your-domain\.example\s+\^/openapi\\\.json\$\s.*\^/api/v1\(/\|\$\)\s.*\(empty\)\s+http://svc-frontend'
       - notMatchRegexRaw:
-          pattern: '(?s)\(empty\)\s+http://svc-frontend[^\n]*\n\s*your-service-name\.your-domain\.example\s+\^'
+          pattern: '(?s)\(empty\)\s+http://svc-frontend[^\n]*\n\s*myservice\.your-domain\.example\s+\^'
       - matchRegexRaw:
           pattern: 'first match wins'
 

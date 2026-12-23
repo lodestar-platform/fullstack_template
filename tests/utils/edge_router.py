@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """A test-only router that sends a path to an upstream by the longest matching prefix.
 
 It stands in for the edge: the chart's ``edge.routes`` decide which service gets a path. No route

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Docs must not carry the invalid `kubectl create job --from=job/...` (CronJob only)."""
 
 from __future__ import annotations
@@ -197,7 +197,8 @@ _UNTRACKED = {
     r"charts/app/values\.secret\.yaml": "a local secrets file, ignored",
     r"path/to/.*": "a placeholder path",
     r".*your-feature.*": "the developer guide's example of a feature to add",
-    r"[\w-]+(\.[\w-]+)*\.example/.*": "a URL on a placeholder host, not a path",
+    # The leading dot: what is left of https://<release>.your-domain.example/...
+    r"\.?[\w-]+(\.[\w-]+)*\.example/.*": "a URL on a placeholder host, not a path",
     r"frontend-nextjs/middleware\.ts": "a troubleshooting entry names an older image's file",
 }
 if not HAS_ASTRO:

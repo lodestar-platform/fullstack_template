@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """End to end: the resolved client IP is what the rate limiter keys on and the logs carry."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """One launcher: every way of starting the backend goes through the serve module."""
 
 from __future__ import annotations

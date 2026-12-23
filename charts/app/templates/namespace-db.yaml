@@ -1,7 +1,7 @@
 {{/*
    Database namespace, rendered only with namespaces.create=true (see namespace-app.yaml; by
    default the admin bootstrap creates it). Derived from the release namespace (e.g.
-   your-service-name-dev-db). Carries the stable `tier: db` label and Pod Security "restricted":
+   <release>-dev-db). Carries the stable `tier: db` label and Pod Security "restricted":
    the PostgreSQL StatefulSet and the backup CronJobs meet it (tests/backend/test_chart_pod_security.py).
 */}}
 {{- if and .Values.namespaces.create (or .Values.postgresql.enabled .Values.externalDatabase.enabled) }}

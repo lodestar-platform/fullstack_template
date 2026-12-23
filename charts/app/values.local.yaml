@@ -42,7 +42,7 @@ edge:
   hosts:
     root: local.your-service.test
   ingress:
-    tlsSecretName: your-service-name-local-tls
+    tlsSecretName: app-local-tls
 
 postgresql:
   enabled: true

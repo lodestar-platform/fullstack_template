@@ -80,14 +80,14 @@ tests:
     asserts:
       - equal:
           path: data.ALLOWED_HOSTS
-          value: your-service-name.your-domain.example,svc-backend,svc-backend.app,svc-backend.app.svc,svc-backend.app.svc.cluster.local,svc-waf
+          value: myservice.your-domain.example,svc-backend,svc-backend.app,svc-backend.app.svc,svc-backend.app.svc.cluster.local,svc-waf
   - it: ALLOWED_HOSTS adds the api host when it is set, and never an empty entry
     template: configmap.yaml
     set: {edge: {hosts: {api: svc-api.example.org}}}
     asserts:
       - equal:
           path: data.ALLOWED_HOSTS
-          value: your-service-name.your-domain.example,svc-api.example.org,svc-backend,svc-backend.app,svc-backend.app.svc,svc-backend.app.svc.cluster.local
+          value: myservice.your-domain.example,svc-api.example.org,svc-backend,svc-backend.app,svc-backend.app.svc,svc-backend.app.svc.cluster.local
       - notMatchRegex:
           path: data.ALLOWED_HOSTS
           pattern: ',,|^,|,$'

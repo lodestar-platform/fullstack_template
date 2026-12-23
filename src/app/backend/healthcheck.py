@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Container HEALTHCHECK probe: ``python -m app.backend.healthcheck``.
 
 Requests ``${HEALTHCHECK_SCHEME:-http}://localhost:${BACKEND_PORT:-8000}/api/${API_VERSION:-v1}/healthz``

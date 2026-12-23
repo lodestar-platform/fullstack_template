@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Importing settings or the migration runner must not build the app; Settings reads ``.env``."""
 
 from __future__ import annotations

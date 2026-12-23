@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Every Pod template the chart renders, in every mode and option, meets the restricted Pod Security
 Standard (https://kubernetes.io/docs/concepts/security/pod-security-standards/, restricted profile).
 

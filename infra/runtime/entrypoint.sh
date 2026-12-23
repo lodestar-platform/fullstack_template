@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 # Central Entrypoint for Local & Container runs
 # Modes: backend | frontend | all
 # - Starts backend (Uvicorn) and/or frontend (Streamlit / Next.js)

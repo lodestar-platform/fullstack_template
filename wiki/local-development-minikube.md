@@ -1,5 +1,7 @@
 # Local Deployment (minikube, optional)
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 > **kind is the default local cluster** and matches CI: `make kind-up`, `make kind-deploy`, the kind tests and
 > `make kind-down`, on the node images in `tools/kind-nodes.tsv`; see
 > [Infrastructure, Local cluster (kind)](./infrastructure.md#local-cluster-kind)
@@ -139,7 +141,7 @@ kubeconfig, used by `make kind-deploy`; see [Infrastructure, Local cluster](./in
 With it, export `KUBECONFIG=.local/kind/kubeconfig` and pass `--name fst` to `kind load` below;
 `make kind-deploy KIND_FRONTEND=astro` deploys the static frontend instead of Next.js):
 ```bash
-kind create cluster --name your-service-name
+kind create cluster --name <release>
 # Multi-node / custom resources: kind create cluster --config kind.yaml
 ```
 
@@ -201,10 +203,10 @@ docker build -t frontend:local -f Dockerfile.frontend .
 eval "$(minikube docker-env)"
 
 # kind: the node is its own container — load the images you just built into it
-kind load docker-image --name your-service-name backend:local
-kind load docker-image --name your-service-name frontend:local
+kind load docker-image --name <release> backend:local
+kind load docker-image --name <release> frontend:local
 
-docker images | grep your-service-name     # confirm the two :local images
+docker images | grep -w local          # confirm the two :local images
 ```
 
 ### ② make
@@ -241,10 +243,10 @@ the app Secret and the `…-db-credentials` Secret from `values.local.yaml` + yo
 
 ```bash
 scripts/k8s-bootstrap.sh local | kubectl apply -f -   # the namespaces (wiki/infrastructure.md)
-helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
   -f charts/app/values.secret.yaml \
-  -n your-service-name-local
+  -n <release>-local
 ```
 
 ### ② make
@@ -279,19 +281,19 @@ make k8s-apply DEPLOY_ENV=local \
 
 ```bash
 # Pods, services, and the one-shot migration job
-kubectl get pods        -n your-service-name-local
-kubectl get svc         -n your-service-name-local
-kubectl get jobs        -n your-service-name-local      # one migration Job per revision, kept 24 hours
-kubectl get pods        -n your-service-name-local-db
+kubectl get pods        -n <release>-local
+kubectl get svc         -n <release>-local
+kubectl get jobs        -n <release>-local      # one migration Job per revision, kept 24 hours
+kubectl get pods        -n <release>-local-db
 
 # Wait for Ready (blocks until the rollout is complete)
 kubectl wait --for=condition=ready pod \
-  -l app.kubernetes.io/name=your-service-name \
-  -n your-service-name-local --timeout=120s
+  -l app.kubernetes.io/name=<release> \
+  -n <release>-local --timeout=120s
 
 # Health checks (the curl needs step 7's port-forward)
 curl http://localhost:8000/api/v1/health
-kubectl exec -n your-service-name-local-db your-service-name-postgresql-0 -- \
+kubectl exec -n <release>-local-db <release>-postgresql-0 -- \
   pg_isready -U app -d service_template
 ```
 
@@ -317,8 +319,8 @@ make k8s-status DEPLOY_ENV=local    # deployments + pods + services + per-servic
 
 ```bash
 # One tunnel per service, in separate terminals (or background with &)
-kubectl port-forward -n your-service-name-local svc/your-service-name-backend  8000:8000
-kubectl port-forward -n your-service-name-local svc/your-service-name-frontend 3000:3000
+kubectl port-forward -n <release>-local svc/<release>-backend  8000:8000
+kubectl port-forward -n <release>-local svc/<release>-frontend 3000:3000
 ```
 
 Then:
@@ -369,7 +371,7 @@ the bare command already lands on the standard ports below:
 ```
 
 > **Cluster notes.** Minikube can open a URL directly
-> (`minikube service your-service-name-backend -n your-service-name-local`) or
+> (`minikube service <release>-backend -n <release>-local`) or
 > expose a NodePort via `minikube ip`. **kind has no `service`** — `kubectl
 > port-forward` (above) is the supported path; a real `LoadBalancer` IP needs
 > metallb, which is usually more setup than local dev needs.
@@ -381,10 +383,10 @@ the bare command already lands on the standard ports below:
 ### ① Manual
 
 ```bash
-kubectl logs -n your-service-name-local -l app.kubernetes.io/component=backend  -f
-kubectl logs -n your-service-name-local -l app.kubernetes.io/component=frontend -f
+kubectl logs -n <release>-local -l app.kubernetes.io/component=backend  -f
+kubectl logs -n <release>-local -l app.kubernetes.io/component=frontend -f
 # Multi-pod tailing (needs `stern`):
-stern -n your-service-name-local your-service-name
+stern -n <release>-local <release>
 ```
 
 ### ② make
@@ -417,12 +419,12 @@ not fatal to the others.
 eval "$(minikube docker-env)"
 # kind: build on the host, then load into the node:
 #   docker build -t backend:local -f Dockerfile.backend .
-#   kind load docker-image --name your-service-name backend:local
+#   kind load docker-image --name <release> backend:local
 docker build -t backend:local -f Dockerfile.backend .   # rebuild the changed one
-kubectl set image deployment/your-service-name-backend \
-  backend=backend:local -n your-service-name-local
-kubectl rollout restart deployment/your-service-name-backend -n your-service-name-local
-kubectl rollout status deployment/your-service-name-backend -n your-service-name-local --timeout=120s
+kubectl set image deployment/<release>-backend \
+  backend=backend:local -n <release>-local
+kubectl rollout restart deployment/<release>-backend -n <release>-local
+kubectl rollout status deployment/<release>-backend -n <release>-local --timeout=120s
 curl http://localhost:8000/api/v1/health
 ```
 
@@ -487,7 +489,7 @@ make smoke-test SMOKE_BASE_URL=http://localhost:8000 -- smoke-test --format juni
 ## Step 11: Manage secrets
 
 Create or update a `generic` Secret from `.env` or `--key` pairs (default name
-`your-service-name-secret`, the chart's own app Secret, so the next `helm upgrade`
+`<release>-secret`, the chart's own app Secret, so the next `helm upgrade`
 writes the chart's keys back); values are masked everywhere, reach kubectl on
 pipes rather than its command line, and `show` lists key names only. A `--key`
 value beats the file's, but it is on the script's command line, where other
@@ -496,9 +498,9 @@ processes can read it: keep secrets in `.env`.
 ### ① Manual
 
 ```bash
-kubectl create secret generic your-service-name-secret \
+kubectl create secret generic <release>-secret \
   --from-env-file=.env \
-  -n your-service-name-local --dry-run=client -o yaml | kubectl apply -f -
+  -n <release>-local --dry-run=client -o yaml | kubectl apply -f -
 ```
 
 ### ② make
@@ -532,7 +534,7 @@ file, and throws the pod away.
 ### ① Manual
 
 ```bash
-kubectl exec -n your-service-name-local-db your-service-name-postgresql-0 -- \
+kubectl exec -n <release>-local-db <release>-postgresql-0 -- \
   pg_dump -U app -d service_template > backup.sql
 ```
 
@@ -556,13 +558,13 @@ make db-backup DEPLOY_ENV=local
 ### ① Manual
 
 ```bash
-helm uninstall your-service-name -n your-service-name-local
+helm uninstall <release> -n <release>-local
 # Helm leaves the namespaces behind on uninstall — delete them explicitly:
-kubectl delete namespace your-service-name-local your-service-name-local-db
+kubectl delete namespace <release>-local <release>-local-db
 # Tear down the cluster:
 minikube stop        # Minikube — preserves state
 minikube delete      # Minikube — removes everything
-kind delete cluster --name your-service-name   # kind — one cluster
+kind delete cluster --name <release>   # kind — one cluster
 kind delete clusters --all                     # kind — everything
 ```
 
@@ -599,7 +601,7 @@ helm install monitoring prometheus-community/kube-prometheus-stack \
   --namespace monitoring --create-namespace \
   --set prometheus.service.type=NodePort --set grafana.service.type=NodePort
 
-kubectl get servicemonitor -n your-service-name-local          # confirm discovery
+kubectl get servicemonitor -n <release>-local          # confirm discovery
 kubectl port-forward -n monitoring svc/monitoring-grafana 8080:80   # kind (Minikube: `minikube service monitoring-grafana -n monitoring`)
 # The stack shortens its Service names, so find Prometheus's with `kubectl get svc -n monitoring`;
 # for the release `monitoring` installed above it is monitoring-kube-prometheus-prometheus
@@ -651,12 +653,12 @@ The WAF is **off by default** (`waf.enabled: false`) — enabling it is a
 
 ```bash
 docker build -t waf:local -f Dockerfile.waf .
-kind load docker-image --name your-service-name waf:local   # kind only
-helm upgrade your-service-name charts/app --server-side=true --force-conflicts \
+kind load docker-image --name <release> waf:local   # kind only
+helm upgrade <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
   -f charts/app/values.secret.yaml \
-  -n your-service-name-local --set waf.enabled=true
-helm status your-service-name -n your-service-name-local   # wait for the WAF pod READY
+  -n <release>-local --set waf.enabled=true
+helm status <release> -n <release>-local   # wait for the WAF pod READY
 ```
 
 Then prove it through a port-forward to the WAF Service (`waf.service.port`, 8080 by
@@ -664,7 +666,7 @@ default). Step 7's forward to the backend Service goes around the WAF. The WAF f
 API surface (`/api`):
 
 ```bash
-kubectl port-forward -n your-service-name-local svc/your-service-name-waf 8080:8080
+kubectl port-forward -n <release>-local svc/<release>-waf 8080:8080
 # ① malicious → expect 403 (blocked)
 curl -s -o /dev/null -w "%{http_code}\n" "http://localhost:8080/api/items?id=1' OR '1'='1"
 curl -s -o /dev/null -w "%{http_code}\n" --data "q=<script>alert(1)</script>" http://localhost:8080/api/search
@@ -709,9 +711,9 @@ reachable deploy plus the full-DAST enhancements, and is the runbook's job.
 ### Pod stuck in `Pending`
 
 ```bash
-kubectl describe resourcequota -n your-service-name-local
+kubectl describe resourcequota -n <release>-local
 kubectl describe node minikube                 # Minikube; kind: `kubectl describe node kind-control-plane`
-minikube stop && minikube start --cpus=4 --memory=4096   # kind: `kind delete cluster --name your-service-name && kind create cluster --name your-service-name`
+minikube stop && minikube start --cpus=4 --memory=4096   # kind: `kind delete cluster --name <release> && kind create cluster --name <release>`
 ```
 
 ### `ImagePullBackOff`
@@ -722,15 +724,15 @@ The `:local` images aren't on the node daemon — rebuild them into it:
 eval "$(minikube docker-env)"                                  # Minikube
 docker build -t backend:local -f Dockerfile.backend .
 minikube image load backend:local            # Minikube
-# kind: build on the host, then `kind load docker-image --name your-service-name backend:local`
+# kind: build on the host, then `kind load docker-image --name <release> backend:local`
 ```
 
 ### `CrashLoopBackOff`
 
 ```bash
-kubectl logs -n your-service-name-local <pod-name> --previous
+kubectl logs -n <release>-local <pod-name> --previous
 # The backend's environment sources and mounted Secret, from its Deployment (the distroless image has no env binary)
-kubectl get deploy -n your-service-name-local your-service-name-backend \
+kubectl get deploy -n <release>-local <release>-backend \
   -o jsonpath='{.spec.template.spec.containers[0].envFrom}{"\n"}{.spec.template.spec.containers[0].env}{"\n"}{.spec.template.spec.volumes}{"\n"}'
 # Migration didn't complete? Re-apply — each upgrade creates a new per-revision Job:
 make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/app/values.secret.yaml"

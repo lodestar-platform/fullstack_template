@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Settings for opt-in tracing: defaults, the required endpoint, ranges, the secret header."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Migrations round trip: upgrade to head, downgrade to base, upgrade to head again.
 
 Runs on whichever database the fixtures selected (SQLite, or PostgreSQL when

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The pool gauges: read from the live pool at scrape time, safe on pools that lack the methods."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The app engine's connect arguments (PostgreSQL only) and the TLS context per mode."""
 
 from __future__ import annotations

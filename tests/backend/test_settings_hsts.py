@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """HSTS_ENABLED: on by default; off where the edge sets HSTS (one source per deployment)."""
 
 from __future__ import annotations

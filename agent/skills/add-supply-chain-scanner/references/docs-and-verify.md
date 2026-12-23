@@ -1,6 +1,6 @@
 # Docs + verify — the "document it" and "verify it" steps
 
-Repo root: `…/your-service-name/`.
+Repo root: the folder that holds `project.yaml`.
 
 ## Document it
 

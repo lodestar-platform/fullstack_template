@@ -1,5 +1,7 @@
 # Cloudflare setup: domains, edge and secure access
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 This guide puts domains in front of the platform with Cloudflare. It covers:
 - choosing the domains and hostnames, and getting them into Cloudflare;
 - a hardened zone, with TLS, DNSSEC, anti-spoofing records, a rate limit and alerts;
@@ -1020,7 +1022,7 @@ Previews live on the lab domain, which is `PREVIEW_DOMAIN` (record it with `cf_r
 
 ```bash
 source ~/cloudflare-setup.env
-printf 'Preview hostname (for example your-service-name-pr-1.%s): ' "${PREVIEW_DOMAIN}"
+printf 'Preview hostname (for example <release>-pr-1.%s): ' "${PREVIEW_DOMAIN}"
 read -r P
 ```
 
@@ -1127,7 +1129,7 @@ The chart prints the routes: in `edge.mode: tunnel` its NOTES hold the route tab
 
 ```bash
 source ~/cloudflare-setup.env
-SERVICE_NAME="your-service-name"
+SERVICE_NAME="<release>"
 ENVIRONMENT="dev"
 EDGE_HOST="${SERVICE_NAME}-${ENVIRONMENT}.${LAB_DOMAIN}"
 .tools/bin/helm install "${SERVICE_NAME}" charts/app --dry-run=client --namespace "${SERVICE_NAME}-${ENVIRONMENT}" -f "charts/app/values.${ENVIRONMENT}.yaml" --set edge.mode=tunnel --set "edge.hosts.root=${EDGE_HOST}" | sed -n '/^NOTES:/,$p'
@@ -1138,8 +1140,8 @@ For production, set `ENVIRONMENT="prod"` and `EDGE_HOST="${SERVICE_NAME}.${DOMAI
 For the default values, the NOTES for dev read as follows (the ports are the chart's defaults, `config.BACKEND_PORT` and `config.FRONTEND_PORT`; always copy yours from NOTES):
 
 ```text
-your-service-name-dev.<lab-domain>   ^/api(/|$)          http://your-service-name-backend.your-service-name-dev.svc.cluster.local:8000
-your-service-name-dev.<lab-domain>   (empty)             http://your-service-name-frontend.your-service-name-dev.svc.cluster.local:3000
+<release>-dev.<lab-domain>   ^/api(/|$)          http://<release>-backend.<release>-dev.svc.cluster.local:8000
+<release>-dev.<lab-domain>   (empty)             http://<release>-frontend.<release>-dev.svc.cluster.local:3000
 ```
 
 **Why the paths look like that.** `cloudflared` turns each published route into an ingress rule whose **path is an unanchored regular expression**, matched against the request path, and the **first matching rule wins**. A bare `/api` would also match `/apix` and `/x/api`. So the chart anchors each route the way Cloudflare matches it:
@@ -1168,13 +1170,13 @@ The form has these fields (the names may differ a little):
 
 | Field | Value |
 |---|---|
-| Subdomain | the first label of the host, for example `your-service-name-dev`. **Never leave it empty:** an empty Subdomain publishes the zone's apex, the domain itself. |
+| Subdomain | the first label of the host, for example `<release>-dev`. **Never leave it empty:** an empty Subdomain publishes the zone's apex, the domain itself. |
 | Domain | `<lab-domain>`, or `<prod-domain>` |
 | Full hostname | filled in by the form from the two fields above: read it and check it is the host of the line |
 | Path | the second column of NOTES, as is; empty for `(empty)` |
 | Service URL | the third column, as is, `http://...` |
 
-Cloudflare creates the host's proxied DNS record with the first route. The path is not stripped: the Service receives the full request path. The list prints a route's path after its host, for example `your-service-name-dev.<lab-domain>/^/api(/|$)`.
+Cloudflare creates the host's proxied DNS record with the first route. The path is not stripped: the Service receives the full request path. The list prints a route's path after its host, for example `<release>-dev.<lab-domain>/^/api(/|$)`.
 
 **Order matters across hosts too.** The dashboard appends every new route at the end of the list. The previews' wildcard route of 9.2 (`*.<lab-domain>`) matches every host of the lab domain, so any host you add after it, with its routes, lands behind it and is swallowed: its traffic goes to the previews' Gateway. After adding each host, open the **Routes** list and check that the wildcard is still last. The list has drag handles: if the wildcard is not last, drag it to the end, then re-check. The same holds for the catch-all of each host against that host's own routes. The anchored paths of the table above make the order of the `^/api(/|$)` routes against each other and against paths like `/apix` irrelevant, and that is all they do: a route with an empty path, or with a wildcard host, matches every request, so those two must stay behind the routes they would swallow. Do not trust the list's order alone: the browser checks below show it.
 

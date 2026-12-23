@@ -5,7 +5,7 @@
 # values.yaml holds no host, so the render takes a placeholder one here (ci/identity.yaml's).
 edge:
   hosts:
-    root: your-service-name.your-domain.example
+    root: myservice.your-domain.example
 images:
   backend:
     digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"

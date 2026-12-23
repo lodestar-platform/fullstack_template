@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The doc-test helper reads Markdown as GitHub does, for the cases the wiki uses."""
 
 from __future__ import annotations

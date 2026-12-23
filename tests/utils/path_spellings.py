@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Other spellings of one path, and a GET that sends them exactly as written.
 
 A client library cleans ``/./items`` or ``//items`` before it sends them, so a test of how a server

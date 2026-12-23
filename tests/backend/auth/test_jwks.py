@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Tests for the JWKS cache (``backend.auth.jwks``): caching, rate limit, staleness."""
 
 from __future__ import annotations

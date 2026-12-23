@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """
 Deprecation and Sunset response headers for a retiring API (see wiki/api-lifecycle.md).
 

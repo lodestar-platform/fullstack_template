@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The Swagger UI page: no inline script, pinned assets with SRI, off when docs are off."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """Pull request previews on the kind cluster fst (wiki/ci-cd.md, "Pull request previews").
 
 Run with ``make kind-preview-test`` after ``make kind-up kind-deploy``; ``make test`` never collects
@@ -31,11 +31,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from tests.k8s import _kube
 from tests.k8s._kube import CHART, KUBECONFIG, ROOT, Kube, Pushed, _run, _tool, deploy_env
 
-SERVICE = "your-service-name-pv"
+SERVICE = "myservice-pv"
 NAMESPACE = f"{SERVICE}-preview"  # deploy-env.sh's and preview-cleanup.sh's preview namespace
 DB_NAMESPACE = f"{NAMESPACE}-db"
 PREVIEW_VALUES = CHART / "values.preview.yaml"
@@ -270,7 +271,8 @@ def test_two_previews_deploy_into_the_one_namespace_and_each_serves_on_its_own_s
         # its own hostname; PREVIEW_DOMAIN is unset
         assert hosts == [f"{release(pr)}.invalid"], hosts
     # Both share the bootstrap's ServiceAccount, which neither release owns.
-    sa = previews.app.get("serviceaccount", "your-service-name")
+    shared = yaml.safe_load(PREVIEW_VALUES.read_text(encoding="utf-8"))["serviceAccount"]["name"]
+    sa = previews.app.get("serviceaccount", shared)
     assert "meta.helm.sh/release-name" not in sa["metadata"].get("annotations", {})
 
 

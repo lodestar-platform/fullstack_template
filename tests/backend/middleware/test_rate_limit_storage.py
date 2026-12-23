@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The async limiter: keys, the storage factory, and failing open when the storage misbehaves."""
 
 from __future__ import annotations

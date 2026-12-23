@@ -1,5 +1,7 @@
 # Getting Started
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Complete guide to setting up, configuring, and running the service template locally and in Kubernetes.
 
 ---
@@ -419,7 +421,7 @@ The steps below deploy with your own cluster and commands; minikube is optional,
 
 ```bash
 # Using kind
-kind create cluster --name your-service-name
+kind create cluster --name <release>
 
 # Using minikube
 minikube start --memory=4096 --cpus=2
@@ -450,14 +452,14 @@ make compose-build-backend compose-build-frontend
 
 # kind: build into the host daemon, then load each :local image into the cluster
 make compose-build-backend compose-build-frontend
-kind load docker-image backend:local --name your-service-name
-kind load docker-image frontend:local --name your-service-name
+kind load docker-image backend:local --name <release>
+kind load docker-image frontend:local --name <release>
 ```
 
 #### 4. Deploy with Helm
 
 > The stack is deployed with the Helm chart (`charts/app/`). Namespaces are per-env
-> (`your-service-name-local` app + `your-service-name-local-db` db); the
+> (`<release>-local` app + `<release>-local-db` db); the
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates both (`k8s-env.sh apply` applies it). For
 > `local`, images are read from the node daemon (bare `:local` tags) and secrets come from
 > `values.local.yaml` — nothing is created by hand.
@@ -468,35 +470,35 @@ kind load docker-image frontend:local --name your-service-name
 
 # Or the raw calls: the admin bootstrap (the namespaces; wiki/infrastructure.md), then Helm
 scripts/k8s-bootstrap.sh local | kubectl apply -f -
-helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
-  -n your-service-name-local
+  -n <release>-local
 ```
 
 #### 5. Access the Service
 
 ```bash
 # Port-forward to frontend
-kubectl -n your-service-name-local port-forward svc/your-service-name-frontend 3000:3000
+kubectl -n <release>-local port-forward svc/<release>-frontend 3000:3000
 
 # Or access via Ingress (if DNS is configured)
-# http://your-service-name-dev.your-domain.example
+# http://<release>-dev.your-domain.example
 ```
 
 #### 6. Verify Deployment
 
 ```bash
 # Check pods are running
-kubectl -n your-service-name-local get pods
+kubectl -n <release>-local get pods
 
 # Check services
-kubectl -n your-service-name-local get svc
+kubectl -n <release>-local get svc
 
 # Check ingress
-kubectl -n your-service-name-local get ingress
+kubectl -n <release>-local get ingress
 
 # View logs
-kubectl -n your-service-name-local logs -l app.kubernetes.io/name=your-service-name -f
+kubectl -n <release>-local logs -l app.kubernetes.io/name=<release> -f
 ```
 
 ---
@@ -513,11 +515,11 @@ To build manually for a private registry, tag with `:latest` so the push step re
 image you just built:
 
 ```bash
-docker build -t <registry>/your-service-name-backend:latest  -f Dockerfile.backend  .
-docker build -t <registry>/your-service-name-frontend:latest -f Dockerfile.frontend .
+docker build -t <registry>/<release>-backend:latest  -f Dockerfile.backend  .
+docker build -t <registry>/<release>-frontend:latest -f Dockerfile.frontend .
 
-docker push <registry>/your-service-name-backend:latest
-docker push <registry>/your-service-name-frontend:latest
+docker push <registry>/<release>-backend:latest
+docker push <registry>/<release>-frontend:latest
 ```
 
 ### 2. Configure Secrets
@@ -535,9 +537,9 @@ scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.y
 scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml | kubectl apply -f -
 # Deploy with Helm by digest. values.prod.yaml holds placeholder digests, which the guard refuses;
 # with waf.enabled, also pass --set images.waf.digest=sha256:<waf digest>.
-helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.prod.yaml \
-  --namespace your-service-name-prod --wait --wait-for-jobs \
+  --namespace <release>-prod --wait --wait-for-jobs \
   --set guards.rejectPlaceholders=true \
   --set images.backend.digest=sha256:<backend digest> --set images.frontend.digest=sha256:<frontend digest>
 ```
@@ -554,16 +556,16 @@ helm upgrade --install your-service-name charts/app --server-side=true --force-c
 
 ```bash
 # Wait for backend rollout
-kubectl -n your-service-name-prod rollout status deployment/your-service-name-backend
+kubectl -n <release>-prod rollout status deployment/<release>-backend
 
 # Wait for frontend rollout
-kubectl -n your-service-name-prod rollout status deployment/your-service-name-frontend
+kubectl -n <release>-prod rollout status deployment/<release>-frontend
 
 # Check HPA
-kubectl -n your-service-name-prod get hpa
+kubectl -n <release>-prod get hpa
 
 # Check PDB
-kubectl -n your-service-name-prod get pdb
+kubectl -n <release>-prod get pdb
 ```
 
 ### 5. Run Database Migrations
@@ -571,8 +573,8 @@ kubectl -n your-service-name-prod get pdb
 Migrations run automatically as a Kubernetes Job on each deployment (one per revision; see [Database operations](./database.md#the-migration-job)). Verify:
 
 ```bash
-kubectl -n your-service-name-prod get jobs
-kubectl -n your-service-name-prod logs job/<release>-your-service-name-migrate-r<revision>
+kubectl -n <release>-prod get jobs
+kubectl -n <release>-prod logs job/<release>-migrate-r<revision>
 ```
 
 ---
@@ -597,20 +599,20 @@ curl -fsS http://127.0.0.1:${FRONTEND_PORT}/
 
 ```bash
 # Backend health via Ingress
-curl -fsS https://your-service-name.your-domain.example/api/v1/health
+curl -fsS https://<release>.your-domain.example/api/v1/health
 
 # Frontend via Ingress
-curl -fsS https://your-service-name.your-domain.example/
+curl -fsS https://<release>.your-domain.example/
 
 # Healthz (always returns ok; the edge routes /api to the backend)
-curl -fsS https://your-service-name.your-domain.example/api/v1/healthz
+curl -fsS https://<release>.your-domain.example/api/v1/healthz
 ```
 
 ### API Docs
 
 Open in browser: `http://127.0.0.1:${BACKEND_PORT}/api/docs`
 
-Or via Ingress: `https://your-service-name.your-domain.example/api/docs`
+Or via Ingress: `https://<release>.your-domain.example/api/docs`
 
 ### Items CRUD
 

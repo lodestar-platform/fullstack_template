@@ -1,5 +1,7 @@
 # Operations Runbook
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 Kubernetes operational procedures for deploying, scaling, debugging, and maintaining the service.
 
 ---
@@ -40,7 +42,7 @@ This runbook covers day-to-day operational tasks for running the service on Kube
 | Item | Value |
 |------|-------|
 | **Cluster** | `<cluster-name>` |
-| **Namespaces** | `your-service-name`, `your-service-name-db` |
+| **Namespaces** | `<release>-<environment>`, `<release>-<environment>-db` |
 | **Edge** | Per `edge.mode`: a Gateway (`edge.gateway.parentRefs`), an Ingress controller, or a tunnel ([Infrastructure, Edge](./infrastructure.md#edge)) |
 | **Monitoring** | Prometheus + Grafana |
 
@@ -51,12 +53,12 @@ This runbook covers day-to-day operational tasks for running the service on Kube
 ### Standard Deployment
 
 > **Deployed with the Helm chart** (`charts/app/`), not `kubectl apply -k`. Namespaces
-> are per-env: app `your-service-name-<environment>`, db `<app-ns>-db`. The
+> are per-env: app `<release>-<environment>`, db `<app-ns>-db`. The
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates both, once per environment; the chart creates none.
 
 ```bash
 # 1. Verify the image is in the registry (or, for local/minikube, built into the node daemon).
-docker pull <registry>/your-service-name:<tag>
+docker pull <registry>/<release>:<tag>
 
 # 2. Deploy + verify the whole stack (secrets → apply → wait → in-cluster checks) in one command.
 #    Reads charts/app/values.<environment>.yaml; the migration runs as a per-revision Job.
@@ -64,10 +66,10 @@ docker pull <registry>/your-service-name:<tag>
 ./scripts/e2e.sh verify --env <environment>          # verify only — read-only, safe to re-run
 
 # 3. Verify the rollout (app ns + db ns). The migration Job (one per revision) is kept for 24 hours.
-kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-backend
-kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-frontend
-kubectl -n your-service-name-<environment> get pods
-kubectl -n your-service-name-<environment>-db get pods        # Postgres
+kubectl -n <release>-<environment> rollout status deployment/<release>-backend
+kubectl -n <release>-<environment> rollout status deployment/<release>-frontend
+kubectl -n <release>-<environment> get pods
+kubectl -n <release>-<environment>-db get pods        # Postgres
 ```
 
 The same by `make`, from your clone ([Make targets](./make-targets.md) lists every target and its variables). `make k8s-deploy` is the full deploy-and-verify path (`scripts/e2e.sh` above, with the same gate); `make k8s-apply` only installs the chart and waits for the services, as `scripts/k8s-env.sh apply`. Both run as your kubectl's current context, so check it first:
@@ -121,14 +123,14 @@ Use the [`deploy-ops`](../.github/workflows/deploy-ops.yml) workflow (Actions ta
 
 ```bash
 # Check the release history
-helm history your-service-name -n your-service-name-<environment>
+helm history <release> -n <release>-<environment>
 
 # Roll back to a revision (omit the number for the previous one). --server-side=true --force-conflicts take back the
 # fields a hand edit changed, as the workflow's rollback does; without it the rollback fails on them.
-helm rollback your-service-name <N> -n your-service-name-<environment> --wait --server-side=true --force-conflicts
+helm rollback <release> <N> -n <release>-<environment> --wait --server-side=true --force-conflicts
 
 # Verify rollback
-kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-backend
+kubectl -n <release>-<environment> rollout status deployment/<release>-backend
 ```
 
 When a deploy's verify or smoke step fails, the job rolls back to the recorded revision by itself. If that rollback fails too, the job says so (`verify or smoke failed ... AND the rollback ... failed too`), prints the last five `helm history` entries and the Pods, and ends with helm's exit status: the release is then in between, and the new revision may still be running. Read `helm history` and the Pods, fix the cause of the rollback's error, then run the rollback above to the last revision that was `deployed` before this deploy.
@@ -142,17 +144,17 @@ On a release that already exists, the deploy (`deploy-env.sh` in CI, and `k8s-en
 Look first at what the cluster holds (the database's namespace is `<release>-<environment>-db`):
 
 ```bash
-helm history your-service-name -n your-service-name-<environment>
-kubectl -n your-service-name-<environment>-db get statefulset,pvc
+helm history <release> -n <release>-<environment>
+kubectl -n <release>-<environment>-db get statefulset,pvc
 ```
 
 **Keep the names** (a changed chart name or name override): put the old names into each deployed environment's `values.<env>.yaml` and deploy again. Not into `values.preview.yaml`, whose releases share one namespace (a preview render refuses `fullnameOverride`), nor into `values.yaml`, which previews read too. `fullnameOverride` is the old prefix of the object names (the StatefulSet's name without `-postgresql`); `nameOverride` is the old value of the Pods' `app.kubernetes.io/name` label, which every workload's selector holds and Kubernetes does not let change; `serviceAccount.name` is the old account, which cloud identity bindings name.
 
 ```yaml
-fullnameOverride: your-service-name
-nameOverride: your-service-name
+fullnameOverride: <release>
+nameOverride: <release>
 serviceAccount:
-  name: your-service-name
+  name: <release>
 ```
 
 **Remove it on purpose** (the database switched off, a volume no longer used): back up first ([PostgreSQL Backup](#postgresql-backup)), then, for a CI deploy, set the variable `ALLOW_STATEFUL_REMOVAL` on the GitHub **environment** that deploys (Settings, Environments, the environment, Variables) to the exact object name, or several separated by commas, and re-run the deploy job. No pattern is accepted (exit 2), and a name the deploy does not remove stops it, so **delete the variable right after that deploy**. By hand: `ALLOW_STATEFUL_REMOVAL=<name> ./scripts/k8s-env.sh apply --env <environment>`. The variable only lets the deploy go on: it deletes no volume, and the claims of a removed StatefulSet stay until you delete them. Kubernetes refuses to change the claim templates of an existing StatefulSet, so a changed template also needs the StatefulSet removed first.
@@ -174,13 +176,13 @@ expand/contract, a database ahead of the code is ready): [Database operations](.
 
 ```bash
 # Check migration job status
-kubectl -n your-service-name-<environment> get jobs -l app.kubernetes.io/component=migration
+kubectl -n <release>-<environment> get jobs -l app.kubernetes.io/component=migration
 
 # View migration logs
-kubectl -n your-service-name-<environment> logs job/<migration-job-name>
+kubectl -n <release>-<environment> logs job/<migration-job-name>
 
 # See why the newest one failed (a failed Job and its Pods are kept)
-kubectl -n your-service-name-<environment> describe job <migration-job-name>
+kubectl -n <release>-<environment> describe job <migration-job-name>
 ```
 
 To re-run a failed migration, **deploy again**: each `helm upgrade` creates a new revision and so a new Job
@@ -190,9 +192,9 @@ Or, for the same revision, delete the failed Job and re-apply that revision's st
 (`<revision>` is the number in the Job's name; `-l` keeps only the migration Job from the manifest):
 
 ```bash
-kubectl -n your-service-name-<environment> delete job <migration-job-name>
-helm get manifest <release> -n your-service-name-<environment> --revision <revision> \
-  | kubectl -n your-service-name-<environment> apply -l app.kubernetes.io/component=migration -f -
+kubectl -n <release>-<environment> delete job <migration-job-name>
+helm get manifest <release> -n <release>-<environment> --revision <revision> \
+  | kubectl -n <release>-<environment> apply -l app.kubernetes.io/component=migration -f -
 ```
 
 
@@ -202,9 +204,9 @@ the same Job name; Helm would adopt the kept, Failed Job and the retry would fai
 this release's Failed migration Jobs before a first install. By hand:
 
 ```bash
-kubectl -n your-service-name-<environment> get jobs \
+kubectl -n <release>-<environment> get jobs \
   -l app.kubernetes.io/component=migration,app.kubernetes.io/instance=<release>
-kubectl -n your-service-name-<environment> delete job <failed-migration-job-name>
+kubectl -n <release>-<environment> delete job <failed-migration-job-name>
 ```
 
 A Pod that stays unready with `reason: schema_behind` or `schema_missing` is waiting for that Job.
@@ -225,10 +227,10 @@ Take a backup before any deploy that migrates. Either path can lose data: a migr
 **A deploy does not remove an addition.** A field the chart doesn't set stays as you added it: an extra object, an added env var, an added ConfigMap key (which the app reads, through `envFrom`). The drift check reports each (`added`, `extra`) on every run until you remove it by hand:
 
 ```bash
-kubectl -n your-service-name-<environment> set env deployment/your-service-name-backend NAME-   # an added env var
-kubectl -n your-service-name-<environment> patch configmap your-service-name-config --type json \
+kubectl -n <release>-<environment> set env deployment/<release>-backend NAME-   # an added env var
+kubectl -n <release>-<environment> patch configmap <release>-config --type json \
   -p '[{"op": "remove", "path": "/data/KEY"}]'                                                  # an added key
-kubectl -n your-service-name-<environment> delete configmap <name>                              # an extra object
+kubectl -n <release>-<environment> delete configmap <name>                              # an extra object
 ```
 
 So a fix made by hand during an incident is temporary, or lingers where you didn't mean it to. To keep it, make it permanent in Git (the environment's `values.<env>.yaml`, or the chart) before the next deploy; otherwise that deploy reverts it, and an addition you no longer need must still be removed by hand.
@@ -241,10 +243,10 @@ A manual scale lasts until the next deploy when the HPA is off (the chart sets `
 
 ```bash
 # Scale backend to 5 replicas
-kubectl -n your-service-name-<environment> scale deployment/your-service-name-backend --replicas=5
+kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=5
 
 # Scale frontend to 3 replicas
-kubectl -n your-service-name-<environment> scale deployment/your-service-name-frontend --replicas=3
+kubectl -n <release>-<environment> scale deployment/<release>-frontend --replicas=3
 ```
 
 ### HPA (Horizontal Pod Autoscaler)
@@ -253,10 +255,10 @@ The HPA automatically scales based on CPU and memory usage:
 
 ```bash
 # Check HPA status
-kubectl -n your-service-name-<environment> get hpa
+kubectl -n <release>-<environment> get hpa
 
 # View HPA details
-kubectl -n your-service-name-<environment> describe hpa your-service-name-backend
+kubectl -n <release>-<environment> describe hpa <release>-backend
 
 # HPA configuration (from the Helm chart, values.<env>.yaml):
 # Backend: 2-10 replicas (CPU 70%, memory 80%)
@@ -269,7 +271,7 @@ PDB ensures minimum availability during voluntary disruptions:
 
 ```bash
 # Check PDB status
-kubectl -n your-service-name-<environment> get pdb
+kubectl -n <release>-<environment> get pdb
 
 # PDB configuration:
 # minAvailable: 1 for both backend and frontend
@@ -285,10 +287,10 @@ Override HPA in these scenarios:
 
 ```bash
 # Temporarily disable HPA (set min=max)
-kubectl -n your-service-name-<environment> scale deployment/your-service-name-backend --replicas=2
+kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=2
 
 # Re-enable HPA
-kubectl -n your-service-name-<environment> autoscale deployment/your-service-name-backend \
+kubectl -n <release>-<environment> autoscale deployment/<release>-backend \
   --min=2 --max=10 --cpu-percent=70
 ```
 
@@ -300,33 +302,33 @@ kubectl -n your-service-name-<environment> autoscale deployment/your-service-nam
 
 ```bash
 # Check all pods
-kubectl -n your-service-name-<environment> get pods
+kubectl -n <release>-<environment> get pods
 
 # Check pod details (including events)
-kubectl -n your-service-name-<environment> describe pod <pod-name>
+kubectl -n <release>-<environment> describe pod <pod-name>
 
 # Check pod logs
-kubectl -n your-service-name-<environment> logs <pod-name>
+kubectl -n <release>-<environment> logs <pod-name>
 
 # Follow logs in real-time
-kubectl -n your-service-name-<environment> logs -f <pod-name>
+kubectl -n <release>-<environment> logs -f <pod-name>
 ```
 
 ### Service Health
 
 ```bash
 # Check services
-kubectl -n your-service-name-<environment> get svc
+kubectl -n <release>-<environment> get svc
 
 # Check endpoints (pods backing services)
-kubectl -n your-service-name-<environment> get endpoints
+kubectl -n <release>-<environment> get endpoints
 
 # The images are distroless (no shell, no curl): each one's own HEALTHCHECK probe
 # Test backend health (calls /api/v1/healthz)
-kubectl -n your-service-name-<environment> exec <backend-pod> -- python -m app.backend.healthcheck
+kubectl -n <release>-<environment> exec <backend-pod> -- python -m app.backend.healthcheck
 
 # Test frontend health
-kubectl -n your-service-name-<environment> exec <frontend-pod> -- /nodejs/bin/node -e \
+kubectl -n <release>-<environment> exec <frontend-pod> -- /nodejs/bin/node -e \
   "fetch('http://localhost:3000/api/healthz').then(r => process.exit(r.ok ? 0 : 1))"
 ```
 
@@ -334,14 +336,14 @@ kubectl -n your-service-name-<environment> exec <frontend-pod> -- /nodejs/bin/no
 
 ```bash
 # Check the edge object (HTTPRoutes in gateway mode, the Ingress in ingress mode; none for a tunnel)
-kubectl -n your-service-name-<environment> get httproute,ingress
+kubectl -n <release>-<environment> get httproute,ingress
 
 # Check the edge Pods (the Gateway implementation, the controller, or cloudflared) in their namespace
 kubectl -n <edge-namespace> get pods
 
 # Test via the edge
-curl -fsS https://your-service-name.your-domain.example/api/v1/health
-curl -fsS https://your-service-name.your-domain.example/
+curl -fsS https://<release>.your-domain.example/api/v1/health
+curl -fsS https://<release>.your-domain.example/
 ```
 
 ### Prometheus Metrics
@@ -369,10 +371,10 @@ The `db_pool_*` gauges come from the live pool at scrape time; the file-SQLite f
 kubectl -n monitoring port-forward svc/prometheus 9090:9090
 
 # Query backend request rate
-# Rate: http_requests_total{service="your-service-name-backend"}
+# Rate: http_requests_total{service="<release>-backend"}
 
 # Query error rate
-# Rate: http_requests_total{service="your-service-name-backend",status=~"5.."}
+# Rate: http_requests_total{service="<release>-backend",status=~"5.."}
 ```
 
 ### Service Level Objectives
@@ -431,7 +433,7 @@ The sidecar label, the folder annotation (`grafana_folder`, read when the sideca
 `folderAnnotation: grafana_folder`) and the target namespace are the other `monitoring.dashboards`
 keys, documented with their defaults in [`values.yaml`](../charts/app/values.yaml).
 
-- **One release per Grafana.** Each ConfigMap key is `<name>-<file>` (`your-service-name-slo.json`; the release name, else `nameOverride`), so two
+- **One release per Grafana.** Each ConfigMap key is `<name>-<file>` (`<release>-slo.json`; the release name, else `nameOverride`), so two
   services never collide, but two environments of one service do: the sidecar writes every key into one
   folder, and uninstalling one release removes the files the other's dashboards were loaded from. Enable
   the dashboards in one release per Grafana (the `namespace` variable reaches the others), or give each
@@ -454,10 +456,10 @@ keys, documented with their defaults in [`values.yaml`](../charts/app/values.yam
 
 | Dashboard (uid) | Shows | Explains |
 |---|---|---|
-| Service RED (`your-service-name-red`) | request rate, 5xx error ratio and p50/p95/p99 latency (from `http_request_duration_seconds` buckets), overall and per handler | [HighErrorRate](#higherrorrate), [SLOAvailabilityBurnFast](#sloavailabilityburnfast), [SLOAvailabilityBurnSlow](#sloavailabilityburnslow), [SLOLatencyBurnFast](#slolatencyburnfast), [SLOLatencyBurnSlow](#slolatencyburnslow): which handler fails or is slow |
-| Database pool (`your-service-name-db`) | connections in use per Pod against the pool size and size + max overflow, saturation (in use ÷ (size + max overflow); none when the overflow is unlimited), idle connections, overflow in use | [SLOLatencyBurnFast](#slolatencyburnfast), [SLOLatencyBurnSlow](#slolatencyburnslow): requests waiting for a connection; [PostgreSQLDown](#postgresqldown) |
-| Rate limiting (`your-service-name-rate`) | 429 rejections per second, limiter storage failures by reason (the limiter fails open: requests pass unlimited while they grow) | no alert yet; read it when clients report 429s or the limiter's storage is unhealthy |
-| SLOs (`your-service-name-slo`) | each SLO's error ratio over 5m/1h/6h/1d/3d against its budget, the burn rate of each alert's long window against its threshold ([Service Level Objectives](#service-level-objectives)), the 30-day error budget left | the four SLO alerts above |
+| Service RED (`<release>-red`) | request rate, 5xx error ratio and p50/p95/p99 latency (from `http_request_duration_seconds` buckets), overall and per handler | [HighErrorRate](#higherrorrate), [SLOAvailabilityBurnFast](#sloavailabilityburnfast), [SLOAvailabilityBurnSlow](#sloavailabilityburnslow), [SLOLatencyBurnFast](#slolatencyburnfast), [SLOLatencyBurnSlow](#slolatencyburnslow): which handler fails or is slow |
+| Database pool (`<release>-db`) | connections in use per Pod against the pool size and size + max overflow, saturation (in use ÷ (size + max overflow); none when the overflow is unlimited), idle connections, overflow in use | [SLOLatencyBurnFast](#slolatencyburnfast), [SLOLatencyBurnSlow](#slolatencyburnslow): requests waiting for a connection; [PostgreSQLDown](#postgresqldown) |
+| Rate limiting (`<release>-rate`) | 429 rejections per second, limiter storage failures by reason (the limiter fails open: requests pass unlimited while they grow) | no alert yet; read it when clients report 429s or the limiter's storage is unhealthy |
+| SLOs (`<release>-slo`) | each SLO's error ratio over 5m/1h/6h/1d/3d against its budget, the burn rate of each alert's long window against its threshold ([Service Level Objectives](#service-level-objectives)), the 30-day error budget left | the four SLO alerts above |
 
 The 30-day budget left averages the 5-minute error ratio over 30 days: time-weighted, not
 request-weighted, so it is an estimate, and it needs 30 days of Prometheus retention (kube-prometheus-stack
@@ -525,7 +527,7 @@ carrying the same id. It never holds a query string, header, cookie or body.
 REQUEST_ID="req-abc"
 
 # Grep every backend pod's logs for that id (last 2000 lines each).
-kubectl -n your-service-name-<environment> logs -l app.kubernetes.io/component=backend --tail=2000 \
+kubectl -n <release>-<environment> logs -l app.kubernetes.io/component=backend --tail=2000 \
   | grep "request_id=$REQUEST_ID"
 
 # In a central log system (Loki / ELK / Datadog) just filter on request_id = "$REQUEST_ID".
@@ -545,16 +547,16 @@ OpenTelemetry tracing.
 
 ```bash
 # Check pod status
-kubectl -n your-service-name-<environment> get pods
+kubectl -n <release>-<environment> get pods
 
 # Describe the pod (check events)
-kubectl -n your-service-name-<environment> describe pod <pod-name>
+kubectl -n <release>-<environment> describe pod <pod-name>
 
 # Check logs
-kubectl -n your-service-name-<environment> logs <pod-name>
+kubectl -n <release>-<environment> logs <pod-name>
 
 # Check previous container logs (if restarted)
-kubectl -n your-service-name-<environment> logs <pod-name> --previous
+kubectl -n <release>-<environment> logs <pod-name> --previous
 
 # Common causes:
 # - Missing ConfigMap/Secret
@@ -567,17 +569,17 @@ kubectl -n your-service-name-<environment> logs <pod-name> --previous
 
 ```bash
 # Check database pod (if in-cluster)
-kubectl -n your-service-name-db get pods
+kubectl -n <release>-<environment>-db get pods
 
 # Test database connectivity from backend pod
-kubectl -n your-service-name-<environment> exec <backend-pod> -- \
+kubectl -n <release>-<environment> exec <backend-pod> -- \
   python -c "import asyncpg; print('OK')"
 
 # Check database logs
-kubectl -n your-service-name-db logs <postgres-pod>
+kubectl -n <release>-<environment>-db logs <postgres-pod>
 
 # Verify secret exists
-kubectl -n your-service-name-<environment> get secret your-service-name-db-credentials
+kubectl -n <release>-<environment> get secret <release>-db-credentials
 ```
 
 ### Ingress Issues
@@ -587,43 +589,43 @@ kubectl -n your-service-name-<environment> get secret your-service-name-db-crede
 kubectl -n <edge-namespace> logs <edge-pod>
 
 # Check the edge object
-kubectl -n your-service-name-<environment> describe httproute,ingress
+kubectl -n <release>-<environment> describe httproute,ingress
 
 # Test DNS resolution
-nslookup your-service-name.your-domain.example
+nslookup <release>.your-domain.example
 
 # Check TLS certificate
-echo | openssl s_client -connect your-service-name.your-domain.example:443 2>/dev/null | openssl x509 -noout -dates
+echo | openssl s_client -connect <release>.your-domain.example:443 2>/dev/null | openssl x509 -noout -dates
 ```
 
 ### Resource Issues
 
 ```bash
 # Check resource usage
-kubectl -n your-service-name-<environment> top pods
+kubectl -n <release>-<environment> top pods
 
 # Check node resources
 kubectl top nodes
 
 # Check for OOMKilled
-kubectl -n your-service-name-<environment> get pods -o jsonpath='{.items[*].status.containerStatuses[*].lastState.terminated.reason}'
+kubectl -n <release>-<environment> get pods -o jsonpath='{.items[*].status.containerStatuses[*].lastState.terminated.reason}'
 
 # Check for resource quota violations
-kubectl -n your-service-name-<environment> describe resourcequota
+kubectl -n <release>-<environment> describe resourcequota
 ```
 
 ### Network Issues
 
 ```bash
 # Check NetworkPolicy
-kubectl -n your-service-name-<environment> get networkpolicy
+kubectl -n <release>-<environment> get networkpolicy
 
 # Test connectivity from backend to database
-kubectl -n your-service-name-<environment> debug -it <backend-pod> --image=busybox:stable --target=backend -- \
-  nc -zv -w 3 your-service-name-postgresql.your-service-name-db.svc.cluster.local 5432
+kubectl -n <release>-<environment> debug -it <backend-pod> --image=busybox:stable --target=backend -- \
+  nc -zv -w 3 <release>-postgresql.<release>-<environment>-db.svc.cluster.local 5432
 
 # Check DNS resolution
-kubectl -n your-service-name-<environment> debug -it <pod-name> --image=busybox:stable --target=backend -- nslookup your-service-name-postgresql.your-service-name-db.svc.cluster.local
+kubectl -n <release>-<environment> debug -it <pod-name> --image=busybox:stable --target=backend -- nslookup <release>-postgresql.<release>-<environment>-db.svc.cluster.local
 ```
 
 ---
@@ -688,7 +690,7 @@ scripts/ci/upgrade-proof.sh <cluster-name>          # --old REF (default 4.9.0),
 It needs docker, the template's history back to 4.9.0, `make tools` and `uv sync`. It refuses a cluster that
 exists, adopts 4.9.0 as `myservice`, merges `--new` as the guide says, and on the new cluster upgrades, rolls
 back and upgrades again, upgrades a release with another name, and moves the data to the renamed environment, comparing the
-rows each time. Exit 0 means every check passed. It takes 20 to 40 minutes and removes its cluster, on a failure
+rows each time. Exit 0 means every check passed. It takes about 7 to 15 minutes (7 min 14 s with a warm image cache) and removes its cluster, on a failure
 too ([when it fails](./troubleshooting.md#the-upgrade-proof-fails)). It installs with `values.local.yaml`, so it
 proves the data and the names, not a production's values.
 
@@ -702,17 +704,17 @@ Backups run daily at 2 AM UTC via CronJob (gated by `postgresql.enabled` + `post
 
 ```bash
 # Check backup CronJob
-kubectl -n your-service-name-db get cronjob your-service-name-pg-backup
+kubectl -n <release>-<environment>-db get cronjob <release>-pg-backup
 
 # Check backup PVC
-kubectl -n your-service-name-db get pvc your-service-name-pg-backup-pvc
+kubectl -n <release>-<environment>-db get pvc <release>-pg-backup-pvc
 
 # List backup files
-kubectl -n your-service-name-db exec <backup-pod> -- ls -lh /backup
+kubectl -n <release>-<environment>-db exec <backup-pod> -- ls -lh /backup
 
 # Manual backup
-kubectl -n your-service-name-db create job your-service-name-manual-backup \
-  --from=cronjob/your-service-name-pg-backup
+kubectl -n <release>-<environment>-db create job <release>-manual-backup \
+  --from=cronjob/<release>-pg-backup
 ```
 
 To take a backup now and download it, run `make db-backup DEPLOY_ENV=<env>`
@@ -738,10 +740,10 @@ hand once no verify Job is active.
 
 ```bash
 # Check the verification CronJob (postgresql.backup.verifySchedule)
-kubectl -n your-service-name-db get cronjob your-service-name-pg-backup-verify
+kubectl -n <release>-<environment>-db get cronjob <release>-pg-backup-verify
 
 # Watch a verification run's logs
-kubectl -n your-service-name-db logs -l app.kubernetes.io/component=backup-verification -f
+kubectl -n <release>-<environment>-db logs -l app.kubernetes.io/component=backup-verification -f
 ```
 
 ### Restoring from Backup
@@ -755,15 +757,15 @@ For full cluster disaster recovery, use Velero:
 
 ```bash
 # Create a backup
-velero backup create your-service-name-manual \
-  --include-namespaces your-service-name,your-service-name-db \
+velero backup create <release>-manual \
+  --include-namespaces <release>-<environment>,<release>-<environment>-db \
   --wait
 
 # Restore from backup
-velero restore create --from-backup your-service-name-manual
+velero restore create --from-backup <release>-manual
 
 # Check backup status
-velero backup describe your-service-name-manual
+velero backup describe <release>-manual
 ```
 
 ---
@@ -994,13 +996,13 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ```bash
 # Check pod status
-kubectl -n your-service-name-<environment> get pods
+kubectl -n <release>-<environment> get pods
 
 # Check events
-kubectl -n your-service-name-<environment> get events --sort-by='.lastTimestamp'
+kubectl -n <release>-<environment> get events --sort-by='.lastTimestamp'
 
 # Check logs
-kubectl -n your-service-name-<environment> logs -l app.kubernetes.io/name=your-service-name --tail=100
+kubectl -n <release>-<environment> logs -l app.kubernetes.io/name=<release> --tail=100
 ```
 
 ### P2 — Degraded Performance
@@ -1018,13 +1020,13 @@ kubectl -n your-service-name-<environment> logs -l app.kubernetes.io/name=your-s
 
 ```bash
 # Check HPA
-kubectl -n your-service-name-<environment> get hpa
+kubectl -n <release>-<environment> get hpa
 
 # Check pod resources
-kubectl -n your-service-name-<environment> top pods
+kubectl -n <release>-<environment> top pods
 
 # Check database connections
-kubectl -n your-service-name-<environment> exec <backend-pod> -- \
+kubectl -n <release>-<environment> exec <backend-pod> -- \
   python -c "from app.backend.db.engine import ...; print('OK')"
 ```
 
@@ -1052,14 +1054,14 @@ The backend and the migration Job read `DB_USER`, `DB_PASSWORD` and `STATS_PASS`
 **External Secrets (dev, qa, prod).** Add a new version of the secret in the store ([GKE Cluster Setup, 14.4](./gke-cluster-setup.md#144-create-the-secrets) has the commands for Secret Manager). **To change `db-password`, change the database first**, then the store: the same section orders the steps, because nothing in the chart runs `ALTER ROLE`. Then sync now rather than within the refresh interval, wait for the time to change, and roll the Pods:
 
 ```bash
-kubectl -n your-service-name-<environment> get externalsecrets -o jsonpath='{.items[*].status.refreshTime}'
-kubectl -n your-service-name-<environment> annotate externalsecrets --all force-sync="$(date +%s)" --overwrite
-kubectl -n your-service-name-<environment> get externalsecrets -o jsonpath='{.items[*].status.refreshTime}'
-kubectl -n your-service-name-<environment> rollout restart deployment -l app.kubernetes.io/component=backend
-kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-backend
+kubectl -n <release>-<environment> get externalsecrets -o jsonpath='{.items[*].status.refreshTime}'
+kubectl -n <release>-<environment> annotate externalsecrets --all force-sync="$(date +%s)" --overwrite
+kubectl -n <release>-<environment> get externalsecrets -o jsonpath='{.items[*].status.refreshTime}'
+kubectl -n <release>-<environment> rollout restart deployment -l app.kubernetes.io/component=backend
+kubectl -n <release>-<environment> rollout status deployment/<release>-backend
 ```
 
-The two `refreshTime` values must differ. With the in-cluster PostgreSQL, run the same `get` and `annotate` in `your-service-name-<environment>-db`, where the database's own ExternalSecret lives.
+The two `refreshTime` values must differ. With the in-cluster PostgreSQL, run the same `get` and `annotate` in `<release>-<environment>-db`, where the database's own ExternalSecret lives.
 
 **A Secret you manage** (a preview's, a sealed one, or the one from `.env`). Update it, then roll the Pods. `make k8s-secrets` creates or updates the Secret from `./.env` and prints keys only, with values masked ([Make targets](./make-targets.md#k8s-helpers-and-the-operational-scripts)); for another Secret name or file use the script:
 
@@ -1085,7 +1087,7 @@ Then check the keys and roll the Pods:
 
 ```bash
 ./scripts/secrets.sh show --env <env> --secret <secret-name>
-kubectl -n your-service-name-<environment> rollout restart deployment -l app.kubernetes.io/component=backend
+kubectl -n <release>-<environment> rollout restart deployment -l app.kubernetes.io/component=backend
 ```
 
 A Sealed Secret is re-sealed with `kubeseal` and applied ([Security, Sealed Secrets](./security.md#sealed-secrets)); then roll the Pods the same way. The previews' shared database Secrets are made once by `scripts/k8s-bootstrap.sh preview --create-secrets` and kept on a re-run ([CI/CD](./ci-cd.md#pull-request-previews)).
@@ -1234,7 +1236,7 @@ TLS certificates are managed by cert-manager and auto-renewed. To check:
 
 ```bash
 # Check certificate status
-kubectl -n your-service-name-<environment> get certificate
+kubectl -n <release>-<environment> get certificate
 
 # Check cert-manager logs
 kubectl -n cert-manager logs -l app=cert-manager
@@ -1247,19 +1249,19 @@ Run one of these:
 One certificate:
 
 ```bash
-cmctl renew -n your-service-name-<environment> <certificate-name>
+cmctl renew -n <release>-<environment> <certificate-name>
 ```
 
 Every certificate in the namespace:
 
 ```bash
-cmctl renew -n your-service-name-<environment> --all
+cmctl renew -n <release>-<environment> --all
 ```
 
 Then check:
 
 ```bash
-kubectl -n your-service-name-<environment> get certificate
+kubectl -n <release>-<environment> get certificate
 ```
 
 `cmctl` takes `--context <context>` and `--kubeconfig <file>` like kubectl. The `READY` column returns to `True` once the new certificate is issued; if it doesn't, read the CertificateRequest and Order ([CertificateExpiringSoon](#certificateexpiringsoon)).
@@ -1278,7 +1280,7 @@ kubectl -n your-service-name-<environment> get certificate
 There is nothing to rotate in the Pods: the backend and the frontend write logs to stdout only, and
 the container runtime and the node's log agent keep them (see
 [Infrastructure, Collecting logs](./infrastructure.md#collecting-logs)). Read them with
-`kubectl -n your-service-name-<environment> logs <pod-name>`.
+`kubectl -n <release>-<environment> logs <pod-name>`.
 
 ---
 
@@ -1288,35 +1290,35 @@ the container runtime and the node's log agent keep them (see
 
 ```bash
 # Check all resources in namespace
-kubectl -n your-service-name-<environment> get all
+kubectl -n <release>-<environment> get all
 
 # Check pod status
-kubectl -n your-service-name-<environment> get pods -o wide
+kubectl -n <release>-<environment> get pods -o wide
 
 # Check services and endpoints
-kubectl -n your-service-name-<environment> get svc,endpoints
+kubectl -n <release>-<environment> get svc,endpoints
 
 # Check ingress
-kubectl -n your-service-name-<environment> get ingress
+kubectl -n <release>-<environment> get ingress
 
 # Check HPA and PDB
-kubectl -n your-service-name-<environment> get hpa,pdb
+kubectl -n <release>-<environment> get hpa,pdb
 
 # Check resource usage
-kubectl -n your-service-name-<environment> top pods
+kubectl -n <release>-<environment> top pods
 
 # Check events (last 10)
-kubectl -n your-service-name-<environment> get events --sort-by='.lastTimestamp' | tail -10
+kubectl -n <release>-<environment> get events --sort-by='.lastTimestamp' | tail -10
 ```
 
 ### Port Forwarding
 
 ```bash
 # Backend
-kubectl -n your-service-name-<environment> port-forward svc/your-service-name-backend 8000:8000
+kubectl -n <release>-<environment> port-forward svc/<release>-backend 8000:8000
 
 # Frontend
-kubectl -n your-service-name-<environment> port-forward svc/your-service-name-frontend 3000:3000
+kubectl -n <release>-<environment> port-forward svc/<release>-frontend 3000:3000
 
 # Prometheus
 kubectl -n monitoring port-forward svc/prometheus 9090:9090
@@ -1331,21 +1333,21 @@ The images are distroless: no shell, no curl. Run a binary the image has, or att
 
 ```bash
 # Run a command in the backend pod (its Python)
-kubectl -n your-service-name-<environment> exec <backend-pod> -- python -m app.backend.healthcheck
+kubectl -n <release>-<environment> exec <backend-pod> -- python -m app.backend.healthcheck
 
 # A shell beside the app container, sharing its process namespace (a throwaway debug image)
-kubectl -n your-service-name-<environment> debug -it <backend-pod> --image=busybox:stable --target=backend -- sh
+kubectl -n <release>-<environment> debug -it <backend-pod> --image=busybox:stable --target=backend -- sh
 ```
 
 ### Label Selector
 
 ```bash
 # All backend pods
-kubectl -n your-service-name-<environment> get pods -l app.kubernetes.io/component=backend
+kubectl -n <release>-<environment> get pods -l app.kubernetes.io/component=backend
 
 # All frontend pods
-kubectl -n your-service-name-<environment> get pods -l app.kubernetes.io/component=frontend
+kubectl -n <release>-<environment> get pods -l app.kubernetes.io/component=frontend
 
 # Pods by label
-kubectl -n your-service-name-<environment> get pods -l environment=<environment>
+kubectl -n <release>-<environment> get pods -l environment=<environment>
 ```

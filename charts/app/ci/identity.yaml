@@ -4,8 +4,8 @@
 # outside ci/*-values.yaml and values.*.yaml, which chart-testing and the chart job iterate.
 edge:
   hosts:
-    root: your-service-name.your-domain.example
+    root: myservice.your-domain.example
 externalDatabase:
-  host: your-service-name-db.xxxxx.eu-west-1.rds.amazonaws.com
+  host: myservice-db.xxxxx.eu-west-1.rds.amazonaws.com
 monitoring:
   runbookUrl: https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md

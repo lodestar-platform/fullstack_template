@@ -1023,19 +1023,20 @@ reads_refused() {
 @test "the lock does not depend on TMPDIR, and a symbolic link in its place is refused" {
   make_docker
   make_run_act "${FIX}/plan-all.json"
-  mkdir -m 700 "${XDG_RUNTIME_DIR}/your-service-name-locks"
+  project="$(sed -n 's/^name: //p' "${REPO_ROOT}/project.yaml")"
+  mkdir -m 700 "${XDG_RUNTIME_DIR}/${project}-locks"
   : >"${BATS_TEST_TMPDIR}/victim"
-  ln -s "${BATS_TEST_TMPDIR}/victim" "${XDG_RUNTIME_DIR}/your-service-name-locks/ci-replay.lock"
+  ln -s "${BATS_TEST_TMPDIR}/victim" "${XDG_RUNTIME_DIR}/${project}-locks/ci-replay.lock"
   runj hadolint
   [ "${status}" -eq 2 ]
   [[ "${stderr}" == *"symlink"* ]]
   [ ! -s "${BATS_TEST_TMPDIR}/victim" ]
   [ ! -e "${REC}/run.1" ]
-  rm -f "${XDG_RUNTIME_DIR}/your-service-name-locks/ci-replay.lock"
+  rm -f "${XDG_RUNTIME_DIR}/${project}-locks/ci-replay.lock"
   mkdir "${BATS_TEST_TMPDIR}/elsewhere"
   TMPDIR="${BATS_TEST_TMPDIR}/elsewhere" runj hadolint
   [ "${status}" -eq 0 ]
-  [ -e "${XDG_RUNTIME_DIR}/your-service-name-locks/ci-replay.lock" ]
+  [ -e "${XDG_RUNTIME_DIR}/${project}-locks/ci-replay.lock" ]
   [ ! -e "${BATS_TEST_TMPDIR}/elsewhere/ci-replay.lock" ]
 }
 

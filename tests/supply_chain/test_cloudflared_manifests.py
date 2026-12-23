@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """deploy/cloudflared: the manifests keep what the chart and the guide rely on."""
 
 from __future__ import annotations

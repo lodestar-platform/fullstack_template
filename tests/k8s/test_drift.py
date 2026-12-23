@@ -1,4 +1,4 @@
-# your-service-name — adaptable service template (see wiki/getting-started.md)
+# Adaptable service template (see wiki/getting-started.md)
 """The live-drift check on the kind cluster fst (wiki/ci-cd.md, "Live drift").
 
 Run with ``make kind-drift-test`` after ``make kind-up kind-deploy``; ``make test`` never collects
@@ -36,7 +36,7 @@ import yaml
 from tests.k8s import _kube
 from tests.k8s._kube import CHART, KUBECONFIG, ROOT, Kube, Pushed, _run, _tool, deploy_env
 
-RELEASE = "your-service-name-drift"
+RELEASE = "myservice-drift"
 NAMES = _kube.fullname(RELEASE)
 NAMESPACE = f"{RELEASE}-kind"  # deploy-env.sh's <SERVICE_NAME>-<DEPLOY_ENV>
 DRIFT_SA = "fst-drift"
