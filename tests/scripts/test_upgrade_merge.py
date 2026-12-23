@@ -74,7 +74,9 @@ def _release(template: Path, version: str) -> None:
     (template / ".release-please-manifest.json").write_text(
         json.dumps({".": version}, indent=2) + "\n", encoding="utf-8"
     )
-    _commit(template, f"chore(main): release {version}")
+    # --allow-empty: on the release pull request itself, and on main after it, the manifest already says `version`.
+    _git(template, "add", "-A")
+    _git(template, "commit", "-q", "--allow-empty", "--no-verify", "-m", f"chore(main): release {version}")
     _git(template, "update-ref", f"refs/tags/v{version}", "HEAD")
 
 
