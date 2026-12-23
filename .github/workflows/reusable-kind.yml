@@ -288,7 +288,8 @@ jobs:
           # The tracing and Redis test's collector and Redis, if it left them (it prints both itself
           # before its cleanup when one of its tests fails).
           # Their namespace is <release>-feat-local (tests/k8s/test_tracing_redis.py).
-          release="${DEPLOY_RELEASE:-$(source scripts/lib/common.sh && lib_project_name)}" || true
+          release="${DEPLOY_RELEASE:-}"
+          [[ -n "${release}" ]] || release="$(source scripts/lib/common.sh && lib_project_name)" || true
           for deploy in fst-otel-collector fst-redis; do
             "${kubectl_pin}" --kubeconfig .local/kind/kubeconfig logs -n "${release}-feat-local" "deploy/${deploy}" \
               --tail=200 2>/dev/null || true
