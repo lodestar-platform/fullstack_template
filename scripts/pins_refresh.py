@@ -17,7 +17,7 @@ Three pin sources are covered:
   * infra/security/config.yaml (security scanners, read by the frozen tools-install.sh): that script
     reads the vendor checksum file at install time, so nothing is recorded; the check is that the
     vendor still publishes a checksum for the pinned version's asset.
-  * charts/your-service-name/ci/crds/sources.tsv (the upstream CRDs of the kubeconform schemas):
+  * charts/app/ci/crds/sources.tsv (the upstream CRDs of the kubeconform schemas):
     the recorded sha256 must be that of the file at the row's version (hashed on download).
   * The pnpm of Dockerfile.frontend and Dockerfile.frontend-astro (PNPM_VERSION, PNPM_SHA256_AMD64,
     PNPM_SHA256_ARM64): mise.toml's
@@ -169,9 +169,7 @@ def fail(message: str) -> NoReturn:
 
 # The upstream CRDs kubeconform's schemas come from (scripts/ci/kube_schemas.py): a release asset or
 # a file at a tag, so the sha256 is the file's own (hashed on download), like a tag archive.
-CRD_SOURCES_PATH = Path(
-    os.environ.get("CRD_SOURCES", str(ROOT / "charts/your-service-name/ci/crds/sources.tsv"))
-)
+CRD_SOURCES_PATH = Path(os.environ.get("CRD_SOURCES", str(ROOT / "charts/app/ci/crds/sources.tsv")))
 CRD_PREFIXES = ("https://github.com/", "https://raw.githubusercontent.com/")
 CRD_FIELDS = 5  # name version url sha256 kinds
 

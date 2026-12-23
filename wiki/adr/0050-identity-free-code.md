@@ -28,7 +28,11 @@ It comes in two steps.
    taken from `project.yaml` must contain the chart's name, because the chart builds its object names from both;
    another one stops before anything is contacted.
 2. In 5.0: Kubernetes names come from the release name alone, the package and the chart are renamed to `app`, and
-   adoption stops renaming files.
+   adoption stops renaming files. The first part is in place: object names, the `app.kubernetes.io/name` label and
+   an unset `serviceAccount.name` are the release name (`fullnameOverride`, `nameOverride` and
+   `serviceAccount.name` override them), and local images are `backend`, `frontend`, `frontend-astro` and `waf`.
+   A name from `project.yaml` no longer has to contain the chart's; only the template's placeholder in an adopted
+   repository (`.template-version`) is refused. The upgrade guard of the deploy also stops on a changed selector or ServiceAccount.
 
 ## Consequences
 

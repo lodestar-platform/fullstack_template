@@ -393,7 +393,7 @@ above (or below) the measured one.
 | Metric | Target | Config |
 |--------|--------|--------|
 | **Line coverage** | ≥ 85% | `pyproject.toml` `[tool.coverage]` |
-| **Source** | `src/your_service_name/backend`, `src/your_service_name/utils` | — |
+| **Source** | `src/app/backend`, `src/app/utils` | — |
 
 ### Frontend
 

@@ -1,7 +1,7 @@
 """kubeconform validates against pinned, local schemas only; the schema generator is reproducible.
 
 scripts/ci/kubeconform.sh reads the Kubernetes kinds from schemas generated from the pinned OpenAPI
-spec (tools/pins.tsv, k8s-openapi) and the CRDs from the committed charts/your-service-name/ci/crds.
+spec (tools/pins.tsv, k8s-openapi) and the CRDs from the committed charts/app/ci/crds.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = ROOT / "scripts" / "ci" / "kubeconform.sh"
 GENERATOR = ROOT / "scripts" / "ci" / "kube_schemas.py"
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 CRDS = CHART / "ci" / "crds"
 WORKFLOW = ROOT / ".github" / "workflows" / "reusable-chart.yml"
 BASH: str = shutil.which("bash") or "/usr/bin/bash"

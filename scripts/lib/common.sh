@@ -1233,14 +1233,12 @@ mask_conn() {
 
 # ---------------------------------------------------------------------------
 # Helm namespace/name resolution. The operational surface now drives the chart
-# (charts/your-service-name) with `helm upgrade --install`, so there is no
+# (charts/app) with `helm upgrade --install`, so there is no
 # overlay to render; namespaces follow a deterministic convention instead:
 #
-#   DEPLOY_RELEASE (default: the name in project.yaml) is the release name. That name
-#     equals the chart name, so chart.fullname collapses to it and every
-#     rendered resource keeps its retired-Kustomize name (your-service-name-backend,
-#     -secret, -db-credentials, -migration, …) — the e2e checks and
-#     services.yaml need no name changes.
+#   DEPLOY_RELEASE (default: the name in project.yaml) is the release name, and the
+#     chart names every object after it (<release>-backend, -secret, -db-credentials,
+#     …) unless fullnameOverride is set (lib_release_fullname).
 #   app namespace = <DEPLOY_RELEASE>-<env>      (e.g. your-service-name-dev)
 #   db  namespace = <DEPLOY_RELEASE>-<env>-db   (e.g. your-service-name-dev-db)
 #
@@ -1271,11 +1269,22 @@ lib_helm_ns() {
 #     comment). Anything else, a missing file or a name that may not be one: exit 2, naming the file.
 #   lib_chart_name [CHART_DIR] prints the chart's name (the top-level name: of its Chart.yaml; no yq). Exit 2,
 #     naming the file, when it cannot.
-#   lib_release_from_project [FILE] [CHART_DIR]  lib_project_name, and exit 2 unless that name contains the chart's:
-#     until the chart takes every name from the release, another name is another set of objects, and a repository
-#     that merged the template's file would start an empty release in new namespaces. A name given by the caller
-#     (DEPLOY_RELEASE, --release, SERVICE_NAME) is never held against it.
+#   lib_chart_dir_in ROOT      prints the app chart's folder under ROOT: ROOT/charts/app, else the one other
+#     ROOT/charts/*/ with a Chart.yaml (a commit from before the chart was called app). Exit 2 when it cannot tell.
+#   lib_chart_of_commit COMMIT DEST  exports charts/ of COMMIT into DEST and prints that commit's chart folder.
+#   lib_release_from_project [FILE]  lib_project_name, and exit 2 when the file holds the template's placeholder in
+#     an adopted tree (.template-version beside it, written by infra/adapt/adopt.sh): a repository that merged the
+#     template's file would start an empty release in new namespaces. A name given by the caller (DEPLOY_RELEASE,
+#     --release, SERVICE_NAME) is never held against it.
 #   lib_default_release        sets DEPLOY_RELEASE by it when it is unset or empty; else reads nothing.
+#   lib_release_fullname [ENV] prints what the chart names the release's objects with (chart.fullname): the
+#     fullnameOverride of values.<ENV>.yaml, else of values.yaml (top-level lines of the chart's folder; no yq), else
+#     the release (DEPLOY_RELEASE, else lib_release_from_project); 63 characters at most. Exit 2 for a line it
+#     cannot read.
+#   lib_services FILE ENV [FIELD...]  reads services.yaml with those filled in (see the function).
+#   lib_need_env_for_names ENV FLAGS  exit 2 when ENV is empty and a values.<env>.yaml sets fullnameOverride.
+#   lib_expand_names TEXT [ENV]  prints TEXT with {release} and {fullname} (ENV's) filled in, as services.yaml holds
+#     them. A text without either reads nothing.
 # ---------------------------------------------------------------------------
 lib_release_name_ok() { [[ "$1" =~ ^[a-z]([-a-z0-9]{0,39}[a-z0-9])?$ ]]; }
 
@@ -1313,12 +1322,30 @@ lib_chart_name() {
   LIB_EXIT=2 die "${file}: no name: line with a chart name"
 }
 
+lib_chart_dir_in() {
+  local dir="$1/charts/app" found
+  if [[ ! -f "${dir}/Chart.yaml" ]]; then
+    found=("$1"/charts/*/Chart.yaml)
+    [[ ${#found[@]} -eq 1 && -f "${found[0]}" ]] ||
+      LIB_EXIT=2 die "$1/charts: no chart to take: neither app/Chart.yaml nor exactly one other */Chart.yaml"
+    dir="${found[0]%/Chart.yaml}"
+  fi
+  printf '%s\n' "${dir}"
+}
+
+lib_chart_of_commit() {
+  git -C "${LIB_REPO_ROOT}" archive "$1" charts | tar -x -C "$2" || die "cannot export charts/ of commit $1"
+  lib_chart_dir_in "$2"
+}
+
 lib_release_from_project() {
-  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" name chart
+  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" name dir="."
+  # Spelled in two pieces, so the rename of an adoption leaves it.
+  local placeholder="your-""service-name"
   name="$(lib_project_name "${file}")" || exit 2
-  chart="$(lib_chart_name ${2:+"$2"})" || exit 2
-  [[ "${name}" == *"${chart}"* ]] ||
-    LIB_EXIT=2 die "${file}: the name ${name} does not contain the chart's name ${chart}: put the name of the running release into project.yaml if it contains ${chart}, else set DEPLOY_RELEASE (in workflows: the variable SERVICE_NAME)"
+  [[ "${file}" != */* ]] || dir="${file%/*}"
+  [[ "${name}" != "${placeholder}" || ! -e "${dir}/.template-version" ]] ||
+    LIB_EXIT=2 die "${file}: the name is still the template's placeholder ${placeholder} in an adopted repository: put the name of the running release into project.yaml, or set DEPLOY_RELEASE (in workflows: the variable SERVICE_NAME)"
   printf '%s\n' "${name}"
 }
 
@@ -1327,12 +1354,130 @@ lib_default_release() {
   DEPLOY_RELEASE="$(lib_release_from_project "${LIB_REPO_ROOT}/project.yaml")" || exit 2
 }
 
+# lib_fullname_override FILE — prints what FILE's top-level fullnameOverride says (empty too); 1 when FILE has none.
+lib_fullname_override() {
+  local file="$1" line value sq="'"
+  local key='^fullnameOverride:(.*)$' after='([[:space:]]+#.*)?[[:space:]]*$'
+  local scalar="^[[:space:]]*(\"[-a-z0-9]*\"|${sq}[-a-z0-9]*${sq}|[-a-z0-9]+|~|null)?${after}"
+  [[ -f "${file}" ]] || return 1
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ "${line}" =~ ${key} ]] || continue
+    [[ "${BASH_REMATCH[1]}" =~ ${scalar} ]] ||
+      LIB_EXIT=2 die "${file}: cannot read fullnameOverride: write it as one plain or quoted name"
+    value="${BASH_REMATCH[1]}"
+    case "${value}" in \"* | "${sq}"*) value="${value:1:${#value}-2}" ;; "~" | null) value="" ;; esac
+    printf '%s\n' "${value}"
+    return 0
+  done <"${file}"
+  return 1
+}
+
+lib_release_fullname() {
+  local env="${1:-}" file name="" rc
+  for file in ${env:+"${LIB_CHART_DIR}/values.${env}.yaml"} "${LIB_CHART_DIR}/values.yaml"; do
+    rc=0
+    name="$(lib_fullname_override "${file}")" || rc=$?
+    ((rc < 2)) || exit 2
+    # The environment's file wins over values.yaml, an empty value too, as helm merges them.
+    ((rc != 0)) || break
+  done
+  if [[ -z "${name}" ]]; then
+    name="${DEPLOY_RELEASE:-}"
+    [[ -n "${name}" ]] || name="$(lib_release_from_project "${LIB_REPO_ROOT}/project.yaml")" || exit 2
+  fi
+  name="${name:0:63}"
+  printf '%s\n' "${name%-}"
+}
+
+# lib_need_env_for_names ENV FLAGS — with no ENV, the object names of an environment with its own fullnameOverride
+# cannot be told: exit 2 before anything is contacted. FLAGS: the flags that name the object outright.
+lib_need_env_for_names() {
+  local file value
+  [[ -z "${1:-}" ]] || return 0
+  for file in "${LIB_CHART_DIR}"/values.*.yaml; do
+    value="$(lib_fullname_override "${file}")" || {
+      (($? < 2)) && continue; exit 2
+    }
+    [[ -z "${value}" ]] ||
+      LIB_EXIT=2 die "${file##*/} sets fullnameOverride, so the object names depend on the environment: pass --env, or name the object with $2"
+  done
+}
+
+lib_expand_names() {
+  local text="$1" name
+  if [[ "${text}" == *"{fullname}"* ]]; then
+    name="$(lib_release_fullname "${2:-}")" || exit 2
+    text="${text//\{fullname\}/"${name}"}"
+  fi
+  if [[ "${text}" == *"{release}"* ]]; then
+    name="${DEPLOY_RELEASE:-}"
+    [[ -n "${name}" ]] || name="$(lib_release_from_project "${LIB_REPO_ROOT}/project.yaml")" || exit 2
+    text="${text//\{release\}/"${name}"}"
+  fi
+  printf '%s\n' "${text}"
+}
+
+# lib_services FILE ENV [FIELD...] — reads a services.yaml into LIB_SERVICES_OUT: the namespace on the first line,
+# then, with FIELDs, one line per service, the fields separated by \x1f. {release} and {fullname} are filled in, so
+# every reader must come through here. LIB_SERVICES_REQUIRED: keys (blank-separated) each service must have.
+# Exit 1 when the file cannot be read or holds another placeholder, 2 when a name cannot be told. Call it directly,
+# never inside $(…).
+# shellcheck disable=SC2034 # the output of lib_services, read by the scripts that source this file
+LIB_SERVICES_OUT=""
+lib_services() {
+  local file="$1" env="$2" err out rc=0
+  shift 2
+  err="$(mktemp)"
+  out="$(python3 - "${file}" "${LIB_SERVICES_REQUIRED:-}" "$@" 2>"${err}" <<'PY'
+import re, sys, yaml
+path, required, fields = sys.argv[1], sys.argv[2].split(), sys.argv[3:]
+def one_line(value, what):
+    if "\x1f" in value or "\n" in value:
+        sys.exit("%s holds a newline (write it on one line)" % what)
+    return value
+def placeholders(value):
+    if re.search(r"[{}]", value.replace("{release}", "").replace("{fullname}", "")):
+        sys.exit("unknown placeholder in %r: only {release} and {fullname} are filled in" % value)
+    return value
+try:
+    with open(path) as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        sys.exit("the file is not a mapping with a services list")
+    rows = [placeholders(one_line(str(data.get("namespace") or "").strip(), "the value of namespace"))]
+    for n, s in enumerate((data.get("services") or []) if fields else [], 1):
+        if required and not isinstance(s, dict):
+            sys.exit("service #%d is not a mapping" % n)
+        name = str(s.get("key") or "#%d" % n)
+        for k in required:
+            if s.get(k) in (None, ""):
+                sys.exit("service %s: the key %s is missing or empty" % (name, k))
+        values = ["" if s.get(k) is None else str(s.get(k)) for k in fields]
+        values = [one_line(v, "service %s: the value of %s" % (name, k)) for k, v in zip(fields, values)]
+        rows.append("\x1f".join(placeholders(v) if k == "workload" else v for k, v in zip(fields, values)))
+except Exception as e:
+    sys.exit("%s: %s" % (type(e).__name__, e))
+print("\n".join(rows))
+PY
+  )" || rc=$?
+  if ((rc == 1)); then # the reader's own refusal
+    out="$(lib_oneline "$(<"${err}")")"
+    rm -f "${err}"
+    die "cannot read ${file}: ${out}"
+  fi
+  rm -f "${err}"
+  ((rc == 0)) || return "${rc}"
+  # shellcheck disable=SC2034 # read by the caller, a script that sources this file
+  LIB_SERVICES_OUT="$(lib_expand_names "${out}" "${env}")" || exit 2
+}
+
 # lib_helm_values_file ENV — path to the chart's per-env values file (used by
 # `helm upgrade --install -f …` and to read an env's image tag/registry).
 lib_helm_values_file() {
   local env="${1:-}" f
   [ -n "${env}" ] || die "lib_helm_values_file: environment required"
-  f="${LIB_REPO_ROOT}/charts/your-service-name/values.${env}.yaml"
+  f="${LIB_REPO_ROOT}/charts/app/values.${env}.yaml"
   [ -f "${f}" ] || die "values file not found: ${f} (env '${env}')"
   printf '%s\n' "${f}"
 }
@@ -1375,8 +1520,8 @@ lib_deprecate_env HELM_RELEASE DEPLOY_RELEASE
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIB_REPO_ROOT="$(cd "${LIB_DIR}/.." && pwd)"
 LIB_SERVICES_YAML="${LIB_SERVICES_YAML:-${LIB_DIR}/services.yaml}"
-# The Helm chart every operations script now drives (charts/your-service-name).
-LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/your-service-name}"
+# The Helm chart every operations script now drives (charts/app).
+LIB_CHART_DIR="${LIB_CHART_DIR:-${LIB_REPO_ROOT}/charts/app}"
 
 # ---------------------------------------------------------------------------
 # Common flags, break-glass, run lock, retry (S11, S42, S46, S53)

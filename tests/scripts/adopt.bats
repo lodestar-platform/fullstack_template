@@ -97,7 +97,7 @@ version_file() { jq -r '."version-file"' "${R}/release-please-config.json"; }
 # ---- the chart snapshots and the Python formatting after the rename ----
 
 @test "a failing chart test aborts with helm-unittest's report, saying the rename is applied and where the backup is" {
-  mkdir -p "${R}/charts/your-""service-name/tests/__snapshot__" "${R}/.tools/bin" "${R}/.tools/helm-plugins"
+  mkdir -p "${R}/charts/app/tests/__snapshot__" "${R}/.tools/bin" "${R}/.tools/helm-plugins"
   printf '#!/bin/sh\necho "FAIL  the route table\\n  snapshot differs"\nexit 1\n' >"${R}/.tools/bin/helm"
   chmod +x "${R}/.tools/bin/helm"
   run bash "${REPO}/infra/adapt/adopt.sh"

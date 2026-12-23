@@ -28,8 +28,8 @@
 # Inputs (flags)
 #   -e, --env ENV          dev|qa|production — DB namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env>-db / services.yaml)
-#       --cronjob NAME     CronJob to trigger (default: <chart name>-pg-backup)
-#       --pvc NAME         backup PVC (default: <chart name>-pg-backup-pvc)
+#       --cronjob NAME     CronJob to trigger (default: <fullname>-pg-backup)
+#       --pvc NAME         backup PVC (default: <fullname>-pg-backup-pvc)
 #       --mount PATH        PVC mount path inside the fetch pod (default: /backup)
 #       --dest DIR          where to write the dump (default: ./backups)
 #       --fetch-image IMG   image for the fetch pod (default: busybox:1.36)
@@ -124,8 +124,8 @@ Usage: db-backup.sh [options]
 Options:
   -e, --env ENV         dev|qa|production — DB namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env>-db / services.yaml)
-      --cronjob NAME    CronJob to trigger (default: <chart name>-pg-backup)
-      --pvc NAME        backup PVC (default: <chart name>-pg-backup-pvc)
+      --cronjob NAME    CronJob to trigger (default: <fullname>-pg-backup)
+      --pvc NAME        backup PVC (default: <fullname>-pg-backup-pvc)
       --mount PATH      PVC mount path in the fetch pod (default: /backup)
       --dest DIR        where to write the dump (default: ./backups)
       --fetch-image IMG image for the fetch pod (default: busybox:1.36)
@@ -182,9 +182,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ -z "${CRONJOB}" ] || [ -z "${PVC}" ]; then
-  chart="$(lib_chart_name)" || exit 2
-  [ -n "${CRONJOB}" ] || CRONJOB="${chart}-pg-backup"
-  [ -n "${PVC}" ] || PVC="${chart}-pg-backup-pvc"
+  lib_need_env_for_names "${DEPLOY_ENV}" "--cronjob and --pvc"
+  fullname="$(lib_release_fullname "${DEPLOY_ENV}")" || exit 2
+  # The CronJob's name cuts the full name at 35 and drops a trailing - (chart.backupCronJobName); the PVC's does not.
+  short="${fullname:0:35}"
+  [ -n "${CRONJOB}" ] || CRONJOB="${short%-}-pg-backup"
+  [ -n "${PVC}" ] || PVC="${fullname}-pg-backup-pvc"
 fi
 
 # ---- Check the request limit ----
@@ -213,11 +216,9 @@ resolve_namespace() {
   # No --env: derive the db namespace from services.yaml (append -db if missing).
   need_cmd python3
   local base
-  base="$(python3 - "${LIB_SERVICES_YAML}" <<'PY'
-import sys, yaml
-print((yaml.safe_load(open(sys.argv[1])) or {}).get("namespace", "") or "")
-PY
-  )"
+  lib_services "${LIB_SERVICES_YAML}" "${DEPLOY_ENV}"
+  : "${LIB_SERVICES_OUT?set by lib_services in lib/common.sh}"
+  base="${LIB_SERVICES_OUT%%$'\n'*}"
   [ -n "${base}" ] || die "no namespace: pass --namespace or --env"
   [[ "${base}" == *-db ]] || base="${base}-db"
   NAMESPACE="${base}"

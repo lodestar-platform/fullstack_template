@@ -25,8 +25,8 @@ import pytest
 import yaml
 from fastapi import status
 
+from app.backend.api import docs_page
 from tests.utils.path_spellings import REFUSED
-from your_service_name.backend.api import docs_page
 
 pytestmark = pytest.mark.live
 

@@ -30,7 +30,7 @@ setup() {
   run bash "${T}/run-backend.sh"
   [ "${status}" -eq 0 ]
   [ "$(wc -l <"${LOG}")" -eq 2 ]
-  [[ "$(tail -1 "${LOG}")" == "${T}|-m your_service_name.backend.serve|"*"|4321" ]]
+  [[ "$(tail -1 "${LOG}")" == "${T}|-m app.backend.serve|"*"|4321" ]]
 }
 
 @test "it binds 127.0.0.1 by default" {

@@ -241,7 +241,7 @@ flowchart LR
 
 ### Why Helm?
 
-The stack is deployed as a single Helm chart (`charts/your-service-name/`); per-environment differences
+The stack is deployed as a single Helm chart (`charts/app/`); per-environment differences
 live in `values.<env>.yaml`, not separate overlays.
 
 - **Values-driven config** — One chart, parameterized by `values.<env>.yaml` (dev, qa, production, local, …)

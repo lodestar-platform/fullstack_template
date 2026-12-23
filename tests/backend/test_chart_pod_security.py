@@ -17,7 +17,13 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.backend.test_chart_production_guard import (
+    CHART,
+    IDENTITY,
+    find_helm,
+    require_helm,
+    values_args,
+)
 
 # The values files a release is rendered from (CI lints and renders each one).
 VALUES_FILES = [
@@ -140,7 +146,17 @@ RULES = (
 
 def render(helm: str, values: str, *args: str) -> list[dict[str, Any]]:
     result = subprocess.run(
-        [helm, "template", "svc", str(CHART), "-n", "svc-ns", "-f", str(CHART / values), *args],
+        [
+            helm,
+            "template",
+            "svc",
+            str(CHART),
+            *IDENTITY,
+            "-n",
+            "svc-ns",
+            *values_args(values),
+            *args,
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -250,13 +266,13 @@ def test_every_pod_template_meets_the_restricted_profile(
 
 def test_the_in_cluster_postgresql_and_its_jobs_are_checked(helm: str) -> None:
     pods = pod_specs(render(helm, "values.dev.yaml", *ALL_ON))
-    assert "StatefulSet/svc-your-service-name-postgresql" in pods
+    assert "StatefulSet/svc-postgresql" in pods
     assert {
-        "CronJob/svc-your-service-name-pg-backup",
-        "CronJob/svc-your-service-name-pg-backup-verify",
+        "CronJob/svc-pg-backup",
+        "CronJob/svc-pg-backup-verify",
     } <= set(pods)
-    assert "Deployment/svc-your-service-name-waf" in pods
-    assert any(n.startswith("Job/svc-your-service-name-migrate") for n in pods)
+    assert "Deployment/svc-waf" in pods
+    assert any(n.startswith("Job/svc-migrate") for n in pods)
 
 
 def _compliant() -> dict[str, Any]:

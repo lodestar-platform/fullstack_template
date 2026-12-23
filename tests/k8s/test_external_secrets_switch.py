@@ -24,6 +24,7 @@ import pytest
 
 from tests.k8s._kube import _run
 from tests.k8s.test_external_secrets import (
+    NAMES,
     NAMESPACE,
     RELEASE,
     STORE,
@@ -49,11 +50,11 @@ def _chart_secret(s: Setup) -> None:
     }
     s.deploy(values, "the chart's own Secret")
     BEFORE.update(
-        app=s.secret_data(s.app, f"{RELEASE}-secret"),
-        db=s.secret_data(s.db, f"{RELEASE}-db-credentials").get("password"),
+        app=s.secret_data(s.app, f"{NAMES}-secret"),
+        db=s.secret_data(s.db, f"{NAMES}-db-credentials").get("password"),
     )
     OWNER_BEFORE.extend(
-        s.app.get("secret", f"{RELEASE}-secret")["metadata"].get("ownerReferences", [])
+        s.app.get("secret", f"{NAMES}-secret")["metadata"].get("ownerReferences", [])
     )
 
 
@@ -78,7 +79,7 @@ def test_the_upgrade_left_no_revision_failed_or_pending(switched: Setup) -> None
 
 def test_both_external_secrets_are_ready_after_the_switch(switched: Setup) -> None:
     for kube, name in (
-        (switched.app, f"{RELEASE}-secret"),
+        (switched.app, f"{NAMES}-secret"),
         (switched.db, f"{RELEASE}-db-password"),
     ):
         es = kube.get("externalsecret", name)
@@ -87,13 +88,13 @@ def test_both_external_secrets_are_ready_after_the_switch(switched: Setup) -> No
 
 
 def test_the_secret_keeps_its_values_and_is_now_the_external_secrets(switched: Setup) -> None:
-    app = switched.secret_data(switched.app, f"{RELEASE}-secret")
+    app = switched.secret_data(switched.app, f"{NAMES}-secret")
     same = app == BEFORE["app"]
     assert same, "the app Secret's values changed in the switch"
     db = switched.secret_data(switched.db, f"{RELEASE}-db-password")
     same = db.get("password") == BEFORE["db"]
     assert same, "the database's password changed in the switch"
-    owner = switched.app.get("secret", f"{RELEASE}-secret")["metadata"]["ownerReferences"][0]
+    owner = switched.app.get("secret", f"{NAMES}-secret")["metadata"]["ownerReferences"][0]
     assert owner["kind"] == "ExternalSecret", owner
 
 

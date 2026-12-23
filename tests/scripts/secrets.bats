@@ -18,8 +18,7 @@ setup() {
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES LIB_BREAK_GLASS STUB_UID
   export DEPLOY_RELEASE=demo
-  CHART="$(sed -n 's/^name: *//p' "${BATS_TEST_DIRNAME}/../../charts/your-service-name/Chart.yaml")"
-  SEC="${CHART}-secret" # the chart's name, whatever the release is called
+  SEC="demo-secret" # the release's full name, as the chart names it
   SVC="${BATS_TEST_TMPDIR}/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' >"${SVC}"
   export LIB_SERVICES_YAML="${SVC}"
@@ -81,6 +80,7 @@ case " $* " in
     if [[ -n "${STUB_GET_ERR:-}" ]]; then printf "%s\n" "$STUB_GET_ERR" >&2; exit 1; fi
     if [[ -z "${STUB_SECRET_OBJ:-}" ]]; then printf "Error from server (NotFound): secrets \"fx\" not found\n" >&2; exit 1; fi
     printf "%s" "$STUB_SECRET_OBJ" ;;
+  *" get deployments "*) printf "%b" "${STUB_DEPLOY_SECRETS:-}" ;;
   *" get secret "*) [[ -z "${STUB_GET_FAIL:-}" ]] && printf "%s" "${STUB_SECRET_DATA-{\"A\":\"ZmFrZQ==\",\"B\":\"ZmFrZQ==\"}}" ;;
   *" create "*" -f - "*)
     if [[ -n "${STUB_CREATE_ERR:-}" ]]; then cat > /dev/null; mkdir -p "$(dirname "$STUB_LOG")/got"; : > "$(dirname "$STUB_LOG")/got/create.failed"; printf "%s\n" "$STUB_CREATE_ERR" >&2; exit 1; fi
@@ -245,6 +245,36 @@ esac'
     [[ "${out}" != *"${v}"* ]]
     run ! grep -qF -- "${v}" "${STUB_LOG}"
   done
+}
+
+@test "without --secret the Secret is named by the fullnameOverride of the environment's values, else the release" {
+  local chart="${BATS_TEST_TMPDIR}/chart"
+  mkdir -p "${chart}"
+  printf 'fullnameOverride: ""\n' >"${chart}/values.yaml"
+  printf 'fullnameOverride: kept-name\n' >"${chart}/values.qa.yaml"
+  LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" update --env qa --key A=b --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"secret=kept-name-secret "* ]]
+  LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" update --env dev --key A=b --dry-run
+  [[ "${output}" == *"secret=demo-secret "* ]]
+}
+
+@test "creating a Secret warns when the namespace's Deployments read another, naming it and no data" {
+  export STUB_DEPLOY_SECRETS='old-secret\n\nold-db\nold-secret\n'
+  local extra
+  for extra in "" --dry-run; do
+    run bash "${SCRIPT}" update -n ns1 --key DB_USER=fx-user ${extra}
+    [ "${status}" -eq 0 ]
+    [[ "${output}" == *"no Deployment of ns1 reads ${SEC}: they read old-db, old-secret"* ]]
+    [[ "${output}" == *"--secret"* ]]
+    [[ "${output}" != *"fx-user"* ]]
+  done
+  export STUB_DEPLOY_SECRETS="old-db\n${SEC}\n" # one of them reads it: nothing to say
+  run bash "${SCRIPT}" update -n ns1 --key DB_USER=fx-user
+  [[ "${output}" != *"no Deployment of"* ]]
+  export STUB_DEPLOY_SECRETS='old-secret\n' STUB_SECRET_OBJ='{"data":{}}' # it exists already: a patch, no warning
+  run bash "${SCRIPT}" update -n ns1 --key DB_USER=fx-user
+  [[ "${output}" != *"no Deployment of"* ]]
 }
 
 @test "update --key on an existing Secret patches only the given keys and keeps the others" {
@@ -513,8 +543,8 @@ esac'
   mkdir -p "${tree}/scripts"
   cp -R "${REPO_ROOT}/scripts/lib" "${tree}/scripts/"
   cp "${SCRIPT}" "${tree}/scripts/secrets.sh"
-  mkdir -p "${tree}/charts/your-service-name"
-  cp "${REPO_ROOT}/charts/your-service-name/Chart.yaml" "${tree}/charts/your-service-name/"
+  mkdir -p "${tree}/charts/app"
+  cp "${REPO_ROOT}/charts/app/Chart.yaml" "${tree}/charts/app/"
   printf 'DB_PASSWORD=fx-change-me\n' >"${tree}/.env.example"
   run bash "${tree}/scripts/secrets.sh" update -n ns1
   [ "${status}" -eq 2 ]
@@ -812,10 +842,29 @@ esac'
   [[ "${stderr}" != *"ZmFrZQ"* ]]
 }
 
-@test "a release called shop still gets the chart's Secret, and --help says so" {
+@test "a release called shop gets its own Secret, and --help says so" {
   DEPLOY_RELEASE=shop run bash "${SCRIPT}" update --env dev --key DB_USER=x --dry-run
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"ns=shop-dev  secret=${CHART}-secret "* ]]
+  [[ "${output}" == *"ns=shop-dev  secret=shop-secret "* ]]
   run bash "${SCRIPT}" --help
-  [[ "${output}" == *"default: <chart name>-secret"* ]]
+  [[ "${output}" == *"default: <fullname>-secret"* ]]
+}
+
+@test "without --env a fullnameOverride in any values.<env>.yaml stops before any call: --env or --secret says which" {
+  local chart="${BATS_TEST_TMPDIR}/chart" action
+  mkdir -p "${chart}"
+  printf 'fullnameOverride: ""\n' >"${chart}/values.yaml"
+  printf 'fullnameOverride: kept-name\n' >"${chart}/values.production.yaml"
+  for action in "delete -n ns1 --yes" "update -n ns1 --key A=b" "show -n ns1"; do
+    # shellcheck disable=SC2086 # the words of one command line
+    LIB_BREAK_GLASS=secrets-delete LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" ${action}
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *"values.production.yaml sets fullnameOverride"*"--env"*"--secret"* ]]
+    run ! grep -q "^kubectl" "${STUB_LOG}"
+  done
+  LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" update -n ns1 -s named --key A=b --dry-run
+  [ "${status}" -eq 0 ]
+  LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" update -n ns1 --env qa --key A=b --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"secret=demo-secret "* ]]
 }

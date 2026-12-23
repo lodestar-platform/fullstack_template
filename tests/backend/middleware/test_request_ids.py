@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from your_service_name.backend.logging.correlation import (
+from app.backend.logging.correlation import (
     RequestIdFilter,
     get_trace_id,
     outgoing_trace_headers,
@@ -20,8 +20,8 @@ from your_service_name.backend.logging.correlation import (
     reset_trace_context,
     set_trace_context,
 )
-from your_service_name.backend.logging.json_formatter import JsonLogFormatter
-from your_service_name.backend.middleware.correlation import CorrelationIdMiddleware
+from app.backend.logging.json_formatter import JsonLogFormatter
+from app.backend.middleware.correlation import CorrelationIdMiddleware
 
 TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
 PARENT = "00f067aa0ba902b7"

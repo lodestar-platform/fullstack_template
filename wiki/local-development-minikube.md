@@ -168,8 +168,8 @@ it on every deploy with an extra `-f`. **This file is gitignored — never commi
 a real password.**
 
 ```bash
-cp charts/your-service-name/values.secret.yaml.example \
-   charts/your-service-name/values.secret.yaml
+cp charts/app/values.secret.yaml.example \
+   charts/app/values.secret.yaml
 # Edit values.secret.yaml → set secrets.dbPassword (and secrets.statsPass if present).
 ```
 
@@ -193,16 +193,16 @@ kubelet reads them straight off the node daemon, no registry):
 
 ```bash
 # Build on the host daemon (both clusters):
-docker build -t your-service-name-backend:local  -f Dockerfile.backend  .
-docker build -t your-service-name-frontend:local -f Dockerfile.frontend .
+docker build -t backend:local  -f Dockerfile.backend  .
+docker build -t frontend:local -f Dockerfile.frontend .
 
 # Minikube: point the shell at the node daemon so builds land there directly
 # (if you already built on the host daemon, `minikube image load <name>:local`):
 eval "$(minikube docker-env)"
 
 # kind: the node is its own container — load the images you just built into it
-kind load docker-image --name your-service-name your-service-name-backend:local
-kind load docker-image --name your-service-name your-service-name-frontend:local
+kind load docker-image --name your-service-name backend:local
+kind load docker-image --name your-service-name frontend:local
 
 docker images | grep your-service-name     # confirm the two :local images
 ```
@@ -226,7 +226,7 @@ make k8s-rebuild-and-roll DEPLOY_ENV=local   # build + verify + roll + health (n
 
 ## Step 5: Deploy the stack
 
-The stack is deployed with the **Helm chart** (`charts/your-service-name`), not
+The stack is deployed with the **Helm chart** (`charts/app`), not
 `kubectl apply`. The [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates **both** namespaces (app + `…-db`;
 `k8s-env.sh apply` applies it first). The chart renders
 the app Secret and the `…-db-credentials` Secret from `values.local.yaml` + your
@@ -241,9 +241,9 @@ the app Secret and the `…-db-credentials` Secret from `values.local.yaml` + yo
 
 ```bash
 scripts/k8s-bootstrap.sh local | kubectl apply -f -   # the namespaces (wiki/infrastructure.md)
-helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.local.yaml \
-  -f charts/your-service-name/values.secret.yaml \
+helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.local.yaml \
+  -f charts/app/values.secret.yaml \
   -n your-service-name-local
 ```
 
@@ -252,11 +252,11 @@ helm upgrade --install your-service-name charts/your-service-name --server-side=
 ```bash
 # Full deploy + verify (recommended):
 make k8s-deploy DEPLOY_ENV=local \
-  DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
+  DEPLOY_ARGS="--values charts/app/values.secret.yaml"
 
 # Apply only (no verify):
 make k8s-apply DEPLOY_ENV=local \
-  DEPLOY_VALUES=charts/your-service-name/values.secret.yaml
+  DEPLOY_VALUES=charts/app/values.secret.yaml
 ```
 
 ### ③ Bash script
@@ -264,11 +264,11 @@ make k8s-apply DEPLOY_ENV=local \
 ```bash
 # Full deploy + verify:
 ./scripts/e2e.sh deploy --env local \
-  --values charts/your-service-name/values.secret.yaml
+  --values charts/app/values.secret.yaml
 
 # Apply only:
 ./scripts/k8s-env.sh apply --env local \
-  --values charts/your-service-name/values.secret.yaml
+  --values charts/app/values.secret.yaml
 ```
 
 ---
@@ -416,11 +416,11 @@ not fatal to the others.
 # Minikube: rebuild straight into the node daemon
 eval "$(minikube docker-env)"
 # kind: build on the host, then load into the node:
-#   docker build -t your-service-name-backend:local -f Dockerfile.backend .
-#   kind load docker-image --name your-service-name your-service-name-backend:local
-docker build -t your-service-name-backend:local -f Dockerfile.backend .   # rebuild the changed one
+#   docker build -t backend:local -f Dockerfile.backend .
+#   kind load docker-image --name your-service-name backend:local
+docker build -t backend:local -f Dockerfile.backend .   # rebuild the changed one
 kubectl set image deployment/your-service-name-backend \
-  backend=your-service-name-backend:local -n your-service-name-local
+  backend=backend:local -n your-service-name-local
 kubectl rollout restart deployment/your-service-name-backend -n your-service-name-local
 kubectl rollout status deployment/your-service-name-backend -n your-service-name-local --timeout=120s
 curl http://localhost:8000/api/v1/health
@@ -647,14 +647,14 @@ steps: [`dast-waf-openshift-local-runbook.md`](./dast-waf-openshift-local-runboo
 
 The WAF is **off by default** (`waf.enabled: false`) — enabling it is a
 `helm upgrade`, no redeploy. First build its image like step 4
-(`values.local.yaml` points `images.waf` at `your-service-name-waf:local`):
+(`values.local.yaml` points `images.waf` at `waf:local`):
 
 ```bash
-docker build -t your-service-name-waf:local -f Dockerfile.waf .
-kind load docker-image --name your-service-name your-service-name-waf:local   # kind only
-helm upgrade your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.local.yaml \
-  -f charts/your-service-name/values.secret.yaml \
+docker build -t waf:local -f Dockerfile.waf .
+kind load docker-image --name your-service-name waf:local   # kind only
+helm upgrade your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.local.yaml \
+  -f charts/app/values.secret.yaml \
   -n your-service-name-local --set waf.enabled=true
 helm status your-service-name -n your-service-name-local   # wait for the WAF pod READY
 ```
@@ -720,9 +720,9 @@ The `:local` images aren't on the node daemon — rebuild them into it:
 
 ```bash
 eval "$(minikube docker-env)"                                  # Minikube
-docker build -t your-service-name-backend:local -f Dockerfile.backend .
-minikube image load your-service-name-backend:local            # Minikube
-# kind: build on the host, then `kind load docker-image --name your-service-name your-service-name-backend:local`
+docker build -t backend:local -f Dockerfile.backend .
+minikube image load backend:local            # Minikube
+# kind: build on the host, then `kind load docker-image --name your-service-name backend:local`
 ```
 
 ### `CrashLoopBackOff`
@@ -733,7 +733,7 @@ kubectl logs -n your-service-name-local <pod-name> --previous
 kubectl get deploy -n your-service-name-local your-service-name-backend \
   -o jsonpath='{.spec.template.spec.containers[0].envFrom}{"\n"}{.spec.template.spec.containers[0].env}{"\n"}{.spec.template.spec.volumes}{"\n"}'
 # Migration didn't complete? Re-apply — each upgrade creates a new per-revision Job:
-make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/your-service-name/values.secret.yaml"
+make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values charts/app/values.secret.yaml"
 ```
 
 ### `no matches for kind "HTTPRoute"` on deploy

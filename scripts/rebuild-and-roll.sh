@@ -266,38 +266,11 @@ fi
 # that breaks half-way, or a service that lacks a key, is an error that names the cause, before the first build.
 # Line 1 of the output is the file's namespace; then one record per service, its fields apart by the control
 # character 0x1f (a TAB would merge two empty fields). A value may not hold a newline or 0x1f (it would cut the record).
-READ_OUT="$(python3 - "${CONFIG}" 2>"${WORK}/read.err" <<'PY'
-import sys, yaml
-FIELDS = ("key", "label", "dockerfile", "image", "workload", "container",
-          "port", "health_path", "probe_tool", "verify", "verify_entrypoint")
-REQUIRED = ("key", "dockerfile", "image", "workload", "container", "port", "health_path")
-try:
-    with open(sys.argv[1]) as fh:
-        data = yaml.safe_load(fh) or {}
-    if not isinstance(data, dict):
-        sys.exit("the file is not a mapping with a services list")
-    ns = str(data.get("namespace") or "").strip()
-    if "\x1f" in ns or "\n" in ns:
-        sys.exit("the value of namespace holds a newline (write it on one line)")
-    rows = [ns]
-    for n, s in enumerate(data.get("services") or [], 1):
-        if not isinstance(s, dict):
-            sys.exit("service #%d is not a mapping" % n)
-        name = str(s.get("key") or "#%d" % n)
-        for k in REQUIRED:
-            if s.get(k) in (None, ""):
-                sys.exit("service %s: the key %s is missing or empty" % (name, k))
-        vals = ["" if s.get(k) is None else str(s.get(k)) for k in FIELDS]
-        for k, v in zip(FIELDS, vals):
-            if "\x1f" in v or "\n" in v:
-                sys.exit("service %s: the value of %s holds a newline (write it on one line)" % (name, k))
-        rows.append("\x1f".join(vals))
-except Exception as e:
-    sys.exit("%s: %s" % (type(e).__name__, e))
-print("\n".join(rows))
-PY
-)" || die "cannot read ${CONFIG}: $(lib_oneline "$(cat "${WORK}/read.err")")"
-mapfile -t _read_lines <<<"${READ_OUT}"
+LIB_SERVICES_REQUIRED="key dockerfile image workload container port health_path" \
+  lib_services "${CONFIG}" "${DEPLOY_ENV}" key label dockerfile image workload container port health_path \
+  probe_tool verify verify_entrypoint
+: "${LIB_SERVICES_OUT?set by lib_services in lib/common.sh}"
+mapfile -t _read_lines <<<"${LIB_SERVICES_OUT}"
 DEFAULT_NS="${_read_lines[0]}"
 SERVICE_RECORDS=("${_read_lines[@]:1}")
 [ "${#SERVICE_RECORDS[@]}" -gt 0 ] || die "no services defined in ${CONFIG}"

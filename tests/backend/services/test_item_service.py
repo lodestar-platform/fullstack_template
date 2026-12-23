@@ -12,9 +12,9 @@ from datetime import UTC, datetime
 
 import pytest
 
-from your_service_name.backend.entities.item import ItemEntity
-from your_service_name.backend.repositories.item_protocol import ItemRepository
-from your_service_name.backend.services.item_service import ItemService
+from app.backend.entities.item import ItemEntity
+from app.backend.repositories.item_protocol import ItemRepository
+from app.backend.services.item_service import ItemService
 
 EXPECTED_ITEM_COUNT: int = 2
 

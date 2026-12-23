@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # check-placeholder-leftovers.sh — fail an ADOPTED repo that still mentions the template placeholder.
 #
-# Template mode: src/<placeholder>/ still exists on disk, so the placeholder is meant to be there; pass.
-# Adopted mode: the package was renamed, so any path or text in the working tree that still names the
+# Template mode: project.yaml names the placeholder and there is no .template-version (infra/adapt/adopt.sh
+# writes it), so the placeholder is meant to be there; pass.
+# Adopted mode: anything else, so any path or text in the working tree that still names the
 # placeholder (underscore or hyphen form) is a missed rename; list it and fail.
 # Allowed to keep the placeholder: the paths in infra/adapt/excludes.txt (what the adapter leaves alone).
 #
@@ -38,8 +39,8 @@ under="your_""service_name"
 dash="your-""service-name"
 
 # Decided from the working tree, not the index: a rename that is not staged yet must still be checked.
-if [[ -n "$(find "src/${under}" -type f -not -path '*/__pycache__/*' -print -quit 2>/dev/null)" ]]; then
-  echo "placeholder-leftovers: template repo (src/${under} exists); nothing to check"
+if [[ ! -e .template-version ]] && grep -qx "name: ${dash}" project.yaml 2>/dev/null; then
+  echo "placeholder-leftovers: template repo (project.yaml names the placeholder); nothing to check"
   exit 0
 fi
 

@@ -1,0 +1,76 @@
+an api host adds a rule with the backend routes only:
+  1: |
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc
+      namespace: app
+    spec:
+      rules:
+        - host: your-service-name.your-domain.example
+          http:
+            paths:
+              - backend:
+                  service:
+                    name: svc-backend
+                    port:
+                      number: 8000
+                path: /api
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: svc-frontend
+                    port:
+                      number: 3000
+                path: /
+                pathType: Prefix
+        - host: svc-api.example.org
+          http:
+            paths:
+              - backend:
+                  service:
+                    name: svc-backend
+                    port:
+                      number: 8000
+                path: /api
+                pathType: Prefix
+derives the one host rule from the routes list:
+  1: |
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc
+      namespace: app
+    spec:
+      rules:
+        - host: your-service-name.your-domain.example
+          http:
+            paths:
+              - backend:
+                  service:
+                    name: svc-backend
+                    port:
+                      number: 8000
+                path: /api
+                pathType: Prefix
+              - backend:
+                  service:
+                    name: svc-frontend
+                    port:
+                      number: 3000
+                path: /
+                pathType: Prefix

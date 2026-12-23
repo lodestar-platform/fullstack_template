@@ -9,7 +9,7 @@
 #   by the Next.js frontend proxy (see frontend/proxy.ts; the web app serves its own
 #   /api/healthz); there is no separate reverse proxy.
 # - Prints developer-friendly URLs while keeping binds on 127.0.0.1
-# Supports containers: /app/src/** (the backend image does not ship this script; it runs `python -m your_service_name.backend.serve`)
+# Supports containers: /app/src/** (the backend image does not ship this script; it runs `python -m app.backend.serve`)
 # Supports local run: ./src/**
 # =============================================================================
 
@@ -54,7 +54,7 @@ fi
 SERVICE_MODE="${SERVICE_MODE:-backend}"
 API_VERSION="${API_VERSION:-v1}"
 
-BACKEND_ENTRY="${BACKEND_ENTRY:-your_service_name.backend.main:app}"
+BACKEND_ENTRY="${BACKEND_ENTRY:-app.backend.main:app}"
 BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
 BACKEND_BIND="${BACKEND_BIND:-${BACKEND_HOST}}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
@@ -89,7 +89,7 @@ Environment (overridable via .env or -e):
   API_VERSION          v1 (default: v1)
 
   # Backend
-  BACKEND_ENTRY        your_service_name.backend.main:app
+  BACKEND_ENTRY        app.backend.main:app
   BACKEND_HOST         127.0.0.1
   BACKEND_PORT         8000
   BACKEND_GRACEFUL_TIMEOUT_SECONDS   30 (the old name BACKEND_GRACEFUL_TIMEOUT works until the next minor release)
@@ -364,7 +364,7 @@ trap 'exit 130' INT
 
 run_migrations() {
   echo "🚀 Running database migrations ..."
-  python -m your_service_name.backend.db.run_migrations || {
+  python -m app.backend.db.run_migrations || {
     echo "[entrypoint] WARNING: Migration failed; see the error above. The backend starts anyway and answers 503 on /health until the schema matches (the error names an invalid variable)." >&2
   }
 }
@@ -374,7 +374,7 @@ start_backend() {
   # The one launcher (the image runs it too): Uvicorn with the same fixed options, the graceful
   # timeout and the metrics server. It reads these from the environment.
   export BACKEND_ENTRY BACKEND_BIND BACKEND_PORT BACKEND_GRACEFUL_TIMEOUT_SECONDS BACKEND_RELOAD
-  python -m your_service_name.backend.serve &
+  python -m app.backend.serve &
   pids+=("$!")
 }
 

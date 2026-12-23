@@ -12,14 +12,14 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from your_service_name.backend import paths
-from your_service_name.backend.main import create_app
-from your_service_name.backend.middleware.request_limits import (
+from app.backend import paths
+from app.backend.main import create_app
+from app.backend.middleware.request_limits import (
     RequestSizeLimitMiddleware,
     TrustedHostMiddleware,
 )
-from your_service_name.backend.settings import Settings
-from your_service_name.utils.versioning_api import DEFAULT_API_VERSION
+from app.backend.settings import Settings
+from app.utils.versioning_api import DEFAULT_API_VERSION
 
 PROBLEM = "application/problem+json"
 LIMIT = 100

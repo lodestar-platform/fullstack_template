@@ -48,7 +48,7 @@ $(VENV_TARGETS): export UV_PYTHON := $(PINNED_PYTHON)
 $(VENV_TARGETS): export UV_PYTHON_PREFERENCE := only-managed
 $(VENV_TARGETS): export UV_PYTHON_DOWNLOADS := never
 $(VENV_TARGETS): export UV_PYTHON_INSTALL_DIR := $(CURDIR)/.tools/uv/python
-SERVICE := your_service_name
+SERVICE := app
 # V=1 makes every script show the kubectl and helm reads it makes (--verbose, rule S95).
 ifeq ($(V),1)
 export LIB_VERBOSE := true
@@ -299,7 +299,7 @@ mypy-check:
 # API contract. Regenerating it (then the TypeScript types) is the only supported way to
 # refresh it, so the frontend client can never silently drift from what the backend serves.
 openapi-gen:
-	$(PYTHON) -m your_service_name.backend.openapi dump --output frontend/lib/api/openapi.json
+	$(PYTHON) -m app.backend.openapi dump --output frontend/lib/api/openapi.json
 	cd frontend && $(PNPM) run openapi-gen
 	if [ -d frontend-astro ]; then \
 		cp frontend/lib/api/openapi.json frontend-astro/src/lib/api/openapi.json && \
@@ -316,7 +316,7 @@ openapi-drift-check:
 			echo "OpenAPI drift check: $$project has no openapi-typescript. Run 'pnpm install' in $$project." >&2; exit 1; \
 		fi; \
 	done; \
-	$(PYTHON) -m your_service_name.backend.openapi dump --output "$$tmp/openapi.json" || exit 1; \
+	$(PYTHON) -m app.backend.openapi dump --output "$$tmp/openapi.json" || exit 1; \
 	for project in frontend $(wildcard frontend-astro); do \
 		if [ "$$project" = frontend ]; then api=lib/api; else api=src/lib/api; fi; \
 		if ! diff -u "$$project/$$api/openapi.json" "$$tmp/openapi.json"; then \
@@ -456,10 +456,10 @@ hooks-run:
 	@test -x .tools/bin/prek || { echo "prek not found; run: scripts/tools.sh install prek" >&2; exit 1; }
 	PREK_HOME="$(CURDIR)/.tools/prek" .tools/bin/prek run --all-files
 
-# The chart's helm-unittest suites (charts/your-service-name/tests), run by the pinned plugin
+# The chart's helm-unittest suites (charts/app/tests), run by the pinned plugin
 # (mise.toml; scripts/tools.sh install helm-unittest; found through HELM_PLUGINS above).
 chart-unittest:
-	helm unittest charts/your-service-name
+	helm unittest charts/app
 
 # Every render of the chart (each environment x edge mode x monitoring flavour, every optional object,
 # the Cloud SQL proxy) and of the admin bootstrap, through kubeconform -strict against local schemas
@@ -468,12 +468,12 @@ k8s-schemas-check:
 	scripts/ci/kubeconform.sh
 
 # The chart's rules in both monitoring flavours through the pinned promtool: `promtool check rules` on
-# the rendered groups and `promtool test rules` on charts/your-service-name/tests/rules. Offline.
+# the rendered groups and `promtool test rules` on charts/app/tests/rules. Offline.
 # Needs scripts/tools.sh install helm4 promtool yq.
 rules-test:
 	scripts/ci/rules-test.sh
 
-# The vendored CRD schemas (charts/your-service-name/ci/crds), generated from the pinned upstream CRDs
+# The vendored CRD schemas (charts/app/ci/crds), generated from the pinned upstream CRDs
 # in ci/crds/sources.tsv. The fetch (scripts/tools.sh install crd-sources, also part of `make tools`) is the only
 # network step (sha256-checked, cached in .tools/crd-sources).
 crd-schemas:
@@ -624,10 +624,10 @@ compose-build:
 	docker compose build
 
 compose-build-backend:
-	docker build -t your-service-name-backend:local -f Dockerfile.backend .
+	docker build -t backend:local -f Dockerfile.backend .
 
 compose-build-frontend:
-	docker build -t your-service-name-frontend:local -f Dockerfile.frontend .
+	docker build -t frontend:local -f Dockerfile.frontend .
 
 compose-pull:
 	docker compose pull
@@ -635,9 +635,9 @@ compose-pull:
 # -------------------------------------------------------------------
 # Kubernetes (Helm)
 # -------------------------------------------------------------------
-# These drive the Helm chart (charts/your-service-name) through the operational
+# These drive the Helm chart (charts/app) through the operational
 # scripts — helm upgrade --install / uninstall via scripts/k8s-env.sh — instead of
-# the retired Kustomize tree. DEPLOY_ENV selects charts/your-service-name/values.<DEPLOY_ENV>.yaml.
+# the retired Kustomize tree. DEPLOY_ENV selects charts/app/values.<DEPLOY_ENV>.yaml.
 # Default environment is 'dev' if DEPLOY_ENV is not given. Override the release name with
 # DEPLOY_RELEASE and pass an extra values file with DEPLOY_VALUES.
 # The HELM_ENV, HELM_RELEASE, HELM_VALUES and HELM_ARGS names still work for one minor release (they warn).
@@ -705,7 +705,7 @@ k8s-delete:
 
 k8s-build:
 	@echo "Rendering the manifests..."
-	@helm template $(RELEASE_NAME) charts/your-service-name -f charts/your-service-name/values.$(DEPLOY_ENV).yaml
+	@helm template $(RELEASE_NAME) charts/app -f charts/app/values.$(DEPLOY_ENV).yaml
 
 k8s-status:
 	@echo "Checking rollout status..."

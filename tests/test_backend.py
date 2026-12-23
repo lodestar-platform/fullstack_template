@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
 
-from your_service_name.backend.main import create_app
-from your_service_name.backend.settings import Settings
+from app.backend.main import create_app
+from app.backend.settings import Settings
 
 if TYPE_CHECKING:
     import pytest

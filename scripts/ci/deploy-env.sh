@@ -20,7 +20,8 @@
 # Usage: scripts/ci/deploy-env.sh [-h|--help]   (no other argument; it reads the environment below)
 #
 # Exit codes: 0 deployed, verified and smoke tested, or the render written (DEPLOY_RENDER_ONLY); 1 a failed check or
-# deploy; 2 a malformed ALLOW_STATEFUL_REMOVAL; helm's own status for a failed upgrade or a failed rollback; 127 a
+# deploy; 2 a malformed ALLOW_STATEFUL_REMOVAL or ALLOW_SERVICE_ACCOUNT_CHANGE; helm's own status for a failed
+# upgrade or a failed rollback; 127 a
 # missing tool (helm, kubectl, jq, yq, curl, python3; a render needs only helm, jq and python3); 130, 143 or 129
 # after INT, TERM or HUP.
 #
@@ -33,7 +34,9 @@
 # (the upgrade's values and flags) to the file and stops before any cluster call (step 1c).
 # ALLOW_STATEFUL_REMOVAL (empty by default) names the objects this deploy may drop from the release (step 2): one
 # exact object name, or several separated by commas. A name the deploy does not remove stops it, so remove the
-# variable after that deploy.
+# variable after that deploy. ALLOW_SERVICE_ACCOUNT_CHANGE (empty by default) names the new ServiceAccount this deploy
+# may move workloads to (step 2): one exact name, which every changed workload must get; a name no workload changes to
+# stops it, so remove this one after that deploy too.
 # Test only: DEPLOY_ENV=kind deploys to the local kind cluster fst (tests/k8s/test_deploy_env.py), and
 # only with DEPLOY_ENV_KIND_TEST=1 and a kubeconfig whose one context is kind-fst; it is refused
 # otherwise, and no workflow sets it. It takes values.local.yaml, then each file of KIND_VALUES
@@ -78,6 +81,8 @@ source "${REPO_ROOT}/scripts/lib/common.sh"
 source "${REPO_ROOT}/scripts/lib/yq.sh"
 # shellcheck source=scripts/lib/stateful.sh
 source "${REPO_ROOT}/scripts/lib/stateful.sh"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/scripts/lib/manifest.sh"
 # The tools the deploy calls, named before the first call (exit 127). A render (DEPLOY_RENDER_ONLY) calls no cluster
 # and no registry, so it needs neither kubectl nor curl. It runs before `fail` below is redefined.
 if [[ -n "${DEPLOY_RENDER_ONLY:-}" ]]; then need_tool helm jq python3; else need_tool helm kubectl jq yq curl python3; fi
@@ -175,9 +180,6 @@ if [[ -z "${PREVIEW_PR}" && -n "${EDGE_DOMAIN:-}" && "${DEPLOY_ENV}" != kind ]];
 elif [[ -z "${PREVIEW_PR}" && -n "${EDGE_API_HOST:-}" && "${DEPLOY_ENV}" != kind ]]; then
   edge_api_host_lib::compose_host "${SERVICE_NAME}" "" "" "" >/dev/null || exit 1 # EDGE_API_HOST needs EDGE_DOMAIN
 fi
-# The backend Service. The port-forwarded checks send its name as Host, as the frontend does
-# in-cluster: the backend refuses a Host that is not in the ALLOWED_HOSTS the chart renders.
-BACKEND_SERVICE="${RELEASE}-backend"
 VALUES="${WORK_DIR}/image-values.json"
 # Helm keeps this many release revisions (Secrets in the namespace). 5 is enough to roll back past a
 # few bad deploys, and it bounds the Secrets the namespace quota must allow (infra/k8s/bootstrap,
@@ -224,12 +226,16 @@ used() {
   images="$(grep -E '^[[:space:]]*(- )?image:' <<<"${manifest}" || true)"
   grep -qF -e "image: ${repo}:" -e "image: ${repo}@" -e "image: \"${repo}:" -e "image: \"${repo}@" <<<"${images}"
 }
-# deploy-verify.sh finds the Pods by their app.kubernetes.io/name, the chart's name (the label above
-# the release's app.kubernetes.io/instance), which differs from the release name when that only
-# contains the chart's.
+# deploy-verify.sh finds the Pods by their app.kubernetes.io/name (the label above the release's
+# app.kubernetes.io/instance): the release name, unless the values set nameOverride.
 app_name="$(awk -v rel="${RELEASE}" '/^[[:space:]]*app\.kubernetes\.io\/name:/ { n = $2; next }
   /^[[:space:]]*app\.kubernetes\.io\/instance:/ && n != "" && $2 == rel { print n } { n = "" }' <<<"${manifest}" | tr -d '"' | sort -u)"
 [[ -n "${app_name}" && "${app_name}" != *$'\n'* ]] || fail "cannot tell the app.kubernetes.io/name of ${RELEASE} from its render"
+# The backend Service, by the name this render gives it (fullnameOverride may differ from the release). The
+# port-forwarded checks send that name as Host, as the frontend does in-cluster: the backend refuses a Host that
+# is not in the ALLOWED_HOSTS the chart renders.
+fullname="$(manifest::fullname <<<"${manifest}")" || fail "cannot tell the backend Service of ${RELEASE} from its render"
+BACKEND_SERVICE="${fullname}-backend"
 renders() { grep -qE "^[[:space:]]*app\.kubernetes\.io/component: \"?${1}\"?[[:space:]]*$" <<<"${manifest}"; }
 # frontend.kind astro: the chart marks the frontend Deployment, and the image to deploy is frontend-astro, not
 # frontend. A list without it stops here, before any cluster call, so the release never runs a stale image.

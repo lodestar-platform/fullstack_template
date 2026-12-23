@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from your_service_name.backend.entities.item import ItemEntity
+from app.backend.entities.item import ItemEntity
 
 # ---------------------------------------------------------------------------
 # Fixtures

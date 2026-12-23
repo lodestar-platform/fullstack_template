@@ -10,9 +10,9 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
-from your_service_name.backend.db.connect import ssl_context
-from your_service_name.backend.db.engine import _engine_kwargs
-from your_service_name.backend.settings import Settings
+from app.backend.db.connect import ssl_context
+from app.backend.db.engine import _engine_kwargs
+from app.backend.settings import Settings
 
 PG_URL = "postgresql+asyncpg://app:fake@db.example.test:5432/app"
 SQLITE_URL = "sqlite+aiosqlite:///x.db"

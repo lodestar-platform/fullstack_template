@@ -545,3 +545,25 @@ kind_args_for() { # frontend, values text
   run bash "${SCRIPT}" --frontend astro
   grep -q "^kubectl" "${LOG}"
 }
+
+@test "package_moved: only a commit whose Python package has another name needs its own backend image" {
+  local repo="${BATS_TEST_TMPDIR}/repo" fn commit
+  fn="$(sed -n '/^package_moved() {/,/^}/p' "${SCRIPT}")"
+  [ -n "${fn}" ]
+  mkdir -p "${repo}/src/former/backend" "${repo}/src/extra"
+  : >"${repo}/src/former/__init__.py"
+  : >"${repo}/src/former/backend/__init__.py"
+  : >"${repo}/src/extra/notes.txt" # a folder that is no package
+  git -c init.defaultBranch=main init -q "${repo}"
+  git -C "${repo}" add src
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "${repo}" -c user.name=t -c user.email=t@example.test \
+    -c commit.gpgsign=false commit -q -m former
+  commit="$(git -C "${repo}" rev-parse HEAD)"
+  rm -r "${repo}/src/extra"
+  cd "${repo}"
+  run bash -c "set -euo pipefail; ${fn}; package_moved ${commit}"
+  [ "${status}" -eq 1 ]
+  mv src/former src/app
+  run bash -c "set -euo pipefail; ${fn}; package_moved ${commit}"
+  [ "${status}" -eq 0 ]
+}

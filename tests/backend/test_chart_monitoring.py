@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
+from app.backend.main import LATENCY_BUCKETS
 from tests.backend.test_chart_pod_security import (
     ALL_ON,
     PROXY_ON,
@@ -20,10 +21,9 @@ from tests.backend.test_chart_pod_security import (
 )
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
 from tests.utils.markdown_headings import headings, slug
-from your_service_name.backend.main import LATENCY_BUCKETS
 
-BACKEND = "Deployment/svc-your-service-name-backend"
-FRONTEND = "Deployment/svc-your-service-name-frontend"
+BACKEND = "Deployment/svc-backend"
+FRONTEND = "Deployment/svc-frontend"
 ON = ("--set", "monitoring.serviceMonitor=true", "--set", "monitoring.prometheusRule=true")
 FLAVOURS = {
     "prometheus-operator": ("ServiceMonitor", "PrometheusRule", "monitoring", "prometheus"),
@@ -217,7 +217,7 @@ def test_the_scrape_allow_covers_the_metrics_port_only(
         for rule in policy["spec"].get("ingress") or []
         if peer in rule["from"]
     ]
-    assert [n for n, _ in rules] == ["svc-your-service-name-allow-to-backend"]
+    assert [n for n, _ in rules] == ["svc-allow-to-backend"]
     assert rules[0][1]["ports"] == [{"protocol": "TCP", "port": 9105}]
     # And no other rule of any policy admits anything to the metrics port.
     for policy in _by_kind(docs, "NetworkPolicy"):
@@ -266,9 +266,8 @@ def _alerts(helm: str) -> dict[str, dict[str, Any]]:
 def test_every_alert_links_a_runbook_section_and_every_alert_section_names_an_alert(
     helm: str,
 ) -> None:
-    base = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))["monitoring"][
-        "runbookUrl"
-    ]
+    identity = yaml.safe_load((CHART / "ci" / "identity.yaml").read_text(encoding="utf-8"))
+    base = identity["monitoring"]["runbookUrl"]
     alerts = _alerts(helm)
     assert {k.split("/")[0] for k in alerts} == {"PrometheusRule", "Rules", "ClusterRules"}
     sections = _alert_sections()

@@ -36,9 +36,9 @@ than restating them.
 
 ```
 service-template-react/
-├── src/your_service_name/     # FastAPI backend (placeholder name — adapts per service)
+├── src/app/                   # FastAPI backend (the package is app in every project)
 ├── frontend/                  # Next.js 16 / React / TypeScript app
-├── charts/your-service-name/  # Helm chart (per-env values.<env>.yaml)
+├── charts/app/  # Helm chart (per-env values.<env>.yaml)
 ├── .github/                   # GitHub Actions workflows, composite actions, helper scripts
 ├── scripts/ci/                # scripts the workflows call (deploy-env, deploy-verify, shell-lint, …)
 ├── infra/                     # runtime (entrypoint), adapt (rename script), security/
@@ -50,7 +50,7 @@ service-template-react/
 └── CONTRIBUTING.md / CONVENTIONS.md  # this guide / the cross-cutting standard
 ```
 
-The placeholder `your_service_name` / `your-service-name` is **not** this service's real name — it is
+The placeholder `your-service-name` is **not** this service's real name — it is
 the seam every adopter renames. See [`wiki/adaptation.md`](wiki/adaptation.md).
 
 ## Non-negotiable principles
@@ -125,8 +125,8 @@ Match the existing `frontend/` structure (components, `lib/api`, generated types
 Per-environment values only — no hard-coded ports/hosts/URLs
 ([`CONVENTIONS.md`](./CONVENTIONS.md#4-config-driven-not-hard-coded)).
 
-- Every environment-specific value lives in `charts/your-service-name/values.<env>.yaml`.
-- Validate before you commit: `helm lint charts/your-service-name && helm template … | …`.
+- Every environment-specific value lives in `charts/app/values.<env>.yaml`.
+- Validate before you commit: `helm lint charts/app && helm template app charts/app -f charts/app/values.<env>.yaml | …`.
 - The image tag is taken from CI (git-derived) or `values.<env>.yaml` — never pinned by hand.
 - Depth: [`wiki/infrastructure.md`](wiki/infrastructure.md),
   [`wiki/environment-variables.md`](wiki/environment-variables.md).

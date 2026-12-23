@@ -78,6 +78,7 @@ for a in "$@"; do
   esac
 done
 [[ -z "${STUB_HELM_FAIL:-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
+printf -- '---\nkind: Service\nmetadata:\n  name: %s-backend\n  labels:\n    app.kubernetes.io/component: backend\n' "${STUB_FULLNAME:-your-service-name}"
 for c in backend ${STUB_NO_FRONTEND:-frontend} ${STUB_WAF:+waf}; do
   printf -- '---\nkind: Deployment\nmetadata:\n  name: x-%s\n  labels:\n    app.kubernetes.io/component: %s\n' "$c" "$c"
 done
@@ -525,4 +526,13 @@ STUB
   [[ "${output}" == *"the edge router exited"*"stub: no port"* ]]
   [[ "${output}" != *"BACKEND_PORT="* ]]
   all_stopped
+}
+
+@test "the Services, the ConfigMap and the Deployment are those of the release's manifest (fullnameOverride)" {
+  STUB_FULLNAME=kept-name run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  grep -q "get configmap/kept-name-config " "${LOG}"
+  grep -q "port-forward --address 127.0.0.1 service/kept-name-backend " "${LOG}"
+  grep -q "port-forward --address 127.0.0.1 service/kept-name-frontend " "${LOG}"
+  grep -q "get deployment/kept-name-frontend " "${LOG}"
 }

@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.settings import DEFAULT_SERVICE_NAME, Settings, parse_header_list
+from app.backend.settings import DEFAULT_SERVICE_NAME, Settings, parse_header_list
 
 FAKE_HEADER = "Bearer fake-collector-token-not-real"
 
@@ -23,7 +23,7 @@ def test_defaults_are_off() -> None:
     assert s.OTEL_EXPORTER_OTLP_ENDPOINT is None
     assert s.OTEL_EXPORTER_OTLP_HEADERS is None
     assert s.TRACING_SAMPLE_RATIO == 1.0
-    assert s.OTEL_SERVICE_NAME == DEFAULT_SERVICE_NAME == "your_service_name"
+    assert s.SERVICE_NAME == s.OTEL_SERVICE_NAME == DEFAULT_SERVICE_NAME == "app"
 
 
 def test_enabled_needs_an_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,3 +144,32 @@ def test_the_per_signal_variables_are_refused(
         Settings()
     assert name in str(caught.value)
     assert FAKE_HEADER not in str(caught.value)
+
+
+@pytest.mark.parametrize("unset", [{}, {"OTEL_SERVICE_NAME": ""}, {"OTEL_SERVICE_NAME": "  "}])
+def test_the_tracing_name_falls_back_to_the_service_name(
+    unset: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in unset.items():
+        monkeypatch.setenv(name, value)
+    assert Settings(SERVICE_NAME="shop").OTEL_SERVICE_NAME == "shop"
+
+
+def test_the_tracing_name_wins_over_the_service_name() -> None:
+    s = Settings(SERVICE_NAME="shop", OTEL_SERVICE_NAME="shop-traces")
+    assert (s.SERVICE_NAME, s.OTEL_SERVICE_NAME) == ("shop", "shop-traces")
+
+
+def test_a_blank_service_name_is_the_default() -> None:
+    assert Settings(SERVICE_NAME=" ").SERVICE_NAME == "app"
+
+
+@pytest.mark.parametrize("name", ["a", "Shop_2.eu-west", "x" * 63])
+def test_a_plain_service_name_is_accepted(name: str) -> None:
+    assert name == Settings(SERVICE_NAME=name).SERVICE_NAME
+
+
+@pytest.mark.parametrize("name", ["x" * 64, "a/b", "a b", "a:b", "a*", "shop\n", "é"])
+def test_a_name_that_could_break_a_redis_key_is_refused(name: str) -> None:
+    with pytest.raises(ValidationError, match="SERVICE_NAME"):
+        Settings(SERVICE_NAME=name)

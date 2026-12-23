@@ -372,7 +372,7 @@ FastAPI's default `HTTPValidationError`.
 
 The backend exposes interactive API documentation plus the machine-readable schema
 (the table below). **Swagger UI** (`/api/docs`) is the backend's own page
-([`api/routers/docs.py`](../src/your_service_name/backend/api/routers/docs.py)): it loads Swagger UI from the jsDelivr
+([`api/routers/docs.py`](../src/app/backend/api/routers/docs.py)): it loads Swagger UI from the jsDelivr
 CDN at one exact version, with subresource integrity, and its init script from `/api/docs/init.js`, never inline. The
 frontend admits that CDN origin **only on `/api/docs`** — every other page stays CDN-free and nonce-only (see
 [Security: CSP](security.md#csp-details) and `frontend/proxy.ts`).

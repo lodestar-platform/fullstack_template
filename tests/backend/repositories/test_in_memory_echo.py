@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from your_service_name.backend.repositories.in_memory_echo import (
+from app.backend.repositories.in_memory_echo import (
     MSG_ERROR_INVALID_LENGTH,
     InMemoryEchoRepository,
 )

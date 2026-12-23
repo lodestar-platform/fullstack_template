@@ -93,8 +93,11 @@ On a `v*` tag, `release-assets` reuses the **draft** GitHub Release that release
 On a `v*` tag only, the `chart` job of `release.yml` calls [`reusable-chart-release.yml`](../.github/workflows/reusable-chart-release.yml) after the `images` job, so after every image is signed: `helm package` with `version` and `appVersion` set to the tag without its `v` (the `Chart.yaml` literals never ship), `helm push` to `oci://ghcr.io/<owner>/<repo>/charts` with the job's token (beside the images, so two repositories of one owner never share a chart package), then a keyless signature and a provenance attestation by digest, with the images' rules and the chart workflow's own identity. Its reference and digest are `chart.env` on the draft release. A push to `main` publishes no chart: deploys use the checked-out chart, so a chart per commit would only fill the registry. Install it by version or digest, then verify it as in [Verifying the chart](./security.md#verifying-the-chart):
 
 ```bash
-helm install <release> oci://ghcr.io/<owner>/<repo>/charts/your-service-name --version 1.2.3
+helm install <release> oci://ghcr.io/<owner>/<repo>/charts/app --version 1.2.3 -f my-values.yaml
 ```
+
+The published chart holds no host: `my-values.yaml` sets at least `edge.hosts.root` and the images
+([Infrastructure](./infrastructure.md#kubernetes-resources)).
 
 Only `release-assets` waits for the chart: the digests, the deploys (dev, qa, production) and the VEX do not, so a failed chart job holds back only the draft release's assets. **When the chart job fails** (most likely on the first release, when `helm push` is refused because the chart package already exists without write access for this repository): in the package's settings on GitHub, under Manage Actions access, give this repository the Write role; then re-run the failed jobs of the release run (`gh run rerun <run-id> --failed`), which runs the chart job and then `release-assets`.
 
@@ -187,8 +190,8 @@ docker push <registry>/your-service-name-frontend:1.2.3-prod-abc1234
 # bootstrap, applied once (scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml;
 # wiki/infrastructure.md).
 # An auth mode must be set first: wiki/getting-started.md#production-needs-an-auth-mode
-helm upgrade --install your-service-name charts/your-service-name --server-side=true --force-conflicts \
-  -f charts/your-service-name/values.production.yaml \
+helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
+  -f charts/app/values.production.yaml \
   -n your-service-name-production \
   --set images.backend.tag=1.2.3-prod-abc1234 \
   --set images.frontend.tag=1.2.3-prod-abc1234

@@ -12,9 +12,9 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 # The two process entry points read their own few variables: the launcher is a thin process starter
 # and the HEALTHCHECK probe must stay import-light (no pydantic), so neither goes through Settings.
 ALLOWED = {
-    Path("your_service_name/backend/settings.py"),
-    Path("your_service_name/backend/serve.py"),
-    Path("your_service_name/backend/healthcheck.py"),
+    Path("app/backend/settings.py"),
+    Path("app/backend/serve.py"),
+    Path("app/backend/healthcheck.py"),
 }
 ENV_ATTRS = {"getenv", "getenvb", "environ", "environb", "putenv", "unsetenv"}
 

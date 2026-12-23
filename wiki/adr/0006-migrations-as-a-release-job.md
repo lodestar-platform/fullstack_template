@@ -32,7 +32,7 @@ expand/contract, and squawk lints their SQL in CI.
   removes it, and for a preview the preview cleanup deletes it.
 - Bad: during the Job, new Pods start and stay unready until it finishes; the rollout is as slow as the migration.
 - Bad: the Job is named per revision (`<fullname>-migrate-r<revision>`, a Job's spec is immutable) and kept for the
-  [`migration-job.yaml`](../../charts/your-service-name/templates/migration-job.yaml) `ttlSecondsAfterFinished`; `helm upgrade` is the supported path, and a tool that applies rendered manifests
+  [`migration-job.yaml`](../../charts/app/templates/migration-job.yaml) `ttlSecondsAfterFinished`; `helm upgrade` is the supported path, and a tool that applies rendered manifests
   meets the previous Job's immutable spec.
 - Bad: expand/contract is a discipline: a destructive change needs two releases.
 
@@ -47,7 +47,7 @@ expand/contract, and squawk lints their SQL in CI.
 
 ## Links
 
-- [`charts/your-service-name/templates/migration-job.yaml`](../../charts/your-service-name/templates/migration-job.yaml)
+- [`charts/app/templates/migration-job.yaml`](../../charts/app/templates/migration-job.yaml)
 - [`scripts/ci/deploy-env.sh`](../../scripts/ci/deploy-env.sh), [`scripts/ci/squawk.sh`](../../scripts/ci/squawk.sh),
   [`scripts/ci/preview-cleanup.sh`](../../scripts/ci/preview-cleanup.sh)
 - [Database: the migration Job](../database.md#the-migration-job),

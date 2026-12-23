@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.backend.test_chart_production_guard import CHART, IDENTITY, find_helm, require_helm
 
 SHA256_HEX = 64
 
@@ -14,7 +14,7 @@ SHA256_HEX = 64
 def _workloads(*args: str) -> dict[str, dict[str, Any]]:
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
     out = subprocess.run(
-        [helm, "template", "svc", str(CHART), *args],
+        [helm, "template", "svc", str(CHART), *IDENTITY, *args],
         capture_output=True,
         text=True,
         check=False,

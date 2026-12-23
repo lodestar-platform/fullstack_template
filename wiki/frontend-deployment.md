@@ -284,7 +284,7 @@ These are read at server startup:
 - [ ] Build succeeds (`pnpm run build`)
 - [ ] Environment variables are configured
 - [ ] `NEXT_PUBLIC_API_URL` points to the correct backend (Ingress host)
-- [ ] Helm chart renders for the target env (`helm template your-service-name charts/your-service-name -f charts/your-service-name/values.<env>.yaml`)
+- [ ] Helm chart renders for the target env (`helm template your-service-name charts/app -f charts/app/values.<env>.yaml`)
 
 ### Post-Deploy (Kubernetes)
 

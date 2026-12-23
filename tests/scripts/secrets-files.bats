@@ -13,7 +13,7 @@ setup() {
   # shellcheck disable=SC1091
   source "${REPO_ROOT}/scripts/ci/secrets-files-lib.sh"
   export HELM_CONFIG_HOME="${BATS_TEST_TMPDIR}/helm/config" HELM_CACHE_HOME="${BATS_TEST_TMPDIR}/helm/cache" HELM_DATA_HOME="${BATS_TEST_TMPDIR}/helm/data"
-  helm template svc "${REPO_ROOT}/charts/your-service-name" -n app >"${BATS_TEST_TMPDIR}/render.yaml"
+  helm template svc "${REPO_ROOT}/charts/app" -n app -f "${REPO_ROOT}/charts/app/ci/identity.yaml" >"${BATS_TEST_TMPDIR}/render.yaml"
 }
 
 # without KIND COMP REGEX: the render minus the lines that match REGEX (and, for the SECRETS_DIR name

@@ -1,0 +1,71 @@
+suite: HSTS has one source per deployment (edge.hsts)
+release:
+  name: svc
+  namespace: app
+# values.yaml holds no host or repository: ci/identity.yaml gives the placeholder ones.
+values:
+  - ../ci/identity.yaml
+templates:
+  - backend-deployment.yaml
+  - secret.yaml
+  - configmap.yaml
+  - validate-values.yaml
+tests:
+  - it: gateway mode (the default) keeps the backend's HSTS
+    template: backend-deployment.yaml
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: HSTS_ENABLED, value: "false"}
+  - it: ingress mode keeps the backend's HSTS
+    template: backend-deployment.yaml
+    set:
+      edge: {mode: ingress, namespaceSelector: {kubernetes.io/metadata.name: ingress}}
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: HSTS_ENABLED, value: "false"}
+  - it: tunnel mode turns the backend's HSTS off (Cloudflare sets it)
+    template: backend-deployment.yaml
+    set:
+      edge: {mode: tunnel}
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: HSTS_ENABLED, value: "false"}
+  - it: edge.hsts=edge turns it off in gateway mode
+    template: backend-deployment.yaml
+    set:
+      edge: {hsts: edge}
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: HSTS_ENABLED, value: "false"}
+  - it: edge.hsts=app keeps it in tunnel mode
+    template: backend-deployment.yaml
+    set:
+      edge: {mode: tunnel, hsts: app}
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: HSTS_ENABLED, value: "false"}
+  - it: the schema refuses another value
+    template: backend-deployment.yaml
+    set:
+      edge: {hsts: both}
+    asserts:
+      - failedTemplate: {}
+  - it: config.HSTS_ENABLED is refused (edge.hsts is the one source)
+    template: validate-values.yaml
+    set:
+      secrets: {dbPassword: not-a-real-password}
+      config: {HSTS_ENABLED: "true"}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.HSTS_ENABLED must not be set: edge\.hsts'
+  - it: the defaults pass the HSTS refusal
+    template: validate-values.yaml
+    set:
+      secrets: {dbPassword: not-a-real-password}
+    asserts:
+      - notFailedTemplate: {}

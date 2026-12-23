@@ -43,5 +43,5 @@ on the next scan of the branch, as no longer found. An adopter who sets CPU limi
 
 ## Links
 
-- [`charts/your-service-name/values.yaml`](../../charts/your-service-name/values.yaml) (`resources`)
+- [`charts/app/values.yaml`](../../charts/app/values.yaml) (`resources`)
 - [Infrastructure: workloads, resources and shutdown](../infrastructure.md#workloads-rollout-resources-and-shutdown)

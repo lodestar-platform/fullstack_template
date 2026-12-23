@@ -10,13 +10,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 
-from your_service_name.backend.api.routers import csp_report
-from your_service_name.backend.main import create_app
-from your_service_name.backend.services.csp_report_service import (
+from app.backend.api.routers import csp_report
+from app.backend.main import create_app
+from app.backend.services.csp_report_service import (
     MAX_FIELD_LENGTH,
     MAX_REPORTS_PER_REQUEST,
 )
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -333,6 +333,6 @@ class TestSanitising:
 
 
 def test_the_path_comes_from_paths() -> None:
-    from your_service_name.backend import paths  # noqa: PLC0415
+    from app.backend import paths  # noqa: PLC0415
 
     assert f"/api/v1{paths.CSP_REPORT_ROUTE}" == PATH

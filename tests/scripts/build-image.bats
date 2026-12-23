@@ -49,13 +49,13 @@ setup() {
 @test "buildx loads into the local daemon with the file, tag, entry build args, the labels and the commit date" {
   run bash "${SCRIPT}" "${ENTRY}" img:t
   [ "${status}" -eq 0 ]
-  [ "$(stub_calls)" = "docker buildx build --load --file Dockerfile.backend --tag img:t --build-arg A=1 --build-arg B=two words --build-arg SOURCE_URL=https://example.org/o/r --build-arg VCS_REF=${REF} --build-arg VCS_BRANCH=main --build-arg BUILD_DATE=2024-01-02T03:04:05Z ." ]
+  [ "$(stub_calls)" = "docker buildx build --load --file Dockerfile.backend --tag img:t --build-arg A=1 --build-arg B=two words --build-arg SOURCE_URL=https://example.org/o/r --build-arg IMAGE_URL=https://example.org/o/r --build-arg VCS_REF=${REF} --build-arg VCS_BRANCH=main --build-arg BUILD_DATE=2024-01-02T03:04:05Z ." ]
 }
 
-@test "an entry without build_args gets only the four label args" {
+@test "an entry without build_args gets only the five label args" {
   run bash "${SCRIPT}" '{"dockerfile":"Dockerfile.x","context":"ctx"}' img:t
   [ "${status}" -eq 0 ]
-  [ "$(stub_calls)" = "docker buildx build --load --file Dockerfile.x --tag img:t --build-arg SOURCE_URL=https://example.org/o/r --build-arg VCS_REF=${REF} --build-arg VCS_BRANCH=main --build-arg BUILD_DATE=2024-01-02T03:04:05Z ctx" ]
+  [ "$(stub_calls)" = "docker buildx build --load --file Dockerfile.x --tag img:t --build-arg SOURCE_URL=https://example.org/o/r --build-arg IMAGE_URL=https://example.org/o/r --build-arg VCS_REF=${REF} --build-arg VCS_BRANCH=main --build-arg BUILD_DATE=2024-01-02T03:04:05Z ctx" ]
 }
 
 @test "PLATFORM adds --platform before the context" {

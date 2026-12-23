@@ -46,6 +46,6 @@ Previews are off by default (`PREVIEWS_ENABLED`). When on:
 
 - [`.github/workflows/preview.yml`](../../.github/workflows/preview.yml),
   [`scripts/ci/preview-cleanup.sh`](../../scripts/ci/preview-cleanup.sh),
-  [`charts/your-service-name/values.preview.yaml`](../../charts/your-service-name/values.preview.yaml)
+  [`charts/app/values.preview.yaml`](../../charts/app/values.preview.yaml)
 - [CI/CD: pull request previews](../ci-cd.md#pull-request-previews)
 - [`tests/k8s/test_previews.py`](../../tests/k8s/test_previews.py)

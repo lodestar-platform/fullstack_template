@@ -14,8 +14,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from your_service_name.backend.repositories.base import EchoItem, EchoRepository
-from your_service_name.backend.services.echo_service import EchoService
+from app.backend.repositories.base import EchoItem, EchoRepository
+from app.backend.services.echo_service import EchoService
 
 EXPECTED_STORAGE_COUNT: int = 2
 EXPECTED_ECHO_COUNT: int = 2

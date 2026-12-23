@@ -36,9 +36,8 @@ import yaml
 from tests.k8s import _kube
 from tests.k8s._kube import CHART, KUBECONFIG, ROOT, Kube, Pushed, _run, _tool, deploy_env
 
-RELEASE = (
-    "your-service-name-drift"  # contains the chart's name, so the fullname is the release name
-)
+RELEASE = "your-service-name-drift"
+NAMES = _kube.fullname(RELEASE)
 NAMESPACE = f"{RELEASE}-kind"  # deploy-env.sh's <SERVICE_NAME>-<DEPLOY_ENV>
 DRIFT_SA = "fst-drift"
 DRIFT = ROOT / "scripts" / "drift.py"
@@ -157,32 +156,32 @@ def test_a_clean_deploy_reports_nothing(drift: Drift) -> None:
 # Each hand edit (kubectl as cluster admin), and the finding it must give, nothing else.
 EDITS = {
     "kubectl scale": (
-        ("scale", f"deployment/{RELEASE}-backend", "--replicas=2"),
-        ("Deployment", f"{RELEASE}-backend", "spec.replicas", "changed"),
+        ("scale", f"deployment/{NAMES}-backend", "--replicas=2"),
+        ("Deployment", f"{NAMES}-backend", "spec.replicas", "changed"),
     ),
     "kubectl set image": (
-        ("set", "image", f"deployment/{RELEASE}-frontend", "frontend=registry.invalid/hand-made:1"),
-        ("Deployment", f"{RELEASE}-frontend", f"{FRONTEND}.image", "changed"),
+        ("set", "image", f"deployment/{NAMES}-frontend", "frontend=registry.invalid/hand-made:1"),
+        ("Deployment", f"{NAMES}-frontend", f"{FRONTEND}.image", "changed"),
     ),
     "kubectl set env": (
-        ("set", "env", f"deployment/{RELEASE}-frontend", "-c", "frontend", "HOSTNAME=127.0.0.2"),
-        ("Deployment", f"{RELEASE}-frontend", f"{FRONTEND}.env[HOSTNAME].value", "changed"),
+        ("set", "env", f"deployment/{NAMES}-frontend", "-c", "frontend", "HOSTNAME=127.0.0.2"),
+        ("Deployment", f"{NAMES}-frontend", f"{FRONTEND}.env[HOSTNAME].value", "changed"),
     ),
     "a patched ConfigMap key": (
         (
             "patch",
             "configmap",
-            f"{RELEASE}-config",
+            f"{NAMES}-config",
             "--type",
             "merge",
             "-p",
             '{"data":{"LOG_LEVEL":"WARNING"}}',
         ),
-        ("ConfigMap", f"{RELEASE}-config", "data.LOG_LEVEL", "changed"),
+        ("ConfigMap", f"{NAMES}-config", "data.LOG_LEVEL", "changed"),
     ),
     "a deleted object": (
-        ("delete", "poddisruptionbudget", f"{RELEASE}-frontend"),
-        ("PodDisruptionBudget", f"{RELEASE}-frontend", "", "missing"),
+        ("delete", "poddisruptionbudget", f"{NAMES}-frontend"),
+        ("PodDisruptionBudget", f"{NAMES}-frontend", "", "missing"),
     ),
     "an extra labelled object": (
         ("create", "configmap", EXTRA, "--from-literal=x=y"),
@@ -238,11 +237,11 @@ def test_a_rollback_after_hand_edits_succeeds_and_restores_git(drift: Drift) -> 
 def test_additions_are_reported_and_a_redeploy_leaves_them(drift: Drift) -> None:
     """An added env var and an added ConfigMap key: the chart sets neither, so a redeploy keeps them
     (kubectl's field manager owns them), and they stay reported until removed by hand."""
-    backend, config = f"deployment/{RELEASE}-backend", f"{RELEASE}-config"
+    backend, config = f"deployment/{NAMES}-backend", f"{NAMES}-config"
     drift.app("set", "env", backend, "-c", "backend", "DRIFT_HAND_MADE=1")
     drift.app("patch", "configmap", config, "--type", "merge", "-p", '{"data":{"HAND_MADE":"1"}}')
     want = {
-        ("Deployment", f"{RELEASE}-backend", f"{BACKEND}.env[DRIFT_HAND_MADE]", "added"),
+        ("Deployment", f"{NAMES}-backend", f"{BACKEND}.env[DRIFT_HAND_MADE]", "added"),
         ("ConfigMap", config, "data.HAND_MADE", "added"),
     }
     assert drift.check() == want
@@ -258,11 +257,11 @@ def test_additions_are_reported_and_a_redeploy_leaves_them(drift: Drift) -> None
     "args",
     [
         ("get", "secrets"),
-        ("get", "secret", f"{RELEASE}-secret"),
+        ("get", "secret", f"{NAMES}-secret"),
         ("get", "secrets", "--all-namespaces"),
-        ("patch", "configmap", f"{RELEASE}-config", "--type", "merge", "-p", '{"data":{"A":"b"}}'),
-        ("scale", f"deployment/{RELEASE}-backend", "--replicas=3"),
-        ("delete", "configmap", f"{RELEASE}-config"),
+        ("patch", "configmap", f"{NAMES}-config", "--type", "merge", "-p", '{"data":{"A":"b"}}'),
+        ("scale", f"deployment/{NAMES}-backend", "--replicas=3"),
+        ("delete", "configmap", f"{NAMES}-config"),
         ("create", "configmap", "fst-drift-write", "--from-literal=x=y"),
     ],
 )

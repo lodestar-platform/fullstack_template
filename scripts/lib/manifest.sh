@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# lib/manifest.sh — sourced by migrate-to-bootstrap.sh and k8s-env.sh: the one reader of a Helm manifest
+# lib/manifest.sh — sourced by migrate-to-bootstrap.sh, k8s-env.sh, ci/deploy-env.sh, e2e.sh, kind-deploy.sh and
+# ci/kind-forward.sh: the one reader of a Helm manifest
 # (a release's stored one, or a render). Both decide from it what an upgrade would delete, so a
 # manifest it cannot classify is an error, never one that holds nothing.
 #
@@ -55,3 +56,21 @@ manifest::objects() {
 }
 manifest::holds() { grep -Eq '^(Namespace|Role|RoleBinding)/' <<<"$1"; }
 manifest::has_component() { grep -Eq "^[[:space:]]*app\\.kubernetes\\.io/component:[[:space:]]*\"?$1\"?[[:space:]]*\$"; }
+# manifest::fullname: stdin (a manifest); what the chart named the release's objects with (chart.fullname): the
+#   name of the backend's Service without -backend. 1 when it has no such Service.
+manifest::fullname() {
+  awk '
+    function take(   hit) {
+      hit = !done && svc && back && name ~ /-backend$/
+      if (hit) { sub(/-backend$/, "", name); print name; done = 1 }
+      svc = back = meta = 0; name = ""
+    }
+    /^---([ \t]|$)/ { take(); next }
+    /^kind:[ \t]*Service[ \t\r]*$/ { svc = 1 }
+    /^metadata:/ { meta = 1; next }
+    /^[^ #]/ { meta = 0 }
+    meta && /^  name:[ \t]/ { name = $2; gsub(/["\047\r]/, "", name) }
+    /^[ \t]+app\.kubernetes\.io\/component:[ \t]*"?backend"?[ \t\r]*$/ { back = 1 }
+    END { take(); exit !done }
+  '
+}

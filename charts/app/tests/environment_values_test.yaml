@@ -1,0 +1,61 @@
+suite: the values that only values.<env>.yaml holds
+release:
+  name: svc
+  namespace: app
+templates:
+  - validate-values.yaml
+set:
+  secrets: {dbPassword: not-a-real-password}
+tests:
+  - it: values.yaml alone does not render - edge.hosts.root comes first
+    asserts:
+      - failedTemplate:
+          errorPattern: '^svc: edge\.hosts\.root is empty; set it in values\.dev\.yaml'
+
+  - it: the file named is the environment's
+    set:
+      environment: qa
+    asserts:
+      - failedTemplate:
+          errorPattern: 'set it in values\.qa\.yaml'
+
+  - it: a managed database needs its host
+    set:
+      edge: {hosts: {root: app.svc.test}}
+      postgresql: {enabled: false}
+      externalDatabase: {enabled: true, egressCIDR: 10.0.0.0/16}
+    asserts:
+      - failedTemplate:
+          errorPattern: '^svc: externalDatabase\.host is empty; set it in values\.dev\.yaml'
+
+  - it: the Cloud SQL proxy needs no database host
+    set:
+      edge: {hosts: {root: app.svc.test}}
+      postgresql: {enabled: false}
+      cloudSqlProxy: {enabled: true, egressCIDRs: [199.36.153.8/30]}
+      config: {DB_SSLMODE: disable}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: alert rules need the runbook link
+    set:
+      edge: {hosts: {root: app.svc.test}}
+      monitoring: {prometheusRule: true}
+    asserts:
+      - failedTemplate:
+          errorPattern: '^svc: monitoring\.runbookUrl is empty; set it in values\.dev\.yaml'
+
+  - it: the GMP ClusterRules need it too
+    set:
+      edge: {hosts: {root: app.svc.test}}
+      monitoring: {flavour: gmp, gmp: {clusterRules: {enabled: true}}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'monitoring\.runbookUrl is empty'
+
+  - it: without rules no runbook link is needed
+    set:
+      edge: {hosts: {root: app.svc.test}}
+      monitoring: {flavour: gmp}
+    asserts:
+      - notFailedTemplate: {}

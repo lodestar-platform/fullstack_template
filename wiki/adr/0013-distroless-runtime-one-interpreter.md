@@ -38,6 +38,6 @@ Python probe. The frontend and WAF images follow the same distroless, digest-pin
 
 ## Links
 
-- [`Dockerfile.backend`](../../Dockerfile.backend), [`src/your_service_name/backend/healthcheck.py`](../../src/your_service_name/backend/healthcheck.py)
+- [`Dockerfile.backend`](../../Dockerfile.backend), [`src/app/backend/healthcheck.py`](../../src/app/backend/healthcheck.py)
 - [Containerization](../containerization.md#dockerfilebackend), [Security: minimal base image](../security.md#minimal-base-image)
 - [`tests/supply_chain/test_backend_image.py`](../../tests/supply_chain/test_backend_image.py)

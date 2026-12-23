@@ -40,7 +40,8 @@ def test_the_template_is_detected_first_and_every_later_step_runs_only_there() -
     detect = STEPS[1]
     assert detect["id"] == "detect"
     assert "if" not in detect
-    assert 'compgen -G "src/your_""service_name/*.py"' in detect["run"]
+    assert 'grep -qx "name: your-""service-name" project.yaml' in detect["run"]
+    assert "-e .template-version" in detect["run"]
     assert "::notice::not the template" in detect["run"]
     assert all(s["if"] in (TEMPLATE, OFF_PULL_REQUESTS) for s in STEPS[2:]), [
         s.get("name") or s.get("uses")

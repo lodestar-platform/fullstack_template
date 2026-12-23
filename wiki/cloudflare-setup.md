@@ -76,7 +76,7 @@ The alternative to the Tunnel is a proxied DNS record that points at the GKE Gat
 - origin TLS through Google Certificate Manager with DNS authorisation;
 - a Cloud Armor allowlist of Cloudflare's IP ranges, so nobody can bypass Cloudflare.
 
-The chart supports both (`edge.mode: gateway`, the default, or `edge.mode: tunnel`; see [`values.yaml`](../charts/your-service-name/values.yaml), the Edge section). This guide sets up the Tunnel, because it's cheaper and exposes nothing.
+The chart supports both (`edge.mode: gateway`, the default, or `edge.mode: tunnel`; see [`values.yaml`](../charts/app/values.yaml), the Edge section). This guide sets up the Tunnel, because it's cheaper and exposes nothing.
 
 ## 2. Before you start
 
@@ -1130,7 +1130,7 @@ source ~/cloudflare-setup.env
 SERVICE_NAME="your-service-name"
 ENVIRONMENT="dev"
 EDGE_HOST="${SERVICE_NAME}-${ENVIRONMENT}.${LAB_DOMAIN}"
-.tools/bin/helm install "${SERVICE_NAME}" charts/your-service-name --dry-run=client --namespace "${SERVICE_NAME}-${ENVIRONMENT}" -f "charts/your-service-name/values.${ENVIRONMENT}.yaml" --set edge.mode=tunnel --set "edge.hosts.root=${EDGE_HOST}" | sed -n '/^NOTES:/,$p'
+.tools/bin/helm install "${SERVICE_NAME}" charts/app --dry-run=client --namespace "${SERVICE_NAME}-${ENVIRONMENT}" -f "charts/app/values.${ENVIRONMENT}.yaml" --set edge.mode=tunnel --set "edge.hosts.root=${EDGE_HOST}" | sed -n '/^NOTES:/,$p'
 ```
 
 For production, set `ENVIRONMENT="production"` and `EDGE_HOST="${SERVICE_NAME}.${DOMAIN}"`. After a deploy, `helm get notes <release> -n <namespace>` prints the same table.

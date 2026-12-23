@@ -41,6 +41,21 @@ def test_the_source_default_is_a_placeholder_the_adapter_renames(name: str) -> N
     assert "ARG SOURCE_URL=https://github.com/your-org/your-repo\n" in text
 
 
+@pytest.mark.parametrize("name", DOCKERFILES)
+def test_the_web_address_label_is_a_build_argument_that_is_empty_by_default(name: str) -> None:
+    text = (REPO / name).read_text(encoding="utf-8")
+    assert 'ARG IMAGE_URL=""\n' in text
+    assert 'org.opencontainers.image.url="${IMAGE_URL}"' in text
+
+
+@pytest.mark.parametrize("name", DOCKERFILES)
+def test_no_label_writes_an_address_into_the_dockerfile(name: str) -> None:
+    text = (REPO / name).read_text(encoding="utf-8")
+    labels = re.findall(r"^(?:LABEL| +) *org\.opencontainers\.image\.\w+=.*$", text, re.MULTILINE)
+    assert labels
+    assert not [line for line in labels if "://" in line], name
+
+
 def _args_step() -> dict[str, Any]:
     steps = workflow("reusable-build.yml")["jobs"]["build"]["steps"]
     return next(s for s in steps if s.get("id") == "args")
@@ -50,6 +65,7 @@ def test_the_build_workflow_passes_the_source_url_of_this_repository_to_every_im
     step = _args_step()
     assert step["env"]["SOURCE_URL"] == "${{ github.server_url }}/${{ github.repository }}"
     assert "SOURCE_URL=${SOURCE_URL}" in step["run"]
+    assert "IMAGE_URL=${SOURCE_URL}" in step["run"]
 
 
 def test_the_build_workflow_passes_the_commit_sha_and_the_commit_time_not_unknown() -> None:

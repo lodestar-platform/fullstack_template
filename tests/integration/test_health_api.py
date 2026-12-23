@@ -18,7 +18,7 @@ import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, status
 
-from your_service_name.backend.main import create_app
+from app.backend.main import create_app
 
 API_BASE: Final[str] = "/api/v1"
 HEALTH_PATH: Final[str] = f"{API_BASE}/health"
@@ -85,7 +85,7 @@ async def test_health_degraded_when_db_unavailable(
     globals afterwards; the other tests re-initialize via their lifespan-backed
     client fixture, so the assertion is order-independent.
     """
-    import your_service_name.backend.db.engine as engine_module  # noqa: PLC0415 — scoped: force not-ready state for this probe test
+    import app.backend.db.engine as engine_module  # noqa: PLC0415 — scoped: force not-ready state for this probe test
 
     monkeypatch.setattr(engine_module, "_db_initialized", False)
     monkeypatch.setattr(engine_module, "_engine", None)

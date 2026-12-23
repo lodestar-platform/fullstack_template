@@ -51,7 +51,7 @@ case "$1 $2" in
   "get clusters") cat "$STATE/clusters" ;;
   "create cluster")
     [[ ! -e "$STATE/create-fails" ]] || { cat "$STATE/create-fails" >&2; exit 1; }
-    [[ ! -e "$STATE/tag-appears" ]] || echo your-service-name-backend:local >>"$STATE/images"
+    [[ ! -e "$STATE/tag-appears" ]] || echo backend:local >>"$STATE/images"
     echo "$4" >>"$STATE/clusters" ;;
   "delete cluster") touch "$STATE/deleting"
     [[ ! -e "$STATE/delete-slow" ]] || "$REAL_SLEEP" 2
@@ -119,16 +119,16 @@ tree_script() {
 # fixture_repo: a committed repository with the script under test and stand-ins for the tree's own scripts.
 fixture_repo() {
   REPO="${BATS_TEST_TMPDIR}/repo"
-  mkdir -p "${REPO}/scripts/ci" "${REPO}/scripts/lib" "${REPO}/tools" "${REPO}/charts/your-service-name" \
+  mkdir -p "${REPO}/scripts/ci" "${REPO}/scripts/lib" "${REPO}/tools" "${REPO}/charts/app" \
     "${REPO}/src/pkg/backend" "${REPO}/infra/security/local"
   cp "${REPO_ROOT}/scripts/ci/local-loop-check.sh" "${REPO}/scripts/ci/"
   cp "${REPO_ROOT}/scripts/lib/common.sh" "${REPO}/scripts/lib/"
   cp "${REPO_ROOT}/project.yaml" "${REPO}/"
-  cp "${REPO_ROOT}/charts/your-service-name/Chart.yaml" "${REPO}/charts/your-service-name/"
+  cp "${REPO_ROOT}/charts/app/Chart.yaml" "${REPO}/charts/app/"
   printf 'newest\tkubectl\tkindest/node:v1.0.0@sha256:abc\n' >"${REPO}/tools/kind-nodes.tsv"
   printf 'cert-manager\t1.2.3\tany\thttps://example.invalid/c.yaml\tabc\n' >"${REPO}/tools/pins.tsv"
   printf 'secrets:\n  dbPassword: change-me-db-password\n  statsPass: change-me-stats-password\n' \
-    >"${REPO}/charts/your-service-name/values.secret.yaml.example"
+    >"${REPO}/charts/app/values.secret.yaml.example"
   : >"${REPO}/src/pkg/backend/main.py"
   : >"${REPO}/infra/security/local/.keep"
   tree_script scripts/tools.sh '[[ ! -e "$STATE/tools-fail" ]] || exit 1
@@ -140,8 +140,8 @@ echo "$KUBECONFIG $HOME" >"$STATE/env"'
   [[ ! -e "$STATE/rename-replaces" ]] || echo uid-2 >"$STATE/uid"
   echo "this deploy would lose StatefulSet your-service-name-postgresql; nothing deployed" >&2; exit 1
 fi
-[[ ! -e "$STATE/leak-password" ]] || grep dbPassword charts/your-service-name/values.secret.yaml
-pw="$(sed -n "s/^ *dbPassword: //p" charts/your-service-name/values.secret.yaml)"
+[[ ! -e "$STATE/leak-password" ]] || grep dbPassword charts/*/values.secret.yaml
+pw="$(sed -n "s/^ *dbPassword: //p" charts/*/values.secret.yaml)"
 [[ ! -e "$STATE/leak-encoded" ]] || { printf %s "$pw" | base64; }
 [[ ! -e "$STATE/leak-digit" ]] || echo n=LOOPSENTINEL17
 env | grep -E "^(GITHUB_ACTIONS|LIB_BREAK_GLASS=x|DEPLOY_RELEASE|TOOLS_DIR|PINS|REQS|TOOLS_DEST|TOOLS_INSTALLER|DEVSEC_TOOLS_BIN|DEVSEC_REPO_TOOLS|DOCKER_CONFIG|BUILDX_CONFIG|SEC_OUTPUT_DIR)=" >>"$STATE/leaked-env" || true'
@@ -250,7 +250,7 @@ nothing_touched() {
   [ "$(calls '^kind delete cluster --name loop ')" -eq 1 ]
   [ "$(calls '^kind delete')" -eq 1 ]
   [ "$(calls '^docker image rm')" -eq 3 ]
-  [ "$(calls '^docker image rm id-your-service-name-backend:local$')" -eq 1 ]
+  [ "$(calls '^docker image rm id-backend:local$')" -eq 1 ]
   [[ "${output}" == *"deleting the cluster loop"* ]]
   # its own kubeconfig and HOME, never the caller's; nothing of the caller's environment reaches the steps
   read -r kc home <"${STATE}/env"
@@ -291,12 +291,12 @@ nothing_touched() {
 }
 
 @test "an image tag it would build exists: exit 2, nothing created or deleted" {
-  echo your-service-name-frontend:local >"${STATE}/images"
+  echo frontend:local >"${STATE}/images"
   check
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"your-service-name-frontend:local exists"* ]]
+  [[ "${output}" == *"frontend:local exists"* ]]
   nothing_touched
-  [ "$(cat "${STATE}/images")" = your-service-name-frontend:local ]
+  [ "$(cat "${STATE}/images")" = frontend:local ]
 }
 
 @test "too little memory: exit 2, nothing touched; an unreadable figure is refused too" {
@@ -429,7 +429,7 @@ nothing_touched() {
   check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"build-backend failed"* ]]
-  [ "$(cat "${STATE}/images")" = your-service-name-backend:local ]
+  [ "$(cat "${STATE}/images")" = backend:local ]
   [ "$(calls '^docker build')" -eq 0 ]
   [ "$(calls '^docker image rm')" -eq 0 ]
 }
@@ -445,7 +445,7 @@ nothing_touched() {
   touch "${STATE}/rm-fails"
   check
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"could not remove the image your-service-name-frontend:local"* ]]
+  [[ "${output}" == *"could not remove the image frontend:local"* ]]
 }
 
 @test "a base64 password in a step's output: WRONG, and masked" {
@@ -569,7 +569,10 @@ commit_tree() {
   run ! grep -q 'your-service-name-worktree' "${STUB_LOG}"
 }
 
-@test "a ref without project.yaml takes its chart's name" {
+@test "a ref without project.yaml takes its chart's name, from the chart's former folder" {
+  git -C "${REPO}" mv charts/app charts/your-service-name
+  sed -i 's/^name: .*/name: your-service-name/' "${REPO}/charts/your-service-name/Chart.yaml"
+  git -C "${REPO}" add -u
   git -C "${REPO}" rm -q project.yaml
   commit_tree without
   printf 'name: your-service-name-worktree\n' >"${REPO}/project.yaml"

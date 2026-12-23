@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from app.backend.settings import Settings
 from tests.conftest import POSTGRES_TEST_URL
-from your_service_name.backend.settings import Settings
 
 if TYPE_CHECKING:
     import httpx

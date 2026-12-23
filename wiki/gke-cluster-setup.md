@@ -509,7 +509,7 @@ kubectl delete namespace np-test
 
 Decide how traffic reaches the chart. The two modes:
 
-- **`tunnel`, this platform's choice.** Cloudflare Tunnel ([Cloudflare §8](./cloudflare-setup.md#8-cloudflare-tunnel-into-gke)): no load balancer and no public origin. Set `edge.mode: tunnel` in `charts/your-service-name/values.dev.yaml`, `values.qa.yaml` and `values.production.yaml`. Leave their hostnames (`edge.hosts`; [Infrastructure, Edge](./infrastructure.md#edge)) as the placeholders: the real domain is never committed. The deploy composes it from the GitHub environment variable `EDGE_DOMAIN` ([Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings)). The chart's default is `gateway`, and a deploy that still names the placeholder Gateway is refused. Nothing else to do on GKE now: skip the rest of 9.4. **Check:** `grep -H 'mode: tunnel' charts/your-service-name/values.{dev,qa,production}.yaml` prints three lines. (Pull request previews still use a Gateway, an internal one: [12.5](#125-optional-pull-request-previews).)
+- **`tunnel`, this platform's choice.** Cloudflare Tunnel ([Cloudflare §8](./cloudflare-setup.md#8-cloudflare-tunnel-into-gke)): no load balancer and no public origin. Set `edge.mode: tunnel` in `charts/app/values.dev.yaml`, `values.qa.yaml` and `values.production.yaml`. Leave their hostnames (`edge.hosts`; [Infrastructure, Edge](./infrastructure.md#edge)) as the placeholders: the real domain is never committed. The deploy composes it from the GitHub environment variable `EDGE_DOMAIN` ([Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings)). The chart's default is `gateway`, and a deploy that still names the placeholder Gateway is refused. Nothing else to do on GKE now: skip the rest of 9.4. **Check:** `grep -H 'mode: tunnel' charts/app/values.{dev,qa,production}.yaml` prints three lines. (Pull request previews still use a Gateway, an internal one: [12.5](#125-optional-pull-request-previews).)
 - **`gateway`.** A public GKE Gateway: an external load balancer (about $18 to $20 a month, see [15](#15-costs-pausing-and-teardown)), a listener certificate you manage, and Cloudflare in front as a proxied DNS record ([Cloudflare §1](./cloudflare-setup.md#1-what-you-will-build)). Do the steps below at the platform rollout, after the bootstrap ([13.2](#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) has created the namespaces; the chart isn't deployed before then.
 
 The `gateway` steps:
@@ -962,7 +962,7 @@ printf '%s\n' "${PREVIEW_GW_IP}"
 
 The last line prints a private address; Cloudflare §9.2 routes to it.
 
-The address lasts as long as the Gateway; if you recreate the Gateway, update the route in [Cloudflare §9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token). Then set these in the chart's `charts/your-service-name/values.preview.yaml`:
+The address lasts as long as the Gateway; if you recreate the Gateway, update the route in [Cloudflare §9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token). Then set these in the chart's `charts/app/values.preview.yaml`:
 
 ```yaml
 edge:
@@ -1385,7 +1385,7 @@ for ns in "${SERVICE_NAME}-dev" "${SERVICE_NAME}-dev-db" "${SERVICE_NAME}-qa" "$
 done
 ```
 
-Then name the store in each environment's values: in `charts/your-service-name/values.dev.yaml`, `values.qa.yaml` and `values.production.yaml`, replace the placeholder `name: your-secret-store` under `secrets.externalSecret.secretStoreRef` with `secret-manager`. The deploy refuses the placeholder. A public copy that commits no store name sets the environment variable `SECRET_STORE_NAME` to `secret-manager` instead (per environment, and on `drift-<env>`); empty, the committed value decides.
+Then name the store in each environment's values: in `charts/app/values.dev.yaml`, `values.qa.yaml` and `values.production.yaml`, replace the placeholder `name: your-secret-store` under `secrets.externalSecret.secretStoreRef` with `secret-manager`. The deploy refuses the placeholder. A public copy that commits no store name sets the environment variable `SECRET_STORE_NAME` to `secret-manager` instead (per environment, and on `drift-<env>`); empty, the committed value decides.
 
 **Check:**
 
@@ -1411,7 +1411,7 @@ One secret per key and environment, named `<service>-<env>-<key>`: `db-user`, `d
 new_secret() {
   gcloud secrets create "$1" --replication-policy=user-managed --locations="${REGION}" --data-file=- --format=none
 }
-DB_USER="$(awk '/^postgresql:/ {p = 1} p && /^    user:/ {print $2; exit}' charts/your-service-name/values.yaml)"
+DB_USER="$(awk '/^postgresql:/ {p = 1} p && /^    user:/ {print $2; exit}' charts/app/values.yaml)"
 for env in dev qa; do
   printf '%s' "${DB_USER}" | new_secret "${SERVICE_NAME}-${env}-db-user"
   for key in db-password stats-pass; do

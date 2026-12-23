@@ -228,13 +228,15 @@ sent_all() {
   run ! grep -qE '^(create|apply|delete) ' "${EVID}/kubectl.seen"
 }
 
-@test "secrets.sh update -f --dry-run (and LIB_VERBOSE): only the read, nothing on stdin, no value anywhere" {
+@test "secrets.sh update -f --dry-run (and LIB_VERBOSE): only the two reads, nothing on stdin, no value anywhere" {
   secrets_init
   LIB_VERBOSE=true run --separate-stderr bash "${SCRIPT}" update -n ns1 -f "${ENVF}" --dry-run
   [ "${status}" -eq 0 ]
   secrets_proof_dry
-  [ "$(wc -l <"${EVID}/kubectl.seen")" -eq 1 ]
+  # the Secret, and, as it is missing, the names of the Secrets the Deployments read
+  [ "$(wc -l <"${EVID}/kubectl.seen")" -eq 2 ]
   grep -q '^-n ns1 get secret ' "${EVID}/kubectl.seen"
+  grep -q '^-n ns1 get deployments ' "${EVID}/kubectl.seen"
   [ ! -e "${EVID}/kubectl.stdin" ]
   leaks $(secret_values)
   leaks_argv $(secret_values)
@@ -276,8 +278,8 @@ sent_all() {
   mkdir -p "${BATS_TEST_TMPDIR}/repo/scripts"
   cp "${SCRIPT}" "${BATS_TEST_TMPDIR}/repo/scripts/"
   cp -R "${REPO_ROOT}/scripts/lib" "${BATS_TEST_TMPDIR}/repo/scripts/"
-  mkdir -p "${BATS_TEST_TMPDIR}/repo/charts/your-service-name"
-  cp "${REPO_ROOT}/charts/your-service-name/Chart.yaml" "${BATS_TEST_TMPDIR}/repo/charts/your-service-name/"
+  mkdir -p "${BATS_TEST_TMPDIR}/repo/charts/app"
+  cp "${REPO_ROOT}/charts/app/Chart.yaml" "${BATS_TEST_TMPDIR}/repo/charts/app/"
   cp "${ENVF}" "${BATS_TEST_TMPDIR}/repo/.env"
   run --separate-stderr bash "${BATS_TEST_TMPDIR}/repo/scripts/secrets.sh" update -n ns1 --dry-run
   [ "${status}" -eq 0 ]
@@ -366,7 +368,9 @@ case "$1" in
   get) [[ "$2" == manifest ]] || { echo "stub helm: unexpected: $*" >&2; exit 99; } ;;
   template) for c in backend frontend; do
     printf -- '---\nkind: Deployment\nmetadata:\n  name: svc-%s\n  labels:\n    app.kubernetes.io/name: svc-chart\n    app.kubernetes.io/instance: %s\n    app.kubernetes.io/component: %s\nspec:\n  template:\n    spec:\n      containers:\n        - name: %s\n          image: ghcr.io/o/r/%s:t1\n' "$c" "$2" "$c" "$c" "$c"
-  done ;;
+  done
+    # the backend Service: deploy-env.sh takes the object names from it
+    printf -- '---\nkind: Service\nmetadata:\n  name: %s-backend\n  labels:\n    app.kubernetes.io/component: backend\n' "$2" ;;
   *) echo "stub helm: unexpected: $*" >&2; exit 99 ;;
 esac
 STUB

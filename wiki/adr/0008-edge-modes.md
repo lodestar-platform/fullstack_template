@@ -44,9 +44,9 @@ namespaces, the `cloudflared` namespace, or a selector the `ingress` mode requir
 
 ## Links
 
-- [`charts/your-service-name/values.yaml`](../../charts/your-service-name/values.yaml) (`edge`),
-  [`templates/httproute.yaml`](../../charts/your-service-name/templates/httproute.yaml),
-  [`templates/ingress.yaml`](../../charts/your-service-name/templates/ingress.yaml),
-  [`templates/network-policy.yaml`](../../charts/your-service-name/templates/network-policy.yaml)
+- [`charts/app/values.yaml`](../../charts/app/values.yaml) (`edge`),
+  [`templates/httproute.yaml`](../../charts/app/templates/httproute.yaml),
+  [`templates/ingress.yaml`](../../charts/app/templates/ingress.yaml),
+  [`templates/network-policy.yaml`](../../charts/app/templates/network-policy.yaml)
 - [Infrastructure: the three modes](../infrastructure.md#the-three-modes),
   [NetworkPolicy per mode](../infrastructure.md#networkpolicy-per-mode)

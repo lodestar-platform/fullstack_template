@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from your_service_name.backend.db._constants import default_sqlite_url, project_root
+from app.backend.db._constants import default_sqlite_url, project_root
 
 if TYPE_CHECKING:
     import pytest

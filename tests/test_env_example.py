@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / ".env.example"

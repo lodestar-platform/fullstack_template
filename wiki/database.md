@@ -77,9 +77,9 @@ services:
 
 ### Item Model
 
-The model is `Item` in [`models.py`](../src/your_service_name/backend/db/models.py) (SQLAlchemy 2.0
+The model is `Item` in [`models.py`](../src/app/backend/db/models.py) (SQLAlchemy 2.0
 `Mapped` columns); the table it maps is created by the first migration,
-[`0001_create_items.py`](../src/your_service_name/backend/db/migrations/versions/0001_create_items.py).
+[`0001_create_items.py`](../src/app/backend/db/migrations/versions/0001_create_items.py).
 
 ### Column Reference
 
@@ -104,7 +104,8 @@ one**, so every timestamp the API returns carries an explicit offset.
 ### Engine Creation
 
 ```python
-# src/your_service_name/backend/db/engine.py
+# src/app/backend/db/engine.py
+
 
 def _resolve_database_url(settings: Settings) -> str:
     """TEST_DATABASE_URL > DATABASE_URL > the DB_HOST parts > SQLite fallback (settings.SQLITE_PATH)"""
@@ -112,6 +113,7 @@ def _resolve_database_url(settings: Settings) -> str:
     if url:
         return url
     return "sqlite+aiosqlite:///./data/items.db"
+
 
 def create_engine(settings: Settings) -> AsyncEngine:
     url = _resolve_database_url(settings)
@@ -150,7 +152,7 @@ default scope the response goes out first, and a client that reads back at once 
 # alembic.ini
 
 [alembic]
-script_location = src/your_service_name/backend/db/migrations
+script_location = src/app/backend/db/migrations
 sqlalchemy.url = postgresql+asyncpg://...
 
 [post_write_hooks]
@@ -187,7 +189,7 @@ alembic history
 
 ### Migration Runner
 
-`python -m your_service_name.backend.db.run_migrations` is the one way the app's database is migrated
+`python -m app.backend.db.run_migrations` is the one way the app's database is migrated
 (`alembic upgrade head` above is the developer's tool). It waits for the database (bounded retry,
 never logging the URL), then acts on the database's revision:
 
@@ -201,7 +203,7 @@ never logging the URL), then acts on the database's revision:
 The app does **not** migrate at startup. Each entry point migrates first: the chart's Job, the compose
 `migrate` service (the backend waits for it), `./run-backend.sh`, `infra/runtime/entrypoint.sh` and the
 CI job that boots Uvicorn.
-The image's own launcher (`python -m your_service_name.backend.serve`) only serves; it never migrates.
+The image's own launcher (`python -m app.backend.serve`) only serves; it never migrates.
 
 ---
 
@@ -281,7 +283,7 @@ the backend cannot become ready without the schema, so Helm keeps waiting for it
 Pods stay ready, fails as soon as the Job does). `scripts/ci/deploy-env.sh` then uninstalls the release
 (`--rollback-on-failure`), so its retry starts fresh. A deploy without `--rollback-on-failure` leaves the failed release
 and its Deployment in place: it must keep `--timeout` below the backend's
-[`rollout.progressDeadlineSeconds`](../charts/your-service-name/values.yaml), or the Deployment is marked
+[`rollout.progressDeadlineSeconds`](../charts/app/values.yaml), or the Deployment is marked
 `ProgressDeadlineExceeded` before the retry and Helm fails the retry on it at once (although the Pod becomes ready
 seconds after the retry's Job). `scripts/kind-deploy.sh` and `scripts/migrate-to-bootstrap.sh` are such deploys, so
 their `--timeout` stays below it; [`test_deploy_timeouts.py`](../tests/supply_chain/test_deploy_timeouts.py) holds every
@@ -422,7 +424,7 @@ Client role through Workload Identity.
   refuses the placeholder instance connection name.
 
 **Cloud SQL over Private Service Connect.** No proxy: the instance gets a PSC endpoint, a private IP in your
-VPC. Set `externalDatabase.host` to that endpoint's address or DNS name, `externalDatabase.egressCIDR` to the
+VPC. In `values.<env>.yaml`, set `externalDatabase.host` to that endpoint's address or DNS name, `externalDatabase.egressCIDR` to the
 endpoint's subnet (the :5432 egress rule renders from it), `postgresql.enabled` to `false` and `DB_SSLMODE` to
 `verify-ca` or `verify-full` with the instance CA in `database.tls.caSecret` (the server certificate does not
 carry the endpoint's address, so `verify-ca` fits the per-instance CA). The chart renders nothing PSC-specific.
@@ -466,7 +468,8 @@ await session.commit()
 ### Protocol (Interface)
 
 ```python
-# src/your_service_name/backend/repositories/item_protocol.py
+# src/app/backend/repositories/item_protocol.py
+
 
 class ItemRepository(Protocol):
     async def list_items(
@@ -479,14 +482,17 @@ class ItemRepository(Protocol):
 
     async def get_item(self, item_id: uuid.UUID) -> ItemEntity | None: ...
     async def create_item(self, name: str, description: str, *, is_active: bool) -> ItemEntity: ...
-    async def update_item(self, item_id: uuid.UUID, **fields: str | bool | None) -> ItemEntity | None: ...
+    async def update_item(
+        self, item_id: uuid.UUID, **fields: str | bool | None
+    ) -> ItemEntity | None: ...
     async def delete_item(self, item_id: uuid.UUID) -> bool: ...
 ```
 
 ### Implementation
 
 ```python
-# src/your_service_name/backend/repositories/sqlalchemy_item.py
+# src/app/backend/repositories/sqlalchemy_item.py
+
 
 class SqlAlchemyItemRepository(ItemRepository):
     def __init__(self, session: AsyncSession) -> None:
@@ -504,10 +510,12 @@ class SqlAlchemyItemRepository(ItemRepository):
 ### In-Memory Repository (Testing)
 
 ```python
-# src/your_service_name/backend/repositories/in_memory_echo.py
+# src/app/backend/repositories/in_memory_echo.py
+
 
 class InMemoryEchoRepository:
     """In-memory repository for testing without a database."""
+
     def __init__(self):
         self._records: list[EchoRecord] = []
 ```
@@ -518,7 +526,7 @@ class InMemoryEchoRepository:
 
 ### Option 1: In-Cluster StatefulSet (Dev/Testing)
 
-For development and testing, use the included PostgreSQL StatefulSet. It is [`postgresql-statefulset.yaml`](../charts/your-service-name/templates/postgresql-statefulset.yaml). It reads
+For development and testing, use the included PostgreSQL StatefulSet. It is [`postgresql-statefulset.yaml`](../charts/app/templates/postgresql-statefulset.yaml). It reads
 the database's credentials from files (`POSTGRES_USER_FILE`, `POSTGRES_PASSWORD_FILE`, `POSTGRES_DB_FILE`), not from
 environment variables.
 
@@ -530,7 +538,7 @@ environment variables.
 For production, use a managed PostgreSQL service (AWS RDS, GCP Cloud SQL, Azure Database):
 
 ```yaml
-# now in the Helm chart: charts/your-service-name/templates/database-external.yaml (Secret template, production managed DB)
+# now in the Helm chart: charts/app/templates/database-external.yaml (Secret template, production managed DB)
 apiVersion: v1
 kind: Secret
 metadata:
@@ -551,7 +559,7 @@ backend builds its database URL at runtime from `DB_HOST`, `DB_PORT` and `DB_NAM
 the `DB_USER` and `DB_PASSWORD` files of the app Secret:
 
 ```yaml
-# charts/your-service-name/values.production.yaml
+# charts/app/values.production.yaml
 postgresql:
   enabled: false                 # use the managed DB, not the in-cluster StatefulSet
 externalDatabase:
@@ -570,7 +578,7 @@ externalDatabase:
 
 Migrations run as a per-revision Job that is a plain release resource, not a Helm hook; see
 [The migration Job](#the-migration-job). Its template is
-`charts/your-service-name/templates/migration-job.yaml`.
+`charts/app/templates/migration-job.yaml`.
 
 ### Database Backup CronJob
 
@@ -595,7 +603,7 @@ the chart keeps them deployable on any storage class:
 - **The credentials are files, not environment variables.** PostgreSQL gets `POSTGRES_USER_FILE`,
   `POSTGRES_PASSWORD_FILE` and `POSTGRES_DB_FILE` (the image reads them) from a read-only projected
   volume at `/run/secrets/postgres`; the backup and verify jobs mount the same values at
-  `/run/secrets/db`, and [`files/pg-client-lib.sh`](../charts/your-service-name/files/pg-client-lib.sh)
+  `/run/secrets/db`, and [`files/pg-client-lib.sh`](../charts/app/files/pg-client-lib.sh)
   (sourced by both) writes the libpq password file in `/tmp` (mode 0600, the password never in argv or the
   environment). The password's source is the same as before (`postgresql.existingSecret`, else the
   synced `<fullname>-db-password`, else `<fullname>-db-credentials`).
@@ -636,7 +644,7 @@ kubectl -n <ns>-db delete job backup-check
 A `Permission denied` on `/backup/...` in that log means the volume's group is not writable.
 
 The kind job runs one backup and its verification on every pull request
-([Infrastructure, Local cluster (kind)](./infrastructure.md#local-cluster-kind)). The job is [`pg-backup-cronjob.yaml`](../charts/your-service-name/templates/pg-backup-cronjob.yaml). It reads the
+([Infrastructure, Local cluster (kind)](./infrastructure.md#local-cluster-kind)). The job is [`pg-backup-cronjob.yaml`](../charts/app/templates/pg-backup-cronjob.yaml). It reads the
 database's credentials from files, as the StatefulSet does, and runs
 `pg_dump` as that user into a `.partial` file that it renames when the dump is whole.
 
@@ -645,7 +653,7 @@ database's credentials from files, as the StatefulSet does, and runs
 Restrict database access to backend and migration pods:
 
 ```yaml
-# now in the Helm chart: charts/your-service-name/templates/db-network-policy.yaml
+# now in the Helm chart: charts/app/templates/db-network-policy.yaml
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

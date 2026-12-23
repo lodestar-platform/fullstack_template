@@ -13,11 +13,11 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from starlette.middleware import Middleware
 
-from your_service_name.backend.auth.dependencies import AuthUnavailableError, NotAuthenticatedError
-from your_service_name.backend.logging.correlation import RequestIdFilter
-from your_service_name.backend.main import create_app
-from your_service_name.backend.middleware.correlation import CorrelationIdMiddleware
-from your_service_name.backend.settings import Settings
+from app.backend.auth.dependencies import AuthUnavailableError, NotAuthenticatedError
+from app.backend.logging.correlation import RequestIdFilter
+from app.backend.main import create_app
+from app.backend.middleware.correlation import CorrelationIdMiddleware
+from app.backend.settings import Settings
 
 if TYPE_CHECKING:
     from starlette.types import Receive, Scope, Send
@@ -254,7 +254,7 @@ def test_the_500_log_line_carries_both_ids(client: TestClient) -> None:
             seen.append((getattr(record, "request_id", ""), getattr(record, "trace_id", None)))
             return True
 
-    log = logging.getLogger("your_service_name.backend.errors")
+    log = logging.getLogger("app.backend.errors")
     flt = _Grab()
     log.addFilter(flt)
     try:

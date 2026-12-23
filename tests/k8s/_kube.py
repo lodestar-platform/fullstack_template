@@ -52,6 +52,23 @@ MANIFEST_TYPES = ", ".join(
 )
 
 
+def fullname(release: str, env: str = "local") -> str:
+    """What the chart names the objects of ``release`` with (lib/common.sh lib_release_fullname)."""
+    script = 'source scripts/lib/common.sh; DEPLOY_RELEASE="$1" lib_release_fullname "$2"'
+    done = subprocess.run(
+        ["bash", "-c", script, "_", release, env],  # noqa: S607
+        cwd=Path(__file__).parents[2],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+# The names of the release kind-deploy.sh installs.
+NAMES = fullname(RELEASE)
+
+
 def _run_both(
     cmd: list[str], stdin: str | None = None, timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -110,7 +127,7 @@ def upgraded(*flags: str) -> Iterator[None]:
     helm = helm_as_deployer()
     history = json.loads(_run([*helm, "history", RELEASE, "-n", NAMESPACE, "-o", "json"]))
     revision = str(next(h for h in reversed(history) if h["status"] == "deployed")["revision"])
-    chart = str(ROOT / "charts" / "your-service-name")
+    chart = str(ROOT / "charts" / "app")
     wait = ["--wait", "--wait-for-jobs", "--timeout", "9m"]
     try:
         _run(
@@ -349,7 +366,7 @@ def push_from_node(image: str, ref: str) -> None:
 # ---- scripts/ci/deploy-env.sh itself on fst (its test-only DEPLOY_ENV=kind) --------------------
 
 DEPLOY_ENV = ROOT / "scripts" / "ci" / "deploy-env.sh"
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 # The kind cluster's generated secrets (scripts/kind-deploy.sh) and the kind values the deploy's
 # placeholder guard accepts; both go to the script's KIND_VALUES (a preview takes the Secrets the
 # bootstrap creates instead, as values.preview.yaml names them, so only the kind values).

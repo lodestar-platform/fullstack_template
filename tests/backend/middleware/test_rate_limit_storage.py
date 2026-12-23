@@ -11,16 +11,18 @@ import time
 import httpx
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from limits import parse
 from limits.aio.storage import MemoryStorage, RedisStorage
 from pydantic import SecretStr
 
-from your_service_name.backend.middleware.rate_limiting import (
+from app.backend.middleware import rate_limiting
+from app.backend.middleware.rate_limiting import (
     RateLimitMiddleware,
     register_rate_limiting,
 )
-from your_service_name.backend.rate_limiter import RateLimiter, build_storage
-from your_service_name.backend.settings import Settings
+from app.backend.rate_limiter import RateLimiter, build_storage
+from app.backend.settings import Settings
 
 SECRET_URL = "redis://:fake-password-not-real@redis.invalid:6379/0"  # noqa: S105
 PREFIX = "svc"
@@ -36,6 +38,10 @@ class _Stalling(MemoryStorage):
     async def incr(self, key: str, expiry: float, amount: int = 1) -> int:  # noqa: ARG002
         await asyncio.sleep(5)
         return 1
+
+
+def _nothing() -> None:
+    return None
 
 
 def _app(limiter: RateLimiter, limit: str = "2/minute") -> FastAPI:
@@ -107,7 +113,7 @@ class TestFailOpen:
     ) -> None:
         limiter = RateLimiter(_Raising(), prefix=PREFIX, timeout=1, warn_interval=60)
         app = _app(limiter, "1/minute")
-        with caplog.at_level(logging.WARNING, logger="your_service_name.backend.rate_limiter"):
+        with caplog.at_level(logging.WARNING, logger="app.backend.rate_limiter"):
             statuses = [(await _get(app)).status_code for _ in range(4)]
         assert statuses == [200, 200, 200, 200]
         warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
@@ -122,7 +128,7 @@ class TestFailOpen:
         clock = [1000.0]
         monkeypatch.setattr(time, "monotonic", lambda: clock[0])
         limiter = RateLimiter(_Raising(), prefix=PREFIX, timeout=1, warn_interval=60)
-        with caplog.at_level(logging.WARNING, logger="your_service_name.backend.rate_limiter"):
+        with caplog.at_level(logging.WARNING, logger="app.backend.rate_limiter"):
             await limiter.hit(parse("1/minute"), "default", "c")
             clock[0] += 61
             await limiter.hit(parse("1/minute"), "default", "c")
@@ -173,7 +179,7 @@ class TestNoUrlLeak:
     def test_a_storage_that_cannot_be_built_never_carries_the_url(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from your_service_name.backend.main import create_app  # noqa: PLC0415
+        from app.backend.main import create_app  # noqa: PLC0415
 
         secret = "S3cret-fake-not-real"  # noqa: S105
         settings = Settings()
@@ -249,3 +255,16 @@ class TestRejectionMetric:
         before = self._count()
         assert (await _get(app)).status_code == httpx.codes.OK
         assert self._count() == before
+
+
+def test_two_service_names_on_one_storage_count_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two releases that share a Redis: each has its own counters, under its own prefix."""
+    storage = MemoryStorage()
+    monkeypatch.setattr(rate_limiting, "build_storage", lambda *_: storage)
+    for name in ("shop", "billing"):
+        app = FastAPI()
+        app.add_api_route("/thing", _nothing)
+        register_rate_limiting(app, Settings(SERVICE_NAME=name, RATE_LIMIT_DEFAULT="1/minute"))
+        with TestClient(app) as client:
+            assert [client.get("/thing").status_code for _ in range(2)] == [200, 429], name
+    assert sorted(key.split("/")[1] for key in storage.storage) == ["billing", "shop"]

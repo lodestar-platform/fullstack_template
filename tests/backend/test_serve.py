@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from your_service_name.backend import serve
-from your_service_name.utils.versioning_api import SUPPORTED_VERSIONS
+from app.backend import serve
+from app.utils.versioning_api import SUPPORTED_VERSIONS
 
-ENTRY = "your_service_name.backend.main:app"
+ENTRY = "app.backend.main:app"
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +152,7 @@ def test_main_does_not_validate_the_app_settings_a_second_time(
         pytest.fail("the launcher built Settings")
 
     monkeypatch.setattr("uvicorn.run", lambda **_: None)
-    monkeypatch.setattr("your_service_name.backend.settings.Settings.__init__", refuse)
+    monkeypatch.setattr("app.backend.settings.Settings.__init__", refuse)
     assert serve.main() == 0
 
 
@@ -238,7 +238,7 @@ def test_a_bad_metrics_port_exits_non_zero_without_starting(
 
 # ---- Hot reload (a developer option, never production) -----------------------------------------
 
-FACTORY = "your_service_name.backend.serve:reloading_app"
+FACTORY = "app.backend.serve:reloading_app"
 
 
 def test_reload_builds_the_factory_form() -> None:
@@ -283,7 +283,7 @@ def test_the_reload_factory_starts_the_metrics_server_then_returns_the_app(
 ) -> None:
     monkeypatch.setenv("METRICS_PORT", "9500")
     monkeypatch.setenv("BACKEND_BIND", "127.0.0.1")
-    monkeypatch.setenv("BACKEND_ENTRY", "your_service_name.backend.main:app")
+    monkeypatch.setenv("BACKEND_ENTRY", "app.backend.main:app")
     app = serve.reloading_app()
     assert metrics_server == [(9500, "127.0.0.1")]
     assert app.title  # the FastAPI app of the entry point
@@ -326,3 +326,15 @@ def test_a_dev_dot_env_allows_reload(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("ENV", raising=False)
     assert serve.build_options({"BACKEND_RELOAD": "true"})["reload"] is True
+
+
+@pytest.mark.parametrize("entry", ["gone_pkg.backend.main:app", "gone_pkg.backend.main:create_app"])
+def test_an_entry_of_a_package_that_is_gone_says_which_package_it_is_now(entry: str) -> None:
+    """A values file or ``--reuse-values`` can bring the old entry to the new image."""
+    with pytest.raises(ValueError, match=r"package is app .*app\.backend\.main:app"):
+        serve.build_options({"BACKEND_ENTRY": entry})
+
+
+@pytest.mark.parametrize("entry", ["app.backend.main:app", "pkg.mod:application"])
+def test_another_entry_is_left_to_uvicorn(entry: str) -> None:
+    assert serve.build_options({"BACKEND_ENTRY": entry})["app"] == entry

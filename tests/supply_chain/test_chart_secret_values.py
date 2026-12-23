@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 SECRET_KEYS = ("dbPassword", "statsPass")
 GIT: str = shutil.which("git") or "/usr/bin/git"
 
@@ -23,7 +23,7 @@ def test_the_secret_example_holds_placeholders_only() -> None:
 
 
 def test_the_real_secret_values_file_is_never_tracked() -> None:
-    path = "charts/your-service-name/values.secret.yaml"
+    path = "charts/app/values.secret.yaml"
     ignored = subprocess.run(
         [GIT, "check-ignore", "-q", path], cwd=ROOT, capture_output=True, check=False
     )

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from your_service_name.backend import serve
+from app.backend import serve
 
 
 def test_the_serve_module_turns_uvicorns_proxy_and_server_headers_off() -> None:

@@ -15,10 +15,10 @@ from alembic.config import Config
 from sqlalchemy import inspect, pool, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.backend.db import schema
+from app.backend.db.run_migrations import _ALEMBIC_CFG_PATH_STR
+from app.backend.settings import Settings
 from tests.conftest import migrate_database
-from your_service_name.backend.db import schema
-from your_service_name.backend.db.run_migrations import _ALEMBIC_CFG_PATH_STR
-from your_service_name.backend.settings import Settings
 
 pytestmark = pytest.mark.integration
 

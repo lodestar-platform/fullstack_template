@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 import yaml
 
+from app.backend import paths
+from app.utils.versioning_api import DEFAULT_API_VERSION
 from tests.backend.test_chart_pod_security import (
     ALL_ON,
     PROXY_ON,
@@ -21,13 +23,11 @@ from tests.backend.test_chart_pod_security import (
     pod_specs,
     render,
 )
-from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, require_helm
-from your_service_name.backend import paths
-from your_service_name.utils.versioning_api import DEFAULT_API_VERSION
+from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
 
 BASE = f"{paths.API_PREFIX}/{DEFAULT_API_VERSION}"
-BACKEND = "Deployment/svc-your-service-name-backend"
-FRONTEND = "Deployment/svc-your-service-name-frontend"
+BACKEND = "Deployment/svc-backend"
+FRONTEND = "Deployment/svc-frontend"
 NON_DEFAULT_PORTS = (
     "--set-string",
     "config.BACKEND_PORT=9100",
@@ -78,8 +78,8 @@ def test_every_port_follows_the_overrides(helm: str) -> None:
 
     assert ports(BACKEND) == [9100, 9105]
     assert ports(FRONTEND) == [9200]
-    assert ports("Deployment/svc-your-service-name-waf") == [9300, 9310]
-    assert ports("StatefulSet/svc-your-service-name-postgresql") == [5433]
+    assert ports("Deployment/svc-waf") == [9300, 9310]
+    assert ports("StatefulSet/svc-postgresql") == [5433]
     env = {e["name"]: e.get("value") for e in pods[FRONTEND][0]["containers"][0]["env"]}
     assert env["PORT"] == "9200"
 
@@ -128,7 +128,7 @@ def _deployments(helm: str, *args: str) -> dict[str, dict[str, Any]]:
 
 @pytest.mark.parametrize("role", ["backend", "frontend"])
 def test_a_rollout_never_drops_below_the_desired_count(helm: str, role: str) -> None:
-    spec = _deployments(helm)[f"svc-your-service-name-{role}"]["spec"]
+    spec = _deployments(helm)[f"svc-{role}"]["spec"]
     assert spec["strategy"] == {
         "type": "RollingUpdate",
         "rollingUpdate": {"maxUnavailable": 0, "maxSurge": "25%"},
@@ -165,7 +165,7 @@ def test_the_pdb_and_the_hpa_floor_fit_the_rollout(helm: str, role: str) -> None
         d for d in docs if d["kind"] == "HorizontalPodAutoscaler" and role in d["metadata"]["name"]
     )
     assert hpa["spec"]["minReplicas"] > pdb["spec"]["minAvailable"]
-    assert "replicas" not in _deployments(helm)[f"svc-your-service-name-{role}"]["spec"]
+    assert "replicas" not in _deployments(helm)[f"svc-{role}"]["spec"]
 
 
 # ---- Resources ----------------------------------------------------------------------------------
@@ -284,6 +284,7 @@ def test_a_memory_limit_that_differs_from_the_request_fails_the_render(helm: str
             "template",
             "svc",
             str(CHART),
+            *IDENTITY,
             "--set",
             "resources.backend.limits.memory=2Gi",
         ],
@@ -322,6 +323,7 @@ def test_the_memory_limit_is_compared_with_the_request_as_a_quantity(
             "template",
             "svc",
             str(CHART),
+            *IDENTITY,
             "--set-string",
             f"resources.backend.requests.memory={request_memory}",
             "--set-string",
@@ -343,6 +345,7 @@ def test_a_memory_quantity_the_helper_cannot_read_is_refused(helm: str) -> None:
             "template",
             "svc",
             str(CHART),
+            *IDENTITY,
             "--set-string",
             "resources.backend.limits.memory=lots",
         ],
@@ -378,7 +381,7 @@ def test_the_schema_takes_the_standard_resource_keys(helm: str) -> None:
 
 def test_a_key_that_is_not_a_resource_is_refused(helm: str) -> None:
     result = subprocess.run(
-        [helm, "template", "svc", str(CHART), "--set", "resources.backend.cpuLimit=1"],
+        [helm, "template", "svc", str(CHART), *IDENTITY, "--set", "resources.backend.cpuLimit=1"],
         capture_output=True,
         text=True,
         check=False,
@@ -494,7 +497,7 @@ def test_the_backend_grace_period_covers_prestop_graceful_timeout_and_a_margin(
 @pytest.mark.parametrize("name", [NEW_GRACEFUL, OLD_GRACEFUL])
 def test_a_bad_graceful_timeout_fails_the_render(helm: str, name: str, value: str) -> None:
     result = subprocess.run(
-        [helm, "template", "svc", str(CHART), *_set(**{name: value})],
+        [helm, "template", "svc", str(CHART), *IDENTITY, *_set(**{name: value})],
         capture_output=True,
         text=True,
         check=False,
@@ -506,7 +509,7 @@ def test_a_bad_graceful_timeout_fails_the_render(helm: str, name: str, value: st
 
 def _notes(helm: str, *args: str) -> str:
     result = subprocess.run(
-        [helm, "install", "svc", str(CHART), "--dry-run=client", "-n", "svc-ns", *args],
+        [helm, "install", "svc", str(CHART), *IDENTITY, "--dry-run=client", "-n", "svc-ns", *args],
         capture_output=True,
         text=True,
         check=False,
@@ -548,7 +551,7 @@ def test_the_prestop_sleep_and_the_margin_come_from_values(helm: str) -> None:
 def test_the_default_backend_graceful_timeout_is_the_launchers() -> None:
     """The chart helper's default is the launcher's, so the two cannot drift."""
     helpers = (CHART / "templates/_helpers.tpl").read_text()
-    serve = (ROOT / "src/your_service_name/backend/serve.py").read_text()
+    serve = (ROOT / "src/app/backend/serve.py").read_text()
     default = re.search(r'"BACKEND_GRACEFUL_TIMEOUT_SECONDS", (\d+)', serve)
     assert default
     block = re.search(r'define "chart.backendGracefulSeconds".*?end -\}\}', helpers, re.DOTALL)
@@ -595,7 +598,7 @@ def test_the_external_database_stub_follows_the_database_port(helm: str) -> None
     )
     assert stub["stringData"]["port"] == "5433"
     refused = subprocess.run(
-        [helm, "template", "svc", str(CHART), "--set", "externalDatabase.port=5433"],
+        [helm, "template", "svc", str(CHART), *IDENTITY, "--set", "externalDatabase.port=5433"],
         capture_output=True,
         text=True,
         check=False,
@@ -627,6 +630,7 @@ def test_the_waf_render_fails_when_its_health_port_is_its_traffic_port(helm: str
             "template",
             "svc",
             str(CHART),
+            *IDENTITY,
             "--set",
             "waf.enabled=true",
             "--set",

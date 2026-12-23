@@ -139,6 +139,7 @@ Area words: chart, ci, compose, crd, db, docs, env, frontend, hooks, image, k8s,
 | N7.3 | Labels are the recommended `app.kubernetes.io/{name,instance,component,part-of,managed-by,version}` | |
 | N7.4 | Port names are IANA service names of at most 15 characters | `http`, `metrics` |
 | N7.5 | Charts are kebab-case and values keys camelCase. A release name an upstream chart requires is a listed exception | |
+| N7.6 | The app chart names everything after the release, never after the chart: objects `<fullname>-<component>`, the label `app.kubernetes.io/name` and the ServiceAccount the release name. `fullnameOverride`, `nameOverride` and `serviceAccount.name` override each. Local images are the component's name | `shop-backend`; `backend:local` |
 
 ## 8. GitHub
 
@@ -162,13 +163,14 @@ Area words: chart, ci, compose, crd, db, docs, env, frontend, hooks, image, k8s,
 
 ## The placeholder, in two forms
 
-The service name is a placeholder that `infra/adapt/replace-service-name.sh` replaces, in two forms,
-because a Python identifier cannot hold a hyphen and a Kubernetes name cannot hold an underscore:
+The Python package is `app` in every project and is never renamed, as the chart is. The service name is a
+placeholder that `infra/adapt/replace-service-name.sh` replaces, in two forms, because an identifier cannot hold a
+hyphen and a Kubernetes name cannot hold an underscore:
 
 | Form | Belongs in | Examples |
 |---|---|---|
-| `your_service_name` (snake) | the Python package under `src/`, its imports, `package_name`, the Makefile's `SERVICE`, anything a Python or shell identifier reads | `src/your_service_name`, `SERVICE := your_service_name` |
-| `your-service-name` (kebab) | the Helm chart and its folder, the Helm release name, image names, Kubernetes objects, config `match:` values, slugs | `charts/your-service-name`, `HELM_RELEASE` default |
+| `your_service_name` (snake) | the adoption's `SERVICE_NAME` (`infra/adapt/adopt.conf`) and any identifier of the service's own | `SERVICE_NAME="your_service_name"` |
+| `your-service-name` (kebab) | the Helm release name (and so the Kubernetes objects), published image names, config `match:` values, slugs (the chart and its folder are `app` in every project) | `HELM_RELEASE` default |
 
 The adapter derives the kebab form from the snake form (`_` becomes `-`), so the adopter picks one name
 and both forms follow. Write a new file with the form that matches where it is read, and never type a real

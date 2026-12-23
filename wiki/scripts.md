@@ -144,8 +144,15 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 | `lib_release_name_ok NAME` | Succeeds when NAME may be the project's name: lowercase letters, digits and `-`, starts with a letter, does not end in `-`, at most 41 characters. | 1 (returns) |
 | `lib_project_name [FILE]` | Prints the name of [`project.yaml`](../project.yaml) (or FILE). It reads only that one-key file: blank lines, comments, CRLF endings and `name:` with a bare or quoted value. No yq. | 2 (no file, anything else in it, or a bad name; the message names the file) |
 | `lib_chart_name [CHART_DIR]` | Prints the chart's name, the top-level `name:` of its `Chart.yaml`. No yq. | 2 (no file or no name; the message names the file) |
-| `lib_release_from_project [FILE] [CHART_DIR]` | `lib_project_name`, held against `lib_chart_name`: the name must contain the chart's. | 2 (as those two, or a name without the chart's) |
+| `lib_chart_dir_in ROOT` | Prints the app chart's folder under `ROOT`: `charts/app`, else the one other `charts/*/` with a `Chart.yaml` (a commit from before the chart was called `app`). | 2 (no chart, or more than one other) |
+| `lib_chart_of_commit COMMIT DEST` | Exports `charts/` of `COMMIT` into `DEST` and prints that commit's chart folder (the kind upgrade test's base chart). | 1 (no `charts/` in the commit), 2 (as `lib_chart_dir_in`) |
+| `lib_release_from_project [FILE]` | `lib_project_name`, but refuses the template's placeholder in an adopted tree (`.template-version` beside the file). | 2 (as `lib_project_name`, or the placeholder) |
 | `lib_default_release` | Sets `DEPLOY_RELEASE` by `lib_release_from_project` when it is unset or empty; otherwise reads nothing. | 2 (as `lib_release_from_project`) |
+| `lib_release_fullname [ENV]` | Prints what the chart names the release's objects with: `fullnameOverride` of `values.<ENV>.yaml`, else of `values.yaml`, else the release; at most 63 characters. No yq. | 2 (as `lib_release_from_project`, or a `fullnameOverride` line it cannot read) |
+| `lib_services FILE ENV [FIELD...]` | Reads `services.yaml` into `LIB_SERVICES_OUT`: the namespace, then one line per service with the FIELDs, `{release}` and `{fullname}` filled in. The one reader of the file. | 1 (unreadable, or another placeholder), 2 (as `lib_expand_names`) |
+| `lib_need_env_for_names ENV FLAGS` | With an empty ENV, stops when a `values.<env>.yaml` sets `fullnameOverride`; FLAGS names the object outright. | 2 |
+| `lib_fullname_override FILE` | Prints FILE's top-level `fullnameOverride`; 1 when FILE has none. | 1, 2 (a line it cannot read) |
+| `lib_expand_names TEXT [ENV]` | Prints TEXT with `{release}` and `{fullname}` filled in, as `services.yaml` holds them; a TEXT without them reads nothing. | 2 (as `lib_release_fullname`) |
 | `lib_helm_ns ROLE ENV` | Prints the namespace. ROLE is `app` (`<release>-<env>`) or `db` (the same with `-db` added); the release is `DEPLOY_RELEASE`, else `lib_release_from_project`. | 1, 2 (a refused `project.yaml`) |
 | `lib_helm_values_file ENV` | Prints the path of the chart's `values.<env>.yaml`. | 1 (no env, or no such file) |
 | `lib_wait DESC TRIES DELAY CMD...` | Runs CMD up to TRIES times, DELAY seconds apart, until it exits 0. | 1 (returned when it gives up) |

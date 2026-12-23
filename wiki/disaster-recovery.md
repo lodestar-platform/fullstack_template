@@ -4,7 +4,7 @@ How the service's data is recovered in each environment, how fast, and how the r
 backup jobs themselves are in [Database, Database Backup CronJob](./database.md#database-backup-cronjob);
 day-to-day backup checks and the alerts are in the [Operations Runbook](./operations-runbook.md#backup--recovery).
 Names in angle brackets are placeholders: `<release>` is the Helm release and `<fullname>` its full name,
-`<name>` the chart's name (the dumps' prefix), `<app-ns>` and `<db-ns>` its namespaces, `<instance>` the Cloud SQL
+`<name>` the dumps' prefix (`nameOverride`, else the release name), `<app-ns>` and `<db-ns>` its namespaces, `<instance>` the Cloud SQL
 instance, `<app>` a short name for the Backup for GKE plans, `<target-cluster>` the cluster a restore goes to and
 `<backup>` one backup's name, `<active-job>` a running Job. The `gcloud` commands read `GCP_PROJECT_ID`, `REGION` and `CLUSTER`
 from [GKE cluster setup, Set your variables once](./gke-cluster-setup.md#3-set-your-variables-once). Cloud CLIs

@@ -1,5 +1,5 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
-"""The chart's Grafana dashboards (charts/your-service-name/dashboards/*.json).
+"""The chart's Grafana dashboards (charts/app/dashboards/*.json).
 
 Each parses, has a stable unique uid, takes its datasource from the `datasource` variable, carries
 no exported-dashboard noise, and queries only series the backend serves (the runbook's "Prometheus
@@ -22,9 +22,9 @@ from typing import Any
 import pytest
 import yaml
 
+from app.backend.build_info import BUILD_INFO_METRIC
 from tests.backend.test_chart_pod_security import render
-from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, require_helm
-from your_service_name.backend.build_info import BUILD_INFO_METRIC
+from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
 
 DASHBOARDS = CHART / "dashboards"
 RUNBOOK = ROOT / "wiki" / "operations-runbook.md"
@@ -149,7 +149,7 @@ def _rendered(chart: Path, helm: str, *args: str) -> tuple[dict[str, str], set[s
     """The dashboards ConfigMap's data and the recorded rule names, from one render of ``chart``."""
     result = subprocess.run(
         [
-            *(helm, "template", "svc", str(chart), "-n", "app"),
+            *(helm, "template", "svc", str(chart), *IDENTITY, "-n", "app"),
             *(
                 "--set",
                 "monitoring.dashboards.enabled=true",
@@ -358,7 +358,7 @@ def test_every_query_is_served_or_recorded_and_valid_promql(helm: str, tmp_path:
 
 def test_the_exclusion_regex_reaches_promql_unchanged(helm: str) -> None:
     data, _ = _rendered(CHART, helm, *BACKSLASH_ARGS)
-    red = json.loads(data["your-service-name-service-red.json"])
+    red = json.loads(data["svc-service-red.json"])
     exprs = [t["expr"] for p in _panels(red) for t in p["targets"]]
     assert exprs
     assert all(f"handler!~`{BACKSLASH_EXCLUDE}`" in e for e in exprs)
@@ -398,7 +398,15 @@ def test_the_size_guard_measures_the_dashboards_after_the_replacement(
     (chart / "dashboards" / "huge.json").write_text(huge, encoding="utf-8")
     assert sum(p.stat().st_size for p in (chart / "dashboards").glob("*.json")) < GUARD_BYTES
     result = subprocess.run(
-        [helm, "template", "svc", str(chart), "--set", "monitoring.dashboards.enabled=true"],
+        [
+            helm,
+            "template",
+            "svc",
+            str(chart),
+            *IDENTITY,
+            "--set",
+            "monitoring.dashboards.enabled=true",
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -408,7 +416,7 @@ def test_the_size_guard_measures_the_dashboards_after_the_replacement(
 
 
 def test_the_configmap_holds_every_dashboard_with_the_regex_in_place(helm: str) -> None:
-    """Keyed <chart>-<file> (the sidecar writes every key into one folder: bare names collide)."""
+    """Keyed <release>-<file> (the sidecar writes every key into one folder: bare names collide)."""
     docs = render(helm, "values.yaml", "--set", "monitoring.dashboards.enabled=true")
     (cm,) = [d for d in docs if d["metadata"]["name"].endswith("-dashboards")]
     regex = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))["monitoring"][
@@ -416,9 +424,7 @@ def test_the_configmap_holds_every_dashboard_with_the_regex_in_place(helm: str) 
     ]["excludeHandlers"]
     escaped = json.dumps(regex)[1:-1]
     files = {
-        f"your-service-name-{p.name}": p.read_text(encoding="utf-8").replace(
-            "@exclude_handlers@", escaped
-        )
+        f"svc-{p.name}": p.read_text(encoding="utf-8").replace("@exclude_handlers@", escaped)
         for p in DASHBOARDS.glob("*.json")
     }
     assert cm["data"] == files

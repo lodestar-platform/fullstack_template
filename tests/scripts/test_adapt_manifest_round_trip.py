@@ -1,32 +1,31 @@
 """The adapter renames; it never drops a key of the image manifest.
 
 Run over a temp copy holding the real manifest, the scan config and the root Dockerfiles, the
-adapter must return the manifest unchanged except for the renamed package name: every image keeps
-`distroless`, `platforms`, `healthcheck_exempt` and the rest, and `runners` survives.
+adapter must return the manifest unchanged (its `package_name` is the fixed package, app):
+every image keeps `distroless`, `platforms`, `healthcheck_exempt` and the rest, and `runners`
+survives.
 """
 
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
 
-from tests.utils.template_tree import kept, needs_astro
+from tests.utils.template_tree import PLACEHOLDER_PACKAGE, kept, needs_astro
 
 pytestmark = pytest.mark.tree_wide
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(".github/container-images.yml")
 SCAN = Path("infra/security/config.yaml")
-# The name the adapter renames from: the placeholder in the template, the adopter's name in a copy.
-OLD: str = yaml.safe_load((REPO / MANIFEST).read_text(encoding="utf-8"))["version"]["package_name"]
+# The name the adapter renames from: the service placeholder (the package keeps its name, app).
+OLD = PLACEHOLDER_PACKAGE
 
 
 def _run(root: Path) -> subprocess.CompletedProcess[str]:
@@ -76,15 +75,9 @@ def _adapt(root: Path) -> str:
     return (root / MANIFEST).read_text(encoding="utf-8")
 
 
-def test_the_adapter_only_renames_the_manifest(tmp_path: Path) -> None:
-    before = (REPO / MANIFEST).read_text(encoding="utf-8")
-    after = _adapt(tmp_path)
-    expected: dict[str, Any] = yaml.safe_load(before)
-    expected["version"]["package_name"] = "acme"
-    assert yaml.safe_load(after) == expected
-    assert after == before.replace(f"package_name: {OLD}", "package_name: acme"), (
-        "comments and formatting survive too"
-    )
+def test_the_adapter_leaves_the_manifest_as_it_is(tmp_path: Path) -> None:
+    """Nothing in it follows the service's name: comments and formatting survive too."""
+    assert _adapt(tmp_path) == (REPO / MANIFEST).read_text(encoding="utf-8")
 
 
 def test_every_image_key_survives(tmp_path: Path) -> None:
@@ -148,7 +141,6 @@ def test_a_blank_line_inside_the_images_block_is_refused_clearly(tmp_path: Path)
     assert (tmp_path / MANIFEST).read_text(encoding="utf-8") == text
 
 
-_OLD_METRIC = f"{OLD}_build_info"
 # The tests that read wiki/ (which the adapter leaves generic) against the code and the chart.
 _DOC_TESTS = (
     "tests/backend/test_chart_dashboards.py",
@@ -159,8 +151,8 @@ _DOC_TESTS = (
 def test_an_adapted_copy_passes_the_tests_that_read_the_docs_against_the_code(
     tmp_path: Path,
 ) -> None:
-    """The info metric is renamed in the dashboards and the collector, a valid metric name, and the
-    doc-reading tests (the runbook stays generic) still pass in the adapted copy."""
+    """The package, its info metric and the chart keep their names, and the doc-reading tests (the
+    runbook stays generic) pass in the adapted copy."""
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607
         cwd=REPO,
@@ -176,16 +168,12 @@ def test_an_adapted_copy_passes_the_tests_that_read_the_docs_against_the_code(
     proc = _run(tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
-    collector = (tmp_path / "src/acme/backend/build_info.py").read_text(encoding="utf-8")
-    found = re.search(r'BUILD_INFO_METRIC: Final = "([^"]+)"', collector)
-    assert found, collector
-    metric = found.group(1)
-    assert metric == "acme_build_info"
-    assert re.fullmatch(r"[a-zA-Z_:][a-zA-Z0-9_:]*", metric)
-    for dashboard in (tmp_path / "charts/acme/dashboards").glob("*.json"):
-        text = dashboard.read_text(encoding="utf-8")
-        assert metric in text, dashboard
-        assert _OLD_METRIC not in text, dashboard
+    collector = (tmp_path / "src/app/backend/build_info.py").read_text(encoding="utf-8")
+    assert 'BUILD_INFO_METRIC: Final = "app_build_info"' in collector
+    dashboards = list((tmp_path / "charts/app/dashboards").glob("*.json"))
+    assert dashboards
+    for dashboard in dashboards:
+        assert "app_build_info" in dashboard.read_text(encoding="utf-8"), dashboard
 
     tests = subprocess.run(
         [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", *_DOC_TESTS],

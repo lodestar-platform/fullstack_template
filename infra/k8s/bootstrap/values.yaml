@@ -9,7 +9,8 @@ release: ""
 fullname: ""
 nameOverride: ""
 # The app's ServiceAccount, the subject of its RoleBinding: set it when the release overrides the
-# chart's serviceAccount.name anywhere but the chart's values.<env>.yaml. "" uses the chart's own.
+# chart's serviceAccount.name anywhere but the chart's values.<env>.yaml. "" uses the chart's own (the release
+# name when its values set none).
 serviceAccountName: ""
 environment: dev
 # "" => <release>-<environment>. The database namespace is <namespace>-<dbSuffix>, as the chart derives it.

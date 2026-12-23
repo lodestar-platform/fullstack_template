@@ -62,7 +62,7 @@ flowchart TB
 ## Project Layout
 
 ```
-src/your_service_name/
+src/app/
 ├── backend/
 │   ├── main.py                 # create_app() factory + lifespan
 │   ├── api/
@@ -120,7 +120,7 @@ flowchart LR
     Shutdown --> CloseDB["Close Database"]
 ```
 
-**Key file**: `src/your_service_name/backend/main.py`
+**Key file**: `src/app/backend/main.py`
 
 - Creates the FastAPI application with OpenAPI docs
 - Registers versioned routers under `/api/{version}/`
@@ -255,7 +255,7 @@ flowchart LR
 ### Models
 
 SQLAlchemy ORM models map to database tables: `Item` in
-[`db/models.py`](../src/your_service_name/backend/db/models.py), with a native UUID key and timezone-aware UTC
+[`db/models.py`](../src/app/backend/db/models.py), with a native UUID key and timezone-aware UTC
 timestamps (`UTCDateTime`). Its columns are in [Database](./database.md#column-reference).
 
 ### Migrations

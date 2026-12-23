@@ -43,7 +43,7 @@ OWNED_READS="
 "
 # Owned scripts of the chart: they run in a Pod under sh, so only S80 reads them.
 OWNED_CHART="
-  charts/your-service-name/files/pg-backup-verify.sh charts/your-service-name/files/pg-client-lib.sh
+  charts/app/files/pg-backup-verify.sh charts/app/files/pg-client-lib.sh
 "
 # Owned libraries: sourced, never run.
 OWNED_LIB="
@@ -353,8 +353,9 @@ run_rule() {
 
 # In a template tree (not an adopted copy) a script under scripts or infra that no list names is a fault: add it to a list above.
 @test "the template names every script it tracks under scripts and infra" {
-  local pkg="your_""service_name" f missing=""
-  compgen -G "${ROOT}/src/${pkg}/*.py" >/dev/null || skip "an adopted copy: its own scripts are outside the lists"
+  local f missing=""
+  { [[ ! -e "${ROOT}/.template-version" ]] && grep -qx "name: your-""service-name" "${ROOT}/project.yaml"; } ||
+    skip "an adopted copy: its own scripts are outside the lists"
   git -C "${ROOT}" rev-parse --git-dir >/dev/null 2>&1 || skip "no git history to list the tracked scripts from"
   while IFS= read -r f; do
     [[ " ${OWNED_RUN} ${OWNED_LIB} " == *[[:space:]]"${f}"[[:space:]]* ]] || missing+="${f}: not in OWNED_RUN or OWNED_LIB of tests/scripts/shell-standard.bats"$'\n'

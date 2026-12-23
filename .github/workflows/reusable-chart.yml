@@ -7,7 +7,7 @@ on:
 permissions: {}
 
 env:
-  CHART_DIR: charts/your-service-name
+  CHART_DIR: charts/app
 
 jobs:
   chart:
@@ -58,12 +58,15 @@ jobs:
         run: |
           : "${CHART_DIR:?CHART_DIR is required}"
           helm version --short
-          helm lint "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/identity.yaml"
           for f in "${CHART_DIR}"/values.*.yaml "${CHART_DIR}"/ci/*-values.yaml; do
             name="$(basename "${f}" .yaml)"
             echo "== ${name}"
-            helm lint "${CHART_DIR}" -f "${f}"
-            helm template "${SERVICE_NAME}" "${CHART_DIR}" -f "${f}" > "${RUNNER_TEMP}/rendered-${name}.yaml"
+            # An environment renders with its own file alone; a ci/ file holds no host (ci/identity.yaml).
+            values=(-f "${f}")
+            [[ "${f}" != "${CHART_DIR}"/ci/* ]] || values=(-f "${CHART_DIR}/ci/identity.yaml" -f "${f}")
+            helm lint "${CHART_DIR}" "${values[@]}"
+            helm template "${SERVICE_NAME}" "${CHART_DIR}" "${values[@]}" > "${RUNNER_TEMP}/rendered-${name}.yaml"
             echo "- \`${name}\`: lint and template ok ($(wc -l < "${RUNNER_TEMP}/rendered-${name}.yaml") lines)" >> "$GITHUB_STEP_SUMMARY"
           done
       - name: The vendored CRD schemas match their pinned sources
@@ -82,7 +85,7 @@ jobs:
         run: |
           : "${CHART_DIR:?CHART_DIR is required}"
           err="${RUNNER_TEMP}/production-guard.err"
-          if helm template "${SERVICE_NAME}" "${CHART_DIR}" --set environment=production --set config.ENV=dev > /dev/null 2> "${err}"; then
+          if helm template "${SERVICE_NAME}" "${CHART_DIR}" -f "${CHART_DIR}/values.production.yaml" --set environment=production --set config.ENV=dev > /dev/null 2> "${err}"; then
             echo "::error::the production guard did not fire: environment=production rendered with config.ENV=dev"
             exit 1
           fi

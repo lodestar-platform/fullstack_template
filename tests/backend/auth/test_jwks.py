@@ -8,15 +8,15 @@ import asyncio
 import pytest
 from jwt import PyJWK
 
-from tests.backend.auth.conftest import FakeClock, FakeIdP, KeyPair
-from your_service_name.backend.auth import jwks
-from your_service_name.backend.auth.jwks import (
+from app.backend.auth import jwks
+from app.backend.auth.jwks import (
     MAX_RESPONSE_BYTES,
     JwksCache,
     JwksUnavailableError,
     key_matches_algorithm,
 )
-from your_service_name.backend.settings import jwks_url_problem
+from app.backend.settings import jwks_url_problem
+from tests.backend.auth.conftest import FakeClock, FakeIdP, KeyPair
 
 TTL, MIN_REFETCH, MAX_STALE = 100, 30, 1000
 TWICE, THRICE = 2, 3
@@ -146,9 +146,7 @@ async def test_warning_does_not_log_the_url(
     cache = _cache(idp, clock, jwks_url=idp.jwks_url + "?secret=abc")
     with pytest.raises(JwksUnavailableError):
         await cache.get_key(rsa_key.kid)
-    ours = " ".join(
-        r.getMessage() for r in caplog.records if r.name == "your_service_name.backend.auth.jwks"
-    )
+    ours = " ".join(r.getMessage() for r in caplog.records if r.name == "app.backend.auth.jwks")
     assert "refresh failed" in ours
     assert "abc" not in ours
 

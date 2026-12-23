@@ -1,0 +1,25 @@
+apiVersion: v2
+name: app
+description: >-
+  Helm chart for the your-service-name stack (FastAPI backend + Next.js
+  frontend) with a gated in-cluster PostgreSQL tier (external DB
+  for production). Per-environment, per-tier namespaces.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+# A tested floor: the oldest Kubernetes minor the kind job installs and tests the chart on (its
+# oldest node image, tools/kind-nodes.tsv). Every feature the chart relies on is GA there: the
+# preStop sleep action (lifecycle.preStop.sleep, GA in 1.34) and native sidecars (restartPolicy:
+# Always on an init container, GA in 1.33). An install on an older cluster fails with a clear
+# message instead of a cryptic one.
+kubeVersion: ">=1.34.0-0"
+keywords:
+  - fastapi
+  - nextjs
+  - postgresql
+home: https://your-domain.example
+sources:
+  - https://your-domain.example/your-service-name
+maintainers:
+  - name: YourOrg
+    email: you@your-domain.example

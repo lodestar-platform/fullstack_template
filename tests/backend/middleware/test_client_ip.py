@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from your_service_name.backend.middleware.client_ip import (
+from app.backend.middleware.client_ip import (
     ClientIpMiddleware,
     direct_peer,
     resolve_client_ip,
@@ -173,7 +173,7 @@ class TestMiddleware:
         assert direct_peer(seen) == PEER
         assert "direct_peer" not in seen  # no bare top-level key
         assert [k for k in seen if k.endswith(".direct_peer")] == [
-            "your_service_name.backend.middleware.client_ip.direct_peer"
+            "app.backend.middleware.client_ip.direct_peer"
         ]
 
     async def test_without_a_rewrite_the_direct_peer_is_the_client(self) -> None:

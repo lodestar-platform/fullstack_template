@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, Response
 
-from your_service_name.backend.api.deprecation import deprecation_headers, mark_deprecated
+from app.backend.api.deprecation import deprecation_headers, mark_deprecated
 
 # The RFC 9745 example: deprecated Friday 30 June 2023 23:59:59 UTC, sunset Sunday 30 June 2024.
 DEPRECATED = datetime(2023, 6, 30, 23, 59, 59, tzinfo=UTC)

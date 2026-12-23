@@ -1,0 +1,11 @@
+# The project's hosts and repository for the renders that test values.yaml alone or a ci/ file, which
+# hold none: CI's chart job (reusable-chart.yml), kubeconform.sh, rules-test.sh, the chart's unit
+# tests and the Python tests. A deploy never reads it: values.<env>.yaml sets these. The name stays
+# outside ci/*-values.yaml and values.*.yaml, which chart-testing and the chart job iterate.
+edge:
+  hosts:
+    root: your-service-name.your-domain.example
+externalDatabase:
+  host: your-service-name-db.xxxxx.eu-west-1.rds.amazonaws.com
+monitoring:
+  runbookUrl: https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md

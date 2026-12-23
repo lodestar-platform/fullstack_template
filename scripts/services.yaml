@@ -8,6 +8,10 @@
 # Global:
 #   namespace  default k8s namespace (override per run with --namespace)
 #
+# In namespace and workload, {release} is the release name (DEPLOY_RELEASE, else project.yaml) and {fullname} what
+# the chart names its objects with: fullnameOverride of the chart's values.<env>.yaml (--env) or values.yaml, else
+# the release name.
+#
 # Per service:
 #   key          short id; MUST match the app.kubernetes.io/component label so the
 #                script can find the pods to health-check
@@ -41,26 +45,26 @@
 #                distroless base `/nodejs/bin/node` (`-e`).
 # =============================================================================
 
-namespace: your-service-name
+namespace: "{release}"
 
 services:
   - key: backend
     label: Backend — FastAPI / Uvicorn
     dockerfile: Dockerfile.backend
-    image: your-service-name-backend:dev
-    workload: your-service-name-backend
+    image: backend:dev
+    workload: "{fullname}-backend"
     container: backend
     port: 8000
     health_path: /api/v1/health
     probe_tool: python
     verify_entrypoint: /app/.venv/bin/python
-    verify: 'import pathlib, sys, your_service_name.backend.db.run_migrations as m; d = pathlib.Path(m.__file__).parent / "migrations"; print("migrations dir: OK") if d.is_dir() else sys.exit("migrations dir: MISSING")'
+    verify: 'import pathlib, sys, app.backend.db.run_migrations as m; d = pathlib.Path(m.__file__).parent / "migrations"; print("migrations dir: OK") if d.is_dir() else sys.exit("migrations dir: MISSING")'
 
   - key: frontend
     label: Frontend — Next.js standalone
     dockerfile: Dockerfile.frontend
-    image: your-service-name-frontend:dev
-    workload: your-service-name-frontend
+    image: frontend:dev
+    workload: "{fullname}-frontend"
     container: frontend
     port: 3000
     health_path: /api/healthz

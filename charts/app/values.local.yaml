@@ -1,0 +1,53 @@
+# Local (minikube/kind on a laptop). Bare image tags so the kubelet resolves the
+# images built into the node daemon (imagePullPolicy: IfNotPresent) — no registry.
+environment: local
+
+imagePullPolicy: IfNotPresent
+images:
+  backend: {repository: backend, tag: local, registry: ""}
+  frontend: {repository: frontend, tag: local, registry: ""}
+  frontend-astro: {repository: frontend-astro, tag: local, registry: ""}
+  waf: {repository: waf, tag: local, registry: ""}
+
+# A local cluster is reached through a port-forward, which sends Host: localhost or 127.0.0.1.
+backend:
+  extraAllowedHosts: "localhost,127.0.0.1"
+
+replicas:
+  backend: 1
+  frontend: 1
+
+# Mirror the single-replica intent in the HPA too: minReplicas:1, else the base
+# HPA min (2) would scale the pods back up and re-introduce the replica-drift bug
+# seen in an end-to-end run. qa/production keep minReplicas:2 and are unaffected.
+hpa:
+  backend: {minReplicas: 1}
+  frontend: {minReplicas: 1}
+
+config:
+  ENV: development
+  DEBUG: "true"
+  LOG_LEVEL: DEBUG
+  # Same-origin, versioned: the browser calls /api/v1 and the Next.js server
+  # proxies it to BACKEND_URL (set above in the ConfigMap). Relative => one
+  # bundle for every environment; no build-time API URL to inject per env.
+  NEXT_PUBLIC_API_URL: "/api/v1"
+
+# No passwords committed (C-M1). Supply DB_PASSWORD / STATS_PASS out-of-band:
+# copy charts/app/values.secret.yaml.example -> values.secret.yaml
+# (gitignored) and pass it with an extra `-f`. This DB password is also the
+# internal Postgres password (single source), so it is the one value to provide.
+
+edge:
+  hosts:
+    root: local.your-service.test
+  ingress:
+    tlsSecretName: your-service-name-local-tls
+
+postgresql:
+  enabled: true
+
+# `helm test` (templates/tests): the kind job and a local cluster run it. Its refusal check needs a
+# CNI that enforces NetworkPolicy (kind's kindnet does; minikube needs --cni=calico or similar).
+tests:
+  enabled: true

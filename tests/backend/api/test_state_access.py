@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from your_service_name.backend.api.accessors import (
+from app.backend.api.accessors import (
     MSG_ERROR_ECHO_SERVICE_NOT_INITIALIZED,
     get_echo_service,
 )
-from your_service_name.backend.main import create_app
-from your_service_name.backend.services.echo_service import EchoService
+from app.backend.main import create_app
+from app.backend.services.echo_service import EchoService
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

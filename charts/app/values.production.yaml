@@ -1,0 +1,99 @@
+# Production. Managed DB (internal Postgres disabled), the app Secret from the External Secrets
+# Operator (secrets below).
+environment: production
+
+global:
+  # Pull images from the private registry. Create a docker-registry secret of this
+  # name in the production namespace first, e.g.:
+  #   kubectl create secret docker-registry registry-credentials \
+  #     --docker-server=registry.your-domain.example --docker-username=<user> \
+  #     --docker-password=<token> -n your-service-name-production
+  imagePullSecrets:
+    - registry-credentials
+
+# Always re-pull in-cluster (images carry immutable per-commit tags in CI); only
+# `local` keeps IfNotPresent so the node-daemon image resolves off a bare tag.
+imagePullPolicy: Always
+
+# Production runs every image by digest (templates/validate-values.yaml refuses an image it renders
+# without one). The digests below are placeholders (sha256: and 64 zeros) so the file renders in CI
+# and in the admin bootstrap; the deploy (scripts/ci/deploy-env.sh) replaces each with the release's
+# digest, and guards.rejectPlaceholders, which it sets, refuses any zero digest still in place. The
+# migration Job runs the backend image.
+images:
+  backend: {repository: your-service-name-backend, tag: latest, registry: registry.your-domain.example, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+  frontend: {repository: your-service-name-frontend, tag: latest, registry: registry.your-domain.example, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+  frontend-astro: {repository: your-service-name-frontend-astro, tag: latest, registry: registry.your-domain.example, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+  waf: {repository: your-service-name-waf, tag: latest, registry: registry.your-domain.example, digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+
+config:
+  ENV: production
+  DEBUG: "false"
+  LOG_LEVEL: WARNING
+  # TLS to the managed database. Production refuses disable/require unless the DB host is loopback
+  # (a Cloud SQL Auth Proxy sidecar, which encrypts itself: set externalDatabase.host to 127.0.0.1
+  # and DB_SSLMODE to "disable"). A managed database's CA is usually not in the image's trust store:
+  # set database.tls.caSecret (an existing Secret with the CA certificate) below. It is left empty
+  # here on purpose, so a missing CA fails loudly at the first connection. See wiki/database.md.
+  DB_SSLMODE: verify-full
+  # An auth mode is REQUIRED in production: with ENV=production the backend refuses to start on
+  # AUTH_MODE=none, and the chart refuses to render it (unless ALLOW_ANONYMOUS is "true"). oidc is
+  # set here because it works behind every edge mode (cloudflare-access needs Cloudflare Access in
+  # front); oidc and cloudflare-access are the production modes, gateway and bearer reference modes
+  # (wiki/security.md). gateway also needs AUTH_PROXY_CIDRS, the authenticating proxy's Pod range
+  # (empty is refused). The issuer and the audience are placeholders that infra/adapt/adopt.sh
+  # leaves alone: guards.rejectPlaceholders refuses each at deploy time. Set your provider's issuer (https) and the API's audience.
+  AUTH_MODE: oidc
+  OIDC_ISSUER: https://your-oidc-issuer.example
+  OIDC_AUDIENCE: your-oidc-audience
+  # Same-origin, versioned: the browser calls /api/v1 and the Next.js server
+  # proxies it to BACKEND_URL (set in the ConfigMap). Relative => one bundle
+  # for every environment; no build-time API URL to inject per env.
+  NEXT_PUBLIC_API_URL: "/api/v1"
+
+edge:
+  hosts:
+    root: your-service-name.your-domain.example
+  ingress:
+    tlsSecretName: your-service-name-tls
+
+# Production uses a managed DB — the in-cluster StatefulSet is disabled and the
+# app points at externalDatabase.host. On a larger cluster, raise the namespace quota
+# (infra/k8s/bootstrap) too.
+postgresql:
+  enabled: false
+
+# Every alert links this runbook. The placeholder repository is refused by the deploy while the
+# rules render: set your repository's copy.
+monitoring:
+  runbookUrl: https://github.com/your-org/your-repo/blob/main/wiki/operations-runbook.md
+
+externalDatabase:
+  enabled: true
+  host: your-service-name-db.xxxxx.eu-west-1.rds.amazonaws.com
+  name: service_template
+  user: app
+  passwordSecret: ""   # point at your sealed-secrets / ESO / SOPS secret
+  # REQUIRED for prod to reach the DB: the managed DB's subnet (NetworkPolicy is
+  # IP-based; FQDN egress needs Cilium or a mesh). The backend + migration egress
+  # allow to :5432 renders only when this is non-empty. REPLACE with your RDS VPC
+  # CIDR (e.g. 10.0.0.0/16). The chart FAILS THE RENDER if this is empty while the
+  # external DB is selected (templates/validate-values.yaml) — set it, don't leave
+  # it blank. Empty => default-deny egress stands and the DB is unreachable.
+  egressCIDR: "10.0.0.0/16"
+
+# database:
+#   tls:
+#     caSecret: {name: your-db-ca, key: server-ca.pem}   # REQUIRED for a managed database
+
+# The app Secret from the External Secrets Operator: a SecretStore of this name in the
+# environment's namespace, which reads only this environment's secrets (wiki/gke-cluster-setup.md,
+# External Secrets). The store name is a placeholder the deploy refuses (guards.rejectPlaceholders):
+# set the store you created. Moving to another store (OpenBao, Infisical: wiki/security.md) changes
+# these values only.
+secrets:
+  externalSecret:
+    enabled: true
+    secretStoreRef: {name: your-secret-store, kind: SecretStore}
+    remoteKeyTemplate: "your-service-name-production-{key}"   # Secret Manager: <service>-<env>-<key>
+    remoteProperty: ""

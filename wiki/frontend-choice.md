@@ -28,7 +28,7 @@ The Astro requests are the bootstrap LimitRange's floor, not a measured need.
 The Deployment keeps its name and selector, so a switch is a rolling update. The release builds the image of
 each kind, and the deploy workflows list them all in `DEPLOY_IMAGES`.
 
-1. Set `frontend.kind: astro` in `charts/your-service-name/values.<environment>.yaml`, and merge it.
+1. Set `frontend.kind: astro` in `charts/app/values.<environment>.yaml`, and merge it.
 2. Deploy as usual. The deploy stops before it changes anything when `DEPLOY_IMAGES` lacks the image the kind needs.
 3. Check: `kubectl -n your-service-name-<environment> rollout status deployment/your-service-name-frontend`, then open `/`.
 

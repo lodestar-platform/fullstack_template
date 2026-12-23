@@ -1,0 +1,635 @@
+golden render, WAF off:
+  1: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-postgresql-access
+      namespace: app-db
+    spec:
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  tier: app-ns
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: backend
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 5432
+              protocol: TCP
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  tier: app-ns
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: migration
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 5432
+              protocol: TCP
+        - from:
+            - podSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/component
+                    operator: In
+                    values:
+                      - backup
+                      - backup-verification
+                matchLabels:
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 5432
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: postgresql
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+  2: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-default-deny
+      namespace: app
+    spec:
+      podSelector: {}
+      policyTypes:
+        - Ingress
+        - Egress
+  3: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-to-frontend
+      namespace: app
+    spec:
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: gateway-system
+          ports:
+            - port: 3000
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: frontend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+  4: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-to-backend
+      namespace: app
+    spec:
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: frontend
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 8000
+              protocol: TCP
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: gateway-system
+          ports:
+            - port: 8000
+              protocol: TCP
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: monitoring
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: prometheus
+          ports:
+            - port: 9102
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: backend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+  5: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-backend-to-db
+      namespace: app
+    spec:
+      egress:
+        - ports:
+            - port: 5432
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: app-db
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: postgresql
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: backend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Egress
+  6: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-migration-to-db
+      namespace: app
+    spec:
+      egress:
+        - ports:
+            - port: 5432
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: app-db
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: postgresql
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: migration
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Egress
+  7: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-frontend-to-backend
+      namespace: app
+    spec:
+      egress:
+        - ports:
+            - port: 8000
+              protocol: TCP
+          to:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: backend
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: frontend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Egress
+golden render, WAF on:
+  1: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-postgresql-access
+      namespace: app-db
+    spec:
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  tier: app-ns
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: backend
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 5432
+              protocol: TCP
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  tier: app-ns
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: migration
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 5432
+              protocol: TCP
+        - from:
+            - podSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/component
+                    operator: In
+                    values:
+                      - backup
+                      - backup-verification
+                matchLabels:
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 5432
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: postgresql
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+  2: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-default-deny
+      namespace: app
+    spec:
+      podSelector: {}
+      policyTypes:
+        - Ingress
+        - Egress
+  3: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-to-frontend
+      namespace: app
+    spec:
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: gateway-system
+          ports:
+            - port: 3000
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: frontend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+  4: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-to-backend
+      namespace: app
+    spec:
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: waf
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 8000
+              protocol: TCP
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: monitoring
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: prometheus
+          ports:
+            - port: 9102
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: backend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+  5: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-waf
+      namespace: app
+    spec:
+      egress:
+        - ports:
+            - port: 8000
+              protocol: TCP
+          to:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: backend
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: frontend
+                  app.kubernetes.io/instance: svc
+          ports:
+            - port: 8080
+              protocol: TCP
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: gateway-system
+          ports:
+            - port: 8080
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: waf
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+        - Egress
+  6: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-backend-to-db
+      namespace: app
+    spec:
+      egress:
+        - ports:
+            - port: 5432
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: app-db
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: postgresql
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: backend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Egress
+  7: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-migration-to-db
+      namespace: app
+    spec:
+      egress:
+        - ports:
+            - port: 5432
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: app-db
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: postgresql
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: migration
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Egress
+  8: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-allow-frontend-to-backend
+      namespace: app
+    spec:
+      egress:
+        - ports:
+            - port: 8080
+              protocol: TCP
+          to:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: waf
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: frontend
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Egress

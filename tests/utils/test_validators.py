@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from your_service_name.utils.validators import LogLevel
+from app.utils.validators import LogLevel
 
 
 def test_log_level_resolve_basic_names() -> None:

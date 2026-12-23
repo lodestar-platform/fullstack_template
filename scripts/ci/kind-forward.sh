@@ -149,13 +149,13 @@ limited() { if command -v timeout >/dev/null 2>&1; then timeout "${REQUEST_SECON
 
 forward() { # name, health path: starts the forward and sets the port variable <name>_port
   local name="$1" path="$2" svc_port log port="" end=$((SECONDS + TIMEOUT))
-  svc_port="$(kcs get "service/${RELEASE}-${name}" -o jsonpath='{.spec.ports[?(@.name=="http")].port}')"
-  [[ -n "${svc_port}" ]] || die "kind-forward: the ${RELEASE}-${name} Service has no http port"
+  svc_port="$(kcs get "service/${fullname}-${name}" -o jsonpath='{.spec.ports[?(@.name=="http")].port}')"
+  [[ -n "${svc_port}" ]] || die "kind-forward: the ${fullname}-${name} Service has no http port"
   log="${LOGS}/${name}-$$.log"
   echo "== $(date -u +%FT%TZ) ${name}: $*" >>"${log}"
   # The binary itself in the background, not kc: a backgrounded function is a subshell, and killing
   # that would leave kubectl running.
-  "${pin}" "${as_deployer[@]}" port-forward --address 127.0.0.1 "service/${RELEASE}-${name}" ":${svc_port}" >>"${log}" 2>&1 &
+  "${pin}" "${as_deployer[@]}" port-forward --address 127.0.0.1 "service/${fullname}-${name}" ":${svc_port}" >>"${log}" 2>&1 &
   pids+=($!)
   until [[ -n "${port}" ]]; do
     port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "${log}" | tail -n 1)"
@@ -171,14 +171,15 @@ forward() { # name, health path: starts the forward and sets the port variable <
   printf -v "${name}_port" '%s' "${port}"
 }
 
-API_VERSION="$(kcs get "configmap/${RELEASE}-config" -o jsonpath='{.data.API_VERSION}')"
-[[ -n "${API_VERSION}" ]] || die "kind-forward: the ${RELEASE}-config ConfigMap has no API_VERSION"
 backend_port="" frontend_port="" waf_port=""
 # The release's own manifest says what it has (frontend.kind none renders no frontend): a frontend the
 # manifest has but the cluster lost is an error below, never an API-only run. Without a frontend the public
 # forward is what serves the API (the WAF when the manifest has one, else the backend); no deployment id.
 manifest="$(limited helm --kube-context "${CONTEXT}" --kube-as-user "${deployer}" --kube-as-group "${GROUP}" -n "${NAMESPACE}" get manifest "${RELEASE}")" ||
   die "kind-forward: cannot read the manifest of release ${RELEASE} in ${NAMESPACE} (helm get manifest)"
+fullname="$(manifest::fullname <<<"${manifest}")" || die "kind-forward: the manifest of release ${RELEASE} has no backend Service"
+API_VERSION="$(kcs get "configmap/${fullname}-config" -o jsonpath='{.data.API_VERSION}')"
+[[ -n "${API_VERSION}" ]] || die "kind-forward: the ${fullname}-config ConfigMap has no API_VERSION"
 forward backend "/api/${API_VERSION}/health"
 if ! manifest::has_component frontend <<<"${manifest}"; then
   public_port="${backend_port}"
@@ -200,7 +201,7 @@ elif grep -Eq '^[[:space:]]*app\.kubernetes\.io/frontend-kind:[[:space:]]*"?astr
     api_port="${waf_port}"
   fi
   # The chart's edge.routes, as the Gateway would apply them.
-  routes="$(yq '.edge.routes[] | .path + " " + .service' "${REPO_ROOT}/charts/your-service-name/values.yaml")"
+  routes="$(yq '.edge.routes[] | .path + " " + .service' "${REPO_ROOT}/charts/app/values.yaml")"
   args=()
   while read -r path service; do
     case "${service}" in
@@ -238,7 +239,7 @@ else
   forward frontend /api/healthz
 
   # The deployment id of the running frontend image: its labels, on the kind node the Pod runs on.
-  image="$(kcs get "deployment/${RELEASE}-frontend" -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}')"
+  image="$(kcs get "deployment/${fullname}-frontend" -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}')"
   node="$(kcs get pods -l app.kubernetes.io/component=frontend -o jsonpath='{.items[0].spec.nodeName}')"
   [[ "${node}" == "${CLUSTER}"-* ]] || die "kind-forward: the frontend Pod's node '${node}' is not a node of ${CLUSTER}"
   inspect="$(limited docker exec "${node}" crictl inspecti -o json "${image}")" || {

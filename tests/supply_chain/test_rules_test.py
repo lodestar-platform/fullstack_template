@@ -1,7 +1,7 @@
 """`make rules-test` checks the chart's rules with the pinned promtool, and is not vacuous.
 
 scripts/ci/rules-test.sh renders both monitoring flavours, runs `promtool check rules` on the
-extracted groups and `promtool test rules` on charts/your-service-name/tests/rules. A broken rule
+extracted groups and `promtool test rules` on charts/app/tests/rules. A broken rule
 (a syntax error, or a burn-rate threshold that no longer matches the unit tests) must fail it.
 """
 
@@ -17,7 +17,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 WORKFLOW = ROOT / ".github" / "workflows" / "reusable-chart.yml"
 TOOLS = ROOT / ".tools" / "bin"
 MAKE: str = shutil.which("make") or "/usr/bin/make"

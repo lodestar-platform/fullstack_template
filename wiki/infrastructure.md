@@ -51,7 +51,7 @@ flowchart TB
 
 ## Kubernetes Resources
 
-> **Deployed with the Helm chart** `charts/your-service-name/` (deploy pipeline in
+> **Deployed with the Helm chart** `charts/app/` (deploy pipeline in
 > [`wiki/ci-cd.md`](./ci-cd.md)). The operational
 > surface (`Makefile`, `scripts/`, [`deploy.yml`](../.github/workflows/deploy.yml)) drives `helm upgrade --install`; namespaces are
 > per-env (`your-service-name-<env>` app + `<app-ns>-db` db). The resource set below maps 1:1 into the
@@ -93,6 +93,20 @@ and because Helm checks the schema before any template (a schema rule would hide
 `config.ENV` message). The schema checks the digest format in every environment:
 `sha256:<64 lower-case hex>`, or empty for the tag.
 
+**Hosts and repository.** `values.yaml` holds no host, domain, registry or repository owner: they
+are one project's. Set them in each environment's `values.<env>.yaml`; a render that needs one and
+lacks it fails and names both:
+
+| Value | Needed when |
+|---|---|
+| `edge.hosts.root` | always (the deploy composes it from `EDGE_DOMAIN` when that is set) |
+| `externalDatabase.host` | `externalDatabase.enabled` without the Cloud SQL proxy |
+| `monitoring.runbookUrl` | the alert rules render (`monitoring.prometheusRule`, or the GMP ClusterRules) |
+
+The images' `registry` is empty in `values.yaml` too (a bare local name); the environment files and
+the deploy set it. The renders that test `values.yaml` alone or a `ci/` file (CI's chart job,
+kubeconform, the rule tests, the unit tests) add `charts/app/ci/identity.yaml`, which no deploy reads.
+
 **Before the first production deploy**, replace what `values.production.yaml` holds as a
 placeholder. The deploy sets the image digests itself, so in the file:
 - `edge.hosts` (and, in gateway mode, `edge.gateway.parentRefs`): your hostnames and Gateway;
@@ -100,6 +114,7 @@ placeholder. The deploy sets the image digests itself, so in the file:
   API's audience. To use another mode, change `config.AUTH_MODE` and set its own settings
   ([Security](./security.md));
 - `externalDatabase` (`host`, `egressCIDR`): your managed database;
+- `monitoring.runbookUrl`: your repository's copy of the runbook, when the alert rules render;
 - `secrets.externalSecret.secretStoreRef.name`: the environment's store
   ([GKE Cluster Setup, External Secrets](./gke-cluster-setup.md#14-the-apps-secrets-external-secrets-with-secret-manager)).
 
@@ -110,13 +125,14 @@ The guard lists every field it refuses, in one message.
 
 `make k8s-schemas-check` (`scripts/ci/kubeconform.sh`; CI runs it in the chart job) renders each
 `values.<env>.yaml` with each edge mode (`ci/<mode>-values.yaml`) and both monitoring flavours, each
-environment with every optional object on and with the Cloud SQL proxy, and the admin bootstrap,
+environment with every optional object on and with the Cloud SQL proxy, and the admin bootstrap
+(the chart renders under `ci/identity.yaml`, whose values each environment file overrides),
 and validates each render with `kubeconform -strict`. It reads local schemas only, so it runs
 offline: an unknown field, or a kind with no schema, fails it.
 - **Kubernetes kinds:** generated once into `.tools/k8s-schemas` from the Kubernetes OpenAPI spec of
   the chart's `kubeVersion` floor, pinned in `tools/pins.tsv` (`k8s-openapi`) and installed by
   `scripts/tools.sh install k8s-openapi`. Move the pin with the floor.
-- **CRDs:** `charts/your-service-name/ci/crds/<group>/<kind>_<version>.json`, committed and
+- **CRDs:** `charts/app/ci/crds/<group>/<kind>_<version>.json`, committed and
   generated from the upstream CRDs listed, with version and sha256, in `ci/crds/sources.tsv`.
 
 To add a CRD schema (a new kind the chart renders): add or extend its row in `ci/crds/sources.tsv`
@@ -133,12 +149,12 @@ written the new sha256, and then `make crd-schemas` regenerates the files.
 `make rules-test` (`scripts/ci/rules-test.sh`; CI runs it in the chart job) renders the chart with the
 rules on in both monitoring flavours, extracts every `spec.groups` into a Prometheus rule file per
 flavour, runs `promtool check rules` on it, and runs `promtool test rules` on each file in
-`charts/your-service-name/tests/rules` against both. promtool comes from the Prometheus release,
+`charts/app/tests/rules` against both. promtool comes from the Prometheus release,
 pinned in `mise.toml`, with its sha256 in `mise.lock` (`scripts/tools.sh install promtool`); the check is offline.
 A test proves it fails on a broken rule. The objectives and alerts are described in
 [Service Level Objectives](./operations-runbook.md#service-level-objectives).
 
-### Chart templates (`charts/your-service-name/templates/`)
+### Chart templates (`charts/app/templates/`)
 
 The base resource set maps 1:1 into the chart. Per-env differences live in
 `values.<env>.yaml` (replicas, image tags/registry, hosts, gated Postgres), not in separate overlays.
@@ -216,8 +232,10 @@ from the chart, so a kind added to the chart fails it until the Role covers the 
 quota covers them, the one written during an upgrade, the chart's own Secrets and headroom; a test
 recomputes it for every environment, so raise the two together.
 
-**A `fullnameOverride`, `nameOverride` or `serviceAccount.name`:** the first two name the app's Role
-and RoleBinding (`<fullname>-role`, `<fullname>-binding`), the third is the RoleBinding's subject.
+**A `fullnameOverride`, `nameOverride` or `serviceAccount.name`:** `fullnameOverride` (unset: the release
+name) names the app's Role and RoleBinding (`<fullname>-role`, `<fullname>-binding`), `nameOverride` (unset:
+the release name) is their `app.kubernetes.io/name` label, and `serviceAccount.name` (unset: the release name;
+the preview values name the account the previews share) is the RoleBinding's subject.
 The bootstrap renders them with the chart's `values.<env>.yaml`, so an override set there is used as
 it is; one set elsewhere (`--set`, another values file) goes in the bootstrap's `values.<env>.yaml` as
 `fullname`, `nameOverride` or `serviceAccountName`. Unset, the chart's own values decide.
@@ -248,15 +266,15 @@ and the values its deploy passes, run `scripts/migrate-to-bootstrap.sh` once per
 
 ```bash
 # Check everything and print the steps and what it would keep; changes nothing.
-scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/your-service-name/values.secret.yaml --dry-run
+scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/app/values.secret.yaml --dry-run
 # Migrate, with the deploy's own values (yours: the secret values and the image digests).
-scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/your-service-name/values.secret.yaml
+scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/app/values.secret.yaml
 ```
 
 `--context` is required: every helm and kubectl call gets it, and the confirmation and the dry run
 name it with its cluster's server. Pass the values the deploy of this chart version passes after the
 env's values file: your secret values (or `secrets.existingSecret`) and the images it deploys, for
-example `--values charts/your-service-name/values.secret.yaml --set images.backend.digest=sha256:…`. `--set` and `--set-string` reach the bootstrap render too (as `--chart-set` and `--chart-set-string`), so it renders the app's RBAC from the values the upgrades use. Without any it refuses
+example `--values charts/app/values.secret.yaml --set images.backend.digest=sha256:…`. `--set` and `--set-string` reach the bootstrap render too (as `--chart-set` and `--chart-set-string`), so it renders the app's RBAC from the values the upgrades use. Without any it refuses
 (an upgrade without the secret values would empty the app's Secrets), unless `--env-values-only` says
 `values.<env>.yaml` is all the deploy passes. Its bootstrap render takes each `--values` as `--chart-values`, and the files you pass to `scripts/k8s-bootstrap.sh --values` (for example `gmpClusterRules`, the deployer's name) go in with `--bootstrap-values`, repeatable: pass the same ones, or step 2 applies other RBAC than your own bootstrap run. The script:
 1. refuses unless the context is in the kubeconfig, the namespace is not another env's, the release
@@ -571,7 +589,7 @@ and fails on a default left behind.
 
 How traffic reaches the two Services. `edge.mode` picks one of three modes, and one routes list
 feeds all of them, so a path is written once. The values and their comments are the reference:
-the `edge:` and `networkPolicy:` blocks of [`values.yaml`](../charts/your-service-name/values.yaml).
+the `edge:` and `networkPolicy:` blocks of [`values.yaml`](../charts/app/values.yaml).
 
 ### The three modes
 
@@ -605,7 +623,7 @@ the app's host, never hosts.
 
 ### The routes list
 
-`edge.routes` in [`values.yaml`](../charts/your-service-name/values.yaml) holds exactly two routes: `/api` (the data routes, the
+`edge.routes` in [`values.yaml`](../charts/app/values.yaml) holds exactly two routes: `/api` (the data routes, the
 docs at `/api/docs` and the schema at `/api/openapi.json`) goes to `backend`, everything else to `frontend`. The root host serves every route,
 the optional api host the `backend` route only; there is no frontend-only host. `backend` is the API
 Service, or the WAF Service when `waf.enabled`. Gateway mode renders it into the HTTPRoutes, ingress mode into
@@ -655,8 +673,9 @@ Configure the tunnel from that table: [Cloudflare setup](./cloudflare-setup.md#9
 
 ### NetworkPolicy per mode
 
-The app namespace is default-deny ([`network-policy.yaml`](../charts/your-service-name/templates/network-policy.yaml)).
-The edge peers depend on the mode:
+The app namespace is default-deny ([`network-policy.yaml`](../charts/app/templates/network-policy.yaml)).
+The components in the tables below are this release's Pods only (their `app.kubernetes.io/instance` is matched too), so
+releases sharing a namespace do not reach each other. The edge peers depend on the mode:
 
 | Mode | Edge peers |
 |------|------------|
@@ -690,14 +709,14 @@ in `backend.networkPolicy.extraEgress`.
 ### Metrics port and monitoring flavours
 
 The backend serves its Prometheus metrics on their own port, `config.METRICS_PORT` (`9102`), from the
-launcher (`python -m your_service_name.backend.serve`). The API app has no `/metrics` route, so the
+launcher (`python -m app.backend.serve`). The API app has no `/metrics` route, so the
 API port never exposes metrics. The port is the backend container's `metrics` port and the backend
 Service's `metrics` port, and the scrape NetworkPolicy admits the collector to that port only. Pick a
 value that no other container port in the Pod uses (the API port, the Cloud SQL proxy's
 `cloudSqlProxy.healthPort`); a test checks every Pod's ports are unique with every option on. The
 metric names and labels are unchanged. The frontend exposes no metrics. Every way of starting the
 backend (the image, `run-backend.sh`, `infra/runtime/entrypoint.sh`, the CI job that boots it) runs
-`python -m your_service_name.backend.serve`, so the metrics server, the graceful timeout and the
+`python -m app.backend.serve`, so the metrics server, the graceful timeout and the
 Uvicorn options are identical everywhere. A test checks that none runs bare `uvicorn`.
 
 `monitoring.flavour` picks the scrape and rule objects (`monitoring.serviceMonitor` and
@@ -841,8 +860,8 @@ The `infra/runtime/entrypoint.sh` script is retained **only for local developmen
 
 ### Backend Entry
 
-- Runs the database migrations first (`python -m your_service_name.backend.db.run_migrations`; the app does not migrate itself)
-- Starts the one launcher, `python -m your_service_name.backend.serve` (Uvicorn, one process per container; Kubernetes scales pods; the same fixed options, graceful timeout and metrics server as the image)
+- Runs the database migrations first (`python -m app.backend.db.run_migrations`; the app does not migrate itself)
+- Starts the one launcher, `python -m app.backend.serve` (Uvicorn, one process per container; Kubernetes scales pods; the same fixed options, graceful timeout and metrics server as the image)
 - Binds to `${BACKEND_HOST}:${BACKEND_PORT}`; the metrics are on `${METRICS_PORT}` (`9102`)
 - `BACKEND_RELOAD=true` turns on hot reload (a developer option; default `false` here; the launcher refuses it when `ENV` is production)
 
@@ -936,4 +955,4 @@ Access services directly on their ports:
 
 ### Kubernetes-Specific Configuration
 
-Kubernetes environment variables are managed via the chart's ConfigMap and Secret resources; per-env values live in `charts/your-service-name/values.<env>.yaml`.
+Kubernetes environment variables are managed via the chart's ConfigMap and Secret resources; per-env values live in `charts/app/values.<env>.yaml`.

@@ -1,0 +1,28 @@
+suite: every name comes from the release, never from the chart
+release:
+  name: shop
+  namespace: app
+templates:
+  - services.yaml
+  - serviceaccount.yaml
+tests:
+  - it: names the objects, the name label and the ServiceAccount after the release
+    template: services.yaml
+    documentSelector: {path: metadata.name, value: shop-backend}
+    asserts:
+      - equal: {path: 'spec.selector["app.kubernetes.io/name"]', value: shop}
+  - it: names the ServiceAccount after the release
+    template: serviceaccount.yaml
+    asserts:
+      - equal: {path: metadata.name, value: shop}
+  - it: lets nameOverride, fullnameOverride and serviceAccount.name win
+    set:
+      nameOverride: acme
+      fullnameOverride: acme-api
+      serviceAccount: {name: acme-sa}
+    asserts:
+      - template: services.yaml
+        documentSelector: {path: metadata.name, value: acme-api-backend}
+        equal: {path: 'spec.selector["app.kubernetes.io/name"]', value: acme}
+      - template: serviceaccount.yaml
+        equal: {path: metadata.name, value: acme-sa}

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Final
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / "src" / "your_service_name"
+PACKAGE = ROOT / "src" / "app"
 DEPENDS_RE: Final = re.compile(r"Depends\(\s*get_session\b[^)]*\)")
 SCOPED_RE: Final = re.compile(r"scope\s*=\s*[\"']function[\"']")
 

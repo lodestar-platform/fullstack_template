@@ -9,7 +9,7 @@ locally is in [Testing](./testing.md#postgresql-contract-tests-and-the-two-gates
   response field. Tightening a request (a new maximum, a pattern, a new required field), removing or renaming
   anything, or changing a type is a breaking change.
 - **A breaking change needs a new version or a deprecation.** Either add `/api/v2` beside `/api/v1` (see
-  [`build_api_router`](../src/your_service_name/backend/api/__init__.py)), or keep the old behaviour, mark it
+  [`build_api_router`](../src/app/backend/api/__init__.py)), or keep the old behaviour, mark it
   deprecated, give notice, and remove it only after the sunset date.
 - **Notice.** Deprecate first, set a sunset date at least one release cycle later, and say so in the
   [changelog](../CHANGELOG.md). A deprecated route keeps working and keeps its behaviour; only headers change.
@@ -39,7 +39,7 @@ document, not the response headers: a deprecated endpoint can be removed without
 ([oasdiff on deprecation](https://github.com/oasdiff/oasdiff/blob/main/docs/DEPRECATION.md)). Then tell clients
 with the headers:
 
-[`api/deprecation.py`](../src/your_service_name/backend/api/deprecation.py) builds the headers; `mark_deprecated`
+[`api/deprecation.py`](../src/app/backend/api/deprecation.py) builds the headers; `mark_deprecated`
 sets them on the FastAPI `Response`:
 
 ```python

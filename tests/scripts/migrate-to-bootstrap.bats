@@ -209,7 +209,7 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
   [ -n "${keep}" ] && [ -n "${boot}" ] && [ -n "${switch}" ]
   ((keep < boot && boot < switch))
   for line in "$(sed -n "${keep}p" "${LOG}")" "$(sed -n "${switch}p" "${LOG}")"; do
-    [[ "${line}" == *"-n svc-qa -f "*"/charts/your-service-name/values.qa.yaml -f ${BATS_TEST_TMPDIR}/secret.yaml --set images.backend.digest=sha256:x --set-string images.backend.tag=t1"* ]]
+    [[ "${line}" == *"-n svc-qa -f "*"/charts/app/values.qa.yaml -f ${BATS_TEST_TMPDIR}/secret.yaml --set images.backend.digest=sha256:x --set-string images.backend.tag=t1"* ]]
     [[ "${line}" == *"--history-max 5"* && "${line}" == *"--wait --timeout 7m"* ]]
     [[ "${line}" != *"reuse-values"* ]]
   done
@@ -618,8 +618,8 @@ both_readers_hide() {
   cp "$(dirname "${SCRIPT}")"/*.sh "${root}/scripts/"
   cp "$(dirname "${SCRIPT}")"/lib/*.sh "${root}/scripts/lib/"
   cp "$(dirname "${SCRIPT}")/../mise.toml" "$(dirname "${SCRIPT}")/../project.yaml" "${root}/"
-  mkdir -p "${root}/charts/your-service-name"
-  cp "$(dirname "${SCRIPT}")/../charts/your-service-name/Chart.yaml" "${root}/charts/your-service-name/"
+  mkdir -p "${root}/charts/app"
+  cp "$(dirname "${SCRIPT}")/../charts/app/Chart.yaml" "${root}/charts/app/"
   cat >>"${root}/scripts/lib/manifest.sh" <<'PATCH'
 eval "$(declare -f manifest::objects | sed '1s/.*/real_manifest_objects ()/')"
 manifest::objects() { real_manifest_objects "$@" | sed '/^Namespace\/-\/app-ns-logging$/d'; }
@@ -722,7 +722,7 @@ boot_cluster_rules() {
   cp "${BATS_TEST_DIRNAME}/../../mise.toml" "${copy}/mise.toml"
   cp "${BATS_TEST_DIRNAME}/../../project.yaml" "${copy}/"
   sed -i 's/^gmpClusterRules: false/gmpClusterRules: true/' "${copy}/infra/k8s/bootstrap/values.yaml"
-  sed -i 's/^  flavour: prometheus-operator/  flavour: gmp/' "${copy}/charts/your-service-name/values.yaml"
+  sed -i 's/^  flavour: prometheus-operator/  flavour: gmp/' "${copy}/charts/app/values.yaml"
   SCRIPT="${copy}/scripts/migrate-to-bootstrap.sh"
   export STUB_BOOT=$'kind: Role\nmetadata:\n  name: d\n  namespace: app-ns'
   export STUB_CLUSTER_RULES=$'apiVersion: monitoring.googleapis.com/v1\nkind: ClusterRules\nmetadata:\n  name: kube-alerts\nspec:\n  groups: []'

@@ -52,14 +52,14 @@ def _run_stack(work: Path, proxy_cidrs: str) -> Iterator[str]:
     )
     log = (work / "backend.log").open("w")
     subprocess.run(
-        [sys.executable, "-m", "your_service_name.backend.db.run_migrations"],
+        [sys.executable, "-m", "app.backend.db.run_migrations"],
         env=env,
         stdout=log,
         stderr=subprocess.STDOUT,
         check=True,
     )
     proc = subprocess.Popen(
-        [sys.executable, "-m", "your_service_name.backend.serve"],
+        [sys.executable, "-m", "app.backend.serve"],
         env=env,
         stdout=log,
         stderr=subprocess.STDOUT,

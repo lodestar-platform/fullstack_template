@@ -11,13 +11,13 @@ from types import ModuleType
 
 import pytest
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "gen_env_docs.py"
 DOC = ROOT / "wiki" / "environment-variables.md"
 ENV_EXAMPLE = ROOT / ".env.example"
-BACKEND_DEPLOYMENT = ROOT / "charts" / "your-service-name" / "templates" / "backend-deployment.yaml"
+BACKEND_DEPLOYMENT = ROOT / "charts" / "app" / "templates" / "backend-deployment.yaml"
 FAKE_SECRET = "fake-secret-value-not-real"  # noqa: S105
 
 

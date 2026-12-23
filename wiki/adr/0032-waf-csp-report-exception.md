@@ -36,7 +36,7 @@ before. The backend caps the body (`CSP_REPORT_MAX_BYTES`, default in [Environme
 
 ## Links
 
-- [`charts/your-service-name/templates/waf-proxy.yaml`](../../charts/your-service-name/templates/waf-proxy.yaml)
+- [`charts/app/templates/waf-proxy.yaml`](../../charts/app/templates/waf-proxy.yaml)
 - [Security: CSP violation reports](../security.md#csp-violation-reports)
-- [`src/your_service_name/backend/api/routers/csp_report.py`](../../src/your_service_name/backend/api/routers/csp_report.py),
+- [`src/app/backend/api/routers/csp_report.py`](../../src/app/backend/api/routers/csp_report.py),
   [`tests/k8s/test_csp_report.py`](../../tests/k8s/test_csp_report.py)

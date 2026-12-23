@@ -75,7 +75,7 @@ commands; none of them are repeated here.
 :::caution[Production needs your auth settings]
 The production values ship `AUTH_MODE: oidc` with a placeholder issuer and audience, which the deploy refuses. Before
 the first production deploy, set your provider's issuer and the API's audience, or another production auth mode, in
-[`values.production.yaml`](../../../../charts/your-service-name/values.production.yaml).
+[`values.production.yaml`](../../../../charts/app/values.production.yaml).
 [Getting started, Deploy to Production](../../../../wiki/getting-started.md#3-deploy-to-production).
 :::
 

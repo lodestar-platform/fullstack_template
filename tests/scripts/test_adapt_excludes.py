@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import re
 import subprocess
 import sys
 import tomllib
@@ -92,29 +91,38 @@ def test_a_rename_reaches_the_paths_a_text_fixture_names(tmp_path: Path) -> None
     )
 
 
-def test_a_rename_keeps_pyproject_and_uv_lock_consistent(tmp_path: Path) -> None:
-    """From the current name: the placeholder in the template, the adopter's name in a copy."""
-    old = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["name"]
+def test_a_rename_leaves_the_fixed_package_name_in_pyproject_and_uv_lock(tmp_path: Path) -> None:
+    """The package is ``app`` in every project: the adapter replaces the placeholder, never that."""
     root = tmp_path / "repo"
-    (root / "src" / old).mkdir(parents=True)
-    (root / "src" / old / "__init__.py").write_text("")
+    (root / "src" / "app").mkdir(parents=True)
+    (root / "src" / "app" / "__init__.py").write_text("")
     for name in ("pyproject.toml", "uv.lock"):
         (root / name).write_text((ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
     result = subprocess.run(
-        [  # noqa: S607
-            "bash", str(ADAPT / "replace-service-name.sh"),
-            "-n", "my_svc", "-o", old, "-r", str(root),
-        ],
-        cwd=root, capture_output=True, text=True, check=False,
-    )  # fmt: skip
+        ["bash", str(ADAPT / "replace-service-name.sh"), "-n", "my_svc", "-r", str(root)],  # noqa: S607
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
-    normalised = re.sub(r"[-_.]+", "-", pyproject["project"]["name"]).lower()
-    assert normalised == "my-svc"
-    local = [p["name"] for p in lock["package"] if "registry" not in p["source"]]
-    assert local == [normalised]
-    for name in ("pyproject.toml", "uv.lock"):
-        text = (root / name).read_text(encoding="utf-8")
-        assert old.replace("_", "-") not in text
-        assert old not in text
+    assert pyproject["project"]["name"] == "app-backend"
+    assert [p["name"] for p in lock["package"] if "registry" not in p["source"]] == ["app-backend"]
+    assert (root / "src" / "app" / "__init__.py").is_file()
+
+
+def test_the_fixed_package_name_is_refused_as_the_name_to_replace(tmp_path: Path) -> None:
+    """``--old-name app`` would rewrite every ``app``: the folders, ``app.state``, the chart."""
+    (tmp_path / "echo.py").write_text("app = 1\n", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", str(ADAPT / "replace-service-name.sh"), "-n", "my_svc", "-o", "app"],  # noqa: S607
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "never renamed" in result.stderr
+    assert (tmp_path / "echo.py").read_text(encoding="utf-8") == "app = 1\n"

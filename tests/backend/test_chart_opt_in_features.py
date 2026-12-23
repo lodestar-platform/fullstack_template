@@ -15,8 +15,8 @@ from tests.backend.test_chart_production_guard import CHART, find_helm, require_
 
 ENDPOINT = "http://collector.monitoring.svc:4318"
 ENVS = ["dev", "qa", "local", "production"]
-BACKEND = "svc-your-service-name-backend"
-FRONTEND = "svc-your-service-name-frontend"
+BACKEND = "svc-backend"
+FRONTEND = "svc-frontend"
 NEW_NAMES = ("TRACING_ENABLED", "OTEL_", "CSP_REPORT", "RATE_LIMIT_STORAGE")
 
 
@@ -51,7 +51,7 @@ def _env(docs: list[dict[str, Any]], deployment: str) -> dict[str, str]:
 
 
 def _backend_egress(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    policy = _find(docs, "NetworkPolicy", "svc-your-service-name-allow-backend-to-db")
+    policy = _find(docs, "NetworkPolicy", "svc-allow-backend-to-db")
     egress: list[dict[str, Any]] = policy["spec"]["egress"]
     return egress
 

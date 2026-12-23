@@ -21,7 +21,7 @@ echo "helm $*" >> "$STUB_LOG"
 [[ -z "${STUB_HELM_FAIL-}" ]] || { echo "Error: Kubernetes cluster unreachable" >&2; exit 1; }
 cat <<MANIFEST
 ---
-# Source: your-service-name/templates/backend-deployment.yaml
+# Source: app/templates/backend-deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,7 +34,7 @@ spec:
       labels:
         app.kubernetes.io/component: migration
 ---
-# Source: your-service-name/templates/migration-job.yaml
+# Source: app/templates/migration-job.yaml
 apiVersion: batch/v1
 kind: Job
 metadata:

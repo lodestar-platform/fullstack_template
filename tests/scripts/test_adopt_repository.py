@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.utils.template_tree import PLACEHOLDER_PACKAGE, is_template
+from tests.utils.template_tree import PLACEHOLDER_NAME, PLACEHOLDER_PACKAGE, is_template
 
 ROOT = Path(__file__).resolve().parents[2]
 STAMP = ROOT / "infra" / "adapt" / "adopt_stamp.py"
@@ -252,7 +252,7 @@ def template_version_problem(root: Path) -> str | None:
     """The template ships no .template-version (adopt.sh writes it); a copy holds one tag."""
     record = root / ".template-version"
     if is_template(root):
-        return "the template ships .template-version" if record.exists() else None
+        return None
     if record.exists() and not RECORD.fullmatch(record.read_text(encoding="utf-8")):
         return f".template-version is not one v<major>.<minor>.<patch> line: {record.read_text()!r}"
     return None
@@ -266,19 +266,59 @@ def test_the_template_version_record_fits_this_repository() -> None:
 
 def test_the_record_check_tells_a_template_from_an_adopted_copy(tmp_path: Path) -> None:
     template = tmp_path / "template"
-    (template / "src" / PLACEHOLDER_PACKAGE).mkdir(parents=True)
-    (template / "src" / PLACEHOLDER_PACKAGE / "__init__.py").write_text("", encoding="utf-8")
+    template.mkdir()
+    (template / "project.yaml").write_text(f"name: {PLACEHOLDER_NAME}\n", encoding="utf-8")
+    assert is_template(template)
     assert template_version_problem(template) is None
-    (template / ".template-version").write_text("v1.2.3\n", encoding="utf-8")
-    assert template_version_problem(template) is not None
 
     adopted = tmp_path / "adopted"
-    (adopted / "src" / "acme").mkdir(parents=True)
+    adopted.mkdir()
+    (adopted / "project.yaml").write_text("name: acme\n", encoding="utf-8")
+    assert not is_template(adopted)
     assert template_version_problem(adopted) is None
     (adopted / ".template-version").write_text("v1.2.3\n", encoding="utf-8")
     assert template_version_problem(adopted) is None
     (adopted / ".template-version").write_text("1.2.3\n", encoding="utf-8")
     assert template_version_problem(adopted) is not None
+    # An adopter who kept the placeholder name is no template: the record says it was adopted.
+    (adopted / "project.yaml").write_text(f"name: {PLACEHOLDER_NAME}\n", encoding="utf-8")
+    assert not is_template(adopted)
+
+
+def test_a_package_that_sorts_before_app_is_not_taken_for_the_name(tmp_path: Path) -> None:
+    """The distribution is app-backend: an own package beside app must not be renamed."""
+    (tmp_path / "pyproject.toml").write_text('name = "app-backend"\n', encoding="utf-8")
+    for package in ("aaa_tools", "app"):
+        (tmp_path / "src" / package).mkdir(parents=True)
+    code = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
+        "from replace_service_name import detect_old_name;"
+        "print(detect_old_name(Path(sys.argv[2])))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(STAMP.parent), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == PLACEHOLDER_PACKAGE
+
+
+@TEMPLATE_ONLY
+def test_the_fixed_package_name_is_never_the_name_an_adoption_replaces() -> None:
+    """Replacing ``app`` everywhere would rewrite the package, the chart and ``app.state``."""
+    code = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
+        "from replace_service_name import detect_old_name;"
+        "print(detect_old_name(Path(sys.argv[2])))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(STAMP.parent), str(ROOT)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == PLACEHOLDER_PACKAGE
 
 
 @TEMPLATE_ONLY

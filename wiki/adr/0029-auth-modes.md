@@ -36,5 +36,5 @@ already implements and tests, and make plain which ones are fit for end-user ide
 ## Links
 
 - [Security: authentication and authorization](../security.md#authentication--authorization)
-- [`src/your_service_name/backend/auth/dependencies.py`](../../src/your_service_name/backend/auth/dependencies.py),
-  [`src/your_service_name/backend/settings.py`](../../src/your_service_name/backend/settings.py)
+- [`src/app/backend/auth/dependencies.py`](../../src/app/backend/auth/dependencies.py),
+  [`src/app/backend/settings.py`](../../src/app/backend/settings.py)

@@ -1,0 +1,756 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "your-service-name chart values",
+  "description": "Single source of truth for the shape of values.yaml (and every values.<env>.yaml, which merge onto it). Helm validates the MERGED values against this on `helm lint`/`helm template`, so a typo key or wrong type fails loudly instead of silently rendering the wrong thing.",
+  "type": "object",
+  "additionalProperties": false,
+
+  "properties": {
+    "nameOverride":     { "type": "string", "description": "Replaces the release name in the app.kubernetes.io/name label (chart.name), which selectors hold: set it to keep the old label of a release. It does not change object names." },
+    "fullnameOverride": { "type": "string", "description": "Replaces the release name in object names (chart.fullname). Set the bootstrap's fullname to the same value (infra/k8s/bootstrap). Refused for a pull request preview." },
+
+    "environment": {
+      "description": "Deploy environment. Drives ENV, config, and which value-set is in force.",
+      "type": "string",
+      "enum": ["dev", "qa", "production", "local", "preview"]
+    },
+
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imagePullSecrets": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+
+    "namespaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dbSuffix": { "type": "string" },
+        "appTier":  { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" },
+        "create":   { "type": "boolean" }
+      }
+    },
+
+    "rbac": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean" }
+      }
+    },
+
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string", "description": "The ServiceAccount the Pods run as; empty: the release name." },
+        "automountServiceAccountToken": { "type": "boolean" }
+      }
+    },
+
+    "imagePullPolicy": { "type": "string" },
+
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend":  { "$ref": "#/definitions/image" },
+        "frontend": { "$ref": "#/definitions/image" },
+        "frontend-astro": { "$ref": "#/definitions/image" },
+        "waf":      { "$ref": "#/definitions/image" }
+      }
+    },
+
+    "frontend": {
+      "description": "Which frontend the release runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "nextjs runs the Next.js frontend; astro runs the static Astro site (images.frontend-astro); none renders no frontend at all (the release is the API alone).",
+          "type": "string",
+          "enum": ["nextjs", "astro", "none"]
+        }
+      }
+    },
+
+    "backend": {
+      "description": "Backend-only settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extraAllowedHosts": {
+          "description": "Comma-separated Host values appended to the backend's ALLOWED_HOSTS.",
+          "type": "string"
+        },
+        "extraInitContainers": {
+          "description": "Init containers rendered first, before wait-for-db, in the backend Deployment and the migration Job.",
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "extraEgress": {
+              "description": "NetworkPolicy egress rules appended to the backend's egress policy (an OTLP collector on 4318, a Redis on 6379).",
+              "type": "array",
+              "items": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tracing": {
+          "description": "Opt-in OpenTelemetry tracing of the backend (OTLP/HTTP). The collector headers (OTEL_EXPORTER_OTLP_HEADERS) are a secret: put them in the app Secret.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled":     { "type": "boolean" },
+            "endpoint":    { "description": "The collector's base URL, for example http://collector:4318. Required when enabled.", "type": "string" },
+            "sampleRatio": { "description": "Share of new traces recorded (0 to 1).", "type": "number", "minimum": 0, "maximum": 1 },
+            "serviceName": { "description": "service.name; empty keeps the backend default.", "type": "string" }
+          }
+        }
+      }
+    },
+
+    "cspReporting": {
+      "description": "Opt-in CSP violation reports: turns on the backend endpoint (CSP_REPORT_ENABLED) and the frontend's reporting directives (CSP_REPORTING_ENABLED).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caSecret": {
+              "description": "An existing Secret with the database CA certificate; mounted read-only and set as DB_SSLROOTCERT.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "key":  { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "replicas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend":  { "type": "integer", "minimum": 1 },
+        "frontend": { "type": "integer", "minimum": 1 }
+      }
+    },
+
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "jobName": { "type": "string", "enum": ["revision", "checksum"], "description": "How the migration Job is named: revision (default, <fullname>-migrate-r<release revision>) or checksum (<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>, for GitOps tools that render with helm template, where the revision is always 1)." },
+        "ttlSecondsAfterFinished": { "type": ["integer", "null"], "minimum": 0, "description": "Seconds a finished migration Job is kept; null omits the field. GitOps: null, with jobName checksum." }
+      }
+    },
+
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend":    { "$ref": "#/definitions/resources" },
+        "frontend":   { "$ref": "#/definitions/resources" },
+        "frontendAstro": { "$ref": "#/definitions/resources" },
+        "waitForDb":  { "$ref": "#/definitions/resources" },
+        "migration":  { "$ref": "#/definitions/resources" },
+        "postgresql": { "$ref": "#/definitions/resources" },
+        "pgBackup":   { "$ref": "#/definitions/resources" },
+        "tests":      { "$ref": "#/definitions/resources" }
+      }
+    },
+
+    "rollout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxSurge":                { "type": ["integer", "string"], "pattern": "^[1-9][0-9]*%?$", "minimum": 1 },
+        "minReadySeconds":         { "type": "integer", "minimum": 0 },
+        "progressDeadlineSeconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+
+    "shutdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preStopSeconds":       { "type": "integer", "minimum": 1 },
+        "frontendDrainSeconds": { "type": "integer", "minimum": 1 },
+        "marginSeconds":        { "type": "integer", "minimum": 1 }
+      }
+    },
+
+    "config": {
+      "description": "Non-secret config -> ConfigMap. Every value is a string (a ConfigMap is string-only), so any non-string here fails.",
+      "type": "object",
+      "properties": {
+        "BACKEND_GRACEFUL_TIMEOUT_SECONDS": {
+          "description": "Seconds Uvicorn drains in-flight requests after SIGTERM (default 30, set by the chart helper, not values.yaml). An empty string counts as unset.",
+          "type": "string",
+          "pattern": "^([1-9][0-9]*)?$"
+        },
+        "BACKEND_GRACEFUL_TIMEOUT": {
+          "description": "Deprecated: use BACKEND_GRACEFUL_TIMEOUT_SECONDS; this key goes at the next minor release.",
+          "type": "string",
+          "pattern": "^([1-9][0-9]*)?$"
+        }
+      },
+      "additionalProperties": { "type": "string" }
+    },
+
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "dbUser":         { "type": "string" },
+        "dbPassword":     { "type": "string" },
+        "statsPass":      { "type": "string" },
+        "externalSecret": {
+          "description": "External Secrets Operator ExternalSecret that syncs the app Secret (and, with the in-cluster PostgreSQL, the database's password) from the environment's secret store. One of three exclusive secret sources. Switching the store changes secretStoreRef, remoteKeyTemplate and remoteProperty only.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled":         { "type": "boolean" },
+            "refreshInterval": { "type": "string", "minLength": 1 },
+            "secretStoreRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "kind"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "kind": { "description": "SecretStore only: a store per namespace, and the operator processes no ClusterSecretStore (deploy/external-secrets/external-secrets-values.yaml).", "type": "string", "enum": ["SecretStore"] }
+              }
+            },
+            "remoteKeyTemplate": { "description": "The remote name of each key; {key} is replaced by its name in keys (Secret Manager <service>-<env>-{key}, OpenBao KV <service>/<env>/{key}).", "type": "string", "pattern": "^[^{}]*\\{key\\}[^{}]*$" },
+            "remoteProperty":    { "description": "The property of each remote secret to read; empty reads the whole value.", "type": "string" },
+            "keys": { "description": "Secret key -> its name in remoteKeyTemplate.", "type": "object", "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "additionalProperties": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$" } }
+          },
+          "if": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] },
+          "then": { "required": ["secretStoreRef", "refreshInterval", "remoteKeyTemplate", "keys"], "properties": { "keys": { "minProperties": 1 } } }
+        }
+      }
+    },
+
+    "cloudSqlProxy": {
+      "description": "Cloud SQL Auth Proxy as a native sidecar in the backend Deployment and the migration Job. Off by default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled":                { "type": "boolean" },
+        "instanceConnectionName": { "type": "string" },
+        "image":                  { "$ref": "#/definitions/image" },
+        "privateIp":              { "type": "boolean" },
+        "autoIamAuthn":           { "type": "boolean" },
+        "runAsUser":              { "type": "integer", "minimum": 1 },
+        "egressCIDRs":            { "type": "array", "items": { "type": "string" } },
+        "healthPort":             { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "metadataEgress": {
+          "description": "GKE metadata server peers the proxy may reach, each a CIDR and its TCP ports.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cidr", "ports"],
+            "properties": {
+              "cidr":  { "type": "string", "minLength": 1 },
+              "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+            }
+          }
+        },
+        "resources":              { "$ref": "#/definitions/resources" }
+      }
+    },
+
+    "edge": {
+      "description": "How traffic reaches the Services: Gateway API HTTPRoutes, a plain Ingress, or a tunnel that renders nothing. One routes list feeds every mode.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "enum": ["gateway", "tunnel", "ingress"] },
+        "hsts": {
+          "description": "Who sends HSTS: app (the backend), edge (the backend's copy off), or auto (edge in tunnel mode, app otherwise).",
+          "type": "string",
+          "enum": ["auto", "app", "edge"]
+        },
+        "hosts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["root"],
+          "properties": {
+            "root": { "description": "The host that serves every route (the whole app, one origin).", "type": "string", "maxLength": 253, "pattern": "^$|^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" },
+            "api":  { "description": "Optional backend-only host (the backend routes); empty renders nothing.", "type": "string", "maxLength": 253, "pattern": "^$|^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
+          }
+        },
+        "routes": {
+          "description": "The one routes list. The root host serves every route; the optional api host serves the backend routes only.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "match", "service"],
+            "properties": {
+              "path":    { "type": "string", "pattern": "^/[^\\s]*$" },
+              "match":   { "type": "string", "enum": ["PathPrefix", "Exact"] },
+              "service": { "type": "string", "enum": ["backend", "frontend"] }
+            }
+          }
+        },
+        "namespaceSelector": {
+          "description": "matchLabels of the namespace the edge runs in (tunnel: empty means cloudflared; ingress: required).",
+          "$ref": "#/definitions/labels"
+        },
+        "extraPeers": {
+          "description": "NetworkPolicy peers (ipBlock / namespaceSelector / podSelector) added to the edge allow in every mode.",
+          "type": "array",
+          "items": { "type": "object", "minProperties": 1 }
+        },
+        "gateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gke": {
+              "description": "GKE Gateway provider policies (networking.gke.io/v1 HealthCheckPolicy and GCPBackendPolicy).",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled":        { "type": "boolean" },
+                "timeoutSec":     { "type": "integer", "minimum": 1 },
+                "logging": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sampleRate": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+                  }
+                },
+                "securityPolicy": { "type": "string" }
+              }
+            },
+            "parentRefs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name"],
+                "properties": {
+                  "name":        { "type": "string" },
+                  "namespace":   { "type": "string" },
+                  "sectionName": { "type": "string" }
+                }
+              }
+            },
+            "timeouts": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "request":        { "type": "string" },
+                "backendRequest": { "type": "string" }
+              }
+            }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "className":     { "type": "string" },
+            "annotations":   { "type": "object", "additionalProperties": { "type": "string" } },
+            "tlsSecretName": { "type": "string" }
+          }
+        },
+        "tunnel": { "type": "object", "additionalProperties": false }
+      }
+    },
+
+    "guards": {
+      "description": "Deploy-time guards; the deploy script turns them on.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rejectPlaceholders": { "type": "boolean" }
+      }
+    },
+
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dns": {
+          "description": "DNS egress peer: kube-dns and node-local-dns in kube-system by default (a set podSelector replaces both), plus optional resolver ipBlocks.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": { "$ref": "#/definitions/labels" },
+            "podSelector":       { "$ref": "#/definitions/labels" },
+            "ipBlocks":          { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "monitoringNamespaceSelector": {
+          "description": "matchLabels of the namespace allowed to scrape the backend's metrics port; empty follows monitoring.flavour (the monitoring namespace, or gmp-system for gmp), null drops the collector peer.",
+          "oneOf": [ { "$ref": "#/definitions/labels" }, { "type": "null" } ]
+        },
+        "monitoringPodSelector": {
+          "description": "matchLabels of the scraping Pods; empty follows monitoring.flavour (app.kubernetes.io/name: prometheus, or app.kubernetes.io/name: collector for gmp).",
+          "$ref": "#/definitions/labels"
+        },
+        "migrationExtraEgress": {
+          "description": "NetworkPolicy egress rules appended to the migration Job's egress policy.",
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "monitoringExtraPeers": {
+          "description": "NetworkPolicy peers (from entries, for example an ipBlock for a node range) admitted to the metrics port only, next to the collector peer. Empty adds none.",
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "backendExtraIngressPeers": {
+          "description": "NetworkPolicy peers (from entries) also admitted to the backend port, with the WAF on or off; for example the auth proxy in AUTH_MODE=gateway. Empty adds no rule.",
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      }
+    },
+
+    "waf": {
+      "description": "In-cluster WAF (Coraza on Envoy wasm + OWASP CRS) fronting the API surface. Off by default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled":    { "type": "boolean" },
+        "provider":   { "type": "string", "enum": ["coraza"] },
+        "owaspCrs":   { "type": "boolean" },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        },
+        "health": {
+          "description": "The health listener the probes ask: a direct 200 on path, nothing else.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "path": { "type": "string", "pattern": "^/" }
+          }
+        },
+        "upstream": {
+          "description": "Where the WAF forwards; empty host and port mean the backend Service and port.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": { "type": "string" },
+            "port": { "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 65535 }, { "type": "string", "pattern": "^([1-9][0-9]*)?$" }] }
+          }
+        },
+        "timeouts": {
+          "description": "Envoy's request_headers_timeout and request_timeout, in seconds.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requestHeadersSeconds": { "type": "integer", "minimum": 1 },
+            "requestSeconds": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "allowedMethods": {
+          "description": "The HTTP methods CRS allows (tx.allowed_methods, rule 911100): the API's own, plus HEAD and OPTIONS.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] }
+        },
+        "extraDirectives": {
+          "description": "Coraza directives appended after CRS (rule exclusions).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "upstreamPeers": {
+          "description": "NetworkPolicy peers (to entries) the WAF egress allows on the upstream port instead of the backend Pods.",
+          "type": "array",
+          "items": { "type": "object", "minProperties": 1 }
+        },
+        "upstreamIdleTimeoutSeconds": { "type": "integer", "minimum": 1 },
+        "concurrency": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+
+    "hpa": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend":  { "$ref": "#/definitions/hpa" },
+        "frontend": { "$ref": "#/definitions/hpa" }
+      }
+    },
+
+    "pdb": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend":  { "$ref": "#/definitions/minAvailable" },
+        "frontend": { "$ref": "#/definitions/minAvailable" }
+      }
+    },
+
+    "postgresql": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled":     { "type": "boolean" },
+        "image":       { "$ref": "#/definitions/image" },
+        "clientImage": { "$ref": "#/definitions/image" },
+        "existingSecret":    { "description": "Secret in the database namespace holding the server's password.", "type": "string" },
+        "existingSecretKey": { "type": "string", "minLength": 1 },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "className": { "type": "string" },
+            "size":       { "type": "string" }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "user":     { "type": "string" },
+            "database": { "type": "string" }
+          }
+        },
+        "backup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled":       { "type": "boolean" },
+            "schedule":      { "type": "string" },
+            "retentionDays": { "type": "integer" },
+            "deadlineSeconds":       { "type": "integer", "minimum": 60 },
+            "verifyDeadlineSeconds": { "type": "integer", "minimum": 60 },
+            "verifySchedule":    { "type": "string" },
+            "verifyMaxAgeHours": { "type": ["integer", "null"], "minimum": 1 },
+            "verifyTables": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" }
+            },
+            "storage": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "className": { "type": "string" },
+                "size":       { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "externalDatabase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled":         { "type": "boolean" },
+        "host":            { "type": "string" },
+        "name":            { "type": "string" },
+        "user":            { "type": "string" },
+        "passwordSecret":  { "type": "string" },
+        "egressCIDR":      { "type": "string" },
+        "manageSecret":    { "type": "boolean" }
+      }
+    },
+
+    "tests": {
+      "description": "helm test (templates/tests): off by default; values.local.yaml and the kind job turn it on.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "apiPath": { "type": "string", "pattern": "^/" },
+        "migration": {
+          "description": "Test-only: a slow or a failed migration on purpose (the kind migration test); rendered only with tests.enabled.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "delaySeconds": { "type": "integer", "minimum": 0 },
+            "fail":         { "type": "boolean" }
+          }
+        }
+      }
+    },
+
+    "monitoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "flavour": { "type": "string", "enum": ["prometheus-operator", "gmp"] },
+        "gmp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clusterRules": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "enabled": { "type": "boolean" } }
+            },
+            "objectNamespaceLabel": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$" }
+          }
+        },
+        "scrapeAnnotations": { "type": "boolean" },
+        "serviceMonitor":  { "type": "boolean" },
+        "prometheusRule":  { "type": "boolean" },
+        "prometheusRelease": { "type": "string" },
+        "slo": {
+          "description": "Service level objectives: recording rules and burn-rate alerts (wiki/operations-runbook.md). The range and the bucket bound are checked by templates/validate-values.yaml.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "availability": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "objective": { "type": "number" } }
+            },
+            "latency": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "objective": { "type": "number" },
+                "thresholdSeconds": { "type": "number" }
+              }
+            },
+            "excludeHandlers": { "type": "string", "pattern": "^[^`]*$", "description": "A regex of handlers the SLOs, HighErrorRate and the dashboards leave out; no backtick (the dashboards quote it as a PromQL raw string)." }
+          }
+        },
+        "runbookUrl": { "type": "string" },
+        "alerts": {
+          "description": "Backup-age and certificate-expiry alerts (wiki/operations-runbook.md#alerts). criticalDays < warningDays is checked by templates/validate-values.yaml.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "backupMaxAgeHours": { "type": "integer", "minimum": 1 },
+            "backupVerifyMaxAgeHours": { "type": "integer", "minimum": 1 },
+            "certificateExpiry": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "namespaces": { "type": "string" },
+                "warningDays": { "type": "integer", "minimum": 1 },
+                "criticalDays": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        },
+        "dashboards": {
+          "description": "Grafana dashboards in one ConfigMap for the dashboard sidecar (wiki/operations-runbook.md#grafana-dashboards).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "label": { "type": "string", "minLength": 1 },
+            "labelValue": { "type": "string" },
+            "folder": { "type": "string" },
+            "namespace": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+
+  "required": ["environment"],
+
+  "definitions": {
+    "labels": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string" },
+        "tag":        { "type": "string" },
+        "registry":   { "type": "string" },
+        "digest":     { "description": "An immutable pin, sha256:<64 lower-case hex>; empty uses the tag. Production needs one on every image it renders (templates/validate-values.yaml).", "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" }
+      }
+    },
+
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": { "$ref": "#/definitions/requestQuantities" },
+        "limits":   { "$ref": "#/definitions/quantities" }
+      }
+    },
+
+    "requestQuantities": {
+      "allOf": [ { "$ref": "#/definitions/quantities" } ],
+      "required": ["cpu", "memory"]
+    },
+
+    "quantities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu":               { "type": ["string", "integer", "number"] },
+        "memory":            { "type": ["string", "integer"] },
+        "ephemeral-storage": { "type": ["string", "integer"] }
+      },
+      "patternProperties": { "^hugepages-": { "type": ["string", "integer"] } }
+    },
+
+    "hpa": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled":     { "type": "boolean" },
+        "minReplicas": { "type": "integer", "minimum": 1 },
+        "maxReplicas": { "type": "integer", "minimum": 1 },
+        "targetCPU":   { "type": "integer" },
+        "targetMemory": { "type": "integer" }
+      }
+    },
+
+    "minAvailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "minAvailable": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

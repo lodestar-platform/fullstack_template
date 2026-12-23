@@ -144,7 +144,7 @@ def _package(tmp_path: Path, helm: str, tag: str) -> tuple[dict[str, str], dict[
         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
         "GITHUB_REF_NAME": tag,
         "GITHUB_REPOSITORY": "Some-Owner/Some-Repo",
-        "CHART_DIR": "charts/your-service-name",
+        "CHART_DIR": "charts/app",
         "REGISTRY": "ghcr.io",
     }
     run = _step("Package the chart at the tag's version")["run"]
@@ -160,7 +160,7 @@ def _package(tmp_path: Path, helm: str, tag: str) -> tuple[dict[str, str], dict[
 def test_the_packaged_chart_carries_the_tags_version(
     tmp_path: Path, helm: str, tag: str, version: str
 ) -> None:
-    committed = yaml.safe_load((REPO / "charts/your-service-name/Chart.yaml").read_text())
+    committed = yaml.safe_load((REPO / "charts/app/Chart.yaml").read_text())
     outputs, chart = _package(tmp_path, helm, tag)
     assert chart["version"] == version
     assert chart["appVersion"] == version

@@ -12,16 +12,16 @@ import pytest
 import yaml
 from pydantic import SecretStr
 
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
-from your_service_name.backend.settings import (
+from app.backend.settings import (
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     Settings,
 )
+from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
 
 ENVS = ["dev", "qa", "local", "production"]
 NAMESPACE = "team-ns"
 RELEASE = "svc"
-BACKEND_SERVICE = f"{RELEASE}-your-service-name-backend"
+BACKEND_SERVICE = f"{RELEASE}-backend"
 
 
 @pytest.fixture(autouse=True)

@@ -40,7 +40,7 @@ export interface paths {
          *     --------
          *     ```python
          *     >>> from fastapi.testclient import TestClient
-         *     >>> from your_service_name.backend.main import create_app
+         *     >>> from app.backend.main import create_app
          *     >>> client = TestClient(create_app())
          *     >>> resp = client.post("/api/v1/echo", json={"text": "hello"})
          *     >>> resp.status_code
@@ -89,7 +89,7 @@ export interface paths {
          *     --------
          *     ```python
          *     >>> from fastapi.testclient import TestClient
-         *     >>> from your_service_name.backend.main import create_app
+         *     >>> from app.backend.main import create_app
          *     >>> client = TestClient(create_app())
          *     >>> _ = client.post("/api/v1/echo", json={"text": "abc"})
          *     >>> _ = client.post("/api/v1/echo", json={"text": "xyz"})

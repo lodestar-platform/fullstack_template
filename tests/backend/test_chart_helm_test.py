@@ -12,7 +12,7 @@ import pytest
 from tests.backend.test_chart_pod_security import TESTS_ON, pod_specs, render, violations
 from tests.backend.test_chart_production_guard import find_helm, require_helm
 
-TEST_JOB = "Job/svc-your-service-name-test"
+TEST_JOB = "Job/svc-test"
 
 
 @pytest.fixture(scope="module")
@@ -37,8 +37,8 @@ def test_no_release_but_local_carries_the_test_objects(helm: str, values: str) -
 
 def test_the_local_values_turn_the_tests_on(helm: str) -> None:
     assert hook_objects(render(helm, "values.local.yaml")) == [
-        "NetworkPolicy/svc-your-service-name-test-egress",
-        "NetworkPolicy/svc-your-service-name-test-ingress",
+        "NetworkPolicy/svc-test-egress",
+        "NetworkPolicy/svc-test-ingress",
         TEST_JOB,
     ]
 

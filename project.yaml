@@ -1,4 +1,4 @@
 # The name of this project: the Helm release name the scripts, make and the workflows use when none is
 # given (DEPLOY_RELEASE, or the repository variable SERVICE_NAME in CI). Lowercase letters, digits and -,
-# starting with a letter, at most 41 characters. Until 5.0 it must contain the chart's name (charts/*/Chart.yaml).
+# starting with a letter, at most 41 characters.
 name: your-service-name

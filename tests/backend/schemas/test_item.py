@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.schemas.item import (
+from app.backend.schemas.item import (
     ItemCreate,
     ItemListResponse,
     ItemResponse,

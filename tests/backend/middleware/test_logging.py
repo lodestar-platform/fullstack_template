@@ -17,7 +17,7 @@ from starlette.datastructures import Address
 from starlette.requests import Request
 from starlette.responses import Response
 
-from your_service_name.backend.middleware.logging import RequestLoggingMiddleware
+from app.backend.middleware.logging import RequestLoggingMiddleware
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -79,7 +79,7 @@ class TestLoggingEnabled:
         mock_request.url.path = "/api/test"
         mock_request.client = Address("203.0.113.5", 4242)
 
-        with patch("your_service_name.backend.middleware.logging.logger") as mock_logger:
+        with patch("app.backend.middleware.logging.logger") as mock_logger:
             response = await middleware.dispatch(mock_request, mock_call_next)
 
             mock_logger.info.assert_called_once()
@@ -108,7 +108,7 @@ class TestSkipPaths:
         mock_request.method = "GET"
         mock_request.url.path = "/probe"
 
-        with patch("your_service_name.backend.middleware.logging.logger") as mock_logger:
+        with patch("app.backend.middleware.logging.logger") as mock_logger:
             response = await middleware.dispatch(mock_request, mock_call_next)
 
         mock_logger.info.assert_not_called()
@@ -137,7 +137,7 @@ class TestNothingSensitiveIsLogged:
                 (b"x-forwarded-for", secrets[4].encode()),
             ],
         }
-        with patch("your_service_name.backend.middleware.logging.logger") as mock_logger:
+        with patch("app.backend.middleware.logging.logger") as mock_logger:
             await middleware.dispatch(Request(scope), mock_call_next)
         args = mock_logger.info.call_args[0]
         line = args[0] % args[1:]

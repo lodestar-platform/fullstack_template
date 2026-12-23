@@ -1,0 +1,80 @@
+# =============================================================================
+# values.cluster.yaml.example — EXAMPLE cluster overlay. COPY + FILL, never
+# deploy as-is.
+#
+# A "cluster" is one specific Kubernetes cluster. Its overlay holds the values
+# that depend on WHERE you run — which the service name / domain / registry do
+# NOT determine — namely:
+#   * the edge: the Gateway, or the ingress class and its namespace, or the tunnel
+#   * the Postgres + backup StorageClass (tripleo vs standard vs gp3 vs ...)
+#   * the TLS mode                       (plain HTTP vs a real cert secret)
+#   * the CI-built SHORT image names      (backend / frontend / waf)
+#   * the registry pull secret name
+#
+# The identity + coordinates (service name, domain, image registry) are handled
+# by infra/adapt/adopt.sh, NOT here — so this file reuses the same placeholder
+# tokens (`your-domain.example`, `registry.your-domain.example`). That means after you run
+# the adapter, your copied overlay ALREADY has your real domain + registry; you
+# only fill the genuinely per-cluster blanks below.
+#
+# Usage:
+#   cp charts/app/values.cluster.yaml.example \
+#      charts/app/values.<your-cluster>.yaml
+#   # edit values.<your-cluster>.yaml (fill the <ALL-CAPS> blanks)
+#   scripts/k8s-bootstrap.sh dev | kubectl apply -f -   # once, as a cluster admin: the namespaces
+#   helm upgrade --install your-service-name charts/app \
+#     --server-side=true --force-conflicts \
+#     -f charts/app/values.dev.yaml \            # or qa / production
+#     -f charts/app/values.<your-cluster>.yaml \
+#     -n your-service-name-dev
+#   # the app Secret: External Secrets, from the store named in values.dev.yaml (wiki/gke-cluster-setup.md, §14)
+# =============================================================================
+
+# --- Images (registry-pull) -------------------------------------------------
+# CI builds SHORT names (backend / frontend) under the project path, and the
+# chart's default `repository:` is the same short name, without a registry. For a
+# registry pull you must set the registry too, else the chart looks for a bare
+# local image the cluster does not have (ImagePullBackOff).
+#   * registry  <- stamped by adopt.sh (your ghcr.io/<owner>/<repo> path)
+#   * repository <- the CI short name (confirm against your pipeline's *_IMAGE vars)
+#   * tag        <- the moving per-commit build (VERSION-CHANNEL-SHA); pin digest
+#                   for an immutable ref, or --set images.backend.tag=<sha> per deploy
+images:
+  backend:  { repository: backend,  registry: registry.your-domain.example, tag: latest }
+  frontend: { repository: frontend, registry: registry.your-domain.example, tag: latest }
+  waf:      { repository: waf,      registry: registry.your-domain.example, tag: latest }
+
+global:
+  # The docker-registry secret, created once in the app namespace:
+  #   kubectl create secret docker-registry registry-credentials \
+  #     --docker-server=https://registry.your-domain.example \
+  #     --docker-username=<registry-user> --docker-password=<personal-access-token> \
+  #     -n <namespace>
+  imagePullSecrets:
+    - registry-credentials
+
+# --- Edge ------------------------------------------------------------------
+edge:
+  mode: gateway                  # gateway (Gateway API HTTPRoute) | ingress | tunnel
+  hosts:
+    root: your-service-name.your-domain.example   # adopt.sh stamps your-domain.example -> your base domain
+  gateway:
+    parentRefs:
+      - {name: <GATEWAY-NAME>, namespace: <GATEWAY-NAMESPACE>}   # the Gateway on YOUR cluster
+  ingress:                       # used when mode is ingress
+    className: <INGRESS-CLASS>   # "" => the cluster's default class
+    tlsSecretName: <TLS-SECRET>  # "" => plain HTTP (no cert-manager); set a real cert secret for HTTPS
+    annotations: {}              # controller-specific (for example a cert-manager issuer); none by default
+  # ingress mode: REQUIRED, the controller's namespace (the NetworkPolicy peer). tunnel mode: empty
+  # means the cloudflared namespace.
+  namespaceSelector: {}          # e.g. {kubernetes.io/metadata.name: <INGRESS-NAMESPACE>}
+
+# --- Storage (match your cluster's StorageClass) ---------------------------
+# Confirm with `kubectl get storageclass`; the chart default `standard` may not
+# exist on your cluster (the Postgres + backup PVCs would stick Pending).
+postgresql:
+  storage:
+    className: <STORAGE-CLASS>   # e.g. tripleo / standard / gp3
+  backup:
+    storage:
+      className: <STORAGE-CLASS>

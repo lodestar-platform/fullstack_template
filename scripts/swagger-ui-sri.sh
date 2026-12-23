@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Print the version and the two Subresource Integrity hashes for a swagger-ui-dist release.
 # Usage: scripts/swagger-ui-sri.sh 5.35.1
-# Paste the output into src/your_service_name/backend/api/docs_page.py (wiki/backend-architecture.md).
+# Paste the output into src/app/backend/api/docs_page.py (wiki/backend-architecture.md).
 # Fails (non-zero, nothing printed) when a download fails or a hash is empty: no hash of an empty or error body.
 # stdout is exactly three lines, printed only after both downloads are done; every message goes to stderr.
 # Exit codes: 0 done, 1 a download or a hash failed, 2 usage (no version, a second argument, not an exact 5.x.y),

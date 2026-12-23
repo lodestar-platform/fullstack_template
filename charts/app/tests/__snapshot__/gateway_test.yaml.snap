@@ -1,0 +1,63 @@
+an api host adds an HTTPRoute with the backend routes only:
+  1: |
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-api
+      namespace: app
+    spec:
+      hostnames:
+        - svc-api.example.org
+      parentRefs:
+        - name: your-gateway
+          namespace: gateway-system
+      rules:
+        - backendRefs:
+            - name: svc-backend
+              port: 8000
+          matches:
+            - path:
+                type: PathPrefix
+                value: /api
+the root host serves every route, in list order, and no other host renders:
+  1: |
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
+      name: svc-root
+      namespace: app
+    spec:
+      hostnames:
+        - your-service-name.your-domain.example
+      parentRefs:
+        - name: your-gateway
+          namespace: gateway-system
+      rules:
+        - backendRefs:
+            - name: svc-backend
+              port: 8000
+          matches:
+            - path:
+                type: PathPrefix
+                value: /api
+        - backendRefs:
+            - name: svc-frontend
+              port: 3000
+          matches:
+            - path:
+                type: PathPrefix
+                value: /

@@ -14,7 +14,7 @@ import uuid
 from sqlalchemy import Boolean, String, Uuid
 from sqlalchemy.orm import DeclarativeBase
 
-from your_service_name.backend.db.models import Base, Item, UTCDateTime
+from app.backend.db.models import Base, Item, UTCDateTime
 
 NAME_MAX_LENGTH: int = 255
 

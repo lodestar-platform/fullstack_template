@@ -501,13 +501,13 @@ cmd_install() {
       install_pin
     done <"${PINS}"
   done
-  # crd-sources: the upstream CRDs pinned with their sha256 in charts/your-service-name/ci/crds/sources.tsv,
+  # crd-sources: the upstream CRDs pinned with their sha256 in charts/app/ci/crds/sources.tsv,
   # cached in $TOOLS_DIR/crd-sources (scripts/ci/kube_schemas.py checks each digest; a mismatch is refused).
   # The CRD schema check and its test read only that cache. Named only (`make tools` names it), so a
   # bare install fetches nothing but the pins.
   if [[ "${wanted}" == *" crd-sources "* ]]; then
     NAME=crd-sources
-    echo "==> crd-sources (charts/your-service-name/ci/crds/sources.tsv)"
+    echo "==> crd-sources (charts/app/ci/crds/sources.tsv)"
     run env CRD_CACHE="${TOOLS_DIR}/crd-sources" "$(safe_python)" -I "${REPO_ROOT}/scripts/ci/kube_schemas.py" crds fetch
   fi
   helm_default="$(sed -n 's/^#default-helm: *//p' "${PINS}")"

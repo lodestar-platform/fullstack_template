@@ -12,7 +12,7 @@
 #
 # kubeconform -strict reads local schemas only, never the network: the Kubernetes kinds from
 # .tools/k8s-schemas (generated once from the pinned OpenAPI spec, tools/pins.tsv row k8s-openapi,
-# by scripts/ci/kube_schemas.py core), the CRDs from charts/your-service-name/ci/crds (committed;
+# by scripts/ci/kube_schemas.py core), the CRDs from charts/app/ci/crds (committed;
 # `make crd-schemas` regenerates them). A kind with no schema fails (no -ignore-missing-schemas).
 #
 # Usage: scripts/ci/kubeconform.sh [-h|--help]. Needs helm, kubeconform, yq (the bootstrap) and
@@ -39,7 +39,7 @@ case "${1:-}" in
     ;;
 esac
 
-CHART="${REPO_ROOT}/charts/your-service-name"
+CHART="${REPO_ROOT}/charts/app"
 TOOLS_DIR="${TOOLS_DIR:-${REPO_ROOT}/.tools}"
 lib_default_release
 : "${DEPLOY_RELEASE?set by lib_default_release}"
@@ -110,9 +110,12 @@ canary "missing schema" $'apiVersion: example.test/v1\nkind: Widget\nmetadata: {
 
 # A floor on the default render's resource count: a render that produced nothing validates clean.
 # When the default render gains or loses objects on purpose, set the floor to the new count:
-#   helm template your-service-name charts/your-service-name | grep -c '^kind:'
+#   helm template your-service-name charts/app -f charts/app/ci/identity.yaml | grep -c '^kind:'
 DEFAULT_RENDER_FLOOR=27
-helm template "${RELEASE}" "${CHART}" | "${REPO_ROOT}/scripts/ci/render-floor.sh" "${DEFAULT_RENDER_FLOOR}" "the default render" ||
+# values.yaml and the ci/ files hold no host or repository: ci/identity.yaml gives the placeholder ones.
+# It goes first, so an environment's own values win over it.
+identity=(-f "${CHART}/ci/identity.yaml")
+helm template "${RELEASE}" "${CHART}" "${identity[@]}" | "${REPO_ROOT}/scripts/ci/render-floor.sh" "${DEFAULT_RENDER_FLOOR}" "the default render" ||
   die "kubeconform: the default render is below its resource floor"
 
 monitors=(--set monitoring.serviceMonitor=true --set monitoring.prometheusRule=true)
@@ -143,7 +146,7 @@ for f in "${CHART}"/ci/*-values.yaml; do
 done
 
 for env in "${envs[@]}"; do
-  t=(helm template "${RELEASE}" "${CHART}" -n "${RELEASE}-${env}" -f "${CHART}/values.${env}.yaml")
+  t=(helm template "${RELEASE}" "${CHART}" -n "${RELEASE}-${env}" "${identity[@]}" -f "${CHART}/values.${env}.yaml")
   for mode in "${modes[@]}"; do
     check "${env} ${mode} prometheus-operator" "${t[@]}" -f "${CHART}/ci/${mode}-values.yaml" "${monitors[@]}"
     check "${env} ${mode} gmp" "${t[@]}" -f "${CHART}/ci/${mode}-values.yaml" "${monitors[@]}" \

@@ -40,7 +40,7 @@ def test_the_command_is_tini_and_the_python_launcher() -> None:
         "--",
         "/app/.venv/bin/python",
         "-m",
-        "your_service_name.backend.serve",
+        "app.backend.serve",
     ]
 
 

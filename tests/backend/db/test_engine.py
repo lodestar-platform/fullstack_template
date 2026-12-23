@@ -16,14 +16,14 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from your_service_name.backend.db import engine as engine_module
-from your_service_name.backend.db.engine import (
+from app.backend.db import engine as engine_module
+from app.backend.db.engine import (
     _resolve_database_url,
     close_db,
     get_session,
     init_db,
 )
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 
 def _app_with_settings() -> AsyncMock:

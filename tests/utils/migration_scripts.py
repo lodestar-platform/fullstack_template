@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-REAL = Path(__file__).resolve().parents[2] / "src/your_service_name/backend/db/migrations"
+REAL = Path(__file__).resolve().parents[2] / "src/app/backend/db/migrations"
 FILE = """from __future__ import annotations
 
 revision = "{rev}"

@@ -13,7 +13,7 @@ import yaml
 from tests.backend.test_chart_pod_security import render
 from tests.backend.test_chart_production_guard import find_helm, require_helm
 
-VALUES = Path(__file__).resolve().parents[2] / "charts/your-service-name/values.local.yaml"
+VALUES = Path(__file__).resolve().parents[2] / "charts/app/values.local.yaml"
 
 
 @pytest.fixture(scope="module")

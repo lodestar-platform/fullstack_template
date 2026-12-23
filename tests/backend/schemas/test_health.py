@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.schemas.health import HealthStatus
+from app.backend.schemas.health import HealthStatus
 
 
 def test_health_status_literal_ok_only() -> None:

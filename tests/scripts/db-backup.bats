@@ -20,9 +20,8 @@ setup() {
   unset DRY_RUN LIB_ASSUME_YES STUB_FAIL_ON STUB_SIG_SCRIPT STUB_FAIL_CODE STUB_AFFINITY STUB_CP_MKDIR STUB_CP_FAIL STUB_CP_BODY STUB_CP_EMPTY STUB_DURING STUB_SIZE_FAIL STUB_REMOTE_SIZE
   export DEPLOY_RELEASE=demo
   # the defaults, from the release name
-  CHART="$(sed -n 's/^name: *//p' "${BATS_TEST_DIRNAME}/../../charts/your-service-name/Chart.yaml")"
-  CJ="${CHART}-pg-backup" # the chart's names, whatever the release is called
-  PVCD="${CHART}-pg-backup-pvc"
+  CJ="demo-pg-backup" # the chart's names: the release's full name
+  PVCD="demo-pg-backup-pvc"
   DEST="${BATS_TEST_TMPDIR}/dumps"
   SVC="${BATS_TEST_TMPDIR}/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' >"${SVC}"
@@ -94,6 +93,18 @@ esac'
   [[ "${output}" == *"⚠  dry-run: would mount ${PVCD} in backup-fetch-"* ]]
   [[ "${output}" == *"to ./backups, then clean up"* ]]
   [ ! -s "${STUB_LOG}" ]
+}
+
+@test "the CronJob and the PVC take the fullnameOverride of the environment's values, the CronJob cut as the chart cuts it" {
+  local chart="${BATS_TEST_TMPDIR}/chart" long
+  long="a$(printf '%033d' 0)-tail"
+  mkdir -p "${chart}"
+  : >"${chart}/values.yaml"
+  printf 'fullnameOverride: %s\n' "${long}" >"${chart}/values.dev.yaml"
+  LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" --env dev --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"cronjob=a$(printf '%033d' 0)-pg-backup "* ]]
+  [[ "${output}" == *"would mount ${long}-pg-backup-pvc in "* ]]
 }
 
 @test "--namespace wins over --env, and the flags reach the commands" {
@@ -694,11 +705,24 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
   [[ "${stderr}" == *"▷ kubectl config current-context"* ]]
 }
 
-@test "a release called shop still gets the chart's CronJob and PVC, and --help says so" {
+@test "a release called shop gets its own CronJob and PVC, and --help says so" {
   DEPLOY_RELEASE=shop run bash "${SCRIPT}" --env dev --dry-run
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"ns=shop-dev-db  cronjob=${CHART}-pg-backup  "* ]]
-  [[ "${output}" == *"would mount ${CHART}-pg-backup-pvc in "* ]]
+  [[ "${output}" == *"ns=shop-dev-db  cronjob=shop-pg-backup  "* ]]
+  [[ "${output}" == *"would mount shop-pg-backup-pvc in "* ]]
   run bash "${SCRIPT}" --help
-  [[ "${output}" == *"default: <chart name>-pg-backup)"* && "${output}" == *"default: <chart name>-pg-backup-pvc)"* ]]
+  [[ "${output}" == *"default: <fullname>-pg-backup)"* && "${output}" == *"default: <fullname>-pg-backup-pvc)"* ]]
+}
+
+@test "without --env a fullnameOverride in any values.<env>.yaml stops before any call: --env or --cronjob and --pvc" {
+  local chart="${BATS_TEST_TMPDIR}/chart"
+  mkdir -p "${chart}"
+  : >"${chart}/values.yaml"
+  printf 'fullnameOverride: kept-name\n' >"${chart}/values.production.yaml"
+  LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" -n fx-db --cronjob only-one
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"values.production.yaml sets fullnameOverride"*"--env"*"--cronjob and --pvc"* ]]
+  [ ! -s "${STUB_LOG}" ]
+  LIB_CHART_DIR="${chart}" run bash "${SCRIPT}" -n fx-db --cronjob cj --pvc pv --dest "${DEST}" --dry-run
+  [ "${status}" -eq 0 ]
 }

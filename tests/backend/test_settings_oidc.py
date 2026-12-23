@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from your_service_name.backend.settings import Settings
+from app.backend.settings import Settings
 
 POSTGRES_URL = "postgresql+asyncpg://app:fake@db.example.test:5432/app"
 ISSUER = "https://idp.example.com"

@@ -145,11 +145,9 @@ resolve_namespace() {
   fi
   # Fall back to the services.yaml namespace (pure structure, no env values).
   need_cmd python3
-  NAMESPACE="$(python3 - "${LIB_SERVICES_YAML}" <<'PY'
-import sys, yaml
-print((yaml.safe_load(open(sys.argv[1])) or {}).get("namespace", "") or "")
-PY
-  )"
+  lib_services "${LIB_SERVICES_YAML}" "${DEPLOY_ENV}"
+  : "${LIB_SERVICES_OUT?set by lib_services in lib/common.sh}"
+  NAMESPACE="${LIB_SERVICES_OUT%%$'\n'*}"
   [ -n "${NAMESPACE}" ] || die "no namespace: pass --namespace or --env"
 }
 
@@ -163,15 +161,10 @@ declare -a SVC_KEYS=() SVC_WORKLOADS=() SVC_PORTS=() SVC_SCHEMES=()
 load_services() {
   need_cmd python3
   local rec k wl pt sc
-  mapfile -t SVC_RECORDS < <(python3 - "${LIB_SERVICES_YAML}" <<'PY'
-import sys, yaml
-data = yaml.safe_load(open(sys.argv[1])) or {}
-for s in (data.get("services") or []):
-    print("\t".join([str(s.get("key", "")), str(s.get("workload", "")), str(s.get("port", "")), str(s.get("scheme", ""))]))
-PY
-  )
+  lib_services "${LIB_SERVICES_YAML}" "${DEPLOY_ENV}" key workload port scheme
+  mapfile -t SVC_RECORDS < <(tail -n +2 <<<"${LIB_SERVICES_OUT}")
   for rec in "${SVC_RECORDS[@]}"; do
-    IFS=$'\t' read -r k wl pt sc <<<"${rec}"
+    IFS=$'\x1f' read -r k wl pt sc <<<"${rec}"
     [ -n "${k}" ] || continue
     SVC_KEYS+=("${k}")
     SVC_WORKLOADS+=("${wl}")

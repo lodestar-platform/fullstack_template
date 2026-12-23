@@ -19,13 +19,13 @@ actually read.
 
 ## 1. The service name is a placeholder, never a literal
 
-**Rule.** `your_service_name` (Python package) and `your-service-name` (images, Helm chart,
-directories) are the template's placeholder. A contribution must not introduce a real service name,
+**Rule.** `your-service-name` (release name, published images) is the template's placeholder; the Python package
+is `app` in every project, as the chart is. A contribution must not introduce a real service name,
 and must not assume the placeholder — it adapts per adopter via
 [`infra/adapt/replace-service-name.sh`](infra/adapt/replace-service-name.sh) (dry-run first).
 
 **Smell → fix.**
-- You typed a concrete name (`acme`, `flinky`, …) in code, a path, or a doc → use `your_service_name`.
+- You typed a concrete name (`acme`, `flinky`, …) in code, a path, or a doc → use `your-service-name` (the package is `app`).
 - You wrote a fixed port/URL (`:8000`, `http://localhost`) as if it were permanent → make it
   env-driven (see convention 4).
 - You are adapting the template for a real service and edited files by hand → run the adaptation
@@ -119,7 +119,7 @@ under `infra/security/local/` — the eight shared `infra/security/*.sh` scripts
 ## 6. Version comes from Git, never from a literal
 
 **Rule.** The package version is derived from Git tags via `setuptools_scm`
-(`[tool.setuptools_scm]` in `pyproject.toml`, generating `src/your_service_name/_version.py`). Do
+(`[tool.setuptools_scm]` in `pyproject.toml`, generating `src/app/_version.py`). Do
 not hard-code a `__version__`, and do not pin a version where the tag should flow.
 
 **Smell → fix.**

@@ -18,7 +18,7 @@ import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI, status
 
-from your_service_name.backend.main import create_app
+from app.backend.main import create_app
 
 EXPECTED_TOTAL: int = 2
 DEFAULT_PAGE_SIZE: int = 50

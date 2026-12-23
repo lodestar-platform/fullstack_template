@@ -24,11 +24,11 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from _pytest.logging import LogCaptureHandler
 
-from your_service_name.backend.logging.correlation import NO_REQUEST_ID, RequestIdFilter
-from your_service_name.backend.main import create_app
-from your_service_name.backend.middleware import logging as request_logging
-from your_service_name.backend.middleware.correlation import CorrelationIdMiddleware
-from your_service_name.backend.middleware.logging import RequestLoggingMiddleware
+from app.backend.logging.correlation import NO_REQUEST_ID, RequestIdFilter
+from app.backend.main import create_app
+from app.backend.middleware import logging as request_logging
+from app.backend.middleware.correlation import CorrelationIdMiddleware
+from app.backend.middleware.logging import RequestLoggingMiddleware
 
 if TYPE_CHECKING:
     import httpx

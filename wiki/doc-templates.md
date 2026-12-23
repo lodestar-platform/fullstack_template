@@ -1,6 +1,6 @@
 # Documentation and Docstring Convention
 
-This page defines the docstring convention for **this service template** (the `your_service_name` package). It is deliberately lightweight: document **public API** (re-exported symbols, HTTP route modules, services, schemas) thoroughly, keep internal helpers short, and describe **behavior and contracts** rather than implementation. The section style below (reST-style underlined headings, as used across the backend) is the house format; include the sections that materially help a consumer of the symbol, skip the rest.
+This page defines the docstring convention for **this service template** (the `app` package). It is deliberately lightweight: document **public API** (re-exported symbols, HTTP route modules, services, schemas) thoroughly, keep internal helpers short, and describe **behavior and contracts** rather than implementation. The section style below (reST-style underlined headings, as used across the backend) is the house format; include the sections that materially help a consumer of the symbol, skip the rest.
 
 > **Scope & Intent**
 >
@@ -127,6 +127,7 @@ Notes
 ```python
 # __init__.py skeleton
 from __future__ import annotations
+
 # from .<module> import <SymbolName>
 __all__: list[str] = [
     # "<SymbolName>",
@@ -504,7 +505,7 @@ Operational
 
 Usage
 -----
-    from your_service_name.backend.api.routers.v1 import foo
+    from app.backend.api.routers.v1 import foo
     app.include_router(foo.router, prefix="/api/v1")
 
 Notes
@@ -525,8 +526,8 @@ Performance Notes
 
 See Also
 --------
-- ``your_service_name.backend.services.foo_service.FooService`— business logic
-- ``your_service_name.backend.repositories.foo_repo`— persistence contracts
+- ``app.backend.services.foo_service.FooService`— business logic
+- ``app.backend.repositories.foo_repo`— persistence contracts
 """
 
 from __future__ import annotations

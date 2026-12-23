@@ -12,7 +12,7 @@ from tests.supply_chain._pins import lock_entry, pin
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 NODES = ROOT / "tools" / "kind-nodes.tsv"
-CHART = ROOT / "charts" / "your-service-name" / "Chart.yaml"
+CHART = ROOT / "charts" / "app" / "Chart.yaml"
 IMAGE = re.compile(r"kindest/node:v(\d+)\.(\d+)\.\d+@sha256:[0-9a-f]{64}")
 
 

@@ -25,7 +25,7 @@ version:
   baseline: version-file
   # override: a Git tag replaces the baseline for an actual release (CHANNEL=prod).
   override: git-tag
-  package_name: your_service_name
+  package_name: app
 
 # The native runner of each platform. Every platform is built on its own runner, never under
 # emulation, and nothing else in the workflows names a runner for a platform.

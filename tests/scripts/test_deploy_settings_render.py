@@ -13,7 +13,7 @@ import yaml
 from tests.backend.test_chart_production_guard import find_helm, require_helm
 
 ROOT = Path(__file__).resolve().parents[2]
-CHART = ROOT / "charts" / "your-service-name"
+CHART = ROOT / "charts" / "app"
 LIB = ROOT / "scripts" / "ci" / "deploy-settings-lib.sh"
 ENVS = ("dev", "qa", "production")
 SETTINGS = {

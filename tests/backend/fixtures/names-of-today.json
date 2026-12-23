@@ -1,0 +1,3368 @@
+{
+ "dev": {
+  "ConfigMap/app-ns-db/your-service-name-pg-backup-verify": {
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "ConfigMap/app-ns-db/your-service-name-pg-client-lib": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "ConfigMap/app-ns/your-service-name-config": {
+   "labels": {
+    "app.kubernetes.io/component": "config",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup-verify": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "Deployment/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "ExternalSecret/app-ns-db/your-service-name-db-password": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "ExternalSecret/app-ns/your-service-name-secret": {
+   "labels": {
+    "app.kubernetes.io/component": "secret",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "HTTPRoute/app-ns/your-service-name-root": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "target": "your-service-name-backend"
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "target": "your-service-name-frontend"
+  },
+  "Job/app-ns/your-service-name-migrate-r1": {
+   "labels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "NetworkPolicy/app-ns-db/your-service-name-postgresql-access": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "migration",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "app.kubernetes.io/component",
+       "operator": "In",
+       "values": [
+        "backup",
+        "backup-verification"
+       ]
+      }
+     ],
+     "matchLabels": {
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-backend-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-frontend-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-migration-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "migration",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/name": "prometheus"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-default-deny": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "PersistentVolumeClaim/app-ns-db/your-service-name-pg-backup-pvc": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "Secret/app-ns-db/your-service-name-db-credentials": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "Service/app-ns-db/your-service-name-postgresql": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "ServiceAccount/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "StatefulSet/app-ns-db/your-service-name-postgresql": {
+   "claims": [
+    "postgresql-data",
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  }
+ },
+ "dev+all": {
+  "ConfigMap/app-ns-db/your-service-name-pg-backup-verify": {
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "ConfigMap/app-ns-db/your-service-name-pg-client-lib": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "ConfigMap/app-ns/your-service-name-config": {
+   "labels": {
+    "app.kubernetes.io/component": "config",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "ConfigMap/app-ns/your-service-name-dashboards": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev",
+    "grafana_dashboard": "1"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup-verify": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "Deployment/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "waf",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "ExternalSecret/app-ns/your-service-name-secret": {
+   "labels": {
+    "app.kubernetes.io/component": "secret",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "GCPBackendPolicy/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "GCPBackendPolicy/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "HTTPRoute/app-ns/your-service-name-root": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "HealthCheckPolicy/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "HealthCheckPolicy/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "target": "your-service-name-backend"
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "target": "your-service-name-frontend"
+  },
+  "Job/app-ns/your-service-name-migrate-r1": {
+   "labels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "NetworkPolicy/app-ns-db/your-service-name-postgresql-access": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "migration",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "app.kubernetes.io/component",
+       "operator": "In",
+       "values": [
+        "backup",
+        "backup-verification"
+       ]
+      }
+     ],
+     "matchLabels": {
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-backend-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-frontend-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "waf",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-migration-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "migration",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "waf",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/name": "prometheus"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-waf": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "waf",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-default-deny": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "PersistentVolumeClaim/app-ns-db/your-service-name-pg-backup-pvc": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PrometheusRule/app-ns/your-service-name-alerts": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev",
+    "release": "prometheus"
+   }
+  },
+  "Secret/app-ns-db/your-service-name-db-credentials": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "Service/app-ns-db/your-service-name-postgresql": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "ServiceAccount/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   }
+  },
+  "ServiceMonitor/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev",
+    "release": "prometheus"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "StatefulSet/app-ns-db/your-service-name-postgresql": {
+   "claims": [
+    "postgresql-data",
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "dev"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  }
+ },
+ "local": {
+  "ConfigMap/app-ns-db/your-service-name-pg-backup-verify": {
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "ConfigMap/app-ns-db/your-service-name-pg-client-lib": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "ConfigMap/app-ns/your-service-name-config": {
+   "labels": {
+    "app.kubernetes.io/component": "config",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup-verify": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "Deployment/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "HTTPRoute/app-ns/your-service-name-root": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "target": "your-service-name-backend"
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "target": "your-service-name-frontend"
+  },
+  "Job/app-ns/your-service-name-migrate-r1": {
+   "labels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Job/app-ns/your-service-name-test": {
+   "labels": {
+    "app.kubernetes.io/component": "test",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "test",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "NetworkPolicy/app-ns-db/your-service-name-postgresql-access": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "migration",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "app.kubernetes.io/component",
+       "operator": "In",
+       "values": [
+        "backup",
+        "backup-verification"
+       ]
+      }
+     ],
+     "matchLabels": {
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-backend-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-frontend-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-migration-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "migration",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/name": "prometheus"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-default-deny": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-test-egress": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "test",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-test-ingress": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "test",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    }
+   ],
+   "selector": {
+    "matchExpressions": [
+     {
+      "key": "app.kubernetes.io/component",
+      "operator": "In",
+      "values": [
+       "backend",
+       "frontend"
+      ]
+     }
+    ],
+    "matchLabels": {
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "PersistentVolumeClaim/app-ns-db/your-service-name-pg-backup-pvc": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "Secret/app-ns-db/your-service-name-db-credentials": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "Service/app-ns-db/your-service-name-postgresql": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "ServiceAccount/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   }
+  },
+  "StatefulSet/app-ns-db/your-service-name-postgresql": {
+   "claims": [
+    "postgresql-data",
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "local"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  }
+ },
+ "preview": {
+  "ConfigMap/app-ns/your-service-name-pr-7-config": {
+   "labels": {
+    "app.kubernetes.io/component": "config",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   }
+  },
+  "Deployment/app-ns/your-service-name-pr-7-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-pr-7-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "HTTPRoute/app-ns/your-service-name-pr-7-root": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   }
+  },
+  "Job/app-ns/your-service-name-pr-7-migrate-r1": {
+   "labels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "NetworkPolicy/app-ns-db/your-service-name-pr-7-postgresql-access": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name-pr-7"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "migration",
+      "app.kubernetes.io/instance": "your-service-name-pr-7"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name-pr-7"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-pr-7-allow-backend-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name-pr-7"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-pr-7-allow-frontend-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name-pr-7"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-pr-7-allow-migration-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name-pr-7"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "migration",
+     "app.kubernetes.io/instance": "your-service-name-pr-7"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-pr-7-allow-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name-pr-7"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/name": "prometheus"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-pr-7-allow-to-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-pr-7-default-deny": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-pr-7-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-pr-7-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name-pr-7",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "Secret/app-ns-db/your-service-name-pr-7-db-credentials": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   }
+  },
+  "Service/app-ns-db/your-service-name-pr-7-postgresql": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-pr-7-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-pr-7-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "StatefulSet/app-ns-db/your-service-name-pr-7-postgresql": {
+   "claims": [
+    "postgresql-data"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name-pr-7",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "preview"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name-pr-7",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  }
+ },
+ "production": {
+  "ConfigMap/app-ns/your-service-name-config": {
+   "labels": {
+    "app.kubernetes.io/component": "config",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "Deployment/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "ExternalSecret/app-ns/your-service-name-secret": {
+   "labels": {
+    "app.kubernetes.io/component": "secret",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "HTTPRoute/app-ns/your-service-name-root": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "target": "your-service-name-backend"
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "target": "your-service-name-frontend"
+  },
+  "Job/app-ns/your-service-name-migrate-r1": {
+   "labels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-backend-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-frontend-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-migration-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "migration",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/name": "prometheus"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-default-deny": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "Service/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "ServiceAccount/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  }
+ },
+ "production+all": {
+  "ConfigMap/app-ns/your-service-name-config": {
+   "labels": {
+    "app.kubernetes.io/component": "config",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "ConfigMap/app-ns/your-service-name-dashboards": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production",
+    "grafana_dashboard": "1"
+   }
+  },
+  "Deployment/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "waf",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "ExternalSecret/app-ns/your-service-name-secret": {
+   "labels": {
+    "app.kubernetes.io/component": "secret",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "GCPBackendPolicy/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "GCPBackendPolicy/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "HTTPRoute/app-ns/your-service-name-root": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "HealthCheckPolicy/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "HealthCheckPolicy/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "target": "your-service-name-backend"
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "target": "your-service-name-frontend"
+  },
+  "Job/app-ns/your-service-name-migrate-r1": {
+   "labels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-backend-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-frontend-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "waf",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-migration-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "migration",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "waf",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/name": "prometheus"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-waf": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "waf",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-default-deny": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PrometheusRule/app-ns/your-service-name-alerts": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production",
+    "release": "prometheus"
+   }
+  },
+  "Secret/app-ns/your-service-name-db-credentials": {
+   "labels": {
+    "app.kubernetes.io/component": "database",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "Service/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-waf": {
+   "labels": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "waf",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "ServiceAccount/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production"
+   }
+  },
+  "ServiceMonitor/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "production",
+    "release": "prometheus"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  }
+ },
+ "qa": {
+  "ConfigMap/app-ns-db/your-service-name-pg-backup-verify": {
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "ConfigMap/app-ns-db/your-service-name-pg-client-lib": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "ConfigMap/app-ns/your-service-name-config": {
+   "labels": {
+    "app.kubernetes.io/component": "config",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "CronJob/app-ns-db/your-service-name-pg-backup-verify": {
+   "claims": [
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backup-verification",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "Deployment/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "Deployment/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "ExternalSecret/app-ns-db/your-service-name-db-password": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "ExternalSecret/app-ns/your-service-name-secret": {
+   "labels": {
+    "app.kubernetes.io/component": "secret",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "HTTPRoute/app-ns/your-service-name-root": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "target": "your-service-name-backend"
+  },
+  "HorizontalPodAutoscaler/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "target": "your-service-name-frontend"
+  },
+  "Job/app-ns/your-service-name-migrate-r1": {
+   "labels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "migration",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "serviceAccount": "your-service-name"
+  },
+  "NetworkPolicy/app-ns-db/your-service-name-postgresql-access": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "migration",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "app.kubernetes.io/component",
+       "operator": "In",
+       "values": [
+        "backup",
+        "backup-verification"
+       ]
+      }
+     ],
+     "matchLabels": {
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-backend-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-frontend-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "backend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-migration-to-db": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "postgresql",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchExpressions": [
+      {
+       "key": "k8s-app",
+       "operator": "In",
+       "values": [
+        "kube-dns",
+        "node-local-dns"
+       ]
+      }
+     ]
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "migration",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-backend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "peers": [
+    {
+     "matchLabels": {
+      "app.kubernetes.io/component": "frontend",
+      "app.kubernetes.io/instance": "your-service-name"
+     }
+    },
+    {
+     "matchLabels": {
+      "app.kubernetes.io/name": "prometheus"
+     }
+    }
+   ],
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-allow-to-frontend": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name"
+    }
+   }
+  },
+  "NetworkPolicy/app-ns/your-service-name-default-deny": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "PersistentVolumeClaim/app-ns-db/your-service-name-pg-backup-pvc": {
+   "labels": {
+    "app.kubernetes.io/component": "backup",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "backend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "PodDisruptionBudget/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "frontend",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  },
+  "Secret/app-ns-db/your-service-name-db-credentials": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "Service/app-ns-db/your-service-name-postgresql": {
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-backend": {
+   "labels": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "backend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "Service/app-ns/your-service-name-frontend": {
+   "labels": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "app.kubernetes.io/component": "frontend",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/name": "your-service-name"
+   }
+  },
+  "ServiceAccount/app-ns/your-service-name": {
+   "labels": {
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   }
+  },
+  "StatefulSet/app-ns-db/your-service-name-postgresql": {
+   "claims": [
+    "postgresql-data",
+    "your-service-name-pg-backup-pvc"
+   ],
+   "labels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "podLabels": {
+    "app.kubernetes.io/component": "postgresql",
+    "app.kubernetes.io/instance": "your-service-name",
+    "app.kubernetes.io/managed-by": "Helm",
+    "app.kubernetes.io/name": "your-service-name",
+    "environment": "qa"
+   },
+   "selector": {
+    "matchLabels": {
+     "app.kubernetes.io/component": "postgresql",
+     "app.kubernetes.io/instance": "your-service-name",
+     "app.kubernetes.io/name": "your-service-name"
+    }
+   }
+  }
+ }
+}

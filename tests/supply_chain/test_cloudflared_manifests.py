@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.backend.test_chart_production_guard import CHART, IDENTITY, find_helm, require_helm
 
 ROOT = Path(__file__).resolve().parents[2]
 DIR = ROOT / "deploy" / "cloudflared"
@@ -32,9 +32,7 @@ def test_the_image_is_pinned_by_digest() -> None:
 
 
 def test_the_namespace_is_the_one_the_chart_admits_in_tunnel_mode() -> None:
-    values = yaml.safe_load(
-        (ROOT / "charts" / "your-service-name" / "values.yaml").read_text("utf-8")
-    )
+    values = yaml.safe_load((ROOT / "charts" / "app" / "values.yaml").read_text("utf-8"))
     assert values["edge"]["namespaceSelector"] == {}, (
         "the chart's default selector is the cloudflared namespace"
     )
@@ -101,7 +99,7 @@ def test_the_dns_peer_is_the_charts_default_dns_peer() -> None:
     """Both allow kube-dns and NodeLocal DNSCache; one rule kept in two places must not drift."""
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
     out = subprocess.run(
-        [helm, "template", "svc", str(CHART)], check=True, capture_output=True, text=True
+        [helm, "template", "svc", str(CHART), *IDENTITY], check=True, capture_output=True, text=True
     ).stdout
     chart_peers = [
         rule["to"]

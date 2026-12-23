@@ -8,7 +8,7 @@ import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import status
 
-from your_service_name.backend.main import create_app
+from app.backend.main import create_app
 
 
 @pytest.mark.integration
