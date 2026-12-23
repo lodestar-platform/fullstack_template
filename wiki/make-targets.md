@@ -53,7 +53,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make ruff-format`, `make ruff-format-check` | format the code, or check the format (read-only) | [Code quality](./code-quality.md) |
 | `make ruff-lint`, `make ruff-lint-fix`, `make ruff-imports-fix` | lint, lint and fix, fix imports | [Code quality](./code-quality.md) |
 | `make mypy-check` | the MyPy type check | [Code quality](./code-quality.md) |
-| `make openapi-gen`, `make openapi-drift-check` | regenerate `openapi.json` and the TypeScript types; fail if the committed copies are stale (`frontend/` and `frontend-astro/` each hold a copy; the drift check names the stale one) | [API lifecycle](./api-lifecycle.md) |
+| `make openapi-gen`, `make openapi-drift-check` | regenerate `openapi.json` and the TypeScript types; fail if the committed copies are stale (`frontend-nextjs/` and `frontend-astro/` each hold a copy; the drift check names the stale one) | [API lifecycle](./api-lifecycle.md) |
 | `make env-docs`, `make env-docs-check` | regenerate the settings block of the environment-variable page; fail if it is stale | [Environment variables](./environment-variables.md) |
 | `make fmt` | format, lint fixes and env-docs (rewrites files) | [Developer guide](./developer-guide.md#code-quality) |
 | `make check` | tool drift check, format-check, lint, mypy and env-docs-check, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |
@@ -226,7 +226,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `kubeconform.sh`, `rules-test.sh` | CI and `make k8s-schemas-check`, `make rules-test` | - |
 | `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` (needs docker, jq and git; removes its images also after Ctrl-C); `frontend-deployment-id-check.sh` removes its container and image on every exit, also after Ctrl-C, and prints the container's state and last 20 log lines when no page comes |
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them (`-h` prints the usage; exit 127 for a missing tool, 2 for misuse) | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
-| `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend/` after `lhci collect` |
+| `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend-nextjs/` after `lhci collect` |
 | `local-loop-check.sh` | a person, `make kind-loop-check`, CI (`local-loop`) | `scripts/ci/local-loop-check.sh --help` |
 | `upgrade-proof.sh` | a person, in the template, before a release that changes the upgrade | `scripts/ci/upgrade-proof.sh --help` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |

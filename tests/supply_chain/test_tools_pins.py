@@ -273,7 +273,7 @@ def test_pins_hold_only_the_rows_mise_does_not_manage_each_with_a_checksum() -> 
 
 
 def test_node_major_matches_frontend_engines_and_helm_default_is_recorded() -> None:
-    engines = json.loads((ROOT / "frontend/package.json").read_text())["engines"]["node"]
+    engines = json.loads((ROOT / "frontend-nextjs/package.json").read_text())["engines"]["node"]
     major = re.match(r">=\s*(\d+)", engines)
     assert major, engines
     assert pin("node").split(".")[0] == major.group(1)

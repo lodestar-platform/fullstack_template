@@ -199,6 +199,25 @@ def test_only_your_own_file_is_left_to_move(
     assert "ghcr.io/acme/shop" in prod
 
 
+def test_your_frontend_changes_move_to_frontend_nextjs(tmp_path: Path, template: Path) -> None:
+    project = _adopt(tmp_path, template, history=False)
+    (project / "frontend/lib/own-prices.ts").write_text("export const OWN_PRICE = 1;\n", "utf-8")
+    with (project / "frontend/lib/config.ts").open("a", encoding="utf-8") as config:
+        config.write("// our own line\n")
+    _commit(project, "feat: our own frontend changes")
+
+    done = _upgrade_merge(project, "--new", f"{TAGS}/v5.0.0", "--without-tools")
+
+    assert sorted(_merge(project, done.stdout)) == [
+        "frontend-nextjs/lib/own-prices.ts",
+        "src/app/backend/prices.py",
+    ]
+    moved = project / "frontend-nextjs/lib"
+    assert (moved / "own-prices.ts").read_text("utf-8") == "export const OWN_PRICE = 1;\n"
+    assert (moved / "config.ts").read_text("utf-8").endswith("\n// our own line\n")
+    assert _git(project, "ls-files", "frontend") == ""
+
+
 def test_a_later_release_after_a_squash_merge(tmp_path: Path, template: Path) -> None:
     project = _adopt(tmp_path, template, history=False)
     first = _upgrade_merge(project, "--new", f"{TAGS}/v5.0.0", "--without-tools")

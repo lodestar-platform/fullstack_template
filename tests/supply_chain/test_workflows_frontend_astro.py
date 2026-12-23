@@ -53,10 +53,10 @@ def test_lighthouse_is_advisory_like_the_nextjs_job() -> None:
 
 
 def test_lighthouse_never_names_the_nextjs_folder() -> None:
-    """An adopter who deletes frontend/ keeps this job: it works in frontend-astro only."""
+    """An adopter who deletes frontend-nextjs/ keeps this job: it works in frontend-astro only."""
     job = _job()
     text = json.dumps(job)
-    assert not re.search(r"(?<![\w-])frontend/", text), "names frontend/"
+    assert not re.search(r"(?<![\w-])frontend-nextjs/", text), "names frontend-nextjs/"
     for step in job["steps"]:
         if "working-directory" in step:
             assert step["working-directory"] == "frontend-astro", step["name"]
@@ -94,7 +94,7 @@ def _job_port() -> str:
 
 def test_the_budgets_are_the_nextjs_ones_or_stricter() -> None:
     mine = _assertions(_RC)
-    theirs = _assertions(REPO / "frontend" / "lighthouserc.json")
+    theirs = _assertions(REPO / "frontend-nextjs" / "lighthouserc.json")
     assert set(mine) >= set(theirs)
     for key, (_level, options) in theirs.items():
         _, got = mine[key]

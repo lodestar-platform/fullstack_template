@@ -107,6 +107,13 @@ The merge moves files; these are the places it cannot read for you.
 - **Files git does not track** stay behind: `git status --ignored src/<your_name> charts/<your-name>`. Move each
   into `src/app/` or `charts/app/` (a `values.secret.yaml` or a `values.<cluster>.yaml` belongs in `charts/app`),
   then delete the old folders.
+- **The Next.js folder is `frontend-nextjs/`;** it was `frontend/`. A file of your own in `frontend/` comes as a
+  `file location` conflict: git moved it into `frontend-nextjs/` with its folder. Look at it, then
+  `git add frontend-nextjs`. Files git ignores stay behind (`git status --ignored frontend`: `.env.local`,
+  `node_modules`, `.next`): move `.env.local` into `frontend-nextjs/`, delete the old folder and run
+  `pnpm install --frozen-lockfile` in the new one. Point your own workflows, scripts, ignore lists and a
+  `.env` that sets `FRONTEND_ROOT` or `FRONTEND_REACT_SERVER` at `frontend-nextjs/`. The image, the chart's `frontend` keys and `/app/frontend` inside the image keep their
+  names.
 - **The chart is `charts/app`.** Point your own workflows, scripts, ignore lists and `helm` commands there, and
   consumers of the published chart at `oci://ghcr.io/<owner>/<repo>/charts/app`.
 - **Environment values.** `charts/app/values.yaml` holds no host and no repository. In a `values.<env>.yaml` of

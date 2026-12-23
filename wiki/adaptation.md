@@ -90,10 +90,10 @@ These are neutral text in the template, not identity, so adoption leaves them:
 
 | Text | Where |
 |---|---|
-| the page title and header `Web App` | `frontend/app`, `frontend-astro/src` (and the tests that name it) |
+| the page title and header `Web App` | `frontend-nextjs/app`, `frontend-astro/src` (and the tests that name it) |
 | image titles (`Backend`, `Frontend`, …) | the Dockerfiles |
 | the README's title and text, the docs site's title | `README.md`, `docs-site/astro.config.mjs`, `docs-site/src/content/docs` |
-| SonarQube project name and key | `pyproject.toml` (`[tool.sonar]`), `frontend/sonar-project.properties` |
+| SonarQube project name and key | `pyproject.toml` (`[tool.sonar]`), `frontend-nextjs/sonar-project.properties` |
 
 The images' vendor, authors, source and URL labels come from the build: the release workflow and
 `scripts/ci/build-image.sh` pass the repository's owner and URL. `charts/app/Chart.yaml` names no home, source or
@@ -161,11 +161,11 @@ Edit `description` (and add `authors`) under `[project]` in `pyproject.toml`.
 ### 2. Sonar Configuration
 
 Set `projectKey` and `projectName` under `[tool.sonar]` in `pyproject.toml`, and `sonar.projectKey` and
-`sonar.projectName` in `frontend/sonar-project.properties`.
+`sonar.projectName` in `frontend-nextjs/sonar-project.properties`.
 
 ### 3. Titles
 
-The page title and header (`Web App`) are your own pages: change them in `frontend/app` and `frontend-astro/src`, with
+The page title and header (`Web App`) are your own pages: change them in `frontend-nextjs/app` and `frontend-astro/src`, with
 the tests that name them. The images' title labels are in each `Dockerfile.*`.
 
 ### 4. CI/CD Variables
@@ -187,9 +187,9 @@ docker compose up -d backend
 curl -fsS http://127.0.0.1:8000/api/v1/health
 
 # Check frontend builds
-cd frontend && pnpm run build
+cd frontend-nextjs && pnpm run build
 
 # Run tests
 make test
-cd frontend && pnpm test
+cd frontend-nextjs && pnpm test
 ```

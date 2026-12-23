@@ -25,7 +25,7 @@ jobs:
       - uses: ./.github/actions/setup-frontend
       # The script runs eslint with --max-warnings=0.
       - name: ESLint
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run lint
 
   prettier:
@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-frontend
       - name: Prettier
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run format-check
 
   type-check:
@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-frontend
       - name: Type check
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run typecheck
 
   # Needs both toolchains: the backend dumps the schema, the frontend regenerates the types.
@@ -99,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-frontend
       - name: Next.js build
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run build
 
   # The coverage gates live in the vitest config, not here. The unit job runs the pure-logic files for a fast
@@ -118,7 +118,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-frontend
       - name: Unit tests
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run test:unit
       - name: Upload the test reports on failure
         if: failure()
@@ -126,7 +126,7 @@ jobs:
         with:
           name: frontend-unit-reports
           path: |
-            frontend/test-results/junit.xml
+            frontend-nextjs/test-results/junit.xml
           retention-days: 7
 
   integration:
@@ -143,7 +143,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-frontend
       - name: Whole suite with the coverage gate
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run test:coverage
       - name: Upload the test reports on failure
         if: failure()
@@ -151,8 +151,8 @@ jobs:
         with:
           name: frontend-integration-reports
           path: |
-            frontend/test-results/junit-coverage.xml
-            frontend/coverage/
+            frontend-nextjs/test-results/junit-coverage.xml
+            frontend-nextjs/coverage/
           retention-days: 7
 
   # Lists the Playwright tests only, which validates the config and discovery with no browser install.
@@ -171,10 +171,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-frontend
       - name: Playwright test discovery
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm exec playwright test --list
 
-  # Blocking: axe scans the built app (frontend/e2e/a11y.spec.ts) through Playwright's webServer (`next start`),
+  # Blocking: axe scans the built app (frontend-nextjs/e2e/a11y.spec.ts) through Playwright's webServer (`next start`),
   # so a pull request is gated, not only main. The backend is not needed: the spec answers the API itself.
   a11y:
     name: Accessibility (axe)
@@ -190,20 +190,20 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-frontend
       - name: Next.js build
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run build
       # The version comes from the lockfile because pnpm exec runs the locally installed Playwright.
       - name: Install the Playwright system deps
         timeout-minutes: 22
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
       - name: Download the Playwright browser
         timeout-minutes: 5
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
       - name: axe accessibility scan
         timeout-minutes: 15
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run test:a11y
       - name: Upload the test reports on failure
         if: failure()
@@ -211,12 +211,12 @@ jobs:
         with:
           name: frontend-a11y-reports
           path: |
-            frontend/test-results
-            frontend/playwright-report
+            frontend-nextjs/test-results
+            frontend-nextjs/playwright-report
           retention-days: 7
 
   # Advisory, like the Python 3.14 leg of reusable-backend.yml: continue-on-error keeps a red job out of `frontend`,
-  # and so out of `CI OK`. Budget findings (frontend/lighthouserc.json) become ::warning annotations and a summary
+  # and so out of `CI OK`. Budget findings (frontend-nextjs/lighthouserc.json) become ::warning annotations and a summary
   # line; the job fails only on a tool error (the build, the browser, collect, or a broken config).
   lighthouse:
     name: Lighthouse CI (advisory)
@@ -239,34 +239,34 @@ jobs:
       - name: Note the advisory job
         run: echo 'Lighthouse CI is advisory, so budget findings are warnings and do not block the merge.' >> "$GITHUB_STEP_SUMMARY"
       - name: Next.js build
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run build
       - name: Install the Playwright system deps
         timeout-minutes: 22
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
       - name: Download the Playwright browser
         timeout-minutes: 5
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
       # Lighthouse drives the Playwright Chromium (CHROME_PATH), so there is no second browser download.
       - name: Collect the Lighthouse runs
         timeout-minutes: 20
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: |
           CHROME_PATH="$(node -p "require('@playwright/test').chromium.executablePath()")"
           export CHROME_PATH
           pnpm exec lhci collect --config=lighthouserc.json
       # A budget miss becomes ::warning annotations and a summary line (exit 0); anything else is a tool error.
       - name: Check the budgets
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: ../scripts/ci/lighthouse-assert.sh
       - name: Upload the Lighthouse reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lighthouse-reports
-          path: frontend/.lighthouseci
+          path: frontend-nextjs/.lighthouseci
           include-hidden-files: true # the directory name starts with a dot
           retention-days: 7
       - name: Warn that the job failed on a tool error

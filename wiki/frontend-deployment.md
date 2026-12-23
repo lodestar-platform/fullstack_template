@@ -119,7 +119,7 @@ Trust-policy exceptions (`trustPolicyExclude`, each exact; the test holds the li
 ### Build Output
 
 ```
-frontend/.next/
+frontend-nextjs/.next/
 ├── standalone/           # Minimal production server
 │   └── server.js         # Entry point
 ├── static/               # Static assets (JS, CSS)
@@ -170,7 +170,7 @@ const nextConfig: NextConfig = {
 ### Running the Standalone Server
 
 ```bash
-# From frontend/, after pnpm run build: copies .next/static and public beside server.js, as the image does
+# From frontend-nextjs/, after pnpm run build: copies .next/static and public beside server.js, as the image does
 node scripts/serve-standalone.mjs
 
 # Or via Docker Compose (uses Dockerfile.frontend)
@@ -208,13 +208,13 @@ const nextConfig: NextConfig = {
 
 ## Static Assets
 
-The Next.js server serves its own static assets. Which paths count as static, and the exemptions, are defined once in [`frontend/static-paths.ts`](../frontend/static-paths.ts); the `Cache-Control` of each `public/` file is set in the table at the top of [`frontend/next.config.ts`](../frontend/next.config.ts). `/_next/static/*` is content-hashed, and Next.js serves it as `immutable` with a one-year cache.
+The Next.js server serves its own static assets. Which paths count as static, and the exemptions, are defined once in [`frontend-nextjs/static-paths.ts`](../frontend-nextjs/static-paths.ts); the `Cache-Control` of each `public/` file is set in the table at the top of [`frontend-nextjs/next.config.ts`](../frontend-nextjs/next.config.ts). `/_next/static/*` is content-hashed, and Next.js serves it as `immutable` with a one-year cache.
 
 Static responses carry the same security headers as pages, with `Content-Security-Policy: default-src 'none'` instead of the per-request page policy.
 
 ### Deployment id
 
-The image build sets `NEXT_DEPLOYMENT_ID` from the image version and commit (`frontend/scripts/deployment-id.mjs`). Next.js adds it to asset URLs (`?dpl=`) and to responses, so a client caught in the middle of a rollout reloads instead of requesting a chunk that is gone.
+The image build sets `NEXT_DEPLOYMENT_ID` from the image version and commit (`frontend-nextjs/scripts/deployment-id.mjs`). Next.js adds it to asset URLs (`?dpl=`) and to responses, so a client caught in the middle of a rollout reloads instead of requesting a chunk that is gone.
 
 ### CDN
 

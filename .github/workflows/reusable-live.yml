@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
     env:
-      FRONTEND_ROOT: ./frontend
+      FRONTEND_ROOT: ./frontend-nextjs
       # Read by the frontend build (Next.js deploymentId) and by the header test that checks it.
       NEXT_DEPLOYMENT_ID: live-test
     steps:
@@ -42,16 +42,16 @@ jobs:
       - uses: ./.github/actions/setup-frontend
       # The standalone server the entrypoint starts comes from this build.
       - name: Build the frontend
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run build
       # The version comes from the lockfile because pnpm exec runs the locally installed Playwright.
       - name: Install the Playwright system deps
         timeout-minutes: 22
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
       - name: Download the Playwright browser
         timeout-minutes: 5
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
       - name: Start the stack
         id: stack
@@ -73,7 +73,7 @@ jobs:
       - name: Frontend live suite (Playwright)
         if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
         timeout-minutes: 30
-        working-directory: frontend
+        working-directory: frontend-nextjs
         run: pnpm run test:e2e
       - name: Upload the test reports on failure
         if: failure()
@@ -81,8 +81,8 @@ jobs:
         with:
           name: live-playwright-reports
           path: |
-            frontend/test-results
-            frontend/playwright-report
+            frontend-nextjs/test-results
+            frontend-nextjs/playwright-report
           retention-days: 7
       - name: Warn that the live suite failed
         if: failure() && github.event_name == 'pull_request'

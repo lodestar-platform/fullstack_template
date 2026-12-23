@@ -63,8 +63,8 @@ switches() {
   switches backend src/a.py srcx/a.py
 }
 
-@test "frontend: frontend/app/page.tsx starts it, frontendx/a.tsx does not" {
-  switches frontend frontend/app/page.tsx frontendx/a.tsx
+@test "frontend: frontend-nextjs/app/page.tsx starts it, frontendx/a.tsx does not" {
+  switches frontend frontend-nextjs/app/page.tsx frontendx/a.tsx
 }
 
 @test "pins: tools/pins.tsv starts it, tools/pinsx.tsv does not" {

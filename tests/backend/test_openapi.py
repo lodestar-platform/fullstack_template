@@ -1,7 +1,7 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
 """Tests for the OpenAPI single-source export (backend/openapi.py).
 
-The committed ``frontend/lib/api/openapi.json`` is a generated snapshot of
+The committed ``frontend-nextjs/lib/api/openapi.json`` is a generated snapshot of
 ``FastAPI.openapi()``; these tests pin the export contract (pretty, key-sorted
 JSON written to disk, and the CLI ``dump`` entry point) so the single source of
 the API contract cannot silently change shape.

@@ -404,7 +404,7 @@
       // The docs site renders its diagrams and runs axe in the frontend's Playwright Chromium: the two lockfiles pin
       // the same Playwright (tests/docs_site/ checks it), so one pull request moves both.
       "description": "Playwright: the frontends and the docs site move together",
-      "matchFileNames": ["frontend/package.json", "frontend-astro/package.json", "docs-site/package.json"],
+      "matchFileNames": ["frontend-nextjs/package.json", "frontend-astro/package.json", "docs-site/package.json"],
       "matchPackageNames": ["playwright", "@playwright/test"],
       "groupName": "playwright"
     },
@@ -416,7 +416,7 @@
       "description": "pnpm: mise.toml and every packageManager field move together",
       "matchDepNames": ["pnpm", "aqua:pnpm/pnpm"],
       "matchManagers": ["mise", "npm"],
-      "matchFileNames": ["mise.toml", "frontend/package.json", "frontend-astro/package.json", "docs-site/package.json"],
+      "matchFileNames": ["mise.toml", "frontend-nextjs/package.json", "frontend-astro/package.json", "docs-site/package.json"],
       "groupName": "pnpm",
       "prBodyNotes": ["Run `make pins-refresh` (it writes `mise.lock` and the pnpm version and checksums in `Dockerfile.frontend` and `Dockerfile.frontend-astro`), and push. The `pnpm-lock.yaml` files do not record pnpm (`pmOnFail: ignore`), so they need no change for the bump."]
     },
@@ -515,12 +515,12 @@
       "description": "ESLint plugins behind the compat shim: say when to remove it",
       "matchPackageNames": ["eslint-plugin-react", "eslint-plugin-jsx-a11y", "eslint-plugin-import"],
       "prBodyNotes": [
-        "If this release adds ESLint 10 to its peer range, remove its `fixupPluginRules` wrap in `frontend/eslint.config.mjs` and its `peerDependencyRules` entry in `frontend/pnpm-workspace.yaml`; `frontend/eslint.config.test.ts` fails until you do."
+        "If this release adds ESLint 10 to its peer range, remove its `fixupPluginRules` wrap in `frontend-nextjs/eslint.config.mjs` and its `peerDependencyRules` entry in `frontend-nextjs/pnpm-workspace.yaml`; `frontend-nextjs/eslint.config.test.ts` fails until you do."
       ]
     },
     {
       // TypeScript 7 is the native compiler and ships without the JavaScript compiler API that typescript-eslint
-      // and openapi-typescript (it writes frontend/lib/api/types.gen.d.ts) call, so its major pull request could
+      // and openapi-typescript (it writes frontend-nextjs/lib/api/types.gen.d.ts) call, so its major pull request could
       // not go green. A TypeScript major waits on the dependency dashboard: approve it there once typescript-eslint's
       // peer range includes it.
       "description": "TypeScript majors wait for approval on the dependency dashboard",
@@ -534,7 +534,7 @@
       "matchManagers": ["npm"],
       "matchPackageNames": ["typescript-eslint"],
       "prBodyNotes": [
-        "If this release adds the next TypeScript major to its `typescript` peer range, approve that major on the dependency dashboard. Its pull request must also pass `make openapi-drift-check`: openapi-typescript generates `frontend/lib/api/types.gen.d.ts` through TypeScript's JavaScript API."
+        "If this release adds the next TypeScript major to its `typescript` peer range, approve that major on the dependency dashboard. Its pull request must also pass `make openapi-drift-check`: openapi-typescript generates `frontend-nextjs/lib/api/types.gen.d.ts` through TypeScript's JavaScript API."
       ]
     },
     {

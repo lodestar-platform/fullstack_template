@@ -23,7 +23,7 @@ backups
 
 # Dependencies and build output
 **/node_modules
-frontend/.next
+frontend-nextjs/.next
 output/
 **/__pycache__
 **/*.pyc
@@ -36,9 +36,9 @@ output/
 coverage.xml
 test-results/
 playwright-report/
-frontend/test-results/
-frontend/playwright-report/
-frontend/.lighthouseci/
+frontend-nextjs/test-results/
+frontend-nextjs/playwright-report/
+frontend-nextjs/.lighthouseci/
 frontend-astro/dist
 frontend-astro/server-config
 frontend-astro/.astro

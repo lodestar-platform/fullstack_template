@@ -2,12 +2,12 @@ name: Set up the frontend
 description: >-
   Set up Node, the pinned pnpm and the dependencies of one project. The Node and pnpm versions are read from
   mise.toml, the single source of tool versions (pnpm is checksum-verified against mise.lock); the pnpm
-  store is keyed on the project's pnpm-lock.yaml. Input directory names the project (default frontend).
+  store is keyed on the project's pnpm-lock.yaml. Input directory names the project (default frontend-nextjs).
   Output node-version is the version installed.
 inputs:
   directory:
     description: The project to install, a folder of the repository with its own package.json and lockfile.
-    default: frontend
+    default: frontend-nextjs
 outputs:
   node-version:
     description: The Node version taken from mise.toml.

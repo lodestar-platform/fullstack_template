@@ -43,7 +43,7 @@ __pycache__/
 /output/
 /.osv/
 
-# --- Node and browser tests (frontend/ has its own .gitignore as well) ---
+# --- Node and browser tests (frontend-nextjs/ has its own .gitignore as well) ---
 node_modules/
 test-results/
 playwright-report/

@@ -133,9 +133,9 @@ FROM debian:13-slim@sha256:... AS debian-fixes                       # as in Doc
 
 FROM node:26-trixie-slim@sha256:... AS builder
 WORKDIR /app
-COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+COPY frontend-nextjs/package.json frontend-nextjs/pnpm-lock.yaml frontend-nextjs/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY frontend/ ./
+COPY frontend-nextjs/ ./
 ARG VERSION
 ARG VCS_REF
 RUN pnpm run openapi-gen \
@@ -162,7 +162,7 @@ CMD ["server.js"]   # the image's ENTRYPOINT is /nodejs/bin/node
 - **Non-root user** — numeric UID 10001 (distroless has no `appuser`)
 - **Health check** — fetches `/api/healthz` with the bundled Node (no shell or curl), every 10 s with a 5 s timeout
 - **Static assets** — the Next.js server serves `/_next/static` and the `public/` files itself; there is no separate static image. The cache policy is in [Frontend Deployment](./frontend-deployment.md#static-assets).
-- **Deployment id** — the builder stage sets `NEXT_DEPLOYMENT_ID` from the `VERSION` and `VCS_REF` build arguments (`frontend/scripts/deployment-id.mjs`), so a client caught mid-rollout reloads instead of loading a chunk that is gone
+- **Deployment id** — the builder stage sets `NEXT_DEPLOYMENT_ID` from the `VERSION` and `VCS_REF` build arguments (`frontend-nextjs/scripts/deployment-id.mjs`), so a client caught mid-rollout reloads instead of loading a chunk that is gone
 
 ---
 

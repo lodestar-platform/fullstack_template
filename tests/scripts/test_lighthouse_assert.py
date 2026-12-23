@@ -47,7 +47,7 @@ def _run(  # noqa: PLR0913 - one helper, keyword options
     ``raw`` is written as the results file as it is; ``reports`` puts one lhr report in place;
     ``path`` replaces the search path after the fake's folder. The fake leaves ``ran`` when it runs.
     """
-    work = tmp_path / "frontend"
+    work = tmp_path / "frontend-nextjs"
     work.mkdir()
     if reports:
         (work / ".lighthouseci").mkdir()

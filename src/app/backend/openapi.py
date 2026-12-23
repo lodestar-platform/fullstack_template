@@ -2,7 +2,7 @@
 """
 Single source export for the HTTP OpenAPI document.
 
-The committed ``frontend/lib/api/openapi.json`` is a *generated artifact*: a snapshot of
+The committed ``frontend-nextjs/lib/api/openapi.json`` is a *generated artifact*: a snapshot of
 ``FastAPI.openapi()`` for the assembled application — never hand-edited. Regenerating it
 from the backend (the one true source of the API contract) is the only supported way to
 refresh it, so the frontend's auto-generated TypeScript types can never silently drift
@@ -10,7 +10,7 @@ from what the backend actually serves (finding C1 + the OpenAPI drift gate).
 
 Usage
 -----
-    python -m app.backend.openapi dump --output frontend/lib/api/openapi.json
+    python -m app.backend.openapi dump --output frontend-nextjs/lib/api/openapi.json
 
 The matching Make target (``openapi-gen``) regenerates the snapshot and then the frontend
 types; CI runs the same dump and fails the pipeline if the committed snapshot (or the
@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 # Where the committed OpenAPI snapshot lives, relative to the project root. Single source
 # for the frontend's typed API client (the openapi-typescript input).
-FRONTEND_OPENAPI_REL_PATH: str = "frontend/lib/api/openapi.json"
+FRONTEND_OPENAPI_REL_PATH: str = "frontend-nextjs/lib/api/openapi.json"
 
 
 def build_openapi_schema() -> dict[str, Any]:

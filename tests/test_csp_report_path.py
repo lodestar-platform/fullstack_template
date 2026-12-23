@@ -18,9 +18,9 @@ def _read(path: str) -> str:
 
 def test_both_frontends_report_to_the_backends_csp_report_path() -> None:
     backend = csp_report_path(DEFAULT_API_VERSION)
-    next_src = _read("frontend/static-paths.ts")
+    next_src = _read("frontend-nextjs/static-paths.ts")
     api = re.search(r"export const API_PATH = '([^']+)';", next_src)
-    assert api, "frontend/static-paths.ts no longer defines API_PATH"
+    assert api, "frontend-nextjs/static-paths.ts no longer defines API_PATH"
     assert "export const CSP_REPORT_PATH = `${API_PATH}/csp-report`;" in next_src
     astro = re.search(
         r"export const CSP_REPORT_PATH = '([^']+)';",

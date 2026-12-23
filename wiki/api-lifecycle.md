@@ -14,7 +14,7 @@ locally is in [Testing](./testing.md#postgresql-contract-tests-and-the-two-gates
 - **Notice.** Deprecate first, set a sunset date at least one release cycle later, and say so in the
   [changelog](../CHANGELOG.md). A deprecated route keeps working and keeps its behaviour; only headers change.
 - **The gate.** The `api-compat` job runs [oasdiff](https://github.com/oasdiff/oasdiff) on every pull request,
-  comparing the committed snapshot `frontend/lib/api/openapi.json` with the base's (the first parent of the merge
+  comparing the committed snapshot `frontend-nextjs/lib/api/openapi.json` with the base's (the first parent of the merge
   commit the job checks out, which GitHub rebuilds on the current base branch), and fails on any
   error-level breaking change (`oasdiff breaking BASE REVISION --fail-on ERR`, see the
   [breaking-changes catalogue](https://github.com/oasdiff/oasdiff/blob/main/docs/BREAKING-CHANGES.md)).

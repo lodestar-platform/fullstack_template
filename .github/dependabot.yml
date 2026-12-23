@@ -20,7 +20,7 @@ updates:
     commit-message:
       prefix: fix(deps)
   - package-ecosystem: npm
-    directories: [/frontend, /frontend-astro, /docs-site]
+    directories: [/frontend-nextjs, /frontend-astro, /docs-site]
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

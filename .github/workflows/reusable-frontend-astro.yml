@@ -81,7 +81,7 @@ jobs:
   # Advisory, like the Lighthouse job of reusable-frontend.yml: continue-on-error keeps a red job out of the caller's
   # result, and so out of `CI OK`. The budgets (frontend-astro/lighthouserc.json) are the Next.js ones. They run
   # against the static image itself, so the real headers and the real files are what Lighthouse sees. Lighthouse and
-  # the browser come from this folder's own lockfile; nothing here reads `frontend/`, so it can be deleted.
+  # the browser come from this folder's own lockfile; nothing here reads `frontend-nextjs/`, so it can be deleted.
   lighthouse:
     name: Lighthouse CI (advisory)
     needs: checks

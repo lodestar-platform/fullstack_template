@@ -76,7 +76,9 @@ def test_the_jobs_call_the_pnpm_scripts() -> None:
         # A whole command per line, so a shorter script name never matches a longer one.
         lines = [ln.strip() for ln in _runs(jobs[name]).splitlines()]
         assert command in lines, name
-    scripts = (Path(__file__).parents[2] / "frontend" / "package.json").read_text(encoding="utf-8")
+    scripts = (Path(__file__).parents[2] / "frontend-nextjs" / "package.json").read_text(
+        encoding="utf-8"
+    )
     assert '"lint": "eslint . --max-warnings=0"' in scripts
 
 
@@ -84,7 +86,9 @@ def test_eslint_keeps_zero_warnings() -> None:
     """The flag lives in the package.json script, so the job calls the script, not bare eslint."""
     text = (WORKFLOWS / "reusable-frontend.yml").read_text(encoding="utf-8")
     assert "pnpm exec eslint" not in text
-    scripts = (Path(__file__).parents[2] / "frontend" / "package.json").read_text(encoding="utf-8")
+    scripts = (Path(__file__).parents[2] / "frontend-nextjs" / "package.json").read_text(
+        encoding="utf-8"
+    )
     assert "--max-warnings=0" in next(ln for ln in scripts.splitlines() if '"lint":' in ln)
 
 
@@ -107,7 +111,7 @@ def test_coverage_gate_is_not_restated() -> None:
     for word in ("threshold", "--coverage.", "fail_under", "fail-under"):
         assert word not in text, word
     # The gates live in the vitest configs, so they must still be there.
-    frontend = Path(__file__).parents[2] / "frontend"
+    frontend = Path(__file__).parents[2] / "frontend-nextjs"
     src = (frontend / "vitest.config.ts").read_text(encoding="utf-8")
     block = re.search(r"thresholds:\s*\{(.*?)\}", src, re.DOTALL)
     assert block
@@ -128,7 +132,9 @@ def test_the_coverage_run_is_blocking_and_covers_the_whole_suite() -> None:
     assert "pnpm run test:coverage" in runs
     assert "|| true" not in runs
     assert "continue-on-error" not in job
-    scripts = (Path(__file__).parents[2] / "frontend" / "package.json").read_text(encoding="utf-8")
+    scripts = (Path(__file__).parents[2] / "frontend-nextjs" / "package.json").read_text(
+        encoding="utf-8"
+    )
     line = next(ln for ln in scripts.splitlines() if '"test:coverage":' in ln)
     assert "--coverage" in line
     assert "--config" not in line, "it must use the default config, which runs every test"
@@ -234,13 +240,13 @@ def _run_filter(
         ("src/app/backend/main.py", True, False),
         ("tests/unit/test_x.py", True, False),
         ("pyproject.toml", True, False),
-        ("frontend/lib/api/openapi.json", True, True),
-        ("frontend/app/page.tsx", False, True),
-        ("frontend/pnpm-lock.yaml", True, True),
-        ("frontend/pnpm-workspace.yaml", True, True),
+        ("frontend-nextjs/lib/api/openapi.json", True, True),
+        ("frontend-nextjs/app/page.tsx", False, True),
+        ("frontend-nextjs/pnpm-lock.yaml", True, True),
+        ("frontend-nextjs/pnpm-workspace.yaml", True, True),
         ("docs-site/pnpm-workspace.yaml", True, False),
         ("docs-site/pnpm-lock.yaml", True, False),
-        ("frontend/package.json", True, True),
+        ("frontend-nextjs/package.json", True, True),
         (".devcontainer/devcontainer.json", True, False),
         ("renovate.json5", True, False),
         (".pr_agent.toml", True, False),
@@ -255,13 +261,13 @@ def _run_filter(
         ("agent/skills/quality-gates/SKILL.md", True, False),
         ("docs-site/site.json", True, False),
         ("docs-site/src/content/docs/architecture.md", True, False),
-        ("frontend/.node-version", True, True),
-        ("frontend/.nvmrc", True, True),
-        ("frontend/static-paths.ts", True, True),
-        ("frontend/lighthouserc.json", True, True),
-        ("frontend/playwright.config.ts", True, True),
-        ("frontend/vitest.unit.config.ts", True, True),
-        ("frontend/e2e/a11y.spec.ts", True, True),
+        ("frontend-nextjs/.node-version", True, True),
+        ("frontend-nextjs/.nvmrc", True, True),
+        ("frontend-nextjs/static-paths.ts", True, True),
+        ("frontend-nextjs/lighthouserc.json", True, True),
+        ("frontend-nextjs/playwright.config.ts", True, True),
+        ("frontend-nextjs/vitest.unit.config.ts", True, True),
+        ("frontend-nextjs/e2e/a11y.spec.ts", True, True),
         ("Makefile", True, True),
         (".github/workflows/ci.yml", True, True),
         ("scripts/tools.sh", True, True),
@@ -292,14 +298,14 @@ def test_pull_request_paths_map_to_outputs(
         ("frontend-astro/src/lib/api/openapi.json", True, False, True),
         ("frontend-astro/scripts/server-config.mjs", True, False, True),
         ("frontend-astro/server/go.mod", True, False, True),
-        # What the static site's Lighthouse job builds and runs; frontend/'s pins do not matter.
+        # What the static site's Lighthouse job builds and runs; the Next.js pins do not matter.
         ("Dockerfile.frontend-astro", True, False, True),
         ("tests/utils/wait_for_service.py", True, False, True),
-        ("frontend/package.json", True, True, False),
-        ("frontend/lighthouserc.json", True, True, False),
+        ("frontend-nextjs/package.json", True, True, False),
+        ("frontend-nextjs/lighthouserc.json", True, True, False),
         ("frontend-astro/server/go.sum", True, False, True),
         ("tests/contracts/frontend.yaml", True, False, True),
-        ("frontend/app/page.tsx", False, True, False),
+        ("frontend-nextjs/app/page.tsx", False, True, False),
         ("Makefile", True, True, True),
         (".github/workflows/ci.yml", True, True, True),
         ("mise.lock", True, True, True),
@@ -323,7 +329,7 @@ def test_pull_request_paths_map_to_the_astro_output(
     [
         ("Dockerfile.backend", True),
         ("src/app/main.py", True),
-        ("frontend/app/page.tsx", True),
+        ("frontend-nextjs/app/page.tsx", True),
         ("frontend-astro/server/go.mod", True),
         ("frontend-astro/server/go.sum", True),
         ("frontend-astro/scripts/prune-lockfile.mjs", True),
@@ -406,7 +412,7 @@ def test_integration_job_uploads_its_report_only_on_failure() -> None:
     ups = failure_uploads(_jobs()["integration"])
     assert len(ups) == 1
     assert "junit-coverage.xml" in ups[0]["with"]["path"]
-    assert "frontend/coverage/" in ups[0]["with"]["path"]
+    assert "frontend-nextjs/coverage/" in ups[0]["with"]["path"]
 
 
 def test_unit_job_uploads_its_report_only_on_failure() -> None:
@@ -419,7 +425,7 @@ def test_unit_job_uploads_its_report_only_on_failure() -> None:
 
 
 def _frontend_json() -> dict[str, Any]:
-    path = Path(__file__).parents[2] / "frontend" / "package.json"
+    path = Path(__file__).parents[2] / "frontend-nextjs" / "package.json"
     return cast("dict[str, Any]", json.loads(path.read_text(encoding="utf-8")))
 
 
@@ -443,7 +449,7 @@ def test_a11y_job_is_blocking_scoped_and_reaches_ci_ok() -> None:
 
 
 def test_a11y_script_runs_the_spec_against_the_built_app() -> None:
-    root = Path(__file__).parents[2] / "frontend"
+    root = Path(__file__).parents[2] / "frontend-nextjs"
     assert _frontend_json()["scripts"]["test:a11y"] == (
         "E2E_START_SERVER=1 playwright test e2e/a11y.spec.ts"
     )
@@ -497,7 +503,7 @@ def test_lighthouse_job_is_advisory_and_not_a_blocking_gate() -> None:
 
 
 def test_lighthouse_budgets_cover_categories_and_bytes() -> None:
-    path = Path(__file__).parents[2] / "frontend" / "lighthouserc.json"
+    path = Path(__file__).parents[2] / "frontend-nextjs" / "lighthouserc.json"
     config = json.loads(path.read_text(encoding="utf-8"))["ci"]
     assertions = config["assert"]["assertions"]
     for category in ("performance", "accessibility", "best-practices", "seo"):
@@ -522,7 +528,7 @@ def test_the_quality_gate_tools_are_pinned_exactly() -> None:
         ("Dockerfile.frontend-astro", True),
         ("Dockerfile.backend", False),
         ("mise.toml", True),
-        ("frontend/app/page.tsx", False),
+        ("frontend-nextjs/app/page.tsx", False),
     ],
 )
 def test_pull_request_paths_map_to_the_pins_output(

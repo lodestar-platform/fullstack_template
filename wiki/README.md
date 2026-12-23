@@ -109,7 +109,7 @@ flowchart TB
 │   │   └── logging/            # Audit logging
 │   └── utils/                  # API versioning, validators
 │
-├── frontend/                   # Next.js 16 frontend
+├── frontend-nextjs/            # Next.js 16 frontend
 │   ├── app/                    # App Router pages & layouts
 │   ├── components/             # Shared UI components
 │   ├── features/items/         # Item CRUD feature module

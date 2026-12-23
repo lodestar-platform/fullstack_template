@@ -56,7 +56,7 @@ def test_the_path_filter_covers_the_chart_the_bootstrap_and_the_images(tmp_path:
     hits = (
         *deployed,
         "src/x.py",
-        "frontend/x",
+        "frontend-nextjs/x",
         "frontend-astro/x",
         "tests/contracts/frontend.yaml",
         "tools/kind-nodes.tsv",
@@ -200,12 +200,12 @@ def test_one_newest_job_runs_the_static_frontend_and_the_others_keep_nextjs() ->
     assert _where("rolling") == {("newest", "astro")}
     env = _kind()["env"]
     assert env["KIND_FRONTEND"] == "${{ matrix.frontend || 'nextjs' }}"
-    folder = "matrix.frontend == 'astro' && 'frontend-astro' || 'frontend'"
+    folder = "matrix.frontend == 'astro' && 'frontend-astro' || 'frontend-nextjs'"
     assert env["FRONTEND_DIR"] == "${{ " + folder + " }}"
     assert _step_named("Rolling update")["run"] == "make kind-rolling-update-test"
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     assert "$(if $(KIND_FRONTEND),--frontend $(KIND_FRONTEND))" in makefile
-    assert "$(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend)" in makefile
+    assert "$(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend-nextjs)" in makefile
 
 
 def test_every_suite_has_one_step_in_file_order_gated_on_its_membership() -> None:
@@ -339,7 +339,7 @@ def test_playwright_is_installed_as_the_live_workflow_installs_it() -> None:
         step = _step(name)
         theirs = next(s for s in live if s.get("name") == name)
         assert step["run"] == theirs["run"]
-        assert theirs["working-directory"] == "frontend"
+        assert theirs["working-directory"] == "frontend-nextjs"
         assert step["working-directory"] == "${{ env.FRONTEND_DIR }}"
     assert "node" in next(ln for ln in _runs().splitlines() if "scripts/tools.sh install" in ln)
     only = "contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')"

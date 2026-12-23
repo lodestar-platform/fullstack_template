@@ -37,8 +37,8 @@ defined once, as `edge.routes` (the backend paths, and everything else to the fr
 
 ## Links
 
-- [`frontend/next.config.ts`](../../frontend/next.config.ts),
-  [`frontend/scripts/deployment-id.mjs`](../../frontend/scripts/deployment-id.mjs)
+- [`frontend/next.config.ts`](../../frontend-nextjs/next.config.ts),
+  [`frontend/scripts/deployment-id.mjs`](../../frontend-nextjs/scripts/deployment-id.mjs)
 - [Infrastructure: the routes list](../infrastructure.md#the-routes-list),
   [where the former nginx practices live now](../infrastructure.md#where-the-former-nginx-practices-live-now)
 - [Frontend deployment: static assets](../frontend-deployment.md#static-assets)

@@ -52,14 +52,16 @@ def test_the_build_derives_the_deployment_id_from_the_version_and_the_commit() -
 def test_the_version_files_and_engines_follow_the_pin() -> None:
     pin = _pinned_node_version()
     for name in (".nvmrc", ".node-version"):
-        assert (ROOT / "frontend" / name).read_text(encoding="utf-8").strip() == pin
-    engines = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))["engines"]
+        assert (ROOT / "frontend-nextjs" / name).read_text(encoding="utf-8").strip() == pin
+    engines = json.loads((ROOT / "frontend-nextjs/package.json").read_text(encoding="utf-8"))[
+        "engines"
+    ]
     major = int(pin.split(".")[0])
     assert engines["node"] == f">={major} <{major + 1}"
 
 
 def test_package_manager_is_the_pinned_pnpm() -> None:
-    for project in kept(("frontend", "frontend-astro", "docs-site")):
+    for project in kept(("frontend-nextjs", "frontend-astro", "docs-site")):
         package = json.loads((ROOT / project / "package.json").read_text(encoding="utf-8"))
         assert package["packageManager"] == f"pnpm@{pinned('pnpm')}", project
 
@@ -126,8 +128,8 @@ def test_every_pnpm_runner_installs_the_lockfile_as_it_is() -> None:
     builder = _stage_text("builder")
     assert "&& pnpm install --frozen-lockfile\n" in builder
     assert (
-        "COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./"
-        in builder
+        "COPY frontend-nextjs/package.json frontend-nextjs/pnpm-lock.yaml"
+        " frontend-nextjs/pnpm-workspace.yaml ./" in builder
     )
     for path in [ROOT / "Dockerfile.frontend", *sorted((ROOT / ".github").rglob("*.yml"))]:
         text = path.read_text(encoding="utf-8")

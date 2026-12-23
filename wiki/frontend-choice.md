@@ -8,7 +8,7 @@ runs: `nextjs` (the default), `astro`, or `none` (the API alone).
 | You are building | Use | Why |
 |---|---|---|
 | Content, landing or documentation pages with little interaction | Astro (`frontend-astro/`) | Prebuilt HTML; `/` ships no JavaScript |
-| A per-user application: sessions, server-side data, pages that differ per request | Next.js (`frontend/`) | Server rendering, and a server that passes the identity on to the API |
+| A per-user application: sessions, server-side data, pages that differ per request | Next.js (`frontend-nextjs/`) | Server rendering, and a server that passes the identity on to the API |
 | An API with no user interface | `none` | No frontend Pods at all |
 
 The static site never calls the backend from the server. The browser calls `/api` through the edge.
@@ -61,11 +61,11 @@ sed -i.bak \
   -e 's/ or \$k == "frontend-astro"//' \
   -e 's/frontend, frontend-astro, live/frontend, live/' \
   .github/workflows/ci.yml
-sed -i.bak '/^  # The same proofs for the static frontend/,$d' .github/workflows/reusable-live.yml
+sed -i.bak '/^  # The same proofs for the static frontend /,$d' .github/workflows/reusable-live.yml
 sed -i.bak \
   -e '/# The static frontend (frontend\.kind astro/,/suites: \[live, e2e, csp, shutdown, rolling\]/d' \
   -e 's/\${{ matrix\.frontend || .nextjs. }}/nextjs/' \
-  -e 's/\${{ matrix\.frontend == .astro. .*}}/frontend/' \
+  -e 's/\${{ matrix\.frontend == .astro. .*}}/frontend-nextjs/' \
   .github/workflows/reusable-kind.yml
 sed -i.bak '/# The static site holds its own copy/,/directory: frontend-astro$/d' .github/workflows/reusable-frontend.yml
 sed -i.bak '/^  - id: frontend-astro$/,/^  - id: waf$/{/^  - id: waf$/!d;}' .github/container-images.yml

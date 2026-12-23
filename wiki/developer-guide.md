@@ -126,7 +126,7 @@ The uv workflow (lock, sync, upgrades, the 7-day rule) is in [Getting started](.
 
 ## Frontend Commands
 
-All frontend commands are run from the `frontend/` directory:
+All frontend commands are run from the `frontend-nextjs/` directory:
 
 | Command | Description |
 |---------|-------------|
@@ -274,7 +274,7 @@ pnpm run dev
 pnpm run typecheck
 
 # Run a single test file
-pnpm exec vitest run frontend/lib/config.test.ts
+pnpm exec vitest run frontend-nextjs/lib/config.test.ts
 
 # Run tests in watch mode
 pnpm exec vitest
@@ -333,10 +333,10 @@ app.include_router(new_feature.router, prefix=f"/api/{API_VERSION}")
 
 ### Frontend
 
-1. **Create API endpoint** in `frontend/lib/api/endpoints.ts`
-2. **Create React Query hook** in `frontend/lib/hooks/`
-3. **Create page** in `frontend/app/your-feature/page.tsx`
-4. **Create components** in `frontend/features/your-feature/components/`
+1. **Create API endpoint** in `frontend-nextjs/lib/api/endpoints.ts`
+2. **Create React Query hook** in `frontend-nextjs/lib/hooks/`
+3. **Create page** in `frontend-nextjs/app/your-feature/page.tsx`
+4. **Create components** in `frontend-nextjs/features/your-feature/components/`
 5. **Add tests** for components, hooks, and API functions
 
 ---
@@ -346,7 +346,7 @@ app.include_router(new_feature.router, prefix=f"/api/{API_VERSION}")
 Follow the existing `items` feature as a template:
 
 ```
-frontend/features/your-feature/
+frontend-nextjs/features/your-feature/
 ├── components/
 │   ├── YourFeatureList.tsx
 │   └── YourFeatureForm.tsx

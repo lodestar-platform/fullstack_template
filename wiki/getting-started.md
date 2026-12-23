@@ -319,7 +319,7 @@ These steps are for Next.js, the default. [Choosing a frontend](./frontend-choic
 ### 1. Install Dependencies
 
 ```bash
-cd frontend
+cd frontend-nextjs
 pnpm install --frozen-lockfile
 ```
 
@@ -359,7 +359,7 @@ Run each service in its own terminal. Two terminals minimum (backend + frontend)
 ### Terminal 2 — Frontend
 
 ```bash
-cd frontend
+cd frontend-nextjs
 pnpm run dev
 # Frontend at http://127.0.0.1:3000
 ```

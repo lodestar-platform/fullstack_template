@@ -64,7 +64,7 @@ flowchart TB
 ## Project Layout
 
 ```
-frontend/
+frontend-nextjs/
 ├── app/                        # Next.js App Router
 │   ├── (ui)/                   # Route group (not in URL)
 │   │   ├── global-header.tsx   # Navigation header
@@ -372,7 +372,7 @@ flowchart LR
 
 ### pnpm overrides
 
-`frontend/pnpm-workspace.yaml` keeps only the overrides still needed; recheck them after a major bump (remove one, run `pnpm install`, read `pnpm why <name>` and `pnpm audit`):
+`frontend-nextjs/pnpm-workspace.yaml` keeps only the overrides still needed; recheck them after a major bump (remove one, run `pnpm install`, read `pnpm why <name>` and `pnpm audit`):
 
 | Override | Why it stays |
 |----------|--------------|

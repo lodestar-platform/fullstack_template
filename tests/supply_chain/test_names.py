@@ -40,12 +40,12 @@ UPPER_ROOT = {
 }  # fmt: skip
 UPPER_ANYWHERE = {"README.md"}
 # The tools own the names under these trees (Next.js, Astro).
-OWN_RULES = ("frontend/", "frontend-astro/", "docs-site/")
+OWN_RULES = ("frontend-nextjs/", "frontend-astro/", "docs-site/")
 CHECKED = {"sh", "bats", "py", "yml", "yaml", "md", "json", "toml", "tpl", "txt"}
 CHECKED |= {"tf", "hcl", "tsv", "mjs", "ts", "tsx", "mts", "cts"}  # N2.4, N6.6, N13.2
-# N2.4 and N13.2: TypeScript modules are kebab-case, components PascalCase. frontend/ and docs-site/
-# follow their frameworks otherwise (Next.js route folders, Astro pages), a known gap: only these
-# file types are checked there.
+# N2.4 and N13.2: TypeScript modules are kebab-case, components PascalCase. frontend-nextjs/ and
+# docs-site/ follow their frameworks otherwise (Next.js route folders, Astro pages), a known gap:
+# only these file types are checked there.
 OWN_CHECKED = {"ts", "tsx", "mts", "mjs"}
 PASCAL = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 # Kebab-case words of two letters or more that stand for a longer word (N1, "Abbreviations").
@@ -175,7 +175,7 @@ def read(root: Path, rel: str) -> list[str]:
 
 
 def own_tree_violations(name: str, rel: str, ext: str) -> list[Violation]:
-    """frontend/ and docs-site/: TypeScript module names only (N2.4, N13.2)."""
+    """frontend-nextjs/ and docs-site/: TypeScript module names only (N2.4, N13.2)."""
     if ext not in OWN_CHECKED:
         return []
     first, *rest = name.split(".")
@@ -930,12 +930,14 @@ def test_hcl_tsv_and_mjs_names_are_checked_and_typescript_follows_its_rule() -> 
     assert names("tools/Bad_Name.tsv", "infra/Bad.hcl", "scripts/Bad_one.mjs") == [
         "tools/Bad_Name.tsv", "infra/Bad.hcl", "scripts/Bad_one.mjs",
     ]  # fmt: skip
-    assert names("frontend/lib/useHealth.ts", "frontend/components/ConfirmModal.ts") == [
-        "frontend/lib/useHealth.ts", "frontend/components/ConfirmModal.ts",
-    ]  # fmt: skip
-    assert names("frontend/components/ConfirmModal.tsx", "frontend/lib/query.test.tsx") == []
+    wrong = ["frontend-nextjs/lib/useHealth.ts", "frontend-nextjs/components/ConfirmModal.ts"]
+    assert names(*wrong) == wrong
+    assert (
+        names("frontend-nextjs/components/ConfirmModal.tsx", "frontend-nextjs/lib/query.test.tsx")
+        == []
+    )
     assert names("scripts/Bad_one.ts", "tools/Bad.tsx", "tools/Bad.mts", "tools/Bad.cts") == [
         "scripts/Bad_one.ts", "tools/Bad.tsx", "tools/Bad.mts", "tools/Bad.cts",
     ]  # fmt: skip
     assert names("scripts/good-one.ts", "tools/good.cts") == []
-    assert names("frontend/app/(ui)/page.tsx", "frontend/README.md") == []
+    assert names("frontend-nextjs/app/(ui)/page.tsx", "frontend-nextjs/README.md") == []

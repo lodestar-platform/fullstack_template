@@ -13,7 +13,7 @@ blockExoticSubdeps: true
 
 # Fail when a package's trust evidence drops (for example from provenance to none) against its earlier releases.
 trustPolicy: no-downgrade
-# Each entry is reviewed (tests/supply_chain/test_pnpm_config.py holds the list), the same as frontend/'s.
+# Each entry is reviewed (tests/supply_chain/test_pnpm_config.py holds the list), the same as frontend-nextjs/'s.
 trustPolicyExclude:
   # Published without provenance while the earlier line had it (the Chrome-versioned line, via @lhci/cli).
   - chromium-bidi@157.0.8090-0

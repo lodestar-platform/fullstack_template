@@ -59,17 +59,17 @@ setup() {
 # merge_with SNAPSHOT: branch `base` holds the base snapshot, branch `pr` holds SNAPSHOT, HEAD merges pr into base.
 merge_with() {
   R="${BATS_TEST_TMPDIR}/repo"
-  mkdir -p "${R}/scripts/ci" "${R}/scripts/lib" "${R}/frontend/lib/api"
+  mkdir -p "${R}/scripts/ci" "${R}/scripts/lib" "${R}/frontend-nextjs/lib/api"
   cp "${SCRIPT}" "${R}/scripts/ci/oasdiff.sh"
   cp "${REPO_ROOT}/scripts/lib/common.sh" "${R}/scripts/lib/common.sh"
   git -C "${R}" init -q -b base
   git -C "${R}" config user.email t@example.invalid
   git -C "${R}" config user.name t
-  if [ -z "${NO_BASE_SNAPSHOT:-}" ]; then cp "${FIX}/openapi-base.json" "${R}/frontend/lib/api/openapi.json"; fi
+  if [ -z "${NO_BASE_SNAPSHOT:-}" ]; then cp "${FIX}/openapi-base.json" "${R}/frontend-nextjs/lib/api/openapi.json"; fi
   git -C "${R}" add -A
   git -C "${R}" commit -q -m base --allow-empty
   git -C "${R}" checkout -q -b pr
-  cp "$1" "${R}/frontend/lib/api/openapi.json"
+  cp "$1" "${R}/frontend-nextjs/lib/api/openapi.json"
   git -C "${R}" add -A
   git -C "${R}" commit -q -m change --allow-empty
   git -C "${R}" checkout -q base
@@ -111,7 +111,7 @@ merge_with() {
   NO_BASE_SNAPSHOT=1 merge_with "${FIX}/openapi-base.json"
   PATH="${REPO_ROOT}/.tools/bin:${PATH}" run bash "${R}/scripts/ci/oasdiff.sh"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"has no frontend/lib/api/openapi.json yet"* ]]
+  [[ "${output}" == *"has no frontend-nextjs/lib/api/openapi.json yet"* ]]
 }
 
 # ---- a check that checked nothing fails ----
@@ -135,9 +135,9 @@ merge_with() {
 
 @test "pull request: a snapshot path that exists in neither commit fails and names the path" {
   merge_with "${FIX}/openapi-base.json"
-  OPENAPI_SNAPSHOT=frontend/lib/api/typo.json PATH="${REPO_ROOT}/.tools/bin:${PATH}" run bash "${R}/scripts/ci/oasdiff.sh"
+  OPENAPI_SNAPSHOT=frontend-nextjs/lib/api/typo.json PATH="${REPO_ROOT}/.tools/bin:${PATH}" run bash "${R}/scripts/ci/oasdiff.sh"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"frontend/lib/api/typo.json"* ]]
+  [[ "${output}" == *"frontend-nextjs/lib/api/typo.json"* ]]
 }
 
 @test "pull request: a base tree that cannot be read fails with git's message" {
@@ -204,7 +204,7 @@ merge_with() {
 
 @test "pull request: a snapshot path with a leading ./ still finds the breaking change" {
   merge_with "${FIX}/openapi-breaking.json"
-  OPENAPI_SNAPSHOT=./frontend/lib/api/openapi.json PATH="${REPO_ROOT}/.tools/bin:${PATH}" run bash "${R}/scripts/ci/oasdiff.sh"
+  OPENAPI_SNAPSHOT=./frontend-nextjs/lib/api/openapi.json PATH="${REPO_ROOT}/.tools/bin:${PATH}" run bash "${R}/scripts/ci/oasdiff.sh"
   [ "${status}" -eq 1 ]
   [[ "${output}" != *"skipped"* ]]
 }

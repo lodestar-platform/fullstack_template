@@ -47,7 +47,7 @@ pytestmark = [
     ),
 ]
 
-_ROOT = Path(os.getenv("FRONTEND_ROOT", Path(__file__).resolve().parents[2] / "frontend"))
+_ROOT = Path(os.getenv("FRONTEND_ROOT", Path(__file__).resolve().parents[2] / "frontend-nextjs"))
 _SVG = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 _FILES = {
     "a/b.svg": _SVG,
@@ -187,7 +187,7 @@ def test_a_proxied_text_file_is_revalidated(server: httpx.Client, path: str) -> 
 
 
 # Every response Next.js generates carries nosniff, X-Frame-Options DENY and exactly one
-# Content-Security-Policy (the exemptions are in frontend/static-paths.ts): the
+# Content-Security-Policy (the exemptions are in frontend-nextjs/static-paths.ts): the
 # static set's `default-src 'none'` (set by the headers rule) or the page policy (set by the proxy).
 # Look-alike paths that are not static fall to the page policy.
 _STATIC = "static"
@@ -261,7 +261,7 @@ def test_a_docs_path_ending_in_an_image_extension_keeps_the_backends_one_policy(
 
 
 # Next.js's own 308 normalisation redirects are exempt from the headers above; the reason is in
-# frontend/static-paths.ts. This pins that they stay nothing but a redirect.
+# frontend-nextjs/static-paths.ts. This pins that they stay nothing but a redirect.
 @pytest.mark.parametrize("path", ["//t.svg", "/a.svg/", "/_next/image/", "//favicon.ico"])
 def test_next_builtin_redirects_stay_bare_redirects(server: httpx.Client, path: str) -> None:
     # The raw path, as sent: httpx would read a leading `//` as a host.
@@ -340,7 +340,7 @@ def _generated_paths(backend: list[str]) -> list[str]:
 
 
 def _exempt_redirect(res: httpx.Response) -> bool:
-    """Next.js's own 308 normalisation redirect (see frontend/static-paths.ts)."""
+    """Next.js's own 308 normalisation redirect (see frontend-nextjs/static-paths.ts)."""
     return (
         res.status_code == status.HTTP_308_PERMANENT_REDIRECT
         and bool(res.headers.get("location"))
@@ -383,7 +383,7 @@ def test_generated_paths_all_carry_one_policy_and_backend_paths_reach_the_backen
 
 @pytest.mark.parametrize("path", ["/", "/api/v1/x.svg", "/t.svg"])
 def test_trace_returns_no_page(server: httpx.Client, path: str) -> None:
-    """TRACE is exempt (see frontend/static-paths.ts) only while it carries no page."""
+    """TRACE is exempt (see frontend-nextjs/static-paths.ts) only while it carries no page."""
     res = server.request("TRACE", path)
     if len(res.headers.get_list("content-security-policy")) == 1:
         assert res.headers.get("x-frame-options") == "DENY"

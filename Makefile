@@ -294,15 +294,15 @@ mypy-check:
 # -------------------------------------------------------------------
 # OpenAPI single source (backend -> committed snapshot -> frontend typed client)
 # -------------------------------------------------------------------
-# The committed frontend/lib/api/openapi.json is a *generated artifact* — a snapshot of
+# The committed frontend-nextjs/lib/api/openapi.json is a *generated artifact* — a snapshot of
 # FastAPI's app.openapi() for the assembled backend, which is the one true source of the
 # API contract. Regenerating it (then the TypeScript types) is the only supported way to
 # refresh it, so the frontend client can never silently drift from what the backend serves.
 openapi-gen:
-	$(PYTHON) -m app.backend.openapi dump --output frontend/lib/api/openapi.json
-	cd frontend && $(PNPM) run openapi-gen
+	$(PYTHON) -m app.backend.openapi dump --output frontend-nextjs/lib/api/openapi.json
+	cd frontend-nextjs && $(PNPM) run openapi-gen
 	if [ -d frontend-astro ]; then \
-		cp frontend/lib/api/openapi.json frontend-astro/src/lib/api/openapi.json && \
+		cp frontend-nextjs/lib/api/openapi.json frontend-astro/src/lib/api/openapi.json && \
 		cd frontend-astro && $(PNPM) run openapi-gen; \
 	fi
 
@@ -311,14 +311,14 @@ openapi-gen:
 # frontend (each holds its own copy of both files).
 openapi-drift-check:
 	@tmp=$$(mktemp -d); \
-	for project in frontend $(wildcard frontend-astro); do \
+	for project in frontend-nextjs $(wildcard frontend-astro); do \
 		if [ ! -x "$$project/node_modules/.bin/openapi-typescript" ]; then \
 			echo "OpenAPI drift check: $$project has no openapi-typescript. Run 'pnpm install' in $$project." >&2; exit 1; \
 		fi; \
 	done; \
 	$(PYTHON) -m app.backend.openapi dump --output "$$tmp/openapi.json" || exit 1; \
-	for project in frontend $(wildcard frontend-astro); do \
-		if [ "$$project" = frontend ]; then api=lib/api; else api=src/lib/api; fi; \
+	for project in frontend-nextjs $(wildcard frontend-astro); do \
+		if [ "$$project" = frontend-nextjs ]; then api=lib/api; else api=src/lib/api; fi; \
 		if ! diff -u "$$project/$$api/openapi.json" "$$tmp/openapi.json"; then \
 			echo "OpenAPI drift: $$project/$$api/openapi.json is out of date." >&2; \
 			echo "Run 'make openapi-gen' to regenerate it from the backend." >&2; exit 1; \
@@ -396,7 +396,7 @@ ci-replay:
 # the pinned helm-unittest plugin through HELM_PLUGINS.
 export PATH := $(CURDIR)/.tools/bin:$(PATH)
 export HELM_PLUGINS := $(CURDIR)/.tools/helm-plugins
-# pnpm (frontend/ and docs-site/): its store and cache are set in each pnpm-workspace.yaml; its state file (the
+# pnpm (frontend-nextjs/ and docs-site/): its store and cache are set in each pnpm-workspace.yaml; its state file (the
 # update check) can only be moved by the environment, so it goes to .tools too, never under $HOME.
 PNPM := env XDG_STATE_HOME=$(CURDIR)/.tools/pnpm/state pnpm
 
@@ -844,7 +844,7 @@ kind-smoke:
 	scripts/ci/kind-forward.sh $(MAKE) smoke-test
 
 kind-e2e:
-	cd $(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend) && ../scripts/ci/kind-forward.sh \
+	cd $(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend-nextjs) && ../scripts/ci/kind-forward.sh \
 	  $(if $(filter astro,$(KIND_FRONTEND)),sh -c ': "$${E2E_TARGET_URL:?the release on fst does not run the static frontend}"; exec "$$@"' sh) $(PNPM) run test:e2e
 
 kind-zap:

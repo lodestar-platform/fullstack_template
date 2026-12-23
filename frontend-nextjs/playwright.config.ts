@@ -65,7 +65,7 @@ export default defineConfig({
   timeout: 30_000,
   use: {
     // Target the Next.js frontend, the single entry point. It serves the app routes and forwards /api/v1, /api/docs and
-    // /api/openapi.json to the backend (see frontend/proxy.ts). The port follows the running stack (see
+    // /api/openapi.json to the backend (see frontend-nextjs/proxy.ts). The port follows the running stack (see
     // resolveFrontendPort).
     baseURL,
     // Traces keep request headers, so they are only recorded on a retry after a failure. The CI

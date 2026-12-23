@@ -180,7 +180,7 @@ def test_every_name_based_rule_is_scoped_to_the_file_that_names_it() -> None:
             {"mise", "npm"},
             {
                 "mise.toml",
-                "frontend/package.json",
+                "frontend-nextjs/package.json",
                 "frontend-astro/package.json",
                 "docs-site/package.json",
             },

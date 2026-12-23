@@ -8,7 +8,7 @@ import pytest
 
 from tests.utils.static_paths import parse_backend_paths
 
-_REAL = Path(__file__).resolve().parents[2] / "frontend" / "static-paths.ts"
+_REAL = Path(__file__).resolve().parents[2] / "frontend-nextjs" / "static-paths.ts"
 
 
 def _src(body: str) -> str:
