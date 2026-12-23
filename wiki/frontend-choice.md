@@ -62,7 +62,7 @@ sed -i.bak \
   -e 's/\${{ matrix\.frontend || .nextjs. }}/nextjs/' \
   -e 's/\${{ matrix\.frontend == .astro. .*}}/frontend/' \
   .github/workflows/reusable-kind.yml
-sed -i.bak '/# The static site holds its own copy/,/directory: frontend-astro/d' .github/workflows/reusable-frontend.yml
+sed -i.bak '/# The static site holds its own copy/,/directory: frontend-astro$/d' .github/workflows/reusable-frontend.yml
 # The image: the release matrix, the deploy lists, the scans, the signature list, updates and hooks.
 sed -i.bak '/^  - id: frontend-astro$/,/^  - id: waf$/{/^  - id: waf$/!d;}' .github/container-images.yml
 sed -i.bak 's/,frontend-astro,/,/' .github/workflows/deploy.yml .github/workflows/preview.yml

@@ -25,7 +25,8 @@ copy="${work}/copy"
 git clone -q "${tree}" "${copy}"
 for d in .tools .venv; do
   [[ ! -e "${tree}/${d}" ]] || {
-    ln -s "${tree}/${d}" "${copy}/${d}"; echo "/${d}" >>"${copy}/.git/info/exclude"
+    ln -s "${tree}/${d}" "${copy}/${d}"
+    echo "/${d}" >>"${copy}/.git/info/exclude"
   }
 done
 cd "${copy}"
