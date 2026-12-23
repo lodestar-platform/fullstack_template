@@ -13,10 +13,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO / "infra/security/generate-vex.sh"
 LIST_FILE = REPO / "infra/security/local/vex-not-affected.json"
+IMAGE_IDS: list[str] = [
+    i["id"]
+    for i in yaml.safe_load((REPO / ".github/container-images.yml").read_text())["images"]
+]
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 # Found before any PATH change: the shim below runs it for every call but the script's day.
 REAL_DATE: str = shutil.which("date") or "/bin/date"
@@ -90,6 +95,7 @@ def _run_full(
     raw_list: str | None = None,
     report: dict[str, Any] | None = None,
     raw_report: str | None = None,
+    image: str = "backend",
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, Any]]]:
     grype = tmp_path / "out/grype"
     grype.mkdir(parents=True)
@@ -102,10 +108,11 @@ def _run_full(
             ],
             "ignoredMatches": [_match("CVE-2026-0004", "node", ["22.1"])],
         }
-    gj = grype / "backend.image.vuln.grype.json"
+    gj = grype / f"{image}.image.vuln.grype.json"
     gj.write_text(raw_report if raw_report is not None else json.dumps(report))
-    (tmp_path / "digests.env").write_text(f"BACKEND_IMAGE_DIGEST={DIGEST}\n")
-    (tmp_path / "scan.env").write_text("BACKEND_IMAGE=ghcr.io/o/r/backend:v1\n")
+    key = image.upper().replace("-", "_")  # as reusable-build.yml writes it
+    (tmp_path / "digests.env").write_text(f"{key}_IMAGE_DIGEST={DIGEST}\n")
+    (tmp_path / "scan.env").write_text(f"{key}_IMAGE=ghcr.io/o/r/{image}:v1\n")
     lst = tmp_path / "list.json"
     lst.write_text(raw_list if raw_list is not None else json.dumps(entries or []))
     env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "LIB_TS": "0", "VEX_NOT_AFFECTED_LIST": str(lst)}
@@ -290,6 +297,16 @@ def test_action_text_without_a_package_name(
     p, stmts = _run_full(tmp_path, report={"matches": [m]})
     assert p.returncode == 0, p.stderr
     assert stmts[0]["action_statement"] == expected
+
+
+@pytest.mark.parametrize("image", IMAGE_IDS)
+def test_every_built_image_gets_its_statements(tmp_path: Path, image: str) -> None:
+    """An id may hold a hyphen (frontend-astro), which no shell variable name may."""
+    p, stmts = _run_full(tmp_path, image=image)
+    assert p.returncode == 0, p.stderr
+    assert "no immutable digest" not in p.stderr + p.stdout
+    want = f"pkg:oci/{image}@{DIGEST}?repository_url=o/r/{image}&tag=v1"
+    assert {s["products"][0]["@id"] for s in stmts} == {want}
 
 
 def test_default_list_is_an_empty_json_array() -> None:
