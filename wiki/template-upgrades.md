@@ -5,7 +5,7 @@ repository is ordinary Git, and an upgrade is a merge or a cherry-pick from the 
 Upgrading list ([ADR-0039](./adr/0039-copier-deferred.md)).
 
 This page is for a copy adopted with 5.0 or later. A copy adopted with a 4.x release, whose files the adoption renamed,
-moves to 5.0 first: that path gets its own guide, wiki/upgrade-to-v5.md.
+moves to 5.0 first: [Upgrade to v5](./upgrade-to-v5.md).
 
 ---
 
@@ -13,6 +13,7 @@ moves to 5.0 first: that path gets its own guide, wiki/upgrade-to-v5.md.
 
 - [The recorded version](#the-recorded-version)
 - [Upgrading](#upgrading)
+- [With the vendor branches](#with-the-vendor-branches)
 - [What your copy owns](#what-your-copy-owns)
 - [When Copier would be the better tool](#when-copier-would-be-the-better-tool)
 
@@ -66,6 +67,28 @@ upgrade below then re-applies a few changes you already have, which merge cleanl
 5. **Record the new version:** write `v<new>` to `.template-version` in the same pull request.
 6. **Run the gates:** `make check`, `make test` and `make hooks-run` locally, then the pull request's CI
    (`CI OK`). Do the Upgrading steps you noted, in the order the list gives.
+
+---
+
+## With the vendor branches
+
+`infra/adapt/upgrade-merge.sh` brings a release in as one `git merge`, for a clone and for a "Use this template"
+copy alike, also after a squash merge: nothing has to stay in your history. It makes `template-base` (the release
+in `.template-version`, adopted with your `adopt.conf`) and `template-vendor` (the new release, adopted the same
+way), in temporary worktrees, and touches no branch of yours. It replaces steps 3 and 5 above; the changelog's
+Upgrading steps and the gates stay.
+
+```bash
+git fetch upstream '+refs/tags/v*:refs/remotes/upstream/tags/v*'
+bash infra/adapt/upgrade-merge.sh --new refs/remotes/upstream/tags/v<new>
+git switch -c template-upgrade
+git merge -s ours --no-edit template-base     # add --allow-unrelated-histories when the script prints it
+git merge --no-edit template-vendor
+git branch -D template-base template-vendor   # once the upgrade is merged
+```
+
+Conflicts are left only where you and the template changed the same lines. `.template-version` follows by
+itself. Adopt with your values first: the script reads them from the committed `infra/adapt/adopt.conf`.
 
 ---
 

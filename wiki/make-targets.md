@@ -228,6 +228,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them (`-h` prints the usage; exit 127 for a missing tool, 2 for misuse) | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
 | `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend/` after `lhci collect` |
 | `local-loop-check.sh` | a person, `make kind-loop-check`, CI (`local-loop`) | `scripts/ci/local-loop-check.sh --help` |
+| `upgrade-proof.sh` | a person, in the template, before a release that changes the upgrade | `scripts/ci/upgrade-proof.sh --help` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - (`mask-derived.sh -h` prints the usage) |

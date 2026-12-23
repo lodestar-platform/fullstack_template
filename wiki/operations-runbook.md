@@ -13,6 +13,7 @@ Kubernetes operational procedures for deploying, scaling, debugging, and maintai
 - [Log Correlation & Tracing](#log-correlation--tracing)
 - [Debugging](#debugging)
 - [Local loop check](#local-loop-check)
+- [Upgrade to v5](#upgrade-to-v5)
 - [Backup & Recovery](#backup--recovery)
 - [Alerts](#alerts)
 - [Incident Response](#incident-response)
@@ -670,6 +671,28 @@ kind delete cluster --name loop
 docker image rm backend:local frontend:local
 docker image ls --filter dangling=true
 ```
+
+## Upgrade to v5
+
+The whole procedure, for a project and its running releases, is [Upgrade to v5](./upgrade-to-v5.md): the merge
+with `infra/adapt/upgrade-merge.sh`, the names check, the GitHub environment, the move to the renamed environment
+with its data, and the way back.
+
+In the template, the procedure is proved with data on a kind cluster of its own, before a 5.x release that
+changes it:
+
+```bash
+scripts/ci/upgrade-proof.sh <cluster-name>          # --old REF (default 4.9.0), --new REF (default HEAD)
+```
+
+It needs docker, the template's history back to 4.9.0, `make tools` and `uv sync`. It refuses a cluster that
+exists, adopts 4.9.0 as `myservice`, merges `--new` as the guide says, and on the new cluster upgrades, rolls
+back and upgrades again, upgrades a release with another name, and moves the data to the renamed environment, comparing the
+rows each time. Exit 0 means every check passed. It takes 20 to 40 minutes and removes its cluster, on a failure
+too ([when it fails](./troubleshooting.md#the-upgrade-proof-fails)). It installs with `values.local.yaml`, so it
+proves the data and the names, not a production's values.
+
+---
 
 ## Backup & Recovery
 

@@ -261,9 +261,11 @@ def test_it_installs_every_kubectl_the_legs_name_through_the_pins() -> None:
 
 def test_the_build_is_the_images_jobs() -> None:
     script = (REPO / "scripts" / "kind-deploy.sh").read_text(encoding="utf-8")
-    assert "bash scripts/ci/build-image.sh" in script
+    loader = (REPO / "scripts" / "lib" / "kind-release.sh").read_text(encoding="utf-8")
+    assert "kind_release::load_image" in script
+    assert 'bash "${KIND_ROOT}/scripts/ci/build-image.sh"' in loader
     assert "container_matrix.py --matrix" in script
-    assert "kind load docker-image --name" in script
+    assert "kind load docker-image --name" in loader
 
 
 def _gate(results: dict[str, str], event: str) -> int:

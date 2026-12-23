@@ -247,6 +247,38 @@ mkdir -p backups && chmod 700 backups
 (umask 077; kubectl -n your-service-name-<env>-db cp your-service-name-postgresql-0:/backup/<dump>.sql.gz ./backups/<dump>.sql.gz)
 ```
 
+### The upgrade to v5 conflicts in hundreds of files
+
+`git merge` of a 5.x release into a copy adopted with 4.x, without the starting point the guide makes: both sides
+renamed the same files. Run `git merge --abort`, then follow
+[Upgrade to v5](./upgrade-to-v5.md#2-merge-the-new-release).
+
+### `upgrade-merge.sh` stops
+
+- `install the project's tools first`: the 4.x adoption renders the chart's snapshots and formats the Python. Run
+  `make tools` and `uv sync` in your 4.x tree. `--without-tools` only if the first adoption had neither.
+- `is not a commit here`: fetch the template's tags
+  ([Template upgrades](./template-upgrades.md#upgrading)), or name your release's commit with `--old`.
+- `the branch template-base exists`: an earlier run; `git branch -D template-base template-vendor`.
+- `holds no name of your own`: the committed `infra/adapt/adopt.conf` is not the one you adopted with; give yours
+  with `--conf`.
+
+Many conflicts in snapshots and tests after the merge mean the base does not match your first adoption (other
+`adopt.conf` values, or `--without-tools` wrongly): `git merge --abort`, delete the two branches and run it again.
+
+### The upgrade proof fails
+
+`scripts/ci/upgrade-proof.sh` names the step and the check, and prints the cluster's Pods and events before it
+removes the cluster.
+
+- `the merge should leave only ... to confirm`: a change in the new release meets the change the proof makes of
+  its own. Read the named files.
+- `the rows differ ...` or `prod does not hold the same data`: stop. The upgrade loses or changes data.
+- `the upgrade of the release shop did not stop`, or it failed for another reason: the check of the names
+  ([runbook](./operations-runbook.md#a-deploy-stops-before-it-would-lose-data)).
+- `a kind cluster ... exists`: choose another name. After a `kill -9`, remove the one left:
+  `kind delete cluster --name <cluster-name>`.
+
 ### Ingress Not Working
 
 **Symptom**: 404 or connection refused when accessing via Ingress

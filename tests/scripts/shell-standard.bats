@@ -11,7 +11,7 @@ bats_require_minimum_version 1.5.0
 
 # Owned scripts that are run (people, CI or a container start them).
 OWNED_RUN="
-  infra/adapt/adopt.sh
+  infra/adapt/adopt.sh infra/adapt/upgrade-merge.sh
   infra/runtime/entrypoint.sh
   infra/security/check-ci-hardening.sh infra/security/generate-vex.sh infra/security/sbom-generate.sh
   infra/security/scan-licenses.sh infra/security/scan-vulnerabilities.sh infra/security/tools-install.sh
@@ -19,6 +19,7 @@ OWNED_RUN="
   infra/security/local/devsec.sh infra/security/local/report.sh infra/security/local/scan-dast.sh
   infra/security/local/scan-iac.sh infra/security/local/scan-k8s.sh infra/security/local/scan-malware-heuristic.sh
   infra/security/local/scan-osv.sh infra/security/local/verify-base-images.sh
+  scripts/ci/upgrade-proof.sh
   scripts/skeleton.sh scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
   scripts/k8s-bootstrap.sh scripts/k8s-env.sh scripts/kind-deploy.sh scripts/kind-up.sh scripts/logs.sh
   scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh
@@ -48,7 +49,7 @@ OWNED_CHART="
 # Owned libraries: sourced, never run.
 OWNED_LIB="
   infra/security/_helpers.sh infra/security/local/lib/origin.sh infra/security/local/lib/ui.sh
-  scripts/lib/common.sh scripts/lib/kind.sh scripts/lib/manifest.sh scripts/lib/sha256.sh scripts/lib/stateful.sh scripts/lib/yq.sh
+  scripts/lib/common.sh scripts/lib/kind.sh scripts/lib/kind-release.sh scripts/lib/manifest.sh scripts/lib/sha256.sh scripts/lib/stateful.sh scripts/lib/yq.sh
   scripts/ci/deploy-settings-lib.sh scripts/ci/edge-api-host-lib.sh scripts/ci/migration-job-lib.sh
   scripts/ci/secrets-files-lib.sh
 "
