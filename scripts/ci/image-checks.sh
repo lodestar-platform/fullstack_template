@@ -6,7 +6,7 @@
 #   <image-id>   an `id` in .github/container-images.yml, the one source of the image's settings
 #                (`distroless`, and the optional `run_env` and `run_args` of the health-check container)
 #   <image-ref>  what docker can resolve: a local tag, or <repository>@sha256:<digest>
-#   --strict     labels must not be `unknown`, and `source` must not be the template placeholder
+#   --strict     labels must not be `unknown` (the Dockerfiles' default source)
 #
 # Checks (every failure prints an ::error:: line; all checks run, then the exit status is 1 on any):
 #   user         Config.User is numeric and not 0
@@ -237,13 +237,7 @@ check_healthcheck() {
 }
 
 check_labels() {
-  local placeholder="" label value bad=0
-  if ((strict)); then
-    placeholder="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import adopt_stamp; print(adopt_stamp.OLD_SOURCE_URL)' "${root}/infra/adapt")" ||
-      {
-        check_fail "cannot read the placeholder source URL (OLD_SOURCE_URL) from infra/adapt/adopt_stamp.py"; return
-      }
-  fi
+  local label value bad=0
   for label in "${LABELS[@]}"; do
     value="$(docker image inspect --format "{{index .Config.Labels \"org.opencontainers.image.${label}\"}}" "${ref}")" ||
       {
@@ -254,9 +248,6 @@ check_labels() {
       bad=1
     elif ((strict)) && [[ "${value}" == "unknown" ]]; then
       check_fail "label org.opencontainers.image.${label} is 'unknown' (strict): pass the build argument"
-      bad=1
-    elif ((strict)) && [[ "${label}" == "source" && "${value}" == "${placeholder}" ]]; then
-      check_fail "label org.opencontainers.image.source is the template placeholder (strict): pass SOURCE_URL"
       bad=1
     fi
   done

@@ -16,10 +16,10 @@ setup() {
   git -C "${R}" init -q
 }
 
-# The fixture carries the real exclude list, as an adopted repo does.
+# The fixture carries the real list of identity files, as an adopted repo does.
 commit_all() {
   mkdir -p "${R}/infra/adapt"
-  cp "$(dirname "${BATS_TEST_DIRNAME}")/../infra/adapt/excludes.txt" "${R}/infra/adapt/excludes.txt"
+  cp "$(dirname "${BATS_TEST_DIRNAME}")/../infra/adapt/identity-files.txt" "${R}/infra/adapt/identity-files.txt"
   git -C "${R}" add -A
 }
 
@@ -28,6 +28,12 @@ template() {
   mkdir -p "${R}/src/app"
   echo "x = 1" >"${R}/src/app/a.py"
   echo "name: ${DASH}" >"${R}/project.yaml"
+}
+
+# An adopted copy: its name is its own.
+adopted() {
+  mkdir -p "${R}/charts/app"
+  echo "name: acme" >"${R}/project.yaml"
 }
 
 @test "template repo (project.yaml names the placeholder): passes even with placeholder text" {
@@ -51,96 +57,108 @@ template() {
 }
 
 @test "adopted repo with no placeholder: passes" {
-  mkdir -p "${R}/src/acme"
-  echo "x = 1" >"${R}/src/acme/a.py"
-  echo "name: acme" >"${R}/README.md"
+  adopted
+  echo "root: acme.example.test" >"${R}/charts/app/values.dev.yaml"
   commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 0 ]
-}
-
-@test "adopted repo: a leftover in text fails and names the file" {
-  mkdir -p "${R}/src/acme"
-  echo "x = 1" >"${R}/src/acme/a.py"
-  echo "deploy ${DASH} now" >"${R}/docs.md"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"docs.md:1"* ]]
-}
-
-@test "adopted repo: a leftover in a path fails" {
-  mkdir -p "${R}/src/acme" "${R}/charts/${DASH}"
-  echo "x = 1" >"${R}/src/acme/a.py"
-  echo "a: b" >"${R}/charts/${DASH}/values.yaml"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"path: charts/${DASH}/values.yaml"* ]]
-}
-
-@test "adopted repo: paths in infra/adapt/excludes.txt may keep the placeholder" {
-  mkdir -p "${R}/src/acme" "${R}/infra/adapt" "${R}/infra/security/local/tests" "${R}/wiki"
-  echo "x = 1" >"${R}/src/acme/a.py"
-  echo "OLD=${OLD}" >"${R}/infra/adapt/adopt.conf"
-  echo "# ${OLD}" >"${R}/infra/security/local/tests/adapt.bats"
-  echo "use ${OLD}" >"${R}/README.md"
-  echo "renamed from ${OLD}" >"${R}/CHANGELOG.md"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 0 ]
-}
-
-@test "the check reads its allowlist from excludes.txt: a path added there is allowed" {
-  mkdir -p "${R}/src/acme" "${R}/notes"
-  echo "x = 1" >"${R}/src/acme/a.py"
-  echo "${OLD}" >"${R}/notes/n.txt"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  echo "notes" >>"${R}/infra/adapt/excludes.txt"
-  git add -A
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 0 ]
-}
-
-@test "a rename that is not staged or committed is still checked (working tree, not the index)" {
-  template
-  commit_all
-  git -C "${R}" -c user.email=t@t -c user.name=t commit -qm init
-  echo "name: acme" >"${R}/project.yaml"
-  echo "deploy ${DASH}" >"${R}/notes.txt"
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"notes.txt:1"* ]]
-}
-
-@test "an unstaged rename with no leftover passes" {
-  template
-  commit_all
-  git -C "${R}" -c user.email=t@t -c user.name=t commit -qm init
-  echo "name: acme" >"${R}/project.yaml"
   cd "${R}"
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"none"* ]]
 }
 
+@test "adopted repo: a placeholder in an identity file fails and names the line" {
+  local mark
+  adopted
+  commit_all
+  cd "${R}"
+  for mark in "${DASH}" "${OLD}" "${OLD^^}" "your-""domain.example"; do
+    printf 'a: b\nx: %s\n' "${mark}" >charts/app/values.production.yaml
+    run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"charts/app/values.production.yaml:2"* ]]
+  done
+}
+
+@test "adopted repo: other files are the template's own and may name the placeholder" {
+  adopted
+  mkdir -p "${R}/scripts"
+  echo "# ${DASH}" >"${R}/scripts/a.sh"
+  echo "use ${OLD}" >"${R}/README.md"
+  commit_all
+  cd "${R}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "adopted repo: a placeholder in a values file the adopter added fails and names the line" {
+  adopted
+  commit_all
+  cd "${R}"
+  local f
+  for f in values.mycluster.yaml values.staging.yaml; do
+    printf 'a: b\nroot: app.%s # ours\n' "your-""domain.example" >"charts/app/${f}"
+    run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"charts/app/${f}:2"* ]]
+    rm "charts/app/${f}"
+  done
+}
+
+@test "adopted repo: comments of an added values file and values.local.yaml may name the placeholder" {
+  adopted
+  printf '# copy of %s\nroot: acme.example.test # was %s\n' "${DASH}" "${DASH}" >"${R}/charts/app/values.staging.yaml"
+  echo "tlsSecretName: ${DASH}-local-tls" >"${R}/charts/app/values.local.yaml"
+  echo "root: acme.example.test" >"${R}/charts/app/values.dev.yaml"
+  commit_all
+  cd "${R}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"none"* ]]
+}
+
+@test "the check reads its files from identity-files.txt: a path added there is checked" {
+  adopted
+  echo "${OLD}" >"${R}/notes.txt"
+  commit_all
+  cd "${R}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  echo "notes.txt" >>infra/adapt/identity-files.txt
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"notes.txt:1"* ]]
+}
+
+@test "without the list the check fails, never 'none'" {
+  adopted
+  cd "${R}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot read infra/adapt/identity-files.txt"* ]]
+}
+
+@test "a change that is not staged or committed is still checked (working tree, not the index)" {
+  template
+  commit_all
+  git -C "${R}" -c user.email=t@t -c user.name=t commit -qm init
+  echo "name: acme" >"${R}/project.yaml"
+  echo "deploy ${DASH}" >"${R}/SECURITY.md"
+  cd "${R}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"SECURITY.md:1"* ]]
+}
+
 @test "outside a git tree git grep fails: ::error:: with git's message, exit 1, no 'none'" {
-  P="${BATS_TEST_TMPDIR}/plain"
-  mkdir -p "${P}/infra/adapt" "${P}/src/acme"
-  cp "$(dirname "${BATS_TEST_DIRNAME}")/../infra/adapt/excludes.txt" "${P}/infra/adapt/excludes.txt"
-  echo "deploy ${DASH} now" >"${P}/docs.md"
-  cd "${P}"
+  adopted
+  rm -rf "${R}/.git"
+  mkdir -p "${R}/infra/adapt"
+  cp "$(dirname "${BATS_TEST_DIRNAME}")/../infra/adapt/identity-files.txt" "${R}/infra/adapt/"
+  echo "deploy ${DASH} now" >"${R}/SECURITY.md"
+  cd "${R}"
   GIT_CEILING_DIRECTORIES="${BATS_TEST_TMPDIR}" run bash "${SCRIPT}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"::error::"*"fatal: not a git repository"* ]]
+  [[ "${output}" == *"::error::"*"git grep failed"* ]]
   [[ "${output}" != *"placeholder-leftovers: none"* ]]
 }
 
@@ -156,13 +174,6 @@ template() {
   [[ "${output}" == *"missing tool(s): git"* ]]
 }
 
-# --- paths read NUL-separated, binary files, capitals, a failing git ls-files, one-line output ---
-
-adopted() {
-  mkdir -p "${R}/src/acme"
-  echo "x = 1" >"${R}/src/acme/a.py"
-}
-
 @test "-h and --help print the usage and exit 0; any other argument is exit 2" {
   cd "${BATS_TEST_TMPDIR}"
   run bash "${SCRIPT}" -h
@@ -172,82 +183,4 @@ adopted() {
   [ "${status}" -eq 0 ]
   run bash "${SCRIPT}" extra
   [ "${status}" -eq 2 ]
-}
-
-@test "a path with a non-ASCII letter that holds the placeholder is found" {
-  adopted
-  echo x >"${R}/é-${OLD}.txt"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"path: é-${OLD}.txt"* ]]
-}
-
-@test "a dangling link with the placeholder in its name is found" {
-  adopted
-  ln -s nowhere "${R}/${OLD}-link"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"path: ${OLD}-link"* ]]
-}
-
-@test "a path with a newline stays on one line" {
-  adopted
-  echo x >"${R}/$(printf 'a\nb')-${OLD}.txt"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *'path: $'* ]]
-  [[ "${output}" == *"\\n"* ]]
-  [[ "${output}" != *$'path: a\n'* ]]
-}
-
-@test "the placeholder inside a binary file is a hit, printed as its path only" {
-  adopted
-  printf 'x\0%s\n' "${OLD}" >"${R}/data.bin"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"data.bin"* ]]
-  [[ "${output}" != *"${OLD}"* ]]
-}
-
-@test "the placeholder in capitals (the adapter rewrites that form) is a hit" {
-  adopted
-  printf 'ENV X_%s=1\n' "${OLD^^}" >"${R}/Dockerfile"
-  commit_all
-  cd "${R}"
-  run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"Dockerfile:1"* ]]
-}
-
-@test "a failing git ls-files is exit 1 with git's message, never 'none'" {
-  adopted
-  commit_all
-  mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  real_git="$(command -v git)"
-  # shellcheck disable=SC2016 # the stand-in body is single-quoted on purpose
-  printf '#!/bin/bash\n[ "$1" != ls-files ] || { echo "fatal: stand-in ls-files failure" >&2; exit 128; }\nexec %s "$@"\n' "${real_git}" >"${BATS_TEST_TMPDIR}/bin/git"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/git"
-  cd "${R}"
-  PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run bash "${SCRIPT}"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"::error::"*"git ls-files failed (exit 128)"*"stand-in ls-files failure"* ]]
-  [[ "${output}" != *"placeholder-leftovers: none"* ]]
-}
-
-@test "the temporary file of the git error is removed" {
-  adopted
-  commit_all
-  cd "${R}"
-  mkdir -p "${BATS_TEST_TMPDIR}/tmp"
-  TMPDIR="${BATS_TEST_TMPDIR}/tmp" run bash "${SCRIPT}"
-  [ "${status}" -eq 0 ]
-  [ -z "$(ls -A "${BATS_TEST_TMPDIR}/tmp")" ]
 }

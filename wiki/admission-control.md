@@ -11,7 +11,7 @@ adapt, not something the chart installs.
 
 ## Render before applying
 
-The files hold placeholders that the service-name adapter does not touch. `<owner>/<repo>` is the
+The files hold placeholders that the adoption (`infra/adapt/adopt.sh`) does not touch. `<owner>/<repo>` is the
 lowercase registry path; `<Owner>/<Repo>` is the repository exactly as GitHub spells it (the
 certificate keeps that case). They are different spellings of one repository, and the repository
 name need not equal the service name. Apply the rendered output, never the raw files:

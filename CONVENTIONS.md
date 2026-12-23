@@ -22,14 +22,15 @@ actually read.
 **Rule.** `your-service-name` (release name, published images) is the template's placeholder; the Python package
 is `app` in every project, as the chart is. A contribution must not introduce a real service name,
 and must not assume the placeholder — it adapts per adopter via
-[`infra/adapt/replace-service-name.sh`](infra/adapt/replace-service-name.sh) (dry-run first).
+[`infra/adapt/adopt.sh`](infra/adapt/adopt.sh) (dry-run first), which writes only the files of
+[`infra/adapt/identity-files.txt`](infra/adapt/identity-files.txt).
 
 **Smell → fix.**
 - You typed a concrete name (`acme`, `flinky`, …) in code, a path, or a doc → use `your-service-name` (the package is `app`).
 - You wrote a fixed port/URL (`:8000`, `http://localhost`) as if it were permanent → make it
   env-driven (see convention 4).
 - You are adapting the template for a real service and edited files by hand → run the adaptation
-  script instead, then verify (`python -c "import <name>"`, `make test`, `pnpm run build`).
+  script instead, then verify (`scripts/ci/check-placeholder-leftovers.sh`, `make test`, `pnpm run build`).
 
 **Why.** The placeholder is the seam the whole template flexes on. A hard-coded name is a landmine
 for the next adopter, who must hunt it down. Depth: [`wiki/adaptation.md`](wiki/adaptation.md).

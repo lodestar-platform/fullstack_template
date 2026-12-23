@@ -22,7 +22,7 @@ CHART_DIR = CHART_FILE.parent.name
 OTHER = "orbit"  # any release name: it does not have to contain the chart's
 # Spelled in two pieces, so the rename of an adoption leaves it.
 PLACEHOLDER = "your-" + "service-name"
-# The project's own name (an adopter's in a copy): the default no script may hold.
+# The project's name (an adopter's in a copy): no script holds it or the placeholder as a default.
 PROJECT: str = yaml.safe_load((ROOT / "project.yaml").read_text("utf-8"))["name"]
 RESOLVE = "scripts/ci/release-name.sh"
 # What reads SERVICE_NAME from the job's environment, so needs the resolve step before it.
@@ -297,18 +297,16 @@ SCOPE = ("scripts/", ".github/", "Makefile", "infra/k8s/", "tests/k8s/")
 NOT_THE_RELEASE = (
     rf"charts/{CHART_DIR}",
     rf'"charts" / "{CHART_DIR}"',
-    rf"{PROJECT}-(backend|frontend-astro|frontend)\b",
-    rf"{PROJECT}(-|/)locks",
+    rf"{PLACEHOLDER}-(backend|frontend-astro|frontend)\b",
+    rf"{PLACEHOLDER}(-|/)locks",
 )
 # (file, a text of the line): why it stays
 ALLOWED = {
     # A chart's description, prose.
-    ("infra/k8s/bootstrap/Chart.yaml", f"environment of {PROJECT}."),
-    # A preview-like release of the kind job's own, in the namespace its test makes.
-    (".github/workflows/reusable-kind.yml", f"{PROJECT}-feat-local"),
+    ("infra/k8s/bootstrap/Chart.yaml", f"environment of {PLACEHOLDER}."),
     # Releases of the kind tests' own, one each; SERVICE is the service of the fake secret keys.
     *(
-        (f"tests/k8s/{f}", f'"{PROJECT}{s}"')
+        (f"tests/k8s/{f}", f'"{PLACEHOLDER}{s}"')
         for f, s in (
             ("test_deploy_env.py", "-dep"),
             ("test_drift.py", "-drift"),
@@ -317,7 +315,6 @@ ALLOWED = {
             ("test_migrations.py", "-mig"),
             ("test_previews.py", "-pv"),
             ("test_previews.py", ""),
-            ("test_tracing_redis.py", "-feat"),
         )
     ),
 }
@@ -338,7 +335,7 @@ def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
             rest = line
             for form in NOT_THE_RELEASE:
                 rest = re.sub(form, "", rest)
-            if PROJECT not in rest:
+            if PLACEHOLDER not in rest and PROJECT not in rest:
                 continue
             allowed = {(f, text) for f, text in ALLOWED if f == file and text in line}
             used |= allowed

@@ -1,6 +1,6 @@
 # Adaptation
 
-How to rename the service using the adaptation script.
+How to adopt the template for your own service.
 
 ---
 
@@ -8,9 +8,8 @@ How to rename the service using the adaptation script.
 
 - [Overview](#overview)
 - [Config-Driven Adoption (Kubernetes)](#config-driven-adoption-kubernetes-deployments)
-- [Renaming the Service](#renaming-the-service)
+- [Choosing the Frontend](#choosing-the-frontend)
 - [Configuring Ports](#configuring-ports)
-- [Script Details](#script-details)
 - [Manual Adaptation](#manual-adaptation)
 - [Verification](#verification)
 
@@ -18,136 +17,120 @@ How to rename the service using the adaptation script.
 
 ## Overview
 
-The template ships with a placeholder name (`your-service-name`, `your_service_name` as an identifier). Before using it
-for a real service, rename it to your actual service name. The Python package is `app` in every project and keeps
-its name.
-
-The rename script has **dry-run mode** and **backup creation** for safety. Ports are configured
-separately (environment-driven, no script) — see [Configuring Ports](#configuring-ports).
+The template ships with placeholders (the name `your-service-name`, the domain `your-domain.example`). Adoption writes
+your own values into the few files that hold them; the Python package is `app`, the chart `charts/app`, and both keep
+their names. Ports are configured separately (environment-driven, no script), see [Configuring Ports](#configuring-ports).
 
 ---
 
 ## Config-Driven Adoption (Kubernetes deployments)
 
-For Kubernetes deployments the template is adapted in one config-driven pass from a single file,
-[`infra/adapt/adopt.conf`](../infra/adapt/adopt.conf). It covers two independent axes:
-
-- **Identity** — the service name → the image-name suffix, the k8s name prefix and the display name. Handled by `replace_service_name.py`.
-- **The project's name** — `name` in [`project.yaml`](../project.yaml), the default release name of the scripts,
-  `make` and the workflows: the service name with `-` for `_`. It may have at most 41 characters and not end in
-  `-`, or `adopt.sh` refuses it before it writes anything. It writes the name only while the file holds the
-  template's placeholder or the name being replaced; another name stays, with a warning.
-- **Coordinates** — the ingress base domain and the image registry. Handled by `adopt_stamp.py`.
+The template is adopted in one pass from a single file, [`infra/adapt/adopt.conf`](../infra/adapt/adopt.conf). Adoption
+moves and renames no file and rewrites no code: the Kubernetes names come from the release, the chart is `charts/app`,
+the Python package is `app`, and hosts are in the environments' values files. So it only writes the project's identity
+into the files that hold it, and a later template release [merges](./template-upgrades.md) without a rename.
 
 ```bash
-# 1. edit infra/adapt/adopt.conf (SERVICE_NAME, DOMAIN, REGISTRY, optionally REPOSITORY)
+# 1. edit infra/adapt/adopt.conf (SERVICE_NAME, DOMAIN, REGISTRY, optionally REPOSITORY and CODEOWNER)
 infra/adapt/adopt.sh --dry-run   # 2. preview — touches nothing
 infra/adapt/adopt.sh             # 3. apply (backs up every touched file to .adapt-backup/<ts>/)
 ```
 
 `adopt.conf` is read as data, never run: comments, blank lines and `KEY="value"` lines for `SERVICE_NAME`, `DOMAIN`, `REGISTRY`, `REPOSITORY` and `CODEOWNER`. A value is `"text"`, `'text'` or a bare word, optionally followed by a space and a `# comment`. Nothing in it is expanded, so `$`, backticks and backslashes are refused in every form. The keys come from this file only, never from the environment. Any other line stops the run before anything is written, naming the line ([Troubleshooting](./troubleshooting.md#adoptsh-stops-on-a-line-of-adoptconf)). `infra/adapt/adopt.sh -h` prints the usage.
 
-`adopt.sh` is a thin wrapper that runs the name adapter and then the stamping step — both read the
-same `adopt.conf`, so one edit applies everywhere — forwarding `--dry-run`. The stamping replaces
-`your-domain.example` / `registry.your-domain.example` in every file that carries them:
-`pyproject.toml`, the chart's `values.*.yaml` and `Chart.yaml`, and the conduct contact in `CODE_OF_CONDUCT.md`,
-among others. The stamp, with the name, gives each environment one hostname, `<name>[-dev|-qa].<domain>` (production is `<name>.<domain>`); `edge.hosts.api` stays empty unless you want a backend-only host ([Infrastructure, edge hostnames](./infrastructure.md#edge-hostnames)). The optional `REPOSITORY` (`owner/name`) replaces `your-org/your-repo` in the `SOURCE_URL` default of
-the three Dockerfiles (the image's OCI `source` label for local and kind builds; CI passes the real URL), the README
-badges, and the links in `SECURITY.md`, the issue forms and the pull request template. The optional `CODEOWNER` (a user
-`@name`, a team `@org/team` or an email; GitHub rejects a bare organisation) replaces `@your-org` in
-`.github/CODEOWNERS`, and the adapter refuses another shape. Unset, those placeholders stay, and the adapter prints a
-notice while `CODEOWNERS` still has its placeholder. The dry-run lists every file it would change.
-It also writes `.template-version`, the template release this copy was made from (`v` and the version in
+Each value must also have its shape, or nothing is written:
+
+| Key | Shape |
+|---|---|
+| `SERVICE_NAME` | `[a-z][a-z0-9_]*`, not `app`; with `-` for `_` it is the release name: at most 41 characters, not ending in `-` |
+| `DOMAIN` | a domain name with a dot |
+| `REGISTRY` | a registry host, with an optional port and path |
+| `REPOSITORY` | `owner/name`; empty keeps what the files hold |
+| `CODEOWNER` | a user `@name`, a team `@org/team` or an email (GitHub rejects a bare organisation); empty keeps what the file holds |
+
+### What the Adapters Stamp, and What They Leave
+
+[`infra/adapt/identity-files.txt`](../infra/adapt/identity-files.txt) is the list. No other file holds the project's
+identity.
+
+| File | Why |
+|---|---|
+| `project.yaml` | the project's name, the default release name of the scripts, `make` and the workflows |
+| `charts/app/values.dev.yaml`, `values.qa.yaml`, `values.production.yaml` | images, registry, hosts, secret names; in production also the database host and the runbook link |
+| `charts/app/values.preview.yaml` | images, registry, host and ServiceAccount of the previews |
+| `charts/app/values.cluster.yaml.example` | the start of your own environment file |
+| `deploy/external-secrets/secretstore-openbao.yaml` | the store's role is the namespace's name |
+| `docs-site/site.json` | the repository the docs site links and is published under |
+| `README.md` | the badge URLs only |
+| `SECURITY.md`, `.github/ISSUE_TEMPLATE/config.yml`, `.github/pull_request_template.md` | links into the repository |
+| `CODE_OF_CONDUCT.md` | the reporting address, on your domain |
+| `.github/CODEOWNERS` | the code owner |
+
+Each environment gets one hostname, `<name>[-dev|-qa].<domain>` (production is `<name>.<domain>`); `edge.hosts.api`
+stays empty unless you want a backend-only host ([Infrastructure, edge hostnames](./infrastructure.md#edge-hostnames)).
+The production OIDC issuer and audience are placeholders of their own, which adoption never writes, so the deploy guard
+refuses each until you set your provider's issuer and the API's audience.
+
+**Running it again** with other values replaces the earlier ones. What it replaces is the placeholder, or the value the
+files hold now: the name in `project.yaml` and in the production images, the domain of the
+production host (a conduct address under another domain stays), the registries of the dev and production images, the repository of `docs-site/site.json` and of the
+runbook link, and the owner in `CODEOWNERS`. A value of your own that differs from those (another host, another
+registry for one environment) stays. `project.yaml` always takes `SERVICE_NAME`.
+
+The first run also writes `.template-version`, the template release this copy was made from (`v` and the version in
 `.release-please-manifest.json`), once: a re-run keeps it. [Template upgrades](./template-upgrades.md) uses it.
-Right after that first write it resets the manifest (and `.release-please-version`, if present) to `0.0.0`, so your first release starts your own line: `v0.1.0`, whatever the commit types, because release-please finds no previous release at `0.0.0` and uses the config's `initial-version` (`0.1.0`), instead of continuing the template's.
+With that first write it resets the manifest (and `.release-please-version`, if present) to `0.0.0`, so your first release starts your own line: `v0.1.0`, whatever the commit types, because release-please finds no previous release at `0.0.0` and uses the config's `initial-version` (`0.1.0`), instead of continuing the template's.
+
+Every new content is computed before the first write. A write that fails puts the earlier files back and says so; if
+that fails too, it prints the `cp` commands that restore them from `.adapt-backup/<ts>/`.
+
+### What you edit yourself
+
+These are neutral text in the template, not identity, so adoption leaves them:
+
+| Text | Where |
+|---|---|
+| the page title and header `Web App` | `frontend/app`, `frontend-astro/src` (and the tests that name it) |
+| image titles (`Backend`, `Frontend`, …) | the Dockerfiles |
+| the README's title and text, the docs site's title | `README.md`, `docs-site/astro.config.mjs`, `docs-site/src/content/docs` |
+| SonarQube project name and key | `pyproject.toml` (`[tool.sonar]`), `frontend/sonar-project.properties` |
+
+The images' vendor, authors, source and URL labels come from the build: the release workflow and
+`scripts/ci/build-image.sh` pass the repository's owner and URL. `charts/app/Chart.yaml` names no home, source or
+maintainer. The dashboards take their names from the release.
+
+The template's own files still say `your-service-name` in comments and examples. That is the template's text, so an
+upgrade does not conflict on it.
 
 **Cluster structure is a separate, per-cluster layer.** The values that depend on *which cluster*
 you run on — the ingress controller class, the StorageClass, the TLS mode, the CI short image
 names, the pull secret — are not derivable from the name or domain, so the adapter does not set
 them. Start from the committed skeleton `charts/app/values.cluster.yaml.example`,
 copy it to `values.<cluster>.yaml`, and fill the `<ALL-CAPS>` blanks (`adopt.sh` has already
-stamped your real domain + registry into the copy). `.gitignore` does not cover it: once it holds real values, add
+written your domain and registry into the skeleton). `.gitignore` does not cover it: once it holds real values, add
 it there or keep it out of the repository.
 See [Deploying to Kubernetes](getting-started.md#deploying-to-kubernetes-production).
+
+### The checks
+
+The leftover check (`scripts/ci/check-placeholder-leftovers.sh`, in the git hooks and CI) fails in an adopted repository
+while a listed file (`README.md` apart) still holds the placeholder name or domain, as a merge of the template can
+bring back. It reads every other `charts/app/values.*.yaml` too, outside comments, so a values file of your own (a
+copied `values.<cluster>.yaml`, a `values.staging.yaml`) is covered; the template's `values.local.yaml` is skipped.
+
+[`tests/scripts/adopt-e2e.bats`](../tests/scripts/adopt-e2e.bats) adopts a copy of the working tree as `acme_orders`
+with every optional value set, and fails if a file outside the list changes, if a path is added, removed or renamed, if a
+listed file keeps a placeholder, or if a second run changes anything. The `Adopted copy` CI job runs it, then the copy's
+own suites ([CI/CD](./ci-cd.md#the-adopted-copy)). Both check the template only: in an adopted repository the test
+skips, and the job succeeds at once with a notice, one short step. Keep both there: the copy's own supply-chain tests
+read the job and the test.
 
 ---
 
 ## Choosing the Frontend
 
-Both frontends are renamed with the service. Keep both and set `frontend.kind`, or remove Astro with the commands of
+Keep both and set `frontend.kind`, or remove Astro with the commands of
 [Choosing a frontend](./frontend-choice.md#removing-astro).
-
-## Renaming the Service
-
-### Script
-
-```bash
-infra/adapt/replace-service-name.sh
-```
-
-### Usage
-
-```bash
-# Dry-run (shows what would change, no files modified)
-infra/adapt/replace-service-name.sh -n awesome_solution --dry-run
-
-# Apply the rename (every write is backed up automatically to .adapt-backup/<timestamp>/)
-infra/adapt/replace-service-name.sh -n awesome_solution
-```
-
-### What Gets Renamed
-
-The Helm chart and the Python package are not renamed: they are `charts/app` and `src/app` in every project.
-
-| Location | Before | After |
-|----------|--------|-------|
-| The display name (page title, image title labels) | `Your Service Name` | `Awesome Solution` |
-| Any other mention (a path, a test's allow-list) | `your_service_name` / `your-service-name` | `awesome_solution` / `awesome-solution` |
-
-### What the Adapters Stamp, and What They Leave
-
-Both adapters walk every file outside [`infra/adapt/excludes.txt`](../infra/adapt/excludes.txt) whose type they
-know, as [`infra/adapt/_common.py`](../infra/adapt/_common.py) lists them (`DEFAULT_INCLUDE_EXTS` and
-`should_edit`): the code, scripts, config, docs, text files (`.txt`), Astro pages (`.astro`), `uv.lock` and the chart's helm-unittest
-snapshots, and any of these with an `.example` suffix. A file that is not UTF-8 text is skipped with a warning, so no
-binary file is ever edited, and a rewritten script keeps its mode. The service-name forms are `your_service_name`, `your-service-name` and `Your Service Name`;
-the stamping forms are `your-domain.example` and `registry.your-domain.example` (also with their dots escaped, as a
-test's regex names them), `your-org/your-repo` and `YourOrg` (the image vendor labels and the chart maintainer, which
-take the repository's owner) with `REPOSITORY`, and `@your-org` in `CODEOWNERS` with `CODEOWNER`.
-
-A name or a domain of another length moves two things the text rewrite cannot: the padded columns of a rendered chart
-snapshot, and where ruff sorts an import or wraps a Python line. So `adopt.sh` then renders the chart's helm-unittest
-snapshots again with the pinned helm and plugin (a failing chart test stops it, printing helm-unittest's report and
-the backup directory: the rename is already applied), and runs `make ruff-imports-fix ruff-format` with the project's
-ruff (`.venv/bin/ruff`, or the `RUFF` variable), which sorts the imports and formats, and fixes nothing else; a ruff
-failure is a warning naming that command. Either tool missing, it prints the command to run once it is installed.
-
-The production OIDC issuer and audience are placeholders of their own, which the stamp never rewrites, so an adopted
-copy's deploy guard still refuses each until you set your provider's issuer and the API's audience.
-
-`excludes.txt` is the one list of what keeps the placeholder, each group with its reason; the leftover check
-(`scripts/ci/check-placeholder-leftovers.sh`) allows exactly those paths. It finds the placeholder in a path (a dangling link too), in a text file, in a binary file (its path is printed) and in capitals (the adapter rewrites `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_<NAME>`), and stops with exit 1 when `git` itself fails:
-
-- caches, tool installs and build output (`.venv`, `node_modules`, `.tools`, …): not the adopter's text;
-- the adapter and its tests (`infra/adapt`, its two test files): they hold the forms they replace;
-- the pages that explain the placeholder: `README.md`, `CONTRIBUTING.md`, `CONVENTIONS.md`, `AGENTS.md`, `agent/`, this
-  page, [Template upgrades](./template-upgrades.md) (its steps rename an upstream merge), the generic-names decision
-  record and the [changelog](../CHANGELOG.md), a record of the template's own releases.
-
-Every other wiki page documents the adopter's service, so it is stamped like the code: its commands, names and links
-follow the rename. A guard that must still recognise the template's placeholder after adoption (the chart's
-`guards.rejectPlaceholders`, the bootstrap's runbook check, the leftover check) spells it in pieces, so the adapter never
-turns it against the adopter's own values.
-
-**The end-to-end check.** [`tests/scripts/adopt-e2e.bats`](../tests/scripts/adopt-e2e.bats) adopts a copy of the
-working tree as `acme_orders` with every optional value set, and fails if any placeholder form is left outside the
-list, if a listed path no longer holds one (a stale exclusion), if the package is not renamed or the chart (`charts/app`, which keeps its name) is,
-if a file's mode or a binary file changed, or if a second run changes anything. The `Adopted copy` CI job runs it,
-then the copy's own suites ([CI/CD](./ci-cd.md#the-adopted-copy)). Both check the template only: in an adopted
-repository the test skips, and the job succeeds at once with a notice, one short step. Keep both there: the copy's own
-supply-chain tests read the job and the test.
-
----
 
 ## Configuring Ports
 
@@ -167,57 +150,23 @@ the remaining ports are environment-driven. Change them by editing the relevant 
 
 ---
 
-## Script Details
-
-### Safety Features
-
-| Feature | Description |
-|---------|-------------|
-| **Dry-run** | `--dry-run` flag shows changes without modifying files |
-| **Backup** | Automatic: every write is backed up to `.adapt-backup/<timestamp>/` before it happens (there is no `--backup` flag; a dry-run writes nothing, so it leaves no backup dir) |
-| **Validation** | Checks that the new name is valid before applying |
-| **Idempotent** | Running the same command twice produces the same result |
-
-### Error Handling
-
-- Scripts exit with non-zero status on failure
-- Error messages indicate which file/line caused the issue
-- Partial failures are reported (some files may be changed, others not)
-
----
-
 ## Manual Adaptation
 
-If you need to change something the scripts don't cover:
+What adoption leaves to you:
 
 ### 1. Service Description
 
-Edit `pyproject.toml`:
-
-```toml
-[project]
-description = "Description of your actual service"
-authors = [{ name = "Your Name", email = "you@your-domain.example" }]
-```
+Edit `description` (and add `authors`) under `[project]` in `pyproject.toml`.
 
 ### 2. Sonar Configuration
 
-Edit `pyproject.toml`:
+Set `projectKey` and `projectName` under `[tool.sonar]` in `pyproject.toml`, and `sonar.projectKey` and
+`sonar.projectName` in `frontend/sonar-project.properties`.
 
-```toml
-[tool.sonar]
-projectKey = "your-actual-project-key"
-projectName = "your_actual_service_name"
-```
+### 3. Titles
 
-### 3. Docker Image Labels
-
-The adapter derives the title label from the service name (`acme_orders` becomes `Acme Orders`). For another
-wording, edit the `LABEL` in each `Dockerfile.*`:
-
-```dockerfile
-LABEL org.opencontainers.image.title="Your Actual Service Name"
-```
+The page title and header (`Web App`) are your own pages: change them in `frontend/app` and `frontend-astro/src`, with
+the tests that name them. The images' title labels are in each `Dockerfile.*`.
 
 ### 4. CI/CD Variables
 
@@ -230,8 +179,8 @@ Set the repository and environment variables and secrets in GitHub (**Settings �
 After adaptation, verify everything works:
 
 ```bash
-# Check Python package name
-python -c "import your_new_name; print(your_new_name.__version__)"
+# Check that no placeholder is left in the identity files
+scripts/ci/check-placeholder-leftovers.sh
 
 # Check backend starts (Docker Compose)
 docker compose up -d backend

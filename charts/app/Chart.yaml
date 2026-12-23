@@ -1,7 +1,7 @@
 apiVersion: v2
 name: app
 description: >-
-  Helm chart for the your-service-name stack (FastAPI backend + Next.js
+  Helm chart of the application stack (FastAPI backend + Next.js
   frontend) with a gated in-cluster PostgreSQL tier (external DB
   for production). Per-environment, per-tier namespaces.
 type: application
@@ -17,9 +17,3 @@ keywords:
   - fastapi
   - nextjs
   - postgresql
-home: https://your-domain.example
-sources:
-  - https://your-domain.example/your-service-name
-maintainers:
-  - name: YourOrg
-    email: you@your-domain.example

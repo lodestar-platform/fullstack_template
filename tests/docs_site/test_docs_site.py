@@ -16,6 +16,7 @@ from typing import Any, cast
 import yaml
 
 from tests.supply_chain.test_pnpm_config import locked
+from tests.utils.template_tree import is_template
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "docs-site"
@@ -196,7 +197,12 @@ def test_the_design_page_indexes_every_adr() -> None:
 
 
 def test_the_repository_value_is_the_adapt_placeholder() -> None:
-    assert _json(SITE / "site.json") == {"repository": "your-org/your-repo", "branch": "main"}
+    value = _json(SITE / "site.json")
+    assert set(value) == {"repository", "branch"}
+    assert value["branch"] == "main"
+    # The adoption writes the repository (infra/adapt/adopt.sh); the template ships the placeholder.
+    expected = "your-org/your-repo" if is_template(ROOT) else r"[\w.-]+/[\w.-]+"
+    assert re.fullmatch(expected, value["repository"]), value
 
 
 def test_the_build_output_is_ignored() -> None:

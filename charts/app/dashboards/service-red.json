@@ -1,9 +1,9 @@
 {
-  "uid": "your-service-name-red",
-  "title": "your-service-name / Service RED",
+  "uid": "@uid@-red",
+  "title": "@name@ / Service RED",
   "description": "Request rate, 5xx error ratio and latency of the backend, the probe and scrape handlers left out as the SLOs leave them out.",
   "tags": [
-    "your-service-name"
+    "@name@"
   ],
   "timezone": "browser",
   "schemaVersion": 39,

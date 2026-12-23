@@ -284,7 +284,7 @@ ruff-lint:
 ruff-lint-fix:
 	ruff check --fix $(RUFF_PATHS)
 
-# Import sorting only: what a new service name breaks, so infra/adapt/adopt.sh fixes nothing else.
+# Import sorting only.
 ruff-imports-fix:
 	ruff check --fix --select I $(RUFF_PATHS)
 

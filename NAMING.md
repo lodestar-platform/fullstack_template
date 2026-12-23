@@ -164,18 +164,18 @@ Area words: chart, ci, compose, crd, db, docs, env, frontend, hooks, image, k8s,
 ## The placeholder, in two forms
 
 The Python package is `app` in every project and is never renamed, as the chart is. The service name is a
-placeholder that `infra/adapt/replace-service-name.sh` replaces, in two forms, because an identifier cannot hold a
-hyphen and a Kubernetes name cannot hold an underscore:
+placeholder that `infra/adapt/adopt.sh` writes over, only in the files of `infra/adapt/identity-files.txt`. It has two
+forms, because an identifier cannot hold a hyphen and a Kubernetes name cannot hold an underscore:
 
 | Form | Belongs in | Examples |
 |---|---|---|
 | `your_service_name` (snake) | the adoption's `SERVICE_NAME` (`infra/adapt/adopt.conf`) and any identifier of the service's own | `SERVICE_NAME="your_service_name"` |
 | `your-service-name` (kebab) | the Helm release name (and so the Kubernetes objects), published image names, config `match:` values, slugs (the chart and its folder are `app` in every project) | `HELM_RELEASE` default |
 
-The adapter derives the kebab form from the snake form (`_` becomes `-`), so the adopter picks one name
-and both forms follow. Write a new file with the form that matches where it is read, and never type a real
-name. There is no repository prefix on variables, targets or functions (no `TEMPLATE_`): the service name
-is not a prefix either, so an adopter's rename touches no variable name.
+The adapter derives the kebab form from the snake form (`_` becomes `-`), so the adopter picks one name. A name
+that identifies a project goes into one of the listed files, in the kebab form; code, scripts and other docs never need
+it (they read `project.yaml` or the release name). There is no repository prefix on variables, targets or functions
+(no `TEMPLATE_`): the service name is not a prefix either.
 
 ## Names that stay as they are, and why
 

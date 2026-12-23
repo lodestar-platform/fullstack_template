@@ -89,6 +89,7 @@ jobs:
             jq -r '(.build_args // {}) | to_entries[] | "\(.key)=\(.value)"' <<<"${ENTRY}"
             echo "SOURCE_URL=${SOURCE_URL}"
             echo "IMAGE_URL=${SOURCE_URL}"
+            echo "IMAGE_VENDOR=${GITHUB_REPOSITORY_OWNER}"
             echo "VCS_REF=${VCS_REF}"
             echo "VCS_BRANCH=${VCS_BRANCH}"
             echo "BUILD_DATE=${created}"

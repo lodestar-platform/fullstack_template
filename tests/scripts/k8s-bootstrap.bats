@@ -7,6 +7,10 @@
 
 bats_require_minimum_version 1.5.0
 
+# The release is the name in project.yaml, an adopter's own in a copy; the stubs read it too.
+PROJECT="$(sed -n 's/^name: *\([A-Za-z0-9._-]*\).*/\1/p' "${BATS_TEST_DIRNAME}/../../project.yaml")"
+export PROJECT
+
 setup() {
   export GITHUB_STEP_SUMMARY="${BATS_TEST_TMPDIR}/summary" # a stubbed run must never write the job summary
   SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/../scripts/k8s-bootstrap.sh"
@@ -71,13 +75,13 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
 @test "an environment renders the bootstrap chart, then the chart's own RBAC, to stdout" {
   run bash "${SCRIPT}" qa
   [ "${status}" -eq 0 ]
-  [ "${output}" = $'kind: Rendered # bootstrap\nkind: Rendered # your-service-name' ]
+  [ "${output}" = $'kind: Rendered # bootstrap\nkind: Rendered # '"${PROJECT}" ]
   grep -q "/infra/k8s/bootstrap/values.qa.yaml$" "${LOG}"
   # The app's Role and RoleBinding: the chart's rbac.yaml, its qa values, in the qa namespace.
   app="$(awk '/^== helm$/ {n++} n == 2' "${LOG}")"
-  [ "$(sed -n 2,3p <<<"${app}" | tr '\n' ' ')" = "template your-service-name " ]
+  [ "$(sed -n 2,3p <<<"${app}" | tr '\n' ' ')" = "template ${PROJECT} " ]
   grep -q "/charts/app/values.qa.yaml$" <<<"${app}"
-  grep -qx "your-service-name-qa" <<<"${app}"
+  grep -qx "${PROJECT}-qa" <<<"${app}"
   grep -qx "rbac.create=true" <<<"${app}"
   grep -qx "templates/rbac.yaml" <<<"${app}"
   run ! grep -q "kubectl" "${LOG}"
@@ -104,7 +108,7 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
   grep -qx "database.inCluster=true" "${LOG}"
   run bash "${SCRIPT}" dev --no-db
   grep -qx "database.inCluster=false" "${LOG}"
-  grep -qx "namespace=your-service-name-dev" "${LOG}"
+  grep -qx "namespace=${PROJECT}-dev" "${LOG}"
 }
 
 @test "an unknown environment, option or a missing value is refused before helm runs" {
@@ -217,8 +221,8 @@ no_secret_values() {
   secrets_kubectl
   run --separate-stderr bash "${SCRIPT}" preview --create-secrets
   [ "${status}" -eq 0 ]
-  [ "${output}" = "k8s-bootstrap: created your-service-name-preview/preview-app-secret and your-service-name-preview-db/preview-db-password" ]
-  app="${SECRETS}/your-service-name-preview/preview-app-secret" db="${SECRETS}/your-service-name-preview-db/preview-db-password"
+  [ "${output}" = "k8s-bootstrap: created ${PROJECT}-preview/preview-app-secret and ${PROJECT}-preview-db/preview-db-password" ]
+  app="${SECRETS}/${PROJECT}-preview/preview-app-secret" db="${SECRETS}/${PROJECT}-preview-db/preview-db-password"
   [ "$(cat "${app}/DB_USER")" = app ]
   [[ "$(cat "${app}/DB_PASSWORD")" =~ ^[0-9a-f]{48}$ ]]
   [[ "$(cat "${app}/STATS_PASS")" =~ ^[0-9a-f]{48}$ ]]
@@ -252,17 +256,17 @@ no_secret_values() {
   [[ "${output}" == *"--create-secrets is for preview only"* ]]
   STUB_KUBECTL_FAILS=1 run bash "${SCRIPT}" preview --create-secrets
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"cannot read secret preview-app-secret in your-service-name-preview"* ]]
+  [[ "${output}" == *"cannot read secret preview-app-secret in ${PROJECT}-preview"* ]]
   run ! grep -q "create secret" "${LOG}"
 }
 
 @test "--create-secrets before the database namespace exists keeps neither Secret, and the re-run then creates both" {
   secrets_kubectl
-  NO_NAMESPACE=your-service-name-preview-db run bash "${SCRIPT}" preview --create-secrets
+  NO_NAMESPACE=${PROJECT}-preview-db run bash "${SCRIPT}" preview --create-secrets
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"cannot create your-service-name-preview-db/preview-db-password (is the bootstrap applied?)"* ]]
-  [[ "${output}" == *"removed your-service-name-preview/preview-app-secret again"* ]]
-  [ ! -e "${SECRETS}/your-service-name-preview/preview-app-secret" ]
+  [[ "${output}" == *"cannot create ${PROJECT}-preview-db/preview-db-password (is the bootstrap applied?)"* ]]
+  [[ "${output}" == *"removed ${PROJECT}-preview/preview-app-secret again"* ]]
+  [ ! -e "${SECRETS}/${PROJECT}-preview/preview-app-secret" ]
   no_secret_values "${output}"
   run --separate-stderr bash "${SCRIPT}" preview --create-secrets
   [ "${status}" -eq 0 ]
@@ -271,11 +275,11 @@ no_secret_values() {
 
 @test "--create-secrets names the Secret to delete when it cannot remove it again, and prints no secret value" {
   secrets_kubectl
-  NO_NAMESPACE=your-service-name-preview-db DELETE_FAILS=1 run bash "${SCRIPT}" preview --create-secrets
+  NO_NAMESPACE=${PROJECT}-preview-db DELETE_FAILS=1 run bash "${SCRIPT}" preview --create-secrets
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"cannot create your-service-name-preview-db/preview-db-password, nor remove your-service-name-preview/preview-app-secret again: delete it, then re-run"* ]]
+  [[ "${output}" == *"cannot create ${PROJECT}-preview-db/preview-db-password, nor remove ${PROJECT}-preview/preview-app-secret again: delete it, then re-run"* ]]
   [[ "${output}" != *"so nothing was kept"* ]]
-  [ -d "${SECRETS}/your-service-name-preview/preview-app-secret" ]
+  [ -d "${SECRETS}/${PROJECT}-preview/preview-app-secret" ]
   no_secret_values "${output}"
 }
 
@@ -368,7 +372,7 @@ no_secret_values() {
   run --separate-stderr bash "${SCRIPT}" preview --create-secrets
   [ "$(headers "${stderr}")" -eq 1 ]
   rm -r "${SECRETS:?}"/*
-  NO_NAMESPACE=your-service-name-preview-db run --separate-stderr bash "${SCRIPT}" preview --create-secrets
+  NO_NAMESPACE=${PROJECT}-preview-db run --separate-stderr bash "${SCRIPT}" preview --create-secrets
   [ "${status}" -eq 2 ]
   [ "$(headers "${stderr}")" -eq 1 ]
   # shellcheck disable=SC2016 # expanded by the inner bash

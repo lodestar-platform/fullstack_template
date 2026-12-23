@@ -10,6 +10,10 @@
 # shellcheck disable=SC2030,SC2031 # each test runs in its own subshell: its variables are meant to stay in it
 bats_require_minimum_version 1.5.0
 
+# The release is the name in project.yaml, an adopter's own in a copy; the stubs read it too.
+PROJECT="$(sed -n 's/^name: *\([A-Za-z0-9._-]*\).*/\1/p' "${BATS_TEST_DIRNAME}/../../project.yaml")"
+export PROJECT
+
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   SCRIPT="${REPO_ROOT}/scripts/ci/kind-forward.sh"
@@ -59,7 +63,7 @@ case "$*" in
   *"get service/"*) echo 8000 ;;
   *"get configmap/"*) echo v1 ;;
   *"get deployment/"*)
-    [[ -z "${STUB_FRONTEND_GONE:-}" ]] || { echo 'Error from server (NotFound): deployment "your-service-name-frontend" not found' >&2; exit 1; }
+    [[ -z "${STUB_FRONTEND_GONE:-}" ]] || { echo 'Error from server (NotFound): deployment "'"${PROJECT}"'-frontend" not found' >&2; exit 1; }
     echo kind-fst/frontend:kind-1 ;;
   *"get pods "*) echo fst-control-plane ;;
   *) exit 99 ;;
@@ -78,7 +82,7 @@ for a in "$@"; do
   esac
 done
 [[ -z "${STUB_HELM_FAIL:-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
-printf -- '---\nkind: Service\nmetadata:\n  name: %s-backend\n  labels:\n    app.kubernetes.io/component: backend\n' "${STUB_FULLNAME:-your-service-name}"
+printf -- '---\nkind: Service\nmetadata:\n  name: %s-backend\n  labels:\n    app.kubernetes.io/component: backend\n' "${STUB_FULLNAME:-${PROJECT}}"
 for c in backend ${STUB_NO_FRONTEND:-frontend} ${STUB_WAF:+waf}; do
   printf -- '---\nkind: Deployment\nmetadata:\n  name: x-%s\n  labels:\n    app.kubernetes.io/component: %s\n' "$c" "$c"
 done
@@ -132,8 +136,8 @@ all_stopped() {
   [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40002"* && "${output}" == *"DAST_TARGET_URL=http://127.0.0.1:40002"* ]]
   [[ "${output}" == *"API_VERSION=v1"* && "${output}" == *"LIVE_TARGET=deployed"* ]]
   [[ "${output}" == *"NEXT_DEPLOYMENT_ID=dpl-1.2.3-0123456789abcdef"* ]]
-  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-backend :8000" "${LOG}"
-  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-frontend :8000" "${LOG}"
+  grep -q -- "port-forward --address 127.0.0.1 service/${PROJECT}-backend :8000" "${LOG}"
+  grep -q -- "port-forward --address 127.0.0.1 service/${PROJECT}-frontend :8000" "${LOG}"
   while read -r line; do
     [[ "${line}" == *"--as your-deployer-local --as-group system:authenticated"* ]]
   done < <(grep "^kubectl --context" "${LOG}")
@@ -150,7 +154,7 @@ all_stopped() {
   [[ "${output}" == *"PUBLIC_PORT=40001"* && "${output}" == *"PUBLIC_URL=http://127.0.0.1:40001"* ]]
   [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40001"* && "${output}" == *"DAST_TARGET_URL=http://127.0.0.1:40001"* ]]
   [[ "${output}" != *"FRONTEND_PORT"* && "${output}" != *"NEXT_DEPLOYMENT_ID"* ]]
-  run grep -E "service/your-service-name-frontend|crictl|^node " "${LOG}"
+  run grep -E "service/${PROJECT}-frontend|crictl|^node " "${LOG}"
   [ "${status}" -ne 0 ]
   all_stopped
 }
@@ -160,7 +164,7 @@ all_stopped() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"BACKEND_PORT=40001"* && "${output}" == *"PUBLIC_PORT=40002"* ]]
   [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40002"* ]]
-  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-waf :8000" "${LOG}"
+  grep -q -- "port-forward --address 127.0.0.1 service/${PROJECT}-waf :8000" "${LOG}"
   grep -q "curl .*http://127.0.0.1:40002/api/v1/health" "${LOG}"
   all_stopped
 }
@@ -175,7 +179,7 @@ all_stopped() {
 @test "a manifest that cannot be read is an error naming the release, before any forward" {
   STUB_HELM_FAIL=1 run bash "${SCRIPT}" -- "${SHOW}"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"your-service-name"*"manifest"* ]]
+  [[ "${output}" == *"${PROJECT}"*"manifest"* ]]
   [[ "${output}" != *"BACKEND_PORT"* ]]
   run grep -q "port-forward" "${LOG}"
   [ "${status}" -ne 0 ]
@@ -185,8 +189,8 @@ all_stopped() {
   run bash "${SCRIPT}" -- "${SHOW}"
   [ "${status}" -eq 0 ]
   [ "$(grep -c "^helm " "${LOG}")" -eq 1 ]
-  grep -q "^helm .*--kube-as-user your-deployer-local --kube-as-group system:authenticated.* get manifest your-service-name" "${LOG}"
-  grep -q -- "-n your-service-name-local" "${LOG}"
+  grep -q "^helm .*--kube-as-user your-deployer-local --kube-as-group system:authenticated.* get manifest ${PROJECT}" "${LOG}"
+  grep -q -- "-n ${PROJECT}-local" "${LOG}"
   grep -q "^timeout 30 helm " "${LOG}"
 }
 

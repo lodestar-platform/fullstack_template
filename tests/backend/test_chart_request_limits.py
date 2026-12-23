@@ -124,7 +124,8 @@ def test_extra_allowed_hosts_value_is_appended_after_the_service_names() -> None
     config = rendered_config("production", "--set", "backend.extraAllowedHosts=x.example.com")
     hosts = config["ALLOWED_HOSTS"].split(",")
     assert hosts[-1] == "x.example.com"
-    assert hosts[0] == "your-service-name.your-domain.example"
+    values = yaml.safe_load((CHART / "values.production.yaml").read_text(encoding="utf-8"))
+    assert hosts[0] == values["edge"]["hosts"]["root"]
     assert "" not in hosts
 
 

@@ -41,7 +41,7 @@ service-template-react/
 ├── charts/app/  # Helm chart (per-env values.<env>.yaml)
 ├── .github/                   # GitHub Actions workflows, composite actions, helper scripts
 ├── scripts/ci/                # scripts the workflows call (deploy-env, deploy-verify, shell-lint, …)
-├── infra/                     # runtime (entrypoint), adapt (rename script), security/
+├── infra/                     # runtime (entrypoint), adapt (adoption script), security/
 ├── tests/                     # backend tests (unit / integration / e2e / live markers)
 ├── wiki/                      # per-domain depth (architecture, ci-cd, security, …)
 ├── agent/skills/              # scoped skills (add-supply-chain-scanner, quality-gates)
@@ -51,7 +51,7 @@ service-template-react/
 ```
 
 The placeholder `your-service-name` is **not** this service's real name — it is
-the seam every adopter renames. See [`wiki/adaptation.md`](wiki/adaptation.md).
+the seam every adopter sets, in `project.yaml` and the environments' values. See [`wiki/adaptation.md`](wiki/adaptation.md).
 
 ## Non-negotiable principles
 
@@ -75,8 +75,8 @@ Copy-paste; the full story (Kubernetes, Compose, seeding) is
 ```bash
 git clone <YOUR_REPO_URL> && cd $_
 cp .env.example .env                 # then edit to taste
-infra/adapt/replace-service-name.sh -n <your_service> --dry-run   # preview the rename
-infra/adapt/replace-service-name.sh -n <your_service>             # apply it
+infra/adapt/adopt.sh --dry-run        # after editing infra/adapt/adopt.conf: preview
+infra/adapt/adopt.sh                  # write your name, domain and registry; no file is renamed
 scripts/tools.sh install uv python node pnpm && export PATH="$PWD/.tools/bin:$PATH"   # or make tools: every tool
 make python-install-dev && source .venv/bin/activate   # locked set; the uv workflow: wiki/getting-started.md#lock-file-and-the-7-day-rule
 cd frontend && pnpm install --frozen-lockfile && pnpm run dev # frontend at :3000 (no install scripts: wiki/frontend-deployment.md#install-scripts)

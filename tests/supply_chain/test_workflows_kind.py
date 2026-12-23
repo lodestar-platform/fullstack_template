@@ -588,7 +588,8 @@ def test_the_tracing_and_redis_test_runs_in_the_operations_group_after_the_shutd
     assert "tests/k8s/test_tracing_redis.py" in _recipe("kind-tracing-redis-test")
     dump = _step("Show the cluster state")["run"]
     assert "fst-otel-collector fst-redis" in dump
-    assert "-n your-service-name-feat-local" in dump
+    assert '-n "${release}-feat-local"' in dump
+    assert "lib_project_name" in dump
 
 
 def test_the_deploy_script_test_runs_in_the_deploy_group_after_the_shutdown_check() -> None:

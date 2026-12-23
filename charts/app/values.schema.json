@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "your-service-name chart values",
+  "title": "application chart values",
   "description": "Single source of truth for the shape of values.yaml (and every values.<env>.yaml, which merge onto it). Helm validates the MERGED values against this on `helm lint`/`helm template`, so a typo key or wrong type fails loudly instead of silently rendering the wrong thing.",
   "type": "object",
   "additionalProperties": false,

@@ -17,7 +17,7 @@ commands; none of them are repeated here.
 
 2. **Adapt it, dry run first.** Set the service name, the domain, the registry and optionally the repository and
    the code owner in [`infra/adapt/adopt.conf`](../../../../infra/adapt/adopt.conf), then run `infra/adapt/adopt.sh`: it
-   renames the placeholder and stamps every file that carries them, and records the template release you started
+   writes them into the few files that hold them, renames no file, and records the template release you started
    from. [Adaptation](../../../../wiki/adaptation.md#config-driven-adoption-kubernetes-deployments).
 
 3. **Install the pinned tools.** `make tools` installs every tool at its pinned, checksum-verified version into

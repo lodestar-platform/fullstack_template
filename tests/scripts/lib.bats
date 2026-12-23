@@ -11,6 +11,10 @@ bats_require_minimum_version 1.5.0
 
 load lib/stubs
 
+# The release is the name in project.yaml, an adopter's own in a copy; the stubs read it too.
+PROJECT="$(sed -n 's/^name: *\([A-Za-z0-9._-]*\).*/\1/p' "${BATS_TEST_DIRNAME}/../../project.yaml")"
+export PROJECT
+
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   LIB="${REPO_ROOT}/scripts/lib/common.sh"
@@ -1089,7 +1093,7 @@ ENVF
 
 @test "lib_deprecate_env: with neither set the default stands, silently" {
   run --separate-stderr lib 'lib_helm_ns app dev'
-  [ "${output}" = "your-service-name-dev" ]
+  [ "${output}" = "${PROJECT}-dev" ]
   [ -z "${stderr}" ]
 }
 

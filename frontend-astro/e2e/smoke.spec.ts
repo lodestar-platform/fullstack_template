@@ -12,7 +12,7 @@ test.describe('Frontend (Astro)', () => {
   test('should load the home page', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
-    await expect(page).toHaveTitle(/Your Service Name/);
+    await expect(page).toHaveTitle(/Web App/);
     await expect(page.locator('main')).toBeVisible();
   });
 

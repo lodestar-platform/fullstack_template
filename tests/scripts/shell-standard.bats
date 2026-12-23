@@ -11,7 +11,7 @@ bats_require_minimum_version 1.5.0
 
 # Owned scripts that are run (people, CI or a container start them).
 OWNED_RUN="
-  infra/adapt/adopt.sh infra/adapt/replace-service-name.sh infra/adapt/replace_service_name.sh
+  infra/adapt/adopt.sh
   infra/runtime/entrypoint.sh
   infra/security/check-ci-hardening.sh infra/security/generate-vex.sh infra/security/sbom-generate.sh
   infra/security/scan-licenses.sh infra/security/scan-vulnerabilities.sh infra/security/tools-install.sh

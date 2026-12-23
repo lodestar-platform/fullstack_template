@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -26,8 +26,9 @@ from tests.backend.test_chart_production_guard import (
     require_helm,
     values_args,
 )
+from tests.utils.template_tree import project_name
 
-TODAY = "your-service-name"  # the release name dev, qa and production run under
+TODAY = project_name(ROOT)  # the release name dev, qa and production run under
 PREVIEW = f"{TODAY}-pr-7"
 FIXTURE = Path(__file__).parent / "fixtures" / "names-of-today.json"
 BOOTSTRAP = ROOT / "infra" / "k8s" / "bootstrap"
@@ -139,10 +140,16 @@ def test_two_release_names_get_names_by_the_same_rule(helm: str, env: str) -> No
     assert normalized("myapp") == normalized("zork")
 
 
+def _saved() -> dict[str, Any]:
+    """The recorded names, under this project's release name (the fixture holds the placeholder)."""
+    text = FIXTURE.read_text("utf-8").replace("your-" + "service-name", TODAY)
+    return cast("dict[str, Any]", json.loads(text))
+
+
 @pytest.mark.parametrize("render_id", [r for r in RENDERS if r != "preview"])
 def test_the_names_are_unchanged_for_the_release_name_of_today(helm: str, render_id: str) -> None:
     values, release, args = RENDERS[render_id]
-    saved = json.loads(FIXTURE.read_text("utf-8"))[render_id]
+    saved = _saved()[render_id]
     now = names(render(helm, values, release, *args))
     assert {key: now.get(key) for key in saved} == saved
 
@@ -152,7 +159,7 @@ def test_a_preview_changes_its_name_label_and_nothing_else(helm: str) -> None:
     release, in labels and selectors. So an open preview is removed and made again; every object
     keeps its name and ServiceAccount."""
     values, release, args = RENDERS["preview"]
-    saved = json.loads(FIXTURE.read_text("utf-8"))["preview"]
+    saved = _saved()["preview"]
     old, new = f'"{NAME_LABEL}": "{TODAY}"', f'"{NAME_LABEL}": "{release}"'
     expected = json.loads(json.dumps(saved).replace(old, new))
     assert expected != saved

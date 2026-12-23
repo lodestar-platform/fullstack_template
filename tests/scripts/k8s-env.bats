@@ -8,6 +8,10 @@
 
 bats_require_minimum_version 1.5.0
 
+# The release is the name in project.yaml, an adopter's own in a copy; the stubs read it too.
+PROJECT="$(sed -n 's/^name: *\([A-Za-z0-9._-]*\).*/\1/p' "${BATS_TEST_DIRNAME}/../../project.yaml")"
+export PROJECT
+
 setup() {
   ORIG_PATH="${PATH}"
   export GITHUB_STEP_SUMMARY="${BATS_TEST_TMPDIR}/summary" # a stubbed run must never write the job summary
@@ -163,7 +167,7 @@ refused_unseen() {
 @test "dry-run prints the bootstrap and the install, and runs neither" {
   run bash "${SCRIPT}" apply --env dev --dry-run --no-wait
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"k8s-bootstrap.sh dev --release your-service-name --namespace your-service-name-dev | kubectl apply -f -"* ]]
+  [[ "${output}" == *"k8s-bootstrap.sh dev --release ${PROJECT} --namespace ${PROJECT}-dev | kubectl apply -f -"* ]]
   [[ "${output}" == *"helm upgrade --install"* ]]
   run ! grep -q "apply\|upgrade" "${LOG}"
 }

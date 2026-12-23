@@ -23,11 +23,11 @@ M tests/supply_chain/test_vex_statements.py
 
 case true true true false true true true false
 M CHANGELOG.md
-M infra/adapt/replace-service-name.sh
+M infra/adapt/adopt.sh
 M scripts/ci/hook-run.sh
 M tests/scripts/deprecated-script-names.bats
 M tests/scripts/hook-run.bats
-M tests/scripts/replace-service-name-flags.bats
+M tests/scripts/adopt-e2e.bats
 
 case true true true false true true true false
 M CHANGELOG.md

@@ -6,7 +6,7 @@ interface Props {
   title?: string;
 }
 
-const { title = 'Your Service Name' } = Astro.props;
+const { title = 'Web App' } = Astro.props;
 const path = Astro.url.pathname;
 const links = [
   { href: '/', label: 'Home', active: path === '/' },
@@ -21,7 +21,7 @@ const links = [
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Frontend UI for Your Service Name" />
+    <meta name="description" content="Frontend UI for Web App" />
     <title>{title}</title>
   </head>
   <body>
@@ -37,9 +37,7 @@ const links = [
         class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1 gap-y-1 px-4 py-2 sm:px-6 sm:py-3"
       >
         <a href="/" class="mr-auto flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded-md">
-          <span class="text-base font-semibold text-textPrimary tracking-tight">
-            Your Service Name
-          </span>
+          <span class="text-base font-semibold text-textPrimary tracking-tight">Web App</span>
         </a>
         <div class="order-last flex w-full items-center gap-1 sm:order-none sm:w-auto">
           {links.map((link) => (

@@ -132,19 +132,21 @@ ARG VCS_REF=unknown
 ARG VCS_BRANCH=unknown
 ARG BUILD_DATE=unknown
 # The repository the image belongs to; GHCR links the package to it. CI passes the real URL.
-ARG SOURCE_URL=https://github.com/your-org/your-repo
+# Its owner, the vendor and authors labels. Empty unless the build passes it.
+ARG IMAGE_VENDOR=""
+ARG SOURCE_URL=unknown
 # The project's web address (the OCI url label). Empty unless the build passes it.
 ARG IMAGE_URL=""
 
-LABEL org.opencontainers.image.title="Your Service Name — Frontend" \
+LABEL org.opencontainers.image.title="Frontend" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.ref.name="${VCS_BRANCH}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.source="${SOURCE_URL}" \
-      org.opencontainers.image.vendor="YourOrg" \
+      org.opencontainers.image.vendor="${IMAGE_VENDOR}" \
       org.opencontainers.image.url="${IMAGE_URL}" \
-      org.opencontainers.image.authors="YourOrg"
+      org.opencontainers.image.authors="${IMAGE_VENDOR}"
 
 # Next's standalone server.js listens on $HOSTNAME, and docker sets HOSTNAME to the container id
 # in a plain `docker run`: the server would then bind that one address, and the HEALTHCHECK

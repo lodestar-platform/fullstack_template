@@ -60,10 +60,6 @@ YML
   PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
 }
 
-placeholder_source() {
-  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import adopt_stamp; print(adopt_stamp.OLD_SOURCE_URL)' "${REPO_ROOT}/infra/adapt"
-}
-
 @test "all checks pass for a healthy distroless image" {
   run bash "${SCRIPT}" slim ghcr.io/o/r/slim:t
   [ "${status}" -eq 0 ]
@@ -165,12 +161,12 @@ placeholder_source() {
   [[ "${output}" == *"::error::"*"created"*"unknown"* ]]
 }
 
-@test "labels: the template placeholder source passes without --strict and fails with it" {
-  STUB_LABEL_SOURCE="$(placeholder_source)" run bash "${SCRIPT}" slim ref:t
+@test "labels: the Dockerfiles' default source passes without --strict and fails with it" {
+  STUB_LABEL_SOURCE=unknown run bash "${SCRIPT}" slim ref:t
   [ "${status}" -eq 0 ]
-  STUB_LABEL_SOURCE="$(placeholder_source)" run bash "${SCRIPT}" --strict slim ref:t
+  STUB_LABEL_SOURCE=unknown run bash "${SCRIPT}" --strict slim ref:t
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"::error::"*"placeholder"* ]]
+  [[ "${output}" == *"::error::"*"source"*"unknown"* ]]
 }
 
 @test "labels: real values pass with --strict" {

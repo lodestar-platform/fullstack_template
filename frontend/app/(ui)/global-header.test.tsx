@@ -16,7 +16,7 @@ describe('GlobalHeader', () => {
   it('should render service title', () => {
     renderWithProviders(<GlobalHeader />);
 
-    expect(screen.getByText('Your Service Name')).toBeInTheDocument();
+    expect(screen.getByText('Web App')).toBeInTheDocument();
   });
 
   it('should render Home link', () => {
@@ -53,7 +53,7 @@ describe('GlobalHeader', () => {
       within(nav)
         .getAllByRole('link')
         .map((l) => l.textContent),
-    ).toEqual(['Your Service Name', 'Home', 'Items', 'API Docs']);
+    ).toEqual(['Web App', 'Home', 'Items', 'API Docs']);
   });
 
   it('should mark only the current page and keep the icons out of the accessibility tree', () => {
