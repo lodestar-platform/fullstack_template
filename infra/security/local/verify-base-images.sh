@@ -40,6 +40,14 @@
 #   Every image the script finds is verified, listed in the unsigned file, or ends the run with an error. It reads the
 #   common Dockerfile syntax, not all of BuildKit's: what it does not read is refused (see above).
 set -Eeuo pipefail
+# trap_err — name the script, line and command of an unexpected failure, and keep its exit code. The same line as
+# _helpers.sh prints; written here because this script also runs without that library.
+trap_err() {
+  local rc=$? cmd="${BASH_COMMAND}"
+  printf '[%s] ERROR @ %s:%d: %s (exit %d)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${BASH_SOURCE[1]:-}" "${BASH_LINENO[0]}" "${cmd}" "${rc}" >&2
+  exit "${rc}"
+}
+trap 'trap_err' ERR
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cosign_bin="${COSIGN:-cosign}"

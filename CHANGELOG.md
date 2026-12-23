@@ -20,6 +20,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`report.sh` and `verify-base-images.sh` say where an unexpected failure happened.** A command that fails outside their checks now prints `ERROR @ script:line: command (exit N)` on stderr, as the other scripts in `infra/security/local` do; the exit code and stdout are unchanged.
 - **A failing pattern stops the change filter instead of answering `false`.** `scripts/ci/changes.sh` counts the matches of each filter with `grep -Ec` and accepts only exit 0 or 1 and a number; a broken pattern or a here-string that cannot be written is exit 1 naming the filter, so CI no longer skips jobs on it.
 - **The rename and the stamp now reach `.txt` files.** `infra/adapt` left them out, so an adopted copy kept the placeholder in the paths that the change filter's test cases name, and its leftover check failed. A `.txt` file of your own that holds a placeholder form is rewritten too; list it in `infra/adapt/excludes.txt` to keep it.
 
