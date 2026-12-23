@@ -142,12 +142,13 @@ SH
   [[ "${output}" == *"not pinned by digest"* ]]
 }
 
+# Three: the bases of Dockerfile.backend, Dockerfile.frontend and Dockerfile.frontend-astro.
 @test "the real Dockerfiles: every FROM is classified, and cosign is asked for the distroless ones only" {
   cd "${REPO_ROOT}" || return 1
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  [ "$(grep -c '^verified: gcr.io/distroless/' <<<"${output}")" -eq 2 ]
-  [ "$(wc -l <"${COSIGN_LOG}")" -eq 2 ]
+  [ "$(grep -c '^verified: gcr.io/distroless/' <<<"${output}")" -eq 3 ]
+  [ "$(wc -l <"${COSIGN_LOG}")" -eq 3 ]
 }
 
 @test "COPY --from, ADD --from and RUN --mount=from: an image is classified, a stage or index is not" {
