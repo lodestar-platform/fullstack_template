@@ -257,6 +257,10 @@ SKIP = {
     "tests/backend/fixtures/names-of-today.json": "what a release of today is tied to",
     "tests/supply_chain/test_environment_prod.py": "this test",
     # A release may still run under the old name: these two look for it, by name.
+    "wiki/upgrade-to-v5.md": "the guide moves the old environment",
+    "tests/scripts/test_upgrade_merge.py": "it adopts 4.9.0, which has that environment",
+    "scripts/ci/upgrade-proof.sh": "it moves the old environment, as the guide does",
+    "tests/scripts/upgrade-proof.bats": "it tests that move",
     "tests/scripts/test_rescan_collect.py": "the old environment's deployments",
     "tests/scripts/test_drift_collect.py": "the old environment's deployments",
     "tests/scripts/test_prod_environment_gate.py": "the old environment's protection",

@@ -49,6 +49,8 @@ trap 'lib_err_trap "kind-deploy" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/kind.sh"
 # shellcheck source=/dev/null
+source "${REPO_ROOT}/scripts/lib/kind-release.sh"
+# shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/sha256.sh"
@@ -214,9 +216,7 @@ while read -r id; do
   ref="kind-${CLUSTER}/${id}:${tag}"
   built+=("${ref}")
   SOURCE_URL="${SOURCE_URL:-https://example.invalid/local/kind}" VCS_REF="${VCS_REF:-${head_sha}}" \
-    VCS_BRANCH="${VCS_BRANCH:-local}" bash scripts/ci/build-image.sh "${entry}" "${ref}"
-  kind load docker-image --name "${CLUSTER}" "${ref}"
-  docker image rm "${ref}" >/dev/null
+    VCS_BRANCH="${VCS_BRANCH:-local}" kind_release::load_image "${REPO_ROOT}" "${entry}" "${ref}"
   image_ids+=("${id}")
 done < <(jq -r '.include[].id' <<<"${matrix}")
 ok "images built and loaded: $(jq -r '[.include[].id] | join(", ")' <<<"${matrix}") (${tag})"
@@ -285,18 +285,6 @@ migrated() { # the migration Job of the current revision succeeded
   [[ -n "${job}" ]] || die "no succeeded migration Job for revision ${rev}"
   ok "migration Job ${job} (revision ${rev}) succeeded"
 }
-psql_db() {
-  kc -n "${NAMESPACE}-db" exec "${fullname}-postgresql-0" -- psql -X -q -t -A -v ON_ERROR_STOP=1 \
-    -U "$(yq '.postgresql.auth.user' "${CHART}/values.yaml")" -d "$(yq '.postgresql.auth.database' "${CHART}/values.yaml")" -c "$1"
-}
-uids() { # the namespaces and the database's volumes, by uid
-  kcs get namespace "${NAMESPACE}" "${NAMESPACE}-db" -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.uid}{"\n"}{end}'
-  local pv
-  for pv in $(kcs -n "${NAMESPACE}-db" get pvc -o jsonpath='{.items[*].spec.volumeName}'); do
-    kcs get pv "${pv}" -o jsonpath='{.metadata.name}={.metadata.uid}{"\n"}'
-  done
-}
-
 if [[ -n "${base}" ]]; then
   commit="$(git rev-parse --verify --quiet "${base}^{commit}")" || die "--base ${base} is not a commit here"
   mkdir -p "${WORK}/base"
@@ -323,10 +311,8 @@ if [[ -n "${base}" ]]; then
     if [[ -n "${entry}" ]]; then
       ref="kind-${CLUSTER}/backend:${tag}-base"
       built+=("${ref}")
-      (cd "${WORK}/src" && GIT_DIR="${REPO_ROOT}/.git" SOURCE_URL="${SOURCE_URL:-https://example.invalid/local/kind}" \
-        VCS_REF="${commit}" VCS_BRANCH=base bash "${REPO_ROOT}/scripts/ci/build-image.sh" "${entry}" "${ref}")
-      kind load docker-image --name "${CLUSTER}" "${ref}"
-      docker image rm "${ref}" >/dev/null
+      GIT_DIR="${REPO_ROOT}/.git" SOURCE_URL="${SOURCE_URL:-https://example.invalid/local/kind}" \
+        VCS_REF="${commit}" VCS_BRANCH=base kind_release::load_image "${WORK}/src" "${entry}" "${ref}"
       base_extra+=(--set-string "images.backend.registry=" --set-string "images.backend.repository=kind-${CLUSTER}/backend"
         --set-string "images.backend.tag=${tag}-base")
       echo "kind-deploy: built the base commit's backend image (its package has another name)"
@@ -338,17 +324,17 @@ if [[ -n "${base}" ]]; then
   migrated
   read_fullname
   marker="kind-${tag}"
-  psql_db "CREATE TABLE IF NOT EXISTS kind_upgrade_check (marker text); INSERT INTO kind_upgrade_check VALUES ('${marker}')"
-  uids >"${WORK}/before"
+  kind_release::psql "CREATE TABLE IF NOT EXISTS kind_upgrade_check (marker text); INSERT INTO kind_upgrade_check VALUES ('${marker}')"
+  kind_release::uids >"${WORK}/before"
   ok "row written; namespaces and volumes recorded: $(paste -sd' ' "${WORK}/before")"
   step "upgrade to this checkout's chart, as the deployer" "upgrade"
   deploy "${CHART}"
   migrated
-  uids >"${WORK}/after"
+  kind_release::uids >"${WORK}/after"
   # Every namespace and volume of before is still there, by uid (the upgrade may add the backup PVC).
   ! grep -vxFf "${WORK}/after" "${WORK}/before" || die "a namespace or volume (above) was replaced by the upgrade"
   ok "no namespace or volume was deleted ($(wc -l <"${WORK}/before") kept, $(wc -l <"${WORK}/after") after)"
-  [[ "$(psql_db "SELECT count(*) FROM kind_upgrade_check WHERE marker = '${marker}'")" == 1 ]] ||
+  [[ "$(kind_release::psql "SELECT count(*) FROM kind_upgrade_check WHERE marker = '${marker}'")" == 1 ]] ||
     die "the row written before the upgrade is gone"
   ok "the database row survived the upgrade"
 else
