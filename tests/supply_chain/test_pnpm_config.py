@@ -26,9 +26,10 @@ import pytest
 import yaml
 
 from tests.supply_chain._pins import pin
+from tests.utils.template_tree import kept
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-PROJECTS = ("frontend", "frontend-astro", "docs-site")
+PROJECTS = kept(("frontend", "frontend-astro", "docs-site"))
 DOC = (ROOT / "wiki/frontend-deployment.md").read_text(encoding="utf-8")
 NAME = r"(?:@[a-z0-9~._-]+/)?[a-z0-9~._-]+"
 EXACT = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"

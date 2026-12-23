@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from tests.supply_chain._script_text import normal
+from tests.utils.template_tree import HAS_ASTRO
 
 pytestmark = pytest.mark.tree_wide
 
@@ -223,6 +224,16 @@ _UNTRACKED = {
     r"[\w-]+(\.[\w-]+)*\.example/.*": "a URL on a placeholder host, not a path",
     r"frontend/middleware\.ts": "a troubleshooting entry names an older image's file",
 }
+if not HAS_ASTRO:
+    # The docs still describe the static frontend an adopter removed.
+    _UNTRACKED |= dict.fromkeys(
+        (
+            r"frontend-astro(/.*)?",
+            r"Dockerfile\.frontend-astro",
+            r"(\.github/workflows/)?reusable-frontend-astro\.yml",
+        ),
+        "removed with the static frontend",
+    )
 
 
 def code_paths(text: str, top: set[str]) -> set[str]:

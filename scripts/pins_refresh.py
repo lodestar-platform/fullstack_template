@@ -938,6 +938,9 @@ def pnpm_image_problems(
 def run_pnpm_image(*, check: bool) -> bool:
     """Check (and on a refresh, write) the pnpm of both frontend images. True on a problem."""
     failed = run_pnpm_dockerfile(PNPM_DOCKERFILE, "PNPM_DOCKERFILE", check=check)
+    # The static frontend may be removed (wiki/frontend-choice.md); an override must name a file.
+    if "PNPM_DOCKERFILE_ASTRO" not in os.environ and not PNPM_DOCKERFILE_ASTRO.exists():
+        return failed
     return (
         run_pnpm_dockerfile(PNPM_DOCKERFILE_ASTRO, "PNPM_DOCKERFILE_ASTRO", check=check) or failed
     )

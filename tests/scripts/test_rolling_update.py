@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tests.k8s import test_rolling_update as ru
 from tests.k8s._kube import ROOT
+from tests.utils.template_tree import needs_astro
 
 
 def test_the_hashed_files_of_a_page_are_the_ones_under_astro() -> None:
@@ -15,6 +16,7 @@ def test_the_hashed_files_of_a_page_are_the_ones_under_astro() -> None:
     assert ru.assets(html) == {"/_astro/a.1.css", "/_astro/b.2.js"}
 
 
+@needs_astro
 def test_the_second_version_holds_what_the_image_copies_and_one_more_rule(tmp_path: Path) -> None:
     context = ru.changed_context(tmp_path / "context")
     dockerfile = (context / ru.DOCKERFILE).read_text(encoding="utf-8")

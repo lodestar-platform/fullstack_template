@@ -7,6 +7,7 @@ from pathlib import Path
 
 from tests.supply_chain._pins import lock_entry
 from tests.supply_chain._pins import pin as pinned
+from tests.utils.template_tree import kept
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DOCKERFILE = (ROOT / "Dockerfile.frontend").read_text(encoding="utf-8")
@@ -58,7 +59,7 @@ def test_the_version_files_and_engines_follow_the_pin() -> None:
 
 
 def test_package_manager_is_the_pinned_pnpm() -> None:
-    for project in ("frontend", "frontend-astro", "docs-site"):
+    for project in kept(("frontend", "frontend-astro", "docs-site")):
         package = json.loads((ROOT / project / "package.json").read_text(encoding="utf-8"))
         assert package["packageManager"] == f"pnpm@{pinned('pnpm')}", project
 

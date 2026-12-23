@@ -16,6 +16,7 @@ import yaml
 from tests.supply_chain._pins import pin
 from tests.supply_chain.test_mise_config import MOVED
 from tests.supply_chain.test_release_versions import SCM_PACKAGES
+from tests.utils.template_tree import kept, needs_astro
 
 pytestmark = pytest.mark.tree_wide
 
@@ -680,11 +681,13 @@ def test_no_package_name_match_spells_a_mise_backend_prefix() -> None:
 
 
 # Debian fixes: the Dockerfiles' DEBIAN_FIXES pins are read from packages.debian.org.
-DOCKERFILES = (
-    "Dockerfile.backend",
-    "Dockerfile.frontend",
-    "Dockerfile.frontend-astro",
-    "Dockerfile.waf",
+DOCKERFILES = kept(
+    (
+        "Dockerfile.backend",
+        "Dockerfile.frontend",
+        "Dockerfile.frontend-astro",
+        "Dockerfile.waf",
+    )
 )
 CODENAMES = {"12": "bookworm", "13": "trixie", "14": "forky"}
 
@@ -778,6 +781,7 @@ def test_the_debian_datasource_is_named_in_one_place_only() -> None:
     assert not [r for r in cfg["packageRules"] if "matchDepTypes" in r and "matchDatasources" in r]
 
 
+@needs_astro
 def test_the_static_frontends_go_module_follows_go_sum_and_the_toolchain_moves_as_one() -> None:
     assert (ROOT / "frontend-astro/server/go.mod").is_file()
     rules = renovate()["packageRules"]

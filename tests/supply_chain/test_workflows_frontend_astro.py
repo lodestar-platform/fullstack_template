@@ -7,9 +7,16 @@ import re
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from tests.supply_chain._workflows import REPO, workflow
+from tests.utils.template_tree import ASTRO_REMOVED, HAS_ASTRO
 
 _RC = REPO / "frontend-astro" / "lighthouserc.json"
+
+
+if not HAS_ASTRO:
+    pytest.skip(ASTRO_REMOVED, allow_module_level=True)
 
 
 def _job() -> dict[str, Any]:

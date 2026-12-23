@@ -17,6 +17,7 @@ import yaml
 
 from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._workflows import REPO, workflow
+from tests.utils.template_tree import HAS_ASTRO, needs_astro
 
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 
@@ -191,6 +192,7 @@ def test_the_floor_groups_run_the_floor_suites_each_in_exactly_one_group() -> No
     assert len(suites) == len(set(suites))
 
 
+@needs_astro
 def test_one_newest_job_runs_the_static_frontend_and_the_others_keep_nextjs() -> None:
     astro = [e for e in _entries() if "frontend" in e]
     assert [(e["leg"], e["group"], e["frontend"]) for e in astro] == [("newest", "astro", "astro")]
@@ -347,7 +349,9 @@ def test_playwright_is_installed_as_the_live_workflow_installs_it() -> None:
         ),
     ):
         assert _step(name)["if"] == only, name
-    assert _where("e2e") | _where("csp") == {("newest", "live"), ("newest", "astro")}
+    assert _where("e2e") | _where("csp") == {("newest", "live")} | (
+        {("newest", "astro")} if HAS_ASTRO else set()
+    )
 
 
 def test_zap_is_advisory_last_and_always_reports() -> None:

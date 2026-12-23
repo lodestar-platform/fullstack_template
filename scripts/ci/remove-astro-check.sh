@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# remove-astro-check.sh TREE — run the commands under `<!-- remove-astro -->` in wiki/frontend-choice.md on a clone of
+# the adopted copy TREE, then the workflow, chart, image-matrix and script checks on what is left.
+#
+# Usage: scripts/ci/remove-astro-check.sh [-h|--help] TREE
+#
+# TREE is a git repository with its changes committed (scripts/ci/adopted-copy.sh makes one), holding .tools and .venv.
+# It is only read: the removal runs in a temporary clone, deleted on exit.
+# Exit codes: 0 every check passed; 1 a command or a check failed; 2 wrong arguments or no commands on the page.
+set -Eeuo pipefail
+
+usage() { sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; }
+case "${1:-}" in -h | --help)
+  usage; exit 0
+  ;;
+esac
+if [[ $# -ne 1 || ! -d "$1/.git" ]]; then
+  usage >&2; exit 2
+fi
+tree="$(cd "$1" && pwd)"
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+copy="${work}/copy"
+git clone -q "${tree}" "${copy}"
+for d in .tools .venv; do
+  [[ ! -e "${tree}/${d}" ]] || {
+    ln -s "${tree}/${d}" "${copy}/${d}"; echo "/${d}" >>"${copy}/.git/info/exclude"
+  }
+done
+cd "${copy}"
+
+# The page's own commands, so the page cannot drift from what works.
+commands="$(awk '/^<!-- remove-astro -->$/ {m=1; next} m && /^```bash$/ {f=1; next} f && /^```$/ {exit} f' wiki/frontend-choice.md)"
+[[ -n "${commands}" ]] || {
+  echo "remove-astro-check: no commands under <!-- remove-astro --> in wiki/frontend-choice.md" >&2; exit 2
+}
+bash -euo pipefail -c "${commands}"
+[[ ! -e frontend-astro && ! -e Dockerfile.frontend-astro ]]
+
+# The copy's own package, not the one its .venv was installed from.
+export PYTHONPATH="${copy}/src"
+export PATH="${copy}/.tools/bin:${copy}/.venv/bin:${PATH}"
+echo "== workflows"
+actionlint
+echo "== workflow, image-matrix and script tests"
+# Left out: two slow modules that read neither frontend (alert rules; the shutdown load's own client).
+python -m pytest -p no:cacheprovider -q tests/supply_chain tests/scripts \
+  --ignore=tests/supply_chain/test_rules_test.py --ignore=tests/scripts/test_shutdown_load.py
+echo "== chart"
+make chart-unittest
+python -m pytest -p no:cacheprovider -q tests/backend/test_chart_*.py
+echo "== scripts (the removal changes no shell file, so shell-lint is the copy's own run)"
+bats tests/scripts/ci-changes.bats tests/scripts/deploy-env.bats tests/scripts/verify-base-images.bats
+echo "remove-astro-check: passed"

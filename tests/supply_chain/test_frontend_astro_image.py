@@ -6,10 +6,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.supply_chain._pins import pin as pinned
 from tests.supply_chain._workflows import workflow
+from tests.utils.template_tree import ASTRO_REMOVED, HAS_ASTRO
+
+if not HAS_ASTRO:
+    pytest.skip(ASTRO_REMOVED, allow_module_level=True)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 NAME = "Dockerfile.frontend-astro"

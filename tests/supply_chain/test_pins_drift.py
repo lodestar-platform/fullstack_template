@@ -24,6 +24,7 @@ import pytest
 
 from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._workflows import WORKFLOWS, workflow
+from tests.utils.template_tree import HAS_ASTRO, needs_astro
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 PINS = ROOT / "tools" / "pins.tsv"
@@ -80,6 +81,8 @@ def _no_mise_cross_check(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _astro_dockerfile_copy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """A refresh writes both image Dockerfiles: a test must never write the real one."""
+    if not HAS_ASTRO:
+        return
     copy = tmp_path / "astro" / "Dockerfile.frontend-astro"
     copy.parent.mkdir()
     copy.write_text((ROOT / "Dockerfile.frontend-astro").read_text())
@@ -1506,6 +1509,7 @@ def test_both_image_dockerfiles_are_checked_and_written(
     assert PNPM_CHECK(check=True) is False
 
 
+@needs_astro
 def test_the_real_astro_dockerfile_is_in_step_with_the_lock_and_the_release() -> None:
     dockerfile = (ROOT / "Dockerfile.frontend-astro").read_text()
     arm64 = re.search(r"^ARG PNPM_SHA256_ARM64=(\S+)$", dockerfile, re.MULTILINE)

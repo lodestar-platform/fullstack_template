@@ -12,6 +12,8 @@ from typing import cast
 
 import pytest
 
+from tests.utils.template_tree import kept
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / ".github" / "scripts" / "container_matrix.py"
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -374,7 +376,7 @@ def test_repo_manifest_renders() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     ids = [i["id"] for i in json.loads(proc.stdout.splitlines()[0])["include"]]
-    assert ids == ["backend", "frontend", "frontend-astro", "waf"]
+    assert ids == list(kept(("backend", "frontend", "frontend-astro", "waf")))
 
 
 FORBIDDEN_RUN_ARGS = [
@@ -490,6 +492,6 @@ def test_the_repo_manifest_lists_both_platforms_and_its_runner_map() -> None:
     legs = json.loads(out["platform_matrix"])["include"]
     assert {(e["id"], e["platform"], e["runner"]) for e in legs} == {
         (i, p, r)
-        for i in ("backend", "frontend", "frontend-astro", "waf")
+        for i in kept(("backend", "frontend", "frontend-astro", "waf"))
         for p, r in (("linux/amd64", "ubuntu-24.04"), ("linux/arm64", "ubuntu-24.04-arm"))
     }

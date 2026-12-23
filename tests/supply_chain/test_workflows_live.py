@@ -6,6 +6,7 @@ import re
 from typing import Any, cast
 
 from tests.supply_chain._workflows import WORKFLOWS, all_files, failure_uploads, steps_of, workflow
+from tests.utils.template_tree import HAS_ASTRO, kept, needs_astro
 
 PROXY_VARS = re.compile(r"\b(NO_PROXY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY)\b", re.IGNORECASE)
 
@@ -47,13 +48,13 @@ def test_live_is_gated_on_backend_or_frontend_changes() -> None:
     cond = job["if"]
     assert "needs.changes.outputs.backend == 'true'" in cond
     assert "needs.changes.outputs.frontend == 'true'" in cond
-    assert "needs.changes.outputs.frontend_astro == 'true'" in cond
+    assert ("needs.changes.outputs.frontend_astro == 'true'" in cond) is HAS_ASTRO
     assert "||" in cond
     # A skipped gate (its paths did not change) must not stop the live job, but a failed or
     # cancelled one must.
     assert cond.startswith("${{ !cancelled() && ")
     assert "!contains(needs.*.result, 'failure')" in cond
-    assert set(job["needs"]) == {"changes", "backend", "frontend", "frontend-astro"}
+    assert set(job["needs"]) == set(kept(("changes", "backend", "frontend", "frontend-astro")))
     assert "success" not in cond, "requiring success would skip the job whenever a gate is skipped"
 
 
@@ -63,19 +64,21 @@ def test_each_frontend_has_its_own_suites_and_a_change_to_one_runs_only_those() 
         call["nextjs"] == "${{ needs.changes.outputs.backend == 'true' || "
         "needs.changes.outputs.frontend == 'true' }}"
     )
-    assert (
-        call["astro"] == "${{ needs.changes.outputs.backend == 'true' || "
-        "needs.changes.outputs.frontend_astro == 'true' }}"
+    astro = "needs.changes.outputs.backend == 'true'" + (
+        " || needs.changes.outputs.frontend_astro == 'true'" if HAS_ASTRO else ""
     )
+    assert call["astro"] == "${{ " + astro + " }}"
     inputs = _live()["on"]["workflow_call"]["inputs"]
     assert {k: (v["type"], v["default"]) for k, v in inputs.items()} == {
         "nextjs": ("boolean", True),
         "astro": ("boolean", True),
     }
     assert _live_job()["if"] == "inputs.nextjs"
-    assert _astro_job()["if"] == "inputs.astro"
+    if HAS_ASTRO:
+        assert _astro_job()["if"] == "inputs.astro"
 
 
+@needs_astro
 def test_the_static_frontend_job_runs_the_image_behind_the_edge_router_and_always_stops_it() -> (
     None
 ):
@@ -112,6 +115,7 @@ def test_the_static_frontend_job_runs_the_image_behind_the_edge_router_and_alway
         assert f"${{{port}:-" in stop["run"], port
 
 
+@needs_astro
 def test_the_static_frontend_job_uploads_reports_only_on_failure() -> None:
     ups = failure_uploads(_astro_job())
     assert len(ups) == 1

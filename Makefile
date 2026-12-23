@@ -297,21 +297,23 @@ mypy-check:
 openapi-gen:
 	$(PYTHON) -m your_service_name.backend.openapi dump --output frontend/lib/api/openapi.json
 	cd frontend && $(PNPM) run openapi-gen
-	cp frontend/lib/api/openapi.json frontend-astro/src/lib/api/openapi.json
-	cd frontend-astro && $(PNPM) run openapi-gen
+	if [ -d frontend-astro ]; then \
+		cp frontend/lib/api/openapi.json frontend-astro/src/lib/api/openapi.json && \
+		cd frontend-astro && $(PNPM) run openapi-gen; \
+	fi
 
 # Local mirror of the blocking CI `openapi-drift` job: regenerate the snapshot from the
 # backend and the types from the snapshot, and fail if a committed file is stale, in either
 # frontend (each holds its own copy of both files).
 openapi-drift-check:
 	@tmp=$$(mktemp -d); \
-	for project in frontend frontend-astro; do \
+	for project in frontend $(wildcard frontend-astro); do \
 		if [ ! -x "$$project/node_modules/.bin/openapi-typescript" ]; then \
 			echo "OpenAPI drift check: $$project has no openapi-typescript. Run 'pnpm install' in $$project." >&2; exit 1; \
 		fi; \
 	done; \
 	$(PYTHON) -m your_service_name.backend.openapi dump --output "$$tmp/openapi.json" || exit 1; \
-	for project in frontend frontend-astro; do \
+	for project in frontend $(wildcard frontend-astro); do \
 		if [ "$$project" = frontend ]; then api=lib/api; else api=src/lib/api; fi; \
 		if ! diff -u "$$project/$$api/openapi.json" "$$tmp/openapi.json"; then \
 			echo "OpenAPI drift: $$project/$$api/openapi.json is out of date." >&2; \

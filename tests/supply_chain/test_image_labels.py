@@ -9,12 +9,15 @@ from typing import Any
 import pytest
 
 from tests.supply_chain._workflows import REPO, workflow
+from tests.utils.template_tree import kept
 
-DOCKERFILES = (
-    "Dockerfile.backend",
-    "Dockerfile.frontend",
-    "Dockerfile.frontend-astro",
-    "Dockerfile.waf",
+DOCKERFILES = kept(
+    (
+        "Dockerfile.backend",
+        "Dockerfile.frontend",
+        "Dockerfile.frontend-astro",
+        "Dockerfile.waf",
+    )
 )
 ARGS = {
     "version": "VERSION",

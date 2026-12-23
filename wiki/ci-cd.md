@@ -413,7 +413,10 @@ ignore the runner's or the user's git settings (no signing, no hooks, a fixed au
 stays for reading and the script says where; the next run needs an empty folder. The end-to-end
 adoption test (`tests/scripts/adopt-e2e.bats`) then checks that copy, and in the copy the job installs the backend
 from its lock (`uv sync --locked`, so a lock the rename left stale fails) and runs the copy's own suites, the
-tree-wide guards (`pytest -m tree_wide`, the names check among them) included. Which suites run on a pull request, and
+tree-wide guards (`pytest -m tree_wide`, the names check among them) included. Then
+[`scripts/ci/remove-astro-check.sh`](../scripts/ci/remove-astro-check.sh) runs the commands of
+[Removing Astro](./frontend-choice.md#removing-astro) on a clone of the copy and repeats the workflow, chart,
+image-matrix and script checks there. Which suites run on a pull request, and
 which only on a push to `main`, a `v*` tag or a manual run, is stated once, in the comment above the
 [`adopted` job](../.github/workflows/ci.yml). The job has `contents: read`, reads no secret and uses no cache: every tool and
 package installs from its pin and lock, as in a new repository. Its budget (`timeout-minutes` on the job) is sized

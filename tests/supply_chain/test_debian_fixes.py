@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.utils.template_tree import kept
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 MANIFEST = yaml.safe_load((ROOT / ".github/container-images.yml").read_text(encoding="utf-8"))
 DISTROLESS = [i["dockerfile"] for i in MANIFEST["images"] if i.get("distroless")]
@@ -66,12 +68,16 @@ def _backend_debian() -> str:
 
 
 def test_every_distroless_image_is_covered() -> None:
-    assert sorted(DISTROLESS) == [
-        "Dockerfile.backend",
-        "Dockerfile.frontend",
-        "Dockerfile.frontend-astro",
-        "Dockerfile.waf",
-    ]
+    assert sorted(DISTROLESS) == list(
+        kept(
+            (
+                "Dockerfile.backend",
+                "Dockerfile.frontend",
+                "Dockerfile.frontend-astro",
+                "Dockerfile.waf",
+            )
+        )
+    )
 
 
 @pytest.mark.parametrize("name", DISTROLESS)
