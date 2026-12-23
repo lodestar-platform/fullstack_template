@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **A release no longer stops when the registry is a moment behind.** The Release workflow reads each image back right after it is pushed, and `ghcr.io` may answer `not found` for a second or two (it stopped the first run of v4.8.0). Both reads (`.github/workflows/reusable-build.yml`: the platform digest and the index digest) are now tried up to six times, five seconds apart; a wrong digest still stops the run at once.
+
 ## [4.8.0] — 2026-12-23
 
 ### Added

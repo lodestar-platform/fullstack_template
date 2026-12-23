@@ -114,7 +114,18 @@ jobs:
             echo "::error::no valid digest from the build of ${REPOSITORY} (${SLUG}): ${BUILD_DIGEST}"
             exit 1
           fi
-          resolved="$(docker buildx imagetools inspect "${REPOSITORY}@${BUILD_DIGEST}" --format '{{.Manifest.Digest}}')"
+          # The registry can answer "not found" for a moment after a push: read it again, for up to 25 seconds.
+          resolved=""
+          for attempt in 1 2 3 4 5 6; do
+            if resolved="$(docker buildx imagetools inspect "${REPOSITORY}@${BUILD_DIGEST}" --format '{{.Manifest.Digest}}')"; then
+              break
+            fi
+            resolved=""
+            echo "::warning::imagetools inspect failed (attempt ${attempt}/6)"
+            if (( attempt < 6 )); then
+              sleep 5
+            fi
+          done
           if [[ "${resolved}" != "${BUILD_DIGEST}" ]]; then
             echo "::error::digest mismatch for ${REPOSITORY} (${SLUG}): build=${BUILD_DIGEST} registry=${resolved}"
             exit 1
@@ -198,7 +209,18 @@ jobs:
       - name: Resolve the index digest
         run: |
           set -euo pipefail
-          digest="$(docker buildx imagetools inspect "${IMAGE_REF}" --format '{{.Manifest.Digest}}')"
+          # The registry can answer "not found" for a moment after a push: read it again, for up to 25 seconds.
+          digest=""
+          for attempt in 1 2 3 4 5 6; do
+            if digest="$(docker buildx imagetools inspect "${IMAGE_REF}" --format '{{.Manifest.Digest}}')"; then
+              break
+            fi
+            digest=""
+            echo "::warning::imagetools inspect failed (attempt ${attempt}/6)"
+            if (( attempt < 6 )); then
+              sleep 5
+            fi
+          done
           if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::no valid index digest for ${IMAGE_REF}: ${digest}"
             exit 1

@@ -615,3 +615,46 @@ def test_the_skipped_attestation_note_names_the_visibility_and_how_to_opt_in() -
     assert "not public (visibility: ${VISIBILITY})" in note["run"]
     assert "ATTESTATIONS_ENABLED" in note["run"]
     assert "is private" not in note["run"]
+
+
+@pytest.mark.parametrize("misses", [0, 3, 6], ids=["at-once", "after-three", "never"])
+@pytest.mark.parametrize("job", ["build", "merge"])
+def test_a_pushed_image_is_read_again_while_the_registry_does_not_know_it(
+    job: str, misses: int, tmp_path: Path
+) -> None:
+    """The registry may answer "not found" just after a push (the v4.8.0 release stopped on it)."""
+    step = next(s for s in _jobs()[job]["steps"] if "imagetools inspect" in s.get("run", ""))
+    digest = "sha256:" + "a" * 64
+    stubs = {
+        "docker": f'echo x >>"$READS"; (($(wc -l <"$READS") > {misses})) || '
+        f'{{ echo "ERROR: not found" >&2; exit 1; }}; echo {digest}',
+        "sleep": ":",
+    }
+    (tmp_path / "bin").mkdir()
+    for name, body in stubs.items():
+        stub = tmp_path / "bin" / name
+        stub.write_text(f"#!{BASH}\n{body}\n")
+        stub.chmod(0o755)
+    res = subprocess.run(
+        [BASH, "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "READS": str(tmp_path / "reads"),
+            "IMAGE_ID": "app",
+            "SLUG": "linux-amd64",
+            "REPOSITORY": "registry.example/app",
+            "IMAGE_REF": "registry.example/app:1",
+            "BUILD_DIGEST": digest,
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+            "GITHUB_OUTPUT": str(tmp_path / "out"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    tries = 6
+    found = misses < tries
+    assert (res.returncode == 0) is found, res.stdout + res.stderr
+    assert len((tmp_path / "reads").read_text().splitlines()) == min(misses + 1, tries)
+    assert ("::error::" in res.stdout) is not found

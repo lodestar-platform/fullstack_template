@@ -568,6 +568,14 @@ kubectl --context=<context> get namespaces
 
 **Solution**: in the workflow, check the `open-prs` job's output and the sweep's `OPEN_PRS` (`needs.open-prs.outputs.numbers`). By hand, list the open pull requests and pass their numbers, or the word `none` when there are none. Nothing was deleted.
 
+### Release Fails at "Resolve the index digest": `not found`
+
+**Symptom**: in the job "Merge the platforms", `docker buildx imagetools inspect` prints `ERROR: <image>:<tag>: not found`, although the step before it pushed that tag. The later jobs are skipped, and the draft release has no assets.
+
+**Cause**: the registry may not know a new tag for a moment. Since the release after 4.8.0 the step reads it again for up to 25 seconds.
+
+**Solution**: check that the image is there (`docker buildx imagetools inspect <image>:<tag>`), then re-run the failed jobs. Building the index again is safe: it is made from the same platform digests. The re-run goes on to the deploy, as the first run would have.
+
 ### Release Fails at "Verify the signature": `no signatures found`
 
 **Symptom**: in the job "Sign and attest" (or the chart job), `cosign verify` prints `Error: no signatures found` (exit 10) right after `cosign sign` pushed the signature.
