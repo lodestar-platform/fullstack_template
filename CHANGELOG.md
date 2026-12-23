@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.8.0] — 2026-12-23
+
 ### Added
 
 - **A deploy stops before it would replace the database.** On an existing release, `scripts/ci/deploy-env.sh` and `scripts/k8s-env.sh apply` (`make k8s-deploy`, `make k8s-apply`) compare the last deployed manifest with what the upgrade would apply, before they change anything, and stop when a StatefulSet, a PersistentVolumeClaim or a claim template is gone or renamed (a changed chart name or name override would otherwise start an empty database beside the old volume). `fullnameOverride` and `nameOverride` keep the old names; for a removal you want, set `ALLOW_STATEFUL_REMOVAL` to the object's exact name for that one deploy ([runbook](./wiki/operations-runbook.md#a-deploy-stops-before-it-would-lose-data)). Another release name is a new install, which this check cannot see. Upgrading: a workflow of your own that calls `deploy-env.sh` must also run `scripts/tools.sh install yq`; `k8s-env.sh apply` now needs `jq` too (`make tools` installs both).
