@@ -115,7 +115,7 @@ is asyncpg, so no `libpq` is installed. A test pins the digests, the Debian majo
 absence of `RUN`.
 
 **Key features**:
-- **OCI metadata labels** — version, revision, branch, build date, vendor, and `source` (the repository URL, from the `SOURCE_URL` build argument; GHCR links the package to it) and `url` (the `IMAGE_URL` build argument, empty when a build passes none; the workflows and `scripts/ci/build-image.sh` pass the repository URL). Every image carries them, and the build workflow fills each one: the commit SHA, the branch or tag, the commit time (UTC, RFC 3339) and `${{ github.server_url }}/${{ github.repository }}`
+- **OCI metadata labels** — version, revision, branch, build date, vendor and authors (the `IMAGE_VENDOR` build argument: the repository's owner, empty when a build passes none), and `source` (the repository URL, from the `SOURCE_URL` build argument; GHCR links the package to it) and `url` (the `IMAGE_URL` build argument, empty when a build passes none; the workflows and `scripts/ci/build-image.sh` pass the repository URL). Every image carries them, and the build workflow fills each one: the commit SHA, the branch or tag, the commit time (UTC, RFC 3339) and `${{ github.server_url }}/${{ github.repository }}`
 - **Non-root user** — runs as `appuser` (UID 10001, with a passwd and group entry and a home directory)
 - **Tini init** — proper PID 1 for signal handling
 - **Health check** — a stdlib Python probe (`python -m app.backend.healthcheck`) of `/api/${API_VERSION}/healthz` (process only, no database check), every 10 s with a 5 s timeout; it reads `HEALTHCHECK_SCHEME`, `BACKEND_PORT` and `API_VERSION`, and treats a redirect or a TLS failure as unhealthy
@@ -346,7 +346,7 @@ flowchart TB
 
 Each image lists the platforms it supports (`platforms` in `.github/container-images.yml`, today `linux/amd64` and `linux/arm64`; every base image is pinned by a multi-arch index digest that includes both). The release builds one platform per job, on a runner of that architecture (the manifest's `runners` map), and never under emulation: no QEMU and no `binfmt`. Each platform is pushed by digest without a tag; a `merge` job then makes one index per image with `docker buildx imagetools create`, applies the tags to it and resolves its digest. So `ghcr.io/<owner>/<repo>/<id>:<tag>` and the digest that deploys, signing and admission use name the index, and a node pulls the manifest for its own architecture.
 
-arm64 is optional: set the repository variable `BUILD_ARM64` to `true` (see [GitHub repository settings](./github-repository-settings.md#the-vars-file)). Unset builds `linux/amd64` only, through the same steps. Pull requests build and check `linux/amd64` only; arm64 is checked natively on the release path. `replace-service-name.sh` keeps every existing entry of the `images:` block as it is (it only renames), so `platforms` and the other keys survive adoption; an entry it adds for a new Dockerfile lists `linux/amd64` only until you add `platforms`. The full flow is in [CI/CD](./ci-cd.md#multi-architecture-flow).
+arm64 is optional: set the repository variable `BUILD_ARM64` to `true` (see [GitHub repository settings](./github-repository-settings.md#the-vars-file)). Unset builds `linux/amd64` only, through the same steps. Pull requests build and check `linux/amd64` only; arm64 is checked natively on the release path. Adoption does not touch the `images:` manifest; an entry you add for a new Dockerfile lists `linux/amd64` only until you add `platforms`. The full flow is in [CI/CD](./ci-cd.md#multi-architecture-flow).
 
 ### CI Configuration
 
@@ -363,7 +363,7 @@ The image list is `.github/container-images.yml` (the single source), rendered i
 | user | `Config.User` is numeric and not 0 (`USER 10001`) |
 | no shell | distroless images only: the filesystem (read with `docker export`, nothing executed) has no shell, package manager or fetcher in `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin` or `/usr/local/sbin` |
 | healthcheck | the image declares a HEALTHCHECK, and a throwaway container (unique name, no published ports) becomes `healthy` within the image's own start period + interval x retries + timeout; skipped, with the manifest's reason in the log, for an image whose entry sets `healthcheck_exempt: <reason>` (today only the WAF image, which has no binary to probe with and is probed by Kubernetes) |
-| labels | the OCI `source`, `version`, `revision`, `created` and `title` labels are present; with `--strict` none is `unknown` and `source` is not the template placeholder |
+| labels | the OCI `source`, `version`, `revision`, `created` and `title` labels are present; with `--strict` none is `unknown` (the Dockerfiles' `source` default) |
 
 Each failure prints an `::error::` line (an unhealthy container also prints its last health-log entries and log lines); the container is always removed by its exact name.
 

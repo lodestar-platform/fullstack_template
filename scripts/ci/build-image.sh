@@ -47,7 +47,9 @@ args=()
 if [[ -n "${build_args}" ]]; then
   while IFS= read -r arg; do args+=(--build-arg "${arg}"); done <<<"${build_args}"
 fi
-args+=(--build-arg "SOURCE_URL=${SOURCE_URL}" --build-arg "IMAGE_URL=${SOURCE_URL}"
+# The vendor label: the owner in the repository URL, <host>/<owner>/<repo>.
+vendor="${SOURCE_URL%/*}"
+args+=(--build-arg "SOURCE_URL=${SOURCE_URL}" --build-arg "IMAGE_URL=${SOURCE_URL}" --build-arg "IMAGE_VENDOR=${vendor##*/}"
   --build-arg "VCS_REF=${VCS_REF}" --build-arg "VCS_BRANCH=${VCS_BRANCH}" --build-arg "BUILD_DATE=${created}")
 if [[ -n "${PLATFORM:-}" ]]; then args+=(--platform "${PLATFORM}"); fi
 docker buildx build --load --file "${dockerfile}" --tag "${ref}" "${args[@]}" "${context}"

@@ -358,7 +358,7 @@ secrets:
     # The remote name of each key: {key} is replaced by the key's name in `keys`. Secret Manager:
     # <service>-<env>-{key}; OpenBao's KV engine: <service>/<env>/{key} with remoteProperty "value".
     # Switching the store is a change of these three values only.
-    remoteKeyTemplate: "your-service-name-{key}"
+    remoteKeyTemplate: "app-{key}"
     # The property of each remote secret to read ("" reads the whole value, as Secret Manager
     # holds it).
     remoteProperty: ""

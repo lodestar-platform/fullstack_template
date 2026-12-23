@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.utils.template_tree import project_name
+
 ROOT = Path(__file__).resolve().parent.parent
 
 # old name, new name, the target that shows it, a value, the text the dry run prints for it
@@ -21,7 +23,7 @@ CASES = [
     ("HELM_VALUES", "DEPLOY_VALUES", "k8s-apply", "x.yaml", "--values x.yaml"),
     ("HELM_ARGS", "DEPLOY_ARGS", "k8s-deploy", "--only backend", "--only backend"),
 ]
-DEFAULTS = {"DEPLOY_ENV": "--env dev", "DEPLOY_RELEASE": 'DEPLOY_RELEASE="your-service-name"'}
+DEFAULTS = {"DEPLOY_ENV": "--env dev", "DEPLOY_RELEASE": f'DEPLOY_RELEASE="{project_name(ROOT)}"'}
 # The Makefile has at least this many recipe lines that use a deploy variable; fewer means that the
 # search below no longer finds them.
 MIN_DEPLOY_RECIPE_LINES = 16

@@ -61,9 +61,7 @@ export function GlobalHeader(): JSX.Element {
           href="/"
           className="mr-auto flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded-md"
         >
-          <span className="text-base font-semibold text-textPrimary tracking-tight">
-            Your Service Name
-          </span>
+          <span className="text-base font-semibold text-textPrimary tracking-tight">Web App</span>
         </Link>
 
         {/* Nav links */}

@@ -36,9 +36,17 @@ def test_each_image_labels_version_revision_created_and_source_from_build_args(n
 
 
 @pytest.mark.parametrize("name", DOCKERFILES)
-def test_the_source_default_is_a_placeholder_the_adapter_renames(name: str) -> None:
+def test_the_source_default_is_one_the_strict_check_refuses(name: str) -> None:
     text = (REPO / name).read_text(encoding="utf-8")
-    assert "ARG SOURCE_URL=https://github.com/your-org/your-repo\n" in text
+    assert "ARG SOURCE_URL=unknown\n" in text
+
+
+@pytest.mark.parametrize("name", DOCKERFILES)
+def test_the_owner_labels_are_a_build_argument_that_is_empty_by_default(name: str) -> None:
+    text = (REPO / name).read_text(encoding="utf-8")
+    assert 'ARG IMAGE_VENDOR=""\n' in text
+    for label in ("vendor", "authors"):
+        assert f'org.opencontainers.image.{label}="${{IMAGE_VENDOR}}"' in text
 
 
 @pytest.mark.parametrize("name", DOCKERFILES)
@@ -66,6 +74,7 @@ def test_the_build_workflow_passes_the_source_url_of_this_repository_to_every_im
     assert step["env"]["SOURCE_URL"] == "${{ github.server_url }}/${{ github.repository }}"
     assert "SOURCE_URL=${SOURCE_URL}" in step["run"]
     assert "IMAGE_URL=${SOURCE_URL}" in step["run"]
+    assert "IMAGE_VENDOR=${GITHUB_REPOSITORY_OWNER}" in step["run"]
 
 
 def test_the_build_workflow_passes_the_commit_sha_and_the_commit_time_not_unknown() -> None:

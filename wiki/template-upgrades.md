@@ -4,13 +4,16 @@ How a repository adopted from this template takes in later template releases. Th
 repository is ordinary Git, and an upgrade is a merge or a cherry-pick from the template, guided by the changelog's
 Upgrading list ([ADR-0039](./adr/0039-copier-deferred.md)).
 
+This page is for a copy adopted with 5.0 or later. A copy adopted with a 4.x release, whose files the adoption renamed,
+moves to 5.0 first: that path gets its own guide, wiki/upgrade-to-v5.md.
+
 ---
 
 ## Table of Contents
 
 - [The recorded version](#the-recorded-version)
 - [Upgrading](#upgrading)
-- [Conflicts with the renamed placeholders](#conflicts-with-the-renamed-placeholders)
+- [What your copy owns](#what-your-copy-owns)
 - [When Copier would be the better tool](#when-copier-would-be-the-better-tool)
 
 ---
@@ -59,44 +62,40 @@ upgrade below then re-applies a few changes you already have, which merge cleanl
    remote-tracking refs: never push them (`git push --tags` does not, and nothing else should). For a few changes
    only, find their commits with `git log --oneline upstream/tags/v<old>..upstream/tags/v<new> -- <path>` and
    cherry-pick those.
-4. **Re-apply the adoption** to what came in: see [Conflicts](#conflicts-with-the-renamed-placeholders) below.
+4. **Resolve and check.** Nothing is renamed or adopted again: see [What your copy owns](#what-your-copy-owns).
 5. **Record the new version:** write `v<new>` to `.template-version` in the same pull request.
 6. **Run the gates:** `make check`, `make test` and `make hooks-run` locally, then the pull request's CI
    (`CI OK`). Do the Upgrading steps you noted, in the order the list gives.
 
 ---
 
-## Conflicts with the renamed placeholders
+## What your copy owns
 
-**Files your copy owns.** Keep your own `.release-please-manifest.json`, `.release-please-version` and
+**Release files.** Keep your own `.release-please-manifest.json`, `.release-please-version` and
 `CHANGELOG.md` (your releases and their notes), and `.template-version` apart from the new version you write
 into it. On a conflict in one of them take yours (`git checkout --ours <file>`); a merge that brought template
 changes into one cleanly is undone with `git checkout HEAD -- <file>` before you commit. The release commits the
 cherry-pick above skips are the template's `chore(main): release …` commits, which touch only these files.
 
-The adapter rewrote the placeholders in your copy (the service name, the domain, the registry, the repository and the
-code owner; [Adaptation](./adaptation.md#config-driven-adoption-kubernetes-deployments)), and the template still has
-them, so a template change to one of those lines conflicts, and a new file arrives with the placeholders in it.
+**Identity.** The adoption wrote your values into the files of
+[`infra/adapt/identity-files.txt`](../infra/adapt/identity-files.txt) only, and renamed nothing
+([Adaptation](./adaptation.md#what-the-adapters-stamp-and-what-they-leave)). Everywhere else your copy and the template have the same
+paths and text, so a template change there merges as in any repository.
 
-- **On a conflict**, keep the template's line, placeholder included, and your own change beside it if you made one.
-  Resolve every file before the next step.
-- **Then re-run the adapter** over what came in. `infra/adapt/adopt.sh` re-stamps the domain, registry, repository and
-  code owner from your `adopt.conf` (it skips files that hold none), and keeps `.template-version`. The service name
-  needs the old name given:
-  `infra/adapt/replace-service-name.sh --new-name <your_name> --old-name your_service_name --dry-run` first, then
-  without `--dry-run`. The Python package is `src/app` and the chart `charts/app` in every project.
+- **A conflict in a listed file** means the template changed a line that holds one of your values: take the template's
+  change and keep your value in it.
+- **A placeholder can come in** with a new line in a listed file. `.tools/bin/prek run placeholder-leftovers --all-files`
+  runs `scripts/ci/check-placeholder-leftovers.sh`, which names each one. `infra/adapt/adopt.sh` with your `adopt.conf`
+  writes your values over it, or set the value by hand. A new `charts/app/values.*.yaml` is read too. Another new file with
+  placeholders is not until the template's list names it: read what the merge adds.
 - **Check that the repository is seen as your copy:** `.template-version` exists, or `name` in `project.yaml` is yours.
-  Otherwise the next check takes the repository for the template and passes without checking anything.
-- **Check that nothing is left:** `.tools/bin/prek run placeholder-leftovers --all-files` runs
-  `scripts/ci/check-placeholder-leftovers.sh`, which fails while any file outside `infra/adapt/excludes.txt` still names
-  the placeholder.
+  Otherwise the check takes the repository for the template and passes without checking anything.
 
 ---
 
 ## When Copier would be the better tool
 
-Copier re-applies a template to a generated project and merges the differences from your answers, so the renames
-never conflict. It would serve better when many adopters have drifted far enough that merges stop being practical,
+Copier re-applies a template to a generated project and merges the differences from your answers. It would serve better when many adopters have drifted far enough that merges stop being practical,
 when the template grows options that generate different file sets, or once Copier can update a project generated
 from a plain, runnable repository. Until then the template stays a repository that runs and is tested as it is; the
 decision and when to revisit it are in [ADR-0039](./adr/0039-copier-deferred.md).

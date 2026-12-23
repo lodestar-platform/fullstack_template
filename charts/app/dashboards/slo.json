@@ -1,9 +1,9 @@
 {
-  "uid": "your-service-name-slo",
-  "title": "your-service-name / SLOs",
+  "uid": "@uid@-slo",
+  "title": "@name@ / SLOs",
   "description": "The availability and latency SLOs from the chart's recording rules (monitoring.slo): error ratio per window, burn rate against the alert thresholds, and the 30-day error budget left.",
   "tags": [
-    "your-service-name"
+    "@name@"
   ],
   "timezone": "browser",
   "schemaVersion": 39,

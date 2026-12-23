@@ -24,10 +24,10 @@ tests:
       - equal: {path: metadata.namespace, value: app}
       - equal: {path: 'metadata.labels.grafana_dashboard', value: "1"}
       - notExists: {path: metadata.annotations}
-      - matchRegex: {path: 'data["svc-service-red.json"]', pattern: '"uid": "your-service-name-red"'}
-      - matchRegex: {path: 'data["svc-database-pool.json"]', pattern: '"uid": "your-service-name-db"'}
-      - matchRegex: {path: 'data["svc-rate-limiting.json"]', pattern: '"uid": "your-service-name-rate"'}
-      - matchRegex: {path: 'data["svc-slo.json"]', pattern: '"uid": "your-service-name-slo"'}
+      - matchRegex: {path: 'data["svc-service-red.json"]', pattern: '"uid": "svc-red"'}
+      - matchRegex: {path: 'data["svc-database-pool.json"]', pattern: '"uid": "svc-db"'}
+      - matchRegex: {path: 'data["svc-rate-limiting.json"]', pattern: '"uid": "svc-rate"'}
+      - matchRegex: {path: 'data["svc-slo.json"]', pattern: '"uid": "svc-slo"'}
 
   - it: carries the configured label, folder annotation and namespace
     set:

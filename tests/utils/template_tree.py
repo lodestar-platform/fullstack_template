@@ -16,6 +16,15 @@ PLACEHOLDER_PACKAGE = "your_" + "service_name"
 PLACEHOLDER_NAME = "your-" + "service-name"
 
 
+def project_name(root: Path) -> str:
+    """The release name in project.yaml: the placeholder in the template, the adopter's in a copy.
+    The environments' values files name their images, hosts and secrets after it."""
+    text = (root / "project.yaml").read_text(encoding="utf-8")
+    found = re.search("^name: ([a-z0-9-]+)", text, re.MULTILINE)
+    assert found, "project.yaml has no name: line"
+    return found[1]
+
+
 def is_template(root: Path) -> bool:
     """True in the template, False in an adopted copy."""
     project = root / "project.yaml"

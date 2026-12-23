@@ -21,8 +21,8 @@ import { ThemeProvider } from './(ui)/theme-provider';
 import { THEME_INIT_SCRIPT } from './(ui)/theme-script';
 
 export const metadata = {
-  title: 'Your Service Name',
-  description: 'Frontend UI for Your Service Name',
+  title: 'Web App',
+  description: 'Frontend UI for Web App',
 };
 
 /**

@@ -10,7 +10,6 @@ build-backend = "setuptools.build_meta"
 name = "app-backend"
 dynamic = ["version"]
 description = "Backend API service"
-authors = [{ name = "Your Name", email = "you@your-domain.example" }]
 keywords = ["cli", "template", "python", "packaging"]
 readme = "README.md"
 license = "Apache-2.0"
@@ -110,7 +109,7 @@ version_file = "src/app/_version.py"
 # ----------------------------
 [tool.sonar]
 projectKey = "your-service-key"
-projectName = "your_service_name"
+projectName = "app"
 
 # roots
 sources = "src"

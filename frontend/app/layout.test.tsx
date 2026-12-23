@@ -23,8 +23,8 @@ import RootLayout, { metadata } from './layout';
 
 describe('RootLayout', () => {
   it('names the service in the page metadata', () => {
-    expect(metadata.title).toBe('Your Service Name');
-    expect(metadata.description).toContain('Your Service Name');
+    expect(metadata.title).toBe('Web App');
+    expect(metadata.description).toContain('Web App');
   });
 
   it('renders its children in the main landmark, after a skip link', async () => {

@@ -19,7 +19,7 @@ STUBBED = {
     "cosign": "named in an error message the scaffolder tests print",
     "python": "the backend virtualenv's interpreter, not a downloaded pin",
     "node": "named in rebuild-and-roll.sh's probe commands; the kind-forward tests stub it",
-    "helm-unittest": "in adopted-copy.sh's install hint; the adopted-copy tests stub it",
+    "helm-unittest": "the adopted-copy tests stub it",
     "pnpm": "named in image-checks.sh's list of binaries an image must not hold; nothing runs it",
     "kubeconform": "in kubeconform.sh's install hint; sha256.bats stops it at its pin check",
     "hadolint": "the hadolint-script tests put a stub hadolint on PATH",

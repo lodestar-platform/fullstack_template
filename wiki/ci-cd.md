@@ -507,14 +507,14 @@ The `adopted` job of `ci.yml` (`Adopted copy`, behind `CI OK`, on every event) p
 template passes its own suites. It checks the template only: its first step looks for the template's placeholder
 package, and in an adopted repository every later step is skipped, so the job succeeds at once with a notice, one
 short step. Keep it there: the copy's own supply-chain tests read the job. In the template the job installs the
-checkout's backend from its lock, whose ruff the adoption uses to sort and format the renamed Python.
-[`scripts/ci/adopted-copy.sh`](../scripts/ci/adopted-copy.sh), which refuses to run without that ruff and the pinned
-helm, copies the checkout to `$RUNNER_TEMP/adopted` and runs `infra/adapt/adopt.sh` on it with a test identity and
-every optional value set ([Adaptation](./adaptation.md#what-the-adapters-stamp-and-what-they-leave)). The two commits
+checkout's backend from its lock.
+[`scripts/ci/adopted-copy.sh`](../scripts/ci/adopted-copy.sh) copies the checkout to `$RUNNER_TEMP/adopted` and runs
+`infra/adapt/adopt.sh` on it with a test identity and every optional value set
+([Adaptation](./adaptation.md#what-the-adapters-stamp-and-what-they-leave)). The two commits
 ignore the runner's or the user's git settings (no signing, no hooks, a fixed author). After a failure the half-made copy
 stays for reading and the script says where; the next run needs an empty folder. The end-to-end
 adoption test (`tests/scripts/adopt-e2e.bats`) then checks that copy, and in the copy the job installs the backend
-from its lock (`uv sync --locked`, so a lock the rename left stale fails) and runs the copy's own suites, the
+from its lock (`uv sync --locked`) and runs the copy's own suites, the
 tree-wide guards (`pytest -m tree_wide`, the names check among them) included. Then
 [`scripts/ci/remove-astro-check.sh`](../scripts/ci/remove-astro-check.sh) runs the commands of
 [Removing Astro](./frontend-choice.md#removing-astro) on a clone of the copy and repeats the workflow, chart,

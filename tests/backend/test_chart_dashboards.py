@@ -30,10 +30,10 @@ DASHBOARDS = CHART / "dashboards"
 RUNBOOK = ROOT / "wiki" / "operations-runbook.md"
 PROMTOOL = ROOT / ".tools" / "bin" / "promtool"
 UIDS = {
-    "database-pool.json": "your-service-name-db",
-    "rate-limiting.json": "your-service-name-rate",
-    "service-red.json": "your-service-name-red",
-    "slo.json": "your-service-name-slo",
+    "database-pool.json": "@uid@-db",
+    "rate-limiting.json": "@uid@-rate",
+    "service-red.json": "@uid@-red",
+    "slo.json": "@uid@-slo",
 }
 # The render guard in templates/dashboards.yaml (under 1 MiB, with room for the metadata).
 GUARD_BYTES = 1_000_000
@@ -246,9 +246,24 @@ def test_the_dashboards_parse_with_their_stable_uids() -> None:
     dashboards = _load(DASHBOARDS)
     assert {n: d["uid"] for n, d in dashboards.items()} == UIDS
     for name, d in dashboards.items():
-        # Runs after adaptation too: an adopter's long service name fails here, not in Grafana.
-        assert len(d["uid"]) <= UID_MAX, f"{name}: uid {d['uid']!r} is over {UID_MAX} characters"
-        assert d["title"].startswith("your-service-name / "), name
+        assert d["title"].startswith("@name@ / "), name
+
+
+def test_the_chart_names_the_dashboards_after_the_release(helm: str) -> None:
+    """Uids, titles and tags follow the release, so projects sharing a Grafana do not collide; the
+    longest release name still gives a uid within Grafana's limit."""
+    release = "a" * 30 + "-" + "b" * 10
+    docs = render(helm, "values.yaml", "--set", f"nameOverride={release}",
+                  "--set", "monitoring.dashboards.enabled=true")  # fmt: skip
+    (cm,) = [d for d in docs if d["metadata"]["name"].endswith("-dashboards")]
+    assert len(cm["data"]) == len(UIDS)
+    for key, text in cm["data"].items():
+        dashboard = json.loads(text)
+        assert key.startswith(f"{release}-"), key
+        assert dashboard["uid"] == f"{release[:35]}-{UIDS[key[len(release) + 1 :]].rsplit('-')[-1]}"
+        assert len(dashboard["uid"]) <= UID_MAX
+        assert dashboard["title"].startswith(f"{release} / ")
+        assert release in dashboard["tags"]
 
 
 def _keys(node: object) -> Iterator[str]:
@@ -424,7 +439,10 @@ def test_the_configmap_holds_every_dashboard_with_the_regex_in_place(helm: str) 
     ]["excludeHandlers"]
     escaped = json.dumps(regex)[1:-1]
     files = {
-        f"svc-{p.name}": p.read_text(encoding="utf-8").replace("@exclude_handlers@", escaped)
+        f"svc-{p.name}": p.read_text(encoding="utf-8")
+        .replace("@exclude_handlers@", escaped)
+        .replace("@name@", "svc")
+        .replace("@uid@", "svc")
         for p in DASHBOARDS.glob("*.json")
     }
     assert cm["data"] == files

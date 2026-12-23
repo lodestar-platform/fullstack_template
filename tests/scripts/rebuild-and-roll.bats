@@ -7,6 +7,10 @@
 
 bats_require_minimum_version 1.5.0
 
+# The release is the name in project.yaml, an adopter's own in a copy; the stubs read it too.
+PROJECT="$(sed -n 's/^name: *\([A-Za-z0-9._-]*\).*/\1/p' "${BATS_TEST_DIRNAME}/../../project.yaml")"
+export PROJECT
+
 setup() {
   SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/../scripts/rebuild-and-roll.sh"
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
@@ -538,7 +542,7 @@ svc_file() {
   PYTHONWARNINGS=default run --separate-stderr bash "${SCRIPT}" --dry-run --no-docker-env --only backend
   [ "${status}" -eq 0 ]
   [[ "${output}${stderr}" != *"fx-warning"* ]]
-  [[ "${output}" == *"context=minikube"*"ns=your-service-name"*"services=backend"* ]]
+  [[ "${output}" == *"context=minikube"*"ns=${PROJECT}"*"services=backend"* ]]
 }
 
 @test "yq's message is kept in the script's own work folder, not as a file of its own in the temp folder" {

@@ -57,12 +57,7 @@ for (const [size, width] of [
       expect(fit.headerOverflow).toBeLessThanOrEqual(0);
       expect(fit.navOverflow).toBeLessThanOrEqual(0);
       expect(fit.nameLines).toBe(1);
-      expect(fit.links.map((l) => l.text)).toEqual([
-        'Your Service Name',
-        'Home',
-        'Items',
-        'API Docs',
-      ]);
+      expect(fit.links.map((l) => l.text)).toEqual(['Web App', 'Home', 'Items', 'API Docs']);
       for (const link of fit.links) {
         expect(link.left, link.text ?? '').toBeGreaterThanOrEqual(0);
         expect(link.right, link.text ?? '').toBeLessThanOrEqual(fit.viewport);

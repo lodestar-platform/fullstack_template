@@ -1,9 +1,9 @@
 {
-  "uid": "your-service-name-rate",
-  "title": "your-service-name / Rate limiting",
+  "uid": "@uid@-rate",
+  "title": "@name@ / Rate limiting",
   "description": "The default per-IP rate limit: requests it rejects and storage failures it lets through.",
   "tags": [
-    "your-service-name"
+    "@name@"
   ],
   "timezone": "browser",
   "schemaVersion": 39,

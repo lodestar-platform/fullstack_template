@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,7 +22,9 @@ import yaml
 from tests.backend.test_chart_pod_security import ALL_ON, PROXY_ON, render
 from tests.backend.test_chart_production_guard import find_helm, require_helm
 from tests.backend.test_k8s_bootstrap import BOOTSTRAP, ENVS, _one, bootstrap
+from tests.utils.template_tree import project_name
 
+PROJECT_NAME = project_name(Path(__file__).resolve().parents[2])
 HEADROOM = 1.2
 APP_NAMESPACE = "svc-ns"  # the namespace render() installs into
 UNITS = {
@@ -113,7 +116,7 @@ def test_the_bootstrap_quota_covers_the_charts_worst_case_with_headroom(
     helm: str, env: str
 ) -> None:
     worst = _worst_across_database_paths(helm, env)
-    hard = _one(bootstrap(helm, env), "ResourceQuota", f"your-service-name-{env}")["spec"]["hard"]
+    hard = _one(bootstrap(helm, env), "ResourceQuota", f"{PROJECT_NAME}-{env}")["spec"]["hard"]
     short = {
         key: (quantity(hard[key]), round(HEADROOM * need, 3))
         for key, need in worst.items()
@@ -132,7 +135,7 @@ def test_the_preview_quota_covers_its_releases_at_the_preview_values_with_headro
     boot = yaml.safe_load((BOOTSTRAP / "values.preview.yaml").read_text())
     releases = boot["quotaReleases"]
     assert releases > 1
-    hard = _one(bootstrap(helm, "preview"), "ResourceQuota", "your-service-name-preview")
+    hard = _one(bootstrap(helm, "preview"), "ResourceQuota", f"{PROJECT_NAME}-preview")
     hard = hard["spec"]["hard"]
     short = {
         key: (quantity(hard[key]), round(HEADROOM * releases * need, 3))
@@ -174,7 +177,7 @@ def test_the_preview_database_quota_holds_its_releases_and_refuses_one_more(helm
     assert need["persistentvolumeclaims"] == 1
     releases = yaml.safe_load((BOOTSTRAP / "values.preview.yaml").read_text())["quotaReleases"]
     docs = bootstrap(helm, "preview")
-    hard = _one(docs, "ResourceQuota", "your-service-name-preview-db")["spec"]["hard"]
+    hard = _one(docs, "ResourceQuota", f"{PROJECT_NAME}-preview-db")["spec"]["hard"]
     assert set(hard) == set(need), "every resource a database uses is capped"
     wrong = {
         key: (hard[key], releases * value, (releases + 1) * value)
@@ -183,7 +186,7 @@ def test_the_preview_database_quota_holds_its_releases_and_refuses_one_more(helm
     }
     assert wrong == {}, f"size dbQuota in infra/k8s/bootstrap/values.preview.yaml: {wrong}"
     # Its LimitRange admits the database container as the chart renders it.
-    limits = _one(docs, "LimitRange", "your-service-name-preview-db")["spec"]["limits"][0]
+    limits = _one(docs, "LimitRange", f"{PROJECT_NAME}-preview-db")["spec"]["limits"][0]
     for d in render(helm, "values.preview.yaml"):
         if d["kind"] == "StatefulSet":
             for c in d["spec"]["template"]["spec"]["containers"]:

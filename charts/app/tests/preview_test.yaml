@@ -21,7 +21,9 @@ tests:
     values: [../values.preview.yaml]
     set: {serviceAccount: {create: true}}
     asserts:
-      - equal: {path: metadata.name, value: your-service-name}
+      # The file's own name (the project's), not the release's.
+      - matchRegex: {path: metadata.name, pattern: '^[a-z][a-z0-9-]*$'}
+      - notMatchRegex: {path: metadata.name, pattern: '-pr-7$'}
   - it: serviceAccount.create false renders none (the preview namespace's releases share the bootstrap's)
     template: serviceaccount.yaml
     values: [../values.preview.yaml]

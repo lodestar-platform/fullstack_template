@@ -33,12 +33,14 @@ It comes in two steps.
    `serviceAccount.name` override them), and local images are `backend`, `frontend`, `frontend-astro` and `waf`.
    A name from `project.yaml` no longer has to contain the chart's; only the template's placeholder in an adopted
    repository (`.template-version`) is refused. The upgrade guard of the deploy also stops on a changed selector or ServiceAccount.
+   Adoption moves and renames no file: it writes the identity into the files of
+   [`infra/adapt/identity-files.txt`](../../infra/adapt/identity-files.txt).
 
 ## Consequences
 
 - Good: one line says what the project is called; no script, `Makefile` or workflow holds a default name.
 - Good: after 5.0 an update from the template meets the same paths and names in every project.
-- Bad: until 5.0 adoption still renames files, and it also writes `project.yaml`.
+- Bad: a value that identifies the project (a host, an image name) is written into each environment's values file.
 - Bad: each workflow job that needs the name resolves it in a step after its checkout, because a workflow's `env`
   cannot read a file.
 - Bad: 5.0 is a major upgrade with a guide of its own.

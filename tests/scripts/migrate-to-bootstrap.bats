@@ -8,6 +8,10 @@
 
 bats_require_minimum_version 1.5.0
 
+# The release is the name in project.yaml, an adopter's own in a copy; the stubs read it too.
+PROJECT="$(sed -n 's/^name: *\([A-Za-z0-9._-]*\).*/\1/p' "${BATS_TEST_DIRNAME}/../../project.yaml")"
+export PROJECT
+
 setup() {
   export GITHUB_STEP_SUMMARY="${BATS_TEST_TMPDIR}/summary" # a stubbed run must never write the job summary
   SCRIPT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)/scripts/migrate-to-bootstrap.sh"
@@ -220,7 +224,7 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
 @test "the stored manifest is read at the deployed revision" {
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 0 ]
-  grep -q "^helm get manifest your-service-name -n your-service-name-dev --revision 3 " "${LOG}"
+  grep -q "^helm get manifest ${PROJECT} -n ${PROJECT}-dev --revision 3 " "${LOG}"
 }
 
 @test "a re-run after a migration does nothing" {
@@ -249,7 +253,7 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
 @test "a failed release is refused, with the rollback to its last deployed revision" {
   STUB_STATUS=failed run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"failed"*"helm rollback your-service-name 2 -n your-service-name-dev --server-side=true --force-conflicts --kube-context kind-x"* ]]
+  [[ "${output}" == *"failed"*"helm rollback ${PROJECT} 2 -n ${PROJECT}-dev --server-side=true --force-conflicts --kube-context kind-x"* ]]
   run ! grep -q "^helm upgrade" "${LOG}"
   run ! grep -q "get manifest" "${LOG}"
 }
@@ -309,7 +313,7 @@ orphans() {
   export STUB_OLD="${STUB_OLD}"$'\n---\nkind: Namespace\nmetadata:\n  name: app-ns-logging\n---\nkind: Secret\nmetadata:\n  name: shipper\n  namespace: app-ns-logging\n---\nkind: PersistentVolumeClaim\nmetadata:\n  name: old-data\n---\nkind: ConfigMap\nmetadata:\n  name: gone\n---\nkind: Secret\nmetadata:\n  name: kept'
   export STUB_NEW="${STUB_NEW}"$'\n---\nkind: Secret\nmetadata:\n  name: kept'
   printf '%s\n' "namespace - app-ns-logging" "secret app-ns-logging shipper" \
-    "persistentvolumeclaim your-service-name-dev old-data" "secret your-service-name-dev kept" >>"${LIVE}"
+    "persistentvolumeclaim ${PROJECT}-dev old-data" "secret ${PROJECT}-dev kept" >>"${LIVE}"
 }
 
 # The same manifests with CRLF line ends; a stored manifest the line reader cannot classify (yq reads
@@ -324,16 +328,16 @@ flow_secret() { export STUB_OLD="${STUB_OLD}"$'\n---\nkind: Secret\nmetadata: {n
   [ "${status}" -eq 0 ]
   first="$(grep -n "^helm upgrade" "${LOG}" | head -n 1 | cut -d: -f1)"
   for obj in "namespace app-ns-logging" "secret shipper -n app-ns-logging" \
-    "persistentvolumeclaim old-data -n your-service-name-dev"; do
+    "persistentvolumeclaim old-data -n ${PROJECT}-dev"; do
     at="$(grep -n "^kubectl --context kind-x annotate ${obj} helm.sh/resource-policy=keep --overwrite --request-timeout=30s$" "${LOG}" | cut -d: -f1)"
     [ -n "${at}" ]
     ((at < first))
-    at="$(grep -n "^kubectl --context kind-x label ${obj} migrate-to-bootstrap/release=your-service-name migrate-to-bootstrap/namespace=your-service-name-dev --overwrite --request-timeout=30s$" "${LOG}" | cut -d: -f1)"
+    at="$(grep -n "^kubectl --context kind-x label ${obj} migrate-to-bootstrap/release=${PROJECT} migrate-to-bootstrap/namespace=${PROJECT}-dev --overwrite --request-timeout=30s$" "${LOG}" | cut -d: -f1)"
     [ -n "${at}" ]
     ((at < first))
   done
   [ "$(grep -c "annotate" "${LOG}")" -eq 3 ]
-  [[ "${output}" == *"kept, now unmanaged: decide by hand"*"Namespace app-ns-logging"*"PersistentVolumeClaim your-service-name-dev/old-data"*"Secret app-ns-logging/shipper"* ]]
+  [[ "${output}" == *"kept, now unmanaged: decide by hand"*"Namespace app-ns-logging"*"PersistentVolumeClaim ${PROJECT}-dev/old-data"*"Secret app-ns-logging/shipper"* ]]
   run ! grep -q "delete" "${LOG}"
 }
 
@@ -341,8 +345,8 @@ flow_secret() { export STUB_OLD="${STUB_OLD}"$'\n---\nkind: Secret\nmetadata: {n
   orphans
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --dry-run
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"Namespace app-ns-logging"*"PersistentVolumeClaim your-service-name-dev/old-data"*"Secret app-ns-logging/shipper"* ]]
-  [[ "${output}" != *"ConfigMap"* && "${output}" != *"Secret your-service-name-dev/kept"* ]]
+  [[ "${output}" == *"Namespace app-ns-logging"*"PersistentVolumeClaim ${PROJECT}-dev/old-data"*"Secret app-ns-logging/shipper"* ]]
+  [[ "${output}" != *"ConfigMap"* && "${output}" != *"Secret ${PROJECT}-dev/kept"* ]]
   run ! grep -q "annotate" "${LOG}"
 }
 
@@ -357,7 +361,7 @@ flow_secret() { export STUB_OLD="${STUB_OLD}"$'\n---\nkind: Secret\nmetadata: {n
   LC_ALL=en_US.UTF-8 run --separate-stderr bash "${SCRIPT}" dev --context kind-x "${V[@]}" --dry-run
   [ "${status}" -eq 0 ]
   [[ "${stderr}" != *"sorted order"* ]]
-  [[ "${output}" == *"Secret your-service-name-dev/A-d"* && "${output}" == *"Secret your-service-name-dev/a-b"* ]]
+  [[ "${output}" == *"Secret ${PROJECT}-dev/A-d"* && "${output}" == *"Secret ${PROJECT}-dev/a-b"* ]]
   [[ "${output}" != *"/a_c"* && "${output}" != *"/ab"* ]]
 }
 
@@ -420,7 +424,7 @@ STUB
   [ "${status}" -eq 0 ]
   first="$(grep -n "^helm upgrade" "${LOG}" | head -n 1 | cut -d: -f1)"
   for obj in "namespace app-ns-logging" "secret shipper -n app-ns-logging" \
-    "persistentvolumeclaim old-data -n your-service-name-dev"; do
+    "persistentvolumeclaim old-data -n ${PROJECT}-dev"; do
     at="$(grep -n "^kubectl --context kind-x get ${obj} -o jsonpath=" "${LOG}" | cut -d: -f1)"
     [ -n "${at}" ]
     ((at < first))
@@ -429,7 +433,7 @@ STUB
 
 @test "a re-run after a stop at step 1 lists the objects the first run kept, from their marker" {
   # Step 1 ran: the deployed revision no longer holds the logging namespace, which is marked.
-  echo "namespace - app-ns-logging helm.sh/resource-policy=keep migrate-to-bootstrap/release=your-service-name migrate-to-bootstrap/namespace=your-service-name-dev" >>"${ANNOT}"
+  echo "namespace - app-ns-logging helm.sh/resource-policy=keep migrate-to-bootstrap/release=${PROJECT} migrate-to-bootstrap/namespace=${PROJECT}-dev" >>"${ANNOT}"
   echo "namespace - other-ns helm.sh/resource-policy=keep migrate-to-bootstrap/release=other migrate-to-bootstrap/namespace=elsewhere" >>"${ANNOT}"
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 0 ]
@@ -440,7 +444,7 @@ STUB
 
 @test "a release already migrated still lists what an earlier run kept" {
   echo switched >"${STATE}"
-  echo "secret app-ns-logging shipper helm.sh/resource-policy=keep migrate-to-bootstrap/release=your-service-name migrate-to-bootstrap/namespace=your-service-name-dev" >>"${ANNOT}"
+  echo "secret app-ns-logging shipper helm.sh/resource-policy=keep migrate-to-bootstrap/release=${PROJECT} migrate-to-bootstrap/namespace=${PROJECT}-dev" >>"${ANNOT}"
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"nothing to do"*"kept, now unmanaged"*"Secret app-ns-logging/shipper"* ]]
@@ -469,7 +473,7 @@ STUB
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 0 ]
   can="$(grep -n "auth can-i" "${LOG}" | tail -n 1 | cut -d: -f1)"
-  list="$(grep -n " get secrets -A -l migrate-to-bootstrap/release=your-service-name,migrate-to-bootstrap/namespace=your-service-name-dev " "${LOG}" | head -n 1 | cut -d: -f1)"
+  list="$(grep -n " get secrets -A -l migrate-to-bootstrap/release=${PROJECT},migrate-to-bootstrap/namespace=${PROJECT}-dev " "${LOG}" | head -n 1 | cut -d: -f1)"
   [ -n "${list}" ]
   ((can < list))
   run ! grep -Eq " get (secrets|namespaces|persistentvolumeclaims)( -A)? --no-headers" "${LOG}"
@@ -600,13 +604,13 @@ STUB
   STUB_NOTFOUND=old-data run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes \
     --allow-missing Secret/app-ns-logging/shipper
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"--allow-missing PersistentVolumeClaim/your-service-name-dev/old-data"* ]]
+  [[ "${output}" == *"--allow-missing PersistentVolumeClaim/${PROJECT}-dev/old-data"* ]]
   run ! grep -q "^helm upgrade" "${LOG}"
   sed -i '/old-data/d' "${LIVE}" # deleted: the cluster does not list it either
   STUB_NOTFOUND=old-data run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes \
-    --allow-missing PersistentVolumeClaim/your-service-name-dev/old-data
+    --allow-missing "PersistentVolumeClaim/${PROJECT}-dev/old-data"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"PersistentVolumeClaim/your-service-name-dev/old-data is not in the cluster"*"migrated:"* ]]
+  [[ "${output}" == *"PersistentVolumeClaim/${PROJECT}-dev/old-data is not in the cluster"*"migrated:"* ]]
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes --allow-missing Deployment/x/web
   [ "${status}" -eq 2 ]
 }
@@ -649,27 +653,27 @@ PATCH
   ((lists[0] < marked && marked < lists[1] && lists[1] < first))
   # Secrets and PVCs: in the release's namespaces only, and never Helm's own release Secrets.
   grep -q "^kubectl --context kind-x get secrets -n app-ns-logging --field-selector type!=helm.sh/release.v1 -o jsonpath={range" "${LOG}"
-  grep -q "^kubectl --context kind-x get persistentvolumeclaims -n your-service-name-dev -o jsonpath={range" "${LOG}"
+  grep -q "^kubectl --context kind-x get persistentvolumeclaims -n ${PROJECT}-dev -o jsonpath={range" "${LOG}"
   run ! grep -E "get (secrets|persistentvolumeclaims) (-A|--all-namespaces) .*jsonpath=\{range" "${LOG}"
 }
 
 @test "a live object of the release that is neither rendered, kept nor in the manifest stops the run; one already kept does not" {
   orphans
-  echo "secret your-service-name-dev stray" >>"${LIVE}"
+  echo "secret ${PROJECT}-dev stray" >>"${LIVE}"
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"Secret/your-service-name-dev/stray is this release's in the cluster"* ]]
+  [[ "${output}" == *"Secret/${PROJECT}-dev/stray is this release's in the cluster"* ]]
   run ! grep -q -e "^helm upgrade" -e "annotate" "${LOG}"
-  echo "secret your-service-name-dev stray helm.sh/resource-policy=keep" >>"${ANNOT}"
+  echo "secret ${PROJECT}-dev stray helm.sh/resource-policy=keep" >>"${ANNOT}"
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 0 ]
 }
 
 @test "another release's live objects, and Helm's own release Secrets, are not this release's" {
   orphans
-  printf '%s\n' "secret your-service-name-dev theirs other your-service-name-dev" \
-    "namespace - elsewhere your-service-name another-ns" \
-    "secret your-service-name-dev sh.helm.release.v1.your-service-name.v3" >>"${LIVE}"
+  printf '%s\n' "secret ${PROJECT}-dev theirs other ${PROJECT}-dev" \
+    "namespace - elsewhere ${PROJECT} another-ns" \
+    "secret ${PROJECT}-dev sh.helm.release.v1.${PROJECT}.v3" >>"${LIVE}"
   run bash "${SCRIPT}" dev --context kind-x "${V[@]}" --yes
   [ "${status}" -eq 0 ]
 }

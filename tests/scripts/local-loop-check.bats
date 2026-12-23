@@ -8,6 +8,10 @@
 # shellcheck disable=SC2154,SC2016 # $output and $status are bats's; single quotes hold stub text
 bats_require_minimum_version 1.5.0
 
+# The release is the name in project.yaml, an adopter's own in a copy; the stubs read it too.
+PROJECT="$(sed -n 's/^name: *\([A-Za-z0-9._-]*\).*/\1/p' "${BATS_TEST_DIRNAME}/../../project.yaml")"
+export PROJECT
+
 setup() {
   load lib/stubs
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
@@ -75,25 +79,25 @@ esac'
 data() { printf "{\"data\":{%s}}\n" "$1"; }
 b64() { printf %s "$1" | base64; }
 case "$*" in
-  "get statefulset -n your-service-name-local-db -o json")
+  "get statefulset -n ${PROJECT}-local-db -o json")
     [[ ! -e "$STATE/no-statefulset" ]] || { echo "{\"items\":[]}"; exit 0; }
-    printf "{\"items\":[{\"metadata\":{\"name\":\"your-service-name-postgresql\",\"uid\":\"%s\"}}]}\n" \
+    printf "{\"items\":[{\"metadata\":{\"name\":\"${PROJECT}-postgresql\",\"uid\":\"%s\"}}]}\n" \
       "$(cat "$STATE/uid" 2>/dev/null || echo uid-1)" ;;
   *"loop-secret -o jsonpath"*) b64 "x y=z\$w" ;;
   *"preview-app -o json"*) data "\"DB_USER\":\"$(b64 app)\",\"DB_PASSWORD\":\"$(b64 "$(cat "$STATE/generated")")\",\"STATS_PASS\":\"$(b64 "$(cat "$STATE/generated")")\"" ;;
   *"preview-db -o json"*) data "\"password\":\"$(b64 "$(cat "$STATE/generated")")\"" ;;
-  *"your-service-name-secret -o json"*)
+  *"${PROJECT}-secret -o json"*)
     if [[ -e "$STATE/env-applied" ]]; then data "\"DB_USER\":\"eA==\",\"LOOP_EXTRA\":\"MQ==\""; else data "\"DB_USER\":\"eA==\""; fi ;;
   "delete secret"*) touch "$STATE/db-secret-gone" ;;
   *"get secret preview-app -o name"*) echo secret/preview-app ;;
   "exec "*) echo True ;;
-  "get all,pvc,secret,cm"*) echo pod/your-service-name-backend-x ;;
+  "get all,pvc,secret,cm"*) echo pod/${PROJECT}-backend-x ;;
   "apply "*) if grep -q "the manifest"; then touch "$STATE/cert-manager"; fi ;;
   "rollout status"*) : ;;
   *) exit 9 ;;
 esac'
   stub helm '
-[[ "$*" == "history your-service-name -n your-service-name-local -o json" ]] || exit 9
+[[ "$*" == "history ${PROJECT} -n ${PROJECT}-local -o json" ]] || exit 9
 rev="$(cat "$STATE/revision" 2>/dev/null || echo 2)"
 printf "[{\"revision\":1},{\"revision\":%s}]\n" "$rev"'
   stub make '
@@ -138,7 +142,7 @@ echo "$KUBECONFIG $HOME" >"$STATE/env"'
   tree_script scripts/k8s-env.sh 'if [[ "$*" == *"--set fullnameOverride=renamed"* && ! -e "$STATE/rename-deploys" ]]; then
   [[ ! -e "$STATE/rename-upgrades" ]] || echo 3 >"$STATE/revision"
   [[ ! -e "$STATE/rename-replaces" ]] || echo uid-2 >"$STATE/uid"
-  echo "this deploy would lose StatefulSet your-service-name-postgresql; nothing deployed" >&2; exit 1
+  echo "this deploy would lose StatefulSet ${PROJECT}-postgresql; nothing deployed" >&2; exit 1
 fi
 [[ ! -e "$STATE/leak-password" ]] || grep dbPassword charts/*/values.secret.yaml
 pw="$(sed -n "s/^ *dbPassword: //p" charts/*/values.secret.yaml)"
@@ -243,7 +247,7 @@ nothing_touched() {
   [[ "${output}" == *"ok    deploy-renamed-stops: exit 1 (wanted 1)"* ]]
   [[ "${output}" == *"ok    database-kept: exit 0"* ]]
   grep -q '^k8s-env.sh apply --env local --values .* --set fullnameOverride=renamed$' "${STUB_LOG}"
-  [[ "${output}" == *"left after the delete"*"pod/your-service-name-backend-x"* ]]
+  [[ "${output}" == *"left after the delete"*"pod/${PROJECT}-backend-x"* ]]
   # its own cluster and images only
   [ "$(cat "${STATE}/clusters")" = other ]
   [ "$(cat "${STATE}/images")" = kind-registry-image:latest ]

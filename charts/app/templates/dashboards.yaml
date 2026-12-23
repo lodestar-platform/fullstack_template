@@ -15,8 +15,9 @@
 {{- $data := dict }}
 {{- $size := 0 }}
 {{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
-{{- $text := $.Files.Get $path | replace "@exclude_handlers@" $regex }}
-{{- $_ := set $data (printf "%s-%s" (include "chart.name" $) (base $path)) $text }}
+{{- $name := include "chart.name" $ }}
+{{- $text := $.Files.Get $path | replace "@exclude_handlers@" $regex | replace "@name@" $name | replace "@uid@" ($name | trunc 35 | trimSuffix "-") }}
+{{- $_ := set $data (printf "%s-%s" $name (base $path)) $text }}
 {{- $size = add $size (len $text) }}
 {{- end }}
 {{- if gt $size 1000000 }}

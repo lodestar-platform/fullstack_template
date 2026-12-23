@@ -10,7 +10,7 @@ works for one concrete service breaks every service built from the template.
 
 ```mermaid
 flowchart TB
-  tpl["The template<br/>placeholders, one chart, the pipeline"] -->|"rename and stamp: infra/adapt"| svc["Your service's repository"]
+  tpl["The template<br/>placeholders, one chart, the pipeline"] -->|"write the identity: infra/adapt"| svc["Your service's repository"]
   svc --> settings["Repository settings<br/>a script: rulesets, environments, policies"]
   svc --> pipe["The pipeline<br/>checks, signed releases, deploys by digest"]
   pipe --> envs["dev, qa, production<br/>one deployer each"]

@@ -139,25 +139,20 @@ scripts/tools.sh install prek
 
 ## Adapt the Service Name
 
-The template ships with a placeholder name. Rename it before first use: [Adaptation](adaptation.md) lists every form
-the adapter replaces.
-
-The name the scripts, `make` and the workflows deploy under (the Helm release, and the namespaces
-`<name>-<env>`) is `name` in [`project.yaml`](../project.yaml). The rename below sets it; to change only that name,
-use `DEPLOY_RELEASE` (scripts and `make`) or the repository variable `SERVICE_NAME` (CI). Every Kubernetes
-object, the `app.kubernetes.io/name` label and the ServiceAccount take that name, not the chart's.
-
-### Rename the Service
+The template ships with placeholders. Adopt it before first use: set `SERVICE_NAME`, `DOMAIN`, `REGISTRY` and,
+optionally, `REPOSITORY` and `CODEOWNER` in [`infra/adapt/adopt.conf`](../infra/adapt/adopt.conf), then:
 
 ```bash
-# Dry-run first (shows what would change without modifying files)
-infra/adapt/replace-service-name.sh -n awesome_solution --dry-run
-
-# Apply the rename
-infra/adapt/replace-service-name.sh -n awesome_solution
+infra/adapt/adopt.sh --dry-run   # preview, writes nothing
+infra/adapt/adopt.sh             # write the values
 ```
 
-The README badges (CI, OpenSSF Scorecard, licence, SLSA) and the private-reporting links in `SECURITY.md` and the issue forms use a placeholder repository, and `.github/CODEOWNERS` a placeholder owner. The images' OCI `source` label carries the repository too, for local and kind builds (CI passes the real URL). Set `REPOSITORY=owner/name`, and `CODEOWNER` (a user `@name` or a team `@org/team`) for `CODEOWNERS`, in `infra/adapt/adopt.conf` and run `infra/adapt/adopt.sh` to stamp all of them; see [Adaptation](adaptation.md#config-driven-adoption-kubernetes-deployments).
+No file is renamed. [Adaptation](adaptation.md#config-driven-adoption-kubernetes-deployments) lists the files it writes.
+
+The name the scripts, `make` and the workflows deploy under (the Helm release, and the namespaces
+`<name>-<env>`) is `name` in [`project.yaml`](../project.yaml). The adoption sets it; to change only that name,
+use `DEPLOY_RELEASE` (scripts and `make`) or the repository variable `SERVICE_NAME` (CI). Every Kubernetes
+object, the `app.kubernetes.io/name` label and the ServiceAccount take that name, not the chart's.
 
 ### Configure Ports (Optional)
 
@@ -167,7 +162,7 @@ and drive `docker-compose.yml` and the workflows' `env` blocks. In Kubernetes th
 and external access is handled by the Ingress (see
 [Infrastructure](./infrastructure.md)).
 
-> See [Adaptation Guide](./adaptation.md) for the service-rename script and the ports reference.
+> See [Adaptation Guide](./adaptation.md) for adoption and the ports reference.
 
 ---
 

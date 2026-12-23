@@ -1,9 +1,9 @@
 {
-  "uid": "your-service-name-db",
-  "title": "your-service-name / Database pool",
+  "uid": "@uid@-db",
+  "title": "@name@ / Database pool",
   "description": "The SQLAlchemy connection pool of each backend Pod (db_pool_* gauges, read at scrape time; absent for a :memory: or null pool).",
   "tags": [
-    "your-service-name"
+    "@name@"
   ],
   "timezone": "browser",
   "schemaVersion": 39,

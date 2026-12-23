@@ -5,7 +5,8 @@
 #
 # Usage: scripts/ci/adopted-copy.sh [-h|--help] DEST
 #
-# Run from the repo root. Used by tests/scripts/adopt-e2e.bats and the CI job that runs the copy's own suites.
+# Run from the repo root. The pinned tools of this tree (.tools), when installed, are linked into the copy, so
+# its suites use them. Used by tests/scripts/adopt-e2e.bats and the CI job that runs the copy's own suites.
 # The two commits and the git init do not read the user's git settings: no signing, no hooks, no init
 # template, and the author and committer are adopted-copy <adopted-copy@example.test>.
 # The git calls on the copy ignore the caller's git setup too: GIT_DIR and the like (a git hook sets them), the
@@ -14,7 +15,7 @@
 # goes to stderr.
 # After a failure the half-made copy stays at DEST for reading; the next run needs an empty folder.
 # Exit codes: 0 done; 1 the copy or the adoption failed, or DEST cannot be read; 2 no or a wrong
-# argument, no ruff or helm, or DEST not empty; 127 a missing tool. A failed copy or git call is 1 with its
+# argument, or DEST not empty; 127 a missing tool. A failed copy or git call is 1 with its
 # reason (not tar's 2 or git's 128); a failed adopt.sh keeps its own code.
 set -Eeuo pipefail
 set -o errtrace
@@ -37,17 +38,6 @@ if [[ $# -ne 1 || -z "$1" ]]; then
 fi
 dest="$1"
 need_tool git tar
-# The adoption must leave a copy that passes its own lint and chart tests, so it needs the tools that
-# sort and format the Python and render the chart's snapshots; without them adopt.sh only prints a note.
-ruff="${RUFF:-${PWD}/.venv/bin/ruff}"
-[[ -x "${ruff}" ]] || {
-  echo "adopted-copy: no ruff at ${ruff} (install this tree's backend: .tools/bin/uv sync --locked)" >&2; exit 2
-}
-[[ -x .tools/bin/helm && -d .tools/helm-plugins ]] ||
-  {
-    echo "adopted-copy: no pinned helm and plugin (scripts/tools.sh install helm4 helm-unittest)" >&2; exit 2
-  }
-
 if [[ -e "${dest}" ]]; then
   # A folder that cannot be listed must not read as an empty one.
   listing="$(ls -A "${dest}")" || {
@@ -104,9 +94,9 @@ copy_git_step init -q -b main --template=
 copy_git_step add -A
 commit template
 
-# The pinned tools: the adoption renders the chart's snapshots with them. A link is not a directory, so
-# .gitignore's /.tools/ misses it; the copy's own exclude file keeps it out.
-ln -sfn "${PWD}/.tools" "${dest}/.tools"
+# The pinned tools, for the copy's own suites. A link is not a directory, so .gitignore's /.tools/ misses it;
+# the copy's own exclude file keeps it out.
+if [[ -d .tools ]]; then ln -sfn "${PWD}/.tools" "${dest}/.tools"; fi
 mkdir -p "${dest}/.git/info" # git init ran without a template, so it made no info/
 echo /.tools >>"${dest}/.git/info/exclude"
 # The test identity, defined here only. The config stays in the copy's .adapt-backup/ (ignored), so a test
@@ -115,8 +105,7 @@ conf="${dest}/.adapt-backup/adopt.conf"
 mkdir -p "${dest}/.adapt-backup"
 printf '%s\n' 'SERVICE_NAME="acme_orders"' 'DOMAIN="acme.example.test"' 'REGISTRY="ghcr.io/acme/orders"' \
   'REPOSITORY="acme/orders"' 'CODEOWNER="@acme/core"' >"${conf}"
-# This tree's ruff formats the copy, which has no backend installed yet.
-(cd "${dest}" && RUFF="${ruff}" ADOPT_CONF="${conf}" ADAPT_ROOT="${dest}" bash infra/adapt/adopt.sh) >&2
+(cd "${dest}" && ADOPT_CONF="${conf}" ADAPT_ROOT="${dest}" bash infra/adapt/adopt.sh) >&2
 copy_git_step add -A
 commit adopted
 finished=true

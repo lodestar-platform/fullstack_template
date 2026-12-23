@@ -30,7 +30,9 @@ from tests.backend.test_chart_production_guard import (
     values_args,
 )
 from tests.supply_chain._script_text import normal
+from tests.utils.template_tree import project_name
 
+PROJECT_NAME = project_name(ROOT)
 SCRIPT = ROOT / "scripts" / "k8s-bootstrap.sh"
 BOOTSTRAP = ROOT / "infra" / "k8s" / "bootstrap"
 ENVS = ["dev", "qa", "production", "local"]
@@ -185,7 +187,7 @@ def test_the_bootstrap_renders_restricted_namespaces(helm: str, env: str) -> Non
     namespaces = {
         d["metadata"]["name"]: d["metadata"]["labels"] for d in docs if d["kind"] == "Namespace"
     }
-    app = f"your-service-name-{env}"
+    app = f"{PROJECT_NAME}-{env}"
     in_cluster_db = env != "production"
     assert set(namespaces) == ({app, f"{app}-db"} if in_cluster_db else {app})
     for labels in namespaces.values():
@@ -208,7 +210,7 @@ def test_the_db_namespace_follows_the_flags(helm: str) -> None:
         for d in bootstrap(helm, "production", "--db")
         if d["kind"] == "Namespace"
     }
-    assert names == {"your-service-name-production", "your-service-name-production-db"}
+    assert names == {f"{PROJECT_NAME}-production", f"{PROJECT_NAME}-production-db"}
     docs = bootstrap(helm, "dev", "--no-db", "--release", "acme", "--namespace", "team-a")
     assert {d["metadata"]["namespace"] for d in docs if "namespace" in d["metadata"]} == {"team-a"}
     assert [d["metadata"]["name"] for d in docs if d["kind"] == "Namespace"] == ["team-a"]
@@ -226,7 +228,7 @@ def test_the_quota_and_limitrange_keep_the_chart_defaults_without_cpu_limits(
     helm: str, env: str
 ) -> None:
     docs = bootstrap(helm, env)
-    app = f"your-service-name-{env}"
+    app = f"{PROJECT_NAME}-{env}"
     quota = _one(docs, "ResourceQuota", app)["spec"]["hard"]
     assert quota == {
         "requests.cpu": "6",
@@ -257,7 +259,7 @@ def test_the_quota_and_limitrange_keep_the_chart_defaults_without_cpu_limits(
 def test_only_the_preview_database_namespace_has_a_quota_and_limitrange(helm: str) -> None:
     """A pull request reaches the preview deployer, so its database namespace is bounded too; with
     no database namespace (--no-db), neither renders."""
-    db = "your-service-name-preview-db"
+    db = f"{PROJECT_NAME}-preview-db"
     docs = bootstrap(helm, "preview")
     assert _one(docs, "ResourceQuota", db)["spec"]["hard"]
     assert _one(docs, "LimitRange", db)["spec"]["limits"]
@@ -339,7 +341,7 @@ def chart_resources(helm: str, release: str, ns: str) -> dict[str, set[tuple[str
     return out
 
 
-@pytest.mark.parametrize("release", ["your-service-name", "svc"])
+@pytest.mark.parametrize("release", [PROJECT_NAME, "svc"])
 def test_the_deployer_role_covers_exactly_what_the_chart_renders(helm: str, release: str) -> None:
     ns = f"{release}-dev"
     derived = chart_resources(helm, release, ns)
@@ -395,12 +397,12 @@ def _norm(doc: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
 def test_the_bootstraps_app_rbac_is_the_charts_own_render(helm: str, env: str) -> None:
     docs = bootstrap(helm, env)
-    app = f"your-service-name-{env}"
+    app = f"{PROJECT_NAME}-{env}"
     result = subprocess.run(
         [
             helm,
             "template",
-            "your-service-name",
+            PROJECT_NAME,
             str(CHART),
             *IDENTITY,
             "-n",
@@ -520,11 +522,11 @@ def test_the_secrets_quota_covers_the_helm_history_the_chart_and_headroom(
     )
     assert len(history) == 1, history
     (history_max,) = history
-    app = f"your-service-name-{env}"
+    app = f"{PROJECT_NAME}-{env}"
     chart_secrets = max(
         sum(1 for d in docs if d["kind"] == "Secret" and d["metadata"]["namespace"] == app)
         for docs in (
-            chart(helm, *values_args(values), *args, release="your-service-name", ns=app)
+            chart(helm, *values_args(values), *args, release=PROJECT_NAME, ns=app)
             for values in VALUES_FILES
             for args in ((), ALL_ON)
         )
@@ -603,9 +605,9 @@ def test_the_app_rolebinding_names_the_configured_service_account(
     )
     # Unset, the chart's own serviceAccount.name (values.yaml) is used, as the chart does.
     # The chart's own is the release name, unless its values set one.
-    sa = subject or "your-service-name"
+    sa = subject or PROJECT_NAME
     assert binding["subjects"] == [
-        {"kind": "ServiceAccount", "name": sa, "namespace": "your-service-name-dev"}
+        {"kind": "ServiceAccount", "name": sa, "namespace": f"{PROJECT_NAME}-dev"}
     ]
     sets = ("--set", f"serviceAccount.name={sa}", "--set", "rbac.create=true")
     rendered = chart(
@@ -613,8 +615,8 @@ def test_the_app_rolebinding_names_the_configured_service_account(
         "-f",
         str(CHART / "values.dev.yaml"),
         *sets,
-        release="your-service-name",
-        ns="your-service-name-dev",
+        release=PROJECT_NAME,
+        ns=f"{PROJECT_NAME}-dev",
     )
     assert (
         binding["subjects"] == next(d for d in rendered if d["kind"] == "RoleBinding")["subjects"]
@@ -672,8 +674,8 @@ def test_the_bootstraps_clusterrules_are_the_operators_kube_rules_rule_by_rule(
             str(CHART / "values.dev.yaml"),
             "--set",
             "monitoring.prometheusRule=true",
-            release="your-service-name",
-            ns="your-service-name-dev",
+            release=PROJECT_NAME,
+            ns=f"{PROJECT_NAME}-dev",
         ),
         "PrometheusRule",
     )
@@ -747,7 +749,7 @@ def test_a_forwarded_rbac_create_false_still_renders_the_role_and_clusterrules(
     )
     docs = bootstrap(helm, "dev", *args)
     app = [d for d in docs if d["kind"] == "Role" and d["metadata"]["name"] != BOOTSTRAP_NAME]
-    assert [d["metadata"]["namespace"] for d in app] == ["your-service-name-dev"]
+    assert [d["metadata"]["namespace"] for d in app] == [f"{PROJECT_NAME}-dev"]
     _one(docs, "ClusterRules")
 
 
@@ -776,7 +778,7 @@ def test_the_bootstrap_renders_the_charts_clusterrules_when_asked(
     assert exprs
     assert all("exported_namespace=" in e for e in exprs if "kube_job_failed" not in e)
     # The namespace the selectors name is the app's, as the bootstrap derived it.
-    assert 'exported_namespace="your-service-name-dev"' in exprs[0]
+    assert f'exported_namespace="{PROJECT_NAME}-dev"' in exprs[0]
 
 
 def test_the_deployer_role_has_no_cluster_scoped_rights(helm: str) -> None:
@@ -797,7 +799,7 @@ def test_the_app_namespace_tier_is_the_one_the_charts_database_policy_admits(env
 
 
 def test_the_preview_bootstrap_creates_the_service_account_its_releases_share(helm: str) -> None:
-    ns = "your-service-name-preview"
+    ns = f"{PROJECT_NAME}-preview"
     docs = bootstrap(helm, "preview")
     (sa,) = [d for d in docs if d["kind"] == "ServiceAccount"]
     want = chart(
@@ -808,7 +810,7 @@ def test_the_preview_bootstrap_creates_the_service_account_its_releases_share(he
         "serviceAccount.create=true",
         "--show-only",
         "templates/serviceaccount.yaml",
-        release="your-service-name",
+        release=PROJECT_NAME,
         ns=ns,
     )
     assert [_norm(sa)] == [_norm(d) for d in want]
@@ -862,7 +864,7 @@ def test_no_drift_reader_is_bound_by_default(helm: str, env: str) -> None:
     }
 
 
-@pytest.mark.parametrize("release", ["your-service-name", "svc"])
+@pytest.mark.parametrize("release", [PROJECT_NAME, "svc"])
 def test_the_drift_role_reads_exactly_the_kinds_the_chart_renders_but_secrets(
     helm: str, tmp_path: Path, release: str
 ) -> None:

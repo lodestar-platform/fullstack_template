@@ -82,13 +82,12 @@ cd <YOUR_REPO_DIR>
 cp .env.example .env
 ```
 
-### 3) (Optional) Adapt the service name
+### 3) (Optional) Adopt the template
 
 ```bash
-# Dry-run rename 'your-service-name' -> 'awesome-solution' (the Python package stays app)
-infra/adapt/replace-service-name.sh -n awesome_solution --dry-run
-# Apply
-infra/adapt/replace-service-name.sh -n awesome_solution
+# Set your name, domain and registry in infra/adapt/adopt.conf, then:
+infra/adapt/adopt.sh --dry-run   # preview
+infra/adapt/adopt.sh             # write them; no file is renamed
 ```
 
 > Ports are environment-driven (no adaptation script): set `BACKEND_PORT` / `FRONTEND_PORT`

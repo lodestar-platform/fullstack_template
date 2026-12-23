@@ -26,7 +26,7 @@ cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test   # frontend
 ```
 
 Adapt the placeholder before running the app for real:
-`infra/adapt/replace-service-name.sh -n <name> --dry-run` first. Full setup:
+`infra/adapt/adopt.sh --dry-run` first (values in `infra/adapt/adopt.conf`). Full setup:
 [`wiki/getting-started.md`](wiki/getting-started.md).
 
 ## Mandatory rules (each with a why)

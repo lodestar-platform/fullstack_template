@@ -1,0 +1,17 @@
+# The files an adoption writes the project's identity into, one path per line. No other file holds it.
+# Read by adopt_stamp.py and by scripts/ci/check-placeholder-leftovers.sh (README.md apart: its text
+# explains the placeholder). Each one's reason: tests/scripts/test_adopt.py and wiki/adaptation.md.
+project.yaml
+charts/app/values.dev.yaml
+charts/app/values.qa.yaml
+charts/app/values.preview.yaml
+charts/app/values.production.yaml
+charts/app/values.cluster.yaml.example
+deploy/external-secrets/secretstore-openbao.yaml
+docs-site/site.json
+README.md
+SECURITY.md
+CODE_OF_CONDUCT.md
+.github/CODEOWNERS
+.github/ISSUE_TEMPLATE/config.yml
+.github/pull_request_template.md

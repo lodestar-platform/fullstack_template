@@ -41,5 +41,5 @@ generate different file sets.
 ## Links
 
 - [ADR-0050](./0050-identity-free-code.md), which supersedes this one.
-- [Adaptation](../adaptation.md), [`infra/adapt/replace_service_name.sh`](../../infra/adapt/replace_service_name.sh)
+- [Adaptation](../adaptation.md), [`infra/adapt/adopt.sh`](../../infra/adapt/adopt.sh)
 - [Changelog](../../CHANGELOG.md), [Template upgrades](../template-upgrades.md)
