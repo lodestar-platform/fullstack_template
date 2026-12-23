@@ -66,6 +66,8 @@ STUB
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/charts/your-service-name"
   cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp "$(dirname "${SCRIPT}")/../project.yaml" "${T}/"
+  cp "$(dirname "${SCRIPT}")/../charts/your-service-name/Chart.yaml" "${T}/charts/your-service-name/"
   cat >"${T}/charts/your-service-name/values.dev.yaml" <<'YAML'
 edge:
   hosts: {root: svc.example.test, api: ""}
@@ -81,6 +83,8 @@ YAML
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/charts/your-service-name"
   cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp "$(dirname "${SCRIPT}")/../project.yaml" "${T}/"
+  cp "$(dirname "${SCRIPT}")/../charts/your-service-name/Chart.yaml" "${T}/charts/your-service-name/"
   printf 'edge: {}\n' >"${T}/charts/your-service-name/values.dev.yaml"
   printf '#!/usr/bin/env bash\necho "Error: fx-yq-cause: bad file" >&2\nexit 7\n' >"${B}/yq"
   chmod +x "${B}/yq"
@@ -93,6 +97,8 @@ YAML
   T="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${T}/charts/your-service-name"
   cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp "$(dirname "${SCRIPT}")/../project.yaml" "${T}/"
+  cp "$(dirname "${SCRIPT}")/../charts/your-service-name/Chart.yaml" "${T}/charts/your-service-name/"
   printf 'edge: {hosts: str}\n' >"${T}/charts/your-service-name/values.dev.yaml"
   printf '#!/usr/bin/env bash\ncase "$*" in *to_entries*) echo "Error: fx-hosts-cause" >&2; exit 1 ;; esac\necho svc-tls\n' >"${B}/yq"
   chmod +x "${B}/yq"
@@ -216,6 +222,8 @@ YAML
   T="${BATS_TEST_TMPDIR}/repo" TMPDIR="${BATS_TEST_TMPDIR}/tmp"
   mkdir -p "${T}/charts/your-service-name" "${TMPDIR}"
   cp -R "$(dirname "${SCRIPT}")" "${T}/scripts"
+  cp "$(dirname "${SCRIPT}")/../project.yaml" "${T}/"
+  cp "$(dirname "${SCRIPT}")/../charts/your-service-name/Chart.yaml" "${T}/charts/your-service-name/"
   printf 'edge: {}\n' >"${T}/charts/your-service-name/values.dev.yaml"
   printf '#!/usr/bin/env bash\nreadlink /proc/$$/fd/2 > "%s"\necho "Error: fx" >&2\nexit 7\n' "${BATS_TEST_TMPDIR}/yq.fd2" >"${B}/yq"
   chmod +x "${B}/yq"

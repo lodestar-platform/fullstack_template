@@ -2,7 +2,7 @@
 
 ## Status
 
-Deferred.
+Superseded by [ADR-0050](./0050-identity-free-code.md).
 
 ## Date
 
@@ -40,5 +40,6 @@ generate different file sets.
 
 ## Links
 
+- [ADR-0050](./0050-identity-free-code.md), which supersedes this one.
 - [Adaptation](../adaptation.md), [`infra/adapt/replace_service_name.sh`](../../infra/adapt/replace_service_name.sh)
 - [Changelog](../../CHANGELOG.md), [Template upgrades](../template-upgrades.md)

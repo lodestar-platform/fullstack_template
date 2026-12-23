@@ -178,3 +178,81 @@ write_conf() { # NAME
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"REGISTRY=registry.example.test"* ]]
 }
+
+# ---- project.yaml: adoption sets the project's name ---------------------------------------------------------------
+# the name adoption replaces: the one pyproject.toml holds (here the placeholder's, unless a test sets another).
+manifest() { printf '# the name\nname: %s # mine\n' "${1:-${OLD//_/-}}" >"${R}/project.yaml"; }
+
+@test "adopt sets the name in project.yaml, in hyphen form, keeps the old file and its comments" {
+  manifest
+  write_conf acme_orders
+  run bash "${REPO}/infra/adapt/adopt.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${R}/project.yaml")" = $'# the name\nname: acme-orders # mine' ]
+  [ "$(cat "${R}"/.adapt-backup/*/project.yaml)" = $'# the name\nname: '"${OLD//_/-}"' # mine' ]
+  # again: nothing left to do
+  run bash "${REPO}/infra/adapt/adopt.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${R}/project.yaml")" = $'# the name\nname: acme-orders # mine' ]
+  [[ "${output}" != *"project.yaml"* ]]
+}
+
+@test "--dry-run says project.yaml would change and leaves it, for a second name too" {
+  local old
+  for old in "${OLD}" acme_orders; do
+    printf '[project]\nname = "%s"\n' "${old}" >"${R}/pyproject.toml"
+    manifest "${old//_/-}"
+    run bash "${REPO}/infra/adapt/adopt.sh" --dry-run
+    [ "${status}" -eq 0 ]
+    [[ "${output}" == *"Would set name: demo in project.yaml"* ]]
+    [ "$(cat "${R}/project.yaml")" = $'# the name\nname: '"${old//_/-}"' # mine' ]
+  done
+}
+
+@test "a name of the adopter's own stays, with a warning, on every run and in a dry run" {
+  manifest
+  write_conf acme_orders
+  run bash "${REPO}/infra/adapt/adopt.sh"
+  [ "${status}" -eq 0 ]
+  manifest acme-orders-prod
+  local flag
+  for flag in --dry-run "" ""; do
+    run bash "${REPO}/infra/adapt/adopt.sh" ${flag:+"${flag}"}
+    [ "${status}" -eq 0 ]
+    [[ "${output}" == *"WARNING: project.yaml keeps name: acme-orders-prod"* ]]
+    [[ "${output}" != *"Would set name"* && "${output}" != *"Set name:"* ]]
+    [ "$(cat "${R}/project.yaml")" = $'# the name\nname: acme-orders-prod # mine' ]
+  done
+}
+
+@test "the placeholder in project.yaml is renamed once, by the rename or by this step" {
+  printf 'name: %s\n' "${OLD//_/-}" >"${R}/project.yaml"
+  write_conf acme_orders
+  run bash "${REPO}/infra/adapt/adopt.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${R}/project.yaml")" = "name: acme-orders" ]
+  [ "$(cat "${R}"/.adapt-backup/*/project.yaml)" = "name: ${OLD//_/-}" ]
+}
+
+# The one case this step writes the file itself in a real run: the placeholder came back into an adopted tree (a merge
+# of the template), where the rename has nothing left to do.
+@test "the placeholder in an adopted tree is replaced, and a CRLF ending stays" {
+  printf '[project]\nname = "demo"\n' >"${R}/pyproject.toml"
+  printf 'name: "%s"\r\n' "${OLD//_/-}" >"${R}/project.yaml"
+  run bash "${REPO}/infra/adapt/adopt.sh"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${R}/project.yaml")" = $'name: demo\r' ]
+}
+
+@test "a SERVICE_NAME that gives no release name is refused before any change" {
+  local name
+  manifest
+  for name in "acme_" "a$(printf '%041d' 0)"; do
+    write_conf "${name}"
+    run bash "${REPO}/infra/adapt/adopt.sh"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"release name"* ]]
+    [ "$(cat "${R}/notes.md")" = "service ${OLD} here" ]
+    [ ! -e "${R}/.adapt-backup" ]
+  done
+}

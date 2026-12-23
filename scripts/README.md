@@ -77,7 +77,8 @@ from); `lib_helm_ns` in `lib/common.sh` computes it:
 ```
 --namespace  (explicit, wins)
    ↓
---env → <DEPLOY_RELEASE>-<env>        (app ns, e.g. your-service-name-dev)
+--env → <release>-<env>               (app ns, e.g. your-service-name-dev;
+        <release>: DEPLOY_RELEASE, else project.yaml's name)
         <app-ns>-db                 (db ns, e.g. your-service-name-dev-db)
    ↓
 services.yaml `namespace:`  (fallback)
@@ -440,7 +441,8 @@ policy can differ between them. The **Helm chart** creates both — no Kustomize
 `namespace:` field, no hand-patched overlays.
 
 The convention is deterministic (`lib_helm_ns` in `lib/common.sh`), derived from the
-release name (`your-service-name`) and the environment:
+release name (`DEPLOY_RELEASE`, else `name` in [`project.yaml`](../project.yaml)) and the environment.
+The examples use the template's name:
 
 - app ns = `<release>-<env>` — e.g. `your-service-name-dev`
 - db  ns = `<app-ns>-db`     — e.g. `your-service-name-dev-db`

@@ -33,6 +33,10 @@ For Kubernetes deployments the template is adapted in one config-driven pass fro
 
 - **Identity** — the service name → the Python package `src/<name>`, the image-name suffix, the
   k8s name prefix, `BACKEND_ENTRY`, and the CI `package_name`. Handled by `replace_service_name.py`.
+- **The project's name** — `name` in [`project.yaml`](../project.yaml), the default release name of the scripts,
+  `make` and the workflows: the service name with `-` for `_`. It may have at most 41 characters and not end in
+  `-`, or `adopt.sh` refuses it before it writes anything. It writes the name only while the file holds the
+  template's placeholder or the name being replaced; another name stays, with a warning.
 - **Coordinates** — the ingress base domain and the image registry. Handled by `adopt_stamp.py`.
 
 ```bash

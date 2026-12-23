@@ -41,7 +41,9 @@ esac
 
 CHART="${REPO_ROOT}/charts/your-service-name"
 TOOLS_DIR="${TOOLS_DIR:-${REPO_ROOT}/.tools}"
-RELEASE=your-service-name
+lib_default_release
+: "${DEPLOY_RELEASE?set by lib_default_release}"
+RELEASE="${DEPLOY_RELEASE}"
 WORK="$(mktemp -d)"
 exit_hook_add rm -rf "${WORK}"
 

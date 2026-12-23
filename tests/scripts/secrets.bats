@@ -18,7 +18,8 @@ setup() {
   export NO_COLOR=1 LIB_TS=0
   unset DRY_RUN LIB_ASSUME_YES LIB_BREAK_GLASS STUB_UID
   export DEPLOY_RELEASE=demo
-  SEC="$(sed -n 's/^SECRET_NAME="\(.*\)"$/\1/p' "${SCRIPT}")"
+  CHART="$(sed -n 's/^name: *//p' "${BATS_TEST_DIRNAME}/../../charts/your-service-name/Chart.yaml")"
+  SEC="${CHART}-secret" # the chart's name, whatever the release is called
   SVC="${BATS_TEST_TMPDIR}/services.yaml"
   printf 'namespace: fx-app\nservices: []\n' >"${SVC}"
   export LIB_SERVICES_YAML="${SVC}"
@@ -512,6 +513,8 @@ esac'
   mkdir -p "${tree}/scripts"
   cp -R "${REPO_ROOT}/scripts/lib" "${tree}/scripts/"
   cp "${SCRIPT}" "${tree}/scripts/secrets.sh"
+  mkdir -p "${tree}/charts/your-service-name"
+  cp "${REPO_ROOT}/charts/your-service-name/Chart.yaml" "${tree}/charts/your-service-name/"
   printf 'DB_PASSWORD=fx-change-me\n' >"${tree}/.env.example"
   run bash "${tree}/scripts/secrets.sh" update -n ns1
   [ "${status}" -eq 2 ]
@@ -807,4 +810,12 @@ esac'
   [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"${output}")" = "${plain_out}" ]
   [[ "${stderr}" == *"▷ kubectl -n ns1 get secret ${SEC} -o jsonpath=\{.data\} "* ]]
   [[ "${stderr}" != *"ZmFrZQ"* ]]
+}
+
+@test "a release called shop still gets the chart's Secret, and --help says so" {
+  DEPLOY_RELEASE=shop run bash "${SCRIPT}" update --env dev --key DB_USER=x --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ns=shop-dev  secret=${CHART}-secret "* ]]
+  run bash "${SCRIPT}" --help
+  [[ "${output}" == *"default: <chart name>-secret"* ]]
 }

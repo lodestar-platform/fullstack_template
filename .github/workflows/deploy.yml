@@ -16,7 +16,7 @@ name: Deploy
 # because it would lose a StatefulSet or a volume claim (wiki/operations-runbook.md).
 # Repository variables: DEPLOY_ENABLED, DEPLOY_ENVS (comma list without spaces, e.g. qa,production: dev
 # always deploys when enabled, this selects which of qa and production also deploy; unset means both),
-# SERVICE_NAME (the Helm release name, default is the chart name), DEPLOY_TIMEOUT (default 5m; HELM_TIMEOUT is still read for one minor release).
+# SERVICE_NAME (the Helm release name, default is the name in project.yaml), DEPLOY_TIMEOUT (default 5m; HELM_TIMEOUT is still read for one minor release).
 on:
   workflow_call:
     inputs:
@@ -82,7 +82,6 @@ defaults:
     shell: bash
 
 env:
-  SERVICE_NAME: ${{ vars.SERVICE_NAME || 'your-service-name' }}
   CHART_DIR: charts/your-service-name
   # Every image the release builds; the WAF's renders only with waf.enabled and frontend-astro only with frontend.kind astro (scripts/ci/deploy-env.sh).
   DEPLOY_IMAGES: backend,frontend,frontend-astro,waf
@@ -160,6 +159,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The repository variable SERVICE_NAME, else project.yaml, into the job's environment.
+      - name: Resolve the release name
+        env:
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+        run: bash scripts/ci/release-name.sh
       - name: Mask values derived from secrets
         env:
           GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
@@ -234,6 +238,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The repository variable SERVICE_NAME, else project.yaml, into the job's environment.
+      - name: Resolve the release name
+        env:
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+        run: bash scripts/ci/release-name.sh
       - name: Mask values derived from secrets
         env:
           GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
@@ -308,6 +317,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The repository variable SERVICE_NAME, else project.yaml, into the job's environment.
+      - name: Resolve the release name
+        env:
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+        run: bash scripts/ci/release-name.sh
       - name: Mask values derived from secrets
         env:
           GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}

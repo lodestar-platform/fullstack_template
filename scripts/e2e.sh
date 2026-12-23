@@ -30,7 +30,7 @@
 #   -e, --env ENV       environment (default: local). deploy and all take local, dev, qa, production and
 #                       preview (scripts/k8s-bootstrap.sh knows these); render and verify take every
 #                       environment with a values.<env>.yaml in the chart (values.secret.yaml is none)
-#       --release NAME  Helm release name       (default: your-service-name)
+#       --release NAME  Helm release name       (default: the name in project.yaml)
 #       --values FILE   extra values file, repeatable (added after values.<env>.yaml): an existing
 #                       file or a pipe. For encrypted values:
 #                         sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
@@ -114,7 +114,7 @@ trap 'echo; log_err "interrupted — aborting"; exit 130' INT TERM
 # ---- Defaults ---------------------------------------------------------------
 ACTION="all"
 DEPLOY_ENV="local"
-DEPLOY_RELEASE="${DEPLOY_RELEASE:-your-service-name}"
+DEPLOY_RELEASE="${DEPLOY_RELEASE:-}" # empty: the name in project.yaml, read after the flags
 NAMESPACE=""
 EXPLICIT_NAMESPACE="" # NAMESPACE as the user gave it (-n), before resolve_namespaces fills the default
 DB_NAMESPACE=""
@@ -151,7 +151,7 @@ Options:
   -e, --env ENV       environment (default: local): deploy and all take local, dev, qa, production
                       and preview; render and verify take every environment with a values file
                       (values.secret.yaml is none)
-      --release NAME  Helm release name       (default: your-service-name)
+      --release NAME  Helm release name       (default: the name in project.yaml)
       --values FILE   extra values file or pipe, repeatable (added after values.<env>.yaml);
                       encrypted: sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
       --set KEY=VALUE override a single value, repeatable
@@ -267,6 +267,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ---- Check the variables and the default environment (exit 2, the text is never printed) ----
+lib_default_release
 label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
 _vf="charts/your-service-name/values.${DEPLOY_ENV}.yaml" # a typed --env has one: it was checked above
 [ -f "${LIB_REPO_ROOT}/${_vf}" ] || usage_die "the default environment (${DEPLOY_ENV}) has no values file: ${_vf} is missing; restore it, or name an environment with --env"

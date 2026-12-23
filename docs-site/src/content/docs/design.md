@@ -36,7 +36,8 @@ replace it on purpose.
 - [GitHub only](../../../../wiki/adr/0001-github-only.md), [Apache-2.0](../../../../wiki/adr/0002-apache-2-licence.md),
   [platform IaC outside the template](../../../../wiki/adr/0003-platform-iac-outside-the-template.md),
   [settings as a script](../../../../wiki/adr/0022-repository-settings-as-a-script.md),
-  [generic names only](../../../../wiki/adr/0038-generic-names-only.md), [Copier deferred](../../../../wiki/adr/0039-copier-deferred.md).
+  [generic names only](../../../../wiki/adr/0038-generic-names-only.md), [Copier deferred](../../../../wiki/adr/0039-copier-deferred.md), superseded by
+  [identity stays out of the code](../../../../wiki/adr/0050-identity-free-code.md).
 
 **The app at runtime**
 - [one Uvicorn process per Pod](../../../../wiki/adr/0004-one-uvicorn-process-per-pod.md),

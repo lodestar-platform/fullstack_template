@@ -141,7 +141,12 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 | `need_request_limit [--no-text]` | Sets and checks `DEPLOY_REQUEST_TIMEOUT_SECONDS`: 30 when unset, else a positive whole number with no leading zero. `--no-text` keeps the refused text out of the message. | 2 |
 | `require_kube` | `kubectl` is present and the cluster answers one `get --raw /version` within the limit with a `gitVersion`. The message leaves out kubectl's own error and the answer, which hold the server's address. Where a `timeout` that knows `--foreground` exists, the call ends at the limit plus 5 seconds; without one only the limit holds. The script never repeats the call. | 1 (127 for a missing `kubectl`) |
 | `yq_show_cause FILE ERRFILE YQ-ARGS...` | Runs yq and passes its output and exit code through. yq's message goes to ERRFILE (a path in your work folder); when yq fails on an existing FILE it is shown as one warning line. | none |
-| `lib_helm_ns ROLE ENV` | Prints the namespace. ROLE is `app` (`<DEPLOY_RELEASE>-<env>`) or `db` (the same with `-db` added). | 1 |
+| `lib_release_name_ok NAME` | Succeeds when NAME may be the project's name: lowercase letters, digits and `-`, starts with a letter, does not end in `-`, at most 41 characters. | 1 (returns) |
+| `lib_project_name [FILE]` | Prints the name of [`project.yaml`](../project.yaml) (or FILE). It reads only that one-key file: blank lines, comments, CRLF endings and `name:` with a bare or quoted value. No yq. | 2 (no file, anything else in it, or a bad name; the message names the file) |
+| `lib_chart_name [CHART_DIR]` | Prints the chart's name, the top-level `name:` of its `Chart.yaml`. No yq. | 2 (no file or no name; the message names the file) |
+| `lib_release_from_project [FILE] [CHART_DIR]` | `lib_project_name`, held against `lib_chart_name`: the name must contain the chart's. | 2 (as those two, or a name without the chart's) |
+| `lib_default_release` | Sets `DEPLOY_RELEASE` by `lib_release_from_project` when it is unset or empty; otherwise reads nothing. | 2 (as `lib_release_from_project`) |
+| `lib_helm_ns ROLE ENV` | Prints the namespace. ROLE is `app` (`<release>-<env>`) or `db` (the same with `-db` added); the release is `DEPLOY_RELEASE`, else `lib_release_from_project`. | 1, 2 (a refused `project.yaml`) |
 | `lib_helm_values_file ENV` | Prints the path of the chart's `values.<env>.yaml`. | 1 (no env, or no such file) |
 | `lib_wait DESC TRIES DELAY CMD...` | Runs CMD up to TRIES times, DELAY seconds apart, until it exits 0. | 1 (returned when it gives up) |
 
