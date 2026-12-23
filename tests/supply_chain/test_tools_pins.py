@@ -35,7 +35,7 @@ REQUIRED = {
     "pip-audit",
 }
 # What stays in pins.tsv.
-LEFT = REQUIRED | {"k8s-openapi", "kyverno-chart", "external-secrets-chart"}
+LEFT = REQUIRED | {"k8s-openapi", "kyverno-chart", "external-secrets-chart", "cert-manager"}
 
 
 def rows() -> list[list[str]]:
@@ -285,7 +285,7 @@ def test_the_listing_covers_every_required_tool_with_its_version() -> None:
     assert set(listed) >= {
         "helm3", "helm4", "kind", "kubeconform", "promtool", "ct", "helm-unittest", "actionlint",
         "hadolint", "gitleaks", "squawk", "oasdiff", "cosign", "kyverno", "yq", "bats", "node",
-        "kubectl", "kubectl-floor", "uv", "lychee", "shellcheck", "zizmor", "pnpm",
+        "kubectl", "kubectl-floor", "uv", "lychee", "shellcheck", "zizmor", "pnpm", "act",
     } | REQUIRED  # fmt: skip
 
 

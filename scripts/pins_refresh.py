@@ -98,6 +98,11 @@ SOURCES: dict[str, tuple[str, str, str]] = {
         "",
         "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-",
     ),
+    "cert-manager": (
+        "archive",
+        "",
+        "https://github.com/cert-manager/cert-manager/releases/download/",
+    ),
     "python": ("none", "", "uv:python"),
     "schemathesis": ("uv", "", "uv:schemathesis"),
     "yamale": ("uv", "", "uv:yamale"),

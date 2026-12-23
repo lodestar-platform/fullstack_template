@@ -1,0 +1,43 @@
+{"job":"security/CI/code-security-off","jobID":"code-security-off","matrix":{},"jobResult":"skipped"}
+{"job":"security/CI/advisory-2       ","jobID":"advisory","matrix":{"category":"guarddog","id":"guarddog","sarif":"malware-heuristic/malware-heuristic.sarif","script":"scan-malware-heuristic.sh"},"jobResult":"success"}
+{"job":"CI/adopted   ","jobID":"adopted","matrix":{},"jobResult":"success"}
+{"job":"security/CI/codeql-1         ","jobID":"codeql","matrix":{"language":"python"},"jobResult":"success"}
+{"job":"security/CI/advisory-3       ","jobID":"advisory","matrix":{"category":"checkov","id":"checkov","sarif":"iac/iac.sarif","script":"scan-iac.sh"},"jobResult":"success"}
+{"job":"CI/hadolint  ","jobID":"hadolint","matrix":{},"jobResult":"success"}
+{"job":"security/CI/codeql-2         ","jobID":"codeql","matrix":{"language":"javascript-typescript"},"jobResult":"success"}
+{"job":"CI/repo      ","jobID":"repo","matrix":{},"jobResult":"success"}
+{"job":"chart/CI/chart","jobID":"chart","matrix":{},"jobResult":"success"}
+{"job":"CI/workflows ","jobID":"workflows","matrix":{},"jobResult":"success"}
+{"job":"CI/changes   ","jobID":"changes","matrix":{},"jobResult":"success"}
+{"job":"security/CI/advisory-4       ","jobID":"advisory","matrix":{"category":"kubescape","id":"kubescape","sarif":"k8s/k8s.sarif","script":"scan-k8s.sh"},"jobResult":"success"}
+{"job":"security/CI/advisory-1       ","jobID":"advisory","matrix":{"category":"osv-scanner","id":"osv","sarif":"osv/osv.sarif","script":"scan-osv.sh"},"jobResult":"success"}
+{"job":"security/CI/gitleaks         ","jobID":"gitleaks","matrix":{},"jobResult":"success"}
+{"job":"security/CI/pip-audit        ","jobID":"pip-audit","matrix":{},"jobResult":"success"}
+{"job":"CI/api-compat","jobID":"api-compat","matrix":{},"jobResult":"success"}
+{"job":"security/CI/dependency-review","jobID":"dependency-review","matrix":{},"jobResult":"success"}
+{"job":"CI/renovate  ","jobID":"renovate","matrix":{},"jobResult":"success"}
+{"job":"backend/CI/unit-1     ","jobID":"unit","matrix":{"python-version":"3.12"},"jobResult":"success"}
+{"job":"backend/CI/e2e        ","jobID":"e2e","matrix":{},"jobResult":"success"}
+{"job":"docs-site/CI/build ","jobID":"build","matrix":{},"jobResult":"success"}
+{"job":"CI/kind      ","jobID":"kind","matrix":{},"jobResult":"success"}
+{"job":"CI/local-loop","jobID":"local-loop","matrix":{},"jobResult":"success"}
+{"job":"CI/image-plan","jobID":"image-plan","matrix":{},"jobResult":"success"}
+{"job":"pins/CI/pins","jobID":"pins","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/openapi-drift","jobID":"openapi-drift","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/type-check   ","jobID":"type-check","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/eslint       ","jobID":"eslint","matrix":{},"jobResult":"success"}
+{"job":"backend/CI/unit-3     ","jobID":"unit","matrix":{"python-version":"3.14"},"jobResult":"success"}
+{"job":"backend/CI/unit-2     ","jobID":"unit","matrix":{"python-version":"3.13"},"jobResult":"success"}
+{"job":"docs-site/CI/guards","jobID":"guards","matrix":{},"jobResult":"success"}
+{"job":"backend/CI/integration","jobID":"integration","matrix":{},"jobResult":"success"}
+{"job":"backend/CI/lint       ","jobID":"lint","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/prettier     ","jobID":"prettier","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/build        ","jobID":"build","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/lighthouse   ","jobID":"lighthouse","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/a11y         ","jobID":"a11y","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/unit         ","jobID":"unit","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/integration  ","jobID":"integration","matrix":{},"jobResult":"success"}
+{"job":"frontend/CI/playwright-list","jobID":"playwright-list","matrix":{},"jobResult":"success"}
+{"job":"CI/images    ","jobID":"images","matrix":{},"jobResult":"success"}
+{"job":"live/CI/live","jobID":"live","matrix":{},"jobResult":"success"}
+{"job":"CI/ci-ok     ","jobID":"ci-ok","matrix":{},"jobResult":"success"}

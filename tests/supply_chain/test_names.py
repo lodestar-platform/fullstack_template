@@ -551,9 +551,9 @@ def test_the_real_naming_md_names_its_area_words() -> None:
     # Exact: a change to the list is deliberate and shows in this diff. `test` is a whole-system
     # verb, not an area; `dev` is covered by `tools`.
     assert words == {
-        "chart", "compose", "crd", "db", "docs", "env", "frontend", "hooks", "image", "k8s", "kind",
-        "lock", "mypy", "openapi", "pins", "python", "renovate", "ruff", "rules", "security",
-        "shell", "smoke", "tools", "version",
+        "chart", "ci", "compose", "crd", "db", "docs", "env", "frontend", "hooks", "image", "k8s",
+        "kind", "lock", "mypy", "openapi", "pins", "python", "renovate", "ruff", "rules",
+        "security", "shell", "smoke", "tools", "version",
     }  # fmt: skip
 
 

@@ -111,9 +111,9 @@ In `frontend/` and `docs-site/` the check looks only at TypeScript module names 
 
 **Area words** (the only first segments of multi-part make targets and of script names). The check reads this line for **make targets** only; the first segment of a script name is a review rule until the class A step. `test` is the whole-system verb, not an area: a suite's target is `<suite>-test` (N4.3) and a suite word leads a target only in that form.
 
-Area words: chart, compose, crd, db, docs, env, frontend, hooks, image, k8s, kind, lock, mypy, openapi, pins, python, renovate, ruff, rules, security, shell, smoke, tools, version
+Area words: chart, ci, compose, crd, db, docs, env, frontend, hooks, image, k8s, kind, lock, mypy, openapi, pins, python, renovate, ruff, rules, security, shell, smoke, tools, version
 
-- `chart`: the Helm chart; `compose`: Docker Compose; `crd`: CRD schemas; `db`: the database
+- `chart`: the Helm chart; `ci`: replaying a CI job on your computer; `compose`: Docker Compose; `crd`: CRD schemas; `db`: the database
 - `docs`: the docs checks; `env`: the environment-variable docs; `frontend`: the Next.js app; `hooks`: the git hooks, run by prek; `image`: image builds and checks
 - `k8s`: the Kubernetes deploy flow; `kind`: the local kind cluster; `lock`: `uv.lock`, a tool's own lock file, which the `pin` row of the glossary excepts (not the run lock); `mypy`, `ruff`: the linters; `openapi`: the API document
 - `pins`: the pinned versions; `python`: the interpreter; `renovate`: the dependency bot; `rules`: the alert rules

@@ -1,3 +1,4 @@
+act
 actionlint
 bats
 cosign

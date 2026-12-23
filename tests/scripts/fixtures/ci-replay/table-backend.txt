@@ -1,0 +1,45 @@
+JOB                                      REPLAY   WHY
+changes                                  no       answered by scripts/ci/changes.sh, not run
+backend/lint                             yes      backend
+backend/unit (3.12)                      yes      backend
+backend/unit (3.13)                      yes      backend
+backend/unit (3.14)                      yes      backend
+backend/integration                      yes      backend
+backend/e2e                              yes      backend
+frontend/eslint                          skipped  inputs.frontend-changed
+frontend/prettier                        skipped  inputs.frontend-changed
+frontend/type-check                      skipped  inputs.frontend-changed
+frontend/openapi-drift                   yes      backend
+frontend/build                           skipped  inputs.frontend-changed
+frontend/unit                            skipped  inputs.frontend-changed
+frontend/integration                     skipped  inputs.frontend-changed
+frontend/playwright-list                 skipped  inputs.frontend-changed
+frontend/a11y                            skipped  inputs.frontend-changed
+frontend/lighthouse                      skipped  inputs.frontend-changed
+pins                                     skipped  needs.changes.outputs.pins == 'true'
+renovate                                 skipped  needs.changes.outputs.renovate == 'true'
+chart/chart                              yes      always
+docs-site                                skipped  needs.changes.outputs.docs == 'true'
+live/live                                yes      backend
+security/codeql (python)                 partly   uses github/codeql-action/analyze, github/codeql-action/init
+security/codeql (javascript-typescript)  partly   uses github/codeql-action/analyze, github/codeql-action/init
+security/dependency-review               partly   uses actions/dependency-review-action
+security/code-security-off               skipped  vars.CODE_SECURITY == 'off'
+security/gitleaks                        yes      always
+security/pip-audit                       partly   uses github/codeql-action/upload-sarif
+security/advisory (osv-scanner)          partly   uses github/codeql-action/upload-sarif
+security/advisory (guarddog)             partly   uses github/codeql-action/upload-sarif
+security/advisory (checkov)              partly   uses github/codeql-action/upload-sarif
+security/advisory (kubescape)            partly   uses github/codeql-action/upload-sarif
+repo                                     yes      always
+hadolint                                 yes      always
+api-compat                               yes      always
+workflows                                partly   reads github.token
+adopted                                  yes      always
+image-plan                               skipped  github.event_name == 'pull_request' && needs.changes.outputs.images...
+images                                   skipped  github.event_name == 'pull_request' && needs.changes.outputs.images...
+kind                                     skipped  github.event_name == 'pull_request' && needs.changes.outputs.kind =...
+local-loop                               skipped  needs.changes.outputs.loop == 'true'
+ci-ok                                    no       only sums up the other jobs
+
+42 jobs: 14 yes, 9 partly, 2 no, 17 skipped

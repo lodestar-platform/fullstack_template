@@ -1,0 +1,10 @@
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "⭐ Run Set up job", "step": "Set up job", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "  ✅  Success - Set up job", "step": "Set up job", "stepResult": "success", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "⭐ Run Main echo x > /dev/full", "stage": "Main", "step": "echo x > /dev/full", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "/var/run/act/workflow/0: line 2: echo: write error: No space left on device\n", "raw_output": true, "stage": "Main", "step": "echo x > /dev/full", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "  ❌  Failure - Main echo x > /dev/full [62.293197ms]", "stage": "Main", "step": "echo x > /dev/full", "stepResult": "failure", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "error", "matrix": {}, "msg": "exitcode '1': failure", "stage": "Main", "step": "echo x > /dev/full", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "⭐ Run Complete job", "step": "Complete job", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "Cleaning up container for job disk", "step": "Complete job", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "level": "info", "matrix": {}, "msg": "  ✅  Success - Complete job", "step": "Complete job", "stepResult": "success", "time": "2026-12-19T09:52:14+01:00"}
+{"job": "fixture/disk", "jobID": "disk", "jobResult": "failure", "level": "info", "matrix": {}, "msg": "🏁  Job failed", "time": "2026-12-19T09:52:14+01:00"}

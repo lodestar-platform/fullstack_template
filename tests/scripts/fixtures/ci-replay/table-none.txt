@@ -1,0 +1,31 @@
+JOB                                      REPLAY   WHY
+changes                                  no       answered by scripts/ci/changes.sh, not run
+backend                                  skipped  needs.changes.outputs.backend == 'true'
+frontend                                 skipped  needs.changes.outputs.backend == 'true' || needs.changes.outputs.fr...
+pins                                     skipped  needs.changes.outputs.pins == 'true'
+renovate                                 skipped  needs.changes.outputs.renovate == 'true'
+chart/chart                              yes      always
+docs-site                                skipped  needs.changes.outputs.docs == 'true'
+live                                     skipped  !cancelled() && !contains(needs.*.result, 'failure') && !(github.ev...
+security/codeql (python)                 partly   uses github/codeql-action/analyze, github/codeql-action/init
+security/codeql (javascript-typescript)  partly   uses github/codeql-action/analyze, github/codeql-action/init
+security/dependency-review               partly   uses actions/dependency-review-action
+security/code-security-off               skipped  vars.CODE_SECURITY == 'off'
+security/gitleaks                        yes      always
+security/pip-audit                       partly   uses github/codeql-action/upload-sarif
+security/advisory (osv-scanner)          partly   uses github/codeql-action/upload-sarif
+security/advisory (guarddog)             partly   uses github/codeql-action/upload-sarif
+security/advisory (checkov)              partly   uses github/codeql-action/upload-sarif
+security/advisory (kubescape)            partly   uses github/codeql-action/upload-sarif
+repo                                     yes      always
+hadolint                                 yes      always
+api-compat                               yes      always
+workflows                                partly   reads github.token
+adopted                                  yes      always
+image-plan                               skipped  github.event_name == 'pull_request' && needs.changes.outputs.images...
+images                                   skipped  github.event_name == 'pull_request' && needs.changes.outputs.images...
+kind                                     skipped  github.event_name == 'pull_request' && needs.changes.outputs.kind =...
+local-loop                               skipped  needs.changes.outputs.loop == 'true'
+ci-ok                                    no       only sums up the other jobs
+
+28 jobs: 6 yes, 9 partly, 2 no, 11 skipped

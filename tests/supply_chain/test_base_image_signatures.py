@@ -56,6 +56,7 @@ def test_every_unsigned_base_has_a_reason() -> None:
         "node",
         "envoyproxy/envoy",
         "ghcr.io/astral-sh/uv",
+        "ghcr.io/catthehacker/ubuntu",
         # The static server's build stage (Dockerfile.frontend-astro).
         *(["golang"] if HAS_ASTRO else []),
     }

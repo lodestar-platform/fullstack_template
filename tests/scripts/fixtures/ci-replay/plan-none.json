@@ -1,0 +1,28 @@
+{"job":"security/CI/code-security-off","jobID":"code-security-off","matrix":{},"jobResult":"skipped"}
+{"job":"CI/repo      ","jobID":"repo","matrix":{},"jobResult":"success"}
+{"job":"CI/adopted   ","jobID":"adopted","matrix":{},"jobResult":"success"}
+{"job":"CI/workflows ","jobID":"workflows","matrix":{},"jobResult":"success"}
+{"job":"chart/CI/chart","jobID":"chart","matrix":{},"jobResult":"success"}
+{"job":"CI/changes   ","jobID":"changes","matrix":{},"jobResult":"success"}
+{"job":"CI/hadolint  ","jobID":"hadolint","matrix":{},"jobResult":"success"}
+{"job":"security/CI/gitleaks         ","jobID":"gitleaks","matrix":{},"jobResult":"success"}
+{"job":"security/CI/advisory-2       ","jobID":"advisory","matrix":{"category":"guarddog","id":"guarddog","sarif":"malware-heuristic/malware-heuristic.sarif","script":"scan-malware-heuristic.sh"},"jobResult":"success"}
+{"job":"CI/api-compat","jobID":"api-compat","matrix":{},"jobResult":"success"}
+{"job":"security/CI/advisory-1       ","jobID":"advisory","matrix":{"category":"osv-scanner","id":"osv","sarif":"osv/osv.sarif","script":"scan-osv.sh"},"jobResult":"success"}
+{"job":"security/CI/codeql-2         ","jobID":"codeql","matrix":{"language":"javascript-typescript"},"jobResult":"success"}
+{"job":"security/CI/dependency-review","jobID":"dependency-review","matrix":{},"jobResult":"success"}
+{"job":"security/CI/codeql-1         ","jobID":"codeql","matrix":{"language":"python"},"jobResult":"success"}
+{"job":"security/CI/advisory-3       ","jobID":"advisory","matrix":{"category":"checkov","id":"checkov","sarif":"iac/iac.sarif","script":"scan-iac.sh"},"jobResult":"success"}
+{"job":"security/CI/pip-audit        ","jobID":"pip-audit","matrix":{},"jobResult":"success"}
+{"job":"security/CI/advisory-4       ","jobID":"advisory","matrix":{"category":"kubescape","id":"kubescape","sarif":"k8s/k8s.sarif","script":"scan-k8s.sh"},"jobResult":"success"}
+{"job":"CI/renovate  ","jobID":"renovate","matrix":{},"jobResult":"skipped"}
+{"job":"CI/frontend  ","jobID":"frontend","matrix":{},"jobResult":"skipped"}
+{"job":"CI/backend   ","jobID":"backend","matrix":{},"jobResult":"skipped"}
+{"job":"CI/kind      ","jobID":"kind","matrix":{},"jobResult":"skipped"}
+{"job":"CI/local-loop","jobID":"local-loop","matrix":{},"jobResult":"skipped"}
+{"job":"CI/image-plan","jobID":"image-plan","matrix":{},"jobResult":"skipped"}
+{"job":"CI/pins      ","jobID":"pins","matrix":{},"jobResult":"skipped"}
+{"job":"CI/docs-site ","jobID":"docs-site","matrix":{},"jobResult":"skipped"}
+{"job":"CI/images    ","jobID":"images","matrix":{},"jobResult":"skipped"}
+{"job":"CI/live      ","jobID":"live","matrix":{},"jobResult":"skipped"}
+{"job":"CI/ci-ok     ","jobID":"ci-ok","matrix":{},"jobResult":"success"}

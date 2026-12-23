@@ -137,7 +137,7 @@ def _job_runs(jobs: dict[str, Any], name: str, context: dict[str, Any]) -> bool:
     return all(ran.values()) and condition(cond, ctx)
 
 
-_OUTPUTS = ("backend", "frontend", "frontend_astro", "pins", "images", "kind", "docs", "renovate")
+_OUTPUTS = ("backend", "frontend", "frontend_astro", "pins", "images", "kind", "docs", "renovate", "loop")
 
 
 def test_ci_jobs_run_or_skip_by_scenario() -> None:

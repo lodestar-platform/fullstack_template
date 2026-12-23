@@ -3,7 +3,7 @@
     lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
     openapi-gen openapi-drift-check env-docs env-docs-check \
-    shell-lint renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
+    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
     test unit-test integration-test e2e-test contract-test live-test unit-test-file unit-test-failed unit-test-html unit-test-report \
     lock-outdated python-toml-check \
@@ -16,6 +16,7 @@
     k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
     kind-up kind-deploy kind-down kind-shutdown-test kind-rolling-update-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
     kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap \
+    kind-loop-check \
     k8s-secrets db-backup k8s-certs \
     security-local security-build security-tools \
     security-sbom security-vuln security-license security-malware security-iac security-k8s security-dast security-vex security-audit \
@@ -94,6 +95,8 @@ help::
 	@echo "  renovate-dry-run         Show what Renovate would propose, read-only (INCLUDE='glob …', STRICT=1)"
 	@echo "  docs-links               Check every file link and #anchor in the docs, offline (pinned lychee, lychee.toml)"
 	@echo "  docs-shell-lint          Check the setup guides paste safely into zsh and bash (no comments, no echo, braced vars)"
+	@echo "  ci-replay-plan           Which CI jobs a pull request would start, and which of them a replay can run (BASE=<ref>)"
+	@echo "  ci-replay                Run one CI job locally with act: JOB=backend/lint or JOB=all (BASE=<ref>, ARGS='--port 5432=55432', split into words)"
 	@echo "  image-checks             Build the images (throwaway tags) and run the CI structure checks (IDS=...)"
 	@echo "  frontend-deployment-id   Build the frontend image and check the page carries the deployment id"
 	@echo "  fmt                      Rewrite files: ruff format, ruff lint fixes, the env-var docs"
@@ -177,6 +180,7 @@ help::
 	@echo "  kind-smoke               The smoke test against the release's public forward on fst"
 	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst (KIND_FRONTEND=astro)"
 	@echo "  kind-zap                 A ZAP baseline against the release's public forward on fst (advisory)"
+	@echo "  kind-loop-check          The documented local loop on a kind cluster of its own (LOOP_REF=<ref>)"
 	@echo ""
 	@echo "Supply-chain security (wraps infra/security/local/devsec.sh; extra flags via SEC_ARGS=...):"
 	@echo "  security-local           Run the full chain (bootstrap + build + all)"
@@ -374,6 +378,18 @@ docs-links:
 # rules and the guides are in scripts/ci/docs_shell_lint.py; the repo job in ci.yml runs this target).
 docs-shell-lint:
 	$(PYTHON) -I scripts/ci/docs_shell_lint.py
+
+# A CI job on your computer, in act (scripts/ci-replay.sh; wiki/ci-cd.md#replay-a-ci-job-locally). Without JOB it prints the usage and exits 2.
+# JOB and BASE go through the environment, so a quote in them stays text. ARGS is split into words by the shell, on purpose.
+ci-replay-plan: export BASE := $(BASE)
+ci-replay-plan:
+	scripts/ci-replay.sh plan $${BASE:+--base "$$BASE"}
+
+ci-replay: export JOB := $(JOB)
+ci-replay: export BASE := $(BASE)
+ci-replay:
+	@test -n "$$JOB" || { scripts/ci-replay.sh --help >&2; echo "ci-replay: JOB is needed, e.g. make ci-replay JOB=backend/lint (or JOB=all)" >&2; exit 2; }
+	if [ "$$JOB" = all ]; then set -- --all; else set -- "$$JOB"; fi; scripts/ci-replay.sh run "$$@" $${BASE:+--base "$$BASE"} $(ARGS)
 
 # Pinned, checksum-verified dev toolchain in ./.tools (see mise.toml, tools/pins.tsv, scripts/tools.sh).
 # Put it first on PATH so every target uses the pinned tools when they are installed; helm finds
@@ -818,6 +834,10 @@ kind-e2e:
 kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \
 	  scripts/ci/kind-forward.sh bash infra/security/local/scan-dast.sh
+
+# The documented local loop on a kind cluster of its own (LOOP_REF, LOOP_CLUSTER, ...: the script's --help).
+kind-loop-check:
+	@./scripts/ci/local-loop-check.sh $(LOOP_ARGS)
 
 k8s-certs:
 	@echo "Wiring local self-signed TLS (cert-manager)…"

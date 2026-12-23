@@ -39,6 +39,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `KIND_NODE`, `KIND_BASE`, `KIND_FRONTEND` | `floor`, empty, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test), `kind-deploy` and `kind-e2e` (`nextjs`, the default, or `astro`) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
+| `JOB`, `BASE`, `ARGS` | none | `ci-replay`: the job (or `all`), the base ref, extra options of `scripts/ci-replay.sh run`; `ci-replay-plan`: `BASE` |
 | `IDS`, `FILE`, `FUNC`, `SERVICE`, `REQUIREMENTS` | none, none, none, none, `requirements.txt` | `image-checks`, `unit-test-file` and `unit-test-report`, `unit-test-file`, `compose-logs`, `lock-export` |
 
 The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still work until the next minor release: the new name wins when both are set, and an old name alone prints a warning.
@@ -62,6 +63,8 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make renovate-dry-run` | what Renovate would propose, read-only and lookup-only (`INCLUDE='glob …'`, `STRICT=1`) | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make docs-links` | every file link and anchor in the Markdown, offline | [Developer guide](./developer-guide.md#code-quality) |
 | `make docs-shell-lint` | the setup guides' shell blocks paste safely into zsh and bash | [Developer guide](./developer-guide.md#code-quality) |
+| `make ci-replay-plan [BASE=ref]` | which jobs a pull request would start, and which of them a replay can run; no container starts | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
+| `make ci-replay JOB=backend/lint [BASE=ref] [ARGS='--port 5432=55432']` | run one CI job locally with `act`, in the runner image (`JOB=all` runs every job the plan marks `yes` or `partly`; without `JOB` it prints the usage and exits 2) | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
 | `make image-checks IDS="backend frontend"` | build the images with throwaway tags and run CI's structure checks (`IDS` limits it) | [Containerization](./containerization.md) |
 | `make frontend-deployment-id` | build the frontend image and check the page carries the deployment id | [Frontend deployment](./frontend-deployment.md) |
 | `make python-build` | build the Python package for distribution | [Developer guide](./developer-guide.md#build) |
@@ -136,6 +139,7 @@ The local kind cluster is always named `fst`, its kubeconfig is `.local/kind/kub
 | `make kind-up KIND_NODE=floor` | create (or reuse) the cluster; `KIND_NODE=newest` uses the newest pinned node image | [Infrastructure](./infrastructure.md#local-cluster-kind) |
 | `make kind-deploy KIND_BASE=<ref>` | the kind job: images, bootstrap, chart tests, the release, `helm test`; `KIND_BASE` adds the upgrade test from that commit's chart | [Infrastructure](./infrastructure.md#local-cluster-kind) |
 | `make kind-rolling-update-test` (after `make kind-deploy KIND_FRONTEND=astro`) | a rolling update of the static frontend: a missing hashed asset is a 404 that is not cached | [Infrastructure](./infrastructure.md#local-cluster-kind) |
+| `make kind-loop-check LOOP_REF=<ref>` | the documented local loop on a kind cluster of its own (`LOOP_CLUSTER`, `LOOP_ARGS=--with-devsec`); `LOOP_REF` defaults to `HEAD`, uncommitted changes are not in it | [Operations runbook](./operations-runbook.md#local-loop-check) |
 | `make kind-down` | delete the cluster `fst` and `.local/kind` (**destructive**) | [Teardown](./teardown.md) |
 | `make kind-shutdown-test` | delete a backend and a frontend Pod under load: no request may fail | [Infrastructure](./infrastructure.md#local-cluster-kind) |
 | `make kind-migration-test`, `make kind-first-install-test` | the migration lifecycle; the failed first install and its retry | [Database](./database.md#proven-on-kind) |
@@ -223,6 +227,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` (needs docker, jq and git; removes its images also after Ctrl-C); `frontend-deployment-id-check.sh` removes its container and image on every exit, also after Ctrl-C, and prints the container's state and last 20 log lines when no page comes |
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them (`-h` prints the usage; exit 127 for a missing tool, 2 for misuse) | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
 | `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend/` after `lhci collect` |
+| `local-loop-check.sh` | a person, `make kind-loop-check`, CI (`local-loop`) | `scripts/ci/local-loop-check.sh --help` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - (`mask-derived.sh -h` prints the usage) |

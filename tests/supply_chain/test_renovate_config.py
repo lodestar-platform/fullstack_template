@@ -24,7 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 PINS = (ROOT / "tools" / "pins.tsv").read_text(encoding="utf-8")
 CONFIG = (ROOT / "infra" / "security" / "config.yaml").read_text(encoding="utf-8")
 DEPENDABOT = ROOT / ".github" / "dependabot.yml"
-MAX_PINS_MANAGERS = 5  # mise, the k8s-openapi spec, the Kyverno and External Secrets charts, PyPI
+MAX_PINS_MANAGERS = (
+    6  # mise, k8s-openapi, the Kyverno and External Secrets charts, cert-manager, PyPI
+)
 MISE = (ROOT / "mise.toml").read_text(encoding="utf-8")
 # Read by the regex managers below, not by Renovate's mise manager: the aqua recipes for Helm and
 # kubectl are `http` packages (the manager cannot read them), and helm3, helm4 and kubectl-floor are
@@ -92,12 +94,13 @@ def test_every_pin_row_is_seen_by_exactly_one_manager_and_the_url_follows_the_ve
 
 
 def test_the_github_release_tags_extract_to_the_pinned_versions() -> None:
-    """The one GitHub-hosted row left (mise) is tagged v<version>; lychee's tags: see mise.toml."""
-    (manager,) = [m for m in _managers("pins") if m["datasourceTemplate"] == "github-releases"]
-    extract = _compile(manager["extractVersionTemplate"])
-    found = extract.fullmatch("v2026.11.9")
-    assert found
-    assert found.group("version") == "2026.11.9"
+    """The GitHub-hosted rows (mise, cert-manager) are tagged v<version>; lychee: see mise.toml."""
+    managers = [m for m in _managers("pins") if m["datasourceTemplate"] == "github-releases"]
+    assert len(managers) == 2  # noqa: PLR2004
+    for manager in managers:
+        found = _compile(manager["extractVersionTemplate"]).fullmatch("v2026.11.9")
+        assert found
+        assert found.group("version") == "2026.11.9"
     rule = next(
         r
         for r in renovate()["packageRules"]
@@ -296,6 +299,31 @@ def test_the_envoy_distroless_tag_is_versioned_so_new_releases_are_proposed() ->
         tag[1].removeprefix("distroless-v")
     )
     for other in ("v1.39.6", "distroless-dev", "contrib-v1.39.6", "distroless-v1.39-latest"):
+        assert not pattern.fullmatch(other), other
+
+
+def test_the_replay_runner_image_tag_is_versioned_by_its_date_and_keeps_its_digest() -> None:
+    """`act-24.04-YYYYMMDD` is not a version docker versioning can order: the eight digits are."""
+    dockerfile = (ROOT / "scripts" / "ci" / "ci-replay.Dockerfile").read_text(encoding="utf-8")
+    found = re.search(
+        r"^FROM ghcr\.io/catthehacker/ubuntu:(\S+)@sha256:[0-9a-f]{64}$", dockerfile, re.MULTILINE
+    )
+    assert found
+    rule = next(
+        r
+        for r in renovate()["packageRules"]
+        if r.get("matchPackageNames") == ["ghcr.io/catthehacker/ubuntu"]
+    )
+    assert rule["pinDigests"] is True
+    assert "minimumReleaseAge" not in rule
+    assert renovate()["minimumReleaseAge"] == "7 days"
+    versioning = re.fullmatch(r"regex:(.+)", rule["versioning"])
+    assert versioning
+    pattern = _compile(versioning[1])
+    match = pattern.fullmatch(found[1])
+    assert match
+    assert match.group("patch") == found[1].rsplit("-", 1)[1]
+    for other in ("act-24.04", "latest", "act-24.04-2026", "full-24.04-20261208"):
         assert not pattern.fullmatch(other), other
 
 

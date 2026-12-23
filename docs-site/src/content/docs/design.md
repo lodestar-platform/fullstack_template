@@ -79,6 +79,7 @@ replace it on purpose.
   [frozen supply-chain scripts](../../../../wiki/adr/0028-frozen-supply-chain-scripts.md),
   [the weekly re-scan](../../../../wiki/adr/0037-weekly-rescan-scope.md),
   [the read-only live-drift check](../../../../wiki/adr/0046-read-only-live-drift.md),
+  [replaying CI with act](../../../../wiki/adr/0048-replay-ci-with-act.md),
   [a small Caddy build for the static frontend](../../../../wiki/adr/0049-small-caddy-build-for-the-static-frontend.md).
 
 **Reviews and documentation**

@@ -1,0 +1,20 @@
+name: Local loop (weekly)
+
+# The local loop against what moves outside the repository (base images, the node image's host, the runner),
+# every week and on demand; ci.yml runs it for the pull requests that touch it.
+on:
+  schedule:
+    - cron: "37 2 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: local-loop-weekly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-loop:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-local-loop.yml

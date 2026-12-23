@@ -1,0 +1,9 @@
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "info", "matrix": {}, "msg": "⭐ Run Main actionlint", "stage": "Main", "step": "actionlint", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "info", "matrix": {}, "msg": "  ✅  Success - Main actionlint [79.850272ms]", "stage": "Main", "step": "actionlint", "stepResult": "success", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "info", "matrix": {}, "msg": "⭐ Run Main zizmor", "stage": "Main", "step": "zizmor", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "info", "matrix": {}, "msg": "error: invalid value '' for '--gh-token <GH_TOKEN>': GitHub token cannot be empty\n", "raw_output": true, "stage": "Main", "step": "zizmor", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "info", "matrix": {}, "msg": "\n", "raw_output": true, "stage": "Main", "step": "zizmor", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "info", "matrix": {}, "msg": "For more information, try '--help'.\n", "raw_output": true, "stage": "Main", "step": "zizmor", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "info", "matrix": {}, "msg": "  ❌  Failure - Main zizmor [67.126836ms]", "stage": "Main", "step": "zizmor", "stepResult": "failure", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "level": "error", "matrix": {}, "msg": "exitcode '2': failure", "stage": "Main", "step": "zizmor", "time": "2026-12-19T10:58:04+01:00"}
+{"job": "CI/Workflow hardening", "jobID": "workflows", "jobResult": "failure", "level": "info", "matrix": {}, "msg": "🏁  Job failed", "time": "2026-12-19T10:58:04+01:00"}
