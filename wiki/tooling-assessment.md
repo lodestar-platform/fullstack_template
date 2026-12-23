@@ -81,7 +81,7 @@ The docs site's lock imported with an identical resolved set (576 `name@version`
 
 **Before the decision** (the assessment as written on 2026-11-25).
 
-- npm, pinned as `packageManager` in [`frontend/package.json`](../frontend/package.json) and
+- npm, pinned as `packageManager` in [`frontend-nextjs/package.json`](../frontend-nextjs/package.json) and
   [`docs-site/package.json`](../docs-site/package.json). On the assessment date it is the npm that the pinned Node
   ([`mise.toml`](../mise.toml), an LTS release) bundles, per nodejs.org's release index.
 - Both projects lock with `lockfileVersion: 3`. Every `resolved` URL in both lockfiles points at
@@ -120,7 +120,7 @@ No Node LTS bundles npm 12 yet; the 11.x line still gets releases (11.21.3, 2026
 npm's config reference has no counterpart to pnpm's `trustPolicy`.
 
 **Verdict: keep npm; adopt now** the two settings that close the gap with npm alone, in
-a new `.npmrc` in `frontend/`, and in the docs site's `.npmrc`:
+a new `.npmrc` in `frontend-nextjs/`, and in the docs site's `.npmrc`:
 
 ```ini
 min-release-age=7

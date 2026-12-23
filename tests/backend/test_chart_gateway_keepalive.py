@@ -217,7 +217,9 @@ def test_crs_allows_the_configured_methods_between_its_setup_and_its_rules() -> 
 
 def test_the_waf_allows_exactly_the_apis_methods_plus_head_and_options() -> None:
     """The API's methods are the committed OpenAPI spec's (make openapi-drift-check)."""
-    spec = json.loads((ROOT / "frontend" / "lib" / "api" / "openapi.json").read_text("utf-8"))
+    spec = json.loads(
+        (ROOT / "frontend-nextjs" / "lib" / "api" / "openapi.json").read_text("utf-8")
+    )
     served = {m.upper() for path in spec["paths"].values() for m in path}
     allowed = _load("values.yaml")["waf"]["allowedMethods"]
     assert len(allowed) == len(set(allowed))

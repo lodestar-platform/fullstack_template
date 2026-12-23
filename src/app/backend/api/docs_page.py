@@ -44,7 +44,8 @@ CSP: Final[str] = (
     "form-action 'self'"
 )
 
-# The reporting group the page's CSP names; the same name `frontend/proxy.ts` uses for its pages.
+# The reporting group the page's CSP names; the same name `frontend-nextjs/proxy.ts` uses for its
+# pages.
 REPORT_GROUP: Final[str] = "csp-endpoint"
 
 
@@ -52,7 +53,7 @@ def csp_headers(report_path: str | None = None) -> dict[str, str]:
     """The CSP response headers; with ``report_path`` (reporting on) also the reporting directives.
 
     Adds ``report-uri`` for browsers that only know it, ``report-to`` plus ``Reporting-Endpoints``
-    for the rest, as ``frontend/proxy.ts`` does for the pages it serves.
+    for the rest, as ``frontend-nextjs/proxy.ts`` does for the pages it serves.
     """
     if report_path is None:
         return {"Content-Security-Policy": CSP}

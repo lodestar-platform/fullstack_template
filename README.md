@@ -44,7 +44,7 @@ It ensures:
 ├── Makefile
 ├── pyproject.toml
 ├── .env.example
-├── frontend/               # Next.js 16 app
+├── frontend-nextjs/        # Next.js 16 app
 ├── src/
 │   └── app/
 │       ├── backend/        # routers/schemas/services/models/repos/entities/middleware
@@ -68,7 +68,7 @@ Follow [`wiki/getting-started.md`](wiki/getting-started.md) for a proper and det
 
 * Git installed and configured
 * Python ≥ 3.12
-* Node.js at the pinned version (in [`mise.toml`](mise.toml), installed by `make tools`; `frontend/.nvmrc` follows it)
+* Node.js at the pinned version (in [`mise.toml`](mise.toml), installed by `make tools`; `frontend-nextjs/.nvmrc` follows it)
 * Docker or Podman (for local container builds)
 * kubectl + Helm (for Kubernetes deployment)
 * A Kubernetes cluster (kind, minikube, or production cluster)
@@ -105,7 +105,7 @@ infra/adapt/adopt.sh             # write them; no file is renamed
 ./run-backend.sh                            # migrates, then serves http://127.0.0.1:${BACKEND_PORT}/ (docs at /api/docs)
 
 # Terminal 2 — Frontend
-cd frontend && pnpm run dev                  # http://127.0.0.1:${FRONTEND_PORT}/
+cd frontend-nextjs && pnpm run dev                  # http://127.0.0.1:${FRONTEND_PORT}/
 
 # Terminal 3 — (Optional) Docker Compose for full stack
 docker compose up -d                        # Includes PostgreSQL

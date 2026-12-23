@@ -203,8 +203,8 @@ def test_playwright_reports_upload_only_on_failure() -> None:
     ups = failure_uploads(_live_job())
     assert len(ups) == 1
     path = ups[0]["with"]["path"]
-    assert "frontend/test-results" in path
-    assert "frontend/playwright-report" in path
+    assert "frontend-nextjs/test-results" in path
+    assert "frontend-nextjs/playwright-report" in path
     # No other upload may exist: every artifact step of the live job is failure-only.
     every = [
         s

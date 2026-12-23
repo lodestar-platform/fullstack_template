@@ -167,7 +167,7 @@ def _known(tracked: list[str]) -> set[str]:
 
 def _exists(path: str, known: set[str]) -> bool:
     """A path exists when it is a tracked path or the tail of one (docs name paths relative to
-    the directory they describe: `e2e/smoke.spec.ts` for frontend/e2e/smoke.spec.ts)."""
+    the directory they describe: `e2e/smoke.spec.ts` for frontend-nextjs/e2e/smoke.spec.ts)."""
     return any(k.endswith((f"/{path}", f"/{path}/")) for k in known)
 
 
@@ -190,15 +190,15 @@ _FILE = re.compile(r"\.(ya?ml|sh|py|md|toml|json|tsx?|mjs|js|bats|tpl|txt|cfg|in
 # Paths the docs name on purpose that are not tracked, each with its reason.
 _UNTRACKED = {
     r"src/app/_version\.py": "written by setuptools-scm at build time, ignored",
-    r"(frontend/)?\.next(/.*)?": "the Next.js build output",
+    r"(frontend-nextjs/)?\.next(/.*)?": "the Next.js build output",
     r"\.local/.*": "written by make kind-up, ignored",
-    r"frontend/node_modules": "installed by pnpm install",
+    r"frontend-nextjs/node_modules": "installed by pnpm install",
     r"frontend-astro/server-config(/.*)?": "written by the static site's build, ignored",
     r"charts/app/values\.secret\.yaml": "a local secrets file, ignored",
     r"path/to/.*": "a placeholder path",
     r".*your-feature.*": "the developer guide's example of a feature to add",
     r"[\w-]+(\.[\w-]+)*\.example/.*": "a URL on a placeholder host, not a path",
-    r"frontend/middleware\.ts": "a troubleshooting entry names an older image's file",
+    r"frontend-nextjs/middleware\.ts": "a troubleshooting entry names an older image's file",
 }
 if not HAS_ASTRO:
     # The docs still describe the static frontend an adopter removed.
@@ -247,6 +247,8 @@ def test_every_repo_path_the_docs_name_in_code_exists() -> None:
         for p, found in named.items()
         if str(p.relative_to(ROOT)) not in _HISTORY
         for path in sorted(missing_paths(found, known))
+        # An ADR is history: it keeps the Next.js folder's name from before 5.0.
+        if not (p.parent.name == "adr" and path.split("/")[0] == "frontend")
     ]
     assert offenders == []
 

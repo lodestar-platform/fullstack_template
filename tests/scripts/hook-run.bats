@@ -58,7 +58,7 @@ mktool() { # DIR NAME OUTPUT
 @test "a missing pnpm points at the node and pnpm install" {
   run -127 bash "${SCRIPT}" pnpm pnpm lint
   [ "${status}" -eq 127 ]
-  [[ "${output}" == "hook: pnpm not found; run: scripts/tools.sh install node pnpm, then pnpm --dir frontend install --frozen-lockfile" ]]
+  [[ "${output}" == "hook: pnpm not found; run: scripts/tools.sh install node pnpm, then pnpm --dir frontend-nextjs install --frozen-lockfile" ]]
 }
 
 @test "the project venv comes first, then .tools/bin, then the caller's PATH" {

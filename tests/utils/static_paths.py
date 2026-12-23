@@ -1,4 +1,4 @@
-"""Read `BACKEND_PATHS` out of frontend/static-paths.ts (text parse, no Node)."""
+"""Read `BACKEND_PATHS` out of frontend-nextjs/static-paths.ts (text parse, no Node)."""
 
 from __future__ import annotations
 

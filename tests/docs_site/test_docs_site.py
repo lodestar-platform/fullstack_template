@@ -67,10 +67,10 @@ def test_every_dependency_is_an_exact_version() -> None:
 def test_one_node_one_pnpm_and_the_frontends_playwright() -> None:
     """The release age, the build-script review and the trust policy are in
     tests/supply_chain/test_pnpm_config.py."""
-    site, front = _json(SITE / "package.json"), _json(ROOT / "frontend/package.json")
+    site, front = _json(SITE / "package.json"), _json(ROOT / "frontend-nextjs/package.json")
     assert site["engines"] == front["engines"]
     assert site["packageManager"] == front["packageManager"]
-    site_lock, front_lock = locked("docs-site"), locked("frontend")
+    site_lock, front_lock = locked("docs-site"), locked("frontend-nextjs")
     for name in ("playwright", "@playwright/test"):
         versions = {v for n, v in site_lock if n == name}
         assert len(versions) == 1, name

@@ -247,10 +247,10 @@ M wiki/getting-started.md
 M wiki/template-upgrades.md
 
 case false true false false true true false false
-M frontend/e2e/items-workflow.spec.ts
-M frontend/e2e/smoke.spec.ts
-M frontend/lib/config.ts
-M frontend/src/test/mocks/handlers.ts
+M frontend-nextjs/e2e/items-workflow.spec.ts
+M frontend-nextjs/e2e/smoke.spec.ts
+M frontend-nextjs/lib/config.ts
+M frontend-nextjs/src/test/mocks/handlers.ts
 
 case true false false false false false false true
 M renovate.json5

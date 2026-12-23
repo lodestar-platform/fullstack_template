@@ -1,13 +1,13 @@
 ---
 name: quality-gates
-description: Run this service template's full code-quality gates before any commit, push, or pull request - backend ruff (format + lint), mypy type-check, and pytest unit/integration/e2e/live; frontend prettier, ESLint, TypeScript type-check (tsc), and Vitest. Trigger this skill whenever a change is made to the backend (src/, tests/) or frontend (frontend/) and it must be verified clean, or the user says "check / lint / test / format / type-check my code", "run the gates / quality checks / commit checks", "make sure the tests pass", "does this pass ruff/mypy", or "before I commit / open a PR / push" - even when they name no specific tool or file. Do NOT trigger for writing new tests, debugging a crashing process, fixing a single lint error, answering ruff/mypy/config questions, viewing coverage, or setting up a venv / installing deps. Covers both backend and frontend; a green backend does not excuse a skipped frontend.
+description: Run this service template's full code-quality gates before any commit, push, or pull request - backend ruff (format + lint), mypy type-check, and pytest unit/integration/e2e/live; frontend prettier, ESLint, TypeScript type-check (tsc), and Vitest. Trigger this skill whenever a change is made to the backend (src/, tests/) or frontend (frontend-nextjs/) and it must be verified clean, or the user says "check / lint / test / format / type-check my code", "run the gates / quality checks / commit checks", "make sure the tests pass", "does this pass ruff/mypy", or "before I commit / open a PR / push" - even when they name no specific tool or file. Do NOT trigger for writing new tests, debugging a crashing process, fixing a single lint error, answering ruff/mypy/config questions, viewing coverage, or setting up a venv / installing deps. Covers both backend and frontend; a green backend does not excuse a skipped frontend.
 compatibility: bash, make, ruff, mypy, pytest, pnpm, tsc, vitest; GitHub Actions (`.github/workflows/reusable-backend.yml`, `reusable-frontend.yml`, `reusable-live.yml`).
 ---
 
 # Quality Gates
 
 The standard operating procedure after **any** change to the backend (`src/`, `tests/`) or frontend
-(`frontend/`), and before every commit or pull request (PR). Green here means green in CI — these
+(`frontend-nextjs/`), and before every commit or pull request (PR). Green here means green in CI — these
 are the same commands the GitHub Actions workflows run.
 
 ## Golden rules
@@ -31,7 +31,7 @@ make integration-test              # integration suite
 make e2e-test                      # e2e suite (ASGI in-process)
 make live-test                     # live suite (needs a running full stack)
 
-# ---------- FRONTEND (run from frontend/) ----------
+# ---------- FRONTEND (run from frontend-nextjs/) ----------
 pnpm run format-check && pnpm run lint && pnpm run typecheck && pnpm run test
 ```
 
@@ -75,7 +75,7 @@ pytest markers live in `pyproject.toml` → `[tool.pytest.ini_options].markers`:
 
 ## Frontend gates
 
-Next.js 16 / React / TypeScript. Run from the `frontend/` directory.
+Next.js 16 / React / TypeScript. Run from the `frontend-nextjs/` directory.
 
 | Gate | package.json script | Raw command | CI job |
 |---|---|---|---|

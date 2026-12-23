@@ -38,10 +38,10 @@ helm3 = "aqua:helm/helm"
 helm4 = "aqua:helm/helm"
 kubectl-floor = "aqua:kubernetes/kubernetes/kubectl"
 
-# Node: the Active LTS. frontend/.nvmrc, frontend/.node-version, Dockerfile.frontend, engines.node and
+# Node: the Active LTS. frontend-nextjs/.nvmrc, frontend-nextjs/.node-version, Dockerfile.frontend, engines.node and
 # packageManager follow it (tests/supply_chain/test_frontend_image.py). uv equals the image tag in Dockerfile.backend.
 # kubectl must stay within one minor of the cluster; kubectl-floor is the chart's kubeVersion floor.
-# pnpm: the package manager of frontend/ and docs-site/; both packageManager fields name it, and Dockerfile.frontend's
+# pnpm: the package manager of frontend-nextjs/ and docs-site/; both packageManager fields name it, and Dockerfile.frontend's
 # copy has the same version and sha256 (tests/supply_chain/test_frontend_image.py; make pins-refresh writes it).
 [tools]
 "core:node" = "26.13.1"

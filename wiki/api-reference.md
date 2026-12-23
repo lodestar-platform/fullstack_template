@@ -375,7 +375,7 @@ The backend exposes interactive API documentation plus the machine-readable sche
 ([`api/routers/docs.py`](../src/app/backend/api/routers/docs.py)): it loads Swagger UI from the jsDelivr
 CDN at one exact version, with subresource integrity, and its init script from `/api/docs/init.js`, never inline. The
 frontend admits that CDN origin **only on `/api/docs`** — every other page stays CDN-free and nonce-only (see
-[Security: CSP](security.md#csp-details) and `frontend/proxy.ts`).
+[Security: CSP](security.md#csp-details) and `frontend-nextjs/proxy.ts`).
 Set `API_DOCS_URL=` (empty) to disable `/api/docs`. With `ENV=prod` both `/api/docs` and
 `/api/openapi.json` are off unless `ALLOW_PRODUCTION_DOCS=true` (the frontend uses the committed
 snapshot, not the live schema). ReDoc is intentionally not shipped
@@ -391,8 +391,8 @@ The frontend uses `openapi.json` to generate typed TypeScript API client code:
 
 ```bash
 pnpm run openapi-gen
-# Reads: frontend/lib/api/openapi.json
-# Writes: frontend/lib/api/types.gen.d.ts
+# Reads: frontend-nextjs/lib/api/openapi.json
+# Writes: frontend-nextjs/lib/api/types.gen.d.ts
 ```
 
 The static Astro site (`frontend-astro/`) keeps its own copy in `frontend-astro/src/lib/api/`. `make openapi-gen` writes both, and `make openapi-drift-check` fails when either is stale.

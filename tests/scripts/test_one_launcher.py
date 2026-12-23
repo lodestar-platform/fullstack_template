@@ -44,7 +44,7 @@ def _tracked() -> list[Path]:
         ROOT / name
         for name in out.split("\0")
         if name
-        and not name.startswith(("wiki/", "tests/", "node_modules/", "frontend/"))
+        and not name.startswith(("wiki/", "tests/", "node_modules/", "frontend-nextjs/"))
         and (Path(name).suffix in suffixes or Path(name).name in names or "Dockerfile" in name)
     ]
 

@@ -55,9 +55,9 @@ def test_each_playwright_install_is_two_bounded_retried_steps(file: str, job: st
     deps, browser = (steps[names.index(n)] for n in (DEPS, BROWSER))
     assert names.index(DEPS) + 1 == names.index(BROWSER)
     assert deps["run"] == 'bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"'
-    assert deps["working-directory"] == WORKDIR.get(file, "frontend")
+    assert deps["working-directory"] == WORKDIR.get(file, "frontend-nextjs")
     assert deps["timeout-minutes"] == DEPS_STEP_MINUTES
-    assert browser["working-directory"] == WORKDIR.get(file, "frontend")
+    assert browser["working-directory"] == WORKDIR.get(file, "frontend-nextjs")
     assert browser["timeout-minutes"] == STEP_MINUTES
     assert browser["run"] == (
         f'bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" {ATTEMPTS} {DELAY_SECONDS} '

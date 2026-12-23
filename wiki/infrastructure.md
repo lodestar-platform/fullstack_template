@@ -763,7 +763,7 @@ that breaks the `restricted` Pod Security profile the app namespace enforces.
 
 ## Static assets
 
-The frontend server serves its own static assets, and a CDN in front caches them at the edge. [`frontend/static-paths.ts`](../frontend/static-paths.ts) is the one list of static paths. The cache policy: [Frontend Deployment](./frontend-deployment.md#static-assets).
+The frontend server serves its own static assets, and a CDN in front caches them at the edge. [`frontend-nextjs/static-paths.ts`](../frontend-nextjs/static-paths.ts) is the one list of static paths. The cache policy: [Frontend Deployment](./frontend-deployment.md#static-assets).
 
 ---
 
@@ -875,7 +875,7 @@ Access services directly on their ports:
 | `BACKEND_PORT` | 8000 | Backend bind port |
 | `FRONTEND_HOST` | 127.0.0.1 | Frontend bind host |
 | `FRONTEND_PORT` | 3000 | Frontend bind port |
-| `FRONTEND_ROOT` | `./frontend` (local) / `/app/frontend` (container) | Frontend build root |
+| `FRONTEND_ROOT` | `./frontend-nextjs` (local) / `/app/frontend` (container) | Frontend build root |
 
 ### Kubernetes-Specific Configuration
 

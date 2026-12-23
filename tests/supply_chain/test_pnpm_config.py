@@ -29,7 +29,7 @@ from tests.supply_chain._pins import pin
 from tests.utils.template_tree import kept
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-PROJECTS = kept(("frontend", "frontend-astro", "docs-site"))
+PROJECTS = kept(("frontend-nextjs", "frontend-astro", "docs-site"))
 DOC = (ROOT / "wiki/frontend-deployment.md").read_text(encoding="utf-8")
 NAME = r"(?:@[a-z0-9~._-]+/)?[a-z0-9~._-]+"
 EXACT = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
@@ -38,7 +38,7 @@ PINNED = re.compile(rf"({NAME})@({EXACT})")
 # Reviewed trust-policy exceptions, each with its reason in the project's pnpm-workspace.yaml and in
 # wiki/frontend-deployment.md. A new entry is a review: add it here too.
 REVIEWED_TRUST = {
-    "frontend": ["chromium-bidi@157.0.8090-0"],
+    "frontend-nextjs": ["chromium-bidi@157.0.8090-0"],
     "frontend-astro": ["chromium-bidi@157.0.8090-0"],  # the same reviewed line, via @lhci/cli
     "docs-site": [],
 }
@@ -269,7 +269,7 @@ def test_the_lockfile_is_one_yaml_document(project: str) -> None:
 
 
 def _check_pnpm(tmp_path: Path, version: str) -> subprocess.CompletedProcess[str]:
-    """Run check-pnpm-version.mjs from frontend/ with a fake pnpm that prints `version`."""
+    """Run check-pnpm-version.mjs from frontend-nextjs/ with a fake pnpm that prints `version`."""
     node = ROOT / ".tools/bin/node"
     if not node.is_file():
         pytest.skip("the pinned Node is not installed in .tools (make tools)")
@@ -278,7 +278,7 @@ def _check_pnpm(tmp_path: Path, version: str) -> subprocess.CompletedProcess[str
     fake.chmod(0o755)
     return subprocess.run(
         [str(node), "../scripts/ci/check-pnpm-version.mjs"],
-        cwd=ROOT / "frontend",
+        cwd=ROOT / "frontend-nextjs",
         env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
         capture_output=True,
         text=True,
@@ -298,8 +298,8 @@ def test_the_version_check_fails_on_another_pnpm_and_passes_on_the_pinned_one(
 
 def test_the_frontend_typescript_has_one_source_for_its_override() -> None:
     """openapi-typescript's peer range predates TypeScript 6; the override takes the catalog's."""
-    s = settings("frontend")
-    assert package("frontend")["devDependencies"]["typescript"] == "catalog:"
+    s = settings("frontend-nextjs")
+    assert package("frontend-nextjs")["devDependencies"]["typescript"] == "catalog:"
     assert s["overrides"]["openapi-typescript>typescript"] == "catalog:"
     assert re.fullmatch(r"~\d+\.\d+\.\d+", s["catalog"]["typescript"])
 

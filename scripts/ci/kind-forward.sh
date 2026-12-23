@@ -251,7 +251,7 @@ else
   version="$(jq -r '."org.opencontainers.image.version" // ""' <<<"${labels}")"
   revision="$(jq -r '."org.opencontainers.image.revision" // ""' <<<"${labels}")"
   [[ -n "${version}${revision}" ]] || die "kind-forward: the image ${image} has no version or revision label"
-  NEXT_DEPLOYMENT_ID="$(node "${REPO_ROOT}/frontend/scripts/deployment-id.mjs" "${version}" "${revision}")"
+  NEXT_DEPLOYMENT_ID="$(node "${REPO_ROOT}/frontend-nextjs/scripts/deployment-id.mjs" "${version}" "${revision}")"
 
   export API_VERSION NEXT_DEPLOYMENT_ID LIVE_TARGET=deployed
   export BACKEND_HOST=127.0.0.1 BACKEND_PORT="${backend_port}"

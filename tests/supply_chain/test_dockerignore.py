@@ -37,7 +37,7 @@ REQUIRED = {
     "wiki",
     "data",
     "**/node_modules",
-    "frontend/.next",
+    "frontend-nextjs/.next",
     "output/",
     "**/__pycache__",
     "**/*.pyc",
@@ -57,19 +57,19 @@ MUST_EXCLUDE = [
     "wiki/getting-started.md",
     "data/app.db",
     ".local/secrets/token",
-    "frontend/node_modules/planted-marker/index.js",
+    "frontend-nextjs/node_modules/planted-marker/index.js",
     "node_modules/x",
-    "frontend/.next/cache/x",
+    "frontend-nextjs/.next/cache/x",
     "output/report.json",
     "src/pkg/__pycache__/a.cpython-313.pyc",
     "src/pkg/a.pyc",
     "coverage.xml",
     "test-results/junit.xml",
     ".env",
-    "frontend/.env",
-    "frontend/.env.local",
-    "frontend/.env.production",
-    "frontend/.env.example",
+    "frontend-nextjs/.env",
+    "frontend-nextjs/.env.local",
+    "frontend-nextjs/.env.production",
+    "frontend-nextjs/.env.example",
     "infra/x/.env.test",
 ]
 
@@ -154,11 +154,11 @@ def test_every_dockerfile_in_the_manifest_is_checked() -> None:
 
 def test_the_frontend_build_inputs_survive() -> None:
     for path in (
-        "frontend/package.json",
-        "frontend/pnpm-lock.yaml",
-        "frontend/pnpm-workspace.yaml",
-        "frontend/app",
-        "frontend/public",
+        "frontend-nextjs/package.json",
+        "frontend-nextjs/pnpm-lock.yaml",
+        "frontend-nextjs/pnpm-workspace.yaml",
+        "frontend-nextjs/app",
+        "frontend-nextjs/public",
     ):
         assert not excluded(path, _patterns()), path
 
@@ -169,4 +169,4 @@ def test_the_matcher_follows_the_documented_rules() -> None:
     assert not excluded("a/node_modules", ["node_modules"]), "anchored at the context root"
     assert excluded("x.pyc", ["**/*.pyc"])
     assert not excluded("x.env", [".env"])
-    assert not excluded("frontend/.env.local", ["**/.env.*", "!frontend/.env.local"])
+    assert not excluded("frontend-nextjs/.env.local", ["**/.env.*", "!frontend-nextjs/.env.local"])

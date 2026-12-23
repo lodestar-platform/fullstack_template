@@ -185,7 +185,7 @@ Pure logic tests with no DOM or network:
 
 **Run**:
 ```bash
-cd frontend && pnpm run test:unit
+cd frontend-nextjs && pnpm run test:unit
 ```
 
 ### Integration Tests (Component + MSW)
@@ -213,7 +213,7 @@ Component tests with Mock Service Worker for API mocking:
 
 **Run**:
 ```bash
-cd frontend && pnpm run test:integration
+cd frontend-nextjs && pnpm run test:integration
 ```
 
 ### E2E Tests (Playwright)
@@ -230,7 +230,7 @@ Browser automation tests:
 
 **Run**:
 ```bash
-cd frontend && pnpm run test:e2e
+cd frontend-nextjs && pnpm run test:e2e
 ```
 
 The static site (`frontend-astro/`) has the same specs, and `e2e/csp.spec.ts` besides: every page (`/`, `/items`, a
@@ -344,15 +344,15 @@ A failed run uploads its JUnit and coverage reports as an artifact (7 days).
 |-----|-------|
 | `build` | Next.js build |
 | `unit` | Vitest pure-logic tests, fast signal (`pnpm run test:unit`, writes `test-results/junit.xml`) |
-| `integration` | The whole Vitest suite once with coverage (`pnpm run test:coverage`); blocks on the thresholds below and uploads `frontend/coverage/` on failure |
+| `integration` | The whole Vitest suite once with coverage (`pnpm run test:coverage`); blocks on the thresholds below and uploads `frontend-nextjs/coverage/` on failure |
 | `playwright-list` | Playwright config validation |
 | `a11y` | axe scan of the built app (`pnpm run test:a11y`), blocking |
-| `lighthouse` | Lighthouse CI budgets (`frontend/lighthouserc.json`), advisory: findings are warnings. The static site has the same job in `reusable-frontend-astro.yml` with `frontend-astro/lighthouserc.json` (the same budgets), run against the built image, from `frontend-astro/` with its own `@lhci/cli` |
+| `lighthouse` | Lighthouse CI budgets (`frontend-nextjs/lighthouserc.json`), advisory: findings are warnings. The static site has the same job in `reusable-frontend-astro.yml` with `frontend-astro/lighthouserc.json` (the same budgets), run against the built image, from `frontend-astro/` with its own `@lhci/cli` |
 | `eslint`, `prettier`, `type-check`, `openapi-drift` | Lint, format, types, API-type drift |
 
 The other Playwright specs run in the `live` job, which also runs the axe spec against the full stack. The `a11y` job
 does not need a backend: `pnpm run test:a11y` serves the built app with the standalone server the image ships
-(`frontend/scripts/serve-standalone.mjs`, the Playwright `webServer`, switched on by `E2E_START_SERVER=1`, on port 3100
+(`frontend-nextjs/scripts/serve-standalone.mjs`, the Playwright `webServer`, switched on by `E2E_START_SERVER=1`, on port 3100
 unless `E2E_SERVER_PORT` says otherwise) and the spec answers the API itself.
 
 **Accessibility.** `e2e/a11y.spec.ts` scans the home page (backend up and down), the items page (list, load failure,
@@ -372,7 +372,7 @@ choice survives a reload. `e2e/layout.spec.ts` checks the header at 390 and 1280
 every link fully visible, and the items list at 390 to 1280 px: no sideways scroll, Edit and Delete inside the viewport.
 
 **Lighthouse CI** (advisory) builds the app, runs Lighthouse three times on `/` and `/items` in the Playwright Chromium,
-and checks the budgets in `frontend/lighthouserc.json`: a minimum score for performance, accessibility, best practices
+and checks the budgets in `frontend-nextjs/lighthouserc.json`: a minimum score for performance, accessibility, best practices
 and SEO, and a ceiling on script and stylesheet bytes. A miss is a `::warning` annotation and a summary line, never a
 failed check; a run that wrote no report is a tool error and fails. To change a budget, run `pnpm exec lhci collect --config=lighthouserc.json` on a build and set the value a little
 above (or below) the measured one.
@@ -439,19 +439,19 @@ make unit-test
 make unit-test-html
 
 # Frontend — all tests
-cd frontend && pnpm test
+cd frontend-nextjs && pnpm test
 
 # Frontend — unit tests only
-cd frontend && pnpm run test:unit
+cd frontend-nextjs && pnpm run test:unit
 
 # Frontend — integration tests
-cd frontend && pnpm run test:integration
+cd frontend-nextjs && pnpm run test:integration
 
 # Frontend — E2E tests
-cd frontend && pnpm run test:e2e
+cd frontend-nextjs && pnpm run test:e2e
 
 # Frontend — whole suite with the coverage thresholds (what CI runs)
-cd frontend && pnpm run test:coverage
+cd frontend-nextjs && pnpm run test:coverage
 ```
 
 ## The static frontend on kind

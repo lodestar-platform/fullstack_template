@@ -122,7 +122,7 @@ KUBESCAPE_BIN="${KUBESCAPE_BIN:-kubescape}" # overridable: the test seam
 # _show_run banner and the real run, so what the banner previews is what runs.
 if [[ "${KUBESCAPE_VERBOSE:-0}" == "1" ]]; then ks_verbose=(-v); else ks_verbose=(); fi
 # Never scan vendored third-party deps or VCS metadata: they are not the repo's
-# workload and only add parse noise (e.g. frontend/node_modules tsconfig files).
+# workload and only add parse noise (e.g. frontend-nextjs/node_modules tsconfig files).
 # Mirrors the node_modules/.git exclusion already used by the has_k8s detection above.
 KUBESCAPE_EXCLUDE=(--exclude-path node_modules --exclude-path .git)
 # ADR-0012 (wiki/adr/0012-cpu-requests-no-cpu-limits.md) sets no CPU limit by default, so the

@@ -81,7 +81,8 @@ def kube() -> Iterator[Kube]:
 def _site() -> str:
     """The folder of the release's frontend: its spec and its Playwright."""
     cmd = [*helm_as_deployer(), "get", "values", RELEASE, "-n", NAMESPACE, "-a", "-o", "json"]
-    return "frontend-astro" if json.loads(_run(cmd))["frontend"]["kind"] == "astro" else "frontend"
+    kind = json.loads(_run(cmd))["frontend"]["kind"]
+    return "frontend-astro" if kind == "astro" else "frontend-nextjs"
 
 
 def test_a_browser_csp_violation_is_logged_by_the_backend(kube: Kube) -> None:

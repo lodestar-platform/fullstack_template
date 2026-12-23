@@ -102,7 +102,7 @@ The chart renders no header filter or controller snippet in any edge mode. The h
 
 ### CSP Details
 
-Production CSP (set per request in `frontend/proxy.ts`; the static paths get `default-src 'none'` from `frontend/next.config.ts`):
+Production CSP (set per request in `frontend-nextjs/proxy.ts`; the static paths get `default-src 'none'` from `frontend-nextjs/next.config.ts`):
 
 ```
 default-src 'self'
@@ -174,7 +174,7 @@ Two kinds of header are believed only from listed senders, and each kind has its
 - **Client-IP headers count only from the proxies in their own list**, `TRUSTED_PROXY_CIDRS` (see
   [Client IP](#client-ip)). Being a client-IP hop does not make a proxy an auth proxy: list a range
   in both only when that proxy authenticates and strips client copies of the identity headers.
-- **The frontend is never the auth proxy.** Its same-origin `/api/v1` proxy (`frontend/proxy.ts`)
+- **The frontend is never the auth proxy.** Its same-origin `/api/v1` proxy (`frontend-nextjs/proxy.ts`)
   drops the configured identity and roles header names, and every `x-authenticated-*` header, from
   the browser's request before it forwards, in every auth mode. It reads the names from the same
   `AUTH_USER_ID_HEADER` and `AUTH_ROLES_HEADER` variables as the backend; the chart's ConfigMap
@@ -382,7 +382,7 @@ not API: it is not in the OpenAPI document, takes no authentication (browsers se
   cannot forge a log line) and are cut to 512 characters, integers must be 0 to 2^31 - 1, and
   anything else, and every unknown field (such as `original-policy` or `script-sample`), is dropped.
   The sanitising is in `services/csp_report_service.py`.
-- **Frontend.** With `CSP_REPORTING_ENABLED=true` (read per request by `frontend/proxy.ts`) the
+- **Frontend.** With `CSP_REPORTING_ENABLED=true` (read per request by `frontend-nextjs/proxy.ts`) the
   CSP gets `report-uri /api/v1/csp-report` and `report-to csp-endpoint`, and the response gets
   `Reporting-Endpoints: csp-endpoint="/api/v1/csp-report"`. Unset, nothing changes.
 - **The backend's `/api/docs`.** It sets its own CSP (`api/docs_page.py`), so with `CSP_REPORT_ENABLED` on the
@@ -402,7 +402,7 @@ not API: it is not in the OpenAPI document, takes no authentication (browsers se
   that violation, sent through the frontend and the WAF. Through the same edge the WAF answers `403` to a
   JSON body with a script on the report route, a script in the report route's query, the report type on
   the sample route and a script in a JSON body there. Chromium under Playwright never delivered `report-to` reports (they
-  stayed queued), so the spec (`frontend/e2e/csp-report.spec.ts`) drops `report-to` from the page's
+  stayed queued), so the spec (`frontend-nextjs/e2e/csp-report.spec.ts`) drops `report-to` from the page's
   response in the browser after checking the release sent it, and the report goes through `report-uri`;
   the `report-to` delivery is not proven.
 
@@ -1129,12 +1129,12 @@ leaves that list empty, so with the shipped values nothing sends HSTS. Choose on
 
 **The root host.** Its pages come from the frontend and carry no HSTS. The browser applies HSTS per
 host, so the root host is covered once one of its responses carries it, such as a same-origin API call
-that the frontend's proxy (`frontend/proxy.ts`) passes to the backend. The proxy forwards the edge's
+that the frontend's proxy (`frontend-nextjs/proxy.ts`) passes to the backend. The proxy forwards the edge's
 `X-Forwarded-Proto` unchanged (Next.js fills in `http`, its own connection, only when the header is
 missing), but the backend's peer is then the frontend: the backend's copy reaches the root host only
 when the frontend's Pod range is in `TRUSTED_PROXY_CIDRS` too (the table's "Every mode, WAF off" row).
 An edge source covers every host directly.
 
 A test per layer pins the final
-header set (`frontend/next.config.test.ts`, `frontend/static-paths.test.ts`, the live
+header set (`frontend-nextjs/next.config.test.ts`, `frontend-nextjs/static-paths.test.ts`, the live
 `tests/live/test_header_set.py`, which runs over http and so sees no HSTS).

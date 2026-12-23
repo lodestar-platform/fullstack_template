@@ -84,7 +84,7 @@ deploys nothing.
 
 **Solution**:
 ```bash
-cd frontend
+cd frontend-nextjs
 pnpm install --frozen-lockfile
 pnpm run openapi-gen
 ```
@@ -122,7 +122,7 @@ pnpm run openapi-gen
 
 **Symptom**: Creating an item through the UI returns `Failed to create item: Service temporarily unavailable` (HTTP 500 from `POST /items`), while reads work and a `POST` sent straight to the backend returns `201`.
 
-**Cause**: The running frontend container is on an older image whose `frontend/middleware.ts` rewrote API calls to a hard-coded backend host, instead of reading `BACKEND_URL` per request like the current repo does. The image was never rebuilt because `scripts/rebuild-and-roll.sh` rebuilds and rolls out the service in a **Kubernetes/minikube** cluster (`minikube docker-env` → `kubectl rollout restart`) — not the local docker-compose stack — so newer code never reached the Compose frontend. The stale middleware proxied writes to the wrong host, which 500'd.
+**Cause**: The running frontend container is on an older image whose `frontend-nextjs/middleware.ts` rewrote API calls to a hard-coded backend host, instead of reading `BACKEND_URL` per request like the current repo does. The image was never rebuilt because `scripts/rebuild-and-roll.sh` rebuilds and rolls out the service in a **Kubernetes/minikube** cluster (`minikube docker-env` → `kubectl rollout restart`) — not the local docker-compose stack — so newer code never reached the Compose frontend. The stale middleware proxied writes to the wrong host, which 500'd.
 
 **Solution** (local docker-compose stack):
 ```bash
@@ -537,7 +537,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 **Symptom**: the `unit` or `integration` job of `reusable-frontend.yml` fails
 
 **Solutions**:
-- Clear cache: delete `frontend/node_modules` and re-run `pnpm install --frozen-lockfile`
+- Clear cache: delete `frontend-nextjs/node_modules` and re-run `pnpm install --frozen-lockfile`
 - Check `pnpm-lock.yaml` is committed and up-to-date
 - Verify MSW handlers match the actual API endpoints
 
@@ -852,7 +852,7 @@ make python-install-dev
 alembic upgrade head
 
 # Frontend
-cd frontend
+cd frontend-nextjs
 rm -rf node_modules .next
 pnpm install --frozen-lockfile
 pnpm run openapi-gen

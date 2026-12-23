@@ -164,6 +164,7 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 | `chroma/v2`, `zeebo/blake3`, `howett.net/plist` (Go) | MIT with OFL-1.1 (a font); CC0-1.0 or public domain; BSD-3-Clause with BSD-2-Clause-Views | permissive; modules of the static server's build | the same list, decided 2026-12-23 by the owner |
 | `argparse`, `uri-js` (npm) | Python-2.0; BSD-2-Clause with BSD-2-Clause-Views | permissive; development tools of `frontend-astro/` | the same list, decided 2026-12-23 by the owner |
 | `caniuse-lite`, `vscode-css-languageservice`, `vscode-html-languageservice` (npm) | CC-BY-4.0 (data and docs), CC-BY-SA-2.5 (docs), MIT | development tools of `frontend-astro/` that no image carries | the same list, decided 2026-12-23 by the owner |
+| `parse-statements`, `spdx-exceptions` (npm) | MIT (GitHub reports it as "JSON AND MIT"); CC-BY-3.0 (a list of names) | development tools of `frontend-nextjs/` (both come with `eslint-plugin-jsdoc`) that no image carries | the same list, decided 2026-12-23 by the owner |
 
 Every new exception needs the owner's decision, an exact package list (no wildcard, no version) and a test like `test_dependency_review_exempts_only_the_decided_packages`.
 

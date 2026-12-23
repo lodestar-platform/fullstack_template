@@ -72,14 +72,14 @@ A tool's own word keeps its form (`kubeconfig`). The check flags the known short
 |---|---|---|
 | N2.1 | The repository is lowercase kebab-case | `fullstack-template` |
 | N2.3 | A directory is one lowercase word, else kebab-case. A Python package directory may use `_` (PEP 8 module names) | `gitops`, `docs-site`, `tests/supply_chain` |
-| N2.4 | A file name follows its language. Kebab-case: shell, YAML, Markdown, JSON, workflows. snake_case: Python. PascalCase: components. Executables end in `.sh`. TypeScript files (`ts`, `tsx`, `mts`, `cts`) outside `frontend/` and `docs-site/` follow the same file-name rule. A leading `.` is the tool's (`.pre-commit-config.yaml`) | `ovh-preflight.sh`, `safe_extract.py` |
+| N2.4 | A file name follows its language. Kebab-case: shell, YAML, Markdown, JSON, workflows. snake_case: Python. PascalCase: components. Executables end in `.sh`. TypeScript files (`ts`, `tsx`, `mts`, `cts`) outside `frontend-nextjs/` and `docs-site/` follow the same file-name rule. A leading `.` is the tool's (`.pre-commit-config.yaml`) | `ovh-preflight.sh`, `safe_extract.py` |
 | N2.5 | Root files GitHub or agents look for are UPPERCASE: `README.md`, `AGENTS.md`, `NAMING.md`, `CONVENTIONS.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `CLAUDE.md`, `LICENSE`, `Makefile`, `Dockerfile*`; a `README.md` may sit in any folder. Every other doc is lowercase kebab-case | `roadmap-supply-chain.md` |
 | N2.6 | Sequenced docs carry 4 digits, `NNNN-<slug>.md` | `0035-kind-default-local-cluster.md` |
 | N2.7 | A data file that varies by environment: `<name>.<env>.<ext>`. The base file has no environment part | `values.prod.yaml` |
 | N2.9 | Sourced shell libraries live in a `lib/` folder, never beside the scripts under a leading `_` | `kind.sh` in `lib/` |
 | N2.10 | A leading `_` in a file name only where the tool gives it meaning | Helm `_helpers.tpl`, Python `_private.py` |
 
-In `frontend/` and `docs-site/` the check looks only at TypeScript module names (kebab-case, components PascalCase). Everything else there follows its framework's conventions (Next.js route folders, Astro pages): a known gap, left to review.
+In `frontend-nextjs/` and `docs-site/` the check looks only at TypeScript module names (kebab-case, components PascalCase). Everything else there follows its framework's conventions (Next.js route folders, Astro pages): a known gap, left to review.
 
 ## 3. Environment variables and settings
 

@@ -81,14 +81,14 @@ RUN mkdir /opt/pnpm \
 
 # Install dependencies (devDeps included, see above) from the lockfile as it is, with the settings in
 # pnpm-workspace.yaml: no dependency build script runs (policy and exceptions: wiki/frontend-deployment.md).
-COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+COPY frontend-nextjs/package.json frontend-nextjs/pnpm-lock.yaml frontend-nextjs/pnpm-workspace.yaml ./
 COPY scripts/ci/check-pnpm-version.mjs ./scripts/
 # Fail the build when the image's pnpm is not the one package.json's packageManager names.
 RUN node scripts/check-pnpm-version.mjs \
  && pnpm install --frozen-lockfile
 
 # Copy source and build
-COPY frontend/ ./
+COPY frontend-nextjs/ ./
 # Regenerate API types from the committed openapi.json before building (K-M2).
 # `prebuild` normally runs `openapi-gen`, but we invoke `pnpm exec next build` directly
 # below, which skips the lifecycle hooks — so run the generator explicitly to keep

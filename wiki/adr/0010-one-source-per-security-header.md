@@ -49,5 +49,5 @@ layer pins the final header set.
 - [`charts/app/values.yaml`](../../charts/app/values.yaml) (`edge.hsts`),
   [`tests/hsts_test.yaml`](../../charts/app/tests/hsts_test.yaml)
 - [`src/app/backend/middleware/security.py`](../../src/app/backend/middleware/security.py),
-  [`frontend/next.config.ts`](../../frontend/next.config.ts)
+  [`frontend/next.config.ts`](../../frontend-nextjs/next.config.ts)
 - [Cloudflare setup: HSTS](../cloudflare-setup.md#11-hsts-once-everything-is-https)

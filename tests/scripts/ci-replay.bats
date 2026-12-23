@@ -266,7 +266,7 @@ golden() {
 @test "the three fixtures give the three tables" {
   local f
   declare -A paths=(
-    [all]="src/app.py frontend/a.ts tools/pins.tsv Dockerfile.x docs-site/a.mdx renovate.json5 charts/x/a.yaml"
+    [all]="src/app.py frontend-nextjs/a.ts tools/pins.tsv Dockerfile.x docs-site/a.mdx renovate.json5 charts/x/a.yaml"
     [backend]="src/app.py"
     [none]="notes.txt"
   )

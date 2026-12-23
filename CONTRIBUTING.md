@@ -37,7 +37,7 @@ than restating them.
 ```
 service-template-react/
 ├── src/app/                   # FastAPI backend (the package is app in every project)
-├── frontend/                  # Next.js 16 / React / TypeScript app
+├── frontend-nextjs/           # Next.js 16 / React / TypeScript app
 ├── charts/app/  # Helm chart (per-env values.<env>.yaml)
 ├── .github/                   # GitHub Actions workflows, composite actions, helper scripts
 ├── scripts/ci/                # scripts the workflows call (deploy-env, deploy-verify, shell-lint, …)
@@ -79,13 +79,13 @@ infra/adapt/adopt.sh --dry-run        # after editing infra/adapt/adopt.conf: pr
 infra/adapt/adopt.sh                  # write your name, domain and registry; no file is renamed
 scripts/tools.sh install uv python node pnpm && export PATH="$PWD/.tools/bin:$PATH"   # or make tools: every tool
 make python-install-dev && source .venv/bin/activate   # locked set; the uv workflow: wiki/getting-started.md#lock-file-and-the-7-day-rule
-cd frontend && pnpm install --frozen-lockfile && pnpm run dev # frontend at :3000 (no install scripts: wiki/frontend-deployment.md#install-scripts)
+cd frontend-nextjs && pnpm install --frozen-lockfile && pnpm run dev # frontend at :3000 (no install scripts: wiki/frontend-deployment.md#install-scripts)
 # backend:  ./run-backend.sh  (migrates, then serves the API at :8000)
 ```
 
 The toolchain (what `make tools` installs, how it is updated and run): [`wiki/getting-started.md`](wiki/getting-started.md#the-developer-toolchain). Install the git hook once with `scripts/tools.sh install prek` and then `.tools/bin/prek install` (it replaces a hook the old runner installed); `make hooks-run` runs every hook on all files with prek. The hooks call the same tools CI does (see `.pre-commit-config.yaml`) and name the install command for any that is missing.
 
-Python ≥ 3.12, the Node version in `frontend/.nvmrc`. Without a `DATABASE_URL` the backend falls back to SQLite, so it comes up
+Python ≥ 3.12, the Node version in `frontend-nextjs/.nvmrc`. Without a `DATABASE_URL` the backend falls back to SQLite, so it comes up
 green with zero infra.
 
 ## The workflow: TDD → gates → PR
@@ -113,7 +113,7 @@ that owns it, don't reach past it ([`CONVENTIONS.md`](./CONVENTIONS.md#2-one-con
 
 ### Add a frontend feature
 
-Match the existing `frontend/` structure (components, `lib/api`, generated types).
+Match the existing `frontend-nextjs/` structure (components, `lib/api`, generated types).
 
 - `prettier` + `eslint` (`--max-warnings=0`) + `pnpm run typecheck` (app and tests) all clean.
 - Regenerate API types after a backend change (`pnpm run openapi-gen`) so the client stays in sync.
@@ -201,7 +201,7 @@ After a commit that only reformats by tool merges, add its full SHA, with a comm
 [`.git-blame-ignore-revs`](.git-blame-ignore-revs). For a local `git blame` to skip those commits, run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your clone.
 
-**Frontend (from `frontend/`):**
+**Frontend (from `frontend-nextjs/`):**
 
 | Gate | Command | CI job |
 |---|---|---|
@@ -215,7 +215,7 @@ Real browser E2E runs in `reusable-live` / `live`; `playwright-list` only valida
 
 > The authoritative, copy-paste gate reference (with the raw commands and the pytest/Vitest marker
 > model) is the **`quality-gates` skill** — `agent/skills/quality-gates`. Trigger it whenever you
-> change backend (`src/`, `tests/`) or frontend (`frontend/`) code and want to verify it is clean.
+> change backend (`src/`, `tests/`) or frontend (`frontend-nextjs/`) code and want to verify it is clean.
 
 ## CI/CD
 

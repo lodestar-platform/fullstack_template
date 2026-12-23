@@ -71,7 +71,7 @@ jobs:
       # nextjs unless the job says otherwise; make passes it to scripts/kind-deploy.sh and picks the
       # browser suite's folder.
       KIND_FRONTEND: ${{ matrix.frontend || 'nextjs' }}
-      FRONTEND_DIR: ${{ matrix.frontend == 'astro' && 'frontend-astro' || 'frontend' }}
+      FRONTEND_DIR: ${{ matrix.frontend == 'astro' && 'frontend-astro' || 'frontend-nextjs' }}
     steps:
       # The full history: the project's environment (uv sync) takes its version from the tags (setuptools_scm).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

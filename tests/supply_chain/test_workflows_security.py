@@ -269,6 +269,8 @@ def test_dependency_review_exempts_only_the_decided_packages() -> None:
         "pkg:golang/howett.net/plist",
         "pkg:npm/argparse",
         "pkg:npm/caniuse-lite",
+        "pkg:npm/parse-statements",
+        "pkg:npm/spdx-exceptions",
         "pkg:npm/uri-js",
         "pkg:npm/vscode-css-languageservice",
         "pkg:npm/vscode-html-languageservice",

@@ -400,7 +400,7 @@ jobs:
           package-manager-cache: false
       - name: The copy's frontend lint, types and unit tests
         if: steps.detect.outputs.template == 'true'
-        working-directory: ${{ runner.temp }}/adopted/frontend
+        working-directory: ${{ runner.temp }}/adopted/frontend-nextjs
         run: |
           node ../scripts/ci/check-pnpm-version.mjs
           pnpm install --frozen-lockfile

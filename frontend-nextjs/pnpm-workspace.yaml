@@ -40,7 +40,7 @@ overrides:
   openapi-typescript>typescript: 'catalog:'
 
 # ESLint 10 is not in these plugins' peer range yet; they run through @eslint/compat (see eslint.config.mjs).
-# frontend/eslint.config.test.ts fails once a plugin supports ESLint 10: remove its entry here then.
+# frontend-nextjs/eslint.config.test.ts fails once a plugin supports ESLint 10: remove its entry here then.
 peerDependencyRules:
   allowedVersions:
     eslint-plugin-react>eslint: '10'

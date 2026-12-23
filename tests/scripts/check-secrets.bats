@@ -261,7 +261,7 @@ YAML
 }
 
 @test "node_modules and .venv are pruned at any depth" {
-  for d in frontend/node_modules/pkg services/api/.venv/lib; do
+  for d in frontend-nextjs/node_modules/pkg services/api/.venv/lib; do
     secret "${d}/secret.yaml" <<'YAML'
   K: realvalue9
 YAML

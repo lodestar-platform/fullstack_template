@@ -107,7 +107,7 @@ def test_the_gate_lets_docs_site_skip_on_a_pull_request_only() -> None:
         ("scripts/ci/retry.sh", True),
         ("src/app/main.py", False),
         ("charts/app/values.yaml", False),
-        ("frontend/app/page.tsx", False),
+        ("frontend-nextjs/app/page.tsx", False),
     ],
 )
 def test_pull_request_paths_map_to_the_docs_output(

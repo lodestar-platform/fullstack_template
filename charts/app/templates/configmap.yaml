@@ -14,7 +14,7 @@ data:
   BACKEND_GRACEFUL_TIMEOUT_SECONDS: {{ include "chart.backendGracefulSeconds" . | quote }}
   {{- if include "chart.frontendCallsBackend" . }}
   # Runtime proxy target for the frontend's same-origin calls to /api/v1, /api/docs and /api/openapi.json
-  # (frontend/proxy.ts reads it per request). The in-cluster backend Service, or the WAF Service
+  # (frontend-nextjs/proxy.ts reads it per request). The in-cluster backend Service, or the WAF Service
   # when waf.enabled (chart.backendURL); the browser never sees it. A runtime env, so one image
   # serves every environment.
   BACKEND_URL: {{ include "chart.backendURL" . | quote }}

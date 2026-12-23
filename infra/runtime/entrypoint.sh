@@ -6,7 +6,7 @@
 # - 'all' starts backend + frontend together and health-waits each
 # - the Next.js server serves its own static assets (/_next/static, public/)
 # - FastAPI's /api/v1, /api/docs and /api/openapi.json are forwarded to the backend
-#   by the Next.js frontend proxy (see frontend/proxy.ts; the web app serves its own
+#   by the Next.js frontend proxy (see frontend-nextjs/proxy.ts; the web app serves its own
 #   /api/healthz); there is no separate reverse proxy.
 # - Prints developer-friendly URLs while keeping binds on 127.0.0.1
 # Supports containers: /app/src/** (the backend image does not ship this script; it runs `python -m app.backend.serve`)
@@ -101,7 +101,7 @@ Environment (overridable via .env or -e):
   FRONTEND_HOST        127.0.0.1
   FRONTEND_PORT        3000
   FRONTEND_REACT_SERVER  /app/frontend/.next/standalone/server.js (container)
-                         ./frontend/.next/standalone/server.js    (local)
+                         ./frontend-nextjs/.next/standalone/server.js    (local)
   EXTRA_CA_PEM         <path to custom root CA PEM>
 
   FRONTEND_ROOT        /app/frontend
@@ -217,7 +217,7 @@ if [[ "${FRONTEND_IMPL}" == "react" && ("${SERVICE_MODE}" == "frontend" || "${SE
     # Search order: explicit path, container path, local path, find in common locations
     for candidate in \
       "/app/frontend/.next/standalone/server.js" \
-      "./frontend/.next/standalone/server.js" \
+      "./frontend-nextjs/.next/standalone/server.js" \
       "${FRONTEND_ROOT:-/app/frontend}/.next/standalone/server.js"; do
       if [[ -f "${candidate}" ]]; then
         FRONTEND_REACT_SERVER="${candidate}"
@@ -317,7 +317,7 @@ case "${SERVICE_MODE}" in
   frontend)
     need_cmd curl
     need_cmd node
-    [[ -f "${FRONTEND_REACT_SERVER}" || -f "./frontend/.next/standalone/server.js" ]] || {
+    [[ -f "${FRONTEND_REACT_SERVER}" || -f "./frontend-nextjs/.next/standalone/server.js" ]] || {
       echo "❌ Next.js standalone server.js not found. Did you run 'next build'?" >&2
       exit 1
     }
@@ -327,9 +327,9 @@ case "${SERVICE_MODE}" in
     need_cmd curl
     need_cmd python
     need_cmd node
-    # Fallback: resolve local ./frontend/ path if container default not found
-    if [[ ! -f "${FRONTEND_REACT_SERVER}" && -f "./frontend/.next/standalone/server.js" ]]; then
-      FRONTEND_REACT_SERVER="./frontend/.next/standalone/server.js"
+    # Fallback: resolve local ./frontend-nextjs/ path if container default not found
+    if [[ ! -f "${FRONTEND_REACT_SERVER}" && -f "./frontend-nextjs/.next/standalone/server.js" ]]; then
+      FRONTEND_REACT_SERVER="./frontend-nextjs/.next/standalone/server.js"
     fi
     [[ -f "${FRONTEND_REACT_SERVER}" ]] || {
       echo "❌ Not found: ${FRONTEND_REACT_SERVER}" >&2

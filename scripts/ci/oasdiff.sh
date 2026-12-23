@@ -9,7 +9,7 @@
 # Environment:
 #   EVENT_NAME              anything but `pull_request` skips with a summary line (push to main, tags).
 #   BREAKING_CHANGE_LABEL   `true` when the pull request carries the `breaking-change` label.
-#   OPENAPI_SNAPSHOT        the snapshot path (default frontend/lib/api/openapi.json, written by `make openapi-gen`).
+#   OPENAPI_SNAPSHOT        the snapshot path (default frontend-nextjs/lib/api/openapi.json, written by `make openapi-gen`).
 #
 # The base snapshot is read from the first parent of HEAD. On a pull request, actions/checkout tests the merge commit
 # (refs/pull/N/merge), which GitHub rebuilds on the current base branch, so its first parent is the base the pull
@@ -37,7 +37,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "${root}/scripts/lib/common.sh"
 trap 'lib_err_trap "oasdiff" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 export PATH="${root}/.tools/bin:${PATH}"
-snapshot="${OPENAPI_SNAPSHOT:-frontend/lib/api/openapi.json}"
+snapshot="${OPENAPI_SNAPSHOT:-frontend-nextjs/lib/api/openapi.json}"
 
 usage() {
   cat <<'USAGE'

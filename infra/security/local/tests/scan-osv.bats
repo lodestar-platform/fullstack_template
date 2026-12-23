@@ -71,8 +71,8 @@ EOF
 # _repo — a fixture repo root with a pnpm lockfile (something OSV can read).
 _repo() {
   local root="${BATS_TEST_TMPDIR}/repo"
-  mkdir -p "${root}/frontend" "${BATS_TEST_TMPDIR}/out"
-  cat >"${root}/frontend/pnpm-lock.yaml" <<'EOF'
+  mkdir -p "${root}/frontend-nextjs" "${BATS_TEST_TMPDIR}/out"
+  cat >"${root}/frontend-nextjs/pnpm-lock.yaml" <<'EOF'
 lockfileVersion: '9.0'
 importers:
   .:

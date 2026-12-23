@@ -451,5 +451,5 @@ Swagger UI's CSS and bundle from jsDelivr at one exact `swagger-ui-dist` version
 
 **Updating Swagger UI.** Run `scripts/swagger-ui-sri.sh <new version>` and paste the version and the two
 hashes into `api/docs_page.py`. A version bump without new hashes makes the browser refuse the files, and
-the `/api/docs` Playwright test (`frontend/e2e/csp.spec.ts`) fails. There is deliberately no Renovate rule
+the `/api/docs` Playwright test (`frontend-nextjs/e2e/csp.spec.ts`) fails. There is deliberately no Renovate rule
 for it.

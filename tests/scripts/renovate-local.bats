@@ -65,9 +65,9 @@ checkout() {
 }
 
 @test "include globs become a json array" {
-  run bash "${SCRIPT}" dry-run --log "${OUTLOG}" --include 'Dockerfile.*' --include 'frontend/package.json'
+  run bash "${SCRIPT}" dry-run --log "${OUTLOG}" --include 'Dockerfile.*' --include 'frontend-nextjs/package.json'
   [ "${status}" -eq 0 ]
-  grep -Fxq 'RENOVATE_INCLUDE_PATHS=["Dockerfile.*","frontend/package.json"]' "${ARGS}"
+  grep -Fxq 'RENOVATE_INCLUDE_PATHS=["Dockerfile.*","frontend-nextjs/package.json"]' "${ARGS}"
 }
 
 @test "the token is passed by name and never printed" {

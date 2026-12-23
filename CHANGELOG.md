@@ -11,6 +11,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Breaking
 
+- **The Next.js source folder is `frontend-nextjs/`,** beside `frontend-astro/`; it was `frontend/`. Only the
+  folder is renamed: the image, `Dockerfile.frontend`, the chart's `frontend` keys and object names, the path
+  `/app/frontend` in the image and the workflow and job names stay.
+  - **Upgrading:** git moves your changes into `frontend-nextjs/`; an own file you committed in `frontend/` comes as a
+    `file location` conflict (`git add` it). Move your ignored files (`.env.local`) over, delete the old folder, and
+    name the new one in your own workflows and scripts ([Upgrade to v5](wiki/upgrade-to-v5.md#3-your-own-code-and-files)).
 - The environment `production` is now called `prod`: `values.prod.yaml`, the namespace `<name>-prod`, the secret keys `<name>-prod-<key>`, the backend's `ENV`, the `<env>` argument of the scripts, `DEPLOY_ENVS` and the GitHub environment. The old name is refused, with no alias.
   **Upgrading:** follow [Upgrade to v5](wiki/upgrade-to-v5.md). The renamed environment starts in a new, empty namespace, so move the data first; create the secrets before you deploy it. Before the first 5.0 tag, create the GitHub environment `prod` with its reviewer and the `v*` rule (`scripts/github-settings.sh --repo <owner>/<repo> --apply`): GitHub creates a missing environment without them, and `deploy.yml`'s `prod-gate` job stops the deploy until `prod` is at least as protected as `production` was.
 - **5.0 no longer moves a release from a chart older than the admin bootstrap.** `scripts/migrate-to-bootstrap.sh` and `scripts/ci/chart-predates-bootstrap.sh` are removed. `k8s-env.sh apply` and `deploy-env.sh` refuse, before they change anything, an upgrade that would delete a Namespace, Role or RoleBinding of the release: one of the deployed revision that the new render lacks and that has no `helm.sh/resource-policy: keep`. `kind-deploy.sh --base` takes only a base that has the bootstrap.

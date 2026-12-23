@@ -22,7 +22,7 @@ make shell-lint           # lint every tracked *.sh + *.bats
 make docs-links           # every file link and #anchor in the docs, offline (pinned lychee)
 make docs-shell-lint      # the setup guides' shell blocks paste safely into zsh and bash (no comments, no echo)
 make pins-refresh         # after bumping a pin: lock mise.toml's tools (mise lock), write the other checksums, regenerate the hashed locks
-cd frontend && pnpm run lint && pnpm run typecheck && pnpm run test   # frontend gates
+cd frontend-nextjs && pnpm run lint && pnpm run typecheck && pnpm run test   # frontend gates
 ```
 
 Adapt the placeholder before running the app for real:
