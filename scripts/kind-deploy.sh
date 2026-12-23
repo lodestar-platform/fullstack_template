@@ -56,9 +56,6 @@ source "${REPO_ROOT}/scripts/lib/sha256.sh"
 : "${CLUSTER?set by lib/kind.sh}" "${CONTEXT?set by lib/kind.sh}" "${KIND_DIR?set by lib/kind.sh}"
 CHART="${REPO_ROOT}/charts/your-service-name"
 DEPLOY_ENV=local
-RELEASE=your-service-name
-NAMESPACE="${RELEASE}-${DEPLOY_ENV}"
-CT_NS="${RELEASE}-ct"
 GROUP=system:authenticated
 
 # The step table's rows are named by the caller, never by the title, which can hold the deployer's identity.
@@ -97,6 +94,13 @@ while [[ $# -gt 0 ]]; do
     *) refuse_arg "$1" ;;
   esac
 done
+
+lib_default_release
+: "${DEPLOY_RELEASE?set by lib_default_release}"
+RELEASE="${DEPLOY_RELEASE}"
+need_label DEPLOY_RELEASE "${RELEASE}"
+NAMESPACE="${RELEASE}-${DEPLOY_ENV}"
+CT_NS="${RELEASE}-ct"
 
 # ---- Check the request limit ----
 need_request_limit --no-text

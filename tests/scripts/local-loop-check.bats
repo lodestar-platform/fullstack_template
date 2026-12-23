@@ -123,6 +123,8 @@ fixture_repo() {
     "${REPO}/src/pkg/backend" "${REPO}/infra/security/local"
   cp "${REPO_ROOT}/scripts/ci/local-loop-check.sh" "${REPO}/scripts/ci/"
   cp "${REPO_ROOT}/scripts/lib/common.sh" "${REPO}/scripts/lib/"
+  cp "${REPO_ROOT}/project.yaml" "${REPO}/"
+  cp "${REPO_ROOT}/charts/your-service-name/Chart.yaml" "${REPO}/charts/your-service-name/"
   printf 'newest\tkubectl\tkindest/node:v1.0.0@sha256:abc\n' >"${REPO}/tools/kind-nodes.tsv"
   printf 'cert-manager\t1.2.3\tany\thttps://example.invalid/c.yaml\tabc\n' >"${REPO}/tools/pins.tsv"
   printf 'secrets:\n  dbPassword: change-me-db-password\n  statsPass: change-me-stats-password\n' \
@@ -549,4 +551,29 @@ nothing_touched() {
   check
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"WRONG database-kept: exit 1"* ]]
+}
+
+# commit_tree MESSAGE — commits the fixture's changes, with an identity of its own.
+commit_tree() {
+  git -C "${REPO}" add -u
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "${REPO}" -c user.name=t -c user.email=t@example.test \
+    -c commit.gpgsign=false commit -q -m "$1"
+}
+
+@test "the release name comes from the checked tree, not from the working one" {
+  printf 'name: your-service-name-ref\n' >"${REPO}/project.yaml"
+  commit_tree other
+  printf 'name: your-service-name-worktree\n' >"${REPO}/project.yaml"
+  check
+  grep -q ' your-service-name-ref-local\b' "${STUB_LOG}"
+  run ! grep -q 'your-service-name-worktree' "${STUB_LOG}"
+}
+
+@test "a ref without project.yaml takes its chart's name" {
+  git -C "${REPO}" rm -q project.yaml
+  commit_tree without
+  printf 'name: your-service-name-worktree\n' >"${REPO}/project.yaml"
+  check
+  grep -q ' your-service-name-local\b' "${STUB_LOG}"
+  run ! grep -q 'your-service-name-worktree' "${STUB_LOG}"
 }

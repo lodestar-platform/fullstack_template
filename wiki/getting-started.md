@@ -142,6 +142,11 @@ scripts/tools.sh install prek
 The template ships with a placeholder name. Rename it before first use: [Adaptation](adaptation.md) lists every form
 the adapter replaces.
 
+The name the scripts, `make` and the workflows deploy under (the Helm release, and the namespaces
+`<name>-<env>`) is `name` in [`project.yaml`](../project.yaml). The rename below sets it; to change only that name,
+use `DEPLOY_RELEASE` (scripts and `make`) or the repository variable `SERVICE_NAME` (CI). Until 5.0 the name
+in `project.yaml` must contain the chart's name.
+
 ### Rename the Service
 
 ```bash

@@ -31,7 +31,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | Variable | Default | Used by |
 |---|---|---|
 | `DEPLOY_ENV` | `dev` | every `k8s-*` target, `db-backup`: selects `charts/your-service-name/values.<DEPLOY_ENV>.yaml` |
-| `DEPLOY_RELEASE` | `your-service-name` | the same targets, except `k8s-pods` and `k8s-services` (they read the namespace `your-service-name-<DEPLOY_ENV>` as written) |
+| `DEPLOY_RELEASE` | `name` in [`project.yaml`](../project.yaml) | the same targets: the Helm release, and so the namespaces `<release>-<DEPLOY_ENV>` |
 | `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
 | `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
@@ -119,7 +119,7 @@ These drive the Helm chart through the scripts in [`scripts/`](../scripts/README
 | `make k8s-delete DEPLOY_ENV=<env>` | uninstall the release (you type `k8s-delete`, or set `LIB_BREAK_GLASS=k8s-delete`; `--yes` is not enough; **destructive**) | [Teardown](./teardown.md) |
 | `make k8s-build DEPLOY_ENV=<env>` | render the manifests (`helm template`), no cluster | [Infrastructure](./infrastructure.md#kubernetes-resources) |
 | `make k8s-status DEPLOY_ENV=<env>` | deployments, pods, services and rollout status | [Local development on minikube](./local-development-minikube.md#step-6-verify-the-deployment) |
-| `make k8s-pods DEPLOY_ENV=<env>`, `make k8s-services DEPLOY_ENV=<env>` | list the pods, or the services, in `your-service-name-<env>` | [Operations runbook](./operations-runbook.md#pod-health) |
+| `make k8s-pods DEPLOY_ENV=<env>`, `make k8s-services DEPLOY_ENV=<env>` | list the pods, or the services, in `<release>-<env>` | [Operations runbook](./operations-runbook.md#pod-health) |
 | `make k8s-wait DEPLOY_ENV=<env>` | wait until the services are Ready | [Local development on minikube](./local-development-minikube.md#step-5-deploy-the-stack) |
 | `make k8s-port-forward DEPLOY_ENV=<env> K8S_PORT=8000`, `make k8s-port-forward-all DEPLOY_ENV=<env>` | forward the backend, or every service, to localhost | [Local development on minikube](./local-development-minikube.md#step-7-access-the-services) |
 | `make k8s-logs DEPLOY_ENV=<env>` | aggregate and tail the logs of every service | [Local development on minikube](./local-development-minikube.md#step-8-watch-the-logs) |
@@ -213,6 +213,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | Script | Who runs it | By hand |
 |---|---|---|
 | `deploy-env.sh` | CI (`deploy.yml`, `deploy-ops.yml`, `preview.yml`); a person only to render | the whole deploy is driven by environment variables. To see what a deploy would apply, without any cluster call: `SERVICE_NAME=<name> DEPLOY_ENV=<env> CHART_DIR=charts/your-service-name DEPLOY_IMAGES=backend,frontend IMAGE_TAG=<tag> DIGESTS='<json>' DEPLOY_TIMEOUT=5m BACKEND_PORT=8000 API_VERSION=v1 DEPLOY_RENDER_ONLY=<file> bash scripts/ci/deploy-env.sh`. The variables are listed in the script's header ([CI/CD, Deploy chain](./ci-cd.md#deploy-chain)); use a workflow run for a real deploy |
+| `release-name.sh` | CI (each job that needs the release name); a person may run it | `scripts/ci/release-name.sh [TREE]` prints `SERVICE_NAME` when set, else `name` of `project.yaml` (of TREE when it has one), and appends it to `$GITHUB_ENV` in CI; exit 2 for a file name that does not contain the chart's name, or a `SERVICE_NAME` that cannot be a release name; it warns for one over 41 characters |
 | `deploy-verify.sh` | CI (called by `deploy-env.sh`) | `--release`, `--namespace`, `--name`, `--components` (each a lower-case DNS label), with `<COMPONENT>_IMAGE_DIGEST` in the environment; read-only, so a person may run it against a release. It asks every live Pod, waits up to `READY_WAIT_SECONDS` (60) for Ready, and uses `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30) for its short kubectl calls; `-h` prints the usage, misuse is exit 2, a missing tool 127 ([CI/CD, Deploy chain](./ci-cd.md#deploy-chain)) |
 | `preview-cleanup.sh` | CI (`preview.yml`); a person to remove a preview | `SERVICE_NAME=<name> scripts/ci/preview-cleanup.sh --pr <N>`, or `--sweep` with `OPEN_PRS`; `-h` prints the usage and the variables ([Teardown](./teardown.md#delete-a-preview-by-hand)) |
 | `drift-render.sh` | CI (`drift.yml`); a person to see what the live-drift check compares against | `DRIFT_ENV=<env> DEPLOYED_DIR=<checkout of the deployed commit> DEPLOYED_REF=<main or v tag> DEPLOYED_SHA=<sha> DIGESTS='<json>' SERVICE_NAME=<name> PYTHON=<python with PyYAML> DRIFT_RENDER_FILE=<render file> scripts/ci/drift-render.sh`; reads no cluster ([CI/CD, Live drift](./ci-cd.md#live-drift)) |

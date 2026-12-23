@@ -36,6 +36,13 @@ from typing import Final
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import DEFAULT_INCLUDE_EXTS, backup_file, load_excludes, rewrite_tree
 
+# The one-key file of the project's name, the default release name (scripts/lib/common.sh reads it).
+PROJECT_FILE: Final[str] = "project.yaml"
+_PROJECT_NAME: Final = re.compile(
+    rb"""^(name:[ \t]+)("[^"\r\n]*"|'[^'\r\n]*'|[^\s"'#]+)""", re.MULTILINE
+)
+# The release name the template ships with (the rename never touches this directory).
+OLD_PROJECT_NAME: Final[str] = "your-service-name"
 OLD_DOMAIN: Final[str] = "your-domain.example"
 OLD_REGISTRY: Final[str] = "registry.your-domain.example"
 # The GitHub repository in the SOURCE_URL default of every Dockerfile (the OCI `source` label).
@@ -143,6 +150,35 @@ def stamp_readme_badges(root: Path, repository: str, config: _Config) -> list[st
     return [REPOSITORY_ALSO]
 
 
+def stamp_project_name(root: Path, name: str, replaced: str, config: _Config) -> None:
+    """Set the ``name:`` of project.yaml while it holds the placeholder or *replaced*, the name
+    this adoption replaces; any other name is the adopter's and stays. Comments and line endings
+    stay."""
+    target = root / PROJECT_FILE
+    if not target.is_file():
+        return
+    data = target.read_bytes()
+    found = _PROJECT_NAME.search(data)
+    if not found:
+        print(f"[adopt] WARNING: {PROJECT_FILE} has no name: line; write: name: {name}")
+        return
+    current = found[2].decode().strip("\"'")
+    if current == name:
+        return
+    if current not in (OLD_PROJECT_NAME, replaced):
+        print(f"[adopt] WARNING: {PROJECT_FILE} keeps name: {current} (not set to {name})")
+        return
+    new = _PROJECT_NAME.sub(lambda m: m[1] + name.encode(), data, count=1)
+    if config.dry:
+        print(f"[adopt] Would set name: {name} in {PROJECT_FILE}")
+        return
+    # The rename may already have saved this file as it was: that first copy stays.
+    if not (config.backup / PROJECT_FILE).exists():
+        backup_file(config.backup, PROJECT_FILE, target)
+    target.write_bytes(new)
+    print(f"[adopt] Set name: {name} in {PROJECT_FILE}")
+
+
 def stamp_template_version(root: Path, *, dry: bool) -> None:
     """Write ``v<manifest version>`` to .template-version once; an existing record is kept."""
     target = root / TEMPLATE_VERSION
@@ -204,6 +240,12 @@ def parse_args() -> argparse.Namespace:
         help="The CODEOWNERS owner: a user @name, a team @org/team or an email (replaces "
         "@your-org); unset keeps the placeholder",
     )
+    parser.add_argument(
+        "--project-name", default="", help=f"The release name to set in {PROJECT_FILE}"
+    )
+    parser.add_argument(
+        "--replaced-name", default="", help="The release name this adoption replaces"
+    )
     parser.add_argument("--root", default=None, help="Repo root (default: the current directory)")
     parser.add_argument("--dry-run", action="store_true", help="Show changes only")
     parser.add_argument(
@@ -260,6 +302,8 @@ def main() -> int:
         for relf in changed:
             print(f" - {relf}")
     print(f"\n[adopt] Total: {len(changed)} file(s)")
+    if args.project_name:
+        stamp_project_name(root, args.project_name, args.replaced_name, config)
     stamp_template_version(root, dry=args.dry_run)
     owners = root / CODEOWNERS
     if not args.codeowner and owners.is_file() and OLD_OWNER in owners.read_text(encoding="utf-8"):

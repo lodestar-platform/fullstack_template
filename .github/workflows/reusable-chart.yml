@@ -7,7 +7,6 @@ on:
 permissions: {}
 
 env:
-  SERVICE_NAME: ${{ vars.SERVICE_NAME || 'your-service-name' }}
   CHART_DIR: charts/your-service-name
 
 jobs:
@@ -21,6 +20,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The repository variable SERVICE_NAME, else project.yaml, into the job's environment.
+      - name: Resolve the release name
+        env:
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+        run: bash scripts/ci/release-name.sh
       # kubeconform, promtool (the rule checks), yq (the bootstrap render and the rule extraction) and the
       # pinned Kubernetes OpenAPI spec (k8s-openapi) its schemas come from, each checksum-verified; the CRD
       # sources are fetched by their pinned sha256. The CRD check, kubeconform and the rule checks below

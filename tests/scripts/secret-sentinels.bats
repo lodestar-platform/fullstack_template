@@ -276,6 +276,8 @@ sent_all() {
   mkdir -p "${BATS_TEST_TMPDIR}/repo/scripts"
   cp "${SCRIPT}" "${BATS_TEST_TMPDIR}/repo/scripts/"
   cp -R "${REPO_ROOT}/scripts/lib" "${BATS_TEST_TMPDIR}/repo/scripts/"
+  mkdir -p "${BATS_TEST_TMPDIR}/repo/charts/your-service-name"
+  cp "${REPO_ROOT}/charts/your-service-name/Chart.yaml" "${BATS_TEST_TMPDIR}/repo/charts/your-service-name/"
   cp "${ENVF}" "${BATS_TEST_TMPDIR}/repo/.env"
   run --separate-stderr bash "${BATS_TEST_TMPDIR}/repo/scripts/secrets.sh" update -n ns1 --dry-run
   [ "${status}" -eq 0 ]

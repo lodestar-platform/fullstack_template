@@ -44,7 +44,7 @@
 # Inputs (flags)
 #   -e, --env ENV          dev|qa|production — namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env> / services.yaml)
-#   -s, --secret NAME      secret name (default: your-service-name-secret)
+#   -s, --secret NAME      secret name (default: <chart name>-secret)
 #   -f, --from FILE        .env file to read KEY=VALUE from (update)
 #       --key K=V          add a literal KEY=VALUE (repeatable; update; beats -f). The
 #                          value sits in this script's argv while it runs: prefer -f
@@ -76,7 +76,7 @@ trap 'lib_err_trap "secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 ACTION="update"
 DEPLOY_ENV=""
 NAMESPACE=""
-SECRET_NAME="your-service-name-secret"
+SECRET_NAME="" # empty: <chart name>-secret
 ENV_FILE=""
 ENV_FALLBACK="" # the .env / .env.example used when neither -f nor --key was given
 REQUIRED=""
@@ -103,7 +103,7 @@ Actions (default: update):
 Options:
   -e, --env ENV         dev|qa|production — namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env> / services.yaml)
-  -s, --secret NAME     secret name (default: your-service-name-secret)
+  -s, --secret NAME     secret name (default: <chart name>-secret)
   -f, --from FILE       .env file to read KEY=VALUE from (update)
       --key K=V         add a literal KEY=VALUE (repeatable; update; beats -f;
                         the value is visible to other processes: prefer -f)
@@ -184,6 +184,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 assert_non_root
+if [ -z "${SECRET_NAME}" ]; then
+  SECRET_NAME="$(lib_chart_name)" || exit 2
+  SECRET_NAME="${SECRET_NAME}-secret"
+fi
 need_request_limit
 : "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 KC_LIMIT=("--request-timeout=${DEPLOY_REQUEST_TIMEOUT_SECONDS}s")

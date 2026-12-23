@@ -37,9 +37,6 @@ defaults:
   run:
     shell: bash
 
-env:
-  SERVICE_NAME: ${{ vars.SERVICE_NAME || 'your-service-name' }}
-
 jobs:
   ops:
     name: ${{ inputs.operation }} (${{ inputs.environment }})
@@ -65,6 +62,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The repository variable SERVICE_NAME, else project.yaml, into the job's environment.
+      - name: Resolve the release name
+        env:
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+        run: bash scripts/ci/release-name.sh
       - name: Mask values derived from secrets
         env:
           GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}

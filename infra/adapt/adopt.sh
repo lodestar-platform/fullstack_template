@@ -33,7 +33,8 @@ usage() {
 Usage: infra/adapt/adopt.sh [--dry-run] [-h|--help]
 
 Adopts the template from infra/adapt/adopt.conf (or the file ADOPT_CONF names): the service name,
-then the domain, the registry and, when set, the repository and the code owner.
+then the domain, the registry and, when set, the repository and the code owner, and sets the name in
+project.yaml (SERVICE_NAME with - for _) while it holds the placeholder or the replaced name.
 
   --dry-run   preview the changes; nothing is written
   -h, --help  this help
@@ -116,6 +117,12 @@ if ! [[ "${SERVICE_NAME}" =~ ^[a-z][a-z0-9_]*$ ]]; then
   echo "❌ Invalid SERVICE_NAME '${SERVICE_NAME}' (use lowercase letters, digits, underscores; start with a letter)" >&2
   exit 1
 fi
+# Its hyphen form is the release name, set in project.yaml: the rule of lib_release_name_ok (scripts/lib/common.sh).
+PROJECT_NAME="${SERVICE_NAME//_/-}"
+if ! [[ "${PROJECT_NAME}" =~ ^[a-z]([-a-z0-9]{0,39}[a-z0-9])?$ ]]; then
+  echo "❌ Invalid SERVICE_NAME '${SERVICE_NAME}': its release name ${PROJECT_NAME} must not end in - and has at most 41 characters" >&2
+  exit 1
+fi
 if ! command -v "${PYTHON}" >/dev/null 2>&1; then
   echo "ERROR: python3 is required to run the adapter (install Python 3.8+)" >&2
   exit 127
@@ -145,6 +152,12 @@ echo "[adopt] SERVICE_NAME=${SERVICE_NAME}  DOMAIN=${DOMAIN}  REGISTRY=${REGISTR
 [[ "${DRY_RUN}" == "true" ]] && echo "[adapt] (dry-run — no files will be modified)"
 echo
 
+# The name this adoption replaces, read before the rename changes pyproject.toml.
+OLD_NAME="$(python3 -I -c 'import sys; from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from replace_service_name import detect_old_name
+print(detect_old_name(Path(sys.argv[2])))' "${SCRIPT_DIR}" "${ADAPT_ROOT:-.}")"
+
 # ---- 1) Identity: the service name -----------------------------------------
 echo "==> [1/2] Service name (${SERVICE_NAME})…"
 python3 "${SCRIPT_DIR}/replace_service_name.py" --new "${SERVICE_NAME}" "${common_args[@]}"
@@ -152,7 +165,7 @@ echo
 
 # ---- 2) Deployment: domain + registry --------------------------------------
 echo "==> [2/2] Domain (${DOMAIN}) + registry (${REGISTRY})${REPOSITORY:+ + repository (${REPOSITORY})}…"
-stamp_args=(--domain "${DOMAIN}" --registry "${REGISTRY}")
+stamp_args=(--domain "${DOMAIN}" --registry "${REGISTRY}" --project-name "${PROJECT_NAME}" --replaced-name "${OLD_NAME//_/-}")
 [ -n "${REPOSITORY:-}" ] && stamp_args+=(--repository "${REPOSITORY}")
 [ -n "${CODEOWNER:-}" ] && stamp_args+=(--codeowner "${CODEOWNER}")
 python3 "${SCRIPT_DIR}/adopt_stamp.py" "${stamp_args[@]}" "${common_args[@]}"
@@ -163,7 +176,7 @@ echo
 # column (NOTES' route table), so the snapshots are rendered again from the adopted chart with the
 # pinned helm and plugin (scripts/tools.sh install helm4 helm-unittest), when they are installed.
 ROOT_DIR="${ADAPT_ROOT:-${PWD}}"
-CHART_DIR="charts/${SERVICE_NAME//_/-}"
+CHART_DIR="charts/${PROJECT_NAME}"
 HELM="${ROOT_DIR}/.tools/bin/helm"
 if [ "${DRY_RUN}" != "true" ] && [ -d "${ROOT_DIR}/${CHART_DIR}/tests/__snapshot__" ]; then
   if [ -x "${HELM}" ] && [ -d "${ROOT_DIR}/.tools/helm-plugins" ]; then
