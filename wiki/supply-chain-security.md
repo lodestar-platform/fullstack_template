@@ -160,10 +160,10 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 | Package family | Licence | Why it is allowed | Enforced in |
 |---|---|---|---|
 | `@img/sharp-*` (sharp's prebuilt libvips and wrappers) | LGPL-3.0-or-later (wrappers also Apache-2.0, `wasm32` also MIT) | sharp is an optional dependency of `next` that the app never calls (`images.unoptimized`), and libvips loads as a separate shared library, which the LGPL permits | the `allow-dependencies-licenses` list of the dependency-review step in `security.yml`, decided 2026-12-22 by the owner |
-| `golang.org/x/crypto`, `x/net`, `x/sys`, `x/time` | BSD-3-Clause, with Google's patent grant | the Go project's own libraries, in the static server; the grant only gives rights | the same list, OWNER-DECISION |
-| `chroma/v2`, `zeebo/blake3`, `howett.net/plist` (Go) | MIT with OFL-1.1 (a font); CC0-1.0 or public domain; BSD-3-Clause with BSD-2-Clause-Views | permissive; modules of the static server's build | the same list, OWNER-DECISION |
-| `argparse`, `uri-js` (npm) | Python-2.0; BSD-2-Clause with BSD-2-Clause-Views | permissive; development tools of `frontend-astro/` | the same list, OWNER-DECISION |
-| `caniuse-lite`, `vscode-css-languageservice`, `vscode-html-languageservice` (npm) | CC-BY-4.0 (data and docs), CC-BY-SA-2.5 (docs), MIT | development tools of `frontend-astro/` that no image carries | the same list, OWNER-DECISION |
+| `golang.org/x/crypto`, `x/net`, `x/sys`, `x/time` | BSD-3-Clause, with Google's patent grant | the Go project's own libraries, in the static server; the grant only gives rights | the same list, decided 2026-12-23 by the owner |
+| `chroma/v2`, `zeebo/blake3`, `howett.net/plist` (Go) | MIT with OFL-1.1 (a font); CC0-1.0 or public domain; BSD-3-Clause with BSD-2-Clause-Views | permissive; modules of the static server's build | the same list, decided 2026-12-23 by the owner |
+| `argparse`, `uri-js` (npm) | Python-2.0; BSD-2-Clause with BSD-2-Clause-Views | permissive; development tools of `frontend-astro/` | the same list, decided 2026-12-23 by the owner |
+| `caniuse-lite`, `vscode-css-languageservice`, `vscode-html-languageservice` (npm) | CC-BY-4.0 (data and docs), CC-BY-SA-2.5 (docs), MIT | development tools of `frontend-astro/` that no image carries | the same list, decided 2026-12-23 by the owner |
 
 Every new exception needs the owner's decision, an exact package list (no wildcard, no version) and a test like `test_dependency_review_exempts_only_the_decided_packages`.
 
