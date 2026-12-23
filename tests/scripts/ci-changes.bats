@@ -267,8 +267,8 @@ check_case() {
   cd "${repo}" || return 1
   run --separate-stderr bash "${SCRIPT}" HEAD~1 HEAD
   [ "${status}" -eq 0 ] || return 1
-  # The fixtures hold the old step's answers, which had no eighth (loop) line; loop has a test of its own.
-  [ "$(head -n 7 <<<"${output}" | cut -d= -f2 | tr '\n' ' ')" = "${answers} " ] || {
+  # The fixtures hold the old step's answers, which had no ninth (loop) line; loop has a test of its own.
+  [ "$(head -n 8 <<<"${output}" | cut -d= -f2 | tr '\n' ' ')" = "${answers} " ] || {
     printf 'answers differ: want [%s], got [%s]\n' "${answers}" "$(cut -d= -f2 <<<"${output}" | tr '\n' ' ')" >&3
     printf '%s\n' "$@" >&3
     return 1

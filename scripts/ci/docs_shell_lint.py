@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GUIDES = (
     "cloudflare-setup.md",
+    "frontend-choice.md",
     "github-pages-setup.md",
     "gke-cluster-setup.md",
     "platform-setup.md",

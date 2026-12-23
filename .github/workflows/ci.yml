@@ -329,7 +329,7 @@ jobs:
       - name: Install the pinned tools
         if: steps.detect.outputs.template == 'true'
         run: |
-          scripts/tools.sh install uv helm4 helm-unittest yq jq node pnpm promtool crd-sources bats shellcheck shfmt actionlint
+          scripts/tools.sh install uv helm4 helm-unittest yq jq node pnpm promtool crd-sources bats shellcheck shfmt actionlint lychee
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       # The adoption sorts and formats the renamed Python with this tree's ruff, from the lock.
       - name: Install this tree's backend from its lock

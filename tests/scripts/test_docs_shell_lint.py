@@ -77,11 +77,13 @@ def test_the_setup_guides_are_clean() -> None:
 
 
 def test_guides_are_every_setup_guide() -> None:
-    """A new wiki/*-setup.md cannot skip the lint: it must be added to GUIDES."""
+    """A new wiki/*-setup.md goes in GUIDES, or it skips the lint; so is frontend-choice.md,
+    whose removal commands are pasted like a guide's."""
     spec = importlib.util.spec_from_file_location("docs_shell_lint", SCRIPT)
     assert spec
     assert spec.loader
     lint = importlib.util.module_from_spec(spec)
     sys.modules["docs_shell_lint"] = lint
     spec.loader.exec_module(lint)
-    assert set(lint.GUIDES) == {p.name for p in (ROOT / "wiki").glob("*-setup.md")}
+    guides = {p.name for p in (ROOT / "wiki").glob("*-setup.md")}
+    assert set(lint.GUIDES) == guides | {"frontend-choice.md"}

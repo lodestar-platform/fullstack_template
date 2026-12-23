@@ -2,6 +2,7 @@ JOB                                      REPLAY   WHY
 changes                                  no       answered by scripts/ci/changes.sh, not run
 backend                                  skipped  needs.changes.outputs.backend == 'true'
 frontend                                 skipped  needs.changes.outputs.backend == 'true' || needs.changes.outputs.fr...
+frontend-astro                           skipped  needs.changes.outputs.frontend_astro == 'true'
 pins                                     skipped  needs.changes.outputs.pins == 'true'
 renovate                                 skipped  needs.changes.outputs.renovate == 'true'
 chart/chart                              yes      always
@@ -28,4 +29,4 @@ kind                                     skipped  github.event_name == 'pull_req
 local-loop                               skipped  needs.changes.outputs.loop == 'true'
 ci-ok                                    no       only sums up the other jobs
 
-28 jobs: 6 yes, 9 partly, 2 no, 11 skipped
+29 jobs: 6 yes, 9 partly, 2 no, 12 skipped

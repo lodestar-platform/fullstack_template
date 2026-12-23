@@ -41,3 +41,7 @@
 {"job":"CI/images    ","jobID":"images","matrix":{},"jobResult":"success"}
 {"job":"live/CI/live","jobID":"live","matrix":{},"jobResult":"success"}
 {"job":"CI/ci-ok     ","jobID":"ci-ok","matrix":{},"jobResult":"success"}
+{"job":"frontend-astro/CI/checks","jobID":"checks","matrix":{},"jobResult":"success"}
+{"job":"frontend-astro/CI/e2e","jobID":"e2e","matrix":{},"jobResult":"success"}
+{"job":"frontend-astro/CI/lighthouse","jobID":"lighthouse","matrix":{},"jobResult":"success"}
+{"job":"live/CI/live-astro","jobID":"live-astro","matrix":{},"jobResult":"success"}

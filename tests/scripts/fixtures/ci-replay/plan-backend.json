@@ -40,3 +40,5 @@
 {"job":"CI/images    ","jobID":"images","matrix":{},"jobResult":"skipped"}
 {"job":"live/CI/live","jobID":"live","matrix":{},"jobResult":"success"}
 {"job":"CI/ci-ok     ","jobID":"ci-ok","matrix":{},"jobResult":"success"}
+{"job":"CI/frontend-astro","jobID":"frontend-astro","matrix":{},"jobResult":"skipped"}
+{"job":"live/CI/live-astro","jobID":"live-astro","matrix":{},"jobResult":"success"}

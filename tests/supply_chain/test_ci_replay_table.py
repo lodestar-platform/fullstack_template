@@ -27,7 +27,7 @@ def _recipe(target: str) -> str:
 def _no_table() -> set[str]:
     text = SCRIPT.read_text(encoding="utf-8")
     body = text.split("NO_TABLE=(", 1)[1].split("\n)", 1)[0]
-    return set(re.findall(r'^\s*"([a-z-]+)\|', body, re.MULTILINE))
+    return set(re.findall(r'^\s*"([a-z/-]+)\|', body, re.MULTILINE))
 
 
 def _starts_container(step: dict[str, Any]) -> bool:
@@ -42,22 +42,27 @@ def _starts_container(step: dict[str, Any]) -> bool:
     return bool(STARTS_CONTAINER.search(run))
 
 
-def _steps(job: dict[str, Any]) -> list[dict[str, Any]]:
-    uses = str(job.get("uses", ""))
-    if uses.startswith("./.github/workflows/"):
-        nested = load(REPO / uses.removeprefix("./"))
-        return [s for j in nested["jobs"].values() for s in j.get("steps", [])]
-    return list(job.get("steps", []))
+def _units() -> dict[str, list[dict[str, Any]]]:
+    """Each job as scripts/ci-replay.sh names it (caller/job when called), with its steps."""
+    units: dict[str, list[dict[str, Any]]] = {}
+    for name, job in load(WORKFLOWS / "ci.yml")["jobs"].items():
+        uses = str(job.get("uses", ""))
+        if uses.startswith("./.github/workflows/"):
+            for nested, inner in load(REPO / uses.removeprefix("./"))["jobs"].items():
+                units[f"{name}/{nested}"] = list(inner.get("steps", []))
+        else:
+            units[name] = list(job.get("steps", []))
+    return units
 
 
 def test_every_name_in_the_no_table_is_a_job_of_ci_yml() -> None:
-    jobs = set(load(WORKFLOWS / "ci.yml")["jobs"])
-    assert _no_table() - jobs == set()
+    units = _units()
+    assert _no_table() - set(units) - {u.split("/")[0] for u in units} == set()
 
 
 def test_every_job_that_starts_docker_or_kind_is_in_the_no_table() -> None:
-    jobs = load(WORKFLOWS / "ci.yml")["jobs"]
-    docker = {name for name, job in jobs.items() if any(_starts_container(s) for s in _steps(job))}
-    assert docker - _no_table() == set(), (
+    no = _no_table()
+    docker = {name for name, steps in _units().items() if any(map(_starts_container, steps))}
+    assert {n for n in docker if n not in no and n.split("/")[0] not in no} == set(), (
         "jobs that start a container but are not in the no table of scripts/ci-replay.sh"
     )

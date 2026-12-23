@@ -216,7 +216,7 @@ load lib/ci-replay
   [ "$(yq '[.jobs.[].steps.[] | .run] | unique | .[]' "${REC}/ci.yml")" = "true" ]
   [ "$(yq '[.jobs.[].steps.[] | keys | length] | unique | .[]' "${REC}/ci.yml")" = "1" ]
   # the eight answers: src/app.py is backend, and the filters answer for the rest
-  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/ci.yml")" = '{"backend":"true","frontend":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false","loop":"false"}' ]
+  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/ci.yml")" = '{"backend":"true","frontend":"false","frontend_astro":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false","loop":"false"}' ]
   [ "$(yq '.jobs.changes | has("if")' "${REC}/ci.yml")" = false ]
   local j
   for j in $(yq '.jobs | keys | .[]' "${real}"); do
@@ -251,6 +251,18 @@ load lib/ci-replay
 
 # ---- 8. the tables ------------------------------------------------------------------------------------------------------
 
+# golden FILE: the recorded table. Once frontend-astro/ is removed (wiki/frontend-choice.md), without that
+# frontend's jobs and filter, and with the summary counted again.
+golden() {
+  if [[ -d "${REPO_ROOT}/frontend-astro" ]]; then
+    cat "$1"
+    return
+  fi
+  grep -vE '^(frontend-astro|live/live-astro)|^[0-9]+ jobs:' "$1" | sed 's/, frontend_astro$//' |
+    awk '{ print } NR > 1 && NF { n++; if (match($0, /  (yes|partly|no|skipped) /)) c[substr($0, RSTART + 2, RLENGTH - 3)]++ }
+      END { printf "%d jobs: %d yes, %d partly, %d no, %d skipped\n", n, c["yes"], c["partly"], c["no"], c["skipped"] }'
+}
+
 @test "the three fixtures give the three tables" {
   local f
   declare -A paths=(
@@ -265,7 +277,7 @@ load lib/ci-replay
     make_act "${FIX}/plan-${f}.json"
     plan
     [ "${status}" -eq 0 ]
-    diff <(printf '%s\n' "${output}") "${FIX}/table-${f}.txt" || {
+    diff <(printf '%s\n' "${output}") <(golden "${FIX}/table-${f}.txt") || {
       echo "table for ${f} differs"
       false
     }
@@ -389,11 +401,16 @@ load lib/ci-replay
 
 @test "every name in the no table is a job of ci.yml" {
   local names n
-  names="$(sed -n '/^NO_TABLE=(/,/^)/p' "${SCRIPT}" | grep -oE '^ +"[a-z-]+\|' | tr -d ' "|')"
+  names="$(sed -n '/^NO_TABLE=(/,/^)/p' "${SCRIPT}" | grep -oE '^ +"[a-z/-]+\|' | tr -d ' "|')"
   [ -n "${names}" ]
   for n in ${names}; do
-    [ "$(yq ".jobs | has(\"${n}\")" "${REPO_ROOT}/.github/workflows/ci.yml")" = true ] || {
-      echo "${n} is no job of ci.yml"
+    local file="${REPO_ROOT}/.github/workflows/ci.yml" job="${n}"
+    if [[ "${n}" == */* ]]; then
+      job="${n#*/}"
+      file="${REPO_ROOT}/$(yq ".jobs.\"${n%%/*}\".uses" "${file}")"
+    fi
+    [ "$(yq ".jobs | has(\"${job}\")" "${file}")" = true ] || {
+      echo "${n} is no job of ci.yml or of the workflow it calls"
       false
     }
   done
@@ -610,13 +627,15 @@ new_label_plan() {
   make_run_act "${FIX}/plan-all.json"
   runj live
   local ci="${REC}/run.1/wf/ci.yml"
-  [ "$(yq '.jobs | keys | .[]' "${ci}" | sort | paste -sd,)" = "backend,changes,frontend,live" ]
+  local astro=""
+  [[ ! -d "${REPO_ROOT}/frontend-astro" ]] || astro=frontend-astro
+  [ "$(yq '.jobs | keys | .[]' "${ci}" | sort | paste -sd,)" = "backend,changes,frontend,${astro:+${astro},}live" ]
   [ "$(yq '.jobs.live | has("needs")' "${ci}")" = true ]
   local j
-  for j in backend frontend changes; do
+  for j in backend frontend ${astro} changes; do
     [ "$(yq -o=json -I=0 ".jobs.${j} | del(.outputs)" "${ci}")" = '{"runs-on":"ubuntu-24.04","steps":[{"run":"true"}]}' ]
   done
-  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${ci}")" = '{"backend":"true","frontend":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false","loop":"false"}' ]
+  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${ci}")" = '{"backend":"true","frontend":"false","frontend_astro":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false","loop":"false"}' ]
 }
 
 @test "run of a nested job: only that job stays in the reusable workflow, what it needs is a stand-in, and the caller keeps its condition" {
@@ -634,6 +653,19 @@ new_label_plan() {
   [ "$(yq '.jobs | keys | .[]' "${ci}" | sort | paste -sd,)" = "changes,frontend" ]
   [ "$(grep -xF -A1 -- -j "${REC}/run.1/args" | tail -n 1)" = frontend ]
   grep -qE '^frontend/unit +passed' <<<"${output}"
+}
+
+@test "run of a group leaves out its nested jobs in the no table, and runs none of them by name" {
+  [[ -d "${REPO_ROOT}/frontend-astro" ]] || skip "frontend-astro/ is removed (wiki/frontend-choice.md)"
+  make_docker
+  make_run_act "${FIX}/plan-all.json"
+  runj live
+  local lib="${REC}/run.1/wf/lib/.github/workflows/reusable-live.yml"
+  [ "$(yq '.jobs | keys | .[]' "${lib}" | paste -sd,)" = live ]
+  grep -qE '^live/live-astro +not-replayable' <<<"${output}"
+  rm -rf "${REC}"/run.*
+  runj live/live-astro
+  [ ! -e "${REC}/run.1" ]
 }
 
 @test "run of a whole group keeps every nested job with its own needs" {
@@ -920,7 +952,7 @@ reads_refused() {
   [ "$(cat "${REC}/run.1/clone-head")" = "${HEAD_SHA}" ]
   [ "$(sed -n 1p "${REC}/run.1/args")" = push ]
   [ "$(yq '.on[0]' "${REC}/run.1/wf/ci.yml")" = push ]
-  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/run.1/wf/ci.yml")" = '{"backend":"true","frontend":"true","pins":"true","images":"true","kind":"true","docs":"true","renovate":"true","loop":"true"}' ]
+  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/run.1/wf/ci.yml")" = '{"backend":"true","frontend":"true","frontend_astro":"true","pins":"true","images":"true","kind":"true","docs":"true","renovate":"true","loop":"true"}' ]
   [ "$(jq -r '.after' "${REC}/run.1/event.json")" = "${HEAD_SHA}" ]
   [ "$(jq -r '.ref' "${REC}/run.1/event.json")" = refs/heads/main ]
 }

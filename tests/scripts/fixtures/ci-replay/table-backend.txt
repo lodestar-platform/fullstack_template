@@ -16,11 +16,13 @@ frontend/integration                     skipped  inputs.frontend-changed
 frontend/playwright-list                 skipped  inputs.frontend-changed
 frontend/a11y                            skipped  inputs.frontend-changed
 frontend/lighthouse                      skipped  inputs.frontend-changed
+frontend-astro                           skipped  needs.changes.outputs.frontend_astro == 'true'
 pins                                     skipped  needs.changes.outputs.pins == 'true'
 renovate                                 skipped  needs.changes.outputs.renovate == 'true'
 chart/chart                              yes      always
 docs-site                                skipped  needs.changes.outputs.docs == 'true'
 live/live                                yes      backend
+live/live-astro                          no       builds the static server's image with Docker
 security/codeql (python)                 partly   uses github/codeql-action/analyze, github/codeql-action/init
 security/codeql (javascript-typescript)  partly   uses github/codeql-action/analyze, github/codeql-action/init
 security/dependency-review               partly   uses actions/dependency-review-action
@@ -42,4 +44,4 @@ kind                                     skipped  github.event_name == 'pull_req
 local-loop                               skipped  needs.changes.outputs.loop == 'true'
 ci-ok                                    no       only sums up the other jobs
 
-42 jobs: 14 yes, 9 partly, 2 no, 17 skipped
+44 jobs: 14 yes, 9 partly, 3 no, 18 skipped

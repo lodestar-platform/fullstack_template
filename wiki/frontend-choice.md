@@ -43,11 +43,17 @@ reload shows the new page.
 
 Run this from the repository root, on a clean working tree, then review the diff and commit. It also works on macOS.
 
+The commands delete the folder, its Dockerfile and its workflow, then take the static frontend out of:
+
+- `ci.yml`: the job, and its name in the live job's and `CI OK`'s lists;
+- the other workflows: its live suites, its kind job and its step of the OpenAPI drift check;
+- the release matrix, the deploy image lists, the scan services, the unsigned base list, Dependabot and the git hooks;
+- `scripts/ci-replay.sh`: the two jobs a local replay cannot run.
+
 <!-- remove-astro -->
 ```bash
 git rm -r -q frontend-astro Dockerfile.frontend-astro .github/workflows/reusable-frontend-astro.yml
 rm -rf frontend-astro
-# ci.yml: the job, and its name in `live` and in `CI OK`.
 sed -i.bak \
   -e '/^  # The static Astro site\./,/uses: .*reusable-frontend-astro\.yml$/d' \
   -e 's/, frontend-astro\([],]\)/\1/' \
@@ -55,7 +61,6 @@ sed -i.bak \
   -e 's/ or \$k == "frontend-astro"//' \
   -e 's/frontend, frontend-astro, live/frontend, live/' \
   .github/workflows/ci.yml
-# The static legs of the live suites, the kind job and the OpenAPI drift check.
 sed -i.bak '/^  # The same proofs for the static frontend/,$d' .github/workflows/reusable-live.yml
 sed -i.bak \
   -e '/# The static frontend (frontend\.kind astro/,/suites: \[live, e2e, csp, shutdown, rolling\]/d' \
@@ -63,7 +68,6 @@ sed -i.bak \
   -e 's/\${{ matrix\.frontend == .astro. .*}}/frontend/' \
   .github/workflows/reusable-kind.yml
 sed -i.bak '/# The static site holds its own copy/,/directory: frontend-astro$/d' .github/workflows/reusable-frontend.yml
-# The image: the release matrix, the deploy lists, the scans, the signature list, updates and hooks.
 sed -i.bak '/^  - id: frontend-astro$/,/^  - id: waf$/{/^  - id: waf$/!d;}' .github/container-images.yml
 sed -i.bak 's/,frontend-astro,/,/' .github/workflows/deploy.yml .github/workflows/preview.yml
 sed -i.bak \
@@ -73,7 +77,8 @@ sed -i.bak \
 sed -i.bak '/^golang[[:space:]]/d' infra/security/local/unsigned-base-images.tsv
 sed -i.bak 's#/frontend-astro, ##' .github/dependabot.yml
 sed -i.bak '/- id: prettier-astro$/,/- id: shellcheck$/{/- id: shellcheck$/!d;}' .pre-commit-config.yaml
-find .github infra .pre-commit-config.yaml* -name '*.bak' -type f -delete
+sed -i.bak '/^  "frontend-astro\/lighthouse|/d;/^  "live\/live-astro|/d' scripts/ci-replay.sh
+find .github infra scripts .pre-commit-config.yaml* -name '*.bak' -type f -delete
 git add -u
 ```
 
