@@ -110,9 +110,7 @@ def test_every_pnpm_runner_checks_the_package_manager_version() -> None:
     action = (ROOT / ".github/actions/setup-frontend/action.yml").read_text(encoding="utf-8")
     # One script for every project: the action runs it from the project's folder.
     assert "node ../scripts/ci/check-pnpm-version.mjs" in action
-    assert action.index("node ../scripts/ci/check-pnpm-version.mjs") < action.index(
-        "pnpm install"
-    )
+    assert action.index("node ../scripts/ci/check-pnpm-version.mjs") < action.index("pnpm install")
     builder = _stage_text("builder")
     assert "COPY scripts/ci/check-pnpm-version.mjs" in builder
     assert builder.index("node scripts/check-pnpm-version.mjs") < builder.index("&& pnpm install")
