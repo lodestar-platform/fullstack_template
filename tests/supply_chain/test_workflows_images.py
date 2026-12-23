@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from tests.supply_chain._workflows import REPO, workflow
+from tests.utils.template_tree import kept
 
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 RELEASE_IF = (
@@ -58,9 +59,9 @@ def test_every_manifest_image_declares_distroless() -> None:
         assert isinstance(image.get("distroless"), bool), image["id"]
 
 
-def test_the_manifest_is_the_distroless_backend_frontend_and_waf() -> None:
+def test_the_manifest_is_the_distroless_backend_frontends_and_waf() -> None:
     by_id = {i["id"]: i["distroless"] for i in _manifest()}
-    assert by_id == {"backend": True, "frontend": True, "waf": True}
+    assert by_id == dict.fromkeys(kept(("backend", "frontend", "frontend-astro", "waf")), True)
 
 
 # --- the pull request job ---

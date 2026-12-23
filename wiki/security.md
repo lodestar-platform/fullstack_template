@@ -167,6 +167,10 @@ Two kinds of header are believed only from listed senders, and each kind has its
   onto a client's copy), is a `401` too, even from a listed peer. The roles header stays a
   comma-separated list by design, so a joined roles value cannot be detected: that rests on the
   auth proxy's duty below.
+
+  With `frontend.kind: astro` no frontend hop strips identity headers (the static server never calls the
+  backend, so the edge routes `/api` to it directly): `AUTH_PROXY_CIDRS` must list only the authenticating
+  proxy that strips client copies, never the edge or a range that includes one.
 - **Client-IP headers count only from the proxies in their own list**, `TRUSTED_PROXY_CIDRS` (see
   [Client IP](#client-ip)). Being a client-IP hop does not make a proxy an auth proxy: list a range
   in both only when that proxy authenticates and strips client copies of the identity headers.

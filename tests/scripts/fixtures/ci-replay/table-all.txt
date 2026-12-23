@@ -16,12 +16,16 @@ frontend/integration                     yes      backend, frontend
 frontend/playwright-list                 yes      backend, frontend
 frontend/a11y                            yes      backend, frontend
 frontend/lighthouse                      yes      backend, frontend
+frontend-astro/checks                    yes      frontend_astro
+frontend-astro/e2e                       yes      frontend_astro
+frontend-astro/lighthouse                no       builds the static server's image with Docker
 pins/pins                                partly   reads github.token
 renovate                                 no       starts the Renovate container (Docker)
 chart/chart                              yes      always
 docs-site/build                          yes      docs
 docs-site/guards                         yes      docs
-live/live                                yes      backend, frontend
+live/live                                yes      backend, frontend, frontend_astro
+live/live-astro                          no       builds the static server's image with Docker
 security/codeql (python)                 partly   uses github/codeql-action/analyze, github/codeql-action/init
 security/codeql (javascript-typescript)  partly   uses github/codeql-action/analyze, github/codeql-action/init
 security/dependency-review               partly   uses actions/dependency-review-action
@@ -43,4 +47,4 @@ kind                                     no       runs a kind cluster (Docker)
 local-loop                               no       runs a kind cluster (Docker)
 ci-ok                                    no       only sums up the other jobs
 
-43 jobs: 26 yes, 10 partly, 6 no, 1 skipped
+47 jobs: 28 yes, 10 partly, 8 no, 1 skipped

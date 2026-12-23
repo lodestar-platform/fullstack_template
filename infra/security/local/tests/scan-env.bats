@@ -99,6 +99,19 @@ WEB_IMAGE_DOCKER=docker:ghcr.io/acme/svc/web:local-abc
 IMAGE_TAG=local-abc" ]
 }
 
+@test "write_scan_env writes an id with a hyphen as a valid variable name" {
+  run bash -c "
+    source '${SCRIPT}' >/dev/null 2>&1
+    declare -A M=( [frontend-astro]='ghcr.io/acme/svc/frontend-astro:local-abc' )
+    write_scan_env M '${BATS_TEST_TMPDIR}/scan.env' >/dev/null
+    cat '${BATS_TEST_TMPDIR}/scan.env'
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"FRONTEND_ASTRO_IMAGE=ghcr.io/acme/svc/frontend-astro:local-abc"* ]]
+  [[ "${output}" == *"FRONTEND_ASTRO_IMAGE_DOCKER=docker:ghcr.io/acme/svc/frontend-astro:local-abc"* ]]
+  [[ "${output}" != *"FRONTEND-ASTRO"* ]]
+}
+
 @test "build_images builds each id with its dockerfile/context from container-images.yml" {
   _setup_docker
   local work

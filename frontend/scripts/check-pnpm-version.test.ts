@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { checkPnpmVersion } from './check-pnpm-version.mjs';
+import { checkPnpmVersion } from '../../scripts/ci/check-pnpm-version.mjs';
 
 describe('checkPnpmVersion', () => {
   it('accepts the named pnpm', () => {

@@ -289,6 +289,8 @@ pnpm run openapi-gen
 # Writes: lib/api/types.gen.d.ts
 ```
 
+The static Astro site (`frontend-astro/`) has its own copy of both files in `src/lib/api/`; `make openapi-gen` refreshes both frontends.
+
 ### API Client Structure
 
 | File | Purpose |
@@ -377,9 +379,25 @@ flowchart LR
 | `postcss` `^8.5.32` | Next.js pins its own older `postcss` (8.5.23); the override moves that copy to the override floor and keeps one version in the tree. |
 | `openapi-typescript>typescript` `catalog:` | TypeScript 6 is outside openapi-typescript's `^5.x` peer range; it gets the project's TypeScript from the catalog (`catalog.typescript`, which `devDependencies.typescript` names too), and the generated types are byte-identical. |
 
+`frontend-astro/pnpm-workspace.yaml` has the same two and two more. `sentry` `'-'` leaves out the Sentry command line (licence FSL-1.1, not open source), which Lighthouse's error reporter brings and nothing here runs. `domutils` is `^4.1.0`: svgo (through Astro) still brings 3.2.2, which has two high-severity advisories (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf) fixed only in 4.1. Remove it once svgo brings a fixed version.
+
 Vite 8 verified with the suites; the next lock refresh may move to it.
 
 ---
+
+## The static Astro site's CSP and server configuration
+
+`pnpm run build` in `frontend-astro/` runs `astro build`, then `frontend-astro/scripts/server-config.mjs`. The script reads every page in `dist/` with an HTML parser and writes the static server's configuration (Caddy's JSON) to `frontend-astro/server-config/`, outside `dist/`, so the site never serves it:
+
+| File | Content |
+|---|---|
+| `frontend-astro/server-config/caddy.json` | the Content-Security-Policy and the other headers, the cache rules, the 404 page |
+| `frontend-astro/server-config/caddy.reporting.json` | the same, and the policy ends with `report-uri /api/v1/csp-report` (the chart picks it when `CSP_REPORTING_ENABLED` is on) |
+
+- **The values** come from `tests/contracts/frontend.yaml`: the headers, the shared CSP directives and the `Cache-Control` values. HTML, other unhashed files and every 404 get `cache.html` and `cache.not_found`; a file under `/_astro/` gets `cache.hashed`. HSTS stays at the edge.
+- **Inline blocks are listed, not allowed by habit.** Astro inlines nothing on its own here (`build.inlineStylesheets: 'never'`, `assetsInlineLimit: 0`), except the island bootstrap. `frontend-astro/inline-allowed.json` names each such block (`name`, `kind`, `contains`, `reason`); the build computes the SHA-256 of the text and puts it into `script-src` or `style-src`. No `unsafe-inline`, no `unsafe-eval`.
+- **The build fails** for an inline script or style that is not in the list (the message names the page), for a listed block no page uses, and for any `style` or `on...` attribute (CSP cannot hash those without `unsafe-hashes`, which is never used). After an Astro update, a changed bootstrap shows up here: change `contains` only after reading the new block.
+- **The port** is not in the file: the server listens on `:{env.PORT}`, and the chart passes `PORT` from `FRONTEND_PORT`. **Settings:** `SERVER_ROOT` (the site's folder in the image, default `/site`) and `CONTRACT_FILE` (default `tests/contracts/frontend.yaml` in the repository).
 
 ## Testing Architecture
 

@@ -6,6 +6,7 @@ import re
 from typing import Any, cast
 
 from tests.supply_chain._workflows import WORKFLOWS, all_files, failure_uploads, steps_of, workflow
+from tests.utils.template_tree import HAS_ASTRO, kept, needs_astro
 
 PROXY_VARS = re.compile(r"\b(NO_PROXY|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY)\b", re.IGNORECASE)
 
@@ -36,6 +37,10 @@ def test_advisory_on_pull_requests_blocking_elsewhere() -> None:
     assert "GITHUB_STEP_SUMMARY" in warn[0]["run"]
 
 
+def _astro_job() -> dict[str, Any]:
+    return cast("dict[str, Any]", _live()["jobs"]["live-astro"])
+
+
 def test_live_is_gated_on_backend_or_frontend_changes() -> None:
     job = workflow("ci.yml")["jobs"]["live"]
     assert job["uses"] == "./.github/workflows/reusable-live.yml"
@@ -43,13 +48,84 @@ def test_live_is_gated_on_backend_or_frontend_changes() -> None:
     cond = job["if"]
     assert "needs.changes.outputs.backend == 'true'" in cond
     assert "needs.changes.outputs.frontend == 'true'" in cond
+    assert ("needs.changes.outputs.frontend_astro == 'true'" in cond) is HAS_ASTRO
     assert "||" in cond
     # A skipped gate (its paths did not change) must not stop the live job, but a failed or
     # cancelled one must.
     assert cond.startswith("${{ !cancelled() && ")
     assert "!contains(needs.*.result, 'failure')" in cond
-    assert set(job["needs"]) == {"changes", "backend", "frontend"}
+    assert set(job["needs"]) == set(kept(("changes", "backend", "frontend", "frontend-astro")))
     assert "success" not in cond, "requiring success would skip the job whenever a gate is skipped"
+
+
+def test_each_frontend_has_its_own_suites_and_a_change_to_one_runs_only_those() -> None:
+    call = workflow("ci.yml")["jobs"]["live"]["with"]
+    assert (
+        call["nextjs"] == "${{ needs.changes.outputs.backend == 'true' || "
+        "needs.changes.outputs.frontend == 'true' }}"
+    )
+    astro = "needs.changes.outputs.backend == 'true'" + (
+        " || needs.changes.outputs.frontend_astro == 'true'" if HAS_ASTRO else ""
+    )
+    assert call["astro"] == "${{ " + astro + " }}"
+    inputs = _live()["on"]["workflow_call"]["inputs"]
+    assert {k: (v["type"], v["default"]) for k, v in inputs.items()} == {
+        "nextjs": ("boolean", True),
+        "astro": ("boolean", True),
+    }
+    assert _live_job()["if"] == "inputs.nextjs"
+    if HAS_ASTRO:
+        assert _astro_job()["if"] == "inputs.astro"
+
+
+@needs_astro
+def test_the_static_frontend_job_runs_the_image_behind_the_edge_router_and_always_stops_it() -> (
+    None
+):
+    job = _astro_job()
+    runs = "\n".join(s.get("run", "") for s in job["steps"])
+    assert job["env"]["FRONTEND_KIND"] == "astro"
+    assert job["continue-on-error"] == "${{ github.event_name == 'pull_request' }}"
+    assert job["permissions"] == {"contents": "read"}
+    # The image is built into the local daemon: nothing is pushed or signed in a pull request.
+    assert "docker build --file Dockerfile.frontend-astro" in runs
+    for forbidden in ("docker push", "docker login", "cosign", "--cache-to", "--push"):
+        assert forbidden not in runs, forbidden
+    # As in the cluster: read-only root, a writable /tmp, no capabilities; the entrypoint runs only
+    # the backend.
+    assert "--read-only --tmpfs /tmp --cap-drop ALL" in runs
+    assert "infra/runtime/entrypoint.sh --mode backend" in runs
+    # The router routes like the chart's edge.routes and takes the stack's public port.
+    assert "python -m tests.utils.edge_router" in runs
+    assert '"/api=127.0.0.1:${BACKEND_PORT:-8000}"' in runs
+    assert '"/=127.0.0.1:${FRONTEND_UPSTREAM_PORT:-3001}"' in runs
+    assert 'PUBLIC_PORT="${FRONTEND_PORT:-3000}" make live-test' in runs
+    csp = next(s for s in job["steps"] if s.get("name") == "Browser CSP suite (Playwright)")
+    assert 'E2E_TARGET_URL="http://127.0.0.1:${FRONTEND_PORT:-3000}"' in csp["run"]
+    assert csp["run"].endswith("e2e/csp.spec.ts")
+    stop = next(s for s in job["steps"] if s.get("name") == "Stop the stack")
+    assert stop["if"] == "always()"
+    for needle in (
+        "docker rm --force frontend-astro-live",
+        "router.pid",
+        "scripts/ci/stop-stack.sh stack.pid",
+    ):
+        assert needle in stop["run"], needle
+    for port in ("BACKEND_PORT", "FRONTEND_PORT", "FRONTEND_UPSTREAM_PORT", "METRICS_PORT"):
+        assert f"${{{port}:-" in stop["run"], port
+
+
+@needs_astro
+def test_the_static_frontend_job_uploads_reports_only_on_failure() -> None:
+    ups = failure_uploads(_astro_job())
+    assert len(ups) == 1
+    assert "frontend-astro/test-results" in ups[0]["with"]["path"]
+    every = [
+        s
+        for s in _astro_job()["steps"]
+        if str(s.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert every == ups
 
 
 def test_live_calls_the_make_target_and_the_pnpm_script() -> None:
@@ -65,16 +141,20 @@ def test_live_starts_the_stack_through_the_entrypoint_and_always_stops_it() -> N
     runs = _runs(_live())
     assert "infra/runtime/entrypoint.sh" in runs
     assert "wait_for_service.py" in runs
-    stop = [s for s in job["steps"] if "kill" in s.get("run", "")]
+    stop = [s for s in job["steps"] if "stop-stack.sh" in s.get("run", "")]
     assert stop
     assert all(s.get("if") == "always()" for s in stop)
     names = [s.get("name") for s in job["steps"]]
     assert names.index(stop[0]["name"]) > names.index("Start the stack")
-    # A stop that outlives its wait kills the process group the start step made; a taken port fails.
+    # The stop is the shared script (bats: stop-stack.bats): it kills the process group the start
+    # step made when the entrypoint outlives its wait, and fails on a taken port. No copy here.
     assert "setsid ./infra/runtime/entrypoint.sh" in runs
-    assert 'kill -KILL -- "-$pid"' in stop[0]["run"]
-    assert "::warning" in stop[0]["run"]
-    assert "::error" in stop[0]["run"]
+    assert "scripts/ci/stop-stack.sh stack.pid" in stop[0]["run"]
+    for name, other in _live()["jobs"].items():
+        for step in other["steps"]:
+            if step.get("name") == "Stop the stack":
+                for copied in ("kill -KILL", "::warning", "::error", "ss -Htln", "seq 60"):
+                    assert copied not in step["run"], (name, copied)
     for port in ("BACKEND_PORT", "FRONTEND_PORT", "METRICS_PORT"):
         assert f"${{{port}:-" in stop[0]["run"], port
 
@@ -82,7 +162,7 @@ def test_live_starts_the_stack_through_the_entrypoint_and_always_stops_it() -> N
 def test_live_uses_no_literal_ports() -> None:
     # A port may appear only as the default of an env expansion, ${NAME_PORT:-default}.
     bare = re.sub(r"\$\{\w+:-[^}]*\}", "", _runs(_live()))
-    assert not re.search(r"\b(8000|3000)\b", bare)
+    assert not re.search(r"\b(8000|3000|3001)\b", bare)
 
 
 def test_no_self_hosted_runner_anywhere() -> None:

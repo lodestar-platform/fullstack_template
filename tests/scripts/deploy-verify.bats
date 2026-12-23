@@ -69,6 +69,7 @@ STUB
 [[ -z "${STUB_HELM_HANG-}" ]] || exec /bin/sleep 30
 [[ -z "${STUB_NO_RELEASE-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
 printf -- '---\nkind: Job\nmetadata:\n  name: job-r1\n  labels:\n    app.kubernetes.io/component: migration\n'
+[[ -n "${STUB_NO_FRONTEND-}" ]] || printf -- '---\nkind: Deployment\nmetadata:\n  name: rel-frontend\n  labels:\n    app.kubernetes.io/component: frontend\n'
 STUB
   cat >"${BATS_TEST_TMPDIR}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -674,6 +675,36 @@ STUB
   [[ "${output}" == *"not asked"*"frontend"* ]]
   grep -q "port-forward pod/pod-backend" "${STUB_LOG}"
   run grep -q "port-forward pod/pod-frontend" "${STUB_LOG}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "a release whose manifest has no frontend is checked on the backend alone, with no COMPONENTS and no FRONTEND_KIND" {
+  unset FRONTEND_IMAGE_DIGEST STUB_IMAGES_FRONTEND COMPONENTS FRONTEND_KIND
+  STUB_NO_FRONTEND=1 run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"all checks passed"* ]]
+  grep -q "port-forward pod/pod-backend" "${STUB_LOG}"
+  run grep -q "component=frontend" "${STUB_LOG}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "a release whose manifest has a frontend is still checked on both components" {
+  unset COMPONENTS FRONTEND_KIND
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "port-forward pod/pod-backend" "${STUB_LOG}"
+  grep -q "port-forward pod/pod-frontend" "${STUB_LOG}"
+  unset FRONTEND_IMAGE_DIGEST
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"FRONTEND_IMAGE_DIGEST is required"* ]]
+}
+
+@test "FRONTEND_KIND=none gives the backend alone without asking the manifest" {
+  unset FRONTEND_IMAGE_DIGEST STUB_IMAGES_FRONTEND COMPONENTS
+  FRONTEND_KIND=none run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  run grep -q "component=frontend" "${STUB_LOG}"
   [ "${status}" -ne 0 ]
 }
 

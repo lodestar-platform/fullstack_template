@@ -7,6 +7,7 @@ from pathlib import Path
 
 from tests.supply_chain._pins import lock_entry
 from tests.supply_chain._pins import pin as pinned
+from tests.utils.template_tree import kept
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DOCKERFILE = (ROOT / "Dockerfile.frontend").read_text(encoding="utf-8")
@@ -58,7 +59,7 @@ def test_the_version_files_and_engines_follow_the_pin() -> None:
 
 
 def test_package_manager_is_the_pinned_pnpm() -> None:
-    for project in ("frontend", "docs-site"):
+    for project in kept(("frontend", "frontend-astro", "docs-site")):
         package = json.loads((ROOT / project / "package.json").read_text(encoding="utf-8"))
         assert package["packageManager"] == f"pnpm@{pinned('pnpm')}", project
 
@@ -108,10 +109,11 @@ def test_the_runtime_is_the_pinned_nodejs_major_pinned_by_digest() -> None:
 def test_every_pnpm_runner_checks_the_package_manager_version() -> None:
     """CI and the image build run check-pnpm-version.mjs before they install (the calls only)."""
     action = (ROOT / ".github/actions/setup-frontend/action.yml").read_text(encoding="utf-8")
-    assert "node scripts/check-pnpm-version.mjs" in action
-    assert action.index("node scripts/check-pnpm-version.mjs") < action.index("pnpm install")
+    # One script for every project: the action runs it from the project's folder.
+    assert "node ../scripts/ci/check-pnpm-version.mjs" in action
+    assert action.index("node ../scripts/ci/check-pnpm-version.mjs") < action.index("pnpm install")
     builder = _stage_text("builder")
-    assert "COPY frontend/scripts/check-pnpm-version.mjs" in builder
+    assert "COPY scripts/ci/check-pnpm-version.mjs" in builder
     assert builder.index("node scripts/check-pnpm-version.mjs") < builder.index("&& pnpm install")
 
 

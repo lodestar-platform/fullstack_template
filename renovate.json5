@@ -52,7 +52,7 @@
     {
       "description": "Debian package pins in the Dockerfiles' DEBIAN_FIXES (packages.debian.org)",
       "customType": "regex",
-      "managerFilePatterns": ["/(^|/)Dockerfile\\.[a-z]+$/"],
+      "managerFilePatterns": ["/(^|/)Dockerfile\\.[a-z-]+$/"],
       "matchStringsStrategy": "recursive",
       "matchStrings": ["ARG DEBIAN_FIXES=\"[^\"]*\"", "(?<depName>[a-z0-9][a-z0-9+.-]*)=(?<currentValue>[0-9][^\\s\"]*)"],
       "datasourceTemplate": "custom.debian-packages",
@@ -403,22 +403,22 @@
     {
       // The docs site renders its diagrams and runs axe in the frontend's Playwright Chromium: the two lockfiles pin
       // the same Playwright (tests/docs_site/ checks it), so one pull request moves both.
-      "description": "Playwright: the frontend and the docs site move together",
-      "matchFileNames": ["frontend/package.json", "docs-site/package.json"],
+      "description": "Playwright: the frontends and the docs site move together",
+      "matchFileNames": ["frontend/package.json", "frontend-astro/package.json", "docs-site/package.json"],
       "matchPackageNames": ["playwright", "@playwright/test"],
       "groupName": "playwright"
     },
     {
-      // pnpm is named three times: mise.toml (the tool, with its checksums in mise.lock) and packageManager in both
-      // package.json files; Dockerfile.frontend's copy follows mise.lock through `make pins-refresh`.
+      // pnpm is named in mise.toml (the tool, with its checksums in mise.lock) and in packageManager of every
+      // package.json file; the copies in Dockerfile.frontend and Dockerfile.frontend-astro follow mise.lock through `make pins-refresh`.
       // By depName: the mise manager's is the mise.toml key (its packageName is pnpm/pnpm), the npm manager's
       // packageManager dependency is pnpm. matchPackageNames does not fall back to depName.
-      "description": "pnpm: mise.toml and both packageManager fields move together",
+      "description": "pnpm: mise.toml and every packageManager field move together",
       "matchDepNames": ["pnpm", "aqua:pnpm/pnpm"],
       "matchManagers": ["mise", "npm"],
-      "matchFileNames": ["mise.toml", "frontend/package.json", "docs-site/package.json"],
+      "matchFileNames": ["mise.toml", "frontend/package.json", "frontend-astro/package.json", "docs-site/package.json"],
       "groupName": "pnpm",
-      "prBodyNotes": ["Run `make pins-refresh` (it writes `mise.lock` and the pnpm version and checksums in `Dockerfile.frontend`), and push. The `pnpm-lock.yaml` files do not record pnpm (`pmOnFail: ignore`), so they need no change for the bump."]
+      "prBodyNotes": ["Run `make pins-refresh` (it writes `mise.lock` and the pnpm version and checksums in `Dockerfile.frontend` and `Dockerfile.frontend-astro`), and push. The `pnpm-lock.yaml` files do not record pnpm (`pmOnFail: ignore`), so they need no change for the bump."]
     },
     {
       "description": "mise.toml: the lock moves with the version, or the pins check says so",
@@ -536,6 +536,42 @@
       "prBodyNotes": [
         "If this release adds the next TypeScript major to its `typescript` peer range, approve that major on the dependency dashboard. Its pull request must also pass `make openapi-drift-check`: openapi-typescript generates `frontend/lib/api/types.gen.d.ts` through TypeScript's JavaScript API."
       ]
+    },
+    {
+      // frontend-astro/server/go.mod is the static frontend's server (Dockerfile.frontend-astro builds it from go.mod
+      // and go.sum only). Renovate's gomod manager finds it by default; go.sum must follow each module change.
+      "description": "The static frontend server's Go modules: go.sum follows every update",
+      "matchManagers": ["gomod"],
+      "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      // Renovate leaves a go.mod `// indirect` requirement alone by default. The server's x/net, x/crypto, quic-go and
+      // OpenTelemetry versions are indirect and are raised on purpose (the image gate fails on a fixable finding), so
+      // each needs its pull request. They arrive once a week, in one group.
+      "description": "The static frontend server's indirect Go modules: updated, grouped, weekly",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true,
+      "groupName": "go indirect modules",
+      "schedule": ["before 6am on monday"]
+    },
+    {
+      // The default is not to propose a newer `go` line. The image tag and the line are kept equal by a test, so the
+      // line is raised with the golang image (the group below).
+      "description": "The go line of go.mod follows new Go releases",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchFileNames": ["frontend-astro/server/go.mod"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump"
+    },
+    {
+      // The `go` line of go.mod and the golang image of Dockerfile.frontend-astro name one toolchain (a test keeps
+      // them equal), so they move in one pull request.
+      "description": "The Go toolchain: go.mod and the Go build image together",
+      "matchManagers": ["gomod", "dockerfile"],
+      "matchPackageNames": ["go", "golang"],
+      "groupName": "go toolchain"
     },
     {
       // Last, so it overrides the per-dependency-type types that config:recommended's presets set.

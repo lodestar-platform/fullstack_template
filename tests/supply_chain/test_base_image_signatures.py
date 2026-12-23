@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from tests.supply_chain._workflows import REPO, workflow
+from tests.utils.template_tree import HAS_ASTRO
 
 SCRIPT = "infra/security/local/verify-base-images.sh"
 UNSIGNED = REPO / "infra" / "security" / "local" / "unsigned-base-images.tsv"
@@ -56,5 +57,7 @@ def test_every_unsigned_base_has_a_reason() -> None:
         "envoyproxy/envoy",
         "ghcr.io/astral-sh/uv",
         "ghcr.io/catthehacker/ubuntu",
+        # The static server's build stage (Dockerfile.frontend-astro).
+        *(["golang"] if HAS_ASTRO else []),
     }
     assert all(len(r) > 1 and r[1].strip() for r in rows)

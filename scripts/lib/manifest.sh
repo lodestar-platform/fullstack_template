@@ -13,6 +13,8 @@
 #   a List, or a Namespace, PersistentVolumeClaim or Secret without a plain name.
 # manifest::holds OBJECTS: true when that list has a Namespace, Role or RoleBinding (what an older
 #   chart rendered and the admin bootstrap now owns).
+# manifest::has_component COMPONENT: stdin (a manifest); true when an object carries the label
+#   app.kubernetes.io/component: COMPONENT (the way the chart marks the frontend, the WAF and the rest).
 manifest::lf() { sed $'s/\r$//'; }
 manifest::objects() {
   awk -v dflt="${1-}" '
@@ -52,3 +54,4 @@ manifest::objects() {
   '
 }
 manifest::holds() { grep -Eq '^(Namespace|Role|RoleBinding)/' <<<"$1"; }
+manifest::has_component() { grep -Eq "^[[:space:]]*app\\.kubernetes\\.io/component:[[:space:]]*\"?$1\"?[[:space:]]*\$"; }

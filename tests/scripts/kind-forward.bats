@@ -58,14 +58,33 @@ case "$*" in
     exec sleep 300 ;;
   *"get service/"*) echo 8000 ;;
   *"get configmap/"*) echo v1 ;;
-  *"get deployment/"*) echo kind-fst/frontend:kind-1 ;;
+  *"get deployment/"*)
+    [[ -z "${STUB_FRONTEND_GONE:-}" ]] || { echo 'Error from server (NotFound): deployment "your-service-name-frontend" not found' >&2; exit 1; }
+    echo kind-fst/frontend:kind-1 ;;
   *"get pods "*) echo fst-control-plane ;;
   *) exit 99 ;;
 esac
 STUB
+  # helm get manifest: the release's objects, with the component labels the chart renders. STUB_NO_FRONTEND:
+  # no frontend in it (frontend.kind none); STUB_WAF: a WAF; STUB_HELM_FAIL: it cannot be read.
+  cat >"${B}/helm" <<'STUB'
+#!/usr/bin/env bash
+echo "helm $*" >> "$LOG"
+# Like the real helm: an unknown flag is an error (a wrong one passed the stand-in once).
+for a in "$@"; do
+  case "$a" in
+    --kube-context | --kube-as-user | --kube-as-group) ;;
+    --*) echo "Error: unknown flag: $a" >&2; exit 1 ;;
+  esac
+done
+[[ -z "${STUB_HELM_FAIL:-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
+for c in backend ${STUB_NO_FRONTEND:-frontend} ${STUB_WAF:+waf}; do
+  printf -- '---\nkind: Deployment\nmetadata:\n  name: x-%s\n  labels:\n    app.kubernetes.io/component: %s\n' "$c" "$c"
+done
+STUB
   # timeout: records the limit it was given, then runs the command.
   # shellcheck disable=SC2016 # expanded by the stub, not here
-  printf '#!/usr/bin/env bash\necho "timeout $*" >> "$LOG"\n[[ -z "${STUB_TIMEOUT_EXPIRES:-}" ]] || exit 124\nshift\nexec "$@"\n' >"${B}/timeout"
+  printf '#!/usr/bin/env bash\necho "timeout $*" >> "$LOG"\n[[ -z "${STUB_TIMEOUT_EXPIRES:-}" || "$2" != docker ]] || exit 124\nshift\nexec "$@"\n' >"${B}/timeout"
   # curl: the health probe answers unless STUB_CURL_FAIL is set.
   # shellcheck disable=SC2016 # expanded by the stub, not here
   printf '#!/usr/bin/env bash\necho "curl $*" >> "$LOG"\n[[ -z "${STUB_CURL_FAIL:-}" ]]\n' >"${B}/curl"
@@ -121,6 +140,53 @@ all_stopped() {
   grep -q "curl .*http://127.0.0.1:40002/api/healthz" "${LOG}"
   grep -q "docker exec fst-control-plane crictl inspecti -o json kind-fst/frontend:kind-1" "${LOG}"
   all_stopped
+}
+
+@test "a release without a frontend forwards the backend alone and the smoke URL is the API's" {
+  STUB_NO_FRONTEND=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"BACKEND_PORT=40001"* ]]
+  [[ "${output}" == *"PUBLIC_PORT=40001"* && "${output}" == *"PUBLIC_URL=http://127.0.0.1:40001"* ]]
+  [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40001"* && "${output}" == *"DAST_TARGET_URL=http://127.0.0.1:40001"* ]]
+  [[ "${output}" != *"FRONTEND_PORT"* && "${output}" != *"NEXT_DEPLOYMENT_ID"* ]]
+  run grep -E "service/your-service-name-frontend|crictl|^node " "${LOG}"
+  [ "${status}" -ne 0 ]
+  all_stopped
+}
+
+@test "a release without a frontend but with a WAF makes the WAF forward public" {
+  STUB_NO_FRONTEND=1 STUB_WAF=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"BACKEND_PORT=40001"* && "${output}" == *"PUBLIC_PORT=40002"* ]]
+  [[ "${output}" == *"SMOKE_BASE_URL=http://127.0.0.1:40002"* ]]
+  grep -q -- "port-forward --address 127.0.0.1 service/your-service-name-waf :8000" "${LOG}"
+  grep -q "curl .*http://127.0.0.1:40002/api/v1/health" "${LOG}"
+  all_stopped
+}
+
+@test "a release whose manifest has a frontend but whose frontend Deployment is gone fails and runs nothing against the API alone" {
+  STUB_FRONTEND_GONE=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"BACKEND_PORT"* && "${output}" != *"SMOKE_BASE_URL"* ]]
+  all_stopped
+}
+
+@test "a manifest that cannot be read is an error naming the release, before any forward" {
+  STUB_HELM_FAIL=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"your-service-name"*"manifest"* ]]
+  [[ "${output}" != *"BACKEND_PORT"* ]]
+  run grep -q "port-forward" "${LOG}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "the manifest is read once, as the deployer, in the app namespace, with the request limit" {
+  run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "^helm " "${LOG}")" -eq 1 ]
+  grep -q "^helm .*--kube-as-user your-deployer-local --kube-as-group system:authenticated.* get manifest your-service-name" "${LOG}"
+  grep -q -- "-n your-service-name-local" "${LOG}"
+  grep -q "^timeout 30 helm " "${LOG}"
 }
 
 @test "two runs in a row with RUNNER_TEMP set each export their own ports" {
@@ -408,4 +474,55 @@ early_stop_leaves_nothing() { # the folder the script made in TMPDIR is gone, no
   [ "${status}" -eq 1 ]
   [[ "${output}" != *"unbound"* ]]
   [ -z "$(find "${RUNNER_TEMP}" -name 'version-*.err')" ]
+}
+
+# The static frontend: the manifest carries the chart's frontend-kind label, and a python3 stub stands in
+# for the edge router (tests/utils/edge_router.py): it records its arguments and prints its port line.
+# STUB_EDGE_EXIT: it ends at once, without the line.
+static_stubs() {
+  cat >>"${B}/helm" <<'STUB'
+printf -- '---\nkind: Deployment\nmetadata:\n  labels:\n    app.kubernetes.io/frontend-kind: astro\n'
+STUB
+  cat >"${B}/python3" <<'STUB'
+#!/usr/bin/env bash
+echo "python3 PYTHONPATH=${PYTHONPATH} $*" >> "$LOG"
+[[ -z "${STUB_EDGE_EXIT:-}" ]] || { echo "stub: no port" >&2; exit 1; }
+echo "$$" >> "$PIDS"
+echo "Listening on 127.0.0.1:41000"
+exec sleep 300
+STUB
+  chmod +x "${B}/python3"
+}
+
+@test "the static frontend: public is the edge router with the chart's routes, and there is no deployment id" {
+  static_stubs
+  printf '#!/usr/bin/env bash\nenv | grep -E "^(FRONTEND_|PUBLIC_|E2E_|NEXT_)" | sort\n' >"${SHOW}"
+  NEXT_DEPLOYMENT_ID=inherited run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"FRONTEND_KIND=astro"* && "${output}" == *"FRONTEND_PORT=41000"* ]]
+  [[ "${output}" == *"PUBLIC_PORT=41000"* && "${output}" == *"E2E_TARGET_URL=http://127.0.0.1:41000"* ]]
+  [[ "${output}" != *"NEXT_DEPLOYMENT_ID"* ]]
+  grep -q "^python3 PYTHONPATH=${REPO_ROOT} -P -m tests.utils.edge_router 0 /api=127.0.0.1:40001 /=127.0.0.1:40002\$" "${LOG}"
+  grep -q "curl .*http://127.0.0.1:40002/healthz" "${LOG}"
+  grep -q "curl .*http://127.0.0.1:41000/api/v1/health" "${LOG}"
+  run grep -E "crictl|^node |/api/healthz" "${LOG}"
+  [ "${status}" -ne 0 ]
+  all_stopped
+}
+
+@test "the static frontend with a WAF: the router sends the API to the WAF forward" {
+  static_stubs
+  STUB_WAF=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 0 ]
+  grep -q "edge_router 0 /api=127.0.0.1:40003 /=127.0.0.1:40002\$" "${LOG}"
+  all_stopped
+}
+
+@test "an edge router that exits is an error with its log, and the forwards stop" {
+  static_stubs
+  STUB_EDGE_EXIT=1 run bash "${SCRIPT}" -- "${SHOW}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"the edge router exited"*"stub: no port"* ]]
+  [[ "${output}" != *"BACKEND_PORT="* ]]
+  all_stopped
 }

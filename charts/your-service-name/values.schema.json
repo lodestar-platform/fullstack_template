@@ -62,7 +62,21 @@
       "properties": {
         "backend":  { "$ref": "#/definitions/image" },
         "frontend": { "$ref": "#/definitions/image" },
+        "frontend-astro": { "$ref": "#/definitions/image" },
         "waf":      { "$ref": "#/definitions/image" }
+      }
+    },
+
+    "frontend": {
+      "description": "Which frontend the release runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "nextjs runs the Next.js frontend; astro runs the static Astro site (images.frontend-astro); none renders no frontend at all (the release is the API alone).",
+          "type": "string",
+          "enum": ["nextjs", "astro", "none"]
+        }
       }
     },
 
@@ -167,6 +181,7 @@
       "properties": {
         "backend":    { "$ref": "#/definitions/resources" },
         "frontend":   { "$ref": "#/definitions/resources" },
+        "frontendAstro": { "$ref": "#/definitions/resources" },
         "waitForDb":  { "$ref": "#/definitions/resources" },
         "migration":  { "$ref": "#/definitions/resources" },
         "postgresql": { "$ref": "#/definitions/resources" },

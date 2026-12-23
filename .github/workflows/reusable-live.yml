@@ -2,6 +2,15 @@ name: Live
 
 on:
   workflow_call:
+    inputs:
+      nextjs:
+        description: Run the suites against the Next.js frontend.
+        type: boolean
+        default: true
+      astro:
+        description: Run the suites against the static frontend, through the edge router.
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -10,6 +19,7 @@ jobs:
   # On a pull request the job is advisory (continue-on-error); on main, tags and manual runs a failure fails the run.
   live:
     name: Live suites (full stack)
+    if: inputs.nextjs
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     continue-on-error: ${{ github.event_name == 'pull_request' }}
@@ -88,22 +98,99 @@ jobs:
       # is still taken, so no server from the stack is left listening when the step passes.
       - name: Stop the stack
         if: always()
+        run: scripts/ci/stop-stack.sh stack.pid "${BACKEND_PORT:-8000}" "${FRONTEND_PORT:-3000}" "${METRICS_PORT:-9102}"
+
+  # The same proofs for the static frontend (frontend.kind astro). The static server never proxies, so an edge router
+  # (tests/utils/edge_router.py: the chart's edge.routes, /api to the backend and the rest to the server) sits in front of
+  # both, as the Gateway does in a cluster; the router's port is the stack's public port. The server is the image itself,
+  # built into the local daemon only (no push, no login, no cache). Advisory on pull requests, like the job above.
+  live-astro:
+    name: Live suites (static frontend)
+    if: inputs.astro
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+    env:
+      FRONTEND_KIND: astro
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the pinned jq
         run: |
-          if [[ -f stack.pid ]]; then
-            pid="$(cat stack.pid)"
-            kill "$pid" 2>/dev/null || true
-            for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-            if kill -0 "$pid" 2>/dev/null; then
-              echo "::warning title=Stop the stack::the entrypoint (PID $pid) outlived its stop; killing its process group"
-              kill -KILL -- "-$pid" 2>/dev/null || true
-              sleep 2
-            fi
-          fi
-          busy=""
-          for port in "${BACKEND_PORT:-8000}" "${FRONTEND_PORT:-3000}" "${METRICS_PORT:-9102}"; do
-            [[ -z "$(ss -Htln "sport = :$port")" ]] || busy+=" $port"
-          done
-          if [[ -n "$busy" ]]; then
-            echo "::error title=Stop the stack::still listening after the stop:$busy"
-            exit 1
-          fi
+          scripts/tools.sh install jq
+          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-backend
+      - uses: ./.github/actions/setup-frontend
+        with:
+          directory: frontend-astro
+      - name: Build the static frontend image
+        timeout-minutes: 20
+        run: docker build --file Dockerfile.frontend-astro --tag frontend-astro:live .
+      - name: Install the Playwright system deps
+        timeout-minutes: 22
+        working-directory: frontend-astro
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
+      - name: Download the Playwright browser
+        timeout-minutes: 5
+        working-directory: frontend-astro
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
+      # The static server listens on FRONTEND_UPSTREAM_PORT, read-only and without capabilities, as in the cluster; the
+      # router answers on FRONTEND_PORT, so every suite that targets the frontend port goes through it.
+      - name: Start the stack
+        id: stack
+        run: |
+          export PATH="$PWD/.venv/bin:$PATH"
+          export BACKEND_URL="http://127.0.0.1:${BACKEND_PORT:-8000}"
+          # Its own process group (its PID), so the stop step can signal every server it started.
+          setsid ./infra/runtime/entrypoint.sh --mode backend --no-wait > stack.log 2>&1 &
+          echo $! > stack.pid
+          python tests/utils/wait_for_service.py "http://127.0.0.1:${BACKEND_PORT:-8000}/api/${API_VERSION:-v1}/health" 60 0.5 Backend
+          docker run --detach --name frontend-astro-live --read-only --tmpfs /tmp --cap-drop ALL --network host \
+            --env PORT="${FRONTEND_UPSTREAM_PORT:-3001}" frontend-astro:live
+          python tests/utils/wait_for_service.py "http://127.0.0.1:${FRONTEND_UPSTREAM_PORT:-3001}/healthz" 60 0.5 "Static server"
+          setsid python -m tests.utils.edge_router "${FRONTEND_PORT:-3000}" \
+            "/api=127.0.0.1:${BACKEND_PORT:-8000}" "/=127.0.0.1:${FRONTEND_UPSTREAM_PORT:-3001}" > router.log 2>&1 &
+          echo $! > router.pid
+          python tests/utils/wait_for_service.py "http://127.0.0.1:${FRONTEND_PORT:-3000}/healthz" 60 0.5 "Edge router"
+      - name: Live suites
+        timeout-minutes: 30
+        run: PUBLIC_PORT="${FRONTEND_PORT:-3000}" make live-test
+      # The CSP spec reads the policy from the live responses (E2E_TARGET_URL), so a header the server fails to send fails it.
+      - name: Browser CSP suite (Playwright)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        timeout-minutes: 15
+        working-directory: frontend-astro
+        run: E2E_TARGET_URL="http://127.0.0.1:${FRONTEND_PORT:-3000}" pnpm run test:e2e e2e/csp.spec.ts
+      - name: Upload the test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-astro-playwright-reports
+          path: |
+            frontend-astro/test-results
+            frontend-astro/playwright-report
+          retention-days: 7
+      - name: Warn that the live suite failed
+        if: failure() && github.event_name == 'pull_request'
+        run: |
+          echo '::warning title=Live suites, static frontend (advisory)::The live suite failed. It is advisory on pull requests and blocking on main and tags.'
+          echo 'live suite (static frontend) failed (advisory on PRs)' >> "$GITHUB_STEP_SUMMARY"
+      # Show the logs on failure; they hold service output only, never secrets.
+      - name: Show the stack logs
+        if: failure()
+        run: |
+          tail -n 200 stack.log || true
+          tail -n 50 router.log || true
+          docker logs --tail 100 frontend-astro-live || true
+      # The router and the container stop first, then the entrypoint's process group as in the job above; the step fails
+      # if a stack port is still taken.
+      - name: Stop the stack
+        if: always()
+        run: |
+          if [[ -f router.pid ]]; then kill "$(cat router.pid)" 2>/dev/null || true; fi
+          docker rm --force frontend-astro-live || true
+          scripts/ci/stop-stack.sh stack.pid "${BACKEND_PORT:-8000}" "${FRONTEND_PORT:-3000}" "${FRONTEND_UPSTREAM_PORT:-3001}" "${METRICS_PORT:-9102}"

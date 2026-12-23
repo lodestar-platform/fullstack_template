@@ -246,7 +246,7 @@ def test_dependency_review_is_pr_only_and_has_no_literal_licence_list() -> None:
     assert "infra/security/grant.yaml" in runs
 
 
-def test_dependency_review_exempts_only_sharps_prebuilt_libvips() -> None:
+def test_dependency_review_exempts_only_the_decided_packages() -> None:
     job = _jobs()["dependency-review"]
     (step,) = [
         s
@@ -256,10 +256,22 @@ def test_dependency_review_exempts_only_sharps_prebuilt_libvips() -> None:
     entries = [e.strip() for e in str(step["with"]["allow-dependencies-licenses"]).split(",")]
     assert all(entries), "no empty entry"
     for entry in entries:
-        assert re.fullmatch(r"pkg:npm/%40img/sharp-[a-z0-9-]+", entry), entry
+        assert re.fullmatch(r"pkg:(npm|golang)/[a-z0-9%./-]+", entry), entry  # no version, no "*"
     assert entries == sorted(entries), "sorted"
     assert len(entries) == len(set(entries)), "no duplicates"
     assert set(entries) == {
+        "pkg:golang/github.com/alecthomas/chroma/v2",
+        "pkg:golang/github.com/zeebo/blake3",
+        "pkg:golang/golang.org/x/crypto",
+        "pkg:golang/golang.org/x/net",
+        "pkg:golang/golang.org/x/sys",
+        "pkg:golang/golang.org/x/time",
+        "pkg:golang/howett.net/plist",
+        "pkg:npm/argparse",
+        "pkg:npm/caniuse-lite",
+        "pkg:npm/uri-js",
+        "pkg:npm/vscode-css-languageservice",
+        "pkg:npm/vscode-html-languageservice",
         "pkg:npm/%40img/sharp-libvips-darwin-arm64",
         "pkg:npm/%40img/sharp-libvips-darwin-x64",
         "pkg:npm/%40img/sharp-libvips-linux-arm",

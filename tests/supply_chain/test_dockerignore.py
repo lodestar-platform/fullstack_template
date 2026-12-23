@@ -13,9 +13,18 @@ from pathlib import Path
 
 import pytest
 
+from tests.utils.template_tree import kept
+
 REPO = Path(__file__).resolve().parent.parent.parent
 IGNORE = REPO / ".dockerignore"
-DOCKERFILES = ("Dockerfile.backend", "Dockerfile.frontend", "Dockerfile.waf")
+DOCKERFILES = kept(
+    (
+        "Dockerfile.backend",
+        "Dockerfile.frontend",
+        "Dockerfile.frontend-astro",
+        "Dockerfile.waf",
+    )
+)
 
 # Patterns every image build must have (a missing one lets a host file into the build context).
 REQUIRED = {

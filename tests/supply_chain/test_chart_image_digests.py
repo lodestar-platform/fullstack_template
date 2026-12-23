@@ -1,7 +1,8 @@
 """Every third-party image the chart references is pinned by digest, and Renovate sees each pin.
 
-The repository's own images (images.backend, images.frontend, images.waf) get their digests from the
-release at deploy time (scripts/ci/deploy-env.sh), so they are the only ones without one here.
+The repository's own images (images.backend, images.frontend, images.frontend-astro, images.waf)
+get their digests from the release at deploy time (scripts/ci/deploy-env.sh), so they are the only
+ones without one here.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent.parent
 CHART = ROOT / "charts" / "your-service-name"
 VALUES_FILES = [CHART / "values.yaml", *sorted(CHART.glob("values.*.yaml"))]
-RELEASE_IMAGES = {"images.backend", "images.frontend", "images.waf"}
+RELEASE_IMAGES = {"images.backend", "images.frontend", "images.frontend-astro", "images.waf"}
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 INLINE = re.compile(r"^[a-z0-9][\w./-]*:[\w][\w.-]*@sha256:[0-9a-f]{64}$")
 

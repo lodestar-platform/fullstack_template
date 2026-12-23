@@ -9,7 +9,8 @@ tests/k8s). It talks to fst only, through .local/kind/kubeconfig, and refuses an
 For the module's run it upgrades the release with ``cspReporting.enabled`` (as the deployer,
 ``--reuse-values``) and rolls it back after, on every exit path (_kube.upgraded), so the steps after
 it see the release as kind-deploy left it. Through scripts/ci/kind-forward.sh's public forward
-(frontend, WAF, backend) it runs one Playwright spec (frontend/e2e/csp-report.spec.ts) with a fresh
+(frontend, WAF, backend; with the static frontend, the edge router) it runs one Playwright spec (the
+release's frontend's e2e/csp-report.spec.ts) with a fresh
 marker in the page's path and finds the backend's warning for that violation in the backend Pods'
 logs; then it checks the WAF's report-route exception stays narrow: each request outside it is 403.
 """
@@ -77,6 +78,12 @@ def kube() -> Iterator[Kube]:
         yield guarded
 
 
+def _site() -> str:
+    """The folder of the release's frontend: its spec and its Playwright."""
+    cmd = [*helm_as_deployer(), "get", "values", RELEASE, "-n", NAMESPACE, "-a", "-o", "json"]
+    return "frontend-astro" if json.loads(_run(cmd))["frontend"]["kind"] == "astro" else "frontend"
+
+
 def test_a_browser_csp_violation_is_logged_by_the_backend(kube: Kube) -> None:
     marker = f"fst{secrets.token_hex(8)}"
     started = time.time()
@@ -87,7 +94,7 @@ def test_a_browser_csp_violation_is_logged_by_the_backend(kube: Kube) -> None:
         "CSP_REPORT_MARKER": marker,
         "XDG_STATE_HOME": str(ROOT / ".tools/pnpm/state"),
     }
-    done = subprocess.run(cmd, cwd=ROOT / "frontend", env=env, check=False)
+    done = subprocess.run(cmd, cwd=ROOT / _site(), env=env, check=False)
     print(f"playwright: rc {done.returncode}, {time.time() - started:.0f}s")
     assert done.returncode == 0, "the browser's report was not delivered (the spec's output above)"
     selector = f"app.kubernetes.io/component=backend,app.kubernetes.io/instance={RELEASE}"

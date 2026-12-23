@@ -17,6 +17,7 @@ import yaml
 
 from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._workflows import REPO, workflow
+from tests.utils.template_tree import HAS_ASTRO, needs_astro
 
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 
@@ -52,7 +53,15 @@ def test_ci_calls_it_on_pull_requests_behind_its_path_filter_with_the_base_commi
 
 def test_the_path_filter_covers_the_chart_the_bootstrap_and_the_images(tmp_path: Path) -> None:
     deployed = ("charts/x", "infra/k8s/bootstrap/x", "scripts/kind-deploy.sh", "Dockerfile.waf")
-    hits = (*deployed, "src/x.py", "frontend/x", "tools/kind-nodes.tsv", ".github/ci.yml")
+    hits = (
+        *deployed,
+        "src/x.py",
+        "frontend/x",
+        "frontend-astro/x",
+        "tests/contracts/frontend.yaml",
+        "tools/kind-nodes.tsv",
+        ".github/ci.yml",
+    )
     answers = outputs_for(tmp_path, [*hits, "wiki/infrastructure.md"])
     for path in hits:
         assert answers[path]["kind"] == "true", path
@@ -116,7 +125,8 @@ def _entries() -> list[dict[str, Any]]:
 
 
 def _leg_suites(leg: str) -> list[str]:
-    return [x for e in _entries() if e["leg"] == leg for x in e["suites"]]
+    # The Next.js jobs: the static frontend's job names its frontend.
+    return [x for e in _entries() if e["leg"] == leg and "frontend" not in e for x in e["suites"]]
 
 
 def _where(suite: str) -> set[tuple[str, str]]:
@@ -139,6 +149,8 @@ NEWEST_SUITES_BEFORE_SPLIT = [
     "external-secrets",
     "zap",
 ]
+# The static frontend's job (the newest leg): the suites that differ by frontend.
+ASTRO_SUITES = ["live", "e2e", "csp", "shutdown", "rolling"]
 FLOOR_SUITES = ["live", "smoke", "shutdown", "admission", "migration", "first-install"]
 # Each suite's step, in the file's order.
 SUITE_STEPS = {
@@ -147,6 +159,7 @@ SUITE_STEPS = {
     "e2e": "Frontend live suite",
     "csp": "CSP reports",
     "shutdown": "Graceful shutdown",
+    "rolling": "Rolling update",
     "migration": "Migration lifecycle",
     "first-install": "Failed first install",
     "deploy-env": "Deploy script",
@@ -164,7 +177,7 @@ def test_one_leg_per_pinned_node_image() -> None:
     assert "leg" not in _kind()["strategy"]["matrix"]
     assert _kind()["strategy"]["fail-fast"] is False
     for entry in _entries():
-        assert set(entry) == {"leg", "group", "suites"}, entry
+        assert set(entry) - {"frontend"} == {"leg", "group", "suites"}, entry
 
 
 def test_the_newest_groups_run_every_newest_suite_each_in_exactly_one_group() -> None:
@@ -177,6 +190,22 @@ def test_the_floor_groups_run_the_floor_suites_each_in_exactly_one_group() -> No
     suites = _leg_suites("floor")
     assert sorted(suites) == sorted(FLOOR_SUITES)
     assert len(suites) == len(set(suites))
+
+
+@needs_astro
+def test_one_newest_job_runs_the_static_frontend_and_the_others_keep_nextjs() -> None:
+    astro = [e for e in _entries() if "frontend" in e]
+    assert [(e["leg"], e["group"], e["frontend"]) for e in astro] == [("newest", "astro", "astro")]
+    assert astro[0]["suites"] == ASTRO_SUITES
+    assert _where("rolling") == {("newest", "astro")}
+    env = _kind()["env"]
+    assert env["KIND_FRONTEND"] == "${{ matrix.frontend || 'nextjs' }}"
+    folder = "matrix.frontend == 'astro' && 'frontend-astro' || 'frontend'"
+    assert env["FRONTEND_DIR"] == "${{ " + folder + " }}"
+    assert _step_named("Rolling update")["run"] == "make kind-rolling-update-test"
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8")
+    assert "$(if $(KIND_FRONTEND),--frontend $(KIND_FRONTEND))" in makefile
+    assert "$(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend)" in makefile
 
 
 def test_every_suite_has_one_step_in_file_order_gated_on_its_membership() -> None:
@@ -308,7 +337,8 @@ def test_playwright_is_installed_as_the_live_workflow_installs_it() -> None:
         step = _step(name)
         theirs = next(s for s in live if s.get("name") == name)
         assert step["run"] == theirs["run"]
-        assert step["working-directory"] == theirs["working-directory"] == "frontend"
+        assert theirs["working-directory"] == "frontend"
+        assert step["working-directory"] == "${{ env.FRONTEND_DIR }}"
     assert "node" in next(ln for ln in _runs().splitlines() if "scripts/tools.sh install" in ln)
     only = "contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')"
     for name in (
@@ -319,7 +349,9 @@ def test_playwright_is_installed_as_the_live_workflow_installs_it() -> None:
         ),
     ):
         assert _step(name)["if"] == only, name
-    assert _where("e2e") | _where("csp") == {("newest", "live")}
+    assert _where("e2e") | _where("csp") == {("newest", "live")} | (
+        {("newest", "astro")} if HAS_ASTRO else set()
+    )
 
 
 def test_zap_is_advisory_last_and_always_reports() -> None:

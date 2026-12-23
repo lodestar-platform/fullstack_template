@@ -1,0 +1,66 @@
+---
+import '../styles/globals.css';
+import { DOCS_PATH } from '../static-paths';
+
+interface Props {
+  title?: string;
+}
+
+const { title = 'Your Service Name' } = Astro.props;
+const path = Astro.url.pathname;
+const links = [
+  { href: '/', label: 'Home', active: path === '/' },
+  { href: '/items', label: 'Items', active: path.startsWith('/items') },
+  { href: DOCS_PATH, label: 'API Docs', active: false },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Frontend UI for Your Service Name" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-sm focus:bg-buttonPrimary focus:px-4 focus:py-2 focus:text-white"
+    >
+      Skip to content
+    </a>
+    <header class="border-b border-borderStrong bg-surfaceStrong/90 backdrop-blur-md">
+      <nav
+        aria-label="Main"
+        class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1 gap-y-1 px-4 py-2 sm:px-6 sm:py-3"
+      >
+        <a href="/" class="mr-auto flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded-md">
+          <span class="text-base font-semibold text-textPrimary tracking-tight">
+            Your Service Name
+          </span>
+        </a>
+        <div class="order-last flex w-full items-center gap-1 sm:order-none sm:w-auto">
+          {links.map((link) => (
+            <a
+              href={link.href}
+              class:list={[
+                'flex min-h-9 items-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                link.active
+                  ? 'bg-surfaceWeak text-textPrimary'
+                  : 'text-textSecondary hover:bg-surfaceWeak hover:text-textPrimary',
+              ]}
+              aria-current={link.active ? 'page' : undefined}
+            >
+              <span>{link.label}</span>
+            </a>
+          ))}
+        </div>
+      </nav>
+    </header>
+    <main id="main" class="mx-auto max-w-6xl px-6 py-6">
+      <slot />
+    </main>
+  </body>
+</html>

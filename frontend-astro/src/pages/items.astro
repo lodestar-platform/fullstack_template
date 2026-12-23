@@ -1,0 +1,19 @@
+---
+import ItemsApp from '../components/ItemsApp';
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Items - Your Service Name">
+  <div class="space-y-6">
+    <header>
+      <h1 class="text-2xl font-semibold text-textPrimary">Items</h1>
+      <p class="mt-1 text-textPrimary">
+        Manage items with full CRUD operations (PostgreSQL-backed).
+      </p>
+    </header>
+    <noscript>
+      <p class="panel text-textPrimary">This page needs JavaScript to list and edit items.</p>
+    </noscript>
+    <ItemsApp client:load />
+  </div>
+</Base>

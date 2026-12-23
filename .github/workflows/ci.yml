@@ -35,6 +35,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      frontend_astro: ${{ steps.filter.outputs.frontend_astro }}
       pins: ${{ steps.filter.outputs.pins }}
       images: ${{ steps.filter.outputs.images }}
       kind: ${{ steps.filter.outputs.kind }}
@@ -75,6 +76,14 @@ jobs:
     uses: ./.github/workflows/reusable-frontend.yml
     with:
       frontend-changed: ${{ needs.changes.outputs.frontend == 'true' }}
+
+  # The static Astro site. The OpenAPI drift check (in the frontend job) covers its copy of the API types too.
+  frontend-astro:
+    needs: changes
+    if: needs.changes.outputs.frontend_astro == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-frontend-astro.yml
 
   # Blocking. A pull request checks only the pin rows it changed, and only when a pin file or the refresh script
   # changed; main and the weekly pins-drift.yml check every row. Red after a version bump by design: run `make pins-refresh`.
@@ -126,13 +135,17 @@ jobs:
     uses: ./.github/workflows/reusable-docs-site.yml
 
   # The full stack runs when either side changed; it is advisory on pull requests and blocking on main and tags.
-  # It waits for the gates above, but a skipped gate does not stop it.
+  # It waits for the gates above, but a skipped gate does not stop it. A backend change runs it for both frontends;
+  # a change to one frontend runs only that frontend's suites.
   live:
-    needs: [changes, backend, frontend]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true') }}
+    needs: [changes, backend, frontend, frontend-astro]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.frontend_astro == 'true') }}
     permissions:
       contents: read
     uses: ./.github/workflows/reusable-live.yml
+    with:
+      nextjs: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' }}
+      astro: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend_astro == 'true' }}
 
   # Always runs (no paths gate). The grants are the union of what security.yml's jobs need.
   security:
@@ -316,7 +329,7 @@ jobs:
       - name: Install the pinned tools
         if: steps.detect.outputs.template == 'true'
         run: |
-          scripts/tools.sh install uv helm4 helm-unittest yq jq node pnpm promtool crd-sources bats shellcheck shfmt
+          scripts/tools.sh install uv helm4 helm-unittest yq jq node pnpm promtool crd-sources bats shellcheck shfmt actionlint lychee
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       # The adoption sorts and formats the renamed Python with this tree's ruff, from the lock.
       - name: Install this tree's backend from its lock
@@ -370,6 +383,12 @@ jobs:
         run: |
           make chart-unittest
           .tools/bin/helm lint charts/*/
+      # The static frontend can be removed: the commands of wiki/frontend-choice.md on a clone of the copy, then
+      # its workflow, chart, image-matrix and script checks. An adopter's copy of this job stops at `detect`.
+      - name: The copy without the static frontend
+        if: steps.detect.outputs.template == 'true'
+        timeout-minutes: 15
+        run: bash scripts/ci/remove-astro-check.sh "$RUNNER_TEMP/adopted"
       - id: pin
         if: steps.detect.outputs.template == 'true'
         run: echo "node-version=$(awk -F'"' '$2=="core:node"{print $4}' mise.toml)" >> "$GITHUB_OUTPUT"
@@ -382,7 +401,7 @@ jobs:
         if: steps.detect.outputs.template == 'true'
         working-directory: ${{ runner.temp }}/adopted/frontend
         run: |
-          node scripts/check-pnpm-version.mjs
+          node ../scripts/ci/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
           pnpm run lint
           pnpm run typecheck
@@ -404,7 +423,7 @@ jobs:
         if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
         working-directory: ${{ runner.temp }}/adopted/docs-site
         run: |
-          node ../frontend/scripts/check-pnpm-version.mjs
+          node ../scripts/ci/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
       - name: Install the Playwright system deps
         if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
@@ -519,7 +538,7 @@ jobs:
 
   # One of the two required status checks (the other is pr-title.yml's job, which a title edit re-runs). Path-filtered jobs that are skipped and the matrix legs of the reusable
   # workflows have no stable check names, so the branch ruleset requires this job instead (see
-  # wiki/github-repository-settings.md). Only backend, frontend, live, pins, docs-site, renovate and local-loop may be skipped, and only on a pull
+  # wiki/github-repository-settings.md). Only backend, frontend, frontend-astro, live, pins, docs-site, renovate and local-loop may be skipped, and only on a pull
   # request (their path filter); image-plan, images and kind may be skipped on any event (they run on pull
   # requests only, behind their path filters), but never fail; everything else (api-compat included) must succeed, and so must `changes`, or the filter never ran.
   # On a pull request merged into the default branch nothing runs and this job is skipped (a skipped job passes a
@@ -530,7 +549,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    needs: [changes, chart, backend, frontend, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site, renovate, local-loop]
+    needs: [changes, chart, backend, frontend, frontend-astro, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site, renovate, local-loop]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -552,7 +571,7 @@ jobs:
             | select(
                 if $k == "live" and $ev == "pull_request" then false
                 elif ($k == "image-plan" or $k == "images" or $k == "kind") then ($r != "success" and $r != "skipped")
-                elif ($k == "backend" or $k == "frontend" or $k == "pins" or $k == "docs-site" or $k == "renovate" or $k == "local-loop") and $ev == "pull_request" then ($r != "success" and $r != "skipped")
+                elif ($k == "backend" or $k == "frontend" or $k == "frontend-astro" or $k == "pins" or $k == "docs-site" or $k == "renovate" or $k == "local-loop") and $ev == "pull_request" then ($r != "success" and $r != "skipped")
                 else $r != "success" end)
             | "\($k)=\($r)"' <<<"$NEEDS")"
           if [[ -n "$bad" ]]; then

@@ -195,13 +195,16 @@ UNSAFE_ENV=(
   CLOUDFLARE_API_KEY DOCKER_AUTH_CONFIG DOCKER_PASSWORD NPM_TOKEN NODE_AUTH_TOKEN UV_PUBLISH_TOKEN VAULT_TOKEN BAO_TOKEN
 )
 
-# Jobs of ci.yml that a local replay cannot run, with the reason (shown in the plan). Each name must be a job of ci.yml.
+# Jobs of ci.yml that a local replay cannot run, with the reason (shown in the plan). Each name must be a job of ci.yml, or
+# CALLER/JOB of a reusable workflow it calls: a group run leaves that job out.
 NO_TABLE=(
   "changes|answered by scripts/ci/changes.sh, not run"
   "renovate|starts the Renovate container (Docker)"
   "images|builds the images with Docker"
   "kind|runs a kind cluster (Docker)"
   "local-loop|runs a kind cluster (Docker)"
+  "frontend-astro/lighthouse|builds the static server's image with Docker"
+  "live/live-astro|builds the static server's image with Docker"
   "ci-ok|only sums up the other jobs"
 )
 
@@ -593,7 +596,7 @@ def unsafe_in($path; $o): if ($o | type) == "string" then
 def unsafe($u): $u.job as $j | [unsafe_in("container"; $j.container),
   (if ($j.services | type) == "object" then ($j.services | to_entries[] | unsafe_in("services." + .key; .value)) else unsafe_in("services"; $j.services) end),
   (if $u.nested and $j.uses != null then "uses (a called workflow that calls another)" else empty end)] | join(", ");
-def chosen($j): [($j.if // "" | tostring | scan("needs\\.changes\\.outputs\\.([a-z]+)") | .[0]) | select($ans[.] == "true")] | unique;
+def chosen($j): [($j.if // "" | tostring | scan("needs\\.changes\\.outputs\\.([a-z_]+)") | .[0]) | select($ans[.] == "true")] | unique;
 def bymatrix: sort_by(.job | (capture("-(?<n>[0-9]+)$") // {n: "0"}) | .n | tonumber);
 def own($id): [$res[] | select(.jobID == $id and (.job | split("/") | length) == 2)] | bymatrix;
 def legs($caller; $id): [$res[] | select(.jobID == $id and (.job | split("/") | length) == 3 and (.job | split("/")[0]) == $caller)] | bymatrix;
@@ -615,12 +618,12 @@ units | . as $u
   (if ($found | length) == 0 then "MISSING\t" + $u.name
   else $found[] | . as $r
     | ($u.name + (if ($r.matrix // {} | length) > 0 then " (" + ($r.matrix | to_entries[0].value | tostring) + ")" else "" end)) as $label
-    | (if ($u.nested | not) and ($no[$u.id] != null) then "" else unsafe($u) end) as $uns
+    | (if $no[$u.name] != null then "" else unsafe($u) end) as $uns
     | why($u) as $w
     | if $r.jobResult == "failure" then "MISSING\t" + $label
       elif $r.jobResult == "skipped" then
         "ROW\t" + $label + "\tskipped\t" + (if ($u.job.if // null) != null then cond($u.job) else cond($u.callerJob) end)
-      elif ($u.nested | not) and ($no[$u.id] != null) then "ROW\t" + $label + "\tno\t" + $no[$u.id]
+      elif $no[$u.name] != null then "ROW\t" + $label + "\tno\t" + $no[$u.name]
       elif $uns != "" then "ROW\t" + $label + "\tno\trefused: " + $uns + " would give the job something of this computer"
       elif $w != "" then "ROW\t" + $label + "\tpartly\t" + $w
       else "ROW\t" + $label + "\tyes\t" + (chosen($u.callerJob) | if length > 0 then join(", ") else "always" end) end
@@ -952,6 +955,12 @@ write_run_workflow() {
   fi
   if [[ -z "${nested}" ]]; then
     CALLER_NAME="${name}" yq '.name = strenv(CALLER_NAME)' "${src}" >"${lib}" || return 4
+    local e
+    for e in "${NO_TABLE[@]}"; do
+      [[ "${e%%|*}" == "${caller}/"* ]] || continue
+      e="${e%%|*}"
+      JOB="${e#*/}" yq -i 'del(.jobs[strenv(JOB)])' "${lib}" || return 4
+    done
   else
     has="$(NESTED="${nested}" yq '.jobs | has(strenv(NESTED))' "${src}")" || return 4
     if [[ "${has}" != true ]]; then

@@ -3,7 +3,7 @@
 // pnpm itself does not refuse another version (pnpm-workspace.yaml's `pmOnFail: ignore`, which keeps the lockfile one YAML
 // document for GitHub's dependency graph), so this check is what enforces it: every CI job and the image build run it
 // before they install (tests/supply_chain/test_pnpm_config.py).
-// Run from the frontend or the docs-site directory: node scripts/check-pnpm-version.mjs
+// Run from a project directory (frontend, frontend-astro, docs-site): node ../scripts/ci/check-pnpm-version.mjs
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

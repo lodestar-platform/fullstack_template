@@ -26,9 +26,10 @@ import pytest
 import yaml
 
 from tests.supply_chain._pins import pin
+from tests.utils.template_tree import kept
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-PROJECTS = ("frontend", "docs-site")
+PROJECTS = kept(("frontend", "frontend-astro", "docs-site"))
 DOC = (ROOT / "wiki/frontend-deployment.md").read_text(encoding="utf-8")
 NAME = r"(?:@[a-z0-9~._-]+/)?[a-z0-9~._-]+"
 EXACT = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
@@ -36,7 +37,11 @@ BARE = re.compile(NAME)
 PINNED = re.compile(rf"({NAME})@({EXACT})")
 # Reviewed trust-policy exceptions, each with its reason in the project's pnpm-workspace.yaml and in
 # wiki/frontend-deployment.md. A new entry is a review: add it here too.
-REVIEWED_TRUST = {"frontend": ["chromium-bidi@157.0.8090-0"], "docs-site": []}
+REVIEWED_TRUST = {
+    "frontend": ["chromium-bidi@157.0.8090-0"],
+    "frontend-astro": ["chromium-bidi@157.0.8090-0"],  # the same reviewed line, via @lhci/cli
+    "docs-site": [],
+}
 # An exclusion from the 7-day floor: "- name@x.y.z  # published YYYY-MM-DD; <reason>".
 AGE_EXCLUDE = re.compile(
     rf"^\s+- '?({NAME}@{EXACT})'?\s+# published (\d{{4}}-\d{{2}}-\d{{2}}); (\S.*)$"
@@ -272,7 +277,7 @@ def _check_pnpm(tmp_path: Path, version: str) -> subprocess.CompletedProcess[str
     fake.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
     fake.chmod(0o755)
     return subprocess.run(
-        [str(node), "scripts/check-pnpm-version.mjs"],
+        [str(node), "../scripts/ci/check-pnpm-version.mjs"],
         cwd=ROOT / "frontend",
         env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
         capture_output=True,
@@ -352,7 +357,7 @@ def test_every_ci_install_runs_the_version_check_first() -> None:
             for step in steps:
                 checked = checked or step.get("uses") == "./.github/actions/setup-frontend"
                 for line in str(step.get("run", "")).splitlines():
-                    checked = checked or "scripts/check-pnpm-version.mjs" in line
+                    checked = checked or "check-pnpm-version.mjs" in line
                     if "pnpm install" in line:
                         seen += 1
                         assert checked, (path.name, step.get("name"))

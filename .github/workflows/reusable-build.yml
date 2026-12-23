@@ -253,10 +253,25 @@ jobs:
           bash infra/security/tools-install.sh syft "$(yq -r '.tools.syft' infra/security/config.yaml)" "${RUNNER_TEMP}/bin"
           echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
       - name: Generate the CycloneDX SBOM by digest
+        env:
+          # The scanner lists no npm package from a lockfile by default. The static frontend carries its pruned lockfile
+          # at /usr/share/sbom/site/ for this (Dockerfile.frontend-astro); no other image has a lockfile outside node_modules.
+          SYFT_SELECT_CATALOGERS: "+javascript-lock-cataloger"
         run: |
           bash infra/security/sbom-generate.sh -q -O "${SEC_OUTPUT_DIR}" \
             -s "parts/${IMAGE_ID}.${SLUG}.scan.env" -d "parts/${IMAGE_ID}.${SLUG}.digest.env"
+          # config.yaml names the service with an underscore (it cannot hold a hyphen): name the file by the image id.
+          if [[ "${IMAGE_ID}" == *-* ]]; then
+            mv "${SEC_OUTPUT_DIR}/sbom/${IMAGE_ID//-/_}.image.sbom.cdx.json" "${SEC_OUTPUT_DIR}/sbom/${IMAGE_ID}.image.sbom.cdx.json"
+          fi
           test -s "${SEC_OUTPUT_DIR}/sbom/${IMAGE_ID}.image.sbom.cdx.json"
+          # The static frontend's pages hold npm packages that only its lockfile names. If syft stops reading that file,
+          # it only warns into the quiet log and the SBOM would hold the Go modules alone: fail instead.
+          if [[ "${IMAGE_ID}" == "frontend-astro" ]]; then
+            jq -e '[.components[]? | select((.purl // "") | startswith("pkg:npm/"))] | length > 0' \
+              "${SEC_OUTPUT_DIR}/sbom/${IMAGE_ID}.image.sbom.cdx.json" > /dev/null \
+              || { echo "::error::the SBOM of ${IMAGE_ID} lists no npm package: syft did not read its lockfile"; exit 1; }
+          fi
           echo "- SBOM: \`${IMAGE_ID}.image.sbom.cdx.json\` (CycloneDX, ${SLUG})" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

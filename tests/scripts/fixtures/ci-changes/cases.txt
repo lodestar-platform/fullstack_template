@@ -1,7 +1,7 @@
-# One case per merged change of the template: its answers (backend frontend pins images kind docs renovate),
+# One case per merged change of the template: its answers (backend frontend frontend_astro pins images kind docs renovate),
 # then its paths, each with a mark: M changed, A added, D deleted, R renamed (old, a tab, new).
 
-case true false false false false true false
+case true false false false false false true false
 M AGENTS.md
 M CHANGELOG.md
 M agent/skills/add-supply-chain-scanner/references/script-side.md
@@ -13,7 +13,7 @@ M infra/security/tools-install.sh
 M tests/supply_chain/test_ci_hardening.py
 M tests/supply_chain/test_vex_statements.py
 
-case true false false false false true false
+case true false false false false false true false
 M AGENTS.md
 M CHANGELOG.md
 M infra/security/local/tests/verify-image-digest-paths.bats
@@ -21,7 +21,7 @@ M infra/security/verify-image-digest.sh
 M tests/scripts/test_no_early_exit_pipes.py
 M tests/supply_chain/test_vex_statements.py
 
-case true true false true true true false
+case true true true false true true true false
 M CHANGELOG.md
 M infra/adapt/replace-service-name.sh
 M scripts/ci/hook-run.sh
@@ -29,14 +29,14 @@ M tests/scripts/deprecated-script-names.bats
 M tests/scripts/hook-run.bats
 M tests/scripts/replace-service-name-flags.bats
 
-case true true false true true true false
+case true true true false true true true false
 M CHANGELOG.md
 M scripts/ci/deploy-verify.sh
 M scripts/kind-deploy.sh
 M tests/scripts/deploy-verify.bats
 M tests/scripts/kind-deploy.bats
 
-case true true true true true true false
+case true true true true true true true false
 M CHANGELOG.md
 M scripts/ci/deploy-verify.sh
 M scripts/ci/hadolint.sh
@@ -49,14 +49,14 @@ M tests/scripts/fixtures/docker-stub.sh
 M tests/scripts/hadolint-script.bats
 M tests/scripts/image-checks-local.bats
 
-case true true false true true true false
+case true true true false true true true false
 M CHANGELOG.md
 M scripts/README.md
 M scripts/secrets.sh
 M tests/scripts/secrets.bats
 M wiki/local-development-minikube.md
 
-case true true false true true true false
+case true true true false true true true false
 M CHANGELOG.md
 M scripts/README.md
 M scripts/secrets.sh
@@ -65,22 +65,22 @@ M tests/scripts/secrets.bats
 M wiki/local-development-minikube.md
 M wiki/operations-runbook.md
 
-case true true true true true true false
+case true true true true true true true false
 M CHANGELOG.md
 M scripts/github-settings.sh
 M tests/scripts/github-settings.bats
 
-case true true false true true true false
+case true true true false true true true false
 M CHANGELOG.md
 M scripts/rebuild-and-roll.sh
 M tests/scripts/rebuild-and-roll.bats
 
-case true true false true true true false
+case true true true false true true true false
 M CHANGELOG.md
 M scripts/swagger-ui-sri.sh
 M tests/scripts/swagger-ui-sri.bats
 
-case true true true true true true false
+case true true true true true true true false
 A .editorconfig
 M .github/workflows/ci.yml
 A .shellcheckrc
@@ -95,7 +95,7 @@ M tests/scripts/shell-lint.bats
 M tests/supply_chain/test_workflows_backend.py
 M tests/supply_chain/test_workflows_postgres.py
 
-case true true true true true true false
+case true true true true true true true false
 M .github/workflows/reusable-build.yml
 M .github/workflows/reusable-chart-release.yml
 M CHANGELOG.md
@@ -103,7 +103,7 @@ A tests/supply_chain/test_workflows_verify_retry.py
 M wiki/security.md
 M wiki/troubleshooting.md
 
-case true true true true true true false
+case true true true true true true true false
 M .github/workflows/ci.yml
 M .github/workflows/reusable-kind.yml
 M .github/workflows/reusable-pins.yml
@@ -111,24 +111,24 @@ M CHANGELOG.md
 M tests/supply_chain/test_workflows_frontend.py
 A tests/supply_chain/test_workflows_git_network.py
 
-case true false false false false false false
+case true false false false false false false false
 A infra/security/local/tests/secret-sentinels.bats
 A tests/scripts/secret-sentinels.bats
 
-case true true false true true true true
+case true true true false true true true true
 M CHANGELOG.md
 M scripts/render-admission-policy.sh
 M scripts/renovate-local.sh
 A tests/scripts/render-admission-policy.bats
 M tests/scripts/renovate-local.bats
 
-case true false false false true true false
+case true false false false false true true false
 M CHANGELOG.md
 M charts/your-service-name/files/pg-client-lib.sh
 M charts/your-service-name/tests/db_secret_files_test.yaml
 M tests/scripts/pg-client-lib.bats
 
-case true true false false true true false
+case true true true false false true true false
 M CHANGELOG.md
 M Makefile
 M infra/security/local/README.md
@@ -137,11 +137,11 @@ M infra/security/local/tests/clean.bats
 M wiki/make-targets.md
 M wiki/troubleshooting.md
 
-case true false true true true true false
+case true false false true true true true false
 M CHANGELOG.md
 M Dockerfile.frontend
 
-case true true true true true true true
+case true true true true true true true true
 M .github/pull_request_template.md
 M .github/workflows/ci.yml
 M .github/workflows/reusable-backend.yml
@@ -186,7 +186,7 @@ M wiki/security.md
 M wiki/template-upgrades.md
 M wiki/testing.md
 
-case true false false true true true false
+case true false false false true true true false
 M .env.example
 M CHANGELOG.md
 M charts/your-service-name/templates/NOTES.txt
@@ -203,25 +203,25 @@ M tests/scripts/entrypoint.bats
 M wiki/environment-variables.md
 M wiki/infrastructure.md
 
-case true true false true true false false
+case true true true false true true false false
 M tools/naming-exceptions.txt
 
-case true true true true true false false
+case true true true true true true false false
 M tools/requirements/pip-audit.txt
 
-case true false false false true false false
+case true false false false false true false false
 M tests/k8s/_kube.py
 M tests/supply_chain/test_kind_platform.py
 
-case true false false true true false false
+case true false false false true true false false
 M src/your_service_name/backend/db/run_migrations.py
 M tests/backend/db/test_run_migrations_states.py
 
-case true true false false true false false
+case true true true false false true false false
 M Makefile
 M tests/supply_chain/test_makefile_venv.py
 
-case true false false false false true true
+case true false false false false false true true
 M renovate.json5
 M tests/supply_chain/test_renovate_config.py
 M wiki/adr/0043-mise-for-the-developer-toolchain.md
@@ -229,12 +229,12 @@ M wiki/changelog.md
 M wiki/getting-started.md
 M wiki/security.md
 
-case true false false false true false true
+case true false false false false true false true
 M deploy/policies/test/kyverno-values.yaml
 M renovate.json5
 M tests/supply_chain/test_admission_policy.py
 
-case true false false true true true true
+case true false false false true true true true
 M .devcontainer/devcontainer.json
 M CONTRIBUTING.md
 M README.md
@@ -246,12 +246,23 @@ M wiki/changelog.md
 M wiki/getting-started.md
 M wiki/template-upgrades.md
 
-case false true false true true false false
+case false true false false true true false false
 M frontend/e2e/items-workflow.spec.ts
 M frontend/e2e/smoke.spec.ts
 M frontend/lib/config.ts
 M frontend/src/test/mocks/handlers.ts
 
-case true false false false false false true
+case true false false false false false false true
 M renovate.json5
 M tests/supply_chain/test_renovate_config.py
+
+# The static site's inputs start the kind job too (answers by hand from the paths).
+case false false true false true true false false
+M frontend-astro/astro.config.mjs
+
+case true false true false true true false false
+M tests/contracts/frontend.yaml
+
+# The pnpm version check, shared by every project, lives under scripts/ci (answers by hand from the path).
+case true true true false true true true false
+M scripts/ci/check-pnpm-version.mjs

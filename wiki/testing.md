@@ -135,10 +135,28 @@ Tests against a **running backend** (and optionally full stack):
 |-----------|--------------|
 | `test_items_live.py` | Full CRUD against running backend |
 | `test_full_stack.py` | Health, docs, OpenAPI, security headers, full workflow |
+| `test_header_set.py` | The final response headers per layer, on the wire, for both frontends; the values come from [`tests/contracts/frontend.yaml`](../tests/contracts/frontend.yaml) |
+| `test_static_frontend.py` | Static frontend only: the probe path, the `/items` redirect, and every other spelling of a path (`//items`, `/./items`, `/%69tems`, a path over 8 KiB): it carries every header or is not served |
+| `test_identity_past_edge.py` | A forged identity header through the edge router gets 401 in gateway mode (own backend; a listed proxy is the control) |
 
 **Markers**: `@pytest.mark.live`
 
 **Requirements**: Running backend (or full stack via Compose)
+
+**The static frontend** (`FRONTEND_KIND=astro`, default `nextjs`): the frontend port is the test-only edge router
+([`tests/utils/edge_router.py`](../tests/utils/edge_router.py)) in front of the backend and the static image, which never
+proxies. Start the stack, then run the suite:
+
+```bash
+docker build --file Dockerfile.frontend-astro --tag frontend-astro:live .
+./infra/runtime/entrypoint.sh --mode backend --no-wait &
+docker run --detach --name frontend-astro-live --read-only --tmpfs /tmp --cap-drop ALL --network host --env PORT=3001 frontend-astro:live
+python -m tests.utils.edge_router 3000 /api=127.0.0.1:8000 /=127.0.0.1:3001 &
+FRONTEND_KIND=astro PUBLIC_PORT=3000 make live-test
+cd frontend-astro && E2E_TARGET_URL=http://127.0.0.1:3000 pnpm run test:e2e e2e/csp.spec.ts
+```
+
+`test_static_files.py` and the Next.js-only header tests skip for `astro`.
 
 **Run**:
 ```bash
@@ -213,6 +231,16 @@ Browser automation tests:
 **Run**:
 ```bash
 cd frontend && pnpm run test:e2e
+```
+
+The static site (`frontend-astro/`) has the same specs, and `e2e/csp.spec.ts` besides: every page (`/`, `/items`, a
+missing page) in the light and the dark theme must show no `securitypolicyviolation` and no console message of any type
+that names the policy. Against `astro preview`, which sends no header, the spec gives each page the policy the build wrote
+for the server; with `E2E_TARGET_URL` set it runs against a live stack and reads the policy from the responses. A self-check
+shows the watcher fails when the policy forbids what the page needs.
+
+```bash
+cd frontend-astro && pnpm run test:e2e
 ```
 
 ---
@@ -304,6 +332,7 @@ flowchart LR
 | `integration` | Integration twice (SQLite, then PostgreSQL with the backend started), then the contract tests, on a PostgreSQL service container |
 | `e2e` | E2E (ASGI in-process), on a PostgreSQL service container |
 | `live` (`reusable-live.yml`) | Live (starts the full stack): the backend suite, then Playwright; advisory on pull requests |
+| `live-astro` (`reusable-live.yml`) | The same live suite for the static frontend, through the edge router, and the CSP spec in the browser; advisory on pull requests |
 
 A failed run uploads its JUnit and coverage reports as an artifact (7 days).
 
@@ -318,7 +347,7 @@ A failed run uploads its JUnit and coverage reports as an artifact (7 days).
 | `integration` | The whole Vitest suite once with coverage (`pnpm run test:coverage`); blocks on the thresholds below and uploads `frontend/coverage/` on failure |
 | `playwright-list` | Playwright config validation |
 | `a11y` | axe scan of the built app (`pnpm run test:a11y`), blocking |
-| `lighthouse` | Lighthouse CI budgets (`frontend/lighthouserc.json`), advisory: findings are warnings |
+| `lighthouse` | Lighthouse CI budgets (`frontend/lighthouserc.json`), advisory: findings are warnings. The static site has the same job in `reusable-frontend-astro.yml` with `frontend-astro/lighthouserc.json` (the same budgets), run against the built image, from `frontend-astro/` with its own `@lhci/cli` |
 | `eslint`, `prettier`, `type-check`, `openapi-drift` | Lint, format, types, API-type drift |
 
 The other Playwright specs run in the `live` job, which also runs the axe spec against the full stack. The `a11y` job
@@ -424,3 +453,9 @@ cd frontend && pnpm run test:e2e
 # Frontend — whole suite with the coverage thresholds (what CI runs)
 cd frontend && pnpm run test:coverage
 ```
+
+## The static frontend on kind
+
+After `make kind-up kind-deploy KIND_FRONTEND=astro`, the suites run against the static site: `make kind-live`,
+`make kind-e2e KIND_FRONTEND=astro`, `make kind-csp-report-test`, `make kind-shutdown-test` and
+`make kind-rolling-update-test`. See [Infrastructure, Local cluster](./infrastructure.md#local-cluster-kind).

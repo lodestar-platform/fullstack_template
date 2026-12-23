@@ -96,7 +96,7 @@ def test_playwright_only_lists() -> None:
 
 def test_cache_is_keyed_on_the_lockfile() -> None:
     action = (ACTIONS / "setup-frontend" / "action.yml").read_text(encoding="utf-8")
-    assert "hashFiles('frontend/pnpm-lock.yaml')" in action
+    assert "hashFiles(format('{0}/pnpm-lock.yaml', inputs.directory))" in action
     for name, job in _jobs().items():
         uses = [str(s.get("uses", "")) for s in job["steps"]]
         assert "./.github/actions/setup-frontend" in uses, name
@@ -283,11 +283,51 @@ def test_pull_request_paths_map_to_outputs(
 
 
 @pytest.mark.parametrize(
+    ("path", "backend", "frontend", "frontend_astro"),
+    [
+        ("frontend-astro/src/pages/index.astro", False, False, True),
+        ("frontend-astro/e2e/smoke.spec.ts", False, False, True),
+        ("frontend-astro/package.json", True, False, True),
+        ("frontend-astro/pnpm-lock.yaml", True, False, True),
+        ("frontend-astro/src/lib/api/openapi.json", True, False, True),
+        ("frontend-astro/scripts/server-config.mjs", True, False, True),
+        ("frontend-astro/server/go.mod", True, False, True),
+        # What the static site's Lighthouse job builds and runs; frontend/'s pins do not matter.
+        ("Dockerfile.frontend-astro", True, False, True),
+        ("tests/utils/wait_for_service.py", True, False, True),
+        ("frontend/package.json", True, True, False),
+        ("frontend/lighthouserc.json", True, True, False),
+        ("frontend-astro/server/go.sum", True, False, True),
+        ("tests/contracts/frontend.yaml", True, False, True),
+        ("frontend/app/page.tsx", False, True, False),
+        ("Makefile", True, True, True),
+        (".github/workflows/ci.yml", True, True, True),
+        ("mise.lock", True, True, True),
+        ("docs/readme.md", False, False, False),
+    ],
+)
+def test_pull_request_paths_map_to_the_astro_output(
+    tmp_path: Path, path: str, *, backend: bool, frontend: bool, frontend_astro: bool
+) -> None:
+    """The site runs for its own folder and the shared inputs; the drift check follows its types."""
+    result = _run_filter(tmp_path, "pull_request", [path])
+    assert {k: result[k] for k in ("backend", "frontend", "frontend_astro")} == {
+        "backend": str(backend).lower(),
+        "frontend": str(frontend).lower(),
+        "frontend_astro": str(frontend_astro).lower(),
+    }
+
+
+@pytest.mark.parametrize(
     ("path", "images"),
     [
         ("Dockerfile.backend", True),
         ("src/your_service_name/main.py", True),
         ("frontend/app/page.tsx", True),
+        ("frontend-astro/server/go.mod", True),
+        ("frontend-astro/server/go.sum", True),
+        ("frontend-astro/scripts/prune-lockfile.mjs", True),
+        ("tests/contracts/frontend.yaml", True),
         ("infra/runtime/entrypoint.sh", False),
         ("scripts/ci/image-checks.sh", True),
         ("uv.lock", True),
@@ -337,6 +377,7 @@ def test_main_tags_and_dispatch_force_every_output(tmp_path: Path, event: str) -
     assert _run_filter(tmp_path, event, ["docs/readme.md"]) == {
         "backend": "true",
         "frontend": "true",
+        "frontend_astro": "true",
         "pins": "true",
         "images": "true",
         "kind": "true",
@@ -348,7 +389,17 @@ def test_main_tags_and_dispatch_force_every_output(tmp_path: Path, event: str) -
 
 def test_filter_outputs_match_the_declared_outputs() -> None:
     declared = set(workflow("ci.yml")["jobs"]["changes"]["outputs"])
-    assert declared == {"backend", "frontend", "pins", "images", "kind", "docs", "renovate", "loop"}
+    assert declared == {
+        "backend",
+        "frontend",
+        "frontend_astro",
+        "pins",
+        "images",
+        "kind",
+        "docs",
+        "renovate",
+        "loop",
+    }
 
 
 def test_integration_job_uploads_its_report_only_on_failure() -> None:
@@ -468,6 +519,7 @@ def test_the_quality_gate_tools_are_pinned_exactly() -> None:
         # PNPM_VERSION and the two PNPM_SHA256 ARGs: make pins-refresh --check holds them to the
         # lock and the release digests.
         ("Dockerfile.frontend", True),
+        ("Dockerfile.frontend-astro", True),
         ("Dockerfile.backend", False),
         ("mise.toml", True),
         ("frontend/app/page.tsx", False),
@@ -477,3 +529,23 @@ def test_pull_request_paths_map_to_the_pins_output(
     tmp_path: Path, path: str, *, pins: bool
 ) -> None:
     assert _run_filter(tmp_path, "pull_request", [path])["pins"] == str(pins).lower()
+
+
+@pytest.mark.parametrize(
+    ("page", "words"),
+    [
+        (
+            "wiki/ci-cd.md",
+            ["frontend-astro", "frontend_astro", "reusable-frontend-astro.yml", "directory"],
+        ),
+        ("wiki/github-repository-settings.md", ["frontend-astro"]),
+        ("wiki/make-targets.md", ["frontend-astro"]),
+        ("wiki/api-reference.md", ["frontend-astro/src/lib/api/"]),
+        ("wiki/frontend-architecture.md", ["frontend-astro"]),
+    ],
+)
+def test_the_docs_name_the_second_frontend(page: str, words: list[str]) -> None:
+    """The pages that list the gates, skippable jobs or API types name the site too."""
+    text = (Path(__file__).parents[2] / page).read_text(encoding="utf-8")
+    for word in words:
+        assert word in text, (page, word)

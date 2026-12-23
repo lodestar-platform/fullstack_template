@@ -40,7 +40,7 @@ UPPER_ROOT = {
 }  # fmt: skip
 UPPER_ANYWHERE = {"README.md"}
 # The tools own the names under these trees (Next.js, Astro).
-OWN_RULES = ("frontend/", "docs-site/")
+OWN_RULES = ("frontend/", "frontend-astro/", "docs-site/")
 CHECKED = {"sh", "bats", "py", "yml", "yaml", "md", "json", "toml", "tpl", "txt"}
 CHECKED |= {"tf", "hcl", "tsv", "mjs", "ts", "tsx", "mts", "cts"}  # N2.4, N6.6, N13.2
 # N2.4 and N13.2: TypeScript modules are kebab-case, components PascalCase. frontend/ and docs-site/

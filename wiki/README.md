@@ -11,7 +11,7 @@ This wiki is the complete technical reference. The [documentation site](../docs-
 | Category | Documents |
 |----------|-----------|
 | **Getting Started** | [Getting Started](./getting-started.md) · [Environment Variables](./environment-variables.md) · [Adaptation](./adaptation.md) |
-| **Architecture** | [System Overview](./architecture.md) · [Backend](./backend-architecture.md) · [Frontend](./frontend-architecture.md) · [Infrastructure](./infrastructure.md) |
+| **Architecture** | [System Overview](./architecture.md) · [Backend](./backend-architecture.md) · [Frontend](./frontend-architecture.md) · [Choosing a frontend](./frontend-choice.md) · [Infrastructure](./infrastructure.md) |
 | **API** | [API Reference](./api-reference.md) · [API lifecycle](./api-lifecycle.md) |
 | **Development** | [Developer Guide](./developer-guide.md) · [Make targets and scripts](./make-targets.md) · [Shell scripts: rules and libraries](./scripts.md) · [Code Quality](./code-quality.md) · [Database](./database.md) · [Local development on minikube](./local-development-minikube.md) · [Template upgrades](./template-upgrades.md) |
 | **Testing** | [Testing Strategy](./testing.md) |
@@ -76,6 +76,7 @@ flowchart TB
 ├── docker-compose.yml          # Local dev stack (3 long-running services plus a one-shot `migrate` job)
 ├── Dockerfile.backend          # Backend container (FastAPI + Uvicorn)
 ├── Dockerfile.frontend         # Frontend container (Next.js)
+├── Dockerfile.frontend-astro   # Static frontend container (Astro site, served by a small Caddy build)
 ├── Dockerfile.waf              # Optional WAF container (Envoy + the pinned Coraza Wasm)
 ├── Makefile                    # Development shortcuts
 ├── pyproject.toml              # Python project config (Ruff, MyPy, pytest)

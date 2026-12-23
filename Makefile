@@ -14,7 +14,7 @@
     tools-list tools-outdated tools-upgrade version-check \
     k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
     k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
-    kind-up kind-deploy kind-down kind-shutdown-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
+    kind-up kind-deploy kind-down kind-shutdown-test kind-rolling-update-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
     kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap \
     kind-loop-check \
     k8s-secrets db-backup k8s-certs \
@@ -163,9 +163,10 @@ help::
 	@echo "  k8s-certs                Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
 	@echo "  (DEPLOY_ARGS=... passes extra flags through to the operational scripts)"
 	@echo "  kind-up                  Create (or reuse) the local kind cluster fst (KIND_NODE=floor|newest)"
-	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>)"
+	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro)"
 	@echo "  kind-down                Delete the kind cluster fst and .local/kind"
 	@echo "  kind-shutdown-test       Delete a backend and a frontend Pod under load on fst: no request may fail"
+	@echo "  kind-rolling-update-test The static frontend's rolling update on fst (after KIND_FRONTEND=astro): a missing asset is a 404, not cached"
 	@echo "  kind-migration-test      The migration lifecycle on fst (install, upgrade, rollbacks, failures, TLS)"
 	@echo "  kind-first-install-test  The failed first install and its retry on fst (the one lifecycle test the target above leaves out)"
 	@echo "  kind-deploy-env-test     scripts/ci/deploy-env.sh itself on fst: install, upgrade, rollbacks, failed first install"
@@ -177,7 +178,7 @@ help::
 	@echo "  kind-csp-report-test     A browser CSP violation on the release reaches the backend's log (Playwright)"
 	@echo "  kind-live                The live suites against the release on fst (port-forwards as the deployer)"
 	@echo "  kind-smoke               The smoke test against the release's public forward on fst"
-	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst"
+	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst (KIND_FRONTEND=astro)"
 	@echo "  kind-zap                 A ZAP baseline against the release's public forward on fst (advisory)"
 	@echo "  kind-loop-check          The documented local loop on a kind cluster of its own (LOOP_REF=<ref>)"
 	@echo ""
@@ -300,22 +301,36 @@ mypy-check:
 openapi-gen:
 	$(PYTHON) -m your_service_name.backend.openapi dump --output frontend/lib/api/openapi.json
 	cd frontend && $(PNPM) run openapi-gen
+	if [ -d frontend-astro ]; then \
+		cp frontend/lib/api/openapi.json frontend-astro/src/lib/api/openapi.json && \
+		cd frontend-astro && $(PNPM) run openapi-gen; \
+	fi
 
 # Local mirror of the blocking CI `openapi-drift` job: regenerate the snapshot from the
-# backend and the types from the snapshot, and fail if either committed file is stale.
+# backend and the types from the snapshot, and fail if a committed file is stale, in either
+# frontend (each holds its own copy of both files).
 openapi-drift-check:
 	@tmp=$$(mktemp -d); \
-	$(PYTHON) -m your_service_name.backend.openapi dump --output "$$tmp/openapi.json"; \
-	if ! diff -u frontend/lib/api/openapi.json "$$tmp/openapi.json"; then \
-		echo "OpenAPI drift: frontend/lib/api/openapi.json is out of date." >&2; \
-		echo "Run 'make openapi-gen' to regenerate it from the backend." >&2; exit 1; \
-	fi; \
-	cd frontend; \
-	node_modules/.bin/openapi-typescript ./lib/api/openapi.json --output "$$tmp/types.gen.d.ts" >/dev/null 2>&1; \
-	if ! diff -u lib/api/types.gen.d.ts "$$tmp/types.gen.d.ts"; then \
-		echo "OpenAPI drift: lib/api/types.gen.d.ts is out of date." >&2; \
-		echo "Run 'pnpm run openapi-gen' to regenerate it." >&2; exit 1; \
-	fi; \
+	for project in frontend $(wildcard frontend-astro); do \
+		if [ ! -x "$$project/node_modules/.bin/openapi-typescript" ]; then \
+			echo "OpenAPI drift check: $$project has no openapi-typescript. Run 'pnpm install' in $$project." >&2; exit 1; \
+		fi; \
+	done; \
+	$(PYTHON) -m your_service_name.backend.openapi dump --output "$$tmp/openapi.json" || exit 1; \
+	for project in frontend $(wildcard frontend-astro); do \
+		if [ "$$project" = frontend ]; then api=lib/api; else api=src/lib/api; fi; \
+		if ! diff -u "$$project/$$api/openapi.json" "$$tmp/openapi.json"; then \
+			echo "OpenAPI drift: $$project/$$api/openapi.json is out of date." >&2; \
+			echo "Run 'make openapi-gen' to regenerate it from the backend." >&2; exit 1; \
+		fi; \
+		if ! ( cd "$$project" && node_modules/.bin/openapi-typescript "./$$api/openapi.json" --output "$$tmp/types.gen.d.ts" >/dev/null ); then \
+			echo "OpenAPI drift check: generating the types for $$project failed (output above)." >&2; exit 1; \
+		fi; \
+		if ! diff -u "$$project/$$api/types.gen.d.ts" "$$tmp/types.gen.d.ts"; then \
+			echo "OpenAPI drift: $$project/$$api/types.gen.d.ts is out of date." >&2; \
+			echo "Run 'pnpm run openapi-gen' in $$project to regenerate it." >&2; exit 1; \
+		fi; \
+	done; \
 	echo "OpenAPI snapshot and generated types are in sync with the backend."
 
 # -------------------------------------------------------------------
@@ -739,12 +754,13 @@ db-backup:
 # (a commit id, branch or tag; no ~ or ^).
 KIND_NODE ?= floor
 KIND_BASE ?=
+KIND_FRONTEND ?=
 
 kind-up:
 	scripts/kind-up.sh --node $(KIND_NODE)
 
 kind-deploy:
-	scripts/kind-deploy.sh $(if $(KIND_BASE),--base $(KIND_BASE))
+	scripts/kind-deploy.sh $(if $(KIND_BASE),--base $(KIND_BASE)) $(if $(KIND_FRONTEND),--frontend $(KIND_FRONTEND))
 
 kind-down:
 	scripts/kind-up.sh --delete
@@ -752,6 +768,10 @@ kind-down:
 # After kind-deploy: tests/k8s/test_graceful_shutdown.py (make test never collects tests/k8s).
 kind-shutdown-test:
 	$(PYTHON) -m pytest tests/k8s/test_graceful_shutdown.py -o addopts="" -v -s
+
+# After kind-deploy KIND_FRONTEND=astro: tests/k8s/test_rolling_update.py (it builds a second frontend image).
+kind-rolling-update-test:
+	$(PYTHON) -m pytest tests/k8s/test_rolling_update.py -o addopts="" -v -s
 
 # After kind-deploy: tests/k8s/test_migrations.py, the migration lifecycle on a release of its own
 # (one sequence, so it stops at the first failure). Every test but the failed first install, which resets its
@@ -795,7 +815,7 @@ kind-external-secrets-test:
 	$(PYTHON) -m pytest tests/k8s/test_external_secrets.py tests/k8s/test_external_secrets_switch.py -o addopts="" -v -s -x
 
 # After kind-deploy and the frontend's Playwright install: tests/k8s/test_csp_report.py (it runs
-# frontend/e2e/csp-report.spec.ts through scripts/ci/kind-forward.sh; wiki/security.md, CSP Violation Reports).
+# the release's frontend's e2e/csp-report.spec.ts through scripts/ci/kind-forward.sh; wiki/security.md, CSP Violation Reports).
 kind-csp-report-test:
 	$(PYTHON) -m pytest tests/k8s/test_csp_report.py -o addopts="" -v -s
 
@@ -808,7 +828,8 @@ kind-smoke:
 	scripts/ci/kind-forward.sh $(MAKE) smoke-test
 
 kind-e2e:
-	cd frontend && ../scripts/ci/kind-forward.sh $(PNPM) run test:e2e
+	cd $(if $(filter astro,$(KIND_FRONTEND)),frontend-astro,frontend) && ../scripts/ci/kind-forward.sh \
+	  $(if $(filter astro,$(KIND_FRONTEND)),sh -c ': "$${E2E_TARGET_URL:?the release on fst does not run the static frontend}"; exec "$$@"' sh) $(PNPM) run test:e2e
 
 kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \

@@ -26,8 +26,10 @@
 # --kube-as-group), except a base chart's that predates the bootstrap: that install and its move
 # onto the bootstrap run as cluster admin, as such a release was deployed then. Secrets are generated once into .local/kind (gitignored).
 #
-# Usage: kind-deploy.sh [--base REF] [-v|--verbose]
+# Usage: kind-deploy.sh [--base REF] [--frontend KIND] [-v|--verbose]
 #   --base REF     install the chart at REF first, then upgrade to this checkout's (the upgrade test)
+#   --frontend KIND  nextjs (default) or astro: the frontend.kind of every chart that knows it; a base chart
+#                  that does not is installed with its own frontend, so the upgrade switches it
 #   -v, --verbose  show each kubectl and helm read as a "▷ ..." line on stderr
 # Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/lib/kind.sh).
 #      DEPLOY_REQUEST_TIMEOUT_SECONDS: the limit on each short kubectl call (default 30; a positive whole
@@ -72,7 +74,7 @@ ok() { echo "ok   $*"; }
 usage() { sed -n '/^# Usage:/,/^# Env:/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 
 ORIG_ARGS=("$@") # the run banner shows the command as typed
-base=""
+base="" frontend=nextjs
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base)
@@ -80,6 +82,11 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--base needs a value (the word after it is not printed)"
       [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || LIB_EXIT=2 die "--base needs a commit or ref (the text given is not printed)"
       base="$2"; shift 2
+      ;;
+    --frontend)
+      [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--frontend needs a value (the word after it is not printed)"
+      [[ "$2" == nextjs || "$2" == astro ]] || LIB_EXIT=2 die "--frontend needs nextjs or astro (the text given is not printed)"
+      frontend="$2"; shift 2
       ;;
     -v | --verbose)
       lib_verbose_on; shift
@@ -171,6 +178,10 @@ kind_args() { # chart dir, namespace
         --set-string "images.${id}.tag=${tag}"
     fi
   done
+  # nextjs is the chart's default: nothing is set for it.
+  if [[ "${frontend}" == astro ]] && yq -e '.frontend | has("kind")' "${chart}/values.yaml" >/dev/null 2>&1; then
+    printf '%s\n' --set-string frontend.kind=astro
+  fi
   if yq -e '.networkPolicy | (has("monitoringNamespaceSelector") and has("monitoringPodSelector"))' "${chart}/values.yaml" >/dev/null 2>&1; then
     printf '%s\n' --set-string "networkPolicy.monitoringNamespaceSelector.kubernetes\\.io/metadata\\.name=${ns}" \
       --set-string "networkPolicy.monitoringPodSelector.metrics-collector=true"

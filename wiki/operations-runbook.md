@@ -128,6 +128,11 @@ kubectl -n your-service-name-<environment> rollout status deployment/your-servic
 
 When a deploy's verify or smoke step fails, the job rolls back to the recorded revision by itself. If that rollback fails too, the job says so (`verify or smoke failed ... AND the rollback ... failed too`), prints the last five `helm history` entries and the Pods, and ends with helm's exit status: the release is then in between, and the new revision may still be running. Read `helm history` and the Pods, fix the cause of the rollback's error, then run the rollback above to the last revision that was `deployed` before this deploy.
 
+### Switching the Frontend
+
+Set `frontend.kind` in the environment's values file and deploy; to go back, set the old kind and deploy again, or
+roll back as above. The steps and checks: [Switching a running release](./frontend-choice.md#switching-a-running-release).
+
 ### Database Migrations
 
 Migrations run automatically as a Kubernetes Job on each deployment: one Job per release revision,

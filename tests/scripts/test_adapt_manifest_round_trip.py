@@ -18,6 +18,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.utils.template_tree import kept, needs_astro
+
 pytestmark = pytest.mark.tree_wide
 
 REPO = Path(__file__).resolve().parents[2]
@@ -95,9 +97,25 @@ def test_every_image_key_survives(tmp_path: Path) -> None:
 def test_a_new_dockerfile_gets_a_canonical_entry_and_the_others_keep_theirs(tmp_path: Path) -> None:
     (tmp_path / "Dockerfile.worker").write_text("FROM scratch\n", encoding="utf-8")
     images = {i["id"]: i for i in yaml.safe_load(_adapt(tmp_path))["images"]}
-    assert set(images) == {"backend", "frontend", "waf", "worker"}
+    assert set(images) == set(kept(("backend", "frontend", "frontend-astro", "waf", "worker")))
     assert images["worker"]["dockerfile"] == "Dockerfile.worker"
     assert images["waf"]["healthcheck_exempt"]
+
+
+@needs_astro
+def test_a_hyphenated_image_id_is_kept_and_its_scan_service_has_an_underscore(
+    tmp_path: Path,
+) -> None:
+    """sbom-generate.sh builds a shell variable name from the scan service name."""
+    images = {i["id"]: i for i in yaml.safe_load(_adapt(tmp_path))["images"]}
+    assert images["frontend-astro"]["dockerfile"] == "Dockerfile.frontend-astro"
+    services = yaml.safe_load((tmp_path / SCAN).read_text(encoding="utf-8"))["image"]["services"]
+    assert {
+        "name": "frontend_astro",
+        "env_var": "FRONTEND_ASTRO_IMAGE",
+        "docker_env_var": "FRONTEND_ASTRO_IMAGE_DOCKER",
+        "match": "frontend-astro",
+    } in services
 
 
 def _with_manifest(root: Path, text: str) -> None:

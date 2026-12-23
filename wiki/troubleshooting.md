@@ -69,6 +69,15 @@ relax `S101` and a few more for `tests/*`.
 
 ## Frontend Issues
 
+### A deploy stops after `frontend.kind` changed
+
+**Symptom**: `deploy-env.sh` says the release runs one kind but `DEPLOY_IMAGES` does not list its image, and
+deploys nothing.
+
+**Solution**: list the kind's image in `DEPLOY_IMAGES` (`frontend` for `nextjs`, `frontend-astro` for `astro`) in
+`deploy.yml` and `preview.yml`, or set the old kind again ([Choosing a frontend](./frontend-choice.md)). After
+[removing Astro](./frontend-choice.md#removing-astro), only `nextjs` and `none` deploy.
+
 ### Build Fails: `Module not found`
 
 **Symptom**: `Module not found: Can't resolve '@/lib/...'`

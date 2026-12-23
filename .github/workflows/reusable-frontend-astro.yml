@@ -1,0 +1,153 @@
+name: Frontend (Astro)
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  checks:
+    name: Lint, types, unit tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-frontend
+        with:
+          directory: frontend-astro
+      # The script runs eslint with --max-warnings=0.
+      - name: ESLint
+        working-directory: frontend-astro
+        run: pnpm run lint
+      - name: Prettier
+        working-directory: frontend-astro
+        run: pnpm run format-check
+      - name: Type check
+        working-directory: frontend-astro
+        run: pnpm run typecheck
+      - name: Unit tests
+        working-directory: frontend-astro
+        run: pnpm run test:unit
+      - name: Build
+        working-directory: frontend-astro
+        run: pnpm run build
+
+  # Blocking: the browser suites (layout, console, items workflow, states, contrast and axe) run against the built
+  # site. The API is answered by the specs, so no backend is needed.
+  e2e:
+    name: Browser tests (Playwright and axe)
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-frontend
+        with:
+          directory: frontend-astro
+      - name: Build
+        working-directory: frontend-astro
+        run: pnpm run build
+      # The version comes from the lockfile because pnpm exec runs the locally installed Playwright.
+      - name: Install the Playwright system deps
+        timeout-minutes: 22
+        working-directory: frontend-astro
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
+      - name: Download the Playwright browser
+        timeout-minutes: 5
+        working-directory: frontend-astro
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
+      - name: Browser tests
+        timeout-minutes: 25
+        working-directory: frontend-astro
+        run: pnpm run test:e2e
+      - name: Upload the test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-astro-e2e-reports
+          path: |
+            frontend-astro/test-results
+            frontend-astro/playwright-report
+          retention-days: 7
+
+  # Advisory, like the Lighthouse job of reusable-frontend.yml: continue-on-error keeps a red job out of the caller's
+  # result, and so out of `CI OK`. The budgets (frontend-astro/lighthouserc.json) are the Next.js ones. They run
+  # against the static image itself, so the real headers and the real files are what Lighthouse sees. Lighthouse and
+  # the browser come from this folder's own lockfile; nothing here reads `frontend/`, so it can be deleted.
+  lighthouse:
+    name: Lighthouse CI (advisory)
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    permissions:
+      contents: read
+    env:
+      # The port of the URLs in frontend-astro/lighthouserc.json.
+      LIGHTHOUSE_PORT: "3419"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned jq
+        run: |
+          scripts/tools.sh install jq
+          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-frontend
+        with:
+          directory: frontend-astro
+      - name: Note the advisory job
+        run: echo 'Lighthouse CI is advisory, so budget findings are warnings and do not block the merge.' >> "$GITHUB_STEP_SUMMARY"
+      # Into the local daemon only: no push, no login, no cache.
+      - name: Build the static frontend image
+        timeout-minutes: 20
+        run: docker build --file Dockerfile.frontend-astro --tag frontend-astro:lighthouse .
+      - name: Start the static server
+        run: |
+          docker run --detach --name frontend-astro-lighthouse --read-only --tmpfs /tmp --cap-drop ALL \
+            --env PORT="${LIGHTHOUSE_PORT}" --publish "127.0.0.1:${LIGHTHOUSE_PORT}:${LIGHTHOUSE_PORT}" frontend-astro:lighthouse
+          python3 tests/utils/wait_for_service.py "http://127.0.0.1:${LIGHTHOUSE_PORT}/healthz" 60 0.5 "Static server"
+      - name: Install the Playwright system deps
+        timeout-minutes: 22
+        working-directory: frontend-astro
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
+      - name: Download the Playwright browser
+        timeout-minutes: 5
+        working-directory: frontend-astro
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
+      # Lighthouse drives the Playwright Chromium (CHROME_PATH), so there is no second browser download.
+      - name: Collect the Lighthouse runs
+        timeout-minutes: 20
+        working-directory: frontend-astro
+        run: |
+          CHROME_PATH="$(node -p "require('@playwright/test').chromium.executablePath()")"
+          export CHROME_PATH
+          pnpm exec lhci collect --config=lighthouserc.json
+      # A budget miss becomes ::warning annotations and a summary line (exit 0); anything else is a tool error.
+      - name: Check the budgets
+        working-directory: frontend-astro
+        run: ../scripts/ci/lighthouse-assert.sh lighthouserc.json
+      - name: Upload the Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lighthouse-astro-reports
+          path: frontend-astro/.lighthouseci
+          include-hidden-files: true # the directory name starts with a dot
+          retention-days: 7
+      - name: Stop the static server
+        if: always()
+        run: docker rm --force frontend-astro-lighthouse || true
+      - name: Warn that the job failed on a tool error
+        if: failure()
+        run: |
+          echo '::warning title=Lighthouse (advisory)::Lighthouse CI hit a tool error (build, browser, collect or the budget check), so no budgets were checked. This job is advisory and does not block the merge.'
+          echo 'Lighthouse CI FAILED on a tool error (not blocking).' >> "$GITHUB_STEP_SUMMARY"

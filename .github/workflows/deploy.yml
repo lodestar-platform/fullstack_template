@@ -82,8 +82,8 @@ defaults:
 env:
   SERVICE_NAME: ${{ vars.SERVICE_NAME || 'your-service-name' }}
   CHART_DIR: charts/your-service-name
-  # Every image the release builds; the WAF's renders only with waf.enabled (scripts/ci/deploy-env.sh).
-  DEPLOY_IMAGES: backend,frontend,waf
+  # Every image the release builds; the WAF's renders only with waf.enabled and frontend-astro only with frontend.kind astro (scripts/ci/deploy-env.sh).
+  DEPLOY_IMAGES: backend,frontend,frontend-astro,waf
   BACKEND_PORT: "8000"
   FRONTEND_PORT: "3000"
   API_VERSION: v1

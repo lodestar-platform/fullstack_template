@@ -68,6 +68,11 @@ See [Deploying to Kubernetes](getting-started.md#deploying-to-kubernetes-product
 
 ---
 
+## Choosing the Frontend
+
+Both frontends are renamed with the service. Keep both and set `frontend.kind`, or remove Astro with the commands of
+[Choosing a frontend](./frontend-choice.md#removing-astro).
+
 ## Renaming the Service
 
 ### Script
@@ -104,7 +109,7 @@ infra/adapt/replace-service-name.sh -n awesome_solution
 
 Both adapters walk every file outside [`infra/adapt/excludes.txt`](../infra/adapt/excludes.txt) whose type they
 know, as [`infra/adapt/_common.py`](../infra/adapt/_common.py) lists them (`DEFAULT_INCLUDE_EXTS` and
-`should_edit`): the code, scripts, config, docs, text files (`.txt`), `uv.lock` and the chart's helm-unittest
+`should_edit`): the code, scripts, config, docs, text files (`.txt`), Astro pages (`.astro`), `uv.lock` and the chart's helm-unittest
 snapshots, and any of these with an `.example` suffix. A file that is not UTF-8 text is skipped with a warning, so no
 binary file is ever edited, and a rewritten script keeps its mode. The service-name forms are `your_service_name`, `your-service-name` and `Your Service Name`;
 the stamping forms are `your-domain.example` and `registry.your-domain.example` (also with their dots escaped, as a

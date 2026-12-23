@@ -46,7 +46,7 @@ jobs:
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       - name: Check the pnpm version
         working-directory: docs-site
-        run: node ../frontend/scripts/check-pnpm-version.mjs
+        run: node ../scripts/ci/check-pnpm-version.mjs
       - name: Install the site dependencies
         working-directory: docs-site
         run: pnpm install --frozen-lockfile

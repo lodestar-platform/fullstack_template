@@ -50,7 +50,7 @@ spec:
       selectPolicy: Max
 {{- end }}
 ---
-{{- if .Values.hpa.frontend.enabled }}
+{{- if and (include "chart.frontendEnabled" .) .Values.hpa.frontend.enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

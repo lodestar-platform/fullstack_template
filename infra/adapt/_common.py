@@ -34,6 +34,8 @@ from typing import Final, Protocol
 # repository suffix, so it must be a lowercase identifier. Shared by the name and
 # image adapters so the rule lives once (the callers import it).
 VALID_NAME_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_]*$")
+# An image id may hold a hyphen (Dockerfile.frontend-astro); the scan manifest writes an underscore.
+IMAGE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 # ---------------------------------------------------------------------------
 # Filesystem helpers & guards
@@ -47,10 +49,11 @@ def norm_rel(p: Path) -> str:
 
 # The file types the adapters rewrite (the default of every --include-exts flag). .lock is uv.lock,
 # which names the project; .snap is a helm-unittest snapshot, which names the chart's objects. .txt
-# holds lists and test fixtures, which name paths of the package and the chart.
+# holds lists and test fixtures, which name paths of the package and the chart. .astro
+# is a page of the static frontend, which shows the service's title.
 DEFAULT_INCLUDE_EXTS: Final = (
     ".py,.sh,.yml,.yaml,.toml,.cfg,.ini,.env,.def,.json,.json5,.ts,.tsx,.bats,.md,.mdx,.lock,.snap"
-    ",.txt"
+    ",.txt,.astro"
 )
 EXCLUDES_FILE: Final = Path(__file__).with_name("excludes.txt")
 
@@ -222,7 +225,7 @@ def detect_images(root: Path, service_name: str) -> list[tuple[str, str]]:
 
     Globs ``Dockerfile*`` at ``root`` only (non-recursive, so e.g. an
     ``examples/`` demo Dockerfile is ignored). Each id is validated against
-    ``VALID_NAME_RE``, duplicates are rejected, and the result is sorted by id for
+    ``IMAGE_ID_RE``, duplicates are rejected, and the result is sorted by id for
     deterministic output. Raises ``ValueError`` (message carries "nothing to
     build") when no root Dockerfile is found, so the caller can skip the image
     step cleanly.
@@ -233,8 +236,8 @@ def detect_images(root: Path, service_name: str) -> list[tuple[str, str]]:
         if not path.is_file():
             continue
         image_id = _dockerfile_id(path.name, service_name)
-        if not VALID_NAME_RE.match(image_id):
-            msg = f"invalid image id '{image_id}' from {path.name} (use lowercase [a-z][a-z0-9_]*)"
+        if not IMAGE_ID_RE.match(image_id):
+            msg = f"invalid image id '{image_id}' from {path.name} (use lowercase [a-z][a-z0-9_-]*)"
             raise ValueError(msg)
         if image_id in seen:
             msg = f"duplicate image id '{image_id}' ({path.name})"
@@ -276,13 +279,15 @@ def render_services_block(images: list[tuple[str, str]]) -> list[str]:
     One entry per image, mirroring the image ids so the scan manifest can never
     drift from the build manifest (.github/container-images.yml). The ``<ID>_IMAGE`` /
     ``<ID>_IMAGE_DOCKER`` env vars the frozen CI scripts read are the upper-cased
-    id.
+    id. A hyphen of the id becomes an underscore in the name and the variables: the
+    scripts build a shell variable name from the service name.
     """
     lines: list[str] = []
     for image_id, _ in images:
-        upper = image_id.upper()
+        name = image_id.replace("-", "_")
+        upper = name.upper()
         lines += [
-            f"    - name: {image_id}",
+            f"    - name: {name}",
             f"      env_var: {upper}_IMAGE",
             f"      docker_env_var: {upper}_IMAGE_DOCKER",
             f"      match: {image_id}",

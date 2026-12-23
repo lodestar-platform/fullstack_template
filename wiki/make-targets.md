@@ -36,7 +36,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
-| `KIND_NODE`, `KIND_BASE` | `floor`, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test) |
+| `KIND_NODE`, `KIND_BASE`, `KIND_FRONTEND` | `floor`, empty, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test), `kind-deploy` and `kind-e2e` (`nextjs`, the default, or `astro`) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
 | `JOB`, `BASE`, `ARGS` | none | `ci-replay`: the job (or `all`), the base ref, extra options of `scripts/ci-replay.sh run`; `ci-replay-plan`: `BASE` |
@@ -53,7 +53,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make ruff-format`, `make ruff-format-check` | format the code, or check the format (read-only) | [Code quality](./code-quality.md) |
 | `make ruff-lint`, `make ruff-lint-fix`, `make ruff-imports-fix` | lint, lint and fix, fix imports | [Code quality](./code-quality.md) |
 | `make mypy-check` | the MyPy type check | [Code quality](./code-quality.md) |
-| `make openapi-gen`, `make openapi-drift-check` | regenerate `openapi.json` and the TypeScript types; fail if the committed copies are stale | [API lifecycle](./api-lifecycle.md) |
+| `make openapi-gen`, `make openapi-drift-check` | regenerate `openapi.json` and the TypeScript types; fail if the committed copies are stale (`frontend/` and `frontend-astro/` each hold a copy; the drift check names the stale one) | [API lifecycle](./api-lifecycle.md) |
 | `make env-docs`, `make env-docs-check` | regenerate the settings block of the environment-variable page; fail if it is stale | [Environment variables](./environment-variables.md) |
 | `make fmt` | format, lint fixes and env-docs (rewrites files) | [Developer guide](./developer-guide.md#code-quality) |
 | `make check` | tool drift check, format-check, lint, mypy and env-docs-check, read-only: the commit gate | [Developer guide](./developer-guide.md#code-quality) |
@@ -138,6 +138,7 @@ The local kind cluster is always named `fst`, its kubeconfig is `.local/kind/kub
 |---|---|---|
 | `make kind-up KIND_NODE=floor` | create (or reuse) the cluster; `KIND_NODE=newest` uses the newest pinned node image | [Infrastructure](./infrastructure.md#local-cluster-kind) |
 | `make kind-deploy KIND_BASE=<ref>` | the kind job: images, bootstrap, chart tests, the release, `helm test`; `KIND_BASE` adds the upgrade test from that commit's chart | [Infrastructure](./infrastructure.md#local-cluster-kind) |
+| `make kind-rolling-update-test` (after `make kind-deploy KIND_FRONTEND=astro`) | a rolling update of the static frontend: a missing hashed asset is a 404 that is not cached | [Infrastructure](./infrastructure.md#local-cluster-kind) |
 | `make kind-loop-check LOOP_REF=<ref>` | the documented local loop on a kind cluster of its own (`LOOP_CLUSTER`, `LOOP_ARGS=--with-devsec`); `LOOP_REF` defaults to `HEAD`, uncommitted changes are not in it | [Operations runbook](./operations-runbook.md#local-loop-check) |
 | `make kind-down` | delete the cluster `fst` and `.local/kind` (**destructive**) | [Teardown](./teardown.md) |
 | `make kind-shutdown-test` | delete a backend and a frontend Pod under load: no request may fail | [Infrastructure](./infrastructure.md#local-cluster-kind) |

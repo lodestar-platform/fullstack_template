@@ -1,0 +1,577 @@
+/* styles/globals.css */
+
+@import 'tailwindcss';
+
+/* `dark:` applies when the system prefers a dark theme. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+/*
+  Design tokens (moved from tailwind.config.ts). Colours backed by the runtime CSS variables below use
+  `inline`: a utility such as `bg-surface` compiles to `var(--surface-base)` (the theme variable itself is
+  not emitted), which resolves per theme. The runtime variables never share a name with a theme variable,
+  so no `var()` cycle can form.
+*/
+@theme inline {
+  /* Text colors */
+  --color-textPrimary: var(--color-text-primary);
+  --color-textSecondary: var(--color-text-secondary);
+  --color-textTertiary: var(--color-text-tertiary);
+  --color-textMuted: var(--color-text-muted);
+
+  /* Surface colors */
+  --color-surface: var(--surface-base);
+  --color-surfaceAlt: var(--color-surface-alt);
+  --color-surfaceWeak: var(--color-surface-weak);
+  --color-surfaceStrong: var(--color-surface-strong);
+
+  /* Border colors */
+  --color-borderSubtle: var(--color-border-subtle);
+  --color-borderWeak: var(--color-border-weak);
+  --color-borderStrong: var(--color-border-strong);
+
+  /* Accent colors */
+  --color-accentBlue: var(--color-accent-blue);
+  --color-accentBlueHover: var(--color-accent-blue-hover);
+  --color-accentPurple: var(--color-accent-purple);
+  --color-accentGreen: var(--color-accent-green);
+  --color-accentOrange: var(--color-accent-orange);
+  --color-accentPink: var(--color-accent-pink);
+
+  /* Error text, readable on the surface of each theme */
+  --color-textDanger: var(--color-text-danger);
+}
+
+@theme {
+  /* Status colors — fixed (no theme variation needed) */
+  --color-statusQueued: #eab308;
+  --color-statusRunning: #22c55e;
+  --color-statusSucceeded: #4ade80;
+  --color-statusFailed: #ef4444;
+  /* A fill for white text (6.5:1); statusFailed is only 3.8:1 against white. */
+  --color-statusFailedStrong: #b91c1c;
+  --color-buttonPrimary: var(--color-button-primary);
+  --color-statusUnknown: #6b7280;
+
+  --background-image-bg-card: linear-gradient(to bottom right, #1e293b, #334155);
+  --background-image-grid-pattern:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  --background-size-grid-size: 32px 32px;
+
+  --shadow-purpleOrb: 0 0 200px 70px rgba(168, 85, 247, 0.12);
+  --shadow-blueOrb: 0 0 200px 70px rgba(59, 130, 246, 0.1);
+  --shadow-pinkOrb: 0 0 200px 70px rgba(236, 72, 153, 0.08);
+}
+
+/*
+  Tailwind 4 changed the default border colour to `currentcolor` (3: gray-200). Keep the 3 look for
+  elements that rely on the default.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  /* Element rules live in the base layer so utilities (for example `min-h-screen`) override them,
+     as in Tailwind 3; an unlayered rule would beat every utility. */
+  html,
+  body {
+    min-height: 100%;
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+
+  header {
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease;
+  }
+
+  /* Tailwind 4 buttons default to `cursor: default` (3: pointer). Keep the pointer. */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* ───────────────────────────────────────────
+   THEME VARIABLES
+   ─────────────────────────────────────────── */
+/* Runtime theme tokens: unlayered on purpose (custom properties only; no utility sets them). */
+:root {
+  /* Light mode palette */
+  --color-text-primary: #111827;
+  --color-text-secondary: #374151;
+  --color-text-tertiary: #6b7280;
+  --color-text-muted: #374151;
+
+  --surface-base: #ffffff;
+  --color-surface-alt: #f9fafb;
+  --color-surface-weak: #f3f4f6;
+  --color-surface-strong: #ffffff;
+
+  --color-border-subtle: rgba(0, 0, 0, 0.06);
+  --color-border-weak: rgba(0, 0, 0, 0.1);
+  --color-border-strong: rgba(0, 0, 0, 0.15);
+
+  --color-bg-main: #f0f2f5;
+  --color-bg-card: #ffffff;
+
+  --color-text-danger: #b91c1c;
+
+  --color-accent-blue: #2563eb;
+  --color-accent-blue-hover: #1d4ed8;
+  /* White label on this fill: 5.2:1 (4.5:1 needed). The dark accent is lighter, so the button keeps this one. */
+  --color-button-primary: #2563eb;
+  --color-button-primary-hover: #1d4ed8;
+  --color-accent-purple: #8b5cf6;
+  --color-accent-green: #22c55e;
+  --color-accent-orange: #f97316;
+  --color-accent-pink: #ec4899;
+}
+
+/* ───────────────────────────────────────────
+   GLOBAL BACKGROUND
+   ─────────────────────────────────────────── */
+
+:root body {
+  background: var(--color-bg-main);
+  color: var(--color-text-primary);
+}
+
+/* ───────────────────────────────────────────
+   GRID OVERLAY (dark mode only)
+   ─────────────────────────────────────────── */
+
+/* ───────────────────────────────────────────
+   SHARED UI UTILITIES
+   ─────────────────────────────────────────── */
+.card {
+  background: var(--surface-base);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  backdrop-filter: blur(8px);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.panel {
+  background: var(--surface-base);
+  border: 1px solid var(--color-border-weak);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+/* Ensure bg-surface elements inside panels also get dark background */
+
+.input-base,
+.input {
+  background: var(--surface-base);
+  border: 1px solid var(--color-border-weak);
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  color: var(--color-text-primary);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.input:focus-visible {
+  outline: none;
+  border-color: var(--color-accent-blue);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.section-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  letter-spacing: -0.01em;
+}
+
+.link {
+  color: var(--color-accent-blue);
+  text-decoration: none;
+  transition:
+    color 0.15s,
+    text-decoration-color 0.15s;
+}
+
+.link:hover {
+  text-decoration: underline;
+  color: var(--color-accent-blue-hover);
+}
+
+.focus-ring:focus-visible {
+  outline: none;
+  ring: 2px;
+  ring-color: var(--color-accent-blue);
+}
+
+/* Screen-reader only */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* Inline spinner */
+.spinner-xs {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: rgba(255, 255, 255, 0.9);
+  animation: spin 0.6s linear infinite;
+}
+
+:root .spinner-xs {
+  border-color: rgba(0, 0, 0, 0.15);
+  border-top-color: var(--color-accent-blue);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ───────────────────────────────────────────
+   TABLE STYLES
+   ─────────────────────────────────────────── */
+.table-row-hover {
+  transition: background-color 0.15s ease;
+}
+
+.table-row-hover:hover {
+  background: var(--color-surface-weak);
+}
+
+/* In the components layer so a utility (for example the phone layout's max-md:px-0) can override it. */
+@layer components {
+  .table-cell {
+    padding: 0.75rem 1rem;
+  }
+}
+
+/* ───────────────────────────────────────────
+   HEADER
+   ─────────────────────────────────────────── */
+/* ───────────────────────────────────────────
+   GLOBAL BUTTON COMPOSITION
+   ─────────────────────────────────────────── */
+@layer components {
+  .btn-base {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    user-select: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    transition: transform 0.15s ease-out;
+  }
+
+  .btn-base:focus-visible {
+    outline: none;
+    ring: 2px;
+    ring-color: var(--color-accent-blue);
+  }
+
+  .btn-press {
+    transition: transform 0.15s ease-out;
+  }
+
+  .btn-press:active {
+    transform: scale(0.97);
+  }
+
+  .btn-primary {
+    background: var(--color-button-primary);
+    color: #ffffff;
+    transition:
+      background-color 0.15s,
+      transform 0.15s;
+  }
+
+  .btn-primary:hover {
+    background: var(--color-button-primary-hover);
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .btn-neutral {
+    border: 1px solid var(--color-border-subtle);
+    background: var(--surface-base);
+    color: var(--color-text-primary);
+    transition:
+      background-color 0.15s,
+      border-color 0.15s,
+      transform 0.15s;
+  }
+
+  .btn-neutral:hover {
+    background: var(--color-surface-weak);
+    border-color: var(--color-border-weak);
+  }
+
+  .btn-neutral:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .btn-danger {
+    background: var(--color-statusFailedStrong);
+    color: #ffffff;
+    transition:
+      background-color 0.15s,
+      transform 0.15s;
+  }
+
+  .btn-danger:hover {
+    background: #991b1b;
+  }
+
+  .btn-danger:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--color-text-secondary);
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+
+  .btn-ghost:hover {
+    background: var(--color-surface-weak);
+    color: var(--color-text-primary);
+  }
+
+  /* A ghost danger button: red text on the surface, a red fill with white text on hover. It comes after
+     .btn-ghost so the transparent ghost background can never turn white text invisible. */
+  .btn-ghost.btn-danger {
+    background: transparent;
+    color: var(--color-text-danger);
+  }
+
+  .btn-ghost.btn-danger:hover {
+    color: #ffffff;
+    background: var(--color-statusFailedStrong);
+  }
+
+  .btn-sm {
+    padding: 0.375rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .btn-primary[aria-pressed='true'],
+  .btn-neutral[aria-pressed='true'] {
+    transform: scale(0.97);
+  }
+}
+
+/* ───────────────────────────────────────────
+   BADGE / STATUS STYLES
+   ─────────────────────────────────────────── */
+.badge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.badge-status::before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* The dot is not the only signal (the text says Active or Inactive); each colour is at least 3:1 against its
+   surface it sits on, hovered rows included (WCAG 1.4.11): the darker pair on light surfaces, the brighter pair on
+   dark ones. e2e/status-dot.spec.ts measures the rendered colours. */
+.badge-status.active::before {
+  background-color: #15803d;
+  box-shadow: 0 0 4px rgba(21, 128, 61, 0.4);
+}
+
+.badge-status.inactive::before {
+  background-color: #dc2626;
+  box-shadow: 0 0 4px rgba(220, 38, 38, 0.4);
+}
+
+/* Stacked phone cards: the badge reads at the same size as the other values. */
+@media (max-width: 767px) {
+  .badge-status {
+    font-size: 0.875rem;
+  }
+}
+
+/* ───────────────────────────────────────────
+   SKELETON LOADING
+   ─────────────────────────────────────────── */
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-weak) 25%,
+    var(--color-surface-alt) 50%,
+    var(--color-surface-weak) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s ease-in-out infinite;
+  border-radius: 0.375rem;
+}
+
+@keyframes skeleton-loading {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* The theme follows the system setting: the page ships no script to switch it. */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Dark mode palette (default) — optimized for contrast and readability */
+    --color-text-primary: #f8fafc;
+    --color-text-secondary: #e2e8f0;
+    --color-text-tertiary: #cbd5e1;
+    --color-text-muted: #e2e8f0;
+
+    --surface-base: #1e293b;
+    --color-surface-alt: #334155;
+    --color-surface-weak: #475569;
+    --color-surface-strong: #0f172a;
+
+    --color-border-subtle: rgba(255, 255, 255, 0.08);
+    --color-border-weak: rgba(255, 255, 255, 0.14);
+    --color-border-strong: rgba(255, 255, 255, 0.2);
+
+    --color-bg-main: #020617;
+    --color-bg-card: #1e293b;
+
+    --color-text-danger: #f87171;
+
+    --color-accent-blue: #3b82f6;
+    --color-accent-blue-hover: #2563eb;
+    --color-accent-purple: #a78bfa;
+    --color-accent-green: #4ade80;
+    --color-accent-orange: #fb923c;
+    --color-accent-pink: #f472b6;
+  }
+  :root body {
+    background: var(--color-bg-main);
+    color: var(--color-text-primary);
+  }
+  :root body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.03;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+    background-size: 32px 32px;
+    z-index: 0;
+  }
+
+  :root .card {
+    box-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.3),
+      0 1px 2px rgba(0, 0, 0, 0.2);
+    border-color: var(--color-border-weak);
+  }
+
+  :root .panel {
+    border-color: var(--color-border-weak);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  }
+  :root .bg-surface {
+    background-color: var(--surface-base) !important;
+  }
+
+  :root .bg-surfaceWeak {
+    background-color: var(--color-surface-weak) !important;
+  }
+
+  :root .bg-surfaceStrong {
+    background-color: var(--color-surface-strong) !important;
+  }
+
+  :root .input {
+    border-color: var(--color-border-strong);
+  }
+
+  :root .input::placeholder {
+    color: var(--color-text-secondary);
+    opacity: 0.7;
+  }
+
+  :root .input:focus-visible {
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+  }
+
+  :root .table-row-hover:hover {
+    background: var(--color-surface-alt);
+  }
+
+  :root .badge-status.active::before {
+    background-color: #22c55e;
+    box-shadow: 0 0 4px rgba(34, 197, 94, 0.4);
+  }
+
+  :root .badge-status.inactive::before {
+    background-color: #f87171;
+    box-shadow: 0 0 4px rgba(248, 113, 113, 0.4);
+  }
+
+  :root .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-surface-weak) 25%,
+      var(--surface-base) 50%,
+      var(--color-surface-weak) 75%
+    );
+    background-size: 200% 100%;
+  }
+}

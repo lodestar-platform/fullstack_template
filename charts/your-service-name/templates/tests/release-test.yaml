@@ -23,7 +23,8 @@
 {{- $metricsPort := include "chart.metricsPort" . }}
 {{- $testPods := dict "app.kubernetes.io/component" "test" "app.kubernetes.io/instance" .Release.Name }}
 {{- $base := printf "http://%s:%s" $backend $backendPort }}
-{{- $ok := list (printf "backend-readiness=%s%s" $base (include "chart.backendReadyPath" .)) (printf "api-route=%s%s" $base .Values.tests.apiPath) (printf "frontend=http://%s-frontend:%s/" $fullname $frontendPort) }}
+{{- $ok := list (printf "backend-readiness=%s%s" $base (include "chart.backendReadyPath" .)) (printf "api-route=%s%s" $base .Values.tests.apiPath) }}
+{{- if include "chart.frontendEnabled" . }}{{- $ok = append $ok (printf "frontend=http://%s-frontend:%s/" $fullname $frontendPort) }}{{- end }}
 {{- $waf := "" }}
 {{- if .Values.waf.enabled }}
 {{- $waf = printf "http://%s-waf:%v" $fullname .Values.waf.service.port }}
@@ -70,6 +71,7 @@ spec:
           port: {{ $backendPort }}
         - protocol: TCP
           port: {{ $metricsPort }}
+{{- if include "chart.frontendEnabled" . }}
     - to:
         - podSelector:
             matchLabels:
@@ -78,6 +80,7 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $frontendPort }}
+{{- end }}
 {{- if .Values.waf.enabled }}
     - to:
         - podSelector:
@@ -105,7 +108,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: {{ toJson (concat (list "backend" "frontend") (ternary (list "waf") list .Values.waf.enabled)) }}
+        values: {{ toJson (concat (ternary (list "backend" "frontend") (list "backend") (eq (include "chart.frontendEnabled" .) "true")) (ternary (list "waf") list .Values.waf.enabled)) }}
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes:
@@ -118,8 +121,10 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $backendPort }}
+{{- if include "chart.frontendEnabled" . }}
         - protocol: TCP
           port: {{ $frontendPort }}
+{{- end }}
 {{- if .Values.waf.enabled }}
         - protocol: TCP
           port: {{ .Values.waf.service.port }}

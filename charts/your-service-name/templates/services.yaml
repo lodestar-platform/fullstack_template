@@ -26,6 +26,7 @@ spec:
   selector:
 {{- include "chart.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: backend
+{{- if include "chart.frontendEnabled" . }}
 ---
 apiVersion: v1
 kind: Service
@@ -45,6 +46,7 @@ spec:
   selector:
 {{- include "chart.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: frontend
+{{- end }}
 ---
 {{/* Internal Postgres headless-ish Service in the db namespace (for the StatefulSet). */}}
 {{- if .Values.postgresql.enabled }}

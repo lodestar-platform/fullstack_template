@@ -12,6 +12,7 @@ spec:
     matchLabels:
 {{- include "chart.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: backend
+{{- if include "chart.frontendEnabled" . }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -27,3 +28,4 @@ spec:
     matchLabels:
 {{- include "chart.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: frontend
+{{- end }}

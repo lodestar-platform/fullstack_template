@@ -394,24 +394,45 @@ def _quantity(value: str) -> float:
     return float(value)
 
 
-@pytest.mark.parametrize("values", ["values.dev.yaml", "values.production.yaml"])
-def test_every_container_fits_the_namespace_limit_range(helm: str, values: str) -> None:
-    """infra/k8s/bootstrap's LimitRange refuses a container outside its min and max."""
-    lr = yaml.safe_load((ROOT / "infra/k8s/bootstrap/values.yaml").read_text())["limitRange"]
-    box = lr["container"]
+def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """The overlay on the base, key by key, as `yq ea '. * $i'` does in scripts/kind-deploy.sh."""
+    out = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merged(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+@pytest.mark.parametrize("kind", ["nextjs", "astro"])
+@pytest.mark.parametrize("env", ["dev", "qa", "local", "preview", "production"])
+def test_every_container_fits_the_namespace_limit_range(helm: str, env: str, kind: str) -> None:
+    """The bootstrap LimitRange of the environment refuses a container outside its min and max."""
+    boot = ROOT / "infra/k8s/bootstrap"
+    base = yaml.safe_load((boot / "values.yaml").read_text())
+    overlay = yaml.safe_load((boot / f"values.{env}.yaml").read_text()) or {}
+    box = _merged(base, overlay)["limitRange"]["container"]
     for args in ((), ALL_ON):
-        for name, (pod, _) in pod_specs(render(helm, values, *args)).items():
+        docs = render(helm, f"values.{env}.yaml", "--set", f"frontend.kind={kind}", *args)
+        for name, (pod, _) in pod_specs(docs).items():
             if name.startswith("StatefulSet/"):  # the database namespace has no LimitRange
                 continue
             for c in _all_containers(pod):
                 r = c["resources"]
                 for res in ("cpu", "memory"):
                     if res in box["min"]:
-                        assert _quantity(r["requests"][res]) >= _quantity(box["min"][res]), c[
-                            "name"
-                        ]
-                    if res in box["max"]:
-                        assert _quantity(r["limits"][res]) <= _quantity(box["max"][res]), c["name"]
+                        assert _quantity(r["requests"][res]) >= _quantity(box["min"][res]), (
+                            name,
+                            c["name"],
+                            res,
+                        )
+                    if res in box["max"] and res in r.get("limits", {}):
+                        assert _quantity(r["limits"][res]) <= _quantity(box["max"][res]), (
+                            name,
+                            c["name"],
+                            res,
+                        )
 
 
 # ---- Graceful shutdown --------------------------------------------------------------------------

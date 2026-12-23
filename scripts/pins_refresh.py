@@ -19,16 +19,18 @@ Three pin sources are covered:
     vendor still publishes a checksum for the pinned version's asset.
   * charts/your-service-name/ci/crds/sources.tsv (the upstream CRDs of the kubeconform schemas):
     the recorded sha256 must be that of the file at the row's version (hashed on download).
-  * Dockerfile.frontend's pnpm (PNPM_VERSION, PNPM_SHA256_AMD64, PNPM_SHA256_ARM64): mise.toml's
+  * The pnpm of Dockerfile.frontend and Dockerfile.frontend-astro (PNPM_VERSION, PNPM_SHA256_AMD64,
+    PNPM_SHA256_ARM64): mise.toml's
     version, mise.lock's linux-x64 sha256 and the release's linux-arm64 asset digest (mise.lock
     holds no linux-arm64; pnpm publishes no checksum file, so the digest is GitHub's). A refresh
     writes them.
 
 SOURCES is the one place that says where each tool's checksum comes from. With --base REF only rows
 that differ from REF are checked (a pull request); without it every row is (main, schedule).
-Env: PINS, SECURITY_CONFIG, REQS, CRD_SOURCES, MISE_TOML, MISE_LOCK, PNPM_DOCKERFILE (paths, used by
-the tests; the mise and pnpm checks are skipped when a variable names a file that is missing, and
-are an error when it is empty), GITHUB_TOKEN (read-only, API only).
+Env: PINS, SECURITY_CONFIG, REQS, CRD_SOURCES, MISE_TOML, MISE_LOCK, PNPM_DOCKERFILE,
+PNPM_DOCKERFILE_ASTRO (paths, used by the tests; the mise and pnpm checks are skipped when a
+variable names a file that is missing, and are an error when it is empty), GITHUB_TOKEN
+(read-only, API only).
 Every file it writes is written to a temporary file in the same folder and renamed, so a stop
 leaves the old file. (uv writes a regenerated lock itself, in place.)
 Exit: 0 all pins match, 1 a difference or an error, 2 a bad command line, 127 uv is missing.
@@ -901,6 +903,9 @@ def run_mise(*, check: bool) -> bool:
 
 
 PNPM_DOCKERFILE = Path(os.environ.get("PNPM_DOCKERFILE", str(ROOT / "Dockerfile.frontend")))
+PNPM_DOCKERFILE_ASTRO = Path(
+    os.environ.get("PNPM_DOCKERFILE_ASTRO", str(ROOT / "Dockerfile.frontend-astro"))
+)
 PNPM_KEY = "aqua:pnpm/pnpm"
 
 
@@ -936,24 +941,36 @@ def pnpm_image_problems(
 
 
 def run_pnpm_image(*, check: bool) -> bool:
-    """Check (and on a refresh, write) Dockerfile.frontend's pnpm. True on a problem."""
-    paths = {"PNPM_DOCKERFILE": PNPM_DOCKERFILE, "MISE_TOML": MISE_TOML, "MISE_LOCK": MISE_LOCK}
+    """Check (and on a refresh, write) the pnpm of both frontend images. True on a problem."""
+    failed = run_pnpm_dockerfile(PNPM_DOCKERFILE, "PNPM_DOCKERFILE", check=check)
+    # The static frontend may be removed (wiki/frontend-choice.md); an override must name a file.
+    if "PNPM_DOCKERFILE_ASTRO" not in os.environ and not PNPM_DOCKERFILE_ASTRO.exists():
+        return failed
+    return (
+        run_pnpm_dockerfile(PNPM_DOCKERFILE_ASTRO, "PNPM_DOCKERFILE_ASTRO", check=check) or failed
+    )
+
+
+def run_pnpm_dockerfile(dockerfile: Path, env: str, *, check: bool) -> bool:
+    """One Dockerfile's pnpm ARGs against mise.toml, mise.lock and the release. True on a fault."""
+    name = dockerfile.name
+    paths = {env: dockerfile, "MISE_TOML": MISE_TOML, "MISE_LOCK": MISE_LOCK}
     if any(not p.is_file() for p in paths.values()):
-        return missing_input("Dockerfile.frontend pnpm", paths)
-    text = PNPM_DOCKERFILE.read_text()
+        return missing_input(f"{name} pnpm", paths)
+    text = dockerfile.read_text()
     try:
         vendor, drift, new = pnpm_image_problems(text, MISE_TOML.read_text(), MISE_LOCK.read_text())
     except (PinError, ValueError, KeyError) as exc:
-        out(f"ERROR Dockerfile.frontend pnpm: {exc}")
+        out(f"ERROR {name} pnpm: {exc}")
         return True
     if drift and not check and not vendor and new != text:
-        write_atomic(PNPM_DOCKERFILE, new)
-        out(f"UPDATED Dockerfile.frontend pnpm: {'; '.join(drift)}")
+        write_atomic(dockerfile, new)
+        out(f"UPDATED {name} pnpm: {'; '.join(drift)}")
         drift = [d for d in drift if d.startswith("no ARG")]
     for line in vendor + drift:
-        out(f"DRIFT Dockerfile.frontend pnpm: {line}")
+        out(f"DRIFT {name} pnpm: {line}")
     if not vendor and not drift:
-        out("ok Dockerfile.frontend pnpm")
+        out(f"ok {name} pnpm")
     return bool(vendor or drift)
 
 

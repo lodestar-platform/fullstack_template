@@ -162,4 +162,5 @@ def test_the_waf_image_is_scanned_like_the_app_images() -> None:
         "docker_env_var": "WAF_IMAGE_DOCKER",
         "match": "waf",
     }
-    assert set(services) == {i["id"] for i in MANIFEST["images"]}
+    # A service name has no hyphen: sbom-generate.sh builds a shell variable name from it.
+    assert set(services) == {i["id"].replace("-", "_") for i in MANIFEST["images"]}

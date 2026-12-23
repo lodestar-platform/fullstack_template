@@ -100,15 +100,15 @@ switches() {
   switches loop .github/workflows/local-loop-weekly.yml .github/workflows/pins-drift.yml
 }
 
-@test "a change that matches no pattern prints eight lines, all false" {
+@test "a change that matches no pattern prints nine lines, all false" {
   changes_for notes.txt
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate loop)" ]
+  [ "${output}" = "$(printf '%s=false\n' backend frontend frontend_astro pins images kind docs renovate loop)" ]
 }
 
-@test "the eight lines come in the order backend frontend pins images kind docs renovate loop" {
+@test "the nine lines come in the order backend frontend frontend_astro pins images kind docs renovate loop" {
   changes_for src/a.py
-  [ "$(cut -d= -f1 <<<"${output}" | tr '\n' ' ')" = "backend frontend pins images kind docs renovate loop " ]
+  [ "$(cut -d= -f1 <<<"${output}" | tr '\n' ' ')" = "backend frontend frontend_astro pins images kind docs renovate loop " ]
 }
 
 @test "a deleted file starts the docs job, and only it" {
@@ -133,16 +133,16 @@ switches() {
   [ "$(answer backend)" = false ]
 }
 
-@test "an empty diff prints eight times false and exits 0" {
+@test "an empty diff prints nine times false and exits 0" {
   changes_for
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate loop)" ]
+  [ "${output}" = "$(printf '%s=false\n' backend frontend frontend_astro pins images kind docs renovate loop)" ]
 }
 
-@test "--all prints eight times true" {
+@test "--all prints nine times true" {
   run --separate-stderr bash "${SCRIPT}" --all
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=true\n' backend frontend pins images kind docs renovate loop)" ]
+  [ "${output}" = "$(printf '%s=true\n' backend frontend frontend_astro pins images kind docs renovate loop)" ]
   [ -z "${stderr}" ]
 }
 
@@ -243,8 +243,8 @@ check_case() {
   for line in "$@"; do
     mark="${line%% *}" path="${line#? }"
     case "${mark}" in
-      M | D) store "${repo}" "${path}" "old ${path}" ;;
-      R) store "${repo}" "${path%%$'\t'*}" "moved ${path%%$'\t'*}" ;;
+    M | D) store "${repo}" "${path}" "old ${path}" ;;
+    R) store "${repo}" "${path%%$'\t'*}" "moved ${path%%$'\t'*}" ;;
     esac
   done
   printf 'readme\n' >"${repo}/README.txt"
@@ -253,13 +253,13 @@ check_case() {
   for line in "$@"; do
     mark="${line%% *}" path="${line#? }"
     case "${mark}" in
-      M | A) store "${repo}" "${path}" "new ${path}" ;;
-      D) rm "${repo}/${path}" ;;
-      R)
-        old="${path%%$'\t'*}" new="${path#*$'\t'}"
-        mkdir -p "${repo}/$(dirname "${new}")"
-        git -C "${repo}" mv "${old}" "${new}"
-        ;;
+    M | A) store "${repo}" "${path}" "new ${path}" ;;
+    D) rm "${repo}/${path}" ;;
+    R)
+      old="${path%%$'\t'*}" new="${path#*$'\t'}"
+      mkdir -p "${repo}/$(dirname "${new}")"
+      git -C "${repo}" mv "${old}" "${new}"
+      ;;
     esac
   done
   git -C "${repo}" add .
@@ -267,8 +267,8 @@ check_case() {
   cd "${repo}" || return 1
   run --separate-stderr bash "${SCRIPT}" HEAD~1 HEAD
   [ "${status}" -eq 0 ] || return 1
-  # The fixtures hold the old step's answers, which had no eighth (loop) line; loop has a test of its own.
-  [ "$(head -n 7 <<<"${output}" | cut -d= -f2 | tr '\n' ' ')" = "${answers} " ] || {
+  # The fixtures hold the old step's answers, which had no ninth (loop) line; loop has a test of its own.
+  [ "$(head -n 8 <<<"${output}" | cut -d= -f2 | tr '\n' ' ')" = "${answers} " ] || {
     printf 'answers differ: want [%s], got [%s]\n' "${answers}" "$(cut -d= -f2 <<<"${output}" | tr '\n' ' ')" >&3
     printf '%s\n' "$@" >&3
     return 1
@@ -281,24 +281,24 @@ store() {
   printf '%s\n' "$3" >"$1/$2"
 }
 
-@test "the last 30 merged changes give the answers the old step gave" {
+@test "the last 30 merged changes and the static site's cases give the recorded answers" {
   local fixtures="${BATS_TEST_DIRNAME}/fixtures/ci-changes/cases.txt" line answers="" n=0
   local -a paths=()
   while IFS= read -r line || [[ -n "${line}" ]]; do
     case "${line}" in
-      "#"* | "") continue ;;
-      "case "*)
-        if [[ -n "${answers}" ]]; then
-          check_case "${answers}" "${paths[@]+"${paths[@]}"}"
-          n=$((n + 1))
-        fi
-        answers="${line#case }"
-        paths=()
-        ;;
-      *) paths+=("${line}") ;;
+    "#"* | "") continue ;;
+    "case "*)
+      if [[ -n "${answers}" ]]; then
+        check_case "${answers}" "${paths[@]+"${paths[@]}"}"
+        n=$((n + 1))
+      fi
+      answers="${line#case }"
+      paths=()
+      ;;
+    *) paths+=("${line}") ;;
     esac
   done <"${fixtures}"
   check_case "${answers}" "${paths[@]+"${paths[@]}"}"
   n=$((n + 1))
-  [ "${n}" -eq 30 ]
+  [ "${n}" -eq 33 ]
 }
