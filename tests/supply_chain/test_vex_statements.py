@@ -92,8 +92,7 @@ def _run_full(
     tmp_path: Path,
     entries: list[Any] | None = None,
     raw_list: str | None = None,
-    report: dict[str, Any] | None = None,
-    raw_report: str | None = None,
+    report: dict[str, Any] | str | None = None,
     image: str = "backend",
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, Any]]]:
     grype = tmp_path / "out/grype"
@@ -108,7 +107,7 @@ def _run_full(
             "ignoredMatches": [_match("CVE-2026-0004", "node", ["22.1"])],
         }
     gj = grype / f"{image}.image.vuln.grype.json"
-    gj.write_text(raw_report if raw_report is not None else json.dumps(report))
+    gj.write_text(report if isinstance(report, str) else json.dumps(report))
     key = image.upper().replace("-", "_")  # as reusable-build.yml writes it
     (tmp_path / "digests.env").write_text(f"{key}_IMAGE_DIGEST={DIGEST}\n")
     (tmp_path / "scan.env").write_text(f"{key}_IMAGE=ghcr.io/o/r/{image}:v1\n")
@@ -251,7 +250,7 @@ def test_until_is_inclusive(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("raw", ['{"matches":[', ""], ids=["truncated", "zero-bytes"])
 def test_malformed_grype_report_fails_closed(tmp_path: Path, raw: str) -> None:
-    p, stmts = _run_full(tmp_path, raw_report=raw)
+    p, stmts = _run_full(tmp_path, report=raw)
     assert p.returncode != 0
     assert "cannot build VEX statements from" in p.stderr
     assert "backend.image.vuln.grype.json" in p.stderr
@@ -329,7 +328,7 @@ def test_other_frozen_scripts_are_unchanged() -> None:
      '{"matches":[],"ignoredMatches":""}', '{"matches":[],"ignoredMatches":{}}'],
 )  # fmt: skip
 def test_report_of_the_wrong_shape_fails_closed(tmp_path: Path, raw: str) -> None:
-    p, stmts = _run_full(tmp_path, raw_report=raw)
+    p, stmts = _run_full(tmp_path, report=raw)
     assert p.returncode != 0
     assert "cannot build VEX statements from" in p.stderr
     assert "not a Grype JSON report" in p.stderr
@@ -338,7 +337,7 @@ def test_report_of_the_wrong_shape_fails_closed(tmp_path: Path, raw: str) -> Non
 
 @pytest.mark.parametrize("raw", ['{"matches":[]}', '{"matches":[],"ignoredMatches":null}'])
 def test_report_with_no_findings_is_valid(tmp_path: Path, raw: str) -> None:
-    p, stmts = _run_full(tmp_path, raw_report=raw)
+    p, stmts = _run_full(tmp_path, report=raw)
     assert p.returncode == 0, p.stderr
     assert stmts == []
 
