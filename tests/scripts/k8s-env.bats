@@ -19,6 +19,26 @@ setup() {
   cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
 { printf 'helm'; printf ' %q' "$@"; echo; } >> "$LOG"
+case "$1 ${2-}" in
+  "get manifest" | template\ * | upgrade\ * | status\ * | history\ * | uninstall\ *) ;;
+  *) echo "stub helm: unexpected: $*" >&2; exit 99 ;;
+esac
+# The stateful guard's render (template --is-upgrade): STUB_NEW, a manifest of its own; STUB_RENDER_ERR, its
+# failure; STUB_RENDER_TERM, the script is interrupted during it.
+guard=""; [[ "$1" != template || "$*" != *--is-upgrade* ]] || guard=1
+# STUB_KEEP_VALUES: what the guard's render and the upgrade read from each --values file of the caller.
+if [[ -n "${STUB_KEEP_VALUES-}" && ( -n "$guard" || "$1" == upgrade ) ]]; then
+  who="$1" prev=""
+  for a in "$@"; do
+    [[ "$prev" != -f || "$a" == */values.*.yaml ]] || printf '%s: %s\n' "$who" "$(cat "$a")" >> "$LOG.values"
+    prev="$a"
+  done
+fi
+if [[ -n "$guard" ]]; then
+  [[ -z "${STUB_RENDER_TERM-}" ]] || { kill -TERM "$PPID"; exit 0; }
+  [[ -z "${STUB_RENDER_ERR-}" ]] || { echo "Error: $STUB_RENDER_ERR" >&2; exit 1; }
+  printf '%s\n' "${STUB_NEW-${STUB_MANIFEST-}}"; exit 0
+fi
 # A failing or interrupted install; the failure text carries what helm echoes of its input.
 [[ -z "${STUB_UPGRADE_FAIL-}" || "$1" != upgrade ]] || { echo "Error: INSTALLATION FAILED: ${STUB_UPGRADE_FAIL}" >&2; exit 7; }
 # fd 1 and 2 as the script got them: a pipe in between would be a filter on helm's output.
@@ -46,7 +66,7 @@ if [[ "$1" == history ]]; then
   echo "${STUB_HISTORY:-$one}"
 fi
 if [[ "$1 $2" == "get manifest" ]]; then
-  [[ -z "${STUB_GET_FAIL-}" ]] || { echo "Error: Kubernetes cluster unreachable" >&2; exit 1; }
+  [[ -z "${STUB_GET_FAIL-}${STUB_MANIFEST_FAIL-}" ]] || { echo "Error: Kubernetes cluster unreachable" >&2; exit 1; }
   [[ -n "${STUB_MANIFEST-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
   # After the migration's switch upgrade the release holds no Namespace; with STUB_DEPLOYED_REV only
   # that revision does.
@@ -915,4 +935,102 @@ load lib/stubs
   [ "$(sed -E 's/[0-9-]{10}T[0-9:]{8}Z/TIME/g' <<<"${output}")" = "${plain_out}" ]
   [[ "${stderr}" == *"▷ kubectl get namespace svc-qa "* || "${stderr}" == *"▷ kubectl get namespace svc-qa"* ]]
   [[ "${stderr}" == *"▷ kubectl config current-context"* ]]
+}
+
+# ---- the stateful guard: apply stops before it would replace the database ---------------------
+
+# db NAME: a stored StatefulSet of that name.
+db() { printf -- '---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: %s\n  namespace: svc-dev-db\nspec:\n  volumeClaimTemplates:\n    - metadata:\n        name: data' "$1"; }
+apply() { run bash "${SCRIPT}" apply --env dev --release svc --no-wait "$@"; }
+unchanged() { run ! grep -Eq '^(helm (upgrade|template bootstrap)|kubectl apply)' "${LOG}"; }
+
+@test "a renamed StatefulSet stops apply before the bootstrap apply, the migration and helm upgrade" {
+  STUB_MANIFEST="${NS_DOC}"$'\n'"$(db svc-postgresql)" STUB_NEW="$(db svc-app-postgresql)" apply
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"would lose StatefulSet svc-postgresql (namespace svc-dev-db)"* ]]
+  [[ "${output}" == *"StatefulSets of the new manifest: svc-app-postgresql"* ]]
+  [[ "${output}" == *"fullnameOverride"* ]]
+  [[ "${output}" != *"::error::"* ]]
+  [[ "${output}" != *"migrate-to-bootstrap.sh"* ]]
+  unchanged
+}
+
+@test "apply renders what helm upgrade gets, and nothing lost goes on" {
+  STUB_MANIFEST="$(db svc-postgresql)" apply --set a=1
+  [ "${status}" -eq 0 ]
+  render="$(grep -- '^helm template svc .*--is-upgrade' "${LOG}")"
+  [[ "${render}" == *"values.dev.yaml --set a=1 -n svc-dev --is-upgrade" ]]
+  grep -q '^helm upgrade --install svc .*values.dev.yaml .*--set a=1 -n svc-dev$' "${LOG}"
+}
+
+@test "ALLOW_STATEFUL_REMOVAL lets apply remove the named object, and only that name" {
+  ALLOW_STATEFUL_REMOVAL=svc-postgresql STUB_MANIFEST="$(db svc-postgresql)" STUB_NEW="kind: Deployment" apply
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"allowed by ALLOW_STATEFUL_REMOVAL: StatefulSet svc-postgresql"* ]]
+  grep -q '^helm upgrade' "${LOG}"
+  : >"${LOG}"
+  ALLOW_STATEFUL_REMOVAL=svc STUB_MANIFEST="$(db svc-postgresql)" STUB_NEW="kind: Deployment" apply
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"ALLOW_STATEFUL_REMOVAL names svc, which this deploy does not remove"* ]]
+  unchanged
+}
+
+@test "the first install passes the guard, but not with an unused name in ALLOW_STATEFUL_REMOVAL" {
+  apply
+  [ "${status}" -eq 0 ]
+  grep -q '^helm upgrade --install svc' "${LOG}"
+  run ! grep -Eq 'get manifest|--is-upgrade' "${LOG}"
+  : >"${LOG}"
+  ALLOW_STATEFUL_REMOVAL=svc-old apply
+  [ "${status}" -eq 1 ]
+  unchanged
+}
+
+@test "a malformed ALLOW_STATEFUL_REMOVAL exits 2 before any tool is asked; other actions ignore it" {
+  ALLOW_STATEFUL_REMOVAL='svc-*' apply
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"ALLOW_STATEFUL_REMOVAL must be"* ]]
+  [ ! -s "${LOG}" ]
+  ALLOW_STATEFUL_REMOVAL='svc-*' run bash "${SCRIPT}" status --env dev --release svc
+  [ "${status}" -eq 0 ]
+}
+
+@test "apply stops when the stored manifest cannot be read" {
+  STUB_MANIFEST="$(db svc-postgresql)" STUB_MANIFEST_FAIL=1 apply
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not read release svc in svc-dev"* ]]
+  unchanged
+}
+
+@test "a failed render stops apply, names the command to run and never prints helm's message" {
+  STUB_MANIFEST="$(db svc-postgresql)" STUB_RENDER_ERR="password 'SENTINEL-value' does not match pattern" \
+    apply --set secrets.dbPassword=SENTINEL-set
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot render svc"*"helm template svc "*"--set secrets.dbPassword=*** "*"--is-upgrade"* ]]
+  [[ "${output}" != *SENTINEL* ]]
+  unchanged
+}
+
+@test "a signal during the guard removes its private folder" {
+  export TMPDIR="${BATS_TEST_TMPDIR}/tmp"
+  mkdir "${TMPDIR}"
+  STUB_MANIFEST="$(db svc-postgresql)" STUB_RENDER_TERM=1 apply
+  [ "${status}" -eq 143 ]
+  grep -q -- '--is-upgrade' "${LOG}"
+  [ -z "$(find "${TMPDIR}" -mindepth 1)" ]
+  unchanged
+}
+
+@test "a piped --values file reaches the guard's render and helm upgrade whole" {
+  STUB_KEEP_VALUES=1 STUB_MANIFEST="$(db svc-postgresql)" run bash -c \
+    'exec bash "$1" apply --env dev --release svc --no-wait --values <(printf "a: piped\nb: 2\n")' _ "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${LOG}.values")" = "$(printf 'template: a: piped\nb: 2\nupgrade: a: piped\nb: 2')" ]
+}
+
+@test "a piped --values file reaches the upgrade of a first install too" {
+  STUB_KEEP_VALUES=1 run bash -c \
+    'exec bash "$1" apply --env dev --release svc --no-wait --values <(echo "a: piped")' _ "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${LOG}.values")" = "upgrade: a: piped" ]
 }

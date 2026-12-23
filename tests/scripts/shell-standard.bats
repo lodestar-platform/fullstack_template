@@ -48,7 +48,7 @@ OWNED_CHART="
 # Owned libraries: sourced, never run.
 OWNED_LIB="
   infra/security/_helpers.sh infra/security/local/lib/origin.sh infra/security/local/lib/ui.sh
-  scripts/lib/common.sh scripts/lib/kind.sh scripts/lib/manifest.sh scripts/lib/sha256.sh scripts/lib/yq.sh
+  scripts/lib/common.sh scripts/lib/kind.sh scripts/lib/manifest.sh scripts/lib/sha256.sh scripts/lib/stateful.sh scripts/lib/yq.sh
   scripts/ci/deploy-settings-lib.sh scripts/ci/edge-api-host-lib.sh scripts/ci/migration-job-lib.sh
   scripts/ci/secrets-files-lib.sh
 "

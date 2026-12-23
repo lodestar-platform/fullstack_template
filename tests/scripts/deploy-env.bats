@@ -32,8 +32,20 @@ case "$1" in
     echo "$STUB_HISTORY" ;;
   upgrade) exit "${STUB_UPGRADE_RC:-0}" ;;
   rollback) touch "$BATS_TEST_TMPDIR/rolled"; exit "${STUB_ROLLBACK_RC:-0}" ;;
-  template|get) [[ "$1" == template || -z "${STUB_NO_RELEASE-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
+  template|get) [[ "$1" == template || "$2" == manifest ]] || { echo "stub helm: unexpected: $*" >&2; exit 99; }
+       [[ "$1" == template || -z "${STUB_NO_RELEASE-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
        rel="$2"; [[ "$1" == template ]] || rel="$3"  # the release: helm template REL, helm get manifest REL
+       # The stateful guard's two reads: the old manifest (get manifest) and the new release render
+       # (template --is-upgrade). STUB_OLD and STUB_NEW: a file of more objects for each.
+       extra=""
+       if [[ "$1" == get ]]; then
+         [[ -z "${STUB_GET_ERR-}" ]] || { echo "Error: $STUB_GET_ERR" >&2; exit 1; }
+         extra="${STUB_OLD-}"
+       elif [[ "$*" == *--is-upgrade* ]]; then
+         [[ -z "${STUB_RENDER_ERR-}" ]] || { echo "Error: $STUB_RENDER_ERR" >&2; exit 1; }
+         extra="${STUB_NEW-}"
+       fi
+       [[ -z "$extra" ]] || cat "$extra"
        printf -- '---\nkind: Job\nmetadata:\n  name: svc-migrate-r2\n  labels:\n    app.kubernetes.io/component: migration\n'
        # Each entry is <component label>[=<image id>]: a Deployment with that label running that image,
        # by tag, or by digest with STUB_REF=digest (a values file that already pins one).
@@ -51,6 +63,7 @@ case "$1" in
        [[ -z "${STUB_TRUST_CF-}" ]] || printf -- '---\nkind: ConfigMap\nmetadata:\n  name: svc-config\ndata:\n  TRUST_CF_CONNECTING_IP: "%s"\n' "$STUB_TRUST_CF"
        # STUB_EXTRA_NAME: one more Deployment of this release under another app.kubernetes.io/name.
        [[ -z "${STUB_EXTRA_NAME-}" ]] || printf -- '---\nkind: Deployment\nmetadata:\n  name: svc-extra\n  labels:\n    app.kubernetes.io/name: %s\n    app.kubernetes.io/instance: %s\n' "$STUB_EXTRA_NAME" "$rel" ;;
+  *) echo "stub helm: unexpected: $*" >&2; exit 99 ;;
 esac
 STUB
   cat >"${B}/kubectl" <<'STUB'
@@ -374,13 +387,13 @@ STUB
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
   grep "^helm template svc charts/x" "${LOG}" | grep -q -- "-f charts/x/values.dev.yaml -f ${WORK_DIR}/image-values.json"
-  [ "$(grep -n "^helm template" "${LOG}" | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "${LOG}" | cut -d: -f1)" ]
+  [ "$(grep -n "^helm template" "${LOG}" | head -n 1 | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "${LOG}" | cut -d: -f1)" ]
 }
 
 @test "the discovery render runs without the placeholder guard, and the upgrade adds it to the same values" {
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  discovery="$(grep "^helm template svc charts/x" "${LOG}")"
+  discovery="$(grep "^helm template svc charts/x" "${LOG}" | head -n 1)"
   [[ "${discovery}" != *rejectPlaceholders* ]]
   args="${discovery#helm template svc charts/x }"
   args="${args% --namespace svc-dev}"
@@ -1074,7 +1087,7 @@ jq_changes_values() {
   for t in helm kubectl curl; do ln -s "${BATS_TEST_TMPDIR}/bin/${t}" "${BATS_TEST_TMPDIR}/few/${t}"; done
   run -127 env PATH="${BATS_TEST_TMPDIR}/few" "$(command -v bash)" "${SCRIPT}"
   [ "${status}" -eq 127 ]
-  [[ "${output}" == *"missing tool(s): jq python3"* ]]
+  [[ "${output}" == *"missing tool(s): jq yq python3"* ]]
   [ ! -s "${LOG}" ]
 }
 
@@ -1084,7 +1097,7 @@ jq_changes_values() {
   DEPLOY_RENDER_ONLY="${BATS_TEST_TMPDIR}/render.yaml" run -127 env PATH="${BATS_TEST_TMPDIR}/few" "$(command -v bash)" "${SCRIPT}"
   [[ "${output}" == *"missing tool(s): helm jq python3;"* ]]
   run -127 env PATH="${BATS_TEST_TMPDIR}/few" "$(command -v bash)" "${SCRIPT}"
-  [[ "${output}" == *"missing tool(s): helm kubectl jq curl python3;"* ]]
+  [[ "${output}" == *"missing tool(s): helm kubectl jq yq curl python3;"* ]]
 }
 
 @test "a backend that never answers on the local address is said before the smoke test starts" {
@@ -1209,4 +1222,170 @@ astro_env() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"frontend: not run by this release"* ]]
   grep -q "^verify-env FRONTEND=${D}" "${LOG}"
+}
+
+# ---- the stateful guard: a deploy stops before it would replace the database ------------------
+
+# sts NAME [CLAIM...]: a StatefulSet with those volumeClaimTemplates.
+sts() {
+  printf -- '---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: %s\nspec:\n  volumeClaimTemplates:\n' "$1"
+  shift
+  local c
+  for c in "$@"; do printf -- '    - metadata:\n        name: %s\n' "${c}"; done
+}
+pvc() { printf -- '---\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: %s\n' "$1"; }
+manifests() { # the old and the new objects, as text
+  printf '%s\n' "$1" >"${BATS_TEST_TMPDIR}/old.yaml"
+  printf '%s\n' "$2" >"${BATS_TEST_TMPDIR}/new.yaml"
+  export STUB_OLD="${BATS_TEST_TMPDIR}/old.yaml" STUB_NEW="${BATS_TEST_TMPDIR}/new.yaml"
+}
+untouched() { # no upgrade, no change to the cluster, and the guard's files are gone
+  run ! grep -Eq "^helm (upgrade|rollback)|^kubectl .*(delete|apply|patch|create)" "${LOG}"
+  [ -z "$(compgen -G "${WORK_DIR}/stateful-guard.*" || true)" ]
+}
+
+@test "a renamed StatefulSet stops the deploy before helm upgrade" {
+  manifests "$(sts svc-postgresql data)" "$(sts svc-app-postgresql data)"
+  run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"::error::"*"StatefulSet svc-postgresql"* ]]
+  [[ "${stderr}" == *"StatefulSets of the new manifest: svc-app-postgresql"* ]]
+  [[ "${stderr}" == *"left behind in the old volume and an empty one started"* ]]
+  [[ "${stderr}" == *"fullnameOverride"* ]]
+  [[ "${stderr}" == *"ALLOW_STATEFUL_REMOVAL"* ]]
+  untouched
+}
+
+@test "a removed claim stops it too" {
+  manifests "$(pvc svc-uploads)" ""
+  run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"PersistentVolumeClaim svc-uploads"* ]]
+  [[ "${stderr}" == *"PersistentVolumeClaims of the new manifest: none"* ]]
+  untouched
+}
+
+@test "a renamed claim template stops the deploy, though the StatefulSet keeps its name" {
+  manifests "$(sts svc-postgresql data wal)" "$(sts svc-postgresql pgdata wal)"
+  run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"StatefulSet svc-postgresql"*"claim template data"* ]]
+  untouched
+}
+
+@test "the same objects pass, and the comparison is with the last deployed revision and the upgrade's own render" {
+  manifests "$(sts svc-postgresql data; pvc svc-uploads)" "$(sts svc-postgresql data; pvc svc-uploads; pvc svc-more)"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -qx "helm get manifest svc -n svc-dev --revision 2" "${LOG}"
+  render="$(grep -- "^helm template .*--is-upgrade" "${LOG}")"
+  upgrade="$(grep "^helm upgrade" "${LOG}")"
+  render="${render#helm template }" upgrade="${upgrade#helm upgrade --install }"
+  [[ "${upgrade}" == "${render% --is-upgrade} --rollback-on-failure"* ]]
+  [ -z "$(compgen -G "${WORK_DIR}/stateful-guard.*" || true)" ]
+}
+
+@test "a release with no deployed revision is compared with its latest manifest" {
+  manifests "$(pvc svc-uploads)" ""
+  STUB_HISTORY='[{"revision":1,"status":"failed"}]' run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  grep -qx "helm get manifest svc -n svc-dev" "${LOG}"
+  untouched
+}
+
+@test "the first install passes, and reads no old manifest" {
+  STUB_HISTORY="" run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  grep -q "^helm upgrade --install svc" "${LOG}"
+  run ! grep -q "get manifest" "${LOG}"
+}
+
+@test "switching the database off on purpose passes with ALLOW_STATEFUL_REMOVAL=<name>" {
+  manifests "$(sts svc-postgresql data; pvc svc-uploads)" ""
+  ALLOW_STATEFUL_REMOVAL=svc-postgresql,svc-uploads run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"allowed by ALLOW_STATEFUL_REMOVAL: StatefulSet svc-postgresql"* ]]
+  grep -q "^helm upgrade --install svc" "${LOG}"
+}
+
+@test "ALLOW_STATEFUL_REMOVAL takes the exact name only: a partial or longer name matches nothing" {
+  manifests "$(sts svc-postgresql data)" ""
+  for name in postgresql svc-postgres svc-postgresql-0; do
+    : >"${LOG}"
+    ALLOW_STATEFUL_REMOVAL="${name}" run --separate-stderr bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *"StatefulSet svc-postgresql"* ]]
+    [[ "${stderr}" == *"ALLOW_STATEFUL_REMOVAL names ${name}, which this deploy does not remove"* ]]
+    untouched
+  done
+}
+
+@test "an unused name in ALLOW_STATEFUL_REMOVAL stops the deploy, also on a first install" {
+  manifests "$(pvc svc-uploads)" ""
+  ALLOW_STATEFUL_REMOVAL=svc-uploads,svc-old run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"ALLOW_STATEFUL_REMOVAL names svc-old, which this deploy does not remove"* ]]
+  untouched
+  : >"${LOG}"
+  STUB_HISTORY="" ALLOW_STATEFUL_REMOVAL=svc-old run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"names svc-old"* ]]
+  untouched
+}
+
+@test "a malformed ALLOW_STATEFUL_REMOVAL exits 2 before the cluster is touched" {
+  for value in '*' 'svc-*' 'a b' 'a,' ',a' 'a,,b' 'A' $'a\nb' 'StatefulSet/a'; do
+    : >"${LOG}"
+    ALLOW_STATEFUL_REMOVAL="${value}" run --separate-stderr bash "${SCRIPT}"
+    [ "${status}" -eq 2 ]
+    [[ "${stderr}" == *"::error::ALLOW_STATEFUL_REMOVAL must be"* ]]
+    run ! grep -Eq "^(helm (history|get|upgrade)|kubectl)" "${LOG}"
+  done
+}
+
+@test "an old manifest that cannot be read stops the deploy with the cause, also 'release: not found'" {
+  for cause in "connection refused" "release: not found"; do
+    : >"${LOG}"
+    STUB_GET_ERR="${cause}" run --separate-stderr bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${stderr}" == *"::error::helm get manifest svc -n svc-dev failed (exit 1): "*"nothing deployed"* ]]
+    untouched
+  done
+}
+
+@test "a new manifest that cannot be rendered stops the deploy with the cause" {
+  STUB_RENDER_ERR="password 's3ntinel-value' does not match pattern" run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"::error::cannot render svc for dev (exit 1)"*"DEPLOY_RENDER_ONLY"*"nothing deployed"* ]]
+  [[ "${output}" != *s3ntinel* ]]
+  untouched
+}
+
+@test "a document of a List kind is refused, naming the kind: its items would be skipped" {
+  for kind in List StatefulSetList; do
+    for side in old new; do
+      : >"${LOG}"
+      list="$(printf -- '---\nkind: %s\nitems:\n  - kind: StatefulSet\n    metadata:\n      name: s3ntinel\n' "${kind}")"
+      if [[ "${side}" == old ]]; then manifests "${list}" ""; else manifests "" "${list}"; fi
+      run bash "${SCRIPT}"
+      [ "${status}" -eq 1 ]
+      [[ "${output}" == *"the ${side} manifest of svc holds a ${kind}"*"nothing deployed"* ]]
+      [[ "${output}" != *s3ntinel* ]]
+      untouched
+    done
+  done
+}
+
+@test "a Secret's value in either manifest never appears in the output, and an unreadable manifest is not quoted" {
+  secret="$(printf -- '---\nkind: Secret\nmetadata:\n  name: svc-db\nstringData:\n  password: s3ntinel-value\n')"
+  manifests "${secret}"$'\n'"$(pvc svc-uploads)" "${secret}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *s3ntinel* ]]
+  manifests "${secret}"$'\n  : : s3ntinel-value: [' ""
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot read the"*"manifest"* ]]
+  [[ "${output}" != *s3ntinel* ]]
+  untouched
 }

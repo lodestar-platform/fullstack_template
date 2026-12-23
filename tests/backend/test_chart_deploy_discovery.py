@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,9 +25,14 @@ STUBS = {
     "helm": '#!/usr/bin/env bash\necho "helm $*" >> "$LOG"\n'
     'case "$1" in template) exec "$REAL_HELM" "$@" ;;\n'
     '  history) [[ "$*" == *--max* ]] && exit 0\n'
-    '    echo "Error: release: not found" >&2; exit 1 ;; esac\n',
+    '    [[ -n "$STUB_HISTORY" ]] || { echo "Error: release: not found" >&2; exit 1; }\n'
+    '    echo "$STUB_HISTORY" ;;\n'
+    '  get) [[ "$2" == manifest ]] || exit 99; cat "$STUB_OLD" ;;\n'
+    "  upgrade) exit 0 ;;\n"
+    '  *) echo "stub helm: unexpected: $*" >&2; exit 99 ;; esac\n',
     "kubectl": '#!/usr/bin/env bash\ncase "$*" in *port-forward*) exec sleep 30 ;; esac\n',
-    "curl": "#!/usr/bin/env bash\nexit 0\n",
+    # curl: GHCR answers the anonymous manifest HEAD with 200.
+    "curl": '#!/usr/bin/env bash\ncase "$*" in *"/manifests/"*) printf 200 ;; esac\n',
     "matrix": '#!/usr/bin/env bash\nids="${*: -1}"\nout=""\nfor i in ${ids//,/ }; do '
     'out+="{\\"id\\":\\"$i\\",\\"repository\\":\\"ghcr.io/o/r/$i\\"},"; done\n'
     'echo "{\\"include\\":[${out%,}]}"\n',
@@ -41,12 +47,29 @@ def helm() -> str:
 
 
 def _deploy(helm: str, tmp: Path, *, waf: bool, digests: list[str]) -> tuple[int, str, str]:
-    """Run deploy-env.sh for production; return its exit code, output and call log."""
+    """A first install of this chart for production."""
     chart = tmp / "chart"
     shutil.copytree(CHART, chart)
     if waf:
         with (chart / "values.production.yaml").open("a", encoding="utf-8") as f:
             f.write("\nwaf: {enabled: true}\n")
+    return _run(helm, tmp, chart, env="production", digests=digests)
+
+
+def _run(  # noqa: PLR0913 - the script's inputs
+    helm: str,
+    tmp: Path,
+    chart: Path,
+    *,
+    env: str,
+    digests: list[str],
+    history: str = "",
+    extra: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    """Run deploy-env.sh; return its exit code, output and call log.
+
+    With a history the release exists, and its manifest is the file old.yaml.
+    """
     bin_dir = tmp / "bin"
     bin_dir.mkdir()
     for name, body in STUBS.items():
@@ -54,7 +77,7 @@ def _deploy(helm: str, tmp: Path, *, waf: bool, digests: list[str]) -> tuple[int
         path.write_text(body, encoding="utf-8")
         path.chmod(0o755)
     log = tmp / "calls.log"
-    env = {
+    environ = {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "LOG": str(log),
@@ -66,7 +89,9 @@ def _deploy(helm: str, tmp: Path, *, waf: bool, digests: list[str]) -> tuple[int
         "SMOKE_WAIT_TRIES": "1",
         "SMOKE_WAIT_SLEEP": "0",
         "SERVICE_NAME": "your-service-name",
-        "DEPLOY_ENV": "production",
+        "DEPLOY_ENV": env,
+        "STUB_HISTORY": history,
+        "STUB_OLD": str(tmp / "old.yaml"),
         "CHART_DIR": str(chart),
         "DEPLOY_TIMEOUT": "5m",
         "IMAGE_TAG": "t1",
@@ -75,9 +100,10 @@ def _deploy(helm: str, tmp: Path, *, waf: bool, digests: list[str]) -> tuple[int
         "BACKEND_PORT": "8000",
         "API_VERSION": "v1",
         "GITHUB_STEP_SUMMARY": os.devnull,
+        **(extra or {}),
     }
     result = subprocess.run(
-        ["/bin/bash", str(SCRIPT)], capture_output=True, text=True, env=env, check=False
+        ["/bin/bash", str(SCRIPT)], capture_output=True, text=True, env=environ, check=False
     )
     return result.returncode, result.stdout + result.stderr, log.read_text(encoding="utf-8")
 
@@ -113,3 +139,57 @@ def test_the_discovery_render_has_no_guard_and_the_upgrade_has_it(
     upgrade = next(ln for ln in log.splitlines() if ln.startswith("helm upgrade"))
     assert "rejectPlaceholders" not in template
     assert "--set guards.rejectPlaceholders=true" in upgrade
+
+
+def test_a_renamed_chart_stops_the_deploy_and_names_the_database_it_would_lose(
+    helm: str, tmp_path: Path
+) -> None:
+    """The real helm: the release holds this chart's dev render, the new chart is named `app`."""
+    release = "your-service-name"
+    dev = ["-f", str(CHART / "values.dev.yaml"), "--namespace", f"{release}-dev"]
+    old = subprocess.run(
+        [helm, "template", release, str(CHART), *dev],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    (tmp_path / "old.yaml").write_text(old, encoding="utf-8")
+    chart = tmp_path / "chart"
+    shutil.copytree(CHART, chart)
+    meta = chart / "Chart.yaml"
+    renamed, count = re.subn(r"(?m)^name: .*$", "name: app", meta.read_text(encoding="utf-8"))
+    assert count == 1
+    meta.write_text(renamed, encoding="utf-8")
+    values = str(chart / "values.dev.yaml")
+    yq = shutil.which("yq")
+    assert yq, "yq is not installed (scripts/tools.sh install yq)"
+    subprocess.run([yq, "-i", '.edge.gateway.parentRefs[0].name = "edge"', values], check=True)
+
+    def deploy(work: Path) -> tuple[int, str, str]:
+        work.mkdir()
+        shutil.copy(tmp_path / "old.yaml", work / "old.yaml")
+        # The deploy refuses values.dev.yaml's two placeholders: the Gateway (above) and the store.
+        return _run(
+            helm,
+            work,
+            chart,
+            env="dev",
+            digests=["backend", "frontend"],
+            history='[{"revision":1,"status":"deployed"}]',
+            extra={"EDGE_DOMAIN": "apps.test", "SECRET_STORE_NAME": "store"},
+        )
+
+    rc, out, log = deploy(tmp_path / "renamed")
+
+    assert rc == 1, out
+    lost = f"(namespace {release}-dev-db)"
+    assert f"would lose StatefulSet {release}-postgresql {lost}" in out
+    assert f"StatefulSets of the new manifest: {release}-app-postgresql" in out
+    assert "helm upgrade" not in log
+
+    # What the message says to do keeps the old names, and the deploy goes on.
+    for key in ("fullnameOverride", "nameOverride"):
+        subprocess.run([yq, "-i", f'.{key} = "{release}"', values], check=True)
+    rc, out, log = deploy(tmp_path / "kept")
+    assert "would lose" not in out
+    assert "helm upgrade" in log

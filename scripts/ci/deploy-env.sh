@@ -4,7 +4,9 @@
 # 1. image values from the manifest plus the release digests (every digest must be sha256:<64 hex>); a
 #    render first tells which images run, and only an image the release does not render may lack one
 #    then every image the release runs must pull anonymously from GHCR, before any cluster call (1d)
-# 2. record the last `deployed` Helm revision (none on a first install)
+# 2. record the last `deployed` Helm revision (none on a first install); then, on an existing release and before
+#    anything changes, stop when the new render drops a StatefulSet, a PersistentVolumeClaim or a claim template of
+#    that revision's manifest: its data would stay in the old volume and an empty one would start
 # 3. helm upgrade --install --rollback-on-failure --server-side=true --force-conflicts --wait
 #    --wait-for-jobs (the deploy takes ownership of every field it sets, server-side, so a hand edit
 #    never blocks it; Helm rolls a failed upgrade back
@@ -18,8 +20,9 @@
 # Usage: scripts/ci/deploy-env.sh [-h|--help]   (no other argument; it reads the environment below)
 #
 # Exit codes: 0 deployed, verified and smoke tested, or the render written (DEPLOY_RENDER_ONLY); 1 a failed check or
-# deploy; helm's own status for a failed upgrade or a failed rollback; 127 a missing tool (helm, kubectl, jq, curl,
-# python3; a render needs only helm, jq and python3); 130, 143 or 129 after INT, TERM or HUP.
+# deploy; 2 a malformed ALLOW_STATEFUL_REMOVAL; helm's own status for a failed upgrade or a failed rollback; 127 a
+# missing tool (helm, kubectl, jq, yq, curl, python3; a render needs only helm, jq and python3); 130, 143 or 129
+# after INT, TERM or HUP.
 #
 # Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
 # DEPLOY_IMAGES (comma list of image ids; with frontend.kind astro it lists frontend-astro, and the script stops before
@@ -28,6 +31,9 @@
 # MATRIX_CMD (the matrix helper command; deploy.yml points it at a PyYAML venv) and, for tests only,
 # VERIFY_SCRIPT and SMOKE_SCRIPT are overridable. DEPLOY_RENDER_ONLY=<file> writes the release render
 # (the upgrade's values and flags) to the file and stops before any cluster call (step 1c).
+# ALLOW_STATEFUL_REMOVAL (empty by default) names the objects this deploy may drop from the release (step 2): one
+# exact object name, or several separated by commas. A name the deploy does not remove stops it, so remove the
+# variable after that deploy.
 # Test only: DEPLOY_ENV=kind deploys to the local kind cluster fst (tests/k8s/test_deploy_env.py), and
 # only with DEPLOY_ENV_KIND_TEST=1 and a kubeconfig whose one context is kind-fst; it is refused
 # otherwise, and no workflow sets it. It takes values.local.yaml, then each file of KIND_VALUES
@@ -68,9 +74,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # interrupt (INT, TERM, HUP) as well as on exit.
 # shellcheck source=scripts/lib/common.sh
 source "${REPO_ROOT}/scripts/lib/common.sh"
+# shellcheck source=scripts/lib/yq.sh
+source "${REPO_ROOT}/scripts/lib/yq.sh"
+# shellcheck source=scripts/lib/stateful.sh
+source "${REPO_ROOT}/scripts/lib/stateful.sh"
 # The tools the deploy calls, named before the first call (exit 127). A render (DEPLOY_RENDER_ONLY) calls no cluster
 # and no registry, so it needs neither kubectl nor curl. It runs before `fail` below is redefined.
-if [[ -n "${DEPLOY_RENDER_ONLY:-}" ]]; then need_tool helm jq python3; else need_tool helm kubectl jq curl python3; fi
+if [[ -n "${DEPLOY_RENDER_ONLY:-}" ]]; then need_tool helm jq python3; else need_tool helm kubectl jq yq curl python3; fi
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/ci/migration-job-lib.sh"
 # shellcheck source=/dev/null
@@ -80,6 +90,20 @@ source "${REPO_ROOT}/scripts/ci/deploy-settings-lib.sh"
 fail() {
   echo "::error::$*" >&2; exit 1
 }
+# A tool's message as one annotation line: whitespace runs collapse to a space, "::" is broken so no workflow
+# command forms, 300 characters at most.
+cause() {
+  local msg="$1"
+  msg="${msg//$'\n'/ }"
+  msg="${msg//$'\t'/ }"
+  msg="${msg//::/: :}"
+  while [[ "${msg}" == *"  "* ]]; do msg="${msg//  / }"; done
+  ((${#msg} <= 300)) || msg="${msg:0:300}…"
+  printf '%s' "${msg:-no output}"
+}
+# The stateful guard's lines, as workflow annotations and plain notes (read by lib/stateful.sh).
+# shellcheck disable=SC2034
+STATEFUL_ANNOTATE=1
 
 # HELM_TIMEOUT is the old name of DEPLOY_TIMEOUT; it is read for one minor release.
 [[ -n "${DEPLOY_TIMEOUT:-}" || -z "${HELM_TIMEOUT:-}" ]] || {
@@ -91,6 +115,8 @@ for v in SERVICE_NAME DEPLOY_ENV CHART_DIR DEPLOY_IMAGES DIGESTS IMAGE_TAG DEPLO
 done
 : "${SERVICE_NAME?set by the workflow}" "${DEPLOY_ENV?set by the workflow}" "${CHART_DIR?set by the workflow}" "${DEPLOY_IMAGES?set by the workflow}"
 : "${DIGESTS?set by the workflow}" "${IMAGE_TAG?set by the workflow}" "${BACKEND_PORT?set by the workflow}" "${API_VERSION?set by the workflow}"
+# Refused before anything reads the cluster.
+stateful::allow_ok || exit 2
 env_values=(-f "${CHART_DIR}/values.${DEPLOY_ENV}.yaml")
 PREVIEW_PR="${PREVIEW_PR:-}"
 case "${DEPLOY_ENV}" in
@@ -298,20 +324,38 @@ helm history "${RELEASE}" -n "${NAMESPACE}" -o json >"${hist_out}" 2>"${hist_err
 history="$(<"${hist_out}")"
 hist_msg="$(<"${hist_err}")"
 rm -f "${hist_out}" "${hist_err}"
+release_exists=1
 if ((hist_rc != 0)); then
-  [[ "${hist_msg}" == *"release: not found"* ]] || {
-    # One annotation line: whitespace runs collapse to a space, "::" is broken so no workflow command forms, 300 characters at most.
-    hist_msg="${hist_msg//$'\n'/ }"
-    hist_msg="${hist_msg//$'\t'/ }"
-    hist_msg="${hist_msg//::/: :}"
-    while [[ "${hist_msg}" == *"  "* ]]; do hist_msg="${hist_msg//  / }"; done
-    ((${#hist_msg} <= 300)) || hist_msg="${hist_msg:0:300}…"
-    fail "helm history ${RELEASE} -n ${NAMESPACE} failed (exit ${hist_rc}): ${hist_msg:-no output}; nothing deployed"
-  }
-  history='[]'
+  [[ "${hist_msg}" == *"release: not found"* ]] ||
+    fail "helm history ${RELEASE} -n ${NAMESPACE} failed (exit ${hist_rc}): $(cause "${hist_msg}"); nothing deployed"
+  history='[]' release_exists=""
 fi
 recorded="$(jq -r '[.[] | select(.status == "deployed")] | last | .revision // empty' <<<"${history}")"
 echo "last deployed revision before this deploy: ${recorded:-none (first install)}"
+
+# 2a. The stateful guard, before anything changes the cluster: what the release holds now (the last deployed
+# revision; without one, the latest) against what this upgrade would apply. Only a release that does not exist has
+# nothing to lose; a manifest that cannot be read or rendered stops the deploy. Both manifests can hold Secrets:
+# they stay in a private folder, removed here and on an interrupt.
+guard_dir="$(umask 077 && mktemp -d "${WORK_DIR}/stateful-guard.XXXXXX")" || fail "cannot create a private folder in ${WORK_DIR}"
+exit_hook_add rm -rf -- "${guard_dir}"
+: >"${guard_dir}/old.yaml"
+: >"${guard_dir}/new.yaml"
+if [[ -n "${release_exists}" ]]; then
+  yq::require_pinned "${REPO_ROOT}" || fail "the stateful guard needs the pinned yq; nothing deployed"
+  get_args=(get manifest "${RELEASE}" -n "${NAMESPACE}")
+  [[ -z "${recorded}" ]] || get_args+=(--revision "${recorded}")
+  rc=0
+  helm "${get_args[@]}" >"${guard_dir}/old.yaml" 2>"${guard_dir}/err" || rc=$?
+  ((rc == 0)) || fail "helm get manifest ${RELEASE} -n ${NAMESPACE} failed (exit ${rc}): $(cause "$(<"${guard_dir}/err")"); nothing deployed"
+  render_args=("${release_values[@]}" --namespace "${NAMESPACE}" --is-upgrade)
+  helm template "${RELEASE}" "${CHART_DIR}" "${render_args[@]}" \
+    >"${guard_dir}/new.yaml" 2>"${guard_dir}/err" || rc=$?
+  # helm's message is not shown: a template or schema error can quote a value, a Secret's included.
+  ((rc == 0)) || fail "cannot render ${RELEASE} for ${DEPLOY_ENV} (exit ${rc}); run this script by hand with the same environment and DEPLOY_RENDER_ONLY=<file> to see why; nothing deployed"
+fi
+stateful::check "${guard_dir}/old.yaml" "${guard_dir}/new.yaml" "${NAMESPACE}" "${RELEASE}" || exit 1
+rm -rf -- "${guard_dir}"
 
 # 2b. A failed FIRST install is uninstalled and the retry is revision 1 again, with the same Job name;
 # Helm would adopt the kept, Failed Job and fail at once. Remove this release's Failed migration Jobs.

@@ -13,8 +13,9 @@ verify and smoke after the upgrade. Its own release in its own namespaces (boots
 admin, removed at the end, the registry with them), so the kind job's main release is untouched.
 
 One lifecycle, in file order (the make target stops at the first failure): a first install, a no-op
-upgrade, a failed upgrade (Helm rolls it back), a failed verify (the script rolls back to the
-recorded revision and fails), then a failed first install and a retry with no manual cleanup.
+upgrade, a deploy that would rename the database (stopped), a failed upgrade (Helm rolls it back), a
+failed verify (the script rolls back to the recorded revision and fails), then a failed first
+install and a retry with no manual cleanup.
 """
 
 from __future__ import annotations
@@ -147,6 +148,22 @@ def test_a_no_op_upgrade_records_revision_1_and_deploys_revision_2(deploy: Deplo
     assert DONE in out
     assert deploy.head()[:2] == (2, "deployed")
     assert "back to revision" not in out
+
+
+def test_a_deploy_that_would_rename_the_database_stops_before_any_change(deploy: Deploy) -> None:
+    """Other object names (fullnameOverride): the script compares the live release's manifest with
+    the new render and stops. It stays at revision 2, and the database is the same object."""
+    db = Kube(DB_NAMESPACE)
+    before = {s["metadata"]["name"]: s["metadata"]["uid"] for s in db.get("statefulsets")["items"]}
+    assert before, "the release has no StatefulSet to lose"
+    rc, out = deploy.run(deploy.values("rename", "fullnameOverride: renamed\n"))
+    assert rc == 1, out
+    for name in before:
+        assert f"this deploy would lose StatefulSet {name} (namespace {DB_NAMESPACE})" in out
+    assert "StatefulSets of the new manifest: renamed-" in out
+    assert deploy.head()[:2] == (2, "deployed")
+    after = {s["metadata"]["name"]: s["metadata"]["uid"] for s in db.get("statefulsets")["items"]}
+    assert after == before
 
 
 def test_a_failed_upgrade_is_rolled_back_and_the_old_revision_keeps_serving(

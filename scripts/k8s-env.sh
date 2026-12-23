@@ -57,6 +57,9 @@
 # With --dry-run the delete asks nothing.
 #
 # Environment
+#   ALLOW_STATEFUL_REMOVAL   apply stops before it would drop or rename a StatefulSet, a volume claim or a claim
+#                            template (scripts/lib/stateful.sh); this names the objects it may remove, exact names
+#                            separated by commas. A name it does not remove stops it (1); a malformed one exits 2.
 #   DEPLOY_REQUEST_TIMEOUT_SECONDS   limit on the cluster check and on each short kubectl read, in seconds
 #                                    (default: 30); a positive whole number, else exit 2. A rollout wait has none.
 #
@@ -75,6 +78,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/yq.sh"
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/manifest.sh"
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/stateful.sh"
 : "${LIB_DIR?set by lib/common.sh}" "${LIB_SERVICES_YAML?set by lib/common.sh}"
 trap 'lib_err_trap "k8s-env" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 # The script's own temporary folder (the reader of services.yaml keeps its error text there), removed on exit.
@@ -156,6 +161,8 @@ Options:
   -h, --help            show this help
 
 Environment:
+  ALLOW_STATEFUL_REMOVAL          objects apply may remove (exact names, comma separated); else apply stops
+                                  before it would drop a StatefulSet, a volume claim or a claim template
   DEPLOY_REQUEST_TIMEOUT_SECONDS  limit on the cluster check and each short kubectl read, in seconds
                                   (default 30; a bad value exits 2; a rollout wait has none)
 
@@ -302,6 +309,8 @@ resolve_namespace() {
 
 # ---- Preflight --------------------------------------------------------------
 need_tool kubectl helm yq python3
+[ "${ACTION}" != apply ] || need_tool jq
+[ "${ACTION}" != apply ] || stateful::allow_ok || exit 2
 load_services
 
 # --only names must be service keys: an unknown one is a misuse (exit 2, before any cluster call), not a silent no-op.
@@ -365,6 +374,34 @@ wait_for_services() {
 # secrets come from values.<env>.yaml, and every release revision creates its own
 # migration Job (<fullname>-migrate-r<revision>, not a Helm hook).
 
+# A --values file that is a pipe (<(command), sops exec-file) can be read once, and apply reads the values
+# twice: for the guard's render and for helm upgrade. Its text is kept in memory (never on disk) and each call
+# gets a pipe of its own.
+declare -a PIPED_PATHS=() PIPED_TEXT=()
+read_piped_values() {
+  local vf text
+  for vf in "${EXTRA_VALUES[@]}"; do
+    [ -f "${vf}" ] && continue
+    text="$(cat -- "${vf}")" || die "cannot read the --values file ${vf}"
+    PIPED_PATHS+=("${vf}")
+    PIPED_TEXT+=("${text}")
+  done
+}
+# with_piped FROM CMD ARG... — runs the command, with each word from the FROMth on that names such a file
+# replaced by a pipe of its text.
+with_piped() {
+  local from="$1" i n
+  shift
+  for ((i = from; i <= $#; i++)); do
+    for n in "${!PIPED_PATHS[@]}"; do
+      [ "${!i}" = "${PIPED_PATHS[${n}]}" ] || continue
+      with_piped "$((i + 1))" "${@:1:i-1}" <(printf '%s\n' "${PIPED_TEXT[${n}]}") "${@:i+1}"
+      return
+    done
+  done
+  "$@"
+}
+
 # ===========================================================================
 # Actions
 # ===========================================================================
@@ -388,6 +425,12 @@ cmd_apply() {
   fi
   for s in "${SET_ARGS[@]}"; do helm+=(--set "${s}"); done
   helm+=(-n "${NAMESPACE}")
+  # The same values, flags and namespace as a render, for the stateful guard.
+  local -a render=(template "${DEPLOY_RELEASE}" "${LIB_CHART_DIR}" -f "${VALUES_FILE}")
+  for vf in "${EXTRA_VALUES[@]}"; do render+=(-f "${vf}"); done
+  [ "${DEPLOY_ENV}" != local ] || render+=(--set edge.mode=tunnel)
+  for s in "${SET_ARGS[@]}"; do render+=(--set "${s}"); done
+  render+=(-n "${NAMESPACE}" --is-upgrade)
 
   # A release from an older chart owns its Namespace objects and the app's Role and RoleBinding.
   # Switching to the bootstrap would make Helm delete them (the namespaces with everything in them),
@@ -427,10 +470,25 @@ cmd_apply() {
       documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" ||
         die "cannot classify the manifest of release ${DEPLOY_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
     fi
+    # The stateful guard, before anything changes the cluster (the migration below upgrades the release too):
+    # the manifest just read against what helm upgrade would apply. A release that does not exist has nothing
+    # to lose. WORK is this user's own folder, removed on exit and on a signal.
+    read_piped_values
+    : >"${WORK}/old.yaml"
+    : >"${WORK}/new.yaml"
+    if [ -n "${rev}" ]; then
+      printf '%s\n' "${manifest}" >"${WORK}/old.yaml"
+      rc=0
+      # S95: not run_read, which would show a --set value. helm's message is dropped: it can quote one.
+      with_piped 1 helm "${render[@]}" >"${WORK}/new.yaml" 2>/dev/null || rc=$?
+      [ "${rc}" -eq 0 ] ||
+        die "cannot render ${DEPLOY_RELEASE} for ${DEPLOY_ENV} (helm exit ${rc}); nothing was changed. helm's message is not shown, as it can quote a value: run it yourself: helm $(show_args "${render[@]}")"
+    fi
+    stateful::check "${WORK}/old.yaml" "${WORK}/new.yaml" "${NAMESPACE}" "${DEPLOY_RELEASE}" || exit 1
     if manifest::holds "${documents}"; then
       log_warn "release ${DEPLOY_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
       log_step "$(show_args "${migrate[@]}")"
-      "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
+      with_piped 1 "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
     fi
   fi
 
@@ -453,7 +511,7 @@ cmd_apply() {
     run helm "$(show_args "${helm[@]}")"
   else
     local helm_rc=0
-    helm "${helm[@]}" || helm_rc=$?
+    with_piped 1 helm "${helm[@]}" || helm_rc=$?
     [ "${helm_rc}" -eq 0 ] || {
       log_err "helm upgrade failed (exit ${helm_rc}): helm $(show_args "${helm[@]}")"; exit "${helm_rc}"
     }
