@@ -19,8 +19,7 @@ REPO = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO / "infra/security/generate-vex.sh"
 LIST_FILE = REPO / "infra/security/local/vex-not-affected.json"
 IMAGE_IDS: list[str] = [
-    i["id"]
-    for i in yaml.safe_load((REPO / ".github/container-images.yml").read_text())["images"]
+    i["id"] for i in yaml.safe_load((REPO / ".github/container-images.yml").read_text())["images"]
 ]
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 # Found before any PATH change: the shim below runs it for every call but the script's day.
