@@ -5,7 +5,7 @@ Usage: rescan_collect.py OUTDIR       (env: GH_REPO, GH_TOKEN; reads the GitHub 
        rescan_collect.py --deployed ENV  print what ENV runs: the JSON object of <ID>_IMAGE_DIGEST
                                          keys the deploy takes (preview.yml deploys what dev runs)
 
-For each environment (dev, qa, production) take the newest deployment whose latest status is
+For each environment (dev, qa, prod) take the newest deployment whose latest status is
 `success` and follow that status's job URL to the job, and so the workflow run, that created it.
   * a `release.yml` run: if the deployment's ref is a release tag whose release carries
     `image-digests.env` and `scan.env`, read them there; otherwise read the `image-digests`
@@ -39,7 +39,14 @@ from typing import Any
 Gh = Callable[[list[str]], bytes]
 Images = dict[str, tuple[str, str]]  # image id -> (digest, repository)
 
-ENVIRONMENTS = ("dev", "qa", "production")
+ENVIRONMENTS = ("dev", "qa", "prod")
+# The name of the third environment before 5.0: a release may still run under it.
+OLD_PROD = "production"
+OLD_WHERE = "production (old name of prod)"
+OLD_WARNING = (
+    "prod has no successful deployment, but production (the old name of prod) has one: "
+    "move it (wiki/upgrade-to-v5.md)"
+)
 RELEASE_WORKFLOW = ".github/workflows/release.yml"
 OPS_WORKFLOW = ".github/workflows/deploy-ops.yml"
 DIGESTS_FILE = "image-digests.env"
@@ -210,6 +217,19 @@ def latest_deployment(
     return None
 
 
+def has_deployment(gh: Gh, repo: str, env: str) -> bool:
+    """An environment has a successful release deployment, readable or not."""
+    try:
+        return latest_deployment(gh, repo, env) is not None
+    except (LookupError, ValueError):
+        return True
+
+
+def only_old_prod(gh: Gh, repo: str) -> bool:
+    """The release still runs under the old name: prod has no deployment and production has one."""
+    return not has_deployment(gh, repo, "prod") and has_deployment(gh, repo, OLD_PROD)
+
+
 def deployment_images(
     gh: Gh, repo: str, dep: dict[str, Any], run_id: int, job: dict[str, Any]
 ) -> Images:
@@ -256,7 +276,11 @@ def collect(gh: Gh, repo: str) -> tuple[dict[str, dict[str, Any]], list[dict[str
             img["where"].append(where)
 
     for env in ENVIRONMENTS:
-        attempt(env, partial(deployed, gh, repo, env))
+        if env == "prod" and only_old_prod(gh, repo):
+            notes.append(f"WARNING: {OLD_WARNING}")
+            attempt(OLD_WHERE, partial(deployed, gh, repo, OLD_PROD))
+        else:
+            attempt(env, partial(deployed, gh, repo, env))
     try:
         release = dict(api(gh, f"repos/{repo}/releases/latest"))
     except NotFoundError:
@@ -322,6 +346,9 @@ def main(argv: list[str], gh: Gh = run_gh) -> int:
     lines += [f"- {n}" for n in notes]
     for b in bad:
         sys.stdout.write(f"::warning::{b['where']}: {b['reason']}\n")
+    for n in notes:
+        if n.startswith("WARNING: "):
+            sys.stdout.write(f"::warning::{n.removeprefix('WARNING: ')}\n")
     text = "\n".join(lines) + "\n"
     sys.stdout.write(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

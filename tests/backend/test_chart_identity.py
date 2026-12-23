@@ -28,15 +28,15 @@ from tests.backend.test_chart_production_guard import (
 )
 from tests.utils.template_tree import project_name
 
-TODAY = project_name(ROOT)  # the release name dev, qa and production run under
+TODAY = project_name(ROOT)  # the release name dev, qa and prod run under
 PREVIEW = f"{TODAY}-pr-7"
 FIXTURE = Path(__file__).parent / "fixtures" / "names-of-today.json"
 BOOTSTRAP = ROOT / "infra" / "k8s" / "bootstrap"
-ENVS = ("dev", "qa", "production", "preview", "local")
+ENVS = ("dev", "qa", "prod", "preview", "local")
 # render id: (values file, release, further arguments)
 RENDERS = {
     **{e: (f"values.{e}.yaml", PREVIEW if e == "preview" else TODAY, ()) for e in ENVS},
-    **{f"{e}+all": (f"values.{e}.yaml", TODAY, ALL_ON) for e in ("dev", "production")},
+    **{f"{e}+all": (f"values.{e}.yaml", TODAY, ALL_ON) for e in ("dev", "prod")},
 }
 NAME_LABEL = "app.kubernetes.io/name"
 VOLATILE = ("helm.sh/chart", "app.kubernetes.io/version")
@@ -141,8 +141,10 @@ def test_two_release_names_get_names_by_the_same_rule(helm: str, env: str) -> No
 
 
 def _saved() -> dict[str, Any]:
-    """The recorded names, under this project's release name (the fixture holds the placeholder)."""
+    """The recorded names, under this project's release name (the fixture holds the placeholder).
+    The record was taken while the third environment was called production: it is read as prod."""
     text = FIXTURE.read_text("utf-8").replace("your-" + "service-name", TODAY)
+    text = text.replace('"production', '"prod')
     return cast("dict[str, Any]", json.loads(text))
 
 
@@ -214,7 +216,7 @@ def _guard(
     )
 
 
-@pytest.mark.parametrize("env", ["dev", "production"])
+@pytest.mark.parametrize("env", ["dev", "prod"])
 def test_the_upgrade_of_a_release_named_unlike_its_chart_stops_until_the_old_names_are_set(
     helm: str, tmp_path: Path, env: str
 ) -> None:
@@ -235,7 +237,7 @@ def test_the_upgrade_of_a_release_named_unlike_its_chart_stops_until_the_old_nam
     assert kept.returncode == 0, kept.stderr
 
 
-@pytest.mark.parametrize("env", ["dev", "production"])
+@pytest.mark.parametrize("env", ["dev", "prod"])
 def test_the_printed_values_keep_a_release_that_already_set_name_override(
     helm: str, tmp_path: Path, env: str
 ) -> None:

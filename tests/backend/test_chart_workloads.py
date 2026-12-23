@@ -212,7 +212,7 @@ def test_the_containers_checked_include_every_kind_of_container(helm: str) -> No
         "pg-backup",
         "pg-backup-verify",
     } <= names
-    proxy = pod_specs(render(helm, "values.production.yaml", *PROXY_ON))
+    proxy = pod_specs(render(helm, "values.prod.yaml", *PROXY_ON))
     assert "cloud-sql-proxy" in {c["name"] for p, _ in proxy.values() for c in _all_containers(p)}
 
 
@@ -234,7 +234,7 @@ def test_a_cpu_limit_is_set_by_a_value(helm: str, key: str) -> None:
 def test_the_waf_and_the_proxy_cpu_limits_are_set_by_a_value(helm: str) -> None:
     docs = render(
         helm,
-        "values.production.yaml",
+        "values.prod.yaml",
         *PROXY_ON,
         "--set",
         "waf.enabled=true",
@@ -409,7 +409,7 @@ def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("kind", ["nextjs", "astro"])
-@pytest.mark.parametrize("env", ["dev", "qa", "local", "preview", "production"])
+@pytest.mark.parametrize("env", ["dev", "qa", "local", "preview", "prod"])
 def test_every_container_fits_the_namespace_limit_range(helm: str, env: str, kind: str) -> None:
     """The bootstrap LimitRange of the environment refuses a container outside its min and max."""
     boot = ROOT / "infra/k8s/bootstrap"
@@ -585,7 +585,7 @@ def test_every_pod_security_version_label_is_the_kube_version_floor() -> None:
 def test_the_external_database_stub_follows_the_database_port(helm: str) -> None:
     docs = render(
         helm,
-        "values.production.yaml",
+        "values.prod.yaml",
         "--set",
         "externalDatabase.manageSecret=true",
         "--set-string",

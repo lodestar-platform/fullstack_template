@@ -31,7 +31,7 @@ IDENTIFYING = (
 )
 FILES = ("deploy.yml", "deploy-ops.yml", "drift.yml", "preview.yml")
 SETTINGS = ("EDGE_MODE", "TRUSTED_PROXY_CIDRS", "TRUST_CF_CONNECTING_IP", "SECRET_STORE_NAME")
-DEPLOY_JOBS = ("deploy-dev", "deploy-qa", "deploy-production")
+DEPLOY_JOBS = ("deploy-dev", "deploy-qa", "deploy-prod")
 MASK = "bash scripts/ci/mask-derived.sh"
 COMPOSITE = "./.github/actions/cluster-access"
 CLUSTER_LOGINS = 7  # deploy 3, ops 1, preview: deploy, cleanup, sweep
@@ -255,7 +255,7 @@ MASK_ENV = {
     },
 }
 MASK_ENV[("deploy.yml", "deploy-qa")] = MASK_ENV[("deploy.yml", "deploy-dev")]
-MASK_ENV[("deploy.yml", "deploy-production")] = MASK_ENV[("deploy.yml", "deploy-dev")]
+MASK_ENV[("deploy.yml", "deploy-prod")] = MASK_ENV[("deploy.yml", "deploy-dev")]
 
 
 @pytest.mark.parametrize(("file", "job"), sorted(MASK_ENV))

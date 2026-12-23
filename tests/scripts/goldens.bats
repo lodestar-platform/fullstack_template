@@ -105,7 +105,7 @@ bootstrap_golden() {
   golden k8s-bootstrap-dev.snap
 }
 
-@test "golden: k8s-bootstrap.sh production with every flag" {
-  bootstrap_golden production --release fx-svc --namespace fx-ns --no-db --chart-set image.tag=fx --chart-set-string k=1
-  golden k8s-bootstrap-production.snap
+@test "golden: k8s-bootstrap.sh prod with every flag" {
+  bootstrap_golden prod --release fx-svc --namespace fx-ns --no-db --chart-set image.tag=fx --chart-set-string k=1
+  golden k8s-bootstrap-prod.snap
 }

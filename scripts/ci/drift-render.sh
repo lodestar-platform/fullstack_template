@@ -9,7 +9,7 @@
 #   - the digests the release deployed (scripts/drift_collect.py) and the release name SERVICE_NAME.
 # Nothing here reads the cluster; run it before the cluster login.
 #
-# Env: DRIFT_ENV (dev|qa|production) DEPLOYED_DIR (a checkout of the deployed commit) DEPLOYED_REF
+# Env: DRIFT_ENV (dev|qa|prod) DEPLOYED_DIR (a checkout of the deployed commit) DEPLOYED_REF
 # (main or the v* tag) DEPLOYED_SHA DIGESTS (JSON of <ID>_IMAGE_DIGEST) SERVICE_NAME PYTHON (with
 # PyYAML) DRIFT_RENDER_FILE (the render file; OUT, its old name, works until the next minor release);
 # WORK_DIR (RUNNER_TEMP). EDGE_DOMAIN and EDGE_API_HOST (hosts,
@@ -53,8 +53,11 @@ for v in DRIFT_ENV DEPLOYED_DIR DEPLOYED_REF DEPLOYED_SHA DIGESTS SERVICE_NAME P
   }
 done
 : "${DRIFT_ENV?set by the workflow}" "${DEPLOYED_DIR?set by the workflow}" "${DEPLOYED_REF?set by the workflow}" "${DEPLOYED_SHA?set by the workflow}" "${PYTHON?set by the workflow}"
-[[ "${DRIFT_ENV}" =~ ^(dev|qa|production)$ ]] || {
-  fail "DRIFT_ENV must be dev, qa or production"; exit 2
+[[ "${DRIFT_ENV}" != production ]] || {
+  fail "DRIFT_ENV: the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)"; exit 2
+}
+[[ "${DRIFT_ENV}" =~ ^(dev|qa|prod)$ ]] || {
+  fail "DRIFT_ENV must be dev, qa or prod"; exit 2
 }
 [[ "${DEPLOYED_SHA}" =~ ^[0-9a-f]{40}$ ]] || {
   fail "DEPLOYED_SHA must be a full commit id"; exit 2

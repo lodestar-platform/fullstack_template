@@ -51,7 +51,7 @@ Because every script sources `lib/common.sh`, they all behave the same way:
 - **Config-driven, not hard-coded.** Namespaces, image tags, and ingress hosts
   come from the **Helm values file** (`charts/app/values.<env>.yaml`),
   never from inside the scripts. `services.yaml` holds only structure.
-- **`--env local|dev|qa|production`** on the loop scripts resolves the namespace *and*
+- **`--env local|dev|qa|prod`** on the loop scripts resolves the namespace *and*
   image tag from the chart's values file (`lib_helm_ns` + `lib_helm_values_file` in
   `lib/common.sh`) — so the script and the manifests can never drift. Explicit
   `--namespace` / `--tag` still win.
@@ -142,7 +142,7 @@ left out. The names in `services.yaml` reach kubectl as arguments, never through
 ./scripts/rebuild-and-roll.sh --only backend,frontend
 ./scripts/rebuild-and-roll.sh --no-health --tag "$(date +%Y%m%d)"
 ./scripts/rebuild-and-roll.sh --no-docker-env # registry-based build flow
-./scripts/rebuild-and-roll.sh --env production --yes   # a cluster that is not local, unattended
+./scripts/rebuild-and-roll.sh --env prod --yes   # a cluster that is not local, unattended
 ./scripts/rebuild-and-roll.sh --dry-run
 ```
 
@@ -161,7 +161,7 @@ On an existing release, `apply` first stops if the upgrade would drop or rename 
 ```bash
 ./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready
 ./scripts/k8s-env.sh apply --env dev --no-wait
-./scripts/k8s-env.sh status --env production
+./scripts/k8s-env.sh status --env prod
 ./scripts/k8s-env.sh wait  --env dev --only backend
 ./scripts/k8s-env.sh delete --env dev
 LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
@@ -193,7 +193,7 @@ banner and step table on stderr (a `--chart-set` value shows as `KEY=***`), and 
 ```bash
 ./scripts/k8s-bootstrap.sh dev --values ~/platform-config/bootstrap-values-dev.yaml | kubectl diff -f -
 ./scripts/k8s-bootstrap.sh dev --values ~/platform-config/bootstrap-values-dev.yaml | kubectl apply -f -
-./scripts/k8s-bootstrap.sh production --release my-service --values ~/platform-config/bootstrap-values-production.yaml
+./scripts/k8s-bootstrap.sh prod --release my-service --values ~/platform-config/bootstrap-values-prod.yaml
 ```
 
 ### `kind-up.sh` and `kind-deploy.sh`
@@ -254,7 +254,7 @@ hold no Secret value.
    `k8s-env.sh` applies the bootstrap first, which creates **both** namespaces (app + `<app>-db`); the
    chart creates none.
 2. **Secrets render from the values file** — the app Secret and the `…-db-credentials` secret come from
-   `values.<env>.yaml` (dev/local defaults match the bundled Postgres init creds; `qa`/`production` leave
+   `values.<env>.yaml` (dev/local defaults match the bundled Postgres init creds; `qa`/`prod` leave
    them empty for a managed DB + sealed/ESO/SOPS). Nothing is injected by hand, nothing committed.
 3. Every release revision creates its own migration Job (not a Helm hook); `verify` waits for the newest one.
 4. Runs the `verify` sweep and prints a verdict summary.
@@ -376,7 +376,7 @@ before any request.
 ./scripts/port-forward.sh --only backend &            # in one terminal
 ./scripts/smoke-test.sh --base-url http://localhost:8000
 ./scripts/smoke-test.sh --format junit --out smoke.xml   # CI test report
-# a release whose backend checks the Host header (dev, qa, production; the local values allow
+# a release whose backend checks the Host header (dev, qa, prod; the local values allow
 # localhost): send the backend Service name as Host, as the frontend does in-cluster
 ./scripts/smoke-test.sh --base-url http://localhost:8000 --host <release>-backend
 # behind Cloudflare Access: the service token's two headers from a file only you can read

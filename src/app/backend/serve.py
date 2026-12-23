@@ -11,7 +11,7 @@ Configuration (environment; defaults are the safe baseline):
   The API app serves no ``/metrics``: the scrape reaches this port only, so the network policy can
   admit a collector to it without admitting it to the API.
 - ``BACKEND_RELOAD``: ``true`` restarts the app when its code changes (a developer option; refused
-  when ``ENV`` is production). Uvicorn then runs the app in a child process, so the child starts
+  when ``ENV`` is prod). Uvicorn then runs the app in a child process, so the child starts
   the metrics server (``reloading_app`` is the app factory) and this process does not.
 - ``BACKEND_GRACEFUL_TIMEOUT_SECONDS``: seconds to drain in-flight requests after SIGTERM (``30``).
   The old name ``BACKEND_GRACEFUL_TIMEOUT`` works until the next minor release (one warning).
@@ -88,15 +88,17 @@ _RELOAD_ENTRY = "app.backend.serve:reloading_app"
 
 
 def _reload(environ: Mapping[str, str]) -> bool:
-    """``BACKEND_RELOAD`` is on; ``ValueError`` when ``ENV`` is production."""
+    """``BACKEND_RELOAD`` is on; ``ValueError`` when ``ENV`` is prod."""
     if (environ.get("BACKEND_RELOAD") or "").strip().lower() not in {"true", "1", "yes"}:
         return False
-    from app.backend.settings import PRODUCTION_ENVS, _EnvName  # noqa: PLC0415 - lazy
+    from app.backend.settings import OLD_ENV, OLD_ENV_MESSAGE, PRODUCTION_ENVS, _EnvName  # noqa: PLC0415 - lazy
 
     # ENV as the app reads it: the environment, then .env (the one given here, if it has ENV).
     env = environ.get("ENV") or _EnvName().ENV
+    if env.strip().lower() == OLD_ENV:
+        raise ValueError(OLD_ENV_MESSAGE)
     if env.strip().lower() in PRODUCTION_ENVS:
-        msg = "BACKEND_RELOAD is a developer option and is refused when ENV is production"
+        msg = "BACKEND_RELOAD is a developer option and is refused when ENV is prod"
         raise ValueError(msg)
     return True
 

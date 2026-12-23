@@ -3,7 +3,7 @@
 
 Usage: drift_collect.py OUTDIR       (env: GH_REPO, GH_TOKEN; reads the GitHub API only)
 
-The same lookup as the weekly re-scan (rescan_collect.py): for dev, qa and production, the newest
+The same lookup as the weekly re-scan (rescan_collect.py): for dev, qa and prod, the newest
 deployment whose latest status is `success`, made by the release or the ops workflow. A release
 deployment gives its commit, its ref (main or the v* tag) and the digests it deployed (the release's
 assets, else its run's artifact). A rollback (deploy-ops.yml), an expired digest artifact, no
@@ -30,6 +30,7 @@ from rescan_collect import (
     NotFoundError,
     deployment_images,
     latest_deployment,
+    only_old_prod,
     run_gh,
 )
 
@@ -40,13 +41,19 @@ REF = re.compile(r"^(main|v[0-9][0-9A-Za-z.+-]*)$")
 ROLLBACK = "the latest deployment is a rollback (deploy-ops.yml): not known from Git; redeploy"
 UNUSABLE = "unusable deployment: its ref is not main or a v* tag, or its commit is not a full id"
 ARGS = 2
+# Not rendered: the chart of today against the release of the old name would only report the rename.
+OLD_PROD_SKIP = (
+    "no successful deployment of prod, but production (old name of prod) has one: what runs there "
+    "is not compared; move it (wiki/upgrade-to-v5.md)"
+)
 
 
 def environment(gh: Gh, repo: str, env: str) -> dict[str, Any]:
     try:
         found = latest_deployment(gh, repo, env)
         if found is None:
-            return {"skip": "no successful deployment"}
+            old = env == "prod" and only_old_prod(gh, repo)
+            return {"skip": OLD_PROD_SKIP if old else "no successful deployment"}
         dep, path, run_id, job = found
         if path == OPS_WORKFLOW:
             return {"skip": ROLLBACK}
@@ -85,6 +92,9 @@ def main(argv: list[str], gh: Gh = run_gh) -> int:
             if "skip" in d
             else f"- {env}: `{d['ref']}` at `{d['sha'][:12]}`"
         )
+    for env, d in found.items():
+        if d.get("skip") == OLD_PROD_SKIP:
+            sys.stdout.write(f"::warning::{env}: {OLD_PROD_SKIP}\n")
     text = "\n".join(lines) + "\n"
     sys.stdout.write(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

@@ -65,7 +65,7 @@ class TestRender:
         assert "ALLOW_ANONYMOUS" in row
 
     def test_a_header_explains_env(self, gen: ModuleType) -> None:
-        assert "`production`" in gen.render(Settings).split("| Variable")[0]
+        assert "`prod`" in gen.render(Settings).split("| Variable")[0]
 
     def test_output_does_not_depend_on_the_environment(
         self, gen: ModuleType, monkeypatch: pytest.MonkeyPatch
@@ -73,7 +73,7 @@ class TestRender:
         before = gen.render(Settings)
         monkeypatch.setenv("AUTH_JWT_SECRET", FAKE_SECRET)
         monkeypatch.setenv("AUTH_MODE", "gateway")
-        monkeypatch.setenv("ENV", "production")
+        monkeypatch.setenv("ENV", "prod")
         after = gen.render(Settings)
         assert before == after
         assert FAKE_SECRET not in after

@@ -1,5 +1,5 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
-"""The helm test hooks (templates/tests) render only with tests.enabled: no dev, qa or production
+"""The helm test hooks (templates/tests) render only with tests.enabled: no dev, qa or prod
 release carries them, local does, and with every option on they meet the restricted profile."""
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def hook_objects(docs: list[dict[str, Any]]) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "values", ["values.yaml", "values.dev.yaml", "values.qa.yaml", "values.production.yaml"]
+    "values", ["values.yaml", "values.dev.yaml", "values.qa.yaml", "values.prod.yaml"]
 )
 def test_no_release_but_local_carries_the_test_objects(helm: str, values: str) -> None:
     assert hook_objects(render(helm, values)) == []

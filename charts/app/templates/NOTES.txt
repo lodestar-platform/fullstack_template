@@ -65,5 +65,5 @@ Port-forward the backend API locally:
 
 NOTE: internal PostgreSQL is disabled — ensure externalDatabase.host/credentials
 are supplied (the app Secret's DB_USER / DB_PASSWORD, from the External Secrets Operator in
-production) before the backend can serve traffic.
+prod) before the backend can serve traffic.
 {{- end }}

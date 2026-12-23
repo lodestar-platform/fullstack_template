@@ -769,7 +769,7 @@ option_names() {
 @test "an environment without a values file is refused with the ones that have one, not with its text" {
   refused_unseen "unknown environment in --env" apply --env hunter2 --dry-run
   [[ "${output}${stderr}" != *hunter2* ]]
-  for e in dev local preview production qa; do [[ " ${stderr##*have a values file: } " == *" ${e}"[,\ ]* ]]; done
+  for e in dev local preview prod qa; do [[ " ${stderr##*have a values file: } " == *" ${e}"[,\ ]* ]]; done
 }
 
 @test "an adopter's own environment is taken; values.secret.yaml is not an environment, in the list or as --env" {
@@ -789,7 +789,7 @@ option_names() {
 @test "--help says which environments apply takes and which the other actions take" {
   run bash "${SCRIPT}" --help
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"apply takes local, dev, qa,"*"production and preview"*"status, wait and delete take every environment"* ]]
+  [[ "${output}" == *"apply takes local, dev, qa,"*"prod and preview"*"status, wait and delete take every environment"* ]]
 }
 
 @test "--values with a word that is not a file: refused first, and a KEY=VALUE is never printed" {

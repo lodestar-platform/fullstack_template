@@ -45,13 +45,13 @@ def test_a_release_deployment_gives_its_commit_ref_and_digests(api: Api) -> None
     out = _mod().collect(api, REPO)
     assert out["dev"] == {"sha": SHA, "ref": "main", "digests": {"BACKEND_IMAGE_DIGEST": D1}}
     assert out["qa"] == {"skip": "no successful deployment"}
-    assert set(out) == {"dev", "qa", "production"}
+    assert set(out) == {"dev", "qa", "prod"}
 
 
 def test_a_rollback_is_not_compared(api: Api) -> None:
-    api.deploy("production", (9, "main", SHA, f"{URL}/200/job/2"))
+    api.deploy("prod", (9, "main", SHA, f"{URL}/200/job/2"))
     api.run(200, OPS_PATH)
-    assert "rollback" in _mod().collect(api, REPO)["production"]["skip"]
+    assert "rollback" in _mod().collect(api, REPO)["prod"]["skip"]
 
 
 def test_an_expired_digest_artifact_is_not_compared(api: Api) -> None:
@@ -95,7 +95,7 @@ def test_a_drift_environments_record_is_never_read_as_a_deployment(api: Api) -> 
     never one of dev's, qa's or production's: the lookup asks for each environment by exact name."""
     from tests.scripts.test_rescan_collect import _mod as rescan  # noqa: PLC0415
 
-    for env in ("dev", "qa", "production"):
+    for env in ("dev", "qa", "prod"):
         api.routes[f"repos/{REPO}/deployments?environment=drift-{env}"] = [
             {"id": 99, "ref": "main", "sha": SHA}
         ]
@@ -104,7 +104,7 @@ def test_a_drift_environments_record_is_never_read_as_a_deployment(api: Api) -> 
     images, bad, _ = rescan().collect(api, REPO)
     assert (images, bad) == ({}, [])
     assert not [p for p in api.paths if "drift-" in p]
-    assert rescan().ENVIRONMENTS == ("dev", "qa", "production")
+    assert rescan().ENVIRONMENTS == ("dev", "qa", "prod")
 
 
 def test_a_run_on_another_commit_is_not_compared(api: Api) -> None:
@@ -112,3 +112,33 @@ def test_a_run_on_another_commit_is_not_compared(api: Api) -> None:
     api.run(100, RELEASE_PATH, head=("b" * 40, "main"))
     api.artifact(100, 1000, _digests(D1))
     assert "is not the deployment's" in _mod().collect(api, REPO)["dev"]["skip"]
+
+
+def test_a_release_still_under_production_is_named_and_not_compared(
+    api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _release(api, "production", ref="v1.2.3")
+    monkeypatch.setenv("GH_REPO", REPO)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert _mod().main(["x", str(tmp_path)], api) == 0
+    out = json.loads((tmp_path / "deployments.json").read_text())
+    assert set(out["prod"]) == {"skip"}  # nothing to render
+    assert "production (old name of prod)" in out["prod"]["skip"]
+    assert "wiki/upgrade-to-v5.md" in out["prod"]["skip"]
+    assert f"::warning::prod: {out['prod']['skip']}" in capsys.readouterr().out
+
+
+def test_drift_ignores_production_once_prod_has_a_deployment(api: Api) -> None:
+    _release(api, "prod")
+    assert _mod().collect(api, REPO)["prod"]["ref"] == "main"
+    assert not any("environment=production" in p for p in api.paths)
+
+
+def test_drift_with_neither_environment_deployed_says_so(
+    api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("GH_REPO", REPO)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert _mod().main(["x", str(tmp_path)], api) == 0
+    assert "::warning::" not in capsys.readouterr().out
+    assert _mod().collect(api, REPO)["prod"] == {"skip": "no successful deployment"}

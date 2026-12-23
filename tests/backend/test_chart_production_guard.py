@@ -70,30 +70,28 @@ def _template(helm: str, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_production_environment_with_dev_env_is_refused(helm: str) -> None:
-    """`environment: production` without `values.production.yaml` leaves ENV=dev."""
-    result = _template(helm, "--set", "environment=production")
+    """`environment: prod` without `values.prod.yaml` leaves ENV=dev."""
+    result = _template(helm, "--set", "environment=prod")
     assert result.returncode != 0
     assert "config.ENV" in result.stderr
 
 
 def test_production_values_render(helm: str) -> None:
-    result = _template(helm, "-f", str(CHART / "values.production.yaml"))
+    result = _template(helm, "-f", str(CHART / "values.prod.yaml"))
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("env", ["production", "prod"])
+@pytest.mark.parametrize("env", ["prod", " PROD "])
 def test_production_environment_with_a_production_env_renders(helm: str, env: str) -> None:
-    """Both spellings the backend reads as production pass the ENV guard (the other production
-    rules take values.production.yaml, which meets them)."""
-    result = _template(
-        helm, "-f", str(CHART / "values.production.yaml"), "--set", f"config.ENV={env}"
-    )
+    """The spellings the backend reads as production pass the ENV guard (the other production
+    rules take values.prod.yaml, which meets them)."""
+    result = _template(helm, "-f", str(CHART / "values.prod.yaml"), "--set", f"config.ENV={env}")
     assert result.returncode == 0, result.stderr
 
 
 def test_production_without_an_auth_mode_is_refused(helm: str, tmp_path: Path) -> None:
     """An unset AUTH_MODE is the backend default, none: refused like an explicit none."""
-    values = yaml.safe_load((CHART / "values.production.yaml").read_text(encoding="utf-8"))
+    values = yaml.safe_load((CHART / "values.prod.yaml").read_text(encoding="utf-8"))
     del values["config"]["AUTH_MODE"]
     path = tmp_path / "production-without-auth.yaml"
     path.write_text(yaml.safe_dump(values), encoding="utf-8")
@@ -179,10 +177,10 @@ def test_the_digest_rule_lists_every_values_image() -> None:
 
 
 def test_every_container_of_a_production_render_runs_by_digest(helm: str) -> None:
-    """values.production.yaml with every optional image on: no container runs by tag."""
+    """values.prod.yaml with every optional image on: no container runs by tag."""
     result = _template(
         helm,
-        *("-f", str(CHART / "values.production.yaml")),
+        *("-f", str(CHART / "values.prod.yaml")),
         *("--set", "waf.enabled=true", "--set", "cloudSqlProxy.enabled=true"),
         *(
             "--set",
@@ -198,7 +196,7 @@ def test_every_container_of_a_production_render_runs_by_digest(helm: str) -> Non
     assert all(re.search(r"@sha256:[0-9a-f]{64}$", ref) for ref in images), images
 
 
-@pytest.mark.parametrize("env", ["local", "dev", "qa", "production", "preview"])
+@pytest.mark.parametrize("env", ["local", "dev", "qa", "prod", "preview"])
 def test_each_environment_renders_with_its_own_values_file_alone(helm: str, env: str) -> None:
     result = _template(helm, "-f", str(CHART / f"values.{env}.yaml"))
     assert result.returncode == 0, result.stderr
@@ -292,7 +290,7 @@ PLACEHOLDER_REPO = "github.com/your-org/" + "your-repo/"
 GATEWAY = "edge.gateway.parentRefs[0].name=edge"
 
 
-@pytest.mark.parametrize("env", ["dev", "qa", "production"])
+@pytest.mark.parametrize("env", ["dev", "qa", "prod"])
 def test_the_committed_hosts_are_refused_exactly_while_they_hold_the_placeholder(
     helm: str, env: str
 ) -> None:
@@ -311,11 +309,11 @@ def test_the_committed_runbook_link_is_refused_exactly_while_it_holds_the_placeh
     helm: str,
 ) -> None:
     """The same for the runbook link every alert carries, in production with the rules on."""
-    default = yaml.safe_load((CHART / "values.production.yaml").read_text(encoding="utf-8"))
+    default = yaml.safe_load((CHART / "values.prod.yaml").read_text(encoding="utf-8"))
     held = PLACEHOLDER_REPO in default["monitoring"]["runbookUrl"]
     template = is_template(ROOT)
     assert held or not template, "the template's monitoring.runbookUrl lost its placeholder"
-    args = ("-f", str(CHART / "values.production.yaml"), "--set", "guards.rejectPlaceholders=true")
+    args = ("-f", str(CHART / "values.prod.yaml"), "--set", "guards.rejectPlaceholders=true")
     result = _template(helm, *args, "--set", "monitoring.prometheusRule=true")
     assert ("monitoring.runbookUrl is the placeholder" in result.stderr) is held, result.stderr
 
@@ -327,7 +325,7 @@ def test_one_guard_refusal_lists_one_placeholder_per_line_and_the_count_matches(
     on, under the deploy guard: one refusal whose header count equals the item lines below it."""
     result = _template(
         helm,
-        *("-f", str(CHART / "values.production.yaml"), "--set", "guards.rejectPlaceholders=true"),
+        *("-f", str(CHART / "values.prod.yaml"), "--set", "guards.rejectPlaceholders=true"),
         *("--set", "externalDatabase.enabled=false", "--set", "config.DB_SSLMODE=disable"),
         *("--set", "cloudSqlProxy.enabled=true"),
         *("--set", "cloudSqlProxy.egressCIDRs={199.36.153.8/30}"),
@@ -346,7 +344,7 @@ def test_one_guard_refusal_lists_one_placeholder_per_line_and_the_count_matches(
     assert all(ln.startswith("  - ") for ln in block.splitlines()[1:]), block
 
 
-@pytest.mark.parametrize("env", ["dev", "qa", "production"])
+@pytest.mark.parametrize("env", ["dev", "qa", "prod"])
 def test_a_host_composed_at_deploy_time_passes_the_placeholder_guard(
     helm: str, env: str, tmp_path: Path
 ) -> None:

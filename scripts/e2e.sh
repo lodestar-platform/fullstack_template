@@ -27,7 +27,7 @@
 #   all       deploy, then verify
 #
 # Inputs (flags)
-#   -e, --env ENV       environment (default: local). deploy and all take local, dev, qa, production and
+#   -e, --env ENV       environment (default: local). deploy and all take local, dev, qa, prod and
 #                       preview (scripts/k8s-bootstrap.sh knows these); render and verify take every
 #                       environment with a values.<env>.yaml in the chart (values.secret.yaml is none)
 #       --release NAME  Helm release name       (default: the name in project.yaml)
@@ -147,7 +147,7 @@ Actions (default: all):
   all       deploy, then verify
 
 Options:
-  -e, --env ENV       environment (default: local): deploy and all take local, dev, qa, production
+  -e, --env ENV       environment (default: local): deploy and all take local, dev, qa, prod
                       and preview; render and verify take every environment with a values file
                       (values.secret.yaml is none)
       --release NAME  Helm release name       (default: the name in project.yaml)
@@ -167,7 +167,7 @@ Options:
 Examples:
   ./scripts/e2e.sh                    # full local deploy + verify
   ./scripts/e2e.sh verify --env dev
-  ./scripts/e2e.sh render --env production
+  ./scripts/e2e.sh render --env prod
   ./scripts/e2e.sh deploy --env dev --dry-run
 EOF
 }
@@ -197,6 +197,7 @@ label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 mu
 # environment WORD — any environment that has a values file (preview, an adopter's own), by the rule of k8s-env.sh
 environment() {
   label --env "$1"
+  lib_refuse_old_env "$1"
   # values.secret.yaml holds the local secrets: it is not an environment
   { [ "$1" != secret ] && [ -f "${LIB_REPO_ROOT}/charts/app/values.$1.yaml" ]; } || usage_die "--env must name an environment that has a values file (the text given is not printed)"
 }
@@ -268,6 +269,7 @@ done
 # ---- Check the variables and the default environment (exit 2, the text is never printed) ----
 lib_default_release
 label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
+lib_refuse_old_env "${DEPLOY_ENV}"
 _vf="charts/app/values.${DEPLOY_ENV}.yaml" # a typed --env has one: it was checked above
 [ -f "${LIB_REPO_ROOT}/${_vf}" ] || usage_die "the default environment (${DEPLOY_ENV}) has no values file: ${_vf} is missing; restore it, or name an environment with --env"
 [ -d "${LIB_CHART_DIR}" ] || usage_die "LIB_CHART_DIR must be the chart's directory (the text given is not printed); unset it for charts/app"
@@ -686,7 +688,7 @@ check_secrets_present() {
     # Managed DB (production): db-credentials is rendered into the APP namespace by
     # database-external.yaml (host/port/username/database), and the app secret is
     # supplied out-of-band (sealed-secrets / ESO / SOPS) — surface both, assert neither.
-    lib_sep "verify: secrets (managed DB — production)"
+    lib_sep "verify: secrets (managed DB — prod)"
     log_step "app ns (${NAMESPACE}) — db-credentials rendered here for the managed DB"
     kc get secret -n "${NAMESPACE}" 2>&1 || true
     local ext_keys

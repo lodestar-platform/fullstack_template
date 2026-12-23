@@ -17,7 +17,7 @@
 # log source.
 #
 # Inputs (flags)
-#   -e, --env ENV          dev|qa|production — namespace from the chart convention
+#   -e, --env ENV          dev|qa|prod — namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env> / services.yaml)
 #       --only svc1,svc2   restrict to these service keys (e.g. backend,frontend)
 #   -f, --follow           tail -f all services concurrently (self-cleaning)
@@ -56,7 +56,7 @@ print_usage() {
 Usage: logs.sh [options]
 
 Options:
-  -e, --env ENV         dev|qa|production — namespace from the chart convention
+  -e, --env ENV         dev|qa|prod — namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env> / services.yaml)
       --only svc1,svc2  restrict to these service keys (e.g. backend,frontend)
   -f, --follow          tail -f all services concurrently (self-cleaning)
@@ -85,6 +85,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -e | --env)
+      lib_refuse_old_env "$2"
       DEPLOY_ENV="$2"; shift 2
       ;;
     -n | --namespace)

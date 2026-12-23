@@ -125,7 +125,7 @@ def test_every_ingress_rule_that_names_an_extra_peer_admits_the_metrics_port_onl
     for waf in ("false", "true"):
         docs = render(
             helm,
-            "values.production.yaml",
+            "values.prod.yaml",
             "--set", f"waf.enabled={waf}",
             "--set", "monitoring.flavour=gmp",
             "--set", f"networkPolicy.monitoringExtraPeers[0].ipBlock.cidr={extra}",

@@ -145,14 +145,14 @@ help::
 	@echo "  compose-pull             Pull latest base images"
 	@echo ""
 	@echo ""
-	@echo "  k8s-apply                Deploy via Helm (DEPLOY_ENV=dev|qa|production; DEPLOY_VALUES=...)"
-	@echo "  k8s-delete               Uninstall the Helm release (DEPLOY_ENV=dev|qa|production)"
-	@echo "  k8s-build                Render Helm manifests (DEPLOY_ENV=dev|qa|production)"
-	@echo "  k8s-status               Check rollout status (DEPLOY_ENV=dev|qa|production)"
-	@echo "  k8s-pods                 List pods (DEPLOY_ENV=dev|qa|production)"
-	@echo "  k8s-services             List services (DEPLOY_ENV=dev|qa|production)"
-	@echo "  k8s-port-forward         Port-forward backend (DEPLOY_ENV=dev|qa|production, PORT=8000)"
-	@echo "  k8s-port-forward-all     Port-forward ALL services (DEPLOY_ENV=dev|qa|production)"
+	@echo "  k8s-apply                Deploy via Helm (DEPLOY_ENV=dev|qa|prod; DEPLOY_VALUES=...)"
+	@echo "  k8s-delete               Uninstall the Helm release (DEPLOY_ENV=dev|qa|prod)"
+	@echo "  k8s-build                Render Helm manifests (DEPLOY_ENV=dev|qa|prod)"
+	@echo "  k8s-status               Check rollout status (DEPLOY_ENV=dev|qa|prod)"
+	@echo "  k8s-pods                 List pods (DEPLOY_ENV=dev|qa|prod)"
+	@echo "  k8s-services             List services (DEPLOY_ENV=dev|qa|prod)"
+	@echo "  k8s-port-forward         Port-forward backend (DEPLOY_ENV=dev|qa|prod, PORT=8000)"
+	@echo "  k8s-port-forward-all     Port-forward ALL services (DEPLOY_ENV=dev|qa|prod)"
 	@echo "  k8s-wait                 Wait for services to become Ready (DEPLOY_ENV=...)"
 	@echo "  k8s-logs                 Aggregate/tail logs across services (DEPLOY_ENV=...)"
 	@echo "  k8s-deploy               Full deploy + in-cluster verify gate (scripts/e2e.sh)"
@@ -672,6 +672,11 @@ endif
 DEPLOY_ARGS ?= $(HELM_ARGS)
 endif
 DEPLOY_ENV ?= dev
+ifneq ($(filter k8s-% db-backup,$(MAKECMDGOALS)),)
+ifeq ($(DEPLOY_ENV),production)
+$(error the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md))
+endif
+endif
 # Unset or empty: HELM_RELEASE, else the name in project.yaml, read only when a recipe uses it (and not
 # exported, or every recipe would read it). RELEASE_NAME is for the recipes that call helm and kubectl
 # themselves, which stop without one.
@@ -692,7 +697,7 @@ K8S_PORT ?= 8000
 # works, exactly like DEPLOY_ENV / K8S_PORT above.
 DEPLOY_ARGS ?=
 SMOKE_BASE_URL ?= http://localhost:8000
-# Host header to send (a dev/qa/production backend checks it; use <release>-backend). Empty: none.
+# Host header to send (a dev/qa/prod backend checks it; use <release>-backend). Empty: none.
 SMOKE_HOST ?=
 
 k8s-apply:

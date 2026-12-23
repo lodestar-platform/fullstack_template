@@ -161,7 +161,7 @@ printf 'gmpClusterRules: true\n' >"${WORK}/bootstrap-gmp.yaml"
 # ClusterRules with the placeholder one.
 printf 'monitoring: {flavour: gmp, runbookUrl: "git.svc.test/ops/runbook.md"}\n' \
   >"${WORK}/chart-gmp.yaml"
-check "production bootstrap with the gmp ClusterRules" "${REPO_ROOT}/scripts/k8s-bootstrap.sh" production \
+check "prod bootstrap with the gmp ClusterRules" "${REPO_ROOT}/scripts/k8s-bootstrap.sh" prod \
   --values "${WORK}/bootstrap-gmp.yaml" --chart-values "${WORK}/chart-gmp.yaml"
 for f in "${REPO_ROOT}"/deploy/external-secrets/secretstore-*.yaml "${REPO_ROOT}"/deploy/cloudflared/*.yaml; do
   check "manifest ${f#"${REPO_ROOT}"/}" cat "${f}"

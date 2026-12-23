@@ -26,7 +26,7 @@
 # missing tool (helm, kubectl, jq, yq, curl, python3; a render needs only helm, jq and python3); 130, 143 or 129
 # after INT, TERM or HUP.
 #
-# Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|production|preview) CHART_DIR
+# Env (all required unless a default is shown): SERVICE_NAME DEPLOY_ENV (dev|qa|prod|preview) CHART_DIR
 # DEPLOY_IMAGES (comma list of image ids; with frontend.kind astro it lists frontend-astro, and the script stops before
 # any cluster call when it does not; with nextjs it must list frontend) DIGESTS (JSON of <ID>_IMAGE_DIGEST) IMAGE_TAG DEPLOY_TIMEOUT
 # BACKEND_PORT API_VERSION; FRONTEND_PORT (3000); WORK_DIR (RUNNER_TEMP); SMOKE_WAIT_TRIES (30), SMOKE_WAIT_SLEEP (2).
@@ -51,20 +51,20 @@
 # then) as headers from a file, never on a command line; the URL goes to GITHUB_OUTPUT as `url` only with
 # PREVIEW_URL_PUBLIC=true (preview.yml sets it when PREVIEW_DOMAIN is a variable: a secret domain stays out
 # of the public deployments page).
-# Dev, qa and production: with EDGE_DOMAIN (a GitHub environment variable or secret; the zone of that environment's
-# hostname) the one host is composed here, <SERVICE_NAME>.<EDGE_DOMAIN> for production and
+# Dev, qa and prod: with EDGE_DOMAIN (a GitHub environment variable or secret; the zone of that environment's
+# hostname) the one host is composed here, <SERVICE_NAME>.<EDGE_DOMAIN> for prod and
 # <SERVICE_NAME>-<DEPLOY_ENV>.<EDGE_DOMAIN> for dev and qa, so the committed values keep their placeholder
 # domain and no real domain is committed (the placeholder guard then has nothing to refuse). Unset, the
 # committed hosts apply and the guard refuses a placeholder one.
 # EDGE_API_HOST (a GitHub environment variable; empty by default) adds the optional backend-only `api` host
 # under the same EDGE_DOMAIN: `true` composes <SERVICE_NAME>-api[-<DEPLOY_ENV>].<EDGE_DOMAIN> (no environment
-# part for production, as for the root host), or one lower-case DNS label gives <label>.<EDGE_DOMAIN>; it needs
+# part for prod, as for the root host), or one lower-case DNS label gives <label>.<EDGE_DOMAIN>; it needs
 # EDGE_DOMAIN and may not equal the root host (scripts/ci/edge-api-host-lib.sh). On a preview only `true` is
 # accepted, and composes <SERVICE_NAME>-api-pr-<N>.<PREVIEW_DOMAIN>, one host per pull request.
 # EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP and SECRET_STORE_NAME (all optional, empty by default,
-# dev, qa and production only) become one generated values file after values.<env>.yaml
+# dev, qa and prod only) become one generated values file after values.<env>.yaml
 # (scripts/ci/deploy-settings-lib.sh); empty, the committed values decide.
-# PREVIEW_PR is refused with dev, qa and production; the test-only kind seam takes it too (the same
+# PREVIEW_PR is refused with dev, qa and prod; the test-only kind seam takes it too (the same
 # release and namespace names, the kind values instead of values.preview.yaml).
 set -Eeuo pipefail
 case "${1:-}" in
@@ -126,7 +126,7 @@ stateful::allow_ok || exit 2
 env_values=(-f "${CHART_DIR}/values.${DEPLOY_ENV}.yaml")
 PREVIEW_PR="${PREVIEW_PR:-}"
 case "${DEPLOY_ENV}" in
-  dev | qa | production) [[ -z "${PREVIEW_PR}" ]] || fail "PREVIEW_PR is for DEPLOY_ENV=preview only" ;;
+  dev | qa | prod) [[ -z "${PREVIEW_PR}" ]] || fail "PREVIEW_PR is for DEPLOY_ENV=preview only" ;;
   preview) [[ -n "${PREVIEW_PR}" ]] || fail "DEPLOY_ENV=preview needs PREVIEW_PR (the pull request number)" ;;
   kind)
     [[ "${DEPLOY_ENV_KIND_TEST:-}" == 1 ]] || fail "DEPLOY_ENV=kind is test-only: it needs DEPLOY_ENV_KIND_TEST=1"
@@ -139,7 +139,8 @@ case "${DEPLOY_ENV}" in
     IFS=: read -ra kind_files <<<"${KIND_VALUES:-}"
     for f in "${kind_files[@]}"; do env_values+=(-f "${f}"); done
     ;;
-  *) fail "DEPLOY_ENV must be dev, qa, production or preview" ;;
+  production) fail "DEPLOY_ENV: the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)" ;;
+  *) fail "DEPLOY_ENV must be dev, qa, prod or preview" ;;
 esac
 WORK_DIR="${WORK_DIR:-${RUNNER_TEMP:-}}"
 [[ -n "${WORK_DIR}" ]] || fail "WORK_DIR or RUNNER_TEMP is required"
@@ -172,7 +173,7 @@ if [[ -z "${PREVIEW_PR}" && -n "${EDGE_DOMAIN:-}" && "${DEPLOY_ENV}" != kind ]];
   [[ "${EDGE_DOMAIN}" =~ ^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] ||
     fail "EDGE_DOMAIN must be a lower-case DNS name"
   suffix="-${DEPLOY_ENV}"
-  [[ "${DEPLOY_ENV}" != production ]] || suffix=""
+  [[ "${DEPLOY_ENV}" != prod ]] || suffix=""
   host="${SERVICE_NAME}${suffix}.${EDGE_DOMAIN}"
   api_host="$(edge_api_host_lib::compose_host "${SERVICE_NAME}" "${suffix}" "${EDGE_DOMAIN}" "${host}")" || exit 1
   jq -n --arg h "${host}" --arg a "${api_host}" \
@@ -205,7 +206,7 @@ jq -n --argjson m "${matrix}" --argjson d "${DIGESTS}" --arg tag "${IMAGE_TAG}" 
 # changes. An optional image (the WAF, off unless waf.enabled) renders no Pod when its feature is off,
 # so it needs no digest then (an older release's digest file may have none) and its Pods are not
 # checked. This discovery render is not a deploy: it runs without guards.rejectPlaceholders, because
-# the release digests are not set yet (values.production.yaml holds placeholder digests until then).
+# the release digests are not set yet (values.prod.yaml holds placeholder digests until then).
 # The upgrade takes the same values plus the guard, which refuses the chart's placeholder hosts,
 # Gateway, digests and auth settings.
 discovery_values=("${env_values[@]}" -f "${VALUES}")

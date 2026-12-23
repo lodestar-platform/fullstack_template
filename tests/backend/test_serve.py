@@ -255,14 +255,14 @@ def test_without_reload_it_builds_the_plain_form(value: str) -> None:
     assert not {"factory", "reload"} & options.keys()
 
 
-@pytest.mark.parametrize("env", ["production", "prod", "Production"])
+@pytest.mark.parametrize("env", ["prod", "Prod", " PROD "])
 def test_production_refuses_reload(env: str) -> None:
     with pytest.raises(ValueError, match="BACKEND_RELOAD"):
         serve.build_options({"BACKEND_RELOAD": "true", "ENV": env})
 
 
 def test_production_without_reload_is_fine() -> None:
-    assert serve.build_options({"ENV": "production"}) == serve.build_options({})
+    assert serve.build_options({"ENV": "prod"}) == serve.build_options({})
 
 
 def test_reload_is_honoured_by_main_and_the_metrics_server_moves_to_the_child(
@@ -313,7 +313,7 @@ def test_production_from_a_dot_env_alone_refuses_reload(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """ENV is read the way the app reads it (the environment, then .env), not os.environ alone."""
-    (tmp_path / ".env").write_text("ENV=production\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("ENV=prod\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("ENV", raising=False)
     monkeypatch.setenv("BACKEND_RELOAD", "true")

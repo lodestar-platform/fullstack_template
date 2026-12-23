@@ -54,9 +54,9 @@ the Helm chart mounts the app Secret at `/run/secrets/app`). A real environment 
 wins over a file. A path that is not a directory stops the backend at startup, so a deploy that
 mounted nothing cannot fall back to SQLite. Unset, nothing changes.
 
-`ENV` selects the deployment environment. When it is `production` (or `prod`, case-insensitive) the
+`ENV` selects the deployment environment. When it is `prod` (case-insensitive) the
 rules in the last column are enforced at startup, and a violation stops the backend. Any other value
-leaves them off, and an unset `ENV` is `dev`. The chart's production values set `ENV=production`, so
+leaves them off, and an unset `ENV` is `dev`. The chart's production values set `ENV=prod`, so
 the rules are on there.
 
 `TRUSTED_PROXY_CIDRS` and `TRUST_CF_CONNECTING_IP` decide which forwarding headers the backend
@@ -64,15 +64,15 @@ believes when it resolves the client IP; the model is in [Client IP](security.md
 
 | Variable | Type | Default | Description | Production rule |
 |---|---|---|---|---|
-| `ENV` | str | `dev` | Deployment environment. `production` (or `prod`) turns on the production checks below; any other value leaves them off. | — |
+| `ENV` | str | `dev` | Deployment environment. `prod` turns on the production checks below; any other value leaves them off. | — |
 | `LOG_LEVEL` | str | `INFO` | Root log level (name or number); an unknown value falls back to INFO. | — |
-| `LOG_FORMAT` | str | (empty) | `json` emits structured JSON logs; they are also on when ENV is production. | — |
+| `LOG_FORMAT` | str | (empty) | `json` emits structured JSON logs; they are also on when ENV is prod. | — |
 | `LOG_REQUESTS` | bool | `false` | Log every HTTP request (method, path, status, duration, client IP; never a query string, header, cookie or body). Off here for local runs; the Helm chart turns it on. | — |
 | `API_VERSION` | str | `v1` | Active API version; must be one of the supported versions. | — |
 | `API_TITLE` | str | `Backend Title` | OpenAPI document title. | — |
 | `API_DESCRIPTION` | str | `Minimal FastAPI backend` | OpenAPI document description. | — |
 | `API_DOCS_URL` | str | (unset) | Path of the Swagger UI. Unset means `/api/docs` (off in production); an empty value turns it off. | Off unless ALLOW_PRODUCTION_DOCS=true; setting it to a path without that flag is refused. |
-| `OPENAPI_URL` | str | (unset) | Path of the OpenAPI JSON. Unset means `/api/openapi.json` (off in production); an empty value turns it off. | Off unless ALLOW_PRODUCTION_DOCS=true; setting it to a path without that flag is refused. |
+| `OPENAPI_URL` | str | (unset) | Path of the OpenAPI JSON. Unset means `/api/openapi.json` (off in prod); an empty value turns it off. | Off unless ALLOW_PRODUCTION_DOCS=true; setting it to a path without that flag is refused. |
 | `ALLOW_PRODUCTION_DOCS` | bool | `false` | Production only: allow the Swagger UI and the OpenAPI JSON to be served. | — |
 | `CORS_ORIGINS` | comma-separated list | (empty) | Comma-separated allowed origins. Empty means same-origin only. | Each origin must be a bare `scheme://host[:port]` (no path, no trailing slash). With CORS_ALLOW_CREDENTIALS=true it must be non-empty and must not contain `*`. |
 | `CORS_ALLOW_CREDENTIALS` | bool | `false` | Allow credentialed cross-origin requests. Outside production a `*` origin is dropped (with a warning) when this is on. | — |
@@ -203,7 +203,7 @@ believes when it resolves the client IP; the model is in [Client IP](security.md
 
 ## Database
 
-`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL`, `TEST_DATABASE_URL`, `SQLITE_PATH` and the pool settings are in [Backend settings](#backend-settings). Compose also reads `DB_USER`, `DB_PASSWORD` and `DB_NAME` from `.env` to create the database and to build the backend's `DATABASE_URL`; with no URL and no `DB_HOST` the backend falls back to SQLite, which `ENV=production` refuses.
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DATABASE_URL`, `TEST_DATABASE_URL`, `SQLITE_PATH` and the pool settings are in [Backend settings](#backend-settings). Compose also reads `DB_USER`, `DB_PASSWORD` and `DB_NAME` from `.env` to create the database and to build the backend's `DATABASE_URL`; with no URL and no `DB_HOST` the backend falls back to SQLite, which `ENV=prod` refuses.
 
 ---
 
@@ -226,7 +226,7 @@ The workflows read GitHub's built-in context; do not set these by hand. `scripts
 | `GITHUB_EVENT_NAME` | GitHub Actions | Trigger event (`pull_request`, `push`, ...) |
 | `GITHUB_REPOSITORY` / `GITHUB_REPOSITORY_OWNER` | GitHub Actions | Repository and owner, for the `ghcr.io/<owner>/<repo>` image paths |
 | `GITHUB_TOKEN` | GitHub Actions | Short-lived token; the `release` workflow uses it to push to `ghcr.io` (`packages: write`) |
-| `DEPLOY_ENV` | the deploy job | Target environment (`dev`, `qa`, `production`) |
+| `DEPLOY_ENV` | the deploy job | Target environment (`dev`, `qa`, `prod`) |
 
 Repository and environment variables that configure the deploy (`DEPLOY_ENABLED`, `DEPLOY_ENVS`, `SERVICE_NAME`, `DEPLOY_TIMEOUT`, `GKE_CLUSTER`, ...) are listed in [Platform Setup](./platform-setup.md#variables-and-secrets).
 
@@ -270,7 +270,7 @@ These variables are managed via Kubernetes ConfigMap and Secret resources:
 > [`values.yaml`](../charts/app/values.yaml) for the full schema.
 
 Each environment's settings are in its own file: [`values.dev.yaml`](../charts/app/values.dev.yaml),
-[`values.qa.yaml`](../charts/app/values.qa.yaml), [`values.production.yaml`](../charts/app/values.production.yaml)
+[`values.qa.yaml`](../charts/app/values.qa.yaml), [`values.prod.yaml`](../charts/app/values.prod.yaml)
 (production also needs an auth mode: see [Backend settings](#backend-settings)).
 
 ---

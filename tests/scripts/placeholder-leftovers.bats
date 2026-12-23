@@ -72,10 +72,10 @@ adopted() {
   commit_all
   cd "${R}"
   for mark in "${DASH}" "${OLD}" "${OLD^^}" "your-""domain.example"; do
-    printf 'a: b\nx: %s\n' "${mark}" >charts/app/values.production.yaml
+    printf 'a: b\nx: %s\n' "${mark}" >charts/app/values.prod.yaml
     run bash "${SCRIPT}"
     [ "${status}" -eq 1 ]
-    [[ "${output}" == *"charts/app/values.production.yaml:2"* ]]
+    [[ "${output}" == *"charts/app/values.prod.yaml:2"* ]]
   done
 }
 

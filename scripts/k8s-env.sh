@@ -31,7 +31,7 @@
 #   inject and no migration Job to delete-recreate by hand.
 #
 # Inputs (flags)
-#   -e, --env ENV                 environment (default: dev). apply takes local, dev, qa, production and
+#   -e, --env ENV                 environment (default: dev). apply takes local, dev, qa, prod and
 #                                 preview (scripts/k8s-bootstrap.sh knows these); status, wait and delete
 #                                 take every environment with a values.<env>.yaml in the chart
 #       --release NAME            Helm release name       (default: the name in project.yaml)
@@ -145,7 +145,7 @@ Actions (default: apply):
 
 Options:
   -e, --env ENV         environment (default: dev). apply takes local, dev, qa,
-                        production and preview (scripts/k8s-bootstrap.sh knows these);
+                        prod and preview (scripts/k8s-bootstrap.sh knows these);
                         status, wait and delete take every environment with a
                         values.<env>.yaml in the chart
       --release NAME    Helm release name (default: the name in project.yaml)
@@ -176,7 +176,7 @@ Environment:
 Examples:
   ./scripts/k8s-env.sh apply --env qa
   ./scripts/k8s-env.sh --env dev --only backend
-  ./scripts/k8s-env.sh status --env production
+  ./scripts/k8s-env.sh status --env prod
   ./scripts/k8s-env.sh delete --env dev           # asks you to type k8s-delete
   LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev   # unattended
   ./scripts/k8s-env.sh apply --env dev --dry-run
@@ -264,6 +264,7 @@ lib_default_release
 label "--release (or DEPLOY_RELEASE)" "${DEPLOY_RELEASE}"
 [ -z "${NAMESPACE}" ] || label --namespace "${NAMESPACE}"
 label --env "${DEPLOY_ENV}"
+lib_refuse_old_env "${DEPLOY_ENV}"
 # values.secret.yaml holds the local secrets: it is not an environment.
 if [ "${DEPLOY_ENV}" = secret ] || [ ! -f "${LIB_REPO_ROOT}/charts/app/values.${DEPLOY_ENV}.yaml" ]; then
   _envs="$(cd "${LIB_REPO_ROOT}/charts/app" && printf '%s\n' values.*.yaml | sed '/^values\.secret\.yaml$/d; s/^values\.//; s/\.yaml$//' | paste -sd, -)"

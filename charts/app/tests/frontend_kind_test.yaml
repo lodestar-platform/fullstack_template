@@ -50,14 +50,14 @@ tests:
         template: frontend-deployment.yaml
   - it: none needs no frontend digest in production
     values:
-      - ../values.production.yaml
+      - ../values.prod.yaml
     set: {frontend: {kind: none}, images: {frontend: {digest: ""}}}
     template: validate-values.yaml
     asserts:
       - notFailedTemplate: {}
   - it: nextjs still needs the frontend digest in production
     values:
-      - ../values.production.yaml
+      - ../values.prod.yaml
     set: {images: {frontend: {digest: ""}}}
     template: validate-values.yaml
     asserts:
@@ -65,7 +65,7 @@ tests:
           errorPattern: 'images\.frontend\.digest is empty'
   - it: none needs no frontend replicas or budget in production
     values:
-      - ../values.production.yaml
+      - ../values.prod.yaml
     set: {frontend: {kind: none}, hpa: {frontend: {enabled: false}}, replicas: {frontend: 1}, pdb: {frontend: {minAvailable: 0}}}
     template: validate-values.yaml
     asserts:
@@ -186,7 +186,7 @@ tests:
       - equal: {path: 'spec.template.metadata.labels["app.kubernetes.io/frontend-kind"]', value: astro}
   - it: production needs a digest only for the chosen kind (astro needs its own)
     values:
-      - ../values.production.yaml
+      - ../values.prod.yaml
     set: {frontend: {kind: astro}, images: {frontend-astro: {digest: ""}}}
     template: validate-values.yaml
     asserts:
@@ -194,14 +194,14 @@ tests:
           errorPattern: 'images\.frontend-astro\.digest is empty'
   - it: production with astro needs no Next.js digest
     values:
-      - ../values.production.yaml
+      - ../values.prod.yaml
     set: {frontend: {kind: astro}, images: {frontend: {digest: ""}}}
     template: validate-values.yaml
     asserts:
       - notFailedTemplate: {}
   - it: production with nextjs needs no astro digest
     values:
-      - ../values.production.yaml
+      - ../values.prod.yaml
     set: {images: {frontend-astro: {digest: ""}}}
     template: validate-values.yaml
     asserts:

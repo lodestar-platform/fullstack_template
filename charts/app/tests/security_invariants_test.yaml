@@ -214,9 +214,9 @@ tests:
           content: {name: app-secret, secret: {secretName: managed-secret, defaultMode: 288}}
         template: backend-deployment.yaml
 
-  - it: values.production.yaml leaves the secret values empty and renders no app Secret
+  - it: values.prod.yaml leaves the secret values empty and renders no app Secret
     template: secret.yaml
-    values: [../values.production.yaml]
+    values: [../values.prod.yaml]
     set: {secrets: {dbPassword: ""}}
     asserts:
       - hasDocuments: {count: 0}
@@ -342,7 +342,7 @@ tests:
 
   - it: the schema accepts production (with the production values)
     template: validate-values.yaml
-    values: [../values.production.yaml]
+    values: [../values.prod.yaml]
     set: {secrets: {dbPassword: ""}}
     asserts:
       - notFailedTemplate: {}

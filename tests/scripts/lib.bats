@@ -1992,8 +1992,8 @@ values() {
   [ "${output}" = $'shop\nshop' ]
   values values.yaml 'fullnameOverride: base-name # why\n'
   values values.qa.yaml 'fullnameOverride: "qa-name"\r\n'
-  values values.production.yaml "fullnameOverride: ''\n" # empty in the environment's file: the release again
-  run lib 'lib_release_fullname dev; lib_release_fullname qa; lib_release_fullname production'
+  values values.prod.yaml "fullnameOverride: ''\n" # empty in the environment's file: the release again
+  run lib 'lib_release_fullname dev; lib_release_fullname qa; lib_release_fullname prod'
   [ "${status}" -eq 0 ]
   [ "${output}" = $'base-name\nqa-name\nshop' ]
   values values.yaml "fullnameOverride: a$(printf '%061d' 0)-tail\n" # cut at 63, then one - dropped, as the chart does

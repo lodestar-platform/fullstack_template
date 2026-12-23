@@ -1,6 +1,6 @@
 ---
 title: The CI/CD pipeline
-description: From the pull request checks through main and release-please to the signed release, the deploys to dev, qa and production, and the previews.
+description: From the pull request checks through main and release-please to the signed release, the deploys to dev, qa and prod, and the previews.
 ---
 
 Every change reaches `main` through a pull request with two required checks, `CI OK` and the pull request title. What runs after the merge
@@ -41,7 +41,7 @@ flowchart LR
 - `release.yml` builds each image, scans it with a blocking Grype gate, then signs it and attests its provenance
   and SBOMs. The digests flow to the deploys.
 - `deploy.yml` deploys dev, then qa, by digest, once `DEPLOY_ENABLED` is `true`; until then it skips with a notice,
-  so a fresh copy stays green. `DEPLOY_ENVS` selects which of qa and production also deploy.
+  so a fresh copy stays green. `DEPLOY_ENVS` selects which of qa and prod also deploy.
 - `release-please.yml` updates the release pull request from the titles merged since the last release.
 - `docs-site.yml` publishes this site when its inputs changed.
 
@@ -49,7 +49,7 @@ flowchart LR
 
 Merging the release pull request makes the `v*` tag and a draft release, with the release GitHub App's token. The
 tag runs the release again, adds the signed chart and the release assets to the draft, and deploys dev, qa and then
-production, behind the `production` environment's reviewer. A pre-release tag never reaches production. You publish
+production, behind the `prod` environment's reviewer. A pre-release tag never reaches production. You publish
 the draft by hand. [Releasing](./releasing.md) has the overview.
 
 ## Previews

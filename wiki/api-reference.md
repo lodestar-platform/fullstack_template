@@ -31,7 +31,7 @@ Default: `http://127.0.0.1:8000/api/v1` or `https://your-service-name.your-domai
 ## Authentication
 
 `AUTH_MODE` picks how a caller is identified ([Backend settings](./environment-variables.md#backend-settings)). The default, `none`,
-is anonymous; with `ENV=production` the backend refuses it unless `ALLOW_ANONYMOUS=true`. The modes and their
+is anonymous; with `ENV=prod` the backend refuses it unless `ALLOW_ANONYMOUS=true`. The modes and their
 checks: [Security, Authentication](./security.md#authentication--authorization).
 
 ---
@@ -376,7 +376,7 @@ The backend exposes interactive API documentation plus the machine-readable sche
 CDN at one exact version, with subresource integrity, and its init script from `/api/docs/init.js`, never inline. The
 frontend admits that CDN origin **only on `/api/docs`** — every other page stays CDN-free and nonce-only (see
 [Security: CSP](security.md#csp-details) and `frontend/proxy.ts`).
-Set `API_DOCS_URL=` (empty) to disable `/api/docs`. With `ENV=production` both `/api/docs` and
+Set `API_DOCS_URL=` (empty) to disable `/api/docs`. With `ENV=prod` both `/api/docs` and
 `/api/openapi.json` are off unless `ALLOW_PRODUCTION_DOCS=true` (the frontend uses the committed
 snapshot, not the live schema). ReDoc is intentionally not shipped
 (it would need a CSP exemption of its own; `/api/docs` covers interactive docs).

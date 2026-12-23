@@ -522,7 +522,7 @@ docker push <registry>/your-service-name-frontend:latest
 
 ### 2. Configure Secrets
 
-dev, qa and production take the app Secret from the External Secrets Operator: set up the operator, the stores and
+dev, qa and prod take the app Secret from the External Secrets Operator: set up the operator, the stores and
 the secrets as in [GKE Cluster Setup, External Secrets](./gke-cluster-setup.md#14-the-apps-secrets-external-secrets-with-secret-manager),
 then name the store in each `values.<env>.yaml`. The other sources are in [Security, Secret sources](./security.md#secret-sources).
 
@@ -531,19 +531,19 @@ then name the store in each `values.<env>.yaml`. The other sources are in [Secur
 ```bash
 # Once, as a cluster admin: the namespaces, quota and deployer RBAC (wiki/infrastructure.md).
 # The values file keeps your deployer's name outside the clone (GKE Cluster Setup, section 13.2).
-scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl diff -f -
-scripts/k8s-bootstrap.sh production --values ~/platform-config/bootstrap-values-production.yaml | kubectl apply -f -
-# Deploy with Helm by digest. values.production.yaml holds placeholder digests, which the guard refuses;
+scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml | kubectl diff -f -
+scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml | kubectl apply -f -
+# Deploy with Helm by digest. values.prod.yaml holds placeholder digests, which the guard refuses;
 # with waf.enabled, also pass --set images.waf.digest=sha256:<waf digest>.
 helm upgrade --install your-service-name charts/app --server-side=true --force-conflicts \
-  -f charts/app/values.production.yaml \
-  --namespace your-service-name-production --wait --wait-for-jobs \
+  -f charts/app/values.prod.yaml \
+  --namespace your-service-name-prod --wait --wait-for-jobs \
   --set guards.rejectPlaceholders=true \
   --set images.backend.digest=sha256:<backend digest> --set images.frontend.digest=sha256:<frontend digest>
 ```
 
 <a id="production-needs-an-auth-mode"></a>
-> **Production needs an auth mode.** [`values.production.yaml`](../charts/app/values.production.yaml)
+> **Production needs an auth mode.** [`values.prod.yaml`](../charts/app/values.prod.yaml)
 > ships `AUTH_MODE: oidc` with a placeholder issuer and audience, which the placeholder guard
 > (`guards.rejectPlaceholders=true`, set by the CI deploy and in the command above) refuses, so the render fails before
 > any Pod exists. Set your provider's issuer and the API's audience, or another production auth
@@ -554,16 +554,16 @@ helm upgrade --install your-service-name charts/app --server-side=true --force-c
 
 ```bash
 # Wait for backend rollout
-kubectl -n your-service-name-production rollout status deployment/your-service-name-backend
+kubectl -n your-service-name-prod rollout status deployment/your-service-name-backend
 
 # Wait for frontend rollout
-kubectl -n your-service-name-production rollout status deployment/your-service-name-frontend
+kubectl -n your-service-name-prod rollout status deployment/your-service-name-frontend
 
 # Check HPA
-kubectl -n your-service-name-production get hpa
+kubectl -n your-service-name-prod get hpa
 
 # Check PDB
-kubectl -n your-service-name-production get pdb
+kubectl -n your-service-name-prod get pdb
 ```
 
 ### 5. Run Database Migrations
@@ -571,8 +571,8 @@ kubectl -n your-service-name-production get pdb
 Migrations run automatically as a Kubernetes Job on each deployment (one per revision; see [Database operations](./database.md#the-migration-job)). Verify:
 
 ```bash
-kubectl -n your-service-name-production get jobs
-kubectl -n your-service-name-production logs job/<release>-your-service-name-migrate-r<revision>
+kubectl -n your-service-name-prod get jobs
+kubectl -n your-service-name-prod logs job/<release>-your-service-name-migrate-r<revision>
 ```
 
 ---

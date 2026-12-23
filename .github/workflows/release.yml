@@ -262,6 +262,7 @@ jobs:
     needs: [plan, digests, images]
     permissions:
       contents: read
+      actions: read # deploy.yml's prod-gate reads the environments
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     uses: ./.github/workflows/deploy.yml
     with:

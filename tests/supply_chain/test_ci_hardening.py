@@ -381,7 +381,7 @@ def test_release_plan_runs_the_matrix_helper_with_a_hashed_pyyaml_venv() -> None
     assert "PATH" not in steps[plan].get("env", {})
 
 
-@pytest.mark.parametrize("name", ["deploy-dev", "deploy-qa", "deploy-production"])
+@pytest.mark.parametrize("name", ["deploy-dev", "deploy-qa", "deploy-prod"])
 def test_deploy_jobs_run_the_matrix_helper_with_a_hashed_pyyaml_venv(name: str) -> None:
     from tests.supply_chain._workflows import workflow  # noqa: PLC0415
 

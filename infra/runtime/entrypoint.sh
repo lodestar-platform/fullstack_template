@@ -93,7 +93,7 @@ Environment (overridable via .env or -e):
   BACKEND_HOST         127.0.0.1
   BACKEND_PORT         8000
   BACKEND_GRACEFUL_TIMEOUT_SECONDS   30 (the old name BACKEND_GRACEFUL_TIMEOUT works until the next minor release)
-  BACKEND_RELOAD             false (hot reload: a developer option, refused when ENV is production)
+  BACKEND_RELOAD             false (hot reload: a developer option, refused when ENV is prod)
   METRICS_PORT               9102 (the Prometheus metrics server)
 
   # Frontend

@@ -113,7 +113,7 @@ def test_a_skipped_environment_and_a_missing_report_are_said_in_the_summary(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    d = _setup(tmp_path, {}, skip={"production": "no successful deployment"})
+    d = _setup(tmp_path, {}, skip={"prod": "no successful deployment"})
     deployments = json.loads(d.read_text()) | {
         "qa": {"sha": "a" * 40, "ref": "main", "digests": {}}
     }
@@ -121,7 +121,7 @@ def test_a_skipped_environment_and_a_missing_report_are_said_in_the_summary(
     monkeypatch.setenv("GH_REPO", "o/r")
     assert _mod().main(["x", str(d), str(tmp_path / "findings")], Gh([], [])) == 0
     out = capsys.readouterr().out
-    assert "- production: not compared: no successful deployment" in out
+    assert "- prod: not compared: no successful deployment" in out
     assert "- qa: no report (the drift job skipped or failed; see its summary)" in out
 
 

@@ -16,7 +16,7 @@ flowchart LR
   gate -->|"passes"| sbom["CycloneDX SBOM attestation<br/>per platform"]
   sign --> reg[("GHCR<br/>images, signatures, attestations")]
   sbom --> reg
-  reg -->|"by digest"| deploy["deploy.yml<br/>dev, qa, production"]
+  reg -->|"by digest"| deploy["deploy.yml<br/>dev, qa, prod"]
   deploy --> adm{"Kyverno admission<br/>opt-in"}
   reg -.->|"verified against"| adm
   adm -->|"signed, attested, logged"| pod["Pod runs"]

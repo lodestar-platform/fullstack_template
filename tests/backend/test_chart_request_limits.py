@@ -18,7 +18,7 @@ from app.backend.settings import (
 )
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
 
-ENVS = ["dev", "qa", "local", "production"]
+ENVS = ["dev", "qa", "local", "prod"]
 NAMESPACE = "team-ns"
 RELEASE = "svc"
 BACKEND_SERVICE = f"{RELEASE}-backend"
@@ -92,7 +92,7 @@ def test_a_values_override_takes_over_the_list() -> None:
 
 
 def test_the_production_render_passes_the_production_validator_once_auth_is_chosen() -> None:
-    config = rendered_config("production")
+    config = rendered_config("prod")
     kwargs: dict[str, Any] = {k: v for k, v in config.items() if k in Settings.model_fields}
     kwargs |= {
         "AUTH_MODE": "gateway",
@@ -114,17 +114,17 @@ def test_the_body_limit_lives_in_the_backend_and_no_values_file_sets_an_edge_ann
 def test_extra_allowed_hosts_are_appended_for_local_clusters_only() -> None:
     local = rendered_config("local")["ALLOWED_HOSTS"].split(",")
     assert local[-2:] == ["localhost", "127.0.0.1"]
-    for env in ("dev", "qa", "production"):
+    for env in ("dev", "qa", "prod"):
         hosts = rendered_config(env)["ALLOWED_HOSTS"].split(",")
         assert "localhost" not in hosts
         assert "127.0.0.1" not in hosts
 
 
 def test_extra_allowed_hosts_value_is_appended_after_the_service_names() -> None:
-    config = rendered_config("production", "--set", "backend.extraAllowedHosts=x.example.com")
+    config = rendered_config("prod", "--set", "backend.extraAllowedHosts=x.example.com")
     hosts = config["ALLOWED_HOSTS"].split(",")
     assert hosts[-1] == "x.example.com"
-    values = yaml.safe_load((CHART / "values.production.yaml").read_text(encoding="utf-8"))
+    values = yaml.safe_load((CHART / "values.prod.yaml").read_text(encoding="utf-8"))
     assert hosts[0] == values["edge"]["hosts"]["root"]
     assert "" not in hosts
 

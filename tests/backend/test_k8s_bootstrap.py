@@ -35,7 +35,7 @@ from tests.utils.template_tree import project_name
 PROJECT_NAME = project_name(ROOT)
 SCRIPT = ROOT / "scripts" / "k8s-bootstrap.sh"
 BOOTSTRAP = ROOT / "infra" / "k8s" / "bootstrap"
-ENVS = ["dev", "qa", "production", "local"]
+ENVS = ["dev", "qa", "prod", "local"]
 # The pull request previews' environment too (one namespace, a release per pull request).
 BOOTSTRAP_ENVS = [*ENVS, "preview"]
 PSS_LABELS = {
@@ -188,7 +188,7 @@ def test_the_bootstrap_renders_restricted_namespaces(helm: str, env: str) -> Non
         d["metadata"]["name"]: d["metadata"]["labels"] for d in docs if d["kind"] == "Namespace"
     }
     app = f"{PROJECT_NAME}-{env}"
-    in_cluster_db = env != "production"
+    in_cluster_db = env != "prod"
     assert set(namespaces) == ({app, f"{app}-db"} if in_cluster_db else {app})
     for labels in namespaces.values():
         assert PSS_LABELS.items() <= labels.items()
@@ -206,11 +206,9 @@ def test_the_bootstrap_renders_restricted_namespaces(helm: str, env: str) -> Non
 
 def test_the_db_namespace_follows_the_flags(helm: str) -> None:
     names = {
-        d["metadata"]["name"]
-        for d in bootstrap(helm, "production", "--db")
-        if d["kind"] == "Namespace"
+        d["metadata"]["name"] for d in bootstrap(helm, "prod", "--db") if d["kind"] == "Namespace"
     }
-    assert names == {f"{PROJECT_NAME}-production", f"{PROJECT_NAME}-production-db"}
+    assert names == {f"{PROJECT_NAME}-prod", f"{PROJECT_NAME}-prod-db"}
     docs = bootstrap(helm, "dev", "--no-db", "--release", "acme", "--namespace", "team-a")
     assert {d["metadata"]["namespace"] for d in docs if "namespace" in d["metadata"]} == {"team-a"}
     assert [d["metadata"]["name"] for d in docs if d["kind"] == "Namespace"] == ["team-a"]
@@ -719,7 +717,7 @@ def test_production_clusterrules_with_the_placeholder_runbook_url_are_refused(
     """The ClusterRules carry every cluster alert's runbook link, and the bootstrap applies them
     without the deploy: production refuses the placeholder here too, in any case."""
     args = (*_gmp_args(tmp_path), "--chart-set", f"monitoring.runbookUrl={PLACEHOLDER_RUNBOOK}")
-    result = run_bootstrap(helm, "production", *args)
+    result = run_bootstrap(helm, "prod", *args)
     assert result.returncode != 0
     assert "monitoring.runbookUrl" in result.stderr
     assert "ClusterRules" not in result.stdout
@@ -731,7 +729,7 @@ def test_a_placeholder_runbook_url_on_any_host_is_refused_like_the_chart_guard(
     """The chart guard refuses any URL containing the placeholder repository; so does this."""
     url = PLACEHOLDER_RUNBOOK.replace("//github", "//www.github")
     args = (*_gmp_args(tmp_path), "--chart-set", f"monitoring.runbookUrl={url}")
-    result = run_bootstrap(helm, "production", *args)
+    result = run_bootstrap(helm, "prod", *args)
     assert result.returncode != 0
     assert "monitoring.runbookUrl" in result.stderr
 
@@ -756,7 +754,7 @@ def test_a_forwarded_rbac_create_false_still_renders_the_role_and_clusterrules(
 def test_production_clusterrules_with_a_real_runbook_url_render(helm: str, tmp_path: Path) -> None:
     url = "https://git.svc.test/ops/blob/main/wiki/operations-runbook.md"
     args = (*_gmp_args(tmp_path), "--chart-set", f"monitoring.runbookUrl={url}")
-    rules = _one(bootstrap(helm, "production", *args), "ClusterRules")
+    rules = _one(bootstrap(helm, "prod", *args), "ClusterRules")
     links = [r["annotations"]["runbook_url"] for g in rules["spec"]["groups"] for r in g["rules"]]
     assert links
     assert all(link.startswith(f"{url}#") for link in links)

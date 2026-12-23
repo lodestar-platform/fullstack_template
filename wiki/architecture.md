@@ -244,7 +244,7 @@ flowchart LR
 The stack is deployed as a single Helm chart (`charts/app/`); per-environment differences
 live in `values.<env>.yaml`, not separate overlays.
 
-- **Values-driven config** — One chart, parameterized by `values.<env>.yaml` (dev, qa, production, local, …)
+- **Values-driven config** — One chart, parameterized by `values.<env>.yaml` (dev, qa, prod, local, …)
 - **Templating** — Repeats (labels, selectors, secrets) are DRY'd into chart helpers
 - **Release management** — `helm upgrade --install`, `helm history`, `helm rollback`
 - **Gated optional pieces** — in-cluster Postgres, backups, monitoring, logging toggle on/off via values

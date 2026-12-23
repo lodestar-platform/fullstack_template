@@ -17,7 +17,7 @@ def _guard_step() -> dict[str, Any]:
 def test_the_step_renders_a_production_release_with_a_dev_env() -> None:
     run = _guard_step()["run"]
     assert "helm template" in run
-    assert "--set environment=production" in run
+    assert "--set environment=prod" in run
     assert "--set config.ENV=dev" in run
 
 
@@ -30,7 +30,7 @@ def test_a_successful_render_fails_the_step() -> None:
 def test_a_failure_without_the_guard_message_fails_the_step() -> None:
     run = _guard_step()["run"]
     assert "grep -q" in run
-    assert "environment is production but config.ENV" in run
+    assert "environment is prod but config.ENV" in run
 
 
 def test_the_step_has_no_expression_in_run() -> None:

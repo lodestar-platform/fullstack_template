@@ -65,7 +65,7 @@ def _job(env: str = "dev", *extra: str, release: str = RELEASE) -> dict[str, Any
     return job
 
 
-@pytest.mark.parametrize("env", ["dev", "qa", "local", "production"])
+@pytest.mark.parametrize("env", ["dev", "qa", "local", "prod"])
 def test_the_job_is_not_a_helm_hook(env: str) -> None:
     annotations = _job(env)["metadata"].get("annotations") or {}
     assert not [key for key in annotations if key.startswith("helm.sh/hook")]
@@ -211,7 +211,7 @@ def test_without_a_database_ca_secret_nothing_is_mounted() -> None:
 def test_production_keeps_verify_full_and_leaves_the_ca_secret_empty() -> None:
     import yaml as _y  # noqa: PLC0415
 
-    values = _y.safe_load((CHART / "values.production.yaml").read_text(encoding="utf-8"))
+    values = _y.safe_load((CHART / "values.prod.yaml").read_text(encoding="utf-8"))
     assert values["config"]["DB_SSLMODE"] == "verify-full"
     assert not values.get("database", {}).get("tls", {}).get("caSecret", {}).get("name")
 
@@ -260,7 +260,7 @@ def _job_env(pod: dict[str, Any], container: str) -> dict[str, Any]:
     return {e["name"]: e for e in found[0]["env"]}
 
 
-@pytest.mark.parametrize("env", ["dev", "qa", "local", "production"])
+@pytest.mark.parametrize("env", ["dev", "qa", "local", "prod"])
 @pytest.mark.parametrize("extra", [(), PROXY_ON], ids=["plain", "proxy"])
 def test_the_job_reads_nothing_from_the_app_configmap(env: str, extra: tuple[str, ...]) -> None:
     text = str(_job(env, *extra))
@@ -268,7 +268,7 @@ def test_the_job_reads_nothing_from_the_app_configmap(env: str, extra: tuple[str
     assert "configMapKeyRef" not in text
 
 
-@pytest.mark.parametrize("env", ["dev", "production"])
+@pytest.mark.parametrize("env", ["dev", "prod"])
 @pytest.mark.parametrize("extra", [(), PROXY_ON], ids=["plain", "proxy"])
 def test_each_database_value_in_the_job_equals_the_configmaps(
     env: str, extra: tuple[str, ...]
@@ -288,7 +288,7 @@ def test_each_database_value_in_the_job_equals_the_configmaps(
 
 def test_the_job_env_names_are_settings_the_runner_reads() -> None:
     """Only settings the migration runner reads: the URL parts and the connect and TLS arguments."""
-    pod = _job("production")["spec"]["template"]["spec"]
+    pod = _job("prod")["spec"]["template"]["spec"]
     reads = {
         "SECRETS_DIR",  # where the user and password files are
         "ENV",  # the runner keeps the production database checks
@@ -343,7 +343,7 @@ def test_production_refuses_the_test_only_hooks() -> None:
             RELEASE,
             str(CHART),
             "-f",
-            str(CHART / "values.production.yaml"),
+            str(CHART / "values.prod.yaml"),
             "--set",
             "tests.enabled=true",
             *HOOKS,

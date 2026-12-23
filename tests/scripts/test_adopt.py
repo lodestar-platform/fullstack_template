@@ -27,7 +27,7 @@ IDENTITY_FILES = {
     "charts/app/values.dev.yaml": "the dev environment: images, registry, hosts, secret names",
     "charts/app/values.qa.yaml": "the qa environment: images, registry, hosts, secret names",
     "charts/app/values.preview.yaml": "the previews' environment: images, registry, host, account",
-    "charts/app/values.production.yaml": "production: images, registry, hosts, runbook link",
+    "charts/app/values.prod.yaml": "production: images, registry, hosts, runbook link",
     "charts/app/values.cluster.yaml.example": "the start of the adopter's own environment file",
     "deploy/external-secrets/secretstore-openbao.yaml": "the store's role is the namespace's name",
     "docs-site/site.json": "the repository the docs site links and is published under",
@@ -227,7 +227,7 @@ def test_a_conduct_address_and_hosts_of_the_adopters_own_domain_stay(tree: Path)
 
 def test_an_adopters_own_values_stay(tree: Path) -> None:
     _ok(_adopt(tree, FIRST))
-    prod = tree / "charts/app/values.production.yaml"
+    prod = tree / "charts/app/values.prod.yaml"
     text = prod.read_text(encoding="utf-8")
     assert "root: acme-orders.acme.example.test" in text
     prod.write_text(

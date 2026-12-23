@@ -101,7 +101,7 @@ echo "Press Ctrl+C to stop the server (hot reload: ${BACKEND_RELOAD:-true})"
 # options, the graceful timeout and the Prometheus metrics server (METRICS_PORT). It reads its
 # settings from the environment.
 # Hot reload is on by default here (a developer option of the serve module; BACKEND_RELOAD=false
-# turns it off; the module refuses it when ENV is production).
+# turns it off; the module refuses it when ENV is prod).
 BACKEND_RELOAD="${BACKEND_RELOAD:-true}"
 export BACKEND_ENTRY BACKEND_PORT BACKEND_RELOAD
 export BACKEND_BIND

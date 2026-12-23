@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 from tests.supply_chain._workflows import WORKFLOWS, steps_of, unpinned_uses, workflow
 
 FILE = "drift.yml"
-ENVS = ["dev", "qa", "production"]
+ENVS = ["dev", "qa", "prod"]
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 
 

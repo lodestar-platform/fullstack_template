@@ -5,7 +5,7 @@
 #
 # Reads EDGE_API_HOST and prints the host, or nothing when it is empty or unset. Exits 1 with an
 # `::error::` line on stderr (and prints nothing) otherwise; the line names the variable, never its value or a host. SUFFIX is the environment part of the name
-# as the root host has it: "-<env>" (empty for production), or "-pr-<N>" for a preview, so the name is
+# as the root host has it: "-<env>" (empty for prod), or "-pr-<N>" for a preview, so the name is
 # SERVICE-api SUFFIX.DOMAIN. EDGE_API_HOST is empty, exactly `true` (the composed name, for a shared
 # domain), or one lower-case DNS label (`<label>.DOMAIN`, for a domain of one project).
 # deploy-env.sh calls this; drift-render.sh runs the deployed commit's deploy-env.sh, so both compose here.

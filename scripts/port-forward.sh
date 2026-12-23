@@ -25,7 +25,7 @@
 #   - --dry-run prints the exact `kubectl port-forward` argv and starts nothing.
 #
 # Inputs (flags)
-#   -e, --env ENV          dev|qa|production — namespace from the chart convention
+#   -e, --env ENV          dev|qa|prod — namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env> / services.yaml)
 #       --only svc1,svc2   restrict to these service keys (e.g. backend,frontend)
 #       --port key=lp      override the LOCAL port for a service (e.g. backend=9000)
@@ -80,7 +80,7 @@ print_usage() {
 Usage: port-forward.sh [options]
 
 Options:
-  -e, --env ENV         dev|qa|production — namespace from the chart convention
+  -e, --env ENV         dev|qa|prod — namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env> / services.yaml)
       --only svc1,svc2  restrict to these service keys (e.g. backend,frontend)
       --port key=lp     override the LOCAL port for a service (e.g. backend=9000)
@@ -108,6 +108,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -e | --env)
+      lib_refuse_old_env "$2"
       DEPLOY_ENV="$2"; shift 2
       ;;
     -n | --namespace)

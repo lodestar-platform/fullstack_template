@@ -16,8 +16,8 @@ name: Deploy
 # because it would lose a StatefulSet or a volume claim (wiki/operations-runbook.md).
 # ALLOW_SERVICE_ACCOUNT_CHANGE (environment variable, for one deploy): the new ServiceAccount that deploy may move
 # workloads to, when it stops because one would run as another account (same runbook).
-# Repository variables: DEPLOY_ENABLED, DEPLOY_ENVS (comma list without spaces, e.g. qa,production: dev
-# always deploys when enabled, this selects which of qa and production also deploy; unset means both),
+# Repository variables: DEPLOY_ENABLED, DEPLOY_ENVS (comma list without spaces, e.g. qa,prod: dev
+# always deploys when enabled, this selects which of qa and prod also deploy; unset means both),
 # SERVICE_NAME (the Helm release name, default is the name in project.yaml), DEPLOY_TIMEOUT (default 5m; HELM_TIMEOUT is still read for one minor release).
 on:
   workflow_call:
@@ -115,6 +115,11 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           VERSION: ${{ inputs.version }}
         run: |
+          # The old name would skip the third environment without a word.
+          if [[ ",${DEPLOY_ENVS}," == *,production,* ]]; then
+            echo "::error::DEPLOY_ENVS: the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)"
+            exit 1
+          fi
           if [[ "${DEPLOY_ENABLED}" != "true" ]]; then
             reason="vars.DEPLOY_ENABLED is not 'true' (it is a fresh copy with no cluster configured); set it per wiki/platform-setup.md to deploy"
           elif [[ "${HAVE_DIGESTS}" != "true" ]]; then
@@ -122,12 +127,12 @@ jobs:
           else
             echo "- Deploys are enabled for this run." >> "$GITHUB_STEP_SUMMARY"
             if [[ "${PRERELEASE}" == "true" ]]; then
-              msg="Production skipped: ${VERSION} is a pre-release (never deployed to production)"
+              msg="Production skipped: ${VERSION} is a pre-release (never deployed to prod)"
               echo "::notice::${msg}"
               echo "- ${msg}" >> "$GITHUB_STEP_SUMMARY"
             fi
-            if [[ "${REF_TYPE}" == "tag" && "${PRERELEASE}" != "true" && -n "${DEPLOY_ENVS}" && ",${DEPLOY_ENVS}," != *,production,* ]]; then
-              msg="Production skipped: DEPLOY_ENVS (${DEPLOY_ENVS}) does not include production"
+            if [[ "${REF_TYPE}" == "tag" && "${PRERELEASE}" != "true" && -n "${DEPLOY_ENVS}" && ",${DEPLOY_ENVS}," != *,prod,* ]]; then
+              msg="Production skipped: DEPLOY_ENVS (${DEPLOY_ENVS}) does not include prod"
               echo "::notice::${msg}"
               echo "- ${msg}" >> "$GITHUB_STEP_SUMMARY"
             fi
@@ -138,7 +143,7 @@ jobs:
 
   deploy-dev:
     name: Deploy dev
-    needs: [helm-checks]
+    needs: [helm-checks, deploy-notice]
     if: github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -296,24 +301,48 @@ jobs:
         if: always()
         run: rm -f "${RUNNER_TEMP}/kubeconfig"
 
-  deploy-production:
-    name: Deploy production
+  # GitHub creates a missing environment when a job names it, with no reviewer and no tag rule. So this job
+  # names none, and deploy-prod starts only after it has read what protects prod.
+  prod-gate:
+    name: Check the prod environment
     needs: [helm-checks, deploy-dev, deploy-qa]
-    if: ${{ !cancelled() && github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.immutable == 'true' && inputs.prerelease == 'false' && needs.deploy-dev.result == 'success' && (needs.deploy-qa.result == 'success' || needs.deploy-qa.result == 'skipped') && (vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',production,')) }}
+    if: ${{ !cancelled() && github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.immutable == 'true' && inputs.prerelease == 'false' && needs.deploy-dev.result == 'success' && (needs.deploy-qa.result == 'success' || needs.deploy-qa.result == 'skipped') && (vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',prod,')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # the script
+      actions: read # the environments prod and production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned jq
+        run: |
+          scripts/tools.sh install jq
+          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+      - name: Check that prod is protected
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/prod-environment-gate.sh
+
+  deploy-prod:
+    name: Deploy prod
+    needs: [helm-checks, deploy-dev, deploy-qa, prod-gate]
+    if: ${{ !cancelled() && github.event_name == 'push' && inputs.digests != '' && vars.DEPLOY_ENABLED == 'true' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && inputs.immutable == 'true' && inputs.prerelease == 'false' && needs.deploy-dev.result == 'success' && (needs.deploy-qa.result == 'success' || needs.deploy-qa.result == 'skipped') && needs.prod-gate.result == 'success' && (vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',prod,')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The deployment record GitHub keeps per run links the environment variable DEPLOY_URL.
     environment:
-      name: production
+      name: prod
       url: ${{ vars.DEPLOY_URL }}
     concurrency:
-      group: deploy-production
+      group: deploy-prod
       cancel-in-progress: false
     permissions:
       contents: read
       id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
     env:
-      DEPLOY_ENV: production
+      DEPLOY_ENV: prod
       DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       IMAGE_TAG: ${{ inputs.image_tag }}
       DIGESTS: ${{ inputs.digests }}

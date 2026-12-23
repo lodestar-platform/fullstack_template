@@ -5,7 +5,7 @@ project.yaml
 charts/app/values.dev.yaml
 charts/app/values.qa.yaml
 charts/app/values.preview.yaml
-charts/app/values.production.yaml
+charts/app/values.prod.yaml
 charts/app/values.cluster.yaml.example
 deploy/external-secrets/secretstore-openbao.yaml
 docs-site/site.json

@@ -26,7 +26,7 @@
 #   and throw the pod away. The PVC name and mount path are configurable.
 #
 # Inputs (flags)
-#   -e, --env ENV          dev|qa|production — DB namespace from the chart convention
+#   -e, --env ENV          dev|qa|prod — DB namespace from the chart convention
 #   -n, --namespace NS     target namespace (default: <release>-<env>-db / services.yaml)
 #       --cronjob NAME     CronJob to trigger (default: <fullname>-pg-backup)
 #       --pvc NAME         backup PVC (default: <fullname>-pg-backup-pvc)
@@ -122,7 +122,7 @@ print_usage() {
 Usage: db-backup.sh [options]
 
 Options:
-  -e, --env ENV         dev|qa|production — DB namespace from the chart convention
+  -e, --env ENV         dev|qa|prod — DB namespace from the chart convention
   -n, --namespace NS    target namespace (default: <release>-<env>-db / services.yaml)
       --cronjob NAME    CronJob to trigger (default: <fullname>-pg-backup)
       --pvc NAME        backup PVC (default: <fullname>-pg-backup-pvc)
@@ -142,6 +142,7 @@ ORIG_ARGS=("$@") # the run banner shows the command as typed
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -e | --env)
+      lib_refuse_old_env "$2"
       DEPLOY_ENV="$2"; shift 2
       ;;
     -n | --namespace)

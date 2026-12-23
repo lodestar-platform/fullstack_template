@@ -327,7 +327,7 @@ def env_violations(
                 ("N3.6", subject, "a switch is <FEATURE>_ENABLED, never ENABLE_ or DISABLE_")
             )
         if BAD_ENV_WORD.search(name):
-            out.append(("N1", subject, "the glossary word is env, production, local"))
+            out.append(("N1", subject, "the glossary word is env, prod, local"))
         out += [
             ("N1", subject, f"spell out {tok}")
             for tok in name.lower().split("_")

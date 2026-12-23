@@ -1,5 +1,5 @@
 # your-service-name — adaptable service template (see wiki/getting-started.md)
-"""Production validators: with ``ENV=production`` an unsafe configuration refuses to start."""
+"""Production validators: with ``ENV=prod`` an unsafe configuration refuses to start."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _production(monkeypatch: pytest.MonkeyPatch, **env: str) -> None:
     """A valid production base, then overrides: Postgres, gateway auth."""
     base = {
-        "ENV": "production",
+        "ENV": "prod",
         "DATABASE_URL": POSTGRES_URL,
         "DB_SSLMODE": "verify-full",
         "AUTH_MODE": "gateway",
@@ -59,7 +59,7 @@ class TestAllowedHostsRule:
     def test_an_empty_list_object_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="ALLOWED_HOSTS"):
             Settings(
-                ENV="production",
+                ENV="prod",
                 DATABASE_URL=SecretStr(POSTGRES_URL),
                 DB_SSLMODE="verify-full",
                 AUTH_MODE="gateway",
@@ -123,7 +123,7 @@ class TestProductionSwitch:
         _production(monkeypatch)
         assert Settings().is_production
 
-    @pytest.mark.parametrize("value", ["production", "Production", "PRODUCTION", " prod "])
+    @pytest.mark.parametrize("value", ["prod", "Prod", "PROD", " prod "])
     def test_env_is_case_insensitive(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         _production(monkeypatch, ENV=value, DATABASE_URL="sqlite+aiosqlite:///x.db")
         with pytest.raises(ValidationError, match="DATABASE_URL"):
@@ -322,7 +322,7 @@ class TestDocs:
     def test_the_served_app_has_no_docs_routes_in_production(self) -> None:
         app = create_app(
             Settings(
-                ENV="production",
+                ENV="prod",
                 DATABASE_URL=SecretStr(POSTGRES_URL),
                 DB_SSLMODE="verify-full",
                 AUTH_MODE="gateway",
@@ -337,7 +337,7 @@ class TestDocs:
     def test_the_served_app_has_docs_routes_with_the_flag(self) -> None:
         app = create_app(
             Settings(
-                ENV="production",
+                ENV="prod",
                 DATABASE_URL=SecretStr(POSTGRES_URL),
                 DB_SSLMODE="verify-full",
                 AUTH_MODE="gateway",
@@ -354,7 +354,7 @@ class TestDocs:
 
 class TestFailsLoudAtAppCreation:
     def test_every_problem_is_listed_in_one_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("ENV", "production")
+        monkeypatch.setenv("ENV", "prod")
         monkeypatch.setenv("CORS_ALLOW_CREDENTIALS", "true")
         monkeypatch.setenv("API_DOCS_URL", "/docs")
         monkeypatch.setenv("DATABASE_URL", f"sqlite:///{FAKE_DB_PASSWORD}")

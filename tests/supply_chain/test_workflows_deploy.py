@@ -35,7 +35,7 @@ BASH: str = shutil.which("bash") or "/usr/bin/bash"
 DEPLOY_ENVIRONMENT_JOBS = 8
 SHA256_HEX_LENGTH = 64
 COMPOSITE = "./.github/actions/cluster-access"
-DEPLOY_JOBS = ("deploy-dev", "deploy-qa", "deploy-production")
+DEPLOY_JOBS = ("deploy-dev", "deploy-qa", "deploy-prod")
 GUARDS = ("github.event_name == 'push'", "inputs.digests != ''", "vars.DEPLOY_ENABLED == 'true'")
 
 
@@ -109,7 +109,7 @@ def test_the_chain_dev_then_qa_then_production() -> None:
     jobs = _jobs()
     assert "helm-checks" in jobs["deploy-dev"]["needs"]
     assert "deploy-dev" in jobs["deploy-qa"]["needs"]
-    assert {"deploy-dev", "deploy-qa"} <= set(jobs["deploy-production"]["needs"])
+    assert {"deploy-dev", "deploy-qa"} <= set(jobs["deploy-prod"]["needs"])
 
 
 def test_qa_can_be_dropped_by_deploy_envs() -> None:
@@ -123,10 +123,9 @@ def test_qa_can_be_dropped_by_deploy_envs() -> None:
 def test_qa_and_production_both_honour_deploy_envs() -> None:
     jobs = _jobs()
     assert "contains(format(',{0},', vars.DEPLOY_ENVS), ',qa,')" in _if(jobs["deploy-qa"])
-    cond = _if(jobs["deploy-production"])
+    cond = _if(jobs["deploy-prod"])
     assert (
-        "(vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',production,'))"
-        in cond
+        "(vars.DEPLOY_ENVS == '' || contains(format(',{0},', vars.DEPLOY_ENVS), ',prod,'))" in cond
     )
 
 
@@ -141,7 +140,7 @@ def test_the_deploy_notice_says_production_is_skipped_by_deploy_envs(tmp_path: P
     (step,) = _jobs()["deploy-notice"]["steps"]
     cases = (
         ("tag", "false", "dev,qa", True),
-        ("tag", "false", "dev,production", False),
+        ("tag", "false", "dev,prod", False),
         ("tag", "false", "", False),
         ("tag", "true", "dev", False),
         ("branch", "false", "dev", False),
@@ -161,14 +160,14 @@ def test_the_deploy_notice_says_production_is_skipped_by_deploy_envs(tmp_path: P
         done = subprocess.run(
             [BASH, "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=False
         )
-        line = f"Production skipped: DEPLOY_ENVS ({envs}) does not include production"
+        line = f"Production skipped: DEPLOY_ENVS ({envs}) does not include prod"
         assert done.returncode == 0
         assert (f"::notice::{line}" in done.stdout) is said, (ref_type, prerelease, envs)
         assert (f"- {line}" in summary.read_text()) is said
 
 
 def test_production_runs_only_on_v_tags_that_are_immutable() -> None:
-    cond = _if(_jobs()["deploy-production"])
+    cond = _if(_jobs()["deploy-prod"])
     for part in (
         "github.ref_type == 'tag'",
         "startsWith(github.ref_name, 'v')",
@@ -182,11 +181,11 @@ def test_production_runs_only_on_v_tags_that_are_immutable() -> None:
 
 
 def _production_runs(tag: str, prerelease: str) -> bool:
-    """Evaluate deploy-production's `if` for a green tag push with every other guard met."""
-    expr = _if(_jobs()["deploy-production"]).removeprefix("${{").removesuffix("}}")
+    """Evaluate deploy-prod's `if` for a green tag push with every other guard met."""
+    expr = _if(_jobs()["deploy-prod"]).removeprefix("${{").removesuffix("}}")
     expr = expr.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or ")
-    expr = re.sub(r"contains\(format\([^)]*\), ',production,'\)", "True", expr)
-    expr = re.sub(r"needs\.deploy-(\w+)\.result", r"needs_\1", expr)
+    expr = re.sub(r"contains\(format\([^)]*\), ',prod,'\)", "True", expr)
+    expr = re.sub(r"needs\.(?:deploy-(\w+)|prod-(gate))\.result", r"needs_\1\2", expr)
     expr = re.sub(r"startsWith\(([\w.]+), '([^']*)'\)", r"\1.startswith('\2')", expr)
     names = {
         "github": SimpleNamespace(event_name="push", ref_type="tag", ref_name=tag),
@@ -196,6 +195,7 @@ def _production_runs(tag: str, prerelease: str) -> bool:
         "vars": SimpleNamespace(DEPLOY_ENABLED="true", DEPLOY_ENVS=""),
         "needs_dev": "success",
         "needs_qa": "success",
+        "needs_gate": "success",
     }
     return bool(eval(expr, {"__builtins__": {}}, names))  # noqa: S307  (our own workflow's expression)
 
@@ -232,7 +232,7 @@ def test_the_deploy_notice_says_production_is_skipped_for_a_pre_release(tmp_path
         assert done.returncode == 0
         assert (
             "::notice::Production skipped: 1.2.3-rc.1 is a pre-release"
-            " (never deployed to production)" in done.stdout
+            " (never deployed to prod)" in done.stdout
         ) is said
     assert step["env"]["PRERELEASE"] == "${{ inputs.prerelease }}"
 
@@ -306,7 +306,7 @@ def test_only_wif_and_signing_jobs_hold_id_token() -> None:
         ("reusable-chart-release.yml", "chart"),  # keyless chart signing (v* tags), no cloud login
         ("deploy.yml", "deploy-dev"),
         ("deploy.yml", "deploy-qa"),
-        ("deploy.yml", "deploy-production"),
+        ("deploy.yml", "deploy-prod"),
         ("deploy-ops.yml", "ops"),
         # The pull request previews' cluster logins, each behind the preview environment.
         ("preview.yml", "deploy"),
@@ -421,7 +421,7 @@ def test_the_script_deploys_by_digest_and_rolls_back_to_the_recorded_revision() 
         < script.index('helm rollback "$RELEASE"')
     )
     assert "no earlier deployed revision" in script
-    assert re.search(r'case "\$DEPLOY_ENV" in\ndev ?\| ?qa ?\| ?production\)', script)
+    assert re.search(r'case "\$DEPLOY_ENV" in\ndev ?\| ?qa ?\| ?prod\)', script)
 
 
 def test_the_deploy_refuses_placeholder_values() -> None:
@@ -467,7 +467,8 @@ def test_the_release_workflow_calls_deploy_with_the_plan_and_digests() -> None:
     assert job["uses"] == "./.github/workflows/deploy.yml"
     assert {"plan", "digests", "images"} <= set(job["needs"])
     assert not {"grant", "vex"} & set(job["needs"])
-    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    # actions: read is for the gate job of the called workflow.
+    assert job["permissions"] == {"contents": "read", "actions": "read", "id-token": "write"}
     assert job["with"]["version"] == "${{ needs.plan.outputs.version }}"
     assert job["with"]["image_tag"] == "${{ needs.plan.outputs.image_tag }}"
     assert job["with"]["immutable"] == "${{ needs.plan.outputs.immutable }}"
@@ -482,7 +483,7 @@ def test_the_release_workflow_calls_deploy_with_the_plan_and_digests() -> None:
 
 def test_ops_inputs_and_environment() -> None:
     inputs = _ops()["on"]["workflow_dispatch"]["inputs"]
-    assert inputs["environment"]["options"] == ["dev", "qa", "production"]
+    assert inputs["environment"]["options"] == ["dev", "qa", "prod"]
     assert inputs["operation"]["options"] == ["rollback", "history", "cleanup", "check"]
     assert {"revision", "confirm"} <= set(inputs)
     job = _ops()["jobs"]["ops"]
@@ -547,7 +548,7 @@ def test_ops_shares_the_deploy_lock_of_its_environment() -> None:
 
 def test_ops_checks_the_environment_allowlist_through_env() -> None:
     steps = _ops()["jobs"]["ops"]["steps"]
-    guard = next(s for s in steps if "dev|qa|production" in s.get("run", ""))
+    guard = next(s for s in steps if "dev|qa|prod" in s.get("run", ""))
     assert steps.index(guard) < next(i for i, s in enumerate(steps) if "helm" in s.get("run", ""))
     assert "${{" not in guard["run"]
     assert _ops()["jobs"]["ops"]["env"]["DEPLOY_ENV"] == "${{ inputs.environment }}"
@@ -565,7 +566,7 @@ def test_check_operation_is_read_only_runs_through_cluster_access_and_needs_no_c
     for word in ("helm upgrade", "helm rollback", "helm install"):
         assert word not in check["run"], word
     access = next(i for i, s in enumerate(steps) if s.get("uses") == COMPOSITE)
-    guard = next(i for i, s in enumerate(steps) if "dev|qa|production" in s.get("run", ""))
+    guard = next(i for i, s in enumerate(steps) if "dev|qa|prod" in s.get("run", ""))
     assert guard < access < steps.index(check)
     assert "if" not in steps[access]
     # the only step that needs the confirmation is the rollback validation
@@ -626,6 +627,26 @@ def test_no_workflow_can_take_the_kind_test_seam_of_the_deploy_script() -> None:
         assert "DEPLOY_ENV_KIND_TEST" not in text, path.name
         assert not re.search(r"DEPLOY_ENV: *['\"]?kind", text), path.name
         assert "KIND_VALUES" not in text, path.name
-    assert {_jobs()[n]["env"]["DEPLOY_ENV"] for n in DEPLOY_JOBS} == {"dev", "qa", "production"}
-    assert 'case "${DEPLOY_ENV}" in dev|qa|production) ;;' in str(_ops())
+    assert {_jobs()[n]["env"]["DEPLOY_ENV"] for n in DEPLOY_JOBS} == {"dev", "qa", "prod"}
+    assert "dev|qa|prod) ;;" in str(_ops())
     assert '[[ "${DEPLOY_ENV_KIND_TEST:-}" == 1 ]]' in SCRIPT
+
+
+def test_production_waits_for_the_gate_of_its_environment() -> None:
+    """A job that names a missing environment creates it, unprotected: the gate names none."""
+    jobs = _jobs()
+    gate, deploy = jobs["prod-gate"], jobs["deploy-prod"]
+    assert "prod-gate" in deploy["needs"]
+    assert "needs.prod-gate.result == 'success'" in _if(deploy)
+    assert "environment" not in gate
+    assert gate["permissions"] == {"contents": "read", "actions": "read"}
+    assert set(gate["needs"]) == set(deploy["needs"]) - {"prod-gate"}
+    assert _if(gate) == _if(deploy).replace("needs.prod-gate.result == 'success' && ", "")
+    assert _if(gate) != _if(deploy)
+    assert gate["steps"][-1]["run"] == "bash scripts/ci/prod-environment-gate.sh"
+    # The repository is the runner's own GITHUB_REPOSITORY.
+    assert gate["steps"][-1]["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    for name in ("deploy-dev", "deploy-qa"):
+        assert "prod-gate" not in jobs[name]["needs"]
+    # A called workflow gets no more than its caller grants.
+    assert workflow("release.yml")["jobs"]["deploy"]["permissions"]["actions"] == "read"

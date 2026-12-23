@@ -78,11 +78,11 @@ RESOLVED_ID=""
 # environment is not one of ENVS: its owner creates it by hand (wiki/ci-cd.md, Pull request previews).
 REPO_VARS=" GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION DEPLOY_ENABLED DEPLOY_ENVS SERVICE_NAME DEPLOY_TIMEOUT HELM_TIMEOUT HISTORY_KEEP CODE_SECURITY SCORECARD_ENABLED BUILD_ARM64 CLOUDFLARE_ACCOUNT_ID PREVIEWS_ENABLED PREVIEW_TTL_DAYS RELEASE_APP_ID PR_AGENT_ENABLED DRIFT_ENABLED "
 ENV_VARS=" GCP_WIF_PROVIDER GCP_DEPLOYER_SA DEPLOY_MODE DEPLOY_URL EDGE_DOMAIN EDGE_API_HOST EDGE_MODE TRUSTED_PROXY_CIDRS TRUST_CF_CONNECTING_IP SECRET_STORE_NAME ALLOW_STATEFUL_REMOVAL ALLOW_SERVICE_ACCOUNT_CHANGE GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION "
-# Script inputs that are never sent as variables. REVIEWER_USER_ID: the numeric id of the production reviewer;
+# Script inputs that are never sent as variables. REVIEWER_USER_ID: the numeric id of the prod reviewer;
 # REQUIRED_CHECK_APP_ID: the app that must produce the required check (default 15368, GitHub Actions).
 # ACTIONS_APP_ID is the old key of REQUIRED_CHECK_APP_ID; it is read for one minor release.
 CONTROL_VARS=" REVIEWER_USER_ID REQUIRED_CHECK_APP_ID ACTIONS_APP_ID "
-ENVS=(dev qa production release github-pages)
+ENVS=(dev qa prod release github-pages)
 PRINT_ALLOWLIST=0
 
 # --- the allow-list: the one source of truth, also printed by --print-allowlist ---
@@ -184,6 +184,7 @@ parse_vars() {
     [[ -z "${line//[[:space:]]/}" || "${line}" =~ ^[[:space:]]*# ]] && continue
     [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || die "${VARS_FILE}:${n}: not NAME=value"
     name="${BASH_REMATCH[1]}"
+    [[ "${name}" != ENV_production_* ]] || die "${VARS_FILE}:${n}: the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)"
     VARS["${name}"]="${BASH_REMATCH[2]}"
     [[ "${name}" != ACTIONS_APP_ID ]] || echo "⚠ ACTIONS_APP_ID is deprecated and goes at the next minor release: use REQUIRED_CHECK_APP_ID" >&2
     [[ "${name}" != HELM_TIMEOUT ]] || echo "⚠ HELM_TIMEOUT is deprecated and goes at the next minor release: use DEPLOY_TIMEOUT" >&2
@@ -345,7 +346,7 @@ preflight() {
     [[ "${MODE}" != apply ]] || die "the \"${REQUIRED_CHECK}\" check comes from ${APP_SLUG:-an app} (id ${app_id}), not app id ${REQUIRED_CHECK_APP_ID}; use --actions-app-id ${app_id} if that is right"
     note "WARNING: the \"${REQUIRED_CHECK}\" check comes from ${APP_SLUG:-an app} (id ${app_id}), not ${REQUIRED_CHECK_APP_ID}; --apply would refuse"
   fi
-  note "production reviewer: ${login} (id ${id})"
+  note "prod reviewer: ${login} (id ${id})"
   # No self-hosted runners: a hosted runner is fresh for every job, a self-hosted one keeps state between jobs.
   runners="$(get "/repos/${REPO}/actions/runners" | jq -r '.total_count // 0')"
   if ((runners > 0)); then
@@ -399,7 +400,7 @@ tag_ruleset() {
 wanted_policies() {
   case "$1" in
     dev | qa) printf '%s\n' "branch main" "tag v*" ;;
-    production) printf '%s\n' "tag v*" ;;
+    prod) printf '%s\n' "tag v*" ;;
     release) printf '%s\n' "branch main" ;;
     # The docs site's Pages deploy (docs-site.yml): set and checked here, not left to GitHub's default rule.
     github-pages) printf '%s\n' "branch main" ;;
@@ -432,22 +433,22 @@ environment() { # env
   local env="$1" body with have names
   body='{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
   backup "/repos/${REPO}/environments/${env}"
-  if [[ "${env}" == production ]]; then
+  if [[ "${env}" == prod ]]; then
     # One owner, so self-approval stays allowed. Reviewers need a public repo or Enterprise.
     with="$(jq -n --argjson id "${REVIEWER_ID}" '{prevent_self_review: false, reviewers: [{type: "User", id: $id}],
       deployment_branch_policy: {protected_branches: false, custom_branch_policies: true}}')"
     if ! try PUT "/repos/${REPO}/environments/${env}" "${with}"; then
       # Only a 422 is a plan refusal, and only a private repo may go without the approval gate.
-      [[ "${LAST_ERR}" == *422* && "${REPO_PRIVATE}" == true ]] || die "PUT environments/production with reviewers failed: ${LAST_ERR}"
-      skip "required reviewers on production (PUT environments/production): ${LAST_ERR}; the plan does not allow them on a private repository"
+      [[ "${LAST_ERR}" == *422* && "${REPO_PRIVATE}" == true ]] || die "PUT environments/prod with reviewers failed: ${LAST_ERR}"
+      skip "required reviewers on prod (PUT environments/prod): ${LAST_ERR}; the plan does not allow them on a private repository"
       api PUT "/repos/${REPO}/environments/${env}" "${body}"
     elif [[ "${MODE}" == apply ]]; then
       have="$(get "/repos/${REPO}/environments/${env}")"
       names="$(jq -r '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?.reviewer.login] | join(", ")' <<<"${have:-${EMPTY}}")"
-      note "production reviewers: ${names:-none}"
+      note "prod reviewers: ${names:-none}"
       if [[ -z "${names}" ]]; then
-        [[ "${REPO_PRIVATE}" == true ]] || die "production has no required reviewers after the update; the approval gate is missing"
-        skip "production has no required reviewers after the update (private repository); the approval gate is missing"
+        [[ "${REPO_PRIVATE}" == true ]] || die "prod has no required reviewers after the update; the approval gate is missing"
+        skip "prod has no required reviewers after the update (private repository); the approval gate is missing"
       fi
     fi
   else
@@ -571,12 +572,12 @@ secrets_list() {
   cat >&2 <<'LIST'
 # Secrets are never set by this script. Set by hand (Settings -> Environments, or gh secret set --env):
 #   release:     RELEASE_APP_PRIVATE_KEY  (the release GitHub App's private key)
-#   dev/qa/production, only with DEPLOY_MODE=kubeconfig: KUBECONFIG_B64
+#   dev/qa/prod, only with DEPLOY_MODE=kubeconfig: KUBECONFIG_B64
 #   Instead of a variable, as an environment secret (a public repository's logs show variables, not secrets):
-#     dev/qa/production: GCP_WIF_PROVIDER GCP_DEPLOYER_SA GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION EDGE_DOMAIN TRUSTED_PROXY_CIDRS
+#     dev/qa/prod: GCP_WIF_PROVIDER GCP_DEPLOYER_SA GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION EDGE_DOMAIN TRUSTED_PROXY_CIDRS
 #     drift-<env>: DRIFT_WIF_PROVIDER DRIFT_SA (and the same ones as above that the drift render and login read)
 #     preview: PREVIEW_DOMAIN (and the cluster ones)
-#   production, only if the site deploy is used: CLOUDFLARE_API_TOKEN (and the optional R2 keys)
+#   prod, only if the site deploy is used: CLOUDFLARE_API_TOKEN (and the optional R2 keys)
 #   ai-review (an environment you create), only with PR_AGENT_ENABLED=true: ANTHROPIC_KEY
 LIST
 }
