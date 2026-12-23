@@ -379,6 +379,8 @@ flowchart LR
 | `postcss` `^8.5.32` | Next.js pins its own older `postcss` (8.5.23); the override moves that copy to the override floor and keeps one version in the tree. |
 | `openapi-typescript>typescript` `catalog:` | TypeScript 6 is outside openapi-typescript's `^5.x` peer range; it gets the project's TypeScript from the catalog (`catalog.typescript`, which `devDependencies.typescript` names too), and the generated types are byte-identical. |
 
+`frontend-astro/pnpm-workspace.yaml` has the same two and one more: `domutils` `^4.1.0`. Its svgo (through Astro) still brings 3.2.2, which has two high-severity advisories (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf) fixed only in 4.1. Remove it once svgo brings a fixed version.
+
 Vite 8 verified with the suites; the next lock refresh may move to it.
 
 ---

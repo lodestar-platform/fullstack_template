@@ -36,6 +36,9 @@ overrides:
   postcss: ^8.5.32
   # openapi-typescript's peer range predates TypeScript 6: it gets the project's TypeScript.
   openapi-typescript>typescript: 'catalog:'
+  # svgo (through astro) asks css-select 6, which asks domutils ^3.2.2; the fixes for GHSA-67qx-9g9r-35qr and
+  # GHSA-42h4-gpjh-8xhf are only in 4.1. Remove the entry once svgo brings a fixed one.
+  domutils: ^4.1.0
 
 # ESLint 10 is not in this plugin's peer range yet; it runs through @eslint/compat (see eslint.config.mjs).
 # Remove the entry once the plugin supports ESLint 10.
