@@ -68,6 +68,11 @@ See [Deploying to Kubernetes](getting-started.md#deploying-to-kubernetes-product
 
 ---
 
+## Choosing the Frontend
+
+Both frontends are renamed with the service. Keep both and set `frontend.kind`, or remove Astro with the commands of
+[Choosing a frontend](./frontend-choice.md#removing-astro).
+
 ## Renaming the Service
 
 ### Script

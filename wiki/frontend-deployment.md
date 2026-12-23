@@ -1,6 +1,7 @@
 # Frontend Deployment
 
-How the Next.js frontend is built, served, and deployed in production.
+How the Next.js frontend is built, served, and deployed in production. For the static Astro site, and for switching
+a release between the two, see [Choosing a frontend](./frontend-choice.md).
 
 ---
 

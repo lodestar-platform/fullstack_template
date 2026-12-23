@@ -33,7 +33,7 @@ export default defineConfig({
       markdown: { processedDirs: ['..'] },
       sidebar: [
         { label: 'Start here', items: ['getting-started'] },
-        { label: 'Overview', items: ['architecture', 'pipeline', 'security', 'design', 'practices', 'releasing'] },
+        { label: 'Overview', items: ['architecture', 'frontend-choice', 'pipeline', 'security', 'design', 'practices', 'releasing'] },
         { label: 'Contribute', items: ['contribute/contributing'] },
         {
           label: 'Set up the platform',

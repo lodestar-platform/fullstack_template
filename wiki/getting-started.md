@@ -314,6 +314,8 @@ python -m your_service_name.scripts.seed
 
 ## Frontend Setup
 
+These steps are for Next.js, the default. [Choosing a frontend](./frontend-choice.md) covers the static Astro site.
+
 ### 1. Install Dependencies
 
 ```bash
