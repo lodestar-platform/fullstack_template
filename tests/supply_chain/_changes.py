@@ -19,7 +19,7 @@ def git(cwd: Path, *args: str) -> str:
 
 
 def outputs_for(tmp_path: Path, paths: list[str]) -> dict[str, dict[str, str]]:
-    """The script's seven answers for each path, as if a pull request changed only that path.
+    """The script's eight answers for each path, as if a pull request changed only that path.
 
     One repository holds a base commit and one commit per path; each path is judged on its commit.
     """

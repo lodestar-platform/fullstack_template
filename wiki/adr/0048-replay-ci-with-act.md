@@ -49,7 +49,7 @@ The image is built once from [`scripts/ci/ci-replay.Dockerfile`](../../scripts/c
 by the content of the file. The `act` image with everything GitHub's runner has is about 19 GB; the small one plus the
 gaps that real jobs showed is about 2 GB, and a missing tool is reported as `image-gap`, so the gap is seen and the package is added to the Dockerfile.
 
-Two jobs stay out: `images` and `kind` need Docker, which the job does not get. `renovate` needs it too, `changes` is
+Three jobs stay out: `images`, `kind` and `local-loop` need Docker, which the job does not get. `renovate` needs it too, `changes` is
 answered by the script and `ci-ok` only sums up the other jobs. `plan` lists them as `no`.
 
 ## Consequences

@@ -12,6 +12,7 @@ Kubernetes operational procedures for deploying, scaling, debugging, and maintai
 - [Health Checks & Monitoring](#health-checks--monitoring)
 - [Log Correlation & Tracing](#log-correlation--tracing)
 - [Debugging](#debugging)
+- [Local loop check](#local-loop-check)
 - [Backup & Recovery](#backup--recovery)
 - [Alerts](#alerts)
 - [Incident Response](#incident-response)
@@ -588,6 +589,50 @@ kubectl -n your-service-name-<environment> debug -it <pod-name> --image=busybox:
 ```
 
 ---
+
+## Local loop check
+
+`scripts/ci/local-loop-check.sh` runs the loop of [Local development](./local-development-minikube.md) on a kind cluster of its own.
+
+### Run it
+
+Needs Docker, git, make, curl, a `python3` with PyYAML, 10 GB of available memory (`LOOP_MIN_MEMORY_GB`) and no
+`your-service-name-backend:local` or `your-service-name-frontend:local` image (the check builds them and removes them).
+
+```bash
+cd <your-clone>
+make kind-loop-check
+make kind-loop-check LOOP_REF=main LOOP_CLUSTER=loop2 LOOP_ARGS=--with-devsec
+```
+
+It checks the commit, not your working tree. It exits 0 only when every step had its expected exit code; it exits 2
+without touching anything when the cluster or an image already exists.
+
+To stop a run, press Ctrl-C (or signal its whole process group); the cleanup then finishes even if you press it again.
+A `TERM` sent to the script's process alone takes effect only after the current step ends.
+
+`--with-devsec` first installs syft, grype and grant into the exported tree. Findings of `vuln` and `license` (exit 1
+with the scan's verdict) do not fail the check; a scan that reached no verdict, or had no SBOM to read, does.
+
+### Debug a failed run
+
+One line per step on stderr: `ok` or `WRONG`, the exit code, the expected one and the seconds, with the last lines of a
+wrong step. The full logs are in `.local/loop/<time>/` (`LOOP_LOG_DIR`), one file per step; in CI, the
+`local-loop-logs` artifact. Secrets are masked in them, and a step whose output held one is `WRONG`.
+
+```bash
+ls .local/loop/
+less .local/loop/<time>/<NN>-<step>.log
+```
+
+A later step often fails because of the first wrong one: start there. A run that was killed with `KILL` leaves its
+cluster and images behind:
+
+```bash
+kind delete cluster --name loop
+docker image rm your-service-name-backend:local your-service-name-frontend:local
+docker image ls --filter dangling=true
+```
 
 ## Backup & Recovery
 

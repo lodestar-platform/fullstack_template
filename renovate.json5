@@ -136,6 +136,17 @@
       "registryUrlTemplate": "https://charts.external-secrets.io"
     },
     {
+      // cert-manager's release manifest (data): the local loop check installs it in its kind cluster.
+      "customType": "regex",
+      "description": "tools/pins.tsv: the cert-manager manifest (GitHub release)",
+      "managerFilePatterns": ["/^tools/pins\\.tsv$/"],
+      "matchStrings": [
+        "(?m)^(?<depName>cert-manager)\\t(?<currentValue>[0-9][^\\t]*)\\t(?<platform>[^\\t]+)\\t(?<url>https://github\\.com/(?<packageName>cert-manager/cert-manager)/releases/download/[^\\t]+)\\t"
+      ],
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
       // Python tools (url uv:<package>): only the version column changes; make pins-refresh regenerates the hashed lock.
       // The `python` row is not a package: it is disabled below and bumped by hand.
       "customType": "regex",

@@ -87,15 +87,28 @@ switches() {
   switches renovate renovate.json5 renovate.json
 }
 
-@test "a change that matches no pattern prints seven lines, all false" {
-  changes_for notes.txt
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate)" ]
+@test "loop: each listed path starts it, its near miss does not" {
+  switches loop scripts/e2e.sh scriptsx/e2e.sh
+  switches loop charts/x/values.yaml chartsx/values.yaml
+  switches loop Makefile Makefile.old
+  switches loop Dockerfile.backend Dockerfile.waf
+  switches loop Dockerfile.frontend Dockerfile
+  switches loop tools/kind-nodes.tsv tools/pins.tsv
+  switches loop wiki/local-development-minikube.md wiki/other.md
+  switches loop tests/scripts/local-loop-check.bats tests/scripts/e2e.bats
+  switches loop .github/workflows/reusable-local-loop.yml .github/workflows/reusable-kind.yml
+  switches loop .github/workflows/local-loop-weekly.yml .github/workflows/pins-drift.yml
 }
 
-@test "the seven lines come in the order backend frontend pins images kind docs renovate" {
+@test "a change that matches no pattern prints eight lines, all false" {
+  changes_for notes.txt
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate loop)" ]
+}
+
+@test "the eight lines come in the order backend frontend pins images kind docs renovate loop" {
   changes_for src/a.py
-  [ "$(cut -d= -f1 <<<"${output}" | tr '\n' ' ')" = "backend frontend pins images kind docs renovate " ]
+  [ "$(cut -d= -f1 <<<"${output}" | tr '\n' ' ')" = "backend frontend pins images kind docs renovate loop " ]
 }
 
 @test "a deleted file starts the docs job, and only it" {
@@ -120,16 +133,16 @@ switches() {
   [ "$(answer backend)" = false ]
 }
 
-@test "an empty diff prints seven times false and exits 0" {
+@test "an empty diff prints eight times false and exits 0" {
   changes_for
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate)" ]
+  [ "${output}" = "$(printf '%s=false\n' backend frontend pins images kind docs renovate loop)" ]
 }
 
-@test "--all prints seven times true" {
+@test "--all prints eight times true" {
   run --separate-stderr bash "${SCRIPT}" --all
   [ "${status}" -eq 0 ]
-  [ "${output}" = "$(printf '%s=true\n' backend frontend pins images kind docs renovate)" ]
+  [ "${output}" = "$(printf '%s=true\n' backend frontend pins images kind docs renovate loop)" ]
   [ -z "${stderr}" ]
 }
 
@@ -254,7 +267,8 @@ check_case() {
   cd "${repo}" || return 1
   run --separate-stderr bash "${SCRIPT}" HEAD~1 HEAD
   [ "${status}" -eq 0 ] || return 1
-  [ "$(cut -d= -f2 <<<"${output}" | tr '\n' ' ')" = "${answers} " ] || {
+  # The fixtures hold the old step's answers, which had no eighth (loop) line; loop has a test of its own.
+  [ "$(head -n 7 <<<"${output}" | cut -d= -f2 | tr '\n' ' ')" = "${answers} " ] || {
     printf 'answers differ: want [%s], got [%s]\n' "${answers}" "$(cut -d= -f2 <<<"${output}" | tr '\n' ' ')" >&3
     printf '%s\n' "$@" >&3
     return 1

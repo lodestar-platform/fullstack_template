@@ -138,6 +138,7 @@ The local kind cluster is always named `fst`, its kubeconfig is `.local/kind/kub
 |---|---|---|
 | `make kind-up KIND_NODE=floor` | create (or reuse) the cluster; `KIND_NODE=newest` uses the newest pinned node image | [Infrastructure](./infrastructure.md#local-cluster-kind) |
 | `make kind-deploy KIND_BASE=<ref>` | the kind job: images, bootstrap, chart tests, the release, `helm test`; `KIND_BASE` adds the upgrade test from that commit's chart | [Infrastructure](./infrastructure.md#local-cluster-kind) |
+| `make kind-loop-check LOOP_REF=<ref>` | the documented local loop on a kind cluster of its own (`LOOP_CLUSTER`, `LOOP_ARGS=--with-devsec`); `LOOP_REF` defaults to `HEAD`, uncommitted changes are not in it | [Operations runbook](./operations-runbook.md#local-loop-check) |
 | `make kind-down` | delete the cluster `fst` and `.local/kind` (**destructive**) | [Teardown](./teardown.md) |
 | `make kind-shutdown-test` | delete a backend and a frontend Pod under load: no request may fail | [Infrastructure](./infrastructure.md#local-cluster-kind) |
 | `make kind-migration-test`, `make kind-first-install-test` | the migration lifecycle; the failed first install and its retry | [Database](./database.md#proven-on-kind) |
@@ -225,6 +226,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `image-checks.sh`, `image-checks-local.sh`, `build-image.sh`, `frontend-deployment-id-check.sh` | CI; `make image-checks`, `make frontend-deployment-id` | `scripts/ci/image-checks-local.sh [<image-id>...]` (needs docker, jq and git; removes its images also after Ctrl-C); `frontend-deployment-id-check.sh` removes its container and image on every exit, also after Ctrl-C, and prints the container's state and last 20 log lines when no page comes |
 | `oasdiff.sh`, `squawk.sh` | CI only (`api-compat`, the backend lint job); a person may run them (`-h` prints the usage; exit 127 for a missing tool, 2 for misuse) | `scripts/ci/oasdiff.sh`, `scripts/ci/squawk.sh` ([Testing](./testing.md)) |
 | `lighthouse-assert.sh` | CI only (no `.lighthouseci/lhr-*.json` report is a tool error) | run from `frontend/` after `lhci collect` |
+| `local-loop-check.sh` | a person, `make kind-loop-check`, CI (`local-loop`) | `scripts/ci/local-loop-check.sh --help` |
 | `kind-forward.sh` | `make kind-live`, `kind-smoke`, `kind-e2e`, `kind-zap`, and the kind job | - |
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - (`mask-derived.sh -h` prints the usage) |

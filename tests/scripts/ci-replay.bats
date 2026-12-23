@@ -206,7 +206,7 @@ load lib/ci-replay
 
 # ---- 7. the generated workflow ------------------------------------------------------------------------------------------
 
-@test "the generated ci.yml has ci.yml's jobs, no steps but true, the seven answers and the same conditions" {
+@test "the generated ci.yml has ci.yml's jobs, no steps but true, the eight answers and the same conditions" {
   make_act "${FIX}/plan-none.json"
   plan
   [ "${status}" -eq 0 ]
@@ -215,8 +215,8 @@ load lib/ci-replay
   # no step but `run: "true"`
   [ "$(yq '[.jobs.[].steps.[] | .run] | unique | .[]' "${REC}/ci.yml")" = "true" ]
   [ "$(yq '[.jobs.[].steps.[] | keys | length] | unique | .[]' "${REC}/ci.yml")" = "1" ]
-  # the seven answers: src/app.py is backend, and the filters answer for the rest
-  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/ci.yml")" = '{"backend":"true","frontend":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false"}' ]
+  # the eight answers: src/app.py is backend, and the filters answer for the rest
+  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/ci.yml")" = '{"backend":"true","frontend":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false","loop":"false"}' ]
   [ "$(yq '.jobs.changes | has("if")' "${REC}/ci.yml")" = false ]
   local j
   for j in $(yq '.jobs | keys | .[]' "${real}"); do
@@ -237,11 +237,11 @@ load lib/ci-replay
   plan
   [ "${status}" -eq 0 ]
   local j
-  for j in images kind ci-ok renovate; do
+  for j in images kind local-loop ci-ok renovate; do
     [ "$(yq ".jobs.\"${j}\" | has(\"uses\") or has(\"strategy\") or has(\"with\")" "${REC}/ci.yml")" = false ]
     [ "$(yq ".jobs.\"${j}\".steps[0].run" "${REC}/ci.yml")" = true ]
   done
-  for j in changes renovate images kind ci-ok; do
+  for j in changes renovate images kind local-loop ci-ok; do
     [ "$(yq ".jobs.\"${j}\".\"runs-on\"" "${REC}/ci.yml")" = ubuntu-24.04 ] || {
       echo "${j} has no runs-on"
       false
@@ -616,7 +616,7 @@ new_label_plan() {
   for j in backend frontend changes; do
     [ "$(yq -o=json -I=0 ".jobs.${j} | del(.outputs)" "${ci}")" = '{"runs-on":"ubuntu-24.04","steps":[{"run":"true"}]}' ]
   done
-  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${ci}")" = '{"backend":"true","frontend":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false"}' ]
+  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${ci}")" = '{"backend":"true","frontend":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false","loop":"false"}' ]
 }
 
 @test "run of a nested job: only that job stays in the reusable workflow, what it needs is a stand-in, and the caller keeps its condition" {
@@ -920,7 +920,7 @@ reads_refused() {
   [ "$(cat "${REC}/run.1/clone-head")" = "${HEAD_SHA}" ]
   [ "$(sed -n 1p "${REC}/run.1/args")" = push ]
   [ "$(yq '.on[0]' "${REC}/run.1/wf/ci.yml")" = push ]
-  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/run.1/wf/ci.yml")" = '{"backend":"true","frontend":"true","pins":"true","images":"true","kind":"true","docs":"true","renovate":"true"}' ]
+  [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${REC}/run.1/wf/ci.yml")" = '{"backend":"true","frontend":"true","pins":"true","images":"true","kind":"true","docs":"true","renovate":"true","loop":"true"}' ]
   [ "$(jq -r '.after' "${REC}/run.1/event.json")" = "${HEAD_SHA}" ]
   [ "$(jq -r '.ref' "${REC}/run.1/event.json")" = refs/heads/main ]
 }

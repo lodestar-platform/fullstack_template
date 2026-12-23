@@ -136,3 +136,4 @@ N4.3 Makefile:test-e2e  # class B alias of e2e-test: kept for one minor release 
 N4.3 Makefile:test-integration  # class B alias of integration-test: kept for one minor release (CHANGELOG Deprecated)
 N4.3 Makefile:test-live  # class B alias of live-test: kept for one minor release (CHANGELOG Deprecated)
 N4.3 Makefile:test-unit  # class B alias of unit-test: kept for one minor release (CHANGELOG Deprecated)
+N3.3 scripts/ci/local-loop-check.sh:DOCKER_HOST  # upstream name: Docker's own, kept for the steps' empty HOME

@@ -39,6 +39,9 @@ tags read from the node daemon) is used throughout.
 > builds into Minikube's node daemon on minikube and, on kind, builds on the host and loads each image into the node (step 9).
 > The **① Manual** commands differ, and each difference is flagged below.
 >
+> The loop on this page is proven by `make kind-loop-check`, which runs it on a kind cluster of its own
+> ([Operations runbook](./operations-runbook.md#local-loop-check)).
+>
 > These are **local developer tools**, not production deployment automation. They
 > favour clear output and safety (dry-runs, confirmations, no committed secrets)
 > over raw speed.

@@ -1,0 +1,37 @@
+name: Local loop
+
+# Call-only: ci.yml (path filter `loop`) and local-loop-weekly.yml call it. scripts/ci/local-loop-check.sh runs
+# the documented local loop (wiki/local-development-minikube.md) for real on a kind cluster of its own: the images
+# are built into the runner's daemon and loaded into kind. No secret, push, login or cache; nothing leaves the runner
+# but the step logs of a failed run, after the script has masked every secret it made.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  local-loop:
+    name: Local loop on kind
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The script installs the tree's pinned tools into its own export. A private repository's runner has 8 GB,
+      # less than the script's default of 10: 5 GB is enough for one node, one build at a time.
+      - name: Run the local loop
+        env:
+          LOOP_LOG_DIR: ${{ runner.temp }}/loop-logs
+          LOOP_MIN_MEMORY_GB: "5"
+        run: make kind-loop-check
+      - name: Upload the step logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-loop-logs
+          path: ${{ runner.temp }}/loop-logs
+          if-no-files-found: warn
+          retention-days: 7

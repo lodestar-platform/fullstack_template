@@ -23,7 +23,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 PINS = (ROOT / "tools" / "pins.tsv").read_text(encoding="utf-8")
 CONFIG = (ROOT / "infra" / "security" / "config.yaml").read_text(encoding="utf-8")
 DEPENDABOT = ROOT / ".github" / "dependabot.yml"
-MAX_PINS_MANAGERS = 5  # mise, the k8s-openapi spec, the Kyverno and External Secrets charts, PyPI
+MAX_PINS_MANAGERS = (
+    6  # mise, k8s-openapi, the Kyverno and External Secrets charts, cert-manager, PyPI
+)
 MISE = (ROOT / "mise.toml").read_text(encoding="utf-8")
 # Read by the regex managers below, not by Renovate's mise manager: the aqua recipes for Helm and
 # kubectl are `http` packages (the manager cannot read them), and helm3, helm4 and kubectl-floor are
@@ -91,12 +93,13 @@ def test_every_pin_row_is_seen_by_exactly_one_manager_and_the_url_follows_the_ve
 
 
 def test_the_github_release_tags_extract_to_the_pinned_versions() -> None:
-    """The one GitHub-hosted row left (mise) is tagged v<version>; lychee's tags: see mise.toml."""
-    (manager,) = [m for m in _managers("pins") if m["datasourceTemplate"] == "github-releases"]
-    extract = _compile(manager["extractVersionTemplate"])
-    found = extract.fullmatch("v2026.11.9")
-    assert found
-    assert found.group("version") == "2026.11.9"
+    """The GitHub-hosted rows (mise, cert-manager) are tagged v<version>; lychee: see mise.toml."""
+    managers = [m for m in _managers("pins") if m["datasourceTemplate"] == "github-releases"]
+    assert len(managers) == 2  # noqa: PLR2004
+    for manager in managers:
+        found = _compile(manager["extractVersionTemplate"]).fullmatch("v2026.11.9")
+        assert found
+        assert found.group("version") == "2026.11.9"
     rule = next(
         r
         for r in renovate()["packageRules"]

@@ -20,6 +20,7 @@
 {"job":"backend/CI/e2e        ","jobID":"e2e","matrix":{},"jobResult":"success"}
 {"job":"docs-site/CI/build ","jobID":"build","matrix":{},"jobResult":"success"}
 {"job":"CI/kind      ","jobID":"kind","matrix":{},"jobResult":"success"}
+{"job":"CI/local-loop","jobID":"local-loop","matrix":{},"jobResult":"success"}
 {"job":"CI/image-plan","jobID":"image-plan","matrix":{},"jobResult":"success"}
 {"job":"pins/CI/pins","jobID":"pins","matrix":{},"jobResult":"success"}
 {"job":"frontend/CI/openapi-drift","jobID":"openapi-drift","matrix":{},"jobResult":"success"}

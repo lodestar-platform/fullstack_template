@@ -36,6 +36,9 @@ ELSEWHERE = {
 # Bats files that name many scripts but run none of their tools, each with its reason: only
 # their own calls count.
 READS_ONLY = {
+    "local-loop-check.bats": (
+        "runs a copy of the script in a repository whose scripts and tools are stand-ins"
+    ),
     "shell-standard.bats": (
         "reads the owned scripts as text and runs their --help on a PATH without our tools"
     ),
