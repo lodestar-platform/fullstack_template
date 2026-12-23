@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [4.9.0] — 2026-12-23
+
 ### Added
 
 - **The project's name lives in `project.yaml`** ([ADR-0050](./wiki/adr/0050-identity-free-code.md)). Its one key, `name`, is the default release name, and so the namespace prefix, of the scripts, `make` and the workflows. `DEPLOY_RELEASE` and, in CI, the repository variable `SERVICE_NAME` still win. `infra/adapt/adopt.sh` sets it from `SERVICE_NAME` of `adopt.conf` (with `-` for `_`, and refuses one that gives no release name). `make k8s-pods` and `make k8s-services` now follow `DEPLOY_RELEASE` too, and `migrate-to-bootstrap.sh`, `k8s-bootstrap.sh`, `kind-deploy.sh` and `kind-forward.sh`, which defaulted to the placeholder, take the name too. The default Secret, CronJob and PVC of `secrets.sh` and `db-backup.sh` stay the chart's (`<chart name>-secret`, `-pg-backup`, `-pg-backup-pvc`), now read from `Chart.yaml`. A name that comes from `project.yaml` must contain the chart's name until 5.0, or the command stops with exit 2 before anything is contacted. With the default name, every rendered object is the same as before.
