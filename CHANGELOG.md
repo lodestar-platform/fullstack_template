@@ -34,6 +34,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Security
 
+- **The static site's build uses a patched `css-what`.** svgo (through Astro) brings 7.0.0, which has three moderate advisories; an override moves it to 8.1. It runs only while the site is built.
 - **The documentation site uses `domutils` 4.1.** `svgo` still asks for `css-select` 6, which keeps `domutils` on 3.x, and `domutils` up to 4.0.2 has six advisories (GHSA-67qx-9g9r-35qr, GHSA-42h4-gpjh-8xhf, GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj, GHSA-pvqx-4ghw-x6gp). Only the site's build used it. Two entries under `overrides` in `docs-site/pnpm-workspace.yaml` take `css-select` 7 and the fixed `domutils`.
 
 ## [4.7.2] — 2026-12-22
