@@ -2,8 +2,7 @@
 # -----------------------------------------------------------------------------
 # k8s-env.bats — `scripts/k8s-env.sh apply` against stub kubectl and helm. The chart creates no
 # namespace (namespaces.create=false), so apply first applies the admin bootstrap, then installs.
-# A release of an older chart is first moved with scripts/migrate-to-bootstrap.sh (the real script,
-# against the same stubs). No cluster is contacted.
+# An upgrade that would delete a release's Namespace, Role or RoleBinding is refused. No cluster is contacted.
 # -----------------------------------------------------------------------------
 
 bats_require_minimum_version 1.5.0
@@ -18,7 +17,7 @@ setup() {
   SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/../scripts/k8s-env.sh"
   B="${BATS_TEST_TMPDIR}/bin"
   mkdir -p "${B}"
-  export LOG="${BATS_TEST_TMPDIR}/calls.log" STATE="${BATS_TEST_TMPDIR}/switched"
+  export LOG="${BATS_TEST_TMPDIR}/calls.log" STATE="${BATS_TEST_TMPDIR}/state"
   : >"${LOG}"
   cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
@@ -53,16 +52,8 @@ if [[ -n "${STUB_UPGRADE_WAIT-}" && "$1" == upgrade ]]; then
   : > "$LOG.ready"
   for ((i = 0; i < 200; i++)); do sleep 0.1; done  # bounded: about 20 s, if the test's python dies
 fi
-# The bootstrap's render (and its render of the app's Role); the release's render (for the
-# migration) is the stored manifest itself.
+# The bootstrap's render.
 [[ "$1 $2" != "template bootstrap" ]] || echo "kind: Namespace # rendered"
-[[ "$1" != template || "$*" != *templates/rbac.yaml* ]] || { printf -- '---\nkind: Role\n'; exit 0; }
-[[ "$1" != template || "$2" == bootstrap ]] || printf '%s\n' "${STUB_MANIFEST-}"
-[[ "$1 $2" != "upgrade svc" || "$*" != *"namespaces.create=false"* ]] || touch "$STATE"
-if [[ "$1" == status ]]; then
-  [[ -n "${STUB_MANIFEST-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
-  echo "{\"version\": 1, \"info\": {\"status\": \"${STUB_STATUS:-deployed}\"}}"
-fi
 if [[ "$1" == history ]]; then
   [[ -z "${STUB_GET_FAIL-}" ]] || { echo "Error: Kubernetes cluster unreachable" >&2; exit 1; }
   [[ -n "${STUB_MANIFEST-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
@@ -72,9 +63,7 @@ fi
 if [[ "$1 $2" == "get manifest" ]]; then
   [[ -z "${STUB_GET_FAIL-}${STUB_MANIFEST_FAIL-}" ]] || { echo "Error: Kubernetes cluster unreachable" >&2; exit 1; }
   [[ -n "${STUB_MANIFEST-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
-  # After the migration's switch upgrade the release holds no Namespace; with STUB_DEPLOYED_REV only
-  # that revision does.
-  if [[ -e "$STATE" ]]; then echo "kind: Deployment"; exit 0; fi
+  # With STUB_DEPLOYED_REV only that revision holds the manifest.
   if [[ -n "${STUB_DEPLOYED_REV-}" && "$*" != *"--revision $STUB_DEPLOYED_REV"* ]]; then echo "kind: Deployment"; exit 0; fi
   printf '%s\n' "$STUB_MANIFEST"
   # A large release: far more than one pipe buffer (64 KiB) after the Namespace.
@@ -89,26 +78,19 @@ case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit 0 ;; esa
 [[ "$1" != --context ]] || shift 2
 [[ "$1" != -n ]] || shift 2
 case "$1 $2" in
-  "config get-contexts") echo stub-ctx ;;
   "config current-context") echo stub-ctx ;;
-  "config view") echo "https://stub.invalid" ;;
-  "auth can-i") echo "${STUB_CAN:-yes}" ;;
   "get namespace") # the status pre-check; STUB_NS_ERR is kubectl's own error text for a failed check
     [[ -z "${STUB_NS_ERR-}" ]] || { echo "$STUB_NS_ERR" >&2; exit 1; }
     [[ -z "${STUB_NS_MISSING-}" ]] || { echo "Error from server (NotFound): namespaces \"$3\" not found" >&2; exit 1; }
     echo "namespace/$3" ;;
   "get deployment"|"get pod"|"get service") [[ -z "${STUB_NS_MISSING-}" ]] || echo "No resources found in ns namespace." >&2 ;;
   "rollout status") [[ -z "${STUB_NS_MISSING-}" ]] || { echo "Error from server (NotFound): deployments.apps \"x\" not found" >&2; exit 1; } ;;
-  "get namespaces") # the stored Namespace, live, with Helm's record of the release svc in that namespace
-    n="$(sed -n 's/^  name: //p' <<<"${STUB_MANIFEST-}" | tr -d '\r' | head -n 1)"
-    [[ -z "$n" || "$*" != *"jsonpath={range"* ]] || printf '\t%s\tsvc\t%s\t\n' "$n" "$n" ;;
 esac
 STUB
   chmod +x "${B}"/*
   export PATH="${B}:${PATH}" LIB_TS=0 NO_COLOR=1
   unset LIB_BREAK_GLASS
-  # A stored Namespace document, named as Helm stores it (the migration refuses a Namespace, PVC or
-  # Secret document without a name).
+  # A stored Namespace document, named as Helm stores it: what only an older chart's release holds.
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
 }
 
@@ -192,118 +174,157 @@ refused_unseen() {
   grep "^helm upgrade --install svc" "${LOG}" | grep -q -- "--set edge.mode=tunnel --set edge.mode=ingress"
 }
 
-@test "a release that still owns its Namespaces is first moved with migrate-to-bootstrap.sh" {
-  STUB_MANIFEST=$'---\nkind: Namespace\nmetadata:\n  name: svc-qa\n---\nkind: Role' run bash "${SCRIPT}" apply --env qa --release svc --no-wait
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"still owns its Namespace"* ]]
-  [[ "${output}" == *"migrate-to-bootstrap.sh qa --context stub-ctx --release svc --namespace svc-qa --env-values-only --yes"* ]]
-  [[ "${output}" == *"migrate-to-bootstrap: migrated: svc in svc-qa"* ]]
-  once="$(grep -n "^helm upgrade .*--set namespaces.create=true --set rbac.create=true" "${LOG}" | cut -d: -f1)"
-  switch="$(grep -n "^helm upgrade .*--set namespaces.create=false --set rbac.create=false" "${LOG}" | cut -d: -f1)"
-  applied="$(grep -n "apply -f -$" "${LOG}" | head -n 1 | cut -d: -f1)"
-  last="$(grep -n "^helm upgrade" "${LOG}" | tail -n 1 | cut -d: -f1)"
-  [ -n "${once}" ] && [ -n "${switch}" ]
-  [ "$(grep -c "^helm upgrade" "${LOG}")" -eq 3 ]
-  ((once < applied && applied < switch && switch < last))
-  [[ "$(sed -n "${last}p" "${LOG}")" == "helm upgrade --install svc "* ]]
-  run grep -q "namespaces.create" <<<"$(sed -n "${last}p" "${LOG}")"
-  [ "${status}" -ne 0 ]
+# obj KIND NAME [NAMESPACE] [keep] — one document of a manifest; "keep" adds Helm's resource-policy.
+obj() {
+  printf -- '---\nkind: %s\nmetadata:\n  name: %s\n' "$1" "$2"
+  [[ -z "${3-}" ]] || printf '  namespace: %s\n' "$3"
+  [[ -z "${4-}" ]] || printf '  annotations:\n    helm.sh/resource-policy: keep\n'
 }
 
-@test "the deploy's own values reach the migration" {
-  printf 'x: 1\n' >"${BATS_TEST_TMPDIR}/extra.yaml"
-  STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait \
-    --values "${BATS_TEST_TMPDIR}/extra.yaml" --set a=b
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --values ${BATS_TEST_TMPDIR}/extra.yaml --set a=*** --yes"* ]]
-  grep -q "^helm upgrade svc .*-f ${BATS_TEST_TMPDIR}/extra.yaml --set a=b .*namespaces.create=true" "${LOG}"
+# real_render ARGS... — the chart itself, rendered by the real helm for the release svc in svc-dev.
+real_render() {
+  local root="${BATS_TEST_DIRNAME}/../.."
+  PATH="${ORIG_PATH}" helm template svc "${root}/charts/app" -n svc-dev -f "${root}/charts/app/values.local.yaml" "$@"
 }
 
-@test "a new or already switched release gets only the normal upgrade" {
+# yq_fails_on_keep — a yq that is the pinned one, but fails when asked for the resource policy.
+yq_fails_on_keep() {
+  local real
+  real="$(PATH="${ORIG_PATH}" command -v yq)"
+  # shellcheck disable=SC2016 # expanded by the stub
+  printf '#!/usr/bin/env bash\n[[ "$*" != *resource-policy* ]] || exit 1\nexec "%s" "$@"\n' "${real}" >"${B}/yq"
+  chmod +x "${B}/yq"
+}
+
+# refused [OBJECTS] — the run stopped, naming the objects, and called nothing that changes the cluster.
+refused() {
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"release svc in svc-dev: this upgrade would delete ${1-Namespace svc-dev} (no resource-policy keep"*"update to the latest 4.x first"*"scripts/migrate-to-bootstrap.sh"*"nothing was changed"* ]]
+  run ! grep -Eq '^helm (upgrade|uninstall|rollback|template bootstrap)|^kubectl .*(apply|label|annotate|create|delete|patch)' "${LOG}"
+}
+
+# passed — the run went on to the one upgrade.
+passed() {
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "^helm upgrade" "${LOG}")" -eq 1 ]
+}
+
+# gate OLD NEW — apply, with that stored manifest and that render of the upgrade.
+gate() {
+  : >"${LOG}"
+  STUB_MANIFEST="$1" STUB_NEW="$2" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
+}
+
+@test "a release without the bootstrap is refused before any change, and the message names 4.x" {
+  local kind old
+  for kind in Namespace Role RoleBinding; do
+    old="$(obj "${kind}" old)"
+    gate "${old}" "kind: Deployment"
+    refused "${kind} old"
+    gate "${old//$'\n'/$'\r\n'}" "kind: Deployment"
+    refused "${kind} old"
+  done
+}
+
+@test "an object with resource-policy keep, or one the upgrade renders, does not stop it" {
+  local kind
+  for kind in Namespace Role RoleBinding; do
+    gate "$(obj "${kind}" old "" keep)" "kind: Deployment"
+    passed
+    gate "$(obj "${kind}" old)" "$(obj "${kind}" old)"
+    passed
+  done
+  # No namespace is the release's: the same object as one that names it.
+  gate "$(obj Role old)" "$(obj Role old svc-dev)"
+  passed
+}
+
+@test "the same name in another namespace is another object" {
+  gate "$(obj Role old)" "$(obj Role old other)"
+  refused "Role old"
+}
+
+@test "a keep on one object does not count for another, and only the unkept one is named" {
+  gate "$(obj Role old; obj Role kept "" keep; obj RoleBinding old)" "kind: Deployment"
+  refused "Role old, RoleBinding old"
+}
+
+@test "the chart's own single-tenant release passes, kept on or switched off; without keep it is refused" {
+  local old
+  old="$(real_render --set namespaces.create=true,rbac.create=true)"
+  gate "${old}" "${old}"
+  passed
+  gate "${old}" "$(real_render)"
+  passed
+  gate "$(sed '/helm.sh\/resource-policy: keep/d' <<<"${old}")" "$(real_render)"
+  refused "Namespace svc-dev, Namespace svc-dev-db, Role svc-role, RoleBinding svc-binding"
+}
+
+@test "a render that cannot be classified, or a yq that fails, stops apply" {
+  gate "$(obj Role old)" $'"kind": Role'
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot classify the new render"*"nothing was changed"* ]]
+  run ! grep -Eq '^(helm upgrade|kubectl apply)' "${LOG}"
+  yq_fails_on_keep
+  gate "$(obj Role old "" keep)" "kind: Deployment"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot tell whether"*"nothing was changed"* ]]
+  run ! grep -Eq '^(helm upgrade|kubectl apply)' "${LOG}"
+}
+
+@test "a stored manifest larger than a pipe buffer is still refused" {
+  STUB_BIG=1 STUB_MANIFEST="${NS_DOC}" STUB_NEW="kind: Deployment" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
+  refused
+}
+
+@test "a new or bootstrapped release gets the bootstrap and one upgrade" {
   for manifest in "" $'---\nkind: Deployment'; do
     : >"${LOG}"
     STUB_MANIFEST="${manifest}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
     [ "${status}" -eq 0 ]
+    grep -q "^kubectl apply -f -$" "${LOG}"
     [ "$(grep -c "^helm upgrade" "${LOG}")" -eq 1 ]
   done
 }
 
-@test "every upgrade keeps 5 revisions of Helm history, as the deploy does" {
-  STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
+@test "the upgrade keeps 5 revisions of Helm history, as the deploy does" {
+  run bash "${SCRIPT}" apply --env dev --release svc --no-wait
   [ "${status}" -eq 0 ]
-  [ "$(grep "^helm upgrade" "${LOG}" | grep -c -- "--history-max 5")" -eq 3 ]
+  grep -q "^helm upgrade .*--history-max 5" "${LOG}"
 }
 
-@test "a stored manifest larger than a pipe buffer still triggers the keep-upgrade" {
-  STUB_BIG=1 STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
-  [ "${status}" -eq 0 ]
-  grep -q "^helm upgrade .*--set namespaces.create=true --set rbac.create=true" "${LOG}"
-}
-
-@test "a failed release lookup is an error, not a release without namespaces" {
-  STUB_GET_FAIL=1 run bash "${SCRIPT}" apply --env dev --release svc --no-wait
-  [ "${status}" -ne 0 ]
-  [[ "${output}" == *"cluster unreachable"* ]]
-  run grep -q "^helm upgrade" "${LOG}"
-  [ "${status}" -ne 0 ]
-}
-
-@test "the keep-upgrade is printed as the exact command it runs" {
-  STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
-  [ "${status}" -eq 0 ]
-  cmd="$(grep "^helm upgrade .*rbac.create=true" "${LOG}" | sed 's/^helm //')"
-  [[ "${output}" == *"helm ${cmd}"* ]]
-}
-
-@test "a dry run shows the migration it would run, and runs nothing" {
-  STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --dry-run --no-wait
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"would run"* ]]
-  [[ "${output}" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc --namespace svc-dev --env-values-only --yes"* ]]
-  run grep -q "^helm upgrade" "${LOG}"
-  [ "${status}" -ne 0 ]
-}
-
-@test "a release that still owns only the app Role or RoleBinding gets the keep-upgrade too" {
-  for kind in Role RoleBinding; do
+@test "a failed release lookup or manifest read is an error, not a release with the bootstrap" {
+  local fail
+  for fail in STUB_GET_FAIL STUB_MANIFEST_FAIL; do
     : >"${LOG}"
-    rm -f "${STATE}"
-    STUB_MANIFEST=$'---\nkind: Deployment\n---\nkind: '"${kind}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
-    [ "${status}" -eq 0 ]
-    [ "$(grep -c "^helm upgrade" "${LOG}")" -eq 3 ]
-    [[ "${output}" == *"still owns"* ]]
+    run env "${fail}=1" STUB_MANIFEST="${NS_DOC}" bash "${SCRIPT}" apply --env dev --release svc --no-wait
+    [ "${status}" -ne 0 ]
+    [[ "${output}" == *"cluster unreachable"* ]]
+    run ! grep -Eq '^(helm upgrade|kubectl apply)' "${LOG}"
   done
 }
 
 @test "a dry run needs no cluster: it skips the release lookup and prints the commands" {
   STUB_GET_FAIL=1 run bash "${SCRIPT}" apply --env dev --release svc --dry-run --no-wait
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"would run if the release holds Namespace objects"* ]]
-  [[ "${output}" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc"* ]]
   [[ "${output}" == *"k8s-bootstrap.sh dev --release svc"*"| kubectl apply -f -"* ]]
-  run grep -q "get manifest" "${LOG}"
-  [ "${status}" -ne 0 ]
+  run ! grep -q "get manifest" "${LOG}"
 }
 
 @test "the gate reads the deployed revision, not a later failed one" {
   # Revision 3 failed and lacks the Namespace; revision 2, the deployed one, still holds it.
   STUB_HISTORY='[{"revision": 2, "status": "deployed"}, {"revision": 3, "status": "failed"}]' STUB_DEPLOYED_REV=2 \
-    STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
+    STUB_MANIFEST="${NS_DOC}" STUB_NEW="kind: Deployment" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
   grep -q "^helm get manifest svc -n svc-dev --revision 2$" "${LOG}"
-  [[ "${output}" == *"still owns its Namespace"* ]]
-  [[ "${output}" == *"migrate-to-bootstrap.sh dev --context stub-ctx --release svc"* ]]
+  refused
 }
 
-@test "a release that was never deployed and holds its Namespaces is refused, with how to recover" {
-  STUB_STATUS=failed STUB_HISTORY='[{"revision": 1, "status": "failed"}]' STUB_MANIFEST="${NS_DOC}" \
+@test "a release that was never deployed is read at its last revision" {
+  STUB_HISTORY='[{"revision": 1, "status": "failed"}]' STUB_MANIFEST="${NS_DOC}" STUB_NEW="kind: Deployment" \
     run bash "${SCRIPT}" apply --env dev --release svc --no-wait
-  [ "${status}" -ne 0 ]
   grep -q "^helm get manifest svc -n svc-dev --revision 1$" "${LOG}"
-  [[ "${output}" == *"never been deployed"* ]]
-  run ! grep -q "^helm upgrade" "${LOG}"
-}
-
-@test "a release that was never deployed and holds no Namespace gets only the normal upgrade" {
+  refused
+  : >"${LOG}"
   STUB_HISTORY='[{"revision": 1, "status": "failed"}]' STUB_MANIFEST=$'---\nkind: Deployment' \
     run bash "${SCRIPT}" apply --env dev --release svc --no-wait
   [ "${status}" -eq 0 ]
@@ -318,22 +339,6 @@ refused_unseen() {
   STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"not the pinned"* ]]
-  run ! grep -q "^helm upgrade" "${LOG}"
-}
-
-@test "a stored manifest with CRLF line ends still triggers the migration" {
-  STUB_MANIFEST="${NS_DOC//$'\n'/$'\r\n'}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"still owns its Namespace"* ]]
-  [ "$(grep -c "^helm upgrade" "${LOG}")" -eq 3 ]
-  first="$(grep "^helm upgrade" "${LOG}" | head -n 1)"
-  [[ "${first}" == *"--set namespaces.create=true --set rbac.create=true"* ]]
-}
-
-@test "a CRLF manifest that holds Namespaces never gets the normal upgrade when the migration refuses" {
-  STUB_CAN=no STUB_MANIFEST="${NS_DOC//$'\n'/$'\r\n'}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait
-  [ "${status}" -ne 0 ]
-  [[ "${output}" == *"cluster admin"* ]]
   run ! grep -q "^helm upgrade" "${LOG}"
 }
 
@@ -572,21 +577,12 @@ refused_unseen() {
   grep -qF -- '--set secrets.dbPassword=SENTINEL\ pw\*x --set a=1\,b=2 --set flag -n svc-dev' "${LOG}"
 }
 
-@test "--set values: the migration path prints and runs without the value on screen, helm gets it three times" {
-  STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait --set secrets.dbPassword=SENTINEL-pw
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"still owns its Namespace"* ]]
-  [[ "${output}" != *SENTINEL-pw* ]]
-  [[ "${output}" == *"--set secrets.dbPassword=*** --yes"* ]]
-  [ "$(grep -c -- "^helm upgrade .*--set secrets.dbPassword=SENTINEL-pw" "${LOG}")" -eq 3 ]
-}
-
 @test "--set values: a dry run shows key=*** for each helm value flag and runs nothing" {
   STUB_MANIFEST="${NS_DOC}" run bash "${SCRIPT}" apply --env dev --release svc --no-wait --dry-run --set secrets.dbPassword=SENTINEL-pw --set a=1,b=2
   [ "${status}" -eq 0 ]
   [[ "${output}" != *SENTINEL-pw* ]]
   [[ "${output}" != *"a=1,b=2"* ]]
-  [ "$(grep -c -- "--set secrets.dbPassword=\*\*\* --set a=\*\*\*" <<<"${output}")" -ge 3 ]
+  [ "$(grep -c -- "--set secrets.dbPassword=\*\*\* --set a=\*\*\*" <<<"${output}")" -ge 1 ]
   run ! grep -q "^helm upgrade" "${LOG}"
 }
 
@@ -602,14 +598,6 @@ refused_unseen() {
   rc=0
   bash "${SCRIPT}" apply --env dev --release svc --no-wait --set a=bcde >"${BATS_TEST_TMPDIR}/out" 2>"${BATS_TEST_TMPDIR}/err" || rc=$?
   [ "${rc}" -eq 0 ]
-  [ ! -e "${LOG}.pipe" ]
-}
-
-@test "--set values: helm gets the script's own stdout and stderr on the migration path too" {
-  rc=0
-  STUB_MANIFEST="${NS_DOC}" bash "${SCRIPT}" apply --env dev --release svc --no-wait --set a=bcde >"${BATS_TEST_TMPDIR}/out" 2>"${BATS_TEST_TMPDIR}/err" || rc=$?
-  [ "${rc}" -eq 0 ]
-  [ "$(grep -c "^helm upgrade" "${LOG}")" -eq 3 ]
   [ ! -e "${LOG}.pipe" ]
 }
 
@@ -948,14 +936,13 @@ db() { printf -- '---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name
 apply() { run bash "${SCRIPT}" apply --env dev --release svc --no-wait "$@"; }
 unchanged() { run ! grep -Eq '^(helm (upgrade|template bootstrap)|kubectl apply)' "${LOG}"; }
 
-@test "a renamed StatefulSet stops apply before the bootstrap apply, the migration and helm upgrade" {
-  STUB_MANIFEST="${NS_DOC}"$'\n'"$(db svc-postgresql)" STUB_NEW="$(db svc-app-postgresql)" apply
+@test "a renamed StatefulSet stops apply before the bootstrap apply and helm upgrade" {
+  STUB_MANIFEST="$(db svc-postgresql)" STUB_NEW="$(db svc-app-postgresql)" apply
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"would lose StatefulSet svc-postgresql (namespace svc-dev-db)"* ]]
   [[ "${output}" == *"StatefulSets of the new manifest: svc-app-postgresql"* ]]
   [[ "${output}" == *"fullnameOverride"* ]]
   [[ "${output}" != *"::error::"* ]]
-  [[ "${output}" != *"migrate-to-bootstrap.sh"* ]]
   unchanged
 }
 

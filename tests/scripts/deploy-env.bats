@@ -9,6 +9,7 @@ D="sha256:$(printf 'a%.0s' {1..64})"
 bats_require_minimum_version 1.5.0
 
 setup() {
+  ORIG_PATH="${PATH}"
   SCRIPT="$(dirname "${BATS_TEST_DIRNAME}")/../scripts/ci/deploy-env.sh"
   B="${BATS_TEST_TMPDIR}/bin"
   mkdir -p "${B}"
@@ -248,6 +249,114 @@ STUB
   [[ "${output}" == *"not on ghcr.io"* ]]
   run grep -q "/manifests/" "${LOG}"
   [ "${status}" -ne 0 ]
+}
+
+# obj KIND NAME [NAMESPACE] [keep] — one document of a manifest; "keep" adds Helm's resource-policy.
+obj() {
+  printf -- '---\nkind: %s\nmetadata:\n  name: %s\n' "$1" "$2"
+  [[ -z "${3-}" ]] || printf '  namespace: %s\n' "$3"
+  [[ -z "${4-}" ]] || printf '  annotations:\n    helm.sh/resource-policy: keep\n'
+}
+
+# real_render ARGS... — the chart itself, rendered by the real helm for the release svc in svc-dev.
+real_render() {
+  local root="${BATS_TEST_DIRNAME}/../.."
+  PATH="${ORIG_PATH}" helm template svc "${root}/charts/app" -n svc-dev -f "${root}/charts/app/values.local.yaml" "$@"
+}
+
+# yq_fails_on_keep — a yq that is the pinned one, but fails when asked for the resource policy.
+yq_fails_on_keep() {
+  local real
+  real="$(PATH="${ORIG_PATH}" command -v yq)"
+  # shellcheck disable=SC2016 # expanded by the stub
+  printf '#!/usr/bin/env bash\n[[ "$*" != *resource-policy* ]] || exit 1\nexec "%s" "$@"\n' "${real}" >"${B}/yq"
+  chmod +x "${B}/yq"
+}
+
+# gate OLD NEW — a deploy, with those objects in the stored manifest and in the render of the upgrade.
+gate() {
+  : >"${LOG}"
+  printf '%s\n' "$1" >"${BATS_TEST_TMPDIR}/old.yaml"
+  printf '%s\n' "$2" >"${BATS_TEST_TMPDIR}/new.yaml"
+  STUB_HISTORY='[{"revision": 3, "status": "deployed"}]' STUB_OLD="${BATS_TEST_TMPDIR}/old.yaml" \
+    STUB_NEW="${BATS_TEST_TMPDIR}/new.yaml" run bash "${SCRIPT}"
+}
+
+untouched() { run ! grep -Eq '^helm (upgrade|uninstall|rollback)|^kubectl ' "${LOG}"; }
+
+# refused OBJECTS — the deploy stopped before any change, naming the objects.
+refused() {
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"::error::release svc in svc-dev: this upgrade would delete $1 (no resource-policy keep"*"update to the latest 4.x first"*"nothing was changed"* ]]
+  grep -q "^helm get manifest svc -n svc-dev --revision 3$" "${LOG}"
+  untouched
+}
+
+passed() {
+  [ "${status}" -eq 0 ]
+  grep -q "^helm upgrade --install svc " "${LOG}"
+}
+
+@test "a release without the bootstrap is refused before any change, and the message names 4.x" {
+  local kind old
+  for kind in Namespace Role RoleBinding; do
+    old="$(obj "${kind}" old)"
+    gate "${old}" ""
+    refused "${kind} old"
+    gate "${old//$'\n'/$'\r\n'}" ""
+    refused "${kind} old"
+  done
+}
+
+@test "an object with resource-policy keep, or one the upgrade renders, does not stop the deploy" {
+  local kind
+  for kind in Namespace Role RoleBinding; do
+    gate "$(obj "${kind}" old "" keep)" ""
+    passed
+    gate "$(obj "${kind}" old)" "$(obj "${kind}" old)"
+    passed
+  done
+  gate "$(obj Role old)" "$(obj Role old svc-dev)"
+  passed
+}
+
+@test "the same name in another namespace is another object" {
+  gate "$(obj Role old)" "$(obj Role old other)"
+  refused "Role old"
+}
+
+@test "a keep on one object does not count for another, and only the unkept one is named" {
+  gate "$(obj Role old; obj Role kept "" keep; obj RoleBinding old)" ""
+  refused "Role old, RoleBinding old"
+}
+
+@test "the chart's own single-tenant release passes, kept on or switched off; without keep it is refused" {
+  # The stub's own backend and frontend Deployments would stand beside the chart's: render neither.
+  export STUB_RENDERED=web-ui
+  local old
+  old="$(real_render --set namespaces.create=true,rbac.create=true)"
+  gate "${old}" "${old}"
+  passed
+  gate "${old}" "$(real_render)"
+  passed
+  gate "$(sed '/helm.sh\/resource-policy: keep/d' <<<"${old}")" "$(real_render)"
+  refused "Namespace svc-dev, Namespace svc-dev-db, Role svc-role, RoleBinding svc-binding"
+}
+
+@test "a stored manifest or a render that cannot be classified, or a yq that fails, stops the deploy" {
+  gate $'---\n"kind": Namespace' ""
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot classify its stored manifest"*"nothing was changed"* ]]
+  untouched
+  gate "$(obj Role old)" $'---\n"kind": Role'
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot classify the new render"*"nothing was changed"* ]]
+  untouched
+  yq_fails_on_keep
+  gate "$(obj Role old "" keep)" ""
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot tell whether"*"nothing was changed"* ]]
+  untouched
 }
 
 @test "a verify failure rolls back to the recorded deployed revision" {

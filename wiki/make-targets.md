@@ -191,7 +191,6 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the script never prints the value: it shows `KEY=***`; helm's own error for a malformed one can show part of it; the value is in helm's arguments, visible to other processes, so a secret goes in `--values`), `--release NAME`, `--dry-run`; `--help` lists them |
 | `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |
-| `migrate-to-bootstrap.sh` | a cluster admin, once, for a release made by an older chart | [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
 | `render-admission-policy.sh` | a cluster admin | `scripts/render-admission-policy.sh <Owner>/<Repo> \| kubectl apply -f -` ([Admission control](./admission-control.md)) |
 | `github-settings.sh` | a repository admin | dry run: `scripts/github-settings.sh --repo <owner>/<repo> --vars-file ~/github-vars.env`; with reads: add `--diff`; apply: add `--apply` ([GitHub repository settings](./github-repository-settings.md#run-it)) |
 | `pins-refresh.sh` | a person, `make pins-refresh` | `scripts/pins-refresh.sh` (refresh), `scripts/pins-refresh.sh --check` (read-only), `--base <ref>`, or a tool name |
@@ -233,7 +232,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `docs_shell_lint.py`, `kube_schemas.py` | `make docs-shell-lint`; `make crd-schemas`, `make crd-schemas-check`, CI | - |
 | `hook-run.sh`, `retry.sh`, `playwright-deps.sh`, `mask-derived.sh` | CI only (the hooks and workflows wrap their commands with them) | - (`mask-derived.sh -h` prints the usage) |
 | `render-floor.sh` | CI (the chart render checks) | `helm template ... \| scripts/ci/render-floor.sh MIN [NAME]`; MIN is a whole number from 1 to 9999, anything else is exit 2 |
-| `chart-predates-bootstrap.sh`, `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source); `chart-predates-bootstrap.sh <chart-dir>` answers 0 (it predates the bootstrap), 1 (it does not) or 2 (it cannot tell: no helm, no render, no `kind:` line) | - |
+| `deploy-settings-lib.sh`, `edge-api-host-lib.sh`, `migration-job-lib.sh`, `secrets-files-lib.sh` | CI only (libraries and helpers the deploy and kind scripts source) | - |
 
 ## Renamed targets
 

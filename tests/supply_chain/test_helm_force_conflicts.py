@@ -86,7 +86,6 @@ def test_every_upgrade_and_rollback_applies_server_side_and_forces_conflicts() -
         ".github/workflows/deploy-ops.yml",
         "scripts/k8s-env.sh",
         "scripts/kind-deploy.sh",
-        "scripts/migrate-to-bootstrap.sh",
         "tests/k8s/_kube.py",
         "tests/k8s/test_migrations.py",
         "tests/k8s/test_external_secrets.py",
@@ -96,13 +95,6 @@ def test_every_upgrade_and_rollback_applies_server_side_and_forces_conflicts() -
     for name, call in calls:
         for flag in FLAGS:
             assert flag in re.split(r"[\s()\[\]]+", call), (name, call)
-
-
-def test_the_printed_rollback_hint_carries_both_flags() -> None:
-    text = (REPO / "scripts" / "migrate-to-bootstrap.sh").read_text(encoding="utf-8")
-    hint = next(ln for ln in text.splitlines() if "(helm rollback" in ln)
-    for flag in FLAGS:
-        assert flag in hint
 
 
 @pytest.mark.parametrize(

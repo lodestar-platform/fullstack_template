@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# lib/manifest.sh — sourced by migrate-to-bootstrap.sh, k8s-env.sh, ci/deploy-env.sh, e2e.sh, kind-deploy.sh and
+# lib/manifest.sh — sourced by k8s-env.sh, ci/deploy-env.sh, ci/deploy-verify.sh, e2e.sh, kind-deploy.sh and
 # ci/kind-forward.sh: the one reader of a Helm manifest
 # (a release's stored one, or a render). Both decide from it what an upgrade would delete, so a
 # manifest it cannot classify is an error, never one that holds nothing.
@@ -12,8 +12,12 @@
 #   directly under a top-level "metadata:". Returns 1, with the reason on stderr (never a line of the
 #   manifest, which may hold Secrets), for a document with content and no plain kind, two kinds,
 #   a List, or a Namespace, PersistentVolumeClaim or Secret without a plain name.
-# manifest::holds OBJECTS: true when that list has a Namespace, Role or RoleBinding (what an older
-#   chart rendered and the admin bootstrap now owns).
+# manifest::require_bootstrap OLD_FILE NEW_FILE NAMESPACE RELEASE: the release's stored manifest and the render
+#   of the upgrade. Returns 1 when the upgrade would delete a Namespace, Role or RoleBinding of the release:
+#   one of the stored manifest that the render lacks (same kind, namespace and name) and that has no
+#   helm.sh/resource-policy: keep, as in a chart from before the admin bootstrap. Returns 2 when it cannot
+#   tell (a file it cannot classify, or yq fails). Either way one sentence is on stdout and the caller
+#   changes nothing. Needs the pinned yq (lib/yq.sh).
 # manifest::has_component COMPONENT: stdin (a manifest); true when an object carries the label
 #   app.kubernetes.io/component: COMPONENT (the way the chart marks the frontend, the WAF and the rest).
 manifest::lf() { sed $'s/\r$//'; }
@@ -54,7 +58,43 @@ manifest::objects() {
     END { if (!bad) flush() }
   '
 }
-manifest::holds() { grep -Eq '^(Namespace|Role|RoleBinding)/' <<<"$1"; }
+manifest::require_bootstrap() {
+  local old="$1" new="$2" ns="$3" release="$4" held rendered kept obj name gone="" doomed=""
+  local cannot="cannot tell whether upgrading release ${release} in ${ns} would delete its Namespaces, Roles or RoleBindings"
+  held="$(manifest::lf <"${old}" | manifest::objects "${ns}")" || {
+    echo "${cannot}: cannot classify its stored manifest (above); nothing was changed"; return 2
+  }
+  rendered="$(manifest::lf <"${new}" | manifest::objects "${ns}")" || {
+    echo "${cannot}: cannot classify the new render (above); nothing was changed"; return 2
+  }
+  while IFS= read -r obj; do
+    case "${obj}" in Namespace/* | Role/* | RoleBinding/*) ;; *) continue ;; esac
+    grep -qxF -- "${obj}" <<<"${rendered}" || gone+="${obj}"$'\n'
+  done <<<"${held}"
+  [[ -n "${gone}" ]] || return 0
+  # yq's message is dropped: it can quote a line of the manifest, which may hold Secrets.
+  # shellcheck disable=SC2016 # yq's expression, not the shell's
+  kept="$(manifest::lf <"${old}" | MANIFEST_NS="${ns}" yq -N '
+    select(.kind == "Namespace" or .kind == "Role" or .kind == "RoleBinding")
+    | select(.metadata.annotations."helm.sh/resource-policy" == "keep")
+    | .kind + "/" + (.metadata.namespace // strenv(MANIFEST_NS)) + "/" + .metadata.name
+    | sub("^Namespace/[^/]+/", "Namespace/-/")' /dev/stdin 2>/dev/null)" || {
+    echo "${cannot}: yq could not read its stored manifest; nothing was changed"; return 2
+  }
+  while IFS= read -r obj; do
+    [[ -n "${obj}" ]] || continue
+    ! grep -qxF -- "${obj}" <<<"${kept}" || continue
+    name="${obj##*/}"
+    [[ -n "${name}" ]] || {
+      echo "${cannot}: a ${obj%%/*} without a plain name; nothing was changed"; return 2
+    }
+    doomed+="${doomed:+, }${obj%%/*} ${name}"
+  done <<<"${gone}"
+  [[ -z "${doomed}" ]] || {
+    echo "release ${release} in ${ns}: this upgrade would delete ${doomed} (no resource-policy keep, as in a chart from before the admin bootstrap): update to the latest 4.x first and run its scripts/migrate-to-bootstrap.sh; nothing was changed"
+    return 1
+  }
+}
 manifest::has_component() { grep -Eq "^[[:space:]]*app\\.kubernetes\\.io/component:[[:space:]]*\"?$1\"?[[:space:]]*\$"; }
 # manifest::fullname: stdin (a manifest); what the chart named the release's objects with (chart.fullname): the
 #   name of the backend's Service without -backend. 1 when it has no such Service.

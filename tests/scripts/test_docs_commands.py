@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.supply_chain._script_text import normal
 from tests.utils.template_tree import HAS_ASTRO
 
 pytestmark = pytest.mark.tree_wide
@@ -58,29 +57,6 @@ def test_no_doc_says_the_chart_creates_the_namespaces() -> None:
     pattern = re.compile(r"[Tt]he chart creates (them|both|\*\*both\*\*)")
     offenders = [str(p.relative_to(ROOT)) for p in _docs() if pattern.search(p.read_text("utf-8"))]
     assert offenders == []
-
-
-def test_the_migration_says_the_old_quota_is_recreated_by_the_bootstrap() -> None:
-    text = (ROOT / "wiki" / "infrastructure.md").read_text("utf-8")
-    section = text[text.index("**An existing release from an older chart**") :]
-    section = " ".join(section[: section.index("\n---")].split())
-    assert "deletes the old chart's ResourceQuota and LimitRange" in section
-    assert "recreates them" in section
-
-
-def test_the_migration_is_one_script_that_passes_the_current_charts_values() -> None:
-    """One source: the doc calls scripts/migrate-to-bootstrap.sh and restates none of its upgrades.
-    The script's upgrades pass the env's values file and the deploy's values, never the stored ones:
-    an older release stored keys the current schema refuses (images.nginx, ingress)."""
-    text = (ROOT / "wiki" / "infrastructure.md").read_text("utf-8")
-    section = text[text.index("**An existing release from an older chart**") :]
-    section = section[: section.index("\n---")]
-    assert "scripts/migrate-to-bootstrap.sh" in section
-    assert not re.search(r"^helm upgrade", section, re.MULTILINE), "the doc restates the script"
-    script = normal((ROOT / "scripts" / "migrate-to-bootstrap.sh").read_text("utf-8"))
-    code = "\n".join(ln for ln in script.splitlines() if not ln.startswith("#"))
-    assert "reuse-values" not in code
-    assert 'values=(-f "$CHART/values.$DEPLOY_ENV.yaml")' in code
 
 
 # A code span or a fenced line holding `make <targets>`: the words up to an operator or a comment.

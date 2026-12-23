@@ -16,16 +16,14 @@
 #   4. The release: with --base REF, the chart of REF first (with its own values files, and only the
 #      overrides its values.yaml knows; its own backend image when REF has the Python package under
 #      another name), a row written to the database, then the upgrade to this
-#      checkout's chart; else this checkout's chart. A base that still renders its namespaces or the
-#      app's Role (scripts/ci/chart-predates-bootstrap.sh) is installed as cluster admin, its own
-#      model, and moved with scripts/migrate-to-bootstrap.sh before the deployer's upgrade; any other
-#      gets the release namespace's bootstrap first. Then helm test, a backup and its verification, and
-#      scripts/db-backup.sh run through (its fetch Pod and copy) with the dump checked.
+#      checkout's chart; else this checkout's chart. A base must be a 4.x chart that has the admin
+#      bootstrap (it creates no namespace and no RBAC): the deployer installs it. Then helm test, a
+#      backup and its verification, and scripts/db-backup.sh run through (its fetch Pod and copy) with
+#      the dump checked.
 #   5. The WAF on (an upgrade), its Pod checked against the restricted profile, helm test again.
 #   6. The deploy-ops checks of the deployer identity.
 # Every install, upgrade, test and status runs as the bootstrap's deployer (helm --kube-as-user /
-# --kube-as-group), except a base chart's that predates the bootstrap: that install and its move
-# onto the bootstrap run as cluster admin, as such a release was deployed then. Secrets are generated once into .local/kind (gitignored).
+# --kube-as-group). Secrets are generated once into .local/kind (gitignored).
 #
 # Usage: kind-deploy.sh [--base REF] [--frontend KIND] [-v|--verbose]
 #   --base REF     install the chart at REF first, then upgrade to this checkout's (the upgrade test)
@@ -225,8 +223,7 @@ ok "images built and loaded: $(jq -r '[.include[].id] | join(", ")' <<<"${matrix
 
 # ---- 2. The admin bootstrap -------------------------------------------------------------------
 step "the admin bootstrap (${DEPLOY_ENV}) for ${CT_NS}, and the Gateway API CRDs" "admin bootstrap"
-# The release namespace's bootstrap comes with the release (step 4): a base chart from before the
-# bootstrap creates its namespaces itself, and the migration applies the bootstrap over them.
+# The release namespace's bootstrap comes with the release (step 4).
 bootstrap() { scripts/k8s-bootstrap.sh "${DEPLOY_ENV}" --release "${RELEASE}" --namespace "$1" | kc apply -f -; }
 bootstrap "${CT_NS}"
 # The pinned source and sha256 of charts/app/ci/crds/sources.tsv, from the crd-sources cache.
@@ -280,11 +277,9 @@ package_moved() { # commit: 0 when it has a Python package under src/ that this 
   done < <(git ls-tree -r --name-only "$1" -- src | grep -E '^src/[^/]+/__init__\.py$' || true)
   return 1
 }
-migrated() { # the migration Job of the current revision succeeded; --admin: read it as cluster admin
+migrated() { # the migration Job of the current revision succeeded
   local rev job
-  local -a h=(helm_r)
-  [[ "${1-}" != --admin ]] || h=(run_read helm --kube-context "${CONTEXT}")
-  rev="$("${h[@]}" history "${RELEASE}" -n "${NAMESPACE}" --max 1 -o json | jq -r '.[0].revision')"
+  rev="$(helm_r history "${RELEASE}" -n "${NAMESPACE}" --max 1 -o json | jq -r '.[0].revision')"
   job="$(kcs -n "${NAMESPACE}" get jobs -l app.kubernetes.io/component=migration -o json |
     jq -r --arg r "-r${rev}" '.items[] | select(.metadata.name | endswith($r)) | select(.status.succeeded == 1) | .metadata.name')"
   [[ -n "${job}" ]] || die "no succeeded migration Job for revision ${rev}"
@@ -316,71 +311,36 @@ if [[ -n "${base}" ]]; then
     echo "kind-deploy: the base chart does not bind its backup PVC at install: installing it without backups"
     base_extra=(--set postgresql.backup.enabled=false)
   fi
-  # A base chart that still renders its namespaces or the app's Role (decided from its own render)
-  # predates the deployer model: it is installed as cluster admin, its own model, then migrated.
-  predates=false rc=0
-  scripts/ci/chart-predates-bootstrap.sh "${base_chart}" -f "${values}" || rc=$?
-  case "${rc}" in
-    0) predates=true ;;
-    1) ;;
-    *) die "the base chart at ${base} does not render (above)" ;;
-  esac
-  # The images the base chart cannot take from this checkout, from the base commit's own sources: the backend's when
-  # that commit has the package under another name (its chart starts it by that name) and, for a base from before the
-  # deployer model, those it names that this checkout does not build.
-  own_backend=false
-  ! package_moved "${commit}" || own_backend=true
-  if [[ "${predates}" == true || "${own_backend}" == true ]]; then
+  # The backend image of a base commit that has the package under another name (its chart starts it by that
+  # name), from that commit's own sources.
+  if package_moved "${commit}" && yq -e '.images | has("backend")' "${base_chart}/values.yaml" >/dev/null 2>&1; then
     mkdir -p "${WORK}/src"
     git archive "${commit}" | tar -x -C "${WORK}/src"
     base_matrix="$(GITHUB_REF_NAME=base GITHUB_REF_TYPE=branch GITHUB_SHA="${commit}" GITHUB_REPOSITORY_OWNER=local \
       GITHUB_REPOSITORY=local/local BUILD_ARM64=false "${python}" .github/scripts/container_matrix.py --matrix \
       --config "${WORK}/src/.github/container-images.yml" --root "${WORK}/src" | sed -n 1p)"
-    while read -r id; do
-      if [[ "${id}" == backend && "${own_backend}" == true ]]; then
-        why="its package has another name"
-      elif [[ "${predates}" == true && " ${image_ids[*]} " != *" ${id} "* ]]; then
-        why="this checkout has none"
-      else
-        continue
-      fi
-      yq -e ".images | has(\"${id}\")" "${base_chart}/values.yaml" >/dev/null 2>&1 || continue
-      entry="$(ID="${id}" jq -c '.include[] | select(.id == env.ID)' <<<"${base_matrix}")"
-      ref="kind-${CLUSTER}/${id}:${tag}-base"
+    entry="$(jq -c '.include[] | select(.id == "backend")' <<<"${base_matrix}")"
+    if [[ -n "${entry}" ]]; then
+      ref="kind-${CLUSTER}/backend:${tag}-base"
       built+=("${ref}")
       (cd "${WORK}/src" && GIT_DIR="${REPO_ROOT}/.git" SOURCE_URL="${SOURCE_URL:-https://example.invalid/local/kind}" \
         VCS_REF="${commit}" VCS_BRANCH=base bash "${REPO_ROOT}/scripts/ci/build-image.sh" "${entry}" "${ref}")
       kind load docker-image --name "${CLUSTER}" "${ref}"
       docker image rm "${ref}" >/dev/null
-      base_extra+=(--set-string "images.${id}.registry=" --set-string "images.${id}.repository=kind-${CLUSTER}/${id}"
-        --set-string "images.${id}.tag=${tag}-base")
-      echo "kind-deploy: built the base commit's ${id} image (${why})"
-    done < <(jq -r '.include[].id' <<<"${base_matrix}")
+      base_extra+=(--set-string "images.backend.registry=" --set-string "images.backend.repository=kind-${CLUSTER}/backend"
+        --set-string "images.backend.tag=${tag}-base")
+      echo "kind-deploy: built the base commit's backend image (its package has another name)"
+    fi
   fi
-  if [[ "${predates}" == true ]]; then
-    step "install the chart of the base commit ${base} as cluster admin (it predates the deployer model)" "base chart (admin)"
-    mapfile -t base_args < <(kind_args "${base_chart}" "${NAMESPACE}")
-    helm --kube-context "${CONTEXT}" upgrade --install "${RELEASE}" "${base_chart}" -n "${NAMESPACE}" --create-namespace \
-      -f "${base_chart}/values.local.yaml" -f "${values}" "${base_args[@]}" "${base_extra[@]}" \
-      --server-side=true --force-conflicts --wait --wait-for-jobs --timeout 9m
-  else
-    step "install the chart of the base commit ${base}, as the deployer" "base chart"
-    bootstrap "${NAMESPACE}"
-    deploy "${base_chart}" "${base_extra[@]}"
-  fi
-  if [[ "${predates}" == true ]]; then migrated --admin; else migrated; fi
+  step "install the chart of the base commit ${base}, as the deployer" "base chart"
+  bootstrap "${NAMESPACE}"
+  deploy "${base_chart}" "${base_extra[@]}"
+  migrated
   read_fullname
   marker="kind-${tag}"
   psql_db "CREATE TABLE IF NOT EXISTS kind_upgrade_check (marker text); INSERT INTO kind_upgrade_check VALUES ('${marker}')"
   uids >"${WORK}/before"
   ok "row written; namespaces and volumes recorded: $(paste -sd' ' "${WORK}/before")"
-  if [[ "${predates}" == true ]]; then
-    step "move the release onto the bootstrap (scripts/migrate-to-bootstrap.sh, as cluster admin)" "migrate to bootstrap"
-    mapfile -t head_args < <(kind_args "${CHART}" "${NAMESPACE}")
-    scripts/migrate-to-bootstrap.sh "${DEPLOY_ENV}" --context "${CONTEXT}" --release "${RELEASE}" --namespace "${NAMESPACE}" \
-      --values "${values}" "${head_args[@]}" --yes
-    ok "migrated onto the bootstrap"
-  fi
   step "upgrade to this checkout's chart, as the deployer" "upgrade"
   deploy "${CHART}"
   migrated

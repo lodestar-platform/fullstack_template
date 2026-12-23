@@ -23,7 +23,6 @@ same conventions so they compose into a predictable workflow.
 | [`e2e.sh`](#e2esh) | Deploy + verify the whole stack end-to-end (the "did it actually come up?" gate) |
 | [`k8s-env.sh`](#k8s-envsh) | Apply / delete / status / wait for a whole Helm environment (release) |
 | [`k8s-bootstrap.sh`](#k8s-bootstrapsh) | Render the one-time admin bootstrap of an environment (namespaces, quota, deployer RBAC) |
-| [`migrate-to-bootstrap.sh`](#migrate-to-bootstrapsh) | Move a release made by an older chart (its own namespaces and RBAC) onto the bootstrap, once, as cluster admin |
 | [`kind-up.sh`, `kind-deploy.sh`](#kind-upsh-and-kind-deploysh) | The local kind cluster `fst`, and the kind job's deploy-and-test sequence |
 | [`port-forward.sh`](#port-forwardsh) | Self-cleaning port-forwards to every service |
 | [`logs.sh`](#logssh) | Aggregate (or live-tail) logs across services |
@@ -197,30 +196,12 @@ banner and step table on stderr (a `--chart-set` value shows as `KEY=***`), and 
 ./scripts/k8s-bootstrap.sh production --release my-service --values ~/platform-config/bootstrap-values-production.yaml
 ```
 
-### `migrate-to-bootstrap.sh`
-The **one-time move** of a release whose older chart rendered its namespaces and the app's Role and
-RoleBinding onto the bootstrap, run by a cluster admin with the deploy's values: it keeps what the
-current chart no longer renders, upgrades once keeping the namespaces and RBAC, applies the bootstrap,
-upgrades once with them off, and checks the result. `k8s-env.sh apply` runs it when needed. What it
-checks and refuses:
-[`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
-A real run prints the run banner (the context and the environment, no argument) and a step table on
-stderr; stdout is the plan and the `==> N.` lines. `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30) limits
-its short kubectl calls, never the bootstrap's apply.
-
-```bash
-./scripts/migrate-to-bootstrap.sh qa --context my-cluster --values charts/app/values.secret.yaml --dry-run
-```
-
-The steps it prints hide the values of `--set`, `--set-string` and `--chart-set` (`--set KEY=***`), so those lines cannot be
-copied and run as they are; a mistyped option is named, never repeated with its value.
-
 ### `kind-up.sh` and `kind-deploy.sh`
 `kind-up.sh` creates, reuses or (`--delete`) deletes the local kind cluster **`fst`**, always with
 `--name fst` and the kubeconfig `.local/kind/kubeconfig`, on a node image pinned in
 `tools/kind-nodes.tsv` (`--node floor|newest`). `kind-deploy.sh` is the kind job's sequence, the one CI
 runs: images, the admin bootstrap, `ct lint` and `ct install`, the release (with `--base REF`, an
-upgrade from that commit's chart), `helm test`, a backup, its verification and a run of `db-backup.sh`, the WAF and the deployer's rights. It refuses any
+upgrade from that commit's chart, a 4.x chart that has the bootstrap), `helm test`, a backup, its verification and a run of `db-backup.sh`, the WAF and the deployer's rights. It refuses any
 context but `kind-fst`. What each step checks:
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#local-cluster-kind).
 Both print the run banner and a step table on stderr (stdout keeps its `kind-up: ...`, `==> ...` and

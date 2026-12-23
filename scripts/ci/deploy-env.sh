@@ -5,7 +5,8 @@
 #    render first tells which images run, and only an image the release does not render may lack one
 #    then every image the release runs must pull anonymously from GHCR, before any cluster call (1d)
 # 2. record the last `deployed` Helm revision (none on a first install); then, on an existing release and before
-#    anything changes, stop when the new render drops a StatefulSet, a PersistentVolumeClaim or a claim template of
+#    anything changes, stop when the upgrade would delete a Namespace, Role or RoleBinding of that revision (not in
+#    the new render and without resource-policy keep: a chart from before the admin bootstrap), or when the new render drops a StatefulSet, a PersistentVolumeClaim or a claim template of
 #    that revision's manifest: its data would stay in the old volume and an empty one would start
 # 3. helm upgrade --install --rollback-on-failure --server-side=true --force-conflicts --wait
 #    --wait-for-jobs (the deploy takes ownership of every field it sets, server-side, so a hand edit
@@ -330,7 +331,7 @@ helm history "${RELEASE}" -n "${NAMESPACE}" -o json >"${hist_out}" 2>"${hist_err
 history="$(<"${hist_out}")"
 hist_msg="$(<"${hist_err}")"
 rm -f "${hist_out}" "${hist_err}"
-release_exists=1
+release_exists=1 owns=0
 if ((hist_rc != 0)); then
   [[ "${hist_msg}" == *"release: not found"* ]] ||
     fail "helm history ${RELEASE} -n ${NAMESPACE} failed (exit ${hist_rc}): $(cause "${hist_msg}"); nothing deployed"
@@ -359,8 +360,12 @@ if [[ -n "${release_exists}" ]]; then
     >"${guard_dir}/new.yaml" 2>"${guard_dir}/err" || rc=$?
   # helm's message is not shown: a template or schema error can quote a value, a Secret's included.
   ((rc == 0)) || fail "cannot render ${RELEASE} for ${DEPLOY_ENV} (exit ${rc}); run this script by hand with the same environment and DEPLOY_RENDER_ONLY=<file> to see why; nothing deployed"
+  # A release from a chart older than the admin bootstrap: the upgrade would delete its Namespaces or RBAC.
+  why="$(manifest::require_bootstrap "${guard_dir}/old.yaml" "${guard_dir}/new.yaml" "${NAMESPACE}" "${RELEASE}")" || owns=$?
+  ((owns != 1)) || fail "${why}"
 fi
 stateful::check "${guard_dir}/old.yaml" "${guard_dir}/new.yaml" "${NAMESPACE}" "${RELEASE}" || exit 1
+((owns == 0)) || fail "${why}" # cannot tell: after the guard, which names its own causes (a List)
 rm -rf -- "${guard_dir}"
 
 # 2b. A failed FIRST install is uninstalled and the retry is revision 1 again, with the same Job name;
