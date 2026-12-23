@@ -195,16 +195,19 @@ EOF
   chmod +x "${BATS_TEST_TMPDIR}/bin/sleep"
 }
 
-# no_helper_left: none of the processes that the stand-in sleep saw is alive.
+# no_helper_left: none of the processes that the stand-in sleep saw is alive. A zombie has ended: in a container without an
+# init process (a replayed job) nobody collects it, and kill -0 still finds it.
 no_helper_left() {
-  local pid
+  local pid state
   [[ -s "${REC}/sleep.pids" ]] || {
     echo "the helper never slept"
     return 1
   }
   for pid in $(tr -s ' ' '\n' <"${REC}/sleep.pids" | sort -u); do
-    ! kill -0 "${pid}" 2>/dev/null || {
-      echo "process ${pid} is still alive"
+    kill -0 "${pid}" 2>/dev/null || continue
+    state="$(ps -o stat= -p "${pid}" | tr -d ' ')" || true
+    [[ -z "${state}" || "${state}" == Z* ]] || {
+      echo "process ${pid} is still alive (${state})"
       return 1
     }
   done
