@@ -13,6 +13,9 @@
 #            For --env local it adds --set edge.mode=tunnel (a laptop cluster has no Gateway
 #            API): no HTTPRoute and no Ingress, so reach the app with kubectl port-forward.
 #            A --set edge.mode=... of your own wins. The other environments keep their values.
+#            An upgrade that would delete a Namespace, Role or RoleBinding of the release (without
+#            resource-policy keep and not in the new render: a chart from before the admin bootstrap)
+#            is refused before any change: update to the latest 4.x first.
 #   delete   break-glass consent → helm uninstall the release (the name k8s-delete typed on the
 #            terminal, or LIB_BREAK_GLASS=k8s-delete; --yes does not answer it)
 #   status   one-glance rollup: deployments, pods, services, rollout status
@@ -187,7 +190,7 @@ misuse() { LIB_EXIT=2 die "$*"; }
 # value would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. The text is
 # never printed. --set takes any word: its value is masked wherever it is shown.
 need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || misuse "$1 needs a value (the word after it is not printed)"; }
-# label OPTION WORD — the rule of migrate-to-bootstrap.sh for a name; the text is never printed.
+# label OPTION WORD — a name is a DNS-1123 label; the text is never printed.
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || misuse "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
 # need_file WORD — the word after --values is a file. One that is not and has a "=" is taken for a misplaced
 # --set value: its text is not printed. A pipe (<(command)) is a file here.
@@ -427,28 +430,15 @@ cmd_apply() {
   for s in "${SET_ARGS[@]}"; do render+=(--set "${s}"); done
   render+=(-n "${NAMESPACE}" --is-upgrade)
 
-  # A release from an older chart owns its Namespace objects and the app's Role and RoleBinding.
-  # Switching to the bootstrap would make Helm delete them (the namespaces with everything in them),
-  # and a deployer could not. scripts/migrate-to-bootstrap.sh moves it (the one source of that
-  # migration), with this deploy's values, in the current context. The manifest is captured first
-  # (a pipe into grep -q could die of SIGPIPE under pipefail and skip this); a failed lookup is an
-  # error, except "not found".
-  local -a migrate=("${LIB_DIR}/migrate-to-bootstrap.sh" "${DEPLOY_ENV}" --context "${CONTEXT}" --release "${DEPLOY_RELEASE}" --namespace "${NAMESPACE}")
-  for vf in "${EXTRA_VALUES[@]}"; do migrate+=(--values "${vf}"); done
-  for s in "${SET_ARGS[@]}"; do migrate+=(--set "${s}"); done
-  [ "${#migrate[@]}" -gt 9 ] || migrate+=(--env-values-only)
-  migrate+=(--yes)
-  if [ "${DRY_RUN}" = "true" ]; then
-    # A dry run needs no cluster, so it doesn't look the release up: it shows the migration too.
-    log_info "dry run: this migration would run if the release holds Namespace objects (or the app's Role or RoleBinding), before the others"
-    log_step "$(show_args "${migrate[@]}")"
-  else
-    # The deployed revision, as the script reads it: a later failed revision may lack the objects.
-    # A release never deployed is read at its last revision: if that holds them, the script refuses
-    # it with how to recover (a normal upgrade would delete them: Helm diffs against that revision).
-    # The revision comes from yq: only the pinned one. The manifest is read and classified by
-    # scripts/lib/manifest.sh, as the script does: one it cannot classify stops the deploy.
-    local history="" manifest="" documents="" rev="" rc=0
+  # A release from a chart older than the admin bootstrap owns its Namespaces and the app's Role and
+  # RoleBinding without Helm's keep: an upgrade would delete them, the namespaces with everything in them.
+  # Such an upgrade is refused before anything changes (manifest::require_bootstrap). A failed lookup is an
+  # error, except "not found". A dry run needs no cluster and looks nothing up.
+  if [ "${DRY_RUN}" != "true" ]; then
+    # The deployed revision: a later failed one may lack the objects. A release never deployed is read at
+    # its last revision (Helm diffs against it). The revision comes from yq: only the pinned one. The
+    # manifest is captured first, so a failed read stops here.
+    local history="" manifest="" rev="" why="" rc=0
     history="$(run_read helm history "${DEPLOY_RELEASE}" -n "${NAMESPACE}" -o json 2>&1)" || rc=$?
     if [ "${rc}" -ne 0 ]; then
       grep -q "release: not found" <<<"${history}" ||
@@ -462,10 +452,8 @@ cmd_apply() {
     if [ -n "${rev}" ]; then
       manifest="$(run_read helm get manifest "${DEPLOY_RELEASE}" -n "${NAMESPACE}" --revision "${rev}" | manifest::lf)" ||
         die "could not read release ${DEPLOY_RELEASE} in ${NAMESPACE} (above)"
-      documents="$(printf '%s\n' "${manifest}" | manifest::objects "${NAMESPACE}")" ||
-        die "cannot classify the manifest of release ${DEPLOY_RELEASE} in ${NAMESPACE} (above): not upgrading a release that may still own its Namespaces"
     fi
-    # The stateful guard, before anything changes the cluster (the migration below upgrades the release too):
+    # The stateful guard, before anything changes the cluster:
     # the manifest just read against what helm upgrade would apply. A release that does not exist has nothing
     # to lose. WORK is this user's own folder, removed on exit and on a signal.
     read_piped_values
@@ -478,13 +466,10 @@ cmd_apply() {
       with_piped 1 helm "${render[@]}" >"${WORK}/new.yaml" 2>/dev/null || rc=$?
       [ "${rc}" -eq 0 ] ||
         die "cannot render ${DEPLOY_RELEASE} for ${DEPLOY_ENV} (helm exit ${rc}); nothing was changed. helm's message is not shown, as it can quote a value: run it yourself: helm $(show_args "${render[@]}")"
+      why="$(manifest::require_bootstrap "${WORK}/old.yaml" "${WORK}/new.yaml" "${NAMESPACE}" "${DEPLOY_RELEASE}")" ||
+        die "${why}"
     fi
     stateful::check "${WORK}/old.yaml" "${WORK}/new.yaml" "${NAMESPACE}" "${DEPLOY_RELEASE}" || exit 1
-    if manifest::holds "${documents}"; then
-      log_warn "release ${DEPLOY_RELEASE} still owns its Namespace, Role or RoleBinding objects: moving it onto the bootstrap first"
-      log_step "$(show_args "${migrate[@]}")"
-      with_piped 1 "${migrate[@]}" || die "the migration onto the bootstrap failed (above); nothing else was changed after it"
-    fi
   fi
 
   # The chart creates no namespace (namespaces.create=false). The namespaces, with the

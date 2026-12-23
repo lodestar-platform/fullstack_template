@@ -36,10 +36,7 @@
 #                         sops exec-file FILE 'scripts/e2e.sh deploy --values {}'
 #                       It does not start the deploy when decryption fails. With --values <(sops -d FILE)
 #                       helm then reads an empty file as "no values" and removes the chart's own Secret
-#                       (local and kind). A pipe can be read only once: enough for render and a normal
-#                       deploy; a deploy that first runs the one-time migrate-to-bootstrap.sh needs a
-#                       regular file: sops exec-file --no-fifo FILE '...' (after a Ctrl-C, look for the
-#                       decrypted file in the temp directory: sops may leave it there)
+#                       (local and kind). A pipe can be read only once: enough for render and a deploy.
 #       --set KEY=VALUE override a single value, repeatable
 #   -n, --namespace NS  app namespace override        (default: <release>-<env>); deploy and all
 #                       pass it to k8s-env.sh, so the release lands where verify looks
@@ -195,7 +192,7 @@ usage_die() {
 # would otherwise take the next option, perhaps a --set KEY=PASSWORD, and print it. --set takes any word.
 need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || usage_die "$1 needs a value (the word after it is not printed)"; }
 # The checks below run on each value where it is parsed: the banner prints every word, also one that a later option replaces.
-# label OPTION WORD — a DNS-1123 label, as migrate-to-bootstrap.sh checks it
+# label OPTION WORD — a DNS-1123 label
 label() { [[ "$2" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]] || usage_die "$1 must be a DNS-1123 label (lowercase letters, digits and -, at most 63; the text given is not printed)"; }
 # environment WORD — any environment that has a values file (preview, an adopter's own), by the rule of k8s-env.sh
 environment() {

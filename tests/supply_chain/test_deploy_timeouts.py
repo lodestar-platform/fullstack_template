@@ -38,7 +38,7 @@ def _waits() -> list[tuple[str, str]]:
     """(where, duration) of every Helm wait of a deploy path: the workflows' DEPLOY_TIMEOUT defaults
     (deploy-env.sh's upgrade and rollback, deploy-ops.yml's rollback, preview.yml's deploy and
     preview-cleanup.sh's uninstall), preview-cleanup.sh's own default, and each literal --timeout of
-    an install, upgrade or rollback in the kind deploy, the bootstrap migration and the kind tests,
+    an install, upgrade or rollback in the kind deploy and the kind tests,
     and a kind-test helper's default `timeout: str = "<d>"` (a `helm test`, which deploys nothing,
     is not one)."""
     found = []
@@ -50,10 +50,6 @@ def _waits() -> list[tuple[str, str]]:
     cleanup = (ROOT / "scripts/ci/preview-cleanup.sh").read_text()
     found += [
         ("preview-cleanup.sh", d) for d in re.findall(rf"DEPLOY_TIMEOUT:-({DURATION})\}}", cleanup)
-    ]
-    bootstrap = (ROOT / "scripts/migrate-to-bootstrap.sh").read_text()
-    found += [
-        ("migrate-to-bootstrap.sh", d) for d in re.findall(rf"timeout=({DURATION}) ", bootstrap)
     ]
     files = [ROOT / "scripts/kind-deploy.sh", *sorted((ROOT / "tests/k8s").glob("*.py"))]
     for path in files:
@@ -71,7 +67,7 @@ def _waits() -> list[tuple[str, str]]:
 def test_the_waits_are_found() -> None:
     where = {w for w, _ in _waits()}
     assert {"deploy.yml", "deploy-ops.yml", "preview.yml", "preview-cleanup.sh"} <= where
-    assert {"kind-deploy.sh", "migrate-to-bootstrap.sh"} <= where
+    assert "kind-deploy.sh" in where
     assert "_kube.py" in where
 
 

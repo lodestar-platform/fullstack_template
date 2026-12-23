@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
 # manifest-reader.bats — scripts/lib/manifest.sh, the one reader of a Helm manifest for
-# migrate-to-bootstrap.sh and k8s-env.sh: the kind/namespace/name of each top-level document, and a
+# k8s-env.sh and ci/deploy-env.sh: the kind/namespace/name of each top-level document, and a
 # refusal of whatever it cannot classify.
 # -----------------------------------------------------------------------------
 
@@ -41,13 +41,6 @@ objects() { printf '%s\n' "$1" | manifest::lf | manifest::objects rel-ns; }
     [ "${status}" -ne 0 ]
     [[ "${output}" == *"manifest: document 2"* ]]
   done
-}
-
-@test "manifest::holds is true only for a Namespace, Role or RoleBinding" {
-  manifest::holds $'Deployment/n/web\nRoleBinding/n/x'
-  manifest::holds "Namespace/-/a"
-  run ! manifest::holds $'ClusterRole/n/x\nSecret/n/Role'
-  run ! manifest::holds ""
 }
 
 @test "manifest::has_component is true only for an object labelled with that component" {

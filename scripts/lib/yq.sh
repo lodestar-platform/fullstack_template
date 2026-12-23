@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# lib/yq.sh — sourced by migrate-to-bootstrap.sh, k8s-env.sh and ci/deploy-env.sh: the one check that the yq on PATH is the
+# lib/yq.sh — sourced by k8s-env.sh, ci/deploy-env.sh and ci/nested-actions-check.sh: the one check that the yq on PATH is the
 # version pinned in mise.toml. Their guards parse yq's output, so another yq could miscompute.
 # yq::require_pinned ROOT: returns 0 for the pinned yq; otherwise prints why on stderr and returns 1.
 yq::require_pinned() {

@@ -79,17 +79,6 @@ SCRIPTS = [
     (("scripts/logs.sh", "--env", "dev", "--dry-run"), "{}-dev"),
     (("scripts/port-forward.sh", "--env", "dev", "--dry-run"), "{}-dev"),
     (("scripts/k8s-bootstrap.sh", "dev"), "release={}"),
-    (
-        (
-            "scripts/migrate-to-bootstrap.sh",
-            "dev",
-            "--dry-run",
-            "--context",
-            "c",
-            "--env-values-only",
-        ),
-        "{}-dev",
-    ),
 ]
 
 

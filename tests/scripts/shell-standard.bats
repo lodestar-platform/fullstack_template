@@ -21,11 +21,11 @@ OWNED_RUN="
   infra/security/local/scan-osv.sh infra/security/local/verify-base-images.sh
   scripts/skeleton.sh scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
   scripts/k8s-bootstrap.sh scripts/k8s-env.sh scripts/kind-deploy.sh scripts/kind-up.sh scripts/logs.sh
-  scripts/migrate-to-bootstrap.sh scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh
+  scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh
   scripts/render-admission-policy.sh scripts/renovate-local.sh scripts/secrets.sh scripts/smoke-test.sh
   scripts/swagger-ui-sri.sh scripts/tools.sh
   scripts/docker/debian-fixes.sh scripts/release/cut-release-pr.sh scripts/release/push-chart.sh
-  scripts/ci/adopted-copy.sh scripts/ci/build-image.sh scripts/ci/chart-predates-bootstrap.sh
+  scripts/ci/adopted-copy.sh scripts/ci/build-image.sh
   scripts/ci/check-placeholder-leftovers.sh scripts/ci/changes.sh scripts/ci/check-secrets.sh scripts/ci-replay.sh scripts/ci/deploy-env.sh
   scripts/ci/deploy-verify.sh scripts/ci/drift-render.sh scripts/ci/frontend-deployment-id-check.sh
   scripts/ci/grype-findings.sh scripts/ci/hadolint.sh scripts/ci/hook-run.sh scripts/ci/image-checks-local.sh
@@ -38,7 +38,7 @@ OWNED_RUN="
 # The scripts that make kubectl or helm reads (S95).
 OWNED_READS="
   scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/k8s-bootstrap.sh scripts/k8s-env.sh
-  scripts/kind-deploy.sh scripts/logs.sh scripts/migrate-to-bootstrap.sh scripts/rebuild-and-roll.sh scripts/secrets.sh
+  scripts/kind-deploy.sh scripts/logs.sh scripts/rebuild-and-roll.sh scripts/secrets.sh
   scripts/ci/local-loop-check.sh scripts/ci/migration-job-lib.sh
 "
 # Owned scripts of the chart: they run in a Pod under sh, so only S80 reads them.

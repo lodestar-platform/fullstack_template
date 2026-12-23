@@ -257,86 +257,15 @@ record in the release namespace, so that namespace must exist first, with Helm's
 for the release to adopt it (the label `app.kubernetes.io/managed-by=Helm`, the annotations
 `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace`).
 
-**An existing release from an older chart** owns its Namespaces and the app's Role and RoleBinding
-(the older chart rendered them unconditionally). Switching it to the bootstrap is a one-time admin
-step, before the first deployer upgrade: the deployer has no rights on Namespaces or RBAC, so its
-upgrade would try to delete them and be refused, and an admin upgrade without this step would delete
-the namespaces with everything in them. As a cluster admin, with the chart checkout the deploy uses
-and the values its deploy passes, run `scripts/migrate-to-bootstrap.sh` once per environment:
-
-```bash
-# Check everything and print the steps and what it would keep; changes nothing.
-scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/app/values.secret.yaml --dry-run
-# Migrate, with the deploy's own values (yours: the secret values and the image digests).
-scripts/migrate-to-bootstrap.sh dev --context <context> --release your-service-name --values charts/app/values.secret.yaml
-```
-
-`--context` is required: every helm and kubectl call gets it, and the confirmation and the dry run
-name it with its cluster's server. Pass the values the deploy of this chart version passes after the
-env's values file: your secret values (or `secrets.existingSecret`) and the images it deploys, for
-example `--values charts/app/values.secret.yaml --set images.backend.digest=sha256:…`. `--set` and `--set-string` reach the bootstrap render too (as `--chart-set` and `--chart-set-string`), so it renders the app's RBAC from the values the upgrades use. Without any it refuses
-(an upgrade without the secret values would empty the app's Secrets), unless `--env-values-only` says
-`values.<env>.yaml` is all the deploy passes. Its bootstrap render takes each `--values` as `--chart-values`, and the files you pass to `scripts/k8s-bootstrap.sh --values` (for example `gmpClusterRules`, the deployer's name) go in with `--bootstrap-values`, repeatable: pass the same ones, or step 2 applies other RBAC than your own bootstrap run. The script:
-1. refuses unless the context is in the kubeconfig, the namespace is not another env's, the release
-   exists and is `deployed` (a `failed` or `pending-*` release: roll it back to its last good
-   revision first, as the message says; one never deployed has none, and the message says so), and the identity has every right the steps use (the cluster-scoped ones asked cluster-wide; a kind in the bootstrap's render it has no check for stops the run): creating namespaces; get, create and patch on the quota, LimitRange, Roles and RoleBindings in every namespace the bootstrap writes them to (the database's too), with `escalate` and `bind` there; get, create and patch on the cluster-scoped GMP `ClusterRules` when the bootstrap renders them (`gmpClusterRules`, see [Metrics port and monitoring flavours](#metrics-port-and-monitoring-flavours)); and get, list and patch on Namespaces and on the PersistentVolumeClaims and Secrets of any namespace (a
-   cluster admin); it asks for the release name unless `--yes` is given. It reads the release at its
-   deployed revision, and a release that holds no Namespace, Role or RoleBinding is left alone, so a
-   re-run is safe. A manifest it cannot classify (a document without a plain top-level `kind`, or a
-   `List`) is refused, never taken as holding none; CRLF line ends are read as LF;
-2. annotates `helm.sh/resource-policy=keep` on every Namespace, PersistentVolumeClaim and Secret
-   the deployed revision holds and the current chart no longer renders, so no upgrade deletes it:
-   an older chart's logging namespace (`monitoring.logging=true`), with whatever is in it, is one.
-   Each also gets the labels `migrate-to-bootstrap/release=<release>` and
-   `migrate-to-bootstrap/namespace=<namespace>`, and is read back from the cluster: no upgrade runs
-   unless every one carries the annotation and both labels. An object the release holds that the cluster
-   does not have stops the run too: restore it, or, if it was deleted on purpose, run the script again
-   with `--allow-missing <kind>/<namespace>/<name>`, as the refusal prints it. The set is computed twice, by a
-   line reader (`scripts/lib/manifest.sh`) and by the pinned yq (another version is refused): for the
-   release and for the render alike, the two lists must be the same set of kind, namespace and
-   name, and any difference (the message names the objects) or failure stops the run before any change.
-   The cluster is a third source, read by neither: every live Namespace, and every
-   PersistentVolumeClaim and Secret in the release's namespaces, that Helm's
-   `meta.helm.sh/release-name` and `release-namespace` annotations record as this release's must be
-   in the render or kept, before the keep annotations and again after them, or the run stops and
-   names it. Helm 3.2 and later set those annotations; when the manifest lists such objects and the
-   cluster records none, the run stops and says to upgrade the release once with its own chart and a
-   current Helm. For that list kubectl prints names and annotations only, though it fetches the
-   objects it prints from (Helm's own release Secrets are left out by a field selector). The summary, on a
-   re-run too (for a cluster admin), lists the labelled objects as "kept, now unmanaged: decide by
-   hand": no release owns them any more.
-   The chart's own objects of the removed tiers in them (the Fluentd DaemonSet, its ConfigMap,
-   ServiceAccount, Role and RoleBinding) are deleted by the upgrade, as the chart dropped them. The
-   script deletes nothing itself;
-3. upgrades once with `namespaces.create=true` and `rbac.create=true`: those objects gain
-   `helm.sh/resource-policy: keep`;
-4. applies the bootstrap (`scripts/k8s-bootstrap.sh <env> | kubectl apply -f -`) over the release's
-   own objects of the same names;
-5. upgrades once with both off: the release stops recording them, and keep leaves them in place;
-6. fails unless the release then holds no Namespace, Role or RoleBinding.
-
-The first upgrade deletes the old chart's ResourceQuota and LimitRange: the current chart no longer
-renders them, and they carry no keep annotation. The bootstrap recreates them, as the bootstrap's own
-(`bootstrap-quota`, `bootstrap-limits`). Between the two the namespace has neither, for as long as
-the first upgrade's rollout takes. That is acceptable: Pods already running are not affected, the chart sets
-explicit requests and limits on its own containers, and only the admin deploys in that window.
-
-The upgrades pass the current chart's values, never the release's stored ones (`--reuse-values` or
-`--reset-then-reuse-values`): an older release stored the values files of its own chart, which hold
-keys the current schema refuses (`images.nginx`, `ingress`, `quota`, `limitRange`), so such an upgrade
-would fail. The first upgrade is the first deploy of the current version, so it runs the images that
-version deploys. The bootstrap's `kubectl apply` warns that the Namespaces, the Role and the RoleBinding lack its
-last-applied annotation (Helm made them): expected, and the objects are updated in place. From then on
-the deployer's upgrades touch none of these objects. The kind job runs the script whenever a pull
-request's base chart still renders Namespaces or the app's Role ([Local cluster (kind)](#local-cluster-kind)):
-from a release of an older chart that owned both Namespaces, the app's Role and RoleBinding, a
-ResourceQuota and a LimitRange, no namespace or volume is replaced, the database keeps its rows, and
-the deployer's next upgrade passes.
-`scripts/k8s-env.sh apply` (`make k8s-apply`, `make k8s-deploy`), which runs as an admin in the current
-context, runs this script (with `--context` set to that context, its own `--values` and `--set`, and
-`--yes`) when the release's deployed revision holds a Namespace, Role or RoleBinding, or, for a
-release never deployed, its last revision does (the script then refuses it with how to recover) (a dry run prints
-the command it would run).
+**An existing release from a chart older than the bootstrap** owns its Namespaces and the app's Role
+and RoleBinding without Helm's `keep`, and an upgrade would delete them, the namespaces with everything
+in them. `scripts/k8s-env.sh apply` (`make k8s-apply`) and the deploy (`scripts/ci/deploy-env.sh`)
+compare the release's deployed revision (never deployed: its last one) with the render of the upgrade,
+and refuse, before they change anything, when a Namespace, Role or RoleBinding is in the first, not in
+the second (same kind, namespace and name) and has no `helm.sh/resource-policy: keep`. The message
+names each one. Update to the latest 4.x first and run its one-time migration (the refusal names the
+script), then update to 5.0. The single-tenant path above passes: the chart puts `keep` on those
+objects.
 
 ---
 
@@ -388,13 +317,9 @@ inherited `KUBECONFIG`):
    commit's chart first, writes a row to the database, records the namespaces and the database volume,
    then upgrades to the checkout's chart, and fails on a Forbidden error, a replaced namespace or
    volume, a lost row or a migration Job that did not succeed. The base install uses the checkout's
-   images: the chart is under test, not the app. A base chart that still renders its namespaces or
-   the app's Role (`scripts/ci/chart-predates-bootstrap.sh`, from the base's own render) predates the
-   deployer model: it is installed as cluster admin, as it was deployed then (an image it names that
-   the checkout does not build is built from the base commit), the row is written, and
-   `scripts/migrate-to-bootstrap.sh` moves it onto the bootstrap before the deployer's upgrade, with
-   the same checks. Any other base gets the release namespace's bootstrap first and is installed as
-   the deployer. Then `helm test`.
+   images: the chart is under test, not the app. The base must be a 4.x chart that has the admin
+   bootstrap: the release namespace gets the bootstrap first and the base is installed as the
+   deployer. Then `helm test`.
 5. Turns the WAF on (an upgrade) and checks its Pod: admitted by the namespace's restricted
    enforcement, uid 65532 in the Pod spec and in the running container's status, Ready with no restart.
    Then `helm test` again.
@@ -403,9 +328,8 @@ inherited `KUBECONFIG`):
    bootstrap bound it in, and are refused in every other namespace and cluster-wide.
 
 Every install, upgrade, `helm test` and `helm status` runs as the bootstrap's deployer
-(`helm --kube-as-user your-deployer-local --kube-as-group system:authenticated`), except a base
-chart's that predates the bootstrap: its install and its migration run as cluster admin, as such a
-release was deployed then, and every upgrade after them as the deployer. So the run proves the deployer's Role is enough for `helm upgrade --install --wait`. The database
+(`helm --kube-as-user your-deployer-local --kube-as-group system:authenticated`). So the run proves
+the deployer's Role is enough for `helm upgrade --install --wait`. The database
 password is generated once into `.local/kind/values.yaml` and kept with the cluster. The base
 commit's chart is installed with its own `values.local.yaml`, and only those of this run's overrides
 (the built images, the scrape peers) that its `values.yaml` knows. After the first `helm test` the
