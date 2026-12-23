@@ -158,6 +158,12 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 ## Kubernetes Issues
 
+### A deploy says it would lose a StatefulSet or a volume claim
+
+**Symptom**: `this deploy would lose StatefulSet ...` (or `PersistentVolumeClaim ...`), `nothing deployed`.
+
+**Solution**: keep the old names with `fullnameOverride` and `nameOverride`, or allow a wanted removal for one deploy: [Operations runbook](./operations-runbook.md#a-deploy-stops-before-it-would-lose-data).
+
 ### `make k8s-status` says the namespace does not exist
 
 **Symptom**: `⚠ namespace <ns> does not exist: nothing is deployed to <env> (deploy with make k8s-deploy)`, exit 0.

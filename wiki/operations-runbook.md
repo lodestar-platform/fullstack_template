@@ -128,6 +128,30 @@ kubectl -n your-service-name-<environment> rollout status deployment/your-servic
 
 When a deploy's verify or smoke step fails, the job rolls back to the recorded revision by itself. If that rollback fails too, the job says so (`verify or smoke failed ... AND the rollback ... failed too`), prints the last five `helm history` entries and the Pods, and ends with helm's exit status: the release is then in between, and the new revision may still be running. Read `helm history` and the Pods, fix the cause of the rollback's error, then run the rollback above to the last revision that was `deployed` before this deploy.
 
+### A deploy stops before it would lose data
+
+On a release that already exists, the deploy (`deploy-env.sh` in CI, and `k8s-env.sh apply`, so `make k8s-deploy` and `make k8s-apply`) compares the manifest of the last `deployed` revision (`helm get manifest`) with what this upgrade would apply, before it changes anything. It stops when a StatefulSet or a PersistentVolumeClaim is gone (renamed or removed), or a StatefulSet lost or renamed a claim template: Kubernetes would leave the data in the old volume and start an empty one, so the app would come up with an empty database. The message names each lost object (`this deploy would lose StatefulSet ...; nothing deployed`) and the objects of that kind in the new manifest. A first install is not compared; a manifest that cannot be read or rendered, or that holds a `List`, stops the deploy too. A failed render does not show Helm's message, which can quote a value: `k8s-env.sh` prints the `helm template` command to run yourself, and in CI run `deploy-env.sh` with the same environment and `DEPLOY_RENDER_ONLY=<file>`.
+
+**The limit:** the check sees one release. Another release name (`SERVICE_NAME` in CI; `--release` or `DEPLOY_RELEASE` for `k8s-env.sh`) is a new install in new namespaces: there is nothing to compare, it starts with an empty database while the old release keeps its data, and `fullnameOverride` cannot join them. Keep the release name, or move the data ([Backup & Recovery](#backup--recovery)).
+
+Look first at what the cluster holds (the database's namespace is `<release>-<environment>-db`):
+
+```bash
+helm history your-service-name -n your-service-name-<environment>
+kubectl -n your-service-name-<environment>-db get statefulset,pvc
+```
+
+**Keep the names** (a changed chart name or name override): put the old names into `values.<env>.yaml` and deploy again. `fullnameOverride` is the old prefix of the object names (the StatefulSet's name without `-postgresql`); `nameOverride` is the old value of the Pods' `app.kubernetes.io/name` label, which a StatefulSet's selector holds and Kubernetes does not let change.
+
+```yaml
+fullnameOverride: your-service-name
+nameOverride: your-service-name
+```
+
+**Remove it on purpose** (the database switched off, a volume no longer used): back up first ([PostgreSQL Backup](#postgresql-backup)), then, for a CI deploy, set the variable `ALLOW_STATEFUL_REMOVAL` on the GitHub **environment** that deploys (Settings, Environments, the environment, Variables) to the exact object name, or several separated by commas, and re-run the deploy job. No pattern is accepted (exit 2), and a name the deploy does not remove stops it, so **delete the variable right after that deploy**. By hand: `ALLOW_STATEFUL_REMOVAL=<name> ./scripts/k8s-env.sh apply --env <environment>`. The variable only lets the deploy go on: it deletes no volume, and the claims of a removed StatefulSet stay until you delete them. Kubernetes refuses to change the claim templates of an existing StatefulSet, so a changed template also needs the StatefulSet removed first.
+
+A preview takes no such variable: remove the `preview` label and add it again, which installs the release afresh.
+
 ### Switching the Frontend
 
 Set `frontend.kind` in the environment's values file and deploy; to go back, set the old kind and deploy again, or

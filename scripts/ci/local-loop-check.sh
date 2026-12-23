@@ -3,7 +3,7 @@
 #
 # It exports LOOP_REF with git archive into a temp folder (uncommitted changes are NOT in it), installs that tree's
 # pinned tools there, creates the cluster LOOP_CLUSTER with its own kubeconfig and an empty HOME, then builds, deploys,
-# verifies, rolls, handles secrets and certificates, deletes, and checks k8s-bootstrap.sh --create-secrets. Each step has
+# verifies, checks that a renaming deploy stops, rolls, handles secrets and certificates, deletes, and checks k8s-bootstrap.sh --create-secrets. Each step has
 # an expected exit code; its output goes to a log. It deletes only the cluster and the image tags that this run made.
 #
 # Usage: scripts/ci/local-loop-check.sh [--with-devsec] [-v|--verbose]
@@ -271,6 +271,33 @@ step deploy 0 limit 900 make k8s-deploy DEPLOY_ENV=local DEPLOY_ARGS="--values $
 step status 0 limit 120 make k8s-status DEPLOY_ENV=local
 step verify 0 limit 300 ./scripts/e2e.sh verify --env local
 step deploy-again 0 limit 900 ./scripts/k8s-env.sh apply --env local --values "${values}"
+
+# ---- A rename stops before it changes anything (scripts/lib/stateful.sh) -------
+# The release's latest Helm revision, then each database StatefulSet's name and UID. Fails on a read that fails or
+# finds none.
+database_state() {
+  local revision sets
+  revision="$(run_read helm history "${APP}" -n "${NS}" -o json | jq -er '.[-1].revision')" || return 1
+  sets="$(run_read kubectl get statefulset -n "${NS}-db" -o json |
+    jq -r '.items[] | "\(.metadata.name) \(.metadata.uid)"' | LC_ALL=C sort)" || return 1
+  [[ -n "${sets}" ]] || return 1
+  printf 'revision %s\n%s\n' "${revision}" "${sets}"
+}
+database_before="$(database_state)" || database_before=""
+database_kept() {
+  local after
+  after="$(database_state)" || {
+    echo "cannot read the release or its database StatefulSets"; return 1
+  }
+  # Names and numbers only: the second word of a StatefulSet's line is its UID.
+  awk '$1 == "revision" { print; next } { print "StatefulSet " $1 }' <<<"${after}"
+  [[ "${after}" == "${database_before}" ]] || {
+    echo "the revision or a StatefulSet changed, or could not be read before"; return 1
+  }
+}
+says="this deploy would lose StatefulSet" step deploy-renamed-stops 1 limit 180 ./scripts/k8s-env.sh apply --env local \
+  --values "${values}" --set fullnameOverride=renamed
+step database-kept 0 database_kept
 
 # ---- Port-forward, smoke test, logs ------------------------------------------
 free_ports() {

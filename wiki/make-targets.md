@@ -206,7 +206,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | `pins_refresh.py`, `safe_extract.py` | called by `pins-refresh.sh` and `tools.sh` | - |
 | `drift.py`, `drift_collect.py`, `drift_report.py` | CI only (`drift.yml`); `drift.py` also runs in `make kind-drift-test` | - |
 | `rescan_collect.py`, `rescan_report.py` | CI only (`rescan.yml`; `rescan_collect.py` also feeds `preview.yml`) | - |
-| `lib/common.sh`, `lib/kind.sh`, `lib/manifest.sh`, `lib/sha256.sh`, `lib/yq.sh`, `services.yaml`, `docker/debian-fixes.sh` | libraries and data the scripts source, and a build helper | - |
+| `lib/common.sh`, `lib/kind.sh`, `lib/manifest.sh`, `lib/sha256.sh`, `lib/stateful.sh`, `lib/yq.sh`, `services.yaml`, `docker/debian-fixes.sh` | libraries and data the scripts source, and a build helper | - |
 
 ### `scripts/ci/`
 
