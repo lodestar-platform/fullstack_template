@@ -270,9 +270,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install actionlint and zizmor
+      # shellcheck too: actionlint runs the one on PATH over every `run:` block, and the image's own is older than the pin.
+      - name: Install actionlint, shellcheck and zizmor
         run: |
-          scripts/tools.sh install actionlint zizmor
+          scripts/tools.sh install actionlint shellcheck zizmor
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       # PyYAML for the lint comes from a hashed venv; its bin goes on PATH for this one command only (never GITHUB_PATH).
       - name: Install PyYAML for the hardening lint
