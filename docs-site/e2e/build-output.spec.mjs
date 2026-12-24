@@ -46,7 +46,7 @@ const PLAN_NUMBER = /\bP[0-6]b?\b/;
 
 test('the plan number check reads text and attributes', () => {
   for (const page of ['<p>Planned (P5)</p>', '<img alt="the P2b charts">', '<h2>P0: Move</h2>']) expect(words(page)).toMatch(PLAN_NUMBER);
-  expect(words('<h2 id="p6-a-production-cluster">A production cluster</h2><script>P1</script>')).not.toMatch(PLAN_NUMBER);
+  expect(words('<h2 id="p6-a-cluster">A cluster</h2><script>P1</script>')).not.toMatch(PLAN_NUMBER);
 });
 
 test('no built page shows an internal plan number', () => {
