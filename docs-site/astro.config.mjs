@@ -8,7 +8,7 @@ import starlightLinksValidator from 'starlight-links-validator';
 import { remarkGithubAlerts } from './src/lib/github-alerts.mjs';
 import { rehypeDiagramSize } from './src/lib/diagram-size.mjs';
 import { rehypeMermaidThemes } from './src/lib/mermaid-themes.mjs';
-import { base, branch, brandName, own, remarkRepoLinks, repository, repoUrl, site, siteName } from './src/lib/repo.mjs';
+import { base, branch, brandName, logo, own, remarkRepoLinks, repository, repoUrl, site, siteName } from './src/lib/repo.mjs';
 import look from './src/look/index.mjs';
 
 const root = base.replace(/\/?$/, '/');
@@ -16,6 +16,8 @@ const root = base.replace(/\/?$/, '/');
 export default defineConfig({
   site,
   base,
+  // the pages cannot read src/lib/repo.mjs themselves: what they need of it is set here (src/components/OwnLogo.astro)
+  vite: { define: { 'import.meta.env.OWN_LOGO': JSON.stringify(logo ?? '') } },
   markdown: {
     // Astro 7 defaults to the satteri processor; these remark and rehype plugins need unified, hence the direct pin of @astrojs/markdown-remark.
     processor: unified({

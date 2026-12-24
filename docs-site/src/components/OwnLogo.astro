@@ -1,0 +1,11 @@
+---
+// The site's own logo over the title of the start page's opening, on the template's own copy only (OWN_LOGO, set by
+// astro.config.mjs from src/lib/repo.mjs): a picture the same host serves for this repository. A copy asks for nothing. Where the picture is
+// missing it hides itself and keeps its space, so nothing moves. The shared Opening has no place for it, so it is put
+// in front of the title here.
+const logo = import.meta.env.OWN_LOGO;
+const html = await Astro.slots.render('default');
+const img = logo && `<img class="own-logo" src="${logo}" alt="" width="104" height="104" onerror="this.style.visibility='hidden'" />`;
+---
+
+<Fragment set:html={img ? html.replace('<h1', `${img}<h1`) : html} />

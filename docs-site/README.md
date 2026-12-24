@@ -27,7 +27,11 @@ The site has the look of the platform's documentation site.
   from `site.json`, without the star and without the menu of the platform's sites. Only the template's own repository
   (`<owner>-platform/fullstack_template`) has them; its brand name is the owner's, without `-platform`.
 - **Start page and 404 page.** Their `Opening` and `Tasks` blocks take addresses that start with `root` (the site's
-  base), never a written path.
+  base), never a written path. The start page's map is a list of steps: gold dots on solid lines.
+- **The site's own logo** stands over the start page's title, on the template's own repository only
+  ([`OwnLogo.astro`](src/components/OwnLogo.astro)). The host that serves the site also serves the picture, at
+  `/brand/<repository, with _ as ->.svg`. A copy asks for nothing. Where the picture is missing, as in a local
+  preview, its space stays empty.
 - **Descriptions and cards.** Each page needs its own description. A loaded file's is the first sentence of its first
   paragraph. The build draws one card per page from the title and the description, with Playwright's Chromium and no
   network.

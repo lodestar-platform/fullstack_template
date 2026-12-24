@@ -1,30 +1,33 @@
 ---
-title: Fullstack Template
+title: Fullstack template
 description: A web service with its checks, signed releases and deployment already built, ready to adapt into your own.
 tableOfContents: false
 ---
 
+import OwnLogo from '../../components/OwnLogo.astro';
 import Opening from '../../look/Opening.astro';
 import Tasks from '../../look/Tasks.astro';
 
 export const root = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 
+<OwnLogo>
 <Opening
   title="A web service with its pipeline built in"
   lead="A FastAPI backend, a Next.js or Astro frontend and PostgreSQL, with the Helm chart, the checks and the signed releases that carry each change to your cluster."
   actions={[{ label: 'Get started', href: `${root}getting-started/` }, { label: 'See the architecture', href: `${root}architecture/` }]}
   label="The way from the template to a running service"
-  legend={false}
   box="0 40 900 420"
   nodes={[
-    ['Make it yours', 'one script sets the names', 'built', 40, 375, 'start', 14, 46, `${root}getting-started/`],
-    ['Run it locally', 'the whole app on kind', 'built', 195, 300, 'start', 14, 46, `${root}getting-started/#run-it`],
-    ['Open a pull request', 'the checks must pass', 'built', 350, 225, 'start', 14, 46, `${root}pipeline/`],
-    ['Release', 'built, scanned, signed', 'built', 505, 150, 'start', 14, 46, `${root}releasing/`],
-    ['Deploy', 'dev and qa, then prod', 'built', 660, 75, 'start', 14, 46, `${root}setup/platform/`],
+    ['Make it yours', 'one script sets the names', null, 40, 375, 'start', 14, 46, `${root}getting-started/`],
+    ['Run it locally', 'the whole app on kind', null, 195, 300, 'start', 14, 46, `${root}getting-started/#run-it`],
+    ['Open a pull request', 'the checks must pass', null, 350, 225, 'start', 14, 46, `${root}pipeline/`],
+    ['Release', 'built, scanned, signed', null, 505, 150, 'start', 14, 46, `${root}releasing/`],
+    ['Deploy', 'dev and qa, then prod', null, 660, 75, 'start', 14, 46, `${root}setup/platform/`],
   ]}
   edges={[[0, 1], [1, 2], [2, 3], [3, 4]]}
 />
+</OwnLogo>
+
 <section class="ls-box not-content"><div class="ls-in">
   <h2>What is in the box</h2>
   <dl>
