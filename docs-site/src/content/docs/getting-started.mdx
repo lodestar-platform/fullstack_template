@@ -59,7 +59,7 @@ From a copy of the template to a first deploy. You need Git, Docker, `make`, bas
     .tools/bin/kubectl-floor --kubeconfig .local/kind/kubeconfig get pods -A
     ```
 
-    **Open the app:** forward the frontend, then open <http://127.0.0.1:3000>. `<release>` is `name` in `project.yaml`.
+    **Open the app:** forward the frontend, then open `http://127.0.0.1:3000`. `<release>` is `name` in `project.yaml`.
 
     ```bash
     .tools/bin/kubectl-floor --kubeconfig .local/kind/kubeconfig -n <release>-local port-forward svc/<release>-frontend 3000:3000
