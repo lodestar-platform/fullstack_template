@@ -186,7 +186,7 @@ flowchart TB
     end
 
     subgraph AppNS["app"]
-      BE["Backend Deployment<br/>2-10 replicas (HPA)"]
+      BE["Backend Deployment<br/>2-6 replicas (HPA)"]
       FE["Frontend Deployment<br/>2-5 replicas (HPA)"]
       BS["Backend Service :8000"]
       FS["Frontend Service :3000"]

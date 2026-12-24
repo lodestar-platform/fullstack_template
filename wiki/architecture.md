@@ -174,7 +174,7 @@ flowchart TB
 
 | Resource | Purpose |
 |----------|---------|
-| **Deployment** | Backend (2-10 replicas), Frontend (2-5 replicas) |
+| **Deployment** | Backend (2-6 replicas), Frontend (2-5 replicas) |
 | **Service** | ClusterIP services for backend (:8000) and frontend (:3000) |
 | **Ingress** | Routes `/api` (which holds the docs and the schema) to the backend and everything else to the frontend, with TLS and rate limiting |
 | **HPA** | Horizontal Pod Autoscaler (CPU/memory based) |
@@ -228,7 +228,7 @@ flowchart LR
 |-------------|----------|-------|-----------|-------|
 | **dev** | 1 | true | DEBUG | `<release>-dev` |
 | **qa** | 2 | false | INFO | `<release>-qa` |
-| **production** | 3 | false | WARNING | `<release>` |
+| **prod** | 2 | false | WARNING | `<release>` |
 
 ---
 
