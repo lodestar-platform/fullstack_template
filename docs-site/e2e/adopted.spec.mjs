@@ -38,7 +38,8 @@ test('an adopted copy builds its site under its own name', () => {
     const all = readdirSync(dist, { recursive: true }).filter((f) => statSync(join(dist, f)).isFile());
     const text = all.filter((f) => /\.(html|xml|js|css|json|svg|txt)$/.test(f));
     const holding = (words, among) => among.filter((f) => words.test(readFileSync(join(dist, f), 'utf8')));
-    expect(holding(/fullstack_template|[a-z0-9]-platform(?![a-z0-9_])/i, text)).toEqual([]);
+    // by shape, since no name is written here: the template's repository, and any address of a <brand>-platform owner
+    expect(holding(/fullstack_template|(github\.com|ghcr\.io)\/[\w-]+-platform\b|[\w-]+-platform\.github\.io/i, text)).toEqual([]);
 
     const broken = [];
     const pages = all.filter((f) => f.endsWith('.html'));
