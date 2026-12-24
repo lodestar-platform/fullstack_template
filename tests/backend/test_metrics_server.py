@@ -10,7 +10,7 @@ import sys
 import urllib.request
 
 from fastapi.testclient import TestClient
-from prometheus_client import REGISTRY, generate_latest, start_http_server
+from prometheus_client import start_http_server
 
 from app import __version__
 from app.backend.build_info import BUILD_INFO_METRIC
@@ -58,10 +58,22 @@ def test_the_metrics_server_answers_on_its_port_and_the_api_app_does_not() -> No
 
 
 def test_the_labelled_latency_histogram_has_the_slo_buckets() -> None:
-    """The latency SLO's threshold is a bucket bound: the served `le` set is LATENCY_BUCKETS."""
-    with TestClient(create_app()) as client:
-        client.get("/api/v1/healthz")
-    body = generate_latest(REGISTRY).decode()
+    """The latency SLO's threshold is a bucket bound: the served `le` set is LATENCY_BUCKETS.
+
+    In a fresh process: the histogram belongs to the first app of a process. After another test's
+    app, this one's requests are not counted, and which tests share a process changes between runs.
+    """
+    code = (
+        "from fastapi.testclient import TestClient\n"
+        "from prometheus_client import REGISTRY, generate_latest\n"
+        "from app.backend.main import create_app\n"
+        "with TestClient(create_app()) as client:\n"
+        "    client.get('/api/v1/healthz')\n"
+        "print(generate_latest(REGISTRY).decode())\n"
+    )
+    body = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
+    ).stdout
     bounds = set(
         re.findall(r'^http_request_duration_seconds_bucket\{[^}]*le="([^"]+)"', body, re.MULTILINE)
     )

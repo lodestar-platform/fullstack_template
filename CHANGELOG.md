@@ -20,6 +20,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **The latency bucket test runs in its own process.** With test files running side by side it failed when an earlier test of the same process had started an app without a request.
 - **`scripts/ci/check-secrets.sh` skips `.local/`, the git-ignored scratch folder.** The kind tests make and remove folders there; one that vanished while the check read the tree failed it, so CI could go red at random. **Nothing to do when adopting.**
 
 ## [5.0.1] — 2026-12-24
