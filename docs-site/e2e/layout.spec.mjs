@@ -2,13 +2,16 @@
 // stop, a drawing wider than the screen says so, and nothing moves while the page loads.
 import { expect, test } from '@playwright/test';
 
-import { pages, root } from './pages.mjs';
+import { all as pages, root } from './pages.mjs';
 
 const LARGE = 'html { font-size: 200% !important; }';
 const sizes = [
   { name: '320px', width: 320 },
+  { name: '360px', width: 360 },
   { name: '390px', width: 390 },
+  { name: '768px', width: 768 },
   { name: '820px', width: 820 },
+  { name: '1280px', width: 1280 },
   { name: '1280px, letters twice as large', width: 1280, style: LARGE },
   { name: '390px, letters twice as large', width: 390, style: LARGE },
 ];
@@ -23,7 +26,10 @@ for (const { name, width, style } of sizes) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
       // the script that sets the tab stop runs after a resize is seen, so poll
       await expect
-        .poll(() => page.evaluate(() => [...document.querySelectorAll('.ls-table, .diagram, .expressive-code pre')].filter((box) => box.clientWidth && box.scrollWidth > box.clientWidth + 1 !== (box.getAttribute('tabindex') === '0')).map((box) => box.getAttribute('aria-label') ?? box.className)), { message: path })
+        .poll(() => page.evaluate(() => [...document.querySelectorAll('.ls-table, .diagram, .expressive-code pre')].filter((box) => box.clientWidth && box.scrollWidth > box.clientWidth + 1 !== (box.getAttribute('tabindex') === '0')).map((box) => box.getAttribute('aria-label') ?? box.className).concat(
+          // any other box that scrolls: the keyboard must reach it too
+          [...document.querySelectorAll('body *')].filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1 && e.tabIndex < 0 && /auto|scroll/.test(getComputedStyle(e).overflowX) && !e.querySelector('[role="tab"]')).map((e) => `${e.tagName} ${e.textContent.trim().slice(0, 40)}`),
+        )), { message: path })
         .toEqual([]);
     }
   });
@@ -58,7 +64,8 @@ test('a drawing wider than the screen carries the hint, and no other does', asyn
   expect(wide, 'no drawing is wider than the screen: the test proves nothing').toBeGreaterThan(0);
 });
 
-for (const width of [390, 1280]) {
+// a phone is measured slowed, in site.spec.mjs
+for (const width of [1280]) {
   test(`the layout does not shift while a page loads, ${width}px`, async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width, height: 800 });
