@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **`scripts/ci/check-secrets.sh` skips `.local/`, the git-ignored scratch folder.** The kind tests make and remove folders there; one that vanished while the check read the tree failed it, so CI could go red at random. **Nothing to do when adopting.**
+
 ## [5.0.1] — 2026-12-24
 
 ### Fixed
