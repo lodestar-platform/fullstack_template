@@ -3,6 +3,8 @@ title: Releasing
 description: How a release is cut, built, signed, deployed and published, at a high level.
 ---
 
+A fresh copy has no [release App](../../../../wiki/github-repository-settings.md#the-release-github-app), so no release pull request opens until you create one.
+
 Nobody types a version. It is worked out from the pull request titles, and one pull request always holds the next release, with a title such as `chore(main): release 5.0.1`. Merging it starts the release.
 
 You do three things: merge that pull request, approve production, and publish the draft. The rest runs by itself.
@@ -10,7 +12,7 @@ You do three things: merge that pull request, approve production, and publish th
 1. **Titles decide the version.** Each pull request title is a Conventional Commit, checked by `pr-title.yml`; its type picks
    the next version, and a breaking change moves the major one.
 2. **You merge the release pull request.** On each push to `main`, release-please rebuilds one pull request with the next
-   version, and the workflow writes the new block of `CHANGELOG.md` on its branch. If `[Unreleased]` is empty, this pull request's checks fail
+   version, and the workflow writes the new block of `CHANGELOG.md` on its branch. So each `feat` or `fix` adds a line under `[Unreleased]`: if it is empty, this pull request's checks fail
    ([Creating a release](../../../../wiki/releasing.md#2-the-release-pull-request)). Merge it, or enable
    auto-merge, when you want a release.
 3. **The tag.** The merge creates the `v*` tag and a draft release, with the token of a GitHub App that only it
@@ -18,7 +20,7 @@ You do three things: merge that pull request, approve production, and publish th
 4. **The build.** The tag runs the release workflow: the images are built, scanned, signed and attested, and the
    chart is packaged, pushed and signed beside them.
 5. **You approve production.** Dev and qa deploy by themselves, by digest. Production waits for its reviewer.
-6. **You publish.** The draft gets the SBOMs, the VEX, the licence report, the digests and the provenance list, and its
+6. **You publish.** The draft gets the SBOMs, the VEX (which known vulnerabilities affect the images), the licence report, the digests and the provenance list, and its
    notes are written from the changelog block. Review the notes and publish it by hand once the run is green;
    releases are immutable after that.
 

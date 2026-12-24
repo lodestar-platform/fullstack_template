@@ -66,13 +66,11 @@ These are enforced by the gates and the pipeline, not by politeness:
 ## Set up a dev environment
 
 Copy-paste; the full story (Kubernetes, Compose, seeding) is
-[`wiki/getting-started.md`](wiki/getting-started.md).
+[`wiki/getting-started.md`](wiki/getting-started.md). Making your own service from the template? [Adopt it](wiki/adaptation.md) first; contributors to the template do not.
 
 ```bash
 git clone <YOUR_REPO_URL> && cd $_
 cp .env.example .env                 # then edit to taste
-infra/adapt/adopt.sh --dry-run        # after editing infra/adapt/adopt.conf: preview
-infra/adapt/adopt.sh                  # write your name, domain and registry; no file is renamed
 scripts/tools.sh install uv python node pnpm && export PATH="$PWD/.tools/bin:$PATH"   # or make tools: every tool
 make python-install-dev && source .venv/bin/activate   # locked set; the uv workflow: wiki/getting-started.md#lock-file-and-the-7-day-rule
 cd frontend-nextjs && pnpm install --frozen-lockfile && pnpm run dev # frontend at :3000 (no install scripts: wiki/frontend-deployment.md#install-scripts)
@@ -90,7 +88,12 @@ green with zero infra.
    function, integration for wired components, e2e for a public-endpoint behaviour, live for the full
    stack. Test-layer model: [`wiki/testing.md`](wiki/testing.md).
 2. **Run the gates** (below) until green — locally, before you push.
-3. **Open the PR** and walk [Appendix A](#appendix-a-pull-request-checklist-copy-paste).
+3. **Open the PR** and walk [Appendix A](#appendix-a-pull-request-checklist-copy-paste). Work on a branch, or on a fork
+   if you cannot push. Give it a [Conventional Commit title](wiki/releasing.md#pull-request-titles), such as
+   `fix(api): return 404 for a missing item`. A `feat` or `fix` also adds a line under `[Unreleased]` in `CHANGELOG.md`
+   ([Releasing](wiki/releasing.md)).
+4. **Review and merge.** [`CODEOWNERS`](.github/CODEOWNERS) says who is asked to review. Once `CI OK` and
+   `PR title (Conventional Commits)` are green, it is squash-merged.
 
 ---
 
@@ -206,6 +209,8 @@ After a commit that only reformats by tool merges, add its full SHA, with a comm
 | Type check (tsc) | `pnpm run typecheck` | `reusable-frontend` / `type-check` |
 | Unit (vitest) | `pnpm run test` | `reusable-frontend` / `unit` |
 | Build (Next.js) | `pnpm run build` | `reusable-frontend` / `build` |
+
+The static frontend has the same gates: run the same commands from `frontend-astro/`; CI runs them in `reusable-frontend-astro`.
 
 Real browser E2E runs in `reusable-live` / `live`; `playwright-list` only validates the Playwright config.
 

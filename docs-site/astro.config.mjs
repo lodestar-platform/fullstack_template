@@ -75,6 +75,14 @@ export default defineConfig({
             { label: 'Contributing', slug: 'contribute/contributing' },
           ],
         },
+        {
+          label: 'When something breaks',
+          items: [
+            { label: 'Troubleshooting', link: `${repoUrl}/blob/${branch}/wiki/troubleshooting.md` },
+            { label: 'Operations runbook', link: `${repoUrl}/blob/${branch}/wiki/operations-runbook.md` },
+            { label: 'Disaster recovery', link: `${repoUrl}/blob/${branch}/wiki/disaster-recovery.md` },
+          ],
+        },
         // The site is a reading path; the wiki is the complete reference, one click from every page.
         { label: 'Reference', items: [{ label: 'The wiki, in full', link: `${repoUrl}/blob/${branch}/wiki/README.md` }] },
       ],
