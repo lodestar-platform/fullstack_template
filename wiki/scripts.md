@@ -26,6 +26,7 @@ Each script the template owns is listed in `tests/scripts/shell-standard.bats` (
 | S91 | A deviation comment names the rule and gives a reason on the same line. | the conformance test |
 | S92 | A library does not share its file name with a script in the folder of a script that sources it. | the conformance test |
 | S95 | `-v` / `--verbose` (and `V=1` on make targets) shows each `kubectl` or `helm` read as a `▷ CMD` line on stderr, through `run_read`; it is off by default. `--verbose` with `--quiet` is a usage error (exit 2). A read that must stay bare carries a `# S95: reason` comment. | the conformance test, over the ten scripts with reads |
+| S96 | `wait` names the processes it waits for (`wait "${pids[@]}"`). In bash 5.3 a `wait` without them can spin forever when a signal has just ended another `wait`. | the conformance test |
 
 The conformance test also runs each rule on a bad and a good fixture, so a rule that never fails is seen.
 

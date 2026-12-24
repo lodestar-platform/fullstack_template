@@ -22,6 +22,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **`scripts/port-forward.sh`, `scripts/logs.sh -f` and `infra/runtime/entrypoint.sh` always end when they are stopped.** With bash 5.3, about 1 stop in 100 of the port-forward loop left it running at full CPU: a `wait` without process ids in the clean-up never returned. They now wait for the processes they started, and rule S96 of the shell standard checks it. **When adopting:** a script of yours in the lists of `tests/scripts/shell-standard.bats` fails that test when it calls `wait` without ids; name the processes.
 - **The latency bucket test runs in its own process.** With test files running side by side it failed when an earlier test of the same process had started an app without a request.
 - **`scripts/ci/check-secrets.sh` skips `.local/`, the git-ignored scratch folder.** The kind tests make and remove folders there; one that vanished while the check read the tree failed it, so CI could go red at random. **Nothing to do when adopting.**
 

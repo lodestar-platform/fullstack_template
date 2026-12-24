@@ -70,7 +70,8 @@ cleanup_forwards() {
   for pid in "${FW_PIDS[@]}"; do
     kill "${pid}" >/dev/null 2>&1 || true
   done
-  wait 2>/dev/null || true
+  # by pid: a bare wait here can spin forever when a signal ended another wait (bash 5.3)
+  wait "${FW_PIDS[@]}" 2>/dev/null || true
   log_ok "all port-forwards stopped"
 }
 trap cleanup_forwards EXIT
