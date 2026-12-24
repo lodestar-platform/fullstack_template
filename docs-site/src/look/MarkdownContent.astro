@@ -1,0 +1,63 @@
+---
+// What Markdown cannot say, added at build time so it works with any Markdown processor:
+// - each table sits in a named box that can scroll; from three columns on, a phone stacks its rows (data-label names each cell);
+// - a word in an empty column heading, a name for each code box;
+// - a paragraph that starts with "Check" is marked, with the command under it;
+// - a guide of six or more numbered chapters: its contents list folds, and each chapter ends with a "done" button (Chapters.astro).
+import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+import Chapters from './Chapters.astro';
+const plain = (html) => html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').replaceAll('"', '&quot;').trim();
+let heading = plain(Astro.locals.starlightRoute.entry.data.title);
+let tables = 0, codes = 0;
+const table = (found) => {
+  const heads = [...found.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map((h) => plain(h[1]));
+  const none = heads.length > 0 && heads.every((h) => h === '');
+  const stack = heads.length > 2 && !none;
+  let html = found.replace(/(<th\b[^>]*>)\s*(<\/th>)/g, '$1<span class="sr-only">Item</span>$2');
+  if (stack) {
+    // the roles stay when a phone shows rows as blocks
+    html = html.replace(/<table/, '<table role="table"').replace(/<(thead|tbody)/g, '<$1 role="rowgroup"').replace(/<th(?=[\s>])/g, '<th role="columnheader"')
+      .replace(/<tr(?=[\s>])[\s\S]*?<\/tr>/g, (row) => { let i = 0; return row.replace(/<tr/, '<tr role="row"').replace(/<td(?=[\s>])/g, () => `<td role="cell" data-label="${heads[i++] ?? ''}"`).replace(/<td ([^>]*)>(?=\s*\d+\s*<\/td>)/, '<td $1 data-number>').replace(/(<td [^>]*>)([\s\S]*?)(<\/td>)/g, '$1<div class="ls-cell">$2</div>$3'); });
+  }
+  return `<div class="ls-table${none ? ' no-heads' : ''}${stack ? ' stack' : ''}" role="group" aria-label="Table ${(tables += 1)}: ${heading}">${html}</div>`;
+};
+let html = (await Astro.slots.render('default')).replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>|<table[\s>][\s\S]*?<\/table>|<pre(?=[\s>])|<p>(?=<strong>Check\b)/g, (found, title) => {
+  if (title !== undefined) { heading = plain(title); return found; }
+  if (found === '<p>') return '<p class="ls-check">';
+  if (found === '<pre') return `<pre aria-label="Code ${(codes += 1)}: ${heading}"`;
+  return table(found);
+});
+// a check is one block: its line, every command that belongs to it, and what they should print
+const CODE = '<div class="expressive-code">[\\s\\S]*?</figure></div>';
+const EXPECT = /^(Answer|Expect|Each|Every|Both|The first|The second|It |You |Prints?|This prints)|\b(prints?|answers?|returns?|shows?|expected|must|should)\b/;
+html = html.replace(new RegExp(`<p class="ls-check">[\\s\\S]*?</p>(?:\\s*(?:${CODE}|<p>(?!<strong>)[\\s\\S]*?</p>))*`, 'g'), (run) => {
+  const parts = run.match(new RegExp(`${CODE}|<p[ >][\\s\\S]*?</p>`, 'g')) ?? [];
+  let end = 1, open = 1;
+  for (; open < parts.length; open += 1) {
+    if (parts[open].startsWith('<div')) { end = open + 1; continue; }
+    const text = plain(parts[open]);
+    if (parts[open + 1]?.startsWith('<div') && text.length < 60) continue;
+    if (end > 1 && end === open && EXPECT.test(text)) end = open + 1;
+    break;
+  }
+  return `<div class="ls-checks">${parts.slice(0, end).join('')}</div>${parts.slice(end).join('')}`;
+});
+// chapters: "## 1. Title", with or without Starlight's wrapper around the heading
+const start = /(?:<div class="sl-heading-wrapper level-h2">\s*)?<h2 id="([^"]+)"[^>]*>([\s\S]*?)<\/h2>/g;
+const heads = [...html.matchAll(start)].map((m) => ({ at: m.index, id: m[1], name: plain(m[2]) }));
+const chapters = heads.filter((h) => /^\d+\. /.test(h.name));
+const guide = chapters.length > 5;
+// only what everybody does counts: not the introduction, the optional parts, or what is read when needed
+const counts = (h) => { const to = heads[heads.indexOf(h) + 1]?.at ?? html.length; return !/What you will build|Optional|Costs|Troubleshooting|What comes next|retire|already builds|notices|The model and its cost/i.test(h.name) && !/<blockquote>\s*<p><strong>(Optional|Only if|Planned|After)/.test(html.slice(h.at, to).slice(0, 900)); };
+const todo = chapters.filter(counts);
+if (guide) {
+  const button = (c) => `<p class="ls-done not-content"><button type="button" hidden data-chapter="${c.id}">Mark chapter ${c.name.split('.')[0]} as done</button></p>`;
+  let out = '', from = 0;
+  heads.forEach((h, i) => { const to = heads[i + 1]?.at ?? html.length; out += html.slice(from, to); from = to; if (todo.includes(h)) out += button(h); });
+  html = out;
+}
+// the contents list repeats the rail: it stays, folded
+html = html.replace(/(?:<div class="sl-heading-wrapper level-h2">\s*)?<h2 id="(?:contents|table-of-contents)"[\s\S]*?<\/h2>[\s\S]*?(?=<(?:ol|ul)\b)(<(ol|ul)\b[\s\S]*?<\/\2>)(?=\s*(?:<div class="sl-heading-wrapper level-h2">|<h2|<p|<hr))/, `<details class="ls-contents" id="contents"><summary>${guide ? 'All chapters' : 'Contents'}</summary>$1</details>`);
+---
+
+<Default>{guide && <Chapters count={todo.length} />}<Fragment set:html={html} /></Default>

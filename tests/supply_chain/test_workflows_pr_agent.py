@@ -399,8 +399,10 @@ def test_the_settings_keep_pr_agent_to_comments_and_issue_text_out() -> None:
 
 def test_the_switch_and_the_secret_are_in_the_single_list() -> None:
     table = (REPO / "wiki" / "platform-setup.md").read_text(encoding="utf-8")
-    assert "| `PR_AGENT_ENABLED` | variable | repository |" in table
-    assert "| `ANTHROPIC_KEY` | **secret** | environment `ai-review`" in table
+    # name, purpose, then where to set it: the kind and the scope
+    assert re.search(r"^\| `PR_AGENT_ENABLED` \|.*\| variable, repository \|$", table, re.MULTILINE)
+    where = r"^\| `ANTHROPIC_KEY` \|.*\| \*\*secret\*\*, environment `ai-review`"
+    assert re.search(where, table, re.MULTILINE)
 
 
 def test_renovate_tracks_the_image_env_value_as_a_docker_dependency() -> None:

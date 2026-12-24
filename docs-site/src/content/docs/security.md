@@ -10,16 +10,16 @@ that chain.
 ## From build to running Pod
 
 ```mermaid
-flowchart LR
-  build["build<br/>reusable-build.yml, no cache"] --> gate{"Grype gate<br/>blocking"}
-  gate -->|"passes"| sign["cosign keyless signature<br/>and SLSA provenance<br/>on the index digest"]
-  gate -->|"passes"| sbom["CycloneDX SBOM attestation<br/>per platform"]
-  sign --> reg[("GHCR<br/>images, signatures, attestations")]
-  sbom --> reg
-  reg -->|"by digest"| deploy["deploy.yml<br/>dev, qa, prod"]
-  deploy --> adm{"Kyverno admission<br/>opt-in"}
-  reg -.->|"verified against"| adm
-  adm -->|"signed, attested, logged"| pod["Pod runs"]
+flowchart TB
+  accTitle: From build to running Pod
+  accDescr: An image that passes the vulnerability scan is signed and gets its records, is pushed and is deployed by digest. An image that fails stays unsigned and is never deployed. With the admission policies on, the cluster checks the signature before a Pod runs, and refuses an image without a valid one.
+  build["Build the image"] --> gate{"Vulnerability scan"}
+  gate -->|"fails"| stop["Stays unsigned,<br/>never deployed"]
+  gate -->|"passes"| sign["Signed, with provenance<br/>and a parts list (SBOM)"]
+  sign --> reg[("Registry")]
+  reg -->|"by digest"| adm{"Cluster checks the<br/>signature (optional)"}
+  adm -->|"valid"| pod["The Pod runs"]
+  adm -->|"not valid"| no["Refused"]
 ```
 
 - **Signing.** An image is signed keyless with Sigstore once it passes the blocking gate: no key to keep, a
@@ -66,7 +66,7 @@ The threat model goes boundary by boundary, with STRIDE, and says what risk is l
 Its last section lists plainly what is **not** mitigated, among them: admission is opt-in, a single owner is the
 gate, and in-cluster traffic is plain HTTP.
 
-## Go deeper
+## Full guides on GitHub
 
 - [Security](../../../../wiki/security.md): headers, authentication, rate limits, the client IP, containers,
   Kubernetes, secrets and TLS, and [Verifying an image](../../../../wiki/security.md#verifying-an-image) by hand.

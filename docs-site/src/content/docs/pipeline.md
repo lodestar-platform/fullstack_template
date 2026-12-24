@@ -46,7 +46,6 @@ flowchart LR
   so a fresh copy stays green. `DEPLOY_ENVS` selects which of qa and prod also deploy.
 - `release-please.yml` updates the release pull request from the titles merged since the last release.
 - `docs-site.yml` publishes this site when its inputs changed.
-
 - **A deploy stops when it would lose data.** Before it changes a release, the deploy checks that no StatefulSet or volume
   claim of it would disappear, the database's included.
   [What to do then](../../../../wiki/troubleshooting.md#a-deploy-says-it-would-lose-a-statefulset-or-a-volume-claim).
@@ -69,7 +68,7 @@ A preview runs with write-access trust: inside the preview namespace, a pull req
 of that are in [CI/CD, Pull request previews](../../../../wiki/ci-cd.md#pull-request-previews).
 :::
 
-## Go deeper
+## Full guides on GitHub
 
 - [CI/CD pipeline](../../../../wiki/ci-cd.md): the workflow map, the triggers and gates, advisory against blocking,
   the image operations, the deploy chain, previews, the AI review, the caches and where each tool is pinned.

@@ -2,7 +2,7 @@
 
 In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
 
-High-level overview of the service template architecture, component roles, and data flow.
+High-level overview of the Fullstack template architecture, component roles, and data flow.
 
 ---
 
@@ -20,7 +20,7 @@ High-level overview of the service template architecture, component roles, and d
 
 ## Overview
 
-The service template follows a **gateway pattern** with services deployed to Kubernetes behind an Ingress. The app images run: the backend and the frontend (with the optional WAF image beside them; every image is in [`.github/container-images.yml`](../.github/container-images.yml)). The frontend is Next.js by default, or the static Astro site or none ([Choosing a frontend](./frontend-choice.md)); what follows shows Next.js. The Next.js server serves its own pages and static assets; the cache policy is in [frontend-deployment.md](frontend-deployment.md#static-assets):
+The Fullstack template follows a **gateway pattern** with services deployed to Kubernetes behind an Ingress. The app images run: the backend and the frontend (with the optional WAF image beside them; every image is in [`.github/container-images.yml`](../.github/container-images.yml)). The frontend is Next.js by default, or the static Astro site or none ([Choosing a frontend](./frontend-choice.md)); what follows shows Next.js. The Next.js server serves its own pages and static assets; the cache policy is in [frontend-deployment.md](frontend-deployment.md#static-assets):
 
 ```mermaid
 flowchart TB

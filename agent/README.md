@@ -1,6 +1,6 @@
 # agent/
 
-Project-specific agent assets for this service template — its **supply-chain / DevSecOps
+Project-specific agent assets for the Fullstack template — its **supply-chain / DevSecOps
 hardening** and its **code-quality gates**. These are bundled inside the repo so the methodology
 travels with it when the template is cloned / renamed / transferred to another namespace or registry.
 

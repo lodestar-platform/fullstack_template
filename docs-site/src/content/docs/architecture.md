@@ -52,13 +52,10 @@ with OpenID Connect and Cloudflare Access as the production modes.
 
 ```mermaid
 flowchart LR
-  job["migration Job<br/>one per release revision"] --> db
+  job["migration Job<br/>one per release revision"] --> db["PostgreSQL"]
   be["backend"] --> db
-  subgraph db["PostgreSQL: one of"]
-    direction TB
-    inc[("in the cluster<br/>postgresql.enabled")]
-    ext[("managed, outside it<br/>externalDatabase")]
-  end
+  db -->|"either"| inc[("in the cluster<br/>postgresql.enabled")]
+  db -->|"or"| ext[("managed, outside it<br/>externalDatabase")]
   cron["backup CronJob<br/>and its restore check"] --> inc
 ```
 
@@ -84,7 +81,7 @@ flowchart LR
 - **Alerts and SLOs** come from one set of rules, rendered for either flavour, and each alert links its runbook
   section.
 
-## Go deeper
+## Full guides on GitHub
 
 - [System architecture](../../../../wiki/architecture.md): components, layers and the Kubernetes topology.
 - [Infrastructure, Edge](../../../../wiki/infrastructure.md#edge): the modes, the routes list, the NetworkPolicy per

@@ -1,17 +1,17 @@
 # GKE cluster setup for the fullstack template
 
-In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
-
 This guide builds the Google Kubernetes Engine (GKE) cluster that the template's GitHub pipeline deploys to. It's steps 1 and 2 of [Platform Setup](./platform-setup.md). It also sets up the keyless link between GitHub Actions and Google Cloud.
-
-Each section starts with a tag (**Do now**, **Planned change**, or **Managed as code**); [How to read this guide](./platform-setup.md#how-to-read-this-guide) explains them. Work through it top to bottom. Every step ends with a **Check** that tells you what you should see. Don't go on to the next step until the check passes.
 
 | | |
 |---|---|
-| Time | 60 to 90 minutes, about 15 of it waiting for Google Cloud |
+| Time | 90 to 120 minutes, about 15 of it waiting for Google Cloud |
 | Cost | about $40 to $120 a month with the first two nodes, rising to about $270 on demand with all three environments (about $110 with non-production on spot) (see [Costs](#15-costs-pausing-and-teardown)) |
 | You need | a Google Cloud account with a billing account (the project is created in 3.2), a GitHub account and a Linux or macOS terminal |
 | Matches | the GitHub Actions workflows in `.github/workflows/`. Written 2026-11-20; checked against Google's docs on 2026-11-25. Cloud CLIs change, so each step checks your own tools before it relies on them. |
+
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
+Do the sections in order. A tag marks what waits, is optional or is managed as code ([what they mean](./platform-setup.md#how-to-read-this-guide)). Work through it top to bottom. Every step ends with a **Check** that tells you what you should see. Don't go on to the next step until the check passes.
 
 ## Contents
 
@@ -38,30 +38,23 @@ Each section starts with a tag (**Do now**, **Planned change**, or **Managed as 
 
 ## 1. What you will build
 
-> **Do now.**
-
-```text
- GitHub Actions (your repo only)
-        │  1. GitHub issues a short-lived OIDC token for this one workflow run
-        ▼
- Workload Identity Federation pool "github"
-        │  2. Google checks the token: right owner ID, right repository ID,
-        │     and a workflow file that is deploy.yml or deploy-ops.yml on main or a v* tag
-        ▼
- One service account per environment    (no key file exists, ever)
-   gh-deployer-dev / -qa / -prod        (each only for its own GitHub environment)
-        ├──► GKE cluster "apps"     reach the control plane through the DNS-based endpoint;
-        │                                deploy rights are Kubernetes RBAC, one Role per app namespace
-        └──► Artifact Registry "apps"   optional: push images, only if you don't use GHCR
-
- GKE cluster "apps" (Standard, one zone)
-   • private nodes: no public IP addresses; outbound traffic goes through Cloud NAT
-   • Dataplane V2: NetworkPolicies are enforced
-   • Workload Identity: Pods get cloud permissions without keys
-   • Gateway API: the replacement for the retired ingress-nginx
-   • nodes run as gke-nodes, a service account that can write logs and metrics
-     and pull from the registry, and nothing else
+```mermaid
+flowchart TB
+    accTitle: How GitHub reaches the cluster
+    accDescr: A workflow run gets a short-lived token from GitHub. Google checks the repository and the workflow file, then lets the run act as the service account of its environment, which may deploy to the cluster and, optionally, push images.
+    run["A workflow run in your repository"] -->|"short-lived token from GitHub"| pool["Google checks it:<br/>your repository, deploy.yml or deploy-ops.yml,<br/>on main or a v* tag"]
+    pool -->|"acts as"| sa["One service account per environment<br/>dev, qa, prod: no key file exists"]
+    sa -->|"one Role per app namespace"| gke["The GKE cluster"]
+    sa -.->|"optional: push images"| ar["Artifact Registry"]
 ```
+
+The cluster is a Standard one, in one zone:
+
+- **Private nodes.** They have no public IP address, and outbound traffic goes through Cloud NAT.
+- **Dataplane V2** enforces the NetworkPolicies.
+- **Workload Identity** gives Pods cloud permissions without keys.
+- **Gateway API** is there, the replacement for the retired ingress-nginx.
+- **The nodes run as `gke-nodes`,** a service account that can write logs and metrics and pull from the registry, and nothing else.
 
 **Why this design:**
 - **No stored credentials.** Nothing long-lived can leak: GitHub proves who it is on every run, and the token expires within the hour.
@@ -70,8 +63,6 @@ Each section starts with a tag (**Do now**, **Planned change**, or **Managed as 
 - **A Standard cluster.** This guide builds one. The chart no longer ships a log collector (the one thing that needed host access), so Autopilot is no longer ruled out by the chart; this guide has not been tried on it.
 
 ## 2. Before you start
-
-> **Do now.**
 
 ### 2.1 Tools
 
@@ -104,7 +95,7 @@ If you installed the CLI some months ago, update it with `gcloud components upda
 
 ### 2.4 Production in its own project
 
-> **Do now,** only if you choose it in 2.3.
+> **Only if** you choose it in 2.3.
 
 Same-project clusters share one Workload Identity pool, and 14.2 grants Secret Manager access per namespace name. A `prod` namespace anywhere in the project, even in another cluster, would therefore read production's secrets. A project of its own has a pool of its own, so that cannot happen. The two projects are built with the same guide, one after the other (the GitHub side, environment-level variables for production, is in [Platform Setup](./platform-setup.md#production-in-its-own-project)):
 
@@ -126,8 +117,6 @@ Same-project clusters share one Workload Identity pool, and 14.2 grants Secret M
 - **A tunnel per cluster.** A Cloudflare Tunnel belongs to one cluster: [Cloudflare, which tunnel carries production](./cloudflare-setup.md#91-production-stays-behind-access-until-launch) says what to repeat there.
 
 ## 3. Set your variables once
-
-> **Do now.**
 
 Every later step reads these. Create the file once, then load it in each new terminal (`export GKE_SETUP_FILE=...` first, then `source`).
 
@@ -221,8 +210,6 @@ The three commands print your project ID, a number of 10 to 12 digits, and your 
 
 In a new terminal, run the [load block](#31-sign-in) first.
 
-> **Do now.**
-
 Set the budget before you create anything that costs money.
 
 1. In the console, open **Billing → Budgets & alerts → Create budget**.
@@ -251,7 +238,7 @@ Expect your budget's `displayName` and `amount`, `budgetFilter.projects` naming 
 
 ## 5. Enable the APIs
 
-> **Do now.** Enabling the APIs stays a manual step: it comes before any infrastructure code can create resources.
+> Enabling the APIs stays a manual step: it comes before any infrastructure code can create resources.
 
 ```bash
 gcloud services enable \
@@ -453,8 +440,6 @@ Expected:
 
 ## 9. Connect from your laptop and prove the basics
 
-> **Do now.**
-
 ```bash
 source "${GKE_SETUP_FILE}"
 export GCP_PROJECT_ID="${GCP_PROJECT_ID:-${PROJECT_ID:-}}"
@@ -616,7 +601,7 @@ The first command prints `DOCKER  True`.
 
 ### 11.1 Public or private?
 
-The template no longer contains company identifiers, so publishing it is now possible. Before you do, make sure you're entitled to publish its code. Here is what you get on a **free** GitHub account:
+Before you publish the repository, make sure you're entitled to publish its code. Here is what you get on a **free** GitHub account:
 
 | Feature | Public repo (any plan) | Private repo |
 |---|---|---|
@@ -1157,7 +1142,7 @@ If a `Drift (<env>)` job's login is refused on the provider's attribute conditio
 
 In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-the-basics) first.
 
-> **After the first push:** `scripts/github-settings.sh --vars-file <file>` can set the variables of 13.1 (it never sets a secret), or set them by hand; then the `check` run of 13.3. **Do by hand:** the pull secret of 13.4.
+> **After the first push:** `scripts/github-settings.sh --vars-file <file>` can set the variables of 13.1 (it never sets a secret), or set them by hand; then the `check` run of 13.3. Create the pull secret of 13.4 by hand.
 
 This proves the identity chain, from GitHub to the cluster:
 - GitHub can log in to Google with no secret;
@@ -1262,7 +1247,7 @@ If a step fails, see [Troubleshooting](#17-troubleshooting).
 
 ### 13.4 An image pull secret for private GHCR images
 
-> **Do by hand,** after the namespaces exist (no script creates it).
+> **After the bootstrap of 13.2:** do it by hand, no script creates it.
 
 If your images in GHCR are private, each app namespace needs a pull secret. Create a read-only credential yourself: a token with the `read:packages` scope only, owned by an account that can read the package. Never reuse a write token. Then, per namespace:
 
@@ -1301,14 +1286,13 @@ In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-th
 
 In dev, qa and prod the app's Secret (`DB_USER`, `DB_PASSWORD`, `STATS_PASS`) comes from the [External Secrets Operator](https://external-secrets.io/), which reads it from Google Secret Manager and writes it into the namespace. In dev and qa, a second `ExternalSecret` writes the same `DB_PASSWORD` into the database namespace for the in-cluster PostgreSQL, so the app and the database share one value. The chart renders the `ExternalSecret`s; this section sets up what they read from. The chart's values are described in [Security, External Secrets Operator](./security.md#external-secrets-operator).
 
-```text
- namespace <release>-dev                         Google Secret Manager
-   ExternalSecret ──► SecretStore "secret-manager"           <release>-dev-db-user       ✓
-                        │ uses the namespace's own            <release>-dev-db-password   ✓
-                        │ ServiceAccount "external-secrets"   <release>-dev-stats-pass    ✓
-                        ▼                                     <release>-prod-…      ✗
-   Workload Identity principal ns/<release>-dev/sa/external-secrets:
-   Secret Accessor only on names that start with "<release>-dev-" (an IAM condition)
+```mermaid
+flowchart TB
+    accTitle: How a namespace reads its secrets
+    accDescr: The ExternalSecret in the dev namespace uses that namespace's own store and identity. Google lets the identity read only secrets whose names start with the dev prefix, and refuses production's.
+    es["ExternalSecret<br/>in the dev namespace"] --> store["The namespace's own store,<br/>with its own identity"]
+    store -->|"allowed: names of dev"| dev[("dev secrets in<br/>Secret Manager")]
+    store -.->|"refused by Google"| prod[("prod secrets in<br/>Secret Manager")]
 ```
 
 **Why this design:**
@@ -1522,8 +1506,6 @@ If one shows `SecretSyncedError`, `kubectl -n <namespace> describe externalsecre
 
 In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-the-basics) first.
 
-> **Do now.**
-
 ### Approximate monthly cost
 
 These are list prices from 2026 and change over time. The [GKE pricing](https://cloud.google.com/kubernetes-engine/pricing) page is the source of truth.
@@ -1597,8 +1579,6 @@ Remove the project-level role bindings too (the Secret Accessor bindings of 14.2
 
 ## 16. Final checklist and the values to hand over
 
-> **Do now.**
-
 | # | Check | Command or place | Expected |
 |---|---|---|---|
 | 1 | Budget alert exists | step 4 check | the budget with its four thresholds |
@@ -1620,8 +1600,6 @@ Remove the project-level role bindings too (the Secret Accessor bindings of 14.2
 When rows 1 to 13 pass (leaving out optional row 9 if you skipped section 10), you're ready for the first push: set the values of [13.1](#131-variables-and-secrets) in GitHub (none is secret), push, then run row 14, and row 15 after the first deploy.
 
 ## 17. Troubleshooting
-
-> **Do now.**
 
 | Symptom | Likely cause | Fix |
 |---|---|---|

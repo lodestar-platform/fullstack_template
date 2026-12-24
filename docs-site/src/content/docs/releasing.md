@@ -3,31 +3,22 @@ title: Releasing
 description: How a release is cut, built, signed, deployed and published, at a high level.
 ---
 
-A release is a Git tag, and nobody types it: release-please proposes it from the pull request titles, and merging
-that proposal makes the tag. The version comes from the tag alone.
+Nobody types a version. It is worked out from the pull request titles, and one pull request always holds the next release, with a title such as `chore(main): release 5.0.1`. Merging it starts the release.
 
-```mermaid
-flowchart LR
-  titles["Conventional Commit titles<br/>squash-merged to main"] --> rp["release-please.yml<br/>the release pull request"]
-  rp -->|"merged"| tag["v* tag and a draft release<br/>the release App's token"]
-  tag --> rel["release.yml<br/>images and chart: build, scan, sign, attest"]
-  rel --> dep["deploy: dev, qa, then production<br/>after its reviewer approves"]
-  rel --> assets["the draft's assets<br/>SBOMs, VEX, digests, provenance"]
-  assets -->|"you publish it"| pub["the release"]
-```
+You do three things: merge that pull request, approve production, and publish the draft. The rest runs by itself.
 
-1. **Titles drive it.** Each pull request title is a Conventional Commit, checked by `pr-title.yml`; its type picks
+1. **Titles decide the version.** Each pull request title is a Conventional Commit, checked by `pr-title.yml`; its type picks
    the next version, and a breaking change moves the major one.
-2. **The release pull request.** On each push to `main`, release-please rebuilds one pull request with the next
-   version, and the workflow cuts again `CHANGELOG.md` on its branch (an empty `[Unreleased]` leaves it red)
+2. **You merge the release pull request.** On each push to `main`, release-please rebuilds one pull request with the next
+   version, and the workflow writes the new block of `CHANGELOG.md` on its branch. If `[Unreleased]` is empty, this pull request's checks fail
    ([Creating a release](../../../../wiki/releasing.md#2-the-release-pull-request)). Merge it, or enable
    auto-merge, when you want a release.
 3. **The tag.** The merge creates the `v*` tag and a draft release, with the token of a GitHub App that only it
    holds; a tag ruleset lets no one else create a `v*` tag.
 4. **The build.** The tag runs the release workflow: the images are built, scanned, signed and attested, and the
    chart is packaged, pushed and signed beside them.
-5. **The deploys.** Dev, then qa, then production, by digest, with production behind its environment's reviewer.
-6. **Publish.** The draft gets the SBOMs, the VEX, the licence report, the digests and the provenance list, and its
+5. **You approve production.** Dev and qa deploy by themselves, by digest. Production waits for its reviewer.
+6. **You publish.** The draft gets the SBOMs, the VEX, the licence report, the digests and the provenance list, and its
    notes are written from the changelog block. Review the notes and publish it by hand once the run is green;
    releases are immutable after that.
 
@@ -36,7 +27,7 @@ A `Release-As` footer with a pre-release version on a pull request makes the nex
 deploys dev and qa, never production, and its images do not move `latest`.
 :::
 
-## Go deeper
+## Full guides on GitHub
 
 - [Releasing](../../../../wiki/releasing.md): the [tag policy](../../../../wiki/releasing.md#tag-policy), the
   [workflow](../../../../wiki/releasing.md#release-workflow), [creating a release](../../../../wiki/releasing.md#creating-a-release),
