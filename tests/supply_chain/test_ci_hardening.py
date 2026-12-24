@@ -273,7 +273,7 @@ def test_ci_has_a_blocking_always_on_workflows_job() -> None:
     assert "tools/requirements/zizmor.txt" not in runs
     for needle in (
         "infra/security/check-ci-hardening.sh",
-        "scripts/tools.sh install actionlint zizmor",
+        "scripts/tools.sh install actionlint shellcheck zizmor",
         "--require-hashes",  # PyYAML for the lint
         "\nzizmor .github/",
     ):
