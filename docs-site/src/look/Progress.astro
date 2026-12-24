@@ -1,15 +1,20 @@
 ---
-// What works today, what is being built, what is planned; one source for the start page and the roadmap. The marks are the map's.
-import { mark } from './star.mjs';
-const { items, title, more } = Astro.props;
-const Name = title ? 'h3' : 'h2';
-const kinds = [['built', 'Works today', 'built'], ['now', 'Being built', 'now'], ['next', 'Planned', 'planned']];
+// The roadmap's three groups: what works, what is being built, what is planned. An item that belongs to a part shows
+// that part's logo and name under it. items: [{ what, href?, state: 'built' | 'now' | 'next', part? }].
+import brand from 'virtual:look';
+import Logo from './Logo.astro';
+const { items } = Astro.props;
+const kinds = [['built', 'Works today'], ['now', 'Being built'], ['next', 'Planned']];
+const of = (x) => brand.parts.find((p) => p.id === x.part);
 ---
 
-<section class="ls-road not-content"><div class={title ? 'ls-in' : undefined}>
-  {title && <h2>{title}</h2>}
+<section class="ls-road not-content">
   <div class="ls-steps">
-    {kinds.map(([kind, words, m]) => <div class={kind}><Name><Fragment set:html={mark(m)} />{words}</Name><ul>{items.filter((x) => x.state === kind).map((x) => <li>{x.href ? <a href={x.href}>{x.what}</a> : x.what}</li>)}</ul></div>)}
+    {kinds.map(([kind, words]) => <div><h2>{words}</h2><ul>{items.filter((x) => x.state === kind).map((x) => (
+      <li>
+        {x.href ? <a href={x.href}>{x.what}</a> : x.what}
+        {of(x) && <a class="ls-from" href={of(x).home}><Logo src={of(x).logo} size={24} />{of(x).name}</a>}
+      </li>
+    ))}</ul></div>)}
   </div>
-  {more && <p><a href={more}>See the roadmap</a></p>}
-</div></section>
+</section>

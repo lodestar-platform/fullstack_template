@@ -1,0 +1,19 @@
+---
+// The parts of the site's options, on a start page: logo, name, one sentence, and a label while it is not built.
+import brand from 'virtual:look';
+import Logo from './Logo.astro';
+import State from './State.astro';
+const { title, more } = Astro.props;
+---
+
+<section class="ls-parts not-content"><div class="ls-in">
+  <h2>{title}</h2>
+  <ul>{brand.parts.map((p) => (
+    <li>
+      <a href={p.home}><Logo src={p.logo} size={56} />{p.name}</a>
+      {p.state !== 'built' && <State is={p.state} />}
+      <p>{p.words}</p>
+    </li>
+  ))}</ul>
+  {more && <p><a href={more.href}>{more.label}</a></p>}
+</div></section>

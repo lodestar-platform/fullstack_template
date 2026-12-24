@@ -1,16 +1,22 @@
 ---
-// The title, and beside it what the page's front matter says of its state (status: built, planned or mixed).
+// The title. A page about one part (front matter part:) shows that part's logo and name, both one link to its home.
+// A label stands beside the title only while what the page describes is not built: the page's own status:, else its
+// part's state.
 import brand from 'virtual:look';
-import { mark } from './star.mjs';
+import Logo from './Logo.astro';
+import State from './State.astro';
 const site = brand.sites.find((s) => s.current)?.label;
 const { data, body } = Astro.locals.starlightRoute.entry;
 // a page with an Opening shows that title, so the anchor of the skip link belongs there
 const opening = body?.includes('<Opening');
-const words = { built: 'Works today', planned: 'Planned', mixed: 'Partly built' };
+const part = brand.parts.find((p) => p.id === data.part);
+if (data.part && !part) throw new Error(`${data.title}: no part "${data.part}"`);
+const state = data.status ?? (part?.state === 'built' ? undefined : part?.state);
 ---
 
-<div class="ls-title">
+<div class:list={['ls-title', { 'ls-of': part }]} data-part={part?.id}>
   {site && <span hidden data-pagefind-meta={`Site:${site}`}></span>}
+  {part && <a class="ls-part" href={part.home} data-pagefind-ignore><Logo src={part.logo} size={56} /><span>{part.name}</span></a>}
   <h1 id={opening ? undefined : '_top'}>{data.title}</h1>
-  {data.status && <span class="ls-status" data-pagefind-ignore><Fragment set:html={mark(data.status)} />{words[data.status]}</span>}
+  {state && <State is={state} />}
 </div>

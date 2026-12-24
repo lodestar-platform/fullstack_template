@@ -1,8 +1,16 @@
 ---
-import { mark } from './star.mjs';
+import brand from 'virtual:look';
+import Logo from './Logo.astro';
+import State from './State.astro';
 const { rows } = Astro.props;
 const curly = (s) => s?.replace(/(\w)'(?=\w)/g, '$1\u2019');
-const WORDS = { built: 'Works today', now: 'Being built', planned: 'Planned' };
+// a box that is a part takes its logo, its home and its label from the list
+const boxed = (b) => {
+  const part = brand.parts.find((p) => p.id === b.part);
+  if (b.part && !part) throw new Error(`Flow: no part "${b.part}"`);
+  const state = b.state ?? (part?.state === 'built' ? undefined : part?.state);
+  return { ...b, state, logo: part?.logo, t: b.t ?? part.name, href: b.href ?? part?.home };
+};
 ---
 
 {rows.map((r) => r.arrow !== undefined ? (
@@ -10,11 +18,11 @@ const WORDS = { built: 'Works today', now: 'Being built', planned: 'Planned' };
 ) : (
   <div class:list={['ls-row', { group: r.group }]}>
     {r.group && <p class="ls-group">{r.group}</p>}
-    <ul>{r.boxes.map((b) => (
-      <li class:list={[{ main: b.main, planned: b.state === 'planned' }]}>
-        <strong>{b.href ? <a href={b.href}>{curly(b.t)}</a> : curly(b.t)}</strong>
+    <ul>{r.boxes.map(boxed).map((b) => (
+      <li class:list={[{ main: b.main }]}>
+        <strong>{b.href ? <a href={b.href}>{b.logo && <Logo src={b.logo} size={40} />}{curly(b.t)}</a> : curly(b.t)}</strong>
         {b.d && <span>{curly(b.d)}</span>}
-        {b.state && <em><Fragment set:html={mark(b.state)} />{WORDS[b.state]}</em>}
+        {b.state && <State is={b.state} />}
       </li>
     ))}</ul>
   </div>

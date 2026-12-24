@@ -1,36 +1,63 @@
 ---
-// The opening of a start page: title, one sentence, buttons and a map. nodes: [name, words, state, x, y, anchor, dx, dy, href, size];
-// state is built, now (being built) or planned. A line is solid only between two things that are built.
-import { POINTS, mark } from './star.mjs';
-const WORDS = { built: 'works today', now: 'being built', planned: 'planned' };
-const { title, lead, actions = [], nodes = [], edges = [], box = '0 0 800 460', label, legend = true } = Astro.props;
+// The opening of a start page: title, one sentence, buttons and a map.
+// hub: { name, words, href } is the reader's own project in the middle, a gold star, with the parts of the site's
+// options around it, each with its logo. Where the space is too small for that, it is a list.
+// nodes: a map of steps instead, gold dots: [name, words, state, x, y, anchor, dx, dy, href]; edges: [from, to].
+// Works is the normal case and says nothing: words end with "(planned)" or "(being built)" only while that is true.
+import brand from 'virtual:look';
+import Logo from './Logo.astro';
+import { POINTS } from './star.mjs';
+const { title, lead, actions = [], nodes = [], edges = [], box = '0 0 800 460', label, hub } = Astro.props;
+const later = (state) => ({ now: '(being built)', planned: '(planned)' })[state];
+const star = `<svg viewBox="-22 -22 44 44" aria-hidden="true"><polygon points="${POINTS}" fill="var(--ls-star)"/></svg>`;
+const dot = '<svg viewBox="-22 -22 44 44" aria-hidden="true"><circle r="11" fill="var(--ls-star)"/></svg>';
+
+// The parts sit around the middle, clockwise from the top: x in percent of the width, y in pixels.
+const Y = 280, around = (hub ? brand.parts : []).map((part, i, all) => {
+  const turn = (i / all.length) * 2 * Math.PI - Math.PI / 2;
+  return { part, x: (50 + 35.5 * Math.cos(turn)).toFixed(1), y: Math.round(Y + 176 * Math.sin(turn)), over: Math.sin(turn) < -0.9 };
+});
 ---
 
-<section class:list={['ls-open ls-night not-content', { plain: nodes.length === 0 }]}>
+<section class:list={['ls-open ls-night not-content', { plain: !hub && nodes.length === 0 }]}>
   <div class="ls-in">
     <div>
       <h1 id="_top">{title}</h1>
       <p>{lead}</p>
       <div class="ls-acts">{actions.map((a) => <a href={a.href}>{a.label}</a>)}</div>
     </div>
+    {hub && (
+      <div class="ls-map">
+        <div class="ls-hub">
+          <svg class="ls-lines" aria-hidden="true">{around.map((n) => <line x1="50%" y1={Y} x2={`${n.x}%`} y2={n.y} />)}</svg>
+          <ul aria-label={label}>
+            <li class="ls-middle" style={`top:${Y}px`}><a href={hub.href}><Fragment set:html={star} /><span class="ls-name">{`${hub.name} `}</span><span>{hub.words}</span></a></li>
+            {around.map(({ part, x, y, over }) => (
+              <li class:list={[{ over }]} style={`left:${x}%;top:${y}px`}>
+                <a href={part.home}><Logo src={part.logo} size={120} /><span class="ls-name">{`${part.name} `}</span><span>{part.does}{later(part.state) && <Fragment> <b>{later(part.state)}</b></Fragment>}</span></a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    )}
     {nodes.length > 0 && (
       <div class="ls-map">
-        <svg viewBox={box} role="group" aria-label={label}>
-          {edges.map(([a, b]) => <path class={nodes[a][2] === 'built' && nodes[b][2] === 'built' ? undefined : 'p'} d={`M${nodes[a][3]} ${nodes[a][4]}L${nodes[b][3]} ${nodes[b][4]}`} />)}
-          {nodes.map(([name, words, state, x, y, anchor, dx, dy, href, size]) => (
-            <a href={href} aria-label={`${name} ${words}${legend ? `, ${WORDS[state]}` : ''}`}>
+        <svg class="ls-dots" viewBox={box} role="group" aria-label={label}>
+          {edges.map(([a, b]) => <path d={`M${nodes[a][3]} ${nodes[a][4]}L${nodes[b][3]} ${nodes[b][4]}`} />)}
+          {nodes.map(([name, words, state, x, y, anchor, dx, dy, href]) => (
+            <a href={href} aria-label={[name, words, later(state)].filter(Boolean).join(' ')}>
               <g transform={`translate(${x} ${y})`}>
-                {state === 'planned' ? <circle r="10" /> : <polygon class={state === 'built' ? 's' : 'h'} points={POINTS} transform={size === 'big' ? 'scale(1.75)' : undefined} />}
+                <circle r="11" />
                 <text x={dx} y={dy} text-anchor={anchor}>{`${name} `}</text>
-                <text class="d" x={dx} y={dy + 25} text-anchor={anchor}>{words}</text>
+                <text class="d" x={dx} y={dy + 25} text-anchor={anchor}>{[words, later(state)].filter(Boolean).join(' ')}</text>
               </g>
             </a>
           ))}
         </svg>
         <ul class="ls-list" aria-label={label}>
-          {nodes.map(([name, words, state, , , , , , href]) => <li class={state === 'built' ? undefined : 'pl'}><Fragment set:html={mark(state)} /><a href={href}>{name}</a><span>{words}{legend && <span class="sr-only">, {WORDS[state]}</span>}</span></li>)}
+          {nodes.map(([name, words, state, , , , , , href]) => <li><Fragment set:html={dot} /><a href={href}>{name}</a><span>{[words, later(state)].filter(Boolean).join(' ')}</span></li>)}
         </ul>
-        {legend && <div class="ls-key"><span><Fragment set:html={mark('built')} />Works today</span>{nodes.some((n) => n[2] === 'now') && <span><Fragment set:html={mark('now')} />Being built</span>}<span><Fragment set:html={mark('planned')} />Planned</span></div>}
       </div>
     )}
   </div>
