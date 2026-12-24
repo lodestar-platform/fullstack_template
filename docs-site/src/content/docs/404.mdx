@@ -1,0 +1,15 @@
+---
+title: Page not found
+description: This page does not exist.
+tableOfContents: false
+editUrl: false
+pagefind: false
+---
+
+import Opening from '../../lodestar/Opening.astro';
+import Tasks from '../../lodestar/Tasks.astro';
+
+export const root = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+
+<Opening title="This page does not exist" lead="The address may be mistyped, or the page has moved. Search for it above, or go on from here." actions={[{ label: 'Go to the start page', href: `${root}` }]} />
+<Tasks groups={[{"title": "Start your service", "links": [["Getting started", `${root}getting-started/`], ["Architecture", `${root}architecture/`]]}, {"title": "Ship a change", "links": [["The CI/CD pipeline", `${root}pipeline/`], ["Releasing", `${root}releasing/`]]}, {"title": "Set up the platform", "links": [["The order of the steps", `${root}setup/platform/`], ["GKE cluster", `${root}setup/gke/`]]}]} />

@@ -151,14 +151,17 @@ def _own_pages() -> list[Path]:
 
 
 def page_problems(path: Path, text: str) -> list[str]:
-    """What a page lacks: a front-matter description, and a link that resolves into the wiki."""
+    """What a page lacks: a front-matter description, and a link that resolves into the wiki.
+
+    The 404 page is no step of the reading path, so it needs no wiki link."""
     found = []
     front = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
     meta = yaml.safe_load(front[1]) if front else None
     if not isinstance(meta, dict) or not str(meta.get("description") or "").strip():
         found.append("no description")
     targets = [(path.parent / link.split("#")[0]).resolve() for link in WIKI_LINK.findall(text)]
-    if not any(t.is_relative_to(ROOT / "wiki") and t.exists() for t in targets):
+    wiki = any(t.is_relative_to(ROOT / "wiki") and t.exists() for t in targets)
+    if not wiki and path != PAGES_DIR / "404.mdx":
         found.append("no wiki link")
     return found
 
@@ -175,6 +178,9 @@ def test_the_page_guard_flags_a_missing_description_or_wiki_link() -> None:
     page = PAGES_DIR / "x.md"
     good = "---\ntitle: X\ndescription: Y.\n---\n\nSee [CI/CD](../../../../wiki/ci-cd.md#caches).\n"
     assert page_problems(page, good) == []
+    bare = good.split("\nSee ")[0]
+    assert page_problems(PAGES_DIR / "404.mdx", bare) == []
+    assert page_problems(page, bare) == ["no wiki link"]
     assert page_problems(page, good.replace("description: Y.\n", "")) == ["no description"]
     assert page_problems(page, good.replace("description: Y.", "description: ''")) == [
         "no description"
