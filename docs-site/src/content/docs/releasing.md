@@ -18,7 +18,7 @@ You do three things: merge that pull request, approve production, and publish th
 4. **The build.** The tag runs the release workflow: the images are built, scanned, signed and attested, and the
    chart is packaged, pushed and signed beside them.
 5. **You approve production.** Dev and qa deploy by themselves, by digest. Production waits for its reviewer.
-6. **You publish.** The draft gets the SBOMs, the VEX, the licence report, the digests and the provenance list, and its
+6. **You publish.** The draft gets the SBOMs, the VEX (which known vulnerabilities affect the images), the licence report, the digests and the provenance list, and its
    notes are written from the changelog block. Review the notes and publish it by hand once the run is green;
    releases are immutable after that.
 
@@ -34,7 +34,7 @@ deploys dev and qa, never production, and its images do not move `latest`.
   [pre-release tags](../../../../wiki/releasing.md#pre-release-tags), [the chart](../../../../wiki/releasing.md#the-chart) and the
   [post-release checks](../../../../wiki/releasing.md#post-release).
 - [Versioning](../../../../wiki/versioning.md): how the version is derived from the tag.
-- [The release GitHub App](../../../../wiki/github-repository-settings.md#the-release-github-app): its one-time setup.
-- [Changelog](../../../../CHANGELOG.md): the release workflow writes the draft release's notes from its block.
+- [The release GitHub App](../../../../wiki/github-repository-settings.md#the-release-github-app): its one-time setup. A fresh copy opens no release pull request until it has one.
+- [Changelog](../../../../CHANGELOG.md): each `feat` or `fix` adds a line under `[Unreleased]`, and the release workflow writes the draft release's notes from that block.
 - Decisions: [the release flow](../../../../wiki/adr/0023-release-flow.md) and
   [the signed chart](../../../../wiki/adr/0024-signed-chart-from-its-own-workflow.md).

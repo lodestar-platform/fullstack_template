@@ -5,7 +5,7 @@ description: Adopt the template, run it locally and on kind, set up the platform
 
 import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
-From a copy of the template to a first deploy. You need Git, Docker, `make` and bash 4 or newer; [the full list](../../../../wiki/getting-started.md#prerequisites) has the versions. Until you set up the platform, a GitHub account and your computer are enough.
+From a copy of the template to a first deploy. You need Git, Docker, `make`, bash 4 or newer and `python3`; [the full list](../../../../wiki/getting-started.md#prerequisites) has the versions. Until you set up the platform, a GitHub account and your computer are enough.
 
 ## Adopt the template
 
@@ -30,9 +30,10 @@ From a copy of the template to a first deploy. You need Git, Docker, `make` and 
 
    [Set up a dev environment](../../../../CONTRIBUTING.md#set-up-a-dev-environment) has the rest.
 
-4. **Run the checks once,** before your first change:
+4. **Run the checks once,** before your first change. The first command installs the Python environment they use into `.venv`:
 
    ```bash
+   make python-install-dev
    make check
    ```
 
@@ -55,8 +56,16 @@ From a copy of the template to a first deploy. You need Git, Docker, `make` and 
     **Check:** every Pod is `Running` or `Completed`:
 
     ```bash
-    kubectl --kubeconfig .local/kind/kubeconfig get pods -A
+    .tools/bin/kubectl-floor --kubeconfig .local/kind/kubeconfig get pods -A
     ```
+
+    **Open the app:** forward the frontend, then open `http://127.0.0.1:3000`. `<release>` is `name` in `project.yaml`.
+
+    ```bash
+    .tools/bin/kubectl-floor --kubeconfig .local/kind/kubeconfig -n <release>-local port-forward svc/<release>-frontend 3000:3000
+    ```
+
+    For the static Astro frontend, deploy with `make kind-deploy KIND_FRONTEND=astro`. It does not proxy the API, so this forward shows its pages only.
 
     [All kind commands](../../../../wiki/infrastructure.md#local-cluster-kind).
 
@@ -71,6 +80,25 @@ From a copy of the template to a first deploy. You need Git, Docker, `make` and 
   </TabItem>
 </Tabs>
 
+## Your first change
+
+<Steps>
+
+1. **Commit the adoption on a branch,** and push it:
+
+   ```bash
+   git switch -c chore/adopt
+   git add -A
+   git commit -m "chore: adopt the template"
+   git push -u origin chore/adopt
+   ```
+
+2. **Open a pull request** with a [Conventional Commit title](../../../../wiki/releasing.md#pull-request-titles), such as `chore: adopt the template`.
+
+3. **Squash and merge** once `CI OK` and `PR title (Conventional Commits)` are green.
+
+</Steps>
+
 ## The first deploy
 
 <Steps>
@@ -79,7 +107,7 @@ From a copy of the template to a first deploy. You need Git, Docker, `make` and 
    [GKE cluster](../../../../wiki/gke-cluster-setup.md) with its keyless access and the bootstrap of the namespaces, then the [Cloudflare edge](../../../../wiki/cloudflare-setup.md).
 
 2. **Create the release GitHub App, push, then apply the settings.** `--apply` refuses without the App's
-   `RELEASE_APP_ID` in the vars-file, so the App comes first
+   `RELEASE_APP_ID` in the vars-file (the script's input file of your variables, kept outside the repository), so the App comes first
    ([The release GitHub App](../../../../wiki/github-repository-settings.md#the-release-github-app)). After the first
    push, `scripts/github-settings.sh` sets the rulesets, the environments, the variables and the Actions policy; dry
    run first. [GitHub repository settings](../../../../wiki/github-repository-settings.md#run-it).
