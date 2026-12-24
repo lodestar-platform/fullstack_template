@@ -134,7 +134,7 @@ make unit-test
 - **An empty `[Unreleased]`** makes the cut step fail with an error, and the pull request stays red. Add entries on `main` through a normal pull request; the next push to `main` re-runs the cut.
 - **A failed cut** (a failed commit, say) is retried by the next push to `main`, or by re-running the release-please workflow run.
 - **The date** is the day of the last cut. Every push to `main` cuts again, so it follows the latest push.
-- **No release App** (`RELEASE_APP_ID` unset, as in a fresh adopted copy): the step does not run. Cut by hand in a pull request of its own before you merge the release pull request: rename `## [Unreleased]` to `## [<version>] — <date>` (the version the release pull request proposes) and open a fresh `## [Unreleased]` above it. In an adopted copy, remove the template's version sections first.
+- **No release App** (`RELEASE_APP_ID` unset, as in a fresh adopted copy): there is no release pull request and no tag, so nothing to cut. Set the App up first (next paragraph), and remove the template's version sections from `CHANGELOG.md` before the first release.
 
 The one-time setup (the App, its permissions, the `release` environment and its secret, `RELEASE_APP_ID`, and a `bootstrap-sha` on a repository with history) is in [The release GitHub App](./github-repository-settings.md#the-release-github-app). Until it is done, the workflow is a green run with a notice.
 

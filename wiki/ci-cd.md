@@ -509,14 +509,14 @@ The flow, with its reasons, is in [Releasing](./releasing.md#creating-a-release)
 
 1. **One time:** create the release GitHub App, store its private key as the `release` environment secret and set `RELEASE_APP_ID`: [The release GitHub App](./github-repository-settings.md#the-release-github-app). Without it the release workflow is a green run that does nothing.
 2. **Each release:** merge the release pull request when `CI OK` is green ([Merge it](./releasing.md#3-merge-it)), approve `prod` as above, then publish the draft release and check it ([Publish](./releasing.md#5-publish)).
-3. **Cut the changelog by hand,** only when there is no release App. On the release pull request's branch, with the version the pull request proposes:
+3. **Nothing for the changelog:** the workflow cuts it on the release pull request. To see the cut beforehand, run it in your clone with the version the pull request proposes:
 
 ```bash
 cd <your-clone>
 python3 scripts/release/cut_changelog.py --version <X.Y.Z> --date <YYYY-MM-DD> CHANGELOG.md
 ```
 
-   It renames `## [Unreleased]` to the dated version and opens a fresh `## [Unreleased]`; commit the file in a pull request of its own ([Releasing](./releasing.md#2-the-release-pull-request)). It exits 3 when that version is already cut and 2 when it refuses (nothing under `[Unreleased]`, say). The workflow runs [`scripts/release/cut-release-pr.sh`](../scripts/release/cut-release-pr.sh) for you; the script takes no arguments, only the environment (`GH_TOKEN` of the release App, `GH_REPO`, `RELEASE_PR` as JSON with a `headBranchName`, and an optional `CUT_DATE`), and commits through the contents API, so it is for CI.
+   It renames `## [Unreleased]` to the dated version and opens a fresh `## [Unreleased]`; look at `git diff CHANGELOG.md`, then drop the change with `git restore CHANGELOG.md` ([Releasing](./releasing.md#2-the-release-pull-request)). It exits 3 when that version is already cut and 2 when it refuses (nothing under `[Unreleased]`, say). The workflow runs [`scripts/release/cut-release-pr.sh`](../scripts/release/cut-release-pr.sh) for you; the script takes no arguments, only the environment (`GH_TOKEN` of the release App, `GH_REPO`, `RELEASE_PR` as JSON with a `headBranchName`, and an optional `CUT_DATE`), and commits through the contents API, so it is for CI.
 
 ## The adopted copy
 
