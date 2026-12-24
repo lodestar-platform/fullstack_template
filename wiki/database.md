@@ -114,14 +114,17 @@ def _resolve_database_url(settings: Settings) -> str:
     url = settings.database_url
     if url:
         return url
-    return "sqlite+aiosqlite:///./data/items.db"
+    db_path = default_sqlite_path(project_root(Path(__file__)), settings.SQLITE_PATH)
+    return f"sqlite+aiosqlite:///{db_path}"  # an absolute path, whatever the working directory
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
-    url = _resolve_database_url(settings)
-    if url.startswith("sqlite"):
-        return create_async_engine(url, connect_args={"check_same_thread": False})
-    return create_async_engine(url, pool_pre_ping=True)
+def _engine_kwargs(url: str, settings: Settings) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"echo": False, "pool_pre_ping": True, "hide_parameters": True}
+    if url.startswith("postgresql"):  # SQLite keeps SQLAlchemy's default pool
+        kwargs["pool_size"] = settings.DB_POOL_SIZE
+        kwargs["max_overflow"] = settings.DB_MAX_OVERFLOW
+        kwargs["connect_args"] = app_connect_args(settings)  # the timeouts and TLS
+    return kwargs
 ```
 
 ### Session Management

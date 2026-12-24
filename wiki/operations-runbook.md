@@ -261,7 +261,7 @@ kubectl -n <release>-<environment> get hpa
 kubectl -n <release>-<environment> describe hpa <release>-backend
 
 # HPA configuration (from the Helm chart, values.<env>.yaml):
-# Backend: 2-10 replicas (CPU 70%, memory 80%)
+# Backend: 2-6 replicas (CPU 70%, memory 80%)
 # Frontend: 2-5 replicas (CPU 70%, memory 80%)
 ```
 
