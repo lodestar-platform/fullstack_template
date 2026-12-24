@@ -9,6 +9,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **The malware scan reads the Astro frontend's dependencies too.** GuardDog scanned the direct dependencies of
+  `frontend-nextjs/` and `docs-site/` only; `frontend-astro/package.json` was left out.
+
 ## [5.0.0] — 2026-12-24
 
 ### Breaking
