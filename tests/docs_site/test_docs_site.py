@@ -178,7 +178,7 @@ def test_the_page_guard_flags_a_missing_description_or_wiki_link() -> None:
     page = PAGES_DIR / "x.md"
     good = "---\ntitle: X\ndescription: Y.\n---\n\nSee [CI/CD](../../../../wiki/ci-cd.md#caches).\n"
     assert page_problems(page, good) == []
-    bare = good.split("\nSee ")[0]
+    bare = good.split("\nSee ", maxsplit=1)[0]
     assert page_problems(PAGES_DIR / "404.mdx", bare) == []
     assert page_problems(page, bare) == ["no wiki link"]
     assert page_problems(page, good.replace("description: Y.\n", "")) == ["no description"]
