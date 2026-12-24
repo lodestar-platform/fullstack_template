@@ -1,8 +1,15 @@
 # Cloudflare setup: domains, edge and secure access
 
-In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+This guide puts domains in front of the platform with Cloudflare.
 
-This guide puts domains in front of the platform with Cloudflare. It covers:
+| | |
+|---|---|
+| Time | 1.5 to 2.5 hours. DNSSEC and a transferred domain can take up to a day to go active, but only 5.1 waits on that. |
+| Cost | the domains, about $10 to $20 a year each depending on the TLD, sold at cost. Everything else here is on Cloudflare's free tiers. |
+| You need | a Cloudflare account, the GKE cluster from the previous guide, and `curl`, `dig`, `openssl`, `jq`, `kubectl` and `gcloud` |
+| Written | 2026-11-27, checked against Cloudflare's docs that day, and corrected on 2026-12-03 from a real run. Dashboard menus move around, so if a path has changed, search the dashboard for the setting's name. |
+
+It covers:
 - choosing the domains and hostnames, and getting them into Cloudflare;
 - a hardened zone, with TLS, DNSSEC, anti-spoofing records, a rate limit and alerts;
 - **Cloudflare Access**, so nothing that is not public is ever reachable;
@@ -11,16 +18,11 @@ This guide puts domains in front of the platform with Cloudflare. It covers:
 - scoped, expiring API tokens for CI;
 - an optional private **R2** bucket for off-site backups.
 
+In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
+
 It follows [GKE Cluster Setup](./gke-cluster-setup.md). Finish that one first: section 8 here needs the cluster. [Platform Setup](./platform-setup.md) gives the overall order.
 
 Every step ends with a **Check**, with the expected result in the text below it. Don't move on until it passes. Every code block pastes into zsh or bash as it is: no comments, no `echo`, and `${VAR}` braced. Run the blocks from the repository root. A block that needs your values starts with `source ~/cloudflare-setup.env`. A block that touches the cluster or the cloud project runs only if `gke_load` succeeds, and that needs `GKE_SETUP_FILE` set in the terminal first (2.1): a new terminal needs the `export` again.
-
-| | |
-|---|---|
-| Time | 1.5 to 2.5 hours. DNSSEC and a transferred domain can take up to a day to go active, but only 5.1 waits on that. |
-| Cost | the domains, about $10 to $20 a year each depending on the TLD, sold at cost. Everything else here is on Cloudflare's free tiers. |
-| You need | a Cloudflare account, the GKE cluster from the previous guide, and `curl`, `dig`, `openssl`, `jq`, `kubectl` and `gcloud` |
-| Written | 2026-11-27, checked against Cloudflare's docs that day, and corrected on 2026-12-03 from a real run. Dashboard menus move around, so if a path has changed, search the dashboard for the setting's name. |
 
 ## Contents
 
@@ -45,23 +47,15 @@ Every step ends with a **Check**, with the expected result in the text below it.
 
 ## 1. What you will build
 
-> **Do now.**
-
-```text
- Visitors
-    │  HTTPS only (TLS 1.2+), DNSSEC-signed DNS, WAF managed rules, Access for what is not public
-    ▼
- Cloudflare edge  ─── DNS for <prod-domain> and <lab-domain>, certificates, cache, DDoS protection
-    │
-    ├── <prod-domain>, www           → your static site (Workers static assets)      [at publish]
-    │
-    └── service hostnames ───►  Cloudflare Tunnel "<cluster>" ◄── outbound only ── cloudflared (2 Pods)
-          dev, qa, previews: <lab-domain>                                          in the cluster
-          prod: <prod-domain>                                                           │ in-cluster
-                                                                                        ▼
-                                                                                  app Services
-
- Off-site backups ──► R2 bucket (private, no public URL, lifecycle-expired)          [optional]
+```mermaid
+flowchart TB
+    accTitle: How a visitor reaches the service
+    accDescr: Visitors reach the Cloudflare edge over HTTPS. The edge serves the static site itself, and sends service hostnames through a tunnel that the cluster opened outwards. Off-site backups go to a private bucket, optionally.
+    v["Visitors"] -->|"HTTPS only"| edge["Cloudflare edge<br/>DNS, certificates, WAF, Access"]
+    edge -->|"your domain and www"| site["Your static site"]
+    edge -->|"service hostnames"| tun["Cloudflare Tunnel,<br/>opened from inside the cluster"]
+    tun --> app["The app in the cluster"]
+    app -.->|"optional: off-site backups"| r2[("Private R2 bucket")]
 ```
 
 **Why this design:**
@@ -81,8 +75,6 @@ The alternative to the Tunnel is a proxied DNS record that points at the GKE Gat
 The chart supports both (`edge.mode: gateway`, the default, or `edge.mode: tunnel`; see [`values.yaml`](../charts/app/values.yaml), the Edge section). This guide sets up the Tunnel, because it's cheaper and exposes nothing.
 
 ## 2. Before you start
-
-> **Do now.**
 
 ### 2.1 Tools
 
@@ -127,13 +119,11 @@ The deploy composes the dev, qa and prod host from the `EDGE_DOMAIN` of each Git
 
 Pages such as `/about` are paths on the app's host, never hosts of their own.
 
-**Check the TLD.** Cloudflare Registrar sells a fixed list of TLDs: <https://www.cloudflare.com/tld-policies/>. For a TLD it does not sell, such as `.lu` or `.eu`, you register elsewhere and onboard the domain (5.2). A `.dev` or `.app` domain is on the browsers' HSTS preload list, so browsers use HTTPS only and the staged HSTS rollout of section 11 does not apply to it.
+**Which endings it sells.** Cloudflare Registrar sells a fixed list of TLDs: <https://www.cloudflare.com/tld-policies/>. For a TLD it does not sell, such as `.lu` or `.eu`, you register elsewhere and onboard the domain (5.2). A `.dev` or `.app` domain is on the browsers' HSTS preload list, so browsers use HTTPS only and the staged HSTS rollout of section 11 does not apply to it.
 
 Each hostname is one DNS record, the tunnel routes that the chart's NOTES print for it (9.4), and, while it isn't public, one Access application.
 
 ## 3. Set your variables once
-
-> **Do now.**
 
 Identifiers such as the account ID, zone IDs and the tunnel ID aren't secrets. Keep them out of committed files and docs anyway, because they make targeted mistakes and attacks easier. Tokens never go into this file at all.
 
@@ -280,8 +270,6 @@ A pasted block stops at a prompt, and the next pasted line would become its answ
 
 ## 4. Secure the Cloudflare account
 
-> **Do now.**
-
 The account controls your DNS, so anyone who takes it over can redirect all your traffic.
 
 1. **Turn on two-factor authentication** under **My Profile → Authentication**. Use a security key or passkey if you have one, otherwise an authenticator app.
@@ -293,7 +281,7 @@ The account controls your DNS, so anyone who takes it over can redirect all your
 
 ## 5. Put the domains into Cloudflare
 
-> **Do now.** Do this for the production domain and for the lab domain. They can be one purchase or two.
+> Do this for the production domain and for the lab domain. They can be one purchase or two.
 
 ### 5.1 Register at Cloudflare, or onboard a domain from another registrar
 
@@ -477,7 +465,7 @@ The TLS settings are checked against a real hostname in section 8.5, and the rat
 
 ## 7. API tokens: scoped, expiring and tested
 
-> **Do now.** The tokens are made by hand for good. They are used by your site repository's deploy; no template workflow reads a Cloudflare token.
+> The tokens are made by hand for good. They are used by your site repository's deploy; no template workflow reads a Cloudflare token.
 
 Cloudflare doesn't yet offer keyless login from GitHub Actions the way Google's Workload Identity Federation does, so CI needs tokens. Four rules keep them safe:
 1. **One token per job.** A token can do one thing, on one account or zone.
@@ -918,8 +906,6 @@ The `dig` prints nothing once the record is gone. A deleted route does not alway
 
 ### 8.6 Keep the connector current
 
-> **Do now.**
-
 Cloudflare supports each cloudflared release for one year from its release date, so check <https://github.com/cloudflare/cloudflared/releases> monthly. To upgrade, pick the release, find its digest, and change the tag and the digest of [`deployment.yaml`](../deploy/cloudflared/deployment.yaml) together (Renovate proposes it too):
 
 ```bash
@@ -942,8 +928,6 @@ The two replicas and the disruption budget keep the tunnel up while it rolls. Co
 **Check:** `kubectl -n cloudflared get deployment cloudflared -o jsonpath='{.spec.template.spec.containers[0].image}'` prints the new image, and the tunnel shows **Healthy** in the dashboard.
 
 ### 8.7 Get warned: notifications
-
-> **Do now.**
 
 Two failures are silent otherwise: the tunnel going down, and an Access service token expiring. Open **Manage Account → Notifications** and choose **Create a notification**. (The tunnel's page has **Configure alerts**, which leads to the same place.) The wording may differ. Create:
 - **Tunnel Health Alert**, for your tunnel, to your email;
@@ -1055,8 +1039,6 @@ The first prints `302` and a `cloudflareaccess.com` URL: anonymous visitors go t
 
 ### 9.3 `EDGE_DOMAIN` and the app's settings
 
-> **Do now.**
-
 **The hostname comes from the GitHub environment, not from the repository.** The committed `values.<env>.yaml` keep their placeholder host, so no real domain is ever committed, and the deploy composes the real one from the environment's `EDGE_DOMAIN`, the way `PREVIEW_DOMAIN` composes a preview's. With it set, the deploy passes one more values file after the committed one, and the placeholder guard has nothing left to refuse.
 
 | GitHub environment | `EDGE_DOMAIN` | The host the deploy composes |
@@ -1152,7 +1134,7 @@ For the default values, the NOTES for dev read as follows (the ports are the cha
 | `Exact` `/healthz` | `^/healthz$` | exactly that path (a custom route you would add; not a default) |
 | `PathPrefix` `/` | empty | everything else: the catch-all |
 
-The pipe inside the table cell is escaped for Markdown only: enter `^/api(/|$)`.
+For the path, enter exactly `^/api(/|$)`.
 
 **The route table for each environment.** One host per environment, two routes each, added to the tunnel of the cluster that runs that environment (with one cluster, the same tunnel for all three; with a separate production cluster, production's go into its own tunnel, 9.1):
 
@@ -1210,7 +1192,7 @@ The web app keeps calling `/api` on its own origin either way. The `api` host is
 
 ### 9.6 The first deploys, and launch
 
-> **Do now.** Before and after the pipeline's first deploy.
+> Before and after the pipeline's first deploy.
 
 With `EDGE_DOMAIN` set per environment (9.3) and the routes in place, a push to `main` deploys dev, then qa, and a final-release `v*` tag (no pre-release suffix) adds production ([CI/CD](./ci-cd.md#deploy-chain)); each deploy verifies each rollout and smoke tests it through a port-forward. Each environment's deployment links `DEPLOY_URL`. A deploy that fails the placeholder guard names `EDGE_DOMAIN` when it is missing in that environment.
 
@@ -1232,7 +1214,7 @@ With `EDGE_DOMAIN` set per environment (9.3) and the routes in place, a push to 
 
 ## 10. Static hosting for your site: prove the deploy token
 
-> **Do now.** Skip it if you use only the lab domain: it needs the token of 7.2.
+> Skip it if you use only the lab domain: it needs the token of 7.2.
 
 Cloudflare's current recommendation for new static sites is **Workers with static assets**; Pages still works. Requests for static assets are free and unlimited. The real deploy of your site comes with its pipeline. This step only proves that the `ci-site-deploy` token from section 7 can deploy, by publishing and then deleting a one-page site on your `workers.dev` subdomain.
 
@@ -1370,8 +1352,6 @@ Store the two keys as `prod` environment secrets in whichever repository runs th
 
 ## 13. Final checklist and the values to hand over
 
-> **Do now.**
-
 | # | Check | Section | Expected |
 |---|---|---|---|
 | 1 | Two-factor sign-in, and you're the only member | 4 | yes |
@@ -1404,8 +1384,6 @@ Your `~/cloudflare-setup.env` is the inventory for the infrastructure-as-code im
 
 ## 14. Costs
 
-> **Do now.**
-
 These are list prices from 2026; check Cloudflare's pricing pages.
 
 | Item | Cost |
@@ -1419,8 +1397,6 @@ These are list prices from 2026; check Cloudflare's pricing pages.
 | Cluster nodes for the environments | a cost outside Cloudflare. In one real run, dev, qa and the system Pods together requested about 3.6 CPU and 12.4 GB of memory; two nodes of about 3.9 CPU and 12.8 GB allocatable in total were almost full, and the autoscaler kept a third. One measurement, not a rule: price your own nodes on the cloud provider's page (section 9.6) |
 
 ## 15. Troubleshooting
-
-> **Do now.**
 
 | Symptom | Likely cause | Fix |
 |---|---|---|

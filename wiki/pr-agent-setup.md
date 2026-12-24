@@ -40,18 +40,14 @@ Every step ends with a **Check**. Don't move on until it passes.
 
 ## 1. What you will build
 
-> **Do now.**
-
-```text
- pull request opened, reopened or ready for review; or a /command comment
-    │
-    ▼
- pr-agent.yml
-    gate    ── no environment, no secret, read rights only: decides run=true or run=false, with a notice
-    review  ── the ai-review environment, its ANTHROPIC_KEY: review and description comments
-    │
-    ▼
- comments on the pull request (never a required check, never an approval)
+```mermaid
+flowchart TB
+    accTitle: How the AI review runs
+    accDescr: A pull request or a command comment starts pr-agent.yml. A first job without any secret decides whether to run. Only then a second job reviews with the model key and comments. It never approves or blocks.
+    pr["A pull request,<br/>or a /command comment"] --> gate{"May it run?<br/>a job without secrets"}
+    gate -->|"no"| stop["A notice, no review"]
+    gate -->|"yes"| rev["Review, with the key<br/>of the ai-review environment"]
+    rev --> com["Comments only:<br/>never an approval or a required check"]
 ```
 
 **Why this design:**
@@ -66,8 +62,6 @@ Every step ends with a **Check**. Don't move on until it passes.
 
 ## 2. A model key with a spend limit
 
-> **Do now.**
-
 1. In the Anthropic Console, create a **workspace** for this repository alone.
 2. Set the workspace's **monthly spend limit** to what you are willing to lose if the key leaks or a run loops
    ([Rate limits and spend limits](https://docs.anthropic.com/en/api/rate-limits)).
@@ -79,8 +73,6 @@ same-repository secret ([CI/CD, Prompt injection](./ci-cd.md#ai-pull-request-rev
 **Check:** the workspace shows the limit, and the key is listed in that workspace only.
 
 ## 3. The ai-review environment and its secret
-
-> **Do now.**
 
 The settings script doesn't create this environment; create it by hand, under **Settings → Environments → New
 environment** ([Managing environments](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment)):
@@ -103,8 +95,6 @@ gh secret list --env ai-review --repo <owner>/<repo>
 
 ## 4. Turn it on
 
-> **Do now.**
-
 Set the repository variable `PR_AGENT_ENABLED` to `true`: by hand (**Settings → Secrets and variables → Actions →
 Variables**), or in the vars-file of [`scripts/github-settings.sh`](../scripts/github-settings.sh)
 ([Platform Setup, Variables and secrets](./platform-setup.md#variables-and-secrets)).
@@ -120,8 +110,6 @@ error, see [section 8](#8-watch-on-the-first-run-the-actions-policy).
 
 ## 5. The model and its cost
 
-> **Do now.**
-
 The model and its fallback are `config.model` and `config.fallback_models` in [`.pr_agent.toml`](../.pr_agent.toml).
 Both must be in PR-Agent's model registry at the pinned release; the file's comment names the cheaper choice and how
 to switch to it. PR-Agent reads the file from the default branch, so a change takes effect once it is merged.
@@ -134,7 +122,7 @@ limit of section 2 does that.
 
 ## 6. Optional: a review on each push
 
-> **Do now**, if you want it.
+> **Optional.**
 
 Off by default: PR-Agent ignores a push (`synchronize`) unless its push trigger is on, so the workflow doesn't listen
 for one. To turn it on:
@@ -151,7 +139,7 @@ with them.
 
 ## 7. Optional: ticket context
 
-> **Do now**, if you want it.
+> **Optional.**
 
 Issue text stays out of the prompt by default: in a public repository anyone can write an issue, which would put an
 outsider's text in it ([CI/CD, AI pull request review](./ci-cd.md#ai-pull-request-review)). To let PR-Agent read the
@@ -162,8 +150,6 @@ that pins them with them. Accept that an issue's author can then steer the revie
 **Check:** on a pull request whose branch names an issue, the review mentions the ticket.
 
 ## 8. Watch on the first run: the actions policy
-
-> **Do now.**
 
 The repository's allowed-actions policy (**Settings → Actions → General**, set by the settings script) refuses a
 `uses: docker://` step. Two patterns were tried, `pragent/pr-agent@*` and `docker://pragent/pr-agent:*`, and neither
@@ -176,8 +162,6 @@ entry by hand, remove it.
 **Check:** the step starts and PR-Agent comments. Then nothing is needed.
 
 ## 9. Turn it off, or retire it
-
-> **Do now.**
 
 - **Off:** if your vars-file sets `PR_AGENT_ENABLED`, set it to `false` there or remove the line, since the next
   `--apply` sets every variable the file names. Then delete the repository variable

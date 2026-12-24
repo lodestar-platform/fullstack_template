@@ -9,15 +9,15 @@ The platform runs on three providers. This page says what each one is for, the o
 
 ## How to read this guide
 
-> Every section of the four guides starts with one of three tags. They tell you what is safe to do by hand today.
->
-> - **Do now.** Stable. Do it by hand; nothing later replaces it.
-> - **Planned change** — what changes. The step is right today, but a later change replaces or extends it. Read the note before relying on it.
-> - **Managed as code** — an infrastructure-as-code repository may create this; if you do it by hand you'll need an import (`tofu import`) or a rebuild later. It's a choice: let the code create it, or build by hand now and import afterwards.
+A section without a tag belongs to the setup: do it when you reach it. The chapters on costs, troubleshooting, teardown and what comes next are there for when you need them. A tag marks the exceptions:
+
+> - **After the first push** or **After the first deploy:** come back to it then.
+> - **Only if** or **Optional:** skip it unless you want what it names.
+> - **Do now** for some parts: the tag names them, and says when the rest follows.
+> - **Managed as code:** an infrastructure-as-code repository may create this. Choose one: let the code create it, or do it by hand now and import it later (`tofu import`).
+> - **Planned change:** right today, but a later change replaces or extends it. Read the note first.
 
 ## What each provider owns
-
-> **Do now.**
 
 | Provider | Owns | Why there |
 |---|---|---|
@@ -27,21 +27,33 @@ The platform runs on three providers. This page says what each one is for, the o
 
 ## The order
 
-> **Do now** for rows 0 to 5. **After the first push** for rows 6 to 9, and row 10 after the first deploy.
+What a first deploy needs, steps 0 to 3, 5 and 6, takes about 3.5 to 5 hours. Most of it is steps 1 and 3.
+
+### Before the first push
 
 | Step | What | Where | Takes |
 |---|---|---|---|
-| 0 | Two-factor sign-in on all three accounts, and a budget alert on Google Cloud | GKE §4, Cloudflare §4, GitHub settings | 15 min |
+| 0 | Two-factor sign-in on all three accounts, and a budget alert on Google Cloud | [GKE §4](./gke-cluster-setup.md#4-guard-rails-billing-and-a-budget), [Cloudflare §4](./cloudflare-setup.md#4-secure-the-cloudflare-account), your GitHub account settings | 15 min |
 | 1 | The cluster and its keyless access, through to the laptop-side proof of the provider (the `check` run comes after the first push, step 6; 9.4 is a decision: on the Tunnel, skip its Gateway) | [GKE §1 to §13](./gke-cluster-setup.md) (12.5 belongs to the optional previews row); production can have a project of its own ([GKE §2.4](./gke-cluster-setup.md#24-production-in-its-own-project)) | 60 to 90 min |
 | 2 | The app's secrets: the External Secrets Operator from its pinned chart, one identity and store per namespace that reads only its environment's secrets, the secrets in Secret Manager, and the check that dev cannot read production's (the `ExternalSecret`s' own check comes after the first deploy) | [GKE §14](./gke-cluster-setup.md#14-the-apps-secrets-external-secrets-with-secret-manager) | 30 min |
 | 3 | The domains (a production domain per project, one lab domain), the zone baseline, Zero Trust, the tunnel and its connector, the lab Access application, `EDGE_DOMAIN` and the routes, through to the deploy-token check. The tunnel token goes to Secret Manager first, so step 2's External Secrets Operator must be running | [Cloudflare §1 to §11](./cloudflare-setup.md) | 1.5 to 2.5 hours |
 | 4 | Optional, for a site repository only: off-site backups | [Cloudflare §12](./cloudflare-setup.md#12-optional-a-private-r2-bucket-for-off-site-backups) | 15 min |
-| 5 | Set the values of the table below in GitHub. Variables, and the secrets only where the table says so. | GitHub settings | 5 min |
-| 6 | After the first push: a green `deploy-ops` `check` per environment | [GKE §13.3](./gke-cluster-setup.md#133-the-first-check-deploy-ops-check) | 10 min |
-| 7 | After the first push and the settings script: the documentation site on GitHub Pages, and optionally its custom domain | [GitHub Pages §2 to §5](./github-pages-setup.md) | 10 min, plus the certificate |
+| 5 | Create [the release GitHub App](./github-repository-settings.md#the-release-github-app), then set the values of the [tables below](#variables-and-secrets): variables, and secrets only where a table says so. Leave `DEPLOY_ENABLED` unset until the platform rollout. | GitHub settings | 5 min, plus the App |
+
+### After the first push
+
+| Step | What | Where | Takes |
+|---|---|---|---|
+| 6 | [The settings script](./github-repository-settings.md#run-it), then a green `deploy-ops` `check` for dev and qa. Production's waits for the first `v*` tag | [GKE §13.3](./gke-cluster-setup.md#133-the-first-check-deploy-ops-check) | 10 min |
+| 7 | With the settings script run: the documentation site on GitHub Pages, and optionally its custom domain | [GitHub Pages §2 to §5](./github-pages-setup.md) | 10 min, plus the certificate |
 | 8 | Optional: the AI reviewer | [PR-Agent §2 to §8](./pr-agent-setup.md) | 15 min |
-| 9 | After the first push, optional: pull request previews (their wildcard Access application needs the lab domain of step 3) | [GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews), [Cloudflare §9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token), [CI/CD](./ci-cd.md#pull-request-previews) | 30 min |
-| 10 | After the first deploy, optional: the weekly live-drift check, its read-only identity per environment and the `drift-<env>` GitHub environments | [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity), [CI/CD](./ci-cd.md#live-drift) | 20 min |
+| 9 | Optional: pull request previews (their wildcard Access application needs the lab domain of step 3) | [GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews), [Cloudflare §9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token), [CI/CD](./ci-cd.md#pull-request-previews) | 30 min |
+
+### After the first deploy
+
+| Step | What | Where | Takes |
+|---|---|---|---|
+| 10 | Optional: the weekly live-drift check, its read-only identity per environment and the `drift-<env>` GitHub environments | [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity), [CI/CD](./ci-cd.md#live-drift) | 20 min |
 
 Steps 2 and 3 need step 1: the operator and the Tunnel run inside the cluster. Steps 1 and 3 each end with a checklist. Don't start the next step until every check in the previous one passes.
 
@@ -51,44 +63,73 @@ Steps 2 and 3 need step 1: the operator and the Tunnel run inside the cluster. S
 
 This is the single list. Every `vars.*` and `secrets.*` that a template workflow reads is here, and the GKE guide links to it rather than repeating it. "Environment" means a GitHub environment (`dev`, `qa`, `prod`, `preview` if you turn the pull request previews on: it takes the same cluster variables, with its own deployer and provider, and `drift-<env>` if you turn the live-drift check on: its own `DRIFT_WIF_PROVIDER` and `DRIFT_SA`, and a copy of the values its render needs, `EDGE_DOMAIN`, `EDGE_API_HOST` and the four settings among them); "repository" means a repository-wide variable.
 
-| Name | Kind | Scope | Purpose | Comes from |
-|---|---|---|---|---|
-| `GCP_WIF_PROVIDER` | variable or secret | **environment**, all three (same value) | the Workload Identity provider the job logs in through | [GKE §13.1](./gke-cluster-setup.md#131-variables-and-secrets) |
-| `GCP_DEPLOYER_SA` | variable or secret | **environment**, a **different** service account in each | the deployer this environment acts as (`gh-deployer-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`) | [GKE §12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment) |
-| `GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION` | variable or secret | repository; an environment value overrides it | which cluster the environment deploys to | [GKE §13.1](./gke-cluster-setup.md#131-variables-and-secrets) |
-| `DEPLOY_ENABLED` | variable | repository | `true` turns deploys on; unset (the default) skips them, with a notice in the run summary. Set it only after the first successful `check` ([GKE §13.3](./gke-cluster-setup.md#133-the-first-check-deploy-ops-check)), and not before the platform rollout. Switching it off does not stop a run that already exists ([Switching deploys off](#switching-deploys-off)) | you |
-| `DEPLOY_ENVS` | variable | repository | optional comma list without spaces, e.g. `qa,prod`. `dev` always deploys when deploys are enabled; `DEPLOY_ENVS` selects which of `qa` and `prod` also deploy; unset means both. The chain rules still apply | you |
-| `DEPLOY_MODE` | variable | environment | `gke` (the default, Workload Identity Federation) or `kubeconfig` (see below) | you |
-| `DEPLOY_URL` | variable | environment | optional: the URL the environment's deployment record links (its public app URL); GitHub shows it on the run and in the environment's deployment history, with each deploy's status ([Deploy chain](./ci-cd.md#deploy-chain)). Unset records the deployment without a link | you |
-| `KUBECONFIG_B64` | **secret** | environment, only for `DEPLOY_MODE=kubeconfig` | the base64 kubeconfig; the job decodes it into a 0600 file and deletes it | you |
-| `SERVICE_NAME` | variable | repository | the Helm release name (default: `name` in [`project.yaml`](../project.yaml); lowercase letters, digits and `-`, starting with a letter, at most 41 characters; a longer one, up to Helm's 53, or a leading digit only warns) **and** the namespace prefix: the app namespace is `<SERVICE_NAME>-<env>` | you |
-| `DEPLOY_TIMEOUT` | variable | repository | optional: the Helm wait timeout (default `5m`) | you |
-| `HELM_TIMEOUT` | variable | repository | the old name of `DEPLOY_TIMEOUT`: still read, after it, until the next minor release, with no warning in the workflows (`scripts/github-settings.sh` warns when the vars file has it); rename it | you |
-| `HISTORY_KEEP` | variable | repository | optional: the revision count that the `cleanup` report flags (default `5`) | you |
-| `BUILD_ARM64` | variable | repository | optional: `true` also builds each image for linux/arm64, on a native arm runner, and merges it with amd64 into one index; unset builds linux/amd64 only. On a private repository the arm minutes are billed ([details](./github-repository-settings.md#the-vars-file)) | you |
-| `SCORECARD_ENABLED` | variable | repository | optional: set to `false` on a private copy to skip the OpenSSF Scorecard job (it is meant for public repositories); unset by default, which runs it | you |
-| `CODE_SECURITY` | variable | repository | optional: set to `off` only on a private copy without GitHub code security (CodeQL and dependency review skip); unset by default, which runs them | you |
-| `PREVIEWS_ENABLED` | variable | repository | optional: `true` turns on the pull request previews ([CI/CD](./ci-cd.md#pull-request-previews)); unset (the default) skips every preview job | you |
-| `PREVIEW_TTL_DAYS` | variable | repository | optional: the daily sweep removes a preview last deployed this many days ago (default `7`) | you |
-| `EDGE_DOMAIN` | variable or secret | **environment**: `dev`, `qa`, `prod` (and `drift-<env>` when the live-drift check is on) | the zone of that environment's one hostname, composed at deploy time: `<SERVICE_NAME>-<env>.<EDGE_DOMAIN>` for dev and qa, `<SERVICE_NAME>.<EDGE_DOMAIN>` for production. Dev and qa take the lab domain, production its own domain. The committed values keep their placeholder host, so no real domain is committed; unset, the placeholder guard refuses the deploy | [Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings) |
-| `EDGE_API_HOST` | variable | **environment**: `dev`, `qa`, `prod` (and `drift-<env>` when the live-drift check is on, set by hand; a preview reads it too) | optional `api` host, serving the backend's `/api` only; empty (the default) means none | [Cloudflare §9.5](./cloudflare-setup.md#95-optional-the-api-host) |
-| `EDGE_MODE` | variable | **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) | optional: `gateway`, `ingress` or `tunnel`, as `edge.mode`; empty (the default) leaves the committed values | [Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings) |
-| `TRUSTED_PROXY_CIDRS` | variable or secret | **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) | optional: the comma-separated CIDRs of the proxies whose forwarding headers are trusted, as `config.TRUSTED_PROXY_CIDRS` (network form, never `0.0.0.0/0` or `::/0`); empty leaves the committed values | [Security, Client IP](./security.md#client-ip) |
-| `TRUST_CF_CONNECTING_IP` | variable | **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) | optional: `true` or `false`, as `config.TRUST_CF_CONNECTING_IP`; `true` is refused unless `EDGE_MODE` is `tunnel` and `TRUSTED_PROXY_CIDRS` is set | [Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings) |
-| `SECRET_STORE_NAME` | variable | **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) | optional: the name of the environment's `SecretStore`, as `secrets.externalSecret.secretStoreRef.name`; the placeholder `your-secret-store` is refused | [GKE §14.3](./gke-cluster-setup.md#143-a-store-in-each-namespace) |
-| `ALLOW_STATEFUL_REMOVAL` | variable | **environment**: `dev`, `qa`, `prod` | unset, except for one deploy that removes a StatefulSet or a volume claim on purpose: the exact object name, or several separated by commas. Delete it after that deploy, or the next one stops ([Operations runbook](./operations-runbook.md#a-deploy-stops-before-it-would-lose-data)) | you |
-| `ALLOW_SERVICE_ACCOUNT_CHANGE` | variable | **environment**: `dev`, `qa`, `prod` | unset, except for one deploy that moves workloads to another ServiceAccount on purpose: the new account's exact name. Delete it after that deploy, or the next one stops ([Operations runbook](./operations-runbook.md#a-deploy-stops-before-it-would-lose-data)) | you |
-| `PREVIEW_DOMAIN` | variable or secret | environment `preview` | optional: the zone of the previews' hostnames (`<SERVICE_NAME>-pr-<N>.<PREVIEW_DOMAIN>`); unset, previews get no public URL | you |
-| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | **secret** | environment `preview`, with `PREVIEW_DOMAIN` | the Cloudflare Access service token the smoke test sends through the preview's URL | [Cloudflare §9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token) |
-| `DRIFT_ENABLED` | variable | repository | optional: `true` turns on the weekly live-drift check ([CI/CD](./ci-cd.md#live-drift)); unset (the default) skips its drift and report jobs, with a summary line, so no `drift-<env>` environment is ever referenced | [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity) |
-| `DRIFT_WIF_PROVIDER` | variable or secret | environment `drift-<env>` (you create it; optional) | the live-drift provider of that environment (`github-oidc-drift-<env>`); unset, the weekly drift run skips the environment with a summary line ([CI/CD](./ci-cd.md#live-drift)) | [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity) |
-| `DRIFT_SA` | variable or secret | environment `drift-<env>`, a **different** service account in each | the read-only drift reader it acts as (`gh-drift-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`) | [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity) |
-| `PR_AGENT_ENABLED` | variable | repository | optional: `true` turns on the advisory AI reviewer, PR-Agent ([CI/CD](./ci-cd.md#ai-pull-request-review)); unset (the default) skips it | [PR-Agent §4](./pr-agent-setup.md#4-turn-it-on) |
-| `ANTHROPIC_KEY` | **secret** | environment `ai-review` (you create it), only with `PR_AGENT_ENABLED` | the model provider's API key PR-Agent reviews with; give it a spend limit | [PR-Agent §2 and §3](./pr-agent-setup.md#3-the-ai-review-environment-and-its-secret) |
-| `RELEASE_APP_ID` | variable | repository | the release GitHub App's ID: [`release-please.yml`](../.github/workflows/release-please.yml) mints its token with it, and the `release-tags` ruleset names it as the one actor that may create a `v*` tag. Unset skips release-please, with a notice | [The release GitHub App](./github-repository-settings.md#the-release-github-app) |
-| `RELEASE_APP_PRIVATE_KEY` | **secret** | environment `release` | the release GitHub App's private key | [The release GitHub App](./github-repository-settings.md#the-release-github-app) |
-| GitHub Pages, Source: GitHub Actions, and the `github-pages` environment | setting | repository | the documentation site's deploy ([`docs-site.yml`](../.github/workflows/docs-site.yml)); no variable or secret: the deploy reads the address from Pages and proves itself with the run's OIDC token | [GitHub Pages §2 and §3](./github-pages-setup.md#2-turn-pages-on-with-source-github-actions) |
-| `GITHUB_TOKEN` | secret | automatic | the workflow token; you set nothing | GitHub |
+### For a deploy and a release
+
+| Name | Purpose | Where to set it |
+|---|---|---|
+| `GCP_WIF_PROVIDER` | the Workload Identity provider the job logs in through. Comes from [GKE §13.1](./gke-cluster-setup.md#131-variables-and-secrets). | variable or secret, **environment**, all three (same value) |
+| `GCP_DEPLOYER_SA` | the deployer this environment acts as (`gh-deployer-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`). Comes from [GKE §12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment). | variable or secret, **environment**, a **different** service account in each |
+| `GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION` | which cluster the environment deploys to. Comes from [GKE §13.1](./gke-cluster-setup.md#131-variables-and-secrets). | variable or secret, repository; an environment value overrides it |
+| `DEPLOY_ENABLED` | `true` turns deploys on; unset (the default) skips them, with a notice in the run summary. Set it only after the first successful `check` ([GKE §13.3](./gke-cluster-setup.md#133-the-first-check-deploy-ops-check)), and not before the platform rollout. Switching it off does not stop a run that already exists ([Switching deploys off](#switching-deploys-off)). | variable, repository |
+| `EDGE_DOMAIN` | the zone of that environment's one hostname, composed at deploy time: `<SERVICE_NAME>-<env>.<EDGE_DOMAIN>` for dev and qa, `<SERVICE_NAME>.<EDGE_DOMAIN>` for production. Dev and qa take the lab domain, production its own domain. The committed values keep their placeholder host, so no real domain is committed; unset, the placeholder guard refuses the deploy. Comes from [Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings). | variable or secret, **environment**: `dev`, `qa`, `prod` (and `drift-<env>` when the live-drift check is on) |
+| `RELEASE_APP_ID` | the release GitHub App's ID: [`release-please.yml`](../.github/workflows/release-please.yml) mints its token with it, and the `release-tags` ruleset names it as the one actor that may create a `v*` tag. Unset skips release-please, with a notice. Comes from [The release GitHub App](./github-repository-settings.md#the-release-github-app). | variable, repository |
+| `RELEASE_APP_PRIVATE_KEY` | the release GitHub App's private key. Comes from [The release GitHub App](./github-repository-settings.md#the-release-github-app). | **secret**, environment `release` |
+| GitHub Pages, Source: GitHub Actions, and the `github-pages` environment | the documentation site's deploy ([`docs-site.yml`](../.github/workflows/docs-site.yml)); no variable or secret: the deploy reads the address from Pages and proves itself with the run's OIDC token. Comes from [GitHub Pages §2 and §3](./github-pages-setup.md#2-turn-pages-on-with-source-github-actions). | setting, repository |
+| `GITHUB_TOKEN` | the workflow token; you set nothing. | secret, automatic |
+
+### The edge
+
+| Name | Purpose | Where to set it |
+|---|---|---|
+| `EDGE_API_HOST` | optional `api` host, serving the backend's `/api` only; empty (the default) means none. Comes from [Cloudflare §9.5](./cloudflare-setup.md#95-optional-the-api-host). | variable, **environment**: `dev`, `qa`, `prod` (and `drift-<env>` when the live-drift check is on, set by hand; a preview reads it too) |
+| `EDGE_MODE` | optional: `gateway`, `ingress` or `tunnel`, as `edge.mode`; empty (the default) leaves the committed values. Comes from [Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings). | variable, **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) |
+| `TRUSTED_PROXY_CIDRS` | optional: the comma-separated CIDRs of the proxies whose forwarding headers are trusted, as `config.TRUSTED_PROXY_CIDRS` (network form, never `0.0.0.0/0` or `::/0`); empty leaves the committed values. Comes from [Security, Client IP](./security.md#client-ip). | variable or secret, **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) |
+| `TRUST_CF_CONNECTING_IP` | optional: `true` or `false`, as `config.TRUST_CF_CONNECTING_IP`; `true` is refused unless `EDGE_MODE` is `tunnel` and `TRUSTED_PROXY_CIDRS` is set. Comes from [Cloudflare §9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings). | variable, **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) |
+
+### Pull request previews
+
+| Name | Purpose | Where to set it |
+|---|---|---|
+| `PREVIEWS_ENABLED` | optional: `true` turns on the pull request previews ([CI/CD](./ci-cd.md#pull-request-previews)); unset (the default) skips every preview job. | variable, repository |
+| `PREVIEW_TTL_DAYS` | optional: the daily sweep removes a preview last deployed this many days ago (default `7`). | variable, repository |
+| `PREVIEW_DOMAIN` | optional: the zone of the previews' hostnames (`<SERVICE_NAME>-pr-<N>.<PREVIEW_DOMAIN>`); unset, previews get no public URL. | variable or secret, environment `preview` |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | the Cloudflare Access service token the smoke test sends through the preview's URL. Comes from [Cloudflare §9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token). | **secret**, environment `preview`, with `PREVIEW_DOMAIN` |
+
+### The weekly drift check
+
+| Name | Purpose | Where to set it |
+|---|---|---|
+| `DRIFT_ENABLED` | optional: `true` turns on the weekly live-drift check ([CI/CD](./ci-cd.md#live-drift)); unset (the default) skips its drift and report jobs, with a summary line, so no `drift-<env>` environment is ever referenced. Comes from [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity). | variable, repository |
+| `DRIFT_WIF_PROVIDER` | the live-drift provider of that environment (`github-oidc-drift-<env>`); unset, the weekly drift run skips the environment with a summary line ([CI/CD](./ci-cd.md#live-drift)). Comes from [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity). | variable or secret, environment `drift-<env>` (you create it; optional) |
+| `DRIFT_SA` | the read-only drift reader it acts as (`gh-drift-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`). Comes from [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity). | variable or secret, environment `drift-<env>`, a **different** service account in each |
+
+### The AI reviewer
+
+| Name | Purpose | Where to set it |
+|---|---|---|
+| `PR_AGENT_ENABLED` | optional: `true` turns on the advisory AI reviewer, PR-Agent ([CI/CD](./ci-cd.md#ai-pull-request-review)); unset (the default) skips it. Comes from [PR-Agent §4](./pr-agent-setup.md#4-turn-it-on). | variable, repository |
+| `ANTHROPIC_KEY` | the model provider's API key PR-Agent reviews with; give it a spend limit. Comes from [PR-Agent §2 and §3](./pr-agent-setup.md#3-the-ai-review-environment-and-its-secret). | **secret**, environment `ai-review` (you create it), only with `PR_AGENT_ENABLED` |
+
+### Other options
+
+| Name | Purpose | Where to set it |
+|---|---|---|
+| `DEPLOY_ENVS` | optional comma list without spaces, e.g. `qa,prod`. `dev` always deploys when deploys are enabled; `DEPLOY_ENVS` selects which of `qa` and `prod` also deploy; unset means both. The chain rules still apply. | variable, repository |
+| `DEPLOY_MODE` | `gke` (the default, Workload Identity Federation) or `kubeconfig` (see below). | variable, environment |
+| `DEPLOY_URL` | optional: the URL the environment's deployment record links (its public app URL); GitHub shows it on the run and in the environment's deployment history, with each deploy's status ([Deploy chain](./ci-cd.md#deploy-chain)). Unset records the deployment without a link. | variable, environment |
+| `KUBECONFIG_B64` | the base64 kubeconfig; the job decodes it into a 0600 file and deletes it. | **secret**, environment, only for `DEPLOY_MODE=kubeconfig` |
+| `SERVICE_NAME` | the Helm release name (default: `name` in [`project.yaml`](../project.yaml); lowercase letters, digits and `-`, starting with a letter, at most 41 characters; a longer one, up to Helm's 53, or a leading digit only warns) **and** the namespace prefix: the app namespace is `<SERVICE_NAME>-<env>`. | variable, repository |
+| `DEPLOY_TIMEOUT` | optional: the Helm wait timeout (default `5m`). | variable, repository |
+| `HELM_TIMEOUT` | the old name of `DEPLOY_TIMEOUT`: still read, after it, until the next minor release, with no warning in the workflows (`scripts/github-settings.sh` warns when the vars file has it); rename it. | variable, repository |
+| `HISTORY_KEEP` | optional: the revision count that the `cleanup` report flags (default `5`). | variable, repository |
+| `BUILD_ARM64` | optional: `true` also builds each image for linux/arm64, on a native arm runner, and merges it with amd64 into one index; unset builds linux/amd64 only. On a private repository the arm minutes are billed ([details](./github-repository-settings.md#the-vars-file)). | variable, repository |
+| `SCORECARD_ENABLED` | optional: set to `false` on a private copy to skip the OpenSSF Scorecard job (it is meant for public repositories); unset by default, which runs it. | variable, repository |
+| `CODE_SECURITY` | optional: set to `off` only on a private copy without GitHub code security (CodeQL and dependency review skip); unset by default, which runs them. | variable, repository |
+| `SECRET_STORE_NAME` | optional: the name of the environment's `SecretStore`, as `secrets.externalSecret.secretStoreRef.name`; the placeholder `your-secret-store` is refused. Comes from [GKE §14.3](./gke-cluster-setup.md#143-a-store-in-each-namespace). | variable, **environment**: `dev`, `qa`, `prod` (and `drift-<env>`, the same value) |
+| `ALLOW_STATEFUL_REMOVAL` | unset, except for one deploy that removes a StatefulSet or a volume claim on purpose: the exact object name, or several separated by commas. Delete it after that deploy, or the next one stops ([Operations runbook](./operations-runbook.md#a-deploy-stops-before-it-would-lose-data)). | variable, **environment**: `dev`, `qa`, `prod` |
+| `ALLOW_SERVICE_ACCOUNT_CHANGE` | unset, except for one deploy that moves workloads to another ServiceAccount on purpose: the new account's exact name. Delete it after that deploy, or the next one stops ([Operations runbook](./operations-runbook.md#a-deploy-stops-before-it-would-lose-data)). | variable, **environment**: `dev`, `qa`, `prod` |
+
+### How the workflows read them
 
 Google Cloud needs no credential secret: GitHub Actions logs in with a short-lived token through Workload Identity Federation. A job reads its environment's values only after the environment's branch policy (and, for `prod`, its approval) has passed.
 
@@ -163,8 +204,6 @@ Sources: [Managing environments for deployment](https://docs.github.com/en/actio
 
 ## The principles the guides follow
 
-> **Do now.**
-
 These are the rules the guides apply. The pipeline will follow the same ones.
 
 - **No long-lived credentials where a keyless option exists.** GitHub logs in to Google Cloud with OIDC, and no service-account key is ever created.
@@ -184,15 +223,12 @@ These are the rules the guides apply. The pipeline will follow the same ones.
 
 ## After the setup
 
-> **Planned changes.**
-
-Deploys stay off until the platform rollout. The work between now and then, in order:
+Deploys stay off until the platform rollout. The namespaces and the deployer rights exist already: an admin applied the bootstrap in step 1 ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)). The work between now and then, in order:
 
 1. **The first push** of the code to the empty repository.
-2. **The settings script:** the `main` ruleset and a `v*` tag ruleset, the environments and their branch policies, the repository variables, the Actions policy, and the release GitHub App with its one-time steps ([The release GitHub App](./github-repository-settings.md#the-release-github-app)).
-3. **The namespace and RBAC bootstrap:** the namespaces (with Pod Security labels, quota and LimitRange) and the deployer RBAC for each environment, rendered by `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml` and applied by an admin ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)). Don't create the namespaces by hand.
-4. **A green `check`** for each environment ([GKE §13.3](./gke-cluster-setup.md#133-the-first-check-deploy-ops-check)); production's runs from the first `v*` tag.
-5. **The image pull secret** in each app namespace, if your GHCR images are private ([GKE §13.4](./gke-cluster-setup.md#134-an-image-pull-secret-for-private-ghcr-images)).
-6. **The platform rollout:** set `DEPLOY_ENABLED=true`, deploy dev, then qa, then production; close the public cluster endpoint.
+2. **The settings script:** the `main` ruleset and a `v*` tag ruleset, the environments and their branch policies, the repository variables, and the Actions policy. It needs the release GitHub App of step 5.
+3. **A green `check`** for each environment ([GKE §13.3](./gke-cluster-setup.md#133-the-first-check-deploy-ops-check)); production's runs from the first `v*` tag.
+4. **The image pull secret** in each app namespace, if your GHCR images are private ([GKE §13.4](./gke-cluster-setup.md#134-an-image-pull-secret-for-private-ghcr-images)).
+5. **The platform rollout:** set `DEPLOY_ENABLED=true`, deploy dev, then qa, then production; close the public cluster endpoint.
 
 A site pipeline can follow the template's.

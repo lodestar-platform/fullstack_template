@@ -17,7 +17,6 @@ DOC = REPO / "wiki" / "github-repository-settings.md"
 SCRIPT = REPO / "scripts" / "github-settings.sh"
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
 CI_OK_MAX_TIMEOUT_MINUTES = 10
-MIN_TABLE_CELLS = 3  # a variable row: name, "variable", value
 
 
 def _section(heading: str) -> str:
@@ -172,15 +171,23 @@ def _script_list(name: str) -> set[str]:
 
 
 def _table() -> dict[str, str]:
-    """Variable name -> scope cell, from the variables table of platform-setup.md (read only)."""
+    """Variable name -> scope, from the variable tables of platform-setup.md (read only)."""
     text = (REPO / "wiki" / "platform-setup.md").read_text(encoding="utf-8")
     text = text.split("Not wired up yet")[0]
     out: dict[str, str] = {}
-    for row in re.findall(r"^\|(.+)$", text, re.MULTILINE):
-        cells = [c.strip() for c in row.split("|")]
-        if len(cells) >= MIN_TABLE_CELLS and cells[1] in {"variable", "variable or secret"}:
-            for name in re.findall(r"`([A-Z][A-Z0-9_]+)`", cells[0]):
-                out[name] = cells[2]
+    for table in re.findall(r"(?:^\|.*\n)+", text, re.MULTILINE):
+        head, *rows = [[c.strip() for c in row[1:-1].split("|")] for row in table.splitlines()]
+        for cells in rows:
+            if "Where to set it" in head:
+                # "variable or secret, environment ...": the kind, then the scope
+                kind, _, scope = cells[head.index("Where to set it")].partition(", ")
+            elif "Scope" in head:
+                kind, scope = cells[head.index("Kind")], cells[head.index("Scope")]
+            else:
+                break
+            if kind in {"variable", "variable or secret"}:
+                for name in re.findall(r"`([A-Z][A-Z0-9_]+)`", cells[0]):
+                    out[name] = scope
     return out
 
 
