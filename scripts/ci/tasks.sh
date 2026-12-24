@@ -4,13 +4,15 @@
 # Usage: scripts/ci/tasks.sh setup|lint|test-unit|test-integration|test-e2e|docs
 #        scripts/ci/tasks.sh -h | --help
 #
-#   setup             install from the lockfiles: the pinned tools, the backend, the frontends, the docs site
+#   setup             install from the lockfiles: the pinned tools, the backend, the frontends, the docs site. The
+#                     backend's Python is the pinned one; with CI=true it is the job's own (python on PATH)
 #   lint              every linter and formatter check; changes no tracked file
 #   test-unit         backend unit tests and Vitest; no network, no cluster
 #   test-integration  integration tests on SQLite; on PostgreSQL too, with the contract tests, when
 #                     TEST_DATABASE_URL names one (needed when CI=true)
 #   test-e2e          end-to-end, live and Playwright tests against a running stack: PUBLIC_PORT (required),
-#                     PUBLIC_HOST (loopback only), BACKEND_PORT, FRONTEND_KIND (nextjs, the default, or astro)
+#                     PUBLIC_HOST (loopback only), BACKEND_PORT, FRONTEND_PORT (default PUBLIC_PORT), FRONTEND_KIND
+#                     (nextjs, the default, or astro); the in-process tests use TEST_DATABASE_URL (needed when CI=true)
 #   docs              build the docs site project.yaml lists and check it
 #
 # The frontends and the docs site are those of project.yaml. JUnit and coverage files and the site go below
@@ -41,6 +43,9 @@ part() {
 }
 
 left_out() { echo "== $1: left out: $2"; }
+
+# pnpm with its state inside the repository, as in the Makefile's PNPM.
+pnpm() { XDG_STATE_HOME="${root}/.tools/pnpm/state" command pnpm "$@"; }
 
 # in_dir DIR COMMAND...
 in_dir() (
@@ -73,9 +78,17 @@ frontend_install() {
 }
 
 task_setup() {
-  part "pinned tools" scripts/tools.sh install uv pnpm squawk helm4 helm-unittest yq jq node promtool crd-sources
-  part "uv.lock is current" uv lock --check
-  part "backend dependencies" env UV_PYTHON_DOWNLOADS=never uv sync --locked
+  local tools=(uv pnpm squawk helm4 helm-unittest yq jq node promtool crd-sources)
+  [[ "${CI:-}" == true ]] || tools+=(python)
+  part "pinned tools" scripts/tools.sh install "${tools[@]}"
+  if [[ "${CI:-}" == true ]]; then
+    # The job's interpreter, as in the setup-backend action.
+    part "uv.lock is current" uv lock --check --python "${job_python}"
+    part "backend dependencies" env UV_PYTHON_DOWNLOADS=never uv sync --locked --python "${job_python}"
+  else
+    # make python-install-dev: the locked set on the pinned Python.
+    part "backend dependencies" make python-install-dev
+  fi
   local dir
   for dir in ${frontends} ${docs_site}; do
     part "${dir} dependencies" frontend_install "${dir}"
@@ -97,18 +110,29 @@ task_lint() {
   [[ -n "${frontends}" ]] || left_out "frontend lint" "project.yaml lists no frontend"
 }
 
+no_coverage_script() {
+  fail "$1/package.json has no test:coverage script, so its coverage gate would not run"
+  return 1
+}
+
 task_test_unit() {
   part "backend unit tests" reported test-results/junit-unit.xml "${out}/junit/unit.xml" \
     reported coverage.xml "${out}/coverage/backend.xml" make unit-test
   local dir
   for dir in ${frontends}; do
-    if has_script "${dir}" test:coverage; then
+    # The Next.js suite has a coverage gate, so there it may not be missing.
+    if [[ "${dir}" == frontend-nextjs ]] || has_script "${dir}" test:coverage; then
       part "${dir} unit tests" reported "${dir}/test-results/junit.xml" "${out}/junit/${dir}-unit.xml" \
         in_dir "${dir}" pnpm run test:unit
-      part "${dir} whole suite with coverage" reported "${dir}/test-results/junit-coverage.xml" \
-        "${out}/junit/${dir}-coverage.xml" reported "${dir}/coverage" "${out}/coverage/${dir}" \
-        in_dir "${dir}" pnpm run test:coverage
+      if has_script "${dir}" test:coverage; then
+        part "${dir} whole suite with coverage" reported "${dir}/test-results/junit-coverage.xml" \
+          "${out}/junit/${dir}-coverage.xml" reported "${dir}/coverage" "${out}/coverage/${dir}" \
+          in_dir "${dir}" pnpm run test:coverage
+      else
+        part "${dir} coverage gate" no_coverage_script "${dir}"
+      fi
     else
+      left_out "${dir} coverage gate" "package.json has no test:coverage script"
       mkdir -p "${out}/junit"
       part "${dir} unit tests" in_dir "${dir}" pnpm run test:unit --reporter default --reporter junit \
         "--outputFile=${root}/${out}/junit/${dir}-unit.xml"
@@ -128,14 +152,20 @@ postgres_tests() (
     make integration-test "INTEGRATION_JUNIT=${out}/junit/integration-postgres.xml"
 )
 
-task_test_integration() {
+# database_url LEFT_OUT — refuses a TEST_DATABASE_URL that is not PostgreSQL's, and an unset one with CI=true.
+# The URL holds a password, so it is never printed.
+database_url() {
   local url="${TEST_DATABASE_URL:-}"
-  # The URL holds a password, so it is never printed.
   if [[ -n "${url}" && "${url}" != postgresql* ]]; then
     LIB_EXIT=2 die "TEST_DATABASE_URL must be a postgresql+asyncpg:// URL, or unset"
   fi
   [[ -n "${url}" || "${CI:-}" != true ]] ||
-    LIB_EXIT=2 die "CI=true and TEST_DATABASE_URL is unset: the PostgreSQL half may not be left out in CI"
+    LIB_EXIT=2 die "CI=true and TEST_DATABASE_URL is unset: $1 may not be left out in CI"
+}
+
+task_test_integration() {
+  local url="${TEST_DATABASE_URL:-}"
+  database_url "the PostgreSQL half"
   part "integration tests (SQLite)" env TEST_DATABASE_URL= \
     make integration-test "INTEGRATION_JUNIT=${out}/junit/integration-sqlite.xml"
   if [[ -z "${url}" ]]; then
@@ -161,17 +191,22 @@ task_test_e2e() {
   [[ "${host}" == 127.0.0.1 || "${host}" == localhost ]] ||
     LIB_EXIT=2 die "PUBLIC_HOST must be 127.0.0.1 or localhost: the Next.js browser suite reaches no other host"
   [[ "${kind}" =~ ^(nextjs|astro|none)$ ]] || LIB_EXIT=2 die "FRONTEND_KIND is nextjs, astro or none"
+  database_url "the PostgreSQL run of the end-to-end tests"
   export PUBLIC_HOST="${host}" PUBLIC_PORT="${port}" FRONTEND_KIND="${kind}"
+  # The live header tests and the Next.js browser suite find the frontend by it.
+  export FRONTEND_PORT="${FRONTEND_PORT:-${port}}"
   export FRONTEND_ROOT="${FRONTEND_ROOT:-./frontend-nextjs}"
   unset E2E_TARGET_URL E2E_START_SERVER
   mkdir -p "${out}/junit"
+  [[ -n "${TEST_DATABASE_URL:-}" ]] ||
+    left_out "end-to-end tests on PostgreSQL" "TEST_DATABASE_URL is unset, so they run on SQLite"
   part "backend end-to-end tests (in process)" reported test-results/junit-e2e.xml "${out}/junit/e2e.xml" make e2e-test
   part "backend live tests" env "PYTEST_ADDOPTS=--junitxml=${out}/junit/live.xml" make live-test
   for dir in ${frontends}; do
     case "${dir}" in
       frontend-nextjs)
         if [[ "${kind}" == nextjs ]]; then
-          FRONTEND_PORT="${port}" part "${dir} browser tests (axe included)" browser "${dir}" "${dir}-e2e" test:e2e
+          part "${dir} browser tests (axe included)" browser "${dir}" "${dir}-e2e" test:e2e
         else
           left_out "${dir} browser tests against the stack" "the stack serves ${kind} (FRONTEND_KIND)"
           part "${dir} build" in_dir "${dir}" pnpm run build
@@ -227,6 +262,8 @@ esac
   usage >&2; exit 2
 }
 cd "${root}"
+# Before .venv goes on PATH: the interpreter the CI job set up.
+job_python="$(command -v python || command -v python3 || true)"
 export PATH="${root}/.venv/bin:${root}/.tools/bin:${PATH}"
 frontends="$(lib_project_value frontends "${root}/project.yaml")" || exit 2
 docs_site="$(lib_project_value docs_site "${root}/project.yaml")" || exit 2

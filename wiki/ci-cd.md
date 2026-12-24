@@ -194,16 +194,16 @@ Six make targets that run the project's own checks under fixed names, for shared
 
 | Target | Needs | Notes |
 |---|---|---|
-| `make ci-setup` | the network | locked installs only |
+| `make ci-setup` | the network | locked installs only. The backend gets the pinned Python (`make python-install-dev`); with `CI=true`, the job's own `python` |
 | `make ci-lint` | `ci-setup` | changes no tracked file |
-| `make ci-test-unit` | `ci-setup` | no network, no cluster; `test-unit` and `test:coverage` of Next.js both run, as in CI |
+| `make ci-test-unit` | `ci-setup` | no network, no cluster; `test-unit` and `test:coverage` of Next.js both run, as in CI. `frontend-nextjs` without `test:coverage` fails; another frontend without it is named as left out |
 | `make ci-test-integration` | `ci-setup` | SQLite always. `TEST_DATABASE_URL` (PostgreSQL) adds the PostgreSQL run and the contract tests; without it they are named as left out, and with `CI=true` that is an error |
-| `make ci-test-e2e` | a running stack, the Playwright Chromium and its system packages | `PUBLIC_PORT` (required), `PUBLIC_HOST` (loopback only), `BACKEND_PORT`, `FRONTEND_KIND` (`nextjs` or `astro`: the frontend the stack serves). The other frontend's browser tests run on a server of their own |
+| `make ci-test-e2e` | a running stack, the Playwright Chromium and its system packages | `PUBLIC_PORT` (required), `PUBLIC_HOST` (loopback only), `BACKEND_PORT`, `FRONTEND_PORT` (default `PUBLIC_PORT`), `TEST_DATABASE_URL` (PostgreSQL for the in-process tests; without it they run on SQLite and say so, and with `CI=true` that is an error), `FRONTEND_KIND` (`nextjs` or `astro`: the frontend the stack serves). The other frontend's browser tests run on a server of their own |
 | `make ci-docs` | `ci-setup`, the Playwright Chromium | the site goes to `.ci-artifacts/docs/` |
 
 The browser is not installed by any target, because it goes outside the repository: in each frontend and in `docs-site/`, run `pnpm exec playwright install chromium`.
 
-Today's workflows do not call these targets: no job runs exactly a target's set of commands. The jobs run one tool or suite each, and `OpenAPI drift`, the Next.js and Astro production builds and Lighthouse have no target. [`tests/supply_chain/test_ci_tasks.py`](../tests/supply_chain/test_ci_tasks.py) lists the tests of the jobs and of the targets by test ID and fails when they differ.
+Today's workflows do not call these targets: no job runs exactly a target's set of commands. The jobs run one tool or suite each, and `OpenAPI drift`, the Next.js and Astro production builds, `playwright test --list` and Lighthouse have no target. [`tests/supply_chain/test_ci_tasks.py`](../tests/supply_chain/test_ci_tasks.py) lists the tests of the jobs and of the targets by test ID and fails when they differ.
 
 ## Advisory vs blocking
 

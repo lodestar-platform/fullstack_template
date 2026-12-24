@@ -51,9 +51,11 @@ Command = tuple[str, str, tuple[str, ...]]
 
 STUB = """#!/usr/bin/env bash
 here="${PWD#"$TASKS_ROOT"}"
-printf '%s|%s|%s|%s|%s\\n' "${0##*/}" "${here#/}" "$*" "${TEST_DATABASE_URL:-}" \\
-  "${E2E_TARGET_URL:-}" >>"$TASKS_LOG"
-[[ -z "${TASKS_FAIL:-}" || "${0##*/} $*" != *"$TASKS_FAIL"* ]] || exit 1
+printf '%s|%s|%s|%s|%s|%s|%s\\n' "${0##*/}" "${here#/}" "$*" "${TEST_DATABASE_URL:-}" \\
+  "${E2E_TARGET_URL:-}" "${FRONTEND_PORT:-}" "${XDG_STATE_HOME:-}" >>"$TASKS_LOG"
+call="${here#/} ${0##*/} $*"
+[[ -z "${TASKS_FAIL:-}" || "$call" != *"$TASKS_FAIL"* ]] || exit 1
+[[ -z "${TASKS_NO_REPORT:-}" || "$call" != *"$TASKS_NO_REPORT"* ]] || exit 0
 report() { mkdir -p "$(dirname "$1")" && : >"$1"; }
 case "${0##*/} $*" in
   "make unit-test") report test-results/junit-unit.xml; : >coverage.xml ;;
@@ -178,25 +180,188 @@ def test_the_reports_land_below_ci_artifacts(tree: Path) -> None:
         assert {"junit/frontend-nextjs-unit.xml", "coverage/frontend-nextjs/lcov.info"} <= found
 
 
-def test_a_failing_part_fails_the_target_and_the_other_parts_still_run(tree: Path) -> None:
+NEXT = "frontend-nextjs"
+ASTRO = "frontend-astro"
+# One command of every kind of part of every target: (task, what fails, the part's name, variables).
+FAILURES: list[tuple[str, str, str, dict[str, str]]] = [
+    ("setup", "tools.sh install", "pinned tools", {}),
+    ("setup", "make python-install-dev", "backend dependencies", {}),
+    ("setup", "uv lock", "uv.lock is current", {"CI": "true"}),
+    ("setup", "uv sync", "backend dependencies", {"CI": "true"}),
+    ("setup", "check-pnpm-version", f"{NEXT} dependencies", {}),
+    ("setup", f"{ASTRO} pnpm install", f"{ASTRO} dependencies", {}),
+    ("lint", "make ruff-format-check", "ruff format", {}),
+    ("lint", "make ruff-lint", "ruff lint", {}),
+    ("lint", "make mypy-check", "mypy", {}),
+    ("lint", "make env-docs-check", "env docs", {}),
+    ("lint", "squawk.sh", "squawk (migration SQL)", {}),
+    ("lint", f"{NEXT} pnpm run lint", f"{NEXT} eslint", {}),
+    ("lint", f"{NEXT} pnpm run format-check", f"{NEXT} prettier", {}),
+    ("lint", f"{ASTRO} pnpm run typecheck", f"{ASTRO} type check", {}),
+    ("test-unit", "make unit-test", "backend unit tests", {}),
+    ("test-unit", f"{NEXT} pnpm run test:unit", f"{NEXT} unit tests", {}),
+    ("test-unit", "pnpm run test:coverage", f"{NEXT} whole suite with coverage", {}),
+    ("test-unit", f"{ASTRO} pnpm run test:unit", f"{ASTRO} unit tests", {}),
+    ("test-integration", "integration-sqlite", "integration tests (SQLite)", {}),
+    (
+        "test-integration",
+        "run_migrations",
+        "integration tests (PostgreSQL)",
+        {"TEST_DATABASE_URL": PG},
+    ),
+    (
+        "test-integration",
+        "wait_for_service",
+        "integration tests (PostgreSQL)",
+        {"TEST_DATABASE_URL": PG},
+    ),
+    (
+        "test-integration",
+        "integration-postgres",
+        "integration tests (PostgreSQL)",
+        {"TEST_DATABASE_URL": PG},
+    ),
+    ("test-integration", "make contract-test", "contract tests", {"TEST_DATABASE_URL": PG}),
+    ("test-e2e", "make e2e-test", "backend end-to-end tests (in process)", E2E),
+    ("test-e2e", "make live-test", "backend live tests", E2E),
+    ("test-e2e", f"{NEXT} pnpm run test:e2e", f"{NEXT} browser tests (axe included)", E2E),
+    ("test-e2e", f"{NEXT} pnpm run build", f"{NEXT} build", E2E | {"FRONTEND_KIND": "astro"}),
+    (
+        "test-e2e",
+        "test:a11y",
+        f"{NEXT} accessibility scan (own server)",
+        E2E | {"FRONTEND_KIND": "astro"},
+    ),
+    ("test-e2e", f"{ASTRO} pnpm run build", f"{ASTRO} build", E2E),
+    ("test-e2e", f"{ASTRO} pnpm run test:e2e", f"{ASTRO} browser tests (own server)", E2E),
+    (
+        "test-e2e",
+        "e2e/csp.spec.ts",
+        f"{ASTRO} CSP tests against the stack",
+        E2E | {"FRONTEND_KIND": "astro"},
+    ),
+    ("docs", "pnpm test", "docs site unit tests", {}),
+    ("docs", "docs-site pnpm run build", "docs site build", {}),
+    ("docs", "test:a11y", "docs site accessibility scan", {}),
+    ("docs", "tests/docs_site", "docs site guards", {}),
+]
+
+
+def failed_parts(done: subprocess.CompletedProcess[str]) -> list[str]:
+    (line,) = [ln for ln in done.stderr.splitlines() if " failed: " in ln]
+    return line.split(" failed: ", 1)[1].split(", ")
+
+
+@pytest.mark.parametrize(
+    ("task", "command", "part", "extra"), FAILURES, ids=[f"{f[0]}-{f[1]}" for f in FAILURES]
+)
+def test_a_failing_part_fails_the_target(
+    tree: Path, task: str, command: str, part: str, extra: dict[str, str]
+) -> None:
+    if any(f in command + part and f not in FRONTENDS for f in (NEXT, ASTRO)):
+        pytest.skip("this copy lacks the frontend")
+    done, _ = run(tree, task, TASKS_FAIL=command, **extra)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert part in failed_parts(done)
+
+
+@pytest.mark.parametrize(
+    ("task", "command", "part"),
+    [
+        ("test-unit", "make unit-test", "backend unit tests"),
+        ("test-unit", "pnpm run test:coverage", f"{NEXT} whole suite with coverage"),
+        ("docs", "docs-site pnpm run build", "docs site copy"),
+    ],
+)
+def test_a_passing_command_without_its_report_fails(
+    tree: Path, task: str, command: str, part: str
+) -> None:
+    done, _ = run(tree, task, TASKS_NO_REPORT=command)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert part in failed_parts(done)
+
+
+def test_the_other_parts_still_run_after_a_failure(tree: Path) -> None:
     done, calls = run(tree, "lint", TASKS_FAIL="ruff-lint")
     assert done.returncode == 1, done.stderr
     assert any(c.startswith("make||mypy-check") for c in calls)
     for folder in FRONTENDS:
         assert any(c.startswith(f"pnpm|{folder}|run typecheck") for c in calls)
-    assert "failed: ruff lint" in done.stderr
-    for part in ("ruff format", "ruff lint", "mypy", "env docs", "squawk"):
-        assert part in done.stdout
 
 
-def test_setup_installs_from_the_lockfiles_only(tree: Path) -> None:
-    done, calls = run(tree, "setup")
+@pytest.mark.parametrize("ci", [False, True], ids=["local", "ci"])
+def test_setup_installs_from_the_lockfiles_only(tree: Path, ci: bool) -> None:  # noqa: FBT001
+    # The python on the caller's PATH stands for the one a CI job sets up.
+    job = tree.parent / "job"
+    job.mkdir()
+    (job / "python").symlink_to(tree / ".venv/bin/python")
+    (job / "python3").symlink_to(tree / ".venv/bin/python")
+    extra = {"PATH": f"{job}{os.pathsep}{os.environ['PATH']}"} | ({"CI": "true"} if ci else {})
+    done, calls = run(tree, "setup", **extra)
     assert done.returncode == 0, done.stderr
-    assert any(c.startswith("uv||lock --check") for c in calls)
-    assert any(c.startswith("uv||sync --locked") for c in calls)
+    (tools,) = [c.split("|")[2] for c in calls if c.startswith("tools.sh|")]
+    assert ("python" in tools.split()) is not ci
+    backend = [c.split("|")[2] for c in calls if c.startswith(("uv|", "make|"))]
+    if ci:
+        lock, sync = backend
+        assert lock == f"lock --check --python {job / 'python'}"
+        assert sync == f"sync --locked --python {job / 'python'}"
+    else:
+        assert backend == ["python-install-dev"]
     installs = [c for c in calls if c.startswith("pnpm|")]
     assert installs
     assert all("|install --frozen-lockfile|" in c for c in installs)
+
+
+def test_pnpm_keeps_its_state_in_the_repository(tree: Path) -> None:
+    calls = [c for task in ("setup", "lint", "test-unit", "docs") for c in run(tree, task)[1]]
+    states = {c.split("|")[6] for c in calls if c.startswith("pnpm|")}
+    assert states == {f"{tree}/.tools/pnpm/state"}
+
+
+@pytest.mark.parametrize("given", [None, "3100"], ids=["from the address", "given"])
+def test_the_live_tests_get_the_frontends_port(tree: Path, given: str | None) -> None:
+    extra = E2E | {"PUBLIC_PORT": "3005"} | ({"FRONTEND_PORT": given} if given else {})
+    done, calls = run(tree, "test-e2e", **extra)
+    assert done.returncode == 0, done.stderr
+    (live,) = [c for c in calls if c.startswith("make||live-test|")]
+    assert live.split("|")[5] == (given or "3005")
+
+
+def test_e2e_in_process_uses_postgresql_when_given_and_says_when_not(tree: Path) -> None:
+    done, calls = run(tree, "test-e2e", **E2E)
+    assert done.returncode == 0, done.stderr
+    assert "end-to-end tests on PostgreSQL: left out" in done.stdout
+    done, calls = run(tree, "test-e2e", TEST_DATABASE_URL=PG, CI="true", **E2E)
+    assert done.returncode == 0, done.stderr
+    assert "left out: TEST_DATABASE_URL" not in done.stdout
+    assert any(c.startswith(f"make||e2e-test|{PG}|") for c in calls)
+    assert "hidden-word" not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    "extra", [{"CI": "true"}, {"TEST_DATABASE_URL": "sqlite+aiosqlite:///x.db"}], ids=["ci", "url"]
+)
+def test_e2e_refuses_a_missing_or_wrong_database_in_ci(tree: Path, extra: dict[str, str]) -> None:
+    done, calls = run(tree, "test-e2e", **E2E, **extra)
+    assert done.returncode == 2  # noqa: PLR2004
+    assert "TEST_DATABASE_URL" in done.stderr
+    assert calls == []
+
+
+@pytest.mark.parametrize("folder", FRONTENDS)
+def test_a_missing_coverage_script_is_never_silent(tree: Path, folder: str) -> None:
+    file = tree / folder / "package.json"
+    package = json.loads(file.read_text("utf-8"))
+    package["scripts"].pop("test:coverage", None)
+    file.write_text(json.dumps(package, indent=2), "utf-8")
+    done, _ = run(tree, "test-unit")
+    if folder == NEXT:
+        assert done.returncode == 1
+        assert f"{folder} coverage gate" in failed_parts(done)
+    else:
+        assert done.returncode == 0, done.stderr
+        assert f"{folder} coverage gate: left out" in done.stdout
 
 
 def test_without_postgresql_the_half_is_named_as_left_out(tree: Path) -> None:
@@ -204,7 +369,7 @@ def test_without_postgresql_the_half_is_named_as_left_out(tree: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert "left out" in done.stdout
     assert [c for c in calls if c.startswith("make|")] == [
-        "make||integration-test INTEGRATION_JUNIT=.ci-artifacts/junit/integration-sqlite.xml||"
+        "make||integration-test INTEGRATION_JUNIT=.ci-artifacts/junit/integration-sqlite.xml||||"
     ]
 
 
@@ -385,6 +550,42 @@ def compare(root: Path, target: str, *, javascript: bool) -> None:
     assert not own - jobs, f"{target} runs what no job does: {sorted(own - jobs)[:20]}"
 
 
+# The jobs that lint, and what in their run lines is not a lint command.
+LINT_JOBS = {
+    "reusable-backend.yml": ["lint"],
+    "reusable-frontend.yml": ["eslint", "prettier", "type-check"],
+    "reusable-frontend-astro.yml": ["checks"],
+}
+NOT_LINT = ("scripts/tools.sh install ", "pnpm run test:unit", "pnpm run build")
+
+
+def lint_command(tool: str, folder: str, words: list[str]) -> tuple[str, str, str]:
+    if tool == "bash":
+        tool, words = words[0].rsplit("/", 1)[-1], words[1:]
+    return (tool, folder, " ".join(words))
+
+
+def test_ci_lint_runs_the_commands_of_the_lint_jobs(tree: Path) -> None:
+    jobs = set()
+    for name, ids_ in LINT_JOBS.items():
+        if not (ROOT / ".github/workflows" / name).is_file():
+            continue
+        for job in ids_:
+            for step in workflow(name)["jobs"][job]["steps"]:
+                folder = step.get("working-directory", "")
+                for line in str(step.get("run", "")).splitlines():
+                    if line.strip() and not line.strip().startswith(NOT_LINT):
+                        tool, *words = shlex.split(line)
+                        jobs.add(lint_command(tool, folder, words))
+    done, calls = run(tree, "lint")
+    assert done.returncode == 0, done.stderr
+    own = set()
+    for call in calls:
+        tool, folder, args, *_ = call.split("|")
+        own.add(lint_command(tool, folder, args.split()))
+    assert own == jobs
+
+
 @pytest.mark.parametrize(
     "target", ["ci-test-unit", "ci-test-integration", "ci-test-e2e", "ci-docs"]
 )
@@ -394,10 +595,10 @@ def test_the_python_tests_are_those_of_the_jobs(tree: Path, target: str) -> None
 
 @pytest.mark.parametrize("target", ["ci-test-unit", "ci-test-e2e", "ci-docs"])
 def test_the_frontend_tests_are_those_of_the_jobs(tree: Path, target: str) -> None:
-    missing = [f for f in (*FRONTENDS, "docs-site") if not (ROOT / f / "node_modules").is_dir()]
-    if missing:
+    # The docs site is compared by its files, so that target needs nothing installed.
+    missing = [f for f in FRONTENDS if not (ROOT / f / "node_modules").is_dir()]
+    if target != "ci-docs" and missing:
         # The openapi-drift job sets the variable: its folders are installed, so no silent skip.
-        assert not os.environ.get("REQUIRE_FRONTEND_LISTS") or missing == ["docs-site"], missing
-        if target == "ci-docs" or missing != ["docs-site"]:
-            pytest.skip(f"not installed: {missing}")
+        assert not os.environ.get("REQUIRE_FRONTEND_LISTS"), missing
+        pytest.skip(f"not installed: {missing}")
     compare(tree, target, javascript=True)

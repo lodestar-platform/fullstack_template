@@ -1299,14 +1299,18 @@ lib_helm_ns() {
 lib_release_name_ok() { [[ "$1" =~ ^[a-z]([-a-z0-9]{0,39}[a-z0-9])?$ ]]; }
 
 # lib_project_read [FILE] — reads project.yaml into LIB_PROJECT_NAME, and for each other key that is present its
-# value into LIB_PROJECT[key] (a list: one word per entry) and its line into LIB_PROJECT_LINE[key].
+# value into LIB_PROJECT_<key> (a list: one word per entry) and its line into LIB_PROJECT_LINE_<key>. Plain
+# variables, not an associative array: declare -g needs bash 4.2 and the library admits 4.0.
 lib_project_read() {
-  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" line key value item items number=0 sq="'"
+  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" line key value item items number=0 sq="'" seen
   local skip='^[[:space:]]*(#.*)?$' after='([[:space:]]+#.*)?[[:space:]]*$'
   local scalar="^(\"[^\"]*\"|${sq}[^${sq}]*${sq}|[^][:space:]\"${sq}#[][^[:space:]\"${sq}#]*)${after}"
   local list="^\\[([^][#]*)\\]${after}" entry='^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$'
   LIB_PROJECT_NAME=""
-  declare -gA LIB_PROJECT=() LIB_PROJECT_LINE=()
+  for key in name profile frontends dockerfiles docs_site; do
+    printf -v "LIB_PROJECT_${key}" '%s' ""
+    printf -v "LIB_PROJECT_LINE_${key}" '%s' ""
+  done
   [[ -f "${file}" && -r "${file}" ]] ||
     LIB_EXIT=2 die "${file}: not found or not readable; it holds the project's name: name: <release name>"
   while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -1316,8 +1320,9 @@ lib_project_read() {
     [[ "${line}" =~ ^(name|profile|frontends|dockerfiles|docs_site):[[:space:]]+(.*)$ ]] ||
       LIB_EXIT=2 die "${file}:${number}: not understood; a line is name, profile, frontends, dockerfiles or docs_site, then a colon and the value"
     key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
-    [[ -z "${LIB_PROJECT_LINE[${key}]:-}" ]] || LIB_EXIT=2 die "${file}:${number}: ${key} is there twice"
-    LIB_PROJECT_LINE[${key}]="${number}"
+    seen="LIB_PROJECT_LINE_${key}"
+    [[ -z "${!seen}" ]] || LIB_EXIT=2 die "${file}:${number}: ${key} is there twice"
+    printf -v "${seen}" '%s' "${number}"
     case "${key}" in
       frontends | dockerfiles)
         [[ "${value}" =~ ${list} ]] || LIB_EXIT=2 die "${file}:${number}: ${key} is a list on one line: [first, second]"
@@ -1335,7 +1340,7 @@ lib_project_read() {
             value="${value#*,}"
           done
         fi
-        LIB_PROJECT[${key}]="${items}"
+        printf -v "LIB_PROJECT_${key}" '%s' "${items}"
         ;;
       *)
         [[ "${value}" =~ ${scalar} ]] || LIB_EXIT=2 die "${file}:${number}: ${key}: not one value"
@@ -1356,7 +1361,7 @@ lib_project_read() {
               LIB_EXIT=2 die "${file}:${number}: docs_site is a folder of the repository"
             ;;
         esac
-        LIB_PROJECT[${key}]="${value}"
+        printf -v "LIB_PROJECT_${key}" '%s' "${value}"
         ;;
     esac
   done <"${file}"
@@ -1375,7 +1380,8 @@ lib_project_value() {
     LIB_EXIT=2 die "lib_project_value: no field ${field}"
   lib_project_read "${file}"
   [[ "${file}" != */* ]] || dir="${file%/*}"
-  if [[ -z "${LIB_PROJECT_LINE[${field}]:-}" ]]; then
+  local at="LIB_PROJECT_LINE_${field}" listed="LIB_PROJECT_${field}"
+  if [[ -z "${!at}" ]]; then
     case "${field}" in
       profile) found=(standard) ;;
       frontends)
@@ -1394,7 +1400,7 @@ lib_project_value() {
       docs_site) [[ ! -f "${dir}/docs-site/package.json" ]] || found=(docs-site) ;;
     esac
   else
-    read -ra found <<<"${LIB_PROJECT[${field}]}"
+    read -ra found <<<"${!listed}"
     for entry in ${found[@]+"${found[@]}"}; do
       case "${field}" in
         frontends | docs_site) path="${dir}/${entry}/package.json" ;;
@@ -1402,7 +1408,7 @@ lib_project_value() {
         *) continue ;;
       esac
       [[ -f "${path}" ]] ||
-        LIB_EXIT=2 die "${file}:${LIB_PROJECT_LINE[${field}]}: ${field}: there is no ${path#"${dir}/"}"
+        LIB_EXIT=2 die "${file}:${!at}: ${field}: there is no ${path#"${dir}/"}"
     done
   fi
   ((${#found[@]} == 0)) || printf '%s\n' "${found[@]}"
