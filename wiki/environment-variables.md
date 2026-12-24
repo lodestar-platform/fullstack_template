@@ -1,6 +1,6 @@
 # Environment Variables
 
-Complete reference for all environment variables used by the service template.
+Complete reference for all environment variables used by the Fullstack template.
 
 ---
 

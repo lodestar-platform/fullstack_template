@@ -1,6 +1,6 @@
 # Conventions
 
-The shared standard for **every** contribution to this service template — this service and every
+The shared standard for **every** contribution to the Fullstack template — this service and every
 future one adopted from it. It is the depth behind the lean mandatory rules in
 [`AGENTS.md`](./AGENTS.md); [`CONTRIBUTING.md`](./CONTRIBUTING.md) is the workflow that applies it.
 

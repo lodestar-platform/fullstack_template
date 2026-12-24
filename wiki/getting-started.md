@@ -2,7 +2,7 @@
 
 In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
 
-Complete guide to setting up, configuring, and running the service template locally and in Kubernetes.
+Complete guide to setting up, configuring, and running the Fullstack template locally and in Kubernetes.
 
 ---
 
