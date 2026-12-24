@@ -1,7 +1,7 @@
 ---
 // What Markdown cannot say, added at build time so it works with any Markdown processor:
 // - each table sits in a named box that can scroll; from three columns on, a phone stacks its rows (data-label names each cell);
-// - a word in an empty column heading, a name for each code box;
+// - a word in an empty column heading, a name for each code box and file tree;
 // - a paragraph that starts with "Check" is marked, with the command under it;
 // - a guide of six or more numbered chapters: its contents list folds, and each chapter ends with a "done" button (Chapters.astro).
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
@@ -21,9 +21,10 @@ const table = (found) => {
   }
   return `<div class="ls-table${none ? ' no-heads' : ''}${stack ? ' stack' : ''}" role="group" aria-label="Table ${(tables += 1)}: ${heading}">${html}</div>`;
 };
-let html = (await Astro.slots.render('default')).replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>|<table[\s>][\s\S]*?<\/table>|<pre(?=[\s>])|<p>(?=<strong>Check\b)/g, (found, title) => {
+let html = (await Astro.slots.render('default')).replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>|<table[\s>][\s\S]*?<\/table>|<pre(?=[\s>])|<starlight-file-tree(?=[\s>])|<p>(?=<strong>Check\b)/g, (found, title) => {
   if (title !== undefined) { heading = plain(title); return found; }
   if (found === '<p>') return '<p class="ls-check">';
+  if (found === '<starlight-file-tree') return `${found} role="group" aria-label="Files: ${heading}"`;
   if (found === '<pre') return `<pre aria-label="Code ${(codes += 1)}: ${heading}"`;
   return table(found);
 });

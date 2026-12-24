@@ -9,6 +9,7 @@ release assets and production.
 
 ```mermaid
 flowchart LR
+  accTitle: The pipeline: from a pull request to main, the release tag and production
   pr["Pull request"] --> ci["ci.yml<br/>CI OK, required"]
   pr -.->|"preview label"| prev["preview.yml<br/>a preview of main-built images"]
   pr -.->|"optional, advisory"| ai["pr-agent.yml<br/>AI review"]

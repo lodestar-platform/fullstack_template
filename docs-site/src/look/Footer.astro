@@ -6,7 +6,7 @@ import brand from 'virtual:look';
 <Default><slot /></Default>
 <div class="ls-foot">{brand.links.map((l) => <a href={l.href}>{l.label}</a>)}</div>
 <script>
-  const boxes = document.querySelectorAll<HTMLElement>('.ls-table, .diagram, .diagram-steps, .expressive-code pre');
+  const boxes = document.querySelectorAll<HTMLElement>('.ls-table, .diagram, .diagram-steps, .expressive-code pre, starlight-file-tree');
   const look = (e: Element) => (e.scrollWidth > e.clientWidth + 1 ? e.setAttribute('tabindex', '0') : e.removeAttribute('tabindex'));
   const watch = new ResizeObserver((all) => all.forEach((x) => look(x.target)));
   // a drawing wider than the screen says so, and starts at its first box
