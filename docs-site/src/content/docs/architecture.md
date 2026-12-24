@@ -15,6 +15,7 @@ API routes.
 
 ```mermaid
 flowchart LR
+  accTitle: The request path: from the browser through the edge to the frontend, the backend and the database
   user(["Browser"])
   subgraph edge["edge.mode: one of three"]
     direction TB
@@ -52,6 +53,7 @@ with OpenID Connect and Cloudflare Access as the production modes.
 
 ```mermaid
 flowchart LR
+  accTitle: The data tier: the migration Job, the backend and the backup CronJob around PostgreSQL
   job["migration Job<br/>one per release revision"] --> db["PostgreSQL"]
   be["backend"] --> db
   db -->|"either"| inc[("in the cluster<br/>postgresql.enabled")]
@@ -70,6 +72,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+  accTitle: Observability: metrics to Prometheus and its rules, logs to the platform collector
   be["backend"] -->|"metrics port only"| scrape["Prometheus Operator, or<br/>Google Managed Prometheus<br/>monitoring.flavour"]
   scrape --> rules["alert and SLO rules<br/>each links the runbook"]
   apps["every container"] -->|"stdout"| logs["the platform's log collector"]

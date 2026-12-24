@@ -163,9 +163,10 @@ mobile-starlight-toc nav { background: var(--sl-color-bg); border-color: var(--l
   .ls-table.stack :is(table, tbody, tr, td) { display: block !important; width: auto; }
   .ls-table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ls-table.stack tr { border-top: 2px solid var(--ls-line); padding-block: 0.6rem; }
-  .ls-table.stack td { border: 0 !important; padding: 0.1rem 0 !important; min-width: 0; } .ls-table.stack td:has(> .ls-cell:empty) { display: none !important; }
-  .ls-table.stack td + td { display: grid !important; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.75rem; }
+  .ls-table.stack td { border: 0 !important; padding: 0.1rem 0 !important; min-width: 0; overflow-wrap: anywhere; } .ls-table.stack td:has(> .ls-cell:empty) { display: none !important; }
+  .ls-table.stack td + td { display: grid !important; grid-template-columns: min(6.5rem, 40%) minmax(0, 1fr); gap: 0.75rem; }
   .ls-table.stack td + td::before { content: attr(data-label); color: var(--ls-dim); font-size: 0.875rem; line-height: 1.7; overflow-wrap: anywhere; }
+  .ls-table.stack .ls-state { white-space: normal; }
   .ls-table.stack td:first-child { font-weight: 600; font-size: 1.0625rem; } .ls-table.stack td[data-number]::before { content: attr(data-label) ' '; } .ls-table.stack td[data-number] > .ls-cell { display: inline; } .ls-table.stack td:empty { display: none !important; }
 }
 
