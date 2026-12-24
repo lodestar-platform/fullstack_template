@@ -4,7 +4,7 @@ description: The request path in each edge mode, with the optional WAF, the data
 ---
 
 Two app images run in every environment: the **frontend**, a Next.js server that renders the pages and serves its
-own static assets, and the **backend**, a FastAPI API in front of PostgreSQL. An optional **WAF** image can sit in
+own static assets (or the static Astro site: [Choosing a frontend](./frontend-choice.md)), and the **backend**, a FastAPI API in front of PostgreSQL. An optional **WAF** image can sit in
 front of the API. One Helm chart deploys them all, and `values.<env>.yaml` holds what differs per environment.
 
 ## The request path
@@ -23,7 +23,7 @@ flowchart LR
     tun["tunnel<br/>Cloudflare edge, then cloudflared"]
   end
   user --> edge
-  edge -->|"/ : pages"| fe["frontend<br/>Next.js server"]
+  edge -->|"/ : pages"| fe["frontend<br/>Next.js server<br/>or static Astro site"]
   edge -->|"/api"| api{"waf.enabled?"}
   fe -->|"server-side API calls"| api
   api -->|"false"| be["backend<br/>FastAPI"]
