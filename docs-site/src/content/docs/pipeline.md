@@ -33,6 +33,8 @@ flowchart LR
   tests use a loopback registry). Nothing they build leaves the runner, and no pull request pushes or signs a release
   image. The only deploy a pull request can start is the opt-in preview, of `main`-built images.
 - **Advisory jobs warn, never block:** the live full-stack suite, the advisory scanners and the optional AI review.
+- **A job can run on your machine first.** `make ci-replay JOB=<job>` replays a CI job locally with act.
+  [Replay a CI job locally](../../../../wiki/ci-cd.md#replay-a-ci-job-locally) also says what a replay cannot show.
 - **The title is the commit.** Merges are squash only, so `pr-title.yml` holds the title to a Conventional Commit,
   which release-please reads later.
 
@@ -44,6 +46,10 @@ flowchart LR
   so a fresh copy stays green. `DEPLOY_ENVS` selects which of qa and prod also deploy.
 - `release-please.yml` updates the release pull request from the titles merged since the last release.
 - `docs-site.yml` publishes this site when its inputs changed.
+
+- **A deploy stops when it would lose data.** Before it changes a release, the deploy checks that no StatefulSet or volume
+  claim of it would disappear, the database's included.
+  [What to do then](../../../../wiki/troubleshooting.md#a-deploy-says-it-would-lose-a-statefulset-or-a-volume-claim).
 
 ## On a release tag
 
