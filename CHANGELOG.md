@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [5.0.0] — 2026-12-24
+
 ### Breaking
 
 - **The Next.js source folder is `frontend-nextjs/`,** beside `frontend-astro/`; it was `frontend/`. Only the
