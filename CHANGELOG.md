@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **`make unit-test` runs four test files at a time** (`pytest-xdist`, a new development dependency). The suite had come close to the CI job's 20-minute limit. `UNIT_WORKERS=<n>` sets the number; `UNIT_WORKERS=0` runs one test after another, as before. **When adopting:** tests in different files now run at the same time, so a test of yours that uses a fixed port or a shared file needs its own.
+
 ### Fixed
 
 - **`scripts/ci/check-secrets.sh` skips `.local/`, the git-ignored scratch folder.** The kind tests make and remove folders there; one that vanished while the check read the tree failed it, so CI could go red at random. **Nothing to do when adopting.**

@@ -54,6 +54,7 @@ dev = [
   "pytest-asyncio",
   "pytest-cov",
   "pytest-watch",
+  "pytest-xdist",
   "schemathesis>=4.33",
   "PyYAML>=6",
   "ruff",
