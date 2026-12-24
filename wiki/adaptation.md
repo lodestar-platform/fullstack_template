@@ -8,6 +8,7 @@ How to adopt the template for your own service.
 
 - [Overview](#overview)
 - [Config-Driven Adoption (Kubernetes)](#config-driven-adoption-kubernetes-deployments)
+- [project.yaml](#projectyaml)
 - [Choosing the Frontend](#choosing-the-frontend)
 - [Configuring Ports](#configuring-ports)
 - [Manual Adaptation](#manual-adaptation)
@@ -126,6 +127,20 @@ skips, and the job succeeds at once with a notice, one short step. Keep both the
 read the job and the test.
 
 ---
+
+## project.yaml
+
+The project's own settings, read by one reader (`scripts/lib/common.sh`, no yq). A line is `key: value`, or for a list `key: [first, second]`. An unknown key or value is refused with its line.
+
+| Key | Value | Without the line |
+|---|---|---|
+| `name` | the release name (required) | |
+| `profile` | `lite`, `standard` or `production` | `standard` |
+| `frontends` | frontend folders, each with a `package.json` | every `frontend-*/` that has one |
+| `dockerfiles` | Dockerfiles, from the repository root | every `Dockerfile*` at the root |
+| `docs_site` | the docs site's folder | `docs-site`, when it has a `package.json` |
+
+A listed entry that does not exist is refused by what reads that list, such as [the task interface](./ci-cd.md#the-task-interface); the commands that read only the name go on.
 
 ## Choosing the Frontend
 

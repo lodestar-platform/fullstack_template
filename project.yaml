@@ -1,3 +1,9 @@
+# The gate profile: lite, standard or production; without the line, standard.
+profile: production
+# The frontend folders, the Dockerfiles and the documentation site's folder. A line left out means what exists.
+frontends: [frontend-nextjs, frontend-astro]
+dockerfiles: [Dockerfile.backend, Dockerfile.frontend, Dockerfile.frontend-astro, Dockerfile.waf]
+docs_site: docs-site
 # The name of this project: the Helm release name the scripts, make and the workflows use when none is
 # given (DEPLOY_RELEASE, or the repository variable SERVICE_NAME in CI). Lowercase letters, digits and -,
 # starting with a letter, at most 41 characters.

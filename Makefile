@@ -5,6 +5,7 @@
     openapi-gen openapi-drift-check env-docs env-docs-check \
     shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
+    ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs \
     test unit-test integration-test e2e-test contract-test live-test unit-test-file unit-test-failed unit-test-html unit-test-report \
     lock-outdated python-toml-check \
     clean \
@@ -130,6 +131,13 @@ help::
 	@echo ""
 	@echo "  lock-outdated            List outdated installed packages (informational)"
 	@echo "  python-toml-check        Check pyproject.toml for syntax validity"
+	@echo ""
+	@echo "  ci-setup                 Task interface: install from the lockfiles (tools, backend, frontends, docs site)"
+	@echo "  ci-lint                  Task interface: every linter and formatter check, changing nothing"
+	@echo "  ci-test-unit             Task interface: unit tests and Vitest, reports under .ci-artifacts/"
+	@echo "  ci-test-integration      Task interface: integration tests (PostgreSQL and contract with TEST_DATABASE_URL)"
+	@echo "  ci-test-e2e              Task interface: end-to-end, live and browser tests (PUBLIC_PORT of a running stack)"
+	@echo "  ci-docs                  Task interface: build and check the docs site into .ci-artifacts/docs/"
 	@echo ""
 	@echo "  clean                    Remove all build, test, cache, and log artifacts"
 	@echo ""
@@ -522,6 +530,20 @@ contract-test:
 
 live-test:
 	$(PYTHON) -m pytest tests/ -m live -o addopts="" -v
+
+# The task interface the shared workflows call (wiki/ci-cd.md): the logic is in scripts/ci/tasks.sh.
+ci-setup:
+	@bash scripts/ci/tasks.sh setup
+ci-lint:
+	@bash scripts/ci/tasks.sh lint
+ci-test-unit:
+	@bash scripts/ci/tasks.sh test-unit
+ci-test-integration:
+	@bash scripts/ci/tasks.sh test-integration
+ci-test-e2e:
+	@bash scripts/ci/tasks.sh test-e2e
+ci-docs:
+	@bash scripts/ci/tasks.sh docs
 
 unit-test-file:
 	@$(PYTHON) -c "import sys; f = '$(FILE)'; sys.exit(0) if f else (print('Usage: make unit-test-file FILE=path/to/file.py [FUNC=function_name]'), sys.exit(1))"

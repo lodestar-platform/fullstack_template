@@ -17,6 +17,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 - [Dev loop](#dev-loop)
 - [Lock and pins](#lock-and-pins)
 - [Tests](#tests)
+- [The CI task interface](#the-ci-task-interface)
 - [Docker Compose](#docker-compose)
 - [Chart checks](#chart-checks)
 - [K8s helpers and the operational scripts](#k8s-helpers-and-the-operational-scripts)
@@ -92,6 +93,19 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make unit-test-file FILE=<path>`, `make unit-test-file FILE=<path> FUNC=<name>` | one file, or one function | [Testing](./testing.md) |
 | `make unit-test-failed` | only the last failed tests | [Testing](./testing.md) |
 | `make unit-test`, `unit-test-html`, `unit-test-report`, `unit-test-report FILE=<path>` | coverage: terminal summary and XML, HTML, line by line, one file | [Testing](./testing.md) |
+
+## The CI task interface
+
+Each runs what the CI jobs run ([what each needs](./ci-cd.md#the-task-interface)); reports go under `.ci-artifacts/`.
+
+| Command | What it does |
+|---|---|
+| `make ci-setup` | install from the lockfiles: the pinned tools, the backend, the frontends, the docs site |
+| `make ci-lint` | ruff, mypy, env docs, squawk, and each frontend's ESLint, Prettier and type check; changes no tracked file |
+| `make ci-test-unit` | backend unit tests and Vitest |
+| `make ci-test-integration` | integration tests on SQLite, and with `TEST_DATABASE_URL` on PostgreSQL with the contract tests |
+| `make ci-test-e2e` | end-to-end, live and Playwright tests against a running stack (`PUBLIC_PORT`) |
+| `make ci-docs` | build and check the docs site `project.yaml` lists |
 
 ## Docker Compose
 
@@ -212,6 +226,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 | Script | Who runs it | By hand |
 |---|---|---|
 | `deploy-env.sh` | CI (`deploy.yml`, `deploy-ops.yml`, `preview.yml`); a person only to render | the whole deploy is driven by environment variables. To see what a deploy would apply, without any cluster call: `SERVICE_NAME=<name> DEPLOY_ENV=<env> CHART_DIR=charts/app DEPLOY_IMAGES=backend,frontend IMAGE_TAG=<tag> DIGESTS='<json>' DEPLOY_TIMEOUT=5m BACKEND_PORT=8000 API_VERSION=v1 DEPLOY_RENDER_ONLY=<file> bash scripts/ci/deploy-env.sh`. The variables are listed in the script's header ([CI/CD, Deploy chain](./ci-cd.md#deploy-chain)); use a workflow run for a real deploy |
+| `tasks.sh` | `make ci-*`; a person may run it | `scripts/ci/tasks.sh setup\|lint\|test-unit\|test-integration\|test-e2e\|docs` ([The task interface](./ci-cd.md#the-task-interface); `-h` prints the usage; exit 1 for a failed part, 2 for misuse) |
 | `release-name.sh` | CI (each job that needs the release name); a person may run it | `scripts/ci/release-name.sh [TREE]` prints `SERVICE_NAME` when set, else `name` of `project.yaml` (of TREE when it has one), and appends it to `$GITHUB_ENV` in CI; exit 2 for the template's placeholder in an adopted repository, or a `SERVICE_NAME` that cannot be a release name; it warns for one over 41 characters |
 | `deploy-verify.sh` | CI (called by `deploy-env.sh`) | `--release`, `--namespace`, `--name`, `--components` (each a lower-case DNS label), with `<COMPONENT>_IMAGE_DIGEST` in the environment; read-only, so a person may run it against a release. It asks every live Pod, waits up to `READY_WAIT_SECONDS` (60) for Ready, and uses `DEPLOY_REQUEST_TIMEOUT_SECONDS` (30) for its short kubectl calls; `-h` prints the usage, misuse is exit 2, a missing tool 127 ([CI/CD, Deploy chain](./ci-cd.md#deploy-chain)) |
 | `preview-cleanup.sh` | CI (`preview.yml`); a person to remove a preview | `SERVICE_NAME=<name> scripts/ci/preview-cleanup.sh --pr <N>`, or `--sweep` with `OPEN_PRS`; `-h` prints the usage and the variables ([Teardown](./teardown.md#delete-a-preview-by-hand)) |

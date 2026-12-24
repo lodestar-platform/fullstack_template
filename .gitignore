@@ -30,6 +30,9 @@ __pycache__/
 # A wildcard, so a copy that renamed its package before 5.0 is covered too.
 /src/*/_version.py
 
+# Reports and the built docs site of the task interface (make ci-*)
+/.ci-artifacts/
+
 # --- Local data, logs and runtime output ---
 /data/
 /logs/

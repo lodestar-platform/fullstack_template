@@ -1,0 +1,185 @@
+"""project.yaml's one reader (lib_project_read and lib_project_value in scripts/lib/common.sh):
+the name, the profile, the frontends, the Dockerfiles and the docs site."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+LIBRARY = ROOT / "scripts" / "lib" / "common.sh"
+FIELDS = ("profile", "frontends", "dockerfiles", "docs_site")
+
+
+def call(command: str, *args: str) -> subprocess.CompletedProcess[str]:
+    script = f'set -Eeuo pipefail; source "{LIBRARY}"; {command}'
+    return subprocess.run(
+        ["bash", "-c", script, "_", *args],  # noqa: S607 - bash from PATH
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": "/usr/bin:/bin", "NO_COLOR": "1", "LIB_TS": "0"},
+    )
+
+
+def value(field: str, file: Path) -> subprocess.CompletedProcess[str]:
+    return call('lib_project_value "$1" "$2"', field, str(file))
+
+
+def project(root: Path, text: str) -> Path:
+    for path in ("frontend-nextjs/package.json", "frontend-astro/package.json"):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text("{}\n", "utf-8")
+    (root / "docs-site").mkdir(exist_ok=True)
+    (root / "docs-site/package.json").write_text("{}\n", "utf-8")
+    for dockerfile in ("Dockerfile.backend", "Dockerfile.waf"):
+        (root / dockerfile).write_text("FROM scratch\n", "utf-8")
+    file = root / "project.yaml"
+    file.write_text(text, "utf-8")
+    return file
+
+
+def read(root: Path, text: str) -> dict[str, list[str]]:
+    file = project(root, text)
+    found = {}
+    for field in FIELDS:
+        done = value(field, file)
+        assert done.returncode == 0, done.stderr
+        found[field] = done.stdout.split()
+    return found
+
+
+def test_a_file_with_only_a_name_is_standard_and_finds_what_exists(tmp_path: Path) -> None:
+    assert read(tmp_path, "name: acme\n") == {
+        "profile": ["standard"],
+        "frontends": ["frontend-astro", "frontend-nextjs"],
+        "dockerfiles": ["Dockerfile.backend", "Dockerfile.waf"],
+        "docs_site": ["docs-site"],
+    }
+
+
+def test_nothing_that_exists_is_nothing_listed(tmp_path: Path) -> None:
+    file = tmp_path / "project.yaml"
+    file.write_text("name: acme\n", "utf-8")
+    for field in ("frontends", "dockerfiles", "docs_site"):
+        done = value(field, file)
+        assert (done.returncode, done.stdout) == (0, ""), done.stderr
+
+
+def test_the_listed_values_are_taken_as_written(tmp_path: Path) -> None:
+    text = (
+        "# c\r\nname: acme\r\nprofile: 'lite' # c\r\nfrontends: [ frontend-nextjs ]\r\n"
+        'dockerfiles: ["Dockerfile.backend"]\r\ndocs_site: docs-site\r\n'
+    )
+    assert read(tmp_path, text) == {
+        "profile": ["lite"],
+        "frontends": ["frontend-nextjs"],
+        "dockerfiles": ["Dockerfile.backend"],
+        "docs_site": ["docs-site"],
+    }
+
+
+def test_an_empty_list_lists_nothing(tmp_path: Path) -> None:
+    found = read(tmp_path, "name: acme\nfrontends: []\ndockerfiles: []\n")
+    assert (found["frontends"], found["dockerfiles"]) == ([], [])
+
+
+@pytest.mark.parametrize("profile", ["lite", "standard", "production"])
+def test_each_profile_is_accepted(tmp_path: Path, profile: str) -> None:
+    assert read(tmp_path, f"name: acme\nprofile: {profile}\n")["profile"] == [profile]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "owner: me",
+        "Profile: lite",
+        "profile: strict",
+        "profile:",
+        "profile: lite extra",
+        "frontends: frontend-nextjs",
+        "frontends:",
+        "  - frontend-nextjs",
+        "frontends: [frontend-nextjs,]",
+        "frontends: [frontend-nextjs frontend-astro]",
+        "frontends: [../x]",
+        "dockerfiles: [/etc/x]",
+        "dockerfiles: [a/../b]",
+        "docs_site: [docs-site]",
+        "docs_site: ..",
+        "name: acme",
+    ],
+)
+def test_an_unknown_key_or_value_is_refused_with_its_line(tmp_path: Path, line: str) -> None:
+    file = project(tmp_path, f"name: acme\n{line}\n")
+    for command in ('lib_project_value profile "$1"', 'lib_project_name "$1"'):
+        done = call(command, str(file))
+        assert (done.returncode, done.stdout) == (2, ""), done.stderr
+        assert f"{file}:2: " in done.stderr
+
+
+def test_a_repeated_key_is_refused(tmp_path: Path) -> None:
+    file = project(tmp_path, "name: acme\nprofile: lite\nprofile: lite\n")
+    done = value("profile", file)
+    assert done.returncode == 2  # noqa: PLR2004
+    assert f"{file}:3: " in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("line", "field"),
+    [
+        ("frontends: [frontend-nextjs, frontend-vue]", "frontends"),
+        ("dockerfiles: [Dockerfile.backend, Dockerfile.none]", "dockerfiles"),
+        ("docs_site: website", "docs_site"),
+    ],
+)
+def test_a_listed_entry_that_does_not_exist_is_refused_with_its_line(
+    tmp_path: Path, line: str, field: str
+) -> None:
+    file = project(tmp_path, f"name: acme\n{line}\n")
+    done = value(field, file)
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+    assert f"{file}:2: " in done.stderr
+    # The name readers do not look at the tree: an operation never stops for a folder.
+    assert call('lib_project_name "$1"', str(file)).stdout == "acme\n"
+
+
+def test_an_unknown_field_is_refused(tmp_path: Path) -> None:
+    assert value("owner", project(tmp_path, "name: acme\n")).returncode == 2  # noqa: PLR2004
+
+
+def test_the_templates_file_is_production_and_lists_what_exists() -> None:
+    if (ROOT / ".template-version").exists():
+        pytest.skip("an adopted copy chooses its own profile")
+    found = {f: value(f, ROOT / "project.yaml").stdout.split() for f in FIELDS}
+    assert found["profile"] == ["production"]
+    assert sorted(found["frontends"]) == sorted(
+        p.parent.name for p in ROOT.glob("frontend-*/package.json")
+    )
+    assert found["dockerfiles"] == sorted(p.name for p in ROOT.glob("Dockerfile*"))
+    assert found["docs_site"] == ["docs-site"]
+
+
+@pytest.mark.skipif(not (ROOT / "frontend-astro").is_dir(), reason="the static frontend is removed")
+def test_removing_the_static_frontend_leaves_no_missing_entry(tmp_path: Path) -> None:
+    # The commands of the page that change project.yaml, run on the template's own file.
+    page = (ROOT / "wiki/frontend-choice.md").read_text("utf-8")
+    block = page.split("<!-- remove-astro -->")[1].split("```")[1]
+    (command,) = re.findall(r"^sed (?:[^\n]*\\\n)*[^\n]* project\.yaml$", block, re.MULTILINE)
+    (tmp_path / "project.yaml").write_text((ROOT / "project.yaml").read_text("utf-8"), "utf-8")
+    subprocess.run(["bash", "-c", command], cwd=tmp_path, check=True)  # noqa: S607
+    for path in (*ROOT.glob("frontend-*/package.json"), *ROOT.glob("Dockerfile*")):
+        if "astro" in str(path):
+            continue
+        target = tmp_path / path.relative_to(ROOT)
+        target.parent.mkdir(exist_ok=True)
+        target.write_text("\n", "utf-8")
+    (tmp_path / "docs-site").mkdir()
+    (tmp_path / "docs-site/package.json").write_text("{}\n", "utf-8")
+    for field in FIELDS:
+        done = value(field, tmp_path / "project.yaml")
+        assert done.returncode == 0, done.stderr
+        assert "astro" not in done.stdout

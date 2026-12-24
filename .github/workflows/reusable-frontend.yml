@@ -83,6 +83,12 @@ jobs:
       # pnpm's settings and the build-script review (the backend job runs it too, but not on a frontend-only change).
       - name: Build-script guard (pnpm-workspace.yaml)
         run: .venv/bin/python -m pytest -p no:cacheprovider tests/supply_chain/test_pnpm_config.py
+      # The make ci-* targets run the same frontend tests as these jobs, listed by test ID (the frontends are
+      # installed here, so nothing is skipped).
+      - name: Task interface guard (the same tests as the jobs)
+        env:
+          REQUIRE_FRONTEND_LISTS: "true"
+        run: .venv/bin/python -m pytest -p no:cacheprovider tests/supply_chain/test_ci_tasks.py -k frontend
 
   # Build runs before the unit tests, as in the original pipeline.
   build:

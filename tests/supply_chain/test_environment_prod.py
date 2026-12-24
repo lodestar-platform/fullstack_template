@@ -231,6 +231,8 @@ KEEP = {
     r'OLD_PROD = "production"': "the old name, still looked for in deployments",
     r"""replace\('"production'""": "the record of the old names, read under the new one",
     r"NODE_ENV": "Node's build mode",
+    r"lite.{1,6}standard.{1,9}production": "the gate profile of project.yaml",
+    r"profile.{1,8}== .{1,3}production": "the gate profile of project.yaml",
     r'\("url", "production", "ok"\)': "the concept: a test parameter named as the argument",
     r"json_schema_extra=\{['\"]?production|['\"]production['\"]: \"|\.get\(\"production\"": (
         "the concept: the key of a setting's production rule"

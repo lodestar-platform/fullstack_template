@@ -1269,9 +1269,14 @@ lib_helm_ns() {
 # The project's name: project.yaml at the repository root, the default release name.
 #   lib_release_name_ok NAME   0 when NAME may be one: lowercase letters, digits and -, starts with a letter, does
 #     not end in -, at most 41 characters. <name>-postgresql names a StatefulSet, which may have 52.
-#   lib_project_name [FILE]    prints the name. A reader of exactly that one-key file, so no caller needs yq:
-#     blank lines, # comments, CRLF endings and `name: value` (bare, "quoted" or 'quoted', then an optional
-#     comment). Anything else, a missing file or a name that may not be one: exit 2, naming the file.
+#   lib_project_read [FILE]    the one reader of project.yaml, so no caller needs yq: blank lines, # comments, CRLF
+#     endings and `key: value` (bare, "quoted" or 'quoted', then an optional comment) or, for a list, `key: [a, b]`.
+#     Keys: name (required), profile (lite, standard, production), frontends, dockerfiles, docs_site. An unknown key
+#     or value, a key twice, a missing file or a name that may not be one: exit 2, naming the file and the line.
+#   lib_project_name [FILE]    prints the name. It does not look at what the other keys list.
+#   lib_project_value FIELD [FILE]  prints FIELD (not name), one entry per line. Absent: profile is standard;
+#     frontends (frontend-*/ with a package.json), dockerfiles (Dockerfile*) and docs_site (docs-site/) are what
+#     exists beside FILE. A listed entry that does not exist there: exit 2.
 #   lib_chart_name [CHART_DIR] prints the chart's name (the top-level name: of its Chart.yaml; no yq). Exit 2,
 #     naming the file, when it cannot.
 #   lib_chart_dir_in ROOT      prints the app chart's folder under ROOT: ROOT/charts/app, else the one other
@@ -1293,26 +1298,120 @@ lib_helm_ns() {
 # ---------------------------------------------------------------------------
 lib_release_name_ok() { [[ "$1" =~ ^[a-z]([-a-z0-9]{0,39}[a-z0-9])?$ ]]; }
 
-lib_project_name() {
-  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" line value name="" number=0 sq="'"
+# lib_project_read [FILE] — reads project.yaml into LIB_PROJECT_NAME, and for each other key that is present its
+# value into LIB_PROJECT_<key> (a list: one word per entry) and its line into LIB_PROJECT_LINE_<key>. Plain
+# variables, not an associative array: declare -g needs bash 4.2 and the library admits 4.0.
+lib_project_read() {
+  local file="${1:-${LIB_REPO_ROOT}/project.yaml}" line key value item items number=0 sq="'" seen
   local skip='^[[:space:]]*(#.*)?$' after='([[:space:]]+#.*)?[[:space:]]*$'
-  local key="^name:[[:space:]]+(\"[^\"]*\"|${sq}[^${sq}]*${sq}|[^[:space:]\"${sq}#]+)${after}"
+  local scalar="^(\"[^\"]*\"|${sq}[^${sq}]*${sq}|[^][:space:]\"${sq}#[][^[:space:]\"${sq}#]*)${after}"
+  local list="^\\[([^][#]*)\\]${after}" entry='^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$'
+  LIB_PROJECT_NAME=""
+  for key in name profile frontends dockerfiles docs_site; do
+    printf -v "LIB_PROJECT_${key}" '%s' ""
+    printf -v "LIB_PROJECT_LINE_${key}" '%s' ""
+  done
   [[ -f "${file}" && -r "${file}" ]] ||
-    LIB_EXIT=2 die "${file}: not found or not readable; it holds the project's name, one line: name: <release name>"
+    LIB_EXIT=2 die "${file}: not found or not readable; it holds the project's name: name: <release name>"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     number=$((number + 1))
     line="${line%$'\r'}"
     [[ ! "${line}" =~ ${skip} ]] || continue
-    [[ -z "${name}" && "${line}" =~ ${key} ]] ||
-      LIB_EXIT=2 die "${file}:${number}: not understood; the file holds one line, name: <release name>"
-    value="${BASH_REMATCH[1]}"
-    case "${value}" in \"* | "${sq}"*) value="${value:1:${#value}-2}" ;; esac
-    lib_release_name_ok "${value}" ||
-      LIB_EXIT=2 die "${file}:${number}: the name must be lowercase letters, digits and -, start with a letter, not end in -, at most 41 characters"
-    name="${value}"
+    [[ "${line}" =~ ^(name|profile|frontends|dockerfiles|docs_site):[[:space:]]+(.*)$ ]] ||
+      LIB_EXIT=2 die "${file}:${number}: not understood; a line is name, profile, frontends, dockerfiles or docs_site, then a colon and the value"
+    key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+    seen="LIB_PROJECT_LINE_${key}"
+    [[ -z "${!seen}" ]] || LIB_EXIT=2 die "${file}:${number}: ${key} is there twice"
+    printf -v "${seen}" '%s' "${number}"
+    case "${key}" in
+      frontends | dockerfiles)
+        [[ "${value}" =~ ${list} ]] || LIB_EXIT=2 die "${file}:${number}: ${key} is a list on one line: [first, second]"
+        value="${BASH_REMATCH[1]}" items=""
+        if [[ -n "${value//[[:space:]]/}" ]]; then
+          while :; do
+            item="${value%%,*}"
+            item="${item#"${item%%[![:space:]]*}"}"
+            item="${item%"${item##*[![:space:]]}"}"
+            case "${item}" in \"*\" | "${sq}"*"${sq}") item="${item:1:${#item}-2}" ;; esac
+            [[ "${item}" =~ ${entry} ]] ||
+              LIB_EXIT=2 die "${file}:${number}: ${key}: an entry is a path in the repository, without spaces or .."
+            items+="${items:+ }${item}"
+            [[ "${value}" == *,* ]] || break
+            value="${value#*,}"
+          done
+        fi
+        printf -v "LIB_PROJECT_${key}" '%s' "${items}"
+        ;;
+      *)
+        [[ "${value}" =~ ${scalar} ]] || LIB_EXIT=2 die "${file}:${number}: ${key}: not one value"
+        value="${BASH_REMATCH[1]}"
+        case "${value}" in \"* | "${sq}"*) value="${value:1:${#value}-2}" ;; esac
+        case "${key}" in
+          name)
+            lib_release_name_ok "${value}" ||
+              LIB_EXIT=2 die "${file}:${number}: the name must be lowercase letters, digits and -, start with a letter, not end in -, at most 41 characters"
+            LIB_PROJECT_NAME="${value}"
+            ;;
+          profile)
+            [[ "${value}" =~ ^(lite|standard|production)$ ]] ||
+              LIB_EXIT=2 die "${file}:${number}: profile is lite, standard or production"
+            ;;
+          docs_site)
+            [[ "${value}" =~ ${entry} ]] ||
+              LIB_EXIT=2 die "${file}:${number}: docs_site is a folder of the repository"
+            ;;
+        esac
+        printf -v "LIB_PROJECT_${key}" '%s' "${value}"
+        ;;
+    esac
   done <"${file}"
-  [[ -n "${name}" ]] || LIB_EXIT=2 die "${file}: no name: line"
-  printf '%s\n' "${name}"
+  [[ -n "${LIB_PROJECT_NAME}" ]] || LIB_EXIT=2 die "${file}: no name: line"
+}
+
+lib_project_name() {
+  lib_project_read "${1:-}"
+  printf '%s\n' "${LIB_PROJECT_NAME}"
+}
+
+lib_project_value() {
+  local field="$1" file="${2:-${LIB_REPO_ROOT}/project.yaml}" dir="." entry path
+  local -a found=()
+  [[ "${field}" =~ ^(profile|frontends|dockerfiles|docs_site)$ ]] ||
+    LIB_EXIT=2 die "lib_project_value: no field ${field}"
+  lib_project_read "${file}"
+  [[ "${file}" != */* ]] || dir="${file%/*}"
+  local at="LIB_PROJECT_LINE_${field}" listed="LIB_PROJECT_${field}"
+  if [[ -z "${!at}" ]]; then
+    case "${field}" in
+      profile) found=(standard) ;;
+      frontends)
+        for path in "${dir}"/frontend-*/package.json; do
+          [[ ! -f "${path}" ]] || {
+            path="${path%/package.json}"
+            found+=("${path##*/}")
+          }
+        done
+        ;;
+      dockerfiles)
+        for path in "${dir}"/Dockerfile*; do
+          [[ ! -f "${path}" ]] || found+=("${path##*/}")
+        done
+        ;;
+      docs_site) [[ ! -f "${dir}/docs-site/package.json" ]] || found=(docs-site) ;;
+    esac
+  else
+    read -ra found <<<"${!listed}"
+    for entry in ${found[@]+"${found[@]}"}; do
+      case "${field}" in
+        frontends | docs_site) path="${dir}/${entry}/package.json" ;;
+        dockerfiles) path="${dir}/${entry}" ;;
+        *) continue ;;
+      esac
+      [[ -f "${path}" ]] ||
+        LIB_EXIT=2 die "${file}:${!at}: ${field}: there is no ${path#"${dir}/"}"
+    done
+  fi
+  ((${#found[@]} == 0)) || printf '%s\n' "${found[@]}"
 }
 
 lib_chart_name() {
