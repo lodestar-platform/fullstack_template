@@ -320,6 +320,15 @@ rule_s95() {
     done < <(code_lines "${f}")
   done
 }
+rule_s96() {
+  # wait as a command, with nothing, a redirection or the next command after it
+  local f line call='^[0-9]+:(.*([;&|(][[:space:]]*|[{][[:space:]]+|[[:space:]](then|do|else|!)[[:space:]]+))?[[:space:]]*wait[[:space:]]*($|[0-9]?>|[;&|}#])'
+  for f in "$@"; do
+    while IFS= read -r line; do
+      echo "${f#"${ROOT}"/}:${line%%:*}: a wait without a pid can spin forever after a signal: name the processes (wait \"\${pids[@]}\")"
+    done < <(code_lines "${f}" | grep -E "${call}")
+  done
+}
 
 # -- the tests ----------------------------------------------------------------------------------------------------------------
 
@@ -333,10 +342,10 @@ run_rule() {
 
 @test "every owned script follows the standard (one line per fault)" {
   local out="" r files f s80=""
-  for r in S01 S02 S03 S10 S12 S40 S54 S82 S91 S92; do
+  for r in S01 S02 S03 S10 S12 S40 S54 S82 S91 S92 S96; do
     out+="$(run_rule "${r}" "${OWNED_RUN}")"$'\n'
   done
-  for r in S01_lib S12 S40 S54 S82 S91; do
+  for r in S01_lib S12 S40 S54 S82 S91 S96; do
     out+="$(run_rule "${r}" "${OWNED_LIB}")"$'\n'
   done
   out+="$(run_rule S95 "${OWNED_READS}")"$'\n'
@@ -490,6 +499,11 @@ bad_good() {
   # S10: a help text that runs on into the set -Eeuo line is a fault
   printf '#!/usr/bin/env bash\n# Usage: p\nset -Eeuo pipefail\nif [ "$1" = --help ]; then sed -n 2,3p "$0"; exit 0; fi\n' >"${d}/p-bad3.sh"
   [[ "$(rule_s10 "${d}/p-bad3.sh")" == *"set - line"* ]]
+  # S96: each line of the bad fixture is a fault
+  printf '%s\n' 'stop() { kill "${p}"; wait 2>/dev/null || true; }' '  wait' 'a && wait || true' '(wait; b)' 'if a; then wait; fi' >"${d}/s96.bad"
+  [ "$(rule_s96 "${d}/s96.bad" | wc -l)" -eq 5 ]
+  printf '%s\n' '#!/usr/bin/env bash' '# wait' 'wait "${pids[@]}" 2>/dev/null || true' 'wait -n' 'wait $!' 'wait_for x' 'log "please wait"' '  wait) cmd_wait ;;' '[[ ${wait} -le 3 ]] || wait=3' 'nap "${wait}"' >"${d}/s96.good"
+  bad_good S96 "${d}/s96.bad" "${d}/s96.good"
 }
 
 # -- the skeleton: scripts/skeleton.sh, read by every rule above and run here against stubs ------------------------------------
