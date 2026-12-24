@@ -1,0 +1,15 @@
+---
+// What works today, what is being built, what is planned; one source for the start page and the roadmap. The marks are the map's.
+import { mark } from './star.mjs';
+const { items, title, more } = Astro.props;
+const Name = title ? 'h3' : 'h2';
+const kinds = [['built', 'Works today', 'built'], ['now', 'Being built', 'now'], ['next', 'Planned', 'planned']];
+---
+
+<section class="ls-road not-content"><div class={title ? 'ls-in' : undefined}>
+  {title && <h2>{title}</h2>}
+  <div class="ls-steps">
+    {kinds.map(([kind, words, m]) => <div class={kind}><Name><Fragment set:html={mark(m)} />{words}</Name><ul>{items.filter((x) => x.state === kind).map((x) => <li>{x.href ? <a href={x.href}>{x.what}</a> : x.what}</li>)}</ul></div>)}
+  </div>
+  {more && <p><a href={more}>See the roadmap</a></p>}
+</div></section>

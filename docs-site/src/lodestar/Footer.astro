@@ -1,0 +1,24 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+import brand from 'virtual:lodestar';
+---
+
+<Default><slot /></Default>
+<div class="ls-foot">{brand.links.map((l) => <a href={l.href}>{l.label}</a>)}</div>
+<script>
+  const boxes = document.querySelectorAll<HTMLElement>('.ls-table, .diagram, .diagram-steps, .expressive-code pre');
+  const look = (e: Element) => (e.scrollWidth > e.clientWidth + 1 ? e.setAttribute('tabindex', '0') : e.removeAttribute('tabindex'));
+  const watch = new ResizeObserver((all) => all.forEach((x) => look(x.target)));
+  // a drawing wider than the screen says so, and starts at its first box
+  document.querySelectorAll<HTMLElement>('.diagram').forEach((d) => {
+    if (d.scrollWidth <= d.clientWidth + 1) return;
+    const seen = [...d.querySelectorAll('g.node')].map((n) => n.getBoundingClientRect()).filter((r) => r.width);
+    const first = seen.sort((a, b) => a.top - b.top || a.left - b.left)[0], own = d.getBoundingClientRect();
+    if (first) d.scrollLeft = first.left + first.width / 2 - own.left - d.clientWidth / 2;
+    const hint = document.createElement('p'); hint.className = 'ls-wide-hint'; hint.textContent = 'The drawing is wider than your screen: swipe it sideways.'; d.after(hint);
+  });
+  // the search field comes later and has only a title: give it a name
+  const search = document.querySelector('#starlight__search');
+  if (search) new MutationObserver((_, me) => { const field = search.querySelector('input'); if (field) { field.setAttribute('aria-label', field.title || 'Search'); me.disconnect(); } }).observe(search, { childList: true, subtree: true });
+  boxes.forEach((b) => watch.observe(b));
+</script>

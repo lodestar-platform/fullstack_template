@@ -1,0 +1,12 @@
+---
+// On a phone the header has no room for the two sites, so the menu opens with them.
+import Default from '@astrojs/starlight/components/Sidebar.astro';
+import brand from 'virtual:lodestar';
+---
+
+{brand.sites.length > 0 && (
+  <nav class="ls-switch" aria-label="Sites in the menu">
+    {brand.sites.map((s) => <a href={s.href} aria-current={s.current ? 'true' : undefined}>{s.label}</a>)}
+  </nav>
+)}
+<Default><slot /></Default>

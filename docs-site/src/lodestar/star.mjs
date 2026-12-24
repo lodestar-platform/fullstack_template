@@ -1,0 +1,8 @@
+// The brand star (planning: skill lodestar-brand-icons) and the two marks of the site: a star is built, a circle is planned.
+export const STAR = '<svg viewBox="152 172 720 720" aria-hidden="true"><path d="M330.0,272.0 Q10.0,532.0 330.0,792.0 Q78.0,532.0 330.0,272.0Z" fill="#F2B84B"/><path d="M694.0,272.0 Q1014.0,532.0 694.0,792.0 Q946.0,532.0 694.0,272.0Z" fill="#F2B84B"/><path d="M345.0,327.0 Q119.0,532.0 345.0,737.0 Q175.0,532.0 345.0,327.0Z" fill="#5ED3E6"/><path d="M679.0,327.0 Q905.0,532.0 679.0,737.0 Q849.0,532.0 679.0,327.0Z" fill="#5ED3E6"/><polygon points="512.0,231.5 464.0,483.5 512.0,531.5" fill="#F2B84B"/><polygon points="512.0,231.5 512.0,531.5 560.0,483.5" fill="#D99A2B"/><polygon points="737.0,531.5 560.0,483.5 512.0,531.5" fill="#F2B84B"/><polygon points="737.0,531.5 512.0,531.5 560.0,579.5" fill="#D99A2B"/><polygon points="512.0,756.5 464.0,579.5 512.0,531.5" fill="#F2B84B"/><polygon points="512.0,756.5 512.0,531.5 560.0,579.5" fill="#D99A2B"/><polygon points="287.0,531.5 464.0,483.5 512.0,531.5" fill="#F2B84B"/><polygon points="287.0,531.5 512.0,531.5 464.0,579.5" fill="#D99A2B"/></svg>';
+export const POINTS = '0,-22 5,-5 22,0 5,5 0,22 -5,5 -22,0 -5,-5';
+export const mark = (kind) => {
+  const star = `<polygon points="${POINTS}" fill="var(--ls-star)"/>`, ring = '<circle r="14" fill="none" stroke="var(--ls-edge)" stroke-width="4"/>';
+  const half = `<polygon points="${POINTS}" fill="none" stroke="var(--ls-star)" stroke-width="3" stroke-linejoin="round"/>`;
+  return `<svg viewBox="-24 -24 48 48" aria-hidden="true">${{ built: star, planned: ring, mixed: `${half}<polygon points="0,-22 0,22 -5,5 -22,0 -5,-5" fill="var(--ls-star)"/>`, now: half }[kind]}</svg>`;
+};

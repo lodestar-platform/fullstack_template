@@ -19,6 +19,9 @@ const config = JSON.parse(readFileSync(join(SITE_DIR, 'site.json'), 'utf8'));
 export const repository = process.env.SITE_REPOSITORY || config.repository;
 export const branch = config.branch;
 export const repoUrl = `https://github.com/${repository}`;
+// The template's own site is one of the Lodestar sites; a copy of it goes by its repository's name.
+export const own = repository === 'lodestar-platform/fullstack_template';
+export const siteName = own ? 'Fullstack Template' : repository.split('/')[1];
 
 /**
  * Astro's site and base. With the published URL (the Pages API's html_url, which CI passes in SITE_URL), they
@@ -125,6 +128,14 @@ export function splitTitle(text, path) {
     title: toString(h1),
     body: text.slice(0, h1.position.start.offset) + text.slice(h1.position.end.offset),
   };
+}
+
+/** The page's description: the first sentence of its first paragraph, as plain text (a quote or a list is none). */
+export function firstSentence(body) {
+  const paragraph = fromMarkdown(body).children.find((node) => node.type === 'paragraph');
+  if (!paragraph) return undefined;
+  const text = toString(paragraph).replace(/\s+/g, ' ').trim();
+  return text.match(/^.*?\.(?= |$)/)?.[0] ?? text;
 }
 
 /** The GitHub edit URL of a repository file. */

@@ -1,0 +1,18 @@
+---
+// Replaces Starlight's header: the brand, the two sites of the family, search, theme. CSS alone cannot add the links.
+import brand from 'virtual:lodestar';
+import Search from 'virtual:starlight/components/Search';
+import SocialIcons from 'virtual:starlight/components/SocialIcons';
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+import { STAR } from './star.mjs';
+---
+
+<div class="ls-bar">
+  <a class="ls-brand" href={brand.home}><Fragment set:html={STAR} />{brand.name}</a>
+  {brand.sites.length > 0 && (
+    <nav class="ls-sites" aria-label="Sites">
+      {brand.sites.map((s) => <a href={s.href} aria-current={s.current ? 'true' : undefined}>{s.label}</a>)}
+    </nav>
+  )}
+  <div class="ls-tools"><Search /><SocialIcons /><ThemeSelect /></div>
+</div>

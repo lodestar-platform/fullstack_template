@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import { fromMarkdown } from 'mdast-util-from-markdown';
 
-import { LOADED, ROOT, base, branch, pagesLocation, remarkRepoLinks, repoUrl, splitTitle } from '../src/lib/repo.mjs';
+import { LOADED, ROOT, base, branch, firstSentence, pagesLocation, remarkRepoLinks, repoUrl, splitTitle } from '../src/lib/repo.mjs';
 
 const PAGE = join(ROOT, 'docs-site/src/content/docs/design.md');
 const UP = '../../../../';
@@ -151,4 +151,11 @@ test('an .mdx site page resolves to its page like an .md one', () => {
   const { tree, failures } = resolve('[s](./getting-started.mdx)');
   assert.deepEqual(failures, []);
   assert.deepEqual(links(tree), [`${base.replace(/\/$/, '')}/getting-started/`]);
+});
+
+test('a loaded page is described by the first sentence of its file, as plain text', () => {
+  const body = '\n> **Note.** Not this.\n\nThis guide publishes the [site](../a.md), run by\n`x.yml`. It covers:\n\n- one\n';
+  assert.equal(firstSentence(body), 'This guide publishes the site, run by x.yml.');
+  assert.equal(firstSentence('No full stop here'), 'No full stop here');
+  assert.equal(firstSentence('```sh\nls\n```\n'), undefined);
 });
