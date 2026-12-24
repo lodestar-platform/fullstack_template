@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test';
 
 import { base } from './src/lib/repo.mjs';
 
-const port = process.env.DOCS_SITE_PORT ?? '4399';
+const port = process.env.DOCS_SITE_PORT ?? '4412';
 
 export default defineConfig({
   testDir: './e2e',

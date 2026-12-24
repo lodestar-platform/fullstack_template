@@ -1,5 +1,5 @@
 // A copy adopted under another name (infra/adapt/adopt.sh) builds its own site: its name, links that lead
-// somewhere, and nothing of Lodestar's name or addresses.
+// somewhere, no star, and nothing of the template repository's name or its platform's addresses.
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -38,9 +38,7 @@ test('an adopted copy builds its site under its own name', () => {
     const all = readdirSync(dist, { recursive: true }).filter((f) => statSync(join(dist, f)).isFile());
     const text = all.filter((f) => /\.(html|xml|js|css|json|svg|txt)$/.test(f));
     const holding = (words, among) => among.filter((f) => words.test(readFileSync(join(dist, f), 'utf8')));
-    expect(holding(/lodestar-platform|fullstack_template/i, text)).toEqual([]);
-    // the name, in what a reader or a search engine gets; the shared stylesheet's own names stay
-    expect(holding(/lodestar(?![-\w])/i, text.filter((f) => /\.(html|xml|txt)$/.test(f)))).toEqual([]);
+    expect(holding(/fullstack_template|[a-z0-9]-platform(?![a-z0-9_])/i, text)).toEqual([]);
 
     const broken = [];
     const pages = all.filter((f) => f.endsWith('.html'));
@@ -55,6 +53,7 @@ test('an adopted copy builds its site under its own name', () => {
 
     const home = readFileSync(join(dist, 'index.html'), 'utf8');
     expect(home).toMatch(/<a class="ls-brand[^"]*" href="\/orders\/"[^>]*>[\s\S]*?orders<\/a>/);
+    expect(home).not.toMatch(/<a class="ls-brand[^"]*"[^>]*>\s*<svg/);
     expect(home).toContain('<title>orders | orders</title>');
     expect(home).toContain('href="https://github.com/acme/orders/blob/main/wiki/README.md"');
     expect(home).toContain('content="https://acme.github.io/orders/og/index.png"');

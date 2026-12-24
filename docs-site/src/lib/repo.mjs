@@ -19,8 +19,17 @@ const config = JSON.parse(readFileSync(join(SITE_DIR, 'site.json'), 'utf8'));
 export const repository = process.env.SITE_REPOSITORY || config.repository;
 export const branch = config.branch;
 export const repoUrl = `https://github.com/${repository}`;
-// The template's own site is one of the Lodestar sites; a copy of it goes by its repository's name.
-export const own = repository === 'lodestar-platform/fullstack_template';
+/**
+ * The template's own repository (`<brand>-platform/fullstack_template`) shares its brand and menu with the platform's
+ * site; a copy of it goes by its repository's name. No name is written here: both come from the repository's.
+ */
+export function identity(repo) {
+  const [owner, name] = repo.split('/');
+  const brand = owner.replace(/-platform$/, '');
+  return { own: name === 'fullstack_template' && owner.endsWith('-platform'), brandName: brand.charAt(0).toUpperCase() + brand.slice(1) };
+}
+
+export const { own, brandName } = identity(repository);
 export const siteName = own ? 'Fullstack Template' : repository.split('/')[1];
 
 /**

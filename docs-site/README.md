@@ -15,16 +15,17 @@ Why it exists and why Starlight: [ADR-0041](../wiki/adr/0041-documentation-site.
 
 ## The look
 
-The site has the look of the Lodestar platform's site.
+The site has the look of the platform's documentation site.
 
 | Where | What |
 |---|---|
-| [`src/lodestar/`](src/lodestar/) | The shared folder: a local Starlight plugin with the styles, fonts, replaced components and link preview cards. It is byte for byte the platform site's folder. Change it there first, then copy it here. |
-| [`src/lodestar.sha256`](src/lodestar.sha256) | The checksum of each file of that folder; `pnpm test` compares them. After a change: `(cd src/lodestar && find . -type f \| LC_ALL=C sort \| sed 's\|^\./\|\|' \| xargs sha256sum) > src/lodestar.sha256` |
+| [`src/look/`](src/look/) | The shared folder: a local Starlight plugin with the styles, fonts, replaced components and link preview cards. It is byte for byte the platform site's folder. Change it there first, then copy it here. |
+| [`src/look.sha256`](src/look.sha256) | The checksum of each file of that folder; `pnpm test` compares them. After a change: `(cd src/look && find . -type f \| LC_ALL=C sort \| sed 's\|^\./\|\|' \| xargs sha256sum) > src/look.sha256` |
 | [`src/styles/custom.css`](src/styles/custom.css) | Rules for this site only. |
 
 - **Under your own name.** In a copy of the template, the header, the titles and the cards carry the repository's name
-  from `site.json`, without the menu of Lodestar's sites. Only the template's own repository has that menu.
+  from `site.json`, without the star and without the menu of the platform's sites. Only the template's own repository
+  (`<owner>-platform/fullstack_template`) has them; its brand name is the owner's, without `-platform`.
 - **Start page and 404 page.** Their `Opening` and `Tasks` blocks take addresses that start with `root` (the site's
   base), never a written path.
 - **Descriptions and cards.** Each page needs its own description. A loaded file's is the first sentence of its first

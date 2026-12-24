@@ -17,7 +17,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
-- **The docs site has a new look, menu, start page and 404 page, and its pages and the setup guides are rewritten to be shorter and easier to follow.** A copy of the template shows its own repository's name in the site's header, titles and cards. Search covers the site itself. **When adopting:** if you changed a setup guide, a page under `docs-site/src/content/docs/` or `docs-site/astro.config.mjs`, expect merge conflicts there; `docs-site/src/lodestar/` is shared with the Lodestar platform's site and is not edited by hand.
+- **The docs site has a new look, menu, start page and 404 page, and its pages and the setup guides are rewritten to be shorter and easier to follow.** A copy of the template shows its own repository's name in the site's header, titles and cards. Search covers the site itself. **When adopting:** if you changed a setup guide, a page under `docs-site/src/content/docs/` or `docs-site/astro.config.mjs`, expect merge conflicts there; `docs-site/src/look/` is shared with the platform's documentation site and is not edited by hand.
 - **`make unit-test` runs four test files at a time** (`pytest-xdist`, a new development dependency). The suite had come close to the CI job's 20-minute limit. `UNIT_WORKERS=<n>` sets the number; `UNIT_WORKERS=0` runs one test after another, as before. **When adopting:** tests in different files now run at the same time, so a test of yours that uses a fixed port or a shared file needs its own.
 
 ### Fixed

@@ -1,16 +1,16 @@
-/* The Lodestar look for a Starlight site. The same file in every site; a site's own rules stay in its custom.css.
+/* The shared look for a Starlight site. The same file in every site; a site's own rules stay in its custom.css.
    Colours are by role. Two sets exist, day and night; the header and the opening of a start page are always night. */
 @font-face { font-family: "Red Hat Display"; src: url(./fonts/rhd.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
 @font-face { font-family: "Red Hat Text"; src: url(./fonts/rht.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
 @font-face { font-family: "IBM Plex Mono"; src: url(./fonts/mono.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 /* the same width as the real letters, so nothing moves when they arrive (measured) */
-@font-face { font-family: "Lodestar text fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 100.5%; ascent-override: 101%; descent-override: 31%; line-gap-override: 0%; }
-@font-face { font-family: "Lodestar head fallback"; src: local("Arial Bold"), local("Arial"), local("Liberation Sans Bold"); font-weight: 600 900; size-adjust: 99%; ascent-override: 101%; descent-override: 31%; line-gap-override: 0%; }
+@font-face { font-family: "Look text fallback"; src: local("Arial"), local("Liberation Sans"); size-adjust: 100.5%; ascent-override: 101%; descent-override: 31%; line-gap-override: 0%; }
+@font-face { font-family: "Look head fallback"; src: local("Arial Bold"), local("Arial"), local("Liberation Sans Bold"); font-weight: 600 900; size-adjust: 99%; ascent-override: 101%; descent-override: 31%; line-gap-override: 0%; }
 
 :root {
-  --sl-font: "Red Hat Text", "Lodestar text fallback", system-ui, sans-serif;
+  --sl-font: "Red Hat Text", "Look text fallback", system-ui, sans-serif;
   --sl-font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
-  --ls-head: "Red Hat Display", "Lodestar head fallback", system-ui, sans-serif;
+  --ls-head: "Red Hat Display", "Look head fallback", system-ui, sans-serif;
   --sl-content-width: 46rem;
   --sl-sidebar-width: 17.5rem;
   --sl-nav-height: 4rem;

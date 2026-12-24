@@ -8,8 +8,8 @@ import starlightLinksValidator from 'starlight-links-validator';
 import { remarkGithubAlerts } from './src/lib/github-alerts.mjs';
 import { rehypeDiagramSize } from './src/lib/diagram-size.mjs';
 import { rehypeMermaidThemes } from './src/lib/mermaid-themes.mjs';
-import { base, branch, own, remarkRepoLinks, repoUrl, site, siteName } from './src/lib/repo.mjs';
-import lodestar from './src/lodestar/index.mjs';
+import { base, branch, brandName, own, remarkRepoLinks, repository, repoUrl, site, siteName } from './src/lib/repo.mjs';
+import look from './src/look/index.mjs';
 
 const root = base.replace(/\/?$/, '/');
 
@@ -22,7 +22,7 @@ export default defineConfig({
       // Before Starlight's own plugins, which it appends: a GitHub alert becomes the directive its asides read.
       remarkPlugins: [remarkRepoLinks, remarkGithubAlerts],
       // Build-time diagrams: inline SVG, no diagram JavaScript in the pages. A diagram that fails to render fails the build.
-      rehypePlugins: [rehypeMermaidThemes, [rehypeMermaid, { strategy: 'inline-svg', css: new URL('./src/lodestar/diagram-fonts.css', import.meta.url) }], rehypeDiagramSize],
+      rehypePlugins: [rehypeMermaidThemes, [rehypeMermaid, { strategy: 'inline-svg', css: new URL('./src/look/diagram-fonts.css', import.meta.url) }], rehypeDiagramSize],
     }),
   },
   integrations: [
@@ -81,11 +81,11 @@ export default defineConfig({
       // Internal links and their #anchors; a broken one fails the build.
       plugins: [
         starlightLinksValidator(),
-        // The shared look (src/lodestar/), with the link preview card of each page.
-        lodestar(
+        // The shared look (src/look/), with the link preview card of each page.
+        look(
           own
             ? {
-                name: 'Lodestar',
+                name: brandName,
                 home: root,
                 sites: [
                   { label: 'Platform', href: '/', current: false },
@@ -94,13 +94,14 @@ export default defineConfig({
                 links: [
                   { label: 'Platform', href: '/' },
                   { label: 'Fullstack template', href: root },
-                  { label: 'GitHub', href: 'https://github.com/lodestar-platform' },
+                  { label: 'GitHub', href: `https://github.com/${repository.split('/')[0]}` },
                   { label: 'Report a problem', href: `${repoUrl}/issues` },
                   { label: 'Licence: Apache-2.0', href: `${repoUrl}/blob/${branch}/LICENSE` },
                 ],
               }
             : {
                 name: siteName,
+                mark: false,
                 home: root,
                 sites: [],
                 links: [
