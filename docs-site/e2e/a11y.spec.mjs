@@ -1,18 +1,17 @@
 // Accessibility gate for the built site: axe scans every page in dist/, in the light and the dark theme, and
-// fails on a serious or critical violation (the frontend's tooling: @playwright/test and @axe-core/playwright).
-import { readdirSync } from 'node:fs';
-
+// fails on any violation (the frontend's tooling: @playwright/test and @axe-core/playwright). Search results and the
+// phone menu are scanned open.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { base } from '../src/lib/repo.mjs';
+import { pages, root } from './pages.mjs';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const BLOCKING = new Set(['serious', 'critical']);
 
-const pages = readdirSync(new URL('../dist/', import.meta.url), { recursive: true })
-  .filter((f) => f.endsWith('.html'))
-  .map((f) => `${base}/${f.replace(/(^|\/)index\.html$/, '$1')}`.replace(/\/{2,}/g, '/'));
+const clean = async (page) => {
+  const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  expect(violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
+};
 
 test('the build produced pages', () => {
   expect(pages.length).toBeGreaterThan(1);
@@ -29,9 +28,27 @@ for (const path of pages) {
           (pre) => pre.scrollWidth <= pre.clientWidth || pre.hasAttribute('tabindex'),
         ),
       );
-      const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-      const blocking = violations.filter((v) => BLOCKING.has(v.impact));
-      expect(blocking.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
+      await clean(page);
     });
   }
+}
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`search with results (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${root}releasing/`);
+    await page.locator('button[data-open-modal]').click();
+    await page.locator('#starlight__search input').fill('release');
+    await expect(page.locator('#starlight__search .pagefind-ui__result').first()).toBeVisible();
+    await clean(page);
+  });
+
+  test(`phone menu open (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${root}releasing/`);
+    await page.locator('button.sl-menu-button').click();
+    await expect(page.locator('#starlight__sidebar')).toBeVisible();
+    await clean(page);
+  });
 }
