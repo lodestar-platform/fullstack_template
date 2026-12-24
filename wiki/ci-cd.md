@@ -188,6 +188,23 @@ A replay is a close copy of GitHub's run, not GitHub's run. It cannot show:
 - **Variables you did not give.** A variable that `--var-file` does not set is an empty text here; the report names each `vars.NAME` that the job reads and the file lacks.
 - **A runner label other than `ubuntu-24.04`.** `act` skips such a job without a result; the message names the label and the jobs that use it. This holds for `ubuntu-latest`, `ubuntu-22.04`, `ubuntu-20.04` and `ubuntu-18.04` too: they are given an empty image on purpose, because `act` would start an old image of its own for them.
 
+## The task interface
+
+Six make targets that run the project's own checks under fixed names, for shared CI workflows and for you. The logic is in [`scripts/ci/tasks.sh`](../scripts/ci/tasks.sh). Every part of a target prints its name and runs even after another failed; the target fails when any part did. A part that does not apply says why. JUnit and coverage files and the built docs site go under `.ci-artifacts/` (git-ignored). The frontends and the docs site are those of [`project.yaml`](./adaptation.md#projectyaml).
+
+| Target | Needs | Notes |
+|---|---|---|
+| `make ci-setup` | the network | locked installs only |
+| `make ci-lint` | `ci-setup` | changes no tracked file |
+| `make ci-test-unit` | `ci-setup` | no network, no cluster; `test-unit` and `test:coverage` of Next.js both run, as in CI |
+| `make ci-test-integration` | `ci-setup` | SQLite always. `TEST_DATABASE_URL` (PostgreSQL) adds the PostgreSQL run and the contract tests; without it they are named as left out, and with `CI=true` that is an error |
+| `make ci-test-e2e` | a running stack, the Playwright Chromium and its system packages | `PUBLIC_PORT` (required), `PUBLIC_HOST` (loopback only), `BACKEND_PORT`, `FRONTEND_KIND` (`nextjs` or `astro`: the frontend the stack serves). The other frontend's browser tests run on a server of their own |
+| `make ci-docs` | `ci-setup`, the Playwright Chromium | the site goes to `.ci-artifacts/docs/` |
+
+The browser is not installed by any target, because it goes outside the repository: in each frontend and in `docs-site/`, run `pnpm exec playwright install chromium`.
+
+Today's workflows do not call these targets: no job runs exactly a target's set of commands. The jobs run one tool or suite each, and `OpenAPI drift`, the Next.js and Astro production builds and Lighthouse have no target. [`tests/supply_chain/test_ci_tasks.py`](../tests/supply_chain/test_ci_tasks.py) lists the tests of the jobs and of the targets by test ID and fails when they differ.
+
 ## Advisory vs blocking
 
 | Kind | Behaviour | Jobs |
