@@ -79,9 +79,13 @@ for (const width of [390, 1280]) {
 const guide = `${root}setup/gke/`;
 const marks = async (page) => {
   const button = page.locator('button[data-chapter]').first();
-  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(button).not.toHaveAttribute('data-done');
+  await expect(button).toHaveAccessibleName(/^Mark chapter \d+ as done$/);
   await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toHaveAttribute('data-done', '');
+  await expect(button).toHaveAccessibleName(/^Chapter \d+ is done$/);
+  // the label says the state; aria-pressed would make a screen reader add "pressed"
+  await expect(button).not.toHaveAttribute('aria-pressed');
   await expect(page.locator('.ls-progress [data-count]')).toHaveText(/^1 of \d+ chapters done$/);
   return button;
 };
@@ -90,7 +94,8 @@ test('a chapter marked done is still done after a reload', async ({ page }) => {
   await page.goto(guide);
   const button = await marks(page);
   await page.reload();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toHaveAttribute('data-done', '');
+  await expect(button).toHaveAccessibleName(/^Chapter \d+ is done$/);
   await expect(page.locator('.ls-progress [data-count]')).toHaveText(/^1 of \d+ chapters done$/);
 });
 
@@ -100,5 +105,6 @@ test('the chapter marks work where storage is blocked', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } }));
   await page.goto(guide);
   await marks(page);
+  // Starlight's own theme script throws "blocked" here; an error of the chapter marks names their code
   expect(errors.filter((e) => e.includes('Chapter') || e.includes('ls-'))).toEqual([]);
 });

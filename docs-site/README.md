@@ -53,7 +53,7 @@ repository in a temporary folder and builds its site.
 ## Adding a page
 
 1. Create `src/content/docs/<name>.md` with a `title` and a `description` in its front matter, and end it with
-   "Go deeper" links into the wiki: a test fails a page without a description or a wiki link. Use `.mdx` only when
+   "Full guides on GitHub", links into the wiki: a test fails a page without a description or a wiki link. Use `.mdx` only when
    the page needs one of Starlight's components (Steps, Tabs, Cards); in MDX, `<placeholder>` text needs a code
    span. Asides need no MDX: `:::note`, `:::tip`, `:::caution`, `:::danger`.
 2. Add `{ label: '<title>', slug: '<name>' }` to a group of the `sidebar` in [`astro.config.mjs`](astro.config.mjs).

@@ -1,10 +1,9 @@
 ---
 // Where the reader is in a long guide. "Done" is kept in this browser only; without scripts nothing of this shows.
-import brand from 'virtual:look';
 const { count } = Astro.props;
 ---
 
-<div class="ls-progress not-content" data-old-key={brand.oldDoneKey}>
+<div class="ls-progress not-content">
   <p><strong data-count>0 of {count} chapters done</strong> <span data-more>Mark each chapter at its end; this browser remembers it.</span></p>
   <progress max={count} value="0" aria-label="Chapters done"></progress>
 </div>
@@ -13,10 +12,8 @@ const { count } = Astro.props;
   if (box) {
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[data-chapter]')];
     const key = `look-done:${location.pathname}`;
-    // marks saved under an earlier name still count, until the first new one is saved
-    const old = (box as HTMLElement).dataset.oldKey;
     let done = new Set<string>();
-    try { done = new Set(JSON.parse(localStorage.getItem(key) ?? (old && localStorage.getItem(old + location.pathname)) ?? '[]')); } catch { /* no storage: this visit only */ }
+    try { done = new Set(JSON.parse(localStorage.getItem(key) ?? '[]')); } catch { /* no storage: this visit only */ }
     const more = box.querySelector('[data-more]')!, hint = more.textContent!;
     const show = () => {
       const n = buttons.filter((b) => done.has(b.dataset.chapter!)).length, next = buttons.find((b) => !done.has(b.dataset.chapter!));
@@ -27,7 +24,7 @@ const { count } = Astro.props;
       else more.textContent = 'All done.';
       for (const b of buttons) {
         const is = done.has(b.dataset.chapter!), no = /\d+/.exec(b.textContent!)![0];
-        b.setAttribute('aria-pressed', String(is)); b.textContent = is ? `Chapter ${no} is done` : `Mark chapter ${no} as done`; b.hidden = false;
+        b.toggleAttribute('data-done', is); b.textContent = is ? `Chapter ${no} is done` : `Mark chapter ${no} as done`; b.hidden = false;
         document.querySelectorAll(`starlight-toc a[href="#${CSS.escape(b.dataset.chapter!)}"], mobile-starlight-toc a[href="#${CSS.escape(b.dataset.chapter!)}"]`).forEach((a) => a.classList.toggle('ls-is-done', is));
       }
     };

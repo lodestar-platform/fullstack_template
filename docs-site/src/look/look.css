@@ -176,7 +176,7 @@ mobile-starlight-toc nav { background: var(--sl-color-bg); border-color: var(--l
 .ls-progress progress::-webkit-progress-bar { background: var(--ls-line); } .ls-progress progress::-webkit-progress-value { background: var(--ls-star); } .ls-progress progress::-moz-progress-bar { background: var(--ls-star); }
 @media (scripting: none) { .ls-progress { display: none; } }
 .ls-done { margin: 1.75rem 0 0; } .ls-done button { min-height: 2.75rem; padding: 0.5rem 1.1rem; border: 1px solid var(--sl-color-gray-3); border-radius: var(--ls-round); background: none; color: var(--ls-ink); font: 600 0.9375rem var(--sl-font); cursor: pointer; }
-.ls-done button:hover { background: var(--ls-panel); } .ls-done button[aria-pressed="true"] { border-color: var(--ls-star); background: var(--ls-here); color: var(--ls-here-ink); }
+.ls-done button:hover { background: var(--ls-panel); } .ls-done button[data-done] { border-color: var(--ls-star); background: var(--ls-here); color: var(--ls-here-ink); }
 .ls-is-done::after { content: ' \2713' / ' done'; color: var(--ls-star); font-weight: 700; }
 .ls-contents { margin-block: 1.75rem; } .ls-contents summary { cursor: pointer; font: 650 1.125rem/1.6 var(--ls-head); color: var(--ls-ink); }
 :is(starlight-toc, mobile-starlight-toc) li:has(> a[href="#contents"]) { display: none; }

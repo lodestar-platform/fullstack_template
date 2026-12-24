@@ -1,7 +1,7 @@
 // The shared look as a local Starlight plugin: styles, the replaced components, tables that scroll by keyboard,
 // and a link preview card per page.
 // Options: name and home of the brand, sites: [{ label, href, current }], links: [{ label, href }] for the footer,
-// mark: false for a brand without the star, oldDoneKey: the prefix under which a reader's "done" marks were kept before.
+// mark: false for a brand without the star.
 import { fileURLToPath } from 'node:url';
 
 import cards from './cards.mjs';

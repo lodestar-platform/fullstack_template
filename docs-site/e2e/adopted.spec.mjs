@@ -3,7 +3,6 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +11,9 @@ const CONF = { SERVICE_NAME: 'acme_orders', DOMAIN: 'acme.example.test', REGISTR
 
 test('an adopted copy builds its site under its own name', () => {
   test.setTimeout(300_000);
-  const copy = mkdtempSync(join(tmpdir(), 'adopted-'));
+  // beside the installed packages: Astro cannot build a copy that shares no parent folder with them (/tmp and /home)
+  mkdirSync(join(ROOT, 'docs-site/test-results'), { recursive: true });
+  const copy = mkdtempSync(join(ROOT, 'docs-site/test-results/adopted-'));
   try {
     // NODE_PATH as pnpm sets it: the build's chunks find the native packages through it
     const env = { ...process.env, ADOPT_CONF: join(copy, '.adopt-test.conf'), NODE_PATH: join(ROOT, 'docs-site/node_modules/.pnpm/node_modules') };

@@ -51,7 +51,7 @@ const guide = chapters.length > 5;
 const counts = (h) => { const to = heads[heads.indexOf(h) + 1]?.at ?? html.length; return !/What you will build|Optional|Costs|Troubleshooting|What comes next|retire|already builds|notices|The model and its cost/i.test(h.name) && !/<blockquote>\s*<p><strong>(Optional|Only if|Planned|After)/.test(html.slice(h.at, to).slice(0, 900)); };
 const todo = chapters.filter(counts);
 if (guide) {
-  const button = (c) => `<p class="ls-done not-content"><button type="button" hidden data-chapter="${c.id}" aria-pressed="false">Mark chapter ${c.name.split('.')[0]} as done</button></p>`;
+  const button = (c) => `<p class="ls-done not-content"><button type="button" hidden data-chapter="${c.id}">Mark chapter ${c.name.split('.')[0]} as done</button></p>`;
   let out = '', from = 0;
   heads.forEach((h, i) => { const to = heads[i + 1]?.at ?? html.length; out += html.slice(from, to); from = to; if (todo.includes(h)) out += button(h); });
   html = out;
