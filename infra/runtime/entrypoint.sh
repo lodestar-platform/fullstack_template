@@ -355,8 +355,10 @@ pids=()
 # trap stops them and waits, so a stopped stack leaves no server (and no listening port) behind.
 stop_children() {
   echo "Stopping..."
-  for p in "${pids[@]:-}"; do [[ -n "${p}" ]] && kill "${p}" 2>/dev/null || true; done
-  wait
+  [[ "${#pids[@]}" -gt 0 ]] || return 0
+  for p in "${pids[@]}"; do kill "${p}" 2>/dev/null || true; done
+  # by pid: a bare wait here can spin forever when a signal ended another wait (bash 5.3)
+  wait "${pids[@]}" 2>/dev/null || true
 }
 trap stop_children EXIT
 trap 'exit 143' TERM

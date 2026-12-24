@@ -157,7 +157,8 @@ cleanup_logs() {
   local n="${#LOG_PIDS[@]}" pid
   [[ "${n}" -eq 0 ]] && return 0
   for pid in "${LOG_PIDS[@]}"; do kill "${pid}" 2>/dev/null || true; done
-  wait 2>/dev/null || true
+  # by pid: a bare wait here can spin forever when a signal ended another wait (bash 5.3)
+  wait "${LOG_PIDS[@]}" 2>/dev/null || true
 }
 trap cleanup_logs EXIT
 
@@ -211,5 +212,5 @@ done
 
 if [ "${FOLLOW}" = "true" ] && [ "${DRY_RUN}" != "true" ]; then
   [ "${#LOG_PIDS[@]}" -gt 0 ] && log_ok "following ${#LOG_PIDS[@]} streams — Ctrl-C to stop"
-  wait || true
+  wait "${LOG_PIDS[@]}" || true
 fi
