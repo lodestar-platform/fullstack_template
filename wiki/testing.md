@@ -78,6 +78,10 @@ make unit-test
 pytest tests/ -v
 ```
 
+`make unit-test` runs four test files at a time (`pytest-xdist`); the tests of one file stay in one process, in order. So a unit
+test may not share a fixed port, a fixed path or another resource with a test of another file. `make unit-test UNIT_WORKERS=0` runs them
+one after another, for a debugger or to see whether a failure comes from running side by side.
+
 ### Integration Tests
 
 **Location**: `tests/integration/`

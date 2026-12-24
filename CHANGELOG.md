@@ -14,6 +14,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **A task interface for CI:** `make ci-setup`, `ci-lint`, `ci-test-unit`, `ci-test-integration`, `ci-test-e2e` and `ci-docs` run what the CI jobs run, with JUnit and coverage files and the built docs site under `.ci-artifacts/` ([wiki/ci-cd.md](wiki/ci-cd.md#the-task-interface)). Today's workflows and required checks are unchanged, apart from one added guard step in the `OpenAPI drift` job.
 - **`project.yaml` takes `profile`, `frontends`, `dockerfiles` and `docs_site`** ([wiki/adaptation.md](wiki/adaptation.md#projectyaml)). A file with only `name` still works. **When adopting:** keep or set `profile`; if you removed a frontend, take it out of the two lists.
 
+### Changed
+
+- **`make unit-test` runs four test files at a time** (`pytest-xdist`, a new development dependency). The suite had come close to the CI job's 20-minute limit. `UNIT_WORKERS=<n>` sets the number; `UNIT_WORKERS=0` runs one test after another, as before. **When adopting:** tests in different files now run at the same time, so a test of yours that uses a fixed port or a shared file needs its own.
+
 ### Fixed
 
 - **`scripts/ci/check-secrets.sh` skips `.local/`, the git-ignored scratch folder.** The kind tests make and remove folders there; one that vanished while the check read the tree failed it, so CI could go red at random. **Nothing to do when adopting.**

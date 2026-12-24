@@ -510,8 +510,10 @@ test:
 # not live"); `--cov` activates measurement over [tool.coverage.run] source, and
 # the 85% gate comes from [tool.coverage.report] fail_under — so a green local
 # `unit-test` means the CI coverage gate is green too.
+# Test files run side by side, each file whole in one worker. UNIT_WORKERS=0 runs them one after another, for a debugger.
+UNIT_WORKERS ?= 4
 unit-test:
-	$(PYTHON) -m pytest --cov --cov-report=term --cov-report=xml --junitxml=test-results/junit-unit.xml
+	$(PYTHON) -m pytest -n $(UNIT_WORKERS) --dist loadfile --cov --cov-report=term --cov-report=xml --junitxml=test-results/junit-unit.xml
 
 # INTEGRATION_JUNIT lets CI keep the SQLite and PostgreSQL runs' reports apart.
 INTEGRATION_JUNIT ?= test-results/junit-integration.xml
