@@ -11,4 +11,4 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@57f149610908b242e39df0cea10bef224d625a23
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@c3d6f788b55da9f762f8ff482e04449a77411f56
