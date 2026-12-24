@@ -101,6 +101,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 trap 'lib_err_trap "check-secrets" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 reader="$(dirname "${BASH_SOURCE[0]}")/check_secrets.py"
 
+# .local is this repository's own scratch folder (git-ignored). Tests make and remove folders in it, and find fails on one
+# that vanishes while it walks.
 # The file list is written to a temp file first, so a find failure (an unreadable directory) is seen
 # and fails the check instead of leaving files unread. NUL-separated names are whitespace-safe (P-L4).
 list="$(mktemp)"
@@ -116,6 +118,7 @@ find . \
   -name .ruff_cache -o \
   -name .pytest_cache -o \
   -name .mypy_cache -o \
+  -name .local -o \
   -name .tools -o \
   -name .worktrees \
   \) -prune -o \

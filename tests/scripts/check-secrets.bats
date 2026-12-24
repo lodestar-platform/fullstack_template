@@ -389,6 +389,16 @@ TXT
   [[ "${output}" != *"Checking:"* ]]
 }
 
+@test ".local is pruned: a folder another process makes and removes there cannot fail the check" {
+  mkdir -p .local/bats-kind.x
+  chmod 000 .local/bats-kind.x # find fails on it as it does on one that vanished
+  secret charts/x/secret.yaml <<<'  KEY: REPLACE_WITH_KEY'
+  run bash "${SCRIPT}"
+  chmod 700 .local/bats-kind.x
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Checking: ./charts/x/secret.yaml"* ]]
+}
+
 @test ".tools and .worktrees are pruned" {
   for d in .tools/x .worktrees/y/charts; do
     secret "${d}/secret.yaml" <<'YAML'
