@@ -80,6 +80,8 @@ sed -i.bak '/^golang[[:space:]]/d' infra/security/local/unsigned-base-images.tsv
 sed -i.bak 's#/frontend-astro, ##' .github/dependabot.yml
 sed -i.bak '/- id: prettier-astro$/,/- id: shellcheck$/{/- id: shellcheck$/!d;}' .pre-commit-config.yaml
 sed -i.bak '/^  "frontend-astro\/lighthouse|/d;/^  "live\/live-astro|/d' scripts/ci-replay.sh
+sed -i.bak -e '/^frontends:/s/, frontend-astro//' -e '/^dockerfiles:/s/, Dockerfile\.frontend-astro//' project.yaml
+rm project.yaml.bak
 find .github infra scripts .pre-commit-config.yaml* -name '*.bak' -type f -delete
 git add -u
 ```
