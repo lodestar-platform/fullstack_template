@@ -1,0 +1,11 @@
+---
+// A drawing made of words: rows of boxes with a labelled arrow between them. It follows the theme, stacks on a phone, and a
+// screen reader reads it top to bottom, so it needs no text version.
+// rows: { boxes: [box], group? } | { arrow: 'words' }; or columns: [{ title?, rows }]. box: { t, d?, state?, href?, main? }.
+import FlowRows from './FlowRows.astro';
+const { label, rows, columns } = Astro.props;
+---
+
+<figure class="ls-flow not-content" aria-label={label}>
+  {columns ? <div class="ls-cols">{columns.map((c) => <div>{c.title && <p class="ls-coltitle">{c.title}</p>}<FlowRows rows={c.rows} /></div>)}</div> : <FlowRows rows={rows} />}
+</figure>

@@ -1,0 +1,16 @@
+---
+// The title, and beside it what the page's front matter says of its state (status: built, planned or mixed).
+import brand from 'virtual:look';
+import { mark } from './star.mjs';
+const site = brand.sites.find((s) => s.current)?.label;
+const { data, body } = Astro.locals.starlightRoute.entry;
+// a page with an Opening shows that title, so the anchor of the skip link belongs there
+const opening = body?.includes('<Opening');
+const words = { built: 'Works today', planned: 'Planned', mixed: 'Partly built' };
+---
+
+<div class="ls-title">
+  {site && <span hidden data-pagefind-meta={`Site:${site}`}></span>}
+  <h1 id={opening ? undefined : '_top'}>{data.title}</h1>
+  {data.status && <span class="ls-status" data-pagefind-ignore><Fragment set:html={mark(data.status)} />{words[data.status]}</span>}
+</div>

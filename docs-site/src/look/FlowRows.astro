@@ -1,0 +1,21 @@
+---
+import { mark } from './star.mjs';
+const { rows } = Astro.props;
+const curly = (s) => s?.replace(/(\w)'(?=\w)/g, '$1\u2019');
+const WORDS = { built: 'Works today', now: 'Being built', planned: 'Planned' };
+---
+
+{rows.map((r) => r.arrow !== undefined ? (
+  <p class="ls-arrow"><svg viewBox="0 0 12 30" aria-hidden="true"><path d="M6 0V27M1.5 21.5 6 27.5l4.5-6" /></svg><span>{curly(r.arrow)}</span></p>
+) : (
+  <div class:list={['ls-row', { group: r.group }]}>
+    {r.group && <p class="ls-group">{r.group}</p>}
+    <ul>{r.boxes.map((b) => (
+      <li class:list={[{ main: b.main, planned: b.state === 'planned' }]}>
+        <strong>{b.href ? <a href={b.href}>{curly(b.t)}</a> : curly(b.t)}</strong>
+        {b.d && <span>{curly(b.d)}</span>}
+        {b.state && <em><Fragment set:html={mark(b.state)} />{WORDS[b.state]}</em>}
+      </li>
+    ))}</ul>
+  </div>
+))}

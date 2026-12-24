@@ -1,0 +1,9 @@
+---
+// The two families of the first screen load with the page, not after its styles, so no line breaks anew.
+import Default from '@astrojs/starlight/components/Head.astro';
+import head from './fonts/rhd.woff2?url';
+import text from './fonts/rht.woff2?url';
+---
+
+{[text, head].map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin />)}
+<Default />

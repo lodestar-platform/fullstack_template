@@ -5,26 +5,38 @@ description: Adopt the template, run it locally and on kind, set up the platform
 
 import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
-The path from a copy of the template to a first deploy. Each step names the tool and links the page with the
-commands; none of them are repeated here.
+From a copy of the template to a first deploy. You need Git, Docker, `make` and bash 4 or newer; [the full list](../../../../wiki/getting-started.md#prerequisites) has the versions. Until you set up the platform, a GitHub account and your computer are enough.
 
 ## Adopt the template
 
 <Steps>
 
-1. **Make your repository.** Create it from the template on GitHub, or clone it and push to an empty repository.
-   [Getting started, Clone and initial setup](../../../../wiki/getting-started.md#clone--initial-setup).
+1. **Make your repository.** On the template's GitHub page choose "Use this template", then clone your copy.
 
-2. **Adapt it, dry run first.** Set the service name, the domain, the registry and optionally the repository and
-   the code owner in [`infra/adapt/adopt.conf`](../../../../infra/adapt/adopt.conf), then run `infra/adapt/adopt.sh`: it
-   writes them into the few files that hold them, renames no file, and records the template release you started
-   from. [Adaptation](../../../../wiki/adaptation.md#config-driven-adoption-kubernetes-deployments).
+2. **Name it.** Fill in [`infra/adapt/adopt.conf`](../../../../infra/adapt/adopt.conf): the service name, the domain, the registry. Look at what would change, then run it:
 
-3. **Install the pinned tools.** `make tools` installs every tool at its pinned, checksum-verified version into
-   `.tools/bin`. [Contributing, Set up a dev environment](../../../../CONTRIBUTING.md#set-up-a-dev-environment).
+   ```bash
+   infra/adapt/adopt.sh --dry-run
+   infra/adapt/adopt.sh
+   ```
 
-4. **Run the gates once.** The same gates CI runs, before your first change.
-   [Contributing, Quality gates](../../../../CONTRIBUTING.md#quality-gates).
+   It writes your names into the few files that hold them and renames no file. [Every setting](../../../../wiki/adaptation.md#config-driven-adoption-kubernetes-deployments).
+
+3. **Install the pinned tools** into `.tools/bin`:
+
+   ```bash
+   make tools
+   ```
+
+   [Set up a dev environment](../../../../CONTRIBUTING.md#set-up-a-dev-environment) has the rest.
+
+4. **Run the checks once,** before your first change:
+
+   ```bash
+   make check
+   ```
+
+   [All checks](../../../../CONTRIBUTING.md#quality-gates), with the frontend's, are the ones CI runs.
 
 </Steps>
 
@@ -32,10 +44,22 @@ commands; none of them are repeated here.
 
 <Tabs>
   <TabItem label="On kind, as CI runs it">
-    The default local cluster: the same scripts and node images as CI's kind job, on a cluster of its own with its
-    own kubeconfig. `make kind-up`, then `make kind-deploy`, then the kind tests you need.
-    [Infrastructure, Local cluster (kind)](../../../../wiki/infrastructure.md#local-cluster-kind) and
-    [ADR-0035](../../../../wiki/adr/0035-kind-default-local-cluster.md).
+
+    A local cluster of its own, made by the same scripts as CI's:
+
+    ```bash
+    make kind-up
+    make kind-deploy
+    ```
+
+    **Check:** every Pod is `Running` or `Completed`:
+
+    ```bash
+    kubectl --kubeconfig .local/kind/kubeconfig get pods -A
+    ```
+
+    [All kind commands](../../../../wiki/infrastructure.md#local-cluster-kind).
+
   </TabItem>
   <TabItem label="On your machine">
     The backend and the frontend as two processes, with the database you point them at.
@@ -52,7 +76,7 @@ commands; none of them are repeated here.
 <Steps>
 
 1. **Set up the platform**, in the order of [Platform setup](../../../../wiki/platform-setup.md): the
-   [GKE cluster](../../../../wiki/gke-cluster-setup.md) and its keyless access, then the [Cloudflare edge](../../../../wiki/cloudflare-setup.md).
+   [GKE cluster](../../../../wiki/gke-cluster-setup.md) with its keyless access and the bootstrap of the namespaces, then the [Cloudflare edge](../../../../wiki/cloudflare-setup.md).
 
 2. **Create the release GitHub App, push, then apply the settings.** `--apply` refuses without the App's
    `RELEASE_APP_ID` in the vars-file, so the App comes first
@@ -60,13 +84,10 @@ commands; none of them are repeated here.
    push, `scripts/github-settings.sh` sets the rulesets, the environments, the variables and the Actions policy; dry
    run first. [GitHub repository settings](../../../../wiki/github-repository-settings.md#run-it).
 
-3. **Bootstrap the namespaces.** An admin applies the bootstrap for each environment: the namespaces, their quotas
-   and the deployer's rights. [Infrastructure, Namespace bootstrap](../../../../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
-
-4. **Prove the access.** A green `deploy-ops` `check` per environment; production's waits for the first `v*` tag.
+3. **Prove the access.** A green `deploy-ops` `check` per environment; production's waits for the first `v*` tag.
    [GKE §13.3](../../../../wiki/gke-cluster-setup.md#133-the-first-check-deploy-ops-check).
 
-5. **Turn deploys on.** Set `DEPLOY_ENABLED` to `true`. The next push to `main` deploys dev, then qa, by digest;
+4. **Turn deploys on.** Set `DEPLOY_ENABLED` to `true`. The next push to `main` deploys dev, then qa, by digest;
    the first release tag deploys production after its reviewer approves.
    [Platform setup, After the setup](../../../../wiki/platform-setup.md#after-the-setup).
 
@@ -79,7 +100,7 @@ the first production deploy, set your provider's issuer and the API's audience, 
 [Getting started, Deploy to Production](../../../../wiki/getting-started.md#3-deploy-to-production).
 :::
 
-## Go deeper
+## Full guides on GitHub
 
 - [Getting started](../../../../wiki/getting-started.md): every prerequisite, setting and command.
 - [Platform setup](../../../../wiki/platform-setup.md): the providers, the order, and every variable and secret.

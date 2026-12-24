@@ -1,6 +1,6 @@
 # Documentation and Docstring Convention
 
-This page defines the docstring convention for **this service template** (the `app` package). It is deliberately lightweight: document **public API** (re-exported symbols, HTTP route modules, services, schemas) thoroughly, keep internal helpers short, and describe **behavior and contracts** rather than implementation. The section style below (reST-style underlined headings, as used across the backend) is the house format; include the sections that materially help a consumer of the symbol, skip the rest.
+This page defines the docstring convention for **the Fullstack template** (the `app` package). It is deliberately lightweight: document **public API** (re-exported symbols, HTTP route modules, services, schemas) thoroughly, keep internal helpers short, and describe **behavior and contracts** rather than implementation. The section style below (reST-style underlined headings, as used across the backend) is the house format; include the sections that materially help a consumer of the symbol, skip the rest.
 
 > **Scope & Intent**
 >

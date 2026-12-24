@@ -35,19 +35,15 @@ Every step ends with a **Check**. Don't move on until it passes.
 
 ## 1. What you will build
 
-> **Do now.**
-
-```text
- push to main that changes the site's inputs (or a manual run)
-    │
-    ▼
- docs-site.yml
-    pages   ── is Pages on, with Source: GitHub Actions? reads its published address
-    build   ── the strict build and the axe scan, then the Pages artifact
-    deploy  ── the github-pages environment, main only: publishes the artifact
-    │
-    ▼
- https://<owner>.github.io/<repo>/   (or your custom domain)
+```mermaid
+flowchart TB
+    accTitle: How the documentation site is published
+    accDescr: A push to main that changes the site starts docs-site.yml. It checks that Pages is on, builds and tests the site, then publishes it.
+    push["A push to main<br/>that changes the site"] --> on{"Is Pages on?"}
+    on -->|"no"| skip["Nothing is published,<br/>the run says why"]
+    on -->|"yes"| build["Build, and check<br/>links and accessibility"]
+    build --> dep["Publish"]
+    dep --> url["Your site's address"]
 ```
 
 **Why this design:**
@@ -59,8 +55,6 @@ Every step ends with a **Check**. Don't move on until it passes.
   no change in the repository.
 
 ## 2. Turn Pages on with Source: GitHub Actions
-
-> **Do now.**
 
 The settings script does it: its `pages()` function creates the Pages site with `build_type: workflow` when there is
 none ([`scripts/github-settings.sh`](../scripts/github-settings.sh)). Run the script as
@@ -85,8 +79,6 @@ If it prints `legacy`, Pages builds from a branch: see [section 6](#6-a-site-tha
 
 ## 3. The github-pages environment
 
-> **Do now.**
-
 The deploy job runs in the `github-pages` environment. The settings script creates it and keeps one deployment rule
 on it, **branch** `main`, so no other branch can publish; any other rule is deleted
 ([What the script sets](./github-repository-settings.md#what-the-script-sets)). GitHub adds a rule of its own when
@@ -104,8 +96,6 @@ Run it again after the first deploy (section 4): the rule must still be `branch 
 re-run the settings script with `--apply`.
 
 ## 4. The first deploy and the address
-
-> **Do now.**
 
 The next push to `main` that changes the site's inputs (the `paths:` of
 [`docs-site.yml`](../.github/workflows/docs-site.yml)) deploys. To deploy now, without a push:
@@ -214,8 +204,6 @@ may stay.
 
 ## 6. A site that already builds from a branch
 
-> **Do now.**
-
 A repository may already publish Pages from a branch (a `gh-pages` Helm index, say). The settings script leaves such
 a site as it is: it records a skip that names the build type and exits 3, and `docs-site.yml` deploys nothing, with a
 notice ([section 7](#7-the-deploy-notices)).
@@ -231,8 +219,6 @@ the address. Decide which one the address is for:
 **Check:** `gh api repos/<owner>/<repo>/pages --jq '.build_type'` prints the source you chose.
 
 ## 7. The deploy notices
-
-> **Do now.**
 
 The `pages` job of [`docs-site.yml`](../.github/workflows/docs-site.yml) leaves one of these in the run's summary:
 

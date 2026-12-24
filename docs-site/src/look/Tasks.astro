@@ -1,0 +1,8 @@
+---
+// Four lists of tasks. A link is [name, address, one line that says what it is for].
+const { groups } = Astro.props;
+---
+
+<div class="ls-tasks not-content"><div class="ls-in">
+  {groups.map((g) => <section><h2>{g.title}</h2><ul>{g.links.map(([label, href, words]) => <li><a href={href}>{label}</a>{words && <p>{words}</p>}</li>)}</ul></section>)}
+</div></div>

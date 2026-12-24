@@ -1,0 +1,7 @@
+---
+// One state in a sentence or a table cell: the mark and its word. The words are the same on every page.
+import { mark } from './star.mjs';
+const { is } = Astro.props;
+---
+
+<span class="ls-state"><Fragment set:html={mark(is)} />{{ built: 'Works today', now: 'Being built', planned: 'Planned' }[is]}</span>

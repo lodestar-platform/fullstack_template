@@ -1,10 +1,6 @@
 # Contributing
 
-How to contribute to this service template — a FastAPI + Next.js 16 service with two app images (backend and frontend) plus an optional WAF image,
-Helm packaging, GitHub Actions, and supply-chain hardening. This guide is organised by the **kind of
-change** you are making; every kind ends at the same quality gates. The deep "how" for each area
-lives in `wiki/` and in the scoped skills under `agent/skills/` — this file points at them rather
-than restating them.
+How to change the Fullstack template: a FastAPI backend and a Next.js or static Astro frontend, with their Helm chart, GitHub Actions and supply-chain checks. Find the **kind of change** you are making below; every kind ends at the same [quality gates](#quality-gates). The details of each area are in `wiki/`.
 
 > Working on this template means working for **every future adopter**, not just this checkout. The
 > cross-cutting invariants (never hard-code the service name or ports, single-source every fact,
@@ -35,19 +31,19 @@ than restating them.
 ## Repository layout
 
 ```
-service-template-react/
-├── src/app/                   # FastAPI backend (the package is app in every project)
-├── frontend-nextjs/           # Next.js 16 / React / TypeScript app
-├── charts/app/  # Helm chart (per-env values.<env>.yaml)
-├── .github/                   # GitHub Actions workflows, composite actions, helper scripts
-├── scripts/ci/                # scripts the workflows call (deploy-env, deploy-verify, shell-lint, …)
-├── infra/                     # runtime (entrypoint), adapt (adoption script), security/
-├── tests/                     # backend tests (unit / integration / e2e / live markers)
-├── wiki/                      # per-domain depth (architecture, ci-cd, security, …)
-├── agent/skills/              # scoped skills (add-supply-chain-scanner, quality-gates)
-├── Makefile                   # quality-gate shortcuts (check, test-*, …)
-├── AGENTS.md / CLAUDE.md      # lean always-on agent instructions (see AGENTS.md)
-└── CONTRIBUTING.md / CONVENTIONS.md  # this guide / the cross-cutting standard
+your-repository/
+├── src/app/          FastAPI backend
+├── frontend-nextjs/  Next.js frontend, the default
+├── frontend-astro/   static Astro frontend
+├── charts/app/       Helm chart, values per environment
+├── .github/          workflows and composite actions
+├── scripts/          operator scripts; ci/ for the workflows
+├── infra/            runtime, adoption, security scans
+├── tests/            unit, integration, e2e, live
+├── wiki/             the guides, one per area
+├── agent/skills/     skills for coding agents
+├── Makefile          shortcuts for every check
+└── CONVENTIONS.md    the rules every change follows
 ```
 
 `project.yaml` holds a placeholder name, **not** this service's real one. Code
@@ -70,7 +66,7 @@ These are enforced by the gates and the pipeline, not by politeness:
 ## Set up a dev environment
 
 Copy-paste; the full story (Kubernetes, Compose, seeding) is
-[`wiki/getting-started.md`](wiki/getting-started.md) — don't duplicate it here.
+[`wiki/getting-started.md`](wiki/getting-started.md).
 
 ```bash
 git clone <YOUR_REPO_URL> && cd $_
@@ -91,7 +87,7 @@ green with zero infra.
 ## The workflow: TDD → gates → PR
 
 1. **Test first.** RED → GREEN → REFACTOR. Pick the test layer that matches the change — unit for a
-   function, integration for wired components, e2e for a public-endpoint behavior, live for the full
+   function, integration for wired components, e2e for a public-endpoint behaviour, live for the full
    stack. Test-layer model: [`wiki/testing.md`](wiki/testing.md).
 2. **Run the gates** (below) until green — locally, before you push.
 3. **Open the PR** and walk [Appendix A](#appendix-a-pull-request-checklist-copy-paste).
@@ -117,7 +113,7 @@ Match the existing `frontend-nextjs/` structure (components, `lib/api`, generate
 
 - `prettier` + `eslint` (`--max-warnings=0`) + `pnpm run typecheck` (app and tests) all clean.
 - Regenerate API types after a backend change (`pnpm run openapi-gen`) so the client stays in sync.
-- Unit (Vitest) for logic; RTL+MSW for component behavior; Playwright for full-stack E2E.
+- Unit (Vitest) for logic; RTL+MSW for component behaviour; Playwright for full-stack E2E.
 - Depth: [`wiki/frontend-architecture.md`](wiki/frontend-architecture.md).
 
 ### Add or modify a Helm chart
@@ -238,7 +234,7 @@ The workflows are `ci` (the quality gate, ending in the required `CI OK` check),
 Testing
 - [ ] Change is TDD-first: a failing test, then the minimal code, then refactor.
 - [ ] Test layer matches the change (unit / integration / e2e / live).
-- [ ] New behavior is pinned by a test that would fail without the code.
+- [ ] New behaviour is pinned by a test that would fail without the code.
 
 Correctness / conventions
 - [ ] Backend follows the layering (routers → schemas → services → models → repos).
