@@ -139,6 +139,7 @@ The project's own settings, read by one reader (`scripts/lib/common.sh`, no yq).
 | `frontends` | frontend folders, each with a `package.json` | every `frontend-*/` that has one |
 | `dockerfiles` | Dockerfiles, from the repository root | every `Dockerfile*` at the root |
 | `docs_site` | the docs site's folder | `docs-site`, when it has a `package.json` |
+| `manifest_folders` | folders with a `Chart.yaml`, `pyproject.toml` or `package.json` of their own, beside the chart, the backend, the frontends and the docs site | none |
 
 A listed entry that does not exist is refused by what reads that list, such as [the task interface](./ci-cd.md#the-task-interface); the commands that read only the name go on.
 

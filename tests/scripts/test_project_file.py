@@ -121,6 +121,30 @@ def test_an_unknown_key_or_value_is_refused_with_its_line(tmp_path: Path, line: 
         assert f"{file}:2: " in done.stderr
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        "manifest_folders: [infra/k8s/bootstrap, .]  # why",
+        "manifest_folders:\n  - infra/k8s/bootstrap",
+        "kind_suites:\n  - node: floor\n    targets: [kind-live]",
+        "live_suites:\n- targets: [live]\n  frontend: astro",
+    ],
+)
+def test_the_keys_of_the_shared_ci_are_passed_over(tmp_path: Path, lines: str) -> None:
+    file = project(tmp_path, f"profile: lite\n{lines}\n# a comment\nname: acme\n")
+    assert call('lib_project_name "$1"', str(file)).stdout == "acme\n"
+    assert value("profile", file).stdout == "lite\n"
+    twice = project(tmp_path, f"{lines}\n{lines}\nname: acme\n")
+    done = value("profile", twice)
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+    assert "is there twice" in done.stderr
+
+
+def test_an_indented_line_after_another_key_is_refused(tmp_path: Path) -> None:
+    file = project(tmp_path, "manifest_folders: [a]\nname: acme\n  - b\n")
+    assert value("profile", file).returncode == 2  # noqa: PLR2004
+
+
 def test_a_repeated_key_is_refused(tmp_path: Path) -> None:
     file = project(tmp_path, "name: acme\nprofile: lite\nprofile: lite\n")
     done = value("profile", file)
