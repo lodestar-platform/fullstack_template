@@ -54,7 +54,7 @@ mise	2026.12.9	darwin-arm64	https://github.com/jdx/mise/releases/download/v2026.
 # (charts.external-secrets.io) lists, confirmed against the downloaded bytes; hashed on download.
 k8s-openapi	1.34.13	any	https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.13/api/openapi-spec/swagger.json	d3b0cdc2fda15c753206d25ab459dc7c12df64e2fd652b6809687471ea751c37
 kyverno-chart	3.10.0	any	https://kyverno.github.io/kyverno/kyverno-3.10.0.tgz	55961392dc0821eb367323f0e9585c061dd4407ef7ada921bd56ea1642c2a301
-external-secrets-chart	2.15.0	any	https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz	ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d
+external-secrets-chart	3.0.0	any	https://github.com/external-secrets/external-secrets/releases/download/helm-chart-3.0.0/external-secrets-3.0.0.tgz	ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d
 cert-manager	1.21.3	any	https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml	c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74
 python	3.13	any	uv:python	-
 schemathesis	4.36.1	any	uv:schemathesis	-
