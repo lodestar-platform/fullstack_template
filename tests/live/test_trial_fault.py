@@ -1,5 +1,8 @@
 """A deliberate fault of the trial."""
 
+import pytest
 
+
+@pytest.mark.live
 def test_fails_on_purpose() -> None:
-    assert 1 + 1 == 3
+    assert len("one") == 4
