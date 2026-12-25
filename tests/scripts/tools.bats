@@ -499,7 +499,7 @@ reset_install() { # the CURL_EXITS sequence
   [ "${status}" -eq 0 ]
   [ "$(curl_calls)" -eq 3 ]
   [ "$(sort -u "${BATS_TEST_TMPDIR}/calls" | wc -l)" -eq 1 ]
-  grep -qF -- 'curl -fsSL --retry 3 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 --proto file --proto-redir =https -o ' "${BATS_TEST_TMPDIR}/calls"
+  grep -qF -- 'curl -fsSL --retry 7 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 --proto file --proto-redir =https -o ' "${BATS_TEST_TMPDIR}/calls"
 }
 
 # --- the names, the lock, mise's own errors, the exit codes, the Python pin ---
