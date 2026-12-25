@@ -236,6 +236,8 @@ shared_caller() {
   run "${C}/scripts/ci/nested-actions-check.sh"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"acme/shared/.github/workflows/ci.yml calls acme/shared/.github/actions/inner,"* ]]
+  [[ "${output}" == *"add acme/shared/.github/actions/inner@* to .github/allowed-actions.txt"* ]]
+  [[ "${output}" != *"NESTED_ACTIONS"* ]]
 }
 
 @test "an empty body is an error, not a pass" {

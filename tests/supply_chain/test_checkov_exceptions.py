@@ -64,17 +64,30 @@ def wanted(doc: dict[str, Any]) -> set[str]:
 def check(documents: list[dict[str, Any]]) -> None:
     faults = []
     for doc in documents:
-        have = skipped(doc) & {"CKV_K8S_11", "CKV_K8S_21"}
+        have = skipped(doc)
+        # The database runs as the postgres image's UID: the one other check with an exception.
+        if doc["kind"] == "StatefulSet" and doc["metadata"]["name"].endswith("-postgresql"):
+            have -= {"CKV_K8S_40"}
         if have != wanted(doc):
             faults.append(f"{doc['kind']}/{doc['metadata']['name']}: {have} != {wanted(doc)}")
     assert faults == []
 
 
 @pytest.mark.skipif(HELM is None, reason="helm is not installed")
-def test_every_rendered_resource_states_exactly_the_checks_it_cannot_meet() -> None:
+@pytest.mark.parametrize("extra", [(), ("--set", "waf.enabled=true")], ids=["scan", "waf"])
+def test_every_rendered_resource_states_exactly_the_checks_it_cannot_meet(
+    extra: tuple[str, ...],
+) -> None:
     chart = REPO / "charts" / "app"
     done = subprocess.run(
-        [str(HELM), "template", str(chart), "--values", str(chart / "ci" / "scan-iac.yaml")],
+        [
+            str(HELM),
+            "template",
+            str(chart),
+            "--values",
+            str(chart / "ci" / "scan-iac.yaml"),
+            *extra,
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -85,16 +98,61 @@ def test_every_rendered_resource_states_exactly_the_checks_it_cannot_meet() -> N
 @pytest.mark.parametrize("path", RAW)
 def test_every_plain_manifest_states_exactly_the_checks_it_cannot_meet(path: str) -> None:
     documents = yaml.safe_load_all((REPO / path).read_text(encoding="utf-8"))
-    # The other documents of these files are of kinds that neither check judges.
-    check([d for d in documents if d and d["kind"] in NAMESPACED])
+    check([d for d in documents if d])
 
 
-def test_the_exceptions_name_files_that_exist_and_no_whole_check() -> None:
-    config = yaml.safe_load((REPO / "infra" / "security" / "config.yaml").read_text("utf-8"))
-    exceptions = config["exceptions"]
-    assert set(exceptions) == {"checkov_paths"}
-    for entry in exceptions["checkov_paths"]:
+@pytest.mark.parametrize(
+    ("kind", "name", "check_id"),
+    [
+        ("Service", "x", "CKV_K8S_43"),
+        ("Deployment", "x-postgresql", "CKV_K8S_40"),
+        ("StatefulSet", "x", "CKV_K8S_40"),
+    ],
+)
+def test_a_skip_of_any_other_check_is_refused(kind: str, name: str, check_id: str) -> None:
+    doc: dict[str, Any] = {
+        "kind": kind,
+        "metadata": {
+            "name": name,
+            "namespace": "apps",
+            "annotations": {"checkov.io/skip1": f"{check_id}=why"},
+        },
+        "spec": {"template": {"spec": {"containers": [{"resources": {"limits": {"cpu": "1"}}}]}}},
+    }
+    with pytest.raises(AssertionError):
+        check([doc])
+
+
+def check_exceptions(exceptions: dict[str, Any]) -> None:
+    # The keys that the shared CI defines, without `checkov`: a whole check is never excepted.
+    assert set(exceptions) <= {"checkov_paths", "osv", "kubescape"}
+    templates = REPO / "charts" / "app" / "templates"
+    for entry in exceptions.get("checkov_paths", []):
         assert set(entry) == {"path", "reason"}
         assert entry["reason"].strip()
         assert "]" not in entry["path"]
-        assert (REPO / entry["path"]).exists(), entry["path"]
+        path = (REPO / entry["path"]).resolve()
+        assert path.exists(), entry["path"]
+        if path.is_dir():
+            # Too wide: a top-level folder, the root, or a folder that holds the chart's templates.
+            assert len(path.relative_to(REPO).parts) > 1, entry["path"]
+            assert not templates.is_relative_to(path), entry["path"]
+
+
+def test_the_exceptions_name_narrow_paths_that_exist_and_no_whole_check() -> None:
+    config = yaml.safe_load((REPO / "infra" / "security" / "config.yaml").read_text("utf-8"))
+    check_exceptions(config["exceptions"])
+
+
+@pytest.mark.parametrize(
+    "path", [".", "charts", "deploy", "deploy/", "charts/app", "charts/app/templates", "no/such"]
+)
+def test_a_path_that_is_too_wide_or_missing_is_refused(path: str) -> None:
+    with pytest.raises(AssertionError):
+        check_exceptions({"checkov_paths": [{"path": path, "reason": "why"}]})
+
+
+def test_the_other_shared_keys_are_allowed_and_a_whole_check_is_not() -> None:
+    check_exceptions({"osv": [], "kubescape": []})
+    with pytest.raises(AssertionError):
+        check_exceptions({"checkov": []})

@@ -291,7 +291,10 @@ for ((i = 0; i < ${#QUEUE[@]}; i++)); do
       else
         echo "error: ${cur_path} (called by ${chain% -> "${cur_path}"}) calls ${nest_path}, which is not in the Actions allow-list." >&2
       fi
-      echo "       Fix: add ${nest_path} to NESTED_ACTIONS in scripts/github-settings.sh, then re-run that script with --apply." >&2
+      # A shared workflow's own actions are listed in the file; a pinned action's in the script.
+      where="${nest_path} to NESTED_ACTIONS in scripts/github-settings.sh"
+      [[ "${chain%% -> *}" != */.github/workflows/* ]] || where="${nest_path}@* to .github/allowed-actions.txt"
+      echo "       Fix: add ${where}, then re-run scripts/github-settings.sh with --apply." >&2
       fail=1
     fi
     enqueue "${nested}" "${edge}"
