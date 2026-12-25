@@ -4,6 +4,8 @@ profile: production
 frontends: [frontend-nextjs, frontend-astro]
 dockerfiles: [Dockerfile.backend, Dockerfile.frontend, Dockerfile.frontend-astro, Dockerfile.waf]
 docs_site: docs-site
+# Folders with a chart, a pyproject.toml or a package.json of their own, beside the parts above.
+manifest_folders: [infra/k8s/bootstrap]
 # The name of this project: the Helm release name the scripts, make and the workflows use when none is
 # given (DEPLOY_RELEASE, or the repository variable SERVICE_NAME in CI). Lowercase letters, digits and -,
 # starting with a letter, at most 41 characters.
