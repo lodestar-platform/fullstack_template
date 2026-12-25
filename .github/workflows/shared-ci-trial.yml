@@ -12,6 +12,6 @@ jobs:
     permissions:
       contents: read
       security-events: write # uploads the code scan results
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@7e11f7c9094339efcf51ca5b1ab1c48e85cf4320 # v0.0.0
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@4040a15e2020657a6df7b5991637cebeb44c7aac # v0.0.0
     with:
       unsigned-base-images: infra/security/local/unsigned-base-images.tsv

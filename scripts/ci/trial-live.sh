@@ -2,8 +2,16 @@
 # trial-live.sh — start the stack, run the live suites against it and stop it (for the shared CI's trial).
 #
 # Usage: scripts/ci/trial-live.sh nextjs|astro
+#        scripts/ci/trial-live.sh -h|--help
+#
+# Exit codes: 0 the suites passed, 1 a suite or the stack failed.
 set -Eeuo pipefail
 
+case "${1:-}" in -h | --help)
+  sed -n '2,/^set /{/^#/p;}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit 0
+  ;;
+esac
 kind="${1:?nextjs or astro}"
 export PATH="${PWD}/.venv/bin:${PATH}"
 export BACKEND_URL="http://127.0.0.1:8000"

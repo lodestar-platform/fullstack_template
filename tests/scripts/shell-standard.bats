@@ -19,7 +19,7 @@ OWNED_RUN="
   infra/security/local/devsec.sh infra/security/local/report.sh infra/security/local/scan-dast.sh
   infra/security/local/scan-iac.sh infra/security/local/scan-k8s.sh infra/security/local/scan-malware-heuristic.sh
   infra/security/local/scan-osv.sh infra/security/local/verify-base-images.sh
-  scripts/ci/upgrade-proof.sh
+  scripts/ci/trial-live.sh scripts/ci/upgrade-proof.sh
   scripts/skeleton.sh scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
   scripts/k8s-bootstrap.sh scripts/k8s-env.sh scripts/kind-deploy.sh scripts/kind-up.sh scripts/logs.sh
   scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh

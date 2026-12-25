@@ -78,6 +78,8 @@ lodestar-platform/pipelines/.github/actions/scan-advisory@*
 lodestar-platform/pipelines/.github/actions/scan-dast@*
 lodestar-platform/pipelines/.github/actions/scan-iac@*
 lodestar-platform/pipelines/.github/actions/scan-scorecard@*
+lodestar-platform/pipelines/.github/actions/scan-k8s@*
+lodestar-platform/pipelines/.github/actions/upload-findings@*
 lodestar-platform/pipelines/.github/actions/scan-secrets@*
 lodestar-platform/pipelines/.github/actions/setup-node@*
 lodestar-platform/pipelines/.github/actions/setup-python@*
