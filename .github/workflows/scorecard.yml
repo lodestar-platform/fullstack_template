@@ -32,7 +32,7 @@ jobs:
       security-events: write # uploads the SARIF results to code scanning
       id-token: write # the OIDC token that authenticates the published results
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v1.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # This action pulls its image by tag, so the SHA pin does not freeze the image. v2.6.0's image cannot be

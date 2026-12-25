@@ -16,7 +16,7 @@
 # The mise row is first and is installed first; .tools/bin/mise runs with the repo-local settings in mise.toml (see scripts/tools.sh).
 # The rows are the release's bare executables, not its archives: nothing is extracted before the pinned Python exists.
 mise	2026.12.9	linux-amd64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-linux-x64	36e459756b4bbd30597f8218d87accd675a1ce41fc3494d9e7bb751966cf0d03
-mise	2026.12.9	darwin-arm64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-macos-arm64	39cca66e14c44bdb6611dad32b44ae8c8dfd1c35302998af969c325118d08acd
+mise	2026.12.9	darwin-arm64	https://github.com/jdx/mise/releases/download/v2026.12.9/mise-v2026.12.9-macos-arm64	09cca66e14c44bdb6611dad32b44ae8c8dfd1c35302998af969c325118d08acd
 
 # cert-manager's release manifest (data): scripts/ci/local-loop-check.sh applies it to its own kind cluster before
 # make k8s-certs. Its sha256 is the file's own (make pins-refresh).

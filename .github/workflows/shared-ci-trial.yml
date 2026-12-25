@@ -11,6 +11,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@1c6c2d236a430b63d684b0c82985c4fea22062ef
+      security-events: write
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@bbfe3c66b94b1a586bfcaf0eaaf075a81c156879
     with:
       unsigned-base-images: infra/security/local/unsigned-base-images.tsv
