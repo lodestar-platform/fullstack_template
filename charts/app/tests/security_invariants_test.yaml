@@ -284,6 +284,13 @@ tests:
     asserts:
       - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: registry-credentials}]}
 
+  - it: the WAF Pod does not automount a token
+    template: waf-proxy.yaml
+    documentSelector: {path: kind, value: Deployment}
+    set: {waf: {enabled: true}}
+    asserts:
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+
   - it: global.imagePullSecrets reaches the WAF Pod too, once
     template: waf-proxy.yaml
     set: {waf: {enabled: true}, global: {imagePullSecrets: [registry-credentials]}}

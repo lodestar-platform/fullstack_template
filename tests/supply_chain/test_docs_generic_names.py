@@ -20,6 +20,8 @@ BANNED = {
     "210c02b1472d4b8d7d2cf4b57f2e6cf646cc11916ae6ba8c576dbb5143c9b949",
     "74822c43b337f00f89fe6451e101df1c55ac1ca0e4eace284527698687708465",
 }
+# SHA-256 of the one repository path, the shared CI's, that files under .github/ may name.
+SHARED_CI = "23121eab5f048ccd8a7f1168acb9233c73a513a2f7c21f030293c2816a01c260"
 PLAN_ID = re.compile(r"\(L[0-9]+\.[0-9x]+\)")
 SELF = "tests/supply_chain/test_docs_generic_names.py"
 
@@ -78,12 +80,28 @@ def without_own_path(text: str, own: str) -> str:
     return re.sub(re.escape(own), "", text, flags=re.IGNORECASE) if own else text
 
 
+def without_shared_ci_path(rel: str, text: str, shared: str) -> str:
+    """`text` of a file under .github/ without the `owner/name` whose digest is `shared`.
+
+    Workflows call the shared CI by its path, and the allow-list names what it uses.
+    """
+    if not rel.startswith(".github/"):
+        return text
+    return re.sub(
+        r"(?<![\w./-])[\w-]+/[\w-]+(?![\w.-])",
+        lambda m: "" if hashlib.sha256(m[0].encode()).hexdigest() == shared else m[0],
+        text,
+    )
+
+
 def test_no_owner_project_names_in_tracked_files() -> None:
     own = own_repository()
     bad = [
         f"{rel}:{n}"
         for rel, text in tracked_text()
-        for n in banned_lines(without_own_path(text, own), BANNED)
+        for n in banned_lines(
+            without_shared_ci_path(rel, without_own_path(text, own), SHARED_CI), BANNED
+        )
     ]
     assert not bad, f"owner project name found at: {bad}"
 
@@ -112,6 +130,28 @@ def test_only_the_repository_own_path_is_skipped() -> None:
     )
     assert banned_lines(without_own_path(text, "examplebanned-org/shop"), synthetic) == [2, 3]
     assert banned_lines(without_own_path(text, ""), synthetic) == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("rel", "line", "hits"),
+    [
+        (".github/a.txt", "examplebanned-org/ci/.github/actions/x@*", []),
+        (".github/a.txt", "examplebanned-org/ci@*", []),
+        (".github/workflows/a.yml", "# calls examplebanned-org/ci", []),
+        ("docs/a.txt", "examplebanned-org/ci@*", [1]),
+        (".github/a.txt", "examplebanned-org/other@*", [1]),
+        (".github/a.txt", "examplebanned-org/ci-x@*", [1]),
+        (".github/a.txt", "examplebanned-org/ci.x@*", [1]),
+        (".github/a.txt", "x.examplebanned-org/ci@*", [1]),
+        (".github/a.txt", "prose naming examplebanned", [1]),
+    ],
+)
+def test_the_shared_ci_path_is_skipped_only_under_github(
+    rel: str, line: str, hits: list[int]
+) -> None:
+    synthetic = {hashlib.sha256(b"examplebanned").hexdigest()}
+    shared = hashlib.sha256(b"examplebanned-org/ci").hexdigest()
+    assert banned_lines(without_shared_ci_path(rel, line, shared), synthetic) == hits
 
 
 @pytest.mark.parametrize(

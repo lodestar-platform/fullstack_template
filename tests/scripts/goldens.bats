@@ -35,8 +35,21 @@ golden() {
   diff <(printf '%s\n' "${output}") "${GOLD}/$1"
 }
 
+# own_tree: a copy of the script and .github in $COPY without the calls of shared workflows. Such a call adds
+# .github/allowed-actions.txt to the output (github-settings.bats); the golden pins the tree's own actions.
+own_tree() {
+  COPY="${BATS_TEST_TMPDIR}/own"
+  mkdir -p "${COPY}/scripts"
+  cp "${REPO_ROOT}/scripts/github-settings.sh" "${COPY}/scripts/"
+  cp -R "${REPO_ROOT}/scripts/lib" "${COPY}/scripts/lib"
+  cp -R "${REPO_ROOT}/.github" "${COPY}/.github"
+  find "${COPY}/.github/workflows" -type f -exec sed -i -E \
+    '/^[[:space:]-]*uses:[[:space:]]*[^.[:space:]][^[:space:]]*\/\.github\/workflows\//d' {} +
+}
+
 @test "golden: github-settings.sh --print-allowlist" {
-  run --separate-stderr bash "${REPO_ROOT}/scripts/github-settings.sh" --print-allowlist
+  own_tree
+  run --separate-stderr bash "${COPY}/scripts/github-settings.sh" --print-allowlist
   [ "${status}" -eq 0 ]
   [ -z "${stderr}" ]
   golden github-settings-allowlist.txt

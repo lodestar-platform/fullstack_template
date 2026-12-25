@@ -114,6 +114,8 @@ url="${*: -1}"
 while (($#)); do case "$1" in -o) out="$2"; shift ;; -H) hdr="$2"; shift ;; esac; shift; done
 [[ -z "${hdr-}" ]] || cat "${hdr#@}" >> "$CURL_LOG"
 if [[ -n "${CURL_BODY+x}" ]]; then printf '%s' "$CURL_BODY" > "$out"
+elif [[ "$url" == */.github/workflows/* ]]; then
+  printf 'jobs:\n  a:\n    steps:\n      - run: "true"\n' > "$out"
 elif [[ "$url" == */attest-build-provenance/* || "$url" == */attest-sbom/* ]]; then
   printf 'runs:\n  using: composite\n  steps:\n    - uses: actions/attest@%s\n' "$(printf 'a%.0s' {1..40})" > "$out"
 else printf 'runs: {using: node24, main: index.js}\n' > "$out"; fi
@@ -184,11 +186,58 @@ STUB
   chmod +x "${C}/scripts/github-settings.sh"
   mkdir -p "${C}/scripts/lib"
   cp "$(dirname "${SCRIPT}")/../lib/common.sh" "${C}/scripts/lib/"
-  ln -s "$(cd "$(dirname "${SCRIPT}")/../.." && pwd)/.github" "${C}/.github"
+  cp -R "$(dirname "${SCRIPT}")/../../.github" "${C}/.github"
+  sed -i '/^actions\/attest@/d' "${C}/.github/allowed-actions.txt" # listed for a tree that calls a shared workflow
   run "${C}/scripts/ci/nested-actions-check.sh"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"actions/attest-sbom calls actions/attest,"* ]]
   [[ "${output}" == *"actions/attest-build-provenance calls actions/attest,"* ]]
+}
+
+# shared_caller: a copy of the real tree in $C that also calls a shared workflow by commit; the workflow runs one action of
+# its own repository ($/), and .github/allowed-actions.txt of the copy lists the lines given.
+shared_caller() {
+  local repo
+  repo="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
+  C="${BATS_TEST_TMPDIR}/caller"
+  mkdir -p "${C}/scripts/ci"
+  cp "${SCRIPT}" "${C}/scripts/ci/"
+  cp -R "${repo}/scripts/lib" "${C}/scripts/lib"
+  cp "${repo}/scripts/github-settings.sh" "${C}/scripts/"
+  cp "${repo}/mise.toml" "${C}/"
+  cp -R "${repo}/.github" "${C}/.github"
+  # Only the call made here: the tree's own calls of shared workflows have no fixtures.
+  find "${C}/.github/workflows" -type f -exec sed -i -E \
+    '/^[[:space:]-]*uses:[[:space:]]*[^.[:space:]][^[:space:]]*\/\.github\/workflows\//d' {} +
+  printf 'jobs:\n  ci:\n    uses: acme/shared/.github/workflows/ci.yml@%s\n' "${SHA_A}" >"${C}/.github/workflows/zz-caller.yml"
+  printf '%s\n' "$@" >>"${C}/.github/allowed-actions.txt"
+  mkdir -p "${FX}/acme/shared/.github/workflows" "${FX}/acme/shared/.github/actions/inner"
+  printf 'jobs:\n  a:\n    steps:\n      - uses: $/.github/actions/inner\n' >"${FX}/acme/shared/.github/workflows/ci.yml"
+  printf 'runs: {using: composite, steps: []}\n' >"${FX}/acme/shared/.github/actions/inner/action.yml"
+  # Every action the copy pins itself, as a plain action; the attest wrappers as they are in the other tests.
+  local spec
+  while read -r spec; do
+    mkdir -p "${FX}/${spec}"
+    printf 'runs: {using: node24, main: index.js}\n' >"${FX}/${spec}/action.yml"
+  done < <("${C}/scripts/github-settings.sh" --print-allowlist | sed 's/@\*$//' | grep -v '\.github')
+  stub_curl_dir
+  unset NESTED_ACTIONS_ROOT NESTED_ACTIONS_SETTINGS
+}
+
+@test "a shared workflow called by commit is read with the actions of its own repository" {
+  shared_caller 'acme/shared/.github/actions/inner@*'
+  run "${C}/scripts/ci/nested-actions-check.sh"
+  [ "${status}" -eq 0 ]
+  grep -q "raw.githubusercontent.com/acme/shared/${SHA_A}/.github/actions/inner/action.yml" "${CURL_LOG}"
+}
+
+@test "an action of a shared workflow's repository that the list lacks fails the check" {
+  shared_caller
+  run "${C}/scripts/ci/nested-actions-check.sh"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"acme/shared/.github/workflows/ci.yml calls acme/shared/.github/actions/inner,"* ]]
+  [[ "${output}" == *"add acme/shared/.github/actions/inner@* to .github/allowed-actions.txt"* ]]
+  [[ "${output}" != *"NESTED_ACTIONS"* ]]
 }
 
 @test "an empty body is an error, not a pass" {

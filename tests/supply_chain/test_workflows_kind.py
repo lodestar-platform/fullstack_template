@@ -393,6 +393,13 @@ def test_zap_is_advisory_last_and_always_reports() -> None:
     assert "infra/security/local/scan-dast.sh" in recipe
 
 
+def test_the_shared_ci_has_its_zap_target() -> None:
+    """The shared CI's kind job runs `make ci-kind-dast` and hands it its own scan in DAST_SCAN."""
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8")
+    recipe = makefile.split("\nci-kind-dast:\n", 1)[1].split("\n\n", 1)[0]
+    assert recipe == '\tscripts/ci/kind-forward.sh bash "$$DAST_SCAN"'
+
+
 def test_the_failure_dump_prints_the_forwards_logs() -> None:
     assert '"${RUNNER_TEMP}"/kind-forward/*.log' in _step("Show the cluster state")["run"]
 

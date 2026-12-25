@@ -75,6 +75,9 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: waf
+  annotations:
+    checkov.io/skip1: CKV_K8S_11=A CPU request and no CPU limit (ADR-0012)
+    checkov.io/skip2: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
 spec:
   replicas: 1
   selector:
@@ -88,6 +91,7 @@ spec:
         app.kubernetes.io/component: waf
     spec:
       serviceAccountName: {{ include "chart.serviceAccountName" . }}
+      automountServiceAccountToken: false
       {{- include "chart.imagePullSecrets" . | indent 6 }}
       # The restricted Pod Security profile (the app namespace enforces it): the image's own user
       # (65532, distroless nonroot; Dockerfile.waf), RuntimeDefault seccomp, no privilege escalation,
@@ -327,6 +331,8 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: waf
+  annotations:
+    checkov.io/skip1: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
 spec:
   selector:
 {{- include "chart.selectorLabels" . | nindent 4 }}

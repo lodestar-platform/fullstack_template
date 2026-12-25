@@ -6,6 +6,9 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: backend
+  annotations:
+    checkov.io/skip1: CKV_K8S_11=A CPU request and no CPU limit (ADR-0012)
+    checkov.io/skip2: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
 spec:
   # Omit replicas when the HPA owns scaling: a static value here would be
   # three-way-merged back on every `helm upgrade`, clobbering the live count

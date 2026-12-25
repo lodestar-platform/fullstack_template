@@ -16,6 +16,7 @@
 # fetched as that workflow file and read as one; inside it a job-level `uses: ./.github/workflows/inner.yml` means the
 # same repository at the same commit, so it is read too (it counts for the limit and appears in the chain), while a
 # step-level `uses: ./path` there means the caller's checkout and is skipped, as is every ./ in our own files.
+# In another repository's file `$/PATH` is that repository at the same commit: read and judged like any other call.
 # docker:// is skipped; any other value
 # that is not OWNER/REPO[/PATH]@REF, or not a string, is an error naming the file. A file that yq cannot read, or
 # that holds several YAML documents, or a fetch that fails after its retries, is an error, never a pass.
@@ -273,6 +274,11 @@ for ((i = 0; i < ${#QUEUE[@]}; i++)); do
   fi
   while IFS= read -r value; do
     [[ -n "${value}" ]] || continue
+    # `$/PATH` there is that repository at the same commit.
+    if [[ "${value}" =~ ^\"\$/([^\"\\]+)\"$ ]]; then
+      IFS=/ read -r owner repo _ <<<"${cur_path}"
+      value="\"${owner}/${repo}/${BASH_REMATCH[1]}@${current##*@}\""
+    fi
     spec_of "${value}" "${chain}" || exit 1
     nested="${SPEC}"
     [[ -n "${nested}" ]] || continue
@@ -285,7 +291,10 @@ for ((i = 0; i < ${#QUEUE[@]}; i++)); do
       else
         echo "error: ${cur_path} (called by ${chain% -> "${cur_path}"}) calls ${nest_path}, which is not in the Actions allow-list." >&2
       fi
-      echo "       Fix: add ${nest_path} to NESTED_ACTIONS in scripts/github-settings.sh, then re-run that script with --apply." >&2
+      # A shared workflow's own actions are listed in the file; a pinned action's in the script.
+      where="${nest_path} to NESTED_ACTIONS in scripts/github-settings.sh"
+      [[ "${chain%% -> *}" != */.github/workflows/* ]] || where="${nest_path}@* to .github/allowed-actions.txt"
+      echo "       Fix: add ${where}, then re-run scripts/github-settings.sh with --apply." >&2
       fail=1
     fi
     enqueue "${nested}" "${edge}"

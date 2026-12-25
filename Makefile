@@ -16,7 +16,7 @@
     k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
     k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
     kind-up kind-deploy kind-down kind-shutdown-test kind-rolling-update-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
-    kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap \
+    kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap ci-kind-dast \
     kind-loop-check \
     k8s-secrets db-backup k8s-certs \
     security-local security-build security-tools \
@@ -188,6 +188,7 @@ help::
 	@echo "  kind-smoke               The smoke test against the release's public forward on fst"
 	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst (KIND_FRONTEND=astro)"
 	@echo "  kind-zap                 A ZAP baseline against the release's public forward on fst (advisory)"
+	@echo "  ci-kind-dast             For the shared CI: its ZAP scan (DAST_SCAN) against the release on fst"
 	@echo "  kind-loop-check          The documented local loop on a kind cluster of its own (LOOP_REF=<ref>)"
 	@echo ""
 	@echo "Supply-chain security (wraps infra/security/local/devsec.sh; extra flags via SEC_ARGS=...):"
@@ -874,6 +875,11 @@ kind-e2e:
 kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \
 	  scripts/ci/kind-forward.sh bash infra/security/local/scan-dast.sh
+
+# The shared CI's kind job runs this after the suites: DAST_SCAN names its own ZAP script, which reads
+# DAST_TARGET_URL from kind-forward.sh. On your machine, use kind-zap.
+ci-kind-dast:
+	scripts/ci/kind-forward.sh bash "$$DAST_SCAN"
 
 # The documented local loop on a kind cluster of its own (LOOP_REF, LOOP_CLUSTER, ...: the script's --help).
 kind-loop-check:

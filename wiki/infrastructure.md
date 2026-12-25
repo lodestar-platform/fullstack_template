@@ -296,6 +296,7 @@ make kind-live                   # after kind-deploy: the live suites (make live
 make kind-smoke                  # after kind-deploy: the smoke test against the public forward
 make kind-e2e                    # after kind-deploy: the Playwright suite (KIND_FRONTEND=astro: frontend-astro's; frontend: pnpm install --frozen-lockfile, browsers installed)
 make kind-zap                    # after kind-deploy: an advisory ZAP baseline (pulls the pinned ZAP image)
+make ci-kind-dast                # for the shared CI only: runs the ZAP script it names in DAST_SCAN, the release reachable
 make kind-down                   # delete fst and .local/kind
 ```
 

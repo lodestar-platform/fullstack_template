@@ -31,9 +31,14 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     {{ $d.label }}: {{ $d.labelValue | quote }}
-{{- with $d.folder }}
+{{- if or $d.folder (not $d.namespace) }}
   annotations:
+{{- if not $d.namespace }}
+    checkov.io/skip1: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
+{{- end }}
+{{- with $d.folder }}
     grafana_folder: {{ . | quote }}
+{{- end }}
 {{- end }}
 data:
 {{- toYaml $data | nindent 2 }}
