@@ -25,6 +25,7 @@
 # `oasdiff breaking BASE REVISION --fail-on ERR` exits 1 on any error-level breaking change; see
 # https://github.com/oasdiff/oasdiff/blob/main/docs/BREAKING-CHANGES.md and `oasdiff breaking --help`. Any other
 # non-zero exit (for example a spec that fails to load) is a failure whatever the label says.
+# It runs in an empty folder, so no configuration file of the project changes what counts.
 # Install the pinned binary with `scripts/tools.sh install oasdiff`.
 #
 # Exit codes: 0 passed or skipped, 1 a breaking change or a check that could not run, 2 misuse, 127 a missing tool;
@@ -117,8 +118,13 @@ need_tool oasdiff jq
 check_spec base "${base}"
 check_spec revision "${revision}"
 
+# oasdiff reads .oasdiff.* from the folder it runs in, which a pull request controls: it runs in an empty one.
+empty="$(mktemp -d)"
+exit_hook_add rm -rf "${empty}"
+base="$(realpath -- "${base}")"
+revision="$(realpath -- "${revision}")"
 status=0
-oasdiff breaking "${base}" "${revision}" --fail-on ERR || status=$?
+(cd "${empty}" && oasdiff breaking "${base}" "${revision}" --fail-on ERR) || status=$?
 case "${status}" in
   0)
     say "no breaking change"
