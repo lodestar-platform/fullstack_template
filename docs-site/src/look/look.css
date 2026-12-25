@@ -315,7 +315,7 @@ site-search dialog { border-radius: 0.75rem; border: 1px solid var(--ls-line); b
   .ls-hub .ls-middle a > :first-child { width: 56px; height: 56px !important; margin-bottom: 0.25rem !important; }
 }
 .ls-dots { display: block; width: 100%; height: auto; overflow: visible; }
-.ls-dots path { fill: none; stroke: var(--ls-edge); stroke-width: 1.6; } .ls-dots circle { fill: var(--ls-star); }
+.ls-dots path { fill: none; stroke: var(--ls-edge); stroke-width: 1.6; } .ls-dots :is(polygon, circle) { fill: var(--ls-star); }
 .ls-dots text { font: 650 26px var(--ls-head); fill: var(--ls-ink); } .ls-dots text.d { font: 400 23px var(--sl-font); fill: var(--ls-dim); }
 .ls-dots a:hover text:not(.d) { text-decoration: underline; }
 .ls-list { display: none; list-style: none; margin: 0; padding: 0; }
@@ -381,7 +381,7 @@ site-search dialog { border-radius: 0.75rem; border: 1px solid var(--ls-line); b
   .sidebar-content a[aria-current="page"], .ls-sites a[aria-current] { outline: 2px solid; outline-offset: -2px; }
   .ls-acts a { border: 1px solid LinkText; }
   .ls-dots text { fill: LinkText; } .ls-dots text.d { fill: CanvasText; } .ls-hub .ls-name { color: LinkText; } .ls-hub li.ls-middle { background: Canvas; border-color: CanvasText; }
-  .ls-dots path, .ls-lines line { stroke: CanvasText; } .ls-dots circle { fill: CanvasText; }
+  .ls-dots path, .ls-lines line { stroke: CanvasText; } .ls-dots :is(polygon, circle) { fill: CanvasText; }
   .ls-list svg *, .ls-hub svg polygon { stroke: CanvasText; }
 }
 /* Paper: no navigation, and a wide table fits the sheet instead of running off it. */
