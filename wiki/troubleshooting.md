@@ -875,3 +875,5 @@ kubectl -n <release>-<env> rollout status deployment/<release>-backend
 - Review the [Architecture](./architecture.md) for system understanding
 - Check the [Operations Runbook](./operations-runbook.md) for Kubernetes procedures
 - Check the repository's Actions tab for CI-specific issues
+
+<!-- a trial of the shared CI: only this page changes -->
