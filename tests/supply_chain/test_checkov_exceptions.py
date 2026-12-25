@@ -74,7 +74,11 @@ def check(documents: list[dict[str, Any]]) -> None:
 
 
 @pytest.mark.skipif(HELM is None, reason="helm is not installed")
-@pytest.mark.parametrize("extra", [(), ("--set", "waf.enabled=true")], ids=["scan", "waf"])
+@pytest.mark.parametrize(
+    "extra",
+    [(), ("--set", "waf.enabled=true"), ("--set", "monitoring.dashboards.enabled=true")],
+    ids=["scan", "waf", "dashboards"],
+)
 def test_every_rendered_resource_states_exactly_the_checks_it_cannot_meet(
     extra: tuple[str, ...],
 ) -> None:

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted.
+Accepted. Amended on 2026-12-25 (the shared CI's repository under `.github/`).
 
 ## Date
 
@@ -37,3 +37,8 @@ host paths and non-public working directories out of tracked files.
   [`tests/supply_chain/test_no_host_paths.py`](../../tests/supply_chain/test_no_host_paths.py),
   [`tests/supply_chain/test_no_private_dirs.py`](../../tests/supply_chain/test_no_private_dirs.py)
 - [Adaptation](../adaptation.md), [Platform setup](../platform-setup.md)
+
+## Amended 2026-12-25
+
+- **Files under `.github/` name the shared CI's repository,** because GitHub needs the full address to call it. The
+  names guard allows that one path only.

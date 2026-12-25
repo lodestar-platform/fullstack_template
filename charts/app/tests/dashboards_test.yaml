@@ -23,7 +23,7 @@ tests:
       - equal: {path: metadata.name, value: svc-dashboards}
       - equal: {path: metadata.namespace, value: app}
       - equal: {path: 'metadata.labels.grafana_dashboard', value: "1"}
-      - notExists: {path: metadata.annotations}
+      - equal: {path: metadata.annotations, value: {checkov.io/skip1: 'CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file'}}
       - matchRegex: {path: 'data["svc-service-red.json"]', pattern: '"uid": "svc-red"'}
       - matchRegex: {path: 'data["svc-database-pool.json"]', pattern: '"uid": "svc-db"'}
       - matchRegex: {path: 'data["svc-rate-limiting.json"]', pattern: '"uid": "svc-rate"'}

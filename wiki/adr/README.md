@@ -53,7 +53,7 @@ The threat model, which several of these decisions serve, is in [Threat model](.
 | [0035](./0035-kind-default-local-cluster.md) | kind is the default local cluster, matching CI | Accepted | `make kind-up` and `make kind-deploy` match CI; minikube optional. |
 | [0036](./0036-two-monitoring-flavours.md) | Alert rules and scrapes in two flavours, Prometheus Operator and GKE Managed Prometheus | Accepted | `monitoring.flavour`: Prometheus Operator objects or GMP `PodMonitoring`, `Rules` and `ClusterRules`. |
 | [0037](./0037-weekly-rescan-scope.md) | The weekly re-scan covers what runs and the latest release | Accepted | Deployed digests and the latest release, weekly. |
-| [0038](./0038-generic-names-only.md) | The template and its guides use generic names only | Accepted | Placeholders only; tests keep the owner's names and private paths out. |
+| [0038](./0038-generic-names-only.md) | The template and its guides use generic names only | Accepted | Placeholders only; tests keep the owner's names and private paths out (amended 2026-12-25). |
 | [0039](./0039-copier-deferred.md) | Template upgrades are not Copier-based yet | Superseded | Replaced by [ADR-0050](./0050-identity-free-code.md). |
 | [0040](./0040-optional-ai-pr-review.md) | An optional, advisory AI reviewer for pull requests | Accepted | PR-Agent, off by default, advisory, minimal rights ([`pr-agent.yml`](../../.github/workflows/pr-agent.yml)). |
 | [0041](./0041-documentation-site.md) | A curated documentation site, built with Starlight and published to GitHub Pages | Accepted | `docs-site/`: curated pages, the walkthroughs loaded from their files, a strict build, Pages from `main`. |
