@@ -6,3 +6,5 @@
 .github/ct-chart-schema.yaml
 # Test fixtures with YAML that is broken on purpose.
 tests/supply_chain/fixtures/ci-hardening/parse-error/
+# Recorded CI logs and workflows of the replay tests, broken on purpose.
+tests/scripts/fixtures/ci-replay/
