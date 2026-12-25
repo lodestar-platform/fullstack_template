@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [5.1.0] — 2026-12-25
+
 ### Added
 
 - **The docs site's browser tests check every page of the sitemap:** weight and requests against a budget, layout shift on a slowed phone, the menu, the search, the keyboard, sizes from 320 to 1280 pixels, and titles
