@@ -1313,7 +1313,31 @@ ESO_VERSION="$(awk -F'\t' '$1 == "external-secrets-chart" {print $2}' tools/pins
   -f deploy/external-secrets/external-secrets-values.yaml --wait --timeout 5m
 ```
 
-To upgrade later, run the same three lines after Renovate moves the pin.
+**To upgrade later,** after Renovate moves the pin or the values change, look first. This changes nothing on the cluster:
+
+```bash
+scripts/tools.sh install helm4 external-secrets-chart
+ESO_VERSION="$(awk -F'\t' '$1 == "external-secrets-chart" {print $2}' tools/pins.tsv)"
+eso_chart=".tools/opt/external-secrets-chart-${ESO_VERSION}/external-secrets"
+eso_look="$(mktemp -d)"
+.tools/bin/helm -n external-secrets list
+.tools/bin/helm -n external-secrets get manifest external-secrets > "${eso_look}/now.yaml"
+.tools/bin/helm template external-secrets "${eso_chart}" -n external-secrets \
+  -f deploy/external-secrets/external-secrets-values.yaml > "${eso_look}/next.yaml"
+diff -uB "${eso_look}/now.yaml" "${eso_look}/next.yaml"
+```
+
+`list` shows the version that runs. With the same version, the differences are only what the values changed, for example a `resources:` block in each of the three Deployments. With another version, read the chart's release notes too. `kubectl diff` is less useful here: `helm template` leaves out the `meta.helm.sh` annotations that Helm adds, so it lists every object as changed.
+
+Then run the three lines above again. The three Pods are replaced one after another. Secrets that were already copied stay in place, so the apps keep running. Check that the revision went up, that the Pods are 1/1, and that every `ExternalSecret` still syncs:
+
+```bash
+.tools/bin/helm -n external-secrets list
+kubectl -n external-secrets get pods
+kubectl get externalsecrets --all-namespaces
+```
+
+Each line of the last command says `SecretSynced` and `True`. `LAST SYNC` can still be from before the upgrade: look again after the refresh interval (1h), when it must be younger than the Pods. **Way back:** `.tools/bin/helm -n external-secrets history external-secrets`, then `.tools/bin/helm -n external-secrets rollback external-secrets <revision>`.
 
 **Check:**
 
