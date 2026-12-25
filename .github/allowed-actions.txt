@@ -1,0 +1,45 @@
+# The actions that this repository's workflows may use: patterns of the repository's Actions setting, one a line.
+# The shared CI's workflow-hardening gate reads this file. Lines that start with # match nothing.
+#
+# -- This repository's workflows and actions: scripts/github-settings.sh --print-allowlist
+actions/attest@*
+actions/attest-build-provenance@*
+actions/attest-sbom@*
+actions/cache@*
+actions/cache/restore@*
+actions/cache/save@*
+actions/checkout@*
+actions/create-github-app-token@*
+actions/dependency-review-action@*
+actions/deploy-pages@*
+actions/download-artifact@*
+actions/setup-node@*
+actions/setup-python@*
+actions/upload-artifact@*
+actions/upload-pages-artifact@*
+docker/build-push-action@*
+docker/login-action@*
+docker/setup-buildx-action@*
+github/codeql-action@*
+github/codeql-action/analyze@*
+github/codeql-action/init@*
+github/codeql-action/upload-sarif@*
+google-github-actions/auth@*
+google-github-actions/get-gke-credentials@*
+googleapis/release-please-action@*
+ossf/scorecard-action@*
+# -- The shared CI: what its workflows use, so it stays when a job here moves to it
+actions/cache/restore@*
+actions/cache/save@*
+actions/cache@*
+actions/checkout@*
+actions/dependency-review-action@*
+actions/download-artifact@*
+actions/setup-node@*
+actions/setup-python@*
+actions/upload-artifact@*
+github/codeql-action/analyze@*
+github/codeql-action/init@*
+github/codeql-action/upload-sarif@*
+github/codeql-action@*
+ossf/scorecard-action@*
