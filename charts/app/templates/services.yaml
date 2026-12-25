@@ -6,8 +6,9 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: backend
-  {{- if .Values.monitoring.scrapeAnnotations }}
   annotations:
+    checkov.io/skip1: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
+  {{- if .Values.monitoring.scrapeAnnotations }}
     prometheus.io/scrape: "true"
     prometheus.io/port: {{ include "chart.metricsPort" . | quote }}
     prometheus.io/path: "/metrics"
@@ -36,6 +37,8 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: frontend
+  annotations:
+    checkov.io/skip1: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
 spec:
   type: ClusterIP
   ports:

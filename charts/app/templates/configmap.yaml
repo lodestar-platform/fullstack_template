@@ -6,6 +6,8 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: config
+  annotations:
+    checkov.io/skip1: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
 data:
   {{- with omit .Values.config "BACKEND_GRACEFUL_TIMEOUT" "BACKEND_GRACEFUL_TIMEOUT_SECONDS" }}
   {{- toYaml . | nindent 2 }}

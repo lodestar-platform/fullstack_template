@@ -16,6 +16,7 @@ metadata:
   annotations:
     # Checkov's per-resource skip (the other workloads keep the check): wiki/ci-cd.md.
     checkov.io/skip1: CKV_K8S_40=The database runs as the postgres image's UID; existing data directories are owned by it, so a new UID needs a data migration; revisit with a database operator
+    checkov.io/skip2: CKV_K8S_11=A CPU request and no CPU limit (ADR-0012)
 spec:
   serviceName: {{ include "chart.fullname" . }}-postgresql
   replicas: 1

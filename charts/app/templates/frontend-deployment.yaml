@@ -10,6 +10,9 @@ metadata:
     {{- if eq (include "chart.frontendKind" .) "astro" }}
     app.kubernetes.io/frontend-kind: astro
     {{- end }}
+  annotations:
+    checkov.io/skip1: CKV_K8S_11=A CPU request and no CPU limit (ADR-0012)
+    checkov.io/skip2: CKV_K8S_21=The namespace comes from the release (helm --namespace), not from the file
 spec:
   # Omit replicas when the HPA owns scaling — a static value would be
   # three-way-merged back on `helm upgrade` and clobber the live count (C-M4).

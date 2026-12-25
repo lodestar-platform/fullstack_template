@@ -31,6 +31,8 @@ metadata:
   labels:
 {{- include "chart.labels" . | nindent 4 }}
     app.kubernetes.io/component: backup-verification
+  annotations:
+    checkov.io/skip1: CKV_K8S_11=A CPU request and no CPU limit (ADR-0012)
 spec:
   schedule: {{ .Values.postgresql.backup.verifySchedule | quote }}
   # Two runs at once would collide on the temporary database's name.

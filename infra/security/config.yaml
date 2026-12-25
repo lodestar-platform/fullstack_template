@@ -150,3 +150,15 @@ grouping:
 
     - match: "root.sbom."
       group: "APPLICATION ROOT"
+
+# ---------- Exceptions of the shared CI's scans ----------
+# Whole paths that Checkov leaves out, each with its reason. A single check of a single resource is not excepted
+# here but with a checkov.io/skip annotation in that resource's file (wiki/ci-cd.md). Every path must exist.
+exceptions:
+  checkov_paths:
+    - path: deploy/policies/tests
+      reason: inputs of the Kyverno policy tests, which must be wrong to prove that a policy refuses them
+    - path: .devcontainer/devcontainer.json
+      reason: the dev container's settings, JSON with comments in a hidden folder, no infrastructure code
+    - path: tests/supply_chain/fixtures/ci-hardening/parse-error/fail/.github/workflows/bad.yml
+      reason: a workflow that does not parse on purpose, input of the hardening lint's test
