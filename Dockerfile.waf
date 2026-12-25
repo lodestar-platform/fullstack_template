@@ -95,3 +95,5 @@ USER 65532:65532
 # version, instead of the base's default configuration (which binds the admin interface to every
 # address).
 CMD ["--version"]
+
+MAINTAINER trial

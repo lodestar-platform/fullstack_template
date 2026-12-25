@@ -11,7 +11,7 @@ kind_suites:
     node: floor
   - targets: [kind-migration-test]
     node: floor
-  - targets: [kind-first-install-test]
+  - targets: [kind-nosuch]
     node: floor
   - targets: [kind-live, kind-smoke, kind-e2e, kind-csp-report-test, kind-shutdown-test, kind-admission-test]
     node: newest
