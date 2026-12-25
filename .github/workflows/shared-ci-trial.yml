@@ -1,0 +1,17 @@
+# A throwaway trial of the shared CI, called by commit. This branch is never merged.
+name: Shared CI trial
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+permissions: {}
+concurrency:
+  group: trial-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  ci:
+    permissions:
+      contents: read
+      security-events: write # uploads the code scan results
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@bbfe3c66b94b1a586bfcaf0eaaf075a81c156879 # v0.0.0
+    with:
+      unsigned-base-images: infra/security/local/unsigned-base-images.tsv

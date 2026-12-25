@@ -27,6 +27,8 @@ github/codeql-action/upload-sarif@*
 google-github-actions/auth@*
 google-github-actions/get-gke-credentials@*
 googleapis/release-please-action@*
+lodestar-platform/pipelines@*
+lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@*
 ossf/scorecard-action@*
 # -- The shared CI: its own actions and workflows, and what they use, so it stays when a job here moves to it
 actions/cache/restore@*

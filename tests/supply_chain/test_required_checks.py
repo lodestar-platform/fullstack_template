@@ -110,7 +110,7 @@ def test_every_blocking_pull_request_job_is_gated() -> None:
         # pr-title.yml lints the title, which an edit changes without a commit: CI OK (ci.yml does
         # not run on edits) cannot wait on it, so its job is required by its own name.
         # pr-agent.yml is the optional AI reviewer: advisory by design, off by default (ADR-0040).
-        exempt = ("preview.yml", "pr-title.yml", "pr-agent.yml")
+        exempt = ("preview.yml", "pr-title.yml", "pr-agent.yml", "shared-ci-trial.yml")
         if "pull_request" not in doc["on"] or path.name in exempt:
             continue
         needs = set(doc["jobs"].get("ci-ok", {}).get("needs", []))
