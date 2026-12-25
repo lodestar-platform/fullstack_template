@@ -59,7 +59,7 @@ part_supply_chain() {
 }
 part_scripts() {
   # Left out: a slow module that reads neither frontend (the shutdown load's own client).
-  python -m pytest -p no:cacheprovider -q tests/scripts --ignore=tests/scripts/test_shutdown_load.py
+  python -m pytest -p no:cacheprovider -q tests/scripts tests/test_*.py --ignore=tests/scripts/test_shutdown_load.py
 }
 part_chart() {
   make chart-unittest
