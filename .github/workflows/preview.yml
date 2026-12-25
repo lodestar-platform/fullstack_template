@@ -30,7 +30,7 @@ defaults:
 env:
   CHART_DIR: charts/app
   # deploy.yml's images and ports (the release builds these; the WAF's renders only with waf.enabled).
-  DEPLOY_IMAGES: backend,frontend,frontend-astro,waf
+  DEPLOY_IMAGES: backend,frontend,waf
   BACKEND_PORT: "8000"
   FRONTEND_PORT: "3000"
   API_VERSION: v1

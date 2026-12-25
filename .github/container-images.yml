@@ -52,16 +52,6 @@ images:
     dockerfile_context: .
     build_args:
       VERSION: "${VERSION}"
-  - id: frontend-astro
-    repository: "ghcr.io/${OWNER}/${REPO}/frontend-astro"
-    dockerfile: Dockerfile.frontend-astro
-    distroless: true
-    platforms: [linux/amd64, linux/arm64]
-    healthcheck_exempt: "the static server has no command that probes itself and the distroless image has no other binary; Kubernetes probes /healthz"
-    context: .
-    dockerfile_context: .
-    build_args:
-      VERSION: "${VERSION}"
   - id: waf
     repository: "ghcr.io/${OWNER}/${REPO}/waf"
     dockerfile: Dockerfile.waf

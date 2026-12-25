@@ -203,8 +203,6 @@ NO_TABLE=(
   "images|builds the images with Docker"
   "kind|runs a kind cluster (Docker)"
   "local-loop|runs a kind cluster (Docker)"
-  "frontend-astro/lighthouse|builds the static server's image with Docker"
-  "live/live-astro|builds the static server's image with Docker"
   "ci-ok|only sums up the other jobs"
 )
 

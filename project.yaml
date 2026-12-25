@@ -1,8 +1,8 @@
 # The gate profile: lite, standard or production; without the line, standard.
 profile: production
 # The frontend folders, the Dockerfiles and the documentation site's folder. A line left out means what exists.
-frontends: [frontend-nextjs, frontend-astro]
-dockerfiles: [Dockerfile.backend, Dockerfile.frontend, Dockerfile.frontend-astro, Dockerfile.waf]
+frontends: [frontend-nextjs]
+dockerfiles: [Dockerfile.backend, Dockerfile.frontend, Dockerfile.waf]
 docs_site: docs-site
 # Folders with a chart, a pyproject.toml or a package.json of their own, beside the parts above.
 manifest_folders: [infra/k8s/bootstrap]
@@ -20,15 +20,8 @@ kind_suites:
     node: newest
   - targets: [kind-drift-test, kind-tracing-redis-test, kind-external-secrets-test]
     node: newest
-  - targets: [kind-live, kind-e2e, kind-csp-report-test, kind-shutdown-test, kind-rolling-update-test]
-    node: newest
-    frontend: astro
-    browser: true
 live_suites:
   - targets: [ci-live-nextjs]
-    browser: true
-  - targets: [ci-live-astro]
-    frontend: astro
     browser: true
 # The name of this project: the Helm release name the scripts, make and the workflows use when none is
 # given (DEPLOY_RELEASE, or the repository variable SERVICE_NAME in CI). Lowercase letters, digits and -,

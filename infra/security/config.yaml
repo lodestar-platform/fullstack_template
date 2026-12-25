@@ -123,12 +123,6 @@ image:
       env_var: FRONTEND_IMAGE
       docker_env_var: FRONTEND_IMAGE_DOCKER
       match: frontend
-    # The name has an underscore where the image id has a hyphen: sbom-generate.sh builds a shell variable name from it.
-    # The build workflow renames the SBOM file back to the image id.
-    - name: frontend_astro
-      env_var: FRONTEND_ASTRO_IMAGE
-      docker_env_var: FRONTEND_ASTRO_IMAGE_DOCKER
-      match: frontend-astro
     - name: waf
       env_var: WAF_IMAGE
       docker_env_var: WAF_IMAGE_DOCKER

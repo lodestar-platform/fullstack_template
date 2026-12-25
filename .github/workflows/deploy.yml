@@ -86,7 +86,7 @@ defaults:
 env:
   CHART_DIR: charts/app
   # Every image the release builds; the WAF's renders only with waf.enabled and frontend-astro only with frontend.kind astro (scripts/ci/deploy-env.sh).
-  DEPLOY_IMAGES: backend,frontend,frontend-astro,waf
+  DEPLOY_IMAGES: backend,frontend,waf
   BACKEND_PORT: "8000"
   FRONTEND_PORT: "3000"
   API_VERSION: v1

@@ -74,10 +74,6 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-backend
       - uses: ./.github/actions/setup-frontend
-      # The static site holds its own copy of the schema and the types.
-      - uses: ./.github/actions/setup-frontend
-        with:
-          directory: frontend-astro
       - name: OpenAPI drift
         run: make openapi-drift-check
       # pnpm's settings and the build-script review (the backend job runs it too, but not on a frontend-only change).
