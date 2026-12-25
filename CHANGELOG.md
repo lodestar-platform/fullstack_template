@@ -25,6 +25,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **The docs site reads better on small laptops and tablets.** A long error text no longer squeezes the other columns of a table; a tablet shows each table row as a block, as a phone does; a drawing that is only a little too wide shrinks to fit. Links in the menu that lead to GitHub carry the outside mark, the start page's browser title says the name once, and a guide's progress counts "setup chapters". The setup guides say when to turn deploys on.
 - **The docs site on a phone and with large letters:** a long link in a stacked table wraps, a file tree that scrolls takes the keyboard, and each diagram has a name
 - **`scripts/port-forward.sh`, `scripts/logs.sh -f` and `infra/runtime/entrypoint.sh` always end when they are stopped.** With bash 5.3, about 1 stop in 100 of the port-forward loop left it running at full CPU: a `wait` without process ids in the clean-up never returned. They now wait for the processes they started, and rule S96 of the shell standard checks it. **When adopting:** a script of yours in the lists of `tests/scripts/shell-standard.bats` fails that test when it calls `wait` without ids; name the processes.
 - **The latency bucket test runs in its own process.** With test files running side by side it failed when an earlier test of the same process had started an app without a request.

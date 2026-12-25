@@ -1,4 +1,4 @@
-# GKE cluster setup for the fullstack template
+# GKE cluster setup for the Fullstack template
 
 This guide builds the Google Kubernetes Engine (GKE) cluster that the template's GitHub pipeline deploys to. It's steps 1 and 2 of [Platform Setup](./platform-setup.md). It also sets up the keyless link between GitHub Actions and Google Cloud.
 
@@ -1227,7 +1227,7 @@ done
 
 Each of the three lines ends with `yes no`.
 
-What it creates and why: [Infrastructure: namespace bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step). Deploys stay off (`DEPLOY_ENABLED` unset) until the platform rollout starts.
+What it creates and why: [Infrastructure: namespace bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step). Deploys stay off (`DEPLOY_ENABLED` unset) until the platform rollout, the last step of [After the setup](./platform-setup.md#after-the-setup).
 
 ### 13.3 The first check: `deploy-ops` `check`
 
@@ -1243,7 +1243,7 @@ Run it from **Actions → Deploy operations → Run workflow**, with `operation:
 
 If a step fails, see [Troubleshooting](#17-troubleshooting).
 
-**Order:** set `DEPLOY_ENABLED=true` only after the first successful `check` of each environment you will deploy to, and not before the platform rollout.
+**Order:** set `DEPLOY_ENABLED=true` only after the first successful `check` of each environment you will deploy to, and not before the platform rollout ([After the setup](./platform-setup.md#after-the-setup)).
 
 ### 13.4 An image pull secret for private GHCR images
 

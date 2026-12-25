@@ -111,3 +111,10 @@ test('the start page map is gold dots on solid lines', async ({ page }) => {
   const styles = await map.locator('circle, path').evaluateAll((all) => all.map((e) => [e.tagName, getComputedStyle(e).fill, getComputedStyle(e).strokeDasharray]));
   for (const [tag, fill, dashes] of styles) expect([tag, fill, dashes]).toEqual([tag, tag === 'circle' ? 'rgb(242, 184, 75)' : 'none', 'none']);
 });
+
+test('no browser title says a name twice', () => {
+  for (const [file, page] of html) {
+    const [name, ...rest] = page.match(/<title>([^<]*)/)[1].split(' | ');
+    expect(rest, file).not.toContain(name);
+  }
+});

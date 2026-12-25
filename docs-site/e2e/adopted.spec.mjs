@@ -73,7 +73,7 @@ test("the template's own repository shows its logo in the start page's opening, 
       expect(await logo.evaluate((i) => [i.naturalWidth > 0, getComputedStyle(i).visibility])).toEqual(picture ? [true, 'visible'] : [false, 'hidden']);
       tops.push(await page.locator('.ls-open h1').evaluate((h) => h.getBoundingClientRect().top));
       await expect(page.locator('img.own-logo')).toHaveCount(1);
-      await expect(page).toHaveTitle('Fullstack template | Fullstack template');
+      await expect(page).toHaveTitle('Fullstack template');
       await page.close();
     }
     // a picture that is missing keeps its space
@@ -118,7 +118,7 @@ test('an adopted copy builds its site under its own name', async ({ page }) => {
     const home = readFileSync(join(dist, 'index.html'), 'utf8');
     expect(home).toMatch(/<a class="ls-brand[^"]*" href="\/orders\/"[^>]*>[\s\S]*?orders<\/a>/);
     expect(home).not.toMatch(/<a class="ls-brand[^"]*"[^>]*>\s*<svg/);
-    expect(home).toContain('<title>orders | orders</title>');
+    expect(home).toContain('<title>orders</title>');
     expect(home).toContain('href="https://github.com/acme/orders/blob/main/wiki/README.md"');
     expect(home).toContain('content="https://acme.github.io/orders/og/index.png"');
     expect(pages.length).toBeGreaterThan(10);
