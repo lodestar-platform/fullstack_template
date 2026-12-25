@@ -41,6 +41,8 @@ export const root = import.meta.env.BASE_URL.replace(/\/?$/, '/');
   <p>These pages are the short way through. [The wiki](../../../../wiki/README.md) holds every command, setting and pinned version. Where the two differ, the wiki and the code are right.</p>
 </div></section>
 
+<img src="/favicon.svg" width="16" height="16" />
+
 <Tasks groups={[
   { title: 'Start your service', links: [['Getting started', `${root}getting-started/`, 'copy it, name it, run it'], ['Choosing a frontend', `${root}frontend-choice/`, 'Next.js, Astro or none'], ['Architecture', `${root}architecture/`, 'the parts, and how a request travels']] },
   { title: 'Set up the platform', links: [['Platform setup', `${root}setup/platform/`, 'what to set up, in which order'], ['GKE cluster', `${root}setup/gke/`, 'the cluster and its keyless access'], ['Cloudflare', `${root}setup/cloudflare/`, 'domains, the tunnel and access'], ['GitHub Pages', `${root}setup/github-pages/`, 'publish the documentation'], ['AI reviewer', `${root}setup/pr-agent/`, 'optional comments on pull requests']] },
