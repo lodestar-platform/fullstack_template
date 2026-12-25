@@ -33,7 +33,9 @@ def skipped(doc: dict[str, Any]) -> set[str]:
         if key.startswith("checkov.io/skip"):
             check, sep, reason = value.partition("=")
             # Checkov splits at "=": a second one would break the scan.
-            assert sep and reason and "=" not in reason, value
+            assert sep, value
+            assert reason, value
+            assert "=" not in reason, value
             out.add(check)
     return out
 
@@ -91,6 +93,7 @@ def test_the_exceptions_name_files_that_exist_and_no_whole_check() -> None:
     exceptions = config["exceptions"]
     assert set(exceptions) == {"checkov_paths"}
     for entry in exceptions["checkov_paths"]:
-        assert set(entry) == {"path", "reason"} and entry["reason"].strip()
+        assert set(entry) == {"path", "reason"}
+        assert entry["reason"].strip()
         assert "]" not in entry["path"]
         assert (REPO / entry["path"]).exists(), entry["path"]

@@ -50,6 +50,7 @@ def test_the_first_part_is_what_the_workflows_use(tmp_path: Path) -> None:
 
 def test_every_line_is_a_pattern_and_the_shared_part_is_sorted() -> None:
     own, shared = parts()
-    assert own and shared
+    assert own
+    assert shared
     assert [line for line in own + shared if not PATTERN.fullmatch(line)] == []
     assert shared == sorted(set(shared))
