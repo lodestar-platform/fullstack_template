@@ -21,16 +21,22 @@ export const branch = config.branch;
 export const repoUrl = `https://github.com/${repository}`;
 /**
  * The template's own repository (`<brand>-platform/fullstack_template`) shares its brand and menu with the platform's
- * site; a copy of it goes by its repository's name. No name is written here: both come from the repository's.
+ * site, and has a logo there: the platform's site, on the same host, serves /brand/<repository, _ as ->.svg. A copy
+ * of it goes by its repository's name and has none. No platform is named here: all comes from the repository's name.
  */
 export function identity(repo) {
   const [owner, name] = repo.split('/');
   const brand = owner.replace(/-platform$/, '');
-  return { own: name === 'fullstack_template' && owner.endsWith('-platform'), brandName: brand.charAt(0).toUpperCase() + brand.slice(1) };
+  const own = name === 'fullstack_template' && owner.endsWith('-platform');
+  return {
+    own,
+    brandName: brand.charAt(0).toUpperCase() + brand.slice(1),
+    siteName: own ? 'Fullstack template' : name,
+    logo: own ? `/brand/${name.replaceAll('_', '-')}.svg` : undefined,
+  };
 }
 
-export const { own, brandName } = identity(repository);
-export const siteName = own ? 'Fullstack Template' : repository.split('/')[1];
+export const { own, brandName, siteName, logo } = identity(repository);
 
 /**
  * Astro's site and base. With the published URL (the Pages API's html_url, which CI passes in SITE_URL), they

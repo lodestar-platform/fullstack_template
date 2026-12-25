@@ -20,3 +20,6 @@
 button[data-open-modal] kbd {
   display: none !important;
 }
+
+/* the site's own logo over the start page's title; the empty edge of its tile is cut off the left side */
+.ls-open img.own-logo { display: block; width: 104px; height: 104px; margin: 0 0 -0.75rem -21px; clip-path: inset(12%); }

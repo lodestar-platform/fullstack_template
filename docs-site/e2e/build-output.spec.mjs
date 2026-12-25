@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 import { site } from '../src/lib/repo.mjs';
-import { DIST, files, htmlFiles, root } from './pages.mjs';
+import { DIST, root, files, htmlFiles } from './pages.mjs';
 
 const html = await Promise.all(htmlFiles.map(async (f) => [f, await readFile(new URL(f, DIST), 'utf8')]));
 const meta = (page, name) => page.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`))?.[1];
@@ -93,4 +93,21 @@ test('every check block of the guides holds its line, its command and what follo
   }
   expect(blocks, 'no page has a check block: the test proves nothing').toBeGreaterThan(20);
   expect(commands, 'no check block holds a command: the test proves nothing').toBeGreaterThan(10);
+});
+
+// Works is the normal case and carries no mark: the map's points are steps, plain gold dots on solid lines.
+test('no built page shows a state mark, a legend or a label of what works', () => {
+  for (const [file, page] of html) {
+    expect(page, file).not.toContain('viewBox="-24 -24 48 48"');
+    expect(page, file).not.toMatch(/class="ls-(key|status|state|pill)\b|Works today/);
+  }
+});
+
+test('the start page map is gold dots on solid lines', async ({ page }) => {
+  await page.goto(root);
+  const map = page.locator('.ls-dots');
+  await expect(map.locator('circle')).toHaveCount(5);
+  await expect(map.locator('polygon')).toHaveCount(0);
+  const styles = await map.locator('circle, path').evaluateAll((all) => all.map((e) => [e.tagName, getComputedStyle(e).fill, getComputedStyle(e).strokeDasharray]));
+  for (const [tag, fill, dashes] of styles) expect([tag, fill, dashes]).toEqual([tag, tag === 'circle' ? 'rgb(242, 184, 75)' : 'none', 'none']);
 });

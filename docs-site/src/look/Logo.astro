@@ -1,0 +1,8 @@
+---
+// A part's logo: a picture file on its own tile, never drawn into the page (a page's styles can erase strokes of a
+// drawing). The name always stands beside it, so it says nothing to a screen reader. Its space is reserved, and it
+// hides itself where the file is not there.
+const { src, size } = Astro.props;
+---
+
+<img class="ls-logo" src={src} alt="" width={size} height={size} style={`--size:${size}px`} onerror="this.hidden=true" />
