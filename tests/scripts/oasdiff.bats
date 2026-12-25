@@ -208,3 +208,13 @@ merge_with() {
   [ "${status}" -eq 1 ]
   [[ "${output}" != *"skipped"* ]]
 }
+
+@test "a configuration file of the project cannot hide a breaking change" {
+  cd "${BATS_TEST_TMPDIR}"
+  for name in .oasdiff.yaml oasdiff.yaml; do
+    printf 'exclude-elements: [endpoints]\nmatch-path: ^/nothing$\n' >"${name}"
+    run bash "${SCRIPT}" "${FIX}/openapi-base.json" "${FIX}/openapi-breaking.json"
+    [ "${status}" -eq 1 ]
+    rm "${name}"
+  done
+}
