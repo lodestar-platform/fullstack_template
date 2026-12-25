@@ -1,1 +1,0 @@
-var trialFault = 1
