@@ -95,7 +95,8 @@ test('every check block of the guides holds its line, its command and what follo
   expect(commands, 'no check block holds a command: the test proves nothing').toBeGreaterThan(10);
 });
 
-// Works is the normal case and carries no mark: the map's points are steps, plain gold dots on solid lines.
+// Works is the normal case and carries no mark: the map's points are steps on solid lines, plain gold stars, or dots
+// on the site of a copy, whose brand has no star.
 test('no built page shows a state mark, a legend or a label of what works', () => {
   for (const [file, page] of html) {
     expect(page, file).not.toContain('viewBox="-24 -24 48 48"');
@@ -103,14 +104,19 @@ test('no built page shows a state mark, a legend or a label of what works', () =
   }
 });
 
-test('the start page map is gold dots on solid lines', async ({ page }) => {
-  await page.goto(root);
-  const map = page.locator('.ls-dots');
-  await expect(map.locator('circle')).toHaveCount(5);
-  await expect(map.locator('polygon')).toHaveCount(0);
-  const styles = await map.locator('circle, path').evaluateAll((all) => all.map((e) => [e.tagName, getComputedStyle(e).fill, getComputedStyle(e).strokeDasharray]));
-  for (const [tag, fill, dashes] of styles) expect([tag, fill, dashes]).toEqual([tag, tag === 'circle' ? 'rgb(242, 184, 75)' : 'none', 'none']);
-});
+for (const [size, width] of [['drawing', 1280], ['list', 390]]) {
+  test(`the start page steps are gold stars, or dots without the brand star: ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(root);
+    const own = (await page.locator('.ls-brand svg').count()) > 0;
+    const map = page.locator(size === 'drawing' ? '.ls-dots' : '.ls-list');
+    await expect(map).toBeVisible();
+    await expect(map.locator('polygon')).toHaveCount(own ? 5 : 0);
+    await expect(map.locator('circle')).toHaveCount(own ? 0 : 5);
+    const styles = await map.locator('circle, polygon, path').evaluateAll((all) => all.map((e) => [e.tagName, getComputedStyle(e).fill, getComputedStyle(e).strokeDasharray]));
+    for (const [tag, fill, dashes] of styles) expect([tag, fill, dashes]).toEqual([tag, tag === 'path' ? 'none' : 'rgb(242, 184, 75)', 'none']);
+  });
+}
 
 test('no browser title says a name twice', () => {
   for (const [file, page] of html) {

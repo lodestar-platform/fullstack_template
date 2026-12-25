@@ -2,7 +2,7 @@
 // The opening of a start page: title, one sentence, buttons and a map.
 // hub: { name, words, href } is the reader's own project in the middle, a gold star, with the parts of the site's
 // options around it, each with its logo. Where the space is too small for that, it is a list.
-// nodes: a map of steps instead, gold dots: [name, words, state, x, y, anchor, dx, dy, href]; edges: [from, to].
+// nodes: a map of steps instead, gold stars, or dots for a brand without the star: [name, words, state, x, y, anchor, dx, dy, href]; edges: [from, to].
 // Works is the normal case and says nothing: words end with "(planned)" or "(being built)" only while that is true.
 import brand from 'virtual:look';
 import Logo from './Logo.astro';
@@ -10,7 +10,8 @@ import { POINTS } from './star.mjs';
 const { title, lead, actions = [], nodes = [], edges = [], box = '0 0 800 460', label, hub } = Astro.props;
 const later = (state) => ({ now: '(being built)', planned: '(planned)' })[state];
 const star = `<svg viewBox="-22 -22 44 44" aria-hidden="true"><polygon points="${POINTS}" fill="var(--ls-star)"/></svg>`;
-const dot = '<svg viewBox="-22 -22 44 44" aria-hidden="true"><circle r="11" fill="var(--ls-star)"/></svg>';
+const mark = brand.mark === false ? '<circle r="11" fill="var(--ls-star)"/>' : `<polygon points="${POINTS}" fill="var(--ls-star)"/>`;
+const step = `<svg viewBox="-22 -22 44 44" aria-hidden="true">${mark}</svg>`;
 
 // The parts sit around the middle, clockwise from the top: x in percent of the width, y in pixels.
 const Y = 280, around = (hub ? brand.parts : []).map((part, i, all) => {
@@ -48,7 +49,7 @@ const Y = 280, around = (hub ? brand.parts : []).map((part, i, all) => {
           {nodes.map(([name, words, state, x, y, anchor, dx, dy, href]) => (
             <a href={href} aria-label={[name, words, later(state)].filter(Boolean).join(' ')}>
               <g transform={`translate(${x} ${y})`}>
-                <circle r="11" />
+                <Fragment set:html={mark} />
                 <text x={dx} y={dy} text-anchor={anchor}>{`${name} `}</text>
                 <text class="d" x={dx} y={dy + 25} text-anchor={anchor}>{[words, later(state)].filter(Boolean).join(' ')}</text>
               </g>
@@ -56,7 +57,7 @@ const Y = 280, around = (hub ? brand.parts : []).map((part, i, all) => {
           ))}
         </svg>
         <ul class="ls-list" aria-label={label}>
-          {nodes.map(([name, words, state, , , , , , href]) => <li><Fragment set:html={dot} /><a href={href}>{name}</a><span>{[words, later(state)].filter(Boolean).join(' ')}</span></li>)}
+          {nodes.map(([name, words, state, , , , , , href]) => <li><Fragment set:html={step} /><a href={href}>{name}</a><span>{[words, later(state)].filter(Boolean).join(' ')}</span></li>)}
         </ul>
       </div>
     )}
