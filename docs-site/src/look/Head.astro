@@ -3,6 +3,9 @@
 import Default from '@astrojs/starlight/components/Head.astro';
 import head from './fonts/rhd.woff2?url';
 import text from './fonts/rht.woff2?url';
+// the start page is named as its site is: its browser title says the name once
+const { head: tags, entry, siteTitle } = Astro.locals.starlightRoute;
+if (entry.data.title === siteTitle) for (const x of tags) if (x.tag === 'title') x.content = siteTitle;
 ---
 
 {[text, head].map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin />)}

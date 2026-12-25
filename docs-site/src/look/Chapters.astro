@@ -4,7 +4,7 @@ const { count } = Astro.props;
 ---
 
 <div class="ls-progress not-content">
-  <p><strong data-count>0 of {count} chapters done</strong> <span data-more>Mark each chapter at its end; this browser remembers it.</span></p>
+  <p><strong data-count>0 of {count} setup chapters done</strong> <span data-more>Mark each chapter at its end; this browser remembers it.</span></p>
   <progress max={count} value="0" aria-label="Chapters done"></progress>
 </div>
 <script>
@@ -17,7 +17,7 @@ const { count } = Astro.props;
     const more = box.querySelector('[data-more]')!, hint = more.textContent!;
     const show = () => {
       const n = buttons.filter((b) => done.has(b.dataset.chapter!)).length, next = buttons.find((b) => !done.has(b.dataset.chapter!));
-      box.querySelector('[data-count]')!.textContent = `${n} of ${buttons.length} chapters done`;
+      box.querySelector('[data-count]')!.textContent = `${n} of ${buttons.length} setup chapters done`;
       box.querySelector('progress')!.value = n;
       if (n === 0) more.textContent = hint;
       else if (next) { const a = document.createElement('a'); a.href = `#${next.dataset.chapter}`; a.textContent = `Continue with chapter ${/\d+/.exec(next.textContent!)![0]}`; more.replaceChildren(a); }

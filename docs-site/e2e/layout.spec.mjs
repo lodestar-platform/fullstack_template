@@ -93,7 +93,7 @@ const marks = async (page) => {
   await expect(button).toHaveAccessibleName(/^Chapter \d+ is done$/);
   // the label says the state; aria-pressed would make a screen reader add "pressed"
   await expect(button).not.toHaveAttribute('aria-pressed');
-  await expect(page.locator('.ls-progress [data-count]')).toHaveText(/^1 of \d+ chapters done$/);
+  await expect(page.locator('.ls-progress [data-count]')).toHaveText(/^1 of \d+ setup chapters done$/);
   return button;
 };
 
@@ -103,7 +103,7 @@ test('a chapter marked done is still done after a reload', async ({ page }) => {
   await page.reload();
   await expect(button).toHaveAttribute('data-done', '');
   await expect(button).toHaveAccessibleName(/^Chapter \d+ is done$/);
-  await expect(page.locator('.ls-progress [data-count]')).toHaveText(/^1 of \d+ chapters done$/);
+  await expect(page.locator('.ls-progress [data-count]')).toHaveText(/^1 of \d+ setup chapters done$/);
 });
 
 test('the chapter marks work where storage is blocked', async ({ page }) => {
@@ -114,4 +114,33 @@ test('the chapter marks work where storage is blocked', async ({ page }) => {
   await marks(page);
   // Starlight's own theme script throws "blocked" here; an error of the chapter marks names their code
   expect(errors.filter((e) => e.includes('Chapter') || e.includes('ls-'))).toEqual([]);
+});
+
+// A long message in a first column once left the other columns a few letters wide.
+test('no column of a table is squeezed, and a tablet shows every column', async ({ page }) => {
+  test.setTimeout(180_000);
+  let stacked = 0;
+  for (const width of [1280, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of pages) {
+      await page.goto(path, { waitUntil: 'load' });
+      const found = await page.evaluate(() => [...document.querySelectorAll('.ls-table')].filter((t) => t.checkVisibility()).flatMap((t) => {
+        const rows = [...t.querySelectorAll('tbody tr')], block = rows.length > 0 && getComputedStyle(rows[0]).display === 'block';
+        if (block) return [t.scrollWidth > t.clientWidth + 1 ? 'cut' : 'stacked'];
+        const squeezed = rows.flatMap((r) => [...r.cells]).filter((c) => c.textContent.trim().length > 40 && c.getBoundingClientRect().width < 90);
+        return squeezed.slice(0, 2).map((c) => `${Math.round(c.getBoundingClientRect().width)} px for "${c.textContent.trim().slice(0, 40)}"`);
+      }));
+      stacked += found.filter((f) => f === 'stacked').length;
+      expect(found.filter((f) => f !== 'stacked'), `${path} ${width}`).toEqual([]);
+    }
+  }
+  expect(stacked, 'no table is stacked on a tablet: the test proves nothing').toBeGreaterThan(0);
+});
+
+test('no drawing asks a reader with a small laptop to swipe', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const path of pages) {
+    await page.goto(path, { waitUntil: 'networkidle' });
+    await expect(page.locator('.ls-wide-hint'), path).toHaveCount(0);
+  }
 });
