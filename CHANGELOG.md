@@ -16,6 +16,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **The docs site draws a link preview card for every page,** and in the long setup guides a `Check` paragraph stands out with its command, and each chapter can be marked done in the browser ([docs-site/README.md](docs-site/README.md#the-look)). The build takes about a second longer, in the Chromium it already needs.
 - **A task interface for CI:** `make ci-setup`, `ci-lint`, `ci-test-unit`, `ci-test-integration`, `ci-test-e2e` and `ci-docs` run what the CI jobs run, with JUnit and coverage files and the built docs site under `.ci-artifacts/` ([wiki/ci-cd.md](wiki/ci-cd.md#the-task-interface)). Today's workflows and required checks are unchanged, apart from one added guard step in the `OpenAPI drift` job.
 - **`project.yaml` takes `profile`, `frontends`, `dockerfiles` and `docs_site`** ([wiki/adaptation.md](wiki/adaptation.md#projectyaml)). A file with only `name` still works. **When adopting:** keep or set `profile`; if you removed a frontend, take it out of the two lists.
+- **`project.yaml` takes `manifest_folders`, `kind_suites` and `live_suites`,** the settings of the shared CI that the template will call. Only `manifest_folders` is set so far, and nothing reads it yet.
 
 ### Changed
 
