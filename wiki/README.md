@@ -150,3 +150,5 @@ flowchart TB
 ## License
 
 Apache 2.0
+
+A deliberate fault: [no such page](no-such-page.md).

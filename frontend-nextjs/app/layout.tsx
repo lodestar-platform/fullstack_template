@@ -44,7 +44,7 @@ export default async function RootLayout({
   // Router hydrate under a strict CSP with no `'unsafe-inline'`.
   const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
-    <html lang="en" suppressHydrationWarning nonce={nonce}>
+    <html suppressHydrationWarning nonce={nonce}>
       <head>
         {/* Sets the theme class before first paint. It carries the request nonce, so the CSP needs no
             'unsafe-inline'. Only <html> suppresses the hydration warning (its class is set before React runs). */}
