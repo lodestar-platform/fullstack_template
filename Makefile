@@ -1071,3 +1071,11 @@ test-file:
 	+@$(call RENAMED_TARGET,test-file,unit-test-file)
 test-file-function:
 	+@$(call RENAMED_TARGET,test-file-function,unit-test-file)
+
+.PHONY: ci-frontend-guards ci-docs-guards
+ci-frontend-guards: ## Trial only: the frontends' configuration tests
+	.venv/bin/python -m pytest -p no:cacheprovider tests/supply_chain/test_pnpm_config.py
+	.venv/bin/python -m pytest -p no:cacheprovider tests/supply_chain/test_ci_tasks.py -k frontend
+
+ci-docs-guards: ## Trial only: the docs site's configuration tests
+	.venv/bin/python -m pytest -p no:cacheprovider tests/docs_site tests/test_adr_index.py
