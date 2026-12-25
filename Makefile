@@ -1079,3 +1079,16 @@ ci-frontend-guards: ## Trial only: the frontends' configuration tests
 
 ci-docs-guards: ## Trial only: the docs site's configuration tests
 	.venv/bin/python -m pytest -p no:cacheprovider tests/docs_site tests/test_adr_index.py
+
+.PHONY: ci-kind-deploy ci-chart-tests ci-live-nextjs ci-live-astro
+ci-kind-deploy: kind-deploy
+
+ci-chart-tests: chart-unittest
+	@! helm template x charts/app -f charts/app/ci/identity.yaml -f charts/app/values.prod.yaml \
+	  --set environment=prod --set config.ENV=dev >/dev/null 2>&1 || { echo "a prod render with ENV=dev must fail"; exit 1; }
+
+ci-live-nextjs:
+	bash scripts/ci/trial-live.sh nextjs
+
+ci-live-astro:
+	bash scripts/ci/trial-live.sh astro

@@ -17,6 +17,9 @@ images:
 kind:
   patterns:
     - '^(project\.yaml$|Dockerfile\.|\.dockerignore|src/|pyproject\.toml|uv\.lock|alembic\.ini|README\.md|LICENSE|VERSION|frontend-nextjs/|frontend-astro/|tests/contracts/frontend\.yaml$|charts/|infra/k8s/|deploy/policies/|tests/(k8s|live|utils)/|tests/conftest\.py$|\.github/|scripts/|tools/|mise\.(toml|lock)$|Makefile)'
+live:
+  patterns:
+    - '^(project\.yaml$|Dockerfile\.|src/|tests/|pyproject\.toml|uv\.lock|alembic|frontend-nextjs/|frontend-astro/|infra/runtime/|\.github/|scripts/|tools/|mise\.(toml|lock)$|Makefile)'
 docs:
   on_delete: true
   patterns:
