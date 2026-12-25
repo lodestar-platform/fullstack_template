@@ -440,6 +440,31 @@ applied_state() {
   [ ! -s "${LOG}" ]
 }
 
+# tree USES: a copy of the script with one workflow whose job has this `uses:`, and a list of the shared CI's actions.
+tree() {
+  C="${BATS_TEST_TMPDIR}/tree"
+  mkdir -p "${C}/scripts" "${C}/.github/workflows"
+  cp "${SCRIPT}" "${C}/scripts/"
+  cp -R "$(dirname "${SCRIPT}")/lib" "${C}/scripts/lib"
+  printf 'jobs:\n  a:\n    uses: %s\n' "$1" >"${C}/.github/workflows/w.yml"
+  printf '# a comment@*\nacme/shared/.github/actions/inner@*\n\nacme/third@*\n' >"${C}/.github/allowed-actions.txt"
+}
+
+@test "--print-allowlist adds .github/allowed-actions.txt when a workflow calls a shared one by commit" {
+  tree "acme/shared/.github/workflows/ci.yml@$(printf '1%.0s' {1..40}) # v1.0.0"
+  run "${C}/scripts/github-settings.sh" --print-allowlist
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "$(printf '%s@*\n' acme/shared acme/shared/.github/actions/inner acme/shared/.github/workflows/ci.yml \
+    acme/third actions/attest)" ]
+}
+
+@test "--print-allowlist leaves .github/allowed-actions.txt out without a call of a shared workflow" {
+  tree './.github/workflows/local.yml'
+  run "${C}/scripts/github-settings.sh" --print-allowlist
+  [ "${status}" -eq 0 ]
+  [ "${output}" = 'actions/attest@*' ]
+}
+
 @test "--print-allowlist still refuses an unknown flag" {
   run "${SCRIPT}" --print-allowlist --bogus
   [ "${status}" -eq 2 ]
