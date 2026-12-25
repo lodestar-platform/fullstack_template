@@ -110,6 +110,18 @@ fake_sleep() {
 # one_second_sleeps — how many `sleep 1` calls the run made (the wait for Ready).
 one_second_sleeps() { grep -cx 1 "${BATS_TEST_TMPDIR}/sleeps" || true; }
 
+# ends_soon PID: a stopped run stops its port-forward and does not wait for it, so on a busy machine it ends a moment
+# later. A process that ended and that nobody collected yet (state Z) is stopped too.
+ends_soon() {
+  local state
+  for _ in $(seq 1 100); do
+    state="$(ps -o stat= -p "$1" || true)"
+    [[ -n "${state}" && "${state}" != Z* ]] || return 0
+    sleep 0.05
+  done
+  return 1
+}
+
 @test "all five checks pass" {
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
@@ -374,8 +386,7 @@ TRAP
     wait "${pid}" || rc=$?
     [ "${rc}" -ne 0 ]
     read -r _ _ pf <"${STUB_PORTS}"
-    run kill -0 "${pf}"
-    [ "${status}" -ne 0 ]
+    ends_soon "${pf}"
   done
 }
 
@@ -844,8 +855,7 @@ STUB
     wait "${pid}" || rc=$?
     [ "${rc}" -eq "${want}" ]
     read -r _ _ pf <"${STUB_PORTS}"
-    run kill -0 "${pf}"
-    [ "${status}" -ne 0 ]
+    ends_soon "${pf}"
     [ -z "$(ls -A "${tmp}")" ]
   done
 }

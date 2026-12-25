@@ -397,6 +397,7 @@ install_pin() { # uses NAME VER URL SHA
     else
       TMP="$(mktemp -d)"
       file="${TMP}/${URL##*/}"
+      # --retry 7: eight tries over about two minutes, because the file server of GitHub answers 503 for a minute at times.
       # curl's own --retry skips a reset connection (exit 35, 52, 56) and an unreachable network (7; --retry-connrefused covers only a
       # refused connection). Those four get 2 more tries here, after 5 s and after 20 s. curl repeats a name that cannot be
       # resolved (6) and a timeout (28) by itself. Any other exit fails at once, with curl's status. A partial file from a failed
@@ -404,7 +405,7 @@ install_pin() { # uses NAME VER URL SHA
       attempt=1
       while :; do
         rc=0
-        curl -fsSL --retry 3 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 \
+        curl -fsSL --retry 7 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 \
           --proto "${TOOLS_PROTO:-=https}" --proto-redir =https -o "${file}" "${URL}" || rc=$?
         [[ "${rc}" -ne 0 ]] || break
         case "${rc}" in
