@@ -45,7 +45,8 @@ def containers(doc: dict[str, Any]) -> list[dict[str, Any]]:
     if doc["kind"] == "CronJob":
         spec = spec["jobTemplate"]["spec"]
     pod = spec["template"]["spec"]
-    return pod["containers"] + pod.get("initContainers", [])
+    found: list[dict[str, Any]] = pod["containers"] + pod.get("initContainers", [])
+    return found
 
 
 def wanted(doc: dict[str, Any]) -> set[str]:
