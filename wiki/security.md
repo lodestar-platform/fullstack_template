@@ -996,9 +996,9 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    gh variable set SECRET_STORE_PROPERTY --env dev --body value
    ```
 
-   Then start the deploy again (and set the same three on `drift-dev`, if the drift check is on). The way back is
-   the three old values, set the same way (or all three deleted with `gh variable delete`, which returns to the
-   committed values). The other way is the values file: `secretStoreRef`, `remoteKeyTemplate` and `remoteProperty` in `values.<env>.yaml`,
+   Then start the deploy again (and set the same three on `drift-dev`, if the drift check is on). **The way back:** set
+   `SECRET_STORE_NAME` to the old store's name, delete the other two (`gh variable delete NAME --env dev`; GitHub takes no
+   empty value), and deploy. The other way is the values file: `secretStoreRef`, `remoteKeyTemplate` and `remoteProperty` in `values.<env>.yaml`,
    then a deploy. An ExternalSecret that cannot read keeps the last Secret.
 4. Wait for `Ready`: `kubectl -n <namespace> wait externalsecret --all --for=condition=Ready --timeout=120s`, in the
    app namespace and the database namespace; the Pods keep running on the same values.
