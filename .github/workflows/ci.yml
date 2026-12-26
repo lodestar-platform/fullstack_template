@@ -5,8 +5,8 @@ on:
   # CI reads the breaking-change label, and a label change must never leave a check out of `CI OK`. edited covers a
   # new title (the shared title gate) and a new base branch. No job's `if:` looks at the event action; the jobs look at whether the pull request is merged into the
   # default branch: a label change on one runs nothing (a skipped `CI OK` passes a required check, and nothing is left
-  # to gate). One merged into another branch still runs: its head commit may be another pull request's head, and
-  # required checks are per commit. Residual: a pull request merged to the default branch, then reverted, then a
+  # to gate). One merged into another branch ends red, because the shared CI plans no merged pull request. That is meant: its
+  # head may be another pull request's head, required checks are per commit, and a skip would pass there. Residual: a pull request merged to the default branch, then reverted, then a
   # new pull request from the same head; a label on the MERGED pull request then runs nothing, so that head's `CI OK` is skipped. (`==` ignores case, so a base branch named `Main` counts as the default branch too.)
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
