@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -33,7 +34,7 @@ def make(*args: str, **env: str) -> str:
     return done.stdout
 
 
-def todays_kind_jobs() -> list[dict]:
+def todays_kind_jobs() -> list[dict[str, Any]]:
     """reusable-kind.yml's matrix as rows of kind_suites; ZAP is the shared gate's own step."""
     job = workflow("reusable-kind.yml")["jobs"]["kind"]
     targets = []
@@ -99,7 +100,7 @@ def test_ci_kind_deploy_is_kind_deploy_with_the_gates_base_and_frontend() -> Non
     assert "--base abc123 --frontend astro" in make("-n", "ci-kind-deploy", **given)
 
 
-def guard_commands(steps: list[dict]) -> list[str]:
+def guard_commands(steps: list[dict[str, Any]]) -> list[str]:
     found = []
     for step in steps:
         run = str(step.get("run", "")).strip()
