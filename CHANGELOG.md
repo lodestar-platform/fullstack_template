@@ -18,7 +18,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **External Secrets asks for CPU and memory:** `deploy/external-secrets/external-secrets-values.yaml` sets requests and memory limits for its three Pods. Without requests they were among the first to be evicted when a node ran
   short of memory. An existing cluster gets them with the same `helm upgrade --install` command of the GKE guide.
 - **A test failed after the static frontend was removed as `wiki/frontend-choice.md` says:** `tests/test_csp_report_path.py` read its files. It now skips that part when the folder is gone, and `remove-astro-check.sh` runs the tests directly under `tests/` too.
-- **`scripts/tools.sh` waits longer for a busy server:** about two minutes instead of seven seconds.
+- **Three scripts wait longer for a busy server,** about two minutes instead of seven seconds: `scripts/tools.sh`, `scripts/ci/nested-actions-check.sh` and `scripts/swagger-ui-sri.sh`.
 - **The download of the CRD sources waits longer when a server is busy:** five attempts over about two minutes instead of three over 25 seconds. GitHub's file server answered with 503 for longer than that, and CI jobs failed.
 
 ## [5.1.0] — 2026-12-25

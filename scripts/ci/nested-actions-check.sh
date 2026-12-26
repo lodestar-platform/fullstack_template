@@ -90,7 +90,7 @@ fetch_file() {
   local url="https://raw.githubusercontent.com/${o}/${r}/${ref}/${path}" code
   # The repo's download convention (scripts/tools.sh): bounded retries, a connect timeout and a stall limit. No -f, so a
   # 404 (try action.yaml) is told apart from an outage; curl retries 429 and 5xx itself; --max-time bounds each attempt.
-  code="$(curl -sSL --proto '=https' --tlsv1.2 --retry 3 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 --max-time 60 \
+  code="$(curl -sSL --proto '=https' --tlsv1.2 --retry 7 --retry-connrefused --connect-timeout 15 --speed-limit 1024 --speed-time 30 --max-time 60 \
     "${HDR[@]}" -o "${TMP}/body" -w '%{http_code}' "${url}")" || return 1
   case "${code}" in
     200) ;;

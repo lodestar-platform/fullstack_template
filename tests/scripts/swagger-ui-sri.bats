@@ -102,7 +102,7 @@ STUB
   [ "${status}" -eq 0 ]
   [ "$(grep -c -e '--connect-timeout 15' "${BATS_TEST_TMPDIR}/argv")" -eq 2 ]
   [ "$(grep -c -e '--max-time 120' "${BATS_TEST_TMPDIR}/argv")" -eq 2 ]
-  [ "$(grep -c -e '--retry 3' "${BATS_TEST_TMPDIR}/argv")" -eq 2 ]
+  [ "$(grep -c -e '--retry 7' "${BATS_TEST_TMPDIR}/argv")" -eq 2 ]
 }
 
 @test "an empty hash is refused and nothing is printed" {
