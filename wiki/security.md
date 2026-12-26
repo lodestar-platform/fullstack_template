@@ -987,7 +987,19 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    ```
 
 2. Apply the OpenBao store in each of the environment's namespaces (above) and wait for READY `True`.
-3. Switch the values (`secretStoreRef`, `remoteKeyTemplate`, `remoteProperty`) in `values.<env>.yaml` and deploy.
+3. Switch the three values, while no deploy of that environment runs. An environment that the workflow deploys sets
+   three GitHub environment variables and needs no committed change:
+
+   ```bash
+   gh variable set SECRET_STORE_NAME --env dev --body openbao
+   gh variable set SECRET_STORE_KEY_TEMPLATE --env dev --body "$SERVICE_NAME/dev/{key}"
+   gh variable set SECRET_STORE_PROPERTY --env dev --body value
+   ```
+
+   Then start the deploy again (and set the same three on `drift-dev`, if the drift check is on). **The way back:** set
+   `SECRET_STORE_NAME` to the old store's name, delete the other two (`gh variable delete NAME --env dev`; GitHub takes no
+   empty value), and deploy. The other way is the values file: `secretStoreRef`, `remoteKeyTemplate` and `remoteProperty` in `values.<env>.yaml`,
+   then a deploy. An ExternalSecret that cannot read keeps the last Secret.
 4. Wait for `Ready`: `kubectl -n <namespace> wait externalsecret --all --for=condition=Ready --timeout=120s`, in the
    app namespace and the database namespace; the Pods keep running on the same values.
 5. Remove the old secrets once the environment runs on OpenBao: the Secret Manager stores, the environment's Secret

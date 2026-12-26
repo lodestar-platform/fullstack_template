@@ -1,4 +1,4 @@
-"""Identifying deploy values: a secret first, the variable as the fallback; four settings; masks.
+"""Identifying deploy values: a secret first, the variable as the fallback; six settings; masks.
 
 Static, offline. The deploy, ops, drift and preview jobs that declare an `environment:` read each
 identifying value as `secrets.X || vars.X`, and the deploy and the drift render get the same
@@ -30,7 +30,14 @@ IDENTIFYING = (
     "PREVIEW_DOMAIN",
 )
 FILES = ("deploy.yml", "deploy-ops.yml", "drift.yml", "preview.yml")
-SETTINGS = ("EDGE_MODE", "TRUSTED_PROXY_CIDRS", "TRUST_CF_CONNECTING_IP", "SECRET_STORE_NAME")
+SETTINGS = (
+    "EDGE_MODE",
+    "TRUSTED_PROXY_CIDRS",
+    "TRUST_CF_CONNECTING_IP",
+    "SECRET_STORE_NAME",
+    "SECRET_STORE_KEY_TEMPLATE",
+    "SECRET_STORE_PROPERTY",
+)
 DEPLOY_JOBS = ("deploy-dev", "deploy-qa", "deploy-prod")
 MASK = "bash scripts/ci/mask-derived.sh"
 COMPOSITE = "./.github/actions/cluster-access"
@@ -125,7 +132,7 @@ def _render_env() -> dict[str, str]:
     return cast("dict[str, str]", next(s for s in steps if s.get("id") == "render")["env"])
 
 
-def test_the_four_settings_reach_each_deploy_job_and_the_drift_render_alike() -> None:
+def test_the_six_settings_reach_each_deploy_job_and_the_drift_render_alike() -> None:
     expected = {
         "EDGE_DOMAIN": "${{ secrets.EDGE_DOMAIN || vars.EDGE_DOMAIN }}",
         "EDGE_API_HOST": "${{ vars.EDGE_API_HOST }}",
@@ -133,6 +140,8 @@ def test_the_four_settings_reach_each_deploy_job_and_the_drift_render_alike() ->
         "TRUSTED_PROXY_CIDRS": "${{ secrets.TRUSTED_PROXY_CIDRS || vars.TRUSTED_PROXY_CIDRS }}",
         "TRUST_CF_CONNECTING_IP": "${{ vars.TRUST_CF_CONNECTING_IP }}",
         "SECRET_STORE_NAME": "${{ vars.SECRET_STORE_NAME }}",
+        "SECRET_STORE_KEY_TEMPLATE": "${{ vars.SECRET_STORE_KEY_TEMPLATE }}",
+        "SECRET_STORE_PROPERTY": "${{ vars.SECRET_STORE_PROPERTY }}",
     }
     for name in DEPLOY_JOBS:
         env = _deploy_env(_jobs("deploy.yml")[name])
@@ -141,7 +150,7 @@ def test_the_four_settings_reach_each_deploy_job_and_the_drift_render_alike() ->
     assert {k: render[k] for k in expected} == expected
 
 
-def test_a_preview_gets_none_of_the_four_settings() -> None:
+def test_a_preview_gets_none_of_the_six_settings() -> None:
     for job in _jobs("preview.yml").values():
         for step in job.get("steps", []):
             assert not set(SETTINGS) & set(step.get("env", {})), step.get("name")

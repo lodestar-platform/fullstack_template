@@ -1,24 +1,26 @@
 #!/usr/bin/env bats
 # -----------------------------------------------------------------------------
-# deploy-settings-lib.bats — scripts/ci/deploy-settings-lib.sh: the four deploy settings as one
+# deploy-settings-lib.bats — scripts/ci/deploy-settings-lib.sh: the six deploy settings as one
 # generated values file. Empty writes nothing; any refusal names the variable and never its value.
 # -----------------------------------------------------------------------------
 
 setup() {
   LIB="$(dirname "${BATS_TEST_DIRNAME}")/../scripts/ci/deploy-settings-lib.sh"
   OUT="${BATS_TEST_TMPDIR}/deploy-settings.json"
-  unset EDGE_MODE TRUSTED_PROXY_CIDRS TRUST_CF_CONNECTING_IP SECRET_STORE_NAME
+  unset EDGE_MODE TRUSTED_PROXY_CIDRS TRUST_CF_CONNECTING_IP SECRET_STORE_NAME \
+    SECRET_STORE_KEY_TEMPLATE SECRET_STORE_PROPERTY
 }
 
 run_lib() {
   run bash -c 'source "$1"; deploy_settings_lib::render_values "$2"' _ "${LIB}" "${OUT}"
 }
 
-@test "all four empty or unset: succeeds and writes no file" {
+@test "all six empty or unset: succeeds and writes no file" {
   run_lib
   [ "${status}" -eq 0 ]
   [ ! -e "${OUT}" ]
-  EDGE_MODE="" TRUSTED_PROXY_CIDRS="" TRUST_CF_CONNECTING_IP="" SECRET_STORE_NAME="" run_lib
+  EDGE_MODE="" TRUSTED_PROXY_CIDRS="" TRUST_CF_CONNECTING_IP="" SECRET_STORE_NAME="" \
+    SECRET_STORE_KEY_TEMPLATE="" SECRET_STORE_PROPERTY="" run_lib
   [ "${status}" -eq 0 ]
   [ ! -e "${OUT}" ]
 }
@@ -80,6 +82,68 @@ run_lib() {
   done
   SECRET_STORE_NAME="$(printf 'a%.0s' {1..63})" run_lib
   [ "${status}" -eq 0 ]
+}
+
+@test "the three store settings land together as strings under secrets.externalSecret" {
+  SECRET_STORE_NAME=openbao SECRET_STORE_KEY_TEMPLATE='svc/dev/{key}' SECRET_STORE_PROPERTY=value run_lib
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+  [ "$(jq -c . "${OUT}")" = '{"secrets":{"externalSecret":{"secretStoreRef":{"name":"openbao"},"remoteKeyTemplate":"svc/dev/{key}","remoteProperty":"value"}}}' ]
+  rm -f "${OUT}"
+  SECRET_STORE_NAME=openbao SECRET_STORE_KEY_TEMPLATE='{key}' run_lib
+  [ "$(jq -c . "${OUT}")" = '{"secrets":{"externalSecret":{"secretStoreRef":{"name":"openbao"},"remoteKeyTemplate":"{key}"}}}' ]
+  rm -f "${OUT}"
+  SECRET_STORE_NAME=openbao SECRET_STORE_PROPERTY=value run_lib
+  [ "$(jq -c . "${OUT}")" = '{"secrets":{"externalSecret":{"secretStoreRef":{"name":"openbao"},"remoteProperty":"value"}}}' ]
+}
+
+@test "SECRET_STORE_KEY_TEMPLATE: the accepted forms" {
+  for v in '{key}' '/{key}' '/svc/{key}' 'svc/dev/{key}' 'svc-dev-{key}' 'Svc_1.x/{key}/y' 'a/..b/{key}' \
+    "$(printf 'a%.0s' {1..248}){key}"; do
+    rm -f "${OUT}"
+    SECRET_STORE_NAME=openbao SECRET_STORE_KEY_TEMPLATE="${v}" run_lib
+    [ "${status}" -eq 0 ]
+    [ "$(jq -r .secrets.externalSecret.remoteKeyTemplate "${OUT}")" = "${v}" ]
+  done
+}
+
+@test "SECRET_STORE_KEY_TEMPLATE: refused forms, the value never printed" {
+  for v in 'zq' '{key}{key}' 'zq/{key}/{key}' 'zq/{Key}' 'zq/{key}}' 'zq/{}{key}' 'zq {key}' 'zq/{key};x' "zq\$x/{key}" \
+    '-zq/{key}' '.zq/{key}' '_zq/{key}' '//{key}' 'zq//{key}' './{key}' 'zq/./{key}' 'zq/../{key}' '{key}/..' \
+    'zq/{key}/.' '/../{key}' $'zq/{key}\nzz' $'zq/{key}\n' "$(printf 'a%.0s' {1..249}){key}"; do
+    SECRET_STORE_NAME=openbao SECRET_STORE_KEY_TEMPLATE="${v}" run_lib
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == "::error::SECRET_STORE_KEY_TEMPLATE "* ]]
+    [[ "${output}" != *"${v}"* ]]
+    [ ! -e "${OUT}" ]
+  done
+}
+
+@test "SECRET_STORE_PROPERTY: the accepted and the refused forms" {
+  for v in value V1 a.b a_b-c "$(printf 'a%.0s' {1..63})"; do
+    rm -f "${OUT}"
+    SECRET_STORE_NAME=openbao SECRET_STORE_PROPERTY="${v}" run_lib
+    [ "${status}" -eq 0 ]
+    [ "$(jq -r .secrets.externalSecret.remoteProperty "${OUT}")" = "${v}" ]
+  done
+  rm -f "${OUT}"
+  for v in -zq .zq _zq 'zq/x' 'zq x' 'zq{key}' $'zq\nx' "$(printf 'a%.0s' {1..64})"; do
+    SECRET_STORE_NAME=openbao SECRET_STORE_PROPERTY="${v}" run_lib
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == "::error::SECRET_STORE_PROPERTY "* ]]
+    [[ "${output}" != *"${v}"* ]]
+    [ ! -e "${OUT}" ]
+  done
+}
+
+@test "a key template or a property without SECRET_STORE_NAME is refused, naming what is missing" {
+  SECRET_STORE_KEY_TEMPLATE='zq/{key}' run_lib
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"SECRET_STORE_KEY_TEMPLATE"*"SECRET_STORE_NAME"* && "${output}" != *"zq/"* ]]
+  SECRET_STORE_PROPERTY=zqzq run_lib
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"SECRET_STORE_PROPERTY"*"SECRET_STORE_NAME"* && "${output}" != *"zqzq"* ]]
+  [ ! -e "${OUT}" ]
 }
 
 @test "TRUSTED_PROXY_CIDRS: host bits, garbage, the whole internet and empty lists are refused, the value never printed" {

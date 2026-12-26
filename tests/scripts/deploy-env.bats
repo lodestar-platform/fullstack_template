@@ -930,10 +930,12 @@ api_hosts() { jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json"; }
 
 @test "deploy settings: the generated file sits between values.<env>.yaml and edge-hosts.json, in discovery and upgrade" {
   EDGE_MODE=tunnel TRUSTED_PROXY_CIDRS=10.0.0.0/8 TRUST_CF_CONNECTING_IP=true SECRET_STORE_NAME=store-dev \
-    EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
+    SECRET_STORE_KEY_TEMPLATE='svc/dev/{key}' SECRET_STORE_PROPERTY=value EDGE_DOMAIN=lab.example.org run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [ "$(jq -r .edge.mode "${WORK_DIR}/deploy-settings.json")" = tunnel ]
   [ "$(jq -r .secrets.externalSecret.secretStoreRef.name "${WORK_DIR}/deploy-settings.json")" = store-dev ]
+  [ "$(jq -r .secrets.externalSecret.remoteKeyTemplate "${WORK_DIR}/deploy-settings.json")" = 'svc/dev/{key}' ]
+  [ "$(jq -r .secrets.externalSecret.remoteProperty "${WORK_DIR}/deploy-settings.json")" = value ]
   grep "^helm template svc charts/x" "${LOG}" |
     grep -qF -- "-f charts/x/values.dev.yaml -f ${WORK_DIR}/deploy-settings.json -f ${WORK_DIR}/edge-hosts.json -f ${WORK_DIR}/image-values.json"
   grep "^helm upgrade --install svc charts/x" "${LOG}" |
@@ -947,8 +949,15 @@ api_hosts() { jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json"; }
   [ ! -s "${LOG}" ]
 }
 
+@test "deploy settings: a property without the store name stops before any call" {
+  SECRET_STORE_PROPERTY=value run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"SECRET_STORE_PROPERTY"*"SECRET_STORE_NAME"* ]]
+  [ ! -s "${LOG}" ]
+}
+
 @test "deploy settings: a preview ignores them" {
-  EDGE_MODE=tunnel SECRET_STORE_NAME=store-dev TRUSTED_PROXY_CIDRS=bad DEPLOY_ENV=preview PREVIEW_PR=5 run bash "${SCRIPT}"
+  EDGE_MODE=tunnel SECRET_STORE_NAME=store-dev TRUSTED_PROXY_CIDRS=bad SECRET_STORE_KEY_TEMPLATE=bad DEPLOY_ENV=preview PREVIEW_PR=5 run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
   [ ! -e "${WORK_DIR}/deploy-settings.json" ]
 }
