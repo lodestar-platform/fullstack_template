@@ -705,14 +705,16 @@ ENVF
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_API_HOST","value":"***"}'* ]]
 }
 
-@test "the four deploy settings are environment variables, set from the vars-file" {
-  printf 'ENV_dev_EDGE_MODE=tunnel\nENV_dev_TRUSTED_PROXY_CIDRS=10.0.0.0/8\nENV_qa_TRUST_CF_CONNECTING_IP=false\nENV_prod_SECRET_STORE_NAME=store-prod\n' >>"${VARS}"
+@test "the six deploy settings are environment variables, set from the vars-file" {
+  printf 'ENV_dev_EDGE_MODE=tunnel\nENV_dev_TRUSTED_PROXY_CIDRS=10.0.0.0/8\nENV_qa_TRUST_CF_CONNECTING_IP=false\nENV_prod_SECRET_STORE_NAME=store-prod\nENV_dev_SECRET_STORE_KEY_TEMPLATE=svc/dev/{key}\nENV_dev_SECRET_STORE_PROPERTY=value\n' >>"${VARS}"
   run "${SCRIPT}" --repo o/r --vars-file "${VARS}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"EDGE_MODE","value":"***"}'* ]]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"TRUSTED_PROXY_CIDRS","value":"***"}'* ]]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/qa/variables"$'\n''{"name":"TRUST_CF_CONNECTING_IP","value":"***"}'* ]]
   [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/prod/variables"$'\n''{"name":"SECRET_STORE_NAME","value":"***"}'* ]]
+  [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"SECRET_STORE_KEY_TEMPLATE","value":"***"}'* ]]
+  [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/dev/variables"$'\n''{"name":"SECRET_STORE_PROPERTY","value":"***"}'* ]]
 }
 
 @test "the printed secrets list names the identifying values that can be secrets instead" {

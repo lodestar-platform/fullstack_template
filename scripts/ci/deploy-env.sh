@@ -61,8 +61,8 @@
 # part for prod, as for the root host), or one lower-case DNS label gives <label>.<EDGE_DOMAIN>; it needs
 # EDGE_DOMAIN and may not equal the root host (scripts/ci/edge-api-host-lib.sh). On a preview only `true` is
 # accepted, and composes <SERVICE_NAME>-api-pr-<N>.<PREVIEW_DOMAIN>, one host per pull request.
-# EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP and SECRET_STORE_NAME (all optional, empty by default,
-# dev, qa and prod only) become one generated values file after values.<env>.yaml
+# EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP, SECRET_STORE_NAME, SECRET_STORE_KEY_TEMPLATE and
+# SECRET_STORE_PROPERTY (all optional, empty by default, dev, qa and prod only) become one generated values file after values.<env>.yaml
 # (scripts/ci/deploy-settings-lib.sh); empty, the committed values decide.
 # PREVIEW_PR is refused with dev, qa and prod; the test-only kind seam takes it too (the same
 # release and namespace names, the kind values instead of values.preview.yaml).

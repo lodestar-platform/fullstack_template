@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# deploy-settings-lib.sh — source me. The one place the four per-environment deploy settings become chart values.
+# deploy-settings-lib.sh — source me. The one place the six per-environment deploy settings become chart values.
 #
 #   deploy_settings_lib::render_values OUTFILE
 #
 # Reads EDGE_MODE (gateway, ingress or tunnel: edge.mode), TRUSTED_PROXY_CIDRS (comma-separated CIDRs:
 # config.TRUSTED_PROXY_CIDRS), TRUST_CF_CONNECTING_IP (true or false: config.TRUST_CF_CONNECTING_IP, a string)
-# and SECRET_STORE_NAME (a DNS label: secrets.externalSecret.secretStoreRef.name), and writes the ones that
-# are set to OUTFILE as a values file. All empty: writes nothing, so the committed values decide.
+# SECRET_STORE_NAME (a DNS label: secrets.externalSecret.secretStoreRef.name), SECRET_STORE_KEY_TEMPLATE (a
+# remote key name with one {key}: secrets.externalSecret.remoteKeyTemplate) and SECRET_STORE_PROPERTY
+# (secrets.externalSecret.remoteProperty), and writes the ones that are set to OUTFILE as a values file. All
+# empty: writes nothing, so the committed values decide. The last two need SECRET_STORE_NAME.
 # Any other value is refused with an `::error::` line on stderr naming the variable, never its value
 # (these are identifying values and the logs of a public repository are public).
 # The CIDR rule is the backend's (settings.py): a bare address is a /32 or /128, host bits are refused;
@@ -16,8 +18,8 @@
 
 deploy_settings_lib::render_values() {
   local out="$1" mode="${EDGE_MODE:-}" cidrs="${TRUSTED_PROXY_CIDRS:-}" cf="${TRUST_CF_CONNECTING_IP:-}" store="${SECRET_STORE_NAME:-}"
-  local normalized=""
-  [[ -n "${mode}${cidrs}${cf}${store}" ]] || return 0
+  local template="${SECRET_STORE_KEY_TEMPLATE:-}" property="${SECRET_STORE_PROPERTY:-}" probe normalized=""
+  [[ -n "${mode}${cidrs}${cf}${store}${template}${property}" ]] || return 0
   if [[ -n "${mode}" && ! "${mode}" =~ ^(gateway|ingress|tunnel)$ ]]; then
     echo "::error::EDGE_MODE is not accepted: use empty, gateway, ingress or tunnel" >&2
     return 1
@@ -35,6 +37,27 @@ deploy_settings_lib::render_values() {
       echo "::error::SECRET_STORE_NAME is the template's placeholder; set the environment's store name" >&2
       return 1
     fi
+  fi
+  if [[ -n "${template}" ]]; then
+    # {key} stands for a key's name; any other brace, or a second {key}, fails the character class.
+    probe="${template/\{key\}/k}"
+    if [[ "${template}" != *'{key}'* || ${#template} -gt 253 || ! "${probe}" =~ ^/?[A-Za-z0-9][A-Za-z0-9_./-]*$ ||
+      "${probe}" == *//* || "/${probe}/" == */./* || "/${probe}/" == */../* ]]; then
+      echo "::error::SECRET_STORE_KEY_TEMPLATE is not accepted: use empty or a key name with one {key} (letters, digits, _ . / -; no //, . or .. part; at most 253 characters)" >&2
+      return 1
+    fi
+  fi
+  if [[ -n "${property}" && ! "${property}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$ ]]; then
+    echo "::error::SECRET_STORE_PROPERTY is not accepted: use empty or letters, digits, _ . - (at most 63 characters)" >&2
+    return 1
+  fi
+  if [[ -z "${store}" && -n "${template}" ]]; then
+    echo "::error::SECRET_STORE_KEY_TEMPLATE needs SECRET_STORE_NAME set as well" >&2
+    return 1
+  fi
+  if [[ -z "${store}" && -n "${property}" ]]; then
+    echo "::error::SECRET_STORE_PROPERTY needs SECRET_STORE_NAME set as well" >&2
+    return 1
   fi
   if [[ -n "${cidrs}" ]]; then
     command -v python3 >/dev/null || {
@@ -64,10 +87,14 @@ print(",".join(str(n) for n in nets))
     echo "::error::TRUST_CF_CONNECTING_IP=true needs EDGE_MODE=tunnel and TRUSTED_PROXY_CIDRS set" >&2
     return 1
   fi
-  jq -n --arg mode "${mode}" --arg cidrs "${normalized}" --arg cf "${cf}" --arg store "${store}" '
+  jq -n --arg mode "${mode}" --arg cidrs "${normalized}" --arg cf "${cf}" --arg store "${store}" \
+    --arg template "${template}" --arg property "${property}" '
     (if $mode == "" then {} else {edge: {mode: $mode}} end)
     + (if $cidrs == "" and $cf == "" then {} else {config:
         ((if $cidrs == "" then {} else {TRUSTED_PROXY_CIDRS: $cidrs} end)
         + (if $cf == "" then {} else {TRUST_CF_CONNECTING_IP: $cf} end))} end)
-    + (if $store == "" then {} else {secrets: {externalSecret: {secretStoreRef: {name: $store}}}} end)' >"${out}"
+    + (if $store == "" then {} else {secrets: {externalSecret:
+        ({secretStoreRef: {name: $store}}
+        + (if $template == "" then {} else {remoteKeyTemplate: $template} end)
+        + (if $property == "" then {} else {remoteProperty: $property} end))}} end)' >"${out}"
 }

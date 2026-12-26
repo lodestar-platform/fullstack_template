@@ -11,7 +11,8 @@ name: Deploy
 # ones (GCP_WIF_PROVIDER, GCP_DEPLOYER_SA, GCP_PROJECT_ID, GKE_CLUSTER, GKE_LOCATION, EDGE_DOMAIN,
 # TRUSTED_PROXY_CIDRS) may be environment secrets instead: each is read as secrets.X || vars.X, so a public
 # repository's logs need not show them (wiki/platform-setup.md). Optional settings, empty by default:
-# EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP, SECRET_STORE_NAME (scripts/ci/deploy-settings-lib.sh).
+# EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP, SECRET_STORE_NAME, SECRET_STORE_KEY_TEMPLATE,
+# SECRET_STORE_PROPERTY (scripts/ci/deploy-settings-lib.sh).
 # ALLOW_STATEFUL_REMOVAL (environment variable, for one deploy): the objects that deploy may drop, when it stops
 # because it would lose a StatefulSet or a volume claim (wiki/operations-runbook.md).
 # ALLOW_SERVICE_ACCOUNT_CHANGE (environment variable, for one deploy): the new ServiceAccount that deploy may move
@@ -206,6 +207,8 @@ jobs:
           TRUSTED_PROXY_CIDRS: ${{ secrets.TRUSTED_PROXY_CIDRS || vars.TRUSTED_PROXY_CIDRS }}
           TRUST_CF_CONNECTING_IP: ${{ vars.TRUST_CF_CONNECTING_IP }}
           SECRET_STORE_NAME: ${{ vars.SECRET_STORE_NAME }}
+          SECRET_STORE_KEY_TEMPLATE: ${{ vars.SECRET_STORE_KEY_TEMPLATE }}
+          SECRET_STORE_PROPERTY: ${{ vars.SECRET_STORE_PROPERTY }}
           ALLOW_STATEFUL_REMOVAL: ${{ vars.ALLOW_STATEFUL_REMOVAL }}
           ALLOW_SERVICE_ACCOUNT_CHANGE: ${{ vars.ALLOW_SERVICE_ACCOUNT_CHANGE }}
         run: exec bash scripts/ci/deploy-env.sh
@@ -286,6 +289,8 @@ jobs:
           TRUSTED_PROXY_CIDRS: ${{ secrets.TRUSTED_PROXY_CIDRS || vars.TRUSTED_PROXY_CIDRS }}
           TRUST_CF_CONNECTING_IP: ${{ vars.TRUST_CF_CONNECTING_IP }}
           SECRET_STORE_NAME: ${{ vars.SECRET_STORE_NAME }}
+          SECRET_STORE_KEY_TEMPLATE: ${{ vars.SECRET_STORE_KEY_TEMPLATE }}
+          SECRET_STORE_PROPERTY: ${{ vars.SECRET_STORE_PROPERTY }}
           ALLOW_STATEFUL_REMOVAL: ${{ vars.ALLOW_STATEFUL_REMOVAL }}
           ALLOW_SERVICE_ACCOUNT_CHANGE: ${{ vars.ALLOW_SERVICE_ACCOUNT_CHANGE }}
         run: exec bash scripts/ci/deploy-env.sh
@@ -390,6 +395,8 @@ jobs:
           TRUSTED_PROXY_CIDRS: ${{ secrets.TRUSTED_PROXY_CIDRS || vars.TRUSTED_PROXY_CIDRS }}
           TRUST_CF_CONNECTING_IP: ${{ vars.TRUST_CF_CONNECTING_IP }}
           SECRET_STORE_NAME: ${{ vars.SECRET_STORE_NAME }}
+          SECRET_STORE_KEY_TEMPLATE: ${{ vars.SECRET_STORE_KEY_TEMPLATE }}
+          SECRET_STORE_PROPERTY: ${{ vars.SECRET_STORE_PROPERTY }}
           ALLOW_STATEFUL_REMOVAL: ${{ vars.ALLOW_STATEFUL_REMOVAL }}
           ALLOW_SERVICE_ACCOUNT_CHANGE: ${{ vars.ALLOW_SERVICE_ACCOUNT_CHANGE }}
         run: exec bash scripts/ci/deploy-env.sh

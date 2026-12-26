@@ -13,8 +13,8 @@
 # (main or the v* tag) DEPLOYED_SHA DIGESTS (JSON of <ID>_IMAGE_DIGEST) SERVICE_NAME PYTHON (with
 # PyYAML) DRIFT_RENDER_FILE (the render file; OUT, its old name, works until the next minor release);
 # WORK_DIR (RUNNER_TEMP). EDGE_DOMAIN and EDGE_API_HOST (hosts,
-# scripts/ci/edge-api-host-lib.sh) and EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP and SECRET_STORE_NAME
-# (scripts/ci/deploy-settings-lib.sh), all optional, go through to the deployed commit's deploy-env.sh.
+# scripts/ci/edge-api-host-lib.sh) and EDGE_MODE, TRUSTED_PROXY_CIDRS, TRUST_CF_CONNECTING_IP, SECRET_STORE_NAME,
+# SECRET_STORE_KEY_TEMPLATE and SECRET_STORE_PROPERTY (scripts/ci/deploy-settings-lib.sh), all optional, go through to the deployed commit's deploy-env.sh.
 # A deployed commit whose deploy-env.sh predates DEPLOY_RENDER_ONLY is not rendered: the script says so
 # and writes `rendered=false` to GITHUB_OUTPUT (`rendered=true` otherwise, once, and only when the render
 # file exists and holds a `kind:` line; after a failure `rendered=` is not written at all).
