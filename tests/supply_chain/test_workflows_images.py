@@ -1,4 +1,4 @@
-"""The image structure checks of the release, and the manifest. Pull requests are the shared CI's."""
+"""The image structure checks of the release, and the manifest. Pull requests: the shared CI."""
 
 from __future__ import annotations
 
