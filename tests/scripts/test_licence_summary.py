@@ -73,7 +73,9 @@ def test_without_a_report_there_is_no_component(tmp_path: Path) -> None:
         report("allow") | {"tool": "other"},
     ],
 )
-def test_an_unreadable_report_is_an_error_and_writes_nothing(tmp_path: Path, content: object) -> None:
+def test_an_unreadable_report_is_an_error_and_writes_nothing(
+    tmp_path: Path, content: object
+) -> None:
     write(tmp_path, "backend.linux-amd64", content)
     done = summary(tmp_path)
     assert done.returncode == REFUSED
