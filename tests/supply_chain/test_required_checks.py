@@ -75,7 +75,9 @@ def test_ci_ok_needs_every_blocking_job() -> None:
     jobs = workflow("ci.yml")["jobs"]
     gate = jobs["ci-ok"]
     assert gate["name"] == "CI OK"
-    assert set(gate["needs"]) == set(jobs) - {"ci-ok"}
+    # A project's own advisory scanner (new-scanner.sh) never blocks: its name says so.
+    blocking = {n for n, j in jobs.items() if not str(j.get("name", "")).endswith("(advisory)")}
+    assert set(gate["needs"]) == blocking - {"ci-ok"}
     assert gate["if"] == "${{ always() && " + MERGED_PR_GUARD + " }}"
     assert gate["permissions"] == {"contents": "read"}
     assert gate["timeout-minutes"] <= CI_OK_MAX_TIMEOUT_MINUTES

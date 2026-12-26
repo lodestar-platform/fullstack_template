@@ -11,7 +11,7 @@ A scanner is not "added" until the docs reflect the new layer. Three places:
 targets, gate-vs-advisory and ref scope (pull requests vs `main` and tags). Add a row
 for the new scanner and **fix any now-stale row** it supersedes. `wiki/security.md`
 (section `## Supply-Chain Security (CI)`) only points at that page, so it needs no
-edit. In `wiki/ci-cd.md` add the leg to the workflow map (`security.yml`) and, for a
+edit. In `wiki/ci-cd.md` add the job to the workflow map (`ci.yml`) and, for a
 gate, to the blocking row of "Advisory vs blocking".
 
 ### 2. `wiki/supply-chain-tooling-assessment.md` — the decision record
@@ -51,7 +51,7 @@ local adaptation lives under `infra/security/local/`.
 Run all four; a scanner is done only when all are green.
 
 - **bats (runner behavior):**
-  - all: `LIB_TS=0 scripts/ci/run-bats.sh infra/security/local/tests/` (the CI form, the `repo` job of `ci.yml`) — or locally `bats infra/security/local/tests/`.
+  - all: `LIB_TS=0 scripts/ci/run-bats.sh infra/security/local/tests/` (the CI form) — or locally `bats infra/security/local/tests/`.
   - one file: `bats infra/security/local/tests/scan-<name>.bats`.
 - **pytest (config/artifact contract):** `pytest tests/supply_chain/test_ci_security_jobs.py`
   (whole suite: `make test`, unit + integration + e2e; its exact command is in the Makefile;
@@ -74,13 +74,13 @@ status — mirroring the existing ledgers.
 
 ## Advisory / report-only contract (the thing most often got wrong)
 
-A report-only scanner's CI job is a leg of the `advisory` matrix in `security.yml`
-(no `continue-on-error`; findings become a `::warning`), source-level (pull requests
+A report-only scanner's CI job is a job of `ci.yml` whose name ends in `(advisory)`, outside the `needs` of
+`CI OK` (no `continue-on-error`; findings become a `::warning`), source-level (pull requests
 and `main`), delegates to one
 `infra/security/local/<tool>.sh`. The verdict is carried in
 `output/<name>/report.json` `.status`; the exit codes of both contracts are in
 [the table](script-side.md#the-five-states). A
-gate scanner is instead a blocking job. Documented in `.github/workflows/security.yml` (the header comment),
+gate scanner is instead a blocking job. Documented in `.github/workflows/ci.yml` (the job's comment),
 the scripts themselves (header docstring + explicit `exit 0`), `local/README.md`
 (REPORT class), `supply-chain-tooling-assessment.md` (§2 "Gate / advisory"), and
 and the supply-chain docs under `wiki/`.
