@@ -130,7 +130,7 @@ read the job and the test.
 
 ## project.yaml
 
-The project's own settings, read by one reader (`scripts/lib/common.sh`, no yq). A line is `key: value`, or for a list `key: [first, second]`. An unknown key or value is refused with its line.
+The project's own settings, read by one reader (`scripts/lib/common.sh`, no yq). A line is `key: value`, or for a list `key: [first, second]`; [`chart`](#the-chart-block) is a block of indented lines. An unknown key or value is refused with its line.
 
 | Key | Value | Without the line |
 |---|---|---|
@@ -142,6 +142,23 @@ The project's own settings, read by one reader (`scripts/lib/common.sh`, no yq).
 | `manifest_folders` | folders with a `Chart.yaml`, `pyproject.toml` or `package.json` of their own, beside the chart, the backend, the frontends and the docs site | none |
 
 A listed entry that does not exist is refused by what reads that list, such as [the task interface](./ci-cd.md#the-task-interface); the commands that read only the name go on.
+
+### The chart block
+
+`chart` says what the chart has beside its values files, for the shared CI's chart gate, which refuses a part's files without their line and a line without its files. The commands of this repository pass over it. **When you remove a part, remove its line with it; without a chart, remove the whole block.**
+
+| Line | Goes with |
+|---|---|
+| `resource_floor` | the least number of resources of the default render (without it: 1) |
+| `bootstrap_script` | the admin bootstrap, `scripts/k8s-bootstrap.sh` |
+| `rules` | monitoring's rule flavours, `[prometheus-operator, gmp]`, and their tests in `charts/app/tests/rules/` |
+| `render_modes` | one name for each `charts/app/ci/<mode>-values.yaml` (without the tunnel: take `tunnel` out) |
+| `optional_objects` | the renders with every optional object and with the Cloud SQL Auth Proxy, which set keys of `values.yaml` |
+| `gmp_environment` | the bootstrap's Google Managed Prometheus rules (needs `bootstrap_script`) |
+| `crd_sources` | the CRD schemas, `charts/app/ci/crds/` |
+| `secretstore_dir` | the External Secrets stores, `deploy/external-secrets/` |
+| `cloudflared_dir` | the tunnel connector, `deploy/cloudflared/` |
+| `ci_tests` | the chart's unit tests and `make ci-chart-tests` |
 
 ## Choosing the Frontend
 

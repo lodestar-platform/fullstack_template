@@ -9,6 +9,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **`project.yaml` declares what the chart has,** in a `chart` block that the shared CI's chart gate reads ([wiki/adaptation.md](wiki/adaptation.md#the-chart-block)). Nothing here reads it. **When adopting:** remove a part's line when you remove the part; without a chart, remove the block.
+- **`make ci-chart-tests`** runs the chart's helm-unittest suites and the production guard, the chart tests that the shared gate does not run itself.
+
 ## [5.1.1] — 2026-12-26
 
 ### Changed
