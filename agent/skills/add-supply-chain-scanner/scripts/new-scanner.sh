@@ -803,7 +803,7 @@ cat <<JOB
   # ${NAME} - ${DISPLAY}  (contract: ${CONTRACT})
   ${NAME}:
     name: ${TITLE}
-    if: \${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged) }}
+    if: \${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
