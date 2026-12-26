@@ -382,7 +382,7 @@ renovate-validate:
 renovate-dry-run:
 	@bash scripts/renovate-local.sh dry-run $(foreach g,$(INCLUDE),--include '$(g)') $(if $(STRICT),--strict)
 
-# Every file link and in-repo #anchor in the tracked Markdown, offline (the repo job in ci.yml runs this target).
+# Every file link and in-repo #anchor in the tracked Markdown, offline (the shared CI's shell gate runs this target).
 docs-links:
 	@test -x .tools/bin/lychee || { echo "lychee not found; run: scripts/tools.sh install lychee" >&2; exit 1; }
 	@bash -c 'set -euo pipefail; \

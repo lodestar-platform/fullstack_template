@@ -38,7 +38,7 @@
 #   SKIPPED    no manifests, or Kubescape cannot be installed: exit 0
 # On ERROR the merged SARIF is empty, so nothing that says "clean" is uploaded. A run that
 # stops early (a die, an error trap) leaves report.json at ERROR, "the run did not finish".
-# The CI job is the kubescape leg of `advisory` in .github/workflows/security.yml: an exit
+# The CI job is the shared CI's kubescape scan: an exit
 # code other than 0 fails it (and the required check), the other states only warn.
 #
 # Usage: scan-k8s.sh [SEC_OUTPUT_DIR] [REPO_ROOT]

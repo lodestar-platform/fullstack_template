@@ -20,7 +20,7 @@
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
   "timezone": "UTC",
 
-  // Pull request titles are Conventional Commits (.github/workflows/pr-title.yml), and the squash merge makes the
+  // Pull request titles are Conventional Commits (the shared CI's title check), and the squash merge makes the
   // title the commit release-please reads. Every update is `fix(deps)`, a patch release: what an update changes ships
   // in the images or the chart, and the weekly group mixes those with CI-only bumps, so one type for all (a CI-only
   // week then cuts a patch release too, which is harmless). Never left to auto-detection, which may pick none.

@@ -174,7 +174,7 @@ never from a laptop, so there are no `sign`/`attest`/`publish` subcommands.
 |---------------|---------|
 | `devsec.sh sbom`         | `sbom` (release.yml) |
 | `devsec.sh vuln`         | `grype` (release.yml) |
-| `devsec.sh osv`          | `advisory` leg `osv` (security.yml) |
+| `devsec.sh osv`          | shared CI, `advisory-scanners` |
 | `devsec.sh malware-heuristic` | `advisory` leg `guarddog` |
 | `devsec.sh iac`        | `advisory` leg `checkov` |
 | `devsec.sh k8s`        | `advisory` leg `kubescape` |
