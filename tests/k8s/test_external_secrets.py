@@ -8,18 +8,19 @@ never collects it (tests/conftest.py ignores tests/k8s). It talks to fst only, t
 .local/kind/kubeconfig, and refuses any other context. As cluster admin it installs the pinned
 operator (tools/pins.tsv, external-secrets-chart) with the values the GKE guide uses
 (deploy/external-secrets/external-secrets-values.yaml), and OpenBao in dev mode (``OPENBAO_TAG``,
-by digest), whose root token is generated here, held in a Secret of OpenBao's namespace and read
-only inside its container: never printed, never written to a file. OpenBao's dev server also
-writes its root token to its own container log, so no step here may print that log (the failure
-dump prints the operator's). OpenBao gets Kubernetes auth with one role per namespace, bound to
-that namespace only: the app namespace's policy reads its environment's path, the database
-namespace's only its db-password; each namespace gets the store
-deploy/external-secrets/secretstore-openbao.yaml (the server and the role replaced, no CA: dev mode
-serves http). The release (``RELEASE`` in ``NAMESPACE`` and its database namespace, bootstrapped as
-cluster admin, deployed as the bootstrap's deployer with values.local.yaml and the kind job's
-images) turns ``secrets.externalSecret`` on with only the store values set to OpenBao. A namespace
-of another environment (``OTHER``) has a store of its own, which reads its own path and is refused
-the release's; the database namespace's store is refused db-user; and an ExternalSecret naming a
+by digest, with a KV v2 engine at ``apps``), whose root token is generated here, held in a
+Secret of OpenBao's namespace and read only inside its container: never printed, never written to
+a file. OpenBao's dev server also writes its root token to its own container log, so no step here
+may print that log (the failure dump prints the operator's). OpenBao gets Kubernetes auth with one
+role and policy per namespace, app-<namespace>, bound to that namespace only: the app namespace's
+reads its environment's path, the database namespace's only its db-password; each namespace gets
+the store deploy/external-secrets/secretstore-openbao.yaml (its role's namespace replaced, and,
+since dev mode serves http, the server's scheme, without the CA). The release (``RELEASE`` in
+``NAMESPACE`` and its database namespace, bootstrapped as cluster admin, deployed as the
+bootstrap's deployer with values.local.yaml and the kind job's images) turns
+``secrets.externalSecret`` on with only the store values set to OpenBao. A namespace of another
+environment (``OTHER``) has a store of its own, which reads its own path and is refused the
+release's; the database namespace's store is refused db-user; and an ExternalSecret naming a
 ClusterSecretStore is never synced (the operator runs with processClusterStore false). Everything
 is removed at the end; the images come from ghcr.io, and nothing else leaves the runner.
 """
@@ -67,9 +68,9 @@ DB_NAMESPACE = f"{NAMESPACE}-db"
 OTHER = "fst-eso-other"  # another environment's namespace
 OPERATOR_NAMESPACE = "fst-external-secrets"
 OPERATOR_RELEASE = "external-secrets"
-OPENBAO_NAMESPACE = "fst-openbao"
+OPENBAO_NAMESPACE = "openbao"  # as in the server name of the store file
 OPENBAO = "openbao"
-OPENBAO_URL = f"http://{OPENBAO}.{OPENBAO_NAMESPACE}.svc:8200"
+OPENBAO_SERVICE = "openbao-active"
 # The ClusterRoleBinding OpenBao reviews tokens with.
 TOKEN_REVIEW = "fst-openbao-token-review"  # noqa: S105 - a name, not a password
 # renovate: image=ghcr.io/openbao/openbao  # noqa: ERA001 - an annotation, not code
@@ -175,7 +176,7 @@ def _openbao_objects(token: str) -> str:
         {
             "apiVersion": "v1",
             "kind": "Service",
-            "metadata": {**meta, "labels": labels},
+            "metadata": {**meta, "name": OPENBAO_SERVICE, "labels": labels},
             "spec": {"selector": labels, "ports": [{"port": 8200, "targetPort": 8200}]},
         },
     ]
@@ -184,19 +185,25 @@ def _openbao_objects(token: str) -> str:
 
 def _policy(path: str) -> str:
     """A namespace's policy: read one path (or path glob) of the KV engine, nothing else."""
-    return f'path "secret/data/{path}" {{ capabilities = ["read"] }}\n'
+    return f'path "apps/data/{path}" {{ capabilities = ["read"] }}\n'
 
 
-def _store(role: str) -> str:
-    """deploy/external-secrets/secretstore-openbao.yaml for one namespace: the kind server, the
-    namespace's role, and no CA (OpenBao's dev mode serves http)."""
+def _store(namespace: str) -> str:
+    """deploy/external-secrets/secretstore-openbao.yaml for one namespace: its role, and http
+    without the CA (OpenBao's dev mode serves http)."""
     docs = [d for d in yaml.safe_load_all((STORES / "secretstore-openbao.yaml").read_text()) if d]
     store = next(d for d in docs if d["kind"] == "SecretStore")
     assert store["metadata"]["name"] == STORE, store["metadata"]
     vault = store["spec"]["provider"]["vault"]
-    vault["server"] = OPENBAO_URL
+    server = f"https://{OPENBAO_SERVICE}.{OPENBAO_NAMESPACE}.svc:8200"
+    assert vault["server"] == server, vault["server"]
+    vault["server"] = server.replace("https://", "http://")
     vault.pop("caProvider")
-    vault["auth"]["kubernetes"]["role"] = role
+    auth = vault["auth"]["kubernetes"]
+    role = auth["role"]  # app-<service>-<env>
+    assert role.startswith("app-"), role
+    assert role.endswith("-dev"), role
+    auth["role"] = f"app-{namespace}"
     return json.dumps({"apiVersion": "v1", "kind": "List", "items": docs})
 
 
@@ -256,12 +263,13 @@ class Setup:
         token = secrets.token_urlsafe(32)
         _run([*self.cluster_wide, "apply", "-f", "-"], _openbao_objects(token))
         self.bao("rollout", "status", f"deployment/{OPENBAO}", "--timeout=180s")
+        self.bao_sh("bao secrets enable -path=apps kv-v2 >/dev/null")
         self.bao_sh(
             "bao auth enable kubernetes >/dev/null && bao write auth/kubernetes/config"
             ' kubernetes_host="https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT"'
             " >/dev/null"
         )
-        # One role and one policy per namespace, named for it, bound to that namespace only: the
+        # One role and one policy per namespace, app-<namespace>, bound to that namespace only: the
         # app namespace reads its environment's path, the database namespace only db-password.
         keys = VALUES["secrets"]["externalSecret"]["keys"]
         for namespace, path in (
@@ -269,22 +277,27 @@ class Setup:
             (DB_NAMESPACE, f"{SERVICE}/{ENV}/{keys['DB_PASSWORD']}"),
             (OTHER, f"{SERVICE}/other/*"),
         ):
-            self.bao_sh('bao policy write "$1" - >/dev/null', namespace, stdin=_policy(path))
+            self.bao_sh('bao policy write "app-$1" - >/dev/null', namespace, stdin=_policy(path))
             self.bao_sh(
-                'bao write "auth/kubernetes/role/$1" bound_service_account_names=external-secrets'
-                ' bound_service_account_namespaces="$1" token_policies="$1" audience=openbao'
+                'bao write "auth/kubernetes/role/app-$1" audience=openbao'
+                " bound_service_account_names=external-secrets"
+                ' bound_service_account_namespaces="$1" token_policies="app-$1"'
                 " token_ttl=10m >/dev/null",
                 namespace,
             )
         # Each value through stdin, never an argument (`value=-`).
-        put = 'bao kv put -mount=secret "$1" value=- >/dev/null'
+        put = 'bao kv put -mount=apps "$1" value=- >/dev/null'
         for key, value in self.values.items():
             self.bao_sh(put, f"{SERVICE}/{ENV}/{keys[key]}", stdin=value)
         self.bao_sh(put, f"{SERVICE}/other/{keys['DB_PASSWORD']}", stdin=self.other_value)
 
     def stores(self) -> None:
-        for kube, role in ((self.app, NAMESPACE), (self.db, DB_NAMESPACE), (self.other, OTHER)):
-            kube("apply", "-f", "-", stdin=_store(role))
+        for kube, namespace in (
+            (self.app, NAMESPACE),
+            (self.db, DB_NAMESPACE),
+            (self.other, OTHER),
+        ):
+            kube("apply", "-f", "-", stdin=_store(namespace))
         for kube in (self.app, self.db, self.other):
 
             def valid(k: Kube = kube) -> bool:

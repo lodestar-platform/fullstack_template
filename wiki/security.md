@@ -930,9 +930,11 @@ Secrets](./tooling-assessment.md#4-secrets). The operator's `vault` provider tal
 
 **The store**, one per namespace:
 [`deploy/external-secrets/secretstore-openbao.yaml`](../deploy/external-secrets/secretstore-openbao.yaml) (validated
-against the operator's CRDs by `make k8s-schemas-check`, and run on kind by the test above): the KV v2 engine at `secret`,
-Kubernetes auth as the namespace's `external-secrets` service account, and OpenBao's CA from a ConfigMap. Then the
-values of each environment:
+against the operator's CRDs by `make k8s-schemas-check`, and run on kind by the test above): the KV v2 engine at `apps`,
+the server `https://openbao-active.openbao.svc:8200` (change it for an OpenBao elsewhere), Kubernetes auth as the
+namespace's `external-secrets` service account with the audience `openbao`, and OpenBao's CA from the ConfigMap
+`openbao-ca`, key `ca.crt`. An app switches with three values of its environment's `values.<env>.yaml`:
+`secretStoreRef`, `remoteKeyTemplate` and `remoteProperty`:
 
 ```yaml
 secrets:
@@ -942,6 +944,9 @@ secrets:
     remoteProperty: value
 ```
 
+**The way back** is the same three values with what they held before (the Secret Manager store,
+`<release>-dev-{key}` and `""`), and a deploy. It works as long as the old secrets are there (step 5 below).
+
 **Least privilege**, per namespace as with Secret Manager: a Kubernetes-auth role per namespace, bound to that
 namespace's `external-secrets` service account only, with a policy that reads only what the namespace needs: the app
 namespace its environment's path, the database namespace (dev and qa) only its environment's `db-password` (OpenBao's
@@ -950,17 +955,18 @@ own service account needs `system:auth-delegator` to review the tokens):
 ```bash
 export BAO_ADDR="https://openbao.example.internal:8200"   # your OpenBao; log in first (bao login)
 export SERVICE_NAME="<release>"
+bao secrets enable -path=apps kv-v2   # once
 bao auth enable kubernetes   # once; then bao write auth/kubernetes/config kubernetes_host=<the API server>
-role() {   # role <namespace> <path it may read>; the role and the policy are named for the namespace
-  printf 'path "secret/data/%s" { capabilities = ["read"] }\n' "$2" | bao policy write "$1" -
-  bao write "auth/kubernetes/role/$1" bound_service_account_names=external-secrets \
-    bound_service_account_namespaces="$1" token_policies="$1" audience=openbao token_ttl=10m
+role() {   # role <namespace> <path it may read>; the role and the policy are app-<namespace>
+  printf 'path "apps/data/%s" { capabilities = ["read"] }\n' "$2" | bao policy write "app-$1" -
+  bao write "auth/kubernetes/role/app-$1" bound_service_account_names=external-secrets \
+    bound_service_account_namespaces="$1" token_policies="app-$1" audience=openbao token_ttl=10m
 }
 for env in dev qa prod; do role "$SERVICE_NAME-$env" "$SERVICE_NAME/$env/*"; done
 for env in dev qa; do role "$SERVICE_NAME-$env-db" "$SERVICE_NAME/$env/db-password"; done
 ```
 
-Set the namespace's role in its store (`role: <release>-<env>`, or `<release>-<env>-db` in a database
+Set the namespace's role in its store (`role: app-<release>-<env>`, or `app-<release>-<env>-db` in a database
 namespace). **Check:** `kubectl get secretstores
 --all-namespaces` shows `openbao` READY `True` in each namespace; an `ExternalSecret` in dev that names
 `<release>/prod/db-user`, or one in `<release>-dev-db` that names `<release>/dev/db-user`,
@@ -975,9 +981,9 @@ shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the ki
    env=dev
    for key in db-user db-password stats-pass; do
      gcloud secrets versions access latest --secret="$SERVICE_NAME-$env-$key" \
-       | bao kv put -mount=secret "$SERVICE_NAME/$env/$key" value=- > /dev/null
+       | bao kv put -mount=apps "$SERVICE_NAME/$env/$key" value=- > /dev/null
    done
-   bao kv list -mount=secret "$SERVICE_NAME/$env"   # → the three names, no values
+   bao kv list -mount=apps "$SERVICE_NAME/$env"   # → the three names, no values
    ```
 
 2. Apply the OpenBao store in each of the environment's namespaces (above) and wait for READY `True`.

@@ -147,7 +147,9 @@ def stamp(rel: str, text: str, old: dict[str, set[str]], new: Identity) -> str:
     patterns = {
         "registry": rf"(?<![\w.-])(?:{_alternatives(old['registry'])})(?![\w-]|\.\w)",
         # The name before a suffix, a key or one of the domains, and after "name:" or "--install".
-        "name": rf"(?<![\w.-])(?:{names})(?={_SEGMENT}+(?:-\{{key\}})?(?![\w-])|-\{{key\}}"
+        # A name starts a word, or follows "role: app-" (the OpenBao role app-<name>-<env>).
+        "name": rf"(?:(?<![\w.-])|(?<=role: app-))"
+        rf"(?:{names})(?={_SEGMENT}+(?:-\{{key\}})?(?![\w-])|-\{{key\}}"
         rf"|\.(?:{domains})(?![\w-]))"
         rf"|(?:(?<=name: )|(?<=--install ))(?:{names})(?![\w:.-])",
         "domain": rf"(?<![\w-])(?:{domains})(?![\w-]|\.\w)",
