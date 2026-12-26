@@ -74,3 +74,8 @@ crash.log
 
 # Exported by make lock-export (generated from uv.lock)
 /requirements.txt
+
+# The live suites of scripts/ci/live-suite.sh.
+/stack.log
+/stack.pid
+/router.log

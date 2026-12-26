@@ -140,6 +140,7 @@ The project's own settings, read by one reader (`scripts/lib/common.sh`, no yq).
 | `dockerfiles` | Dockerfiles, from the repository root | every `Dockerfile*` at the root |
 | `docs_site` | the docs site's folder | `docs-site`, when it has a `package.json` |
 | `manifest_folders` | folders with a `Chart.yaml`, `pyproject.toml` or `package.json` of their own, beside the chart, the backend, the frontends and the docs site | none |
+| `kind_suites`, `live_suites` | the jobs of the shared CI's `kind` and `live-suite` gates, one a line: `targets` (make targets, in order), `node` (kind only: `floor` or `newest`), `frontend` (`nextjs` unless said), `browser` (install Playwright first). Nothing here reads them | none; the shared CI then refuses the gate |
 
 A listed entry that does not exist is refused by what reads that list, such as [the task interface](./ci-cd.md#the-task-interface); the commands that read only the name go on.
 
