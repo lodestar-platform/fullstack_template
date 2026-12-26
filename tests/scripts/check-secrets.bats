@@ -697,8 +697,16 @@ YAML
 }
 
 @test "the repository as it is passes" {
-  cd "${REPO_ROOT}"
+  # A copy of the tracked files: a test beside this one may remove a folder of the repository while find walks it.
+  local copy="${BATS_TEST_TMPDIR}/repository"
+  mkdir "${copy}"
+  git -C "${REPO_ROOT}" ls-files -z -- '*.yaml' '*.yml' '*.tpl' >"${BATS_TEST_TMPDIR}/files"
+  [ -s "${BATS_TEST_TMPDIR}/files" ]
+  tar -C "${REPO_ROOT}" --null -T "${BATS_TEST_TMPDIR}/files" -cf "${BATS_TEST_TMPDIR}/files.tar"
+  tar -C "${copy}" -xf "${BATS_TEST_TMPDIR}/files.tar"
+  cd "${copy}"
   run bash "${SCRIPT}"
+  echo "${output}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"All secret templates contain only placeholder values."* ]]
 }
