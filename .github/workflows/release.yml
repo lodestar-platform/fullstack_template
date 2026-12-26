@@ -126,7 +126,7 @@ jobs:
           IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
         run: |
           set -euo pipefail
-          # id, KEY (as deploy-env.sh reads it), repository and digest of each image of the plan, or nothing.
+          # id, KEY (as the deploy step reads it), repository and digest of each image of the plan, or nothing.
           if ! rows="$(jq -r -n --argjson matrix "${MATRIX}" --argjson images "${IMAGES:-null}" '
             if ($images | type) != "object" or ($images | keys) != ([$matrix.include[].id] | sort) then
               error("not exactly the images of the plan")

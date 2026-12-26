@@ -15,6 +15,8 @@ repository and why.
 
 ## Delivered (baseline for everything below)
 
+The release now runs by the shared CI: the `reusable-build.yml` jobs named on this page are the jobs of its build, called by `release.yml` `images`.
+
 | Control | Job(s) | Stage | Where documented |
 |---------|--------|-------|------------------|
 | Immutable digest-pin | `reusable-build.yml` `build`, `release.yml` `digests` → `scripts/ci/deploy-verify.sh` | release / deploy | [`wiki/ci-cd.md`](./ci-cd.md) |

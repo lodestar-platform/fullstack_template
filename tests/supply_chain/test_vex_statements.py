@@ -108,7 +108,7 @@ def _run_full(
         }
     gj = grype / f"{image}.image.vuln.grype.json"
     gj.write_text(report if isinstance(report, str) else json.dumps(report))
-    key = image.upper().replace("-", "_")  # as reusable-build.yml writes it
+    key = image.upper().replace("-", "_")  # as release.yml writes it
     (tmp_path / "digests.env").write_text(f"{key}_IMAGE_DIGEST={DIGEST}\n")
     (tmp_path / "scan.env").write_text(f"{key}_IMAGE=ghcr.io/o/r/{image}:v1\n")
     lst = tmp_path / "list.json"

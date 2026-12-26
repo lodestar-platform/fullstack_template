@@ -469,7 +469,7 @@ def test_zizmor_still_wants_a_commit_for_an_action(tmp_path: Path, action: str) 
     assert "unpinned-uses" in done.stdout + done.stderr
 
 
-def switched(tmp_path: Path, *, keep_own: bool) -> Path:
+def switched(tmp_path: Path) -> Path:
     """This tree's .github after the switch: the release and the CI call the shared ones."""
     root = tmp_path / "switched"
     shutil.copytree(REPO / ".github", root / ".github")
@@ -491,23 +491,19 @@ def switched(tmp_path: Path, *, keep_own: bool) -> Path:
         f"    permissions:\n      contents: read\n    uses: {OURS}reusable-ci.yml@{SWITCH}\n",
         encoding="utf-8",
     )
-    if not keep_own:
-        (flows / "reusable-build.yml").unlink()
-        (flows / "reusable-chart-release.yml").unlink()
     subprocess.run([GIT, "init", "-q", str(root)], check=True)
     return root
 
 
-@pytest.mark.parametrize("keep_own", [True, False], ids=["own-files-kept", "own-files-gone"])
-def test_the_template_after_a_switch_has_no_finding(tmp_path: Path, *, keep_own: bool) -> None:
-    docs, errors = lint.gather(switched(tmp_path, keep_own=keep_own))
+def test_the_template_after_a_switch_has_no_finding(tmp_path: Path) -> None:
+    docs, errors = lint.gather(switched(tmp_path))
     assert not errors
     assert [f.render() for f in lint.lint(docs)] == []
 
 
 @pytest.mark.skipif(not ZIZMOR.exists(), reason="zizmor is not installed (make tools)")
 def test_zizmor_takes_the_template_after_a_switch(tmp_path: Path) -> None:
-    done = zizmor(tmp_path, switched(tmp_path, keep_own=False))
+    done = zizmor(tmp_path, switched(tmp_path))
     assert done.returncode == 0, done.stdout + done.stderr
 
 
@@ -543,21 +539,6 @@ def test_a_command_beside_a_comment_still_counts(tmp_path: Path, run: str) -> No
     steps = f'      - run: |\n          {run}\n      - run: cosign verify "$C" # done\n'
     text = job(steps, perms=CHART_PERMS).replace("  j:", "  chart:")
     assert "provenance" not in beside(tmp_path, "reusable-chart-release.yml", text)
-
-
-@pytest.mark.parametrize("mark", ["sign", "verify"])
-def test_a_commented_step_of_the_image_build_is_a_gap(tmp_path: Path, mark: str) -> None:
-    root = tmp_path / "tree"
-    shutil.copytree(REPO / ".github", root / ".github")
-    build = root / ".github/workflows/reusable-build.yml"
-    text = build.read_text(encoding="utf-8")
-    # A one-line `run:` becomes a block, so that the comment reaches the shell's text.
-    text = re.sub(rf"run: (cosign {mark}\b.*)", "run: |\\n          \\1", text)
-    text = re.sub(rf"\bcosign {mark}\b", f"true # cosign {mark}", text)
-    build.write_text(text, encoding="utf-8")
-    docs, errors = lint.gather(root)
-    assert not errors
-    assert "provenance" in {f.check for f in lint.lint(docs)}
 
 
 @pytest.mark.parametrize("call", ["job", "step"])

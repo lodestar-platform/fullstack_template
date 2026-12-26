@@ -223,6 +223,9 @@ _MOVED = {
         "reusable-frontend-astro",
         "reusable-kind",
         "reusable-live",
+        "reusable-build",
+        "reusable-chart-release",
+        "dast",
     )
 }
 

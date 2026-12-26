@@ -23,8 +23,6 @@ def test_every_workflow_job_runs_on_the_hosted_image() -> None:
     # The per-platform jobs take their runner from the manifest's platform-to-runner map.
     from_manifest = {
         ("ci.yml", "images"),
-        ("reusable-build.yml", "build"),
-        ("reusable-build.yml", "image-checks"),
     }
     for path in WORKFLOWS.glob("*.yml"):
         for name, job in workflow(path.name)["jobs"].items():

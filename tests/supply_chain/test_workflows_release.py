@@ -696,3 +696,16 @@ def test_vex_merges_the_per_platform_grype_reports_per_image(tmp_path: Path) -> 
         "backend.image.vuln.grype.json": ["A", "B"],
         "frontend-astro.image.vuln.grype.json": ["C"],
     }
+
+
+def test_only_the_release_assets_wait_for_the_chart() -> None:
+    """A failed chart push holds back the draft release's assets, never the digests, the deploys or
+    the VEX: the images' path to production does not depend on the chart."""
+    jobs = workflow("release.yml")["jobs"]
+    waiting = {
+        n
+        for n, j in jobs.items()
+        if "chart" in ([j["needs"]] if isinstance(j.get("needs"), str) else j.get("needs", []))
+    }
+    assert waiting == {"release-assets"}
+    assert "needs.chart.result == 'success'" in jobs["release-assets"]["if"]

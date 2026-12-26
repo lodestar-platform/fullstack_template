@@ -246,20 +246,7 @@ def test_every_workflow_has_permissions_and_concurrency() -> None:
 
 # The only write grants any workflow job may hold: (workflow, job, permission).
 WRITE_ALLOWLIST = {
-    ("reusable-build.yml", "build", "packages"),
-    ("reusable-build.yml", "merge", "packages"),
-    ("reusable-build.yml", "grype", "security-events"),
-    # Keyless signing and attestations: the reusable build workflow and its caller (the union).
-    ("reusable-build.yml", "sign-attest", "packages"),
-    ("reusable-build.yml", "sign-attest", "id-token"),
-    ("reusable-build.yml", "sign-attest", "attestations"),
-    ("reusable-build.yml", "attest-sbom", "packages"),
-    ("reusable-build.yml", "attest-sbom", "id-token"),
-    ("reusable-build.yml", "attest-sbom", "attestations"),
-    # The chart: pushed, signed and attested on a v* tag in its own workflow, and its caller.
-    ("reusable-chart-release.yml", "chart", "packages"),
-    ("reusable-chart-release.yml", "chart", "id-token"),
-    ("reusable-chart-release.yml", "chart", "attestations"),
+    # Keyless signing and attestations of the shared CI's images and chart.
     ("release.yml", "chart", "packages"),
     ("release.yml", "chart", "id-token"),
     ("release.yml", "chart", "attestations"),
@@ -269,7 +256,6 @@ WRITE_ALLOWLIST = {
     ("release.yml", "images", "attestations"),
     ("ci.yml", "shared", "security-events"),
     ("security.yml", "security", "security-events"),
-    ("dast.yml", "dast", "security-events"),
     # OpenSSF Scorecard: SARIF upload and the OIDC token that authenticates published results.
     ("scorecard.yml", "analysis", "security-events"),
     ("scorecard.yml", "analysis", "id-token"),
@@ -299,13 +285,12 @@ WRITE_ALLOWLIST = {
 
 # The only non-contents read grants: (workflow, job, permission, level).
 READ_ALLOWLIST = {
-    ("reusable-build.yml", "sbom", "packages", "read"),
-    ("reusable-build.yml", "image-checks", "packages", "read"),
-    ("dast.yml", "dast", "actions", "read"),
-    ("dast.yml", "dast", "packages", "read"),
     ("scorecard.yml", "analysis", "actions", "read"),
     ("rescan.yml", "collect", "actions", "read"),
     ("release.yml", "deploy", "actions", "read"),
+    # The shared image build reads the CI run of the same commit.
+    ("release.yml", "images", "actions", "read"),
+    ("release.yml", "chart", "actions", "read"),
     ("deploy.yml", "prod-gate", "actions", "read"),
     ("rescan.yml", "collect", "deployments", "read"),
     ("rescan.yml", "scan", "packages", "read"),
@@ -340,13 +325,7 @@ def test_no_job_grants_write() -> None:
                 assert (path.name, name, perm) in WRITE_ALLOWLIST, (path.name, name, perm)
             if "uses" not in job:
                 assert isinstance(job["timeout-minutes"], int), (path.name, name)
-                # The per-platform jobs take their runner from the manifest's runners map.
-                native = (path.name, name) in {
-                    ("reusable-build.yml", "build"),
-                    ("reusable-build.yml", "image-checks"),
-                }
-                expected = "${{ matrix.runner }}" if native else "ubuntu-24.04"
-                assert job["runs-on"] == expected, (path.name, name)
+                assert job["runs-on"] == "ubuntu-24.04", (path.name, name)
 
 
 def test_checkout_does_not_persist_credentials() -> None:
@@ -386,7 +365,5 @@ def test_zizmor_disables_only_self_repository() -> None:
     rules = load(REPO / ".github" / "zizmor.yml")["rules"]
     disabled = {name for name, cfg in rules.items() if cfg.get("disable")}
     assert disabled == {"self-repository"}
-    # The one scoped exception: dangerous-triggers is ignored for dast.yml alone, never disabled.
-    assert rules["dangerous-triggers"] == {"ignore": ["dast.yml"]}
     # unpinned-uses takes tags for the shared CI's offered workflows alone (test_shared_callers.py).
-    assert set(rules) == {"self-repository", "dangerous-triggers", "unpinned-uses"}
+    assert set(rules) == {"self-repository", "unpinned-uses"}

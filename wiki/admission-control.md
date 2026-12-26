@@ -188,7 +188,7 @@ Sigstore services. What covers them instead is narrower:
 
 - The offline suite and `tests/supply_chain/test_admission_policy.py` pin those fields of the policy
   as text; neither checks a signature.
-- The shared build verifies every image it releases (`scripts/verify-image.sh` of the shared CI):
+- The shared build verifies every image it releases (its verification step):
   identity, issuer, repository claim, commit, the Rekor entry and the attestations.
 - No automated check verifies those against this policy.
 

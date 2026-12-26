@@ -4,6 +4,8 @@
 
 Accepted.
 
+The release now runs by the shared CI's workflows, which do this; the files of this repository named here are gone ([Verifying an image](../security.md#verifying-an-image)).
+
 ## Date
 
 2026-11-20
@@ -20,7 +22,7 @@ workflow rather than the calling one. Admission and `gh attestation verify --sig
 ## Decision
 
 Release images (`main` and `v*` tags) are built, pushed, signed and attested only in the reusable workflow
-[`reusable-build.yml`](../../.github/workflows/reusable-build.yml), on GitHub-hosted runners, with keyless signing
+`reusable-build.yml`, on GitHub-hosted runners, with keyless signing
 (the job's OIDC token, never a stored key). The hardening lint (`image-push-isolation`) proves that no other
 workflow, job or composite action pushes, signs or attests an image or holds `packages` or `attestations` write; the
 one other signing workflow is the chart's ([ADR-0024](./0024-signed-chart-from-its-own-workflow.md)).
@@ -44,7 +46,7 @@ reach any of it ([`AGENTS.md`](../../AGENTS.md), rule 5).
 
 ## Links
 
-- [`.github/workflows/reusable-build.yml`](../../.github/workflows/reusable-build.yml),
+- `.github/workflows/reusable-build.yml`,
   [`.github/workflows/release.yml`](../../.github/workflows/release.yml)
 - [`infra/security/ci_hardening_lint.py`](../../infra/security/ci_hardening_lint.py)
 - [Security: verifying an image](../security.md#verifying-an-image),

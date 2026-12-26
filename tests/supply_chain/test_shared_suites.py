@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -74,7 +75,7 @@ def test_ci_kind_deploy_is_kind_deploy_with_the_gates_base_and_frontend() -> Non
     assert "--base abc123 --frontend astro" in make("-n", "ci-kind-deploy", **given)
 
 
-def guard_commands(steps: list[dict]) -> list[str]:
+def guard_commands(steps: list[dict[str, Any]]) -> list[str]:
     found = []
     for step in steps:
         run = str(step.get("run", "")).strip()

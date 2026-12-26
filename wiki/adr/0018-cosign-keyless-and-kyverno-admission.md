@@ -4,6 +4,8 @@
 
 Accepted.
 
+The release now runs by the shared CI's workflows, which do this; the files of this repository named here are gone ([Verifying an image](../security.md#verifying-an-image)).
+
 ## Date
 
 2026-11-20

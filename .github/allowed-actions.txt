@@ -3,8 +3,6 @@
 #
 # -- This repository's workflows and actions: scripts/github-settings.sh --print-allowlist
 actions/attest@*
-actions/attest-build-provenance@*
-actions/attest-sbom@*
 actions/cache@*
 actions/cache/restore@*
 actions/cache/save@*
@@ -16,15 +14,14 @@ actions/setup-node@*
 actions/setup-python@*
 actions/upload-artifact@*
 actions/upload-pages-artifact@*
-docker/build-push-action@*
-docker/login-action@*
-docker/setup-buildx-action@*
 github/codeql-action@*
 github/codeql-action/upload-sarif@*
 google-github-actions/auth@*
 google-github-actions/get-gke-credentials@*
 googleapis/release-please-action@*
 lodestar-platform/pipelines@*
+lodestar-platform/pipelines/.github/workflows/reusable-build-sign-attest.yml@*
+lodestar-platform/pipelines/.github/workflows/reusable-chart-release.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-security.yml@*
 ossf/scorecard-action@*
