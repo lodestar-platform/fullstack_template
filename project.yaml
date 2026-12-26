@@ -19,6 +19,18 @@ chart:
   secretstore_dir: deploy/external-secrets
   cloudflared_dir: deploy/cloudflared
   ci_tests: true
+# The shared CI's kind and live-suite jobs: one job a line, its make targets in order (wiki/adaptation.md).
+kind_suites:
+  - {targets: [kind-live, kind-smoke, kind-shutdown-test, kind-admission-test], node: floor}
+  - {targets: [kind-migration-test], node: floor}
+  - {targets: [kind-first-install-test], node: floor}
+  - {targets: [kind-live, kind-smoke, kind-e2e, kind-csp-report-test, kind-shutdown-test, kind-admission-test], node: newest, browser: true}
+  - {targets: [kind-deploy-env-test, kind-preview-test], node: newest}
+  - {targets: [kind-drift-test, kind-tracing-redis-test, kind-external-secrets-test], node: newest}
+  - {targets: [kind-live, kind-e2e, kind-csp-report-test, kind-shutdown-test, kind-rolling-update-test], node: newest, frontend: astro, browser: true}
+live_suites:
+  - {targets: [ci-live-nextjs], browser: true}
+  - {targets: [ci-live-astro], frontend: astro, browser: true}
 # The name of this project: the Helm release name the scripts, make and the workflows use when none is
 # given (DEPLOY_RELEASE, or the repository variable SERVICE_NAME in CI). Lowercase letters, digits and -,
 # starting with a letter, at most 41 characters.

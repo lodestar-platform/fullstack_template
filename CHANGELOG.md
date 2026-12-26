@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **What the shared CI reads is in the project:** `kind_suites` and `live_suites` in `project.yaml`, `.github/changes.yml` and the make targets `ci-kind-deploy`, `ci-live-nextjs`, `ci-live-astro`, `ci-frontend-guards` and `ci-docs-guards` ([The task interface](wiki/ci-cd.md#the-task-interface)). `scripts/ci/live-suite.sh` starts the stack, runs the live suites and stops it. No workflow of the template changes. **When adopting:** nothing to do; if you removed the static frontend, leave out its rows, its filter and `ci-live-astro` ([Removing Astro](wiki/frontend-choice.md#removing-astro)).
+
 ## [5.2.0] — 2026-12-26
 
 ### Added

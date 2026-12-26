@@ -50,7 +50,8 @@ The commands delete the folder, its Dockerfile and its workflow, then take the s
 - `ci.yml`: the job, and its name in the live job's and `CI OK`'s lists;
 - the other workflows: its live suites, its kind job and its step of the OpenAPI drift check;
 - the release matrix, the deploy image lists, the scan services, the unsigned base list, Dependabot and the git hooks;
-- `scripts/ci-replay.sh`: the two jobs a local replay cannot run.
+- `scripts/ci-replay.sh`: the two jobs a local replay cannot run;
+- what the shared CI reads: its suites in `project.yaml`, its filter in `.github/changes.yml` and `make ci-live-astro`.
 
 <!-- remove-astro -->
 ```bash
@@ -80,8 +81,11 @@ sed -i.bak '/^golang[[:space:]]/d' infra/security/local/unsigned-base-images.tsv
 sed -i.bak 's#/frontend-astro, ##' .github/dependabot.yml
 sed -i.bak '/- id: prettier-astro$/,/- id: shellcheck$/{/- id: shellcheck$/!d;}' .pre-commit-config.yaml
 sed -i.bak '/^  "frontend-astro\/lighthouse|/d;/^  "live\/live-astro|/d' scripts/ci-replay.sh
-sed -i.bak -e '/^frontends:/s/, frontend-astro//' -e '/^dockerfiles:/s/, Dockerfile\.frontend-astro//' project.yaml
+sed -i.bak -e '/^frontends:/s/, frontend-astro//' -e '/^dockerfiles:/s/, Dockerfile\.frontend-astro//' -e '/^  - .*frontend: astro/d' project.yaml
 rm project.yaml.bak
+sed -i.bak '/^frontend_astro:$/,/^    - /d' .github/changes.yml
+sed -i.bak -e '/^ci-live-astro:/,/live-suite\.sh astro$/d' -e '/@echo "  ci-live-astro /d' -e 's/ ci-live-astro//' Makefile
+rm Makefile.bak
 find .github infra scripts .pre-commit-config.yaml* -name '*.bak' -type f -delete
 git add -u
 ```

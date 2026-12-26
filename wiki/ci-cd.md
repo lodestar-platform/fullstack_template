@@ -203,6 +203,17 @@ Seven make targets that run the project's own checks under fixed names, for shar
 | `make ci-docs` | `ci-setup`, the Playwright Chromium | the site goes to `.ci-artifacts/docs/` |
 | `make ci-chart-tests` | `ci-setup` or `scripts/tools.sh install helm4 helm-unittest` | the helm-unittest suites (golden renders included) and the production guard: the tests of the `chart` job that the shared chart gate does not run itself. `CHART` (default `charts/app`), `SERVICE_NAME` (the release name; default `project.yaml`'s) |
 
+The shared CI's `kind`, `live-suite` and guard jobs call further targets. Its `kind` and `live-suite` jobs take their list from `kind_suites` and `live_suites` of [`project.yaml`](./adaptation.md#projectyaml), its path filters from [`.github/changes.yml`](../.github/changes.yml).
+
+| Target | What it runs |
+|---|---|
+| `make ci-kind-deploy` | `make kind-deploy`; the job gives `KIND_BASE` and `KIND_FRONTEND` |
+| the targets of `kind_suites` | the suites of today's [`reusable-kind.yml`](../.github/workflows/reusable-kind.yml), job for job |
+| `make ci-kind-dast` | the job's own ZAP scan against the release |
+| `make ci-live-nextjs`, `make ci-live-astro` | [`scripts/ci/live-suite.sh`](../scripts/ci/live-suite.sh): starts the stack, runs the live suites, stops it, as [`reusable-live.yml`](../.github/workflows/reusable-live.yml) does (`astro` needs Docker) |
+| `make ci-frontend-guards` | the frontends' configuration tests; needs both frontends' dependencies |
+| `make ci-docs-guards` | the docs site's configuration tests. A project without a docs site has no use for it |
+
 The browser is not installed by any target, because it goes outside the repository: in each frontend and in `docs-site/`, run `pnpm exec playwright install chromium`.
 
 Today's workflows do not call these targets: no job runs exactly a target's set of commands. The jobs run one tool or suite each, and `OpenAPI drift`, the Next.js and Astro production builds, `playwright test --list` and Lighthouse have no target. [`tests/supply_chain/test_ci_tasks.py`](../tests/supply_chain/test_ci_tasks.py) lists the tests of the jobs and of the targets by test ID and fails when they differ.
