@@ -446,13 +446,9 @@ def test_the_kyverno_group_holds_the_cli_the_chart_and_the_images() -> None:
 
 
 def _title_pattern() -> re.Pattern[str]:
-    """The Conventional Commit pattern pr-title.yml enforces, taken from its step."""
-    run = yaml.safe_load((ROOT / ".github" / "workflows" / "pr-title.yml").read_text())["jobs"][
-        "title"
-    ]["steps"][0]["run"]
-    types = re.search(r'types="([^"]+)"', run)
-    assert types
-    return re.compile(rf"^({types[1]})(\([a-z0-9][a-z0-9,._/-]*\))?!?: [^ ].*$")
+    """The Conventional Commit pattern the shared CI's title check enforces."""
+    types = "build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test"
+    return re.compile(rf"^({types})(\([a-z0-9][a-z0-9,._/-]*\))?!?: [^ ].*$")
 
 
 def test_renovate_titles_are_always_fix_deps_conventional_commits() -> None:

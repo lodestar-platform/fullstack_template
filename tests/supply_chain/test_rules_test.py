@@ -86,11 +86,3 @@ def test_the_chart_workflow_installs_promtool_then_runs_the_rules_offline() -> N
     check = next(i for i, r in enumerate(runs) if "scripts/ci/rules-test.sh" in r)
     assert install < check
     assert "install" not in runs[check]
-
-
-def test_the_unit_job_installs_promtool_for_these_tests() -> None:
-    backend = ROOT / ".github" / "workflows" / "reusable-backend.yml"
-    steps = yaml.safe_load(backend.read_text(encoding="utf-8"))["jobs"]["unit"]["steps"]
-    runs = [str(s.get("run", "")) for s in steps]
-    install = next(r for r in runs if "scripts/tools.sh install helm4" in r)
-    assert {"promtool", "yq"} <= set(install.split())

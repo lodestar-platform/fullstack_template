@@ -2,7 +2,7 @@ name: Security
 
 # The weekly and the manual run of the shared security scans (wiki/ci-cd.md). ci.yml runs the same scans on every pull
 # request and push, inside the shared CI; this run finds what a new advisory or rule brings without a change. The gates
-# are those of the gate profile `production` on main: the advisory scanners only report, all others block.
+# are those ci.yml's run has on main: the advisory scanners only report, all others block.
 on:
   schedule:
     - cron: "17 3 * * 1"

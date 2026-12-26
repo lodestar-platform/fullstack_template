@@ -1,6 +1,6 @@
 """What the shared workflows read or call: the kind and live suites of project.yaml, their make
-targets, the guard targets and .github/changes.yml. Each is compared with what the workflows here
-run today."""
+targets, the guard targets and .github/changes.yml. The docs-site guards are compared with the
+workflow that stays here, the filters with changes.sh."""
 
 from __future__ import annotations
 
@@ -33,43 +33,18 @@ def make(*args: str, **env: str) -> str:
     return done.stdout
 
 
-def todays_kind_jobs() -> list[dict]:
-    """reusable-kind.yml's matrix as rows of kind_suites; ZAP is the shared gate's own step."""
-    job = workflow("reusable-kind.yml")["jobs"]["kind"]
-    targets = []
-    for step in job["steps"]:
-        named = re.fullmatch(r"make (kind-[a-z0-9-]+)", str(step.get("run", "")).strip())
-        suite = re.fullmatch(r"contains\(matrix\.suites, '([a-z0-9-]+)'\)", str(step.get("if", "")))
-        if named and suite and suite[1] != "zap":
-            targets.append((suite[1], named[1]))
-    rows = []
-    for row in job["strategy"]["matrix"]["include"]:
-        suites = set(row["suites"]) - {"zap"}
-        assert suites <= {suite for suite, _ in targets}, row
-        found = {"targets": [t for s, t in targets if s in suites], "node": row["leg"]}
-        if "frontend" in row:
-            found["frontend"] = row["frontend"]
-        if suites & {"e2e", "csp"}:
-            found["browser"] = True
-        rows.append(found)
-    return rows
-
-
-def test_the_kind_suites_are_the_matrix_of_the_kind_workflow() -> None:
-    assert PROJECT["kind_suites"] == todays_kind_jobs()
-    # The shared gate runs ZAP after the first job of the newest node: today's job that runs it.
-    newest = next(r for r in PROJECT["kind_suites"] if r["node"] == "newest")
-    include = workflow("reusable-kind.yml")["jobs"]["kind"]["strategy"]["matrix"]["include"]
-    (zap,) = [r for r in include if "zap" in r["suites"]]
-    assert ("kind-live" in newest["targets"], zap["leg"], zap["group"]) == (True, "newest", "live")
-
-
-def test_the_live_suites_are_the_jobs_of_the_live_workflow() -> None:
-    jobs = workflow("reusable-live.yml")["jobs"]
-    frontends = ["astro" if name == "live-astro" else "nextjs" for name in jobs]
-    assert PROJECT["live_suites"] == [
-        {"targets": [f"ci-live-{f}"], **({"frontend": f} if f != "nextjs" else {}), "browser": True}
-        for f in frontends
+def test_every_kind_test_target_is_in_a_suite_and_every_frontend_has_its_live_suite() -> None:
+    """A kind test no suite names would never run in CI."""
+    makefile = (ROOT / "Makefile").read_text("utf-8")
+    targets = set(
+        re.findall(
+            r"^(kind-[a-z0-9-]+-test|kind-live|kind-smoke|kind-e2e):", makefile, re.MULTILINE
+        )
+    )
+    assert targets == {t for row in PROJECT["kind_suites"] for t in row["targets"]}
+    frontends = ["nextjs", "astro"] if (ROOT / "frontend-astro").is_dir() else ["nextjs"]
+    assert [t for row in PROJECT["live_suites"] for t in row["targets"]] == [
+        f"ci-live-{f}" for f in frontends
     ]
     for frontend in frontends:
         assert f"scripts/ci/live-suite.sh {frontend}" in make("-n", f"ci-live-{frontend}")
@@ -108,11 +83,6 @@ def guard_commands(steps: list[dict]) -> list[str]:
             found.append(env + run)
     assert found
     return found
-
-
-def test_ci_frontend_guards_runs_what_the_frontend_workflow_runs() -> None:
-    steps = workflow("reusable-frontend.yml")["jobs"]["openapi-drift"]["steps"]
-    assert make("-n", "ci-frontend-guards").splitlines() == guard_commands(steps)
 
 
 def test_ci_docs_guards_runs_what_the_docs_site_workflow_runs() -> None:

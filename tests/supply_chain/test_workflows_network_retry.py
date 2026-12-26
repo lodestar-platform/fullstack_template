@@ -20,10 +20,6 @@ DEPS = "Install the Playwright system deps"
 BROWSER = "Download the Playwright browser"
 OLD = "Install the Playwright browser"
 SITES = [
-    ("reusable-frontend.yml", "a11y"),
-    ("reusable-frontend.yml", "lighthouse"),
-    ("reusable-kind.yml", "kind"),
-    ("reusable-live.yml", "live"),
     ("reusable-docs-site.yml", "build"),
     ("ci.yml", "adopted"),
 ]
@@ -31,8 +27,6 @@ SITES = [
 WORKDIR = {
     "reusable-docs-site.yml": "docs-site",
     "ci.yml": "${{ runner.temp }}/adopted/docs-site",
-    # The frontend of the job's kind (tests/supply_chain/test_workflows_kind.py).
-    "reusable-kind.yml": "${{ env.FRONTEND_DIR }}",
 }
 STEP_MINUTES = 5
 DEPS_STEP_MINUTES = 22
@@ -55,9 +49,9 @@ def test_each_playwright_install_is_two_bounded_retried_steps(file: str, job: st
     deps, browser = (steps[names.index(n)] for n in (DEPS, BROWSER))
     assert names.index(DEPS) + 1 == names.index(BROWSER)
     assert deps["run"] == 'bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"'
-    assert deps["working-directory"] == WORKDIR.get(file, "frontend-nextjs")
+    assert deps["working-directory"] == WORKDIR[file]
     assert deps["timeout-minutes"] == DEPS_STEP_MINUTES
-    assert browser["working-directory"] == WORKDIR.get(file, "frontend-nextjs")
+    assert browser["working-directory"] == WORKDIR[file]
     assert browser["timeout-minutes"] == STEP_MINUTES
     assert browser["run"] == (
         f'bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" {ATTEMPTS} {DELAY_SECONDS} '
@@ -66,12 +60,6 @@ def test_each_playwright_install_is_two_bounded_retried_steps(file: str, job: st
     # Every attempt, with its pause, fits the browser step's own budget.
     worst = ATTEMPTS * (ATTEMPT_SECONDS + KILL_AFTER_SECONDS) + (ATTEMPTS - 1) * DELAY_SECONDS
     assert worst <= STEP_MINUTES * 60
-
-
-def test_the_kind_install_runs_only_where_a_browser_suite_does() -> None:
-    for name in (DEPS, BROWSER):
-        step = next(s for s in _steps("reusable-kind.yml", "kind") if s.get("name") == name)
-        assert step["if"] == "contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')"
 
 
 def test_job_budgets_fit_the_install_steps() -> None:
@@ -84,8 +72,6 @@ def test_job_budgets_fit_the_install_steps() -> None:
 # The job limits grew to fit the install; each long test step keeps the old job limit or less, so
 # a hung step fails as early as before.
 TEST_STEPS: dict[tuple[str, str], tuple[int, list[str]]] = {
-    ("reusable-frontend.yml", "a11y"): (15, ["axe accessibility scan"]),
-    ("reusable-frontend.yml", "lighthouse"): (20, ["Collect the Lighthouse runs"]),
     ("reusable-docs-site.yml", "build"): (
         20,
         ["Resolver unit tests", "Build the site", "axe accessibility scan"],
@@ -99,7 +85,6 @@ TEST_STEPS: dict[tuple[str, str], tuple[int, list[str]]] = {
             "The copy's docs site resolver tests and strict build",
         ],
     ),
-    ("reusable-live.yml", "live"): (30, ["Backend live suite", "Frontend live suite (Playwright)"]),
 }
 
 
@@ -111,14 +96,6 @@ def test_each_long_test_step_keeps_its_own_limit(file: str, job: str) -> None:
         minutes = steps[name].get("timeout-minutes")
         assert isinstance(minutes, int), (file, job, name)
         assert 0 < minutes <= old_limit, (file, job, name)
-
-
-def test_lighthouse_still_uses_the_playwright_chromium() -> None:
-    steps = _steps("reusable-frontend.yml", "lighthouse")
-    names = [s.get("name") for s in steps]
-    collect = steps[names.index("Collect the Lighthouse runs")]
-    assert names.index(BROWSER) < names.index("Collect the Lighthouse runs")
-    assert "chromium.executablePath()" in collect["run"]
 
 
 def _stub(tmp_path: Path, name: str, body: str) -> Path:

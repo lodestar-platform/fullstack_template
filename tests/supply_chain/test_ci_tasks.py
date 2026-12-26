@@ -27,21 +27,8 @@ TARGETS = (
     "ci-chart-tests",
 )
 FRONTENDS = tuple(sorted(p.parent.name for p in ROOT.glob("frontend-*/package.json")))
-# The workflows that test the project's own code, and the target that stands for each job.
+# The docs site's workflow stays here; the backend and frontend jobs are the shared CI's.
 JOBS = {
-    "reusable-backend.yml": {
-        "unit": "ci-test-unit",
-        "integration": "ci-test-integration",
-        "e2e": "ci-test-e2e",
-    },
-    "reusable-frontend.yml": {
-        "unit": "ci-test-unit",
-        "integration": "ci-test-unit",
-        "a11y": "ci-test-e2e",
-        "openapi-drift": "ci-test-unit",
-    },
-    "reusable-frontend-astro.yml": {"checks": "ci-test-unit", "e2e": "ci-test-e2e"},
-    "reusable-live.yml": {"live": "ci-test-e2e", "live-astro": "ci-test-e2e"},
     "reusable-docs-site.yml": {"build": "ci-docs", "guards": "ci-docs"},
 }
 TEST_COMMAND = re.compile(
@@ -550,63 +537,16 @@ def ids(commands: list[Command], *, javascript: bool) -> set[str]:
 def compare(root: Path, target: str, *, javascript: bool) -> None:
     jobs = ids(ci_commands(target), javascript=javascript)
     own = ids(target_commands(root, target), javascript=javascript)
-    assert jobs or target == "ci-docs"
     assert not jobs - own, f"{target} lacks: {sorted(jobs - own)[:20]}"
     assert not own - jobs, f"{target} runs what no job does: {sorted(own - jobs)[:20]}"
 
 
-# The jobs that lint, and what in their run lines is not a lint command.
-LINT_JOBS = {
-    "reusable-backend.yml": ["lint"],
-    "reusable-frontend.yml": ["eslint", "prettier", "type-check"],
-    "reusable-frontend-astro.yml": ["checks"],
-}
-NOT_LINT = ("scripts/tools.sh install ", "pnpm run test:unit", "pnpm run build")
+def test_the_docs_python_tests_are_those_of_the_job(tree: Path) -> None:
+    compare(tree, "ci-docs", javascript=False)
 
 
-def lint_command(tool: str, folder: str, words: list[str]) -> tuple[str, str, str]:
-    if tool == "bash":
-        tool, words = words[0].rsplit("/", 1)[-1], words[1:]
-    return (tool, folder, " ".join(words))
-
-
-def test_ci_lint_runs_the_commands_of_the_lint_jobs(tree: Path) -> None:
-    jobs = set()
-    for name, ids_ in LINT_JOBS.items():
-        if not (ROOT / ".github/workflows" / name).is_file():
-            continue
-        for job in ids_:
-            for step in workflow(name)["jobs"][job]["steps"]:
-                folder = step.get("working-directory", "")
-                for line in str(step.get("run", "")).splitlines():
-                    if line.strip() and not line.strip().startswith(NOT_LINT):
-                        tool, *words = shlex.split(line)
-                        jobs.add(lint_command(tool, folder, words))
-    done, calls = run(tree, "lint")
-    assert done.returncode == 0, done.stderr
-    own = set()
-    for call in calls:
-        tool, folder, args, *_ = call.split("|")
-        own.add(lint_command(tool, folder, args.split()))
-    assert own == jobs
-
-
-@pytest.mark.parametrize(
-    "target", ["ci-test-unit", "ci-test-integration", "ci-test-e2e", "ci-docs"]
-)
-def test_the_python_tests_are_those_of_the_jobs(tree: Path, target: str) -> None:
-    compare(tree, target, javascript=False)
-
-
-@pytest.mark.parametrize("target", ["ci-test-unit", "ci-test-e2e", "ci-docs"])
-def test_the_frontend_tests_are_those_of_the_jobs(tree: Path, target: str) -> None:
-    # The docs site is compared by its files, so that target needs nothing installed.
-    missing = [f for f in FRONTENDS if not (ROOT / f / "node_modules").is_dir()]
-    if target != "ci-docs" and missing:
-        # The openapi-drift job sets the variable: its folders are installed, so no silent skip.
-        assert not os.environ.get("REQUIRE_FRONTEND_LISTS"), missing
-        pytest.skip(f"not installed: {missing}")
-    compare(tree, target, javascript=True)
+def test_the_docs_frontend_tests_are_those_of_the_job(tree: Path) -> None:
+    compare(tree, "ci-docs", javascript=True)
 
 
 # The steps of today's chart job that run a test the shared chart gate does not run itself: what

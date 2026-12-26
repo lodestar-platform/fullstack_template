@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
     [
         "frontend-astro/package.json",
         "Dockerfile.frontend-astro",
-        ".github/workflows/reusable-frontend-astro.yml",
     ],
 )
 def test_the_template_ships_the_static_frontend(path: str) -> None:

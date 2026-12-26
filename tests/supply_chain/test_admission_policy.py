@@ -178,28 +178,11 @@ def test_placeholders_use_the_two_spellings() -> None:
     assert "<Owner>/<Repo>" in text
 
 
-def test_kyverno_test_runs_in_the_blocking_repo_job() -> None:
-    steps = workflow("ci.yml")["jobs"]["repo"]["steps"]
-    assert any("kyverno" in s.get("run", "") and "install" in s.get("run", "") for s in steps)
-    assert any(s.get("run") == "kyverno test deploy/policies --require-tests" for s in steps)
-
-
 def test_policy_changes_trigger_the_tests_on_pull_requests(tmp_path: Path) -> None:
     # The structure tests run in the backend job; its path filter must see these files.
     answers = outputs_for(tmp_path, ["deploy/policies/x.yaml", "wiki/x.md"])
     for path, answer in answers.items():
         assert answer["backend"] == "true", path
-
-
-def test_repo_job_tool_cache_key_names_the_tool_list() -> None:
-    steps = workflow("ci.yml")["jobs"]["repo"]["steps"]
-    install = next(s["run"] for s in steps if s.get("name") == "Install the pinned tools")
-    tools = re.search(r"tools\.sh install (.+)", install)
-    assert tools
-    keys = [s["with"]["key"] for s in steps if str(s.get("uses", "")).startswith("actions/cache")]
-    assert len(keys) == len("rs")  # restore and save
-    for key in keys:
-        assert "-".join(tools.group(1).split()) in key
 
 
 KIND_VARIANT = POLICIES / "test" / "kyverno-verify-images-kind.yaml"

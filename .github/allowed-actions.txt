@@ -10,7 +10,6 @@ actions/cache/restore@*
 actions/cache/save@*
 actions/checkout@*
 actions/create-github-app-token@*
-actions/dependency-review-action@*
 actions/deploy-pages@*
 actions/download-artifact@*
 actions/setup-node@*
@@ -21,12 +20,13 @@ docker/build-push-action@*
 docker/login-action@*
 docker/setup-buildx-action@*
 github/codeql-action@*
-github/codeql-action/analyze@*
-github/codeql-action/init@*
 github/codeql-action/upload-sarif@*
 google-github-actions/auth@*
 google-github-actions/get-gke-credentials@*
 googleapis/release-please-action@*
+lodestar-platform/pipelines@*
+lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@*
+lodestar-platform/pipelines/.github/workflows/reusable-security.yml@*
 ossf/scorecard-action@*
 # -- The shared CI: its own actions and workflows, and what they use, so it stays when a job here moves to it
 actions/cache/restore@*

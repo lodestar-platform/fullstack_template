@@ -36,8 +36,3 @@ def test_compose_runs_a_migration_before_the_backend() -> None:
     assert services["backend"]["depends_on"]["migrate"] == {
         "condition": "service_completed_successfully"
     }
-
-
-def test_the_ci_job_that_boots_the_backend_migrates_first() -> None:
-    workflow = _text(".github/workflows/reusable-backend.yml")
-    assert workflow.index(f"python -m {MODULE}") < workflow.index("python -m app.backend.serve")

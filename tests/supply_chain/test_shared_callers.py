@@ -637,18 +637,14 @@ def test_the_same_call_is_taken_once_the_base_names_the_repository(tmp_path: Pat
 
 def test_every_job_that_reads_the_name_takes_the_base_s_first() -> None:
     step = "scripts/ci/shared-ci-from-base.sh"
-    for name, job_id, reader in (
-        ("ci.yml", "workflows", "check-ci-hardening.sh"),
-        ("reusable-pins.yml", "pins", "nested-actions-check.sh"),
-    ):
-        steps = load(REPO / ".github/workflows" / name)["jobs"][job_id]["steps"]
-        assert steps[0]["with"]["fetch-depth"] == BASE_AND_MERGE
-        assert steps[1] == {
-            "name": "Take the shared CI's name from the base",
-            "env": {"EVENT_NAME": "${{ github.event_name }}"},
-            "run": step,
-        }
-        assert any(reader in s.get("run", "") for s in steps[2:])
+    steps = load(REPO / ".github/workflows/reusable-pins.yml")["jobs"]["pins"]["steps"]
+    assert steps[0]["with"]["fetch-depth"] == BASE_AND_MERGE
+    assert steps[1] == {
+        "name": "Take the shared CI's name from the base",
+        "env": {"EVENT_NAME": "${{ github.event_name }}"},
+        "run": step,
+    }
+    assert any("nested-actions-check.sh" in s.get("run", "") for s in steps[2:])
 
 
 @pytest.mark.parametrize(
