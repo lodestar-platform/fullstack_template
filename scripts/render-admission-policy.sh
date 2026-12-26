@@ -4,6 +4,8 @@
 # <Owner>/<Repo> is the repository exactly as GitHub spells it. The certificate subject and the
 # repository claim need that exact case; the image glob needs the lowercase registry path.
 #
+# <shared-ci> and <shared-owner> are filled from .github/shared-ci.txt, the repository of the shared CI.
+#
 # Stdout is meant to be piped into kubectl apply: it holds the two policies or nothing. The whole text is built
 # first and printed last, so a missing file or a failed sed leaves stdout empty.
 #
@@ -34,12 +36,22 @@ lower="${slug,,}"
 # The subject is a regexp inside single-quoted YAML: escape the dots, and sed needs each backslash doubled.
 escaped="${slug//./\\\\.}"
 
-dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../deploy/policies" && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+dir="${root}/deploy/policies"
+shared="$(grep -v '^#' "${root}/.github/shared-ci.txt" 2>/dev/null)" || shared=""
+[[ "${shared}" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || {
+  echo "render-admission-policy: cannot read the shared CI's repository from .github/shared-ci.txt" >&2
+  exit 1
+}
+shared_escaped="${shared//./\\\\.}"
 out=""
 for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
   part="$(sed \
     -e "s|github\\\\.com/<Owner>/<Repo>/|github\\\\.com/${escaped}/|g" \
+    -e "s|github\\\\.com/<shared-ci>/|github\\\\.com/${shared_escaped}/|g" \
     -e "s|<Owner>/<Repo>|${slug}|g" \
+    -e "s|<shared-ci>|${shared}|g" \
+    -e "s|<shared-owner>|${shared%/*}|g" \
     -e "s|<owner>/<repo>|${lower}|g" "${dir}/${f}" 2>/dev/null)" ||
     {
       echo "render-admission-policy: cannot read deploy/policies/${f}" >&2; exit 1
@@ -47,7 +59,7 @@ for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
   out+="${part}"$'\n---\n'
 done
 
-if grep -Eq '<([Oo]wner|[Rr]epo)>' <<<"${out}"; then
+if grep -Eq '<([Oo]wner|[Rr]epo|shared-ci|shared-owner)>' <<<"${out}"; then
   echo "render-admission-policy: a placeholder is left unfilled" >&2
   exit 1
 fi

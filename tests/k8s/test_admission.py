@@ -65,8 +65,8 @@ IMAGES: dict[str, tuple[str | None, bool]] = {
     "fst/other-key": ("other", True),
     "outside/unsigned": (None, False),  # outside the variant's glob (fst-registry:5000/fst/*)
 }
-SIGNATURE_DENIED = "Images must be signed by this repository's build workflow"
-ATTESTATION_DENIED = "Images must carry a SLSA build provenance attestation"
+SIGNATURE_DENIED = "no signature of the shared build workflow at a final tag"
+ATTESTATION_DENIED = "no provenance statement"
 PREDICATE = {
     "buildDefinition": {
         "buildType": "https://example.invalid/kind-admission-test",
@@ -345,9 +345,9 @@ def policy(request: pytest.FixtureRequest, kube: Kube, kyverno: Kube, keys: Path
     """The kind variant trusting the trusted key, ready and denying; its namespace created."""
     doc = yaml.safe_load(VARIANT.read_text())
     assert doc["metadata"]["name"] == POLICY
-    (attestor,) = doc["spec"]["attestors"]
-    assert attestor["cosign"]["key"]["data"] == "<public-key>"
-    attestor["cosign"]["key"]["data"] = (keys / "trusted.pub").read_text()
+    for attestor in doc["spec"]["attestors"]:
+        assert attestor["cosign"]["key"]["data"] == "<public-key>"
+        attestor["cosign"]["key"]["data"] = (keys / "trusted.pub").read_text()
     manifest = json.dumps(doc)
     ready = False
     try:
