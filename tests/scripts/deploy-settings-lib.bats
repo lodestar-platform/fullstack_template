@@ -108,7 +108,7 @@ run_lib() {
 }
 
 @test "SECRET_STORE_KEY_TEMPLATE: refused forms, the value never printed" {
-  for v in 'zq' '{key}{key}' 'zq/{key}/{key}' 'zq/{Key}' 'zq/{key}}' 'zq/{}{key}' 'zq {key}' 'zq/{key};x' 'zq$x/{key}' \
+  for v in 'zq' '{key}{key}' 'zq/{key}/{key}' 'zq/{Key}' 'zq/{key}}' 'zq/{}{key}' 'zq {key}' 'zq/{key};x' "zq\$x/{key}" \
     '-zq/{key}' '.zq/{key}' '_zq/{key}' '//{key}' 'zq//{key}' './{key}' 'zq/./{key}' 'zq/../{key}' '{key}/..' \
     'zq/{key}/.' '/../{key}' $'zq/{key}\nzz' $'zq/{key}\n' "$(printf 'a%.0s' {1..249}){key}"; do
     SECRET_STORE_NAME=openbao SECRET_STORE_KEY_TEMPLATE="${v}" run_lib
