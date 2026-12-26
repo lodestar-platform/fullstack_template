@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 import pytest
+import yaml
 
 from tests.supply_chain._workflows import MERGED_PR_IF, REPO, workflow
 
@@ -22,6 +23,10 @@ PINS = {
     "security.yml": re.compile(r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$"),
 }
 GRANTS = {"contents": "read", "security-events": "write"}
+# The PostgreSQL major that the shared CI's backend tests run against (the `postgres` service of
+# reusable-backend.yml in the repository of .github/shared-ci.txt, at the release ci.yml calls). Held
+# here by hand until the shared gate compares it with the chart.
+SHARED_POSTGRES_MAJOR = "16"
 
 
 def call_line(name: str) -> str:
@@ -106,3 +111,10 @@ def test_dependency_review_exempts_only_the_decided_packages() -> None:
         "pkg:npm/vscode-css-languageservice",
         "pkg:npm/vscode-html-languageservice",
     }
+
+
+def test_the_charts_postgres_is_the_major_the_shared_ci_tests_with() -> None:
+    values = yaml.safe_load((REPO / "charts" / "app" / "values.yaml").read_text(encoding="utf-8"))
+    for key in ("image", "clientImage"):
+        tag = values["postgresql"][key]["tag"]
+        assert tag.split("-")[0].split(".")[0] == SHARED_POSTGRES_MAJOR, f"{key}: {tag}"
