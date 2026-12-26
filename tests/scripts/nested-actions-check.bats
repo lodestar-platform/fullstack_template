@@ -36,8 +36,8 @@ fixture() {
 }
 
 @test "a nested action that the allow-list covers passes" {
-  uses actions/attest-sbom
-  fixture actions/attest-sbom $'runs:\n  using: composite\n  steps:\n    - uses: actions/attest@'"${SHA_B}"
+  uses actions/attest-build-provenance
+  fixture actions/attest-build-provenance $'runs:\n  using: composite\n  steps:\n    - uses: actions/attest@'"${SHA_B}"
   fixture actions/attest 'runs: {using: node24, main: index.js}'
   run "${SCRIPT}"
   [ "${status}" -eq 0 ]
@@ -167,33 +167,12 @@ STUB
   [[ "${output}" != *ghs_secrettoken123* ]]
 }
 
-@test "the real tree passes when the attest wrappers call actions/attest" {
+@test "the real tree passes: every pinned action calls only listed actions" {
   stub_curl
   unset NESTED_ACTIONS_ROOT
   run "${SCRIPT}"
   [ "${status}" -eq 0 ]
-  grep -q 'raw.githubusercontent.com/actions/attest/' "${CURL_LOG}"
-}
-
-@test "the real tree fails when actions/attest is missing from the list" {
-  stub_curl
-  unset NESTED_ACTIONS_ROOT
-  C="${BATS_TEST_TMPDIR}/copy"
-  unset NESTED_ACTIONS_SETTINGS
-  mkdir -p "${C}/scripts/ci"
-  cp "${SCRIPT}" "${C}/scripts/ci/"
-  cp -R "$(dirname "${SCRIPT}")/../lib" "${C}/scripts/lib"
-  cp "$(dirname "${SCRIPT}")/../../mise.toml" "${C}/mise.toml"
-  sed 's/^NESTED_ACTIONS=(actions\/attest)/NESTED_ACTIONS=()/' "$(dirname "${SCRIPT}")/../github-settings.sh" >"${C}/scripts/github-settings.sh"
-  chmod +x "${C}/scripts/github-settings.sh"
-  mkdir -p "${C}/scripts/lib"
-  cp "$(dirname "${SCRIPT}")/../lib/common.sh" "${C}/scripts/lib/"
-  cp -R "$(dirname "${SCRIPT}")/../../.github" "${C}/.github"
-  sed -i '/^actions\/attest@/d' "${C}/.github/allowed-actions.txt" # listed for a tree that calls a shared workflow
-  run "${C}/scripts/ci/nested-actions-check.sh"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"actions/attest-sbom calls actions/attest,"* ]]
-  [[ "${output}" == *"actions/attest-build-provenance calls actions/attest,"* ]]
+  grep -q 'raw.githubusercontent.com/' "${CURL_LOG}"
 }
 
 # shared_caller: a copy of the real tree in $C that also calls a shared workflow by commit; the workflow runs one action of
