@@ -68,6 +68,32 @@ def test_release_age_grouping_and_majors() -> None:
     assert rules["Major updates: one pull request each, never grouped"]["groupName"] is None
 
 
+def _shared_ci_rules() -> list[dict[str, Any]]:
+    """The rules that name the shared CI's repository, by its name only: the owner stays out."""
+    shared = (ROOT / ".github" / "shared-ci.txt").read_text(encoding="utf-8").split()[-1]
+    pattern = "**/" + shared.split("/")[1]
+    return [r for r in renovate()["packageRules"] if pattern in r.get("matchPackageNames", [])]
+
+
+def test_the_shared_cis_tag_calls_are_never_turned_into_commits() -> None:
+    """helpers:pinGitHubActionDigests would pin them, and a release refuses a commit."""
+    [rule] = _shared_ci_rules()
+    assert rule["matchManagers"] == ["github-actions"]
+    assert rule["pinDigests"] is False
+    assert rule["allowedVersions"] == r"/^v?\d+\.\d+\.\d+$/"
+    assert rule["ignoreUnstable"] is True
+
+
+def test_the_shared_cis_commit_pin_still_gets_updates() -> None:
+    """security.yml keeps a commit: nothing may switch its updates off."""
+    [rule] = _shared_ci_rules()
+    assert not {"enabled", "matchUpdateTypes", "matchFileNames", "matchCurrentValue"} & set(rule)
+    later = renovate()["packageRules"][renovate()["packageRules"].index(rule) + 1 :]
+    assert not [r for r in later if r.get("enabled") is False and "**" in str(r)]
+    weekly = renovate()["packageRules"][0]
+    assert "digest" in weekly["matchUpdateTypes"]
+
+
 def test_every_pin_row_is_seen_by_exactly_one_manager_and_the_url_follows_the_version() -> None:
     managers = _managers("pins")
     assert 0 < len(managers) <= MAX_PINS_MANAGERS

@@ -299,6 +299,19 @@
       "addLabels": ["major"]
     },
     {
+      // The shared CI (.github/shared-ci.txt), named here by its repository name alone. The tag is part of the identity
+      // that signs an image, so a call by tag is never turned into a commit: the release, verify-image.sh and the
+      // admission policy refuse a commit or a candidate (-rc) tag. security.yml's commit pin still gets its updates.
+      "description": "The shared CI's releases: at once, by final tag, never by commit or candidate",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["**/pipelines"],
+      "pinDigests": false,
+      "minimumReleaseAge": null,
+      "allowedVersions": "/^v?\\d+\\.\\d+\\.\\d+$/",
+      "ignoreUnstable": true,
+      "schedule": ["at any time"]
+    },
+    {
       // The page has no release date, and these are security fixes: no wait (minimumReleaseAge null).
       "description": "Debian security fixes in the images: at once, as one pull request",
       "matchDepTypes": ["debian-fix"],
