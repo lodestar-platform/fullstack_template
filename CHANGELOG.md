@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [5.2.0] — 2026-12-26
+
 ### Added
 
 - **An environment's settings can name the whole secret store:** the optional GitHub environment variables `SECRET_STORE_KEY_TEMPLATE` and `SECRET_STORE_PROPERTY` set `secrets.externalSecret.remoteKeyTemplate` and `remoteProperty`, next to `SECRET_STORE_NAME`, which both need. An environment can move to OpenBao without a committed values change ([Secret sources](wiki/security.md#openbao)). Empty, the committed values decide. **When adopting:** nothing to do.
