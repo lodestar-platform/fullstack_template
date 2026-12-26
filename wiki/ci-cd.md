@@ -28,7 +28,7 @@ GitHub Actions workflows: what runs when, what blocks a merge, how an image is b
 
 ## Overview
 
-The workflows live in `.github/workflows/`. Reusable workflows and three composite actions (`.github/actions/setup-backend`, `setup-frontend`, `cluster-access`) hold the shared steps. `setup-frontend` installs one project: its input `directory` names it (default `frontend`; the static site uses `frontend-astro`), and the pnpm version check is the one script in `frontend-nextjs/scripts/`. Repository settings that the pipeline depends on (the required check, environments, variables) are code too: [GitHub repository settings](./github-repository-settings.md) and [`scripts/github-settings.sh`](../scripts/github-settings.sh).
+The workflows live in `.github/workflows/`. Reusable workflows and three composite actions (`.github/actions/setup-backend`, `setup-frontend`, `cluster-access`) hold the shared steps. No workflow of this repository calls `setup-frontend` since the frontend jobs are the shared CI's; it stays for your own jobs (input `directory`). Repository settings that the pipeline depends on (the required check, environments, variables) are code too: [GitHub repository settings](./github-repository-settings.md) and [`scripts/github-settings.sh`](../scripts/github-settings.sh).
 
 ```mermaid
 flowchart LR
@@ -548,7 +548,7 @@ from a replay of its steps on a fresh clone, with headroom for a slower hosted r
 | Cache | Key | Saved by |
 |---|---|---|
 | uv (`setup-backend`) | `uv-<os>-<python>-<hash of uv.lock>` (pruned with `uv cache prune --ci` before the save) | a push to `main` only |
-| pnpm store (`setup-frontend`, `.tools/pnpm/store`) | `pnpm-<os>-<node>-<hash of the project's pnpm-lock.yaml>` | a push to `main` only |
+| pnpm store (`setup-frontend`, `.tools/pnpm/store`; only in a job of your own that calls it) | `pnpm-<os>-<node>-<hash of the project's pnpm-lock.yaml>` | a push to `main` only |
 | dev tools (`.tools/`) | `tools-<os>-<hash of tools/pins.tsv, mise.toml and mise.lock>` | a push to `main` only |
 
 Pull requests and tags restore caches and never save them, so a pull request cannot poison what `main` restores.
