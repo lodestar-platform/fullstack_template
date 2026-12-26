@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tasks.sh TASK — the project's task interface: what `make ci-TASK` runs (wiki/ci-cd.md#the-task-interface).
 #
-# Usage: scripts/ci/tasks.sh setup|lint|test-unit|test-integration|test-e2e|docs
+# Usage: scripts/ci/tasks.sh setup|lint|test-unit|test-integration|test-e2e|docs|chart-tests
 #        scripts/ci/tasks.sh -h | --help
 #
 #   setup             install from the lockfiles: the pinned tools, the backend, the frontends, the docs site. The
@@ -14,6 +14,9 @@
 #                     PUBLIC_HOST (loopback only), BACKEND_PORT, FRONTEND_PORT (default PUBLIC_PORT), FRONTEND_KIND
 #                     (nextjs, the default, or astro); the in-process tests use TEST_DATABASE_URL (needed when CI=true)
 #   docs              build the docs site project.yaml lists and check it
+#   chart-tests       the chart tests the shared CI's chart gate does not run itself: the helm-unittest suites (golden
+#                     renders included) and the production guard. CHART (default charts/app), SERVICE_NAME (the
+#                     release name; default: DEPLOY_RELEASE, else project.yaml's)
 #
 # The frontends and the docs site are those of project.yaml. JUnit and coverage files and the site go below
 # .ci-artifacts/. Every part runs and prints its name; a part that does not apply says why.
@@ -249,11 +252,35 @@ site_copy() {
   mkdir -p "${out}" && cp -R "${docs_site}/dist" "${out}/docs"
 }
 
+# The negative render of reusable-chart.yml: a production release whose config.ENV is not prod runs the backend with
+# its production checks off, so validate-values.yaml must refuse it, and for that reason.
+production_guard() {
+  local err
+  if err="$(helm template "${DEPLOY_RELEASE}" "$1" -f "$1/values.prod.yaml" --set environment=prod \
+    --set config.ENV=dev 2>&1 >/dev/null)"; then
+    fail "the production guard did not fire: environment=prod rendered with config.ENV=dev"
+    return 1
+  fi
+  [[ "${err}" == *"environment is prod but config.ENV"* ]] || {
+    printf '%s\n' "${err}" >&2
+    fail "the render failed, but not with the production guard's message"
+    return 1
+  }
+}
+
+task_chart_tests() {
+  local chart="${CHART:-charts/app}"
+  DEPLOY_RELEASE="${SERVICE_NAME:-${DEPLOY_RELEASE:-}}"
+  lib_default_release
+  part "chart unit tests" helm unittest "${chart}"
+  part "production guard" production_guard "${chart}"
+}
+
 case "${1:-}" in
   -h | --help)
     usage; exit 0
     ;;
-  setup | lint | test-unit | test-integration | test-e2e | docs) ;;
+  setup | lint | test-unit | test-integration | test-e2e | docs | chart-tests) ;;
   *)
     usage >&2; exit 2
     ;;

@@ -24,6 +24,7 @@ TARGETS = (
     "ci-test-integration",
     "ci-test-e2e",
     "ci-docs",
+    "ci-chart-tests",
 )
 FRONTENDS = tuple(sorted(p.parent.name for p in ROOT.glob("frontend-*/package.json")))
 # The workflows that test the project's own code, and the target that stands for each job.
@@ -56,8 +57,10 @@ printf '%s|%s|%s|%s|%s|%s|%s\\n' "${0##*/}" "${here#/}" "$*" "${TEST_DATABASE_UR
 call="${here#/} ${0##*/} $*"
 [[ -z "${TASKS_FAIL:-}" || "$call" != *"$TASKS_FAIL"* ]] || exit 1
 [[ -z "${TASKS_NO_REPORT:-}" || "$call" != *"$TASKS_NO_REPORT"* ]] || exit 0
+[[ "${0##*/}" != helm ]] || printf '%s|%s\n' "${HELM_PLUGINS:-}" "$*" >>"$TASKS_LOG.helm"
 report() { mkdir -p "$(dirname "$1")" && : >"$1"; }
 case "${0##*/} $*" in
+  "helm template "*) echo "error: environment is prod but config.ENV is 'dev'" >&2; exit 1 ;;
   "make unit-test") report test-results/junit-unit.xml; : >coverage.xml ;;
   "make e2e-test") report test-results/junit-e2e.xml ;;
   "make contract-test") report test-results/junit-contract.xml ;;
@@ -83,7 +86,7 @@ def fake_tree(root: Path) -> Path:
                 shutil.copy(ROOT / folder / name, root / folder / name)
     for dockerfile in ROOT.glob("Dockerfile*"):
         (root / dockerfile.name).write_text("FROM scratch\n", "utf-8")
-    stubs = [f".tools/bin/{n}" for n in ("uv", "pnpm", "node", "squawk")]
+    stubs = [f".tools/bin/{n}" for n in ("uv", "pnpm", "node", "squawk", "helm")]
     stubs += [f".venv/bin/{n}" for n in ("make", "python")] + ["scripts/tools.sh"]
     stubs.append("scripts/ci/squawk.sh")
     for stub in stubs:
@@ -244,6 +247,8 @@ FAILURES: list[tuple[str, str, str, dict[str, str]]] = [
     ("docs", "docs-site pnpm run build", "docs site build", {}),
     ("docs", "test:a11y", "docs site accessibility scan", {}),
     ("docs", "tests/docs_site", "docs site guards", {}),
+    ("chart-tests", "helm unittest", "chart unit tests", {}),
+    ("chart-tests", "helm template", "production guard", {}),
 ]
 
 
@@ -602,3 +607,83 @@ def test_the_frontend_tests_are_those_of_the_jobs(tree: Path, target: str) -> No
         assert not os.environ.get("REQUIRE_FRONTEND_LISTS"), missing
         pytest.skip(f"not installed: {missing}")
     compare(tree, target, javascript=True)
+
+
+# The steps of today's chart job that run a test the shared chart gate does not run itself: what
+# `make ci-chart-tests` is. The gate does the work of the other steps itself.
+CHART_TESTS = (
+    "Chart unit tests and golden renders",
+    "A production release with a dev ENV must not render",
+)
+CHART_GATE = (
+    "Resolve the release name",
+    "Install the pinned Helm, kubeconform, promtool and the schema sources",
+    "Install chart-testing, yamllint and yamale",
+    "ct lint",
+    "Lint and render every values file",
+    "The vendored CRD schemas match their pinned sources",
+    "kubeconform every render (strict, offline)",
+    "promtool checks the rules of both flavours and runs their unit tests (offline)",
+)
+
+
+def helm_calls(tree: Path) -> list[str]:
+    log = tree.parent / "calls.helm"
+    found = [ln.split("|", 1)[1] for ln in log.read_text("utf-8").splitlines()]
+    log.unlink()
+    return found
+
+
+def test_ci_chart_tests_runs_what_the_chart_job_runs_beside_the_gate(tree: Path) -> None:
+    steps = [s for s in workflow("reusable-chart.yml")["jobs"]["chart"]["steps"] if "run" in s]
+    assert [s["name"] for s in steps if s["name"] not in CHART_GATE] == list(CHART_TESTS)
+    env = dict(os.environ) | {
+        "PATH": f"{tree / '.tools/bin'}{os.pathsep}{os.environ['PATH']}",
+        "TASKS_ROOT": str(tree),
+        "TASKS_LOG": str(tree.parent / "calls"),
+        "CHART_DIR": "charts/app",
+        "SERVICE_NAME": "svc",
+        "RUNNER_TEMP": str(tree.parent),
+        "GITHUB_STEP_SUMMARY": str(tree.parent / "summary"),
+    }
+    for step in steps:
+        if step["name"] in CHART_TESTS:
+            subprocess.run(["bash", "-ec", step["run"]], cwd=tree, env=env, check=True)  # noqa: S607
+    job = helm_calls(tree)
+    done, _ = run(tree, "chart-tests", CHART="charts/app", SERVICE_NAME="svc")
+    assert done.returncode == 0, done.stderr
+    assert helm_calls(tree) == job
+
+
+def test_a_production_render_that_succeeds_fails_ci_chart_tests(tree: Path) -> None:
+    done, _ = run(tree, "chart-tests", TASKS_NO_REPORT="helm template")
+    assert done.returncode == 1, done.stderr
+    assert failed_parts(done) == ["production guard"]
+
+
+def test_a_render_that_fails_for_another_reason_fails_ci_chart_tests(tree: Path) -> None:
+    stub = tree / ".tools/bin/helm"
+    stub.write_text(STUB.replace("environment is prod but config.ENV", "no such file"), "utf-8")
+    done, _ = run(tree, "chart-tests")
+    assert done.returncode == 1, done.stderr
+    assert failed_parts(done) == ["production guard"]
+    assert "no such file" in done.stderr
+
+
+def test_the_shared_gates_call_of_make_reaches_helm(tree: Path) -> None:
+    # The gate gives the plugins' folder as an argument of make, the chart and name as variables.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "MFLAGS", "DEPLOY_"))}
+    env |= {"TASKS_ROOT": str(tree), "TASKS_LOG": str(tree.parent / "calls"), "NO_COLOR": "1"}
+    env |= {"CHART": "elsewhere/chart", "SERVICE_NAME": "svc", "HOME": str(tree.parent)}
+    done = subprocess.run(
+        ["make", "ci-chart-tests", "HELM_PLUGINS=/shared/plugins"],  # noqa: S607
+        cwd=tree,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = (tree.parent / "calls.helm").read_text("utf-8").splitlines()
+    assert calls[0] == "/shared/plugins|unittest elsewhere/chart"
+    assert calls[1].startswith("/shared/plugins|template svc elsewhere/chart ")

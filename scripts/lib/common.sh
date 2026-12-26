@@ -1273,6 +1273,7 @@ lib_helm_ns() {
 #     endings and `key: value` (bare, "quoted" or 'quoted', then an optional comment) or, for a list, `key: [a, b]`.
 #     Keys: name (required), profile (lite, standard, production), frontends, dockerfiles, docs_site. An unknown key
 #     or value, a key twice, a missing file or a name that may not be one: exit 2, naming the file and the line.
+#     manifest_folders, kind_suites, live_suites and chart, the settings of the shared CI, are passed over.
 #   lib_project_name [FILE]    prints the name. It does not look at what the other keys list.
 #   lib_project_value FIELD [FILE]  prints FIELD (not name), one entry per line. Absent: profile is standard;
 #     frontends (frontend-*/ with a package.json), dockerfiles (Dockerfile*) and docs_site (docs-site/) are what
@@ -1309,7 +1310,7 @@ lib_project_read() {
   LIB_PROJECT_NAME=""
   # The settings of the shared CI, which reads and checks them itself; their values may be nested.
   local nested=false
-  for key in name profile frontends dockerfiles docs_site manifest_folders kind_suites live_suites; do
+  for key in name profile frontends dockerfiles docs_site manifest_folders kind_suites live_suites chart; do
     printf -v "LIB_PROJECT_${key}" '%s' ""
     printf -v "LIB_PROJECT_LINE_${key}" '%s' ""
   done
@@ -1321,7 +1322,7 @@ lib_project_read() {
     [[ ! "${line}" =~ ${skip} ]] || continue
     [[ "${nested}" != true || ! "${line}" =~ ^([[:space:]]|-[[:space:]]) ]] || continue
     nested=false
-    if [[ "${line}" =~ ^(manifest_folders|kind_suites|live_suites):([[:space:]]*(\[.*)?)$ ]]; then
+    if [[ "${line}" =~ ^(manifest_folders|kind_suites|live_suites|chart):([[:space:]]*([[{].*)?)$ ]]; then
       seen="LIB_PROJECT_LINE_${BASH_REMATCH[1]}" nested=true
       [[ -z "${!seen}" ]] || LIB_EXIT=2 die "${file}:${number}: ${BASH_REMATCH[1]} is there twice"
       printf -v "${seen}" '%s' "${number}"
