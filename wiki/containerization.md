@@ -369,7 +369,7 @@ The image list is `.github/container-images.yml` (the single source), rendered i
 
 Each failure prints an `::error::` line (an unhealthy container also prints its last health-log entries and log lines); the container is always removed by its exact name.
 
-- **Pull request:** the `images` job in [`ci.yml`](../.github/workflows/ci.yml) builds each image locally with the release build's arguments and runs the script with `--strict`. It has no registry login, push, secret or cache.
+- **Pull request:** the shared CI's container hardening job ([`ci.yml`](../.github/workflows/ci.yml)) builds each image locally with the release build's arguments and runs its copy of the script with `--strict`. It has no registry login, push, secret or cache.
 - **Base-image signatures:** both jobs also run `infra/security/local/verify-base-images.sh` before the build (see [Base image signatures](#base-image-signatures)).
 - **Release:** the shared build runs the same checks on each platform's pushed digest before anything is signed.
 - **Locally:** `make image-checks` builds the images with throwaway tags (label values set locally, so `--strict` holds), runs the script and removes them; `make image-checks IDS="backend frontend"` limits it. It needs docker, jq and the project venv (PyYAML); it builds with the manifest's own build arguments, as CI does.

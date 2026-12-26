@@ -18,13 +18,11 @@ Why one aggregate check and not a list: a path-filtered job that is skipped, and
 
 These warn and don't block. They are never listed as required:
 
-- `ZAP baseline (advisory)`
-- `Licences (grant, advisory)`
 - `VEX (advisory)`
 - `PR-Agent gate`
 - `PR-Agent review (advisory)`
 
-The advisory gates of the shared CI (its advisory scanners among them) are inside `shared / CI OK` and don't block either. DAST, grant and VEX run only on `main`, tags or by hand, so they never gate a pull request. `PR-Agent gate` and `PR-Agent review (advisory)` are the optional AI reviewer, off by default ([CI/CD](./ci-cd.md#ai-pull-request-review); turning it on: [PR-Agent setup](./pr-agent-setup.md)); it comments and never approves.
+The advisory gates of the shared CI (its advisory scanners among them) are inside `shared / CI OK` and don't block either. DAST, the licences and VEX run only on `main` and tags, in the release run, so they never gate a pull request. `PR-Agent gate` and `PR-Agent review (advisory)` are the optional AI reviewer, off by default ([CI/CD](./ci-cd.md#ai-pull-request-review); turning it on: [PR-Agent setup](./pr-agent-setup.md)); it comments and never approves.
 
 ## What the script sets
 

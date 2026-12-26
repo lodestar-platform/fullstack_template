@@ -490,6 +490,8 @@ docker compose up -d
 
 ## CI/CD Issues
 
+**A manual run on a feature branch, or a tag off `main`, fails in `shared / Gate plan`**: the shared CI plans a manual run and a tag only for a commit that is on the default branch. Open a pull request for the branch, or tag a commit of `main`.
+
 ### The job `shared` does not start, or `PR title (Conventional Commits)` stays pending
 
 **Symptom**: the run of `ci.yml` ends without a job and says an action or workflow is not allowed, or a pull request

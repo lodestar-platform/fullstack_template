@@ -15,24 +15,24 @@ the sourced `_helpers.sh` runtime) — the local layer edits none of the eight
 infra/security/ — eight shell scripts, the frozen surface (the runner never edits these):
                   _helpers.sh is the shared runtime; the other seven are the CI step scripts.
 ├── _helpers.sh                 shared runtime (sourced, never executed)
-├── sbom-generate.sh            CI: release.yml `sbom`
-├── scan-vulnerabilities.sh     CI: release.yml `grype`
-├── scan-licenses.sh            CI: release.yml `grant`
+├── sbom-generate.sh            local twin of the shared build's `sbom`
+├── scan-vulnerabilities.sh     local twin of the shared build's `scan`
+├── scan-licenses.sh            local twin of the shared build's `licences`
 ├── generate-vex.sh             CI: release.yml `vex`
-├── check-ci-hardening.sh       CI: ci.yml `workflows` (blocking)
+├── check-ci-hardening.sh       this repository's hardening lint (supply-chain tests, `adopted`)
 ├── tools-install.sh            pinned, checksum-verified tool installer
-└── verify-image-digest.sh      CI: release.yml `build` / `digests`
+└── verify-image-digest.sh      checks an image against its captured digest
 
 infra/security/local/
 ├── devsec.sh                   the wrapper: derives CI env, sequences the chain, applies the fail policy
 ├── report.sh                   read-only views over the scan JSON (runs no scanner)
-├── scan-osv.sh                 single source for the CI `osv` leg (OSV-Scanner)
-├── scan-malware-heuristic.sh   single source for the CI `guarddog` leg (GuardDog) over requirements.txt (else pyproject.toml) and the npm package.json files; status GREEN, RED, INCOMPLETE (some packages not scanned, exit 0), ERROR (none scanned or a manifest it cannot parse, exit 1), SKIPPED (no GuardDog, or no manifest)
-├── verify-base-images.sh       single source for the base-image signature check (`images` job, release build)
+├── scan-osv.sh                 OSV-Scanner; the local twin of the shared CI's `osv-scanner` job
+├── scan-malware-heuristic.sh   GuardDog over requirements.txt (else pyproject.toml) and the npm package.json files, the local twin of the shared CI's `guarddog` job; status GREEN, RED, INCOMPLETE (some packages not scanned, exit 0), ERROR (none scanned or a manifest it cannot parse, exit 1), SKIPPED (no GuardDog, or no manifest)
+├── verify-base-images.sh       the base-image signature check (the shared CI runs its own copy, with the list below)
 ├── unsigned-base-images.tsv    the bases with no vendor signature, with the reason
-├── scan-iac.sh                 single source for the CI `checkov` leg (Checkov, IaC policy)
-├── scan-k8s.sh                 single source for the CI `kubescape` leg (Kubescape, workload posture)
-├── scan-dast.sh                single source for the CI `dast` job (OWASP ZAP baseline)
+├── scan-iac.sh                 Checkov (IaC policy), the local twin of the shared CI's `iac-scan` job
+├── scan-k8s.sh                 Kubescape (workload posture), the local twin of the shared CI's `kubescape` job
+├── scan-dast.sh                OWASP ZAP baseline, the local twin of the shared build's `dast`
 ├── lib/ui.sh                   shared presentation layer (colour, glyphs, banners)
 ├── lib/origin.sh               origin buckets (OS base, interpreter, app dependency, vendored) read from a purl
 ├── .env.local.example          per-developer overrides (gitignored — never commit the real .env.local)
@@ -172,18 +172,18 @@ never from a laptop, so there are no `sign`/`attest`/`publish` subcommands.
 
 | Local command | CI step |
 |---------------|---------|
-| `devsec.sh sbom`         | `sbom` (release.yml) |
-| `devsec.sh vuln`         | `grype` (release.yml) |
-| `devsec.sh osv`          | shared CI, `advisory-scanners` |
-| `devsec.sh malware-heuristic` | `advisory` leg `guarddog` |
-| `devsec.sh iac`        | `advisory` leg `checkov` |
-| `devsec.sh k8s`        | `advisory` leg `kubescape` |
-| `devsec.sh dast`       | `dast` (release run, OWASP ZAP) |
-| `devsec.sh license`      | `grant` (release.yml) |
+| `devsec.sh sbom`         | shared build, `sbom` |
+| `devsec.sh vuln`         | shared build, `scan` |
+| `devsec.sh osv`          | shared CI, `osv-scanner` |
+| `devsec.sh malware-heuristic` | shared CI, `guarddog` |
+| `devsec.sh iac`        | shared CI, `iac-scan` |
+| `devsec.sh k8s`        | shared CI, `kubescape` |
+| `devsec.sh dast`       | shared build, `dast` (OWASP ZAP) |
+| `devsec.sh license`      | shared build, `licences` |
 | `devsec.sh vex`          | `vex` (release.yml) |
-| `devsec.sh ci-hardening` | `workflows` job of ci.yml (via `check-ci-hardening.sh`) |
+| `devsec.sh ci-hardening` | shared CI, `workflow-hardening` (its own lint; `check-ci-hardening.sh` is this repository's) |
 | `devsec.sh audit`        | `pip-audit` over the locked dependencies in `uv.lock` (Python SCA; advisory) |
-| `devsec.sh build`        | release.yml `build` (from `.github/container-images.yml`) |
+| `devsec.sh build`        | shared build, `build` (from `.github/container-images.yml`) |
 
 `devsec.sh sbomqs` and `devsec.sh sbom-utility` are **local-only** SBOM-analysis
 tools (quality scoring + schema validation over the SBOM the chain produced) —
@@ -224,6 +224,6 @@ carries a glyph, so a verdict stays legible with the colour stripped.
 The `malicious` demo under `examples/` pins a known typosquat
 (`pandsa`, OSV `MAL-2023-1937`) so the scanners have a real name to match. The
 package is **never installed or executed** — `osv-scanner` matches it by name
-from the manifest. That is the shift-left guarantee the `osv` /
-`guarddog` legs provide: the name is caught before `pip install`
+from the manifest. That is the shift-left guarantee the `osv-scanner` /
+`guarddog` jobs provide: the name is caught before `pip install`
 ever runs.

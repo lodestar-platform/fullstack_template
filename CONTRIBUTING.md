@@ -190,7 +190,7 @@ Run these before every commit / PR. The exact commands (verified against this re
 | Live | `make live-test` | shared CI / `live` |
 | Coverage (≥85%) | `make unit-test` | coverage in shared CI / `unit` |
 | Shell lint | `make shell-lint` | shared CI / `shell-policy-tests` |
-| Doc links (offline) | `make docs-links` | shared CI / `shell-policy-tests` |
+| Doc links (offline) | `make docs-links` | shared CI / `docs-site` |
 
 `make check` is the commit gate (read-only, with the env-docs check); `make fmt` rewrites files
 (formats, fixes lint, regenerates the env-docs block); run it first. `mypy` runs with no path args (config-driven). Full table + raw commands + marker

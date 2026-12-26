@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# image-checks.sh — structure checks for one built image (backs the `images` job in ci.yml and the
-# `make image-checks` runs it; the shared build has its own copy).
+# image-checks.sh — structure checks for one built image. `make image-checks` runs it; the shared CI
+# has its own copy.
 #
 # Usage: image-checks.sh [-h|--help] [--strict] <image-id> <image-ref>
 #   <image-id>   an `id` in .github/container-images.yml, the one source of the image's settings

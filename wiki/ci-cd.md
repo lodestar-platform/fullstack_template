@@ -218,7 +218,7 @@ The shared CI calls only the targets of the second table and `ci-test-integratio
 |---|---|---|
 | Blocking, required | Fails the run on a finding; behind `CI OK` | every job of `ci.yml`, and in the [shared CI](#the-shared-ci) every gate that the profile of `project.yaml` marks as required |
 | Blocking, release | Fails the release run (`main` and `v*` tags, where the images exist; a pull request builds no image to push) | the gates of the shared build that the profile of `project.yaml` marks as required on `main`: the image checks, the vulnerability scan, the licences, the DAST baseline (a scan that does not finish; findings are only reported) and the test results of the commit |
-| Advisory | Findings become a `::warning` annotation and a step-summary line; fails only on a tool error; never a required check | the gates the shared CI marks as advisory (its advisory scanners among them), `vex` |
+| Advisory | Findings become a `::warning` annotation and a step-summary line; never a required check. An advisory scanner of the shared CI that cannot run only warns too; `vex` fails on a tool error | the gates the shared CI marks as advisory (its advisory scanners among them), `vex` |
 
 The shared CI's scanners report to code scanning by their own rules (its list of gates). The shared build uploads nothing to code scanning: its vulnerability and DAST reports are artifacts of the release run.
 
@@ -546,7 +546,7 @@ jq is pinned like the other dev tools because jq releases differ in the syntax t
 
 ### Calling the shared CI
 
-`ci.yml` and `security.yml` call the shared CI by a full commit with its release in a comment. One form needs no commit: a **job's** `uses:` of `<repository>/.github/workflows/NAME.yml@vX.Y.Z`, with `<repository>` the one in [`.github/shared-ci.txt`](../.github/shared-ci.txt) and `NAME` one of `reusable-ci`, `reusable-build-sign-attest`, `reusable-chart-release` and `reusable-override-report`, at a final tag (no leading zero, no suffix). A branch, `v1`, `v1.2`, a release candidate, a short commit, an expression, other capitals, another repository or workflow, and a step's `uses:` stay refused. A full commit with its `# vX.Y.Z` comment on the line of the value is a candidate, pinned like any action.
+`ci.yml` and `release.yml` call the shared CI by a final tag, `security.yml` by a full commit with its release in a comment. The tag form: a **job's** `uses:` of `<repository>/.github/workflows/NAME.yml@vX.Y.Z`, with `<repository>` the one in [`.github/shared-ci.txt`](../.github/shared-ci.txt) and `NAME` one of `reusable-ci`, `reusable-build-sign-attest`, `reusable-chart-release` and `reusable-override-report`, at a final tag (no leading zero, no suffix). A branch, `v1`, `v1.2`, a release candidate, a short commit, an expression, other capitals, another repository or workflow, and a step's `uses:` stay refused. A full commit with its `# vX.Y.Z` comment on the line of the value is a candidate, pinned like any action.
 
 | Check | What it does with such a call |
 |---|---|

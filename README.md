@@ -245,7 +245,7 @@ Beyond the built-in scanners, the pipeline hardens its own supply chain:
 - **OpenVEX** — the `vex` job emits an `affected` statement (with an action) for every Grype finding, pinned by the
   immutable digest; `not_affected` only for entries of a reviewed list (see
   [vulnerability management](wiki/vulnerability-management.md#the-releases-openvex)).
-- **The CI's own supply chain** — the blocking `workflows` job runs `infra/security/check-ci-hardening.sh`,
+- **The CI's own supply chain** — the shared CI's blocking `workflow-hardening` job runs its hardening lint,
   actionlint and zizmor over `.github/`, and goes red if the workflows regress on the controls above
   (SHA-pinned actions, least-privilege tokens, no inline secrets).
 
