@@ -60,7 +60,7 @@ def test_the_call_grants_read_and_code_scanning_and_passes_no_secret(name: str) 
 
 def test_ci_calls_the_shared_ci_on_every_event_with_the_projects_inputs() -> None:
     job = workflow("ci.yml")["jobs"]["shared"]
-    assert job["if"] == MERGED_PR_IF, "only a merged pull request skips it"
+    assert job["if"] == MERGED_PR_IF, "only a merge into the default branch skips it"
     assert "needs" not in job, "no gate may skip the shared CI"
     listed = "infra/security/local/unsigned-base-images.tsv"
     assert job["with"] == {"unsigned-base-images": listed}

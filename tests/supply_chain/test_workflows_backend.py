@@ -66,7 +66,7 @@ SCENARIOS = {
             "refs/heads/release",
             _pr(7, state="closed", merged=True, base="release"),
         ),
-        False,
+        True,
     ),
     "push to main": (_context("push", "refs/heads/main"), True),
     "tag push": (_context("push", "refs/tags/v1.2.3"), True),
@@ -139,7 +139,7 @@ _OUTPUTS = (
 
 
 def test_ci_jobs_run_or_skip_by_scenario() -> None:
-    """A label change after a merge, into whatever branch, runs nothing; every other event runs
+    """A label change after the merge into the default branch runs nothing; every other event runs
     every job (image-plan, images and kind only for a pull request). The `if:` of every job is
     evaluated from the YAML, with every path filter true."""
     jobs = workflow("ci.yml")["jobs"]
@@ -154,12 +154,14 @@ def test_ci_jobs_run_or_skip_by_scenario() -> None:
 def test_a_closed_unmerged_pull_request_never_skips_ci_ok() -> None:
     """A skipped `CI OK` counts as passed for a required check. If a label event on a closed,
     unmerged pull request skipped it, the failing head commit would carry a passing `CI OK` and the
-    pull request could be reopened and merged before the new run reports. A merged one, into the
-    default branch or another, skips: the shared CI refuses to plan any merged pull request."""
+    pull request could be reopened and merged before the new run reports. Only a pull request
+    merged into the default branch, which can never be reopened, may skip. One merged into another
+    branch must run: its head commit may be the head of another pull request into the default
+    branch, which would otherwise merge with a skipped (passing) `CI OK`."""
     jobs = workflow("ci.yml")["jobs"]
-    assert _job_runs(jobs, "ci-ok", SCENARIOS["closed, unmerged pull request"][0])
-    for name in ("merged into the default branch", "merged into another branch"):
-        assert not _job_runs(jobs, "ci-ok", SCENARIOS[name][0]), name
+    for name in ("closed, unmerged pull request", "merged into another branch"):
+        assert _job_runs(jobs, "ci-ok", SCENARIOS[name][0]), name
+    assert not _job_runs(jobs, "ci-ok", SCENARIOS["merged into the default branch"][0])
     assert "always()" in jobs["ci-ok"]["if"], "it must still judge the jobs it needs"
 
 
