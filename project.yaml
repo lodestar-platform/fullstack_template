@@ -6,6 +6,19 @@ dockerfiles: [Dockerfile.backend, Dockerfile.frontend, Dockerfile.frontend-astro
 docs_site: docs-site
 # Folders with a chart, a pyproject.toml or a package.json of their own, beside the parts above.
 manifest_folders: [infra/k8s/bootstrap]
+# What the chart has beside its values files, for the shared CI's chart gate. Remove a part's files and its
+# line together; a project without a chart removes the block.
+chart:
+  resource_floor: 27
+  bootstrap_script: scripts/k8s-bootstrap.sh
+  rules: [prometheus-operator, gmp]
+  render_modes: [gateway, ingress, tunnel]
+  optional_objects: true
+  gmp_environment: prod
+  crd_sources: true
+  secretstore_dir: deploy/external-secrets
+  cloudflared_dir: deploy/cloudflared
+  ci_tests: true
 # The name of this project: the Helm release name the scripts, make and the workflows use when none is
 # given (DEPLOY_RELEASE, or the repository variable SERVICE_NAME in CI). Lowercase letters, digits and -,
 # starting with a letter, at most 41 characters.

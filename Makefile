@@ -5,7 +5,7 @@
     openapi-gen openapi-drift-check env-docs env-docs-check \
     shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
-    ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs \
+    ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs ci-chart-tests \
     test unit-test integration-test e2e-test contract-test live-test unit-test-file unit-test-failed unit-test-html unit-test-report \
     lock-outdated python-toml-check \
     clean \
@@ -138,6 +138,7 @@ help::
 	@echo "  ci-test-integration      Task interface: integration tests (PostgreSQL and contract with TEST_DATABASE_URL)"
 	@echo "  ci-test-e2e              Task interface: end-to-end, live and browser tests (PUBLIC_PORT of a running stack)"
 	@echo "  ci-docs                  Task interface: build and check the docs site into .ci-artifacts/docs/"
+	@echo "  ci-chart-tests           Task interface: the chart's helm-unittest suites and the production guard"
 	@echo ""
 	@echo "  clean                    Remove all build, test, cache, and log artifacts"
 	@echo ""
@@ -545,6 +546,8 @@ ci-test-e2e:
 	@bash scripts/ci/tasks.sh test-e2e
 ci-docs:
 	@bash scripts/ci/tasks.sh docs
+ci-chart-tests:
+	@bash scripts/ci/tasks.sh chart-tests
 
 unit-test-file:
 	@$(PYTHON) -c "import sys; f = '$(FILE)'; sys.exit(0) if f else (print('Usage: make unit-test-file FILE=path/to/file.py [FUNC=function_name]'), sys.exit(1))"

@@ -12,6 +12,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Added
 
 - **An environment's settings can name the whole secret store:** the optional GitHub environment variables `SECRET_STORE_KEY_TEMPLATE` and `SECRET_STORE_PROPERTY` set `secrets.externalSecret.remoteKeyTemplate` and `remoteProperty`, next to `SECRET_STORE_NAME`, which both need. An environment can move to OpenBao without a committed values change ([Secret sources](wiki/security.md#openbao)). Empty, the committed values decide. **When adopting:** nothing to do.
+- **`project.yaml` declares what the chart has,** in a `chart` block that the shared CI's chart gate reads ([wiki/adaptation.md](wiki/adaptation.md#the-chart-block)). Nothing here reads it. **When adopting:** remove a part's line when you remove the part; without a chart, remove the block.
+- **`make ci-chart-tests`** runs the chart's helm-unittest suites and the production guard, the chart tests that the shared gate does not run itself.
 
 ## [5.1.1] — 2026-12-26
 

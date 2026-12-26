@@ -190,7 +190,7 @@ A replay is a close copy of GitHub's run, not GitHub's run. It cannot show:
 
 ## The task interface
 
-Six make targets that run the project's own checks under fixed names, for shared CI workflows and for you. The logic is in [`scripts/ci/tasks.sh`](../scripts/ci/tasks.sh). Every part of a target prints its name and runs even after another failed; the target fails when any part did. A part that does not apply says why. JUnit and coverage files and the built docs site go under `.ci-artifacts/` (git-ignored). The frontends and the docs site are those of [`project.yaml`](./adaptation.md#projectyaml).
+Seven make targets that run the project's own checks under fixed names, for shared CI workflows and for you. The logic is in [`scripts/ci/tasks.sh`](../scripts/ci/tasks.sh). Every part of a target prints its name and runs even after another failed; the target fails when any part did. A part that does not apply says why. JUnit and coverage files and the built docs site go under `.ci-artifacts/` (git-ignored). The frontends and the docs site are those of [`project.yaml`](./adaptation.md#projectyaml).
 
 | Target | Needs | Notes |
 |---|---|---|
@@ -200,6 +200,7 @@ Six make targets that run the project's own checks under fixed names, for shared
 | `make ci-test-integration` | `ci-setup` | SQLite always. `TEST_DATABASE_URL` (PostgreSQL) adds the PostgreSQL run and the contract tests; without it they are named as left out, and with `CI=true` that is an error |
 | `make ci-test-e2e` | a running stack, the Playwright Chromium and its system packages | `PUBLIC_PORT` (required), `PUBLIC_HOST` (loopback only), `BACKEND_PORT`, `FRONTEND_PORT` (default `PUBLIC_PORT`), `TEST_DATABASE_URL` (PostgreSQL for the in-process tests; without it they run on SQLite and say so, and with `CI=true` that is an error), `FRONTEND_KIND` (`nextjs` or `astro`: the frontend the stack serves). The other frontend's browser tests run on a server of their own |
 | `make ci-docs` | `ci-setup`, the Playwright Chromium | the site goes to `.ci-artifacts/docs/` |
+| `make ci-chart-tests` | `ci-setup` or `scripts/tools.sh install helm4 helm-unittest` | the helm-unittest suites (golden renders included) and the production guard: the tests of the `chart` job that the shared chart gate does not run itself. `CHART` (default `charts/app`), `SERVICE_NAME` (the release name; default `project.yaml`'s) |
 
 The browser is not installed by any target, because it goes outside the repository: in each frontend and in `docs-site/`, run `pnpm exec playwright install chromium`.
 

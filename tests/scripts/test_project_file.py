@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 LIBRARY = ROOT / "scripts" / "lib" / "common.sh"
@@ -111,6 +112,8 @@ def test_each_profile_is_accepted(tmp_path: Path, profile: str) -> None:
         "docs_site: [docs-site]",
         "docs_site: ..",
         "name: acme",
+        "chart: yes",
+        "charts:",
     ],
 )
 def test_an_unknown_key_or_value_is_refused_with_its_line(tmp_path: Path, line: str) -> None:
@@ -128,6 +131,8 @@ def test_an_unknown_key_or_value_is_refused_with_its_line(tmp_path: Path, line: 
         "manifest_folders:\n  - infra/k8s/bootstrap",
         "kind_suites:\n  - node: floor\n    targets: [kind-live]",
         "live_suites:\n- targets: [live]\n  frontend: astro",
+        "chart:\n  resource_floor: 27\n  render_modes: [gateway, ingress]\n  rules: true",
+        "chart: {resource_floor: 1}",
     ],
 )
 def test_the_keys_of_the_shared_ci_are_passed_over(tmp_path: Path, lines: str) -> None:
@@ -185,6 +190,44 @@ def test_the_templates_file_is_production_and_lists_what_exists() -> None:
     )
     assert found["dockerfiles"] == sorted(p.name for p in ROOT.glob("Dockerfile*"))
     assert found["docs_site"] == ["docs-site"]
+
+
+def test_the_templates_chart_block_says_what_its_chart_has() -> None:
+    if (ROOT / ".template-version").exists():
+        pytest.skip("an adopted copy keeps the lines of the parts it keeps")
+    chart = ROOT / "charts/app"
+    kubeconform = (ROOT / "scripts/ci/kubeconform.sh").read_text("utf-8")
+    (floor,) = re.findall(r"^DEFAULT_RENDER_FLOOR=(\d+)$", kubeconform, re.MULTILINE)
+    rules_test = (ROOT / "scripts/ci/rules-test.sh").read_text("utf-8")
+    assert 'check "${env} every optional object"' in kubeconform
+    modes = sorted(p.name.removesuffix("-values.yaml") for p in chart.glob("ci/*-values.yaml"))
+    assert yaml.safe_load((ROOT / "project.yaml").read_text("utf-8"))["chart"] == {
+        "resource_floor": int(floor),
+        "bootstrap_script": "scripts/k8s-bootstrap.sh",
+        # Each flavour scripts/ci/rules-test.sh renders.
+        "rules": re.findall(r"^extract (\S+) ", rules_test, re.MULTILINE),
+        "render_modes": modes,
+        # The renders of kubeconform.sh with its own --set switches.
+        "optional_objects": True,
+        "gmp_environment": "prod",
+        "crd_sources": True,
+        "secretstore_dir": "deploy/external-secrets",
+        "cloudflared_dir": "deploy/cloudflared",
+        "ci_tests": True,
+    }
+    for path in (
+        "scripts/k8s-bootstrap.sh",
+        "charts/app/values.prod.yaml",
+        "charts/app/ci/crds/sources.tsv",
+    ):
+        assert (ROOT / path).is_file(), path
+    for folder, pattern in (
+        (chart / "tests/rules", "*.test.yaml"),
+        (chart / "tests", "*_test.yaml"),
+        (ROOT / "deploy/external-secrets", "secretstore-*.yaml"),
+        (ROOT / "deploy/cloudflared", "*.yaml"),
+    ):
+        assert list(folder.glob(pattern)), folder
 
 
 @pytest.mark.skipif(not (ROOT / "frontend-astro").is_dir(), reason="the static frontend is removed")
