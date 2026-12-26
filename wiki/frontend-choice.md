@@ -48,7 +48,7 @@ Run this from the repository root, on a clean working tree, then review the diff
 The commands delete the folder and its Dockerfile, then take the static frontend out of:
 
 - the release matrix, the deploy image lists, the scan services, the unsigned base list, Dependabot and the git hooks;
-- what the shared CI reads: its suites in `project.yaml`, its filter in `.github/changes.yml` and `make ci-live-astro`.
+- what the shared CI reads: its suites in `project.yaml`, its filter in `.github/changes.yml` and its target `ci-live-astro` in the Makefile.
 
 The workflows need no change: the shared CI sees that the folder is gone and leaves its jobs out.
 
