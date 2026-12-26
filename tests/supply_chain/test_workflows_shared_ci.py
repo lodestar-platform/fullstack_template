@@ -13,14 +13,18 @@ import pytest
 from tests.supply_chain._workflows import MERGED_PR_IF, REPO, workflow
 
 SHARED = "/.github/workflows/reusable-"
-# A full commit with the release it is, or a final release tag.
-PIN = re.compile(r"@(?:[0-9a-f]{40} # v\d+\.\d+\.\d+|v\d+\.\d+\.\d+)$", re.MULTILINE)
+# ci.yml: a final release tag, as the release calls (a run counts for the release statements and the
+# signer's identity ends in a tag). security.yml: a full commit with the same release in its comment,
+# since the hardening lint takes no tag for reusable-security.
 CALLS = {"ci.yml": ("shared", "ci"), "security.yml": ("security", "security")}
+PINS = {
+    "ci.yml": re.compile(r"@v\d+\.\d+\.\d+$"),
+    "security.yml": re.compile(r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$"),
+}
 GRANTS = {"contents": "read", "security-events": "write"}
 
 
-@pytest.mark.parametrize("name", CALLS)
-def test_the_call_is_pinned_to_a_full_commit_or_a_final_tag(name: str) -> None:
+def call_line(name: str) -> str:
     text = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
     lines = [
         ln
@@ -29,12 +33,17 @@ def test_the_call_is_pinned_to_a_full_commit_or_a_final_tag(name: str) -> None:
     ]
     assert len(lines) == 1, lines
     assert f"{SHARED}{CALLS[name][1]}.yml@" in lines[0]
-    assert PIN.search(lines[0]), lines[0]
+    return lines[0]
 
 
-def test_both_calls_are_at_the_same_pin() -> None:
-    pins = {workflow(n)["jobs"][job]["uses"].split("@")[1] for n, (job, _) in CALLS.items()}
-    assert len(pins) == 1, pins
+@pytest.mark.parametrize("name", CALLS)
+def test_the_call_is_pinned_by_a_final_tag_or_a_full_commit(name: str) -> None:
+    assert PINS[name].search(call_line(name)), call_line(name)
+
+
+def test_the_security_pin_names_the_release_that_ci_calls() -> None:
+    release = call_line("ci.yml").rsplit("@", 1)[1]
+    assert call_line("security.yml").endswith(f" # {release}")
 
 
 @pytest.mark.parametrize("name", CALLS)

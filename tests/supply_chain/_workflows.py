@@ -49,7 +49,14 @@ def steps_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def unpinned_uses(path: Path) -> list[str]:
-    """`uses:` lines of third-party actions that lack a 40-hex SHA plus a version comment."""
+    """`uses:` lines of third-party actions that lack a 40-hex SHA plus a version comment.
+
+    A job's call of the shared CI by a final tag passes, as far as the hardening lint takes it."""
+    sys.path.insert(0, str(REPO / "infra/security"))
+    try:
+        from ci_hardening_lint import shared_tag_call  # noqa: PLC0415
+    finally:
+        sys.path.remove(str(REPO / "infra/security"))
     bad = []
     for line in path.read_text(encoding="utf-8").splitlines():
         m = re.match(r"^\s*(?:-\s+)?uses:\s*(.+)$", line)
@@ -58,6 +65,8 @@ def unpinned_uses(path: Path) -> list[str]:
         ref = m[1].strip()
         if ref.startswith("./"):
             continue  # a local reference: the same commit
+        if line.startswith("    uses:") and shared_tag_call(ref):  # a job's own `uses:`
+            continue
         pinned = DOCKER_PIN.match(ref) if ref.startswith("docker://") else SHA_PIN.match(ref)
         if not pinned:
             bad.append(line.strip())

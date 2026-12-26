@@ -245,6 +245,22 @@ def test_wrapper_runs_the_lint_and_propagates_a_red_verdict(tmp_path: Path) -> N
     assert json.loads((tmp_path / "out/ci-hardening/report.json").read_text())["status"] == "red"
 
 
+def test_unpinned_uses_helper_takes_the_shared_calls_by_tag_that_the_lint_takes(
+    tmp_path: Path,
+) -> None:
+    shared = (REPO / ".github/shared-ci.txt").read_text(encoding="utf-8").split()[-1]
+    call = f"{shared}/.github/workflows/reusable-ci.yml@v1.0.0"
+    refused = [
+        f"    uses: {shared}/.github/workflows/reusable-ci.yml@v1.0.0-rc.1",
+        f"    uses: {shared}/.github/workflows/reusable-security.yml@v1.0.0",
+        "    uses: example-org/ci/.github/workflows/reusable-ci.yml@v1.0.0",
+        f"      - uses: {call}",  # a step cannot call a workflow
+    ]
+    f = tmp_path / "w.yml"
+    f.write_text("\n".join(["jobs:", f"    uses: {call}", *refused]) + "\n")
+    assert unpinned_uses(f) == [line.strip() for line in refused]
+
+
 def test_unpinned_uses_helper_treats_docker_and_local_refs_explicitly(tmp_path: Path) -> None:
     f = tmp_path / "w.yml"
     digest = "a" * 64

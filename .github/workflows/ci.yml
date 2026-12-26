@@ -53,7 +53,7 @@ jobs:
           scripts/ci/retry.sh 3 5 60 git fetch --no-tags --depth=1 origin "$BASE_SHA" "$HEAD_SHA"
           scripts/ci/changes.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  # The checks a project shares with the others: the shared CI, pinned to one commit (wiki/ci-cd.md#the-shared-ci). It plans
+  # The checks a project shares with the others: the shared CI, at a final release tag (wiki/ci-cd.md#the-shared-ci). It plans
   # its gates from project.yaml and .github/changes.yml and ends with a `CI OK` of its own (`shared / CI OK`).
   # security-events: write reaches only its jobs that upload findings to code scanning.
   shared:
@@ -61,7 +61,7 @@ jobs:
     permissions:
       contents: read
       security-events: write # only the jobs that upload findings to code scanning
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@59af338a1f84a8e6ca042170586112b77a0d78b9 # v0.0.0
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@v1.0.0
     with:
       unsigned-base-images: infra/security/local/unsigned-base-images.tsv
 

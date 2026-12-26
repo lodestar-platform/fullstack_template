@@ -66,7 +66,7 @@ flowchart LR
 
 ## The shared CI
 
-Most checks are not this repository's own. The job `shared` of `ci.yml` calls `reusable-ci.yml` of the shared CI's public repository (named in [`.github/shared-ci.txt`](../.github/shared-ci.txt)) at one pinned commit, and `security.yml` calls its `reusable-security.yml` at the same commit. What the shared CI does with a project is written in that repository (its README and its list of gates); what it reads from here is:
+Most checks are not this repository's own. The job `shared` of `ci.yml` calls `reusable-ci.yml` of the shared CI's public repository (named in [`.github/shared-ci.txt`](../.github/shared-ci.txt)) at a final release tag, and `security.yml` calls its `reusable-security.yml` at the full commit of the same release, named in the comment (the [hardening lint](../infra/security/ci_hardening_lint.py) takes no tag for it). What the shared CI does with a project is written in that repository (its README and its list of gates); what it reads from here is:
 
 - [`project.yaml`](../project.yaml): the gate profile, the frontends (`frontend-nextjs` and `frontend-astro`), the Dockerfiles, the chart, the kind and live suites;
 - [`.github/changes.yml`](../.github/changes.yml): which paths start which part on a pull request;
@@ -79,7 +79,7 @@ It plans its gates (lint, tests, API compatibility, the chart, the image structu
 
 The shell gate also runs the secret-template check (`scripts/ci/check-secrets.sh`: every Secret in a YAML file of the repository, whatever the file is called, must hold only placeholders, empty values or Helm expressions; under a key that names a password, token, key or similar no fixed text may be part of the value, so a quoted default or text beside an expression is a real value; in a URL only the password and the parameters that name a secret are judged this way, so a default user or host passes (but in an `http`, `https`, `git+http` or `git+https` URL (or a scheme from an expression that may become one) with no password the user name is a token and is judged like a password: an expression, or a `REPLACE_WITH_*` placeholder as an argument or default, passes, fixed text is refused; write `x-access-token:{{ token }}@host`), also when the URL comes through a template variable or a format or a text for `tpl` in one (the password place is judged like the same text written in place); `index $secret.data $key` with the key's name in a variable is refused under such a key, so write the name in place; so is a format in a variable with a fixed path, such as the database name in `DB_DSN: {{ printf $fmt … }}`: write the format in place; a variable that is wrapped with `printf` from itself more than once, also in the two branches of an if/else, is refused too: give the result a name of its own; it does not see a value in `values.yaml` (gitleaks does), a number without quotes, a token in the path of a URL (under a key that names no secret, or beside an expression in a URL or a `printf` format written in place under a URL or DSN key), or a value another template file defines; to render a secret write `{{ .Values.x }}`, `{{ required "message" .Values.x }}`, a `REPLACE_WITH_*` placeholder, or one key per line instead of a flow map).
 
-To move to a new release of the shared CI, change both pins together and keep the release in the comment.
+To move to a new release of the shared CI, change every call together: the tag in `ci.yml` and twice in `release.yml`, and in `security.yml` the commit with the release in its comment. Keep the tag calls as tags: a run counts for the release only if `ci.yml` calls a final tag, and the signer's identity must end in one.
 
 ## Triggers and gates
 
@@ -226,7 +226,7 @@ Checkov and Kubescape run from the same scripts as `devsec.sh` (`infra/security/
 
 ## Image operations
 
-Build, push, sign, attest and verify are the shared CI's, called by [`release.yml`](../.github/workflows/release.yml) at one pinned commit or release tag on a push to `main` or a `v*` tag, never in a pull request. The repository is the one named in [`.github/shared-ci.txt`](../.github/shared-ci.txt); its README describes each step.
+Build, push, sign, attest and verify are the shared CI's, called by [`release.yml`](../.github/workflows/release.yml) at a final release tag on a push to `main` or a `v*` tag, never in a pull request. The repository is the one named in [`.github/shared-ci.txt`](../.github/shared-ci.txt); its README describes each step.
 
 1. `plan` renders the image matrix and the version (`.github/scripts/container_matrix.py`, manifest `.github/container-images.yml`).
 2. `images` calls `reusable-build-sign-attest.yml`: each image of the manifest is built natively for each platform and pushed by digest, the index gets a tag of the run, then come the SBOMs, the vulnerability scan (from the level of the profile of `project.yaml`), the image checks, the licences, the DAST baseline of the backend and the test results. Only what passed is signed keyless and attested, then verified, and only then gets the release tag (and `latest` at the highest final `v*` tag).

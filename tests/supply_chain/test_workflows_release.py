@@ -74,8 +74,12 @@ CALLS = {"images": "reusable-build-sign-attest.yml", "chart": "reusable-chart-re
 @pytest.mark.parametrize("job", CALLS)
 def test_images_and_chart_are_the_shared_releases_at_the_pin_of_ci(job: str) -> None:
     call = _wf()["jobs"][job]
+    repository = (REPO / ".github/shared-ci.txt").read_text(encoding="utf-8").split()[-1]
     path, _, ref = call["uses"].partition("@")
-    assert path.endswith(f"/.github/workflows/{CALLS[job]}")
+    # The shared planner looks for a caller of this name to know that the project releases images.
+    assert path == f"{repository}/.github/workflows/{CALLS[job]}"
+    # A final release tag: at a commit or a pre-release the images are candidates, deployed anyway.
+    assert re.fullmatch(r"v\d+\.\d+\.\d+", ref), ref
     assert ref == workflow("ci.yml")["jobs"]["shared"]["uses"].partition("@")[2]
     assert call["permissions"] == GRANTS
     assert "secrets" not in call
