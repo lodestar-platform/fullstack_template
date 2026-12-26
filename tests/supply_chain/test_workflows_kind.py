@@ -184,3 +184,66 @@ def _negated_objects(tree: ast.AST) -> list[int]:
             if isinstance(operand, ast.Call) and not _is_bool(operand):
                 found.append(node.lineno)
     return found
+
+
+# --- the make targets and scripts that the shared CI's kind job runs ----------------------------
+
+SUITE_TARGETS = {
+    "kind-shutdown-test": ("test_graceful_shutdown.py",),
+    "kind-rolling-update-test": ("test_rolling_update.py",),
+    "kind-deploy-env-test": ("test_deploy_env.py",),
+    "kind-drift-test": ("test_drift.py",),
+    "kind-preview-test": ("test_previews.py",),
+    "kind-admission-test": ("test_admission.py",),
+    "kind-tracing-redis-test": ("test_tracing_redis.py",),
+    "kind-external-secrets-test": (
+        "test_external_secrets.py",
+        "test_external_secrets_switch.py",
+    ),
+    "kind-csp-report-test": ("test_csp_report.py",),
+}
+
+
+@pytest.mark.parametrize("target", SUITE_TARGETS)
+def test_each_kind_test_target_runs_its_own_modules(target: str) -> None:
+    """An adopted copy without the static frontend has no rolling update target."""
+    if target == "kind-rolling-update-test" and not (REPO / "frontend-astro").is_dir():
+        pytest.skip("no static frontend")
+    ran = re.findall(r"tests/k8s/(\w+\.py)", _recipe(target))
+    assert ran == list(SUITE_TARGETS[target]), "its module, never the whole directory"
+
+
+@pytest.mark.parametrize("target", ["kind-live", "kind-smoke", "kind-e2e", "kind-zap"])
+def test_the_suites_reach_the_release_through_the_port_forwards(target: str) -> None:
+    assert "scripts/ci/kind-forward.sh" in _recipe(target)
+
+
+def test_the_local_zap_scan_targets_the_running_release() -> None:
+    recipe = _recipe("kind-zap")
+    assert "DAST_TARGET_RUNNING=true" in recipe
+    assert 'DAST_ZAP_CONTAINER="fst-zap-' in recipe
+    assert "infra/security/local/scan-dast.sh" in recipe
+
+
+def test_the_cluster_targets_pass_the_shared_cis_settings_to_the_scripts() -> None:
+    assert "scripts/kind-up.sh --node $(KIND_NODE)" in _recipe("kind-up")
+    deploy = _recipe("kind-deploy")
+    assert "$(if $(KIND_BASE),--base $(KIND_BASE))" in deploy
+    assert "$(if $(KIND_FRONTEND),--frontend $(KIND_FRONTEND))" in deploy
+    assert "scripts/kind-up.sh --delete" in _recipe("kind-down")
+
+
+def test_the_release_on_kind_is_built_as_the_images_are() -> None:
+    script = (REPO / "scripts" / "kind-deploy.sh").read_text(encoding="utf-8")
+    loader = (REPO / "scripts" / "lib" / "kind-release.sh").read_text(encoding="utf-8")
+    assert "kind_release::load_image" in script
+    assert "container_matrix.py --matrix" in script
+    assert 'bash "${KIND_ROOT}/scripts/ci/build-image.sh"' in loader
+    assert "kind load docker-image --name" in loader
+
+
+def test_the_csp_report_test_turns_reporting_on_for_its_own_run_only() -> None:
+    """The live suites pin the main release's exact CSP."""
+    assert "cspReporting" not in (REPO / "scripts" / "kind-deploy.sh").read_text(encoding="utf-8")
+    module = (REPO / "tests" / "k8s" / "test_csp_report.py").read_text(encoding="utf-8")
+    assert 'upgraded("--set", "cspReporting.enabled=true")' in module

@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from tests.supply_chain._workflows import WORKFLOWS, workflow
+from tests.supply_chain._workflows import REPO, WORKFLOWS, workflow
 
 # --- the path filter, executed against a throwaway repository ---------------------------------
 
@@ -314,3 +314,35 @@ def test_the_docs_name_the_second_frontend(page: str, words: list[str]) -> None:
     text = (Path(__file__).parents[2] / page).read_text(encoding="utf-8")
     for word in words:
         assert word in text, (page, word)
+
+
+# --- what the shared CI's frontend gates run from frontend-nextjs -------------------------------
+
+FRONTEND = REPO / "frontend-nextjs"
+
+
+def _package() -> dict[str, Any]:
+    return cast("dict[str, Any]", json.loads((FRONTEND / "package.json").read_text("utf-8")))
+
+
+def test_the_scripts_the_frontend_gates_call_keep_their_strictness() -> None:
+    scripts = _package()["scripts"]
+    assert {"format-check", "typecheck", "build", "test:unit", "test:a11y"} <= set(scripts)
+    assert "--max-warnings=0" in scripts["lint"]
+    assert scripts["test:e2e"] == "playwright test", "no spec filter: the a11y spec runs too"
+    assert "--coverage" in scripts["test:coverage"]
+    assert "--config" not in scripts["test:coverage"], "the default config runs every test"
+    assert "@vitest/coverage-v8" in _package()["devDependencies"]
+
+
+def test_the_coverage_gate_lives_in_one_vitest_config_and_covers_the_whole_suite() -> None:
+    src = (FRONTEND / "vitest.config.ts").read_text(encoding="utf-8")
+    block = re.search(r"thresholds:\s*\{(.*?)\}", src, re.DOTALL)
+    assert block
+    found = dict(re.findall(r"(\w+):\s*(\d+)", block[1]))
+    assert found == {"lines": "80", "functions": "80", "statements": "80", "branches": "70"}
+    for other in ("vitest.integration.config.ts", "vitest.unit.config.ts"):
+        text = (FRONTEND / other).read_text(encoding="utf-8")
+        assert "thresholds:" not in text, other
+        assert "coverage:" not in text, other
+    assert re.search(r"exclude:\s*\[[^\]]*\.test\.ts", src) is None, "the whole suite must run"
