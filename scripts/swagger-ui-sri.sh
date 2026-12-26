@@ -31,7 +31,7 @@ exit_hook_add rm -f "${body}"
 sri() {
   # `|| return 1`: this runs inside $(...), where set -e does not reach, so a partial body is never hashed.
   # Retry, connect timeout and stall limit are the values scripts/tools.sh uses; --max-time caps each attempt at 120 s.
-  curl -fsS --proto '=https' --tlsv1.2 --retry 3 --retry-connrefused --connect-timeout 15 --max-time 120 \
+  curl -fsS --proto '=https' --tlsv1.2 --retry 7 --retry-connrefused --connect-timeout 15 --max-time 120 \
     --speed-limit 1024 --speed-time 30 -o "${body}" "https://cdn.jsdelivr.net/npm/swagger-ui-dist@${version}/$1" || return 1
   [[ -s "${body}" ]] || {
     fail "empty download: $1"; return 1
