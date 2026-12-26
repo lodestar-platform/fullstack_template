@@ -25,6 +25,7 @@ _job() { yq -r ".jobs.demo$1" "${BATS_TEST_TMPDIR}/ci.yml"; }
   [ "$(_job .if)" = "$(yq -r '.jobs.shared.if' "${BATS_TEST_TMPDIR}/ci.yml")" ]
   [ "$(_job '.permissions | to_entries | .[] | .key + "=" + .value')" = "contents=read" ]
   [ "$(_job '.["timeout-minutes"]')" -gt 0 ]
+  # shellcheck disable=SC2016  # the single quotes are deliberate: the assertion matches literal text
   [[ "$(_job '.steps[].run // ""')" == *'bash infra/security/local/scan-demo.sh "$SEC_OUTPUT_DIR" "$PWD"'* ]]
   [[ "$(_job '.steps[].run // ""')" == *"tools-install.sh demo"* ]]
   [ "$(_job .env.SEC_OUTPUT_DIR)" = "output/security" ]

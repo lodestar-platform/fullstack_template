@@ -1,4 +1,4 @@
-"""licence_summary.py: licence-summary.json of the draft release, from the licence reports. Offline."""
+"""licence_summary.py: the draft release's licence-summary.json, from the licence reports."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "release" / "licence_summary.py"
+REFUSED = 2
 
 
 def report(*decisions: str, status: str = "compliant") -> dict[str, Any]:
@@ -21,7 +22,7 @@ def report(*decisions: str, status: str = "compliant") -> dict[str, Any]:
     return {"tool": "grant", "run": {"targets": [{"evaluation": evaluation}]}}
 
 
-def write(folder: Path, component: str, content: Any) -> None:
+def write(folder: Path, component: str, content: object) -> None:
     text = content if isinstance(content, str) else json.dumps(content)
     (folder / f"{component}.license.grant.json").write_text(text, encoding="utf-8")
 
@@ -72,9 +73,9 @@ def test_without_a_report_there_is_no_component(tmp_path: Path) -> None:
         report("allow") | {"tool": "other"},
     ],
 )
-def test_an_unreadable_report_is_an_error_and_writes_nothing(tmp_path: Path, content: Any) -> None:
+def test_an_unreadable_report_is_an_error_and_writes_nothing(tmp_path: Path, content: object) -> None:
     write(tmp_path, "backend.linux-amd64", content)
     done = summary(tmp_path)
-    assert done.returncode == 2
+    assert done.returncode == REFUSED
     assert done.stdout == ""
     assert "backend.linux-amd64.license.grant.json" in done.stderr
