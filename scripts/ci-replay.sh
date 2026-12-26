@@ -18,6 +18,9 @@
 #   no       a replay cannot run it (it needs Docker, or only sums up the others, or the filter script answers it)
 #   skipped  its condition is false for this change; WHY is the condition
 #
+# A job that calls a workflow of the shared CI (.github/shared-ci.txt) by a final tag vX.Y.Z is `no`, with the WHY
+# `not replayed: runs in pipelines`. Nothing of it is fetched or run.
+#
 # plan starts no container and needs no image. act's dry run (-n) judges every condition, on a copy of ci.yml whose steps are
 # emptied and whose `changes` job holds the answers of scripts/ci/changes.sh. Both files are read from a throwaway clone at the
 # merge commit of REF and HEAD (what GitHub checks out for a pull request), so uncommitted changes are not in the plan. The
@@ -63,7 +66,7 @@
 #
 # Safety: workflow files can come from someone else's pull request. plan and run refuse a job (exit 2, or no in the plan) whose
 # `uses` is not a string, or is not `./.github/workflows/NAME` with a plain NAME (a call of another repository,
-# owner/repo/path@ref, is refused: act would fetch it and run it unchecked), a ci.yml or called workflow that is not a regular
+# owner/repo/path@ref, is refused: act would fetch it and run it unchecked; the shared CI by a final tag is `no`, above), a ci.yml or called workflow that is not a regular
 # file in the merge commit (a link), one with a merge key `<<` anywhere (yq, jq and act read it in different ways), a job of a
 # called workflow that calls another workflow, a container or services that is one fromJSON, and any `volumes` of a container or
 # service. Only what is known to be harmless is allowed in `options`: words of the form --health-NAME VALUE or --health-NAME=VALUE,
@@ -211,6 +214,17 @@ NO_TABLE=(
 # The actions that talk to GitHub with the token (the plan calls their jobs partly, and a failed step of one is partial).
 HOSTED_RE='github/codeql-action/[A-Za-z-]+|actions/dependency-review-action'
 
+# The shared CI runs in its own repository: act 0.2.99 reads only ./PATH, docker:// and OWNER/REPO[/PATH]@REF, and those
+# workflows use `$/` and call each other. So a job of ci.yml that calls one is not replayed: nothing is fetched and act
+# never gets the call. Only a final tag vX.Y.Z of an offered workflow is read so; infra/security/ci_hardening_lint.py holds
+# the list (SHARED_WORKFLOWS), and a test compares this copy. The job id must be a plain one, or the call is refused.
+SHARED_REPOSITORY="$(grep -xE '[A-Za-z0-9_-]+/[A-Za-z0-9_-]+' "${REPO_ROOT}/.github/shared-ci.txt" 2>/dev/null)" ||
+  SHARED_REPOSITORY='no shared CI'
+SHARED_WORKFLOWS='reusable-ci|reusable-build-sign-attest|reusable-chart-release|reusable-override-report'
+SHARED_NUMBER='(0|[1-9][0-9]*)'
+SHARED_CALL_RE="^${SHARED_REPOSITORY}/\\.github/workflows/(${SHARED_WORKFLOWS})\\.yml@v${SHARED_NUMBER}\\.${SHARED_NUMBER}\\.${SHARED_NUMBER}\\z"
+SHARED_REASON="not replayed: runs in pipelines"
+
 # The jobs of the plan workflow keep these keys only; every other key is dropped.
 KEEP_KEYS='["needs","if","strategy","runs-on","with","uses"]'
 
@@ -308,22 +322,35 @@ plain_workflow_name() {
 }
 
 # refuse_bad_uses CI_FILE: exit 2 with the job's name when a job's `uses` is not a string, or is anything other than
-# `./.github/workflows/NAME` with a plain NAME. A call of another repository (owner/repo/path@ref) is refused too.
+# `./.github/workflows/NAME` with a plain NAME. A call of another repository (owner/repo/path@ref) is refused too, but
+# for a shared one (SHARED_CALL_RE), which is added to NO_TABLE and so never reaches act.
 # The file is read once, as JSON, and the status of yq and jq is looked at.
 refuse_bad_uses() {
-  local json bad job uses
+  local json bad job uses shared
   json="$(yq -o=json . "$1")" || {
     fail "yq cannot read $1"
     exit 2
   }
-  bad="$(jq -r '
+  shared="$(jq -r --arg re "${SHARED_CALL_RE}" '
+    ((.jobs | objects) // {}) | to_entries[] | select((.value | objects | .uses | strings | test($re))
+      and (.key | test("^[A-Za-z_][A-Za-z0-9_-]*\\z"))) | .key' <<<"${json}")" || {
+    fail "jq cannot read the jobs of $1"
+    exit 2
+  }
+  bad="$(jq -r --arg shared "${shared}" '
     ((.jobs | objects) // {}) | to_entries[] | select(.value | objects | has("uses")) | .key as $k | .value.uses as $u
+    | select($shared | split("\n") | index([$k]) | not)
     | select(($u | type) != "string" or ($u | test("^\\./\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$") | not))
     | $k + "\t" + ($u | tojson)' <<<"${json}")" || {
     fail "jq cannot read the jobs of $1"
     exit 2
   }
-  [[ -n "${bad}" ]] || return 0
+  if [[ -z "${bad}" ]]; then
+    while IFS= read -r job; do
+      [[ -z "${job}" ]] || NO_TABLE+=("${job}|${SHARED_REASON}")
+    done <<<"${shared}"
+    return 0
+  fi
   IFS=$'\t' read -r job uses <<<"${bad%%$'\n'*}"
   fail "job ${job}: uses ${uses} is not a workflow file of .github/workflows (a plain name ending in .yml or .yaml); a workflow of another repository is not replayed: act would fetch it and run it unchecked"
   exit 2

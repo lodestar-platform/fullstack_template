@@ -267,9 +267,15 @@ jobs:
     permissions:
       contents: read
     steps:
+      # fetch-depth 2: on a pull request the merge commit's first parent is the base (the shared CI's name).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Take the shared CI's name from the base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: scripts/ci/shared-ci-from-base.sh
       # shellcheck too: actionlint runs the one on PATH over every `run:` block, and the image's own is older than the pin.
       - name: Install actionlint, shellcheck and zizmor
         run: |

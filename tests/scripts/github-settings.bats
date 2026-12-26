@@ -446,6 +446,8 @@ tree() {
   mkdir -p "${C}/scripts" "${C}/.github/workflows"
   cp "${SCRIPT}" "${C}/scripts/"
   cp -R "$(dirname "${SCRIPT}")/lib" "${C}/scripts/lib"
+  cp "$(dirname "${SCRIPT}")/../.github/shared-ci.txt" "${C}/.github/"
+  SHARED_REPO="$(grep -v '^#' "${C}/.github/shared-ci.txt")"
   printf 'jobs:\n  a:\n    uses: %s\n' "$1" >"${C}/.github/workflows/w.yml"
   printf '# a comment@*\nacme/shared/.github/actions/inner@*\n\nacme/third@*\n' >"${C}/.github/allowed-actions.txt"
 }
@@ -456,6 +458,32 @@ tree() {
   [ "${status}" -eq 0 ]
   [ "${output}" = "$(printf '%s@*\n' acme/shared acme/shared/.github/actions/inner acme/shared/.github/workflows/ci.yml \
     acme/third actions/attest)" ]
+}
+
+@test "--print-allowlist adds .github/allowed-actions.txt when the shared CI is called by a final tag" {
+  local shared
+  shared="$(grep -v '^#' "$(dirname "${SCRIPT}")/../.github/shared-ci.txt")"
+  tree "${shared}/.github/workflows/reusable-ci.yml@v1.0.0"
+  run "${C}/scripts/github-settings.sh" --print-allowlist
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"acme/shared/.github/actions/inner@*"* && "${output}" == *"reusable-ci.yml@*"* ]]
+}
+
+@test "--print-allowlist leaves the file out for any other workflow by tag" {
+  local ref shared
+  shared="$(grep -v '^#' "$(dirname "${SCRIPT}")/../.github/shared-ci.txt")/.github/workflows/reusable-ci.yml"
+  for ref in acme/shared/.github/workflows/ci.yml@v1.0.0 "${shared}@v1" \
+    "${shared}@main" \
+    "${shared}@v1.0.0-rc.1"; do
+    rm -rf "${BATS_TEST_TMPDIR}/tree"
+    tree "${ref}"
+    run "${C}/scripts/github-settings.sh" --print-allowlist
+    [ "${status}" -eq 0 ]
+    [[ "${output}" != *"acme/third"* ]] || {
+      echo "${ref}: ${output}"
+      false
+    }
+  done
 }
 
 @test "--print-allowlist leaves .github/allowed-actions.txt out without a call of a shared workflow" {

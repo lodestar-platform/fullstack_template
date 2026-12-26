@@ -126,8 +126,9 @@ STUB
   unset NESTED_ACTIONS_FIXTURES
 }
 
-# A stub curl that serves $CURL_DIR/OWNER/REPO/PATH for https://raw.githubusercontent.com/OWNER/REPO/REF/PATH (404 otherwise)
-# and logs every request.
+# A stub curl that serves $CURL_DIR/OWNER/REPO/PATH for https://raw.githubusercontent.com/OWNER/REPO/REF/PATH, REF being
+# one segment or refs/tags/TAG (404 otherwise)
+# It logs every request.
 stub_curl_dir() {
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
   cat >"${BATS_TEST_TMPDIR}/bin/curl" <<'STUB'
@@ -135,6 +136,7 @@ stub_curl_dir() {
 echo "curl $*" >> "$CURL_LOG"
 url="${*: -1}"
 while (($#)); do case "$1" in -o) out="$2"; shift ;; esac; shift; done
+url="${url/\/refs\/tags\//\/}" # a tag named in full takes one segment of REF here
 IFS=/ read -r o r _ path <<<"${url#https://raw.githubusercontent.com/}"
 if [[ -f "$CURL_DIR/$o/$r/$path" ]]; then cp "$CURL_DIR/$o/$r/$path" "$out"; printf 200; else : > "$out"; printf 404; fi
 STUB
@@ -238,6 +240,22 @@ shared_caller() {
   [[ "${output}" == *"acme/shared/.github/workflows/ci.yml calls acme/shared/.github/actions/inner,"* ]]
   [[ "${output}" == *"add acme/shared/.github/actions/inner@* to .github/allowed-actions.txt"* ]]
   [[ "${output}" != *"NESTED_ACTIONS"* ]]
+}
+
+@test "the tree with a call of the shared CI by a final tag passes: the list is read, and its own action at that tag" {
+  shared_caller "${SHARED_REPO}/.github/actions/inner@*"
+  sed -i "s|acme/shared/\(.*\)/ci.yml@.*|${SHARED_REPO}/\1/reusable-ci.yml@v1.0.0|" "${C}/.github/workflows/zz-caller.yml"
+  mkdir -p "${FX}/${SHARED_REPO}"
+  cp -R "${FX}/acme/shared/." "${FX}/${SHARED_REPO}/"
+  mv "${FX}/${SHARED_REPO}/.github/workflows/ci.yml" "${FX}/${SHARED_REPO}/.github/workflows/reusable-ci.yml"
+  run "${C}/scripts/ci/nested-actions-check.sh"
+  [ "${status}" -eq 0 ] || {
+    echo "${output}"
+    false
+  }
+  grep -q "raw.githubusercontent.com/${SHARED_REPO}/refs/tags/v1.0.0/.github/actions/inner/action.yml" "${CURL_LOG}"
+  grep -q "raw.githubusercontent.com/${SHARED_REPO}/refs/tags/v1.0.0/.github/workflows/reusable-ci.yml" "${CURL_LOG}"
+  if grep -q "${SHARED_REPO}/v1.0.0/" "${CURL_LOG}"; then false; fi
 }
 
 @test "an empty body is an error, not a pass" {
@@ -666,4 +684,76 @@ nested_step() {
   sed -i "s|'acme/gone@\*'|'acme/gone@*' 'acme/flows/.github/workflows/inner.yml@*'|" "${BATS_TEST_TMPDIR}/settings.sh"
   run timeout 20 "${SCRIPT}"
   [ "${status}" -eq 0 ]
+}
+
+# The shared CI's workflows (.github/shared-ci.txt), called by a final tag.
+# shared_call REF: a job that calls the image release at REF. shared_fixtures: what it reaches, with STEP as the
+# one step of its action.
+# allow_too: the stand-in allow-list also prints the lines of $BATS_TEST_TMPDIR/shared-allowed.
+allow_too() {
+  grep -q shared-allowed "${NESTED_ACTIONS_SETTINGS}" ||
+    printf 'cat %q\n' "${BATS_TEST_TMPDIR}/shared-allowed" >>"${NESTED_ACTIONS_SETTINGS}"
+}
+SHARED_REPO="$(grep -v '^#' "${BATS_TEST_DIRNAME}/../../.github/shared-ci.txt")"
+SHARED="${SHARED_REPO}/.github/workflows/reusable-build-sign-attest.yml"
+shared_call() {
+  printf 'jobs:\n  b:\n    uses: %s@%s\n' "${1%@*}" "${1##*@}" >"${T}/.github/workflows/w.yml"
+  printf '%s@*\n' "${SHARED}" "${SHARED_REPO}/.github/actions/x" \
+    "${SHARED_REPO}/.github/workflows/inner.yml" >"${BATS_TEST_TMPDIR}/shared-allowed"
+  allow_too
+}
+shared_fixtures() {
+  local base="${FX}/${SHARED_REPO}/.github"
+  mkdir -p "${base}/workflows" "${base}/actions/x"
+  printf 'jobs:\n  x:\n    steps:\n      - uses: $/.github/actions/x\n  y:\n    uses: ./.github/workflows/inner.yml\n' >"${base}/workflows/reusable-build-sign-attest.yml"
+  printf 'jobs:\n  z:\n    steps:\n      - uses: $/.github/actions/x\n' >"${base}/workflows/inner.yml"
+  printf 'runs:\n  using: composite\n  steps:\n    - %s\n' "$1" >"${base}/actions/x/action.yml"
+}
+
+@test "a shared workflow called by a final tag passes, and what it calls is read at that tag" {
+  shared_call "${SHARED}@v1.2.3"
+  shared_fixtures "uses: actions/attest@${SHA_B}"
+  fixture actions/attest 'runs: {using: node24, main: index.js}'
+  run "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"all 1 pinned actions"* ]]
+}
+
+@test "behind a shared workflow's tag an action off the allow-list still fails" {
+  shared_call "${SHARED}@v1.2.3"
+  shared_fixtures "uses: evil/inner@${SHA_B}"
+  fixture evil/inner 'runs: {using: node24, main: index.js}'
+  run "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"calls evil/inner"* ]]
+}
+
+@test "a tag written inside a shared workflow is refused" {
+  shared_call "${SHARED}@v1.2.3"
+  shared_fixtures "uses: ${SHARED_REPO}/.github/actions/x@v1.2.3"
+  run "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not pinned to a full commit"* ]]
+}
+
+@test "no other reference by tag is taken" {
+  local ref
+  shared_fixtures 'run: "true"'
+  for ref in "${SHARED}@v1" "${SHARED}@v1.2" "${SHARED}@v1.2.3-rc.1" "${SHARED}@v01.2.3" "${SHARED}@main" "${SHARED}@0123456" \
+    "someone/${SHARED#*/}@v1.2.3" "${SHARED^}@v1.2.3" "${SHARED}@V1.2.3" "${SHARED/build-sign-attest/backend}@v1.2.3"; do
+    shared_call "${ref}"
+    run "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"${ref}"* && "${output}" == *"not pinned to a full commit"* ]]
+  done
+}
+
+@test "a shared workflow by tag as a step's action is refused" {
+  uses "${SHARED}" v1.2.3
+  printf '%s@*\n' "${SHARED}" >"${BATS_TEST_TMPDIR}/shared-allowed"
+  allow_too
+  shared_fixtures 'run: "true"'
+  run "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not pinned to a full commit"* ]]
 }

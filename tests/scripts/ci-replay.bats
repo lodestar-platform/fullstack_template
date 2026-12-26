@@ -2598,3 +2598,74 @@ EOF
   [[ "${stderr}" == *'ci-replay: act said:'* ]]
   [ "$(grep -c 'Unknown Property env' <<<"${stderr}")" -eq 1 ]
 }
+
+# ---- the shared CI (.github/shared-ci.txt): a job that calls it runs there, never here ------------------------------
+
+# shared_job ID REF: ci.yml gets a job ID that calls REF; the plan fixture of the stand-in act has its result.
+shared_job() {
+  printf '\n  %s:\n    needs: [changes]\n    uses: %s\n    with:\n      a: b\n    secrets: inherit\n' "$1" "$2" >>"${WORK}/.github/workflows/ci.yml"
+  git -C "${WORK}" commit -q -am "call the shared CI"
+  HEAD_SHA="$(git -C "${WORK}" rev-parse HEAD)"
+  cp "${FIX}/plan-all.json" "${BATS_TEST_TMPDIR}/shared.json"
+  printf '{"job":"CI/%s","jobID":"%s","matrix":{},"jobResult":"success"}\n' "$1" "$1" >>"${BATS_TEST_TMPDIR}/shared.json"
+}
+SHARED_REPO="$(grep -v '^#' "${BATS_TEST_DIRNAME}/../../.github/shared-ci.txt")"
+SHARED_CI="${SHARED_REPO}/.github/workflows/reusable-ci.yml"
+
+@test "a job that calls the shared CI by a final tag is not replayed: named so in the plan, never given to act, the rest as before" {
+  make_docker
+  shared_job zzz-shared "${SHARED_CI}@v1.0.0"
+  make_run_act "${BATS_TEST_TMPDIR}/shared.json"
+  plan
+  [ "${status}" -eq 0 ] || {
+    echo "${stderr}"
+    false
+  }
+  grep -qE '^zzz-shared +no +not replayed: runs in pipelines$' <<<"${output}"
+  grep -qE '^backend/lint +yes' <<<"${output}"
+  make_act "${BATS_TEST_TMPDIR}/shared.json"
+  plan
+  if grep -rqF "${SHARED_REPO}" "${REC}/wf"; then false; fi
+  [ "$(yq '.jobs.zzz-shared | has("uses") or has("secrets") or has("with")' "${REC}/ci.yml")" = false ]
+  make_run_act "${BATS_TEST_TMPDIR}/shared.json"
+  runj zzz-shared
+  [ "${status}" -eq 1 ]
+  grep -qE '^zzz-shared +not-replayable +0 +not replayed: runs in pipelines' <<<"${output}"
+  [ ! -e "${REC}/run.1" ]
+  runj hadolint
+  [ "${status}" -eq 0 ]
+  if grep -rqF "${SHARED_REPO}" "${REC}/run.1/wf"; then false; fi
+}
+
+@test "only a final tag of an offered shared workflow is taken; every other call stays exit 2 and nothing runs" {
+  make_docker
+  make_run_act "${FIX}/plan-all.json"
+  local orig ref
+  orig="$(git -C "${WORK}" rev-parse HEAD)"
+  for ref in "${SHARED_CI}@main" "${SHARED_CI}@v1" "${SHARED_CI}@v1.0" "${SHARED_CI}@v1.0.0-rc.1" "${SHARED_CI}@v01.0.0" \
+    "${SHARED_CI}@V1.0.0" "${SHARED_CI}@0123456" "${SHARED_CI}@1111111111111111111111111111111111111111" \
+    "${SHARED_CI^}@v1.0.0" "someone/${SHARED_CI#*/}@v1.0.0" \
+    "${SHARED_CI/reusable-ci/reusable-kind}@v1.0.0" '${{ vars.X }}'"@v1.0.0" '"'"${SHARED_CI}"'@v1.0.0\n"'; do
+    git -C "${WORK}" reset -q --hard "${orig}"
+    shared_job zzz-shared "${ref}"
+    plan
+    [ "${status}" -eq 2 ] || {
+      echo "plan ${ref}: ${status}"
+      false
+    }
+    [[ "${stderr}" == *"job zzz-shared"* ]]
+    runj hadolint
+    [ "${status}" -eq 2 ]
+    [ ! -e "${REC}/run.1" ]
+  done
+}
+
+@test "a job id that the list of jobs without a replay cannot hold is refused, so act never gets the call" {
+  make_docker
+  make_run_act "${FIX}/plan-all.json"
+  shared_job '"zzz|x"' "${SHARED_CI}@v1.0.0"
+  plan
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"zzz|x"* ]]
+  [ ! -e "${REC}/run.1" ]
+}

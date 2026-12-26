@@ -470,7 +470,8 @@ def test_zizmor_disables_only_self_repository() -> None:
     assert disabled == {"self-repository"}
     # The one scoped exception: dangerous-triggers is ignored for dast.yml alone, never disabled.
     assert rules["dangerous-triggers"] == {"ignore": ["dast.yml"]}
-    assert set(rules) == {"self-repository", "dangerous-triggers"}
+    # unpinned-uses takes tags for the shared CI's offered workflows alone (test_shared_callers.py).
+    assert set(rules) == {"self-repository", "dangerous-triggers", "unpinned-uses"}
 
 
 def test_test_jobs_upload_their_reports_only_on_failure() -> None:

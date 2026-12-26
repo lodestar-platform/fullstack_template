@@ -20,6 +20,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Changed
 
 - **The OpenBao store example has a new layout** ([OpenBao](wiki/security.md#openbao)): the KV v2 engine `apps`, a role and policy `app-<service>-<env>` per namespace (`-db` for a database namespace) and the server `https://openbao-active.openbao.svc:8200`. **When adopting:** a store made from the old example keeps working as long as you keep your copy of its file; to move it, put the values under `apps`, make the new roles, then apply the new file with your role.
+- **The hardening checks take a project that calls the shared CI** ([Calling the shared CI](wiki/ci-cd.md#calling-the-shared-ci)): the hardening lint, the nested-actions check, `scripts/github-settings.sh` and zizmor's settings accept a job's call of an offered workflow of the shared CI's repository (`.github/shared-ci.txt`) by a final tag, and a call of its image or chart release may sign with exactly the documented grants. Beside such a call, a project's own publishing is still asked to sign ([what the lint checks](wiki/ci-cd.md#calling-the-shared-ci)). On a pull request the repository's name counts from the base. The local replay names such a job of `ci.yml` as `not replayed: runs in pipelines`. No workflow of the template calls it. **When adopting:** take these scripts together with `.github/zizmor.yml`; nothing changes until a workflow calls the shared CI.
 
 ### Fixed
 

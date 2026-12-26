@@ -27,9 +27,15 @@ jobs:
     permissions:
       contents: read
     steps:
+      # fetch-depth 2: on a pull request the merge commit's first parent is the base (the shared CI's name).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Take the shared CI's name from the base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: scripts/ci/shared-ci-from-base.sh
       # Installed so any repository script this job runs gets the pinned jq and yq (the allow-list step reads the workflows and actions as YAML with yq); only that step puts them on PATH (a read-only job changes no PATH for later steps).
       - name: Install the pinned jq and yq
         run: scripts/tools.sh install jq yq

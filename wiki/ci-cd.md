@@ -147,7 +147,7 @@ Disk space: before the image is built, Docker's data folder (`docker info --form
 
 `act` always mounts its own Docker volume `act-toolcache`, which stays between replays; after replaying code you do not trust, remove it with `docker volume rm act-toolcache`. `--dry-run`, `--yes` and `-q` are refused with exit 2 (nothing reads them).
 
-The limit of all these refusals: they catch mistakes and simple tricks, and they are no sandbox against someone who wants to do harm. The replayed code runs in a container with network access, in `act`'s own tool cache, and a job with `services` on the host's network. Replay a commit only when you would also run `make test` on it, and leave the pull request of a stranger to GitHub's runners. When you check such a pull request out, the script itself is theirs as well. A workflow with a merge key (`<<`) is refused with exit 2, because `yq`, `jq` and `act` read it in different ways and GitHub's syntax has none; a call of a workflow of another repository (`owner/repo/path@ref`) is refused with exit 2, because `act` would fetch it and run it unchecked.
+The limit of all these refusals: they catch mistakes and simple tricks, and they are no sandbox against someone who wants to do harm. The replayed code runs in a container with network access, in `act`'s own tool cache, and a job with `services` on the host's network. Replay a commit only when you would also run `make test` on it, and leave the pull request of a stranger to GitHub's runners. When you check such a pull request out, the script itself is theirs as well. A workflow with a merge key (`<<`) is refused with exit 2, because `yq`, `jq` and `act` read it in different ways and GitHub's syntax has none; a call of a workflow of another repository (`owner/repo/path@ref`) is refused with exit 2, because `act` would fetch it and run it unchecked. One exception: a job that calls [the shared CI](#calling-the-shared-ci) by a final tag is `no` in the plan, `not replayed: runs in pipelines`; `act` never gets the call.
 
 Counts: a scanner that scanned nothing must not be green, so the output of each job is read for the numbers the tools print: `pytest` (passed plus failed), `vitest` (the number in brackets of `Tests`), `helm-unittest` (total), `bats` (the `ok N` and `not ok N` lines), `playwright` (the N of `Running N tests using`, added up over runs), `node-test` (`ℹ tests N` or `# tests N`), `ruff-format` (files formatted plus files that would change), `mypy` (source files), `gitleaks` (commits scanned), `chart-testing` (charts linted) and `docs-shell-lint` (files checked). They are kept for each repository, job and matrix leg in `${XDG_STATE_HOME:-$HOME/.local/state}/ci-replay/counts.json` (a repository without an origin is kept under its path; written by rename, after the report; a damaged file is a warning and starts anew, and a file that cannot be written is a warning too), and only a run that ended `passed` or `partial` updates them. A job that would be `passed` or `partial`, but has a counter that was above 0 last time and is 0 or missing now, is `zero-count`; the report names the counter and both numbers. `--accept-counts` takes the new numbers, for a check that really went away. The first run of a job only records its numbers; a counter that is 0 is named in the reason of every run (`counter X is 0`), and the result stays. `no counter` in the report means that the job printed none of these lines, as `hadolint` does; the job stays `passed`. `zero-count` ranks after `image-gap` and before `partial`, and it is not green: the exit is 1.
 
@@ -184,6 +184,7 @@ A replay is a close copy of GitHub's run, not GitHub's run. It cannot show:
 - **The `images`, `kind` and `local-loop` jobs, `live/live-astro`, and the `lighthouse` job of `frontend-astro`.** They need Docker
   inside the job, which a replay never gives (`no`). A run of the `frontend-astro` or `live` group leaves those two out.
 - **The runner's exact tool versions.** The image is `act`'s image plus the gaps that real jobs showed, not the hosted runner's.
+- **A job that calls [the shared CI](#calling-the-shared-ci).** It runs in that repository (`no`, `not replayed: runs in pipelines`): `act` does not read the `$/` references its workflows use.
 - **A checkout that is not a merge commit.** A replay always builds a merge commit of the base and `HEAD`. A job that fails on GitHub because the checkout there is no merge commit passes here.
 - **Variables you did not give.** A variable that `--var-file` does not set is an empty text here; the report names each `vars.NAME` that the job reads and the file lacks.
 - **A runner label other than `ubuntu-24.04`.** `act` skips such a job without a result; the message names the label and the jobs that use it. This holds for `ubuntu-latest`, `ubuntu-22.04`, `ubuntu-20.04` and `ubuntu-18.04` too: they are given an empty image on purpose, because `act` would start an old image of its own for them.
@@ -558,7 +559,7 @@ Pull requests and tags restore caches and never save them, so a pull request can
 
 | What | Where |
 |---|---|
-| Third-party actions | the `uses:` line, a full 40-character SHA with a `# vX.Y.Z` comment (Renovate keeps them current) |
+| Third-party actions | the `uses:` line, a full 40-character SHA with a `# vX.Y.Z` comment (Renovate keeps them current); [the shared CI](#calling-the-shared-ci) may be called by tag |
 | Dev tools (shellcheck, bats, yq, jq, actionlint, zizmor, lychee, helm, kubectl, node, uv, ...) | `mise.toml` and `mise.lock` (a sha256 per platform), installed by `scripts/tools.sh`; [how](./getting-started.md#the-developer-toolchain). mise itself, Python and the data rows: `tools/pins.tsv` |
 | Python tools (pip-audit, yamllint, ...) | `tools/requirements/*.txt`, hash-pinned; `pyyaml.txt` is the PyYAML of the jobs with no setup-python (the container matrix helper, the hardening lint, the chart and preview jobs), installed into a venv and called by full path |
 | Security tools (syft, grype, grant, osv-scanner, kubescape, ...) | `infra/security/config.yaml`, installed by `infra/security/tools-install.sh` |
@@ -569,6 +570,32 @@ Pull requests and tags restore caches and never save them, so a pull request can
 `infra/security/check-ci-hardening.sh` (run by the `workflows` job) fails when a workflow regresses on these rules.
 
 jq is pinned like the other dev tools because jq releases differ in the syntax they accept: a filter that one release runs can be a syntax error in another. Every job that runs jq, directly or through a repository script, installs it with `scripts/tools.sh install jq` and puts `.tools/bin` first on `PATH`, and `tests/scripts/jq-pin.bats` fails in CI when the jq on `PATH` is not the pinned one. `gh ... --jq` uses gh's built-in jq engine, not the pinned jq, so it is outside the pin.
+
+### Calling the shared CI
+
+No workflow of this template calls another repository. A project may call the shared CI, and one reference then needs no commit: a **job's** `uses:` of `<repository>/.github/workflows/NAME.yml@vX.Y.Z`, with `<repository>` the one in [`.github/shared-ci.txt`](../.github/shared-ci.txt) and `NAME` one of `reusable-ci`, `reusable-build-sign-attest`, `reusable-chart-release` and `reusable-override-report`, at a final tag (no leading zero, no suffix). A branch, `v1`, `v1.2`, a release candidate, a short commit, an expression, other capitals, another repository or workflow, and a step's `uses:` stay refused. A full commit with its `# vX.Y.Z` comment on the line of the value is a candidate, pinned like any action.
+
+| Check | What it does with such a call |
+|---|---|
+| Hardening lint | takes it. A call of the image or chart release may sign: the job itself holds exactly `actions: read`, `contents: read`, `packages: write`, `id-token: write` and `attestations: write`, passes no secret, and the workflow runs on `push` alone |
+| Nested-actions check | takes the tag, reads the workflow and what it calls at that tag; `scripts/github-settings.sh` then lists [`.github/allowed-actions.txt`](../.github/allowed-actions.txt) too |
+| zizmor | [`.github/zizmor.yml`](../.github/zizmor.yml) allows a tag or branch for these four paths; the two checks above refuse all but a final tag |
+| Local replay | a job of `ci.yml` that calls one by a final tag is `no`, `not replayed: runs in pipelines`; a call by commit stays refused |
+
+The lint asks for no signing, verifying, attesting or cache setting of a release call: they are the called workflow's. Beside such a call it also looks at every own job that holds `packages`, `id-token` or `attestations: write`, or runs a push command it knows (`id-token: write` with an `environment`, a cloud login, and Scorecard's job are not counted):
+
+- in the project's own `reusable-build.yml`, such a job asks for the provenance of that file: a job there signs, and every job that signs also verifies and attests. A job there that publishes without signing is **not** reported when another one signs;
+- in its own `reusable-chart-release.yml`, the job itself signs and verifies;
+- in every other file, the job itself signs, verifies and attests.
+
+A shell comment is no proof of signing or verifying.
+
+On a pull request, [`.github/shared-ci.txt`](../.github/shared-ci.txt) counts from the base: the `workflows` and `pins` jobs take it from there ([`scripts/ci/shared-ci-from-base.sh`](../scripts/ci/shared-ci-from-base.sh)), so a change of the name counts after its merge. A copy of this tree that runs its own shared CI:
+
+1. In one pull request, names it in `.github/shared-ci.txt`, in the four paths of [`.github/zizmor.yml`](../.github/zizmor.yml) and in [`.github/allowed-actions.txt`](../.github/allowed-actions.txt).
+2. In the next pull request, after that merge, calls it.
+
+A commit pushed to a fork of the shared repository looks like one of its own to these checks; only zizmor's online audit `impostor-commit` sees it. A release by the shared workflows is signed with their identity: what verifies the images (the deploy, the admission policy) must expect it.
 
 ---
 
