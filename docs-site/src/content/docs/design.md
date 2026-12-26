@@ -100,6 +100,7 @@ replace it on purpose.
 | [The signed chart](../../../../wiki/adr/0024-signed-chart-from-its-own-workflow.md) | Adopters verify the chart as they verify images, and a chart push failure must not hold back the deploys. |
 | [Renovate for updates](../../../../wiki/adr/0025-renovate-for-updates.md) | Dependabot cannot see pins in tab-separated files or Dockerfile arguments, and a seven-day wait lets the community catch bad releases. |
 | [Blocking pull request gates](../../../../wiki/adr/0026-blocking-pr-security-gates.md) | Most supply-chain controls run after a merge, so a vulnerable dependency or disallowed licence should be stopped in review. |
+| [Licence rules for finished images](../../../../wiki/adr/0051-licence-rules-for-finished-images.md) | Base images bring system packages under other licences, so each one is accepted by name, and a new one stops the release until someone has read its licence. |
 | [Frozen supply-chain scripts](../../../../wiki/adr/0028-frozen-supply-chain-scripts.md) | Each edit to these scripts risks a silent change to what the release claims, so they are frozen. |
 | [The weekly re-scan](../../../../wiki/adr/0037-weekly-rescan-scope.md) | Images collect new advisories after release, so a weekly scan of what runs avoids noise from unused old versions. |
 | [The read-only live-drift check](../../../../wiki/adr/0046-read-only-live-drift.md) | Hand edits go unnoticed until a deploy, so a weekly read-only check reports drift without write or secret access. |

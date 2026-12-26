@@ -8,3 +8,5 @@
 tests/supply_chain/fixtures/ci-hardening/parse-error/
 # Recorded output of the CI replay tests: several JSON values in one file.
 tests/scripts/fixtures/ci-replay/
+# Pods the Kyverno policy tests judge: only their image names count, and nothing deploys them.
+deploy/policies/tests/
