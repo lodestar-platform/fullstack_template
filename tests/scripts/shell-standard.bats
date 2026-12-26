@@ -31,7 +31,7 @@ OWNED_RUN="
   scripts/ci/deploy-verify.sh scripts/ci/drift-render.sh scripts/ci/frontend-deployment-id-check.sh
   scripts/ci/grype-findings.sh scripts/ci/hadolint.sh scripts/ci/hook-run.sh scripts/ci/image-checks-local.sh
   scripts/ci/image-checks.sh scripts/ci/kind-forward.sh scripts/ci/kubeconform.sh scripts/ci/lighthouse-assert.sh scripts/ci/local-loop-check.sh
-  scripts/ci/mask-derived.sh scripts/ci/nested-actions-check.sh scripts/ci/oasdiff.sh scripts/ci/playwright-deps.sh
+  scripts/ci/mask-derived.sh scripts/ci/nested-actions-check.sh scripts/ci/oasdiff.sh scripts/ci/playwright-deps.sh scripts/ci/shared-ci-from-base.sh
   scripts/ci/preview-cleanup.sh scripts/ci/prod-environment-gate.sh scripts/ci/release-name.sh scripts/ci/remove-astro-check.sh scripts/ci/render-floor.sh scripts/ci/rescan-scan.sh scripts/ci/retry.sh
   scripts/ci/rules-test.sh scripts/ci/run-bats.sh scripts/ci/shell-lint.sh scripts/ci/squawk.sh scripts/ci/tasks.sh
   scripts/ci/stop-stack.sh scripts/ci/yamllint-values.sh

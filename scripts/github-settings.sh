@@ -92,7 +92,7 @@ PRINT_ALLOWLIST=0
 # actions call; no workflow names them, so they are listed here, each as its full path (a subpath action as owner/repo/sub).
 # Keep it in step with the pins:
 # scripts/ci/nested-actions-check.sh (the pins job) fails when a pinned wrapper calls an action that is missing.
-# A workflow of another repository (a shared one, called by commit) runs actions that no line here names: once a
+# A workflow of another repository (a shared one, called by commit, or the shared CI's by a final tag) runs actions that no line here names: once a
 # workflow calls one, the patterns of .github/allowed-actions.txt are listed too.
 #   actions/attest   called by actions/attest-build-provenance and actions/attest-sbom
 NESTED_ACTIONS=(actions/attest)
@@ -101,7 +101,11 @@ allowlist() {
     grep -rhoE '^[[:space:]-]*uses:[[:space:]]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?@' "${REPO_ROOT}/.github/workflows" "${REPO_ROOT}/.github/actions" 2>/dev/null |
       sed -E 's/^[[:space:]-]*uses:[[:space:]]*//; s/@$//' || true
     printf '%s\n' "${NESTED_ACTIONS[@]}"
-    if grep -rqE '^[[:space:]-]*uses:[[:space:]]*[^.[:space:]][^[:space:]]*/\.github/workflows/[^[:space:]]+@[0-9a-f]{40}' \
+    local n='(0|[1-9][0-9]*)' call='^[[:space:]-]*uses:[[:space:]]*' shared
+    shared="$(grep -xE '[A-Za-z0-9_-]+/[A-Za-z0-9_-]+' "${REPO_ROOT}/.github/shared-ci.txt" 2>/dev/null)" ||
+      shared='no shared CI'
+    if grep -rqE -e "${call}"'[^.[:space:]][^[:space:]]*/\.github/workflows/[^[:space:]]+@[0-9a-f]{40}' \
+      -e "${call}${shared}/\.github/workflows/[^[:space:]@]+@v${n}\.${n}\.${n}([[:space:]]|\$)" \
       "${REPO_ROOT}/.github/workflows" 2>/dev/null; then
       sed -nE 's|^([A-Za-z0-9_-][A-Za-z0-9_./-]*)@\*$|\1|p' "${REPO_ROOT}/.github/allowed-actions.txt" 2>/dev/null || true
     fi

@@ -1,0 +1,4 @@
+# The repository of the shared CI. The checks take a job's call of its offered workflows by a final tag: the hardening
+# lint, scripts/ci/nested-actions-check.sh, scripts/ci-replay.sh and scripts/github-settings.sh read the name here, the
+# one place beside zizmor.yml and allowed-actions.txt. A test pins it: another repository or a fork is refused.
+lodestar-platform/pipelines

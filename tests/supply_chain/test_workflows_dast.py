@@ -169,4 +169,5 @@ def test_zizmor_ignores_dangerous_triggers_for_dast_only() -> None:
     rules = load(REPO / ".github" / "zizmor.yml")["rules"]
     assert rules["dangerous-triggers"] == {"ignore": ["dast.yml"]}
     assert {n for n, c in rules.items() if c.get("disable")} == {"self-repository"}
-    assert set(rules) == {"self-repository", "dangerous-triggers"}
+    # unpinned-uses takes tags for the shared CI's workflows alone (test_shared_callers.py).
+    assert set(rules) == {"self-repository", "dangerous-triggers", "unpinned-uses"}
