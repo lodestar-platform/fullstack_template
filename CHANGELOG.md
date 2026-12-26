@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [5.1.1] — 2026-12-26
+
 ### Changed
 
 - **The OpenBao store example has a new layout** ([OpenBao](wiki/security.md#openbao)): the KV v2 engine `apps`, a role and policy `app-<service>-<env>` per namespace (`-db` for a database namespace) and the server `https://openbao-active.openbao.svc:8200`. **When adopting:** a store made from the old example keeps working as long as you keep your copy of its file; to move it, put the values under `apps`, make the new roles, then apply the new file with your role.
