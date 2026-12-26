@@ -7,7 +7,7 @@ Nobody types a version. It is worked out from the pull request titles, and one p
 
 You do three things: merge that pull request, approve production, and publish the draft. The rest runs by itself.
 
-1. **Titles decide the version.** Each pull request title is a Conventional Commit, checked by `pr-title.yml`; its type picks
+1. **Titles decide the version.** Each pull request title is a Conventional Commit, checked in CI; its type picks
    the next version, and a breaking change moves the major one.
 2. **You merge the release pull request.** On each push to `main`, release-please rebuilds one pull request with the next
    version, and the workflow writes the new block of `CHANGELOG.md` on its branch. If `[Unreleased]` is empty, this pull request's checks fail

@@ -302,9 +302,8 @@ def test_pull_request_paths_map_to_the_pins_output(
     [
         (
             "wiki/ci-cd.md",
-            ["frontend-astro", "frontend_astro", "reusable-frontend-astro.yml", "directory"],
+            ["frontend-astro", "frontend_astro", "directory"],
         ),
-        ("wiki/github-repository-settings.md", ["frontend-astro"]),
         ("wiki/make-targets.md", ["frontend-astro"]),
         ("wiki/api-reference.md", ["frontend-astro/src/lib/api/"]),
         ("wiki/frontend-architecture.md", ["frontend-astro"]),

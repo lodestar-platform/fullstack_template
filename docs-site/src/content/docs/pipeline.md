@@ -36,7 +36,7 @@ flowchart LR
 - **Advisory jobs warn, never block:** the live full-stack suite, the advisory scanners and the optional AI review.
 - **A job can run on your machine first.** `make ci-replay JOB=<job>` replays a CI job locally with act.
   [Replay a CI job locally](../../../../wiki/ci-cd.md#replay-a-ci-job-locally) also says what a replay cannot show.
-- **The title is the commit.** Merges are squash only, so `pr-title.yml` holds the title to a Conventional Commit,
+- **The title is the commit.** Merges are squash only, so the shared CI holds the title to a Conventional Commit,
   which release-please reads later.
 
 ## On main

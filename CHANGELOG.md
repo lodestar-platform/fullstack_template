@@ -13,6 +13,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **What the shared CI reads is in the project:** `kind_suites` and `live_suites` in `project.yaml`, `.github/changes.yml` and the make targets `ci-kind-deploy`, `ci-live-nextjs`, `ci-live-astro`, `ci-frontend-guards` and `ci-docs-guards` ([The task interface](wiki/ci-cd.md#the-task-interface)). `scripts/ci/live-suite.sh` starts the stack, runs the live suites and stops it. No workflow of the template changes. **When adopting:** nothing to do; if you removed the static frontend, leave out its rows, its filter and `ci-live-astro` ([Removing Astro](wiki/frontend-choice.md#removing-astro)).
 
+### Changed
+
+- **Breaking: the CI checks are the shared CI's.** `ci.yml` and `security.yml` call `lodestar-platform/pipelines` at one pinned commit; the jobs that ran the same checks here, `pr-title.yml` and the reusable backend, frontend, kind and live workflows are removed. `CI OK` stays the one required check; `PR title (Conventional Commits)` is no longer one, and the repository variable `CODE_SECURITY` is no longer read. The licence exceptions of the dependency review are in `.github/dependency-review-exceptions.txt`.
+
+  **Upgrading:** before the merge, allow `lodestar-platform/pipelines` in the repository's Actions settings and remove the required check `PR title (Conventional Commits)`: run `scripts/github-settings.sh` with `--apply` from the upgraded tree. Delete `CODE_SECURITY` from your vars-file, or the script stops with "unknown variable"; a private copy without GitHub code security now fails the dependency review and needs a gate override ([the shared CI](wiki/ci-cd.md#the-shared-ci)). If you changed a removed workflow, move your own steps to a job or workflow of your own (and into the `needs` of `CI OK` if it must block), or set the shared CI's input or override for it.
+
 ## [5.2.0] — 2026-12-26
 
 ### Added

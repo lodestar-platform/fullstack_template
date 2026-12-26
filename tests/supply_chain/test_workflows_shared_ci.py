@@ -61,10 +61,39 @@ def test_the_weekly_and_manual_security_run_has_the_production_gates() -> None:
     assert wf["jobs"]["security"]["with"] == {"required-advisory-scanners": False}
 
 
-def test_the_dependency_review_exceptions_name_packages_without_versions() -> None:
+def test_dependency_review_exempts_only_the_decided_packages() -> None:
     path = REPO / ".github" / "dependency-review-exceptions.txt"
     entries = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln and ln[0] != "#"]
-    assert entries
+    assert len(entries) == len(set(entries)), "no duplicates"
     for entry in entries:
-        assert re.fullmatch(r"pkg:(npm|golang)/[A-Za-z0-9%./_-]+", entry), entry  # no version
-    assert len(entries) == len(set(entries))
+        assert re.fullmatch(r"pkg:(npm|golang)/[a-z0-9%./-]+", entry), entry  # no version, no "*"
+    assert set(entries) == {
+        "pkg:golang/github.com/alecthomas/chroma/v2",
+        "pkg:golang/github.com/zeebo/blake3",
+        "pkg:golang/golang.org/x/crypto",
+        "pkg:golang/golang.org/x/net",
+        "pkg:golang/golang.org/x/sys",
+        "pkg:golang/golang.org/x/time",
+        "pkg:golang/howett.net/plist",
+        "pkg:npm/%40img/sharp-libvips-darwin-arm64",
+        "pkg:npm/%40img/sharp-libvips-darwin-x64",
+        "pkg:npm/%40img/sharp-libvips-linux-arm",
+        "pkg:npm/%40img/sharp-libvips-linux-arm64",
+        "pkg:npm/%40img/sharp-libvips-linux-ppc64",
+        "pkg:npm/%40img/sharp-libvips-linux-riscv64",
+        "pkg:npm/%40img/sharp-libvips-linux-s390x",
+        "pkg:npm/%40img/sharp-libvips-linux-x64",
+        "pkg:npm/%40img/sharp-libvips-linuxmusl-arm64",
+        "pkg:npm/%40img/sharp-libvips-linuxmusl-x64",
+        "pkg:npm/%40img/sharp-wasm32",
+        "pkg:npm/%40img/sharp-win32-arm64",
+        "pkg:npm/%40img/sharp-win32-ia32",
+        "pkg:npm/%40img/sharp-win32-x64",
+        "pkg:npm/argparse",
+        "pkg:npm/caniuse-lite",
+        "pkg:npm/parse-statements",
+        "pkg:npm/spdx-exceptions",
+        "pkg:npm/uri-js",
+        "pkg:npm/vscode-css-languageservice",
+        "pkg:npm/vscode-html-languageservice",
+    }
