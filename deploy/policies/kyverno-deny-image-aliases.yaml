@@ -1,8 +1,10 @@
 # Closes the alias spellings of this repository's registry path.
 #
-# The signature policy matches the image string literally, so a port (ghcr.io:443) or a different
-# case (GHCR.io, a mixed-case path) pulls the same image without being verified. This policy
-# denies those spellings and leaves the canonical lowercase name to the signature policy.
+# The signature policy matches a container's image string literally, so any port (ghcr.io:443), a
+# trailing dot, a different case or the old host docker.pkg.github.com pulls the same image without
+# being verified. This policy denies those spellings, and every image of the path that a volume
+# mounts, as no policy verifies those. It is the alias policy of the shared CI's generator, so both
+# change together.
 #
 # Render the placeholders in angle brackets with scripts/render-admission-policy.sh before
 # applying; see wiki/admission-control.md.
@@ -38,11 +40,17 @@ spec:
         object.spec.containers.map(c, c.image) +
         object.spec.?initContainers.orValue([]).map(c, c.image) +
         object.spec.?ephemeralContainers.orValue([]).map(c, c.image)
+    - name: volumes
+      expression: >-
+        object.spec.?volumes.orValue([]).filter(v, v.?image.?reference.orValue('') != '').map(v, v.image.reference)
+    - name: ours
+      expression: >-
+        (variables.images + variables.volumes).filter(i, i.lowerAscii().matches(r'^(ghcr\.io|docker\.pkg\.github\.com)\.?(:[0-9]+)?/<owner>/<repo>/'))
   validations:
-    - expression: >-
-        variables.images.all(i,
-        i.startsWith('ghcr.io/<owner>/<repo>/') ||
-        !i.lowerAscii().replace('ghcr.io:443/', 'ghcr.io/').startsWith('ghcr.io/<owner>/<repo>/'))
+    - expression: "!variables.volumes.exists(i, i in variables.ours)"
       message: >-
-        Use the canonical lowercase image name ghcr.io/<owner>/<repo>/...; a port or a different
-        case would skip signature verification.
+        an image below ghcr.io/<owner>/<repo>/ is mounted as a volume, where it is not verified (wiki/admission-control.md)
+    - expression: >-
+        variables.images.all(i, !(i in variables.ours) || i.startsWith('ghcr.io/<owner>/<repo>/'))
+      message: >-
+        use the lowercase image name ghcr.io/<owner>/<repo>/...; a port or another case would skip verification (wiki/admission-control.md)

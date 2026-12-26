@@ -44,9 +44,12 @@ shared="$(grep -v '^#' "${root}/.github/shared-ci.txt" 2>/dev/null)" || shared="
   exit 1
 }
 shared_escaped="${shared//./\\\\.}"
+# The alias policy matches the path inside a regexp: there, too, each dot is escaped.
+lower_escaped="${lower//./\\\\.}"
 out=""
 for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
   part="$(sed \
+    -e "s|?/<owner>/<repo>/|?/${lower_escaped}/|g" \
     -e "s|github\\\\.com/<Owner>/<Repo>/|github\\\\.com/${escaped}/|g" \
     -e "s|github\\\\.com/<shared-ci>/|github\\\\.com/${shared_escaped}/|g" \
     -e "s|<Owner>/<Repo>|${slug}|g" \

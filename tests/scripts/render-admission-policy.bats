@@ -22,6 +22,7 @@ expected() {
   for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
     c="$(<"${POL}/${f}")"
     c="${c//'github\.com/<Owner>/<Repo>/'/'github\.com/My-Org/Re\.po-x/'}"
+    c="${c//'?/<owner>/<repo>/'/'?/my-org/re\.po-x/'}"
     c="${c//'<Owner>/<Repo>'/My-Org/Re.po-x}"
     c="${c//'<owner>/<repo>'/my-org/re.po-x}"
     c="${c//'<shared-ci>'/${SHARED}}"
@@ -70,6 +71,11 @@ expected() {
   run bash "${SCRIPT}" "${SLUG}"
   grep -qF 'glob: ghcr.io/my-org/re.po-x/*' <<<"${output}"
   run ! grep -q 'ghcr.io/My-Org' <<<"${output}"
+}
+
+@test "the alias policy's pattern escapes the dot of the repository" {
+  run bash "${SCRIPT}" "${SLUG}"
+  grep -qF '(:[0-9]+)?/my-org/re\.po-x/' <<<"${output}"
 }
 
 @test "-h and --help print the usage on stdout and exit 0" {

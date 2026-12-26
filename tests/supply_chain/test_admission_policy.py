@@ -139,6 +139,8 @@ EXPECTED_VERIFY_SPEC: dict[str, Any] = {
     "validations": validations(),
 }
 
+IMAGE_PATH = "<owner>/<repo>"
+ALIAS_PATTERN = rf"^(ghcr\.io|docker\.pkg\.github\.com)\.?(:[0-9]+)?/{IMAGE_PATH}/"
 EXPECTED_ALIAS_SPEC: dict[str, Any] = {
     "validationActions": ["Deny"],
     "failurePolicy": "Fail",
@@ -151,20 +153,40 @@ EXPECTED_ALIAS_SPEC: dict[str, Any] = {
                 "object.spec.?initContainers.orValue([]).map(c, c.image) + "
                 "object.spec.?ephemeralContainers.orValue([]).map(c, c.image)"
             ),
-        }
+        },
+        {
+            "name": "volumes",
+            "expression": (
+                "object.spec.?volumes.orValue([])"
+                ".filter(v, v.?image.?reference.orValue('') != '').map(v, v.image.reference)"
+            ),
+        },
+        {
+            "name": "ours",
+            "expression": (
+                "(variables.images + variables.volumes)"
+                f".filter(i, i.lowerAscii().matches(r'{ALIAS_PATTERN}'))"
+            ),
+        },
     ],
     "validations": [
         {
+            "expression": "!variables.volumes.exists(i, i in variables.ours)",
+            "message": (
+                f"an image below ghcr.io/{IMAGE_PATH}/ is mounted as a volume, where it is not"
+                " verified (wiki/admission-control.md)"
+            ),
+        },
+        {
             "expression": (
-                "variables.images.all(i, i.startsWith('ghcr.io/<owner>/<repo>/') || "
-                "!i.lowerAscii().replace('ghcr.io:443/', 'ghcr.io/')"
-                ".startsWith('ghcr.io/<owner>/<repo>/'))"
+                "variables.images.all(i, !(i in variables.ours) || "
+                f"i.startsWith('ghcr.io/{IMAGE_PATH}/'))"
             ),
             "message": (
-                "Use the canonical lowercase image name ghcr.io/<owner>/<repo>/...; a port or a"
-                " different case would skip signature verification."
+                f"use the lowercase image name ghcr.io/{IMAGE_PATH}/...; a port or another case"
+                " would skip verification (wiki/admission-control.md)"
             ),
-        }
+        },
     ],
 }
 

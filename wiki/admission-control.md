@@ -7,7 +7,7 @@ adapt, not something the chart installs.
 | Policy | Kind | Does |
 |---|---|---|
 | `kyverno-verify-images.yaml` | `ImageValidatingPolicy` | Verifies signature, provenance, SBOM and gate statements of `ghcr.io/<owner>/<repo>/*` |
-| `kyverno-deny-image-aliases.yaml` | `ValidatingPolicy` | Denies alias spellings of that path, which the first policy would not match |
+| `kyverno-deny-image-aliases.yaml` | `ValidatingPolicy` | Denies alias spellings of that path (another case, any port, a trailing dot, `docker.pkg.github.com`), which the first policy would not match, and mounting an image of it as a volume |
 
 ## Render before applying
 

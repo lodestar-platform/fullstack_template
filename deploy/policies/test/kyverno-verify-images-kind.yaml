@@ -3,6 +3,10 @@
 # ephemeral cosign key (the test writes it over <public-key>) with no transparency log, the images are
 # those of the test's own registry, and only the test's namespace is matched.
 # tests/supply_chain/test_admission_policy.py keeps every other field equal to the production policy.
+#
+# One key stands for both attestors, so this test proves no accept path of the `platform` attestor. The
+# evidence that a signed image with its statements is admitted is policy/tests/kind-proof.sh in the
+# shared CI's repository (.github/shared-ci.txt).
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy
 metadata:

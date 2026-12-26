@@ -57,3 +57,23 @@ results:
       - ephemeral-alias
     kind: Pod
     result: fail
+  - policy: deny-image-aliases
+    resources:
+      - port-5000
+    kind: Pod
+    result: fail
+  - policy: deny-image-aliases
+    resources:
+      - trailing-dot
+    kind: Pod
+    result: fail
+  - policy: deny-image-aliases
+    resources:
+      - old-registry
+    kind: Pod
+    result: fail
+  - policy: deny-image-aliases
+    resources:
+      - image-volume
+    kind: Pod
+    result: fail
