@@ -66,6 +66,7 @@ The threat model, which several of these decisions serve, is in [Threat model](.
 | [0048](./0048-replay-ci-with-act.md) | A CI job is replayed on your computer with act, in a local image | Accepted | `scripts/ci-replay.sh` plans and runs one job with `act`, with no Docker socket, no credential, nothing mounted and a pinned image built locally; `images` and `kind` stay out; only `passed` and `skipped` are green. |
 | [0049](./0049-small-caddy-build-for-the-static-frontend.md) | Our own small Caddy build serves the static frontend | Accepted | Caddy is compiled from a pinned `go.mod` with only the file server, headers, rewrite, precompressed files and logging, so it cannot proxy; the site's build writes its JSON configuration, including the CSP with the hash of every allowed inline block |
 | [0050](./0050-identity-free-code.md) | A project's identity stays out of the code | Accepted | Fixed internal names; identity in `project.yaml`, the environment values and the repository's settings; code names change in 5.0 |
+| [0051](./0051-licence-rules-for-finished-images.md) | Licence rules for finished images | Accepted | Base-image packages by exact name; a found licence must be on the list |
 
 A status is **Accepted** (in force; a note may follow, such as "not yet implemented"), **Deferred** (considered and
 postponed, with the conditions to revisit) or **Superseded** (replaced; it names the ADR that replaced it).

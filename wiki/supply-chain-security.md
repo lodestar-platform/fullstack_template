@@ -165,6 +165,10 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 | `argparse`, `uri-js` (npm) | Python-2.0; BSD-2-Clause with BSD-2-Clause-Views | permissive; development tools of `frontend-astro/` | the same list, decided 2026-12-23 by the owner |
 | `caniuse-lite`, `vscode-css-languageservice`, `vscode-html-languageservice` (npm) | CC-BY-4.0 (data and docs), CC-BY-SA-2.5 (docs), MIT | development tools of `frontend-astro/` that no image carries | the same list, decided 2026-12-23 by the owner |
 | `parse-statements`, `spdx-exceptions` (npm) | MIT (GitHub reports it as "JSON AND MIT"); CC-BY-3.0 (a list of names) | development tools of `frontend-nextjs/` (both come with `eslint-plugin-jsdoc`) that no image carries | the same list, decided 2026-12-23 by the owner |
+| 38 Debian packages of the base images (`libc6`, `ca-certificates` and others) | GPL and LGPL families, or a text the scanner cannot name | the operating system under the service, not its own code; whoever ships the image still owes what those licences ask for | `ignore-packages` in `infra/security/grant.yaml`, decided 2026-12-26 by the owner ([ADR-0051](./adr/0051-licence-rules-for-finished-images.md)) |
+| `@img/sharp-libvips-linux-x64`, `-arm64` in a finished image | LGPL-3.0-or-later | as in the first row | the same list, decided 2026-12-26 by the owner |
+
+A package without a licence in the SBOM passes the image check and is listed as unlicensed in the licence report.
 
 Every new exception needs the owner's decision, an exact package list (no wildcard, no version) and its line in `test_dependency_review_exempts_only_the_decided_packages`. The shared CI reads the file from a pull request's base, so an exception counts after its merge.
 
