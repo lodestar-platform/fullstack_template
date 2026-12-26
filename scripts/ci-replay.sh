@@ -18,8 +18,8 @@
 #   no       a replay cannot run it (it needs Docker, or only sums up the others, or the filter script answers it)
 #   skipped  its condition is false for this change; WHY is the condition
 #
-# A job that calls a workflow of the shared CI (.github/shared-ci.txt) by a final tag vX.Y.Z is `no`, with the WHY
-# `not replayed: runs in pipelines`. Nothing of it is fetched or run.
+# A job that calls a workflow of the shared CI (.github/shared-ci.txt) by a final tag vX.Y.Z or a full commit is `no`,
+# with the WHY `not replayed: runs in pipelines`. Nothing of it is fetched or run.
 #
 # plan starts no container and needs no image. act's dry run (-n) judges every condition, on a copy of ci.yml whose steps are
 # emptied and whose `changes` job holds the answers of scripts/ci/changes.sh. Both files are read from a throwaway clone at the
@@ -66,7 +66,7 @@
 #
 # Safety: workflow files can come from someone else's pull request. plan and run refuse a job (exit 2, or no in the plan) whose
 # `uses` is not a string, or is not `./.github/workflows/NAME` with a plain NAME (a call of another repository,
-# owner/repo/path@ref, is refused: act would fetch it and run it unchecked; the shared CI by a final tag is `no`, above), a ci.yml or called workflow that is not a regular
+# owner/repo/path@ref, is refused: act would fetch it and run it unchecked; the shared CI by a final tag or a commit is `no`, above), a ci.yml or called workflow that is not a regular
 # file in the merge commit (a link), one with a merge key `<<` anywhere (yq, jq and act read it in different ways), a job of a
 # called workflow that calls another workflow, a container or services that is one fromJSON, and any `volumes` of a container or
 # service. Only what is known to be harmless is allowed in `options`: words of the form --health-NAME VALUE or --health-NAME=VALUE,
@@ -199,7 +199,8 @@ UNSAFE_ENV=(
 )
 
 # Jobs of ci.yml that a local replay cannot run, with the reason (shown in the plan). Each name must be a job of ci.yml, or
-# CALLER/JOB of a reusable workflow it calls: a group run leaves that job out.
+# CALLER/JOB of a reusable workflow it calls: a group run leaves that job out. A name the ci.yml does not have matches
+# nothing: the heavy jobs live in the shared CI now, and tests/scripts/fixtures/ci-replay still holds them.
 NO_TABLE=(
   "changes|answered by scripts/ci/changes.sh, not run"
   "renovate|starts the Renovate container (Docker)"
@@ -216,13 +217,13 @@ HOSTED_RE='github/codeql-action/[A-Za-z-]+|actions/dependency-review-action'
 
 # The shared CI runs in its own repository: act 0.2.99 reads only ./PATH, docker:// and OWNER/REPO[/PATH]@REF, and those
 # workflows use `$/` and call each other. So a job of ci.yml that calls one is not replayed: nothing is fetched and act
-# never gets the call. Only a final tag vX.Y.Z of an offered workflow is read so; infra/security/ci_hardening_lint.py holds
+# never gets the call. Only a final tag vX.Y.Z or a full commit of an offered workflow is read so; infra/security/ci_hardening_lint.py holds
 # the list (SHARED_WORKFLOWS), and a test compares this copy. The job id must be a plain one, or the call is refused.
 SHARED_REPOSITORY="$(grep -xE '[A-Za-z0-9_-]+/[A-Za-z0-9_-]+' "${REPO_ROOT}/.github/shared-ci.txt" 2>/dev/null)" ||
   SHARED_REPOSITORY='no shared CI'
 SHARED_WORKFLOWS='reusable-ci|reusable-build-sign-attest|reusable-chart-release|reusable-override-report'
 SHARED_NUMBER='(0|[1-9][0-9]*)'
-SHARED_CALL_RE="^${SHARED_REPOSITORY}/\\.github/workflows/(${SHARED_WORKFLOWS})\\.yml@v${SHARED_NUMBER}\\.${SHARED_NUMBER}\\.${SHARED_NUMBER}\\z"
+SHARED_CALL_RE="^${SHARED_REPOSITORY}/\\.github/workflows/(${SHARED_WORKFLOWS})\\.yml@(v${SHARED_NUMBER}\\.${SHARED_NUMBER}\\.${SHARED_NUMBER}|[0-9a-f]{40})\\z"
 SHARED_REASON="not replayed: runs in pipelines"
 
 # The jobs of the plan workflow keep these keys only; every other key is dropped.

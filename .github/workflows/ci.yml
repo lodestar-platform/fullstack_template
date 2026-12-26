@@ -1,15 +1,15 @@
 name: CI
 
 on:
-  # labeled and unlabeled re-run the whole workflow (every job runs as on any other pull request event): the
-  # api-compat job reads the breaking-change label, and a label change must never leave the test jobs out of
-  # `CI OK`. No job's `if:` looks at the event action; the jobs look at whether the pull request is merged into the
+  # labeled and unlabeled re-run the whole workflow (every job runs as on any other pull request event): the shared
+  # CI reads the breaking-change label, and a label change must never leave a check out of `CI OK`. edited covers a
+  # new title (the shared title gate) and a new base branch. No job's `if:` looks at the event action; the jobs look at whether the pull request is merged into the
   # default branch: a label change on one runs nothing (a skipped `CI OK` passes a required check, and nothing is left
   # to gate). One merged into another branch still runs: its head commit may be another pull request's head, and
   # required checks are per commit. Residual: a pull request merged to the default branch, then reverted, then a
   # new pull request from the same head; a label on the MERGED pull request then runs nothing, so that head's `CI OK` is skipped. (`==` ignores case, so a base branch named `Main` counts as the default branch too.)
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [main]
     tags: ["v*"]
@@ -33,13 +33,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      frontend_astro: ${{ steps.filter.outputs.frontend_astro }}
-      pins: ${{ steps.filter.outputs.pins }}
-      images: ${{ steps.filter.outputs.images }}
-      kind: ${{ steps.filter.outputs.kind }}
-      docs: ${{ steps.filter.outputs.docs }}
       renovate: ${{ steps.filter.outputs.renovate }}
       loop: ${{ steps.filter.outputs.loop }}
     steps:
@@ -60,41 +53,17 @@ jobs:
           scripts/ci/retry.sh 3 5 60 git fetch --no-tags --depth=1 origin "$BASE_SHA" "$HEAD_SHA"
           scripts/ci/changes.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
-  backend:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
+  # The checks a project shares with the others: the shared CI, pinned to one commit (wiki/ci-cd.md#the-shared-ci). It plans
+  # its gates from project.yaml and .github/changes.yml and ends with a `CI OK` of its own (`shared / CI OK`).
+  # security-events: write reaches only its jobs that upload findings to code scanning.
+  shared:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     permissions:
       contents: read
-    uses: ./.github/workflows/reusable-backend.yml
-
-  # The OpenAPI drift check runs when either side changed, because schema changes come from the backend.
-  frontend:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-frontend.yml
+      security-events: write
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@310e92e64d981bffd729223c094c21b4abf21b05 # v0.0.0
     with:
-      frontend-changed: ${{ needs.changes.outputs.frontend == 'true' }}
-
-  # The static Astro site. The OpenAPI drift check (in the frontend job) covers its copy of the API types too.
-  frontend-astro:
-    needs: changes
-    if: needs.changes.outputs.frontend_astro == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-frontend-astro.yml
-
-  # Blocking. A pull request checks only the pin rows it changed, and only when a pin file or the refresh script
-  # changed; main and the weekly pins-drift.yml check every row. Red after a version bump by design: run `make pins-refresh`.
-  pins:
-    needs: changes
-    if: needs.changes.outputs.pins == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-pins.yml
-    with:
-      base-sha: ${{ github.event.pull_request.base.sha }}
+      unsigned-base-images: infra/security/local/unsigned-base-images.tsv
 
   # Renovate's own validator on renovate.json5, then a read-only lookup of the Dockerfiles' dependencies (scripts/renovate-local.sh).
   renovate:
@@ -119,46 +88,11 @@ jobs:
           RENOVATE_GITHUB_COM_TOKEN: ${{ github.token }}
         run: PATH="$PWD/.tools/bin:$PATH" bash scripts/ci/retry.sh 2 30 300 bash scripts/renovate-local.sh dry-run --include 'Dockerfile.*' --strict
 
-  # Always runs (no paths gate): lints and renders the chart for every values file.
-  chart:
+  # The tests that read every tracked file (marked tree_wide) run here, on every event, because no path filter can cover
+  # them. They are the template's own: the shared CI does not run them.
+  tree-wide:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-chart.yml
-
-  # The documentation site's strict build and axe scan (docs-site/, ADR-0041); docs-site.yml deploys it from main.
-  docs-site:
-    needs: changes
-    if: needs.changes.outputs.docs == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-docs-site.yml
-
-  # The full stack runs when either side changed; it is advisory on pull requests and blocking on main and tags.
-  # It waits for the gates above, but a skipped gate does not stop it. A backend change runs it for both frontends;
-  # a change to one frontend runs only that frontend's suites.
-  live:
-    needs: [changes, backend, frontend, frontend-astro]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.frontend_astro == 'true') }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-live.yml
-    with:
-      nextjs: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' }}
-      astro: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend_astro == 'true' }}
-
-  # Always runs (no paths gate). The grants are the union of what security.yml's jobs need.
-  security:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    permissions:
-      contents: read
-      security-events: write  # upload SARIF to code scanning
-      actions: read  # code scanning reads workflow run metadata
-    uses: ./.github/workflows/security.yml
-
-  repo:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    name: Shell, secrets and security tests
+    name: Tree-wide guards
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -172,7 +106,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools
-          key: tools-repo-shellcheck-shfmt-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
+          key: tools-tree-wide-shellcheck-shfmt-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
       - name: Install the pinned tools
         run: |
           scripts/tools.sh install shellcheck shfmt bats yq kyverno squawk oasdiff lychee helm4 promtool jq mise
@@ -181,121 +115,10 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools
-          key: tools-repo-shellcheck-shfmt-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
-      - name: Shellcheck
-        run: bash scripts/ci/shell-lint.sh
-      - name: Secret templates
-        run: bash scripts/ci/check-secrets.sh
-      # Blocking: every file link and #anchor in the tracked Markdown resolves (lychee.toml: offline, no cache).
-      - name: Doc links (lychee, offline)
-        run: make docs-links
-      - name: Setup guide shell blocks paste safely (zsh and bash)
-        run: make docs-shell-lint
-      - name: Security runner tests
-        run: |
-          LIB_TS=0 scripts/ci/run-bats.sh infra/security/local/tests/
-          scripts/ci/run-bats.sh tests/scripts/
-      - name: Admission policy tests
-        run: kyverno test deploy/policies --require-tests
-      # The tests that read every tracked file (marked tree_wide) run here, on every event, because no path filter can cover them.
+          key: tools-tree-wide-shellcheck-shfmt-bats-yq-kyverno-squawk-oasdiff-lychee-helm4-promtool-jq-mise-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
       - uses: ./.github/actions/setup-backend
       - name: Tree-wide guards
         run: .venv/bin/python -m pytest -p no:cacheprovider -m tree_wide
-
-  # Blocking, always runs: every tracked Dockerfile through the pinned hadolint (scripts/tools.sh).
-  hadolint:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    name: Dockerfile lint (hadolint)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # One cache per job: the jobs install different tools, so a shared key would let the first save win. Restored everywhere, saved only from a push to main.
-      - id: tools-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools
-          key: tools-hadolint-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
-      - name: Install hadolint
-        run: |
-          scripts/tools.sh install hadolint
-          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .tools
-          key: tools-hadolint-${{ runner.os }}-${{ hashFiles('tools/pins.tsv', 'mise.toml', 'mise.lock') }}
-      - name: hadolint
-        run: bash scripts/ci/hadolint.sh
-
-  # Blocking. Compares the committed OpenAPI snapshot with the merge commit's first parent, the base (scripts/ci/oasdiff.sh) and fails on a
-  # breaking change unless the pull request carries the `breaking-change` label. Only users with triage permission
-  # or above can add a label (wiki/api-lifecycle.md). On a push the script skips with a summary line.
-  api-compat:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    name: API compatibility (oasdiff)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      # fetch-depth 2: on a pull request the checkout is the merge commit, and its first parent is the base snapshot.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Install oasdiff and the pinned jq
-        run: |
-          scripts/tools.sh install oasdiff jq
-          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
-      - name: Compare the OpenAPI snapshot with the base branch
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BREAKING_CHANGE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'breaking-change') }}
-        run: bash scripts/ci/oasdiff.sh
-
-  # Blocking, always runs (no paths gate): the hardening lint, actionlint and zizmor over .github/.
-  workflows:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    name: Workflow hardening
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      # fetch-depth 2: on a pull request the merge commit's first parent is the base (the shared CI's name).
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Take the shared CI's name from the base
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: scripts/ci/shared-ci-from-base.sh
-      # shellcheck too: actionlint runs the one on PATH over every `run:` block, and the image's own is older than the pin.
-      - name: Install actionlint, shellcheck and zizmor
-        run: |
-          scripts/tools.sh install actionlint shellcheck zizmor
-          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
-      # PyYAML for the lint comes from a hashed venv; its bin goes on PATH for this one command only (never GITHUB_PATH).
-      - name: Install PyYAML for the hardening lint
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pyyaml"
-          "$RUNNER_TEMP/pyyaml/bin/pip" install --quiet --require-hashes --no-deps -r tools/requirements/pyyaml.txt
-      - name: CI hardening lint
-        run: PATH="$RUNNER_TEMP/pyyaml/bin:$PATH" infra/security/check-ci-hardening.sh
-      - name: actionlint
-        run: actionlint
-      # The read-only token turns on zizmor's online audits (impostor commits, known-vulnerable actions).
-      - name: zizmor
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          zizmor .github/
 
   # Blocking, always runs, and checks the template only: a copy of this tree adopted by infra/adapt/adopt.sh
   # (scripts/ci/adopted-copy.sh) passes its own suites, so an adopter's first CI run is green. In an adopted
@@ -452,90 +275,6 @@ jobs:
           pnpm test
           pnpm run build
 
-  # Blocking on pull requests. Plans the image matrix with the same helper the release uses; the images job below
-  # builds each image locally and checks its structure. A push to main and a v* tag skip both: the release build
-  # (reusable-build.yml) checks the pushed image by digest instead.
-  image-plan:
-    name: Plan the image checks
-    needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.images == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      platform_matrix: ${{ steps.plan.outputs.platform_matrix }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The helper imports PyYAML and this job has no setup-python; a hashed venv supplies it.
-      - name: Install PyYAML for the matrix helper
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pyyaml"
-          "$RUNNER_TEMP/pyyaml/bin/pip" install --quiet --require-hashes --no-deps -r tools/requirements/pyyaml.txt
-      # A pull request checks linux/amd64 only, whatever vars.BUILD_ARM64 says; the release path checks arm64 natively.
-      - name: Render the matrix
-        id: plan
-        env:
-          BUILD_ARM64: "false"
-        run: |
-          matrix="$("$RUNNER_TEMP/pyyaml/bin/python" .github/scripts/container_matrix.py --matrix | head -n 1)"
-          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
-
-  # Blocking on pull requests: build each image into the local daemon (no push, no registry login, no secrets, no
-  # build cache, so a pull request can never write what a release build reads), then run scripts/ci/image-checks.sh
-  # --strict: numeric non-root user, no shell in the distroless images, a passing HEALTHCHECK, real labels.
-  images:
-    name: Image checks (${{ matrix.id }})
-    needs: [changes, image-plan]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.images == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.image-plan.outputs.platform_matrix) }}
-    env:
-      IMAGE_ID: ${{ matrix.id }}
-      IMAGE_REF: image-checks-pr/${{ matrix.id }}:pr
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # A read of the vendors' public signatures (registry, Rekor): no secret, no login, no id-token.
-      - name: Install the pinned cosign and jq
-        run: |
-          scripts/tools.sh install cosign jq
-          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
-      - name: Verify the base images' signatures
-        run: bash infra/security/local/verify-base-images.sh
-      # The same build arguments as the release build: the matrix's own, plus the label values. The one local
-      # build path, scripts/ci/build-image.sh, is also make image-checks' and the kind job's.
-      - name: Build the image locally
-        env:
-          ENTRY: ${{ toJSON(matrix) }}
-          PLATFORM: ${{ matrix.platform }}
-          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
-          VCS_REF: ${{ github.sha }}
-          VCS_BRANCH: ${{ github.ref_name }}
-        run: bash scripts/ci/build-image.sh "${ENTRY}" "${IMAGE_REF}"
-      - name: Check the image
-        run: bash scripts/ci/image-checks.sh --strict "${IMAGE_ID}" "${IMAGE_REF}"
-
-  # Blocking on pull requests: the chart in a real kind cluster, on the floor and the newest pinned node image
-  # (reusable-kind.yml). Pull requests only, behind its path filter; a push to main and a v* tag skip it.
-  kind:
-    needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.kind == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-kind.yml
-    with:
-      base-sha: ${{ github.event.pull_request.base.sha }}
-
   # The documented local loop (wiki/local-development-minikube.md) for real on kind (reusable-local-loop.yml).
   local-loop:
     needs: changes
@@ -544,20 +283,16 @@ jobs:
       contents: read
     uses: ./.github/workflows/reusable-local-loop.yml
 
-  # One of the two required status checks (the other is pr-title.yml's job, which a title edit re-runs). Path-filtered jobs that are skipped and the matrix legs of the reusable
-  # workflows have no stable check names, so the branch ruleset requires this job instead (see
-  # wiki/github-repository-settings.md). Only backend, frontend, frontend-astro, live, pins, docs-site, renovate and local-loop may be skipped, and only on a pull
-  # request (their path filter); image-plan, images and kind may be skipped on any event (they run on pull
-  # requests only, behind their path filters), but never fail; everything else (api-compat included) must succeed, and so must `changes`, or the filter never ran.
+  # The one required status check (wiki/github-repository-settings.md). The shared CI's verdict arrives as the result of
+  # the `shared` job: it must be success, never skipped. renovate and local-loop may be skipped, and only on a pull
+  # request (their path filter); everything else must succeed, `changes` too, or the filter never ran.
   # On a pull request merged into the default branch nothing runs and this job is skipped (a skipped job passes a
   # required check; nothing is left to gate). Any other pull request runs everything, a closed, unmerged one too: it can
   # be reopened, and a skipped `CI OK` on its failing head commit could let it merge before the new run reports.
-  # `live` is advisory on pull requests, so its result is ignored there instead of relying on how
-  # continue-on-error surfaces through a called workflow.
   ci-ok:
     name: CI OK
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    needs: [changes, chart, backend, frontend, frontend-astro, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site, renovate, local-loop]
+    needs: [changes, shared, renovate, adopted, local-loop, tree-wide]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -577,10 +312,8 @@ jobs:
         run: |
           bad="$(jq -r --arg ev "$EVENT_NAME" 'to_entries[] | .key as $k | .value.result as $r
             | select(
-                if $k == "live" and $ev == "pull_request" then false
-                elif ($k == "image-plan" or $k == "images" or $k == "kind") then ($r != "success" and $r != "skipped")
-                elif ($k == "backend" or $k == "frontend" or $k == "frontend-astro" or $k == "pins" or $k == "docs-site" or $k == "renovate" or $k == "local-loop") and $ev == "pull_request" then ($r != "success" and $r != "skipped")
-                else $r != "success" end)
+                if ($k == "renovate" or $k == "local-loop") and $ev == "pull_request" then ($r != "success" and $r != "skipped")
+              else $r != "success" end)
             | "\($k)=\($r)"' <<<"$NEEDS")"
           if [[ -n "$bad" ]]; then
             echo "::error::Blocking jobs did not pass: ${bad//$'\n'/, }"
