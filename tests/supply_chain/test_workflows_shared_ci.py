@@ -22,7 +22,7 @@ GRANTS = {"contents": "read", "security-events": "write"}
 @pytest.mark.parametrize("name", CALLS)
 def test_the_call_is_pinned_to_a_full_commit_or_a_final_tag(name: str) -> None:
     text = (REPO / ".github" / "workflows" / name).read_text(encoding="utf-8")
-    lines = [ln for ln in text.splitlines() if ln.strip().startswith("uses:") and SHARED in ln]
+    lines = [ln for ln in text.splitlines() if ln.strip().startswith("uses:") and SHARED in ln and "./" not in ln]
     assert len(lines) == 1, lines
     assert f"{SHARED}{CALLS[name][1]}.yml@" in lines[0]
     assert PIN.search(lines[0]), lines[0]
