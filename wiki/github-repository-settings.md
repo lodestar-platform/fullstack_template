@@ -8,7 +8,7 @@ The `main` ruleset requires one check:
 
 - `CI OK`
 
-`CI OK` is the `ci-ok` job in [`ci.yml`](../.github/workflows/ci.yml); read its comment and `needs:` list for the exact rules. It is skipped, which passes the check, only for an event on a pull request already merged into the default branch. In short: it depends on every job of `ci.yml`, runs even when one of them failed, and fails on any result that isn't a success. Only the path-filtered `renovate` and `local-loop` jobs may be skipped, and only on a pull request. The call of the [shared CI](./ci-cd.md#the-shared-ci) may never be skipped; it ends with a gate of its own (`shared / CI OK`), which checks the pull request title among the rest, and `ci.yml` runs on a title edit for that. The check is pinned to the GitHub Actions app (`integration_id`), so no other app can report it.
+`CI OK` is the `ci-ok` job in [`ci.yml`](../.github/workflows/ci.yml); read its comment and `needs:` list for the exact rules. It is skipped, which passes the check, only for an event on a merged pull request. In short: it depends on every job of `ci.yml`, runs even when one of them failed, and fails on any result that isn't a success. Only the path-filtered `renovate` and `local-loop` jobs may be skipped, and only on a pull request. The call of the [shared CI](./ci-cd.md#the-shared-ci) may never be skipped; it ends with a gate of its own (`shared / CI OK`), which checks the pull request title among the rest, and `ci.yml` runs on a title edit for that. The check is pinned to the GitHub Actions app (`integration_id`), so no other app can report it.
 
 A repository that still requires `PR title (Conventional Commits)` waits for a check that no workflow reports: run the script with `--apply` to remove it.
 

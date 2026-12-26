@@ -3,11 +3,10 @@ name: CI
 on:
   # labeled and unlabeled re-run the whole workflow (every job runs as on any other pull request event): the shared
   # CI reads the breaking-change label, and a label change must never leave a check out of `CI OK`. edited covers a
-  # new title (the shared title gate) and a new base branch. No job's `if:` looks at the event action; the jobs look at whether the pull request is merged into the
-  # default branch: a label change on one runs nothing (a skipped `CI OK` passes a required check, and nothing is left
-  # to gate). One merged into another branch still runs: its head commit may be another pull request's head, and
-  # required checks are per commit. Residual: a pull request merged to the default branch, then reverted, then a
-  # new pull request from the same head; a label on the MERGED pull request then runs nothing, so that head's `CI OK` is skipped. (`==` ignores case, so a base branch named `Main` counts as the default branch too.)
+  # new title (the shared title gate) and a new base branch. No job's `if:` looks at the event action; the jobs look at whether the pull request is merged: a
+  # label change on a merged one runs nothing, whatever its base branch (the shared CI refuses to plan a merged pull
+  # request; a skipped `CI OK` passes a required check). Residual: required checks are per commit, so after such a
+  # label change the merged head carries a skipped `CI OK`, also for another pull request from the same head.
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
@@ -27,7 +26,7 @@ concurrency:
 jobs:
   changes:
     name: Changed paths
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -57,7 +56,7 @@ jobs:
   # its gates from project.yaml and .github/changes.yml and ends with a `CI OK` of its own (`shared / CI OK`).
   # security-events: write reaches only its jobs that upload findings to code scanning.
   shared:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged) }}
     permissions:
       contents: read
       security-events: write # only the jobs that upload findings to code scanning
@@ -91,7 +90,7 @@ jobs:
   # The tests that read every tracked file (marked tree_wide) run here, on every event, because no path filter can cover
   # them. They are the template's own: the shared CI does not run them.
   tree-wide:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged) }}
     name: Tree-wide guards
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -130,7 +129,7 @@ jobs:
   # docs site's resolver tests and strict build, which need more tools, a second install and the Playwright
   # browser. No cache: every tool and package installs fresh from its pin and lock file, as in a new repository.
   adopted:
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged) }}
     name: Adopted copy
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -286,12 +285,12 @@ jobs:
   # The one required status check (wiki/github-repository-settings.md). The shared CI's verdict arrives as the result of
   # the `shared` job: it must be success, never skipped. renovate and local-loop may be skipped, and only on a pull
   # request (their path filter); everything else must succeed, `changes` too, or the filter never ran.
-  # On a pull request merged into the default branch nothing runs and this job is skipped (a skipped job passes a
-  # required check; nothing is left to gate). Any other pull request runs everything, a closed, unmerged one too: it can
-  # be reopened, and a skipped `CI OK` on its failing head commit could let it merge before the new run reports.
+  # On a merged pull request nothing runs and this job is skipped (a skipped job passes a required check). Any other
+  # pull request runs everything, a closed, unmerged one too: it can be reopened, and a skipped `CI OK` on its failing
+  # head commit could let it merge before the new run reports.
   ci-ok:
     name: CI OK
-    if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
+    if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.merged) }}
     needs: [changes, shared, renovate, adopted, local-loop, tree-wide]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
