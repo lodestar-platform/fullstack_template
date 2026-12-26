@@ -51,7 +51,7 @@ The commands delete the folder, its Dockerfile and its workflow, then take the s
 - the other workflows: its live suites, its kind job and its step of the OpenAPI drift check;
 - the release matrix, the deploy image lists, the scan services, the unsigned base list, Dependabot and the git hooks;
 - `scripts/ci-replay.sh`: the two jobs a local replay cannot run;
-- what the shared CI reads: its suites in `project.yaml`, its filter in `.github/changes.yml` and `make ci-live-astro`.
+- what the shared CI reads: its suites in `project.yaml`, its filter in `.github/changes.yml` and its target `ci-live-astro` in the Makefile.
 
 <!-- remove-astro -->
 ```bash

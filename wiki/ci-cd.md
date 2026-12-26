@@ -210,7 +210,7 @@ The shared CI's `kind`, `live-suite` and guard jobs call further targets. Its `k
 | `make ci-kind-deploy` | `make kind-deploy`; the job gives `KIND_BASE` and `KIND_FRONTEND` |
 | the targets of `kind_suites` | the suites of today's [`reusable-kind.yml`](../.github/workflows/reusable-kind.yml), job for job |
 | `make ci-kind-dast` | the job's own ZAP scan against the release |
-| `make ci-live-nextjs`, `make ci-live-astro` | [`scripts/ci/live-suite.sh`](../scripts/ci/live-suite.sh): starts the stack, runs the live suites, stops it, as [`reusable-live.yml`](../.github/workflows/reusable-live.yml) does (`astro` needs Docker) |
+| the targets of `live_suites`, one per frontend | [`scripts/ci/live-suite.sh`](../scripts/ci/live-suite.sh): starts the stack, runs the live suites, stops it, as [`reusable-live.yml`](../.github/workflows/reusable-live.yml) does (`astro` needs Docker) |
 | `make ci-frontend-guards` | the frontends' configuration tests; needs both frontends' dependencies |
 | `make ci-docs-guards` | the docs site's configuration tests. A project without a docs site has no use for it |
 
