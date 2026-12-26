@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # scan-iac.sh — Infrastructure-as-Code misconfiguration scan with Checkov, the single source
-# of the CI `checkov` leg (security.yml) and `devsec.sh iac`. Checkov is pip-only (the pinned
+# of the shared CI's `checkov` scan and `devsec.sh iac`. Checkov is pip-only (the pinned
 # wheel), installed inline here. What it scans, the states and the uploaded SARIF are
 # described in wiki/ci-cd.md (Advisory vs blocking); the rule here is: anything unexpected is
 # a tool error (status ERROR, exit 1), a misconfiguration is advisory (RED, exit 0), and no

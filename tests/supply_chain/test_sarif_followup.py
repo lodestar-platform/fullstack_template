@@ -20,8 +20,6 @@ UPLOAD = "github/codeql-action/upload-sarif@"
 # (workflow, job, expected exit code when refused, artifact named in the text)
 SITES = [
     ("dast.yml", "dast", 1, "dast"),
-    ("security.yml", "pip-audit", 0, "pip-audit"),
-    ("security.yml", "advisory", 0, "osv"),
     ("reusable-build.yml", "grype", 0, "grype-app.amd64"),
 ]
 
@@ -51,7 +49,6 @@ def _env(wf: str, job: str, sarif_id: str) -> dict[str, str]:
     env = {
         "IMAGE_ID": "app",
         "SLUG": "amd64",
-        "TOOL_ID": "osv",
     }
     wired = {**doc.get("env", {}), **_followup(wf, job).get("env", {})}
     return {"SARIF_ID": sarif_id, **{k: v for k, v in env.items() if k in wired}}

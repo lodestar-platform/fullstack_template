@@ -490,6 +490,22 @@ docker compose up -d
 
 ## CI/CD Issues
 
+### The job `shared` does not start, or `PR title (Conventional Commits)` stays pending
+
+**Symptom**: the run of `ci.yml` ends without a job and says an action or workflow is not allowed, or a pull request
+waits for a check that no workflow reports.
+
+**Cause**: the repository's settings are older than the workflows: the [shared CI](./ci-cd.md#the-shared-ci) is not in
+the Actions allow-list, or the `main` ruleset still requires the removed title check.
+
+**Fix**: run `scripts/github-settings.sh` with `--apply` ([GitHub repository settings](./github-repository-settings.md)).
+
+### `shared / CI OK` is red
+
+Open the red job under `shared`; its name is the gate. What each gate runs is listed in the shared repository's gate
+list. A replay cannot run these jobs (`make ci-replay-plan` says `not replayed: runs in pipelines`); run the make
+targets or scripts of this repository that match the gate.
+
 ### Release Fails at `plan`
 
 **Symptom**: `container_matrix.py` exits 2 with a message (bad tag, bad `VERSION` file, or a bad manifest)
@@ -536,7 +552,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 
 ### Frontend Tests Fail in CI
 
-**Symptom**: the `unit` or `integration` job of `reusable-frontend.yml` fails
+**Symptom**: the frontend's unit tests fail in the shared CI
 
 **Solutions**:
 - Clear cache: delete `frontend-nextjs/node_modules` and re-run `pnpm install --frozen-lockfile`

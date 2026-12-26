@@ -264,9 +264,8 @@ make integration-test e2e-test contract-test
 docker rm -f pg-test
 ```
 
-CI does the same with a `postgres` service container in `reusable-backend.yml`, pinned by digest to the same major
-version and variant as the chart's in-cluster database (`postgresql.image`); a test keeps the two in step, and
-Renovate updates the digest. `tests/integration/test_migration_round_trip.py` upgrades to head, downgrades to base
+The shared CI does the same with a `postgres` service container of its own, pinned by digest there; keep its major
+version in step with the chart's in-cluster database (`postgresql.image`). `tests/integration/test_migration_round_trip.py` upgrades to head, downgrades to base
 and upgrades again, on whichever database is selected.
 
 **Contract tests** (`tests/contract/`, `make contract-test`): [Schemathesis](https://schemathesis.readthedocs.io/)
@@ -317,44 +316,14 @@ their own `-m` ([Makefile](../Makefile)).
 
 ## CI Integration
 
-### Backend CI
+[The shared CI](./ci-cd.md#the-shared-ci) runs the tests; its gates are `unit-tests`, `integration-tests`, `accessibility`, `lighthouse` and `live-suite`.
+The backend's unit tests run on Python 3.12, 3.13 and an advisory 3.14, the integration tests on SQLite and on
+PostgreSQL, then the contract tests. For each frontend the whole Vitest suite runs once with coverage and blocks on the
+thresholds below; the axe scan blocks, Lighthouse (`frontend-nextjs/lighthouserc.json` and
+`frontend-astro/lighthouserc.json`, the same budgets) is advisory. The live suites (`live_suites` of
+[`project.yaml`](../project.yaml)) start the full stack.
 
-[`reusable-backend.yml`](../.github/workflows/reusable-backend.yml) runs the backend jobs in parallel; [`reusable-live.yml`](../.github/workflows/reusable-live.yml) waits for the backend and frontend gates.
-
-```mermaid
-flowchart LR
-    Lint["lint"] --> Live["live"]
-    Unit["unit (3.12, 3.13, 3.14 advisory)"] --> Live
-    Integration["integration"] --> Live
-    E2E["e2e"] --> Live
-```
-
-| Job | Tests |
-|-----|-------|
-| `lint` | ruff format, ruff lint, mypy, squawk on the migration SQL |
-| `unit` | Unit (matrix: Python 3.12, 3.13, and the advisory 3.14), with coverage |
-| `integration` | Integration twice (SQLite, then PostgreSQL with the backend started), then the contract tests, on a PostgreSQL service container |
-| `e2e` | E2E (ASGI in-process), on a PostgreSQL service container |
-| `live` (`reusable-live.yml`) | Live (starts the full stack): the backend suite, then Playwright; advisory on pull requests |
-| `live-astro` (`reusable-live.yml`) | The same live suite for the static frontend, through the edge router, and the CSP spec in the browser; advisory on pull requests |
-
-A failed run uploads its JUnit and coverage reports as an artifact (7 days).
-
-### Frontend CI
-
-[`reusable-frontend.yml`](../.github/workflows/reusable-frontend.yml):
-
-| Job | Tests |
-|-----|-------|
-| `build` | Next.js build |
-| `unit` | Vitest pure-logic tests, fast signal (`pnpm run test:unit`, writes `test-results/junit.xml`) |
-| `integration` | The whole Vitest suite once with coverage (`pnpm run test:coverage`); blocks on the thresholds below and uploads `frontend-nextjs/coverage/` on failure |
-| `playwright-list` | Playwright config validation |
-| `a11y` | axe scan of the built app (`pnpm run test:a11y`), blocking |
-| `lighthouse` | Lighthouse CI budgets (`frontend-nextjs/lighthouserc.json`), advisory: findings are warnings. The static site has the same job in `reusable-frontend-astro.yml` with `frontend-astro/lighthouserc.json` (the same budgets), run against the built image, from `frontend-astro/` with its own `@lhci/cli` |
-| `eslint`, `prettier`, `type-check`, `openapi-drift` | Lint, format, types, API-type drift |
-
-The other Playwright specs run in the `live` job, which also runs the axe spec against the full stack. The `a11y` job
+The other Playwright specs run in the live suite, which also runs the axe spec against the full stack. The accessibility gate
 does not need a backend: `pnpm run test:a11y` serves the built app with the standalone server the image ships
 (`frontend-nextjs/scripts/serve-standalone.mjs`, the Playwright `webServer`, switched on by `E2E_START_SERVER=1`, on port 3100
 unless `E2E_SERVER_PORT` says otherwise) and the spec answers the API itself.

@@ -3,7 +3,7 @@
 # ===========================================================================
 # kind-deploy.sh — deploy and test the chart in the local kind cluster `fst`
 # ===========================================================================
-# The kind job's one sequence: CI (.github/workflows/reusable-kind.yml) and `make kind-deploy` run
+# The kind job's one sequence: CI (the shared CI's cluster gate) and `make kind-deploy` run
 # this script. It targets fst only, through .local/kind/kubeconfig (an inherited KUBECONFIG is
 # ignored, and any other context is refused), with a pinned kubectl within one minor of the server.
 #

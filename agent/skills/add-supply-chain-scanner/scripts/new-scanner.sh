@@ -140,10 +140,12 @@ case "${DELIVERY}" in
 esac
 DISPLAY="${DISPLAY:-<what the ${TOOL} scan does>}"
 REPO_ROOT="${REPO_ROOT:-$(pwd)}"
-# Refuse a name the security workflow already uses (a leg id, a category, an artifact or a job key).
+# Refuse a name a security scan already uses: the shared CI's scanners, or a name in security.yml.
 SEC_WF="${REPO_ROOT}/.github/workflows/security.yml"
-if [[ -f "${SEC_WF}" ]] && grep -Eq "^[[:space:]]*(- )?(id|category|name): ${NAME}[[:space:]]*$|^  ${NAME}:[[:space:]]*$" "${SEC_WF}"; then
-  echo "error: '${NAME}' is already used in .github/workflows/security.yml (an id, category, artifact name or job key); pick another name" >&2
+SHARED_SCANS=" advisory checkov codeql gitleaks guarddog kubescape osv osv-scanner pip-audit "
+if [[ "${SHARED_SCANS}" == *" ${NAME} "* ]] ||
+  { [[ -f "${SEC_WF}" ]] && grep -Eq "^[[:space:]]*(- )?(id|category|name): ${NAME}[[:space:]]*$|^  ${NAME}:[[:space:]]*$" "${SEC_WF}"; }; then
+  echo "error: '${NAME}' is already used (a scanner of the shared CI, or a name in .github/workflows/security.yml); pick another name" >&2
   exit 2
 fi
 SCAN_SH="${REPO_ROOT}/infra/security/local/scan-${NAME}.sh"

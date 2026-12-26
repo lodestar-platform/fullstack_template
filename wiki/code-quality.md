@@ -163,16 +163,11 @@ ESLint 10 removed the deprecated rule-context methods (`context.getFilename()`, 
 
 ## CI Integration
 
-### Backend CI
+### In CI
 
-The `lint` job of [`reusable-backend.yml`](../.github/workflows/reusable-backend.yml) runs `make ruff-format-check`,
-`make ruff-lint`, `make mypy-check`, `make env-docs-check` and squawk. It is **blocking**, behind `CI OK` ([CI/CD](./ci-cd.md#advisory-vs-blocking)).
-
-### Frontend CI
-
-[`reusable-frontend.yml`](../.github/workflows/reusable-frontend.yml) runs `eslint` (`pnpm run lint`, 0 warnings),
-`prettier` (`pnpm run format-check`) and `type-check` (`pnpm run typecheck`) as separate jobs, beside the build,
-the tests and the OpenAPI drift check. All of them are **blocking**, behind `CI OK`.
+[The shared CI](./ci-cd.md#the-shared-ci) runs `make ruff-format-check`, `make ruff-lint`, `make mypy-check`, `make env-docs-check` and squawk, and for each
+frontend `pnpm run lint` (0 warnings), `pnpm run format-check` and `pnpm run typecheck`, beside the build, the tests
+and the OpenAPI drift check. All of them are **blocking**, behind `CI OK` ([CI/CD](./ci-cd.md#advisory-vs-blocking)).
 
 ---
 

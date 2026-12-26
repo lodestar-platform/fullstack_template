@@ -250,3 +250,29 @@ def test_removing_the_static_frontend_leaves_no_missing_entry(tmp_path: Path) ->
         done = value(field, tmp_path / "project.yaml")
         assert done.returncode == 0, done.stderr
         assert "astro" not in done.stdout
+
+
+@pytest.mark.skipif(not (ROOT / "frontend-astro").is_dir(), reason="the static frontend is removed")
+def test_removing_the_static_frontend_takes_it_out_of_what_the_shared_ci_reads(
+    tmp_path: Path,
+) -> None:
+    page = (ROOT / "wiki/frontend-choice.md").read_text("utf-8")
+    block = page.split("<!-- remove-astro -->")[1].split("```")[1].replace("\\\n", " ")
+    files = ("project.yaml", ".github/changes.yml", "Makefile")
+    (tmp_path / ".github").mkdir()
+    for name in files:
+        (tmp_path / name).write_text((ROOT / name).read_text("utf-8"), "utf-8")
+    commands = [
+        line for line in block.splitlines() if line.startswith("sed ") and line.split()[-1] in files
+    ]
+    subprocess.run(["bash", "-ec", "\n".join(commands)], cwd=tmp_path, check=True)  # noqa: S607
+    project, filters, makefile = ((tmp_path / name).read_text("utf-8") for name in files)
+    found = yaml.safe_load(project)
+    assert [row for row in found["kind_suites"] if row.get("frontend")] == []
+    assert found["live_suites"] == [{"targets": ["ci-live-nextjs"], "browser": True}]
+    assert set(yaml.safe_load(filters)) == set(
+        yaml.safe_load((ROOT / ".github/changes.yml").read_text("utf-8"))
+    ) - {"frontend_astro"}
+    assert "ci-live-astro" not in makefile
+    assert "ci-live-nextjs:\n\t@bash scripts/ci/live-suite.sh nextjs\n" in makefile
+    assert "ci-frontend-guards:" in makefile

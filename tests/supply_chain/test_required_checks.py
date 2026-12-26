@@ -54,7 +54,7 @@ def _is_advisory(job: dict[str, Any]) -> bool:
 
 def test_required_checks_are_real_job_names() -> None:
     required = _listed("Required status checks")
-    assert required == ["CI OK", "PR title (Conventional Commits)"]
+    assert required == ["CI OK"]
     assert set(required) <= _job_names()
 
 
@@ -81,13 +81,6 @@ def test_ci_ok_needs_every_blocking_job() -> None:
     assert gate["timeout-minutes"] <= CI_OK_MAX_TIMEOUT_MINUTES
 
 
-def test_live_pr_failure_cannot_fail_the_gate() -> None:
-    # `ci-ok` ignores `live` on pull requests (TestGateScript), and the job still fails soft
-    # inside its own workflow, so the check list stays clean; on main and tags it is blocking.
-    live = workflow("reusable-live.yml")["jobs"]["live"]
-    assert live["continue-on-error"] == "${{ github.event_name == 'pull_request' }}"
-
-
 def _gate(results: dict[str, str], event: str = "pull_request") -> int:
     script = workflow("ci.yml")["jobs"]["ci-ok"]["steps"][-1]["run"]
     needs = json.dumps({k: {"result": v, "outputs": {}} for k, v in results.items()})
@@ -107,10 +100,8 @@ def test_every_blocking_pull_request_job_is_gated() -> None:
     for path in WORKFLOWS.glob("*.yml"):
         doc = load(path)
         # preview.yml deploys a labelled pull request's preview; it is not a check of the code.
-        # pr-title.yml lints the title, which an edit changes without a commit: CI OK (ci.yml does
-        # not run on edits) cannot wait on it, so its job is required by its own name.
         # pr-agent.yml is the optional AI reviewer: advisory by design, off by default (ADR-0040).
-        exempt = ("preview.yml", "pr-title.yml", "pr-agent.yml")
+        exempt = ("preview.yml", "pr-agent.yml")
         if "pull_request" not in doc["on"] or path.name in exempt:
             continue
         needs = set(doc["jobs"].get("ci-ok", {}).get("needs", []))
@@ -127,8 +118,7 @@ def test_no_workflow_uses_pull_request_target() -> None:
         assert "pull_request_target" not in load(path)["on"], path.name
 
 
-def test_the_chart_lint_is_behind_the_gate_and_called_before_deploys() -> None:
-    assert "chart" in workflow("ci.yml")["jobs"]["ci-ok"]["needs"]
+def test_the_chart_lint_is_called_before_deploys() -> None:
     assert "helm-checks" in workflow("deploy.yml")["jobs"]["deploy-dev"]["needs"]
 
 
@@ -138,30 +128,24 @@ class TestGateScript:
         assert _gate(_all()) == 0
         assert _gate(_all(), "push") == 0
 
-    def test_filtered_jobs_may_be_skipped_on_a_pull_request(self) -> None:
-        skipped = _all(backend="skipped", frontend="skipped", live="skipped", pins="skipped")
-        assert _gate(skipped) == 0
-
-    @pytest.mark.parametrize("job", ["backend", "frontend", "live", "pins"])
-    def test_skips_fail_off_a_pull_request(self, job: str) -> None:
+    @pytest.mark.parametrize("job", ["renovate", "local-loop"])
+    def test_filtered_jobs_may_be_skipped_on_a_pull_request_only(self, job: str) -> None:
+        assert _gate(_all(**{job: "skipped"})) == 0
         assert _gate(_all(**{job: "skipped"}), "push") != 0
 
-    @pytest.mark.parametrize("job", ["chart", "security", "repo", "workflows", "hadolint"])
+    @pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
+    @pytest.mark.parametrize("bad", ["skipped", "failure", "cancelled"])
+    def test_the_shared_ci_must_have_succeeded(self, bad: str, event: str) -> None:
+        assert _gate(_all(shared=bad), event) != 0
+
+    @pytest.mark.parametrize("job", ["changes", "adopted", "tree-wide"])
     def test_unfilterable_jobs_may_not_be_skipped(self, job: str) -> None:
         assert _gate(_all(**{job: "skipped"})) != 0
 
     @pytest.mark.parametrize("bad", ["failure", "cancelled"])
     def test_failed_or_cancelled_fails(self, bad: str) -> None:
-        assert _gate(_all(repo=bad)) != 0
-        assert _gate(_all(backend=bad)) != 0
-
-    def test_live_is_ignored_on_a_pull_request_only(self) -> None:
-        assert _gate(_all(live="failure")) == 0
-        assert _gate(_all(live="cancelled")) == 0
-        assert _gate(_all(live="failure"), "push") != 0
-
-    def test_skipped_changes_fails(self) -> None:
-        assert _gate(_all(changes="skipped")) != 0
+        for job in _all():
+            assert _gate(_all(**{job: bad})) != 0, job
 
 
 def _script_list(name: str) -> set[str]:
@@ -212,26 +196,6 @@ def test_script_variable_lists_match_the_platform_setup_table() -> None:
 
 def test_script_required_check_equals_the_doc_list() -> None:
     script = SCRIPT.read_text(encoding="utf-8")
-    checks = [
-        re.search(rf'^{var}="([^"]*)"', script, re.MULTILINE)
-        for var in ("REQUIRED_CHECK", "TITLE_CHECK")
-    ]
-    assert all(checks)
-    assert _listed("Required status checks") == [m.group(1) for m in checks if m]
-
-
-def test_the_title_check_runs_on_every_event_a_merge_can_need() -> None:
-    """A required check must report on every pull request: no path filter, and every event that can
-    change the title, the head or the breaking-change label re-runs it."""
-    doc = load(WORKFLOWS / "pr-title.yml")
-    trigger = doc["on"]["pull_request"]
-    assert set(trigger) == {"types"}
-    assert set(trigger["types"]) >= {
-        "opened",
-        "edited",
-        "synchronize",
-        "reopened",
-        "labeled",
-        "unlabeled",
-    }
-    assert "if" not in doc["jobs"]["title"]
+    check = re.search(r'^REQUIRED_CHECK="([^"]*)"', script, re.MULTILINE)
+    assert check
+    assert _listed("Required status checks") == [check.group(1)]

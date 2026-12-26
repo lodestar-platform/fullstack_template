@@ -92,8 +92,8 @@ green with zero infra.
    if you cannot push. Give it a [Conventional Commit title](wiki/releasing.md#pull-request-titles), such as
    `fix(api): return 404 for a missing item`. A `feat` or `fix` also adds a line under `[Unreleased]` in `CHANGELOG.md`
    ([Releasing](wiki/releasing.md)).
-4. **Review and merge.** [`CODEOWNERS`](.github/CODEOWNERS) says who is asked to review. Once `CI OK` and
-   `PR title (Conventional Commits)` are green, it is squash-merged.
+4. **Review and merge.** [`CODEOWNERS`](.github/CODEOWNERS) says who is asked to review. Once `CI OK` is
+   green, it is squash-merged.
 
 ---
 
@@ -165,7 +165,7 @@ Keep `wiki/` in sync with the code; one home per fact
 
 - A doc **links** to a `wiki/` page; it does not restate it.
 - Every internal link must resolve — verify with `make docs-links` (the pinned lychee, offline: file links and
-  in-repo anchors; the `repo` job runs the same) before you open the PR.
+  in-repo anchors; the shared CI runs the same) before you open the PR.
 - Examples use the placeholder name and env-driven values; no secrets or real internal URLs.
 
 ---
@@ -180,17 +180,17 @@ Run these before every commit / PR. The exact commands (verified against this re
 | Gate | Command | CI job |
 |---|---|---|
 | Commit gate (dry, read-only) | `make check` | — (local only) |
-| Git hooks (all files) | `make hooks-run` | `ci` / `hadolint`, `repo`, `workflows` run the same tools |
-| Format (ruff) | `make ruff-format-check` | `reusable-backend` / `lint` |
-| Lint (ruff) | `make ruff-lint` | `reusable-backend` / `lint` |
-| Type check (mypy) | `make mypy-check` | `reusable-backend` / `lint` |
-| Unit tests | `make unit-test` | `reusable-backend` / `unit` (3.12, 3.13, advisory 3.14) |
-| Integration | `make integration-test` | `reusable-backend` / `integration` |
-| E2E | `make e2e-test` | `reusable-backend` / `e2e` |
-| Live | `make live-test` | `reusable-live` / `live` |
-| Coverage (≥85%) | `make unit-test` | coverage in `reusable-backend` / `unit` |
-| Shell lint | `make shell-lint` | `ci` / `repo` |
-| Doc links (offline) | `make docs-links` | `ci` / `repo` |
+| Git hooks (all files) | `make hooks-run` | the shared CI runs the same tools |
+| Format (ruff) | `make ruff-format-check` | shared CI / `lint` |
+| Lint (ruff) | `make ruff-lint` | shared CI / `lint` |
+| Type check (mypy) | `make mypy-check` | shared CI / `lint` |
+| Unit tests | `make unit-test` | shared CI / `unit` |
+| Integration | `make integration-test` | shared CI / `integration` |
+| E2E | `make e2e-test` | shared CI / `e2e` |
+| Live | `make live-test` | shared CI / `live` |
+| Coverage (≥85%) | `make unit-test` | coverage in shared CI / `unit` |
+| Shell lint | `make shell-lint` | shared CI / `shell-policy-tests` |
+| Doc links (offline) | `make docs-links` | shared CI / `shell-policy-tests` |
 
 `make check` is the commit gate (read-only, with the env-docs check); `make fmt` rewrites files
 (formats, fixes lint, regenerates the env-docs block); run it first. `mypy` runs with no path args (config-driven). Full table + raw commands + marker
@@ -204,15 +204,15 @@ After a commit that only reformats by tool merges, add its full SHA, with a comm
 
 | Gate | Command | CI job |
 |---|---|---|
-| Format (prettier) | `pnpm run format-check` | `reusable-frontend` / `prettier` |
-| Lint (eslint) | `pnpm run lint` | `reusable-frontend` / `eslint` |
-| Type check (tsc) | `pnpm run typecheck` | `reusable-frontend` / `type-check` |
-| Unit (vitest) | `pnpm run test` | `reusable-frontend` / `unit` |
-| Build (Next.js) | `pnpm run build` | `reusable-frontend` / `build` |
+| Format (prettier) | `pnpm run format-check` | shared CI / `prettier` |
+| Lint (eslint) | `pnpm run lint` | shared CI / `eslint` |
+| Type check (tsc) | `pnpm run typecheck` | shared CI / `type-check` |
+| Unit (vitest) | `pnpm run test` | shared CI / `unit` |
+| Build (Next.js) | `pnpm run build` | shared CI / `build` |
 
-The static frontend has the same gates: run the same commands from `frontend-astro/`; CI runs them in `reusable-frontend-astro`.
+The static frontend has the same gates: run the same commands from `frontend-astro/`; the shared CI runs them there too.
 
-Real browser E2E runs in `reusable-live` / `live`; `playwright-list` only validates the Playwright config.
+Real browser E2E runs in the shared CI's live suite.
 
 > The authoritative, copy-paste gate reference (with the raw commands and the pytest/Vitest marker
 > model) is the **`quality-gates` skill** — `agent/skills/quality-gates`. Trigger it whenever you
@@ -220,14 +220,15 @@ Real browser E2E runs in `reusable-live` / `live`; `playwright-list` only valida
 
 ## CI/CD
 
-The workflows are `ci` (the quality gate, ending in the required `CI OK` check), `release`
+The workflows are `ci` (the quality gate, ending in the required `CI OK` check; most of its checks are the
+[shared CI](wiki/ci-cd.md#the-shared-ci)'s), `release`
 (image build, scan and deploy), `dast`, `deploy` and `deploy-ops`.
 
 - Blocking gates: ruff, mypy, the frontend lint, format and type checks, the tests, shellcheck, the
   secret-template check, the chart lint and the workflow hardening lint.
 - Tests run per layer on pull requests, on pushes to `main` and on tags; `live` is advisory on
   pull requests and blocking on `main` and tags.
-- Image push/sign/attest run only on pushes to `main` and `v*` tags — never in a pull request. A pull request builds images into the local daemon only, to check them (`images`).
+- Image push/sign/attest run only on pushes to `main` and `v*` tags — never in a pull request. A pull request builds images into the local daemon only, to check them.
 - Depth (workflows, jobs, gates, the job map): [`wiki/ci-cd.md`](wiki/ci-cd.md),
   [`wiki/security.md`](wiki/security.md).
 

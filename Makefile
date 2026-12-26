@@ -6,6 +6,7 @@
     shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
     ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs ci-chart-tests \
+    ci-kind-deploy ci-live-nextjs ci-live-astro ci-frontend-guards ci-docs-guards \
     test unit-test integration-test e2e-test contract-test live-test unit-test-file unit-test-failed unit-test-html unit-test-report \
     lock-outdated python-toml-check \
     clean \
@@ -138,6 +139,10 @@ help::
 	@echo "  ci-test-integration      Task interface: integration tests (PostgreSQL and contract with TEST_DATABASE_URL)"
 	@echo "  ci-test-e2e              Task interface: end-to-end, live and browser tests (PUBLIC_PORT of a running stack)"
 	@echo "  ci-docs                  Task interface: build and check the docs site into .ci-artifacts/docs/"
+	@echo "  ci-frontend-guards       For the shared CI: the frontends' configuration tests"
+	@echo "  ci-docs-guards           For the shared CI: the docs site's configuration tests"
+	@echo "  ci-live-nextjs           For the shared CI: start the stack, run the Next.js live suites, stop it"
+	@echo "  ci-live-astro            For the shared CI: the same for the static frontend (needs Docker)"
 	@echo "  ci-chart-tests           Task interface: the chart's helm-unittest suites and the production guard"
 	@echo ""
 	@echo "  clean                    Remove all build, test, cache, and log artifacts"
@@ -189,6 +194,7 @@ help::
 	@echo "  kind-smoke               The smoke test against the release's public forward on fst"
 	@echo "  kind-e2e                 The frontend's Playwright suite against the release's public forward on fst (KIND_FRONTEND=astro)"
 	@echo "  kind-zap                 A ZAP baseline against the release's public forward on fst (advisory)"
+	@echo "  ci-kind-deploy           For the shared CI: kind-deploy"
 	@echo "  ci-kind-dast             For the shared CI: its ZAP scan (DAST_SCAN) against the release on fst"
 	@echo "  kind-loop-check          The documented local loop on a kind cluster of its own (LOOP_REF=<ref>)"
 	@echo ""
@@ -376,7 +382,7 @@ renovate-validate:
 renovate-dry-run:
 	@bash scripts/renovate-local.sh dry-run $(foreach g,$(INCLUDE),--include '$(g)') $(if $(STRICT),--strict)
 
-# Every file link and in-repo #anchor in the tracked Markdown, offline (the repo job in ci.yml runs this target).
+# Every file link and in-repo #anchor in the tracked Markdown, offline (the shared CI's shell gate runs this target).
 docs-links:
 	@test -x .tools/bin/lychee || { echo "lychee not found; run: scripts/tools.sh install lychee" >&2; exit 1; }
 	@bash -c 'set -euo pipefail; \
@@ -548,6 +554,19 @@ ci-docs:
 	@bash scripts/ci/tasks.sh docs
 ci-chart-tests:
 	@bash scripts/ci/tasks.sh chart-tests
+
+# The shared CI's live-suite jobs (live_suites of project.yaml): each starts its own stack and stops it.
+ci-live-nextjs:
+	@bash scripts/ci/live-suite.sh nextjs
+ci-live-astro:
+	@bash scripts/ci/live-suite.sh astro
+
+# The shared CI's guard jobs: the commands of the "OpenAPI drift" job's last two steps and of the docs site's "guards".
+ci-frontend-guards:
+	$(PYTHON) -m pytest -p no:cacheprovider tests/supply_chain/test_pnpm_config.py
+	REQUIRE_FRONTEND_LISTS=true $(PYTHON) -m pytest -p no:cacheprovider tests/supply_chain/test_ci_tasks.py -k frontend
+ci-docs-guards:
+	$(PYTHON) -m pytest -p no:cacheprovider tests/docs_site tests/test_adr_index.py
 
 unit-test-file:
 	@$(PYTHON) -c "import sys; f = '$(FILE)'; sys.exit(0) if f else (print('Usage: make unit-test-file FILE=path/to/file.py [FUNC=function_name]'), sys.exit(1))"
@@ -878,6 +897,9 @@ kind-e2e:
 kind-zap:
 	DAST_TARGET_RUNNING=true DAST_ZAP_CONTAINER="fst-zap-$$(date +%s)-$$$$" \
 	  scripts/ci/kind-forward.sh bash infra/security/local/scan-dast.sh
+
+# The shared CI's kind job deploys with this: it gives KIND_BASE and KIND_FRONTEND.
+ci-kind-deploy: kind-deploy
 
 # The shared CI's kind job runs this after the suites: DAST_SCAN names its own ZAP script, which reads
 # DAST_TARGET_URL from kind-forward.sh. On your machine, use kind-zap.

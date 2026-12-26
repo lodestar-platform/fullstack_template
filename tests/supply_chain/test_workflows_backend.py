@@ -1,4 +1,4 @@
-"""The CI orchestrator, the backend workflow and the setup actions."""
+"""ci.yml as a whole, every workflow's permissions and pins, and the setup actions."""
 
 from __future__ import annotations
 
@@ -12,26 +12,14 @@ from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._expr import Unsupported, condition, evaluate, interpolate
 from tests.supply_chain._workflows import (
     ACTIONS,
-    MERGED_PR_IF,
     REPO,
     WORKFLOWS,
     all_files,
-    failure_uploads,
     load,
     steps_of,
     unpinned_uses,
     workflow,
 )
-
-FAILURE_UPLOAD_JOBS = 3  # unit, integration and e2e each upload their own failure report
-ADVISORY_PYTHON = "3.14"
-
-
-def test_files_exist() -> None:
-    for rel in ("ci.yml", "reusable-backend.yml"):
-        assert (WORKFLOWS / rel).is_file(), rel
-    for name in ("setup-backend", "setup-frontend"):
-        assert (ACTIONS / name / "action.yml").is_file(), name
 
 
 def test_ci_triggers_and_concurrency() -> None:
@@ -194,76 +182,11 @@ def test_the_evaluator_refuses_what_it_does_not_know() -> None:
             evaluate(text, ctx)
 
 
-def test_ci_jobs_and_changes_outputs() -> None:
-    jobs = workflow("ci.yml")["jobs"]
-    assert {"changes", "backend", "repo"} <= set(jobs)
-    assert "backend" in jobs["changes"]["outputs"]
-    assert jobs["backend"]["needs"] == "changes"
-    assert jobs["backend"]["uses"] == "./.github/workflows/reusable-backend.yml"
-    assert "needs" not in jobs["repo"], "the repo job is not path-filtered"
-    assert jobs["repo"]["if"] == MERGED_PR_IF
-
-
-def test_reusable_backend_jobs() -> None:
-    wf = workflow("reusable-backend.yml")
-    assert "workflow_call" in wf["on"]
-    assert {"lint", "unit", "integration", "e2e"} <= set(wf["jobs"])
-
-
-def test_python_matrix_and_advisory_leg() -> None:
-    unit = workflow("reusable-backend.yml")["jobs"]["unit"]
-    assert unit["strategy"]["matrix"]["python-version"] == ["3.12", "3.13", ADVISORY_PYTHON]
-    assert unit["strategy"]["fail-fast"] is False
-    assert unit["continue-on-error"] == f"${{{{ matrix.python-version == '{ADVISORY_PYTHON}' }}}}"
-
-
-def test_blocking_except_the_advisory_leg() -> None:
-    for name in ("ci.yml", "reusable-backend.yml"):
-        for job_name, job in workflow(name)["jobs"].items():
-            if job_name == "unit":
-                continue
-            assert "continue-on-error" not in job, f"{name}:{job_name}"
-        for step in steps_of(workflow(name)):
-            assert "continue-on-error" not in step, step.get("name")
-
-
-def test_coverage_floor_lives_in_pyproject() -> None:
-    text = (WORKFLOWS / "reusable-backend.yml").read_text(encoding="utf-8")
-    assert not re.search(r"fail[_-]under", text)
-    assert "make unit-test" in text
-
-
-def _runs(job: dict[str, Any]) -> str:
-    return "\n".join(str(st.get("run", "")) for st in job["steps"])
-
-
-def test_repo_job_runs_its_three_gates() -> None:
-    runs = _runs(workflow("ci.yml")["jobs"]["repo"])
-    assert "bash scripts/ci/shell-lint.sh" in runs
-    assert "bash scripts/ci/check-secrets.sh" in runs
-    assert "scripts/ci/run-bats.sh infra/security/local/tests/" in runs
-    assert "scripts/tools.sh install shellcheck shfmt bats" in runs
-
-
-def test_backend_jobs_call_the_make_targets() -> None:
-    jobs = workflow("reusable-backend.yml")["jobs"]
-    lint = _runs(jobs["lint"])
-    for target in ("ruff-format-check", "ruff-lint", "mypy-check"):
-        assert f"make {target}" in lint
-    assert "tools-outdated" not in lint
-    assert "make check" not in lint, "it pulls in a PyPI call"
-    assert "make unit-test" in _runs(jobs["unit"])
-    assert "make integration-test" in _runs(jobs["integration"])
-    assert "make e2e-test" in _runs(jobs["e2e"])
-
-
-def test_advisory_leg_warns_on_failure() -> None:
-    steps = workflow("reusable-backend.yml")["jobs"]["unit"]["steps"]
-    warn = [s for s in steps if "failure()" in str(s.get("if", "")) and "run" in s]
-    assert len(warn) == 1
-    assert "3.14" in warn[0]["if"]
-    assert "::warning" in warn[0]["run"]
-    assert "GITHUB_STEP_SUMMARY" in warn[0]["run"]
+def test_no_job_of_ci_yml_is_softened() -> None:
+    for job_name, job in workflow("ci.yml")["jobs"].items():
+        assert "continue-on-error" not in job, job_name
+    for step in steps_of(workflow("ci.yml")):
+        assert "continue-on-error" not in step, step.get("name")
 
 
 def test_setup_backend_pins_no_floating_tool() -> None:
@@ -344,10 +267,8 @@ WRITE_ALLOWLIST = {
     ("release.yml", "images", "security-events"),
     ("release.yml", "images", "id-token"),
     ("release.yml", "images", "attestations"),
-    ("security.yml", "codeql", "security-events"),
-    ("security.yml", "pip-audit", "security-events"),
-    ("security.yml", "advisory", "security-events"),
-    ("ci.yml", "security", "security-events"),
+    ("ci.yml", "shared", "security-events"),
+    ("security.yml", "security", "security-events"),
     ("dast.yml", "dast", "security-events"),
     # OpenSSF Scorecard: SARIF upload and the OIDC token that authenticates published results.
     ("scorecard.yml", "analysis", "security-events"),
@@ -380,8 +301,6 @@ WRITE_ALLOWLIST = {
 READ_ALLOWLIST = {
     ("reusable-build.yml", "sbom", "packages", "read"),
     ("reusable-build.yml", "image-checks", "packages", "read"),
-    ("security.yml", "codeql", "actions", "read"),
-    ("ci.yml", "security", "actions", "read"),
     ("dast.yml", "dast", "actions", "read"),
     ("dast.yml", "dast", "packages", "read"),
     ("scorecard.yml", "analysis", "actions", "read"),
@@ -423,7 +342,6 @@ def test_no_job_grants_write() -> None:
                 assert isinstance(job["timeout-minutes"], int), (path.name, name)
                 # The per-platform jobs take their runner from the manifest's runners map.
                 native = (path.name, name) in {
-                    ("ci.yml", "images"),
                     ("reusable-build.yml", "build"),
                     ("reusable-build.yml", "image-checks"),
                 }
@@ -472,16 +390,3 @@ def test_zizmor_disables_only_self_repository() -> None:
     assert rules["dangerous-triggers"] == {"ignore": ["dast.yml"]}
     # unpinned-uses takes tags for the shared CI's offered workflows alone (test_shared_callers.py).
     assert set(rules) == {"self-repository", "dangerous-triggers", "unpinned-uses"}
-
-
-def test_test_jobs_upload_their_reports_only_on_failure() -> None:
-    jobs = workflow("reusable-backend.yml")["jobs"]
-    names = []
-    for key in ("unit", "integration", "e2e"):
-        ups = failure_uploads(jobs[key])
-        assert len(ups) == 1, key
-        names.append(ups[0]["with"]["name"])
-        assert "junit-" in ups[0]["with"]["path"]
-    assert "${{ matrix.python-version }}" in names[0]
-    assert len(set(names)) == FAILURE_UPLOAD_JOBS
-    assert "coverage.xml" in failure_uploads(jobs["unit"])[0]["with"]["path"]

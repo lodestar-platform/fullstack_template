@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lighthouse-assert.sh — check the Lighthouse CI budgets (advisory; backs the lighthouse job in reusable-frontend.yml).
+# lighthouse-assert.sh — check the Lighthouse CI budgets (advisory; for local runs: the shared CI runs its own copy).
 #
 #   scripts/ci/lighthouse-assert.sh [CONFIG]    run from the frontend-nextjs folder after `lhci collect`; CONFIG defaults to lighthouserc.json
 #   scripts/ci/lighthouse-assert.sh -h | --help print the usage

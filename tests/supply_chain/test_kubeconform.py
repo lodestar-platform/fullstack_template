@@ -179,16 +179,6 @@ def test_make_tools_fetches_the_crd_sources_too() -> None:
     assert INSTALL in result.stdout
 
 
-def test_the_ci_unit_job_installs_the_crd_sources_before_the_tests() -> None:
-    backend = ROOT / ".github" / "workflows" / "reusable-backend.yml"
-    steps = yaml.safe_load(backend.read_text(encoding="utf-8"))["jobs"]["unit"]["steps"]
-    runs = [str(s.get("run", "")) for s in steps]
-    install = next(i for i, r in enumerate(runs) if "scripts/tools.sh install" in r)
-    assert "crd-sources" in runs[install].split("scripts/tools.sh install", 1)[1].split("\n")[0]
-    tests = next(i for i, r in enumerate(runs) if "make unit-test" in r)
-    assert install < tests
-
-
 CRD = {
     "apiVersion": "apiextensions.k8s.io/v1",
     "kind": "CustomResourceDefinition",

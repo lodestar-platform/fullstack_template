@@ -22,7 +22,6 @@ from types import ModuleType
 
 import pytest
 
-from tests.supply_chain._changes import outputs_for
 from tests.supply_chain._workflows import WORKFLOWS, workflow
 from tests.utils.template_tree import HAS_ASTRO, needs_astro
 
@@ -393,34 +392,6 @@ def test_an_override_at_a_missing_file_skips_and_a_present_one_is_used(
 
 def _pins_job() -> dict[str, object]:
     return workflow("reusable-pins.yml")["jobs"]["pins"]  # type: ignore[no-any-return]
-
-
-def test_the_drift_job_is_blocking_and_filtered_on_pull_requests(tmp_path: Path) -> None:
-    ci = workflow("ci.yml")
-    assert "pins" in ci["jobs"]["ci-ok"]["needs"]
-    job = ci["jobs"]["pins"]
-    assert job["uses"] == "./.github/workflows/reusable-pins.yml"
-    assert job["permissions"] == {"contents": "read"}
-    pinned = (
-        "tools/pins.tsv",
-        "mise.toml",
-        "mise.lock",
-        "tools/requirements/yamllint.txt",
-        "infra/security/config.yaml",
-        "scripts/pins-refresh.sh",
-        "scripts/pins_refresh.py",
-        ".github/workflows/reusable-pins.yml",
-        ".github/workflows/pins-drift.yml",
-        ".github/workflows/release.yml",
-        ".github/actions/setup-backend/action.yml",
-        "scripts/github-settings.sh",
-        "scripts/ci/nested-actions-check.sh",
-        "charts/app/ci/crds/sources.tsv",
-    )
-    answers = outputs_for(tmp_path, [*pinned, "src/app.py"])
-    for path in pinned:
-        assert answers[path]["pins"] == "true", f"the pins filter misses {path}"
-    assert answers["src/app.py"]["pins"] == "false"
 
 
 def test_the_drift_job_is_read_only_pinned_and_runs_the_check() -> None:

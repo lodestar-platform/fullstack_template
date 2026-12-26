@@ -1,6 +1,8 @@
 # ci-replay.bash — the stand-ins and helpers that ci-replay.bats and ci-replay-past-mistakes.bats share (load lib/ci-replay).
 # A stand-in `act` and `docker` on the PATH record what they get and print fixture logs (fixtures/ci-replay); the real act and
-# Docker are never called. Each test builds its own throwaway repository from this tree's workflows and changes.sh.
+# Docker are never called. Each test builds its own throwaway repository from fixtures/ci-replay/workflows and this
+# tree's changes.sh. The fixtures are a ci.yml with jobs of every kind (path filters, matrices, services, reusable
+# workflows); this tree's own ci.yml hands those checks to the shared CI, which a replay does not run.
 
 # shellcheck disable=SC2154,SC2030,SC2031,SC2016,SC2034 # $output, $stderr and $status are bats's, set by run
 setup() {
@@ -34,11 +36,11 @@ teardown() {
   release_ports
 }
 
-# make_source PATH...: a repository with this tree's workflows, changes.sh and library; BASE is the first commit, HEAD adds the paths.
+# make_source PATH...: a repository with the fixture workflows, this tree's changes.sh and library; BASE is the first commit, HEAD adds the paths.
 make_source() {
   local p
   mkdir -p "${WORK}/.github" "${WORK}/scripts/ci"
-  cp -r "${REPO_ROOT}/.github/workflows" "${WORK}/.github/"
+  cp -r "${FIX}/workflows" "${WORK}/.github/"
   # The real jobs use port 5432; a test must not depend on that port being free on this computer.
   PGPORT="$(free_port)"
   sed -i "s/5432:5432/${PGPORT}:${PGPORT}/; s/@127.0.0.1:5432/@127.0.0.1:${PGPORT}/" "${WORK}/.github/workflows/reusable-backend.yml"

@@ -1,5 +1,5 @@
-"""The `repo` job runs the bats suites: it must install every pinned tool those tests use, but
-for a bats file that skips there and runs in another job, which must install them instead."""
+"""The bats suites run in the shared CI's shell gate: it must install every pinned tool those tests
+use, but for a bats file that skips there and runs in a job of ci.yml, which must install them."""
 
 from __future__ import annotations
 
@@ -26,7 +26,25 @@ STUBBED = {
     "yamllint": "the yamllint-values tests put a stub yamllint on PATH",
     "k8s-openapi": "sha256.bats gives kubeconform.sh a fixture spec in place of the pinned one",
 }
-# Bats files that skip in the `repo` job and run in another one, named here with its reason.
+# What the shared CI's shell gate installs for the bats files: the default of its `bats-tools`
+# input, which ci.yml keeps (tests/supply_chain/test_workflows_shared_ci.py).
+SHARED_BATS_TOOLS = frozenset(
+    [
+        "shellcheck",
+        "shfmt",
+        "bats",
+        "yq",
+        "kyverno",
+        "squawk",
+        "oasdiff",
+        "lychee",
+        "helm4",
+        "promtool",
+        "jq",
+        "mise",
+    ]
+)
+# Bats files that skip in the shared CI's shell gate and run in a job of ci.yml, named with why.
 ELSEWHERE = {
     "adopt-e2e.bats": (
         "adopted",
@@ -89,7 +107,9 @@ def not_installed(used: set[str], installed: set[str]) -> set[str]:
     return used - installed - set(STUBBED)
 
 
-def repo_job_tools(job: str = "repo") -> set[str]:
+def repo_job_tools(job: str = "shared") -> set[str]:
+    if job == "shared":
+        return set(SHARED_BATS_TOOLS)
     runs = "\n".join(str(s.get("run", "")) for s in workflow("ci.yml")["jobs"][job]["steps"])
     return {
         t for m in re.finditer(r"scripts/tools\.sh install ([^\n]+)", runs) for t in m[1].split()
@@ -104,7 +124,7 @@ def key_names(tool: str, key: str) -> bool:
 def test_every_bats_tool_is_installed_by_the_job_that_runs_it() -> None:
     tools = pinned_tools()
     for bats in sorted((REPO / "tests" / "scripts").glob("*.bats")):
-        job = ELSEWHERE.get(bats.name, ("repo", ""))[0]
+        job = ELSEWHERE.get(bats.name, ("shared", ""))[0]
         installed = repo_job_tools(job)
         missing = not_installed(tools_used(bats, REPO, tools), installed)
         assert not missing, (
@@ -150,14 +170,6 @@ def test_the_found_tools_include_the_known_ones() -> None:
 
 def test_every_stub_exemption_is_a_pinned_tool() -> None:
     assert set(STUBBED) <= pinned_tools() | {"python"}
-
-
-def test_the_tools_cache_key_names_the_installed_tools() -> None:
-    steps = workflow("ci.yml")["jobs"]["repo"]["steps"]
-    keys = [s["with"]["key"] for s in steps if "actions/cache" in s.get("uses", "")]
-    assert keys
-    for tool in repo_job_tools():
-        assert all(key_names(tool, k) for k in keys), (tool, keys)
 
 
 # --- self-tests of the detection, on fixture text ---
