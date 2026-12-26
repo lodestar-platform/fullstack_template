@@ -252,7 +252,7 @@ jobs:
   # (the signed digests and how to verify them) go to the draft GitHub Release.
   # The digests (image-digests.env, scan.env) outlive the workflow artifact; the weekly re-scan reads them.
   # The release is never published here; immutable releases reject assets added after publication.
-  # NEEDED IN THE SHARED CI: licence-summary.json; its licence gate uploads the report of each image only.
+  # licence-summary.json is written here: the shared licence gate uploads the report of each platform only.
   release-assets:
     name: Release assets (draft)
     needs: [plan, images, digests, vex, chart]
@@ -324,6 +324,7 @@ jobs:
             id="$(basename "$(dirname "${report}")")"
             cp "${report}" "release-assets/${id#release-licences-}.$(basename "${report}" .json).license.grant.json"
           done
+          python3 scripts/release/licence_summary.py release-assets > release-assets/licence-summary.json
           cp assets/vex/openvex.json assets/digests/image-digests.env assets/digests/scan.env release-assets/
           printf 'CHART=%s\nCHART_VERSION=%s\nCHART_DIGEST=%s\n' "${CHART}" "${CHART_VERSION}" "${CHART_DIGEST}" > release-assets/chart.env
           # provenance.md: every signed digest (each image's index, the chart) and how to verify it.

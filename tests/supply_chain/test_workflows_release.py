@@ -279,7 +279,14 @@ SHARED = "example-org/ci"
 PIN = "0123456789abcdef0123456789abcdef01234567"
 
 
-def _collect(tmp_path: Path, ref: str) -> subprocess.CompletedProcess[str]:
+LICENCES = json.dumps(
+    {"tool": "grant", "run": {"targets": [{"evaluation": {"status": "compliant"}}]}}
+)
+
+
+def _collect(
+    tmp_path: Path, ref: str, licences: str = LICENCES
+) -> subprocess.CompletedProcess[str]:
     """The assets step over the files that the shared workflows upload."""
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     (tmp_path / ".github" / "shared-ci.txt").write_text(f"# the shared CI\n{SHARED}\n")
@@ -287,6 +294,9 @@ def _collect(tmp_path: Path, ref: str) -> subprocess.CompletedProcess[str]:
         f"    uses: {SHARED}/.github/workflows/{name}@{ref} # v0.0.0\n" for name in CALLS.values()
     )
     (tmp_path / ".github" / "workflows" / "release.yml").write_text(calls)
+    script = tmp_path / "scripts" / "release" / "licence_summary.py"
+    script.parent.mkdir(parents=True)
+    shutil.copy(REPO / "scripts" / "release" / "licence_summary.py", script)
     assets = tmp_path / "assets"
     for image in ("backend", "frontend-astro"):
         sbom = assets / "sbom" / f"release-sbom-{image}.linux-amd64"
@@ -295,9 +305,9 @@ def _collect(tmp_path: Path, ref: str) -> subprocess.CompletedProcess[str]:
         arm = assets / "sbom" / f"release-sbom-{image}.linux-arm64"
         arm.mkdir(parents=True)
         (arm / f"{image}.linux-arm64.image.sbom.cdx.json").write_text("{}")
-        licences = assets / "licences" / f"release-licences-{image}"
-        licences.mkdir(parents=True)
-        (licences / "linux-amd64.json").write_text("{}")
+        folder = assets / "licences" / f"release-licences-{image}"
+        folder.mkdir(parents=True)
+        (folder / "linux-amd64.json").write_text(licences)
     for folder, name, text in (
         ("vex", "openvex.json", "{}"),
         ("digests", "image-digests.env", f"BACKEND_IMAGE_DIGEST={ONE}\n"),
@@ -361,6 +371,7 @@ def test_the_draft_holds_the_shared_uploads(tmp_path: Path) -> None:
         "scan.env",
         "chart.env",
         "provenance.md",
+        "licence-summary.json",
     }
     assert (tmp_path / "release-assets" / "chart.env").read_text() == (
         f"CHART=ghcr.io/o/r/charts/app\nCHART_VERSION=1.0.0\nCHART_DIGEST={TWO}\n"
@@ -368,11 +379,18 @@ def test_the_draft_holds_the_shared_uploads(tmp_path: Path) -> None:
 
 
 def test_the_draft_holds_the_licence_summary(tmp_path: Path) -> None:
-    """NEEDED IN THE SHARED CI, red until it is there: the licence gate uploads no summary.json, so
-    the draft lacks licence-summary.json, which every release up to now held."""
     done = _collect(tmp_path, PIN)
     assert done.returncode == 0, done.stderr
-    assert (tmp_path / "release-assets" / "licence-summary.json").is_file()
+    written = json.loads((tmp_path / "release-assets" / "licence-summary.json").read_text())
+    assert [c["report"] for c in written["components"]] == [
+        "backend.linux-amd64.license.grant.json",
+        "frontend-astro.linux-amd64.license.grant.json",
+    ]
+
+
+def test_an_unreadable_licence_report_stops_the_release_assets(tmp_path: Path) -> None:
+    done = _collect(tmp_path, PIN, licences="")
+    assert done.returncode != 0
 
 
 def test_vex_waits_for_the_gate_through_success_not_a_status_override() -> None:
