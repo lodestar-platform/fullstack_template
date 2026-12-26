@@ -305,9 +305,9 @@ def _collect(
         arm = assets / "sbom" / f"release-sbom-{image}.linux-arm64"
         arm.mkdir(parents=True)
         (arm / f"{image}.linux-arm64.image.sbom.cdx.json").write_text("{}")
-        folder = assets / "licences" / f"release-licences-{image}"
-        folder.mkdir(parents=True)
-        (folder / "linux-amd64.json").write_text(licences)
+        legs = assets / "licences" / f"release-licences-{image}"
+        legs.mkdir(parents=True)
+        (legs / "linux-amd64.json").write_text(licences)
     for folder, name, text in (
         ("vex", "openvex.json", "{}"),
         ("digests", "image-digests.env", f"BACKEND_IMAGE_DIGEST={ONE}\n"),
