@@ -205,6 +205,8 @@ SETTINGS = {
     "TRUSTED_PROXY_CIDRS": "10.8.0.0/14",
     "TRUST_CF_CONNECTING_IP": "false",
     "SECRET_STORE_NAME": "store-dev",
+    "SECRET_STORE_KEY_TEMPLATE": "svc/dev/{key}",
+    "SECRET_STORE_PROPERTY": "value",
 }
 
 
@@ -225,6 +227,36 @@ def test_the_deploy_settings_reach_the_deployed_commits_deploy_path(tmp_path: Pa
     stores = [d for d in docs if d["kind"] == "ExternalSecret"]
     assert stores
     assert {d["spec"]["secretStoreRef"]["name"] for d in stores} == {"store-dev"}
+
+
+def test_the_drift_render_reads_the_secret_store_as_the_deploy_does(tmp_path: Path) -> None:
+    repo, sha = _deployed(tmp_path)
+    store = {
+        "SECRET_STORE_NAME": "openbao",
+        "SECRET_STORE_KEY_TEMPLATE": "svc/dev/{key}",
+        "SECRET_STORE_PROPERTY": "value",
+    }
+    done = _run(tmp_path, repo, sha, **store)
+    assert done.returncode == 0, done.stdout + done.stderr
+    chart = repo / "charts" / "app"
+    helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
+    generated = tmp_path / "drift-dev" / "deploy-settings.json"
+    cmd = [helm, "template", "svc", str(chart), "--namespace", "svc-dev"]
+    cmd += ["-f", str(chart / "values.dev.yaml"), "-f", str(generated)]
+    deploy = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+
+    def external(docs: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            d["metadata"]["namespace"]: d["spec"] for d in docs if d["kind"] == "ExternalSecret"
+        }
+
+    drift = external(_docs(tmp_path))
+    assert set(drift) == {"svc-dev", "svc-dev-db"}
+    assert drift == external([d for d in yaml.safe_load_all(deploy) if d])
+    assert drift["svc-dev-db"]["data"][0]["remoteRef"] == {
+        "key": "svc/dev/db-password",
+        "property": "value",
+    }
 
 
 def test_empty_settings_render_byte_identically_to_none(tmp_path: Path) -> None:

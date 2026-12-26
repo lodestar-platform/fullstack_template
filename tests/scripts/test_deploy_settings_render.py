@@ -23,6 +23,12 @@ SETTINGS = {
     "SECRET_STORE_NAME": "store-env",
 }
 
+OPENBAO = {
+    "SECRET_STORE_NAME": "openbao",
+    "SECRET_STORE_KEY_TEMPLATE": "svc/dev/{key}",
+    "SECRET_STORE_PROPERTY": "value",
+}
+
 
 def _generate(tmp_path: Path, settings: dict[str, str]) -> Path | None:
     out = tmp_path / "deploy-settings.json"
@@ -89,3 +95,16 @@ def test_one_setting_changes_only_its_own_field(tmp_path: Path, env: str) -> Non
     for old, new in differing:
         assert new.strip() == "name: store-env"
         assert old.strip().startswith("name: ")
+
+
+def test_the_three_store_settings_move_both_namespaces_to_another_store(tmp_path: Path) -> None:
+    docs = _docs(_render(tmp_path, "dev", _generate(tmp_path, OPENBAO)))
+    secrets = {d["metadata"]["namespace"]: d["spec"] for d in docs if d["kind"] == "ExternalSecret"}
+    assert set(secrets) == {"svc-dev", "svc-dev-db"}
+    assert {s["secretStoreRef"]["name"] for s in secrets.values()} == {"openbao"}
+    app = {d["secretKey"]: d["remoteRef"] for d in secrets["svc-dev"]["data"]}
+    assert app["DB_USER"] == {"key": "svc/dev/db-user", "property": "value"}
+    refs = [d["remoteRef"] for s in secrets.values() for d in s["data"]]
+    assert all(r["key"].startswith("svc/dev/") and r["property"] == "value" for r in refs)
+    database = secrets["svc-dev-db"]["data"]
+    assert [d["remoteRef"] for d in database] == [app["DB_PASSWORD"]]

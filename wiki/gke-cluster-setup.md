@@ -1091,7 +1091,7 @@ Both lines end with `yes no no no no`.
 Create the environments `drift-dev`, `drift-qa` and `drift-prod` (**Settings → Environments → New environment**; the settings script doesn't, as with `preview`): **no required reviewers**, so the weekly run never waits, and deployment branches limited to `main`, the one ref the providers admit. Each needs its own copy of what the render and the login read:
 
 - `DRIFT_WIF_PROVIDER` and `DRIFT_SA`, set below as variables. On a public repository, make either an environment secret instead (`gh secret set NAME --env drift-<env>`); the workflow reads `secrets.NAME || vars.NAME` ([Platform Setup](./platform-setup.md#secret-or-variable)).
-- The values the deploy of the environment it checks renders with: `EDGE_DOMAIN`, `EDGE_API_HOST`, `EDGE_MODE`, `TRUSTED_PROXY_CIDRS`, `TRUST_CF_CONNECTING_IP` and `SECRET_STORE_NAME`. The block copies each one that is a variable and lists the rest. **A value that is a secret in `<env>` cannot be read back, and a secret of `<env>` is not visible to `drift-<env>`**: set it again as a secret there (`gh secret set NAME --env drift-<env>`), for `EDGE_DOMAIN` and `TRUSTED_PROXY_CIDRS`; the other four are variables only.
+- The values the deploy of the environment it checks renders with: `EDGE_DOMAIN`, `EDGE_API_HOST`, `EDGE_MODE`, `TRUSTED_PROXY_CIDRS`, `TRUST_CF_CONNECTING_IP`, `SECRET_STORE_NAME`, `SECRET_STORE_KEY_TEMPLATE` and `SECRET_STORE_PROPERTY`. The block copies each one that is a variable and lists the rest. **A value that is a secret in `<env>` cannot be read back, and a secret of `<env>` is not visible to `drift-<env>`**: set it again as a secret there (`gh secret set NAME --env drift-<env>`), for `EDGE_DOMAIN` and `TRUSTED_PROXY_CIDRS`; the other six are variables only.
 - Without `EDGE_DOMAIN` or, where the store is named by `SECRET_STORE_NAME`, without that, the render refuses the placeholder and the `Drift (<env>)` job **fails**. `TRUST_CF_CONNECTING_IP=true` without `TRUSTED_PROXY_CIDRS` and `EDGE_MODE=tunnel`, or a non-tunnel `EDGE_MODE` while the render still trusts `CF-Connecting-IP`, also fails the job. Without `EDGE_API_HOST`, `EDGE_MODE`, `TRUSTED_PROXY_CIDRS` or `TRUST_CF_CONNECTING_IP` it renders the committed values, and reports the differences (the `api` host's route and `ALLOWED_HOSTS`, the edge, the client-IP settings) every week.
 - The cluster values (`GCP_PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`) come from the repository variables, which `drift-<env>` inherits. If you made them environment secrets on `dev`, `qa` and `prod`, set them as secrets on `drift-<env>` too (the login fails without them), and if production has its own project, see below.
 
@@ -1108,7 +1108,7 @@ for env in dev qa prod; do
   gh variable set DRIFT_WIF_PROVIDER --env "drift-${env}" -R "${GH_REPO}" \
     --body "projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github/providers/github-oidc-drift-${env}"
   gh variable set DRIFT_SA --env "drift-${env}" -R "${GH_REPO}" --body "gh-drift-${env}@${GCP_PROJECT_ID}.iam.gserviceaccount.com"
-  for name in EDGE_DOMAIN EDGE_API_HOST EDGE_MODE TRUSTED_PROXY_CIDRS TRUST_CF_CONNECTING_IP SECRET_STORE_NAME; do
+  for name in EDGE_DOMAIN EDGE_API_HOST EDGE_MODE TRUSTED_PROXY_CIDRS TRUST_CF_CONNECTING_IP SECRET_STORE_NAME SECRET_STORE_KEY_TEMPLATE SECRET_STORE_PROPERTY; do
     value="$(gh variable get "${name}" --env "${env}" -R "${GH_REPO}" 2>/dev/null || true)"
     if [[ -n "${value}" ]]; then
       gh variable set "${name}" --env "drift-${env}" -R "${GH_REPO}" --body "${value}"
