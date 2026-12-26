@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from tests.supply_chain._workflows import REPO, workflow
+from tests.supply_chain._workflows import REPO
 from tests.utils.template_tree import kept
 
 DOCKERFILES = kept(

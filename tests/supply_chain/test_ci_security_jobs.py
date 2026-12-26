@@ -21,4 +21,7 @@ def test_image_operations_never_run_on_pull_requests() -> None:
     assert release["on"]["push"] == {"branches": ["main"], "tags": ["v*"]}
     for name, step in every_step():
         uses = str(step.get("uses", ""))
-        assert not uses.startswith(("docker/build-push-action@", "docker/login-action@")), (name, uses)
+        assert not uses.startswith(("docker/build-push-action@", "docker/login-action@")), (
+            name,
+            uses,
+        )

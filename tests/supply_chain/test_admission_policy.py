@@ -52,7 +52,6 @@ RULES = [
 ]
 
 
-
 def attestor(name: str, identity: str) -> dict[str, Any]:
     return {
         "name": name,
@@ -95,12 +94,8 @@ def validations() -> list[dict[str, str]]:
             ("candidate", "orValue(false) == false", "was made with a candidate of the CI"),
         ):
             value = f"extractPayload(i, attestations.{name}).?predicate.?{field}.{test}"
-            checks.append(
-                (f"{attested(images, name)} && {value})", f"the {kind} statement {says}")
-            )
-    return [
-        {"expression": e, "message": f"{m} (wiki/admission-control.md)"} for e, m in checks
-    ]
+            checks.append((f"{attested(images, name)} && {value})", f"the {kind} statement {says}"))
+    return [{"expression": e, "message": f"{m} (wiki/admission-control.md)"} for e, m in checks]
 
 
 BACKEND = "ghcr.io/<owner>/<repo>/backend"
@@ -251,8 +246,8 @@ def test_the_kind_variant_differs_from_the_policy_only_where_kind_must() -> None
     assert vspec.pop("matchImageReferences") == [{"glob": "fst-registry:5000/fst/*"}]
     pspec.pop("matchImageReferences")
     # The attestors: the ephemeral key the test writes in, and no transparency log. It stands for
-    # both, so the kind test proves the policy for the repository's own signer and the refusals of an
-    # image that is unsigned, signed by another key, or without provenance. That an image of the
+    # both, so the kind test proves the policy for the repository's own signer and the refusals of
+    # an image that is unsigned, signed by another key, or without provenance. That an image of the
     # shared build passes with its statements is proven in the shared CI's repository.
     key = {
         "key": {"data": "<public-key>"},
@@ -266,7 +261,9 @@ def test_the_kind_variant_differs_from_the_policy_only_where_kind_must() -> None
     # The backend of the test registry, in place of the repository's.
     backend = "ghcr.io/<owner>/<repo>/backend"
     for variable in pspec["variables"]:
-        variable["expression"] = variable["expression"].replace(backend, "fst-registry:5000/fst/backend")
+        variable["expression"] = variable["expression"].replace(
+            backend, "fst-registry:5000/fst/backend"
+        )
     # Everything else, every validation included, is the policy's own.
     assert variant == production
 
