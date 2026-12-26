@@ -80,7 +80,7 @@ def _run(call: str, tmp_path: Path, **env: str) -> subprocess.CompletedProcess[s
 def test_there_are_two_call_sites() -> None:
     calls = _calls()
     assert len(calls) == EXPECTED_CALL_SITES, calls
-    assert "infra/security/scan-vulnerabilities.sh" in calls[0]
+    assert all("$VULN_SCAN_SH" in c for c in calls), calls
 
 
 @pytest.mark.parametrize("index", [0, 1])

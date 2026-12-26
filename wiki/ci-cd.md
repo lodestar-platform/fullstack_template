@@ -234,9 +234,13 @@ Build, push, sign, attest and verify are the shared CI's, called by [`release.ym
 4. Its output `images` is empty unless every image was verified. `digests` writes `image-digests.env`, `scan.env` and the JSON that `deploy` reads from it; an image of the plan that is missing, or one more, fails the run, and nothing is deployed.
 5. `vex` merges the vulnerability reports of each image's platforms into the OpenVEX document. On a `v*` tag `release-assets` puts the SBOMs, the OpenVEX document, the licence reports, the image digests (`image-digests.env`, `scan.env`), the chart's reference (`chart.env`) and `provenance.md` (every signed digest and how to verify it) on a **draft** GitHub Release (created with `--verify-tag`, never published by the workflow).
 
-`BUILD_ARM64` (repository variable, `true`) adds `linux/arm64`, built on its native runner; unset builds `linux/amd64` only. Pull requests build and check `linux/amd64` only. The release tag is `<version>-<channel>-<sha>` on a call of the shared CI at a release tag; a call at a commit is a candidate: its images get only the tag of their run, neither the release tag nor `latest`, and admission refuses them.
+The release tag is `<version>-<channel>-<sha>` on a call of the shared CI at a release tag; a call at a commit is a candidate: its images get only the tag of their run, neither the release tag nor `latest`, and admission refuses them.
 
 When a step fails after the push, see [Troubleshooting](./troubleshooting.md#a-release-fails-after-the-images-were-pushed).
+
+### Multi-architecture flow
+
+`BUILD_ARM64` (repository variable, `true`) adds `linux/arm64`, built on its native runner; unset builds `linux/amd64` only. Pull requests build and check `linux/amd64` only.
 
 ## Deploy chain
 
