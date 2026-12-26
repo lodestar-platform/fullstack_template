@@ -70,16 +70,16 @@ flowchart LR
 
 ## The shared CI
 
-Most checks are not this repository's own. The job `shared` of `ci.yml` calls `reusable-ci.yml` of the public repository `lodestar-platform/pipelines` at one pinned commit, and `security.yml` calls its `reusable-security.yml` at the same commit. What the shared CI does with a project is written in that repository (its README and its list of gates); what it reads from here is:
+Most checks are not this repository's own. The job `shared` of `ci.yml` calls `reusable-ci.yml` of the shared CI's public repository (named in [`.github/shared-ci.txt`](../.github/shared-ci.txt)) at one pinned commit, and `security.yml` calls its `reusable-security.yml` at the same commit. What the shared CI does with a project is written in that repository (its README and its list of gates); what it reads from here is:
 
-- [`project.yaml`](../project.yaml): the profile (`production`), the frontends, the Dockerfiles, the chart, the kind and live suites;
+- [`project.yaml`](../project.yaml): the gate profile, the frontends (`frontend-nextjs` and `frontend-astro`), the Dockerfiles, the chart, the kind and live suites;
 - [`.github/changes.yml`](../.github/changes.yml): which paths start which part on a pull request;
 - the make targets it calls (`ci-test-integration`, `ci-frontend-guards`, `ci-docs-guards`, `ci-kind-deploy`, `ci-kind-dast` and the targets of `project.yaml`'s suites);
 - [`.github/allowed-actions.txt`](../.github/allowed-actions.txt): every action it may use;
 - [`.github/dependency-review-exceptions.txt`](../.github/dependency-review-exceptions.txt) and `infra/security/grant.yaml`, both taken from the base of a pull request;
 - `infra/security/local/unsigned-base-images.tsv`, passed as an input.
 
-It plans its gates (lint, tests, API compatibility, the chart, the image structure checks, the shell and policy tests, the kind cluster, the live suites, the documentation site, the pull request title, and the security scans) and ends with a `CI OK` of its own, shown as `shared / CI OK`. This repository's `CI OK` needs it to have succeeded. An adopter must allow `lodestar-platform/pipelines` in the repository's Actions settings; [`scripts/github-settings.sh`](../scripts/github-settings.sh) does that from the `uses:` lines.
+It plans its gates (lint, tests, API compatibility, the chart, the image structure checks, the shell and policy tests, the kind cluster, the live suites, the documentation site, the pull request title, and the security scans) and ends with a `CI OK` of its own, shown as `shared / CI OK`. This repository's `CI OK` needs it to have succeeded. An adopter must allow that repository in the Actions settings; [`scripts/github-settings.sh`](../scripts/github-settings.sh) does that from the `uses:` lines.
 
 The shell gate also runs the secret-template check (`scripts/ci/check-secrets.sh`: every Secret in a YAML file of the repository, whatever the file is called, must hold only placeholders, empty values or Helm expressions; under a key that names a password, token, key or similar no fixed text may be part of the value, so a quoted default or text beside an expression is a real value; in a URL only the password and the parameters that name a secret are judged this way, so a default user or host passes (but in an `http`, `https`, `git+http` or `git+https` URL (or a scheme from an expression that may become one) with no password the user name is a token and is judged like a password: an expression, or a `REPLACE_WITH_*` placeholder as an argument or default, passes, fixed text is refused; write `x-access-token:{{ token }}@host`), also when the URL comes through a template variable or a format or a text for `tpl` in one (the password place is judged like the same text written in place); `index $secret.data $key` with the key's name in a variable is refused under such a key, so write the name in place; so is a format in a variable with a fixed path, such as the database name in `DB_DSN: {{ printf $fmt … }}`: write the format in place; a variable that is wrapped with `printf` from itself more than once, also in the two branches of an if/else, is refused too: give the result a name of its own; it does not see a value in `values.yaml` (gitleaks does), a number without quotes, a token in the path of a URL (under a key that names no secret, or beside an expression in a URL or a `printf` format written in place under a URL or DSN key), or a value another template file defines; to render a secret write `{{ .Values.x }}`, `{{ required "message" .Values.x }}`, a `REPLACE_WITH_*` placeholder, or one key per line instead of a flow map).
 
@@ -220,7 +220,7 @@ The shared CI calls only the targets of the second table and `ci-test-integratio
 
 | Kind | Behaviour | Jobs |
 |---|---|---|
-| Blocking, required | Fails the run on a finding; behind `CI OK` | every job of `ci.yml`, and in the [shared CI](#the-shared-ci) every gate that the profile `production` marks as required |
+| Blocking, required | Fails the run on a finding; behind `CI OK` | every job of `ci.yml`, and in the [shared CI](#the-shared-ci) every gate that the profile of `project.yaml` marks as required |
 | Blocking, release | Fails the release run (`main` and `v*` tags, where the images exist; a pull request builds no image to scan, so none of these runs there) | `build` (digest check), `image-checks` (structure checks on the pushed digest, before signing), `grype` (threshold `policy.fail_level` in `infra/security/config.yaml`) |
 | Advisory | Findings become a `::warning` annotation and a step-summary line; fails only on a tool error (DAST also on a refused code scanning upload); never a required check | the gates the shared CI marks as advisory (its advisory scanners among them), `grant`, `vex`, DAST |
 
@@ -571,7 +571,7 @@ Pull requests and tags restore caches and never save them, so a pull request can
 
 jq is pinned like the other dev tools because jq releases differ in the syntax they accept: a filter that one release runs can be a syntax error in another. Every job that runs jq, directly or through a repository script, installs it with `scripts/tools.sh install jq` and puts `.tools/bin` first on `PATH`, and `tests/scripts/jq-pin.bats` fails in CI when the jq on `PATH` is not the pinned one. `gh ... --jq` uses gh's built-in jq engine, not the pinned jq, so it is outside the pin.
 
-### References to the shared CI
+### Calling the shared CI
 
 `ci.yml` and `security.yml` call the shared CI by a full commit with its release in a comment. One form needs no commit: a **job's** `uses:` of `<repository>/.github/workflows/NAME.yml@vX.Y.Z`, with `<repository>` the one in [`.github/shared-ci.txt`](../.github/shared-ci.txt) and `NAME` one of `reusable-ci`, `reusable-build-sign-attest`, `reusable-chart-release` and `reusable-override-report`, at a final tag (no leading zero, no suffix). A branch, `v1`, `v1.2`, a release candidate, a short commit, an expression, other capitals, another repository or workflow, and a step's `uses:` stay refused. A full commit with its `# vX.Y.Z` comment on the line of the value is a candidate, pinned like any action.
 

@@ -736,7 +736,8 @@ def check_provenance(docs: list[Doc]) -> list[Finding]:
 
 
 def _job_runs_osv(job: LDict) -> bool:
-    # The shared security scans run OSV-Scanner themselves, unless the caller switches its advisory scanners off.
+    # The shared security scans run OSV-Scanner themselves, unless the caller switches its
+    # advisory scanners off.
     if str(job.get("uses", "")).startswith(SHARED_SECURITY + "@"):
         inputs = job.get("with")
         return not isinstance(inputs, dict) or inputs.get("run-advisory-scanners") is not False
