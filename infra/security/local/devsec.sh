@@ -16,7 +16,7 @@
 # ci-hardening scan chain and `all` are implemented here. `clean` removes the
 # regenerable local security artifacts (the scan output tree + the stray
 # repo-root scan.env), never source, .env.local, or the images themselves.
-# (Image signing + SLSA attestation run only in CI, in reusable-build.yml — no cosign —
+# (Image signing + SLSA attestation run only in CI, in the shared build — no cosign —
 #  so the sign/attest subcommands are intentionally absent.)
 #
 # Public subcommands:
@@ -248,7 +248,7 @@ _bootstrap() {
 # (developer-managed, not provisioned here). Everything lands in the repo's
 # .tools/bin, so no root is needed. Versions are pinned, never floating, so a
 # local run matches what CI installs. (Image signing/attestation via cosign runs
-# only in CI, in reusable-build.yml, so cosign is not provisioned here.)
+# only in CI, in the shared build, so cosign is not provisioned here.)
 
 # _DEVSEC_REPO_ROOT — absolute path to the repository root: three directory
 # levels above infra/security/local (…/infra/security/local -> up three -> root),

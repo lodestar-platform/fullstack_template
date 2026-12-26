@@ -51,11 +51,11 @@ agent/
   GitHub Actions).
 - **Not here:** the project work records. The plans / review that recorded how *this* template was
   brought up to its supply-chain standard (digest-pin, OpenVEX, typosquat/malicious-dep detection, CI
-  self-check; keyless signing + SLSA provenance since delivered in `reusable-build.yml`) and CI/CD standard (digest-pin / distribution
+  self-check; keyless signing + SLSA provenance since delivered by the shared build that `release.yml` calls) and CI/CD standard (digest-pin / distribution
   integrity)
   were working artifacts, not part of the transfer bundle. The delivered docs live in `wiki/`
   (incl. `wiki/supply-chain-tooling-assessment.md`, the tooling decision record); the jobs in
-  `.github/workflows/security.yml`, `.github/workflows/reusable-build.yml` and `infra/security/`.
+  `.github/workflows/security.yml`, `.github/workflows/release.yml` and `infra/security/`.
 - **Excluded on purpose:** general-purpose skills (e.g. `officecli`) — those are not specific to
   this project and belong in the user skills dir, not the repo.
 - **Roadmap:** what is delivered and what stays outside the repository (admission enforcement on a

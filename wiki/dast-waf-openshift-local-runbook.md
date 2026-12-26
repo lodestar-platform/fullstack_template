@@ -3,7 +3,7 @@
 In this page `<release>` is the project's release name, `name` in [`project.yaml`](../project.yaml): put yours in its place.
 
 > **When to use:** to go beyond the advisory OWASP ZAP baseline that
-> [`dast.yml`](../.github/workflows/dast.yml) runs after each release.
+> the release run scans the backend image (the shared build's `dast` gate).
 > This runbook stands up the service on a local OpenShift (via `openshift-local`
 > / CRC, or minikube/kind), then exercises the **full DAST** and the **WAF**.
 >
@@ -179,7 +179,7 @@ openshift-local stop        # or: minikube delete / kind delete cluster
 
 | Symptom | Likely cause / fix |
 |---|---|
-| `dast` job never runs (CI) | it runs only after a successful Release push run of this repository, or by hand: see the header of [`dast.yml`](../.github/workflows/dast.yml) |
+| `dast` job never runs (CI) | it runs in the release run (`main` and `v*` tags) after the images are built, when the image `backend` is in `.github/container-images.yml` |
 | ZAP finds almost nothing | It crawled HTML, not the API → feed `/api/openapi.json`; enable active scan |
 | Behind-login surface untested | add a ZAP auth context (login + session) |
 | WAF malicious request returns 200 | WAF pod not READY, or traffic bypasses it (check ingress/route path routing) |

@@ -60,7 +60,7 @@ tools_pip:
 # ---------- DAST ----------
 # The OWASP ZAP baseline image, pinned by tag AND digest (newest stable release at least 7 days old:
 # 2.17.0, published 2025-12-15, resolved from ghcr.io). The one source: scan-dast.sh, devsec.sh and
-# the dast workflow all read it from here. Override at runtime with DAST_ZAP_IMAGE.
+# the kind job all read it from here. Override at runtime with DAST_ZAP_IMAGE.
 dast:
   # Readiness probe the wrapper polls: the backend's liveness route, served without the gateway.
   health_path: /api/v1/healthz

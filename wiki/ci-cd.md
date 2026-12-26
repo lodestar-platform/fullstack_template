@@ -38,7 +38,6 @@ flowchart LR
     Main -. "main only" .-> RP["release-please.yml"]
     RP -. "v* tag" .-> Rel
     Rel --> Dep["deploy.yml"]
-    Rel -. "workflow_run" .-> Dast["dast.yml"]
     Manual["Manual"] --> Ops["deploy-ops.yml"]
 ```
 
@@ -53,9 +52,7 @@ flowchart LR
 | [`local-loop-weekly.yml`](../.github/workflows/local-loop-weekly.yml) | Monday, manual | the same, on `main` |
 | [`reusable-chart.yml`](../.github/workflows/reusable-chart.yml) | called by `deploy` | `ct lint` (settings in `.github/ct.yaml`: yamllint with `.github/ct-lintconf.yaml`, Chart.yaml schema `.github/ct-chart-schema.yaml`; yamllint and yamale come from hashed locks in `$RUNNER_TEMP` venvs, since runners have no uv), then Helm lint and render for every values file, the vendored CRD schemas checked against their pinned sources, `kubeconform -strict` over every render, offline ([Infrastructure](./infrastructure.md#validating-every-render-kubeconform)), and `make rules-test`: the rules of both monitoring flavours through the pinned `promtool` ([Infrastructure](./infrastructure.md#checking-the-rules-promtool)) |
 | [`security.yml`](../.github/workflows/security.yml) | weekly (Monday 03:17 UTC); manual | the [shared CI](#the-shared-ci)'s security scans (`reusable-security.yml`) with nothing changed, to find what a new advisory or rule brings. On a pull request and a push the same scans run inside `ci.yml` |
-| [`release.yml`](../.github/workflows/release.yml) | push to `main` and `v*` | `plan`, `images` (calls `reusable-build.yml`), `chart` (`v*` tags; calls `reusable-chart-release.yml`), `digests`, `grant`, `vex`, `release-assets` (`v*` tags), then `deploy` |
-| [`reusable-build.yml`](../.github/workflows/reusable-build.yml) | called by `release` | `build` (one leg per image and platform, on that platform's native runner: push by digest, verify it), `merge` (one leg per image: the index, the tags, the index digest), `sbom` and `grype` (blocking gate; per platform), `image-checks` (the structure checks on each platform's pushed digest, natively), `sign-attest` (signs the index and attests its provenance), `attest-sbom` (one leg per image and platform: that platform's SBOM attestation, after the same gate) |
-| [`reusable-chart-release.yml`](../.github/workflows/reusable-chart-release.yml) | called by `release` (`v*` tags, after `images`) | `chart` (the chart packaged at the tag's version, pushed to `ghcr.io/<owner>/<repo>/charts`, signed and attested; only `release-assets` waits for it; see [Releasing, The chart](./releasing.md#the-chart)) |
+| [`release.yml`](../.github/workflows/release.yml) | push to `main` and `v*` | `plan`, `images` (the shared CI's `reusable-build-sign-attest.yml`), `chart` (`v*` tags; its `reusable-chart-release.yml`), `digests`, `vex`, `release-assets` (`v*` tags), then `deploy` |
 | [`release-please.yml`](../.github/workflows/release-please.yml) | push to `main` | `release-please` (in the `release` environment, with the release GitHub App's token: the release pull request, and on its merge the `v*` tag and a draft release; on the release pull request it also cuts `CHANGELOG.md`), or `notice` when `RELEASE_APP_ID` is unset. See [Creating a Release](./releasing.md#creating-a-release) |
 | [`deploy.yml`](../.github/workflows/deploy.yml) | called by `release` | `helm-checks`, `deploy-notice` (the skip notice), then `deploy-dev`, `deploy-qa`, `prod-gate` (stops unless the `prod` environment is protected at least as well as the environment it replaces: [Upgrade to v5](./upgrade-to-v5.md#5-the-github-environment)), `deploy-prod` |
 | [`preview.yml`](../.github/workflows/preview.yml) | pull request (labelled, unlabelled, synchronize, reopened, closed); daily (04:23 UTC) | Off unless `PREVIEWS_ENABLED` is `true`: `digests` and `deploy` (a `preview`-labelled same-repository pull request's preview), `bot-skip` (a notice instead, for a run Dependabot starts), `cleanup` (closed or unlabelled), `open-prs` and `sweep` (the daily TTL cleanup). Never a check. See [Pull request previews](#pull-request-previews) |
@@ -66,7 +63,6 @@ flowchart LR
 | [`scorecard.yml`](../.github/workflows/scorecard.yml) | weekly (Monday 03:17 UTC); push to `main` | `analysis`: the OpenSSF Scorecard, published and uploaded as SARIF. Public repositories only; never a gate |
 | [`rescan.yml`](../.github/workflows/rescan.yml) | weekly (Wednesday 05:41 UTC); manual | `collect` (digests from deployments and the latest release), `scan` (Grype by digest, no VEX), `report` (opens or updates `vuln` issues). See [vulnerability management](./vulnerability-management.md) |
 | [`drift.yml`](../.github/workflows/drift.yml) | weekly (Thursday 06:23 UTC); manual | `collect` (what each environment's latest deployment applied), `drift` (one leg per environment, as its read-only `drift-<env>` identity: the deployed commit's render against the live objects), `report` (opens or updates `drift` issues). Each environment skips with a summary line until its drift identity is set up. See [Live drift](#live-drift) |
-| [`dast.yml`](../.github/workflows/dast.yml) | after `Release` succeeds; manual | The ZAP baseline against the backend image just pushed |
 
 ## The shared CI
 
@@ -221,47 +217,26 @@ The shared CI calls only the targets of the second table and `ci-test-integratio
 | Kind | Behaviour | Jobs |
 |---|---|---|
 | Blocking, required | Fails the run on a finding; behind `CI OK` | every job of `ci.yml`, and in the [shared CI](#the-shared-ci) every gate that the profile of `project.yaml` marks as required |
-| Blocking, release | Fails the release run (`main` and `v*` tags, where the images exist; a pull request builds no image to scan, so none of these runs there) | `build` (digest check), `image-checks` (structure checks on the pushed digest, before signing), `grype` (threshold `policy.fail_level` in `infra/security/config.yaml`) |
-| Advisory | Findings become a `::warning` annotation and a step-summary line; fails only on a tool error (DAST also on a refused code scanning upload); never a required check | the gates the shared CI marks as advisory (its advisory scanners among them), `grant`, `vex`, DAST |
+| Blocking, release | Fails the release run (`main` and `v*` tags, where the images exist; a pull request builds no image to push) | the gates of the shared build that the profile of `project.yaml` marks as required on `main`: the image checks, the vulnerability scan, the licences, the DAST baseline (a scan that does not finish; findings are only reported) and the test results of the commit |
+| Advisory | Findings become a `::warning` annotation and a step-summary line; fails only on a tool error; never a required check | the gates the shared CI marks as advisory (its advisory scanners among them), `vex` |
 
-The shared CI's scanners report to code scanning by their own rules (its list of gates). In `dast.yml` and `reusable-build.yml`, SARIF goes to code scanning with `continue-on-error`, so a repository without code scanning stays green and a summary line says so. When GitHub took the file and then refused or could not process it, the follow-up step prints an error line and a summary line instead, naming the artifact that holds the findings; read the upload step's log for the reason. That case fails only the DAST run, never a release. Code scanning accepts only repository files as locations: the ZAP result for each rule points at `infra/security/config.yaml`, line 1, and the tested addresses are in the message. The first accepted run opens alerts for the existing ZAP findings.
+The shared CI's scanners report to code scanning by their own rules (its list of gates). The shared build uploads nothing to code scanning: its vulnerability and DAST reports are artifacts of the release run.
 
 Checkov and Kubescape run from the same scripts as `devsec.sh` (`infra/security/local/scan-iac.sh`, `scan-k8s.sh`). Checkov skips `deploy/policies/tests/` (Kyverno test resources) and the checks CKV_K8S_11 ([ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md)) and CKV_K8S_21 (the namespace comes from the release). CKV_K8S_43 (image by digest, [ADR-0020](./adr/0020-deploy-by-digest.md)) is not skipped because Checkov cannot limit a check to some files. The lists `CK_SKIP_PATHS` and `CK_SKIP_CHECKS` in `infra/security/local/scan-iac.sh` give a reason per entry and are the one place to change: delete a line to scan that path or check again, add one with its reason to skip more; a path is a Python regular expression anchored with `^` and `$`, searched in `./deploy/...` (the wrapper stops on any other). Write no `]` in a path (`((?!/).)*`, not `[^/]*`): Checkov 3.4 cannot compile a list with a quantifier anywhere after one, and [the wrapper](../infra/security/local/scan-iac.sh) stops before the scan. A single resource is excepted with a Checkov annotation in its template, not here: the in-cluster database's StatefulSet carries `checkov.io/skip1: CKV_K8S_40=<reason>` (it runs as the postgres image's UID), so the other workloads keep that check. The workloads without a CPU limit and the resources in the release namespace carry such an annotation for CKV_K8S_11 and CKV_K8S_21 too: the shared CI's IaC scan reads no list of this script, only `infra/security/config.yaml`, whose `exceptions.checkov_paths` leaves out whole paths, each with a reason, and it keeps both checks on for everything else. A new resource that cannot meet one needs its annotation (`tests/supply_chain/test_checkov_exceptions.py`). The first accepted run opens an alert for each remaining failed check. The advisory legs have no switch for the upload: without code scanning it is skipped and the summary says so.
 
 ## Image operations
 
-Build, push, sign, attest and digest resolution happen only in [`reusable-build.yml`](../.github/workflows/reusable-build.yml), called by [`release.yml`](../.github/workflows/release.yml) on a push to `main` or a `v*` tag, never in a pull request. A pull request only builds images into its local daemon, in the `images` job, to check their structure ([Image structure checks](./containerization.md#image-structure-checks)); it never pushes.
+Build, push, sign, attest and verify are the shared CI's, called by [`release.yml`](../.github/workflows/release.yml) at one pinned commit or release tag on a push to `main` or a `v*` tag, never in a pull request. The repository is the one named in [`.github/shared-ci.txt`](../.github/shared-ci.txt); its README describes each step.
 
 1. `plan` renders the image matrix and the version (`.github/scripts/container_matrix.py`, manifest `.github/container-images.yml`).
-2. `images` calls `reusable-build.yml`, which is the only workflow that may push, sign or attest an image (the hardening lint enforces it). Its `build` job runs one leg per image and platform, each on that platform's native runner, and pushes the platform image to `ghcr.io/<owner>/<repo>/<id>` by digest, with no tag, using `docker/build-push-action`; it checks that the registry digest equals the build digest. Then `merge` runs once per image: `docker buildx imagetools create` builds the index from the platform digests, applies the tags and resolves the index digest, which becomes the image's `digest-<id>` artifact (what `digests`, `deploy`, the VEX and the release assets use).
-3. `sbom`, `grype` (the blocking gate) and `image-checks` run per platform, by that platform's digest; `image-checks` runs on the platform's native runner, so the container runs natively. `sign-attest` runs only after every image and platform passed `grype` and `image-checks`: it signs the **index digest** keyless with the pinned cosign, runs `cosign verify` against the workflow identity, then adds the provenance attestation for the index digest (`push-to-registry`). `attest-sbom` runs one leg per image and platform from the same matrix as the scans, after the same gate and the merge, and attests that platform's SBOM against that platform's manifest digest; adding a platform to the manifest adds its leg, with no workflow edit. An image that fails the gate stays in the registry unsigned, and nothing deploys it. The identity and how to verify by hand are in [Security](./security.md#verifying-an-image).
-4. Every `reusable-build.yml` job refuses to run unless the caller's event is a push to `main` or a `v*` tag. `digests` merges the per-image digests; `grant`, `vex` and `deploy` run after `images`, so nothing deploys unless the gate passed and the images are signed.
-5. `grant` and `vex` now start only after `images` succeeded, so a release that fails the gate leaves no licence or VEX evidence (by design). On a `v*` tag `release-assets` puts the SBOMs, the OpenVEX document, the licence report, the image digests (`image-digests.env`, `scan.env`), the chart's reference (`chart.env`) and `provenance.md` (every signed digest and how to verify it) on a **draft** GitHub Release (created with `--verify-tag`, never published by the workflow).
+2. `images` calls `reusable-build-sign-attest.yml`: each image of the manifest is built natively for each platform and pushed by digest, the index gets a tag of the run, then come the SBOMs, the vulnerability scan (from the level of the profile of `project.yaml`), the image checks, the licences, the DAST baseline of the backend and the test results. Only what passed is signed keyless and attested, then verified, and only then gets the release tag (and `latest` at the highest final `v*` tag).
+3. **Signing waits for the CI run of the same commit** (`ci.yml` on the push to `main` or the tag): every `CI OK` of it must have passed. So a deploy of `main` waits until that CI run has finished, however long it takes; after 60 minutes the release run gives up, and after 10 minutes without any run.
+4. Its output `images` is empty unless every image was verified. `digests` writes `image-digests.env`, `scan.env` and the JSON that `deploy` reads from it; an image of the plan that is missing, or one more, fails the run, and nothing is deployed.
+5. `vex` merges the vulnerability reports of each image's platforms into the OpenVEX document. On a `v*` tag `release-assets` puts the SBOMs, the OpenVEX document, the licence reports, the image digests (`image-digests.env`, `scan.env`), the chart's reference (`chart.env`) and `provenance.md` (every signed digest and how to verify it) on a **draft** GitHub Release (created with `--verify-tag`, never published by the workflow).
 
-Two network-bound steps retry a transient failure, bounded: the `merge` job's `imagetools create` (it builds from exact digests, so a repeat is safe) and the Playwright install, which is two steps, each with its own timeout and [`scripts/ci/retry.sh`](../scripts/ci/retry.sh); the system-deps step goes through [`scripts/ci/playwright-deps.sh`](../scripts/ci/playwright-deps.sh), which makes apt wait for the dpkg lock and time out a stalled mirror, so a retry never meets an earlier attempt's apt-get still running (it refuses with exit 2 outside GitHub Actions). `retry.sh` does not try again a command that is not found (127) or cannot run (126), refuses a TIMEOUT of 0 (exit 2) and ends with 143 or 130 after TERM or INT.
+`BUILD_ARM64` (repository variable, `true`) adds `linux/arm64`, built on its native runner; unset builds `linux/amd64` only. Pull requests build and check `linux/amd64` only. The release tag is `<version>-<channel>-<sha>` on a call of the shared CI at a release tag; a call at a commit is a candidate: its images get only the tag of their run, neither the release tag nor `latest`, and admission refuses them.
 
-Tags: the immutable `<version>-<channel>-<sha>` on every release run, plus `latest` on a final `v*` tag (never a pre-release such as `v1.2.3-rc.1`); both point at the index.
-
-### Multi-architecture flow
-
-```mermaid
-flowchart LR
-    plan --> bamd["build linux/amd64<br/>ubuntu-24.04"]
-    plan --> barm["build linux/arm64<br/>ubuntu-24.04-arm"]
-    bamd --> merge["merge: index + tags"]
-    barm --> merge
-    bamd --> chk["sbom, grype, image-checks<br/>per platform"]
-    barm --> chk
-    merge --> sign["sign-attest: the index digest"]
-    chk --> sign
-```
-
-- The platforms an image supports are the `platforms` list of its entry in `.github/container-images.yml`; the manifest's `runners` map names the native runner of each platform. Nothing else names a runner for a platform, and no job uses QEMU or `binfmt`: a platform is built and structure-checked only on a runner of its own architecture. The SBOM, the Grype scan and the SBOM attestation are static and run per platform on `ubuntu-24.04`.
-- The repository variable `BUILD_ARM64` turns arm64 on (`true`). Unset, as in a fresh fork, only `linux/amd64` builds and the `plan` summary says arm64 was skipped and why; the flow is the same code path with one platform, and the index then holds one manifest.
-- Pull requests build and check `linux/amd64` only, whatever the variable says (the shared CI's image gate). arm64 is checked natively on the release path, on `main` and `v*` tags.
-- The per-platform artifacts are `platform-<id>.<platform>` (digests), `sbom-<id>.<platform>` and `grype-<id>.<platform>`; the SARIF category is `grype-<id>-<platform>`. The release assets carry one SBOM per image and platform, and the OpenVEX document merges the platforms' findings per image, pinned by the index digest.
-- Where the gate's findings show: the blocking table is in the job log of the `Findings summary` step, the step after "Scan the SBOM (blocking gate)", and on the run's Summary page (`scripts/ci/grype-findings.sh`, read against the thresholds in `infra/security/grype.yaml`). The full reports are in the `grype-<id>.<slug>` artifact, `vuln-by-package.txt` first: `gh run download <run-id> --name grype-<id>.<slug>`.
-- The weekly re-scan reads the index digest, lists the platforms of the index and runs Grype on each (`scripts/ci/rescan-scan.sh`), merging the matches into one findings file per image, so a finding that exists only on arm64 opens an issue too. See [Containerization](./containerization.md) and [Releasing](./releasing.md).
+When a step fails after the push, see [Troubleshooting](./troubleshooting.md#a-release-fails-after-the-images-were-pushed).
 
 ## Deploy chain
 
@@ -462,13 +437,7 @@ Documentation site:
 gh workflow run docs-site.yml --ref main
 ```
 
-DAST, on one backend image:
-
-```bash
-gh workflow run dast.yml --ref main -f image=ghcr.io/<owner>/<repo>/backend@sha256:<64 hex>
-```
-
-Only [`dast.yml`](../.github/workflows/dast.yml) takes an input: `image`, the backend image by digest (the index digest the release records in `image-digests.env`). [`deploy-ops.yml`](../.github/workflows/deploy-ops.yml) takes four, `environment` (`dev`, `qa` or `prod`), `operation` (`rollback`, `history`, `cleanup` or `check`), `revision` and `confirm`:
+[`deploy-ops.yml`](../.github/workflows/deploy-ops.yml) takes four, `environment` (`dev`, `qa` or `prod`), `operation` (`rollback`, `history`, `cleanup` or `check`), `revision` and `confirm`:
 
 Run one of these. The history:
 
@@ -553,7 +522,7 @@ from a replay of its steps on a fresh clone, with headroom for a slower hosted r
 
 Pull requests and tags restore caches and never save them, so a pull request cannot poison what `main` restores.
 
-**The release build uses no cache at all.** `reusable-build.yml` has no `cache-from`, `cache-to` or `actions/cache`, and nothing on the release path uses any other cache. The release path is the whole closure from `release.yml`: `reusable-build.yml`, `deploy.yml` (which in turn calls `reusable-chart.yml`) and the local composite action `cluster-access`. The lint derives that closure from the call graph and lists every action that may run there (`docker/setup-buildx-action` runs with `cache-binary: false`, because its default caches the buildx binary). Every release therefore builds every layer cold, from the commit, the pinned base images and the locked dependencies. The caches above serve test jobs only; nothing they hold is signed, and deploy jobs hold cluster credentials, so a poisoned cached tool there would be as dangerous as in the build. The hardening lint enforces this (`no-release-cache`). The reason is in [Security](./security.md#a-release-build-starts-cold).
+**The release build uses no cache at all.** The shared build builds every layer from the commit, the pinned base images and the locked dependencies; in this repository, the release path (`release.yml`, `deploy.yml`, `reusable-chart.yml` and the local composite action `cluster-access`) has no cache either, and the hardening lint enforces it (`no-release-cache`). The reason is in [Security](./security.md#a-release-build-starts-cold).
 
 ## Where each tool is pinned
 
@@ -623,8 +592,8 @@ The template used to run on GitLab CI (`ci/*.yml`). Every old job key is mapped 
 | `frontend:e2e-validate` (alias `frontend:e2e`) | `shared CI` / `playwright-list` | advisory (manual) -> blocking | validates the Playwright config |
 | `frontend:live` | `shared CI` / `live` | advisory (manual) -> advisory on pull requests, blocking on `main` and tags | now automatic, merged into the one live job |
 | `compute-version` | `release.yml` / `plan` | blocking -> blocking | `.github/scripts/container_matrix.py` |
-| `docker:build-push` | `reusable-build.yml` / `build` | blocking -> blocking | `main` and `v*` only |
-| `verify:registry` | `reusable-build.yml` / `build` (digest step) and `release.yml` / `digests` | blocking -> blocking | |
+| `docker:build-push` | `release.yml` / `images` (shared build) | blocking -> blocking | `main` and `v*` only |
+| `verify:registry` | `release.yml` / `images` and `digests` | blocking -> blocking | |
 | `helm:lint` | `reusable-chart.yml` / `chart` (called by `ci` and `deploy`) | blocking on MRs -> blocking | |
 | `.deploy` (template), `deploy:dev`, `deploy:qa` (alias `deploy:k8s`) | `deploy.yml` / `deploy-dev`, `deploy-qa` | blocking -> blocking, only when `DEPLOY_ENABLED` is `true` | |
 | `deploy:production` (alias `deploy:k8s`) | `deploy.yml` / `deploy-prod` | manual -> required reviewer on the `prod` environment | `v*` tag only, never a pre-release |
@@ -641,13 +610,13 @@ The template used to run on GitLab CI (`ci/*.yml`). Every old job key is mapped 
 | `malware_heuristic_scan` | `shared CI` / `advisory`, leg `guarddog` | advisory -> advisory | |
 | `iac_scan` | `shared CI` / `advisory`, leg `checkov` | advisory -> advisory | |
 | `k8s_scan` | `shared CI` / `advisory`, leg `kubescape` | advisory -> advisory | its CPU-limit control (C-0270) is excepted, and the excepted results stay out of the uploaded SARIF: [ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md#scanners) |
-| `sbom_consolidated` | `reusable-build.yml` / `sbom` | blocking -> blocking | by digest, never on pull requests |
-| `grype_scan` | `reusable-build.yml` / `grype` | blocking on protected refs -> blocking | threshold from `config.yaml`; `main` and `v*` only, never on pull requests |
-| `grant_license_scan` | `release.yml` / `grant` | advisory -> advisory | |
+| `sbom_consolidated` | shared build / `sbom` | blocking -> blocking | by digest, never on pull requests |
+| `grype_scan` | shared build / `vulnerability` | blocking on protected refs -> blocking | `main` and `v*` only, never on pull requests |
+| `grant_license_scan` | shared build / `licences` | advisory -> blocking | with the profile `production` |
 | `vex:generate` | `release.yml` / `vex` | advisory -> advisory | |
-| `dast_scan` | `dast.yml` / `dast` | advisory -> advisory | |
+| `dast_scan` | shared build / `dast` | advisory -> a scan that does not finish blocks | findings are only reported |
 | `ci:hardening-selfcheck` (in the docs, not in the YAML) | `shared CI` / `workflow-hardening` | blocking -> blocking | hardening lint plus actionlint and zizmor |
 | `malware_scan` (retired in the old tree) | retired | n/a | replaced by OSV-Scanner `MAL-*` |
-| `cosign:sign`, `cosign:attest` | `reusable-build.yml` / `sign-attest` | blocking -> blocking | `main` and `v*` only; GitHub attestations |
+| `cosign:sign`, `cosign:attest` | shared build / `sign` | blocking -> blocking | `main` and `v*` only; GitHub attestations |
 | `publish_sbom_registry` (removed) | retired | n/a | the package registry has no GitHub equivalent |
 | self-hosted runner for `live` | retired | n/a | GitHub-hosted runners |

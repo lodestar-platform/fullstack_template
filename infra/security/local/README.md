@@ -178,7 +178,7 @@ never from a laptop, so there are no `sign`/`attest`/`publish` subcommands.
 | `devsec.sh malware-heuristic` | `advisory` leg `guarddog` |
 | `devsec.sh iac`        | `advisory` leg `checkov` |
 | `devsec.sh k8s`        | `advisory` leg `kubescape` |
-| `devsec.sh dast`       | `dast` (dast.yml, OWASP ZAP) |
+| `devsec.sh dast`       | `dast` (release run, OWASP ZAP) |
 | `devsec.sh license`      | `grant` (release.yml) |
 | `devsec.sh vex`          | `vex` (release.yml) |
 | `devsec.sh ci-hardening` | `workflows` job of ci.yml (via `check-ci-hardening.sh`) |

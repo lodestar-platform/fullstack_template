@@ -11,7 +11,7 @@
 # hangs), runs the baseline scan, and ALWAYS tears the app container down — even
 # on a skip or a mid-scan failure (an EXIT trap), so nothing is leaked.
 #
-# This is the SINGLE SOURCE OF TRUTH for the DAST scan: the dast workflow and
+# This is the SINGLE SOURCE OF TRUTH for the DAST scan: the local run and
 # the local `devsec.sh dast` command both call it.
 #
 # DAST_TARGET_RUNNING=true scans a target that is already up (the kind job's release behind a

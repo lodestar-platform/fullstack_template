@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # push-chart.sh — push the packaged chart to the OCI registry, again when the registry is late
-# (.github/workflows/reusable-chart-release.yml).
+# (the shared chart release has its own copy).
 #
 # GHCR can answer "not found" when helm tags the manifest it has just accepted. A new run packages a new
 # digest and meets the same delay, so the same package is pushed again here, at most 4 attempts. A refusal of
