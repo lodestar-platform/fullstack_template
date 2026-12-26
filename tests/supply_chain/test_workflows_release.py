@@ -1,4 +1,5 @@
-"""The release workflow: plan, images, licences, VEX, release assets, deploy. Static, offline."""
+"""The release workflow: plan, the shared build and chart release, digests, VEX, release assets,
+deploy. Static, offline; the scripts of the steps run with stand-ins."""
 
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ from tests.supply_chain._workflows import (
 )
 
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
-MIN_UPLOAD_STEPS = 3  # digests, grant and vex
+MIN_UPLOAD_STEPS = 2  # digests and vex
 
 
 def _wf() -> dict[str, Any]:
@@ -60,23 +61,39 @@ def test_top_level_permissions_are_empty() -> None:
     assert _wf()["permissions"] == {}
 
 
-def test_images_job_calls_the_reusable_build_with_the_union_of_its_permissions() -> None:
-    job = _wf()["jobs"]["images"]
-    assert job["uses"] == "./.github/workflows/reusable-build.yml"
-    assert job["needs"] == "plan"
-    assert job["permissions"] == {
-        "contents": "read",
-        "packages": "write",
-        "security-events": "write",
-        "id-token": "write",
-        "attestations": "write",
+GRANTS = {
+    "actions": "read",
+    "contents": "read",
+    "packages": "write",
+    "id-token": "write",
+    "attestations": "write",
+}
+CALLS = {"images": "reusable-build-sign-attest.yml", "chart": "reusable-chart-release.yml"}
+
+
+@pytest.mark.parametrize("job", CALLS)
+def test_images_and_chart_are_the_shared_releases_at_the_pin_of_ci(job: str) -> None:
+    call = _wf()["jobs"][job]
+    path, _, ref = call["uses"].partition("@")
+    assert path.endswith(f"/.github/workflows/{CALLS[job]}")
+    assert ref == workflow("ci.yml")["jobs"]["shared"]["uses"].partition("@")[2]
+    assert call["permissions"] == GRANTS
+    assert "secrets" not in call
+
+
+def test_the_images_get_the_projects_inputs() -> None:
+    assert _wf()["jobs"]["images"]["with"] == {
+        "arm64": "${{ vars.BUILD_ARM64 == 'true' }}",
+        "unsigned-base-images": workflow("ci.yml")["jobs"]["shared"]["with"][
+            "unsigned-base-images"
+        ],
     }
-    assert set(job["with"]) == {"matrix", "platform_matrix", "image_tag", "immutable", "prerelease"}
-    assert job["with"]["prerelease"] == "${{ needs.plan.outputs.prerelease }}"
-    assert job["with"]["platform_matrix"] == "${{ needs.plan.outputs.platform_matrix }}"
+    assert "with" not in _wf()["jobs"]["chart"]
+    assert _wf()["jobs"]["chart"]["needs"] == "images"
+    assert _wf()["jobs"]["chart"]["if"] == TAG_ONLY
 
 
-def test_step_running_jobs_hold_no_registry_or_signing_grant() -> None:
+def test_no_job_of_its_own_pushes_or_signs() -> None:
     perms = {n: j["permissions"] for n, j in _jobs().items()}
     assert perms.pop("release-assets") == {"contents": "write"}
     assert all(p == {"contents": "read"} for p in perms.values()), perms
@@ -88,10 +105,9 @@ def test_step_running_jobs_hold_no_registry_or_signing_grant() -> None:
 
 def test_jobs_run_in_order() -> None:
     jobs = _wf()["jobs"]
-    assert jobs["images"]["needs"] == "plan"
+    assert set(jobs) == {"plan", "images", "chart", "digests", "vex", "deploy", "release-assets"}
     assert jobs["digests"]["needs"] == ["plan", "images"]
-    assert jobs["grant"]["needs"] == "images"
-    assert jobs["vex"]["needs"] == ["digests", "images"]
+    assert jobs["vex"]["needs"] == ["plan", "digests", "images"]
     assert jobs["deploy"]["needs"] == ["plan", "digests", "images"]
 
 
@@ -99,23 +115,98 @@ def test_plan_job_uses_the_matrix_helper_and_exposes_outputs() -> None:
     job = _jobs()["plan"]
     assert ".github/scripts/container_matrix.py --matrix" in _runs(job)
     assert {"matrix", "version", "channel", "image_tag", "immutable"} <= set(job["outputs"])
-    assert _wf()["jobs"]["images"]["with"]["matrix"] == "${{ needs.plan.outputs.matrix }}"
 
 
-def test_digests_job_writes_and_uploads_image_digests_env() -> None:
-    job = _jobs()["digests"]
-    assert "image-digests.env" in _runs(job)
-    assert any(s["with"]["name"] == "image-digests" for s in _uses(job, "actions/upload-artifact@"))
+BACKEND = "ghcr.io/o/r/backend"
+ASTRO = "ghcr.io/o/r/frontend-astro"
+ONE = "sha256:" + "1" * 64
+TWO = "sha256:" + "2" * 64
+MATRIX = {
+    "include": [
+        {"id": "backend", "repository": BACKEND},
+        {"id": "frontend-astro", "repository": ASTRO},
+    ]
+}
+RELEASED = {"backend": f"{BACKEND}@{ONE}", "frontend-astro": f"{ASTRO}@{TWO}"}
+JQ = REPO / ".tools" / "bin" / "jq"
 
 
-def test_grant_and_vex_are_advisory() -> None:
-    for name, script in (("grant", "scan-licenses.sh"), ("vex", "generate-vex.sh")):
-        job = _jobs()[name]
-        text = _runs(job)
-        assert script in text, name
-        assert "::warning" in text, name
-        assert "GITHUB_STEP_SUMMARY" in text, name
-        assert "security-events" not in job["permissions"], name
+def _run_step(
+    tmp_path: Path, job: str, name: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    step = next(s for s in _jobs()[job]["steps"] if s.get("name") == name)
+    base = {
+        "PATH": f"{JQ.parent}:/usr/bin:/bin",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+    }
+    return subprocess.run(
+        [BASH, "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env=base | env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _digests(tmp_path: Path, images: str) -> subprocess.CompletedProcess[str]:
+    env = {"IMAGES": images, "MATRIX": json.dumps(MATRIX), "IMAGE_TAG": "1.0.0-dev-abc1234"}
+    return _run_step(tmp_path, "digests", "Write image-digests.env and scan.env", env)
+
+
+def test_digests_are_written_in_the_form_the_deploy_reads(tmp_path: Path) -> None:
+    done = _digests(tmp_path, json.dumps(RELEASED))
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "image-digests.env").read_text() == (
+        f"BACKEND_IMAGE_DIGEST={ONE}\nFRONTEND_ASTRO_IMAGE_DIGEST={TWO}\n"
+    )
+    assert (tmp_path / "scan.env").read_text() == (
+        f"BACKEND_IMAGE={BACKEND}:1.0.0-dev-abc1234\n"
+        f"FRONTEND_ASTRO_IMAGE={ASTRO}:1.0.0-dev-abc1234\n"
+    )
+    output = (tmp_path / "output").read_text().removeprefix("digests=")
+    assert json.loads(output) == {
+        "BACKEND_IMAGE_DIGEST": ONE,
+        "FRONTEND_ASTRO_IMAGE_DIGEST": TWO,
+    }
+    assert any(
+        s["with"]["name"] == "image-digests"
+        for s in _uses(_jobs()["digests"], "actions/upload-artifact@")
+    )
+    assert _jobs()["digests"]["outputs"] == {"digests": "${{ steps.merge.outputs.digests }}"}
+
+
+@pytest.mark.parametrize(
+    "images",
+    [
+        "",
+        "{}",
+        "not json",
+        json.dumps({"backend": RELEASED["backend"]}),
+        json.dumps(RELEASED | {"extra": f"ghcr.io/o/r/extra@{ONE}"}),
+        json.dumps(RELEASED | {"backend": ""}),
+        json.dumps(RELEASED | {"backend": f"{BACKEND}:latest"}),
+        json.dumps(RELEASED | {"backend": f"ghcr.io/o/other/backend@{ONE}"}),
+    ],
+    ids=["empty", "none", "no-json", "missing", "extra", "no-ref", "tag", "other-repository"],
+)
+def test_a_missing_or_wrong_image_is_an_error_and_never_a_deploy(
+    tmp_path: Path, images: str
+) -> None:
+    done = _digests(tmp_path, images)
+    assert done.returncode != 0
+    assert "::error::" in done.stdout
+    assert not (tmp_path / "output").exists()
+
+
+def test_vex_is_advisory() -> None:
+    job = _jobs()["vex"]
+    text = _runs(job)
+    assert "generate-vex.sh" in text
+    assert "::warning" in text
+    assert "GITHUB_STEP_SUMMARY" in text
+    assert "security-events" not in job["permissions"]
 
 
 def test_every_upload_keeps_90_days() -> None:
@@ -154,8 +245,8 @@ def _assets() -> dict[str, Any]:
 def test_release_assets_run_only_on_v_tags_after_the_images_job() -> None:
     job = _assets()
     assert TAG_ONLY in job["if"]
-    assert {"images", "digests", "grant", "vex", "chart"} <= set(job["needs"])
-    for needed in ("images", "digests", "grant", "vex", "chart"):
+    assert set(job["needs"]) == {"plan", "images", "digests", "vex", "chart"}
+    for needed in ("images", "digests", "vex", "chart"):
         assert f"needs.{needed}.result == 'success'" in job["if"]
     assert job["permissions"] == {"contents": "write"}
     assert "id-token" not in str(job["permissions"])
@@ -180,18 +271,104 @@ def test_release_assets_only_ever_create_or_extend_a_draft() -> None:
     assert not re.search(r"\$\{\{", text)
 
 
-def test_release_assets_upload_the_sbom_vex_licence_report_and_the_digests() -> None:
+SHARED = "example-org/ci"
+PIN = "0123456789abcdef0123456789abcdef01234567"
+
+
+def _collect(tmp_path: Path, ref: str) -> subprocess.CompletedProcess[str]:
+    """The assets step over the files that the shared workflows upload."""
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "shared-ci.txt").write_text(f"# the shared CI\n{SHARED}\n")
+    calls = "".join(
+        f"    uses: {SHARED}/.github/workflows/{name}@{ref} # v0.0.0\n" for name in CALLS.values()
+    )
+    (tmp_path / ".github" / "workflows" / "release.yml").write_text(calls)
+    assets = tmp_path / "assets"
+    for image in ("backend", "frontend-astro"):
+        sbom = assets / "sbom" / f"release-sbom-{image}.linux-amd64"
+        sbom.mkdir(parents=True)
+        (sbom / f"{image}.linux-amd64.image.sbom.cdx.json").write_text("{}")
+        arm = assets / "sbom" / f"release-sbom-{image}.linux-arm64"
+        arm.mkdir(parents=True)
+        (arm / f"{image}.linux-arm64.image.sbom.cdx.json").write_text("{}")
+        licences = assets / "licences" / f"release-licences-{image}"
+        licences.mkdir(parents=True)
+        (licences / "linux-amd64.json").write_text("{}")
+    for folder, name, text in (
+        ("vex", "openvex.json", "{}"),
+        ("digests", "image-digests.env", f"BACKEND_IMAGE_DIGEST={ONE}\n"),
+        ("digests", "scan.env", f"BACKEND_IMAGE={BACKEND}:1.0.0-prod-abc1234\n"),
+    ):
+        (assets / folder).mkdir(exist_ok=True)
+        (assets / folder / name).write_text(text)
+    env = {
+        "GH_REPO": "o/r",
+        "TAG": "v1.0.0",
+        "CHART": "ghcr.io/o/r/charts/app",
+        "CHART_VERSION": "1.0.0",
+        "CHART_DIGEST": TWO,
+    }
+    return _run_step(tmp_path, "release-assets", "Collect the assets", env)
+
+
+@pytest.mark.parametrize(("ref", "at"), [("v1.2.3", "refs/tags/v1.2.3"), (PIN, PIN)])
+def test_provenance_names_the_shared_signer_at_the_callers_ref(
+    tmp_path: Path, ref: str, at: str
+) -> None:
+    done = _collect(tmp_path, ref)
+    assert done.returncode == 0, done.stderr
+    text = (tmp_path / "release-assets" / "provenance.md").read_text()
+    base = f"https://github.com/{SHARED}/.github/workflows/"
+    for image_or_chart, name in (("REF", CALLS["images"]), ("charts/app", CALLS["chart"])):
+        identity = f"{base}{name}@{at}"
+        assert f"{image_or_chart}" in text
+        assert f"--cert-identity {identity}" in text
+        assert f"--certificate-identity {identity} " in text
+    assert text.count("--certificate-github-workflow-repository o/r") == len(CALLS)
+    assert f"- image `{BACKEND}@{ONE}`" in text
+    assert f"- chart `ghcr.io/o/r/charts/app@{TWO}` (version 1.0.0)" in text
+
+
+@pytest.mark.parametrize("ref", ["main", "v1", "refs/tags/v1.0.0"])
+def test_provenance_refuses_a_ref_that_is_no_pin(tmp_path: Path, ref: str) -> None:
+    done = _collect(tmp_path, ref)
+    assert done.returncode != 0
+    assert "::error::" in done.stdout
+
+
+def test_the_draft_holds_the_shared_uploads(tmp_path: Path) -> None:
     job = _assets()
     names = {
         s["with"].get("name") or s["with"].get("pattern")
         for s in _uses(job, "actions/download-artifact@")
     }
-    assert names == {"sbom-*", "vex", "grant-report", "image-digests", "chart"}
-    text = _runs(job)
-    # The digests and image references outlive the 90-day artifact; the weekly re-scan reads them.
-    needles = ("cdx.json", "openvex.json", "license.grant.json", "licence-summary.json")
-    for needle in (*needles, "image-digests.env", "scan.env", "chart.env", "provenance.md"):
-        assert needle in text, needle
+    assert names == {"release-sbom-*", "release-licences-*", "vex", "image-digests"}
+    done = _collect(tmp_path, PIN)
+    assert done.returncode == 0, done.stderr
+    assert {p.name for p in (tmp_path / "release-assets").iterdir()} == {
+        "backend.linux-amd64.image.sbom.cdx.json",
+        "frontend-astro.linux-amd64.image.sbom.cdx.json",
+        "backend.linux-arm64.image.sbom.cdx.json",
+        "frontend-astro.linux-arm64.image.sbom.cdx.json",
+        "backend.linux-amd64.license.grant.json",
+        "frontend-astro.linux-amd64.license.grant.json",
+        "openvex.json",
+        "image-digests.env",
+        "scan.env",
+        "chart.env",
+        "provenance.md",
+    }
+    assert (tmp_path / "release-assets" / "chart.env").read_text() == (
+        f"CHART=ghcr.io/o/r/charts/app\nCHART_VERSION=1.0.0\nCHART_DIGEST={TWO}\n"
+    )
+
+
+def test_the_draft_holds_the_licence_summary(tmp_path: Path) -> None:
+    """NEEDED IN THE SHARED CI, red until it is there: the licence gate uploads no summary.json, so
+    the draft lacks licence-summary.json, which every release up to now held."""
+    done = _collect(tmp_path, PIN)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "release-assets" / "licence-summary.json").is_file()
 
 
 def test_vex_waits_for_the_gate_through_success_not_a_status_override() -> None:
@@ -395,8 +572,9 @@ def test_the_notes_step_fails_before_any_edit_when_the_changelog_has_no_block(
 def test_steps_that_pipe_commands_fail_on_the_first_failing_stage() -> None:
     # The default step shell is `bash -e`, which does not set pipefail.
     merge = next(s for s in _jobs()["digests"]["steps"] if s.get("id") == "merge")
-    upload = next(s for s in _assets()["steps"] if s.get("name") == "Upload to the draft release")
-    for step in (merge, upload):
+    names = ("Collect the assets", "Upload to the draft release")
+    steps = [s for s in _assets()["steps"] if s.get("name") in names]
+    for step in (merge, *steps):
         assert step["run"].lstrip().startswith("set -euo pipefail"), step.get("name")
 
 
@@ -445,7 +623,6 @@ def test_the_plan_takes_the_arm64_switch_from_the_repository_variable() -> None:
     job = _jobs()["plan"]
     step = next(s for s in job["steps"] if s.get("id") == "plan")
     assert step["env"] == {"BUILD_ARM64": "${{ vars.BUILD_ARM64 }}"}
-    assert {"platform_matrix", "arm64"} <= set(job["outputs"])
     assert "${{" not in step["run"]
 
 
@@ -489,135 +666,33 @@ def test_the_plan_says_why_arm64_is_skipped_when_the_switch_is_on_but_no_image_l
     assert "no image lists" in text
 
 
-def _gather(job: str, tmp_path: Path) -> list[str]:
-    """Run the SBOM gather step on artifacts that also hold a second SBOM; return the file names."""
-    step = next(s for s in _jobs()[job]["steps"] if "cdx.json" in s.get("run", ""))
-    arts = tmp_path / ("sbom-artifacts" if job == "grant" else "assets/sbom")
-    for art in ("sbom-app.linux-amd64", "sbom-app.linux-arm64"):
-        (arts / art).mkdir(parents=True)
-        (arts / art / "app.image.sbom.cdx.json").write_text(art)
-        (arts / art / "other.image.sbom.cdx.json").write_text("other")
-        (arts / art / "project.sbom.cdx.json").write_text("project")
-    for rel in (
-        "assets/vex/openvex.json",
-        "assets/grant/a.license.grant.json",
-        "assets/grant/summary.json",
-        "assets/digests/image-digests.env",
-        "assets/digests/scan.env",
-        "assets/chart/chart.env",
-    ):
-        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / rel).write_text("x")
-    run = step["run"].replace("${SEC_OUTPUT_DIR}", "out/security")
-    env = {**os.environ, "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
-    subprocess.run([BASH, "-c", run], cwd=tmp_path, env=env, check=True, capture_output=True)
-    where = tmp_path / ("out/security/sbom" if job == "grant" else "release-assets")
-    names = sorted(p.name for p in where.glob("*.cdx.json"))
-    for name in names:  # each file is the image SBOM of its own platform, never overwritten
-        assert (where / name).read_text() == "sbom-" + name.removesuffix(".image.sbom.cdx.json")
-    return names
-
-
-@pytest.mark.parametrize("job", ["grant", "release-assets"])
-def test_sbom_gathering_keeps_one_distinct_file_per_image_and_platform(
-    job: str, tmp_path: Path
-) -> None:
-    assert _gather(job, tmp_path) == [
-        "app.linux-amd64.image.sbom.cdx.json",
-        "app.linux-arm64.image.sbom.cdx.json",
-    ]
-
-
-def test_vex_merges_the_per_platform_grype_reports_per_image() -> None:
+def test_vex_merges_the_per_platform_grype_reports_per_image(tmp_path: Path) -> None:
     job = _jobs()["vex"]
     (down,) = [
-        s for s in _uses(job, "actions/download-artifact@") if s["with"].get("pattern") == "grype-*"
+        s
+        for s in _uses(job, "actions/download-artifact@")
+        if s["with"].get("pattern") == "release-vulnerability-*"
     ]
     assert "merge-multiple" not in down["with"]
     runs = _runs(job)
     assert runs.index("unique_by") < runs.index("generate-vex.sh")
-
-
-ATTEST_GUARD = (
-    "${{ github.event.repository.visibility == 'public' || vars.ATTESTATIONS_ENABLED == 'true' }}"
-)
-
-
-def test_provenance_md_follows_the_attestation_guard_of_the_build() -> None:
-    step = next(s for s in _assets()["steps"] if s.get("name") == "Collect the assets")
-    assert step["env"] == {"ATTESTED": ATTEST_GUARD}
-    guards = {
-        s["if"]
-        for name in ("reusable-build.yml", "reusable-chart-release.yml")
-        for j in workflow(name)["jobs"].values()
-        for s in j["steps"]
-        if str(s.get("uses", "")).startswith("actions/attest")
+    for image, platform, cve in (
+        ("backend", "linux-amd64", "A"),
+        ("backend", "linux-arm64", "B"),
+        ("frontend-astro", "linux-amd64", "C"),
+    ):
+        folder = tmp_path / "grype-artifacts" / f"release-vulnerability-{image}.{platform}"
+        folder.mkdir(parents=True)
+        match = {"vulnerability": {"id": cve}, "artifact": {"name": "x"}}
+        (folder / f"{platform}.json").write_text(json.dumps({"matches": [match]}))
+    env = {"MATRIX": json.dumps(MATRIX), "SEC_OUTPUT_DIR": str(tmp_path / "out")}
+    done = _run_step(tmp_path, "vex", "Merge the per-platform Grype reports", env)
+    assert done.returncode == 0, done.stderr
+    found = {
+        p.name: [m["vulnerability"]["id"] for m in json.loads(p.read_text())["matches"]]
+        for p in (tmp_path / "out" / "grype").iterdir()
     }
-    assert guards == {ATTEST_GUARD}
-
-
-@pytest.mark.parametrize("attested", [True, False])
-def test_provenance_md_lists_every_signed_digest_and_how_to_verify_it(
-    tmp_path: Path,
-    attested: bool,  # noqa: FBT001
-) -> None:
-    step = next(s for s in _assets()["steps"] if s.get("name") == "Collect the assets")
-    files = {
-        "assets/sbom/sbom-backend.linux-amd64/backend.image.sbom.cdx.json": "{}",
-        "assets/vex/openvex.json": "{}",
-        "assets/grant/summary.json": "{}",
-        "assets/digests/image-digests.env": (
-            f"BACKEND_IMAGE_DIGEST={D1}\nFRONTEND_IMAGE_DIGEST={D2}\n"
-        ),
-        "assets/digests/scan.env": (
-            "BACKEND_IMAGE=ghcr.io/o/r/backend:1.0.0-prod-abc1234\n"
-            "FRONTEND_IMAGE=ghcr.io/o/r/frontend:1.0.0-prod-abc1234\n"
-        ),
-        "assets/chart/chart.env": (
-            f"CHART=ghcr.io/o/r/charts/c\nCHART_VERSION=1.0.0\nCHART_DIGEST={D3}\n"
-        ),
+    assert found == {
+        "backend.image.vuln.grype.json": ["A", "B"],
+        "frontend-astro.image.vuln.grype.json": ["C"],
     }
-    for rel, text in files.items():
-        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / rel).write_text(text)
-    (tmp_path / "assets/grant/backend.license.grant.json").write_text("{}")
-    env = {
-        "PATH": "/usr/bin:/bin",
-        "GH_REPO": "o/r",
-        "TAG": "v1.0.0",
-        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
-        "ATTESTED": "true" if attested else "false",
-    }
-    subprocess.run(
-        [BASH, "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True, capture_output=True
-    )
-    text = (tmp_path / "release-assets/provenance.md").read_text()
-    assert f"- image `ghcr.io/o/r/backend@{D1}`" in text
-    assert f"- image `ghcr.io/o/r/frontend@{D2}`" in text
-    assert f"- chart `ghcr.io/o/r/charts/c@{D3}` (version 1.0.0)" in text
-    # Attestation links and their verify command only when the build attested.
-    assert ("https://github.com/o/r/attestations" in text) is attested
-    assert ("gh attestation verify" in text) is attested
-    assert ("attested by" in text) is attested
-    assert ("Not attested" in text) is not attested
-    assert (
-        "--certificate-identity https://github.com/o/r/.github/workflows/reusable-build.yml@refs/tags/v1.0.0"
-        in text
-    )
-    assert "--certificate-github-workflow-repository o/r" in text
-    # The chart is signed by its own workflow: its verify commands name that identity, with its ref.
-    chart = text.split("Verify the chart:", 1)[1]
-    assert (
-        f"cosign verify ghcr.io/o/r/charts/c@{D3} --certificate-identity "
-        "https://github.com/o/r/.github/workflows/reusable-chart-release.yml@refs/tags/v1.0.0"
-    ) in chart
-    assert "reusable-build.yml" not in chart
-    assert (
-        f"gh attestation verify oci://ghcr.io/o/r/charts/c@{D3} --repo o/r --signer-workflow "
-        "o/r/.github/workflows/reusable-chart-release.yml" in chart
-    ) is attested
-    assert (tmp_path / "release-assets/chart.env").exists()
-    assert "3 signed digest(s)" in (tmp_path / "summary").read_text()
-
-
-D1, D2, D3 = ("sha256:" + c * 64 for c in "123")
