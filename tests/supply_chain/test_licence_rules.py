@@ -1,4 +1,4 @@
-"""The licence policy of the images and of the dependency review (wiki/adr/0051-licence-rules-for-finished-images.md)."""
+"""The licence policy of the images and of the dependency review (ADR-0051)."""
 
 from __future__ import annotations
 
