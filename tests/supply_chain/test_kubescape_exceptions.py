@@ -11,9 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_the_local_scan_and_the_shared_scan_except_the_same_controls() -> None:
-    local = json.loads(
-        (ROOT / "infra/security/local/kubescape-exceptions.json").read_text("utf-8")
-    )
+    local = json.loads((ROOT / "infra/security/local/kubescape-exceptions.json").read_text("utf-8"))
     config = yaml.safe_load((ROOT / "infra/security/config.yaml").read_text("utf-8"))
     shared = config["exceptions"].get("kubescape", [])
     assert sorted(e["id"] for e in shared) == sorted(
