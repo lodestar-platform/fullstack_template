@@ -67,6 +67,7 @@ The threat model, which several of these decisions serve, is in [Threat model](.
 | [0049](./0049-small-caddy-build-for-the-static-frontend.md) | Our own small Caddy build serves the static frontend | Accepted | Caddy is compiled from a pinned `go.mod` with only the file server, headers, rewrite, precompressed files and logging, so it cannot proxy; the site's build writes its JSON configuration, including the CSP with the hash of every allowed inline block |
 | [0050](./0050-identity-free-code.md) | A project's identity stays out of the code | Accepted | Fixed internal names; identity in `project.yaml`, the environment values and the repository's settings; code names change in 5.0 |
 | [0051](./0051-licence-rules-for-finished-images.md) | Licence rules for finished images | Accepted | Base-image packages by exact name; a found licence must be on the list |
+| [0052](./0052-shared-ci-by-release-tag.md) | The shared CI is called by its release tag | Accepted | The one exception to pinning by commit; a signature then names a released version |
 
 A status is **Accepted** (in force; a note may follow, such as "not yet implemented"), **Deferred** (considered and
 postponed, with the conditions to revisit) or **Superseded** (replaced; it names the ADR that replaced it).
