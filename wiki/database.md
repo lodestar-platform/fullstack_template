@@ -599,10 +599,11 @@ the chart keeps them deployable on any storage class:
 - **The storage class:** `postgresql.backup.storage.className` (and `postgresql.storage.className`)
   default to `standard`; `""` leaves `storageClassName` out, so the cluster's default class is used
   (on a cluster with no class named `standard`). Both fields are immutable on an existing PVC.
-- **The NetworkPolicy** admits this release's backup and verify jobs to PostgreSQL, in its own
-  namespace.
+- **The NetworkPolicies** admit this release's backup and verify jobs to PostgreSQL, in its own
+  namespace. The jobs' own policy (`<fullname>-pg-backup-access`) lets nothing connect to them and lets
+  them reach PostgreSQL and DNS only: a job that sends the dump elsewhere needs an egress rule of its own.
 - **One group for the volume.** PostgreSQL (uid 999), the backup and the verify jobs (uid 10001) all
-  run with `fsGroup: 999` and `fsGroupChangePolicy: OnRootMismatch`, so the kubelet gives the volume
+  run with `fsGroup: 999` and `fsGroupChangePolicy: OnRootMismatch` (999 is the jobs' own group too), so the kubelet gives the volume
   one group and never flips it between them, and the jobs write it through that group. The data
   volume is mounted by PostgreSQL alone and keeps its ownership.
 - **The credentials are files, not environment variables.** PostgreSQL gets `POSTGRES_USER_FILE`,

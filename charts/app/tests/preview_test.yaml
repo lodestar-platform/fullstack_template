@@ -31,12 +31,14 @@ tests:
       - hasDocuments: {count: 0}
   - it: the database admits the app-ns tier by default
     template: db-network-policy.yaml
+    documentSelector: {path: spec.policyTypes, value: [Ingress]}
     asserts:
       - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
       - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
   - it: a preview's database admits only the preview tier, never another environment's app namespace
     template: db-network-policy.yaml
     values: [../values.preview.yaml]
+    documentSelector: {path: spec.policyTypes, value: [Ingress]}
     asserts:
       - equal: {path: metadata.namespace, value: svc-preview-db}
       - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: preview-app}}

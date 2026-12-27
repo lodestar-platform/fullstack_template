@@ -34,6 +34,7 @@ tests:
 
   - it: PostgreSQL admits only the backend and migration Pods and this release's backup jobs (no edge peer)
     template: db-network-policy.yaml
+    documentSelector: {path: metadata.name, value: svc-postgresql-access}
     asserts:
       - equal: {path: metadata.namespace, value: app-db}
       - equal:

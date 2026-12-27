@@ -36,6 +36,7 @@ spec:
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
+            runAsGroup: {{ include "chart.pgFsGroup" . }}
             # The backup volume's group, the same in every Pod that mounts it (chart.pgFsGroup).
             fsGroup: {{ include "chart.pgFsGroup" . }}
             fsGroupChangePolicy: OnRootMismatch

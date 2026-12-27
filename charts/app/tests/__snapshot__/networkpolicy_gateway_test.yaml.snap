@@ -66,6 +66,57 @@ golden render, WAF off:
         app.kubernetes.io/version: 1.0.0
         environment: dev
         helm.sh/chart: app-0.1.0
+      name: svc-pg-backup-access
+      namespace: app-db
+    spec:
+      egress:
+        - ports:
+            - port: 5432
+              protocol: TCP
+          to:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: postgresql
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchExpressions:
+          - key: app.kubernetes.io/component
+            operator: In
+            values:
+              - backup
+              - backup-verification
+        matchLabels:
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+        - Egress
+  3: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
       name: svc-default-deny
       namespace: app
     spec:
@@ -73,7 +124,7 @@ golden render, WAF off:
       policyTypes:
         - Ingress
         - Egress
-  3: |
+  4: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -101,7 +152,7 @@ golden render, WAF off:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Ingress
-  4: |
+  5: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -147,7 +198,7 @@ golden render, WAF off:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Ingress
-  5: |
+  6: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -195,7 +246,7 @@ golden render, WAF off:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Egress
-  6: |
+  7: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -243,7 +294,7 @@ golden render, WAF off:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Egress
-  7: |
+  8: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -356,6 +407,57 @@ golden render, WAF on:
         app.kubernetes.io/version: 1.0.0
         environment: dev
         helm.sh/chart: app-0.1.0
+      name: svc-pg-backup-access
+      namespace: app-db
+    spec:
+      egress:
+        - ports:
+            - port: 5432
+              protocol: TCP
+          to:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/component: postgresql
+                  app.kubernetes.io/instance: svc
+        - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system
+              podSelector:
+                matchExpressions:
+                  - key: k8s-app
+                    operator: In
+                    values:
+                      - kube-dns
+                      - node-local-dns
+      podSelector:
+        matchExpressions:
+          - key: app.kubernetes.io/component
+            operator: In
+            values:
+              - backup
+              - backup-verification
+        matchLabels:
+          app.kubernetes.io/instance: svc
+      policyTypes:
+        - Ingress
+        - Egress
+  3: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      labels:
+        app.kubernetes.io/instance: svc
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: svc
+        app.kubernetes.io/version: 1.0.0
+        environment: dev
+        helm.sh/chart: app-0.1.0
       name: svc-default-deny
       namespace: app
     spec:
@@ -363,7 +465,7 @@ golden render, WAF on:
       policyTypes:
         - Ingress
         - Egress
-  3: |
+  4: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -391,7 +493,7 @@ golden render, WAF on:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Ingress
-  4: |
+  5: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -430,7 +532,7 @@ golden render, WAF on:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Ingress
-  5: |
+  6: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -492,7 +594,7 @@ golden render, WAF on:
       policyTypes:
         - Ingress
         - Egress
-  6: |
+  7: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -540,7 +642,7 @@ golden render, WAF on:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Egress
-  7: |
+  8: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -588,7 +690,7 @@ golden render, WAF on:
           app.kubernetes.io/instance: svc
       policyTypes:
         - Egress
-  8: |
+  9: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:

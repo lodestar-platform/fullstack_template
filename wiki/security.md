@@ -732,12 +732,15 @@ matrix: [Infrastructure, NetworkPolicy per mode](./infrastructure.md#networkpoli
 
 ### Pod Security Standards
 
-All pods run in **restricted** profile (the app Pods as uid 10001; the WAF as the image's 65532):
+All pods run in **restricted** profile (the app Pods as uid 10001; the WAF as the image's 65532). The backend,
+frontend and migration Pods run as group 10001, the group of their images' files; the backup and verify jobs as
+group 999, the backup volume's group:
 
 ```yaml
 securityContext:
   runAsNonRoot: true
   runAsUser: 10001
+  runAsGroup: 10001
   allowPrivilegeEscalation: false
   capabilities:
     drop: ["ALL"]

@@ -50,6 +50,8 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        # The group of the image's files (the Dockerfile's chown, the backend's passwd entry).
+        runAsGroup: 10001
         fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
