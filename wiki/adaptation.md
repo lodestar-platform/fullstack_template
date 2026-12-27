@@ -209,6 +209,20 @@ the tests that name them. The images' title labels are in each `Dockerfile.*`.
 
 Set the repository and environment variables and secrets in GitHub (**Settings → Secrets and variables**, **Settings → Environments**); the list is in [Platform Setup](./platform-setup.md#variables-and-secrets), and `scripts/github-settings.sh` sets the variables.
 
+### 5. The first run of `main`
+
+The first run of `CI` on `main` after your first push is red in two places.
+
+**Scorecard** is under its minimum of 6.0 while `main` has no branch rules (a new repository measured 5.7, and the
+checks that must be 10 passed). Apply the settings with
+[`scripts/github-settings.sh`](./github-repository-settings.md), then run `CI` on `main` again. The total also rests on
+things a new repository does not have yet, such as reviews and age.
+
+**CodeQL** reports `py/partial-ssrf` in `tests/utils/edge_router.py`: the router sends the client's path on to an
+upstream. Only tests start it, and it listens on `127.0.0.1` only. In **Security → Code scanning**, open the alert,
+check that it names that file, then choose **Dismiss alert** → **Used in tests**. The run of this commit stays red,
+also when you run it again. From the next commit on, the finding no longer counts as new.
+
 ---
 
 ## Verification
