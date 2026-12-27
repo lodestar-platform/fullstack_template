@@ -254,23 +254,31 @@ deploy_fn() {
   local block
   block="$(sed -n '/^ok "pods\/log"/,/^ok "port-forward (health 200)"/p' "${SCRIPT}")"
   [[ "${block}" == *"port-forward"*"pf.log"*"sed -n"* ]]
-  mkdir -p "${BATS_TEST_TMPDIR}/pf"
+  mkdir -p "${BATS_TEST_TMPDIR}/pf" "${BATS_TEST_TMPDIR}/pf-bin"
+  cat >"${BATS_TEST_TMPDIR}/pf-bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$$" >"${WORK}/kubectl.pid"
+echo "Forwarding from 127.0.0.1:41000 -> 8000"
+exec sleep 30
+STUB
+  chmod +x "${BATS_TEST_TMPDIR}/pf-bin/kubectl"
   cat >"${BATS_TEST_TMPDIR}/block.sh" <<'TOP'
 set -Eeuo pipefail
-NAMESPACE=ns fullname=app backend_port=8000 api_version=v1 as_deployer=()
-kc() { echo "Forwarding from 127.0.0.1:41000 -> 8000"; exec sleep 30; }
+NAMESPACE=ns fullname=app backend_port=8000 api_version=v1 as_deployer=() CONTEXT=kind-fst
+kc() { kubectl --context "${CONTEXT}" "$@"; }
 curl() { printf 200; }
 ok() { echo "ok: $*"; }
 die() { echo "die: $*"; exit 1; }
 set -T
-trap 'case "$BASH_COMMAND" in "kc "*port-forward*) if [[ -e "$WORK/pf.log" ]]; then echo there; else echo missing; fi >> "$WORK/seen" ;; esac' DEBUG
+trap 'case "$BASH_COMMAND" in "kc "*port-forward* | "kubectl "*port-forward*) if [[ -e "$WORK/pf.log" ]]; then echo there; else echo missing; fi >> "$WORK/seen" ;; esac' DEBUG
 TOP
   printf '%s\n' "${block}" >>"${BATS_TEST_TMPDIR}/block.sh"
-  WORK="${BATS_TEST_TMPDIR}/pf" run bash "${BATS_TEST_TMPDIR}/block.sh"
+  PATH="${BATS_TEST_TMPDIR}/pf-bin:${PATH}" WORK="${BATS_TEST_TMPDIR}/pf" run bash "${BATS_TEST_TMPDIR}/block.sh"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"ok: port-forward (health 200)"* ]]
-  # Bash reports the call and, inside the stand-in kc, the same command again.
   [ "$(sort -u "${BATS_TEST_TMPDIR}/pf/seen")" = "there" ]
+  # The kill reaches kubectl itself: nothing of the port-forward runs on.
+  run ! kill -0 "$(cat "${BATS_TEST_TMPDIR}/pf/kubectl.pid")"
 }
 
 @test "the limit is on short calls only: never an apply, exec, port-forward, wait or helm" {
@@ -279,7 +287,7 @@ TOP
   run ! grep -nE '^[^#]*(helm|ct |kind )[^#]*--request-timeout' "${SCRIPT}"
   grep -qE 'kc apply -f -' "${SCRIPT}"
   grep -qE 'kc apply --server-side' "${SCRIPT}"
-  grep -qE 'kc -n .* port-forward' "${SCRIPT}"
+  grep -qE 'kubectl --context "\$\{CONTEXT\}" -n .* port-forward' "${SCRIPT}"
   grep -qE 'kc -n .* exec ' "${SCRIPT}"
 }
 
