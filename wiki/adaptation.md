@@ -119,6 +119,9 @@ while a listed file (`README.md` apart) still holds the placeholder name or doma
 bring back. It reads every other `charts/app/values.*.yaml` too, outside comments, so a values file of your own (a
 copied `values.<cluster>.yaml`, a `values.staging.yaml`) is covered; the template's `values.local.yaml` is skipped.
 
+The tests that keep the template's names out of the tracked files let an adopted copy write its own repository
+(`owner/name`) and the teams of its own owner (`@owner/team`), also when that owner is the template's organization.
+
 [`tests/scripts/adopt-e2e.bats`](../tests/scripts/adopt-e2e.bats) adopts a copy of the working tree as `acme_orders`
 with every optional value set, and fails if a file outside the list changes, if a path is added, removed or renamed, if a
 listed file keeps a placeholder, or if a second run changes anything. The `Adopted copy` CI job runs it, then the copy's

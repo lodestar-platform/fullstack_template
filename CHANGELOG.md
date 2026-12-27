@@ -25,6 +25,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **Upgrading:** in this order. (1) Allow the new actions: `scripts/github-settings.sh --apply`. A private repository also needs `ATTESTATIONS_ENABLED=true` (GitHub Enterprise Cloud), or the release fails before any push; its attestations cannot satisfy the admission policy. (2) Before the first release of the shared build is deployed, render and apply the new policy (`scripts/render-admission-policy.sh`, [Admission control](wiki/admission-control.md)); the old policy refuses the new images. (3) Change whatever else verifies your images or chart by signer to the new identity ([Verifying an image](wiki/security.md#verifying-an-image)). The old signer of images stays admitted until a later major release drops it from the policy: keep it while you run or may roll back to an image released before. If you changed a removed workflow, move your steps to a job of your own.
 
+### Fixed
+
+- **A copy in the template's own organization failed two name tests** on its organization's and its own name: the team in `.github/CODEOWNERS` and the links of `.github/ISSUE_TEMPLATE/config.yml`. An adopted copy may now name its own repository and its own owner's teams. **When adopting:** take the two tests.
+
 ## [5.2.0] — 2026-12-26
 
 ### Added
