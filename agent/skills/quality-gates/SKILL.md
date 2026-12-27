@@ -60,7 +60,8 @@ Notes:
   filter.
 - Integration/e2e/live pass `-o addopts=""` to **clear** the default marker filter, otherwise the
   `-m` flag would conflict with it.
-- `make live-test` needs the full running stack (backend + frontend); in CI it runs in the `live` job on a GitHub-hosted runner.
+- `make live-test` needs the full running stack (backend + frontend); in CI the shared CI's live
+  suite runs the same tests on a GitHub-hosted runner.
 
 ### Test marker model (backend)
 

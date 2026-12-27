@@ -992,8 +992,8 @@ cmd_osv() {
   return "${rc}"
 }
 
-# cmd_base_images — verify the distroless bases' signatures (the PR `images` job and the release build run
-# the same script). A read; needs the network (registry, Rekor, TUF) and cosign on PATH.
+# cmd_base_images — verify the distroless bases' signatures (the shared CI runs its own copy on pull
+# requests and before the release build). A read; needs the network (registry, Rekor, TUF) and cosign on PATH.
 cmd_base_images() {
   lib_banner "base-images" "Base image signatures (cosign, distroless keyless identity)"
   (cd "${REPO_ROOT}" && bash "${BASE_IMAGES_SH}")

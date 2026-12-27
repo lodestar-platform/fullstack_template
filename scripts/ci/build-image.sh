@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-image.sh — build one image of .github/container-images.yml into the local docker daemon. The one
-# build path of the pull request `images` job (ci.yml), `make image-checks` and the kind job: no push, no
-# registry login, no build cache.
+# build path of `make image-checks` and the local kind release; the shared CI builds with its own copy. No push,
+# no registry login, no build cache.
 #
 # Usage: build-image.sh [-h|--help] <matrix-entry-json> <tag>
 #   matrix-entry-json  one entry of `container_matrix.py --matrix` (id, dockerfile, context, build_args)
