@@ -1,4 +1,4 @@
-"""Kubescape's exceptions are written twice, for the local scan and for the shared CI's; both name the same controls."""
+"""The local and the shared Kubescape scan except the same controls."""
 
 from __future__ import annotations
 

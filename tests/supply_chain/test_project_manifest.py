@@ -315,7 +315,7 @@ def holds_default_name(line: str, project: str, own: str, *, template: bool) -> 
     ids=["own-address", "template", "another-address", "a-default", "placeholder"],
 )
 def test_only_an_adopted_copys_own_address_may_hold_its_name(
-    line: str, own: str, template: bool, held: bool
+    line: str, own: str, *, template: bool, held: bool
 ) -> None:
     assert holds_default_name(line, OTHER, own, template=template) is held
 

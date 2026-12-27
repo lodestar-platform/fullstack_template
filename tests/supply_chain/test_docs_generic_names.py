@@ -165,7 +165,7 @@ def test_only_the_repository_own_path_is_skipped() -> None:
     ],
     ids=["copy-in-the-organization", "template", "copy-elsewhere", "unknown-repository"],
 )
-def test_an_adopted_copys_own_team_is_skipped(own: str, template: bool, hits: list[int]) -> None:
+def test_an_adopted_copys_own_team_is_skipped(own: str, *, template: bool, hits: list[int]) -> None:
     synthetic = {hashlib.sha256(b"examplebanned").hexdigest()}
     line = "* @ExampleBanned-org/core"
     assert banned_lines(without_own_team(line, own, template=template), synthetic) == hits
