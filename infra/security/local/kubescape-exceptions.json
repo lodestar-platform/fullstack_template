@@ -16,5 +16,30 @@
         "controlID": "C-0270"
       }
     ]
+  },
+  {
+    "name": "bootstrap-deployer-role",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "resources": [
+      {
+        "designatorType": "Attributes",
+        "attributes": {
+          "kind": "^Role$",
+          "name": "^bootstrap-deployer$"
+        }
+      }
+    ],
+    "posturePolicies": [
+      {
+        "controlID": "C-0007"
+      },
+      {
+        "controlID": "C-0015"
+      },
+      {
+        "controlID": "C-0037"
+      }
+    ]
   }
 ]

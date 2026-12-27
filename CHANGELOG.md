@@ -27,6 +27,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **Kubescape reported the deployer's Role** for rights that Helm needs: deleting, reading Secrets, changing ConfigMaps (C-0007, C-0015, C-0037). They are accepted for the Role `bootstrap-deployer` alone, so another Role with them is still reported. The shared CI is at v1.1.0, which can name the resource of an exception. **When adopting:** take `exceptions.kubescape` and the new release of the shared CI together: an older one refuses the entries.
 - **A copy in the template's own organization failed two name tests** on its organization's and its own name: the team in `.github/CODEOWNERS` and the links of `.github/ISSUE_TEMPLATE/config.yml`. An adopted copy may now name its own repository and its own owner's teams. **When adopting:** take the two tests.
 - **A new project's secret scan failed** on a docs path in `tests/backend/api/test_docs_page.py`, a false alarm that the template accepted by a commit that a copy does not have. The test now holds the path in a variable.
 - **The shared CI's Kubescape scan reported the CPU limits** that the template leaves out on purpose (C-0270, [ADR-0012](wiki/adr/0012-cpu-requests-no-cpu-limits.md)): the exception is now in `infra/security/config.yaml` too. **When adopting:** take the entry, or leave it out if you set CPU limits.

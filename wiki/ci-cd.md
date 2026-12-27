@@ -613,7 +613,7 @@ The template used to run on GitLab CI (`ci/*.yml`). Every old job key is mapped 
 | `osv_scan` | `shared CI` / `advisory`, leg `osv` | advisory -> advisory | |
 | `malware_heuristic_scan` | `shared CI` / `advisory`, leg `guarddog` | advisory -> advisory | |
 | `iac_scan` | `shared CI` / `advisory`, leg `checkov` | advisory -> advisory | |
-| `k8s_scan` | `shared CI` / `advisory`, leg `kubescape` | advisory -> advisory | its CPU-limit control (C-0270) is excepted, and the excepted results stay out of the uploaded SARIF: [ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md#scanners) |
+| `k8s_scan` | `shared CI` / `advisory`, leg `kubescape` | advisory -> advisory | its CPU-limit control (C-0270) is excepted ([ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md#scanners)), and for the Role `bootstrap-deployer` alone the controls for deleting (C-0007), reading Secrets (C-0015) and changing ConfigMaps (C-0037), which Helm needs. The excepted results stay out of the uploaded SARIF. The lists are `exceptions.kubescape` in `infra/security/config.yaml` and, for the local scan, `infra/security/local/kubescape-exceptions.json`: change both together |
 | `sbom_consolidated` | shared build / `sbom` | blocking -> blocking | by digest, never on pull requests |
 | `grype_scan` | shared build / `vulnerability` | blocking on protected refs -> blocking | `main` and `v*` only, never on pull requests |
 | `grant_license_scan` | shared build / `licences` | advisory -> blocking | with the profile `production` |

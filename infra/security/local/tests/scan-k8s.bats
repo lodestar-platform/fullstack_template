@@ -353,12 +353,13 @@ EOF
   [ "$(jq -r '.status' "${SEC_OUTPUT_DIR}/k8s/report.json")" = "SKIPPED" ]
 }
 
-@test "policy guard: the committed exceptions are one disable policy for C-0270 only" {
+@test "policy guard: the committed exceptions are C-0270 everywhere, and three controls for the deployer's Role" {
   file="$(dirname "${SCRIPT}")/kubescape-exceptions.json"
-  jq -e 'type == "array" and length == 1' "${file}"
+  jq -e 'type == "array" and length == 2 and all(.[]; .actions == ["disable"])' "${file}"
   jq -e '.[0].name == "adr-0012-cpu-requests-no-cpu-limits"' "${file}"
-  jq -e '.[0].actions == ["disable"]' "${file}"
   jq -e '.[0].posturePolicies | length == 1 and .[0].controlID == "C-0270"' "${file}"
+  jq -e '.[1] | [.posturePolicies[].controlID] == ["C-0007", "C-0015", "C-0037"]' "${file}"
+  jq -e '.[1] | [.resources[].attributes] == [{kind: "^Role$", name: "^bootstrap-deployer$"}]' "${file}"
 }
 
 @test "results kubescape excepted (accepted suppression) are dropped from the SARIF, counted, and kept in the scan's own report" {
