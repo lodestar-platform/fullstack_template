@@ -12,7 +12,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Pencil, Plus, X } from 'lucide-react';
-import React, { useEffect, type JSX } from 'react';
+import React, { useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 
 import {
@@ -40,6 +40,15 @@ type ItemFormProps = {
   onCancelEdit?: () => void;
 };
 
+// False in the server's HTML and until React has taken it over, true from then on.
+const subscribeToNothing = () => () => {};
+const useHydrated = () =>
+  useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+
 /**
  * ItemForm component.
  *
@@ -59,6 +68,7 @@ export function ItemForm({ editingItem, onCancelEdit }: ItemFormProps): JSX.Elem
   const createMutation = useCreateItem();
   const updateMutation = useUpdateItem();
   const { notify } = useToast();
+  const hydrated = useHydrated();
 
   const isEditing = !!editingItem;
 
@@ -82,8 +92,12 @@ export function ItemForm({ editingItem, onCancelEdit }: ItemFormProps): JSX.Elem
         },
   });
 
-  // Re-populate form when editingItem changes
+  // Refill the form when the edited item changes. Not on mount: the default values already hold,
+  // and a reset then would erase what was typed while the page was still loading.
+  const shownItem = useRef(editingItem);
   useEffect(() => {
+    if (shownItem.current === editingItem) return;
+    shownItem.current = editingItem;
     if (editingItem) {
       reset({
         name: editingItem.name,
@@ -237,7 +251,8 @@ export function ItemForm({ editingItem, onCancelEdit }: ItemFormProps): JSX.Elem
       <div className="flex gap-2">
         <button
           type="submit"
-          disabled={isPending}
+          // Before hydration a click would be the browser's own submit, which reloads the page.
+          disabled={!hydrated || isPending}
           className="btn-primary flex-1 py-2.5 disabled:opacity-50"
         >
           {isPending ? (
