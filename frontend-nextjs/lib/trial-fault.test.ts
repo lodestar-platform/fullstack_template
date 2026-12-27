@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
+import { expect, it } from 'vitest';
 
-it("fails on purpose", () => {
+it('fails on purpose', () => {
   expect(1).toBe(2);
 });
