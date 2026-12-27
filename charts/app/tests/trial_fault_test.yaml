@@ -1,0 +1,8 @@
+suite: a deliberate fault
+templates:
+  - serviceaccount.yaml
+tests:
+  - it: fails on purpose
+    asserts:
+      - isKind:
+          of: NoSuchKind
