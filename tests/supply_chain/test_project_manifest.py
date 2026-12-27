@@ -14,6 +14,8 @@ import pytest
 import yaml
 
 from tests.supply_chain._workflows import WORKFLOWS, load
+from tests.supply_chain.test_docs_generic_names import own_repository, without_own_path
+from tests.utils.template_tree import is_template
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 # The one chart's folder and name.
@@ -289,22 +291,49 @@ NOT_THE_RELEASE = (
 )
 
 
+def holds_default_name(line: str, project: str, own: str, *, template: bool) -> bool:
+    """Whether `line` holds the placeholder or the project's name as a name of its own.
+
+    An adopted copy may write the address of its repository, `own`, which holds its name.
+    """
+    for form in NOT_THE_RELEASE:
+        line = re.sub(form, "", line)
+    if not template:
+        line = without_own_path(line, own)
+    return PLACEHOLDER in line or project in line
+
+
+@pytest.mark.parametrize(
+    ("line", "own", "template", "held"),
+    [
+        ("url: https://github.com/Acme/orbit/security", "acme/orbit", False, False),
+        ("url: https://github.com/acme/orbit/security", "acme/orbit", True, True),
+        ("url: https://github.com/other/orbit/security", "acme/orbit", False, True),
+        ("release: orbit", "acme/orbit", False, True),
+        (f"url: https://github.com/acme/{PLACEHOLDER}", "acme/orbit", False, True),
+    ],
+    ids=["own-address", "template", "another-address", "a-default", "placeholder"],
+)
+def test_only_an_adopted_copys_own_address_may_hold_its_name(
+    line: str, own: str, *, template: bool, held: bool
+) -> None:
+    assert holds_default_name(line, OTHER, own, template=template) is held
+
+
 def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", *SCOPE],  # noqa: S607
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.split("\0")  # fmt: skip
     found = []
+    own, template = own_repository(), is_template(ROOT)
     for file in filter(None, files):
         if file.endswith(".md"):
             continue
         for number, line in enumerate((ROOT / file).read_text("utf-8").splitlines(), 1):
             if line.lstrip().startswith("#"):
                 continue
-            rest = line
-            for form in NOT_THE_RELEASE:
-                rest = re.sub(form, "", rest)
-            if PLACEHOLDER not in rest and PROJECT not in rest:
+            if not holds_default_name(line, PROJECT, own, template=template):
                 continue
             found.append(f"{file}:{number}: {line.strip()}")
     assert found == []

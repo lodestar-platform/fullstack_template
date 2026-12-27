@@ -119,6 +119,9 @@ while a listed file (`README.md` apart) still holds the placeholder name or doma
 bring back. It reads every other `charts/app/values.*.yaml` too, outside comments, so a values file of your own (a
 copied `values.<cluster>.yaml`, a `values.staging.yaml`) is covered; the template's `values.local.yaml` is skipped.
 
+The tests that keep the template's names out of the tracked files let an adopted copy write its own repository
+(`owner/name`) and the teams of its own owner (`@owner/team`), also when that owner is the template's organization.
+
 [`tests/scripts/adopt-e2e.bats`](../tests/scripts/adopt-e2e.bats) adopts a copy of the working tree as `acme_orders`
 with every optional value set, and fails if a file outside the list changes, if a path is added, removed or renamed, if a
 listed file keeps a placeholder, or if a second run changes anything. The `Adopted copy` CI job runs it, then the copy's
@@ -205,6 +208,20 @@ the tests that name them. The images' title labels are in each `Dockerfile.*`.
 ### 4. CI/CD Variables
 
 Set the repository and environment variables and secrets in GitHub (**Settings → Secrets and variables**, **Settings → Environments**); the list is in [Platform Setup](./platform-setup.md#variables-and-secrets), and `scripts/github-settings.sh` sets the variables.
+
+### 5. The first run of `main`
+
+The first run of `CI` on `main` after your first push is red in two places.
+
+**Scorecard** is under its minimum of 6.0 while `main` has no branch rules (a new repository measured 5.7, and the
+checks that must be 10 passed). Apply the settings with
+[`scripts/github-settings.sh`](./github-repository-settings.md), then run `CI` on `main` again. The total also rests on
+things a new repository does not have yet, such as reviews and age.
+
+**CodeQL** reports `py/partial-ssrf` in `tests/utils/edge_router.py`: the router sends the client's path on to an
+upstream. Only tests start it, and it listens on `127.0.0.1` only. In **Security → Code scanning**, open the alert,
+check that it names that file, then choose **Dismiss alert** → **Used in tests**. The run of this commit stays red,
+also when you run it again. From the next commit on, the finding no longer counts as new.
 
 ---
 

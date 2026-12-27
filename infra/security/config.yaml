@@ -162,3 +162,7 @@ exceptions:
       reason: the dev container's settings, JSON with comments in a hidden folder, no infrastructure code
     - path: tests/supply_chain/fixtures/ci-hardening/parse-error/fail/.github/workflows/bad.yml
       reason: a workflow that does not parse on purpose, input of the hardening lint's test
+  # Kubescape's controls, the same as infra/security/local/kubescape-exceptions.json has for the local scan.
+  kubescape:
+    - id: C-0270
+      reason: no CPU limit by design, a limit only throttles (ADR-0012)

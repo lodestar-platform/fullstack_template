@@ -41,6 +41,9 @@ it uploads and counts them in its log; Kubescape's JSON report keeps them. Code 
 on the next scan of the branch, as no longer found. An adopter who sets CPU limits removes the file's policy, or points
 `KUBESCAPE_EXCEPTIONS` at another file (empty: none).
 
+The shared CI's scan reads `exceptions.kubescape` of `infra/security/config.yaml` instead, which names the same control;
+change both together.
+
 ## Links
 
 - [`charts/app/values.yaml`](../../charts/app/values.yaml) (`resources`)

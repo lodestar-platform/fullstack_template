@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # image-checks-local.sh — build each image in .github/container-images.yml with a throwaway tag, run
-# scripts/ci/image-checks.sh --strict on it (the same call the `images` job in ci.yml makes), and remove
+# scripts/ci/image-checks.sh --strict on it (the shared CI makes the same call with its own copy), and remove
 # the images. `make image-checks` runs it.
 #
 # Usage: image-checks-local.sh [-h|--help] [<image-id>...]    (default: every image in the manifest)
 #
-# The build is the images job's (scripts/ci/build-image.sh), with the manifest's own build arguments
+# The build is scripts/ci/build-image.sh (the shared CI has its own copy), with the manifest's own build arguments
 # rendered by .github/scripts/container_matrix.py exactly as in CI, plus local label values (a reserved
 # .invalid source URL, HEAD's commit and time), so the strict label checks hold. Needs docker, jq and Python with PyYAML (the project venv has it); IMAGE_CHECKS_MANIFEST
 # overrides the manifest path.

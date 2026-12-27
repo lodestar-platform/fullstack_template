@@ -1,9 +1,9 @@
 # The runner image of scripts/ci-replay.sh: the pinned act image plus what GitHub's hosted runner has and this image lacks,
-# each found by a real replay of the `repo` job. It is built on the user's machine, never pushed.
+# each found by a real replay of a CI job. It is built on the user's machine, never pushed.
 FROM ghcr.io/catthehacker/ubuntu:act-24.04-20261208@sha256:b61957198ea993423a935a2014dae245f26deaa90cc60834baab074910e8a006
 
 # PyYAML for the system Python, Ubuntu's own jq 1.7 (the act image replaces it with 1.6, hence --reinstall; the build stops
-# if it is not 1.7), column (bsdextrautils), ss (iproute2, which the `live` job calls) and a UTF-8 locale. The packages are not pinned by version, as GitHub's are not.
+# if it is not 1.7), column (bsdextrautils), ss (iproute2, which the live suite calls) and a UTF-8 locale. The packages are not pinned by version, as GitHub's are not.
 # hadolint ignore=DL3008
 RUN apt-get update -q \
     && apt-get install -y -q --no-install-recommends --reinstall python3-yaml jq libjq1 bsdextrautils iproute2 locales \

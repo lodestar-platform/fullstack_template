@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.utils.template_tree import is_template
+
 pytestmark = pytest.mark.tree_wide
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -80,6 +82,18 @@ def without_own_path(text: str, own: str) -> str:
     return re.sub(re.escape(own), "", text, flags=re.IGNORECASE) if own else text
 
 
+def without_own_team(text: str, own: str, *, template: bool) -> str:
+    """`text` without `@owner/` of this repository's own owner, the start of a team's name.
+
+    In an adopted copy only: CODEOWNERS there names a team of the organization the copy lives in,
+    which may be the organization the template comes from. The template names no team of its own.
+    """
+    owner = own.partition("/")[0]
+    if template or not owner:
+        return text
+    return re.sub(rf"(?<![\w.-])@{re.escape(owner)}/(?=\w)", "", text, flags=re.IGNORECASE)
+
+
 def without_shared_ci_path(rel: str, text: str, shared: str) -> str:
     """`text` of a file under .github/ without the `owner/name` whose digest is `shared`.
 
@@ -96,11 +110,17 @@ def without_shared_ci_path(rel: str, text: str, shared: str) -> str:
 
 def test_no_owner_project_names_in_tracked_files() -> None:
     own = own_repository()
+    template = is_template(ROOT)
     bad = [
         f"{rel}:{n}"
         for rel, text in tracked_text()
         for n in banned_lines(
-            without_shared_ci_path(rel, without_own_path(text, own), SHARED_CI), BANNED
+            without_own_team(
+                without_shared_ci_path(rel, without_own_path(text, own), SHARED_CI),
+                own,
+                template=template,
+            ),
+            BANNED,
         )
     ]
     assert not bad, f"owner project name found at: {bad}"
@@ -130,6 +150,28 @@ def test_only_the_repository_own_path_is_skipped() -> None:
     )
     assert banned_lines(without_own_path(text, "examplebanned-org/shop"), synthetic) == [2, 3]
     assert banned_lines(without_own_path(text, ""), synthetic) == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("own", "template", "hits"),
+    [
+        # an adopted copy in the organization: its own teams are its own names
+        ("examplebanned-org/shop", False, []),
+        # the template: no team of the organization may stand in it
+        ("examplebanned-org/fullstack", True, [1]),
+        # a copy in another organization: a left-over template name is still found
+        ("acme/shop", False, [1]),
+        ("", False, [1]),
+    ],
+    ids=["copy-in-the-organization", "template", "copy-elsewhere", "unknown-repository"],
+)
+def test_an_adopted_copys_own_team_is_skipped(own: str, *, template: bool, hits: list[int]) -> None:
+    synthetic = {hashlib.sha256(b"examplebanned").hexdigest()}
+    line = "* @ExampleBanned-org/core"
+    assert banned_lines(without_own_team(line, own, template=template), synthetic) == hits
+    # Only the team: other uses of the owner's name stay.
+    other = "@examplebanned-org and examplebanned-org/other"
+    assert banned_lines(without_own_team(other, own, template=template), synthetic) == [1, 1]
 
 
 @pytest.mark.parametrize(
