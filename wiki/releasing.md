@@ -69,12 +69,13 @@ When the release pull request is merged, release-please creates the `v*` tag wit
 ```mermaid
 flowchart TB
     Tag["release PR merged<br/>v* tag (release App)"] --> CI["ci.yml<br/>quality gate, CI OK"]
+    CI -. "signing waits for it" .-> Img
     Tag --> Plan["plan<br/>version + image matrix"]
-    Plan --> Img["images (reusable-build.yml)<br/>build + push, sbom, grype (blocking), sign + attest"]
+    Plan --> Img["images (shared build)<br/>build + push, gates, sign, attest, verify"]
     Img --> Dig["digests"]
     Dig --> Deploy["deploy.yml<br/>dev, qa, prod by digest"]
-    Img --> Vex["vex, grant (advisory)"]
-    Img --> Chart["chart (reusable-chart-release.yml)<br/>package, push, sign + attest"]
+    Img --> Vex["vex (advisory)"]
+    Img --> Chart["chart (shared chart release)<br/>package, push, sign + attest"]
     Vex --> Assets["release-assets<br/>v* tags: draft release"]
     Chart --> Assets
     Deploy --> Done["Release complete"]
@@ -84,15 +85,15 @@ flowchart TB
 
 | Aspect | Push to `main` | `v*` tag (release) |
 |--------|-----------|---------------|
-| **Grype scan** | blocking | blocking |
+| **Vulnerability scan** | blocking | blocking |
 | **Image tags** | immutable `<version>-main-<sha>` | immutable `<version>-prod-<sha>` plus `latest` (a final release only, never a pre-release) |
 | **Deploy** | `dev`, then `qa` (when `DEPLOY_ENABLED` is `true`) | + `prod`, behind the environment's reviewer; not for a pre-release tag |
 
-On a `v*` tag, `release-assets` reuses the **draft** GitHub Release that release-please made for the tag (it creates a draft only if none exists), and uploads the SBOMs, the OpenVEX document, the licence report, the image digests (`image-digests.env`, `scan.env`; the weekly re-scan reads them), the chart's reference (`chart.env`) and `provenance.md` (each signed digest, a link to the repository's attestations and the verify commands) to it. The workflow never publishes it: edit the notes and publish by hand once the run is green (immutable releases reject assets added after publication, so the draft must be complete first; if the release is already published the job fails with a message). To check a released image, see [Verifying an image](./security.md#verifying-an-image).
+On a `v*` tag, `release-assets` reuses the **draft** GitHub Release that release-please made for the tag (it creates a draft only if none exists), and uploads the SBOMs, the OpenVEX document, the licence report of each image, the image digests (`image-digests.env`, `scan.env`; the weekly re-scan reads them), the chart's reference (`chart.env`) and `provenance.md` (each signed digest, a link to the repository's attestations and the verify commands, which name the shared workflows as the signer) to it. The workflow never publishes it: edit the notes and publish by hand once the run is green (immutable releases reject assets added after publication, so the draft must be complete first; if the release is already published the job fails with a message). To check a released image, see [Verifying an image](./security.md#verifying-an-image).
 
 ### The chart
 
-On a `v*` tag only, the `chart` job of `release.yml` calls [`reusable-chart-release.yml`](../.github/workflows/reusable-chart-release.yml) after the `images` job, so after every image is signed: `helm package` with `version` and `appVersion` set to the tag without its `v` (the `Chart.yaml` literals never ship), `helm push` to `oci://ghcr.io/<owner>/<repo>/charts` with the job's token (beside the images, so two repositories of one owner never share a chart package), then a keyless signature and a provenance attestation by digest, with the images' rules and the chart workflow's own identity. Its reference and digest are `chart.env` on the draft release. A push to `main` publishes no chart: deploys use the checked-out chart, so a chart per commit would only fill the registry. Install it by version or digest, then verify it as in [Verifying the chart](./security.md#verifying-the-chart):
+On a `v*` tag only, the `chart` job of `release.yml` calls the shared CI's `reusable-chart-release.yml` after the `images` job: the chart is packaged with `version` and `appVersion` set to the tag without its `v`, pushed to `ghcr.io/<owner>/<repo>/charts`, signed, attested (build provenance and the test results) and verified. A version is pushed once. Its reference and digest are `chart.env` on the draft release. A push to `main` publishes no chart: deploys use the checked-out chart. Install it by version or digest, then verify it as in [Verifying the chart](./security.md#verifying-the-chart):
 
 ```bash
 helm install <release> oci://ghcr.io/<owner>/<repo>/charts/app --version 1.2.3 -f my-values.yaml
@@ -101,13 +102,11 @@ helm install <release> oci://ghcr.io/<owner>/<repo>/charts/app --version 1.2.3 -
 The published chart holds no host: `my-values.yaml` sets at least `edge.hosts.root` and the images
 ([Infrastructure](./infrastructure.md#kubernetes-resources)).
 
-Only `release-assets` waits for the chart: the digests, the deploys (dev, qa, prod) and the VEX do not, so a failed chart job holds back only the draft release's assets. **When the chart job fails** (most likely on the first release, when `helm push` is refused because the chart package already exists without write access for this repository): in the package's settings on GitHub, under Manage Actions access, give this repository the Write role; then re-run the failed jobs of the release run (`gh run rerun <run-id> --failed`), which runs the chart job and then `release-assets`.
-
-The push is tried up to 4 times in the job ([`push-chart.sh`](../scripts/release/push-chart.sh), waits of 10, 30 and 60 seconds): GHCR can answer "not found" for a chart it has just accepted, and only the same package pushed again gets past it, because a new run packages a new digest. A permission refusal (`denied`, `unauthorized`, `forbidden`) is not retried; fix the access as above. When all 4 attempts fail, read helm's output in the step log, then re-run the failed jobs.
+Only `release-assets` waits for the chart: the digests, the deploys and the VEX do not, so a failed chart job holds back only the draft release's assets. **When the chart job fails** at the push (most likely on the first release, when the chart package already exists without write access for this repository): in the package's settings on GitHub, under Manage Actions access, give this repository the Write role, then re-run the failed jobs (`gh run rerun <run-id> --failed`). When the push succeeded and a later step failed, re-run the failed jobs too, never all jobs: a new run refuses a version that already exists.
 
 ### Pull request titles
 
-The repository merges by squash only, with the pull request title as the commit title ([GitHub repository settings](./github-repository-settings.md#what-the-script-sets)), so the title is what lands on `main`. [`pr-title.yml`](../.github/workflows/pr-title.yml) checks it is a Conventional Commit, `type(scope)!: subject` with the scope optional and the `!` optional unless the pull request carries the `breaking-change` label ([API lifecycle](./api-lifecycle.md)); the allowed types are the `types` list in that workflow (`build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`). It is a required check of the `main` ruleset ([GitHub repository settings](./github-repository-settings.md#required-status-checks)), so a red title cannot merge, and a pull request labelled `breaking-change` without the `!` cannot cut a minor or patch release. The bots' titles are fixed to `fix(deps): …` ([`renovate.json5`](../renovate.json5), [`dependabot.yml`](../.github/dependabot.yml); the comment in each says why), so a merged dependency update makes the next release a patch release ([Review the release pull request](#2-the-release-pull-request)).
+The repository merges by squash only, with the pull request title as the commit title ([GitHub repository settings](./github-repository-settings.md#what-the-script-sets)), so the title is what lands on `main`. The [shared CI](./ci-cd.md#the-shared-ci)'s title check, inside `CI OK`, holds it to a Conventional Commit, `type(scope)!: subject` with the scope optional and the `!` optional unless the pull request carries the `breaking-change` label ([API lifecycle](./api-lifecycle.md)); the allowed types are `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style` and `test`. `CI OK` is required by the `main` ruleset ([GitHub repository settings](./github-repository-settings.md#required-status-checks)), so a red title cannot merge, and a pull request labelled `breaking-change` without the `!` cannot cut a minor or patch release. The bots' titles are fixed to `fix(deps): …` ([`renovate.json5`](../renovate.json5), [`dependabot.yml`](../.github/dependabot.yml); the comment in each says why), so a merged dependency update makes the next release a patch release ([Review the release pull request](#2-the-release-pull-request)).
 
 A pull request never reaches `release.yml`: no image is built, pushed, signed or deployed from one.
 
@@ -149,7 +148,7 @@ Merge the release pull request when `CI OK` is green, or choose **Enable auto-me
 Watch the runs in the repository's **Actions** tab. Both must pass:
 
 1. **CI** — the `CI OK` gate (lint, types, tests, security, chart, workflow hardening)
-2. **Release** — `plan`, `images` (every image in [`.github/container-images.yml`](../.github/container-images.yml), built, scanned, checked, signed and attested by `reusable-build.yml`), `digests`, `grant`, `vex` and `deploy`; on a `v*` tag also `chart` and `release-assets` (the order is in the [workflow map](./ci-cd.md#workflow-map) and [Image operations](./ci-cd.md#image-operations))
+2. **Release** — `plan`, `images` (every image in [`.github/container-images.yml`](../.github/container-images.yml), built, checked, signed, attested and verified by the shared build), `digests`, `vex` and `deploy`; on a `v*` tag also `chart` and `release-assets` (the order is in the [workflow map](./ci-cd.md#workflow-map) and [Image operations](./ci-cd.md#image-operations))
 
 ### 5. Publish
 

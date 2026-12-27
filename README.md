@@ -210,7 +210,7 @@ flowchart TB
 
 Defined in `.github/workflows/`; the full map is in [`wiki/ci-cd.md`](wiki/ci-cd.md).
 
-*   **ci** → backend (`ruff`, `mypy`, unit on Python 3.12 and 3.13, integration, e2e), frontend (`eslint`, `prettier`, `tsc`, build, Vitest, Playwright config), chart lint, live suites, security scans, workflow hardening; the required checks are **`CI OK`** and the pull request title (`pr-title.yml`)
+*   **ci** → backend (`ruff`, `mypy`, unit on Python 3.12 and 3.13, integration, e2e), frontend (`eslint`, `prettier`, `tsc`, build, Vitest, Playwright config), chart lint, live suites, security scans, workflow hardening; the required check is **`CI OK`**; most of these checks run in the [shared CI](wiki/ci-cd.md#the-shared-ci)
 *   **release** (`main` and `v*` tags only) → **buildx** build & push, immutable digest check, SBOM (Syft, CycloneDX), vulnerability scan (Grype, blocking), licence check (Grant, advisory), OpenVEX; then keyless signing and SLSA provenance attestations, by digest
 *   **deploy** → Helm `upgrade --install` by digest (`--wait-for-jobs`, so a failed migration Job fails the release) + verify + smoke test, with a rollback to the recorded revision; `deploy-ops` rolls back by hand
 *   **docs-site** → the [documentation site](docs-site/README.md), built strictly and scanned with axe on pull requests, published from `main` to GitHub Pages (`https://<owner>.github.io/<repo>/`, or your custom domain)
@@ -245,7 +245,7 @@ Beyond the built-in scanners, the pipeline hardens its own supply chain:
 - **OpenVEX** — the `vex` job emits an `affected` statement (with an action) for every Grype finding, pinned by the
   immutable digest; `not_affected` only for entries of a reviewed list (see
   [vulnerability management](wiki/vulnerability-management.md#the-releases-openvex)).
-- **The CI's own supply chain** — the blocking `workflows` job runs `infra/security/check-ci-hardening.sh`,
+- **The CI's own supply chain** — the shared CI's blocking `workflow-hardening` job runs its hardening lint,
   actionlint and zizmor over `.github/`, and goes red if the workflows regress on the controls above
   (SHA-pinned actions, least-privilege tokens, no inline secrets).
 

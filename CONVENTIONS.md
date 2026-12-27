@@ -115,7 +115,7 @@ under `infra/security/local/` — the eight shared `infra/security/*.sh` scripts
   (`agent/skills/add-supply-chain-scanner`), which encodes this exact invariant.
 
 **Why.** The supply-chain chain (signing → SLSA provenance → digest-pin, all delivered in
-`reusable-build.yml`) only has integrity if a PR author cannot forge any link in it. Depth:
+`release.yml`) only has integrity if a PR author cannot forge any link in it. Depth:
 [`wiki/security.md`](wiki/security.md), [`wiki/containerization.md`](wiki/containerization.md).
 
 ## 6. Version comes from Git, never from a literal

@@ -352,7 +352,7 @@ arm64 is optional: set the repository variable `BUILD_ARM64` to `true` (see [Git
 
 ### CI Configuration
 
-The image list is `.github/container-images.yml` (the single source), rendered into the matrix by `.github/scripts/container_matrix.py`; the build itself is the `build` and `merge` jobs of [`.github/workflows/reusable-build.yml`](../.github/workflows/reusable-build.yml), called by [`.github/workflows/release.yml`](../.github/workflows/release.yml). Read those files rather than a copy here.
+The image list is `.github/container-images.yml` (the single source), rendered into the matrix by `.github/scripts/container_matrix.py`; the build itself is the shared CI's `reusable-build-sign-attest.yml`, called by [`.github/workflows/release.yml`](../.github/workflows/release.yml). Read those files rather than a copy here.
 
 ---
 
@@ -369,9 +369,9 @@ The image list is `.github/container-images.yml` (the single source), rendered i
 
 Each failure prints an `::error::` line (an unhealthy container also prints its last health-log entries and log lines); the container is always removed by its exact name.
 
-- **Pull request:** the `images` job in [`ci.yml`](../.github/workflows/ci.yml) builds each image locally with the release build's arguments and runs the script with `--strict`. It has no registry login, push, secret or cache.
+- **Pull request:** the shared CI's container hardening job ([`ci.yml`](../.github/workflows/ci.yml)) builds each image locally with the release build's arguments and runs its copy of the script with `--strict`. It has no registry login, push, secret or cache.
 - **Base-image signatures:** both jobs also run `infra/security/local/verify-base-images.sh` before the build (see [Base image signatures](#base-image-signatures)).
-- **Release:** the `image-checks` job in [`reusable-build.yml`](../.github/workflows/reusable-build.yml) pulls each pushed image by its digest and runs the script with `--strict`; `sign-attest` needs it, so an image that fails is never signed. A multi-platform build must run it once per platform.
+- **Release:** the shared build runs the same checks on each platform's pushed digest before anything is signed.
 - **Locally:** `make image-checks` builds the images with throwaway tags (label values set locally, so `--strict` holds), runs the script and removes them; `make image-checks IDS="backend frontend"` limits it. It needs docker, jq and the project venv (PyYAML); it builds with the manifest's own build arguments, as CI does.
 
 ---
@@ -445,17 +445,16 @@ delivered, plus signing.
 
 ```mermaid
 flowchart LR
-    Build["reusable-build.yml build<br/>(every image in container-images.yml)"] --> Verify["digest check<br/>digest-*.env artifacts"]
-    Verify --> Sign["sign + attest<br/>after the Grype gate"]
+    Build["shared build<br/>(every image in container-images.yml)"] --> Verify["gates, sign, verify"]
+    Verify --> Sign["images output:<br/>repository@sha256"]
     Verify --> Digest["digest-pin<br/>deploy-verify.sh"]
 ```
 
 ### Image signing & SLSA provenance
 
-After the blocking Grype gate, the `sign-attest` job of `reusable-build.yml` signs each image digest
-keyless with cosign (Fulcio + Rekor), verifies the signature, and attaches a SLSA build-provenance
-attestation and a CycloneDX SBOM attestation as GitHub artifact attestations. The signing identity
-is the workflow's OIDC identity; the certificate identity and the commands to verify an image are in
+After the required gates, the shared build signs each image's index digest keyless with cosign
+(Fulcio + Rekor), attests provenance, SBOMs and the gates' statements, and verifies all of it. The
+certificate identity and the commands to verify an image are in
 [Verifying an image](./security.md#verifying-an-image).
 
 Signing / provenance only buy what **admission enforces**; until admission (Kyverno)
@@ -464,9 +463,8 @@ exists, a build-time signature is assurance the runtime never checks. The harden
 
 ### Immutable Digest-Pin
 
-- The `build` job (in `reusable-build.yml`) resolves each built image's immutable manifest digest, checks it against the
-  registry, and records `<ID>_IMAGE_DIGEST=sha256:…` — **captured**, never floated on a mutable
-  `:latest` / `:main` tag. The `digests` job merges them.
+- The shared build gives `repository@sha256:…` of every verified image — **captured**, never floated on
+  a mutable `:latest` / `:main` tag. The `digests` job writes them as `<ID>_IMAGE_DIGEST=sha256:…`.
 - **Consuming** that digest at deploy time is the **helm** flavour's job: every deploy job pins
   `repository@sha256:…`, and `scripts/ci/deploy-verify.sh` confirms the deployed image matches the
   captured digest. This Compose/main flavour has no deploy-time consumer, so it can instead confirm

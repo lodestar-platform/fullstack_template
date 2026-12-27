@@ -24,9 +24,23 @@ from tests.supply_chain._workflows import REPO, workflow
 POLICIES = REPO / "deploy" / "policies"
 VERIFY = POLICIES / "kyverno-verify-images.yaml"
 ALIASES = POLICIES / "kyverno-deny-image-aliases.yaml"
-SUBJECT_RE = (
+OWN_SUBJECT_RE = (
     r"^https://github\.com/<Owner>/<Repo>/\.github/workflows/reusable-build\.yml"
     r"@refs/(heads/main|tags/v[^/]+)$"
+)
+NUMBER = r"(0|[1-9][0-9]*)"
+# <shared-ci> and <shared-owner> are filled from .github/shared-ci.txt by the render script.
+PLATFORM_SUBJECT_RE = (
+    r"^https://github\.com/<shared-ci>/\.github/workflows/reusable-build-sign-attest\.yml"
+    rf"@refs/tags/v{NUMBER}\.{NUMBER}\.{NUMBER}$"
+)
+TYPES = "https://<shared-owner>.github.io/attestations"
+# (name in the policy, the kind of the shared CI's statement): what the production profile needs.
+STATEMENTS = (
+    ("dast", "dast"),
+    ("licences", "licences"),
+    ("testSummary", "test-summary"),
+    ("vulnerabilityScan", "vulnerability-scan"),
 )
 RULES = [
     {
@@ -37,6 +51,54 @@ RULES = [
     }
 ]
 
+
+def attestor(name: str, identity: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "cosign": {
+            "keyless": {
+                "identities": [
+                    {
+                        "issuer": "https://token.actions.githubusercontent.com",
+                        "subjectRegExp": identity,
+                    }
+                ],
+                "additionalExtensions": {"githubWorkflowRepository": "<Owner>/<Repo>"},
+            },
+            "ctlog": {"url": "https://rekor.sigstore.dev"},
+        },
+    }
+
+
+def validations() -> list[dict[str, str]]:
+    def attested(images: str, name: str) -> str:
+        return (
+            f"variables.{images}.all(i, verifyAttestationSignatures(i, attestations.{name},"
+            " [attestors.platform]) > 0"
+        )
+
+    checks = [
+        (
+            "variables.platformImages.all(i, verifyImageSignatures(i, [attestors.platform]) > 0)",
+            "no signature of the shared build workflow at a final tag",
+        ),
+        (attested("platformImages", "provenance") + ")", "no provenance statement"),
+        (attested("platformImages", "sbom") + ")", "no SBOM statement"),
+    ]
+    for name, kind in STATEMENTS:
+        images = "backendImages" if kind == "dast" else "platformImages"
+        checks.append((attested(images, name) + ")", f"no {kind} statement"))
+        for field, test, says in (
+            ("result", "orValue('') == 'passed'", "does not say passed"),
+            ("profile", "orValue('') == 'production'", "is not of the profile production"),
+            ("candidate", "orValue(false) == false", "was made with a candidate of the CI"),
+        ):
+            value = f"extractPayload(i, attestations.{name}).?predicate.?{field}.{test}"
+            checks.append((f"{attested(images, name)} && {value})", f"the {kind} statement {says}"))
+    return [{"expression": e, "message": f"{m} (wiki/admission-control.md)"} for e, m in checks]
+
+
+BACKEND = "ghcr.io/<owner>/<repo>/backend"
 EXPECTED_VERIFY_SPEC: dict[str, Any] = {
     "validationActions": ["Deny"],
     "failurePolicy": "Fail",
@@ -44,24 +106,12 @@ EXPECTED_VERIFY_SPEC: dict[str, Any] = {
     "matchConstraints": {"resourceRules": RULES},
     "matchImageReferences": [{"glob": "ghcr.io/<owner>/<repo>/*"}],
     "validationConfigurations": {"mutateDigest": True, "verifyDigest": True, "required": True},
-    "attestors": [
-        {
-            "name": "github",
-            "cosign": {
-                "keyless": {
-                    "identities": [
-                        {
-                            "issuer": "https://token.actions.githubusercontent.com",
-                            "subjectRegExp": SUBJECT_RE,
-                        }
-                    ],
-                    "additionalExtensions": {"githubWorkflowRepository": "<Owner>/<Repo>"},
-                },
-                "ctlog": {"url": "https://rekor.sigstore.dev"},
-            },
-        }
+    "attestors": [attestor("platform", PLATFORM_SUBJECT_RE), attestor("own", OWN_SUBJECT_RE)],
+    "attestations": [
+        {"name": "provenance", "intoto": {"type": "https://slsa.dev/provenance/v1"}},
+        {"name": "sbom", "intoto": {"type": "https://cyclonedx.org/bom"}},
+        *({"name": n, "intoto": {"type": f"{TYPES}/{k}/v1"}} for n, k in STATEMENTS),
     ],
-    "attestations": [{"name": "provenance", "intoto": {"type": "https://slsa.dev/provenance/v1"}}],
     "variables": [
         {
             "name": "allImages",
@@ -69,32 +119,28 @@ EXPECTED_VERIFY_SPEC: dict[str, Any] = {
                 "images.?containers.orValue([]) + images.?initContainers.orValue([])"
                 " + images.?ephemeralContainers.orValue([])"
             ),
-        }
-    ],
-    "validations": [
+        },
         {
+            "name": "platformImages",
             "expression": (
-                "variables.allImages.map(image, verifyImageSignatures(image,"
-                " [attestors.github])).all(count, count > 0)"
-            ),
-            "message": (
-                "Images must be signed by this repository's build workflow"
-                " (see wiki/admission-control.md)."
+                "variables.allImages.filter(i, !(verifyImageSignatures(i, [attestors.own]) > 0"
+                " && verifyAttestationSignatures(i, attestations.provenance,"
+                " [attestors.own]) > 0))"
             ),
         },
         {
+            "name": "backendImages",
             "expression": (
-                "variables.allImages.map(image, verifyAttestationSignatures(image,"
-                " attestations.provenance, [attestors.github])).all(count, count > 0)"
-            ),
-            "message": (
-                "Images must carry a SLSA build provenance attestation from this"
-                " repository's build workflow."
+                f"variables.platformImages.filter(i, i == '{BACKEND}'"
+                f" || i.startsWith('{BACKEND}:') || i.startsWith('{BACKEND}@'))"
             ),
         },
     ],
+    "validations": validations(),
 }
 
+IMAGE_PATH = "<owner>/<repo>"
+ALIAS_PATTERN = rf"^(ghcr\.io|docker\.pkg\.github\.com)\.?(:[0-9]+)?/{IMAGE_PATH}/"
 EXPECTED_ALIAS_SPEC: dict[str, Any] = {
     "validationActions": ["Deny"],
     "failurePolicy": "Fail",
@@ -107,20 +153,40 @@ EXPECTED_ALIAS_SPEC: dict[str, Any] = {
                 "object.spec.?initContainers.orValue([]).map(c, c.image) + "
                 "object.spec.?ephemeralContainers.orValue([]).map(c, c.image)"
             ),
-        }
+        },
+        {
+            "name": "volumes",
+            "expression": (
+                "object.spec.?volumes.orValue([])"
+                ".filter(v, v.?image.?reference.orValue('') != '').map(v, v.image.reference)"
+            ),
+        },
+        {
+            "name": "ours",
+            "expression": (
+                "(variables.images + variables.volumes)"
+                f".filter(i, i.lowerAscii().matches(r'{ALIAS_PATTERN}'))"
+            ),
+        },
     ],
     "validations": [
         {
+            "expression": "!variables.volumes.exists(i, i in variables.ours)",
+            "message": (
+                f"an image below ghcr.io/{IMAGE_PATH}/ is mounted as a volume, where it is not"
+                " verified (wiki/admission-control.md)"
+            ),
+        },
+        {
             "expression": (
-                "variables.images.all(i, i.startsWith('ghcr.io/<owner>/<repo>/') || "
-                "!i.lowerAscii().replace('ghcr.io:443/', 'ghcr.io/')"
-                ".startsWith('ghcr.io/<owner>/<repo>/'))"
+                "variables.images.all(i, !(i in variables.ours) || "
+                f"i.startsWith('ghcr.io/{IMAGE_PATH}/'))"
             ),
             "message": (
-                "Use the canonical lowercase image name ghcr.io/<owner>/<repo>/...; a port or a"
-                " different case would skip signature verification."
+                f"use the lowercase image name ghcr.io/{IMAGE_PATH}/...; a port or another case"
+                " would skip verification (wiki/admission-control.md)"
             ),
-        }
+        },
     ],
 }
 
@@ -135,7 +201,8 @@ def spec() -> dict[str, Any]:
 
 def test_whole_spec_of_the_signature_policy() -> None:
     assert spec() == EXPECTED_VERIFY_SPEC
-    assert len(spec()["attestors"]) == 1  # a second, looser attestor would widen the trust
+    # A third attestor would widen the trust.
+    assert [a["name"] for a in spec()["attestors"]] == ["platform", "own"]
 
 
 def test_whole_spec_of_the_alias_policy() -> None:
@@ -165,10 +232,10 @@ def test_ephemeral_containers_are_evaluated() -> None:
         assert "pods/ephemeralcontainers" in res
 
 
-def test_identity_is_the_reusable_build_workflow_that_signs() -> None:
-    # The SAN names the workflow that runs `cosign sign`, so the regexp must name that file.
-    assert "reusable-build" in SUBJECT_RE
-    assert "sign-attest" in workflow("reusable-build.yml")["jobs"]
+def test_identity_is_the_shared_workflow_that_signs() -> None:
+    # The SAN names the workflow that signs, so the regexp must name the file release.yml calls.
+    called = workflow("release.yml")["jobs"]["images"]["uses"].split("@")[0].rsplit("/", 1)[1]
+    assert called.replace(".", r"\.") in PLATFORM_SUBJECT_RE
 
 
 def test_placeholders_use_the_two_spellings() -> None:
@@ -178,28 +245,11 @@ def test_placeholders_use_the_two_spellings() -> None:
     assert "<Owner>/<Repo>" in text
 
 
-def test_kyverno_test_runs_in_the_blocking_repo_job() -> None:
-    steps = workflow("ci.yml")["jobs"]["repo"]["steps"]
-    assert any("kyverno" in s.get("run", "") and "install" in s.get("run", "") for s in steps)
-    assert any(s.get("run") == "kyverno test deploy/policies --require-tests" for s in steps)
-
-
 def test_policy_changes_trigger_the_tests_on_pull_requests(tmp_path: Path) -> None:
     # The structure tests run in the backend job; its path filter must see these files.
     answers = outputs_for(tmp_path, ["deploy/policies/x.yaml", "wiki/x.md"])
     for path, answer in answers.items():
         assert answer["backend"] == "true", path
-
-
-def test_repo_job_tool_cache_key_names_the_tool_list() -> None:
-    steps = workflow("ci.yml")["jobs"]["repo"]["steps"]
-    install = next(s["run"] for s in steps if s.get("name") == "Install the pinned tools")
-    tools = re.search(r"tools\.sh install (.+)", install)
-    assert tools
-    keys = [s["with"]["key"] for s in steps if str(s.get("uses", "")).startswith("actions/cache")]
-    assert len(keys) == len("rs")  # restore and save
-    for key in keys:
-        assert "-".join(tools.group(1).split()) in key
 
 
 KIND_VARIANT = POLICIES / "test" / "kyverno-verify-images-kind.yaml"
@@ -217,17 +267,26 @@ def test_the_kind_variant_differs_from_the_policy_only_where_kind_must() -> None
     assert selector == {"matchLabels": {"kubernetes.io/metadata.name": "fst-admission"}}
     assert vspec.pop("matchImageReferences") == [{"glob": "fst-registry:5000/fst/*"}]
     pspec.pop("matchImageReferences")
-    # The attestor: the ephemeral key the test writes in, and no transparency log.
-    key_attestor = {
-        "name": "github",
-        "cosign": {
-            "key": {"data": "<public-key>"},
-            "ctlog": {"insecureIgnoreTlog": True, "insecureIgnoreSCT": True},
-        },
+    # The attestors: the ephemeral key the test writes in, and no transparency log. It stands for
+    # both, so the kind test proves the policy for the repository's own signer and the refusals of
+    # an image that is unsigned, signed by another key, or without provenance. That an image of the
+    # shared build passes with its statements is proven in the shared CI's repository.
+    key = {
+        "key": {"data": "<public-key>"},
+        "ctlog": {"insecureIgnoreTlog": True, "insecureIgnoreSCT": True},
     }
-    assert vspec.pop("attestors") == [key_attestor]
+    assert vspec.pop("attestors") == [
+        {"name": "platform", "cosign": key},
+        {"name": "own", "cosign": key},
+    ]
     pspec.pop("attestors")
-    # Everything else, both validations (signature and provenance) included, is the policy's own.
+    # The backend of the test registry, in place of the repository's.
+    backend = "ghcr.io/<owner>/<repo>/backend"
+    for variable in pspec["variables"]:
+        variable["expression"] = variable["expression"].replace(
+            backend, "fst-registry:5000/fst/backend"
+        )
+    # Everything else, every validation included, is the policy's own.
     assert variant == production
 
 

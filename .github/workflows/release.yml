@@ -1,8 +1,8 @@
 name: Release
 
 # Image operations run only from here: push to main and v* tags, never on a pull request.
-# reusable-build.yml builds, pushes by digest, scans and signs; this workflow plans, then runs the
-# licence check, VEX, release assets (v* tags) and deploy.
+# The shared CI (.github/shared-ci.txt) builds, checks, signs and verifies the images and the chart; this workflow
+# plans, then writes the digests and the VEX, fills the draft release (v* tags) and deploys.
 on:
   push:
     branches: [main]
@@ -27,8 +27,6 @@ jobs:
       contents: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
-      platform_matrix: ${{ steps.plan.outputs.platform_matrix }}
-      arm64: ${{ steps.plan.outputs.arm64 }}
       version: ${{ steps.plan.outputs.version }}
       channel: ${{ steps.plan.outputs.channel }}
       image_tag: ${{ steps.plan.outputs.image_tag }}
@@ -47,7 +45,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/pyyaml"
           "$RUNNER_TEMP/pyyaml/bin/pip" install --quiet --require-hashes --no-deps -r tools/requirements/pyyaml.txt
-      # The helper writes version, channel, image_tag, immutable, prerelease, platform_matrix and arm64 to GITHUB_OUTPUT; the image matrix JSON is its stdout.
+      # The helper writes version, channel, image_tag, immutable, prerelease and arm64 to GITHUB_OUTPUT; the image matrix JSON is its stdout.
+      # image_tag is the release tag that the shared build sets on a verified image: the same helper, VERSION and ref there.
       # The repository variable BUILD_ARM64 turns the native arm64 builds on; unset builds linux/amd64 only.
       - name: Render the matrix and the version
         id: plan
@@ -71,39 +70,37 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Build, scan and sign: the reusable workflow holds every image permission, so the grant is the union of its jobs.
+  # Build, check, sign, attest and verify. It waits for the CI run of this commit before it signs (actions: read).
+  # Its output `images` is empty unless every image was verified.
   images:
     name: Images
-    needs: plan
     permissions:
+      actions: read # the CI results of the commit
       contents: read
-      packages: write  # reusable-build.yml pushes the images and attaches signatures
-      security-events: write  # reusable-build.yml uploads the grype SARIF
-      id-token: write  # reusable-build.yml signs keyless
-      attestations: write  # reusable-build.yml records the attestations
-    uses: ./.github/workflows/reusable-build.yml
+      packages: write # the images, the signatures and the statements
+      id-token: write # keyless signing
+      attestations: write # GitHub's record of each statement
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-build-sign-attest.yml@v1.0.1
     with:
-      matrix: ${{ needs.plan.outputs.matrix }}
-      platform_matrix: ${{ needs.plan.outputs.platform_matrix }}
-      image_tag: ${{ needs.plan.outputs.image_tag }}
-      immutable: ${{ needs.plan.outputs.immutable }}
-      prerelease: ${{ needs.plan.outputs.prerelease }}
+      arm64: ${{ vars.BUILD_ARM64 == 'true' }}
+      unsigned-base-images: infra/security/local/unsigned-base-images.tsv
 
-  # A v* tag only, after every image is signed: the chart, packaged, pushed, signed and attested in its own reusable
-  # workflow (the union of its job's grants). Only release-assets needs it: the deploys use the checked-out chart, so a
-  # failed chart push never holds back the digests, a deploy or the VEX.
+  # A v* tag only, after every image is signed. Only release-assets needs it: the deploys use the checked-out chart, so
+  # a failed chart push never holds back the digests, a deploy or the VEX.
   chart:
     name: Chart
     needs: images
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
+      actions: read # the CI results of the commit
       contents: read
-      packages: write  # reusable-chart-release.yml pushes the chart and attaches its signature and attestation
-      id-token: write  # reusable-chart-release.yml signs keyless
-      attestations: write  # reusable-chart-release.yml records the chart's provenance
-    uses: ./.github/workflows/reusable-chart-release.yml
+      packages: write # the chart, its signature and statements
+      id-token: write # keyless signing
+      attestations: write # GitHub's record of each statement
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-chart-release.yml@v1.0.1
 
-  # Merge the per-image digests into image-digests.env and scan.env, as the old verify job did.
+  # image-digests.env, scan.env and the deploy's JSON, from the verified images. An image of the plan that is missing,
+  # or one more, is an error: a deploy never gets a part of a release.
   digests:
     name: Image digests
     needs: [plan, images]
@@ -121,17 +118,34 @@ jobs:
         run: |
           scripts/tools.sh install jq
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: digest-*
-          merge-multiple: true
-          path: parts
       - name: Write image-digests.env and scan.env
         id: merge
+        env:
+          IMAGES: ${{ needs.images.outputs.images }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
         run: |
           set -euo pipefail
-          cat parts/*.digest.env | LC_ALL=C sort > image-digests.env
-          cat parts/*.scan.env | LC_ALL=C sort > scan.env
+          # id, KEY (as the deploy step reads it), repository and digest of each image of the plan, or nothing.
+          if ! rows="$(jq -r -n --argjson matrix "${MATRIX}" --argjson images "${IMAGES:-null}" '
+            if ($images | type) != "object" or ($images | keys) != ([$matrix.include[].id] | sort) then
+              error("not exactly the images of the plan")
+            else
+              $matrix.include[] | .repository as $repository | $images[.id] as $ref
+              | ($ref | ltrimstr($repository + "@")) as $digest
+              | if $ref != $repository + "@" + $digest or ($digest | test("^sha256:[0-9a-f]{64}$") | not)
+                then error("no digest of " + .id)
+                else [(.id | ascii_upcase | gsub("[^A-Z0-9_]+"; "_")), $repository, $digest] | @tsv end
+            end')"; then
+            echo "::error::the shared build did not give one verified digest for each image of the plan; nothing is deployed"
+            exit 1
+          fi
+          while IFS=$'\t' read -r key repository digest; do
+            echo "${key}_IMAGE_DIGEST=${digest}" >> image-digests.env
+            echo "${key}_IMAGE=${repository}:${IMAGE_TAG}" >> scan.env
+          done <<<"${rows}"
+          LC_ALL=C sort -o image-digests.env image-digests.env
+          LC_ALL=C sort -o scan.env scan.env
           # The same digests as one JSON object, for the deploy workflow.
           echo "digests=$(jq -Rn -c '[inputs | split("=") | {(.[0]): .[1]}] | add' image-digests.env)" >> "$GITHUB_OUTPUT"
           {
@@ -141,8 +155,6 @@ jobs:
             cat image-digests.env
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-        env:
-          IMAGE_TAG: ${{ needs.plan.outputs.image_tag }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-digests
@@ -151,67 +163,10 @@ jobs:
             scan.env
           retention-days: 90
 
-  # Advisory: findings become a warning and a summary line; only a tool error fails the job.
-  grant:
-    name: Licences (grant, advisory)
-    needs: images
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned jq
-        run: |
-          scripts/tools.sh install jq
-          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: sbom-*
-          path: sbom-artifacts
-      # Only each artifact's image SBOM, by its exact name, saved as <id>.<platform>.image.sbom.cdx.json.
-      - name: Gather the SBOMs
-        run: |
-          set -euo pipefail
-          mkdir -p "${SEC_OUTPUT_DIR}/sbom"
-          for dir in sbom-artifacts/*/; do
-            name="$(basename "${dir}")"
-            name="${name#sbom-}"
-            cp "${dir}${name%%.*}.image.sbom.cdx.json" "${SEC_OUTPUT_DIR}/sbom/${name}.image.sbom.cdx.json"
-          done
-      - name: Install grant
-        run: |
-          mkdir -p "${RUNNER_TEMP}/bin"
-          bash infra/security/tools-install.sh grant "$(yq -r '.tools.grant' infra/security/config.yaml)" "${RUNNER_TEMP}/bin"
-          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
-      - name: Check the licences
-        run: |
-          rc=0
-          bash infra/security/scan-licenses.sh -q -s "${SEC_OUTPUT_DIR}/sbom" -O "${SEC_OUTPUT_DIR}" -c infra/security/grant.yaml || rc=$?
-          if [[ ! -f "${SEC_OUTPUT_DIR}/grant/summary.json" ]]; then
-            echo "::error::grant failed to produce a report (exit ${rc})"
-            echo "- grant: tool error (exit ${rc})" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          if (( rc != 0 )); then
-            echo "::warning::licence findings in the image SBOMs (advisory); see the grant report"
-            echo "- grant: licence findings (advisory)" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- grant: no licence findings" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: grant-report
-          path: ${{ env.SEC_OUTPUT_DIR }}/grant/
-          retention-days: 90
-
   # Advisory: an OpenVEX document from the Grype findings (affected, plus the reviewed not_affected list), pinned by image digest.
   vex:
     name: VEX (advisory)
-    needs: [digests, images]
+    needs: [plan, digests, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -229,19 +184,28 @@ jobs:
           name: image-digests
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: grype-*
+          pattern: release-vulnerability-*
           path: grype-artifacts
       # The statements are pinned by the index digest, so the per-platform findings of an image become one report.
+      # The shared build uploads release-vulnerability-<id>.<platform>/<platform>.json.
       - name: Merge the per-platform Grype reports
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
         run: |
           set -euo pipefail
           mkdir -p "${SEC_OUTPUT_DIR}/grype"
-          while IFS= read -r report; do
+          shopt -s nullglob
+          while IFS= read -r id; do
+            reports=(grype-artifacts/release-vulnerability-"${id}".*/*.json)
+            if ((${#reports[@]} == 0)); then
+              echo "::warning::no Grype report of ${id}"
+              continue
+            fi
             jq -s '{
               matches: (map(.matches) | add | unique_by([.vulnerability.id, .artifact.name, .artifact.version, .artifact.type])),
               ignoredMatches: (map(.ignoredMatches // []) | add | unique_by([.vulnerability.id, .artifact.name, .artifact.version, .artifact.type]))
-            }' grype-artifacts/*/"${report}" > "${SEC_OUTPUT_DIR}/grype/${report}"
-          done < <(find grype-artifacts -name '*.image.vuln.grype.json' -printf '%f\n' | LC_ALL=C sort -u)
+            }' "${reports[@]}" > "${SEC_OUTPUT_DIR}/grype/${id}.image.vuln.grype.json"
+          done < <(jq -r '.include[].id' <<<"${MATRIX}")
       - name: Generate the VEX document
         run: |
           bash infra/security/generate-vex.sh "${SEC_OUTPUT_DIR}" scan.env image-digests.env
@@ -256,7 +220,8 @@ jobs:
           path: ${{ env.SEC_OUTPUT_DIR }}/vex/
           retention-days: 90
 
-  # Deploys by digest after the images job: the blocking grype gate and the signing, only when vars.DEPLOY_ENABLED is 'true'; the called workflow holds the guards.
+  # Deploys by digest after the images job, so only what passed the gates and was verified; only when
+  # vars.DEPLOY_ENABLED is 'true'; the called workflow holds the guards.
   deploy:
     name: Deploy
     needs: [plan, digests, images]
@@ -283,14 +248,15 @@ jobs:
       TRUSTED_PROXY_CIDRS: ${{ secrets.TRUSTED_PROXY_CIDRS }}
       KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
 
-  # A v* tag only: the SBOMs, the OpenVEX document, the licence report, the image and chart digests and provenance.md
+  # A v* tag only: the SBOMs, the OpenVEX document, the licence reports, the image and chart digests and provenance.md
   # (the signed digests and how to verify them) go to the draft GitHub Release.
   # The digests (image-digests.env, scan.env) outlive the workflow artifact; the weekly re-scan reads them.
   # The release is never published here; immutable releases reject assets added after publication.
+  # licence-summary.json is written here: the shared licence gate uploads the report of each platform only.
   release-assets:
     name: Release assets (draft)
-    needs: [plan, images, digests, grant, vex, chart]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.images.result == 'success' && needs.digests.result == 'success' && needs.grant.result == 'success' && needs.vex.result == 'success' && needs.chart.result == 'success' }}
+    needs: [plan, images, digests, vex, chart]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.images.result == 'success' && needs.digests.result == 'success' && needs.vex.result == 'success' && needs.chart.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -311,74 +277,82 @@ jobs:
           echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: sbom-*
+          pattern: release-sbom-*
           path: assets/sbom
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-licences-*
+          path: assets/licences
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vex
           path: assets/vex
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: grant-report
-          path: assets/grant
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
           name: image-digests
           path: assets/digests
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: chart
-          path: assets/chart
-      # ATTESTED: the guard of the attestation steps in reusable-build.yml, so the text never claims a skipped one.
       - name: Collect the assets
         env:
-          ATTESTED: ${{ github.event.repository.visibility == 'public' || vars.ATTESTATIONS_ENABLED == 'true' }}
+          CHART: ${{ needs.chart.outputs.chart }}
+          CHART_VERSION: ${{ needs.chart.outputs.version }}
+          CHART_DIGEST: ${{ needs.chart.outputs.digest }}
         run: |
+          set -euo pipefail
+          shopt -s nullglob
           mkdir release-assets
-          # Only each artifact's image SBOM, by its exact name (image ids hold no dot), named after the artifact, so no two files collide.
-          for dir in assets/sbom/*/; do
-            name="$(basename "${dir}")"
-            name="${name#sbom-}"
-            cp "${dir}${name%%.*}.image.sbom.cdx.json" "release-assets/${name}.image.sbom.cdx.json"
-          done
-          cp assets/vex/openvex.json assets/grant/*.license.grant.json release-assets/
-          cp assets/grant/summary.json release-assets/licence-summary.json
-          cp assets/digests/image-digests.env assets/digests/scan.env assets/chart/chart.env release-assets/
-          # provenance.md: every signed digest (each image's index, the chart) and how to verify it. The images are
-          # signed by reusable-build.yml, the chart by reusable-chart-release.yml.
-          workflow="${GH_REPO}/.github/workflows/reusable-build.yml"
-          chart_workflow="${GH_REPO}/.github/workflows/reusable-chart-release.yml"
-          chart_ref="$(sed -n 's/^CHART=//p' assets/chart/chart.env)@$(sed -n 's/^CHART_DIGEST=//p' assets/chart/chart.env)"
-          verify() { # reference, signing workflow
-            echo '```'
-            if [[ "${ATTESTED}" == "true" ]]; then
-              echo "gh attestation verify oci://$1 --repo ${GH_REPO} --signer-workflow $2"
+          # The signer is the shared workflow at the ref that this file calls it at.
+          shared="$(grep -v '^#' .github/shared-ci.txt)"
+          identity() { # workflow file
+            local ref
+            ref="$(sed -n "s|^ *uses: ${shared}/\.github/workflows/$1@\([^ ]*\).*|\1|p" .github/workflows/release.yml)"
+            if [[ "${ref}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              ref="refs/tags/${ref}"
+            elif [[ ! "${ref}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::release.yml calls $1 at no final tag and no commit: '${ref}'" >&2
+              return 1
             fi
-            echo "cosign verify $1 --certificate-identity https://github.com/$2@refs/tags/${TAG} --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository ${GH_REPO}"
+            echo "https://github.com/${shared}/.github/workflows/$1@${ref}"
+          }
+          images_signer="$(identity reusable-build-sign-attest.yml 2>&1)" || { echo "${images_signer}"; exit 1; }
+          chart_signer="$(identity reusable-chart-release.yml 2>&1)" || { echo "${chart_signer}"; exit 1; }
+          # SBOMs are named <id>.<platform>.image.sbom.cdx.json; the licence report of a platform is <platform>.json in
+          # its image's artifact.
+          find assets/sbom -name '*.image.sbom.cdx.json' -exec cp {} release-assets/ \;
+          reports=(assets/licences/release-licences-*/*.json)
+          if ((${#reports[@]} == 0)); then echo "::warning::no licence report to attach"; fi
+          for report in "${reports[@]}"; do
+            id="$(basename "$(dirname "${report}")")"
+            cp "${report}" "release-assets/${id#release-licences-}.$(basename "${report}" .json).license.grant.json"
+          done
+          python3 scripts/release/licence_summary.py release-assets > release-assets/licence-summary.json
+          cp assets/vex/openvex.json assets/digests/image-digests.env assets/digests/scan.env release-assets/
+          printf 'CHART=%s\nCHART_VERSION=%s\nCHART_DIGEST=%s\n' "${CHART}" "${CHART_VERSION}" "${CHART_DIGEST}" > release-assets/chart.env
+          # provenance.md: every signed digest (each image's index, the chart) and how to verify it.
+          chart_ref="${CHART}@${CHART_DIGEST}"
+          verify() { # reference, signer
+            echo '```'
+            echo "gh attestation verify oci://$1 --repo ${GH_REPO} --cert-identity $2 --cert-oidc-issuer https://token.actions.githubusercontent.com"
+            echo "cosign verify $1 --certificate-identity $2 --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-github-workflow-repository ${GH_REPO}"
             echo '```'
           }
           {
             echo "# Provenance of ${TAG}"
             echo
-            if [[ "${ATTESTED}" == "true" ]]; then
-              echo "Signed keyless and attested by \`${workflow}@refs/tags/${TAG}\` (the images) and \`${chart_workflow}@refs/tags/${TAG}\` (the chart). All attestations: https://github.com/${GH_REPO}/attestations"
-            else
-              echo "Signed keyless by \`${workflow}@refs/tags/${TAG}\` (the images) and \`${chart_workflow}@refs/tags/${TAG}\` (the chart). Not attested: the repository is not public and ATTESTATIONS_ENABLED is not true."
-            fi
+            echo "Signed keyless and attested by \`${images_signer}\` (the images) and \`${chart_signer}\` (the chart). All attestations: https://github.com/${GH_REPO}/attestations"
             echo
             while IFS='=' read -r key digest; do
               ref="$(sed -n "s/^${key%_DIGEST}=//p" assets/digests/scan.env)"
               echo "- image \`${ref%:*}@${digest}\`"
             done < assets/digests/image-digests.env
-            echo "- chart \`${chart_ref}\` (version $(sed -n 's/^CHART_VERSION=//p' assets/chart/chart.env))"
+            echo "- chart \`${chart_ref}\` (version ${CHART_VERSION})"
             echo
             echo "Verify an image (replace REF with an image reference above):"
             echo
-            verify REF "${workflow}"
+            verify REF "${images_signer}"
             echo
             echo "Verify the chart:"
             echo
-            verify "${chart_ref}" "${chart_workflow}"
+            verify "${chart_ref}" "${chart_signer}"
           } > release-assets/provenance.md
           echo "- provenance.md lists $(grep -c '^- ' release-assets/provenance.md) signed digest(s)" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload to the draft release

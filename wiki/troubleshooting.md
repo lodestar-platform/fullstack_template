@@ -490,6 +490,24 @@ docker compose up -d
 
 ## CI/CD Issues
 
+**A manual run on a feature branch, or a tag off `main`, fails in `shared / Gate plan`**: the shared CI plans a manual run and a tag only for a commit that is on the default branch. Open a pull request for the branch, or tag a commit of `main`.
+
+### The job `shared` does not start, or `PR title (Conventional Commits)` stays pending
+
+**Symptom**: the run of `ci.yml` ends without a job and says an action or workflow is not allowed, or a pull request
+waits for a check that no workflow reports.
+
+**Cause**: the repository's settings are older than the workflows: the [shared CI](./ci-cd.md#the-shared-ci) is not in
+the Actions allow-list, or the `main` ruleset still requires the removed title check.
+
+**Fix**: run `scripts/github-settings.sh` with `--apply` ([GitHub repository settings](./github-repository-settings.md)).
+
+### `shared / CI OK` is red
+
+Open the red job under `shared`; its name is the gate. What each gate runs is listed in the shared repository's gate
+list. A replay cannot run these jobs (`make ci-replay-plan` says `not replayed: runs in pipelines`); run the make
+targets or scripts of this repository that match the gate.
+
 ### Release Fails at `plan`
 
 **Symptom**: `container_matrix.py` exits 2 with a message (bad tag, bad `VERSION` file, or a bad manifest)
@@ -498,14 +516,15 @@ docker compose up -d
 
 ### Image Build Fails
 
-**Symptom**: the `build` job of `reusable-build.yml` (called by `release.yml`) fails
+**Symptom**: a `Images / Build (<id>, <platform>)` job of the release run fails
 
 **Common causes**:
 
 | Issue | Solution |
 |-------|----------|
-| Missing image matrix or version | Ensure the `plan` job of `release.yml` succeeded |
-| Registry auth failure | The `build` job logs in with `GITHUB_TOKEN` and needs `packages: write`; check the job's `permissions` |
+| Missing image or version | Ensure the `Images / Release plan` job succeeded; it reads `.github/container-images.yml` |
+| A base image without a valid signature | See [Base image signatures](./containerization.md#base-image-signatures) |
+| Registry auth failure | `release.yml`'s `images` job must grant `packages: write` |
 
 ### deploy-verify says: revision N is failed / Pod X is in a crash loop / not Ready
 
@@ -536,36 +555,24 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 
 ### Frontend Tests Fail in CI
 
-**Symptom**: the `unit` or `integration` job of `reusable-frontend.yml` fails
+**Symptom**: the frontend's unit tests fail in the shared CI
 
 **Solutions**:
 - Clear cache: delete `frontend-nextjs/node_modules` and re-run `pnpm install --frozen-lockfile`
 - Check `pnpm-lock.yaml` is committed and up-to-date
 - Verify MSW handlers match the actual API endpoints
 
-### Grype Scan Fails (`main` and Tags)
+### Release Fails at the Vulnerability Scan
 
-**Symptom**: the `grype` job of `reusable-build.yml` (called by `release.yml`) fails (it is blocking)
+**Symptom**: the release run fails at "Images / Vulnerabilities (<id>, <platform>)" with `Vulnerabilities detected >= <level>`
 
-**Solution**:
-- Review vulnerabilities in the SBOM
-- Update vulnerable dependencies
-- A finding in a package of a distroless base that Debian has fixed but the base has not shipped yet, and an
-  image build that fails with `the base already ships` or `could not download`: see
-  [Debian fixes the base has not shipped yet](./containerization.md#debian-fixes-the-base-has-not-shipped-yet)
-- If false positive, add to Grype ignore list in `infra/security/grype.yaml`
-
-### Release Fails at "Scan the SBOM (blocking gate)"
-
-**Symptom**: the Release (or main) run fails at "Images / Grype (...) / Scan the SBOM (blocking gate)" with `Vulnerabilities detected >= high`
-
-**Cause**: a High or Critical advisory with a fix available, in a package of the image.
+**Cause**: an advisory of that level or higher with a fix available, in a package of the image. The level comes from the gate profile of `project.yaml`, not from `infra/security/config.yaml`.
 
 **Fix**:
-1. Read the "Findings summary" step, or the run's Summary page, for the advisory, the package and the fixed version.
+1. Read the job's log, or the artifact `release-vulnerability-<id>.<platform>`, for the advisory, the package and the fixed version.
 2. If the package comes from Debian and the distroless base has not shipped the fix yet, bump or add the entry in the Dockerfile's `ARG DEBIAN_FIXES`, following [Debian fixes the base has not shipped yet](./containerization.md#debian-fixes-the-base-has-not-shipped-yet).
 3. If it is an application dependency, bump the dependency.
-4. If the finding does not apply, write a VEX statement, following [the release's OpenVEX](./vulnerability-management.md#the-releases-openvex).
+4. If the finding does not apply, add it to `infra/security/grype.yaml` with its reason, and write a VEX statement ([the release's OpenVEX](./vulnerability-management.md#the-releases-openvex)).
 5. Verify locally: `make security-tools security-build security-sbom security-vuln`.
 
 ### Deploy Job Fails
@@ -578,7 +585,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 |-------|----------|
 | Cluster access fails | Verify the environment's variables (`DEPLOY_MODE`, `GKE_CLUSTER`, ...) and secret `KUBECONFIG_B64`; run `deploy-ops` with the operation `check` |
 | Namespace doesn't exist | An admin applies the bootstrap, never a hand-made namespace: `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl apply -f -` ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)) |
-| Image not in registry | Ensure the `build` job of `reusable-build.yml` (in the `release.yml` run) succeeded |
+| Image not in registry | Ensure the `images` job of the `release.yml` run succeeded |
 | Migration job fails | Check migration job logs |
 | `::error::helm history <release> ... failed (exit N)` | The revision lookup failed for a reason other than a missing release (cluster unreachable, access denied), so nothing was deployed. Read the stderr in the message, fix access (`deploy-ops` operation `check`), re-run the job |
 
@@ -602,21 +609,21 @@ kubectl --context=<context> get namespaces
 
 **Solution**: in the workflow, check the `open-prs` job's output and the sweep's `OPEN_PRS` (`needs.open-prs.outputs.numbers`). By hand, list the open pull requests and pass their numbers, or the word `none` when there are none. Nothing was deleted.
 
-### Release Fails at "Resolve the index digest": `not found`
+### A release fails after the images were pushed
 
-**Symptom**: in the job "Merge the platforms", `docker buildx imagetools inspect` prints `ERROR: <image>:<tag>: not found`, although the step before it pushed that tag. The later jobs are skipped, and the draft release has no assets.
+**Symptom**: a release run is red at a job after `Images / Build`.
 
-**Cause**: the registry may not know a new tag for a moment. Since the release after 4.8.0 the step reads it again for up to 25 seconds.
+**What is left**: the images by digest and an index tagged `<tag>-run<run id>.<attempt>`. Up to "Sign and attest" they are unsigned; after it they may be signed. The release tag and `latest` are set only on verified images, and `digests` and `deploy` do not run, so nothing is deployed.
 
-**Solution**: check that the image is there (`docker buildx imagetools inspect <image>:<tag>`), then re-run the failed jobs. Building the index again is safe: it is made from the same platform digests. The re-run goes on to the deploy, as the first run would have.
+**Fix**: a finding needs a new commit. A network or registry error: `gh run rerun <run-id> --failed`. Re-running all jobs builds new digests, which fails at the tag step when an earlier attempt already set the release tag; then release a new commit. A chart version is pushed once: after a successful push, re-run only the failed jobs.
 
-### Release Fails at "Verify the signature": `no signatures found`
+### The release waits for, or refuses, the CI result
 
-**Symptom**: in the job "Sign and attest" (or the chart job), `cosign verify` prints `Error: no signatures found` (exit 10) right after `cosign sign` pushed the signature.
+**Symptom**: `Images / Tests' result` waits, or fails with "no run of the shared CI on a push" or "no result".
 
-**Cause**: the registry may not list a signature for a second or two after it takes it. The step looks again five times, 5 s apart, so this shows only when the registry stays behind for longer, or when the digest was never signed. A wrong identity gives a different error and still fails after the five attempts.
+**Cause**: signing needs a passed `CI OK` of `ci.yml` for the same commit. GitHub keeps only one waiting run of a concurrency group, so a third push to `main` in a short time cancels the middle CI run.
 
-**Solution**: re-run the failed job. Signing again is safe. If it fails again, check the registry status and that the signing step really passed.
+**Fix**: run that CI run again (`gh run rerun <run-id>`), then the failed jobs of the release run.
 
 ### Smoke Test Fails: `curl exit N`
 

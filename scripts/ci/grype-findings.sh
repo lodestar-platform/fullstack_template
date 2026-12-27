@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # grype-findings.sh — print a Grype report as Markdown: the severity counts and the table of the findings
-# the gate blocks on. The "Findings summary" step of reusable-build.yml prints it to the job log and appends
+# the gate blocks on. A job prints it to the job log and appends
 # it to the run's Summary page, so a failed gate names its advisories without downloading the artifact.
 #
 # Usage: grype-findings.sh [-h|--help] REPORT CONFIG TITLE

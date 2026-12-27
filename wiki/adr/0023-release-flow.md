@@ -47,6 +47,6 @@ until the build has attached everything. The version must have one source: the t
 
 - [`.github/workflows/release-please.yml`](../../.github/workflows/release-please.yml),
   [`release-please-config.json`](../../release-please-config.json), [`.github/workflows/release.yml`](../../.github/workflows/release.yml),
-  [`.github/workflows/pr-title.yml`](../../.github/workflows/pr-title.yml)
+  `.github/workflows/pr-title.yml`
 - [Releasing](../releasing.md), [GitHub repository settings: the release GitHub App](../github-repository-settings.md#the-release-github-app)
 - [Versioning](../versioning.md)

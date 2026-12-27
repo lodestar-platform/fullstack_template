@@ -42,7 +42,7 @@ makes on their own machine, with the trade-off stated in
 | User data in PostgreSQL | confidentiality and integrity of what the service stores |
 | Database credentials and app Secrets | read access to every row; the chart Secret, `existingSecret` or an ExternalSecret |
 | User identity tokens (OIDC, Cloudflare Access) | impersonation of a user |
-| The release signing identity | the keyless certificate of `reusable-build.yml` (and the chart workflow) is what admission trusts |
+| The release signing identity | the keyless certificate of the shared CI's build workflow, bound to this repository by its claim, is what admission trusts |
 | Deploy credentials | short-lived Workload Identity tokens per environment, or a kubeconfig in kubeconfig mode |
 | The release GitHub App's private key | the only actor that may create `v*` tags |
 | The model provider key (`ANTHROPIC_KEY`, only with the AI reviewer on) | billed use of the provider; anyone with write access can read it (see [CI](#5-ci-workflows-pull-requests-oidc-and-previews)), so a spend limit bounds it |

@@ -3,12 +3,6 @@ rules:
   # workspace-relative `./` references stay. Revisit once actionlint supports `$/`.
   self-repository:
     disable: true
-  # dast.yml runs on workflow_run so it can read the Release run's digest artifact. It is safe here:
-  # Release runs only on push to main and v* tags (never on a pull request), the job requires a
-  # successful, same-repository, push-triggered run, and it checks out no untrusted code.
-  dangerous-triggers:
-    ignore:
-      - dast.yml
   # The shared CI's workflows are taken by a final tag; every other `uses:` needs a commit. zizmor's ref-pin takes any
   # tag or branch of these four paths: the hardening lint and the nested-actions check refuse all but vX.Y.Z.
   unpinned-uses:

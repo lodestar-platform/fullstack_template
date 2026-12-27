@@ -51,7 +51,7 @@ from tests.k8s._kube import RELEASE as MAIN_RELEASE
 
 CHART = ROOT / "charts" / "app"
 VALUES = yaml.safe_load((CHART / "values.yaml").read_text())
-RELEASE = f"{MAIN_RELEASE}-feat"  # .github/workflows/reusable-kind.yml reads its logs
+RELEASE = f"{MAIN_RELEASE}-feat"  # the release of this file's own, beside the main one
 NAMESPACE = f"{RELEASE}-local"
 DB_NAMESPACE = f"{NAMESPACE}-db"
 API = f"/api/{VALUES['config']['API_VERSION']}"

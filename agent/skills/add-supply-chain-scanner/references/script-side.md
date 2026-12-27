@@ -18,9 +18,9 @@ infra/security/
   <the eight frozen scripts: the list is in AGENTS.md, rule 6>   # FROZEN
   local/
     devsec.sh            # local runner — dispatches to the frozen scripts + the local scanners
-    scan-osv.sh          # SINGLE SOURCE: OSV-Scanner (CI `osv` leg + devsec.sh osv)
-    scan-malware-heuristic.sh  # SINGLE SOURCE: GuardDog typosquat (CI `guarddog` leg)
-    scan-k8s.sh          # SINGLE SOURCE: Kubescape (CI `kubescape` leg)
+    scan-osv.sh          # SINGLE SOURCE: OSV-Scanner (devsec.sh osv)
+    scan-malware-heuristic.sh  # SINGLE SOURCE: GuardDog typosquat (local twin of the shared CI's job)
+    scan-k8s.sh          # SINGLE SOURCE: Kubescape (local twin of the shared CI's job)
     README.md            # subcommand table + fail-policy chain + CI↔local map
     .env.local.example   # per-developer overrides (gitignored)
     tests/
@@ -43,10 +43,10 @@ This table is the one place that defines them; the other pages link here.
 | State | Meaning | Exit, report-only | Exit, blocking | What CI and `devsec.sh` make of it |
 |---|---|---|---|---|
 | GREEN | Everything was scanned and nothing was found. | 0 | 0 | CI: a "no findings" summary line. The SARIF has one run without results, so open alerts close. |
-| RED | The scan found something. | 0 | 1 | Report-only: CI writes a `::warning`, the leg stays green. Blocking: the job fails, so `CI OK` fails. The SARIF has the results. |
+| RED | The scan found something. | 0 | 1 | Report-only: CI writes a `::warning`, the job stays green. Blocking: the job fails, so `CI OK` fails. The SARIF has the results. |
 | INCOMPLETE | Nothing was found, but some input was not scanned. The scan lists it in `unscanned`. | 0 | 0 | CI: a `::warning` that names how many items were not scanned. The SARIF has no runs, so open alerts stay open. |
-| SKIPPED | There is no input to scan. A report-only scanner also ends here when its tool cannot be installed. | 0 | 0 | CI: a `::warning` (report-only legs). The SARIF has no runs. `devsec.sh all` lists a report-only step as "skipped". |
-| ERROR | Nothing could be scanned, the report cannot be trusted, the pin is missing, or a blocking scanner cannot install its tool. | 1 | 1 | CI: the leg or job fails with a tool error. The SARIF has no runs. |
+| SKIPPED | There is no input to scan. A report-only scanner also ends here when its tool cannot be installed. | 0 | 0 | CI: a `::warning` (report-only jobs). The SARIF has no runs. `devsec.sh all` lists a report-only step as "skipped". |
+| ERROR | Nothing could be scanned, the report cannot be trusted, the pin is missing, or a blocking scanner cannot install its tool. | 1 | 1 | CI: the job fails with a tool error. The SARIF has no runs. |
 
 `devsec.sh <name>` returns the scanner's exit code. In `devsec.sh all`, a
 report-only step (`_chain_report`) shows "skipped" for SKIPPED. Every other
@@ -59,7 +59,7 @@ GuardDog and Kubescape, for example, exit 0 with findings or with input they lef
 
 ## The single-source pattern (traced for OSV-Scanner)
 
-- **CI** (`.github/workflows/security.yml`, job `advisory`, leg `osv`):
+- **CI** (a job of `.github/workflows/ci.yml`, see [ci-side.md](ci-side.md); OSV itself is the shared CI's now):
   `bash infra/security/local/scan-osv.sh "$SEC_OUTPUT_DIR" "$PWD"`
 - **Local** (`devsec.sh` `cmd_osv`, with `OSV_SCAN_SH="${OSV_SCAN_SH:-$_SEC_DIR/local/scan-osv.sh}"`):
   `_invoke_ci bash "$OSV_SCAN_SH" "$SEC_OUTPUT_DIR" "$REPO_ROOT"`

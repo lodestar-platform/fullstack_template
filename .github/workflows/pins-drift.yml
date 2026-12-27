@@ -1,7 +1,7 @@
 name: Pin drift (weekly)
 
 # Every pinned checksum against the vendors, weekly: catches a vendor re-publishing an asset under the same
-# version, which no pull request would show. The same job ci.yml runs for the rows a pull request changes.
+# version, which no pull request would show. The shared CI's pins gate runs the same check on every pull request.
 on:
   schedule:
     - cron: "41 4 * * 1"

@@ -122,8 +122,8 @@ row holds this repo's *how*.
 | Concept | What it is | Why it matters here | Deep doc |
 |---|---|---|---|
 | **SBOM** | A machine-readable inventory of a product's components ("list of ingredients"). Two leading standards: **SPDX** (ISO/IEC 5962) and **CycloneDX** (ECMA-424); this template emits **CycloneDX** via Syft. | You can't reason about what's in an image without an inventory; the SBOM is the input to vulnerability + license scanning and to VEX. | [`containerization.md`](./containerization.md) |
-| **SLSA provenance** | A signed attestation of *how* an artifact was built. SLSA v1.2 defines a **Build track at L0–L3 (no L4)** plus a **Source track**; hermetic / reproducible builds are a future direction, not a current requirement. | Provenance lets you verify an image was built where you think it was — the basis for admission enforcement. **Delivered**: `actions/attest-build-provenance` per image digest; see [Verifying an image](./security.md#verifying-an-image). | [`containerization.md`](./containerization.md) |
-| **Sigstore keyless signing** | cosign signs with an **ephemeral** key; **Fulcio** issues a short-lived certificate bound to the signer's OIDC identity; **Rekor** records the event in an append-only transparency log. The signature is then **enforced-verified** against the project's issuer + identity. | A signature proves the image came from this project's pipeline; keyless means no long-lived signing key to leak. **Delivered**: `sign-attest` in `reusable-build.yml`; identity and verification in [Verifying an image](./security.md#verifying-an-image). | [`containerization.md`](./containerization.md) |
+| **SLSA provenance** | A signed attestation of *how* an artifact was built. SLSA v1.2 defines a **Build track at L0–L3 (no L4)** plus a **Source track**; hermetic / reproducible builds are a future direction, not a current requirement. | Provenance lets you verify an image was built where you think it was — the basis for admission enforcement. **Delivered**: by the shared build, per image digest; see [Verifying an image](./security.md#verifying-an-image). | [`containerization.md`](./containerization.md) |
+| **Sigstore keyless signing** | cosign signs with an **ephemeral** key; **Fulcio** issues a short-lived certificate bound to the signer's OIDC identity; **Rekor** records the event in an append-only transparency log. The signature is then **enforced-verified** against the project's issuer + identity. | A signature proves the image came from this project's pipeline; keyless means no long-lived signing key to leak. **Delivered**: the `sign` job of the shared build; identity and verification in [Verifying an image](./security.md#verifying-an-image). | [`containerization.md`](./containerization.md) |
 | **Digest-pin** | Referencing an image by its immutable `repository@sha256:…` digest, **captured** at build — never floated on a mutable `:latest` / `:main` tag. | Guarantees what you deploy is byte-identical to what you signed / attested / vetted (zero-trust promotion). | [`ci-cd.md`](./ci-cd.md) |
 | **OpenVEX** | A VEX (Vulnerability Exploitability eXchange) statement **complements** the SBOM by asserting whether a product is *affected* by a CVE — statuses: `not_affected`, `affected`, `fixed`, `under_investigation`. It complements — does not replace — the SBOM or signing. | Turns scanner noise into an actionable "this CVE is not exploitable here", so fixable ones get prioritised. | [`ci-cd.md`](./ci-cd.md) |
 | **Typosquat / malicious dep** | A look-alike package name (e.g. `0requests`) that is malicious. SCA matches *known CVEs* and **misses** these at ingest; the OpenSSF **malicious-packages** corpus (OSV `MAL-*`) and heuristic tools catch them. | The #1 rising supply-chain vector; a single malicious dep runs in your build. | [`supply-chain-tooling-assessment.md`](./supply-chain-tooling-assessment.md) |
@@ -135,16 +135,16 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 
 | Control (CI job) | Covers / purpose | Target | Model | Gate / advisory | Runs on | Deep doc |
 |---|---|---|---|---|---|---|
-| **Syft** (`reusable-build.yml` / `sbom`) | SBOM inventory | built image | inventory | — (produces the SBOM) | `main` and `v*` tags | [`containerization.md`](./containerization.md) |
-| **Grype** (`reusable-build.yml` / `grype`) | known-CVE SCA | image SBOM | known-CVE (Grype DB / GHSA) | **gate** (threshold `policy.fail_level` in `infra/security/config.yaml`) | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
-| **grant** (`release.yml` / `grant`) | licence compliance | image SBOM | policy | advisory | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
-| **pip-audit** (`security.yml` / `pip-audit`) | Python known-CVE SCA | installed venv | known-CVE (PyPI advisory DB + OSV) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
-| **OSV-Scanner** (`security.yml` / `advisory`, leg `osv`) | SCA + known-malicious | lockfiles / source (npm + `MAL-*`) | known-CVE + `MAL-*` (OSV.dev) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
+| **Syft** (shared build / `sbom`) | SBOM inventory | built image | inventory | — (produces the SBOM) | `main` and `v*` tags | [`containerization.md`](./containerization.md) |
+| **Grype** (shared build / `vulnerability`) | known-CVE SCA | image SBOM | known-CVE (Grype DB / GHSA) | **gate** (the level of the profile in `project.yaml`) | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
+| **grant** (shared build / `licences`) | licence compliance | image SBOM | policy | **gate** with the profile `production` | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
+| **pip-audit** (shared CI, `advisory-scanners`) | Python known-CVE SCA | installed venv | known-CVE (PyPI advisory DB + OSV) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
+| **OSV-Scanner** (shared CI, `advisory-scanners`) | SCA + known-malicious | lockfiles / source (npm + `MAL-*`) | known-CVE + `MAL-*` (OSV.dev) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
 | ~~**matcher** (`malware_scan`)~~ | — | **Retired.** Known-`MAL-*` coverage now comes from **OSV-Scanner**; the hand-rolled matcher was removed. | — | — | — | — |
-| **GuardDog** (`security.yml` / `advisory`, leg `guarddog`) | typosquat / heuristic | **direct** deps (PyPI + npm) | proactive heuristic | advisory | pull requests, `main`, tags | [`supply-chain-tooling-assessment.md`](./supply-chain-tooling-assessment.md) |
-| **CodeQL, gitleaks, dependency review** (`security.yml`) | code analysis, secrets, new vulnerable or disallowed-licence dependencies | source | static analysis, secret rules, advisory DB | **gate** (dependency review on pull requests only) | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
-| **cosign + GitHub attestations** (`reusable-build.yml` / `sign-attest`) | signing, provenance, SBOM attestation | image digest | Sigstore (Fulcio, Rekor), GitHub OIDC | **gate** (the run fails if `cosign verify` fails) | `main` and `v*` tags only | [`security.md`](./security.md#verifying-an-image) |
-| **Digest verify** (`reusable-build.yml` / `build`, `release.yml` / `digests`) | digest-pin + verify | image | immutable `sha256` | **gate** | `main` and `v*` tags only | [`containerization.md`](./containerization.md) |
+| **GuardDog** (shared CI, `advisory-scanners`) | typosquat / heuristic | **direct** deps (PyPI + npm) | proactive heuristic | advisory | pull requests, `main`, tags | [`supply-chain-tooling-assessment.md`](./supply-chain-tooling-assessment.md) |
+| **CodeQL, gitleaks, dependency review** (shared CI, `sast`, `secret-scan`, `dependency-review`) | code analysis, secrets, new vulnerable or disallowed-licence dependencies | source | static analysis, secret rules, advisory DB | **gate** (dependency review on pull requests only) | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
+| **cosign + GitHub attestations** (shared build / `sign`, `verify`) | signing, provenance, SBOM and gate statements | image digest | Sigstore (Fulcio, Rekor), GitHub OIDC | **gate** | `main` and `v*` tags only | [`security.md`](./security.md#verifying-an-image) |
+| **Digest verify** (shared build, `release.yml` / `digests`) | digest-pin + verify | image | immutable `sha256` | **gate** | `main` and `v*` tags only | [`containerization.md`](./containerization.md) |
 | **OpenVEX** (`release.yml` / `vex`) | VEX (`affected`; reviewed `not_affected`) | shipped digest | exploitability assertion | advisory document | `main` and `v*` tags only | [`vulnerability-management.md`](./vulnerability-management.md#the-releases-openvex) |
 | **Workflow hardening** (`ci.yml` / `workflows`) | lints the repo's own workflows | `.github/` | hardening lint, actionlint, zizmor | **gate** | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
 
@@ -159,14 +159,18 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 
 | Package family | Licence | Why it is allowed | Enforced in |
 |---|---|---|---|
-| `@img/sharp-*` (sharp's prebuilt libvips and wrappers) | LGPL-3.0-or-later (wrappers also Apache-2.0, `wasm32` also MIT) | sharp is an optional dependency of `next` that the app never calls (`images.unoptimized`), and libvips loads as a separate shared library, which the LGPL permits | the `allow-dependencies-licenses` list of the dependency-review step in `security.yml`, decided 2026-12-22 by the owner |
+| `@img/sharp-*` (sharp's prebuilt libvips and wrappers) | LGPL-3.0-or-later (wrappers also Apache-2.0, `wasm32` also MIT) | sharp is an optional dependency of `next` that the app never calls (`images.unoptimized`), and libvips loads as a separate shared library, which the LGPL permits | [`.github/dependency-review-exceptions.txt`](../.github/dependency-review-exceptions.txt), decided 2026-12-22 by the owner |
 | `golang.org/x/crypto`, `x/net`, `x/sys`, `x/time` | BSD-3-Clause, with Google's patent grant | the Go project's own libraries, in the static server; the grant only gives rights | the same list, decided 2026-12-23 by the owner |
 | `chroma/v2`, `zeebo/blake3`, `howett.net/plist` (Go) | MIT with OFL-1.1 (a font); CC0-1.0 or public domain; BSD-3-Clause with BSD-2-Clause-Views | permissive; modules of the static server's build | the same list, decided 2026-12-23 by the owner |
 | `argparse`, `uri-js` (npm) | Python-2.0; BSD-2-Clause with BSD-2-Clause-Views | permissive; development tools of `frontend-astro/` | the same list, decided 2026-12-23 by the owner |
 | `caniuse-lite`, `vscode-css-languageservice`, `vscode-html-languageservice` (npm) | CC-BY-4.0 (data and docs), CC-BY-SA-2.5 (docs), MIT | development tools of `frontend-astro/` that no image carries | the same list, decided 2026-12-23 by the owner |
 | `parse-statements`, `spdx-exceptions` (npm) | MIT (GitHub reports it as "JSON AND MIT"); CC-BY-3.0 (a list of names) | development tools of `frontend-nextjs/` (both come with `eslint-plugin-jsdoc`) that no image carries | the same list, decided 2026-12-23 by the owner |
+| 38 Debian packages of the base images (`libc6`, `ca-certificates` and others) | GPL and LGPL families, or a text the scanner cannot name | the operating system under the service, not its own code; whoever ships the image still owes what those licences ask for | `ignore-packages` in `infra/security/grant.yaml`, decided 2026-12-26 by the owner ([ADR-0051](./adr/0051-licence-rules-for-finished-images.md)) |
+| `@img/sharp-libvips-linux-x64`, `-arm64` in a finished image | LGPL-3.0-or-later | as in the first row | the same list, decided 2026-12-26 by the owner |
 
-Every new exception needs the owner's decision, an exact package list (no wildcard, no version) and a test like `test_dependency_review_exempts_only_the_decided_packages`.
+A package without a licence in the SBOM passes the image check and is listed as unlicensed in the licence report.
+
+Every new exception needs the owner's decision, an exact package list (no wildcard, no version) and its line in `test_dependency_review_exempts_only_the_decided_packages`. The shared CI reads the file from a pull request's base, so an exception counts after its merge.
 
 ## Delivered vs roadmap
 
@@ -189,7 +193,7 @@ root; they write to the same `output/security/` shape the pipeline consumes.
 | `devsec.sh osv` | `advisory`, leg `osv` |
 | `devsec.sh malware-heuristic` | `advisory`, leg `guarddog` |
 | `devsec.sh audit` | `pip-audit` over the locked dependencies in `uv.lock` |
-| ~~`devsec.sh sign`~~ | — (signing runs only in `reusable-build.yml`, never locally) |
+| ~~`devsec.sh sign`~~ | — (signing runs only in the shared build, never locally) |
 | `devsec.sh vex` | `vex` (release) |
 
 > Image-level subcommands (`sbom`, `vex`) need a built, pushed image and registry

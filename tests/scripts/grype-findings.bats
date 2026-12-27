@@ -243,11 +243,3 @@ path_with() {
   [[ "${output}" == *"present and not an array"* ]]
   [[ "${output}" == *"a report with no \`matches\` is empty"* ]]
 }
-
-@test "the Findings summary step runs grype-findings and tees it to the step summary" {
-  run yq -r '.jobs.grype.steps[] | select(.name == "Findings summary") | .run' "${REPO_ROOT}/.github/workflows/reusable-build.yml"
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"set -o pipefail"* ]]
-  # shellcheck disable=SC2016 # a literal $GITHUB_STEP_SUMMARY in the workflow text
-  [[ "${output}" == *'bash scripts/ci/grype-findings.sh '*'infra/security/grype.yaml'*'| tee -a "$GITHUB_STEP_SUMMARY"'* ]]
-}

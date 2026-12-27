@@ -1,7 +1,7 @@
 ---
 name: add-supply-chain-scanner
-description: Add or extend a supply-chain security scanner in this GitHub service-template repo the established way — a single-source script under `infra/security/local/` shared by a CI job (`.github/workflows/security.yml`), the `devsec.sh` subcommand, and a bats test, driven by the pinned `infra/security/config.yaml`. Use it whenever you add a scanner (SCA / malicious / typosquat / SBOM / license / image / provenance) or scan dependencies, lockfiles, or container images for vulnerabilities, secrets, or misconfiguration; wire a scanner into CI; add a `devsec.sh` subcommand; pin a version; or harden the `infra/security` scripts — even phrased as a missing scan (e.g. "our deps/images aren't scanned — add that check", "why isn't there a CI job for X", or just "add Trivy/grype/gitleaks"). Encodes the frozen-eight/local-adaptation invariant (new scanners under `local/`, the eight are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry), advisory-vs-gate contract, checksum-verified installs (never curl|bash), honest SKIPPED degradation, and TDD with bats.
-compatibility: bash, bats, yq, jq, python3, shellcheck, GitHub Actions, actionlint, zizmor; the repo layout this skill targets is `infra/security/` + `.github/workflows/security.yml` + `infra/security/local/`.
+description: Add or extend a supply-chain security scanner in this GitHub service-template repo the established way — a single-source script under `infra/security/local/` shared by a CI job (in `.github/workflows/ci.yml`), the `devsec.sh` subcommand, and a bats test, driven by the pinned `infra/security/config.yaml`. Use it whenever you add a scanner (SCA / malicious / typosquat / SBOM / license / image / provenance) or scan dependencies, lockfiles, or container images for vulnerabilities, secrets, or misconfiguration; wire a scanner into CI; add a `devsec.sh` subcommand; pin a version; or harden the `infra/security` scripts — even phrased as a missing scan (e.g. "our deps/images aren't scanned — add that check", "why isn't there a CI job for X", or just "add Trivy/grype/gitleaks"). Encodes the frozen-eight/local-adaptation invariant (new scanners under `local/`, the eight are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry), advisory-vs-gate contract, checksum-verified installs (never curl|bash), honest SKIPPED degradation, and TDD with bats.
+compatibility: bash, bats, yq, jq, python3, shellcheck, GitHub Actions, actionlint, zizmor; the repo layout this skill targets is `infra/security/` + `.github/workflows/ci.yml` + `infra/security/local/`.
 ---
 
 # Add / extend a supply-chain scanner
@@ -25,8 +25,8 @@ they are the quality gate that makes "production-grade" real, not a claim.
    `devsec.sh`, and (if the tool is checksum-verified) a case in `tools-install.sh` (frozen: AGENTS.md rule 6 says how it may change).
 2. **Advisory vs gate — decide it explicitly.** A *report-only* (advisory) scan
    writes its verdict to `report.json`; a finding (RED) exits 0 and never blocks the
-   pipeline (its CI job is a leg of the advisory matrix: a `::warning`). Only an ERROR
-   (a tool error, exit 1) fails its leg.
+   pipeline (its CI job writes a `::warning` and stays out of `CI OK`). Only an ERROR
+   (a tool error, exit 1) fails that job.
    A *gate* fails the job on a finding (RED exits 1). Both are described in
    [the five states](references/script-side.md#the-five-states). Most supply-chain discovery scanners are
    advisory; SBOM/provenance/signing correctness is usually a gate. Get this
@@ -38,7 +38,7 @@ Answer these before writing code; they select the branches below:
 
 - **Delivery:** checksum-verified release binary (goes in `config.yaml` → `tools:`
   and installs via `tools-install.sh`) **or** pip-only (→ `tools_pip:`, `pip install`)?
-- **Contract:** advisory (a finding exits 0, a leg of the advisory matrix) or gate (a blocking job)?
+- **Contract:** advisory (a finding exits 0, a job outside `CI OK`) or gate (a job in the `needs` of `CI OK`)?
 - **Input:** source/lockfile (per-dep, offline snapshot) or container image?
 - **Language scope:** single-language lockfile or multi-language repo tree?
 
@@ -87,12 +87,10 @@ Answer these before writing code; they select the branches below:
    with `yq`, argv with `grep -qF` on the stub's argv log, and "no hard-die" with
    `[[ "$output" != *"ERROR @"* ]]`.
 
-4. **Wire the CI job in `.github/workflows/security.yml`** (`references/ci-side.md`): an
-   advisory scanner is a new leg of the `advisory` matrix (`id`, `category`, `script`,
-   `sarif`) plus a line in the install step's `case`; a gate scanner is a standalone
-   blocking job. Either way the job calls
-   `bash infra/security/local/scan-<name>.sh "$SEC_OUTPUT_DIR" "$PWD"`, uploads the SARIF
-   to code scanning, and matches the contract from step 0. The tool version comes from
+4. **Wire the CI job in `.github/workflows/ci.yml`** (`references/ci-side.md`): a project's own
+   scanner is a job of its `ci.yml` (the shared CI runs only its own scans). It calls
+   `bash infra/security/local/scan-<name>.sh "$SEC_OUTPUT_DIR" "$PWD"` and matches the contract
+   from step 0; a gate goes into the `needs` of the `ci-ok` job. The tool version comes from
    `config.yaml` (installed with `tools-install.sh`), never typed twice. Every `uses:`
    stays pinned to a full SHA.
 
@@ -109,8 +107,9 @@ Answer these before writing code; they select the branches below:
 
 7. **Verify the whole thing** (`references/docs-and-verify.md`, the exact commands):
    - `bats infra/security/local/tests/` (all) and your new file — green.
-   - `pytest tests/supply_chain/test_ci_security_jobs.py` — the CI-contract test
-     for your new job passes (matrix leg / calls the local script / advisory label).
+   - `pytest tests/supply_chain/test_ci_security_jobs.py` — the case you added
+     for your new job passes (calls the local script / advisory label); `tests/supply_chain/test_required_checks.py`
+     holds the `needs` of `CI OK`.
    - `actionlint`, `zizmor .github/` and `infra/security/check-ci-hardening.sh` — clean.
    - `shellcheck` on every script you touched — clean.
    - a real `devsec.sh <name>` run (or `--dry-run`) — ends with the right verdict.
@@ -127,12 +126,12 @@ A scanner is "added the right way" only when all hold:
 
 - [ ] ONE script under `infra/security/local/`; CI job + `devsec.sh` + bats call it.
 - [ ] Pin lives in `config.yaml` and is read by script **and** CI (one version).
-- [ ] The job is a matrix leg (advisory) or a blocking job; permissions, timeout and SHA-pinned `uses:` set.
+- [ ] The job is in `ci.yml`, in the `needs` of `CI OK` if it blocks and not if it is advisory; permissions, timeout and SHA-pinned `uses:` set.
 - [ ] Install is checksum-verified (binary) or pinned-wheel (pip); no `curl|bash`.
 - [ ] The tool's exit code is captured, not assumed: look up and measure what each tool exits with for a finding, an error and a partial scan. The verdict is read from the reports; a tool error, or a report that is missing or not valid, is not a finding: ERROR (exit 1) when nothing was scanned, INCOMPLETE when only part was left out; a scan that left something out is not GREEN.
-- [ ] `report.json` has `.status` (one of the five states); SARIF written for code scanning.
+- [ ] `report.json` has `.status` (one of the five states); SARIF written for code scanning (upload it in the job if you want alerts).
 - [ ] Both `BEGIN-NOT-FINISHED` blocks are deleted from the generated script: until then it reports ERROR.
-- [ ] Advisory↔gate and the job form (matrix leg vs blocking job) agree with step 0's classification.
+- [ ] Advisory↔gate and the job's place (outside `CI OK` or in its `needs`) agree with step 0's classification.
 - [ ] bats covers the cases in script-side.md, with a stand-in that exits as the real tool measured; the `pytest` CI-contract test passes.
 - [ ] `shellcheck` clean; real `devsec.sh <name>` run verified.
 - [ ] `wiki/supply-chain-security.md`, tooling-assessment, and `local/README.md` updated.
@@ -140,7 +139,7 @@ A scanner is "added the right way" only when all hold:
 ## Scaffolder (optional but recommended)
 
 `scripts/new-scanner.sh <name>` stamps out the scanner script, its bats file, and the
-ready-to-paste `security.yml` wiring, pre-wired to this anatomy, so you only fill in the
+ready-to-paste `ci.yml` job, pre-wired to this anatomy, so you only fill in the
 scanner-specific logic. Options: `--tool`, `--delivery binary|pip`, `--gate`, `--contract`, `--deps`,
 `--pin`, `--display-name` and `--repo`; run it with `--help` for the details.
 

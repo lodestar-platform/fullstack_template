@@ -91,7 +91,7 @@ def test_every_tool_cache_key_hashes_the_pins_the_mise_config_and_its_lock() -> 
             assert files, f"{path.name}: {key}"
             for name in ("tools/pins.tsv", "mise.toml", "mise.lock"):
                 assert f"'{name}'" in files[1], f"{path.name}: {key} lacks {name}"
-    assert seen >= 4  # noqa: PLR2004 (ci.yml twice, reusable-backend twice)
+    assert seen >= 2  # noqa: PLR2004 (the tree-wide job restores and saves)
 
 
 def _split(text: str) -> list[str]:

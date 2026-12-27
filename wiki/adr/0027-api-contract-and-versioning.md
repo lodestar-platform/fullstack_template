@@ -44,5 +44,5 @@ request breaks them silently, and nothing in a unit test notices.
 ## Links
 
 - [API lifecycle](../api-lifecycle.md), [`scripts/ci/oasdiff.sh`](../../scripts/ci/oasdiff.sh),
-  [`.github/workflows/pr-title.yml`](../../.github/workflows/pr-title.yml)
+  `.github/workflows/pr-title.yml`
 - [`src/app/backend/api/deprecation.py`](../../src/app/backend/api/deprecation.py)

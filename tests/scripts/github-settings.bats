@@ -129,7 +129,7 @@ mutating() { grep -cE '^gh (api )?-X (POST|PUT|PATCH|DELETE)|^gh api -X (POST|PU
   [[ "${main}" == *'"required_approving_review_count":0'* ]]
   [[ "${main}" == *'{"type":"non_fast_forward"}'* ]]
   [[ "${main}" == *'{"type":"deletion"}'* ]]
-  [[ "${main}" == *'"required_status_checks":[{"context":"CI OK","integration_id":15368},{"context":"PR title (Conventional Commits)","integration_id":15368}]'* ]]
+  [[ "${main}" == *'"required_status_checks":[{"context":"CI OK","integration_id":15368}]'* ]]
   [[ "${main}" != *'"bypass_mode":"always"'* ]]
   tag="$(grep '^BODY {"name":"release-tags"' "${LOG}")"
   [[ "${tag}" == *'"refs/tags/v*"'* && "${tag}" == *'{"type":"creation"}'* && "${tag}" == *'{"type":"update"}'* ]]

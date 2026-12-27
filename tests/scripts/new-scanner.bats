@@ -10,30 +10,50 @@ setup() {
   cp "${REPO}/.github/workflows/security.yml" "${WORK}/.github/workflows/"
 }
 
-@test "a new advisory scanner prints its matrix leg and a case line ending in ;;" {
-  run bash "${SCRIPT}" demo --repo "${WORK}" --display-name "demo"
+# _wired [ARGS...] — generate, and append the printed job to a copy of ci.yml (its `jobs` map comes last).
+_wired() {
+  cp "${REPO}/.github/workflows/ci.yml" "${WORK}/.github/workflows/"
+  run --separate-stderr bash "${SCRIPT}" demo --repo "${WORK}" "$@"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"- id: demo"* ]]
-  [[ "${output}" == *'demo) bash infra/security/tools-install.sh demo'*' ;;'* ]]
+  cat "${WORK}/.github/workflows/ci.yml" - <<<"${output}" >"${BATS_TEST_TMPDIR}/ci.yml"
 }
+_job() { yq -r ".jobs.demo$1" "${BATS_TEST_TMPDIR}/ci.yml"; }
 
-@test "a pip scanner keeps the REPLACE note off the case line" {
-  run bash "${SCRIPT}" demo --repo "${WORK}" --delivery pip
-  [ "${status}" -eq 0 ]
-  line="$(grep -E '^ +demo\) ' <<<"${output}")"
-  [[ "${line}" == *' ;;' ]]
-  [[ "${line}" != *'#'* ]]
-}
-
-@test "a pip gate job installs yq outside the workspace" {
-  run bash "${SCRIPT}" demo --repo "${WORK}" --delivery pip --gate
-  [ "${status}" -eq 0 ]
+@test "a new scanner is printed as a job of ci.yml that calls its script" {
+  _wired --display-name "demo"
+  [ "$(_job .name)" = "demo (advisory)" ]
+  [ "$(_job .if)" = "$(yq -r '.jobs.shared.if' "${BATS_TEST_TMPDIR}/ci.yml")" ]
+  [ "$(_job '.permissions | to_entries | .[] | .key + "=" + .value')" = "contents=read" ]
+  [ "$(_job '.["timeout-minutes"]')" -gt 0 ]
   # shellcheck disable=SC2016  # the single quotes are deliberate: the assertion matches literal text
-  [[ "${output}" == *'export TOOLS_DIR="${RUNNER_TEMP}/tools"'* ]]
+  [[ "$(_job '.steps[].run // ""')" == *'bash infra/security/local/scan-demo.sh "$SEC_OUTPUT_DIR" "$PWD"'* ]]
+  [[ "$(_job '.steps[].run // ""')" == *"tools-install.sh demo"* ]]
+  [ "$(_job .env.SEC_OUTPUT_DIR)" = "output/security" ]
+  [[ "$(_job '.steps[0].uses')" =~ ^actions/checkout@[0-9a-f]{40}$ ]]
 }
 
-@test "names already used in security.yml are refused" {
-  for name in pip-audit gitleaks osv kubescape codeql advisory osv-scanner; do
+@test "an advisory scanner warns and stays out of CI OK; a gate goes into its needs" {
+  _wired
+  [[ "$(_job '.steps[].run // ""')" == *"::warning::"* ]]
+  [[ "${stderr}" != *"needs"* ]]
+  rm -rf "${WORK:?}/infra"
+  _wired --gate
+  [ "$(_job .name)" = "demo" ]
+  [[ "$(_job '.steps[].run // ""')" != *"::warning::"* ]]
+  [[ "${stderr}" == *"add demo to the needs of the ci-ok job"* ]]
+}
+
+@test "a pip scanner installs the OS packages and sets up Python" {
+  _wired --delivery pip --gate
+  [[ "$(_job '.steps[].uses // ""')" == *"actions/setup-python@"* ]]
+  [[ "$(_job '.steps[].run // ""')" == *"apt-get install"* ]]
+  # shellcheck disable=SC2016  # the single quotes are deliberate: the assertion matches literal text
+  [[ "$(_job '.steps[].run // ""')" == *'export TOOLS_DIR="${RUNNER_TEMP}/tools"'* ]]
+}
+
+@test "names already used by the shared CI, ci.yml or security.yml are refused" {
+  cp "${REPO}/.github/workflows/ci.yml" "${WORK}/.github/workflows/"
+  for name in pip-audit gitleaks osv kubescape codeql advisory osv-scanner shared renovate adopted security; do
     run bash "${SCRIPT}" "${name}" --repo "${WORK}"
     [ "${status}" -eq 2 ]
     [[ "${output}" == *"already used"* ]]

@@ -251,18 +251,6 @@ load lib/ci-replay
 
 # ---- 8. the tables ------------------------------------------------------------------------------------------------------
 
-# golden FILE: the recorded table. Once frontend-astro/ is removed (wiki/frontend-choice.md), without that
-# frontend's jobs and filter, and with the summary counted again.
-golden() {
-  if [[ -d "${REPO_ROOT}/frontend-astro" ]]; then
-    cat "$1"
-    return
-  fi
-  grep -vE '^(frontend-astro|live/live-astro)|^[0-9]+ jobs:' "$1" | sed 's/, frontend_astro$//' |
-    awk '{ print } NR > 1 && NF { n++; if (match($0, /  (yes|partly|no|skipped) /)) c[substr($0, RSTART + 2, RLENGTH - 3)]++ }
-      END { printf "%d jobs: %d yes, %d partly, %d no, %d skipped\n", n, c["yes"], c["partly"], c["no"], c["skipped"] }'
-}
-
 @test "the three fixtures give the three tables" {
   local f
   declare -A paths=(
@@ -277,7 +265,7 @@ golden() {
     make_act "${FIX}/plan-${f}.json"
     plan
     [ "${status}" -eq 0 ]
-    diff <(printf '%s\n' "${output}") <(golden "${FIX}/table-${f}.txt") || {
+    diff <(printf '%s\n' "${output}") <(cat "${FIX}/table-${f}.txt") || {
       echo "table for ${f} differs"
       false
     }
@@ -399,15 +387,15 @@ golden() {
 
 # ---- 10. the "no" table -------------------------------------------------------------------------------------------------
 
-@test "every name in the no table is a job of ci.yml" {
+@test "every name in the no table is a job of the fixture ci.yml" {
   local names n
   names="$(sed -n '/^NO_TABLE=(/,/^)/p' "${SCRIPT}" | grep -oE '^ +"[a-z/-]+\|' | tr -d ' "|')"
   [ -n "${names}" ]
   for n in ${names}; do
-    local file="${REPO_ROOT}/.github/workflows/ci.yml" job="${n}"
+    local file="${WORK}/.github/workflows/ci.yml" job="${n}"
     if [[ "${n}" == */* ]]; then
       job="${n#*/}"
-      file="${REPO_ROOT}/$(yq ".jobs.\"${n%%/*}\".uses" "${file}")"
+      file="${WORK}/$(yq ".jobs.\"${n%%/*}\".uses" "${file}")"
     fi
     [ "$(yq ".jobs | has(\"${job}\")" "${file}")" = true ] || {
       echo "${n} is no job of ci.yml or of the workflow it calls"
@@ -627,12 +615,10 @@ new_label_plan() {
   make_run_act "${FIX}/plan-all.json"
   runj live
   local ci="${REC}/run.1/wf/ci.yml"
-  local astro=""
-  [[ ! -d "${REPO_ROOT}/frontend-astro" ]] || astro=frontend-astro
-  [ "$(yq '.jobs | keys | .[]' "${ci}" | sort | paste -sd,)" = "backend,changes,frontend,${astro:+${astro},}live" ]
+  [ "$(yq '.jobs | keys | .[]' "${ci}" | sort | paste -sd,)" = "backend,changes,frontend,frontend-astro,live" ]
   [ "$(yq '.jobs.live | has("needs")' "${ci}")" = true ]
   local j
-  for j in backend frontend ${astro} changes; do
+  for j in backend frontend frontend-astro changes; do
     [ "$(yq -o=json -I=0 ".jobs.${j} | del(.outputs)" "${ci}")" = '{"runs-on":"ubuntu-24.04","steps":[{"run":"true"}]}' ]
   done
   [ "$(yq -o=json -I=0 '.jobs.changes.outputs' "${ci}")" = '{"backend":"true","frontend":"false","frontend_astro":"false","pins":"false","images":"true","kind":"true","docs":"false","renovate":"false","loop":"false"}' ]
@@ -656,7 +642,6 @@ new_label_plan() {
 }
 
 @test "run of a group leaves out its nested jobs in the no table, and runs none of them by name" {
-  [[ -d "${REPO_ROOT}/frontend-astro" ]] || skip "frontend-astro/ is removed (wiki/frontend-choice.md)"
   make_docker
   make_run_act "${FIX}/plan-all.json"
   runj live
@@ -2637,13 +2622,29 @@ SHARED_CI="${SHARED_REPO}/.github/workflows/reusable-ci.yml"
   if grep -rqF "${SHARED_REPO}" "${REC}/run.1/wf"; then false; fi
 }
 
-@test "only a final tag of an offered shared workflow is taken; every other call stays exit 2 and nothing runs" {
+@test "a call of the shared CI by a full commit is not replayed either, as ci.yml of this tree makes it" {
+  make_docker
+  local ref
+  ref="$(yq '.jobs.shared.uses' "${BATS_TEST_DIRNAME}/../../.github/workflows/ci.yml")"
+  [[ "${ref}" == "${SHARED_CI}@"* ]]
+  shared_job zzz-shared "${ref}"
+  make_run_act "${BATS_TEST_TMPDIR}/shared.json"
+  plan
+  [ "${status}" -eq 0 ]
+  grep -qE '^zzz-shared +no +not replayed: runs in pipelines$' <<<"${output}"
+  runj zzz-shared
+  [ "${status}" -eq 1 ]
+  grep -qE '^zzz-shared +not-replayable' <<<"${output}"
+  [ ! -e "${REC}/run.1" ]
+}
+
+@test "only a final tag or a full commit of an offered shared workflow is taken; every other call stays exit 2 and nothing runs" {
   make_docker
   make_run_act "${FIX}/plan-all.json"
   local orig ref
   orig="$(git -C "${WORK}" rev-parse HEAD)"
   for ref in "${SHARED_CI}@main" "${SHARED_CI}@v1" "${SHARED_CI}@v1.0" "${SHARED_CI}@v1.0.0-rc.1" "${SHARED_CI}@v01.0.0" \
-    "${SHARED_CI}@V1.0.0" "${SHARED_CI}@0123456" "${SHARED_CI}@1111111111111111111111111111111111111111" \
+    "${SHARED_CI}@V1.0.0" "${SHARED_CI}@0123456" "${SHARED_CI}@111111111111111111111111111111111111111" \
     "${SHARED_CI^}@v1.0.0" "someone/${SHARED_CI#*/}@v1.0.0" \
     "${SHARED_CI/reusable-ci/reusable-kind}@v1.0.0" '${{ vars.X }}'"@v1.0.0" '"'"${SHARED_CI}"'@v1.0.0\n"'; do
     git -C "${WORK}" reset -q --hard "${orig}"

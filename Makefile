@@ -352,7 +352,7 @@ openapi-drift-check:
 # -------------------------------------------------------------------
 # Shell script quality (shellcheck)
 # -------------------------------------------------------------------
-# Local mirror of the blocking `shellcheck` step of the `repo` job in ci.yml:
+# Local mirror of the shared CI's blocking shell gate (it runs its own copy of shell-lint.sh):
 # lint every git-tracked *.sh at shellcheck's DEFAULT level (error + warning +
 # info + style — the gate is green only when ALL scripts are clean) plus every
 # *.bats parsed as bash. Same discovery (git ls-files) and the same verdict as
@@ -382,7 +382,7 @@ renovate-validate:
 renovate-dry-run:
 	@bash scripts/renovate-local.sh dry-run $(foreach g,$(INCLUDE),--include '$(g)') $(if $(STRICT),--strict)
 
-# Every file link and in-repo #anchor in the tracked Markdown, offline (the repo job in ci.yml runs this target).
+# Every file link and in-repo #anchor in the tracked Markdown, offline (the shared CI's docs gate runs this target).
 docs-links:
 	@test -x .tools/bin/lychee || { echo "lychee not found; run: scripts/tools.sh install lychee" >&2; exit 1; }
 	@bash -c 'set -euo pipefail; \
@@ -391,7 +391,7 @@ docs-links:
 	  .tools/bin/lychee --config lychee.toml -- "$${DOCS[@]}"'
 
 # The setup guides' shell blocks paste safely into zsh and bash: no comments, no echo, braced ${VAR}: (the
-# rules and the guides are in scripts/ci/docs_shell_lint.py; the repo job in ci.yml runs this target).
+# rules and the guides are in scripts/ci/docs_shell_lint.py; the shared CI's docs gate runs this target).
 docs-shell-lint:
 	$(PYTHON) -I scripts/ci/docs_shell_lint.py
 

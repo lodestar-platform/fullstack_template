@@ -19,6 +19,11 @@ from tests.supply_chain._workflows import REPO
 BASH = shutil.which("bash") or "/bin/bash"
 SCRIPT = REPO / "scripts" / "render-admission-policy.sh"
 EXPECTED = ("verify", "aliases")
+SHARED = next(
+    ln
+    for ln in (REPO / ".github" / "shared-ci.txt").read_text(encoding="utf-8").splitlines()
+    if not ln.startswith("#")
+)
 POLICIES = sorted((REPO / "deploy" / "policies").glob("*.yaml"))
 
 
@@ -43,15 +48,20 @@ def test_renders_mixed_case_and_dots() -> None:
     r = render("Acme-Corp/Pay.ments_svc")
     assert r.returncode == 0, r.stderr
     verify = next(d for d in docs(r.stdout) if d["kind"] == "ImageValidatingPolicy")
-    keyless = verify["spec"]["attestors"][0]["cosign"]["keyless"]
+    platform, own = (a["cosign"]["keyless"] for a in verify["spec"]["attestors"])
     assert verify["spec"]["matchImageReferences"] == [{"glob": "ghcr.io/acme-corp/pay.ments_svc/*"}]
-    assert keyless["additionalExtensions"] == {
-        "githubWorkflowRepository": "Acme-Corp/Pay.ments_svc"
-    }
-    assert keyless["identities"][0]["subjectRegExp"] == (
+    for keyless in (platform, own):
+        assert keyless["additionalExtensions"] == {
+            "githubWorkflowRepository": "Acme-Corp/Pay.ments_svc"
+        }
+    assert own["identities"][0]["subjectRegExp"] == (
         r"^https://github\.com/Acme-Corp/Pay\.ments_svc/\.github/workflows/reusable-build\.yml"
         r"@refs/(heads/main|tags/v[^/]+)$"
     )
+    assert platform["identities"][0]["subjectRegExp"].startswith(
+        rf"^https://github\.com/{SHARED}/\.github/workflows/reusable-build-sign-attest\.yml@refs/tags/v"
+    )
+    assert f"https://{SHARED.partition('/')[0]}.github.io/attestations/dast/v1" in r.stdout
     alias = next(d for d in docs(r.stdout) if d["kind"] == "ValidatingPolicy")
     assert "ghcr.io/acme-corp/pay.ments_svc/" in yaml.safe_dump(alias)
     assert "<" not in r.stdout.replace("<=", "")

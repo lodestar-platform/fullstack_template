@@ -357,7 +357,7 @@ runs, never to the metrics port. Every hook object is deleted after a pass and a
 (kube-network-policies); on one that does not, the failure says so and names the switch
 (`tests.enabled=false`). A production render refuses `tests.enabled`.
 
-**In CI** `reusable-kind.yml`, called by `ci.yml` on pull requests behind its path filter, runs this
+**In CI** the [shared CI](./ci-cd.md#the-shared-ci)'s cluster gate, on pull requests behind its path filter, runs this
 on both legs, as parallel jobs that each have a cluster and run a group of the suites
 ([which job runs which suite, and why](./ci-cd.md#proven-on-kind)). Every job runs
 `scripts/kind-up.sh --node <leg>`, then `scripts/kind-deploy.sh --base <the pull

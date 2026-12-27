@@ -482,10 +482,10 @@ nested_init() {
   GH_SECRET="$(sentinel GITHUB_TOKEN)"
   FX="${BATS_TEST_TMPDIR}/fx"
   T="${BATS_TEST_TMPDIR}/tree"
-  mkdir -p "${FX}/actions/attest-sbom" "${FX}/actions/attest" "${T}/.github/workflows"
+  mkdir -p "${FX}/actions/attest-build-provenance" "${FX}/actions/attest" "${T}/.github/workflows"
   local a=1111111111111111111111111111111111111111 b=2222222222222222222222222222222222222222
-  printf 'jobs:\n  a:\n    steps:\n      - uses: actions/attest-sbom@%s # v1\n' "${a}" >"${T}/.github/workflows/w.yml"
-  printf 'runs:\n  using: composite\n  steps:\n    - uses: actions/attest@%s\n' "${b}" >"${FX}/actions/attest-sbom/action.yml"
+  printf 'jobs:\n  a:\n    steps:\n      - uses: actions/attest-build-provenance@%s # v1\n' "${a}" >"${T}/.github/workflows/w.yml"
+  printf 'runs:\n  using: composite\n  steps:\n    - uses: actions/attest@%s\n' "${b}" >"${FX}/actions/attest-build-provenance/action.yml"
   printf 'runs: {using: node24, main: index.js}\n' >"${FX}/actions/attest/action.yml"
   # curl serves raw.githubusercontent.com from the fixtures; a call with -H @FILE records the file's mode and lines.
   cat >"${STUB_BIN}/curl" <<'STUB'

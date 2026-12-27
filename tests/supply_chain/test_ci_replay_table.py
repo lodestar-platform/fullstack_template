@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tests.supply_chain._workflows import REPO, WORKFLOWS, load
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 SCRIPT = REPO / "scripts" / "ci-replay.sh"
 DOCKER_ACTIONS = re.compile(r"^(docker/|helm/kind-action)")
@@ -42,21 +45,21 @@ def _starts_container(step: dict[str, Any]) -> bool:
     return bool(STARTS_CONTAINER.search(run))
 
 
-def _units() -> dict[str, list[dict[str, Any]]]:
+def _units(workflows: Path = WORKFLOWS) -> dict[str, list[dict[str, Any]]]:
     """Each job as scripts/ci-replay.sh names it (caller/job when called), with its steps."""
     units: dict[str, list[dict[str, Any]]] = {}
-    for name, job in load(WORKFLOWS / "ci.yml")["jobs"].items():
+    for name, job in load(workflows / "ci.yml")["jobs"].items():
         uses = str(job.get("uses", ""))
         if uses.startswith("./.github/workflows/"):
-            for nested, inner in load(REPO / uses.removeprefix("./"))["jobs"].items():
+            for nested, inner in load(workflows / uses.rsplit("/", 1)[1])["jobs"].items():
                 units[f"{name}/{nested}"] = list(inner.get("steps", []))
         else:
             units[name] = list(job.get("steps", []))
     return units
 
 
-def test_every_name_in_the_no_table_is_a_job_of_ci_yml() -> None:
-    units = _units()
+def test_every_name_in_the_no_table_is_a_job_of_the_replay_fixtures() -> None:
+    units = _units(REPO / "tests/scripts/fixtures/ci-replay/workflows")
     assert _no_table() - set(units) - {u.split("/")[0] for u in units} == set()
 
 

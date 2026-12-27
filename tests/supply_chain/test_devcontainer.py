@@ -60,12 +60,10 @@ def test_post_create_runs_the_pinned_installer() -> None:
     assert cfg["remoteEnv"]["PATH"].startswith("${containerWorkspaceFolder}/.tools/bin:")
 
 
-def test_the_base_image_is_the_kind_jobs_runner_os() -> None:
+def test_the_base_image_is_the_ci_runner_os() -> None:
     release = devcontainer()["image"].split("@")[0].rsplit("-", 1)[1]
-    kind = yaml.safe_load(
-        (ROOT / ".github/workflows/reusable-kind.yml").read_text(encoding="utf-8")
-    )
-    runners = {job["runs-on"] for job in kind["jobs"].values()}
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    runners = {job["runs-on"] for job in ci["jobs"].values() if "runs-on" in job}
     assert runners == {RUNNER_OF[release]}
 
 

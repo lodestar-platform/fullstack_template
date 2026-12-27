@@ -7,7 +7,7 @@
 # PR for a fix released less than 7 days ago needs the manual step in wiki/getting-started.md (Security updates
 # younger than 7 days). The `npm` ecosystem covers pnpm projects: it reads package.json and pnpm-lock.yaml.
 # Each security update's title is `fix(deps): ...` (Dependabot adds the colon): a Conventional Commit that
-# pr-title.yml accepts and release-please turns into a patch release, so a merged security fix ships.
+# the shared CI's title check accepts and release-please turns into a patch release, so a merged security fix ships.
 version: 2
 updates:
   - package-ecosystem: uv

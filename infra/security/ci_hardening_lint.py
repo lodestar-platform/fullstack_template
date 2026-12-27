@@ -107,6 +107,7 @@ SHARED_REPOSITORY = _shared_repository()
 SHARED_RELEASES = ("reusable-build-sign-attest.yml", "reusable-chart-release.yml")
 SHARED_WORKFLOWS = ("reusable-ci.yml", *SHARED_RELEASES, "reusable-override-report.yml")
 # What docs/README.md gives a call of a release, no more and no less.
+SHARED_SECURITY = f"{SHARED_REPOSITORY}/.github/workflows/reusable-security.yml"
 SHARED_GRANTS = {
     "actions": "read",
     "contents": "read",
@@ -735,6 +736,11 @@ def check_provenance(docs: list[Doc]) -> list[Finding]:
 
 
 def _job_runs_osv(job: LDict) -> bool:
+    # The shared security scans run OSV-Scanner themselves, unless the caller switches its
+    # advisory scanners off.
+    if str(job.get("uses", "")).startswith(SHARED_SECURITY + "@"):
+        inputs = job.get("with")
+        return not isinstance(inputs, dict) or inputs.get("run-advisory-scanners") is not False
     steps = [s for s in job.get("steps", []) if isinstance(s, LDict)]
     if any(_OSV_RUN.search(str(s.get("run", ""))) for s in steps):
         return True

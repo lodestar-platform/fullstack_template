@@ -7,6 +7,7 @@ allow:
   # Permissive (standard)
   - MIT
   - MIT-CMU
+  - MIT-0
   - Apache-2.0
   - BSD-2-Clause
   - BSD-3-Clause
@@ -35,7 +36,9 @@ allow:
   # Optional: uncomment if Legal accepts
   # - Unlicense
 
-require-license: true          # deny if no license found
+# A package without a licence in the SBOM passes and stays in the report as unlicensed: the scanner finds none for Go
+# modules, bundled npm packages, Node and Envoy. A licence that is found must be on the list (wiki/adr/0051-*).
+require-license: false
 require-known-license: false   # accept non-SPDX strings once normalized upstream
 
 # Minimize non-shipping noise (names must match Grant's "name" field)
@@ -49,3 +52,49 @@ ignore-packages:
   - ljharb/actions/.github/workflows/rebase.yml
   - ljharb/require-allow-edits
   - binary:node
+
+  # Debian packages of the base images, accepted by name (wiki/adr/0051-*). No wildcard: a new one is refused until
+  # someone has read its licence and added it here.
+  - base-files
+  - ca-certificates
+  - gcc-14-base
+  - libatomic1
+  - libbz2-1.0
+  - libc6
+  - libc-bin
+  - libcom-err2
+  - libcrypt1
+  - libdb5.3t64
+  - libffi8
+  - libgcc-s1
+  - libgomp1
+  - libgssapi-krb5-2
+  - libk5crypto3
+  - libkeyutils1
+  - libkrb5-3
+  - libkrb5support0
+  - liblzma5
+  - libncursesw6
+  - libnsl2
+  - libpython3.13-minimal
+  - libpython3.13-stdlib
+  - libreadline8t64
+  - libsqlite3-0
+  - libssl3t64
+  - libstdc++6
+  - libtinfo6
+  - libtirpc3t64
+  - libuuid1
+  - libzstd1
+  - media-types
+  - netbase
+  - python3.13-minimal
+  - python3.13-venv
+  - tini
+  - tzdata
+  - tzdata-legacy
+
+  # sharp's libvips, LGPL-3.0-or-later, a library of its own that is loaded at run time (Licence exceptions,
+  # wiki/supply-chain-security.md)
+  - "@img/sharp-libvips-linux-x64"
+  - "@img/sharp-libvips-linux-arm64"

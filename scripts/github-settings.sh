@@ -68,15 +68,15 @@ APP_SLUG=unverified
 
 # The required status checks, and the app that must produce them (integration_id; the REST field is documented,
 # the value 15368 for GitHub Actions is the well-known id). The pre-flight checks it against GitHub on CI OK.
-# TITLE_CHECK is pr-title.yml's job: it enforces the breaking-change marker that release-please reads.
+# CI OK covers the pull request title too: the shared CI's title gate enforces the breaking-change marker that
+# release-please reads.
 REQUIRED_CHECK="CI OK"
-TITLE_CHECK="PR title (Conventional Commits)"
 REQUIRED_CHECK_APP_ID=""
 RESOLVED_ID=""
 # Names the vars-file may carry. Repository-scoped, then environment-scoped (as ENV_<env>_<NAME>); kept in
 # step with wiki/platform-setup.md by tests/supply_chain/test_required_checks.py. The opt-in `preview`
 # environment is not one of ENVS: its owner creates it by hand (wiki/ci-cd.md, Pull request previews).
-REPO_VARS=" GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION DEPLOY_ENABLED DEPLOY_ENVS SERVICE_NAME DEPLOY_TIMEOUT HELM_TIMEOUT HISTORY_KEEP CODE_SECURITY SCORECARD_ENABLED BUILD_ARM64 CLOUDFLARE_ACCOUNT_ID PREVIEWS_ENABLED PREVIEW_TTL_DAYS RELEASE_APP_ID PR_AGENT_ENABLED DRIFT_ENABLED "
+REPO_VARS=" GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION DEPLOY_ENABLED DEPLOY_ENVS SERVICE_NAME DEPLOY_TIMEOUT HELM_TIMEOUT HISTORY_KEEP SCORECARD_ENABLED BUILD_ARM64 CLOUDFLARE_ACCOUNT_ID PREVIEWS_ENABLED PREVIEW_TTL_DAYS RELEASE_APP_ID PR_AGENT_ENABLED DRIFT_ENABLED "
 ENV_VARS=" GCP_WIF_PROVIDER GCP_DEPLOYER_SA DEPLOY_MODE DEPLOY_URL EDGE_DOMAIN EDGE_API_HOST EDGE_MODE TRUSTED_PROXY_CIDRS TRUST_CF_CONNECTING_IP SECRET_STORE_NAME SECRET_STORE_KEY_TEMPLATE SECRET_STORE_PROPERTY ALLOW_STATEFUL_REMOVAL ALLOW_SERVICE_ACCOUNT_CHANGE GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION "
 # Script inputs that are never sent as variables. REVIEWER_USER_ID: the numeric id of the prod reviewer;
 # REQUIRED_CHECK_APP_ID: the app that must produce the required check (default 15368, GitHub Actions).
@@ -379,9 +379,9 @@ ruleset() {
 }
 
 main_ruleset() {
-  # No bypass actor: everyone, the admin included, merges only through a pull request with both checks green.
+  # No bypass actor: everyone, the admin included, merges only through a pull request with the check green.
   # 0 approvals, so a single owner still merges their own pull requests. No linear-history rule.
-  ruleset "main" "$(jq -n --arg c "${REQUIRED_CHECK}" --arg t "${TITLE_CHECK}" --argjson app "${REQUIRED_CHECK_APP_ID}" '{
+  ruleset "main" "$(jq -n --arg c "${REQUIRED_CHECK}" --argjson app "${REQUIRED_CHECK_APP_ID}" '{
     name: "main", target: "branch", enforcement: "active",
     bypass_actors: [],
     conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
@@ -389,7 +389,7 @@ main_ruleset() {
       {type: "pull_request", parameters: {required_approving_review_count: 0, dismiss_stale_reviews_on_push: false,
         require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false}},
       {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false,
-        required_status_checks: [{context: $c, integration_id: $app}, {context: $t, integration_id: $app}]}},
+        required_status_checks: [{context: $c, integration_id: $app}]}},
       {type: "non_fast_forward"},
       {type: "deletion"}
     ]}')"
@@ -543,7 +543,7 @@ repo_security() {
   soft "Dependabot alerts" PUT "/repos/${REPO}/vulnerability-alerts"
   soft "Dependabot security updates" PUT "/repos/${REPO}/automated-security-fixes"
   soft "immutable releases" PUT "/repos/${REPO}/immutable-releases"
-  # Squash merges only, the pull request title as the commit title: pr-title.yml lints it, release-please reads it.
+  # Squash merges only, the pull request title as the commit title: the shared CI lints it, release-please reads it.
   api PATCH "/repos/${REPO}" '{"allow_squash_merge": true, "allow_merge_commit": false, "allow_rebase_merge": false, "squash_merge_commit_title": "PR_TITLE", "squash_merge_commit_message": "PR_BODY", "allow_auto_merge": true, "allow_update_branch": true}'
   if ((TEMPLATE)); then api PATCH "/repos/${REPO}" '{"is_template": true}'; fi
 }

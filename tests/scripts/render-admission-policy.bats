@@ -12,6 +12,7 @@ setup() {
   SCRIPT="${REPO_ROOT}/scripts/render-admission-policy.sh"
   POL="${REPO_ROOT}/deploy/policies"
   SLUG="My-Org/Re.po-x"
+  SHARED="$(grep -v '^#' "${REPO_ROOT}/.github/shared-ci.txt")"
 }
 
 # The expected output, built with bash's own replacement (not the script's sed): each policy with its
@@ -21,8 +22,11 @@ expected() {
   for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
     c="$(<"${POL}/${f}")"
     c="${c//'github\.com/<Owner>/<Repo>/'/'github\.com/My-Org/Re\.po-x/'}"
+    c="${c//'?/<owner>/<repo>/'/'?/my-org/re\.po-x/'}"
     c="${c//'<Owner>/<Repo>'/My-Org/Re.po-x}"
     c="${c//'<owner>/<repo>'/my-org/re.po-x}"
+    c="${c//'<shared-ci>'/${SHARED}}"
+    c="${c//'<shared-owner>'/${SHARED%/*}}"
     printf '%s\n' "${c}"
     if [[ "${f}" == kyverno-verify-images.yaml ]]; then printf -- '---\n'; fi
   done
@@ -53,12 +57,13 @@ expected() {
 @test "no placeholder is left" {
   run bash "${SCRIPT}" "${SLUG}"
   [ "${status}" -eq 0 ]
-  run ! grep -Eq '<([Oo]wner|[Rr]epo)>' <<<"${output}"
+  run ! grep -Eq '<([Oo]wner|[Rr]epo|shared-ci|shared-owner)>' <<<"${output}"
 }
 
 @test "the dot is escaped in the subject regexp and the case is kept" {
   run bash "${SCRIPT}" "${SLUG}"
-  grep -qF "subjectRegExp: '^https://github\\.com/My-Org/Re\\.po-x/" <<<"${output}"
+  grep -qF "subjectRegExp: ^https://github\\.com/My-Org/Re\\.po-x/" <<<"${output}"
+  grep -qF "subjectRegExp: ^https://github\\.com/${SHARED}/\\.github/workflows/reusable-build-sign-attest\\.yml@refs/tags/v" <<<"${output}"
   grep -qF 'githubWorkflowRepository: My-Org/Re.po-x' <<<"${output}"
 }
 
@@ -66,6 +71,11 @@ expected() {
   run bash "${SCRIPT}" "${SLUG}"
   grep -qF 'glob: ghcr.io/my-org/re.po-x/*' <<<"${output}"
   run ! grep -q 'ghcr.io/My-Org' <<<"${output}"
+}
+
+@test "the alias policy's pattern escapes the dot of the repository" {
+  run bash "${SCRIPT}" "${SLUG}"
+  grep -qF '(:[0-9]+)?/my-org/re\.po-x/' <<<"${output}"
 }
 
 @test "-h and --help print the usage on stdout and exit 0" {
@@ -98,6 +108,8 @@ copy() {
   cp -R "${REPO_ROOT}/scripts/lib" "${d}/scripts/"
   cp "${SCRIPT}" "${d}/scripts/"
   cp -R "${POL}" "${d}/deploy/policies"
+  mkdir -p "${d}/.github"
+  cp "${REPO_ROOT}/.github/shared-ci.txt" "${d}/.github/"
 }
 
 @test "a missing policy file: one message naming it, exit 1, nothing on stdout" {
@@ -117,4 +129,13 @@ copy() {
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
   [ "${stderr}" = "render-admission-policy: cannot read deploy/policies/kyverno-verify-images.yaml" ]
+}
+
+@test "without the shared CI's repository: one message, exit 1, nothing on stdout" {
+  copy
+  rm "${d}/.github/shared-ci.txt"
+  run --separate-stderr bash "${d}/scripts/render-admission-policy.sh" "${SLUG}"
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ "${stderr}" = "render-admission-policy: cannot read the shared CI's repository from .github/shared-ci.txt" ]
 }

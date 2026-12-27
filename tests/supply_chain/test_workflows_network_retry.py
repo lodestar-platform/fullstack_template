@@ -20,10 +20,6 @@ DEPS = "Install the Playwright system deps"
 BROWSER = "Download the Playwright browser"
 OLD = "Install the Playwright browser"
 SITES = [
-    ("reusable-frontend.yml", "a11y"),
-    ("reusable-frontend.yml", "lighthouse"),
-    ("reusable-kind.yml", "kind"),
-    ("reusable-live.yml", "live"),
     ("reusable-docs-site.yml", "build"),
     ("ci.yml", "adopted"),
 ]
@@ -31,8 +27,6 @@ SITES = [
 WORKDIR = {
     "reusable-docs-site.yml": "docs-site",
     "ci.yml": "${{ runner.temp }}/adopted/docs-site",
-    # The frontend of the job's kind (tests/supply_chain/test_workflows_kind.py).
-    "reusable-kind.yml": "${{ env.FRONTEND_DIR }}",
 }
 STEP_MINUTES = 5
 DEPS_STEP_MINUTES = 22
@@ -55,9 +49,9 @@ def test_each_playwright_install_is_two_bounded_retried_steps(file: str, job: st
     deps, browser = (steps[names.index(n)] for n in (DEPS, BROWSER))
     assert names.index(DEPS) + 1 == names.index(BROWSER)
     assert deps["run"] == 'bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"'
-    assert deps["working-directory"] == WORKDIR.get(file, "frontend-nextjs")
+    assert deps["working-directory"] == WORKDIR[file]
     assert deps["timeout-minutes"] == DEPS_STEP_MINUTES
-    assert browser["working-directory"] == WORKDIR.get(file, "frontend-nextjs")
+    assert browser["working-directory"] == WORKDIR[file]
     assert browser["timeout-minutes"] == STEP_MINUTES
     assert browser["run"] == (
         f'bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" {ATTEMPTS} {DELAY_SECONDS} '
@@ -66,12 +60,6 @@ def test_each_playwright_install_is_two_bounded_retried_steps(file: str, job: st
     # Every attempt, with its pause, fits the browser step's own budget.
     worst = ATTEMPTS * (ATTEMPT_SECONDS + KILL_AFTER_SECONDS) + (ATTEMPTS - 1) * DELAY_SECONDS
     assert worst <= STEP_MINUTES * 60
-
-
-def test_the_kind_install_runs_only_where_a_browser_suite_does() -> None:
-    for name in (DEPS, BROWSER):
-        step = next(s for s in _steps("reusable-kind.yml", "kind") if s.get("name") == name)
-        assert step["if"] == "contains(matrix.suites, 'e2e') || contains(matrix.suites, 'csp')"
 
 
 def test_job_budgets_fit_the_install_steps() -> None:
@@ -84,8 +72,6 @@ def test_job_budgets_fit_the_install_steps() -> None:
 # The job limits grew to fit the install; each long test step keeps the old job limit or less, so
 # a hung step fails as early as before.
 TEST_STEPS: dict[tuple[str, str], tuple[int, list[str]]] = {
-    ("reusable-frontend.yml", "a11y"): (15, ["axe accessibility scan"]),
-    ("reusable-frontend.yml", "lighthouse"): (20, ["Collect the Lighthouse runs"]),
     ("reusable-docs-site.yml", "build"): (
         20,
         ["Resolver unit tests", "Build the site", "axe accessibility scan"],
@@ -99,7 +85,6 @@ TEST_STEPS: dict[tuple[str, str], tuple[int, list[str]]] = {
             "The copy's docs site resolver tests and strict build",
         ],
     ),
-    ("reusable-live.yml", "live"): (30, ["Backend live suite", "Frontend live suite (Playwright)"]),
 }
 
 
@@ -111,14 +96,6 @@ def test_each_long_test_step_keeps_its_own_limit(file: str, job: str) -> None:
         minutes = steps[name].get("timeout-minutes")
         assert isinstance(minutes, int), (file, job, name)
         assert 0 < minutes <= old_limit, (file, job, name)
-
-
-def test_lighthouse_still_uses_the_playwright_chromium() -> None:
-    steps = _steps("reusable-frontend.yml", "lighthouse")
-    names = [s.get("name") for s in steps]
-    collect = steps[names.index("Collect the Lighthouse runs")]
-    assert names.index(BROWSER) < names.index("Collect the Lighthouse runs")
-    assert "chromium.executablePath()" in collect["run"]
 
 
 def _stub(tmp_path: Path, name: str, body: str) -> Path:
@@ -197,70 +174,6 @@ def test_retry_helper_cuts_off_a_stalled_attempt(tmp_path: Path) -> None:
     done, count = _run(tmp_path, [BASH, str(RETRY), "2", "0", "1", "tool"], bin_dir)
     assert done.returncode == 124  # noqa: PLR2004 - timeout's status
     assert count == 2  # noqa: PLR2004
-
-
-def _index_step() -> str:
-    jobs = workflow("reusable-build.yml")["jobs"]
-    return str(
-        next(s for s in jobs["merge"]["steps"] if s.get("name") == "Create the index and tag it")[
-            "run"
-        ]
-    )
-
-
-def _run_index(tmp_path: Path, *, fail_first: int) -> tuple[subprocess.CompletedProcess[str], int]:
-    work = tmp_path / "work"
-    (work / "platform").mkdir(parents=True)
-    (work / "platform" / "backend.linux-amd64.digest.env").write_text(
-        f"BACKEND_IMAGE_DIGEST=sha256:{'b' * 64}\n"
-    )
-    bin_dir = _flaky(tmp_path, "docker", fail_first=fail_first)
-    _stub(tmp_path, "sleep", 'echo "$1" >> "$SLEEPS"')
-    env = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "COUNT": str(tmp_path / "count"),
-        "SLEEPS": str(tmp_path / "sleeps"),
-        "IMAGE_ID": "backend",
-        "REPOSITORY": "ghcr.io/o/r/backend",
-        "IMAGE_REF": "ghcr.io/o/r/backend:v1",
-        "IMMUTABLE": "false",
-        "PRERELEASE": "false",
-    }
-    done = subprocess.run(
-        [BASH, "-e", "-c", _index_step()],
-        cwd=work,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-    )
-    return done, int((tmp_path / "count").read_text())
-
-
-def test_index_creation_retries_with_backoff_then_succeeds(tmp_path: Path) -> None:
-    done, count = _run_index(tmp_path, fail_first=2)
-    assert done.returncode == 0, done.stdout
-    assert count == 3  # noqa: PLR2004
-    assert "attempt 1/3" in done.stdout
-    assert "attempt 2/3" in done.stdout
-    assert "connection timed out" in done.stdout
-    assert (tmp_path / "sleeps").read_text().split() == ["10", "30"]
-
-
-def test_index_creation_fails_after_three_attempts(tmp_path: Path) -> None:
-    done, count = _run_index(tmp_path, fail_first=99)
-    assert done.returncode != 0
-    assert count == 3  # noqa: PLR2004
-    assert "failed after 3 attempts" in done.stdout
-
-
-def test_index_validation_stays_outside_the_retry() -> None:
-    run = _index_step()
-    loop = run.index("for attempt in")
-    assert run.index("no platform digests") < loop
-    assert run.index('tags=(--tag "${IMAGE_REF}")') < loop
-    assert run.count('docker buildx imagetools create "${tags[@]}" "${sources[@]}"') == 1
 
 
 def test_the_helper_is_a_tracked_executable_script() -> None:

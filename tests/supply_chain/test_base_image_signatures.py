@@ -1,4 +1,4 @@
-"""Base-image signatures are verified before the build (PR images job, release build)."""
+"""Base-image signatures are verified before the build (PR images job)."""
 
 from __future__ import annotations
 
@@ -27,22 +27,6 @@ def _check_before_build(name: str, job: str, build: str) -> None:
     steps = _steps(name, job)
     verify = _index(steps, SCRIPT)
     assert _index(steps, "tools.sh install cosign") < verify < _index(steps, build)
-
-
-def test_pull_request_images_job_verifies_before_the_build() -> None:
-    _check_before_build("ci.yml", "images", "build-image.sh")
-
-
-def test_release_build_verifies_before_the_build() -> None:
-    _check_before_build("reusable-build.yml", "build", "docker/build-push-action")
-
-
-def test_verification_needs_no_new_grant() -> None:
-    ci = workflow("ci.yml")["jobs"]["images"]
-    assert ci["permissions"] == {"contents": "read"}
-    assert "pull_request" in ci["if"]
-    build = workflow("reusable-build.yml")["jobs"]["build"]
-    assert build["permissions"] == {"contents": "read", "packages": "write"}
 
 
 def test_every_unsigned_base_has_a_reason() -> None:

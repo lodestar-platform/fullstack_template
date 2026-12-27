@@ -98,7 +98,7 @@ executable, so nothing is extracted until uv has installed the pinned Python. It
 ### Development container
 
 `.devcontainer/devcontainer.json` is an optional container with everything above: its base image (the OS of the kind
-job's runner, [`reusable-kind.yml`](../.github/workflows/reusable-kind.yml)) and its one feature are pinned by digest,
+job's runner, `ubuntu-24.04`) and its one feature are pinned by digest,
 and on creation it runs `make tools`, so Python, Node, Helm, kind and the security tools come from `mise.toml`, `mise.lock` and `tools/pins.tsv`
 ([how](#the-developer-toolchain)), checksum-verified, and `.tools/bin` is on `PATH`. Nothing in it restates a version, and Renovate updates its digests.
 `.tools` and `.venv` are volumes of the container, not the workspace's: the installer links absolute paths, so a host

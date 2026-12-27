@@ -682,8 +682,8 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/api/v1/health
 
 ### DAST — scan the live deploy (local)
 
-The thin ZAP baseline runs in CI twice: the DAST workflow
-([`dast.yml`](../.github/workflows/dast.yml)) scans the backend image Release pushed, and
+The thin ZAP baseline runs in CI twice: the release run
+(the shared build's `dast` gate) scans the backend image it pushed, and
 the kind job scans its release (`make kind-zap`). Locally you can run the **same
 single-source script** against your port-forwarded API, so local ↔ CI cannot drift
 (`DAST_TARGET_RUNNING=true` scans the running target instead of starting an image):

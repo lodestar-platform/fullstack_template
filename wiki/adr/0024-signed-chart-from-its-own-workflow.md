@@ -4,6 +4,8 @@
 
 Accepted.
 
+The release now runs by the shared CI's workflows, which do this; the files of this repository named here are gone ([Verifying an image](../security.md#verifying-an-image)).
+
 ## Date
 
 2026-11-24
@@ -17,7 +19,7 @@ path would let two repositories of one owner overwrite each other's package.
 ## Decision
 
 On a `v*` tag only, after every image is signed, `release.yml` calls
-[`reusable-chart-release.yml`](../../.github/workflows/reusable-chart-release.yml). It packages the chart with
+`reusable-chart-release.yml`. It packages the chart with
 `version` and `appVersion` set to the tag (the `Chart.yaml` literals never ship), pushes it to
 `oci://ghcr.io/<owner>/<repo>/charts/<chart>`, beside the images, then signs it keylessly and attests its provenance
 by digest, with the chart workflow's own identity. The draft release gets `chart.env` (reference and digest). A push
@@ -40,5 +42,5 @@ to `main` publishes no chart, because deploys use the checked-out chart. Only `r
 
 ## Links
 
-- [`.github/workflows/reusable-chart-release.yml`](../../.github/workflows/reusable-chart-release.yml)
+- `.github/workflows/reusable-chart-release.yml`
 - [Releasing: the chart](../releasing.md#the-chart), [Security: verifying the chart](../security.md#verifying-the-chart)

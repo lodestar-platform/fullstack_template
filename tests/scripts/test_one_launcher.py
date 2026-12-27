@@ -19,7 +19,6 @@ LAUNCH_PATHS = {
     "run-backend.sh": rf"^exec python -m {RE_SERVE}$",
     # Inside start_backend(), and not in a comment.
     "infra/runtime/entrypoint.sh": rf"start_backend\(\) \{{[^}}]*^\s*python -m {RE_SERVE} &$",
-    ".github/workflows/reusable-backend.yml": rf"^[^#\n]*python -m {RE_SERVE}\b",
     "Dockerfile.backend": rf'^CMD \[.*"-m", "{RE_SERVE}"',
     # The container command, a list item.
     "charts/app/templates/backend-deployment.yaml": rf"^\s+- {RE_SERVE}$",

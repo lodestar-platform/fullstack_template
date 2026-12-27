@@ -15,17 +15,19 @@ repository and why.
 
 ## Delivered (baseline for everything below)
 
+The release runs by the shared CI: `release.yml` `images` calls its build workflow, and the scans are its jobs too.
+
 | Control | Job(s) | Stage | Where documented |
 |---------|--------|-------|------------------|
-| Immutable digest-pin | `reusable-build.yml` `build`, `release.yml` `digests` → `scripts/ci/deploy-verify.sh` | release / deploy | [`wiki/ci-cd.md`](./ci-cd.md) |
-| Keyless signing, SLSA provenance, SBOM attestation | `reusable-build.yml` `sign-attest` | release | [`wiki/security.md`](./security.md#verifying-an-image) |
+| Immutable digest-pin | shared build `build`, `release.yml` `digests` → `scripts/ci/deploy-verify.sh` | release / deploy | [`wiki/ci-cd.md`](./ci-cd.md) |
+| Keyless signing, SLSA provenance, SBOM attestation | shared build `sign` | release | [`wiki/security.md`](./security.md#verifying-an-image) |
 | OpenVEX (`affected`, plus a reviewed `not_affected` list) | `release.yml` `vex` | release | [`wiki/security.md`](./security.md) |
-| Typosquat / malicious-dep detection | `security.yml` `advisory` leg `osv` (OSV-Scanner `MAL-*`) | security | [`wiki/security.md`](./security.md) |
-| CI's-own-supply-chain self-check | `ci.yml` `workflows` (hardening lint, actionlint, zizmor) | ci | [`wiki/security.md`](./security.md) |
+| Typosquat / malicious-dep detection | shared CI `osv-scanner` (OSV-Scanner `MAL-*`) | security | [`wiki/security.md`](./security.md) |
+| CI's-own-supply-chain self-check | shared CI `workflow-hardening` (hardening lint, actionlint, zizmor) | ci | [`wiki/security.md`](./security.md) |
 
 Everything in this table runs on **`main` and `v*` tags only** for the image-touching jobs
 (`vex`) — a pull request author can never resolve a production digest. The source-level checks
-(`osv`, `workflows`) also run on pull requests for fast feedback.
+(`osv-scanner`, `workflow-hardening`) also run on pull requests for fast feedback.
 
 > **Image signing + SLSA provenance are delivered** (item `0`), and so are example admission policies
 > that refuse an unsigned or unattested image (item `1`). The chart does not install them: nothing
@@ -35,10 +37,9 @@ Everything in this table runs on **`main` and `v*` tags only** for the image-tou
 
 ## 0. Keyless cosign signing + SLSA provenance — *delivered*
 
-`reusable-build.yml` (called by `release.yml` on `main` and `v*` tags only) signs each image digest
-keyless with the pinned cosign after the blocking Grype gate, verifies the signature against the
-workflow identity, and attaches a SLSA build-provenance attestation and a CycloneDX SBOM attestation
-(`push-to-registry`). A pull request never reaches it. The hardening lint's `image-push-isolation`
+The shared build (called by `release.yml` on `main` and `v*` tags only) signs each image digest keyless
+after its gates, attests SLSA provenance, the CycloneDX SBOM and the gate results, and verifies them before the
+image gets its release tag. A pull request never reaches it. The hardening lint's `image-push-isolation`
 and `provenance` checks keep it that way. The certificate identity and the manual verification are
 in [`security.md`](./security.md#verifying-an-image).
 
@@ -55,7 +56,7 @@ See [`wiki/supply-chain-security.md`](./supply-chain-security.md).
 
 Two Kyverno policies in [`deploy/policies/`](../deploy/policies/) deny a pod unless its image from this
 repository is **signed** and carries an **SLSA provenance attestation** by the release build, and deny
-alias spellings of the image path. They are tested offline (`kyverno test`, the `repo` job) and on kind
+alias spellings of the image path. They are tested offline (`kyverno test`, in the shared CI's shell and policy tests) and on kind
 (`make kind-admission-test`). See [Admission control](./admission-control.md).
 
 What stays outside the repository: admission is a **cluster-level** concern. The chart does not
@@ -82,7 +83,7 @@ See [`wiki/containerization.md`](./containerization.md) and the container-harden
 
 The CI self-check (`infra/security/check-ci-hardening.sh`) grades, among others:
 
-- **SLSA provenance (`provenance`).** Graded for real: when any workflow calls `reusable-build.yml`, that workflow must sign, verify after signing, and attest provenance and the SBOM with `push-to-registry`. The build-level workload identity (the GitHub OIDC token) binds the image to the build.
+- **SLSA provenance (`provenance`).** Graded for real: a workflow of this repository that builds images (none does now; the shared build signs, verifies and attests) must sign, verify after signing, and attest provenance and the SBOM with `push-to-registry`. The build-level workload identity (the GitHub OIDC token) binds the image to the build.
 - **Environment-scoped secrets.** On GitHub, secrets are scoped to an Environment and gated by its
   deployment rules; that is a repository setting, set by `scripts/github-settings.sh` and checked by
   the `environment-for-secrets` lint, not by repo YAML alone.

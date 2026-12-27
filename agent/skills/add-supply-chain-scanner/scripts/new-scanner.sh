@@ -6,17 +6,17 @@
 #   infra/security/local/scan-<name>.sh           (the single source of truth)
 #   infra/security/local/tests/scan-<name>.bats (TDD, stub-on-PATH)
 #
-# and prints the GitHub Actions wiring for `.github/workflows/security.yml`: an
-# entry for the `advisory` matrix plus its install-step case (advisory), or a
-# standalone blocking job (--gate). The boilerplate is
+# and prints the GitHub Actions wiring: a job of `.github/workflows/ci.yml` that
+# calls the script (advisory: it only warns; --gate: it blocks and goes into the
+# needs of `CI OK`). The boilerplate is
 # fully wired to the established pattern — shared runtime, the `*_BIN` test seam,
 # install-if-missing with honest SKIPPED degradation, SARIF + report.json, and the
 # advisory/gate exit contract — so you only fill the scanner-specific run logic
 # (the TODO markers). It does NOT touch the frozen eight scripts, config.yaml,
-# security.yml, or devsec.sh; those are the follow-up steps in SKILL.md.
+# the workflows, or devsec.sh; those are the follow-up steps in SKILL.md.
 #
 # Usage: new-scanner.sh <name> [options]
-#   <name>               lowercase slug: the scanner id (scan-<name>.sh, the matrix `id`)
+#   <name>               lowercase slug: the scanner id (scan-<name>.sh, the job of ci.yml)
 #   --tool <bin>         the tool binary name (default: <name>)
 #   --delivery binary|pip  how it installs (default: binary)
 #   --gate               this scanner GATES the pipeline on a finding (default: advisory)
@@ -140,10 +140,12 @@ case "${DELIVERY}" in
 esac
 DISPLAY="${DISPLAY:-<what the ${TOOL} scan does>}"
 REPO_ROOT="${REPO_ROOT:-$(pwd)}"
-# Refuse a name the security workflow already uses (a leg id, a category, an artifact or a job key).
-SEC_WF="${REPO_ROOT}/.github/workflows/security.yml"
-if [[ -f "${SEC_WF}" ]] && grep -Eq "^[[:space:]]*(- )?(id|category|name): ${NAME}[[:space:]]*$|^  ${NAME}:[[:space:]]*$" "${SEC_WF}"; then
-  echo "error: '${NAME}' is already used in .github/workflows/security.yml (an id, category, artifact name or job key); pick another name" >&2
+# Refuse a name a security scan already uses: the shared CI's scanners, or a job or name of security.yml or ci.yml.
+WF_DIR="${REPO_ROOT}/.github/workflows"
+SHARED_SCANS=" advisory checkov codeql gitleaks guarddog kubescape osv osv-scanner pip-audit "
+if [[ "${SHARED_SCANS}" == *" ${NAME} "* ]] ||
+  grep -qsE "^[[:space:]]*(- )?(id|category|name): ${NAME}[[:space:]]*$|^  ${NAME}:[[:space:]]*$" "${WF_DIR}/security.yml" "${WF_DIR}/ci.yml"; then
+  echo "error: '${NAME}' is already used (a scanner of the shared CI, or a name in .github/workflows/ci.yml or security.yml); pick another name" >&2
   exit 2
 fi
 SCAN_SH="${REPO_ROOT}/infra/security/local/scan-${NAME}.sh"
@@ -768,60 +770,46 @@ mkdir -p "$(dirname "${BATS_FILE}")"
 mv "${work}/bats.skel" "${BATS_FILE}"
 
 # ---------------------------------------------------------------------------
-# Print the GitHub Actions wiring for .github/workflows/security.yml.
+# Print the GitHub Actions wiring: a job of this project's .github/workflows/ci.yml that calls the script.
+# (security.yml only calls the shared CI's scans; a project's own scanner is not part of them.)
 # ---------------------------------------------------------------------------
 if [[ "${DELIVERY}" == binary ]]; then
-  INSTALL_NOTE=""
   INSTALL_CMD="bash infra/security/tools-install.sh ${TOOL} \"\$(yq -r '${PINKEY}' infra/security/config.yaml)\" \"\${RUNNER_TEMP}/bin\""
 else
-  INSTALL_CMD="sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends build-essential"
-  INSTALL_NOTE="# REPLACE: the OS packages the pip build needs"
+  INSTALL_CMD="# REPLACE: the OS packages the pip build needs
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends build-essential"
 fi
-
-if [[ "${CONTRACT}" == advisory ]]; then
-  cat <<JOB
-# ---------------------------------------------------------------------------
-# ${NAME} - ${DISPLAY}  (contract: advisory)
-# Edit .github/workflows/security.yml, job \`advisory\`:
-#  1. under strategy.matrix.include add this leg:
-# ---------------------------------------------------------------------------
-          - id: ${NAME}
-            category: ${NAME}
-            script: scan-${NAME}.sh
-            sarif: ${NAME}/${NAME}.sarif
-# 2. in the step "Install the pinned tools", add this line to the case "\$TOOL_ID" in:
-${INSTALL_NOTE:+            ${INSTALL_NOTE}
-}            ${NAME}) ${INSTALL_CMD} ;;
-JOB
-  if [[ "${DELIVERY}" == pip ]]; then
-    echo "# 3. add \`|| matrix.id == '${NAME}'\` to the \`if:\` of the setup-python step (the wrapper pip-installs ${TOOL})."
-  fi
-else
-  _pin_of() { grep -ho "$1@[0-9a-f]\{40\} # v[0-9][0-9.]*" "${REPO_ROOT}/.github/workflows/security.yml" 2>/dev/null | head -n 1 || true; }
-  CHECKOUT_USES="$(_pin_of actions/checkout)"
-  CHECKOUT_USES="${CHECKOUT_USES:-actions/checkout@<40-char sha> # vX.Y.Z}"
+_pin_of() { grep -ho "$1@[0-9a-f]\{40\} # v[0-9][0-9.]*" "${REPO_ROOT}/.github/workflows/ci.yml" 2>/dev/null | head -n 1 || true; }
+CHECKOUT_USES="$(_pin_of actions/checkout)"
+CHECKOUT_USES="${CHECKOUT_USES:-actions/checkout@<40-char sha> # vX.Y.Z}"
+SETUP_PY=""
+if [[ "${DELIVERY}" == pip ]]; then
   PYTHON_USES="$(_pin_of actions/setup-python)"
   PYTHON_USES="${PYTHON_USES:-actions/setup-python@<40-char sha> # vX.Y.Z}"
-  if [[ "${DELIVERY}" == pip ]]; then
-    SETUP_PY="      - uses: ${PYTHON_USES}
+  SETUP_PY="      - uses: ${PYTHON_USES}
         with:
           python-version: \"3.13\"
 "
-  else
-    SETUP_PY=""
-  fi
-  cat <<JOB
-# ---------------------------------------------------------------------------
-# ${NAME} - ${DISPLAY}  (contract: gate)
-# Add this job to .github/workflows/security.yml. A failure fails the \`security\` job
-# of ci.yml, so it blocks through the \`CI OK\` gate; list it in wiki/ci-cd.md.
-# ---------------------------------------------------------------------------
+fi
+TITLE="${NAME}"
+WARN=""
+if [[ "${CONTRACT}" == advisory ]]; then
+  TITLE="${NAME} (advisory)"
+  WARN="
+          status=\"\$(jq -r .status \"\${SEC_OUTPUT_DIR}/${NAME}/report.json\")\"
+          [[ \"\${status}\" == GREEN ]] || echo \"::warning::${NAME}: \${status} (advisory)\""
+fi
+cat <<JOB
+  # ${NAME} - ${DISPLAY}  (contract: ${CONTRACT})
   ${NAME}:
-    name: ${NAME}
+    name: ${TITLE}
+    if: \${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      SEC_OUTPUT_DIR: output/security
     steps:
       - uses: ${CHECKOUT_USES}
         with:
@@ -835,12 +823,11 @@ ${SETUP_PY}      - name: Install the pinned tool
           echo "\${TOOLS_DIR}/bin" >> "\$GITHUB_PATH"
           echo "\${RUNNER_TEMP}/bin" >> "\$GITHUB_PATH"
           export PATH="\${TOOLS_DIR}/bin:\$PATH"
-          ${INSTALL_NOTE:+${INSTALL_NOTE}
-          }${INSTALL_CMD}
+          ${INSTALL_CMD}
       - name: Scan
-        run: bash infra/security/local/scan-${NAME}.sh "\$SEC_OUTPUT_DIR" "\$PWD"
+        run: |
+          bash infra/security/local/scan-${NAME}.sh "\$SEC_OUTPUT_DIR" "\$PWD"${WARN}
 JOB
-fi
 
 # ---------------------------------------------------------------------------
 # Follow-up (printed to stderr so stdout stays the YAML block).
@@ -855,7 +842,10 @@ fi
   echo "  1. Fill the TODO sections in scan-${NAME}.sh (inputs, run logic, real SARIF), then delete its two BEGIN-NOT-FINISHED blocks (the run part and the SARIF part). Until then it reports ERROR."
   echo "  2. Pin the version: add '${PINKEY}: ${PIN}' to infra/security/config.yaml."
   echo "  3. Run: bats infra/security/local/tests/scan-${NAME}.bats  &&  shellcheck ${SCAN_SH} ${BATS_FILE}"
-  echo "  4. Paste the printed wiring into .github/workflows/security.yml; add its case to tests/supply_chain/test_ci_security_jobs.py."
+  echo "  4. Paste the printed job at the end of the jobs of .github/workflows/ci.yml; add its case to tests/supply_chain/test_ci_security_jobs.py."
+  if [[ "${CONTRACT}" == gate ]]; then
+    echo "     It blocks: add ${NAME} to the needs of the ci-ok job, and list it in wiki/ci-cd.md."
+  fi
   echo "  5. Add cmd_${NAME}() + \${${NAMEU}_SCAN_SH} seam to infra/security/local/devsec.sh."
   echo "  6. Update wiki/supply-chain-security.md, wiki/supply-chain-tooling-assessment.md, infra/security/local/README.md."
 } >&2

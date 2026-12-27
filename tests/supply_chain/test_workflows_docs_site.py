@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from tests.supply_chain._workflows import workflow
-from tests.supply_chain.test_required_checks import _all, _gate
 from tests.supply_chain.test_workflows_frontend import _run_filter
 
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
@@ -74,23 +73,6 @@ def test_only_the_deploy_run_uploads_the_pages_artifact() -> None:
         is False
     )
     assert f"uses: {UPLOAD_PAGES}" in _raw("reusable-docs-site.yml")
-
-
-def test_every_pull_request_that_touches_the_site_builds_it_behind_ci_ok() -> None:
-    jobs = workflow("ci.yml")["jobs"]
-    job = jobs["docs-site"]
-    assert job["uses"] == "./.github/workflows/reusable-docs-site.yml"
-    assert job["if"] == "needs.changes.outputs.docs == 'true'"
-    assert job["permissions"] == {"contents": "read"}
-    assert "with" not in job  # never uploads a Pages artifact from ci.yml
-    assert "docs-site" in jobs["ci-ok"]["needs"]
-
-
-@pytest.mark.skipif(shutil.which("jq") is None, reason="jq is needed to run the gate script")
-def test_the_gate_lets_docs_site_skip_on_a_pull_request_only() -> None:
-    assert _gate(_all(**{"docs-site": "skipped"})) == 0
-    assert _gate(_all(**{"docs-site": "skipped"}), "push") != 0
-    assert _gate(_all(**{"docs-site": "failure"})) != 0
 
 
 @pytest.mark.parametrize(

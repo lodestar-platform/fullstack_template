@@ -10,7 +10,6 @@ import pytest
 import yaml
 
 from tests.supply_chain._pins import pin as pinned
-from tests.supply_chain._workflows import workflow
 from tests.utils.template_tree import ASTRO_REMOVED, HAS_ASTRO
 
 if not HAS_ASTRO:
@@ -205,17 +204,7 @@ def test_the_image_has_the_matrix_entry_and_no_healthcheck() -> None:
     assert "HEALTHCHECK" not in DOCKERFILE.replace("No HEALTHCHECK", "")
 
 
-def test_the_sbom_job_reads_the_lockfile_the_image_carries() -> None:
-    """The scanner lists no npm package of the pages by default; the lock cataloger does."""
-    step = next(
-        s
-        for s in workflow("reusable-build.yml")["jobs"]["sbom"]["steps"]
-        if s.get("name") == "Generate the CycloneDX SBOM by digest"
-    )
-    assert step["env"]["SYFT_SELECT_CATALOGERS"] == "+javascript-lock-cataloger"
-
-
-def test_the_scan_service_has_an_underscore_and_the_job_renames_its_sbom() -> None:
+def test_the_scan_service_has_an_underscore() -> None:
     """sbom-generate.sh builds a shell variable name from the service name: no hyphen."""
     config = yaml.safe_load((ROOT / "infra/security/config.yaml").read_text(encoding="utf-8"))
     service = next(s for s in config["image"]["services"] if s["match"] == "frontend-astro")
@@ -225,18 +214,3 @@ def test_the_scan_service_has_an_underscore_and_the_job_renames_its_sbom() -> No
         "docker_env_var": "FRONTEND_ASTRO_IMAGE_DOCKER",
         "match": "frontend-astro",
     }
-    steps = workflow("reusable-build.yml")["jobs"]["sbom"]["steps"]
-    run = next(s for s in steps if s.get("name") == "Generate the CycloneDX SBOM by digest")["run"]
-    assert (
-        'mv "${SEC_OUTPUT_DIR}/sbom/${IMAGE_ID//-/_}.image.sbom.cdx.json"'
-        ' "${SEC_OUTPUT_DIR}/sbom/${IMAGE_ID}.image.sbom.cdx.json"' in run
-    )
-    assert run.index("sbom-generate.sh") < run.index("mv ") < run.index("test -s")
-    # The SBOM must list npm packages for this image, or the job fails.
-    check = run[run.index('if [[ "${IMAGE_ID}" == "frontend-astro" ]]') :]
-    assert (
-        """jq -e '[.components[]? | select((.purl // "") | startswith("pkg:npm/"))] | length > 0'"""
-        in check
-    )
-    assert "exit 1" in check
-    assert run.index("test -s") < run.index("pkg:npm/")

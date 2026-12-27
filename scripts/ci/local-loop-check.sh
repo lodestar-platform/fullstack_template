@@ -8,7 +8,7 @@
 #
 # Usage: scripts/ci/local-loop-check.sh [--with-devsec] [-v|--verbose]
 #        scripts/ci/local-loop-check.sh -h|--help
-#   --with-devsec  also run devsec.sh build, sbom, vuln, license, sbomqs and sbom-utility (off in CI: security.yml scans
+#   --with-devsec  also run devsec.sh build, sbom, vuln, license, sbomqs and sbom-utility (off in CI: the security scans run
 #                  the images there)
 #   -v, --verbose  show each kubectl read (▷ lines)
 #

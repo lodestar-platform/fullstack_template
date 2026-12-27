@@ -129,6 +129,9 @@ def missing_targets(named: set[str], targets: set[str]) -> set[str]:
 
 def test_every_make_target_the_docs_name_exists() -> None:
     targets = _makefile_targets()
+    if not HAS_ASTRO:
+        # The docs still describe the static frontend an adopter removed, its kind test too.
+        targets |= {"kind-rolling-update-test"}
     # The changelog and the ADRs are records, and the renamed table lists the old names on purpose.
     named = {
         p: make_targets_named(p.read_text("utf-8").split("## Renamed targets")[0])
@@ -213,6 +216,23 @@ if not HAS_ASTRO:
     )
 
 
+# Workflows that moved to the shared CI: an ADR, being history, may still name them.
+_MOVED = {
+    f".github/workflows/{name}.yml"
+    for name in (
+        "pr-title",
+        "reusable-backend",
+        "reusable-frontend",
+        "reusable-frontend-astro",
+        "reusable-kind",
+        "reusable-live",
+        "reusable-build",
+        "reusable-chart-release",
+        "dast",
+    )
+}
+
+
 def code_paths(text: str, top: set[str]) -> set[str]:
     """The repo-relative paths in the code of a Markdown text: under a tracked top-level
     directory, or a file name with an extension."""
@@ -248,8 +268,8 @@ def test_every_repo_path_the_docs_name_in_code_exists() -> None:
         for p, found in named.items()
         if str(p.relative_to(ROOT)) not in _HISTORY
         for path in sorted(missing_paths(found, known))
-        # An ADR is history: it keeps the Next.js folder's name from before 5.0.
-        if not (p.parent.name == "adr" and path.split("/")[0] == "frontend")
+        # An ADR is history: it keeps the Next.js folder's name from before 5.0, and old workflows.
+        if not (p.parent.name == "adr" and (path.split("/")[0] == "frontend" or path in _MOVED))
     ]
     assert offenders == []
 

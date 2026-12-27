@@ -233,6 +233,9 @@ KEEP = {
     r"NODE_ENV": "Node's build mode",
     r"lite.{1,6}standard.{1,9}production": "the gate profile of project.yaml",
     r"profile.{1,8}== .{1,3}production": "the gate profile of project.yaml",
+    r"profile\.orValue\(''\) == 'production'|[Pp]rofile `production`|the profile production": (
+        "the gate profile, as the shared CI's statements name it"
+    ),
     r'\("url", "production", "ok"\)': "the concept: a test parameter named as the argument",
     r"json_schema_extra=\{['\"]?production|['\"]production['\"]: \"|\.get\(\"production\"": (
         "the concept: the key of a setting's production rule"

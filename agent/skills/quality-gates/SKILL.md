@@ -1,7 +1,7 @@
 ---
 name: quality-gates
 description: Run the Fullstack template's full code-quality gates before any commit, push, or pull request - backend ruff (format + lint), mypy type-check, and pytest unit/integration/e2e/live; frontend prettier, ESLint, TypeScript type-check (tsc), and Vitest. Trigger this skill whenever a change is made to the backend (src/, tests/) or frontend (frontend-nextjs/) and it must be verified clean, or the user says "check / lint / test / format / type-check my code", "run the gates / quality checks / commit checks", "make sure the tests pass", "does this pass ruff/mypy", or "before I commit / open a PR / push" - even when they name no specific tool or file. Do NOT trigger for writing new tests, debugging a crashing process, fixing a single lint error, answering ruff/mypy/config questions, viewing coverage, or setting up a venv / installing deps. Covers both backend and frontend; a green backend does not excuse a skipped frontend.
-compatibility: bash, make, ruff, mypy, pytest, pnpm, tsc, vitest; GitHub Actions (`.github/workflows/reusable-backend.yml`, `reusable-frontend.yml`, `reusable-live.yml`).
+compatibility: bash, make, ruff, mypy, pytest, pnpm, tsc, vitest; GitHub Actions (the shared CI that `.github/workflows/ci.yml` calls).
 ---
 
 # Quality Gates
@@ -42,13 +42,13 @@ files) before `make check`.
 
 | Gate | Make target | Raw command | CI job |
 |---|---|---|---|
-| Format check | `make ruff-format-check` | `ruff format --check $(RUFF_PATHS)` | `reusable-backend` / `lint` |
-| Lint | `make ruff-lint` | `ruff check --no-fix $(RUFF_PATHS)` | `reusable-backend` / `lint` |
-| Type check | `make mypy-check` | `mypy` *(config-driven: no path args)* | `reusable-backend` / `lint` |
-| Unit tests | `make unit-test` | `pytest tests/ -v` *(default addopts = unit only)* | `reusable-backend` / `unit` |
-| Integration | `make integration-test` | `pytest tests/ -m integration -o addopts="" -v` | `reusable-backend` / `integration` |
-| E2E | `make e2e-test` | `pytest tests/ -m e2e -o addopts="" -v` | `reusable-backend` / `e2e` |
-| Live | `make live-test` | `pytest tests/ -m live -o addopts="" -v` | `reusable-live` / `live` |
+| Format check | `make ruff-format-check` | `ruff format --check $(RUFF_PATHS)` | shared CI / `lint` |
+| Lint | `make ruff-lint` | `ruff check --no-fix $(RUFF_PATHS)` | shared CI / `lint` |
+| Type check | `make mypy-check` | `mypy` *(config-driven: no path args)* | shared CI / `lint` |
+| Unit tests | `make unit-test` | `pytest tests/ -v` *(default addopts = unit only)* | shared CI / `unit` |
+| Integration | `make integration-test` | `pytest tests/ -m integration -o addopts="" -v` | shared CI / `integration` |
+| E2E | `make e2e-test` | `pytest tests/ -m e2e -o addopts="" -v` | shared CI / `e2e` |
+| Live | `make live-test` | `pytest tests/ -m live -o addopts="" -v` | shared CI / `live` |
 
 Notes:
 - `make check` bundles drift-check + format-check + lint + mypy + env-docs-check (read-only, safe for
@@ -79,20 +79,17 @@ Next.js 16 / React / TypeScript. Run from the `frontend-nextjs/` directory.
 
 | Gate | package.json script | Raw command | CI job |
 |---|---|---|---|
-| Format (prettier) | `pnpm run format-check` | `prettier . --check` | `reusable-frontend` / `prettier` |
-| Lint (eslint) | `pnpm run lint` | `eslint . --max-warnings=0` | `reusable-frontend` / `eslint` |
-| Type check (TS) | `pnpm run typecheck` | `next typegen && tsc --noEmit && tsc --noEmit -p tsconfig.test.json` (also type-checks the tests) | `reusable-frontend` / `type-check` |
-| Unit tests (vitest) | `pnpm run test` | `vitest run` | `reusable-frontend` / `unit` and `integration` (CI runs `pnpm run test:unit`, then `pnpm run test:coverage`: the whole suite with the coverage thresholds) |
-| Build (Next.js) | `pnpm run build` | `next build` | `reusable-frontend` / `build` — gates the unit tests |
-| E2E (playwright) | `pnpm run test:e2e` | `playwright test` | `reusable-frontend` / `playwright-list` (config/discovery only); the real run is `reusable-live` / `live` |
+| Format (prettier) | `pnpm run format-check` | `prettier . --check` | shared CI / `prettier` |
+| Lint (eslint) | `pnpm run lint` | `eslint . --max-warnings=0` | shared CI / `eslint` |
+| Type check (TS) | `pnpm run typecheck` | `next typegen && tsc --noEmit && tsc --noEmit -p tsconfig.test.json` (also type-checks the tests) | shared CI / `type-check` |
+| Unit tests (vitest) | `pnpm run test` | `vitest run` | shared CI / `unit` (the whole suite with the coverage thresholds) |
+| Build (Next.js) | `pnpm run build` | `next build` | shared CI / `build` |
+| E2E (playwright) | `pnpm run test:e2e` | `playwright test` | shared CI (config/discovery only); the real run is its live suite |
 
 Notes:
-- In CI the frontend gates run in parallel and `build` waits for lint, format and type-check; the
-  unit tests wait for `build` (a broken production build fails before tests run). Locally, run
-  `pnpm run build` before the unit tests if you want to reproduce that gate.
-- The full browser E2E runs in the `live` job against a started stack (advisory on pull requests,
-  blocking on `main` and tags); `playwright-list` only validates the Playwright config and test
-  discovery.
+- In CI the frontend gates are the shared CI's. Locally, run `pnpm run build` before the unit tests to find a
+  broken production build first.
+- The full browser E2E runs in the shared CI's live suite against a started stack.
 
 ## What "green" means
 
@@ -112,8 +109,7 @@ marker ran.
 
 ## Related
 
-- Full orchestration: `.github/workflows/ci.yml` → `reusable-backend.yml`, `reusable-frontend.yml`,
-  `reusable-live.yml`; shell lint runs in the `repo` job of `ci.yml`.
+- Full orchestration: `.github/workflows/ci.yml`, whose job `shared` calls the shared CI, where the gates run.
 - Backend gates + marker model: [`wiki/code-quality.md`](../../../wiki/code-quality.md).
 - CI workflows / jobs / gates: [`wiki/ci-cd.md`](../../../wiki/ci-cd.md).
 - Adding a supply-chain scanner (a separate concern from code-quality): the `add-supply-chain-scanner`

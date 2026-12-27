@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.supply_chain._workflows import MERGED_PR_IF, REPO, unpinned_uses
+from tests.supply_chain._workflows import REPO, unpinned_uses
 
 LINTER = REPO / "infra/security/ci_hardening_lint.py"
 WRAPPER = REPO / "infra/security/check-ci-hardening.sh"
@@ -245,6 +245,22 @@ def test_wrapper_runs_the_lint_and_propagates_a_red_verdict(tmp_path: Path) -> N
     assert json.loads((tmp_path / "out/ci-hardening/report.json").read_text())["status"] == "red"
 
 
+def test_unpinned_uses_helper_takes_the_shared_calls_by_tag_that_the_lint_takes(
+    tmp_path: Path,
+) -> None:
+    shared = (REPO / ".github/shared-ci.txt").read_text(encoding="utf-8").split()[-1]
+    call = f"{shared}/.github/workflows/reusable-ci.yml@v1.0.0"
+    refused = [
+        f"    uses: {shared}/.github/workflows/reusable-ci.yml@v1.0.0-rc.1",
+        f"    uses: {shared}/.github/workflows/reusable-security.yml@v1.0.0",
+        "    uses: example-org/ci/.github/workflows/reusable-ci.yml@v1.0.0",
+        f"      - uses: {call}",  # a step cannot call a workflow
+    ]
+    f = tmp_path / "w.yml"
+    f.write_text("\n".join(["jobs:", f"    uses: {call}", *refused]) + "\n")
+    assert unpinned_uses(f) == [line.strip() for line in refused]
+
+
 def test_unpinned_uses_helper_treats_docker_and_local_refs_explicitly(tmp_path: Path) -> None:
     f = tmp_path / "w.yml"
     digest = "a" * 64
@@ -256,51 +272,6 @@ def test_unpinned_uses_helper_treats_docker_and_local_refs_explicitly(tmp_path: 
         "  - uses: o/r@" + "b" * 40 + " # v1.2.3\n"
     )
     assert unpinned_uses(f) == ["- uses: docker://alpine:3.20"]
-
-
-def test_ci_has_a_blocking_always_on_workflows_job() -> None:
-    from tests.supply_chain._workflows import workflow  # noqa: PLC0415
-
-    job = workflow("ci.yml")["jobs"]["workflows"]
-    assert job["permissions"] == {"contents": "read"}
-    assert "timeout-minutes" in job
-    assert job.get("if", MERGED_PR_IF) == MERGED_PR_IF
-    assert "needs" not in job
-    assert "continue-on-error" not in job
-    steps = job["steps"]
-    assert steps[0]["with"]["persist-credentials"] is False
-    runs = "\n".join(s.get("run", "") for s in steps)
-    assert "tools/requirements/zizmor.txt" not in runs
-    for needle in (
-        "infra/security/check-ci-hardening.sh",
-        "scripts/tools.sh install actionlint shellcheck zizmor",
-        "--require-hashes",  # PyYAML for the lint
-        "\nzizmor .github/",
-    ):
-        assert needle in runs, needle
-
-
-def test_security_skips_the_sarif_upload_when_the_report_has_no_runs() -> None:
-    from tests.supply_chain._workflows import workflow  # noqa: PLC0415
-
-    steps = workflow("security.yml")["jobs"]["advisory"]["steps"]
-    check = next(s for s in steps if s.get("id") == "runs")
-    assert "jq -e '(.runs | length) > 0'" in check["run"]
-    assert "SKIPPED" in check["run"]
-    upload = next(s for s in steps if s.get("id") == "sarif")
-    assert "steps.runs.outputs.has_runs == 'true'" in upload["if"]
-    assert "python3-dev" not in (REPO / ".github/workflows/security.yml").read_text()
-
-
-def test_zizmor_runs_online_with_a_read_only_token() -> None:
-    from tests.supply_chain._workflows import workflow  # noqa: PLC0415
-
-    job = workflow("ci.yml")["jobs"]["workflows"]
-    assert job["permissions"] == {"contents": "read"}
-    step = next(s for s in job["steps"] if s.get("run", "").strip() == "zizmor .github/")
-    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
-    assert "--offline" not in step["run"]
-    assert "--no-online-audits" not in step["run"]
 
 
 def _plain(text: str) -> str:
@@ -342,21 +313,6 @@ def test_no_step_puts_a_venv_bin_on_github_path() -> None:
                         path.name,
                         line,
                     )
-
-
-def test_hardening_lint_runs_with_a_hashed_pyyaml_venv_not_setup_backend() -> None:
-    from tests.supply_chain._workflows import workflow  # noqa: PLC0415
-
-    steps = workflow("ci.yml")["jobs"]["workflows"]["steps"]
-    assert not any(s.get("uses") == "./.github/actions/setup-backend" for s in steps)
-    lint = next(i for i, s in enumerate(steps) if s.get("name") == "CI hardening lint")
-    assert any(_installs_pyyaml(s) for s in steps[:lint])
-    # The venv's bin is prefixed in the run line itself: never on GITHUB_PATH, never a step env.
-    assert (
-        steps[lint]["run"].strip()
-        == 'PATH="$RUNNER_TEMP/pyyaml/bin:$PATH" infra/security/check-ci-hardening.sh'
-    )
-    assert "env" not in steps[lint]
 
 
 def _installs_pyyaml(step: dict[str, str]) -> bool:
@@ -465,8 +421,6 @@ def test_a_nested_composite_action_is_linted() -> None:
 
 RELEASE_CLOSURE = {
     ".github/workflows/release.yml",
-    ".github/workflows/reusable-build.yml",
-    ".github/workflows/reusable-chart-release.yml",
     ".github/workflows/deploy.yml",
     ".github/workflows/reusable-chart.yml",
     ".github/actions/cluster-access/action.yml",
@@ -561,3 +515,20 @@ def test_every_uses_form_is_classified_or_refused(
     else:
         assert got_refusal is not None
         assert refusal in got_refusal
+
+
+@pytest.mark.parametrize(
+    ("inputs", "covered"),
+    [({}, True), ({"with": {"run-advisory-scanners": False}}, False)],
+    ids=["shared security", "advisory scanners off"],
+)
+def test_a_call_of_the_shared_security_scans_is_osv_coverage(
+    inputs: dict[str, object],
+    covered: bool,  # noqa: FBT001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(LINTER.parent))
+    import ci_hardening_lint as lint  # noqa: PLC0415
+
+    job = {"uses": f"{lint.SHARED_SECURITY}@{'a' * 40}", **inputs}
+    assert lint._job_runs_osv(job) is covered

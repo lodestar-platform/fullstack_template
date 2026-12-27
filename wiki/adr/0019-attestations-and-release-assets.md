@@ -4,6 +4,8 @@
 
 Accepted.
 
+The release now runs by the shared CI's workflows, which do this; the files of this repository named here are gone ([Verifying an image](../security.md#verifying-an-image)).
+
 ## Date
 
 2026-11-20
@@ -39,7 +41,7 @@ humans and by admission control, and has to outlive the CI run.
 
 ## Links
 
-- [`.github/workflows/reusable-build.yml`](../../.github/workflows/reusable-build.yml),
+- `.github/workflows/reusable-build.yml`,
   [`.github/workflows/release.yml`](../../.github/workflows/release.yml)
 - [Security: verifying an image](../security.md#verifying-an-image),
   [Vulnerability management: the release's OpenVEX](../vulnerability-management.md#the-releases-openvex)

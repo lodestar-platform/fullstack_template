@@ -6,14 +6,14 @@ adapt, not something the chart installs.
 
 | Policy | Kind | Does |
 |---|---|---|
-| `kyverno-verify-images.yaml` | `ImageValidatingPolicy` | Verifies signature and provenance of `ghcr.io/<owner>/<repo>/*` |
-| `kyverno-deny-image-aliases.yaml` | `ValidatingPolicy` | Denies alias spellings of that path, which the first policy would not match |
+| `kyverno-verify-images.yaml` | `ImageValidatingPolicy` | Verifies signature, provenance, SBOM and gate statements of `ghcr.io/<owner>/<repo>/*` |
+| `kyverno-deny-image-aliases.yaml` | `ValidatingPolicy` | Denies alias spellings of that path (another case, any port, a trailing dot, `docker.pkg.github.com`), which the first policy would not match, and mounting an image of it as a volume |
 
 ## Render before applying
 
 The files hold placeholders that the adoption (`infra/adapt/adopt.sh`) does not touch. `<owner>/<repo>` is the
 lowercase registry path; `<Owner>/<Repo>` is the repository exactly as GitHub spells it (the
-certificate keeps that case). They are different spellings of one repository, and the repository
+certificate keeps that case). `<shared-ci>` and `<shared-owner>` are the shared CI's repository and its owner, read from `.github/shared-ci.txt`. `<owner>` and `<Owner>` are different spellings of one repository, and the repository
 name need not equal the service name. Apply the rendered output, never the raw files:
 
 ```bash
@@ -32,7 +32,7 @@ Admitted means the policy is not working; do not rely on it.
 
 ## Check an image by hand
 
-Before you trust an image, or when the admission gate denies one, verify its signature with cosign 3 or newer. Use the digest from the release's `image-digests.env`. The certificate identity (the reusable build workflow at the release's ref) has one home, [Security, Verifying an image](./security.md#verifying-an-image); copy it from there into `CERT_IDENTITY`. Capitals in `<Owner>/<Repo>` matter: the certificate keeps the repository's spelling.
+Before you trust an image, or when the admission gate denies one, verify its signature with cosign 3 or newer. Use the digest from the release's `image-digests.env`. The certificate identity (the shared build workflow at the ref `release.yml` calls it at) has one home, [Security, Verifying an image](./security.md#verifying-an-image); copy it from there into `CERT_IDENTITY`. Capitals in `<Owner>/<Repo>` matter: the certificate keeps the repository's spelling.
 
 ```bash
 CERT_IDENTITY="<certificate identity from Verifying an image>"
@@ -49,17 +49,28 @@ The provenance and SBOM attestations, and why the repository claim must be check
 For every image matching `ghcr.io/<owner>/<repo>/*`, written in the canonical form (lowercase,
 no port):
 
-- A keyless cosign signature whose certificate has all three of: the identity of this repository's
-  `reusable-build.yml` workflow on `main` or a `v*` tag, the GitHub Actions OIDC issuer, and the
-  workflow-repository claim equal to `<Owner>/<Repo>`. Identity plus issuer alone would also accept
-  any other repository that calls the public reusable workflow. The values, and how to verify by
-  hand, are in [Verifying an image](./security.md#verifying-an-image).
-- A SLSA build provenance attestation (`https://slsa.dev/provenance/v1`) signed with that same
-  identity.
+- A keyless cosign signature whose certificate has all three of: the identity of the shared CI's
+  `reusable-build-sign-attest.yml` at a final tag `vX.Y.Z`, the GitHub Actions OIDC issuer, and the
+  workflow-repository claim equal to `<Owner>/<Repo>`. Every project that calls that workflow gets
+  the same identity, so the claim is what binds an image to this repository. How to verify by hand
+  is in [Verifying an image](./security.md#verifying-an-image).
+- A SLSA build provenance and a CycloneDX SBOM attestation by the same identity.
+- The statements by the same identity, each saying `passed`, of the profile `production` and not made
+  with a candidate of the CI: test summary, vulnerability scan, licences, and DAST for the image
+  `backend` alone. An image of a build that called the shared CI at a commit is a candidate and is
+  refused.
 - A signature entry in the public Rekor log.
 - With `mutateDigest`, a tag is replaced by its digest at admission and the pod is admitted if the
   image verifies; an image that does not verify is denied. `verifyDigest` and `required` are on.
 - The checks cover containers, init containers and ephemeral containers (`kubectl debug`).
+
+**The repository's earlier build (temporary).** An image with a signature and a provenance by this
+repository's own `reusable-build.yml` at `main` or a `v*` tag is admitted too, with nothing more, so
+what was released before the change-over still starts, also on a rollback. A later major release of
+the template drops it; until you no longer run or roll back to such an image, keep it.
+
+**Upgrading a cluster.** Apply the new policy **before** the first release of the shared build is
+deployed: the old policy refuses its images. The policy keeps its name, so the apply replaces it.
 
 The signature policy matches the image string literally. A spelling such as `ghcr.io:443/...` or
 `GHCR.io/...` pulls the same artifact but is not matched, so the alias policy denies any container
@@ -70,9 +81,13 @@ registry-allowlist policy (not shipped here) if every image must come from known
 Kyverno's image verification does not read a pod's `imagePullSecrets`. If the GHCR package is
 private, give the policy registry credentials in its `spec.credentials`.
 
-Attestations exist only for public repositories (or when `ATTESTATIONS_ENABLED` is set, see the
-build workflow). In a private repository the provenance rule cannot be met; drop it knowingly
-rather than leaving a policy that rejects every pod.
+For public repositories only: GitHub signs the statements of a private repository with its own
+Sigstore instance, which writes nothing to the public log that the policy asks for, so it refuses
+every such image of the shared build.
+
+The policy is what the shared CI's generator writes (`--profile production --accept-own-signer`);
+only its name and the placeholders differ. When the profile of `project.yaml` changes, the policy must
+change with it.
 
 The policies use Kyverno's `ImageValidatingPolicy` and `ValidatingPolicy`, not the older
 `ClusterPolicy` `verifyImages` rule. GitHub stores the provenance as a Sigstore bundle attached to
@@ -150,7 +165,7 @@ closed and do registry lookups. No policy or `failurePolicy` changes for this.
 `tools/pins.tsv` (`kyverno-chart`, a data row, admission controller only, images by digest:
 [`kyverno-values.yaml`](../deploy/policies/test/kyverno-values.yaml)) and applies the policy's kind
 variant, [`kyverno-verify-images-kind.yaml`](../deploy/policies/test/kyverno-verify-images-kind.yaml).
-A test keeps the variant equal to the policy except for the attestor (an ephemeral cosign key, no
+A test keeps the variant equal to the policy except for the attestors (one ephemeral cosign key for both, no
 transparency log), the image glob (the test's registry) and the scope (the test's namespace only).
 The keys are generated in a temporary directory and the images live in a throwaway TLS registry; the
 test removes everything it created. The registry is TLS, not plain HTTP, because Kyverno 1.20.0 fetched an
@@ -164,15 +179,18 @@ Proven there, with the policy's own validations:
   signed image with no provenance attestation, and an image signed and attested with another key.
 - An unsigned image outside the glob is admitted untouched: the scope works, not a deny-all.
 
+Because one key stands for both signers, what the test admits passes as the repository's own signer;
+that an image of the shared build passes with its statements is proven in the shared CI's repository.
+
 Not proven on kind: the keyless identity (the workflow's certificate, the issuer, the repository
 claim), the Rekor entry and GitHub's provenance bundle, which need a real OIDC token and the public
 Sigstore services. What covers them instead is narrower:
 
 - The offline suite and `tests/supply_chain/test_admission_policy.py` pin those fields of the policy
   as text; neither checks a signature.
-- The build workflow's `cosign verify` step (`reusable-build.yml`, right after signing) checks the
-  signature's certificate identity, issuer, repository claim and commit, and its Rekor entry.
-- No automated check verifies GitHub's provenance bundle against this policy.
+- The shared build verifies every image it releases (its verification step):
+  identity, issuer, repository claim, commit, the Rekor entry and the attestations.
+- No automated check verifies those against this policy.
 
 ## Version pair
 

@@ -1,6 +1,5 @@
-"""The offline link check: lychee.toml stays offline and uncached; CI runs it as a blocking gate.
-
-The repo job in ci.yml runs `make docs-links`, which feeds lychee the tracked Markdown only.
+"""The offline link check: lychee.toml stays offline and uncached; `make docs-links`
+feeds lychee the tracked Markdown only. The job that runs it in CI is the shared CI's.
 """
 
 from __future__ import annotations
@@ -8,7 +7,7 @@ from __future__ import annotations
 import re
 import tomllib
 
-from tests.supply_chain._workflows import MERGED_PR_IF, REPO, workflow
+from tests.supply_chain._workflows import REPO
 
 
 def test_the_config_keeps_the_check_offline_and_uncached() -> None:
@@ -27,15 +26,3 @@ def test_the_make_target_checks_the_tracked_markdown_with_the_config() -> None:
     assert "lychee --config lychee.toml" in body
     assert "--cache" not in body
     assert "--no-offline" not in body
-
-
-def test_the_repo_job_runs_the_link_check_behind_ci_ok() -> None:
-    jobs = workflow("ci.yml")["jobs"]
-    repo = jobs["repo"]
-    assert "repo" in jobs["ci-ok"]["needs"]
-    assert repo.get("if", MERGED_PR_IF) == MERGED_PR_IF
-    assert "continue-on-error" not in repo
-    steps = [s for s in repo["steps"] if s.get("run") == "make docs-links"]
-    assert len(steps) == 1, "the repo job runs `make docs-links` once"
-    assert "if" not in steps[0]
-    assert "continue-on-error" not in steps[0]

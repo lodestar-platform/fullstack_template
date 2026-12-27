@@ -581,70 +581,66 @@ The release build reads and writes no build cache: no `cache-from`, no `cache-to
 
 ### Verifying an image
 
-Every image the release workflow pushes is signed keyless (Sigstore, no key to keep) and carries a
-SLSA build-provenance attestation and CycloneDX SBOM attestations, all stored next to the image in
-`ghcr.io`. An image is a multi-architecture index. The **signature and the provenance are on the
-index digest** (the digest in `image-digests.env`, the one deploys and admission use). Each
-**SBOM attestation is on one platform's manifest digest**, because an SBOM describes one platform's
-image; `docker buildx imagetools inspect ghcr.io/<owner>/<repo>/<image>@sha256:<index digest>` lists those digests. Only images that passed the blocking Grype gate are signed. The signing certificate names
-the reusable workflow that ran, not `release.yml`, because a keyless certificate issued inside a
-called workflow carries that workflow's ref.
+Every image the release workflow releases is signed keyless (Sigstore, no key to keep) and carries, all
+stored next to it in `ghcr.io`: a SLSA build-provenance attestation, CycloneDX SBOM attestations and
+the statements of its gates (test results, vulnerability scan, licences and, for the backend, DAST).
+An image is an index. The signature and the attestations are on the **index digest** (the one in
+`image-digests.env`, which deploys and admission use); each platform's SBOM is also on that
+platform's manifest digest. Only images that passed the required gates are signed.
 
-The certificate identity is `https://github.com/<owner>/<repo>/.github/workflows/reusable-build.yml@<ref>`
-(`<ref>` is `refs/heads/main` or `refs/tags/v1.2.3`), the issuer is
-`https://token.actions.githubusercontent.com`. Verify by digest, with cosign 3 or newer:
+The signer is the shared CI's workflow, not this repository:
+`https://github.com/<shared>/.github/workflows/reusable-build-sign-attest.yml@<ref>`, where `<shared>`
+is the repository in [`.github/shared-ci.txt`](../.github/shared-ci.txt) and `<ref>` is what `release.yml` calls it at:
+`refs/tags/vX.Y.Z`, or the commit itself. The draft release's `provenance.md` holds the commands
+filled in. Verify by digest, with cosign 3 or newer:
 
 ```bash
+identity=https://github.com/<shared>/.github/workflows/reusable-build-sign-attest.yml@<ref>
 cosign verify ghcr.io/<owner>/<repo>/<image>@sha256:<digest> \
-  --certificate-identity "https://github.com/<owner>/<repo>/.github/workflows/reusable-build.yml@refs/tags/v1.2.3" \
+  --certificate-identity "$identity" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-github-workflow-repository <owner>/<repo> \
   --certificate-github-workflow-sha <commit sha of the release>
 # Provenance: the index digest
 gh attestation verify oci://ghcr.io/<owner>/<repo>/<image>@sha256:<index digest> \
-  --repo <owner>/<repo> \
-  --signer-workflow <owner>/<repo>/.github/workflows/reusable-build.yml
-# SBOM: a platform's manifest digest, with the SBOM predicate type
-gh attestation verify oci://ghcr.io/<owner>/<repo>/<image>@sha256:<platform manifest digest> \
-  --repo <owner>/<repo> \
-  --signer-workflow <owner>/<repo>/.github/workflows/reusable-build.yml \
+  --repo <owner>/<repo> --cert-identity "$identity" \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com
+# SBOM: the same, with the SBOM predicate type
+gh attestation verify oci://ghcr.io/<owner>/<repo>/<image>@sha256:<index digest> \
+  --repo <owner>/<repo> --cert-identity "$identity" \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com \
   --predicate-type https://cyclonedx.org/bom
 ```
 
-Identity plus issuer is **not enough**. Any repository can call a public reusable workflow, and the
-certificate of such a call carries the same workflow identity as ours, so only the repository claim
-(certificate extension OID 1.3.6.1.4.1.57264.1.5, the workflow repository, or the newer Source
-Repository URI extension) tells a foreign signer from this repository. Every verifier must check it:
-`--certificate-github-workflow-repository` above, and the example admission policy requires the
-same claim (`githubWorkflowRepository` in
-[`deploy/policies/kyverno-verify-images.yaml`](../deploy/policies/kyverno-verify-images.yaml);
-[Admission control](./admission-control.md)). `--signer-workflow` does the same for `gh attestation verify`, which would
-otherwise accept any workflow in the repository.
+Identity plus issuer is **not enough**: every project that calls the shared workflow gets the same
+identity, so only the repository claim tells a foreign image from one of this repository. Every
+verifier must check it: `--certificate-github-workflow-repository` above, `--repo` for
+`gh attestation verify`, and `githubWorkflowRepository` in the admission policy
+([`deploy/policies/kyverno-verify-images.yaml`](../deploy/policies/kyverno-verify-images.yaml),
+[Admission control](./admission-control.md)).
 
-The release run runs the same `cosign verify` after signing, and fails if it does not pass. It looks up to five times, 5 s apart, because the registry may not list a new signature at once; a wrong identity still fails. See [Troubleshooting](./troubleshooting.md#release-fails-at-verify-the-signature-no-signatures-found).
-The hardening lint's `provenance` check is enforced: it fails when `reusable-build.yml` loses its sign, verify or attest steps. The comments in `infra/security/check-ci-hardening.sh` that call provenance a SKIP predate this.
-Pin to a tag or to `main` with `--certificate-identity-regexp` only when you accept every ref, and
-keep the repository claim in that case too.
+Images released before the change-over to the shared build are signed by
+`https://github.com/<owner>/<repo>/.github/workflows/reusable-build.yml@<ref>`; verify those with
+that identity.
 
-**Private repositories.** Artifact attestations (provenance and SBOM) are available only for public
-repositories or on GitHub Enterprise Cloud. The release workflow therefore attests only when the
-repository is public or the variable `ATTESTATIONS_ENABLED` is `true`; otherwise a warning and a
-summary line say so. Signing always runs. Keyless signing also writes the repository name, the
-workflow ref and the commit to the public Rekor transparency log, so a private repository's name
-becomes visible there. See [What a private repository needs](./platform-setup.md#what-a-private-repository-needs).
+**Private repositories.** The shared build releases nothing for a private repository unless the
+variable `ATTESTATIONS_ENABLED` is `true`, which needs GitHub Enterprise Cloud. Signing writes the
+repository name, the workflow ref and the commit to the public Rekor transparency log for a public
+repository. See [What a private repository needs](./platform-setup.md#what-a-private-repository-needs).
 
 ### Verifying the chart
 
-A release tag also publishes the chart, `ghcr.io/<owner>/<repo>/charts/<chart>` ([The chart](./releasing.md#the-chart)), signed and attested by digest in its own reusable workflow, `reusable-chart-release.yml`: the issuer and the repository claim are the images' ones above, the identity names that workflow. The digest is in the release's `chart.env`, and `provenance.md` holds these commands with the chart's reference filled in. Verify the chart before installing it, by digest:
+A release tag also publishes the chart, `ghcr.io/<owner>/<repo>/charts/<chart>` ([The chart](./releasing.md#the-chart)), signed and attested by digest by the shared CI's `reusable-chart-release.yml`: the issuer and the repository claim are the images' ones above, the identity names that workflow. The digest is in the release's `chart.env`, and `provenance.md` holds these commands with the chart's reference filled in. Verify the chart before installing it, by digest:
 
 ```bash
+identity=https://github.com/<shared>/.github/workflows/reusable-chart-release.yml@<ref>
 cosign verify ghcr.io/<owner>/<repo>/charts/<chart>@sha256:<digest> \
-  --certificate-identity "https://github.com/<owner>/<repo>/.github/workflows/reusable-chart-release.yml@refs/tags/v1.2.3" \
+  --certificate-identity "$identity" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-github-workflow-repository <owner>/<repo>
 gh attestation verify oci://ghcr.io/<owner>/<repo>/charts/<chart>@sha256:<digest> \
-  --repo <owner>/<repo> \
-  --signer-workflow <owner>/<repo>/.github/workflows/reusable-chart-release.yml
+  --repo <owner>/<repo> --cert-identity "$identity" \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 Nothing verifies the chart for you. The admission policy checks images, not charts; `helm install --verify` checks a PGP provenance file, not a cosign signature; and the deploy workflow installs the checked-out chart, not the published one. Whoever installs the published chart, by hand or through a GitOps tool, runs the check above first (Argo CD, for one, does not verify cosign signatures on Helm charts).
