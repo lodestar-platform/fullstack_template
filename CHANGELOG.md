@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Fixed
+
+- **`scripts/kind-deploy.sh` ends its port-forward:** the kill reached only the shell around `kubectl`, so each run on a local kind cluster left one `kubectl port-forward` running.
+
 ## [6.0.0] — 2026-12-27
 
 ### Added

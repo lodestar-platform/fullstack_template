@@ -318,6 +318,23 @@ def oci_platform(machine: str) -> str:
     return f"linux/{arch}"
 
 
+COPY_ATTEMPTS = 3
+
+
+def _copy_from_node(node_file: str, host_file: str) -> None:
+    """``docker cp`` out of the node, compared by size: ``docker load`` has failed on GitHub's
+    runners as if the file were cut off ("unexpected EOF"; "blobs/json: no such file", when the
+    manifest at its end is missing), while the copy had ended with 0. A short copy is made again."""
+    size = int(docker("exec", NODE, "stat", "-c", "%s", node_file))
+    for attempt in range(1, COPY_ATTEMPTS + 1):
+        docker("cp", f"{NODE}:{node_file}", host_file)
+        copied = Path(host_file).stat().st_size
+        if copied == size:
+            return
+        print(f"docker cp gave {copied} of {size} bytes (attempt {attempt} of {COPY_ATTEMPTS})")
+    pytest.fail(f"docker cp gave {copied} of {size} bytes, {COPY_ATTEMPTS} times")
+
+
 def push_from_node(image: str, ref: str) -> None:
     """An image the node's containerd holds (one kind loaded) pushed to fst-registry as ``ref``
     (127.0.0.1:<port>/<repository>:<tag>), with a label of its own: the node then holds nothing
@@ -348,7 +365,7 @@ def push_from_node(image: str, ref: str) -> None:
         )
         with tempfile.TemporaryDirectory() as tmp:
             host_file = f"{tmp}/image.tar"
-            docker("cp", f"{NODE}:{node_file}", host_file)
+            _copy_from_node(node_file, host_file)
             docker("load", "--quiet", "--input", host_file)
     finally:
         docker("exec", NODE, "rm", "-f", node_file, check=False)

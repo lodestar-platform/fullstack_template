@@ -432,7 +432,8 @@ ok "helm status"
 kcs -n "${NAMESPACE}" logs "deployment/${fullname}-backend" --tail 1 "${as_deployer[@]}" >/dev/null
 ok "pods/log"
 : >"${WORK}/pf.log" # the background child opens it later than the first read can come
-kc -n "${NAMESPACE}" port-forward "svc/${fullname}-backend" ":${backend_port}" "${as_deployer[@]}" >"${WORK}/pf.log" 2>&1 &
+# Not through kc: $! would be the shell that runs the function, and the kill below would leave kubectl running.
+kubectl --context "${CONTEXT}" -n "${NAMESPACE}" port-forward "svc/${fullname}-backend" ":${backend_port}" "${as_deployer[@]}" >"${WORK}/pf.log" 2>&1 &
 pf_pid=$!
 port=""
 for _ in $(seq 50); do

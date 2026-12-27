@@ -40,6 +40,7 @@ case "$1 $2" in
     case "$3" in
       uname) echo x86_64 ;;
       rm) rm -f "$(node "$5")" ;;
+      stat) wc -c < "$(node "$6")" ;;
       ctr)
         args=("$@")
         # `... images export --platform P <out> <image>`: the output is the last but one argument.
@@ -55,7 +56,13 @@ esac
 case "$1" in
   cp)
     [ "${FAKE_FAIL:-}" = cp ] && { echo "cp failed" >&2; exit 1; }
-    cp "$(node "${2#*:}")" "$3" ;;
+    # The first FAKE_SHORT copies lose their end, and docker still exits 0.
+    n=$(grep -c '^cp ' "$FAKE_STATE/calls")
+    if [ "$n" -le "${FAKE_SHORT:-0}" ]; then
+      head -c 1000000 "$(node "${2#*:}")" > "$3"
+    else
+      cp "$(node "${2#*:}")" "$3"
+    fi ;;
   load)
     [ "${FAKE_FAIL:-}" = load ] && { echo "load failed" >&2; exit 1; }
     while [ $# -gt 0 ]; do
@@ -82,6 +89,7 @@ def _fake_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_STATE", str(state))
     monkeypatch.delenv("FAKE_FAIL", raising=False)
+    monkeypatch.delenv("FAKE_SHORT", raising=False)
     return state
 
 
@@ -150,3 +158,26 @@ def test_a_failing_copy_fails_the_helper_and_cleans_the_node(
     assert not any(c[0] == "load" for c in calls)
     (node_file,) = _exported(calls)
     assert not (state / "node" / node_file.lstrip("/")).exists()
+
+
+def test_a_copy_that_lost_its_end_is_made_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = _fake_docker(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_SHORT", "2")
+    push_from_node("docker.io/x/y:1", "127.0.0.1:5000/y:1")
+    calls = _calls(state)
+    assert [c[0] for c in calls if c[0] in ("cp", "load")] == ["cp", "cp", "cp", "load"]
+    exported = (state / "exported.sha").read_text(encoding="utf-8")
+    assert (state / "loaded.sha").read_text(encoding="utf-8") == exported
+    assert "1000000 of 1500000 bytes (attempt 2 of 3)" in capsys.readouterr().out
+
+
+def test_a_copy_that_always_loses_its_end_fails_with_both_sizes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _fake_docker(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_SHORT", "9")
+    with pytest.raises(pytest.fail.Exception, match="1000000 of 1500000 bytes"):
+        push_from_node("docker.io/x/y:1", "127.0.0.1:5000/y:1")
+    assert not any(c[0] == "load" for c in _calls(state))
