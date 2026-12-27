@@ -28,6 +28,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Fixed
 
 - **A copy in the template's own organization failed two name tests** on its organization's and its own name: the team in `.github/CODEOWNERS` and the links of `.github/ISSUE_TEMPLATE/config.yml`. An adopted copy may now name its own repository and its own owner's teams. **When adopting:** take the two tests.
+- **A new project's secret scan failed** on a docs path in `tests/backend/api/test_docs_page.py`, a false alarm that the template accepted by a commit that a copy does not have. The test now holds the path in a variable.
 
 ## [5.2.0] — 2026-12-26
 

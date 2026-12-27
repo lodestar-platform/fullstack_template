@@ -75,11 +75,12 @@ async def test_the_init_script_points_at_the_openapi_document() -> None:
 
 @pytest.mark.asyncio
 async def test_a_custom_docs_path_moves_both_routes() -> None:
-    page = await _get("/api-docs", API_DOCS_URL="/api-docs")
+    moved = "/api-docs"
+    page = await _get(moved, API_DOCS_URL=moved)
     assert page.status_code == HTTPStatus.OK
-    assert 'src="/api-docs/init.js"' in page.text
-    assert (await _get("/api-docs/init.js", API_DOCS_URL="/api-docs")).status_code == HTTPStatus.OK
-    assert (await _get("/api/docs", API_DOCS_URL="/api-docs")).status_code == HTTPStatus.NOT_FOUND
+    assert f'src="{moved}/init.js"' in page.text
+    assert (await _get(f"{moved}/init.js", API_DOCS_URL=moved)).status_code == HTTPStatus.OK
+    assert (await _get("/api/docs", API_DOCS_URL=moved)).status_code == HTTPStatus.NOT_FOUND
 
 
 @pytest.mark.asyncio
