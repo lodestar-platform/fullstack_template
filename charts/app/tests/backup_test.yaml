@@ -65,6 +65,7 @@ tests:
         template: postgresql-statefulset.yaml
   - it: the database admits the backup and verify jobs of its own namespace, on the database port
     template: db-network-policy.yaml
+    documentSelector: {path: metadata.name, value: svc-postgresql-access}
     asserts:
       - contains:
           path: spec.ingress

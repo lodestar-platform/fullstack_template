@@ -16,7 +16,7 @@ tests:
       - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
       - equal:
           path: spec.template.spec.securityContext
-          value: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+          value: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
 
   - it: the backend container cannot escalate, has a read-only root and drops every capability; /tmp is an emptyDir
     template: backend-deployment.yaml
@@ -35,7 +35,7 @@ tests:
       - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
       - equal:
           path: spec.template.spec.securityContext
-          value: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+          value: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
 
   - it: the frontend container cannot escalate, has a read-only root and drops every capability
     template: frontend-deployment.yaml

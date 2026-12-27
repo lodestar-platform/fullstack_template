@@ -58,4 +58,37 @@ spec:
         - protocol: TCP
           port: {{ include "chart.dbPort" . }}
 {{- end }}
+{{- if .Values.postgresql.backup.enabled }}
+---
+# The backup and verify Pods of this release: nothing connects to them, and they reach PostgreSQL and
+# DNS only (the dump goes to their volume).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "chart.fullname" . }}-pg-backup-access
+  namespace: {{ include "chart.dbNamespace" . }}
+  labels:
+{{- include "chart.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [backup, backup-verification]
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: postgresql
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ include "chart.dbPort" . }}
+{{- include "chart.dnsEgress" . | nindent 4 }}
+{{- end }}
 {{- end }}

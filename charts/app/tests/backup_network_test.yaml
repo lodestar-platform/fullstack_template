@@ -1,0 +1,76 @@
+suite: the backup Pods' NetworkPolicy, and the group each workload runs as
+release:
+  name: svc
+  namespace: app
+templates:
+  - db-network-policy.yaml
+  - pg-backup-cronjob.yaml
+  - pg-backup-verify-cronjob.yaml
+  - backend-deployment.yaml
+  - frontend-deployment.yaml
+  - migration-job.yaml
+  - configmap.yaml
+  - secret.yaml
+tests:
+  - it: the backup and verify Pods take no connection and reach only PostgreSQL and DNS
+    template: db-network-policy.yaml
+    documentSelector: {path: metadata.name, value: svc-pg-backup-access}
+    asserts:
+      - equal: {path: metadata.namespace, value: app-db}
+      - equal:
+          path: spec.podSelector
+          value:
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [backup, backup-verification]}
+            matchLabels: {app.kubernetes.io/instance: svc}
+      - equal: {path: spec.policyTypes, value: [Ingress, Egress]}
+      - notExists: {path: spec.ingress}
+      - lengthEqual: {path: spec.egress, count: 2}
+      - equal:
+          path: spec.egress[0]
+          value:
+            to:
+              - podSelector:
+                  matchLabels: {app.kubernetes.io/component: postgresql, app.kubernetes.io/instance: svc}
+            ports:
+              - {protocol: TCP, port: 5432}
+      - equal:
+          path: spec.egress[1].ports
+          value:
+            - {protocol: UDP, port: 53}
+            - {protocol: TCP, port: 53}
+  - it: without backups there is no policy for them, and PostgreSQL's stays
+    template: db-network-policy.yaml
+    set:
+      postgresql: {backup: {enabled: false}}
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: metadata.name, value: svc-postgresql-access}
+  - it: without the in-cluster database there is neither
+    template: db-network-policy.yaml
+    set:
+      postgresql: {enabled: false}
+      externalDatabase: {host: db.example.test}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: the backup job runs with the backup volume's group
+    template: pg-backup-cronjob.yaml
+    documentSelector: {path: kind, value: CronJob}
+    asserts:
+      - equal: {path: spec.jobTemplate.spec.template.spec.securityContext.runAsGroup, value: 999}
+  - it: the verify job runs with the backup volume's group
+    template: pg-backup-verify-cronjob.yaml
+    asserts:
+      - equal: {path: spec.jobTemplate.spec.template.spec.securityContext.runAsGroup, value: 999}
+  - it: the backend runs with its image's group
+    template: backend-deployment.yaml
+    asserts:
+      - equal: {path: spec.template.spec.securityContext.runAsGroup, value: 10001}
+  - it: the frontend runs with the group that owns its image's files
+    template: frontend-deployment.yaml
+    asserts:
+      - equal: {path: spec.template.spec.securityContext.runAsGroup, value: 10001}
+  - it: the migration Job runs with the backend image's group
+    template: migration-job.yaml
+    asserts:
+      - equal: {path: spec.template.spec.securityContext.runAsGroup, value: 10001}
