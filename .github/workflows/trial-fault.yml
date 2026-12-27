@@ -1,0 +1,8 @@
+name: Trial fault
+on: workflow_dispatch
+permissions: write-all
+jobs:
+  fault:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
