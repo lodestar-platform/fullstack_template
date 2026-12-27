@@ -709,6 +709,11 @@ spec:
     - Egress
 ```
 
+The admin bootstrap applies the same rule as `default-deny` in the app namespace and in the database namespace
+([Namespace bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step); `defaultDeny: false` renders none).
+The deployer's Role can change and delete these policies, as it can the chart's: the default deny protects against a
+taken-over Pod, not against a taken-over deployer.
+
 **Releases that share a namespace** (pull request previews) stay apart: every selector of the release's Pods, the ones a
 policy guards and the ones it admits, names the component and the release (`app.kubernetes.io/component` and
 `app.kubernetes.io/instance`), so one release's rules open nothing to another's Pods. `default-deny` alone selects every

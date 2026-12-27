@@ -1,0 +1,26 @@
+{{/*
+   Default deny in the app and the database namespace: no traffic in or out, until a policy of the
+   app chart allows it (charts/app/templates/network-policy.yaml and db-network-policy.yaml; the app
+   chart has no switch to turn them off). In the app namespace it is the same as the chart's own
+   default-deny, so it adds nothing while a release is installed, and keeps an empty namespace closed.
+   It needs the chart of template release
+   6.0.0 or later: an older one allows the backup jobs nothing. defaultDeny:
+   false renders none. The deployer can change these policies, as it can the chart's.
+*/}}
+{{- if .Values.defaultDeny }}
+{{- range (include "bootstrap.namespaces" . | fromJsonArray) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ .name }}
+  labels:
+{{- include "bootstrap.labels" $ | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+{{- end }}
+{{- end }}

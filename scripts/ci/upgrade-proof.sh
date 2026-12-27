@@ -246,11 +246,13 @@ kept() { # every namespace and volume of BEFORE is still there, by uid
   now="$(kind_release::uids)"
   ! grep -vxF -f <(printf '%s\n' "${now}") <<<"$1" || die "a namespace or volume (above) of ${NAMESPACE} was replaced"
 }
-objects() { # the objects of both namespaces, without Helm's own records
+# The objects of both namespaces, without Helm's own records and the bootstrap's default-deny, which the new release's
+# bootstrap adds and no rollback removes.
+objects() {
   local ns
   for ns in "${NAMESPACE}" "${NAMESPACE}-db"; do
     kcs -n "${ns}" get deployment,statefulset,service,configmap,secret,serviceaccount,pvc,networkpolicy,hpa,pdb,cronjob,role,rolebinding -o name |
-      grep -v '^secret/sh\.helm\.' | sed "s|^|${ns} |" | sort
+      grep -v -e '^secret/sh\.helm\.' -e '^networkpolicy\.networking\.k8s\.io/default-deny$' | sed "s|^|${ns} |" | sort
   done
 }
 no_leftover() { # BEFORE, when
