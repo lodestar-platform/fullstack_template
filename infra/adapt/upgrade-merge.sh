@@ -9,7 +9,8 @@
 #                    template-base and the new release
 # With template-base as the merge base, git sees only what the template changed and only what the
 # project changed. A release whose chart takes its objects from the library app-lib is merged only into a
-# project of 7.0.0 or later: an older one takes the last 7.x release first. The script touches no branch, index or file of yours: it works in temporary
+# project of 7.0.0 or later: an older one takes the last 7.x release first. The version of --old is read from its
+# .release-please-manifest.json; without it the script stops. The script touches no branch, index or file of yours: it works in temporary
 # worktrees and prints the two merges for you to run.
 #
 # Usage: upgrade-merge.sh --new REF [--old REF] [--conf FILE] [--without-tools]
@@ -109,7 +110,10 @@ new_sha="$(git rev-parse --verify --quiet "${new}^{commit}")" ||
 if [[ "$(git ls-tree --name-only "${new_sha}" charts/app/charts/)" == *charts/app/charts/app-lib-*.tgz* ]]; then
   major="$(git show "${old_sha}:.release-please-manifest.json" 2>/dev/null |
     sed -n 's/.*"\.": *"\([0-9][0-9]*\)\..*/\1/p')" || major=""
-  if [[ -n "${major}" && "${major}" -lt 7 ]]; then
+  # Every release of the template has the manifest, so without it the version is not known and nothing is safe.
+  [[ -n "${major}" ]] ||
+    die "${new##*/} takes the chart from the library app-lib, and this needs a project of 7.0.0 or later, but cannot read the version of ${old##*/} in .release-please-manifest.json: nothing was changed. Give --old the template release your project was made from, as its tag (refs/remotes/upstream/tags/v<version>)"
+  if ((major < 7)); then
     last="$(last_full 'refs/remotes/*/tags')"
     if [[ -n "${last}" ]]; then take="--new ${last}"; else take="the newest v7 release, after you fetch the template's tags"; fi
     die "${new##*/} takes the chart from the library app-lib and ${old##*/} is older than 7.0.0: nothing was changed. Take the last release with the full chart first (${take}), merge it, then run this again"

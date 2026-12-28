@@ -343,6 +343,30 @@ def test_a_project_below_7_takes_a_7_release_before_the_thin_chart(
     assert not _git(project, "status", "--porcelain")
 
 
+@pytest.mark.parametrize("manifest", [None, "{}\n"], ids=["absent", "no-version"])
+def test_an_old_release_whose_version_cannot_be_read_stops_before_the_thin_chart(
+    tmp_path: Path, thin: Path, manifest: str | None
+) -> None:
+    project = _adopt(tmp_path, thin, history=False)
+    template = tmp_path / "old"
+    _git(thin, "clone", "-q", "--shared", str(thin), str(template))
+    _git(template, "checkout", "-q", "-B", "main", "v7.0.0")
+    file = template / ".release-please-manifest.json"
+    if manifest is None:
+        file.unlink()
+    else:
+        file.write_text(manifest, encoding="utf-8")
+    _commit(template, "chore: a release without its version")
+    _git(project, "fetch", "-q", str(template), "+main:refs/heads/odd")
+
+    done = _upgrade_merge(project, "--new", f"{TAGS}/v8.0.0", "--old", "refs/heads/odd", ok=False)
+
+    assert done.returncode == 1, done.stderr
+    assert "cannot read the version of odd in .release-please-manifest.json" in done.stderr
+    assert "--old" in done.stderr
+    assert not _git(project, "branch", "--list", "template-*")
+
+
 def _edit(path: Path, old: str, new: str) -> None:
     text = path.read_text("utf-8")
     assert text.count(old) == 1, old
