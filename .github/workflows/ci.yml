@@ -123,17 +123,23 @@ jobs:
   # Blocking, always runs, and checks the template only: a copy of this tree adopted by infra/adapt/adopt.sh
   # (scripts/ci/adopted-copy.sh) passes its own suites, so an adopter's first CI run is green. In an adopted
   # repository the first step finds no template and the job succeeds at once with a notice, one short step; keep
-  # it there, since the copy's own supply-chain tests read this job. Every event runs the end-to-end adoption
-  # checks and, in the copy, the backend lint and suite (make test), the tree-wide guards (pytest -m tree_wide),
-  # the shell lint, the CI hardening lint, the chart's unit tests and lint, and the frontend's lint, types and
-  # unit tests. Main, tags and manual runs add, in the copy, the bats suites, the offline doc-link check and the
-  # docs site's resolver tests and strict build, which need more tools, a second install and the Playwright
-  # browser. No cache: every tool and package installs fresh from its pin and lock file, as in a new repository.
+  # it there, since the copy's own supply-chain tests read this job. It runs as two parts side by side, each with
+  # its own adopted copy, so a step never uses what only the other part made. Every event runs, in part "code",
+  # the end-to-end adoption checks and, in the copy, the backend lint and suite (make test), the tree-wide guards
+  # (pytest -m tree_wide), the chart's unit tests and lint and the frontend's lint, types and unit tests; in part
+  # "shell and docs", the copy's shell lint and CI hardening lint. Main, tags and manual runs add, in part "shell
+  # and docs", the copy's bats suites, the offline doc-link check and the docs site's resolver tests and strict
+  # build, which need more tools, a second install and the Playwright browser. No cache: every tool and package
+  # installs fresh from its pin and lock file, as in a new repository.
   adopted:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
     name: Adopted copy
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["code", "shell and docs"]
     permissions:
       contents: read
     steps:
@@ -175,7 +181,7 @@ jobs:
       # No placeholder left outside the exclusions, the renamed paths, modes, binaries, a no-op second run.
       # ADOPTED_COPY: the bats checks the copy adopted above (its log beside it) instead of adopting another.
       - name: The end-to-end adoption checks
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         timeout-minutes: 30
         env:
           ADOPTED_COPY: ${{ runner.temp }}/adopted
@@ -188,28 +194,28 @@ jobs:
         run: .tools/bin/uv sync --locked --python "$(command -v python)"
       # The backend lint job's targets but tools-outdated, a PyPI call.
       - name: The copy's ruff, mypy and env-docs checks
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         working-directory: ${{ runner.temp }}/adopted
         run: make ruff-format-check ruff-lint mypy-check env-docs-check
       - name: The copy's shell lint and CI hardening lint
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'shell and docs'
         working-directory: ${{ runner.temp }}/adopted
         run: |
           PATH="$PWD/.tools/bin:$PATH" bash scripts/ci/shell-lint.sh
           PATH="$PWD/.venv/bin:$PATH" bash infra/security/check-ci-hardening.sh
       - name: The copy's backend suite (unit, integration, e2e and the supply-chain tests)
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         timeout-minutes: 30
         working-directory: ${{ runner.temp }}/adopted
         run: make test
       # The tests that read every tracked file (marked tree_wide, the names check among them): the tree-wide job runs
       # them on the template, this step on the adopted tree.
       - name: The copy's tree-wide guards
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         working-directory: ${{ runner.temp }}/adopted
         run: .venv/bin/python -m pytest -p no:cacheprovider -m tree_wide
       - name: The copy's chart unit tests and lint
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         working-directory: ${{ runner.temp }}/adopted
         run: |
           make chart-unittest
@@ -217,7 +223,7 @@ jobs:
       # The static frontend can be removed: the commands of wiki/frontend-choice.md on a clone of the copy, then
       # its workflow, chart, image-matrix and script checks. An adopter's copy of this job stops at `detect`.
       - name: The copy without the static frontend
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         timeout-minutes: 15
         run: bash scripts/ci/remove-astro-check.sh "$RUNNER_TEMP/adopted"
       - id: pin
@@ -229,7 +235,7 @@ jobs:
           node-version: ${{ steps.pin.outputs.node-version }}
           package-manager-cache: false
       - name: The copy's frontend lint, types and unit tests
-        if: steps.detect.outputs.template == 'true'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         working-directory: ${{ runner.temp }}/adopted/frontend-nextjs
         run: |
           node ../scripts/ci/check-pnpm-version.mjs
@@ -239,10 +245,10 @@ jobs:
           pnpm run test
       # The tools the copy's bats suites and doc-link check run, beyond those installed above.
       - name: Install the tools for the copy's bats suites and doc links
-        if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'shell and docs' && github.event_name != 'pull_request'
         run: scripts/tools.sh install mise jq kyverno squawk oasdiff lychee
       - name: The copy's bats suites and doc links
-        if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'shell and docs' && github.event_name != 'pull_request'
         timeout-minutes: 30
         working-directory: ${{ runner.temp }}/adopted
         # The copy's backend venv first: scripts/k8s-env.sh reads services.yaml with python3 and PyYAML, and the
@@ -251,24 +257,24 @@ jobs:
           PATH="$PWD/.tools/bin:$PWD/.venv/bin:$PATH" LIB_TS=0 scripts/ci/run-bats.sh tests/scripts/ infra/security/local/tests/
           make docs-links
       - name: Install the copy's docs site
-        if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'shell and docs' && github.event_name != 'pull_request'
         working-directory: ${{ runner.temp }}/adopted/docs-site
         run: |
           node ../scripts/ci/check-pnpm-version.mjs
           pnpm install --frozen-lockfile
       - name: Install the Playwright system deps
-        if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'shell and docs' && github.event_name != 'pull_request'
         timeout-minutes: 22
         working-directory: ${{ runner.temp }}/adopted/docs-site
         run: bash "$GITHUB_WORKSPACE/scripts/ci/playwright-deps.sh"
       - name: Download the Playwright browser
-        if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'shell and docs' && github.event_name != 'pull_request'
         timeout-minutes: 5
         working-directory: ${{ runner.temp }}/adopted/docs-site
         run: bash "$GITHUB_WORKSPACE/scripts/ci/retry.sh" 2 10 130 pnpm exec playwright install chromium
       # Strict: every link into the renamed tree resolves.
       - name: The copy's docs site resolver tests and strict build
-        if: steps.detect.outputs.template == 'true' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.template == 'true' && matrix.part == 'shell and docs' && github.event_name != 'pull_request'
         timeout-minutes: 30
         working-directory: ${{ runner.temp }}/adopted/docs-site
         run: |

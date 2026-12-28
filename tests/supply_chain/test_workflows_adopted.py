@@ -4,18 +4,65 @@ in the template only."""
 from __future__ import annotations
 
 import json
+from typing import Any
 
+from tests.supply_chain._expr import condition
 from tests.supply_chain._workflows import MERGED_PR_IF, workflow
 
 JOB = workflow("ci.yml")["jobs"]["adopted"]
 STEPS = JOB["steps"]
 TEXT = json.dumps(JOB)
 TEMPLATE = "steps.detect.outputs.template == 'true'"
-OFF_PULL_REQUESTS = f"{TEMPLATE} && github.event_name != 'pull_request'"
+CODE = f"{TEMPLATE} && matrix.part == 'code'"
+SHELL = f"{TEMPLATE} && matrix.part == 'shell and docs'"
+OFF_PULL_REQUESTS = f"{SHELL} && github.event_name != 'pull_request'"
+CONDITIONS = (TEMPLATE, CODE, SHELL, OFF_PULL_REQUESTS)
+PARTS = ["code", "shell and docs"]
+# The steps both parts run (by id, name or action): each needs its own checkout, tools and copy.
+SHARED = [
+    "actions/checkout",
+    "detect",
+    "actions/setup-python",
+    "Install the pinned tools",
+    "Install this tree's backend from its lock",
+    "Adopt a copy",
+    "Install the copy's backend from its lock",
+    "pin",
+    "actions/setup-node",
+]
 
 
 def _runs() -> str:
     return "\n".join(s.get("run", "") for s in STEPS)
+
+
+def _key(step: dict[str, Any]) -> str:
+    return str(step.get("id") or step.get("name") or step["uses"].split("@")[0])
+
+
+def _ran(part: str, event: str = "push", template: str = "true") -> list[str]:
+    context = {
+        "steps": {"detect": {"outputs": {"template": template}}},
+        "matrix": {"part": part},
+        "github": {"event_name": event},
+    }
+    return [_key(s) for s in STEPS if condition(s.get("if"), context)]
+
+
+def test_the_two_parts_run_side_by_side_and_neither_cancels_the_other() -> None:
+    assert JOB["strategy"] == {"fail-fast": False, "matrix": {"part": PARTS}}
+
+
+def test_every_step_runs_in_exactly_one_part_but_the_shared_set_up() -> None:
+    code, shell = (_ran(part) for part in PARTS)
+    every = [_key(s) for s in STEPS]
+    assert len(every) == len(set(every)), every
+    assert [k for k in every if k in code and k in shell] == SHARED
+    assert [k for k in every if k not in code and k not in shell] == []
+    assert "The end-to-end adoption checks" in code
+    assert "The copy's bats suites and doc links" in shell
+    for part in PARTS:  # outside the template both parts pass at once
+        assert _ran(part, template="false") == ["actions/checkout", "detect"]
 
 
 def test_it_always_runs_behind_the_gate_with_a_read_only_token_and_its_own_budget() -> None:
@@ -43,10 +90,8 @@ def test_the_template_is_detected_first_and_every_later_step_runs_only_there() -
     assert 'grep -qx "name: your-""service-name" project.yaml' in detect["run"]
     assert "-e .template-version" in detect["run"]
     assert "::notice::not the template" in detect["run"]
-    assert all(s["if"] in (TEMPLATE, OFF_PULL_REQUESTS) for s in STEPS[2:]), [
-        s.get("name") or s.get("uses")
-        for s in STEPS[2:]
-        if s.get("if") not in (TEMPLATE, OFF_PULL_REQUESTS)
+    assert all(s["if"] in CONDITIONS for s in STEPS[2:]), [
+        _key(s) for s in STEPS[2:] if s.get("if") not in CONDITIONS
     ]
 
 
@@ -80,7 +125,7 @@ def test_the_copy_is_adopted_with_the_tools_and_a_ruff_and_runs_its_suites() -> 
 
 def test_the_copy_runs_the_shell_and_hardening_lints_on_every_event() -> None:
     step = next(s for s in STEPS if s.get("name") == "The copy's shell lint and CI hardening lint")
-    assert step["if"] == TEMPLATE
+    assert step["if"] == SHELL
     assert step["working-directory"] == "${{ runner.temp }}/adopted"
     assert "bash scripts/ci/shell-lint.sh" in step["run"]
     assert "bash infra/security/check-ci-hardening.sh" in step["run"]
@@ -88,7 +133,7 @@ def test_the_copy_runs_the_shell_and_hardening_lints_on_every_event() -> None:
 
 def test_the_copy_runs_the_tree_wide_guards_on_every_event() -> None:
     step = next(s for s in STEPS if s.get("name") == "The copy's tree-wide guards")
-    assert step["if"] == TEMPLATE
+    assert step["if"] == CODE
     assert step["working-directory"] == "${{ runner.temp }}/adopted"
     assert "continue-on-error" not in step
     assert step["run"] == ".venv/bin/python -m pytest -p no:cacheprovider -m tree_wide"
@@ -127,7 +172,7 @@ def test_the_docs_site_runs_off_pull_requests_only() -> None:
         )
     ]
     rest = [s for s in STEPS[2:] if s not in off]
-    assert all(s["if"] == TEMPLATE for s in rest)
+    assert all(s["if"] in (TEMPLATE, CODE, SHELL) for s in rest)
 
 
 def test_a_step_that_pipes_fails_on_the_first_failing_command() -> None:

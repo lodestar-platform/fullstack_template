@@ -45,7 +45,7 @@ flowchart LR
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | pull request, push to `main` and `v*`, manual | The quality gate. Jobs: `changes` (path filter for the two jobs below that have one), `shared` (the [shared CI](#the-shared-ci)), `renovate`, `tree-wide` (`pytest -m tree_wide`), `adopted` (an adopted copy's own suites, [The adopted copy](#the-adopted-copy)), `local-loop` (the documented local loop on kind), and the `CI OK` gate |
+| [`ci.yml`](../.github/workflows/ci.yml) | pull request, push to `main` and `v*`, manual | The quality gate. Jobs: `changes` (path filter for the two jobs below that have one), `shared` (the [shared CI](#the-shared-ci)), `renovate`, `tree-wide` (`pytest -m tree_wide`), `adopted` (an adopted copy's own suites, in two parts, [The adopted copy](#the-adopted-copy)), `local-loop` (the documented local loop on kind), and the `CI OK` gate |
 | [`reusable-docs-site.yml`](../.github/workflows/reusable-docs-site.yml) | called by `docs-site` | `build`: the documentation site's resolver tests, strict build, axe scan and the Pages artifact. See [Documentation site](#documentation-site) |
 | [`docs-site.yml`](../.github/workflows/docs-site.yml) | push to `main` that changes the site's inputs; manual | `pages` (is Pages on, with Source: GitHub Actions?), `build`, then `deploy` to GitHub Pages. See [Documentation site](#documentation-site) |
 | [`reusable-local-loop.yml`](../.github/workflows/reusable-local-loop.yml) | called by `ci` (behind the `loop` filter) and the weekly run | `local-loop`: [`scripts/ci/local-loop-check.sh`](../scripts/ci/local-loop-check.sh), the documented local loop on a kind cluster of its own; the step logs are an artifact when it fails ([runbook](./operations-runbook.md#local-loop-check)) |
@@ -107,13 +107,14 @@ scripts/ci-replay.sh plan --base REF      # against another commit
 `plan` prints one line per job in `ci.yml`'s order, so you know before you push which jobs GitHub starts and which of them `act` could replay on your computer. It starts no container and pulls no image. `act`'s dry run judges every condition on a copy of `ci.yml` whose steps are emptied and whose `changes` job holds the answers of [`scripts/ci/changes.sh`](../scripts/ci/changes.sh) for your change; both files are read from a throwaway clone at the merge commit of the base and `HEAD` (what GitHub checks out for a pull request), so uncommitted changes are not in the plan (it says so). `plan` runs the `scripts/ci/changes.sh` and `scripts/lib/common.sh` of that clone on your computer, with your rights; when one of them is neither the base's version nor this tool's own copy, it stops with exit 2 and the file's name (read the file, then run again with `--trust-head`; `plan` and `run` take the option, and `make` passes it in `ARGS`). A job of a reusable workflow is `caller/job`; a matrix leg ends in its first matrix value.
 
 ```text
-JOB                     REPLAY   WHY
-changes                 no       answered by scripts/ci/changes.sh, not run
-shared                  no       not replayed: runs in pipelines
-tree-wide               yes      always
-adopted                 yes      always
-renovate                skipped  needs.changes.outputs.renovate == 'true'
-ci-ok                   no       only sums up the other jobs
+JOB                       REPLAY   WHY
+changes                   no       answered by scripts/ci/changes.sh, not run
+shared                    no       not replayed: runs in pipelines
+tree-wide                 yes      always
+adopted (code)            yes      always
+adopted (shell and docs)  yes      always
+renovate                  skipped  needs.changes.outputs.renovate == 'true'
+ci-ok                     no       only sums up the other jobs
 ```
 
 - `yes`: a replay can run it; WHY names the path filters that chose it, or `always`.
@@ -498,23 +499,30 @@ python3 scripts/release/cut_changelog.py --version <X.Y.Z> --date <YYYY-MM-DD> C
 The `adopted` job of `ci.yml` (`Adopted copy`, behind `CI OK`, on every event) proves that a repository made from this
 template passes its own suites. It checks the template only: its first step looks for the template's placeholder
 package, and in an adopted repository every later step is skipped, so the job succeeds at once with a notice, one
-short step. Keep it there: the copy's own supply-chain tests read the job. In the template the job installs the
-checkout's backend from its lock.
+short step. Keep it there: the copy's own supply-chain tests read the job.
+
+The job runs as two parts side by side (a matrix, `fail-fast: false`), and `CI OK` needs both. `code` runs the
+end-to-end adoption test and the copy's backend, tree-wide, chart, frontend and no-static-frontend checks;
+`shell and docs` runs the copy's shell and hardening lints, its bats suites and doc links, and its docs site. Each
+part adopts its own copy and installs what it needs; a failure in one leaves the other running. To replay one part:
+`scripts/ci-replay.sh run adopted --matrix 'part:code'`.
+
+In the template each part installs the checkout's backend from its lock.
 [`scripts/ci/adopted-copy.sh`](../scripts/ci/adopted-copy.sh) copies the checkout to `$RUNNER_TEMP/adopted` and runs
 `infra/adapt/adopt.sh` on it with a test identity and every optional value set
 ([Adaptation](./adaptation.md#what-the-adapters-stamp-and-what-they-leave)). The two commits
 ignore the runner's or the user's git settings (no signing, no hooks, a fixed author). After a failure the half-made copy
 stays for reading and the script says where; the next run needs an empty folder. The end-to-end
-adoption test (`tests/scripts/adopt-e2e.bats`) then checks that copy, and in the copy the job installs the backend
-from its lock (`uv sync --locked`) and runs the copy's own suites, the
-tree-wide guards (`pytest -m tree_wide`, the names check among them) included. Then
+adoption test (`tests/scripts/adopt-e2e.bats`, part `code`) then checks that copy, and in the copy each part installs
+the backend from its lock (`uv sync --locked`) and runs its share of the copy's own suites, the
+tree-wide guards (`pytest -m tree_wide`, the names check among them) included. In part `code`,
 [`scripts/ci/remove-astro-check.sh`](../scripts/ci/remove-astro-check.sh) runs the commands of
 [Removing Astro](./frontend-choice.md#removing-astro) on a clone of the copy and repeats the workflow, chart,
 image-matrix and script checks there. Which suites run on a pull request, and
 which only on a push to `main`, a `v*` tag or a manual run, is stated once, in the comment above the
 [`adopted` job](../.github/workflows/ci.yml). The job has `contents: read`, reads no secret and uses no cache: every tool and
 package installs from its pin and lock, as in a new repository. Its budget (`timeout-minutes` on the job) is sized
-from a replay of its steps on a fresh clone, with headroom for a slower hosted runner.
+from a replay of its steps on a fresh clone, with headroom for a slower hosted runner; each part has that budget.
 
 ## Caches
 
