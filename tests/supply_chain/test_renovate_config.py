@@ -290,7 +290,7 @@ def test_each_signed_chart_gets_its_own_pull_request_at_once() -> None:
     rules = renovate()["packageRules"]
     [rule] = [r for r in rules if r.get("matchManagers") == ["helmv3"]]
     # By the chart's name below any owner, as for the shared CI's repository.
-    packages = {p.name.rsplit("-", 1)[0] for p in ROOT.glob("*/**/charts/*.tgz")}
+    packages = {re.split(r"-(?=\d+\.)", p.name)[0] for p in ROOT.glob("*/**/charts/*.tgz")}
     assert set(rule["matchPackageNames"]) == {f"**/charts/{name}" for name in packages}
     assert rule["groupName"] is None
     assert rule["minimumReleaseAge"] is None
