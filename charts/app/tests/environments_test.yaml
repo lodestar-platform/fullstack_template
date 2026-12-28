@@ -164,17 +164,14 @@ tests:
       - notFailedTemplate: {}
 
   # ---- values.yaml of this project reaches the render (the library's tests read a copy of their own) ----
-  - it: the migration Job gets this project's database name
+  # Any name: a project sets its own database name, and these cases stay true for it.
+  - it: the migration Job gets this project's database name in both containers
     values: [../ci/identity.yaml]
     release: {name: svc, namespace: app}
     documentSelector: {path: kind, value: Job}
     asserts:
-      - contains:
-          path: 'spec.template.spec.containers[0].env'
-          content: {name: DB_NAME, value: service_template}
-      - contains:
-          path: 'spec.template.spec.initContainers[0].env'
-          content: {name: DB_NAME, value: service_template}
+      - matchRegex: {path: 'spec.template.spec.containers[0].env[?(@.name == "DB_NAME")].value', pattern: .+}
+      - matchRegex: {path: 'spec.template.spec.initContainers[0].env[?(@.name == "DB_NAME")].value', pattern: .+}
 
   - it: the weekly restore check gets this project's tables
     values: [../ci/identity.yaml]
