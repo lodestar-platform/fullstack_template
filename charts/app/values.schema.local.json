@@ -1,0 +1,4 @@
+{
+  "$comment": "What this project adds to or changes in the library's schema, as a schema laid over it: maps merge key by key, anything else replaces. Then run scripts/chart_schema.py generate charts/app.",
+  "properties": {}
+}

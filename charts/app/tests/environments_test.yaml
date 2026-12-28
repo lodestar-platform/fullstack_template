@@ -1,0 +1,164 @@
+# What this project's own values.<env>.yaml files yield. The library tests its templates with values of its
+# own; only these cases read the files of this project.
+suite: the environments' own values files
+release:
+  name: myservice
+  namespace: myservice-dev
+templates:
+  - app.yaml
+tests:
+  - it: dev renders the app ExternalSecret and the database's, from the environment's SecretStore and its keys
+    values: [../values.dev.yaml]
+    asserts:
+      - hasDocuments: {count: 0, filterAware: true}
+        documentSelector: {path: '$[?(@.kind == "Secret" && @.metadata.name == "myservice-secret")]', skipEmptyTemplates: true}
+      - hasDocuments: {count: 2, filterAware: true}
+        documentSelector: {path: kind, value: ExternalSecret, matchMany: true, skipEmptyTemplates: true}
+      - isKind: {of: ExternalSecret}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: apiVersion, value: external-secrets.io/v1}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: metadata.namespace, value: myservice-dev}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: spec.secretStoreRef, value: {name: your-secret-store, kind: SecretStore}}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: spec.target, value: {name: myservice-secret, creationPolicy: Owner}}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - lengthEqual: {path: spec.data, count: 3}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[0].secretKey', value: DB_PASSWORD}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[0].remoteRef.key', pattern: '^[a-z0-9-]+-dev-db-password$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[1].secretKey', value: DB_USER}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[1].remoteRef.key', pattern: '^[a-z0-9-]+-dev-db-user$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[2].secretKey', value: STATS_PASS}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[2].remoteRef.key', pattern: '^[a-z0-9-]+-dev-stats-pass$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: metadata.namespace, value: myservice-dev-db}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+      - equal: {path: spec.target, value: {name: myservice-db-password, creationPolicy: Owner}}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+      - lengthEqual: {path: spec.data, count: 1}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+      - equal: {path: 'spec.data[0].secretKey', value: password}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+      - matchRegex: {path: 'spec.data[0].remoteRef.key', pattern: '^[a-z0-9-]+-dev-db-password$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+
+  - it: qa reads only qa's keys
+    release: {namespace: myservice-qa}
+    values: [../values.qa.yaml]
+    asserts:
+      - hasDocuments: {count: 2, filterAware: true}
+        documentSelector: {path: kind, value: ExternalSecret, matchMany: true, skipEmptyTemplates: true}
+      - equal: {path: spec.secretStoreRef, value: {name: your-secret-store, kind: SecretStore}}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - lengthEqual: {path: spec.data, count: 3}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[0].secretKey', value: DB_PASSWORD}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[0].remoteRef.key', pattern: '^[a-z0-9-]+-qa-db-password$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[1].secretKey', value: DB_USER}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[1].remoteRef.key', pattern: '^[a-z0-9-]+-qa-db-user$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[2].secretKey', value: STATS_PASS}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[2].remoteRef.key', pattern: '^[a-z0-9-]+-qa-stats-pass$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - lengthEqual: {path: spec.data, count: 1}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+      - equal: {path: 'spec.data[0].secretKey', value: password}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+      - matchRegex: {path: 'spec.data[0].remoteRef.key', pattern: '^[a-z0-9-]+-qa-db-password$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+
+  - it: production renders exactly one ExternalSecret (a managed database), with production's keys
+    release: {namespace: myservice-prod}
+    values: [../values.prod.yaml]
+    asserts:
+      - hasDocuments: {count: 0, filterAware: true}
+        documentSelector: {path: '$[?(@.kind == "Secret" && @.metadata.name == "myservice-secret")]', skipEmptyTemplates: true}
+      - hasDocuments: {count: 1, filterAware: true}
+        documentSelector: {path: kind, value: ExternalSecret, matchMany: true, skipEmptyTemplates: true}
+      - equal: {path: metadata.namespace, value: myservice-prod}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: spec.secretStoreRef, value: {name: your-secret-store, kind: SecretStore}}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - lengthEqual: {path: spec.data, count: 3}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[0].secretKey', value: DB_PASSWORD}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[0].remoteRef.key', pattern: '^[a-z0-9-]+-prod-db-password$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[1].secretKey', value: DB_USER}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[1].remoteRef.key', pattern: '^[a-z0-9-]+-prod-db-user$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - equal: {path: 'spec.data[2].secretKey', value: STATS_PASS}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+      - matchRegex: {path: 'spec.data[2].remoteRef.key', pattern: '^[a-z0-9-]+-prod-stats-pass$'}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-secret")]'}
+
+  - it: local keeps the chart's own Secret
+    release: {namespace: myservice-local}
+    values: [../values.local.yaml]
+    set: {secrets: {dbPassword: not-a-real-password, statsPass: not-a-real-password}}
+    asserts:
+      - hasDocuments: {count: 0, filterAware: true}
+        documentSelector: {path: kind, value: ExternalSecret, matchMany: true, skipEmptyTemplates: true}
+      - hasDocuments: {count: 1, filterAware: true}
+        documentSelector: {path: '$[?(@.kind == "Secret" && @.metadata.name == "myservice-secret")]'}
+
+  - it: previews keep the Secrets the preview bootstrap creates
+    release: {namespace: myservice-preview}
+    values: [../values.preview.yaml]
+    asserts:
+      - hasDocuments: {count: 0, filterAware: true}
+        documentSelector: {path: kind, value: ExternalSecret, matchMany: true, skipEmptyTemplates: true}
+      - hasDocuments: {count: 0, filterAware: true}
+        documentSelector: {path: '$[?(@.kind == "Secret" && @.metadata.name == "myservice-secret")]', skipEmptyTemplates: true}
+      # The render is there: the absences above are not empty ones.
+      - isKind: {of: Deployment}
+        documentSelector: {path: '$[?(@.kind == "Deployment" && @.metadata.name == "myservice-backend")]'}
+
+  - it: the production rules do not apply elsewhere - values.local.yaml (no digest, in-cluster database, AUTH_MODE none, one replica) renders
+    release: {name: svc, namespace: app}
+    set: {secrets: {dbPassword: not-a-real-password}}
+    values: [../ci/identity.yaml, ../values.local.yaml]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: values.prod.yaml leaves the secret values empty and renders no app Secret
+    release: {name: svc, namespace: app}
+    documentSelector: {path: '$[?(@.kind == "Secret" && @.metadata.name == "svc-secret")]', skipEmptyTemplates: true}
+    values: [../ci/identity.yaml, ../values.prod.yaml]
+    set: {secrets: {dbPassword: ""}}
+    asserts:
+      - hasDocuments: {count: 0, filterAware: true}
+
+  - it: the schema accepts dev
+    release: {name: svc, namespace: app}
+    values: [../ci/identity.yaml, ../values.local.yaml]
+    set: {environment: dev}
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: the schema accepts local
+    release: {name: svc, namespace: app}
+    set: {secrets: {dbPassword: not-a-real-password}}
+    values: [../ci/identity.yaml, ../values.local.yaml]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: the schema accepts production (with the production values)
+    release: {name: svc, namespace: app}
+    values: [../ci/identity.yaml, ../values.prod.yaml]
+    set: {secrets: {dbPassword: ""}}
+    asserts:
+      - notFailedTemplate: {}

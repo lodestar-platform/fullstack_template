@@ -17,3 +17,7 @@ keywords:
   - fastapi
   - nextjs
   - postgresql
+# The standard objects come from the library chart app-lib, by exact version. Its package is committed
+# below charts/, so a render needs no network.
+dependencies:
+  - {name: app-lib, version: 0.0.0, repository: "oci://ghcr.io/lodestar-platform/charts"}
