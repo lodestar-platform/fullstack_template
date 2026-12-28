@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The shared CI is v1.4.0: only signed chart libraries are accepted.** A chart dependency from `https://` or `file://`, an unpacked subchart and other files below `charts/` are refused. **When adopting:** `.github/allowed-actions.txt` has a new line; run `scripts/github-settings.sh --apply`, or GitHub refuses the new action.
+
 ## [7.0.0] — 2026-12-28
 
 ### Added
