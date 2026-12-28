@@ -233,7 +233,7 @@ def test_the_node_cap_covers_every_manager_that_tracks_node_and_follows_the_pin(
     assert re.search(cap[1], f"{major}.1.2")
     assert re.search(cap[1], f"{major}.1.2-trixie-slim")
     assert not re.search(cap[1], f"{int(major) + 1}.0.0")
-    # nodejs.org's release list (the node-version datasource: mise.toml, .nvmrc, .node-version) writes v26.1.2.
+    # nodejs.org's release list (mise.toml, .nvmrc, .node-version) writes v26.1.2.
     assert re.search(cap[1], f"v{major}.1.2")
     assert not re.search(cap[1], f"v{int(major) + 1}.0.0")
 
