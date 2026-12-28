@@ -48,16 +48,11 @@ def test_renders_mixed_case_and_dots() -> None:
     r = render("Acme-Corp/Pay.ments_svc")
     assert r.returncode == 0, r.stderr
     verify = next(d for d in docs(r.stdout) if d["kind"] == "ImageValidatingPolicy")
-    platform, own = (a["cosign"]["keyless"] for a in verify["spec"]["attestors"])
+    (platform,) = (a["cosign"]["keyless"] for a in verify["spec"]["attestors"])
     assert verify["spec"]["matchImageReferences"] == [{"glob": "ghcr.io/acme-corp/pay.ments_svc/*"}]
-    for keyless in (platform, own):
-        assert keyless["additionalExtensions"] == {
-            "githubWorkflowRepository": "Acme-Corp/Pay.ments_svc"
-        }
-    assert own["identities"][0]["subjectRegExp"] == (
-        r"^https://github\.com/Acme-Corp/Pay\.ments_svc/\.github/workflows/reusable-build\.yml"
-        r"@refs/(heads/main|tags/v[^/]+)$"
-    )
+    assert platform["additionalExtensions"] == {
+        "githubWorkflowRepository": "Acme-Corp/Pay.ments_svc"
+    }
     assert platform["identities"][0]["subjectRegExp"].startswith(
         rf"^https://github\.com/{SHARED}/\.github/workflows/reusable-build-sign-attest\.yml@refs/tags/v"
     )

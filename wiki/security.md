@@ -621,7 +621,7 @@ verifier must check it: `--certificate-github-workflow-repository` above, `--rep
 
 Images released before the change-over to the shared build are signed by
 `https://github.com/<owner>/<repo>/.github/workflows/reusable-build.yml@<ref>`; verify those with
-that identity.
+that identity. The admission policy refuses them.
 
 **Private repositories.** The shared build releases nothing for a private repository unless the
 variable `ATTESTATIONS_ENABLED` is `true`, which needs GitHub Enterprise Cloud. Signing writes the

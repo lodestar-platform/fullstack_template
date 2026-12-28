@@ -21,7 +21,6 @@ expected() {
   local f c
   for f in kyverno-verify-images.yaml kyverno-deny-image-aliases.yaml; do
     c="$(<"${POL}/${f}")"
-    c="${c//'github\.com/<Owner>/<Repo>/'/'github\.com/My-Org/Re\.po-x/'}"
     c="${c//'?/<owner>/<repo>/'/'?/my-org/re\.po-x/'}"
     c="${c//'<Owner>/<Repo>'/My-Org/Re.po-x}"
     c="${c//'<owner>/<repo>'/my-org/re.po-x}"
@@ -60,9 +59,9 @@ expected() {
   run ! grep -Eq '<([Oo]wner|[Rr]epo|shared-ci|shared-owner)>' <<<"${output}"
 }
 
-@test "the dot is escaped in the subject regexp and the case is kept" {
+@test "the subject regexp is the shared build's alone and the claim keeps the case" {
   run bash "${SCRIPT}" "${SLUG}"
-  grep -qF "subjectRegExp: ^https://github\\.com/My-Org/Re\\.po-x/" <<<"${output}"
+  [ "$(grep -c 'subjectRegExp:' <<<"${output}")" -eq 1 ]
   grep -qF "subjectRegExp: ^https://github\\.com/${SHARED}/\\.github/workflows/reusable-build-sign-attest\\.yml@refs/tags/v" <<<"${output}"
   grep -qF 'githubWorkflowRepository: My-Org/Re.po-x' <<<"${output}"
 }

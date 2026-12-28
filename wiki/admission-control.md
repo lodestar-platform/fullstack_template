@@ -64,13 +64,17 @@ no port):
   image verifies; an image that does not verify is denied. `verifyDigest` and `required` are on.
 - The checks cover containers, init containers and ephemeral containers (`kubectl debug`).
 
-**The repository's earlier build (temporary).** An image with a signature and a provenance by this
-repository's own `reusable-build.yml` at `main` or a `v*` tag is admitted too, with nothing more, so
-what was released before the change-over still starts, also on a rollback. A later major release of
-the template drops it; until you no longer run or roll back to such an image, keep it.
+**No other signer.** An image signed by this repository's own earlier `reusable-build.yml`, which
+release 6.0.0 removed, is refused, also on a rollback and when a Pod of a running image restarts.
 
-**Upgrading a cluster.** Apply the new policy **before** the first release of the shared build is
-deployed: the old policy refuses its images. The policy keeps its name, so the apply replaces it.
+**Upgrading a cluster.** Before you apply the policy, every running image and every one that you may
+roll back to must be built by release 6.0.0 or later: [check each](./security.md#verifying-an-image).
+The policy keeps its name, so the apply replaces it.
+
+A cluster whose policy is older than release 6.0.0 needs a step in between: that policy refuses the
+shared build's images, and this one refuses all older ones. First render and apply the policy of a
+6.x release, which admits both signers. Then deploy images of the shared build, and apply this policy
+last.
 
 The signature policy matches the image string literally. A spelling such as `ghcr.io:443/...` or
 `GHCR.io/...` pulls the same artifact but is not matched, so the alias policy denies any container
@@ -85,9 +89,8 @@ For public repositories only: GitHub signs the statements of a private repositor
 Sigstore instance, which writes nothing to the public log that the policy asks for, so it refuses
 every such image of the shared build.
 
-The policy is what the shared CI's generator writes (`--profile production --accept-own-signer`);
-only its name and the placeholders differ. When the profile of `project.yaml` changes, the policy must
-change with it.
+The policy is what the shared CI's generator writes (`--profile production`); only its name and the
+placeholders differ. When the profile of `project.yaml` changes, the policy must change with it.
 
 The policies use Kyverno's `ImageValidatingPolicy` and `ValidatingPolicy`, not the older
 `ClusterPolicy` `verifyImages` rule. GitHub stores the provenance as a Sigstore bundle attached to
@@ -165,7 +168,7 @@ closed and do registry lookups. No policy or `failurePolicy` changes for this.
 `tools/pins.tsv` (`kyverno-chart`, a data row, admission controller only, images by digest:
 [`kyverno-values.yaml`](../deploy/policies/test/kyverno-values.yaml)) and applies the policy's kind
 variant, [`kyverno-verify-images-kind.yaml`](../deploy/policies/test/kyverno-verify-images-kind.yaml).
-A test keeps the variant equal to the policy except for the attestors (one ephemeral cosign key for both, no
+A test keeps the variant equal to the policy except for the attestor (an ephemeral cosign key, no
 transparency log), the image glob (the test's registry) and the scope (the test's namespace only).
 The keys are generated in a temporary directory and the images live in a throwaway TLS registry; the
 test removes everything it created. The registry is TLS, not plain HTTP, because Kyverno 1.20.0 fetched an
@@ -173,14 +176,13 @@ image's signature and attestation referrers over https even with insecure regist
 
 Proven there, with the policy's own validations:
 
-- A Pod and a Deployment (the autogen rule) whose image is signed and carries a SLSA provenance
-  attestation are admitted and run, and the image is rewritten to the verified digest (`mutateDigest`).
+- A Pod and a Deployment (the autogen rule) whose image, named `backend`, is signed and carries the
+  provenance, the SBOM and the four statements of the profile `production` are admitted and run, and
+  the image is rewritten to the verified digest (`mutateDigest`).
 - Denied, each with the policy's own message: an unsigned image (as a Pod and as a Deployment), a
-  signed image with no provenance attestation, and an image signed and attested with another key.
+  signed image with no provenance attestation, one without the vulnerability-scan statement, one whose
+  statement says `failed`, and an image signed and attested with another key.
 - An unsigned image outside the glob is admitted untouched: the scope works, not a deny-all.
-
-Because one key stands for both signers, what the test admits passes as the repository's own signer;
-that an image of the shared build passes with its statements is proven in the shared CI's repository.
 
 Not proven on kind: the keyless identity (the workflow's certificate, the issuer, the repository
 claim), the Rekor entry and GitHub's provenance bundle, which need a real OIDC token and the public
