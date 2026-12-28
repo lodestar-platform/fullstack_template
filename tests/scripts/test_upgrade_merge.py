@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.utils.template_tree import is_template
 
@@ -415,3 +416,56 @@ def test_an_edit_of_a_template_that_left_is_a_visible_conflict(tmp_path: Path, t
     assert _merge(project, done.stdout) == [gone]
     assert _git(project, "status", "--porcelain", "--", gone).startswith("UD ")  # modify/delete
     assert (project / gone).read_text("utf-8").endswith("# our own line\n")
+
+
+def _blocks(page: str, heading: str) -> list[str]:
+    """The bash blocks of one section of a wiki page."""
+    section = (ROOT / "wiki" / page).read_text("utf-8").split(f"\n### {heading}\n", 1)[1]
+    section = re.split(r"^(?:## |### |---$)", section, maxsplit=1, flags=re.MULTILINE)[0]
+    return re.findall(r"^```bash\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
+
+
+def _rendered(project: Path) -> tuple[str, int]:
+    """config.DB_NAME and the migration Job's TTL as the chart renders them for dev."""
+    done = _run(
+        project,
+        str(ROOT / ".tools/bin/helm"),
+        *("template", "myservice", "charts/app", "-f", "charts/app/values.dev.yaml"),
+    )
+    objects = [o for o in yaml.safe_load_all(done.stdout) if o]
+    names = [o["data"]["DB_NAME"] for o in objects if "DB_NAME" in o.get("data", {})]
+    ttls = [o["spec"]["ttlSecondsAfterFinished"] for o in objects if o["kind"] == "Job"]
+    assert (len(names), len(ttls)) == (1, 1), (names, ttls)
+    return names[0], ttls[0]
+
+
+@pytest.mark.skipif(
+    not ((ROOT / ".tools/bin/helm").exists() and (ROOT / ".venv/bin/python").exists()),
+    reason="needs the pinned chart tools (make tools) and .venv",
+)
+def test_the_pages_way_through_a_values_conflict_keeps_your_values(
+    tmp_path: Path, thin: Path
+) -> None:
+    show, check = _blocks("template-upgrades.md", "The chart from the library")
+    project = _adopted(tmp_path, FULL, history=True, tools=True)
+    values = project / "charts/app/values.yaml"
+    _edit(values, "DB_NAME: service_template", "DB_NAME: own_db")
+    _edit(values, "ttlSecondsAfterFinished: 86400", "ttlSecondsAfterFinished: 60")
+    _commit(project, "feat: our own values")
+    _fetch(project, thin)
+    before = _rendered(project)
+    assert before == ("own_db", 60)
+    done = _upgrade_merge(project, "--new", f"{TAGS}/v8.0.0")
+    assert "charts/app/values.yaml" in _merge(project, done.stdout)
+
+    shown = _run(project, BASH, "-euc", show).stdout
+
+    assert "+  DB_NAME: own_db" in shown
+    assert "+  ttlSecondsAfterFinished: 60" in shown
+    # "write your changed keys back"
+    _edit(values, "DB_NAME: service_template", "DB_NAME: own_db")
+    with values.open("a", encoding="utf-8") as own:
+        own.write("\nmigration:\n  ttlSecondsAfterFinished: 60\n")
+    _run(project, BASH, "-euc", check)
+    assert not _git(project, "diff", "--name-only", "--diff-filter=U")
+    assert _rendered(project) == before

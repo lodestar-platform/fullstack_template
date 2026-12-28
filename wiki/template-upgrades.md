@@ -90,12 +90,37 @@ git branch -D template-base template-vendor   # once the upgrade is merged
 Conflicts are left only where you and the template changed the same lines. `.template-version` follows by
 itself. Adopt with your values first: the script reads them from the committed `infra/adapt/adopt.conf`.
 
-**The chart from the library.** After 7.x the chart takes its objects and most defaults from the library chart
-`app-lib`. A project below 7.0.0 takes the last 7.x release first and merges it, then takes the later one; the
-script refuses the direct step and names the release. A conflict in `charts/app/values.yaml` is most often a
-value of yours beside or on a default that moved to the library: keep your value in `values.yaml` under the same
-key (it overrides the library) and drop the rest. A template of yours that left the chart shows as a
-modify/delete conflict: set the value the library offers for it, then `git rm` the file.
+### The chart from the library
+
+After 7.x the chart takes its objects and most defaults from the library chart `app-lib`. A project below 7.0.0
+takes the last 7.x release first and merges it, then takes the later one; the script refuses the direct step and
+names the release.
+
+Only a file that you and the template both changed can conflict. In `charts/app` these are `values.yaml`, a
+`values.<env>.yaml` where you changed the same lines, and a template or test of the template's that you edited and
+that left the chart (a modify/delete conflict: set the value the library offers for your change, then `git rm` the
+file). No change of yours is lost without a conflict: it is in the merged file, or git stops and shows it. A file
+of your own stays.
+
+`values.yaml` lost most of its keys, so git reports a conflict there also for a key that stayed, when a removed
+line is beside it. Do not resolve it line by line. While the merge is stopped, see what you changed since the
+version you had, and take the template's new file:
+
+```bash
+git diff template-base HEAD -- charts/app/values.yaml
+git show template-vendor:charts/app/values.yaml >charts/app/values.yaml
+```
+
+Now write your changed keys back into `charts/app/values.yaml`. A key that the new file does not name goes in
+under the same path (`migration:`, then `ttlSecondsAfterFinished:` below it): it overrides the library. Then test
+the chart and mark the file as resolved:
+
+```bash
+make ci-chart-tests
+git add charts/app/values.yaml
+```
+
+Resolve what else conflicts, then `git commit`.
 
 ---
 
