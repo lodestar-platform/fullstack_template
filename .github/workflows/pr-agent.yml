@@ -1,4 +1,5 @@
 name: PR-Agent
+run-name: "${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || github.event_name == 'schedule' && format('scheduled: {0}', github.workflow) || github.event_name == 'workflow_dispatch' && format('by hand: {0}, {1}', github.workflow, github.actor) || github.ref_type == 'tag' && format('release {0}', github.ref_name) || '' }}"
 
 # An optional AI reviewer (PR-Agent, https://github.com/The-PR-Agent/pr-agent), advisory only: it reviews and
 # describes a pull request when it opens and answers slash commands, and is never a required check

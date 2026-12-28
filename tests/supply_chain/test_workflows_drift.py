@@ -38,7 +38,9 @@ def test_triggers_are_a_weekly_schedule_and_manual_dispatch_never_a_pull_request
     assert hour.isdigit()
     assert (day, month) == ("*", "*")
     assert weekday.isdigit()
-    assert "pull_request" not in (WORKFLOWS / FILE).read_text(encoding="utf-8")
+    # The `run-name:` line is the same in every workflow and names each event.
+    lines = (WORKFLOWS / FILE).read_text(encoding="utf-8").splitlines()
+    assert not [ln for ln in lines if "pull_request" in ln and not ln.startswith("run-name: ")]
 
 
 def test_top_level_permissions_are_empty_and_a_second_run_waits() -> None:
