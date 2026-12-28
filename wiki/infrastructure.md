@@ -66,6 +66,7 @@ chart `app-lib` ([ADR-0053](./adr/0053-chart-from-signed-libraries.md)).
 | `values.yaml`, `values.<env>.yaml` | your values, over the library's defaults |
 | `values.schema.local.json` | your additions to the library's schema |
 | `values.schema.json` | generated from both schemas, never edited by hand |
+| `dashboards/*.json` | your own Grafana dashboards, if any ([Dashboards of your own](#dashboards-of-your-own)) |
 
 The [namespace bootstrap](#namespace-bootstrap-one-time-admin-step) and the secret stores work the same way:
 `infra/k8s/bootstrap` takes the chart `tenant`, and each folder of `deploy/external-secrets/` takes `secret-store`.
@@ -85,6 +86,13 @@ Take the first way that works.
    `chart.libraries` in [`project.yaml`](../project.yaml).
 4. **Else stay on the last 7.x release** of the template, whose chart holds its own templates, until the library
    has what you need.
+
+### Dashboards of your own
+
+A file `charts/app/dashboards/*.json` of yours is deployed beside the library's, in the same ConfigMap, when
+`monitoring.dashboards.enabled` is on. A file with the name of one of the library's (`slo.json`, say) replaces it,
+and the library's later changes of that dashboard then do not reach you. The template's own copies left with 7.x,
+so an edit of yours in one is a modify/delete conflict on the upgrade: keep the file to keep your dashboard.
 
 ### Reading a library template
 

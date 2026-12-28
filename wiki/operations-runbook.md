@@ -433,6 +433,8 @@ The sidecar label, the folder annotation (`grafana_folder`, read when the sideca
 `folderAnnotation: grafana_folder`) and the target namespace are the other `monitoring.dashboards`
 keys, documented with their defaults in [`values.yaml`](../charts/app/values.yaml).
 
+- **Your own.** A `charts/app/dashboards/*.json` of your project is deployed beside the library's, and one with
+  the same file name wins ([Dashboards of your own](./infrastructure.md#dashboards-of-your-own)).
 - **One release per Grafana.** Each ConfigMap key is `<name>-<file>` (`<release>-slo.json`; the release name, else `nameOverride`), so two
   services never collide, but two environments of one service do: the sidecar writes every key into one
   folder, and uninstalling one release removes the files the other's dashboards were loaded from. Enable

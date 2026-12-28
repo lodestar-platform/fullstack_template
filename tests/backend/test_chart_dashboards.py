@@ -23,6 +23,7 @@ import pytest
 import yaml
 
 from app.backend.build_info import BUILD_INFO_METRIC
+from scripts import check_thin_chart
 from tests.backend.test_chart_pod_security import render
 from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
 from tests.utils.chart_library import library_files, merged_values, unpack_library
@@ -76,6 +77,11 @@ def _texts() -> dict[str, str]:
         for name, text in sorted(library_files().items())
         if name.startswith("dashboards/") and name.endswith(".json")
     }
+
+
+def _own() -> dict[str, str]:
+    """Each dashboard file of the project's own chart, by its name."""
+    return {f.name: f.read_text("utf-8") for f in sorted((CHART / "dashboards").glob("*.json"))}
 
 
 def _load() -> dict[str, dict[str, Any]]:
@@ -263,11 +269,10 @@ def test_the_chart_names_the_dashboards_after_the_release(helm: str) -> None:
     docs = render(helm, "values.yaml", "--set", f"nameOverride={release}",
                   "--set", "monitoring.dashboards.enabled=true")  # fmt: skip
     (cm,) = [d for d in docs if d["metadata"]["name"].endswith("-dashboards")]
-    assert len(cm["data"]) == len(UIDS)
-    for key, text in cm["data"].items():
-        dashboard = json.loads(text)
-        assert key.startswith(f"{release}-"), key
-        assert dashboard["uid"] == f"{release[:35]}-{UIDS[key[len(release) + 1 :]].rsplit('-')[-1]}"
+    assert set(cm["data"]) == {f"{release}-{name}" for name in {*UIDS, *_own()}}
+    for name, uid in UIDS.items():
+        dashboard = json.loads(cm["data"][f"{release}-{name}"])
+        assert dashboard["uid"] == f"{release[:35]}-{uid.rsplit('-')[-1]}"
         assert len(dashboard["uid"]) <= UID_MAX
         assert dashboard["title"].startswith(f"{release} / ")
         assert release in dashboard["tags"]
@@ -452,9 +457,22 @@ def test_the_configmap_holds_every_dashboard_with_the_regex_in_place(helm: str) 
         f"svc-{name}": text.replace("@exclude_handlers@", escaped)
         .replace("@name@", "svc")
         .replace("@uid@", "svc")
-        for name, text in _texts().items()
+        for name, text in (_texts() | _own()).items()
     }
     assert cm["data"] == files
+
+
+def test_a_dashboard_of_your_own_is_deployed_and_wins_by_name(helm: str, tmp_path: Path) -> None:
+    chart = tmp_path / "chart"
+    shutil.copytree(CHART, chart)
+    (chart / "dashboards").mkdir(exist_ok=True)
+    for name, title in (("own.json", "mine"), ("slo.json", "my slo")):
+        (chart / "dashboards" / name).write_text(f'{{"title": "{title}"}}\n', "utf-8")
+    data, _ = _rendered(chart, helm)
+    assert set(data) == {f"svc-{name}" for name in {*UIDS, *_own(), "own.json"}}
+    assert json.loads(data["svc-own.json"]) == {"title": "mine"}
+    assert json.loads(data["svc-slo.json"]) == {"title": "my slo"}
+    assert check_thin_chart.main([str(chart)]) == 0
 
 
 @pytest.mark.parametrize("name", sorted(UIDS))
