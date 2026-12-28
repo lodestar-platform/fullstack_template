@@ -71,6 +71,11 @@ release 6.0.0 removed, is refused, also on a rollback and when a Pod of a runnin
 roll back to must be built by release 6.0.0 or later: [check each](./security.md#verifying-an-image).
 The policy keeps its name, so the apply replaces it.
 
+A cluster whose policy is older than release 6.0.0 needs a step in between: that policy refuses the
+shared build's images, and this one refuses all older ones. First render and apply the policy of a
+6.x release, which admits both signers. Then deploy images of the shared build, and apply this policy
+last.
+
 The signature policy matches the image string literally. A spelling such as `ghcr.io:443/...` or
 `GHCR.io/...` pulls the same artifact but is not matched, so the alias policy denies any container
 image that names this path with a port or a different case. The two together cover this
