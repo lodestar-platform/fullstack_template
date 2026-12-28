@@ -90,6 +90,13 @@ git branch -D template-base template-vendor   # once the upgrade is merged
 Conflicts are left only where you and the template changed the same lines. `.template-version` follows by
 itself. Adopt with your values first: the script reads them from the committed `infra/adapt/adopt.conf`.
 
+**The chart from the library.** After 7.x the chart takes its objects and most defaults from the library chart
+`app-lib`. A project below 7.0.0 takes the last 7.x release first and merges it, then takes the later one; the
+script refuses the direct step and names the release. A conflict in `charts/app/values.yaml` is most often a
+value of yours beside or on a default that moved to the library: keep your value in `values.yaml` under the same
+key (it overrides the library) and drop the rest. A template of yours that left the chart shows as a
+modify/delete conflict: set the value the library offers for it, then `git rm` the file.
+
 ---
 
 ## What your copy owns
