@@ -62,6 +62,7 @@ flowchart LR
 | [`pins-drift.yml`](../.github/workflows/pins-drift.yml) | weekly (Monday 04:41 UTC); manual | `pins` over every row |
 | [`scorecard.yml`](../.github/workflows/scorecard.yml) | weekly (Monday 03:17 UTC); push to `main` | `analysis`: the OpenSSF Scorecard, published and uploaded as SARIF. Public repositories only; never a gate |
 | [`rescan.yml`](../.github/workflows/rescan.yml) | weekly (Wednesday 05:41 UTC); manual | `collect` (digests from deployments and the latest release), `scan` (Grype by digest, no VEX), `report` (opens or updates `vuln` issues). See [vulnerability management](./vulnerability-management.md) |
+| [`pr-labels.yml`](../.github/workflows/pr-labels.yml) | pull request (opened, edited, reopened) | `labels`: the [shared CI](#the-shared-ci)'s `reusable-labels.yml`, at the full commit of the release named in the comment, labels the pull request with its origin, its kind and `breaking`. Only information: not part of `CI OK`, never required. A label the repository does not have is left out |
 | [`drift.yml`](../.github/workflows/drift.yml) | weekly (Thursday 06:23 UTC); manual | `collect` (what each environment's latest deployment applied), `drift` (one leg per environment, as its read-only `drift-<env>` identity: the deployed commit's render against the live objects), `report` (opens or updates `drift` issues). Each environment skips with a summary line until its drift identity is set up. See [Live drift](#live-drift) |
 
 ## The shared CI

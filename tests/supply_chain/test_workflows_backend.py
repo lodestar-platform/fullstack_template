@@ -316,6 +316,9 @@ def test_no_job_grants_write() -> None:
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in load(path)["jobs"].items():
             perms = dict(job["permissions"])
+            if path.name == "pr-labels.yml":  # reads no content: the labels of its pull request only
+                assert perms == {"pull-requests": "write"}, (path.name, name)
+                continue
             contents = "write" if (path.name, name) == CONTENTS_WRITE else "read"
             assert perms.pop("contents") == contents, (path.name, name)
             for perm, level in perms.items():

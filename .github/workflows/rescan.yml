@@ -1,4 +1,5 @@
 name: Re-scan
+run-name: "${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || github.event_name == 'schedule' && format('scheduled: {0}', github.workflow) || github.event_name == 'workflow_dispatch' && format('by hand: {0}, {1}', github.workflow, github.actor) || github.ref_type == 'tag' && format('release {0}', github.ref_name) || '' }}"
 
 # Weekly vulnerability re-scan of the images that are actually running (the latest successful
 # deployment of each environment) and of the latest release, by digest. A new critical or high

@@ -1,4 +1,5 @@
 name: Preview
+run-name: "${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || github.event_name == 'schedule' && format('scheduled: {0}', github.workflow) || github.event_name == 'workflow_dispatch' && format('by hand: {0}, {1}', github.workflow, github.actor) || github.ref_type == 'tag' && format('release {0}', github.ref_name) || '' }}"
 
 # Optional pull request previews on the dev cluster, off unless the repository variable
 # PREVIEWS_ENABLED is 'true' (wiki/ci-cd.md, Pull request previews). A same-repository pull request

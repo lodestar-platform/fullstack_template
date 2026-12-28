@@ -103,7 +103,8 @@ def test_every_blocking_pull_request_job_is_gated() -> None:
         doc = load(path)
         # preview.yml deploys a labelled pull request's preview; it is not a check of the code.
         # pr-agent.yml is the optional AI reviewer: advisory by design, off by default (ADR-0040).
-        exempt = ("preview.yml", "pr-agent.yml")
+        # pr-labels.yml only labels the pull request: information, never a gate.
+        exempt = ("preview.yml", "pr-agent.yml", "pr-labels.yml")
         if "pull_request" not in doc["on"] or path.name in exempt:
             continue
         needs = set(doc["jobs"].get("ci-ok", {}).get("needs", []))
