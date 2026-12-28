@@ -19,6 +19,10 @@ chart:
   secretstore_dir: deploy/external-secrets
   cloudflared_dir: deploy/cloudflared
   ci_tests: true
+  # The chart libraries that charts/app may take, and the repository whose release signs each. The base branch decides,
+  # so a new library is named here by a pull request before the one that uses it.
+  libraries:
+    - {name: app-lib, repository: "oci://ghcr.io/lodestar-platform/charts", source: lodestar-platform/charts}
 # The shared CI's kind and live-suite jobs: one job a line, its make targets in order (wiki/adaptation.md).
 kind_suites:
   - {targets: [kind-live, kind-smoke, kind-shutdown-test, kind-admission-test], node: floor}

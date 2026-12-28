@@ -201,7 +201,9 @@ def test_the_templates_chart_block_says_what_its_chart_has() -> None:
     rules_test = (ROOT / "scripts/ci/rules-test.sh").read_text("utf-8")
     assert 'check "${env} every optional object"' in kubeconform
     modes = sorted(p.name.removesuffix("-values.yaml") for p in chart.glob("ci/*-values.yaml"))
-    assert yaml.safe_load((ROOT / "project.yaml").read_text("utf-8"))["chart"] == {
+    block = yaml.safe_load((ROOT / "project.yaml").read_text("utf-8"))["chart"]
+    source = block["libraries"][0]["source"]
+    assert block == {
         "resource_floor": int(floor),
         "bootstrap_script": "scripts/k8s-bootstrap.sh",
         # Each flavour scripts/ci/rules-test.sh renders.
@@ -214,6 +216,10 @@ def test_the_templates_chart_block_says_what_its_chart_has() -> None:
         "secretstore_dir": "deploy/external-secrets",
         "cloudflared_dir": "deploy/cloudflared",
         "ci_tests": True,
+        # Its address is held once, in project.yaml; test_docs_generic_names.py checks it.
+        "libraries": [
+            {"name": "app-lib", "repository": f"oci://ghcr.io/{source}", "source": source}
+        ],
     }
     for path in (
         "scripts/k8s-bootstrap.sh",
