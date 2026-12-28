@@ -17,7 +17,7 @@
 #   chart-tests       the chart tests the shared CI's chart gate does not run itself: the helm-unittest suites (golden
 #                     renders included), the production guard and the checks of a chart that takes its objects
 #                     from app-lib (nulls and names, the generated schema, the merged values of dev, qa and
-#                     prod). CHART (default charts/app), SERVICE_NAME (the
+#                     prod), and kubeconform of the bootstrap and the secret stores. CHART (default charts/app), SERVICE_NAME (the
 #                     release name; default: DEPLOY_RELEASE, else project.yaml's)
 #
 # The frontends and the docs site are those of project.yaml. JUnit and coverage files and the site go below
@@ -295,6 +295,7 @@ task_chart_tests() {
   part "thin chart" "${py}" scripts/check_thin_chart.py "${chart}"
   part "generated values schema" "${py}" scripts/chart_schema.py generate "${chart}" --check
   part "merged values" "${py}" scripts/chart_schema.py merged "${chart}"
+  part "bootstrap and secret stores" bash scripts/ci/kubeconform.sh --library-charts
 }
 
 case "${1:-}" in

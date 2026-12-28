@@ -15,7 +15,11 @@
 # by scripts/ci/kube_schemas.py core), the CRDs from charts/app/ci/crds (committed;
 # `make crd-schemas` regenerates them). A kind with no schema fails (no -ignore-missing-schemas).
 #
-# Usage: scripts/ci/kubeconform.sh [-h|--help]. Needs helm, kubeconform, yq (the bootstrap) and
+# --library-charts: only the renders of the charts that take their templates from a library chart beside
+# the app, the bootstrap and the secret stores (make ci-chart-tests: the shared chart gate validates no
+# store). Where the project has no spec, it then takes the tools folder of the kubeconform on PATH.
+#
+# Usage: scripts/ci/kubeconform.sh [-h|--help|--library-charts]. Needs helm, kubeconform, yq (the bootstrap) and
 # python3 >= 3.10: scripts/tools.sh install helm4 kubeconform yq k8s-openapi.
 # Env: TOOLS_DIR (default ./.tools).
 # Exit codes: 0 every render valid; 1 a render or a validation failed, a canary validated, the render is below
@@ -29,8 +33,10 @@ source "${REPO_ROOT}/scripts/lib/common.sh"
 source "${REPO_ROOT}/scripts/lib/sha256.sh"
 trap 'lib_err_trap "kubeconform" "${LINENO}" "${BASH_COMMAND}" "$?"' ERR
 
+library_only=""
 case "${1:-}" in
   "") ;;
+  --library-charts) library_only=true ;;
   -h | --help)
     sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0
     ;;
@@ -52,6 +58,11 @@ exit_hook_add rm -rf "${WORK}"
 read -r KUBERNETES_VERSION SPEC_SHA < <(awk -F'\t' '$1 == "k8s-openapi" {print $2, $5}' "${REPO_ROOT}/tools/pins.tsv") || true
 [[ -n "${KUBERNETES_VERSION:-}" ]] || die "kubeconform: tools/pins.tsv has no k8s-openapi row"
 SPEC="${TOOLS_DIR}/opt/k8s-openapi-${KUBERNETES_VERSION}/k8s-openapi"
+# The shared chart gate has its own pinned tools first on PATH and installs none in the project.
+if [[ -n "${library_only}" && ! -f "${SPEC}" ]] && on_path="$(command -v kubeconform)"; then
+  TOOLS_DIR="${on_path%/bin/kubeconform}"
+  SPEC="${TOOLS_DIR}/opt/k8s-openapi-${KUBERNETES_VERSION}/k8s-openapi"
+fi
 [[ -f "${SPEC}" ]] || die "kubeconform: ${SPEC} is missing: run scripts/tools.sh install k8s-openapi"
 [[ "$(sha256::hash "${SPEC}")" == "${SPEC_SHA:-}" ]] || die "kubeconform: ${SPEC} does not match its pin; reinstall it"
 for tool in helm kubeconform yq python3; do
@@ -115,7 +126,8 @@ DEFAULT_RENDER_FLOOR=27
 # values.yaml and the ci/ files hold no host or repository: ci/identity.yaml gives the placeholder ones.
 # It goes first, so an environment's own values win over it.
 identity=(-f "${CHART}/ci/identity.yaml")
-helm template "${RELEASE}" "${CHART}" "${identity[@]}" | "${REPO_ROOT}/scripts/ci/render-floor.sh" "${DEFAULT_RENDER_FLOOR}" "the default render" ||
+[[ -n "${library_only}" ]] ||
+  helm template "${RELEASE}" "${CHART}" "${identity[@]}" | "${REPO_ROOT}/scripts/ci/render-floor.sh" "${DEFAULT_RENDER_FLOOR}" "the default render" ||
   die "kubeconform: the default render is below its resource floor"
 
 monitors=(--set monitoring.serviceMonitor=true --set monitoring.prometheusRule=true)
@@ -146,6 +158,8 @@ for f in "${CHART}"/ci/*-values.yaml; do
 done
 
 for env in "${envs[@]}"; do
+  check "${env} bootstrap" "${REPO_ROOT}/scripts/k8s-bootstrap.sh" "${env}"
+  [[ -z "${library_only}" ]] || continue
   t=(helm template "${RELEASE}" "${CHART}" -n "${RELEASE}-${env}" "${identity[@]}" -f "${CHART}/values.${env}.yaml")
   for mode in "${modes[@]}"; do
     check "${env} ${mode} prometheus-operator" "${t[@]}" -f "${CHART}/ci/${mode}-values.yaml" "${monitors[@]}"
@@ -154,7 +168,6 @@ for env in "${envs[@]}"; do
   done
   check "${env} every optional object" "${t[@]}" -f "${CHART}/ci/gateway-values.yaml" "${features[@]}"
   check "${env} cloud sql proxy" "${t[@]}" "${proxy[@]}"
-  check "${env} bootstrap" "${REPO_ROOT}/scripts/k8s-bootstrap.sh" "${env}"
 done
 printf 'gmpClusterRules: true\n' >"${WORK}/bootstrap-gmp.yaml"
 # A stand-in runbook URL (no scheme: this script names no URL): the production bootstrap refuses
@@ -168,6 +181,7 @@ for f in "${REPO_ROOT}"/deploy/external-secrets/*/Chart.yaml; do
   check "secret store ${store##*/}" helm template "${store}"
 done
 for f in "${REPO_ROOT}"/deploy/cloudflared/*.yaml; do
+  [[ -z "${library_only}" ]] || break
   check "manifest ${f#"${REPO_ROOT}"/}" cat "${f}"
 done
 

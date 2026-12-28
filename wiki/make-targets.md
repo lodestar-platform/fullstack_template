@@ -106,7 +106,7 @@ Each runs what the CI jobs run ([what each needs](./ci-cd.md#the-task-interface)
 | `make ci-test-integration` | integration tests on SQLite, and with `TEST_DATABASE_URL` on PostgreSQL with the contract tests |
 | `make ci-test-e2e` | end-to-end, live and Playwright tests against a running stack (`PUBLIC_PORT`) |
 | `make ci-docs` | build and check the docs site `project.yaml` lists |
-| `make ci-chart-tests` | the chart's helm-unittest suites and the production guard |
+| `make ci-chart-tests` | the chart's helm-unittest suites, the production guard, and kubeconform of the bootstrap and the secret stores |
 
 ## Docker Compose
 

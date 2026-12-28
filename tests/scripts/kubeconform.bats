@@ -70,6 +70,31 @@ path_without() {
   [ "${lines[-1]}" = "kubeconform: all 8 renders valid (strict, offline, Kubernetes 1.0.0)" ]
 }
 
+@test "--library-charts validates the bootstrap and the secret stores, and no other render" {
+  run --separate-stderr bash "${SCRIPT}" --library-charts
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ok   dev bootstrap: "* ]]
+  [[ "${output}" == *"ok   prod bootstrap with the gmp ClusterRules: "* ]]
+  [[ "${output}" == *"ok   secret store a: "* ]]
+  [ "${lines[-1]}" = "kubeconform: all 3 renders valid (strict, offline, Kubernetes 1.0.0)" ]
+}
+
+@test "--library-charts fails on a store the validator refuses" {
+  STUB_HELM_BAD="external-secrets/a" run --separate-stderr bash "${SCRIPT}" --library-charts
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"kubeconform: 1 of 3 renders failed: secret store a"* ]]
+}
+
+@test "--library-charts takes the spec from the tools of the kubeconform on PATH when the project has none" {
+  mkdir -p "${BATS_TEST_TMPDIR}/gate/bin"
+  mv "${P}/.tools/opt" "${BATS_TEST_TMPDIR}/gate/opt"
+  cp "$(command -v kubeconform)" "${BATS_TEST_TMPDIR}/gate/bin/"
+  PATH="${BATS_TEST_TMPDIR}/gate/bin:${PATH}" run --separate-stderr bash "${SCRIPT}" --library-charts
+  [ "${status}" -eq 0 ]
+  [ -d "${BATS_TEST_TMPDIR}/gate/k8s-schemas" ]
+  [ ! -e "${P}/.tools/k8s-schemas" ]
+}
+
 @test "a failed render shows its stderr, the run goes on, exit 1, the count and the name in the last message" {
   STUB_HELM_FAIL_WHEN="monitoring.flavour=gmp" run --separate-stderr bash "${SCRIPT}"
   [ "${status}" -eq 1 ]

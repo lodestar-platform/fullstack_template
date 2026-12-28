@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -371,6 +372,52 @@ def test_the_chart_workflow_installs_the_sources_then_runs_both_checks_offline()
     for offline in (runs[check], runs[validate]):
         assert "fetch" not in offline
         assert "install" not in offline
+
+
+LIBRARY_TOOLS = ("helm", "kubeconform", "yq")
+PINNED_SPEC = ROOT / ".tools" / "opt" / f"k8s-openapi-{_pin('k8s-openapi')[1]}" / "k8s-openapi"
+
+
+@pytest.mark.skipif(
+    not PINNED_SPEC.is_file()
+    or not all((ROOT / ".tools" / "bin" / t).exists() for t in LIBRARY_TOOLS),
+    reason="needs the pinned helm, kubeconform, yq and k8s-openapi (make tools)",
+)
+def test_a_wrong_field_in_a_secret_store_is_refused(tmp_path: Path) -> None:
+    for part in ("scripts", "tools", "project.yaml", "charts", "infra/k8s", "deploy"):
+        target = tmp_path / part
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if (ROOT / part).is_dir():
+            shutil.copytree(ROOT / part, target)
+        else:
+            shutil.copy2(ROOT / part, target)
+    env = os.environ | {
+        "PATH": f"{ROOT / '.tools' / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "TOOLS_DIR": str(ROOT / ".tools"),
+    }
+
+    def validate() -> subprocess.CompletedProcess[str]:
+        command = [BASH, str(tmp_path / "scripts" / "ci" / "kubeconform.sh"), "--library-charts"]
+        return subprocess.run(command, capture_output=True, text=True, env=env, check=False)
+
+    done = validate()
+    assert done.returncode == 0, done.stdout + done.stderr
+
+    charts = tmp_path / "deploy" / "external-secrets" / "openbao" / "charts"
+    package = next(charts.glob("secret-store-*.tgz"))
+    with tarfile.open(package) as tar:
+        tar.extractall(charts, filter="data")
+    package.unlink()
+    template = charts / "secret-store" / "templates" / "openbao.yaml"
+    text = template.read_text(encoding="utf-8")
+    assert "      version: v2\n" in text
+    template.write_text(
+        text.replace("      version: v2\n", "      version: v2\n      wrongField: x\n"), "utf-8"
+    )
+    done = validate()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "FAIL secret store openbao" in done.stdout
+    assert "wrongField" in done.stdout
 
 
 @pytest.mark.parametrize("target", ["k8s-schemas-check", "crd-schemas", "crd-schemas-check"])
