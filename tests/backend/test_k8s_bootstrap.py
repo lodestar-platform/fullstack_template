@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -136,6 +137,32 @@ def bootstrap(helm: str, *args: str) -> list[dict[str, Any]]:
     result = run_bootstrap(helm, *args)
     assert result.returncode == 0, result.stderr
     return _docs(result.stdout)
+
+
+def test_a_template_of_your_own_with_the_app_role_names_stays_out(
+    helm: str, tmp_path: Path
+) -> None:
+    for part in ("scripts", "infra/k8s/bootstrap", "charts/app"):
+        shutil.copytree(ROOT / part, tmp_path / part, ignore=shutil.ignore_patterns("tests"))
+    shutil.copy(ROOT / "project.yaml", tmp_path / "project.yaml")
+    (tmp_path / "charts/app/templates/own.yaml").write_text(
+        "".join(
+            f"---\napiVersion: rbac.authorization.k8s.io/v1\nkind: {kind}\n"
+            f"metadata:\n  name: own-{end}\n"
+            for kind, end in (("Role", "role"), ("RoleBinding", "binding"))
+        ),
+        "utf-8",
+    )
+    env = {**os.environ, "PATH": f"{Path(helm).parent}{os.pathsep}{os.environ['PATH']}"}
+    done = subprocess.run(
+        ["bash", str(tmp_path / "scripts/k8s-bootstrap.sh"), "dev"],  # noqa: S607 - as above
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == run_bootstrap(helm, "dev").stdout
 
 
 def _one(docs: list[dict[str, Any]], kind: str, ns: str | None = None) -> dict[str, Any]:

@@ -161,6 +161,9 @@ if ((${#extra[@]})); then
   for ((i = 0; i < ${#args[@]}; i++)); do
     [[ "${args[i]}" == -f ]] || continue
     file="${args[i + 1]}"
+    # A null tenant: would take the place of the environment's whole tenant and render the package's defaults.
+    tags="$(yq ea 'select(tag == "!!map") | select(has("tenant")) | .tenant | tag' "${file}")"
+    ! grep -Evqx -- '---|!!map|' <<<"${tags}" || die "--values ${file}: tenant: is not a map: give it keys, or remove the line"
     keys="$(yq ea '[select(tag == "!!map") | keys | .[]] | unique | (contains(["tenant"]) | tostring) + " " + (length | tostring)' "${file}")"
     case "${keys}" in
       "true 1") ;;
@@ -277,16 +280,19 @@ boot="$(run_read helm template bootstrap "${DIR}" -f "${DIR}/values.${DEPLOY_ENV
 # The objects come from the chart tenant below charts/; the line that names each one's file stays as it was.
 packaged="# Source: k8s-bootstrap/charts/tenant/" own="# Source: k8s-bootstrap/"
 boot="${boot//"${packaged}"/"${own}"}"
-# The chart has one template, so its objects are picked from the whole render by kind and name.
+# app.yaml holds every object of the app, so they are picked from its part of the whole render, by kind and name.
+# A template of the project's own may hold a name that ends the same; its part is left out. An object without a
+# "# Source:" line belongs to the one above it.
+app_part() { awk '/^# Source: / { app = ($0 ~ /^# Source: [^\/]+\/templates\/app\.yaml$/) } app || $0 == "---"' <<<"${render}"; }
 render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}")"
-app_rbac="$(lib_pick_objects app/templates/rbac.yaml Role '*-role' RoleBinding '*-binding' <<<"${render}")" ||
+app_rbac="$(app_part | lib_pick_objects app/templates/rbac.yaml Role '*-role' RoleBinding '*-binding')" ||
   die "the chart's render has no Role and RoleBinding for the app"
 # sharedServiceAccount (preview): the ServiceAccount the namespace's releases share; the app's
 # RoleBinding above binds it. The chart there runs with serviceAccount.create false.
 if [[ "$(conf sharedServiceAccount)" == "true" ]]; then
   render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" --set serviceAccount.create=true)"
   account="$(yq 'select(.kind == "RoleBinding") | .subjects[0].name' <<<"${app_rbac}")"
-  account="$(lib_pick_objects app/templates/serviceaccount.yaml ServiceAccount "${account}" <<<"${render}")" ||
+  account="$(app_part | lib_pick_objects app/templates/serviceaccount.yaml ServiceAccount "${account}")" ||
     die "the chart's render has no ServiceAccount that the app's RoleBinding binds"
   app_rbac+=$'\n'"${account}"
 fi
@@ -301,7 +307,7 @@ if [[ "${gmp_rules}" == "true" ]]; then
     die "gmpClusterRules is true but the chart's monitoring.flavour for ${DEPLOY_ENV} is '${flavour}', not gmp: set monitoring.flavour: gmp in values.${DEPLOY_ENV}.yaml (or --chart-values), or turn gmpClusterRules off"
   render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" \
     --set monitoring.gmp.clusterRules.enabled=true)"
-  cluster_rules="$(lib_pick_objects app/templates/gmp-cluster-rules.yaml ClusterRules '*-alerts' <<<"${render}")" ||
+  cluster_rules="$(app_part | lib_pick_objects app/templates/gmp-cluster-rules.yaml ClusterRules '*-alerts')" ||
     die "the chart's render has no ClusterRules"
   # The chart's deploy guard refuses the placeholder runbook link in production, but this render is
   # not the deploy (and runs without guards.rejectPlaceholders), so refuse it here too. Like the
