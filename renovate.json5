@@ -346,10 +346,13 @@
     },
     {
       // The uv pin in mise.toml (locked in mise.lock) and the uv image tag in Dockerfile.backend must stay equal (a test checks it),
-      // so one pull request moves both. Renovate refreshes the image digest and runs `mise lock` for the checksums.
+      // so the group holds both. It can still arrive with mise.toml and mise.lock only: ghcr.io gives Renovate no release
+      // time for a tag, and without one the 7-day rule (timestamp-required) holds the image back for good. The note
+      // says what to do; the age rule is not relaxed for it.
       "description": "uv: the mise.toml entry and the backend image tag move together",
       "matchPackageNames": ["astral-sh/uv", "ghcr.io/astral-sh/uv"],
-      "groupName": "uv"
+      "groupName": "uv",
+      "prBodyNotes": ["If this pull request did not change `Dockerfile.backend`, set the tag of its `ghcr.io/astral-sh/uv` image to this version, with that tag's index digest (`docker buildx imagetools inspect ghcr.io/astral-sh/uv:<version>`), and push."]
     },
     {
       // The Kyverno CLI (the offline policy tests), the chart the kind admission test installs and that chart's
@@ -465,12 +468,15 @@
       // the version files and the Dockerfile images together). The cap covers every manager that tracks Node
       // (mise.toml, .nvmrc, .node-version and the node image in the Dockerfiles), and one group keeps a Node
       // update in a single pull request. The distroless runtime image carries its major in its name
-      // (nodejs26-debian13), so Renovate only refreshes its digest.
+      // (nodejs26-debian13), so Renovate only refreshes its digest. The `v?` matters: nodejs.org's release list (mise.toml,
+      // .nvmrc, .node-version) writes v26.1.2, the image tags 26.1.2. An image is pushed after its release, so it can
+      // join the pull request days after the version files: wait for both.
       "description": "node stays on 26.x in every file that names it",
       "matchPackageNames": ["node"],
       "matchManagers": ["mise", "nvm", "nodenv", "dockerfile"],
-      "allowedVersions": "/^26\\./",
-      "groupName": "node"
+      "allowedVersions": "/^v?26\\./",
+      "groupName": "node",
+      "prBodyNotes": ["`mise.toml`, `mise.lock`, the `.nvmrc` and `.node-version` files and both frontend Dockerfiles move together (tests keep them equal). If some are missing, their release is not 7 days old yet: wait for Renovate to add them."]
     },
     {
       "description": "The python row names an interpreter, not a PyPI package (the backend base image is a Dockerfile, not this row)",
@@ -567,6 +573,24 @@
       "enabled": true,
       "groupName": "go indirect modules",
       "schedule": ["before 6am on monday"]
+    },
+    {
+      // Caddy (the one direct requirement) does not build with quic-go 0.65.0 or newer (an API it calls is gone).
+      // Remove this cap in the change that raises Caddy to a release that builds with a newer quic-go.
+      "description": "quic-go: no newer than the pinned Caddy builds with",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["frontend-astro/server/go.mod"],
+      "matchDepNames": ["github.com/quic-go/quic-go"],
+      "allowedVersions": "<0.65.0"
+    },
+    {
+      // From 0.8.0 the module names itself github.com/nationallibraryofnorway/whatwg-url, so `go mod tidy` refuses it
+      // under the old path. The new path arrives by itself when a module that needs it is updated.
+      "description": "whatwg-url: the releases under the old module path end at 0.7",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["frontend-astro/server/go.mod"],
+      "matchDepNames": ["github.com/nlnwa/whatwg-url"],
+      "allowedVersions": "<0.8.0"
     },
     {
       // The default is not to propose a newer `go` line. The image tag and the line are kept equal by a test, so the

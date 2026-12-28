@@ -233,6 +233,26 @@ def test_the_node_cap_covers_every_manager_that_tracks_node_and_follows_the_pin(
     assert re.search(cap[1], f"{major}.1.2")
     assert re.search(cap[1], f"{major}.1.2-trixie-slim")
     assert not re.search(cap[1], f"{int(major) + 1}.0.0")
+    # nodejs.org's release list (the node-version datasource: mise.toml, .nvmrc, .node-version) writes v26.1.2.
+    assert re.search(cap[1], f"v{major}.1.2")
+    assert not re.search(cap[1], f"v{int(major) + 1}.0.0")
+
+
+@needs_astro
+@pytest.mark.parametrize(
+    ("module", "cap"),
+    [("github.com/quic-go/quic-go", "<0.65.0"), ("github.com/nlnwa/whatwg-url", "<0.8.0")],
+)
+def test_the_go_modules_that_break_the_static_server_are_capped(module: str, cap: str) -> None:
+    [rule] = [r for r in renovate()["packageRules"] if r.get("matchDepNames") == [module]]
+    assert rule["matchManagers"] == ["gomod"]
+    assert rule["matchFileNames"] == ["frontend-astro/server/go.mod"]
+    assert rule["allowedVersions"] == cap
+    # The pinned version is under its own cap.
+    gomod = (ROOT / "frontend-astro/server/go.mod").read_text(encoding="utf-8")
+    found = re.search(rf"^\s+{re.escape(module)} v(\S+)", gomod, re.MULTILINE)
+    assert found
+    assert [int(n) for n in found[1].split(".")] < [int(n) for n in cap[1:].split(".")]
 
 
 def test_the_split_values_format_is_matched_once_a_digest_is_set() -> None:

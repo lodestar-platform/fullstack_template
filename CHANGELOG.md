@@ -9,6 +9,14 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **Toolchain:** uv 0.14.0, Node.js 26.15.1 and pnpm 12.30.1, in the tool pins and the images; newer Astro and Starlight in the docs site. **When adopting:** run `make tools` again.
+
+### Fixed
+
+- **Renovate proposes Node.js in the version files too:** the 26.x cap rejected nodejs.org's `v26.…` versions, so `mise.toml`, `.nvmrc` and `.node-version` stayed behind the images and the pull request was red.
+
 ## [6.1.0] — 2026-12-28
 
 ### Changed
