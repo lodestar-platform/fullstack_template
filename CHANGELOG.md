@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [7.0.0] — 2026-12-28
+
 ### Added
 
 - **Pull requests are labelled and runs are named:** a new workflow labels each pull request with its origin, its kind and `breaking`, and the list of runs shows the pull request, the schedule or who started a run by hand. The labels only inform; one that your repository does not have is skipped ([CI/CD](wiki/ci-cd.md)).
