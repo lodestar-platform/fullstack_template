@@ -680,18 +680,21 @@ The whole procedure, for a project and its running releases, is [Upgrade to v5](
 with `infra/adapt/upgrade-merge.sh`, the names check, the GitHub environment, the move to the renamed environment
 with its data, and the way back.
 
-In the template, the procedure is proved with data on a kind cluster of its own, before a 5.x release that
-changes it:
+In the template, an upgrade is proved with data on a kind cluster of its own, before a release that changes
+it:
 
 ```bash
-scripts/ci/upgrade-proof.sh <cluster-name>          # --old REF (default 4.9.0), --new REF (default HEAD)
+scripts/ci/upgrade-proof.sh <cluster-name>          # --old REF (default the newest 7.x tag), --new REF (default HEAD)
 ```
 
-It needs docker, the template's history back to 4.9.0, `make tools` and `uv sync`. It refuses a cluster that
-exists, adopts 4.9.0 as `myservice`, merges `--new` as the guide says, and on the new cluster upgrades, rolls
-back and upgrades again, upgrades a release with another name, and moves the data to the renamed environment, comparing the
-rows each time. Exit 0 means every check passed. It takes about 7 to 15 minutes (7 min 14 s with a warm image cache) and removes its cluster, on a failure
-too ([when it fails](./troubleshooting.md#the-upgrade-proof-fails)). It installs with `values.local.yaml`, so it
+It needs docker, the template's tags, `make tools` and `uv sync`. It refuses a cluster that exists. By default it
+adopts the last release with the full chart (the newest 7.x tag) as `myservice`, merges `--new` as the guide says,
+and on the new cluster upgrades, rolls back and upgrades again, comparing the rows each time. The move to 5.0 is
+proved with `--old` a 4.x release and `--new` a 7.x tag: a release with another name is upgraded too, and the data
+moves to the renamed environment. A start older than 7.0.0 with a thin chart is refused, as
+[`upgrade-merge.sh` refuses it](./template-upgrades.md#with-the-vendor-branches). Exit 0 means every check passed.
+The three-part run takes about 7 to 15 minutes (7 min 14 s with a warm image cache). It removes its cluster, on a
+failure too ([when it fails](./troubleshooting.md#the-upgrade-proof-fails)). It installs with `values.local.yaml`, so it
 proves the data and the names, not a production's values.
 
 ---

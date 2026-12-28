@@ -13,11 +13,14 @@
 # worktrees and prints the two merges for you to run.
 #
 # Usage: upgrade-merge.sh --new REF [--old REF] [--conf FILE] [--without-tools]
+#        upgrade-merge.sh --last-full REFS
 #        upgrade-merge.sh -h|--help
 #   --new REF    the template release to take, e.g. refs/remotes/upstream/tags/v5.0.0
 #   --old REF    the release the project was made from (default: refs/remotes/upstream/tags/<the
 #                version in .template-version>)
 #   --conf FILE  the project's adopt.conf (default: infra/adapt/adopt.conf as committed in HEAD)
+#   --last-full REFS  print the newest 7.x tag below REFS (the last releases with the full chart), e.g.
+#                refs/tags in the template; nothing when there is none. Takes no other argument.
 #   --without-tools  go on without .tools and .venv: only when the first adoption had neither
 #
 # Run it at the project's root. It needs git, python3 and awk. A 4.x adopt.sh also renders the chart's
@@ -39,6 +42,15 @@ misuse() {
   echo "upgrade-merge: $*" >&2
   usage >&2; exit 2
 }
+
+# The newest 7.x tag below $1: 7.x is the last line whose chart holds its own templates.
+last_full() { git for-each-ref --count=1 --sort=-v:refname --format='%(refname)' "$1/v7.*"; }
+
+if [[ "${1:-}" == --last-full ]]; then
+  [[ $# -eq 2 && "$2" == refs/* ]] || misuse "--last-full needs a ref prefix, alone"
+  last_full "$2"
+  exit
+fi
 
 new="" old="" conf="" without_tools=""
 while [[ $# -gt 0 ]]; do
@@ -98,7 +110,7 @@ if [[ "$(git ls-tree --name-only "${new_sha}" charts/app/charts/)" == *charts/ap
   major="$(git show "${old_sha}:.release-please-manifest.json" 2>/dev/null |
     sed -n 's/.*"\.": *"\([0-9][0-9]*\)\..*/\1/p')" || major=""
   if [[ -n "${major}" && "${major}" -lt 7 ]]; then
-    last="$(git for-each-ref --count=1 --sort=-v:refname --format='%(refname)' 'refs/remotes/*/tags/v7.*')"
+    last="$(last_full 'refs/remotes/*/tags')"
     if [[ -n "${last}" ]]; then take="--new ${last}"; else take="the newest v7 release, after you fetch the template's tags"; fi
     die "${new##*/} takes the chart from the library app-lib and ${old##*/} is older than 7.0.0: nothing was changed. Take the last release with the full chart first (${take}), merge it, then run this again"
   fi
