@@ -31,6 +31,7 @@ from tests.backend.test_chart_production_guard import (
 )
 from tests.supply_chain._script_text import normal
 from tests.utils.chart_library import library_files, merged_values
+from tests.utils.secret_store import OPENBAO_SERVER, openbao_dev_values
 from tests.utils.template_tree import project_name
 
 PROJECT_NAME = project_name(ROOT)
@@ -1029,3 +1030,31 @@ def test_each_secret_store_chart_renders_its_store(helm: str) -> None:
         assert found == STORE_OBJECTS[folder.name]
     packages = {p.read_bytes() for p in STORES.glob("*/charts/secret-store-*.tgz")}
     assert len(packages) == 1, "the three charts hold different packages"
+
+
+def _openbao_store(helm: str, values: dict[str, Any]) -> dict[str, Any]:
+    done = subprocess.run(
+        [helm, "template", str(STORES / "openbao"), "-f", "-"],
+        input=json.dumps(values),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    store = next(d for d in _docs(done.stdout) if d["kind"] == "SecretStore")
+    vault: dict[str, Any] = store["spec"]["provider"]["vault"]
+    return vault
+
+
+def test_the_openbao_store_takes_an_http_server_without_a_ca(helm: str) -> None:
+    """What the kind test sets, and the defaults it changes: https, a CA, a role of dev."""
+    default = _openbao_store(helm, {})
+    assert default["server"] == OPENBAO_SERVER.replace("http://", "https://")
+    assert "caProvider" in default
+    role = default["auth"]["kubernetes"]["role"]  # app-<service>-<env>
+    assert role.startswith("app-"), role
+    assert role.endswith("-dev"), role
+    vault = _openbao_store(helm, openbao_dev_values("some-namespace"))
+    assert vault["server"] == OPENBAO_SERVER
+    assert "caProvider" not in vault
+    assert vault["auth"]["kubernetes"]["role"] == "app-some-namespace"
