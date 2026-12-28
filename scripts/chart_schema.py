@@ -150,8 +150,8 @@ def merged(chart: Path, helm: str) -> int:
         if not (chart / f"values.{env}.yaml").is_file():
             msg = f"no values.{env}.yaml in {chart}"
             raise Misuse(msg)
-    found = {f.name.split(".")[1] for f in chart.glob("values.*.yaml")}
-    names = [*ENVIRONMENTS, *sorted(found - {*ENVIRONMENTS, *NOT_ENVIRONMENTS})]
+    present = {f.name.split(".")[1] for f in chart.glob("values.*.yaml")}
+    names = [*ENVIRONMENTS, *sorted(present - {*ENVIRONMENTS, *NOT_ENVIRONMENTS})]
     files = [chart / f"values.{name}.yaml" for name in names]
     schema = full_schema(chart)
     failed = False
