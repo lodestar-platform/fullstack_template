@@ -1053,7 +1053,7 @@ Each line shows the `DEPLOYER_CLUSTER_ROLE` value and nothing else (dev, qa and 
 
 #### 3. The drift Role comes from the bootstrap
 
-Set each environment's drift reader in the same file outside the repository as the deployer (13.2: `drift.name: gh-drift-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`; the bootstrap binds it as a Kubernetes `User`), then re-run the bootstrap of [13.2](#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap). It adds, in each of the environment's namespaces, the `Role` and `RoleBinding` `bootstrap-drift`: `get` and `list` on exactly the kinds the chart renders there, and nothing on Secrets ([`drift-rbac.yaml`](../infra/k8s/bootstrap/templates/drift-rbac.yaml); a test keeps the list equal to the render). Unset, the bootstrap binds no drift reader.
+Set each environment's drift reader in the same file outside the repository as the deployer (13.2: `drift.name: gh-drift-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`; the bootstrap binds it as a Kubernetes `User`), then re-run the bootstrap of [13.2](#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap). It adds, in each of the environment's namespaces, the `Role` and `RoleBinding` `bootstrap-drift`: `get` and `list` on exactly the kinds the chart renders there, and nothing on Secrets (a template of the chart [`tenant`](../infra/k8s/bootstrap/Chart.yaml); a test keeps the list equal to the render). Unset, the bootstrap binds no drift reader.
 
 **Check:** the drift identity can read the app's objects, cannot write, and cannot read a Secret. As an admin:
 
@@ -1387,11 +1387,11 @@ The first row is `eso-` and the namespace (for example `eso-<service>-dev`), wit
 
 ### 14.3 A store in each namespace
 
-The same manifest in every namespace of every environment: a `ServiceAccount` named `external-secrets` (the identity of 14.2; no Pod runs as it) and a `SecretStore` named `secret-manager` that uses it ([`deploy/external-secrets/secretstore-secret-manager.yaml`](../deploy/external-secrets/secretstore-secret-manager.yaml); `make k8s-schemas-check` validates it against the operator's CRDs).
+The same manifest in every namespace of every environment: a `ServiceAccount` named `external-secrets` (the identity of 14.2; no Pod runs as it) and a `SecretStore` named `secret-manager` that uses it (the chart [`deploy/external-secrets/secret-manager`](../deploy/external-secrets/secret-manager/values.yaml); `make k8s-schemas-check` validates it against the operator's CRDs).
 
 ```bash
 for ns in "${SERVICE_NAME}-dev" "${SERVICE_NAME}-dev-db" "${SERVICE_NAME}-qa" "${SERVICE_NAME}-qa-db" "${SERVICE_NAME}-prod"; do
-  kubectl apply -n "${ns}" -f deploy/external-secrets/secretstore-secret-manager.yaml
+  helm template deploy/external-secrets/secret-manager | kubectl apply -n "${ns}" -f -
 done
 ```
 

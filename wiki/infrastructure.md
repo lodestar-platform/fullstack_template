@@ -170,7 +170,7 @@ false`) and no quota. A cluster admin creates them once per environment, before 
 the deployer needs no cluster-scoped rights and no RBAC rights at all.
 
 **What it creates** ([`infra/k8s/bootstrap/`](../infra/k8s/bootstrap/), rendered by
-[`scripts/k8s-bootstrap.sh`](../scripts/k8s-bootstrap.sh)):
+[`scripts/k8s-bootstrap.sh`](../scripts/k8s-bootstrap.sh) from the chart `tenant`, committed below its `charts/`):
 - the app namespace `<release>-<env>` and, when the env uses the in-cluster PostgreSQL, the database
   namespace `<release>-<env>-db`. Both enforce, audit and warn on the **restricted** Pod Security
   profile, with the version label. Every workload of the chart meets it, PostgreSQL included; an
@@ -214,7 +214,8 @@ shows how to write it. A local cluster (`local`) binds a throwaway name and need
 the app namespace, and `--db` / `--no-db` overrides whether the database namespace is created.
 `scripts/k8s-env.sh apply` (and `make k8s-apply`) applies it for you before the chart, on a cluster
 where you are the admin. Re-applying is safe. Each environment's settings are in
-`infra/k8s/bootstrap/values.<env>.yaml`, over the defaults in `values.yaml`.
+`infra/k8s/bootstrap/values.<env>.yaml`, over the defaults in `values.yaml`, all below the key `tenant:`. A `--values` file
+of your own may give the keys at the top level or below `tenant:`, not both.
 
 **Set the deployer subject** in `values.<env>.yaml` (`deployer.kind`, `deployer.name`, and
 `deployer.namespace` for a ServiceAccount). The committed names are placeholders. On GKE the deploy

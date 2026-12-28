@@ -60,7 +60,7 @@ identity.
 | `charts/app/values.dev.yaml`, `values.qa.yaml`, `values.prod.yaml` | images, registry, hosts, secret names; in production also the database host and the runbook link |
 | `charts/app/values.preview.yaml` | images, registry, host and ServiceAccount of the previews |
 | `charts/app/values.cluster.yaml.example` | the start of your own environment file |
-| `deploy/external-secrets/secretstore-openbao.yaml` | the store's role is the namespace's name |
+| `deploy/external-secrets/openbao/values.yaml` | the store's role is the namespace's name |
 | `docs-site/site.json` | the repository the docs site links and is published under |
 | `README.md` | the badge URLs only |
 | `SECURITY.md`, `.github/ISSUE_TEMPLATE/config.yml`, `.github/pull_request_template.md` | links into the repository |
@@ -160,7 +160,7 @@ A listed entry that does not exist is refused by what reads that list, such as [
 | `optional_objects` | the renders with every optional object and with the Cloud SQL Auth Proxy, which set keys of `values.yaml` |
 | `gmp_environment` | the bootstrap's Google Managed Prometheus rules (needs `bootstrap_script`) |
 | `crd_sources` | the CRD schemas, `charts/app/ci/crds/` |
-| `secretstore_dir` | the External Secrets stores, `deploy/external-secrets/` |
+| `secretstore_dir` | a folder of `secretstore-*.yaml` manifests. This repository has none: its stores are the charts in `deploy/external-secrets/`, listed in `manifest_folders` |
 | `cloudflared_dir` | the tunnel connector, `deploy/cloudflared/` |
 | `ci_tests` | the chart's unit tests and `make ci-chart-tests` |
 

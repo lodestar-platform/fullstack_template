@@ -933,9 +933,9 @@ cluster outside Google Cloud or a store you run yourself. The trade-offs are in 
 Secrets](./tooling-assessment.md#4-secrets). The operator's `vault` provider talks to it.
 
 **The store**, one per namespace:
-[`deploy/external-secrets/secretstore-openbao.yaml`](../deploy/external-secrets/secretstore-openbao.yaml) (validated
+the chart [`deploy/external-secrets/openbao`](../deploy/external-secrets/openbao/values.yaml) (validated
 against the operator's CRDs by `make k8s-schemas-check`, and run on kind by the test above): the KV v2 engine at `apps`,
-the server `https://openbao-active.openbao.svc:8200` (change it for an OpenBao elsewhere), Kubernetes auth as the
+the server `https://openbao-active.openbao.svc:8200` (fixed in the chart; for an OpenBao elsewhere, change it in the render with `yq`), Kubernetes auth as the
 namespace's `external-secrets` service account with the audience `openbao`, and OpenBao's CA from the ConfigMap
 `openbao-ca`, key `ca.crt`. An app switches with three values of its environment's `values.<env>.yaml`:
 `secretStoreRef`, `remoteKeyTemplate` and `remoteProperty`:
@@ -970,8 +970,15 @@ for env in dev qa prod; do role "$SERVICE_NAME-$env" "$SERVICE_NAME/$env/*"; don
 for env in dev qa; do role "$SERVICE_NAME-$env-db" "$SERVICE_NAME/$env/db-password"; done
 ```
 
-Set the namespace's role in its store (`role: app-<release>-<env>`, or `app-<release>-<env>-db` in a database
-namespace). **Check:** `kubectl get secretstores
+Apply the store in each namespace with its role, `app-<release>-<env>` (`app-<release>-<env>-db` in a database
+namespace):
+
+```bash
+ns="<release>-dev"
+helm template deploy/external-secrets/openbao --set secret-store.openbao.role="app-$ns" | kubectl apply -n "$ns" -f -
+```
+
+ **Check:** `kubectl get secretstores
 --all-namespaces` shows `openbao` READY `True` in each namespace; an `ExternalSecret` in dev that names
 `<release>/prod/db-user`, or one in `<release>-dev-db` that names `<release>/dev/db-user`,
 shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the kind test proves.
@@ -1052,8 +1059,9 @@ self-hosted) instead of Secret Manager. The trade-offs are in [Tooling assessmen
 Secrets](./tooling-assessment.md#4-secrets).
 
 **The store**, one per namespace:
-[`deploy/external-secrets/secretstore-infisical.yaml`](../deploy/external-secrets/secretstore-infisical.yaml)
-(validated by `make k8s-schemas-check`): the project and environment slugs, and Universal Auth with a client ID and secret
+the chart [`deploy/external-secrets/infisical`](../deploy/external-secrets/infisical/values.yaml), applied with
+`helm template deploy/external-secrets/infisical | kubectl apply -n <namespace> -f -` (validated by
+`make k8s-schemas-check`): the project and environment slugs (in its `values.yaml`, or with `--set secret-store.infisical.<key>=...`), and Universal Auth with a client ID and secret
 from a Secret in the namespace. Then the values of each environment (the store's `environmentSlug` picks the
 environment):
 
