@@ -79,6 +79,14 @@ switches() {
   switches kind tests/k8s/a.py tests/k8sx/a.py
 }
 
+@test "kind: a secret store's chart starts it, in changes.sh and in .github/changes.yml" {
+  switches kind deploy/external-secrets/openbao/values.yaml deploy/external-secretsx/a.yaml
+  # The shared CI reads the other file; the two hold the same pattern.
+  local filter
+  filter="$(sed -n '/^kind:/,/^docs:/s/^ *- .\(\^.*\).$/\1/p' "${REPO_ROOT}/.github/changes.yml")"
+  grep -qF "emit kind '${filter}'" "${SCRIPT}"
+}
+
 @test "docs: wiki/a.md starts it, wiki/a.mdx does not" {
   switches docs wiki/a.md wiki/a.mdx
 }

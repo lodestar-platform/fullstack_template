@@ -26,6 +26,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`upgrade-merge.sh` stops when it cannot read the version of the old release** (no `.release-please-manifest.json` at `--old`, or none in it) and the new one takes its chart from `app-lib`. It skipped the check for 7.0.0 or later without a word.
 - **The thin-chart check refuses a link at or below `templates/` and a backslash in the name of a define**: Helm follows both, and the check did not see the names behind them.
 - **The check of the merged values covers every `values.<env>.yaml`**, `preview` and `local` too, not only `dev`, `qa` and `prod`.
+- **A change of a secret store's chart in `deploy/external-secrets/` runs the kind job.**
 
 ## [7.0.0] — 2026-12-28
 
