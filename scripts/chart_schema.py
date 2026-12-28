@@ -10,7 +10,8 @@ values.schema.local.json (the project's own additions and changes) over it.
 generate  writes values.schema.json, which Helm checks against the values before the library's
           defaults are merged in: the full schema, without "required" for what the library has a
           default for. --check writes nothing and says when the file is stale.
-merged    checks the full schema against the values that the templates see, for dev, qa and prod.
+merged    checks the full schema against the values that the templates see, for every
+          values.<env>.yaml; dev, qa and prod must be there.
 
 Exit 0: fine. Exit 1: stale, or values that the full schema refuses. Exit 2: nothing was checked.
 """
@@ -37,7 +38,9 @@ from scripts.check_thin_chart import LIBRARY_KEY, Misuse, find_package, read_lib
 LIBRARY_SCHEMA = f"{LIBRARY_KEY}/values.full.schema.json"  # in the package
 LOCAL_SCHEMA = "values.schema.local.json"
 SCHEMA = "values.schema.json"
-ENVIRONMENTS = ("dev", "qa", "prod")
+ENVIRONMENTS = ("dev", "qa", "prod")  # their files must be there
+# values.<name>.yaml files that are no environment: an operator's own, layered over one.
+NOT_ENVIRONMENTS = ("cluster", "secret")
 SHORT_LIST = re.compile(r"\[\n\s*([^][{}]+?)\n\s*\]")
 ITEM_BREAK = re.compile(r",\n\s*")
 COMMENT = (
@@ -143,11 +146,13 @@ def render(helm: str, chart: Path, values: Path) -> subprocess.CompletedProcess[
 
 
 def merged(chart: Path, helm: str) -> int:
-    files = [chart / f"values.{env}.yaml" for env in ENVIRONMENTS]
-    for file in files:
-        if not file.is_file():
-            msg = f"no {file.name} in {chart}"
+    for env in ENVIRONMENTS:
+        if not (chart / f"values.{env}.yaml").is_file():
+            msg = f"no values.{env}.yaml in {chart}"
             raise Misuse(msg)
+    found = {f.name.split(".")[1] for f in chart.glob("values.*.yaml")}
+    names = [*ENVIRONMENTS, *sorted(found - {*ENVIRONMENTS, *NOT_ENVIRONMENTS})]
+    files = [chart / f"values.{name}.yaml" for name in names]
     schema = full_schema(chart)
     failed = False
     with tempfile.TemporaryDirectory() as tmp:
@@ -179,7 +184,7 @@ def merged(chart: Path, helm: str) -> int:
                 print(f"chart_schema: {file.name}: {done.stderr.strip()}")  # noqa: T201
     if failed:
         return 1
-    print(f"chart_schema: ok: merged values of {', '.join(ENVIRONMENTS)}")  # noqa: T201
+    print(f"chart_schema: ok: merged values of {', '.join(names)}")  # noqa: T201
     return 0
 
 

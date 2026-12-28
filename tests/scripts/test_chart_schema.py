@@ -145,6 +145,23 @@ def test_no_environment_file_is_misuse(chart: Path) -> None:
     assert "no values.dev.yaml" in done.stderr
 
 
+@pytest.mark.parametrize("env", ["dev", "qa", "prod", "preview", "local"])
+def test_a_wrong_value_in_any_environment_file_is_red(chart: Path, env: str) -> None:
+    file = chart / f"values.{env}.yaml"
+    add(file, "\napp-lib: {rollout: {minReadySeconds: soon}}\n")
+    done = check("merged", chart)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert file.name in done.stdout
+
+
+def test_the_local_files_of_an_operator_are_no_environments(chart: Path) -> None:
+    for name in ("values.secret.yaml", "values.cluster.yaml"):
+        (chart / name).write_text("app-lib: {rollout: {minReadySeconds: soon}}\n", "utf-8")
+    done = check("merged", chart)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "merged values of dev, qa, prod, local, preview" in done.stdout
+
+
 def refresh(chart: Path) -> subprocess.CompletedProcess[str]:
     if not (HELM.is_file() and (ROOT / ".tools" / "helm-plugins").is_dir()):
         pytest.skip("no helm and helm-unittest: scripts/tools.sh install helm4 helm-unittest")
