@@ -12,7 +12,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 ### Changed
 
 - **The shared CI is v1.4.1: only signed chart libraries are accepted.** A chart dependency from `https://` or `file://`, an unpacked subchart and other files below `charts/` are refused. **When adopting:** `.github/allowed-actions.txt` has a new line; run `scripts/github-settings.sh --apply`, or GitHub refuses the new action.
-- **`project.yaml` allows the chart library `app-lib`** (`chart.libraries`), signed by the releases of the platform's chart repository. The chart does not use it yet; the next step of the chart does. **When adopting:** keep the entry, or the later update of the chart is refused.
+- **`project.yaml` allows three signed charts** (`chart.libraries`): the library `app-lib`, `tenant` (the namespaces' bootstrap) and `secret-store`, from the releases of the platform's chart repository. Nothing uses them yet; the next step of the chart does. **When adopting:** keep the entries, or the later update is refused.
 
 ## [7.0.0] — 2026-12-28
 
