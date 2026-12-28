@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,8 @@ LIBRARY_SCHEMA = "values.schema.library.json"
 LOCAL_SCHEMA = "values.schema.local.json"
 SCHEMA = "values.schema.json"
 ENVIRONMENTS = ("dev", "qa", "prod")
+SHORT_LIST = re.compile(r"\[\n\s*([^][{}]+?)\n\s*\]")
+ITEM_BREAK = re.compile(r",\n\s*")
 COMMENT = (
     f"Generated from {LIBRARY_SCHEMA} and {LOCAL_SCHEMA} by scripts/chart_schema.py: do not edit."
 )
@@ -94,7 +97,9 @@ def project_schema(chart: Path) -> str:
     relax(schema, read_library(chart)[1], schema.get("definitions", {}))
     # Helm puts the library's defaults under this key.
     schema.setdefault("properties", {})[LIBRARY_KEY] = {"type": "object"}
-    return json.dumps({"$comment": COMMENT} | schema, indent=2, ensure_ascii=False) + "\n"
+    text = json.dumps({"$comment": COMMENT} | schema, indent=2, ensure_ascii=False)
+    # A list of plain values on one line: a guard of the repository reads the environments' enum so.
+    return SHORT_LIST.sub(lambda m: f"[{ITEM_BREAK.sub(', ', m[1])}]", text) + "\n"
 
 
 def generate(chart: Path, *, check: bool) -> int:

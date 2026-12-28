@@ -17,14 +17,7 @@
     "environment": {
       "description": "Deploy environment. Drives ENV, config, and which value-set is in force. production is the old name of prod: listed so that the guard refuses it with its own message.",
       "type": "string",
-      "enum": [
-        "dev",
-        "qa",
-        "prod",
-        "local",
-        "preview",
-        "production"
-      ]
+      "enum": ["dev", "qa", "prod", "local", "preview", "production"]
     },
     "global": {
       "type": "object",
@@ -108,11 +101,7 @@
         "kind": {
           "description": "nextjs runs the Next.js frontend; astro runs the static Astro site (images.frontend-astro); none renders no frontend at all (the release is the API alone).",
           "type": "string",
-          "enum": [
-            "nextjs",
-            "astro",
-            "none"
-          ]
+          "enum": ["nextjs", "astro", "none"]
         }
       }
     },
@@ -232,20 +221,14 @@
       "properties": {
         "jobName": {
           "type": "string",
-          "enum": [
-            "revision",
-            "checksum"
-          ],
+          "enum": ["revision", "checksum"],
           "description": "How the migration Job is named: revision (default, <fullname>-migrate-r<release revision>) or checksum (<fullname>-migrate-c<8 hex of the sha256 of the Job's rendered spec>, for GitOps tools that render with helm template, where the revision is always 1)."
         },
         "ttlSecondsAfterFinished": {
           "description": "Seconds a finished migration Job is kept; \"\" omits the field. GitOps: \"\", with jobName checksum.",
           "anyOf": [
             {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": ["integer", "null"],
               "minimum": 0
             },
             {
@@ -290,10 +273,7 @@
       "additionalProperties": false,
       "properties": {
         "maxSurge": {
-          "type": [
-            "integer",
-            "string"
-          ],
+          "type": ["integer", "string"],
           "pattern": "^[1-9][0-9]*%?$",
           "minimum": 1
         },
@@ -375,9 +355,7 @@
             "secretStoreRef": {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "name"
-              ],
+              "required": ["name"],
               "properties": {
                 "name": {
                   "type": "string",
@@ -386,9 +364,7 @@
                 "kind": {
                   "description": "SecretStore only: a store per namespace, and the operator processes no ClusterSecretStore (deploy/external-secrets/external-secrets-values.yaml).",
                   "type": "string",
-                  "enum": [
-                    "SecretStore"
-                  ]
+                  "enum": ["SecretStore"]
                 }
               }
             },
@@ -414,10 +390,7 @@
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
                   },
                   {
-                    "enum": [
-                      "",
-                      null
-                    ]
+                    "enum": ["", null]
                   }
                 ]
               }
@@ -429,15 +402,10 @@
                 "const": true
               }
             },
-            "required": [
-              "enabled"
-            ]
+            "required": ["enabled"]
           },
           "then": {
-            "required": [
-              "secretStoreRef",
-              "remoteKeyTemplate"
-            ],
+            "required": ["secretStoreRef", "remoteKeyTemplate"],
             "properties": {
               "keys": {
                 "minProperties": 1
@@ -488,10 +456,7 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": [
-              "cidr",
-              "ports"
-            ],
+            "required": ["cidr", "ports"],
             "properties": {
               "cidr": {
                 "type": "string",
@@ -520,27 +485,17 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": [
-            "gateway",
-            "tunnel",
-            "ingress"
-          ]
+          "enum": ["gateway", "tunnel", "ingress"]
         },
         "hsts": {
           "description": "Who sends HSTS: app (the backend), edge (the backend's copy off), or auto (edge in tunnel mode, app otherwise).",
           "type": "string",
-          "enum": [
-            "auto",
-            "app",
-            "edge"
-          ]
+          "enum": ["auto", "app", "edge"]
         },
         "hosts": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "root"
-          ],
+          "required": ["root"],
           "properties": {
             "root": {
               "description": "The host that serves every route (the whole app, one origin).",
@@ -562,11 +517,7 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": [
-              "path",
-              "match",
-              "service"
-            ],
+            "required": ["path", "match", "service"],
             "properties": {
               "path": {
                 "type": "string",
@@ -574,17 +525,11 @@
               },
               "match": {
                 "type": "string",
-                "enum": [
-                  "PathPrefix",
-                  "Exact"
-                ]
+                "enum": ["PathPrefix", "Exact"]
               },
               "service": {
                 "type": "string",
-                "enum": [
-                  "backend",
-                  "frontend"
-                ]
+                "enum": ["backend", "frontend"]
               }
             }
           }
@@ -638,9 +583,7 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "name"
-                ],
+                "required": ["name"],
                 "properties": {
                   "name": {
                     "type": "string"
@@ -774,9 +717,7 @@
         },
         "provider": {
           "type": "string",
-          "enum": [
-            "coraza"
-          ]
+          "enum": ["coraza"]
         },
         "owaspCrs": {
           "type": "boolean"
@@ -852,15 +793,7 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "GET",
-              "HEAD",
-              "POST",
-              "PUT",
-              "PATCH",
-              "DELETE",
-              "OPTIONS"
-            ]
+            "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
           }
         },
         "extraDirectives": {
@@ -989,10 +922,7 @@
             "verifyMaxAgeHours": {
               "anyOf": [
                 {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
+                  "type": ["integer", "null"],
                   "minimum": 1
                 },
                 {
@@ -1085,10 +1015,7 @@
       "properties": {
         "flavour": {
           "type": "string",
-          "enum": [
-            "prometheus-operator",
-            "gmp"
-          ]
+          "enum": ["prometheus-operator", "gmp"]
         },
         "gmp": {
           "type": "object",
@@ -1224,9 +1151,7 @@
       "type": "object"
     }
   },
-  "required": [
-    "environment"
-  ],
+  "required": ["environment"],
   "definitions": {
     "labels": {
       "type": "object",
@@ -1279,31 +1204,18 @@
       "additionalProperties": false,
       "properties": {
         "cpu": {
-          "type": [
-            "string",
-            "integer",
-            "number"
-          ]
+          "type": ["string", "integer", "number"]
         },
         "memory": {
-          "type": [
-            "string",
-            "integer"
-          ]
+          "type": ["string", "integer"]
         },
         "ephemeral-storage": {
-          "type": [
-            "string",
-            "integer"
-          ]
+          "type": ["string", "integer"]
         }
       },
       "patternProperties": {
         "^hugepages-": {
-          "type": [
-            "string",
-            "integer"
-          ]
+          "type": ["string", "integer"]
         }
       }
     },
