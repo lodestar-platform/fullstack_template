@@ -14,7 +14,7 @@ a file. OpenBao's dev server also writes its root token to its own container log
 may print that log (the failure dump prints the operator's). OpenBao gets Kubernetes auth with one
 role and policy per namespace, app-<namespace>, bound to that namespace only: the app namespace's
 reads its environment's path, the database namespace's only its db-password; each namespace gets
-the store deploy/external-secrets/secretstore-openbao.yaml (its role's namespace replaced, and,
+the store of the chart deploy/external-secrets/openbao (its role's namespace replaced, and,
 since dev mode serves http, the server's scheme, without the CA). The release (``RELEASE`` in
 ``NAMESPACE`` and its database namespace, bootstrapped as cluster admin, deployed as the
 bootstrap's deployer with values.local.yaml and the kind job's images) turns
@@ -76,7 +76,7 @@ OPENBAO_SERVICE = "openbao-active"
 TOKEN_REVIEW = "fst-openbao-token-review"  # noqa: S105 - a name, not a password
 # renovate: image=ghcr.io/openbao/openbao  # noqa: ERA001 - an annotation, not code
 OPENBAO_TAG = "2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f"
-STORE = "openbao"  # the store's name in deploy/external-secrets/secretstore-openbao.yaml
+STORE = "openbao"  # the store's name in the chart deploy/external-secrets/openbao
 CLUSTER_STORE = "fst-cluster-store"
 SKIP_WAIT = 30  # seconds a synced ExternalSecret would have needed (a few) to show it
 SERVICE = "myservice"
@@ -190,9 +190,10 @@ def _policy(path: str) -> str:
 
 
 def _store(namespace: str) -> str:
-    """deploy/external-secrets/secretstore-openbao.yaml for one namespace: its role, and http
+    """The render of the chart deploy/external-secrets/openbao for one namespace: its role, and http
     without the CA (OpenBao's dev mode serves http)."""
-    docs = [d for d in yaml.safe_load_all((STORES / "secretstore-openbao.yaml").read_text()) if d]
+    render = _run([_tool("helm"), "template", str(STORES / "openbao")])
+    docs = [d for d in yaml.safe_load_all(render) if d]
     store = next(d for d in docs if d["kind"] == "SecretStore")
     assert store["metadata"]["name"] == STORE, store["metadata"]
     vault = store["spec"]["provider"]["vault"]
