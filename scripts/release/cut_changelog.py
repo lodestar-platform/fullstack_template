@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Cut CHANGELOG.md: turn what is under [Unreleased] into a dated version section.
 
-Usage: cut_changelog.py --version V --date YYYY-MM-DD FILE
+With nothing under [Unreleased], --notes (the release pull request's body, where release-please
+lists the releasable commits) decides: when each has the scope deps, the section says that
+dependencies were updated.
+
+Usage: cut_changelog.py --version V --date YYYY-MM-DD [--notes NOTES] FILE
 Exit 0 cut, 3 already cut (file untouched), 2 refused (message on stderr, file untouched).
 """
 
@@ -18,6 +22,7 @@ VERSION = re.compile(rf"\d+\.\d+\.\d+(-{_IDS})?(\+{_IDS})?")  # SemVer 2.0
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 EXIT_REFUSED = 2
 EXIT_CUT_ALREADY = 3
+DEPS_SECTION = ["### Changed", "", "- Dependencies were updated."]
 
 
 class CutError(Exception):
@@ -51,7 +56,21 @@ def _comment_end(lines: list[str]) -> int:
     return i + 1
 
 
-def cut(text: str, version: str, date: str) -> str:
+def _only_dependencies(notes: str) -> bool:
+    """True when the notes list only dependency updates; a CutError names another commit."""
+    lines = notes.splitlines()
+    entries = [ln for ln in lines if ln.startswith(("* ", "- "))]
+    breaking = any(ln.startswith("### ") and "BREAKING" in ln for ln in lines)
+    other = [ln for ln in entries if breaking or not ln.startswith("* **deps:** ")]
+    if other:
+        commit = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", other[0][2:]).replace("**", "")
+        raise CutError(
+            f"nothing under [Unreleased], and this is more than a dependency update: {commit}"
+        )
+    return bool(entries)
+
+
+def cut(text: str, version: str, date: str, notes: str = "") -> str:
     _check_args(text, version, date)
     lines = text.split("\n")
     if "## [Unreleased]" not in lines:
@@ -64,7 +83,9 @@ def cut(text: str, version: str, date: str) -> str:
     while nxt < len(lines) and not lines[nxt].startswith("## ["):
         nxt += 1
     if not any(ln.startswith(("- ", "* ")) for ln in lines[end:nxt]):
-        raise CutError("nothing under [Unreleased]")
+        if any(ln.strip() for ln in lines[end:nxt]) or not _only_dependencies(notes):
+            raise CutError("nothing under [Unreleased]")
+        lines[end:nxt] = [*DEPS_SECTION, ""]
     body = end
     while not lines[body].strip():
         body += 1
@@ -75,11 +96,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--version", required=True)
     ap.add_argument("--date", required=True)
+    ap.add_argument("--notes", type=Path)
     ap.add_argument("file", type=Path)
     args = ap.parse_args(argv)
     try:
         # Bytes, decoded: keeps a "\r" for the CRLF check (read_text(newline=) needs Python 3.13).
-        out = cut(args.file.read_bytes().decode("utf-8"), args.version, args.date)
+        text = args.file.read_bytes().decode("utf-8")
+        notes = args.notes.read_text(encoding="utf-8") if args.notes else ""
+        out = cut(text, args.version, args.date, notes)
     except AlreadyCut:
         sys.stdout.write(f"already cut: [{args.version}]\n")
         return EXIT_CUT_ALREADY
@@ -87,7 +111,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"cut_changelog: {e}\n")
         return EXIT_REFUSED
     args.file.write_text(out, encoding="utf-8", newline="")
-    sys.stdout.write(f"cut: [{args.version}] — {args.date}\n")
+    added = out.count(DEPS_SECTION[-1]) > text.count(DEPS_SECTION[-1])
+    sys.stdout.write(
+        f"cut: [{args.version}] — {args.date}{' (dependency updates only)' if added else ''}\n"
+    )
     return 0
 
 

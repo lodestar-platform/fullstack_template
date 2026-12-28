@@ -104,6 +104,45 @@ puts() { grep -c -e "-X PUT" "${LOG}" || true; }
   grep -q "Add entries under" "${GITHUB_STEP_SUMMARY}"
 }
 
+# release_pr SUBJECT...: RELEASE_PR with those commits listed in its body, and nothing under [Unreleased].
+release_pr() {
+  local body
+  body="$(printf '## [4.3.0](u) (2026-12-05)\n\n### Bug Fixes\n\n' && printf '* %s ([#1](u))\n' "$@")"
+  RELEASE_PR="$(jq -cn --arg body "${body}" '{headBranchName: "release-please--branches--main", body: $body}')"
+  export RELEASE_PR
+  printf '%s\n' '## [Unreleased]' '' '<!-- notes -->' '' '## [4.2.0] — 2026-12-04' '' '### Changed' '' '- Dependencies were updated.' \
+    >"${STUB_CHANGELOG}"
+}
+
+@test "only dependency updates: the cut says so and is written" {
+  release_pr '**deps:** update a' '**deps:** update b'
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [ "$(puts)" -eq 1 ]
+  jq -r .content "${BODY}" | base64 -d >"${BATS_TEST_TMPDIR}/sent.md"
+  diff <(printf '%s\n' '## [Unreleased]' '' '<!-- notes -->' '' '## [4.3.0] — 2026-12-05' '' '### Changed' '' \
+    '- Dependencies were updated.' '' '## [4.2.0] — 2026-12-04' '' '### Changed' '' '- Dependencies were updated.') "${BATS_TEST_TMPDIR}/sent.md"
+}
+
+@test "dependency updates and a fix without an entry: the fix is named, no PUT" {
+  release_pr '**deps:** update a' '**api:** return 100% of 404'
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [ "$(puts)" -eq 0 ]
+  [[ "${output}" == *"::error::"*"nothing under [Unreleased]"*"api: return 100%25 of 404 (#1)"* ]]
+  grep -q "Add entries under" "${GITHUB_STEP_SUMMARY}"
+}
+
+@test "an entry under [Unreleased] is cut as before, whatever the commits are" {
+  release_pr '**deps:** update a'
+  printf '%s\n' '## [Unreleased]' '' '<!-- notes -->' '' '### Fixed' '' '- thing' '' '## [4.2.0] — 2026-12-04' '' '- old' \
+    >"${STUB_CHANGELOG}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  jq -r .content "${BODY}" | base64 -d >"${BATS_TEST_TMPDIR}/sent.md"
+  [ "$(grep -c 'Dependencies were updated' "${BATS_TEST_TMPDIR}/sent.md" || true)" -eq 0 ]
+}
+
 @test "another refusal is reported without the add-entries hint" {
   printf '%s\n' '## [Unreleased]' '' '- x' >"${STUB_CHANGELOG}"
   run bash "${SCRIPT}"

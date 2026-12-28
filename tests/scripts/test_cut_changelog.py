@@ -67,6 +67,57 @@ def test_refusals(text: str, version: str, date: str, msg: str) -> None:
         cut(text, version, date)
 
 
+def _notes(*entries: str, title: str = "Bug Fixes") -> str:
+    """A release pull request's body, as release-please writes it."""
+    head = ":robot: I have created a release *beep* *boop*\n---\n\n\n## [1.1.0](u) (2026-02-03)"
+    body = "\n".join(entries)
+    return f"{head}\n\n\n### {title}\n\n{body}\n\n---\nThis PR was generated with Release Please."
+
+
+def _entry(subject: str) -> str:
+    return f"* {subject} ([#300](https://x/issues/300)) ([f36325b](https://x/commit/f36325b))"
+
+
+DEPS = _entry("**deps:** update playwright to v1.66.1")
+FIX = _entry("**api:** return 404")
+EMPTY = HEAD + OLD
+
+
+def test_only_dependency_updates_are_cut_with_a_line_that_says_so() -> None:
+    got = cut(EMPTY, "1.1.0", "2026-02-03", _notes(DEPS, DEPS).replace("\n", "\r\n"))
+    section = "## [1.1.0] — 2026-02-03\n\n### Changed\n\n- Dependencies were updated.\n\n"
+    assert got == HEAD + section + OLD
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        _notes(DEPS, FIX),
+        _notes(FIX.replace("**api:** ", ""), DEPS),
+        _notes(FIX, title="⚠ BREAKING CHANGES") + "\n" + _notes(DEPS),
+    ],
+)
+def test_another_releasable_commit_without_an_entry_is_named(notes: str) -> None:
+    with pytest.raises(
+        CutError, match=r"nothing under \[Unreleased\].*return 404 \(#300\) \(f36325b\)"
+    ):
+        cut(EMPTY, "1.1.0", "2026-02-03", notes)
+
+
+@pytest.mark.parametrize(
+    ("text", "notes"),
+    [(EMPTY, ""), (EMPTY, _notes()), (HEAD + "### Changed\n\n" + OLD, _notes(DEPS))],
+)
+def test_without_listed_commits_or_with_leftover_lines_it_is_refused(text: str, notes: str) -> None:
+    with pytest.raises(CutError, match=r"nothing under .Unreleased."):
+        cut(text, "1.1.0", "2026-02-03", notes)
+
+
+@pytest.mark.parametrize("notes", [_notes(DEPS), _notes(FIX)])
+def test_an_entry_is_cut_as_before(notes: str) -> None:
+    assert cut(DOC, "1.1.0", "2026-02-03", notes) == cut(DOC, "1.1.0", "2026-02-03")
+
+
 def _show(rev: str) -> str:
     return subprocess.run(
         ["git", "show", rev],  # noqa: S607
