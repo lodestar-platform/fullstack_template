@@ -268,6 +268,44 @@ def test_only_the_preview_database_namespace_has_a_quota_and_limitrange(helm: st
     assert defaults["dbLimitRange"] == {}
 
 
+# ---- The default deny --------------------------------------------------------------------------
+
+DENY_ALL = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
+
+
+def _policies(docs: list[dict[str, Any]]) -> dict[str, tuple[str, dict[str, Any]]]:
+    """namespace -> (name, spec) of the bootstrap's NetworkPolicies, one a namespace."""
+    found = [d for d in docs if d["kind"] == "NetworkPolicy"]
+    out = {d["metadata"]["namespace"]: (d["metadata"]["name"], d["spec"]) for d in found}
+    assert len(out) == len(found), found
+    return out
+
+
+@pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
+def test_every_namespace_denies_all_traffic_by_default(helm: str, env: str) -> None:
+    docs = bootstrap(helm, env)
+    namespaces = [d["metadata"]["name"] for d in docs if d["kind"] == "Namespace"]
+    assert _policies(docs) == dict.fromkeys(namespaces, ("default-deny", DENY_ALL))
+    for d in docs:
+        if d["kind"] == "NetworkPolicy":
+            assert d["metadata"]["labels"]["app.kubernetes.io/component"] == "bootstrap"
+
+
+def test_default_deny_false_renders_no_policy(helm: str, tmp_path: Path) -> None:
+    values = tmp_path / "values.yaml"
+    values.write_text("defaultDeny: false\n")
+    assert _policies(bootstrap(helm, "dev", "--values", str(values))) == {}
+
+
+@pytest.mark.parametrize("values", VALUES_FILES)
+def test_the_app_chart_always_denies_by_default_itself(helm: str, values: str) -> None:
+    """So the bootstrap's policy in the app namespace changes nothing while a release is installed
+    (policies add up, and this one allows nothing), and the chart has no switch to check against."""
+    docs = chart(helm, *values_args(values), *ALL_ON)
+    deny = [d for d in docs if d["metadata"]["name"] == "svc-default-deny"]
+    assert [(d["metadata"]["namespace"], d["spec"]) for d in deny] == [("svc-dev", DENY_ALL)]
+
+
 # ---- The deployer RBAC -------------------------------------------------------------------------
 
 

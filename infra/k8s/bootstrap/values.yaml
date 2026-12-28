@@ -36,6 +36,12 @@ database:
   # true: the chart's in-cluster PostgreSQL is used, so the database namespace is created too.
   inCluster: true
 
+# true: a default-deny NetworkPolicy in each namespace (templates/network-policy.yaml). The app chart's
+# policies allow what the app needs. It needs the chart of template release 6.0.0 or later in
+# every release of the environment: an older one's backup jobs are cut off (wiki/troubleshooting.md). false renders none;
+# it removes none that was applied.
+defaultDeny: true
+
 # The identity the deploy runs as, bound in each namespace. kind: User, Group or ServiceAccount
 # (a ServiceAccount also needs its namespace). The default is a placeholder. On GKE the user name is
 # the deployer's Google service account email, for example

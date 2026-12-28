@@ -9,6 +9,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The namespaces deny all traffic by default:** the admin bootstrap now renders a `default-deny` NetworkPolicy in the app and the database namespace; the chart's policies allow what the app needs ([NetworkPolicy](wiki/security.md#networkpolicy)). `defaultDeny: false` in the bootstrap values renders none. PostgreSQL could before open connections to anything; now it opens none. Kubescape C-0054 passes.
+
+  **Upgrading:** in this order. (1) Deploy every release of every environment with the chart of 6.0.0 or later; with an older one the backup and restore check jobs are cut off and fail ([Troubleshooting](wiki/troubleshooting.md#backup-jobs-fail-after-the-bootstrap)). (2) Then, per environment, render the bootstrap with your `--values` file, read `kubectl diff` and apply it ([Namespace bootstrap](wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step)). A Pod of your own in either namespace needs a policy of your own. Before a rollback to a chart older than 6.0.0, delete the database namespace's `default-deny`.
+
 ### Fixed
 
 - **`scripts/kind-deploy.sh` ends its port-forward:** the kill reached only the shell around `kubectl`, so each run on a local kind cluster left one `kubectl port-forward` running.

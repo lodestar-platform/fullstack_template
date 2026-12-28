@@ -100,6 +100,8 @@ if [[ "$side" == new && "$release" == shop ]] && ! grep -q '^fullnameOverride:' 
   exit 1
 fi
 [[ "$side" != new || "$release" != shop ]] || cp charts/app/values.local.yaml "$STATE/shop-values"
+# The new side's bootstrap adds a NetworkPolicy of its own, which no rollback removes.
+[[ "$side" != new ]] || : >"$STATE/boot-$ns"
 echo "$side" >"$STATE/side-$ns"
 # A faulty upgrade: a row changes, the count stays.
 [[ "${STUB_CHANGE_ROW:-}" != "$side" || ! -f "$STATE/rows-$ns" ]] || sed -i 's/beta/BETA/' "$STATE/rows-$ns"
@@ -155,7 +157,9 @@ case "$args" in
   *"get namespace "*) printf '%s=uid\n' "$5" ;;
   *"get pvc -o jsonpath"*) echo "pv-$app" ;;
   *"get pv "*) echo "$args" | sed 's/.*get pv \([^ ]*\).*/\1=uid/' ;;
-  *"get deployment,"*) echo "deployment.apps/app" ;;
+  *"get deployment,"*)
+    echo "deployment.apps/app"
+    [[ ! -f "$STATE/boot-${ns%-db}" ]] || echo "networkpolicy.networking.k8s.io/default-deny" ;;
   *"get configmap -o json"*) echo '{"items":[{"data":{"UPGRADE_PROOF_MARK":"mine"}}]}' ;;
   *"-o jsonpath={.spec.template.spec.containers[0].image}"*) echo "kind-x/backend:$(cat "$STATE/side-$ns")" ;;
 esac
