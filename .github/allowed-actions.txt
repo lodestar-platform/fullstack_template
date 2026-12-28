@@ -23,6 +23,7 @@ lodestar-platform/pipelines@*
 lodestar-platform/pipelines/.github/workflows/reusable-build-sign-attest.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-chart-release.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@*
+lodestar-platform/pipelines/.github/workflows/reusable-labels.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-security.yml@*
 ossf/scorecard-action@*
 # -- The shared CI: its own actions and workflows, and what they use, so it stays when a job here moves to it
@@ -63,11 +64,13 @@ lodestar-platform/pipelines/.github/actions/check-settings@*
 lodestar-platform/pipelines/.github/actions/check-shell@*
 lodestar-platform/pipelines/.github/actions/check-workflow-hardening@*
 lodestar-platform/pipelines/.github/actions/clear-codeql-settings@*
+lodestar-platform/pipelines/.github/actions/collect-lighthouse-runs@*
 lodestar-platform/pipelines/.github/actions/create-image-index@*
 lodestar-platform/pipelines/.github/actions/create-kind-cluster@*
 lodestar-platform/pipelines/.github/actions/download-chromium@*
 lodestar-platform/pipelines/.github/actions/end-kind-cluster@*
 lodestar-platform/pipelines/.github/actions/install-playwright-deps@*
+lodestar-platform/pipelines/.github/actions/label-pull-request@*
 lodestar-platform/pipelines/.github/actions/lint-dockerfiles@*
 lodestar-platform/pipelines/.github/actions/lint-migrations@*
 lodestar-platform/pipelines/.github/actions/list-release-images@*
@@ -114,6 +117,7 @@ lodestar-platform/pipelines/.github/workflows/reusable-docs-site.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-frontend-astro.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-frontend.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-kind.yml@*
+lodestar-platform/pipelines/.github/workflows/reusable-labels.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-live-suite.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-override-report.yml@*
 lodestar-platform/pipelines/.github/workflows/reusable-pr-title.yml@*
