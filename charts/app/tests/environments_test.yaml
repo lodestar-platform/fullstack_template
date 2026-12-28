@@ -1,5 +1,5 @@
-# What this project's own values.<env>.yaml files yield. The library tests its templates with values of its
-# own; only these cases read the files of this project.
+# What this project's own values files yield. The library tests its templates with values of its own; only
+# these cases read the files of this project.
 suite: the environments' own values files
 release:
   name: myservice
@@ -162,3 +162,111 @@ tests:
     set: {secrets: {dbPassword: ""}}
     asserts:
       - notFailedTemplate: {}
+
+  # ---- values.yaml of this project reaches the render (the library's tests read a copy of their own) ----
+  - it: the migration Job gets this project's database name
+    values: [../ci/identity.yaml]
+    release: {name: svc, namespace: app}
+    documentSelector: {path: kind, value: Job}
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: {name: DB_NAME, value: service_template}
+      - contains:
+          path: 'spec.template.spec.initContainers[0].env'
+          content: {name: DB_NAME, value: service_template}
+
+  - it: the weekly restore check gets this project's tables
+    values: [../ci/identity.yaml]
+    release: {name: svc, namespace: app}
+    documentSelector: {path: '$[?(@.kind == "CronJob" && @.metadata.name == "svc-pg-backup-verify")]'}
+    asserts:
+      - contains:
+          path: 'spec.jobTemplate.spec.template.spec.containers[0].env'
+          content: {name: VERIFY_TABLES, value: "alembic_version,items"}
+
+  - it: the Next.js frontend gets this project's memory
+    values: [../ci/identity.yaml]
+    release: {name: svc, namespace: app}
+    documentSelector: {path: '$[?(@.kind == "Deployment" && @.metadata.name == "svc-frontend")]'}
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].resources.requests.memory', value: 1Gi}
+
+  - it: the Astro frontend gets this project's resources
+    values: [../ci/identity.yaml]
+    release: {name: svc, namespace: app}
+    set: {frontend: {kind: astro}}
+    documentSelector: {path: '$[?(@.kind == "Deployment" && @.metadata.name == "svc-frontend")]'}
+    asserts:
+      - equal: {path: 'spec.template.spec.containers[0].resources.requests.cpu', value: 50m}
+      - equal: {path: 'spec.template.spec.containers[0].resources.requests.memory', value: 64Mi}
+      - equal: {path: 'spec.template.spec.containers[0].resources.limits.memory', value: 64Mi}
+
+  - it: dev's database credentials keep their names, and the operator owns them
+    values: [../values.dev.yaml]
+    asserts:
+      - equal: {path: spec.target.name, value: myservice-db-password}
+        documentSelector: {path: '$[?(@.kind == "ExternalSecret" && @.metadata.name == "myservice-db-password")]'}
+      - equal: {path: metadata.name, value: myservice-db-credentials}
+        documentSelector: {path: '$[?(@.kind == "Secret" && @.metadata.name == "myservice-db-credentials")]'}
+
+  # ---- the deploy guard refuses what this project's files still hold as a placeholder ----
+  - it: the committed secret store is refused
+    values: [../ci/identity.yaml, ../values.dev.yaml]
+    set:
+      guards: {rejectPlaceholders: true}
+      edge: {hosts: {root: svc.test}, gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'secrets\.externalSecret\.secretStoreRef\.name is the placeholder "your-secret-store"'
+
+  - it: the committed Gateway is refused
+    values: [../ci/identity.yaml, ../values.dev.yaml]
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      edge: {hosts: {root: svc.test}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'edge\.gateway\.parentRefs names the placeholder Gateway "your-gateway"'
+
+  - it: production's committed digests are refused
+    release: {name: svc, namespace: app}
+    values: [../ci/identity.yaml, ../values.prod.yaml]
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      edge: {hosts: {root: svc.test}, gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'images\.backend\.digest, images\.frontend\.digest still hold the placeholder digest sha256:0{64}'
+
+  - it: production's committed issuer is refused with a real audience
+    release: {name: svc, namespace: app}
+    values: [../ci/identity.yaml, ../values.prod.yaml]
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: {OIDC_AUDIENCE: "api://svc"}
+      edge: {hosts: {root: svc.test}, gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.OIDC_ISSUER still hold'
+
+  - it: production's committed audience is refused with a real issuer
+    release: {name: svc, namespace: app}
+    values: [../ci/identity.yaml, ../values.prod.yaml]
+    set:
+      guards: {rejectPlaceholders: true}
+      secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
+      images:
+        backend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+        frontend: {digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"}
+      config: {OIDC_ISSUER: "https://idp.svc.test"}
+      edge: {hosts: {root: svc.test}, gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'config\.OIDC_AUDIENCE still hold'
