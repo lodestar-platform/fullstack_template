@@ -1,5 +1,5 @@
 # Adaptable service template (see wiki/getting-started.md)
-"""The chart's Grafana dashboards (charts/app/dashboards/*.json).
+"""The chart's Grafana dashboards (the library's dashboards/*.json, in the committed package).
 
 Each parses, has a stable unique uid, takes its datasource from the `datasource` variable, carries
 no exported-dashboard noise, and queries only series the backend serves (the runbook's "Prometheus
@@ -25,8 +25,8 @@ import yaml
 from app.backend.build_info import BUILD_INFO_METRIC
 from tests.backend.test_chart_pod_security import render
 from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
+from tests.utils.chart_library import library_files, merged_values, unpack_library
 
-DASHBOARDS = CHART / "dashboards"
 RUNBOOK = ROOT / "wiki" / "operations-runbook.md"
 PROMTOOL = ROOT / ".tools" / "bin" / "promtool"
 UIDS = {
@@ -69,10 +69,17 @@ BACKSLASH_EXCLUDE = r".*/(health|healthz|readyz|livez|metrics)$|^/static/.*\.map
 BACKSLASH_ARGS = ("--set-json", f"monitoring.slo.excludeHandlers={json.dumps(BACKSLASH_EXCLUDE)}")
 
 
-def _load(directory: Path) -> dict[str, dict[str, Any]]:
+def _texts() -> dict[str, str]:
+    """Each dashboard file of the library, by its name."""
     return {
-        p.name: json.loads(p.read_text(encoding="utf-8")) for p in sorted(directory.glob("*.json"))
+        name.removeprefix("dashboards/"): text
+        for name, text in sorted(library_files().items())
+        if name.startswith("dashboards/") and name.endswith(".json")
     }
+
+
+def _load() -> dict[str, dict[str, Any]]:
+    return {name: json.loads(text) for name, text in _texts().items()}
 
 
 def _panels(dashboard: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -243,7 +250,7 @@ def promtool() -> None:
 
 
 def test_the_dashboards_parse_with_their_stable_uids() -> None:
-    dashboards = _load(DASHBOARDS)
+    dashboards = _load()
     assert {n: d["uid"] for n, d in dashboards.items()} == UIDS
     for name, d in dashboards.items():
         assert d["title"].startswith("@name@ / "), name
@@ -278,7 +285,7 @@ def _keys(node: object) -> Iterator[str]:
 
 @pytest.mark.parametrize("name", sorted(UIDS))
 def test_each_dashboard_is_hand_readable_and_takes_the_datasource_variable(name: str) -> None:
-    d = _load(DASHBOARDS)[name]
+    d = _load()[name]
     assert not NOISE & set(_keys(d)), f"exported-dashboard noise: {NOISE & set(_keys(d))}"
     variables = _variables(d)
     # No constant: a copied objective or regex would be wrong in any release that overrides it.
@@ -311,14 +318,14 @@ def test_each_dashboard_is_hand_readable_and_takes_the_datasource_variable(name:
 @pytest.mark.parametrize("name", sorted(UIDS))
 def test_no_dashboard_query_or_variable_selects_on_job(name: str) -> None:
     """The job name follows the release's name, so a selector on it breaks with an override."""
-    text = (DASHBOARDS / name).read_text(encoding="utf-8")
+    text = _texts()[name]
     assert not re.search(r"[{,]\s*job\s*(=~|!~|!=|=)", text.replace('\\"', '"')), name
 
 
 def test_the_slo_budget_comes_from_the_objective_recording() -> None:
     budgets = [
         t["expr"]
-        for p in _panels(_load(DASHBOARDS)["slo.json"])
+        for p in _panels(_load()["slo.json"])
         for t in p["targets"]
         if "budget" in t["legendFormat"] or "burn rate" in p["title"]
     ]
@@ -328,7 +335,7 @@ def test_the_slo_budget_comes_from_the_objective_recording() -> None:
 
 
 def test_the_30_day_budget_panels_are_instant_with_thresholds() -> None:
-    panels = [p for p in _panels(_load(DASHBOARDS)["slo.json"]) if "30d" in p["title"]]
+    panels = [p for p in _panels(_load()["slo.json"]) if "30d" in p["title"]]
     assert [p["title"].split(":")[0] for p in panels] == ["Availability", "Latency"]
     for p in panels:
         assert all(t.get("instant") is True for t in p["targets"]), p["title"]
@@ -379,10 +386,16 @@ def test_the_exclusion_regex_reaches_promql_unchanged(helm: str) -> None:
     assert all(f"handler!~`{BACKSLASH_EXCLUDE}`" in e for e in exprs)
 
 
-def _broken(tmp: Path, old: str, new: str) -> Path:
+def _copy(tmp: Path) -> tuple[Path, Path]:
+    """A copy of the chart with the library unpacked, and its dashboards folder."""
     chart = tmp / "chart"
     shutil.copytree(CHART, chart)
-    red = chart / "dashboards" / "service-red.json"
+    return chart, unpack_library(chart) / "dashboards"
+
+
+def _broken(tmp: Path, old: str, new: str) -> Path:
+    chart, dashboards = _copy(tmp)
+    red = dashboards / "service-red.json"
     text = red.read_text(encoding="utf-8")
     assert old in text
     red.write_text(text.replace(old, new, 1), encoding="utf-8")
@@ -407,11 +420,10 @@ def test_the_size_guard_measures_the_dashboards_after_the_replacement(
     helm: str, tmp_path: Path
 ) -> None:
     """Under the limit as files, over it once the regex replaces each placeholder: refused."""
-    chart = tmp_path / "chart"
-    shutil.copytree(CHART, chart)
+    chart, dashboards = _copy(tmp_path)
     huge = '"' + "@exclude_handlers@" * 40_000 + '"\n'
-    (chart / "dashboards" / "huge.json").write_text(huge, encoding="utf-8")
-    assert sum(p.stat().st_size for p in (chart / "dashboards").glob("*.json")) < GUARD_BYTES
+    (dashboards / "huge.json").write_text(huge, encoding="utf-8")
+    assert sum(p.stat().st_size for p in dashboards.glob("*.json")) < GUARD_BYTES
     result = subprocess.run(
         [
             helm,
@@ -434,16 +446,14 @@ def test_the_configmap_holds_every_dashboard_with_the_regex_in_place(helm: str) 
     """Keyed <release>-<file> (the sidecar writes every key into one folder: bare names collide)."""
     docs = render(helm, "values.yaml", "--set", "monitoring.dashboards.enabled=true")
     (cm,) = [d for d in docs if d["metadata"]["name"].endswith("-dashboards")]
-    regex = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))["monitoring"][
-        "slo"
-    ]["excludeHandlers"]
+    regex = merged_values()["monitoring"]["slo"]["excludeHandlers"]
     escaped = json.dumps(regex)[1:-1]
     files = {
-        f"svc-{p.name}": p.read_text(encoding="utf-8")
+        f"svc-{name}": text
         .replace("@exclude_handlers@", escaped)
         .replace("@name@", "svc")
         .replace("@uid@", "svc")
-        for p in DASHBOARDS.glob("*.json")
+        for name, text in _texts().items()
     }
     assert cm["data"] == files
 
@@ -454,6 +464,6 @@ def test_the_variables_key_on_the_services_own_info_metric(name: str) -> None:
     assert BUILD_INFO_METRIC.endswith("_build_info")
     assert re.fullmatch(r"[a-zA-Z_:][a-zA-Z0-9_:]*", BUILD_INFO_METRIC)
     for var in ("cluster", "namespace"):
-        query = _variables(_load(DASHBOARDS)[name])[var]["query"]
+        query = _variables(_load()[name])[var]["query"]
         assert query.count(BUILD_INFO_METRIC) == 1, (name, var)
         assert "rate_limit_rejections_total" not in query, (name, var)

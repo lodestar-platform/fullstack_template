@@ -130,7 +130,9 @@ def test_a_skip_of_any_other_check_is_refused(kind: str, name: str, check_id: st
 def check_exceptions(exceptions: dict[str, Any]) -> None:
     # The keys that the shared CI defines, without `checkov`: a whole check is never excepted.
     assert set(exceptions) <= {"checkov_paths", "osv", "kubescape"}
-    templates = REPO / "charts" / "app" / "templates"
+    # The chart's own templates, and the folder with the library's package: its templates.
+    chart = REPO / "charts" / "app"
+    templates = (chart / "templates", chart / "charts")
     for entry in exceptions.get("checkov_paths", []):
         assert set(entry) == {"path", "reason"}
         assert entry["reason"].strip()
@@ -140,7 +142,7 @@ def check_exceptions(exceptions: dict[str, Any]) -> None:
         if path.is_dir():
             # Too wide: a top-level folder, the root, or a folder that holds the chart's templates.
             assert len(path.relative_to(REPO).parts) > 1, entry["path"]
-            assert not templates.is_relative_to(path), entry["path"]
+            assert not any(t.is_relative_to(path) for t in templates), entry["path"]
 
 
 def test_the_exceptions_name_narrow_paths_that_exist_and_no_whole_check() -> None:
@@ -149,7 +151,7 @@ def test_the_exceptions_name_narrow_paths_that_exist_and_no_whole_check() -> Non
 
 
 @pytest.mark.parametrize(
-    "path", [".", "charts", "deploy", "deploy/", "charts/app", "charts/app/templates", "no/such"]
+    "path", [".", "charts", "deploy", "deploy/", "charts/app", "charts/app/templates", "charts/app/charts", "no/such"]
 )
 def test_a_path_that_is_too_wide_or_missing_is_refused(path: str) -> None:
     with pytest.raises(AssertionError):

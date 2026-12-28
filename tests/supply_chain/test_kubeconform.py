@@ -19,6 +19,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.utils.chart_library import library_files
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = ROOT / "scripts" / "ci" / "kubeconform.sh"
 GENERATOR = ROOT / "scripts" / "ci" / "kube_schemas.py"
@@ -87,8 +89,11 @@ def test_the_schemas_follow_the_charts_kube_version_floor() -> None:
 
 def test_every_crd_kind_the_chart_renders_has_a_vendored_schema() -> None:
     pairs = set()
-    for template in (CHART / "templates").glob("*.yaml"):
-        text = template.read_text(encoding="utf-8")
+    # The chart's own templates hold no object: the kinds are in the library's.
+    own = [p.read_text(encoding="utf-8") for p in (CHART / "templates").glob("*.yaml")]
+    library = [t for name, t in library_files().items() if name.startswith("templates/")]
+    assert library
+    for text in own + library:
         for api, kind in re.findall(r"^apiVersion: (\S+)\nkind: (\S+)", text, re.MULTILINE):
             if "/" in api and "." in api.split("/")[0] and not api.endswith(".k8s.io/v1"):
                 pairs.add((api, kind))
