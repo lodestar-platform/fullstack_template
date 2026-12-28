@@ -57,7 +57,7 @@ def full_schema(chart: Path) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         msg = f"cannot read a schema: {exc}"
         raise Misuse(msg) from exc
-    return merge(*parts)
+    return dict(merge(*parts))
 
 
 def relax(
