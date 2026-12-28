@@ -1,3 +1,4 @@
-environment: dev
-deployer:
-  name: your-deployer-dev
+tenant:
+  environment: dev
+  deployer:
+    name: your-deployer-dev

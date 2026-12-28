@@ -114,12 +114,12 @@ kind: RoleBinding" ]
 @test "the release, namespace and database flags become values" {
   run bash "${SCRIPT}" prod --release acme --namespace team-a --db
   [ "${status}" -eq 0 ]
-  grep -qx "release=acme" "${LOG}"
-  grep -qx "namespace=team-a" "${LOG}"
-  grep -qx "database.inCluster=true" "${LOG}"
+  grep -qx "tenant.release=acme" "${LOG}"
+  grep -qx "tenant.namespace=team-a" "${LOG}"
+  grep -qx "tenant.database.inCluster=true" "${LOG}"
   run bash "${SCRIPT}" dev --no-db
-  grep -qx "database.inCluster=false" "${LOG}"
-  grep -qx "namespace=${PROJECT}-dev" "${LOG}"
+  grep -qx "tenant.database.inCluster=false" "${LOG}"
+  grep -qx "tenant.namespace=${PROJECT}-dev" "${LOG}"
 }
 
 @test "an unknown environment, option or a missing value is refused before helm runs" {

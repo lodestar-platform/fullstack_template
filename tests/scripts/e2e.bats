@@ -597,7 +597,7 @@ fake_charts() {
   run bash "${SCRIPT}" deploy --env dev -n ns1
   [ "${status}" -eq 0 ]
   grep -E "^helm upgrade --install demo .* -n ns1( |$)" "${STUB_LOG}"
-  grep -E "^helm template bootstrap " "${STUB_LOG}" | grep -qF -- "--set-string namespace=ns1"
+  grep -E "^helm template bootstrap " "${STUB_LOG}" | grep -qF -- "--set-string tenant.namespace=ns1"
   stub_called "get secret -n ns1-db demo-db-credentials"
   stub_called "get deploy,rs -n ns1"
   run ! grep -E "^kubectl .*demo-dev" "${STUB_LOG}"

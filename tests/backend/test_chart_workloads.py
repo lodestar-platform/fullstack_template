@@ -414,8 +414,8 @@ def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 def test_every_container_fits_the_namespace_limit_range(helm: str, env: str, kind: str) -> None:
     """The bootstrap LimitRange of the environment refuses a container outside its min and max."""
     boot = ROOT / "infra/k8s/bootstrap"
-    base = yaml.safe_load((boot / "values.yaml").read_text())
-    overlay = yaml.safe_load((boot / f"values.{env}.yaml").read_text()) or {}
+    base = yaml.safe_load((boot / "values.yaml").read_text())["tenant"]
+    overlay = yaml.safe_load((boot / f"values.{env}.yaml").read_text())["tenant"]
     box = _merged(base, overlay)["limitRange"]["container"]
     for args in ((), ALL_ON):
         docs = render(helm, f"values.{env}.yaml", "--set", f"frontend.kind={kind}", *args)
@@ -578,7 +578,7 @@ def test_every_pod_security_version_label_is_the_kube_version_floor() -> None:
     for name in ("_namespace-app.tpl", "_namespace-db.tpl"):
         versions = re.findall(r"-version: (\S+)", library_file(f"templates/{name}"))
         assert versions == [f"v{floor[1]}"] * 3, name
-    bootstrap = yaml.safe_load((ROOT / "infra/k8s/bootstrap/values.yaml").read_text())
+    bootstrap = yaml.safe_load((ROOT / "infra/k8s/bootstrap/values.yaml").read_text())["tenant"]
     assert bootstrap["podSecurityVersion"] == f"v{floor[1]}"
 
 

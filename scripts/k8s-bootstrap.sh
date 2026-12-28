@@ -11,7 +11,8 @@
 # The one exception, preview only: --create-secrets prints nothing and, with the admin's kubectl
 # (its current context), creates the previews' database Secrets once (below).
 #
-# It holds (infra/k8s/bootstrap, values.<env>.yaml over values.yaml):
+# It holds (infra/k8s/bootstrap, the chart tenant from its committed package; values.<env>.yaml over values.yaml,
+# their keys below `tenant:`):
 #   - the app namespace and, with the in-cluster database, the database namespace, both on the
 #     restricted Pod Security profile;
 #   - the app namespace's ResourceQuota and LimitRange;
@@ -33,7 +34,8 @@
 #                    else the name in project.yaml)
 #   --namespace NS   the app namespace (default <release>-<env>)
 #   --db / --no-db   create the database namespace or not (default: the env config)
-#   --values FILE    an extra bootstrap config file, layered last (repeatable)
+#   --values FILE    an extra bootstrap config file, layered last (repeatable); its keys at the top level or all
+#                    below `tenant:`, not both
 #   --chart-values FILE  an extra chart values file the deploy layers over values.<env>.yaml
 #                    (repeatable); read for the chart's monitoring.flavour and the app's names
 #   --chart-set K=V, --chart-set-string K=V  a --set / --set-string the deploy passes to the chart,
@@ -102,7 +104,7 @@ case "$1" in
   *) die "unknown environment (dev, qa, prod, local or preview; the text given is not printed)" ;;
 esac
 
-args=() files=("${DIR}/values.yaml" "${DIR}/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
+args=() extra=() files=("${DIR}/values.yaml" "${DIR}/values.${DEPLOY_ENV}.yaml") release="" namespace="" create_secrets=""
 chart_files=("${CHART}/values.yaml" "${CHART}/values.${DEPLOY_ENV}.yaml") chart_sets=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -123,15 +125,15 @@ while [[ $# -gt 0 ]]; do
       chart_sets+=("--${1#--chart-}" "$2"); shift 2
       ;;
     --db)
-      args+=(--set database.inCluster=true); shift
+      args+=(--set tenant.database.inCluster=true); shift
       ;;
     --no-db)
-      args+=(--set database.inCluster=false); shift
+      args+=(--set tenant.database.inCluster=false); shift
       ;;
     --values)
       need_value "$1" $# "${2-}"
       values_file "$1" "$2"
-      files+=("$2")
+      extra+=("$2")
       args+=(-f "$2"); shift 2
       ;;
     --create-secrets)
@@ -150,8 +152,29 @@ done
 [[ -z "${create_secrets}" || "${DEPLOY_ENV}" == preview ]] || die "--create-secrets is for preview only"
 [[ -n "${create_secrets}" ]] || command -v helm >/dev/null 2>&1 || die "helm is required to render (scripts/tools.sh install helm4)"
 command -v yq >/dev/null 2>&1 || die "yq is required to read the config (scripts/tools.sh install yq)"
+# A --values file with its keys at the top level (as operators keep them) is nested below tenant:, in a copy that
+# takes its place for yq and helm. A file that has tenant: is taken as it is.
+if ((${#extra[@]})); then
+  values_dir="$(umask 077 && mktemp -d)"
+  # shellcheck disable=SC2016 # the hook expands it when it runs
+  exit_hook_add 'rm -rf "$values_dir"'
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    [[ "${args[i]}" == -f ]] || continue
+    file="${args[i + 1]}"
+    keys="$(yq ea '[select(tag == "!!map") | keys | .[]] | unique | (contains(["tenant"]) | tostring) + " " + (length | tostring)' "${file}")"
+    case "${keys}" in
+      "true 1") ;;
+      true*) die "--values ${file}: it has tenant: and other keys beside it: put every key below tenant:, or none" ;;
+      *)
+        yq '{"tenant": (. // {})}' "${file}" >"${values_dir}/${i}.yaml"
+        file="${values_dir}/${i}.yaml" args[i + 1]="${values_dir}/${i}.yaml"
+        ;;
+    esac
+    files+=("${file}")
+  done
+fi
 # One config value: the bootstrap files merged in order (values.yaml, values.<env>.yaml, --values).
-conf() { yq ea ". as \$i ireduce ({}; . * \$i) | .$1 // \"\"" "${files[@]}"; }
+conf() { yq ea ". as \$i ireduce ({}; . * \$i) | .tenant.$1 // \"\"" "${files[@]}"; }
 
 release="${release:-$(conf release)}"
 if [[ -z "${release}" ]]; then
@@ -250,7 +273,10 @@ fi
 
 # Render both before printing either, so a failure prints nothing.
 boot="$(run_read helm template bootstrap "${DIR}" -f "${DIR}/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
-  --set-string "release=${release}" --set-string "namespace=${namespace}")"
+  --set-string "tenant.release=${release}" --set-string "tenant.namespace=${namespace}")"
+# The objects come from the chart tenant below charts/; the line that names each one's file stays as it was.
+packaged="# Source: k8s-bootstrap/charts/tenant/" own="# Source: k8s-bootstrap/"
+boot="${boot//"${packaged}"/"${own}"}"
 # The chart has one template, so its objects are picked from the whole render by kind and name.
 render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}")"
 app_rbac="$(lib_pick_objects app/templates/rbac.yaml Role '*-role' RoleBinding '*-binding' <<<"${render}")" ||

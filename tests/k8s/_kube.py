@@ -110,7 +110,8 @@ def deployer(env: str = "local") -> str:
     boot = ROOT / "infra" / "k8s" / "bootstrap"
     name = ""
     for f in ("values.yaml", f"values.{env}.yaml"):
-        name = (yaml.safe_load((boot / f).read_text()) or {}).get("deployer", {}).get("name", name)
+        values = yaml.safe_load((boot / f).read_text())["tenant"]
+        name = values.get("deployer", {}).get("name", name)
     assert name, "no deployer name in infra/k8s/bootstrap"
     return name
 

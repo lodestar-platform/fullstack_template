@@ -48,7 +48,7 @@ import yaml
 INSTANCE = "app.kubernetes.io/instance"
 HOOK = "helm.sh/hook"
 # Kind -> resource, for kubectl. Every kind the chart renders but Secret; the drift Role grants
-# get and list on these (infra/k8s/bootstrap/templates/drift-rbac.yaml; a test keeps them equal).
+# get and list on these (the chart tenant's drift-rbac.yaml; a test keeps them equal).
 RESOURCES = {
     "ConfigMap": "configmaps",
     "Service": "services",

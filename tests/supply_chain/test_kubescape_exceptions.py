@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -48,5 +49,9 @@ def test_only_the_deployers_role_may_delete_read_secrets_and_change_configmaps()
     named = {e["id"]: e["resources"] for e in _shared() if "resources" in e}
     role = [{"kind": "Role", "name": "bootstrap-deployer"}]
     assert named == dict.fromkeys(["C-0007", "C-0015", "C-0037"], role)
-    template = ROOT / "infra/k8s/bootstrap/templates/deployer-rbac.yaml"
-    assert "kind: Role\nmetadata:\n  name: bootstrap-deployer\n" in template.read_text("utf-8")
+    (package,) = (ROOT / "infra/k8s/bootstrap/charts").glob("tenant-*.tgz")
+    with tarfile.open(package, "r:gz") as tar:
+        stream = tar.extractfile("tenant/templates/deployer-rbac.yaml")
+        assert stream is not None
+        template = stream.read().decode("utf-8")
+    assert "kind: Role\nmetadata:\n  name: bootstrap-deployer\n" in template

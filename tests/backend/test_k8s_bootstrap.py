@@ -48,7 +48,7 @@ HELM_VERBS = {"get", "list", "watch", "create", "update", "patch", "delete"}
 BOOTSTRAP_NAME = "bootstrap-deployer"
 
 # Kind -> (apiGroup, resource). A kind the chart renders that is missing here fails the test: add it
-# here AND to the deployer Role (infra/k8s/bootstrap/templates/deployer-rbac.yaml).
+# here AND to the deployer Role (deployer-rbac.yaml of the chart tenant).
 KIND_TO_RESOURCE = {
     "ConfigMap": ("", "configmaps"),
     "Secret": ("", "secrets"),
@@ -336,9 +336,10 @@ def _deployer(docs: list[dict[str, Any]], ns: str) -> dict[str, Any]:
 
 
 def _merged(*files: Path) -> dict[str, Any]:
+    """The bootstrap's values as its chart tenant sees them: the files' keys below ``tenant:``."""
     out: dict[str, Any] = {}
     for f in files:
-        _deep_merge(out, yaml.safe_load(f.read_text()) or {})
+        _deep_merge(out, yaml.safe_load(f.read_text())["tenant"])
     return out
 
 
@@ -495,7 +496,8 @@ def test_each_namespace_binds_the_configured_deployer(helm: str, env: str) -> No
 
 
 def test_a_service_account_subject_carries_its_namespace(helm: str) -> None:
-    sets = ("deployer.kind=ServiceAccount", "deployer.name=ci", "deployer.namespace=ops")
+    who = ("kind=ServiceAccount", "name=ci", "namespace=ops")
+    sets = tuple(f"tenant.deployer.{w}" for w in who)
     result = subprocess.run(
         [
             helm,
@@ -611,7 +613,7 @@ def test_the_bootstrap_names_the_charts_rbac_like_the_chart(
         == names
         == {d["metadata"]["name"] for d in rendered if d["kind"] in {"Role", "RoleBinding"}}
     )
-    values = yaml.safe_load((BOOTSTRAP / "values.yaml").read_text())
+    values = _merged(BOOTSTRAP / "values.yaml")
     assert values["fullname"] == ""
     assert values["nameOverride"] == ""
 
@@ -651,7 +653,7 @@ def test_the_app_rolebinding_names_the_configured_service_account(
     assert (
         binding["subjects"] == next(d for d in rendered if d["kind"] == "RoleBinding")["subjects"]
     )
-    assert yaml.safe_load((BOOTSTRAP / "values.yaml").read_text())["serviceAccountName"] == ""
+    assert _merged(BOOTSTRAP / "values.yaml")["serviceAccountName"] == ""
 
 
 # ---- GMP ClusterRules: cluster-scoped, so the admin applies them -------------------------------
@@ -964,3 +966,66 @@ def test_a_service_account_drift_reader_carries_its_namespace(helm: str, tmp_pat
     assert b["subjects"] == [{"kind": "ServiceAccount", "name": "drift", "namespace": "ops"}]
     bad = {"drift": {"kind": "Group", "name": "x"}}
     assert run_bootstrap(helm, "dev", "--values", _extra(tmp_path, bad)).returncode != 0
+
+
+# ---- The charts from the committed packages (tenant, secret-store) ------------------------------
+
+
+@pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
+def test_helm_and_argo_cd_keep_both_namespaces(helm: str, env: str) -> None:
+    namespaces = [d for d in bootstrap(helm, env, "--db") if d["kind"] == "Namespace"]
+    names = [n["metadata"]["name"] for n in namespaces]
+    assert names == [f"{PROJECT_NAME}-{env}", f"{PROJECT_NAME}-{env}-db"]
+    for namespace in namespaces:
+        assert namespace["metadata"]["annotations"] == {
+            "helm.sh/resource-policy": "keep",
+            "argocd.argoproj.io/sync-options": "Prune=false,Delete=false",
+        }
+
+
+def test_a_values_file_is_taken_flat_or_below_tenant(helm: str, tmp_path: Path) -> None:
+    config = {"deployer": {"name": "someone@example.test"}, "quota": {"hard": {"pods": "7"}}}
+    flat = run_bootstrap(helm, "dev", "--values", _extra(tmp_path, config))
+    nested = run_bootstrap(helm, "dev", "--values", _extra(tmp_path, {"tenant": config}))
+    assert flat.returncode == 0, flat.stderr
+    assert "someone@example.test" in flat.stdout
+    assert 'pods: "7"' in flat.stdout
+    assert flat.stdout == nested.stdout
+
+
+def test_a_values_file_with_tenant_and_other_keys_is_refused(helm: str, tmp_path: Path) -> None:
+    config = {"tenant": {"deployer": {"name": "a"}}, "defaultDeny": False}
+    result = run_bootstrap(helm, "dev", "--values", _extra(tmp_path, config))
+    assert (result.returncode, result.stdout) == (2, ""), result.stderr
+    assert "has tenant: and other keys beside it" in result.stderr
+
+
+def test_an_empty_values_file_changes_nothing(helm: str, tmp_path: Path) -> None:
+    empty = tmp_path / "empty.yaml"
+    empty.write_text("# nothing yet\n", encoding="utf-8")
+    result = run_bootstrap(helm, "dev", "--values", str(empty))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == run_bootstrap(helm, "dev").stdout
+
+
+STORES = ROOT / "deploy" / "external-secrets"
+STORE_OBJECTS = {
+    "infisical": [("SecretStore", "infisical")],
+    "openbao": [("ServiceAccount", "external-secrets"), ("SecretStore", "openbao")],
+    "secret-manager": [("ServiceAccount", "external-secrets"), ("SecretStore", "secret-manager")],
+}
+
+
+def test_each_secret_store_chart_renders_its_store(helm: str) -> None:
+    """One chart a store, so that a scan, which renders the default values, reads all of them."""
+    charts = sorted(p.parent for p in STORES.glob("*/Chart.yaml"))
+    assert [c.name for c in charts] == sorted(STORE_OBJECTS)
+    for folder in charts:
+        done = subprocess.run(
+            [helm, "template", str(folder)], capture_output=True, text=True, check=False
+        )
+        assert done.returncode == 0, done.stderr
+        found = [(d["kind"], d["metadata"]["name"]) for d in _docs(done.stdout)]
+        assert found == STORE_OBJECTS[folder.name]
+    packages = {p.read_bytes() for p in STORES.glob("*/charts/secret-store-*.tgz")}
+    assert len(packages) == 1, "the three charts hold different packages"

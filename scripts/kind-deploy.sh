@@ -156,7 +156,7 @@ kcs() { run_read kubectl --context "${CONTEXT}" "$@" "${LIMIT}"; }
 # kcs_quiet: the same read, not shown (a polling round after the first).
 kcs_quiet() { kc "$@" "${LIMIT}"; }
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
-deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.${DEPLOY_ENV}.yaml")"
+deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .tenant.deployer.name' infra/k8s/bootstrap/values.yaml "infra/k8s/bootstrap/values.${DEPLOY_ENV}.yaml")"
 as_deployer=(--as "${deployer}" --as-group "${GROUP}")
 helm_as() { helm --kube-context "${CONTEXT}" --kube-as-user "${deployer}" --kube-as-group "${GROUP}" "$@"; }
 helm_r() { run_read helm --kube-context "${CONTEXT}" --kube-as-user "${deployer}" --kube-as-group "${GROUP}" "$@"; }

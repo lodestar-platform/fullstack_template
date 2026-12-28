@@ -168,7 +168,7 @@ def test_a_refused_deploy_envs_stops_every_deploy() -> None:
         ("charts/app", "--set", f"environment={OLD}"),
         ("charts/app", "--set", f"config.ENV={OLD}"),
         ("charts/app", "--set", "environment=prod", "--set", f"config.ENV=  {OLD.upper()} "),
-        ("infra/k8s/bootstrap", "--set", f"environment={OLD}", "--set", "release=x"),
+        ("infra/k8s/bootstrap", "--set", f"tenant.environment={OLD}", "--set", "tenant.release=x"),
     ],
     ids=" ".join,
 )

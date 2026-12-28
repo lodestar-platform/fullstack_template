@@ -1,7 +1,10 @@
-# The one-time admin bootstrap of an environment's namespaces. Not deployed with Helm: render it with
+# The one-time admin bootstrap of an environment's namespaces. The templates are the library's chart
+# tenant, committed below charts/; the values are here, below `tenant:`. Not deployed with Helm: render it with
 # scripts/k8s-bootstrap.sh <env> and apply it as a cluster admin (wiki/infrastructure.md).
 apiVersion: v2
 name: k8s-bootstrap
 description: Namespaces, quota, LimitRange and the deployer's RBAC for one environment of one release.
 type: application
 version: 0.1.0
+dependencies:
+  - {name: tenant, version: 0.0.0, repository: "oci://ghcr.io/lodestar-platform/charts"}

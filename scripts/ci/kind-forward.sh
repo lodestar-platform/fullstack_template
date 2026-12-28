@@ -138,7 +138,7 @@ server="$(jq -r '.serverVersion.minor' <<<"${version_json}" | tr -cd '0-9')"
 pin="$(kind::kubectl_pin "${server}")"
 [[ -n "${pin}" ]] || die "kind-forward: no pinned kubectl for a 1.${server} server (tools/kind-nodes.tsv)"
 # shellcheck disable=SC2016 # yq's own variables, not the shell's
-deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .deployer.name' "${REPO_ROOT}/infra/k8s/bootstrap/values.yaml" \
+deployer="$(yq ea '. as $i ireduce ({}; . * $i) | .tenant.deployer.name' "${REPO_ROOT}/infra/k8s/bootstrap/values.yaml" \
   "${REPO_ROOT}/infra/k8s/bootstrap/values.local.yaml")"
 as_deployer=(--context "${CONTEXT}" -n "${NAMESPACE}" --as "${deployer}" --as-group "${GROUP}")
 kc() { "${pin}" "${as_deployer[@]}" "$@"; }

@@ -130,14 +130,14 @@ refused_unseen() {
   # The render and the apply are one pipeline, so only the install has to come after both.
   ((boot < upgrade && applied < upgrade))
   grep -qx "stdin: kind: Namespace # rendered" "${LOG}"
-  grep "^helm template bootstrap" "${LOG}" | grep -q "values.qa.yaml --set-string release=svc --set-string namespace=svc-qa"
+  grep "^helm template bootstrap" "${LOG}" | grep -q "values.qa.yaml --set-string tenant.release=svc --set-string tenant.namespace=svc-qa"
   run ! grep -q -- "--create-namespace" "${LOG}"
 }
 
 @test "an explicit namespace reaches the bootstrap and the chart alike" {
   run bash "${SCRIPT}" apply --env dev --namespace team-a --no-wait
   [ "${status}" -eq 0 ]
-  grep "^helm template bootstrap" "${LOG}" | grep -q -- "--set-string namespace=team-a"
+  grep "^helm template bootstrap" "${LOG}" | grep -q -- "--set-string tenant.namespace=team-a"
   grep "^helm upgrade" "${LOG}" | grep -q -- "-n team-a"
 }
 
