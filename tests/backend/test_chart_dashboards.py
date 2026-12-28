@@ -449,8 +449,7 @@ def test_the_configmap_holds_every_dashboard_with_the_regex_in_place(helm: str) 
     regex = merged_values()["monitoring"]["slo"]["excludeHandlers"]
     escaped = json.dumps(regex)[1:-1]
     files = {
-        f"svc-{name}": text
-        .replace("@exclude_handlers@", escaped)
+        f"svc-{name}": text.replace("@exclude_handlers@", escaped)
         .replace("@name@", "svc")
         .replace("@uid@", "svc")
         for name, text in _texts().items()

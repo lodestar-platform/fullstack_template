@@ -26,7 +26,9 @@ def _backend_container() -> dict[str, Any]:
         text=True,
         check=True,
     ).stdout
-    containers: list[dict[str, Any]] = one(out, "Deployment", "svc-backend")["spec"]["template"]["spec"]["containers"]
+    containers: list[dict[str, Any]] = one(out, "Deployment", "svc-backend")["spec"]["template"][
+        "spec"
+    ]["containers"]
     return next(c for c in containers if c["name"] == "backend")
 
 

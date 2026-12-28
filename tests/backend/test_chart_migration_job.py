@@ -49,7 +49,8 @@ def _job(env: str = "dev", *extra: str, release: str = RELEASE) -> dict[str, Any
         [
             d
             for d in docs
-            if d and d["metadata"].get("labels", {}).get("app.kubernetes.io/component") == "migration"
+            if d
+            and d["metadata"].get("labels", {}).get("app.kubernetes.io/component") == "migration"
         ],
         "Job",
     )

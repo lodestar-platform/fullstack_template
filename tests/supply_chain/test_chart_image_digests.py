@@ -16,6 +16,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.utils.chart_library import library_file
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 CHART = ROOT / "charts" / "app"
 VALUES_FILES = [CHART / "values.yaml", *sorted(CHART.glob("values.*.yaml"))]
@@ -44,16 +46,22 @@ def _images(node: Any, path: str = "") -> Iterator[tuple[str, Any]]:  # noqa: AN
                 yield from _images(value, child)
 
 
+# The library's defaults, from the committed package: a render takes its images from them too.
+LIBRARY_VALUES = "app-lib/values.yaml"
+
+
 def _all() -> list[tuple[str, str, Any]]:
+    texts = {f.name: f.read_text(encoding="utf-8") for f in VALUES_FILES}
+    texts[LIBRARY_VALUES] = library_file("values.yaml")
     return [
-        (f.name, path, value)
-        for f in VALUES_FILES
-        for path, value in _images(yaml.safe_load(f.read_text(encoding="utf-8")))
+        (name, path, value)
+        for name, text in texts.items()
+        for path, value in _images(yaml.safe_load(text))
     ]
 
 
 def test_the_walk_finds_the_third_party_images() -> None:
-    found = {path for name, path, _ in _all() if name == "values.yaml"}
+    found = {path for name, path, _ in _all() if name in ("values.yaml", LIBRARY_VALUES)}
     assert {
         "postgresql.image",
         "postgresql.clientImage",
@@ -84,7 +92,8 @@ def _renovate_patterns() -> list[re.Pattern[str]]:
 
 
 def test_renovate_sees_every_pinned_image_in_values_yaml() -> None:
-    text = (CHART / "values.yaml").read_text(encoding="utf-8")
+    """The project's pins and the library's, each in the values.yaml that holds it."""
+    text = (CHART / "values.yaml").read_text(encoding="utf-8") + library_file("values.yaml")
     seen = {
         (m.group("depName"), m.group("currentDigest"))
         for pattern in _renovate_patterns()
@@ -93,7 +102,7 @@ def test_renovate_sees_every_pinned_image_in_values_yaml() -> None:
     pinned = {
         (path, value["digest"] if isinstance(value, dict) else value.rsplit("@", 1)[1])
         for name, path, value in _all()
-        if name == "values.yaml" and path not in RELEASE_IMAGES
+        if name in ("values.yaml", LIBRARY_VALUES) and path not in RELEASE_IMAGES
     }
     assert pinned
     assert {digest for _, digest in pinned} <= {digest for _, digest in seen}

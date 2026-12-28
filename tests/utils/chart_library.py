@@ -1,5 +1,5 @@
 # Adaptable service template (see wiki/getting-started.md)
-"""What a test needs of the library chart app-lib, read in memory from the package the chart commits.
+"""What a test needs of the library chart app-lib, read from the chart's committed package.
 
 The one place for it: the chart's own values hold only the project's keys, and its templates hold no
 object, so a default or a template text is read from the package."""

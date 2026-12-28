@@ -151,7 +151,17 @@ def test_the_exceptions_name_narrow_paths_that_exist_and_no_whole_check() -> Non
 
 
 @pytest.mark.parametrize(
-    "path", [".", "charts", "deploy", "deploy/", "charts/app", "charts/app/templates", "charts/app/charts", "no/such"]
+    "path",
+    [
+        ".",
+        "charts",
+        "deploy",
+        "deploy/",
+        "charts/app",
+        "charts/app/templates",
+        "charts/app/charts",
+        "no/such",
+    ],
 )
 def test_a_path_that_is_too_wide_or_missing_is_refused(path: str) -> None:
     with pytest.raises(AssertionError):

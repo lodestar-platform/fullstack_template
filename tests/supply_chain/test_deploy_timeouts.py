@@ -16,16 +16,12 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests.supply_chain._script_text import normal
+from tests.utils.chart_library import merged_values
 
 ROOT = Path(__file__).resolve().parents[2]
-DEADLINE = int(
-    yaml.safe_load((ROOT / "charts/app/values.yaml").read_text())["rollout"][
-        "progressDeadlineSeconds"
-    ]
-)
+DEADLINE = int(merged_values()["rollout"]["progressDeadlineSeconds"])
 UNIT = {"s": 1, "m": 60, "h": 3600}
 DURATION = r"(?:\d+[hms])+"
 

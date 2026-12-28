@@ -12,12 +12,12 @@ from types import ModuleType
 import pytest
 
 from app.backend.settings import Settings
+from tests.utils.chart_library import library_file
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "gen_env_docs.py"
 DOC = ROOT / "wiki" / "environment-variables.md"
 ENV_EXAMPLE = ROOT / ".env.example"
-BACKEND_DEPLOYMENT = ROOT / "charts" / "app" / "templates" / "backend-deployment.yaml"
 FAKE_SECRET = "fake-secret-value-not-real"  # noqa: S105
 
 
@@ -127,7 +127,7 @@ class TestConsistency:
 
     def test_backend_env_vars_named_in_the_chart_are_settings_fields(self) -> None:
         """The `env:` entries of the backend container (the rest comes from the ConfigMap)."""
-        text = BACKEND_DEPLOYMENT.read_text(encoding="utf-8")
+        text = library_file("templates/_backend-deployment.tpl")
         match = re.search(r"^\s+env:\n(.*?)^\s+ports:", text, re.MULTILINE | re.DOTALL)
         assert match, "the backend container has no env: block; the pattern is stale"
         names = set(re.findall(r"- name: ([A-Z][A-Z0-9_]*)", match.group(1)))

@@ -16,6 +16,7 @@ import yaml
 from tests.supply_chain._pins import pin
 from tests.supply_chain.test_mise_config import MOVED
 from tests.supply_chain.test_release_versions import SCM_PACKAGES
+from tests.utils.chart_library import library_file
 from tests.utils.template_tree import kept, needs_astro
 
 pytestmark = pytest.mark.tree_wide
@@ -264,12 +265,15 @@ def test_the_split_values_format_is_matched_once_a_digest_is_set() -> None:
         and "tag:" in "".join(m["matchStrings"])
     )
     pattern = _compile(manager["matchStrings"][0])
-    found = [(m.group("depName"), m.group("currentValue")) for m in pattern.finditer(values)]
+
+    def pins(text: str) -> list[tuple[str, str]]:
+        return [(m.group("depName"), m.group("currentValue")) for m in pattern.finditer(text)]
+
     # The pinned third-party images only; the release's own (empty digest) are never looked up.
-    assert found == [
-        ("gcr.io/cloud-sql-connectors/cloud-sql-proxy", "2.28.0"),
-        ("postgres", "16-alpine"),
-        ("postgres", "16-alpine"),
+    # The project pins the database's two, the library the proxy.
+    assert pins(values) == [("postgres", "16-alpine"), ("postgres", "16-alpine")]
+    assert pins(library_file("values.yaml")) == [
+        ("gcr.io/cloud-sql-connectors/cloud-sql-proxy", "2.28.0")
     ]
     unpinned = re.sub(r'digest: "sha256:[0-9a-f]{64}"', 'digest: ""', values)
     assert not pattern.search(unpinned), "an empty digest is not matched"

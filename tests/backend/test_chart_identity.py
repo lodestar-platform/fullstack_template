@@ -26,8 +26,8 @@ from tests.backend.test_chart_production_guard import (
     require_helm,
     values_args,
 )
-from tests.utils.template_tree import project_name
 from tests.utils.chart_library import merged_values
+from tests.utils.template_tree import project_name
 
 TODAY = project_name(ROOT)  # the release name dev, qa and prod run under
 PREVIEW = f"{TODAY}-pr-7"

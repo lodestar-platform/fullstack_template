@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.utils.chart_library import library_files
+
 # It reads every tracked script, workflow and kind test.
 pytestmark = pytest.mark.tree_wide
 
@@ -179,10 +181,16 @@ def comment_calls(text: str) -> list[str]:
 
 def test_every_upgrade_in_an_example_or_a_chart_comment_carries_both_flags() -> None:
     """The commands a values file's comments give (copied by hand) behave as the deploy does."""
-    files = _tracked("*.example", "charts/**")
+    # A committed package is binary: the comments of its files are read from inside it.
+    texts = {
+        name: (REPO / name).read_text(encoding="utf-8")
+        for name in _tracked("*.example", "charts/**")
+        if not name.endswith(".tgz")
+    }
+    texts |= {f"app-lib/{name}": text for name, text in library_files().items()}
     seen = 0
-    for name in files:
-        for call in comment_calls((REPO / name).read_text(encoding="utf-8")):
+    for name, text in texts.items():
+        for call in comment_calls(text):
             seen += 1
             for flag in FLAGS:
                 assert flag in call.split(), (name, call)

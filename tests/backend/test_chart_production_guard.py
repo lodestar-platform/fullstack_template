@@ -16,8 +16,8 @@ import yaml
 
 from app.backend.settings import PRODUCTION_ENVS, AuthMode
 from tests.supply_chain.test_chart_image_digests import _images
-from tests.utils.template_tree import is_template
 from tests.utils.chart_library import library_file, merged_values
+from tests.utils.template_tree import is_template
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "app"
@@ -104,12 +104,8 @@ def test_production_without_an_auth_mode_is_refused(helm: str, tmp_path: Path) -
 PRODUCTION_IMAGES = ("backend", "frontend", "waf", "clientImage", "cloudSqlProxy")
 # The static frontend's image renders only with frontend.kind astro, in place of frontend.
 ASTRO = ("--set", "frontend.kind=astro")
-# Every image mapping of the chart's values, found by the same walker that checks the third-party pins.
-VALUES_IMAGES = {
-    path: value
-    for path, value in _images(merged_values())
-    if isinstance(value, dict)
-}
+# Every image mapping of the chart's values, found by the walker that checks the third-party pins.
+VALUES_IMAGES = {path: value for path, value in _images(merged_values()) if isinstance(value, dict)}
 # Renders that run every image of values.yaml between them; each image gets its own repository so
 # a rendered reference names exactly one values path.
 RENAMED = {"postgresql.image": "pg-server", "postgresql.clientImage": "pg-client"}

@@ -30,8 +30,8 @@ from tests.backend.test_chart_production_guard import (
     values_args,
 )
 from tests.supply_chain._script_text import normal
-from tests.utils.template_tree import project_name
 from tests.utils.chart_library import library_files, merged_values
+from tests.utils.template_tree import project_name
 
 PROJECT_NAME = project_name(ROOT)
 SCRIPT = ROOT / "scripts" / "k8s-bootstrap.sh"
