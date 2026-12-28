@@ -8,7 +8,8 @@
 #   template-vendor  the new release, adopted with the same values by its adopt.sh; its parents are
 #                    template-base and the new release
 # With template-base as the merge base, git sees only what the template changed and only what the
-# project changed. The script touches no branch, index or file of yours: it works in temporary
+# project changed. A release whose chart takes its objects from the library app-lib is merged only into a
+# project of 7.0.0 or later: an older one takes the last 7.x release first. The script touches no branch, index or file of yours: it works in temporary
 # worktrees and prints the two merges for you to run.
 #
 # Usage: upgrade-merge.sh --new REF [--old REF] [--conf FILE] [--without-tools]
@@ -91,6 +92,17 @@ old_sha="$(git rev-parse --verify --quiet "${old}^{commit}")" ||
   die "${old} is not a commit here: fetch the template's tags (wiki/template-upgrades.md), or give --old"
 new_sha="$(git rev-parse --verify --quiet "${new}^{commit}")" ||
   die "${new} is not a commit here: fetch the template's tags (wiki/template-upgrades.md)"
+
+# The thin chart merges only from 7.x: below it, git cannot tell your edits from what left.
+if [[ "$(git ls-tree --name-only "${new_sha}" charts/app/charts/)" == *charts/app/charts/app-lib-*.tgz* ]]; then
+  major="$(git show "${old_sha}:.release-please-manifest.json" 2>/dev/null |
+    sed -n 's/.*"\.": *"\([0-9][0-9]*\)\..*/\1/p')" || major=""
+  if [[ -n "${major}" && "${major}" -lt 7 ]]; then
+    last="$(git for-each-ref --count=1 --sort=-v:refname --format='%(refname)' 'refs/remotes/*/tags/v7.*')"
+    if [[ -n "${last}" ]]; then take="--new ${last}"; else take="the newest v7 release, after you fetch the template's tags"; fi
+    die "${new##*/} takes the chart from the library app-lib and ${old##*/} is older than 7.0.0: nothing was changed. Take the last release with the full chart first (${take}), merge it, then run this again"
+  fi
+fi
 
 if [[ -n "${conf}" ]]; then
   cp -- "${conf}" "${work}/adopt.conf" || die "cannot read ${conf}"

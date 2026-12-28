@@ -13,6 +13,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **The shared CI is v1.4.1: only signed chart libraries are accepted.** A chart dependency from `https://` or `file://`, an unpacked subchart and other files below `charts/` are refused. **When adopting:** `.github/allowed-actions.txt` has a new line; run `scripts/github-settings.sh --apply`, or GitHub refuses the new action.
 - **`project.yaml` allows the chart library `app-lib`** (`chart.libraries`), signed by the releases of the platform's chart repository. The chart does not use it yet; the next step of the chart does. **When adopting:** keep the entry, or the later update of the chart is refused.
+- **`upgrade-merge.sh` takes a project below 7.0.0 to 7.x first:** it refuses to merge a chart that takes its objects from `app-lib` into an older one, before any change, and names the release to take ([Template upgrades](wiki/template-upgrades.md#with-the-vendor-branches)). **When adopting:** nothing to do on 7.x.
 
 ## [7.0.0] — 2026-12-28
 
