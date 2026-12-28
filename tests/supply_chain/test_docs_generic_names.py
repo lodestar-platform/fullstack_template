@@ -24,6 +24,9 @@ BANNED = {
 }
 # SHA-256 of the one repository path, the shared CI's, that files under .github/ may name.
 SHARED_CI = "23121eab5f048ccd8a7f1168acb9233c73a513a2f7c21f030293c2816a01c260"
+# The same for the repository of the chart library, in the files that have to name it.
+CHART_LIBRARY = "2a5c6e15d3851b7eab5ce2fbd7e3caf54e85bbdba4d06442f7c526fbae9a58ee"
+CHART_LIBRARY_FILES = ("project.yaml", "charts/app/Chart.yaml", "charts/app/Chart.lock")
 PLAN_ID = re.compile(r"\(L[0-9]+\.[0-9x]+\)")
 SELF = "tests/supply_chain/test_docs_generic_names.py"
 
@@ -108,6 +111,20 @@ def without_shared_ci_path(rel: str, text: str, shared: str) -> str:
     )
 
 
+def without_chart_library_path(rel: str, text: str, library: str) -> str:
+    """`text` of a file that names the chart library, without the `owner/name` of digest `library`.
+
+    The chart takes the library from a registry, by the path of the repository that signs it.
+    """
+    if rel not in CHART_LIBRARY_FILES:
+        return text
+    return re.sub(
+        r"(?<![\w.-])[\w-]+/[\w-]+(?![\w./-])",
+        lambda m: "" if hashlib.sha256(m[0].encode()).hexdigest() == library else m[0],
+        text,
+    )
+
+
 def test_no_owner_project_names_in_tracked_files() -> None:
     own = own_repository()
     template = is_template(ROOT)
@@ -116,7 +133,11 @@ def test_no_owner_project_names_in_tracked_files() -> None:
         for rel, text in tracked_text()
         for n in banned_lines(
             without_own_team(
-                without_shared_ci_path(rel, without_own_path(text, own), SHARED_CI),
+                without_chart_library_path(
+                    rel,
+                    without_shared_ci_path(rel, without_own_path(text, own), SHARED_CI),
+                    CHART_LIBRARY,
+                ),
                 own,
                 template=template,
             ),
@@ -194,6 +215,27 @@ def test_the_shared_ci_path_is_skipped_only_under_github(
     synthetic = {hashlib.sha256(b"examplebanned").hexdigest()}
     shared = hashlib.sha256(b"examplebanned-org/ci").hexdigest()
     assert banned_lines(without_shared_ci_path(rel, line, shared), synthetic) == hits
+
+
+@pytest.mark.parametrize(
+    ("rel", "line", "hits"),
+    [
+        ("project.yaml", 'repository: "oci://ghcr.io/examplebanned/charts"', []),
+        ("project.yaml", "source: examplebanned/charts}", []),
+        ("charts/app/Chart.yaml", "repository: oci://ghcr.io/examplebanned/charts", []),
+        ("README.md", "source: examplebanned/charts", [1]),
+        ("project.yaml", "source: examplebanned/other", [1]),
+        ("project.yaml", "source: examplebanned/charts/more", [1]),
+        ("project.yaml", "source: examplebanned/charts-old", [1]),
+        ("project.yaml", "by examplebanned, source: examplebanned/charts", [1]),
+    ],
+)
+def test_the_chart_library_path_is_skipped_only_where_the_chart_names_it(
+    rel: str, line: str, hits: list[int]
+) -> None:
+    synthetic = {hashlib.sha256(b"examplebanned").hexdigest()}
+    library = hashlib.sha256(b"examplebanned/charts").hexdigest()
+    assert banned_lines(without_chart_library_path(rel, line, library), synthetic) == hits
 
 
 @pytest.mark.parametrize(
