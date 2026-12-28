@@ -283,7 +283,7 @@ boot="${boot//"${packaged}"/"${own}"}"
 # app.yaml holds every object of the app, so they are picked from its part of the whole render, by kind and name.
 # A template of the project's own may hold a name that ends the same; its part is left out. An object without a
 # "# Source:" line belongs to the one above it.
-app_part() { awk '/^# Source: / { app = ($0 ~ /^# Source: [^\/]+\/templates\/app\.yaml$/) } app || $0 == "---"' <<<"${render}"; }
+app_part() { awk 'BEGIN { app = 1 } /^# Source: / { app = ($0 ~ /^# Source: [^\/]+\/templates\/app\.yaml$/) } app || $0 == "---"' <<<"${render}"; }
 render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}")"
 app_rbac="$(app_part | lib_pick_objects app/templates/rbac.yaml Role '*-role' RoleBinding '*-binding')" ||
   die "the chart's render has no Role and RoleBinding for the app"
