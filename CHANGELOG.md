@@ -18,6 +18,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **A release of dependency updates only no longer stops the release workflow:** with nothing under `[Unreleased]` and every releasable commit scoped `deps`, the changelog cut writes that dependencies were updated ([Releasing](wiki/releasing.md)).
 - **Renovate proposes Node.js in the version files too:** the 26.x cap rejected nodejs.org's `v26.…` versions, so `mise.toml`, `.nvmrc` and `.node-version` stayed behind the images and the pull request was red.
 
 ## [6.1.0] — 2026-12-28

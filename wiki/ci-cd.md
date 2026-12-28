@@ -492,7 +492,7 @@ cd <your-clone>
 python3 scripts/release/cut_changelog.py --version <X.Y.Z> --date <YYYY-MM-DD> CHANGELOG.md
 ```
 
-   It renames `## [Unreleased]` to the dated version and opens a fresh `## [Unreleased]`; look at `git diff CHANGELOG.md`, then drop the change with `git restore CHANGELOG.md` ([Releasing](./releasing.md#2-the-release-pull-request)). It exits 3 when that version is already cut and 2 when it refuses (nothing under `[Unreleased]`, say). The workflow runs [`scripts/release/cut-release-pr.sh`](../scripts/release/cut-release-pr.sh) for you; the script takes no arguments, only the environment (`GH_TOKEN` of the release App, `GH_REPO`, `RELEASE_PR` as JSON with a `headBranchName`, and an optional `CUT_DATE`), and commits through the contents API, so it is for CI.
+   It renames `## [Unreleased]` to the dated version and opens a fresh `## [Unreleased]`; look at `git diff CHANGELOG.md`, then drop the change with `git restore CHANGELOG.md` ([Releasing](./releasing.md#2-the-release-pull-request)). It exits 3 when that version is already cut and 2 when it refuses (nothing under `[Unreleased]`, say; with `--notes FILE`, the release pull request's body, a release of dependency updates only is cut all the same). The workflow runs [`scripts/release/cut-release-pr.sh`](../scripts/release/cut-release-pr.sh) for you; the script takes no arguments, only the environment (`GH_TOKEN` of the release App, `GH_REPO`, `RELEASE_PR` as JSON with a `headBranchName`, and an optional `CUT_DATE`), and commits through the contents API, so it is for CI.
 
 ## The adopted copy
 

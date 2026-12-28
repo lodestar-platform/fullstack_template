@@ -3,7 +3,9 @@
 #
 # Reads the version from the branch's .release-please-manifest.json, runs scripts/release/cut_changelog.py on the
 # branch's CHANGELOG.md, and commits the result to that branch through the contents API. Already cut: a notice, no
-# commit. Nothing under [Unreleased]: an error, no commit; add entries on main and the next push re-runs the cut.
+# commit. Nothing under [Unreleased], and every commit that RELEASE_PR's body lists has the scope deps: the cut says
+# that dependencies were updated. With any other commit: an error that names it, no commit; add entries on main and
+# the next push re-runs the cut.
 # The cut result is checked before the write (not empty, the new version and [Unreleased] headings, every old line
 # still there); a result that fails is not written (exit 1). RELEASE_PR that is no JSON: exit 2. A missing gh, jq or
 # python3: exit 127.
@@ -18,7 +20,7 @@
 # python3 is missing; a failed gh call ends the run with gh's own code.
 set -Eeuo pipefail
 case "${1:-}" in -h | --help)
-  sed -n '2,18p' "$0"; exit 0
+  sed -n '2,20p' "$0"; exit 0
   ;;
 esac
 
@@ -69,9 +71,10 @@ fi
 gh api -H "${raw}" "repos/${GH_REPO}/contents/CHANGELOG.md?ref=${branch}" >"${tmp}/CHANGELOG.md"
 cp "${tmp}/CHANGELOG.md" "${tmp}/CHANGELOG.old"
 
+jq -r '.body // empty' <<<"${RELEASE_PR}" >"${tmp}/notes.md"
 rc=0
-python3 "${here}/cut_changelog.py" --version "${version}" --date "${CUT_DATE:-$(date -u +%F)}" "${tmp}/CHANGELOG.md" \
-  >"${tmp}/out" 2>"${tmp}/err" || rc=$?
+python3 "${here}/cut_changelog.py" --version "${version}" --date "${CUT_DATE:-$(date -u +%F)}" \
+  --notes "${tmp}/notes.md" "${tmp}/CHANGELOG.md" >"${tmp}/out" 2>"${tmp}/err" || rc=$?
 case "${rc}" in
   0) ;;
   3)
@@ -81,7 +84,8 @@ case "${rc}" in
     ;;
   *)
     msg="$(cat "${tmp}/err")"
-    echo "::error::${msg%%$'\n'*}"
+    line="${msg%%$'\n'*}"
+    echo "::error::${line//%/%25}" # escape for the workflow command: it can hold a commit's subject
     hint=""
     [[ "${msg}" != *"nothing under [Unreleased]"* ]] ||
       hint=" Add entries under \`[Unreleased]\` on \`main\`; the next push re-runs the cut."
@@ -92,11 +96,17 @@ esac
 
 # The result is checked before it is written to the release branch: not empty, a line that starts with the new
 # version's heading (`## [VERSION]`), a fresh [Unreleased] heading, and every old line still there, in order (blank lines, with or without blanks
-# or tabs, and the new heading aside).
+# or tabs, the new heading and, for dependency updates only, the two lines added under it aside).
+added=0
+[[ "$(cat "${tmp}/out")" != *"(dependency updates only)"* ]] || added=2
 # shellcheck disable=SC2016 # an awk program, not a shell expression
 head_awk='$0 == p || index($0, p " ") == 1'
 awk 'NF' "${tmp}/CHANGELOG.old" >"${tmp}/old.lines"
-awk -v p="## [${version}]" "NF && !(${head_awk})" "${tmp}/CHANGELOG.md" >"${tmp}/new.lines"
+awk -v p="## [${version}]" -v n="${added}" "
+  ${head_awk} { left = n; next }
+  left == 2 && \$0 == \"### Changed\" { left = 1; next }
+  left == 1 && \$0 == \"- Dependencies were updated.\" { left = 0; next }
+  NF" "${tmp}/CHANGELOG.md" >"${tmp}/new.lines"
 if [[ ! -s "${tmp}/CHANGELOG.md" ]] || ! awk -v p="## [${version}]" "${head_awk} { f = 1 } END { exit !f }" "${tmp}/CHANGELOG.md" ||
   ! grep -qxF '## [Unreleased]' "${tmp}/CHANGELOG.md" || ! cmp -s "${tmp}/old.lines" "${tmp}/new.lines"; then
   echo "::error::the cut changelog for ${version} is empty, incomplete or lost lines of the old file; nothing written" >&2

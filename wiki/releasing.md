@@ -130,7 +130,8 @@ make unit-test
 
 `always-update` is set in the config, so every push to `main` rebuilds the release pull request from `main`, even one that changes nothing in its body (a `docs:` or `chore:` push), and the workflow's "Cut the changelog on the release pull request" step cuts the changelog on its branch. It renames `## [Unreleased]` to `## [<version>] — <date>`, opens a fresh `## [Unreleased]` above it and commits the result with the release App. That commit starts a fresh CI run, so the checks run on the cut file.
 
-- **An empty `[Unreleased]`** makes the cut step fail with an error, and the pull request stays red. Add entries on `main` through a normal pull request; the next push to `main` re-runs the cut.
+- **An empty `[Unreleased]`, dependency updates only:** when every commit that the release pull request lists has the scope `deps` (Renovate's `fix(deps): …`), the cut writes `### Changed` with `- Dependencies were updated.` and goes on. A breaking change is never covered.
+- **An empty `[Unreleased]` otherwise** makes the cut step fail with an error that names a commit, and the pull request stays red. Add entries on `main` through a normal pull request; the next push to `main` re-runs the cut.
 - **A failed cut** (a failed commit, say) is retried by the next push to `main`, or by re-running the release-please workflow run.
 - **The date** is the day of the last cut. Every push to `main` cuts again, so it follows the latest push.
 - **No release App** (`RELEASE_APP_ID` unset, as in a fresh adopted copy): there is no release pull request and no tag, so nothing to cut. Set the App up first (next paragraph), and remove the template's version sections from `CHANGELOG.md` before the first release.
