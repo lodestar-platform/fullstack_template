@@ -58,7 +58,7 @@ the way that page describes.
 ## 2. The frontend's and the docs site's packages: pnpm and `pnpm-lock.yaml`
 
 **Decided: pnpm** ([ADR-0045](./adr/0045-pnpm.md)). The maintainers chose the swap below over the npm-only
-settings. Both projects install the standalone pnpm 12.22.0 (`aqua:pnpm/pnpm` in [`mise.toml`](../mise.toml), the
+settings. Both projects install the standalone pnpm 12.30.1 (`aqua:pnpm/pnpm` in [`mise.toml`](../mise.toml), the
 newest release at least seven days old on the decision date), configured in their own `pnpm-workspace.yaml`:
 `minimumReleaseAge: 10080`, `strictDepBuilds: true` with `allowBuilds` from the former `allowScripts`,
 `blockExoticSubdeps: true`, `trustPolicy: no-downgrade`, `pmOnFail: ignore` (a one-document lock for GitHub's dependency
