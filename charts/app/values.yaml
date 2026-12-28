@@ -4,8 +4,8 @@
 # The objects and every other default come from the library chart app-lib (Chart.yaml; its package
 # is in charts/). Its values.yaml names each key and says what it does. To change a default, set the
 # same key here or in values.<env>.yaml: your value wins, also false, 0 or "". A map is merged
-# key by key, a list is taken as a whole. "Off" is a written value, never null: Helm 3 and 4 read a null
-# differently (scripts/check_thin_chart.py).
+# key by key, a list is taken as a whole. "Off" is a written value, never null:
+# Helm 3 and 4 read a null differently (scripts/check_thin_chart.py).
 #
 # Every environment overrides only what differs, via `values.<env>.yaml` (`helm upgrade --install
 # --server-side=true --force-conflicts -f charts/app/values.dev.yaml`).
