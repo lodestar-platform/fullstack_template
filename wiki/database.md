@@ -531,7 +531,7 @@ class InMemoryEchoRepository:
 
 ### Option 1: In-Cluster StatefulSet (Dev/Testing)
 
-For development and testing, use the included PostgreSQL StatefulSet. It is [`postgresql-statefulset.yaml`](../charts/app/templates/postgresql-statefulset.yaml). It reads
+For development and testing, use the included PostgreSQL StatefulSet. It is [`app-lib/templates/_postgresql-statefulset.tpl`](../charts/app/Chart.yaml). It reads
 the database's credentials from files (`POSTGRES_USER_FILE`, `POSTGRES_PASSWORD_FILE`, `POSTGRES_DB_FILE`), not from
 environment variables.
 
@@ -543,7 +543,7 @@ environment variables.
 For production, use a managed PostgreSQL service (AWS RDS, GCP Cloud SQL, Azure Database):
 
 ```yaml
-# now in the Helm chart: charts/app/templates/database-external.yaml (Secret template, production managed DB)
+# now in the Helm chart: app-lib/templates/_database-external.tpl (Secret template, production managed DB)
 apiVersion: v1
 kind: Secret
 metadata:
@@ -583,7 +583,7 @@ externalDatabase:
 
 Migrations run as a per-revision Job that is a plain release resource, not a Helm hook; see
 [The migration Job](#the-migration-job). Its template is
-`charts/app/templates/migration-job.yaml`.
+`app-lib/templates/_migration-job.tpl`.
 
 ### Database Backup CronJob
 
@@ -609,7 +609,7 @@ the chart keeps them deployable on any storage class:
 - **The credentials are files, not environment variables.** PostgreSQL gets `POSTGRES_USER_FILE`,
   `POSTGRES_PASSWORD_FILE` and `POSTGRES_DB_FILE` (the image reads them) from a read-only projected
   volume at `/run/secrets/postgres`; the backup and verify jobs mount the same values at
-  `/run/secrets/db`, and [`files/pg-client-lib.sh`](../charts/app/files/pg-client-lib.sh)
+  `/run/secrets/db`, and [`app-lib/files/pg-client-lib.sh`](../charts/app/Chart.yaml)
   (sourced by both) writes the libpq password file in `/tmp` (mode 0600, the password never in argv or the
   environment). The password's source is the same as before (`postgresql.existingSecret`, else the
   synced `<fullname>-db-password`, else `<fullname>-db-credentials`).
@@ -650,7 +650,7 @@ kubectl -n <ns>-db delete job backup-check
 A `Permission denied` on `/backup/...` in that log means the volume's group is not writable.
 
 The kind job runs one backup and its verification on every pull request
-([Infrastructure, Local cluster (kind)](./infrastructure.md#local-cluster-kind)). The job is [`pg-backup-cronjob.yaml`](../charts/app/templates/pg-backup-cronjob.yaml). It reads the
+([Infrastructure, Local cluster (kind)](./infrastructure.md#local-cluster-kind)). The job is [`app-lib/templates/_pg-backup-cronjob.tpl`](../charts/app/Chart.yaml). It reads the
 database's credentials from files, as the StatefulSet does, and runs
 `pg_dump` as that user into a `.partial` file that it renames when the dump is whole.
 
@@ -659,7 +659,7 @@ database's credentials from files, as the StatefulSet does, and runs
 Restrict database access to backend and migration pods:
 
 ```yaml
-# now in the Helm chart: charts/app/templates/db-network-policy.yaml
+# now in the Helm chart: app-lib/templates/_db-network-policy.tpl
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

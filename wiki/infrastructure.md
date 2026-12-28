@@ -90,7 +90,7 @@ release digests are set. Pass the same `--set` to a `helm upgrade` you run by ha
 - each PodDisruptionBudget keeps a Pod (`pdb.<name>.minAvailable` 1 or more);
 - `tests.enabled` is false (the `helm test` hooks are for local and kind).
 
-These live in `templates/validate-values.yaml`, not the schema, because they depend on what renders
+These live in `app-lib/templates/_validate-values.tpl`, not the schema, because they depend on what renders
 and because Helm checks the schema before any template (a schema rule would hide the clearer
 `config.ENV` message). The schema checks the digest format in every environment:
 `sha256:<64 lower-case hex>`, or empty for the tag.
@@ -156,7 +156,7 @@ pinned in `mise.toml`, with its sha256 in `mise.lock` (`scripts/tools.sh install
 A test proves it fails on a broken rule. The objectives and alerts are described in
 [Service Level Objectives](./operations-runbook.md#service-level-objectives).
 
-### Chart templates (`charts/app/templates/`)
+### Chart templates (`app-lib/templates/`)
 
 The base resource set maps 1:1 into the chart. Per-env differences live in
 `values.<env>.yaml` (replicas, image tags/registry, hosts, gated Postgres), not in separate overlays.
@@ -188,8 +188,8 @@ the deployer needs no cluster-scoped rights and no RBAC rights at all.
 - in each namespace, the Role and RoleBinding `bootstrap-deployer` for the deploy identity;
 - with `drift.name` set (optional; [CI/CD, Live drift](./ci-cd.md#live-drift)), in each namespace the Role and RoleBinding
   `bootstrap-drift` for the read-only drift identity: `get` and `list` on the chart's kinds there, nothing on Secrets;
-- the app's own Role and RoleBinding (its ServiceAccount reads ConfigMaps), rendered from the chart's
-  `templates/rbac.yaml` with `helm template --show-only`, so their rules have one source.
+- the app's own Role and RoleBinding (its ServiceAccount reads ConfigMaps), picked from the chart's
+  own render (`app-lib/templates/_rbac.tpl`), so their rules have one source.
 
 **Pull request previews** (optional, off by default; [CI/CD](./ci-cd.md#pull-request-previews)) are the environment `preview`, rendered only when you ask for it (`scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml`, on the dev cluster): one namespace `<release>-preview` for every preview release, its database namespace, a quota sized for three previews (`quotaReleases`), a quota and LimitRange in its database namespace too, for exactly three databases (`dbQuota`, `dbLimitRange`: empty, so not rendered, in every other environment), a deployer of its own, and the ServiceAccount the releases share (`sharedServiceAccount`; the chart there runs with `serviceAccount.create: false`). Its app namespace's `tier` is `preview-app` (`appTier`, equal to the chart's `namespaces.appTier`; a test keeps them equal), so the other environments' databases, which admit `app-ns`, never admit a preview's Pods. After the apply, `scripts/k8s-bootstrap.sh preview --create-secrets` (the one mode that contacts the cluster, through your kubectl) creates the database Secrets the chart's `values.preview.yaml` names, with one random password the previews share, never printed or committed; a re-run keeps them ([Pull request previews](./ci-cd.md#pull-request-previews)).
 
@@ -346,7 +346,7 @@ the chart's PostgreSQL client image (by digest) as its fetch Pod: it must save e
 accepts and that ends with `-- PostgreSQL database dump complete`, and leave no `backup-fetch-` Pod or `-ondemand-`
 Job behind.
 
-**`helm test`** (`templates/tests/release-test.yaml`) renders only with `tests.enabled` (off by
+**`helm test`** (`app-lib/templates/_release-test.tpl`) renders only with `tests.enabled` (off by
 default; `values.local.yaml` and the kind run turn it on), so no dev, qa or prod release
 carries it. Its Jobs run the backend image's Python, restricted, as the deployer can create Jobs but
 no Pods: the backend's readiness path, `tests.apiPath` and the frontend answer 200; with the WAF on a
@@ -604,7 +604,7 @@ Configure the tunnel from that table: [Cloudflare setup](./cloudflare-setup.md#9
 
 ### NetworkPolicy per mode
 
-The app namespace is default-deny ([`network-policy.yaml`](../charts/app/templates/network-policy.yaml); the chart has no
+The app namespace is default-deny ([`app-lib/templates/_network-policy.tpl`](../charts/app/Chart.yaml); the chart has no
 switch to turn its policies off). The bootstrap denies by default in both namespaces too, so a namespace without a release
 is closed. In the database namespace the chart allows: to PostgreSQL from the backend, the migration Job and the backup and
 verify jobs; from those jobs to PostgreSQL and DNS. PostgreSQL opens no connection. A Pod of your own in either namespace
@@ -633,7 +633,7 @@ give the Gateway a namespace or list its Pods in `extraPeers` with a `podSelecto
 | `monitoringPodSelector` Pods in the `monitoringNamespaceSelector` namespace (`networkPolicy`) | backend, `config.METRICS_PORT` only (never the API port) | only with a scrape target (`monitoring.scrapeAnnotations`, on by default, or `monitoring.serviceMonitor`); empty selectors follow `monitoring.flavour`: `app.kubernetes.io/name: prometheus` in `monitoring` (prometheus-operator), `app.kubernetes.io/name: collector` in `gmp-system` (gmp); `monitoringNamespaceSelector: null` removes the rule |
 | `networkPolicy.monitoringExtraPeers` (peers, for example a node range) | backend, `config.METRICS_PORT` only | when set, with a scrape target; never the API port |
 | backend, migration Job | PostgreSQL :5432 (or `externalDatabase.egressCIDR`) | always |
-| backup and verify jobs (database namespace) | PostgreSQL :5432 | in-cluster database with backups; nothing connects to these Pods, and they reach nothing else but DNS ([`db-network-policy.yaml`](../charts/app/templates/db-network-policy.yaml)) |
+| backup and verify jobs (database namespace) | PostgreSQL :5432 | in-cluster database with backups; nothing connects to these Pods, and they reach nothing else but DNS ([`app-lib/templates/_db-network-policy.tpl`](../charts/app/Chart.yaml)) |
 | every egress policy | kube-dns and NodeLocal DNSCache :53 (`networkPolicy.dns`; empty: `k8s-app` in (`kube-dns`, `node-local-dns`) in `kube-system`; a set `podSelector` replaces both; plus optional `ipBlocks`) | always |
 
 With the WAF on, the frontend's `BACKEND_URL` is the WAF Service too, so the same-origin `/api/v1`

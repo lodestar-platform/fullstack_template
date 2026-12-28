@@ -419,7 +419,7 @@ rule with the pinned `promtool` and runs the unit tests in `charts/app/tests/rul
 
 ### Grafana Dashboards
 
-The chart ships four dashboards as JSON files in `charts/app/dashboards/`, delivered by one
+The chart ships four dashboards as JSON files in `app-lib/dashboards/`, delivered by one
 ConfigMap for Grafana's dashboard sidecar (kube-prometheus-stack's `grafana.sidecar.dashboards`). Off by
 default; turn it on in `values.<env>.yaml`:
 
@@ -772,7 +772,7 @@ velero backup describe <release>-manual
 
 ## Alerts
 
-One section per alert the chart renders (`templates/_helpers.tpl`, groups in this order). Every alert's
+One section per alert the chart renders (`app-lib/templates/_helpers.tpl`, groups in this order). Every alert's
 `runbook_url` annotation links its section here: `monitoring.runbookUrl` + `#<alertname in lower case>`
 (set `monitoring.runbookUrl` in `values.<env>.yaml` to your repository's copy of this file; production
 refuses the placeholder).
