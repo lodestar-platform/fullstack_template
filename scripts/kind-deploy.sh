@@ -293,8 +293,10 @@ if [[ -n "${base}" ]]; then
   # the first backup on a WaitForFirstConsumer class, so its --wait would time out: install it
   # without backups (the upgrade below turns them on).
   base_extra=()
-  base_db="$(run_read helm template "${RELEASE}" "${base_chart}" -n "${NAMESPACE}" -f "${base_chart}/values.local.yaml" -f "${values}" \
-    --show-only templates/postgresql-statefulset.yaml 2>/dev/null || true)"
+  base_render="$(run_read helm template "${RELEASE}" "${base_chart}" -n "${NAMESPACE}" -f "${base_chart}/values.local.yaml" -f "${values}")" ||
+    die "the chart of ${base} does not render"
+  base_db="$(lib_pick_objects app/templates/postgresql-statefulset.yaml StatefulSet '*-postgresql' <<<"${base_render}")" ||
+    die "the chart of ${base} renders no PostgreSQL StatefulSet"
   if ! grep -q 'claimName: .*-pg-backup-pvc' <<<"${base_db}"; then
     echo "kind-deploy: the base chart does not bind its backup PVC at install: installing it without backups"
     base_extra=(--set postgresql.backup.enabled=false)

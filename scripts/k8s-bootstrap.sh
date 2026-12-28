@@ -18,9 +18,9 @@
 #   - with defaultDeny: true, per namespace a NetworkPolicy that denies all traffic; the chart's policies allow
 #     what the app needs;
 #   - per namespace, the deployer's Role and RoleBinding (least privilege, namespace-scoped, no RBAC);
-#   - the app's own Role and RoleBinding, rendered from the chart's templates/rbac.yaml (one source);
-#   - with sharedServiceAccount: true (preview), the app's ServiceAccount, rendered from the chart's
-#     templates/serviceaccount.yaml: the preview namespace's releases share it;
+#   - the app's own Role and RoleBinding, picked from the chart's render (one source);
+#   - with sharedServiceAccount: true (preview), the app's ServiceAccount, picked from the chart's
+#     render: the preview namespace's releases share it;
 #   - with gmpClusterRules: true, the chart's ClusterRules (Google Managed Prometheus; cluster-scoped).
 # The app chart then runs with namespaces.create=false and rbac.create=false (its defaults).
 # See wiki/infrastructure.md.
@@ -251,12 +251,18 @@ fi
 # Render both before printing either, so a failure prints nothing.
 boot="$(run_read helm template bootstrap "${DIR}" -f "${DIR}/values.${DEPLOY_ENV}.yaml" "${args[@]}" \
   --set-string "release=${release}" --set-string "namespace=${namespace}")"
-app_rbac="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" --show-only templates/rbac.yaml)"
+# The chart has one template, so its objects are picked from the whole render by kind and name.
+render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}")"
+app_rbac="$(lib_pick_objects app/templates/rbac.yaml Role '*-role' RoleBinding '*-binding' <<<"${render}")" ||
+  die "the chart's render has no Role and RoleBinding for the app"
 # sharedServiceAccount (preview): the ServiceAccount the namespace's releases share; the app's
 # RoleBinding above binds it. The chart there runs with serviceAccount.create false.
 if [[ "$(conf sharedServiceAccount)" == "true" ]]; then
-  app_rbac+=$'\n'"$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" --set serviceAccount.create=true \
-    --show-only templates/serviceaccount.yaml)"
+  render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" --set serviceAccount.create=true)"
+  account="$(yq 'select(.kind == "RoleBinding") | .subjects[0].name' <<<"${app_rbac}")"
+  account="$(lib_pick_objects app/templates/serviceaccount.yaml ServiceAccount "${account}" <<<"${render}")" ||
+    die "the chart's render has no ServiceAccount that the app's RoleBinding binds"
+  app_rbac+=$'\n'"${account}"
 fi
 # gmpClusterRules: the chart's cluster-scoped ClusterRules (Google Managed Prometheus), which the
 # deployer cannot apply. Same pattern as the app's Role: rendered from the chart, applied here.
@@ -267,8 +273,10 @@ if [[ "${gmp_rules}" == "true" ]]; then
   flavour="$(yq ea ". as \$i ireduce ({}; . * \$i) | .monitoring.flavour // \"prometheus-operator\"" "${chart_files[@]}")"
   [[ "${flavour}" == "gmp" ]] ||
     die "gmpClusterRules is true but the chart's monitoring.flavour for ${DEPLOY_ENV} is '${flavour}', not gmp: set monitoring.flavour: gmp in values.${DEPLOY_ENV}.yaml (or --chart-values), or turn gmpClusterRules off"
-  cluster_rules="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" \
-    --set monitoring.gmp.clusterRules.enabled=true --show-only templates/gmp-cluster-rules.yaml)"
+  render="$(run_read helm template "${release}" "${CHART}" "${chart_args[@]}" \
+    --set monitoring.gmp.clusterRules.enabled=true)"
+  cluster_rules="$(lib_pick_objects app/templates/gmp-cluster-rules.yaml ClusterRules '*-alerts' <<<"${render}")" ||
+    die "the chart's render has no ClusterRules"
   # The chart's deploy guard refuses the placeholder runbook link in production, but this render is
   # not the deploy (and runs without guards.rejectPlaceholders), so refuse it here too. Like the
   # guard, the placeholder is built in pieces (infra/adapt/adopt.sh stamps every whole copy) and

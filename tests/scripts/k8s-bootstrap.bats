@@ -21,7 +21,14 @@ setup() {
   cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
 { echo "== helm"; printf '%s\n' "$@"; } >> "$LOG"
-echo "kind: ${STUB_KIND:-Rendered} # $2"
+if [ "$2" = bootstrap ]; then echo "kind: Rendered # bootstrap"; exit 0; fi
+# The app chart renders whole: one object of each kind the script picks, and one it does not.
+# STUB_WITHOUT leaves a kind out.
+for object in Deployment:other Role:x-role RoleBinding:x-binding ServiceAccount:x ClusterRules:x-ns-alerts; do
+  [ "${object%%:*}" != "${STUB_WITHOUT:-}" ] || continue
+  printf -- '---\n# Source: app/templates/app.yaml\nkind: %s\nmetadata:\n  name: %s\n' "${object%%:*}" "${object#*:}"
+  [ "${object%%:*}" != RoleBinding ] || printf 'subjects:\n  - kind: ServiceAccount\n    name: x\n'
+done
 STUB
   # shellcheck disable=SC2016 # expanded by the stub, not here
   printf '#!/usr/bin/env bash\necho "kubectl $*" >> "$LOG"\n' >"${B}/kubectl"
@@ -75,15 +82,19 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
 @test "an environment renders the bootstrap chart, then the chart's own RBAC, to stdout" {
   run bash "${SCRIPT}" qa
   [ "${status}" -eq 0 ]
-  [ "${output}" = $'kind: Rendered # bootstrap\nkind: Rendered # '"${PROJECT}" ]
+  [ "$(grep -E '^(# Source|kind):' <<<"${output}")" = "kind: Rendered # bootstrap
+# Source: app/templates/rbac.yaml
+kind: Role
+# Source: app/templates/rbac.yaml
+kind: RoleBinding" ]
   grep -q "/infra/k8s/bootstrap/values.qa.yaml$" "${LOG}"
-  # The app's Role and RoleBinding: the chart's rbac.yaml, its qa values, in the qa namespace.
+  # The app's Role and RoleBinding: picked from the chart's render with its qa values, in the qa namespace.
   app="$(awk '/^== helm$/ {n++} n == 2' "${LOG}")"
   [ "$(sed -n 2,3p <<<"${app}" | tr '\n' ' ')" = "template ${PROJECT} " ]
   grep -q "/charts/app/values.qa.yaml$" <<<"${app}"
   grep -qx "${PROJECT}-qa" <<<"${app}"
   grep -qx "rbac.create=true" <<<"${app}"
-  grep -qx "templates/rbac.yaml" <<<"${app}"
+  run ! grep -qx -- "--show-only" "${LOG}"
   run ! grep -q "kubectl" "${LOG}"
 }
 
@@ -152,9 +163,24 @@ headers_once() { [ "$(grep -cE '^step +result +time' "${BATS_TEST_TMPDIR}/err")"
   app="$(awk '/^== helm$/ {n++} n == 2' "${LOG}")"
   [ "$(grep -x 'rbac.create=.*' <<<"${app}" | tail -1)" = "rbac.create=true" ]
   rules="$(awk '/^== helm$/ {n++} n == 3' "${LOG}")"
-  grep -qx "templates/gmp-cluster-rules.yaml" <<<"${rules}"
   [ "$(grep -x 'rbac.create=.*' <<<"${rules}" | tail -1)" = "rbac.create=true" ]
   [ "$(grep -x 'monitoring.gmp.clusterRules.enabled=.*' <<<"${rules}" | tail -1)" = "monitoring.gmp.clusterRules.enabled=true" ]
+}
+
+@test "an object that the chart's render does not hold is an error, and nothing is printed" {
+  printf 'gmpClusterRules: true\nsharedServiceAccount: true\n' >"${BATS_TEST_TMPDIR}/boot.yaml"
+  printf 'monitoring:\n  flavour: gmp\n' >"${BATS_TEST_TMPDIR}/c.yaml"
+  for kind in Role RoleBinding ServiceAccount ClusterRules; do
+    STUB_WITHOUT="${kind}" run --separate-stderr bash "${SCRIPT}" qa --values "${BATS_TEST_TMPDIR}/boot.yaml" \
+      --chart-values "${BATS_TEST_TMPDIR}/c.yaml"
+    [ "${status}" -eq 2 ]
+    [ -z "${output}" ]
+    [[ "${stderr}" == *"0 objects of kind ${kind} named "* ]]
+  done
+  run bash "${SCRIPT}" qa --values "${BATS_TEST_TMPDIR}/boot.yaml" --chart-values "${BATS_TEST_TMPDIR}/c.yaml"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -cE '^kind: (Role|RoleBinding|ServiceAccount|ClusterRules)$' <<<"${output}")" -eq 4 ]
+  run ! grep -q '^kind: Deployment' <<<"${output}"
 }
 
 @test "with gmpClusterRules, a monitoring.flavour --chart-set is refused and names --chart-values" {
