@@ -3,10 +3,12 @@ each environment pass the full schema (Helm itself checks only the values before
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "chart_schema.py"
 CHART = ROOT / "charts" / "app"
 HELM = ROOT / ".tools" / "bin" / "helm"
+PACKED = "app-lib/values.full.schema.json"
 
 
 def check(command: str, chart: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -41,17 +44,42 @@ def add(file: Path, text: str) -> None:
     file.write_text(file.read_text("utf-8") + text, "utf-8")
 
 
+def repack(chart: Path, schema: str | None) -> None:
+    """The package with another full schema, or without one."""
+    [package] = (chart / "charts").glob("app-lib-*.tgz")
+    with tarfile.open(package) as tar:
+        files = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
+    assert PACKED in files
+    del files[PACKED]
+    if schema is not None:
+        files[PACKED] = schema.encode()
+    with tarfile.open(package, "w:gz") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+
+def packed_schema(chart: Path) -> dict:
+    [package] = (chart / "charts").glob("app-lib-*.tgz")
+    with tarfile.open(package) as tar:
+        return json.loads(tar.extractfile(PACKED).read())
+
+
 def test_the_committed_schema_is_the_generated_one() -> None:
     done = check("generate", CHART, "--check")
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-@pytest.mark.parametrize("source", ["values.schema.library.json", "values.schema.local.json"])
+@pytest.mark.parametrize("source", ["the package", "values.schema.local.json"])
 def test_a_stale_schema_is_red(chart: Path, source: str) -> None:
-    file = chart / source
-    schema = json.loads(file.read_text("utf-8"))
-    schema.setdefault("properties", {})["added"] = {"type": "string"}
-    file.write_text(json.dumps(schema), "utf-8")
+    added = {"added": {"type": "string"}}
+    if source == "the package":
+        schema = packed_schema(chart)
+        schema["properties"] |= added
+        repack(chart, json.dumps(schema))
+    else:
+        (chart / source).write_text(json.dumps({"properties": added}), "utf-8")
     done = check("generate", chart, "--check")
     assert done.returncode == 1
     assert "values.schema.json is stale" in done.stdout
@@ -59,9 +87,18 @@ def test_a_stale_schema_is_red(chart: Path, source: str) -> None:
     assert check("generate", chart, "--check").returncode == 0
 
 
+@pytest.mark.parametrize("command", ["generate", "merged"])
+def test_a_package_without_the_full_schema_is_misuse(chart: Path, command: str) -> None:
+    repack(chart, None)
+    done = check(command, chart)
+    assert done.returncode == 2, done.stdout + done.stderr  # noqa: PLR2004
+    assert PACKED in done.stderr
+
+
 def test_the_project_schema_requires_no_key_that_the_library_has_a_default_for() -> None:
     schema = json.loads((CHART / "values.schema.json").read_text("utf-8"))
     assert schema["properties"]["app-lib"] == {"type": "object"}
+    assert schema["$comment"].endswith("do not edit.")
     external = schema["properties"]["secrets"]["properties"]["externalSecret"]
     # keys and refreshInterval have a default; the store's name and key template are the project's.
     assert external["then"]["required"] == ["secretStoreRef", "remoteKeyTemplate"]

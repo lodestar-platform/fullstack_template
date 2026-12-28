@@ -4,8 +4,8 @@
   scripts/chart_schema.py generate CHART_DIR [--check]
   scripts/chart_schema.py merged CHART_DIR [--helm HELM]
 
-The full schema is values.schema.library.json with values.schema.local.json (the project's own
-additions and changes) over it.
+The full schema is values.full.schema.json of the library's committed package, with
+values.schema.local.json (the project's own additions and changes) over it.
 
 generate  writes values.schema.json, which Helm checks against the values before the library's
           defaults are merged in: the full schema, without "required" for what the library has a
@@ -23,16 +23,18 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import zlib
 from pathlib import Path
 from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.check_thin_chart import LIBRARY_KEY, Misuse, read_library
+from scripts.check_thin_chart import LIBRARY_KEY, Misuse, find_package, read_library
 
-LIBRARY_SCHEMA = "values.schema.library.json"
+LIBRARY_SCHEMA = f"{LIBRARY_KEY}/values.full.schema.json"  # in the package
 LOCAL_SCHEMA = "values.schema.local.json"
 SCHEMA = "values.schema.json"
 ENVIRONMENTS = ("dev", "qa", "prod")
@@ -52,15 +54,29 @@ def merge(base: Any, over: Any) -> Any:  # noqa: ANN401
     return base | {k: merge(base[k], v) if k in base else v for k, v in over.items()}
 
 
+def library_schema(chart: Path) -> dict[str, Any]:
+    """The full schema that the committed package ships. Read in memory."""
+    package = find_package(chart)
+    try:
+        with tarfile.open(package, "r:gz") as tar:
+            stream = tar.extractfile(LIBRARY_SCHEMA)
+            return dict(json.loads(stream.read() if stream else b""))
+    except KeyError:
+        msg = f"{package.name} has no {LIBRARY_SCHEMA}"
+        raise Misuse(msg) from None
+    except (OSError, EOFError, tarfile.TarError, zlib.error, ValueError) as exc:
+        msg = f"cannot read {package.name}: {exc}"
+        raise Misuse(msg) from exc
+
+
 def full_schema(chart: Path) -> dict[str, Any]:
     try:
-        parts = [
-            json.loads((chart / name).read_text("utf-8")) for name in (LIBRARY_SCHEMA, LOCAL_SCHEMA)
-        ]
+        local = json.loads((chart / LOCAL_SCHEMA).read_text("utf-8"))
     except (OSError, ValueError) as exc:
-        msg = f"cannot read a schema: {exc}"
+        msg = f"cannot read {LOCAL_SCHEMA}: {exc}"
         raise Misuse(msg) from exc
-    return dict(merge(*parts))
+    local.pop("$comment", None)  # the note on that file, not on the schema
+    return dict(merge(library_schema(chart), local))
 
 
 def relax(

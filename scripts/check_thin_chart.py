@@ -52,8 +52,8 @@ def defines(text: str) -> Iterator[tuple[int, str]]:
             yield text.count("\n", 0, action.start()) + 1, found[1][1:-1]
 
 
-def read_library(chart: Path) -> tuple[set[str], object]:
-    """The names the committed package defines, and its default values. Read in memory."""
+def find_package(chart: Path) -> Path:
+    """The one committed package of the library."""
     packages = sorted((chart / "charts").glob(f"{LIBRARY_KEY}-*.tgz"))
     if not packages:
         msg = f"no package charts/{LIBRARY_KEY}-*.tgz in {chart}"
@@ -61,10 +61,16 @@ def read_library(chart: Path) -> tuple[set[str], object]:
     if len(packages) > 1:
         msg = f"more than one package: {', '.join(p.name for p in packages)}"
         raise Misuse(msg)
+    return packages[0]
+
+
+def read_library(chart: Path) -> tuple[set[str], object]:
+    """The names the committed package defines, and its default values. Read in memory."""
+    package = find_package(chart)
     names: set[str] = set()
     values = None
     try:
-        with tarfile.open(packages[0], "r:gz") as tar:
+        with tarfile.open(package, "r:gz") as tar:
             for member in tar:
                 parts = member.name.split("/")
                 is_values = parts == [LIBRARY_KEY, "values.yaml"]
@@ -77,13 +83,13 @@ def read_library(chart: Path) -> tuple[set[str], object]:
                 else:
                     names.update(name for _, name in defines(text))
     except (OSError, EOFError, UnicodeError, tarfile.TarError, zlib.error, yaml.YAMLError) as exc:
-        msg = f"cannot read {packages[0].name}: {exc}"
+        msg = f"cannot read {package.name}: {exc}"
         raise Misuse(msg) from exc
     if not names:
-        msg = f"{packages[0].name} defines no template"
+        msg = f"{package.name} defines no template"
         raise Misuse(msg)
     if not isinstance(values, dict):
-        msg = f"cannot read the library's values.yaml in {packages[0].name}"
+        msg = f"cannot read the library's values.yaml in {package.name}"
         raise Misuse(msg)
     return names, values
 

@@ -1,18 +1,18 @@
 {
-  "$comment": "What this project adds to or changes in the library's schema, as a schema laid over it: maps merge key by key, anything else replaces. Then run scripts/chart_schema.py generate charts/app.",
+  "$comment": "Generated from app-lib/values.full.schema.json and values.schema.local.json by scripts/chart_schema.py: do not edit.",
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "application chart values",
-  "description": "Single source of truth for the shape of values.yaml (and every values.<env>.yaml, which merge onto it). Helm validates the MERGED values against this on `helm lint`/`helm template`, so a typo key or wrong type fails loudly instead of silently rendering the wrong thing.",
+  "title": "app-lib: the merged values",
+  "description": "The shape of the values that the templates of app-lib see: a project's values merged over the library's defaults (app-lib.init). A project checks its merged values against this file, so that a typo key or a wrong type fails instead of rendering the wrong thing.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "nameOverride": {
       "type": "string",
-      "description": "Replaces the release name in the app.kubernetes.io/name label (chart.name), which selectors hold: set it to keep the old label of a release. It does not change object names."
+      "description": "Replaces the release name in the app.kubernetes.io/name label (app-lib.name), which selectors hold: set it to keep the old label of a release. It does not change object names."
     },
     "fullnameOverride": {
       "type": "string",
-      "description": "Replaces the release name in object names (chart.fullname). Set the bootstrap's fullname to the same value (infra/k8s/bootstrap). Refused for a pull request preview."
+      "description": "Replaces the release name in object names (app-lib.fullname). Set the same name where the namespaces are bootstrapped. Refused for a pull request preview."
     },
     "environment": {
       "description": "Deploy environment. Drives ENV, config, and which value-set is in force. production is the old name of prod: listed so that the guard refuses it with its own message.",
@@ -310,12 +310,12 @@
       "type": "object",
       "properties": {
         "BACKEND_GRACEFUL_TIMEOUT_SECONDS": {
-          "description": "Seconds Uvicorn drains in-flight requests after SIGTERM (default 30, set by the chart helper, not values.yaml). An empty string counts as unset.",
+          "description": "Seconds Uvicorn drains in-flight requests after SIGTERM (default 30, set by the library, not values.yaml). An empty string counts as unset.",
           "type": "string",
           "pattern": "^([1-9][0-9]*)?$"
         },
         "BACKEND_GRACEFUL_TIMEOUT": {
-          "description": "Deprecated: use BACKEND_GRACEFUL_TIMEOUT_SECONDS; this key goes at the next minor release.",
+          "description": "Deprecated: use BACKEND_GRACEFUL_TIMEOUT_SECONDS; this key goes at a later release.",
           "type": "string",
           "pattern": "^([1-9][0-9]*)?$"
         }
@@ -362,7 +362,7 @@
                   "minLength": 1
                 },
                 "kind": {
-                  "description": "SecretStore only: a store per namespace, and the operator processes no ClusterSecretStore (deploy/external-secrets/external-secrets-values.yaml).",
+                  "description": "SecretStore only: a store per namespace, and the operator processes no ClusterSecretStore.",
                   "type": "string",
                   "enum": ["SecretStore"]
                 }
@@ -636,7 +636,7 @@
       }
     },
     "guards": {
-      "description": "Deploy-time guards; the deploy script turns them on.",
+      "description": "Deploy-time guards; a deploy turns them on.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -982,7 +982,7 @@
       }
     },
     "tests": {
-      "description": "helm test (templates/tests): off by default; values.local.yaml and the kind job turn it on.",
+      "description": "helm test: off by default.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -994,7 +994,7 @@
           "pattern": "^/"
         },
         "migration": {
-          "description": "Test-only: a slow or a failed migration on purpose (the kind migration test); rendered only with tests.enabled.",
+          "description": "Test-only: a slow or a failed migration on purpose; rendered only with tests.enabled.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1049,7 +1049,7 @@
           "type": "string"
         },
         "slo": {
-          "description": "Service level objectives: recording rules and burn-rate alerts (wiki/operations-runbook.md). The range and the bucket bound are checked by templates/validate-values.yaml.",
+          "description": "Service level objectives: recording rules and burn-rate alerts. app-lib.validate-values checks the range and the bucket bound.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1088,7 +1088,7 @@
           "type": "string"
         },
         "alerts": {
-          "description": "Backup-age and certificate-expiry alerts (wiki/operations-runbook.md#alerts). criticalDays < warningDays is checked by templates/validate-values.yaml.",
+          "description": "Backup-age and certificate-expiry alerts. app-lib.validate-values checks criticalDays < warningDays.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1123,7 +1123,7 @@
           }
         },
         "dashboards": {
-          "description": "Grafana dashboards in one ConfigMap for the dashboard sidecar (wiki/operations-runbook.md#grafana-dashboards).",
+          "description": "Grafana dashboards in one ConfigMap for the dashboard sidecar.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -1173,7 +1173,7 @@
           "type": "string"
         },
         "digest": {
-          "description": "An immutable pin, sha256:<64 lower-case hex>; empty uses the tag. Production needs one on every image it renders (templates/validate-values.yaml).",
+          "description": "An immutable pin, sha256:<64 lower-case hex>; empty uses the tag. Production needs one on every image it renders (app-lib.validate-values).",
           "type": "string",
           "pattern": "^(sha256:[0-9a-f]{64})?$"
         }
