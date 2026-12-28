@@ -57,7 +57,7 @@ def test_every_pod_mounting_the_backup_volume_has_one_fs_group(helm: str, values
 
 
 def test_the_verify_config_map_holds_the_script_byte_for_byte(helm: str) -> None:
-    """The restore check runs the script that the library's pg-backup-verify.bats tests, unchanged."""
+    """The restore check runs the script that the library's bats file tests, unchanged."""
     (cm,) = [
         d
         for d in render(helm, "values.yaml")
