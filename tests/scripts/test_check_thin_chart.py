@@ -186,6 +186,38 @@ def test_a_project_template_may_not_define_a_library_name(
     assert f'defines "{taken}"' in out
 
 
+@pytest.mark.parametrize("name", ['"lib\\x2eplain"', '"svc\\\\own"', "`svc\\own`"])
+def test_a_backslash_in_a_define_name_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    files = {"templates/_h.tpl": f"{{{{ define {name} }}}}x{{{{ end }}}}\n"}
+    code, out = run(make_chart(tmp_path, files), capsys)
+    assert code == 1, out
+    assert "templates/_h.tpl:1: a backslash in the name" in out
+
+
+@pytest.mark.parametrize("link", ["_h.tpl", "sub", "sub/x.yaml", ".hidden", "broken", ""])
+def test_a_link_below_templates_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], link: str
+) -> None:
+    chart = make_chart(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x.tpl").write_text('{{ define "svc.own" }}{{ end }}\n', "utf-8")
+    templates = chart / "templates"
+    if not link:
+        templates.rename(chart / "real")
+        templates.symlink_to(chart / "real")
+    else:
+        (templates / link).parent.mkdir(exist_ok=True)
+        to = {"sub": outside, "broken": tmp_path / "none"}.get(link, outside / "x.tpl")
+        (templates / link).symlink_to(to)
+    code, out = run(chart, capsys)
+    assert code == 1, out
+    name = f"templates/{link}" if link else "templates"
+    assert f"{name}: a link" in out
+
+
 def test_allowed_templates(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     text = (
         '{{- define "svc.own" -}}x{{ end }}\n'

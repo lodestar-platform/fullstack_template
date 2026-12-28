@@ -5,9 +5,11 @@
 
 1. No null in values.yaml, and none outside the key app-lib: of a values.<env>.yaml. Helm 3 and 4
    read such a null differently, so "off" is a written value.
-2. No template of the chart defines a name that the library's package defines.
+2. No template of the chart defines a name that the library's package defines, and no such name
+   holds a backslash (a written name could then differ from the one Helm reads).
+3. Nothing at or below templates/ is a link: Helm follows it to files that are not checked here.
 
-Exit 0: both hold. Exit 1: every finding is printed. Exit 2: nothing could be checked.
+Exit 0: all hold. Exit 1: every finding is printed. Exit 2: nothing could be checked.
 """
 
 from __future__ import annotations
@@ -179,18 +181,26 @@ def check(chart: Path) -> tuple[list[str], str]:
     findings: list[str] = []
     for file in values:
         findings += check_values(file, environment=file.name != "values.yaml", library=library)
+    findings += [
+        f"{p.relative_to(chart).as_posix()}: a link: put the file or folder itself there"
+        for p in (root, *sorted(root.rglob("*")))
+        if p.is_symlink()
+    ]
     for file in templates:
         try:
             text = file.read_text(encoding="utf-8", errors="replace")
         except OSError as exc:
             msg = f"cannot read {file}: {exc}"
             raise Misuse(msg) from exc
-        findings += [
-            f'{file.relative_to(chart).as_posix()}:{line}: defines "{name}", a name of the '
-            "library: give it a name of your own"
-            for line, name in defines(text)
-            if name in names
-        ]
+        where = file.relative_to(chart).as_posix()
+        for line, name in defines(text):
+            if "\\" in name:
+                findings.append(f"{where}:{line}: a backslash in the name of a define")
+            elif name in names:
+                findings.append(
+                    f'{where}:{line}: defines "{name}", a name of the library: '
+                    "give it a name of your own"
+                )
     checked = (
         f"{len(values)} values files and {len(templates)} template files checked "
         f"against {len(names)} library names"

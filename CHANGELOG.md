@@ -24,6 +24,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **The bootstrap refuses a `--values` file whose `tenant:` is not a map** (every key below it commented out, say), with exit 2 and the file's name. It took the place of the environment's whole configuration, so the bootstrap rendered the package's defaults and ended with 0.
 - **A template of your own with a Role or RoleBinding named `…-role` or `…-binding` no longer stops the bootstrap**, which picks the app's objects from what `templates/app.yaml` renders.
 - **`upgrade-merge.sh` stops when it cannot read the version of the old release** (no `.release-please-manifest.json` at `--old`, or none in it) and the new one takes its chart from `app-lib`. It skipped the check for 7.0.0 or later without a word.
+- **The thin-chart check refuses a link at or below `templates/` and a backslash in the name of a define**: Helm follows both, and the check did not see the names behind them.
 
 ## [7.0.0] — 2026-12-28
 
