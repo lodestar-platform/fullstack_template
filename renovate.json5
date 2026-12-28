@@ -14,6 +14,11 @@
 // A pull request that bumps tools/pins.tsv (mise itself, Python, the uv tools, two data rows) or
 // infra/security/config.yaml turns the `pins` check red on purpose: a maintainer runs `make pins-refresh`
 // (checksums and hashed locks) and pushes. No bot writes those checksums. The expected flow is in wiki/security.md.
+// The signed charts (app-lib, tenant, secret-store) are committed as packages below each chart's charts/ folder.
+// helmUpdateSubChartArchives makes Renovate write Chart.yaml, Chart.lock and the package together. It verifies no
+// signature (CI does) and writes no generated file: run `make chart-refresh` on the branch (wiki/infrastructure.md).
+// A pre-release of a chart is proposed only while the current version is one (Renovate's default).
+//
 // Keep this file to comments and plain JSON (quoted keys, no trailing commas): a test reads it with the standard library.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
@@ -27,6 +32,8 @@
   "semanticCommits": "enabled",
   "semanticCommitType": "fix",
   "semanticCommitScope": "deps",
+
+  "postUpdateOptions": ["helmUpdateSubChartArchives"],
 
   // A release must be 7 days old before a pull request is opened; the pending check blocks any earlier merge.
   "minimumReleaseAge": "7 days",
@@ -310,6 +317,17 @@
       "allowedVersions": "/^v?\\d+\\.\\d+\\.\\d+$/",
       "ignoreUnstable": true,
       "schedule": ["at any time"]
+    },
+    {
+      // One branch per chart, shared by every chart folder that uses it. A registry gives a chart version no release
+      // date, so a release age would hold it for good. The platform's own release: at once.
+      "description": "The signed charts: one pull request per chart, at once",
+      "matchManagers": ["helmv3"],
+      "matchPackageNames": ["**/charts/app-lib", "**/charts/secret-store", "**/charts/tenant"],
+      "groupName": null,
+      "minimumReleaseAge": null,
+      "schedule": ["at any time"],
+      "prBodyNotes": ["`values.schema.json` and the chart's snapshots are not written by Renovate: if `CI OK` is red for them, run `make chart-refresh` on this branch and push."]
     },
     {
       // The page has no release date, and these are security fixes: no wait (minimumReleaseAge null).

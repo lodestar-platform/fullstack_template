@@ -256,6 +256,53 @@ def test_the_go_modules_that_break_the_static_server_are_capped(module: str, cap
     assert [int(n) for n in found[1].split(".")] < [int(n) for n in cap[1:].split(".")]
 
 
+NOT_OURS = {".git", ".tools", ".venv", "node_modules"}
+# config:recommended's ignorePaths (`:ignoreModulesAndTests`): no manager looks below these.
+IGNORED_BY_PRESET = {"node_modules", "vendor", "examples", "test", "tests", "__tests__"}
+
+
+def test_every_committed_chart_package_is_updated_with_its_lock() -> None:
+    """Without helmUpdateSubChartArchives Renovate moves Chart.lock and keeps the old package."""
+    cfg = renovate()
+    assert "helmUpdateSubChartArchives" in cfg.get("postUpdateOptions", [])
+    assert "enabledManagers" not in cfg
+    assert cfg.get("helmv3", {}).get("enabled") is not False
+    for rule in cfg["packageRules"]:
+        if rule.get("enabled") is False:  # each names its managers, and helmv3 is none of them
+            assert "helmv3" not in rule.get("matchManagers", ["helmv3"]), rule["description"]
+    packages = [
+        p
+        for p in ROOT.glob("**/charts/*.tgz")
+        if not NOT_OURS & set(p.relative_to(ROOT).parts)
+    ]
+    assert packages
+    for package in packages:
+        chart = package.parent.parent
+        rel = chart.relative_to(ROOT)
+        assert not IGNORED_BY_PRESET & set(rel.parts), rel
+        assert (chart / "Chart.lock").is_file(), rel
+        dependencies = yaml.safe_load((chart / "Chart.yaml").read_text("utf-8"))["dependencies"]
+        found = [d for d in dependencies if f"{d['name']}-{d['version']}.tgz" == package.name]
+        assert len(found) == 1, f"{rel}: {package.name} is no dependency of Chart.yaml"
+        assert found[0]["repository"].startswith("oci://ghcr.io/"), rel
+
+
+def test_each_signed_chart_gets_its_own_pull_request_at_once() -> None:
+    """A registry gives a chart version no date, so a release age would hold it for good."""
+    rules = renovate()["packageRules"]
+    [rule] = [r for r in rules if r.get("matchManagers") == ["helmv3"]]
+    # By the chart's name below any owner, as for the shared CI's repository.
+    packages = {p.name.rsplit("-", 1)[0] for p in ROOT.glob("*/**/charts/*.tgz")}
+    assert set(rule["matchPackageNames"]) == {f"**/charts/{name}" for name in packages}
+    assert rule["groupName"] is None
+    assert rule["minimumReleaseAge"] is None
+    assert rule["schedule"] == ["at any time"]
+    # Renovate's default proposes a pre-release only to a pre-release: nothing changes that.
+    assert not {"ignoreUnstable", "allowedVersions", "respectLatest"} & set(rule)
+    weekly = next(i for i, r in enumerate(rules) if r.get("groupName") == "minor and patch updates")
+    assert rules.index(rule) > weekly
+
+
 def test_the_split_values_format_is_matched_once_a_digest_is_set() -> None:
     values = (ROOT / "charts" / "app" / "values.yaml").read_text(encoding="utf-8")
     manager = next(
@@ -272,9 +319,9 @@ def test_the_split_values_format_is_matched_once_a_digest_is_set() -> None:
     # The pinned third-party images only; the release's own (empty digest) are never looked up.
     # The project pins the database's two, the library the proxy.
     assert pins(values) == [("postgres", "16-alpine"), ("postgres", "16-alpine")]
-    assert pins(library_file("values.yaml")) == [
-        ("gcr.io/cloud-sql-connectors/cloud-sql-proxy", "2.28.0")
-    ]
+    library = library_file("values.yaml")
+    proxy = yaml.safe_load(library)["cloudSqlProxy"]["image"]
+    assert pins(library) == [(proxy["repository"], proxy["tag"])]
     unpinned = re.sub(r'digest: "sha256:[0-9a-f]{64}"', 'digest: ""', values)
     assert not pattern.search(unpinned), "an empty digest is not matched"
 
