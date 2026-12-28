@@ -27,6 +27,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **The thin-chart check refuses a link at or below `templates/` and a backslash in the name of a define**: Helm follows both, and the check did not see the names behind them.
 - **The check of the merged values covers every `values.<env>.yaml`**, `preview` and `local` too, not only `dev`, `qa` and `prod`.
 - **A change of a secret store's chart in `deploy/external-secrets/` runs the kind job.**
+- **The way to the library chart covers `values.schema.json`**: your additions move to `values.schema.local.json`, then `make chart-refresh` ([The chart from the library](wiki/template-upgrades.md#the-chart-from-the-library)).
 
 ## [7.0.0] — 2026-12-28
 

@@ -110,8 +110,8 @@ Where a change of your own goes now:
   to the library. Else stay on the last 7.x release
   ([Changing something](./infrastructure.md#changing-something)).
 
-Only a file that you and the template both changed can conflict. In `charts/app` these are `values.yaml`, a
-`values.<env>.yaml` where you changed the same lines, and a template or test of the template's that you edited and
+Only a file that you and the template both changed can conflict. In `charts/app` these are `values.yaml`,
+`values.schema.json` (now generated), a `values.<env>.yaml` where you changed the same lines, and a template or test of the template's that you edited and
 that left the chart (a modify/delete conflict: set the value the library offers for your change, then `git rm` the
 file). No change of yours is lost without a conflict: it is in the merged file, or git stops and shows it. A file
 of your own stays.
@@ -126,15 +126,30 @@ git show template-vendor:charts/app/values.yaml >charts/app/values.yaml
 ```
 
 Now write your changed keys back into `charts/app/values.yaml`. A key that the new file does not name goes in
-under the same path (`migration:`, then `ttlSecondsAfterFinished:` below it): it overrides the library. Then test
-the chart and mark the file as resolved:
+under the same path (`migration:`, then `ttlSecondsAfterFinished:` below it): it overrides the library.
+
+`values.schema.json` is now written by a script, from the library's schema and `values.schema.local.json`. So your
+own additions to it move to `values.schema.local.json`, and you take the template's file. See what you added:
+
+```bash
+git diff template-base HEAD -- charts/app/values.schema.json
+git show template-vendor:charts/app/values.schema.json >charts/app/values.schema.json
+```
+
+Write those additions into `charts/app/values.schema.local.json`, a schema laid over the library's (maps merge key
+by key), for example `"properties": {"billingRegion": {"type": "string"}}`. Then write the schema and the
+snapshots again:
+
+```bash
+make chart-refresh
+```
+
+Resolve what else conflicts. Only then test the chart, mark the files as resolved and `git commit`:
 
 ```bash
 make ci-chart-tests
-git add charts/app/values.yaml
+git add charts/app/values.yaml charts/app/values.schema.json charts/app/values.schema.local.json charts/app/tests
 ```
-
-Resolve what else conflicts, then `git commit`.
 
 ---
 

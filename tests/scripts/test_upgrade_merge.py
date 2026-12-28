@@ -470,17 +470,26 @@ def _rendered(project: Path) -> tuple[str, int]:
 def test_the_pages_way_through_a_values_conflict_keeps_your_values(
     tmp_path: Path, thin: Path
 ) -> None:
-    show, check = _blocks("template-upgrades.md", "The chart from the library")
+    show, schema, refresh, check = _blocks("template-upgrades.md", "The chart from the library")
     project = _adopted(tmp_path, FULL, history=True, tools=True)
     values = project / "charts/app/values.yaml"
     _edit(values, "DB_NAME: service_template", "DB_NAME: own_db")
     _edit(values, "ttlSecondsAfterFinished: 86400", "ttlSecondsAfterFinished: 60")
+    with values.open("a", encoding="utf-8") as own:
+        own.write("\nbillingRegion: eu\n")
+    added = {"billingRegion": {"type": "string"}}
+    old_schema = project / "charts/app/values.schema.json"
+    mine = json.loads(old_schema.read_text("utf-8"))
+    mine["properties"] |= added
+    old_schema.write_text(json.dumps(mine, indent=2) + "\n", "utf-8")
     _commit(project, "feat: our own values")
     _fetch(project, thin)
     before = _rendered(project)
     assert before == ("own_db", 60)
     done = _upgrade_merge(project, "--new", f"{TAGS}/v8.0.0")
-    assert "charts/app/values.yaml" in _merge(project, done.stdout)
+    unmerged = _merge(project, done.stdout)
+    assert "charts/app/values.yaml" in unmerged
+    assert "charts/app/values.schema.json" in unmerged
 
     shown = _run(project, BASH, "-euc", show).stdout
 
@@ -489,7 +498,15 @@ def test_the_pages_way_through_a_values_conflict_keeps_your_values(
     # "write your changed keys back"
     _edit(values, "DB_NAME: service_template", "DB_NAME: own_db")
     with values.open("a", encoding="utf-8") as own:
-        own.write("\nmigration:\n  ttlSecondsAfterFinished: 60\n")
+        own.write("\nmigration:\n  ttlSecondsAfterFinished: 60\nbillingRegion: eu\n")
+    assert "billingRegion" in _run(project, BASH, "-euc", schema).stdout
+    local = project / "charts/app/values.schema.local.json"
+    over = json.loads(local.read_text("utf-8"))
+    over["properties"] |= added
+    local.write_text(json.dumps(over, indent=2) + "\n", "utf-8")
+    _run(project, BASH, "-euc", refresh)
     _run(project, BASH, "-euc", check)
     assert not _git(project, "diff", "--name-only", "--diff-filter=U")
     assert _rendered(project) == before
+    final = json.loads(old_schema.read_text("utf-8"))
+    assert final["properties"]["billingRegion"] == {"type": "string"}
