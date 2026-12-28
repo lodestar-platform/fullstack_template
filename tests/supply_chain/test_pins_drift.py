@@ -1184,9 +1184,9 @@ def test_a_swapped_lock_url_is_a_problem(key: str, field: str, swap: Callable[[s
 
 
 def test_a_lock_key_with_no_origin_rule_fails_closed() -> None:
-    config = MISE_TOML.read_text().replace(
-        '"core:node" = "26.13.1"', '"core:node" = "26.13.1"\n"core:python" = "3.13.0"'
-    )
+    text = MISE_TOML.read_text()
+    config = re.sub(r'(?m)^"core:node" = .*$', '\\g<0>\n"core:python" = "3.13.0"', text)
+    assert config != text
     lock = MISE_LOCK.read_text() + (
         '\n[[tools.python]]\nversion = "3.13.0"\nbackend = "core:python"\n'
         '\n[tools.python."platforms.linux-x64"]\nchecksum = "sha256:' + "0" * 64 + '"\n'

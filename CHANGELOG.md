@@ -14,6 +14,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **Breaking: admission accepts only images signed by the shared build.** The policy no longer admits an image signed by this repository's own earlier build workflow, which release 6.0.0 removed. Such an image is refused at every new Pod once the policy is applied: a restart, a reschedule, a scale-up or a rollback of an older image fails ([Admission control](wiki/admission-control.md)).
 
   **Upgrading:** without Kyverno nothing changes. With it, in this order. Coming from a release before 6.0.0, first render and apply the policy of a 6.x release, which admits both signers: the older policy refuses the shared build's images, and this one refuses all older images. (1) Before you apply the new policy, make sure that every running image, and every one that you may roll back to, was built by release 6.0.0 or later, so it is signed by the shared build. Check one image with `cosign verify` and the shared build's identity ([Verifying an image](wiki/security.md#verifying-an-image)); an older one fails that check. (2) Then render the policy and apply it: `scripts/render-admission-policy.sh <Owner>/<Repo> | kubectl apply -f -`.
+- **Toolchain:** uv 0.14.0, Node.js 26.15.1 and pnpm 12.30.1, in the tool pins and the images; newer Astro and Starlight in the docs site. **When adopting:** run `make tools` again.
+
+### Fixed
+
+- **Renovate proposes Node.js in the version files too:** the 26.x cap rejected nodejs.org's `v26.…` versions, so `mise.toml`, `.nvmrc` and `.node-version` stayed behind the images and the pull request was red.
 
 ## [6.1.0] — 2026-12-28
 
