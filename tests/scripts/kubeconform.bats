@@ -17,7 +17,7 @@ setup() {
   ABC=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
   P="${BATS_TEST_TMPDIR}/proj"
   mkdir -p "${P}/scripts/ci" "${P}/scripts/lib" "${P}/tools" "${P}/.tools/opt/k8s-openapi-1.0.0" \
-    "${P}/charts/app/ci/crds" "${P}/deploy/external-secrets" "${P}/deploy/cloudflared"
+    "${P}/charts/app/ci/crds" "${P}/deploy/external-secrets/a" "${P}/deploy/cloudflared"
   cp "${REPO_ROOT}/scripts/ci/kubeconform.sh" "${REPO_ROOT}/scripts/ci/render-floor.sh" "${P}/scripts/ci/"
   cp "${REPO_ROOT}/scripts/lib/common.sh" "${REPO_ROOT}/scripts/lib/sha256.sh" "${P}/scripts/lib/"
   cp "${REPO_ROOT}/project.yaml" "${P}/"
@@ -28,7 +28,7 @@ setup() {
   printf 'k8s-openapi\t1.0.0\tany\thttps://example.invalid/x\t%s\n' "${ABC}" >"${P}/tools/pins.tsv"
   : >"${P}/charts/app/values.dev.yaml"
   : >"${P}/charts/app/ci/edge-values.yaml"
-  : >"${P}/deploy/external-secrets/secretstore-a.yaml"
+  : >"${P}/deploy/external-secrets/a/Chart.yaml"
   : >"${P}/deploy/cloudflared/c.yaml"
   printf '#!/usr/bin/env bash\necho "kind: ConfigMap"\n' >"${P}/scripts/k8s-bootstrap.sh"
   chmod +x "${P}/scripts/k8s-bootstrap.sh"
@@ -66,6 +66,7 @@ path_without() {
   [ "$(grep -c '^ok   ' <<<"${output}")" -eq 8 ]
   [[ "${output}" == *"ok   dev edge prometheus-operator: Valid: 30, Invalid: 0, Errors: 0, Skipped: 0"* ]]
   [[ "${output}" == *"ok   manifest deploy/cloudflared/c.yaml: Valid: 30"* ]]
+  [[ "${output}" == *"ok   secret store a: Valid: 30"* ]]
   [ "${lines[-1]}" = "kubeconform: all 8 renders valid (strict, offline, Kubernetes 1.0.0)" ]
 }
 

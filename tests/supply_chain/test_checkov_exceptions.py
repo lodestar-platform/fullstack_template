@@ -20,11 +20,8 @@ HELM = shutil.which("helm")
 WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}
 # The kinds that Checkov's CKV_K8S_21 judges.
 NAMESPACED = WORKLOADS | {"Service", "ConfigMap", "ServiceAccount"}
-RAW = (
-    "deploy/cloudflared/deployment.yaml",
-    "deploy/external-secrets/secretstore-openbao.yaml",
-    "deploy/external-secrets/secretstore-secret-manager.yaml",
-)
+RAW = ("deploy/cloudflared/deployment.yaml",)
+STORES = ("openbao", "secret-manager")
 
 
 def skipped(doc: dict[str, Any]) -> set[str]:
@@ -97,6 +94,18 @@ def test_every_rendered_resource_states_exactly_the_checks_it_cannot_meet(
         check=True,
     )
     check([d for d in yaml.safe_load_all(done.stdout) if d])
+
+
+@pytest.mark.skipif(HELM is None, reason="helm is not installed")
+@pytest.mark.parametrize("store", STORES)
+def test_every_secret_store_states_exactly_the_checks_it_cannot_meet(store: str) -> None:
+    chart = REPO / "deploy" / "external-secrets" / store
+    done = subprocess.run(
+        [str(HELM), "template", str(chart)], capture_output=True, text=True, check=True
+    )
+    documents = [d for d in yaml.safe_load_all(done.stdout) if d]
+    assert "ServiceAccount" in {d["kind"] for d in documents}
+    check(documents)
 
 
 @pytest.mark.parametrize("path", RAW)

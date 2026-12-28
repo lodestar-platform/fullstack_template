@@ -7,7 +7,7 @@
 # object on (the WAF, the GKE Gateway policies, the ExternalSecret, the Namespaces, the RBAC, the
 # external database stub, the Grafana dashboards), with the Cloud SQL Auth Proxy, and the bootstrap
 # (scripts/k8s-bootstrap.sh <env>, and once with its GMP ClusterRules); then the External Secrets
-# stores the docs apply (deploy/external-secrets/secretstore-*.yaml) and the Cloudflare Tunnel connector's
+# store charts the docs apply (deploy/external-secrets/*/, each with its values) and the Cloudflare Tunnel connector's
 # manifests (deploy/cloudflared/*.yaml).
 #
 # kubeconform -strict reads local schemas only, never the network: the Kubernetes kinds from
@@ -163,7 +163,11 @@ printf 'monitoring: {flavour: gmp, runbookUrl: "git.svc.test/ops/runbook.md"}\n'
   >"${WORK}/chart-gmp.yaml"
 check "prod bootstrap with the gmp ClusterRules" "${REPO_ROOT}/scripts/k8s-bootstrap.sh" prod \
   --values "${WORK}/bootstrap-gmp.yaml" --chart-values "${WORK}/chart-gmp.yaml"
-for f in "${REPO_ROOT}"/deploy/external-secrets/secretstore-*.yaml "${REPO_ROOT}"/deploy/cloudflared/*.yaml; do
+for f in "${REPO_ROOT}"/deploy/external-secrets/*/Chart.yaml; do
+  store="${f%/Chart.yaml}"
+  check "secret store ${store##*/}" helm template "${store}"
+done
+for f in "${REPO_ROOT}"/deploy/cloudflared/*.yaml; do
   check "manifest ${f#"${REPO_ROOT}"/}" cat "${f}"
 done
 
