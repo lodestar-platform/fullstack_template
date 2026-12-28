@@ -92,9 +92,23 @@ itself. Adopt with your values first: the script reads them from the committed `
 
 ### The chart from the library
 
-After 7.x the chart takes its objects and most defaults from the library chart `app-lib`. A project below 7.0.0
-takes the last 7.x release first and merges it, then takes the later one; the script refuses the direct step and
-names the release.
+After 7.x the chart takes its objects and most defaults from the library chart `app-lib`
+([how it is put together](./infrastructure.md#the-chart-from-the-library)). A project below 7.0.0 takes the last 7.x
+release first and merges it, then takes the later one; the script refuses the direct step and names the release.
+
+Before the upgrade's pull request, your default branch's `project.yaml` needs
+`manifest_folders: [infra/k8s/bootstrap, deploy/external-secrets]` (keep your own entries) and the charts `app-lib`,
+`tenant` and `secret-store` under `chart.libraries`: CI reads both from the base branch. Merge that as a pull
+request of its own.
+
+Where a change of your own goes now:
+
+- **A value of the bootstrap or of a secret store** stays in the wrapper chart's `values.yaml`, below `tenant:` or
+  `secret-store:`. A `--values` file of `scripts/k8s-bootstrap.sh` works as before. A key that the chart does not
+  know is now refused. A change of a `secretstore-*.yaml` file moves to the values of its chart.
+- **A changed template** becomes a value if the library has one, else a template of your own, else a feature request
+  to the library. Else stay on the last 7.x release
+  ([Changing something](./infrastructure.md#changing-something)).
 
 Only a file that you and the template both changed can conflict. In `charts/app` these are `values.yaml`, a
 `values.<env>.yaml` where you changed the same lines, and a template or test of the template's that you edited and

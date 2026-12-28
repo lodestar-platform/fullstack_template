@@ -120,6 +120,7 @@ Each runs what the CI jobs run ([what each needs](./ci-cd.md#the-task-interface)
 | Command | What it does | Details |
 |---|---|---|
 | `make chart-unittest` | the chart's helm-unittest suites (no cluster) | [Testing](./testing.md) |
+| `make chart-refresh` | after a new version of a chart package: write `values.schema.json` and the chart's snapshots again; offline, verifies no package (CI does) | [The chart from the library](./infrastructure.md#the-chart-from-the-library) |
 | `make k8s-schemas-check` | validate every chart and bootstrap render, strict and offline | [Infrastructure](./infrastructure.md#validating-every-render-kubeconform) |
 | `make rules-test` | check the alert and recording rules with promtool, both flavours, and run their unit tests | [Infrastructure](./infrastructure.md#checking-the-rules-promtool) |
 | `make crd-schemas`, `make crd-schemas-check` | regenerate the vendored CRD schemas from their pinned sources (fetches, sha256-checked); fail if they differ. After bumping a CRD pin, run `make crd-schemas` and commit the result | [Infrastructure](./infrastructure.md#validating-every-render-kubeconform) |

@@ -154,6 +154,7 @@ A listed entry that does not exist is refused by what reads that list, such as [
 | Line | Goes with |
 |---|---|
 | `resource_floor` | the least number of resources of the default render (without it: 1) |
+| `libraries` | the signed charts that your charts may take ([how](./infrastructure.md#the-chart-from-the-library)) |
 | `bootstrap_script` | the admin bootstrap, `scripts/k8s-bootstrap.sh` |
 | `rules` | monitoring's rule flavours, `[prometheus-operator, gmp]`, and their tests in `charts/app/tests/rules/` |
 | `render_modes` | one name for each `charts/app/ci/<mode>-values.yaml` (without the tunnel: take `tunnel` out) |

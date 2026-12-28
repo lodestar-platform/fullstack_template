@@ -68,6 +68,7 @@ The threat model, which several of these decisions serve, is in [Threat model](.
 | [0050](./0050-identity-free-code.md) | A project's identity stays out of the code | Accepted | Fixed internal names; identity in `project.yaml`, the environment values and the repository's settings; code names change in 5.0 |
 | [0051](./0051-licence-rules-for-finished-images.md) | Licence rules for finished images | Accepted | Base-image packages by exact name; a found licence must be on the list |
 | [0052](./0052-shared-ci-by-release-tag.md) | The shared CI is called by its release tag | Accepted | The one exception to pinning by commit; a signature then names a released version |
+| [0053](./0053-chart-from-signed-libraries.md) | The chart takes its objects from signed library charts | Accepted | The standard objects, the bootstrap and the secret stores come from committed, signed packages that CI verifies. |
 
 A status is **Accepted** (in force; a note may follow, such as "not yet implemented"), **Deferred** (considered and
 postponed, with the conditions to revisit) or **Superseded** (replaced; it names the ADR that replaced it).

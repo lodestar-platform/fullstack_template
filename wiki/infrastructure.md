@@ -9,6 +9,7 @@ Kubernetes resources, the edge, Docker Compose for local development, and the en
 ## Table of Contents
 
 - [Overview](#overview)
+- [The chart from the library](#the-chart-from-the-library)
 - [Kubernetes Resources](#kubernetes-resources)
 - [Namespace bootstrap (one-time admin step)](#namespace-bootstrap-one-time-admin-step)
 - [Local cluster (kind)](#local-cluster-kind)
@@ -51,14 +52,82 @@ flowchart TB
 
 ---
 
+## The chart from the library
+
+`charts/app` holds your project's part of the chart. The standard objects and most defaults come from the library
+chart `app-lib` ([ADR-0053](./adr/0053-chart-from-signed-libraries.md)).
+
+| In `charts/app` | What it is |
+|---|---|
+| `Chart.yaml`, `Chart.lock` | the library, by exact version |
+| `charts/app-lib-<version>.tgz` | the library's signed package, committed: a render needs no network |
+| `templates/app.yaml` | one line, `{{ include "app-lib.all" . }}`, which renders every object of the library |
+| `templates/NOTES.txt` | what Helm prints after an install |
+| `values.yaml`, `values.<env>.yaml` | your values, over the library's defaults |
+| `values.schema.local.json` | your additions to the library's schema |
+| `values.schema.json` | generated from both schemas, never edited by hand |
+
+The [namespace bootstrap](#namespace-bootstrap-one-time-admin-step) and the secret stores work the same way:
+`infra/k8s/bootstrap` takes the chart `tenant`, and each folder of `deploy/external-secrets/` takes `secret-store`.
+Their values sit below `tenant:` and `secret-store:`.
+
+### Changing something
+
+Take the first way that works.
+
+1. **A value.** The library's `values.yaml` names each key and says what it does. Set the same key in
+   `values.yaml`, or in `values.<env>.yaml` for one environment. A map merges key by key, a list is taken as a
+   whole.
+2. **A template of your own** in `charts/app/templates/`, for an object that the library does not render. Its first
+   line is `{{- include "app-lib.init" . -}}`, so that the library's helpers and defaults are there. It defines no
+   name that the library defines (`make ci-chart-tests` refuses one), and it does not change a library object.
+3. **A feature request to the library**, when a library object itself must change. Its repository is the `source` of
+   `chart.libraries` in [`project.yaml`](../project.yaml).
+4. **Else stay on the last 7.x release** of the template, whose chart holds its own templates, until the library
+   has what you need.
+
+### Reading a library template
+
+The package is an ordinary archive. List it, then print one file:
+
+```bash
+tar -tzf charts/app/charts/app-lib-*.tgz
+tar -xzOf charts/app/charts/app-lib-*.tgz app-lib/templates/_backend-deployment.tpl
+tar -xzOf charts/app/charts/app-lib-*.tgz app-lib/values.yaml
+```
+
+A file `app-lib/templates/_<name>.tpl`, named on the pages of this wiki, is read this way.
+
+### How an update arrives, and how it is checked
+
+Renovate opens one pull request per chart, for every folder that uses it. It changes `Chart.yaml`, `Chart.lock`
+and the committed package together. A pre-release is proposed only while you are on one.
+
+CI checks each committed package before anything renders it. `chart.libraries` of `project.yaml`, on the base
+branch, says who may sign it. The file must be, byte for byte, what the registry holds for that version, with a
+signature of that repository's chart release. The deploy downloads nothing.
+
+Renovate writes no generated file. When the new version changes the schema or a snapshot, `CI OK` is red. On the
+pull request's branch run:
+
+```bash
+make chart-refresh
+```
+
+It writes `values.schema.json` and the chart's snapshots again. Read the diff, then commit and push. It works
+offline, and it downloads and verifies nothing: CI does.
+
+Without Renovate, set the new version in `Chart.yaml`, run `helm dependency update <chart folder>` (it needs the
+network and verifies nothing), then `make chart-refresh`.
+
 ## Kubernetes Resources
 
 > **Deployed with the Helm chart** `charts/app/` (deploy pipeline in
 > [`wiki/ci-cd.md`](./ci-cd.md)). The operational
 > surface (`Makefile`, `scripts/`, [`deploy.yml`](../.github/workflows/deploy.yml)) drives `helm upgrade --install`; namespaces are
-> per-env (`<release>-<env>` app + `<app-ns>-db` db). The resource set below maps 1:1 into the
-> chart's `templates/`; the pre-Helm `k8s/` Kustomize tree was **removed** (recoverable
-> from git history) and is no longer part of the deploy flow.
+> per-env (`<release>-<env>` app + `<app-ns>-db` db). The templates of these objects are in the library
+> ([The chart from the library](#the-chart-from-the-library)); the pre-Helm `k8s/` Kustomize tree was **removed**
+> (recoverable from git history) and is no longer part of the deploy flow.
 
 **The deploy refuses placeholders.** The deploy script (`scripts/ci/deploy-env.sh`) runs
 `helm upgrade` with `--set guards.rejectPlaceholders=true`, so the render fails while an
@@ -156,9 +225,9 @@ pinned in `mise.toml`, with its sha256 in `mise.lock` (`scripts/tools.sh install
 A test proves it fails on a broken rule. The objectives and alerts are described in
 [Service Level Objectives](./operations-runbook.md#service-level-objectives).
 
-### Chart templates (`app-lib/templates/`)
+### Per-environment differences
 
-The base resource set maps 1:1 into the chart. Per-env differences live in
+Per-env differences live in
 `values.<env>.yaml` (replicas, image tags/registry, hosts, gated Postgres), not in separate overlays.
 
 ---
