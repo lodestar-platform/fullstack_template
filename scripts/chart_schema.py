@@ -125,7 +125,8 @@ def generate(chart: Path, *, check: bool) -> int:
         target.write_text(text, "utf-8")
     elif not target.is_file() or target.read_text("utf-8") != text:
         print(  # noqa: T201
-            f"chart_schema: {SCHEMA} is stale: run scripts/chart_schema.py generate {chart}"
+            f"chart_schema: {SCHEMA} is stale: run make chart-refresh "
+            f"(scripts/chart_schema.py generate {chart})"
         )
         return 1
     print(f"chart_schema: ok: {SCHEMA}")  # noqa: T201

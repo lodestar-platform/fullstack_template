@@ -82,7 +82,7 @@ def test_a_stale_schema_is_red(chart: Path, source: str) -> None:
         (chart / source).write_text(json.dumps({"properties": added}), "utf-8")
     done = check("generate", chart, "--check")
     assert done.returncode == 1
-    assert "values.schema.json is stale" in done.stdout
+    assert "values.schema.json is stale: run make chart-refresh" in done.stdout
     assert check("generate", chart).returncode == 0
     assert check("generate", chart, "--check").returncode == 0
 
@@ -136,3 +136,42 @@ def test_no_environment_file_is_misuse(chart: Path) -> None:
     done = check("merged", chart)
     assert done.returncode == 2  # noqa: PLR2004
     assert "no values.dev.yaml" in done.stderr
+
+
+def refresh(chart: Path) -> subprocess.CompletedProcess[str]:
+    if not (HELM.is_file() and (ROOT / ".tools" / "helm-plugins").is_dir()):
+        pytest.skip("no helm and helm-unittest: scripts/tools.sh install helm4 helm-unittest")
+    return subprocess.run(
+        [shutil.which("make") or "make", "-C", str(ROOT), "chart-refresh", f"CHART={chart}"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+
+
+def files_of(chart: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(chart)): p.read_bytes() for p in chart.rglob("*") if p.is_file()}
+
+
+def test_chart_refresh_writes_what_follows_from_the_package_and_a_second_run_nothing(
+    tmp_path: Path,
+) -> None:
+    chart = Path(shutil.copytree(CHART, tmp_path / "app"))
+    schema = packed_schema(chart)
+    schema["properties"] |= {"added": {"type": "string"}}
+    repack(chart, json.dumps(schema))
+    [snapshot] = (chart / "tests" / "__snapshot__").glob("*.snap")
+    committed = snapshot.read_bytes()
+    snapshot.write_bytes(committed.replace(b"kind: ", b"kind: Old"))
+    package = next((chart / "charts").glob("*.tgz")).read_bytes()
+
+    done = refresh(chart)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert check("generate", chart, "--check").returncode == 0
+    assert snapshot.read_bytes() == committed
+    assert next((chart / "charts").glob("*.tgz")).read_bytes() == package
+    once = files_of(chart)
+    done = refresh(chart)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert files_of(chart) == once

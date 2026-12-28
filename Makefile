@@ -3,7 +3,7 @@
     lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
     openapi-gen openapi-drift-check env-docs env-docs-check \
-    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh \
+    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh chart-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
     ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs ci-chart-tests \
     ci-kind-deploy ci-live-nextjs ci-live-astro ci-frontend-guards ci-docs-guards \
@@ -105,6 +105,7 @@ help::
 	@echo "  check                    Read-only gate before a pull request: dev tool drift + format-check + lint + mypy + env-docs-check"
 	@echo "  hooks-run                Run every git hook on all files (pinned prek, no network)"
 	@echo "  chart-unittest           Run the chart's helm-unittest suites (pinned plugin, no cluster)"
+	@echo "  chart-refresh           After a new chart package: write schema and snapshots again (offline; CI verifies the package)"
 	@echo "  k8s-schemas-check        Validate every chart and bootstrap render, strict and offline (local schemas only)"
 	@echo "  rules-test               Check the chart's alert and recording rules (both flavours) with promtool, and run its rule unit tests"
 	@echo "  crd-schemas              Regenerate the vendored CRD schemas from their pinned sources (fetches, sha256-checked)"
@@ -427,6 +428,13 @@ tools-dry-run:
 # `mise lock` for both platforms when mise.lock lags mise.toml.
 pins-refresh:
 	@scripts/pins-refresh.sh
+
+# After a new version of a chart package (charts/app/charts): write again what follows from it, the generated schema
+# and the snapshots of the chart's tests. Offline, and a second run changes nothing. CI verifies the package.
+CHART ?= charts/app
+chart-refresh:
+	$(PYTHON) scripts/chart_schema.py generate $(CHART)
+	helm unittest --update-snapshot $(CHART)
 
 tools-list:
 	@echo "Dev tools from pyproject.toml ([dependency-groups] dev):"
