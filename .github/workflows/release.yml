@@ -80,7 +80,7 @@ jobs:
       packages: write # the images, the signatures and the statements
       id-token: write # keyless signing
       attestations: write # GitHub's record of each statement
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-build-sign-attest.yml@v1.4.1
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-build-sign-attest.yml@v1.4.2
     with:
       arm64: ${{ vars.BUILD_ARM64 == 'true' }}
       unsigned-base-images: infra/security/local/unsigned-base-images.tsv
@@ -97,7 +97,7 @@ jobs:
       packages: write # the chart, its signature and statements
       id-token: write # keyless signing
       attestations: write # GitHub's record of each statement
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-chart-release.yml@v1.4.1
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-chart-release.yml@v1.4.2
 
   # image-digests.env, scan.env and the deploy's JSON, from the verified images. An image of the plan that is missing,
   # or one more, is an error: a deploy never gets a part of a release.
