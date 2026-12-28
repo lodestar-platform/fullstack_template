@@ -271,9 +271,7 @@ def test_every_committed_chart_package_is_updated_with_its_lock() -> None:
         if rule.get("enabled") is False:  # each names its managers, and helmv3 is none of them
             assert "helmv3" not in rule.get("matchManagers", ["helmv3"]), rule["description"]
     packages = [
-        p
-        for p in ROOT.glob("**/charts/*.tgz")
-        if not NOT_OURS & set(p.relative_to(ROOT).parts)
+        p for p in ROOT.glob("**/charts/*.tgz") if not NOT_OURS & set(p.relative_to(ROOT).parts)
     ]
     assert packages
     for package in packages:

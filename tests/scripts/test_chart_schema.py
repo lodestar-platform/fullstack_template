@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -44,11 +45,17 @@ def add(file: Path, text: str) -> None:
     file.write_text(file.read_text("utf-8") + text, "utf-8")
 
 
+def read(tar: tarfile.TarFile, member: str | tarfile.TarInfo) -> bytes:
+    stream = tar.extractfile(member)
+    assert stream, member
+    return stream.read()
+
+
 def repack(chart: Path, schema: str | None) -> None:
     """The package with another full schema, or without one."""
     [package] = (chart / "charts").glob("app-lib-*.tgz")
     with tarfile.open(package) as tar:
-        files = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
+        files = {m.name: read(tar, m) for m in tar if m.isfile()}
     assert PACKED in files
     del files[PACKED]
     if schema is not None:
@@ -60,10 +67,10 @@ def repack(chart: Path, schema: str | None) -> None:
             tar.addfile(info, io.BytesIO(data))
 
 
-def packed_schema(chart: Path) -> dict:
+def packed_schema(chart: Path) -> dict[str, Any]:
     [package] = (chart / "charts").glob("app-lib-*.tgz")
     with tarfile.open(package) as tar:
-        return json.loads(tar.extractfile(PACKED).read())
+        return dict(json.loads(read(tar, PACKED)))
 
 
 def test_the_committed_schema_is_the_generated_one() -> None:
