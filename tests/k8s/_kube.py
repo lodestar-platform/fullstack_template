@@ -21,6 +21,8 @@ from typing import Any, NamedTuple
 import pytest
 import yaml
 
+from tests.utils.chart_library import merged_values
+
 ROOT = Path(__file__).resolve().parents[2]
 KUBECONFIG = ROOT / ".local" / "kind" / "kubeconfig"
 CONTEXT = "kind-fst"
@@ -488,7 +490,7 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
     matrix.write_text(f"#!/usr/bin/env bash\necho '{json.dumps(pushed.matrix)}'\n")
     matrix.chmod(0o755)
     env = deployer_env(work, user)
-    config = yaml.safe_load((CHART / "values.yaml").read_text())["config"]
+    config = merged_values()["config"]
     env |= {
         "DEPLOY_ENV": "kind",
         "DEPLOY_ENV_KIND_TEST": "1",

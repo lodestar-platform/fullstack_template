@@ -55,9 +55,10 @@ from tests.k8s._kube import (
 from tests.k8s._kube import NAMESPACE as MAIN_NAMESPACE
 from tests.k8s._kube import RELEASE as MAIN_RELEASE
 from tests.supply_chain._pins import pin
+from tests.utils.chart_library import merged_values
 
 CHART = ROOT / "charts" / "app"
-VALUES = yaml.safe_load((CHART / "values.yaml").read_text())
+VALUES = merged_values()
 STORES = ROOT / "deploy" / "external-secrets"
 OPERATOR_VALUES = STORES / "external-secrets-values.yaml"
 RELEASE = "myservice-eso"
