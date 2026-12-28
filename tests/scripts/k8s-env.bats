@@ -54,6 +54,11 @@ if [[ -n "${STUB_UPGRADE_WAIT-}" && "$1" == upgrade ]]; then
 fi
 # The bootstrap's render.
 [[ "$1 $2" != "template bootstrap" ]] || echo "kind: Namespace # rendered"
+# The app chart renders whole: the bootstrap picks the app's Role, RoleBinding and, for preview, ServiceAccount.
+if [[ "$1" == template && "$2" != bootstrap ]]; then
+  printf -- '---\nkind: %s\nmetadata:\n  name: %s\n' Role x-role ServiceAccount x RoleBinding x-binding
+  printf 'subjects:\n  - kind: ServiceAccount\n    name: x\n'
+fi
 if [[ "$1" == history ]]; then
   [[ -z "${STUB_GET_FAIL-}" ]] || { echo "Error: Kubernetes cluster unreachable" >&2; exit 1; }
   [[ -n "${STUB_MANIFEST-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
