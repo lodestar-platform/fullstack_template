@@ -57,23 +57,59 @@ POLICY = "verify-signed-images-kind"
 VARIANT = ROOT / "deploy" / "policies" / "test" / "kyverno-verify-images-kind.yaml"
 VALUES = ROOT / "deploy" / "policies" / "test" / "kyverno-values.yaml"
 TAG = "test"
-# Repository -> (key that signs it or None, attested): one image, pushed under each.
-IMAGES: dict[str, tuple[str | None, bool]] = {
-    "fst/signed": ("trusted", True),
-    "fst/unsigned": (None, False),
-    "fst/no-attestation": ("trusted", False),
-    "fst/other-key": ("other", True),
-    "outside/unsigned": (None, False),  # outside the variant's glob (fst-registry:5000/fst/*)
+# The statements (the policy's names) that every image needs; the backend needs one more.
+EVERY = ("provenance", "sbom", "licences", "testSummary", "vulnerabilityScan")
+# Repository -> (key that signs it or None, its statements): one image, pushed under each.
+IMAGES: dict[str, tuple[str | None, tuple[str, ...]]] = {
+    "fst/backend": ("trusted", (*EVERY, "dast")),  # the one name that needs a dast statement
+    "fst/unsigned": (None, ()),
+    "fst/no-attestation": ("trusted", ()),
+    "fst/other-key": ("other", EVERY),
+    "fst/missing-statement": ("trusted", tuple(n for n in EVERY if n != "vulnerabilityScan")),
+    "fst/failed-statement": ("trusted", EVERY),
+    "outside/unsigned": (None, ()),  # outside the variant's glob (fst-registry:5000/fst/*)
 }
+FAILED = ("fst/failed-statement", "vulnerabilityScan")  # this one says failed
 SIGNATURE_DENIED = "no signature of the shared build workflow at a final tag"
 ATTESTATION_DENIED = "no provenance statement"
-PREDICATE = {
+MISSING_DENIED = "no vulnerability-scan statement"
+FAILED_DENIED = "the vulnerability-scan statement does not say passed"
+PROVENANCE = {
     "buildDefinition": {
         "buildType": "https://example.invalid/kind-admission-test",
         "externalParameters": {},
     },
     "runDetails": {"builder": {"id": "https://example.invalid/kind-admission-test"}},
 }
+
+
+PROFILE = "production"  # the profile production of project.yaml, not an environment
+SBOM: dict[str, Any] = {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}
+
+
+def _variant() -> dict[str, Any]:
+    """The kind variant, its statement types filled with the shared CI's owner."""
+    shared = (ROOT / ".github" / "shared-ci.txt").read_text(encoding="utf-8").splitlines()
+    owner = next(line for line in shared if not line.startswith("#")).partition("/")[0]
+    text = VARIANT.read_text(encoding="utf-8").replace("<shared-owner>", owner)
+    doc: dict[str, Any] = yaml.safe_load(text)
+    return doc
+
+
+def _statements(repository: str) -> list[tuple[str, dict[str, Any]]]:
+    """(cosign's --type, the predicate) of each statement of one repository's image."""
+    types = {a["name"]: a["intoto"]["type"] for a in _variant()["spec"]["attestations"]}
+    found: list[tuple[str, dict[str, Any]]] = []
+    for name in IMAGES[repository][1]:
+        if name == "provenance":
+            found.append(("slsaprovenance1", PROVENANCE))
+        elif name == "sbom":
+            found.append(("cyclonedx", SBOM))
+        else:
+            result = "failed" if (repository, name) == FAILED else "passed"
+            predicate = {"result": result, "profile": PROFILE, "candidate": False}
+            found.append((types[name], predicate))
+    return found
 
 
 # The ephemeral keys' password: random per run, held by this process only.
@@ -228,27 +264,17 @@ def keys(work: Path) -> Path:
 @pytest.fixture(scope="module")
 def signed(images: dict[str, str], keys: Path, registry: str, tls: Path) -> dict[str, str]:
     """Each image of IMAGES signed and attested as listed (from the host, 127.0.0.1)."""
-    (keys / "predicate.json").write_text(json.dumps(PREDICATE))
     common = ["--yes", "--signing-config", "signing-config.json", "--registry-cacert"]
     common.append(str(tls / "ca.crt"))
-    for repository, (key, attested) in IMAGES.items():
+    for repository, (key, _) in IMAGES.items():
         if key is None:
             continue
         ref = f"{registry}/{repository}@{images[repository]}"
         _cosign(keys, "sign", *common, "--key", f"{key}.key", ref)
-        if attested:
-            _cosign(
-                keys,
-                "attest",
-                *common,
-                "--key",
-                f"{key}.key",
-                "--type",
-                "slsaprovenance1",
-                "--predicate",
-                "predicate.json",
-                ref,
-            )
+        for kind, predicate in _statements(repository):
+            (keys / "predicate.json").write_text(json.dumps(predicate))
+            args = [*common, "--key", f"{key}.key", "--type", kind]
+            _cosign(keys, "attest", *args, "--predicate", "predicate.json", ref)
     return images
 
 
@@ -343,7 +369,7 @@ def kyverno(request: pytest.FixtureRequest, tls: Path) -> Iterator[Kube]:
 @pytest.fixture(scope="module")
 def policy(request: pytest.FixtureRequest, kube: Kube, kyverno: Kube, keys: Path) -> Iterator[str]:
     """The kind variant trusting the trusted key, ready and denying; its namespace created."""
-    doc = yaml.safe_load(VARIANT.read_text())
+    doc = _variant()
     assert doc["metadata"]["name"] == POLICY
     for attestor in doc["spec"]["attestors"]:
         assert attestor["cosign"]["key"]["data"] == "<public-key>"
@@ -391,22 +417,23 @@ def _running(kube: Kube, pod: str) -> dict[str, Any]:
 def test_signed_and_attested_pod_is_admitted_pinned_to_its_digest_and_runs(
     kube: Kube, signed: dict[str, str]
 ) -> None:
-    done = _create(kube, _pod("signed", _image("fst/signed")))
+    done = _create(kube, _pod("signed", _image("fst/backend")))
     assert done.returncode == 0, done.stderr
     pod = _running(kube, "signed")
     # mutateDigest: the tag the Pod named, resolved to the digest that was verified.
-    assert pod["spec"]["containers"][0]["image"] == f"{_image('fst/signed')}@{signed['fst/signed']}"
+    image = pod["spec"]["containers"][0]["image"]
+    assert image == f"{_image('fst/backend')}@{signed['fst/backend']}"
 
 
 def test_signed_and_attested_deployment_is_admitted_and_its_pod_runs(
     kube: Kube, signed: dict[str, str]
 ) -> None:
-    done = _create(kube, _deployment("signed", _image("fst/signed")))
+    done = _create(kube, _deployment("signed", _image("fst/backend")))
     assert done.returncode == 0, done.stderr
     kube("rollout", "status", "deployment/signed", "--timeout=120s")
     deployment = kube.get("deployment", "signed")
     image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
-    assert image == f"{_image('fst/signed')}@{signed['fst/signed']}"  # autogen's mutateDigest
+    assert image == f"{_image('fst/backend')}@{signed['fst/backend']}"  # autogen's mutateDigest
 
 
 def test_unsigned_deployment_is_denied_by_the_autogen_rule(kube: Kube) -> None:
@@ -421,6 +448,16 @@ def test_signed_pod_without_attestation_is_denied_by_the_attestation_rule(kube: 
     done = _create(kube, _pod("no-attestation", _image("fst/no-attestation")))
     _assert_denied(done, ATTESTATION_DENIED)
     assert SIGNATURE_DENIED not in done.stderr  # the signature itself verified
+
+
+def test_signed_pod_missing_one_statement_is_denied(kube: Kube) -> None:
+    done = _create(kube, _pod("missing-statement", _image("fst/missing-statement")))
+    _assert_denied(done, MISSING_DENIED)
+
+
+def test_signed_pod_with_a_failed_statement_is_denied(kube: Kube) -> None:
+    done = _create(kube, _pod("failed-statement", _image("fst/failed-statement")))
+    _assert_denied(done, FAILED_DENIED)
 
 
 def test_pod_signed_and_attested_by_another_key_is_denied(kube: Kube) -> None:

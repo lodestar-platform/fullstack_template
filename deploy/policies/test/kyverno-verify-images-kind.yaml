@@ -4,9 +4,8 @@
 # those of the test's own registry, and only the test's namespace is matched.
 # tests/supply_chain/test_admission_policy.py keeps every other field equal to the production policy.
 #
-# One key stands for both attestors, so this test proves no accept path of the `platform` attestor. The
-# evidence that a signed image with its statements is admitted is policy/tests/kind-proof.sh in the
-# shared CI's repository (.github/shared-ci.txt).
+# The one key stands for the shared build's keyless identity, so this test proves the statements' rules but not
+# that identity. tests/k8s/test_admission.py fills <shared-owner> from .github/shared-ci.txt.
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy
 metadata:
@@ -19,7 +18,7 @@ metadata:
     policies.kyverno.io/minversion: 1.20.0
     policies.kyverno.io/description: >-
       Requires a keyless cosign signature, a SLSA provenance, an SBOM and the gate statements of the shared build
-      workflow; the repository's earlier build workflow is still accepted with a signature and provenance.
+      workflow.
 spec:
   validationActions:
   - Deny
@@ -55,13 +54,6 @@ spec:
       ctlog:
         insecureIgnoreTlog: true
         insecureIgnoreSCT: true
-  - name: own
-    cosign:
-      key:
-        data: <public-key>
-      ctlog:
-        insecureIgnoreTlog: true
-        insecureIgnoreSCT: true
   attestations:
   - name: provenance
     intoto:
@@ -84,16 +76,14 @@ spec:
   variables:
   - name: allImages
     expression: images.?containers.orValue([]) + images.?initContainers.orValue([]) + images.?ephemeralContainers.orValue([])
-  - name: platformImages
-    expression: variables.allImages.filter(i, !(verifyImageSignatures(i, [attestors.own]) > 0 && verifyAttestationSignatures(i, attestations.provenance, [attestors.own]) > 0))
   - name: backendImages
-    expression: variables.platformImages.filter(i, i == 'fst-registry:5000/fst/backend' || i.startsWith('fst-registry:5000/fst/backend:') || i.startsWith('fst-registry:5000/fst/backend@'))
+    expression: variables.allImages.filter(i, i == 'fst-registry:5000/fst/backend' || i.startsWith('fst-registry:5000/fst/backend:') || i.startsWith('fst-registry:5000/fst/backend@'))
   validations:
-  - expression: variables.platformImages.all(i, verifyImageSignatures(i, [attestors.platform]) > 0)
+  - expression: variables.allImages.all(i, verifyImageSignatures(i, [attestors.platform]) > 0)
     message: no signature of the shared build workflow at a final tag (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.provenance, [attestors.platform]) > 0)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.provenance, [attestors.platform]) > 0)
     message: no provenance statement (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.sbom, [attestors.platform]) > 0)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.sbom, [attestors.platform]) > 0)
     message: no SBOM statement (wiki/admission-control.md)
   - expression: variables.backendImages.all(i, verifyAttestationSignatures(i, attestations.dast, [attestors.platform]) > 0)
     message: no dast statement (wiki/admission-control.md)
@@ -103,27 +93,27 @@ spec:
     message: the dast statement is not of the profile production (wiki/admission-control.md)
   - expression: variables.backendImages.all(i, verifyAttestationSignatures(i, attestations.dast, [attestors.platform]) > 0 && extractPayload(i, attestations.dast).?predicate.?candidate.orValue(false) == false)
     message: the dast statement was made with a candidate of the CI (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0)
     message: no licences statement (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0 && extractPayload(i, attestations.licences).?predicate.?result.orValue('') == 'passed')
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0 && extractPayload(i, attestations.licences).?predicate.?result.orValue('') == 'passed')
     message: the licences statement does not say passed (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0 && extractPayload(i, attestations.licences).?predicate.?profile.orValue('') == 'production')
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0 && extractPayload(i, attestations.licences).?predicate.?profile.orValue('') == 'production')
     message: the licences statement is not of the profile production (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0 && extractPayload(i, attestations.licences).?predicate.?candidate.orValue(false) == false)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.licences, [attestors.platform]) > 0 && extractPayload(i, attestations.licences).?predicate.?candidate.orValue(false) == false)
     message: the licences statement was made with a candidate of the CI (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0)
     message: no test-summary statement (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0 && extractPayload(i, attestations.testSummary).?predicate.?result.orValue('') == 'passed')
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0 && extractPayload(i, attestations.testSummary).?predicate.?result.orValue('') == 'passed')
     message: the test-summary statement does not say passed (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0 && extractPayload(i, attestations.testSummary).?predicate.?profile.orValue('') == 'production')
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0 && extractPayload(i, attestations.testSummary).?predicate.?profile.orValue('') == 'production')
     message: the test-summary statement is not of the profile production (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0 && extractPayload(i, attestations.testSummary).?predicate.?candidate.orValue(false) == false)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.testSummary, [attestors.platform]) > 0 && extractPayload(i, attestations.testSummary).?predicate.?candidate.orValue(false) == false)
     message: the test-summary statement was made with a candidate of the CI (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0)
     message: no vulnerability-scan statement (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0 && extractPayload(i, attestations.vulnerabilityScan).?predicate.?result.orValue('') == 'passed')
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0 && extractPayload(i, attestations.vulnerabilityScan).?predicate.?result.orValue('') == 'passed')
     message: the vulnerability-scan statement does not say passed (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0 && extractPayload(i, attestations.vulnerabilityScan).?predicate.?profile.orValue('') == 'production')
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0 && extractPayload(i, attestations.vulnerabilityScan).?predicate.?profile.orValue('') == 'production')
     message: the vulnerability-scan statement is not of the profile production (wiki/admission-control.md)
-  - expression: variables.platformImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0 && extractPayload(i, attestations.vulnerabilityScan).?predicate.?candidate.orValue(false) == false)
+  - expression: variables.allImages.all(i, verifyAttestationSignatures(i, attestations.vulnerabilityScan, [attestors.platform]) > 0 && extractPayload(i, attestations.vulnerabilityScan).?predicate.?candidate.orValue(false) == false)
     message: the vulnerability-scan statement was made with a candidate of the CI (wiki/admission-control.md)
