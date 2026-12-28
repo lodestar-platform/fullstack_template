@@ -65,6 +65,8 @@ jobs:
     uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@v1.4.2
     with:
       unsigned-base-images: infra/security/local/unsigned-base-images.tsv
+      # The shared CI's own list, with kubeconform and its API description: a unit test runs make ci-chart-tests.
+      unit-tools: helm4 helm-unittest kubeconform yq jq node promtool k8s-openapi crd-sources
 
   # Renovate's own validator on renovate.json5, then a read-only lookup of the Dockerfiles' dependencies (scripts/renovate-local.sh).
   renovate:

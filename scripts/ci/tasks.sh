@@ -83,7 +83,7 @@ frontend_install() {
 }
 
 task_setup() {
-  local tools=(uv pnpm squawk helm4 helm-unittest yq jq node promtool crd-sources)
+  local tools=(uv pnpm squawk helm4 helm-unittest kubeconform yq jq node promtool k8s-openapi crd-sources)
   [[ "${CI:-}" == true ]] || tools+=(python)
   part "pinned tools" scripts/tools.sh install "${tools[@]}"
   if [[ "${CI:-}" == true ]]; then

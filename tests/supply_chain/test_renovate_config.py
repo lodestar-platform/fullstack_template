@@ -9,6 +9,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -282,7 +283,7 @@ def test_every_committed_chart_package_is_updated_with_its_lock() -> None:
         dependencies = yaml.safe_load((chart / "Chart.yaml").read_text("utf-8"))["dependencies"]
         found = [d for d in dependencies if f"{d['name']}-{d['version']}.tgz" == package.name]
         assert len(found) == 1, f"{rel}: {package.name} is no dependency of Chart.yaml"
-        assert found[0]["repository"].startswith("oci://ghcr.io/"), rel
+        assert urlsplit(found[0]["repository"])[:2] == ("oci", "ghcr.io"), rel
 
 
 def test_each_signed_chart_gets_its_own_pull_request_at_once() -> None:
