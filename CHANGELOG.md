@@ -19,6 +19,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **`project.yaml` allows three signed charts** (`chart.libraries`): the library `app-lib`, `tenant` (the namespaces' bootstrap) and `secret-store`, from the releases of the platform's chart repository. **When adopting:** keep the entries, or the later update is refused.
 - **`upgrade-merge.sh` takes a project below 7.0.0 to 7.x first:** it refuses to merge a chart that takes its objects from `app-lib` into an older one, before any change, and names the release to take ([Template upgrades](wiki/template-upgrades.md#the-chart-from-the-library), with the way through a conflict in `values.yaml`). `upgrade-proof.sh` now starts at the newest 7.x tag. **When adopting:** nothing to do on 7.x.
 
+### Fixed
+
+- **The bootstrap refuses a `--values` file whose `tenant:` is not a map** (every key below it commented out, say), with exit 2 and the file's name. It took the place of the environment's whole configuration, so the bootstrap rendered the package's defaults and ended with 0.
+- **A template of your own with a Role or RoleBinding named `…-role` or `…-binding` no longer stops the bootstrap**, which picks the app's objects from what `templates/app.yaml` renders.
+
 ## [7.0.0] — 2026-12-28
 
 ### Added
