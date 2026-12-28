@@ -5,7 +5,7 @@ frontends: [frontend-nextjs, frontend-astro]
 dockerfiles: [Dockerfile.backend, Dockerfile.frontend, Dockerfile.frontend-astro, Dockerfile.waf]
 docs_site: docs-site
 # Folders with a chart, a pyproject.toml or a package.json of their own, beside the parts above.
-manifest_folders: [infra/k8s/bootstrap]
+manifest_folders: [infra/k8s/bootstrap, deploy/external-secrets]
 # What the chart has beside its values files, for the shared CI's chart gate. Remove a part's files and its
 # line together; a project without a chart removes the block.
 chart:
