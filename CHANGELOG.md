@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **Pull requests are labelled and runs are named:** a new workflow labels each pull request with its origin, its kind and `breaking`, and the list of runs shows the pull request, the schedule or who started a run by hand. The labels only inform; one that your repository does not have is skipped ([CI/CD](wiki/ci-cd.md)).
+
 ### Changed
 
 - **Breaking: admission accepts only images signed by the shared build.** The policy no longer admits an image signed by this repository's own earlier build workflow, which release 6.0.0 removed. Such an image is refused at every new Pod once the policy is applied: a restart, a reschedule, a scale-up or a rollback of an older image fails ([Admission control](wiki/admission-control.md)).

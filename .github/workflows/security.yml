@@ -1,4 +1,5 @@
 name: Security
+run-name: "${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title) || github.event_name == 'schedule' && format('scheduled: {0}', github.workflow) || github.event_name == 'workflow_dispatch' && format('by hand: {0}, {1}', github.workflow, github.actor) || github.ref_type == 'tag' && format('release {0}', github.ref_name) || '' }}"
 
 # The weekly and the manual run of the shared security scans (wiki/ci-cd.md). ci.yml runs the same scans on every pull
 # request and push, inside the shared CI; this run finds what a new advisory or rule brings without a change. The gates

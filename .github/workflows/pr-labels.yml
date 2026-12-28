@@ -1,0 +1,19 @@
+name: PR labels
+
+# Labels a pull request with where it comes from and what kind of change it is (the shared CI's workflow). The labels
+# only inform: not a required check and not part of `CI OK`.
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+
+permissions: {}
+
+concurrency:
+  group: pr-labels-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  labels:
+    permissions:
+      pull-requests: write # the labels of this pull request
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-labels.yml@d69ad77eb20c7b1c08fa60171e35e92b4f03c902 # v1.3.0
