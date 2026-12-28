@@ -236,6 +236,9 @@ FAILURES: list[tuple[str, str, str, dict[str, str]]] = [
     ("docs", "tests/docs_site", "docs site guards", {}),
     ("chart-tests", "helm unittest", "chart unit tests", {}),
     ("chart-tests", "helm template", "production guard", {}),
+    ("chart-tests", "check_thin_chart.py", "thin chart", {}),
+    ("chart-tests", "chart_schema.py generate", "generated values schema", {}),
+    ("chart-tests", "chart_schema.py merged", "merged values", {}),
 ]
 
 

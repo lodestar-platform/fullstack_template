@@ -15,7 +15,9 @@
 #                     (nextjs, the default, or astro); the in-process tests use TEST_DATABASE_URL (needed when CI=true)
 #   docs              build the docs site project.yaml lists and check it
 #   chart-tests       the chart tests the shared CI's chart gate does not run itself: the helm-unittest suites (golden
-#                     renders included) and the production guard. CHART (default charts/app), SERVICE_NAME (the
+#                     renders included), the production guard and the checks of a chart that takes its objects
+#                     from app-lib (nulls and names, the generated schema, the merged values of dev, qa and
+#                     prod). CHART (default charts/app), SERVICE_NAME (the
 #                     release name; default: DEPLOY_RELEASE, else project.yaml's)
 #
 # The frontends and the docs site are those of project.yaml. JUnit and coverage files and the site go below
@@ -268,12 +270,31 @@ production_guard() {
   }
 }
 
+# A Python with PyYAML: the shared chart gate's venv, else the one on PATH, else a venv from the hashed lock.
+yaml_python() {
+  local py venv="${root}/.tools/pyyaml"
+  for py in ${RUNNER_TEMP:+"${RUNNER_TEMP}/pyyaml/bin/python"} python "${venv}/bin/python"; do
+    if "${py}" -c 'import yaml' >/dev/null 2>&1; then
+      echo "${py}"
+      return 0
+    fi
+  done
+  python3 -m venv "${venv}" &&
+    "${venv}/bin/pip" install --quiet --require-hashes --no-deps -r "${root}/tools/requirements/pyyaml.txt" >&2 &&
+    echo "${venv}/bin/python"
+}
+
 task_chart_tests() {
   local chart="${CHART:-charts/app}"
   DEPLOY_RELEASE="${SERVICE_NAME:-${DEPLOY_RELEASE:-}}"
   lib_default_release
   part "chart unit tests" helm unittest "${chart}"
   part "production guard" production_guard "${chart}"
+  local py
+  py="$(yaml_python)" || die "no Python with PyYAML for the chart's checks"
+  part "thin chart" "${py}" scripts/check_thin_chart.py "${chart}"
+  part "generated values schema" "${py}" scripts/chart_schema.py generate "${chart}" --check
+  part "merged values" "${py}" scripts/chart_schema.py merged "${chart}"
 }
 
 case "${1:-}" in

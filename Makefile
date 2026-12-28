@@ -143,7 +143,7 @@ help::
 	@echo "  ci-docs-guards           For the shared CI: the docs site's configuration tests"
 	@echo "  ci-live-nextjs           For the shared CI: start the stack, run the Next.js live suites, stop it"
 	@echo "  ci-live-astro            For the shared CI: the same for the static frontend (needs Docker)"
-	@echo "  ci-chart-tests           Task interface: the chart's helm-unittest suites and the production guard"
+	@echo "  ci-chart-tests           Task interface: the chart's unit tests, production guard and schema checks"
 	@echo ""
 	@echo "  clean                    Remove all build, test, cache, and log artifacts"
 	@echo ""
