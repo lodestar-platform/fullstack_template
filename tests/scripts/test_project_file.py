@@ -218,7 +218,8 @@ def test_the_templates_chart_block_says_what_its_chart_has() -> None:
         "ci_tests": True,
         # Its address is held once, in project.yaml; test_docs_generic_names.py checks it.
         "libraries": [
-            {"name": "app-lib", "repository": f"oci://ghcr.io/{source}", "source": source}
+            {"name": name, "repository": f"oci://ghcr.io/{source}", "source": source}
+            for name in ("app-lib", "tenant", "secret-store")
         ],
     }
     for path in (
