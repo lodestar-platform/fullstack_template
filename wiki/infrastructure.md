@@ -181,6 +181,10 @@ the deployer needs no cluster-scoped rights and no RBAC rights at all.
   HPA maximum plus the rollout surge and terminating Pods, the WAF, the proxy sidecars and the migration
   Job, with 20% headroom): raising replicas, an HPA `maxReplicas` or a request needs a quota bump in
   `infra/k8s/bootstrap/values.yaml`, or that test fails;
+- in each namespace, the NetworkPolicy `default-deny`: no traffic in or out until a policy of the chart allows it
+  (`defaultDeny: true`; [NetworkPolicy](./security.md#networkpolicy)). It needs the chart of template release 6.0.0 or later in every
+  release of the environment: apply the bootstrap after that deploy, never before. `defaultDeny: false` renders none, and an apply
+  does not remove one that is there (`kubectl -n <namespace> delete networkpolicy default-deny` does);
 - in each namespace, the Role and RoleBinding `bootstrap-deployer` for the deploy identity;
 - with `drift.name` set (optional; [CI/CD, Live drift](./ci-cd.md#live-drift)), in each namespace the Role and RoleBinding
   `bootstrap-drift` for the read-only drift identity: `get` and `list` on the chart's kinds there, nothing on Secrets;
@@ -600,7 +604,11 @@ Configure the tunnel from that table: [Cloudflare setup](./cloudflare-setup.md#9
 
 ### NetworkPolicy per mode
 
-The app namespace is default-deny ([`network-policy.yaml`](../charts/app/templates/network-policy.yaml)).
+The app namespace is default-deny ([`network-policy.yaml`](../charts/app/templates/network-policy.yaml); the chart has no
+switch to turn its policies off). The bootstrap denies by default in both namespaces too, so a namespace without a release
+is closed. In the database namespace the chart allows: to PostgreSQL from the backend, the migration Job and the backup and
+verify jobs; from those jobs to PostgreSQL and DNS. PostgreSQL opens no connection. A Pod of your own in either namespace
+needs a policy of your own.
 The components in the tables below are this release's Pods only (their `app.kubernetes.io/instance` is matched too), so
 releases sharing a namespace do not reach each other. The edge peers depend on the mode:
 

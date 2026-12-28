@@ -15,6 +15,8 @@
 #   - the app namespace and, with the in-cluster database, the database namespace, both on the
 #     restricted Pod Security profile;
 #   - the app namespace's ResourceQuota and LimitRange;
+#   - with defaultDeny: true, per namespace a NetworkPolicy that denies all traffic; the chart's policies allow
+#     what the app needs;
 #   - per namespace, the deployer's Role and RoleBinding (least privilege, namespace-scoped, no RBAC);
 #   - the app's own Role and RoleBinding, rendered from the chart's templates/rbac.yaml (one source);
 #   - with sharedServiceAccount: true (preview), the app's ServiceAccount, rendered from the chart's

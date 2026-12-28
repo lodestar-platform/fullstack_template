@@ -180,6 +180,19 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 
 **Cause, a sign-in that needs you (browser or terminal)**: a kubeconfig plugin that opens a browser or asks in the terminal cannot answer a script that has no one to ask. Run the printed command once by hand and sign in, then run the script. A plugin that keeps no login cannot be used with these scripts.
 
+### Backup jobs fail after the bootstrap
+
+**Symptom**: after the admin bootstrap was applied, `pg-backup` Jobs run until they fail, with `pg_dump: error: could not translate host name "<release>-postgresql" to address: Try again` in the Pod's log, and `pg-backup-verify` Jobs fail with a log that stops at `Latest backup: ...`. The app itself works. Later the alerts `BackupJobFailed` and `BackupTooOld` fire.
+
+**Cause**: the release was deployed from a template release older than 6.0.0, whose chart has no policy for these jobs, and the bootstrap's `default-deny` in the database namespace cuts them off ([NetworkPolicy](./security.md#networkpolicy)). The two commands that show it:
+
+```bash
+kubectl -n <release>-<env>-db get networkpolicy           # default-deny, and no <release>-pg-backup-access
+kubectl -n <release>-<env>-db logs -l app.kubernetes.io/component=backup --tail=5
+```
+
+**Solution**: deploy the release with the chart of template release 6.0.0 or later. If that must wait, delete the policy until then (`kubectl -n <release>-<env>-db delete networkpolicy default-deny`, as a cluster admin) and apply the bootstrap again after the deploy. Then start one backup by hand ([PostgreSQL Backup](./operations-runbook.md#postgresql-backup)).
+
 ### Pod CrashLoopBackOff
 
 **Symptom**: Pod restarts repeatedly
