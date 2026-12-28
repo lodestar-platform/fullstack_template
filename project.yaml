@@ -18,8 +18,9 @@ chart:
   crd_sources: true
   cloudflared_dir: deploy/cloudflared
   ci_tests: true
-  # The charts that a chart here may take as a dependency, and the repository whose release signs each. The base branch decides,
-  # so a new library is named here by a pull request before the one that uses it.
+  # The signed charts that this repository's charts may take, and the repository whose release signs each: the library
+  # of charts/app, the namespaces' bootstrap and the secret store. The base branch decides, so a new one is named here by
+  # a pull request before the one that uses it.
   libraries:
     - {name: app-lib, repository: "oci://ghcr.io/lodestar-platform/charts", source: lodestar-platform/charts}
     - {name: tenant, repository: "oci://ghcr.io/lodestar-platform/charts", source: lodestar-platform/charts}
