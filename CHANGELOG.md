@@ -9,6 +9,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **Breaking: admission accepts only images signed by the shared build.** The policy no longer admits an image signed by this repository's own earlier build workflow, which release 6.0.0 removed. Such an image is refused at every new Pod once the policy is applied: a restart, a reschedule, a scale-up or a rollback of an older image fails ([Admission control](wiki/admission-control.md)).
+
+  **Upgrading:** without Kyverno nothing changes. With it, in this order. (1) Before you apply the new policy, make sure that every running image, and every one that you may roll back to, was built by release 6.0.0 or later, so it is signed by the shared build. Check one image with `cosign verify` and the shared build's identity ([Verifying an image](wiki/security.md#verifying-an-image)); an older one fails that check. (2) Then render the policy and apply it: `scripts/render-admission-policy.sh <Owner>/<Repo> | kubectl apply -f -`.
+
 ## [6.1.0] — 2026-12-28
 
 ### Changed

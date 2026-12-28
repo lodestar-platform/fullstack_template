@@ -24,10 +24,6 @@ from tests.supply_chain._workflows import REPO, workflow
 POLICIES = REPO / "deploy" / "policies"
 VERIFY = POLICIES / "kyverno-verify-images.yaml"
 ALIASES = POLICIES / "kyverno-deny-image-aliases.yaml"
-OWN_SUBJECT_RE = (
-    r"^https://github\.com/<Owner>/<Repo>/\.github/workflows/reusable-build\.yml"
-    r"@refs/(heads/main|tags/v[^/]+)$"
-)
 NUMBER = r"(0|[1-9][0-9]*)"
 # <shared-ci> and <shared-owner> are filled from .github/shared-ci.txt by the render script.
 PLATFORM_SUBJECT_RE = (
@@ -79,14 +75,14 @@ def validations() -> list[dict[str, str]]:
 
     checks = [
         (
-            "variables.platformImages.all(i, verifyImageSignatures(i, [attestors.platform]) > 0)",
+            "variables.allImages.all(i, verifyImageSignatures(i, [attestors.platform]) > 0)",
             "no signature of the shared build workflow at a final tag",
         ),
-        (attested("platformImages", "provenance") + ")", "no provenance statement"),
-        (attested("platformImages", "sbom") + ")", "no SBOM statement"),
+        (attested("allImages", "provenance") + ")", "no provenance statement"),
+        (attested("allImages", "sbom") + ")", "no SBOM statement"),
     ]
     for name, kind in STATEMENTS:
-        images = "backendImages" if kind == "dast" else "platformImages"
+        images = "backendImages" if kind == "dast" else "allImages"
         checks.append((attested(images, name) + ")", f"no {kind} statement"))
         for field, test, says in (
             ("result", "orValue('') == 'passed'", "does not say passed"),
@@ -106,7 +102,7 @@ EXPECTED_VERIFY_SPEC: dict[str, Any] = {
     "matchConstraints": {"resourceRules": RULES},
     "matchImageReferences": [{"glob": "ghcr.io/<owner>/<repo>/*"}],
     "validationConfigurations": {"mutateDigest": True, "verifyDigest": True, "required": True},
-    "attestors": [attestor("platform", PLATFORM_SUBJECT_RE), attestor("own", OWN_SUBJECT_RE)],
+    "attestors": [attestor("platform", PLATFORM_SUBJECT_RE)],
     "attestations": [
         {"name": "provenance", "intoto": {"type": "https://slsa.dev/provenance/v1"}},
         {"name": "sbom", "intoto": {"type": "https://cyclonedx.org/bom"}},
@@ -121,17 +117,9 @@ EXPECTED_VERIFY_SPEC: dict[str, Any] = {
             ),
         },
         {
-            "name": "platformImages",
-            "expression": (
-                "variables.allImages.filter(i, !(verifyImageSignatures(i, [attestors.own]) > 0"
-                " && verifyAttestationSignatures(i, attestations.provenance,"
-                " [attestors.own]) > 0))"
-            ),
-        },
-        {
             "name": "backendImages",
             "expression": (
-                f"variables.platformImages.filter(i, i == '{BACKEND}'"
+                f"variables.allImages.filter(i, i == '{BACKEND}'"
                 f" || i.startsWith('{BACKEND}:') || i.startsWith('{BACKEND}@'))"
             ),
         },
@@ -201,8 +189,8 @@ def spec() -> dict[str, Any]:
 
 def test_whole_spec_of_the_signature_policy() -> None:
     assert spec() == EXPECTED_VERIFY_SPEC
-    # A third attestor would widen the trust.
-    assert [a["name"] for a in spec()["attestors"]] == ["platform", "own"]
+    # A second attestor would widen the trust.
+    assert [a["name"] for a in spec()["attestors"]] == ["platform"]
 
 
 def test_whole_spec_of_the_alias_policy() -> None:
@@ -238,6 +226,14 @@ def test_identity_is_the_shared_workflow_that_signs() -> None:
     assert called.replace(".", r"\.") in PLATFORM_SUBJECT_RE
 
 
+def test_no_policy_file_trusts_the_repositorys_own_build_as_a_signer() -> None:
+    # Plain text, and the form a subjectRegExp takes (dots escaped), in every file of the folder.
+    files = [p for p in POLICIES.rglob("*") if p.is_file()]
+    assert VERIFY in files
+    for p in files:
+        assert not re.search(r"reusable-build\\?\.yml", p.read_text(encoding="utf-8")), p
+
+
 def test_placeholders_use_the_two_spellings() -> None:
     text = VERIFY.read_text(encoding="utf-8") + ALIASES.read_text(encoding="utf-8")
     assert not re.search(r"your[-_]service[-_]name", text, re.IGNORECASE)
@@ -267,18 +263,13 @@ def test_the_kind_variant_differs_from_the_policy_only_where_kind_must() -> None
     assert selector == {"matchLabels": {"kubernetes.io/metadata.name": "fst-admission"}}
     assert vspec.pop("matchImageReferences") == [{"glob": "fst-registry:5000/fst/*"}]
     pspec.pop("matchImageReferences")
-    # The attestors: the ephemeral key the test writes in, and no transparency log. It stands for
-    # both, so the kind test proves the policy for the repository's own signer and the refusals of
-    # an image that is unsigned, signed by another key, or without provenance. That an image of the
-    # shared build passes with its statements is proven in the shared CI's repository.
+    # The attestor: the ephemeral key the test writes in, and no transparency log. So the kind test
+    # proves the statements' rules, not the keyless identity of the shared build.
     key = {
         "key": {"data": "<public-key>"},
         "ctlog": {"insecureIgnoreTlog": True, "insecureIgnoreSCT": True},
     }
-    assert vspec.pop("attestors") == [
-        {"name": "platform", "cosign": key},
-        {"name": "own", "cosign": key},
-    ]
+    assert vspec.pop("attestors") == [{"name": "platform", "cosign": key}]
     pspec.pop("attestors")
     # The backend of the test registry, in place of the repository's.
     backend = "ghcr.io/<owner>/<repo>/backend"

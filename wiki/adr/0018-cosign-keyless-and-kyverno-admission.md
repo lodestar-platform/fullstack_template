@@ -6,6 +6,9 @@ Accepted.
 
 The release now runs by the shared CI's workflows, which do this; the files of this repository named here are gone ([Verifying an image](../security.md#verifying-an-image)).
 
+Since 2026-12-28 the signature policy admits only the signature of the shared CI's build workflow at a final tag, with
+its provenance, SBOM and gate statements ([Admission control](../admission-control.md#what-is-enforced)).
+
 ## Date
 
 2026-11-20
