@@ -16,4 +16,4 @@ jobs:
   labels:
     permissions:
       pull-requests: write # the labels of this pull request
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-labels.yml@d69ad77eb20c7b1c08fa60171e35e92b4f03c902 # v1.3.0
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-labels.yml@d3975017a63717f7820f015cd4a7aec74d5af20a # v1.4.0
