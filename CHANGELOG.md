@@ -11,7 +11,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
-- **The shared CI is v1.4.0: only signed chart libraries are accepted.** A chart dependency from `https://` or `file://`, an unpacked subchart and other files below `charts/` are refused. **When adopting:** `.github/allowed-actions.txt` has a new line; run `scripts/github-settings.sh --apply`, or GitHub refuses the new action.
+- **The shared CI is v1.4.1: only signed chart libraries are accepted.** A chart dependency from `https://` or `file://`, an unpacked subchart and other files below `charts/` are refused. **When adopting:** `.github/allowed-actions.txt` has a new line; run `scripts/github-settings.sh --apply`, or GitHub refuses the new action.
 
 ## [7.0.0] — 2026-12-28
 
