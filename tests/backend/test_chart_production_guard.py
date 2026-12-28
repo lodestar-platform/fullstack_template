@@ -17,6 +17,7 @@ import yaml
 from app.backend.settings import PRODUCTION_ENVS, AuthMode
 from tests.supply_chain.test_chart_image_digests import _images
 from tests.utils.template_tree import is_template
+from tests.utils.chart_library import library_file, merged_values
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "app"
@@ -103,10 +104,10 @@ def test_production_without_an_auth_mode_is_refused(helm: str, tmp_path: Path) -
 PRODUCTION_IMAGES = ("backend", "frontend", "waf", "clientImage", "cloudSqlProxy")
 # The static frontend's image renders only with frontend.kind astro, in place of frontend.
 ASTRO = ("--set", "frontend.kind=astro")
-# Every image mapping in values.yaml, found by the same walker that checks the third-party pins.
+# Every image mapping of the chart's values, found by the same walker that checks the third-party pins.
 VALUES_IMAGES = {
     path: value
-    for path, value in _images(yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8")))
+    for path, value in _images(merged_values())
     if isinstance(value, dict)
 }
 # Renders that run every image of values.yaml between them; each image gets its own repository so
@@ -168,7 +169,7 @@ def test_every_rendered_image_is_a_values_image_and_every_values_image_renders(
 def test_the_digest_rule_lists_every_values_image() -> None:
     """validate-values.yaml names each image it requires a digest for; an image missing from that
     list would deploy by tag in production."""
-    rules = (CHART / "templates" / "validate-values.yaml").read_text(encoding="utf-8")
+    rules = library_file("templates/_validate-values.tpl")
     for path in sorted(VALUES_IMAGES):
         parent, _, name = path.rpartition(".")
         assert f'"{path}" .Values.{path}' in rules or (
@@ -223,7 +224,8 @@ _HOST = re.compile(
 
 
 def test_values_yaml_holds_no_host_and_no_registry() -> None:
-    values = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    """The project's values.yaml over the library's: neither names a host or a registry."""
+    values = merged_values()
     found = {path: value for path, value in _leaves(values) if _HOST.search(value)}
     assert found.pop("cloudSqlProxy.image.repository").startswith("gcr.io/cloud-sql-connectors/")
     assert not found, found
@@ -257,7 +259,7 @@ def test_a_missing_value_is_named_with_the_file_to_set_it_in(
 
 def _template_list(name: str) -> set[str]:
     """A `list "a" "b"` the production rules in validate-values.yaml compare with."""
-    rules = (CHART / "templates" / "validate-values.yaml").read_text(encoding="utf-8")
+    rules = library_file("templates/_validate-values.tpl")
     match = re.search(rf"\${name} := list ((?:\"[^\"]+\" ?)+)", rules)
     assert match, name
     return set(re.findall(r'"([^"]+)"', match[1]))
@@ -268,7 +270,7 @@ def test_the_chart_accepts_exactly_the_backends_auth_modes() -> None:
 
 
 def test_the_chart_reads_production_from_the_backends_env_names() -> None:
-    rules = (CHART / "templates" / "validate-values.yaml").read_text(encoding="utf-8")
+    rules = library_file("templates/_validate-values.tpl")
     match = re.search(
         r'\(trim \(toString \.Values\.config\.ENV\)\)\) \(list ((?:"[^"]+" ?)+)\)', rules
     )

@@ -24,6 +24,7 @@ from tests.backend.test_chart_production_guard import (
     require_helm,
     values_args,
 )
+from tests.utils.chart_library import merged_values
 
 # The values files a release is rendered from (CI lints and renders each one).
 VALUES_FILES = [
@@ -365,7 +366,7 @@ def test_the_apparmor_annotation_form_is_checked_too(value: str, bad: bool) -> N
     assert bool(found) is bad
 
 
-# Booleans in values.yaml that ALL_ON leaves as they are, each with its reason.
+# Booleans of the chart's values that ALL_ON leaves as they are, each with its reason.
 NOT_ALL_ON = {
     "guards.rejectPlaceholders": "on, it refuses the placeholder hosts every CI render uses",
     "namespaces.create": "admin-only objects (the single-tenant path); never the deployer's",
@@ -401,12 +402,12 @@ def all_on_true(args: tuple[str, ...]) -> set[str]:
 
 
 def test_all_on_turns_on_every_boolean_toggle_but_the_listed_ones() -> None:
-    found = toggles(yaml.safe_load((CHART / "values.yaml").read_text()))
+    found = toggles(merged_values())
     assert set(NOT_ALL_ON) <= found, "a stale exclusion"
     assert found - set(NOT_ALL_ON) == all_on_true(ALL_ON)
 
 
 def test_a_new_toggle_left_out_of_all_on_is_caught() -> None:
-    values = yaml.safe_load((CHART / "values.yaml").read_text())
+    values = merged_values()
     values["podMonitor"] = {"enabled": False}
     assert toggles(values) - set(NOT_ALL_ON) != all_on_true(ALL_ON)

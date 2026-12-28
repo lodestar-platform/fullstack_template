@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
 from app.backend.settings import Settings
 from tests.backend.test_chart_request_limits import rendered_config
+from tests.utils.chart_library import merged_values
 
 CHART = Path(__file__).resolve().parents[2] / "charts" / "app"
 # The backend builds its URL from DB_HOST/DB_PORT/DB_NAME (the ConfigMap) and the user and password
@@ -24,10 +24,9 @@ FAKE_SECRETS = {"DB_USER": "app", "DB_PASSWORD": "fake-not-real"}
 def _config(env: str) -> dict[str, Any]:
     """The ConfigMap values the backend receives for ``env``: values.yaml + values.<env>.yaml,
     plus ALLOWED_HOSTS, which the chart computes (so it is read from the rendered ConfigMap)."""
-    base = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))["config"]
-    over = yaml.safe_load((CHART / f"values.{env}.yaml").read_text(encoding="utf-8")) or {}
+    config = merged_values(f"values.{env}.yaml")["config"]
     rendered = rendered_config(env)
-    return {**base, **over.get("config", {}), "ALLOWED_HOSTS": rendered["ALLOWED_HOSTS"]}
+    return {**config, "ALLOWED_HOSTS": rendered["ALLOWED_HOSTS"]}
 
 
 @pytest.fixture(autouse=True)

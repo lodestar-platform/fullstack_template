@@ -31,6 +31,7 @@ from tests.backend.test_chart_production_guard import (
 )
 from tests.supply_chain._script_text import normal
 from tests.utils.template_tree import project_name
+from tests.utils.chart_library import library_files, merged_values
 
 PROJECT_NAME = project_name(ROOT)
 SCRIPT = ROOT / "scripts" / "k8s-bootstrap.sh"
@@ -168,14 +169,16 @@ def test_namespaces_create_true_renders_both_namespaces_restricted_and_kept(helm
 
 
 def test_values_and_schema_carry_no_quota_or_limitrange_and_create_defaults_false() -> None:
-    values = yaml.safe_load((CHART / "values.yaml").read_text())
+    values = merged_values()
     schema = json.loads((CHART / "values.schema.json").read_text())
     assert "quota" not in values
     assert "limitRange" not in values
     assert not {"quota", "limitRange"} & set(schema["properties"])
     assert values["namespaces"]["create"] is False
     assert schema["properties"]["namespaces"]["properties"]["create"] == {"type": "boolean"}
-    assert not list(CHART.glob("templates/resourcequota.yaml"))
+    templates = [name for name in library_files() if name.startswith("templates/")]
+    assert templates
+    assert not [n for n in templates if "resourcequota" in n or "limitrange" in n]
 
 
 # ---- The bootstrap render ----------------------------------------------------------------------
@@ -434,28 +437,19 @@ def _norm(doc: dict[str, Any]) -> dict[str, Any]:
 def test_the_bootstraps_app_rbac_is_the_charts_own_render(helm: str, env: str) -> None:
     docs = bootstrap(helm, env)
     app = f"{PROJECT_NAME}-{env}"
-    result = subprocess.run(
-        [
-            helm,
-            "template",
-            PROJECT_NAME,
-            str(CHART),
-            *IDENTITY,
-            "-n",
-            app,
-            "-f",
-            str(CHART / f"values.{env}.yaml"),
-            "--set",
-            "rbac.create=true",
-            "--show-only",
-            "templates/rbac.yaml",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+    rendered = chart(
+        helm,
+        "-f",
+        str(CHART / f"values.{env}.yaml"),
+        "--set",
+        "rbac.create=true",
+        release=PROJECT_NAME,
+        ns=app,
     )
-    assert result.returncode == 0, result.stderr
-    expected = sorted((_norm(d) for d in _docs(result.stdout)), key=lambda d: d["kind"])
+    expected = sorted(
+        (_norm(d) for d in rendered if d["kind"] in {"Role", "RoleBinding"}),
+        key=lambda d: d["kind"],
+    )
     assert [d["kind"] for d in expected] == ["Role", "RoleBinding"]
     got = sorted(
         (
@@ -476,7 +470,7 @@ def test_with_rbac_create_false_the_chart_renders_no_role(helm: str, values: str
     assert {"Role", "RoleBinding"} <= {d["kind"] for d in on}
     schema = json.loads((CHART / "values.schema.json").read_text())
     assert schema["properties"]["rbac"]["properties"]["create"] == {"type": "boolean"}
-    assert yaml.safe_load((CHART / "values.yaml").read_text())["rbac"]["create"] is False
+    assert merged_values()["rbac"]["create"] is False
 
 
 @pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
@@ -625,7 +619,7 @@ def test_the_bootstrap_names_the_charts_rbac_like_the_chart(
 @pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
 def test_the_db_namespace_follows_the_charts_in_cluster_database(env: str) -> None:
     boot = _merged(BOOTSTRAP / "values.yaml", BOOTSTRAP / f"values.{env}.yaml")
-    app = _merged(CHART / "values.yaml", CHART / f"values.{env}.yaml")
+    app = merged_values(f"values.{env}.yaml")
     assert boot["database"]["inCluster"] == app["postgresql"]["enabled"], env
 
 
@@ -828,7 +822,7 @@ def test_the_deployer_role_has_no_cluster_scoped_rights(helm: str) -> None:
 @pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
 def test_the_app_namespace_tier_is_the_one_the_charts_database_policy_admits(env: str) -> None:
     boot = _merged(BOOTSTRAP / "values.yaml", BOOTSTRAP / f"values.{env}.yaml")
-    app = _merged(CHART / "values.yaml", CHART / f"values.{env}.yaml")
+    app = merged_values(f"values.{env}.yaml")
     assert boot["appTier"] == app["namespaces"]["appTier"], env
     # Only the preview namespace differs, so no preview Pod reaches another environment's database.
     assert (boot["appTier"] == "app-ns") == (env != "preview")
@@ -844,12 +838,10 @@ def test_the_preview_bootstrap_creates_the_service_account_its_releases_share(he
         str(CHART / "values.preview.yaml"),
         "--set",
         "serviceAccount.create=true",
-        "--show-only",
-        "templates/serviceaccount.yaml",
         release=PROJECT_NAME,
         ns=ns,
     )
-    assert [_norm(sa)] == [_norm(d) for d in want]
+    assert [_norm(sa)] == [_norm(d) for d in want if d["kind"] == "ServiceAccount"]
     binding = _one([d for d in docs if d["metadata"]["name"] != BOOTSTRAP_NAME], "RoleBinding")
     assert binding["subjects"] == [
         {"kind": "ServiceAccount", "name": sa["metadata"]["name"], "namespace": ns}
