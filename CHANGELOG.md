@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [6.1.0] — 2026-12-28
+
 ### Changed
 
 - **The namespaces deny all traffic by default:** the admin bootstrap now renders a `default-deny` NetworkPolicy in the app and the database namespace; the chart's policies allow what the app needs ([NetworkPolicy](wiki/security.md#networkpolicy)). `defaultDeny: false` in the bootstrap values renders none. PostgreSQL could before open connections to anything; now it opens none. Kubescape C-0054 passes.
