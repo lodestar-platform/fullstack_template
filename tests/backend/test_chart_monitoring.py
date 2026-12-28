@@ -20,6 +20,7 @@ from tests.backend.test_chart_pod_security import (
     render,
 )
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.utils.chart_library import library_file, merged_values
 from tests.utils.markdown_headings import headings, slug
 
 BACKEND = "Deployment/svc-backend"
@@ -74,9 +75,9 @@ def test_the_rule_groups_are_one_source_split_across_the_gmp_objects(
 
 def test_the_charts_latency_buckets_are_the_backends() -> None:
     """chart.latencyBuckets is the backend's LATENCY_BUCKETS, as the client renders `le`."""
-    helpers = (CHART / "templates" / "_helpers.tpl").read_text(encoding="utf-8")
-    found = re.search(r'define "chart.latencyBuckets" -}}([^{]*){{-', helpers)
-    assert found, "_helpers.tpl no longer defines chart.latencyBuckets"
+    helpers = library_file("templates/_helpers.tpl")
+    found = re.search(r'define "app-lib.latencyBuckets" -}}([^{]*){{-', helpers)
+    assert found, "_helpers.tpl no longer defines app-lib.latencyBuckets"
     # str(1.0) is "1.0", as the client writes `le` (test_metrics_server.py reads the served bounds).
     assert found.group(1).split() == [str(b) for b in LATENCY_BUCKETS]
 
@@ -285,8 +286,8 @@ def test_every_alert_links_a_runbook_section_and_every_alert_section_names_an_al
 
 
 def test_the_runbooks_stated_defaults_are_the_charts() -> None:
-    """The runbook keeps the defaults for readability; each must equal values.yaml (one source)."""
-    m = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))["monitoring"]
+    """The runbook keeps the defaults for readability; each must equal the chart's (one source)."""
+    m = merged_values()["monitoring"]
     slo, alerts = m["slo"], m["alerts"]
     text = " ".join(RUNBOOK.read_text(encoding="utf-8").split())
     stated = {

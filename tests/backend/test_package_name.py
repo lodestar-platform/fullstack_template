@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from prometheus_client import REGISTRY
 
+from tests.utils.chart_library import library_files
 from tests.utils.template_tree import PLACEHOLDER_PACKAGE
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -82,11 +83,21 @@ def test_the_chart_asks_for_no_info_metric_the_backend_does_not_export() -> None
     importlib.import_module("app.backend.build_info")
     exported = {s.name for family in REGISTRY.collect() for s in family.samples}
     assert "app_build_info" in exported
-    asked = {
-        (path.relative_to(ROOT).as_posix(), name)
+    texts = {
+        path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8")
         for path in (ROOT / "charts" / "app").rglob("*")
         if path.suffix in {".json", ".yaml", ".tpl"}
-        for name in re.findall(r"\b\w+_build_info\b", path.read_text(encoding="utf-8"))
+    }
+    # The library's templates and dashboards are in the chart's committed package.
+    texts |= {
+        f"app-lib/{name}": text
+        for name, text in library_files().items()
+        if Path(name).suffix in {".json", ".yaml", ".tpl"}
+    }
+    asked = {
+        (path, name)
+        for path, text in texts.items()
+        for name in re.findall(r"\b\w+_build_info\b", text)
     }
     assert asked
     assert {(path, name) for path, name in asked if name not in exported} == set()

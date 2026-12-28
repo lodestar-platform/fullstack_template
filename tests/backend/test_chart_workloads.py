@@ -24,6 +24,7 @@ from tests.backend.test_chart_pod_security import (
     render,
 )
 from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
+from tests.utils.chart_library import library_file, merged_values
 
 BASE = f"{paths.API_PREFIX}/{DEFAULT_API_VERSION}"
 BACKEND = "Deployment/svc-backend"
@@ -93,8 +94,8 @@ def _probes(helm: str, name: str) -> dict[str, dict[str, Any]]:
 
 
 def test_the_deployments_write_no_probe_path_of_their_own() -> None:
-    for template in ("backend-deployment.yaml", "frontend-deployment.yaml"):
-        text = (CHART / "templates" / template).read_text(encoding="utf-8")
+    for template in ("_backend-deployment.tpl", "_frontend-deployment.tpl"):
+        text = library_file(f"templates/{template}")
         assert not re.search(r"^\s+path: /", text, re.MULTILINE), template
 
 
@@ -456,8 +457,7 @@ def _grace(helm: str, name: str, *args: str) -> tuple[int, int]:
 
 
 def _margin() -> int:
-    values = yaml.safe_load((CHART / "values.yaml").read_text())
-    margin: int = values["shutdown"]["marginSeconds"]
+    margin: int = merged_values()["shutdown"]["marginSeconds"]
     assert margin > 0
     return margin
 
@@ -550,11 +550,11 @@ def test_the_prestop_sleep_and_the_margin_come_from_values(helm: str) -> None:
 
 def test_the_default_backend_graceful_timeout_is_the_launchers() -> None:
     """The chart helper's default is the launcher's, so the two cannot drift."""
-    helpers = (CHART / "templates/_helpers.tpl").read_text()
+    helpers = library_file("templates/_helpers.tpl")
     serve = (ROOT / "src/app/backend/serve.py").read_text()
     default = re.search(r'"BACKEND_GRACEFUL_TIMEOUT_SECONDS", (\d+)', serve)
     assert default
-    block = re.search(r'define "chart.backendGracefulSeconds".*?end -\}\}', helpers, re.DOTALL)
+    block = re.search(r'define "app-lib.backendGracefulSeconds".*?end -\}\}', helpers, re.DOTALL)
     assert block
     assert f'"{default.group(1)}"' in block.group(0)
 
@@ -575,8 +575,8 @@ def test_every_pod_security_version_label_is_the_kube_version_floor() -> None:
         r">=(\d+\.\d+)\.0-0", yaml.safe_load((CHART / "Chart.yaml").read_text())["kubeVersion"]
     )
     assert floor
-    for name in ("namespace-app.yaml", "namespace-db.yaml"):
-        versions = re.findall(r"-version: (\S+)", (CHART / "templates" / name).read_text())
+    for name in ("_namespace-app.tpl", "_namespace-db.tpl"):
+        versions = re.findall(r"-version: (\S+)", library_file(f"templates/{name}"))
         assert versions == [f"v{floor[1]}"] * 3, name
     bootstrap = yaml.safe_load((ROOT / "infra/k8s/bootstrap/values.yaml").read_text())
     assert bootstrap["podSecurityVersion"] == f"v{floor[1]}"
