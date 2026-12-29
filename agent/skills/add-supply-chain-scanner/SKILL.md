@@ -42,11 +42,11 @@ Answer these before writing code; they select the branches below:
 - **Input:** source/lockfile (per-dep, offline snapshot) or container image?
 - **Language scope:** single-language lockfile or multi-language repo tree?
 
-## The path (10 steps)
+## The path (steps 0 to 8)
 
 > The two references carry the exact detail — read the one each step points to.
-> `references/script-side.md` → steps 3–4. `references/ci-side.md` → steps 5–6.
-> `references/docs-and-verify.md` → steps 7–9.
+> `references/script-side.md` → steps 2–3. `references/ci-side.md` → steps 4–5.
+> `references/docs-and-verify.md` → steps 6–7.
 
 0. **Read the pattern, not just this file.** Skim `references/script-side.md`
    (anatomy of a scanner script + its bats test) so you mirror the real shape
@@ -90,7 +90,7 @@ Answer these before writing code; they select the branches below:
 4. **Wire the CI job in `.github/workflows/ci.yml`** (`references/ci-side.md`): a project's own
    scanner is a job of its `ci.yml` (the shared CI runs only its own scans). It calls
    `bash infra/security/local/scan-<name>.sh "$SEC_OUTPUT_DIR" "$PWD"` and matches the contract
-   from step 0; a gate goes into the `needs` of the `ci-ok` job. The tool version comes from
+   of the classification above; a gate goes into the `needs` of the `ci-ok` job. The tool version comes from
    `config.yaml` (installed with `tools-install.sh`), never typed twice. Every `uses:`
    stays pinned to a full SHA.
 
@@ -114,11 +114,8 @@ Answer these before writing code; they select the branches below:
    - `shellcheck` on every script you touched — clean.
    - a real `devsec.sh <name>` run (or `--dry-run`) — ends with the right verdict.
 
-8. **Commit** (this repo's convention): one focused message per logical change,
-   conventional-commit prefix, **no `Co-Authored-By` line**. If the work spans
-   script + CI + docs, say so in one message or split — match the surrounding
-   history. Write the message in chat for the user to commit (do not commit
-   yourself unless explicitly told to).
+8. **Commit and open the pull request** as
+   [`CONTRIBUTING.md`](../../../CONTRIBUTING.md#the-workflow-tdd--gates--pr) says.
 
 ## Definition of done
 
@@ -131,7 +128,7 @@ A scanner is "added the right way" only when all hold:
 - [ ] The tool's exit code is captured, not assumed: look up and measure what each tool exits with for a finding, an error and a partial scan. The verdict is read from the reports; a tool error, or a report that is missing or not valid, is not a finding: ERROR (exit 1) when nothing was scanned, INCOMPLETE when only part was left out; a scan that left something out is not GREEN.
 - [ ] `report.json` has `.status` (one of the five states); SARIF written for code scanning (upload it in the job if you want alerts).
 - [ ] Both `BEGIN-NOT-FINISHED` blocks are deleted from the generated script: until then it reports ERROR.
-- [ ] Advisory↔gate and the job's place (outside `CI OK` or in its `needs`) agree with step 0's classification.
+- [ ] Advisory↔gate and the job's place (outside `CI OK` or in its `needs`) agree with the classification above.
 - [ ] bats covers the cases in script-side.md, with a stand-in that exits as the real tool measured; the `pytest` CI-contract test passes.
 - [ ] `shellcheck` clean; real `devsec.sh <name>` run verified.
 - [ ] `wiki/supply-chain-security.md`, tooling-assessment, and `local/README.md` updated.
@@ -146,4 +143,6 @@ scanner-specific logic. Options: `--tool`, `--delivery binary|pip`, `--gate`, `-
 The scanner it writes **reports ERROR until you finish it**: delete its two
 `BEGIN-NOT-FINISHED` blocks (the run part and the SARIF part) once the TODO parts are
 filled in. It has the [five states](references/script-side.md#the-five-states) built in. It
-removes the copy-paste, not the judgment; work the 10 steps.
+removes the copy-paste, not the judgment; work steps 0 to 8.
+
+Last checked: 2026-12-29
