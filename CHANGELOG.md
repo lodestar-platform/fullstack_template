@@ -11,6 +11,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **The shared CI is v1.5.0: an unsigned chart library blocks the merge in every profile.** The check is a gate of its own, `chart-libraries`, which no profile or override relaxes. Before, a project with `profile: lite` only got a warning.
+
+  **When adopting:** with `profile: lite`, a chart that depends on a chart from `https://` or `file://` now stops every pull request. Release that chart with the shared CI's chart release, or leave it out ("Use a chart library" in the README of the shared CI's `docs/`).
+
 - **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
 
 ### Fixed
