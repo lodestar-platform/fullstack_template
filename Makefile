@@ -178,7 +178,7 @@ help::
 	@echo "  k8s-certs                Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
 	@echo "  (DEPLOY_ARGS=... passes extra flags through to the operational scripts)"
 	@echo "  kind-up                  Create (or reuse) the local kind cluster fst (KIND_NODE=floor|newest)"
-	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro)"
+	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro or none)"
 	@echo "  kind-down                Delete the kind cluster fst and .local/kind"
 	@echo "  kind-shutdown-test       Delete a backend and a frontend Pod under load on fst: no request may fail"
 	@echo "  kind-rolling-update-test The static frontend's rolling update on fst (after KIND_FRONTEND=astro): a missing asset is a 404, not cached"

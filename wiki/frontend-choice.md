@@ -15,6 +15,9 @@ runs: `nextjs` (the default), `astro`, or `none` (the API alone).
 
 The static site never calls the backend from the server. The browser calls `/api` through the edge.
 
+To try an API alone on your machine: `make kind-up kind-deploy KIND_FRONTEND=none`
+([Infrastructure, local cluster](./infrastructure.md#local-cluster-kind)).
+
 ## Running cost
 
 | | Next.js | Astro |
