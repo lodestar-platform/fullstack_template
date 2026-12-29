@@ -28,6 +28,14 @@ setup() {
     cat >"${BATS_TEST_TMPDIR}/bin/${tool}" <<'STUB'
 #!/usr/bin/env bash
 name="$(basename "$0")"
+# STUB_KUBECONFIG: "someone" switches the current context during the build, after the question. The context is read
+# as kubectl picks it: the first file of KUBECONFIG with one.
+if [[ -n "${STUB_KUBECONFIG:-}" ]]; then
+  current() { local f; IFS=:; for f in $KUBECONFIG; do sed -n 's/^current-context: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$f" | grep . && return; done; }
+  [[ "$name $1 $2" != "kubectl config current-context" ]] || { current; exit; }
+  [[ "$name $1" != "docker build" ]] || echo "current-context: other-ctx" > "$STUB_KUBECONFIG"
+  [[ "$name" != kubectl ]] || echo "$1 $2 -> $(current)" >> "$STUB_LOG.ctx"
+fi
 if [[ "$name $1 $2" == "kubectl config current-context" ]]; then printf '%s\n' "${STUB_CONTEXT-minikube}"; exit 0; fi
 if [[ "$name $1" == "kubectl exec" ]]; then
   [[ -z "${STUB_EXEC_ERR:-}" ]] || echo "$STUB_EXEC_ERR" >&2
@@ -636,4 +644,16 @@ svc_file() {
   [ "${status}" -eq 0 ]
   out="$(sed -E 's/([0-9-]{10}T)?[0-9]{2}:[0-9]{2}:[0-9]{2}Z/TIME/g' <<<"${output}")"
   [ "${out}" = "${plain_out}" ]
+}
+
+@test "a current context switched after the question moves no call of the roll or the health check" {
+  export STUB_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig"
+  export KUBECONFIG="${STUB_KUBECONFIG}"
+  echo "current-context: far-ctx" >"${STUB_KUBECONFIG}"
+  run bash "${SCRIPT}" --no-docker-env --no-verify --yes --only backend
+  [ "${status}" -eq 0 ]
+  grep -q "current-context: other-ctx" "${STUB_KUBECONFIG}" # the switch did happen
+  grep -q "^rollout restart -> far-ctx$" "${STUB_LOG}.ctx"
+  grep -q "^exec -n -> far-ctx$" "${STUB_LOG}.ctx"
+  run ! grep -v -- "-> far-ctx$" "${STUB_LOG}.ctx"
 }

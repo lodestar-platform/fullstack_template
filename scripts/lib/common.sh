@@ -895,6 +895,15 @@ is_local_context() {
   esac
 }
 
+# pin_kube_context NAME DIR — every later kubectl and helm, also of a script started from here, goes to context NAME,
+# whatever another shell makes current meanwhile: a kubeconfig in DIR that holds nothing but current-context comes
+# first in KUBECONFIG, and the first file that names a current context wins. Nothing of the caller's files is copied.
+pin_kube_context() {
+  local name="${1//\\/\\\\}"
+  printf 'apiVersion: v1\nkind: Config\ncurrent-context: "%s"\n' "${name//\"/\\\"}" >"$2/context.yaml"
+  export KUBECONFIG="$2/context.yaml:${KUBECONFIG:-${HOME-}/.kube/config}"
+}
+
 # ---------------------------------------------------------------------------
 # Interactive confirmation for destructive actions. Bypassed by --yes/-y
 # (LIB_ASSUME_YES=true). Always returns 0 under --dry-run (nothing happens).

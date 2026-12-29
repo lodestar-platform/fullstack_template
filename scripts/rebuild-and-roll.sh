@@ -482,7 +482,6 @@ resolve_env() {
   fi
 }
 
-# ---- Which local contexts need no question ------------------------------------
 # ---- Drive the loop ----------------------------------------------------------
 resolve_env
 
@@ -490,6 +489,8 @@ NS_SHOWN="${NAMESPACE:-${DEFAULT_NS}}"
 [ -n "${NS_SHOWN}" ] || die "no namespace: set it in ${CONFIG} or pass --namespace"
 # The kube context, a local read of the kubeconfig. Never the server's address or the user.
 CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
+# Every later call stays on it, so the context the question names is the one that gets the restart.
+[ -z "${CONTEXT}" ] || pin_kube_context "${CONTEXT}" "${WORK}"
 CONTEXT="${CONTEXT:-unknown}"
 # The services this run covers, as the banner and the question name them.
 SELECTED=""

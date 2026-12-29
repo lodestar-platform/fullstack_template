@@ -22,6 +22,11 @@ setup() {
   cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
 { printf 'helm'; printf ' %q' "$@"; echo; } >> "$LOG"
+# STUB_SWITCH: the first render after the question is when "someone" switches the current context.
+if [[ -n "${STUB_SWITCH-}" ]]; then
+  [[ "$1 ${2-}" != "template bootstrap" ]] || echo "current-context: other-ctx" > "$STUB_KUBECONFIG"
+  [[ "$1" != upgrade ]] || echo "helm upgrade -> $("$STUB_SWITCH")" >> "$LOG.ctx"
+fi
 case "$1 ${2-}" in
   "get manifest" | template\ * | upgrade\ * | status\ * | history\ * | uninstall\ *) ;;
   *) echo "stub helm: unexpected: $*" >&2; exit 99 ;;
@@ -78,6 +83,13 @@ STUB
   cat >"${B}/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
+# STUB_SWITCH: the context each write and wait goes to, as kubectl picks it: the first file of KUBECONFIG with one.
+if [[ -n "${STUB_SWITCH-}" ]]; then
+  case " $* " in
+    *" config current-context "*) "$STUB_SWITCH"; exit 0 ;;
+    *" apply "* | *" rollout "* | *" wait "*) echo "kubectl $* -> $("$STUB_SWITCH")" >> "$LOG.ctx" ;;
+  esac
+fi
 [[ "$*" != *"apply -f -" ]] || sed 's/^/stdin: /' >> "$LOG"
 case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit 0 ;; esac
 [[ "$1" != --context ]] || shift 2
@@ -1095,4 +1107,19 @@ writes() { grep -E '^(kubectl apply|helm upgrade)' "${LOG}" || true; }
   LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty" run bash "${SCRIPT}" apply --env local --release svc --no-wait
   [ "${status}" -eq 0 ]
   [ -n "$(writes)" ]
+}
+
+@test "a current context switched after the question moves no call of apply" {
+  export STUB_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig" STUB_SWITCH="${B}/current"
+  export KUBECONFIG="${STUB_KUBECONFIG}"
+  echo "current-context: stub-ctx" >"${STUB_KUBECONFIG}"
+  printf '%s\n' '#!/usr/bin/env bash' 'IFS=:' 'for f in $KUBECONFIG; do sed -n '"'"'s/^current-context: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'"'"' "$f" | grep . && exit; done' >"${B}/current"
+  chmod +x "${B}/current"
+  run bash "${SCRIPT}" apply --env qa --release svc
+  [ "${status}" -eq 0 ]
+  grep -q "current-context: other-ctx" "${STUB_KUBECONFIG}" # the switch did happen
+  grep -q "^helm upgrade -> stub-ctx$" "${LOG}.ctx"
+  grep -q "^kubectl apply -f - -> stub-ctx$" "${LOG}.ctx"
+  grep -q "rollout status .* -> stub-ctx$" "${LOG}.ctx"
+  run ! grep -v -- "-> stub-ctx$" "${LOG}.ctx"
 }

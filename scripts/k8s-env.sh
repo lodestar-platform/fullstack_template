@@ -329,6 +329,11 @@ if [ -n "${ONLY}" ]; then
 fi
 
 need_request_limit --no-text
+# The kube context, a local read of the kubeconfig. Never the server's address or the user. Every later call stays
+# on it (pin_kube_context), so the context a question names is the one that gets the writes.
+CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
+[ -z "${CONTEXT}" ] || pin_kube_context "${CONTEXT}" "${WORK}"
+CONTEXT="${CONTEXT:-unknown}"
 : "${DEPLOY_REQUEST_TIMEOUT_SECONDS?set by need_request_limit in lib/common.sh}"
 # A short read gets the limit; a wait, a rollout and a write never do. A dry run prints its commands without it.
 KC_LIMIT=()
@@ -337,9 +342,6 @@ KC_LIMIT=()
   require_kube
 }
 resolve_namespace
-# The kube context, a local read of the kubeconfig. Never the server's address or the user.
-CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
-CONTEXT="${CONTEXT:-unknown}"
 
 # ===========================================================================
 # wait_for_services — roll every (filtered) service out and gate on readiness.
