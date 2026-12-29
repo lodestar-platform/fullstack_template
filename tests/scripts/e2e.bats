@@ -19,7 +19,8 @@ setup() {
   unset DEPLOY_REQUEST_TIMEOUT_SECONDS
   stub_id_nonroot
   export NO_COLOR=1 LIB_TS=0 MIGRATION_POLL_SLEEP=0 MIGRATION_WAIT_SECONDS=0
-  unset DRY_RUN LIB_ASSUME_YES
+  unset DRY_RUN
+  export LIB_ASSUME_YES=true # the stub context is not a local one, so k8s-env.sh would ask
   export DEPLOY_RELEASE=demo
   export STUB_DEPLOY_JSON='{"items":[{"metadata":{"name":"fx-backend"},"spec":{"replicas":1},"status":{"availableReplicas":1}}]}'
   MANIFEST="${BATS_TEST_TMPDIR}/manifest.yaml"
@@ -1307,4 +1308,21 @@ case "$*" in *http_code*) printf 200 ;; esac'
   stub_called "exec -n demo-dev deploy/kept-name-backend"
   stub_called "get secret -n demo-dev-db kept-name-db-credentials"
   stub_called "get secret -n demo-dev kept-name-secret"
+}
+
+@test "a deploy to a context that is not local, with no terminal, needs --yes: else exit 2 and nothing is applied" {
+  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" template "*|*" get manifest "*) cat "$MANIFEST" ;; esac
+[[ "$1" != template || "$2" == bootstrap ]] || cat "$RBAC"'
+  stub yq 'exec "$REAL_YQ" "$@"'
+  mv "${STUB_BIN}/kubectl" "${STUB_BIN}/kubectl.healthy"
+  stub kubectl 'case "$*" in "apply -f -") cat >/dev/null ;; *) exec "${0}.healthy" "$@" ;; esac'
+  unset LIB_ASSUME_YES
+  export LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty"
+  run bash "${SCRIPT}" deploy --env dev
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"pass --yes"* ]]
+  run ! grep -E "^(helm upgrade|kubectl apply)" "${STUB_LOG}"
+  run bash "${SCRIPT}" deploy --env dev --yes
+  [ "${status}" -eq 0 ]
+  stub_called "helm upgrade --install demo "
 }

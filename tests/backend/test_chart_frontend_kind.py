@@ -20,7 +20,8 @@ from tests.backend.test_chart_pod_security import (
     VALUES_FILES,
     render,
 )
-from tests.backend.test_chart_production_guard import find_helm, require_helm
+from tests.backend.test_chart_production_guard import NEXTJS, ROOT, find_helm, require_helm
+from tests.utils.template_tree import is_template
 
 NONE = ("--set", "frontend.kind=none")
 EDGE_MODES = ("gateway", "ingress", "tunnel")
@@ -86,7 +87,7 @@ def frontend_deployment(docs: list[dict[str, Any]]) -> dict[str, Any]:
 def test_astro_and_nextjs_have_the_same_deployment_name_and_selector(
     helm: str, values: str
 ) -> None:
-    nextjs = frontend_deployment(render(helm, values))
+    nextjs = frontend_deployment(render(helm, values, *NEXTJS))
     astro = frontend_deployment(render(helm, values, *ASTRO))
     assert astro["metadata"]["name"] == nextjs["metadata"]["name"]
     assert astro["spec"]["selector"] == nextjs["spec"]["selector"]
@@ -140,3 +141,12 @@ def test_astro_renders_in_every_edge_mode_with_every_option_on(helm: str) -> Non
     for mode in EDGE_MODES:
         docs = render(helm, f"ci/{mode}-values.yaml", *ASTRO, *TESTS_ON)
         assert frontend_deployment(docs)
+
+
+# The other tests ask for the frontend they are about, so only this one reads what the template's
+# environments choose. A project may choose otherwise.
+@pytest.mark.skipif(not is_template(ROOT), reason="a project chooses its own frontend")
+@pytest.mark.parametrize("values", VALUES_FILES)
+def test_the_templates_environments_run_the_nextjs_frontend(helm: str, values: str) -> None:
+    container = frontend_deployment(render(helm, values))["spec"]["template"]["spec"]["containers"]
+    assert "frontend-astro" not in container[0]["image"]

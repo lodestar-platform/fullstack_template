@@ -10,6 +10,9 @@
 # adopter's own (values.<cluster>.yaml, values.staging.yaml), outside its comments; values.local.yaml is the
 # template's and is skipped. Every other file is the template's own.
 #
+# One thing may stay in the template's own values files (dev, qa, prod, preview, the cluster example): the placeholder domain in a comment, or in a host of edge.hosts (root, api)
+# that has a name of the project's own. The deploy composes the real host from EDGE_DOMAIN, so none has to be committed.
+#
 # The match ignores case. A listed file that is gone (the adopter removed it) is skipped. A failing git is
 # exit 1 with git's message, never "none".
 #
@@ -80,6 +83,16 @@ leftovers -F -e "${under}" -e "${dash}" -e "${domain}" -- "${files[@]}"
 if ((${#added[@]})); then
   leftovers -E -e "^[^#]*(${under}|${dash}|${domain//./\\.})" -- "${added[@]}"
 fi
+# In a values file, a comment may name the placeholder domain, and a host of edge.hosts may keep the placeholder domain: the setup guides commit no real one, the deploy composes it
+# from EDGE_DOMAIN, and the deploy's own guard refuses the placeholder without it. With the placeholder name in it,
+# the line is still a leftover.
+host="^charts/app/values\.(dev|qa|prod|preview|cluster)\.[^:]+:[0-9]+:[[:space:]]*(#.*|(root|api):[[:space:]]+[a-z0-9.-]*${domain//./\\.}[[:space:]]*(#.*)?)$"
+left=""
+while IFS= read -r line; do
+  [[ -z "${line}" ]] || { [[ "${line}" =~ ${host} && "${line}" != *"${under}"* && "${line}" != *"${dash}"* ]]; } ||
+    left+="${line}"$'\n'
+done <<<"${hits}"
+hits="${left}"
 if [[ -n "${hits}" ]]; then
   echo "placeholder-leftovers: a placeholder survives in an adopted repo (run infra/adapt/adopt.sh, or set the value):" >&2
   printf '%s' "${hits}" >&2

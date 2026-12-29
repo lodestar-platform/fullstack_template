@@ -45,6 +45,8 @@
 #       --port N        local port for the verify port-forward; refused with exit 2 when
 #                       busy (default: a free port is picked)
 #       --dry-run       print every mutating command, execute nothing
+#   -y, --yes           deploy and all: do not ask before applying to a context that is not local (k8s-env.sh
+#                       asks; without a terminal and without this flag it exits 2)
 #   -h, --help
 #
 # Writes
@@ -161,6 +163,7 @@ Options:
       --port N        local port for the verify port-forward (default: a free one;
                       exit 2 if N is busy)
       --dry-run       print mutating commands, execute nothing
+  -y, --yes           deploy and all: do not ask before applying to a context that is not local
   -v, --verbose       show each kubectl and helm read (▷ lines on stderr)
   -h, --help          show this help
 
@@ -252,6 +255,9 @@ while [[ $# -gt 0 ]]; do
       ;;
     --dry-run)
       DRY_RUN="true"; shift
+      ;;
+    -y | --yes)
+      export LIB_ASSUME_YES="true"; shift # k8s-env.sh asks the question
       ;;
     -v | --verbose)
       lib_verbose_on; shift

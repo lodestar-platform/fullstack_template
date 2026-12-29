@@ -23,7 +23,14 @@ from tests.backend.test_chart_pod_security import (
     pod_specs,
     render,
 )
-from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
+from tests.backend.test_chart_production_guard import (
+    CHART,
+    IDENTITY,
+    NEXTJS,
+    ROOT,
+    find_helm,
+    require_helm,
+)
 from tests.utils.chart_library import library_file, merged_values
 
 BASE = f"{paths.API_PREFIX}/{DEFAULT_API_VERSION}"
@@ -71,7 +78,7 @@ def test_no_default_port_literal_survives_a_port_override(
 
 
 def test_every_port_follows_the_overrides(helm: str) -> None:
-    docs = render(helm, "values.dev.yaml", *NON_DEFAULT_PORTS, "--set", "waf.enabled=true")
+    docs = render(helm, "values.dev.yaml", *NEXTJS, *NON_DEFAULT_PORTS, "--set", "waf.enabled=true")
     pods = pod_specs(docs)
 
     def ports(name: str) -> list[int]:
@@ -200,7 +207,7 @@ def test_every_container_has_a_cpu_request_a_memory_limit_equal_to_its_request_a
 def test_the_containers_checked_include_every_kind_of_container(helm: str) -> None:
     names = {
         c["name"]
-        for p, _ in pod_specs(render(helm, "values.dev.yaml", *ALL_ON)).values()
+        for p, _ in pod_specs(render(helm, "values.dev.yaml", *ALL_ON, *NEXTJS)).values()
         for c in _all_containers(p)
     }
     assert {
@@ -221,7 +228,9 @@ def test_the_containers_checked_include_every_kind_of_container(helm: str) -> No
     "key", ["backend", "frontend", "waitForDb", "migration", "postgresql", "pgBackup"]
 )
 def test_a_cpu_limit_is_set_by_a_value(helm: str, key: str) -> None:
-    docs = render(helm, "values.dev.yaml", "--set-string", f"resources.{key}.limits.cpu=750m")
+    docs = render(
+        helm, "values.dev.yaml", *NEXTJS, "--set-string", f"resources.{key}.limits.cpu=750m"
+    )
     limits = [
         c["resources"]["limits"]
         for p, _ in pod_specs(docs).values()

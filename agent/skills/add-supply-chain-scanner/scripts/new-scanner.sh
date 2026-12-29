@@ -838,7 +838,7 @@ JOB
   echo "  ${SCAN_SH}"
   echo "  ${BATS_FILE}"
   echo
-  echo "Next steps (see the skill's 10-step path):"
+  echo "Next steps (see the skill's path, steps 0 to 8):"
   echo "  1. Fill the TODO sections in scan-${NAME}.sh (inputs, run logic, real SARIF), then delete its two BEGIN-NOT-FINISHED blocks (the run part and the SARIF part). Until then it reports ERROR."
   echo "  2. Pin the version: add '${PINKEY}: ${PIN}' to infra/security/config.yaml."
   echo "  3. Run: bats infra/security/local/tests/scan-${NAME}.bats  &&  shellcheck ${SCAN_SH} ${BATS_FILE}"

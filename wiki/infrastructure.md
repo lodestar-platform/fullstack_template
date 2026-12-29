@@ -368,6 +368,7 @@ make kind-up                     # create fst (or reuse it) on the floor node im
 make kind-deploy                 # the full sequence below; KIND_BASE=<ref> adds the upgrade test from that commit
                                  # (a commit id, branch or tag; no ~ or ^)
 make kind-deploy KIND_FRONTEND=astro   # the same with the static frontend (frontend.kind astro); default nextjs
+make kind-deploy KIND_FRONTEND=none    # the API alone (frontend.kind none): no frontend image or Pod
 make kind-rolling-update-test     # after that: a rolling update of the static frontend (below)
 make kind-shutdown-test         # after kind-deploy: Pods deleted under load fail no request (Workloads, below)
 make kind-migration-test        # after kind-deploy: the migration lifecycle on a release of its own (database.md)
@@ -455,6 +456,10 @@ suites. The suites are split across the jobs as that table shows: `make kind-shu
 [the Redis rate limit](./security.md#backend-rate-limiting), on a release of its own). Each job always
 deletes its cluster at the end, and on a failure prints the cluster's state with the leg's own kubectl.
 It is blocking, behind `CI OK`.
+
+**Without a frontend** (`make kind-deploy KIND_FRONTEND=none`) the release runs `frontend.kind: none`: no frontend
+image is built or loaded and no frontend Pod runs. With `--base`, all images are built, as the base chart may run its
+own frontend. `make kind-live` and `make kind-smoke` ask the API alone; there is no Playwright suite to run.
 
 **With the static frontend** (`make kind-deploy KIND_FRONTEND=astro`, or `scripts/kind-deploy.sh --frontend astro`)
 the release runs `frontend.kind: astro` with the `frontend-astro` image, built and loaded with the others.

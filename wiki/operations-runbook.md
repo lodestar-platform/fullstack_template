@@ -83,6 +83,8 @@ Then run one of these.
 
 Deploy and verify:
 
+On a context that is not local (minikube, `kind-*`, docker-desktop, rancher-desktop, `k3d-*`, colima), both targets below name the context and the environment and ask before the first write. Without a terminal they stop with exit 2, unless `--yes` is given: `DEPLOY_ARGS=--yes` for `k8s-deploy`, `LIB_ASSUME_YES=true` for either.
+
 ```bash
 make k8s-deploy DEPLOY_ENV=<env>
 ```

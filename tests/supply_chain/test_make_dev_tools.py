@@ -49,3 +49,14 @@ def test_the_dev_group_holds_no_runtime_dependency() -> None:
         for d in pyproject["dependency-groups"]["dev"]
     }
     assert not runtime & dev
+
+
+@pytest.mark.parametrize("target", ["tools-outdated", "version-check-ruff"])
+def test_a_missing_uv_is_named_instead_of_the_lock(target: str) -> None:
+    result = subprocess.run(
+        ["make", "-s", "UV=no-such-uv", target],  # noqa: S607
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert result.returncode != 0
+    assert "uv is not installed" in result.stderr
+    assert "uv.lock" not in result.stdout + result.stderr

@@ -171,7 +171,7 @@ On an existing release, `apply` first stops if the upgrade would drop or rename 
 `delete` uninstalls the release (it asks you to type `k8s-delete`; the second `delete` line below runs it unattended); `status` / `wait` inspect or block on readiness.
 
 ```bash
-./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready
+./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready (asks first on a context that is not local; --yes skips it)
 ./scripts/k8s-env.sh apply --env dev --no-wait
 ./scripts/k8s-env.sh status --env prod
 ./scripts/k8s-env.sh wait  --env dev --only backend

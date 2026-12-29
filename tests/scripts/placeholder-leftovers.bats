@@ -79,6 +79,33 @@ adopted() {
   done
 }
 
+# The setup guides keep the committed host on the placeholder domain: the deploy composes the real one from
+# EDGE_DOMAIN. Only the two keys of edge.hosts, and only with a name of the project's own.
+@test "adopted repo: a host of edge.hosts may keep the placeholder domain, nothing else may" {
+  adopted
+  local domain="your-""domain.example"
+  printf 'edge:\n  hosts:\n    root: acme-dev.%s\n    api: acme-api-dev.%s # composed at deploy\n# the domain is %s\n' \
+    "${domain}" "${domain}" "${domain}" >"${R}/charts/app/values.dev.yaml"
+  printf 'edge:\n  hosts:\n    root: acme.%s\n' "${domain}" >"${R}/charts/app/values.qa.yaml"
+  commit_all
+  cd "${R}"
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"none"* ]]
+  local line
+  for line in "    root: ${DASH}-dev.${domain}" "    registry: registry.${domain}" "  OIDC_ISSUER: https://id.${domain}"; do
+    printf 'a: b\n%s\n' "${line}" >charts/app/values.dev.yaml
+    run bash "${SCRIPT}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"charts/app/values.dev.yaml:2"* ]]
+  done
+  rm charts/app/values.dev.yaml
+  echo "root: acme.${domain}" >SECURITY.md
+  run bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"SECURITY.md:1"* ]]
+}
+
 @test "adopted repo: other files are the template's own and may name the placeholder" {
   adopted
   mkdir -p "${R}/scripts"
