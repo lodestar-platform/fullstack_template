@@ -1,6 +1,6 @@
 # What a cluster must offer
 
-GKE is the fully supported way: the [GKE guide](./gke-cluster-setup.md) builds a cluster that meets this page. To use a cluster you already have, check it against the table first. We don't create that cluster.
+GKE is the fully supported way: the [GKE guide](./gke-cluster-setup.md) builds a cluster that meets this page. To use a cluster you already have, check it against the table first. We don't create that cluster. From a cluster that passes to an app that answers: [Bring your own cluster](./bring-your-own-cluster.md).
 
 ```bash
 make cluster-check DEPLOY_VALUES=charts/app/values.prod.yaml    # reads only

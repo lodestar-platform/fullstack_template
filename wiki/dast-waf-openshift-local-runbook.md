@@ -25,8 +25,9 @@ In this page `<release>` is the project's release name, `name` in [`project.yaml
 > **Cluster choice matters** (below): **minikube/kind**
 > validate the chart *as written* (vanilla K8s: Ingress, NetworkPolicy).
 > **openshift-local** validates OpenShift-isms (**SCC**, **Route**, internal
-> registry) that vanilla K8s will NOT catch. Since the target is OpenShift, do at
-> least one `openshift-local` pass before calling it done.
+> registry) that vanilla K8s will NOT catch. OpenShift is not a
+> tested target ([What a cluster must offer](./cluster-requirements.md)): the chart sets fixed user IDs, which
+> OpenShift's security rules may refuse. A pass on `openshift-local` shows what yours does.
 
 ---
 
