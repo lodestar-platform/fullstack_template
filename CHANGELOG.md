@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [8.0.0] — 2026-12-29
+
 ### Changed
 
 - **Breaking: the chart's objects come from signed library charts** ([ADR-0053](wiki/adr/0053-chart-from-signed-libraries.md)). `charts/app/templates` no longer holds the templates: the chart takes its objects and most defaults from `app-lib`, whose package is committed in `charts/app/charts/`, and `values.yaml` keeps only the project's keys ([The chart from the library](wiki/infrastructure.md#the-chart-from-the-library)). Renovate updates the three signed charts with their packages, one pull request per chart; `make chart-refresh` then writes the schema and the snapshots again.
