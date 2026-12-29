@@ -11,6 +11,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **Tools and images are up to date:** osv-scanner 2.8.1, squawk 2.76.0, Schemathesis 4.36.5, cloudflared 2026.12.2, the newest `debian:13-slim` and `postgres:16-alpine`, and patch versions of the frontends' packages. `docker-compose.yml` now names its database image by digest too.
 - **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
 
 ### Fixed
