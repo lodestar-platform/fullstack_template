@@ -6,4 +6,4 @@ description: The connection of a namespace to Google Secret Manager.
 type: application
 version: 0.1.0
 dependencies:
-  - {name: secret-store, version: 1.0.0-rc.1, repository: "oci://ghcr.io/lodestar-platform/charts"}
+  - {name: secret-store, version: 1.0.0, repository: "oci://ghcr.io/lodestar-platform/charts"}
