@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 FILE = "release-please.yml"
 BASH: str = shutil.which("bash") or "/usr/bin/bash"
-MINT_ACTION = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
-RP_ACTION = "googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759"
+MINT_ACTION = "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e"
+RP_ACTION = "googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc"
 CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 APP_OUTPUT = "${{ steps.app.outputs.token }}"
 TOKEN_READERS = 2  # the release-please step and the cut step
@@ -104,8 +104,8 @@ def test_both_actions_are_pinned_to_the_reviewed_shas_with_a_version_renovate_re
     assert unpinned_uses(WORKFLOWS / FILE) == []
     uses = [line.split("uses:", 1)[1].strip() for line in _text().splitlines() if "uses:" in line]
     assert uses == [
-        f"{MINT_ACTION} # v3.4.0",
-        f"{RP_ACTION} # v5.0.3",
+        f"{MINT_ACTION} # v3.5.0",
+        f"{RP_ACTION} # v5.0.4",
         f"{CHECKOUT_ACTION} # v7.0.1",
     ]
 

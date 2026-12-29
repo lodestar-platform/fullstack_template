@@ -13,6 +13,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **The shared CI is v1.4.2: only signed chart libraries are accepted.** A chart dependency from `https://` or `file://`, an unpacked subchart and other files below `charts/` are refused. **When adopting:** `.github/allowed-actions.txt` has a new line; run `scripts/github-settings.sh --apply`, or GitHub refuses the new action.
 - **`project.yaml` allows three signed charts** (`chart.libraries`): the library `app-lib`, `tenant` (the namespaces' bootstrap) and `secret-store`, from the releases of the platform's chart repository. Nothing uses them yet; the next step of the chart does. **When adopting:** keep the entries, or the later update is refused.
+- **Toolchain and scanners:** mise 2026.12.15, cosign 3.1.7, hadolint 2.17.0, prek 0.6.2, oasdiff 1.46.0, Schemathesis 4.36.4, Syft 1.58.0, Grype 0.124.0, Grant 0.8.1, OSV-Scanner 2.8.0, Kubescape 4.0.23, cert-manager 1.22.0 (local certificates and CI), the Gateway API 1.7.1 schema, patch and minor releases of the frontends' dependencies (Lighthouse CI 0.18.0) and of four GitHub Actions, each with its checksums refreshed. **When adopting:** run `make tools` again.
 
 ## [7.0.0] — 2026-12-28
 

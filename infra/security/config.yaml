@@ -12,19 +12,19 @@ output:
 # Any one may be overridden at runtime via its <TOOL>_VERSION variable.
 tools:
   # renovate: datasource=github-releases depName=sigstore/cosign
-  cosign: v3.1.6
+  cosign: v3.1.7
   # renovate: datasource=github-releases depName=anchore/syft
-  syft: v1.57.2
+  syft: v1.58.0
   # renovate: datasource=github-releases depName=anchore/grype
-  grype: v0.122.1
+  grype: v0.124.0
   # renovate: datasource=github-releases depName=anchore/grant
-  grant: v0.8.0
+  grant: v0.8.1
   # OSV-Scanner: source/lockfile SCA + known-malicious (OSV.dev MAL-*). Checksum-verified
   # static binary (tools-install.sh). Reads resolved lockfiles (npm package-lock.json,
   # requirements.txt, poetry.lock…); PEP 621 pyproject.toml declarations are NOT parsed,
   # so pip_audit remains the Python known-CVE SCA (see wiki/supply-chain-tooling-assessment.md).
   # renovate: datasource=github-releases depName=google/osv-scanner
-  osv-scanner: v2.7.1
+  osv-scanner: v2.8.0
   # SBOM quality + NTIA compliance scoring (interlynk-io/sbomqs). Checksum-verified static
   # binary (tools-install.sh). It ASSESSES the SBOM you already produced (completeness,
   # NTIA minimum elements) — a report-only quality grade, not a scanner that discovers CVEs.
@@ -39,7 +39,7 @@ tools:
   # Checksum-verified Go static binary (tools-install.sh; a dedicated `kubescape`
   # case). The one K8s hardening axis — Checkov covers the IaC *policy* side.
   # renovate: datasource=github-releases depName=kubescape/kubescape
-  kubescape: v4.0.21
+  kubescape: v4.0.23
 
 # ---------- Python (pip) toolchain ----------
 # Pip-installed tools: integrity is via the PINNED VERSION (reproducible wheel +

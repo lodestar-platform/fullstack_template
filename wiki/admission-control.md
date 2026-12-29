@@ -198,7 +198,7 @@ Sigstore services. What covers them instead is narrower:
 
 | Tool | Version | Source |
 |---|---|---|
-| cosign (signs and verifies in CI) | 3.1.6 | `mise.toml` |
+| cosign (signs and verifies in CI) | 3.1.7 | `mise.toml` |
 | Kyverno CLI (runs the offline tests) | 1.20.0 | `mise.toml` |
 | Kyverno in the cluster | 1.20.x | run the same minor as the CLI |
 
