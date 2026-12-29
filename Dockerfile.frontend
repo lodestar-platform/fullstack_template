@@ -32,7 +32,7 @@ FROM gcr.io/distroless/nodejs26-debian13:latest@sha256:351a33934f885827006929ac6
 # Each <package>=<version> is fetched from the Debian archive and the runtime stage copies it over the
 # base; the build refuses an entry the base already has (scripts/docker/debian-fixes.sh). Empty is the
 # usual state; when to add or remove one: wiki/containerization.md#debian-fixes-the-base-has-not-shipped-yet.
-FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS debian-fixes
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS debian-fixes
 # Renovate proposes newer versions of these pins (renovate.json5, "Debian package pins..."): one
 # package=version per entry, the version exactly as Debian publishes it.
 ARG DEBIAN_FIXES=""

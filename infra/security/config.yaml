@@ -24,7 +24,7 @@ tools:
   # requirements.txt, poetry.lock…); PEP 621 pyproject.toml declarations are NOT parsed,
   # so pip_audit remains the Python known-CVE SCA (see wiki/supply-chain-tooling-assessment.md).
   # renovate: datasource=github-releases depName=google/osv-scanner
-  osv-scanner: v2.8.0
+  osv-scanner: v2.8.1
   # SBOM quality + NTIA compliance scoring (interlynk-io/sbomqs). Checksum-verified static
   # binary (tools-install.sh). It ASSESSES the SBOM you already produced (completeness,
   # NTIA minimum elements) — a report-only quality grade, not a scanner that discovers CVEs.
