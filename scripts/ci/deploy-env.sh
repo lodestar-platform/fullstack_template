@@ -97,14 +97,18 @@ fail() {
   echo "::error::$*" >&2; exit 1
 }
 # A tool's message as one annotation line: whitespace runs collapse to a space, "::" is broken so no workflow
-# command forms, 300 characters at most.
+# command forms, 300 characters at most, cut between words: a part of a server's address would not match
+# GitHub's mask of the whole.
 cause() {
   local msg="$1"
   msg="${msg//$'\n'/ }"
   msg="${msg//$'\t'/ }"
   msg="${msg//::/: :}"
   while [[ "${msg}" == *"  "* ]]; do msg="${msg//  / }"; done
-  ((${#msg} <= 300)) || msg="${msg:0:300}…"
+  if ((${#msg} > 300)); then
+    msg="${msg:0:301}" # the last character says whether the one before it ends a word
+    if [[ "${msg}" == *" "* ]]; then msg="${msg% *} …"; else msg="…"; fi
+  fi
   printf '%s' "${msg:-no output}"
 }
 # The stateful guard's lines, as workflow annotations and plain notes (read by lib/stateful.sh).

@@ -317,7 +317,11 @@ class Kubectl:
         cmd = [*self.cmd, *args, "-o", "json"]
         done = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
         if done.returncode:
-            msg = f"kubectl {' '.join(args[:4])} failed: {done.stderr.strip()[:300]}"
+            err = done.stderr.strip()
+            if len(err) > 300:  # noqa: PLR2004
+                # Never cut inside a word: a part of an address does not match GitHub's mask of it.
+                err = re.sub(r"\S+\Z", "", err[:301]) + "…"
+            msg = f"kubectl {' '.join(args[:4])} failed: {err}"
             raise RuntimeError(msg)
         return json.loads(done.stdout) if done.stdout.strip() else None
 
