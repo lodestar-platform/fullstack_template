@@ -1039,7 +1039,7 @@ The first prints `302` and a `cloudflareaccess.com` URL: anonymous visitors go t
 
 ### 9.3 `EDGE_DOMAIN` and the app's settings
 
-**The hostname comes from the GitHub environment, not from the repository.** The committed `values.<env>.yaml` keep their placeholder host, so no real domain is ever committed, and the deploy composes the real one from the environment's `EDGE_DOMAIN`, the way `PREVIEW_DOMAIN` composes a preview's. With it set, the deploy passes one more values file after the committed one, and the placeholder guard has nothing left to refuse.
+**The hostname comes from the GitHub environment, not from the repository.** The committed `values.<env>.yaml` can keep their placeholder host, so no real domain is ever committed ([what adoption's check accepts](./adaptation.md#the-checks)), and the deploy composes the real one from the environment's `EDGE_DOMAIN`, the way `PREVIEW_DOMAIN` composes a preview's. With it set, the deploy passes one more values file after the committed one, and the placeholder guard has nothing left to refuse.
 
 | GitHub environment | `EDGE_DOMAIN` | The host the deploy composes |
 |---|---|---|
