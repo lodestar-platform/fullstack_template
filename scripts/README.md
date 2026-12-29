@@ -21,6 +21,7 @@ same conventions so they compose into a predictable workflow.
 | --- | --- |
 | [`rebuild-and-roll.sh`](#rebuild-and-rollsh) | Build each image, verify it, roll the workload, health-check it |
 | [`e2e.sh`](#e2esh) | Deploy + verify the whole stack end-to-end (the "did it actually come up?" gate) |
+| [`cluster-check.sh`](#cluster-checksh) | Does the cluster offer what the chart needs? |
 | [`k8s-env.sh`](#k8s-envsh) | Apply / delete / status / wait for a whole Helm environment (release) |
 | [`k8s-bootstrap.sh`](#k8s-bootstrapsh) | Render the one-time admin bootstrap of an environment (namespaces, quota, deployer RBAC) |
 | [`kind-up.sh`, `kind-deploy.sh`](#kind-upsh-and-kind-deploysh) | The local kind cluster `fst`, and the kind job's deploy-and-test sequence |
@@ -148,6 +149,17 @@ left out. The names in `services.yaml` reach kubectl as arguments, never through
 
 `--env` reads the namespace **and** the image tag (`images[].newTag`) from the
 chart's values file (`values.<env>.yaml`). Explicit `--namespace` / `--tag` still win.
+
+### `cluster-check.sh`
+One line for each row of [What a cluster must offer](../wiki/cluster-requirements.md), for the current
+context: `ok`, `missing` or `not tested`. It only reads. `probe` asks first, tries the network rules with
+two Pods in a namespace of its own, removes it, and prints the same table. Exit 0 only when every needed
+row is `ok`.
+
+```bash
+./scripts/cluster-check.sh --values charts/app/values.prod.yaml
+./scripts/cluster-check.sh probe --values charts/app/values.prod.yaml
+```
 
 ### `k8s-env.sh`
 Lifecycle for a whole environment — one command instead of a runbook's worth of

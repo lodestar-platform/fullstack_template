@@ -14,7 +14,7 @@
     compose-up compose-down compose-down-v compose-ps compose-logs compose-restart \
     compose-build compose-pull \
     tools-list tools-outdated tools-upgrade version-check \
-    k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
+    cluster-check cluster-probe k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
     k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
     kind-up kind-deploy kind-down kind-shutdown-test kind-rolling-update-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
     kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap ci-kind-dast \
@@ -160,6 +160,8 @@ help::
 	@echo "  compose-pull             Pull latest base images"
 	@echo ""
 	@echo ""
+	@echo "  cluster-check            Does the current cluster offer what the chart needs? Reads only (DEPLOY_VALUES=...)"
+	@echo "  cluster-probe            The same, after trying the network rules in a namespace of its own (asks first)"
 	@echo "  k8s-apply                Deploy via Helm (DEPLOY_ENV=dev|qa|prod; DEPLOY_VALUES=...)"
 	@echo "  k8s-delete               Uninstall the Helm release (DEPLOY_ENV=dev|qa|prod)"
 	@echo "  k8s-build                Render Helm manifests (DEPLOY_ENV=dev|qa|prod)"
@@ -758,6 +760,14 @@ SMOKE_HOST ?=
 k8s-apply:
 	@echo "Applying the environment..."
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh apply --env $(DEPLOY_ENV) $(if $(DEPLOY_VALUES),--values $(DEPLOY_VALUES),)
+
+# Does the cluster of the current context offer what the chart needs (wiki/cluster-requirements.md)?
+# cluster-check only reads; cluster-probe asks, then tries the network rules in a namespace of its own.
+cluster-check:
+	@./scripts/cluster-check.sh $(foreach f,$(DEPLOY_VALUES),--values $(f)) $(DEPLOY_ARGS)
+
+cluster-probe:
+	@./scripts/cluster-check.sh probe $(foreach f,$(DEPLOY_VALUES),--values $(f)) $(DEPLOY_ARGS)
 
 k8s-delete:
 	@echo "Deleting the environment..."

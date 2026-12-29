@@ -33,7 +33,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 |---|---|---|
 | `DEPLOY_ENV` | `dev` | every `k8s-*` target, `db-backup`: selects `charts/app/values.<DEPLOY_ENV>.yaml` |
 | `DEPLOY_RELEASE` | `name` in [`project.yaml`](../project.yaml) | the same targets: the Helm release, and so the namespaces `<release>-<DEPLOY_ENV>` |
-| `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
+| `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml`. `cluster-check`, `cluster-probe`: one or more values files that say what the project uses |
 | `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
@@ -131,6 +131,8 @@ These drive the Helm chart through the scripts in [`scripts/`](../scripts/README
 
 | Command | What it does | Details |
 |---|---|---|
+| `make cluster-check DEPLOY_VALUES=<file>` | does the cluster of the current context offer what the chart needs? Reads only | [What a cluster must offer](./cluster-requirements.md) |
+| `make cluster-probe DEPLOY_VALUES=<file>` | the same table, after trying the network rules in a namespace of its own (asks first; `DEPLOY_ARGS=--yes` without a terminal) | [What a cluster must offer](./cluster-requirements.md) |
 | `make k8s-apply DEPLOY_ENV=<env>` | `helm upgrade --install` of the environment, then wait for the services (`scripts/k8s-env.sh apply`). On a cluster where you are the admin it applies the bootstrap first; add `DEPLOY_VALUES=<file>` for a values file | [Operations runbook](./operations-runbook.md#standard-deployment), [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
 | `make k8s-delete DEPLOY_ENV=<env>` | uninstall the release (you type `k8s-delete`, or set `LIB_BREAK_GLASS=k8s-delete`; `--yes` is not enough; **destructive**) | [Teardown](./teardown.md) |
 | `make k8s-build DEPLOY_ENV=<env>` | render the manifests (`helm template`), no cluster | [Infrastructure](./infrastructure.md#kubernetes-resources) |
@@ -204,6 +206,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 
 | Script | Who runs it | By hand |
 |---|---|---|
+| `cluster-check.sh` | a person, `make cluster-check`, `cluster-probe` | `./scripts/cluster-check.sh --values <file>` (reads only), `probe --values <file>` (asks first, or `--yes`) ([What a cluster must offer](./cluster-requirements.md)) |
 | `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the script never prints the value: it shows `KEY=***`; helm's own error for a malformed one can show part of it; the value is in helm's arguments, visible to other processes, so a secret goes in `--values`), `--release NAME`, `--dry-run`; `--help` lists them |
 | `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |

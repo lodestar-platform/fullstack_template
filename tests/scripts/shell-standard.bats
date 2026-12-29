@@ -20,7 +20,7 @@ OWNED_RUN="
   infra/security/local/scan-iac.sh infra/security/local/scan-k8s.sh infra/security/local/scan-malware-heuristic.sh
   infra/security/local/scan-osv.sh infra/security/local/verify-base-images.sh
   scripts/ci/upgrade-proof.sh
-  scripts/skeleton.sh scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
+  scripts/skeleton.sh scripts/certs-local.sh scripts/cluster-check.sh scripts/db-backup.sh scripts/e2e.sh scripts/github-settings.sh
   scripts/k8s-bootstrap.sh scripts/k8s-env.sh scripts/kind-deploy.sh scripts/kind-up.sh scripts/logs.sh
   scripts/pins-refresh.sh scripts/port-forward.sh scripts/rebuild-and-roll.sh
   scripts/render-admission-policy.sh scripts/renovate-local.sh scripts/secrets.sh scripts/smoke-test.sh
@@ -38,7 +38,7 @@ OWNED_RUN="
 "
 # The scripts that make kubectl or helm reads (S95).
 OWNED_READS="
-  scripts/certs-local.sh scripts/db-backup.sh scripts/e2e.sh scripts/k8s-bootstrap.sh scripts/k8s-env.sh
+  scripts/certs-local.sh scripts/cluster-check.sh scripts/db-backup.sh scripts/e2e.sh scripts/k8s-bootstrap.sh scripts/k8s-env.sh
   scripts/kind-deploy.sh scripts/logs.sh scripts/rebuild-and-roll.sh scripts/secrets.sh
   scripts/ci/local-loop-check.sh scripts/ci/migration-job-lib.sh
 "
