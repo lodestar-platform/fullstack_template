@@ -17,6 +17,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **`AGENTS.md` speaks to a project and to the template by the task.** What counts only for a change to the template is in `agent/changing-the-template.md`; the history of the frozen scripts' edits is in this file only. One way to install the skills is left (copy the folder into `.claude/skills/`), and `quality-gates` covers the static frontend and a project without a frontend. **When adopting:** if you changed `AGENTS.md`, `CLAUDE.md` or `agent/`, the upgrade can conflict there: take the template's text and add your own lines again.
+
+- **What must exist before the first deploy is one list** ([Platform setup](wiki/platform-setup.md#what-must-exist-before-the-first-deploy)). **When adopting:** nothing to do.
+
+- **The leftover check accepts the placeholder host where the deploy composes it:** in `edge.hosts` and comments of the template's values files. A project that commits no real domain can leave `DOMAIN` at its placeholder. **When adopting:** nothing to do.
+
 - **`make k8s-deploy` and `make k8s-apply` ask before they write to a cluster that is not local.** The question names the context and the environment. Declined, nothing changes (exit 1). `scripts/e2e.sh` takes `-y`/`--yes`.
 
   **When adopting:** a job or script without a terminal that runs `scripts/k8s-env.sh apply` or `scripts/e2e.sh deploy` against a remote cluster now stops with exit 2. Add `--yes`, or set `LIB_ASSUME_YES=true`. The deploy workflows do not use these scripts.
@@ -28,6 +34,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
 
 ### Fixed
+
+- **`k8s-env.sh` and `rebuild-and-roll.sh` stay on the cluster they asked about.** When the current context changed while the question waited, the writes went to the new one. **When adopting:** nothing to do.
+
+- **`make check` without `uv` names `uv`,** not a package missing from `uv.lock`.
 
 - **A project without a frontend (`frontend.kind: none`) passes the template's own tests.** Tests about a frontend now ask for it, instead of reading it from the project's values files.
 
