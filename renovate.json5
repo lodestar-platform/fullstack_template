@@ -602,15 +602,6 @@
       "allowedVersions": "<0.65.0"
     },
     {
-      // From 0.8.0 the module names itself github.com/nationallibraryofnorway/whatwg-url, so `go mod tidy` refuses it
-      // under the old path. The new path arrives by itself when a module that needs it is updated.
-      "description": "whatwg-url: the releases under the old module path end at 0.7",
-      "matchManagers": ["gomod"],
-      "matchFileNames": ["frontend-astro/server/go.mod"],
-      "matchDepNames": ["github.com/nlnwa/whatwg-url"],
-      "allowedVersions": "<0.8.0"
-    },
-    {
       // The default is not to propose a newer `go` line. The image tag and the line are kept equal by a test, so the
       // line is raised with the golang image (the group below).
       "description": "The go line of go.mod follows new Go releases",
