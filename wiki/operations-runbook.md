@@ -1103,16 +1103,7 @@ A Sealed Secret is re-sealed with `kubeseal` and applied ([Security, Sealed Secr
 
 With the default `DEPLOY_MODE=gke` there is no stored token: each job gets a short-lived Google token through Workload Identity Federation as the environment's deployer service account, which has no key to rotate ([Platform setup](./platform-setup.md#variables-and-secrets)). To cut a deployer off, remove its binding ([GKE Cluster Setup, 12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment)).
 
-With `DEPLOY_MODE=kubeconfig`, `KUBECONFIG_B64` is a long-lived credential, per environment (`dev`, `qa`, `prod`, `preview`). Rotate it in this order, so the old one still works until the new one is proven:
-
-1. Create a new credential for the same deployer identity on the cluster (a new ServiceAccount token, client certificate or your platform's equivalent) and write a kubeconfig that holds it, with a user that can act only in that environment's namespaces ([Platform setup, Kubeconfig mode](./platform-setup.md#kubeconfig-mode)). Keep the file outside the clone, mode `0600`.
-2. Set the environment secret from it:
-
-```bash
-base64 < "${NEW_KUBECONFIG}" | tr -d '\n' | gh secret set KUBECONFIG_B64 --env <env> -R <owner>/<repo>
-```
-
-3. Prove a login and the deployer's rights, read-only, and watch it:
+With `DEPLOY_MODE=kubeconfig`, `KUBECONFIG_B64` is a stored credential of `dev`, `qa` or `prod` with an end date, and `DRIFT_KUBECONFIG_B64` that of the drift check. How to make, renew and revoke them: [Platform setup, Kubeconfig mode](./platform-setup.md#kubeconfig-mode). After a renewal of `KUBECONFIG_B64`, prove the login and the deployer's rights, read-only, and watch it:
 
 ```bash
 gh workflow run deploy-ops.yml --ref main -R <owner>/<repo> -f environment=<env> -f operation=check
@@ -1120,7 +1111,7 @@ gh run list --workflow deploy-ops.yml -R <owner>/<repo> --limit 1
 gh run watch <run-id> -R <owner>/<repo> --exit-status
 ```
 
-4. Revoke the old credential on the cluster (delete the old token's Secret or ServiceAccount token, or revoke the old certificate), then delete the new kubeconfig file from disk. A real deploy then uses the new one ([Deploy chain](./ci-cd.md#deploy-chain)).
+**The environment `preview` must never hold one:** the workflow run of any pull request from this repository could read it. If it does, delete it (`gh secret delete KUBECONFIG_B64 --env preview -R <owner>/<repo>`) and revoke its account on the cluster.
 
 The other credentials of the pipeline have their own pages: the Cloudflare tunnel token ([Cloudflare Setup, 8.3, rotating the token](./cloudflare-setup.md#83-run-the-connector-in-the-cluster)), the previews' Access service token (`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`; [Cloudflare Setup, 9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token)) and the image pull secret of a private GHCR package ([GKE Cluster Setup, 13.4](./gke-cluster-setup.md#134-an-image-pull-secret-for-private-ghcr-images)).
 

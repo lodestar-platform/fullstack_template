@@ -15,11 +15,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **Kubeconfig mode checks and masks its credential** ([wiki/platform-setup.md](wiki/platform-setup.md#kubeconfig-mode)). Only a kubeconfig with one cluster, one context and a token is taken. The server, its host and addresses, the token and the certificate are masked before any tool reads it, and every job that logs in removes the file. `scripts/github-settings.sh --drift` makes and checks the environments `drift-<env>`.
 
-  **When adopting:** with `DEPLOY_MODE=gke`, nothing to do. With `DEPLOY_MODE=kubeconfig`: replace a `KUBECONFIG_B64` that holds a client certificate, a password or a plugin by one with a ServiceAccount token, before the next deploy, which would fail. Previews are now refused in this mode: use `gke` mode for the `preview` environment or set `PREVIEWS_ENABLED` to anything but `true`, and remove previews that exist by hand. With the live-drift check on, set up `DRIFT_KUBECONFIG_B64` in the order of the guide.
+  **When adopting:** with `DEPLOY_MODE=gke`, nothing to do. With `DEPLOY_MODE=kubeconfig`: replace a `KUBECONFIG_B64` that holds a client certificate, a password or a plugin by one with a ServiceAccount token, before the next deploy, which would fail. Previews are now refused in this mode: use `gke` mode for the `preview` environment or set `PREVIEWS_ENABLED` to anything but `true`, and remove previews that exist by hand. Delete a `KUBECONFIG_B64` on the environment `preview` and revoke its account: any pull request from the repository could read it. With the live-drift check on, set up `DRIFT_KUBECONFIG_B64` in the order of the guide.
 
 ### Changed
 
-- **The live-drift check honours `DEPLOY_MODE`.** With `kubeconfig` on `drift-<env>` it logs in with `DRIFT_KUBECONFIG_B64`, a read-only credential of its own; before, it always used Google. **When adopting:** nothing to do with `gke`.
+- **The live-drift check honours `DEPLOY_MODE`.** With `kubeconfig` on `drift-<env>` it logs in with `DRIFT_KUBECONFIG_B64`, a read-only credential of its own; before, it always used Google. **When adopting:** nothing to do with `gke`. A repository-wide `DEPLOY_MODE=kubeconfig` now reaches the drift check: an environment without `DRIFT_KUBECONFIG_B64` is skipped, with a notice.
 
 - **The shared CI is v1.5.0: an unsigned chart library blocks the merge in every profile.** The check is a gate of its own, `chart-libraries`, which no profile or override relaxes. Before, a project with `profile: lite` only got a warning.
 

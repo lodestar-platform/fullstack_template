@@ -183,30 +183,36 @@ The setup that creates that project is [GKE §2.4](./gke-cluster-setup.md#24-pro
 
 **The account and its secret**, once per environment, as the cluster's admin:
 
-1. In the bootstrap's values file outside the repository ([the bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step)), name the deployer: `deployer: {kind: ServiceAccount, name: gh-deployer, namespace: <release>-<env>}`. Apply the bootstrap with it: `scripts/k8s-bootstrap.sh <env> --values <file> | kubectl apply -f -`.
-2. Make the account: `kubectl create serviceaccount gh-deployer -n <release>-<env>`.
-3. In the environment, set the variable `DEPLOY_MODE` to `kubeconfig`.
-4. Store a kubeconfig with a new token. Set the four values first; the token is never printed:
+1. Limit the environment to its branches and tags, before it holds a credential: `scripts/github-settings.sh --repo <owner>/<repo> --vars-file <file> --apply` ([GitHub repository settings](./github-repository-settings.md)). Without that rule every branch can read the secret.
+2. In the bootstrap's values file outside the repository ([the bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step)), name the deployer: `deployer: {kind: ServiceAccount, name: gh-deployer, namespace: <release>-<env>}`. Apply the bootstrap with it: `scripts/k8s-bootstrap.sh <env> --values <file> | kubectl apply -f -`.
+3. Make the account: `kubectl create serviceaccount gh-deployer -n <release>-<env>`.
+4. In the environment, set the variable `DEPLOY_MODE` to `kubeconfig`.
+5. Store a kubeconfig with a new token. Set the four values first; the token is never printed, and without a token the stored secret stays as it is:
 
 ```bash
 NAMESPACE="<release>-<env>" ACCOUNT=gh-deployer SECRET=KUBECONFIG_B64 ENVIRONMENT="<env>"
 LIFETIME="<how long, for example 720h>"
 answer="$(kubectl create token "${ACCOUNT}" -n "${NAMESPACE}" --duration="${LIFETIME}" -o json)"
-kubectl config view --raw --minify --flatten -o json |
+config="$(kubectl config view --raw --minify --flatten -o json |
   jq --arg ns "${NAMESPACE}" --slurpfile token <(printf '%s' "${answer}") \
     '{apiVersion: "v1", kind: "Config",
       clusters: [{name: "c", cluster: .clusters[0].cluster}],
-      users: [{name: "u", user: {token: $token[0].status.token}}],
+      users: [{name: "u", user: {token: ($token[0].status.token // error("no token"))}}],
       contexts: [{name: "x", context: {cluster: "c", user: "u", namespace: $ns}}],
       "current-context": "x"}' |
-  base64 | tr -d '\n' | gh secret set "${SECRET}" --env "${ENVIRONMENT}"
-printf '%s' "${answer}" | jq -r '"the token ends at " + .status.expirationTimestamp'
-unset answer
+  base64 | tr -d '\n')"
+if [ -n "${config}" ]; then
+  printf '%s' "${config}" | gh secret set "${SECRET}" --env "${ENVIRONMENT}" &&
+    printf '%s' "${answer}" | jq -r '"stored; the token ends at " + .status.expirationTimestamp'
+else
+  printf 'No token was made. Nothing is stored.\n'
+fi
+unset answer config
 ```
 
 Then run the `check` operation of `deploy-ops.yml` to prove it.
 
-**The end date.** How long a token may live is up to the cluster: it can give a shorter one than you asked for, so read the date the block prints and note it. **Renew** before that date: run the block of step 4 again, which overwrites the secret. Deploys fail once the token has ended. **Revoke** a leaked credential at once: `kubectl delete serviceaccount gh-deployer -n <release>-<env>` ends every token of the account; then make it again (steps 2 and 4).
+**The end date.** How long a token may live is up to the cluster: it can give a shorter one than you asked for, so read the date the block prints and note it. **Renew** before that date: run the block of step 5 again, which overwrites the secret. Deploys fail once the token has ended. **Revoke** a leaked credential at once: `kubectl delete serviceaccount gh-deployer -n <release>-<env>` ends every token of the account; then make it again (steps 3 and 5).
 
 **The drift check** ([CI/CD](./ci-cd.md#live-drift)) takes a credential of its own that can only read, `DRIFT_KUBECONFIG_B64`, on the environment `drift-<env>`. The deployer's never reaches it. In this order, because a stored credential is only as safe as the environment that holds it:
 

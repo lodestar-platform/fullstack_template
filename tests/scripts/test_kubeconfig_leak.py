@@ -186,7 +186,9 @@ def test_nothing_of_the_kubeconfig_is_left_in_the_masked_log(tmp_path: Path, kin
         shown = github_log(log, masks)
         for value in secrets:
             assert value not in shown, (name, shown)
-    uploaded = [p for d in (findings, tmp_path / "work") for p in d.rglob("*") if p.is_file()]
-    for path in [*uploaded, *tmp_path.glob("summary")]:
-        for value in secrets:
+    # A job uploads the findings and the smoke report. A failed cluster call leaves neither.
+    assert not list(findings.iterdir())
+    assert not list(tmp_path.rglob("smoke-*.xml"))
+    for path in [*(tmp_path / "work").rglob("*"), *tmp_path.glob("summary")]:
+        for value in secrets if path.is_file() else ():
             assert value not in path.read_text(), path
