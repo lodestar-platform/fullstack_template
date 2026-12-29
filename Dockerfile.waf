@@ -20,7 +20,7 @@ FROM envoyproxy/envoy:distroless-v1.39.6@sha256:1cac8b3a2f72d5a0918f54d7b49e68aa
 # Each <package>=<version> is fetched from the Debian archive and the runtime stage copies it over the
 # base; the build refuses an entry the base already has (scripts/docker/debian-fixes.sh). Empty is the
 # usual state; when to add or remove one: wiki/containerization.md#debian-fixes-the-base-has-not-shipped-yet.
-FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS debian-fixes
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS debian-fixes
 # glibc: CVE-2026-19499, CVE-2026-5435, CVE-2026-136270 and CVE-2026-84243 (High), fixed in 2.41-12+deb13u6.
 # Renovate proposes newer versions of these pins (renovate.json5, "Debian package pins..."): one
 # package=version per entry, the version exactly as Debian publishes it.
@@ -32,7 +32,7 @@ RUN debian-fixes /base-root /out
 #################################
 # STAGE 1: Fetch and check the Coraza Wasm
 #################################
-FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS wasm
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS wasm
 
 # The release asset's sha256 was recorded when the version was first pinned (trust on first use).
 # Renovate moves the version; the build then fails the checksum until the new asset's sha256 is set.
