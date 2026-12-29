@@ -1113,7 +1113,11 @@ writes() { grep -E '^(kubectl apply|helm upgrade)' "${LOG}" || true; }
   export STUB_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig" STUB_SWITCH="${B}/current"
   export KUBECONFIG="${STUB_KUBECONFIG}"
   echo "current-context: stub-ctx" >"${STUB_KUBECONFIG}"
-  printf '%s\n' '#!/usr/bin/env bash' 'IFS=:' 'for f in $KUBECONFIG; do sed -n '"'"'s/^current-context: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p'"'"' "$f" | grep . && exit; done' >"${B}/current"
+  cat >"${B}/current" <<'STUB'
+#!/usr/bin/env bash
+IFS=:
+for f in $KUBECONFIG; do sed -n 's/^current-context: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$f" | grep . && exit; done
+STUB
   chmod +x "${B}/current"
   run bash "${SCRIPT}" apply --env qa --release svc
   [ "${status}" -eq 0 ]
