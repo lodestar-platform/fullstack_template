@@ -49,7 +49,8 @@ ans() { if [[ -e "$FX/$1.err" ]]; then cat "$FX/$1.err" >&2; exit 1; fi; cat "$F
 all="$*"
 if [[ -n "${STUB_TERM_MATCH:-}" && "$all" == *"$STUB_TERM_MATCH"* ]]; then kill -TERM "$PPID"; exit 0; fi
 case "$all" in
-  *"config current-context"*) echo kind-demo ;;
+  *"config current-context"*)
+    if [[ -e "$FX/context" ]]; then cat "$FX/context"; echo kind-other >"$FX/context"; else echo kind-demo; fi ;;
   *"config view"*) echo "https://someone@cluster.example:6443/path" ;;
   *"--raw /version"*) ans version ;;
   *"--raw /metrics"*) ans metrics ;;
@@ -57,11 +58,16 @@ case "$all" in
     body="$(cat)"
     if [[ "$body" == *"kind: Namespace"* ]]; then
       if [[ -e "$FX/create.err" ]]; then cat "$FX/create.err" >&2; exit 1; fi
-      sed -n "s/.*cluster-probe-run: //p" <<<"$body" >"$FX/token"
+      if grep -Eq "cluster-probe-run: [0-9]+(e[0-9]+)?\$" <<<"$body"; then
+        echo "error: unable to decode: cannot unmarshal number into a label of type string" >&2; exit 1
+      fi
+      sed -n "s/.*cluster-probe-run: \"*\([0-9a-f]*\)\"*/\1/p" <<<"$body" >"$FX/token"
     elif [[ "$body" == *"kind: NetworkPolicy"* ]]; then
       : >"$FX/denied"
     fi ;;
-  *"get namespace "*) if [[ -n "${STUB_OTHER_OWNER:-}" ]]; then echo someone-else; else cat "$FX/token" 2>/dev/null; fi ;;
+  *"get namespace "*)
+    if [[ -e "$FX/getns.err" ]]; then cat "$FX/getns.err" >&2; exit 1; fi
+    if [[ -n "${STUB_OTHER_OWNER:-}" ]]; then echo someone-else; else cat "$FX/token" 2>/dev/null; fi ;;
   *"delete namespace "*) : ;;
   *" wait "*) : ;;
   *"get pod probe-server"*) echo 10.1.2.3 ;;
@@ -299,4 +305,54 @@ three() {
   [ "${status}" -eq 1 ]
   grep -q 'kind-demo (cluster.example)' "${BATS_TEST_TMPDIR}/tty"
   run ! stub_called "create"
+}
+
+@test "probe: every call carries the context of the first line, also when the current one changes" {
+  echo kind-demo >"${FX}/context"
+  printf 'y\n' >"${BATS_TEST_TMPDIR}/tty"
+  LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/tty" run bash "${SCRIPT}" probe --values "${ALL}"
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${FX}/context")" = kind-other ]
+  stub_called "delete namespace"
+  run grep -E '^kubectl ' "${STUB_LOG}"
+  run grep -vE -- '--context=kind-demo |config current-context' <<<"${output}"
+  [ -z "${output}" ] || { echo "${output}"; return 1; }
+}
+
+@test "no current context: it stops before any call to a cluster" {
+  : >"${FX}/context"
+  probe
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"no current kube context"* ]]
+  [ "$(grep -c '^kubectl ' "${STUB_LOG}")" -eq 1 ]
+}
+
+# kubectl's words with a user, a port and a resolved address in them.
+LEAKY='Post "https://someone:pw@cluster.example:6443/api/v1/namespaces": dial tcp 10.9.8.7:6443: connection refused (cluster.example:6443)'
+no_address() {
+  [[ "${output}" == *"<server>"* && "${output}" == *"connection refused"* ]]
+  [[ "${output}" != *6443* && "${output}" != *someone* && "${output}" != *10.9.8.7* ]]
+}
+
+@test "probe: a namespace that cannot be made shows kubectl's error without the address" {
+  echo "${LEAKY}" >"${FX}/create.err"
+  probe
+  [ "${status}" -eq 1 ]
+  row 'not tested' 'network rules'
+  no_address
+}
+
+@test "probe: a namespace that cannot be read at removal shows kubectl's error without the address" {
+  echo "${LEAKY}" >"${FX}/getns.err"
+  probe
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"kubectl --context=kind-demo delete namespace cluster-probe-"* ]]
+  no_address
+}
+
+@test "probe: a token of digits only is still a text in the namespace's label" {
+  stub od 'echo " 12345678"'
+  probe
+  [ "${status}" -eq 0 ]
+  stub_called "delete namespace cluster-probe-12345678"
 }

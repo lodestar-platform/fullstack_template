@@ -101,16 +101,33 @@ val() { yq "($1) // \"\"" "${WORK}/values.yaml"; }
 
 # ---- The cluster -------------------------------------------------------------
 CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
-CONTEXT="${CONTEXT:-none}"
+[[ -n "${CONTEXT}" ]] || die "no current kube context: choose one with kubectl config use-context NAME"
+# Every call from here on goes to that context, also when someone switches the current one meanwhile.
+kubectl() { command kubectl "--context=${CONTEXT}" "$@"; }
 # The server's host only: no user, port or path, and nothing else of the kubeconfig.
 SERVER="$(run_read kubectl config view --minify -o 'jsonpath={.clusters[0].cluster.server}' 2>/dev/null)" || SERVER=""
+SERVER_URL="${SERVER}"
 SERVER="${SERVER#*://}"
 SERVER="${SERVER%%/*}"
+AUTHORITY="${SERVER}"
 SERVER="${SERVER##*@}"
+HOSTPORT="${SERVER}"
 if [[ "${SERVER}" == \[* ]]; then SERVER="${SERVER%%]*}]"; else SERVER="${SERVER%%:*}"; fi
 SERVER="${SERVER:-unknown}"
 printf 'context: %s  server: %s\n' "${CONTEXT}" "${SERVER}"
-require_kube
+require_kube "--context=${CONTEXT}" # it runs kubectl itself, past the function above
+
+# kube_error — kubectl's error from the last call that kept it, on stderr, without the server's address or the user.
+kube_error() {
+  local text part
+  text="$(cat -- "${WORK}/err")"
+  for part in "${SERVER_URL}" "${AUTHORITY}" "${HOSTPORT}" "${SERVER}"; do
+    [[ -z "${part}" || "${part}" == unknown ]] || text="${text//"${part}"/<server>}"
+  done
+  # Also what the name resolved to, any other URL, and a port left beside a replaced host.
+  sed -E 's#[a-zA-Z][a-zA-Z0-9+.-]*://[^/" ]+#<server>#g; s#([0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]+#<server>#g
+    s#\[[0-9a-fA-F:.%]+\]:[0-9]+#<server>#g; s#<server>:[0-9]+#<server>#g; s#User "[^"]*"#User "<user>"#g' <<<"${text}" >&2
+}
 
 # get ARGS... — one kubectl get. Sets OUT and STATE: ok, absent (it does not exist), denied (may not read it)
 # or failed. kubectl's own error is never printed: it can hold the server's address.
@@ -396,13 +413,15 @@ table() {
 # Removes the namespace only when it carries the mark this run gave it.
 remove_probe() {
   local owner
-  owner="$(run_read kubectl "${LIMIT}" get namespace "${PROBE_NS}" --ignore-not-found -o 'jsonpath={.metadata.labels.cluster-probe-run}' </dev/null 2>/dev/null)" || {
-    log_warn "cannot read the namespace ${PROBE_NS}; if it exists: kubectl delete namespace ${PROBE_NS}"
+  owner="$(run_read kubectl "${LIMIT}" get namespace "${PROBE_NS}" --ignore-not-found -o 'jsonpath={.metadata.labels.cluster-probe-run}' </dev/null 2>"${WORK}/err")" || {
+    kube_error
+    log_warn "cannot read the namespace ${PROBE_NS}; if it exists: kubectl --context=${CONTEXT} delete namespace ${PROBE_NS}"
     return 1
   }
   [[ "${owner}" == "${TOKEN}" ]] || return 0
-  kubectl delete namespace "${PROBE_NS}" --wait=true --timeout=180s >&2 || {
-    log_warn "could not remove the namespace: kubectl delete namespace ${PROBE_NS}"
+  kubectl delete namespace "${PROBE_NS}" --wait=true --timeout=180s >&2 2>"${WORK}/err" || {
+    kube_error
+    log_warn "could not remove the namespace: kubectl --context=${CONTEXT} delete namespace ${PROBE_NS}"
     return 1
   }
 }
@@ -514,15 +533,15 @@ metadata:
   name: ${PROBE_NS}
   labels:
     pod-security.kubernetes.io/enforce: restricted
-    cluster-probe-run: ${TOKEN}
+    cluster-probe-run: "${TOKEN}"
 YAML
 then
   try_rules
   remove_probe || removed=1
-elif grep -qi forbidden "${WORK}/err"; then
-  WHY="you may not make a namespace"
 else
   WHY="the namespace could not be made"
+  ! grep -qi forbidden "${WORK}/err" || WHY="you may not make a namespace"
+  kube_error
 fi
 rc=0
 table "${NET}" "${WHY}" || rc=1

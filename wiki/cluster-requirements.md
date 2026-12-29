@@ -7,7 +7,7 @@ make cluster-check DEPLOY_VALUES=charts/app/values.prod.yaml    # reads only
 make cluster-probe DEPLOY_VALUES=charts/app/values.prod.yaml    # asks, then tries the network rules
 ```
 
-Both act on the current kubectl context and name it in their first line, with the server's host. They need `kubectl`, `yq` (`make tools`) and `gh`, signed in.
+Both take the current kubectl context, name it in their first line with the server's host, and stay on it to the end, also when you switch the current context meanwhile. They need `kubectl`, `yq` (`make tools`) and `gh`, signed in.
 
 - **Each row** is `ok`, `missing` or `not tested`, with a reason. "You may not read" is `not tested`, never `missing`.
 - **Needed** rows depend on your values files. `DEPLOY_VALUES` takes one file or several, layered over the chart's defaults. Without it, the defaults are assumed, and the output says so.
