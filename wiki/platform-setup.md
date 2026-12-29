@@ -174,7 +174,7 @@ The setup that creates that project is [GKE §2.4](./gke-cluster-setup.md#24-pro
 
 ### Kubeconfig mode
 
-`DEPLOY_MODE=kubeconfig` replaces the Google login for an environment, for a cluster that isn't GKE. In that environment, set the variable `DEPLOY_MODE` to `kubeconfig`, and the secret `KUBECONFIG_B64` to `base64 < kubeconfig | tr -d '\n'` (a kubeconfig whose user can only act in that environment's namespace). The `GCP_*` and `GKE_*` variables are then unused there. Run the `check` operation to prove it.
+`DEPLOY_MODE=kubeconfig` replaces the Google login for an environment, for a cluster that isn't GKE. Check first that the cluster offers what the chart needs ([What a cluster must offer](./cluster-requirements.md)). In that environment, set the variable `DEPLOY_MODE` to `kubeconfig`, and the secret `KUBECONFIG_B64` to `base64 < kubeconfig | tr -d '\n'` (a kubeconfig whose user can only act in that environment's namespace). The `GCP_*` and `GKE_*` variables are then unused there. Run the `check` operation to prove it.
 
 ### Used by a site repository, not by the template
 

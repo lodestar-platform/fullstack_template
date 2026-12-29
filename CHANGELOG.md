@@ -13,6 +13,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **`make kind-deploy KIND_FRONTEND=none` deploys the API alone** (`scripts/kind-deploy.sh --frontend none`): no frontend image is built or loaded and no frontend Pod runs.
 
+- **What a cluster must offer, and a check for it** ([wiki/cluster-requirements.md](wiki/cluster-requirements.md)). `make cluster-check` reads the cluster of the current context and says `ok`, `missing` or `not tested` for each row. `make cluster-probe` asks, tries the network rules with two Pods in a namespace of its own, and removes it. **When adopting:** nothing to do.
+
 ### Changed
 
 - **`make k8s-deploy` and `make k8s-apply` ask before they write to a cluster that is not local.** The question names the context and the environment. Declined, nothing changes (exit 1). `scripts/e2e.sh` takes `-y`/`--yes`.
