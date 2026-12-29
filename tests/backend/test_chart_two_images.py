@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from tests.backend.test_chart_opt_in_features import ENVS, _docs, helm  # noqa: F401  (fixture)
+from tests.backend.test_chart_production_guard import NEXTJS
 
 STATIC_TIER_PORT = 8081
 APP_COMPONENTS = {"backend", "frontend"}
@@ -15,7 +16,7 @@ APP_COMPONENTS = {"backend", "frontend"}
 
 @pytest.mark.parametrize("env", ENVS)
 def test_the_app_runs_as_backend_and_frontend_only(helm: str, env: str) -> None:  # noqa: F811
-    docs = _docs(helm, env=env)
+    docs = _docs(helm, *NEXTJS, env=env)
     assert [d["metadata"]["name"] for d in docs if "nginx" in d["metadata"]["name"]] == []
     components = {
         d["metadata"]["labels"]["app.kubernetes.io/component"]
@@ -53,7 +54,7 @@ def test_the_edge_sends_every_ui_path_to_the_frontend_and_nothing_to_a_static_po
     mode: str,
 ) -> None:
     selector = ["--set", "edge.namespaceSelector.team=edge"] if mode == "ingress" else []
-    docs = _docs(helm, "--set", f"edge.mode={mode}", *selector, env=env)
+    docs = _docs(helm, *NEXTJS, "--set", f"edge.mode={mode}", *selector, env=env)
     backends = _gateway_backends(docs) if mode == "gateway" else _ingress_backends(docs)
     assert STATIC_TIER_PORT not in {port for _, _, port in backends}
     assert not [b for b in backends if b[1].endswith("-nginx")]
