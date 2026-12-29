@@ -1,3 +1,4 @@
-environment: qa
-deployer:
-  name: your-deployer-qa
+tenant:
+  environment: qa
+  deployer:
+    name: your-deployer-qa

@@ -24,9 +24,22 @@ BANNED = {
 }
 # SHA-256 of the one repository path, the shared CI's, that files under .github/ may name.
 SHARED_CI = "23121eab5f048ccd8a7f1168acb9233c73a513a2f7c21f030293c2816a01c260"
-# The same for the repository of the chart library, in the files that have to name it.
+# The same for the repository of the signed charts, in the files that have to name it.
 CHART_LIBRARY = "2a5c6e15d3851b7eab5ce2fbd7e3caf54e85bbdba4d06442f7c526fbae9a58ee"
-CHART_LIBRARY_FILES = ("project.yaml", "charts/app/Chart.yaml", "charts/app/Chart.lock")
+CHART_LIBRARY_FILES = (
+    "project.yaml",
+    *(
+        f"{folder}/{name}"
+        for folder in (
+            "charts/app",
+            "infra/k8s/bootstrap",
+            "deploy/external-secrets/infisical",
+            "deploy/external-secrets/openbao",
+            "deploy/external-secrets/secret-manager",
+        )
+        for name in ("Chart.yaml", "Chart.lock")
+    ),
+)
 PLAN_ID = re.compile(r"\(L[0-9]+\.[0-9x]+\)")
 SELF = "tests/supply_chain/test_docs_generic_names.py"
 

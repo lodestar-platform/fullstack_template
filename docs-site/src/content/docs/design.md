@@ -80,6 +80,7 @@ replace it on purpose.
 | [Helm for deploys](../../../../wiki/adr/0034-helm-4.md) | Helm 4 is the current line, and the chart tools were checked against it first. |
 | [Kind as the local cluster](../../../../wiki/adr/0035-kind-default-local-cluster.md) | A local cluster unlike CI's finds different bugs, so both use kind. |
 | [Two monitoring flavours](../../../../wiki/adr/0036-two-monitoring-flavours.md) | One set of rules serves both stacks, so GKE needs no Prometheus Operator. |
+| [The chart from signed libraries](../../../../wiki/adr/0053-chart-from-signed-libraries.md) | Copied templates made every fix a manual merge in each project, so the standard objects come from a signed library package. |
 | [One hostname per environment](../../../../wiki/adr/0042-one-hostname-per-environment.md) | One origin avoids cross-origin rules, and fewer hosts mean fewer DNS records and Access applications. |
 
 ### The supply chain and the release

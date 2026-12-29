@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from tests.backend.test_chart_production_guard import CHART, IDENTITY, find_helm, require_helm
+from tests.utils.chart_library import merged_values
 
 ROOT = Path(__file__).resolve().parents[2]
 DIR = ROOT / "deploy" / "cloudflared"
@@ -32,7 +33,7 @@ def test_the_image_is_pinned_by_digest() -> None:
 
 
 def test_the_namespace_is_the_one_the_chart_admits_in_tunnel_mode() -> None:
-    values = yaml.safe_load((ROOT / "charts" / "app" / "values.yaml").read_text("utf-8"))
+    values = merged_values()
     assert values["edge"]["namespaceSelector"] == {}, (
         "the chart's default selector is the cloudflared namespace"
     )

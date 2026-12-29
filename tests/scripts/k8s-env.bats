@@ -54,6 +54,11 @@ if [[ -n "${STUB_UPGRADE_WAIT-}" && "$1" == upgrade ]]; then
 fi
 # The bootstrap's render.
 [[ "$1 $2" != "template bootstrap" ]] || echo "kind: Namespace # rendered"
+# The app chart renders whole: the bootstrap picks the app's Role, RoleBinding and, for preview, ServiceAccount.
+if [[ "$1" == template && "$2" != bootstrap ]]; then
+  printf -- '---\nkind: %s\nmetadata:\n  name: %s\n' Role x-role ServiceAccount x RoleBinding x-binding
+  printf 'subjects:\n  - kind: ServiceAccount\n    name: x\n'
+fi
 if [[ "$1" == history ]]; then
   [[ -z "${STUB_GET_FAIL-}" ]] || { echo "Error: Kubernetes cluster unreachable" >&2; exit 1; }
   [[ -n "${STUB_MANIFEST-}" ]] || { echo "Error: release: not found" >&2; exit 1; }
@@ -125,14 +130,14 @@ refused_unseen() {
   # The render and the apply are one pipeline, so only the install has to come after both.
   ((boot < upgrade && applied < upgrade))
   grep -qx "stdin: kind: Namespace # rendered" "${LOG}"
-  grep "^helm template bootstrap" "${LOG}" | grep -q "values.qa.yaml --set-string release=svc --set-string namespace=svc-qa"
+  grep "^helm template bootstrap" "${LOG}" | grep -q "values.qa.yaml --set-string tenant.release=svc --set-string tenant.namespace=svc-qa"
   run ! grep -q -- "--create-namespace" "${LOG}"
 }
 
 @test "an explicit namespace reaches the bootstrap and the chart alike" {
   run bash "${SCRIPT}" apply --env dev --namespace team-a --no-wait
   [ "${status}" -eq 0 ]
-  grep "^helm template bootstrap" "${LOG}" | grep -q -- "--set-string namespace=team-a"
+  grep "^helm template bootstrap" "${LOG}" | grep -q -- "--set-string tenant.namespace=team-a"
   grep "^helm upgrade" "${LOG}" | grep -q -- "-n team-a"
 }
 

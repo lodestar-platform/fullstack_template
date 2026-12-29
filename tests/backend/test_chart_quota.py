@@ -132,7 +132,7 @@ def test_the_preview_quota_covers_its_releases_at_the_preview_values_with_headro
     turned on: what a pull request turns on beyond that, the quota refuses). It is sized for
     quotaReleases of them."""
     worst = worst_case(render(helm, "values.preview.yaml"))
-    boot = yaml.safe_load((BOOTSTRAP / "values.preview.yaml").read_text())
+    boot = yaml.safe_load((BOOTSTRAP / "values.preview.yaml").read_text())["tenant"]
     releases = boot["quotaReleases"]
     assert releases > 1
     hard = _one(bootstrap(helm, "preview"), "ResourceQuota", f"{PROJECT_NAME}-preview")
@@ -175,7 +175,8 @@ def test_the_preview_database_quota_holds_its_releases_and_refuses_one_more(helm
     need = database_need(render(helm, "values.preview.yaml"))
     assert need["pods"] == 1
     assert need["persistentvolumeclaims"] == 1
-    releases = yaml.safe_load((BOOTSTRAP / "values.preview.yaml").read_text())["quotaReleases"]
+    preview = yaml.safe_load((BOOTSTRAP / "values.preview.yaml").read_text())["tenant"]
+    releases = preview["quotaReleases"]
     docs = bootstrap(helm, "preview")
     hard = _one(docs, "ResourceQuota", f"{PROJECT_NAME}-preview-db")["spec"]["hard"]
     assert set(hard) == set(need), "every resource a database uses is capped"

@@ -44,6 +44,10 @@ metadata:
           mountPath: /run/secrets/app
 YAML
   export MANIFEST
+  # What the real k8s-bootstrap.sh picks from the app chart's render, which a stub helm prints after $MANIFEST.
+  export RBAC="${BATS_TEST_TMPDIR}/rbac.yaml"
+  printf -- '---\nkind: %s\nmetadata:\n  name: %s\n' Role x-role ServiceAccount x RoleBinding x-binding >"${RBAC}"
+  printf 'subjects:\n  - kind: ServiceAccount\n    name: x\n' >>"${RBAC}"
   # yq: the env's values file. STUB_PG (default true) is postgresql.enabled; STUB_PW (default pw) the db password.
   # The Secret filter of render (a call naming "Secret") passes stdin through unless STUB_YQ_REAL (the real yq) or STUB_YQ_FAIL.
   stub yq '[[ -z "${STUB_YQ_FAIL:-}" ]] || { echo "yq: boom" >&2; exit 1; }
@@ -570,7 +574,8 @@ fake_charts() {
 
 @test "deploy --env preview runs through the real k8s-env.sh, then verifies" {
   # helm has no such release yet; kubectl reads all of the bootstrap it is piped; yq is the real one
-  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" template "*|*" get manifest "*) cat "$MANIFEST" ;; esac'
+  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" template "*|*" get manifest "*) cat "$MANIFEST" ;; esac
+[[ "$1" != template || "$2" == bootstrap ]] || cat "$RBAC"'
   stub yq 'exec "$REAL_YQ" "$@"'
   mv "${STUB_BIN}/kubectl" "${STUB_BIN}/kubectl.healthy"
   stub kubectl 'case "$*" in "apply -f -") cat >/dev/null ;; *) exec "${0}.healthy" "$@" ;; esac'
@@ -584,14 +589,15 @@ fake_charts() {
 }
 
 @test "deploy -n NS through the real k8s-env.sh: helm, the bootstrap and verify all use NS and NS-db" {
-  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" template "*|*" get manifest "*) cat "$MANIFEST" ;; esac'
+  stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" template "*|*" get manifest "*) cat "$MANIFEST" ;; esac
+[[ "$1" != template || "$2" == bootstrap ]] || cat "$RBAC"'
   stub yq 'exec "$REAL_YQ" "$@"'
   mv "${STUB_BIN}/kubectl" "${STUB_BIN}/kubectl.healthy"
   stub kubectl 'case "$*" in "apply -f -") cat >/dev/null ;; *) exec "${0}.healthy" "$@" ;; esac'
   run bash "${SCRIPT}" deploy --env dev -n ns1
   [ "${status}" -eq 0 ]
   grep -E "^helm upgrade --install demo .* -n ns1( |$)" "${STUB_LOG}"
-  grep -E "^helm template bootstrap " "${STUB_LOG}" | grep -qF -- "--set-string namespace=ns1"
+  grep -E "^helm template bootstrap " "${STUB_LOG}" | grep -qF -- "--set-string tenant.namespace=ns1"
   stub_called "get secret -n ns1-db demo-db-credentials"
   stub_called "get deploy,rs -n ns1"
   run ! grep -E "^kubectl .*demo-dev" "${STUB_LOG}"
@@ -1240,7 +1246,8 @@ ACTIONS=(deploy render all verify "deploy --dry-run" "all --dry-run")
   # helm keeps what it reads from a /dev/fd file; there is no such release yet
   stub helm 'case " $* " in *" history "*) echo "Error: release: not found" >&2; exit 1 ;; *" get manifest "*) cat "$MANIFEST"; exit ;; esac
 for a in "$@"; do case "$a" in /dev/fd/*|/proc/self/fd/*) cat "$a" >> "$STUB_LOG.piped" ;; esac; done
-[[ "$1" != template ]] || cat "$MANIFEST"'
+[[ "$1" != template ]] || cat "$MANIFEST"
+[[ "$1" != template || "$2" == bootstrap ]] || cat "$RBAC"'
   # the real yq, except for render's Secret filter: $MANIFEST is not whole YAML
   stub yq 'case "$*" in *checksum/secret*) cat ;; *) exec "$REAL_YQ" "$@" ;; esac'
   mv "${STUB_BIN}/kubectl" "${STUB_BIN}/kubectl.healthy"

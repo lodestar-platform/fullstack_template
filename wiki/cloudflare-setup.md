@@ -662,7 +662,7 @@ source ~/cloudflare-setup.env
 if gke_load; then
   kubectl apply -f deploy/cloudflared/namespace.yaml
   kubectl apply -f deploy/cloudflared/priorityclass.yaml
-  kubectl -n cloudflared apply -f deploy/external-secrets/secretstore-secret-manager.yaml
+  helm template deploy/external-secrets/secret-manager | kubectl -n cloudflared apply -f -
   kubectl apply -f deploy/cloudflared/externalsecret.yaml
   kubectl -n cloudflared wait --for=condition=Ready externalsecret/tunnel-token --timeout=120s
   kubectl -n cloudflared get secret tunnel-token

@@ -1,0 +1,9 @@
+# The SecretStore of one namespace for Infisical (wiki/security.md). An admin applies it:
+# helm template deploy/external-secrets/infisical | kubectl apply -n <namespace> -f -
+apiVersion: v2
+name: infisical
+description: The connection of a namespace to Infisical.
+type: application
+version: 0.1.0
+dependencies:
+  - {name: secret-store, version: 1.0.0, repository: "oci://ghcr.io/lodestar-platform/charts"}

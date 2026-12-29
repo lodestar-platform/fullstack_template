@@ -29,7 +29,7 @@ IDENTITY_FILES = {
     "charts/app/values.preview.yaml": "the previews' environment: images, registry, host, account",
     "charts/app/values.prod.yaml": "production: images, registry, hosts, runbook link",
     "charts/app/values.cluster.yaml.example": "the start of the adopter's own environment file",
-    "deploy/external-secrets/secretstore-openbao.yaml": "the store's role is the namespace's name",
+    "deploy/external-secrets/openbao/values.yaml": "the store's role is the namespace's name",
     "docs-site/site.json": "the repository the docs site links and is published under",
     "README.md": "the badge URLs of the project's repository",
     "SECURITY.md": "the private reporting link of the project's repository",

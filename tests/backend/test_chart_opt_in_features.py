@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.utils.chart_library import merged_values
 
 ENDPOINT = "http://collector.monitoring.svc:4318"
 ENVS = ["dev", "qa", "local", "prod"]
@@ -142,7 +143,7 @@ class TestExtraEgress:
         assert egress[-1]["to"] == [{"ipBlock": {"cidr": "10.20.0.0/24"}}]
 
     def test_the_default_is_an_empty_list(self) -> None:
-        values = yaml.safe_load((CHART / "values.yaml").read_text("utf-8"))
+        values = merged_values()
         assert values["backend"]["networkPolicy"]["extraEgress"] == []
 
     def test_it_must_be_a_list(self, helm: str) -> None:

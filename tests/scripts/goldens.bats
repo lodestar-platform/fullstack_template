@@ -100,17 +100,19 @@ own_tree() {
   [ -z "$(LC_ALL=C comm -23 "${GOLD}/tools-list-names.txt" <(printf '%s\n' "${names}"))" ]
 }
 
-# k8s-bootstrap.sh prints what helm renders; here helm is a recorder, so the golden is the argument list
-# the script builds, in order, with the checkout path replaced.
+# k8s-bootstrap.sh prints what helm renders; here helm is a recorder that answers with the objects the script picks,
+# so the golden is the argument list the script builds, in order, with the checkout path replaced.
 bootstrap_golden() {
   command -v yq >/dev/null || {
     echo "yq not found: run make tools (scripts/tools.sh install yq)" >&2; return 1
   }
-  stub helm 'echo "== helm $*"'
+  stub helm 'echo "== helm $*" >>"$BATS_TEST_TMPDIR/args"
+for o in Role:x-role RoleBinding:x-binding; do printf -- "---\nkind: %s\nmetadata:\n  name: %s\n" "${o%:*}" "${o#*:}"; done'
   run --separate-stderr bash "${REPO_ROOT}/scripts/k8s-bootstrap.sh" "$@"
   [ "${status}" -eq 0 ]
   [ -z "${stderr}" ]
-  output="$(printf '%s' "${output}" | sed "s|${REPO_ROOT}|<root>|g")"
+  [[ "${output}" == *"kind: Role"*"kind: RoleBinding"* ]]
+  output="$(sed "s|${REPO_ROOT}|<root>|g" "${BATS_TEST_TMPDIR}/args")"
 }
 
 @test "golden: k8s-bootstrap.sh dev" {

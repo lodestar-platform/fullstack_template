@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.utils.chart_library import library_file, library_files
 
 pytestmark = pytest.mark.skipif(find_helm() is None and not os.environ.get("CI"), reason="no helm")
 
@@ -35,7 +36,8 @@ def test_the_chart_ships_no_log_collector_tier() -> None:
     assert "DaemonSet" not in kinds
     assert not [d for d in _docs() if "logging" in d["metadata"]["name"]]
     assert not list(CHART.glob("templates/*logging*"))
-    values = (CHART / "values.yaml").read_text()
+    assert not [name for name in library_files() if "logging" in name]
+    values = (CHART / "values.yaml").read_text() + library_file("values.yaml")
     assert "Suffix: logging" not in values
     assert "fluentd" not in values.lower()
 

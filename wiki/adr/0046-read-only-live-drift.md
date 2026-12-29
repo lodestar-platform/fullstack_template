@@ -76,4 +76,4 @@ weekly re-scan uses) with the live objects:
 - [CI/CD: Live drift](../ci-cd.md#live-drift)
 - [GKE cluster setup: the live-drift identity](../gke-cluster-setup.md#126-optional-the-live-drift-identity)
 - [`scripts/ci/drift-render.sh`](../../scripts/ci/drift-render.sh), [`scripts/drift_collect.py`](../../scripts/drift_collect.py),
-  [`scripts/drift_report.py`](../../scripts/drift_report.py), [`infra/k8s/bootstrap/templates/drift-rbac.yaml`](../../infra/k8s/bootstrap/templates/drift-rbac.yaml)
+  [`scripts/drift_report.py`](../../scripts/drift_report.py), the drift Role of the chart `tenant` ([`infra/k8s/bootstrap`](../../infra/k8s/bootstrap/Chart.yaml))

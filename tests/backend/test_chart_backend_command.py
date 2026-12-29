@@ -7,9 +7,8 @@ import os
 import subprocess
 from typing import Any
 
-import yaml
-
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.utils.chart_library import one
 
 
 def _backend_container() -> dict[str, Any]:
@@ -22,14 +21,14 @@ def _backend_container() -> dict[str, Any]:
             str(CHART),
             "-f",
             str(CHART / "values.dev.yaml"),
-            "-s",
-            "templates/backend-deployment.yaml",
         ],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    containers: list[dict[str, Any]] = yaml.safe_load(out)["spec"]["template"]["spec"]["containers"]
+    containers: list[dict[str, Any]] = one(out, "Deployment", "svc-backend")["spec"]["template"][
+        "spec"
+    ]["containers"]
     return next(c for c in containers if c["name"] == "backend")
 
 

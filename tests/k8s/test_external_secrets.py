@@ -14,8 +14,8 @@ a file. OpenBao's dev server also writes its root token to its own container log
 may print that log (the failure dump prints the operator's). OpenBao gets Kubernetes auth with one
 role and policy per namespace, app-<namespace>, bound to that namespace only: the app namespace's
 reads its environment's path, the database namespace's only its db-password; each namespace gets
-the store deploy/external-secrets/secretstore-openbao.yaml (its role's namespace replaced, and,
-since dev mode serves http, the server's scheme, without the CA). The release (``RELEASE`` in
+the store of the chart deploy/external-secrets/openbao (values: its role and, since dev mode serves
+http, the server's address, without the CA). The release (``RELEASE`` in
 ``NAMESPACE`` and its database namespace, bootstrapped as cluster admin, deployed as the
 bootstrap's deployer with values.local.yaml and the kind job's images) turns
 ``secrets.externalSecret`` on with only the store values set to OpenBao. A namespace of another
@@ -55,9 +55,11 @@ from tests.k8s._kube import (
 from tests.k8s._kube import NAMESPACE as MAIN_NAMESPACE
 from tests.k8s._kube import RELEASE as MAIN_RELEASE
 from tests.supply_chain._pins import pin
+from tests.utils.chart_library import merged_values
+from tests.utils.secret_store import OPENBAO_NAMESPACE, OPENBAO_SERVICE, openbao_dev_values
 
 CHART = ROOT / "charts" / "app"
-VALUES = yaml.safe_load((CHART / "values.yaml").read_text())
+VALUES = merged_values()
 STORES = ROOT / "deploy" / "external-secrets"
 OPERATOR_VALUES = STORES / "external-secrets-values.yaml"
 RELEASE = "myservice-eso"
@@ -68,14 +70,12 @@ DB_NAMESPACE = f"{NAMESPACE}-db"
 OTHER = "fst-eso-other"  # another environment's namespace
 OPERATOR_NAMESPACE = "fst-external-secrets"
 OPERATOR_RELEASE = "external-secrets"
-OPENBAO_NAMESPACE = "openbao"  # as in the server name of the store file
 OPENBAO = "openbao"
-OPENBAO_SERVICE = "openbao-active"
 # The ClusterRoleBinding OpenBao reviews tokens with.
 TOKEN_REVIEW = "fst-openbao-token-review"  # noqa: S105 - a name, not a password
 # renovate: image=ghcr.io/openbao/openbao  # noqa: ERA001 - an annotation, not code
 OPENBAO_TAG = "2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f"
-STORE = "openbao"  # the store's name in deploy/external-secrets/secretstore-openbao.yaml
+STORE = "openbao"  # the store's name in the chart deploy/external-secrets/openbao
 CLUSTER_STORE = "fst-cluster-store"
 SKIP_WAIT = 30  # seconds a synced ExternalSecret would have needed (a few) to show it
 SERVICE = "myservice"
@@ -189,21 +189,13 @@ def _policy(path: str) -> str:
 
 
 def _store(namespace: str) -> str:
-    """deploy/external-secrets/secretstore-openbao.yaml for one namespace: its role, and http
+    """The render of the chart deploy/external-secrets/openbao for one namespace: its role, and http
     without the CA (OpenBao's dev mode serves http)."""
-    docs = [d for d in yaml.safe_load_all((STORES / "secretstore-openbao.yaml").read_text()) if d]
+    values = json.dumps(openbao_dev_values(namespace))
+    render = _run([_tool("helm"), "template", str(STORES / "openbao"), "-f", "-"], values)
+    docs = [d for d in yaml.safe_load_all(render) if d]
     store = next(d for d in docs if d["kind"] == "SecretStore")
     assert store["metadata"]["name"] == STORE, store["metadata"]
-    vault = store["spec"]["provider"]["vault"]
-    server = f"https://{OPENBAO_SERVICE}.{OPENBAO_NAMESPACE}.svc:8200"
-    assert vault["server"] == server, vault["server"]
-    vault["server"] = server.replace("https://", "http://")
-    vault.pop("caProvider")
-    auth = vault["auth"]["kubernetes"]
-    role = auth["role"]  # app-<service>-<env>
-    assert role.startswith("app-"), role
-    assert role.endswith("-dev"), role
-    auth["role"] = f"app-{namespace}"
     return json.dumps({"apiVersion": "v1", "kind": "List", "items": docs})
 
 

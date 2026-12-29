@@ -6,18 +6,15 @@ release:
 values:
   - ../ci/identity.yaml
 templates:
-  - serviceaccount.yaml
-  - db-network-policy.yaml
-  - namespace-app.yaml
-  - validate-values.yaml
+  - app.yaml
 tests:
   - it: renders the ServiceAccount by default
-    template: serviceaccount.yaml
+    documentSelector: {path: kind, value: ServiceAccount}
     asserts:
-      - hasDocuments: {count: 1}
+      - hasDocuments: {count: 1, filterAware: true}
       - equal: {path: metadata.name, value: svc-pr-7}
   - it: the preview values name the account the releases of the namespace share, not the release
-    template: serviceaccount.yaml
+    documentSelector: {path: kind, value: ServiceAccount}
     values: [../values.preview.yaml]
     set: {serviceAccount: {create: true}}
     asserts:
@@ -25,37 +22,37 @@ tests:
       - matchRegex: {path: metadata.name, pattern: '^[a-z][a-z0-9-]*$'}
       - notMatchRegex: {path: metadata.name, pattern: '-pr-7$'}
   - it: serviceAccount.create false renders none (the preview namespace's releases share the bootstrap's)
-    template: serviceaccount.yaml
+    documentSelector: {path: kind, value: ServiceAccount, matchMany: true, skipEmptyTemplates: true}
     values: [../values.preview.yaml]
     asserts:
-      - hasDocuments: {count: 0}
+      - hasDocuments: {count: 0, filterAware: true}
+      # The render is there: the absence above is not an empty one.
+      - containsDocument: {kind: Deployment, apiVersion: apps/v1, any: true}
+        documentSelector: {path: kind, value: Deployment, matchMany: true}
   - it: the database admits the app-ns tier by default
-    template: db-network-policy.yaml
-    documentSelector: {path: spec.policyTypes, value: [Ingress]}
+    documentSelector: {path: '$[?(@.kind == "NetworkPolicy" && @.metadata.name == "svc-pr-7-postgresql-access")]'}
     asserts:
       - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
       - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
   - it: a preview's database admits only the preview tier, never another environment's app namespace
-    template: db-network-policy.yaml
     values: [../values.preview.yaml]
-    documentSelector: {path: spec.policyTypes, value: [Ingress]}
+    documentSelector: {path: '$[?(@.kind == "NetworkPolicy" && @.metadata.name == "svc-pr-7-postgresql-access")]'}
     asserts:
       - equal: {path: metadata.namespace, value: svc-preview-db}
       - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: preview-app}}
       - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {tier: preview-app}}
   - it: the chart's own app namespace (namespaces.create) carries the same tier
-    template: namespace-app.yaml
+    documentSelector: {path: '$[?(@.kind == "Namespace" && @.metadata.name == "svc-preview")]'}
     values: [../values.preview.yaml]
     set: {namespaces: {create: true}}
     asserts:
       - equal: {path: metadata.labels.tier, value: preview-app}
   - it: the app namespace keeps app-ns by default
-    template: namespace-app.yaml
+    documentSelector: {path: '$[?(@.kind == "Namespace" && @.metadata.name == "svc-preview")]'}
     set: {namespaces: {create: true}}
     asserts:
       - equal: {path: metadata.labels.tier, value: app-ns}
   - it: fullnameOverride is refused in a preview, whose releases share one namespace
-    template: validate-values.yaml
     values: [../values.preview.yaml]
     set: {fullnameOverride: fixed}
     asserts:

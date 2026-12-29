@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.utils.chart_library import library_files
 from tests.utils.template_tree import HAS_ASTRO
 
 pytestmark = pytest.mark.tree_wide
@@ -259,7 +260,8 @@ def missing_paths(named: set[str], known: set[str]) -> set[str]:
 
 def test_every_repo_path_the_docs_name_in_code_exists() -> None:
     tracked = _tracked()
-    known = _known(tracked)
+    # The library's files are in the chart's committed package; docs name them app-lib/<path>.
+    known = _known(tracked + [f"app-lib/{name}" for name in library_files()])
     top = {n.split("/")[0] for n in tracked if "/" in n}
     named = {p: code_paths(p.read_text("utf-8"), top) for p in _docs()}
     assert {"scripts/k8s-bootstrap.sh", ".github/workflows/ci.yml"} <= set().union(*named.values())

@@ -18,6 +18,7 @@ import yaml
 
 from app.backend import serve
 from tests.backend.test_chart_production_guard import CHART, IDENTITY, ROOT, find_helm, require_helm
+from tests.utils.chart_library import merged_values
 
 
 def _backend_keepalive() -> int:
@@ -25,17 +26,14 @@ def _backend_keepalive() -> int:
     return int(serve.build_options({})["timeout_keep_alive"])
 
 
-def _load(name: str) -> dict[str, Any]:
-    return yaml.safe_load((CHART / name).read_text(encoding="utf-8")) or {}
+def _values(env: str | None = None) -> dict[str, Any]:
+    """The chart's defaults, with the override in values.<env>.yaml."""
+    return merged_values(*([f"values.{env}.yaml"] if env else []))
 
 
 def _gateway_idle(env: str | None = None) -> int:
-    """The Envoy upstream idle timeout: values.yaml, or the override in values.<env>.yaml."""
-    waf = {
-        **_load("values.yaml")["waf"],
-        **(_load(f"values.{env}.yaml").get("waf", {}) if env else {}),
-    }
-    idle = waf["upstreamIdleTimeoutSeconds"]
+    """The Envoy upstream idle timeout."""
+    idle = _values(env)["waf"]["upstreamIdleTimeoutSeconds"]
     assert isinstance(idle, int)
     return idle
 
@@ -49,17 +47,14 @@ def test_the_gateway_idle_timeout_is_shorter_than_the_backend_keep_alive(env: st
 @pytest.mark.parametrize("env", [None, "dev", "qa", "prod", "local"])
 def test_the_backend_keep_alive_is_above_googles_fixed_600_seconds(env: str | None) -> None:
     """Google's load balancer may send straight to the backend Service; it reuses for 600 s."""
-    config = {
-        **_load("values.yaml")["config"],
-        **(_load(f"values.{env}.yaml").get("config", {}) if env else {}),
-    }
+    config = _values(env)["config"]
     assert int(config.get("BACKEND_KEEPALIVE_TIMEOUT", _backend_keepalive())) > 600  # noqa: PLR2004
 
 
 @pytest.mark.parametrize("env", ["dev", "qa", "prod", "local"])
 def test_no_environment_sets_a_keep_alive_below_the_gateway_timeout(env: str) -> None:
     """A BACKEND_KEEPALIVE_TIMEOUT in any values file still has to clear the gateway's."""
-    config = {**_load("values.yaml")["config"], **_load(f"values.{env}.yaml").get("config", {})}
+    config = _values(env)["config"]
     assert int(config.get("BACKEND_KEEPALIVE_TIMEOUT", _backend_keepalive())) > _gateway_idle(env)
 
 
@@ -208,7 +203,7 @@ def _directives(config: dict[str, Any]) -> list[str]:
 
 def test_crs_allows_the_configured_methods_between_its_setup_and_its_rules() -> None:
     directives = _directives(_envoy_config())
-    methods = " ".join(_load("values.yaml")["waf"]["allowedMethods"])
+    methods = " ".join(_values()["waf"]["allowedMethods"])
     setvar = f"setvar:'tx.allowed_methods={methods}'"
     action = f'SecAction "id:900200,phase:1,pass,t:none,nolog,{setvar}"'
     setup = directives.index("Include @crs-setup-conf")
@@ -221,7 +216,7 @@ def test_the_waf_allows_exactly_the_apis_methods_plus_head_and_options() -> None
         (ROOT / "frontend-nextjs" / "lib" / "api" / "openapi.json").read_text("utf-8")
     )
     served = {m.upper() for path in spec["paths"].values() for m in path}
-    allowed = _load("values.yaml")["waf"]["allowedMethods"]
+    allowed = _values()["waf"]["allowedMethods"]
     assert len(allowed) == len(set(allowed))
     assert set(allowed) == served | {"HEAD", "OPTIONS"}
     assert not {"TRACE", "CONNECT"} & set(allowed)

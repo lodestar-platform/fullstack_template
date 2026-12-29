@@ -12,14 +12,15 @@ import pytest
 import yaml
 
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.utils.chart_library import library_file, one
 
 RELEASE = "svc"
 FULLNAME = "svc"
 
 
-def _render(template: str, env: str = "dev", *extra: str, release: str = RELEASE) -> dict[str, Any]:
+def _template(env: str, *extra: str, release: str = RELEASE) -> str:
     helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
-    out = subprocess.run(
+    return subprocess.run(
         [
             helm,
             "template",
@@ -29,40 +30,30 @@ def _render(template: str, env: str = "dev", *extra: str, release: str = RELEASE
             "team-ns",
             "-f",
             str(CHART / f"values.{env}.yaml"),
-            "-s",
-            f"templates/{template}",
             *extra,
         ],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    doc: dict[str, Any] = yaml.safe_load(out)
-    return doc
+
+
+def _render(kind: str, name: str, env: str = "dev", *extra: str) -> dict[str, Any]:
+    return one(_template(env, *extra), kind, name)
 
 
 def _job(env: str = "dev", *extra: str, release: str = RELEASE) -> dict[str, Any]:
-    helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
-    out = subprocess.run(
+    """The migration Job: the one Job with that component label."""
+    docs = yaml.safe_load_all(_template(env, *extra, release=release))
+    return one(
         [
-            helm,
-            "template",
-            release,
-            str(CHART),
-            "-n",
-            "team-ns",
-            "-f",
-            str(CHART / f"values.{env}.yaml"),
-            "-s",
-            "templates/migration-job.yaml",
-            *extra,
+            d
+            for d in docs
+            if d
+            and d["metadata"].get("labels", {}).get("app.kubernetes.io/component") == "migration"
         ],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    job: dict[str, Any] = yaml.safe_load(out)
-    return job
+        "Job",
+    )
 
 
 @pytest.mark.parametrize("env", ["dev", "qa", "local", "prod"])
@@ -74,7 +65,7 @@ def test_the_job_is_not_a_helm_hook(env: str) -> None:
 def test_the_job_name_carries_the_release_revision() -> None:
     """A Job spec is immutable, so each revision needs its own Job."""
     assert _job()["metadata"]["name"] == f"{FULLNAME}-migrate-r1"
-    helpers = (CHART / "templates" / "_helpers.tpl").read_text(encoding="utf-8")
+    helpers = library_file("templates/_helpers.tpl")
     assert ".Release.Revision" in helpers
 
 
@@ -164,9 +155,9 @@ def test_a_release_named_like_the_chart_gives_the_documented_job_name() -> None:
 
 def test_notes_use_the_same_name_helper_as_the_job() -> None:
     notes = (CHART / "templates" / "NOTES.txt").read_text(encoding="utf-8")
-    job = (CHART / "templates" / "migration-job.yaml").read_text(encoding="utf-8")
-    assert 'include "chart.migrationJobName"' in notes
-    assert 'include "chart.migrationJobName"' in job
+    job = library_file("templates/_migration-job.tpl")
+    assert 'include "app-lib.migrationJobName"' in notes
+    assert 'include "app-lib.migrationJobName"' in job
 
 
 CA = (
@@ -179,8 +170,8 @@ CA_PATH = "/etc/db-ca/ca.pem"
 
 
 def _workloads(*extra: str) -> dict[str, dict[str, Any]]:
-    dep = _render("backend-deployment.yaml", "dev", *extra)["spec"]["template"]["spec"]
-    job = _render("migration-job.yaml", "dev", *extra)["spec"]["template"]["spec"]
+    dep = _render("Deployment", "svc-backend", "dev", *extra)["spec"]["template"]["spec"]
+    job = _job("dev", *extra)["spec"]["template"]["spec"]
     return {"backend": dep, "migration": job}
 
 
@@ -274,7 +265,7 @@ def test_each_database_value_in_the_job_equals_the_configmaps(
     env: str, extra: tuple[str, ...]
 ) -> None:
     """One source, two renderings: the Job's DB_* values are the ConfigMap's for the same input."""
-    config = _render("configmap.yaml", env, *extra)["data"]
+    config = _render("ConfigMap", "svc-config", env, *extra)["data"]
     pod = _job(env, *extra)["spec"]["template"]["spec"]
     for container in ("wait-for-db", "migrate"):
         found = _job_env(pod, container)

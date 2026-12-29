@@ -78,7 +78,10 @@ EOF2
 environment: local
 # one
 # two
+config:
+  ENV: development
 EOF2
+  put .release-please-manifest.json <<<'{".": "4.9.0"}'
   put src/your_service_name/backend/settings.py <<<'SETTINGS = "of the old release, long enough to be followed"'
   put scripts/k8s-env.sh <<'STUB'
 #!/usr/bin/env bash
@@ -130,8 +133,21 @@ STUB
 echo "name: myservice" >project.yaml
 echo v5.0.0 >.template-version
 STUB
+  put .release-please-manifest.json <<<'{".": "7.0.0"}'
   git -C "${R}" add -A
   git -C "${R}" commit -qm new
+}
+
+# The 7.x releases and after them a thin chart at HEAD: v7.1.0 is the last with the full one.
+sevens_then_thin() {
+  git -C "${R}" tag v7.0.0
+  put charts/app/values.cluster.yaml.example <<<"# of 7.1.0"
+  git -C "${R}" add -A
+  git -C "${R}" commit -qm seven-one
+  git -C "${R}" tag v7.1.0
+  put charts/app/charts/app-lib-0.0.0.tgz <<<"stand-in"
+  git -C "${R}" add -A
+  git -C "${R}" commit -qm thin
 }
 
 stubs() {
@@ -247,6 +263,33 @@ hang_end() {
   grep -qx 'db-backup myservice' "${LOG}"
   grep -q '^helm .* rollback myservice -n myservice-local' "${LOG}"
   grep -q '^kubectl .* delete namespace myservice-production myservice-production-db' "${LOG}"
+}
+
+@test "without --old the proof starts at the newest 7.x tag and runs part 1 alone" {
+  sevens_then_thin
+  proof proof
+  echo "${output}" "${stderr}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"==> adopt $(git -C "${R}" rev-parse v7.1.0 | cut -c1-12) as myservice"* ]]
+  [[ "${output}" == *"the same rows after the second upgrade"* ]]
+  [[ "${output}" == *"done: "* ]]
+  run ! grep -qE 'db-backup|k8s-env .* shop ' "${LOG}"
+  own_cluster_removed
+}
+
+@test "without a 7.x tag and without --old the proof stops before any call" {
+  proof proof
+  [ "${status}" -eq 2 ]
+  [[ "${stderr}" == *"no 7.x tag here"* ]]
+  [ ! -s "${LOG}" ]
+}
+
+@test "an older start than 7.0.0 for a thin chart stops with upgrade-merge's refusal, before a cluster" {
+  sevens_then_thin
+  proof proof --old "${OLD}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"older than 7.0.0: nothing was changed"* ]]
+  run ! grep -q '^kind create' "${LOG}"
 }
 
 @test "a row whose content changed in the upgrade fails the run, though the count is the same" {

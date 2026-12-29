@@ -394,7 +394,7 @@ not API: it is not in the OpenAPI document, takes no authentication (browsers se
   (the page's policy and URLs: `data:`, `http://...`) as XSS and SSRF, so with the WAF on every report
   was a 403. With `cspReporting.enabled` a `POST` to the report route whose `Content-Type` is one of
   those two (rule 900221 checks the path, the method and the type) gets exactly those two as its
-  allowed content types and its body uninspected (`templates/waf-proxy.yaml`); the URI, the query and
+  allowed content types and its body uninspected (`app-lib/templates/_waf-proxy.tpl`); the URI, the query and
   the headers stay inspected, and any other method, type or path is inspected as everywhere, so a
   removed 920420 (`extraDirectives`) does not widen it. The backend reads the body as hostile input
   (above).
@@ -754,7 +754,7 @@ securityContext:
 ### RBAC
 
 Minimal permissions via ServiceAccount, Role, and RoleBinding
-([`templates/rbac.yaml`](../charts/app/templates/rbac.yaml), applied by the admin
+([`app-lib/templates/_rbac.tpl`](../charts/app/Chart.yaml), applied by the admin
 bootstrap). The Role grants no Secrets: the kubelet mounts the Secret volumes the Pods name (and resolves any `secretKeyRef`) itself.
 
 ```yaml
@@ -791,7 +791,7 @@ operational steps in
 - **WAF — Coraza (runtime).** An in-cluster **Coraza** proxy (Go, CNCF) runs as an
   Envoy wasm plugin with the **OWASP Core Rule Set**, fronting the API surface
   (`/api`) and filtering requests live. It is rendered by
-  the Helm chart (`charts/app/templates/waf-proxy.yaml`) and is
+  the Helm chart (`app-lib/templates/_waf-proxy.tpl`) and is
   **off by default** (`waf.enabled: false`) — no side effect until you enable it.
   The frontend's pages bypass it (they are not an injection target); with the WAF on, the
   frontend's same-origin API proxy and server-side calls go through it.
@@ -833,7 +833,7 @@ operational steps in
   The [shutdown check](./infrastructure.md#workloads-rollout-resources-and-shutdown) sends `POST`s
   through the WAF during a backend Pod deletion (with the limit raised for its run, so they reach
   the backend) and fails on any write answered with a 5xx or reset; it cannot show that the writes
-  cluster is needed on one-node kind (the same section says why). The comments and routes are in `templates/waf-proxy.yaml`; the policies:
+  cluster is needed on one-node kind (the same section says why). The comments and routes are in `app-lib/templates/_waf-proxy.tpl`; the policies:
   [Envoy's retry conditions](https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/router_filter#x-envoy-retry-on).
   The [shutdown check](./infrastructure.md#workloads-rollout-resources-and-shutdown) found it.
   CRS lets through only the methods in `waf.allowedMethods` (its `tx.allowed_methods`, rule 911100;
@@ -933,11 +933,12 @@ cluster outside Google Cloud or a store you run yourself. The trade-offs are in 
 Secrets](./tooling-assessment.md#4-secrets). The operator's `vault` provider talks to it.
 
 **The store**, one per namespace:
-[`deploy/external-secrets/secretstore-openbao.yaml`](../deploy/external-secrets/secretstore-openbao.yaml) (validated
+the chart [`deploy/external-secrets/openbao`](../deploy/external-secrets/openbao/values.yaml) (validated
 against the operator's CRDs by `make k8s-schemas-check`, and run on kind by the test above): the KV v2 engine at `apps`,
-the server `https://openbao-active.openbao.svc:8200` (change it for an OpenBao elsewhere), Kubernetes auth as the
+the server `https://openbao-active.openbao.svc:8200`, Kubernetes auth as the
 namespace's `external-secrets` service account with the audience `openbao`, and OpenBao's CA from the ConfigMap
-`openbao-ca`, key `ca.crt`. An app switches with three values of its environment's `values.<env>.yaml`:
+`openbao-ca`, key `ca.crt`. For an OpenBao elsewhere, set `server`, `ca`, `path`, `mountPath` or `audience` below
+`secret-store.openbao` in the chart's `values.yaml` (`ca.enabled: false` leaves the CA out). An app switches with three values of its environment's `values.<env>.yaml`:
 `secretStoreRef`, `remoteKeyTemplate` and `remoteProperty`:
 
 ```yaml
@@ -970,8 +971,15 @@ for env in dev qa prod; do role "$SERVICE_NAME-$env" "$SERVICE_NAME/$env/*"; don
 for env in dev qa; do role "$SERVICE_NAME-$env-db" "$SERVICE_NAME/$env/db-password"; done
 ```
 
-Set the namespace's role in its store (`role: app-<release>-<env>`, or `app-<release>-<env>-db` in a database
-namespace). **Check:** `kubectl get secretstores
+Apply the store in each namespace with its role, `app-<release>-<env>` (`app-<release>-<env>-db` in a database
+namespace):
+
+```bash
+ns="<release>-dev"
+helm template deploy/external-secrets/openbao --set secret-store.openbao.role="app-$ns" | kubectl apply -n "$ns" -f -
+```
+
+ **Check:** `kubectl get secretstores
 --all-namespaces` shows `openbao` READY `True` in each namespace; an `ExternalSecret` in dev that names
 `<release>/prod/db-user`, or one in `<release>-dev-db` that names `<release>/dev/db-user`,
 shows `SecretSyncedError`, and the operator's log has OpenBao's `403`, as the kind test proves.
@@ -1052,8 +1060,9 @@ self-hosted) instead of Secret Manager. The trade-offs are in [Tooling assessmen
 Secrets](./tooling-assessment.md#4-secrets).
 
 **The store**, one per namespace:
-[`deploy/external-secrets/secretstore-infisical.yaml`](../deploy/external-secrets/secretstore-infisical.yaml)
-(validated by `make k8s-schemas-check`): the project and environment slugs, and Universal Auth with a client ID and secret
+the chart [`deploy/external-secrets/infisical`](../deploy/external-secrets/infisical/values.yaml), applied with
+`helm template deploy/external-secrets/infisical | kubectl apply -n <namespace> -f -` (validated by
+`make k8s-schemas-check`): the project and environment slugs, and `secretsPath` for a folder other than `/` (in its `values.yaml`, or with `--set secret-store.infisical.<key>=...`), and Universal Auth with a client ID and secret
 from a Secret in the namespace. Then the values of each environment (the store's `environmentSlug` picks the
 environment):
 

@@ -1,0 +1,6 @@
+dependencies:
+- name: tenant
+  repository: oci://ghcr.io/lodestar-platform/charts
+  version: 1.0.0
+digest: sha256:eeb3bdc6e8394594cc1e7a792caa42c5e64c2fb0469e4c2a7cfac6d6a971de99
+generated: "2026-12-29T01:59:19.617184826+01:00"

@@ -19,7 +19,7 @@ In this page `<release>` is the project's release name, `name` in [`project.yaml
   `openshift-local` all need it). `openshift-local` (CRC) wants ~9 GB RAM.
 - Tooling on the VM: `openshift-local` (or `minikube` / `kind`), `helm`,
   `kubectl`/`oc`, `docker` (or `podman`).
-- The service-template repo cloned on the VM. The WAF (`templates/waf-proxy.yaml`, the
+- The service-template repo cloned on the VM. The WAF (`app-lib/templates/_waf-proxy.tpl`, the
   `waf:` values block) is part of the chart; the full-DAST tier (§3) is not built in.
 
 > **Cluster choice matters** (below): **minikube/kind**
@@ -108,7 +108,7 @@ findings, still advisory unless you flip the release path to blocking.
 ## 4. WAF — deploy and prove it blocks
 
 The WAF is an in-cluster **Coraza** proxy (Go, CNCF) running as an Envoy wasm
-plugin with the **OWASP Core Rule Set** (`templates/waf-proxy.yaml`). It fronts the
+plugin with the **OWASP Core Rule Set** (`app-lib/templates/_waf-proxy.tpl`). It fronts the
 **API surface** (`/api`); the frontend bypasses it.
 It is **off by default** — enable it and confirm it protects without breaking legit
 traffic:
