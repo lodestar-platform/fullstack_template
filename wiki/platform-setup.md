@@ -73,7 +73,7 @@ Steps 2 and 3 need step 1: the operator and the Tunnel run inside the cluster. S
 
 > The repository variables and environments are set by [scripts/github-settings.sh](../scripts/github-settings.sh); see [GitHub repository settings](./github-repository-settings.md).
 
-This is the single list. Every `vars.*` and `secrets.*` that a template workflow reads is here, and the GKE guide links to it rather than repeating it. "Environment" means a GitHub environment (`dev`, `qa`, `prod`, `preview` if you turn the pull request previews on: it takes the same cluster variables, with its own deployer and provider, and `drift-<env>` if you turn the live-drift check on: its own `DRIFT_WIF_PROVIDER` and `DRIFT_SA`, and a copy of the values its render needs, `EDGE_DOMAIN`, `EDGE_API_HOST` and the six settings among them); "repository" means a repository-wide variable.
+This is the single list. Every `vars.*` and `secrets.*` that a template workflow reads is here, and the GKE guide links to it rather than repeating it. "Environment" means a GitHub environment (`dev`, `qa`, `prod`, `preview` if you turn the pull request previews on: it takes the same cluster variables, with its own deployer and provider, and `drift-<env>` if you turn the live-drift check on: its own `DRIFT_WIF_PROVIDER` and `DRIFT_SA` (in kubeconfig mode `DRIFT_KUBECONFIG_B64`), and a copy of the values its render needs, `EDGE_DOMAIN`, `EDGE_API_HOST` and the six settings among them); "repository" means a repository-wide variable.
 
 ### For a deploy and a release
 
@@ -112,6 +112,7 @@ This is the single list. Every `vars.*` and `secrets.*` that a template workflow
 | Name | Purpose | Where to set it |
 |---|---|---|
 | `DRIFT_ENABLED` | optional: `true` turns on the weekly live-drift check ([CI/CD](./ci-cd.md#live-drift)); unset (the default) skips its drift and report jobs, with a summary line, so no `drift-<env>` environment is ever referenced. Comes from [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity). | variable, repository |
+| `DRIFT_KUBECONFIG_B64` | with `DEPLOY_MODE=kubeconfig` instead of the two below: the read-only drift account's base64 kubeconfig. Never the deployer's ([Kubeconfig mode](#kubeconfig-mode)). | **secret**, environment `drift-<env>` only |
 | `DRIFT_WIF_PROVIDER` | the live-drift provider of that environment (`github-oidc-drift-<env>`); unset, the weekly drift run skips the environment with a summary line ([CI/CD](./ci-cd.md#live-drift)). Comes from [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity). | variable or secret, environment `drift-<env>` (you create it; optional) |
 | `DRIFT_SA` | the read-only drift reader it acts as (`gh-drift-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`). Comes from [GKE §12.6](./gke-cluster-setup.md#126-optional-the-live-drift-identity). | variable or secret, environment `drift-<env>`, a **different** service account in each |
 
@@ -129,7 +130,7 @@ This is the single list. Every `vars.*` and `secrets.*` that a template workflow
 | `DEPLOY_ENVS` | optional comma list without spaces, e.g. `qa,prod`. `dev` always deploys when deploys are enabled; `DEPLOY_ENVS` selects which of `qa` and `prod` also deploy; unset means both. The chain rules still apply. | variable, repository |
 | `DEPLOY_MODE` | `gke` (the default, Workload Identity Federation) or `kubeconfig` (see below). | variable, environment |
 | `DEPLOY_URL` | optional: the URL the environment's deployment record links (its public app URL); GitHub shows it on the run and in the environment's deployment history, with each deploy's status ([Deploy chain](./ci-cd.md#deploy-chain)). Unset records the deployment without a link. | variable, environment |
-| `KUBECONFIG_B64` | the base64 kubeconfig; the job decodes it into a 0600 file and deletes it. | **secret**, environment, only for `DEPLOY_MODE=kubeconfig` |
+| `KUBECONFIG_B64` | the deployer's base64 kubeconfig with a token; the job checks and masks it, writes a 0600 file and removes it ([Kubeconfig mode](#kubeconfig-mode)). | **secret**, environment, only for `DEPLOY_MODE=kubeconfig` |
 | `SERVICE_NAME` | the Helm release name (default: `name` in [`project.yaml`](../project.yaml); lowercase letters, digits and `-`, starting with a letter, at most 41 characters; a longer one, up to Helm's 53, or a leading digit only warns) **and** the namespace prefix: the app namespace is `<SERVICE_NAME>-<env>`. | variable, repository |
 | `DEPLOY_TIMEOUT` | optional: the Helm wait timeout (default `5m`). | variable, repository |
 | `HELM_TIMEOUT` | the old name of `DEPLOY_TIMEOUT`: still read, after it, until the next minor release, with no warning in the workflows (`scripts/github-settings.sh` warns when the vars file has it); rename it. | variable, repository |
@@ -186,7 +187,53 @@ The setup that creates that project is [GKE §2.4](./gke-cluster-setup.md#24-pro
 
 ### Kubeconfig mode
 
-`DEPLOY_MODE=kubeconfig` replaces the Google login for an environment, for a cluster that isn't GKE. Check first that the cluster offers what the chart needs ([What a cluster must offer](./cluster-requirements.md)). In that environment, set the variable `DEPLOY_MODE` to `kubeconfig`, and the secret `KUBECONFIG_B64` to `base64 < kubeconfig | tr -d '\n'` (a kubeconfig whose user can only act in that environment's namespace). The `GCP_*` and `GKE_*` variables are then unused there. Run the `check` operation to prove it.
+`DEPLOY_MODE=kubeconfig` replaces the Google login for an environment, for a cluster that isn't GKE. Check first that the cluster offers what the chart needs ([What a cluster must offer](./cluster-requirements.md)). GitHub's runners must reach the cluster's API server. The `GCP_*` and `GKE_*` variables are then unused there, and [pull request previews](./ci-cd.md#pull-request-previews) are refused.
+
+**A stored credential is weaker than Google's login.** In `gke` mode each job asks for a token that lives a short time, and Google checks the workflow and the branch. A stored kubeconfig works for whoever holds it until its token ends, and only the GitHub environment decides which job reads it. So give each environment its own ServiceAccount, limit the environment's branches, give the token an end, and store it as an environment secret, never as a repository secret.
+
+**What the kubeconfig may hold:** one cluster, one user with a token, one context, and an `https://` server. A client certificate, a password, a plugin, a path to a file, `insecure-skip-tls-verify` and `proxy-url` are refused ([`kubeconfig_login.py`](../scripts/ci/kubeconfig_login.py)). Before any tool reads it, the job masks the server, its host, the addresses the host resolves to, the token and the certificate, and it removes the file at its end. Masking is best effort: a TLS error can list the other names and addresses of the server's certificate, and an address the host gets later is not masked.
+
+**The account and its secret**, once per environment, as the cluster's admin:
+
+1. Limit the environment to its branches and tags, before it holds a credential: `scripts/github-settings.sh --repo <owner>/<repo> --vars-file <file> --apply` ([GitHub repository settings](./github-repository-settings.md)). Without that rule every branch can read the secret.
+2. In the bootstrap's values file outside the repository ([the bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step)), name the deployer: `deployer: {kind: ServiceAccount, name: gh-deployer, namespace: <release>-<env>}`. Apply the bootstrap with it: `scripts/k8s-bootstrap.sh <env> --values <file> | kubectl apply -f -`.
+3. Make the account: `kubectl create serviceaccount gh-deployer -n <release>-<env>`.
+4. In the environment, set the variable `DEPLOY_MODE` to `kubeconfig`.
+5. Store a kubeconfig with a new token. Set the four values first; the token is never printed, and without a token the stored secret stays as it is:
+
+```bash
+NAMESPACE="<release>-<env>" ACCOUNT=gh-deployer SECRET=KUBECONFIG_B64 ENVIRONMENT="<env>"
+LIFETIME="<how long, for example 720h>"
+answer="$(kubectl create token "${ACCOUNT}" -n "${NAMESPACE}" --duration="${LIFETIME}" -o json)"
+config="$(kubectl config view --raw --minify --flatten -o json |
+  jq --arg ns "${NAMESPACE}" --slurpfile token <(printf '%s' "${answer}") \
+    '{apiVersion: "v1", kind: "Config",
+      clusters: [{name: "c", cluster: .clusters[0].cluster}],
+      users: [{name: "u", user: {token: ($token[0].status.token // error("no token"))}}],
+      contexts: [{name: "x", context: {cluster: "c", user: "u", namespace: $ns}}],
+      "current-context": "x"}' |
+  base64 | tr -d '\n')"
+if [ -n "${config}" ]; then
+  printf '%s' "${config}" | gh secret set "${SECRET}" --env "${ENVIRONMENT}" &&
+    printf '%s' "${answer}" | jq -r '"stored; the token ends at " + .status.expirationTimestamp'
+else
+  printf 'No token was made. Nothing is stored.\n'
+fi
+unset answer config
+```
+
+Then run the `check` operation of `deploy-ops.yml` to prove it.
+
+**The end date.** How long a token may live is up to the cluster: it can give a shorter one than you asked for, so read the date the block prints and note it. **Renew** before that date: run the block of step 5 again, which overwrites the secret. Deploys fail once the token has ended. **Revoke** a leaked credential at once: `kubectl delete serviceaccount gh-deployer -n <release>-<env>` ends every token of the account; then make it again (steps 3 and 5).
+
+**The drift check** ([CI/CD](./ci-cd.md#live-drift)) takes a credential of its own that can only read, `DRIFT_KUBECONFIG_B64`, on the environment `drift-<env>`. The deployer's never reaches it. In this order, because a stored credential is only as safe as the environment that holds it:
+
+1. Make the environments and check them: `scripts/github-settings.sh --repo <owner>/<repo> --vars-file <file> --drift --apply`. It fails when one is open to more than the branch `main`.
+2. On `drift-<env>`, set the variable `DEPLOY_MODE` to `kubeconfig`, and the values the render reads (`EDGE_DOMAIN`, `EDGE_API_HOST` and the six settings, as on `<env>`). Set the repository variable `DRIFT_ENABLED` to `true`.
+3. Prove the rule before anything is stored: `gh workflow run drift.yml --ref <another branch>`. GitHub refuses the `Drift (<env>)` jobs, because the branch may not use the environment.
+4. In the bootstrap's values file add `drift: {kind: ServiceAccount, name: gh-drift, namespace: <release>-<env>}`, apply the bootstrap again, and run `kubectl create serviceaccount gh-drift -n <release>-<env>`.
+5. Run the block above with `ACCOUNT=gh-drift SECRET=DRIFT_KUBECONFIG_B64 ENVIRONMENT="drift-<env>"`.
+6. Run **Live drift** from `main`: the summary lists the findings or says `no drift`.
 
 ### Used by a site repository, not by the template
 
@@ -211,7 +258,8 @@ The template's workflows don't read these. They belong to your site repository's
 
 - **Public repository (any plan):** environments, their secrets and variables, branch and tag policies, and required reviewers are all available. The template's repository is public, so it gets the production approval gate at no cost.
 - **Private repository:** GitHub Pro (personal) or Team (organisation) gives environments, their secrets and variables, and branch and tag policies. Required reviewers and wait timers need **GitHub Enterprise**, so a private copy on Pro or Team deploys with branch policies but **has no approval gate**. On Free, a private repository has no environments at all. There is no manual fallback.
-- **Signing and attestations:** keyless image signing works on any repository, but it records the repository name, workflow ref and commit in the public Rekor log. Artifact attestations (build provenance and SBOM) need a public repository or GitHub Enterprise Cloud. On a private repository the release skips them with a warning unless you set the repository variable `ATTESTATIONS_ENABLED` to `true`; set it only when your plan supports them, or the release fails. How to verify: [Verifying an image](./security.md#verifying-an-image).
+- **Images and the chart:** the shared build refuses a private repository, so there is no image and no chart, unless the repository is on **GitHub Enterprise Cloud** and you set the repository variable `ATTESTATIONS_ENABLED` to `true`. Set it only when your plan has artifact attestations, or the release fails.
+- **Signing:** keyless signing records the repository name, workflow ref and commit in the public Rekor log. How to verify: [Verifying an image](./security.md#verifying-an-image).
 
 Sources: [Managing environments for deployment](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment) and [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments); details in [GKE §11.1](./gke-cluster-setup.md#111-public-or-private).
 

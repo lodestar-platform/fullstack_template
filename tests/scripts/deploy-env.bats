@@ -1059,6 +1059,14 @@ api_hosts() { jq -c .edge.hosts "${WORK_DIR}/edge-hosts.json"; }
   [ "${#stderr}" -lt 420 ]
 }
 
+@test "a capped helm message is never cut inside a word (a mask of the whole would miss a part)" {
+  url="https://cluster.invalid/$(printf 'p%.0s' {1..80})"
+  STUB_HISTORY_ERR="$(printf 'x%.0s' {1..250}) ${url} end" run --separate-stderr bash "${SCRIPT}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"xxx …; nothing deployed" ]]
+  [[ "${stderr}" != *cluster.invalid* ]]
+}
+
 @test "helm history's temp files are removed after the run" {
   STUB_HISTORY_ERR="boom" run bash "${SCRIPT}"
   [ "${status}" -eq 1 ]

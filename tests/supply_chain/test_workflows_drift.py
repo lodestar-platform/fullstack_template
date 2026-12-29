@@ -10,7 +10,14 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from pathlib import Path
 
-from tests.supply_chain._workflows import WORKFLOWS, steps_of, unpinned_uses, workflow
+from tests.supply_chain._workflows import (
+    ACTIONS,
+    WORKFLOWS,
+    load,
+    steps_of,
+    unpinned_uses,
+    workflow,
+)
 
 FILE = "drift.yml"
 ENVS = ["dev", "qa", "prod"]
@@ -120,14 +127,21 @@ def test_only_the_drift_job_logs_in_and_only_with_its_own_identity() -> None:
         assert "environment" not in _jobs()[name], name
     access = _step("drift", "Connect to the cluster")
     assert access["uses"] == "./.github/actions/cluster-access"
-    assert access["with"]["mode"] == "gke"
+    assert access["with"]["mode"] == "${{ vars.DEPLOY_MODE || 'gke' }}"
     assert (
         access["with"]["wif_provider"]
         == "${{ secrets.DRIFT_WIF_PROVIDER || vars.DRIFT_WIF_PROVIDER }}"
     )
     assert access["with"]["service_account"] == "${{ secrets.DRIFT_SA || vars.DRIFT_SA }}"
     assert "DEPLOYER" not in str(_jobs()["drift"])
-    assert "kubeconfig_b64" not in access["with"]
+    # Kubeconfig mode: the drift job's own secret, never the deployer's, and no fallback to it.
+    assert access["with"]["kubeconfig_b64"] == "${{ secrets.DRIFT_KUBECONFIG_B64 }}"
+    assert not re.search(r"(?<!DRIFT_)KUBECONFIG_B64", str(_jobs()["drift"]))
+    # The Google login and its credentials run in gke mode only.
+    action = load(ACTIONS / "cluster-access" / "action.yml")["runs"]["steps"]
+    google = [s for s in action if str(s.get("uses", "")).startswith("google-github-actions/")]
+    assert len(google) == 2  # noqa: PLR2004
+    assert all(s["if"] == "inputs.mode == 'gke'" for s in google)
 
 
 def test_the_deployed_commit_is_rendered_before_the_cluster_login() -> None:
@@ -150,57 +164,24 @@ def test_the_deployed_commit_is_rendered_before_the_cluster_login() -> None:
 def test_every_later_step_runs_only_when_the_gate_says_so() -> None:
     steps = _jobs()["drift"]["steps"]
     gate = next(i for i, s in enumerate(steps) if s.get("id") == "gate")
-    for step in steps[gate + 1 :]:
+    assert steps[-1]["if"] == "always()"  # the kubeconfig is removed whatever happened
+    for step in steps[gate + 1 : -1]:
         assert "steps.gate.outputs.run == 'true'" in step["if"], step.get("name")
 
 
-GATE_ENV = {
-    "DRIFT_WIF_PROVIDER": "projects/1/locations/global/workloadIdentityPools/github/providers/p",
-    "DRIFT_SA": "gh-drift-dev@your-project.iam.gserviceaccount.com",
-    "DEPLOYED": '{"sha": "' + "a" * 40 + '", "ref": "main", "digests": {}}',
-    "ENVIRONMENT": "dev",
-    "REF": "refs/heads/main",
-}
-
-
-def _gate(tmp_path: Path, **change: str) -> tuple[str, str]:
+def test_the_gate_step_runs_the_tested_script_and_never_holds_a_cluster_credential() -> None:
     step = _step("drift", "Say whether this environment is checked")
-    assert set(step["env"]) == set(GATE_ENV)
-    out, summary = tmp_path / "out", tmp_path / "summary"
-    env = {**GATE_ENV, **change, "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary)}
-    env["PATH"] = "/usr/bin:/bin"
-    done = subprocess.run(
-        [BASH, "-c", step["run"]], env=env, capture_output=True, text=True, check=False
-    )
-    assert done.returncode == 0, done.stderr
-    return out.read_text(), summary.read_text() if summary.exists() else ""
-
-
-def test_an_environment_without_its_drift_variables_skips_with_a_summary_line(
-    tmp_path: Path,
-) -> None:
-    out, summary = _gate(tmp_path, DRIFT_WIF_PROVIDER="", DRIFT_SA="")
-    assert out == "run=false\n"
-    assert "drift-dev: skipped" in summary
-    assert "DRIFT_WIF_PROVIDER" in summary
-    assert "DRIFT_SA" in summary
-
-
-def test_an_environment_with_no_comparable_deployment_skips_with_its_reason(tmp_path: Path) -> None:
-    out, summary = _gate(tmp_path, DEPLOYED='{"skip": "no successful deployment"}')
-    assert out == "run=false\n"
-    assert "drift-dev: skipped: no successful deployment" in summary
-
-
-def test_a_run_off_main_skips(tmp_path: Path) -> None:
-    out, summary = _gate(tmp_path, REF="refs/heads/feature")
-    assert out == "run=false\n"
-    assert "main" in summary
-
-
-def test_a_configured_environment_runs(tmp_path: Path) -> None:
-    out, _ = _gate(tmp_path)
-    assert out == "run=true\n"
+    assert step["run"] == "python3 -I scripts/ci/drift_gate.py"  # tests/scripts/test_drift_gate.py
+    assert step["env"]["DRIFT_KUBECONFIG_SET"] == "${{ secrets.DRIFT_KUBECONFIG_B64 != '' }}"
+    assert set(step["env"]) == {
+        "DEPLOY_MODE",
+        "DRIFT_WIF_PROVIDER",
+        "DRIFT_SA",
+        "DRIFT_KUBECONFIG_SET",
+        "DEPLOYED",
+        "ENVIRONMENT",
+        "REF",
+    }
 
 
 def test_findings_never_fail_the_run_and_the_report_needs_a_good_collection() -> None:
@@ -217,12 +198,13 @@ def test_no_expression_or_secret_reaches_a_run_script() -> None:
         for step in job["steps"]:
             assert "${{" not in step.get("run", ""), (name, step.get("name"))
     text = (WORKFLOWS / FILE).read_text(encoding="utf-8")
-    # The only secrets are the identifying values, each with its variable as the fallback, and the
-    # bare ones the derived-value mask step reads (test_deploy_settings_workflows.py).
+    # The only secrets are the identifying values, each with its variable as the fallback, the bare
+    # ones the derived-value mask step reads (test_deploy_settings_workflows.py), and the drift
+    # credential: its input, and whether it is set.
     for line in text.splitlines():
         if "secrets." in line:
             assert re.search(
-                r"secrets\.(\w+) \|\| vars\.\1 \}\}|: \$\{\{ secrets\.\w+ \}\}$", line
+                r"secrets\.(\w+) \|\| vars\.\1 \}\}|: \$\{\{ secrets\.\w+ (!= '' )?\}\}$", line
             ), line
     for line in text.splitlines():
         if "github.token" in line:

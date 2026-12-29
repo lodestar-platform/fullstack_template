@@ -4,12 +4,14 @@ for the server (tools/kind-nodes.tsv). Not a test module (pytest collects test_*
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 import shutil
 import ssl
 import subprocess
+import sys
 import tempfile
 import urllib.request
 import uuid
@@ -435,36 +437,70 @@ def push_release_images(host: str, tls: Path, prefix: str) -> Pushed:
     return Pushed(tag, {"include": include}, digests)
 
 
-def deployer_kubectl(bin_dir: Path, kubectl: str, user: str = "") -> Path:
+LOGIN = ROOT / "scripts" / "ci" / "kubeconfig_login.py"
+
+
+def login_kubeconfig(work: Path, cluster: dict[str, Any], token: str) -> Path:
+    """A kubeconfig of ``cluster`` with only ``token``, through scripts/ci/kubeconfig_login.py as a
+    kubeconfig-mode job gets it (the cluster-access action calls it): checked and written anew in
+    ``work``. Its one context is renamed to fst's. The token is never printed."""
+    doc = {
+        "apiVersion": "v1",
+        "kind": "Config",
+        "clusters": [{"name": "c", "cluster": cluster}],
+        "users": [{"name": "u", "user": {"token": token}}],
+        "contexts": [{"name": "x", "context": {"cluster": "c", "user": "u"}}],
+        "current-context": "x",
+    }
+    work.mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    env |= {
+        "RUNNER_TEMP": str(work),
+        "KUBECONFIG_B64": base64.b64encode(json.dumps(doc).encode()).decode(),
+    }
+    subprocess.run([sys.executable, "-I", str(LOGIN)], env=env, check=True)
+    path = work / "kubeconfig"
+    assert path.stat().st_mode & 0o777 == 0o600  # noqa: PLR2004
+    rename = [_tool("kubectl"), "--kubeconfig", str(path), "config", "rename-context", "deploy"]
+    subprocess.run([*rename, CONTEXT], check=True, capture_output=True)
+    return path
+
+
+def deployer_kubectl(
+    bin_dir: Path, kubectl: str, user: str = "", kubeconfig: Path | None = None
+) -> Path:
     """A kubectl on fst as the deployer (the deploy path's kubectl; ``user``, else the local
-    deployer), first on the PATH it gets."""
-    bin_dir.mkdir(exist_ok=True)
+    deployer; with ``kubeconfig``, the login that file holds), first on the PATH it gets."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
     wrapper = bin_dir / "kubectl"
+    who = "" if kubeconfig else f'--as "{user or deployer()}" --as-group {GROUP} '
+    config = kubeconfig or KUBECONFIG
     wrapper.write_text(
         "#!/usr/bin/env bash\n"
-        f'exec "{kubectl}" --kubeconfig "{KUBECONFIG}" --context {CONTEXT} '
-        f'--as "{user or deployer()}" --as-group {GROUP} "$@"\n'
+        f'exec "{kubectl}" --kubeconfig "{config}" --context {CONTEXT} {who}"$@"\n'
     )
     wrapper.chmod(0o755)
     return bin_dir
 
 
-def deployer_env(work: Path, user: str = "") -> dict[str, str]:
+def deployer_env(work: Path, user: str = "", kubeconfig: Path | None = None) -> dict[str, str]:
     """The environment of a deploy-path script on fst: fst's kubeconfig, helm as the deployer
     (``user``, else the local deployer), and the deployer kubectl in ``work``/bin first on the PATH
-    (deployer_kubectl writes it); no other helm context, no GitHub variable."""
+    (deployer_kubectl writes it); no other helm context, no GitHub variable. With ``kubeconfig``
+    that file and nobody impersonated: its own login is the deployer."""
     env = {
         k: v
         for k, v in os.environ.items()
         if not k.startswith(("HELM_KUBE", "GITHUB_")) and k != "RUNNER_TEMP"
     }
-    return env | {
-        "KUBECONFIG": str(KUBECONFIG),
+    env |= {
+        "KUBECONFIG": str(kubeconfig or KUBECONFIG),
         "PATH": f"{work / 'bin'}:{env['PATH']}",
         "HELM_KUBECONTEXT": CONTEXT,
-        "HELM_KUBEASUSER": user or deployer(),
-        "HELM_KUBEASGROUPS": GROUP,
     }
+    if not kubeconfig:
+        env |= {"HELM_KUBEASUSER": user or deployer(), "HELM_KUBEASGROUPS": GROUP}
+    return env
 
 
 def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the first three
@@ -477,6 +513,7 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
     user: str = "",
     preview_pr: int = 0,
     render: Path | None = None,
+    kubeconfig: Path | None = None,
 ) -> tuple[int, str]:
     """scripts/ci/deploy-env.sh as deploy.yml runs it, with DEPLOY_ENV=kind: helm and kubectl as
     the deployer on fst (``user``, else the local deployer), the pushed images by digest, the
@@ -484,13 +521,14 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
     files. ``verify`` replaces deploy-verify.sh (VERIFY_SCRIPT); ``preview_pr`` deploys that pull
     request's preview release (PREVIEW_PR), without the kind secrets: its values file names the
     bootstrap's Secrets. ``render`` writes the release's render there instead of deploying
-    (DEPLOY_RENDER_ONLY, the live-drift check's). Returns the exit code and the script's output."""
+    (DEPLOY_RENDER_ONLY, the live-drift check's); ``kubeconfig`` deploys with that file's own login
+    (login_kubeconfig) instead of impersonating. Returns the exit code and the script's output."""
     run = work / "run"
     run.mkdir(exist_ok=True)
     matrix = work / "matrix.sh"
     matrix.write_text(f"#!/usr/bin/env bash\necho '{json.dumps(pushed.matrix)}'\n")
     matrix.chmod(0o755)
-    env = deployer_env(work, user)
+    env = deployer_env(work, user, kubeconfig)
     config = merged_values()["config"]
     env |= {
         "DEPLOY_ENV": "kind",

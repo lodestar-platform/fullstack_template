@@ -343,20 +343,16 @@ def test_gke_mode_uses_the_per_environment_service_account_and_the_dns_endpoint(
             assert "vars." in use["with"][key]
 
 
-def test_kubeconfig_mode_decodes_from_env_into_a_0600_file_and_never_echoes() -> None:
-    step = next(s for s in _composite()["runs"]["steps"] if "base64 -d" in s.get("run", ""))
-    assert step["env"]["KUBECONFIG_B64"] == "${{ inputs.kubeconfig_b64 }}"
-    assert "inputs.mode == 'kubeconfig'" in step["if"]
-    run = step["run"]
-    assert 'base64 -d <<<"${KUBECONFIG_B64}"' in run
-    assert "umask 077" in run
-    assert "RUNNER_TEMP" in run
-    assert "KUBECONFIG=" in run
-    assert 'echo "${KUBECONFIG_B64}"' not in run
-    assert "set -x" not in run
+def test_kubeconfig_mode_runs_the_checking_script_with_the_secret_in_env() -> None:
+    (step,) = [s for s in _composite()["runs"]["steps"] if "kubeconfig_login" in s.get("run", "")]
+    assert step["env"] == {"KUBECONFIG_B64": "${{ inputs.kubeconfig_b64 }}"}
+    assert step["if"] == "inputs.mode == 'kubeconfig'"
+    assert (
+        step["run"] == 'python3 -I "${GITHUB_ACTION_PATH}/../../../scripts/ci/kubeconfig_login.py"'
+    )
 
 
-def test_the_kubeconfig_secret_reaches_only_a_with_and_is_removed_afterwards() -> None:
+def test_the_deployers_kubeconfig_secret_reaches_only_a_with() -> None:
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for job in load(path)["jobs"].values():
             assert "secrets.KUBECONFIG_B64" not in _runs(job) if "steps" in job else True
@@ -364,10 +360,27 @@ def test_the_kubeconfig_secret_reaches_only_a_with_and_is_removed_afterwards() -
         job = _jobs().get(name) or _ops()["jobs"][name]
         use = next(s for s in job["steps"] if s.get("uses") == COMPOSITE)
         assert use["with"]["kubeconfig_b64"] == "${{ secrets.KUBECONFIG_B64 }}"
-        last = job["steps"][-1]
-        assert last["if"] == "always()"
-        assert "rm -f" in last["run"]
-        assert "kubeconfig" in last["run"]
+
+
+def test_every_job_that_logs_in_removes_the_kubeconfig_also_after_a_failure() -> None:
+    """A job that may run in kubeconfig mode has the file: its last step removes it."""
+    forgot, seen = [], 0
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in load(path)["jobs"].items():
+            if not any(
+                s.get("uses") == COMPOSITE and s["with"].get("mode") != "gke"
+                for s in job.get("steps", [])
+            ):
+                continue
+            seen += 1
+            last = job["steps"][-1]
+            if (last.get("if"), last.get("run")) != (
+                "always()",
+                'rm -f "${RUNNER_TEMP}/kubeconfig"',
+            ):
+                forgot.append((path.name, name))
+    assert not forgot
+    assert seen == DEPLOY_ENVIRONMENT_JOBS
 
 
 def test_each_deploy_step_passes_the_edge_domain_and_the_api_host_variables() -> None:

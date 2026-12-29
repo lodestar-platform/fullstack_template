@@ -284,8 +284,9 @@ def test_drift_yml_holds_a_bare_secret_only_in_its_mask_step() -> None:
     steps = _jobs("drift.yml")["drift"]["steps"]
     (mask,) = [s for s in steps if s.get("run") == MASK]
     bare = re.findall(r": \$\{\{ secrets\.(\w+) \}\}\s*$", _read("drift.yml"), re.MULTILINE)
-    assert sorted(bare) == sorted(mask["env"])
-    assert set(bare) == MASK_ENV[("drift.yml", "drift")]
+    # The one other bare secret is the drift credential, the cluster-access action's input.
+    assert sorted(bare) == sorted([*mask["env"], "DRIFT_KUBECONFIG_B64"])
+    assert set(mask["env"]) == MASK_ENV[("drift.yml", "drift")]
 
 
 def test_the_preview_jobs_that_log_in_mask_before_the_login() -> None:

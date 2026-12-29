@@ -15,7 +15,13 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 - **What a cluster must offer, and a check for it** ([wiki/cluster-requirements.md](wiki/cluster-requirements.md)). `make cluster-check` reads the cluster of the current context and says `ok`, `missing` or `not tested` for each row. `make cluster-probe` asks, tries the network rules with two Pods in a namespace of its own, and removes it. **When adopting:** nothing to do.
 
+- **Kubeconfig mode checks and masks its credential** ([wiki/platform-setup.md](wiki/platform-setup.md#kubeconfig-mode)). Only a kubeconfig with one cluster, one context and a token is taken. The server, its host and addresses, the token and the certificate are masked before any tool reads it, and every job that logs in removes the file. `scripts/github-settings.sh --drift` makes and checks the environments `drift-<env>`.
+
+  **When adopting:** with `DEPLOY_MODE=gke`, nothing to do. With `DEPLOY_MODE=kubeconfig`: replace a `KUBECONFIG_B64` that holds a client certificate, a password or a plugin by one with a ServiceAccount token, before the next deploy, which would fail. Previews are now refused in this mode: use `gke` mode for the `preview` environment or set `PREVIEWS_ENABLED` to anything but `true`, and remove previews that exist by hand. Delete a `KUBECONFIG_B64` on the environment `preview` and revoke its account: any pull request from the repository could read it. With the live-drift check on, set up `DRIFT_KUBECONFIG_B64` in the order of the guide.
+
 ### Changed
+
+- **The live-drift check honours `DEPLOY_MODE`.** With `kubeconfig` on `drift-<env>` it logs in with `DRIFT_KUBECONFIG_B64`, a read-only credential of its own; before, it always used Google. **When adopting:** nothing to do with `gke`. A repository-wide `DEPLOY_MODE=kubeconfig` now reaches the drift check: an environment without `DRIFT_KUBECONFIG_B64` is skipped, with a notice.
 
 - **`AGENTS.md` speaks to a project and to the template by the task.** What counts only for a change to the template is in `agent/changing-the-template.md`; the history of the frozen scripts' edits is in this file only. One way to install the skills is left (copy the folder into `.claude/skills/`), and `quality-gates` covers the static frontend and a project without a frontend. **When adopting:** if you changed `AGENTS.md`, `CLAUDE.md` or `agent/`, the upgrade can conflict there: take the template's text and add your own lines again.
 
@@ -34,6 +40,9 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
 
 ### Fixed
+
+- **A long error of a tool is cut between words** (`deploy-env.sh`, `drift.py`). A cut inside a server's address left a part that GitHub's mask did not cover. **When adopting:** nothing to do.
+- **A private repository gets no images and no chart** ([wiki/platform-setup.md](wiki/platform-setup.md#what-a-private-repository-needs)): the guide said it only lost its attestations. **When adopting:** nothing to do.
 
 - **`k8s-env.sh` and `rebuild-and-roll.sh` stay on the cluster they asked about.** When the current context changed while the question waited, the writes went to the new one. **When adopting:** nothing to do.
 

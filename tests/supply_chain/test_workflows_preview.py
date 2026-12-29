@@ -137,6 +137,15 @@ def test_every_cluster_job_uses_the_preview_environment_and_no_other_job_sees_a_
     assert _jobs()["deploy"]["environment"]["url"] == "${{ steps.deploy.outputs.url }}"
 
 
+def test_kubeconfig_mode_is_refused_first_and_the_secret_reaches_no_preview_job() -> None:
+    assert "secrets.KUBECONFIG_B64" not in PATH.read_text(encoding="utf-8")
+    for name in CLUSTER_JOBS:
+        refuse = _jobs()[name]["steps"][0]
+        assert refuse["if"] == "vars.DEPLOY_MODE == 'kubeconfig'", name
+        assert "::error::" in refuse["run"], name
+        assert refuse["run"].rstrip().endswith("exit 1"), name
+
+
 def test_the_access_token_reaches_only_the_deploy_step_as_env() -> None:
     for name, job in _jobs().items():
         for step in job["steps"]:
