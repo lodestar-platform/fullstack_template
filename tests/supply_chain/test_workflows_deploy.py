@@ -347,7 +347,9 @@ def test_kubeconfig_mode_runs_the_checking_script_with_the_secret_in_env() -> No
     (step,) = [s for s in _composite()["runs"]["steps"] if "kubeconfig_login" in s.get("run", "")]
     assert step["env"] == {"KUBECONFIG_B64": "${{ inputs.kubeconfig_b64 }}"}
     assert step["if"] == "inputs.mode == 'kubeconfig'"
-    assert step["run"] == 'python3 -I "${GITHUB_ACTION_PATH}/../../../scripts/ci/kubeconfig_login.py"'
+    assert (
+        step["run"] == 'python3 -I "${GITHUB_ACTION_PATH}/../../../scripts/ci/kubeconfig_login.py"'
+    )
 
 
 def test_the_deployers_kubeconfig_secret_reaches_only_a_with() -> None:
@@ -360,8 +362,8 @@ def test_the_deployers_kubeconfig_secret_reaches_only_a_with() -> None:
         assert use["with"]["kubeconfig_b64"] == "${{ secrets.KUBECONFIG_B64 }}"
 
 
-def test_every_job_that_logs_in_removes_the_kubeconfig_at_its_end_also_after_a_failure() -> None:
-    """A job that may run in kubeconfig mode has the file on its runner: the last step removes it."""
+def test_every_job_that_logs_in_removes_the_kubeconfig_also_after_a_failure() -> None:
+    """A job that may run in kubeconfig mode has the file: its last step removes it."""
     forgot, seen = [], 0
     for path in sorted(WORKFLOWS.glob("*.yml")):
         for name, job in load(path)["jobs"].items():
@@ -372,7 +374,10 @@ def test_every_job_that_logs_in_removes_the_kubeconfig_at_its_end_also_after_a_f
                 continue
             seen += 1
             last = job["steps"][-1]
-            if (last.get("if"), last.get("run")) != ("always()", 'rm -f "${RUNNER_TEMP}/kubeconfig"'):
+            if (last.get("if"), last.get("run")) != (
+                "always()",
+                'rm -f "${RUNNER_TEMP}/kubeconfig"',
+            ):
                 forgot.append((path.name, name))
     assert not forgot
     assert seen == DEPLOY_ENVIRONMENT_JOBS

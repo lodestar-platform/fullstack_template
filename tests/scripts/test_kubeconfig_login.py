@@ -1,4 +1,4 @@
-"""scripts/ci/kubeconfig_login.py: what it refuses, what it masks, what it writes (made-up values)."""
+"""scripts/ci/kubeconfig_login.py: what it refuses, masks and writes (made-up values)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,9 @@ CA = base64.b64encode(
 ).decode()
 
 
-def doc(cluster: dict[str, Any] | None = None, user: dict[str, Any] | None = None) -> dict[str, Any]:
+def doc(
+    cluster: dict[str, Any] | None = None, user: dict[str, Any] | None = None
+) -> dict[str, Any]:
     return {
         "apiVersion": "v1",
         "kind": "Config",
@@ -67,7 +69,7 @@ def test_a_token_kubeconfig_becomes_a_0600_file_and_kubeconfig_is_exported(tmp_p
     old.chmod(0o644)
     done = login(tmp_path, doc())
     assert done.returncode == 0, done.stderr
-    assert old.stat().st_mode & 0o777 == 0o600
+    assert old.stat().st_mode & 0o777 == 0o600  # noqa: PLR2004
     written = json.loads(old.read_text())
     assert written["clusters"][0]["cluster"] == {"server": SERVER, "certificate-authority-data": CA}
     assert written["users"] == [{"name": "user", "user": {"token": TOKEN}}]
@@ -204,5 +206,5 @@ def test_without_kubectl_it_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert shutil.which("kubectl"), "these tests need kubectl on PATH"
     monkeypatch.setenv("PATH", str(tmp_path))
     done = login(tmp_path, doc())
-    assert done.returncode == 127
+    assert done.returncode == 127  # noqa: PLR2004
     assert "kubectl" in done.stderr

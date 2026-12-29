@@ -2,15 +2,16 @@
 # Adaptable service template (see wiki/getting-started.md)
 """kubeconfig_login.py: check a stored kubeconfig, mask what it holds, and write it for this job.
 
-Used by the cluster-access action in kubeconfig mode (run with `python3 -I`). Reads the base64 text of
-a kubeconfig from KUBECONFIG_B64, never from an argument, and writes $RUNNER_TEMP/kubeconfig (mode
-0600), which GITHUB_ENV, when set, exports as KUBECONFIG. The calling job removes the file at its end.
+Used by the cluster-access action in kubeconfig mode (run with `python3 -I`). Reads the base64 text
+of a kubeconfig from KUBECONFIG_B64, never from an argument, and writes $RUNNER_TEMP/kubeconfig
+(mode 0600), which GITHUB_ENV, when set, exports as KUBECONFIG. The calling job removes the file at
+its end.
 
-Taken is one cluster, one user with a token, and one context. The file is written anew from the server,
-the certificate authority, the TLS server name, the token and the namespace: nothing else of the input
-reaches a tool. On GitHub (GITHUB_ACTIONS=true) the server, its host and port, the addresses the host
-resolves to, the token and the certificate data are masked before any other line is printed; elsewhere
-no value is printed at all. No message holds any content of the kubeconfig.
+Taken is one cluster, one user with a token, and one context. The file is written anew from the
+server, the certificate authority, the TLS server name, the token and the namespace: nothing else of
+the input reaches a tool. On GitHub (GITHUB_ACTIONS=true) the server, its host and port, the
+addresses the host resolves to, the token and the certificate data are masked before any other line
+is printed; elsewhere no value is printed at all. No message holds any content of the kubeconfig.
 
 Exit codes: 0 done, 1 refused or failed, 127 kubectl is missing.
 """
@@ -30,7 +31,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-# A server, and nothing a tool could print in another form (percent-encoding, user information, a query).
+# A server that no tool prints in another form: no percent-encoding, user information or query.
 SERVER = re.compile(r"https://[A-Za-z0-9._~:/\[\]-]+")
 HOST = re.compile(r"[A-Za-z0-9._:-]{3,}")
 TOKEN = re.compile(r"[!-~]+")
@@ -58,7 +59,7 @@ WHY = {
 MIN_MASK = 3  # a shorter mask would hide every occurrence of itself in the log
 
 
-class Refused(Exception):
+class RefusedError(Exception):
     """Why the kubeconfig is not taken. The message never holds content of it."""
 
 
@@ -70,7 +71,7 @@ def parse(raw: str) -> dict[str, Any]:
         data = b""
     if not data:
         msg = "KUBECONFIG_B64 is not base64 text"
-        raise Refused(msg)
+        raise RefusedError(msg)
     # From a pipe: the decoded text is in no file of its own. kubectl's messages can quote it.
     done = subprocess.run(
         ["kubectl", "config", "view", "--raw", "-o", "json", "--kubeconfig", "/dev/stdin"],  # noqa: S607
@@ -80,7 +81,7 @@ def parse(raw: str) -> dict[str, Any]:
     )
     if done.returncode:
         msg = "kubectl cannot read it: it is no kubeconfig"
-        raise Refused(msg)
+        raise RefusedError(msg)
     return dict(json.loads(done.stdout))
 
 
@@ -157,16 +158,16 @@ def mask(values: set[str]) -> None:
 def known(settings: dict[str, Any], allowed: set[str]) -> None:
     for key in settings:
         if key not in allowed | IGNORED:
-            raise Refused(WHY.get(key, "it holds a setting that is not taken"))
+            raise RefusedError(WHY.get(key, "it holds a setting that is not taken"))
 
 
 def checked(doc: dict[str, Any]) -> dict[str, Any]:
-    """The kubeconfig to write, or Refused."""
+    """The kubeconfig to write, or RefusedError."""
     clusters, users, contexts = (entries(doc, k) for k in ("clusters", "users", "contexts"))
     for found, what in ((clusters, "cluster"), (users, "user"), (contexts, "context")):
         if len(found) != 1:
             msg = f"it must hold exactly one {what}"
-            raise Refused(msg)
+            raise RefusedError(msg)
     cluster, user, context = clusters[0], users[0], contexts[0]
     if (
         context.get("cluster") != doc["clusters"][0]["name"]
@@ -174,7 +175,7 @@ def checked(doc: dict[str, Any]) -> dict[str, Any]:
         or doc.get("current-context") not in ("", None, doc["contexts"][0]["name"])
     ):
         msg = "its context does not name its cluster and its user, or current-context is another"
-        raise Refused(msg)
+        raise RefusedError(msg)
     known(cluster, CLUSTER_KEYS)
     known(user, {"token"})
     server = str(cluster.get("server") or "")
@@ -186,18 +187,18 @@ def checked(doc: dict[str, Any]) -> dict[str, Any]:
         good = False
     if not good:
         msg = "its server must be a plain https:// URL (no user, query or %), with a host name"
-        raise Refused(msg)
+        raise RefusedError(msg)
     if not user.get("token"):
         msg = "its user has no token"
-        raise Refused(msg)
+        raise RefusedError(msg)
     if not TOKEN.fullmatch(str(user["token"])):
         msg = "its token holds a space or a character that is not printable"
-        raise Refused(msg)
+        raise RefusedError(msg)
     namespace = str(context.get("namespace") or "")
     name = str(cluster.get("tls-server-name") or "")
     if not NAMESPACE.fullmatch(namespace) or (name and not HOST.fullmatch(name)):
         msg = "its namespace or tls-server-name is not a name"
-        raise Refused(msg)
+        raise RefusedError(msg)
     into = {"cluster": "cluster", "user": "user"} | ({"namespace": namespace} if namespace else {})
     return {
         "apiVersion": "v1",
@@ -233,7 +234,7 @@ def login() -> None:
 def main() -> int:
     try:
         login()
-    except Refused as why:
+    except RefusedError as why:
         sys.stderr.write(f"::error::the kubeconfig is refused: {why}\n")
         return 1
     except FileNotFoundError as err:

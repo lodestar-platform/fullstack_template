@@ -1,4 +1,4 @@
-"""scripts/ci/drift_gate.py: whether an environment's live-drift check runs, in both deploy modes."""
+"""scripts/ci/drift_gate.py: does an environment's live-drift check run, in both deploy modes."""
 
 from __future__ import annotations
 
@@ -71,7 +71,10 @@ def test_a_run_from_another_branch_skips(tmp_path: Path, mode: str) -> None:
 
 @pytest.mark.parametrize(
     ("deployed", "reason"),
-    [('{"skip": "no successful deployment"}', "no successful deployment"), ("null", "no deployment")],
+    [
+        ('{"skip": "no successful deployment"}', "no successful deployment"),
+        ("null", "no deployment"),
+    ],
 )
 def test_nothing_to_compare_skips_with_its_reason(
     tmp_path: Path, deployed: str, reason: str
