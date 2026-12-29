@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.utils.chart_library import library_file, library_files
+
 pytestmark = pytest.mark.tree_wide
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,8 +22,8 @@ LAUNCH_PATHS = {
     # Inside start_backend(), and not in a comment.
     "infra/runtime/entrypoint.sh": rf"start_backend\(\) \{{[^}}]*^\s*python -m {RE_SERVE} &$",
     "Dockerfile.backend": rf'^CMD \[.*"-m", "{RE_SERVE}"',
-    # The container command, a list item.
-    "charts/app/templates/backend-deployment.yaml": rf"^\s+- {RE_SERVE}$",
+    # The container command, a list item: in the library's template, in the committed package.
+    "app-lib/templates/_backend-deployment.tpl": rf"^\s+- {RE_SERVE}$",
 }
 # A command that starts Uvicorn directly: `uvicorn app`, `exec uvicorn`, `python -m uvicorn`.
 BARE_UVICORN = re.compile(
@@ -50,7 +52,10 @@ def _tracked() -> list[Path]:
 
 @pytest.mark.parametrize(("path", "pattern"), LAUNCH_PATHS.items())
 def test_every_launch_path_runs_the_serve_module(path: str, pattern: str) -> None:
-    text = (ROOT / path).read_text(encoding="utf-8")
+    if path.startswith("app-lib/"):
+        text = library_file(path.removeprefix("app-lib/"))
+    else:
+        text = (ROOT / path).read_text(encoding="utf-8")
     assert re.search(pattern, text, re.MULTILINE), path
 
 
@@ -60,6 +65,7 @@ def test_no_launch_path_runs_bare_uvicorn() -> None:
         for p in _tracked()
         if BARE_UVICORN.search(p.read_text(encoding="utf-8"))
     ]
+    found += [n for n, text in library_files().items() if BARE_UVICORN.search(text)]
     assert found == []
 
 

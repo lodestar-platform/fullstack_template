@@ -159,7 +159,7 @@ failures on any new build script.
 **Today.** One chart, [`charts/app`](../charts/app), with one values file per environment
 (`values.dev.yaml`, `values.qa.yaml`, `values.prod.yaml`, `values.preview.yaml`, `values.local.yaml`) over
 `values.yaml`. [`values.schema.json`](../charts/app/values.schema.json) (JSON Schema draft-07, closed objects) makes Helm refuse an unknown key or a wrong type on every `lint`, `template` and
-`install`. `templates/validate-values.yaml` refuses invalid combinations and placeholders, and CI runs `ct lint`,
+`install`. `app-lib/templates/_validate-values.tpl` refuses invalid combinations and placeholders, and CI runs `ct lint`,
 `helm lint`, helm-unittest, and kubeconform (strict, offline) over every environment's render
 ([`reusable-chart.yml`](../.github/workflows/reusable-chart.yml)).
 
@@ -182,7 +182,7 @@ release lifecycle. A switch would rewrite the chart, the deploy workflow, the bo
 has exactly one of three sources, and two at once fail the render ([Secret sources](./security.md#secret-sources)):
 
 1. `secrets.externalSecret.enabled`: an `external-secrets.io/v1` `ExternalSecret`
-   ([`templates/externalsecret.yaml`](../charts/app/templates/externalsecret.yaml)) per namespace,
+   ([`app-lib/templates/_externalsecret.tpl`](../charts/app/Chart.yaml)) per namespace,
    synced from the environment's store: dev, qa and prod. Each namespace has its own `SecretStore` and
    identity, which reads only its environment's secrets
    ([GKE Cluster Setup, External Secrets](./gke-cluster-setup.md#14-the-apps-secrets-external-secrets-with-secret-manager));

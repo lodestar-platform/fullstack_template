@@ -72,6 +72,7 @@ N2.4 .pr_agent.toml  # upstream name: the tool's own config file
 N2.5 agent/skills/*/SKILL.md  # upstream name: the agent-skill file format
 N2.4 charts/*/Chart.yaml  # upstream name: Helm's chart file
 N2.4 infra/k8s/bootstrap/Chart.yaml  # upstream name: Helm's chart file
+N2.4 deploy/external-secrets/*/Chart.yaml  # upstream name: Helm's chart file
 N2.4 charts/*/templates/NOTES.txt  # upstream name: Helm's notes file
 N2.3 charts/*/ci/crds/*  # upstream name: the Kubernetes API group is the folder name
 N2.4 charts/*/ci/crds/*  # upstream name: the schema file is <kind>_<version>.json, as the schema tool writes it

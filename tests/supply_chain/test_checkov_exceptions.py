@@ -20,11 +20,8 @@ HELM = shutil.which("helm")
 WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}
 # The kinds that Checkov's CKV_K8S_21 judges.
 NAMESPACED = WORKLOADS | {"Service", "ConfigMap", "ServiceAccount"}
-RAW = (
-    "deploy/cloudflared/deployment.yaml",
-    "deploy/external-secrets/secretstore-openbao.yaml",
-    "deploy/external-secrets/secretstore-secret-manager.yaml",
-)
+RAW = ("deploy/cloudflared/deployment.yaml",)
+STORES = ("openbao", "secret-manager")
 
 
 def skipped(doc: dict[str, Any]) -> set[str]:
@@ -99,6 +96,18 @@ def test_every_rendered_resource_states_exactly_the_checks_it_cannot_meet(
     check([d for d in yaml.safe_load_all(done.stdout) if d])
 
 
+@pytest.mark.skipif(HELM is None, reason="helm is not installed")
+@pytest.mark.parametrize("store", STORES)
+def test_every_secret_store_states_exactly_the_checks_it_cannot_meet(store: str) -> None:
+    chart = REPO / "deploy" / "external-secrets" / store
+    done = subprocess.run(
+        [str(HELM), "template", str(chart)], capture_output=True, text=True, check=True
+    )
+    documents = [d for d in yaml.safe_load_all(done.stdout) if d]
+    assert "ServiceAccount" in {d["kind"] for d in documents}
+    check(documents)
+
+
 @pytest.mark.parametrize("path", RAW)
 def test_every_plain_manifest_states_exactly_the_checks_it_cannot_meet(path: str) -> None:
     documents = yaml.safe_load_all((REPO / path).read_text(encoding="utf-8"))
@@ -130,7 +139,9 @@ def test_a_skip_of_any_other_check_is_refused(kind: str, name: str, check_id: st
 def check_exceptions(exceptions: dict[str, Any]) -> None:
     # The keys that the shared CI defines, without `checkov`: a whole check is never excepted.
     assert set(exceptions) <= {"checkov_paths", "osv", "kubescape"}
-    templates = REPO / "charts" / "app" / "templates"
+    # The chart's own templates, and the folder with the library's package: its templates.
+    chart = REPO / "charts" / "app"
+    templates = (chart / "templates", chart / "charts")
     for entry in exceptions.get("checkov_paths", []):
         assert set(entry) == {"path", "reason"}
         assert entry["reason"].strip()
@@ -140,7 +151,7 @@ def check_exceptions(exceptions: dict[str, Any]) -> None:
         if path.is_dir():
             # Too wide: a top-level folder, the root, or a folder that holds the chart's templates.
             assert len(path.relative_to(REPO).parts) > 1, entry["path"]
-            assert not templates.is_relative_to(path), entry["path"]
+            assert not any(t.is_relative_to(path) for t in templates), entry["path"]
 
 
 def test_the_exceptions_name_narrow_paths_that_exist_and_no_whole_check() -> None:
@@ -149,7 +160,17 @@ def test_the_exceptions_name_narrow_paths_that_exist_and_no_whole_check() -> Non
 
 
 @pytest.mark.parametrize(
-    "path", [".", "charts", "deploy", "deploy/", "charts/app", "charts/app/templates", "no/such"]
+    "path",
+    [
+        ".",
+        "charts",
+        "deploy",
+        "deploy/",
+        "charts/app",
+        "charts/app/templates",
+        "charts/app/charts",
+        "no/such",
+    ],
 )
 def test_a_path_that_is_too_wide_or_missing_is_refused(path: str) -> None:
     with pytest.raises(AssertionError):

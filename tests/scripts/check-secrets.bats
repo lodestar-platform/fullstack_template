@@ -685,14 +685,14 @@ YAML
 }
 
 @test "the Secrets of the real chart are all opened and pass" {
-  mkdir -p charts/app/templates
-  for f in database-external db-secret secret; do
-    cp "${REPO_ROOT}/charts/app/templates/${f}.yaml" charts/app/templates/
-  done
+  # The chart's Secret templates are the library's, in the committed package.
+  mkdir -p charts
+  tar -C charts -xzf "${REPO_ROOT}"/charts/app/charts/app-lib-*.tgz \
+    app-lib/templates/_database-external.tpl app-lib/templates/_db-secret.tpl app-lib/templates/_secret.tpl
   run bash "${SCRIPT}"
   [ "${status}" -eq 0 ]
   for f in database-external db-secret secret; do
-    [[ "${output}" == *"Checking: ./charts/app/templates/${f}.yaml"* ]]
+    [[ "${output}" == *"Checking: ./charts/app-lib/templates/_${f}.tpl"* ]]
   done
 }
 

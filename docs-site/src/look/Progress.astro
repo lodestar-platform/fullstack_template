@@ -5,16 +5,17 @@ import brand from 'virtual:look';
 import Logo from './Logo.astro';
 const { items } = Astro.props;
 const kinds = [['built', 'Works today'], ['now', 'Being built'], ['next', 'Planned']];
+const groups = kinds.map(([kind, words]) => [words, items.filter((x) => x.state === kind)]);
 const of = (x) => brand.parts.find((p) => p.id === x.part);
 ---
 
 <section class="ls-road not-content">
   <div class="ls-steps">
-    {kinds.map(([kind, words]) => <div><h2>{words}</h2><ul>{items.filter((x) => x.state === kind).map((x) => (
+    {groups.map(([words, group]) => <div><h2>{words}</h2>{group.length === 0 ? <p>Nothing at the moment.</p> : <ul>{group.map((x) => (
       <li>
         {x.href ? <a href={x.href}>{x.what}</a> : x.what}
         {of(x) && <a class="ls-from" href={of(x).home}><Logo src={of(x).logo} size={24} />{of(x).name}</a>}
       </li>
-    ))}</ul></div>)}
+    ))}</ul>}</div>)}
   </div>
 </section>

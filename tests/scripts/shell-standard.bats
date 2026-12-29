@@ -42,10 +42,6 @@ OWNED_READS="
   scripts/kind-deploy.sh scripts/logs.sh scripts/rebuild-and-roll.sh scripts/secrets.sh
   scripts/ci/local-loop-check.sh scripts/ci/migration-job-lib.sh
 "
-# Owned scripts of the chart: they run in a Pod under sh, so only S80 reads them.
-OWNED_CHART="
-  charts/app/files/pg-backup-verify.sh charts/app/files/pg-client-lib.sh
-"
 # Owned libraries: sourced, never run.
 OWNED_LIB="
   infra/security/_helpers.sh infra/security/local/lib/origin.sh infra/security/local/lib/ui.sh
@@ -350,7 +346,7 @@ run_rule() {
   done
   out+="$(run_rule S95 "${OWNED_READS}")"$'\n'
   # the frozen scripts directly under infra/security keep their content (AGENTS.md, rule 6)
-  for f in ${OWNED_RUN} ${OWNED_LIB} ${OWNED_CHART}; do [[ "${f}" =~ ^infra/security/[^/]+$ ]] || s80+="${f} "; done
+  for f in ${OWNED_RUN} ${OWNED_LIB}; do [[ "${f}" =~ ^infra/security/[^/]+$ ]] || s80+="${f} "; done
   out+="$(run_rule S80 "${s80}")"$'\n'
   out="$(grep . <<<"${out}" || true)"
   [ -z "${out}" ] || {

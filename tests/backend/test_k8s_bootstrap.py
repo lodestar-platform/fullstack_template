@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,8 @@ from tests.backend.test_chart_production_guard import (
     values_args,
 )
 from tests.supply_chain._script_text import normal
+from tests.utils.chart_library import library_files, merged_values
+from tests.utils.secret_store import OPENBAO_SERVER, openbao_dev_values
 from tests.utils.template_tree import project_name
 
 PROJECT_NAME = project_name(ROOT)
@@ -47,7 +50,7 @@ HELM_VERBS = {"get", "list", "watch", "create", "update", "patch", "delete"}
 BOOTSTRAP_NAME = "bootstrap-deployer"
 
 # Kind -> (apiGroup, resource). A kind the chart renders that is missing here fails the test: add it
-# here AND to the deployer Role (infra/k8s/bootstrap/templates/deployer-rbac.yaml).
+# here AND to the deployer Role (deployer-rbac.yaml of the chart tenant).
 KIND_TO_RESOURCE = {
     "ConfigMap": ("", "configmaps"),
     "Secret": ("", "secrets"),
@@ -136,6 +139,32 @@ def bootstrap(helm: str, *args: str) -> list[dict[str, Any]]:
     return _docs(result.stdout)
 
 
+def test_a_template_of_your_own_with_the_app_role_names_stays_out(
+    helm: str, tmp_path: Path
+) -> None:
+    for part in ("scripts", "infra/k8s/bootstrap", "charts/app"):
+        shutil.copytree(ROOT / part, tmp_path / part, ignore=shutil.ignore_patterns("tests"))
+    shutil.copy(ROOT / "project.yaml", tmp_path / "project.yaml")
+    (tmp_path / "charts/app/templates/own.yaml").write_text(
+        "".join(
+            f"---\napiVersion: rbac.authorization.k8s.io/v1\nkind: {kind}\n"
+            f"metadata:\n  name: own-{end}\n"
+            for kind, end in (("Role", "role"), ("RoleBinding", "binding"))
+        ),
+        "utf-8",
+    )
+    env = {**os.environ, "PATH": f"{Path(helm).parent}{os.pathsep}{os.environ['PATH']}"}
+    done = subprocess.run(
+        ["bash", str(tmp_path / "scripts/k8s-bootstrap.sh"), "dev"],  # noqa: S607 - as above
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == run_bootstrap(helm, "dev").stdout
+
+
 def _one(docs: list[dict[str, Any]], kind: str, ns: str | None = None) -> dict[str, Any]:
     found = [
         d
@@ -168,14 +197,16 @@ def test_namespaces_create_true_renders_both_namespaces_restricted_and_kept(helm
 
 
 def test_values_and_schema_carry_no_quota_or_limitrange_and_create_defaults_false() -> None:
-    values = yaml.safe_load((CHART / "values.yaml").read_text())
+    values = merged_values()
     schema = json.loads((CHART / "values.schema.json").read_text())
     assert "quota" not in values
     assert "limitRange" not in values
     assert not {"quota", "limitRange"} & set(schema["properties"])
     assert values["namespaces"]["create"] is False
     assert schema["properties"]["namespaces"]["properties"]["create"] == {"type": "boolean"}
-    assert not list(CHART.glob("templates/resourcequota.yaml"))
+    templates = [name for name in library_files() if name.startswith("templates/")]
+    assert templates
+    assert not [n for n in templates if "resourcequota" in n or "limitrange" in n]
 
 
 # ---- The bootstrap render ----------------------------------------------------------------------
@@ -333,9 +364,10 @@ def _deployer(docs: list[dict[str, Any]], ns: str) -> dict[str, Any]:
 
 
 def _merged(*files: Path) -> dict[str, Any]:
+    """The bootstrap's values as its chart tenant sees them: the files' keys below ``tenant:``."""
     out: dict[str, Any] = {}
     for f in files:
-        _deep_merge(out, yaml.safe_load(f.read_text()) or {})
+        _deep_merge(out, yaml.safe_load(f.read_text())["tenant"])
     return out
 
 
@@ -434,28 +466,19 @@ def _norm(doc: dict[str, Any]) -> dict[str, Any]:
 def test_the_bootstraps_app_rbac_is_the_charts_own_render(helm: str, env: str) -> None:
     docs = bootstrap(helm, env)
     app = f"{PROJECT_NAME}-{env}"
-    result = subprocess.run(
-        [
-            helm,
-            "template",
-            PROJECT_NAME,
-            str(CHART),
-            *IDENTITY,
-            "-n",
-            app,
-            "-f",
-            str(CHART / f"values.{env}.yaml"),
-            "--set",
-            "rbac.create=true",
-            "--show-only",
-            "templates/rbac.yaml",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+    rendered = chart(
+        helm,
+        "-f",
+        str(CHART / f"values.{env}.yaml"),
+        "--set",
+        "rbac.create=true",
+        release=PROJECT_NAME,
+        ns=app,
     )
-    assert result.returncode == 0, result.stderr
-    expected = sorted((_norm(d) for d in _docs(result.stdout)), key=lambda d: d["kind"])
+    expected = sorted(
+        (_norm(d) for d in rendered if d["kind"] in {"Role", "RoleBinding"}),
+        key=lambda d: d["kind"],
+    )
     assert [d["kind"] for d in expected] == ["Role", "RoleBinding"]
     got = sorted(
         (
@@ -476,7 +499,7 @@ def test_with_rbac_create_false_the_chart_renders_no_role(helm: str, values: str
     assert {"Role", "RoleBinding"} <= {d["kind"] for d in on}
     schema = json.loads((CHART / "values.schema.json").read_text())
     assert schema["properties"]["rbac"]["properties"]["create"] == {"type": "boolean"}
-    assert yaml.safe_load((CHART / "values.yaml").read_text())["rbac"]["create"] is False
+    assert merged_values()["rbac"]["create"] is False
 
 
 @pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
@@ -501,7 +524,8 @@ def test_each_namespace_binds_the_configured_deployer(helm: str, env: str) -> No
 
 
 def test_a_service_account_subject_carries_its_namespace(helm: str) -> None:
-    sets = ("deployer.kind=ServiceAccount", "deployer.name=ci", "deployer.namespace=ops")
+    who = ("kind=ServiceAccount", "name=ci", "namespace=ops")
+    sets = tuple(f"tenant.deployer.{w}" for w in who)
     result = subprocess.run(
         [
             helm,
@@ -617,7 +641,7 @@ def test_the_bootstrap_names_the_charts_rbac_like_the_chart(
         == names
         == {d["metadata"]["name"] for d in rendered if d["kind"] in {"Role", "RoleBinding"}}
     )
-    values = yaml.safe_load((BOOTSTRAP / "values.yaml").read_text())
+    values = _merged(BOOTSTRAP / "values.yaml")
     assert values["fullname"] == ""
     assert values["nameOverride"] == ""
 
@@ -625,7 +649,7 @@ def test_the_bootstrap_names_the_charts_rbac_like_the_chart(
 @pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
 def test_the_db_namespace_follows_the_charts_in_cluster_database(env: str) -> None:
     boot = _merged(BOOTSTRAP / "values.yaml", BOOTSTRAP / f"values.{env}.yaml")
-    app = _merged(CHART / "values.yaml", CHART / f"values.{env}.yaml")
+    app = merged_values(f"values.{env}.yaml")
     assert boot["database"]["inCluster"] == app["postgresql"]["enabled"], env
 
 
@@ -657,7 +681,7 @@ def test_the_app_rolebinding_names_the_configured_service_account(
     assert (
         binding["subjects"] == next(d for d in rendered if d["kind"] == "RoleBinding")["subjects"]
     )
-    assert yaml.safe_load((BOOTSTRAP / "values.yaml").read_text())["serviceAccountName"] == ""
+    assert _merged(BOOTSTRAP / "values.yaml")["serviceAccountName"] == ""
 
 
 # ---- GMP ClusterRules: cluster-scoped, so the admin applies them -------------------------------
@@ -828,7 +852,7 @@ def test_the_deployer_role_has_no_cluster_scoped_rights(helm: str) -> None:
 @pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
 def test_the_app_namespace_tier_is_the_one_the_charts_database_policy_admits(env: str) -> None:
     boot = _merged(BOOTSTRAP / "values.yaml", BOOTSTRAP / f"values.{env}.yaml")
-    app = _merged(CHART / "values.yaml", CHART / f"values.{env}.yaml")
+    app = merged_values(f"values.{env}.yaml")
     assert boot["appTier"] == app["namespaces"]["appTier"], env
     # Only the preview namespace differs, so no preview Pod reaches another environment's database.
     assert (boot["appTier"] == "app-ns") == (env != "preview")
@@ -844,12 +868,10 @@ def test_the_preview_bootstrap_creates_the_service_account_its_releases_share(he
         str(CHART / "values.preview.yaml"),
         "--set",
         "serviceAccount.create=true",
-        "--show-only",
-        "templates/serviceaccount.yaml",
         release=PROJECT_NAME,
         ns=ns,
     )
-    assert [_norm(sa)] == [_norm(d) for d in want]
+    assert [_norm(sa)] == [_norm(d) for d in want if d["kind"] == "ServiceAccount"]
     binding = _one([d for d in docs if d["metadata"]["name"] != BOOTSTRAP_NAME], "RoleBinding")
     assert binding["subjects"] == [
         {"kind": "ServiceAccount", "name": sa["metadata"]["name"], "namespace": ns}
@@ -972,3 +994,94 @@ def test_a_service_account_drift_reader_carries_its_namespace(helm: str, tmp_pat
     assert b["subjects"] == [{"kind": "ServiceAccount", "name": "drift", "namespace": "ops"}]
     bad = {"drift": {"kind": "Group", "name": "x"}}
     assert run_bootstrap(helm, "dev", "--values", _extra(tmp_path, bad)).returncode != 0
+
+
+# ---- The charts from the committed packages (tenant, secret-store) ------------------------------
+
+
+@pytest.mark.parametrize("env", BOOTSTRAP_ENVS)
+def test_helm_and_argo_cd_keep_both_namespaces(helm: str, env: str) -> None:
+    namespaces = [d for d in bootstrap(helm, env, "--db") if d["kind"] == "Namespace"]
+    names = [n["metadata"]["name"] for n in namespaces]
+    assert names == [f"{PROJECT_NAME}-{env}", f"{PROJECT_NAME}-{env}-db"]
+    for namespace in namespaces:
+        assert namespace["metadata"]["annotations"] == {
+            "helm.sh/resource-policy": "keep",
+            "argocd.argoproj.io/sync-options": "Prune=false,Delete=false",
+        }
+
+
+def test_a_values_file_is_taken_flat_or_below_tenant(helm: str, tmp_path: Path) -> None:
+    config = {"deployer": {"name": "someone@example.test"}, "quota": {"hard": {"pods": "7"}}}
+    flat = run_bootstrap(helm, "dev", "--values", _extra(tmp_path, config))
+    nested = run_bootstrap(helm, "dev", "--values", _extra(tmp_path, {"tenant": config}))
+    assert flat.returncode == 0, flat.stderr
+    assert "someone@example.test" in flat.stdout
+    assert 'pods: "7"' in flat.stdout
+    assert flat.stdout == nested.stdout
+
+
+def test_a_values_file_with_tenant_and_other_keys_is_refused(helm: str, tmp_path: Path) -> None:
+    config = {"tenant": {"deployer": {"name": "a"}}, "defaultDeny": False}
+    result = run_bootstrap(helm, "dev", "--values", _extra(tmp_path, config))
+    assert (result.returncode, result.stdout) == (2, ""), result.stderr
+    assert "has tenant: and other keys beside it" in result.stderr
+
+
+def test_an_empty_values_file_changes_nothing(helm: str, tmp_path: Path) -> None:
+    empty = tmp_path / "empty.yaml"
+    empty.write_text("# nothing yet\n", encoding="utf-8")
+    result = run_bootstrap(helm, "dev", "--values", str(empty))
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == run_bootstrap(helm, "dev").stdout
+
+
+STORES = ROOT / "deploy" / "external-secrets"
+STORE_OBJECTS = {
+    "infisical": [("SecretStore", "infisical")],
+    "openbao": [("ServiceAccount", "external-secrets"), ("SecretStore", "openbao")],
+    "secret-manager": [("ServiceAccount", "external-secrets"), ("SecretStore", "secret-manager")],
+}
+
+
+def test_each_secret_store_chart_renders_its_store(helm: str) -> None:
+    """One chart a store, so that a scan, which renders the default values, reads all of them."""
+    charts = sorted(p.parent for p in STORES.glob("*/Chart.yaml"))
+    assert [c.name for c in charts] == sorted(STORE_OBJECTS)
+    for folder in charts:
+        done = subprocess.run(
+            [helm, "template", str(folder)], capture_output=True, text=True, check=False
+        )
+        assert done.returncode == 0, done.stderr
+        found = [(d["kind"], d["metadata"]["name"]) for d in _docs(done.stdout)]
+        assert found == STORE_OBJECTS[folder.name]
+    packages = {p.read_bytes() for p in STORES.glob("*/charts/secret-store-*.tgz")}
+    assert len(packages) == 1, "the three charts hold different packages"
+
+
+def _openbao_store(helm: str, values: dict[str, Any]) -> dict[str, Any]:
+    done = subprocess.run(
+        [helm, "template", str(STORES / "openbao"), "-f", "-"],
+        input=json.dumps(values),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    store = next(d for d in _docs(done.stdout) if d["kind"] == "SecretStore")
+    vault: dict[str, Any] = store["spec"]["provider"]["vault"]
+    return vault
+
+
+def test_the_openbao_store_takes_an_http_server_without_a_ca(helm: str) -> None:
+    """What the kind test sets, and the defaults it changes: https, a CA, a role of dev."""
+    default = _openbao_store(helm, {})
+    assert default["server"] == OPENBAO_SERVER.replace("http://", "https://")
+    assert "caProvider" in default
+    role = default["auth"]["kubernetes"]["role"]  # app-<service>-<env>
+    assert role.startswith("app-"), role
+    assert role.endswith("-dev"), role
+    vault = _openbao_store(helm, openbao_dev_values("some-namespace"))
+    assert vault["server"] == OPENBAO_SERVER
+    assert "caProvider" not in vault
+    assert vault["auth"]["kubernetes"]["role"] == "app-some-namespace"

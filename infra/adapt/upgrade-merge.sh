@@ -8,15 +8,20 @@
 #   template-vendor  the new release, adopted with the same values by its adopt.sh; its parents are
 #                    template-base and the new release
 # With template-base as the merge base, git sees only what the template changed and only what the
-# project changed. The script touches no branch, index or file of yours: it works in temporary
+# project changed. A release whose chart takes its objects from the library app-lib is merged only into a
+# project of 7.0.0 or later: an older one takes the last 7.x release first. The version of --old is read from its
+# .release-please-manifest.json; without it the script stops. The script touches no branch, index or file of yours: it works in temporary
 # worktrees and prints the two merges for you to run.
 #
 # Usage: upgrade-merge.sh --new REF [--old REF] [--conf FILE] [--without-tools]
+#        upgrade-merge.sh --last-full REFS
 #        upgrade-merge.sh -h|--help
 #   --new REF    the template release to take, e.g. refs/remotes/upstream/tags/v5.0.0
 #   --old REF    the release the project was made from (default: refs/remotes/upstream/tags/<the
 #                version in .template-version>)
 #   --conf FILE  the project's adopt.conf (default: infra/adapt/adopt.conf as committed in HEAD)
+#   --last-full REFS  print the newest 7.x tag below REFS (the last releases with the full chart), e.g.
+#                refs/tags in the template; nothing when there is none. Takes no other argument.
 #   --without-tools  go on without .tools and .venv: only when the first adoption had neither
 #
 # Run it at the project's root. It needs git, python3 and awk. A 4.x adopt.sh also renders the chart's
@@ -38,6 +43,15 @@ misuse() {
   echo "upgrade-merge: $*" >&2
   usage >&2; exit 2
 }
+
+# The newest 7.x tag below $1: 7.x is the last line whose chart holds its own templates.
+last_full() { git for-each-ref --count=1 --sort=-v:refname --format='%(refname)' "$1/v7.*"; }
+
+if [[ "${1:-}" == --last-full ]]; then
+  [[ $# -eq 2 && "$2" == refs/* ]] || misuse "--last-full needs a ref prefix, alone"
+  last_full "$2"
+  exit
+fi
 
 new="" old="" conf="" without_tools=""
 while [[ $# -gt 0 ]]; do
@@ -91,6 +105,20 @@ old_sha="$(git rev-parse --verify --quiet "${old}^{commit}")" ||
   die "${old} is not a commit here: fetch the template's tags (wiki/template-upgrades.md), or give --old"
 new_sha="$(git rev-parse --verify --quiet "${new}^{commit}")" ||
   die "${new} is not a commit here: fetch the template's tags (wiki/template-upgrades.md)"
+
+# The thin chart merges only from 7.x: below it, git cannot tell your edits from what left.
+if [[ "$(git ls-tree --name-only "${new_sha}" charts/app/charts/)" == *charts/app/charts/app-lib-*.tgz* ]]; then
+  major="$(git show "${old_sha}:.release-please-manifest.json" 2>/dev/null |
+    sed -n 's/.*"\.": *"\([0-9][0-9]*\)\..*/\1/p')" || major=""
+  # Every release of the template has the manifest, so without it the version is not known and nothing is safe.
+  [[ -n "${major}" ]] ||
+    die "${new##*/} takes the chart from the library app-lib, and this needs a project of 7.0.0 or later, but cannot read the version of ${old##*/} in .release-please-manifest.json: nothing was changed. Give --old the template release your project was made from, as its tag (refs/remotes/upstream/tags/v<version>)"
+  if ((major < 7)); then
+    last="$(last_full 'refs/remotes/*/tags')"
+    if [[ -n "${last}" ]]; then take="--new ${last}"; else take="the newest v7 release, after you fetch the template's tags"; fi
+    die "${new##*/} takes the chart from the library app-lib and ${old##*/} is older than 7.0.0: nothing was changed. Take the last release with the full chart first (${take}), merge it, then run this again"
+  fi
+fi
 
 if [[ -n "${conf}" ]]; then
   cp -- "${conf}" "${work}/adopt.conf" || die "cannot read ${conf}"

@@ -14,7 +14,8 @@
 # Usage: scripts/ci/upgrade-proof.sh CLUSTER [--old REF] [--new REF]
 #        scripts/ci/upgrade-proof.sh -h|--help
 #   CLUSTER     the name of the kind cluster to make; one that exists is refused
-#   --old REF   the release to upgrade from (default: 4.9.0, 5707f226)
+#   --old REF   the release to upgrade from (default: the newest 7.x tag, the last with the full chart). A 4.x one
+#               runs all three parts; from 5.0 on nothing is renamed, so only part 1 runs.
 #   --new REF   the release to upgrade to (default: HEAD)
 #
 # Needs: docker, kind, helm, kubectl, yq, jq, git, gzip; this repository's .tools and .venv (the adoption of the old
@@ -37,7 +38,7 @@ source "${REPO_ROOT}/scripts/lib/kind-release.sh"
 usage() { sed -n '2,/^set -/{/^#/s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}"; }
 
 ORIG_ARGS=("$@")
-cluster="" old="5707f2264e622e0de15553ff1f9e53c59bfd757d" new=HEAD
+cluster="" old="" new=HEAD
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --old | --new)
@@ -60,6 +61,10 @@ need_label CLUSTER "${cluster}"
 need_tool git docker kind helm kubectl yq jq gzip
 [[ -x "${REPO_ROOT}/.venv/bin/ruff" && -d "${REPO_ROOT}/.tools" ]] ||
   LIB_EXIT=2 die "this repository needs its .tools and .venv: make tools, uv sync"
+if [[ -z "${old}" ]]; then
+  old="$(cd "${REPO_ROOT}" && bash infra/adapt/upgrade-merge.sh --last-full refs/tags)"
+  [[ -n "${old}" ]] || LIB_EXIT=2 die "no 7.x tag here: fetch the tags (git fetch --tags), or give --old"
+fi
 old="$(git -C "${REPO_ROOT}" rev-parse --verify --quiet "${old}^{commit}")" || LIB_EXIT=2 die "--old is not a commit here"
 new="$(git -C "${REPO_ROOT}" rev-parse --verify --quiet "${new}^{commit}")" || LIB_EXIT=2 die "--new is not a commit here"
 
@@ -134,9 +139,15 @@ sed -i -e 's|^SERVICE_NAME=.*|SERVICE_NAME="myservice"|' -e 's|^DOMAIN=.*|DOMAIN
 (cd "${project}" && RUFF="${REPO_ROOT}/.venv/bin/ruff" bash infra/adapt/adopt.sh)
 pgit add -A
 pgit commit --quiet -m "chore: adopt the template"
-sed -i '0,/^config:$/s//config:\n  UPGRADE_PROOF_MARK: "mine"/' "${project}/charts/myservice/values.yaml"
-grep -q 'UPGRADE_PROOF_MARK: "mine"' "${project}/charts/myservice/values.yaml" || die "could not make the change of its own in values.yaml"
-printf '"""A module of the project\x27s own."""\n\nPRICE = 1\n' >"${project}/src/myservice/backend/prices.py"
+# A 4.x adoption renames the chart and the package. Later ones rename nothing, and their change goes into
+# values.local.yaml: in values.yaml the config block beside it moved to the library, and the two would conflict.
+renamed=false chart=charts/app package=app mark=values.local.yaml
+if [[ -d "${project}/charts/myservice" ]]; then
+  renamed=true chart=charts/myservice package=myservice mark=values.yaml
+fi
+sed -i '0,/^config:$/s//config:\n  UPGRADE_PROOF_MARK: "mine"/' "${project}/${chart}/${mark}"
+grep -q 'UPGRADE_PROOF_MARK: "mine"' "${project}/${chart}/${mark}" || die "could not make the change of its own in ${mark}"
+printf '"""A module of the project\x27s own."""\n\nPRICE = 1\n' >"${project}/src/${package}/backend/prices.py"
 pgit add -A
 pgit commit --quiet -m "feat: our own changes"
 pgit worktree add --quiet --detach "${old_tree}" HEAD
@@ -149,14 +160,18 @@ pgit switch --quiet -c template-upgrade
 pgit merge --quiet -s ours --no-edit template-base
 pgit merge --quiet --no-edit template-vendor || true
 unmerged="$(pgit diff --name-only --diff-filter=U)"
-[[ "${unmerged}" == src/app/backend/prices.py ]] ||
-  die "the merge should leave only src/app/backend/prices.py to confirm; unmerged: ${unmerged:-nothing}"
-pgit add src/app
-pgit commit --quiet --no-edit
+if [[ "${renamed}" == true ]]; then
+  [[ "${unmerged}" == src/app/backend/prices.py ]] ||
+    die "the merge should leave only src/app/backend/prices.py to confirm; unmerged: ${unmerged:-nothing}"
+  pgit add src/app
+  pgit commit --quiet --no-edit
+else
+  [[ -z "${unmerged}" ]] || die "the merge should leave nothing to resolve; unmerged: ${unmerged}"
+fi
 [[ -f "${project}/src/app/backend/prices.py" ]] || die "the project's own module is gone"
-grep -q 'UPGRADE_PROOF_MARK: "mine"' "${project}/charts/app/values.yaml" || die "the project's own value is gone"
+grep -q 'UPGRADE_PROOF_MARK: "mine"' "${project}/charts/app/${mark}" || die "the project's own value is gone"
 grep -qx 'name: myservice' "${project}/project.yaml" || die "project.yaml does not name myservice"
-ok "one file to confirm; the project's changes and its name are there"
+ok "the merge is done; the project's changes and its name are there"
 
 # ---- The cluster and the images --------------------------------------------
 step "create the kind cluster ${CLUSTER}" "cluster"
@@ -199,7 +214,7 @@ RELEASE="" NAMESPACE="" fullname="" CHART=""
 # on RELEASE ENVIRONMENT FULLNAME: the release the next calls mean.
 on() {
   RELEASE="$1" NAMESPACE="$1-$2" fullname="$3"
-  CHART="${old_tree}/charts/myservice"
+  CHART="${old_tree}/${chart}"
 }
 secrets_file() { # one password per database, made once, kept out of the output
   local file="${WORK}/secrets-${NAMESPACE}.yaml"
@@ -307,6 +322,13 @@ kept "${volumes}"
 no_leftover "${after}" "after the second upgrade"
 ok "one database volume, no object left over"
 remove_release
+
+# Parts 2 and 3 prove the move off a renamed 4.x chart; from 5.0 on the names and environments stay.
+if [[ "${renamed}" != true ]]; then
+  step_end
+  printf '\n==> %s\n' "done: ${old:0:12} to ${new:0:12}, with the same rows everywhere"
+  exit 0
+fi
 
 # ---- 2. A release with another name ----------------------------------------
 on shop local shop-myservice

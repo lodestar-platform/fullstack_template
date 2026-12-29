@@ -213,7 +213,6 @@ def test_the_templates_chart_block_says_what_its_chart_has() -> None:
         "optional_objects": True,
         "gmp_environment": "prod",
         "crd_sources": True,
-        "secretstore_dir": "deploy/external-secrets",
         "cloudflared_dir": "deploy/cloudflared",
         "ci_tests": True,
         # Its address is held once, in project.yaml; test_docs_generic_names.py checks it.
@@ -231,7 +230,7 @@ def test_the_templates_chart_block_says_what_its_chart_has() -> None:
     for folder, pattern in (
         (chart / "tests/rules", "*.test.yaml"),
         (chart / "tests", "*_test.yaml"),
-        (ROOT / "deploy/external-secrets", "secretstore-*.yaml"),
+        (ROOT / "deploy/external-secrets", "*/Chart.yaml"),
         (ROOT / "deploy/cloudflared", "*.yaml"),
     ):
         assert list(folder.glob(pattern)), folder

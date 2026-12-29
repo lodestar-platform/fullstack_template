@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.utils.chart_library import unpack_library
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 CHART = ROOT / "charts" / "app"
 WORKFLOW = ROOT / ".github" / "workflows" / "reusable-chart.yml"
@@ -47,7 +49,7 @@ def _rules_test(chart: Path) -> subprocess.CompletedProcess[str]:
 def _broken_copy(tmp: Path, old: str, new: str) -> Path:
     chart = tmp / "chart"
     shutil.copytree(CHART, chart)
-    helpers = chart / "templates" / "_helpers.tpl"
+    helpers = unpack_library(chart) / "templates" / "_helpers.tpl"
     text = helpers.read_text(encoding="utf-8")
     assert old in text
     helpers.write_text(text.replace(old, new, 1), encoding="utf-8")

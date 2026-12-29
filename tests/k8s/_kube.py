@@ -21,6 +21,8 @@ from typing import Any, NamedTuple
 import pytest
 import yaml
 
+from tests.utils.chart_library import merged_values
+
 ROOT = Path(__file__).resolve().parents[2]
 KUBECONFIG = ROOT / ".local" / "kind" / "kubeconfig"
 CONTEXT = "kind-fst"
@@ -108,7 +110,8 @@ def deployer(env: str = "local") -> str:
     boot = ROOT / "infra" / "k8s" / "bootstrap"
     name = ""
     for f in ("values.yaml", f"values.{env}.yaml"):
-        name = (yaml.safe_load((boot / f).read_text()) or {}).get("deployer", {}).get("name", name)
+        values = yaml.safe_load((boot / f).read_text())["tenant"]
+        name = values.get("deployer", {}).get("name", name)
     assert name, "no deployer name in infra/k8s/bootstrap"
     return name
 
@@ -488,7 +491,7 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
     matrix.write_text(f"#!/usr/bin/env bash\necho '{json.dumps(pushed.matrix)}'\n")
     matrix.chmod(0o755)
     env = deployer_env(work, user)
-    config = yaml.safe_load((CHART / "values.yaml").read_text())["config"]
+    config = merged_values()["config"]
     env |= {
         "DEPLOY_ENV": "kind",
         "DEPLOY_ENV_KIND_TEST": "1",

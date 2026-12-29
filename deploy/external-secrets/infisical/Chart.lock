@@ -1,0 +1,6 @@
+dependencies:
+- name: secret-store
+  repository: oci://ghcr.io/lodestar-platform/charts
+  version: 1.0.0
+digest: sha256:e35043b5c44411dfca987fede1bbda5470597af51e4c704ca219d718352b889b
+generated: "2026-12-29T01:59:20.647885526+01:00"

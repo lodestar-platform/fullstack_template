@@ -1,0 +1,9 @@
+# The SecretStore of one namespace for OpenBao (wiki/security.md). An admin applies it:
+# helm template deploy/external-secrets/openbao | kubectl apply -n <namespace> -f -
+apiVersion: v2
+name: openbao
+description: The connection of a namespace to OpenBao.
+type: application
+version: 0.1.0
+dependencies:
+  - {name: secret-store, version: 1.0.0, repository: "oci://ghcr.io/lodestar-platform/charts"}

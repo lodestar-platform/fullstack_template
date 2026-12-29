@@ -26,6 +26,7 @@ from tests.backend.test_chart_production_guard import (
     require_helm,
     values_args,
 )
+from tests.utils.chart_library import merged_values
 from tests.utils.template_tree import project_name
 
 TODAY = project_name(ROOT)  # the release name dev, qa and prod run under
@@ -271,5 +272,5 @@ def test_the_bootstrap_binds_the_service_account_the_chart_runs_as(
     # The previews' releases share the namespace's account, so values.preview.yaml names it.
     assert pods == {subject} == {account} == {TODAY if env == "preview" else release}
     if (BOOTSTRAP / values).is_file():
-        chart_values = yaml.safe_load((CHART / "values.yaml").read_text("utf-8"))
+        chart_values = merged_values()
         assert chart_values["serviceAccount"]["name"] == ""

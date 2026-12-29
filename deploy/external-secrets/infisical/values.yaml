@@ -1,0 +1,7 @@
+secret-store:
+  kind: infisical
+  # Set the slugs, and hostAPI for a self-hosted Infisical.
+  infisical:
+    hostAPI: https://app.infisical.com
+    projectSlug: your-infisical-project
+    environmentSlug: dev

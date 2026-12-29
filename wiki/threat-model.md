@@ -143,7 +143,7 @@ The optional WAF (`waf.enabled`) sits between the edge and the backend.
 | T | Injection payloads (SQLi, XSS) in requests | Coraza with the OWASP CRS, pinned image and Wasm by digest ([Runtime application protection](./security.md#runtime-application-protection-dast--waf)); parameterised SQL in the repositories | the WAF is off by default; with it on, the CSP-report route skips body inspection for two content types ([ADR-0032](./adr/0032-waf-csp-report-exception.md)) and relies on the backend's caps |
 | S | A client forges the scheme or client address the WAF passes to the backend | Envoy trusts zero hops, so it overwrites `X-Forwarded-Proto` from its own connection, and the NetworkPolicy admits only the edge peers and the frontend to the WAF Pod ([what the proxies must do](./security.md#what-the-trusted-proxies-must-do), [NetworkPolicy](./security.md#networkpolicy)) | the backend sees `X-Forwarded-Proto: http` for https clients, so HSTS must come from the edge when the WAF is on; an admitted peer that passes a client's headers through makes them trusted |
 | D | A Pod shutdown turns requests into 503s | idempotent methods retried, writes on a one-request-per-connection cluster ([changelog](../CHANGELOG.md)) | high write rates may exhaust ephemeral ports (the TIME_WAIT note in the security page) |
-| E | The WAF container is a weak workload | the same securityContext, probes and digest pins as the app ([`waf-proxy.yaml`](../charts/app/templates/waf-proxy.yaml)) | none beyond the app's |
+| E | The WAF container is a weak workload | the same securityContext, probes and digest pins as the app ([`app-lib/templates/_waf-proxy.tpl`](../charts/app/Chart.yaml)) | none beyond the app's |
 
 ## 3. The app: backend and frontend
 

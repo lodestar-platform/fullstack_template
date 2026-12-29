@@ -1,10 +1,11 @@
-{{- $fullname := include "chart.fullname" . -}}
+{{- include "app-lib.init" . -}}
+{{- $fullname := include "app-lib.fullname" . -}}
 Your release "{{ .Release.Name }}" (chart {{ .Chart.Name }} {{ .Chart.Version }})
 has been installed into namespace "{{ .Release.Namespace }}".
 
   environment : {{ .Values.environment }}
-  db namespace: {{ include "chart.dbNamespace" . }}
-  database    : {{ if .Values.postgresql.enabled }}in-cluster PostgreSQL ({{ include "chart.dbHost" . }}){{ else }}external managed DB ({{ .Values.externalDatabase.host }}){{ end }}
+  db namespace: {{ include "app-lib.dbNamespace" . }}
+  database    : {{ if .Values.postgresql.enabled }}in-cluster PostgreSQL ({{ include "app-lib.dbHost" . }}){{ else }}external managed DB ({{ .Values.externalDatabase.host }}){{ end }}
 
 {{- if .Values.config.BACKEND_GRACEFUL_TIMEOUT }}
 
@@ -13,7 +14,7 @@ has been installed into namespace "{{ .Release.Namespace }}".
 
 Verify the rollout:
   kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
-  kubectl -n {{ .Release.Namespace }} get job {{ include "chart.migrationJobName" . }}   # this revision's migration Job
+  kubectl -n {{ .Release.Namespace }} get job {{ include "app-lib.migrationJobName" . }}   # this revision's migration Job
 
 {{- if eq .Values.edge.mode "tunnel" }}
 
@@ -24,19 +25,19 @@ The path is the regular expression cloudflared matches (anchored here: it is una
 Gateway and Ingress modes match (exact paths first, then the longest prefix, the catch-all last), so keep
 each host's lines in this order, and create the host's Access application first.
 Cloudflare terminates TLS for the public hostnames; the hop from cloudflared to the Service is http:
-{{- range $role := include "chart.edgeRoles" . | fromJsonArray }}
-{{- $routes := include "chart.edgeRoutes" (dict "ctx" $ "role" $role) | fromJsonArray }}
+{{- range $role := include "app-lib.edgeRoles" . | fromJsonArray }}
+{{- $routes := include "app-lib.edgeRoutes" (dict "ctx" $ "role" $role) | fromJsonArray }}
 {{- /* Gateway and Ingress order Exact first, then the longest prefix, the catch-all last; the first match
      wins here, so print each host's routes in that order whatever the order of edge.routes. */}}
 {{- $keys := list }}
 {{- range $i, $r := $routes }}
 {{- $class := 1 }}
-{{- if eq (include "chart.edgeTunnelPath" $r) "" }}{{ $class = 2 }}{{ else if eq $r.match "Exact" }}{{ $class = 0 }}{{ end }}
+{{- if eq (include "app-lib.edgeTunnelPath" $r) "" }}{{ $class = 2 }}{{ else if eq $r.match "Exact" }}{{ $class = 0 }}{{ end }}
 {{- $keys = append $keys (printf "%d%04d%03d" $class (sub 9999 (len $r.path)) $i) }}
 {{- end }}
 {{- range $k := sortAlpha $keys }}
 {{- $r := index $routes (atoi (trunc -3 $k)) }}
-{{- $path := include "chart.edgeTunnelPath" $r }}
+{{- $path := include "app-lib.edgeTunnelPath" $r }}
   {{ printf "%-44s" (index $.Values.edge.hosts $role) }} {{ printf "%-24s" (default "(empty)" $path) }} http://{{ $r.name }}.{{ $.Release.Namespace }}.svc.cluster.local:{{ $r.port }}
 {{- end }}
 {{- end }}
@@ -58,8 +59,8 @@ Edge mode "ingress" hosts:
 {{- end }}
 
 Port-forward the backend API locally:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $fullname }}-backend {{ include "chart.backendPort" . }}:{{ include "chart.backendPort" . }}
-  curl http://127.0.0.1:{{ include "chart.backendPort" . }}{{ include "chart.backendLivePath" . }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $fullname }}-backend {{ include "app-lib.backendPort" . }}:{{ include "app-lib.backendPort" . }}
+  curl http://127.0.0.1:{{ include "app-lib.backendPort" . }}{{ include "app-lib.backendLivePath" . }}
 
 {{- if not .Values.postgresql.enabled }}
 

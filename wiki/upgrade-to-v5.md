@@ -32,7 +32,8 @@ whole page first: the environment `production` is renamed, and its data does not
 | A release whose name is not the chart's name, or with `nameOverride` or `fullnameOverride` | Step 4 matters to you |
 
 A copy older than 4.9.0 does not need 4.9.0 first: the merge goes straight from the release you have (tried from
-4.7.2). Read the **Upgrading** entries of every release after yours in the [Changelog](../CHANGELOG.md) too.
+4.7.2). Do not go past 7.x in this step: see
+[Template upgrades](./template-upgrades.md#with-the-vendor-branches). Read the **Upgrading** entries of every release after yours in the [Changelog](../CHANGELOG.md) too.
 
 ## 1. Back up
 

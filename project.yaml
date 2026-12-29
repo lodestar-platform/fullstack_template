@@ -16,7 +16,6 @@ chart:
   optional_objects: true
   gmp_environment: prod
   crd_sources: true
-  secretstore_dir: deploy/external-secrets
   cloudflared_dir: deploy/cloudflared
   ci_tests: true
   # The signed charts that this repository's charts may take, and the repository whose release signs each: the library

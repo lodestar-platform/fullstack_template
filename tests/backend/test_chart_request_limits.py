@@ -17,6 +17,7 @@ from app.backend.settings import (
     Settings,
 )
 from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.utils.chart_library import merged_values, one
 
 ENVS = ["dev", "qa", "local", "prod"]
 NAMESPACE = "team-ns"
@@ -43,15 +44,13 @@ def rendered_config(env: str, *extra: str, release: str = RELEASE) -> dict[str, 
             NAMESPACE,
             "-f",
             str(CHART / f"values.{env}.yaml"),
-            "-s",
-            "templates/configmap.yaml",
             *extra,
         ],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    data: dict[str, str] = yaml.safe_load(out)["data"]
+    data: dict[str, str] = one(out, "ConfigMap", f"{release}-config")["data"]
     return data
 
 
@@ -63,7 +62,7 @@ def _values(env: str) -> dict[str, Any]:
 @pytest.mark.parametrize("env", ENVS)
 def test_allowed_hosts_are_the_edge_hosts_and_the_backend_service_names(env: str) -> None:
     rendered = rendered_config(env)["ALLOWED_HOSTS"].split(",")
-    base = yaml.safe_load((CHART / "values.yaml").read_text("utf-8"))["edge"]["hosts"]
+    base = merged_values()["edge"]["hosts"]
     hosts = {**base, **_values(env).get("edge", {}).get("hosts", {})}
     extra = _values(env).get("backend", {}).get("extraAllowedHosts", "")
     assert rendered == [

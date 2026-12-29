@@ -362,7 +362,7 @@ site-search dialog { border-radius: 0.75rem; border: 1px solid var(--ls-line); b
 .ls-part-head { display: flex; align-items: center; gap: 0.75rem; margin-top: 2.25rem !important; }
 .sl-markdown-content .ls-part-head :is(h3, .sl-heading-wrapper) { margin: 0 !important; }
 .sl-markdown-content .ls-is { margin-top: 0.75rem !important; }
-.ls-steps ul { list-style: none; margin: 0; padding: 0; } .ls-steps li { padding: 0.25rem 0; margin: 0 !important; font-size: 1rem; line-height: 1.45; }
+.ls-steps ul { list-style: none; margin: 0; padding: 0; } .ls-steps li { padding: 0.25rem 0; margin: 0 !important; font-size: 1rem; line-height: 1.45; } .ls-steps p { margin: 0; padding: 0.25rem 0; line-height: 1.45; }
 :root:has(.ls-open) .ls-foot { max-width: 75rem; margin-inline: auto; padding-inline: clamp(1.25rem, 4vw, 3rem); }
 :root:has(.ls-open) footer > .meta, :root:has(.ls-open) footer > .pagination-links { display: none; }
 /* the start page has the menu on a phone only */

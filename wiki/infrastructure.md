@@ -9,6 +9,7 @@ Kubernetes resources, the edge, Docker Compose for local development, and the en
 ## Table of Contents
 
 - [Overview](#overview)
+- [The chart from the library](#the-chart-from-the-library)
 - [Kubernetes Resources](#kubernetes-resources)
 - [Namespace bootstrap (one-time admin step)](#namespace-bootstrap-one-time-admin-step)
 - [Local cluster (kind)](#local-cluster-kind)
@@ -51,14 +52,90 @@ flowchart TB
 
 ---
 
+## The chart from the library
+
+`charts/app` holds your project's part of the chart. The standard objects and most defaults come from the library
+chart `app-lib` ([ADR-0053](./adr/0053-chart-from-signed-libraries.md)).
+
+| In `charts/app` | What it is |
+|---|---|
+| `Chart.yaml`, `Chart.lock` | the library, by exact version |
+| `charts/app-lib-<version>.tgz` | the library's signed package, committed: a render needs no network |
+| `templates/app.yaml` | one line, `{{ include "app-lib.all" . }}`, which renders every object of the library |
+| `templates/NOTES.txt` | what Helm prints after an install |
+| `values.yaml`, `values.<env>.yaml` | your values, over the library's defaults |
+| `values.schema.local.json` | your additions to the library's schema |
+| `values.schema.json` | generated from both schemas, never edited by hand |
+| `dashboards/*.json` | your own Grafana dashboards, if any ([Dashboards of your own](#dashboards-of-your-own)) |
+
+The [namespace bootstrap](#namespace-bootstrap-one-time-admin-step) and the secret stores work the same way:
+`infra/k8s/bootstrap` takes the chart `tenant`, and each folder of `deploy/external-secrets/` takes `secret-store`.
+Their values sit below `tenant:` and `secret-store:`.
+
+### Changing something
+
+Take the first way that works.
+
+1. **A value.** The library's `values.yaml` names each key and says what it does. Set the same key in
+   `values.yaml`, or in `values.<env>.yaml` for one environment. A map merges key by key, a list is taken as a
+   whole.
+2. **A template of your own** in `charts/app/templates/`, for an object that the library does not render. Its first
+   line is `{{- include "app-lib.init" . -}}`, so that the library's helpers and defaults are there. It defines no
+   name that the library defines (`make ci-chart-tests` refuses one), and it does not change a library object.
+3. **A feature request to the library**, when a library object itself must change. Its repository is the `source` of
+   `chart.libraries` in [`project.yaml`](../project.yaml).
+4. **Else stay on the last 7.x release** of the template, whose chart holds its own templates, until the library
+   has what you need.
+
+### Dashboards of your own
+
+A file `charts/app/dashboards/*.json` of yours is deployed beside the library's, in the same ConfigMap, when
+`monitoring.dashboards.enabled` is on. A file with the name of one of the library's (`slo.json`, say) replaces it,
+and the library's later changes of that dashboard then do not reach you. The template's own copies left with 7.x,
+so an edit of yours in one is a modify/delete conflict on the upgrade: keep the file to keep your dashboard.
+
+### Reading a library template
+
+The package is an ordinary archive. List it, then print one file:
+
+```bash
+tar -tzf charts/app/charts/app-lib-*.tgz
+tar -xzOf charts/app/charts/app-lib-*.tgz app-lib/templates/_backend-deployment.tpl
+tar -xzOf charts/app/charts/app-lib-*.tgz app-lib/values.yaml
+```
+
+A file `app-lib/templates/_<name>.tpl`, named on the pages of this wiki, is read this way.
+
+### How an update arrives, and how it is checked
+
+Renovate opens one pull request per chart, for every folder that uses it. It changes `Chart.yaml`, `Chart.lock`
+and the committed package together. A pre-release is proposed only while you are on one.
+
+CI checks each committed package before anything renders it. `chart.libraries` of `project.yaml`, on the base
+branch, says who may sign it. The file must be, byte for byte, what the registry holds for that version, with a
+signature of that repository's chart release. The deploy downloads nothing.
+
+Renovate writes no generated file. When the new version changes the schema or a snapshot, `CI OK` is red. On the
+pull request's branch run:
+
+```bash
+make chart-refresh
+```
+
+It writes `values.schema.json` and the chart's snapshots again. Read the diff, then commit and push. It works
+offline, and it downloads and verifies nothing: CI does.
+
+Without Renovate, set the new version in `Chart.yaml`, run `helm dependency update <chart folder>` (it needs the
+network and verifies nothing), then `make chart-refresh`.
+
 ## Kubernetes Resources
 
 > **Deployed with the Helm chart** `charts/app/` (deploy pipeline in
 > [`wiki/ci-cd.md`](./ci-cd.md)). The operational
 > surface (`Makefile`, `scripts/`, [`deploy.yml`](../.github/workflows/deploy.yml)) drives `helm upgrade --install`; namespaces are
-> per-env (`<release>-<env>` app + `<app-ns>-db` db). The resource set below maps 1:1 into the
-> chart's `templates/`; the pre-Helm `k8s/` Kustomize tree was **removed** (recoverable
-> from git history) and is no longer part of the deploy flow.
+> per-env (`<release>-<env>` app + `<app-ns>-db` db). The templates of these objects are in the library
+> ([The chart from the library](#the-chart-from-the-library)); the pre-Helm `k8s/` Kustomize tree was **removed**
+> (recoverable from git history) and is no longer part of the deploy flow.
 
 **The deploy refuses placeholders.** The deploy script (`scripts/ci/deploy-env.sh`) runs
 `helm upgrade` with `--set guards.rejectPlaceholders=true`, so the render fails while an
@@ -90,7 +167,7 @@ release digests are set. Pass the same `--set` to a `helm upgrade` you run by ha
 - each PodDisruptionBudget keeps a Pod (`pdb.<name>.minAvailable` 1 or more);
 - `tests.enabled` is false (the `helm test` hooks are for local and kind).
 
-These live in `templates/validate-values.yaml`, not the schema, because they depend on what renders
+These live in `app-lib/templates/_validate-values.tpl`, not the schema, because they depend on what renders
 and because Helm checks the schema before any template (a schema rule would hide the clearer
 `config.ENV` message). The schema checks the digest format in every environment:
 `sha256:<64 lower-case hex>`, or empty for the tag.
@@ -156,9 +233,9 @@ pinned in `mise.toml`, with its sha256 in `mise.lock` (`scripts/tools.sh install
 A test proves it fails on a broken rule. The objectives and alerts are described in
 [Service Level Objectives](./operations-runbook.md#service-level-objectives).
 
-### Chart templates (`charts/app/templates/`)
+### Per-environment differences
 
-The base resource set maps 1:1 into the chart. Per-env differences live in
+Per-env differences live in
 `values.<env>.yaml` (replicas, image tags/registry, hosts, gated Postgres), not in separate overlays.
 
 ---
@@ -170,7 +247,7 @@ false`) and no quota. A cluster admin creates them once per environment, before 
 the deployer needs no cluster-scoped rights and no RBAC rights at all.
 
 **What it creates** ([`infra/k8s/bootstrap/`](../infra/k8s/bootstrap/), rendered by
-[`scripts/k8s-bootstrap.sh`](../scripts/k8s-bootstrap.sh)):
+[`scripts/k8s-bootstrap.sh`](../scripts/k8s-bootstrap.sh) from the chart `tenant`, committed below its `charts/`):
 - the app namespace `<release>-<env>` and, when the env uses the in-cluster PostgreSQL, the database
   namespace `<release>-<env>-db`. Both enforce, audit and warn on the **restricted** Pod Security
   profile, with the version label. Every workload of the chart meets it, PostgreSQL included; an
@@ -188,8 +265,8 @@ the deployer needs no cluster-scoped rights and no RBAC rights at all.
 - in each namespace, the Role and RoleBinding `bootstrap-deployer` for the deploy identity;
 - with `drift.name` set (optional; [CI/CD, Live drift](./ci-cd.md#live-drift)), in each namespace the Role and RoleBinding
   `bootstrap-drift` for the read-only drift identity: `get` and `list` on the chart's kinds there, nothing on Secrets;
-- the app's own Role and RoleBinding (its ServiceAccount reads ConfigMaps), rendered from the chart's
-  `templates/rbac.yaml` with `helm template --show-only`, so their rules have one source.
+- the app's own Role and RoleBinding (its ServiceAccount reads ConfigMaps), picked from the chart's
+  own render (`app-lib/templates/_rbac.tpl`), so their rules have one source.
 
 **Pull request previews** (optional, off by default; [CI/CD](./ci-cd.md#pull-request-previews)) are the environment `preview`, rendered only when you ask for it (`scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml`, on the dev cluster): one namespace `<release>-preview` for every preview release, its database namespace, a quota sized for three previews (`quotaReleases`), a quota and LimitRange in its database namespace too, for exactly three databases (`dbQuota`, `dbLimitRange`: empty, so not rendered, in every other environment), a deployer of its own, and the ServiceAccount the releases share (`sharedServiceAccount`; the chart there runs with `serviceAccount.create: false`). Its app namespace's `tier` is `preview-app` (`appTier`, equal to the chart's `namespaces.appTier`; a test keeps them equal), so the other environments' databases, which admit `app-ns`, never admit a preview's Pods. After the apply, `scripts/k8s-bootstrap.sh preview --create-secrets` (the one mode that contacts the cluster, through your kubectl) creates the database Secrets the chart's `values.preview.yaml` names, with one random password the previews share, never printed or committed; a re-run keeps them ([Pull request previews](./ci-cd.md#pull-request-previews)).
 
@@ -214,7 +291,8 @@ shows how to write it. A local cluster (`local`) binds a throwaway name and need
 the app namespace, and `--db` / `--no-db` overrides whether the database namespace is created.
 `scripts/k8s-env.sh apply` (and `make k8s-apply`) applies it for you before the chart, on a cluster
 where you are the admin. Re-applying is safe. Each environment's settings are in
-`infra/k8s/bootstrap/values.<env>.yaml`, over the defaults in `values.yaml`.
+`infra/k8s/bootstrap/values.<env>.yaml`, over the defaults in `values.yaml`, all below the key `tenant:`. A `--values` file
+of your own may give the keys at the top level or below `tenant:`, not both.
 
 **Set the deployer subject** in `values.<env>.yaml` (`deployer.kind`, `deployer.name`, and
 `deployer.namespace` for a ServiceAccount). The committed names are placeholders. On GKE the deploy
@@ -346,7 +424,7 @@ the chart's PostgreSQL client image (by digest) as its fetch Pod: it must save e
 accepts and that ends with `-- PostgreSQL database dump complete`, and leave no `backup-fetch-` Pod or `-ondemand-`
 Job behind.
 
-**`helm test`** (`templates/tests/release-test.yaml`) renders only with `tests.enabled` (off by
+**`helm test`** (`app-lib/templates/_release-test.tpl`) renders only with `tests.enabled` (off by
 default; `values.local.yaml` and the kind run turn it on), so no dev, qa or prod release
 carries it. Its Jobs run the backend image's Python, restricted, as the deployer can create Jobs but
 no Pods: the backend's readiness path, `tests.apiPath` and the frontend answer 200; with the WAF on a
@@ -604,7 +682,7 @@ Configure the tunnel from that table: [Cloudflare setup](./cloudflare-setup.md#9
 
 ### NetworkPolicy per mode
 
-The app namespace is default-deny ([`network-policy.yaml`](../charts/app/templates/network-policy.yaml); the chart has no
+The app namespace is default-deny ([`app-lib/templates/_network-policy.tpl`](../charts/app/Chart.yaml); the chart has no
 switch to turn its policies off). The bootstrap denies by default in both namespaces too, so a namespace without a release
 is closed. In the database namespace the chart allows: to PostgreSQL from the backend, the migration Job and the backup and
 verify jobs; from those jobs to PostgreSQL and DNS. PostgreSQL opens no connection. A Pod of your own in either namespace
@@ -633,7 +711,7 @@ give the Gateway a namespace or list its Pods in `extraPeers` with a `podSelecto
 | `monitoringPodSelector` Pods in the `monitoringNamespaceSelector` namespace (`networkPolicy`) | backend, `config.METRICS_PORT` only (never the API port) | only with a scrape target (`monitoring.scrapeAnnotations`, on by default, or `monitoring.serviceMonitor`); empty selectors follow `monitoring.flavour`: `app.kubernetes.io/name: prometheus` in `monitoring` (prometheus-operator), `app.kubernetes.io/name: collector` in `gmp-system` (gmp); `monitoringNamespaceSelector: null` removes the rule |
 | `networkPolicy.monitoringExtraPeers` (peers, for example a node range) | backend, `config.METRICS_PORT` only | when set, with a scrape target; never the API port |
 | backend, migration Job | PostgreSQL :5432 (or `externalDatabase.egressCIDR`) | always |
-| backup and verify jobs (database namespace) | PostgreSQL :5432 | in-cluster database with backups; nothing connects to these Pods, and they reach nothing else but DNS ([`db-network-policy.yaml`](../charts/app/templates/db-network-policy.yaml)) |
+| backup and verify jobs (database namespace) | PostgreSQL :5432 | in-cluster database with backups; nothing connects to these Pods, and they reach nothing else but DNS ([`app-lib/templates/_db-network-policy.tpl`](../charts/app/Chart.yaml)) |
 | every egress policy | kube-dns and NodeLocal DNSCache :53 (`networkPolicy.dns`; empty: `k8s-app` in (`kube-dns`, `node-local-dns`) in `kube-system`; a set `podSelector` replaces both; plus optional `ipBlocks`) | always |
 
 With the WAF on, the frontend's `BACKEND_URL` is the WAF Service too, so the same-origin `/api/v1`

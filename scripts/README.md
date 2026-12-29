@@ -183,7 +183,7 @@ LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
 Renders the **one-time admin bootstrap** of one environment to stdout and never contacts a cluster: the
 app namespace (and, with the in-cluster database, the `-db` one) on the restricted Pod Security profile,
 the app namespace's ResourceQuota and LimitRange, and in each namespace a `default-deny` NetworkPolicy
-(`defaultDeny`) and the deployer's Role and RoleBinding. The config is `infra/k8s/bootstrap/values.<env>.yaml`. A cluster admin applies it; what it
+(`defaultDeny`) and the deployer's Role and RoleBinding. The config is `infra/k8s/bootstrap/values.<env>.yaml`, below `tenant:`. A cluster admin applies it; what it
 creates and how to set the deployer is in
 [`wiki/infrastructure.md`](../wiki/infrastructure.md#namespace-bootstrap-one-time-admin-step).
 stdout is the YAML only. Only `--create-secrets` (preview) changes anything: it alone prints the run

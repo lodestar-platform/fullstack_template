@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.backend.db.run_migrations import run_migrations
 from app.backend.settings import Settings
 from tests.backend.test_chart_pod_security import VALUES_FILES, pod_specs, render
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.backend.test_chart_production_guard import find_helm, require_helm
+from tests.utils.chart_library import library_file
 
 CLAIM = "svc-pg-backup-pvc"
 # The values files that run the backups: production's database is managed, and a preview's is a
@@ -56,15 +57,13 @@ def test_every_pod_mounting_the_backup_volume_has_one_fs_group(helm: str, values
 
 
 def test_the_verify_config_map_holds_the_script_byte_for_byte(helm: str) -> None:
-    """The restore check runs the tested script (tests/scripts/pg-backup-verify.bats), unchanged."""
+    """The restore check runs the script that the library's bats file tests, unchanged."""
     (cm,) = [
         d
         for d in render(helm, "values.yaml")
         if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "svc-pg-backup-verify"
     ]
-    assert (
-        cm["data"]["pg-backup-verify.sh"] == (CHART / "files" / "pg-backup-verify.sh").read_text()
-    )
+    assert cm["data"]["pg-backup-verify.sh"] == library_file("files/pg-backup-verify.sh")
 
 
 @pytest.mark.parametrize("values", BACKUP_VALUES)

@@ -75,7 +75,7 @@ def fake_tree(root: Path) -> Path:
         (root / dockerfile.name).write_text("FROM scratch\n", "utf-8")
     stubs = [f".tools/bin/{n}" for n in ("uv", "pnpm", "node", "squawk", "helm")]
     stubs += [f".venv/bin/{n}" for n in ("make", "python")] + ["scripts/tools.sh"]
-    stubs.append("scripts/ci/squawk.sh")
+    stubs += ["scripts/ci/squawk.sh", "scripts/ci/kubeconform.sh"]
     for stub in stubs:
         (root / stub).parent.mkdir(parents=True, exist_ok=True)
         (root / stub).write_text(STUB, "utf-8")
@@ -236,6 +236,9 @@ FAILURES: list[tuple[str, str, str, dict[str, str]]] = [
     ("docs", "tests/docs_site", "docs site guards", {}),
     ("chart-tests", "helm unittest", "chart unit tests", {}),
     ("chart-tests", "helm template", "production guard", {}),
+    ("chart-tests", "check_thin_chart.py", "thin chart", {}),
+    ("chart-tests", "chart_schema.py generate", "generated values schema", {}),
+    ("chart-tests", "chart_schema.py merged", "merged values", {}),
 ]
 
 
@@ -608,6 +611,17 @@ def test_a_render_that_fails_for_another_reason_fails_ci_chart_tests(tree: Path)
     assert done.returncode == 1, done.stderr
     assert failed_parts(done) == ["production guard"]
     assert "no such file" in done.stderr
+
+
+def test_ci_chart_tests_validates_the_bootstrap_and_the_secret_stores(tree: Path) -> None:
+    """The shared gate validates no store of this project, so this target does."""
+    done, calls = run(tree, "chart-tests")
+    assert done.returncode == 0, done.stderr
+    called = next(c for c in calls if c.startswith("kubeconform.sh|"))
+    assert called.split("|")[2] == "--library-charts"
+    done, _ = run(tree, "chart-tests", TASKS_FAIL="kubeconform.sh --library-charts")
+    assert done.returncode == 1, done.stderr
+    assert failed_parts(done) == ["bootstrap and secret stores"]
 
 
 def test_the_shared_gates_call_of_make_reaches_helm(tree: Path) -> None:

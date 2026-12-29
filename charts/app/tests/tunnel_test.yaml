@@ -1,4 +1,4 @@
-suite: edge mode tunnel
+suite: edge mode tunnel, the route table of NOTES.txt
 release:
   name: svc
   namespace: app
@@ -9,19 +9,8 @@ set:
 values:
   - ../ci/identity.yaml
 templates:
-  - httproute.yaml
-  - ingress.yaml
   - NOTES.txt
 tests:
-  - it: renders neither an HTTPRoute nor an Ingress
-    asserts:
-      - hasDocuments:
-          count: 0
-        template: httproute.yaml
-      - hasDocuments:
-          count: 0
-        template: ingress.yaml
-
   - it: NOTES prints the tunnel route table on the root host only
     template: NOTES.txt
     asserts:

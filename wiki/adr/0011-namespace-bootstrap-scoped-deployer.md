@@ -36,7 +36,7 @@ namespaces and nothing else. `true` keeps a single-tenant path where the chart r
 ## Links
 
 - [`scripts/k8s-bootstrap.sh`](../../scripts/k8s-bootstrap.sh),
-  [`infra/k8s/bootstrap/templates/deployer-rbac.yaml`](../../infra/k8s/bootstrap/templates/deployer-rbac.yaml),
-  [`infra/k8s/bootstrap/templates/quota.yaml`](../../infra/k8s/bootstrap/templates/quota.yaml)
+  the deployer's Role and the quota are templates of the chart `tenant`
+  ([`infra/k8s/bootstrap`](../../infra/k8s/bootstrap/Chart.yaml))
 - [Infrastructure: namespace bootstrap](../infrastructure.md#namespace-bootstrap-one-time-admin-step)
 - [ADR-0021: keyless deploys](./0021-keyless-deploys-per-environment.md)

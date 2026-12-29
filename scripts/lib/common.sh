@@ -184,6 +184,51 @@ _lib_is_lib_file() {
 }
 
 # ---------------------------------------------------------------------------
+# Objects of a render
+# ---------------------------------------------------------------------------
+# lib_pick_objects SOURCE KIND NAME [KIND NAME]...: of the `helm template` output on stdin, print the object of each
+# KIND and NAME (a NAME that starts with * is an ending), in the order asked, under "# Source: SOURCE". The text of an
+# object is not changed. Returns 1, and prints nothing, unless each is found exactly once.
+lib_pick_objects() {
+  awk -v src="$1" -v want="${*:2}" '
+    function flush(    first, last, i, kind, name, meta, p, w) {
+      first = 1; last = n
+      while (first <= last && (line[first] == "" || line[first] ~ /^# Source: /)) first++
+      while (last >= first && line[last] == "") last--
+      for (i = first; i <= last; i++) {
+        if (line[i] ~ /^kind: /) kind = substr(line[i], 7)
+        if (line[i] ~ /^[^ #]/) meta = (line[i] == "metadata:")
+        if (meta && name == "" && line[i] ~ /^  name: /) name = substr(line[i], 9)
+      }
+      gsub(/"/, "", name)
+      for (p = 1; p < count; p += 2) {
+        w = pair[p + 1]
+        if (kind != pair[p]) continue
+        if (w ~ /^\*/ ? substr(name, length(name) - length(w) + 2) != substr(w, 2) : name != w) continue
+        found[p]++
+        text[p] = "---\n# Source: " src "\n"
+        for (i = first; i <= last; i++) text[p] = text[p] line[i] "\n"
+        # Helm 4 keeps the blank lines after an object, and shows one more when it prints one template only.
+        if (n > last) for (i = last; i <= n; i++) text[p] = text[p] "\n"
+      }
+      n = 0
+    }
+    BEGIN { count = split(want, pair, " ") }
+    $0 == "---" { flush(); next }
+    { line[++n] = $0 }
+    END {
+      flush()
+      for (p = 1; p < count; p += 2)
+        if (found[p] != 1) {
+          printf "%d objects of kind %s named %s in the render, expected one\n", found[p], pair[p], pair[p + 1] > "/dev/stderr"
+          exit 1
+        }
+      for (p = 1; p < count; p += 2) printf "%s", text[p]
+    }
+  '
+}
+
+# ---------------------------------------------------------------------------
 # Banners & dividers — the visible face of the tool. A banner is printed once at
 # the top; dividers separate phases. Width is fixed so output stays aligned in
 # CI logs.

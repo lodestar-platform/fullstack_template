@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.utils.chart_library import library_file
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 
@@ -44,8 +46,15 @@ def test_the_section_documents_the_host_bits_rule() -> None:
 
 
 def test_the_keep_alive_docs_name_the_ingress_nginx_setting() -> None:
-    for path in ("wiki/environment-variables.md", "charts/app/values.yaml"):
-        assert "upstream-keepalive-timeout" in (ROOT / path).read_text(encoding="utf-8"), path
+    # The comment on the chart's keys is in the library's values.yaml, beside the keys.
+    texts = {
+        "wiki/environment-variables.md": (ROOT / "wiki/environment-variables.md").read_text(
+            "utf-8"
+        ),
+        "app-lib/values.yaml": library_file("values.yaml"),
+    }
+    for path, text in texts.items():
+        assert "upstream-keepalive-timeout" in text, path
 
 
 def test_the_section_documents_the_forwarded_proto_limit_and_the_cloudflare_wording() -> None:

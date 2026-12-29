@@ -1,0 +1,5 @@
+secret-store:
+  kind: openbao
+  # The Kubernetes-auth role (and policy) of this namespace in OpenBao. Set yours.
+  openbao:
+    role: app-your-service-name-dev

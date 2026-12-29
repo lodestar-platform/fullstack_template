@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -320,6 +321,18 @@ def test_only_an_adopted_copys_own_address_may_hold_its_name(
     assert holds_default_name(line, OTHER, own, template=template) is held
 
 
+def _texts(file: str) -> list[tuple[str, str]]:
+    """The file's text; of a committed chart package, the text of each file in it."""
+    if not file.endswith(".tgz"):
+        return [(file, (ROOT / file).read_text("utf-8"))]
+    with tarfile.open(ROOT / file, "r:gz") as tar:
+        return [
+            (f"{file}!{member.name}", stream.read().decode())
+            for member in tar
+            if member.isfile() and (stream := tar.extractfile(member))
+        ]
+
+
 def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
     files = subprocess.run(
         ["git", "ls-files", "-z", "--", *SCOPE],  # noqa: S607
@@ -327,10 +340,10 @@ def test_no_workflow_script_or_makefile_line_holds_a_default_name() -> None:
     ).stdout.split("\0")  # fmt: skip
     found = []
     own, template = own_repository(), is_template(ROOT)
-    for file in filter(None, files):
+    for file, text in (pair for name in filter(None, files) for pair in _texts(name)):
         if file.endswith(".md"):
             continue
-        for number, line in enumerate((ROOT / file).read_text("utf-8").splitlines(), 1):
+        for number, line in enumerate(text.splitlines(), 1):
             if line.lstrip().startswith("#"):
                 continue
             if not holds_default_name(line, PROJECT, own, template=template):

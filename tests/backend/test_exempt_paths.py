@@ -4,19 +4,26 @@
 from __future__ import annotations
 
 import os
-import re
 
 import pytest
 
 from app.backend import paths
 from app.utils.versioning_api import DEFAULT_API_VERSION
 from tests.backend.test_chart_pod_security import pod_specs, render
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.backend.test_chart_production_guard import find_helm, require_helm
+from tests.utils.chart_library import one
 
 
-def _paths(template: str) -> list[str]:
-    text = (CHART / "templates" / template).read_text(encoding="utf-8")
-    return re.findall(r"^\s*path:\s*(/\S*)\s*$", text, re.MULTILINE)
+def _paths(kind: str, flavour: str) -> list[str]:
+    """The paths of the scrape object, as rendered."""
+    helm = require_helm(find_helm(), ci=bool(os.environ.get("CI")))
+    docs = render(
+        helm,
+        "values.yaml",
+        *("--set", f"monitoring.flavour={flavour}", "--set", "monitoring.serviceMonitor=true"),
+    )
+    endpoints = one(docs, kind)["spec"]["endpoints"]
+    return [e["path"] for e in endpoints]
 
 
 def test_the_chart_probe_paths_are_exempt() -> None:
@@ -31,10 +38,14 @@ def test_the_chart_probe_paths_are_exempt() -> None:
     assert set(probes) <= paths.exempt_paths(DEFAULT_API_VERSION)
 
 
-@pytest.mark.parametrize("template", ["servicemonitor.yaml", "podmonitoring.yaml"])
-def test_the_chart_scrapes_the_metrics_server_not_an_api_route(template: str) -> None:
+@pytest.mark.parametrize(
+    ("kind", "flavour"),
+    [("ServiceMonitor", "prometheus-operator"), ("PodMonitoring", "gmp")],
+    ids=["servicemonitor", "podmonitoring"],
+)
+def test_the_chart_scrapes_the_metrics_server_not_an_api_route(kind: str, flavour: str) -> None:
     """/metrics is served by the launcher's metrics server (its own port), so it is not exempt."""
-    assert _paths(template) == ["/metrics"]
+    assert _paths(kind, flavour) == ["/metrics"]
     assert "/metrics" not in paths.exempt_paths(DEFAULT_API_VERSION)
 
 
