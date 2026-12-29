@@ -18,8 +18,8 @@ behaviour. Each edit risks a silent change to what the release claims.
 
 The eight scripts are frozen. New supply-chain logic goes under `infra/security/local/`, through the
 `add-supply-chain-scanner` skill. An edit to a frozen script is a one-time, owner-approved exception, recorded with its
-reason. The list of the eight and the record of the exceptions are [`AGENTS.md`](../../AGENTS.md#mandatory-rules-each-with-a-why),
-rule 6.
+reason. The list of the eight is [`AGENTS.md`](../../AGENTS.md#mandatory-rules-each-with-a-why), rule 6; the
+[CHANGELOG](../../CHANGELOG.md) records the exceptions.
 
 ## Consequences
 
@@ -41,4 +41,4 @@ rule 6.
 - **A frozen script may change, under conditions.** The rule above, one-time owner-approved exceptions, is now: a frozen
   script is "changed only with the pinned blob ids and a CHANGELOG Security or Changed entry". The owner asked for the
   change on 2026-12-12. The first use is `scan-vulnerabilities.sh` (a failed grype report write is an error; stray
-  options and words exit 2); later edits are listed in `AGENTS.md`. The decision above stands for new logic: it goes under `infra/security/local/`.
+  options and words exit 2); later edits are listed in the CHANGELOG. The decision above stands for new logic: it goes under `infra/security/local/`.

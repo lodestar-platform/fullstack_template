@@ -122,6 +122,8 @@ A wrapped tool's own code passes through: `run` and `retry` return the code of t
 | `lib_show_read CMD...` | Only the `▷ CMD` line of `run_read`, for a read that is started by `exec` or in the background. | none |
 | `lib_pick_objects SOURCE KIND NAME...` | Of a `helm template` output on stdin, prints the object of each KIND and NAME pair (a NAME that starts with `*` is an ending) under `# Source: SOURCE`. Returns 1 and prints nothing unless each is found exactly once. | none |
 | `lib_verbose_on` | What a script's own `-v` / `--verbose` does: exports `LIB_VERBOSE=true` and opens the stderr copy. | none |
+| `is_local_context NAME` | True for a kube context of a cluster on this machine: minikube, `kind-*`, docker-desktop, rancher-desktop, `k3d-*`, colima. | 1 (any other context) |
+| `pin_kube_context NAME DIR` | Keeps every later kubectl and helm, also of a child script, on context `NAME`: a kubeconfig in `DIR` with only `current-context` goes first in `KUBECONFIG`. | |
 | `confirm PROMPT` | Asks on the terminal (`/dev/tty`, never stdin). `--yes` and `--dry-run` answer for you. Returns 0 yes, 1 declined. | 2 (no terminal and no `--yes`; it returns this) |
 | `confirm_break_glass OP [REASON...]` | Consent for an irreversible step: type the exact name OP on the terminal, or set `LIB_BREAK_GLASS=OP` when unattended. `--yes` never answers it. Returns 0 consent, 1 declined. | 2 (no terminal and no override: it returns this; OP is empty: it exits) |
 | `lib_deprecate_env OLD NEW` | A renamed variable keeps working for one minor release: when only OLD is set, NEW takes its value and one warning goes to stderr. | none |

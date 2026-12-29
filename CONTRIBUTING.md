@@ -151,7 +151,7 @@ actions under `.github/actions/`, so each concern stays in one file.
 and the two invariants that keep the template sound:
 
 - **The eight frozen `infra/security/*.sh` scripts** (incl. `_helpers.sh`) are changed only with the pinned blob ids and a CHANGELOG Security or Changed entry; new scanner logic goes under
-  `infra/security/local/`. (`AGENTS.md` records the owner-approved edits.)
+  `infra/security/local/`. (The CHANGELOG records the edits.)
 - **Checksum-verified installs only** (never `curl | bash`); a failed install degrades to an honest
   `SKIPPED`, never a false green.
 

@@ -16,7 +16,7 @@ from app.backend.settings import (
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     Settings,
 )
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.backend.test_chart_production_guard import CHART, NEXTJS, find_helm, require_helm
 from tests.utils.chart_library import merged_values, one
 
 ENVS = ["dev", "qa", "local", "prod"]
@@ -80,7 +80,7 @@ def test_allowed_hosts_are_the_edge_hosts_and_the_backend_service_names(env: str
 @pytest.mark.parametrize("env", ENVS)
 def test_the_frontends_server_side_url_host_is_allowed(env: str) -> None:
     """BACKEND_URL (frontend -> backend by Service name) must pass the host check."""
-    config = rendered_config(env)
+    config = rendered_config(env, *NEXTJS)
     host = re.sub(r"^https?://", "", config["BACKEND_URL"]).split(":")[0]
     assert host in config["ALLOWED_HOSTS"].split(",")
 

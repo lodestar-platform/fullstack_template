@@ -886,6 +886,24 @@ run_sh() {
   return "${rc}"
 }
 
+# is_local_context NAME — true for a cluster on this machine: minikube's, a kind one (kind-...), docker-desktop,
+# rancher-desktop, k3d-... or colima. The one list; any other context gets a question first.
+is_local_context() {
+  case "$1" in
+    minikube | kind-* | docker-desktop | rancher-desktop | k3d-* | colima) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# pin_kube_context NAME DIR — every later kubectl and helm, also of a script started from here, goes to context NAME,
+# whatever another shell makes current meanwhile: a kubeconfig in DIR that holds nothing but current-context comes
+# first in KUBECONFIG, and the first file that names a current context wins. Nothing of the caller's files is copied.
+pin_kube_context() {
+  local name="${1//\\/\\\\}"
+  printf 'apiVersion: v1\nkind: Config\ncurrent-context: "%s"\n' "${name//\"/\\\"}" >"$2/context.yaml"
+  export KUBECONFIG="$2/context.yaml:${KUBECONFIG:-${HOME-}/.kube/config}"
+}
+
 # ---------------------------------------------------------------------------
 # Interactive confirmation for destructive actions. Bypassed by --yes/-y
 # (LIB_ASSUME_YES=true). Always returns 0 under --dry-run (nothing happens).

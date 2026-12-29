@@ -482,16 +482,6 @@ resolve_env() {
   fi
 }
 
-# ---- Which local contexts need no question ------------------------------------
-# is_local_context NAME — true for a cluster on this machine: minikube's, a kind one (kind-...), docker-desktop,
-# rancher-desktop, k3d-... or colima. The one list; any other context gets a question first.
-is_local_context() {
-  case "$1" in
-    minikube | kind-* | docker-desktop | rancher-desktop | k3d-* | colima) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 # ---- Drive the loop ----------------------------------------------------------
 resolve_env
 
@@ -499,6 +489,8 @@ NS_SHOWN="${NAMESPACE:-${DEFAULT_NS}}"
 [ -n "${NS_SHOWN}" ] || die "no namespace: set it in ${CONFIG} or pass --namespace"
 # The kube context, a local read of the kubeconfig. Never the server's address or the user.
 CONTEXT="$(run_read kubectl config current-context 2>/dev/null)" || CONTEXT=""
+# Every later call stays on it, so the context the question names is the one that gets the restart.
+[ -z "${CONTEXT}" ] || pin_kube_context "${CONTEXT}" "${WORK}"
 CONTEXT="${CONTEXT:-unknown}"
 # The services this run covers, as the banner and the question name them.
 SELECTED=""

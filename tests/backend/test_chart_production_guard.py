@@ -32,6 +32,10 @@ def values_args(name: str, chart: Path = CHART) -> tuple[str, ...]:
     return () if name == "values.yaml" else ("-f", str(chart / name))
 
 
+# A test about the Next.js frontend asks for it: a project's own values may say none.
+NEXTJS = ("--set", "frontend.kind=nextjs")
+
+
 def find_helm(root: Path = ROOT) -> str | None:
     """The pinned helm (``.tools/bin/helm``) when installed, else the one on PATH."""
     pinned = root / ".tools" / "bin" / "helm"
@@ -177,7 +181,7 @@ def test_every_container_of_a_production_render_runs_by_digest(helm: str) -> Non
     """values.prod.yaml with every optional image on: no container runs by tag."""
     result = _template(
         helm,
-        *("-f", str(CHART / "values.prod.yaml")),
+        *("-f", str(CHART / "values.prod.yaml"), *NEXTJS),
         *("--set", "waf.enabled=true", "--set", "cloudSqlProxy.enabled=true"),
         *(
             "--set",

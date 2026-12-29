@@ -21,6 +21,7 @@ from tests.backend.test_chart_pod_security import ALL_ON
 from tests.backend.test_chart_production_guard import (
     CHART,
     IDENTITY,
+    NEXTJS,
     ROOT,
     find_helm,
     require_helm,
@@ -36,8 +37,8 @@ BOOTSTRAP = ROOT / "infra" / "k8s" / "bootstrap"
 ENVS = ("dev", "qa", "prod", "preview", "local")
 # render id: (values file, release, further arguments)
 RENDERS = {
-    **{e: (f"values.{e}.yaml", PREVIEW if e == "preview" else TODAY, ()) for e in ENVS},
-    **{f"{e}+all": (f"values.{e}.yaml", TODAY, ALL_ON) for e in ("dev", "prod")},
+    **{e: (f"values.{e}.yaml", PREVIEW if e == "preview" else TODAY, NEXTJS) for e in ENVS},
+    **{f"{e}+all": (f"values.{e}.yaml", TODAY, (*ALL_ON, *NEXTJS)) for e in ("dev", "prod")},
 }
 NAME_LABEL = "app.kubernetes.io/name"
 VOLATILE = ("helm.sh/chart", "app.kubernetes.io/version")

@@ -7,7 +7,7 @@
 # this script. It targets fst only, through .local/kind/kubeconfig (an inherited KUBECONFIG is
 # ignored, and any other context is refused), with a pinned kubectl within one minor of the server.
 #
-#   1. Build the three images through the images job's build path (scripts/ci/build-image.sh), load
+#   1. Build the images through the images job's build path (scripts/ci/build-image.sh), load
 #      them into fst and remove the local tags. No registry, no push.
 #   2. As cluster admin: the bootstrap for `local` (scripts/k8s-bootstrap.sh) in the namespace for
 #      ct, and the Gateway API CRDs from their pinned source.
@@ -27,8 +27,9 @@
 #
 # Usage: kind-deploy.sh [--base REF] [--frontend KIND] [-v|--verbose]
 #   --base REF     install the chart at REF first, then upgrade to this checkout's (the upgrade test)
-#   --frontend KIND  nextjs (default) or astro: the frontend.kind of every chart that knows it; a base chart
-#                  that does not is installed with its own frontend, so the upgrade switches it
+#   --frontend KIND  nextjs (default), astro or none (the API alone): the frontend.kind of every chart that knows it;
+#                  a base chart that does not is installed with its own frontend, so the upgrade switches it. With
+#                  none and no --base, no frontend image is built or loaded
 #   -v, --verbose  show each kubectl and helm read as a "▷ ..." line on stderr
 # Env: PYTHON (a Python with PyYAML for the image matrix). Files: .local/kind (scripts/lib/kind.sh).
 #      DEPLOY_REQUEST_TIMEOUT_SECONDS: the limit on each short kubectl call (default 30; a positive whole
@@ -85,7 +86,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --frontend)
       [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || LIB_EXIT=2 die "--frontend needs a value (the word after it is not printed)"
-      [[ "$2" == nextjs || "$2" == astro ]] || LIB_EXIT=2 die "--frontend needs nextjs or astro (the text given is not printed)"
+      [[ "$2" == nextjs || "$2" == astro || "$2" == none ]] || LIB_EXIT=2 die "--frontend needs nextjs, astro or none (the text given is not printed)"
       frontend="$2"; shift 2
       ;;
     -v | --verbose)
@@ -191,8 +192,8 @@ kind_args() { # chart dir, namespace
     fi
   done
   # nextjs is the chart's default: nothing is set for it.
-  if [[ "${frontend}" == astro ]] && yq -e '.frontend | has("kind")' "${chart}/values.yaml" >/dev/null 2>&1; then
-    printf '%s\n' --set-string frontend.kind=astro
+  if [[ "${frontend}" != nextjs ]] && yq -e '.frontend | has("kind")' "${chart}/values.yaml" >/dev/null 2>&1; then
+    printf '%s\n' --set-string "frontend.kind=${frontend}"
   fi
   if yq -e '.networkPolicy | (has("monitoringNamespaceSelector") and has("monitoringPodSelector"))' "${chart}/values.yaml" >/dev/null 2>&1; then
     printf '%s\n' --set-string "networkPolicy.monitoringNamespaceSelector.kubernetes\\.io/metadata\\.name=${ns}" \
@@ -201,6 +202,8 @@ kind_args() { # chart dir, namespace
 }
 
 # ---- 1. Images ------------------------------------------------------------------------------------
+# Without a frontend no frontend image is built. A base chart (--base) may run its own, so then all are.
+wanted_image() { [[ "${frontend}" != none || -n "${base}" || "$1" != frontend* ]]; }
 step "build the images (scripts/ci/build-image.sh) and load them into ${CLUSTER}" "images"
 python="${PYTHON:-}"
 [[ -n "${python}" ]] || { if [[ -x .venv/bin/python ]]; then python=.venv/bin/python; else python=python3; fi; }
@@ -212,6 +215,7 @@ matrix="$(GITHUB_REF_NAME="${GITHUB_REF_NAME:-local}" GITHUB_REF_TYPE="${GITHUB_
 tag="kind-$(date +%s)"
 image_ids=()
 while read -r id; do
+  wanted_image "${id}" || continue
   entry="$(ID="${id}" jq -c '.include[] | select(.id == env.ID)' <<<"${matrix}")"
   ref="kind-${CLUSTER}/${id}:${tag}"
   built+=("${ref}")
@@ -219,7 +223,7 @@ while read -r id; do
     VCS_BRANCH="${VCS_BRANCH:-local}" kind_release::load_image "${REPO_ROOT}" "${entry}" "${ref}"
   image_ids+=("${id}")
 done < <(jq -r '.include[].id' <<<"${matrix}")
-ok "images built and loaded: $(jq -r '[.include[].id] | join(", ")' <<<"${matrix}") (${tag})"
+ok "images built and loaded: ${image_ids[*]} (${tag})"
 
 # ---- 2. The admin bootstrap -------------------------------------------------------------------
 step "the admin bootstrap (${DEPLOY_ENV}) for ${CT_NS}, and the Gateway API CRDs" "admin bootstrap"

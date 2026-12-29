@@ -14,6 +14,7 @@ import pytest
 
 from tests.backend.test_chart_identity import TODAY, helm, render
 from tests.backend.test_chart_pod_security import ALL_ON
+from tests.backend.test_chart_production_guard import NEXTJS
 
 __all__ = ["helm"]
 
@@ -267,7 +268,7 @@ def test_the_network_policies_of_one_release_select_no_pod_of_another(
 @pytest.mark.parametrize("values", VALUES)
 def test_every_pod_carries_its_release_as_instance(helm: str, values: str) -> None:
     # The NetworkPolicies select by it: a Pod without it would get the default-deny and no allow.
-    args = list(EVERYTHING)
+    args = [*EVERYTHING, *NEXTJS]
     if values != "values.prod.yaml":
         # helm test's two Jobs, the second with a peer's own instance label, which must not win
         args += [

@@ -11,9 +11,21 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- **`make kind-deploy KIND_FRONTEND=none` deploys the API alone** (`scripts/kind-deploy.sh --frontend none`): no frontend image is built or loaded and no frontend Pod runs.
+
 - **What a cluster must offer, and a check for it** ([wiki/cluster-requirements.md](wiki/cluster-requirements.md)). `make cluster-check` reads the cluster of the current context and says `ok`, `missing` or `not tested` for each row. `make cluster-probe` asks, tries the network rules with two Pods in a namespace of its own, and removes it. **When adopting:** nothing to do.
 
 ### Changed
+
+- **`AGENTS.md` speaks to a project and to the template by the task.** What counts only for a change to the template is in `agent/changing-the-template.md`; the history of the frozen scripts' edits is in this file only. One way to install the skills is left (copy the folder into `.claude/skills/`), and `quality-gates` covers the static frontend and a project without a frontend. **When adopting:** if you changed `AGENTS.md`, `CLAUDE.md` or `agent/`, the upgrade can conflict there: take the template's text and add your own lines again.
+
+- **What must exist before the first deploy is one list** ([Platform setup](wiki/platform-setup.md#what-must-exist-before-the-first-deploy)). **When adopting:** nothing to do.
+
+- **The leftover check accepts the placeholder host where the deploy composes it:** in `edge.hosts` and comments of the template's values files. A project that commits no real domain can leave `DOMAIN` at its placeholder. **When adopting:** nothing to do.
+
+- **`make k8s-deploy` and `make k8s-apply` ask before they write to a cluster that is not local.** The question names the context and the environment. Declined, nothing changes (exit 1). `scripts/e2e.sh` takes `-y`/`--yes`.
+
+  **When adopting:** a job or script without a terminal that runs `scripts/k8s-env.sh apply` or `scripts/e2e.sh deploy` against a remote cluster now stops with exit 2. Add `--yes`, or set `LIB_ASSUME_YES=true`. The deploy workflows do not use these scripts.
 
 - **The shared CI is v1.5.0: an unsigned chart library blocks the merge in every profile.** The check is a gate of its own, `chart-libraries`, which no profile or override relaxes. Before, a project with `profile: lite` only got a warning.
 
@@ -22,6 +34,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
 
 ### Fixed
+
+- **`k8s-env.sh` and `rebuild-and-roll.sh` stay on the cluster they asked about.** When the current context changed while the question waited, the writes went to the new one. **When adopting:** nothing to do.
+
+- **`make check` without `uv` names `uv`,** not a package missing from `uv.lock`.
+
+- **A project without a frontend (`frontend.kind: none`) passes the template's own tests.** Tests about a frontend now ask for it, instead of reading it from the project's values files.
 
 - **Renovate writes a version and an image digest the way the files hold them.** A `github:` tool of `mise.toml` came with the `v` of its release tag, and an image of `charts/app/values.yaml` got the digest into `tag:` as well as `digest:`. Both made the weekly pull request red.
 
@@ -804,7 +822,7 @@ holds it). [Template upgrades](./wiki/template-upgrades.md) says how to bring a 
 - **The run_args tests no longer skip.** `tests/scripts/test_container_matrix.py` generated impossible flag and form pairs and skipped them; it now generates only the valid ones, so a skip is a signal again.
 - **The `/docs` CSP reports violations when CSP reporting is on.** With `CSP_REPORT_ENABLED` the backend's docs page and init script carry the same `report-uri`, `report-to` and `Reporting-Endpoints` as the frontend's pages; off, nothing changes. See [Security](./wiki/security.md#csp-violation-reports).
 - **Frontend test quality gates.** `npm run typecheck` now also type-checks the tests, test helpers and Playwright specs (`tsconfig.test.json`; 27 errors fixed, one of them an `Error` boundary test that built the component instead of an error), and runs `next typegen` first, so `next-env.d.ts` is generated and no longer committed. `@vitest/coverage-v8` is declared at vitest's version. The coverage thresholds (80% lines, functions and statements, 70% branches, unchanged) are now enforced: CI's `integration` job runs the whole Vitest suite once with coverage (`npm run test:coverage`, one measurement over every test file; the duplicate threshold block in the integration config is gone) and blocks on them, with new tests for the 404 and global-error pages, the items page, the root layout and the item list's edit, delete, retry and pagination paths. The smoke test for static assets fetches a real script chunk and checks its type and immutable `Cache-Control`; the header-set helper tests run in `make test`.
-- **The release OpenVEX no longer claims `not_affected` for fixable findings.** `generate-vex.sh` marked every Grype match with an upstream fix `not_affected` / `fixed_version`, although the shipped image still contained the vulnerable version. Every Grype finding (`matches` and `ignoredMatches`) is now `affected` with an `action_statement`; `not_affected` comes only from the reviewed list `infra/security/local/vex-not-affected.json` (justification, impact statement, review and expiry dates; expired entries are ignored with a warning, malformed ones fail the job). A one-time, owner-approved edit to a frozen script. No release had been published. See [Vulnerability management](./wiki/vulnerability-management.md#the-releases-openvex).
+- **The release OpenVEX no longer claims `not_affected` for fixable findings.** `generate-vex.sh` marked every Grype match with an upstream fix `not_affected` / `fixed_version`, although the shipped image still contained the vulnerable version. Every Grype finding (`matches` and `ignoredMatches`) is now `affected` with an `action_statement`; `not_affected` comes only from the reviewed list `infra/security/local/vex-not-affected.json` (justification, impact statement, review and expiry dates; expired entries are ignored with a warning, malformed ones fail the job). A one-time, owner-approved edit to a frozen script. No release had been published. See [Vulnerability management](./wiki/vulnerability-management.md#the-releases-openvex). The script now passes the scanner-derived JSON to jq through files, not arguments: a large report exceeded the argument limit.
 
 ### Added
 - **An optional `api` host, `EDGE_API_HOST`**: empty (the default) is none, `true` composes `<service>-api[-<env>].<EDGE_DOMAIN>`, one DNS label composes `<label>.<EDGE_DOMAIN>`; it serves `/api` only ([Cloudflare setup, the `api` host](./wiki/cloudflare-setup.md#95-optional-the-api-host)). **Nothing to do when adopting.**

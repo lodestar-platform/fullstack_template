@@ -2,7 +2,7 @@
 .PHONY: help python-install python-install-dev python-pinned lock-refresh lock-check \
     lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
-    openapi-gen openapi-drift-check env-docs env-docs-check \
+    tools-uv-present openapi-gen openapi-drift-check env-docs env-docs-check \
     shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh chart-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
     ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs ci-chart-tests \
@@ -180,7 +180,7 @@ help::
 	@echo "  k8s-certs                Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
 	@echo "  (DEPLOY_ARGS=... passes extra flags through to the operational scripts)"
 	@echo "  kind-up                  Create (or reuse) the local kind cluster fst (KIND_NODE=floor|newest)"
-	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro)"
+	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro or none)"
 	@echo "  kind-down                Delete the kind cluster fst and .local/kind"
 	@echo "  kind-shutdown-test       Delete a backend and a frontend Pod under load on fst: no request may fail"
 	@echo "  kind-rolling-update-test The static frontend's rolling update on fst (after KIND_FRONTEND=astro): a missing asset is a 404, not cached"
@@ -447,7 +447,10 @@ version-check:
 
 # Read-only. Membership is checked against uv.lock alone (no network); a failed index query
 # (offline, rate limit) is reported as "could not check" and does not fail the target.
-version-check-%:
+tools-uv-present:
+	@command -v $(UV) >/dev/null 2>&1 || { echo "uv is not installed: run scripts/tools.sh install uv (or make tools)" >&2; exit 1; }
+
+version-check-%: tools-uv-present
 	@echo "Checking $* for updates..."
 	@if [ -z "$$($(UV) tree --frozen --depth 0 --package $* 2>/dev/null)" ]; then \
 		echo "  $(ESC)[31mERROR: '$*' is not in uv.lock$(ESC)[0m"; \
@@ -462,7 +465,7 @@ version-check-%:
 		echo "  $(ESC)[33mcould not check (offline?)$(ESC)[0m"; \
 	fi
 
-tools-outdated:
+tools-outdated: tools-uv-present
 	@echo "Checking dev tools for available updates..."
 	@rc=0; for P in $(DEV_TOOLS); do \
 		$(MAKE) --no-print-directory version-check-$$P || rc=1; \

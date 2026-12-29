@@ -224,7 +224,8 @@ jobs:
           make chart-unittest
           .tools/bin/helm lint charts/*/
       # The static frontend can be removed: the commands of wiki/frontend-choice.md on a clone of the copy, then
-      # its workflow, chart, image-matrix and script checks. An adopter's copy of this job stops at `detect`.
+      # its workflow, chart, image-matrix and script checks. The clone also runs no frontend at all (frontend.kind
+      # none). An adopter's copy of this job stops at `detect`.
       - name: The copy without the static frontend
         if: steps.detect.outputs.template == 'true' && matrix.part == 'code'
         timeout-minutes: 15

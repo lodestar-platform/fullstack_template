@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # remove-astro-check.sh TREE — run the commands under `<!-- remove-astro -->` in wiki/frontend-choice.md on a clone of
 # the adopted copy TREE, then the workflow, doc-link, chart, image-matrix and script checks on what is left, side by side.
+# Every environment of the clone also gets frontend.kind none, so the same checks show that a project without a
+# frontend passes them.
 #
 # Usage: scripts/ci/remove-astro-check.sh [-h|--help] TREE
 #
@@ -38,6 +40,9 @@ commands="$(awk '/^<!-- remove-astro -->$/ {m=1; next} m && /^```bash$/ {f=1; ne
 }
 bash -euo pipefail -c "${commands}"
 [[ ! -e frontend-astro && ! -e Dockerfile.frontend-astro ]]
+
+# A project without a frontend (the API alone), in the same clone: no second run of the checks.
+for f in charts/app/values.{dev,qa,prod,preview,local}.yaml; do printf '\nfrontend:\n  kind: none\n' >>"${f}"; done
 
 # The copy's own package, not the one its .venv was installed from.
 export PYTHONPATH="${copy}/src"

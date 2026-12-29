@@ -116,7 +116,11 @@ See [Deploying to Kubernetes](getting-started.md#deploying-to-kubernetes-product
 
 The leftover check (`scripts/ci/check-placeholder-leftovers.sh`, in the git hooks and CI) fails in an adopted repository
 while a listed file (`README.md` apart) still holds the placeholder name or domain, as a merge of the template can
-bring back. It reads every other `charts/app/values.*.yaml` too, outside comments, so a values file of your own (a
+bring back. One thing may stay in the template's values files (`dev`, `qa`, `prod`, `preview`, the cluster example): the placeholder domain in a comment, or in a host of `edge.hosts`
+(`root`, `api`) that has your project's name. So a project that commits no real domain leaves `DOMAIN` at
+`your-domain.example`, and the deploy composes the host from the environment's `EDGE_DOMAIN`
+([Cloudflare 9.3](./cloudflare-setup.md#93-edge_domain-and-the-apps-settings)). Such a project writes its own report
+address into `CODE_OF_CONDUCT.md`. It reads every other `charts/app/values.*.yaml` too, outside comments, so a values file of your own (a
 copied `values.<cluster>.yaml`, a `values.staging.yaml`) is covered; the template's `values.local.yaml` is skipped.
 
 The tests that keep the template's names out of the tracked files let an adopted copy write its own repository
