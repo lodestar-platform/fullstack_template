@@ -434,6 +434,29 @@ def test_every_other_new_pin_has_a_tag_renovate_versions_by_default() -> None:
         assert re.fullmatch(r"\d+(\.\d+)*(-[a-z]+)?", tag), tag
 
 
+def test_a_github_tool_of_mise_toml_gets_the_version_without_the_v_of_its_tag() -> None:
+    """squawk 2.76.0 was proposed as v2.76.0, which the pins check refuses."""
+    [rule] = [r for r in renovate()["packageRules"] if r.get("matchDepNames") == ["/^github:/"]]
+    assert rule["matchManagers"] == ["mise"]
+    assert rule["matchFileNames"] == ["mise.toml"]
+    pattern = _compile(rule["extractVersion"])
+    for tag in ("v2.76.0", "2.76.0"):
+        match = pattern.search(tag)
+        assert match is not None
+        assert match.group("version") == "2.76.0"
+    pinned = re.findall(r'^"github:[^"]+" = (?:"|\{ version = ")([^"]+)"', MISE, re.MULTILINE)
+    assert pinned
+    assert not [v for v in pinned if v.startswith("v")]
+
+
+def test_renovates_own_values_reader_puts_no_digest_into_a_tag() -> None:
+    """The digest has its own key, which the regex manager for split keys updates."""
+    rules = renovate()["packageRules"]
+    pinning = [r for r in rules if "pinDigests" in r]
+    assert pinning[-1]["matchManagers"] == ["helm-values"]
+    assert pinning[-1]["pinDigests"] is False
+
+
 CRD_SOURCES = ROOT / "charts" / "app" / "ci" / "crds" / "sources.tsv"
 
 

@@ -629,6 +629,22 @@
       "groupName": "go toolchain"
     },
     {
+      // The files hold these versions without a `v`, as the other tools' ones. The release tags have it, and without this
+      // rule a pull request writes the tag itself (squawk 2.76.0 came as v2.76.0), which the pins check refuses.
+      "description": "github: tools of mise.toml: the version without the v of the release tag",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["mise.toml"],
+      "matchDepNames": ["/^github:/"],
+      "extractVersion": "^v?(?<version>.+)$"
+    },
+    {
+      // Renovate's own reader of values files does not know a `digest:` key: with docker:pinDigests it writes
+      // `tag: 16-alpine@sha256:...` beside the digest that the regex manager for split keys updates.
+      "description": "Values files: the digest belongs in digest:, never in tag:",
+      "matchManagers": ["helm-values"],
+      "pinDigests": false
+    },
+    {
       // Last, so it overrides the per-dependency-type types that config:recommended's presets set.
       "description": "Every update's pull request title is fix(deps)",
       "matchPackageNames": ["*"],
