@@ -262,7 +262,7 @@ def test_the_deployers_real_token_deploys_through_the_login_script(deploy: Deplo
     token = deploy.app("create", "token", DEPLOYER_SA, "--duration", "30m").strip()
     cfg = json.loads(deploy.app("config", "view", "--raw", "--minify", "-o", "json"))
     work = deploy.work / "token"
-    kubeconfig = _kube.login_kubeconfig(work / "login", cfg["clusters"][0]["cluster"], token)
+    kubeconfig = _kube.login_kubeconfig(work / "own", cfg["clusters"][0]["cluster"], token)
     _kube.deployer_kubectl(work / "bin", deploy.app.base[0], kubeconfig=kubeconfig)
     as_it = [str(work / "bin" / "kubectl")]
     who = json.loads(_run([*as_it, "auth", "whoami", "-o", "json"]))
