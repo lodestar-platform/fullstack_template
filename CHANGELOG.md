@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **What a cluster must offer, and a check for it** ([wiki/cluster-requirements.md](wiki/cluster-requirements.md)). `make cluster-check` reads the cluster of the current context and says `ok`, `missing` or `not tested` for each row. `make cluster-probe` asks, tries the network rules with two Pods in a namespace of its own, and removes it. **When adopting:** nothing to do.
+
 ### Changed
 
 - **The shared CI is v1.5.0: an unsigned chart library blocks the merge in every profile.** The check is a gate of its own, `chart-libraries`, which no profile or override relaxes. Before, a project with `profile: lite` only got a warning.
