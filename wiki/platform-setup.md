@@ -7,6 +7,18 @@ The platform runs on three providers. This page says what each one is for, the o
 3. [GitHub Pages Setup](./github-pages-setup.md): the documentation site on GitHub Pages, with an optional custom domain.
 4. [PR-Agent Setup](./pr-agent-setup.md): the optional, advisory AI reviewer, its key and its spend limit.
 
+## What must exist before the first deploy
+
+In this order, on GKE with Cloudflare. The links say how.
+
+1. **The project, adopted:** its name, registry and repository in place of the placeholders ([Adaptation](./adaptation.md)).
+2. **The cluster and keyless access from GitHub** ([GKE §1 to §12](./gke-cluster-setup.md)).
+3. **The namespaces and the deployer rights,** bootstrapped with the project's own values file (`--values`), which names its deployers: without it they are bound to a placeholder ([GKE §13.2](./gke-cluster-setup.md#132-the-namespaces-and-the-deployer-rbac-come-from-the-bootstrap)).
+4. **The secret store and the secrets in it:** `<service>-<env>-db-user`, `-db-password` and `-stats-pass`; production's database pair can wait for its database ([GKE §14](./gke-cluster-setup.md#14-the-apps-secrets-external-secrets-with-secret-manager)).
+5. **The domain, its zone and the tunnel,** with the tunnel's token as the secret `cloudflared-tunnel-token` ([Cloudflare §1 to §9](./cloudflare-setup.md)).
+6. **GitHub's variables and secrets:** the [tables below](#variables-and-secrets), among them the release App's ID `RELEASE_APP_ID` and its secret `RELEASE_APP_PRIVATE_KEY` ([The release GitHub App](./github-repository-settings.md#the-release-github-app)).
+7. **Last, `DEPLOY_ENABLED=true`** ([After the setup](#after-the-setup)).
+
 ## How to read this guide
 
 A section without a tag belongs to the setup: do it when you reach it. The chapters on costs, troubleshooting, teardown and what comes next are there for when you need them. A tag marks the exceptions:
