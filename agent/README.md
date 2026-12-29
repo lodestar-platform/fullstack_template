@@ -4,19 +4,15 @@ Project-specific agent assets for the Fullstack template — its **supply-chain 
 hardening** and its **code-quality gates**. These are bundled inside the repo so the methodology
 travels with it when the template is cloned / renamed / transferred to another namespace or registry.
 
-Nothing here is auto-loaded by Claude Code — it is a **transfer bundle**. On the target
-machine, install any skill into the user skills dir:
+Nothing here is loaded by itself. To use a skill with Claude Code, copy its folder into the project's
+`.claude/skills/` or your own `~/.claude/skills/`; any other agent reads its `SKILL.md`:
 
 ```bash
-# from the transferred repo root — one per skill you want
-cp -r agent/skills/add-supply-chain-scanner ~/.claude/skills/
-cp -r agent/skills/quality-gates           ~/.claude/skills/
+mkdir -p .claude/skills
+cp -r agent/skills/add-supply-chain-scanner agent/skills/quality-gates .claude/skills/
 ```
 
-After that, each skill is available to any session in the repo:
-`add-supply-chain-scanner` (its `devsec.sh` / CI / bats scaffolds stamp out live in `infra/security/`
-+ `.github/workflows/security.yml`) and `quality-gates` (runs the backend + frontend gates before any commit / PR).
-Scoped skills are invoked by name in a session too (`/skill quality-gates`) without installing.
+[`changing-the-template.md`](./changing-the-template.md) holds what counts only for a change to the template.
 
 ## Relationship to the root docs
 
@@ -34,9 +30,10 @@ the root docs. (General-purpose skills like `officecli` are **not** here — see
 ```
 agent/
 ├── README.md                                    # this file
+├── changing-the-template.md                     # for a change to the template itself
 ├── skills/
 │   ├── add-supply-chain-scanner/                # the methodology, as a Claude Code skill
-│   │   ├── SKILL.md                             # when to trigger + the 10-step path + DoD
+│   │   ├── SKILL.md                             # when to trigger + the 9 steps (0 to 8) + DoD
 │   │   ├── references/                          # script-side / ci-side / docs-and-verify
 │   │   ├── scripts/new-scanner.sh               # scaffolder: stamps scan-<name>.sh + bats + CI job
 │   │   └── evals/trigger-eval.json              # trigger-eval queries for the skill
@@ -55,7 +52,7 @@ agent/
   integrity)
   were working artifacts, not part of the transfer bundle. The delivered docs live in `wiki/`
   (incl. `wiki/supply-chain-tooling-assessment.md`, the tooling decision record); the jobs in
-  `.github/workflows/security.yml`, `.github/workflows/release.yml` and `infra/security/`.
+  `.github/workflows/ci.yml`, `.github/workflows/security.yml`, `.github/workflows/release.yml` and `infra/security/`.
 - **Excluded on purpose:** general-purpose skills (e.g. `officecli`) — those are not specific to
   this project and belong in the user skills dir, not the repo.
 - **Roadmap:** what is delivered and what stays outside the repository (admission enforcement on a
