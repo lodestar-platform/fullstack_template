@@ -15,7 +15,8 @@ admin, removed at the end, the registry with them), so the kind job's main relea
 One lifecycle, in file order (the make target stops at the first failure): a first install, a no-op
 upgrade, a deploy that would rename the database (stopped), a failed upgrade (Helm rolls it back), a
 failed verify (the script rolls back to the recorded revision and fails), then a failed first
-install and a retry with no manual cleanup.
+install and a retry with no manual cleanup. Last, a deploy with a real token of a deployer
+ServiceAccount, through scripts/ci/kubeconfig_login.py.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ DB_NAMESPACE = f"{NAMESPACE}-db"
 JOB_PREFIX = f"{NAMES}-migrate-r"
 BACKEND = "app.kubernetes.io/component=backend"
 DONE = f"Deployed, verified and smoke tested: {RELEASE} in kind"
+DEPLOYER_SA = "fst-deployer"
 
 
 class Deploy:
@@ -89,9 +91,10 @@ def _ready(pod: dict[str, Any]) -> bool:
     return any(c["type"] == "Ready" and c["status"] == "True" for c in conditions)
 
 
-def _bootstrap() -> str:
+def _bootstrap(*values: Path) -> str:
     cmd = ["bash", str(ROOT / "scripts" / "k8s-bootstrap.sh"), "local"]
-    return _run([*cmd, "--release", RELEASE, "--namespace", NAMESPACE])
+    extra = [word for path in values for word in ("--values", str(path))]
+    return _run([*cmd, "--release", RELEASE, "--namespace", NAMESPACE, *extra])
 
 
 def _remove(admin: list[str], helm: list[str], objects: str) -> None:
@@ -245,3 +248,29 @@ def test_a_failed_first_install_then_a_retry_succeeds_with_no_manual_cleanup(
     assert DONE in out
     assert deploy.head()[:2] == (1, "deployed")
     assert deploy.app.get("job", f"{JOB_PREFIX}1")["metadata"]["uid"] != failed["metadata"]["uid"]
+
+
+def test_the_deployers_real_token_deploys_through_the_login_script(deploy: Deploy) -> None:
+    """Kubeconfig mode's login: no impersonation. The bootstrap binds a ServiceAccount as the
+    deployer, its short-lived token goes through scripts/ci/kubeconfig_login.py (as the
+    cluster-access action runs it for KUBECONFIG_B64), and deploy-env.sh deploys with that file."""
+    subject = {"kind": "ServiceAccount", "name": DEPLOYER_SA, "namespace": NAMESPACE}
+    bound = deploy.values("deployer-sa", json.dumps({"deployer": subject}))
+    admin = deploy.app.base[:-2]  # without -n
+    _run([*admin, "apply", "-f", "-"], _bootstrap(bound))
+    deploy.app("create", "serviceaccount", DEPLOYER_SA)
+    token = deploy.app("create", "token", DEPLOYER_SA, "--duration", "30m").strip()
+    cfg = json.loads(deploy.app("config", "view", "--raw", "--minify", "-o", "json"))
+    work = deploy.work / "token"
+    kubeconfig = _kube.login_kubeconfig(work / "login", cfg["clusters"][0]["cluster"], token)
+    _kube.deployer_kubectl(work / "bin", deploy.app.base[0], kubeconfig=kubeconfig)
+    as_it = [str(work / "bin" / "kubectl")]
+    who = json.loads(_run([*as_it, "auth", "whoami", "-o", "json"]))
+    want = f"system:serviceaccount:{NAMESPACE}:{DEPLOYER_SA}"
+    assert who["status"]["userInfo"]["username"] == want
+    assert _run([*as_it, "auth", "can-i", "create", "namespaces"], check=False).strip() == "no"
+    before = deploy.head()[0]
+    rc, out = deploy_env(RELEASE, work, deploy.pushed, kubeconfig=kubeconfig)
+    assert rc == 0, out
+    assert DONE in out
+    assert deploy.head()[:2] == (before + 1, "deployed")
