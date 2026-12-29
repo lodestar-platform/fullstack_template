@@ -9,6 +9,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+## [8.1.0] — 2026-12-29
+
 ### Added
 
 - **`make kind-deploy KIND_FRONTEND=none` deploys the API alone** (`scripts/kind-deploy.sh --frontend none`): no frontend image is built or loaded and no frontend Pod runs.
