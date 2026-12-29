@@ -3,7 +3,7 @@
 # A pin is the newest stable release published at least 7 days before it was pinned (pinned 2026-11-22).
 # The sha256 of a GitHub release asset is its release digest; a file at a tag is hashed on download, and a
 # changed file is refused. Every served version of each listed kind is generated.
-gateway-api	1.7.0	https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml	4e2602c4cbe1afbc394d86f4ac6522e1a5263b01133bba1e40a6d1a549e753a1	HTTPRoute
+gateway-api	1.7.1	https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml	cf9ea2a1d53aec68bacc6cc47985cdd8143b6fb217ef6e6944693555acb67f54	HTTPRoute
 gke-gateway-api	1.4.0	https://raw.githubusercontent.com/GoogleCloudPlatform/gke-gateway-api/v1.4.0/config/crd/networking.gke.io_healthcheckpolicies.yaml	84ab87aa2728506e77c8069599ae1d814d4686a930ed4791e0aa43a8d8dd3356	HealthCheckPolicy
 gke-gateway-api	1.4.0	https://raw.githubusercontent.com/GoogleCloudPlatform/gke-gateway-api/v1.4.0/config/crd/networking.gke.io_gcpbackendpolicies.yaml	4386a156a7f616f857dea99eba7c740f30062d972a9dc9a1a4659237f92c2262	GCPBackendPolicy
 prometheus-engine	0.17.0	https://raw.githubusercontent.com/GoogleCloudPlatform/prometheus-engine/v0.17.0/manifests/setup.yaml	28c967a59f5fde91d0ee4468a1b31e7a3104d116babda2cb2aa2f52c1fc711d0	PodMonitoring,Rules,ClusterRules

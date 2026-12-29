@@ -26,7 +26,7 @@ def _assertions(path: Path) -> dict[str, Any]:
 
 def test_the_astro_pin_set_holds_lhci_and_its_trust_entry() -> None:
     pkg = json.loads((REPO / "frontend-astro" / "package.json").read_text(encoding="utf-8"))
-    assert pkg["devDependencies"]["@lhci/cli"] == "0.16.1"
+    assert pkg["devDependencies"]["@lhci/cli"] == "0.18.0"
 
 
 def test_the_budgets_are_the_nextjs_ones_or_stricter() -> None:
