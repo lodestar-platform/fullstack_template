@@ -136,6 +136,12 @@ cosign verify "${CHART}:${VERSION}" --certificate-identity "${CHART_SIGNER}" "${
 cosign verify "ghcr.io/${REPO_LC}/backend@${BACKEND_DIGEST}" --certificate-identity "${IMAGE_SIGNER}" "${CHECK[@]}" --certificate-github-workflow-repository "${REPO}-not-this-one"
 ```
 
+It names the reason. Any other error, for example of the network, proves nothing:
+
+```text
+expected GithubWorkflowRepository to be "<owner>/<repo>-not-this-one", got "<owner>/<repo>"
+```
+
 **When it differs:** don't deploy that version. Check that the values above are not empty, and that the release is a `v*` tag of your repository. With the `astro` frontend the image is `frontend-astro`; with no frontend leave it out.
 
 ## 5. Secrets and the database
