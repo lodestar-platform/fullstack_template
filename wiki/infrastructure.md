@@ -111,9 +111,10 @@ A file `app-lib/templates/_<name>.tpl`, named on the pages of this wiki, is read
 Renovate opens one pull request per chart, for every folder that uses it. It changes `Chart.yaml`, `Chart.lock`
 and the committed package together. A pre-release is proposed only while you are on one.
 
-CI checks each committed package before anything renders it. `chart.libraries` of `project.yaml`, on the base
-branch, says who may sign it. The file must be, byte for byte, what the registry holds for that version, with a
-signature of that repository's chart release. The deploy downloads nothing.
+CI checks each committed package before anything renders it. The gate `chart-libraries` blocks the merge in
+every profile. `chart.libraries` of `project.yaml`, on the base branch, says who may sign it. The file must be,
+byte for byte, what the registry holds for that version, with a signature of that repository's chart release.
+The deploy downloads nothing.
 
 Renovate writes no generated file. When the new version changes the schema or a snapshot, `CI OK` is red. On the
 pull request's branch run:
