@@ -63,7 +63,7 @@ def test_ci_calls_the_shared_ci_on_every_event_with_the_projects_inputs() -> Non
     assert job["if"] == MERGED_PR_IF, "only a merge into the default branch skips it"
     assert "needs" not in job, "no gate may skip the shared CI"
     listed = "infra/security/local/unsigned-base-images.tsv"
-    # A unit test runs make ci-chart-tests, whose kubeconform needs the API description beside the shared CI's own list.
+    # The shared CI's own list, with what make ci-chart-tests needs: a unit test runs it.
     tools = "helm4 helm-unittest kubeconform yq jq node promtool k8s-openapi crd-sources"
     assert job["with"] == {"unsigned-base-images": listed, "unit-tools": tools}
     assert (REPO / listed).is_file()
