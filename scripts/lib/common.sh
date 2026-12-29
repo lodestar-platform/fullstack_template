@@ -886,6 +886,15 @@ run_sh() {
   return "${rc}"
 }
 
+# is_local_context NAME — true for a cluster on this machine: minikube's, a kind one (kind-...), docker-desktop,
+# rancher-desktop, k3d-... or colima. The one list; any other context gets a question first.
+is_local_context() {
+  case "$1" in
+    minikube | kind-* | docker-desktop | rancher-desktop | k3d-* | colima) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # ---------------------------------------------------------------------------
 # Interactive confirmation for destructive actions. Bypassed by --yes/-y
 # (LIB_ASSUME_YES=true). Always returns 0 under --dry-run (nothing happens).

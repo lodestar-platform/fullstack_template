@@ -9,7 +9,7 @@ cd <your-clone>
 make help
 ```
 
-The targets that reach a cluster act on your kubectl's **current context**: check it (`kubectl config current-context`) before `make k8s-deploy`, `make k8s-apply` or `make k8s-delete`.
+The targets that reach a cluster act on your kubectl's **current context**: check it (`kubectl config current-context`) before `make k8s-deploy`, `make k8s-apply` or `make k8s-delete`. On a context that is not local, `k8s-deploy` and `k8s-apply` name it and the environment and ask before the first write; without a terminal they stop (exit 2) unless `--yes` is given (`DEPLOY_ARGS=--yes` for `k8s-deploy`, `LIB_ASSUME_YES=true` for either).
 
 ## Contents
 
@@ -37,7 +37,7 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 | `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
-| `KIND_NODE`, `KIND_BASE`, `KIND_FRONTEND` | `floor`, empty, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test), `kind-deploy` and `kind-e2e` (`nextjs`, the default, or `astro`) |
+| `KIND_NODE`, `KIND_BASE`, `KIND_FRONTEND` | `floor`, empty, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test), `kind-deploy` and `kind-e2e` (`nextjs`, the default, or `astro`; `kind-deploy` also takes `none`, the API alone) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
 | `JOB`, `BASE`, `ARGS` | none | `ci-replay`: the job (or `all`), the base ref, extra options of `scripts/ci-replay.sh run`; `ci-replay-plan`: `BASE` |

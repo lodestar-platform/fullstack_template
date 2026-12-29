@@ -161,7 +161,8 @@ Options:
       --no-wait         apply but do not wait for readiness
       --only svc1,svc2  restrict to these service keys (e.g. backend,frontend)
       --dry-run         print each helm command, execute nothing
-  -y, --yes             assume yes for every question but the delete
+  -y, --yes             assume yes for every question but the delete: apply asks one on a context
+                        that is not local (minikube, kind-*, docker-desktop, rancher-desktop, k3d-*, colima)
   -v, --verbose         show each kubectl and helm read (▷ lines on stderr)
   -h, --help            show this help
 
@@ -471,6 +472,18 @@ cmd_apply() {
         die "${why}"
     fi
     stateful::check "${WORK}/old.yaml" "${WORK}/new.yaml" "${NAMESPACE}" "${DEPLOY_RELEASE}" || exit 1
+  fi
+
+  # A cluster that is not local gets a question before the first write: the current context may not be this
+  # project's own. No terminal and no --yes: exit 2; declined: exit 1. Nothing is changed in either case.
+  if ! is_local_context "${CONTEXT}"; then
+    local asked=0
+    confirm "context ${CONTEXT} is not a local cluster: apply env ${DEPLOY_ENV} (release ${DEPLOY_RELEASE}) to namespace ${NAMESPACE}?" || asked=$?
+    if [ "${asked}" -eq 2 ]; then
+      log_err "no terminal to confirm on: pass --yes (or set LIB_ASSUME_YES=true) to apply unattended to a context that is not local"
+      exit 2
+    fi
+    [ "${asked}" -eq 0 ] || exit 1
   fi
 
   # The chart creates no namespace (namespaces.create=false). The namespaces, with the

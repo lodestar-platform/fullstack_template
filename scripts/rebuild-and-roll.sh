@@ -483,15 +483,6 @@ resolve_env() {
 }
 
 # ---- Which local contexts need no question ------------------------------------
-# is_local_context NAME — true for a cluster on this machine: minikube's, a kind one (kind-...), docker-desktop,
-# rancher-desktop, k3d-... or colima. The one list; any other context gets a question first.
-is_local_context() {
-  case "$1" in
-    minikube | kind-* | docker-desktop | rancher-desktop | k3d-* | colima) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 # ---- Drive the loop ----------------------------------------------------------
 resolve_env
 

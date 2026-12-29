@@ -9,7 +9,15 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **`make kind-deploy KIND_FRONTEND=none` deploys the API alone** (`scripts/kind-deploy.sh --frontend none`): no frontend image is built or loaded and no frontend Pod runs.
+
 ### Changed
+
+- **`make k8s-deploy` and `make k8s-apply` ask before they write to a cluster that is not local.** The question names the context and the environment. Declined, nothing changes (exit 1). `scripts/e2e.sh` takes `-y`/`--yes`.
+
+  **When adopting:** a job or script without a terminal that runs `scripts/k8s-env.sh apply` or `scripts/e2e.sh deploy` against a remote cluster now stops with exit 2. Add `--yes`, or set `LIB_ASSUME_YES=true`. The deploy workflows do not use these scripts.
 
 - **The shared CI is v1.5.0: an unsigned chart library blocks the merge in every profile.** The check is a gate of its own, `chart-libraries`, which no profile or override relaxes. Before, a project with `profile: lite` only got a warning.
 
@@ -18,6 +26,8 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 - **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
 
 ### Fixed
+
+- **A project without a frontend (`frontend.kind: none`) passes the template's own tests.** Tests about a frontend now ask for it, instead of reading it from the project's values files.
 
 - **Renovate writes a version and an image digest the way the files hold them.** A `github:` tool of `mise.toml` came with the `v` of its release tag, and an image of `charts/app/values.yaml` got the digest into `tag:` as well as `digest:`. Both made the weekly pull request red.
 

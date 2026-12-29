@@ -95,6 +95,8 @@ STUB
   chmod +x "${B}"/*
   export PATH="${B}:${PATH}" LIB_TS=0 NO_COLOR=1
   unset LIB_BREAK_GLASS
+  # The stub context is not a local one, so apply asks; most tests are about what follows the answer.
+  export LIB_ASSUME_YES=true
   # A stored Namespace document, named as Helm stores it: what only an older chart's release holds.
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
 }
@@ -1054,4 +1056,43 @@ unchanged() { run ! grep -Eq '^(helm (upgrade|template bootstrap)|kubectl apply)
   run bash "${SCRIPT}" wait --env qa --release shop
   [ "${status}" -eq 0 ]
   grep -q "^kubectl -n shop-qa rollout status deployment/shop-frontend " "${LOG}"
+}
+
+# ---- The question before the first write on a context that is not local ------------------------
+
+# writes — the calls that change the cluster.
+writes() { grep -E '^(kubectl apply|helm upgrade)' "${LOG}" || true; }
+
+@test "apply on a context that is not local, with no terminal and no --yes, exits 2 and writes nothing" {
+  unset LIB_ASSUME_YES
+  LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty" run bash "${SCRIPT}" apply --env qa --release svc --no-wait
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"pass --yes"* ]]
+  [ -z "$(writes)" ]
+}
+
+@test "apply asks with the context and the environment: no stops before any write, yes and --yes apply" {
+  unset LIB_ASSUME_YES
+  local tty="${BATS_TEST_TMPDIR}/tty"
+  printf 'n\n' >"${tty}"
+  LIB_TEST_ONLY_TTY_DEVICE="${tty}" run bash "${SCRIPT}" apply --env qa --release svc --no-wait
+  [ "${status}" -eq 1 ]
+  grep -q "context stub-ctx is not a local cluster: apply env qa (release svc) to namespace svc-qa?" "${tty}"
+  [ -z "$(writes)" ]
+  printf 'y\n' >"${tty}"
+  LIB_TEST_ONLY_TTY_DEVICE="${tty}" run bash "${SCRIPT}" apply --env qa --release svc --no-wait
+  [ "${status}" -eq 0 ]
+  [ -n "$(writes)" ]
+  : >"${LOG}"
+  LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty" run bash "${SCRIPT}" apply --env qa --release svc --no-wait --yes
+  [ "${status}" -eq 0 ]
+  [ -n "$(writes)" ]
+}
+
+@test "apply on a local context asks nothing" {
+  unset LIB_ASSUME_YES
+  sed -i.bak 's/echo stub-ctx ;;/echo kind-stub ;;/' "${BATS_TEST_TMPDIR}/bin/kubectl"
+  LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty" run bash "${SCRIPT}" apply --env local --release svc --no-wait
+  [ "${status}" -eq 0 ]
+  [ -n "$(writes)" ]
 }
