@@ -1,0 +1,8 @@
+# For one false finding, and removed right after it is merged: every other gate, and this one on main, stays as it is.
+- gate: sast
+  context: pull_request
+  mode: advisory
+  reason: One false finding (py/clear-text-logging-sensitive-data) on the line of scripts/ci/kubeconfig_login.py that gives GitHub the values to mask.
+  owner: maintainers
+  expires: 2026-12-31
+  adr: https://github.com/lodestar-platform/fullstack_template/pull/324
