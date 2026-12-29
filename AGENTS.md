@@ -11,8 +11,8 @@ This is a FastAPI service with a Next.js or static Astro frontend, a Helm chart 
   don't adopt.
 - **Start a project from it:** adopt first ([`wiki/adaptation.md`](./wiki/adaptation.md): set `infra/adapt/adopt.conf`,
   run `infra/adapt/adopt.sh --dry-run`, then without the flag).
-- **Work on a project:** it is one if `.template-version` exists or `name:` in `project.yaml` is not
-  `your-service-name`. Go on here.
+- **Work on a project:** it is one if `.template-version` exists or `name:` in `project.yaml` is no longer the
+  template's `your-…` placeholder. Go on here.
 - **It isn't clear which:** ask the person.
 
 ## Commands
