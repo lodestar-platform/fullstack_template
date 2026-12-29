@@ -243,7 +243,7 @@ def test_the_node_cap_covers_every_manager_that_tracks_node_and_follows_the_pin(
 @needs_astro
 @pytest.mark.parametrize(
     ("module", "cap"),
-    [("github.com/quic-go/quic-go", "<0.65.0"), ("github.com/nlnwa/whatwg-url", "<0.8.0")],
+    [("github.com/quic-go/quic-go", "<0.65.0")],
 )
 def test_the_go_modules_that_break_the_static_server_are_capped(module: str, cap: str) -> None:
     [rule] = [r for r in renovate()["packageRules"] if r.get("matchDepNames") == [module]]

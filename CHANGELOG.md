@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Changed
+
+- **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
+
 ### Fixed
 
 - **Renovate writes a version and an image digest the way the files hold them.** A `github:` tool of `mise.toml` came with the `v` of its release tag, and an image of `charts/app/values.yaml` got the digest into `tag:` as well as `digest:`. Both made the weekly pull request red.
