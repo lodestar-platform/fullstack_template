@@ -38,13 +38,13 @@ export REPO_LC="$(printf '%s' "${REPO}" | tr '[:upper:]' '[:lower:]')"
 
 ## 0. Check the cluster
 
-Two rows depend on your values. Give the file of step 7 here as a second file once you have it.
+Which rows are needed depends on your values. Before you have your own file ([step 7](#your-values)), `storage class`, `metrics server` and `External Secrets` can be `missing` although that file settles them. Run the check again then, with your file as a second one: `DEPLOY_VALUES="charts/app/values.dev.yaml <your file>"`.
 
 ```bash
 KUBECONFIG="${KUBECONFIG_FILE}" make cluster-probe DEPLOY_VALUES=charts/app/values.dev.yaml
 ```
 
-It names the cluster, asks, tries the network rules in a namespace of its own, removes it and prints one row for each requirement. On a fresh kind cluster it printed, among others:
+It names the cluster, asks (without a terminal, add `DEPLOY_ARGS=--yes`), tries the network rules in a namespace of its own, removes it and prints one row for each requirement. On a fresh kind cluster it printed, among others:
 
 ```text
 ok          Kubernetes version     1.37 (our checks: 1.34 to 1.37)
@@ -54,7 +54,7 @@ missing     metrics server         no metrics API
 ok          network rules          a deny rule stopped a connection that worked before
 ```
 
-**When it differs:** exit 0 means every needed row is `ok`. For each `missing` or `not tested` row, read [the table](./cluster-requirements.md#the-table) and fix the cluster before you go on. The default storage classes carry GKE's names: your values must name yours (step 7).
+**When it differs:** exit 0 means every needed row is `ok`. For each needed row that is `missing` or `not tested`, read [the table](./cluster-requirements.md#the-table), then fix the cluster or set the value of step 7 that the row depends on. Go on to step 7a or 7b only when all needed rows are `ok`. The default storage classes carry GKE's names: your values must name yours (step 7).
 
 ## 1. Namespaces and rights
 
