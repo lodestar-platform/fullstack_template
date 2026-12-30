@@ -48,11 +48,13 @@ It names the cluster, asks (without a terminal, add `DEPLOY_ARGS=--yes`), tries 
 
 ```text
 ok          Kubernetes version     1.37 (our checks: 1.34 to 1.37)
+ok          network rules          a deny rule stopped a connection that worked before
 ok          storage class          the classes the values name exist
 missing     way in                 no GatewayClass (Gateway API)
 missing     metrics server         no metrics API
-ok          network rules          a deny rule stopped a connection that worked before
 ```
+
+The last line is `all needed rows are ok`, or `needed and not ok:` with the rows.
 
 **When it differs:** exit 0 means every needed row is `ok`. For each needed row that is `missing` or `not tested`, read [the table](./cluster-requirements.md#the-table), then fix the cluster or set the value of step 7 that the row depends on. Go on to step 7a or 7b only when all needed rows are `ok`. The default storage classes carry GKE's names: your values must name yours (step 7).
 
@@ -136,7 +138,7 @@ cosign verify "${CHART}:${VERSION}" --certificate-identity "${CHART_SIGNER}" "${
 cosign verify "ghcr.io/${REPO_LC}/backend@${BACKEND_DIGEST}" --certificate-identity "${IMAGE_SIGNER}" "${CHECK[@]}" --certificate-github-workflow-repository "${REPO}-not-this-one"
 ```
 
-It names the reason. Any other error, for example of the network, proves nothing:
+It begins `Error: no matching attestations:` and names the reason, several times over. Any other reason, for example an error of the network, proves nothing. The reason reads:
 
 ```text
 expected GithubWorkflowRepository to be "<owner>/<repo>-not-this-one", got "<owner>/<repo>"
@@ -157,7 +159,7 @@ printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"app-db-password"}
 unset DB_PASSWORD
 ```
 
-**Expect:** both are created. **When it differs:** `AlreadyExists` means a Secret is there; keep it, because the database already has that password. If only the first was made, delete it and run the block again.
+**Expect:** `secret/app-secrets created` and `secret/app-db-password created`. **When it differs:** `AlreadyExists` means a Secret is there; keep it, because the database already has that password. If only the first was made, delete it and run the block again.
 
 ## 6. The way in, DNS and certificates
 
@@ -188,6 +190,8 @@ spec:
             - {port: "8000", protocol: TCP}
 EOF
 ```
+
+**Expect:** `ciliumnetworkpolicy.cilium.io/app-from-gateway created`.
 
 ## 7a. Argo CD
 
@@ -266,7 +270,7 @@ kubectl --kubeconfig "${KUBECONFIG_FILE}" apply -f "$HOME/<configuration reposit
 kubectl --kubeconfig "${KUBECONFIG_FILE}" -n argocd get application "${RELEASE}" -w
 ```
 
-**Expect:** `Synced` and `Healthy`. Stop the watch with Ctrl-C, then [see that the app answers](#see-that-the-app-answers). **When it differs:** read `kubectl describe application` in `argocd`, then [ImagePullBackOff](./troubleshooting.md#imagepullbackoff), [CrashLoopBackOff](./troubleshooting.md#pod-crashloopbackoff), [Database connection](./troubleshooting.md#database-connection-issues) or [Rollout stuck](./troubleshooting.md#rollout-stuck). A Pod that stays `Pending` often names a storage class that does not exist.
+**Expect:** `apply` prints `application.argoproj.io/<release> created`, after a warning about the finalizer's name that you can ignore. The watch shows `OutOfSync` and `Progressing` for a while, then `Synced` and `Healthy`. Stop the watch with Ctrl-C, then [see that the app answers](#see-that-the-app-answers). **When it differs:** read `kubectl describe application` in `argocd`, then [ImagePullBackOff](./troubleshooting.md#imagepullbackoff), [CrashLoopBackOff](./troubleshooting.md#pod-crashloopbackoff), [Database connection](./troubleshooting.md#database-connection-issues) or [Rollout stuck](./troubleshooting.md#rollout-stuck). A Pod that stays `Pending` often names a storage class that does not exist.
 
 ### Update and go back
 
@@ -319,7 +323,9 @@ kill "${PF_PID}"
 curl -fsS "https://<hostname of the app>/api/v1/health"
 ```
 
-**When it differs:** if the test passes and this fails, look at DNS, the certificate, the route (`kubectl get httproute` or `ingress` in the namespace) and, with Cilium, the rule of step 6.
+It answers `{"status":"ok"}`.
+
+**When it differs:** if the test passes and this fails, look at DNS, the certificate, the route (`kubectl get httproute` or `ingress` in the namespace) and, with Cilium, the rule of step 6: without it the answer is `upstream connect error or disconnect/reset before headers. reset reason: connection timeout`.
 
 ## Backup
 
@@ -329,7 +335,7 @@ A CronJob dumps the database each night ([Backup & Recovery](./operations-runboo
 KUBECONFIG="${KUBECONFIG_FILE}" DEPLOY_RELEASE="${RELEASE}" make db-backup DEPLOY_ENV=dev
 ```
 
-**When it differs:** [db-backup saves no dump](./troubleshooting.md#db-backupsh-saves-no-dump). Restore: [Disaster Recovery](./disaster-recovery.md).
+**Expect:** near the end, `db-backup complete → ./backups/<release>-<date>-<time>.sql.gz`. **When it differs:** [db-backup saves no dump](./troubleshooting.md#db-backupsh-saves-no-dump). Restore: [Disaster Recovery](./disaster-recovery.md).
 
 ## Removal
 
@@ -355,4 +361,4 @@ kubectl --kubeconfig "${KUBECONFIG_FILE}" get namespaces
 kubectl --kubeconfig "${KUBECONFIG_FILE}" get persistentvolume
 ```
 
-**Expect:** neither namespace is listed. A volume that stays belongs to a storage class that retains: delete it by hand. In GitHub, delete `KUBECONFIG_B64` and the variables of this page. Releases and packages stay. More: [Teardown](./teardown.md).
+**Expect:** `helm` ends with `release "<release>" uninstalled` and may list a finished migration Job that it kept; removing the namespaces takes it too. Neither namespace is listed, and after a short wait `get persistentvolume` shows none of theirs. A volume that stays belongs to a storage class that retains: delete it by hand. In GitHub, delete `KUBECONFIG_B64` and the variables of this page. Releases and packages stay. More: [Teardown](./teardown.md).
