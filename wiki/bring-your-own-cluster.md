@@ -195,14 +195,11 @@ Argo CD must run in the cluster, in the namespace `argocd` ([its guide](https://
 
 ### Your values
 
-Images are named by digest (step 4). The chart's `values.dev.yaml` is read first, then this file:
+The chart's `values.dev.yaml` is read first, then this file. The images are not in it: they are named by digest (step 4) in the Application, beside the chart's version.
 
 ```yaml
 guards:
   rejectPlaceholders: true
-images:
-  backend: {registry: ghcr.io, repository: <owner>/<repo>/backend, digest: "<backend digest>"}
-  frontend: {registry: ghcr.io, repository: <owner>/<repo>/frontend, digest: "<frontend digest>"}
 migration:
   jobName: checksum
   ttlSecondsAfterFinished: ""
@@ -229,11 +226,11 @@ edge:
 - `migration`: Argo CD renders the chart with revision 1 every time, so the Job is named by its content and is not removed after a time ([The migration Job](./database.md#the-migration-job)).
 - `hpa`: leave the two lines out if the cluster has a metrics server.
 - Other ways in replace `gateway` under `edge` (step 6).
-- Repository names are in lower case. Check the file with step 0, giving it as the second file of `DEPLOY_VALUES`, in quotes.
+- Check the file with step 0, giving it as the second file of `DEPLOY_VALUES`, in quotes.
 
 ### The first deploy
 
-Save this outside the clone as `application.yaml`, fill it in, and apply it:
+Save this as `application.yaml` in your configuration repository, beside `my-values.yaml`, and fill it in. Repository names are in lower case. Commit and push both files, then apply this one:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -251,6 +248,10 @@ spec:
       helm:
         releaseName: <release>
         valueFiles: [values.dev.yaml, $values/my-values.yaml]
+        valuesObject:
+          images:
+            backend: {registry: ghcr.io, repository: <owner>/<repo>/backend, digest: "<backend digest>"}
+            frontend: {registry: ghcr.io, repository: <owner>/<repo>/frontend, digest: "<frontend digest>"}
     - repoURL: <URL of your configuration repository>
       targetRevision: main
       ref: values
@@ -261,7 +262,7 @@ spec:
 ```
 
 ```bash
-kubectl --kubeconfig "${KUBECONFIG_FILE}" apply -f "$HOME/<folder>/application.yaml"
+kubectl --kubeconfig "${KUBECONFIG_FILE}" apply -f "$HOME/<configuration repository>/application.yaml"
 kubectl --kubeconfig "${KUBECONFIG_FILE}" -n argocd get application "${RELEASE}" -w
 ```
 
@@ -269,8 +270,8 @@ kubectl --kubeconfig "${KUBECONFIG_FILE}" -n argocd get application "${RELEASE}"
 
 ### Update and go back
 
-- **Update:** read the [changelog](../CHANGELOG.md)'s "When adopting" lines, run step 4 for the new version, then change `targetRevision` and both digests in **one** commit. The chart and the images of a release belong together.
-- **Go back:** revert that commit. Database migrations are not undone ([Expand/contract](./database.md#expandcontract-policy)).
+- **Update:** read the [changelog](../CHANGELOG.md)'s "When adopting" lines, run step 4 for the new version, then change `targetRevision` and both digests in `application.yaml`, commit it and apply it again. The chart and the images of a release belong together, so one `apply` changes them together. A commit alone changes nothing: Argo CD does not read this file from Git.
+- **Go back:** revert that commit and apply the file again. Database migrations are not undone ([Expand/contract](./database.md#expandcontract-policy)).
 
 ## 7b. GitHub deploys directly
 
