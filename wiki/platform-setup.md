@@ -69,6 +69,8 @@ What a first deploy needs, steps 0 to 3, 5 and 6, takes about 3.5 to 5 hours. Mo
 
 Steps 2 and 3 need step 1: the operator and the Tunnel run inside the cluster. Steps 1 and 3 each end with a checklist. Don't start the next step until every check in the previous one passes.
 
+For a cluster that isn't GKE, follow [Bring your own cluster](./bring-your-own-cluster.md) instead of steps 1 to 3.
+
 ## Variables and secrets
 
 > The repository variables and environments are set by [scripts/github-settings.sh](../scripts/github-settings.sh); see [GitHub repository settings](./github-repository-settings.md).

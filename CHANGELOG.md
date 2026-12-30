@@ -9,6 +9,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **A guide for a cluster you already have** ([wiki/bring-your-own-cluster.md](wiki/bring-your-own-cluster.md)): from a cluster that meets the requirements to an app that answers, with Argo CD in the cluster or with GitHub deploying by kubeconfig. GKE stays the only fully supported way. The DAST and WAF runbook no longer calls OpenShift the target.
+
+  **When adopting:** nothing to do.
+
 ## [8.1.0] — 2026-12-29
 
 ### Added
