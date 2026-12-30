@@ -2,7 +2,7 @@
 
 **GKE is the only fully supported way** ([GKE Cluster Setup](./gke-cluster-setup.md)). "Bring your own cluster" means: you make and run the cluster, its storage, network and certificates. This page takes a project from a cluster that meets [the requirements](./cluster-requirements.md) to an app that answers. GitHub stays: its Actions, its registry and its signing identity.
 
-**What is tested.** The scripts of the direct way (login by kubeconfig, deploy, rollback) are tested on kind, not on GitHub's runners against a cluster outside Google. The Argo CD way was walked from step 0 to the removal on 2026-12-30: on kind (Kubernetes 1.37) with Cilium 1.20's Gateway, one storage class with a name of its own, and the template's released, signed images and chart (8.0.0, updated to 8.1.0 and back). **Not tried:** the first release of a project of your own (step 2), a private package, chart or configuration repository, the `ingress` and `tunnel` modes, a public DNS name and certificate, and the commands of the direct way that write to GitHub.
+**What is tested.** The scripts of the direct way (login by kubeconfig, deploy, rollback) are tested on kind, not on GitHub's runners against a cluster outside Google. The Argo CD way was walked from step 0 to the removal on 2026-12-30: on kind (Kubernetes 1.37) with Cilium 1.20's Gateway, one storage class with a name of its own, and the template's released, signed images and chart (8.0.0, updated to 8.1.0 and back). The check of step 0 also passed on a Talos cluster (Kubernetes 1.36, Cilium's Gateway), which runs the chart 8.0.0 through Argo CD. **Not tried:** the first release of a project of your own (step 2), a private package, chart or configuration repository, the `ingress` and `tunnel` modes, a public DNS name and certificate, and the commands of the direct way that write to GitHub.
 
 ## Two ways to deploy
 
@@ -234,7 +234,7 @@ edge:
 
 ### The first deploy
 
-Save this as `application.yaml` in your configuration repository, beside `my-values.yaml`, and fill it in. Repository names are in lower case. Commit and push both files, then apply this one:
+Save this as `application.yaml` in your configuration repository, beside `my-values.yaml`, and fill it in. Repository names are in lower case. **Fill in both digests:** with an empty one the chart falls back to the tag `dev`, which the guard does not refuse. Commit and push both files, then apply this one:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
