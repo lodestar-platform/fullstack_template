@@ -15,6 +15,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **When adopting:** nothing to do.
 
+### Security
+
+- **An exception for an advisory without a fix** (`GHSA-fjhj-hvgg-j937`, `otlptrace` in the Astro frontend's server): the package only starts when the server is set to send metrics or traces, and its configuration sets neither. The entry stands in `infra/security/config.yaml` and goes when a fixed version is out.
+
+  **When adopting:** if you switch on metrics or traces in that server, remove the entry.
+
 ## [8.1.0] — 2026-12-29
 
 ### Added
