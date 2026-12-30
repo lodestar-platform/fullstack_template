@@ -155,6 +155,10 @@ grouping:
 # Whole paths that Checkov leaves out, each with its reason. A single check of a single resource is not excepted
 # here but with a checkov.io/skip annotation in that resource's file (wiki/ci-cd.md). Every path must exist.
 exceptions:
+  osv:
+    # No fixed release (2026-12-30). Remove this entry when otlptrace has one.
+    - id: GHSA-fjhj-hvgg-j937
+      reason: "the Astro frontend's server sends no metrics or traces: its configuration never starts this exporter"
   checkov_paths:
     - path: deploy/policies/tests
       reason: inputs of the Kyverno policy tests, which must be wrong to prove that a policy refuses them
