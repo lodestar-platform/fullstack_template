@@ -123,7 +123,7 @@ IMAGE_SIGNER="https://github.com/${SHARED}/.github/workflows/reusable-build-sign
 CHART_SIGNER="https://github.com/${SHARED}/.github/workflows/reusable-chart-release.yml@refs/tags/${CHART_TAG}"
 ```
 
-Verify the two images and the chart. The last command checks the name Argo CD fetches: the version, not the digest.
+Verify the images and the chart. The last command checks the name Argo CD fetches: the version, not the digest.
 
 ```bash
 cosign verify "ghcr.io/${REPO_LC}/backend@${BACKEND_DIGEST}" --certificate-identity "${IMAGE_SIGNER}" "${CHECK[@]}"
