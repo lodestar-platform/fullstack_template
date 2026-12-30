@@ -2,7 +2,7 @@
 
 **GKE is the only fully supported way** ([GKE Cluster Setup](./gke-cluster-setup.md)). "Bring your own cluster" means: you make and run the cluster, its storage, network and certificates. This page takes a project from a cluster that meets [the requirements](./cluster-requirements.md) to an app that answers. GitHub stays: its Actions, its registry and its signing identity.
 
-**What is tested.** The scripts of the direct way (login by kubeconfig, deploy, rollback) are tested on kind, not on GitHub's runners against a cluster outside Google. The Argo CD way has not yet been walked from start to end as written here.
+**What is tested.** The scripts of the direct way (login by kubeconfig, deploy, rollback) are tested on kind, not on GitHub's runners against a cluster outside Google. The Argo CD way was walked from step 0 to the removal on 2026-12-30: on kind (Kubernetes 1.37) with Cilium 1.20's Gateway, one storage class with a name of its own, and the template's released, signed images and chart (8.0.0, updated to 8.1.0 and back). **Not tried:** the first release of a project of your own (step 2), a private package, chart or configuration repository, the `ingress` and `tunnel` modes, a public DNS name and certificate, and the commands of the direct way that write to GitHub.
 
 ## Two ways to deploy
 
