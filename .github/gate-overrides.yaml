@@ -1,0 +1,8 @@
+# Only on main, and only until the advisories behind it are fixed or gone: wiki/adr/0054-scorecard-reports-until-the-end-of-january.md.
+- gate: scorecard
+  context: main
+  mode: advisory
+  reason: Scorecard counts every known advisory, also one without a fixed version (GHSA-fjhj-hvgg-j937), and reads no exceptions.
+  owner: maintainers
+  expires: 2027-01-31
+  adr: wiki/adr/0054-scorecard-reports-until-the-end-of-january.md

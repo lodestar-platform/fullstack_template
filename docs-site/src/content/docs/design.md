@@ -108,6 +108,7 @@ replace it on purpose.
 | [The read-only live-drift check](../../../../wiki/adr/0046-read-only-live-drift.md) | Hand edits go unnoticed until a deploy, so a weekly read-only check reports drift without write or secret access. |
 | [Replaying CI with act](../../../../wiki/adr/0048-replay-ci-with-act.md) | Earlier home-made replays gave wrong answers, so replaying the real workflow with `act` reports honestly how each job ended. |
 | [A small Caddy build for the static frontend](../../../../wiki/adr/0049-small-caddy-build-for-the-static-frontend.md) | A missing asset must never be cached, and a server built from pinned source stays small and passes the image scan. |
+| [Scorecard reports until the end of January 2027](../../../../wiki/adr/0054-scorecard-reports-until-the-end-of-january.md) | Scorecard counts advisories without a fix, which would hold back every deploy, so for one month it only reports. |
 
 ### Reviews and documentation
 

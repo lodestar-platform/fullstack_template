@@ -15,6 +15,16 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **When adopting:** nothing to do.
 
+### Security
+
+- **An exception for an advisory without a fix** (`GHSA-fjhj-hvgg-j937`, `otlptrace` in the Astro frontend's server): the package only starts when the server is set to send metrics or traces, and its configuration sets neither. The entry stands in `infra/security/config.yaml` and goes when a fixed version is out.
+
+  **When adopting:** if you switch on metrics or traces in that server, remove the entry.
+
+- **Scorecard reports on main and does not block, until 31 January 2027.** It counts advisories without a fixed version and reads no exceptions, so main could not deploy or release. The override is in `.github/gate-overrides.yaml` and ends by itself; [ADR-0054](wiki/adr/0054-scorecard-reports-until-the-end-of-january.md) has the reasons.
+
+  **When adopting:** delete `.github/gate-overrides.yaml` if your main passes Scorecard without it.
+
 ## [8.1.0] — 2026-12-29
 
 ### Added
