@@ -26,6 +26,7 @@ files of [`infra/adapt/identity-files.txt`](infra/adapt/identity-files.txt). The
 `<release>` for the project's name. A contribution must not introduce a real service name, host or port.
 
 **Smell → fix.**
+
 - You typed a concrete name (`acme`, `flinky`, …) in code, a path, or a doc → use `app` in code and `<release>` in
   docs, or read the name from `project.yaml` or the release.
 - You wrote a fixed port/URL (`:8000`, `http://localhost`) as if it were permanent → make it
@@ -44,6 +45,7 @@ layer's public entry point rather than reaching past it. This is the template's 
 single-ownership: each behavior has exactly one home.
 
 **Smell → fix.**
+
 - A router contains business logic (queries, mutations, side effects) → move it to a service; the
   router only binds the HTTP shape to the service call.
 - Two modules both implement the same thing → pick one owner, make the other call it.
@@ -59,6 +61,7 @@ in docs. Everything else references that home. When two places state the same fa
 waiting to drift.
 
 **Smell → fix.**
+
 - A Makefile target and a CI job both spell out the same ruff/mypy command → the command lives in one
   place (the Makefile *or* a shared `.base` CI template); the other calls it.
 - A doc restates a `wiki/` page's content → the doc links to the page instead.
@@ -76,6 +79,7 @@ repeating it.
 `.env.example` and `.github/workflows/deploy.yml` (its `env` block); an adopter overrides them without editing code.
 
 **Smell → fix.**
+
 - A bare `8000` / `3000` / `localhost` in a script or source → read it from the env var with an
   inline `${VAR:-default}` guard so an empty variable can't collapse the value.
 - A per-environment difference baked into a shared file → move it to `values.<env>.yaml`.
@@ -104,6 +108,7 @@ under `infra/security/local/` — the eight shared `infra/security/*.sh` scripts
 [`wiki/security.md`](wiki/security.md)).
 
 **Smell → fix.**
+
 - A new job that pushes/signs/attests an image, or builds one with a login, a secret, a cache or a write token,
   runs on every PR → move it into `release.yml`, or gate
   it with an `if:` on a push to `main` / a `v*` tag. The one exception is the test-only case above
@@ -125,6 +130,7 @@ under `infra/security/local/` — the eight shared `infra/security/*.sh` scripts
 not hard-code a `__version__`, and do not pin a version where the tag should flow.
 
 **Smell → fix.**
+
 - A `__version__ = "1.2.3"` committed in source → delete it; let `setuptools_scm` generate it.
 - An image tag or OCI label spelled by hand → take it from the CI-computed `IMAGE_TAG` / `VERSION`.
 

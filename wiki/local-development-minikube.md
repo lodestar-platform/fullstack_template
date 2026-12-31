@@ -29,6 +29,7 @@ tags read from the node daemon) is used throughout.
 > see steps 1 and 2). From **step 4 on, all three options are available for every step.**
 >
 > **Minikube vs kind** — both run the whole stack; pick one and stick with it:
+>
 > - **Minikube** is turnkey: `minikube docker-env` builds images straight into the
 >   node, `minikube service` opens a URL, and `minikube addons` installs Ingress.
 > - **kind** is fast and spec-driven, but has **no `docker-env`, `service`, or
@@ -65,6 +66,7 @@ tags read from the node daemon) is used throughout.
 11. [Manage secrets](#step-11-manage-secrets)
 12. [Database backup](#step-12-database-backup)
 13. [Clean up](#step-13-clean-up)
+
 - [Optional: Monitoring](#optional-enable-monitoring)
 - [Optional: Ingress / HTTPS](#optional-ingress--https)
 - [Optional: Runtime security (DAST + WAF)](#optional-runtime-security-dast--waf)
@@ -130,6 +132,7 @@ stack, then verify it is reachable.
 
 **Minikube** — give it generous resources (the stack is backend + frontend +
 PostgreSQL):
+
 ```bash
 minikube start --cpus=4 --memory=4096 --disk-size=20g --driver=docker
 ```
@@ -140,12 +143,14 @@ limit first (Docker Desktop → Settings → Resources, or the daemon defaults);
 kubeconfig, used by `make kind-deploy`; see [Infrastructure, Local cluster](./infrastructure.md#local-cluster-kind).
 With it, export `KUBECONFIG=.local/kind/kubeconfig` and pass `--name fst` to `kind load` below;
 `make kind-deploy KIND_FRONTEND=astro` deploys the static frontend instead of Next.js):
+
 ```bash
 kind create cluster --name <release>
 # Multi-node / custom resources: kind create cluster --config kind.yaml
 ```
 
 **Verify** (identical once `kubectl` points at the cluster):
+
 ```bash
 kubectl get nodes
 kubectl cluster-info
@@ -327,9 +332,9 @@ Then:
 
 | Surface | URL |
 | --- | --- |
-| Backend API | http://localhost:8000/api/v1/ |
-| Backend docs | http://localhost:8000/api/docs |
-| Frontend | http://localhost:3000/ |
+| Backend API | <http://localhost:8000/api/v1/> |
+| Backend docs | <http://localhost:8000/api/docs> |
+| Frontend | <http://localhost:3000/> |
 
 ### ② make
 
@@ -523,6 +528,7 @@ The `delete` line asks you to type `secrets-delete` to confirm.
 `update` changes only the keys it is given and leaves the others as they are. To remove a key, run `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 
 `delete` asks you to type `secrets-delete`; in automation (no terminal) set `LIB_BREAK_GLASS=secrets-delete` for that command, or it exits 2. `--yes` does not answer it.
+
 ---
 
 ## Step 12: Database backup

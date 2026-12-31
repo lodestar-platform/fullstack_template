@@ -6,7 +6,7 @@ follow it.
 
 ## Reporting
 
-Report unacceptable behaviour to **conduct@your-domain.example**. The maintainers read every report, treat it in
+Report unacceptable behaviour to **<conduct@your-domain.example>**. The maintainers read every report, treat it in
 confidence, and act on it as the Covenant's enforcement guidelines describe. A report about a maintainer goes to the
 other maintainers.
 

@@ -6,6 +6,7 @@ defines the concepts and maps the controls; the deep "how" for each lives in the
 to (nothing is restated here — one home per fact).
 
 > **What this page answers**
+>
 > - What "software supply-chain security" means, and the stages it spans (the CNCF / SLSA model).
 > - How NIST SSDF relates to it (the umbrella secure-development framework).
 > - What each control covers, whether it is a **gate** or **advisory**, and when it runs (pull request vs `main` and tags).
@@ -202,7 +203,7 @@ root; they write to the same `output/security/` shape the pipeline consumes.
 > standard (pin + SHA-256 checksum, never `curl | bash`) is
 > [`containerization.md`](./containerization.md); adding a new scanner the established way is the
 > `add-supply-chain-scanner` skill.
-
+>
 > The eight `infra/security/*.sh` scripts (including `_helpers.sh`, the most dangerous to edit) are
 > **frozen** (changed only with the pinned blob ids and a CHANGELOG Security or Changed entry) — extend supply-chain logic only under `infra/security/local/`, never by editing them to add a scanner.
 

@@ -72,6 +72,7 @@ Pure logic tests with no external dependencies:
 | `utils/test_versioning_api.py` | API version resolution |
 
 **Run** (`make test` runs these with the integration and e2e layers):
+
 ```bash
 make unit-test
 # or
@@ -103,6 +104,7 @@ needs another state overrides `_migrate_integration_and_e2e`. They run on SQLite
 **Markers**: `@pytest.mark.integration`
 
 **Run**:
+
 ```bash
 make integration-test
 # or
@@ -123,6 +125,7 @@ End-to-end API tests through the public interface:
 **Markers**: `@pytest.mark.e2e`
 
 **Run**:
+
 ```bash
 make e2e-test
 # or
@@ -163,6 +166,7 @@ cd frontend-astro && E2E_TARGET_URL=http://127.0.0.1:3000 pnpm run test:e2e e2e/
 `test_static_files.py` and the Next.js-only header tests skip for `astro`.
 
 **Run**:
+
 ```bash
 make live-test
 # or
@@ -188,6 +192,7 @@ Pure logic tests with no DOM or network:
 | `features/items/lib/schemas.test.ts` | Zod validation schemas |
 
 **Run**:
+
 ```bash
 cd frontend-nextjs && pnpm run test:unit
 ```
@@ -216,6 +221,7 @@ Component tests with Mock Service Worker for API mocking:
 | `lib/toast.test.tsx` | Toast notification system |
 
 **Run**:
+
 ```bash
 cd frontend-nextjs && pnpm run test:integration
 ```
@@ -233,6 +239,7 @@ Browser automation tests:
 | `e2e/a11y.spec.ts` | axe accessibility scan, zero violations (see below) |
 
 **Run**:
+
 ```bash
 cd frontend-nextjs && pnpm run test:e2e
 ```

@@ -3,7 +3,7 @@
     lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
     tools-uv-present openapi-gen openapi-drift-check env-docs env-docs-check \
-    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh chart-refresh \
+    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint docs-style-check image-checks frontend-deployment-id tools tools-dry-run pins-refresh chart-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
     ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs ci-chart-tests \
     ci-kind-deploy ci-live-nextjs ci-live-astro ci-frontend-guards ci-docs-guards \
@@ -97,6 +97,7 @@ help::
 	@echo "  renovate-dry-run         Show what Renovate would propose, read-only (INCLUDE='glob …', STRICT=1)"
 	@echo "  docs-links               Check every file link and #anchor in the docs, offline (pinned lychee, lychee.toml)"
 	@echo "  docs-shell-lint          Check the setup guides paste safely into zsh and bash (no comments, no echo, braced vars)"
+	@echo "  docs-style-check         Check how the Markdown pages are written (markdownlint in a pinned container; needs Docker)"
 	@echo "  ci-replay-plan           Which CI jobs a pull request would start, and which of them a replay can run (BASE=<ref>)"
 	@echo "  ci-replay                Run one CI job locally with act: JOB=backend/lint or JOB=all (BASE=<ref>, ARGS='--port 5432=55432', split into words)"
 	@echo "  image-checks             Build the images (throwaway tags) and run the CI structure checks (IDS=...)"
@@ -397,6 +398,13 @@ docs-links:
 # rules and the guides are in scripts/ci/docs_shell_lint.py; the shared CI's docs gate runs this target).
 docs-shell-lint:
 	$(PYTHON) -I scripts/ci/docs_shell_lint.py
+
+# How the Markdown pages are written (markdownlint, .markdownlint-cli2.jsonc), in a container pinned by digest; Renovate
+# moves the pin. The container reads the checkout and nothing else: no network, no write access, no rights.
+MARKDOWNLINT_IMAGE := davidanson/markdownlint-cli2:v0.25.0@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06
+docs-style-check:
+	@command -v docker >/dev/null || { echo "docs-style-check needs Docker" >&2; exit 127; }
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges -v "$(CURDIR):/workdir:ro" $(MARKDOWNLINT_IMAGE) '**/*.md'
 
 # A CI job on your computer, in act (scripts/ci-replay.sh; wiki/ci-cd.md#replay-a-ci-job-locally). Without JOB it prints the usage and exits 2.
 # JOB and BASE go through the environment, so a quote in them stays text. ARGS is split into words by the shell, on purpose.

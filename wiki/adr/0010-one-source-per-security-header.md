@@ -21,6 +21,7 @@ Each header has one source per layer. The backend sets its own API headers (`bac
 frontend sets its CSP with a per-request nonce and its other page headers (`next.config.ts`, `proxy.ts`); the chart
 renders no header filter or controller snippet. HSTS has exactly one source per deployment, picked by the chart's
 `edge.hsts`:
+
 - `auto` (the default): `edge` in tunnel mode, where Cloudflare sets HSTS; `app` in gateway and ingress mode;
 - `app`: the backend sends HSTS (`HSTS_ENABLED`), only on a request it sees as https;
 - `edge`: the edge sets it and the chart sets the backend's `HSTS_ENABLED=false`.

@@ -283,6 +283,7 @@ flowchart LR
 ```
 
 **Generation**:
+
 ```bash
 pnpm run openapi-gen
 # Reads: lib/api/openapi.json

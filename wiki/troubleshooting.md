@@ -45,6 +45,7 @@ Common issues and solutions for local development, Kubernetes, Docker, and CI/CD
 | `Child process exited with code N` | N | A child failed; the others are stopped and the script exits with the first non-zero code. It exits 0 when every child exits 0 |
 
 **Debug**:
+
 ```bash
 # Check if backend process is running
 curl -fsS http://127.0.0.1:${BACKEND_PORT}/api/v1/health
@@ -85,6 +86,7 @@ deploys nothing.
 **Symptom**: `Module not found: Can't resolve '@/lib/...'`
 
 **Solution**:
+
 ```bash
 cd frontend-nextjs
 pnpm install --frozen-lockfile
@@ -96,6 +98,7 @@ pnpm run openapi-gen
 **Symptom**: `pnpm run typecheck` shows errors
 
 **Common causes**:
+
 - Missing type imports: use `import type { X } from '...'`
 - `null` vs `undefined` mismatch: use `?? null` or `?? undefined`
 - Union type narrowing: cast with `as Type` when needed
@@ -105,6 +108,7 @@ pnpm run openapi-gen
 **Symptom**: `pnpm run lint` shows errors (0 warnings allowed)
 
 **Common fixes**:
+
 - Import order: value imports before type imports
 - Use `type` instead of `interface` (consistent-type-definitions)
 - Add JSDoc comments for exported types/functions
@@ -116,6 +120,7 @@ pnpm run openapi-gen
 **Cause**: Tailwind shorthand `padding` overrides individual `padding-left` class
 
 **Solution**: Use inline style instead of Tailwind class:
+
 ```tsx
 <input style={{ paddingLeft: '2.75rem' }} />
 ```
@@ -127,11 +132,13 @@ pnpm run openapi-gen
 **Cause**: The running frontend container is on an older image whose `frontend-nextjs/middleware.ts` rewrote API calls to a hard-coded backend host, instead of reading `BACKEND_URL` per request like the current repo does. The image was never rebuilt because `scripts/rebuild-and-roll.sh` rebuilds and rolls out the service in a **Kubernetes/minikube** cluster (`minikube docker-env` → `kubectl rollout restart`) — not the local docker-compose stack — so newer code never reached the Compose frontend. The stale middleware proxied writes to the wrong host, which 500'd.
 
 **Solution** (local docker-compose stack):
+
 ```bash
 # Rebuild the frontend image from the current repo, then recreate only it
 docker compose build frontend
 docker compose up -d --no-deps frontend      # backend/DB stay untouched
 ```
+
 `POST /items` then returns `201`.
 
 > **Not `./scripts/rebuild-and-roll.sh --env local`.** That script targets the
@@ -142,6 +149,7 @@ docker compose up -d --no-deps frontend      # backend/DB stay untouched
 > testing against the local Kubernetes stack.
 
 **Debug**:
+
 ```bash
 # Is the running frontend image current? (compare image id / created date)
 docker compose ps frontend
@@ -156,6 +164,7 @@ curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/items" \
 # container from a since-deleted Compose file is likely holding the network's
 # endpoints. Remove that orphan (only if it's yours to remove), then recreate.
 ```
+
 ---
 
 ## Kubernetes Issues
@@ -208,6 +217,7 @@ kubectl -n <release>-<env>-db logs -l app.kubernetes.io/component=backup --tail=
 | Liveness probe failure | Check probe configuration and endpoint |
 
 **Debug**:
+
 ```bash
 # Check pod status and events
 kubectl -n <release>-<env> describe pod <pod-name>
@@ -233,6 +243,7 @@ kubectl -n <release>-<env> logs <pod-name> --previous
 | Network issue | Check cluster DNS and registry connectivity |
 
 **Debug**:
+
 ```bash
 # Check pod events
 kubectl -n <release>-<env> describe pod <pod-name>
@@ -308,6 +319,7 @@ removes the cluster.
 | Service misconfiguration | Verify Service name and port match Ingress |
 
 **Debug**:
+
 ```bash
 # Check the edge Pods (the Gateway implementation, the controller, or cloudflared) in their namespace
 kubectl -n <edge-namespace> get pods
@@ -361,6 +373,7 @@ kubectl -n <release>-<env> exec <backend-pod> -- python -m app.backend.healthche
 | PostgreSQL not ready | Check PostgreSQL pod status and logs |
 
 **Debug**:
+
 ```bash
 # Check database pod
 kubectl -n <release>-<env>-db get pods
@@ -386,6 +399,7 @@ kubectl -n <release>-<env> exec <backend-pod> -- \
 | HPA target too high | Adjust CPU/memory target percentages |
 
 **Debug**:
+
 ```bash
 # Check HPA
 kubectl -n <release>-<env> describe hpa <release>-backend
@@ -410,6 +424,7 @@ kubectl -n <release>-<env> top pods
 | Resource quota exceeded | Increase quota or reduce replicas |
 
 **Debug**:
+
 ```bash
 # Check rollout status
 kubectl -n <release>-<env> rollout status deployment/<release>-backend
@@ -439,6 +454,7 @@ helm rollback <release> <N> -n <release>-<env> --wait --server-side=true --force
 | Frontend can't reach backend | Check `BACKEND_URL`, where the Next.js server forwards `/api/v1` (Compose sets `http://backend:${BACKEND_PORT}`); `NEXT_PUBLIC_API_URL` stays the same-origin `/api/v1` |
 
 **Debug**:
+
 ```bash
 # Check service status
 docker compose ps
@@ -456,6 +472,7 @@ docker compose restart backend
 **Symptom**: `Bind for 0.0.0.0:8000 failed: port is already allocated` (or 3000)
 
 **Solution**: Change the port in `.env`:
+
 ```bash
 BACKEND_PORT=9000
 # or
@@ -467,6 +484,7 @@ FRONTEND_PORT=3001
 **Symptom**: PostgreSQL can't write to data directory
 
 **Solution**:
+
 ```bash
 # Remove old volume data
 docker compose down -v
@@ -495,6 +513,7 @@ docker compose up -d
 **Symptom**: `database is locked` (SQLite only)
 
 **Solution**:
+
 - SQLite is single-writer; concurrent writes will conflict
 - Use PostgreSQL for production
 - For development, ensure only one process writes at a time
@@ -557,11 +576,13 @@ targets or scripts of this repository that match the gate.
 | `ERROR: backend health failed (pod X)` | The health route of that Pod did not answer 2xx within 5 seconds. Every live Pod is asked, so one sick Pod fails the check |
 
 **Look further**:
+
 ```bash
 helm history <release> -n <namespace>
 kubectl -n <namespace> describe pod <pod>
 kubectl -n <namespace> logs <pod> --previous
 ```
+
 `kubectl -n <namespace> get events --sort-by=.lastTimestamp` and `kubectl get nodes` help with Pods that wait for a node. `helm history` shows each revision's status and description (the reason of a failed upgrade). `describe pod` shows the probe failures and events at the end. `logs --previous` shows the output of the container run that died (add `-c <container>` for a Pod with several containers; an init container is `-c <init-container>`).
 
 A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes it, so set it in the `env` of the deploy step in `.github/workflows/deploy.yml`.
@@ -571,6 +592,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 **Symptom**: the frontend's unit tests fail in the shared CI
 
 **Solutions**:
+
 - Clear cache: delete `frontend-nextjs/node_modules` and re-run `pnpm install --frozen-lockfile`
 - Check `pnpm-lock.yaml` is committed and up-to-date
 - Verify MSW handlers match the actual API endpoints
@@ -582,6 +604,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 **Cause**: an advisory of that level or higher with a fix available, in a package of the image. The level comes from the gate profile of `project.yaml`, not from `infra/security/config.yaml`.
 
 **Fix**:
+
 1. Read the job's log, or the artifact `release-vulnerability-<id>.<platform>`, for the advisory, the package and the fixed version.
 2. If the package comes from Debian and the distroless base has not shipped the fix yet, bump or add the entry in the Dockerfile's `ARG DEBIAN_FIXES`, following [Debian fixes the base has not shipped yet](./containerization.md#debian-fixes-the-base-has-not-shipped-yet).
 3. If it is an application dependency, bump the dependency.
@@ -603,6 +626,7 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 | `::error::helm history <release> ... failed (exit N)` | The revision lookup failed for a reason other than a missing release (cluster unreachable, access denied), so nothing was deployed. Read the stderr in the message, fix access (`deploy-ops` operation `check`), re-run the job |
 
 **Debug**:
+
 ```bash
 # Check the deploy job logs in the repository's Actions tab
 # Render the chart to inspect what will be applied (Helm-native)

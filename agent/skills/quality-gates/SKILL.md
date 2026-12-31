@@ -51,6 +51,7 @@ files) before `make check`.
 | Live | `make live-test` | `pytest tests/ -m live -o addopts="" -v` | shared CI / `live` |
 
 Notes:
+
 - `make check` bundles tools-outdated + format-check + lint + mypy + env-docs-check (read-only, safe for
   a git hook). `make fmt` rewrites files (formats, fixes lint, regenerates env-docs).
 - `mypy` runs with no path args because `pyproject.toml` sets `files = ["src", "tests"]` under
@@ -88,6 +89,7 @@ Next.js 16 / React / TypeScript. Run from the `frontend-nextjs/` directory.
 | E2E (playwright) | `pnpm run test:e2e` | `playwright test` | shared CI (config/discovery only); the real run is its live suite |
 
 Notes:
+
 - In CI the frontend gates are the shared CI's. Locally, run `pnpm run build` before the unit tests to find a
   broken production build first.
 - The full browser E2E runs in the shared CI's live suite against a started stack.

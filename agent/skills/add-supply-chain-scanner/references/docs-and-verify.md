@@ -7,6 +7,7 @@ Repo root: the folder that holds `project.yaml`.
 A scanner is not "added" until the docs reflect the new layer. Three places:
 
 ### 1. `wiki/supply-chain-security.md` and `wiki/ci-cd.md` — the control catalogue
+
 `wiki/supply-chain-security.md` is the catalogue of every scanner: the tool, what it
 targets, gate-vs-advisory and ref scope (pull requests vs `main` and tags). Add a row
 for the new scanner and **fix any now-stale row** it supersedes. `wiki/security.md`
@@ -15,6 +16,7 @@ edit. In `wiki/ci-cd.md` add the job to the workflow map (`ci.yml`) and, for a
 gate, to the blocking row of "Advisory vs blocking".
 
 ### 2. `wiki/supply-chain-tooling-assessment.md` — the decision record
+
 Records the tool-SELECTION decision (adopt X), the defense-in-depth "layered"
 rationale, an overlap ledger, adoption options, and explicit "retire X" rulings.
 Structure: §0 framing (overlap is expected; unconsolidated overlap is the
@@ -32,6 +34,7 @@ state what it retires in §4, and, if resolved, extend the "Adoption outcome
 do the identical thing on the identical target from the identical feed.
 
 ### 3. `infra/security/local/README.md` — the developer-facing map
+
 - **Subcommand table** (`## Subcommands`): add a row `| <name> | what it does |`
   labeling it report-only / gate-stop / opt-in.
 - **Fail-policy chain** (`## Fail policy (mirrors the CI gate)`): if the scanner

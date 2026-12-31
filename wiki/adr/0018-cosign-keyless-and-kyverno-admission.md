@@ -22,6 +22,7 @@ Sigstore bundle format GitHub stores its attestations in.
 ## Decision
 
 The template ships two example Kyverno policies, which the chart does not install:
+
 - an `ImageValidatingPolicy` that admits an image under `ghcr.io/<owner>/<repo>/*` only with a keyless cosign
   signature whose certificate names this repository's `reusable-build.yml` on `main` or a `v*` tag, the GitHub Actions
   issuer and the repository claim, plus a SLSA provenance attestation signed by the same identity, logged in Rekor;

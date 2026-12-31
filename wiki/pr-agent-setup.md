@@ -2,6 +2,7 @@
 
 This guide turns on the optional, advisory AI reviewer: [PR-Agent](https://github.com/The-PR-Agent/pr-agent), run by
 [`pr-agent.yml`](../.github/workflows/pr-agent.yml). It covers:
+
 - a model-provider key with a spend limit;
 - the `ai-review` environment and its secret;
 - the variable that turns it on;
@@ -51,6 +52,7 @@ flowchart TB
 ```
 
 **Why this design:**
+
 - **The key sits behind the gate.** Only `review` holds it, and only after `gate` passed a same-repository pull
   request or a collaborator's command.
 - **The settings hold.** `.pr_agent.toml` keeps PR-Agent to comments, and the gate refuses any comment that contains `--` once

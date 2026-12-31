@@ -11,6 +11,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Added
 
+- **`make docs-style-check`**: markdownlint over the Markdown pages (`.markdownlint-cli2.jsonc`), in a container pinned by digest (run by hand; no CI job yet). The pages are laid out as it asks. It also groups the wiki's index by task and shortens pages that repeated others.
+
+  **When adopting:** run `make docs-style-check` (needs Docker); a page of your own may need its layout repaired.
+
 - **A guide for a cluster you already have** ([wiki/bring-your-own-cluster.md](wiki/bring-your-own-cluster.md)): from a cluster that meets the requirements to an app that answers, with Argo CD in the cluster or with GitHub deploying by kubeconfig. GKE stays the only fully supported way. The DAST and WAF runbook no longer calls OpenShift the target.
 
   **When adopting:** nothing to do.
