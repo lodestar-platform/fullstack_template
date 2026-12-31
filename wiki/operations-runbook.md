@@ -58,7 +58,8 @@ This runbook covers day-to-day operational tasks for running the service on Kube
 
 ```bash
 # 1. Verify the image is in the registry (or, for local/minikube, built into the node daemon).
-docker pull <registry>/<release>:<tag>
+docker pull ghcr.io/<owner>/<repo>/backend:<tag>
+docker pull ghcr.io/<owner>/<repo>/frontend:<tag>
 
 # 2. Deploy + verify the whole stack (secrets → apply → wait → in-cluster checks) in one command.
 #    Reads charts/app/values.<environment>.yaml; the migration runs as a per-revision Job.
@@ -274,7 +275,7 @@ PDB ensures minimum availability during voluntary disruptions:
 kubectl -n <release>-<environment> get pdb
 
 # PDB configuration:
-# minAvailable: 1 for both backend and frontend
+# minAvailable comes from pdb in values.<environment>.yaml; at 0 a drain may stop every Pod
 ```
 
 ### When to Override HPA
@@ -286,13 +287,16 @@ Override HPA in these scenarios:
 - **Cost optimization** — Reduce min replicas during off-hours
 
 ```bash
-# Temporarily disable HPA (set min=max)
-kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=2
+# Hold the backend at a fixed size: minimum and maximum equal (kubectl scale alone is undone by the HPA)
+kubectl -n <release>-<environment> patch hpa <release>-backend --type=merge \
+  -p '{"spec":{"minReplicas":<replicas>,"maxReplicas":<replicas>}}'
 
-# Re-enable HPA
-kubectl -n <release>-<environment> autoscale deployment/<release>-backend \
-  --min=2 --max=10 --cpu-percent=70
+# Give it its range back: hpa.backend.minReplicas and maxReplicas of values.<environment>.yaml
+kubectl -n <release>-<environment> patch hpa <release>-backend --type=merge \
+  -p '{"spec":{"minReplicas":<min>,"maxReplicas":<max>}}'
 ```
+
+The next deploy also puts the values' range back.
 
 ---
 
@@ -573,15 +577,17 @@ kubectl -n <release>-<environment> logs <pod-name> --previous
 # Check database pod (if in-cluster)
 kubectl -n <release>-<environment>-db get pods
 
-# Test database connectivity from backend pod
-kubectl -n <release>-<environment> exec <backend-pod> -- \
-  python -c "import asyncpg; print('OK')"
+# Test database connectivity: in one terminal, forward the backend's port
+kubectl -n <release>-<environment> port-forward svc/<release>-backend 8000:8000
+
+# In a second terminal: {"status":"ok"} means the database answers; otherwise "reason" says why
+curl -sS -H 'Host: <release>-backend' http://localhost:8000/api/v1/health
 
 # Check database logs
 kubectl -n <release>-<environment>-db logs <postgres-pod>
 
-# Verify secret exists
-kubectl -n <release>-<environment> get secret <release>-db-credentials
+# Verify the app's Secret exists (the backend reads DB_USER and DB_PASSWORD from it)
+kubectl -n <release>-<environment> get secret <release>-secret
 ```
 
 ### Ingress Issues
@@ -1030,9 +1036,11 @@ kubectl -n <release>-<environment> get hpa
 # Check pod resources
 kubectl -n <release>-<environment> top pods
 
-# Check database connections
-kubectl -n <release>-<environment> exec <backend-pod> -- \
-  python -c "from app.backend.db.engine import ...; print('OK')"
+# Check the database: in one terminal, forward the backend's port
+kubectl -n <release>-<environment> port-forward svc/<release>-backend 8000:8000
+
+# In a second terminal: {"status":"ok"} means the database answers; otherwise "reason" says why
+curl -sS -H 'Host: <release>-backend' http://localhost:8000/api/v1/health
 ```
 
 ### P3 — Non-Critical Issue

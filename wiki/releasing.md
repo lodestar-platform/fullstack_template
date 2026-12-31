@@ -188,6 +188,10 @@ docker build -f Dockerfile.frontend -t <registry>/<release>-frontend:1.2.3-prod-
 docker push <registry>/<release>-backend:1.2.3-prod-abc1234
 docker push <registry>/<release>-frontend:1.2.3-prod-abc1234
 
+# The chart deploys by digest, and a digest wins over a tag: read the two you pushed
+BACKEND_DIGEST="$(docker buildx imagetools inspect <registry>/<release>-backend:1.2.3-prod-abc1234 --format '{{.Manifest.Digest}}')"
+FRONTEND_DIGEST="$(docker buildx imagetools inspect <registry>/<release>-frontend:1.2.3-prod-abc1234 --format '{{.Manifest.Digest}}')"
+
 # Deploy to production (Helm; production uses an external DB). The namespaces come from the admin
 # bootstrap, applied once (scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml;
 # wiki/infrastructure.md).
@@ -195,8 +199,8 @@ docker push <registry>/<release>-frontend:1.2.3-prod-abc1234
 helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.prod.yaml \
   -n <release>-prod \
-  --set images.backend.tag=1.2.3-prod-abc1234 \
-  --set images.frontend.tag=1.2.3-prod-abc1234
+  --set images.backend.digest="${BACKEND_DIGEST}" \
+  --set images.frontend.digest="${FRONTEND_DIGEST}"
 
 # Verify rollout
 kubectl -n <release>-prod rollout status deployment/<release>-backend

@@ -1279,7 +1279,7 @@ Then list the secret in the values of each environment: `global.imagePullSecrets
 
 ### 13.5 The database's storage classes
 
-In `dev` and `qa`, the in-cluster PostgreSQL's data volume is on `standard-rwo` (GKE's balanced persistent disk, the SSD class), set as `postgresql.storage.className` in `values.dev.yaml` and `values.qa.yaml`, for the database's latency. The backup volume stays on the cluster's default class (`standard`, a hard disk), which is cheaper for the larger, rarely read volume. The chart's own default names no GKE class, so other clusters keep working.
+In `dev` and `qa`, the in-cluster PostgreSQL's data volume is on `standard-rwo` (GKE's balanced persistent disk, the SSD class), set as `postgresql.storage.className` in `values.dev.yaml` and `values.qa.yaml`, for the database's latency. The backup volume keeps the chart's default, `postgresql.backup.storage.className: standard` (on GKE a hard disk), which is cheaper for the larger, rarely read volume. The chart names that class for both volumes unless a values file says otherwise: on a cluster with no class of that name, set the value, or `""` for the cluster's default.
 
 **Changing the data volume's class on an existing environment.** A StatefulSet's volume claim template cannot change in place, so a new class needs the StatefulSet and its claim recreated:
 

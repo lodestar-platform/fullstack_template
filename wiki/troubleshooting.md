@@ -238,7 +238,7 @@ kubectl -n <release>-<env> logs <pod-name> --previous
 | Issue | Solution |
 |-------|----------|
 | Image doesn't exist | Build and push the image first |
-| Wrong image tag | Check the tag in `values.<env>.yaml` (or the `--set images.<svc>.tag` override) |
+| Wrong image tag or digest | Check `digest` and `tag` in `values.<env>.yaml` (or the `--set images.<svc>.…` override); a digest wins over a tag |
 | Registry auth failure | Create the pull secret with `--docker-password "$GHCR_PAT"` — **not** `--password-stdin` (that flag is `docker login`'s, not `kubectl`'s); the token also needs `read:packages` for the image's package. See [Deploying to Kubernetes](getting-started.md#deploying-to-kubernetes-production) |
 | Network issue | Check cluster DNS and registry connectivity |
 
@@ -381,9 +381,11 @@ kubectl -n <release>-<env>-db get pods
 # Check secret
 kubectl -n <release>-<env> get secret <release>-secret   # or secrets.existingSecret
 
-# Test connectivity from backend
-kubectl -n <release>-<env> exec <backend-pod> -- \
-  python -c "import asyncpg; print('OK')"
+# Test connectivity: in one terminal, forward the backend's port
+kubectl -n <release>-<env> port-forward svc/<release>-backend 8000:8000
+
+# In a second terminal: {"status":"ok"} means the database answers; otherwise "reason" says why
+curl -sS -H 'Host: <release>-backend' http://localhost:8000/api/v1/health
 ```
 
 ### HPA Not Scaling

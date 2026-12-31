@@ -27,7 +27,7 @@ changes a boundary owns the change to this page. The design decisions behind the
 
 ## Scope
 
-In scope: the two app images and the optional WAF image, the Helm chart and the admin bootstrap, the GitHub
+In scope: the app images and the optional WAF image, the Helm chart and the admin bootstrap, the GitHub
 workflows and repository settings, the registry artifacts (images, signatures, attestations, the chart) and the
 example admission policies. Out of scope: the adopter's own business logic and identity provider, the cluster and
 cloud platform themselves (see [Assumptions](#assumptions)), and the developer's workstation. That includes the optional

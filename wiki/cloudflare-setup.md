@@ -919,7 +919,7 @@ The `dig` prints nothing once the record is gone. A deleted route does not alway
 Cloudflare supports each cloudflared release for one year from its release date, so check <https://github.com/cloudflare/cloudflared/releases> monthly. To upgrade, pick the release, find its digest, and change the tag and the digest of [`deployment.yaml`](../deploy/cloudflared/deployment.yaml) together (Renovate proposes it too):
 
 ```bash
-CLOUDFLARED_VERSION="2026.11.2"
+CLOUDFLARED_VERSION="<new-release>"
 docker buildx imagetools inspect "cloudflare/cloudflared:${CLOUDFLARED_VERSION}" --format '{{.Manifest.Digest}}'
 ```
 
