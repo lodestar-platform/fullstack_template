@@ -545,7 +545,7 @@ the Actions allow-list, or the `main` ruleset still requires the removed title c
 | Check | Blocks | From which level | Exception |
 |---|---|---|---|
 | Dependency review | the pull request, in every profile; no override lifts it | a new dependency with a `high` or `critical` advisory, or a licence outside `infra/security/grant.yaml` | none for an advisory. [`.github/dependency-review-exceptions.txt`](./supply-chain-security.md#licence-exceptions) is for licences only |
-| pip-audit, OSV-Scanner | nothing: they only report | any advisory | OSV-Scanner: `exceptions.osv` in `infra/security/config.yaml` (an id and a reason, no end date) |
+| pip-audit, OSV-Scanner | nothing by themselves: their own job can be red while `CI OK` is green. Look before you merge: after it, Scorecard counts the same advisory on `main` | any advisory | OSV-Scanner: `exceptions.osv` in `infra/security/config.yaml` (an id and a reason, no end date) |
 | Image vulnerability scan (Grype) | the release on `main` and `v*` tags, not the pull request | the profile's level, only where a fix exists | the `ignore` list of `infra/security/grype.yaml` ([Recording a decision](./vulnerability-management.md#recording-a-decision)) |
 | Licence gate of the images (Grant) | the release, where the profile marks it as required | a licence that `grant.yaml` does not allow | `ignore-packages` in `infra/security/grant.yaml` |
 | OpenSSF Scorecard | `main`, where the profile marks it as required | every known advisory of the lock files | none: it reads no exception list |
