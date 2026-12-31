@@ -63,6 +63,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make renovate-validate` | Renovate's own validator on `renovate.json5`, in the pinned container | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make renovate-dry-run` | what Renovate would propose, read-only and lookup-only (`INCLUDE='glob …'`, `STRICT=1`) | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make docs-links` | every file link and anchor in the Markdown, offline | [Developer guide](./developer-guide.md#code-quality) |
+| `make docs-style-check` | how the Markdown pages are written (markdownlint in a pinned container; needs Docker) | [Developer guide](./developer-guide.md#code-quality) |
 | `make docs-shell-lint` | the setup guides' shell blocks paste safely into zsh and bash | [Developer guide](./developer-guide.md#code-quality) |
 | `make ci-replay-plan [BASE=ref]` | which jobs a pull request would start, and which of them a replay can run; no container starts | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
 | `make ci-replay JOB=backend/lint [BASE=ref] [ARGS='--port 5432=55432']` | run one CI job locally with `act`, in the runner image (`JOB=all` runs every job the plan marks `yes` or `partly`; without `JOB` it prints the usage and exits 2) | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
@@ -77,8 +78,8 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | Command | What it does | Details |
 |---|---|---|
 | `make lock-refresh` | re-resolve `uv.lock` (releases at least 7 days old) | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
-| `make lock-check` | fail if `uv.lock` is stale against `pyproject.toml` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
-| `make lock-export REQUIREMENTS=requirements.txt` | export the hashed runtime requirements from `uv.lock` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
+| `make lock-check` | fail if `uv.lock` is stale against `pyproject.toml` (the check CI and the git hook run) | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
+| `make lock-export REQUIREMENTS=requirements.txt` | export the hashed runtime requirements from `uv.lock`; the file is not tracked | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
 | `make tools-list`, `make tools-outdated`, `make tools-upgrade` | list the dev tools; list the ones with a newer release (read-only); re-lock them to the newest allowed release and sync | [Getting started](./getting-started.md#the-developer-toolchain) |
 | `make version-check-<package>` | is a newer release of one package available (read-only) | [Getting started](./getting-started.md#the-developer-toolchain) |
 | `make pins-refresh` | after a version bump: write the vendor checksums into `tools/pins.tsv`, regenerate the hashed locks, run `mise lock` | [Security, pins](./security.md) |
@@ -88,11 +89,11 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 
 | Command | What it does | Details |
 |---|---|---|
-| `make test` | unit, integration and e2e (hermetic; no live) | [Testing](./testing.md) |
+| `make test` | unit, integration and e2e (hermetic; not live, not contract) | [Testing](./testing.md) |
 | `make unit-test`, `integration-test`, `e2e-test`, `contract-test`, `live-test` | one layer each (`live-test` needs a running stack) | [Testing](./testing.md) |
 | `make unit-test-file FILE=<path>`, `make unit-test-file FILE=<path> FUNC=<name>` | one file, or one function | [Testing](./testing.md) |
 | `make unit-test-failed` | only the last failed tests | [Testing](./testing.md) |
-| `make unit-test`, `unit-test-html`, `unit-test-report`, `unit-test-report FILE=<path>` | coverage: terminal summary and XML, HTML, line by line, one file | [Testing](./testing.md) |
+| `make unit-test`, `unit-test-html`, `unit-test-report`, `unit-test-report FILE=<path>` | coverage: terminal summary (≥85% required) and the XML report for CI, HTML (opened in the browser), line by line, one file | [Testing](./testing.md) |
 
 ## The CI task interface
 

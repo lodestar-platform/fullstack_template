@@ -22,7 +22,6 @@ GitHub Actions workflows: what runs when, what blocks a merge, how an image is b
 - [The adopted copy](#the-adopted-copy)
 - [Caches](#caches)
 - [Where each tool is pinned](#where-each-tool-is-pinned)
-- [Job map from the old GitLab pipeline](#job-map-from-the-old-gitlab-pipeline)
 
 ---
 
@@ -224,7 +223,7 @@ The shared CI calls only the targets of the second table and `ci-test-integratio
 
 The shared CI's scanners report to code scanning by their own rules (its list of gates). The shared build uploads nothing to code scanning: its vulnerability and DAST reports are artifacts of the release run.
 
-Checkov and Kubescape run from the same scripts as `devsec.sh` (`infra/security/local/scan-iac.sh`, `scan-k8s.sh`). Checkov skips `deploy/policies/tests/` (Kyverno test resources) and the checks CKV_K8S_11 ([ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md)) and CKV_K8S_21 (the namespace comes from the release). CKV_K8S_43 (image by digest, [ADR-0020](./adr/0020-deploy-by-digest.md)) is not skipped because Checkov cannot limit a check to some files. The lists `CK_SKIP_PATHS` and `CK_SKIP_CHECKS` in `infra/security/local/scan-iac.sh` give a reason per entry and are the one place to change: delete a line to scan that path or check again, add one with its reason to skip more; a path is a Python regular expression anchored with `^` and `$`, searched in `./deploy/...` (the wrapper stops on any other). Write no `]` in a path (`((?!/).)*`, not `[^/]*`): Checkov 3.4 cannot compile a list with a quantifier anywhere after one, and [the wrapper](../infra/security/local/scan-iac.sh) stops before the scan. A single resource is excepted with a Checkov annotation in its template, not here: the in-cluster database's StatefulSet carries `checkov.io/skip1: CKV_K8S_40=<reason>` (it runs as the postgres image's UID), so the other workloads keep that check. The workloads without a CPU limit and the resources in the release namespace carry such an annotation for CKV_K8S_11 and CKV_K8S_21 too: the shared CI's IaC scan reads no list of this script, only `infra/security/config.yaml`, whose `exceptions.checkov_paths` leaves out whole paths, each with a reason, and it keeps both checks on for everything else. A new resource that cannot meet one needs its annotation (`tests/supply_chain/test_checkov_exceptions.py`). The first accepted run opens an alert for each remaining failed check. The advisory legs have no switch for the upload: without code scanning it is skipped and the summary says so.
+Checkov and Kubescape run from the same scripts as `devsec.sh` (`infra/security/local/scan-iac.sh`, `scan-k8s.sh`). Checkov skips `deploy/policies/tests/` (Kyverno test resources) and the checks CKV_K8S_11 ([ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md)) and CKV_K8S_21 (the namespace comes from the release). CKV_K8S_43 (image by digest, [ADR-0020](./adr/0020-deploy-by-digest.md)) is not skipped because Checkov cannot limit a check to some files. The lists `CK_SKIP_PATHS` and `CK_SKIP_CHECKS` in `infra/security/local/scan-iac.sh` give a reason per entry and are the one place to change: delete a line to scan that path or check again, add one with its reason to skip more; a path is a Python regular expression anchored with `^` and `$`, searched in `./deploy/...` (the wrapper stops on any other). Write no `]` in a path (`((?!/).)*`, not `[^/]*`): Checkov 3.4 cannot compile a list with a quantifier anywhere after one, and [the wrapper](../infra/security/local/scan-iac.sh) stops before the scan. A single resource is excepted with a Checkov annotation in its template, not here: the in-cluster database's StatefulSet carries `checkov.io/skip1: CKV_K8S_40=<reason>` (it runs as the postgres image's UID), so the other workloads keep that check. The workloads without a CPU limit and the resources in the release namespace carry such an annotation for CKV_K8S_11 and CKV_K8S_21 too: the shared CI's IaC scan reads no list of this script, only `infra/security/config.yaml`, whose `exceptions.checkov_paths` leaves out whole paths, each with a reason, and it keeps both checks on for everything else. A new resource that cannot meet one needs its annotation (`tests/supply_chain/test_checkov_exceptions.py`). The first accepted run opens an alert for each remaining failed check. Kubescape's CPU-limit control (C-0270) is excepted ([ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md#scanners)), and for the Role `bootstrap-deployer` alone the controls for deleting (C-0007), reading Secrets (C-0015) and changing ConfigMaps (C-0037), which Helm needs. The excepted results stay out of the uploaded SARIF. The lists are `exceptions.kubescape` in `infra/security/config.yaml` and, for the local scan, `infra/security/local/kubescape-exceptions.json`: change both together. The advisory legs have no switch for the upload: without code scanning it is skipped and the summary says so.
 
 ## Image operations
 
@@ -312,6 +311,7 @@ Optional, and off by default: [`preview.yml`](../.github/workflows/preview.yml) 
 **Cleanup.** Closing the pull request or removing its label runs `cleanup`; the daily `sweep` removes the previews of pull requests that are no longer open and those last deployed more than `PREVIEW_TTL_DAYS` (default 7; one to four digits) days ago. `open-prs` passes the numbers as `OPEN_PRS` (the word `none` when no pull request is open; an empty value is refused) and the time it asked as `OPEN_PRS_LISTED_AT`: a preview deployed since is kept, and so is one deployed again while the sweep ran. When the script cannot tell that a preview should go, it keeps it and says why; a push redeploys an expired one. Both run [`scripts/ci/preview-cleanup.sh`](../scripts/ci/preview-cleanup.sh) as the preview deployer: it uninstalls the release and deletes what Helm keeps (the migration Jobs and the database volume, each `kubectl delete` with `--timeout` from `DEPLOY_TIMEOUT`), asks Helm again after the uninstall and before the volume goes (a new deploy keeps what is left), the sweep also removes the Jobs and volumes of a closed pull request whose release is already gone ([Teardown](./teardown.md#delete-a-preview-by-hand)), and it refuses any namespace but `<SERVICE_NAME>-preview` and any release not named `<SERVICE_NAME>-pr-<N>`.
 
 **The trust boundary.** The jobs run on `pull_request`, so they run the pull request's own workflow and scripts: anyone who can push a branch here can change what they do, and already can run any workflow. The label and the conditions in `preview.yml` are a convenience, not a control. The controls are outside the pull request's reach:
+
 - the `preview` environment: its protection rules (add required reviewers to approve each preview deploy; they gate the cleanups too, which the sweep then catches up on) and its secrets;
 - the Workload Identity provider's attribute condition and the preview deployer's binding: only a job of environment `preview`, from `preview.yml` of this repository, gets a token, and it acts only as the preview deployer (subject `repo:<owner>@<owner-ID>/<repo>@<repo-ID>:environment:preview` in the immutable format GitHub gives repositories created after 2026-07-15, `repo:<owner>/<repo>:environment:preview` in an older one; [GKE §12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment) reads it from the repository); the `dev`, `qa` and `prod` environments admit no pull request ref (their branch policies), so a pull request that names them gets nothing;
 - the preview deployer's RBAC: Helm's verbs in the two preview namespaces only; no namespaces, no RBAC, no quota, no other namespace; the API server refuses the rest.
@@ -323,6 +323,7 @@ So a malicious same-repository pull request **can**, through the preview deploye
 **Turn them off** in this order, because `PREVIEWS_ENABLED` gates the cleanup and the sweep too, so turning it off first strands the previews that exist: remove the `preview` label from every open pull request that has it (each runs `cleanup`); set `PREVIEW_TTL_DAYS` to `0` and let the next daily `sweep` remove what is left; check that `helm list -n <SERVICE_NAME>-preview` (as the admin) lists nothing; then set `PREVIEWS_ENABLED` to anything but `true`. The admin can then delete the bootstrap's objects (`scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml | kubectl delete -f -`). The cleanup jobs keep the variable's gate rather than running whenever the environment exists: off by default means a pull request reaches no cluster credential at all.
 
 **Turn them on** (once, as the owner):
+
 1. Bootstrap the preview namespaces on the dev cluster: `scripts/k8s-bootstrap.sh preview --values ~/platform-config/bootstrap-values-preview.yaml | kubectl diff -f -`, then the same render piped to `kubectl apply -f -` (the values file sets `deployer.name` to the preview deployer; [the bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step)), then `scripts/k8s-bootstrap.sh preview --create-secrets` as the same admin: the database Secrets, with a random password that is never printed or committed (a re-run keeps them; it creates both or neither, so run it after the apply, once both namespaces exist). Then set the internal Gateway (`edge.gateway.parentRefs`) and the two other values of the chart's `values.preview.yaml` (`edge.gateway.gke.enabled` and `edge.extraPeers`); [GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews) gives the Gateway and the three values. The deploy's placeholder guard refuses the placeholder Gateway, and the hostnames come from the script; [`tests/backend/test_chart_preview_deploy.py`](../tests/backend/test_chart_preview_deploy.py) checks that the guard names nothing else.
 2. A deployer service account for `preview`, as for the other environments ([GKE §12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment), with `env=preview`), and a **second Workload Identity provider** in the same pool for it: the first one admits only `deploy.yml` and `deploy-ops.yml` on `main` and tags ([GKE §12.2](./gke-cluster-setup.md#122-the-identity-pool-and-the-github-provider)). Its condition, with the same owner and repository ids: `assertion.repository_owner_id=='<OWNER_ID>' && assertion.repository_id=='<REPO_ID>' && assertion.environment=='preview' && assertion.job_workflow_ref.matches('^<owner>/<repo>/\\.github/workflows/preview\\.yml@refs/(pull/[0-9]+/merge|heads/main)$')`. [GKE §12.5](./gke-cluster-setup.md#125-optional-pull-request-previews) gives the commands.
 3. The GitHub environment `preview`, with no branch restriction (a pull request's ref must reach it), its cluster variables pointing at the second provider and the preview deployer ([Platform setup](./platform-setup.md#variables-and-secrets)), and, for public hostnames, `PREVIEW_DOMAIN` and the two Access secrets.
@@ -580,58 +581,3 @@ On a pull request, [`.github/shared-ci.txt`](../.github/shared-ci.txt) counts fr
 2. In the next pull request, after that merge, calls it.
 
 A commit pushed to a fork of the shared repository looks like one of its own to these checks; only zizmor's online audit `impostor-commit` sees it. A release by the shared workflows is signed with their identity: what verifies the images (the deploy, the admission policy) must expect it.
-
----
-
-## Job map from the old GitLab pipeline
-
-The template used to run on GitLab CI (`ci/*.yml`). Every old job key is mapped below, once (`shared CI` is [the shared CI](#the-shared-ci), with the job or gate that does it there); the blocking column reads old -> new. Keys that start with a dot were hidden templates (`extends:` bases), not jobs; the docs also used the aliases `deploy:k8s` (for `deploy:dev`, `deploy:qa` and `deploy:production`) and `frontend:e2e` (for `frontend:e2e-validate`).
-
-| Old job | New workflow / job | Blocking (old -> new) | Note |
-|---|---|---|---|
-| `ruff` | `shared CI` / `lint` | blocking -> blocking | format check and lint |
-| `mypy` | `shared CI` / `lint` | blocking -> blocking | |
-| `openapi-drift` (Python file) | `shared CI` / `openapi-drift` | blocking -> blocking | one check now, with `frontend:openapi-drift` below |
-| `check-secrets` | `shared CI` / `shell-policy-tests` | blocking -> blocking | `scripts/ci/check-secrets.sh` |
-| `shellcheck` | `shared CI` / `shell-policy-tests` | blocking -> blocking | `scripts/ci/shell-lint.sh` |
-| `test:security-local` | `shared CI` / `shell-policy-tests` | blocking -> blocking | the bats suites under `infra/security/local/tests/` and `tests/scripts/` |
-| `.base_python`, `.unit_template`, `.frontend_base` | `.github/actions/setup-backend`, `setup-frontend`, the shared CI | template -> template | hidden bases became composite actions and reusable workflows |
-| `python-3.12-unit`, `python-3.13-unit` | `shared CI` / `unit` (matrix) | blocking -> blocking | 3.14 is added as an advisory leg |
-| `integration` | `shared CI` / `integration` | blocking -> blocking | |
-| `e2e` | `shared CI` / `e2e` | blocking -> blocking | in-process ASGI |
-| `live` | `shared CI` / `live` | blocking on push and tags, advisory on merge requests -> blocking on `main` and tags, advisory on pull requests | same split as before; now one job runs the backend and the Playwright live suites |
-| `frontend:eslint`, `frontend:prettier`, `frontend:type-check` | `shared CI` / `eslint`, `prettier`, `type-check` | blocking -> blocking | |
-| `frontend:openapi-drift` | `shared CI` / `openapi-drift` | blocking -> blocking | `make openapi-drift-check` |
-| `frontend:build` | `shared CI` / `build` | blocking -> blocking | |
-| `frontend:unit`, `frontend:integration` | `shared CI` / `unit`, `integration` | blocking -> blocking | |
-| `frontend:e2e-validate` (alias `frontend:e2e`) | `shared CI` / `playwright-list` | advisory (manual) -> blocking | validates the Playwright config |
-| `frontend:live` | `shared CI` / `live` | advisory (manual) -> advisory on pull requests, blocking on `main` and tags | now automatic, merged into the one live job |
-| `compute-version` | `release.yml` / `plan` | blocking -> blocking | `.github/scripts/container_matrix.py` |
-| `docker:build-push` | `release.yml` / `images` (shared build) | blocking -> blocking | `main` and `v*` only |
-| `verify:registry` | `release.yml` / `images` and `digests` | blocking -> blocking | |
-| `helm:lint` | `reusable-chart.yml` / `chart` (called by `ci` and `deploy`) | blocking on MRs -> blocking | |
-| `.deploy` (template), `deploy:dev`, `deploy:qa` (alias `deploy:k8s`) | `deploy.yml` / `deploy-dev`, `deploy-qa` | blocking -> blocking, only when `DEPLOY_ENABLED` is `true` | |
-| `deploy:production` (alias `deploy:k8s`) | `deploy.yml` / `deploy-prod` | manual -> required reviewer on the `prod` environment | `v*` tag only, never a pre-release |
-| `.verify` (template), `dev:verify`, `qa:verify`, `prod:verify` | `scripts/ci/deploy-verify.sh`, run inside each deploy job | blocking -> blocking | compares the running digest |
-| `.smoke` (template), `dev:smoke`, `qa:smoke`, `prod:smoke` | the smoke step of `scripts/ci/deploy-env.sh` | blocking -> blocking | a failure rolls back to the recorded revision |
-| `deploy:rollback` | `deploy-ops.yml` / operation `rollback` | manual -> manual | needs `confirm: ROLLBACK` |
-| `deploy:history` | `deploy-ops.yml` / operation `history` | advisory -> advisory | |
-| `deploy:cleanup` | `deploy-ops.yml` / operation `cleanup` | advisory -> advisory | now a report that deletes nothing |
-| `sast` | `shared CI` / `codeql` | blocking -> blocking | CodeQL `security-extended` |
-| `secret_detection` | `shared CI` / `gitleaks` | blocking -> blocking | |
-| `dependency_scanning` | `shared CI` / `dependency-review` | blocking -> blocking | pull requests only |
-| `pip_audit` | `shared CI` / `pip-audit` | advisory -> advisory | |
-| `osv_scan` | `shared CI` / `advisory`, leg `osv` | advisory -> advisory | |
-| `malware_heuristic_scan` | `shared CI` / `advisory`, leg `guarddog` | advisory -> advisory | |
-| `iac_scan` | `shared CI` / `advisory`, leg `checkov` | advisory -> advisory | |
-| `k8s_scan` | `shared CI` / `advisory`, leg `kubescape` | advisory -> advisory | its CPU-limit control (C-0270) is excepted ([ADR-0012](./adr/0012-cpu-requests-no-cpu-limits.md#scanners)), and for the Role `bootstrap-deployer` alone the controls for deleting (C-0007), reading Secrets (C-0015) and changing ConfigMaps (C-0037), which Helm needs. The excepted results stay out of the uploaded SARIF. The lists are `exceptions.kubescape` in `infra/security/config.yaml` and, for the local scan, `infra/security/local/kubescape-exceptions.json`: change both together |
-| `sbom_consolidated` | shared build / `sbom` | blocking -> blocking | by digest, never on pull requests |
-| `grype_scan` | shared build / `vulnerability` | blocking on protected refs -> blocking | `main` and `v*` only, never on pull requests |
-| `grant_license_scan` | shared build / `licences` | advisory -> blocking | with the profile `production` |
-| `vex:generate` | `release.yml` / `vex` | advisory -> advisory | |
-| `dast_scan` | shared build / `dast` | advisory -> a scan that does not finish blocks | findings are only reported |
-| `ci:hardening-selfcheck` (in the docs, not in the YAML) | `shared CI` / `workflow-hardening` | blocking -> blocking | hardening lint plus actionlint and zizmor |
-| `malware_scan` (retired in the old tree) | retired | n/a | replaced by OSV-Scanner `MAL-*` |
-| `cosign:sign`, `cosign:attest` | shared build / `sign` | blocking -> blocking | `main` and `v*` only; GitHub attestations |
-| `publish_sbom_registry` (removed) | retired | n/a | the package registry has no GitHub equivalent |
-| self-hosted runner for `live` | retired | n/a | GitHub-hosted runners |

@@ -36,70 +36,24 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 
 ## Makefile Commands
 
-### Installation
-
-| Command | Description |
-|---------|-------------|
-| `make python-install` | Install the locked runtime dependencies (`uv sync --locked --no-dev`) |
-| `make python-install-dev` | Install the locked set with the dev group (`uv sync --locked`) |
-| `make lock-refresh` / `make lock-check` | Re-resolve `uv.lock` / fail when it is stale (see [Getting started](./getting-started.md#lock-file-and-the-7-day-rule)) |
+Every `make` target, with what it does, is in [Make targets and scripts](./make-targets.md).
 
 ### Code Quality
 
-| Command | Description |
-|---------|-------------|
-| `make ruff-format` | Auto-format code with Ruff |
-| `make ruff-format-check` | Check formatting (dry run, no changes) |
-| `make ruff-lint` | Run Ruff linter |
-| `make mypy-check` | Run MyPy strict type checker |
-| `make fmt` | Rewrite files: ruff format, ruff lint fixes, the env-var docs |
-| `make check` | The read-only gate before a pull request: outdated tools + format-check + lint + mypy + env-docs-check |
-| `make docs-links` | Check every file link and #anchor in the docs, offline (pinned lychee) |
-
-### Testing
-
-| Command | Description |
-|---------|-------------|
-| `make test` | Run the unit, integration and e2e tests (hermetic: not live, not contract) |
-| `make unit-test` | Run the unit tests only, with the coverage gate |
-| `make integration-test` | Run integration tests (`-m integration`) |
-| `make e2e-test` | Run E2E tests (`-m e2e`) |
-| `make live-test` | Run live tests against running stack (`-m live`) |
-| `make unit-test-file FILE=path/to/test.py` | Run a single test file |
-| `make unit-test-file FILE=path/to/test.py FUNC=test_name` | Run a specific test function |
-| `make unit-test-failed` | Re-run only last failed tests |
-
-### Coverage
-
-| Command | Description |
-|---------|-------------|
-| `make unit-test` | Run the unit tests with the terminal coverage summary (≥85% required) and the XML report (for CI) |
-| `make unit-test-html` | Generate HTML coverage report and open in browser |
-| `make unit-test-report` | Show full line-by-line coverage report |
-| `make unit-test-report FILE=path/to/file.py` | Show coverage for a specific file |
+Its targets are under [Dev loop](./make-targets.md#dev-loop).
 
 ### Maintenance
 
-| Command | Description |
-|---------|-------------|
-| `make tools-list` | List development tools from pyproject.toml |
-| `make tools-outdated` | Check all dev tools for available updates |
-| `make tools-upgrade` | Upgrade all dev tools to latest versions |
-| `make version-check-<package>` | Check if a specific package has updates |
-| `make lock-outdated` | List all outdated installed packages |
-| `make python-toml-check` | Validate pyproject.toml syntax |
+Its targets are under [Dev loop](./make-targets.md#dev-loop) and [Lock and pins](./make-targets.md#lock-and-pins).
 
 ### Clean
 
-| Command | Description |
-|---------|-------------|
-| `make clean` | Remove all artifacts (build, logs, cache, coverage, pyc) |
+`make clean` is under [Dev loop](./make-targets.md#dev-loop).
 
 ### Build
 
 | Command | Description |
 |---------|-------------|
-| `make python-build` | Build Python package for distribution |
 | `make lock-export` | Write the locked runtime dependencies, with hashes, to `requirements.txt` (or `REQUIREMENTS=<path>`); the file is not tracked |
 | `make lock-check` | Fail if `uv.lock` is stale against `pyproject.toml` (the check CI and the git hook run) |
 
