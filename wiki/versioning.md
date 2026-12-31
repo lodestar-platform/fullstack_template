@@ -67,7 +67,7 @@ version_file = "src/app/_version.py"
 | **Tagged commit** (`v1.2.3`) | `1.2.3` |
 | **Untagged commit** (4 commits after `v1.2.0`) | `1.2.1.dev4+gabc1234` |
 | **Dirty working tree** | `1.2.1.dev4+gabc1234.d20240115` |
-| **No Git history** (CI build) | Uses `SETUPTOOLS_SCM_PRETEND_VERSION` or `0.0.0.dev+g<sha>` |
+| **No Git history** (the image build, a source archive) | the value of `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_APP_BACKEND`; without it the build stops. `Dockerfile.backend` sets it from the build argument `PKG_VERSION` (`0.0.0` by default) |
 
 ### Version File
 
