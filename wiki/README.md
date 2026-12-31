@@ -8,17 +8,77 @@ This wiki is the complete technical reference. The [documentation site](../docs-
 
 ## Quick Navigation
 
-| Category | Documents |
-|----------|-----------|
-| **Getting Started** | [Getting Started](./getting-started.md) · [Environment Variables](./environment-variables.md) · [Adaptation](./adaptation.md) |
-| **Architecture** | [System Overview](./architecture.md) · [Backend](./backend-architecture.md) · [Frontend](./frontend-architecture.md) · [Choosing a frontend](./frontend-choice.md) · [Infrastructure](./infrastructure.md) |
-| **API** | [API Reference](./api-reference.md) · [API lifecycle](./api-lifecycle.md) |
-| **Development** | [Developer Guide](./developer-guide.md) · [Make targets and scripts](./make-targets.md) · [Shell scripts: rules and libraries](./scripts.md) · [Code Quality](./code-quality.md) · [Database](./database.md) · [Local development on minikube](./local-development-minikube.md) · [Template upgrades](./template-upgrades.md) · [Upgrade to v5](./upgrade-to-v5.md) |
-| **Testing** | [Testing Strategy](./testing.md) |
-| **CI/CD & Deploy** | [CI/CD Pipeline](./ci-cd.md) · [GitHub repository settings](./github-repository-settings.md) · [Supply-Chain Security](./supply-chain-security.md) · [Supply-chain roadmap](./ROADMAP-supply-chain.md) · [Supply-chain tooling assessment](./supply-chain-tooling-assessment.md) · [Tooling assessment](./tooling-assessment.md) · [Containerization](./containerization.md) · [Frontend Deployment](./frontend-deployment.md) |
-| **Operations** | [Platform Setup](./platform-setup.md) · [Cluster Requirements](./cluster-requirements.md) · [Bring your own cluster](./bring-your-own-cluster.md) · [GKE Cluster Setup](./gke-cluster-setup.md) · [Cloudflare Setup](./cloudflare-setup.md) · [GitHub Pages Setup](./github-pages-setup.md) · [PR-Agent Setup](./pr-agent-setup.md) · [Operations Runbook](./operations-runbook.md) · [Teardown](./teardown.md) · [Disaster Recovery](./disaster-recovery.md) · [Security](./security.md) · [Admission control](./admission-control.md) · [Vulnerability management](./vulnerability-management.md) · [Versioning](./versioning.md) · [Releasing](./releasing.md) · [Troubleshooting](./troubleshooting.md) · [DAST and WAF on OpenShift Local](./dast-waf-openshift-local-runbook.md) |
-| **Decisions & threats** | [Architecture decision records](./adr/README.md) · [Threat model](./threat-model.md) |
-| **Reference** | [Changelog](../CHANGELOG.md) · [Doc Templates](./doc-templates.md) |
+### Start a project
+
+- [Getting Started](./getting-started.md): install the tools and run the service for the first time
+- [Adaptation](./adaptation.md): make your own service from the template
+- [Choosing a frontend](./frontend-choice.md): pick Next.js, the static Astro site or none
+- [GitHub repository settings](./github-repository-settings.md): set up the repository, its rules and required checks
+
+### Develop
+
+- [Developer Guide](./developer-guide.md): the daily workflow, and adding an endpoint or a feature
+- [Make targets and scripts](./make-targets.md): find the command for a task
+- [Code Quality](./code-quality.md): run the linters, type checks and gates
+- [Testing Strategy](./testing.md): choose a test layer and run the tests
+- [Database](./database.md): change the schema and write migrations
+- [API lifecycle](./api-lifecycle.md): change the API without breaking clients
+- [Shell scripts: rules and libraries](./scripts.md): write or change a shell script
+- [Doc Templates](./doc-templates.md): write docstrings
+- [Template upgrades](./template-upgrades.md): take a newer template into your project
+- [Upgrade to v5](./upgrade-to-v5.md): move a project on 4.x to 5.0
+
+### Run it on a computer
+
+- [Local development on minikube](./local-development-minikube.md): run the whole stack on a local cluster
+- [Environment Variables](./environment-variables.md): look up and set a setting
+- [DAST and WAF on OpenShift Local](./dast-waf-openshift-local-runbook.md): try the dynamic scan and the firewall locally
+
+### Deploy
+
+- [Platform Setup](./platform-setup.md): set the variables and secrets the deploys need
+- [Cluster Requirements](./cluster-requirements.md): check what a cluster must offer
+- [Bring your own cluster](./bring-your-own-cluster.md): deploy to a cluster you already have
+- [GKE Cluster Setup](./gke-cluster-setup.md): create a GKE cluster for the service
+- [Cloudflare Setup](./cloudflare-setup.md): put the service behind Cloudflare
+- [GitHub Pages Setup](./github-pages-setup.md): publish the documentation site
+- [PR-Agent Setup](./pr-agent-setup.md): turn on the AI pull request review
+- [CI/CD Pipeline](./ci-cd.md): what each workflow and job does
+- [Frontend Deployment](./frontend-deployment.md): build and serve the frontend
+- [Releasing](./releasing.md): cut a release
+
+### Operate and repair
+
+- [Operations Runbook](./operations-runbook.md): run the service from day to day
+- [Troubleshooting](./troubleshooting.md): find the fix for a symptom
+- [Disaster Recovery](./disaster-recovery.md): back up and restore
+- [Teardown](./teardown.md): remove what was set up
+
+### Security and supply chain
+
+- [Security](./security.md): how the application, the images and the cluster are protected
+- [Supply-Chain Security](./supply-chain-security.md): which control guards which stage
+- [Admission control](./admission-control.md): refuse unsigned images in a cluster
+- [Vulnerability management](./vulnerability-management.md): handle a finding after a release
+- [Threat model](./threat-model.md): what is defended, and against whom
+- [Supply-chain roadmap](./ROADMAP-supply-chain.md): what stays open outside the repository
+
+### Reference
+
+- [System Overview](./architecture.md): how the parts fit together
+- [Backend](./backend-architecture.md): how the backend is built
+- [Frontend](./frontend-architecture.md): how the frontend is built
+- [Infrastructure](./infrastructure.md): the chart and the cluster resources
+- [Containerization](./containerization.md): the images and how they are built
+- [API Reference](./api-reference.md): every endpoint
+- [Versioning](./versioning.md): how package and API versions are set
+
+### Decisions and records
+
+- [Architecture decision records](./adr/README.md): why the template is built this way
+- [Tooling assessment](./tooling-assessment.md): why these tools were chosen
+- [Supply-chain tooling assessment](./supply-chain-tooling-assessment.md): why these scanners were chosen
+- [Changelog](../CHANGELOG.md): what changed in each release
 
 ---
 
