@@ -98,7 +98,7 @@ infra/adapt/adopt.sh             # write them; no file is renamed
 
 ## Running the application
 
-### A) Local development (three terminals)
+### A) Local development
 
 ```bash
 # Terminal 1 — Backend
@@ -107,7 +107,7 @@ infra/adapt/adopt.sh             # write them; no file is renamed
 # Terminal 2 — Frontend
 cd frontend-nextjs && pnpm run dev                  # http://127.0.0.1:${FRONTEND_PORT}/
 
-# Terminal 3 — (Optional) Docker Compose for full stack
+# Instead of terminals 1 and 2 (the same ports): the full stack in Docker Compose
 docker compose up -d                        # Includes PostgreSQL
 ```
 

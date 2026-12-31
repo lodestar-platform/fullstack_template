@@ -68,10 +68,9 @@
 # namespace or environment that is not a DNS-1123 label, an environment with no values file, a --values that is no file or pipe, a bad or
 # busy --port, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, MIGRATION_WAIT_SECONDS, MIGRATION_POLL_SLEEP or LIB_CHART_DIR); 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
 #
-# Secrets now come from values.<env>.yaml: the chart renders the app secret and,
-# for local/dev/qa, the db-credentials secret. Nothing here injects credentials
-# by hand — production's managed DB brings its own, supplied via sealed-secrets /
-# ESO / SOPS. This script never prints a resolved DATABASE_URL or password.
+# The chart renders the secrets. local: values.local.yaml holds no password, so pass yours with
+# --values (charts/app/values.secret.yaml.example says what goes in it). dev, qa and prod take them from
+# the External Secrets Operator. Nothing here injects credentials by hand. This script never prints a resolved DATABASE_URL or password.
 # --set values: the banner and the dry run of deploy/all show KEY=***, a usage error names an option only up to its
 # first `=`, and render prints every Secret's values and the checksum/secret annotation as ***. Not hidden, on purpose: a value set on a key that is not a
 # Secret shows in render's manifest (a ConfigMap, say), and helm's own output (its error for a malformed --set can quote

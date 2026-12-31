@@ -63,8 +63,8 @@ executable, so nothing is extracted until uv has installed the pinned Python. It
   and check the locked sha256, so a
   changed byte in a download or in the lock refuses the install and links nothing; every installed tree is then
   checked for links out of it and setuid files. [`tools/pins.tsv`](../tools/pins.tsv) keeps what mise does not
-  install: mise itself (the bootstrap, checksum-verified), Python and the four uv tools (hash-pinned requirements), and
-  two data rows. [ADR-0043](./adr/0043-mise-for-the-developer-toolchain.md) says why.
+  install: mise itself (the bootstrap, checksum-verified), Python and the uv tools (hash-pinned requirements), and
+  data rows. [ADR-0043](./adr/0043-mise-for-the-developer-toolchain.md) says why.
 - **What writes to your home directory.** `make tools` writes nothing outside the repository. `make python-install-dev` (and
   `make python-install`) writes uv's download cache, `~/.cache/uv`; a bare `pnpm` writes its state, `~/.local/state/pnpm`; and
   `make test`, whose chart tests run helm, writes Helm's compiled-plugin cache, `~/.cache/helm`. Each is its own tool's
@@ -186,7 +186,7 @@ BACKEND_PORT=8000
 # Frontend
 FRONTEND_HOST=127.0.0.1
 FRONTEND_PORT=3000
-NEXT_PUBLIC_API_URL=http://127.0.0.1:${BACKEND_PORT}
+# NEXT_PUBLIC_API_URL=/api/v1
 
 # Database
 DATABASE_URL=postgresql+asyncpg://${DB_USER:-app}:${DB_PASSWORD:-changeme}@localhost:5432/${DB_NAME:-service_template}
@@ -461,17 +461,18 @@ kind load docker-image frontend:local --name <release>
 > The stack is deployed with the Helm chart (`charts/app/`). Namespaces are per-env
 > (`<release>-local` app + `<release>-local-db` db); the
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates both (`k8s-env.sh apply` applies it). For
-> `local`, images are read from the node daemon (bare `:local` tags) and secrets come from
-> `values.local.yaml` — nothing is created by hand.
+> `local`, images are read from the node daemon (bare `:local` tags). `values.local.yaml` holds no password: copy
+> `charts/app/values.secret.yaml.example` to `charts/app/values.secret.yaml` (gitignored), set your values, and pass that file.
 
 ```bash
 # Deploy + verify the whole stack in one command (recommended)
-./scripts/e2e.sh --env local
+./scripts/e2e.sh --env local --values charts/app/values.secret.yaml
 
 # Or the raw calls: the admin bootstrap (the namespaces; wiki/infrastructure.md), then Helm
 scripts/k8s-bootstrap.sh local | kubectl apply -f -
 helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
+  -f charts/app/values.secret.yaml --set edge.mode=tunnel \
   -n <release>-local
 ```
 
@@ -480,10 +481,9 @@ helm upgrade --install <release> charts/app --server-side=true --force-conflicts
 ```bash
 # Port-forward to frontend
 kubectl -n <release>-local port-forward svc/<release>-frontend 3000:3000
-
-# Or access via Ingress (if DNS is configured)
-# http://<release>-dev.your-domain.example
 ```
+
+These commands render no Ingress or route locally (`edge.mode=tunnel`, which `k8s-env.sh apply` sets too): use the port-forward. With an edge of your own (`--set edge.mode=...`), the host is `edge.hosts.root` of `values.local.yaml`, `local.your-service.test`.
 
 #### 6. Verify Deployment
 
@@ -585,7 +585,7 @@ kubectl -n <release>-prod logs job/<release>-migrate-r<revision>
 
 ```bash
 curl -fsS http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health
-# Expected: {"ok": true} or {"ok": false, "detail": "..."}
+# Expected: {"status":"ok"}; a 503 says {"status":"degraded","reason":"..."}
 ```
 
 ### Frontend

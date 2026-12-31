@@ -65,7 +65,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${DB_USER:-app}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env (copy .env.example)}
       POSTGRES_DB: ${DB_NAME:-service_template}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -158,12 +158,11 @@ default scope the response goes out first, and a client that reads back at once 
 
 [alembic]
 script_location = src/app/backend/db/migrations
-sqlalchemy.url = postgresql+asyncpg://...
+# For the alembic CLI alone; the app and run_migrations.py take the URL from the environment
+sqlalchemy.url = sqlite+aiosqlite:///./data/items.db
 
 [post_write_hooks]
-hooks = ruff
-ruff.type = exec
-ruff.command = ruff format -- STDIN
+# No hook is on: the examples in the file are commented out
 ```
 
 ### Creating Migrations
@@ -540,14 +539,16 @@ environment variables.
 
 ### Option 2: External Managed Database (Production)
 
-For production, use a managed PostgreSQL service (AWS RDS, GCP Cloud SQL, Azure Database):
+For production, use a managed PostgreSQL service (AWS RDS, GCP Cloud SQL, Azure Database). The app reads its credentials
+from the app Secret. With `externalDatabase.manageSecret: true` the chart also renders this Secret, with a placeholder
+password:
 
 ```yaml
-# now in the Helm chart: app-lib/templates/_database-external.tpl (Secret template, production managed DB)
+# app-lib/templates/_database-external.tpl, rendered only with externalDatabase.manageSecret: true
 apiVersion: v1
 kind: Secret
 metadata:
-  name: <release>-db-external
+  name: <release>-db-credentials
   namespace: <release>-<environment>
 type: Opaque
 stringData:
@@ -660,21 +661,39 @@ database's credentials from files, as the StatefulSet does, and runs
 Restrict database access to backend and migration pods:
 
 ```yaml
-# now in the Helm chart: app-lib/templates/_db-network-policy.tpl
+# app-lib/templates/_db-network-policy.tpl
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-backend-to-db
+  name: <release>-postgresql-access
   namespace: <release>-<environment>-db
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: <release>-postgresql
+      app.kubernetes.io/component: postgresql
+      app.kubernetes.io/instance: <release>
+  policyTypes:
+    - Ingress
   ingress:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: <release>
+              tier: app-ns
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: backend
+              app.kubernetes.io/instance: <release>
+      ports:
+        - protocol: TCP
+          port: 5432
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              tier: app-ns
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: migration
+              app.kubernetes.io/instance: <release>
       ports:
         - protocol: TCP
           port: 5432

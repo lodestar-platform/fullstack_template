@@ -373,7 +373,7 @@ wait_for_services() {
 
 # NOTE: the retired Kustomize flow injected the local-dev app secret and
 # delete-recreated the migration Job by hand. The chart supersedes both:
-# secrets come from values.<env>.yaml, and every release revision creates its own
+# the chart renders the secrets (local: from a --values file of your own), and every release revision creates its own
 # migration Job (<fullname>-migrate-r<revision>, not a Helm hook).
 
 # A --values file that is a pipe (<(command), sops exec-file) can be read once, and apply reads the values

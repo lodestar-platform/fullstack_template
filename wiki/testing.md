@@ -179,17 +179,16 @@ pytest tests/ -m live -v
 
 ### Unit Tests
 
-**Config**: `vitest.unit.config.ts` (environment: `jsdom`)
+**Config**: `vitest.unit.config.ts` (no DOM environment; it runs the files its `include` lists)
 
 Pure logic tests with no DOM or network:
 
 | Test File | What It Tests |
 |-----------|--------------|
 | `lib/config.test.ts` | Environment variable defaults |
-| `lib/api/client.test.ts` | HTTP client (success, error, timeout) |
-| `lib/api/endpoints.test.ts` | Typed API endpoint functions |
 | `lib/api/error-map.test.ts` | API error response mapping |
 | `features/items/lib/schemas.test.ts` | Zod validation schemas |
+| `styles/globals.test.ts` | No bare element selector outside a cascade layer |
 
 **Run**:
 
@@ -213,6 +212,8 @@ Component tests with Mock Service Worker for API mocking:
 | `app/loading.test.tsx` | Loading spinner |
 | `app/error.test.tsx` | Error boundary |
 | `components/ConfirmModal.test.tsx` | Confirmation dialog |
+| `lib/api/client.test.ts` | HTTP client (success, error, timeout) |
+| `lib/api/endpoints.test.ts` | Typed API endpoint functions |
 | `features/items/components/ItemForm.test.tsx` | Create/edit form |
 | `features/items/components/ItemList.test.tsx` | Item list with search/sort |
 | `app/items/page.test.tsx` | Items page composition |
@@ -316,7 +317,7 @@ their own `-m` ([Makefile](../Makefile)).
 | Config | Tests Included |
 |--------|---------------|
 | `vitest.config.ts` | All tests (base) |
-| `vitest.unit.config.ts` | Unit tests only (`.test.ts` not in `features/` or `app/`) |
+| `vitest.unit.config.ts` | Unit tests only (the files its `include` lists) |
 | `vitest.integration.config.ts` | Component/integration tests (MSW, RTL) |
 
 ---
