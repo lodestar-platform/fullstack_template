@@ -1,5 +1,6 @@
 {"job":"security/CI/code-security-off","jobID":"code-security-off","matrix":{},"jobResult":"skipped"}
 {"job":"CI/hadolint  ","jobID":"hadolint","matrix":{},"jobResult":"success"}
+{"job":"CI/docs-style","jobID":"docs-style","matrix":{},"jobResult":"success"}
 {"job":"CI/repo      ","jobID":"repo","matrix":{},"jobResult":"success"}
 {"job":"CI/changes   ","jobID":"changes","matrix":{},"jobResult":"success"}
 {"job":"CI/adopted   ","jobID":"adopted","matrix":{},"jobResult":"success"}
