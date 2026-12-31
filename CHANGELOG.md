@@ -19,6 +19,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **When adopting:** nothing to do.
 
+### Fixed
+
+- **Three critical alerts that could never fire** (`BackendEndpointsDown`, `FrontendEndpointsDown`, `PostgreSQLDown`): they read a series that kube-state-metrics does not export by default. With `app-lib` 1.0.2 they read the replicas of the Deployments and of the database's StatefulSet.
+
+  **When adopting:** with `gmp`, re-apply the bootstrap so that the cluster gets the new rules. A workload you keep at 0 replicas on purpose now raises the alert.
+
 ### Security
 
 - **An exception for an advisory without a fix** (`GHSA-fjhj-hvgg-j937`, `otlptrace` in the Astro frontend's server): the package only starts when the server is set to send metrics or traces, and its configuration sets neither. The entry stands in `infra/security/config.yaml` and goes when a fixed version is out.

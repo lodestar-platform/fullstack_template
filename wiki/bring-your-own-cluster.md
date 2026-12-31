@@ -347,7 +347,7 @@ kubectl --kubeconfig "${KUBECONFIG_FILE}" -n "${NS}" get servicemonitor,promethe
 
 **Expect:** a ServiceMonitor `<release>` and a PrometheusRule `<release>-alerts`. **When it differs:** the values did not reach the deploy. If both are there and Prometheus shows no target or no rules, look at `prometheusRelease` and the network rule.
 
-`BackendEndpointsDown`, `FrontendEndpointsDown` and `PostgreSQLDown` read `kube_endpoint_address_available`, and stay silent without it. kube-prometheus-stack's default list of kube-state-metrics collectors (chart 94.3.0) has no `endpoints`. Ask your Prometheus for that series.
+The rules about Pods, Jobs and availability read series of kube-state-metrics, which kube-prometheus-stack installs. Without them, those alerts stay silent: [which rules need which series](./infrastructure.md#metrics-port-and-monitoring-flavours).
 
 The chart brings rules, not the way a message reaches a person: that is your Alertmanager's configuration. This one sends to Telegram. Critical alerts go at once, warnings together and at most once a day, and both say when they end. `info`, `Watchdog` and `InfoInhibitor` go nowhere:
 

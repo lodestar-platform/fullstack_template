@@ -1,6 +1,6 @@
 dependencies:
 - name: app-lib
   repository: oci://ghcr.io/lodestar-platform/charts
-  version: 1.0.1
-digest: sha256:5ff600a53f8c7e5d114700e24c816e5580b6d9259ba6dfa6de8018986f28c2e9
-generated: "2026-12-29T02:07:53.608970555Z"
+  version: 1.0.2
+digest: sha256:71cf76e79016c2537e4e2a49d6f92a757b5f170d65463d85d7e434b2558d4405
+generated: "2026-12-31T19:42:10.609394339+01:00"

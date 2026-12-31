@@ -860,7 +860,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ### BackendEndpointsDown
 
-- **Means:** the backend Service has had no ready endpoint for 5 minutes.
+- **Means:** the backend Deployment has had no available Pod for 5 minutes. A Deployment scaled to 0 on purpose fires too; a deleted one does not.
 - **Impact:** the API is down for every user.
 - **First checks:** `kubectl -n <ns> get pods,endpoints`; an unready Pod's reason (`schema_behind` or
   `schema_missing` waits on the migration: `MigrationJobFailed`).
@@ -869,7 +869,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ### FrontendEndpointsDown
 
-- **Means:** the frontend Service has had no ready endpoint for 5 minutes.
+- **Means:** the frontend Deployment has had no available Pod for 5 minutes. A Deployment scaled to 0 on purpose fires too; a deleted one does not.
 - **Impact:** the web app is down for every user.
 - **First checks:** `kubectl -n <ns> get pods,endpoints` and the frontend Pods' logs.
 - **Fix:** [P1 — Service Down](#p1--service-down); [Rolling Back a Deployment](#rolling-back-a-deployment).
@@ -884,7 +884,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ### PostgreSQLDown
 
-- **Means:** the in-cluster PostgreSQL Service has had no ready endpoint for 5 minutes.
+- **Means:** the in-cluster PostgreSQL StatefulSet has had no ready Pod for 5 minutes. One scaled to 0 on purpose fires too; a deleted one does not.
 - **Impact:** every request that reads the database fails; the backend turns unready.
 - **First checks:** `kubectl -n <db-ns> get pods,pvc` and the PostgreSQL Pod's logs and events.
 - **Fix:** [Database Connection Issues](#database-connection-issues); [Restoring from Backup](#restoring-from-backup)
