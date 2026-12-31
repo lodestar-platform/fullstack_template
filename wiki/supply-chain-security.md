@@ -102,7 +102,7 @@ flowchart TB
         Pin["build<br/>digest verified against the registry<br/>GATE"]
         Syft["sbom<br/>Syft: SBOM"]
         Grype["grype<br/>Grype: image CVE<br/>GATE"]
-        Grant["grant<br/>licence<br/>advisory"]
+        Grant["grant<br/>licence<br/>GATE by profile"]
         VEX["vex<br/>OpenVEX<br/>advisory"]
     end
 
@@ -139,7 +139,7 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 | **Syft** (shared build / `sbom`) | SBOM inventory | built image | inventory | — (produces the SBOM) | `main` and `v*` tags | [`containerization.md`](./containerization.md) |
 | **Grype** (shared build / `vulnerability`) | known-CVE SCA | image SBOM | known-CVE (Grype DB / GHSA) | **gate** (the level of the profile in `project.yaml`) | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
 | **grant** (shared build / `licences`) | licence compliance | image SBOM | policy | **gate** with the profile `production` | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
-| **pip-audit** (shared CI, `advisory-scanners`) | Python known-CVE SCA | installed venv | known-CVE (PyPI advisory DB + OSV) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
+| **pip-audit** (shared CI, `advisory-scanners`) | Python known-CVE SCA | the packages of `uv.lock` | known-CVE (PyPI advisory DB + OSV) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
 | **OSV-Scanner** (shared CI, `advisory-scanners`) | SCA + known-malicious | lockfiles / source (npm + `MAL-*`) | known-CVE + `MAL-*` (OSV.dev) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
 | ~~**matcher** (`malware_scan`)~~ | — | **Retired.** Known-`MAL-*` coverage now comes from **OSV-Scanner**; the hand-rolled matcher was removed. | — | — | — | — |
 | **GuardDog** (shared CI, `advisory-scanners`) | typosquat / heuristic | **direct** deps (PyPI + npm) | proactive heuristic | advisory | pull requests, `main`, tags | [`supply-chain-tooling-assessment.md`](./supply-chain-tooling-assessment.md) |
@@ -186,8 +186,10 @@ supply chain, and the adjacent runtime and cluster items.
 
 ## Reproduce any job locally
 
-Every job above has a `devsec.sh` subcommand (single source for CI + laptop). Run them from the repo
-root; they write to the same `output/security/` shape the pipeline consumes.
+The scans of the dependencies and of the images have a subcommand of
+[`infra/security/local/devsec.sh`](../infra/security/local/devsec.sh). Run it from the repository root,
+for example `infra/security/local/devsec.sh osv`; it writes to `output/security/`. The shared CI runs
+its own copy of these scripts.
 
 | `devsec.sh` subcommand | CI job(s) |
 |---|---|

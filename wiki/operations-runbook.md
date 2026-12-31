@@ -240,14 +240,23 @@ So a fix made by hand during an incident is temporary, or lingers where you didn
 
 ### Manual Scaling
 
-A manual scale lasts until the next deploy when the HPA is off (the chart sets `replicas`; [Hand edits and the next deploy](#hand-edits-and-the-next-deploy)). With the HPA on, the chart sets no `replicas`, so the HPA owns the count and the deploy leaves it.
+Before you raise the count, check that the database takes the connections of that many Pods ([Timeouts and pool sizing](./database.md#timeouts-and-pool-sizing)).
+
+With the HPA on (`get hpa` lists it), raise its floor. It takes a `kubectl scale` back.
 
 ```bash
-# Scale backend to 5 replicas
-kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=5
+# At least this many backend Pods (not above the HPA's maxReplicas; for that, set both: "When to Override HPA")
+kubectl -n <release>-<environment> patch hpa <release>-backend --type=merge \
+  -p '{"spec":{"minReplicas":<replicas>}}'
+```
 
-# Scale frontend to 3 replicas
-kubectl -n <release>-<environment> scale deployment/<release>-frontend --replicas=3
+The next deploy puts the values' range back; to keep the new floor, set `hpa.backend.minReplicas` in `values.<environment>.yaml`. The frontend is the same with `<release>-frontend` and `hpa.frontend`.
+
+Only for a release without an HPA (the chart then sets `replicas`, and the next deploy sets it again, [Hand edits and the next deploy](#hand-edits-and-the-next-deploy)):
+
+```bash
+kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=<replicas>
+kubectl -n <release>-<environment> scale deployment/<release>-frontend --replicas=<replicas>
 ```
 
 ### HPA (Horizontal Pod Autoscaler)
@@ -373,12 +382,20 @@ The `db_pool_*` gauges come from the live pool at scrape time; the file-SQLite f
 ```bash
 # Access Prometheus UI (if port-forwarded)
 kubectl -n monitoring port-forward svc/prometheus 9090:9090
+```
 
-# Query backend request rate
-# Rate: http_requests_total{service="<release>-backend"}
+In the Prometheus UI (`status` is a class: `2xx`, `4xx`, `5xx`):
 
-# Query error rate
-# Rate: http_requests_total{service="<release>-backend",status=~"5.."}
+```promql
+# Requests a second, by route
+sum by (handler) (rate(http_requests_total{namespace="<release>-<environment>"}[5m]))
+
+# Share of requests answered 5xx
+sum(rate(http_requests_total{namespace="<release>-<environment>",status="5xx"}[5m]))
+  / sum(rate(http_requests_total{namespace="<release>-<environment>"}[5m]))
+
+# Latency in seconds, 95th percentile
+histogram_quantile(0.95, sum by (le) (rate(http_request_duration_highr_seconds_bucket{namespace="<release>-<environment>"}[5m])))
 ```
 
 ### Service Level Objectives
@@ -1000,7 +1017,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 1. **Assess scope** — Is it one pod or all pods?
 2. **Check recent deployments** — Did a deployment cause this?
 3. **Rollback if needed** — `helm rollback` ([Rolling Back a Deployment](#rolling-back-a-deployment))
-4. **Scale up if possible** — `kubectl scale --replicas=<N>`
+4. **Scale up if possible** — [Manual Scaling](#manual-scaling)
 5. **Notify stakeholders** — Update status page
 
 **Investigation**:
@@ -1023,7 +1040,7 @@ kubectl -n <release>-<environment> logs -l app.kubernetes.io/name=<release> --ta
 **Actions**:
 
 1. **Check metrics** — Prometheus/Grafana dashboards
-2. **Scale up** — Manual scaling or adjust HPA
+2. **Scale up** — [Manual Scaling](#manual-scaling)
 3. **Check database** — Connection pool, slow queries
 4. **Check external dependencies** — API timeouts, DNS issues
 
