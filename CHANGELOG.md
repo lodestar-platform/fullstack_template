@@ -11,7 +11,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Added
 
-- **`make docs-style-check`**: markdownlint over the Markdown pages (`.markdownlint-cli2.jsonc`), in a container pinned by digest (run by hand; no CI job yet). The pages are laid out as it asks. It also groups the wiki's index by task and shortens pages that repeated others.
+- **`make docs-style-check`**: markdownlint over the Markdown pages (`.markdownlint-cli2.jsonc`), in a container pinned by digest, and the CI job `docs-style` that runs it. The pages are laid out as it asks. It also groups the wiki's index by task and shortens pages that repeated others.
 
   **When adopting:** run `make docs-style-check` (needs Docker); a page of your own may need its layout repaired.
 
