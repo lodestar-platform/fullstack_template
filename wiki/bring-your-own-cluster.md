@@ -327,6 +327,54 @@ It answers `{"status":"ok"}`.
 
 **When it differs:** if the test passes and this fails, look at DNS, the certificate, the route (`kubectl get httproute` or `ingress` in the namespace) and, with Cilium, the rule of step 6: without it the answer is `upstream connect error or disconnect/reset before headers. reset reason: connection timeout`.
 
+## Alerts
+
+For a cluster without Google's monitoring. It needs the Prometheus Operator's CRDs, and a Prometheus with kube-state-metrics and cAdvisor that reads the app's namespace (kube-prometheus-stack has all of it). Add this to [your values](#your-values), or with the direct way to `values.dev.yaml`, and deploy again:
+
+```yaml
+monitoring:
+  serviceMonitor: true
+  prometheusRule: true
+  prometheusRelease: <Helm release name of your Prometheus stack>
+  runbookUrl: https://github.com/<owner>/<repo>/blob/main/wiki/operations-runbook.md
+```
+
+kube-prometheus-stack reads, by default, only objects whose label `release` is its own release name: that is `prometheusRelease`. The chart's network rule admits the scrape from Pods labelled `app.kubernetes.io/name: prometheus` in the namespace `monitoring`. If yours differ, set both `networkPolicy.monitoringNamespaceSelector` and `networkPolicy.monitoringPodSelector`.
+
+```bash
+kubectl --kubeconfig "${KUBECONFIG_FILE}" -n "${NS}" get servicemonitor,prometheusrule
+```
+
+**Expect:** a ServiceMonitor `<release>` and a PrometheusRule `<release>-alerts`. **When it differs:** the values did not reach the deploy. If both are there and Prometheus shows no target or no rules, look at `prometheusRelease` and the network rule.
+
+`BackendEndpointsDown`, `FrontendEndpointsDown` and `PostgreSQLDown` read `kube_endpoint_address_available`, and stay silent without it. kube-prometheus-stack's default list of kube-state-metrics collectors (chart 94.3.0) has no `endpoints`. Ask your Prometheus for that series.
+
+The chart brings rules, not the way a message reaches a person: that is your Alertmanager's configuration. This one sends to Telegram. Critical alerts go at once, warnings together and at most once a day, and both say when they end. `info`, `Watchdog` and `InfoInhibitor` go nowhere:
+
+```yaml
+route:
+  receiver: "null"
+  group_by: [alertname, namespace]
+  routes:
+    - {receiver: "null", matchers: ['alertname=~"Watchdog|InfoInhibitor"']}
+    - {receiver: telegram, matchers: ['severity="critical"'], group_wait: 10s, group_interval: 5m, repeat_interval: 12h}
+    - {receiver: telegram, matchers: ['severity="warning"'], group_by: [severity], group_wait: 30m, group_interval: 24h, repeat_interval: 24h}
+receivers:
+  - name: "null"
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /etc/alertmanager/secrets/alertmanager-telegram/bot-token
+        chat_id_file: /etc/alertmanager/secrets/alertmanager-telegram/chat-id
+        send_resolved: true
+        message: |-
+          {{ range .Alerts }}{{ .Status | toUpper }} {{ .Labels.alertname }} in {{ .Labels.namespace }} {{ .Annotations.runbook_url }}
+          {{ end }}
+```
+
+With kube-prometheus-stack, put it under `alertmanager.config`, and set `alertmanager.alertmanagerSpec.secrets: [alertmanager-telegram]`. First make that Secret in Alertmanager's namespace, with the keys `bot-token` and `chat-id`, from two files (`--from-file`), never from values on the command line.
+
+Our own cluster runs these routes. A cold start of that whole cluster sent no message: a warning waits 30 minutes before it is sent, and its critical rules wait longer than the start takes.
+
 ## Backup
 
 A CronJob dumps the database each night ([Backup & Recovery](./operations-runbook.md#backup--recovery)). The dumps stay **in the cluster**: copy them out. To take one now and download it to `./backups`:
