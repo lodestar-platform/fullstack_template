@@ -2,7 +2,7 @@
 
 **GKE is the only fully supported way** ([GKE Cluster Setup](./gke-cluster-setup.md)). "Bring your own cluster" means: you make and run the cluster, its storage, network and certificates. This page takes a project from a cluster that meets [the requirements](./cluster-requirements.md) to an app that answers. GitHub stays: its Actions, its registry and its signing identity.
 
-**What is tested.** The scripts of the direct way (login by kubeconfig, deploy, rollback) are tested on kind, not on GitHub's runners against a cluster outside Google. The Argo CD way was walked from step 0 to the removal on 2026-12-30: on kind (Kubernetes 1.37) with Cilium 1.20's Gateway, one storage class with a name of its own, and the template's released, signed images and chart (8.0.0, updated to 8.1.0 and back). The check of step 0 also passed on a Talos cluster (Kubernetes 1.36, Cilium's Gateway), which runs the chart 8.0.0 through Argo CD. **Not tried:** the first release of a project of your own (step 2), a private package, chart or configuration repository, the `ingress` and `tunnel` modes, a public DNS name and certificate, and the commands of the direct way that write to GitHub.
+**What is tested.** The scripts of the direct way (login by kubeconfig, deploy, rollback) are tested on kind, not on GitHub's runners against a cluster outside Google. The Argo CD way was walked from step 0 to the removal on 2026-12-30: on kind (Kubernetes 1.37) with Cilium 1.20's Gateway, one storage class with a name of its own, and the template's released, signed images and chart (8.0.0, updated to 8.1.0 and back). The check of step 0 also passed on a Talos cluster (Kubernetes 1.36, Cilium's Gateway), which runs the chart 8.0.0 through Argo CD. **Not tried:** the first release of a project of your own (step 2), the project's own tests after the changes of step 7b to `values.dev.yaml`, a private package, chart or configuration repository, the `ingress` and `tunnel` modes, a public DNS name and certificate, and the commands of the direct way that write to GitHub.
 
 ## Two ways to deploy
 
@@ -38,7 +38,7 @@ export REPO_LC="$(printf '%s' "${REPO}" | tr '[:upper:]' '[:lower:]')"
 
 ## 0. Check the cluster
 
-Which rows are needed depends on your values. Before you have your own file ([step 7](#your-values)), `storage class`, `metrics server` and `External Secrets` can be `missing` although that file settles them. Run the check again then, with your file as a second one: `DEPLOY_VALUES="charts/app/values.dev.yaml <your file>"`.
+Which rows are needed depends on your values. Before you have your own file ([Your values](#your-values)), `storage class`, `metrics server` and `External Secrets` can be `missing` although that file settles them. Run the check again then, with your file as a second one: `DEPLOY_VALUES="charts/app/values.dev.yaml <your file>"`.
 
 ```bash
 KUBECONFIG="${KUBECONFIG_FILE}" make cluster-probe DEPLOY_VALUES=charts/app/values.dev.yaml
@@ -56,7 +56,7 @@ missing     metrics server         no metrics API
 
 The last line is `all needed rows are ok`, or `needed and not ok:` with the rows.
 
-**When it differs:** exit 0 means every needed row is `ok`. For each needed row that is `missing` or `not tested`, read [the table](./cluster-requirements.md#the-table), then fix the cluster or set the value of step 7 that the row depends on. Go on to step 7a or 7b only when all needed rows are `ok`. The default storage classes carry GKE's names: your values must name yours (step 7).
+**When it differs:** exit 0 means every needed row is `ok`. For each needed row that is `missing` or `not tested`, read [the table](./cluster-requirements.md#the-table), then fix the cluster or set the [value](#your-values) that the row depends on. Go on to step 7a or 7b only when all needed rows are `ok`. The default storage classes carry GKE's names: your values must name yours.
 
 ## 1. Namespaces and rights
 
@@ -367,9 +367,12 @@ receivers:
         chat_id_file: /etc/alertmanager/secrets/alertmanager-telegram/chat-id
         send_resolved: true
         message: |-
-          {{ range .Alerts }}{{ .Status | toUpper }} {{ .Labels.alertname }} in {{ .Labels.namespace }} {{ .Annotations.runbook_url }}
-          {{ end }}
+          {{ range $i, $a := .Alerts }}{{ if lt $i 15 }}{{ .Status | toUpper }} {{ .Labels.alertname }} in {{ .Labels.namespace }} {{ .Annotations.runbook_url }}
+          {{ else if eq $i 15 }}and more: {{ len $.Alerts }} in all
+          {{ end }}{{ end }}
 ```
+
+Keep the limit of 15: for a text longer than Telegram's 4096 characters, Alertmanager 0.35 sends a notice without any alert's name.
 
 With kube-prometheus-stack, put it under `alertmanager.config`, and set `alertmanager.alertmanagerSpec.secrets: [alertmanager-telegram]`. First make that Secret in Alertmanager's namespace, with the keys `bot-token` and `chat-id`, from two files (`--from-file`), never from values on the command line.
 
