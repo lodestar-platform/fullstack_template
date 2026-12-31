@@ -15,6 +15,7 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 - [Kubernetes Development](#kubernetes-development)
 - [Debugging](#debugging)
 - [Adding a New Endpoint](#adding-a-new-endpoint)
+- [Add a field](#add-a-field)
 - [Adding a New Feature Module](#adding-a-new-feature-module)
 
 ---
@@ -293,6 +294,37 @@ SUPPORTED_VERSIONS: Final[dict[str, tuple[str, ...]]] = {
 3. **Create page** in `frontend-nextjs/app/your-feature/page.tsx`
 4. **Create components** in `frontend-nextjs/features/your-feature/components/`
 5. **Add tests** for components, hooks, and API functions
+
+---
+
+## Add a field
+
+The files for a new field of an item, all under `src/app/backend/`:
+
+1. `db/models.py` (the column) and `entities/item.py`.
+2. `schemas/item.py`: `ItemCreate`, `ItemUpdate` and `ItemResponse`.
+3. `repositories/item_protocol.py` and `repositories/sqlalchemy_item.py`: `create_item`, and `_to_entity` in the second.
+4. `services/item_service.py`: `create_item`, and `_WRITABLE_ITEM_FIELDS` (an update leaves out a field that is not in it).
+5. `api/routers/v1/items.py`: the create call and `_to_response`.
+
+Then:
+
+- **Migration**: written by hand, see [Creating Migrations](./database.md#creating-migrations). Set `HEAD` in `tests/integration/test_migration_round_trip.py` to its revision.
+- **Tests**: those of the item entity, schemas and service build these objects and have a fake repository; give them the field.
+- **OpenAPI snapshot and types**: with both frontends installed (`pnpm install --frozen-lockfile`), `make openapi-gen` rewrites both copies. A create field with a default is required in the generated TypeScript type, so run `pnpm run typecheck` in each frontend.
+- **What CI runs**:
+
+```bash
+make ruff-format-check ruff-lint mypy-check
+bash scripts/ci/squawk.sh
+make unit-test integration-test
+make openapi-drift-check
+git show origin/main:frontend-nextjs/lib/api/openapi.json > openapi-base.json
+bash scripts/ci/oasdiff.sh openapi-base.json frontend-nextjs/lib/api/openapi.json
+rm openapi-base.json
+```
+
+A new field in a response counts as a breaking change (the response schemas allow no other properties), so the last check fails: the pull request needs the `breaking-change` label ([API lifecycle](./api-lifecycle.md#the-policy)).
 
 ---
 

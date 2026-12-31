@@ -188,12 +188,14 @@ FRONTEND_HOST=127.0.0.1
 FRONTEND_PORT=3000
 # NEXT_PUBLIC_API_URL=/api/v1
 
-# Database
-DATABASE_URL=postgresql+asyncpg://${DB_USER:-app}:${DB_PASSWORD:-changeme}@localhost:5432/${DB_NAME:-service_template}
+# Database. Without DATABASE_URL the backend run on your machine uses SQLite; Docker Compose sets its own.
+# DATABASE_URL=postgresql+asyncpg://app:change-me@<db-host>:<db-port>/service_template
 DB_USER=app
-DB_PASSWORD=changeme
+DB_PASSWORD=change-me
 DB_NAME=service_template
 ```
+
+Set `DATABASE_URL` only for a PostgreSQL that you run yourself: nothing here starts one on your machine's port 5432.
 
 > See [Environment Variables Reference](./environment-variables.md) for the complete list.
 
@@ -584,14 +586,14 @@ kubectl -n <release>-prod logs job/<release>-migrate-r<revision>
 ### Backend Health
 
 ```bash
-curl -fsS http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/health
+curl -fsS http://127.0.0.1:${BACKEND_PORT:-8000}/api/${API_VERSION:-v1}/health
 # Expected: {"status":"ok"}; a 503 says {"status":"degraded","reason":"..."}
 ```
 
 ### Frontend
 
 ```bash
-curl -fsS http://127.0.0.1:${FRONTEND_PORT}/
+curl -fsS http://127.0.0.1:${FRONTEND_PORT:-3000}/
 # Expected: HTML response
 ```
 
@@ -610,7 +612,7 @@ curl -fsS https://<release>.your-domain.example/api/v1/healthz
 
 ### API Docs
 
-Open in browser: `http://127.0.0.1:${BACKEND_PORT}/api/docs`
+Open in browser: `http://127.0.0.1:${BACKEND_PORT:-8000}/api/docs`
 
 Or via Ingress: `https://<release>.your-domain.example/api/docs`
 
@@ -618,23 +620,23 @@ Or via Ingress: `https://<release>.your-domain.example/api/docs`
 
 ```bash
 # Create an item
-curl -X POST http://127.0.0.1:${BACKEND_PORT}/api/v1/items \
+curl -X POST http://127.0.0.1:${BACKEND_PORT:-8000}/api/v1/items \
   -H "Content-Type: application/json" \
   -d '{"name": "Test Item", "description": "A test", "is_active": true}'
 
 # List items
-curl http://127.0.0.1:${BACKEND_PORT}/api/v1/items
+curl http://127.0.0.1:${BACKEND_PORT:-8000}/api/v1/items
 
 # Get one item
-curl http://127.0.0.1:${BACKEND_PORT}/api/v1/items/<id>
+curl http://127.0.0.1:${BACKEND_PORT:-8000}/api/v1/items/<id>
 
 # Update an item
-curl -X PATCH http://127.0.0.1:${BACKEND_PORT}/api/v1/items/<id> \
+curl -X PATCH http://127.0.0.1:${BACKEND_PORT:-8000}/api/v1/items/<id> \
   -H "Content-Type: application/json" \
   -d '{"name": "Updated Item"}'
 
 # Delete an item
-curl -X DELETE http://127.0.0.1:${BACKEND_PORT}/api/v1/items/<id>
+curl -X DELETE http://127.0.0.1:${BACKEND_PORT:-8000}/api/v1/items/<id>
 ```
 
 ---

@@ -74,9 +74,8 @@ Pure logic tests with no external dependencies:
 **Run** (`make test` runs these with the integration and e2e layers):
 
 ```bash
-make unit-test
-# or
-pytest tests/ -v
+make unit-test                        # with the coverage gate
+pytest tests/backend/services -v      # one folder or file, without it
 ```
 
 `make unit-test` runs four test files at a time (`pytest-xdist`); the tests of one file stay in one process, in order. So a unit
@@ -314,11 +313,13 @@ their own `-m` ([Makefile](../Makefile)).
 
 ### Frontend Configs
 
-| Config | Tests Included |
-|--------|---------------|
-| `vitest.config.ts` | All tests (base) |
-| `vitest.unit.config.ts` | Unit tests only (the files its `include` lists) |
-| `vitest.integration.config.ts` | Component/integration tests (MSW, RTL) |
+| Command, in `frontend-nextjs/` | Config | Tests Included |
+|---------|--------|---------------|
+| `pnpm run test` | `vitest.config.ts` | All tests (base) |
+| `pnpm run test:unit` | `vitest.unit.config.ts` | Unit tests only (the files its `include` lists) |
+| `pnpm run test:integration` | `vitest.integration.config.ts` | Component/integration tests (MSW, RTL) |
+
+In `frontend-astro/`, `pnpm run test` runs the whole suite.
 
 ---
 

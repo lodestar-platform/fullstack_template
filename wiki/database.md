@@ -167,15 +167,40 @@ sqlalchemy.url = sqlite+aiosqlite:///./data/items.db
 
 ### Creating Migrations
 
-```bash
-# Auto-generate migration from model changes
-alembic revision --autogenerate -m "add items table"
+Write the file by hand in `src/app/backend/db/migrations/versions/`: the template has no `script.py.mako`, so `alembic revision`, with `--autogenerate` or without, fails. A new column, after `0001`:
 
-# Create empty migration
-alembic revision -m "add index on items.name"
+```python
+"""Add items.priority."""
+
+from __future__ import annotations
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "0002"
+down_revision: str | None = "0001"
+branch_labels: str | None = None
+depends_on: str | None = None
+
+
+def upgrade() -> None:
+    """Add the column; the server default keeps the previous release's inserts working."""
+    if op.get_context().dialect.name == "postgresql":  # SQLite has no such settings
+        op.execute("SET lock_timeout = '10s'")
+        op.execute("SET statement_timeout = '60s'")
+    op.add_column("items", sa.Column("priority", sa.BigInteger(), nullable=False, server_default="0"))
+
+
+def downgrade() -> None:
+    """Drop the column."""
+    op.drop_column("items", "priority")
 ```
 
+The migration lint (`bash scripts/ci/squawk.sh`, part of CI) refuses a migration after `0001` without the two timeouts, or with a 32-bit integer column.
+
 ### Running Migrations
+
+The `alembic` commands use the URL in `alembic.ini` (the SQLite file `./data/items.db`), not `DATABASE_URL`. On a fresh clone run `python -m app.backend.db.run_migrations` first: it creates `./data`.
 
 ```bash
 # Apply all pending migrations
