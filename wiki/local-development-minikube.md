@@ -199,13 +199,13 @@ step that differs by cluster** (the `:local` tag + `IfNotPresent` mean the
 kubelet reads them straight off the node daemon, no registry):
 
 ```bash
-# Build on the host daemon (both clusters):
-docker build -t backend:local  -f Dockerfile.backend  .
-docker build -t frontend:local -f Dockerfile.frontend .
-
-# Minikube: point the shell at the node daemon so builds land there directly
+# Minikube only, before the build: point the shell at the node daemon so builds land there directly
 # (if you already built on the host daemon, `minikube image load <name>:local`):
 eval "$(minikube docker-env)"
+
+# Build (both clusters):
+docker build -t backend:local  -f Dockerfile.backend  .
+docker build -t frontend:local -f Dockerfile.frontend .
 
 # kind: the node is its own container — load the images you just built into it
 kind load docker-image --name <release> backend:local
@@ -250,7 +250,7 @@ the app Secret and the `…-db-credentials` Secret from `values.local.yaml` + yo
 scripts/k8s-bootstrap.sh local | kubectl apply -f -   # the namespaces (wiki/infrastructure.md)
 helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
-  -f charts/app/values.secret.yaml \
+  -f charts/app/values.secret.yaml --set edge.mode=tunnel \
   -n <release>-local
 ```
 
@@ -471,7 +471,7 @@ port-forward, send the backend Service name instead: `--host <release>-backend` 
 
 ```bash
 curl -fsS http://localhost:8000/api/v1/health
-curl -fsS http://localhost:8000/api/v1/echo -d '{"message":"hi"}' -H 'Content-Type: application/json'
+curl -fsS http://localhost:8000/api/v1/echo -d '{"text":"hi"}' -H 'Content-Type: application/json'
 curl -fsS http://localhost:8000/api/v1/items
 ```
 
@@ -479,7 +479,7 @@ curl -fsS http://localhost:8000/api/v1/items
 
 ```bash
 make smoke-test                     # probes SMOKE_BASE_URL (default http://localhost:8000)
-make smoke-test SMOKE_BASE_URL=http://localhost:8000 -- smoke-test --format junit --out smoke.xml
+DEPLOY_ARGS="--format junit --out smoke.xml" make smoke-test SMOKE_BASE_URL=http://localhost:8000
 ```
 
 ### ③ Bash script
@@ -662,7 +662,7 @@ docker build -t waf:local -f Dockerfile.waf .
 kind load docker-image --name <release> waf:local   # kind only
 helm upgrade <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
-  -f charts/app/values.secret.yaml \
+  -f charts/app/values.secret.yaml --set edge.mode=tunnel \
   -n <release>-local --set waf.enabled=true
 helm status <release> -n <release>-local   # wait for the WAF pod READY
 ```

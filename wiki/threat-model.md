@@ -27,7 +27,7 @@ changes a boundary owns the change to this page. The design decisions behind the
 
 ## Scope
 
-In scope: the two app images and the optional WAF image, the Helm chart and the admin bootstrap, the GitHub
+In scope: the app images and the optional WAF image, the Helm chart and the admin bootstrap, the GitHub
 workflows and repository settings, the registry artifacts (images, signatures, attestations, the chart) and the
 example admission policies. Out of scope: the adopter's own business logic and identity provider, the cluster and
 cloud platform themselves (see [Assumptions](#assumptions)), and the developer's workstation. That includes the optional
@@ -195,7 +195,7 @@ The boundary between code anyone can propose and the credentials that build, sig
 |--------|--------|------------|---------------|
 | S | An image or chart that was not built here passes as ours | keyless cosign signatures by digest, with the build workflow's identity; the chart signed by its own workflow ([Verifying an image](./security.md#verifying-an-image), [Verifying the chart](./security.md#verifying-the-chart), [ADR-0024](./adr/0024-signed-chart-from-its-own-workflow.md)) | a verifier who checks the issuer but not the identity and repository claim |
 | T | A tag is moved to another image after testing | deploys by digest, checked after the deploy; admission pins tags to digests ([ADR-0020](./adr/0020-deploy-by-digest.md)) | a hand deploy by tag outside CI |
-| T | A dependency or base image is malicious or vulnerable | hashed locks, seven-day release age, Grype gate on Critical and High, licence gate, OSV and typosquat checks, Debian fixes before the base ships them ([Supply-chain security](./supply-chain-security.md), [ADR-0014](./adr/0014-debian-fixes-over-the-base.md)) | a malicious package older than seven days with no advisory yet |
+| T | A dependency or base image is malicious or vulnerable | hashed locks, seven-day release age, Grype gate, licence gate, OSV and typosquat checks, Debian fixes before the base ships them ([Supply-chain security](./supply-chain-security.md), [ADR-0014](./adr/0014-debian-fixes-over-the-base.md)) | a malicious package older than seven days with no advisory yet |
 | T | The frozen supply-chain scripts are changed in passing, altering what a release claims | the freeze rule and its recorded exceptions ([ADR-0028](./adr/0028-frozen-supply-chain-scripts.md)) | a reviewer who misses a change |
 | R | Nobody can say how an image was built | SLSA provenance and SBOM attestations pushed to the registry; SBOMs, VEX and digests on the release ([ADR-0019](./adr/0019-attestations-and-release-assets.md)) | attestations need a public repository (or `ATTESTATIONS_ENABLED`) |
 | E | A vulnerability published after release is exploited in a running image | the weekly re-scan of deployed digests and the latest release, issues with an SLA ([Vulnerability management](./vulnerability-management.md), [ADR-0037](./adr/0037-weekly-rescan-scope.md)) | older releases run elsewhere are not re-scanned; the window until the next re-scan and the fix |

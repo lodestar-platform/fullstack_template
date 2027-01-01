@@ -191,7 +191,7 @@ LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
 > parser's reason, and `status` puts `DEPLOY_REQUEST_TIMEOUT_SECONDS` on its short reads.
 >
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
-> App + db-credentials secrets render from `values.<env>.yaml`; every release
+> The app and db-credentials Secrets are the chart's (where each environment's values come from: below, `e2e.sh`); every release
 > revision creates its own migration Job (`<fullname>-migrate-r<revision>`, kept 24 hours, not a Helm hook).
 
 ### `k8s-bootstrap.sh`
@@ -271,25 +271,15 @@ hold no Secret value.
 1. Delegates the apply to `k8s-env.sh apply --env <env>` (`helm upgrade --install` against the chart).
    `k8s-env.sh` applies the bootstrap first, which creates **both** namespaces (app + `<app>-db`); the
    chart creates none.
-2. **Secrets render from the values file** — the app Secret and the `…-db-credentials` secret come from
-   `values.<env>.yaml` (dev/local defaults match the bundled Postgres init creds; `qa`/`prod` leave
-   them empty for a managed DB + sealed/ESO/SOPS). Nothing is injected by hand, nothing committed.
+2. **Secrets are rendered by the chart** — for `local`, `values.local.yaml` holds no password: pass yours with
+   `--values` (`charts/app/values.secret.yaml.example`). dev, qa and prod take the app Secret from the External
+   Secrets Operator. Nothing is injected by hand, nothing committed.
 3. Every release revision creates its own migration Job (not a Helm hook); `verify` waits for the newest one.
 4. Runs the `verify` sweep and prints a verdict summary.
 
 `render` is client-side (no cluster needed) — it asserts the **rendered chart** contains the StatefulSet,
 runs Postgres as non-root (UID 999), mounts the app Secret as files (`SECRETS_DIR`), and renders with no
 template errors. `--dry-run` prints the mutating commands and skips the live-cluster `verify`.
-
-Local-dev secret defaults (override with env vars; they match the bundled dev
-PostgreSQL init creds and what `values.<env>.yaml` supplies):
-
-| Var | Default | Secret / key |
-| --- | --- | --- |
-| `DEV_DB_USER` | `app` | db-credentials / `username` |
-| `DEV_DB_PASSWORD` | `devpassword` | db-credentials / `password` |
-| `DEV_DB_NAME` | `service_template` | db-credentials / `database` |
-| `DEV_DB_HOST` / `DEV_DB_PORT` | `<fullname>-postgresql` / `5432` | backend/migration `DB_HOST` and `DB_PORT` |
 
 ### `port-forward.sh`
 

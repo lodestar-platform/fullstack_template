@@ -27,13 +27,13 @@ Per-service Dockerfiles, buildx builds in GitHub Actions, container runtime, and
 
 ## Overview
 
-The project builds **two app images**, one per service (backend and frontend), plus an **optional WAF image** (`Dockerfile.waf`: Envoy with the Coraza Wasm, deployed only with the chart's `waf.enabled`). All three are built, scanned, signed and deployed by digest the same way. Each image contains only what it needs and starts its service directly via `CMD`. There is no `SERVICE_MODE` variable.
+[`.github/container-images.yml`](../.github/container-images.yml) lists the images the project builds: one per service (the backend, and the Next.js or static Astro frontend), plus an **optional WAF image** (`Dockerfile.waf`: Envoy with the Coraza Wasm, deployed only with the chart's `waf.enabled`). All of them are built, scanned, signed and deployed by digest the same way. Each image contains only what it needs and starts its service directly via `CMD`. There is no `SERVICE_MODE` variable.
 
 ```mermaid
 flowchart TB
     subgraph Build["Build (CI/CD)"]
-        BackendBuild["Dockerfile.backend<br/>Python 3.12"]
-        FrontendBuild["Dockerfile.frontend<br/>Node 26"]
+        BackendBuild["Dockerfile.backend<br/>Python"]
+        FrontendBuild["Dockerfile.frontend<br/>Node"]
         WafBuild["Dockerfile.waf (optional)<br/>Envoy + Coraza Wasm"]
     end
 
@@ -325,7 +325,7 @@ only the fixed version, while a scanner that reports layer by layer may still li
 
 ## Image builds in CI
 
-The release workflow builds the images (the two app images and the WAF image) with `docker/build-push-action` (buildx) on a GitHub-hosted runner, only on a push to `main` or a `v*` tag (a pull request builds locally, without pushing, to check the images). No Docker-in-Docker, no privileged runner:
+The release workflow builds the images (every one in [`.github/container-images.yml`](../.github/container-images.yml)) with `docker/build-push-action` (buildx) on a GitHub-hosted runner, only on a push to `main` or a `v*` tag (a pull request builds locally, without pushing, to check the images). No Docker-in-Docker, no privileged runner:
 
 ```mermaid
 flowchart TB
@@ -459,8 +459,8 @@ After the required gates, the shared build signs each image's index digest keyle
 certificate identity and the commands to verify an image are in
 [Verifying an image](./security.md#verifying-an-image).
 
-Signing / provenance only buy what **admission enforces**; until admission (Kyverno)
-exists, a build-time signature is assurance the runtime never checks. The hardening lint's
+Signing / provenance only buy what **admission enforces**: until a cluster admin applies the
+[example Kyverno policies](./admission-control.md), a build-time signature is assurance the runtime never checks. The hardening lint's
 `provenance` check fails if the signing and attestation steps go missing.
 
 ### Immutable Digest-Pin
@@ -469,14 +469,13 @@ exists, a build-time signature is assurance the runtime never checks. The harden
   a mutable `:latest` / `:main` tag. The `digests` job writes them as `<ID>_IMAGE_DIGEST=sha256:…`.
 - **Consuming** that digest at deploy time is the **helm** flavour's job: every deploy job pins
   `repository@sha256:…`, and `scripts/ci/deploy-verify.sh` confirms the deployed image matches the
-  captured digest. This Compose/main flavour has no deploy-time consumer, so it can instead confirm
+  captured digest. Docker Compose does not deploy by digest: there you can confirm
   a running/pulled image against the captured digest with `infra/security/verify-image-digest.sh` —
   a verification aid, not admission enforcement.
 - The OpenVEX document (the `vex` job) also pins the product by the captured digest.
 
-> **Roadmap** (not yet implemented): Kyverno admission to *enforce* the delivered
-> signatures and provenance at deploy time. See
-> [`wiki/ROADMAP-supply-chain.md`](./ROADMAP-supply-chain.md).
+> [Admission control](./admission-control.md) has example Kyverno policies that *enforce* these
+> signatures and provenance; the chart does not install them ([open points](./ROADMAP-supply-chain.md)).
 
 ---
 
@@ -512,13 +511,14 @@ The [`deploy.yml`](../.github/workflows/deploy.yml) workflow handles automated d
 
 ### Updating the Image
 
-To deploy a new image version, set the tag in the env's values file (or via `--set`) and re-apply:
+To deploy a new image version, set its digest in the env's values file (or via `--set`) and re-apply. A digest wins over
+a tag; set the tag only where no `digest` is set:
 
 ```bash
-# Via Helm --set (image tag + registry), then roll out:
+# Via Helm --set (image digest + registry), then roll out:
 helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.<environment>.yaml \
-  --set images.backend.tag=<new-tag> --set images.backend.registry=<registry> \
+  --set images.backend.digest=<sha256:...> --set images.backend.registry=<registry> \
   -n <release>-<environment>
 ```
 

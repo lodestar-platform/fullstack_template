@@ -23,7 +23,7 @@ It ensures:
 - **Consistent Architecture**: Backend (FastAPI), Frontend (Next.js 16, which serves its own static assets), and an edge in one of three modes (Gateway API, Ingress or a tunnel)
 - **Kubernetes Deployment**: Helm chart with per-env values (dev/qa/prod/local), HPA, PDB, NetworkPolicy
 - **Developer Experience**: Makefile shortcuts, run scripts, `.env` support, local K8s via kind/minikube
-- **Code Quality & Security**: Ruff, Mypy, Pytest, CodeQL, gitleaks, supply-chain (digest-pin, typosquat scan, OpenVEX, CI self-check; keyless image signing + SLSA provenance), and on `main` and `v*` tags a CycloneDX SBOM per image (Syft), a blocking vulnerability scan (Grype) and a licence check (Grant)
+- **Code Quality & Security**: Ruff, Mypy, Pytest, CodeQL, gitleaks, supply-chain (digest-pin, typosquat scan, OpenVEX, CI self-check; keyless image signing + SLSA provenance), and on `main` and `v*` tags a CycloneDX SBOM per image (Syft), a vulnerability scan (Grype) and a licence check (Grant), which block as the profile in `project.yaml` says
 - **Containerization**: Docker, Podman, buildx builds
 - **Observability**: Prometheus ServiceMonitor, structured logging, health probes
 - **Adaptation**: Script for renaming the service easily and safely with dry-run and backups
@@ -98,7 +98,9 @@ infra/adapt/adopt.sh             # write them; no file is renamed
 
 ## Running the application
 
-### A) Local development (three terminals)
+### A) Local development
+
+First, once: `make tools`, `export PATH="$PWD/.tools/bin:$PATH"`, `make python-install-dev` and `pnpm install --frozen-lockfile` in `frontend-nextjs` ([Backend and frontend setup](wiki/getting-started.md#backend-setup)).
 
 ```bash
 # Terminal 1 — Backend
@@ -107,8 +109,15 @@ infra/adapt/adopt.sh             # write them; no file is renamed
 # Terminal 2 — Frontend
 cd frontend-nextjs && pnpm run dev                  # http://127.0.0.1:${FRONTEND_PORT}/
 
-# Terminal 3 — (Optional) Docker Compose for full stack
+# Instead of terminals 1 and 2 (the same ports): the full stack in Docker Compose
 docker compose up -d                        # Includes PostgreSQL
+```
+
+With the backend up, create an item:
+
+```bash
+curl -fsS -X POST http://127.0.0.1:${BACKEND_PORT:-8000}/api/v1/items \
+  -H "Content-Type: application/json" -d '{"name": "First item"}'
 ```
 
 ### B) Local Kubernetes (kind, as CI runs it)
@@ -211,7 +220,7 @@ flowchart TB
 Defined in `.github/workflows/`; the full map is in [`wiki/ci-cd.md`](wiki/ci-cd.md).
 
 - **ci** → backend (`ruff`, `mypy`, unit on Python 3.12 and 3.13, integration, e2e), frontend (`eslint`, `prettier`, `tsc`, build, Vitest, Playwright config), chart lint, live suites, security scans, workflow hardening; the required check is **`CI OK`**; most of these checks run in the [shared CI](wiki/ci-cd.md#the-shared-ci)
-- **release** (`main` and `v*` tags only) → **buildx** build & push, immutable digest check, SBOM (Syft, CycloneDX), vulnerability scan (Grype, blocking), licence check (Grant, advisory), OpenVEX; then keyless signing and SLSA provenance attestations, by digest
+- **release** (`main` and `v*` tags only) → **buildx** build & push, immutable digest check, SBOM (Syft, CycloneDX), vulnerability scan (Grype) and licence check (Grant), which block as the profile in `project.yaml` says, OpenVEX; then keyless signing and SLSA provenance attestations, by digest
 - **deploy** → Helm `upgrade --install` by digest (`--wait-for-jobs`, so a failed migration Job fails the release) + verify + smoke test, with a rollback to the recorded revision; `deploy-ops` rolls back by hand
 - **docs-site** → the [documentation site](docs-site/README.md), built strictly and scanned with axe on pull requests, published from `main` to GitHub Pages (`https://<owner>.github.io/<repo>/`, or your custom domain)
 - **security** → CodeQL, gitleaks, dependency review, `pip-audit`, OSV-Scanner, GuardDog, Checkov, Kubescape, and a ZAP baseline (`dast`)
@@ -229,8 +238,8 @@ Beyond the built-in scanners, the pipeline hardens its own supply chain:
   [`wiki/security.md`](wiki/security.md#verifying-an-image). Example Kyverno policies make a cluster refuse
   an unsigned or unattested image: [`wiki/admission-control.md`](wiki/admission-control.md).
 - **SBOM, vulnerability and licence scans** — on `main` and `v*` tags (a pull request never pushes an image), **Syft** writes a
-  CycloneDX SBOM per image by digest, **Grype** scans it as a blocking gate (results go to code scanning) and **Grant**
-  checks its licences (advisory). A weekly re-scan covers the released images, and `devsec.sh` runs them locally; see
+  CycloneDX SBOM per image by digest, **Grype** scans it (results are artifacts of the release run) and **Grant**
+  checks its licences; whether each blocks is the profile's choice in `project.yaml`. A weekly re-scan covers the released images, and `devsec.sh` runs them locally; see
   [`wiki/supply-chain-security.md`](wiki/supply-chain-security.md).
 - **Immutable digest-pin** — the release workflow captures each built image's immutable manifest
   digest (`<ID>_IMAGE_DIGEST=sha256:…`, never a mutable `:latest` / `:main`) and verifies it against

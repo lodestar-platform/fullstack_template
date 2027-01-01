@@ -15,6 +15,7 @@ Local development workflow, Makefile commands, code quality tools, Kubernetes de
 - [Kubernetes Development](#kubernetes-development)
 - [Debugging](#debugging)
 - [Adding a New Endpoint](#adding-a-new-endpoint)
+- [Add a field](#add-a-field)
 - [Adding a New Feature Module](#adding-a-new-feature-module)
 
 ---
@@ -141,18 +142,18 @@ kind load docker-image frontend:local --name <release>
 > Deployed with the Helm chart (`charts/app/`). Namespaces are per-env
 > (`<release>-local` app + `<release>-local-db` db); the
 > [admin bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step) creates them (`k8s-env.sh apply` applies it). For
-> `local`, images are read from the node daemon (bare `:local` tags) and secrets come from
-> `values.local.yaml` — nothing is created by hand.
+> `local`, images are read from the node daemon (bare `:local` tags). `values.local.yaml` holds no password: copy
+> `charts/app/values.secret.yaml.example` to `charts/app/values.secret.yaml` (gitignored), set your values, and pass that file.
 
 ```bash
 # Deploy + verify the whole stack (secrets → apply → wait → in-cluster checks) in one command.
-./scripts/e2e.sh --env local                 # helm upgrade --install (via k8s-env.sh) then verify
+./scripts/e2e.sh --env local --values charts/app/values.secret.yaml   # helm upgrade --install (via k8s-env.sh) then verify
 ./scripts/e2e.sh verify --env local          # verify only — read-only, safe to re-run
 
 # Or the raw calls: the admin bootstrap (the namespaces; wiki/infrastructure.md), then Helm:
 scripts/k8s-bootstrap.sh local | kubectl apply -f -
 helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
-  -f charts/app/values.local.yaml -n <release>-local
+  -f charts/app/values.local.yaml -f charts/app/values.secret.yaml --set edge.mode=tunnel -n <release>-local
 ```
 
 ### Access the Service
@@ -160,10 +161,9 @@ helm upgrade --install <release> charts/app --server-side=true --force-conflicts
 ```bash
 # Port-forward to frontend
 kubectl -n <release>-local port-forward svc/<release>-frontend 3000:3000
-
-# Or access via Ingress (if DNS is configured)
-# http://<release>-dev.your-domain.example
 ```
+
+These commands render no Ingress or route locally (`edge.mode=tunnel`, which `k8s-env.sh apply` sets too): use the port-forward. With an edge of your own (`--set edge.mode=...`), the host is `edge.hosts.root` of `values.local.yaml`, `local.your-service.test`.
 
 ### Iterative Development
 
@@ -208,16 +208,16 @@ kubectl -n <release>-local port-forward svc/<release>-backend 8000:8000
 
 ```bash
 # Enable debug logging
-DEBUG=TRUE LOG_LEVEL=DEBUG python -m app.backend.main
+DEBUG=TRUE LOG_LEVEL=DEBUG ./run-backend.sh
 
 # Migrate, then serve with auto-reload (the image launcher, BACKEND_RELOAD=true)
 ./run-backend.sh
 
-# Check database connectivity
-python -c "from app.backend.db.engine import get_session; print('OK')"
+# Check database connectivity, with the backend running: {"status":"ok"} means the database answers
+curl -sS http://127.0.0.1:8000/api/v1/health
 
 # Inspect API routes
-python -c "from app.backend.main import create_app; app = create_app(); print([r.path for r in app.routes])"
+python -c "from app.backend.main import create_app; print(list(create_app().openapi()['paths']))"
 ```
 
 ### Frontend
@@ -230,7 +230,7 @@ pnpm run dev
 pnpm run typecheck
 
 # Run a single test file
-pnpm exec vitest run frontend-nextjs/lib/config.test.ts
+pnpm exec vitest run lib/config.test.ts
 
 # Run tests in watch mode
 pnpm exec vitest
@@ -274,12 +274,12 @@ router = APIRouter(prefix="/new-feature", tags=["New Feature"])
 async def list_new_features(): ...
 ```
 
-2. **Register router** in `main.py`:
+2. **Register the router**: add its module name to the version's tuple in `SUPPORTED_VERSIONS` ([`utils/versioning_api.py`](../src/app/utils/versioning_api.py)):
 
 ```python
-from .api.routers.v1 import new_feature
-
-app.include_router(new_feature.router, prefix=f"/api/{API_VERSION}")
+SUPPORTED_VERSIONS: Final[dict[str, tuple[str, ...]]] = {
+    "v1": ("health", "echo", "items", "new_feature"),
+}
 ```
 
 3. **Add schemas** in `src/app/backend/schemas/`
@@ -294,6 +294,37 @@ app.include_router(new_feature.router, prefix=f"/api/{API_VERSION}")
 3. **Create page** in `frontend-nextjs/app/your-feature/page.tsx`
 4. **Create components** in `frontend-nextjs/features/your-feature/components/`
 5. **Add tests** for components, hooks, and API functions
+
+---
+
+## Add a field
+
+The files for a new field of an item, all under `src/app/backend/`:
+
+1. `db/models.py` (the column) and `entities/item.py`.
+2. `schemas/item.py`: `ItemCreate`, `ItemUpdate` and `ItemResponse`.
+3. `repositories/item_protocol.py` and `repositories/sqlalchemy_item.py`: `create_item`, and `_to_entity` in the second.
+4. `services/item_service.py`: `create_item`, and `_WRITABLE_ITEM_FIELDS` (an update leaves out a field that is not in it).
+5. `api/routers/v1/items.py`: the create call and `_to_response`.
+
+Then:
+
+- **Migration**: written by hand, see [Creating Migrations](./database.md#creating-migrations). Set `HEAD` in `tests/integration/test_migration_round_trip.py` to its revision.
+- **Tests**: those of the item entity, schemas and service build these objects and have a fake repository; give them the field.
+- **OpenAPI snapshot and types**: with both frontends installed (`pnpm install --frozen-lockfile`), `make openapi-gen` rewrites both copies. A create field with a default is required in the generated TypeScript type, so run `pnpm run typecheck` in each frontend.
+- **What CI runs**:
+
+```bash
+make ruff-format-check ruff-lint mypy-check
+bash scripts/ci/squawk.sh
+make unit-test integration-test
+make openapi-drift-check
+git show origin/main:frontend-nextjs/lib/api/openapi.json > openapi-base.json
+bash scripts/ci/oasdiff.sh openapi-base.json frontend-nextjs/lib/api/openapi.json
+rm openapi-base.json
+```
+
+A new field in a response counts as a breaking change (the response schemas allow no other properties), so the last check fails: the pull request needs the `breaking-change` label ([API lifecycle](./api-lifecycle.md#the-policy)).
 
 ---
 

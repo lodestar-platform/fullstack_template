@@ -263,18 +263,7 @@ timestamps (`UTCDateTime`). Its columns are in [Database](./database.md#column-r
 
 ### Migrations
 
-Alembic manages schema evolution:
-
-```bash
-# Create a new migration
-alembic revision --autogenerate -m "add items table"
-
-# Apply migrations
-alembic upgrade head
-
-# Rollback one migration
-alembic downgrade -1
-```
+Alembic manages schema evolution. Writing and running a migration: [Alembic Migrations](./database.md#alembic-migrations).
 
 ---
 

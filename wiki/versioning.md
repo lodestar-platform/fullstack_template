@@ -32,7 +32,7 @@ flowchart TB
         Routes["API route prefix<br/>/api/v1/"]
     end
 
-    subgraph Image["Container Images (3)"]
+    subgraph Image["Container Images"]
         Tags["Per-service image tags<br/>1.2.3-prod-abc1234"]
         Labels["OCI labels<br/>version, revision"]
     end
@@ -45,7 +45,7 @@ flowchart TB
 
 | Version Type | Source | Example | Purpose |
 |-------------|--------|---------|---------|
-| **Package version** | Git tags via `setuptools_scm` | `1.2.3`, `0.1.0.dev4+gabc1234` | Python package, OCI labels, image tags |
+| **Package version** | Git tags via `setuptools_scm` | `1.2.3`, `1.2.4.dev4+gabc1234` | Python package, OCI labels, image tags |
 | **API version** | `API_VERSION` environment variable | `v1` | URL routing, OpenAPI docs, health endpoints |
 
 ---
@@ -65,9 +65,9 @@ version_file = "src/app/_version.py"
 | Scenario | Version |
 |----------|---------|
 | **Tagged commit** (`v1.2.3`) | `1.2.3` |
-| **Untagged commit** (4 commits after `v1.2.0`) | `1.2.0.dev4+gabc1234` |
-| **Dirty working tree** | `1.2.0.dev4+gabc1234.d20240115` |
-| **No Git history** (CI build) | Uses `SETUPTOOLS_SCM_PRETEND_VERSION` or `0.0.0.dev+g<sha>` |
+| **Untagged commit** (4 commits after `v1.2.0`) | `1.2.1.dev4+gabc1234` |
+| **Dirty working tree** | `1.2.1.dev4+gabc1234.d20240115` |
+| **No Git history** (the image build, a source archive) | the value of `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_APP_BACKEND`; without it the build stops. `Dockerfile.backend` sets it from the build argument `PKG_VERSION` (`0.0.0` by default) |
 
 ### Version File
 
@@ -140,7 +140,7 @@ The job writes these to `GITHUB_OUTPUT`; the image matrix is the script's `--mat
 
 ## Image Tagging
 
-Every image in [`.github/container-images.yml`](../.github/container-images.yml) (`backend`, `frontend`, `waf`) is tagged, nested under the repository path.
+Every image in [`.github/container-images.yml`](../.github/container-images.yml) is tagged, nested under the repository path.
 
 ### Tag Policy
 
@@ -164,8 +164,8 @@ Example: `1.2.3-prod-abc1234`
 
 ### Kubernetes Image Reference
 
-The Helm chart takes the image tag from `charts/app/values.<env>.yaml` (`images.<svc>.tag`), or via `--set images.<svc>.tag=<tag>` at deploy; the release workflow passes the
-git-derived version and pins each image by digest. The pre-Helm per-image `newTag` overlay block is gone — the `k8s/` Kustomize tree
+The Helm chart takes each image from `images.<svc>` in `charts/app/values.<env>.yaml`. A `digest` wins over a `tag`: where a values file holds a `digest` (`values.prod.yaml` holds a zero placeholder), set
+`images.<svc>.digest` at deploy, not the tag. The release workflow passes the digest of each image it built. The pre-Helm per-image `newTag` overlay block is gone — the `k8s/` Kustomize tree
 was removed. See `charts/app/values.yaml` for the authoritative schema.
 
 ---
@@ -181,9 +181,9 @@ flowchart LR
     SCM --> VersionFile["_version.py"]
     SCM --> CI["release.yml: plan"]
     CI --> BuildEnv["version + image_tag"]
-    BuildEnv --> BuildKit["Image build<br/>(3 images)"]
+    BuildEnv --> BuildKit["Image build<br/>(every listed image)"]
     BuildKit --> Labels["OCI Image Labels"]
-    BuildKit --> Tags["Docker Tags<br/>(backend, frontend, waf)"]
+    BuildKit --> Tags["Docker Tags<br/>(every listed image)"]
     BuildKit --> K8s["Kubernetes Deploy"]
     CI --> ImagePlan["image matrix"]
     ImagePlan --> BuildKit
@@ -194,10 +194,10 @@ flowchart LR
 Applied in each `Dockerfile.*` (abridged):
 
 ```dockerfile
-LABEL org.opencontainers.image.title="Your Service Name"
+LABEL org.opencontainers.image.title="Backend"
 LABEL org.opencontainers.image.version="${VERSION}"
 LABEL org.opencontainers.image.revision="${VCS_REF}"
 LABEL org.opencontainers.image.ref.name="${VCS_BRANCH}"
 LABEL org.opencontainers.image.created="${BUILD_DATE}"
-LABEL org.opencontainers.image.vendor="YourOrg"
+LABEL org.opencontainers.image.vendor="${IMAGE_VENDOR}"
 ```

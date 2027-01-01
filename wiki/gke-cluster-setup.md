@@ -1279,7 +1279,7 @@ Then list the secret in the values of each environment: `global.imagePullSecrets
 
 ### 13.5 The database's storage classes
 
-In `dev` and `qa`, the in-cluster PostgreSQL's data volume is on `standard-rwo` (GKE's balanced persistent disk, the SSD class), set as `postgresql.storage.className` in `values.dev.yaml` and `values.qa.yaml`, for the database's latency. The backup volume stays on the cluster's default class (`standard`, a hard disk), which is cheaper for the larger, rarely read volume. The chart's own default names no GKE class, so other clusters keep working.
+In `dev` and `qa`, the in-cluster PostgreSQL's data volume is on `standard-rwo` (GKE's balanced persistent disk, the SSD class), set as `postgresql.storage.className` in `values.dev.yaml` and `values.qa.yaml`, for the database's latency. The backup volume keeps the chart's default, `postgresql.backup.storage.className: standard` (on GKE a hard disk), which is cheaper for the larger, rarely read volume. The chart names that class for both volumes unless a values file says otherwise: on a cluster with no class of that name, set the value, or `""` for the cluster's default.
 
 **Changing the data volume's class on an existing environment.** A StatefulSet's volume claim template cannot change in place, so a new class needs the StatefulSet and its claim recreated:
 
@@ -1314,6 +1314,8 @@ flowchart TB
 - **Switching the store later is a values change.** [OpenBao](./security.md#openbao) and [Infisical](./security.md#infisical) are documented alternatives.
 
 ### 14.1 Install the operator from its pinned chart
+
+> **Skip this step when a GitOps tool runs the operator.** If Argo CD or a similar tool installs External Secrets on your cluster from a repository, change its version there. A second install with Helm would fight with it over the same objects. Go on with 14.2.
 
 The chart version and its checksum are pinned in `tools/pins.tsv` (`external-secrets-chart`); `scripts/tools.sh` downloads the chart, checks its sha256 and unpacks it, and installs a Helm of its own. Run it from your clone of the repository. The values ([`deploy/external-secrets/external-secrets-values.yaml`](../deploy/external-secrets/external-secrets-values.yaml)) pin the images by digest, keep the store kinds out of every namespace's `edit` and `admin` roles, and turn the `ClusterSecretStore` controller off (`processClusterStore: false`): the operator then skips any `ExternalSecret` that names a cluster-wide store, so a deployer can reach only its namespace's own store. The chart accepts `SecretStore` only.
 

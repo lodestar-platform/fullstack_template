@@ -588,6 +588,8 @@ It prints `1`.
 
 ### 8.3 Run the connector in the cluster
 
+> **Skip the `kubectl apply` commands when a GitOps tool runs the connector.** If Argo CD or a similar tool installs `cloudflared` on your cluster from a repository, what you apply by hand conflicts with it or is undone. Make the change in that repository.
+
 The connector runs as 2 replicas. With two or more nodes they spread over them, so one node going down doesn't cut the tunnel; on one node they share its fate (8.7). The connector spreads its replicas across nodes and, on a regional cluster, across zones (best effort), so a production cluster in two zones keeps a connector in each zone. It uses the `restricted` Pod Security profile, a read-only filesystem, no Kubernetes API token, the tunnel token as a mounted file and not an environment variable (cloudflared 2025.4.0 or later), a disruption budget and a PriorityClass that keeps it ahead of the app Pods on spot nodes. Its image is pinned by digest in [`deployment.yaml`](../deploy/cloudflared/deployment.yaml).
 
 The token never becomes a hand-made Kubernetes Secret. It lives in **Secret Manager** as `cloudflared-tunnel-token`, and the External Secrets Operator (installed by the GKE guide) syncs it into the Secret `tunnel-token` through the namespace's own `secret-manager` SecretStore.
@@ -919,7 +921,7 @@ The `dig` prints nothing once the record is gone. A deleted route does not alway
 Cloudflare supports each cloudflared release for one year from its release date, so check <https://github.com/cloudflare/cloudflared/releases> monthly. To upgrade, pick the release, find its digest, and change the tag and the digest of [`deployment.yaml`](../deploy/cloudflared/deployment.yaml) together (Renovate proposes it too):
 
 ```bash
-CLOUDFLARED_VERSION="2026.11.2"
+CLOUDFLARED_VERSION="<new-release>"
 docker buildx imagetools inspect "cloudflare/cloudflared:${CLOUDFLARED_VERSION}" --format '{{.Manifest.Digest}}'
 ```
 

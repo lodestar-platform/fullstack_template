@@ -203,7 +203,7 @@ Sigstore services. What covers them instead is narrower:
 | Kyverno in the cluster | 1.20.x | run the same minor as the CLI |
 
 cosign 3 writes signatures and attestations in the Sigstore bundle format, so the signing and the
-verifying side must be tested together. This pair is tested with cosign 3.1.6 and Kyverno 1.20.x;
+verifying side must be tested together. `make kind-admission-test` tests the pair in this table;
 other versions are untested here. When you bump cosign or Kyverno in `mise.toml` (and the chart row in `tools/pins.tsv`), bump the
 numbers above in the same change; a test fails if they differ.
 

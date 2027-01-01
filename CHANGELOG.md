@@ -15,7 +15,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **When adopting:** run `make docs-style-check` (needs Docker); a page of your own may need its layout repaired.
 
-- **A guide for a cluster you already have** ([wiki/bring-your-own-cluster.md](wiki/bring-your-own-cluster.md)): from a cluster that meets the requirements to an app that answers, with Argo CD in the cluster or with GitHub deploying by kubeconfig. GKE stays the only fully supported way. The DAST and WAF runbook no longer calls OpenShift the target.
+- **A guide for a cluster you already have** ([wiki/bring-your-own-cluster.md](wiki/bring-your-own-cluster.md)): from a cluster that meets the requirements to an app that answers, with Argo CD in the cluster or with GitHub deploying by kubeconfig. It also says how to turn on the chart's alerts and send them to a person (Telegram as the example). GKE stays the only fully supported way. The DAST and WAF runbook no longer calls OpenShift the target.
 
   **When adopting:** nothing to do.
 

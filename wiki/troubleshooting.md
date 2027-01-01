@@ -238,7 +238,7 @@ kubectl -n <release>-<env> logs <pod-name> --previous
 | Issue | Solution |
 |-------|----------|
 | Image doesn't exist | Build and push the image first |
-| Wrong image tag | Check the tag in `values.<env>.yaml` (or the `--set images.<svc>.tag` override) |
+| Wrong image tag or digest | Check `digest` and `tag` in `values.<env>.yaml` (or the `--set images.<svc>.…` override); a digest wins over a tag |
 | Registry auth failure | Create the pull secret with `--docker-password "$GHCR_PAT"` — **not** `--password-stdin` (that flag is `docker login`'s, not `kubectl`'s); the token also needs `read:packages` for the image's package. See [Deploying to Kubernetes](getting-started.md#deploying-to-kubernetes-production) |
 | Network issue | Check cluster DNS and registry connectivity |
 
@@ -381,9 +381,11 @@ kubectl -n <release>-<env>-db get pods
 # Check secret
 kubectl -n <release>-<env> get secret <release>-secret   # or secrets.existingSecret
 
-# Test connectivity from backend
-kubectl -n <release>-<env> exec <backend-pod> -- \
-  python -c "import asyncpg; print('OK')"
+# Test connectivity: in one terminal, forward the backend's port
+kubectl -n <release>-<env> port-forward svc/<release>-backend 8000:8000
+
+# In a second terminal: {"status":"ok"} means the database answers; otherwise "reason" says why
+curl -sS -H 'Host: <release>-backend' http://localhost:8000/api/v1/health
 ```
 
 ### HPA Not Scaling
@@ -505,7 +507,7 @@ docker compose up -d
 |-------|----------|
 | Table already exists | Check `alembic current`; may need `alembic stamp head` |
 | `/health` returns 503 `schema_missing` or `schema_behind` | The migration has not run: see [Database operations](./database.md#readiness-and-liveness) |
-| Column type mismatch | Fix model, create new migration: `alembic revision --autogenerate -m "fix"` |
+| Column type mismatch | Fix model, write a new migration ([Creating Migrations](./database.md#creating-migrations)) |
 | Foreign key error | Ensure referenced tables exist in migration order |
 
 ### SQLite Lock Issues
@@ -533,6 +535,31 @@ waits for a check that no workflow reports.
 the Actions allow-list, or the `main` ruleset still requires the removed title check.
 
 **Fix**: run `scripts/github-settings.sh` with `--apply` ([GitHub repository settings](./github-repository-settings.md)).
+
+### A pull request is red because of a vulnerable package
+
+**Symptom**: `CI OK` is red, and the job `Dependency review` of `shared / Security` names a package and an advisory in its log and in the run's summary.
+
+**Cause**: the checks are the [shared CI](./ci-cd.md#the-shared-ci)'s. The profile in [`project.yaml`](../project.yaml) says which block and from which level: the list of gates is the page "Gates" in the docs of the shared CI's repository (read it at the release that `ci.yml` calls).
+
+| Check | Blocks | From which level | Exception |
+|---|---|---|---|
+| Dependency review | the pull request, in every profile; no override lifts it | a new dependency with a `high` or `critical` advisory, or a licence outside `infra/security/grant.yaml` | none for an advisory. [`.github/dependency-review-exceptions.txt`](./supply-chain-security.md#licence-exceptions) is for licences only |
+| pip-audit, OSV-Scanner | nothing by themselves: their own job can be red while `CI OK` is green. Look before you merge: after it, Scorecard counts the same advisory on `main` | any advisory | OSV-Scanner: `exceptions.osv` in `infra/security/config.yaml` (an id and a reason, no end date) |
+| Image vulnerability scan (Grype) | the release on `main` and `v*` tags, not the pull request | the profile's level, only where a fix exists | the `ignore` list of `infra/security/grype.yaml` ([Recording a decision](./vulnerability-management.md#recording-a-decision)) |
+| Licence gate of the images (Grant) | the release, where the profile marks it as required | a licence that `grant.yaml` does not allow | `ignore-packages` in `infra/security/grant.yaml` |
+| OpenSSF Scorecard | `main`, where the profile marks it as required | every known advisory of the lock files | none: it reads no exception list |
+
+An exception lifts its own check alone, and one in `config.yaml` or for the dependency review counts after its merge. A gate that is not a floor gate (not the dependency review) can also be relaxed for at most 90 days in `.github/gate-overrides.yaml` ("Write an override" on the same page).
+
+**Fix**, the first that works:
+
+1. Upgrade: `uv lock --upgrade-package <package>` for Python, `pnpm up <package>` in the frontend's folder. A fix released less than seven days ago is held back: [Security updates younger than 7 days](./getting-started.md#security-updates-younger-than-7-days).
+2. Replace the package, or keep the version that has no advisory.
+3. For a transitive dependency whose parent asks for the old version, override it, with a comment that names the advisory: `[tool.uv] constraint-dependencies` in `pyproject.toml` (then `make lock-refresh`), or `overrides` in that frontend's `pnpm-workspace.yaml` (then `pnpm install`).
+4. Where no fixed version exists, the dependency review has no way through for a `high` advisory: do not add that version.
+
+---
 
 ### `shared / CI OK` is red
 
@@ -608,8 +635,8 @@ A slow start that is not a bug: raise `READY_WAIT_SECONDS`. No workflow passes i
 1. Read the job's log, or the artifact `release-vulnerability-<id>.<platform>`, for the advisory, the package and the fixed version.
 2. If the package comes from Debian and the distroless base has not shipped the fix yet, bump or add the entry in the Dockerfile's `ARG DEBIAN_FIXES`, following [Debian fixes the base has not shipped yet](./containerization.md#debian-fixes-the-base-has-not-shipped-yet).
 3. If it is an application dependency, bump the dependency.
-4. If the finding does not apply, add it to `infra/security/grype.yaml` with its reason, and write a VEX statement ([the release's OpenVEX](./vulnerability-management.md#the-releases-openvex)).
-5. Verify locally: `make security-tools security-build security-sbom security-vuln`.
+4. If the finding does not apply, record it in `infra/security/grype.yaml` ([Recording a decision](./vulnerability-management.md#recording-a-decision)), and write a VEX statement ([the release's OpenVEX](./vulnerability-management.md#the-releases-openvex)).
+5. Verify locally: `FAIL_LEVEL=<level> make security-tools security-build security-sbom security-vuln`, with the profile's level. Without it the local scan fails from `policy.fail_level` of `config.yaml`, which may be higher.
 
 ### Deploy Job Fails
 

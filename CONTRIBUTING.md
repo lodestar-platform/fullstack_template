@@ -197,7 +197,7 @@ After a commit that only reformats by tool merges, add its full SHA, with a comm
 
 The workflows are `ci` (the quality gate, ending in the required `CI OK` check; most of its checks are the
 [shared CI](wiki/ci-cd.md#the-shared-ci)'s), `release`
-(image build, scan and deploy), `dast`, `deploy` and `deploy-ops`.
+(image build, scan and deploy), `deploy` and `deploy-ops`.
 
 - Blocking gates: ruff, mypy, the frontend lint, format and type checks, the tests, shellcheck, the
   secret-template check, the chart lint and the workflow hardening lint.
