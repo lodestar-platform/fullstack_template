@@ -1315,6 +1315,8 @@ flowchart TB
 
 ### 14.1 Install the operator from its pinned chart
 
+> **Skip this step when a GitOps tool runs the operator.** If Argo CD or a similar tool installs External Secrets on your cluster from a repository, change its version there. A second install with Helm would fight with it over the same objects. Go on with 14.2.
+
 The chart version and its checksum are pinned in `tools/pins.tsv` (`external-secrets-chart`); `scripts/tools.sh` downloads the chart, checks its sha256 and unpacks it, and installs a Helm of its own. Run it from your clone of the repository. The values ([`deploy/external-secrets/external-secrets-values.yaml`](../deploy/external-secrets/external-secrets-values.yaml)) pin the images by digest, keep the store kinds out of every namespace's `edit` and `admin` roles, and turn the `ClusterSecretStore` controller off (`processClusterStore: false`): the operator then skips any `ExternalSecret` that names a cluster-wide store, so a deployer can reach only its namespace's own store. The chart accepts `SecretStore` only.
 
 ```bash

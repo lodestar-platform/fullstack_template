@@ -27,6 +27,11 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Security
 
+- **Fixed versions of four packages in both frontends' locks:** `ws`, `js-yaml`, `minimatch` and `@isaacs/nonrecursive-glob-match`, with ten advisories from 30 and 31 December 2026, five of them high. They come in
+  through the build and test tools. `@redocly/openapi-core` is updated with them, because its old release asks for the vulnerable `js-yaml`.
+
+  **When adopting:** take the two `pnpm-lock.yaml` files, or run `pnpm update --depth Infinity` for these packages.
+
 - **An exception for an advisory without a fix** (`GHSA-fjhj-hvgg-j937`, `otlptrace` in the Astro frontend's server): the package only starts when the server is set to send metrics or traces, and its configuration sets neither. The entry stands in `infra/security/config.yaml` and goes when a fixed version is out.
 
   **When adopting:** if you switch on metrics or traces in that server, remove the entry.
