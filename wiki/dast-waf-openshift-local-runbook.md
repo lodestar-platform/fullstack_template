@@ -34,6 +34,7 @@ In this page `<release>` is the project's release name, `name` in [`project.yaml
 ## 1. Bring up a local cluster
 
 **openshift-local (real OpenShift — recommended for final validation):**
+
 ```bash
 openshift-local setup --preset development     # first time only
 openshift-local start                            # needs nested virt + ~9GB RAM
@@ -42,6 +43,7 @@ oc login -u kubeadmin -p "$(openshift-local console --credentials | ...)"
 ```
 
 **minikube (fastest functional validation; vanilla K8s):**
+
 ```bash
 minikube start --cpus=4 --memory=6g --disk-size=40g   # or --driver=docker
 minikube addons enable ingress                          # for the Ingress-based WAF
@@ -66,6 +68,7 @@ helm status <release> -n <release>-qa          # wait for READY (migration Job +
 ```
 
 Get a reachable URL:
+
 - **minikube/kind (Ingress):** `minikube service <release>-backend -n <release>-qa --url`
   or `minikube tunnel` + the ingress host; or `kubectl port-forward
   svc/<release>-backend -n <release>-qa 8000:8000` for API-only.
@@ -73,6 +76,7 @@ Get a reachable URL:
   -n <release>-qa` then `oc get route` for the host.
 
 Smoke-check the target first:
+
 ```bash
 curl -fsS "$DAST_TARGET_URL/api/v1/health"    # or /api/openapi.json — must return 200
 ```
@@ -93,6 +97,7 @@ bash infra/security/local/scan-dast.sh "$SEC_OUTPUT_DIR" "$(pwd)"
 
 **Escalate to the "full" tier** (the point of this runbook). `scan-dast.sh` runs the baseline only; each step
 below means running ZAP yourself (its `zap-full-scan.py` or `zap-api-scan.py`, from the same pinned image):
+
 - **Active scan:** `zap-full-scan.py` (slower, deeper).
 - **OpenAPI-driven (critical for a FastAPI JSON API):** point ZAP at
   `/api/openapi.json` / import the OpenAPI definition so it exercises real endpoints
@@ -128,6 +133,7 @@ helm status <release> -n <release>-qa        # wait for the WAF pod to be READY
 > [Containerization, Dockerfile.waf](./containerization.md#dockerfilewaf).
 
 **Prove it (the CI-able "does the WAF work" check):**
+
 ```bash
 # ① malicious → expect blocked (403 / WAF response)
 curl -s -o /dev/null -w "%{http_code}\n" \
@@ -138,6 +144,7 @@ curl -s -o /dev/null -w "%{http_code}\n" \
 # ② legitimate → expect normal (200)
 curl -s -o /dev/null -w "%{http_code}\n" "$DAST_TARGET_URL/api/v1/health"
 ```
+
 Malicious → `403` (blocked); legit → `200` (passed). If malicious slips through
 (200), the rule-set isn't engaged — check the WAF pod logs and that traffic
 routes *through* it (the Ingress API paths point at `<name>-waf` when `waf.enabled`,
@@ -155,6 +162,7 @@ via the `chart.apiBackendService` swap).
 ## 5. (Optional) Runtime security add-ons
 
 Only once DAST + WAF are stable:
+
 - **Kyverno** (admission): `helm install kyverno kyverno/kyverno` — enforce
   no-`latest`, allowed registries, `runAsNonRoot`, drop caps. The repository's example image
   policies and their test: [Admission control](./admission-control.md).

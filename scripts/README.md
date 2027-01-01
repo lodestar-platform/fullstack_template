@@ -117,6 +117,7 @@ services:
 ## The scripts
 
 ### `rebuild-and-roll.sh`
+
 The core deploy loop. For every service in `services.yaml`: **build** the image
 into the node daemon → **verify** the fix is baked in → **rollout restart** the
 workload → **health-check** a fresh pod from inside. A failure on one service is
@@ -151,6 +152,7 @@ left out. The names in `services.yaml` reach kubectl as arguments, never through
 chart's values file (`values.<env>.yaml`). Explicit `--namespace` / `--tag` still win.
 
 ### `cluster-check.sh`
+
 One line for each row of [What a cluster must offer](../wiki/cluster-requirements.md), for the current
 context: `ok`, `missing` or `not tested`. It only reads. `probe` asks first, tries the network rules with
 two Pods in a namespace of its own, removes it, and prints the same table. Exit 0 only when every needed
@@ -162,6 +164,7 @@ row is `ok`.
 ```
 
 ### `k8s-env.sh`
+
 Lifecycle for a whole environment — one command instead of a runbook's worth of
 `kubectl`. `apply` first applies the admin bootstrap ([`k8s-bootstrap.sh`](#k8s-bootstrapsh): both
 namespaces, quota, LimitRange, deployer RBAC; it needs admin rights), then runs `helm upgrade --install`
@@ -186,12 +189,13 @@ LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
 > `--values` instead, for example `sops exec-file FILE 'scripts/k8s-env.sh apply --env dev --values {}'`.
 > The banner and the `delete` question name the kube context. A `services.yaml` that cannot be read is an error with the
 > parser's reason, and `status` puts `DEPLOY_REQUEST_TIMEOUT_SECONDS` on its short reads.
-
+>
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
 > App + db-credentials secrets render from `values.<env>.yaml`; every release
 > revision creates its own migration Job (`<fullname>-migrate-r<revision>`, kept 24 hours, not a Helm hook).
 
 ### `k8s-bootstrap.sh`
+
 Renders the **one-time admin bootstrap** of one environment to stdout and never contacts a cluster: the
 app namespace (and, with the in-cluster database, the `-db` one) on the restricted Pod Security profile,
 the app namespace's ResourceQuota and LimitRange, and in each namespace a `default-deny` NetworkPolicy
@@ -209,6 +213,7 @@ banner and step table on stderr (a `--chart-set` value shows as `KEY=***`), and 
 ```
 
 ### `kind-up.sh` and `kind-deploy.sh`
+
 `kind-up.sh` creates, reuses or (`--delete`) deletes the local kind cluster **`fst`**, always with
 `--name fst` and the kubeconfig `.local/kind/kubeconfig`, on a node image pinned in
 `tools/kind-nodes.tsv` (`--node floor|newest`). `kind-deploy.sh` is the kind job's sequence, the one CI
@@ -225,6 +230,7 @@ make kind-up && make kind-deploy KIND_BASE=origin/main && make kind-down   # KIN
 ```
 
 ### `e2e.sh`
+
 The **"did the whole thing actually come up correctly?"** gate — one command that
 stands up the environment *and* proves it is healthy in-cluster, instead of pasting
 a dozen `kubectl` diagnostics. It answers what `k8s-env.sh apply` (only waits for
@@ -286,6 +292,7 @@ PostgreSQL init creds and what `values.<env>.yaml` supplies):
 | `DEV_DB_HOST` / `DEV_DB_PORT` | `<fullname>-postgresql` / `5432` | backend/migration `DB_HOST` and `DB_PORT` |
 
 ### `port-forward.sh`
+
 Opens `kubectl port-forward` tunnels to every service and **kills them all on
 exit / Ctrl-C** — no orphaned forwards holding a local port. Waits for each
 tunnel to accept connections before returning (so a follow-on script doesn't
@@ -302,6 +309,7 @@ own error line, stops the tunnels already started and exits 1
 ```
 
 ### `logs.sh`
+
 Aggregate the last N lines of every service (each line prefixed with the service
 key), or `-f` to live-tail them all concurrently in one stream.
 
@@ -312,6 +320,7 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ```
 
 ### `secrets.sh`
+
 Create a `generic` Secret, or change and add keys in it, from a `.env` or
 `--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
 one. Nothing of a value is shown (a key reads `KEY -> ****`) and values reach kubectl on
@@ -343,6 +352,7 @@ LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev
 ```
 
 ### `db-backup.sh`
+
 Takes an on-demand PostgreSQL backup the way the scheduled CronJob does, then
 copies the dump off the backup PVC. Since `kubectl cp` can't reach a *completed*
 pod, it attaches a short-lived "fetch" pod to the same PVC, copies the file, and
@@ -378,6 +388,7 @@ Ctrl-C (exit 130) and TERM (exit 143) run the normal clean-up (`--no-cleanup` ke
 and remove the temporary copy of a dump.
 
 ### `smoke-test.sh`
+
 Exercises the live HTTP surface like a real client and reports pass/fail per
 check — the "did it actually deploy and is it serving?" gate. Emits text, JSON,
 or JUnit (for CI). Exit code is non-zero on any failure. `-t SECS` limits each request, for the
@@ -406,6 +417,7 @@ and the report names curl's own exit code and message (`curl exit 7: Failed to c
 status. Quotes, `<`, `&` and control characters in a response are escaped in the JSON and JUnit reports.
 
 ### `certs-local.sh`
+
 Gives the local stack real HTTPS using a cert-manager `selfsigned`
 ClusterIssuer that the script renders itself. Applies the issuer, reads the **chart's `values.<env>.yaml`** Ingress
 TLS `secretName` + hosts, creates a matching Certificate, and waits for the secret.

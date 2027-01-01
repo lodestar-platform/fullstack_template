@@ -204,6 +204,7 @@ UNSAFE_ENV=(
 NO_TABLE=(
   "changes|answered by scripts/ci/changes.sh, not run"
   "renovate|starts the Renovate container (Docker)"
+  "docs-style|starts the markdownlint container (Docker)"
   "images|builds the images with Docker"
   "kind|runs a kind cluster (Docker)"
   "local-loop|runs a kind cluster (Docker)"

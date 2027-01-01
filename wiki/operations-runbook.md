@@ -199,8 +199,6 @@ helm get manifest <release> -n <release>-<environment> --revision <revision> \
   | kubectl -n <release>-<environment> apply -l app.kubernetes.io/component=migration -f -
 ```
 
-
-
 **First install failed?** Helm uninstalls a failed first install, so the retry is revision 1 again and renders
 the same Job name; Helm would adopt the kept, Failed Job and the retry would fail at once. `deploy-env.sh` deletes
 this release's Failed migration Jobs before a first install. By hand:

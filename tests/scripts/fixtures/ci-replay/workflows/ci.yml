@@ -119,6 +119,21 @@ jobs:
           RENOVATE_GITHUB_COM_TOKEN: ${{ github.token }}
         run: PATH="$PWD/.tools/bin:$PATH" bash scripts/ci/retry.sh 2 30 300 bash scripts/renovate-local.sh dry-run --include 'Dockerfile.*' --strict
 
+  # How the Markdown pages are written: markdownlint in a container pinned by digest (Makefile, .markdownlint-cli2.jsonc).
+  docs-style:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
+    name: Page style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Markdown style
+        run: make docs-style-check
+
   # Always runs (no paths gate): lints and renders the chart for every values file.
   chart:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
@@ -557,7 +572,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: ${{ always() && !(github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.base.ref == github.event.repository.default_branch) }}
-    needs: [changes, chart, backend, frontend, frontend-astro, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site, renovate, local-loop]
+    needs: [changes, chart, backend, frontend, frontend-astro, live, security, repo, hadolint, api-compat, workflows, adopted, pins, image-plan, images, kind, docs-site, renovate, docs-style, local-loop]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

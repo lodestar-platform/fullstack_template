@@ -62,6 +62,7 @@ The scope is `RUFF_PATHS` in the [Makefile](../Makefile). CI, `make check` and t
 the target version, the selected rules, the ignore list and the per-file ignores.
 
 **Rules**:
+
 - `ALL` — All Ruff rules enabled
 - Ignored: docstrings (`D`), TODOs (`TD`), and a few specific rules
 - Tests: relaxed rules for assertions and private access
@@ -80,6 +81,7 @@ the target version, the selected rules, the ignore list and the per-file ignores
 search path, so a bare `mypy` checks the configured files.
 
 **Strict mode** enables:
+
 - `warn_unused_configs`
 - `warn_redundant_casts`
 - `warn_unused_ignores`
@@ -105,6 +107,7 @@ ESLint 10 removed the deprecated rule-context methods (`context.getFilename()`, 
 | `pnpm run lint-fix` | Auto-fix errors |
 
 **Plugins**:
+
 - `@typescript-eslint` — TypeScript rules
 - `eslint-plugin-react` — React rules
 - `eslint-plugin-react-hooks` — Hooks rules
@@ -131,6 +134,7 @@ ESLint 10 removed the deprecated rule-context methods (`context.getFilename()`, 
 | `pnpm run typecheck` | Run TypeScript compiler (no emit) |
 
 **Configuration** (`tsconfig.json`):
+
 - `strict: true` — Full strict mode
 - `exactOptionalPropertyTypes: true` — Distinguish `undefined` from missing
 - `noUncheckedIndexedAccess: true` — Index access returns `T | undefined`
@@ -168,6 +172,39 @@ ESLint 10 removed the deprecated rule-context methods (`context.getFilename()`, 
 [The shared CI](./ci-cd.md#the-shared-ci) runs `make ruff-format-check`, `make ruff-lint`, `make mypy-check`, `make env-docs-check` and squawk, and for each
 frontend `pnpm run lint` (0 warnings), `pnpm run format-check` and `pnpm run typecheck`, beside the build, the tests
 and the OpenAPI drift check. All of them are **blocking**, behind `CI OK` ([CI/CD](./ci-cd.md#advisory-vs-blocking)).
+
+### Gates and their CI jobs
+
+**Backend (from repo root):**
+
+| Gate | Command | CI job |
+|---|---|---|
+| Commit gate (dry, read-only) | `make check` | — (local only) |
+| Git hooks (all files) | `make hooks-run` | the shared CI runs the same tools |
+| Format (ruff) | `make ruff-format-check` | shared CI / `lint` |
+| Lint (ruff) | `make ruff-lint` | shared CI / `lint` |
+| Type check (mypy) | `make mypy-check` | shared CI / `lint` |
+| Unit tests | `make unit-test` | shared CI / `unit` |
+| Integration | `make integration-test` | shared CI / `integration` |
+| E2E | `make e2e-test` | shared CI / `e2e` |
+| Live | `make live-test` | shared CI / `live` |
+| Coverage (≥85%) | `make unit-test` | coverage in shared CI / `unit` |
+| Shell lint | `make shell-lint` | shared CI / `shell-policy-tests` |
+| Doc links (offline) | `make docs-links` | shared CI / `docs-site` |
+
+**Frontend (from `frontend-nextjs/`):**
+
+| Gate | Command | CI job |
+|---|---|---|
+| Format (prettier) | `pnpm run format-check` | shared CI / `prettier` |
+| Lint (eslint) | `pnpm run lint` | shared CI / `eslint` |
+| Type check (tsc) | `pnpm run typecheck` | shared CI / `type-check` |
+| Unit (vitest) | `pnpm run test` | shared CI / `unit` |
+| Build (Next.js) | `pnpm run build` | shared CI / `build` |
+
+The static frontend has the same gates: run the same commands from `frontend-astro/`; the shared CI runs them there too.
+
+Real browser E2E runs in the shared CI's live suite.
 
 ---
 

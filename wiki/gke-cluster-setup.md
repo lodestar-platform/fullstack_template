@@ -57,6 +57,7 @@ The cluster is a Standard one, in one zone:
 - **The nodes run as `gke-nodes`,** a service account that can write logs and metrics and pull from the registry, and nothing else.
 
 **Why this design:**
+
 - **No stored credentials.** Nothing long-lived can leak: GitHub proves who it is on every run, and the token expires within the hour.
 - **Least privilege.** The nodes and the pipeline each get their own identity, with only the rights they need.
 - **Private nodes.** Nothing on the internet can reach a node directly.
@@ -141,6 +142,7 @@ EOF
 ```
 
 Now open the file `GKE_SETUP_FILE` names in an editor and replace the three `your-` placeholders:
+
 - `GCP_PROJECT_ID`: 6 to 30 lowercase letters, digits and hyphens, unique across all of Google Cloud, and impossible to change later. If you already have a project, `gcloud projects list` shows its ID, and 3.2 is skipped.
 - `BILLING_ACCOUNT_ID`: filled in at 3.2, once you can list your billing accounts.
 - `GH_OWNER`: your GitHub user name, or your organisation. Everything in 11 to 14 acts on `GH_REPO`, so a placeholder left here fails far from its cause.
@@ -263,6 +265,7 @@ This prints `7`.
 > **Managed as code.** You can do this by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild.
 
 A dedicated network keeps the cluster isolated from anything else in the project. The nodes have no public IP addresses, so they need two things:
+
 - **Private Google Access,** to reach Google services such as Artifact Registry;
 - **Cloud NAT,** to pull public images, for example from Docker Hub.
 
@@ -429,6 +432,7 @@ gcloud container clusters describe "${CLUSTER}" --location="${ZONE}" --format="y
 ```
 
 Expected:
+
 - `status: RUNNING`;
 - `channel: STABLE`;
 - `workloadPool: <project>.svc.id.goog`;
@@ -488,6 +492,7 @@ kubectl delete namespace np-test
 ```
 
 **Check:**
+
 - **Probe A,** with no policy, prints `<title>Welcome to nginx!</title>`.
 - **Probe B,** after the deny-all policy, times out and prints a non-zero `exit=`.
 - **If the `web` Pod is stuck in `ImagePullBackOff`,** Cloud NAT isn't working. See [Troubleshooting](#17-troubleshooting).
@@ -530,6 +535,7 @@ The chart's `gateway` mode renders `HTTPRoute`s and expects a Gateway you run.
              selector:
                matchLabels: {tier: app-ns}
    ```
+
 2. **Point the chart at it.** Set `edge.gateway.parentRefs` to that Gateway's name and namespace; the
    placeholder `your-gateway` must not reach production.
 3. **Turn on the GKE policies.** Set `edge.gateway.gke.enabled: true`. GKE does not read readiness
@@ -551,6 +557,7 @@ In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-th
 > **Managed as code.** You can do this by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild. **Optional, and not wired up yet:** the template pushes to GHCR. No workflow reads `vars.IMAGE_REGISTRY`, and the provider condition of 12.2 admits no image-pushing workflow, so nothing can push to Artifact Registry today. Skip this section unless you plan ahead.
 
 The template's default registry is GHCR (`ghcr.io`), which needs no setup here. Create Artifact Registry only if you choose it instead. It then sits in the same project and region as the cluster.
+
 - **Pushing:** CI pushes with its keyless identity.
 - **Pulling:** the nodes pull through Private Google Access, with no pull secrets. This holds for Artifact Registry only. Private GHCR images need an image pull secret in each app namespace ([13.4](#134-an-image-pull-secret-for-private-ghcr-images)).
 - **Immutable tags:** a tag can never be moved to another image. A deployed tag always means the same bytes.
@@ -644,6 +651,7 @@ In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-th
 > **Do now** for 12.1. **Managed as code** for 12.2 and 12.3 (the pool, the provider and the deployers): you can do it by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild. A single `gh-deployer` made by hand must be replaced, not imported, and a deleted pool's name stays reserved for 30 days.
 
 GitHub signs a short-lived token for each workflow run. Google accepts it only if all three of these hold:
+
 - the repository owner's **numeric ID** matches, which survives renames and can't be reused by someone else;
 - the **repository ID** matches, so a deleted and re-created repository of the same name is a stranger;
 - the running workflow file is `deploy.yml` or `deploy-ops.yml` of this repository, on `main` or a `v*` tag (`job_workflow_ref`).
@@ -1145,6 +1153,7 @@ In a new terminal, run the [load block](#9-connect-from-your-laptop-and-prove-th
 > **After the first push:** `scripts/github-settings.sh --vars-file <file>` can set the variables of 13.1 (it never sets a secret), or set them by hand; then the `check` run of 13.3. Create the pull secret of 13.4 by hand.
 
 This proves the identity chain, from GitHub to the cluster:
+
 - GitHub can log in to Google with no secret;
 - it can reach the cluster through the DNS-based endpoint;
 - it shows what the deployer may do in the namespace.
@@ -1154,6 +1163,7 @@ This proves the identity chain, from GitHub to the cluster:
 The one table of every variable and secret, with its scope, is in [Platform Setup: variables and secrets](./platform-setup.md#variables-and-secrets). It is the single source; this guide doesn't repeat it.
 
 For the cluster, set these in GitHub, **per environment** (**Settings → Environments → `<env>` → Environment variables**):
+
 - `GCP_WIF_PROVIDER`: the same value in all three;
 - `GCP_DEPLOYER_SA`: `gh-deployer-<env>@<GCP_PROJECT_ID>.iam.gserviceaccount.com`, **different** in each;
 - `GCP_PROJECT_ID`, `GKE_CLUSTER` and `GKE_LOCATION`: set once as repository variables, and override per environment only if an environment uses another cluster, or another project ([2.4](#24-production-in-its-own-project): then `GCP_WIF_PROVIDER` and `GCP_DEPLOYER_SA` differ for that environment too).
@@ -1238,6 +1248,7 @@ There is no separate check workflow. The `check` operation of `deploy-ops.yml` d
 Run it from **Actions → Deploy operations → Run workflow**, with `operation: check` and the environment. For `prod`, run it from a `v*` tag ref (the environment's branch policy refuses `main`); its first `check` therefore waits for the first `v*` tag that contains the operation, with `DEPLOY_ENABLED` still unset.
 
 **Check:** the run is green, and its log shows:
+
 - a server version from `kubectl version`;
 - a short `can-i --list` for the namespace: the default rights every authenticated user has, possibly with a "may be incomplete" warning. Before the namespace and RBAC bootstrap the deployer has no rights of its own in that namespace, so a short list is expected, and the run is still green. A server version plus that list prove the identity chain.
 
@@ -1296,6 +1307,7 @@ flowchart TB
 ```
 
 **Why this design:**
+
 - **An environment reads only its own secrets.** Each namespace has its own store and its own identity, and IAM grants that identity Secret Accessor only on secret names that start with `<service>-<env>-`. A dev `ExternalSecret` that names a production secret is refused by Google, whatever it asks for.
 - **No Google service account and no key.** The pinned operator supports a Kubernetes service account as an IAM principal directly ([External Secrets: Google Secret Manager](https://external-secrets.io/latest/provider/google-secrets-manager/), "Using a Kubernetes service account as a GCP IAM principal"), so the namespace's own identity is the one IAM checks: no service account to impersonate, no annotation to link them, and nothing a key could be made for.
 - **The deployer can't change what a store reads.** It may create and update `ExternalSecret`s in its namespaces, never a `SecretStore` or a `ClusterSecretStore` ([Infrastructure: namespace bootstrap](./infrastructure.md#namespace-bootstrap-one-time-admin-step)).

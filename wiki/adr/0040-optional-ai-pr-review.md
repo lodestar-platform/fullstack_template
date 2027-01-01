@@ -18,6 +18,7 @@ injection), sends code to a model provider, and costs money per run.
 
 [`pr-agent.yml`](../../.github/workflows/pr-agent.yml) runs PR-Agent as an optional reviewer, **off by default** (a repository variable turns it on) and
 **advisory only**: never a required check, never approving or resolving threads. Its trust model:
+
 - `pull_request` for same-repository pull requests only (forks skipped with a notice), never `pull_request_target`;
   slash commands only from owners, members and collaborators, bots ignored, and only on same-repository pull
   requests; a `gate` job with no secret decides, and only then does the job with the key run;

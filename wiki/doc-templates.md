@@ -4,27 +4,27 @@ This page defines the docstring convention for **the Fullstack template** (the `
 
 > **Scope & Intent**
 >
-> *   Prioritize **public API**: re-exports, `__init__.py` indexes, HTTP route modules, services, schemas.
-> *   Internal helpers may use **reduced docstrings** (summary-only or summary + brief Notes).
-> *   Prefer **type hints** in signatures; repeat types in docstrings only when it improves clarity.
+> * Prioritize **public API**: re-exports, `__init__.py` indexes, HTTP route modules, services, schemas.
+> * Internal helpers may use **reduced docstrings** (summary-only or summary + brief Notes).
+> * Prefer **type hints** in signatures; repeat types in docstrings only when it improves clarity.
 
 ***
 
 ## 0) General Principles
 
-*   **Summary line**: first line is one concise sentence in **imperative mood** (“Return…”, “Create…”).
-*   **Consistency**: use the reST-style underlined section headings shown here for richer docs; plain prose summaries are fine everywhere.
-*   **Section order** (when applicable):  
+* **Summary line**: first line is one concise sentence in **imperative mood** (“Return…”, “Create…”).
+* **Consistency**: use the reST-style underlined section headings shown here for richer docs; plain prose summaries are fine everywhere.
+* **Section order** (when applicable):  
     **Summary → Extended Summary → Parameters → Returns/Yields → Raises →**  
     **(Optional: Examples / Notes / Side Effects / Concurrency / Security / Performance / See Also).**
-*   **Doctest-friendly** examples: prefer runnable snippets users can copy/paste.
-*   **Avoid redundancy**:
-    *   Don't restate defaults shown in the signature unless it clarifies behavior.
-    *   Don't duplicate per-function details in the module docstring.
-*   **Document behavior & contracts**, *not* implementation details likely to change.
-*   **Public vs internal**:
-    *   Public API (re-exports and endpoint handlers): full templates.
-    *   Private helpers (`_name`): one-liner summary + concise Notes is fine.
+* **Doctest-friendly** examples: prefer runnable snippets users can copy/paste.
+* **Avoid redundancy**:
+  * Don't restate defaults shown in the signature unless it clarifies behavior.
+  * Don't duplicate per-function details in the module docstring.
+* **Document behavior & contracts**, *not* implementation details likely to change.
+* **Public vs internal**:
+  * Public API (re-exports and endpoint handlers): full templates.
+  * Private helpers (`_name`): one-liner summary + concise Notes is fine.
 
 ***
 
@@ -35,62 +35,35 @@ This page defines the docstring convention for **the Fullstack template** (the `
 
 ```python
 """
-<Short summary of the module.>
+Manage item endpoints.
 
 Responsibilities
 ----------------
-- <Responsibility 1>
-- <Responsibility 2>
+- Wire HTTP schemas to the item service.
 
 Public API
 ----------
-- `<function_or_class>`: <short description>
-- `<endpoint_or_router>`: <short description>
-
-API Contract (Optional, for HTTP route modules)
------------------------------------------------
-- <Shared semantics for this route group: status codes, headers, timeouts, auth>
-
-Response Models (Optional, for HTTP route modules)
---------------------------------------------------
-- ``<ModelName>`— <when it is returned and why>
-- ``<ModelName>`— <when it is returned and why>
+- `router`: the `/items` endpoints.
 
 Operational
 -----------
-- Concurrency: <threading/async/background tasks summary>
-- Timeouts: <module-wide policy if applicable>
-- Logging: <levels / structured logging / PII redaction>
-- I/O: <network/disk usage if relevant>
+- Concurrency: stateless; the session comes from a dependency.
+- I/O: database, through the service.
 
 Usage
 -----
-    from <package>.<module> import <symbol>
-    <symbol>(...)
-
-Notes
------
-- <Important caveats, cross-cutting concerns, or migration notes>
-
-Security Considerations (Optional)
-----------------------------------
-- <Threat model assumptions; input validation; secrets handling>
-
-Performance Notes (Optional)
-----------------------------
-- <Complexity; caching; batching; parallelism>
-
-See Also (Optional)
--------------------
-- <related_module_or_function>: <one-line purpose>
+    from app.backend.api.routers.v1 import items
+    app.include_router(items.router)
 """
 ```
 
-**When to include optional module sections**
+Under *Operational*, say what applies: concurrency (threading, async, background tasks), module-wide timeouts, logging (levels, structure, PII redaction) and network or disk I/O.
 
-*   **API Contract** & **Response Models** → only for HTTP route modules.
-*   **Security** → modules handling secrets/tokens/untrusted input.
-*   **Performance** → modules doing heavy I/O, parsing, or concurrency.
+**When to include optional module sections:**
+
+* **API Contract** & **Response Models** → only for HTTP route modules.
+* **Security** → modules handling secrets/tokens/untrusted input.
+* **Performance** → modules doing heavy I/O, parsing, or concurrency.
 
 ***
 
@@ -100,39 +73,22 @@ Use this to explain what the **package** exposes and to maintain explicit re-exp
 
 ```python
 """
-<Package short summary (imperative; one sentence).>
-
-Responsibilities
-----------------
-- <Responsibility 1>
-- <Responsibility 2>
+Expose the item use cases.
 
 Public API
 ----------
 Re-exported for convenience (import from this package instead of submodules):
-- ``<SymbolName>`— <short description>
-- ``<SymbolName>`— <short description>
-
-Usage
------
-    from <root_pkg>.<this_pkg> import <SymbolName>
-    <SymbolName>(...)
-
-Notes
------
-- Keep ``__all__`aligned with *Public API*; avoid re-exporting unstable internals.
+- ``ItemService``: list, get, create, update and delete items.
 """
-```
 
-```python
-# __init__.py skeleton
 from __future__ import annotations
 
-# from .<module> import <SymbolName>
-__all__: list[str] = [
-    # "<SymbolName>",
-]
+from app.backend.services.item_service import ItemService
+
+__all__: list[str] = ["ItemService"]
 ```
+
+Keep ``__all__`` aligned with *Public API*; avoid re-exporting unstable internals.
 
 ***
 
@@ -142,49 +98,19 @@ __all__: list[str] = [
 **Goal**: purpose, usage, key attributes; document `__init__` parameters if meaningful.
 
 ```python
-class ClassName:
+class ItemService:
     """
-    <One-sentence summary of the class purpose.>
+    Coordinate the item use cases.
 
-    Extended Summary
-    ----------------
-    - <Key responsibility or design intent>
-    - <Lifecycle or usage constraints>
-
-    Parameters (Include if __init__ has meaningful arguments)
-    ---------------------------------------------------------
-    param1 : Type
-        Description.
-    param2 : Type, optional
-        Description; default behavior if omitted.
+    Parameters
+    ----------
+    repo : ItemRepository
+        Data access interface.
 
     Attributes
     ----------
-    attr_name : Type
-        Description and invariants.
-    attr_name : Type
-        Description and invariants.
-
-    Concurrency (Optional)
-    ----------------------
-    - <Thread/async safety; shareability across tasks/threads>
-
-    Side Effects (Optional)
-    -----------------------
-    - <External writes, background tasks, logging>
-
-    Security Considerations (Optional)
-    ----------------------------------
-    - <Sensitive fields, sanitization, PII concerns>
-
-    Performance Notes (Optional)
-    ----------------------------
-    - <Cost characteristics, caching, batching>
-
-    Examples
-    --------
-    >>> obj = ClassName(...)
-    >>> obj.method(...)
+    repo : ItemRepository
+        The repository every method uses.
     """
 ```
 
@@ -196,61 +122,40 @@ class ClassName:
 **Goal**: behavior, inputs/outputs, failure modes, important side effects/contracts.
 
 ```python
-def function_name(arg1: Type, arg2: Type = default) -> ReturnType:
+def parse_port(value: str, default: int = 8000) -> int:
     """
-    <Summary of what this function does.>
+    Return the port number in ``value``.
 
     Parameters
     ----------
-    arg1 : Type
-        Description.
-    arg2 : Type, optional
-        Description; defaults to <default> (only if it clarifies behavior).
+    value : str
+        Text from the environment; may be empty.
+    default : int, optional
+        Returned for empty text.
 
     Returns
     -------
-    ReturnType
-        Description of the returned value and invariants.
+    int
+        A port from 1 to 65535.
 
     Raises
     ------
-    ExceptionType
-        Condition that triggers this exception.
-
-    Side Effects (Optional)
-    -----------------------
-    - <Writes to store / disk / network; logging; background tasks>
-
-    Concurrency (Optional)
-    ----------------------
-    - <Thread-safety; reentrancy; caller requirements (e.g., must be awaited)>
-
-    Security Considerations (Optional)
-    ----------------------------------
-    - <Input validation expectations; sanitization; secrets handling>
-
-    Performance Notes (Optional)
-    ----------------------------
-    - <Complexity; batching; caching implications>
+    ValueError
+        If the text is not a port number.
 
     Examples
     --------
-    >>> function_name(example)
-    expected_output
-
-    Notes
-    -----
-    - Additional details for edge cases or design choices.
-    - related_function : Brief description
+    >>> parse_port("80")
+    80
     """
 ```
 
-**When to add optional sections**
+**When to add optional sections:**
 
-*   **Side Effects** → I/O, logging, mutations, spawning tasks.
-*   **Concurrency** → async-only usage, locking, non-thread-safe code.
-*   **Security** → user input, URLs/HTML, credentials.
-*   **Performance** → hot paths, N×M loops, heavy calls.
+* **Side Effects** → I/O, logging, mutations, spawning tasks.
+* **Concurrency** → async-only usage, locking, non-thread-safe code.
+* **Security** → user input, URLs/HTML, credentials.
+* **Performance** → hot paths, N×M loops, heavy calls.
 
 ***
 
@@ -259,38 +164,19 @@ def function_name(arg1: Type, arg2: Type = default) -> ReturnType:
 Highlight **cancellation** and **timeout** behavior.
 
 ```python
-async def async_function(...):
+async def fetch_keys(url: str) -> dict[str, str]:
     """
-    <Short summary of what this async function does.>
+    Fetch the signing keys.
 
     Cancellation & Timeouts
     -----------------------
     - Cancellation-aware; propagates `asyncio.CancelledError`.
-    - <If applicable> Wrapped by `asyncio.wait_for` with a <computed/fixed> timeout.
-    - <If applicable> Uses cooperative cancellation via an event/token.
-
-    Parameters
-    ----------
-    ...
-
-    Returns
-    -------
-    ...
+    - Wrapped by `asyncio.wait_for` with a fixed timeout.
 
     Raises
     ------
-    asyncio.CancelledError
-        If cancelled.
     TimeoutError
-        If an internal `wait_for` times out (when applicable).
-
-    Side Effects (Optional)
-    -----------------------
-    - <I/O, logging, mutations, task scheduling>
-
-    Concurrency (Optional)
-    ----------------------
-    - <Caller expectations; shared-resource access>
+        If the internal `wait_for` times out.
     """
 ```
 
@@ -301,23 +187,14 @@ async def async_function(...):
 Use `Yields` instead of `Returns`.
 
 ```python
-def generator_function(...) -> Iterator[Type]:
+def pages(total: int, size: int) -> Iterator[range]:
     """
-    <Short summary of what this generator yields.>
+    Split ``total`` rows into pages.
 
     Yields
     ------
-    Type
-        Description of each yielded element.
-
-    Raises (Optional)
-    -----------------
-    ExceptionType
-        If <condition> during iteration.
-
-    Notes (Optional)
-    ----------------
-    - <Back-pressure behavior; buffering; resource ownership>
+    range
+        The row numbers of one page.
     """
 ```
 
@@ -328,28 +205,14 @@ def generator_function(...) -> Iterator[Type]:
 Document **enter/exit semantics** and resource ownership.
 
 ```python
-class ContextManager:
+class Lease:
     """
-    <Purpose and the resource it manages.>
+    Hold a lock for the length of a block.
 
     Enter/Exit Semantics
     --------------------
-    - `__enter__`: <what is returned; resource state>
-    - `__exit__`: <what is cleaned up; exception handling guarantees>
-
-    Parameters (Optional)
-    ---------------------
-    param : Type
-        If `__init__` takes meaningful arguments.
-
-    Concurrency (Optional)
-    ----------------------
-    - <Thread/async safety of entering/exiting concurrently>
-
-    Examples
-    --------
-    >>> with ContextManager() as resource:
-    ...     resource.use()
+    - `__enter__`: takes the lock and returns the lease.
+    - `__exit__`: releases it, also after an exception.
     """
 ```
 
@@ -361,13 +224,13 @@ Keep it crisp; clarify cached vs computed and any invalidation rules.
 
 ```python
 @property
-def name(self) -> Type:
+def url(self) -> str:
     """
-    <Description of what the property represents.>
+    The database URL built from its parts.
 
     Notes
     -----
-    - <Cached or computed?> <Cost?> <Invalidation rules?>
+    - Computed on each read.
     """
 ```
 
@@ -378,20 +241,18 @@ def name(self) -> Type:
 Explain **intent** and fields; show how callers can use attributes.
 
 ```python
-class CustomError(Exception):
+class QuotaError(Exception):
     """
-    Raised when <condition> occurs.
+    Raised when a client is over its quota.
 
     Parameters
     ----------
     message : str
         Error description.
-    code : int, optional
-        Error code.
 
-    Attributes (Optional)
-    ---------------------
-    code : int
+    Attributes
+    ----------
+    message : str
         Accessible after construction.
     """
 ```
@@ -403,7 +264,7 @@ class CustomError(Exception):
 Be explicit and actionable; include removal plan and migration hint.
 
 ```python
-def old_function(...):
+def old_function() -> None:
     """
     [DEPRECATED] Use `new_function` instead.
 
@@ -425,364 +286,56 @@ def old_function(...):
 
 > Include **only** when they materially help comprehension. Aim for clarity, not verbosity.
 
-*   **API Contract** *(route modules only)*: shared HTTP semantics, status codes, headers.
-*   **Response Models** *(route modules only)*: envelope types and when they're returned.
-*   **Side Effects** *(functions/classes)*: I/O, logging, background tasks, mutations.
-*   **Concurrency** *(modules/classes/functions)*: thread safety, async expectations, locks.
-*   **Cancellation & Timeouts** *(async functions)*: how cancellation/timeout is handled.
-*   **Security Considerations**: input validation, escaping, secrets handling, PII.
-*   **Performance Notes**: complexity, hot paths, caching/batching, memory/latency.
-*   **Enter/Exit Semantics** *(context managers)*: lifecycle & error handling.
-*   **See Also**: nearby or alternative APIs worth considering.
-*   **Warnings**: footguns users must notice.
-*   **Contracts**: preconditions/postconditions invariant to implementation.
-*   **Complexity**: time/space complexity when it matters for API users.
+* **API Contract** *(route modules only)*: shared HTTP semantics, status codes, headers.
+* **Response Models** *(route modules only)*: envelope types and when they're returned.
+* **Side Effects** *(functions/classes)*: I/O, logging, background tasks, mutations.
+* **Concurrency** *(modules/classes/functions)*: thread safety, async expectations, locks.
+* **Cancellation & Timeouts** *(async functions)*: how cancellation/timeout is handled.
+* **Security Considerations**: input validation, escaping, secrets handling, PII.
+* **Performance Notes**: complexity, hot paths, caching/batching, memory/latency.
+* **Enter/Exit Semantics** *(context managers)*: lifecycle & error handling.
+* **See Also**: nearby or alternative APIs worth considering.
+* **Warnings**: footguns users must notice.
+* **Contracts**: preconditions/postconditions invariant to implementation.
+* **Complexity**: time/space complexity when it matters for API users.
 
 ***
 
 ## 12) Practical Guidance for This Codebase
 
-*   **Route modules** (`api/routers/v*/...`):  
+* **Route modules** (`api/routers/v*/...`):  
     Include *Responsibilities*, *Public API*, *API Contract* (recommended), *Response Models* (recommended), and *Operational*.
-*   **Helper modules**:  
+* **Helper modules**:  
     Lighter docstrings—*Responsibilities*, *Public API* (if any), *Operational*. Add *Security*/*Performance* if relevant.
-*   **Data/DTO modules** (schemas, light models):  
+* **Data/DTO modules** (schemas, light models):  
     Short module docstring + thorough **class** docstrings with **Attributes**/**Examples**.
-*   **Async workflows**:  
+* **Async workflows**:  
     Always include **Cancellation & Timeouts**, consider **Side Effects**/**Concurrency**.
 
 ***
 
 ## 13) Style Notes & Conventions
 
-*   **Grammar**: present tense; imperative mood for summaries (“Return…”, “Validate…”).
-*   **Pronouns**: avoid “we/you”; focus on the code's behavior.
-*   **Formatting**:
-    *   Use **double backticks** `like this` for inline code in reST docstrings.
-    *   Use **fenced code blocks** in Markdown files; in docstrings, prefer reST code blocks when needed.
-*   **Cross-references**:
-    *   Use backticks for symbols in docstrings (e.g., `ClassName.method`).
-    *   In Markdown docs, link to the relevant `wiki/` page; do not restate it.
-*   **Line length**: keep within the project's linter limit (e.g., 100 chars).
-*   **Minimalism for internals**: private helpers can be summary-only + brief Notes.
+* **Grammar**: present tense; imperative mood for summaries (“Return…”, “Validate…”).
+* **Pronouns**: avoid “we/you”; focus on the code's behavior.
+* **Formatting**:
+  * Use **double backticks** `like this` for inline code in reST docstrings.
+  * Use **fenced code blocks** in Markdown files; in docstrings, prefer reST code blocks when needed.
+* **Cross-references**:
+  * Use backticks for symbols in docstrings (e.g., `ClassName.method`).
+  * In Markdown docs, link to the relevant `wiki/` page; do not restate it.
+* **Line length**: keep within the project's linter limit (e.g., 100 chars).
+* **Minimalism for internals**: private helpers can be summary-only + brief Notes.
 
 ***
 
-## 14) Example: Putting It All Together (Route Module)
-
-```python
-"""
-Manage 'foo' endpoints (create and list).
-
-Responsibilities
-----------------
-- Define HTTP endpoints for creating a Foo and listing Foos.
-- Validate requests and serialize responses via Pydantic schemas.
-- Delegate business rules to a service layer and persistence to a repository.
-
-Public API
-----------
-- `POST /api/v1/foo` : Create a new Foo and return it (201 Created).
-- `GET  /api/v1/foo` : List previously created Foos (200 OK).
-
-API Contract
-------------
-- `POST /foo` returns HTTP 201 and sets a ``Location`header pointing to ``/api/v1/foo``.
-- Error semantics:
-  - 422 Unprocessable Entity on validation failure (Pydantic/FastAPI).
-- Security headers are applied globally by middleware; CORS is configured in app settings.
-
-Response Models
----------------
-- ``FooResponse`— returned by POST on success (201) and in listings (200).
-- ``FooList`— returned by GET listings (200) as a simple container.
-
-Operational
------------
-- Concurrency: endpoint handlers are async; demo repository is in-memory and not thread-safe.
-- Logging: routers keep logging minimal; services may log business decisions.
-- I/O: the demo repository is purely in-memory (no external I/O).
-
-Usage
------
-    from app.backend.api.routers.v1 import foo
-    app.include_router(foo.router, prefix="/api/v1")
-
-Notes
------
-- When mounted under `/api/<version>`, this router is reachable at `/api/<version>/foo`.
-- In production, place schemas/models/services/repos in their respective packages and
-  wire the service instance in app lifespan (see `get_foo_service` below).
-
-Security Considerations
------------------------
-- User-supplied `name` is validated by Pydantic; avoid logging sensitive inputs verbatim.
-- No authentication is applied in this demo; add auth dependencies as required.
-
-Performance Notes
------------------
-- The in-memory repository is for demos only (O(N) materialization on list).
-- Use a database-backed repository for persistence and large datasets.
-
-See Also
---------
-- ``app.backend.services.foo_service.FooService`— business logic
-- ``app.backend.repositories.foo_repo`— persistence contracts
-"""
-
-from __future__ import annotations
-
-from collections.abc import Iterable
-from dataclasses import dataclass
-from typing import Annotated, Protocol
-
-from fastapi import APIRouter, Depends, Response, status
-from pydantic import BaseModel, Field
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Schemas - request/response
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-class FooRequest(BaseModel):
-    """Client payload to create a Foo."""
-
-    name: str = Field(min_length=1, description="Human-readable name of the Foo.")
-
-
-class FooResponse(BaseModel):
-    """Server representation of a Foo."""
-
-    name: str
-    length: int
-
-
-class FooList(BaseModel):
-    """Container for listing Foos."""
-
-    items: list[FooResponse]
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Domain model
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class Foo:
-    """Domain entity representing a Foo."""
-
-    name: str
-
-    def length(self) -> int:
-        """Return the number of characters in ``name``."""
-        return len(self.name)
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Repository contract + in-memory implementation (demo)
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-class FooRepository(Protocol):
-    """Persistence contract for storing and listing `Foo` entities."""
-
-    def save(self, foo: Foo) -> None: ...
-    def list(self) -> Iterable[Foo]: ...
-
-
-class InMemoryFooRepository:
-    """Demo in-memory repository (not for production use)."""
-
-    def __init__(self) -> None:
-        self._items: list[Foo] = []
-
-    def save(self, foo: Foo) -> None:
-        """Append the entity to memory (no deduplication)."""
-        self._items.append(foo)
-
-    def list(self) -> Iterable[Foo]:
-        """Return a shallow copy of all items."""
-        return list(self._items)
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Service (use cases)
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-class FooService:
-    """
-    Application service encapsulating Foo use-cases.
-
-    Parameters
-    ----------
-    repo : FooRepository
-        Persistence interface used to store and retrieve Foos.
-
-    Concurrency (Optional)
-    ----------------------
-    - Stateless; instances may be shared across requests if the repository
-      implementation is thread-safe/async-safe.
-    """
-
-    def __init__(self, repo: FooRepository) -> None:
-        self.repo = repo
-
-    def create(self, name: str) -> Foo:
-        """
-        Create and persist a new Foo.
-
-        Parameters
-        ----------
-        name : str
-            The Foo name (callers should pass a non-empty string).
-
-        Returns
-        -------
-        Foo
-            The created domain entity.
-
-        Side Effects
-        ------------
-        - Persists the new Foo via the configured repository.
-        """
-        foo = Foo(name=name)
-        self.repo.save(foo)
-        return foo
-
-    def list(self) -> list[Foo]:
-        """
-        List existing Foos.
-
-        Returns
-        -------
-        list[Foo]
-            All entities held by the repository (ordering unspecified).
-        """
-        return list(self.repo.list())
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# DI provider
-# In production, construct the service during app lifespan:
-# `app.state.foo_service = FooService(InMemoryFooRepository() or DbFooRepository(...))`
-# and have the provider return it from request.app.state to avoid re-creating it.
-# For this demo, we keep a module-level singleton for simplicity.
-# ──────────────────────────────────────────────────────────────────────────────
-
-_service_singleton = FooService(InMemoryFooRepository())
-
-
-def get_foo_service() -> FooService:
-    """
-    Return the FooService instance (wired by lifespan in production).
-
-    Notes
-    -----
-    - In real deployments, create the service in the app lifespan and
-      return it from `request.app.state` to avoid per-request construction.
-    """
-    return _service_singleton
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Router
-# ──────────────────────────────────────────────────────────────────────────────
-
-router = APIRouter(prefix="/foo", tags=["foo"])
-
-
-@router.post(
-    "",
-    response_model=FooResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_foo(
-    payload: FooRequest,
-    svc: Annotated[FooService, Depends(get_foo_service)],
-    response: Response,
-) -> FooResponse:
-    """
-    Create a new Foo and return it.
-
-    Parameters
-    ----------
-    payload : FooRequest
-        Client payload (validated by Pydantic).
-    svc : FooService
-        Injected service (via DI `Depends(get_foo_service)`).
-    response : fastapi.Response
-        Used to set the ``Location`header on success.
-
-    Returns
-    -------
-    FooResponse
-        The created Foo.
-
-    Raises
-    ------
-    pydantic.ValidationError
-        Raised by FastAPI/Pydantic on invalid payload (returned as 422).
-
-    Side Effects (Optional)
-    -----------------------
-    - Persists the new Foo via the configured repository.
-    - Sets a ``Location`header to ``/api/v1/foo``.
-
-    Examples
-    --------
-    >>> # via HTTP (curl)
-    >>> # curl -s -X POST "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/foo" \\
-    ... #   -H "content-type: application/json" \\
-    ... #   -d '{"name":"Kratos"}'
-    """
-    foo = svc.create(name=payload.name)
-    # Demonstrate setting a Location header as per API Contract
-    response.headers["Location"] = "/api/v1/foo"
-    return FooResponse(name=foo.name, length=foo.length())
-
-
-@router.get(
-    "",
-    response_model=FooList,
-    status_code=status.HTTP_200_OK,
-)
-async def list_foos(
-    svc: Annotated[FooService, Depends(get_foo_service)],
-) -> FooList:
-    """
-    List previously created Foos.
-
-    Parameters
-    ----------
-    svc : FooService
-        Injected service (via DI `Depends(get_foo_service)`).
-
-    Returns
-    -------
-    FooList
-        A container of FooResponse items.
-
-    Examples
-    --------
-    >>> # via HTTP (curl)
-    >>> # curl -s "http://127.0.0.1:${BACKEND_PORT}/api/${API_VERSION}/foo"
-    """
-    items = [FooResponse(name=f.name, length=f.length()) for f in svc.list()]
-    return FooList(items=items)
-```
-
-***
-
-## 15) Maintainer Checklist
-
-*   Update the **module/package docstring** when public entry points change.
-*   Keep **`__all__`** aligned with **Public API**; avoid re-exporting internals.
-*   Prefer **absolute imports** inside packages; avoid heavy side effects at import time.
-*   Consider **lazy imports** for heavy/rare APIs to reduce cold-start time.
-*   Ensure examples are **runnable** (doctest-friendly when practical).
-*   Capture **contracts** (pre/postconditions), **security**, and **performance** where it helps consumers.
+## 14) Maintainer Checklist
+
+* Update the **module/package docstring** when public entry points change.
+* Keep **`__all__`** aligned with **Public API**; avoid re-exporting internals.
+* Prefer **absolute imports** inside packages; avoid heavy side effects at import time.
+* Consider **lazy imports** for heavy/rare APIs to reduce cold-start time.
+* Ensure examples are **runnable** (doctest-friendly when practical).
+* Capture **contracts** (pre/postconditions), **security**, and **performance** where it helps consumers.
 
 ***

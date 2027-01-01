@@ -78,7 +78,6 @@ What the switch found, which npm had let pass:
 
 The docs site's lock imported with an identical resolved set (576 `name@version` pairs).
 
-
 **Before the decision** (the assessment as written on 2026-11-25).
 
 - npm, pinned as `packageManager` in [`frontend-nextjs/package.json`](../frontend-nextjs/package.json) and

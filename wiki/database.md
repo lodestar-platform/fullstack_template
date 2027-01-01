@@ -590,6 +590,7 @@ Migrations run as a per-revision Job that is a plain release resource, not a Hel
 Automated daily backups via CronJob (`postgresql.backup.enabled`, on by default with the in-cluster
 database), and a weekly verify CronJob that restores the newest dump into a scratch database. How
 the chart keeps them deployable on any storage class:
+
 - **The backup PVC binds at install.** The PostgreSQL Pod mounts it read-only at `/backup`, so it has a
   consumer from the first install: a `WaitForFirstConsumer` class (kind's `standard`, GKE's
   `standard-rwo`, EKS's gp2 and gp3) binds it when PostgreSQL schedules, and `helm --wait` (the

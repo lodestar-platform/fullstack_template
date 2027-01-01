@@ -117,6 +117,7 @@ is asyncpg, so no `libpq` is installed. A test pins the digests, the Debian majo
 absence of `RUN`.
 
 **Key features**:
+
 - **OCI metadata labels** — version, revision, branch, build date, vendor and authors (the `IMAGE_VENDOR` build argument: the repository's owner, empty when a build passes none), and `source` (the repository URL, from the `SOURCE_URL` build argument; GHCR links the package to it) and `url` (the `IMAGE_URL` build argument, empty when a build passes none; the workflows and `scripts/ci/build-image.sh` pass the repository URL). Every image carries them, and the build workflow fills each one: the commit SHA, the branch or tag, the commit time (UTC, RFC 3339) and `${{ github.server_url }}/${{ github.repository }}`
 - **Non-root user** — runs as `appuser` (UID 10001, with a passwd and group entry and a home directory)
 - **Tini init** — proper PID 1 for signal handling
@@ -159,6 +160,7 @@ CMD ["server.js"]   # the image's ENTRYPOINT is /nodejs/bin/node
 ```
 
 **Key features**:
+
 - **Multi-stage build** — builder stage installs deps and builds; runtime is minimal
 - **Standalone output** — Next.js `output: 'standalone'` for minimal production bundle
 - **Non-root user** — numeric UID 10001 (distroless has no `appuser`)

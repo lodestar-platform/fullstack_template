@@ -175,44 +175,19 @@ Keep `wiki/` in sync with the code; one home per fact
 Run these before every commit / PR. The exact commands (verified against this repo's Makefile + CI on
 2026-11-02):
 
-**Backend (from repo root):**
+```bash
+make check && make test
+(cd frontend-nextjs && pnpm run format-check && pnpm run lint && pnpm run typecheck && pnpm run test)
+```
 
-| Gate | Command | CI job |
-|---|---|---|
-| Commit gate (dry, read-only) | `make check` | — (local only) |
-| Git hooks (all files) | `make hooks-run` | the shared CI runs the same tools |
-| Format (ruff) | `make ruff-format-check` | shared CI / `lint` |
-| Lint (ruff) | `make ruff-lint` | shared CI / `lint` |
-| Type check (mypy) | `make mypy-check` | shared CI / `lint` |
-| Unit tests | `make unit-test` | shared CI / `unit` |
-| Integration | `make integration-test` | shared CI / `integration` |
-| E2E | `make e2e-test` | shared CI / `e2e` |
-| Live | `make live-test` | shared CI / `live` |
-| Coverage (≥85%) | `make unit-test` | coverage in shared CI / `unit` |
-| Shell lint | `make shell-lint` | shared CI / `shell-policy-tests` |
-| Doc links (offline) | `make docs-links` | shared CI / `docs-site` |
+Every gate, its command and its CI job: [`wiki/code-quality.md`](wiki/code-quality.md#gates-and-their-ci-jobs).
 
 `make check` is the commit gate (read-only, with the env-docs check); `make fmt` rewrites files
-(formats, fixes lint, regenerates the env-docs block); run it first. `mypy` runs with no path args (config-driven). Full table + raw commands + marker
-model: [`wiki/code-quality.md`](wiki/code-quality.md).
+(formats, fixes lint, regenerates the env-docs block); run it first. `mypy` runs with no path args (config-driven).
 
 After a commit that only reformats by tool merges, add its full SHA, with a comment line naming it, to
 [`.git-blame-ignore-revs`](.git-blame-ignore-revs). For a local `git blame` to skip those commits, run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your clone.
-
-**Frontend (from `frontend-nextjs/`):**
-
-| Gate | Command | CI job |
-|---|---|---|
-| Format (prettier) | `pnpm run format-check` | shared CI / `prettier` |
-| Lint (eslint) | `pnpm run lint` | shared CI / `eslint` |
-| Type check (tsc) | `pnpm run typecheck` | shared CI / `type-check` |
-| Unit (vitest) | `pnpm run test` | shared CI / `unit` |
-| Build (Next.js) | `pnpm run build` | shared CI / `build` |
-
-The static frontend has the same gates: run the same commands from `frontend-astro/`; the shared CI runs them there too.
-
-Real browser E2E runs in the shared CI's live suite.
 
 > The authoritative, copy-paste gate reference (with the raw commands and the pytest/Vitest marker
 > model) is the **`quality-gates` skill** — `agent/skills/quality-gates`. Trigger it whenever you
@@ -229,7 +204,7 @@ The workflows are `ci` (the quality gate, ending in the required `CI OK` check; 
 - Tests run per layer on pull requests, on pushes to `main` and on tags; `live` is advisory on
   pull requests and blocking on `main` and tags.
 - Image push/sign/attest run only on pushes to `main` and `v*` tags — never in a pull request. A pull request builds images into the local daemon only, to check them.
-- Depth (workflows, jobs, gates, the job map): [`wiki/ci-cd.md`](wiki/ci-cd.md),
+- Depth (workflows, jobs, gates): [`wiki/ci-cd.md`](wiki/ci-cd.md),
   [`wiki/security.md`](wiki/security.md).
 
 ---

@@ -66,13 +66,13 @@ Follow [`wiki/getting-started.md`](wiki/getting-started.md) for a proper and det
 
 ### 1) Prerequisites
 
-* Git installed and configured
-* Python ≥ 3.12
-* Node.js at the pinned version (in [`mise.toml`](mise.toml), installed by `make tools`; `frontend-nextjs/.nvmrc` follows it)
-* Docker or Podman (for local container builds)
-* kubectl + Helm (for Kubernetes deployment)
-* A Kubernetes cluster (kind, minikube, or production cluster)
-* (optional) make
+- Git installed and configured
+- Python ≥ 3.12
+- Node.js at the pinned version (in [`mise.toml`](mise.toml), installed by `make tools`; `frontend-nextjs/.nvmrc` follows it)
+- Docker or Podman (for local container builds)
+- kubectl + Helm (for Kubernetes deployment)
+- A Kubernetes cluster (kind, minikube, or production cluster)
+- (optional) make
 
 ### 2) Clone & configure
 
@@ -210,11 +210,11 @@ flowchart TB
 
 Defined in `.github/workflows/`; the full map is in [`wiki/ci-cd.md`](wiki/ci-cd.md).
 
-*   **ci** → backend (`ruff`, `mypy`, unit on Python 3.12 and 3.13, integration, e2e), frontend (`eslint`, `prettier`, `tsc`, build, Vitest, Playwright config), chart lint, live suites, security scans, workflow hardening; the required check is **`CI OK`**; most of these checks run in the [shared CI](wiki/ci-cd.md#the-shared-ci)
-*   **release** (`main` and `v*` tags only) → **buildx** build & push, immutable digest check, SBOM (Syft, CycloneDX), vulnerability scan (Grype, blocking), licence check (Grant, advisory), OpenVEX; then keyless signing and SLSA provenance attestations, by digest
-*   **deploy** → Helm `upgrade --install` by digest (`--wait-for-jobs`, so a failed migration Job fails the release) + verify + smoke test, with a rollback to the recorded revision; `deploy-ops` rolls back by hand
-*   **docs-site** → the [documentation site](docs-site/README.md), built strictly and scanned with axe on pull requests, published from `main` to GitHub Pages (`https://<owner>.github.io/<repo>/`, or your custom domain)
-*   **security** → CodeQL, gitleaks, dependency review, `pip-audit`, OSV-Scanner, GuardDog, Checkov, Kubescape, and a ZAP baseline (`dast`)
+- **ci** → backend (`ruff`, `mypy`, unit on Python 3.12 and 3.13, integration, e2e), frontend (`eslint`, `prettier`, `tsc`, build, Vitest, Playwright config), chart lint, live suites, security scans, workflow hardening; the required check is **`CI OK`**; most of these checks run in the [shared CI](wiki/ci-cd.md#the-shared-ci)
+- **release** (`main` and `v*` tags only) → **buildx** build & push, immutable digest check, SBOM (Syft, CycloneDX), vulnerability scan (Grype, blocking), licence check (Grant, advisory), OpenVEX; then keyless signing and SLSA provenance attestations, by digest
+- **deploy** → Helm `upgrade --install` by digest (`--wait-for-jobs`, so a failed migration Job fails the release) + verify + smoke test, with a rollback to the recorded revision; `deploy-ops` rolls back by hand
+- **docs-site** → the [documentation site](docs-site/README.md), built strictly and scanned with axe on pull requests, published from `main` to GitHub Pages (`https://<owner>.github.io/<repo>/`, or your custom domain)
+- **security** → CodeQL, gitleaks, dependency review, `pip-audit`, OSV-Scanner, GuardDog, Checkov, Kubescape, and a ZAP baseline (`dast`)
 
 > **Build method**: the release builds with `docker/build-push-action` (buildx) on GitHub-hosted runners, with no Docker-in-Docker and no build cache (the hardening lint refuses one); a pull request builds into the runner's local daemon, with no cache either.
 
@@ -258,17 +258,18 @@ admin applies them, and until then nothing refuses an unsigned image
 
 ## Versioning
 
-*   **Package version**: computed from **Git tags** with `setuptools_scm` (no hard-coded versions); propagated to **package metadata**, **OCI labels**, and **image tags**.
-*   **API version**: controlled via `API_VERSION` (e.g., `v1`); used by routes, docs, and health endpoints.
+- **Package version**: computed from **Git tags** with `setuptools_scm` (no hard-coded versions); propagated to **package metadata**, **OCI labels**, and **image tags**.
+- **API version**: controlled via `API_VERSION` (e.g., `v1`); used by routes, docs, and health endpoints.
 
 ---
 
 ## Documentation
 
-* see the **`wiki/`** folder (or project Wiki).
-* Key docs: [Getting Started](wiki/getting-started.md) · [Architecture](wiki/architecture.md) · [Operations Runbook](wiki/operations-runbook.md)
+- see the **`wiki/`** folder (or project Wiki).
+- Key docs: [Getting Started](wiki/getting-started.md) · [Architecture](wiki/architecture.md) · [Operations Runbook](wiki/operations-runbook.md)
 
 ## **Important:**
+
 Services are expected to stay aligned with ongoing updates on the templates.
 When the template introduces improvements (e.g., CI/CD stages improvements, security scans, updated versioning logic, Kubernetes manifests, etc.), developers need to adopt these changes in their service to remain compliant.
 

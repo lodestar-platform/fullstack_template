@@ -18,6 +18,7 @@ on every pull request already proves the deploy.
 ## Decision
 
 Previews are off by default (`PREVIEWS_ENABLED`). When on:
+
 - only same-repository pull requests with the `preview` label, on `pull_request` (never `pull_request_target`, never
   forks), in the `preview` environment;
 - they deploy **main-built, signed images only**, by digest, read from dev's latest deployment: a preview shows the
